@@ -32,22 +32,10 @@ var undocumentedAllowlist = map[string]routeAllowlistEntry{
 	"DELETE /api/auth/keys/{id}":                      {"DELETE /api/auth/keys/{id}", "API keys revoke"},
 	"GET /api/settings/api-key-expiry":                {"GET /api/settings/api-key-expiry", "settings"},
 	"PUT /api/settings/api-key-expiry":                {"PUT /api/settings/api-key-expiry", "settings"},
-	"GET /api/instances/{id}/tasks":                   {"GET /api/instances/{id}/tasks", "task operations"},
-	"POST /api/instances/{id}/tasks":                  {"POST /api/instances/{id}/tasks", "task operations"},
-	"GET /api/instances/{id}/tasks/{taskId}":          {"GET /api/instances/{id}/tasks/{taskId}", "task operations"},
-	"GET /api/instances/{id}/tasks/{taskId}/output":   {"GET /api/instances/{id}/tasks/{taskId}/output", "task output stream"},
-	"GET /api/instances/{id}/tasks/{taskId}/logs":     {"GET /api/instances/{id}/tasks/{taskId}/logs", "task log stream"},
-	"DELETE /api/instances/{id}/tasks/{taskId}":       {"DELETE /api/instances/{id}/tasks/{taskId}", "task operations"},
-	"GET /api/instances/{id}/workspace/shell":         {"GET /api/instances/{id}/workspace/shell", "workspace shell stream"},
-	"GET /api/instances/{id}/terminal/":               {"GET /api/instances/{id}/terminal/", "terminal proxy subtree"},
-	"GET /api/instances/{id}/browser/":                {"GET /api/instances/{id}/browser/", "browser proxy subtree"},
-	"GET /api/instances/{id}/shell":                   {"GET /api/instances/{id}/shell", "shell WebSocket"},
-	"GET /api/instances/{id}/logs":                    {"GET /api/instances/{id}/logs", "instance log stream"},
 	"POST /api/instances/{id}/save-config":            {"POST /api/instances/{id}/save-config", "saved configs"},
 	"PUT /api/instances/{id}/owner":                   {"PUT /api/instances/{id}/owner", "owner transfer"},
 	"GET /api/owners":                                 {"GET /api/owners", "owners admin"},
 	"POST /api/owners/rekey":                          {"POST /api/owners/rekey", "owners admin"},
-	"GET /api/saved-configs/{id}/edit-session/shell":  {"GET /api/saved-configs/{id}/edit-session/shell", "saved config shell stream"},
 	"GET /api/custom-skills":                          {"GET /api/custom-skills", "custom skills"},
 	"POST /api/custom-skills":                         {"POST /api/custom-skills", "custom skills"},
 	"GET /api/custom-skills/{name}":                   {"GET /api/custom-skills/{name}", "custom skills"},
@@ -264,22 +252,34 @@ func TestOpenAPIDocumentedRoutePoliciesMatchImplementation(t *testing.T) {
 func TestOpenAPIDocumentedResponsePoliciesMatchHandlers(t *testing.T) {
 	doc := loadOpenAPISpec(t)
 	requirements := map[string][]string{
-		"POST /api/instances":                         {"201", "202", "400", "403", "409", "415"},
-		"POST /api/instances/check":                   {"200", "400", "403", "409", "415"},
-		"PUT /api/instances/{id}":                     {"200", "202", "400", "403", "404", "409", "415"},
-		"POST /api/instances/{id}/check":              {"200", "400", "403", "404", "415"},
-		"DELETE /api/instances/{id}":                  {"202", "204", "400", "403", "404", "409", "415"},
-		"PUT /api/instances/{id}/deletion-protection": {"200", "400", "403", "404", "409", "415"},
-		"POST /api/instances/{id}/restart":            {"200", "403", "404", "409"},
-		"POST /api/instances/{id}/rerun":              {"202", "400", "403", "404", "409", "415"},
-		"POST /api/instances/{id}/workspace":          {"200", "403", "404", "409", "415"},
-		"GET /api/instances/{id}/workspace":           {"200", "403", "404", "409"},
-		"DELETE /api/instances/{id}/workspace":        {"200", "403", "404", "409", "415"},
-		"POST /api/instances/{id}/update":             {"200", "403", "404", "409"},
-		"POST /api/instances/{id}/stop":               {"202", "403", "404", "409"},
-		"POST /api/instances/{id}/start":              {"202", "403", "404", "409"},
-		"GET /api/instances/{id}/stop-preview":        {"200", "403", "404"},
-		"POST /api/instances/update-all":              {"200", "403"},
+		"POST /api/instances":                            {"201", "202", "400", "403", "409", "415"},
+		"POST /api/instances/check":                      {"200", "400", "403", "409", "415"},
+		"PUT /api/instances/{id}":                        {"200", "202", "400", "403", "404", "409", "415"},
+		"POST /api/instances/{id}/check":                 {"200", "400", "403", "404", "415"},
+		"DELETE /api/instances/{id}":                     {"202", "204", "400", "403", "404", "409", "415"},
+		"PUT /api/instances/{id}/deletion-protection":    {"200", "400", "403", "404", "409", "415"},
+		"POST /api/instances/{id}/restart":               {"200", "403", "404", "409"},
+		"POST /api/instances/{id}/rerun":                 {"202", "400", "403", "404", "409", "415"},
+		"POST /api/instances/{id}/workspace":             {"200", "403", "404", "409", "415"},
+		"GET /api/instances/{id}/workspace":              {"200", "403", "404", "409"},
+		"DELETE /api/instances/{id}/workspace":           {"200", "403", "404", "409", "415"},
+		"POST /api/instances/{id}/update":                {"200", "403", "404", "409"},
+		"POST /api/instances/{id}/stop":                  {"202", "403", "404", "409"},
+		"POST /api/instances/{id}/start":                 {"202", "403", "404", "409"},
+		"GET /api/instances/{id}/stop-preview":           {"200", "403", "404"},
+		"POST /api/instances/update-all":                 {"200", "403"},
+		"GET /api/instances/{id}/tasks":                  {"200", "401", "403", "404", "500"},
+		"POST /api/instances/{id}/tasks":                 {"202", "400", "401", "403", "404", "409", "415", "500"},
+		"GET /api/instances/{id}/tasks/{taskId}":         {"200", "401", "403", "404", "500"},
+		"DELETE /api/instances/{id}/tasks/{taskId}":      {"202", "204", "401", "403", "404"},
+		"GET /api/instances/{id}/tasks/{taskId}/output":  {"200", "401", "403", "404", "409", "500"},
+		"GET /api/instances/{id}/tasks/{taskId}/logs":    {"200", "401", "403", "404", "409", "500"},
+		"GET /api/instances/{id}/terminal/":              {"200", "302", "400", "401", "403", "404", "500", "502"},
+		"GET /api/instances/{id}/browser/":               {"200", "302", "400", "401", "403", "404", "500", "502"},
+		"GET /api/instances/{id}/shell":                  {"101", "400", "401", "403", "404", "500"},
+		"GET /api/instances/{id}/logs":                   {"200", "400", "401", "403", "404", "409", "410", "500"},
+		"GET /api/instances/{id}/workspace/shell":        {"101", "401", "403", "404", "409", "503"},
+		"GET /api/saved-configs/{id}/edit-session/shell": {"101", "401", "403", "404"},
 		// Credentials
 		"GET /api/credentials":             {"200"},
 		"POST /api/credentials":            {"201", "400", "403", "409", "415"},
@@ -354,6 +354,81 @@ func TestOpenAPILifecycleResponseContracts(t *testing.T) {
 				t.Fatalf("response schema = %#v, want ref %s", content, test.response)
 			}
 		})
+	}
+}
+
+func TestOpenAPITaskContracts(t *testing.T) {
+	doc := loadOpenAPISpec(t)
+
+	taskRequest := specSchema(t, doc, "TaskRequest")
+	if len(taskRequest.Required) != 1 || taskRequest.Required[0] != "instructions" {
+		t.Errorf("TaskRequest required fields = %v, want [instructions]", taskRequest.Required)
+	}
+	if repos := taskRequest.Properties["repos"]; repos == nil || repos.Value == nil || repos.Value.Items == nil || repos.Value.Items.Ref != "#/components/schemas/RepoSpec" {
+		t.Error("TaskRequest.repos must reference RepoSpec items")
+	}
+	if taskID := taskRequest.Properties["instructions"].Value; taskID.MinLength != 1 {
+		t.Error("TaskRequest.instructions must require at least one character")
+	}
+	requestExample := map[string]any{
+		"instructions":   "Summarize the repository without changing files",
+		"timeoutSeconds": float64(900),
+	}
+	if err := taskRequest.VisitJSON(requestExample); err != nil {
+		t.Errorf("TaskRequest example does not match schema: %v", err)
+	}
+	if err := taskRequest.VisitJSON(map[string]any{"timeoutSeconds": float64(900)}); err == nil {
+		t.Error("TaskRequest schema accepted a request without instructions")
+	}
+	if err := taskRequest.VisitJSON(map[string]any{"instructions": "run", "unexpected": true}); err == nil {
+		t.Error("TaskRequest schema accepted an unknown field")
+	}
+	if timeout := taskRequest.Properties["timeoutSeconds"].Value; timeout.Min == nil || *timeout.Min != 1 || timeout.Max == nil || *timeout.Max != 86400 {
+		t.Error("TaskRequest.timeoutSeconds must be constrained to 1-86400")
+	}
+
+	taskRecord := specSchema(t, doc, "TaskRecord")
+	for _, field := range []string{"id", "status", "createdAt", "startedAt", "completedAt", "requestedBy", "preview", "workdir", "timeoutSeconds", "exitCode", "podUid", "reason", "queuedCount"} {
+		if taskRecord.Properties[field] == nil {
+			t.Errorf("TaskRecord is missing %q", field)
+		}
+	}
+	status := taskRecord.Properties["status"].Value
+	taskID := taskRecord.Properties["id"].Value
+	if taskID.Pattern != "^[0-9a-f]{16}$" {
+		t.Errorf("TaskRecord.id pattern = %q, want 16 lowercase hex digits", taskID.Pattern)
+	}
+	for _, value := range []string{"Queued", "Running", "Succeeded", "Failed", "Cancelled"} {
+		found := false
+		for _, enumValue := range status.Enum {
+			if enumValue == value {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("TaskRecord.status enum is missing %q", value)
+		}
+	}
+	queuedExample := doc.Components.Examples["TaskRecordQueued"]
+	if queuedExample == nil || queuedExample.Value == nil {
+		t.Fatal("TaskRecordQueued example is missing")
+	}
+	if err := taskRecord.VisitJSON(queuedExample.Value.Value); err != nil {
+		t.Errorf("TaskRecordQueued example does not match schema: %v", err)
+	}
+
+	for _, path := range []string{"/api/instances/{id}/tasks/{taskId}/output", "/api/instances/{id}/tasks/{taskId}/logs"} {
+		content := doc.Paths.Value(path).Get.Responses.Value("200").Value.Content
+		if content["text/plain"] == nil || content["application/json"] != nil {
+			t.Errorf("%s response media types = %v, want text/plain only", path, content)
+		}
+	}
+	for _, path := range []string{"/api/instances/{id}/shell", "/api/instances/{id}/workspace/shell", "/api/saved-configs/{id}/edit-session/shell"} {
+		response := doc.Paths.Value(path).Get.Responses.Value("101")
+		if response == nil || response.Value == nil || len(response.Value.Content) != 0 {
+			t.Errorf("%s must describe a contentless WebSocket 101 response", path)
+		}
 	}
 }
 

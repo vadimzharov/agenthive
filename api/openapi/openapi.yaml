@@ -26,6 +26,12 @@ info:
     does not imply Kubernetes Secret access (e.g., `kubectl` privileges) for
     non-admin callers.
 
+    Guide links in operation descriptions are relative to the interactive
+    reference page (`/docs/api/reference/` when installed, or the equivalent
+    project-prefixed Pages path). Consumers of the raw spec at
+    `/api/openapi.json` should resolve these links against the reference page,
+    not the spec endpoint.
+
     Field names and optionality follow the Go JSON tags on the request/response
     structs. Pointer fields on Go structs that use `omitempty` serialize as
     absent when nil, and as `null` in OpenAPI 3.1 terms — the spec marks these
@@ -959,6 +965,584 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+
+  /api/instances/{id}/tasks:
+    get:
+      operationId: listTasks
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: true
+      summary: List persistent-agent tasks
+      description: >
+        Returns up to 20 newest task records for the instance. Each record
+        contains bounded metadata only — the prompt is returned as a bounded
+        preview: the first 2048 bytes of the trimmed instructions, with an
+        ellipsis (U+2026) appended when the original is longer. Short prompts
+        (2048 bytes or fewer after trimming) are returned in full.
+        See the [Tasks guide](../../guides/tasks/#tasks-submitted-to-a-persistent-agent)
+        for scripting examples.
+      tags: [Tasks]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Instance ID or the caller's legacy name alias.
+      responses:
+        "200":
+          description: The 20 newest task records in descending creation order.
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 20
+                items:
+                  $ref: "#/components/schemas/TaskRecord"
+              examples:
+                emptyTaskList:
+                  $ref: "#/components/examples/EmptyTaskList"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+    post:
+      operationId: startTask
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Start a persistent-agent task
+      description: >
+        Submits a non-interactive task to a running persistent agent.
+        `instructions` is required (1 byte to 64 KiB, valid UTF-8).
+        `repos` entries require toolbox and an attached SSH credential.
+        `workdir` defaults to `/workspace/tasks/<task-id>`.
+        `timeoutSeconds` defaults to 3600 (1-86400).
+        Unknown fields are rejected. At most 10 tasks may wait in the
+        FIFO queue; one additional task may be running.
+        Returns 202 with a task record. A read-only key cannot call this route.
+        See the [Tasks guide](../../guides/tasks/#tasks-submitted-to-a-persistent-agent)
+        for scripting examples.
+      tags: [Tasks]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Instance ID or the caller's legacy name alias.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TaskRequest"
+            example:
+              instructions: "Summarize the repository without changing files"
+              timeoutSeconds: 900
+      responses:
+        "202":
+          description: Task accepted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskRecord"
+              examples:
+                taskQueued:
+                  $ref: "#/components/examples/TaskRecordQueued"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/instances/{id}/tasks/{taskId}:
+    get:
+      operationId: getTask
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: true
+      summary: Get a persistent-agent task record
+      description: >
+        Returns the bounded metadata for one task record. Status values
+        are `Queued`, `Running`, `Succeeded`, `Failed`, or `Cancelled`.
+        The prompt is returned as a bounded `preview`: the first 2048 bytes
+        of the trimmed instructions, with an ellipsis (U+2026) appended when
+        the original exceeds 2048 bytes. A trimmed prompt of 2048 bytes or
+        fewer is returned in full.
+        A read-only key can inspect task metadata.
+        Note: after `POST /api/instances/{id}/tasks` returns 202, the task
+        ID may briefly return 404 on this endpoint while the record
+        transitions from the queue to the running state (issue #501).
+        Clients should retry 404 with a bounded delay before treating the
+        task as missing.
+      tags: [Tasks]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Instance ID or the caller's legacy name alias.
+        - name: taskId
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Task ID (16-character hex).
+      responses:
+        "200":
+          description: Task record.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskRecord"
+              examples:
+                taskSucceeded:
+                  $ref: "#/components/examples/TaskRecordSucceeded"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+    delete:
+      operationId: cancelTask
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Cancel or purge a persistent-agent task
+      description: >
+        For a queued or running task, requests cancellation (202).
+        For a terminal task (Succeeded, Failed, Cancelled), purges the
+        record and its captured output (204). Retrieve output before
+        purging if it is still needed. A read-only key cannot call this route.
+      tags: [Tasks]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Instance ID or the caller's legacy name alias.
+        - name: taskId
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Task ID (16-character hex).
+      responses:
+        "202":
+          description: Cancellation accepted for a queued or running task.
+        "204":
+          description: Terminal task and its output purged.
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /api/instances/{id}/tasks/{taskId}/output:
+    get:
+      operationId: getTaskOutput
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Get persistent-agent task output
+      description: >
+        Returns the captured task output as plain text, capped at the last
+        64 KiB. Only available after the task finishes (Succeeded or Failed).
+        Returns 409 while the task is queued or running. This is a sensitive
+        read: output may contain source code, credentials, or other data.
+        A read-only key cannot call this route.
+      tags: [Tasks]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Instance ID or the caller's legacy name alias.
+        - name: taskId
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Task ID (16-character hex).
+      responses:
+        "200":
+          description: Captured task output (plain text).
+          content:
+            text/plain:
+              schema:
+                type: string
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/instances/{id}/tasks/{taskId}/logs:
+    get:
+      operationId: getTaskLogs
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Get persistent-agent task logs
+      description: >
+        Returns a bounded plain-text snapshot of task output. While the
+        task is running, reads the current tail. Add `?follow=true` to
+        stream live output (only while running; otherwise 409).
+        This is a sensitive read. A read-only key cannot call this route.
+      tags: [Tasks]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Instance ID or the caller's legacy name alias.
+        - name: taskId
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Task ID (16-character hex).
+        - name: follow
+          in: query
+          schema:
+            type: boolean
+          description: Stream live output while task is running.
+      responses:
+        "200":
+          description: Task log output (plain text or live stream).
+          content:
+            text/plain:
+              schema:
+                type: string
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/instances/{id}/terminal/:
+    get:
+      operationId: proxyInstanceTerminal
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Proxy to instance terminal
+      description: >
+        Reverse proxy to the instance's ttyd terminal. The bare path
+        (`/api/instances/{id}/terminal/`) authenticates the caller and
+        redirects (302) to a short-lived tokenized iframe URL. The
+        tokenized path uses the token as its sole credential.
+        Missing capability returns 400, missing instance 404, upstream
+        not ready 502.
+        See the [Terminal, browser, shell and logs guide](../../guides/terminal-browser-shell-logs/#terminal-and-browser)
+        for connection details and security notes.
+      tags: [Streams]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Instance ID.
+      responses:
+        "200":
+          description: Proxied terminal response or page.
+        "302":
+          description: Redirect to tokenized iframe URL.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "502":
+          description: Terminal upstream unavailable.
+
+  /api/instances/{id}/browser/:
+    get:
+      operationId: proxyInstanceBrowser
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Proxy to instance browser
+      description: >
+        Reverse proxy to the instance's noVNC browser UI. The bare path
+        authenticates the caller and redirects (302) to a short-lived
+        tokenized iframe URL. The tokenized path uses the token as its
+        sole credential. Missing browser returns 400, missing instance
+        404, upstream not ready 502.
+        See the [Terminal, browser, shell and logs guide](../../guides/terminal-browser-shell-logs/#terminal-and-browser)
+        for connection details and security notes.
+      tags: [Streams]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Instance ID.
+      responses:
+        "200":
+          description: Proxied browser response or page.
+        "302":
+          description: Redirect to tokenized iframe URL.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "502":
+          description: Browser upstream unavailable.
+
+  /api/instances/{id}/shell:
+    get:
+      operationId: openInstanceShell
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: false
+      summary: WebSocket shell
+      description: >
+        Opens an interactive shell in the running instance's main
+        container via Kubernetes pods/exec, bridged over WebSocket.
+        The `?as` query parameter accepts `root` or `agent` (default
+        `root`); both currently connect as the agent user. The
+        WebSocket exchanges JSON messages with `type` of `stdin`,
+        `stdout`, or `resize`. A read-only key cannot open this shell.
+        See the [Shell over WebSocket guide](../../guides/terminal-browser-shell-logs/#shell-over-websocket)
+        for a copyable client example and protocol details.
+      tags: [Streams]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Instance ID or the caller's legacy name alias.
+        - name: as
+          in: query
+          schema:
+            type: string
+            enum: [root, agent]
+          description: Shell user (both connect as agent UID 1000).
+      responses:
+        "101":
+          description: WebSocket upgrade.
+        "400":
+          description: Invalid `as` value or pod not running.
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/instances/{id}/logs:
+    get:
+      operationId: getInstanceLogs
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Task-mode instance logs
+      description: >
+        Returns a plain-text log snapshot for task-mode instances by
+        default; `?follow=true` opens an SSE stream while the task
+        runs. `?tailLines` defaults to 1000, capped at 10000. SSE
+        events use `chunk` for log lines, `done` for container exit,
+        and keepalive comments. Resume via `Last-Event-ID` header or
+        `lastEventId` query parameter. Returns 400 for persistent
+        instances, 404 for missing instances, 409 while pod not ready,
+        410 after pod gone. A read-only key cannot call this route.
+        See the [Task logs guide](../../guides/terminal-browser-shell-logs/#task-logs)
+        for connection examples and retention behavior.
+      tags: [Streams]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Instance ID or the caller's legacy name alias.
+        - name: follow
+          in: query
+          schema:
+            type: boolean
+          description: Stream live output (SSE).
+        - name: tailLines
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 10000
+            default: 1000
+          description: Number of tail lines (default 1000, max 10000).
+      responses:
+        "200":
+          description: Log output (plain text or SSE stream).
+          content:
+            text/plain:
+              schema:
+                type: string
+            text/event-stream:
+              schema:
+                type: string
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "410":
+          description: Task pod is gone; use task output instead.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /api/instances/{id}/workspace/shell:
+    get:
+      operationId: openWorkspaceShell
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: false
+      summary: WebSocket workspace shell
+      description: >
+        WebSocket shell on the workspace helper pod for a finished
+        task instance. Uses the same JSON message protocol as the
+        instance shell. Returns 409 when the workspace is unavailable
+        or 503 if the helper pod is not running. A read-only key
+        cannot open this shell.
+        See the [Shell over WebSocket guide](../../guides/terminal-browser-shell-logs/#shell-over-websocket)
+        for protocol details.
+      tags: [Streams]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Instance ID or the caller's legacy name alias.
+      responses:
+        "101":
+          description: WebSocket upgrade.
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/saved-configs/{id}/edit-session/shell:
+    get:
+      operationId: openEditSessionShell
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: false
+      summary: WebSocket saved-config editor shell
+      description: >
+        WebSocket shell on the saved-config editor helper pod. Uses
+        the same JSON message protocol as the instance shell. File
+        contents are never returned through any other endpoint.
+        A read-only key cannot open this shell.
+        See the [Shell over WebSocket guide](../../guides/terminal-browser-shell-logs/#shell-over-websocket)
+        for protocol details.
+      tags: [Streams]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Saved config ID or legacy name alias.
+      responses:
+        "101":
+          description: WebSocket upgrade.
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/credentials:
     get:
@@ -2412,6 +2996,111 @@ components:
           type: integer
           description: Number of tasks waiting in queue.
 
+    TaskRecord:
+      type: object
+      description: >
+        Bounded metadata for a persistent-agent task. The `preview` field
+        contains the first 2048 bytes of the trimmed instructions, with an
+        ellipsis (U+2026) appended when the original exceeds 2048 bytes. The
+        entire prompt is returned in this field when it is 2048 bytes or fewer
+        (after trimming). The remainder of the instructions is never included;
+        the full instructions and captured output are stored separately in
+        ConfigMaps owned by the instance. Truncation is by byte length, not
+        character count, so multi-byte UTF-8 sequences near the boundary may
+        be cut. See also issue #501 for the brief post-acceptance visibility
+        gap.
+      properties:
+        id:
+          type: string
+          pattern: "^[0-9a-f]{16}$"
+          description: Task ID (16-character hex).
+        status:
+          type: string
+          enum: [Queued, Running, Succeeded, Failed, Cancelled]
+          description: Current task status.
+        createdAt:
+          type: [string, 'null']
+          format: date-time
+          description: When the task was created.
+        startedAt:
+          type: [string, 'null']
+          format: date-time
+          description: When the task started running.
+        completedAt:
+          type: [string, 'null']
+          format: date-time
+          description: When the task finished.
+        requestedBy:
+          type: string
+          description: Subject that submitted the task.
+        preview:
+          type: string
+          description: >
+            Bounded preview of the task instructions: the first 2048 bytes
+            after trimming leading/trailing whitespace. The entire prompt is
+            returned in this field when it is 2048 bytes or fewer (after
+            trim). Longer instructions are truncated to 2048 bytes and an
+            ellipsis (U+2026, 3 UTF-8 bytes) is appended, so the serialized
+            value can be up to 2051 bytes for long prompts.
+        workdir:
+          type: string
+          description: Working directory for the task.
+        timeoutSeconds:
+          type: integer
+          description: Task timeout in seconds.
+        exitCode:
+          type: [integer, 'null']
+          description: Process exit code (terminal tasks only).
+        podUid:
+          type: string
+          description: Kubernetes pod UID the task ran on.
+        reason:
+          type: string
+          description: Failure or cancellation reason.
+        queuedCount:
+          type: integer
+          description: Number of tasks waiting in queue at submission time.
+      required:
+        - id
+        - status
+
+    TaskRequest:
+      type: object
+      description: >
+        Request body for starting a persistent-agent task. `instructions`
+        is required (1 byte to 64 KiB, valid UTF-8). Unknown fields are
+        rejected with 400.
+      additionalProperties: false
+      properties:
+        instructions:
+          type: string
+          minLength: 1
+          maxLength: 65536
+          description: >
+            Required. Task instructions (1 byte to 64 KiB, valid UTF-8).
+            This is the agent's natural-language prompt, not a shell command.
+        repos:
+          type: array
+          items:
+            $ref: "#/components/schemas/RepoSpec"
+          description: >
+            Optional. SSH repositories to clone for the task. Requires
+            toolbox capability and an attached SSH credential.
+        workdir:
+          type: string
+          description: >
+            Optional. Working directory; defaults to
+            `/workspace/tasks/<task-id>`. Must resolve under `/workspace`.
+        timeoutSeconds:
+          type: integer
+          minimum: 1
+          maximum: 86400
+          description: >
+            Optional. Task timeout in seconds. Defaults to 3600.
+            Accepted range: 1 to 86400.
+      required:
+        - instructions
+
     CloneTarget:
       type: object
       description: Resolved clone target for a repository.
@@ -3172,3 +3861,33 @@ components:
         agentType: opencode
         startedAt: "2026-01-02T03:04:05Z"
         expiresAt: "2026-01-02T04:04:05Z"
+
+    EmptyTaskList:
+      summary: No tasks
+      value: []
+
+    TaskRecordQueued:
+      summary: Task queued
+      value:
+        id: "0123456789abcdef"
+        status: Queued
+        createdAt: "2026-01-02T03:04:05Z"
+        requestedBy: local:alice
+        preview: "Summarize the repository without changing files"
+        workdir: /workspace/tasks/0123456789abcdef
+        timeoutSeconds: 900
+        queuedCount: 1
+
+    TaskRecordSucceeded:
+      summary: Task succeeded
+      value:
+        id: "0123456789abcdef"
+        status: Succeeded
+        createdAt: "2026-01-02T03:04:05Z"
+        startedAt: "2026-01-02T03:04:10Z"
+        completedAt: "2026-01-02T03:06:15Z"
+        requestedBy: local:alice
+        preview: "Summarize the repository without changing files"
+        workdir: /workspace/tasks/0123456789abcdef
+        timeoutSeconds: 900
+        exitCode: 0
