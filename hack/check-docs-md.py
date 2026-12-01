@@ -188,7 +188,7 @@ def main():
     if "static GitHub Pages documentation site" not in llms_content:
         raise SystemExit("llms.txt must explain that the API endpoint is not available on static Pages")
 
-    # Viewer link in llms.txt
+   # Viewer link in llms.txt
     if "Interactive API reference viewer" not in llms_content:
         raise SystemExit("llms.txt missing interactive API reference viewer link")
     if "api/reference/" not in llms_content:
@@ -357,7 +357,7 @@ def run_negative_tests(site_dir, config_path):
         ("missing-llms-entry", _remove_llms_entry),
         ("missing-openapi-link", _remove_openapi_link),
         ("incorrect-openapi-pages-link", _replace_openapi_link_with_pages_url),
-        ("missing-viewer-link", _remove_viewer_link),
+       ("missing-viewer-link", _remove_viewer_link),
         ("viewer-cdn-reference", _inject_cdn_reference),
         ("excluded-page-leaked", _inject_excluded_page),
         ("broken-nested-link", _break_nested_link),
