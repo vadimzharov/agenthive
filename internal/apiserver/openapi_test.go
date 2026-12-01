@@ -44,17 +44,7 @@ var undocumentedAllowlist = map[string]routeAllowlistEntry{
 	"PUT /api/instances/{id}/owner":                   {"PUT /api/instances/{id}/owner", "owner transfer"},
 	"GET /api/owners":                                 {"GET /api/owners", "owners admin"},
 	"POST /api/owners/rekey":                          {"POST /api/owners/rekey", "owners admin"},
-	"GET /api/saved-configs":                          {"GET /api/saved-configs", "saved configs"},
-	"DELETE /api/saved-configs/{id}":                  {"DELETE /api/saved-configs/{id}", "saved configs"},
-	"POST /api/saved-configs/{id}/edit-session":       {"POST /api/saved-configs/{id}/edit-session", "saved config edit session"},
-	"DELETE /api/saved-configs/{id}/edit-session":     {"DELETE /api/saved-configs/{id}/edit-session", "saved config edit session"},
 	"GET /api/saved-configs/{id}/edit-session/shell":  {"GET /api/saved-configs/{id}/edit-session/shell", "saved config shell stream"},
-	"POST /api/saved-configs/{id}/edit-session/save":  {"POST /api/saved-configs/{id}/edit-session/save", "saved config edit session"},
-	"GET /api/credentials":                            {"GET /api/credentials", "credentials"},
-	"POST /api/credentials":                           {"POST /api/credentials", "credentials"},
-	"PUT /api/credentials/{id}":                       {"PUT /api/credentials/{id}", "credentials"},
-	"DELETE /api/credentials/{id}":                    {"DELETE /api/credentials/{id}", "credentials"},
-	"PUT /api/credentials/{id}/shared":                {"PUT /api/credentials/{id}/shared", "credentials admin"},
 	"GET /api/custom-skills":                          {"GET /api/custom-skills", "custom skills"},
 	"POST /api/custom-skills":                         {"POST /api/custom-skills", "custom skills"},
 	"GET /api/custom-skills/{name}":                   {"GET /api/custom-skills/{name}", "custom skills"},
@@ -287,6 +277,18 @@ func TestOpenAPIDocumentedResponsePoliciesMatchHandlers(t *testing.T) {
 		"POST /api/instances/{id}/start":              {"202", "403", "404", "409"},
 		"GET /api/instances/{id}/stop-preview":        {"200", "403", "404"},
 		"POST /api/instances/update-all":              {"200", "403"},
+		// Credentials
+		"GET /api/credentials":             {"200"},
+		"POST /api/credentials":            {"201", "400", "403", "409", "415"},
+		"PUT /api/credentials/{id}":        {"200", "400", "404", "415"},
+		"DELETE /api/credentials/{id}":     {"204", "404", "409", "500"},
+		"PUT /api/credentials/{id}/shared": {"200", "400", "403", "404", "415"},
+		// Saved configs
+		"GET /api/saved-configs":                         {"200"},
+		"DELETE /api/saved-configs/{id}":                 {"204", "404", "409", "500"},
+		"POST /api/saved-configs/{id}/edit-session":      {"200", "404", "500"},
+		"DELETE /api/saved-configs/{id}/edit-session":    {"204", "404", "500"},
+		"POST /api/saved-configs/{id}/edit-session/save": {"200", "400", "404", "409", "415"},
 	}
 	for route, statuses := range requirements {
 		method, path, _ := strings.Cut(route, " ")
@@ -322,6 +324,13 @@ func TestOpenAPILifecycleResponseContracts(t *testing.T) {
 		{"post", "/api/instances/{id}/start", "202", "Instance"},
 		{"get", "/api/instances/{id}/stop-preview", "200", "StopPreview"},
 		{"post", "/api/instances/update-all", "200", "UpdateAllResponse"},
+		// Credentials
+		{"post", "/api/credentials", "201", "Credential"},
+		{"put", "/api/credentials/{id}", "200", "Credential"},
+		{"put", "/api/credentials/{id}/shared", "200", "Credential"},
+		// Saved configs
+		{"post", "/api/saved-configs/{id}/edit-session", "200", "EditSession"},
+		{"post", "/api/saved-configs/{id}/edit-session/save", "200", "SavedConfig"},
 	}
 	for _, test := range tests {
 		t.Run(test.method+" "+test.path, func(t *testing.T) {
