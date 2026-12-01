@@ -2616,3 +2616,323 @@ func slugifyHeading(heading string) string {
 var markdownLink = regexp.MustCompile(`\[([^\]]+)\]\(([^)]+)\)`)
 var markdownHeading = regexp.MustCompile(`(?m)^#{1,6}\s+(.+?)\s*#*\s*$`)
 var headingPunctuation = regexp.MustCompile(`[^a-z0-9 _-]`)
+
+// -----------------------------------------------------------------------
+// Fleet settings & harness tool image schema drift
+// -----------------------------------------------------------------------
+
+func TestSchemaDrift_HarnessToolImage(t *testing.T) {
+	doc := loadSpec(t)
+
+	// HarnessToolImage has 4 required fields: name, repository, tag, isDefault.
+	// description is optional.
+	wantRequired := map[string]bool{
+		"name":       true,
+		"repository": true,
+		"tag":        true,
+		"isDefault":  true,
+	}
+
+	checkSchemaBidirectional(t, doc, reflect.TypeOf(instances.HarnessToolImage{}), "HarnessToolImage", wantRequired, nil, nil, nil)
+
+	// The spec must NOT have a "comment" property on the schema (it's json:"-").
+	spec := specSchema(t, doc, "HarnessToolImage")
+	if spec.Properties["comment"] != nil {
+		t.Error("HarnessToolImage must not have 'comment' in the spec — it is json:\"-\"")
+	}
+}
+
+func TestSchemaDrift_FleetSettingsResponse(t *testing.T) {
+	doc := loadSpec(t)
+
+	wantRequired := map[string]bool{
+		"schema": true,
+		"values": true,
+	}
+
+	checkSchemaBidirectional(t, doc, reflect.TypeOf(instances.FleetSettingsResponse{}), "FleetSettingsResponse", wantRequired, nil, nil, nil)
+}
+
+func TestSchemaDrift_FleetSettingsPutRequest(t *testing.T) {
+	doc := loadSpec(t)
+
+	wantRequired := map[string]bool{
+		"values": true,
+	}
+
+	checkSchemaBidirectional(t, doc, reflect.TypeOf(instances.FleetSettingsPutRequest{}), "FleetSettingsPutRequest", wantRequired, nil, nil, nil)
+}
+
+func TestSchemaDrift_SettingSchema(t *testing.T) {
+	doc := loadSpec(t)
+
+	wantRequired := map[string]bool{
+		"key":  true,
+		"type": true,
+	}
+
+	skipTypes := map[string]bool{
+		"default": true, // json.RawMessage → object
+		"ui":      true, // *UIComponent → $ref
+	}
+
+	checkSchemaBidirectional(t, doc, reflect.TypeOf(instances.SettingSchema{}), "SettingSchema", wantRequired, skipTypes, nil, nil)
+}
+
+func TestSchemaDrift_UIComponent(t *testing.T) {
+	doc := loadSpec(t)
+
+	wantRequired := map[string]bool{
+		"component": true,
+	}
+
+	checkSchemaBidirectional(t, doc, reflect.TypeOf(instances.UIComponent{}), "UIComponent", wantRequired, nil, nil, nil)
+}
+
+// -----------------------------------------------------------------------
+// Semantic checks for fleet settings & harness tool images
+// -----------------------------------------------------------------------
+
+func TestOpenAPIFleetSettingsMergeSemantics(t *testing.T) {
+	doc := loadSpec(t)
+
+	// PUT description must mention that only present keys are merged.
+	putOp := doc.Paths.Value("/api/capabilities/{id}/fleet-settings").Put
+	if putOp == nil {
+		t.Fatal("missing PUT /api/capabilities/{id}/fleet-settings")
+	}
+	desc := putOp.Description
+	if !strings.Contains(desc, "Only") || !strings.Contains(desc, "present") {
+		t.Error("PUT fleet-settings description must state that only present keys are updated")
+	}
+	if !strings.Contains(desc, "omitted") || !(strings.Contains(desc, "current") || strings.Contains(desc, "unchanged")) {
+		t.Error("PUT fleet-settings description must state that omitted keys retain current values")
+	}
+	if !strings.Contains(desc, "400") {
+		t.Error("PUT fleet-settings description must mention 400 for unknown keys")
+	}
+}
+
+func TestOpenAPIFleetSettingsResponseShape(t *testing.T) {
+	doc := loadSpec(t)
+
+	// FleetSettingsResponse must have schema (array of SettingSchema) and values (object).
+	spec := specSchema(t, doc, "FleetSettingsResponse")
+
+	schemaProp := spec.Properties["schema"]
+	if schemaProp == nil || schemaProp.Value == nil {
+		t.Fatal("FleetSettingsResponse must have 'schema' property")
+	}
+	schemaTypes := specTypes(schemaProp.Value)
+	if !slices.Contains(schemaTypes, "array") {
+		t.Errorf("FleetSettingsResponse.schema must be array, got %v", schemaTypes)
+	}
+
+	valuesProp := spec.Properties["values"]
+	if valuesProp == nil || valuesProp.Value == nil {
+		t.Fatal("FleetSettingsResponse must have 'values' property")
+	}
+	valuesTypes := specTypes(valuesProp.Value)
+	if !slices.Contains(valuesTypes, "object") {
+		t.Errorf("FleetSettingsResponse.values must be object, got %v", valuesTypes)
+	}
+}
+
+func TestOpenAPIFleetSettingsPutRequestShape(t *testing.T) {
+	doc := loadSpec(t)
+
+	spec := specSchema(t, doc, "FleetSettingsPutRequest")
+
+	valuesProp := spec.Properties["values"]
+	if valuesProp == nil || valuesProp.Value == nil {
+		t.Fatal("FleetSettingsPutRequest must have 'values' property")
+	}
+	valuesTypes := specTypes(valuesProp.Value)
+	if !slices.Contains(valuesTypes, "object") {
+		t.Errorf("FleetSettingsPutRequest.values must be object, got %v", valuesTypes)
+	}
+
+	// values must be required.
+	found := false
+	for _, r := range spec.Required {
+		if r == "values" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Error("FleetSettingsPutRequest must require 'values'")
+	}
+}
+
+func TestOpenAPIHarnessToolImageCommentNotInSpec(t *testing.T) {
+	doc := loadSpec(t)
+
+	spec := specSchema(t, doc, "HarnessToolImage")
+
+	// "comment" is json:"-" — it must NOT appear as a property on the
+	// spec schema. The PUT description documents it as a legacy alias.
+	if spec.Properties["comment"] != nil {
+		t.Error("HarnessToolImage must not have 'comment' property — it is json:\"-\"")
+	}
+
+	// Verify the PUT operation description mentions the comment alias.
+	putOp := doc.Paths.Value("/api/settings/harness-tool-images").Put
+	if putOp == nil {
+		t.Fatal("missing PUT /api/settings/harness-tool-images")
+	}
+	if !strings.Contains(putOp.Description, "comment") {
+		t.Error("PUT harness-tool-images description must mention the 'comment' legacy alias")
+	}
+}
+
+func TestOpenAPIHarnessToolImageWireEncoding(t *testing.T) {
+	// Marshal a real HarnessToolImage and verify the JSON keys match the spec.
+	img := instances.HarnessToolImage{
+		Name:        "Default",
+		Repository:  "ghcr.io/vadimzharov/agent-tools",
+		Tag:         "v1.0.0",
+		Description: "Standard agent-tools image",
+		IsDefault:   true,
+	}
+	data, err := json.Marshal(img)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]interface{}
+	if err := json.Unmarshal(data, &m); err != nil {
+		t.Fatal(err)
+	}
+
+	doc := loadSpec(t)
+	spec := specSchema(t, doc, "HarnessToolImage")
+
+	// Every wire JSON key must be in the spec.
+	for k := range m {
+		if _, ok := spec.Properties[k]; !ok {
+			t.Errorf("wire JSON key %q not in HarnessToolImage spec", k)
+		}
+	}
+
+	// "comment" must NOT appear in wire JSON.
+	if _, hasComment := m["comment"]; hasComment {
+		t.Error("HarnessToolImage wire JSON must not contain 'comment'")
+	}
+
+	// "description" must be present.
+	if _, hasDesc := m["description"]; !hasDesc {
+		t.Error("HarnessToolImage wire JSON must contain 'description'")
+	}
+}
+
+func TestOpenAPIHarnessToolImageDefaultSemantics(t *testing.T) {
+	doc := loadSpec(t)
+
+	// PUT description must mention the exactly-one-default constraint.
+	putOp := doc.Paths.Value("/api/settings/harness-tool-images").Put
+	if putOp == nil {
+		t.Fatal("missing PUT /api/settings/harness-tool-images")
+	}
+	desc := putOp.Description
+	if !strings.Contains(desc, "exactly one") && !strings.Contains(desc, "one") {
+		t.Error("PUT harness-tool-images description must mention the exactly-one-default constraint")
+	}
+	if !strings.Contains(desc, "default") {
+		t.Error("PUT harness-tool-images description must mention default")
+	}
+}
+
+func TestOpenAPICapabilityIDParameter(t *testing.T) {
+	doc := loadSpec(t)
+
+	// Both GET and PUT fleet-settings must have an 'id' path parameter.
+	for _, method := range []string{"GET", "PUT"} {
+		var op *openapi3.Operation
+		switch method {
+		case "GET":
+			op = doc.Paths.Value("/api/capabilities/{id}/fleet-settings").Get
+		case "PUT":
+			op = doc.Paths.Value("/api/capabilities/{id}/fleet-settings").Put
+		}
+		if op == nil {
+			t.Fatalf("missing %s /api/capabilities/{id}/fleet-settings", method)
+		}
+		found := false
+		for _, param := range op.Parameters {
+			if param.Value != nil && param.Value.Name == "id" && param.Value.In == "path" {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("%s /api/capabilities/{id}/fleet-settings must have 'id' path parameter", method)
+		}
+	}
+}
+
+func TestOpenAPIFleetSettingsExamplesValidate(t *testing.T) {
+	doc := loadSpec(t)
+
+	// Validate the buildkit defaults example against FleetSettingsResponse schema.
+	getOp := doc.Paths.Value("/api/capabilities/{id}/fleet-settings").Get
+	if getOp == nil {
+		t.Fatal("missing GET /api/capabilities/{id}/fleet-settings")
+	}
+	resp := getOp.Responses.Value("200")
+	if resp == nil || resp.Value == nil {
+		t.Fatal("missing 200 response")
+	}
+	content := resp.Value.Content["application/json"]
+	if content == nil || len(content.Examples) == 0 {
+		t.Fatal("missing examples on GET fleet-settings 200")
+	}
+
+	spec := specSchema(t, doc, "FleetSettingsResponse")
+
+	for name, ex := range content.Examples {
+		if ex == nil || ex.Value == nil {
+			t.Errorf("example %q has no value", name)
+			continue
+		}
+		if err := spec.VisitJSON(ex.Value.Value); err != nil {
+			t.Errorf("fleet-settings example %q failed schema validation: %v", name, err)
+		}
+	}
+}
+
+func TestOpenAPIHarnessToolImageExamplesValidate(t *testing.T) {
+	doc := loadSpec(t)
+
+	spec := specSchema(t, doc, "HarnessToolImage")
+
+	// Validate the default catalog example.
+	getOp := doc.Paths.Value("/api/settings/harness-tool-images").Get
+	if getOp == nil {
+		t.Fatal("missing GET /api/settings/harness-tool-images")
+	}
+	resp := getOp.Responses.Value("200")
+	if resp == nil || resp.Value == nil {
+		t.Fatal("missing 200 response")
+	}
+	content := resp.Value.Content["application/json"]
+	if content == nil || len(content.Examples) == 0 {
+		t.Fatal("missing examples on GET harness-tool-images 200")
+	}
+
+	for name, ex := range content.Examples {
+		if ex == nil || ex.Value == nil {
+			t.Errorf("example %q has no value", name)
+			continue
+		}
+		items, ok := ex.Value.Value.([]interface{})
+		if !ok {
+			t.Errorf("example %q is not an array", name)
+			continue
+		}
+		for i, item := range items {
+			if err := spec.VisitJSON(item); err != nil {
+				t.Errorf("harness-tool-images example %q item %d failed schema validation: %v", name, i, err)
+			}
+		}
+	}
+}

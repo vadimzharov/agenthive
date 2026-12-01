@@ -1964,6 +1964,199 @@ paths:
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
 
+  /api/settings/harness-tool-images:
+    get:
+      operationId: listHarnessToolImages
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: true
+      summary: List harness tool images
+      description: >
+        Returns the admin-configured catalog of agent-tools images available
+        for new instances. Each entry has a human-readable name, container
+        image reference (repository and tag), an optional description, and
+        an `isDefault` flag (exactly one entry is the default). Read-only
+        API keys can call this endpoint.
+      tags:
+        - Settings
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "200":
+          description: List of harness tool images.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/HarnessToolImage"
+              examples:
+                defaultCatalog:
+                  $ref: "#/components/examples/HarnessToolImageDefaultCatalog"
+                emptyCatalog:
+                  $ref: "#/components/examples/HarnessToolImageEmptyCatalog"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+    put:
+      operationId: setHarnessToolImages
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Replace the harness tool images catalog
+      description: >
+        Replaces the entire admin-managed catalog in one call. Exactly one
+        entry must have `isDefault: true` (the default for new instances).
+        Duplicate `name` values are rejected with `400`. Each entry requires
+        `name`, `repository`, and `tag`. The `description` field is optional.
+        The `comment` field is accepted as a legacy alias for `description`
+        but is not emitted in responses. Returns the updated catalog on
+        success.
+      tags:
+        - Settings
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: "#/components/schemas/HarnessToolImage"
+            examples:
+              updatedCatalog:
+                $ref: "#/components/examples/HarnessToolImageCatalogUpdate"
+      responses:
+        "200":
+          description: Updated harness tool images catalog.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/HarnessToolImage"
+              examples:
+                updatedCatalog:
+                  $ref: "#/components/examples/HarnessToolImageDefaultCatalog"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+
+  /api/capabilities/{id}/fleet-settings:
+    get:
+      operationId: getCapabilityFleetSettings
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Get capability fleet settings
+      description: >
+        Returns the fleet settings schema and current effective values for
+        a single capability. The `schema` array describes every configurable
+        key (type, label, help text, allowed values, min/max constraints).
+        The `values` object holds the current effective values, including
+        defaults from the capability definition and any admin overrides.
+        Works for both built-in core capabilities (e.g. `buildkit`,
+        `k8s-sandbox`) and extension capabilities installed via the
+        AgentCapability CRD. Returns `404` for unknown capability IDs.
+      tags:
+        - Settings
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Capability ID (e.g. `buildkit`, `k8s-sandbox`).
+      responses:
+        "200":
+          description: Capability fleet settings with schema and current values.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FleetSettingsResponse"
+              examples:
+                buildkitDefaults:
+                  $ref: "#/components/examples/FleetSettingsBuildkitDefaults"
+                k8sSandboxCustom:
+                  $ref: "#/components/examples/FleetSettingsK8sSandboxCustom"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+    put:
+      operationId: setCapabilityFleetSettings
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Update capability fleet settings
+      description: >
+        Merges fleet setting values for a single capability. Only the keys
+        present in the request body are updated; omitted keys retain their
+        current values. Unknown keys are rejected with `400`. Validation
+        is capability-specific: for example, `buildkit.isolation` must be
+        one of `rootless`, `kata`, or `privileged`, and `kata` requires a
+        valid `runtimeClassName`. Returns the updated settings (schema +
+        values) on success.
+      tags:
+        - Settings
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Capability ID (e.g. `buildkit`, `k8s-sandbox`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FleetSettingsPutRequest"
+            examples:
+              buildkitImage:
+                $ref: "#/components/examples/FleetSettingsBuildkitImageUpdate"
+              k8sSandboxQuota:
+                $ref: "#/components/examples/FleetSettingsK8sSandboxQuota"
+      responses:
+        "200":
+          description: Updated capability fleet settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FleetSettingsResponse"
+              examples:
+                buildkitUpdated:
+                  $ref: "#/components/examples/FleetSettingsBuildkitDefaults"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+
 components:
   securitySchemes:
     cookieAuth:
@@ -3101,6 +3294,150 @@ components:
       required:
         - instructions
 
+    HarnessToolImage:
+      type: object
+      description: >
+        One entry in the admin-managed harness tool images catalog. `name`
+        is a human-readable label for the New Instance dialog's selector.
+        Exactly one entry in the saved catalog must have `isDefault: true`.
+        The `description` field is the canonical field; `comment` is accepted
+        on PUT as a legacy alias but never emitted in GET responses.
+      properties:
+        name:
+          type: string
+          description: Human-readable label for the image entry.
+        repository:
+          type: string
+          description: Container image repository (e.g. `ghcr.io/vadimzharov/agent-tools`).
+        tag:
+          type: string
+          description: Image tag (e.g. `v1.0.0`).
+        description:
+          type: string
+          description: >
+            Optional description of this image. The canonical field.
+            On PUT, `comment` is accepted as a legacy alias.
+        isDefault:
+          type: boolean
+          description: >
+            Whether this image is the default for new instances.
+            Exactly one entry in the catalog must be the default.
+      required:
+        - name
+        - repository
+        - tag
+        - isDefault
+
+    SettingSchema:
+      type: object
+      description: >
+        Describes one fleet or per-instance setting for a capability.
+        The `type` field determines the expected JSON type of the value.
+        For enum types, `values` lists the allowed options. For string
+        types, `min`/`max` constrain the length.
+      properties:
+        key:
+          type: string
+          description: Setting key name.
+        type:
+          type: string
+          description: JSON type of the value (e.g. `string`, `integer`, `boolean`, `enum`).
+        default:
+          type: object
+          description: Default value (may be any JSON value).
+        label:
+          type: string
+          description: Human-readable label.
+        help:
+          type: string
+          description: Help text shown in the UI.
+        adminOnly:
+          type: boolean
+          description: Whether only admins can change this setting.
+        createOnly:
+          type: boolean
+          description: Whether the setting can only be set at instance creation time.
+        required:
+          type: boolean
+          description: Whether the setting must have a non-default value.
+        values:
+          type: array
+          items:
+            type: string
+          description: Allowed values for enum-type settings.
+        min:
+          type: [integer, 'null']
+          description: Minimum value or length.
+        max:
+          type: [integer, 'null']
+          description: Maximum value or length.
+        pattern:
+          type: string
+          description: Regex pattern for string validation.
+        credentialType:
+          type: string
+          description: Credential type for credential-linked settings.
+        password:
+          type: boolean
+          description: Whether the setting holds a password value.
+        hostSuffix:
+          type: string
+          description: Hostname suffix for host-type settings.
+        hostAdminOnly:
+          type: boolean
+          description: Whether only admins can set the host value.
+        ui:
+          $ref: "#/components/schemas/UIComponent"
+      required:
+        - key
+        - type
+
+    UIComponent:
+      type: object
+      description: UI component escape hatch for custom frontend rendering.
+      properties:
+        component:
+          type: string
+          description: Component name.
+      required:
+        - component
+
+    FleetSettingsResponse:
+      type: object
+      description: >
+        Response for GET and successful PUT of
+        `/api/capabilities/{id}/fleet-settings`. Contains the schema
+        (list of configurable keys with type, label, help, constraints)
+        and the current effective values (defaults merged with admin
+        overrides).
+      properties:
+        schema:
+          type: array
+          items:
+            $ref: "#/components/schemas/SettingSchema"
+          description: Schema describing all configurable fleet settings.
+        values:
+          type: object
+          description: Current effective values for each setting key.
+          additionalProperties: true
+      required:
+        - schema
+        - values
+
+    FleetSettingsPutRequest:
+      type: object
+      description: >
+        Request body for PUT `/api/capabilities/{id}/fleet-settings`.
+        Only keys present in `values` are merged; omitted keys are
+        unchanged. Unknown keys are rejected with `400`.
+      properties:
+        values:
+          type: object
+          description: Settings to update. Only known keys are accepted.
+          additionalProperties: true
+      required:
+        - values
+
     CloneTarget:
       type: object
       description: Resolved clone target for a repository.
@@ -3891,3 +4228,122 @@ components:
         workdir: /workspace/tasks/0123456789abcdef
         timeoutSeconds: 900
         exitCode: 0
+
+    HarnessToolImageDefaultCatalog:
+      summary: Default harness tool images catalog
+      value:
+        - name: Default
+          repository: ghcr.io/vadimzharov/agent-tools
+          tag: v1.0.0
+          description: Standard agent-tools image
+          isDefault: true
+
+    HarnessToolImageEmptyCatalog:
+      summary: Empty harness tool images catalog
+      value: []
+
+    HarnessToolImageCatalogUpdate:
+      summary: Replace catalog with two entries
+      value:
+        - name: Default
+          repository: ghcr.io/vadimzharov/agent-tools
+          tag: v1.0.0
+          description: Standard agent-tools image
+          isDefault: true
+        - name: Latest
+          repository: ghcr.io/vadimzharov/agent-tools
+          tag: v2.0.0
+          description: Latest agent-tools with extra tooling
+          isDefault: false
+
+    FleetSettingsBuildkitDefaults:
+      summary: Buildkit fleet settings with defaults
+      value:
+        schema:
+          - key: image
+            type: object
+            label: Image
+            help: Buildkit container image
+          - key: resources
+            type: object
+            label: Resources
+            help: CPU/memory limits
+          - key: isolation
+            type: enum
+            label: Isolation
+            values:
+              - rootless
+              - kata
+              - privileged
+          - key: userNamespace
+            type: boolean
+            label: User namespace
+          - key: runtimeClassName
+            type: string
+            label: Runtime class
+          - key: label
+            type: string
+            label: Hive label
+            max: 63
+        values:
+          image:
+            repository: moby/buildkit
+            tag: latest
+          isolation: rootless
+          userNamespace: false
+          label: BK
+
+    FleetSettingsK8sSandboxCustom:
+      summary: K8s-sandbox fleet settings with custom values
+      value:
+        schema:
+          - key: quota
+            type: object
+            label: Resource quota
+          - key: deletePolicy
+            type: enum
+            label: Delete policy
+            values:
+              - delete
+              - retain
+          - key: podSecurity
+            type: enum
+            label: Pod security
+            values:
+              - restricted
+              - baseline
+          - key: label
+            type: string
+            label: Hive label
+            max: 63
+        values:
+          quota:
+            pods: "10"
+            requests.cpu: "2"
+            requests.memory: 4Gi
+            limits.memory: 8Gi
+            requests.storage: 10Gi
+            pvcs: "5"
+          deletePolicy: retain
+          podSecurity: baseline
+          label: KS
+
+    FleetSettingsBuildkitImageUpdate:
+      summary: Update buildkit image tag
+      value:
+        values:
+          image:
+            repository: moby/buildkit
+            tag: v0.19.0
+
+    FleetSettingsK8sSandboxQuota:
+      summary: Update k8s-sandbox quota
+      value:
+        values:
+          quota:
+            pods: "20"
+            requests.cpu: "4"
+            requests.memory: 8Gi
+            limits.memory: 16Gi
+            requests.storage: 50Gi
+            pvcs: "10"
