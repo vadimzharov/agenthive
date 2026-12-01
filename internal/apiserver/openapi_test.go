@@ -2,6 +2,7 @@ package apiserver
 
 import (
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -648,6 +649,159 @@ func TestOpenAPICustomSkillAndRepositoryExamplesValidateAgainstSchemas(t *testin
 			}
 		})
 	}
+}
+
+func TestOpenAPICustomSkillContentHashSemantic(t *testing.T) {
+	doc := loadOpenAPISpec(t)
+
+	// Collect every custom-skill response example from all documented
+	// operations and verify that contentHash == ComputeContentHash(name,
+	// description, body).  Also verify that an intentionally wrong hash
+	// is detected.
+	type skillExample struct {
+		label       string
+		name        string
+		description string
+		body        string
+		hash        string
+	}
+
+	collectExamples := func(mediaType *openapi3.MediaType, label string) []skillExample {
+		var examples []skillExample
+		// Single "example" key
+		if mediaType.Example != nil {
+			if m, ok := mediaType.Example.(map[string]any); ok {
+				examples = append(examples, skillExample{
+					label:       label,
+					name:        strField(m, "name"),
+					description: strField(m, "description"),
+					body:        strField(m, "body"),
+					hash:        strField(m, "contentHash"),
+				})
+			}
+		}
+		// Named "examples" map
+		for name, ex := range mediaType.Examples {
+			if ex == nil || ex.Value == nil {
+				continue
+			}
+			val := ex.Value.Value
+			// Array response: iterate items
+			if arr, ok := val.([]any); ok {
+				for i, item := range arr {
+					if m, ok := item.(map[string]any); ok {
+						examples = append(examples, skillExample{
+							label:       fmt.Sprintf("%s/%s[%d]", label, name, i),
+							name:        strField(m, "name"),
+							description: strField(m, "description"),
+							body:        strField(m, "body"),
+							hash:        strField(m, "contentHash"),
+						})
+					}
+				}
+			} else if m, ok := val.(map[string]any); ok {
+				examples = append(examples, skillExample{
+					label:       fmt.Sprintf("%s/%s", label, name),
+					name:        strField(m, "name"),
+					description: strField(m, "description"),
+					body:        strField(m, "body"),
+					hash:        strField(m, "contentHash"),
+				})
+			}
+		}
+		return examples
+	}
+
+	var allExamples []skillExample
+
+	// GET /api/custom-skills
+	path := doc.Paths.Value("/api/custom-skills")
+	if path != nil {
+		op := path.Get
+		if op != nil {
+			resp := op.Responses.Value("200")
+			if resp != nil && resp.Value != nil {
+				c := resp.Value.Content["application/json"]
+				if c != nil {
+					allExamples = append(allExamples, collectExamples(c, "GET /api/custom-skills 200")...)
+				}
+			}
+		}
+		op = path.Post
+		if op != nil {
+			resp := op.Responses.Value("201")
+			if resp != nil && resp.Value != nil {
+				c := resp.Value.Content["application/json"]
+				if c != nil {
+					allExamples = append(allExamples, collectExamples(c, "POST /api/custom-skills 201")...)
+				}
+			}
+		}
+	}
+
+	// GET/PUT /api/custom-skills/{name}
+	path = doc.Paths.Value("/api/custom-skills/{name}")
+	if path != nil {
+		op := path.Get
+		if op != nil {
+			resp := op.Responses.Value("200")
+			if resp != nil && resp.Value != nil {
+				c := resp.Value.Content["application/json"]
+				if c != nil {
+					allExamples = append(allExamples, collectExamples(c, "GET /api/custom-skills/{name} 200")...)
+				}
+			}
+		}
+		op = path.Put
+		if op != nil {
+			resp := op.Responses.Value("200")
+			if resp != nil && resp.Value != nil {
+				c := resp.Value.Content["application/json"]
+				if c != nil {
+					allExamples = append(allExamples, collectExamples(c, "PUT /api/custom-skills/{name} 200")...)
+				}
+			}
+		}
+	}
+
+	if len(allExamples) == 0 {
+		t.Fatal("no custom-skill response examples found in spec")
+	}
+
+	// Verify each example's contentHash matches ComputeContentHash.
+	for _, ex := range allExamples {
+		expectedHash := instances.ComputeContentHash(ex.name, ex.description, ex.body)
+		if ex.hash != expectedHash {
+			t.Errorf("%s: contentHash = %s, want %s (ComputeContentHash(%q, %q, %q))",
+				ex.label, ex.hash, expectedHash, ex.name, ex.description, ex.body)
+		}
+	}
+
+	// Verify that an intentionally wrong hash is detected: mutate one
+	// example and confirm the check fails.
+	t.Run("detects-altered-hash", func(t *testing.T) {
+		if len(allExamples) == 0 {
+			t.Fatal("no examples to mutate")
+		}
+		// Pick the first example and corrupt its hash.
+		original := allExamples[0].hash
+		allExamples[0].hash = "0000000000000000000000000000000000000000000000000000000000000000"
+		expectedHash := instances.ComputeContentHash(allExamples[0].name, allExamples[0].description, allExamples[0].body)
+		if allExamples[0].hash == expectedHash {
+			t.Error("altered hash was not detected as different")
+		}
+		// Restore for any subsequent subtests (not needed here, but safe).
+		allExamples[0].hash = original
+	})
+}
+
+func strField(m map[string]any, key string) string {
+	v, ok := m[key]
+	if !ok {
+		return ""
+	}
+	s, _ := v.(string)
+	return s
 }
 
 func TestOpenAPIExamplesValidateAgainstSchemas(t *testing.T) {
