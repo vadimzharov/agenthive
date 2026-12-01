@@ -278,7 +278,7 @@ paths:
       summary: Get API key expiry settings
       description: >
         Returns the admin-configured default and maximum API key expiry
-        period in days. Default is 90 days for both values when not
+        period in days. Default is 30 days, maximum 90 days, when not
         explicitly configured.
       tags:
         - APIKeys

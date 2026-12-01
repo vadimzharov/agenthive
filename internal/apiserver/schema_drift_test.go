@@ -2724,6 +2724,15 @@ func TestSchemaDrift_APIKeyExampleIsValid(t *testing.T) {
 func TestSchemaDrift_APIKeyExpiryDefaultsMatchConstants(t *testing.T) {
 	doc := loadSpec(t)
 
+	// GET operation description must match the Go constants.
+	getOp := doc.Paths.Value("/api/settings/api-key-expiry").Get
+	if getOp == nil {
+		t.Fatal("missing GET /api/settings/api-key-expiry operation")
+	}
+	if !strings.Contains(getOp.Description, fmt.Sprintf("Default is %d days, maximum %d days", apikeys.DefaultExpiryDays, apikeys.MaxExpiryDays)) {
+		t.Errorf("GET /api/settings/api-key-expiry description = %q, want default %d days and maximum %d days", getOp.Description, apikeys.DefaultExpiryDays, apikeys.MaxExpiryDays)
+	}
+
 	// APIKeyExpiryDefaults example must match the Go constants.
 	defEx := doc.Components.Examples["APIKeyExpiryDefaults"]
 	if defEx == nil || defEx.Value == nil {
