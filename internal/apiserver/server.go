@@ -390,6 +390,19 @@ func (s *Server) handleDocsRedirect(w http.ResponseWriter, r *http.Request) {
 
 var contentHashedAsset = regexp.MustCompile(`\.[0-9a-fA-F]{8,}\.`)
 
+// docsContentType returns an explicit Content-Type for known docs file
+// extensions.  Returns "" when the extension is not handled here and
+// http.ServeContent should auto-detect.
+func docsContentType(name string) string {
+	switch {
+	case strings.HasSuffix(name, ".md"):
+		return "text/markdown; charset=utf-8"
+	case strings.HasSuffix(name, ".txt"):
+		return "text/plain; charset=utf-8"
+	}
+	return ""
+}
+
 // handleDocs serves generated documentation from a rooted filesystem. It has
 // no SPA fallback, and os.Root prevents paths and symlinks escaping docsDir.
 func (s *Server) handleDocs(w http.ResponseWriter, r *http.Request) {
@@ -459,6 +472,12 @@ func (s *Server) handleDocs(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("If-None-Match") == etag {
 		w.WriteHeader(http.StatusNotModified)
 		return
+	}
+	// Set explicit Content-Type for Markdown and plain text so agents
+	// receive the correct MIME rather than relying on ServeContent's
+	// mime.TypeByExtension (which may vary by Go version).
+	if ct := docsContentType(name); ct != "" {
+		w.Header().Set("Content-Type", ct)
 	}
 	http.ServeContent(w, r, path.Base(name), info.ModTime(), bytes.NewReader(data))
 }
