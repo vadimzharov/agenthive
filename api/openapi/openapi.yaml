@@ -1348,7 +1348,7 @@ paths:
                     - name: review-checklist
                       description: Checklist for code reviews
                       body: Review changed code for correctness and tests.
-                      contentHash: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                      contentHash: "aedd63c04f38a7b9ee4ce491a953221de45725c1fbdacca8c1b7ba89583c2330"
                       createdAt: "2026-01-02T03:04:05Z"
                       showOnHive: true
                       hiveLabel: Review
@@ -1384,7 +1384,7 @@ paths:
             example:
               name: review-checklist
               description: Checklist for code reviews
-              body: Review the changed code for correctness and tests.
+              body: Review changed code for correctness and tests.
               showOnHive: true
               hiveLabel: Review
       responses:
@@ -1398,7 +1398,7 @@ paths:
                 name: review-checklist
                 description: Checklist for code reviews
                 body: Review changed code for correctness and tests.
-                contentHash: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                contentHash: "aedd63c04f38a7b9ee4ce491a953221de45725c1fbdacca8c1b7ba89583c2330"
                 createdAt: "2026-01-02T03:04:05Z"
                 showOnHive: true
                 hiveLabel: Review
@@ -1446,7 +1446,7 @@ paths:
                 name: review-checklist
                 description: Checklist for code reviews
                 body: Review changed code for correctness and tests.
-                contentHash: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                contentHash: "aedd63c04f38a7b9ee4ce491a953221de45725c1fbdacca8c1b7ba89583c2330"
                 createdAt: "2026-01-02T03:04:05Z"
                 showOnHive: true
                 hiveLabel: Review
@@ -1496,7 +1496,7 @@ paths:
                 name: review-checklist
                 description: Updated code review checklist
                 body: Review code, tests, and documentation.
-                contentHash: "d4e5f6a7b8c9d4e5f6a7b8c9d4e5f6a7b8c9d4e5f6a7b8c9d4e5f6a7b8c9d4e5"
+                contentHash: "b3d5ad81257c5ba9c9f1495e6cdd06d861ab88bf56f4ee014811d60ba14d30de"
                 createdAt: "2026-01-02T03:04:05Z"
                 showOnHive: false
                 hiveLabel: ""
