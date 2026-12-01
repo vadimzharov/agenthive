@@ -24,14 +24,28 @@ status code.
   instances, submit tasks, or delete resources.
 - A saved config owned by the same caller. Saved configs are created by
   running `POST /api/instances/{id}/save-config` on a running instance
-  ([save config](working-with-agents.md)), or through the admin UI. List
-  available saved configs with `GET /api/saved-configs` to find the
-  `spec.id` and `name` of the config to restore.
+  ([save config](../api.md#post-apiinstancesidsave-config)), or through the
+  admin UI. List available saved configs with `GET /api/saved-configs`; each
+  item has top-level `id`, `name`, `owner`, and `agentType` fields. The script
+  requires exactly one config matching the selected name and OpenCode type.
+- A configured AgentHive LLM gateway and caller-accessible environment
+  credential containing its provider key. Set `LLM_BASE_URL` and `LLM_MODEL`
+  to the gateway URL and model; supply the credential ID as
+  `LLM_ENV_CREDENTIAL_ID`. The script attaches it as `LLM_API_KEY` and never
+  reads or prints its secret value. This provides noninteractive provider
+  authentication; OpenCode saved configs do not include login/session state.
 - POSIX shell, `curl`, and `jq` on the client machine.
 
-The script uses two environment variables for authentication. Populate them
-from a secret manager or another secure input method. Do not paste the API
-key value into the script, a command history, or shell tracing output.
+The script uses environment variables for API authentication, gateway
+configuration, config selection, and credential ID. Populate the API key from
+a secret manager or another secure input method. Do not paste it into the script, a command history, or
+shell tracing output. The provider secret is stored in an AgentHive credential;
+only its ID is passed in the create request.
+
+OpenCode saved configs contain provider configuration files only; they do not
+contain OpenCode login/session credentials. The script configures the supported
+AgentHive LLM gateway provider and attaches its key through the credential ID;
+see [OpenCode credentials](../create-edit-agent.md#llm-gateway-credential-names).
 
 ```sh
 export AH='https://<agenthive-host>'
@@ -42,8 +56,11 @@ export AH='https://<agenthive-host>'
 
 The script below follows this flow:
 
-1. **Resolve a saved config ID** — list the caller's saved configs and pick
-   one by name.
+1. **Resolve a saved config ID** — list configs and select one matching the
+   name, OpenCode type, and authenticated caller subject. Non-admin lists are
+   already owner-filtered; this additional owner check also protects admin
+   callers from selecting another user's config. Multiple matching configs
+   are rejected rather than selected arbitrarily.
 2. **Preflight** — `POST /api/instances/check` validates the create body
    without side effects (`200` on success).
 3. **Create** — `POST /api/instances?wait=true` creates the instance with
@@ -56,12 +73,18 @@ The script below follows this flow:
 6. **Poll the task** — reads `GET /api/instances/{id}/tasks/{taskId}` until
    the task reaches a terminal status (bounded to 20 minutes).
 7. **Collect output** — `GET /api/instances/{id}/tasks/{taskId}/output`
-   retrieves the task output into a protected local file.
+   retrieves the task output into a newly created, protected local file.
 8. **Delete the instance** — `DELETE /api/instances/{id}?confirm=true&wait=true`
    tears down the instance and waits for completion (`204`).
 
-All temporary files are cleaned up on exit. HTTP failures abort the script.
-No tokens, secrets, real hostnames, or private output are printed.
+Temporary request files are cleaned up on exit. Once the create response
+provides an instance ID, the script attempts bounded best-effort deletion on
+normal exit, task failure, timeout, or interruption. If deletion fails, it
+prints the instance ID and the manual cleanup command; if create times out
+before the ID is known, inspect the instance list for the unique name and clean
+up any instance created by that request. HTTP status codes are checked
+explicitly, including the expected final `404`. No tokens, secrets, real
+hostnames, or private output are printed.
 
 ```sh
 #!/bin/sh
@@ -79,6 +102,14 @@ AH_TOKEN="${AH_TOKEN:?AH_TOKEN is not set}"
 # same caller that holds AH_TOKEN.
 SAVED_CONFIG_NAME="${SAVED_CONFIG_NAME:-my-saved-config}"
 
+# ── Output file ────────────────────────────────────────────────
+# Choose a new path outside the temporary working directory.
+OUTPUT_FILE="${OUTPUT_FILE:-$PWD/task-output-$(date +%s).txt}"
+if [ -e "$OUTPUT_FILE" ]; then
+  printf 'output path already exists: %s\n' "$OUTPUT_FILE" >&2
+  exit 1
+fi
+
 # ── Instance name ──────────────────────────────────────────────
 # Unique DNS label for the disposable instance.
 INSTANCE_NAME="${INSTANCE_NAME:-script-example-$(date +%s)}"
@@ -86,43 +117,98 @@ INSTANCE_NAME="${INSTANCE_NAME:-script-example-$(date +%s)}"
 # ── Task instructions ──────────────────────────────────────────
 TASK_INSTRUCTIONS="${TASK_INSTRUCTIONS:-Summarize the repository without changing files}"
 
+# ── Provider credential ────────────────────────────────────────
+# ID of a caller-accessible env credential containing LLM_API_KEY.
+LLM_ENV_CREDENTIAL_ID="${LLM_ENV_CREDENTIAL_ID:?LLM_ENV_CREDENTIAL_ID is not set}"
+LLM_BASE_URL="${LLM_BASE_URL:?LLM_BASE_URL is not set}"
+LLM_MODEL="${LLM_MODEL:?LLM_MODEL is not set}"
+
 # ── Temp files ─────────────────────────────────────────────────
+umask 077
 tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' 0 HUP INT TERM
+INSTANCE_ID=
+TASK_STATUS=unknown
+DELETED=0
+TASK_FAILED=0
+OUTPUT_CREATED=0
+OUTPUT_READY=0
+cleanup() {
+  status=$?
+  trap - 0 HUP INT TERM
+  if [ "$TASK_FAILED" -eq 1 ]; then
+    printf 'Task ended with status %s; not collecting output.\n' "$TASK_STATUS" >&2
+  fi
+  if [ "$OUTPUT_CREATED" -eq 1 ] && [ "$OUTPUT_READY" -ne 1 ]; then
+    rm -f "$OUTPUT_FILE"
+  fi
+  if [ -n "$INSTANCE_ID" ] && [ "$DELETED" -ne 1 ]; then
+    printf 'Attempting best-effort cleanup for instance %s ...\n' "$INSTANCE_ID" >&2
+    code=$(curl -sS --connect-timeout 10 --max-time 30 -o /dev/null -w '%{http_code}' \
+      -H "Authorization: Bearer $AH_TOKEN" \
+      -X DELETE "$AH/api/instances/$INSTANCE_ID?confirm=true&wait=true") || code=000
+    if [ "$code" = 204 ] || [ "$code" = 404 ]; then
+      DELETED=1
+    else
+      printf 'Automatic cleanup failed (HTTP %s). Manually run: curl -X DELETE "%s/api/instances/%s?confirm=true&wait=true" -H "Authorization: Bearer $AH_TOKEN"\n' \
+        "$code" "$AH" "$INSTANCE_ID" >&2
+    fi
+  fi
+  rm -rf "$tmp"
+  exit "$status"
+}
+trap cleanup 0
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 # ── Helper: authenticated curl ─────────────────────────────────
 auth_curl() {
-  curl -sS --fail-with-body \
+  curl -sS --connect-timeout 10 --max-time 30 \
     -H "Authorization: Bearer $AH_TOKEN" \
-    -H 'Content-Type: application/json' \
-    "$@"
+    -H 'Content-Type: application/json' "$@"
 }
 
 # ── Step 1: Resolve saved config ID ────────────────────────────
-printf 'Resolving saved config %q ...\n' "$SAVED_CONFIG_NAME"
-config_list=$(auth_curl -o "$tmp/configs.json" -w '%{http_code}' \
-  "$AH/api/saved-configs") || exit 1
-if [ "$config_list" != 200 ]; then
-  printf 'GET saved-configs failed: HTTP %s\n' "$config_list" >&2
+printf 'Resolving saved config %s ...\n' "$SAVED_CONFIG_NAME"
+code=$(auth_curl -o "$tmp/me.json" -w '%{http_code}' "$AH/api/auth/me")
+if [ "$code" != 200 ]; then
+  printf 'GET auth/me failed: HTTP %s\n' "$code" >&2
+  exit 1
+fi
+CALLER_SUBJECT=$(jq -er '.subject | strings | select(length > 0)' "$tmp/me.json")
+code=$(auth_curl -o "$tmp/configs.json" -w '%{http_code}' \
+  "$AH/api/saved-configs")
+if [ "$code" != 200 ]; then
+  printf 'GET saved-configs failed: HTTP %s\n' "$code" >&2
+  exit 1
+fi
+SAVED_CONFIG_MATCHES=$(jq -r --arg name "$SAVED_CONFIG_NAME" \
+  --arg subject "$CALLER_SUBJECT" \
+  '[.[] | select(.name == $name and .agentType == "opencode" and .owner == $subject and (.id | type == "string") and (.id | length > 0))] | length' \
+  "$tmp/configs.json")
+if [ "$SAVED_CONFIG_MATCHES" != 1 ]; then
+  printf 'expected exactly one caller-owned OpenCode config named %s; found %s\n' \
+    "$SAVED_CONFIG_NAME" "$SAVED_CONFIG_MATCHES" >&2
   exit 1
 fi
 SAVED_CONFIG_ID=$(jq -r --arg name "$SAVED_CONFIG_NAME" \
-  '[.[] | select(.name == $name)] | first | .spec.id // empty' \
+  --arg subject "$CALLER_SUBJECT" \
+  '[.[] | select(.name == $name and .agentType == "opencode" and .owner == $subject)][0].id' \
   "$tmp/configs.json")
-if [ -z "$SAVED_CONFIG_ID" ]; then
-  printf 'saved config %q not found for this caller\n' "$SAVED_CONFIG_NAME" >&2
-  exit 1
-fi
 printf 'Using saved config %s\n' "$SAVED_CONFIG_ID"
 
 # ── Step 2: Preflight ──────────────────────────────────────────
 printf 'Preflight create ...\n'
 body=$(jq -n --arg name "$INSTANCE_NAME" \
   --arg configId "$SAVED_CONFIG_ID" \
+  --arg credentialId "$LLM_ENV_CREDENTIAL_ID" \
+  --arg baseUrl "$LLM_BASE_URL" --arg model "$LLM_MODEL" \
   '{name: $name, agentType: "opencode", mode: "persistent",
-    restoreConfigFromId: $configId}')
+    llmBaseUrl: $baseUrl, llmModels: [$model],
+    llmSetDefault: true, restoreConfigFromId: $configId,
+    envCredentialIds: [$credentialId]}')
 code=$(auth_curl -o "$tmp/preflight.json" -w '%{http_code}' \
-  -X POST "$AH/api/instances/check" -d "$body") || exit 1
+  -X POST "$AH/api/instances/check" -d "$body")
 if [ "$code" != 200 ]; then
   printf 'preflight failed: HTTP %s\n' "$code" >&2
   exit 1
@@ -131,13 +217,22 @@ fi
 # ── Step 3: Create instance ────────────────────────────────────
 printf 'Creating instance %s ...\n' "$INSTANCE_NAME"
 code=$(auth_curl -o "$tmp/instance.json" -w '%{http_code}' \
-  -X POST "$AH/api/instances?wait=true" -d "$body") || exit 1
+  -X POST "$AH/api/instances?wait=true" -d "$body") || {
+  printf 'create request failed or timed out before its instance ID was known; inspect instances named %s and clean up any created by this request\n' \
+    "$INSTANCE_NAME" >&2
+  exit 1
+}
 if [ "$code" != 201 ]; then
-  printf 'create failed: HTTP %s\n' "$code" >&2
+  printf 'create failed: HTTP %s; no instance ID was returned, inspect instances named %s for a possibly created resource\n' \
+    "$code" "$INSTANCE_NAME" >&2
   exit 1
 fi
 INSTANCE_ID=$(jq -er '.spec.id | strings | select(length > 0)' \
-  "$tmp/instance.json") || exit 1
+  "$tmp/instance.json") || {
+  printf 'create response had no instance ID; inspect instances named %s for a possibly created resource\n' \
+    "$INSTANCE_NAME" >&2
+  exit 1
+}
 printf 'Created instance: %s\n' "$INSTANCE_ID"
 
 # ── Step 4: Poll for Running phase ─────────────────────────────
@@ -147,7 +242,7 @@ phase=""
 while [ "$attempt" -lt 300 ]; do
   attempt=$((attempt + 1))
   code=$(auth_curl -o "$tmp/status.json" -w '%{http_code}' \
-    "$AH/api/instances/$INSTANCE_ID") || exit 1
+    "$AH/api/instances/$INSTANCE_ID")
   if [ "$code" != 200 ]; then
     printf 'GET instance failed: HTTP %s\n' "$code" >&2
     exit 1
@@ -174,13 +269,16 @@ task_body=$(jq -n --arg instr "$TASK_INSTRUCTIONS" \
   '{instructions: $instr, timeoutSeconds: 900}')
 code=$(auth_curl -o "$tmp/task.json" -w '%{http_code}' \
   -X POST "$AH/api/instances/$INSTANCE_ID/tasks" \
-  -d "$task_body") || exit 1
+  -d "$task_body")
 if [ "$code" != 202 ]; then
   printf 'task submission failed: HTTP %s\n' "$code" >&2
   exit 1
 fi
 TASK_ID=$(jq -er '.id | strings | select(length > 0)' \
-  "$tmp/task.json") || exit 1
+  "$tmp/task.json") || {
+  printf 'task response had no task ID; instance cleanup will run automatically\n' >&2
+  exit 1
+}
 printf 'Task submitted: %s\n' "$TASK_ID"
 
 # ── Step 6: Poll task status ───────────────────────────────────
@@ -190,38 +288,50 @@ task_status=""
 while [ "$attempt" -lt 600 ]; do
   attempt=$((attempt + 1))
   code=$(auth_curl -o "$tmp/task-status.json" -w '%{http_code}' \
-    "$AH/api/instances/$INSTANCE_ID/tasks/$TASK_ID") || exit 1
+    "$AH/api/instances/$INSTANCE_ID/tasks/$TASK_ID")
   if [ "$code" != 200 ]; then
     printf 'GET task failed: HTTP %s\n' "$code" >&2
     exit 1
   fi
-  task_status=$(jq -r '.status' "$tmp/task-status.json")
+  TASK_STATUS=$(jq -r '.status' "$tmp/task-status.json")
+  task_status=$TASK_STATUS
   case "$task_status" in
     Succeeded|Failed|Cancelled) break ;;
   esac
   sleep 2
 done
 if ! printf '%s' "$task_status" | grep -qE '^(Succeeded|Failed|Cancelled)$'; then
+  task_status=TimedOut
+  TASK_FAILED=1
   printf 'timed out waiting for task after 20 minutes\n' >&2
   exit 1
 fi
 printf 'Task finished with status: %s\n' "$task_status"
+if [ "$task_status" != "Succeeded" ]; then
+  TASK_FAILED=1
+  exit 1
+fi
 
 # ── Step 7: Collect output (task finished only) ────────────────
 if [ "$task_status" = "Succeeded" ]; then
   printf 'Collecting task output ...\n'
   code=$(auth_curl -o "$tmp/output.txt" -w '%{http_code}' \
-    "$AH/api/instances/$INSTANCE_ID/tasks/$TASK_ID/output") || exit 1
+    "$AH/api/instances/$INSTANCE_ID/tasks/$TASK_ID/output")
+
   if [ "$code" != 200 ]; then
     printf 'GET task output failed: HTTP %s\n' "$code" >&2
     exit 1
   fi
-  # Protect the output file from other users on the client machine.
-  umask 077
-  output_file="$tmp/task-output.txt"
-  cp "$tmp/output.txt" "$output_file"
-  printf 'Output saved to %s (%s bytes); remove after review.\n' \
-    "$output_file" "$(wc -c < "$output_file")"
+  # Create the protected caller-selected path without replacing an existing file.
+  ( set -C; : > "$OUTPUT_FILE" ) || {
+    printf 'output path appeared during the run; refusing to overwrite: %s\n' "$OUTPUT_FILE" >&2
+    exit 1
+  }
+  OUTPUT_CREATED=1
+  cp "$tmp/output.txt" "$OUTPUT_FILE"
+  OUTPUT_READY=1
+  printf 'Output saved to %s (%s bytes).\n' \
+    "$OUTPUT_FILE" "$(wc -c < "$OUTPUT_FILE")"
 else
   printf 'Task did not succeed; skipping output collection.\n'
 fi
@@ -229,16 +339,17 @@ fi
 # ── Step 8: Delete instance ────────────────────────────────────
 printf 'Deleting instance %s ...\n' "$INSTANCE_ID"
 code=$(auth_curl -o /dev/null -w '%{http_code}' \
-  -X DELETE "$AH/api/instances/$INSTANCE_ID?confirm=true&wait=true") || exit 1
+  -X DELETE "$AH/api/instances/$INSTANCE_ID?confirm=true&wait=true")
 if [ "$code" != 204 ]; then
   printf 'delete failed: HTTP %s\n' "$code" >&2
   exit 1
 fi
+DELETED=1
 printf 'Instance deleted\n'
 
 # ── Verify deletion ────────────────────────────────────────────
 code=$(auth_curl -o /dev/null -w '%{http_code}' \
-  "$AH/api/instances/$INSTANCE_ID") || exit 1
+  "$AH/api/instances/$INSTANCE_ID")
 if [ "$code" != 404 ]; then
   printf 'instance still visible after delete (HTTP %s)\n' "$code" >&2
   exit 1
@@ -251,18 +362,21 @@ printf 'Done.\n'
 
 - **No real secrets in output.** The script reads `AH_TOKEN` from the
   environment and passes it in an `Authorization` header. It never prints
-  the token value, the response body from key creation, or task output to
-  stdout. Task output is written to a user-readable file with `umask 077`.
-- **Only caller-owned resources.** The script uses only the instance ID
-  returned by its own create response and the saved config ID resolved
-  from the caller's own config list. It never operates on another user's
-  instance.
+  the token value, provider secret, or task output to stdout. Task output is
+  written to a new caller-selected file with `umask 077`; an existing path is
+  never overwritten.
+- **Only caller-owned resources.** The script filters saved configs by the
+  authenticated subject, then uses only the instance ID returned by its own
+  create response. It never operates on another user's config or instance.
 - **Bounded polling.** Both the instance-phase poll and the task-status
   poll have hard timeout limits (10 and 20 minutes respectively). The
-  script exits with a non-zero status if a timeout is reached.
-- **Cleanup on exit.** The `trap` ensures the temporary directory is
-  removed on normal exit, `Ctrl-C`, and signals. The instance itself is
-  deleted before the script exits.
+  script exits with a non-zero status if a timeout is reached and attempts
+  cleanup of the created instance.
+- **Best-effort instance cleanup.** After the create response supplies an
+  ID, the exit/signal trap attempts a bounded DELETE for that ID only. A
+  failed deletion prints the ID and a manual cleanup command. A create
+  timeout before the ID is known cannot be cleaned automatically; inspect
+  instances matching the unique name before manual cleanup.
 - **Idempotency.** The script does not attempt to recreate a resource that
   was deleted in a previous run. The instance name includes a timestamp to
   avoid collisions. If a collision occurs, preflight or create will return
@@ -277,12 +391,14 @@ printf 'Done.\n'
 
 ## Limitations
 
-- The script assumes the saved config contains a valid provider
-  configuration for the agent type. If the agent cannot authenticate to
-  its model provider, the task will fail at runtime.
-- The script does not handle partial failures after instance creation. If
-  the script is interrupted between create and delete, the instance will
-  remain and must be cleaned up manually.
+- The script assumes the saved config contains valid provider configuration
+  and the agent has a supported provider credential attached. OpenCode saved
+  configs do not preserve login/session state. If provider authentication is
+  unavailable, the task will fail; after an ID is returned, the exit trap
+  attempts cleanup, with manual cleanup required if that request also fails.
+- If create times out before the response ID is known, automatic cleanup is
+  not possible. Inspect instances with the unique `INSTANCE_NAME` and delete
+  only the resource confirmed to have been created by this invocation.
 - Task output is capped at 64 KiB by the server. Longer output is
   truncated to the last 64 KiB.
 - The script does not support `auth.mode=none` out of the box; see the

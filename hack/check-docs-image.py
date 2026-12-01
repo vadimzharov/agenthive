@@ -13,6 +13,8 @@ expected = {
     "app/docs/guides/conventions/index.html",
     "app/docs/guides/working-with-agents/index.html",
     "app/docs/guides/tasks/index.html",
+    "app/docs/guides/scripting-example/index.html",
+    "app/docs/guides/terminal-browser-shell-logs/index.html",
     "app/docs/api/index.html",
     "app/docs/storage/index.html",
     "app/docs/external-urls/index.html",
@@ -26,6 +28,8 @@ expected = {
     "app/docs/guides/getting-started.md",
     "app/docs/guides/conventions.md",
     "app/docs/guides/working-with-agents.md",
+    "app/docs/guides/scripting-example.md",
+    "app/docs/guides/terminal-browser-shell-logs.md",
 }
 with tarfile.open(sys.argv[1], "r") as image:
     index = json.load(image.extractfile("index.json"))
@@ -44,4 +48,4 @@ with tarfile.open(sys.argv[1], "r") as image:
 missing = sorted(expected - found)
 if missing:
     raise SystemExit("docs image is missing: " + ", ".join(missing))
-print("built image contains docs index, API landing, storage page, getting-started, conventions, working-with-agents, tasks, create/edit agent guide, external URLs page, offline search, local shim, llms.txt and Markdown copies")
+print("built image contains docs index, API landing, storage page, getting-started, conventions, working-with-agents, tasks, terminal/browser/shell/logs guide, create/edit agent guide, external URLs page, offline search, local shim, llms.txt and Markdown copies")

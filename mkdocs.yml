@@ -23,6 +23,7 @@ nav:
           - Working with agents: guides/working-with-agents.md
           - Tasks: guides/tasks.md
           - Scripting example: guides/scripting-example.md
+          - Terminal, browser, shell and logs: guides/terminal-browser-shell-logs.md
       - Concepts:
           - The harness: harness.md
       - Installation: installation.md
