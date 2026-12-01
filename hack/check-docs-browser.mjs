@@ -15,6 +15,13 @@ const mime = { '.css': 'text/css', '.html': 'text/html', '.js': 'text/javascript
 const server = createServer(async (req, res) => {
   const pathname = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
   if (pathname === '/docs/__worker-test.js') { res.setHeader('Content-Type', 'text/javascript'); res.end("postMessage('worker-ready')"); return; }
+  // Minimal OpenAPI spec for the interactive viewer test — the viewer only
+  // needs a valid spec to render; route correctness is checked by Go tests.
+  if (pathname === '/api/openapi.json') {
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify({ openapi: '3.1.0', info: { title: 'AgentHive API', version: '0.2.0' }, paths: {} }));
+    return;
+  }
   if (!pathname.startsWith('/docs/')) { res.writeHead(404).end(); return; }
   let rel = pathname.slice('/docs/'.length) || 'index.html';
   if (rel.endsWith('/')) rel += 'index.html';
@@ -94,6 +101,14 @@ try {
     }
     await page.waitForFunction(() => document.querySelector('.md-search-result__list')?.textContent?.toLowerCase().includes('namespace'));
     await page.goto(`${origin}/docs/api/`, { waitUntil: 'networkidle' });
+
+    // Also load the interactive API reference viewer and verify it loads
+    // the bundled Scalar bundle without external requests.
+    await page.goto(`${origin}/docs/api/reference/`, { waitUntil: 'networkidle', timeout: 15000 });
+    const scalarLoaded = await page.evaluate(() => typeof Scalar !== 'undefined');
+    if (!scalarLoaded) {
+      throw new Error(`${name}: Scalar not loaded on API reference viewer page`);
+    }
     if (!legacyShim) {
       const workerMessage = page.evaluate(() => new Promise((resolveMessage, rejectMessage) => {
         if (!window.IFrameWorker) return rejectMessage(new Error('local iframe worker shim was not loaded'));

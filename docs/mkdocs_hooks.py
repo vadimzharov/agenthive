@@ -1,8 +1,8 @@
 """Keep server-friendly directory URLs while retaining Material offline search.
 
-Also generates Markdown copies and llms.txt during ``mkdocs build`` via the
-``on_post_build`` hook so that every docs build (including Docker and Pages)
-produces the agent-facing Markdown output without a separate invocation.
+Also generates Markdown copies, llms.txt, and the interactive API viewer
+during ``mkdocs build`` via the ``on_post_build`` hook.  The viewer HTML
+is generated from a template with the try-it build flag injected.
 """
 
 import os
@@ -20,6 +20,37 @@ def _is_dir_ancestor(candidate, root):
     return (candidate == root or
             candidate.startswith(root + os.sep) or
             candidate.startswith(root + "\\\\"))
+
+
+def _generate_viewer(docs_dir, site_dir):
+    """Generate the interactive API viewer HTML from a template.
+
+    Reads ``docs/api/reference.html.template`` and replaces the
+    ``{{TRY_IT_ENABLED}}`` placeholder with ``true`` or ``false`` based
+    on the ``AGENTHIVE_DOCS_TRY_IT`` environment variable.
+
+    * Built-in docs (live instance): try-it enabled (default).
+    * GitHub Pages static build: try-it disabled (AGENTHIVE_DOCS_TRY_IT=0).
+    """
+    template_path = os.path.join(docs_dir, "api", "reference.html.template")
+    if not os.path.isfile(template_path):
+        return
+
+    with open(template_path, encoding="utf-8") as f:
+        template = f.read()
+
+    # Default: try-it enabled for the built-in docs on a live instance.
+    # GitHub Pages builds set AGENTHIVE_DOCS_TRY_IT=0 to disable it.
+    try_it = os.environ.get("AGENTHIVE_DOCS_TRY_IT", "1")
+    enabled = "true" if try_it not in ("0", "false", "") else "false"
+
+    html = template.replace("{{TRY_IT_ENABLED}}", enabled)
+
+    dest_dir = os.path.join(site_dir, "api", "reference")
+    os.makedirs(dest_dir, exist_ok=True)
+    dest = os.path.join(dest_dir, "index.html")
+    with open(dest, "w", encoding="utf-8") as f:
+        f.write(html)
 
 
 def on_post_build(config):
@@ -180,6 +211,7 @@ def on_post_build(config):
         "### API specification",
         "",
         "- [Current incomplete OpenAPI spec](../api/openapi.json) — machine-readable JSON served only by your AgentHive installation; this relative link resolves from `/docs/llms.txt` to `/api/openapi.json` on a live instance, and does not work on the static GitHub Pages documentation site.",
+        "- [Interactive API reference viewer](api/reference/) — bundled Scalar viewer with the same spec; \"Try it\" works on live instances with your session cookie or an API key, and is disabled on the static GitHub Pages copy.",
         "",
     ])
 
@@ -187,4 +219,7 @@ def on_post_build(config):
     with open(llms_path, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
 
-    print(f"Generated {len(entries)} Markdown copies and llms.txt in {site_dir}")
+    # --- generate interactive API viewer HTML ---
+    _generate_viewer(docs_dir, site_dir)
+
+    print(f"Generated {len(entries)} Markdown copies, llms.txt, and API viewer in {site_dir}")

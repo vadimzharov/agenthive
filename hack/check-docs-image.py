@@ -21,6 +21,11 @@ expected = {
     "app/docs/search/search_index.js",
     "app/docs/js/iframe-worker-shim.js",
     "app/docs/js/iframe-worker-LICENSE.txt",
+    # #432: bundled Scalar viewer for interactive API reference
+    "app/docs/api/reference/index.html",
+    "app/docs/js/scalar.standalone.js",
+    "app/docs/js/scalar.style.css",
+    "app/docs/js/scalar-LICENSE.txt",
     # #489: Markdown copies and llms.txt for agent consumption
     "app/docs/llms.txt",
     "app/docs/index.md",
@@ -45,4 +50,4 @@ with tarfile.open(sys.argv[1], "r") as image:
 missing = sorted(expected - found)
 if missing:
     raise SystemExit("docs image is missing: " + ", ".join(missing))
-print("built image contains docs index, API landing, storage page, getting-started, conventions, working-with-agents, tasks, terminal/browser/shell/logs guide, create/edit agent guide, external URLs page, offline search, local shim, llms.txt and Markdown copies")
+print("built image contains docs index, API landing, storage page, getting-started, conventions, working-with-agents, tasks, terminal/browser/shell/logs guide, create/edit agent guide, external URLs page, offline search, local shim, Scalar viewer, llms.txt and Markdown copies")

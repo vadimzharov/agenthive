@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>AgentHive API Reference</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="stylesheet" href="/docs/js/scalar.style.css" />
+  <style>
+    body { margin: 0; padding: 0; }
+    #scalar-loading {
+      display: flex; align-items: center; justify-content: center;
+      height: 100vh; font-family: system-ui, -apple-system, sans-serif;
+      color: #666; font-size: 14px;
+    }
+    #scalar-loading.error { color: #c00; }
+  </style>
+</head>
+<body>
+  <div id="scalar-loading">Loading API reference&hellip;</div>
+  <div id="api-reference"></div>
+
+  <script src="/docs/js/scalar.standalone.js"></script>
+  <script>
+    (function () {
+      var specUrl = '/api/openapi.json';
+      var loading = document.getElementById('scalar-loading');
+
+      /* TRY_IT_ENABLED is injected at build time:
+       *   Built-in docs  → true  (live AgentHive instance)
+       *   GitHub Pages   → false (static, no API behind it)
+       */
+      var TRY_IT_ENABLED = {{TRY_IT_ENABLED}};
+
+      Scalar.createApiReference('#api-reference', {
+        spec: { url: specUrl },
+        proxyUrl: undefined,
+        documentDownloadType: 'none',
+        hideTestRequestButton: !TRY_IT_ENABLED,
+        isEditable: false,
+      });
+
+      /* Remove loading indicator once Scalar mounts. */
+      var observer = new MutationObserver(function () {
+        if (document.querySelector('.scalar-app')) {
+          loading.style.display = 'none';
+          observer.disconnect();
+        }
+      });
+      observer.observe(document.getElementById('api-reference'), { childList: true, subtree: true });
+    })();
+  </script>
+</body>
+</html>

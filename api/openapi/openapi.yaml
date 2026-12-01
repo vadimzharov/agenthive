@@ -8,6 +8,11 @@ info:
     This spec version is independent of the AgentHive application release
     version and tracks changes to the OpenAPI document itself.
 
+    **This spec is incomplete.** Only a subset of the registered routes
+    is fully documented. The remaining proxy, WebSocket and streaming
+    routes have minimal entries or are not yet covered. See issue #432
+    for the rollout plan.
+
     Authentication is one of:
     - Session cookie (`agenthive-session`) in `auth.mode=local`
     - Bearer API key (`ahk_…`) in `auth.mode=local` or `auth.mode=proxy`

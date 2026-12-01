@@ -64,3 +64,41 @@ if [ -f "$tmp2/docs-site/architecture.md" ]; then
   exit 1
 fi
 echo "excluded nav leak test passed"
+
+# Pages mode: rebuild with AGENTHIVE_DOCS_TRY_IT=0 and verify the viewer
+# has try-it disabled (no session cookies sent, Send button hidden).
+tmp3=$(mktemp -d)
+trap 'rm -rf "$tmp" "$tmp2" "$tmp3"' EXIT HUP INT TERM
+cp "$root/mkdocs.yml" "$tmp3/mkdocs.yml"
+cp -R "$root/docs" "$tmp3/docs"
+AGENTHIVE_DOCS_TRY_IT=0 mkdocs build --strict --config-file "$tmp3/mkdocs.yml"
+PAGES_SITE=$(python3 -c "
+import yaml
+with open('$tmp3/mkdocs.yml') as f:
+    cfg = yaml.safe_load(f)
+sd = cfg.get('site_dir', 'docs-site')
+if not sd.startswith('/'):
+    sd = '$tmp3/' + sd
+print(sd)
+")
+# Check the viewer HTML has TRY_IT_ENABLED = false
+if grep -q 'TRY_IT_ENABLED = true' "$PAGES_SITE/api/reference/index.html" 2>/dev/null; then
+  echo "Pages build: viewer still has try-it enabled" >&2
+  exit 1
+fi
+if ! grep -q 'TRY_IT_ENABLED = false' "$PAGES_SITE/api/reference/index.html" 2>/dev/null; then
+  echo "Pages build: viewer missing TRY_IT_ENABLED = false" >&2
+  exit 1
+fi
+echo "Pages build: viewer has try-it disabled as expected"
+
+# Built-in mode: the default build above must have try-it enabled
+if grep -q 'TRY_IT_ENABLED = false' "$SITE_DIR/api/reference/index.html" 2>/dev/null; then
+  echo "Built-in build: viewer has try-it disabled — should be enabled" >&2
+  exit 1
+fi
+if ! grep -q 'TRY_IT_ENABLED = true' "$SITE_DIR/api/reference/index.html" 2>/dev/null; then
+  echo "Built-in build: viewer missing TRY_IT_ENABLED = true" >&2
+  exit 1
+fi
+echo "Built-in build: viewer has try-it enabled as expected"

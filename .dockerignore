@@ -14,3 +14,7 @@ web/dist
 
 !docs/mkdocs_hooks.py
 !docs/js/iframe-worker-LICENSE.txt
+!docs/js/scalar.standalone.js
+!docs/js/scalar.style.css
+!docs/js/scalar-LICENSE.txt
+!docs/api/reference.html.template

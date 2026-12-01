@@ -4,7 +4,18 @@ Every route that `agenthive` registers (`internal/apiserver/server.go`). The
 admin UI uses this same API, so anything you can do in the UI you can also
 script.
 
-Current incomplete OpenAPI spec: use `../api/openapi.json` relative to this docs site (resolves to `/api/openapi.json` on your AgentHive installation); this endpoint is not available on the static GitHub Pages documentation site.
+**Interactive viewer.** Navigate to `/docs/api/reference/` for the bundled
+Scalar viewer with the current OpenAPI spec. On a live AgentHive installation
+the viewer fetches the spec from `/api/openapi.json` and supports "Try it" with
+your session cookie or an API key. The static GitHub Pages copy has "Try it"
+disabled because there is no API server behind it.
+
+**Incomplete spec.** The current OpenAPI spec documents a subset of the
+registered routes. The remaining proxy, WebSocket and streaming routes have
+minimal entries or are not yet covered. See issue #432 for the rollout plan.
+Use `../api/openapi.json` relative to this docs site (resolves to
+`/api/openapi.json` on your AgentHive installation); this endpoint is not
+available on the static GitHub Pages documentation site.
 
 - [Conventions](#conventions)
 - [Health and version](#health-and-version)
