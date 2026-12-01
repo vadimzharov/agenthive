@@ -613,6 +613,14 @@ func TestOpenAPICredentialSharingPolicy(t *testing.T) {
 	if !strings.Contains(propDesc, "unowned") && !strings.Contains(propDesc, "their own") {
 		t.Error("ShareCredentialRequest.shared description must cover both unowned and admin-own cases")
 	}
+	for _, required := range shareReq.Value.Required {
+		if required == "shared" {
+			t.Error("ShareCredentialRequest.shared must be optional because the handler accepts an omitted field as false")
+		}
+	}
+	if err := shareReq.Value.VisitJSON(map[string]any{}); err != nil {
+		t.Errorf("empty object should validate as an accepted ShareCredentialRequest: %v", err)
+	}
 
 	// Credential schema shared field must not repeat the incorrect "only
 	// unowned" claim.

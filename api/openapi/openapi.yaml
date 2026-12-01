@@ -2831,9 +2831,6 @@ components:
             True to share with all users; false to unshare. An admin
             may share only unowned credentials or their own. Any admin
             may unshare any shared credential at any time.
-      required:
-        - shared
-
     SavedConfig:
       type: object
       description: >
