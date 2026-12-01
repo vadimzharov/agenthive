@@ -66,28 +66,31 @@ The script below follows this flow:
    are rejected rather than selected arbitrarily.
 2. **Preflight** — `POST /api/instances/check` validates the create body
    without side effects (`200` on success).
-3. **Create** — `POST /api/instances?wait=true` creates the instance with
-   `restoreConfigFromId` set to the saved config ID. Waits for the
-   controller to apply the request (`201` on success).
-4. **Poll for Running** — repeatedly reads `GET /api/instances/{id}` until
-   `phase` is `Running` (bounded to 10 minutes).
+3. **Create** — `POST /api/instances` creates the instance asynchronously
+   (`202 Accepted`). The response body contains the instance ID and a
+   `requestId`. Then poll `GET /api/instances/{id}` until
+   `observedRequestId` matches the `requestId` (bounded to 10 minutes),
+   check `applyError` is empty, and confirm `phase` is `Running`.
 5. **Submit a task** — `POST /api/instances/{id}/tasks` queues a single task
    (`202`).
 6. **Poll the task** — reads `GET /api/instances/{id}/tasks/{taskId}` until
    the task reaches a terminal status (bounded to 20 minutes).
 7. **Collect output** — `GET /api/instances/{id}/tasks/{taskId}/output`
    retrieves the task output into a newly created, protected local file.
-8. **Delete the instance** — `DELETE /api/instances/{id}?confirm=true&wait=true`
-   tears down the instance and waits for completion (`204`).
+8. **Delete the instance** — `DELETE /api/instances/{id}?confirm=true`
+   initiates asynchronous deletion (`202`). Then poll
+   `GET /api/instances/{id}` until it returns `404` (bounded to 10 minutes),
+   confirming all namespaces are gone.
 
 Temporary request files are cleaned up on exit. Once the create response
 provides an instance ID, the script attempts bounded best-effort deletion on
-normal exit, task failure, timeout, or interruption. If deletion fails, it
-prints the instance ID and the manual cleanup command; if create times out
-before the ID is known, inspect the instance list for the unique name and clean
-up any instance created by that request. HTTP status codes are checked
-explicitly, including the expected final `404`. No tokens, secrets, real
-hostnames, or private output are printed.
+normal exit, task failure, timeout, or interruption. The cleanup DELETE is
+asynchronous (`202`) followed by bounded polling for `404`. If deletion fails
+or times out, the script prints the instance ID and the manual cleanup
+command. If create times out before the ID is known, inspect the instance list
+for the unique name and clean up any instance created by that request. HTTP
+status codes are checked explicitly, including the expected final `404`. No
+tokens, secrets, real hostnames, or private output are printed.
 
 ```sh
 #!/bin/sh
@@ -108,7 +111,7 @@ fi
 
 # ── Saved config ───────────────────────────────────────────────
 # Name of the saved config to restore. Must exist and be owned by the
-# same caller; none mode uses the shared none: identity.
+# same caller subject (returned by GET /api/auth/me).
 SAVED_CONFIG_NAME="${SAVED_CONFIG_NAME:-my-saved-config}"
 
 # ── Output file ────────────────────────────────────────────────
@@ -154,20 +157,40 @@ cleanup() {
     printf 'Attempting best-effort cleanup for instance %s ...\n' "$INSTANCE_ID" >&2
     if [ "$AUTH_MODE" = none ]; then
       code=$(curl -sS --connect-timeout 10 --max-time 30 -o /dev/null -w '%{http_code}' \
-        -X DELETE "$AH/api/instances/$INSTANCE_ID?confirm=true&wait=true") || code=000
+        -X DELETE "$AH/api/instances/$INSTANCE_ID?confirm=true") || code=000
     else
       code=$(curl -sS --connect-timeout 10 --max-time 30 -o /dev/null -w '%{http_code}' \
         -H "Authorization: Bearer $AH_TOKEN" \
-        -X DELETE "$AH/api/instances/$INSTANCE_ID?confirm=true&wait=true") || code=000
+        -X DELETE "$AH/api/instances/$INSTANCE_ID?confirm=true") || code=000
     fi
-    if [ "$code" = 204 ] || [ "$code" = 404 ]; then
+    if [ "$code" = 202 ]; then
+      # Async delete accepted; poll for 404 with bounded timeout.
+      _attempt=0
+      while [ "$_attempt" -lt 30 ]; do
+        _attempt=$((_attempt + 1))
+        if [ "$AUTH_MODE" = none ]; then
+          _code=$(curl -sS --connect-timeout 10 --max-time 10 -o /dev/null -w '%{http_code}' \
+            "$AH/api/instances/$INSTANCE_ID") || _code=000
+        else
+          _code=$(curl -sS --connect-timeout 10 --max-time 10 -o /dev/null -w '%{http_code}' \
+            -H "Authorization: Bearer $AH_TOKEN" \
+            "$AH/api/instances/$INSTANCE_ID") || _code=000
+        fi
+        if [ "$_code" = 404 ]; then
+          DELETED=1
+          break
+        fi
+        sleep 2
+      done
+    elif [ "$code" = 404 ]; then
       DELETED=1
-    else
+    fi
+    if [ "$DELETED" -ne 1 ]; then
       if [ "$AUTH_MODE" = none ]; then
-        printf 'Automatic cleanup failed (HTTP %s). Manually run: curl -X DELETE "%s/api/instances/%s?confirm=true&wait=true"\n' \
+        printf 'Automatic cleanup failed (HTTP %s). Manually run: curl -X DELETE "%s/api/instances/%s?confirm=true"\n' \
           "$code" "$AH" "$INSTANCE_ID" >&2
       else
-        printf 'Automatic cleanup failed (HTTP %s). Manually run: curl -X DELETE "%s/api/instances/%s?confirm=true&wait=true" -H "Authorization: Bearer $AH_TOKEN"\n' \
+        printf 'Automatic cleanup failed (HTTP %s). Manually run: curl -X DELETE "%s/api/instances/%s?confirm=true" -H "Authorization: Bearer $AH_TOKEN"\n' \
           "$code" "$AH" "$INSTANCE_ID" >&2
       fi
     fi
@@ -238,15 +261,15 @@ if [ "$code" != 200 ]; then
   exit 1
 fi
 
-# ── Step 3: Create instance ────────────────────────────────────
+# ── Step 3: Create instance (async) ────────────────────────────
 printf 'Creating instance %s ...\n' "$INSTANCE_NAME"
 code=$(auth_curl -o "$tmp/instance.json" -w '%{http_code}' \
-  -X POST "$AH/api/instances?wait=true" -d "$body") || {
+  -X POST "$AH/api/instances" -d "$body") || {
   printf 'create request failed or timed out before its instance ID was known; inspect instances named %s and clean up any created by this request\n' \
     "$INSTANCE_NAME" >&2
   exit 1
 }
-if [ "$code" != 201 ]; then
+if [ "$code" != 202 ]; then
   printf 'create failed: HTTP %s; no instance ID was returned, inspect instances named %s for a possibly created resource\n' \
     "$code" "$INSTANCE_NAME" >&2
   exit 1
@@ -257,10 +280,15 @@ INSTANCE_ID=$(jq -er '.spec.id | strings | select(length > 0)' \
     "$INSTANCE_NAME" >&2
   exit 1
 }
-printf 'Created instance: %s\n' "$INSTANCE_ID"
+REQUEST_ID=$(jq -er '.requestId | strings | select(length > 0)' \
+  "$tmp/instance.json") || {
+  printf 'create response had no requestId\n' >&2
+  exit 1
+}
+printf 'Created instance: %s (requestId: %s)\n' "$INSTANCE_ID" "$REQUEST_ID"
 
-# ── Step 4: Poll for Running phase ─────────────────────────────
-printf 'Waiting for Running phase ...\n'
+# ── Step 4: Poll for apply complete + Running phase ────────────
+printf 'Waiting for instance to be Running ...\n'
 attempt=0
 phase=""
 while [ "$attempt" -lt 300 ]; do
@@ -271,10 +299,18 @@ while [ "$attempt" -lt 300 ]; do
     printf 'GET instance failed: HTTP %s\n' "$code" >&2
     exit 1
   fi
+  observed=$(jq -r '.observedRequestId // ""' "$tmp/status.json")
+  if [ "$observed" = "$REQUEST_ID" ]; then
+    apply_error=$(jq -r '.applyError // ""' "$tmp/status.json")
+    if [ -n "$apply_error" ]; then
+      printf 'apply failed: %s\n' "$apply_error" >&2
+      exit 1
+    fi
+  fi
   phase=$(jq -r '.phase // ""' "$tmp/status.json")
   case "$phase" in
     Running) break ;;
-    Failed|Error)
+    Failed|Error|Deleting)
       printf 'instance entered phase %s; not proceeding\n' "$phase" >&2
       exit 1
       ;;
@@ -360,25 +396,32 @@ else
   printf 'Task did not succeed; skipping output collection.\n'
 fi
 
-# ── Step 8: Delete instance ────────────────────────────────────
+# ── Step 8: Delete instance (async) ────────────────────────────
 printf 'Deleting instance %s ...\n' "$INSTANCE_ID"
 code=$(auth_curl -o /dev/null -w '%{http_code}' \
-  -X DELETE "$AH/api/instances/$INSTANCE_ID?confirm=true&wait=true")
-if [ "$code" != 204 ]; then
-  printf 'delete failed: HTTP %s\n' "$code" >&2
+  -X DELETE "$AH/api/instances/$INSTANCE_ID?confirm=true")
+if [ "$code" != 202 ]; then
+  printf 'delete request failed: HTTP %s\n' "$code" >&2
+  exit 1
+fi
+
+# ── Poll for deletion (404) ────────────────────────────────────
+attempt=0
+while [ "$attempt" -lt 300 ]; do
+  attempt=$((attempt + 1))
+  code=$(auth_curl -o /dev/null -w '%{http_code}' \
+    "$AH/api/instances/$INSTANCE_ID")
+  if [ "$code" = 404 ]; then
+    break
+  fi
+  sleep 2
+done
+if [ "$code" != 404 ]; then
+  printf 'timed out waiting for instance deletion after 10 minutes\n' >&2
   exit 1
 fi
 DELETED=1
-printf 'Instance deleted\n'
-
-# ── Verify deletion ────────────────────────────────────────────
-code=$(auth_curl -o /dev/null -w '%{http_code}' \
-  "$AH/api/instances/$INSTANCE_ID")
-if [ "$code" != 404 ]; then
-  printf 'instance still visible after delete (HTTP %s)\n' "$code" >&2
-  exit 1
-fi
-printf 'Deletion verified: instance no longer accessible.\n'
+printf 'Instance deleted and verified.\n'
 printf 'Done.\n'
 ```
 
@@ -391,10 +434,13 @@ printf 'Done.\n'
   stdout. Task output is written to a new caller-selected file with
   `umask 077`; an existing path is never overwritten.
 - **Only caller-owned resources.** In local/proxy mode, the script filters
-  saved configs by the authenticated subject. In `none` mode, all configs
-  belong to the shared `none:` identity. The script uses only the instance ID
-  returned by its own create response and never operates on another user's
-  config or instance.
+  saved configs by the authenticated subject. In `none` mode, the server
+  returns all configs; some may have been created while the server used a
+  different auth mode and therefore carry a non-`none:` owner. The script
+  filters by the subject returned from `GET /api/auth/me` in all modes, so it
+  only selects configs owned by the current caller. The script uses only the
+  instance ID returned by its own create response and never operates on
+  another user's config or instance.
 - **Bounded polling.** Both the instance-phase poll and the task-status
   poll have hard timeout limits (10 and 20 minutes respectively). The
   script exits with a non-zero status if a timeout is reached and attempts

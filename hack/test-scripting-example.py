@@ -55,9 +55,14 @@ class API(http.server.BaseHTTPRequestHandler):
                 configs.append({"id": "alice-config-2", "owner": owner, "name": "my-saved-config", "agentType": "opencode"})
             return self.respond(200, json.dumps(configs).encode())
         if self.path == "/api/instances/instance-1":
-            if type(self).mode == "success" and any(method == "DELETE" and path.endswith("confirm=true&wait=true") for method, path, _ in type(self).requests):
+            if type(self)._deleted:
                 return self.respond(404)
-            return self.respond(200, b'{"phase":"Running"}')
+            return self.respond(200, json.dumps({
+                "phase": "Running",
+                "requestId": "req-1",
+                "observedRequestId": "req-1",
+                "applyError": ""
+            }).encode())
         if self.path == "/api/instances/instance-1/tasks/task-1":
             status = "Succeeded" if type(self).mode == "success" else "Failed"
             return self.respond(200, json.dumps({"status": status}).encode())
@@ -73,16 +78,26 @@ class API(http.server.BaseHTTPRequestHandler):
         type(self).requests.append(("POST", self.path, parsed))
         if self.path == "/api/instances/check":
             return self.respond(200, b"{}")
-        if self.path == "/api/instances?wait=true":
-            return self.respond(201, b'{"spec":{"id":"instance-1"}}')
+        if self.path == "/api/instances":
+            return self.respond(202, json.dumps({
+                "spec": {"id": "instance-1"},
+                "requestId": "req-1",
+                "phase": "Provisioning"
+            }).encode())
         if self.path == "/api/instances/instance-1/tasks":
             return self.respond(202, b'{"id":"task-1"}')
         return self.respond(404)
 
     def do_DELETE(self):
+        self.record_auth()
         type(self).requests.append(("DELETE", self.path, None))
         if type(self).mode == "success":
-            return self.respond(204)
+            type(self)._deleted = True
+            return self.respond(202, json.dumps({
+                "spec": {"id": "instance-1"},
+                "requestId": "del-1",
+                "phase": "Deleting"
+            }).encode())
         return self.respond(500)
 
 
@@ -91,6 +106,8 @@ class ScriptMockTests(unittest.TestCase):
         API.mode = mode
         API.auth_mode = auth_mode
         API.requests = []
+        API.authorization_headers = []
+        API._deleted = False
         server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), API)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
@@ -121,18 +138,18 @@ class ScriptMockTests(unittest.TestCase):
         result, output, requests = self.run_script("success")
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
         self.assertEqual(output, "mock task output")
-        create = next(item[2] for item in requests if item[0] == "POST" and item[1] == "/api/instances?wait=true")
+        create = next(item[2] for item in requests if item[0] == "POST" and item[1] == "/api/instances")
         self.assertEqual(create["restoreConfigFromId"], "alice-config")
         self.assertEqual(create["envCredentialIds"], ["credential-1"])
         self.assertEqual(create["llmBaseUrl"], "https://gateway.example.invalid/v1")
-        self.assertIn(("DELETE", "/api/instances/instance-1?confirm=true&wait=true", None), requests)
+        self.assertIn(("DELETE", "/api/instances/instance-1?confirm=true", None), requests)
         self.assertIn(("GET", "/api/instances/instance-1", None), requests)
 
     def test_task_failure_cleans_up_without_output(self):
         result, output, requests = self.run_script("failure")
         self.assertNotEqual(result.returncode, 0)
         self.assertIsNone(output)
-        self.assertIn(("DELETE", "/api/instances/instance-1?confirm=true&wait=true", None), requests)
+        self.assertIn(("DELETE", "/api/instances/instance-1?confirm=true", None), requests)
         self.assertIn("Manually run:", result.stderr)
         self.assertNotIn(("GET", "/api/instances/instance-1/tasks/task-1/output", None), requests)
 
@@ -140,29 +157,42 @@ class ScriptMockTests(unittest.TestCase):
         result, output, requests = self.run_script("success", existing_output=True)
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(output, "keep-me")
-        self.assertFalse(any(item[0] == "POST" and item[1] == "/api/instances?wait=true" for item in requests))
+        self.assertFalse(any(item[0] == "POST" and item[1] == "/api/instances" for item in requests))
 
     def test_ambiguous_owned_configs_are_rejected_before_create(self):
         result, output, requests = self.run_script("ambiguous")
         self.assertNotEqual(result.returncode, 0)
-        self.assertFalse(any(item[0] == "POST" and item[1] == "/api/instances?wait=true" for item in requests))
+        self.assertFalse(any(item[0] == "POST" and item[1] == "/api/instances" for item in requests))
         self.assertIsNone(output)
 
     def test_none_mode_success_with_persisted_output(self):
         result, output, requests = self.run_script("success", auth_mode="none")
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
         self.assertEqual(output, "mock task output")
-        create = next(item[2] for item in requests if item[0] == "POST" and item[1] == "/api/instances?wait=true")
+        create = next(item[2] for item in requests if item[0] == "POST" and item[1] == "/api/instances")
         self.assertEqual(create["restoreConfigFromId"], "alice-config")
-        self.assertIn(("DELETE", "/api/instances/instance-1?confirm=true&wait=true", None), requests)
+        self.assertIn(("DELETE", "/api/instances/instance-1?confirm=true", None), requests)
         self.assertIn(("GET", "/api/instances/instance-1", None), requests)
 
     def test_none_mode_failure_cleanup(self):
         result, output, requests = self.run_script("failure", auth_mode="none")
         self.assertNotEqual(result.returncode, 0)
         self.assertIsNone(output)
-        self.assertIn(("DELETE", "/api/instances/instance-1?confirm=true&wait=true", None), requests)
+        self.assertIn(("DELETE", "/api/instances/instance-1?confirm=true", None), requests)
         self.assertNotIn(("GET", "/api/instances/instance-1/tasks/task-1/output", None), requests)
+
+    def test_none_mode_no_auth_headers_sent(self):
+        result, output, requests = self.run_script("success", auth_mode="none")
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        for method, path, auth in API.authorization_headers:
+            self.assertIsNone(auth, f"Authorization header present on {method} {path}")
+
+    def test_local_mode_auth_headers_present(self):
+        result, output, requests = self.run_script("success", auth_mode="local")
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        for method, path, auth in API.authorization_headers:
+            self.assertIsNotNone(auth, f"Missing Authorization header on {method} {path}")
+            self.assertIn("Bearer", auth)
 
 
 if __name__ == "__main__":
