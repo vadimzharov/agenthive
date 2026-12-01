@@ -2359,10 +2359,72 @@ func TestSchemaDrift_TaskRecord_PreviewDescription(t *testing.T) {
 	if preview.Value.Type == nil || !slices.Contains(*preview.Value.Type, "string") {
 		t.Errorf("TaskRecord.preview must be a string, got %v", preview.Value.Type)
 	}
-	for _, term := range []string{"2048 bytes", "after trimming", "entire", "truncated by byte length", "ellipsis"} {
-		if !strings.Contains(preview.Value.Description, term) {
-			t.Errorf("TaskRecord.preview description must mention %q", term)
+	desc := preview.Value.Description
+	for _, term := range []string{"2048 bytes", "trimming", "entire prompt", "ellipsis", "U+2026", "2051 bytes", "after trimming"} {
+		if !strings.Contains(desc, term) {
+			t.Errorf("TaskRecord.preview description must mention %q — got: %s", term, desc)
 		}
+	}
+}
+
+func TestOpenAPIPreviewWordingMatchesTruncateSemantics(t *testing.T) {
+	// Verify that the preview descriptions in operation descriptions and
+	// schema fields match the actual Go truncate(s, 2048) behavior:
+	//   - First 2048 bytes of trimmed string
+	//   - Ellipsis (U+2026, 3 UTF-8 bytes) appended when longer
+	//   - Full prompt returned when <= 2048 bytes after trim
+	//   - Serialized value can be up to 2051 bytes for long prompts
+
+	doc := loadSpec(t)
+
+	// Check operation descriptions that mention preview.
+	for _, route := range []string{
+		"GET /api/instances/{id}/tasks",
+		"GET /api/instances/{id}/tasks/{taskId}",
+	} {
+		method, path, _ := strings.Cut(route, " ")
+		op := doc.Paths.Value(path).GetOperation(method)
+		if op == nil {
+			t.Fatalf("missing operation %s", route)
+		}
+		desc := op.Description
+		if strings.Contains(desc, "at most 2048 bytes") {
+			t.Errorf("%s: description says 'at most 2048 bytes' but truncate can produce 2051 bytes (2048 + ellipsis)", route)
+		}
+		if strings.Contains(desc, "full prompt is never") {
+			t.Errorf("%s: description says 'full prompt is never' but short prompts are returned in full", route)
+		}
+	}
+
+	// Check TaskRecord schema description.
+	tr := specSchema(t, doc, "TaskRecord")
+	if strings.Contains(tr.Description, "at most the first 2048 bytes") {
+		t.Error("TaskRecord description must not say 'at most the first 2048 bytes' — truncate appends ellipsis, so serialized value can exceed 2048 bytes")
+	}
+	if !strings.Contains(tr.Description, "ellipsis") {
+		t.Error("TaskRecord description must mention ellipsis")
+	}
+	if !strings.Contains(tr.Description, "2048 bytes") {
+		t.Error("TaskRecord description must mention 2048 bytes")
+	}
+
+	// Check TaskRecord.preview field description.
+	preview := tr.Properties["preview"]
+	if preview == nil || preview.Value == nil {
+		t.Fatal("TaskRecord.preview must exist in spec")
+	}
+	pdesc := preview.Value.Description
+	if strings.Contains(pdesc, "at most 2048 bytes") {
+		t.Error("TaskRecord.preview description must not say 'at most 2048 bytes' — serialized value can be 2051 bytes")
+	}
+	if !strings.Contains(pdesc, "2051 bytes") {
+		t.Error("TaskRecord.preview description must mention 2051 bytes as the max serialized length")
+	}
+	if !strings.Contains(pdesc, "U+2026") {
+		t.Error("TaskRecord.preview description must mention U+2026")
+	}
+	if !strings.Contains(pdesc, "3 UTF-8 bytes") {
+		t.Error("TaskRecord.preview description must mention 3 UTF-8 bytes for the ellipsis")
 	}
 }
 
@@ -2386,15 +2448,21 @@ func TestOpenAPIGuideLinksResolve(t *testing.T) {
 			}
 			for _, match := range markdownLink.FindAllStringSubmatch(op.Description, -1) {
 				label, href := match[1], match[2]
-				if !strings.Contains(strings.ToLower(label), "guide") && !strings.Contains(href, "/docs/guides/") {
+				if !strings.Contains(strings.ToLower(label), "guide") && !strings.Contains(href, "guides/") {
 					continue
 				}
 				checked++
-				if !strings.HasPrefix(href, "/docs/guides/") {
-					t.Errorf("%s guide link must use a same-origin /docs/guides/ URL, got %q", path, href)
+
+				// Guide links must be relative (../guides/...) to resolve correctly
+				// in both the installed viewer (/docs/api/) and the project-prefix
+				// Pages viewer (/project/docs/api/).
+				if !strings.HasPrefix(href, "../guides/") {
+					t.Errorf("%s guide link must use a relative ../guides/ URL, got %q", path, href)
 					continue
 				}
-				pageAndAnchor := strings.SplitN(strings.TrimPrefix(href, "/docs/"), "#", 2)
+
+				// Extract the page path and anchor from the relative URL.
+				pageAndAnchor := strings.SplitN(strings.TrimPrefix(href, "../"), "#", 2)
 				pageURL := strings.TrimSuffix(pageAndAnchor[0], "/")
 				if !strings.HasPrefix(pageURL, "guides/") || strings.Contains(pageURL, "..") {
 					t.Errorf("%s guide link has invalid page path %q", path, href)
@@ -2404,6 +2472,8 @@ func TestOpenAPIGuideLinksResolve(t *testing.T) {
 					t.Errorf("%s guide link must use a directory URL and section anchor, got %q", path, href)
 					continue
 				}
+
+				// Resolve the .md file on disk.
 				mdPath := filepath.Join("..", "..", "docs", filepath.FromSlash(pageURL+".md"))
 				content, err := os.ReadFile(mdPath)
 				if err != nil {
@@ -2419,6 +2489,111 @@ func TestOpenAPIGuideLinksResolve(t *testing.T) {
 	if checked == 0 {
 		t.Fatal("no local guide links were validated")
 	}
+}
+
+func TestOpenAPIGuideLinkURLResolution(t *testing.T) {
+	// Verify that the relative guide links resolve correctly in both viewer
+	// modes: the built-in installed viewer at /docs/api/ and the project-prefix
+	// Pages viewer at /project/docs/api/.
+	testCases := []struct {
+		name     string
+		baseURL  string
+		href     string
+		wantPath string
+	}{
+		{
+			name:     "installed viewer — tasks guide",
+			baseURL:  "/docs/api/",
+			href:     "../guides/tasks/#tasks-submitted-to-a-persistent-agent",
+			wantPath: "/docs/guides/tasks/#tasks-submitted-to-a-persistent-agent",
+		},
+		{
+			name:     "project-prefix viewer — tasks guide",
+			baseURL:  "/project/docs/api/",
+			href:     "../guides/tasks/#tasks-submitted-to-a-persistent-agent",
+			wantPath: "/project/docs/guides/tasks/#tasks-submitted-to-a-persistent-agent",
+		},
+		{
+			name:     "installed viewer — terminal-browser guide",
+			baseURL:  "/docs/api/",
+			href:     "../guides/terminal-browser-shell-logs/#terminal-and-browser",
+			wantPath: "/docs/guides/terminal-browser-shell-logs/#terminal-and-browser",
+		},
+		{
+			name:     "project-prefix viewer — terminal-browser guide",
+			baseURL:  "/project/docs/api/",
+			href:     "../guides/terminal-browser-shell-logs/#terminal-and-browser",
+			wantPath: "/project/docs/guides/terminal-browser-shell-logs/#terminal-and-browser",
+		},
+		{
+			name:     "installed viewer — shell-over-websocket guide",
+			baseURL:  "/docs/api/",
+			href:     "../guides/terminal-browser-shell-logs/#shell-over-websocket",
+			wantPath: "/docs/guides/terminal-browser-shell-logs/#shell-over-websocket",
+		},
+		{
+			name:     "project-prefix viewer — shell-over-websocket guide",
+			baseURL:  "/project/docs/api/",
+			href:     "../guides/terminal-browser-shell-logs/#shell-over-websocket",
+			wantPath: "/project/docs/guides/terminal-browser-shell-logs/#shell-over-websocket",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			resolved := resolveRelativeURL(tc.baseURL, tc.href)
+			if resolved != tc.wantPath {
+				t.Errorf("resolveRelativeURL(%q, %q) = %q, want %q", tc.baseURL, tc.href, resolved, tc.wantPath)
+			}
+		})
+	}
+}
+
+// resolveRelativeURL resolves a relative URL against a base URL, mimicking
+// browser URL resolution behavior.
+func resolveRelativeURL(baseURL, relativeURL string) string {
+	base := &urlStruct{path: baseURL}
+	if !strings.HasPrefix(relativeURL, "http://") && !strings.HasPrefix(relativeURL, "https://") {
+		if strings.HasPrefix(relativeURL, "/") {
+			return relativeURL
+		}
+		// Relative URL: resolve against base path.
+		basePath := base.path
+		// Remove trailing filename (not directory component).
+		lastSlash := strings.LastIndex(basePath, "/")
+		if lastSlash >= 0 {
+			basePath = basePath[:lastSlash+1]
+		}
+		return resolvePath(basePath, relativeURL)
+	}
+	return relativeURL
+}
+
+type urlStruct struct {
+	path string
+}
+
+// resolvePath resolves a relative path against a base path, handling ".." segments.
+func resolvePath(basePath, relativePath string) string {
+	path := basePath + relativePath
+	parts := strings.Split(path, "/")
+	var resolved []string
+	for _, part := range parts {
+		if part == ".." {
+			if len(resolved) > 1 {
+				resolved = resolved[:len(resolved)-1]
+			}
+		} else if part == "" {
+			continue
+		} else {
+			resolved = append(resolved, part)
+		}
+	}
+	if len(resolved) == 0 {
+		return "/"
+	}
+	result := "/" + strings.Join(resolved, "/")
+	return result
 }
 
 func markdownHasAnchor(content, anchor string) bool {
