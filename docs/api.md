@@ -4,6 +4,8 @@ Every route that `agenthive` registers (`internal/apiserver/server.go`). The
 admin UI uses this same API, so anything you can do in the UI you can also
 script.
 
+- [OpenAPI spec](/api/openapi.json) — machine-readable OpenAPI 3.1 JSON
+
 - [Conventions](#conventions)
 - [Health and version](#health-and-version)
 - [Auth](#auth)

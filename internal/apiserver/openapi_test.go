@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io/fs"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -524,5 +525,119 @@ func TestOpenAPIExamplesValidateAgainstSchemas(t *testing.T) {
 		if err := schema.Value.VisitJSON(ex.Value.Value); err != nil {
 			t.Errorf("stop-preview example %q failed schema validation: %v", name, err)
 		}
+	}
+}
+
+func TestHandleOpenAPIJSON(t *testing.T) {
+	s := &Server{
+		mux:           http.NewServeMux(),
+		authenticator: &NoneAuthenticator{},
+		authMode:      AuthModeNone,
+		auditLogger:   nil,
+		proxyTokenKey: []byte("test-key-must-be-32-bytes-long!!"),
+		browserAuth:   map[string]browserAuthEntry{},
+	}
+	s.routes()
+	req := httptest.NewRequest("GET", "/api/openapi.json", nil)
+	rec := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	ct := rec.Header().Get("Content-Type")
+	if ct != "application/json" {
+		t.Fatalf("Content-Type = %q, want application/json", ct)
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, `"openapi"`) {
+		t.Error("response body does not contain openapi field")
+	}
+	if !strings.Contains(body, `"AgentHive API"`) {
+		t.Error("response body does not contain expected API title")
+	}
+}
+
+func TestHandleOpenAPIJSONNoAuthRequired(t *testing.T) {
+	s := &Server{
+		mux:           http.NewServeMux(),
+		authenticator: &NoneAuthenticator{},
+		authMode:      AuthModeNone,
+		auditLogger:   nil,
+		proxyTokenKey: []byte("test-key-must-be-32-bytes-long!!"),
+		browserAuth:   map[string]browserAuthEntry{},
+	}
+	s.routes()
+	// No identity set — public route should still work.
+	req := httptest.NewRequest("GET", "/api/openapi.json", nil)
+	rec := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (public route)", rec.Code)
+	}
+}
+
+func TestHandleOpenAPIJSONValidJSON(t *testing.T) {
+	s := &Server{
+		mux:           http.NewServeMux(),
+		authenticator: &NoneAuthenticator{},
+		authMode:      AuthModeNone,
+		auditLogger:   nil,
+		proxyTokenKey: []byte("test-key-must-be-32-bytes-long!!"),
+		browserAuth:   map[string]browserAuthEntry{},
+	}
+	s.routes()
+	req := httptest.NewRequest("GET", "/api/openapi.json", nil)
+	rec := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	var parsed map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &parsed); err != nil {
+		t.Fatalf("response is not valid JSON: %v", err)
+	}
+	if v, ok := parsed["openapi"].(string); !ok || v != "3.1.0" {
+		t.Errorf("openapi version = %v, want 3.1.0", parsed["openapi"])
+	}
+	if paths, ok := parsed["paths"].(map[string]any); !ok || len(paths) == 0 {
+		t.Error("paths is missing or empty")
+	}
+}
+
+func TestHandleOpenAPIJSONNoSecretsLeaked(t *testing.T) {
+	s := &Server{
+		mux:           http.NewServeMux(),
+		authenticator: &NoneAuthenticator{},
+		authMode:      AuthModeNone,
+		auditLogger:   nil,
+		proxyTokenKey: []byte("test-key-must-be-32-bytes-long!!"),
+		browserAuth:   map[string]browserAuthEntry{},
+	}
+	s.routes()
+	req := httptest.NewRequest("GET", "/api/openapi.json", nil)
+	rec := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	body := rec.Body.String()
+	// The embedded spec should not contain real secret values.
+	// Patterns like "ahk_" appear in documentation text (bearerFormat)
+	// but not as actual key values. Check for full secret-like values.
+	for _, pattern := range []string{"ahk_example", "ghp_example", "sk-example", "password123", "secret_key"} {
+		if strings.Contains(body, pattern) {
+			t.Errorf("response contains potential secret pattern %q", pattern)
+		}
+	}
+}
+
+func TestHandleOpenAPIJSONReadOnlyAllowed(t *testing.T) {
+	// Verify the route is classified as read-only API key allowed.
+	pattern := "GET /api/openapi.json"
+	if allowed, ok := readOnlyAllowedPatterns[pattern]; !ok {
+		t.Fatalf("route %q not in readOnlyAllowedPatterns", pattern)
+	} else if !allowed {
+		t.Errorf("route %q should be read-only allowed", pattern)
 	}
 }

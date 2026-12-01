@@ -8,9 +8,11 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
@@ -21,10 +23,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vadimzharov/agenthive/api/openapi"
 	"github.com/vadimzharov/agenthive/internal/apikeys"
 	"github.com/vadimzharov/agenthive/internal/credentials"
 	"github.com/vadimzharov/agenthive/internal/instances"
 	"github.com/vadimzharov/agenthive/internal/version"
+	"gopkg.in/yaml.v3"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -374,6 +378,10 @@ func (s *Server) routes() {
 		}
 	}
 
+	// OpenAPI spec endpoint: public, serves the embedded spec as JSON for
+	// client generation and the interactive viewer.
+	s.route("GET /api/openapi.json", public, s.handleOpenAPIJSON)
+
 	// Built-in documentation has its own public subtree and never falls back
 	// to the admin UI for missing pages or assets.
 	s.route("GET /docs", public, s.handleDocsRedirect)
@@ -381,6 +389,30 @@ func (s *Server) routes() {
 
 	// Static admin UI last, as the catch-all.
 	s.route("GET /{path...}", public, s.handleStatic)
+}
+
+// handleOpenAPIJSON serves the embedded OpenAPI spec as JSON.
+// Public endpoint for client generation and the interactive viewer.
+func (s *Server) handleOpenAPIJSON(w http.ResponseWriter, r *http.Request) {
+	data, err := fs.ReadFile(openapi.FS, "openapi.yaml")
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, errors.New("OpenAPI spec unavailable"))
+		return
+	}
+	var spec any
+	if err := yaml.Unmarshal(data, &spec); err != nil {
+		writeError(w, http.StatusInternalServerError, errors.New("OpenAPI spec parse error"))
+		return
+	}
+	jsonData, err := json.MarshalIndent(spec, "", "  ")
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, errors.New("OpenAPI spec encode error"))
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-cache")
+	_, _ = w.Write(jsonData)
+	_, _ = w.Write([]byte("\n"))
 }
 
 // handleDocsRedirect adds the trailing slash required for directory-style docs URLs.
