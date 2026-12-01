@@ -29,6 +29,31 @@ info:
     excluded.
 
 paths:
+  /api/openapi.json:
+    get:
+      operationId: getOpenAPISpec
+      x-agenthive-access-level: public
+      x-agenthive-read-only-api-key-allowed: true
+      summary: Get the OpenAPI specification
+      description: >
+        Returns the current incomplete OpenAPI 3.1 document for the AgentHive
+        API as JSON. Most registered routes are not yet included, so this is
+        not a complete API reference. Public endpoint — no authentication
+        required. The document is embedded in the binary and does not depend
+        on external networks. This endpoint is available on an AgentHive
+        installation, not on the static GitHub Pages documentation site.
+      tags:
+        - OpenAPI
+      responses:
+        "200":
+          description: OpenAPI 3.1 specification in JSON format.
+          content:
+            application/json:
+              schema:
+                type: object
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   /api/instances:
     get:
       operationId: listInstances

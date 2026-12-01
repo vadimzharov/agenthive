@@ -4,6 +4,8 @@ Every route that `agenthive` registers (`internal/apiserver/server.go`). The
 admin UI uses this same API, so anything you can do in the UI you can also
 script.
 
+Current incomplete OpenAPI spec: use `../api/openapi.json` relative to this docs site (resolves to `/api/openapi.json` on your AgentHive installation); this endpoint is not available on the static GitHub Pages documentation site.
+
 - [Conventions](#conventions)
 - [Health and version](#health-and-version)
 - [Auth](#auth)

@@ -13,6 +13,7 @@ var readOnlyAllowedPatterns = map[string]bool{
 	"GET /docs/{path...}":                             true,
 	"GET /healthz":                                    false,
 	"GET /api/version":                                false,
+	"GET /api/openapi.json":                           true,
 	"GET /api/auth/me":                                true,
 	"GET /api/auth/config":                            false,
 	"POST /api/auth/login":                            false,

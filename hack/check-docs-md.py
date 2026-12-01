@@ -178,6 +178,23 @@ def main():
                 f"llms.txt missing one-line entry for nav page {src_uri}"
             )
 
+    api_link = "../api/openapi.json"
+    if ".invalid/api/openapi.json" in llms_content or "github.io" in llms_content:
+        raise SystemExit("llms.txt must not present the OpenAPI endpoint as a static Pages URL")
+    if api_link not in llms_content:
+        raise SystemExit("llms.txt missing current OpenAPI endpoint link (expected relative ../api/openapi.json)")
+    if "Current incomplete OpenAPI spec" not in llms_content:
+        raise SystemExit("llms.txt must state that the served API spec is incomplete")
+    if "static GitHub Pages documentation site" not in llms_content:
+        raise SystemExit("llms.txt must explain that the API endpoint is not available on static Pages")
+
+    # Verify the relative link resolves correctly from /docs/llms.txt.
+    # llms.txt lives at /docs/llms.txt on the docs site; ../api/openapi.json
+    # must resolve to /api/openapi.json (not /docs/api/openapi.json).
+    resolved = os.path.normpath(os.path.join("/", "docs", "../api/openapi.json"))
+    if resolved != "/api/openapi.json":
+        raise SystemExit(f"llms.txt relative link resolves to {resolved}, want /api/openapi.json")
+
     # Verify all nav-derived section headings appear in llms.txt.
     section_titles = collect_nav_sections(nav)
     if not section_titles:
@@ -294,6 +311,8 @@ def run_negative_tests(site_dir, config_path):
     tests = [
         ("missing-nav-copy", _remove_nav_copy),
         ("missing-llms-entry", _remove_llms_entry),
+        ("missing-openapi-link", _remove_openapi_link),
+        ("incorrect-openapi-pages-link", _replace_openapi_link_with_pages_url),
         ("excluded-page-leaked", _inject_excluded_page),
         ("broken-nested-link", _break_nested_link),
         ("broken-fragment-link", _break_fragment_link),
@@ -406,6 +425,38 @@ def _remove_llms_entry(site_dir, config_path):
                     f.write(new_content)
                 return
     raise RuntimeError("Could not find a llms.txt entry to remove")
+
+
+def _remove_openapi_link(site_dir, config_path):
+    llms_path = os.path.join(site_dir, "llms.txt")
+    with open(llms_path, encoding="utf-8") as f:
+        content = f.read()
+    new_content = "\n".join(
+        line for line in content.splitlines()
+        if "Current incomplete OpenAPI spec" not in line
+    ) + "\n"
+    if new_content == content:
+        raise RuntimeError("Could not find the current OpenAPI endpoint link")
+    with open(llms_path, "w", encoding="utf-8") as f:
+        f.write(new_content)
+
+
+def _replace_openapi_link_with_pages_url(site_dir, config_path):
+    llms_path = os.path.join(site_dir, "llms.txt")
+    with open(llms_path, encoding="utf-8") as f:
+        content = f.read()
+    new_content = content.replace(
+        "../api/openapi.json",
+        "https://example.github.io/agenthive/api/openapi.json",
+    )
+    if new_content == content:
+        raise RuntimeError("Could not find the current OpenAPI endpoint link")
+    new_content = new_content.replace(
+        "[Current incomplete OpenAPI spec]",
+        "[Current OpenAPI spec]",
+    )
+    with open(llms_path, "w", encoding="utf-8") as f:
+        f.write(new_content)
 
 
 def _inject_excluded_page(site_dir, config_path):

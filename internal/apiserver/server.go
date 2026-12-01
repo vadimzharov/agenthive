@@ -8,9 +8,11 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
@@ -21,10 +23,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vadimzharov/agenthive/api/openapi"
 	"github.com/vadimzharov/agenthive/internal/apikeys"
 	"github.com/vadimzharov/agenthive/internal/credentials"
 	"github.com/vadimzharov/agenthive/internal/instances"
 	"github.com/vadimzharov/agenthive/internal/version"
+	"gopkg.in/yaml.v3"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -66,7 +70,8 @@ type Server struct {
 	// agenthive-proxy-token-key Secret so tokens survive restarts.
 	// Used to sign tokens for the sandboxed terminal and browser
 	// proxy iframes.
-	proxyTokenKey []byte
+	proxyTokenKey   []byte
+	openAPISpecJSON string
 
 	// Cached webauth session cookies for each instance's browser
 	// sidecar, keyed by instance name -- see browser.go.
@@ -74,27 +79,38 @@ type Server struct {
 	browserAuth   map[string]browserAuthEntry
 }
 
-func New(p *instances.Provisioner, creds *credentials.Manager, agentSettings *instances.AgentSettingsStore, customSkills *instances.CustomSkillManager, webDir string, proxyTokenKey []byte, docsDir ...string) *Server {
+var openAPISpecOnce sync.Once
+var cachedOpenAPISpecJSON []byte
+var cachedOpenAPISpecErr error
+
+func New(p *instances.Provisioner, creds *credentials.Manager, agentSettings *instances.AgentSettingsStore, customSkills *instances.CustomSkillManager, webDir string, proxyTokenKey []byte, docsDir ...string) (*Server, error) {
 	docsRoot := "docs-site"
 	if len(docsDir) > 0 && docsDir[0] != "" {
 		docsRoot = docsDir[0]
 	}
+	openAPISpecOnce.Do(func() {
+		cachedOpenAPISpecJSON, cachedOpenAPISpecErr = openAPISpecJSON()
+	})
+	if cachedOpenAPISpecErr != nil {
+		return nil, fmt.Errorf("precomputing embedded OpenAPI JSON: %w", cachedOpenAPISpecErr)
+	}
 	s := &Server{
-		provisioner:   p,
-		creds:         creds,
-		agentSettings: agentSettings,
-		customSkills:  customSkills,
-		webDir:        webDir,
-		docsDir:       docsRoot,
-		mux:           http.NewServeMux(),
-		authMode:      AuthModeNone,
-		authenticator: &NoneAuthenticator{},
-		auditLogger:   NewAuditLogger(os.Stdout),
-		proxyTokenKey: proxyTokenKey,
-		browserAuth:   map[string]browserAuthEntry{},
+		provisioner:     p,
+		creds:           creds,
+		agentSettings:   agentSettings,
+		customSkills:    customSkills,
+		webDir:          webDir,
+		docsDir:         docsRoot,
+		mux:             http.NewServeMux(),
+		authMode:        AuthModeNone,
+		authenticator:   &NoneAuthenticator{},
+		auditLogger:     NewAuditLogger(os.Stdout),
+		proxyTokenKey:   proxyTokenKey,
+		openAPISpecJSON: string(cachedOpenAPISpecJSON),
+		browserAuth:     map[string]browserAuthEntry{},
 	}
 	s.routes()
-	return s
+	return s, nil
 }
 
 // SetKnownUsers enables recording of signed-in subjects for the admin
@@ -374,6 +390,10 @@ func (s *Server) routes() {
 		}
 	}
 
+	// OpenAPI spec endpoint: public, serves the embedded spec as JSON for
+	// client generation and the interactive viewer.
+	s.route("GET /api/openapi.json", public, s.handleOpenAPIJSON)
+
 	// Built-in documentation has its own public subtree and never falls back
 	// to the admin UI for missing pages or assets.
 	s.route("GET /docs", public, s.handleDocsRedirect)
@@ -381,6 +401,33 @@ func (s *Server) routes() {
 
 	// Static admin UI last, as the catch-all.
 	s.route("GET /{path...}", public, s.handleStatic)
+}
+
+// handleOpenAPIJSON serves the precomputed embedded OpenAPI spec as JSON.
+func (s *Server) handleOpenAPIJSON(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-cache")
+	_, _ = io.WriteString(w, s.openAPISpecJSON)
+}
+
+func openAPISpecJSON() ([]byte, error) {
+	return openAPISpecJSONFrom(openapi.FS)
+}
+
+func openAPISpecJSONFrom(specFS fs.FS) ([]byte, error) {
+	data, err := fs.ReadFile(specFS, "openapi.yaml")
+	if err != nil {
+		return nil, fmt.Errorf("reading embedded spec: %w", err)
+	}
+	var spec any
+	if err := yaml.Unmarshal(data, &spec); err != nil {
+		return nil, fmt.Errorf("parsing embedded spec: %w", err)
+	}
+	jsonData, err := json.MarshalIndent(spec, "", "  ")
+	if err != nil {
+		return nil, fmt.Errorf("encoding embedded spec: %w", err)
+	}
+	return append(jsonData, '\n'), nil
 }
 
 // handleDocsRedirect adds the trailing slash required for directory-style docs URLs.

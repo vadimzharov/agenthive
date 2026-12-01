@@ -4,8 +4,11 @@ import (
 	"encoding/json"
 	"io/fs"
 	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
+	"testing/fstest"
 
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/vadimzharov/agenthive/api/openapi"
@@ -533,6 +536,163 @@ func TestOpenAPIExamplesValidateAgainstSchemas(t *testing.T) {
 		if err := schema.Value.VisitJSON(ex.Value.Value); err != nil {
 			t.Errorf("stop-preview example %q failed schema validation: %v", name, err)
 		}
+	}
+}
+
+func newOpenAPITestServer(t *testing.T) *Server {
+	t.Helper()
+	spec, err := openAPISpecJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{
+		mux:             http.NewServeMux(),
+		authenticator:   &NoneAuthenticator{},
+		authMode:        AuthModeNone,
+		proxyTokenKey:   []byte("test-key-must-be-32-bytes-long!!"),
+		browserAuth:     map[string]browserAuthEntry{},
+		openAPISpecJSON: string(spec),
+	}
+	s.routes()
+	return s
+}
+
+func TestHandleOpenAPIJSON(t *testing.T) {
+	s := newOpenAPITestServer(t)
+	req := httptest.NewRequest("GET", "/api/openapi.json", nil)
+	rec := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	ct := rec.Header().Get("Content-Type")
+	if ct != "application/json" {
+		t.Fatalf("Content-Type = %q, want application/json", ct)
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, `"openapi"`) {
+		t.Error("response body does not contain openapi field")
+	}
+	if !strings.Contains(body, `"AgentHive API"`) {
+		t.Error("response body does not contain expected API title")
+	}
+}
+
+func TestHandleOpenAPIJSONNoAuthRequired(t *testing.T) {
+	s := newOpenAPITestServer(t)
+	// No identity set — public route should still work.
+	req := httptest.NewRequest("GET", "/api/openapi.json", nil)
+	rec := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (public route)", rec.Code)
+	}
+}
+
+func TestHandleOpenAPIJSONValidJSON(t *testing.T) {
+	s := newOpenAPITestServer(t)
+	req := httptest.NewRequest("GET", "/api/openapi.json", nil)
+	rec := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	var parsed map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &parsed); err != nil {
+		t.Fatalf("response is not valid JSON: %v", err)
+	}
+	if v, ok := parsed["openapi"].(string); !ok || v != "3.1.0" {
+		t.Errorf("openapi version = %v, want 3.1.0", parsed["openapi"])
+	}
+	if paths, ok := parsed["paths"].(map[string]any); !ok || len(paths) == 0 {
+		t.Error("paths is missing or empty")
+	}
+	if !strings.Contains(string(rec.Body.Bytes()), "current incomplete OpenAPI") {
+		t.Error("spec response does not state that the API document is incomplete")
+	}
+}
+
+func TestHandleOpenAPIJSONNoSecretsLeaked(t *testing.T) {
+	s := newOpenAPITestServer(t)
+	req := httptest.NewRequest("GET", "/api/openapi.json", nil)
+	rec := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	body := rec.Body.String()
+	// The embedded spec should not contain real secret values.
+	// Patterns like "ahk_" appear in documentation text (bearerFormat)
+	// but not as actual key values. Check for full secret-like values.
+	// Note: example values such as "ghp_example" in EnvCreateCredentialRequest
+	// are intentional documentation and not real secrets.
+	for _, pattern := range []string{"ahk_example", "sk-example", "password123", "secret_key"} {
+		if strings.Contains(body, pattern) {
+			t.Errorf("response contains potential secret pattern %q", pattern)
+		}
+	}
+}
+
+func TestHandleOpenAPIJSONConcurrentAndRepeated(t *testing.T) {
+	s := newOpenAPITestServer(t)
+	want := s.openAPISpecJSON
+	const requests = 32
+	var wg sync.WaitGroup
+	for i := 0; i < requests; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			rec := httptest.NewRecorder()
+			s.mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/openapi.json", nil))
+			if rec.Code != http.StatusOK {
+				t.Errorf("status = %d, want 200", rec.Code)
+				return
+			}
+			if got := rec.Body.String(); got != want {
+				t.Errorf("response differs from immutable precomputed JSON")
+			}
+		}()
+	}
+	wg.Wait()
+	for i := 0; i < requests; i++ {
+		rec := httptest.NewRecorder()
+		s.mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/openapi.json", nil))
+		if got := rec.Body.String(); got != want {
+			t.Fatalf("repeated response differs from immutable precomputed JSON")
+		}
+	}
+}
+
+func TestOpenAPISpecJSONFromErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		data string
+		want string
+	}{
+		{name: "missing embedded file", want: "reading embedded spec"},
+		{name: "invalid YAML", data: "invalid: [", want: "parsing embedded spec"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			specFS := fstest.MapFS{}
+			if tc.name != "missing embedded file" {
+				specFS["openapi.yaml"] = &fstest.MapFile{Data: []byte(tc.data)}
+			}
+			_, err := openAPISpecJSONFrom(specFS)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error = %v, want containing %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestHandleOpenAPIJSONReadOnlyAllowed(t *testing.T) {
+	// Verify the route is classified as read-only API key allowed.
+	pattern := "GET /api/openapi.json"
+	if allowed, ok := readOnlyAllowedPatterns[pattern]; !ok {
+		t.Fatalf("route %q not in readOnlyAllowedPatterns", pattern)
+	} else if !allowed {
+		t.Errorf("route %q should be read-only allowed", pattern)
 	}
 }
 

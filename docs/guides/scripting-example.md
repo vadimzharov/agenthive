@@ -498,8 +498,9 @@ printf 'Done.\n'
   only the resource confirmed to have been created by this invocation.
 - Task output is capped at 64 KiB by the server. Longer output is
   truncated to the last 64 KiB.
-- The OpenAPI viewer and `GET /api/openapi.json` endpoint are not yet
-  available. See issue #432 for the OpenAPI work-in-progress.
+- `GET /api/openapi.json` serves the current incomplete OpenAPI spec. Full
+  route coverage and the interactive OpenAPI viewer are still in progress;
+  use the [REST API reference](../api.md) for complete route documentation.
 
 For field-level details, see [create request fields](../api.md#create-request-fields)
 and [persistent-agent tasks](../api.md#persistent-agent-tasks) in the REST API

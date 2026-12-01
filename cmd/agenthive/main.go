@@ -228,7 +228,10 @@ func run() error {
 		return fmt.Errorf("ensuring proxy token signing key: %w", err)
 	}
 
-	srv := apiserver.New(provisioner, credsManager, agentSettings, customSkills, webDir, proxyTokenKey, docsDir)
+	srv, err := apiserver.New(provisioner, credsManager, agentSettings, customSkills, webDir, proxyTokenKey, docsDir)
+	if err != nil {
+		return err
+	}
 	srv.SetCapabilityClient(mgr.GetClient())
 	provisioner.SetCapabilityClient(mgr.GetClient(), storeNamespace)
 	provisioner.SetWorkloadClient(mgr.GetClient())
