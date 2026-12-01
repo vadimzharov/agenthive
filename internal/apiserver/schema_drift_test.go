@@ -2941,22 +2941,38 @@ var headingPunctuation = regexp.MustCompile(`[^a-z0-9 _-]`)
 
 func TestSchemaDrift_HarnessToolImage(t *testing.T) {
 	doc := loadSpec(t)
-
-	// HarnessToolImage has 4 required fields: name, repository, tag, isDefault.
-	// description is optional.
 	wantRequired := map[string]bool{
-		"name":       true,
-		"repository": true,
-		"tag":        true,
-		"isDefault":  true,
+		"name":        true,
+		"repository":  true,
+		"tag":         true,
+		"description": true,
+		"isDefault":   true,
 	}
 
 	checkSchemaBidirectional(t, doc, reflect.TypeOf(instances.HarnessToolImage{}), "HarnessToolImage", wantRequired, nil, nil, nil)
 
-	// The spec must NOT have a "comment" property on the schema (it's json:"-").
 	spec := specSchema(t, doc, "HarnessToolImage")
 	if spec.Properties["comment"] != nil {
 		t.Error("HarnessToolImage must not have 'comment' in the spec — it is json:\"-\"")
+	}
+}
+
+func TestSchemaDrift_HarnessToolImageRequest(t *testing.T) {
+	doc := loadSpec(t)
+	spec := specSchema(t, doc, "HarnessToolImageRequest")
+	wantRequired := map[string]bool{"name": true, "repository": true, "tag": true}
+	for _, req := range spec.Required {
+		if !wantRequired[req] {
+			t.Errorf("HarnessToolImageRequest must not require %q", req)
+		}
+	}
+	for req := range wantRequired {
+		if !slices.Contains(spec.Required, req) {
+			t.Errorf("HarnessToolImageRequest must require %q", req)
+		}
+	}
+	if spec.Properties["comment"] != nil {
+		t.Error("HarnessToolImageRequest must not document 'comment' — PUT rejects it")
 	}
 }
 
@@ -2990,7 +3006,7 @@ func TestSchemaDrift_SettingSchema(t *testing.T) {
 	}
 
 	skipTypes := map[string]bool{
-		"default": true, // json.RawMessage → object
+		"default": true, // json.RawMessage accepts any JSON value
 		"ui":      true, // *UIComponent → $ref
 	}
 
@@ -3086,22 +3102,25 @@ func TestOpenAPIFleetSettingsPutRequestShape(t *testing.T) {
 func TestOpenAPIHarnessToolImageCommentNotInSpec(t *testing.T) {
 	doc := loadSpec(t)
 
-	spec := specSchema(t, doc, "HarnessToolImage")
-
-	// "comment" is json:"-" — it must NOT appear as a property on the
-	// spec schema, and the PUT handler rejects it (strict decode).
-	if spec.Properties["comment"] != nil {
-		t.Error("HarnessToolImage must not have 'comment' property — it is json:\"-\"")
+	for _, schemaName := range []string{"HarnessToolImage", "HarnessToolImageRequest"} {
+		spec := specSchema(t, doc, schemaName)
+		if spec.Properties["comment"] != nil {
+			t.Errorf("%s must not have 'comment' property — PUT rejects it", schemaName)
+		}
+		if strings.Contains(strings.ToLower(spec.Description), "comment") {
+			t.Errorf("%s description must not claim comment is accepted", schemaName)
+		}
+		if prop := spec.Properties["description"]; prop != nil && prop.Value != nil && strings.Contains(strings.ToLower(prop.Value.Description), "comment") {
+			t.Errorf("%s.description must not claim comment is accepted", schemaName)
+		}
 	}
 
-	// The PUT handler uses a local struct (not HarnessToolImage) and
-	// rejects "comment" — the spec must not claim it is accepted.
 	putOp := doc.Paths.Value("/api/settings/harness-tool-images").Put
 	if putOp == nil {
 		t.Fatal("missing PUT /api/settings/harness-tool-images")
 	}
-	if strings.Contains(putOp.Description, "comment") {
-		t.Error("PUT harness-tool-images description must not mention 'comment' — handler rejects it")
+	if strings.Contains(strings.ToLower(putOp.Description), "comment") {
+		t.Error("PUT harness-tool-images description must not claim comment is accepted")
 	}
 }
 
@@ -3223,6 +3242,60 @@ func TestOpenAPIHarnessToolImageExamplesValidate(t *testing.T) {
 	doc := loadSpec(t)
 
 	spec := specSchema(t, doc, "HarnessToolImage")
+	requestSpec := specSchema(t, doc, "HarnessToolImageRequest")
+
+	putOp := doc.Paths.Value("/api/settings/harness-tool-images").Put
+	if putOp == nil {
+		t.Fatal("missing PUT /api/settings/harness-tool-images")
+	}
+	requestContent := putOp.RequestBody.Value.Content["application/json"]
+	if requestContent == nil || len(requestContent.Examples) == 0 {
+		t.Fatal("missing examples on PUT harness-tool-images request")
+	}
+	response := putOp.Responses.Value("200")
+	if response == nil || response.Value == nil {
+		t.Fatal("missing PUT harness-tool-images 200 response")
+	}
+	responseContent := response.Value.Content["application/json"]
+	if responseContent == nil || len(responseContent.Examples) == 0 {
+		t.Fatal("missing examples on PUT harness-tool-images response")
+	}
+	var requestedUpdate []interface{}
+	for name, ex := range requestContent.Examples {
+		if ex == nil || ex.Value == nil {
+			t.Errorf("request example %q has no value", name)
+			continue
+		}
+		items, ok := ex.Value.Value.([]interface{})
+		if !ok {
+			t.Errorf("request example %q is not an array", name)
+			continue
+		}
+		for i, item := range items {
+			if err := requestSpec.VisitJSON(item); err != nil {
+				t.Errorf("request example %q item %d failed schema validation: %v", name, i, err)
+			}
+		}
+		if name == "updatedCatalog" {
+			requestedUpdate = items
+		}
+	}
+	responseExample := responseContent.Examples["updatedCatalog"]
+	if responseExample == nil || responseExample.Value == nil {
+		t.Fatal("missing updatedCatalog PUT response example")
+	}
+	responseItems, ok := responseExample.Value.Value.([]interface{})
+	if !ok {
+		t.Fatal("updatedCatalog PUT response example is not an array")
+	}
+	if !reflect.DeepEqual(responseItems, requestedUpdate) {
+		t.Errorf("PUT response example = %v, request example = %v; response should reflect the requested update", responseItems, requestedUpdate)
+	}
+	for i, item := range responseItems {
+		if err := spec.VisitJSON(item); err != nil {
+			t.Errorf("PUT response example item %d failed response schema validation: %v", i, err)
+		}
+	}
 
 	// Validate the default catalog example.
 	getOp := doc.Paths.Value("/api/settings/harness-tool-images").Get
@@ -3254,4 +3327,289 @@ func TestOpenAPIHarnessToolImageExamplesValidate(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestOpenAPIHarnessToolImageEmptyCatalogSemantics(t *testing.T) {
+	doc := loadSpec(t)
+
+	settings := newCatalogTestServer(t).agentSettings
+	if err := settings.SetHarnessToolImages(t.Context(), nil); err != nil {
+		t.Fatalf("empty harness tool image catalog should be accepted: %v", err)
+	}
+	if err := settings.SetHarnessToolImages(t.Context(), []instances.HarnessToolImage{{Name: "Default", Repository: "repo", Tag: "tag", IsDefault: true}}); err != nil {
+		t.Fatalf("non-empty catalog with one default should be accepted: %v", err)
+	}
+	for _, invalid := range [][]instances.HarnessToolImage{
+		{{Name: "Default", Repository: "repo", Tag: "tag"}},
+		{{Name: "One", Repository: "repo", Tag: "tag", IsDefault: true}, {Name: "Two", Repository: "repo", Tag: "tag", IsDefault: true}},
+	} {
+		if err := settings.SetHarnessToolImages(t.Context(), invalid); err == nil {
+			t.Error("non-empty catalog without exactly one default should be rejected")
+		}
+	}
+
+	getOp := doc.Paths.Value("/api/settings/harness-tool-images").Get
+	if getOp == nil {
+		t.Fatal("missing GET /api/settings/harness-tool-images")
+	}
+	if !strings.Contains(getOp.Description, "empty") {
+		t.Error("GET harness-tool-images description must mention empty catalog is valid")
+	}
+
+	putOp := doc.Paths.Value("/api/settings/harness-tool-images").Put
+	if putOp == nil {
+		t.Fatal("missing PUT /api/settings/harness-tool-images")
+	}
+	if !strings.Contains(putOp.Description, "empty") {
+		t.Error("PUT harness-tool-images description must mention empty catalog is valid")
+	}
+
+	spec := specSchema(t, doc, "HarnessToolImage")
+	if !strings.Contains(spec.Description, "empty") {
+		t.Error("HarnessToolImage schema description must mention empty catalog is valid")
+	}
+
+	// isDefault property description must mention empty-catalog exception.
+	isDefaultProp := spec.Properties["isDefault"]
+	if isDefaultProp == nil || isDefaultProp.Value == nil {
+		t.Fatal("HarnessToolImage isDefault property missing")
+	}
+	if !strings.Contains(isDefaultProp.Value.Description, "empty") {
+		t.Error("HarnessToolImage.isDefault description must mention empty catalog exception")
+	}
+
+	requestSchema := specSchema(t, doc, "HarnessToolImageRequest")
+	if !strings.Contains(requestSchema.Description, "empty") {
+		t.Error("HarnessToolImageRequest schema description must mention empty catalog is valid")
+	}
+	requestDefault := requestSchema.Properties["isDefault"]
+	if requestDefault == nil || requestDefault.Value == nil || !strings.Contains(requestDefault.Value.Description, "empty") {
+		t.Error("HarnessToolImageRequest.isDefault description must mention empty catalog exception")
+	}
+}
+
+func TestOpenAPIHarnessToolImageWireContract(t *testing.T) {
+	doc := loadSpec(t)
+	requestSchema := specSchema(t, doc, "HarnessToolImageRequest")
+	for _, req := range requestSchema.Required {
+		if req == "isDefault" || req == "description" {
+			t.Errorf("HarnessToolImageRequest must not require %q", req)
+		}
+	}
+	for _, field := range []string{"name", "repository", "tag"} {
+		if !slices.Contains(requestSchema.Required, field) {
+			t.Errorf("HarnessToolImageRequest must require %q", field)
+		}
+	}
+
+	responseSchema := specSchema(t, doc, "HarnessToolImage")
+	for _, field := range []string{"name", "repository", "tag", "description", "isDefault"} {
+		if !slices.Contains(responseSchema.Required, field) {
+			t.Errorf("HarnessToolImage response must require %q", field)
+		}
+	}
+}
+
+func TestOpenAPISettingSchemaDefaultUnconstrained(t *testing.T) {
+	doc := loadSpec(t)
+
+	spec := specSchema(t, doc, "SettingSchema")
+
+	defaultProp := spec.Properties["default"]
+	if defaultProp == nil || defaultProp.Value == nil {
+		t.Fatal("SettingSchema.default property missing")
+	}
+
+	// The default field must NOT be constrained to type: object.
+	if defaultProp.Value.Type != nil {
+		for _, tp := range *defaultProp.Value.Type {
+			if tp == "object" {
+				t.Error("SettingSchema.default must NOT be type: object — it accepts any JSON value (string, boolean, number, object, array)")
+			}
+		}
+	}
+
+	desc := defaultProp.Value.Description
+	hasMultipleTypes := false
+	for _, kw := range []string{"string", "boolean", "number", "any JSON"} {
+		if strings.Contains(strings.ToLower(desc), kw) {
+			hasMultipleTypes = true
+		}
+	}
+	if !hasMultipleTypes {
+		t.Error("SettingSchema.default description must mention it accepts multiple JSON types")
+	}
+}
+
+func TestOpenAPIFleetSettingsExamplesSemantic(t *testing.T) {
+	doc := loadSpec(t)
+	putOp := doc.Paths.Value("/api/capabilities/{id}/fleet-settings").Put
+	if putOp == nil {
+		t.Fatal("missing PUT /api/capabilities/{id}/fleet-settings")
+	}
+	requestContent := putOp.RequestBody.Value.Content["application/json"]
+	if requestContent == nil {
+		t.Fatal("missing application/json on PUT fleet-settings request")
+	}
+	requestExample := requestContent.Examples["buildkitImage"]
+	if requestExample == nil || requestExample.Value == nil {
+		t.Fatal("missing buildkitImage PUT request example")
+	}
+	request, ok := requestExample.Value.Value.(map[string]interface{})
+	if !ok {
+		t.Fatal("buildkitImage PUT request example is not an object")
+	}
+	requestValues, ok := request["values"].(map[string]interface{})
+	if !ok {
+		t.Fatal("buildkitImage PUT request values is not an object")
+	}
+	requestedImage, ok := requestValues["image"].(map[string]interface{})
+	if !ok {
+		t.Fatal("buildkitImage PUT request image is not an object")
+	}
+	putResponse := putOp.Responses.Value("200")
+	if putResponse == nil || putResponse.Value == nil {
+		t.Fatal("missing PUT fleet-settings 200 response")
+	}
+	putResponseContent := putResponse.Value.Content["application/json"]
+	if putResponseContent == nil {
+		t.Fatal("missing application/json on PUT fleet-settings response")
+	}
+	updatedExample := putResponseContent.Examples["buildkitUpdated"]
+	if updatedExample == nil || updatedExample.Value == nil {
+		t.Fatal("missing buildkitUpdated PUT response example")
+	}
+	updated, ok := updatedExample.Value.Value.(map[string]interface{})
+	if !ok {
+		t.Fatal("buildkitUpdated PUT response example is not an object")
+	}
+	updatedValues, ok := updated["values"].(map[string]interface{})
+	if !ok {
+		t.Fatal("buildkitUpdated PUT response values is not an object")
+	}
+	updatedImage, ok := updatedValues["image"].(map[string]interface{})
+	if !ok {
+		t.Fatal("buildkitUpdated PUT response image is not an object")
+	}
+	if !reflect.DeepEqual(updatedImage, requestedImage) {
+		t.Errorf("buildkitUpdated response image = %v, requested image = %v", updatedImage, requestedImage)
+	}
+
+	getOp := doc.Paths.Value("/api/capabilities/{id}/fleet-settings").Get
+	if getOp == nil {
+		t.Fatal("missing GET /api/capabilities/{id}/fleet-settings")
+	}
+	resp := getOp.Responses.Value("200")
+	if resp == nil || resp.Value == nil {
+		t.Fatal("missing 200 response")
+	}
+	content := resp.Value.Content["application/json"]
+	if content == nil {
+		t.Fatal("missing application/json on GET fleet-settings 200")
+	}
+
+	for _, capabilityID := range []string{"buildkit", "k8s-sandbox"} {
+		t.Run(capabilityID, func(t *testing.T) {
+			var exampleName string
+			switch capabilityID {
+			case "buildkit":
+				exampleName = "buildkitDefaults"
+			case "k8s-sandbox":
+				exampleName = "k8sSandboxCustom"
+			}
+			example := content.Examples[exampleName]
+			if example == nil || example.Value == nil {
+				t.Fatalf("missing fleet settings example %q", exampleName)
+			}
+			response, ok := example.Value.Value.(map[string]interface{})
+			if !ok {
+				t.Fatalf("example %q is not an object", exampleName)
+			}
+			exampleSchema, ok := response["schema"].([]interface{})
+			if !ok {
+				t.Fatalf("example %q schema is not an array", exampleName)
+			}
+			exampleValues, ok := response["values"].(map[string]interface{})
+			if !ok {
+				t.Fatalf("example %q values is not an object", exampleName)
+			}
+
+			capability := instances.FindCatalogCapability(capabilityID)
+			if capability == nil {
+				t.Fatalf("catalog capability %q not found", capabilityID)
+			}
+			realSchema := capability.FleetSettingsSchema()
+			if len(exampleSchema) != len(realSchema) {
+				t.Errorf("example schema entries = %d, real schema entries = %d", len(exampleSchema), len(realSchema))
+			}
+			settingSchemaSpec := specSchema(t, doc, "SettingSchema")
+			realSettings := make(map[string]instances.SettingSchema, len(realSchema))
+			for _, setting := range realSchema {
+				realSettings[setting.Key] = setting
+			}
+			exampleKeys := make(map[string]bool, len(exampleSchema))
+			for _, rawSetting := range exampleSchema {
+				setting, ok := rawSetting.(map[string]interface{})
+				if !ok {
+					t.Errorf("example schema entry %v is not an object", rawSetting)
+					continue
+				}
+				key, _ := setting["key"].(string)
+				actual, found := realSettings[key]
+				if !found {
+					t.Errorf("example has unknown schema key %q", key)
+					continue
+				}
+				exampleKeys[key] = true
+				if err := settingSchemaSpec.VisitJSON(setting); err != nil {
+					t.Errorf("%s example schema failed SettingSchema validation: %v", key, err)
+				}
+				if got, _ := setting["type"].(string); got != actual.Type {
+					t.Errorf("%s type = %q, real catalog type = %q", key, got, actual.Type)
+				}
+				if actual.Label != "" && setting["label"] != actual.Label {
+					t.Errorf("%s label = %v, real catalog label = %q", key, setting["label"], actual.Label)
+				}
+				if actual.Help != "" && setting["help"] != actual.Help {
+					t.Errorf("%s help = %v, real catalog help = %q", key, setting["help"], actual.Help)
+				}
+				if actual.Max != nil && setting["max"] != float64(*actual.Max) {
+					t.Errorf("%s max = %v, real catalog max = %d", key, setting["max"], *actual.Max)
+				}
+				if len(actual.Default) > 0 {
+					var wantDefault interface{}
+					if err := json.Unmarshal(actual.Default, &wantDefault); err != nil {
+						t.Fatalf("decode %s default from real catalog: %v", key, err)
+					}
+					if !reflect.DeepEqual(setting["default"], wantDefault) {
+						t.Errorf("%s default = %v, real catalog default = %v", key, setting["default"], wantDefault)
+					}
+				}
+				if len(actual.Values) > 0 && !reflect.DeepEqual(setting["values"], toInterfaceSlice(actual.Values)) {
+					t.Errorf("%s values = %v, real catalog values = %v", key, setting["values"], actual.Values)
+				}
+			}
+			for key := range realSettings {
+				if !exampleKeys[key] {
+					t.Errorf("example is missing real schema key %q", key)
+				}
+				if _, found := exampleValues[key]; !found {
+					t.Errorf("example values missing key %q", key)
+				}
+			}
+			for key := range exampleValues {
+				if _, found := realSettings[key]; !found {
+					t.Errorf("example values contains unknown key %q", key)
+				}
+			}
+		})
+	}
+}
+
+func toInterfaceSlice(values []string) []interface{} {
+	result := make([]interface{}, len(values))
+	for i, value := range values {
+		result[i] = value
+	}
+	return result
 }

@@ -2758,8 +2758,10 @@ paths:
         Returns the admin-configured catalog of agent-tools images available
         for new instances. Each entry has a human-readable name, container
         image reference (repository and tag), an optional description, and
-        an `isDefault` flag (exactly one entry is the default). Read-only
-        API keys can call this endpoint.
+        an `isDefault` flag. When the catalog is non-empty, exactly one
+        entry must be the default; an empty catalog is also valid.
+        Read-only API keys can call this endpoint.
+
       tags:
         - Settings
       security:
@@ -2792,11 +2794,13 @@ paths:
       x-agenthive-read-only-api-key-allowed: false
       summary: Replace the harness tool images catalog
       description: >
-        Replaces the entire admin-managed catalog in one call. Exactly one
-        entry must have `isDefault: true` (the default for new instances).
-        Duplicate `name` values are rejected with `400`. Each entry requires
-        `name`, `repository`, and `tag`. The `description` field is optional.
-        Returns the updated catalog on success.
+        Replaces the entire admin-managed catalog in one call. When the
+        catalog is non-empty, exactly one entry must have `isDefault: true`
+        (the default for new instances); an empty catalog is valid. Duplicate
+        `name` values are rejected with `400`. Each entry requires `name`,
+        `repository`, and `tag`. The `description` and `isDefault` fields
+        are optional. Returns the updated catalog on success.
+
       tags:
         - Settings
       security:
@@ -2809,7 +2813,7 @@ paths:
             schema:
               type: array
               items:
-                $ref: "#/components/schemas/HarnessToolImage"
+                $ref: "#/components/schemas/HarnessToolImageRequest"
             examples:
               updatedCatalog:
                 $ref: "#/components/examples/HarnessToolImageCatalogUpdate"
@@ -2824,7 +2828,7 @@ paths:
                   $ref: "#/components/schemas/HarnessToolImage"
               examples:
                 updatedCatalog:
-                  $ref: "#/components/examples/HarnessToolImageDefaultCatalog"
+                  $ref: "#/components/examples/HarnessToolImageCatalogUpdate"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -2927,7 +2931,7 @@ paths:
                 $ref: "#/components/schemas/FleetSettingsResponse"
               examples:
                 buildkitUpdated:
-                  $ref: "#/components/examples/FleetSettingsBuildkitDefaults"
+                  $ref: "#/components/examples/FleetSettingsBuildkitImageUpdated"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -4298,11 +4302,10 @@ components:
     HarnessToolImage:
       type: object
       description: >
-        One entry in the admin-managed harness tool images catalog. `name`
-        is a human-readable label for the New Instance dialog's selector.
-        Exactly one entry in the saved catalog must have `isDefault: true`.
-        The `description` field is the canonical field; `comment` is accepted
-        on PUT as a legacy alias but never emitted in GET responses.
+        One entry returned in the admin-managed harness tool images catalog.
+        `name` is a human-readable label for the New Instance dialog's selector.
+        When the catalog is non-empty, exactly one entry has `isDefault: true`;
+        an empty catalog is also valid.
       properties:
         name:
           type: string
@@ -4315,19 +4318,49 @@ components:
           description: Image tag (e.g. `v1.0.0`).
         description:
           type: string
-          description: >
-            Optional description of this image. The canonical field.
-            On PUT, `comment` is accepted as a legacy alias.
+          description: Description of this image; always emitted in responses.
         isDefault:
           type: boolean
           description: >
-            Whether this image is the default for new instances.
-            Exactly one entry in the catalog must be the default.
+            Whether this image is the default for new instances. When the
+            catalog is non-empty, exactly one entry has the default.
       required:
         - name
         - repository
         - tag
+        - description
         - isDefault
+
+    HarnessToolImageRequest:
+      type: object
+      description: >
+        An entry submitted when replacing the harness tool images catalog.
+        `isDefault` and `description` are optional; when the catalog is
+        non-empty, exactly one entry must have `isDefault: true`. An empty
+        catalog is also valid.
+      properties:
+        name:
+          type: string
+          description: Human-readable label for the image entry.
+        repository:
+          type: string
+          description: Container image repository (e.g. `ghcr.io/vadimzharov/agent-tools`).
+        tag:
+          type: string
+          description: Image tag (e.g. `v1.0.0`).
+        description:
+          type: string
+          description: Optional description of this image.
+        isDefault:
+          type: boolean
+          description: >
+            Whether this image is the default for new instances. When the
+            catalog is non-empty, exactly one entry must have the default.
+      required:
+        - name
+        - repository
+        - tag
+
 
     SettingSchema:
       type: object
@@ -4344,8 +4377,9 @@ components:
           type: string
           description: JSON type of the value (e.g. `string`, `integer`, `boolean`, `enum`).
         default:
-          type: object
-          description: Default value (may be any JSON value).
+          description: >
+            Default value for the setting. May be any JSON value: string,
+            boolean, number, object, or array. Go type is json.RawMessage.
         label:
           type: string
           description: Human-readable label.
@@ -5556,72 +5590,95 @@ components:
       value:
         schema:
           - key: image
-            type: object
-            label: Image
-            help: Buildkit container image
+            type: image
+            default:
+              repository: moby/buildkit
+              tag: latest
           - key: resources
-            type: object
-            label: Resources
-            help: CPU/memory limits
+            type: resources
+            default:
+              requests:
+                cpu: 500m
+                memory: 1Gi
+              limits:
+                cpu: "2"
+                memory: 4Gi
           - key: isolation
             type: enum
-            label: Isolation
+            default: rootless
             values:
               - rootless
               - kata
               - privileged
           - key: userNamespace
-            type: boolean
-            label: User namespace
+            type: bool
+            default: true
           - key: runtimeClassName
             type: string
-            label: Runtime class
+            label: Runtime class (kata)
           - key: label
             type: string
+            default: BK
             label: Hive label
-            max: 63
+            max: 6
         values:
           image:
             repository: moby/buildkit
             tag: latest
+          resources:
+            requests:
+              cpu: 500m
+              memory: 1Gi
+            limits:
+              cpu: "2"
+              memory: 4Gi
           isolation: rootless
-          userNamespace: false
+          userNamespace: true
+          runtimeClassName: ""
           label: BK
 
     FleetSettingsK8sSandboxCustom:
-      summary: K8s-sandbox fleet settings with custom values
+      summary: K8s-sandbox fleet settings with defaults
       value:
         schema:
           - key: quota
-            type: object
+            type: quota
+            default:
+              pods: "10"
+              requests.cpu: "4"
+              requests.memory: 8Gi
+              limits.memory: 16Gi
+              requests.storage: 50Gi
+              pvcs: "10"
             label: Resource quota
           - key: deletePolicy
             type: enum
-            label: Delete policy
+            default: delete
             values:
               - delete
               - retain
           - key: podSecurity
             type: enum
-            label: Pod security
+            default: restricted
             values:
               - restricted
               - baseline
           - key: label
             type: string
+            default: SBX
             label: Hive label
-            max: 63
+            max: 6
         values:
           quota:
             pods: "10"
-            requests.cpu: "2"
-            requests.memory: 4Gi
-            limits.memory: 8Gi
-            requests.storage: 10Gi
-            pvcs: "5"
-          deletePolicy: retain
-          podSecurity: baseline
-          label: KS
+            requests.cpu: "4"
+            requests.memory: 8Gi
+            limits.memory: 16Gi
+            requests.storage: 50Gi
+            pvcs: "10"
+          deletePolicy: delete
+          podSecurity: restricted
+          label: SBX
 
     FleetSettingsBuildkitImageUpdate:
       summary: Update buildkit image tag
@@ -5630,6 +5687,58 @@ components:
           image:
             repository: moby/buildkit
             tag: v0.19.0
+
+    FleetSettingsBuildkitImageUpdated:
+      summary: Buildkit settings after updating the image tag
+      value:
+        schema:
+          - key: image
+            type: image
+            default:
+              repository: moby/buildkit
+              tag: latest
+          - key: resources
+            type: resources
+            default:
+              requests:
+                cpu: 500m
+                memory: 1Gi
+              limits:
+                cpu: "2"
+                memory: 4Gi
+          - key: isolation
+            type: enum
+            default: rootless
+            values:
+              - rootless
+              - kata
+              - privileged
+          - key: userNamespace
+            type: bool
+            default: true
+          - key: runtimeClassName
+            type: string
+            label: Runtime class (kata)
+          - key: label
+            type: string
+            default: BK
+            label: Hive label
+            max: 6
+        values:
+          image:
+            repository: moby/buildkit
+            tag: v0.19.0
+          resources:
+            requests:
+              cpu: 500m
+              memory: 1Gi
+            limits:
+              cpu: "2"
+              memory: 4Gi
+          isolation: rootless
+          userNamespace: true
+          runtimeClassName: ""
+          label: BK
 
     FleetSettingsK8sSandboxQuota:
       summary: Update k8s-sandbox quota
