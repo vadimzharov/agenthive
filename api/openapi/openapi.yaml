@@ -1342,6 +1342,18 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/CustomSkillResponse"
+              examples:
+                skillList:
+                  value:
+                    - name: review-checklist
+                      description: Checklist for code reviews
+                      body: Review changed code for correctness and tests.
+                      contentHash: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                      createdAt: "2026-01-02T03:04:05Z"
+                      showOnHive: true
+                      hiveLabel: Review
+                      usedBy: [sample-instance]
+                      outdatedIn: []
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -1382,6 +1394,16 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CustomSkillResponse"
+              example:
+                name: review-checklist
+                description: Checklist for code reviews
+                body: Review changed code for correctness and tests.
+                contentHash: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                createdAt: "2026-01-02T03:04:05Z"
+                showOnHive: true
+                hiveLabel: Review
+                usedBy: []
+                outdatedIn: []
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -1420,6 +1442,16 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CustomSkillResponse"
+              example:
+                name: review-checklist
+                description: Checklist for code reviews
+                body: Review changed code for correctness and tests.
+                contentHash: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                createdAt: "2026-01-02T03:04:05Z"
+                showOnHive: true
+                hiveLabel: Review
+                usedBy: [sample-instance]
+                outdatedIn: []
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -1460,6 +1492,16 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CustomSkillResponse"
+              example:
+                name: review-checklist
+                description: Updated code review checklist
+                body: Review code, tests, and documentation.
+                contentHash: "d4e5f6a7b8c9d4e5f6a7b8c9d4e5f6a7b8c9d4e5f6a7b8c9d4e5f6a7b8c9d4e5"
+                createdAt: "2026-01-02T03:04:05Z"
+                showOnHive: false
+                hiveLabel: ""
+                usedBy: [sample-instance]
+                outdatedIn: [sample-instance]
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -1483,6 +1525,14 @@ paths:
       security:
         - cookieAuth: []
         - apiKeyAuth: []
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Lowercase, hyphen-separated custom skill name.
+          example: review-checklist
       responses:
         "204":
           description: Custom skill deleted.
@@ -1522,6 +1572,27 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/RepositoryResponse"
+              examples:
+                repoList:
+                  value:
+                    - id: "a1b2c3d4e5f6"
+                      url: git@github.com:org/repo.git
+                      name: Repo
+                      defaultRef: main
+                      displayName: Repo
+                      owner: local:alice
+                      shared: true
+                      updatedAt: "2026-01-02T03:04:05Z"
+                      usedBy: [sample-instance]
+                    - id: "f6e5d4c3b2a1"
+                      url: git@github.com:org/other.git
+                      name: ""
+                      defaultRef: develop
+                      displayName: other
+                      owner: local:bob
+                      shared: false
+                      updatedAt: "2026-01-01T00:00:00Z"
+                      usedBy: []
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -1559,6 +1630,16 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SavedRepository"
+              example:
+                id: "a1b2c3d4e5f6"
+                url: git@github.com:example/project.git
+                name: Project
+                defaultRef: main
+                displayName: Project
+                updatedBy: local:alice
+                updatedAt: "2026-01-02T03:04:05Z"
+                owner: local:alice
+                shared: false
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -1606,6 +1687,16 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SavedRepository"
+              example:
+                id: "a1b2c3d4e5f6"
+                url: git@github.com:example/project.git
+                name: Project
+                defaultRef: stable
+                displayName: Project
+                updatedBy: local:alice
+                updatedAt: "2026-01-02T03:04:05Z"
+                owner: local:alice
+                shared: false
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -1629,6 +1720,14 @@ paths:
       security:
         - cookieAuth: []
         - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Stable saved repository ID.
+          example: "a1b2c3d4e5f6"
       responses:
         "204":
           description: Saved repository deleted.
@@ -1650,7 +1749,7 @@ paths:
       description: >
         Admin-only. Sets whether the repository is visible to all users.
         An admin may share an unowned or personally owned repository; any
-        admin may unshare a shared repository. Conflicting URLs in the
+        admin may unshare any shared repository. Conflicting URLs in the
         destination sharing scope are rejected.
       tags:
         - Repositories
@@ -1679,6 +1778,16 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SavedRepository"
+              example:
+                id: "a1b2c3d4e5f6"
+                url: git@github.com:example/project.git
+                name: Project
+                defaultRef: main
+                displayName: Project
+                updatedBy: local:admin
+                updatedAt: "2026-01-02T03:04:05Z"
+                owner: local:alice
+                shared: true
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -3424,11 +3533,17 @@ components:
 
     ShareRepositoryRequest:
       type: object
-      description: Admin-only request to change repository visibility.
+      description: >
+        Admin-only request to change repository visibility. An admin may share
+        an unowned or personally owned repository; any admin may unshare any
+        shared repository.
       properties:
         shared:
           type: boolean
-          description: True to share with all users; false to unshare.
+          description: >
+            True to share with all users; false to unshare. An admin may share
+            only an unowned repository or one they personally own. Any admin
+            may unshare any shared repository.
 
     SavedConfig:
       type: object

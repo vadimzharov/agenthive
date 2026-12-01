@@ -491,6 +491,16 @@ func TestOpenAPILifecycleExamplesPresent(t *testing.T) {
 		{"post", "/api/instances/{id}/start", "202"},
 		{"get", "/api/instances/{id}/stop-preview", "200"},
 		{"post", "/api/instances/update-all", "200"},
+		// Custom skills
+		{"get", "/api/custom-skills", "200"},
+		{"post", "/api/custom-skills", "201"},
+		{"get", "/api/custom-skills/{name}", "200"},
+		{"put", "/api/custom-skills/{name}", "200"},
+		// Repositories
+		{"get", "/api/repositories", "200"},
+		{"post", "/api/repositories", "201"},
+		{"put", "/api/repositories/{id}", "200"},
+		{"put", "/api/repositories/{id}/shared", "200"},
 	}
 	for _, test := range tests {
 		t.Run(test.method+" "+test.path, func(t *testing.T) {
@@ -510,8 +520,131 @@ func TestOpenAPILifecycleExamplesPresent(t *testing.T) {
 			if content == nil {
 				t.Fatalf("missing application/json content on %s %s %s", test.method, test.path, test.status)
 			}
-			if len(content.Examples) == 0 {
+			hasExamples := len(content.Examples) > 0 || content.Example != nil
+			if !hasExamples {
 				t.Errorf("%s %s %s: no examples on success response", test.method, test.path, test.status)
+			}
+		})
+	}
+}
+
+func TestOpenAPICustomSkillAndRepositoryExamplesValidateAgainstSchemas(t *testing.T) {
+	doc := loadOpenAPISpec(t)
+
+	// Custom-skill and repository operations must have examples on every
+	// success response that returns JSON, and those examples must validate
+	// against the referenced schema.
+	tests := []struct {
+		method string
+		path   string
+		status string
+		schema string // schema name (without array: prefix)
+		agg    bool   // true = array response
+	}{
+		// Custom skills
+		{"get", "/api/custom-skills", "200", "CustomSkillResponse", true},
+		{"post", "/api/custom-skills", "201", "CustomSkillResponse", false},
+		{"get", "/api/custom-skills/{name}", "200", "CustomSkillResponse", false},
+		{"put", "/api/custom-skills/{name}", "200", "CustomSkillResponse", false},
+		// Repositories
+		{"get", "/api/repositories", "200", "RepositoryResponse", true},
+		{"post", "/api/repositories", "201", "SavedRepository", false},
+		{"put", "/api/repositories/{id}", "200", "SavedRepository", false},
+		{"put", "/api/repositories/{id}/shared", "200", "SavedRepository", false},
+	}
+
+	for _, test := range tests {
+		t.Run(test.method+" "+test.path+" "+test.status, func(t *testing.T) {
+			item := doc.Paths.Value(test.path)
+			if item == nil {
+				t.Fatalf("missing path %q", test.path)
+			}
+			operation := item.GetOperation(strings.ToUpper(test.method))
+			if operation == nil {
+				t.Fatalf("missing %s operation", test.method)
+			}
+			response := operation.Responses.Value(test.status)
+			if response == nil || response.Value == nil {
+				t.Fatalf("missing %s response", test.status)
+			}
+			content := response.Value.Content["application/json"]
+			if content == nil {
+				t.Fatalf("no application/json on %s %s %s", test.method, test.path, test.status)
+			}
+
+			// Must have at least one example (either "example" or "examples")
+			hasExample := content.Example != nil || len(content.Examples) > 0
+			if !hasExample {
+				t.Errorf("no example on %s %s %s", test.method, test.path, test.status)
+			}
+
+			// Validate each example value against the schema
+			schemaRef := "#/components/schemas/" + test.schema
+			schemaObj := doc.Components.Schemas[test.schema]
+			if schemaObj == nil || schemaObj.Value == nil {
+				t.Fatalf("schema %q not found", test.schema)
+			}
+
+			validateValue := func(val any) {
+				if test.agg {
+					// Array response: validate each item in the array
+					arr, ok := val.([]any)
+					if !ok {
+						t.Errorf("expected array value, got %T", val)
+						return
+					}
+					for i, item := range arr {
+						if err := schemaObj.Value.VisitJSON(item); err != nil {
+							t.Errorf("item[%d] failed schema %s: %v", i, schemaRef, err)
+						}
+					}
+				} else {
+					if err := schemaObj.Value.VisitJSON(val); err != nil {
+						t.Errorf("example failed schema %s: %v", schemaRef, err)
+					}
+				}
+			}
+
+			// Single "example" key
+			if content.Example != nil {
+				validateValue(content.Example)
+			}
+			// Named "examples" map
+			for name, ex := range content.Examples {
+				if ex == nil || ex.Value == nil {
+					t.Errorf("example %q has no value", name)
+					continue
+				}
+				validateValue(ex.Value.Value)
+			}
+		})
+	}
+
+	// Bodyless delete operations must have a parameter example
+	for _, test := range []struct {
+		method string
+		path   string
+	}{
+		{"delete", "/api/custom-skills/{name}"},
+		{"delete", "/api/repositories/{id}"},
+	} {
+		t.Run(test.method+" "+test.path, func(t *testing.T) {
+			item := doc.Paths.Value(test.path)
+			if item == nil {
+				t.Fatalf("missing path %q", test.path)
+			}
+			operation := item.GetOperation(strings.ToUpper(test.method))
+			if operation == nil {
+				t.Fatalf("missing %s operation", test.method)
+			}
+			if len(operation.Parameters) == 0 {
+				t.Errorf("no parameters on bodyless operation %s %s", test.method, test.path)
+			} else {
+				for _, param := range operation.Parameters {
+					if param.Value != nil && param.Value.In == "path" && param.Value.Example == nil {
+						t.Errorf("path parameter %q on %s %s has no example", param.Value.Name, test.method, test.path)
+					}
+				}
 			}
 		})
 	}
