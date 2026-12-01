@@ -20,6 +20,7 @@ class API(http.server.BaseHTTPRequestHandler):
     auth_mode = "local"
     requests = []
     authorization_headers = []
+    task_status_gets = 0
 
     def log_message(self, format, *args):
         pass
@@ -64,7 +65,11 @@ class API(http.server.BaseHTTPRequestHandler):
                 "applyError": ""
             }).encode())
         if self.path == "/api/instances/instance-1/tasks/task-1":
-            status = "Succeeded" if type(self).mode == "success" else "Failed"
+            if type(self).mode in ("transient_404", "persistent_404"):
+                type(self).task_status_gets += 1
+                if type(self).mode == "persistent_404" or type(self).task_status_gets == 1:
+                    return self.respond(404)
+            status = "Succeeded" if type(self).mode in ("success", "transient_404") else "Failed"
             return self.respond(200, json.dumps({"status": status}).encode())
         if self.path == "/api/instances/instance-1/tasks/task-1/output":
             return self.respond(200, b"mock task output", "text/plain")
@@ -91,7 +96,7 @@ class API(http.server.BaseHTTPRequestHandler):
     def do_DELETE(self):
         self.record_auth()
         type(self).requests.append(("DELETE", self.path, None))
-        if type(self).mode == "success":
+        if type(self).mode in ("success", "transient_404", "persistent_404"):
             type(self)._deleted = True
             return self.respond(202, json.dumps({
                 "spec": {"id": "instance-1"},
@@ -107,6 +112,7 @@ class ScriptMockTests(unittest.TestCase):
         API.auth_mode = auth_mode
         API.requests = []
         API.authorization_headers = []
+        API.task_status_gets = 0
         API._deleted = False
         server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), API)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -128,7 +134,7 @@ class ScriptMockTests(unittest.TestCase):
                 "OUTPUT_FILE": str(output),
                 "TASK_INSTRUCTIONS": "mock task",
             })
-            result = subprocess.run(["sh", "-c", SCRIPT], cwd=directory, env=env, capture_output=True, text=True, timeout=20)
+            result = subprocess.run(["sh", "-c", SCRIPT], cwd=directory, env=env, capture_output=True, text=True, timeout=45)
             output_data = output.read_text() if output.exists() else None
         server.shutdown()
         server.server_close()
@@ -144,6 +150,24 @@ class ScriptMockTests(unittest.TestCase):
         self.assertEqual(create["llmBaseUrl"], "https://gateway.example.invalid/v1")
         self.assertIn(("DELETE", "/api/instances/instance-1?confirm=true", None), requests)
         self.assertIn(("GET", "/api/instances/instance-1", None), requests)
+
+    def test_transient_task_404_retries_then_succeeds(self):
+        result, output, requests = self.run_script("transient_404")
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertEqual(output, "mock task output")
+        self.assertEqual(API.task_status_gets, 2)
+        self.assertIn(("DELETE", "/api/instances/instance-1?confirm=true", None), requests)
+
+    def test_persistent_task_404_fails_and_cleans_up(self):
+        result, output, requests = self.run_script("persistent_404")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIsNone(output)
+        self.assertEqual(API.task_status_gets, 11)
+        self.assertIn("remained unavailable (HTTP 404) after 10 retries", result.stderr)
+        self.assertIn(("DELETE", "/api/instances/instance-1?confirm=true", None), requests)
+        self.assertTrue(API._deleted)
+        self.assertNotIn("Manually run:", result.stderr)
+        self.assertNotIn(("GET", "/api/instances/instance-1/tasks/task-1/output", None), requests)
 
     def test_task_failure_cleans_up_without_output(self):
         result, output, requests = self.run_script("failure")

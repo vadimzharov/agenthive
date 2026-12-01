@@ -57,6 +57,12 @@ export AH='https://<agenthive-host>'
 
 ## The script
 
+The task-status retry is a temporary workaround for the post-submission
+visibility gap tracked in [#501](https://github.com/vadimzharov/agenthive/issues/501).
+It retries only `404`, stops after 10 retries (20 seconds), and treats a still-missing
+task as a failure so the normal instance cleanup runs; all other HTTP errors fail
+immediately.
+
 The script below follows this flow:
 
 1. **Resolve a saved config ID** — list configs and select one matching the
@@ -74,7 +80,9 @@ The script below follows this flow:
 5. **Submit a task** — `POST /api/instances/{id}/tasks` queues a single task
    (`202`).
 6. **Poll the task** — reads `GET /api/instances/{id}/tasks/{taskId}` until
-   the task reaches a terminal status (bounded to 20 minutes).
+   the task reaches a terminal status (bounded to 20 minutes). The first
+   status read retries `404` up to 10 times at two-second intervals to cover
+   a brief post-submission visibility delay; other HTTP errors fail immediately.
 7. **Collect output** — `GET /api/instances/{id}/tasks/{taskId}/output`
    retrieves the task output into a newly created, protected local file.
 8. **Delete the instance** — `DELETE /api/instances/{id}?confirm=true`
@@ -345,14 +353,29 @@ printf 'Task submitted: %s\n' "$TASK_ID"
 printf 'Waiting for task to finish ...\n'
 attempt=0
 task_status=""
+task_seen=0
+missing_retries=0
 while [ "$attempt" -lt 600 ]; do
   attempt=$((attempt + 1))
   code=$(auth_curl -o "$tmp/task-status.json" -w '%{http_code}' \
     "$AH/api/instances/$INSTANCE_ID/tasks/$TASK_ID")
+  if [ "$code" = 404 ] && [ "$task_seen" -eq 0 ] && [ "$missing_retries" -lt 10 ]; then
+    missing_retries=$((missing_retries + 1))
+    sleep 2
+    continue
+  fi
   if [ "$code" != 200 ]; then
-    printf 'GET task failed: HTTP %s\n' "$code" >&2
+    if [ "$code" = 404 ]; then
+      TASK_FAILED=1
+      TASK_STATUS=Missing
+      printf 'task %s remained unavailable (HTTP 404) after %s retries; submission was accepted but its status never became visible\n' \
+        "$TASK_ID" "$missing_retries" >&2
+    else
+      printf 'GET task failed: HTTP %s\n' "$code" >&2
+    fi
     exit 1
   fi
+  task_seen=1
   TASK_STATUS=$(jq -r '.status' "$tmp/task-status.json")
   task_status=$TASK_STATUS
   case "$task_status" in
@@ -441,10 +464,11 @@ printf 'Done.\n'
   only selects configs owned by the current caller. The script uses only the
   instance ID returned by its own create response and never operates on
   another user's config or instance.
-- **Bounded polling.** Both the instance-phase poll and the task-status
-  poll have hard timeout limits (10 and 20 minutes respectively). The
-  script exits with a non-zero status if a timeout is reached and attempts
-  cleanup of the created instance.
+- **Bounded polling.** The instance-phase and task-status polls have hard
+  timeouts (10 and 20 minutes respectively). After submission, only a task
+  status `404` is retried, for at most 10 retries at two-second intervals. A
+  persistent `404` or any other HTTP error fails with a non-zero status and
+  attempts cleanup of the created instance.
 - **Best-effort instance cleanup.** After the create response supplies an
   ID, the exit/signal trap attempts a bounded DELETE for that ID only. A
   failed deletion prints the ID and a manual cleanup command. A create
