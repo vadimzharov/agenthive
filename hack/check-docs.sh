@@ -115,6 +115,14 @@ if ! grep -q 'analytics' "$PAGES_SITE/api/reference/index.html" 2>/dev/null; the
   echo "Pages build: viewer missing analytics disable config" >&2
   exit 1
 fi
+if ! grep -q 'hideActions: true' "$PAGES_SITE/api/reference/index.html" 2>/dev/null; then
+  echo "Pages build: viewer missing hideActions to remove external controls" >&2
+  exit 1
+fi
+if ! grep -q 'iframe-worker-shim' "$PAGES_SITE/api/reference/index.html" 2>/dev/null; then
+  echo "Pages build: viewer missing iframe worker shim polyfill" >&2
+  exit 1
+fi
 echo "Pages build: external-service integrations disabled as expected"
 
 # Built-in mode: the default build above must have try-it enabled
@@ -145,6 +153,14 @@ echo "Built-in build: viewer fetches spec from API as expected"
 # Built-in build: verify external-service integrations are disabled.
 if ! grep -q 'analytics' "$SITE_DIR/api/reference/index.html" 2>/dev/null; then
   echo "Built-in build: viewer missing analytics disable config" >&2
+  exit 1
+fi
+if ! grep -q 'hideActions: true' "$SITE_DIR/api/reference/index.html" 2>/dev/null; then
+  echo "Built-in build: viewer missing hideActions to remove external controls" >&2
+  exit 1
+fi
+if ! grep -q 'iframe-worker-shim' "$SITE_DIR/api/reference/index.html" 2>/dev/null; then
+  echo "Built-in build: viewer missing iframe worker shim polyfill" >&2
   exit 1
 fi
 echo "Built-in build: external-service integrations disabled as expected"

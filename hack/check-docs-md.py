@@ -249,6 +249,10 @@ def main():
     # Must disable external-service integrations (Share, Deploy, Ask AI, analytics).
     if "analytics" not in viewer_html:
         raise SystemExit("Viewer must disable Scalar analytics")
+    if "hideActions: true" not in viewer_html:
+        raise SystemExit("Viewer must hide external actions (Share, Deploy, Ask AI)")
+    if "iframe-worker-shim.js" not in viewer_html:
+        raise SystemExit("Viewer must load the local iframe worker shim polyfill")
 
     # Must not reference external CDN URLs, proxy, or remote fonts.
     for bad in ["cdn.jsdelivr", "unpkg.com", "cdn.scalar", "proxy.scalar", "app.scalar", "fonts.googleapis.com"]:

@@ -19,6 +19,7 @@
   <div id="scalar-loading">Loading API reference&hellip;</div>
   <div id="api-reference"></div>
 
+  <script src="{{BASE_PATH}}/docs/js/iframe-worker-shim.js"></script>
   <script src="{{BASE_PATH}}/docs/js/scalar.standalone.js"></script>
   <script>
     (function () {
@@ -49,6 +50,7 @@
         isEditable: false,
         /* Disable all external-service integrations: Share, Deploy API, Ask AI, Scalar links. */
         hideSidenav: false,
+        hideActions: true,
         searchKey: undefined,
         analytics: { disabled: true },
       });
