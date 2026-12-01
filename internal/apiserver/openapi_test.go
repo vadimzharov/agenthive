@@ -535,3 +535,52 @@ func TestOpenAPIExamplesValidateAgainstSchemas(t *testing.T) {
 		}
 	}
 }
+
+func TestOpenAPICredentialSharingPolicy(t *testing.T) {
+	doc := loadOpenAPISpec(t)
+
+	// The shareCredential endpoint description must state that an admin
+	// may share their own credential (not only unowned ones), and that
+	// unsharing has no in-use check (issue #275).
+	shareOp := doc.Paths.Value("/api/credentials/{id}/shared").Put
+	if shareOp == nil {
+		t.Fatal("missing PUT /api/credentials/{id}/shared")
+	}
+	desc := shareOp.Description
+
+	if !strings.Contains(desc, "their own") {
+		t.Error("shareCredential description must mention admin can share their own credential")
+	}
+	if !strings.Contains(desc, "unshare any") {
+		t.Error("shareCredential description must mention any admin may unshare any shared credential")
+	}
+
+	// ShareCredentialRequest schema must also reflect the corrected policy.
+	shareReq := doc.Components.Schemas["ShareCredentialRequest"]
+	if shareReq == nil || shareReq.Value == nil {
+		t.Fatal("missing ShareCredentialRequest schema")
+	}
+	sharedProp := shareReq.Value.Properties["shared"]
+	if sharedProp == nil || sharedProp.Value == nil {
+		t.Fatal("missing ShareCredentialRequest.shared property")
+	}
+	propDesc := sharedProp.Value.Description
+	if !strings.Contains(propDesc, "unowned") && !strings.Contains(propDesc, "their own") {
+		t.Error("ShareCredentialRequest.shared description must cover both unowned and admin-own cases")
+	}
+
+	// Credential schema shared field must not repeat the incorrect "only
+	// unowned" claim.
+	credSchema := doc.Components.Schemas["Credential"]
+	if credSchema == nil || credSchema.Value == nil {
+		t.Fatal("missing Credential schema")
+	}
+	credShared := credSchema.Value.Properties["shared"]
+	if credShared == nil || credShared.Value == nil {
+		t.Fatal("missing Credential.shared property")
+	}
+	credDesc := credShared.Value.Description
+	if strings.Contains(credDesc, "Only unowned credentials can be shared") {
+		t.Error("Credential.shared must not repeat the incorrect 'only unowned' claim")
+	}
+}

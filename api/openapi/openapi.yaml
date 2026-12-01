@@ -1106,8 +1106,10 @@ paths:
       summary: Change credential sharing
       description: >
         Admin-only. Sets whether a credential is shared (visible to
-        all users). Only unowned credentials (owner = `none:`) can be
-        shared; shared credentials cannot be unshared if in use.
+        all users). An admin may share only unowned credentials
+        (owner = `none:`) or their own personal credential — never
+        another user's. Any admin may unshare any shared credential
+        at any time, with no in-use check (issue #275).
       tags:
         - Credentials
       security:
@@ -2623,8 +2625,8 @@ components:
         shared:
           type: boolean
           description: >
-            True if shared with all users. Only unowned credentials
-            can be shared.
+            True if shared with all users. An admin may share only
+            unowned credentials or their own personal credential.
         envKeys:
           type: array
           items:
@@ -2816,8 +2818,9 @@ components:
         shared:
           type: boolean
           description: >
-            True to share with all users; false to unshare. Only
-            unowned credentials can be shared.
+            True to share with all users; false to unshare. An admin
+            may share only unowned credentials or their own. Any admin
+            may unshare any shared credential at any time.
       required:
         - shared
 
