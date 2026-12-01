@@ -1,0 +1,32 @@
+@scalar/api-reference v1.86.0
+
+Bundled artifacts:
+  scalar.standalone.js — 4,718,272 bytes (1,368,330 gzip)
+    SHA-256: 47d19de6dc734ebb9c61b6b854f66d7d196684a31ef08b01b88e99140a08fbde
+  scalar.style.css     —   355,731 bytes (  56,350 gzip)
+    SHA-256: 97403a0f7237013991ff7fb0be1e1db5e3749fcf7c04866c4d696c9aa31167bb
+
+Source: npm package @scalar/api-reference@1.86.0
+Bundle: standalone entry point (UMD), self-contained, no external CDN deps.
+
+MIT License
+
+Copyright (c) Scalar
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

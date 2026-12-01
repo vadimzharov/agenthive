@@ -4,7 +4,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"os"
+	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -2229,3 +2232,419 @@ func TestSchemaDrift_CredentialSecretProperties(t *testing.T) {
 		}
 	}
 }
+
+func TestSchemaDrift_TaskRecord(t *testing.T) {
+	doc := loadSpec(t)
+
+	// TaskRecord has two required fields: id and status.
+	wantRequired := map[string]bool{
+		"id":     true,
+		"status": true,
+	}
+
+	// Fields with custom types or $ref that jsonTypeOf cannot fully infer.
+	skipTypes := map[string]bool{}
+
+	checkSchemaBidirectional(t, doc, reflect.TypeOf(instances.TaskRecord{}), "TaskRecord", wantRequired, skipTypes, nil, nil)
+}
+
+func TestSchemaDrift_TaskRequest(t *testing.T) {
+	doc := loadSpec(t)
+
+	// TaskRequest has one required field: instructions.
+	wantRequired := map[string]bool{
+		"instructions": true,
+	}
+
+	skipTypes := map[string]bool{
+		"repos": true, // []RepoSpec → array of $ref
+	}
+
+	checkSchemaBidirectional(t, doc, reflect.TypeOf(instances.TaskRequest{}), "TaskRequest", wantRequired, skipTypes, nil, nil)
+}
+
+func TestSchemaDrift_WireEncoding_TaskRecord(t *testing.T) {
+	now := time.Now()
+	exitCode := 0
+	tr := instances.TaskRecord{
+		ID:             "0123456789abcdef",
+		Status:         "Succeeded",
+		CreatedAt:      &now,
+		StartedAt:      &now,
+		CompletedAt:    &now,
+		RequestedBy:    "test-user",
+		Preview:        "Do something useful",
+		Workdir:        "/workspace/tasks/0123456789abcdef",
+		TimeoutSeconds: 3600,
+		ExitCode:       &exitCode,
+		PodUID:         "abc123",
+		Reason:         "",
+		QueuedCount:    0,
+	}
+	data, err := json.Marshal(tr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]interface{}
+	if err := json.Unmarshal(data, &m); err != nil {
+		t.Fatal(err)
+	}
+
+	doc := loadSpec(t)
+	spec := specSchema(t, doc, "TaskRecord")
+
+	for k := range m {
+		if _, ok := spec.Properties[k]; !ok {
+			t.Errorf("wire JSON key %q not in TaskRecord spec", k)
+		}
+	}
+
+	// Verify time fields are strings (time.Time -> RFC3339).
+	for _, field := range []string{"createdAt", "startedAt", "completedAt"} {
+		if _, ok := m[field].(string); !ok {
+			t.Errorf("%s should be a string in wire JSON, got %T", field, m[field])
+		}
+	}
+
+	// Verify exitCode is a number.
+	if _, ok := m["exitCode"].(float64); !ok {
+		t.Errorf("exitCode should be a number in wire JSON, got %T", m["exitCode"])
+	}
+}
+
+func TestSchemaDrift_WireEncoding_TaskRecord_Minimal(t *testing.T) {
+	tr := instances.TaskRecord{
+		ID:     "fedcba9876543210",
+		Status: "Queued",
+	}
+	data, err := json.Marshal(tr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]interface{}
+	if err := json.Unmarshal(data, &m); err != nil {
+		t.Fatal(err)
+	}
+
+	// Only id and status should be present (all others are omitempty and zero-valued).
+	expectedKeys := map[string]bool{"id": true, "status": true}
+	for k := range m {
+		if !expectedKeys[k] {
+			t.Errorf("minimal TaskRecord should not contain %q", k)
+		}
+	}
+}
+
+func TestSchemaDrift_WireEncoding_TaskRequest(t *testing.T) {
+	req := instances.TaskRequest{
+		Instructions:   "Summarize the codebase",
+		Workdir:        "/workspace/tasks/abc123",
+		TimeoutSeconds: 900,
+	}
+	data, err := json.Marshal(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]interface{}
+	if err := json.Unmarshal(data, &m); err != nil {
+		t.Fatal(err)
+	}
+
+	doc := loadSpec(t)
+	spec := specSchema(t, doc, "TaskRequest")
+
+	for k := range m {
+		if _, ok := spec.Properties[k]; !ok {
+			t.Errorf("wire JSON key %q not in TaskRequest spec", k)
+		}
+	}
+}
+
+func TestSchemaDrift_WireEncoding_TaskRequest_Minimal(t *testing.T) {
+	req := instances.TaskRequest{
+		Instructions: "run",
+	}
+	data, err := json.Marshal(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]interface{}
+	if err := json.Unmarshal(data, &m); err != nil {
+		t.Fatal(err)
+	}
+
+	// Only instructions should be present (repos, workdir, timeoutSeconds are omitempty and zero-valued).
+	expectedKeys := map[string]bool{"instructions": true}
+	for k := range m {
+		if !expectedKeys[k] {
+			t.Errorf("minimal TaskRequest should not contain %q", k)
+		}
+	}
+}
+
+func TestSchemaDrift_TaskRecord_PreviewDescription(t *testing.T) {
+	doc := loadSpec(t)
+	preview := specSchema(t, doc, "TaskRecord").Properties["preview"]
+	if preview == nil || preview.Value == nil {
+		t.Fatal("TaskRecord.preview must exist in spec")
+	}
+	if preview.Value.Type == nil || !slices.Contains(*preview.Value.Type, "string") {
+		t.Errorf("TaskRecord.preview must be a string, got %v", preview.Value.Type)
+	}
+	desc := preview.Value.Description
+	for _, term := range []string{"2048 bytes", "trimming", "entire prompt", "ellipsis", "U+2026", "2051 bytes", "after trimming"} {
+		if !strings.Contains(desc, term) {
+			t.Errorf("TaskRecord.preview description must mention %q — got: %s", term, desc)
+		}
+	}
+}
+
+func TestOpenAPIPreviewWordingMatchesTruncateSemantics(t *testing.T) {
+	// Verify that the preview descriptions in operation descriptions and
+	// schema fields match the actual Go truncate(s, 2048) behavior:
+	//   - First 2048 bytes of trimmed string
+	//   - Ellipsis (U+2026, 3 UTF-8 bytes) appended when longer
+	//   - Full prompt returned when <= 2048 bytes after trim
+	//   - Serialized value can be up to 2051 bytes for long prompts
+
+	doc := loadSpec(t)
+
+	// Check operation descriptions that mention preview.
+	for _, route := range []string{
+		"GET /api/instances/{id}/tasks",
+		"GET /api/instances/{id}/tasks/{taskId}",
+	} {
+		method, path, _ := strings.Cut(route, " ")
+		op := doc.Paths.Value(path).GetOperation(method)
+		if op == nil {
+			t.Fatalf("missing operation %s", route)
+		}
+		desc := op.Description
+		if strings.Contains(desc, "at most 2048 bytes") {
+			t.Errorf("%s: description says 'at most 2048 bytes' but truncate can produce 2051 bytes (2048 + ellipsis)", route)
+		}
+		if strings.Contains(desc, "full prompt is never") {
+			t.Errorf("%s: description says 'full prompt is never' but short prompts are returned in full", route)
+		}
+	}
+
+	// Check TaskRecord schema description.
+	tr := specSchema(t, doc, "TaskRecord")
+	if strings.Contains(tr.Description, "at most the first 2048 bytes") {
+		t.Error("TaskRecord description must not say 'at most the first 2048 bytes' — truncate appends ellipsis, so serialized value can exceed 2048 bytes")
+	}
+	if !strings.Contains(tr.Description, "ellipsis") {
+		t.Error("TaskRecord description must mention ellipsis")
+	}
+	if !strings.Contains(tr.Description, "2048 bytes") {
+		t.Error("TaskRecord description must mention 2048 bytes")
+	}
+
+	// Check TaskRecord.preview field description.
+	preview := tr.Properties["preview"]
+	if preview == nil || preview.Value == nil {
+		t.Fatal("TaskRecord.preview must exist in spec")
+	}
+	pdesc := preview.Value.Description
+	if strings.Contains(pdesc, "at most 2048 bytes") {
+		t.Error("TaskRecord.preview description must not say 'at most 2048 bytes' — serialized value can be 2051 bytes")
+	}
+	if !strings.Contains(pdesc, "2051 bytes") {
+		t.Error("TaskRecord.preview description must mention 2051 bytes as the max serialized length")
+	}
+	if !strings.Contains(pdesc, "U+2026") {
+		t.Error("TaskRecord.preview description must mention U+2026")
+	}
+	if !strings.Contains(pdesc, "3 UTF-8 bytes") {
+		t.Error("TaskRecord.preview description must mention 3 UTF-8 bytes for the ellipsis")
+	}
+}
+
+func TestOpenAPIGuideLinksResolve(t *testing.T) {
+	doc := loadSpec(t)
+	checked := 0
+
+	for path, pathItem := range doc.Paths.Map() {
+		if pathItem == nil {
+			continue
+		}
+		for _, op := range []*openapi3.Operation{
+			pathItem.Get,
+			pathItem.Post,
+			pathItem.Put,
+			pathItem.Delete,
+			pathItem.Patch,
+		} {
+			if op == nil || op.Description == "" {
+				continue
+			}
+			for _, match := range markdownLink.FindAllStringSubmatch(op.Description, -1) {
+				label, href := match[1], match[2]
+				if !strings.Contains(strings.ToLower(label), "guide") && !strings.Contains(href, "guides/") {
+					continue
+				}
+				checked++
+
+				// Guide links must be relative (../../guides/...) to resolve correctly
+				// from the interactive reference page at /docs/api/reference/
+				// (installed) or /project/api/reference/ (Pages build).
+				if !strings.HasPrefix(href, "../../guides/") {
+					t.Errorf("%s guide link must use a relative ../../guides/ URL, got %q", path, href)
+					continue
+				}
+
+				// Extract the page path and anchor from the relative URL.
+				pageAndAnchor := strings.SplitN(strings.TrimPrefix(href, "../../"), "#", 2)
+				pageURL := strings.TrimSuffix(pageAndAnchor[0], "/")
+				if !strings.HasPrefix(pageURL, "guides/") || strings.Contains(pageURL, "..") {
+					t.Errorf("%s guide link has invalid page path %q", path, href)
+					continue
+				}
+				if !strings.HasSuffix(pageAndAnchor[0], "/") || len(pageAndAnchor) != 2 || pageAndAnchor[1] == "" {
+					t.Errorf("%s guide link must use a directory URL and section anchor, got %q", path, href)
+					continue
+				}
+
+				// Resolve the source page and verify its heading anchor.
+				mdPath := filepath.Join("..", "..", "docs", filepath.FromSlash(pageURL+".md"))
+				content, err := os.ReadFile(mdPath)
+				if err != nil {
+					t.Errorf("%s guide page for %q does not exist: %v", path, href, err)
+					continue
+				}
+				if !markdownHasAnchor(string(content), pageAndAnchor[1]) {
+					t.Errorf("%s guide anchor %q does not exist in %s", path, pageAndAnchor[1], mdPath)
+				}
+			}
+		}
+	}
+	if checked == 0 {
+		t.Fatal("no local guide links were validated")
+	}
+}
+
+func TestOpenAPIGuideLinkURLResolution(t *testing.T) {
+	// Verify that the relative guide links resolve correctly in both viewer
+	// modes: the built-in installed viewer at /docs/api/reference/ and the
+	// project-prefix Pages viewer at /project/api/reference/.
+	testCases := []struct {
+		name     string
+		baseURL  string
+		href     string
+		wantPath string
+	}{
+		{
+			name:     "installed viewer — tasks guide",
+			baseURL:  "/docs/api/reference/",
+			href:     "../../guides/tasks/#tasks-submitted-to-a-persistent-agent",
+			wantPath: "/docs/guides/tasks/#tasks-submitted-to-a-persistent-agent",
+		},
+		{
+			name:     "project-prefix viewer — tasks guide",
+			baseURL:  "/project/api/reference/",
+			href:     "../../guides/tasks/#tasks-submitted-to-a-persistent-agent",
+			wantPath: "/project/guides/tasks/#tasks-submitted-to-a-persistent-agent",
+		},
+		{
+			name:     "installed viewer — terminal-browser guide",
+			baseURL:  "/docs/api/reference/",
+			href:     "../../guides/terminal-browser-shell-logs/#terminal-and-browser",
+			wantPath: "/docs/guides/terminal-browser-shell-logs/#terminal-and-browser",
+		},
+		{
+			name:     "project-prefix viewer — terminal-browser guide",
+			baseURL:  "/project/api/reference/",
+			href:     "../../guides/terminal-browser-shell-logs/#terminal-and-browser",
+			wantPath: "/project/guides/terminal-browser-shell-logs/#terminal-and-browser",
+		},
+		{
+			name:     "installed viewer — shell-over-websocket guide",
+			baseURL:  "/docs/api/reference/",
+			href:     "../../guides/terminal-browser-shell-logs/#shell-over-websocket",
+			wantPath: "/docs/guides/terminal-browser-shell-logs/#shell-over-websocket",
+		},
+		{
+			name:     "project-prefix viewer — shell-over-websocket guide",
+			baseURL:  "/project/api/reference/",
+			href:     "../../guides/terminal-browser-shell-logs/#shell-over-websocket",
+			wantPath: "/project/guides/terminal-browser-shell-logs/#shell-over-websocket",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			resolved := resolveRelativeURL(tc.baseURL, tc.href)
+			if resolved != tc.wantPath {
+				t.Errorf("resolveRelativeURL(%q, %q) = %q, want %q", tc.baseURL, tc.href, resolved, tc.wantPath)
+			}
+		})
+	}
+}
+
+// resolveRelativeURL resolves a relative URL against a base URL, mimicking
+// browser URL resolution behavior.
+func resolveRelativeURL(baseURL, relativeURL string) string {
+	base := &urlStruct{path: baseURL}
+	if !strings.HasPrefix(relativeURL, "http://") && !strings.HasPrefix(relativeURL, "https://") {
+		if strings.HasPrefix(relativeURL, "/") {
+			return relativeURL
+		}
+		// Relative URL: resolve against base path.
+		basePath := base.path
+		// Remove trailing filename (not directory component).
+		lastSlash := strings.LastIndex(basePath, "/")
+		if lastSlash >= 0 {
+			basePath = basePath[:lastSlash+1]
+		}
+		return resolvePath(basePath, relativeURL)
+	}
+	return relativeURL
+}
+
+type urlStruct struct {
+	path string
+}
+
+// resolvePath resolves a relative path against a base path, handling ".." segments.
+func resolvePath(basePath, relativePath string) string {
+	path := basePath + relativePath
+	parts := strings.Split(path, "/")
+	var resolved []string
+	for _, part := range parts {
+		if part == ".." {
+			if len(resolved) > 1 {
+				resolved = resolved[:len(resolved)-1]
+			}
+		} else if part == "" {
+			continue
+		} else {
+			resolved = append(resolved, part)
+		}
+	}
+	if len(resolved) == 0 {
+		return "/"
+	}
+	result := "/" + strings.Join(resolved, "/")
+	return result
+}
+
+func markdownHasAnchor(content, anchor string) bool {
+	for _, heading := range markdownHeading.FindAllStringSubmatch(content, -1) {
+		if slugifyHeading(heading[1]) == anchor {
+			return true
+		}
+	}
+	return false
+}
+
+func slugifyHeading(heading string) string {
+	heading = strings.ToLower(heading)
+	heading = headingPunctuation.ReplaceAllString(heading, "")
+	heading = strings.TrimSpace(heading)
+	heading = strings.Join(strings.Fields(heading), "-")
+	return strings.ReplaceAll(heading, "--", "-")
+}
+
+var markdownLink = regexp.MustCompile(`\[([^\]]+)\]\(([^)]+)\)`)
+var markdownHeading = regexp.MustCompile(`(?m)^#{1,6}\s+(.+?)\s*#*\s*$`)
+var headingPunctuation = regexp.MustCompile(`[^a-z0-9 _-]`)
