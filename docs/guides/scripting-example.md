@@ -17,11 +17,11 @@ status code.
 ## Prerequisites
 
 - A running AgentHive instance reachable from the client machine.
-- `auth.mode=local` or `auth.mode=proxy` configured on the server, so that
-  personal API keys are available. API keys are not supported in
-  `auth.mode=none`.
-- A `full`-scope API key for the caller. Read-only keys cannot create
-  instances, submit tasks, or delete resources.
+- AgentHive configured with `auth.mode=local`, `auth.mode=proxy`, or
+  `auth.mode=none`. Local and proxy modes require a `full`-scope API key;
+  `none` mode requires no token because the server accepts every caller as an
+  administrator. Read-only keys cannot create instances, submit tasks, or
+  delete resources.
 - A saved config owned by the same caller. Saved configs are created by
   running `POST /api/instances/{id}/save-config` on a running instance
   ([save config](../api.md#post-apiinstancesidsave-config)), or through the
@@ -37,10 +37,12 @@ status code.
 - POSIX shell, `curl`, and `jq` on the client machine.
 
 The script uses environment variables for API authentication, gateway
-configuration, config selection, and credential ID. Populate the API key from
-a secret manager or another secure input method. Do not paste it into the script, a command history, or
-shell tracing output. The provider secret is stored in an AgentHive credential;
-only its ID is passed in the create request.
+configuration, config selection, and credential ID. In local or proxy mode,
+populate the API key from a secret manager or another secure input method.
+Do not paste it into the script, a command history, or shell tracing output.
+The provider secret is stored in an AgentHive credential; only its ID is
+passed in the create request. In `auth.mode=none`, leave `AH_TOKEN` unset;
+the script will skip all `Authorization` headers automatically.
 
 OpenCode saved configs contain provider configuration files only; they do not
 contain OpenCode login/session credentials. The script configures the supported
@@ -49,7 +51,8 @@ see [OpenCode credentials](../create-edit-agent.md#llm-gateway-credential-names)
 
 ```sh
 export AH='https://<agenthive-host>'
-# Populate AH_TOKEN securely; do not paste its value into this script.
+# For local/proxy auth, populate AH_TOKEN securely. Leave it unset for none mode.
+# AUTH_MODE defaults to local; set it to none only when the server uses auth.mode=none.
 ```
 
 ## The script
@@ -92,14 +95,20 @@ set -eu
 
 # ── Authentication ─────────────────────────────────────────────
 # AH         = AgentHive base URL (no trailing slash)
-# AH_TOKEN   = full-scope API key for the caller
+# AH_TOKEN   = full-scope API key for the caller (required for local/proxy)
+# AUTH_MODE  = auth mode: local, proxy, or none (default: local)
 # ────────────────────────────────────────────────────────────────
 AH="${AH:-https://agenthive.example.invalid}"
-AH_TOKEN="${AH_TOKEN:?AH_TOKEN is not set}"
+AUTH_MODE="${AUTH_MODE:-local}"
+if [ "$AUTH_MODE" = none ]; then
+  AH_TOKEN=
+else
+  AH_TOKEN="${AH_TOKEN:?AH_TOKEN is not set}"
+fi
 
 # ── Saved config ───────────────────────────────────────────────
 # Name of the saved config to restore. Must exist and be owned by the
-# same caller that holds AH_TOKEN.
+# same caller; none mode uses the shared none: identity.
 SAVED_CONFIG_NAME="${SAVED_CONFIG_NAME:-my-saved-config}"
 
 # ── Output file ────────────────────────────────────────────────
@@ -143,14 +152,24 @@ cleanup() {
   fi
   if [ -n "$INSTANCE_ID" ] && [ "$DELETED" -ne 1 ]; then
     printf 'Attempting best-effort cleanup for instance %s ...\n' "$INSTANCE_ID" >&2
-    code=$(curl -sS --connect-timeout 10 --max-time 30 -o /dev/null -w '%{http_code}' \
-      -H "Authorization: Bearer $AH_TOKEN" \
-      -X DELETE "$AH/api/instances/$INSTANCE_ID?confirm=true&wait=true") || code=000
+    if [ "$AUTH_MODE" = none ]; then
+      code=$(curl -sS --connect-timeout 10 --max-time 30 -o /dev/null -w '%{http_code}' \
+        -X DELETE "$AH/api/instances/$INSTANCE_ID?confirm=true&wait=true") || code=000
+    else
+      code=$(curl -sS --connect-timeout 10 --max-time 30 -o /dev/null -w '%{http_code}' \
+        -H "Authorization: Bearer $AH_TOKEN" \
+        -X DELETE "$AH/api/instances/$INSTANCE_ID?confirm=true&wait=true") || code=000
+    fi
     if [ "$code" = 204 ] || [ "$code" = 404 ]; then
       DELETED=1
     else
-      printf 'Automatic cleanup failed (HTTP %s). Manually run: curl -X DELETE "%s/api/instances/%s?confirm=true&wait=true" -H "Authorization: Bearer $AH_TOKEN"\n' \
-        "$code" "$AH" "$INSTANCE_ID" >&2
+      if [ "$AUTH_MODE" = none ]; then
+        printf 'Automatic cleanup failed (HTTP %s). Manually run: curl -X DELETE "%s/api/instances/%s?confirm=true&wait=true"\n' \
+          "$code" "$AH" "$INSTANCE_ID" >&2
+      else
+        printf 'Automatic cleanup failed (HTTP %s). Manually run: curl -X DELETE "%s/api/instances/%s?confirm=true&wait=true" -H "Authorization: Bearer $AH_TOKEN"\n' \
+          "$code" "$AH" "$INSTANCE_ID" >&2
+      fi
     fi
   fi
   rm -rf "$tmp"
@@ -163,9 +182,14 @@ trap 'exit 143' TERM
 
 # ── Helper: authenticated curl ─────────────────────────────────
 auth_curl() {
-  curl -sS --connect-timeout 10 --max-time 30 \
-    -H "Authorization: Bearer $AH_TOKEN" \
-    -H 'Content-Type: application/json' "$@"
+  if [ "$AUTH_MODE" = none ]; then
+    curl -sS --connect-timeout 10 --max-time 30 \
+      -H 'Content-Type: application/json' "$@"
+  else
+    curl -sS --connect-timeout 10 --max-time 30 \
+      -H "Authorization: Bearer $AH_TOKEN" \
+      -H 'Content-Type: application/json' "$@"
+  fi
 }
 
 # ── Step 1: Resolve saved config ID ────────────────────────────
@@ -360,14 +384,17 @@ printf 'Done.\n'
 
 ## Safety notes
 
-- **No real secrets in output.** The script reads `AH_TOKEN` from the
-  environment and passes it in an `Authorization` header. It never prints
-  the token value, provider secret, or task output to stdout. Task output is
-  written to a new caller-selected file with `umask 077`; an existing path is
-  never overwritten.
-- **Only caller-owned resources.** The script filters saved configs by the
-  authenticated subject, then uses only the instance ID returned by its own
-  create response. It never operates on another user's config or instance.
+- **No real secrets in output.** In local or proxy mode, the script reads
+  `AH_TOKEN` from the environment and passes it in an `Authorization` header.
+  In `none` mode no token is required and no `Authorization` header is sent.
+  The script never prints the token value, provider secret, or task output to
+  stdout. Task output is written to a new caller-selected file with
+  `umask 077`; an existing path is never overwritten.
+- **Only caller-owned resources.** In local/proxy mode, the script filters
+  saved configs by the authenticated subject. In `none` mode, all configs
+  belong to the shared `none:` identity. The script uses only the instance ID
+  returned by its own create response and never operates on another user's
+  config or instance.
 - **Bounded polling.** Both the instance-phase poll and the task-status
   poll have hard timeout limits (10 and 20 minutes respectively). The
   script exits with a non-zero status if a timeout is reached and attempts
@@ -384,10 +411,10 @@ printf 'Done.\n'
 - **Read-only keys are not sufficient.** Every mutating operation in this
   script requires a `full`-scope API key. A `read-only` key can list saved
   configs and instances, but cannot create, submit tasks, or delete.
-- **auth.mode=none.** In this mode the server disables API keys. If your
-  server uses `auth.mode=none`, remove the `-H "Authorization: ..."`
-  arguments from the `auth_curl` helper. Only expose a none-mode server
-  behind network restrictions.
+- **auth.mode=none.** In this mode the server disables API keys and
+  authenticates every caller as an administrator. Set `AUTH_MODE=none` and
+  leave `AH_TOKEN` unset; the script will skip all `Authorization` headers
+  automatically. Only expose a none-mode server behind network restrictions.
 
 ## Limitations
 
@@ -401,8 +428,6 @@ printf 'Done.\n'
   only the resource confirmed to have been created by this invocation.
 - Task output is capped at 64 KiB by the server. Longer output is
   truncated to the last 64 KiB.
-- The script does not support `auth.mode=none` out of the box; see the
-  safety note above.
 - The OpenAPI viewer and `GET /api/openapi.json` endpoint are not yet
   available. See issue #432 for the OpenAPI work-in-progress.
 

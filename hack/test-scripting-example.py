@@ -17,10 +17,15 @@ SCRIPT = re.search(r"```sh\n(#!/bin/sh.*?)\n```", GUIDE.read_text(), re.S).group
 
 class API(http.server.BaseHTTPRequestHandler):
     mode = "success"
+    auth_mode = "local"
     requests = []
+    authorization_headers = []
 
     def log_message(self, format, *args):
         pass
+
+    def record_auth(self):
+        type(self).authorization_headers.append((self.command, self.path, self.headers.get("Authorization")))
 
     def respond(self, status, body=b"", content_type="application/json"):
         self.send_response(status)
@@ -28,18 +33,26 @@ class API(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    @property
+    def subject(self):
+        if type(self).auth_mode == "none":
+            return "none:"
+        return "local:alice"
+
     def do_GET(self):
+        self.record_auth()
         type(self).requests.append(("GET", self.path, None))
         if self.path == "/api/auth/me":
-            return self.respond(200, b'{"subject":"local:alice"}')
+            return self.respond(200, json.dumps({"subject": self.subject}).encode())
         if self.path == "/api/saved-configs":
+            owner = self.subject
             configs = [
                 {"id": "foreign-config", "owner": "local:bob", "name": "my-saved-config", "agentType": "opencode"},
-                {"id": "other-type", "owner": "local:alice", "name": "my-saved-config", "agentType": "claude"},
-                {"id": "alice-config", "owner": "local:alice", "name": "my-saved-config", "agentType": "opencode"},
+                {"id": "other-type", "owner": owner, "name": "my-saved-config", "agentType": "claude"},
+                {"id": "alice-config", "owner": owner, "name": "my-saved-config", "agentType": "opencode"},
             ]
             if type(self).mode == "ambiguous":
-                configs.append({"id": "alice-config-2", "owner": "local:alice", "name": "my-saved-config", "agentType": "opencode"})
+                configs.append({"id": "alice-config-2", "owner": owner, "name": "my-saved-config", "agentType": "opencode"})
             return self.respond(200, json.dumps(configs).encode())
         if self.path == "/api/instances/instance-1":
             if type(self).mode == "success" and any(method == "DELETE" and path.endswith("confirm=true&wait=true") for method, path, _ in type(self).requests):
@@ -53,6 +66,7 @@ class API(http.server.BaseHTTPRequestHandler):
         return self.respond(404)
 
     def do_POST(self):
+        self.record_auth()
         length = int(self.headers.get("Content-Length", "0"))
         body = self.rfile.read(length)
         parsed = json.loads(body) if body else None
@@ -73,8 +87,9 @@ class API(http.server.BaseHTTPRequestHandler):
 
 
 class ScriptMockTests(unittest.TestCase):
-    def run_script(self, mode, existing_output=False):
+    def run_script(self, mode, existing_output=False, auth_mode="local"):
         API.mode = mode
+        API.auth_mode = auth_mode
         API.requests = []
         server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), API)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -86,7 +101,8 @@ class ScriptMockTests(unittest.TestCase):
                 output.write_text("keep-me")
             env.update({
                 "AH": f"http://127.0.0.1:{server.server_port}",
-                "AH_TOKEN": "mock-token",
+                "AH_TOKEN": "mock-token" if auth_mode != "none" else "",
+                "AUTH_MODE": auth_mode,
                 "SAVED_CONFIG_NAME": "my-saved-config",
                 "LLM_ENV_CREDENTIAL_ID": "credential-1",
                 "LLM_BASE_URL": "https://gateway.example.invalid/v1",
@@ -131,6 +147,22 @@ class ScriptMockTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse(any(item[0] == "POST" and item[1] == "/api/instances?wait=true" for item in requests))
         self.assertIsNone(output)
+
+    def test_none_mode_success_with_persisted_output(self):
+        result, output, requests = self.run_script("success", auth_mode="none")
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertEqual(output, "mock task output")
+        create = next(item[2] for item in requests if item[0] == "POST" and item[1] == "/api/instances?wait=true")
+        self.assertEqual(create["restoreConfigFromId"], "alice-config")
+        self.assertIn(("DELETE", "/api/instances/instance-1?confirm=true&wait=true", None), requests)
+        self.assertIn(("GET", "/api/instances/instance-1", None), requests)
+
+    def test_none_mode_failure_cleanup(self):
+        result, output, requests = self.run_script("failure", auth_mode="none")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIsNone(output)
+        self.assertIn(("DELETE", "/api/instances/instance-1?confirm=true&wait=true", None), requests)
+        self.assertNotIn(("GET", "/api/instances/instance-1/tasks/task-1/output", None), requests)
 
 
 if __name__ == "__main__":
