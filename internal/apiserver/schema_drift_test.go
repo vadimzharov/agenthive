@@ -12,6 +12,7 @@ import (
 
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/vadimzharov/agenthive/api/openapi"
+	"github.com/vadimzharov/agenthive/internal/credentials"
 	"github.com/vadimzharov/agenthive/internal/instances"
 )
 
@@ -2022,6 +2023,177 @@ func checkFieldTypes(t *testing.T, schemaName, fieldName string, goTypes []strin
 	for _, gt := range goTypes {
 		if !slices.Contains(st, gt) {
 			t.Errorf("%s.%s: Go type %q not in spec types %v", schemaName, fieldName, gt, st)
+		}
+	}
+}
+
+// -----------------------------------------------------------------------
+// Credential and saved-config schema drift
+// -----------------------------------------------------------------------
+
+func TestSchemaDrift_Credential(t *testing.T) {
+	doc := loadSpec(t)
+
+	wantRequired := map[string]bool{
+		"id": true, "name": true, "kind": true, "owner": true, "shared": true, "createdAt": true,
+	}
+
+	skipTypes := map[string]bool{
+		"envKeys":        true,
+		"registryServer": true,
+	}
+
+	checkSchemaBidirectional(t, doc, reflect.TypeOf(credentials.Credential{}), "Credential", wantRequired, skipTypes, nil, nil)
+}
+
+func TestSchemaDrift_CredentialResponse(t *testing.T) {
+	doc := loadSpec(t)
+
+	wantRequired := map[string]bool{
+		"id": true, "name": true, "kind": true, "owner": true, "shared": true, "createdAt": true, "usedBy": true,
+	}
+
+	skipTypes := map[string]bool{
+		"envKeys":        true,
+		"registryServer": true,
+		"usedBy":         true,
+	}
+
+	checkSchemaBidirectional(t, doc, reflect.TypeOf(credentialResponse{}), "CredentialResponse", wantRequired, skipTypes, nil, nil)
+}
+
+func TestSchemaDrift_CreateCredentialRequest(t *testing.T) {
+	doc := loadSpec(t)
+
+	wantRequired := map[string]bool{
+		"name": true, "kind": true,
+	}
+
+	skipTypes := map[string]bool{
+		"envValues": true,
+	}
+
+	checkSchemaBidirectional(t, doc, reflect.TypeOf(credentials.CreateRequest{}), "CreateCredentialRequest", wantRequired, skipTypes, nil, nil)
+
+	// Verify writeOnly on secret fields
+	spec := specSchema(t, doc, "CreateCredentialRequest")
+	for _, secretField := range []string{"sshPrivateKey", "envValues", "registryPassword"} {
+		prop := spec.Properties[secretField]
+		if prop == nil || prop.Value == nil {
+			t.Errorf("CreateCredentialRequest.%s must exist in spec", secretField)
+			continue
+		}
+		if !prop.Value.WriteOnly {
+			t.Errorf("CreateCredentialRequest.%s must be writeOnly", secretField)
+		}
+	}
+}
+
+func TestSchemaDrift_UpdateCredentialRequest(t *testing.T) {
+	doc := loadSpec(t)
+
+	wantRequired := map[string]bool{}
+
+	skipTypes := map[string]bool{
+		"envValues": true,
+	}
+
+	checkSchemaBidirectional(t, doc, reflect.TypeOf(credentials.UpdateRequest{}), "UpdateCredentialRequest", wantRequired, skipTypes, nil, nil)
+
+	// Pointer fields on UpdateCredentialRequest must allow null in OpenAPI 3.1.
+	pointerFields := []string{
+		"name", "kind", "sshPrivateKey", "sshPublicKey", "sshKnownHosts",
+		"registryServer", "registryUsername", "registryPassword",
+	}
+	for _, name := range pointerFields {
+		sp := specSchema(t, doc, "UpdateCredentialRequest").Properties[name]
+		if sp.Value == nil {
+			t.Errorf("UpdateCredentialRequest: %q spec unresolved", name)
+			continue
+		}
+		types := specTypes(sp.Value)
+		hasNull := slices.Contains(types, "null")
+		if !hasNull {
+			t.Errorf("UpdateCredentialRequest: %q is a Go pointer but spec types %v do not include 'null'", name, types)
+		}
+	}
+}
+
+func TestSchemaDrift_SavedConfig(t *testing.T) {
+	doc := loadSpec(t)
+
+	wantRequired := map[string]bool{
+		"name": true, "agentType": true, "sourceInstance": true, "sizeBytes": true, "savedAt": true,
+	}
+
+	skipTypes := map[string]bool{}
+
+	checkSchemaBidirectional(t, doc, reflect.TypeOf(instances.SavedConfig{}), "SavedConfig", wantRequired, skipTypes, nil, nil)
+}
+
+func TestSchemaDrift_EditSession(t *testing.T) {
+	doc := loadSpec(t)
+
+	wantRequired := map[string]bool{
+		"name": true, "agentType": true, "startedAt": true, "expiresAt": true,
+	}
+
+	skipTypes := map[string]bool{}
+
+	checkSchemaBidirectional(t, doc, reflect.TypeOf(instances.EditSession{}), "EditSession", wantRequired, skipTypes, nil, nil)
+}
+
+func TestSchemaDrift_SavedConfigResponseWireShape(t *testing.T) {
+	doc := loadSpec(t)
+
+	// Use a populated value (agentType is an enum, zero-value "" is invalid).
+	cfg := instances.SavedConfig{
+		Name:           "test-config",
+		AgentType:      instances.AgentOpenCode,
+		SourceInstance: "test-instance",
+		SizeBytes:      1024,
+		SavedAt:        time.Now().UTC(),
+	}
+	data, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatalf("marshal SavedConfig: %v", err)
+	}
+
+	schema := doc.Components.Schemas["SavedConfig"]
+	if schema == nil || schema.Value == nil {
+		t.Fatal("SavedConfig schema not found")
+	}
+
+	var parsed any
+	if err := json.Unmarshal(data, &parsed); err != nil {
+		t.Fatalf("unmarshal SavedConfig: %v", err)
+	}
+	if err := schema.Value.VisitJSON(parsed); err != nil {
+		t.Fatalf("SavedConfig failed schema validation: %v", err)
+	}
+}
+
+func TestSchemaDrift_CredentialSecretProperties(t *testing.T) {
+	doc := loadSpec(t)
+
+	// CreateCredentialRequest: secret fields must be writeOnly
+	createSpec := specSchema(t, doc, "CreateCredentialRequest")
+	for _, field := range []string{"sshPrivateKey", "envValues", "registryPassword"} {
+		prop := createSpec.Properties[field]
+		if prop == nil || prop.Value == nil {
+			t.Errorf("CreateCredentialRequest.%s must exist", field)
+			continue
+		}
+		if !prop.Value.WriteOnly {
+			t.Errorf("CreateCredentialRequest.%s must be writeOnly", field)
+		}
+	}
+
+	// Credential response must NOT have writeOnly fields (no secrets round-trip)
+	credSpec := specSchema(t, doc, "Credential")
+	for _, field := range []string{"sshPrivateKey", "sshPublicKey", "sshKnownHosts", "envValues", "registryPassword"} {
+		if credSpec.Properties[field] != nil {
+			t.Errorf("Credential must NOT contain %q — secrets are never returned", field)
 		}
 	}
 }

@@ -47,17 +47,7 @@ var undocumentedAllowlist = map[string]routeAllowlistEntry{
 	"PUT /api/instances/{id}/owner":                   {"PUT /api/instances/{id}/owner", "owner transfer"},
 	"GET /api/owners":                                 {"GET /api/owners", "owners admin"},
 	"POST /api/owners/rekey":                          {"POST /api/owners/rekey", "owners admin"},
-	"GET /api/saved-configs":                          {"GET /api/saved-configs", "saved configs"},
-	"DELETE /api/saved-configs/{id}":                  {"DELETE /api/saved-configs/{id}", "saved configs"},
-	"POST /api/saved-configs/{id}/edit-session":       {"POST /api/saved-configs/{id}/edit-session", "saved config edit session"},
-	"DELETE /api/saved-configs/{id}/edit-session":     {"DELETE /api/saved-configs/{id}/edit-session", "saved config edit session"},
 	"GET /api/saved-configs/{id}/edit-session/shell":  {"GET /api/saved-configs/{id}/edit-session/shell", "saved config shell stream"},
-	"POST /api/saved-configs/{id}/edit-session/save":  {"POST /api/saved-configs/{id}/edit-session/save", "saved config edit session"},
-	"GET /api/credentials":                            {"GET /api/credentials", "credentials"},
-	"POST /api/credentials":                           {"POST /api/credentials", "credentials"},
-	"PUT /api/credentials/{id}":                       {"PUT /api/credentials/{id}", "credentials"},
-	"DELETE /api/credentials/{id}":                    {"DELETE /api/credentials/{id}", "credentials"},
-	"PUT /api/credentials/{id}/shared":                {"PUT /api/credentials/{id}/shared", "credentials admin"},
 	"GET /api/custom-skills":                          {"GET /api/custom-skills", "custom skills"},
 	"POST /api/custom-skills":                         {"POST /api/custom-skills", "custom skills"},
 	"GET /api/custom-skills/{name}":                   {"GET /api/custom-skills/{name}", "custom skills"},
@@ -290,6 +280,18 @@ func TestOpenAPIDocumentedResponsePoliciesMatchHandlers(t *testing.T) {
 		"POST /api/instances/{id}/start":              {"202", "403", "404", "409"},
 		"GET /api/instances/{id}/stop-preview":        {"200", "403", "404"},
 		"POST /api/instances/update-all":              {"200", "403"},
+		// Credentials
+		"GET /api/credentials":             {"200"},
+		"POST /api/credentials":            {"201", "400", "403", "409", "415"},
+		"PUT /api/credentials/{id}":        {"200", "400", "404", "415"},
+		"DELETE /api/credentials/{id}":     {"204", "404", "409", "500"},
+		"PUT /api/credentials/{id}/shared": {"200", "400", "403", "404", "415"},
+		// Saved configs
+		"GET /api/saved-configs":                         {"200"},
+		"DELETE /api/saved-configs/{id}":                 {"204", "404", "409", "500"},
+		"POST /api/saved-configs/{id}/edit-session":      {"200", "404", "500"},
+		"DELETE /api/saved-configs/{id}/edit-session":    {"204", "404", "500"},
+		"POST /api/saved-configs/{id}/edit-session/save": {"200", "400", "404", "409", "415"},
 	}
 	for route, statuses := range requirements {
 		method, path, _ := strings.Cut(route, " ")
@@ -325,6 +327,13 @@ func TestOpenAPILifecycleResponseContracts(t *testing.T) {
 		{"post", "/api/instances/{id}/start", "202", "Instance"},
 		{"get", "/api/instances/{id}/stop-preview", "200", "StopPreview"},
 		{"post", "/api/instances/update-all", "200", "UpdateAllResponse"},
+		// Credentials
+		{"post", "/api/credentials", "201", "Credential"},
+		{"put", "/api/credentials/{id}", "200", "Credential"},
+		{"put", "/api/credentials/{id}/shared", "200", "Credential"},
+		// Saved configs
+		{"post", "/api/saved-configs/{id}/edit-session", "200", "EditSession"},
+		{"post", "/api/saved-configs/{id}/edit-session/save", "200", "SavedConfig"},
 	}
 	for _, test := range tests {
 		t.Run(test.method+" "+test.path, func(t *testing.T) {
@@ -682,5 +691,108 @@ func TestHandleOpenAPIJSONReadOnlyAllowed(t *testing.T) {
 		t.Fatalf("route %q not in readOnlyAllowedPatterns", pattern)
 	} else if !allowed {
 		t.Errorf("route %q should be read-only allowed", pattern)
+	}
+}
+
+func TestOpenAPIEnvValuesUpdateSemantics(t *testing.T) {
+	doc := loadOpenAPISpec(t)
+
+	updateReq := doc.Components.Schemas["UpdateCredentialRequest"]
+	if updateReq == nil || updateReq.Value == nil {
+		t.Fatal("missing UpdateCredentialRequest schema")
+	}
+	envValuesProp := updateReq.Value.Properties["envValues"]
+	if envValuesProp == nil || envValuesProp.Value == nil {
+		t.Fatal("missing UpdateCredentialRequest.envValues property")
+	}
+	desc := envValuesProp.Value.Description
+
+	// Must NOT say null removes the key (that's the old incorrect behavior).
+	if strings.Contains(desc, "null") && strings.Contains(desc, "removes") {
+		t.Error("envValues description must not say null removes the key — null preserves the old secret")
+	}
+
+	// Must say omitting a key removes it.
+	if !strings.Contains(desc, "omit") {
+		t.Error("envValues description must mention omitting a key removes it")
+	}
+
+	// Must say null preserves the old value.
+	if !strings.Contains(desc, "null") && !strings.Contains(desc, "preserve") {
+		t.Error("envValues description must mention null preserves the old secret")
+	}
+
+	// Must mention the map is required for env updates.
+	updateReqDesc := updateReq.Value.Description
+	if !strings.Contains(updateReqDesc, "required") {
+		t.Error("UpdateCredentialRequest description must mention envValues is required for env updates")
+	}
+
+	// The PUT endpoint description must also reflect the correct semantics.
+	updateOp := doc.Paths.Value("/api/credentials/{id}").Put
+	if updateOp == nil {
+		t.Fatal("missing PUT /api/credentials/{id}")
+	}
+	endpointDesc := updateOp.Description
+	if strings.Contains(endpointDesc, "null") && strings.Contains(endpointDesc, "removes") {
+		t.Error("PUT /api/credentials/{id} description must not say null removes the key")
+	}
+}
+
+func TestOpenAPICredentialSharingPolicy(t *testing.T) {
+	doc := loadOpenAPISpec(t)
+
+	// The shareCredential endpoint description must state that an admin
+	// may share their own credential (not only unowned ones), and that
+	// unsharing has no in-use check (issue #275).
+	shareOp := doc.Paths.Value("/api/credentials/{id}/shared").Put
+	if shareOp == nil {
+		t.Fatal("missing PUT /api/credentials/{id}/shared")
+	}
+	desc := shareOp.Description
+
+	if !strings.Contains(desc, "their own") {
+		t.Error("shareCredential description must mention admin can share their own credential")
+	}
+	if !strings.Contains(desc, "unshare any") {
+		t.Error("shareCredential description must mention any admin may unshare any shared credential")
+	}
+
+	// ShareCredentialRequest schema must also reflect the corrected policy.
+	shareReq := doc.Components.Schemas["ShareCredentialRequest"]
+	if shareReq == nil || shareReq.Value == nil {
+		t.Fatal("missing ShareCredentialRequest schema")
+	}
+	sharedProp := shareReq.Value.Properties["shared"]
+	if sharedProp == nil || sharedProp.Value == nil {
+		t.Fatal("missing ShareCredentialRequest.shared property")
+	}
+	propDesc := sharedProp.Value.Description
+	if !strings.Contains(propDesc, "unowned") && !strings.Contains(propDesc, "their own") {
+		t.Error("ShareCredentialRequest.shared description must cover both unowned and admin-own cases")
+	}
+	for _, required := range shareReq.Value.Required {
+		if required == "shared" {
+			t.Error("ShareCredentialRequest.shared must be optional because the handler accepts an omitted field as false")
+		}
+	}
+	if err := shareReq.Value.VisitJSON(map[string]any{}); err != nil {
+		t.Errorf("empty object should validate as an accepted ShareCredentialRequest: %v", err)
+	}
+
+	// Credential schema shared field must not repeat the incorrect "only
+	// unowned" claim.
+	credSchema := doc.Components.Schemas["Credential"]
+	if credSchema == nil || credSchema.Value == nil {
+		t.Fatal("missing Credential schema")
+	}
+	credShared := credSchema.Value.Properties["shared"]
+	if credShared == nil || credShared.Value == nil {
+		t.Fatal("missing Credential.shared property")
+	}
+	credDesc := credShared.Value.Description
+	if strings.Contains(credDesc, "Only unowned credentials can be shared") {
+		t.Error("Credential.shared must not repeat the incorrect 'only unowned' claim")
+	}
 	}
 }

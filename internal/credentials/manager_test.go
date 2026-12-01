@@ -157,6 +157,16 @@ func TestUpdateEnvKeepsReplacesAndRemovesValues(t *testing.T) {
 	if _, err := manager.Update(ctx, created.ID, UpdateRequest{Name: strPtr("renamed"), EnvValues: map[string]*string{"KEEP": nil}}); err == nil {
 		t.Fatal("name change accepted")
 	}
+
+	// envValues map is required for env updates (nil map rejected).
+	if _, err := manager.Update(ctx, created.ID, UpdateRequest{EnvValues: nil}); err == nil {
+		t.Fatal("nil envValues map accepted")
+	}
+
+	// null on a new (nonexistent) key is rejected.
+	if _, err := manager.Update(ctx, created.ID, UpdateRequest{EnvValues: map[string]*string{"KEEP": nil, "NEW_KEY": nil}}); err == nil {
+		t.Fatal("null on a new key accepted")
+	}
 }
 
 func TestValidateEnvKeys(t *testing.T) {
