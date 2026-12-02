@@ -11,7 +11,8 @@ info:
     **This spec is incomplete.** Only a subset of the registered routes
     is fully documented. The remaining proxy, WebSocket and streaming
     routes have minimal entries or are not yet covered. See issue #432
-    for the rollout plan.
+    for the rollout plan. Auth login/logout, instance save-config, and
+    owner administration/transfer routes are documented in this version.
 
     Authentication is one of:
     - Session cookie (`agenthive-session`) in `auth.mode=local`
@@ -87,6 +88,109 @@ paths:
                   $ref: "#/components/examples/VersionRelease"
                 dev:
                   $ref: "#/components/examples/VersionDev"
+
+  /api/auth/login:
+    post:
+      operationId: login
+      x-agenthive-access-level: public
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Log in (local auth)
+      description: >
+        Authenticates a username/password pair against the locally managed
+        user store (htpasswd Secret). On success the server sets the
+        `agenthive-session` cookie (HttpOnly, Secure, SameSite=Lax, 12 h
+        lifetime) and returns 200 with the caller's subject and role.
+        Only available when `auth.mode=local`; returns 405 in other modes.
+        Rate-limited to 10 failed attempts per minute per (user, IP) and
+        30 per minute per user across all IPs. The password never appears
+        in audit logs.
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+            examples:
+              validCredentials:
+                $ref: "#/components/examples/LoginRequestExample"
+      responses:
+        "200":
+          description: >
+            Login successful. The `agenthive-session` cookie is set on
+            the response. The body contains the authenticated subject and
+            role.
+          headers:
+            Set-Cookie:
+              description: >
+                `agenthive-session=<payload>.<mac>; Path=/; Max-Age=43200;
+                HttpOnly; Secure; SameSite=Lax`
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginResponse"
+              examples:
+                adminLogin:
+                  $ref: "#/components/examples/LoginResponseAdmin"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "405":
+          description: Local login is not available in the current auth mode.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "429":
+          description: >
+            Rate limit exceeded. The `Retry-After` header indicates the
+            number of seconds to wait before retrying.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: Seconds until the rate-limit window resets.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/auth/logout:
+    post:
+      operationId: logout
+      x-agenthive-access-level: public
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Log out (local auth)
+      description: >
+        Clears the `agenthive-session` cookie by setting it to an empty
+        value with a past expiry. Returns 204 with no body. Public because
+        a logged-in user must be able to reach it. The request body is
+        ignored. Only available when `auth.mode=local`; returns 405 in
+        other modes.
+      tags: [Auth]
+      responses:
+        "204":
+          description: >
+            Session cleared. The `agenthive-session` cookie is set to an
+            empty value with `Max-Age=0` and a past `Expires` date.
+          headers:
+            Set-Cookie:
+              description: >
+                `agenthive-session=; Path=/; Max-Age=0; HttpOnly;
+                Secure; SameSite=Lax`
+              schema:
+                type: string
+        "405":
+          description: Local logout is not available in the current auth mode.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 
   /api/auth/me:
     get:
@@ -1807,6 +1911,235 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "500":
           $ref: "#/components/responses/InternalError"
+
+  /api/instances/{id}/save-config:
+    post:
+      operationId: saveConfig
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Save instance config to a saved-config tarball
+      description: >
+        Executes into a running persistent-mode OpenCode, Claude, or Codex
+        instance with a configured agent profile and saves its config
+        (including login data and session history where applicable) onto
+        AgentHive's saved-configs PVC. Task-mode instances are not supported:
+        their config directory is not persisted. The `name` field in the
+        request body is the saved config's own name, defaulting to the
+        instance's name if omitted; the saved config is independent of (and
+        may outlive) the source instance. Returns 409 if the instance pod is
+        not running or a saved config with the same name already exists for
+        the caller.
+      tags: [SavedConfigs]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Instance ID or the caller's legacy name alias.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SaveConfigRequest"
+            examples:
+              defaultName:
+                $ref: "#/components/examples/SaveConfigRequestDefault"
+      responses:
+        "201":
+          description: Saved config created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SavedConfig"
+              examples:
+                savedFromInstance:
+                  $ref: "#/components/examples/SavedConfigCreated"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+
+  /api/instances/{id}/owner:
+    put:
+      operationId: transferOwner
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Transfer instance ownership to another subject
+      description: >
+        Changes the owner of an instance to the specified subject. The
+        target subject must have a valid format
+        (`none:`, `local:<user>`, `jwt:<issuer>#<sub>`, or
+        `header:<user>`). In local mode the user must exist in the users
+        Secret; proxy mode has no user directory check. Returns 409 if
+        the target already has an instance with the same name. Admin-only.
+      tags: [Instances]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Instance ID or the caller's legacy name alias.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TransferOwnerRequest"
+            examples:
+              transferToLocalUser:
+                $ref: "#/components/examples/TransferOwnerRequestExample"
+      responses:
+        "200":
+          description: Ownership transferred. Returns the updated instance with the new owner.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Instance"
+              examples:
+                transferred:
+                  $ref: "#/components/examples/InstanceTransferred"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+
+  /api/owners:
+    get:
+      operationId: listOwners
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: List all owner subjects and their objects
+      description: >
+        Returns every owner subject that owns at least one instance,
+        credential, repository, or saved config, plus any known user
+        identity (name, email, last seen). The `canSignIn` field is
+        false when the current auth mode cannot produce that subject
+        (e.g. `local:alice` after switching to proxy mode). Admin-only.
+      tags: [Owners]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "200":
+          description: List of owner summaries.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/OwnerSummary"
+              examples:
+                twoOwners:
+                  $ref: "#/components/examples/OwnerSummaryList"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/owners/rekey:
+    post:
+      operationId: rekeyOwner
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Move all objects from one owner subject to another
+      description: >
+        Moves every instance, credential, repository, and saved config
+        owned by `from` to `to`. Use `dryRun: true` to preview what
+        would move without making changes. A name clash found during the
+        preflight check returns 409 with `conflicts` and no `moved` field;
+        nothing has moved at that stage. A clash discovered during the
+        actual move returns 409 with both `conflicts` and `moved`, because
+        earlier objects may already have moved. An error during preflight
+        returns the standard error body on 500; an error during the actual
+        move returns 500 with `error`, `moved`, and `conflicts`. On either
+        partial-result response, inspect `moved`: the operation is
+        idempotent, so retrying the same request moves the remaining
+        objects (after resolving any conflicts). Admin-only.
+      tags: [Owners]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RekeyOwnerRequest"
+            examples:
+              dryRun:
+                $ref: "#/components/examples/RekeyOwnerRequestDryRun"
+      responses:
+        "200":
+          description: >
+            Objects moved (or dry-run plan returned). The `moved` field
+            lists what was moved by kind.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RekeyOwnerResponse"
+              examples:
+                dryRunResult:
+                  $ref: "#/components/examples/RekeyOwnerResponseDryRun"
+                actualMove:
+                  $ref: "#/components/examples/RekeyOwnerResponseMoved"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          description: >
+            Name clash: the target already owns objects with conflicting
+            names. If the clash was detected during the preflight check,
+            nothing was moved and only `conflicts` is present. If the clash
+            appeared mid-move (after the preflight passed), `moved` lists
+            objects that were already moved, and `conflicts` lists the
+            clashing names.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RekeyOwnerConflict"
+              examples:
+                nameClash:
+                  $ref: "#/components/examples/RekeyOwnerConflictExample"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          description: >
+            If an error occurs during preflight, the standard Error response
+            is returned (only `error` field). If an error occurs after moves
+            begin, the body includes `error`, `moved`, and `conflicts`;
+            inspect `moved` and safely retry the same request to continue.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: "#/components/schemas/Error"
+                  - $ref: "#/components/schemas/RekeyOwnerPartialFailure"
+              examples:
+                preflightError:
+                  $ref: "#/components/examples/RekeyOwnerPreflightErrorExample"
+                partialFailure:
+                  $ref: "#/components/examples/RekeyOwnerPartialFailureExample"
 
   /api/saved-configs/{id}/edit-session/shell:
     get:
@@ -5950,6 +6283,234 @@ components:
             only an unowned repository or one they personally own. Any admin
             may unshare any shared repository.
 
+    LoginRequest:
+      type: object
+      description: >
+        Request body for `POST /api/auth/login`. Both fields are
+        required. The password is `writeOnly` and never echoed back.
+      properties:
+        username:
+          type: string
+          description: Username from the local htpasswd Secret.
+        password:
+          type: string
+          writeOnly: true
+          description: Plaintext password (validated against bcrypt hash).
+      required:
+        - username
+        - password
+
+    LoginResponse:
+      type: object
+      description: >
+        Response body on successful login. The session cookie is set
+        separately on the `Set-Cookie` header.
+      properties:
+        subject:
+          type: string
+          description: >
+            Authenticated subject, prefixed with `local:` for local
+            auth (e.g. `local:admin`).
+        role:
+          type: string
+          enum: [user, admin]
+          description: Role derived from the admin users list.
+      required:
+        - subject
+        - role
+
+    SaveConfigRequest:
+      type: object
+      description: >
+        Request body for `POST /api/instances/{id}/save-config`. The
+        `name` field is optional and defaults to the instance name.
+      properties:
+        name:
+          type: string
+          description: >
+            Saved config name. Defaults to the instance name if omitted
+            or empty. Must be unique among the caller's saved configs.
+      required: []
+
+    TransferOwnerRequest:
+      type: object
+      description: >
+        Request body for `PUT /api/instances/{id}/owner`. The `owner`
+        field is the target subject (e.g. `local:bob`).
+      properties:
+        owner:
+          type: string
+          description: >
+            Required. Target owner subject. Must have a valid format
+            (`none:`, `local:<user>`, `jwt:<issuer>#<sub>`, or
+            `header:<user>`). In local mode the user must exist in the
+            users Secret; proxy mode has no user directory check.
+      required:
+        - owner
+
+    OwnerSummary:
+      type: object
+      description: >
+        One owner subject in `GET /api/owners`: what it owns, and what
+        AgentHive knows about it.
+      properties:
+        subject:
+          type: string
+          description: Owner subject (e.g. `local:alice`).
+        name:
+          type: string
+          description: Display name, if recorded in known users.
+        email:
+          type: string
+          description: Email address, if recorded in known users.
+        lastSeen:
+          type: [string, 'null']
+          format: date-time
+          description: When this subject last signed in.
+        canSignIn:
+          type: boolean
+          description: >
+            False when nobody can sign in as this subject under the
+            current auth mode.
+        instances:
+          type: integer
+          format: int64
+          description: Number of instances owned.
+        credentials:
+          type: integer
+          format: int64
+          description: Number of credentials owned.
+        repositories:
+          type: integer
+          format: int64
+          description: Number of repositories owned.
+        savedConfigs:
+          type: integer
+          format: int64
+          description: Number of saved configs owned.
+      required:
+        - subject
+        - canSignIn
+        - instances
+        - credentials
+        - repositories
+        - savedConfigs
+
+    RekeyOwnerRequest:
+      type: object
+      description: >
+        Request body for `POST /api/owners/rekey`. Both `from` and `to`
+        are required. Use `dryRun: true` to preview without moving.
+      properties:
+        from:
+          type: string
+          description: Source owner subject to move objects from.
+        to:
+          type: string
+          description: Target owner subject to move objects to.
+        dryRun:
+          type: boolean
+          default: false
+          description: >
+            When true, only the planned move is returned; nothing is
+            actually moved.
+      required:
+        - from
+        - to
+
+    RekeyResult:
+      type: object
+      description: >
+        What was moved (or would be moved in a dry run), grouped by
+        kind.
+      properties:
+        instances:
+          type: array
+          items:
+            type: string
+          description: Instance names that were moved.
+        credentials:
+          type: array
+          items:
+            type: string
+          description: Credential names that were moved.
+        repositories:
+          type: array
+          items:
+            type: string
+          description: Repository URLs that were moved.
+        savedConfigs:
+          type: array
+          items:
+            type: string
+          description: Saved config names that were moved.
+      required:
+        - instances
+        - credentials
+        - repositories
+        - savedConfigs
+
+    RekeyOwnerResponse:
+      type: object
+      description: >
+        Response body for `POST /api/owners/rekey` on success.
+      properties:
+        from:
+          type: string
+          description: Source subject.
+        to:
+          type: string
+          description: Target subject.
+        dryRun:
+          type: boolean
+          description: True if this was a dry run.
+        moved:
+          $ref: "#/components/schemas/RekeyResult"
+      required:
+        - from
+        - to
+        - dryRun
+        - moved
+
+    RekeyOwnerConflict:
+      type: object
+      description: >
+        Response body for `POST /api/owners/rekey` on name clash (409).
+      properties:
+        error:
+          type: string
+          description: Human-readable error with the clashing subject name.
+        conflicts:
+          $ref: "#/components/schemas/RekeyResult"
+        moved:
+          $ref: "#/components/schemas/RekeyResult"
+          description: >
+            Present only when a mid-way failure occurred during the
+            actual move (not dry-run); lists objects moved so far.
+      required:
+        - error
+        - conflicts
+
+    RekeyOwnerPartialFailure:
+      type: object
+      description: >
+        Response body for `POST /api/owners/rekey` on partial 409/500 after
+        the preflight passed. Contains `error`, `moved` (objects already
+        moved so far), and `conflicts` (names that clashed, if any).
+      properties:
+        error:
+          type: string
+          description: Human-readable error message with retry guidance.
+        moved:
+          $ref: "#/components/schemas/RekeyResult"
+        conflicts:
+          $ref: "#/components/schemas/RekeyResult"
+          description: Present only on mid-move 409; empty on 500.
+      required:
+        - error
+        - moved
+        - conflicts
+
     SavedConfig:
       type: object
       description: >
@@ -6093,6 +6654,130 @@ components:
             $ref: "#/components/schemas/Error"
 
   examples:
+    LoginRequestExample:
+      summary: Valid login credentials
+      value:
+        username: admin
+        password: example-password
+
+    LoginResponseAdmin:
+      summary: Admin login success
+      value:
+        subject: "local:admin"
+        role: admin
+
+    SaveConfigRequestDefault:
+      summary: Save with default name
+      value: {}
+
+    SavedConfigCreated:
+      summary: Saved config from instance
+      value:
+        name: my-workspace
+        id: bcdfghjklmnp
+        owner: "local:admin"
+        agentType: opencode
+        sourceInstance: my-workspace
+        sizeBytes: 1024
+        savedAt: "2026-01-02T03:04:05Z"
+        savedBy: "local:admin"
+
+    TransferOwnerRequestExample:
+      summary: Transfer to another local user
+      value:
+        owner: "local:bob"
+
+    OwnerSummaryList:
+      summary: Two owners with different object counts
+      value:
+        - subject: "local:admin"
+          name: Administrator
+          email: admin@example.com
+          lastSeen: "2026-01-15T10:00:00Z"
+          canSignIn: true
+          instances: 3
+          credentials: 1
+          repositories: 2
+          savedConfigs: 1
+        - subject: "local:bob"
+          canSignIn: true
+          instances: 1
+          credentials: 0
+          repositories: 0
+          savedConfigs: 0
+
+    RekeyOwnerRequestDryRun:
+      summary: Dry-run rekey request
+      value:
+        from: "local:olduser"
+        to: "local:newuser"
+        dryRun: true
+
+    RekeyOwnerResponseDryRun:
+      summary: Dry-run result
+      value:
+        from: "local:olduser"
+        to: "local:newuser"
+        dryRun: true
+        moved:
+          instances:
+            - my-instance
+          credentials: []
+          repositories:
+            - git@github.com:org/repo.git
+          savedConfigs:
+            - my-config
+
+    RekeyOwnerResponseMoved:
+      summary: Actual move result
+      value:
+        from: "local:olduser"
+        to: "local:newuser"
+        dryRun: false
+        moved:
+          instances:
+            - my-instance
+          credentials:
+            - my-ssh-key
+          repositories: []
+          savedConfigs:
+            - my-config
+
+    RekeyOwnerPreflightErrorExample:
+      summary: Storage error during preflight; nothing moved
+      value:
+        error: "list credentials for local:alice: storage error"
+
+    RekeyOwnerConflictExample:
+      summary: Name clash found during preflight; nothing moved
+      value:
+        error: "local:newuser already owns objects with these names; rename or delete them, then retry -- nothing was moved"
+        conflicts:
+          instances:
+            - my-instance
+          credentials: []
+          repositories: []
+          savedConfigs: []
+
+    RekeyOwnerPartialFailureExample:
+      summary: Mid-move failure; inspect moved before retrying
+      value:
+        error: "moving instance \"another-instance\": conflict -- re-run the same request to move the rest"
+        moved:
+          instances: []
+          credentials:
+            - my-ssh-key
+          repositories:
+            - git@github.com:org/repo.git
+          savedConfigs:
+            - my-config
+        conflicts:
+          instances:
+            - another-instance
+          credentials: []
+          repositories: []
+          savedConfigs: []
+
     VersionRelease:
       summary: Release version
       value:
@@ -6202,6 +6887,36 @@ components:
           resourceRequestsMemory: 512Mi
           resourceLimitsMemory: 1Gi
           deletionProtection: false
+          createdAt: "2026-01-02T03:04:05Z"
+          updatedAt: "2026-01-02T03:04:05Z"
+        phase: Running
+        podSecurityLevel: restricted
+        restartPending: false
+        restarting: false
+
+    InstanceTransferred:
+      summary: Instance after owner transfer
+      value:
+        spec:
+          name: sample-instance
+          id: bcdfghjklmnp
+          namespace: hive-bcdfghjklmnp
+          agentType: opencode
+          imageRepository: ghcr.io/example/agent
+          imageTag: v0.6.0
+          toolsImageRepository: ghcr.io/example/agent-tools
+          toolsImageTag: v0.6.0
+          storageConfigSize: 1Gi
+          storageDataSize: 5Gi
+          storageWorkspaceSize: 20Gi
+          storageClassName: standard
+          opencodeConfigJson: "{}"
+          ingressHost: ""
+          resourceRequestsCpu: 250m
+          resourceRequestsMemory: 512Mi
+          resourceLimitsMemory: 1Gi
+          deletionProtection: false
+          owner: "local:bob"
           createdAt: "2026-01-02T03:04:05Z"
           updatedAt: "2026-01-02T03:04:05Z"
         phase: Running
