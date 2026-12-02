@@ -5840,8 +5840,9 @@ components:
             type: string
         conflictsWith:
           description: >
-            The claimant's kind, namespace and name; instance is present when
-            the resource belongs to a known AgentHive instance.
+            The claimant's kind, namespace and name (`conflictsWith.kind` and
+            `conflictsWith.name`); instance is present when the resource
+            belongs to a known AgentHive instance.
           $ref: "#/components/schemas/HostConflictResourceRef"
       required: [type, host]
 
@@ -6721,8 +6722,9 @@ components:
           description: The conflicting hostname.
         conflictsWith:
           description: >
-            The claimant's kind, namespace and name; instance is present when
-            the resource belongs to a known AgentHive instance.
+            The claimant's kind, namespace and name (`conflictsWith.kind` and
+            `conflictsWith.name`); instance is present when the resource
+            belongs to a known AgentHive instance.
           $ref: "#/components/schemas/HostConflictResourceRef"
       required:
         - field
