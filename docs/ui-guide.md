@@ -775,10 +775,16 @@ running; Status stays available.
   have no ttyd service, though the dashboard may list a TTY tab while the Job
   runs; that tab cannot connect. In persistent mode, the session keeps
   running when you close the tab, and viewers share the same session.
+  Drop files onto the terminal or paste an image to upload it to `/uploads`;
+  the uploaded path is inserted at the prompt after the batch succeeds. The
+  shared upload strip shows progress and errors. Clear files you no longer
+  need with `rm -rf /uploads/*`.
 - **Bash** is a shell in the agent container, started in `/workspace`. It
   runs as the agent's user (UID 1000), the same user the agent process
   runs as. It shows an identity banner at startup and uses Bash when
-  installed (for example, with the toolbox), otherwise `sh`. It can connect
+  installed (for example, with the toolbox), otherwise `sh`. Drop files or
+  paste images to upload them to `/uploads`; their paths are inserted at the
+  prompt after the batch succeeds. Clear files with `rm -rf /uploads/*`. It can connect
   to a running task pod too; after task completion, pod tabs cannot connect.
 - **Browser** (when enabled) is the Chromium sidecar's desktop in persistent
   mode, the same browser the agent drives over CDP. Task mode has no browser

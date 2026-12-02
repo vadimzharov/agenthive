@@ -13,13 +13,13 @@ an admin. API key calls need a **full-scope** key: these sensitive routes are
 not available to read-only keys. With `auth.mode: none`, omit the bearer
 header. See [base URL and authentication](conventions.md#base-url-and-authentication).
 
-## Uploading files in the Bash tab
+## Uploading files in TTY and Bash
 
-In the instance page's **Bash** tab, drop files onto the terminal or paste an
-image from the clipboard. AgentHive uploads each file into `/uploads` on the
-instance's persistent Data volume, then types its path into the shell. Batches
-are limited to 10 files, 50 MiB per file. Clear uploads you no longer need
-with `rm -rf /uploads/*`.
+In the instance page's **TTY** or **Bash** tab, drop files onto the terminal
+or paste an image from the clipboard. AgentHive uploads each file into
+`/uploads` on the instance's persistent Data volume, then inserts its path at
+the terminal prompt. Batches are limited to 10 files, 50 MiB per file. Clear
+uploads you no longer need with `rm -rf /uploads/*`.
 
 The same operation is available through the API as one raw request per file:
 

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef } from "react";
 import { TTY_HINT, writeClipboard } from "../lib/terminalClipboard";
+import { createTTYUploadMessageHandler } from "../lib/ttyUpload";
 
 // Embeds an instance's own ttyd terminal directly in the dashboard,
 // reverse-proxied by AgentHive's backend (see internal/apiserver/
@@ -18,26 +19,37 @@ import { TTY_HINT, writeClipboard } from "../lib/terminalClipboard";
 // Pure content -- no header/back-button/loading chrome of its own. Those
 // live in AgentPage.jsx, which hosts this as one of its tabs alongside
 // ShellPage's content.
-export function AgentTerminalPage({ instance }) {
+export function AgentTerminalPage({ instance, onUploadFiles }) {
   const name = instance.spec.name;
   const id = instance.spec.id;
   const iframeRef = useRef(null);
   const messageHandlerRef = useRef(null);
+  const dragRef = useRef({ active: false, count: 0 });
+  const [, setDragVersion] = React.useState(0);
 
   useEffect(() => {
     // Listen for clipboard messages from the sandboxed iframe.
+    const handleUploadMessage = createTTYUploadMessageHandler({
+      source: iframeRef.current?.contentWindow,
+      instanceId: id,
+      isFile: (item) => typeof File !== "undefined" && item instanceof File,
+      uploadFiles: (_instanceId, files) => onUploadFiles?.(files) || Promise.resolve([]),
+      postInsert: (text) => iframeRef.current?.contentWindow?.postMessage({ type: "ah-insert", text }, "*"),
+      onDrag: (active, count) => { dragRef.current = { active, count }; setDragVersion((version) => version + 1); },
+    });
     const handler = (e) => {
       if (e.source !== iframeRef.current?.contentWindow) return;
       if (e.data && e.data.type === "ah-clipboard" && typeof e.data.text === "string" && e.data.text.length < 1048576) {
         writeClipboard(window, e.data.text);
       }
+      void handleUploadMessage(e);
     };
     messageHandlerRef.current = handler;
     window.addEventListener("message", handler);
     return () => {
       window.removeEventListener("message", handler);
     };
-  }, []);
+  }, [id, onUploadFiles]);
 
   // Claude and Codex both wrap themselves in ttyd+tmux as their only UI
   // (no native web UI either way) -- opencode only has one when its
@@ -82,10 +94,15 @@ export function AgentTerminalPage({ instance }) {
   }
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="relative flex h-full flex-col">
       <div className="shrink-0 border-b border-border px-6 py-1 text-xs text-muted-foreground">
         {TTY_HINT}
       </div>
+      {dragRef.current.active && (
+        <div className="pointer-events-none absolute inset-x-4 top-12 bottom-4 z-10 flex items-center justify-center rounded-lg border-2 border-dashed border-primary bg-background/90 text-sm text-foreground">
+          Drop {dragRef.current.count ? `${dragRef.current.count} file${dragRef.current.count === 1 ? "" : "s"}` : "files"} to upload to /uploads · up to 10 files, 50 MiB each
+        </div>
+      )}
       <iframe
         key={id}
         ref={iframeRef}

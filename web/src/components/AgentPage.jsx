@@ -322,11 +322,12 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         </div>
       )}
 
-      {activeTab === "shell" && uploadState && (
+      {(activeTab === "shell" || activeTab === "terminal") && uploadState && (
         <div className={cn("flex shrink-0 items-center gap-3 border-b border-border px-6 py-2 text-xs", uploadState.status === "error" ? "bg-red-500/10 text-red-300" : "bg-emerald-500/10 text-emerald-300")}>
           <span className="min-w-0 flex-1 truncate">
             {uploadState.status === "uploading" ? `Uploading ${uploadState.file || "files"} (${uploadState.done + 1}/${uploadState.count})… ${Math.round(uploadState.fraction * 100)}%` : uploadState.status === "done" ? `Uploaded ${uploadState.count} file${uploadState.count === 1 ? "" : "s"} to /uploads` : uploadState.error}
           </span>
+          {uploadState.status === "done" && uploadState.paths?.length > 0 && <button type="button" className="underline" onClick={() => navigator.clipboard?.writeText(uploadState.paths.join(" "))}>Copy paths</button>}
           {uploadState.status === "uploading" && <button type="button" className="underline" onClick={() => uploadAbortRef.current?.abort()}>Cancel</button>}
           {uploadState.status === "error" && uploadState.error.includes("Update the agent") && <Button size="sm" variant="secondary" onClick={() => setUpdateOpen(true)}>Update agent…</Button>}
           {uploadState.status !== "uploading" && <button type="button" className="underline" onClick={() => setUploadState(null)}>Dismiss</button>}
@@ -351,7 +352,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
             </div>
           </div>
         )}
-        {!isStopped && activeTab === "terminal" && <AgentTerminalPage instance={instance} />}
+        {!isStopped && activeTab === "terminal" && <AgentTerminalPage instance={instance} onUploadFiles={handleUploadFiles} />}
         {!isStopped && activeTab === "shell" && <ShellPage instance={instance} onUploadFiles={handleUploadFiles} />}
         {!isStopped && activeTab === "browser" && <AgentBrowserPage instance={instance} />}
         {activeTab === "tasks" && instance.spec.mode !== "task" && (
