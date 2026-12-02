@@ -3595,6 +3595,100 @@ paths:
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
 
+  /api/agent-defaults:
+    get:
+      operationId: getAgentDefaults
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: true
+      summary: List agent image defaults
+      description: >
+        Returns the effective default image for every known agent type
+        (opencode, claude, codex). Each entry includes the agent type,
+        display name, and the container image repository and tag. The
+        values reflect any admin overrides saved via `PUT /api/agent-defaults`;
+        if no override exists for an agent type, the hardcoded fallback
+        from the agent profile is used. Read-only API keys can call this
+        endpoint.
+
+      tags:
+        - Settings
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "200":
+          description: List of agent image defaults.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AgentImageDefault"
+              examples:
+                allDefaults:
+                  $ref: "#/components/examples/AgentImageDefaults"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+    put:
+      operationId: setAgentDefaults
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Update agent image defaults
+      description: >
+        Saves image-repository/tag overrides for one or more agent types in a
+        single call. Entries are processed sequentially and independently; the
+        request is not transactional. If a later entry is invalid, earlier
+        entries may already have been persisted when the handler returns `400`,
+        and later entries are not processed. After an error, GET this endpoint
+        to inspect the effective values before retrying. An unknown `agentType`
+        returns `400`. `displayName` is accepted but ignored and may be omitted;
+        only `repository` and `tag` are persisted. **Omitting a string field
+        (repository or tag) resets it**: the empty value is saved, and the
+        getter falls back to the hardcoded profile default for that field.
+        Returns all effective agent defaults on success.
+
+      tags:
+        - Settings
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: "#/components/schemas/AgentImageDefaultRequest"
+            examples:
+              updateDefaults:
+                $ref: "#/components/examples/AgentImageDefaultsUpdate"
+      responses:
+        "200":
+          description: Updated agent image defaults.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AgentImageDefault"
+              examples:
+                updatedDefaults:
+                  $ref: "#/components/examples/AgentImageDefaultsUpdated"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+
   /api/capabilities/{id}/skill:
     parameters:
       - $ref: "#/components/parameters/CapabilityID"
@@ -3671,6 +3765,99 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /api/agent-resource-defaults:
+    get:
+      operationId: getAgentResourceDefaults
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: true
+      summary: List agent resource defaults
+      description: >
+        Returns the effective default CPU and memory settings for every known
+        agent type. Each entry includes the agent type, display name, and the
+        requests and limits for CPU and memory. The values reflect any admin
+        overrides saved via `PUT /api/agent-resource-defaults`; if no override
+        exists, the hardcoded fallbacks are used (250m CPU, 512Mi request
+        memory, 2Gi limit memory). Read-only API keys can call this endpoint.
+
+      tags:
+        - Settings
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "200":
+          description: List of agent resource defaults.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AgentResourceDefault"
+              examples:
+                allDefaults:
+                  $ref: "#/components/examples/AgentResourceDefaults"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+    put:
+      operationId: setAgentResourceDefaults
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Update agent resource defaults
+      description: >
+        Saves CPU/memory overrides for one or more agent types in a single
+        call. Entries are processed sequentially and independently; the
+        request is not transactional. If a later entry is invalid, earlier
+        entries may already have been persisted when the handler returns `400`,
+        and later entries are not processed. After an error, GET this endpoint
+        to inspect the effective values before retrying. An unknown `agentType`
+        returns `400`. `displayName` is accepted but ignored and may be omitted;
+        only `requestsCpu`, `requestsMemory`, and `limitsMemory` are persisted.
+        **Omitting a string field resets it**: the empty value is saved, and
+        the getter falls back to the hardcoded fallback for that field.
+        Returns all effective resource defaults on success.
+
+      tags:
+        - Settings
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: "#/components/schemas/AgentResourceDefaultRequest"
+            examples:
+              updateDefaults:
+                $ref: "#/components/examples/AgentResourceDefaultsUpdate"
+      responses:
+        "200":
+          description: Updated agent resource defaults.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AgentResourceDefault"
+              examples:
+                updatedDefaults:
+                  $ref: "#/components/examples/AgentResourceDefaultsUpdated"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+
   /api/capabilities/buildkit/isolation:
     get:
       operationId: getBuildkitIsolationSettings
@@ -3703,6 +3890,121 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /api/runtime-classes:
+    get:
+      operationId: listRuntimeClasses
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: true
+      summary: List cluster runtime classes
+      description: >
+        Returns all RuntimeClass objects available on the cluster, for use in
+        the create/edit instance form's runtime-class dropdown. Each entry has
+        the class name and the runtime handler it maps to (e.g. `runsc` for
+        gVisor, `kata-qemu` for Kata Containers). This endpoint is read-only;
+        runtime class selection is per-instance, not fleet-wide. Read-only API
+        keys can call this endpoint.
+
+      tags:
+        - Settings
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "200":
+          description: List of runtime classes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RuntimeClassesResponse"
+              examples:
+                withKata:
+                  $ref: "#/components/examples/RuntimeClassesWithKata"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/settings/harness-runtime-image:
+    get:
+      operationId: getHarnessRuntimeImage
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Get harness runtime image
+      description: >
+        Returns the fleet-wide minimal `agent-runtime` image mounted into
+        every agent pod at `/opt/agent-runtime`, regardless of whether the
+        optional `agent-tools` toolbox is enabled. It supplies the pod's
+        terminal and process tools and the Claude/Codex CLIs. This is not the
+        `agent-tools` image. Empty `repository` or `tag` means the chart
+        default is used; chart defaults are shown in the example.
+
+      tags:
+        - Settings
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "200":
+          description: Harness runtime image.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RuntimeImage"
+              examples:
+                defaultImage:
+                  $ref: "#/components/examples/RuntimeImageDefault"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+    put:
+      operationId: setHarnessRuntimeImage
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Update harness runtime image
+      description: >
+        Saves the fleet-wide `agent-runtime` image, not the optional
+        `agent-tools` toolbox image. Empty fields fall back to the chart
+        default (no explicit validation required). Returns the updated value
+        on success.
+
+      tags:
+        - Settings
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RuntimeImage"
+            examples:
+              resetToChartDefault:
+                $ref: "#/components/examples/RuntimeImageResetToChartDefault"
+      responses:
+        "200":
+          description: Updated harness runtime image.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RuntimeImage"
+              examples:
+                updatedImage:
+                  $ref: "#/components/examples/RuntimeImageDefault"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
 components:
   parameters:
     CapabilityID:
@@ -6593,6 +6895,184 @@ components:
             Optional. New name for the saved config. If empty,
             overwrites the original.
 
+    AgentImageDefault:
+      type: object
+      description: >
+        One agent type's effective default image — an admin override if one
+        has been saved, otherwise the hardcoded fallback from the agent
+        profile. Used by both the create-instance form (to auto-fill image
+        fields) and the Settings panel. This response shape always includes
+        `displayName`; PUT request entries use `AgentImageDefaultRequest`,
+        where that ignored field is optional.
+      properties:
+        agentType:
+          type: string
+          enum:
+            - opencode
+            - claude
+            - codex
+          description: Agent type identifier.
+        displayName:
+          type: string
+          description: Human-readable name for the agent type.
+        repository:
+          type: string
+          description: Container image repository (e.g. `ghcr.io/anomalyco/opencode`).
+        tag:
+          type: string
+          description: Image tag (e.g. `latest`).
+      required:
+        - agentType
+        - displayName
+        - repository
+        - tag
+
+    AgentResourceDefault:
+      type: object
+      description: >
+        One agent type's effective default CPU and memory settings — an admin
+        override if one has been saved, otherwise the hardcoded fallback
+        (250m CPU, 512Mi request memory, 2Gi limit memory). This response
+        shape always includes `displayName`; PUT request entries use
+        `AgentResourceDefaultRequest`, where that ignored field is optional.
+      properties:
+        agentType:
+          type: string
+          enum:
+            - opencode
+            - claude
+            - codex
+          description: Agent type identifier.
+        displayName:
+          type: string
+          description: Human-readable name for the agent type.
+        requestsCpu:
+          type: string
+          description: CPU request (e.g. `250m`, `1`).
+        requestsMemory:
+          type: string
+          description: Memory request (e.g. `512Mi`, `1Gi`).
+        limitsMemory:
+          type: string
+          description: Memory limit (e.g. `2Gi`, `4Gi`).
+      required:
+        - agentType
+        - displayName
+        - requestsCpu
+        - requestsMemory
+        - limitsMemory
+
+    RuntimeClassOption:
+      type: object
+      description: >
+        One RuntimeClass available on the cluster, for the create/edit
+        instance form's dropdown. `handler` is the runtime binary it maps
+        to (e.g. `runsc` for gVisor, `kata-qemu` for Kata Containers).
+      properties:
+        name:
+          type: string
+          description: RuntimeClass name.
+        handler:
+          type: string
+          description: Runtime handler binary (e.g. `runsc`, `kata-qemu`).
+      required:
+        - name
+        - handler
+
+    RuntimeClassesResponse:
+      type: object
+      description: >
+        Wrapper response for the runtime classes list endpoint.
+      properties:
+        runtimeClasses:
+          type: array
+          items:
+            $ref: "#/components/schemas/RuntimeClassOption"
+          description: List of available runtime classes on the cluster.
+      required:
+        - runtimeClasses
+
+    RuntimeImage:
+      type: object
+      description: >
+        The fleet-wide minimal agent-runtime image, mounted into every agent
+        pod. Used for instances whose toolbox is off. Empty fields fall back
+        to the chart default. This is distinct from the optional
+        `agent-tools` toolbox image.
+      properties:
+        repository:
+          type: string
+          description: Container image repository (e.g. `ghcr.io/vadimzharov/agenthive-agent-runtime`).
+        tag:
+          type: string
+          description: Image tag (e.g. `v0.1.1`).
+      required:
+        - repository
+        - tag
+
+    AgentImageDefaultRequest:
+      type: object
+      description: >
+        One agent type's image override in a PUT request. `displayName` is
+        accepted but ignored by the handler and may be omitted; only
+        `repository` and `tag` are persisted. Omitting `repository` or `tag`
+        saves an empty string, which causes the getter to fall back to the
+        hardcoded profile default for that field — effectively resetting the
+        override for the omitted field while leaving other fields unchanged.
+      properties:
+        agentType:
+          type: string
+          enum: [opencode, claude, codex]
+          description: Agent type identifier.
+        displayName:
+          type: string
+          description: Optional and ignored; not needed when updating defaults.
+        repository:
+          type: string
+          description: >
+            Container image repository. Omitting this field resets the
+            repository to the hardcoded profile default.
+        tag:
+          type: string
+          description: >
+            Image tag. Omitting this field resets the tag to the hardcoded
+            profile default.
+      required: [agentType]
+
+    AgentResourceDefaultRequest:
+      type: object
+      description: >
+        One agent type's CPU and memory override in a PUT request.
+        `displayName` is accepted but ignored by the handler and may be
+        omitted; only the resource fields are persisted. Omitting any resource
+        field saves an empty string, which causes the getter to fall back to
+        the hardcoded fallback for that field — effectively resetting the
+        override for the omitted field while leaving other fields unchanged.
+      properties:
+        agentType:
+          type: string
+          enum: [opencode, claude, codex]
+          description: Agent type identifier.
+        displayName:
+          type: string
+          description: Optional and ignored; not needed when updating defaults.
+        requestsCpu:
+          type: string
+          description: >
+            CPU request. Omitting this field resets the value to the
+            hardcoded fallback (250m).
+        requestsMemory:
+          type: string
+          description: >
+            Memory request. Omitting this field resets the value to the
+            hardcoded fallback (512Mi).
+        limitsMemory:
+          type: string
+          description: >
+            Memory limit. Omitting this field resets the value to the
+            hardcoded fallback (2Gi).
+      required: [agentType]
+
   responses:
     BadRequest:
       description: Malformed JSON, unknown request field, or validation error.
@@ -7238,4 +7718,175 @@ components:
       summary: Update k8s-sandbox quota
       value:
         values:
-          quota: {pods: "20", requests.cpu: "4", requests.memory: 8Gi, limits.memory: 16Gi, requests.storage: 50Gi, pvcs: "10"}
+         quota: {pods: "20", requests.cpu: "4", requests.memory: 8Gi, limits.memory: 16Gi, requests.storage: 50Gi, pvcs: "10"}
+
+    AgentImageDefaults:
+      summary: Effective defaults from the agent profiles
+      value:
+        - agentType: opencode
+          displayName: opencode
+          repository: ghcr.io/anomalyco/opencode
+          tag: latest
+        - agentType: claude
+          displayName: Claude Code
+          repository: node
+          tag: 22-alpine
+        - agentType: codex
+          displayName: Codex CLI
+          repository: node
+          tag: 22-alpine
+
+    AgentImageDefaultsUpdate:
+      summary: Clear image overrides without displayName
+      value:
+        - agentType: opencode
+          repository: ""
+          tag: ""
+        - agentType: claude
+          repository: ""
+          tag: ""
+        - agentType: codex
+          repository: ""
+          tag: ""
+
+    AgentImageDefaultsUpdated:
+      summary: Effective defaults returned after the example update
+      value:
+        - agentType: opencode
+          displayName: opencode
+          repository: ghcr.io/anomalyco/opencode
+          tag: latest
+        - agentType: claude
+          displayName: Claude Code
+          repository: node
+          tag: 22-alpine
+        - agentType: codex
+          displayName: Codex CLI
+          repository: node
+          tag: 22-alpine
+
+    AgentResourceDefaults:
+      summary: Effective resource defaults from source fallbacks
+      value:
+        - agentType: opencode
+          displayName: opencode
+          requestsCpu: 250m
+          requestsMemory: 512Mi
+          limitsMemory: 2Gi
+        - agentType: claude
+          displayName: Claude Code
+          requestsCpu: 250m
+          requestsMemory: 512Mi
+          limitsMemory: 2Gi
+        - agentType: codex
+          displayName: Codex CLI
+          requestsCpu: 250m
+          requestsMemory: 512Mi
+          limitsMemory: 2Gi
+
+    AgentResourceDefaultsUpdate:
+      summary: Override resource defaults without displayName
+      value:
+        - agentType: opencode
+          requestsCpu: 500m
+          requestsMemory: 1Gi
+          limitsMemory: 4Gi
+        - agentType: claude
+          requestsCpu: "1"
+          requestsMemory: 2Gi
+          limitsMemory: 8Gi
+        - agentType: codex
+          requestsCpu: 500m
+          requestsMemory: 1Gi
+          limitsMemory: 4Gi
+
+    AgentResourceDefaultsUpdated:
+      summary: Effective defaults returned after the example update
+      value:
+        - agentType: opencode
+          displayName: opencode
+          requestsCpu: 500m
+          requestsMemory: 1Gi
+          limitsMemory: 4Gi
+        - agentType: claude
+          displayName: Claude Code
+          requestsCpu: "1"
+          requestsMemory: 2Gi
+          limitsMemory: 8Gi
+        - agentType: codex
+          displayName: Codex CLI
+          requestsCpu: 500m
+          requestsMemory: 1Gi
+          limitsMemory: 4Gi
+
+    AgentImageDefaultsUpdatePartial:
+      summary: Partial update — only opencode gets a repository; tag omitted resets to profile default
+      value:
+        - agentType: opencode
+          repository: your-registry/opencode
+        - agentType: claude
+          tag: 21-alpine
+
+    AgentImageDefaultsUpdatedPartial:
+      summary: Effective defaults after partial update — opencode tag reset, claude repository preserved
+      value:
+        - agentType: opencode
+          displayName: opencode
+          repository: your-registry/opencode
+          tag: latest
+        - agentType: claude
+          displayName: Claude Code
+          repository: node
+          tag: 21-alpine
+        - agentType: codex
+          displayName: Codex CLI
+          repository: node
+          tag: 22-alpine
+
+    AgentResourceDefaultsUpdatePartial:
+      summary: Partial update — only opencode gets a new CPU; memory fields omitted reset to fallback
+      value:
+        - agentType: opencode
+          requestsCpu: 750m
+        - agentType: claude
+          limitsMemory: 4Gi
+
+    AgentResourceDefaultsUpdatedPartial:
+      summary: Effective defaults after partial update — opencode memory reset, claude CPU/memory preserved
+      value:
+        - agentType: opencode
+          displayName: opencode
+          requestsCpu: 750m
+          requestsMemory: 512Mi
+          limitsMemory: 2Gi
+        - agentType: claude
+          displayName: Claude Code
+          requestsCpu: 250m
+          requestsMemory: 512Mi
+          limitsMemory: 4Gi
+        - agentType: codex
+          displayName: Codex CLI
+          requestsCpu: 250m
+          requestsMemory: 512Mi
+          limitsMemory: 2Gi
+
+    RuntimeClassesWithKata:
+      summary: Runtime classes with Kata Containers
+      value:
+        runtimeClasses:
+          - name: kata
+            handler: kata-qemu
+          - name: runsc
+            handler: runsc
+
+    RuntimeImageDefault:
+      summary: Chart-configured minimal agent-runtime image
+      value:
+        repository: ghcr.io/vadimzharov/agenthive-agent-runtime
+        tag: v0.1.1
+
+    RuntimeImageResetToChartDefault:
+      summary: Reset both fields to use the chart runtime image
+      value:
+        repository: ""
+        tag: ""
