@@ -26,7 +26,7 @@ func TestManagedConfigSkillsExistInChart(t *testing.T) {
 		}
 	}
 	uploads := defaults[uploadsSkill]
-	for _, required := range []string{"uploaded", "attached", "dropped", "pasted", "$AGENTHIVE_UPLOADS_DIR", "ls -t /uploads | head", "Do not\n      commit"} {
+	for _, required := range []string{"uploaded", "attached", "dropped", "pasted", "$AGENTHIVE_UPLOADS_DIR", "ls -t /uploads | head", "Do not", "commit uploaded files"} {
 		if !strings.Contains(strings.ToLower(uploads), strings.ToLower(required)) {
 			t.Errorf("uploads skill missing %q", required)
 		}

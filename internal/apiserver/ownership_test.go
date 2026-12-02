@@ -125,7 +125,11 @@ func TestOwnerRoutesHideForeignInstances(t *testing.T) {
 			recB := httptest.NewRecorder()
 			bodyB := strings.NewReader(`{}`)
 			reqB := httptest.NewRequest(ri.method, pathA, bodyB)
-			reqB.Header.Set("Content-Type", "application/json")
+			contentType := "application/json"
+			if ri.path == "/api/instances/{id}/files" {
+				contentType = "application/octet-stream"
+			}
+			reqB.Header.Set("Content-Type", contentType)
 			s.mux.ServeHTTP(recB, reqB)
 			if recB.Code != http.StatusNotFound {
 				t.Errorf("B on A's ID: status = %d, want 404", recB.Code)
@@ -136,7 +140,7 @@ func TestOwnerRoutesHideForeignInstances(t *testing.T) {
 			recUnknown := httptest.NewRecorder()
 			bodyUnknown := strings.NewReader(`{}`)
 			reqUnknown := httptest.NewRequest(ri.method, pathUnknown, bodyUnknown)
-			reqUnknown.Header.Set("Content-Type", "application/json")
+			reqUnknown.Header.Set("Content-Type", contentType)
 			s.mux.ServeHTTP(recUnknown, reqUnknown)
 			if recUnknown.Code != http.StatusNotFound {
 				t.Errorf("unknown ID: status = %d, want 404", recUnknown.Code)

@@ -1076,6 +1076,7 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         "413": { description: File exceeds the 50 MiB limit. }
         "411": { description: Content-Length is required. }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
         "507": { description: The instance Data volume is full. }
         "500": { $ref: "#/components/responses/InternalError" }
         "401": { $ref: "#/components/responses/Unauthorized" }
