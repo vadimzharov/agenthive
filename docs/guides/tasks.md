@@ -204,13 +204,12 @@ JSON object with `instructions` (1 byte to 64 KiB). Optional `repos` entries
 need toolbox and an attached SSH credential; optional `workdir` must resolve
 under `/workspace` (default `/workspace/tasks/<task-id>`); `timeoutSeconds`
 defaults to 3600 and ranges from 1 to 86400. Unknown fields are rejected.
-For Claude and Codex, a later request can include `continueTask` with the ID of
-a completed task on the same instance. The parent must have a captured CLI
-session (`sessionId`); otherwise the request returns `409`. Unknown or
-cross-instance task IDs return `404`. The continuation inherits the parent's
-workdir unless you supply `workdir`, and records `continuedFrom` for lineage.
-Older records have no session ID and cannot be continued. OpenCode continuation
-is not supported in this release. Avoid using the same session in the
+A later request can include `continueTask` with the ID of a completed task on
+the same instance. The parent must have a captured CLI session (`sessionId`);
+otherwise the request returns `409`. Unknown or cross-instance task IDs return
+`404`. The continuation inherits the parent's workdir unless you supply
+`workdir`, and records `continuedFrom` for lineage. Older records have no
+session ID and cannot be continued. Avoid using the same session in the
 interactive terminal while a continuation task is running.
 The create call returns `202` and a task record with its task ID. Invalid
 requests return `400`, missing or inaccessible instances return `404`, and
