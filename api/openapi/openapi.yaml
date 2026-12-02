@@ -3803,9 +3803,12 @@ paths:
         `exposeByDefault` is `false` by default. When `exposeByDefault`
         is `true`, instances created without an explicit `ingressHost`
         will auto-generate a hostname using the pattern
-        `hive-<id>-<suffix>.<domain>`. Changing these settings never
-        affects existing instances' actual hostnames. Any authenticated
-        user can read; read-only API keys are allowed.
+        `hive-<id>-<suffix>.<domain>`. Changing these settings does not
+        rewrite hostnames already assigned to existing instances. However,
+        when an edit enables a newly exposed surface and `exposeByDefault`
+        is true, that surface can receive a generated hostname using the
+        current domain. Any authenticated user can read; read-only API keys
+        are allowed.
       tags:
         - Settings
       security:
@@ -3833,15 +3836,19 @@ paths:
       summary: Set domain settings
       description: >
         Updates the fleet-wide default domain and `exposeByDefault`.
-        `domain` is required in the request body; the handler accepts
-        `""` to clear the saved domain. `exposeByDefault` is a pointer
+        `domain` is optional, but omission decodes to `""` and clears the
+        saved domain; include it to preserve or replace the current domain,
+        or send `""` to clear it explicitly. `exposeByDefault` is a pointer
         field: omitted or `null` preserves the existing value, while
         `true` or `false` replaces it. When `exposeByDefault` is `true`
         (legacy), new instances get default hostnames
         (`hive-<id>-<suffix>.<domain>`). When `false` (default), only
         instances with `defaultHosts` on the create request get generated
-        hostnames. Changing these settings never affects existing
-        instances. Admin-only; read-only API keys are denied.
+        hostnames. Changing these settings does not rewrite hostnames already
+        assigned to existing instances. However, when an edit enables a newly
+        exposed surface and `exposeByDefault` is true, that surface can
+        receive a generated hostname using the current domain. Admin-only;
+        read-only API keys are denied.
       tags:
         - Settings
       security:
@@ -6938,28 +6945,28 @@ components:
     SetDomainRequest:
       type: object
       description: >
-        Request body for setting domain settings. `domain` is required
-        and `""` clears the saved domain. `exposeByDefault` is a pointer
-        field: omitted or `null` preserves the existing value, while
-        `true` or `false` replaces it. When `exposeByDefault` is `true`
-        (legacy), new instances get default hostnames
-        (`hive-<id>-<suffix>.<domain>`). When `false` (default), only
-        instances with `defaultHosts` on the create request get generated
-        hostnames.
+        Request body for setting domain settings. `domain` is not required;
+        omitting it decodes to `""` and clears the saved domain. Include
+        `domain` to preserve or replace the saved value, or send `""` to
+        clear it explicitly. `exposeByDefault` is a pointer field: omitted
+        or `null` preserves the existing value, while `true` or `false`
+        replaces it. When `exposeByDefault` is `true` (legacy), new
+        instances get default hostnames (`hive-<id>-<suffix>.<domain>`).
+        When `false` (default), only instances with `defaultHosts` on the
+        create request get generated hostnames.
       additionalProperties: false
       properties:
         domain:
           type: string
           description: >
             Default domain for generated hostnames. `""` means no
-            suggestion is made.
+            suggestion is made; omission also clears the saved domain.
         exposeByDefault:
           type: [boolean, 'null']
           description: >
             When present, replaces the current value. Omit to keep
             the existing setting.
-      required:
-        - domain
+      required: []
 
     GatewayParentRef:
       type: object

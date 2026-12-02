@@ -1460,8 +1460,14 @@ func TestOpenAPIStorageDomainRoutingSemantics(t *testing.T) {
 	}
 
 	domainRequest := specSchema(t, doc, "SetDomainRequest")
-	if !slices.Contains(domainRequest.Required, "domain") {
-		t.Error("SetDomainRequest must require domain")
+	if slices.Contains(domainRequest.Required, "domain") {
+		t.Error("SetDomainRequest.domain must be optional because omission clears the saved domain")
+	}
+	if err := domainRequest.VisitJSON(map[string]any{}); err != nil {
+		t.Errorf("SetDomainRequest must accept an omitted domain: %v", err)
+	}
+	if !strings.Contains(domainRequest.Description, "omitting it decodes to") || !strings.Contains(domainRequest.Description, "clears the saved domain") {
+		t.Error("SetDomainRequest must warn that omitting domain clears it")
 	}
 	if slices.Contains(domainRequest.Required, "exposeByDefault") {
 		t.Error("SetDomainRequest.exposeByDefault must be optional to preserve existing value")
@@ -1497,6 +1503,14 @@ func TestOpenAPIStorageDomainRoutingSemantics(t *testing.T) {
 		if got := operation.Extensions["x-agenthive-read-only-api-key-allowed"]; got != want.readOnly {
 			t.Errorf("%s read-only API key allowed = %v, want %t", route, got, want.readOnly)
 		}
+	}
+
+	domainDescription := doc.Paths.Value("/api/settings/domain").Put.Description
+	if !strings.Contains(domainDescription, "omission decodes") || !strings.Contains(domainDescription, "clears") {
+		t.Error("domain settings operation must warn that omitting domain clears it")
+	}
+	if !strings.Contains(domainDescription, "enables a newly") || !strings.Contains(domainDescription, "current domain") {
+		t.Error("domain settings operation must document edit-time default-host generation")
 	}
 
 	routingDescription := doc.Paths.Value("/api/settings/routing").Put.Description
