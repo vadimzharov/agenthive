@@ -155,7 +155,7 @@ func TestOpenAPIRouteInventory(t *testing.T) {
 		t.Errorf("documented operations = %d, want at least %d", len(specRoutes), minSpecOps)
 	}
 	// Maximum allowlist entries: the undocumented allowlist should shrink
-// as routes are documented. Fail if it grows beyond this ceiling.
+	// as routes are documented. Fail if it grows beyond this ceiling.
 	const maxAllowlist = 88
 	if len(allowedRoutes) > maxAllowlist {
 		t.Errorf("temporary allowlist entries = %d, must not exceed %d", len(allowedRoutes), maxAllowlist)
@@ -284,7 +284,7 @@ func TestOpenAPIDocumentedResponsePoliciesMatchHandlers(t *testing.T) {
 		"POST /api/saved-configs/{id}/edit-session":      {"200", "404", "500"},
 		"DELETE /api/saved-configs/{id}/edit-session":    {"204", "404", "500"},
 		"POST /api/saved-configs/{id}/edit-session/save": {"200", "400", "404", "409", "415"},
-	// Harness tool images
+		// Harness tool images
 		"GET /api/settings/harness-tool-images": {"200", "401", "403", "500"},
 		"PUT /api/settings/harness-tool-images": {"200", "400", "401", "403", "415"},
 		// Capability fleet settings
@@ -645,7 +645,7 @@ func TestOpenAPILifecycleExamplesPresent(t *testing.T) {
 		{"post", "/api/instances/{id}/start", "202"},
 		{"get", "/api/instances/{id}/stop-preview", "200"},
 		{"post", "/api/instances/update-all", "200"},
-	// Harness tool images
+		// Harness tool images
 		{"get", "/api/settings/harness-tool-images", "200"},
 		{"put", "/api/settings/harness-tool-images", "200"},
 		// Capability fleet settings
