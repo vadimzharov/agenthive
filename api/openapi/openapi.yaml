@@ -5641,7 +5641,21 @@ components:
           additionalProperties: true
           description: >
             Capability settings keyed by capability id. Presence = enabled,
-            `{}` = defaults, absent = off.
+            `{}` = defaults, absent = off. The keys a capability accepts are
+            the `userFields` of its catalog entry (`GET /api/capabilities/{id}`).
+            Built-in capabilities: `toolbox` mounts the agent-tools toolbox
+            (`delivery`: `copy` or `image-volume`); `browser` is a Chromium
+            sidecar whose web VNC surface is configured under
+            `web` (`external`, `host`); `browser-headless` is CDP-only
+            Chromium and conflicts with `browser`; `code-server` adds the
+            `ide` surface; `terminal` is opencode's optional ttyd+tmux
+            terminal with its surface under `tty`; `buildkit` runs buildkitd
+            in a separate `hive-<id>-build` namespace, and
+            `registryCredentialIds` attaches registry credentials for pushes;
+            `registry` is an in-namespace unauthenticated registry;
+            `k8s-sandbox` grants the scoped sandbox role; `k8s-awareness`
+            adds a skill. Example:
+            `{"toolbox": {}, "browser": {"web": {"external": true, "host": "b.example.com"}}, "buildkit": {"registryCredentialIds": ["<credential-id>"]}}`.
         repos:
           type: array
           items:
