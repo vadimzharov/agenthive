@@ -2,6 +2,7 @@ package instances
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -25,6 +26,39 @@ func runningTaskStore(t *testing.T) (*Store, context.Context, string) {
 		t.Fatal(err)
 	}
 	return store, ctx, spec.ID
+}
+
+func TestContinuationRequestValidationAndInstanceScopedLookup(t *testing.T) {
+	var req TaskRequest
+	if err := json.Unmarshal([]byte(`{"instructions":"next","continueTask":"0123456789abcdef"}`), &req); err != nil || req.ContinueTask != "0123456789abcdef" {
+		t.Fatalf("continueTask request decode = %#v, err=%v", req, err)
+	}
+	store, ctx, instanceID := runningTaskStore(t)
+	const taskID = "0123456789abcdef"
+	if err := store.UpdateStatus(ctx, instanceID, func(st *v1alpha1.AgentInstanceStatus) {
+		st.Tasks = []v1alpha1.AgentTaskRecord{{ID: taskID, Status: "Succeeded", SessionID: "11111111-2222-4333-8444-555555555555"}}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	p := &Provisioner{store: store}
+	if got, err := p.TaskRecord(ctx, instanceID, taskID); err != nil || got.ID != taskID {
+		t.Fatalf("same-instance task lookup = %#v, err=%v", got, err)
+	}
+	if _, err := p.TaskRecord(ctx, instanceID, "fedcba9876543210"); !errors.Is(err, ErrTaskNotFound) {
+		t.Fatalf("unknown task lookup err = %v, want 404 sentinel", err)
+	}
+	other := StoredSpec{Name: "other-agent", ID: "mnopqrstuvwx", Namespace: "hive-mnopqrstuvwx", AgentType: AgentOpenCode, Owner: "local:alice"}
+	if err := store.Reserve(ctx, other, "create"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.UpdateStatus(ctx, other.ID, func(st *v1alpha1.AgentInstanceStatus) {
+		st.Tasks = []v1alpha1.AgentTaskRecord{{ID: "fedcba9876543210", Status: "Succeeded", SessionID: "11111111-2222-4333-8444-555555555555"}}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.TaskRecord(ctx, instanceID, "fedcba9876543210"); !errors.Is(err, ErrTaskNotFound) {
+		t.Fatalf("cross-instance task lookup err = %v, want 404 sentinel", err)
+	}
 }
 
 func TestCreateTaskRequestQueueCapAndSecretBoundary(t *testing.T) {

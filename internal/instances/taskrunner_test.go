@@ -34,7 +34,7 @@ func TestTaskRunnerCLIAndEnvironmentParity(t *testing.T) {
 		command string
 	}{
 		{AgentOpenCode, `opencode run --auto -- "$AGENTHIVE_INSTRUCTIONS"`},
-		{AgentClaude, `claude -p --dangerously-skip-permissions -- "$AGENTHIVE_INSTRUCTIONS"`},
+		{AgentClaude, `claude -p --dangerously-skip-permissions --session-id `},
 		{AgentCodex, `codex exec --dangerously-bypass-approvals-and-sandbox -- "$AGENTHIVE_INSTRUCTIONS"`},
 	}
 	for _, tc := range cases {
@@ -56,6 +56,42 @@ func TestTaskRunnerCLIAndEnvironmentParity(t *testing.T) {
 				t.Errorf("%s runner refers to credential env name %s", tc.agent, credentialName)
 			}
 		}
+	}
+}
+
+func TestTaskContinuationCLIAndSessionCapture(t *testing.T) {
+	id := "01234567-89ab-4cde-8fab-0123456789ab"
+	for _, tc := range []struct {
+		agent     AgentType
+		continued bool
+		want      []string
+	}{{AgentClaude, false, []string{"claude -p --dangerously-skip-permissions --session-id '" + id + "' -- \"$AGENTHIVE_INSTRUCTIONS\"", "session.id"}},
+		{AgentClaude, true, []string{"claude -p --dangerously-skip-permissions --resume '" + id + "' -- \"$AGENTHIVE_INSTRUCTIONS\"", "session.id"}},
+		{AgentCodex, false, []string{"codex exec --dangerously-bypass-approvals-and-sandbox -- \"$AGENTHIVE_INSTRUCTIONS\"", "session id: \\([0-9a-f-]"}},
+		{AgentCodex, true, []string{"codex exec resume '" + id + "' --dangerously-bypass-approvals-and-sandbox -- \"$AGENTHIVE_INSTRUCTIONS\"", "session.id"}}} {
+		req := TaskRequest{Instructions: "kept outside script", TimeoutSeconds: 60, sessionID: id}
+		if tc.continued {
+			req.ContinueTask = "0123456789abcdef"
+		}
+		script, err := taskRunnerScript(tc.agent, "fedcba9876543210", "/workspace/tasks/work", req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range tc.want {
+			if !strings.Contains(script, want) {
+				t.Errorf("%s continued=%v script missing %q", tc.agent, tc.continued, want)
+			}
+		}
+		if strings.Contains(script, "kept outside script") {
+			t.Fatal("runner embedded prompt text")
+		}
+	}
+	got, err := newTaskSessionID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 36 || got[14] != '4' || (got[19] != '8' && got[19] != '9' && got[19] != 'a' && got[19] != 'b') {
+		t.Fatalf("session id is not an RFC 4122 UUID: %q", got)
 	}
 }
 
@@ -268,6 +304,9 @@ func TestTaskRunnerPreservesInstructionsAsSingleArgument(t *testing.T) {
 	}
 	for _, agent := range []string{"opencode", "claude", "codex", "timeout"} {
 		body := "#!/bin/sh\nprintf '%s\\n' \"$#\" > \"$COUNT\"\nfor arg do case \"$arg\" in *body) printf '%s' \"$arg\" > \"$RESULT\";; esac; done\n"
+		if agent == "codex" {
+			body = "#!/bin/sh\necho 'session id: 12345678-1234-1234-1234-123456789abc' >&2\n" + strings.TrimPrefix(body, "#!/bin/sh\n")
+		}
 		if agent == "timeout" {
 			body = "#!/bin/sh\nshift 3\nexec \"$@\"\n"
 		}
@@ -294,9 +333,19 @@ func TestTaskRunnerPreservesInstructionsAsSingleArgument(t *testing.T) {
 		}
 		result := filepath.Join(root, string(agent)+".result")
 		cmd := exec.Command("sh", filepath.Join(private, "runner.sh"))
+		cmd.Dir = private
 		cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "RESULT="+result, "COUNT="+filepath.Join(root, string(agent)+".count"))
+		logFile, err := os.Create(filepath.Join(private, "out.log"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd.Stdout, cmd.Stderr = logFile, logFile
 		if err := cmd.Run(); err != nil {
+			_ = logFile.Close()
 			t.Fatalf("%s runner: %v", agent, err)
+		}
+		if err := logFile.Close(); err != nil {
+			t.Fatal(err)
 		}
 		got, err := os.ReadFile(result)
 		if err != nil {
@@ -306,7 +355,13 @@ func TestTaskRunnerPreservesInstructionsAsSingleArgument(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		// argv after the program name: opencode run --auto -- X (4),
+		// claude -p --dangerously-skip-permissions --session-id ID -- X (6),
+		// codex exec --dangerously-bypass-approvals-and-sandbox -- X (4).
 		wantCount := "4\n"
+		if agent == AgentClaude {
+			wantCount = "6\n"
+		}
 		if string(count) != wantCount || string(got) != instructions {
 			t.Errorf("%s argv count=%q instruction=%q", agent, count, got)
 		}
@@ -316,6 +371,12 @@ func TestTaskRunnerPreservesInstructionsAsSingleArgument(t *testing.T) {
 		}
 		if string(exitCode) != "0\n" {
 			t.Errorf("%s exit.code = %q", agent, exitCode)
+		}
+		if agent == AgentCodex {
+			sessionID, err := os.ReadFile(filepath.Join(private, "session.id"))
+			if err != nil || strings.TrimSpace(string(sessionID)) != "12345678-1234-1234-1234-123456789abc" {
+				t.Errorf("Codex session.id = %q, err=%v", sessionID, err)
+			}
 		}
 	}
 }
@@ -463,6 +524,39 @@ type failingTaskExec struct{}
 
 func (failingTaskExec) Run(context.Context, ShellTarget, []string, io.Reader) (string, error) {
 	return "", errors.New("exec unavailable")
+}
+
+type sessionCaptureTaskExec struct{}
+
+func (sessionCaptureTaskExec) Run(_ context.Context, _ ShellTarget, command []string, _ io.Reader) (string, error) {
+	if len(command) > 0 && command[0] == "cat" {
+		return "11111111-2222-4333-8444-555555555555\n", nil
+	}
+	if len(command) > 0 && command[0] == "tail" {
+		return "readable output\n", nil
+	}
+	return "", nil
+}
+
+func TestFinishTaskPersistsSessionSidecarIntoStatus(t *testing.T) {
+	store, ctx, id := runningTaskStore(t)
+	p := &Provisioner{store: store, taskExecutor: sessionCaptureTaskExec{}}
+	now := time.Now().UTC()
+	record := TaskRecord{ID: "0123456789abcdef", Status: "Running", CreatedAt: &now, Workdir: "/workspace/tasks/original"}
+	if err := p.finishTask(ctx, id, record, "Succeeded", "", ShellTarget{}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := p.TaskRecord(ctx, id, record.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.SessionID != "11111111-2222-4333-8444-555555555555" || got.Status != "Succeeded" {
+		t.Fatalf("finished task = %#v", got)
+	}
+	output, err := store.TaskOutput(ctx, id, record.ID)
+	if err != nil || output != "readable output\n" {
+		t.Fatalf("task output = %q, err=%v", output, err)
+	}
 }
 
 func TestCancelActiveTaskBestEffortPreservesStartTime(t *testing.T) {

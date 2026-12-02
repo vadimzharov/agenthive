@@ -1504,6 +1504,9 @@ paths:
         `repos` entries require toolbox and an attached SSH credential.
         `workdir` defaults to `/workspace/tasks/<task-id>`.
         `timeoutSeconds` defaults to 3600 (1-86400).
+        `continueTask` resumes a terminal task's captured session on this same instance;
+        its workdir is inherited unless `workdir` is supplied. Unknown tasks return 404;
+        tasks without a captured session, including older records, return 409.
         Unknown fields are rejected. At most 10 tasks may wait in the
         FIFO queue; one additional task may be running.
         Returns 202 with a task record. A read-only key cannot call this route.
@@ -6625,6 +6628,13 @@ components:
         queuedCount:
           type: integer
           description: Number of tasks waiting in queue at submission time.
+        sessionId:
+          type: string
+          description: Captured CLI session identifier, when available.
+        continuedFrom:
+          type: string
+          pattern: "^[0-9a-f]{16}$"
+          description: Task ID whose CLI session this task continued.
       required:
         - id
         - status
@@ -6663,6 +6673,12 @@ components:
           description: >
             Optional. Task timeout in seconds. Defaults to 3600.
             Accepted range: 1 to 86400.
+        continueTask:
+          type: string
+          pattern: "^[0-9a-f]{16}$"
+          description: >
+            Optional terminal task ID on this instance. Continues its captured
+            Claude or Codex session; inherits that task's workdir unless overridden.
       required:
         - instructions
 

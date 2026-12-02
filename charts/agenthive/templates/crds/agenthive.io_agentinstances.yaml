@@ -730,6 +730,10 @@ spec:
                       type: string
                     queuedCount:
                       type: integer
+                    sessionId:
+                      type: string
+                    continuedFrom:
+                      type: string
                     reason:
                       type: string
                     requestedBy:
