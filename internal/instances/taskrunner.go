@@ -340,7 +340,10 @@ func (p *Provisioner) runTask(ctx context.Context, target ShellTarget, agent Age
 }
 
 func (p *Provisioner) writeTaskFile(ctx context.Context, target ShellTarget, dir, name string, contents []byte) error {
-	command := []string{"sh", "-c", "umask 077; cat > \"$1/\"\"$2\"; got=$(wc -c < \"$1/\"\"$2\" | tr -d ' '); printf '%s' \"$got\"", "sh", dir, name}
+	// The private task directory is chmod 700 before every write: it holds
+	// the prompt, which may be sensitive (this was done by the old inline
+	// write and must not be lost).
+	command := []string{"sh", "-c", "chmod 700 \"$1\" && umask 077 && cat > \"$1/\"\"$2\"; got=$(wc -c < \"$1/\"\"$2\" | tr -d ' '); printf '%s' \"$got\"", "sh", dir, name}
 	for attempt := 0; attempt < 2; attempt++ {
 		gotText, err := p.taskExec().Run(ctx, target, command, strings.NewReader(string(contents)))
 		if err != nil {

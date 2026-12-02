@@ -277,6 +277,11 @@ func TestWriteTaskFileRetriesShortTransfer(t *testing.T) {
 	if exec.writes != 2 {
 		t.Fatalf("write attempts = %d, want 2", exec.writes)
 	}
+	for _, cmd := range exec.commands {
+		if !strings.Contains(strings.Join(cmd, " "), `chmod 700 "$1" && umask 077`) {
+			t.Fatalf("task file write must keep the private dir at 0700: %q", cmd)
+		}
+	}
 }
 
 func TestWriteTaskFileFailsAfterShortTransferRetry(t *testing.T) {
