@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math/rand"
 	"sort"
 	"strings"
 	"time"
@@ -233,7 +234,7 @@ func (s *Store) SaveSpec(ctx context.Context, spec StoredSpec, requestID string)
 		return err
 	}
 	if _, err := s.crs().Patch(ctx, spec.ID, types.JSONPatchType, patch, metav1.PatchOptions{}); err != nil {
-		if apierrors.IsNotFound(err) || apierrors.IsInvalid(err) && strings.Contains(err.Error(), "test") {
+		if apierrors.IsNotFound(err) || apierrors.IsInvalid(err) {
 			return ErrNotFound
 		}
 		return fmt.Errorf("writing store record for %q: %w", spec.Name, err)
@@ -299,40 +300,61 @@ func (s *Store) RequestUpdate(ctx context.Context, id string, requestID string) 
 // SetDeletionProtection changes only deletion-protection and editor stamps.
 // The resourceVersion test prevents a toggle from being lost to concurrent writes.
 func (s *Store) SetDeletionProtection(ctx context.Context, id string, enabled bool, actor string) error {
-	cr, err := s.GetCR(ctx, id)
-	if err != nil {
-		return err
-	}
-	if cr.DeletionTimestamp != nil {
-		return ErrDeleting
-	}
 	value := "false"
 	if enabled {
 		value = "true"
 	}
-	var ops []map[string]any
-	if cr.ResourceVersion != "" {
-		ops = append(ops, map[string]any{"op": "test", "path": "/metadata/resourceVersion", "value": cr.ResourceVersion})
+	for attempt := 0; attempt < 5; attempt++ {
+		cr, err := s.GetCR(ctx, id)
+		if err != nil {
+			return err
+		}
+		if cr.DeletionTimestamp != nil {
+			return ErrDeleting
+		}
+		var ops []map[string]any
+		if cr.ResourceVersion != "" {
+			ops = append(ops, map[string]any{"op": "test", "path": "/metadata/resourceVersion", "value": cr.ResourceVersion})
+		}
+		if cr.Annotations == nil {
+			ops = append(ops, map[string]any{"op": "add", "path": "/metadata/annotations", "value": map[string]string{}})
+		}
+		ops = append(ops, map[string]any{"op": "add", "path": "/metadata/annotations/" + jsonPointerEscape(deletionProtectionAnnotation), "value": value})
+		if actor != "" {
+			ops = append(ops, map[string]any{"op": "add", "path": "/metadata/annotations/" + jsonPointerEscape(updatedByAnnotation), "value": actor}, map[string]any{"op": "add", "path": "/metadata/annotations/" + jsonPointerEscape(updatedAtAnnotation), "value": time.Now().UTC().Format(time.RFC3339)})
+		}
+		patch, err := json.Marshal(ops)
+		if err != nil {
+			return err
+		}
+		_, err = s.crs().Patch(ctx, id, types.JSONPatchType, patch, metav1.PatchOptions{})
+		if err == nil {
+			return nil
+		}
+		if apierrors.IsNotFound(err) {
+			return ErrNotFound
+		}
+		// This patch has fixed, valid paths and values. Kubernetes reports a
+		// failed resourceVersion test as Invalid with a generic message, so
+		// any Invalid response here is an optimistic concurrency failure.
+		if !apierrors.IsInvalid(err) {
+			return err
+		}
+		if attempt == 4 {
+			return ErrConflict
+		}
+		// Short jitter spreads concurrent retries without delaying the API
+		// request noticeably. Respect cancellation while waiting.
+		delay := time.Duration(10+rand.Intn(21)) * time.Millisecond
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
 	}
-	if cr.Annotations == nil {
-		ops = append(ops, map[string]any{"op": "add", "path": "/metadata/annotations", "value": map[string]string{}})
-	}
-	ops = append(ops, map[string]any{"op": "add", "path": "/metadata/annotations/" + jsonPointerEscape(deletionProtectionAnnotation), "value": value})
-	if actor != "" {
-		ops = append(ops, map[string]any{"op": "add", "path": "/metadata/annotations/" + jsonPointerEscape(updatedByAnnotation), "value": actor}, map[string]any{"op": "add", "path": "/metadata/annotations/" + jsonPointerEscape(updatedAtAnnotation), "value": time.Now().UTC().Format(time.RFC3339)})
-	}
-	patch, err := json.Marshal(ops)
-	if err != nil {
-		return err
-	}
-	_, err = s.crs().Patch(ctx, id, types.JSONPatchType, patch, metav1.PatchOptions{})
-	if apierrors.IsNotFound(err) {
-		return ErrNotFound
-	}
-	if apierrors.IsInvalid(err) && strings.Contains(err.Error(), "test") {
-		return ErrConflict
-	}
-	return err
+	return ErrConflict
 }
 
 // RequestDelete starts deleting the record: the CR gets its
