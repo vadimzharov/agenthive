@@ -619,9 +619,9 @@ const (
 	defaultCodeServerRepository      = "codercom/code-server"
 	defaultCodeServerTag             = "4.140.0"
 	defaultBrowserRepository         = "ghcr.io/vadimzharov/agenthive-browser"
-	defaultBrowserTag                = "v0.1.0"
+	defaultBrowserTag                = "v0.1.1"
 	defaultBrowserHeadlessRepository = "ghcr.io/vadimzharov/agenthive-browser-headless"
-	defaultBrowserHeadlessTag        = "v0.1.0"
+	defaultBrowserHeadlessTag        = "v0.1.1"
 )
 
 const (
