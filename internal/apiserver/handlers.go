@@ -1568,9 +1568,9 @@ func (s *Server) handleGetDomainSettings(w http.ResponseWriter, r *http.Request)
 }
 
 // handleSetDomainSettings saves the fleet-wide default domain and
-// exposeByDefault. Purely a form-suggestion convenience (see
-// AgentSettingsStore.GetDomain's doc comment) -- changing this never
-// touches any existing instance's actual ingressHost/opencodeTerminalHost.
+// exposeByDefault. Changing these settings does not rewrite hostnames
+// already assigned to existing instances. An edit that enables a newly
+// exposed surface may use the current domain to generate its hostname.
 func (s *Server) handleSetDomainSettings(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Domain          string `json:"domain"`

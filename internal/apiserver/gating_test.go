@@ -164,6 +164,94 @@ func TestSetDomainSettingsKeepsOmittedExposeByDefault(t *testing.T) {
 	}
 }
 
+func TestSetDomainSettingsOmittedDomainClearsSavedDomain(t *testing.T) {
+	s := newGatingTestServer(t, instances.UserFieldGatingSettings{})
+	if err := s.agentSettings.SetDomain(context.Background(), "initial.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.agentSettings.SetDomainExposeByDefault(context.Background(), true); err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPut, "/api/settings/domain", strings.NewReader(`{"exposeByDefault":false}`))
+	req.Header.Set("Content-Type", "application/json")
+	s.mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body: %s", rec.Code, rec.Body.String())
+	}
+	var got struct {
+		Domain          string `json:"domain"`
+		ExposeByDefault bool   `json:"exposeByDefault"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Domain != "" || got.ExposeByDefault {
+		t.Fatalf("settings = %+v, want omitted domain cleared and exposeByDefault updated", got)
+	}
+}
+
+func TestUpdateInstanceUsesCurrentDomainForNewSurfaceHostname(t *testing.T) {
+	s := newGatingTestServer(t, instances.UserFieldGatingSettings{})
+	ctx := context.Background()
+	if err := s.agentSettings.SetDomain(ctx, "old.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.agentSettings.SetDomainExposeByDefault(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	existing := instances.StoredSpec{
+		Name:        "existing-host",
+		ID:          "bcdfghjklmnp",
+		Namespace:   "hive-bcdfghjklmnp",
+		Mode:        "persistent",
+		AgentType:   instances.AgentOpenCode,
+		IngressHost: "existing.example.net",
+	}
+	if err := s.store.Reserve(ctx, existing, "req1"); err != nil {
+		t.Fatalf("reserve existing instance: %v", err)
+	}
+	newSurface := instances.StoredSpec{
+		Name:      "edit-default-host",
+		ID:        "bcdfghjklmnq",
+		Namespace: "hive-bcdfghjklmnq",
+		Mode:      "persistent",
+		AgentType: instances.AgentClaude,
+	}
+	if err := s.store.Reserve(ctx, newSurface, "req2"); err != nil {
+		t.Fatalf("reserve instance to edit: %v", err)
+	}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPut, "/api/settings/domain", strings.NewReader(`{"domain":"new.example.com"}`))
+	req.Header.Set("Content-Type", "application/json")
+	s.mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("set domain status = %d, want 200; body: %s", rec.Code, rec.Body.String())
+	}
+	got, err := s.store.GetByID(ctx, existing.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.IngressHost != "existing.example.net" {
+		t.Fatalf("existing ingress host = %q, want unchanged existing hostname", got.IngressHost)
+	}
+	body := strings.NewReader(`{"capabilities":{"terminal":{"tty":{"external":true}}}}`)
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPut, "/api/instances/"+newSurface.ID, body)
+	req.Header.Set("Content-Type", "application/json")
+	s.mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("edit status = %d, want 202; body: %s", rec.Code, rec.Body.String())
+	}
+	got, err = s.store.GetByID(ctx, newSurface.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.IngressHost != "hive-bcdfghjklmnq-tty.new.example.com" {
+		t.Fatalf("new surface ingress host = %q, want generated hostname using current domain", got.IngressHost)
+	}
+}
+
 func TestCreateInstanceNoGatingInAuthModeNone(t *testing.T) {
 	s := newGatingTestServer(t, instances.UserFieldGatingSettings{})
 	// AuthModeNone — everyone is admin, so no gating.

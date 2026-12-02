@@ -25,23 +25,9 @@ type routeAllowlistEntry struct {
 }
 
 var undocumentedAllowlist = map[string]routeAllowlistEntry{
-	"GET /api/settings/storage-class":                 {"GET /api/settings/storage-class", "settings"},
-	"PUT /api/settings/storage-class":                 {"PUT /api/settings/storage-class", "settings"},
-	"GET /api/settings/domain":                        {"GET /api/settings/domain", "settings"},
-	"PUT /api/settings/domain":                        {"PUT /api/settings/domain", "settings"},
-	"GET /api/settings/routing":                       {"GET /api/settings/routing", "settings"},
-	"PUT /api/settings/routing":                       {"PUT /api/settings/routing", "settings"},
-	"GET /api/settings/capability-namespace-defaults": {"GET /api/settings/capability-namespace-defaults", "settings"},
-	"PUT /api/settings/capability-namespace-defaults": {"PUT /api/settings/capability-namespace-defaults", "settings"},
-	"GET /api/settings/llm-endpoints":                 {"GET /api/settings/llm-endpoints", "settings"},
-	"PUT /api/settings/llm-endpoints":                 {"PUT /api/settings/llm-endpoints", "settings"},
-	"GET /api/settings/litellm-endpoints":             {"GET /api/settings/litellm-endpoints", "settings alias"},
-	"PUT /api/settings/litellm-endpoints":             {"PUT /api/settings/litellm-endpoints", "settings alias"},
-	"GET /api/settings/user-field-gating":             {"GET /api/settings/user-field-gating", "settings"},
-	"PUT /api/settings/user-field-gating":             {"PUT /api/settings/user-field-gating", "settings"},
-	"GET /docs":                                       {"GET /docs", "built-in docs redirect"},
-	"GET /docs/{path...}":                             {"GET /docs/{path...}", "built-in docs assets and pages"},
-	"GET /{path...}":                                  {"GET /{path...}", "static SPA fallback"},
+	"GET /docs":           {"GET /docs", "built-in docs redirect"},
+	"GET /docs/{path...}": {"GET /docs/{path...}", "built-in docs assets and pages"},
+	"GET /{path...}":      {"GET /{path...}", "static SPA fallback"},
 }
 
 func loadOpenAPISpec(t *testing.T) *openapi3.T {
@@ -136,7 +122,7 @@ func TestOpenAPIRouteInventory(t *testing.T) {
 	}
 	// Maximum allowlist entries: the undocumented allowlist should shrink
 	// as routes are documented. Fail if it grows beyond this ceiling.
-	const maxAllowlist = 88
+	const maxAllowlist = 3
 	if len(allowedRoutes) > maxAllowlist {
 		t.Errorf("temporary allowlist entries = %d, must not exceed %d", len(allowedRoutes), maxAllowlist)
 	}
@@ -258,6 +244,13 @@ func TestOpenAPIDocumentedResponsePoliciesMatchHandlers(t *testing.T) {
 		"DELETE /api/auth/keys/{id}":       {"204", "400", "401", "403", "404"},
 		"GET /api/settings/api-key-expiry": {"200", "401", "403"},
 		"PUT /api/settings/api-key-expiry": {"200", "400", "401", "403", "415"},
+		// Settings: storage-class, domain, routing
+		"GET /api/settings/storage-class": {"200", "401", "403", "500"},
+		"PUT /api/settings/storage-class": {"200", "400", "401", "403", "415", "500"},
+		"GET /api/settings/domain":        {"200", "401"},
+		"PUT /api/settings/domain":        {"200", "400", "401", "403", "415", "500"},
+		"GET /api/settings/routing":       {"200", "401", "403", "500"},
+		"PUT /api/settings/routing":       {"200", "400", "401", "403", "415", "500"},
 		// Credentials
 		"GET /api/credentials":             {"200"},
 		"POST /api/credentials":            {"201", "400", "403", "409", "415"},
@@ -303,6 +296,13 @@ func TestOpenAPIDocumentedResponsePoliciesMatchHandlers(t *testing.T) {
 		"POST /api/capabilities/{id}/reset":        {"200", "400", "401", "403", "404", "500"},
 		"PUT /api/capabilities/{id}/skill":         {"200", "400", "401", "403", "404", "415", "500"},
 		"GET /api/capabilities/buildkit/isolation": {"200", "401", "500"},
+		// Settings: capability-namespace-defaults, llm-endpoints, user-field-gating
+		"GET /api/settings/capability-namespace-defaults": {"200", "401", "403", "500"},
+		"PUT /api/settings/capability-namespace-defaults": {"200", "400", "401", "403", "415"},
+		"GET /api/settings/llm-endpoints":                 {"200", "401", "500"},
+		"PUT /api/settings/llm-endpoints":                 {"200", "400", "401", "403", "415"},
+		"GET /api/settings/user-field-gating":             {"200", "401", "500"},
+		"PUT /api/settings/user-field-gating":             {"200", "400", "401", "403", "415", "500"},
 	}
 	for route, statuses := range requirements {
 		method, path, _ := strings.Cut(route, " ")
@@ -357,6 +357,13 @@ func TestOpenAPILifecycleResponseContracts(t *testing.T) {
 		{"post", "/api/auth/keys", "201", "APIKeyWithSecret"},
 		{"get", "/api/settings/api-key-expiry", "200", "APIKeyExpirySettings"},
 		{"put", "/api/settings/api-key-expiry", "200", "APIKeyExpirySettings"},
+		// Settings: storage-class, domain, routing
+		{"get", "/api/settings/storage-class", "200", "StorageClassSettings"},
+		{"put", "/api/settings/storage-class", "200", "StorageClassSettings"},
+		{"get", "/api/settings/domain", "200", "DomainSettings"},
+		{"put", "/api/settings/domain", "200", "DomainSettings"},
+		{"get", "/api/settings/routing", "200", "RoutingSettings"},
+		{"put", "/api/settings/routing", "200", "RoutingSettings"},
 		// Custom skills
 		{"get", "/api/custom-skills", "200", "array:CustomSkillResponse"},
 		{"post", "/api/custom-skills", "201", "CustomSkillResponse"},
@@ -389,6 +396,19 @@ func TestOpenAPILifecycleResponseContracts(t *testing.T) {
 		{"post", "/api/capabilities/{id}/reset", "200", "CapabilityDefinitionResponse"},
 		{"put", "/api/capabilities/{id}/skill", "200", "CapabilityInfo"},
 		{"get", "/api/capabilities/buildkit/isolation", "200", "BuildkitIsolationSettings"},
+		{"get", "/api/settings/storage-class", "200", "StorageClassSettings"},
+		{"put", "/api/settings/storage-class", "200", "StorageClassSettings"},
+		{"get", "/api/settings/domain", "200", "DomainSettings"},
+		{"put", "/api/settings/domain", "200", "DomainSettings"},
+		{"get", "/api/settings/routing", "200", "RoutingSettings"},
+		{"put", "/api/settings/routing", "200", "RoutingSettings"},
+		// Settings: capability-namespace-defaults, llm-endpoints, user-field-gating
+		{"get", "/api/settings/capability-namespace-defaults", "200", "CapabilityNamespaceDefaults"},
+		{"put", "/api/settings/capability-namespace-defaults", "200", "CapabilityNamespaceDefaults"},
+		{"get", "/api/settings/llm-endpoints", "200", "array:LLMEndpoint"},
+		{"put", "/api/settings/llm-endpoints", "200", "array:LLMEndpoint"},
+		{"get", "/api/settings/user-field-gating", "200", "UserFieldGatingSettings"},
+		{"put", "/api/settings/user-field-gating", "200", "UserFieldGatingSettings"},
 	}
 	for _, test := range tests {
 		t.Run(test.method+" "+test.path, func(t *testing.T) {
@@ -708,6 +728,13 @@ func TestOpenAPILifecycleExamplesPresent(t *testing.T) {
 		// Harness runtime image
 		{"get", "/api/settings/harness-runtime-image", "200"},
 		{"put", "/api/settings/harness-runtime-image", "200"},
+		// Settings: capability-namespace-defaults, llm-endpoints, user-field-gating
+		{"get", "/api/settings/capability-namespace-defaults", "200"},
+		{"put", "/api/settings/capability-namespace-defaults", "200"},
+		{"get", "/api/settings/llm-endpoints", "200"},
+		{"put", "/api/settings/llm-endpoints", "200"},
+		{"get", "/api/settings/user-field-gating", "200"},
+		{"put", "/api/settings/user-field-gating", "200"},
 	}
 	for _, test := range tests {
 		t.Run(test.method+" "+test.path, func(t *testing.T) {
@@ -749,6 +776,13 @@ func TestOpenAPICapabilityCatalogExamplesValidateAgainstSchemas(t *testing.T) {
 		{"post", "/api/capabilities/{id}/reset", "200", "CapabilityDefinitionResponse", false},
 		{"put", "/api/capabilities/{id}/skill", "200", "CapabilityInfo", false},
 		{"get", "/api/capabilities/buildkit/isolation", "200", "BuildkitIsolationSettings", false},
+		// Settings: capability-namespace-defaults, llm-endpoints, user-field-gating
+		{"get", "/api/settings/capability-namespace-defaults", "200", "CapabilityNamespaceDefaults", false},
+		{"put", "/api/settings/capability-namespace-defaults", "200", "CapabilityNamespaceDefaults", false},
+		{"get", "/api/settings/llm-endpoints", "200", "LLMEndpoint", true},
+		{"put", "/api/settings/llm-endpoints", "200", "LLMEndpoint", true},
+		{"get", "/api/settings/user-field-gating", "200", "UserFieldGatingSettings", false},
+		{"put", "/api/settings/user-field-gating", "200", "UserFieldGatingSettings", false},
 	}
 	for _, test := range tests {
 		t.Run(test.method+" "+test.path, func(t *testing.T) {
@@ -1392,6 +1426,137 @@ func TestHandleOpenAPIJSONReadOnlyAllowed(t *testing.T) {
 	}
 }
 
+func TestOpenAPIStorageDomainRoutingSemantics(t *testing.T) {
+	doc := loadOpenAPISpec(t)
+
+	checks := []struct {
+		name       string
+		request    string
+		response   string
+		examples   []string
+		reqExample map[string]any
+	}{
+		{
+			name:       "storage class",
+			request:    "SetStorageClassRequest",
+			response:   "StorageClassSettings",
+			examples:   []string{"SetStorageClassRequestOverride", "SetStorageClassRequestReset", "StorageClassSettingsClusterDefault", "StorageClassSettingsOverride"},
+			reqExample: map[string]any{"storageClassName": "fast-ssd"},
+		},
+		{
+			name:       "domain",
+			request:    "SetDomainRequest",
+			response:   "DomainSettings",
+			examples:   []string{"SetDomainRequestExample", "DomainSettingsDefault", "DomainSettingsConfigured"},
+			reqExample: map[string]any{"domain": "agents.example.com", "exposeByDefault": true},
+		},
+		{
+			name:     "routing",
+			request:  "SetRoutingRequest",
+			response: "RoutingSettings",
+			examples: []string{"SetRoutingRequestHTTPRoute", "SetRoutingRequestIngress", "RoutingSettingsDefaultIngress", "RoutingSettingsHTTPRoute"},
+			reqExample: map[string]any{
+				"type":        "httpRoute",
+				"parentRefs":  []any{map[string]any{"name": "main-gateway", "namespace": "gateway-system", "sectionName": "https"}},
+				"labels":      []any{map[string]any{"key": "team", "value": "platform"}},
+				"annotations": []any{},
+			},
+		},
+	}
+	for _, check := range checks {
+		t.Run(check.name, func(t *testing.T) {
+			requestSchema := specSchema(t, doc, check.request)
+			responseSchema := specSchema(t, doc, check.response)
+			if err := requestSchema.VisitJSON(check.reqExample); err != nil {
+				t.Errorf("request example does not match %s: %v", check.request, err)
+			}
+			for _, exampleName := range check.examples {
+				example := doc.Components.Examples[exampleName]
+				if example == nil || example.Value == nil {
+					t.Fatalf("missing example %q", exampleName)
+				}
+				value := example.Value.Value
+				if strings.HasPrefix(exampleName, "Set") {
+					if err := requestSchema.VisitJSON(value); err != nil {
+						t.Errorf("example %s does not match %s: %v", exampleName, check.request, err)
+					}
+				} else if err := responseSchema.VisitJSON(value); err != nil {
+					t.Errorf("example %s does not match %s: %v", exampleName, check.response, err)
+				}
+			}
+		})
+	}
+
+	storageRequest := specSchema(t, doc, "SetStorageClassRequest")
+	if !slices.Contains(storageRequest.Required, "storageClassName") {
+		t.Error("SetStorageClassRequest must require storageClassName")
+	}
+	if !strings.Contains(storageRequest.Description, "accepts an omitted field") {
+		t.Error("storage class request schema must document omitted-field reset semantics")
+	}
+
+	domainRequest := specSchema(t, doc, "SetDomainRequest")
+	if slices.Contains(domainRequest.Required, "domain") {
+		t.Error("SetDomainRequest.domain must be optional because omission clears the saved domain")
+	}
+	if err := domainRequest.VisitJSON(map[string]any{}); err != nil {
+		t.Errorf("SetDomainRequest must accept an omitted domain: %v", err)
+	}
+	if !strings.Contains(domainRequest.Description, "omitting it decodes to") || !strings.Contains(domainRequest.Description, "clears the saved domain") {
+		t.Error("SetDomainRequest must warn that omitting domain clears it")
+	}
+	if slices.Contains(domainRequest.Required, "exposeByDefault") {
+		t.Error("SetDomainRequest.exposeByDefault must be optional to preserve existing value")
+	}
+	if !strings.Contains(domainRequest.Description, "omitted or `null` preserves") {
+		t.Error("SetDomainRequest must document omitted/null preservation semantics")
+	}
+
+	routingRequest := specSchema(t, doc, "SetRoutingRequest")
+	if !slices.Contains(routingRequest.Required, "type") {
+		t.Error("SetRoutingRequest must require type")
+	}
+	if slices.Contains(routingRequest.Required, "parentRefs") {
+		t.Error("SetRoutingRequest.parentRefs is conditional, not always required")
+	}
+
+	for route, want := range map[string]struct {
+		access   string
+		readOnly bool
+	}{
+		"GET /api/settings/storage-class": {"admin", false},
+		"PUT /api/settings/storage-class": {"admin", false},
+		"GET /api/settings/domain":        {"user", true},
+		"PUT /api/settings/domain":        {"admin", false},
+		"GET /api/settings/routing":       {"admin", false},
+		"PUT /api/settings/routing":       {"admin", false},
+	} {
+		method, path, _ := strings.Cut(route, " ")
+		operation := doc.Paths.Value(path).GetOperation(method)
+		if got := operation.Extensions["x-agenthive-access-level"]; got != want.access {
+			t.Errorf("%s access level = %v, want %q", route, got, want.access)
+		}
+		if got := operation.Extensions["x-agenthive-read-only-api-key-allowed"]; got != want.readOnly {
+			t.Errorf("%s read-only API key allowed = %v, want %t", route, got, want.readOnly)
+		}
+	}
+
+	domainDescription := doc.Paths.Value("/api/settings/domain").Put.Description
+	if !strings.Contains(domainDescription, "omission decodes") || !strings.Contains(domainDescription, "clears") {
+		t.Error("domain settings operation must warn that omitting domain clears it")
+	}
+	if !strings.Contains(domainDescription, "enables a newly") || !strings.Contains(domainDescription, "current domain") {
+		t.Error("domain settings operation must document edit-time default-host generation")
+	}
+
+	routingDescription := doc.Paths.Value("/api/settings/routing").Put.Description
+	for _, phrase := range []string{"HTTPRoute mode requires at least one", "DNS-1123", "duplicate", "next update"} {
+		if !strings.Contains(routingDescription, phrase) {
+			t.Errorf("routing description must document %q", phrase)
+		}
+	}
+}
+
 func TestOpenAPIEnvValuesUpdateSemantics(t *testing.T) {
 	doc := loadOpenAPISpec(t)
 
@@ -1492,6 +1657,173 @@ func TestOpenAPICredentialSharingPolicy(t *testing.T) {
 	if strings.Contains(credDesc, "Only unowned credentials can be shared") {
 		t.Error("Credential.shared must not repeat the incorrect 'only unowned' claim")
 	}
+}
+
+// TestOpenAPISettingsSemantics verifies the three newly documented settings
+// routes: capability-namespace-defaults, llm-endpoints, user-field-gating.
+func TestOpenAPISettingsSemantics(t *testing.T) {
+	doc := loadOpenAPISpec(t)
+
+	// --- Capability namespace defaults ---
+	t.Run("capability-namespace-defaults", func(t *testing.T) {
+		// Access levels: both admin, read-only API key denied.
+		for _, method := range []string{"get", "put"} {
+			item := doc.Paths.Value("/api/settings/capability-namespace-defaults")
+			op := item.GetOperation(strings.ToUpper(method))
+			if op == nil {
+				t.Fatalf("missing %s operation", method)
+			}
+			if got := op.Extensions["x-agenthive-access-level"]; got != "admin" {
+				t.Errorf("%s access level = %v, want admin", method, got)
+			}
+			if got := op.Extensions["x-agenthive-read-only-api-key-allowed"]; got != false {
+				t.Errorf("%s read-only API key = %v, want false", method, got)
+			}
+		}
+
+		// Schema: quota fields must be present and typed string.
+		schema := specSchema(t, doc, "CapabilityNamespaceDefaults")
+		for _, field := range []string{"quotaMaxPods", "quotaCpuRequests", "quotaMemoryRequests", "quotaMemoryLimits", "quotaStorageRequests", "quotaMaxPvcs", "defaultRequestCpu", "defaultRequestMemory", "defaultLimitMemory"} {
+			if schema.Properties[field] == nil {
+				t.Errorf("CapabilityNamespaceDefaults missing %q", field)
+			}
+		}
+
+		// Default example must match the known defaults.
+		defaultEx := doc.Components.Examples["CapabilityNamespaceDefaultsDefault"]
+		if defaultEx == nil || defaultEx.Value == nil {
+			t.Fatal("CapabilityNamespaceDefaultsDefault example missing")
+		}
+		def := defaultEx.Value.Value.(map[string]any)
+		if def["quotaMaxPods"] != "10" {
+			t.Errorf("default quotaMaxPods = %v, want 10", def["quotaMaxPods"])
+		}
+		if def["defaultRequestCpu"] != "250m" {
+			t.Errorf("default defaultRequestCpu = %v, want 250m", def["defaultRequestCpu"])
+		}
+
+		// PUT description must mention validation.
+		putOp := doc.Paths.Value("/api/settings/capability-namespace-defaults").Put
+		if !strings.Contains(putOp.Description, "ParseQuantity") {
+			t.Error("PUT description must mention ParseQuantity validation")
+		}
+	})
+
+	// --- LLM endpoints ---
+	t.Run("llm-endpoints", func(t *testing.T) {
+		// GET: user access, read-only API key allowed.
+		getOp := doc.Paths.Value("/api/settings/llm-endpoints").Get
+		if getOp == nil {
+			t.Fatal("missing GET operation")
+		}
+		if got := getOp.Extensions["x-agenthive-access-level"]; got != "user" {
+			t.Errorf("GET access level = %v, want user", got)
+		}
+		if got := getOp.Extensions["x-agenthive-read-only-api-key-allowed"]; got != true {
+			t.Errorf("GET read-only API key = %v, want true", got)
+		}
+
+		// PUT: admin access, read-only API key denied.
+		putOp := doc.Paths.Value("/api/settings/llm-endpoints").Put
+		if got := putOp.Extensions["x-agenthive-access-level"]; got != "admin" {
+			t.Errorf("PUT access level = %v, want admin", got)
+		}
+		if got := putOp.Extensions["x-agenthive-read-only-api-key-allowed"]; got != false {
+			t.Errorf("PUT read-only API key = %v, want false", got)
+		}
+
+		// Schema: LLMEndpoint must require name and baseUrl; models is
+		// optional on PUT (SetLLMEndpoints validates only name and baseUrl).
+		schema := specSchema(t, doc, "LLMEndpoint")
+		if slices.Contains(schema.Required, "models") {
+			t.Error("LLMEndpoint must not require \"models\": the handler accepts an omitted list")
+		}
+		for _, req := range []string{"name", "baseUrl"} {
+			found := false
+			for _, r := range schema.Required {
+				if r == req {
+					found = true
+					break
+				}
+			}
+			if !found {
+				t.Errorf("LLMEndpoint must require %q", req)
+			}
+		}
+
+		// GET description must mention legacy alias.
+		if !strings.Contains(getOp.Description, "litellm-endpoints") {
+			t.Error("GET description must mention litellm-endpoints legacy alias")
+		}
+
+		// Empty example must be an empty array.
+		emptyEx := doc.Components.Examples["LLMEndpointsEmpty"]
+		if emptyEx == nil || emptyEx.Value == nil {
+			t.Fatal("LLMEndpointsEmpty example missing")
+		}
+		arr, ok := emptyEx.Value.Value.([]any)
+		if !ok || len(arr) != 0 {
+			t.Errorf("LLMEndpointsEmpty must be an empty array, got %#v", emptyEx.Value.Value)
+		}
+
+		// PUT description must mention duplicate name rejection.
+		if !strings.Contains(strings.ToLower(putOp.Description), "duplicate") {
+			t.Error("PUT description must mention duplicate name rejection")
+		}
+	})
+
+	// --- User field gating ---
+	t.Run("user-field-gating", func(t *testing.T) {
+		// GET: user access, read-only API key allowed.
+		getOp := doc.Paths.Value("/api/settings/user-field-gating").Get
+		if getOp == nil {
+			t.Fatal("missing GET operation")
+		}
+		if got := getOp.Extensions["x-agenthive-access-level"]; got != "user" {
+			t.Errorf("GET access level = %v, want user", got)
+		}
+		if got := getOp.Extensions["x-agenthive-read-only-api-key-allowed"]; got != true {
+			t.Errorf("GET read-only API key = %v, want true", got)
+		}
+
+		// PUT: admin access, read-only API key denied.
+		putOp := doc.Paths.Value("/api/settings/user-field-gating").Put
+		if got := putOp.Extensions["x-agenthive-access-level"]; got != "admin" {
+			t.Errorf("PUT access level = %v, want admin", got)
+		}
+		if got := putOp.Extensions["x-agenthive-read-only-api-key-allowed"]; got != false {
+			t.Errorf("PUT read-only API key = %v, want false", got)
+		}
+
+		// Schema: all five fields must be present.
+		schema := specSchema(t, doc, "UserFieldGatingSettings")
+		for _, field := range []string{"allowHostnameOverrides", "allowBuildkit", "allowK8sSandbox", "allowedRuntimeClasses", "defaultRuntimeClass"} {
+			if schema.Properties[field] == nil {
+				t.Errorf("UserFieldGatingSettings missing %q", field)
+			}
+		}
+
+		// Default example must have all booleans false.
+		defaultEx := doc.Components.Examples["UserFieldGatingDefaults"]
+		if defaultEx == nil || defaultEx.Value == nil {
+			t.Fatal("UserFieldGatingDefaults example missing")
+		}
+		def := defaultEx.Value.Value.(map[string]any)
+		if def["allowHostnameOverrides"] != false {
+			t.Errorf("default allowHostnameOverrides = %v, want false", def["allowHostnameOverrides"])
+		}
+		if def["allowBuildkit"] != false {
+			t.Errorf("default allowBuildkit = %v, want false", def["allowBuildkit"])
+		}
+
+		// GET description must mention FieldGatedError and 403.
+		if !strings.Contains(getOp.Description, "403") {
+			t.Error("GET description must mention 403 for gated fields")
+		}
+		if !strings.Contains(getOp.Description, "FieldGatedError") {
+			t.Error("GET description must mention FieldGatedError")
+		}
+	})
 }
 
 func TestOpenAPISessionAuthSchemas(t *testing.T) {

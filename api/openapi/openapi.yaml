@@ -4005,6 +4005,630 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
+  /api/settings/storage-class:
+    get:
+      operationId: getStorageClassSettings
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Get storage class settings
+      description: >
+        Returns the cluster's available StorageClasses (for the create/edit
+        form dropdown) and the currently saved fleet-wide override.
+        `storageClassName` is `""` when the cluster's own default StorageClass
+        should be used. Only takes effect for instances created from now on;
+        existing instances keep the StorageClass they were created with
+        because it ends up on an immutable StatefulSet field. Admin-only;
+        read-only API keys are denied.
+      tags:
+        - Settings
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "200":
+          description: Storage class settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StorageClassSettings"
+              examples:
+                clusterDefault:
+                  $ref: "#/components/examples/StorageClassSettingsClusterDefault"
+                overrideSet:
+                  $ref: "#/components/examples/StorageClassSettingsOverride"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+    put:
+      operationId: setStorageClassSettings
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Set storage class override
+      description: >
+        Saves the fleet-wide StorageClass override. The handler stores any
+        string without validating it against the available cluster classes;
+        Kubernetes may reject an unavailable class when an instance is created.
+        `""` resets to the cluster's default. If the field is omitted, its
+        zero value `""` also resets to the default. Only new instances are
+        affected; existing instances are unchanged. Returns the updated
+        settings on success. Admin-only.
+      tags:
+        - Settings
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetStorageClassRequest"
+            examples:
+              setOverride:
+                $ref: "#/components/examples/SetStorageClassRequestOverride"
+              resetToDefault:
+                $ref: "#/components/examples/SetStorageClassRequestReset"
+      responses:
+        "200":
+          description: Updated storage class settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StorageClassSettings"
+              examples:
+                overrideSet:
+                  $ref: "#/components/examples/StorageClassSettingsOverride"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/settings/domain:
+    get:
+      operationId: getDomainSettings
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: true
+      summary: Get domain settings
+      description: >
+        Returns the fleet-wide default domain and the `exposeByDefault`
+        flag. `domain` is `""` when no hostname suggestion is made.
+        `exposeByDefault` is `false` by default. When `exposeByDefault`
+        is `true`, instances created without an explicit `ingressHost`
+        will auto-generate a hostname using the pattern
+        `hive-<id>-<suffix>.<domain>`. Changing these settings does not
+        rewrite hostnames already assigned to existing instances. However,
+        when an edit enables a newly exposed surface and `exposeByDefault`
+        is true, that surface can receive a generated hostname using the
+        current domain. Any authenticated user can read; read-only API keys
+        are allowed.
+      tags:
+        - Settings
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "200":
+          description: Domain settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DomainSettings"
+              examples:
+                noDomain:
+                  $ref: "#/components/examples/DomainSettingsDefault"
+                domainConfigured:
+                  $ref: "#/components/examples/DomainSettingsConfigured"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+    put:
+      operationId: setDomainSettings
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Set domain settings
+      description: >
+        Updates the fleet-wide default domain and `exposeByDefault`.
+        `domain` is optional, but omission decodes to `""` and clears the
+        saved domain; include it to preserve or replace the current domain,
+        or send `""` to clear it explicitly. `exposeByDefault` is a pointer
+        field: omitted or `null` preserves the existing value, while
+        `true` or `false` replaces it. When `exposeByDefault` is `true`
+        (legacy), new instances get default hostnames
+        (`hive-<id>-<suffix>.<domain>`). When `false` (default), only
+        instances with `defaultHosts` on the create request get generated
+        hostnames. Changing these settings does not rewrite hostnames already
+        assigned to existing instances. However, when an edit enables a newly
+        exposed surface and `exposeByDefault` is true, that surface can
+        receive a generated hostname using the current domain. Admin-only;
+        read-only API keys are denied.
+      tags:
+        - Settings
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetDomainRequest"
+            examples:
+              setDomain:
+                $ref: "#/components/examples/SetDomainRequestExample"
+      responses:
+        "200":
+          description: Updated domain settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DomainSettings"
+              examples:
+                domainConfigured:
+                  $ref: "#/components/examples/DomainSettingsConfigured"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/settings/routing:
+    get:
+      operationId: getRoutingSettings
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Get routing settings
+      description: >
+        Returns the fleet-wide routing configuration: the Ingress-vs-HTTPRoute
+        choice, parent gateway references (HTTPRoute mode), ingress class name
+        (Ingress mode), and optional labels and annotations applied to every
+        route resource. `isDefault` is `true` when nothing has been saved yet
+        and the response is the ProvisionerConfig's built-in defaults.
+        Existing instances pick up changes on their next update, not
+        immediately. Admin-only; read-only API keys are denied.
+      tags:
+        - Settings
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "200":
+          description: Routing settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoutingSettings"
+              examples:
+                defaultIngress:
+                  $ref: "#/components/examples/RoutingSettingsDefaultIngress"
+                httpRouteConfigured:
+                  $ref: "#/components/examples/RoutingSettingsHTTPRoute"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+    put:
+      operationId: setRoutingSettings
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Set routing settings
+      description: >
+        Validates and saves the fleet-wide routing configuration.
+        `type` must be `"httpRoute"` or `"ingress"`. HTTPRoute mode
+        requires at least one `parentRef` with a valid Gateway name
+        (DNS-1123 subdomain). Ingress mode accepts an optional
+        `ingressClassName` (DNS-1123 subdomain; empty keeps the chart
+        default `"nginx"`). Labels and annotations are validated against
+        Kubernetes naming rules: keys must be qualified names, label
+        values must be valid label values, and duplicate keys are
+        rejected. Fully-blank rows (both key and value empty) are
+        silently skipped. Validation errors return `400`. The request
+        replaces the whole saved object: an omitted `parentRefs`,
+        `ingressClassName`, `labels` or `annotations` is saved empty, so
+        send the full object from `GET` with your changes. Existing
+        instances switch over on their next update. Admin-only.
+      tags:
+        - Settings
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetRoutingRequest"
+            examples:
+              httpRoute:
+                $ref: "#/components/examples/SetRoutingRequestHTTPRoute"
+              ingress:
+                $ref: "#/components/examples/SetRoutingRequestIngress"
+      responses:
+        "200":
+          description: Updated routing settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoutingSettings"
+              examples:
+                httpRouteConfigured:
+                  $ref: "#/components/examples/RoutingSettingsHTTPRoute"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/settings/capability-namespace-defaults:
+    get:
+      operationId: getCapabilityNamespaceDefaults
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Get capability namespace defaults
+      description: >
+        Returns the fleet-wide default ResourceQuota and LimitRange values
+        applied to every extension capability namespace (k8s-sandbox uses
+        K8sSandboxSettings instead). When nothing has been saved, the
+        response is the built-in defaults: quotaMaxPods "10", quotaCpuRequests
+        "4", quotaMemoryRequests "8Gi", quotaMemoryLimits "16Gi",
+        quotaStorageRequests "50Gi", quotaMaxPvcs "10", defaultRequestCpu
+        "250m", defaultRequestMemory "512Mi", defaultLimitMemory "2Gi".
+        Admin-only; read-only API keys are denied.
+      tags:
+        - Settings
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "200":
+          description: Capability namespace defaults.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CapabilityNamespaceDefaults"
+              examples:
+                defaults:
+                  $ref: "#/components/examples/CapabilityNamespaceDefaultsDefault"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+    put:
+      operationId: setCapabilityNamespaceDefaults
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Set capability namespace defaults
+      description: >
+        Validates and saves the fleet-wide default quota and LimitRange for
+        extension capability namespaces. Every non-empty field is validated
+        with `resource.ParseQuantity` — quota pods and PVCs must be positive
+        integers, other values must be valid Kubernetes quantities (e.g.
+        "250m", "512Mi", "16Gi"). The request replaces all nine values: an
+        omitted or empty field is saved empty and then reads back as its
+        built-in default, not as its current value. Send the full object
+        from `GET` with your changes. Returns the updated settings on success. Validation
+        errors return `400` with the offending field name. Admin-only.
+      tags:
+        - Settings
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CapabilityNamespaceDefaults"
+            examples:
+              customQuota:
+                $ref: "#/components/examples/CapabilityNamespaceDefaultsCustom"
+      responses:
+        "200":
+          description: Updated capability namespace defaults.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CapabilityNamespaceDefaults"
+              examples:
+                customQuota:
+                  $ref: "#/components/examples/CapabilityNamespaceDefaultsCustom"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+
+  /api/settings/llm-endpoints:
+    get:
+      operationId: getLLMEndpoints
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: true
+      summary: Get LLM endpoints
+      description: >
+        Returns the configured list of LLM gateway endpoints (LiteLLM, or any
+        OpenAI-/Anthropic-API-compatible proxy). Each endpoint has a `name`
+        (UI label), `baseUrl`, and `models` list. The list is returned in the
+        order the admin saved it. Returns an empty array when no endpoints are
+        configured. Any authenticated user can read; read-only API keys are
+        allowed. Also available at the legacy alias
+        `GET /api/settings/litellm-endpoints`.
+      tags:
+        - Settings
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "200":
+          description: LLM endpoints list.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/LLMEndpoint"
+              examples:
+                emptyList:
+                  $ref: "#/components/examples/LLMEndpointsEmpty"
+                configuredEndpoints:
+                  $ref: "#/components/examples/LLMEndpointsConfigured"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+    put:
+      operationId: setLLMEndpoints
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Set LLM endpoints
+      description: >
+        Replaces the entire configured list of LLM gateway endpoints in one
+        call. Each entry requires a non-empty `name` and `baseUrl`. Duplicate
+        names are rejected with `400`. The `models` field is optional (empty
+        array is valid). Returns the saved list on success. Admin-only. Also
+        available at the legacy alias `PUT /api/settings/litellm-endpoints`.
+      tags:
+        - Settings
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: "#/components/schemas/LLMEndpoint"
+            examples:
+              setEndpoints:
+                $ref: "#/components/examples/LLMEndpointsRequest"
+      responses:
+        "200":
+          description: Saved LLM endpoints list.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/LLMEndpoint"
+              examples:
+                configuredEndpoints:
+                  $ref: "#/components/examples/LLMEndpointsConfigured"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+
+
+  /api/settings/litellm-endpoints:
+    get:
+      operationId: getLiteLLMEndpointsLegacyAlias
+      deprecated: true
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: true
+      summary: Get LLM endpoints (legacy alias)
+      description: >
+        Deprecated legacy alias of the same operation on `/api/settings/llm-endpoints`, kept for older clients; it calls the same handler with the same access rules. Use `/api/settings/llm-endpoints` in new code.
+        Returns the configured list of LLM gateway endpoints (LiteLLM, or any
+        OpenAI-/Anthropic-API-compatible proxy). Each endpoint has a `name`
+        (UI label), `baseUrl`, and `models` list. The list is returned in the
+        order the admin saved it. Returns an empty array when no endpoints are
+        configured. Any authenticated user can read; read-only API keys are
+        allowed.
+      tags:
+        - Settings
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "200":
+          description: LLM endpoints list.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/LLMEndpoint"
+              examples:
+                emptyList:
+                  $ref: "#/components/examples/LLMEndpointsEmpty"
+                configuredEndpoints:
+                  $ref: "#/components/examples/LLMEndpointsConfigured"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+    put:
+      operationId: setLiteLLMEndpointsLegacyAlias
+      deprecated: true
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Set LLM endpoints (legacy alias)
+      description: >
+        Deprecated legacy alias of the same operation on `/api/settings/llm-endpoints`, kept for older clients; it calls the same handler with the same access rules. Use `/api/settings/llm-endpoints` in new code.
+        Replaces the entire configured list of LLM gateway endpoints in one
+        call. Each entry requires a non-empty `name` and `baseUrl`. Duplicate
+        names are rejected with `400`. The `models` field is optional (empty
+        array is valid). Returns the saved list on success. Admin-only.
+      tags:
+        - Settings
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: "#/components/schemas/LLMEndpoint"
+            examples:
+              setEndpoints:
+                $ref: "#/components/examples/LLMEndpointsRequest"
+      responses:
+        "200":
+          description: Saved LLM endpoints list.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/LLMEndpoint"
+              examples:
+                configuredEndpoints:
+                  $ref: "#/components/examples/LLMEndpointsConfigured"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+  /api/settings/user-field-gating:
+    get:
+      operationId: getUserFieldGatingSettings
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: true
+      summary: Get user field gating settings
+      description: >
+        Returns the fleet-wide user-field-gating configuration that controls
+        which instance fields non-admin users may set. All booleans default to
+        `false` (non-admins cannot set the corresponding field); array fields
+        default to empty; string fields default to `""`. The gating settings
+        affect `POST /api/instances` and `PUT /api/instances/{id}` — a non-admin
+        who sets a gated field without permission gets `403` with a
+        `FieldGatedError` naming the refused fields. Any authenticated user can
+        read; read-only API keys are allowed.
+      tags:
+        - Settings
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "200":
+          description: User field gating settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserFieldGatingSettings"
+              examples:
+                allGated:
+                  $ref: "#/components/examples/UserFieldGatingDefaults"
+                someAllowed:
+                  $ref: "#/components/examples/UserFieldGatingSomeAllowed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+    put:
+      operationId: setUserFieldGatingSettings
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Set user field gating settings
+      description: >
+        Saves the fleet-wide user-field-gating configuration. Replaces all
+        fields in one call: an omitted field is saved as its zero value
+        (`false`, an empty list, `""`), so a partial body can revoke a
+        permission that is currently granted or clear `defaultRuntimeClass`.
+        Send the full object from `GET` with your changes. `allowHostnameOverrides`, `allowBuildkit`, and
+        `allowK8sSandbox` are booleans controlling whether non-admin users
+        may set the corresponding instance fields. `allowedRuntimeClasses` is
+        a list of RuntimeClass names non-admins may select (empty means none).
+        `defaultRuntimeClass` is the RuntimeClass used when a non-admin omits
+        the field. Returns the updated settings on success. Admin-only;
+        read-only API keys are denied.
+      tags:
+        - Settings
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserFieldGatingSettings"
+            examples:
+              allowHostnameOverrides:
+                $ref: "#/components/examples/UserFieldGatingSomeAllowed"
+      responses:
+        "200":
+          description: Updated user field gating settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserFieldGatingSettings"
+              examples:
+                someAllowed:
+                  $ref: "#/components/examples/UserFieldGatingSomeAllowed"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
 components:
   parameters:
     CapabilityID:
@@ -7076,6 +7700,354 @@ components:
             hardcoded fallback (2Gi).
       required: [agentType]
 
+    StorageClassOption:
+      type: object
+      description: >
+        One available StorageClass from the cluster, returned in the
+        `storageClasses` array of `StorageClassSettings`.
+      properties:
+        name:
+          type: string
+          description: StorageClass name.
+        isDefault:
+          type: boolean
+          description: >
+            `true` when this is the cluster's default StorageClass
+            (has `storageclass.kubernetes.io/is-default-class: "true"`).
+      required:
+        - name
+        - isDefault
+
+    StorageClassSettings:
+      type: object
+      description: >
+        Combined response for storage class settings. Includes the cluster's
+        available StorageClasses and the fleet-wide override.
+      properties:
+        storageClasses:
+          type: array
+          items:
+            $ref: "#/components/schemas/StorageClassOption"
+          description: >
+            Available StorageClasses from the cluster, sorted by name.
+        storageClassName:
+          type: string
+          description: >
+            Saved fleet-wide override. `""` means use the cluster's
+            default StorageClass.
+      required:
+        - storageClasses
+        - storageClassName
+
+    SetStorageClassRequest:
+      type: object
+      description: >
+        Request body for setting the fleet-wide StorageClass override.
+        `storageClassName` is the desired StorageClass name; `""` resets
+        to the cluster's default. The handler accepts an omitted field as
+        `""`, which also resets to the cluster default.
+      additionalProperties: false
+      properties:
+        storageClassName:
+          type: string
+          description: >
+            StorageClass name for new instances. `""` means use the
+            cluster's default StorageClass.
+      required:
+        - storageClassName
+
+    DomainSettings:
+      type: object
+      description: >
+        Fleet-wide default domain and `exposeByDefault` flag. `domain`
+        is `""` when no hostname suggestion is made.
+      properties:
+        domain:
+          type: string
+          description: >
+            Default domain for generated hostnames. `""` means no
+            suggestion is made.
+        exposeByDefault:
+          type: boolean
+          description: >
+            When `true`, instances created without an explicit
+            `ingressHost` will auto-generate a hostname. Default `false`.
+      required:
+        - domain
+        - exposeByDefault
+
+    SetDomainRequest:
+      type: object
+      description: >
+        Request body for setting domain settings. `domain` is not required;
+        omitting it decodes to `""` and clears the saved domain. Include
+        `domain` to preserve or replace the saved value, or send `""` to
+        clear it explicitly. `exposeByDefault` is a pointer field: omitted
+        or `null` preserves the existing value, while `true` or `false`
+        replaces it. When `exposeByDefault` is `true` (legacy), new
+        instances get default hostnames (`hive-<id>-<suffix>.<domain>`).
+        When `false` (default), only instances with `defaultHosts` on the
+        create request get generated hostnames.
+      additionalProperties: false
+      properties:
+        domain:
+          type: string
+          description: >
+            Default domain for generated hostnames. `""` means no
+            suggestion is made; omission also clears the saved domain.
+        exposeByDefault:
+          type: [boolean, 'null']
+          description: >
+            When present, replaces the current value. Omit to keep
+            the existing setting.
+      required: []
+
+    GatewayParentRef:
+      type: object
+      description: >
+        Reference to a Kubernetes Gateway for HTTPRoute routing mode.
+        `name` is required; `namespace` and `sectionName` are optional.
+      properties:
+        name:
+          type: string
+          description: >
+            Required. Gateway name (DNS-1123 subdomain).
+        namespace:
+          type: string
+          description: >
+            Optional. Gateway namespace (DNS-1123 label). Defaults
+            to the AgentHive namespace when omitted.
+        sectionName:
+          type: string
+          description: >
+            Optional. Listener sectionName (DNS-1123 subdomain).
+      required:
+        - name
+
+    RouteMetadataEntry:
+      type: object
+      description: >
+        One key/value pair of labels or annotations applied to every
+        route resource (HTTPRoute or Ingress).
+      properties:
+        key:
+          type: string
+          description: >
+            Metadata key. For labels, must be a valid Kubernetes
+            qualified name. For annotations, same constraint.
+        value:
+          type: string
+          description: >
+            Metadata value. For labels, must be a valid Kubernetes
+            label value (max 63 characters). Annotations have no
+            length restriction.
+      required:
+        - key
+        - value
+
+    RoutingSettings:
+      type: object
+      description: >
+        Fleet-wide routing configuration. Controls whether instances use
+        Ingress or HTTPRoute resources for external URLs, plus optional
+        labels and annotations applied to every route.
+      properties:
+        type:
+          type: string
+          enum: [httpRoute, ingress]
+          description: >
+            Route type. `"httpRoute"` uses Gateway API HTTPRoutes.
+            `"ingress"` uses standard Ingress resources.
+        parentRefs:
+          type: array
+          items:
+            $ref: "#/components/schemas/GatewayParentRef"
+          description: >
+            HTTPRoute mode only. At least one required. References to
+            Gateway objects that will accept the routes.
+        ingressClassName:
+          type: string
+          description: >
+            Ingress mode only. IngressClass name. Empty keeps the
+            chart's own default (`"nginx"`).
+        labels:
+          type: array
+          items:
+            $ref: "#/components/schemas/RouteMetadataEntry"
+          description: >
+            Labels applied to every HTTPRoute/Ingress AgentHive renders.
+        annotations:
+          type: array
+          items:
+            $ref: "#/components/schemas/RouteMetadataEntry"
+          description: >
+            Annotations applied to every HTTPRoute/Ingress. For Ingress
+            mode, these merge with the chart's own per-route default
+            annotations (cert-manager, nginx timeouts).
+        isDefault:
+          type: boolean
+          description: >
+            Response-only. `true` when nothing has been saved yet and
+            these are ProvisionerConfig's built-in defaults.
+      required:
+        - type
+
+    SetRoutingRequest:
+      type: object
+      description: >
+        Request body for setting routing configuration. `type` is
+        required and must be `"httpRoute"` or `"ingress"`. HTTPRoute
+        mode requires at least one `parentRef` with a valid Gateway
+        name (DNS-1123 subdomain). Ingress mode accepts an optional
+        `ingressClassName` (DNS-1123 subdomain; empty keeps the chart
+        default `"nginx"`). Labels and annotations are validated:
+        keys must be Kubernetes qualified names, label values must be
+        valid Kubernetes label values (max 63 characters), and duplicate
+        keys are rejected. Fully-blank rows (both key and value empty)
+        are silently skipped. The handler ignores mode-inapplicable
+        fields (parentRefs for Ingress, ingressClassName for HTTPRoute)
+        and always replaces labels and annotations; omit or send `[]`
+        to clear them. `isDefault` is response-only and ignored on input.
+      additionalProperties: false
+      properties:
+        type:
+          type: string
+          enum: [httpRoute, ingress]
+          description: >
+            Required. Route type.
+        parentRefs:
+          type: array
+          items:
+            $ref: "#/components/schemas/GatewayParentRef"
+          description: >
+            HTTPRoute mode only. At least one required.
+        ingressClassName:
+          type: string
+          description: >
+            Ingress mode only. DNS-1123 subdomain or empty.
+        labels:
+          type: array
+          items:
+            $ref: "#/components/schemas/RouteMetadataEntry"
+          description: >
+            Labels for every route resource.
+        annotations:
+          type: array
+          items:
+            $ref: "#/components/schemas/RouteMetadataEntry"
+          description: >
+            Annotations for every route resource.
+      required:
+        - type
+
+    CapabilityNamespaceDefaults:
+      type: object
+      description: >
+        Fleet-wide default ResourceQuota and LimitRange values applied to
+        every extension capability namespace. All fields are Kubernetes
+        quantity strings. `GET` always returns all nine fields, with built-in
+        defaults filled in. On `PUT`, an omitted or empty field resets to its
+        built-in default (it does not keep the current value).
+      properties:
+        quotaMaxPods:
+          type: string
+          description: >
+            Maximum number of pods in the namespace. Must be a positive
+            integer. Default "10".
+        quotaCpuRequests:
+          type: string
+          description: Total CPU requests allowed. Default "4".
+        quotaMemoryRequests:
+          type: string
+          description: Total memory requests allowed. Default "8Gi".
+        quotaMemoryLimits:
+          type: string
+          description: Total memory limits allowed. Default "16Gi".
+        quotaStorageRequests:
+          type: string
+          description: Total storage requests allowed. Default "50Gi".
+        quotaMaxPvcs:
+          type: string
+          description: >
+            Maximum number of PVCs in the namespace. Must be a positive
+            integer. Default "10".
+        defaultRequestCpu:
+          type: string
+          description: LimitRange default CPU request. Default "250m".
+        defaultRequestMemory:
+          type: string
+          description: LimitRange default memory request. Default "512Mi".
+        defaultLimitMemory:
+          type: string
+          description: LimitRange default memory limit. Default "2Gi".
+
+    LLMEndpoint:
+      type: object
+      description: >
+        One platform-level LLM gateway (LiteLLM, or any OpenAI-/Anthropic-API-compatible
+        proxy) pre-configured by the admin. `name` is a UI label (not a K8s
+        object name). Selecting one in the create/edit form auto-fills the
+        instance's `llmBaseUrl` and `llmModels` fields.
+      properties:
+        name:
+          type: string
+          description: >
+            Required. UI label for the endpoint selector. Must be unique
+            across all configured endpoints.
+        baseUrl:
+          type: string
+          description: >
+            Required. Base URL of the LLM gateway (e.g.
+            `https://litellm.example.com`).
+        models:
+          type: array
+          items:
+            type: string
+          description: >
+            List of model names available through this gateway. Optional
+            on `PUT`; an omitted list is saved and returned as `null`.
+      required:
+        - name
+        - baseUrl
+
+    UserFieldGatingSettings:
+      type: object
+      description: >
+        Controls which instance fields non-admin users may set (issue #228).
+        Defaults are all `false`/empty, meaning non-admins can only use
+        defaults and de-escalate existing gated fields. `GET` always returns
+        all five fields. `PUT` replaces all five: an omitted field is saved as
+        its zero value (`false`, an empty list, `""`), which can revoke a
+        permission or clear the default RuntimeClass.
+      properties:
+        allowHostnameOverrides:
+          type: boolean
+          description: >
+            When `true`, non-admin users may set `ingressHost` and related
+            hostname fields on create and update. Default `false`.
+        allowBuildkit:
+          type: boolean
+          description: >
+            When `true`, non-admin users may set BuildKit-related fields
+            on create and update. Default `false`.
+        allowK8sSandbox:
+          type: boolean
+          description: >
+            When `true`, non-admin users may set k8s-sandbox mode on create
+            and update. Default `false`.
+        allowedRuntimeClasses:
+          type: array
+          items:
+            type: string
+          description: >
+            List of RuntimeClass names non-admin users may select. Empty
+            means none are allowed.
+        defaultRuntimeClass:
+          type: string
+          description: >
+            RuntimeClass used when a non-admin omits the field. Empty means
+            cluster default.
+
   responses:
     BadRequest:
       description: Malformed JSON, unknown request field, or validation error.
@@ -7893,3 +8865,166 @@ components:
       value:
         repository: ""
         tag: ""
+
+    StorageClassSettingsClusterDefault:
+      summary: No override; using cluster default StorageClass
+      value:
+        storageClasses:
+          - name: fast-ssd
+            isDefault: false
+          - name: standard
+            isDefault: true
+        storageClassName: ""
+
+    StorageClassSettingsOverride:
+      summary: Fleet-wide override to fast-ssd
+      value:
+        storageClasses:
+          - name: fast-ssd
+            isDefault: false
+          - name: standard
+            isDefault: true
+        storageClassName: fast-ssd
+
+    SetStorageClassRequestOverride:
+      summary: Set StorageClass to fast-ssd
+      value:
+        storageClassName: fast-ssd
+
+    SetStorageClassRequestReset:
+      summary: Reset to cluster default
+      value:
+        storageClassName: ""
+
+    DomainSettingsDefault:
+      summary: No domain configured
+      value:
+        domain: ""
+        exposeByDefault: false
+
+    DomainSettingsConfigured:
+      summary: Domain with exposeByDefault enabled
+      value:
+        domain: agents.example.com
+        exposeByDefault: true
+
+    SetDomainRequestExample:
+      summary: Set domain and enable exposeByDefault
+      value:
+        domain: agents.example.com
+        exposeByDefault: true
+
+    RoutingSettingsDefaultIngress:
+      summary: Default Ingress mode (nothing saved yet)
+      value:
+        type: ingress
+        parentRefs: []
+        ingressClassName: ""
+        labels: []
+        annotations: []
+        isDefault: true
+
+    RoutingSettingsHTTPRoute:
+      summary: HTTPRoute mode with custom gateway and labels
+      value:
+        type: httpRoute
+        parentRefs:
+          - name: main-gateway
+            namespace: gateway-system
+            sectionName: https
+        ingressClassName: ""
+        labels:
+          - key: team
+            value: platform
+        annotations: []
+        isDefault: false
+
+    SetRoutingRequestHTTPRoute:
+      summary: Switch to HTTPRoute with gateway reference
+      value:
+        type: httpRoute
+        parentRefs:
+          - name: main-gateway
+            namespace: gateway-system
+            sectionName: https
+        labels:
+          - key: team
+            value: platform
+        annotations: []
+
+    SetRoutingRequestIngress:
+      summary: Switch to Ingress with custom class
+      value:
+        type: ingress
+        ingressClassName: nginx
+        labels:
+          - key: app.kubernetes.io/managed-by
+            value: agenthive
+        annotations:
+          - key: nginx.ingress.kubernetes.io/proxy-read-timeout
+            value: "3600"
+
+    CapabilityNamespaceDefaultsDefault:
+      summary: Built-in defaults
+      value:
+        quotaMaxPods: "10"
+        quotaCpuRequests: "4"
+        quotaMemoryRequests: 8Gi
+        quotaMemoryLimits: 16Gi
+        quotaStorageRequests: 50Gi
+        quotaMaxPvcs: "10"
+        defaultRequestCpu: 250m
+        defaultRequestMemory: 512Mi
+        defaultLimitMemory: 2Gi
+
+    CapabilityNamespaceDefaultsCustom:
+      summary: Custom quota and limits
+      value:
+        quotaMaxPods: "20"
+        quotaCpuRequests: "8"
+        quotaMemoryRequests: 16Gi
+        quotaMemoryLimits: 32Gi
+        quotaStorageRequests: 100Gi
+        quotaMaxPvcs: "20"
+        defaultRequestCpu: 500m
+        defaultRequestMemory: 1Gi
+        defaultLimitMemory: 4Gi
+
+    LLMEndpointsEmpty:
+      summary: No endpoints configured
+      value: []
+
+    LLMEndpointsConfigured:
+      summary: Two LLM endpoints configured
+      value:
+        - name: LiteLLM
+          baseUrl: https://litellm.example.test
+          models: [gpt-4o, claude-sonnet-4-20250514]
+        - name: OpenAI
+          baseUrl: https://api.openai.example.test
+          models: [gpt-4o, o3-mini]
+
+    LLMEndpointsRequest:
+      summary: Replace endpoints list
+      value:
+        - name: LiteLLM
+          baseUrl: https://litellm.example.test
+          models: [gpt-4o, claude-sonnet-4-20250514]
+
+    UserFieldGatingDefaults:
+      summary: All fields gated (default)
+      value:
+        allowHostnameOverrides: false
+        allowBuildkit: false
+        allowK8sSandbox: false
+        allowedRuntimeClasses: []
+        defaultRuntimeClass: ""
+
+    UserFieldGatingSomeAllowed:
+      summary: Some fields allowed for non-admins
+      value:
+        allowHostnameOverrides: true
+        allowBuildkit: false
+        allowK8sSandbox: false
+        allowedRuntimeClasses: [gvisor]
+        defaultRuntimeClass: gvisor
