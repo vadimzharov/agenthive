@@ -15,8 +15,8 @@
     #scalar-loading.error { color: #c00; }
     /* Scalar 1.86 still renders its developer-tools header on localhost
      * hostnames (e.g. a kubectl port-forward) despite
-     * showDeveloperTools: 'never'. */
-    #api-reference header[aria-label="Developer Tools"] { display: none !important; }
+     * showDeveloperTools: 'never'. Scalar mounts outside #api-reference. */
+    header[aria-label="Developer Tools"] { display: none !important; }
   </style>
 </head>
 <body>
@@ -60,15 +60,14 @@
       /* Scalar 1.86 has no configuration switches for every share/deploy
        * action. Remove those controls, including operation-level AI actions,
        * as soon as they render; also make outbound links inert. */
-      var viewer = document.getElementById('api-reference');
       function removeExternalActions() {
-        viewer.querySelectorAll('button, a, [role="button"]').forEach(function (control) {
+        document.body.querySelectorAll('button, a, [role="button"]').forEach(function (control) {
           var label = [control.textContent, control.getAttribute('aria-label'),
             control.getAttribute('title')].filter(Boolean).join(' ').toLowerCase();
           if (/\b(share|deploy|ask ai)\b/.test(label)) control.remove();
         });
       }
-      viewer.addEventListener('click', function (event) {
+      document.addEventListener('click', function (event) {
         var link = event.target.closest('a[href]');
         if (link && new URL(link.href, location.href).origin !== location.origin) {
           event.preventDefault();
@@ -79,7 +78,8 @@
         removeExternalActions();
         if (document.querySelector('.scalar-app')) loading.style.display = 'none';
       });
-      observer.observe(viewer, { childList: true, subtree: true });
+      /* Scalar mounts its app next to #api-reference, not inside it. */
+      observer.observe(document.body, { childList: true, subtree: true });
       removeExternalActions();
     })();
   </script>
