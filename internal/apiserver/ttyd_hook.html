@@ -109,7 +109,7 @@
         var y = event.data.edge === "top" ? rect.top + cellHeight / 2 : event.data.edge === "bottom" ? rect.bottom - cellHeight / 2 : Math.max(rect.top + cellHeight / 2, Math.min(rect.bottom - cellHeight / 2, lastPointer.y));
         var target = document;
         target.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, cancelable: true, view: window, button: 0, buttons: 0, clientX: lastPointer.x, clientY: y }));
-        if (typeof event.data.sgr === "string" && typeof term.input === "function") term.input(event.data.sgr, true);
+        if (typeof event.data.sgr === "string" && term._core && term._core._onData) term._core._onData.fire(event.data.sgr);
         pointerDown = false;
         return;
       }
