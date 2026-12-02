@@ -7,5 +7,5 @@ export function releaseEdge(rect, clientY) {
 }
 
 export function terminalClipboardAction(text) {
-  return typeof text === "string" && text.length > TERMINAL_COPY_LIMIT ? "history" : "copy";
+  return typeof text === "string" && new TextEncoder().encode(text).length > TERMINAL_COPY_LIMIT ? "history" : "copy";
 }

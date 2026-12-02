@@ -12,4 +12,6 @@ test("release edge follows the iframe's vertical bounds", () => {
 test("oversized selection directs the caller to pane history", () => {
   assert.equal(terminalClipboardAction("x".repeat(TERMINAL_COPY_LIMIT)), "copy");
   assert.equal(terminalClipboardAction("x".repeat(TERMINAL_COPY_LIMIT + 1)), "history");
+  assert.equal(terminalClipboardAction("é".repeat(TERMINAL_COPY_LIMIT / 2)), "copy");
+  assert.equal(terminalClipboardAction("é".repeat(TERMINAL_COPY_LIMIT / 2 + 1)), "history");
 });
