@@ -3,7 +3,7 @@
 Releases are the only thing published outside the internal dev setup. A
 release is a git tag; pushing it runs `.github/workflows/release.yml` on
 GitHub-hosted runners, which builds from that tag and publishes to public
-GHCR. Nothing else runs in GitHub Actions.
+GHCR. The docs workflow also publishes the public documentation site from stable app release tags.
 
 Four things are released, independently:
 
@@ -23,6 +23,14 @@ The `browser-vX.Y.Z` stream builds both non-root browser images from
 Chromium package available at build time. The workflow includes the installed
 Chromium version in the run summary. Stable releases update both `:latest`
 tags; prereleases do not.
+
+## Public documentation site
+
+Before the first stable app release tag, configure GitHub Pages once in the
+repository settings: **Settings → Pages → Source → GitHub Actions**. Each stable
+`vX.Y.Z` app tag then builds and publishes the docs site from that tag. To
+republish an existing stable tag, run the **Publish documentation** workflow
+with `workflow_dispatch` and enter the tag.
 
 ## Version numbers
 

@@ -244,7 +244,8 @@ Don't commit straight to `main` for issue work. Per issue:
 7. Leave the `in-progress` label on while your PR is open, so nobody else
    picks the issue up. Remove it only if you stop without opening a PR.
 
-There is no PR CI on GitHub -- the only workflow runs on release tags. So
+There is no PR CI on GitHub. The release workflow builds and publishes releases,
+and `docs.yml` publishes the documentation site on stable app release tags. So
 "green" means you ran the checks above yourself; don't claim it otherwise.
 
 Only commit directly to `main` with no branch/PR when the user explicitly
