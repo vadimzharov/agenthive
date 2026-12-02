@@ -21,41 +21,13 @@
 </head>
 <body>
   <div id="scalar-loading">Loading API reference&hellip;</div>
-  <div id="api-reference"></div>
+  <script id="api-reference" data-configuration='{{SCALAR_CONFIG}}'></script>
 
   <script src="{{ASSET_BASE}}/iframe-worker-shim.js"></script>
   <script src="{{ASSET_BASE}}/scalar.standalone.js"></script>
   <script>
     (function () {
-      var specUrl = '{{SPEC_URL}}';
       var loading = document.getElementById('scalar-loading');
-
-      /* TRY_IT_ENABLED is injected at build time:
-       *   Built-in docs  → true  (live AgentHive instance)
-       *   GitHub Pages   → false (static, no API behind it)
-       */
-      var TRY_IT_ENABLED = {{TRY_IT_ENABLED}};
-
-      /* undefined selects the live same-origin endpoint. Pages receives a
-       * relative JSON URL, so content never enters inline script context. */
-      var specConfig = { url: specUrl };
-
-      Scalar.createApiReference('#api-reference', {
-        spec: specConfig,
-        proxyUrl: undefined,
-        documentDownloadType: 'none',
-        hideTestRequestButton: !TRY_IT_ENABLED,
-        isEditable: false,
-        /* Disable documented third-party features; sanitize unconfigurable
-         * Share/Deploy/AI actions from this pinned standalone UI below. */
-        agent: { disabled: true },
-        telemetry: false,
-        /* Default 'localhost' shows Scalar's developer toolbar (Generate SDK,
-         * a "Deploy on Scalar" waitlist form) whenever the docs are opened
-         * via localhost, e.g. through kubectl port-forward. */
-        showDeveloperTools: 'never',
-        searchKey: undefined,
-      });
 
       /* Scalar 1.86 has no configuration switches for every share/deploy
        * action. Remove those controls, including operation-level AI actions,

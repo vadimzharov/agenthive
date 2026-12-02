@@ -257,20 +257,18 @@ def main():
     if not os.path.isfile(os.path.join(site_dir, "js", "scalar-LICENSE.txt")):
         raise SystemExit("Scalar license attribution is missing")
 
-    # Must disable external proxying.
-    if "proxyUrl: undefined" not in viewer_html:
+    # Must disable external proxying (in data-configuration JSON or JS config).
+    if '"proxyUrl":null' not in viewer_html and 'proxyUrl: undefined' not in viewer_html:
         raise SystemExit("Viewer must explicitly disable external proxying")
 
-    # Must have TRY_IT_ENABLED set and use Scalar's native test-button flag.
-    if "var TRY_IT_ENABLED = true;" not in viewer_html and "var TRY_IT_ENABLED = false;" not in viewer_html:
-        raise SystemExit("Viewer HTML must contain a resolved TRY_IT_ENABLED build flag")
-    if "hideTestRequestButton: !TRY_IT_ENABLED" not in viewer_html:
-        raise SystemExit("Viewer must use Scalar's hideTestRequestButton build flag")
+    # Must have hideTestRequestButton in the configuration.
+    if '"hideTestRequestButton":' not in viewer_html and 'hideTestRequestButton:' not in viewer_html:
+        raise SystemExit("Viewer must set hideTestRequestButton in configuration")
 
     # Disable documented AI/telemetry features and remove unsupported actions.
-    if "agent: { disabled: true }" not in viewer_html:
+    if '"agent":{"disabled":true}' not in viewer_html and 'agent: { disabled: true }' not in viewer_html:
         raise SystemExit("Viewer must disable Scalar Agent")
-    if "telemetry: false" not in viewer_html:
+    if '"telemetry":false' not in viewer_html and 'telemetry: false' not in viewer_html:
         raise SystemExit("Viewer must disable Scalar telemetry")
     if "removeExternalActions" not in viewer_html:
         raise SystemExit("Viewer must strip unsupported Share/Deploy/Ask AI controls")

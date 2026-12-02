@@ -97,13 +97,13 @@ if not sd.startswith('/'):
     sd = '$tmp3/' + sd
 print(sd)
 ")
-# Check the viewer HTML has TRY_IT_ENABLED = false
-if grep -q 'TRY_IT_ENABLED = true' "$PAGES_SITE/api/reference/index.html" 2>/dev/null; then
+# Check the viewer HTML has try-it disabled (hideTestRequestButton: true in JSON config)
+if grep -q '"hideTestRequestButton":false' "$PAGES_SITE/api/reference/index.html" 2>/dev/null; then
   echo "Pages build: viewer still has try-it enabled" >&2
   exit 1
 fi
-if ! grep -q 'TRY_IT_ENABLED = false' "$PAGES_SITE/api/reference/index.html" 2>/dev/null; then
-  echo "Pages build: viewer missing TRY_IT_ENABLED = false" >&2
+if ! grep -q '"hideTestRequestButton":true' "$PAGES_SITE/api/reference/index.html" 2>/dev/null; then
+  echo "Pages build: viewer missing hideTestRequestButton: true" >&2
   exit 1
 fi
 echo "Pages build: viewer has try-it disabled as expected"
@@ -126,11 +126,11 @@ if grep -q '"openapi"' "$PAGES_SITE/api/reference/index.html" 2>/dev/null; then
 fi
 
 # Pages build: verify external-service integrations are disabled.
-if ! grep -q 'telemetry: false' "$PAGES_SITE/api/reference/index.html" 2>/dev/null; then
+if ! grep -q '"telemetry":false' "$PAGES_SITE/api/reference/index.html" 2>/dev/null; then
   echo "Pages build: viewer missing telemetry disable config" >&2
   exit 1
 fi
-if ! grep -q "showDeveloperTools: 'never'" "$PAGES_SITE/api/reference/index.html" 2>/dev/null; then
+if ! grep -q '"showDeveloperTools":"never"' "$PAGES_SITE/api/reference/index.html" 2>/dev/null; then
   echo "Pages build: viewer must set showDeveloperTools: 'never'" >&2
   exit 1
 fi
@@ -168,12 +168,12 @@ if ! grep -q '"listInstances"' "$PAGES_SITE/api/openapi.json"; then
 fi
 
 # Built-in mode: the default build above must have try-it enabled
-if grep -q 'TRY_IT_ENABLED = false' "$SITE_DIR/api/reference/index.html" 2>/dev/null; then
+if grep -q '"hideTestRequestButton":true' "$SITE_DIR/api/reference/index.html" 2>/dev/null; then
   echo "Built-in build: viewer has try-it disabled — should be enabled" >&2
   exit 1
 fi
-if ! grep -q 'TRY_IT_ENABLED = true' "$SITE_DIR/api/reference/index.html" 2>/dev/null; then
-  echo "Built-in build: viewer missing TRY_IT_ENABLED = true" >&2
+if ! grep -q '"hideTestRequestButton":false' "$SITE_DIR/api/reference/index.html" 2>/dev/null; then
+  echo "Built-in build: viewer missing hideTestRequestButton: false" >&2
   exit 1
 fi
 echo "Built-in build: viewer has try-it enabled as expected"
@@ -193,11 +193,11 @@ fi
 echo "Built-in build: viewer fetches spec from API as expected"
 
 # Built-in build: verify external-service integrations are disabled.
-if ! grep -q 'telemetry: false' "$SITE_DIR/api/reference/index.html" 2>/dev/null; then
+if ! grep -q '"telemetry":false' "$SITE_DIR/api/reference/index.html" 2>/dev/null; then
   echo "Built-in build: viewer missing telemetry disable config" >&2
   exit 1
 fi
-if ! grep -q "showDeveloperTools: 'never'" "$SITE_DIR/api/reference/index.html" 2>/dev/null; then
+if ! grep -q '"showDeveloperTools":"never"' "$SITE_DIR/api/reference/index.html" 2>/dev/null; then
   echo "Built-in build: viewer must set showDeveloperTools: 'never'" >&2
   exit 1
 fi

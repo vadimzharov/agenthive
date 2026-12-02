@@ -99,10 +99,24 @@ def _generate_viewer(docs_dir, site_dir):
         with open(spec_path, "w", encoding="utf-8") as f:
             f.write(spec_json)
 
+    # Build the Scalar data-configuration JSON.  Using `sources` (not the
+    # deprecated `spec: { url }`) so the document slug is derived from
+    # info.title and the introduction + sidebar render on load.
+    import json as _json
+    scalar_config = _json.dumps({
+        "sources": [{"url": spec_url, "default": True}],
+        "proxyUrl": None,
+        "documentDownloadType": "none",
+        "hideTestRequestButton": enabled == "false",
+        "isEditable": False,
+        "agent": {"disabled": True},
+        "telemetry": False,
+        "showDeveloperTools": "never",
+    }, separators=(",", ":"))
+
     html = template
     html = html.replace("{{ASSET_BASE}}", asset_base)
-    html = html.replace("{{SPEC_URL}}", spec_url)
-    html = html.replace("{{TRY_IT_ENABLED}}", enabled)
+    html = html.replace("{{SCALAR_CONFIG}}", scalar_config)
 
     dest_dir = os.path.join(site_dir, "api", "reference")
     os.makedirs(dest_dir, exist_ok=True)
