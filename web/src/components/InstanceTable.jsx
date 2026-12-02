@@ -74,9 +74,8 @@ export function InstanceTable({ instances, loading, error, onEdit, onDelete, onR
 // #45). For agent types whose only UI is the ttyd terminal (Claude Code,
 // Codex CLI -- AgentProfile.TerminalAlwaysOn), inst.url *is* that
 // terminal and there's no web UI. The server reports that through
-// terminalEnabled, which is TerminalAlwaysOn || spec.opencodeTerminalEnabled;
-// the latter is rejected for anything but opencode (capabilities.go), so
-// "terminal on but not the opencode add-on" means TerminalAlwaysOn.
+// TerminalAlwaysOn, or the `terminal` capability on opencode (only
+// opencode may opt in; capabilities.go). surfaceUrls() picks the URL.
 function rowUrls(inst) {
   const urls = surfaceUrls(inst);
   return { terminal: urls.terminal.href, webUi: urls.webUi.href };
