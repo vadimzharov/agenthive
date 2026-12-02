@@ -25,17 +25,9 @@ type routeAllowlistEntry struct {
 }
 
 var undocumentedAllowlist = map[string]routeAllowlistEntry{
-	"GET /api/settings/capability-namespace-defaults": {"GET /api/settings/capability-namespace-defaults", "settings"},
-	"PUT /api/settings/capability-namespace-defaults": {"PUT /api/settings/capability-namespace-defaults", "settings"},
-	"GET /api/settings/llm-endpoints":                 {"GET /api/settings/llm-endpoints", "settings"},
-	"PUT /api/settings/llm-endpoints":                 {"PUT /api/settings/llm-endpoints", "settings"},
-	"GET /api/settings/litellm-endpoints":             {"GET /api/settings/litellm-endpoints", "settings alias"},
-	"PUT /api/settings/litellm-endpoints":             {"PUT /api/settings/litellm-endpoints", "settings alias"},
-	"GET /api/settings/user-field-gating":             {"GET /api/settings/user-field-gating", "settings"},
-	"PUT /api/settings/user-field-gating":             {"PUT /api/settings/user-field-gating", "settings"},
-	"GET /docs":                                       {"GET /docs", "built-in docs redirect"},
-	"GET /docs/{path...}":                             {"GET /docs/{path...}", "built-in docs assets and pages"},
-	"GET /{path...}":                                  {"GET /{path...}", "static SPA fallback"},
+	"GET /docs":           {"GET /docs", "built-in docs redirect"},
+	"GET /docs/{path...}": {"GET /docs/{path...}", "built-in docs assets and pages"},
+	"GET /{path...}":      {"GET /{path...}", "static SPA fallback"},
 }
 
 func loadOpenAPISpec(t *testing.T) *openapi3.T {
@@ -130,7 +122,7 @@ func TestOpenAPIRouteInventory(t *testing.T) {
 	}
 	// Maximum allowlist entries: the undocumented allowlist should shrink
 	// as routes are documented. Fail if it grows beyond this ceiling.
-	const maxAllowlist = 88
+	const maxAllowlist = 3
 	if len(allowedRoutes) > maxAllowlist {
 		t.Errorf("temporary allowlist entries = %d, must not exceed %d", len(allowedRoutes), maxAllowlist)
 	}
@@ -304,6 +296,13 @@ func TestOpenAPIDocumentedResponsePoliciesMatchHandlers(t *testing.T) {
 		"POST /api/capabilities/{id}/reset":        {"200", "400", "401", "403", "404", "500"},
 		"PUT /api/capabilities/{id}/skill":         {"200", "400", "401", "403", "404", "415", "500"},
 		"GET /api/capabilities/buildkit/isolation": {"200", "401", "500"},
+		// Settings: capability-namespace-defaults, llm-endpoints, user-field-gating
+		"GET /api/settings/capability-namespace-defaults": {"200", "401", "403", "500"},
+		"PUT /api/settings/capability-namespace-defaults": {"200", "400", "401", "403", "415"},
+		"GET /api/settings/llm-endpoints":                 {"200", "401", "500"},
+		"PUT /api/settings/llm-endpoints":                 {"200", "400", "401", "403", "415"},
+		"GET /api/settings/user-field-gating":             {"200", "401", "500"},
+		"PUT /api/settings/user-field-gating":             {"200", "400", "401", "403", "415", "500"},
 	}
 	for route, statuses := range requirements {
 		method, path, _ := strings.Cut(route, " ")
@@ -403,6 +402,13 @@ func TestOpenAPILifecycleResponseContracts(t *testing.T) {
 		{"put", "/api/settings/domain", "200", "DomainSettings"},
 		{"get", "/api/settings/routing", "200", "RoutingSettings"},
 		{"put", "/api/settings/routing", "200", "RoutingSettings"},
+		// Settings: capability-namespace-defaults, llm-endpoints, user-field-gating
+		{"get", "/api/settings/capability-namespace-defaults", "200", "CapabilityNamespaceDefaults"},
+		{"put", "/api/settings/capability-namespace-defaults", "200", "CapabilityNamespaceDefaults"},
+		{"get", "/api/settings/llm-endpoints", "200", "array:LLMEndpoint"},
+		{"put", "/api/settings/llm-endpoints", "200", "array:LLMEndpoint"},
+		{"get", "/api/settings/user-field-gating", "200", "UserFieldGatingSettings"},
+		{"put", "/api/settings/user-field-gating", "200", "UserFieldGatingSettings"},
 	}
 	for _, test := range tests {
 		t.Run(test.method+" "+test.path, func(t *testing.T) {
@@ -722,6 +728,13 @@ func TestOpenAPILifecycleExamplesPresent(t *testing.T) {
 		// Harness runtime image
 		{"get", "/api/settings/harness-runtime-image", "200"},
 		{"put", "/api/settings/harness-runtime-image", "200"},
+		// Settings: capability-namespace-defaults, llm-endpoints, user-field-gating
+		{"get", "/api/settings/capability-namespace-defaults", "200"},
+		{"put", "/api/settings/capability-namespace-defaults", "200"},
+		{"get", "/api/settings/llm-endpoints", "200"},
+		{"put", "/api/settings/llm-endpoints", "200"},
+		{"get", "/api/settings/user-field-gating", "200"},
+		{"put", "/api/settings/user-field-gating", "200"},
 	}
 	for _, test := range tests {
 		t.Run(test.method+" "+test.path, func(t *testing.T) {
@@ -763,6 +776,13 @@ func TestOpenAPICapabilityCatalogExamplesValidateAgainstSchemas(t *testing.T) {
 		{"post", "/api/capabilities/{id}/reset", "200", "CapabilityDefinitionResponse", false},
 		{"put", "/api/capabilities/{id}/skill", "200", "CapabilityInfo", false},
 		{"get", "/api/capabilities/buildkit/isolation", "200", "BuildkitIsolationSettings", false},
+		// Settings: capability-namespace-defaults, llm-endpoints, user-field-gating
+		{"get", "/api/settings/capability-namespace-defaults", "200", "CapabilityNamespaceDefaults", false},
+		{"put", "/api/settings/capability-namespace-defaults", "200", "CapabilityNamespaceDefaults", false},
+		{"get", "/api/settings/llm-endpoints", "200", "LLMEndpoint", true},
+		{"put", "/api/settings/llm-endpoints", "200", "LLMEndpoint", true},
+		{"get", "/api/settings/user-field-gating", "200", "UserFieldGatingSettings", false},
+		{"put", "/api/settings/user-field-gating", "200", "UserFieldGatingSettings", false},
 	}
 	for _, test := range tests {
 		t.Run(test.method+" "+test.path, func(t *testing.T) {
@@ -1637,6 +1657,173 @@ func TestOpenAPICredentialSharingPolicy(t *testing.T) {
 	if strings.Contains(credDesc, "Only unowned credentials can be shared") {
 		t.Error("Credential.shared must not repeat the incorrect 'only unowned' claim")
 	}
+}
+
+// TestOpenAPISettingsSemantics verifies the three newly documented settings
+// routes: capability-namespace-defaults, llm-endpoints, user-field-gating.
+func TestOpenAPISettingsSemantics(t *testing.T) {
+	doc := loadOpenAPISpec(t)
+
+	// --- Capability namespace defaults ---
+	t.Run("capability-namespace-defaults", func(t *testing.T) {
+		// Access levels: both admin, read-only API key denied.
+		for _, method := range []string{"get", "put"} {
+			item := doc.Paths.Value("/api/settings/capability-namespace-defaults")
+			op := item.GetOperation(strings.ToUpper(method))
+			if op == nil {
+				t.Fatalf("missing %s operation", method)
+			}
+			if got := op.Extensions["x-agenthive-access-level"]; got != "admin" {
+				t.Errorf("%s access level = %v, want admin", method, got)
+			}
+			if got := op.Extensions["x-agenthive-read-only-api-key-allowed"]; got != false {
+				t.Errorf("%s read-only API key = %v, want false", method, got)
+			}
+		}
+
+		// Schema: quota fields must be present and typed string.
+		schema := specSchema(t, doc, "CapabilityNamespaceDefaults")
+		for _, field := range []string{"quotaMaxPods", "quotaCpuRequests", "quotaMemoryRequests", "quotaMemoryLimits", "quotaStorageRequests", "quotaMaxPvcs", "defaultRequestCpu", "defaultRequestMemory", "defaultLimitMemory"} {
+			if schema.Properties[field] == nil {
+				t.Errorf("CapabilityNamespaceDefaults missing %q", field)
+			}
+		}
+
+		// Default example must match the known defaults.
+		defaultEx := doc.Components.Examples["CapabilityNamespaceDefaultsDefault"]
+		if defaultEx == nil || defaultEx.Value == nil {
+			t.Fatal("CapabilityNamespaceDefaultsDefault example missing")
+		}
+		def := defaultEx.Value.Value.(map[string]any)
+		if def["quotaMaxPods"] != "10" {
+			t.Errorf("default quotaMaxPods = %v, want 10", def["quotaMaxPods"])
+		}
+		if def["defaultRequestCpu"] != "250m" {
+			t.Errorf("default defaultRequestCpu = %v, want 250m", def["defaultRequestCpu"])
+		}
+
+		// PUT description must mention validation.
+		putOp := doc.Paths.Value("/api/settings/capability-namespace-defaults").Put
+		if !strings.Contains(putOp.Description, "ParseQuantity") {
+			t.Error("PUT description must mention ParseQuantity validation")
+		}
+	})
+
+	// --- LLM endpoints ---
+	t.Run("llm-endpoints", func(t *testing.T) {
+		// GET: user access, read-only API key allowed.
+		getOp := doc.Paths.Value("/api/settings/llm-endpoints").Get
+		if getOp == nil {
+			t.Fatal("missing GET operation")
+		}
+		if got := getOp.Extensions["x-agenthive-access-level"]; got != "user" {
+			t.Errorf("GET access level = %v, want user", got)
+		}
+		if got := getOp.Extensions["x-agenthive-read-only-api-key-allowed"]; got != true {
+			t.Errorf("GET read-only API key = %v, want true", got)
+		}
+
+		// PUT: admin access, read-only API key denied.
+		putOp := doc.Paths.Value("/api/settings/llm-endpoints").Put
+		if got := putOp.Extensions["x-agenthive-access-level"]; got != "admin" {
+			t.Errorf("PUT access level = %v, want admin", got)
+		}
+		if got := putOp.Extensions["x-agenthive-read-only-api-key-allowed"]; got != false {
+			t.Errorf("PUT read-only API key = %v, want false", got)
+		}
+
+		// Schema: LLMEndpoint must require name and baseUrl; models is
+		// optional on PUT (SetLLMEndpoints validates only name and baseUrl).
+		schema := specSchema(t, doc, "LLMEndpoint")
+		if slices.Contains(schema.Required, "models") {
+			t.Error("LLMEndpoint must not require \"models\": the handler accepts an omitted list")
+		}
+		for _, req := range []string{"name", "baseUrl"} {
+			found := false
+			for _, r := range schema.Required {
+				if r == req {
+					found = true
+					break
+				}
+			}
+			if !found {
+				t.Errorf("LLMEndpoint must require %q", req)
+			}
+		}
+
+		// GET description must mention legacy alias.
+		if !strings.Contains(getOp.Description, "litellm-endpoints") {
+			t.Error("GET description must mention litellm-endpoints legacy alias")
+		}
+
+		// Empty example must be an empty array.
+		emptyEx := doc.Components.Examples["LLMEndpointsEmpty"]
+		if emptyEx == nil || emptyEx.Value == nil {
+			t.Fatal("LLMEndpointsEmpty example missing")
+		}
+		arr, ok := emptyEx.Value.Value.([]any)
+		if !ok || len(arr) != 0 {
+			t.Errorf("LLMEndpointsEmpty must be an empty array, got %#v", emptyEx.Value.Value)
+		}
+
+		// PUT description must mention duplicate name rejection.
+		if !strings.Contains(strings.ToLower(putOp.Description), "duplicate") {
+			t.Error("PUT description must mention duplicate name rejection")
+		}
+	})
+
+	// --- User field gating ---
+	t.Run("user-field-gating", func(t *testing.T) {
+		// GET: user access, read-only API key allowed.
+		getOp := doc.Paths.Value("/api/settings/user-field-gating").Get
+		if getOp == nil {
+			t.Fatal("missing GET operation")
+		}
+		if got := getOp.Extensions["x-agenthive-access-level"]; got != "user" {
+			t.Errorf("GET access level = %v, want user", got)
+		}
+		if got := getOp.Extensions["x-agenthive-read-only-api-key-allowed"]; got != true {
+			t.Errorf("GET read-only API key = %v, want true", got)
+		}
+
+		// PUT: admin access, read-only API key denied.
+		putOp := doc.Paths.Value("/api/settings/user-field-gating").Put
+		if got := putOp.Extensions["x-agenthive-access-level"]; got != "admin" {
+			t.Errorf("PUT access level = %v, want admin", got)
+		}
+		if got := putOp.Extensions["x-agenthive-read-only-api-key-allowed"]; got != false {
+			t.Errorf("PUT read-only API key = %v, want false", got)
+		}
+
+		// Schema: all five fields must be present.
+		schema := specSchema(t, doc, "UserFieldGatingSettings")
+		for _, field := range []string{"allowHostnameOverrides", "allowBuildkit", "allowK8sSandbox", "allowedRuntimeClasses", "defaultRuntimeClass"} {
+			if schema.Properties[field] == nil {
+				t.Errorf("UserFieldGatingSettings missing %q", field)
+			}
+		}
+
+		// Default example must have all booleans false.
+		defaultEx := doc.Components.Examples["UserFieldGatingDefaults"]
+		if defaultEx == nil || defaultEx.Value == nil {
+			t.Fatal("UserFieldGatingDefaults example missing")
+		}
+		def := defaultEx.Value.Value.(map[string]any)
+		if def["allowHostnameOverrides"] != false {
+			t.Errorf("default allowHostnameOverrides = %v, want false", def["allowHostnameOverrides"])
+		}
+		if def["allowBuildkit"] != false {
+			t.Errorf("default allowBuildkit = %v, want false", def["allowBuildkit"])
+		}
+
+		// GET description must mention FieldGatedError and 403.
+		if !strings.Contains(getOp.Description, "403") {
+			t.Error("GET description must mention 403 for gated fields")
+		}
+		if !strings.Contains(getOp.Description, "FieldGatedError") {
+			t.Error("GET description must mention FieldGatedError")
+		}
+	})
 }
 
 func TestOpenAPISessionAuthSchemas(t *testing.T) {

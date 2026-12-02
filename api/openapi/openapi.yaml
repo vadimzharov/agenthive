@@ -4281,6 +4281,354 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /api/settings/capability-namespace-defaults:
+    get:
+      operationId: getCapabilityNamespaceDefaults
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Get capability namespace defaults
+      description: >
+        Returns the fleet-wide default ResourceQuota and LimitRange values
+        applied to every extension capability namespace (k8s-sandbox uses
+        K8sSandboxSettings instead). When nothing has been saved, the
+        response is the built-in defaults: quotaMaxPods "10", quotaCpuRequests
+        "4", quotaMemoryRequests "8Gi", quotaMemoryLimits "16Gi",
+        quotaStorageRequests "50Gi", quotaMaxPvcs "10", defaultRequestCpu
+        "250m", defaultRequestMemory "512Mi", defaultLimitMemory "2Gi".
+        Admin-only; read-only API keys are denied.
+      tags:
+        - Settings
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "200":
+          description: Capability namespace defaults.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CapabilityNamespaceDefaults"
+              examples:
+                defaults:
+                  $ref: "#/components/examples/CapabilityNamespaceDefaultsDefault"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+    put:
+      operationId: setCapabilityNamespaceDefaults
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Set capability namespace defaults
+      description: >
+        Validates and saves the fleet-wide default quota and LimitRange for
+        extension capability namespaces. Every non-empty field is validated
+        with `resource.ParseQuantity` — quota pods and PVCs must be positive
+        integers, other values must be valid Kubernetes quantities (e.g.
+        "250m", "512Mi", "16Gi"). The request replaces all nine values: an
+        omitted or empty field is saved empty and then reads back as its
+        built-in default, not as its current value. Send the full object
+        from `GET` with your changes. Returns the updated settings on success. Validation
+        errors return `400` with the offending field name. Admin-only.
+      tags:
+        - Settings
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CapabilityNamespaceDefaults"
+            examples:
+              customQuota:
+                $ref: "#/components/examples/CapabilityNamespaceDefaultsCustom"
+      responses:
+        "200":
+          description: Updated capability namespace defaults.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CapabilityNamespaceDefaults"
+              examples:
+                customQuota:
+                  $ref: "#/components/examples/CapabilityNamespaceDefaultsCustom"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+
+  /api/settings/llm-endpoints:
+    get:
+      operationId: getLLMEndpoints
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: true
+      summary: Get LLM endpoints
+      description: >
+        Returns the configured list of LLM gateway endpoints (LiteLLM, or any
+        OpenAI-/Anthropic-API-compatible proxy). Each endpoint has a `name`
+        (UI label), `baseUrl`, and `models` list. The list is returned in the
+        order the admin saved it. Returns an empty array when no endpoints are
+        configured. Any authenticated user can read; read-only API keys are
+        allowed. Also available at the legacy alias
+        `GET /api/settings/litellm-endpoints`.
+      tags:
+        - Settings
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "200":
+          description: LLM endpoints list.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/LLMEndpoint"
+              examples:
+                emptyList:
+                  $ref: "#/components/examples/LLMEndpointsEmpty"
+                configuredEndpoints:
+                  $ref: "#/components/examples/LLMEndpointsConfigured"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+    put:
+      operationId: setLLMEndpoints
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Set LLM endpoints
+      description: >
+        Replaces the entire configured list of LLM gateway endpoints in one
+        call. Each entry requires a non-empty `name` and `baseUrl`. Duplicate
+        names are rejected with `400`. The `models` field is optional (empty
+        array is valid). Returns the saved list on success. Admin-only. Also
+        available at the legacy alias `PUT /api/settings/litellm-endpoints`.
+      tags:
+        - Settings
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: "#/components/schemas/LLMEndpoint"
+            examples:
+              setEndpoints:
+                $ref: "#/components/examples/LLMEndpointsRequest"
+      responses:
+        "200":
+          description: Saved LLM endpoints list.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/LLMEndpoint"
+              examples:
+                configuredEndpoints:
+                  $ref: "#/components/examples/LLMEndpointsConfigured"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+
+
+  /api/settings/litellm-endpoints:
+    get:
+      operationId: getLiteLLMEndpointsLegacyAlias
+      deprecated: true
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: true
+      summary: Get LLM endpoints (legacy alias)
+      description: >
+        Deprecated legacy alias of the same operation on `/api/settings/llm-endpoints`, kept for older clients; it calls the same handler with the same access rules. Use `/api/settings/llm-endpoints` in new code.
+        Returns the configured list of LLM gateway endpoints (LiteLLM, or any
+        OpenAI-/Anthropic-API-compatible proxy). Each endpoint has a `name`
+        (UI label), `baseUrl`, and `models` list. The list is returned in the
+        order the admin saved it. Returns an empty array when no endpoints are
+        configured. Any authenticated user can read; read-only API keys are
+        allowed.
+      tags:
+        - Settings
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "200":
+          description: LLM endpoints list.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/LLMEndpoint"
+              examples:
+                emptyList:
+                  $ref: "#/components/examples/LLMEndpointsEmpty"
+                configuredEndpoints:
+                  $ref: "#/components/examples/LLMEndpointsConfigured"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+    put:
+      operationId: setLiteLLMEndpointsLegacyAlias
+      deprecated: true
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Set LLM endpoints (legacy alias)
+      description: >
+        Deprecated legacy alias of the same operation on `/api/settings/llm-endpoints`, kept for older clients; it calls the same handler with the same access rules. Use `/api/settings/llm-endpoints` in new code.
+        Replaces the entire configured list of LLM gateway endpoints in one
+        call. Each entry requires a non-empty `name` and `baseUrl`. Duplicate
+        names are rejected with `400`. The `models` field is optional (empty
+        array is valid). Returns the saved list on success. Admin-only.
+      tags:
+        - Settings
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: "#/components/schemas/LLMEndpoint"
+            examples:
+              setEndpoints:
+                $ref: "#/components/examples/LLMEndpointsRequest"
+      responses:
+        "200":
+          description: Saved LLM endpoints list.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/LLMEndpoint"
+              examples:
+                configuredEndpoints:
+                  $ref: "#/components/examples/LLMEndpointsConfigured"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+  /api/settings/user-field-gating:
+    get:
+      operationId: getUserFieldGatingSettings
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: true
+      summary: Get user field gating settings
+      description: >
+        Returns the fleet-wide user-field-gating configuration that controls
+        which instance fields non-admin users may set. All booleans default to
+        `false` (non-admins cannot set the corresponding field); array fields
+        default to empty; string fields default to `""`. The gating settings
+        affect `POST /api/instances` and `PUT /api/instances/{id}` — a non-admin
+        who sets a gated field without permission gets `403` with a
+        `FieldGatedError` naming the refused fields. Any authenticated user can
+        read; read-only API keys are allowed.
+      tags:
+        - Settings
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "200":
+          description: User field gating settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserFieldGatingSettings"
+              examples:
+                allGated:
+                  $ref: "#/components/examples/UserFieldGatingDefaults"
+                someAllowed:
+                  $ref: "#/components/examples/UserFieldGatingSomeAllowed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+    put:
+      operationId: setUserFieldGatingSettings
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Set user field gating settings
+      description: >
+        Saves the fleet-wide user-field-gating configuration. Replaces all
+        fields in one call: an omitted field is saved as its zero value
+        (`false`, an empty list, `""`), so a partial body can revoke a
+        permission that is currently granted or clear `defaultRuntimeClass`.
+        Send the full object from `GET` with your changes. `allowHostnameOverrides`, `allowBuildkit`, and
+        `allowK8sSandbox` are booleans controlling whether non-admin users
+        may set the corresponding instance fields. `allowedRuntimeClasses` is
+        a list of RuntimeClass names non-admins may select (empty means none).
+        `defaultRuntimeClass` is the RuntimeClass used when a non-admin omits
+        the field. Returns the updated settings on success. Admin-only;
+        read-only API keys are denied.
+      tags:
+        - Settings
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserFieldGatingSettings"
+            examples:
+              allowHostnameOverrides:
+                $ref: "#/components/examples/UserFieldGatingSomeAllowed"
+      responses:
+        "200":
+          description: Updated user field gating settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserFieldGatingSettings"
+              examples:
+                someAllowed:
+                  $ref: "#/components/examples/UserFieldGatingSomeAllowed"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
 components:
   parameters:
     CapabilityID:
@@ -7589,6 +7937,114 @@ components:
       required:
         - type
 
+    CapabilityNamespaceDefaults:
+      type: object
+      description: >
+        Fleet-wide default ResourceQuota and LimitRange values applied to
+        every extension capability namespace. All fields are Kubernetes
+        quantity strings. `GET` always returns all nine fields, with built-in
+        defaults filled in. On `PUT`, an omitted or empty field resets to its
+        built-in default (it does not keep the current value).
+      properties:
+        quotaMaxPods:
+          type: string
+          description: >
+            Maximum number of pods in the namespace. Must be a positive
+            integer. Default "10".
+        quotaCpuRequests:
+          type: string
+          description: Total CPU requests allowed. Default "4".
+        quotaMemoryRequests:
+          type: string
+          description: Total memory requests allowed. Default "8Gi".
+        quotaMemoryLimits:
+          type: string
+          description: Total memory limits allowed. Default "16Gi".
+        quotaStorageRequests:
+          type: string
+          description: Total storage requests allowed. Default "50Gi".
+        quotaMaxPvcs:
+          type: string
+          description: >
+            Maximum number of PVCs in the namespace. Must be a positive
+            integer. Default "10".
+        defaultRequestCpu:
+          type: string
+          description: LimitRange default CPU request. Default "250m".
+        defaultRequestMemory:
+          type: string
+          description: LimitRange default memory request. Default "512Mi".
+        defaultLimitMemory:
+          type: string
+          description: LimitRange default memory limit. Default "2Gi".
+
+    LLMEndpoint:
+      type: object
+      description: >
+        One platform-level LLM gateway (LiteLLM, or any OpenAI-/Anthropic-API-compatible
+        proxy) pre-configured by the admin. `name` is a UI label (not a K8s
+        object name). Selecting one in the create/edit form auto-fills the
+        instance's `llmBaseUrl` and `llmModels` fields.
+      properties:
+        name:
+          type: string
+          description: >
+            Required. UI label for the endpoint selector. Must be unique
+            across all configured endpoints.
+        baseUrl:
+          type: string
+          description: >
+            Required. Base URL of the LLM gateway (e.g.
+            `https://litellm.example.com`).
+        models:
+          type: array
+          items:
+            type: string
+          description: >
+            List of model names available through this gateway. Optional
+            on `PUT`; an omitted list is saved and returned as `null`.
+      required:
+        - name
+        - baseUrl
+
+    UserFieldGatingSettings:
+      type: object
+      description: >
+        Controls which instance fields non-admin users may set (issue #228).
+        Defaults are all `false`/empty, meaning non-admins can only use
+        defaults and de-escalate existing gated fields. `GET` always returns
+        all five fields. `PUT` replaces all five: an omitted field is saved as
+        its zero value (`false`, an empty list, `""`), which can revoke a
+        permission or clear the default RuntimeClass.
+      properties:
+        allowHostnameOverrides:
+          type: boolean
+          description: >
+            When `true`, non-admin users may set `ingressHost` and related
+            hostname fields on create and update. Default `false`.
+        allowBuildkit:
+          type: boolean
+          description: >
+            When `true`, non-admin users may set BuildKit-related fields
+            on create and update. Default `false`.
+        allowK8sSandbox:
+          type: boolean
+          description: >
+            When `true`, non-admin users may set k8s-sandbox mode on create
+            and update. Default `false`.
+        allowedRuntimeClasses:
+          type: array
+          items:
+            type: string
+          description: >
+            List of RuntimeClass names non-admin users may select. Empty
+            means none are allowed.
+        defaultRuntimeClass:
+          type: string
+          description: >
+            RuntimeClass used when a non-admin omits the field. Empty means
+            cluster default.
+
   responses:
     BadRequest:
       description: Malformed JSON, unknown request field, or validation error.
@@ -8504,3 +8960,68 @@ components:
         annotations:
           - key: nginx.ingress.kubernetes.io/proxy-read-timeout
             value: "3600"
+
+    CapabilityNamespaceDefaultsDefault:
+      summary: Built-in defaults
+      value:
+        quotaMaxPods: "10"
+        quotaCpuRequests: "4"
+        quotaMemoryRequests: 8Gi
+        quotaMemoryLimits: 16Gi
+        quotaStorageRequests: 50Gi
+        quotaMaxPvcs: "10"
+        defaultRequestCpu: 250m
+        defaultRequestMemory: 512Mi
+        defaultLimitMemory: 2Gi
+
+    CapabilityNamespaceDefaultsCustom:
+      summary: Custom quota and limits
+      value:
+        quotaMaxPods: "20"
+        quotaCpuRequests: "8"
+        quotaMemoryRequests: 16Gi
+        quotaMemoryLimits: 32Gi
+        quotaStorageRequests: 100Gi
+        quotaMaxPvcs: "20"
+        defaultRequestCpu: 500m
+        defaultRequestMemory: 1Gi
+        defaultLimitMemory: 4Gi
+
+    LLMEndpointsEmpty:
+      summary: No endpoints configured
+      value: []
+
+    LLMEndpointsConfigured:
+      summary: Two LLM endpoints configured
+      value:
+        - name: LiteLLM
+          baseUrl: https://litellm.example.test
+          models: [gpt-4o, claude-sonnet-4-20250514]
+        - name: OpenAI
+          baseUrl: https://api.openai.example.test
+          models: [gpt-4o, o3-mini]
+
+    LLMEndpointsRequest:
+      summary: Replace endpoints list
+      value:
+        - name: LiteLLM
+          baseUrl: https://litellm.example.test
+          models: [gpt-4o, claude-sonnet-4-20250514]
+
+    UserFieldGatingDefaults:
+      summary: All fields gated (default)
+      value:
+        allowHostnameOverrides: false
+        allowBuildkit: false
+        allowK8sSandbox: false
+        allowedRuntimeClasses: []
+        defaultRuntimeClass: ""
+
+    UserFieldGatingSomeAllowed:
+      summary: Some fields allowed for non-admins
+      value:
+        allowHostnameOverrides: true
+        allowBuildkit: false
+        allowK8sSandbox: false
+        allowedRuntimeClasses: [gvisor]
+        defaultRuntimeClass: gvisor
