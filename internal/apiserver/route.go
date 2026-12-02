@@ -20,6 +20,20 @@ type routeEntry struct {
 	handler         http.HandlerFunc
 	sensitiveRead   bool
 	readOnlyAllowed bool
+	rawBody         bool
+}
+
+// routeRaw registers a route whose mutating request body is raw octet-stream.
+func (s *Server) routeRaw(pattern string, level AccessLevel, handler http.HandlerFunc) {
+	if level == levelUnset {
+		panic(fmt.Sprintf("route %q registered without an access level", pattern))
+	}
+	readOnlyAllowed, classified := readOnlyAllowedPatterns[pattern]
+	if !classified {
+		panic(fmt.Sprintf("route %q has no read-only scope classification", pattern))
+	}
+	s.routeEntries = append(s.routeEntries, routeEntry{pattern: pattern, level: level, handler: handler, readOnlyAllowed: readOnlyAllowed, rawBody: true})
+	s.mux.Handle(pattern, s.makeMiddleware(pattern, level, false, readOnlyAllowed, handler, true))
 }
 
 // route registers a route with the given access level.
@@ -33,7 +47,7 @@ func (s *Server) route(pattern string, level AccessLevel, handler http.HandlerFu
 		panic(fmt.Sprintf("route %q has no read-only scope classification", pattern))
 	}
 	s.routeEntries = append(s.routeEntries, routeEntry{pattern: pattern, level: level, handler: handler, readOnlyAllowed: readOnlyAllowed})
-	s.mux.Handle(pattern, s.makeMiddleware(pattern, level, false, readOnlyAllowed, handler))
+	s.mux.Handle(pattern, s.makeMiddleware(pattern, level, false, readOnlyAllowed, handler, false))
 }
 
 // routeSensitive registers a route with the sensitive-read flag set,
@@ -47,7 +61,7 @@ func (s *Server) routeSensitive(pattern string, level AccessLevel, handler http.
 		panic(fmt.Sprintf("route %q has no read-only scope classification", pattern))
 	}
 	s.routeEntries = append(s.routeEntries, routeEntry{pattern: pattern, level: level, handler: handler, sensitiveRead: true, readOnlyAllowed: readOnlyAllowed})
-	s.mux.Handle(pattern, s.makeMiddleware(pattern, level, true, readOnlyAllowed, handler))
+	s.mux.Handle(pattern, s.makeMiddleware(pattern, level, true, readOnlyAllowed, handler, false))
 }
 
 // shouldAudit reports whether this request should produce an audit line.
@@ -92,7 +106,7 @@ func shouldAudit(r *http.Request, sensitiveRead bool, status int) bool {
 }
 
 // makeMiddleware builds the middleware chain for a route.
-func (s *Server) makeMiddleware(pattern string, level AccessLevel, sensitiveRead, readOnlyAllowed bool, handler http.HandlerFunc) http.Handler {
+func (s *Server) makeMiddleware(pattern string, level AccessLevel, sensitiveRead, readOnlyAllowed bool, handler http.HandlerFunc, rawBody ...bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// 0. CSRF Content-Type check for mutating methods.
 		// Every POST/PUT/PATCH/DELETE that has a body OR any Content-Type
@@ -108,7 +122,13 @@ func (s *Server) makeMiddleware(pattern string, level AccessLevel, sensitiveRead
 			// no Content-Type header and no body is allowed through.
 			hasBody := r.ContentLength > 0
 			if hasBody || ct != "" {
-				if !strings.HasPrefix(ct, "application/json") {
+				isRaw := len(rawBody) > 0 && rawBody[0]
+				// Octet-stream cannot be sent by a cross-site HTML form without CORS preflight.
+				valid := strings.HasPrefix(ct, "application/json")
+				if isRaw {
+					valid = strings.EqualFold(strings.TrimSpace(strings.Split(ct, ";")[0]), "application/octet-stream")
+				}
+				if !valid {
 					writeError(w, http.StatusUnsupportedMediaType, errors.New("Content-Type must be application/json for mutating requests"))
 					if s.auditLogger != nil {
 						s.auditLogger.Log(s.auditRecord(r, pattern, Identity{}, "", http.StatusUnsupportedMediaType, sensitiveRead))

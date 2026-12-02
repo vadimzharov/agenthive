@@ -521,14 +521,14 @@ skills:
     content: |
       ---
       name: AgentHive uploads
-      description: Read files uploaded by the user to /uploads.
+      description: Use this when the user refers to an uploaded, attached, dropped, or pasted file or screenshot.
       ---
 
-      Files dropped into the AgentHive terminal are stored in `/uploads`.
-      Use the path shown in the terminal when reading an uploaded image,
-      log, document, or other file. This directory is on the instance's
-      persistent Data volume and is shared with other processes in the
-      agent container. Remove files you no longer need with `rm -rf /uploads/*`.
+      Uploaded files are available under `$AGENTHIVE_UPLOADS_DIR` (normally
+      `/uploads`). Names are prefixed with a timestamp and random suffix, so
+      inspect the directory with `ls -t /uploads | head` to find the newest.
+      Read the referenced file or screenshot from that directory. Do not
+      commit uploaded files unless the user asks you to.
 
   buildkitd:
     enabled: true

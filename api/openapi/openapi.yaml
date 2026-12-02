@@ -1058,8 +1058,7 @@ paths:
         content:
           application/octet-stream:
             schema: { type: string, format: binary }
-          image/*:
-            schema: { type: string, format: binary }
+      x-content-length-required: true
       responses:
         "201":
           description: File uploaded.
@@ -1076,6 +1075,7 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
         "413": { description: File exceeds the 50 MiB limit. }
+        "411": { description: Content-Length is required. }
         "507": { description: The instance Data volume is full. }
         "500": { $ref: "#/components/responses/InternalError" }
         "401": { $ref: "#/components/responses/Unauthorized" }

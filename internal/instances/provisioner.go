@@ -2252,6 +2252,10 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 		"enabled": codexConfigTOML != "",
 		"content": skillContent[codexConfigSkill].Content,
 	}
+	skills[uploadsSkill] = map[string]interface{}{
+		"enabled": spec.Mode != "task",
+		"content": skillContent[uploadsSkill].Content,
+	}
 	// Merge custom skills into the skills map. Key = skill name (no
 	// "custom-" prefix -- directory must match frontmatter name).
 	for name, content := range resolvedCustomSkills {

@@ -49,12 +49,13 @@ export function ExecTerminal({ wsPath, onStatus, onUploadFiles }) {
     const onDragOver = (event) => {
       if (Array.from(event.dataTransfer?.types || []).includes("Files")) event.preventDefault();
     };
+    let dragDepth = 0;
     const onDragEnter = (event) => {
-      if (Array.from(event.dataTransfer?.types || []).includes("Files")) { event.preventDefault(); if (!dragOverlay.isConnected) node.appendChild(dragOverlay); }
+      if (Array.from(event.dataTransfer?.types || []).includes("Files")) { event.preventDefault(); dragDepth += 1; if (!dragOverlay.isConnected) node.appendChild(dragOverlay); }
     };
-    const onDragLeave = () => { dragOverlay.remove(); };
+    const onDragLeave = () => { dragDepth = Math.max(0, dragDepth - 1); if (dragDepth === 0) dragOverlay.remove(); };
     const onDrop = (event) => {
-      if (event.dataTransfer?.files?.length) { event.preventDefault(); onDragLeave(); void handleFiles(event.dataTransfer.files); }
+      if (event.dataTransfer?.files?.length) { event.preventDefault(); dragDepth = 0; dragOverlay.remove(); void handleFiles(event.dataTransfer.files); }
     };
     const onPaste = (event) => {
       const files = Array.from(event.clipboardData?.files || []).filter((file) => file instanceof File);

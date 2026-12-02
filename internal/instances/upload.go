@@ -14,9 +14,10 @@ import (
 
 var ErrUploadsUnavailable = fmt.Errorf("uploads directory is missing; update the agent to enable uploads")
 var ErrUploadDataFull = fmt.Errorf("instance Data volume is full")
+var ErrUploadInterrupted = fmt.Errorf("upload interrupted")
 
 // UploadFile writes a streamed upload into the instance's persistent Data volume.
-func (p *Provisioner) UploadFile(ctx context.Context, target ShellTarget, fileName string, r io.Reader) (string, error) {
+func (p *Provisioner) UploadFile(ctx context.Context, target ShellTarget, fileName string, size int64, r io.Reader) (string, error) {
 	name, err := generatedUploadName(fileName, time.Now().UTC())
 	if err != nil {
 		return "", err
@@ -24,10 +25,16 @@ func (p *Provisioner) UploadFile(ctx context.Context, target ShellTarget, fileNa
 	script := `set -eu
 test -d /uploads || { echo 'UPLOADS_DIR_MISSING' >&2; exit 42; }
 tmp="/uploads/.$1.partial"
-cat > "$tmp" && mv "$tmp" "/uploads/$1" || { rm -f "$tmp"; exit 1; }`
-	if err := p.execNonInteractive(ctx, target, []string{"/bin/sh", "-c", script, "sh", name}, r, io.Discard); err != nil {
+cat > "$tmp"
+actual=$(wc -c < "$tmp")
+if [ "$actual" -ne "$2" ]; then rm -f "$tmp"; exit 43; fi
+mv "$tmp" "/uploads/$1"`
+	if err := p.execNonInteractive(ctx, target, []string{"/bin/sh", "-c", script, "sh", name, fmt.Sprint(size)}, r, io.Discard); err != nil {
 		if strings.Contains(err.Error(), "UPLOADS_DIR_MISSING") {
 			return "", ErrUploadsUnavailable
+		}
+		if strings.Contains(err.Error(), "exit code 43") {
+			return "", ErrUploadInterrupted
 		}
 		if strings.Contains(strings.ToLower(err.Error()), "no space left on device") {
 			return "", ErrUploadDataFull

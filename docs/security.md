@@ -276,7 +276,7 @@ Read this before exposing AgentHive beyond your own workstation.
   accepted for backward compatibility but have no effect. See
   `internal/instances/shell.go` and `internal/instances/shell_test.go`
   for the current implementation.
-- **Terminal uploads require owner access.** Read-only API keys cannot
+- **Terminal uploads require owner access.** Upload requests must use `Content-Type: application/octet-stream`; this prevents cross-site HTML form uploads while allowing raw file bodies. Read-only API keys cannot
   upload. The API streams each request directly into the instance as UID
   1000 under `/uploads`, using a server-generated filename; neither the
   filename nor file bytes are interpolated into the shell command. AgentHive

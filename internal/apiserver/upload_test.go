@@ -21,7 +21,7 @@ type fakeInstanceUploader struct {
 	name, body string
 }
 
-func (f *fakeInstanceUploader) UploadFile(_ context.Context, _ instances.ShellTarget, name string, r io.Reader) (string, error) {
+func (f *fakeInstanceUploader) UploadFile(_ context.Context, _ instances.ShellTarget, name string, _ int64, r io.Reader) (string, error) {
 	f.name = name
 	b, _ := io.ReadAll(r)
 	f.body = string(b)

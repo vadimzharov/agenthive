@@ -261,7 +261,7 @@ func (s *Server) routes() {
 	// Starts a new run of a finished task-mode instance (issue #194).
 	s.route("POST /api/instances/{id}/rerun", owner, s.handleRerun)
 	s.route("POST /api/instances/{id}/workspace", owner, s.handleOpenWorkspace)
-	s.route("POST /api/instances/{id}/files", owner, s.handleUploadFile)
+	s.routeRaw("POST /api/instances/{id}/files", owner, s.handleUploadFile)
 	s.route("GET /api/instances/{id}/workspace", owner, s.handleGetWorkspace)
 	s.route("DELETE /api/instances/{id}/workspace", owner, s.handleCloseWorkspace)
 	s.routeSensitive("GET /api/instances/{id}/workspace/shell", owner, s.handleWorkspaceShell)

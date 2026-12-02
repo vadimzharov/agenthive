@@ -14,7 +14,7 @@ import (
 const maxUploadBytes int64 = 50 << 20
 
 type instanceFileUploader interface {
-	UploadFile(context.Context, instances.ShellTarget, string, io.Reader) (string, error)
+	UploadFile(context.Context, instances.ShellTarget, string, int64, io.Reader) (string, error)
 }
 
 type uploadCounter struct {
@@ -48,7 +48,11 @@ func (s *Server) handleUploadFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.ContentLength > maxUploadBytes {
-		writeError(w, http.StatusRequestEntityTooLarge, fmt.Errorf("file exceeds 50 MiB upload limit"))
+		writeError(w, http.StatusRequestEntityTooLarge, fmt.Errorf("File too large: the limit is 50 MiB, or less if this AgentHive's ingress sets a lower body-size limit."))
+		return
+	}
+	if r.ContentLength < 0 {
+		writeError(w, http.StatusLengthRequired, fmt.Errorf("Content-Length is required"))
 		return
 	}
 	counter := &uploadCounter{reader: http.MaxBytesReader(w, r.Body, maxUploadBytes)}
@@ -68,7 +72,7 @@ func (s *Server) handleUploadFile(w http.ResponseWriter, r *http.Request) {
 	if uploader == nil {
 		uploader = s.provisioner
 	}
-	path, err := uploader.UploadFile(r.Context(), target, name, counter)
+	path, err := uploader.UploadFile(r.Context(), target, name, r.ContentLength, counter)
 	if err == nil && counter.tooLarge {
 		err = &http.MaxBytesError{Limit: maxUploadBytes}
 	}
@@ -81,6 +85,8 @@ func (s *Server) handleUploadFile(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusConflict, err)
 		case errors.Is(err, instances.ErrUploadDataFull):
 			writeError(w, http.StatusInsufficientStorage, err)
+		case errors.Is(err, instances.ErrUploadInterrupted):
+			writeError(w, http.StatusBadRequest, fmt.Errorf("upload interrupted"))
 		default:
 			log.Printf("upload to instance %s failed: %v", spec.ID, err)
 			writeError(w, http.StatusInternalServerError, fmt.Errorf("upload failed"))

@@ -1,7 +1,7 @@
 export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
 
 export function uploadError(status, message = "") {
-  if (status === 413) return "File too large for this AgentHive ingress (maximum 50 MiB).";
+  if (status === 413) return "File too large: the limit is 50 MiB, or less if this AgentHive's ingress sets a lower body-size limit.";
   if (status === 409) return "Update the agent to enable uploads to /uploads.";
   if (status === 507 || /no space left on device/i.test(message)) return "The instance's Data volume is full.";
   if (status === 400) return message || "The agent is not running.";
@@ -15,7 +15,7 @@ function uploadOne(id, file, onProgress, signal) {
     const abort = () => xhr.abort();
     signal?.addEventListener("abort", abort, { once: true });
     xhr.open("POST", `/api/instances/${encodeURIComponent(id)}/files?name=${encodeURIComponent(file.name || "pasted-image.png")}`);
-    xhr.setRequestHeader("Content-Type", file.type || "application/octet-stream");
+    xhr.setRequestHeader("Content-Type", "application/octet-stream");
     xhr.upload.onprogress = (event) => onProgress?.(event.lengthComputable ? event.loaded / event.total : 0);
     xhr.onload = () => {
       let body = {};
@@ -33,6 +33,8 @@ function uploadOne(id, file, onProgress, signal) {
 export async function uploadFiles(id, files, onProgress, { signal } = {}) {
   const list = Array.from(files || []);
   if (list.length > 10) throw new Error("Upload at most 10 files at a time.");
+  const oversized = list.find((file) => file instanceof File && file.size > MAX_UPLOAD_BYTES);
+  if (oversized) throw new Error(`${oversized.name || "File"} exceeds the 50 MiB limit.`);
   const results = [];
   for (let i = 0; i < list.length; i += 1) {
     const file = list[i];

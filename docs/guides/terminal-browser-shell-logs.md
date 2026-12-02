@@ -21,6 +21,9 @@ instance's persistent Data volume, then types its path into the shell. Batches
 are limited to 10 files, 50 MiB per file. Clear uploads you no longer need
 with `rm -rf /uploads/*`.
 
+For a raw API upload, send the file as the request body with a known
+`Content-Length`: `curl -X POST -H 'Content-Type: application/octet-stream' --data-binary @file '.../api/instances/ID/files?name=file'`.
+
 The same operation is available through the API as one raw request per file:
 
 ```sh
