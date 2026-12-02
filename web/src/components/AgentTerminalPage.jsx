@@ -40,10 +40,11 @@ export function AgentTerminalPage({ instance }) {
   }, []);
 
   // Claude and Codex both wrap themselves in ttyd+tmux as their only UI
-  // (no native web UI either way) -- opencode only has one when its own
-  // separate "Terminal (ttyd)" toggle is on.
+  // (no native web UI either way) -- opencode only has one when its
+  // `terminal` capability is on. Read the capabilities map: the flat
+  // opencodeTerminalEnabled field left the API in #468 (issue #538).
   const alwaysHasTerminal = instance.spec.agentType === "claude" || instance.spec.agentType === "codex";
-  const hasTerminal = alwaysHasTerminal || instance.spec.opencodeTerminalEnabled === true;
+  const hasTerminal = alwaysHasTerminal || instance.spec.capabilities?.terminal != null;
   const isRunning = instance.phase === "Running";
 
   if (!hasTerminal) {
