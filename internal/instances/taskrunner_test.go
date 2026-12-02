@@ -69,7 +69,7 @@ func TestTaskContinuationCLIAndSessionCapture(t *testing.T) {
 		{AgentClaude, true, []string{"claude -p --dangerously-skip-permissions --resume '" + id + "' -- \"$AGENTHIVE_INSTRUCTIONS\"", "session.id"}},
 		{AgentCodex, false, []string{"codex exec --dangerously-bypass-approvals-and-sandbox -- \"$AGENTHIVE_INSTRUCTIONS\"", "session id: \\([0-9a-f-]"}},
 		{AgentCodex, true, []string{"codex exec resume '" + id + "' --dangerously-bypass-approvals-and-sandbox -- \"$AGENTHIVE_INSTRUCTIONS\"", "session.id"}},
-		{AgentOpenCode, false, []string{"opencode run --auto --format json -- \"$AGENTHIVE_INSTRUCTIONS\"", "oc_proj", "events.jsonl"}},
+		{AgentOpenCode, false, []string{"opencode run --auto --format json -- \"$AGENTHIVE_INSTRUCTIONS\"", "| awk -v sidfile=", "events.jsonl"}},
 		{AgentOpenCode, true, []string{"opencode run --auto --format json --session '" + id + "' -- \"$AGENTHIVE_INSTRUCTIONS\"", "session.id", "events.jsonl"}}} {
 		req := TaskRequest{Instructions: "kept outside script", TimeoutSeconds: 60, sessionID: id}
 		if tc.continued {
@@ -607,23 +607,18 @@ func TestCancelActiveTaskBestEffortPreservesStartTime(t *testing.T) {
 }
 
 func TestOpenCodeJSONProjection(t *testing.T) {
+	if _, err := exec.LookPath("awk"); err != nil {
+		t.Skip("awk not available")
+	}
 	samples := []struct {
 		name    string
 		events  string
+		presid  string
 		wantOut string
 		wantSID string
 	}{
 		{
-			name: "basic text event",
-			events: `{"type":"step_start","sessionID":"ses_abc123","part":{"type":"step-start"}}
-{"type":"text","sessionID":"ses_abc123","part":{"type":"text","text":"Hello world"}}
-{"type":"step_finish","sessionID":"ses_abc123","part":{"type":"step-finish","reason":"stop"}}
-`,
-			wantOut: "Hello world\n",
-			wantSID: "ses_abc123",
-		},
-		{
-			name: "no json leak",
+			name: "text events, no json leak",
 			events: `{"type":"step_start","sessionID":"ses_leaktest","part":{"type":"step-start","id":"prt_123","messageID":"msg_456","snapshot":"abc"}}
 {"type":"text","sessionID":"ses_leaktest","part":{"type":"text","text":"OK","time":{"start":1,"end":2}}}
 {"type":"step_finish","sessionID":"ses_leaktest","part":{"type":"step-finish","reason":"stop","tokens":{"total":100,"input":99,"output":1}}}
@@ -631,53 +626,122 @@ func TestOpenCodeJSONProjection(t *testing.T) {
 			wantOut: "OK\n",
 			wantSID: "ses_leaktest",
 		},
+		{
+			name:    "escapes: quotes, newlines, backslashes, control chars, unicode",
+			events:  `{"type":"text","sessionID":"ses_esc","part":{"type":"text","text":"say \"hi\"\nline 2\ttab C:\\dir \u0041 é \"text\":\"x\""}}` + "\n",
+			wantOut: "say \"hi\"\nline 2\ttab C:\\dir A é \"text\":\"x\"\n",
+			wantSID: "ses_esc",
+		},
+		{
+			name: "stderr lines and error events stay visible",
+			events: `Error: Session not found
+{"type":"error","sessionID":"ses_err","error":{"name":"UnknownError","data":{"message":"provider said \"no\""}}}
+`,
+			wantOut: "Error: Session not found\nopencode error: provider said \"no\"\n",
+			wantSID: "ses_err",
+		},
+		{
+			name:    "a continuation keeps its known session id",
+			events:  `{"type":"text","sessionID":"ses_other","part":{"type":"text","text":"PELICAN"}}` + "\n",
+			presid:  "ses_parent\n",
+			wantOut: "PELICAN\n",
+			wantSID: "ses_parent",
+		},
 	}
 	for _, tc := range samples {
 		t.Run(tc.name, func(t *testing.T) {
-			root := t.TempDir()
-			script := `#!/bin/sh
-TASK_DIR='` + root + `'
-oc_proj() {
-  while IFS= read -r line; do
-    if [ ! -s "$TASK_DIR/session.id" ]; then
-      case "$line" in *'"sessionID"'*) printf '%s\n' "$(printf '%s' "$line" | sed 's/.*"sessionID":"\([^"]*\)".*/\1/')" > "$TASK_DIR/session.id";; esac
-    fi
-    case "$line" in
-      *'"type":"text"'*)
-        printf '%s\n' "$(printf '%s' "$line" | sed 's/.*"text":"\([^"]*\)".*/\1/')";;
-    esac
-  done
-}
-printf '%s' '` + tc.events + `' > "$TASK_DIR/events.jsonl"; rc=0; cat "$TASK_DIR/events.jsonl" | oc_proj > "$TASK_DIR/out.log"; finish "$rc"
-finish() { rc=$1; printf '%s\n' "$rc" > "$TASK_DIR/exit.code"; }
-`
-			if err := os.WriteFile(filepath.Join(root, "runner.sh"), []byte(script), 0755); err != nil {
-				t.Fatal(err)
+			sidfile := filepath.Join(t.TempDir(), "session.id")
+			if tc.presid != "" {
+				if err := os.WriteFile(sidfile, []byte(tc.presid), 0600); err != nil {
+					t.Fatal(err)
+				}
 			}
-			cmd := exec.Command("sh", filepath.Join(root, "runner.sh"))
-			cmd.Dir = root
-			if err := cmd.Run(); err != nil {
-				t.Fatalf("runner: %v", err)
-			}
-			out, err := os.ReadFile(filepath.Join(root, "out.log"))
+			cmd := exec.Command("awk", "-v", "sidfile="+sidfile, openCodeProjectAwk)
+			cmd.Stdin = strings.NewReader(tc.events)
+			out, err := cmd.Output()
 			if err != nil {
-				t.Fatal(err)
+				t.Fatalf("awk: %v", err)
 			}
 			if string(out) != tc.wantOut {
 				t.Errorf("output = %q, want %q", out, tc.wantOut)
 			}
-			sid, err := os.ReadFile(filepath.Join(root, "session.id"))
+			sid, err := os.ReadFile(sidfile)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if strings.TrimSpace(string(sid)) != tc.wantSID {
 				t.Errorf("session.id = %q, want %q", sid, tc.wantSID)
 			}
-			// Verify no JSON in output
-			if strings.Contains(string(out), `"type"`) {
-				t.Error("output contains JSON")
-			}
 		})
+	}
+}
+
+// TestOpenCodeRunnerStreamsAndKeepsExitCode runs the generated runner with
+// a fake opencode: text must reach out.log before the CLI exits, the raw
+// events stay in events.jsonl, and the CLI's exit code (not the
+// projector's) is what the task records.
+func TestOpenCodeRunnerStreamsAndKeepsExitCode(t *testing.T) {
+	if _, err := exec.LookPath("awk"); err != nil {
+		t.Skip("awk not available")
+	}
+	oldPrivateDir := taskPrivateDir
+	root := t.TempDir()
+	taskPrivateDir = func(string) string { return filepath.Join(root, "private") }
+	defer func() { taskPrivateDir = oldPrivateDir }()
+	bin := filepath.Join(root, "bin")
+	private := taskPrivateDir("x")
+	for _, d := range []string{bin, private} {
+		if err := os.MkdirAll(d, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The fake CLI prints one text event, then waits until out.log shows
+	// it (proving the projector streams), then fails with exit 3.
+	fake := "#!/bin/sh\nprintf '%s\\n' '{\"type\":\"text\",\"sessionID\":\"ses_live\",\"part\":{\"type\":\"text\",\"text\":\"first\"}}'\n" +
+		"i=0; while ! grep -q first \"$OUTLOG\" 2>/dev/null; do i=$((i+1)); [ $i -gt 50 ] && { echo 'not streamed' >&2; exit 9; }; sleep 0.1; done\n" +
+		"echo 'boom' >&2; exit 3\n"
+	timeoutStub := "#!/bin/sh\nshift 3\nexec \"$@\"\n"
+	for name, body := range map[string]string{"opencode": fake, "timeout": timeoutStub} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte(body), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	script, err := taskRunnerScript(AgentOpenCode, "0123456789abcdef", filepath.Join(root, "work"), TaskRequest{Instructions: "hi", TimeoutSeconds: 60})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(private, "instructions"), []byte("hi"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(private, "runner.sh"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	outlog := filepath.Join(private, "out.log")
+	f, err := os.Create(outlog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	cmd := exec.Command("sh", filepath.Join(private, "runner.sh"))
+	cmd.Dir = private
+	cmd.Stdout, cmd.Stderr = f, f
+	cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "OUTLOG="+outlog)
+	_ = cmd.Run()
+	out, _ := os.ReadFile(outlog)
+	if got := string(out); got != "first\nboom\n" {
+		t.Errorf("out.log = %q, want streamed text then stderr", got)
+	}
+	code, _ := os.ReadFile(filepath.Join(private, "exit.code"))
+	if strings.TrimSpace(string(code)) != "3" {
+		t.Errorf("exit.code = %q, want the CLI's 3", code)
+	}
+	events, _ := os.ReadFile(filepath.Join(private, "events.jsonl"))
+	if !strings.Contains(string(events), `"sessionID":"ses_live"`) {
+		t.Errorf("events.jsonl = %q, want the raw events", events)
+	}
+	sid, _ := os.ReadFile(filepath.Join(private, "session.id"))
+	if strings.TrimSpace(string(sid)) != "ses_live" {
+		t.Errorf("session.id = %q", sid)
 	}
 }
 

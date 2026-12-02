@@ -123,6 +123,73 @@ func taskCLIFor(agent AgentType, sessionID string, continuing bool) ([]string, e
 	}
 }
 
+// openCodeProjectAwk turns `opencode run --format json` events into the
+// plain text a task's output showed before (#482). Observed with opencode
+// 1.19.6: one JSON object per line, each with "type" and "sessionID";
+// assistant text is {"type":"text",...,"part":{"type":"text","text":"..."}}.
+//   - the first sessionID is written to sidfile (only if sidfile is empty:
+//     a continuation already knows its ID);
+//   - text parts are printed with JSON escapes decoded;
+//   - error events are printed as "opencode error: <message>";
+//   - lines that aren't JSON objects (the CLI's stderr) pass through, so
+//     errors like an unknown --session stay visible;
+//   - other events (step_start, step_finish, tool parts) are dropped.
+//
+// POSIX/busybox awk only: the agent image has no jq unless the toolbox
+// is on.
+const openCodeProjectAwk = `
+function jstr(line, key,    i, c, n, out, h) {
+  i = index(line, "\"" key "\":\"")
+  if (i == 0) return ""
+  i += length(key) + 4
+  out = ""
+  n = length(line)
+  while (i <= n) {
+    c = substr(line, i, 1)
+    if (c == "\"") return out
+    if (c == "\\") {
+      i++
+      c = substr(line, i, 1)
+      if (c == "n") out = out "\n"
+      else if (c == "t") out = out "\t"
+      else if (c == "r") out = out "\r"
+      else if (c == "b" || c == "f") out = out
+      else if (c == "u") {
+        h = tolower(substr(line, i + 1, 4))
+        if (substr(h, 1, 2) == "00" && hexval(substr(h, 3, 2)) < 128) out = out sprintf("%c", hexval(substr(h, 3, 2)))
+        else out = out "\\u" substr(line, i + 1, 4)
+        i += 4
+      } else out = out c
+    } else out = out c
+    i++
+  }
+  return out
+}
+function hexval(h,    v, k, d) {
+  v = 0
+  for (k = 1; k <= length(h); k++) {
+    d = index("0123456789abcdef", substr(h, k, 1)) - 1
+    v = v * 16 + d
+  }
+  return v
+}
+BEGIN { have_sid = 0; getline existing < sidfile; if (existing != "") have_sid = 1; close(sidfile) }
+substr($0, 1, 1) != "{" { print; fflush(); next }
+{
+  if (!have_sid) {
+    sid = jstr($0, "sessionID")
+    if (sid != "") { print sid > sidfile; close(sidfile); have_sid = 1 }
+  }
+  if (index($0, "\"type\":\"text\"") && index($0, "\"text\":\"")) {
+    print jstr($0, "text"); fflush()
+  } else if (index($0, "\"type\":\"error\"")) {
+    msg = jstr($0, "message")
+    if (msg == "") msg = $0
+    print "opencode error: " msg; fflush()
+  }
+}
+`
+
 func taskRunnerScript(agent AgentType, id, workdir string, req TaskRequest) (string, error) {
 	cli, err := taskCLI(agent)
 	if err != nil {
@@ -159,13 +226,7 @@ func taskRunnerScript(agent AgentType, id, workdir string, req TaskRequest) (str
 				return "", err
 			}
 		}
-		if sessionID != "" && agent == AgentClaude {
-			b.WriteString("printf '%s\\n' " + shellQuote(sessionID) + " > \"$TASK_DIR/session.id\"\n")
-		}
-		if sessionID != "" && agent == AgentCodex {
-			b.WriteString("printf '%s\\n' " + shellQuote(sessionID) + " > \"$TASK_DIR/session.id\"\n")
-		}
-		if sessionID != "" && agent == AgentOpenCode {
+		if sessionID != "" {
 			b.WriteString("printf '%s\\n' " + shellQuote(sessionID) + " > \"$TASK_DIR/session.id\"\n")
 		}
 		cli, err = taskCLIFor(agent, sessionID, req.ContinueTask != "")
@@ -178,18 +239,12 @@ func taskRunnerScript(agent AgentType, id, workdir string, req TaskRequest) (str
 			return b.String(), nil
 		}
 		if agent == AgentOpenCode {
-			b.WriteString("oc_proj() {\n")
-			b.WriteString("  while IFS= read -r line; do\n")
-			b.WriteString("    if [ ! -s \"$TASK_DIR/session.id\" ]; then\n")
-			b.WriteString("      case \"$line\" in *'\"sessionID\"'*) printf '%s\\n' \"$(printf '%s' \"$line\" | sed 's/.*\"sessionID\":\"\\([^\"]*\\)\".*/\\1/')\" > \"$TASK_DIR/session.id\";; esac\n")
-			b.WriteString("    fi\n")
-			b.WriteString("    case \"$line\" in\n")
-			b.WriteString("      *'\"type\":\"text\"'*)\n")
-			b.WriteString("        printf '%s\\n' \"$(printf '%s' \"$line\" | sed 's/.*\"text\":\"\\([^\"]*\\)\".*/\\1/')\";;\n")
-			b.WriteString("    esac\n")
-			b.WriteString("  done\n")
-			b.WriteString("}\n")
-			b.WriteString("timeout -k 10s " + fmt.Sprintf("%ds", req.TimeoutSeconds) + " " + strings.Join(cli, " ") + " > \"$TASK_DIR/events.jsonl\" 2>&1; rc=$?; cat \"$TASK_DIR/events.jsonl\" | oc_proj; finish \"$rc\"\n")
+			// Stream opencode's JSON events through the projector so the
+			// live log shows readable text as it arrives (not after the
+			// CLI exits), keep the raw events private, and keep the CLI's
+			// exit code (a pipeline would report the projector's).
+			b.WriteString("{ timeout -k 10s " + fmt.Sprintf("%ds", req.TimeoutSeconds) + " " + strings.Join(cli, " ") + " 2>&1; echo $? > \"$TASK_DIR/cli.rc\"; } | tee \"$TASK_DIR/events.jsonl\" | awk -v sidfile=\"$TASK_DIR/session.id\" " + shellQuote(openCodeProjectAwk) + "\n")
+			b.WriteString("rc=$(cat \"$TASK_DIR/cli.rc\" 2>/dev/null); finish \"${rc:-1}\"\n")
 			return b.String(), nil
 		}
 	}
