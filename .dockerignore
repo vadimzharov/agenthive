@@ -8,7 +8,7 @@ web/dist
 !docs/ui-guide.md
 !docs/security.md
 !docs/agent-lifecycle.md
-!docs/api.md
+!docs/api/index.md
 !docs/images/**
 !docs/js/iframe-worker-shim.js
 

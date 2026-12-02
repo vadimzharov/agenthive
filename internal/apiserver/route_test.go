@@ -1443,7 +1443,7 @@ func TestDocsPathTraversalRejection(t *testing.T) {
 
 func TestDocsNestedRelativeLinkResolution(t *testing.T) {
 	// Simulates what happens when a Markdown file in guides/ has a relative
-	// link to another nav page (e.g. conventions.md links to ../api.md).
+	// link to another nav page (e.g. conventions.md links to ../api/index.md).
 	// The .md copy must be servable, and the linked target must also be servable.
 	docsDir := t.TempDir()
 
@@ -1451,8 +1451,8 @@ func TestDocsNestedRelativeLinkResolution(t *testing.T) {
 	files := map[string]string{
 		"index.html":                "home",
 		"api/index.html":            "api html",
-		"api.md":                    "# API reference\nREST endpoints.",
-		"guides/getting-started.md": "# Getting started\nSee [API reference](../api.md).",
+		"api/index.md":              "# API reference\nREST endpoints.",
+		"guides/getting-started.md": "# Getting started\nSee [API reference](../api/index.md).",
 		"guides/conventions.md":     "# Conventions\nAPI conventions.",
 	}
 	for name, body := range files {
@@ -1479,19 +1479,19 @@ func TestDocsNestedRelativeLinkResolution(t *testing.T) {
 		t.Error("nested guide .md missing expected content")
 	}
 
-	// The relative link target (../api.md from guides/) is servable at root
+	// The relative link target (../api/index.md from guides/) is servable at root
 	rec2 := httptest.NewRecorder()
-	s.mux.ServeHTTP(rec2, httptest.NewRequest(http.MethodGet, "/docs/api.md", nil))
+	s.mux.ServeHTTP(rec2, httptest.NewRequest(http.MethodGet, "/docs/api/index.md", nil))
 	if rec2.Code != http.StatusOK {
-		t.Fatalf("root api.md: status = %d, want 200", rec2.Code)
+		t.Fatalf("API landing page: status = %d, want 200", rec2.Code)
 	}
 	if !strings.Contains(rec2.Body.String(), "API reference") {
-		t.Error("api.md missing expected content")
+		t.Error("API landing page missing expected content")
 	}
 
-	// Root api.md is servable with correct MIME
+	// API landing page is servable with correct MIME
 	if !strings.HasPrefix(rec2.Header().Get("Content-Type"), "text/markdown") {
-		t.Errorf("api.md Content-Type = %q, want text/markdown prefix", rec2.Header().Get("Content-Type"))
+		t.Errorf("API landing Content-Type = %q, want text/markdown prefix", rec2.Header().Get("Content-Type"))
 	}
 }
 

@@ -35,8 +35,16 @@ nav:
       - Agent lifecycle: agent-lifecycle.md
       - Administration:
           - Storage: storage.md
-  - API reference:
-      - REST API: api.md
+  - API:
+      - API home: api/index.md
+      - Guides:
+          - Getting started: guides/getting-started.md
+          - Conventions: guides/conventions.md
+          - Working with agents: guides/working-with-agents.md
+          - Tasks: guides/tasks.md
+          - Scripting example: guides/scripting-example.md
+          - Terminal, browser, shell and logs: guides/terminal-browser-shell-logs.md
+          - Administration API: guides/administration-api.md
 theme:
   name: material
   font: false

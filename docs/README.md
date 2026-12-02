@@ -5,7 +5,7 @@
 | [Installation](installation.md) | Install, upgrade and uninstall with Helm; Ingress vs. HTTPRoute; the default NetworkPolicy. |
 | [UI guide](ui-guide.md) | A tour of the admin UI with screenshots. |
 | [Create and edit an agent](create-edit-agent.md) | Step-by-step guide to creating and editing agents, modes, capabilities, credentials and storage. |
-| [API reference](api/reference/) | Every `/api/...` route: request and response bodies, status codes, examples. |
+| [API reference](api/reference/) | Interactive route reference; API client guidance is under `guides/`. |
 | [Security notes](security.md) | What to know before exposing AgentHive: auth modes, per-component privileges, RBAC, network policies, API keys. |
 | [Architecture](architecture.md) | How it works inside, design decisions, and how each feature was verified. |
 | [Storage](storage.md) | Where AgentHive stores records, credentials, task data and persistent volumes; retention and backup boundaries. |
