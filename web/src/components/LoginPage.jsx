@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { DOCS } from "../lib/docsLinks";
 
 export function LoginPage({ onLogin, error }) {
   const [username, setUsername] = useState("");
@@ -62,6 +63,16 @@ export function LoginPage({ onLogin, error }) {
             {loading ? "Signing in..." : "Sign in"}
           </button>
         </form>
+        <div className="mt-4 text-center">
+          <a
+            href={DOCS.index}
+            target="_blank"
+            rel="noopener"
+            className="text-sm text-muted-foreground hover:text-foreground transition-colors"
+          >
+            Documentation
+          </a>
+        </div>
       </div>
     </div>
   );

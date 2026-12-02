@@ -3,6 +3,7 @@ import { Play, Loader2, Square, Clock, XCircle, CheckCircle, RotateCw, Trash2 } 
 import { Button } from "./ui/button";
 import { api } from "../lib/api";
 import { formatDuration, formatShortTime, formatLocalTime } from "../lib/taskTimes";
+import { DOCS } from "../lib/docsLinks";
 import { STATUS_STYLES, formatTaskDuration, stripAnsi } from "../lib/taskHelpers";
 
 // TasksTab: shows running task with live log, queue, and history.
@@ -171,6 +172,7 @@ export function TasksTab({ instance, onRunTask, onRefresh }) {
           <Button size="sm" className="w-full" onClick={() => onRunTask(null)} disabled={!instance}>
             <Play className="h-3.5 w-3.5" /> Run task
           </Button>
+          <a href={DOCS.uiGuideTasks} target="_blank" rel="noopener" className="block mt-1 text-xs text-accent hover:underline text-center">Learn more</a>
         </div>
 
         {/* Running task */}

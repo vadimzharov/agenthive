@@ -1,0 +1,30 @@
+// Centralized documentation URLs used by the UI.
+// Every "/docs/…" link in the app should reference a DOCS key.
+
+export const DOCS = {
+  index: "/docs/",
+  apiReference: "/docs/api/reference/",
+  createEditAgent: "/docs/create-edit-agent/",
+  createEditAgentMode: "/docs/create-edit-agent/#mode",
+  createEditAgentLlm: "/docs/create-edit-agent/#llm-gateway",
+  createEditAgentImage: "/docs/create-edit-agent/#agent-image",
+  createEditAgentToolbox: "/docs/create-edit-agent/#agent-tools-toolbox",
+  createEditAgentStorage: "/docs/create-edit-agent/#storage",
+  createEditAgentRetention: "/docs/create-edit-agent/#volume-retention",
+  createEditAgentRuntime: "/docs/create-edit-agent/#runtime-class",
+  createEditAgentRepos: "/docs/create-edit-agent/#step-2-repositories",
+  createEditAgentCaps: "/docs/create-edit-agent/#step-3-capabilities",
+  createEditAgentSkills: "/docs/create-edit-agent/#step-4-skills",
+  createEditAgentCredentials: "/docs/create-edit-agent/#step-5-credentials",
+  createEditAgentBuildSandbox: "/docs/create-edit-agent/#build-and-sandbox-notes",
+  createEditAgentTerminal: "/docs/create-edit-agent/#terminal-behavior",
+  createEditAgentBrowser: "/docs/create-edit-agent/#browser-choice",
+  createEditAgentOcjson: "/docs/create-edit-agent/#opencode-json",
+  externalUrls: "/docs/external-urls/",
+  securityPSA: "/docs/security/#namespaces-and-pod-security-admission",
+  uiGuideHarness: "/docs/ui-guide/#harness",
+  uiGuideCredentials: "/docs/ui-guide/#credentials",
+  uiGuideSavedConfigs: "/docs/ui-guide/#saved-configs",
+  uiGuideSettings: "/docs/ui-guide/#settings",
+  uiGuideTasks: "/docs/ui-guide/#tasks-on-persistent-agents",
+};
