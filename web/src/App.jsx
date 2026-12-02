@@ -14,12 +14,21 @@ import { Button } from "./components/ui/button";
 import { api } from "./lib/api";
 import { useInstancesPoll } from "./hooks/useInstancesPoll";
 import { parseLocation, pathForView, resolveTab, createRouter } from "./lib/router";
+import { readSidebarCollapsed, writeSidebarCollapsed } from "./lib/sidebarPreference";
 
 // Instance list lives here, not inside AgentsPage, now that two things
 // need it in sync: the sidebar's per-instance nav rows and the Agents
 // table -- a create/delete anywhere has to be reflected in both without
 // a second, possibly-stale fetch.
 export default function App() {
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(readSidebarCollapsed);
+  const toggleSidebar = useCallback(() => {
+    setSidebarCollapsed((collapsed) => {
+      const next = !collapsed;
+      writeSidebarCollapsed(next);
+      return next;
+    });
+  }, []);
   // Parse initial view from the URL (issue #252).
   const [view, setView] = useState(() => {
     const parsed = parseLocation(window.location);
@@ -435,6 +444,8 @@ export default function App() {
         onLogout={handleLogout}
         isAdmin={user === null || isAdmin}
         authMode={authMode}
+        collapsed={sidebarCollapsed}
+        onToggleCollapsed={toggleSidebar}
       />
        <main className="flex-1 overflow-y-auto min-w-0 mobile-main">
         {isFullBleed ? page : <div className="px-8 py-8 mobile-page-content">{page}</div>}

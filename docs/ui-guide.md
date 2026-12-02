@@ -8,6 +8,9 @@ Documentation link for users who are not signed in.
 The bottom of the sidebar shows the running AgentHive version, the same
 value as `GET /api/version`: a release tag such as `v1.2.0`, which links to
 its GitHub release notes, or `sha-<shortsha>` for a dev build.
+On desktop, use the **Collapse sidebar** button beside the AgentHive title to
+show more page space; **Expand sidebar** restores navigation. The choice is
+saved in this browser and does not change the mobile navigation drawer.
 
 The screenshots come from a demo install with throwaway data (`example.com`
 hostnames, fake credentials).
