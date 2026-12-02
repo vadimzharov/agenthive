@@ -523,7 +523,7 @@ func TestTaskRestoreConfigValuesDisabled(t *testing.T) {
 }
 
 func TestUploadsSkillProvisionerValues(t *testing.T) {
-	for _, agentType := range []string{AgentOpenCode, AgentClaude, AgentCodex} {
+	for _, agentType := range []AgentType{AgentOpenCode, AgentClaude, AgentCodex} {
 		for _, mode := range []string{"persistent", "task"} {
 			t.Run(string(agentType)+"/"+mode, func(t *testing.T) {
 				p, _ := newTestProvisionerNP(t, "none", "open", "auto", false)
