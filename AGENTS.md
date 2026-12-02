@@ -212,6 +212,12 @@ Don't commit straight to `main` for issue work. Per issue:
      (`RELEASING.md`, "Release notes"), and agents upgrading an install read
      them there. Omit the section, or write "None", when there's nothing to
      say. Breaking changes also get `!` in the title.
+   - A **`## Docs`** section, always (it's in the PR template): the
+     result of step 6 in one of three forms. **Updated in this PR:** the files and what changed in
+     them. **Follow-up #N:** the docs work left out, and why. **Not
+     needed:** why nothing a user or API client sees changed. The person
+     who merges the PR or closes the issue checks this section (see
+     "Closing an issue or merging a PR" below).
 5. **Never merge your own PR.** The maintainer reviews and merges every
    PR -- don't run `gh pr merge`, don't enable auto-merge, and don't push
    the change to `main` some other way. Your job ends with a PR that's
@@ -222,25 +228,38 @@ Don't commit straight to `main` for issue work. Per issue:
    in the PR.
 6. **Check whether the docs need an update.** Every issue, before you
    finish: does the change add, remove or alter anything a user or API
-   client sees? Typical cases: an `/api/...` route or field
-   (`api/openapi/openapi.yaml`), a UI page or flow (`docs/ui-guide.md`, screenshots in
-   `docs/images/`), a chart value or install/upgrade step
-   (`docs/installation.md`, `agentic-install.md`, `agentic-upgrade.md`),
-   a security-relevant
-   behavior (`docs/security.md`), a design decision
-   (`docs/architecture.md`), or a feature worth listing in `README.md`.
+   client sees? Typical cases:
+   - an `/api/...` route, field, status code or behavior:
+     `api/openapi/openapi.yaml` (the route-inventory and schema-drift
+     tests fail when a registered route or a Go field is missing), and
+     the API guide that covers it (`docs/guides/`: `working-with-agents.md`,
+     `tasks.md`, `terminal-browser-shell-logs.md`,
+     `administration-api.md`, `conventions.md`, `getting-started.md`,
+     `scripting-example.md`);
+   - a UI page or flow: `docs/ui-guide.md`, `docs/create-edit-agent.md`,
+     screenshots in `docs/images/`;
+   - a capability, the harness, storage or external URLs:
+     `docs/create-edit-agent.md`, `docs/harness.md`, `docs/storage.md`,
+     `docs/external-urls.md`, `docs/agent-lifecycle.md`;
+   - a chart value or install/upgrade step: `docs/installation.md`,
+     `agentic-install.md`, `agentic-upgrade.md`;
+   - a security-relevant behavior: `docs/security.md`;
+   - a design decision: `docs/architecture.md`;
+   - a feature worth listing: `README.md`.
+
    **Update the docs in the same PR** rather than deferring to a
    follow-up. A follow-up `documentation` issue is only for docs work
    that's genuinely out of scope for the PR (e.g. a new tutorial or a
-   screenshot refresh across many pages); in that case, state the reason
-   and link the follow-up issue in the PR body. Issues that are
-   themselves `documentation` work don't need a follow-up. Remember
+   screenshot refresh across many pages); in that case, open it yourself,
+   say what's missing and why it's out of scope, and link it in the PR's
+   `## Docs` section. Issues that are themselves `documentation` work
+   don't need a follow-up. Remember
    that `docs/` publishes to the built-in docs site (`/docs/`) and the
    public site — docs text must never contain internal hostnames,
    registry hosts, or IPs (the same rule that applies to GitHub text).
    Explicit user or session instructions override repo guidance when
-    they conflict; the same-PR rule applies to the work you are
-    authorized to do.
+   they conflict; the same-PR rule applies to the work you are
+   authorized to do.
 7. Leave the `in-progress` label on while your PR is open, so nobody else
    picks the issue up. Remove it only if you stop without opening a PR.
 
@@ -250,6 +269,29 @@ and `docs.yml` publishes the documentation site on stable app release tags. So
 
 Only commit directly to `main` with no branch/PR when the user explicitly
 asks for that instead.
+
+### Closing an issue or merging a PR
+
+Whoever closes an issue or merges a PR -- the maintainer, or a reviewer
+agent the user has given merge authority -- first makes sure the
+official docs and the API spec won't fall behind:
+
+1. Read the PR's `## Docs` section and check it against the diff. A
+   change to a route, a field, a chart value, a UI flow or a capability
+   with "Not needed" is wrong. If the section is missing, work it out
+   from the diff yourself using step 6's list.
+2. If the docs or `api/openapi/openapi.yaml` still need a change that the
+   PR doesn't make, and no issue covers it yet, open one before merging
+   or closing: label `documentation`, the next open milestone, and a body
+   that names the PR, the user-visible change, and the pages or spec
+   operations to update. Link it in a PR comment.
+3. Don't open one when nothing a user or API client sees changed, or
+   when the PR already updated everything. The aim is no undocumented
+   change, not one issue per PR.
+
+The same check applies to an issue closed without a PR (for example,
+fixed by another PR, or closed as "works as intended" with a behavior
+explanation worth documenting).
 
 ## Signing what you post on GitHub
 
