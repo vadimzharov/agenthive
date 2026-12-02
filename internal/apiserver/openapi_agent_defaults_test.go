@@ -250,3 +250,36 @@ func decodeCatalogResponse(t *testing.T, response *httptest.ResponseRecorder, va
 		t.Fatalf("decode response: %v", err)
 	}
 }
+
+func TestAgentDefaultPUTPartialFieldsResetOmittedValues(t *testing.T) {
+	server := newCatalogTestServer(t)
+	ctx := context.Background()
+
+	if err := server.agentSettings.Set(ctx, instances.AgentOpenCode, "my-repo", "my-tag"); err != nil {
+		t.Fatalf("set override: %v", err)
+	}
+
+	imagePut := doCatalogRequest(server, http.MethodPut, "/api/agent-defaults", json.RawMessage(`[{"agentType":"opencode","repository":"new-repo"}]`))
+	var updatedImages []instances.AgentImageDefault
+	decodeCatalogResponse(t, imagePut, &updatedImages)
+	if updatedImages[0].Repository != "new-repo" || updatedImages[0].Tag != "latest" {
+		t.Errorf("partial image update = %#v, want new-repo/latest with omitted tag reset", updatedImages[0])
+	}
+
+	imagePut = doCatalogRequest(server, http.MethodPut, "/api/agent-defaults", json.RawMessage(`[{"agentType":"opencode","tag":"v2.0.0"}]`))
+	decodeCatalogResponse(t, imagePut, &updatedImages)
+	if updatedImages[0].Repository != "ghcr.io/anomalyco/opencode" || updatedImages[0].Tag != "v2.0.0" {
+		t.Errorf("partial image update = %#v, want profile repository and v2.0.0 with omitted repository reset", updatedImages[0])
+	}
+
+	if err := server.agentSettings.SetResourceDefaults(ctx, instances.AgentOpenCode, "1", "4Gi", "8Gi"); err != nil {
+		t.Fatalf("set resource override: %v", err)
+	}
+
+	resourcePut := doCatalogRequest(server, http.MethodPut, "/api/agent-resource-defaults", json.RawMessage(`[{"agentType":"opencode","requestsCpu":"2"}]`))
+	var updatedResources []instances.AgentResourceDefault
+	decodeCatalogResponse(t, resourcePut, &updatedResources)
+	if updatedResources[0].RequestsCPU != "2" || updatedResources[0].RequestsMemory != "512Mi" || updatedResources[0].LimitsMemory != "2Gi" {
+		t.Errorf("partial resource update = %#v, want 2/512Mi/2Gi with omitted fields reset", updatedResources[0])
+	}
+}

@@ -11,7 +11,8 @@ info:
     **This spec is incomplete.** Only a subset of the registered routes
     is fully documented. The remaining proxy, WebSocket and streaming
     routes have minimal entries or are not yet covered. See issue #432
-    for the rollout plan.
+    for the rollout plan. Auth login/logout, instance save-config, and
+    owner administration/transfer routes are documented in this version.
 
     Authentication is one of:
     - Session cookie (`agenthive-session`) in `auth.mode=local`
@@ -87,6 +88,109 @@ paths:
                   $ref: "#/components/examples/VersionRelease"
                 dev:
                   $ref: "#/components/examples/VersionDev"
+
+  /api/auth/login:
+    post:
+      operationId: login
+      x-agenthive-access-level: public
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Log in (local auth)
+      description: >
+        Authenticates a username/password pair against the locally managed
+        user store (htpasswd Secret). On success the server sets the
+        `agenthive-session` cookie (HttpOnly, Secure, SameSite=Lax, 12 h
+        lifetime) and returns 200 with the caller's subject and role.
+        Only available when `auth.mode=local`; returns 405 in other modes.
+        Rate-limited to 10 failed attempts per minute per (user, IP) and
+        30 per minute per user across all IPs. The password never appears
+        in audit logs.
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+            examples:
+              validCredentials:
+                $ref: "#/components/examples/LoginRequestExample"
+      responses:
+        "200":
+          description: >
+            Login successful. The `agenthive-session` cookie is set on
+            the response. The body contains the authenticated subject and
+            role.
+          headers:
+            Set-Cookie:
+              description: >
+                `agenthive-session=<payload>.<mac>; Path=/; Max-Age=43200;
+                HttpOnly; Secure; SameSite=Lax`
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginResponse"
+              examples:
+                adminLogin:
+                  $ref: "#/components/examples/LoginResponseAdmin"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "405":
+          description: Local login is not available in the current auth mode.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "429":
+          description: >
+            Rate limit exceeded. The `Retry-After` header indicates the
+            number of seconds to wait before retrying.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: Seconds until the rate-limit window resets.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/auth/logout:
+    post:
+      operationId: logout
+      x-agenthive-access-level: public
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Log out (local auth)
+      description: >
+        Clears the `agenthive-session` cookie by setting it to an empty
+        value with a past expiry. Returns 204 with no body. Public because
+        a logged-in user must be able to reach it. The request body is
+        ignored. Only available when `auth.mode=local`; returns 405 in
+        other modes.
+      tags: [Auth]
+      responses:
+        "204":
+          description: >
+            Session cleared. The `agenthive-session` cookie is set to an
+            empty value with `Max-Age=0` and a past `Expires` date.
+          headers:
+            Set-Cookie:
+              description: >
+                `agenthive-session=; Path=/; Max-Age=0; HttpOnly;
+                Secure; SameSite=Lax`
+              schema:
+                type: string
+        "405":
+          description: Local logout is not available in the current auth mode.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 
   /api/auth/me:
     get:
@@ -1808,6 +1912,235 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /api/instances/{id}/save-config:
+    post:
+      operationId: saveConfig
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Save instance config to a saved-config tarball
+      description: >
+        Executes into a running persistent-mode OpenCode, Claude, or Codex
+        instance with a configured agent profile and saves its config
+        (including login data and session history where applicable) onto
+        AgentHive's saved-configs PVC. Task-mode instances are not supported:
+        their config directory is not persisted. The `name` field in the
+        request body is the saved config's own name, defaulting to the
+        instance's name if omitted; the saved config is independent of (and
+        may outlive) the source instance. Returns 409 if the instance pod is
+        not running or a saved config with the same name already exists for
+        the caller.
+      tags: [SavedConfigs]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Instance ID or the caller's legacy name alias.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SaveConfigRequest"
+            examples:
+              defaultName:
+                $ref: "#/components/examples/SaveConfigRequestDefault"
+      responses:
+        "201":
+          description: Saved config created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SavedConfig"
+              examples:
+                savedFromInstance:
+                  $ref: "#/components/examples/SavedConfigCreated"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+
+  /api/instances/{id}/owner:
+    put:
+      operationId: transferOwner
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Transfer instance ownership to another subject
+      description: >
+        Changes the owner of an instance to the specified subject. The
+        target subject must have a valid format
+        (`none:`, `local:<user>`, `jwt:<issuer>#<sub>`, or
+        `header:<user>`). In local mode the user must exist in the users
+        Secret; proxy mode has no user directory check. Returns 409 if
+        the target already has an instance with the same name. Admin-only.
+      tags: [Instances]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Instance ID or the caller's legacy name alias.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TransferOwnerRequest"
+            examples:
+              transferToLocalUser:
+                $ref: "#/components/examples/TransferOwnerRequestExample"
+      responses:
+        "200":
+          description: Ownership transferred. Returns the updated instance with the new owner.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Instance"
+              examples:
+                transferred:
+                  $ref: "#/components/examples/InstanceTransferred"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+
+  /api/owners:
+    get:
+      operationId: listOwners
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: List all owner subjects and their objects
+      description: >
+        Returns every owner subject that owns at least one instance,
+        credential, repository, or saved config, plus any known user
+        identity (name, email, last seen). The `canSignIn` field is
+        false when the current auth mode cannot produce that subject
+        (e.g. `local:alice` after switching to proxy mode). Admin-only.
+      tags: [Owners]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "200":
+          description: List of owner summaries.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/OwnerSummary"
+              examples:
+                twoOwners:
+                  $ref: "#/components/examples/OwnerSummaryList"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/owners/rekey:
+    post:
+      operationId: rekeyOwner
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Move all objects from one owner subject to another
+      description: >
+        Moves every instance, credential, repository, and saved config
+        owned by `from` to `to`. Use `dryRun: true` to preview what
+        would move without making changes. A name clash found during the
+        preflight check returns 409 with `conflicts` and no `moved` field;
+        nothing has moved at that stage. A clash discovered during the
+        actual move returns 409 with both `conflicts` and `moved`, because
+        earlier objects may already have moved. An error during preflight
+        returns the standard error body on 500; an error during the actual
+        move returns 500 with `error`, `moved`, and `conflicts`. On either
+        partial-result response, inspect `moved`: the operation is
+        idempotent, so retrying the same request moves the remaining
+        objects (after resolving any conflicts). Admin-only.
+      tags: [Owners]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RekeyOwnerRequest"
+            examples:
+              dryRun:
+                $ref: "#/components/examples/RekeyOwnerRequestDryRun"
+      responses:
+        "200":
+          description: >
+            Objects moved (or dry-run plan returned). The `moved` field
+            lists what was moved by kind.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RekeyOwnerResponse"
+              examples:
+                dryRunResult:
+                  $ref: "#/components/examples/RekeyOwnerResponseDryRun"
+                actualMove:
+                  $ref: "#/components/examples/RekeyOwnerResponseMoved"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          description: >
+            Name clash: the target already owns objects with conflicting
+            names. If the clash was detected during the preflight check,
+            nothing was moved and only `conflicts` is present. If the clash
+            appeared mid-move (after the preflight passed), `moved` lists
+            objects that were already moved, and `conflicts` lists the
+            clashing names.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RekeyOwnerConflict"
+              examples:
+                nameClash:
+                  $ref: "#/components/examples/RekeyOwnerConflictExample"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          description: >
+            If an error occurs during preflight, the standard Error response
+            is returned (only `error` field). If an error occurs after moves
+            begin, the body includes `error`, `moved`, and `conflicts`;
+            inspect `moved` and safely retry the same request to continue.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: "#/components/schemas/Error"
+                  - $ref: "#/components/schemas/RekeyOwnerPartialFailure"
+              examples:
+                preflightError:
+                  $ref: "#/components/examples/RekeyOwnerPreflightErrorExample"
+                partialFailure:
+                  $ref: "#/components/examples/RekeyOwnerPartialFailureExample"
+
   /api/saved-configs/{id}/edit-session/shell:
     get:
       operationId: openEditSessionShell
@@ -2761,7 +3094,6 @@ paths:
         an `isDefault` flag. When the catalog is non-empty, exactly one
         entry must be the default; an empty catalog is also valid.
         Read-only API keys can call this endpoint.
-
       tags:
         - Settings
       security:
@@ -2787,7 +3119,6 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "500":
           $ref: "#/components/responses/InternalError"
-
     put:
       operationId: setHarnessToolImages
       x-agenthive-access-level: admin
@@ -2800,7 +3131,6 @@ paths:
         `name` values are rejected with `400`. Each entry requires `name`,
         `repository`, and `tag`. The `description` and `isDefault` fields
         are optional. Returns the updated catalog on success.
-
       tags:
         - Settings
       security:
@@ -2837,6 +3167,329 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
+
+  /api/capabilities:
+    get:
+      operationId: listCapabilities
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: true
+      summary: List capabilities
+      description: >
+        Returns the capability catalog in its defined order. Entries include
+        settings schemas, defaults, compatibility, and caller-specific
+        availability. The list omits the full description and skill content;
+        use the detail operation for those. Admin responses may include
+        definition status for seeded extension capabilities.
+      tags:
+        - Capability catalog
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "200":
+          description: Catalog entries.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CapabilityInfo"
+              examples:
+                builtInCatalog:
+                  summary: Built-in catalog entries
+                  value:
+                    - id: toolbox
+                      tier: core
+                      source: builtin
+                      displayName: Toolbox
+                      category: Dev tools
+                      hiveLabel: TOOLS
+                      summary: The full agent-tools toolbox (binaries, compilers, utilities) copied or mounted into the agent container
+                      requires: {toolbox: false, adminOnly: false}
+                      compatibility: {agentTypes: ["*"], modes: [persistent, task]}
+                      adds: {sidecars: [], namespaces: [], podSecurity: "", surfaces: []}
+                      settings:
+                        - {key: image, type: string, label: Toolbox image, ui: {component: toolbox-image}}
+                        - {key: delivery, type: enum, label: Delivery mode, default: copy, values: [copy, image-volume]}
+                      fleetSettings:
+                        - {key: label, type: string, label: Hive label, default: TOOLS, max: 6}
+                      available: true
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/capabilities/{id}:
+    parameters:
+      - $ref: "#/components/parameters/CapabilityID"
+    get:
+      operationId: getCapability
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: true
+      summary: Get capability details
+      description: >
+        Returns one built-in or valid extension catalog entry, including its
+        full description and effective skill content when it has a skill.
+        Availability and host-override metadata reflect the caller and current
+        field-gating settings. Unknown IDs return 404.
+      tags:
+        - Capability catalog
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "200":
+          description: Capability details.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CapabilityInfo"
+              examples:
+                browser:
+                  summary: Browser capability detail
+                  value:
+                    id: browser
+                    tier: core
+                    source: builtin
+                    displayName: Browser
+                    category: Dev tools
+                    hiveLabel: WEB
+                    summary: A Chromium browser the agent drives over CDP for web debugging and screenshots
+                    description: Browser capability documentation.
+                    requires: {toolbox: true, adminOnly: false}
+                    compatibility: {agentTypes: ["*"], modes: [persistent, task], conflictsWith: [browser-headless]}
+                    adds: {sidecars: [browser], namespaces: [], podSecurity: "", surfaces: [web]}
+                    skill: {name: browser, content: "# Browser skill"}
+                    settings:
+                      - {key: web, type: surface, label: Web UI, password: true, hostSuffix: browser}
+                    fleetSettings:
+                      - {key: image, type: image, default: {repository: ghcr.io/vadimzharov/agenthive-browser, tag: v0.1.0}}
+                      - {key: resources, type: resources, default: {requests: {cpu: 200m, memory: 512Mi}, limits: {memory: 2Gi}}}
+                      - {key: label, type: string, label: Hive label, default: WEB, max: 6}
+                    available: true
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    put:
+      operationId: updateCapability
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Update a capability definition
+      description: >
+        If `spec` is supplied, replaces the stored definition with it; if
+        omitted, validates and saves the current definition without changes.
+        Updates are limited to seeded capabilities. The definition is validated
+        against the other capabilities before it is stored. Invalid definitions
+        return 400; unknown capabilities return 404. This operation does not
+        create arbitrary capability resources. Because the entire spec is
+        replaced, clients must first fetch the full definition via
+        `GET /api/capabilities/{id}/definition`, use its `spec` as the starting
+        point, apply their intended changes, and send the complete spec back.
+        Sending a partial spec will silently discard any fields not included
+        in the request.
+      tags:
+        - Capability catalog
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CapabilityUpdateRequest"
+            examples:
+              validateOnly:
+                summary: Validate and save the current definition without changes
+                value: {}
+      responses:
+        "200":
+          description: Updated capability detail.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CapabilityInfo"
+              example:
+                 id: code-server
+                 tier: extension
+                 source: builtin
+                 displayName: code-server IDE
+                 category: Dev tools
+                 hiveLabel: IDE
+                 summary: A code-server IDE sidecar sharing the agent's workspace
+                 requires: {toolbox: false, adminOnly: false}
+                 compatibility: {agentTypes: ["*"], modes: [persistent]}
+                 adds: {sidecars: [code-server], namespaces: [], podSecurity: restricted, surfaces: [ide]}
+                 settings: [{key: ide, type: surface, label: "IDE web UI"}]
+                 fleetSettings: [{key: image, type: image}, {key: resources, type: resources}, {key: label, type: string}]
+                 available: true
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/capabilities/{id}/validate:
+    parameters:
+      - $ref: "#/components/parameters/CapabilityID"
+    post:
+      operationId: validateCapability
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Validate a capability definition
+      description: >
+        Dry-runs validation of the supplied spec, or the current stored
+        definition when `spec` is omitted. This checks definition constraints
+        without saving changes. Validation failures return 200 with `valid:
+        false` and an errors array; malformed JSON returns 400.
+      tags:
+        - Capability catalog
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CapabilityValidateRequest"
+            examples:
+              validateCurrent:
+                summary: Validate the stored definition
+                value: {}
+              validateProposed:
+                summary: Validate a proposed definition without saving it
+                value:
+                  spec:
+                    displayName: code-server IDE
+                    category: Dev tools
+                    summary: Browser-based development environment
+      responses:
+        "200":
+          description: Validation result; invalid definitions are reported in the response body.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CapabilityValidateResult"
+              examples:
+                valid:
+                  value: {valid: true}
+                invalid:
+                  value: {valid: false, errors: ["Invalid: definition is not valid"]}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/capabilities/{id}/definition:
+    parameters:
+      - $ref: "#/components/parameters/CapabilityID"
+    get:
+      operationId: getCapabilityDefinition
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Get a capability definition
+      description: >
+        Returns the current and embedded built-in specs plus definition status
+        for a seeded extension capability. Core and unknown IDs return 404.
+      tags:
+        - Capability catalog
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "200":
+          description: Current definition, built-in baseline, and status.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CapabilityDefinitionResponse"
+              example:
+                id: code-server
+                spec:
+                  displayName: code-server IDE
+                  category: Dev tools
+                  summary: Browser-based development environment
+                builtIn:
+                  displayName: code-server IDE
+                  category: Dev tools
+                  summary: Browser-based development environment
+                status:
+                  valid: true
+                  reason: Valid
+                  message: Capability definition is valid
+                  modified: false
+                  newerBuiltInAvailable: false
+                  inUse: true
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/capabilities/{id}/reset:
+    parameters:
+      - $ref: "#/components/parameters/CapabilityID"
+    post:
+      operationId: resetCapabilityDefinition
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Reset a capability definition
+      description: >
+        Replaces a seeded extension capability's current definition with its
+        embedded built-in seed and returns the updated definition response.
+        Core and unknown IDs return 404; a seed that fails validation returns
+        400. This operation cannot reset arbitrary capability IDs.
+      tags:
+        - Capability catalog
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "200":
+          description: Reset definition and status.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CapabilityDefinitionResponse"
+              example:
+                id: code-server
+                spec: {displayName: code-server IDE, category: Dev tools, summary: Browser-based development environment}
+                builtIn: {displayName: code-server IDE, category: Dev tools, summary: Browser-based development environment}
+                status: {valid: true, reason: Valid, message: Capability definition is valid, modified: false, newerBuiltInAvailable: false, inUse: false}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/capabilities/{id}/fleet-settings:
     get:
@@ -2885,7 +3538,6 @@ paths:
           $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/InternalError"
-
     put:
       operationId: setCapabilityFleetSettings
       x-agenthive-access-level: admin
@@ -2995,8 +3647,10 @@ paths:
         and later entries are not processed. After an error, GET this endpoint
         to inspect the effective values before retrying. An unknown `agentType`
         returns `400`. `displayName` is accepted but ignored and may be omitted;
-        only `repository` and `tag` are persisted. Returns all effective agent
-        defaults on success.
+        only `repository` and `tag` are persisted. **Omitting a string field
+        (repository or tag) resets it**: the empty value is saved, and the
+        getter falls back to the hardcoded profile default for that field.
+        Returns all effective agent defaults on success.
 
       tags:
         - Settings
@@ -3034,6 +3688,82 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
+
+  /api/capabilities/{id}/skill:
+    parameters:
+      - $ref: "#/components/parameters/CapabilityID"
+    put:
+      operationId: setCapabilitySkill
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Override a built-in capability skill
+      description: >
+        Sets the built-in skill content for a catalog capability that has an
+        associated skill, then returns its catalog detail. An empty content
+        string removes the override and restores the bundled default. Unknown
+        capabilities return 404; capabilities without a built-in skill return
+        400.
+      tags:
+        - Capability catalog
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CapabilitySkillRequest"
+            examples:
+              override:
+                summary: Set skill content
+                value:
+                  content: "# Buildkit\nUse the buildkit daemon to build and push images."
+              reset:
+                summary: Restore bundled skill by clearing the override
+                value:
+                  content: ""
+      responses:
+        "200":
+          description: Updated catalog detail, including effective skill content.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CapabilityInfo"
+              example:
+                id: buildkit
+                tier: core
+                source: builtin
+                displayName: Docker build
+                category: Build & ship
+                hiveLabel: BK
+                summary: A buildkitd daemon for building and pushing container images
+                requires: {toolbox: true, adminOnly: false}
+                compatibility: {agentTypes: ["*"], modes: [persistent, task]}
+                adds: {sidecars: [], namespaces: [hive-<id>-build], podSecurity: "", surfaces: []}
+                skill: {name: buildkitd, content: "# Buildkit"}
+                settings:
+                  - {key: registryCredentialIds, type: credentialRefs, credentialType: registry, label: Registry credentials}
+                fleetSettings:
+                  - {key: image, type: image, default: {repository: moby/buildkit, tag: latest}}
+                  - {key: resources, type: resources, default: {requests: {cpu: 500m, memory: 1Gi}, limits: {cpu: 2, memory: 4Gi}}}
+                  - {key: isolation, type: enum, default: rootless, values: [rootless, kata, privileged]}
+                  - {key: userNamespace, type: bool, default: true}
+                  - {key: runtimeClassName, type: string}
+                  - {key: label, type: string, label: Hive label, default: BK, max: 6}
+                available: true
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/agent-resource-defaults:
     get:
@@ -3087,6 +3817,8 @@ paths:
         to inspect the effective values before retrying. An unknown `agentType`
         returns `400`. `displayName` is accepted but ignored and may be omitted;
         only `requestsCpu`, `requestsMemory`, and `limitsMemory` are persisted.
+        **Omitting a string field resets it**: the empty value is saved, and
+        the getter falls back to the hardcoded fallback for that field.
         Returns all effective resource defaults on success.
 
       tags:
@@ -3125,6 +3857,38 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
+
+  /api/capabilities/buildkit/isolation:
+    get:
+      operationId: getBuildkitIsolationSettings
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: true
+      summary: Get buildkit isolation settings
+      description: >
+        Returns the fleet-wide buildkit isolation configuration. Defaults are
+        `rootless` isolation and user namespaces enabled. The runtime class
+        name is used when isolation is `kata`.
+      tags:
+        - Capability catalog
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "200":
+          description: Current buildkit isolation settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BuildkitIsolationSettings"
+              examples:
+                defaults:
+                  value: {isolation: rootless, userNamespace: true, runtimeClassName: ""}
+                kata:
+                  value: {isolation: kata, userNamespace: true, runtimeClassName: kata-qemu}
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/runtime-classes:
     get:
@@ -3241,8 +4005,17 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
-
 components:
+  parameters:
+    CapabilityID:
+      name: id
+      in: path
+      required: true
+      description: Capability catalog ID.
+      example: buildkit
+      schema:
+        type: string
+
   securitySchemes:
     cookieAuth:
       type: apiKey
@@ -3270,6 +4043,564 @@ components:
       required:
         - error
 
+    CapabilityInfo:
+      type: object
+      description: >
+        Catalog entry. List responses omit description and skill content;
+        detail responses include both when available. `definitionStatus` is
+        present only for admins on extension definitions.
+      properties:
+        id: {type: string}
+        tier: {type: string, enum: [core, extension]}
+        source: {type: string}
+        displayName: {type: string}
+        category: {type: string}
+        hiveLabel: {type: string}
+        summary: {type: string}
+        description: {type: string}
+        requires:
+          $ref: "#/components/schemas/CapabilityRequires"
+        compatibility:
+          $ref: "#/components/schemas/CapabilityCompat"
+        adds:
+          $ref: "#/components/schemas/CapabilityAdds"
+        skill:
+          $ref: "#/components/schemas/CapabilitySkillInfo"
+        settings:
+          type: array
+          items:
+            $ref: "#/components/schemas/SettingSchema"
+        fleetSettings:
+          type: array
+          items:
+            $ref: "#/components/schemas/SettingSchema"
+        available: {type: boolean}
+        unavailableReason:
+          type: string
+        definitionStatus:
+          $ref: "#/components/schemas/CapabilityDefinitionStatus"
+      required: [id, tier, source, displayName, category, hiveLabel, summary, requires, compatibility, adds, settings, fleetSettings, available]
+
+    CapabilityRequires:
+      type: object
+      properties:
+        toolbox: {type: boolean}
+        adminOnly: {type: boolean}
+        kubernetesVersion: {type: string}
+      required: [toolbox, adminOnly]
+
+    CapabilityCompat:
+      type: object
+      properties:
+        agentTypes: {type: array, items: {type: string}}
+        modes: {type: array, items: {type: string}}
+        builtInFor: {type: array, items: {type: string}}
+        conflictsWith: {type: array, items: {type: string}}
+      required: [agentTypes, modes]
+
+    CapabilityAdds:
+      type: object
+      properties:
+        sidecars: {type: array, items: {type: string}}
+        namespaces: {type: array, items: {type: string}}
+        podSecurity: {type: string}
+        surfaces: {type: array, items: {type: string}}
+      required: [sidecars, namespaces, podSecurity, surfaces]
+
+    CapabilitySkillInfo:
+      type: object
+      properties:
+        name: {type: string}
+        content: {type: string}
+      required: [name]
+
+    CapabilityDefinitionStatus:
+      type: object
+      properties:
+        valid: {type: boolean}
+        modified: {type: boolean}
+        newerBuiltInAvailable: {type: boolean}
+        message: {type: string}
+      required: [valid, modified, newerBuiltInAvailable]
+
+    SettingSchema:
+      type: object
+      description: >
+        Describes one fleet or per-instance setting for a capability.
+        The `type` field determines the expected JSON type of the value.
+        For enum types, `values` lists the allowed options. For string
+        types, `min`/`max` constrain the length.
+      properties:
+        key:
+          type: string
+          description: Setting key name.
+        type:
+          type: string
+          description: JSON type of the value (e.g. `string`, `integer`, `boolean`, `enum`).
+        default:
+          description: >
+            Default value for the setting. May be any JSON value: string,
+            boolean, number, object, or array. Go type is json.RawMessage.
+        label:
+          type: string
+          description: Human-readable label.
+        help:
+          type: string
+          description: Help text shown in the UI.
+        adminOnly:
+          type: boolean
+          description: Whether only admins can change this setting.
+        createOnly:
+          type: boolean
+          description: Whether the setting can only be set at instance creation time.
+        required:
+          type: boolean
+          description: Whether the setting must have a non-default value.
+        values:
+          type: array
+          items:
+            type: string
+          description: Allowed values for enum-type settings.
+        min:
+          type: [integer, 'null']
+          description: Minimum value or length.
+        max:
+          type: [integer, 'null']
+          description: Maximum value or length.
+        pattern:
+          type: string
+          description: Regex pattern for string validation.
+        credentialType:
+          type: string
+          description: Credential type for credential-linked settings.
+        password:
+          type: boolean
+          description: Whether the setting holds a password value.
+        hostSuffix:
+          type: string
+          description: Hostname suffix for host-type settings.
+        hostAdminOnly:
+          type: boolean
+          description: Whether only admins can set the host value.
+        ui:
+          $ref: "#/components/schemas/UIComponent"
+      required:
+        - key
+        - type
+
+    UIComponent:
+      type: object
+      properties:
+        component: {type: string}
+      required: [component]
+
+    FleetSettingsResponse:
+      type: object
+      description: >
+        Response for GET and successful PUT of
+        `/api/capabilities/{id}/fleet-settings`. Contains the schema
+        (list of configurable keys with type, label, help, constraints)
+        and the current effective values (defaults merged with admin
+        overrides).
+      properties:
+        schema:
+          type: array
+          items:
+            $ref: "#/components/schemas/SettingSchema"
+          description: Schema describing all configurable fleet settings.
+        values:
+          type: object
+          description: Current effective values for each setting key.
+          additionalProperties: true
+      required:
+        - schema
+        - values
+
+    FleetSettingsPutRequest:
+      type: object
+      description: >
+        Request body for PUT `/api/capabilities/{id}/fleet-settings`.
+        Only keys present in `values` are merged; omitted keys are
+        unchanged. Unknown keys are rejected with `400`.
+      properties:
+        values:
+          type: object
+          description: Settings to update. Only known keys are accepted.
+          additionalProperties: true
+      required:
+        - values
+
+    HarnessToolImage:
+      type: object
+      description: >
+        One entry returned in the admin-managed harness tool images catalog.
+        `name` is a human-readable label for the New Instance dialog's selector.
+        When the catalog is non-empty, exactly one entry has `isDefault: true`;
+        an empty catalog is also valid.
+      properties:
+        name:
+          type: string
+          description: Human-readable label for the image entry.
+        repository:
+          type: string
+          description: Container image repository (e.g. `ghcr.io/vadimzharov/agent-tools`).
+        tag:
+          type: string
+          description: Image tag (e.g. `v1.0.0`).
+        description:
+          type: string
+          description: Description of this image; always emitted in responses.
+        isDefault:
+          type: boolean
+          description: >
+            Whether this image is the default for new instances. When the
+            catalog is non-empty, exactly one entry has the default.
+      required:
+        - name
+        - repository
+        - tag
+        - description
+        - isDefault
+
+    HarnessToolImageRequest:
+      type: object
+      description: >
+        An entry submitted when replacing the harness tool images catalog.
+        `isDefault` and `description` are optional; when the catalog is
+        non-empty, exactly one entry must have `isDefault: true`. An empty
+        catalog is also valid.
+      properties:
+        name:
+          type: string
+          description: Human-readable label for the image entry.
+        repository:
+          type: string
+          description: Container image repository (e.g. `ghcr.io/vadimzharov/agent-tools`).
+        tag:
+          type: string
+          description: Image tag (e.g. `v1.0.0`).
+        description:
+          type: string
+          description: Optional description of this image.
+        isDefault:
+          type: boolean
+          description: >
+            Whether this image is the default for new instances. When the
+            catalog is non-empty, exactly one entry must have the default.
+      required:
+        - name
+        - repository
+        - tag
+
+    CapabilityUpdateRequest:
+      type: object
+      description: When supplied, spec replaces the stored definition. If omitted, the current definition is validated and saved without changes.
+      properties:
+        spec:
+          $ref: "#/components/schemas/AgentCapabilitySpec"
+
+    CapabilityValidateRequest:
+      type: object
+      description: Validates the supplied spec without saving it; if omitted, validates the current definition.
+      properties:
+        spec:
+          $ref: "#/components/schemas/AgentCapabilitySpec"
+
+    CapabilityValidateResult:
+      type: object
+      properties:
+        valid: {type: boolean}
+        errors: {type: array, items: {type: string}}
+      required: [valid]
+
+    CapabilityDefinitionResponse:
+      type: object
+      properties:
+        id: {type: string}
+        spec:
+          $ref: "#/components/schemas/AgentCapabilitySpec"
+        builtIn:
+          $ref: "#/components/schemas/AgentCapabilitySpec"
+        status:
+          $ref: "#/components/schemas/CapabilityDefinitionStatusDetail"
+      required: [id, spec, builtIn, status]
+
+    CapabilityDefinitionStatusDetail:
+      type: object
+      properties:
+        valid: {type: boolean}
+        reason: {type: string}
+        message: {type: string}
+        modified: {type: boolean}
+        newerBuiltInAvailable: {type: boolean}
+        inUse: {type: boolean}
+      required: [valid, modified, newerBuiltInAvailable, inUse]
+
+    CapabilitySkillRequest:
+      type: object
+      description: Omit content or set it to an empty string to restore the bundled default skill.
+      properties:
+        content: {type: string}
+
+    BuildkitIsolationSettings:
+      type: object
+      properties:
+        isolation: {type: string, enum: [rootless, kata, privileged]}
+        userNamespace: {type: boolean}
+        runtimeClassName: {type: string}
+      required: [isolation, userNamespace, runtimeClassName]
+
+    AgentCapabilitySpec:
+      type: object
+      description: Capability definition spec accepted by the definition update and validation operations.
+      properties:
+        displayName: {type: string}
+        shortName: {type: string}
+        category: {type: string}
+        hiveLabel: {type: string}
+        summary: {type: string}
+        description: {type: string}
+        compatibility:
+          $ref: "#/components/schemas/CapabilityCompatSpec"
+        requires:
+          $ref: "#/components/schemas/CapabilityRequiresSpec"
+        settings:
+          type: array
+          items: {$ref: "#/components/schemas/SettingSpec"}
+        fleetSettings:
+          type: array
+          items: {$ref: "#/components/schemas/SettingSpec"}
+        secrets:
+          type: array
+          items: {$ref: "#/components/schemas/SecretSpec"}
+        namespace:
+          $ref: "#/components/schemas/CapabilityNamespaceSpec"
+        chart:
+          $ref: "#/components/schemas/CapabilityChartSpec"
+        agent:
+          $ref: "#/components/schemas/AgentSpec"
+        skill:
+          $ref: "#/components/schemas/SkillSpec"
+        backend:
+          type: object
+          additionalProperties: false
+      required: [displayName, category, summary]
+
+    CapabilityCompatSpec:
+      type: object
+      properties:
+        agentTypes: {type: array, items: {type: string}}
+        modes: {type: array, items: {type: string}}
+
+    CapabilityRequiresSpec:
+      type: object
+      properties:
+        toolbox: {type: boolean}
+        adminOnly: {type: boolean}
+
+    SettingSpec:
+      type: object
+      properties:
+        key: {type: string}
+        type: {type: string}
+        default: {}
+        label: {type: string}
+        help: {type: string}
+        adminOnly: {type: boolean}
+        createOnly: {type: boolean}
+        required: {type: boolean}
+        values: {type: array, items: {type: string}}
+        min: {type: integer}
+        max: {type: integer}
+        pattern: {type: string}
+        credentialType: {type: string}
+        password: {type: boolean}
+        hostSuffix: {type: string}
+        hostAdminOnly: {type: boolean}
+        ui: {$ref: "#/components/schemas/UISpec"}
+      required: [key, type]
+
+    UISpec:
+      type: object
+      properties:
+        component: {type: string}
+      required: [component]
+
+    SecretSpec:
+      type: object
+      properties:
+        name: {type: string}
+        length: {type: integer}
+      required: [name]
+
+    CapabilityNamespaceSpec:
+      type: object
+      properties:
+        podSecurity: {type: string}
+        quota: {type: object, additionalProperties: {type: string}}
+        deletePolicy: {type: string}
+        reachAgent: {type: boolean}
+        ingressFromFleetPeers: {type: boolean}
+
+    CapabilityChartSpec:
+      type: object
+      properties:
+        oci: {type: string}
+        version: {type: string}
+        digest: {type: string}
+        credentialRef: {type: [string, 'null']}
+        values: {type: string}
+        readiness: {$ref: "#/components/schemas/ReadinessSpec"}
+
+    ReadinessSpec:
+      type: object
+      properties:
+        timeout: {type: string}
+
+    AgentSpec:
+      type: object
+      properties:
+        env: {type: array, items: {$ref: "#/components/schemas/EnvEntry"}}
+        envFromCredential: {type: array, items: {$ref: "#/components/schemas/EnvFromCredentialEntry"}}
+        access: {type: array, items: {$ref: "#/components/schemas/AccessEntry"}}
+        role: {$ref: "#/components/schemas/RoleSpec"}
+        serviceAccountToken: {type: boolean}
+        initContainers: {type: array, items: {$ref: "#/components/schemas/ContainerSpec"}}
+        sidecars: {type: array, items: {$ref: "#/components/schemas/ContainerSpec"}}
+        volumes: {type: array, items: {$ref: "#/components/schemas/VolumeSpec"}}
+        files: {type: array, items: {$ref: "#/components/schemas/FileSpec"}}
+        podSecurity: {type: string}
+        surfaces: {type: array, items: {$ref: "#/components/schemas/SurfaceSpec"}}
+
+    EnvEntry:
+      type: object
+      properties:
+        name: {type: string}
+        value: {type: string}
+      required: [name]
+
+    EnvFromCredentialEntry:
+      type: object
+      properties:
+        type: {type: string}
+        keys: {type: array, items: {type: string}}
+      required: [type]
+
+    AccessEntry:
+      type: object
+      properties:
+        port: {type: integer}
+        from: {type: array, items: {type: string}}
+
+    RoleSpec:
+      type: object
+      properties:
+        clusterRole: {type: string}
+        rules: {type: array, items: {$ref: "#/components/schemas/RoleRuleSpec"}}
+
+    RoleRuleSpec:
+      type: object
+      properties:
+        apiGroups: {type: array, items: {type: string}}
+        resources: {type: array, items: {type: string}}
+        verbs: {type: array, items: {type: string}}
+
+    ContainerSpec:
+      type: object
+      properties:
+        name: {type: string}
+        image: {type: string}
+        command: {type: array, items: {type: string}}
+        args: {type: array, items: {type: string}}
+        env: {type: array, items: {$ref: "#/components/schemas/EnvEntry"}}
+        envFrom: {type: array, items: {$ref: "#/components/schemas/EnvFromSourceSpec"}}
+        readinessProbe: {$ref: "#/components/schemas/ProbeSpec"}
+        livenessProbe: {$ref: "#/components/schemas/ProbeSpec"}
+        ports: {type: array, items: {$ref: "#/components/schemas/ContainerPortSpec"}}
+        volumeMounts: {type: array, items: {$ref: "#/components/schemas/VolumeMountSpec"}}
+        resources: {type: string}
+        securityContext: {}
+      required: [name, image]
+
+    EnvFromSourceSpec:
+      type: object
+      properties:
+        secretRef: {$ref: "#/components/schemas/EnvFromSecretRef"}
+        configMapRef: {$ref: "#/components/schemas/EnvFromConfigMapRef"}
+
+    EnvFromSecretRef:
+      type: object
+      properties:
+        name: {type: string}
+      required: [name]
+
+    EnvFromConfigMapRef:
+      type: object
+      properties:
+        name: {type: string}
+      required: [name]
+
+    ProbeSpec:
+      type: object
+      properties:
+        tcpSocket: {$ref: "#/components/schemas/ProbeTCPSocket"}
+        initialDelaySeconds: {type: integer}
+        periodSeconds: {type: integer}
+
+    ProbeTCPSocket:
+      type: object
+      properties:
+        port: {type: string}
+      required: [port]
+
+    ContainerPortSpec:
+      type: object
+      properties:
+        name: {type: string}
+        containerPort: {type: integer}
+      required: [containerPort]
+
+    VolumeMountSpec:
+      type: object
+      properties:
+        name: {type: string}
+        mountPath: {type: string}
+      required: [name, mountPath]
+
+    VolumeSpec:
+      type: object
+      properties:
+        name: {type: string}
+        persistent: {$ref: "#/components/schemas/PersistentVolumeSpec"}
+      required: [name]
+
+    PersistentVolumeSpec:
+      type: object
+      properties:
+        size: {type: string}
+
+    FileSpec:
+      type: object
+      properties:
+        path: {type: string}
+        content: {type: string}
+        secret: {type: string}
+      required: [path]
+
+    SurfaceSpec:
+      type: object
+      properties:
+        key: {type: string}
+        port: {type: integer}
+        portName: {type: string}
+      required: [key, port]
+
+    SkillSpec:
+      type: object
+      properties:
+        name: {type: string}
+        content: {type: string}
+      required: [name]
     VersionResponse:
       type: object
       description: >
@@ -4598,180 +5929,6 @@ components:
       required:
         - instructions
 
-    HarnessToolImage:
-      type: object
-      description: >
-        One entry returned in the admin-managed harness tool images catalog.
-        `name` is a human-readable label for the New Instance dialog's selector.
-        When the catalog is non-empty, exactly one entry has `isDefault: true`;
-        an empty catalog is also valid.
-      properties:
-        name:
-          type: string
-          description: Human-readable label for the image entry.
-        repository:
-          type: string
-          description: Container image repository (e.g. `ghcr.io/vadimzharov/agent-tools`).
-        tag:
-          type: string
-          description: Image tag (e.g. `v1.0.0`).
-        description:
-          type: string
-          description: Description of this image; always emitted in responses.
-        isDefault:
-          type: boolean
-          description: >
-            Whether this image is the default for new instances. When the
-            catalog is non-empty, exactly one entry has the default.
-      required:
-        - name
-        - repository
-        - tag
-        - description
-        - isDefault
-
-    HarnessToolImageRequest:
-      type: object
-      description: >
-        An entry submitted when replacing the harness tool images catalog.
-        `isDefault` and `description` are optional; when the catalog is
-        non-empty, exactly one entry must have `isDefault: true`. An empty
-        catalog is also valid.
-      properties:
-        name:
-          type: string
-          description: Human-readable label for the image entry.
-        repository:
-          type: string
-          description: Container image repository (e.g. `ghcr.io/vadimzharov/agent-tools`).
-        tag:
-          type: string
-          description: Image tag (e.g. `v1.0.0`).
-        description:
-          type: string
-          description: Optional description of this image.
-        isDefault:
-          type: boolean
-          description: >
-            Whether this image is the default for new instances. When the
-            catalog is non-empty, exactly one entry must have the default.
-      required:
-        - name
-        - repository
-        - tag
-
-
-    SettingSchema:
-      type: object
-      description: >
-        Describes one fleet or per-instance setting for a capability.
-        The `type` field determines the expected JSON type of the value.
-        For enum types, `values` lists the allowed options. For string
-        types, `min`/`max` constrain the length.
-      properties:
-        key:
-          type: string
-          description: Setting key name.
-        type:
-          type: string
-          description: JSON type of the value (e.g. `string`, `integer`, `boolean`, `enum`).
-        default:
-          description: >
-            Default value for the setting. May be any JSON value: string,
-            boolean, number, object, or array. Go type is json.RawMessage.
-        label:
-          type: string
-          description: Human-readable label.
-        help:
-          type: string
-          description: Help text shown in the UI.
-        adminOnly:
-          type: boolean
-          description: Whether only admins can change this setting.
-        createOnly:
-          type: boolean
-          description: Whether the setting can only be set at instance creation time.
-        required:
-          type: boolean
-          description: Whether the setting must have a non-default value.
-        values:
-          type: array
-          items:
-            type: string
-          description: Allowed values for enum-type settings.
-        min:
-          type: [integer, 'null']
-          description: Minimum value or length.
-        max:
-          type: [integer, 'null']
-          description: Maximum value or length.
-        pattern:
-          type: string
-          description: Regex pattern for string validation.
-        credentialType:
-          type: string
-          description: Credential type for credential-linked settings.
-        password:
-          type: boolean
-          description: Whether the setting holds a password value.
-        hostSuffix:
-          type: string
-          description: Hostname suffix for host-type settings.
-        hostAdminOnly:
-          type: boolean
-          description: Whether only admins can set the host value.
-        ui:
-          $ref: "#/components/schemas/UIComponent"
-      required:
-        - key
-        - type
-
-    UIComponent:
-      type: object
-      description: UI component escape hatch for custom frontend rendering.
-      properties:
-        component:
-          type: string
-          description: Component name.
-      required:
-        - component
-
-    FleetSettingsResponse:
-      type: object
-      description: >
-        Response for GET and successful PUT of
-        `/api/capabilities/{id}/fleet-settings`. Contains the schema
-        (list of configurable keys with type, label, help, constraints)
-        and the current effective values (defaults merged with admin
-        overrides).
-      properties:
-        schema:
-          type: array
-          items:
-            $ref: "#/components/schemas/SettingSchema"
-          description: Schema describing all configurable fleet settings.
-        values:
-          type: object
-          description: Current effective values for each setting key.
-          additionalProperties: true
-      required:
-        - schema
-        - values
-
-    FleetSettingsPutRequest:
-      type: object
-      description: >
-        Request body for PUT `/api/capabilities/{id}/fleet-settings`.
-        Only keys present in `values` are merged; omitted keys are
-        unchanged. Unknown keys are rejected with `400`.
-      properties:
-        values:
-          type: object
-          description: Settings to update. Only known keys are accepted.
-          additionalProperties: true
-      required:
-        - values
-
     CloneTarget:
       type: object
       description: Resolved clone target for a repository.
@@ -5428,6 +6585,234 @@ components:
             only an unowned repository or one they personally own. Any admin
             may unshare any shared repository.
 
+    LoginRequest:
+      type: object
+      description: >
+        Request body for `POST /api/auth/login`. Both fields are
+        required. The password is `writeOnly` and never echoed back.
+      properties:
+        username:
+          type: string
+          description: Username from the local htpasswd Secret.
+        password:
+          type: string
+          writeOnly: true
+          description: Plaintext password (validated against bcrypt hash).
+      required:
+        - username
+        - password
+
+    LoginResponse:
+      type: object
+      description: >
+        Response body on successful login. The session cookie is set
+        separately on the `Set-Cookie` header.
+      properties:
+        subject:
+          type: string
+          description: >
+            Authenticated subject, prefixed with `local:` for local
+            auth (e.g. `local:admin`).
+        role:
+          type: string
+          enum: [user, admin]
+          description: Role derived from the admin users list.
+      required:
+        - subject
+        - role
+
+    SaveConfigRequest:
+      type: object
+      description: >
+        Request body for `POST /api/instances/{id}/save-config`. The
+        `name` field is optional and defaults to the instance name.
+      properties:
+        name:
+          type: string
+          description: >
+            Saved config name. Defaults to the instance name if omitted
+            or empty. Must be unique among the caller's saved configs.
+      required: []
+
+    TransferOwnerRequest:
+      type: object
+      description: >
+        Request body for `PUT /api/instances/{id}/owner`. The `owner`
+        field is the target subject (e.g. `local:bob`).
+      properties:
+        owner:
+          type: string
+          description: >
+            Required. Target owner subject. Must have a valid format
+            (`none:`, `local:<user>`, `jwt:<issuer>#<sub>`, or
+            `header:<user>`). In local mode the user must exist in the
+            users Secret; proxy mode has no user directory check.
+      required:
+        - owner
+
+    OwnerSummary:
+      type: object
+      description: >
+        One owner subject in `GET /api/owners`: what it owns, and what
+        AgentHive knows about it.
+      properties:
+        subject:
+          type: string
+          description: Owner subject (e.g. `local:alice`).
+        name:
+          type: string
+          description: Display name, if recorded in known users.
+        email:
+          type: string
+          description: Email address, if recorded in known users.
+        lastSeen:
+          type: [string, 'null']
+          format: date-time
+          description: When this subject last signed in.
+        canSignIn:
+          type: boolean
+          description: >
+            False when nobody can sign in as this subject under the
+            current auth mode.
+        instances:
+          type: integer
+          format: int64
+          description: Number of instances owned.
+        credentials:
+          type: integer
+          format: int64
+          description: Number of credentials owned.
+        repositories:
+          type: integer
+          format: int64
+          description: Number of repositories owned.
+        savedConfigs:
+          type: integer
+          format: int64
+          description: Number of saved configs owned.
+      required:
+        - subject
+        - canSignIn
+        - instances
+        - credentials
+        - repositories
+        - savedConfigs
+
+    RekeyOwnerRequest:
+      type: object
+      description: >
+        Request body for `POST /api/owners/rekey`. Both `from` and `to`
+        are required. Use `dryRun: true` to preview without moving.
+      properties:
+        from:
+          type: string
+          description: Source owner subject to move objects from.
+        to:
+          type: string
+          description: Target owner subject to move objects to.
+        dryRun:
+          type: boolean
+          default: false
+          description: >
+            When true, only the planned move is returned; nothing is
+            actually moved.
+      required:
+        - from
+        - to
+
+    RekeyResult:
+      type: object
+      description: >
+        What was moved (or would be moved in a dry run), grouped by
+        kind.
+      properties:
+        instances:
+          type: array
+          items:
+            type: string
+          description: Instance names that were moved.
+        credentials:
+          type: array
+          items:
+            type: string
+          description: Credential names that were moved.
+        repositories:
+          type: array
+          items:
+            type: string
+          description: Repository URLs that were moved.
+        savedConfigs:
+          type: array
+          items:
+            type: string
+          description: Saved config names that were moved.
+      required:
+        - instances
+        - credentials
+        - repositories
+        - savedConfigs
+
+    RekeyOwnerResponse:
+      type: object
+      description: >
+        Response body for `POST /api/owners/rekey` on success.
+      properties:
+        from:
+          type: string
+          description: Source subject.
+        to:
+          type: string
+          description: Target subject.
+        dryRun:
+          type: boolean
+          description: True if this was a dry run.
+        moved:
+          $ref: "#/components/schemas/RekeyResult"
+      required:
+        - from
+        - to
+        - dryRun
+        - moved
+
+    RekeyOwnerConflict:
+      type: object
+      description: >
+        Response body for `POST /api/owners/rekey` on name clash (409).
+      properties:
+        error:
+          type: string
+          description: Human-readable error with the clashing subject name.
+        conflicts:
+          $ref: "#/components/schemas/RekeyResult"
+        moved:
+          $ref: "#/components/schemas/RekeyResult"
+          description: >
+            Present only when a mid-way failure occurred during the
+            actual move (not dry-run); lists objects moved so far.
+      required:
+        - error
+        - conflicts
+
+    RekeyOwnerPartialFailure:
+      type: object
+      description: >
+        Response body for `POST /api/owners/rekey` on partial 409/500 after
+        the preflight passed. Contains `error`, `moved` (objects already
+        moved so far), and `conflicts` (names that clashed, if any).
+      properties:
+        error:
+          type: string
+          description: Human-readable error message with retry guidance.
+        moved:
+          $ref: "#/components/schemas/RekeyResult"
+        conflicts:
+          $ref: "#/components/schemas/RekeyResult"
+          description: Present only on mid-move 409; empty on 500.
+      required:
+        - error
+        - moved
+        - conflicts
+
     SavedConfig:
       type: object
       description: >
@@ -5630,7 +7015,10 @@ components:
       description: >
         One agent type's image override in a PUT request. `displayName` is
         accepted but ignored by the handler and may be omitted; only
-        `repository` and `tag` are persisted.
+        `repository` and `tag` are persisted. Omitting `repository` or `tag`
+        saves an empty string, which causes the getter to fall back to the
+        hardcoded profile default for that field — effectively resetting the
+        override for the omitted field while leaving other fields unchanged.
       properties:
         agentType:
           type: string
@@ -5641,18 +7029,25 @@ components:
           description: Optional and ignored; not needed when updating defaults.
         repository:
           type: string
-          description: Container image repository.
+          description: >
+            Container image repository. Omitting this field resets the
+            repository to the hardcoded profile default.
         tag:
           type: string
-          description: Image tag.
-      required: [agentType, repository, tag]
+          description: >
+            Image tag. Omitting this field resets the tag to the hardcoded
+            profile default.
+      required: [agentType]
 
     AgentResourceDefaultRequest:
       type: object
       description: >
         One agent type's CPU and memory override in a PUT request.
         `displayName` is accepted but ignored by the handler and may be
-        omitted; only the resource fields are persisted.
+        omitted; only the resource fields are persisted. Omitting any resource
+        field saves an empty string, which causes the getter to fall back to
+        the hardcoded fallback for that field — effectively resetting the
+        override for the omitted field while leaving other fields unchanged.
       properties:
         agentType:
           type: string
@@ -5663,14 +7058,20 @@ components:
           description: Optional and ignored; not needed when updating defaults.
         requestsCpu:
           type: string
-          description: CPU request.
+          description: >
+            CPU request. Omitting this field resets the value to the
+            hardcoded fallback (250m).
         requestsMemory:
           type: string
-          description: Memory request.
+          description: >
+            Memory request. Omitting this field resets the value to the
+            hardcoded fallback (512Mi).
         limitsMemory:
           type: string
-          description: Memory limit.
-      required: [agentType, requestsCpu, requestsMemory, limitsMemory]
+          description: >
+            Memory limit. Omitting this field resets the value to the
+            hardcoded fallback (2Gi).
+      required: [agentType]
 
   responses:
     BadRequest:
@@ -5733,6 +7134,130 @@ components:
             $ref: "#/components/schemas/Error"
 
   examples:
+    LoginRequestExample:
+      summary: Valid login credentials
+      value:
+        username: admin
+        password: example-password
+
+    LoginResponseAdmin:
+      summary: Admin login success
+      value:
+        subject: "local:admin"
+        role: admin
+
+    SaveConfigRequestDefault:
+      summary: Save with default name
+      value: {}
+
+    SavedConfigCreated:
+      summary: Saved config from instance
+      value:
+        name: my-workspace
+        id: bcdfghjklmnp
+        owner: "local:admin"
+        agentType: opencode
+        sourceInstance: my-workspace
+        sizeBytes: 1024
+        savedAt: "2026-01-02T03:04:05Z"
+        savedBy: "local:admin"
+
+    TransferOwnerRequestExample:
+      summary: Transfer to another local user
+      value:
+        owner: "local:bob"
+
+    OwnerSummaryList:
+      summary: Two owners with different object counts
+      value:
+        - subject: "local:admin"
+          name: Administrator
+          email: admin@example.com
+          lastSeen: "2026-01-15T10:00:00Z"
+          canSignIn: true
+          instances: 3
+          credentials: 1
+          repositories: 2
+          savedConfigs: 1
+        - subject: "local:bob"
+          canSignIn: true
+          instances: 1
+          credentials: 0
+          repositories: 0
+          savedConfigs: 0
+
+    RekeyOwnerRequestDryRun:
+      summary: Dry-run rekey request
+      value:
+        from: "local:olduser"
+        to: "local:newuser"
+        dryRun: true
+
+    RekeyOwnerResponseDryRun:
+      summary: Dry-run result
+      value:
+        from: "local:olduser"
+        to: "local:newuser"
+        dryRun: true
+        moved:
+          instances:
+            - my-instance
+          credentials: []
+          repositories:
+            - git@github.com:org/repo.git
+          savedConfigs:
+            - my-config
+
+    RekeyOwnerResponseMoved:
+      summary: Actual move result
+      value:
+        from: "local:olduser"
+        to: "local:newuser"
+        dryRun: false
+        moved:
+          instances:
+            - my-instance
+          credentials:
+            - my-ssh-key
+          repositories: []
+          savedConfigs:
+            - my-config
+
+    RekeyOwnerPreflightErrorExample:
+      summary: Storage error during preflight; nothing moved
+      value:
+        error: "list credentials for local:alice: storage error"
+
+    RekeyOwnerConflictExample:
+      summary: Name clash found during preflight; nothing moved
+      value:
+        error: "local:newuser already owns objects with these names; rename or delete them, then retry -- nothing was moved"
+        conflicts:
+          instances:
+            - my-instance
+          credentials: []
+          repositories: []
+          savedConfigs: []
+
+    RekeyOwnerPartialFailureExample:
+      summary: Mid-move failure; inspect moved before retrying
+      value:
+        error: "moving instance \"another-instance\": conflict -- re-run the same request to move the rest"
+        moved:
+          instances: []
+          credentials:
+            - my-ssh-key
+          repositories:
+            - git@github.com:org/repo.git
+          savedConfigs:
+            - my-config
+        conflicts:
+          instances:
+            - another-instance
+          credentials: []
+          repositories: []
+          savedConfigs: []
+
     VersionRelease:
       summary: Release version
       value:
@@ -5842,6 +7367,36 @@ components:
           resourceRequestsMemory: 512Mi
           resourceLimitsMemory: 1Gi
           deletionProtection: false
+          createdAt: "2026-01-02T03:04:05Z"
+          updatedAt: "2026-01-02T03:04:05Z"
+        phase: Running
+        podSecurityLevel: restricted
+        restartPending: false
+        restarting: false
+
+    InstanceTransferred:
+      summary: Instance after owner transfer
+      value:
+        spec:
+          name: sample-instance
+          id: bcdfghjklmnp
+          namespace: hive-bcdfghjklmnp
+          agentType: opencode
+          imageRepository: ghcr.io/example/agent
+          imageTag: v0.6.0
+          toolsImageRepository: ghcr.io/example/agent-tools
+          toolsImageTag: v0.6.0
+          storageConfigSize: 1Gi
+          storageDataSize: 5Gi
+          storageWorkspaceSize: 20Gi
+          storageClassName: standard
+          opencodeConfigJson: "{}"
+          ingressHost: ""
+          resourceRequestsCpu: 250m
+          resourceRequestsMemory: 512Mi
+          resourceLimitsMemory: 1Gi
+          deletionProtection: false
+          owner: "local:bob"
           createdAt: "2026-01-02T03:04:05Z"
           updatedAt: "2026-01-02T03:04:05Z"
         phase: Running
@@ -6067,10 +7622,7 @@ components:
           - key: isolation
             type: enum
             default: rootless
-            values:
-              - rootless
-              - kata
-              - privileged
+            values: [rootless, kata, privileged]
           - key: userNamespace
             type: bool
             default: true
@@ -6083,16 +7635,10 @@ components:
             label: Hive label
             max: 6
         values:
-          image:
-            repository: moby/buildkit
-            tag: latest
+          image: {repository: moby/buildkit, tag: latest}
           resources:
-            requests:
-              cpu: 500m
-              memory: 1Gi
-            limits:
-              cpu: "2"
-              memory: 4Gi
+            requests: {cpu: 500m, memory: 1Gi}
+            limits: {cpu: "2", memory: 4Gi}
           isolation: rootless
           userNamespace: true
           runtimeClassName: ""
@@ -6104,39 +7650,23 @@ components:
         schema:
           - key: quota
             type: quota
-            default:
-              pods: "10"
-              requests.cpu: "4"
-              requests.memory: 8Gi
-              limits.memory: 16Gi
-              requests.storage: 50Gi
-              pvcs: "10"
+            default: {pods: "10", requests.cpu: "4", requests.memory: 8Gi, limits.memory: 16Gi, requests.storage: 50Gi, pvcs: "10"}
             label: Resource quota
           - key: deletePolicy
             type: enum
             default: delete
-            values:
-              - delete
-              - retain
+            values: [delete, retain]
           - key: podSecurity
             type: enum
             default: restricted
-            values:
-              - restricted
-              - baseline
+            values: [restricted, baseline]
           - key: label
             type: string
             default: SBX
             label: Hive label
             max: 6
         values:
-          quota:
-            pods: "10"
-            requests.cpu: "4"
-            requests.memory: 8Gi
-            limits.memory: 16Gi
-            requests.storage: 50Gi
-            pvcs: "10"
+          quota: {pods: "10", requests.cpu: "4", requests.memory: 8Gi, limits.memory: 16Gi, requests.storage: 50Gi, pvcs: "10"}
           deletePolicy: delete
           podSecurity: restricted
           label: SBX
@@ -6145,9 +7675,7 @@ components:
       summary: Update buildkit image tag
       value:
         values:
-          image:
-            repository: moby/buildkit
-            tag: v0.19.0
+          image: {repository: moby/buildkit, tag: v0.19.0}
 
     FleetSettingsBuildkitImageUpdated:
       summary: Buildkit settings after updating the image tag
@@ -6155,25 +7683,16 @@ components:
         schema:
           - key: image
             type: image
-            default:
-              repository: moby/buildkit
-              tag: latest
+            default: {repository: moby/buildkit, tag: latest}
           - key: resources
             type: resources
             default:
-              requests:
-                cpu: 500m
-                memory: 1Gi
-              limits:
-                cpu: "2"
-                memory: 4Gi
+              requests: {cpu: 500m, memory: 1Gi}
+              limits: {cpu: "2", memory: 4Gi}
           - key: isolation
             type: enum
             default: rootless
-            values:
-              - rootless
-              - kata
-              - privileged
+            values: [rootless, kata, privileged]
           - key: userNamespace
             type: bool
             default: true
@@ -6186,16 +7705,10 @@ components:
             label: Hive label
             max: 6
         values:
-          image:
-            repository: moby/buildkit
-            tag: v0.19.0
+          image: {repository: moby/buildkit, tag: v0.19.0}
           resources:
-            requests:
-              cpu: 500m
-              memory: 1Gi
-            limits:
-              cpu: "2"
-              memory: 4Gi
+            requests: {cpu: 500m, memory: 1Gi}
+            limits: {cpu: "2", memory: 4Gi}
           isolation: rootless
           userNamespace: true
           runtimeClassName: ""
@@ -6205,13 +7718,7 @@ components:
       summary: Update k8s-sandbox quota
       value:
         values:
-          quota:
-            pods: "20"
-            requests.cpu: "4"
-            requests.memory: 8Gi
-            limits.memory: 16Gi
-            requests.storage: 50Gi
-            pvcs: "10"
+         quota: {pods: "20", requests.cpu: "4", requests.memory: 8Gi, limits.memory: 16Gi, requests.storage: 50Gi, pvcs: "10"}
 
     AgentImageDefaults:
       summary: Effective defaults from the agent profiles
@@ -6311,6 +7818,57 @@ components:
           requestsCpu: 500m
           requestsMemory: 1Gi
           limitsMemory: 4Gi
+
+    AgentImageDefaultsUpdatePartial:
+      summary: Partial update — only opencode gets a repository; tag omitted resets to profile default
+      value:
+        - agentType: opencode
+          repository: your-registry/opencode
+        - agentType: claude
+          tag: 21-alpine
+
+    AgentImageDefaultsUpdatedPartial:
+      summary: Effective defaults after partial update — opencode tag reset, claude repository preserved
+      value:
+        - agentType: opencode
+          displayName: opencode
+          repository: your-registry/opencode
+          tag: latest
+        - agentType: claude
+          displayName: Claude Code
+          repository: node
+          tag: 21-alpine
+        - agentType: codex
+          displayName: Codex CLI
+          repository: node
+          tag: 22-alpine
+
+    AgentResourceDefaultsUpdatePartial:
+      summary: Partial update — only opencode gets a new CPU; memory fields omitted reset to fallback
+      value:
+        - agentType: opencode
+          requestsCpu: 750m
+        - agentType: claude
+          limitsMemory: 4Gi
+
+    AgentResourceDefaultsUpdatedPartial:
+      summary: Effective defaults after partial update — opencode memory reset, claude CPU/memory preserved
+      value:
+        - agentType: opencode
+          displayName: opencode
+          requestsCpu: 750m
+          requestsMemory: 512Mi
+          limitsMemory: 2Gi
+        - agentType: claude
+          displayName: Claude Code
+          requestsCpu: 250m
+          requestsMemory: 512Mi
+          limitsMemory: 4Gi
+        - agentType: codex
+          displayName: Codex CLI
+          requestsCpu: 250m
+          requestsMemory: 512Mi
+          limitsMemory: 2Gi
 
     RuntimeClassesWithKata:
       summary: Runtime classes with Kata Containers
