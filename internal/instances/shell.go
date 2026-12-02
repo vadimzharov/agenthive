@@ -150,15 +150,11 @@ func (p *Provisioner) execInResolvedTarget(ctx context.Context, target ShellTarg
 	})
 }
 
-// ExecCommandAgentByID runs a non-interactive command as the agent user.
+// ExecCommandAgentByID runs a non-interactive command in the agent
+// container (which runs as the agent user, UID 1000). Only stdout is
+// written to stdout; stderr is kept out of it and reported in the error.
 func (p *Provisioner) ExecCommandAgentByID(ctx context.Context, target ShellTarget, command []string, stdout io.Writer) error {
-	req := p.k8s.CoreV1().RESTClient().Post().Resource("pods").Namespace(target.Namespace).Name(target.PodName).SubResource("exec").
-		VersionedParams(&corev1.PodExecOptions{Container: target.ContainerName, Command: command, Stdout: true, Stderr: true}, scheme.ParameterCodec)
-	executor, err := remotecommand.NewSPDYExecutor(p.restConfig, "POST", req.URL())
-	if err != nil {
-		return fmt.Errorf("creating exec stream: %w", err)
-	}
-	return executor.StreamWithContext(ctx, remotecommand.StreamOptions{Stdout: stdout, Stderr: stdout, Tty: false})
+	return p.execNonInteractive(ctx, target, command, nil, stdout)
 }
 
 // execInTarget resolves the shell target for name and runs command in

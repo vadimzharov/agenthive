@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -43,8 +44,15 @@ func TestWriteTerminalHistoryResponse(t *testing.T) {
 	t.Run("missing tmux session", func(t *testing.T) {
 		rr := httptest.NewRecorder()
 		writeTerminalHistoryResponse(rr, []byte("__AGENTHIVE_NO_TMUX_SESSION__\n"), errors.New("exec failed"))
-		if rr.Code != http.StatusConflict || rr.Body.String() != "terminal tmux session is not available\n" {
-			t.Fatalf("code=%d body=%q", rr.Code, rr.Body.String())
+		if rr.Code != http.StatusConflict || !strings.Contains(rr.Body.String(), `"error"`) || !strings.Contains(rr.Body.String(), "tmux session") {
+			t.Fatalf("code=%d body=%q; want 409 with a JSON error", rr.Code, rr.Body.String())
+		}
+	})
+	t.Run("exec failure is a 502, not the caller's fault", func(t *testing.T) {
+		rr := httptest.NewRecorder()
+		writeTerminalHistoryResponse(rr, nil, errors.New("stream error"))
+		if rr.Code != http.StatusBadGateway || !strings.Contains(rr.Body.String(), "reading terminal history") {
+			t.Fatalf("code=%d body=%q; want 502", rr.Code, rr.Body.String())
 		}
 	})
 }

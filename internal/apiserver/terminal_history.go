@@ -2,6 +2,8 @@ package apiserver
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -24,9 +26,11 @@ func capTerminalHistory(text []byte) ([]byte, bool) {
 func writeTerminalHistoryResponse(w http.ResponseWriter, text []byte, execErr error) {
 	if execErr != nil {
 		if strings.Contains(string(text), "__AGENTHIVE_NO_TMUX_SESSION__") {
-			http.Error(w, "terminal tmux session is not available", http.StatusConflict)
+			writeError(w, http.StatusConflict, errors.New("the terminal's tmux session isn't running yet: open the TTY tab once, then retry"))
 		} else {
-			writeError(w, http.StatusBadRequest, execErr)
+			// The exec into the agent pod failed: an upstream problem,
+			// not a bad request from the caller.
+			writeError(w, http.StatusBadGateway, fmt.Errorf("reading terminal history: %w", execErr))
 		}
 		return
 	}
@@ -55,6 +59,8 @@ func (s *Server) handleTerminalHistory(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	// stdout only: tmux warnings on stderr must never end up in the
+	// user's clipboard.
 	var out bytes.Buffer
 	command := []string{"/bin/sh", "-c", "tmux has-session -t agent 2>/dev/null || { echo __AGENTHIVE_NO_TMUX_SESSION__; exit 42; }; tmux capture-pane -p -J -S - -t agent | tail -c 8388609"}
 	err = s.provisioner.ExecCommandAgentByID(r.Context(), target, command, &out)

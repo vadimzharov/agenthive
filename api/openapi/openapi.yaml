@@ -1784,6 +1784,11 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
+        "502":
+          description: The exec into the agent pod failed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
 
   /api/instances/{id}/terminal/:
     get:
