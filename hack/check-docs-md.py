@@ -655,8 +655,14 @@ def _inject_heading_attr_in_copy(site_dir, config_path):
                 full = os.path.join(root, fname)
                 with open(full, encoding="utf-8") as f:
                     content = f.read()
-                # Inject a heading with {#id} attribute.
-                content = content.replace("# ", "# {#injected-id} ", 1)
+                # Inject a heading with trailing {#id} attribute (at end of heading line).
+                content = re.sub(
+                    r"^(#+\s+.+)$",
+                    r"\1 {#injected-id}",
+                    content,
+                    count=1,
+                    flags=re.MULTILINE,
+                )
                 if "{#injected-id}" in content:
                     with open(full, "w", encoding="utf-8") as f:
                         f.write(content)

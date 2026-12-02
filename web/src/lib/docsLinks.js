@@ -1,5 +1,5 @@
 // Centralized documentation URLs used by the UI.
-// Every "/docs/…" link in the app should reference a DOCS key.
+// Every docs link in the app should reference a DOCS key.
 
 export const DOCS = {
   index: "/docs/",
