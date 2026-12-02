@@ -1033,6 +1033,54 @@ paths:
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
 
+  /api/instances/{id}/files:
+    post:
+      operationId: uploadInstanceFile
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Upload a file to an instance
+      description: Streams one raw file body to the persistent `/uploads` directory in the agent container.
+      tags: [Instances]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: name
+          in: query
+          required: true
+          schema: { type: string, minLength: 1 }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+          image/*:
+            schema: { type: string, format: binary }
+      responses:
+        "201":
+          description: File uploaded.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [path, name, size]
+                properties:
+                  path: { type: string }
+                  name: { type: string }
+                  size: { type: integer, format: int64 }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "413": { description: File exceeds the 50 MiB limit. }
+        "507": { description: The instance Data volume is full. }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
   /api/instances/{id}/workspace:
     post:
       operationId: openTaskWorkspace

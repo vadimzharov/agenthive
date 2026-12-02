@@ -41,6 +41,7 @@ var readOnlyAllowedPatterns = map[string]bool{
 	"POST /api/instances/{id}/restart":                false,
 	"POST /api/instances/{id}/rerun":                  false,
 	"POST /api/instances/{id}/workspace":              false,
+	"POST /api/instances/{id}/files":                  false,
 	"GET /api/instances/{id}/workspace":               true,
 	"DELETE /api/instances/{id}/workspace":            false,
 	"GET /api/instances/{id}/workspace/shell":         false,
