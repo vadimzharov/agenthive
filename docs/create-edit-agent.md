@@ -95,7 +95,7 @@ Runtime classes are not a complete security boundary; see
 The container image the agent runs. Defaults depend on agent type
 (opencode: `ghcr.io/anomalyco/opencode:latest`; Claude/Codex:
 `node:22-alpine`). Can be changed after creation. Non-admin users may
-have this field gated by [user-field-gating setting](api.md#user-field-gating).
+have this field gated by [user-field-gating setting](api/reference/).
 
 ### Agent tools (toolbox)
 
@@ -193,7 +193,7 @@ editor shows which keys are managed by AgentHive (e.g. with a gateway,
 `apiKey` references `{env:LLM_API_KEY}`). Managed gateway keys are regenerated
 on update; custom keys are merged in.
 
-See the [API reference](api.md#instances) for merge rules.
+See the [API reference](api/reference/) for merge rules.
 
 ### Restore from saved config
 
@@ -479,4 +479,4 @@ Task mode has additional behavior beyond the create-only fields:
 - [The configurable harness](harness.md) — per-instance environment, capabilities, and security boundaries
 - [Security notes](security.md) — auth modes, RBAC, credential model
 - [Storage](storage.md) — volume inventory, retention, and lifecycle
-- [API reference](api.md) — REST API equivalents for all operations
+- [API reference](api/reference/) — REST API equivalents for all operations
