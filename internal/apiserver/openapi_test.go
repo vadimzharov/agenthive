@@ -25,13 +25,6 @@ type routeAllowlistEntry struct {
 }
 
 var undocumentedAllowlist = map[string]routeAllowlistEntry{
-	"GET /api/agent-defaults":                         {"GET /api/agent-defaults", "agent defaults"},
-	"PUT /api/agent-defaults":                         {"PUT /api/agent-defaults", "agent defaults admin"},
-	"GET /api/agent-resource-defaults":                {"GET /api/agent-resource-defaults", "agent resource defaults"},
-	"PUT /api/agent-resource-defaults":                {"PUT /api/agent-resource-defaults", "agent resource defaults admin"},
-	"GET /api/runtime-classes":                        {"GET /api/runtime-classes", "runtime classes"},
-	"GET /api/settings/harness-runtime-image":         {"GET /api/settings/harness-runtime-image", "harness settings"},
-	"PUT /api/settings/harness-runtime-image":         {"PUT /api/settings/harness-runtime-image", "harness settings"},
 	"GET /api/settings/capability-namespace-defaults": {"GET /api/settings/capability-namespace-defaults", "settings"},
 	"PUT /api/settings/capability-namespace-defaults": {"PUT /api/settings/capability-namespace-defaults", "settings"},
 	"GET /api/settings/llm-endpoints":                 {"GET /api/settings/llm-endpoints", "settings"},
@@ -296,6 +289,13 @@ func TestOpenAPIDocumentedResponsePoliciesMatchHandlers(t *testing.T) {
 		"PUT /api/repositories/{id}":               {"200", "400", "403", "404", "415", "500"},
 		"DELETE /api/repositories/{id}":            {"204", "403", "404"},
 		"PUT /api/repositories/{id}/shared":        {"200", "400", "403", "404", "409", "415", "500"},
+		"GET /api/agent-defaults":                  {"200", "401", "403", "500"},
+		"PUT /api/agent-defaults":                  {"200", "400", "401", "403", "415"},
+		"GET /api/agent-resource-defaults":         {"200", "401", "403", "500"},
+		"PUT /api/agent-resource-defaults":         {"200", "400", "401", "403", "415"},
+		"GET /api/runtime-classes":                 {"200", "401", "403", "500"},
+		"GET /api/settings/harness-runtime-image":  {"200", "401", "403", "500"},
+		"PUT /api/settings/harness-runtime-image":  {"200", "400", "401", "403", "415"},
 		"GET /api/capabilities":                    {"200", "401", "500"},
 		"GET /api/capabilities/{id}":               {"200", "400", "401", "404", "500"},
 		"PUT /api/capabilities/{id}":               {"200", "400", "401", "403", "404", "415", "500"},
@@ -379,6 +379,15 @@ func TestOpenAPILifecycleResponseContracts(t *testing.T) {
 		{"post", "/api/instances/{id}/save-config", "201", "SavedConfig"},
 		{"put", "/api/instances/{id}/owner", "200", "Instance"},
 		{"post", "/api/owners/rekey", "200", "RekeyOwnerResponse"},
+		{"get", "/api/agent-defaults", "200", "array:AgentImageDefault"},
+		{"put", "/api/agent-defaults", "200", "array:AgentImageDefault"},
+		{"get", "/api/agent-resource-defaults", "200", "array:AgentResourceDefault"},
+		{"put", "/api/agent-resource-defaults", "200", "array:AgentResourceDefault"},
+		{"get", "/api/runtime-classes", "200", "RuntimeClassesResponse"},
+		{"get", "/api/settings/harness-runtime-image", "200", "RuntimeImage"},
+		{"put", "/api/settings/harness-runtime-image", "200", "RuntimeImage"},
+		{"get", "/api/settings/harness-tool-images", "200", "array:HarnessToolImage"},
+		{"put", "/api/settings/harness-tool-images", "200", "array:HarnessToolImage"},
 		// Capability catalog
 		{"get", "/api/capabilities", "200", "array:CapabilityInfo"},
 		{"get", "/api/capabilities/{id}", "200", "CapabilityInfo"},
@@ -388,8 +397,6 @@ func TestOpenAPILifecycleResponseContracts(t *testing.T) {
 		{"post", "/api/capabilities/{id}/reset", "200", "CapabilityDefinitionResponse"},
 		{"put", "/api/capabilities/{id}/skill", "200", "CapabilityInfo"},
 		{"get", "/api/capabilities/buildkit/isolation", "200", "BuildkitIsolationSettings"},
-		{"get", "/api/settings/harness-tool-images", "200", "array:HarnessToolImage"},
-		{"put", "/api/settings/harness-tool-images", "200", "array:HarnessToolImage"},
 		{"get", "/api/settings/storage-class", "200", "StorageClassSettings"},
 		{"put", "/api/settings/storage-class", "200", "StorageClassSettings"},
 		{"get", "/api/settings/domain", "200", "DomainSettings"},
@@ -706,6 +713,15 @@ func TestOpenAPILifecycleExamplesPresent(t *testing.T) {
 		{"post", "/api/repositories", "201"},
 		{"put", "/api/repositories/{id}", "200"},
 		{"put", "/api/repositories/{id}/shared", "200"},
+		// Agent defaults
+		{"get", "/api/agent-defaults", "200"},
+		{"put", "/api/agent-defaults", "200"},
+		{"get", "/api/agent-resource-defaults", "200"},
+		{"put", "/api/agent-resource-defaults", "200"},
+		{"get", "/api/runtime-classes", "200"},
+		// Harness runtime image
+		{"get", "/api/settings/harness-runtime-image", "200"},
+		{"put", "/api/settings/harness-runtime-image", "200"},
 	}
 	for _, test := range tests {
 		t.Run(test.method+" "+test.path, func(t *testing.T) {
