@@ -72,8 +72,8 @@ unless `--rows` selects a subset.
 | `create-codex-browser-off` | POST with `agentType:codex`, no `browser` entry, SSH repo. | Same as opencode-browser-off | SSH credential | ~2 min |
 | `create-codex-browser-on` | Same, with `capabilities.browser.web.external:true`. | `phase=Running`, namespace PSA=`restricted`, clone clean | SSH credential | ~2 min |
 | `create-buildkit` | POST with `capabilities.buildkit:{}`. | `phase=Running`, `hive-<id>-build` namespace exists, PSA=`privileged` | — | ~2 min |
-| `create-registry` | POST with `registryEnabled:true`. | `phase=Running`, `hive-<id>-registry` namespace exists, `REGISTRY_HOST` set in agent. The built-in registry has no public surface in the capability catalog, so no route is expected. | — | ~2 min |
-| `create-sandbox` | POST with `k8sSandboxEnabled:true`. | `phase=Running`, `hive-<id>-sandbox` namespace exists, agent container has SA token, browser sidecar does not | — | ~2 min |
+| `create-registry` | POST with `capabilities.registry:{}`. | `phase=Running`, `hive-<id>-registry` namespace exists, `REGISTRY_HOST` set in agent. The built-in registry has no public surface in the capability catalog, so no route is expected. | — | ~2 min |
+| `create-sandbox` | POST with `capabilities.k8s-sandbox:{}`. | `phase=Running`, `hive-<id>-sandbox` namespace exists, agent container has SA token, browser sidecar does not | — | ~2 min |
 | `create-codeserver` | POST with `code-server.ide.external:true` and an explicit host under the configured domain. SKIP if no public domain/routing is configured. | `phase=Running`, an agent pod has the code-server sidecar container, route (HTTPRoute with matching configured parentRefs or Ingress) exists for the host, and the API's `codeServerUrl` contains that host | Public domain and routing settings | ~2 min |
 | `create-terminal` | POST with `capabilities.terminal:{}`. | `phase=Running`, `spec.capabilities.terminal` is present | — | ~2 min |
 | `create-task` | POST with `mode:task`, LLM settings from `/api/settings/llm-endpoints`. Poll to Succeeded. | `phase=Succeeded`, `taskStatus=Succeeded`, `taskOutput` non-empty | LLM endpoint + env credential | ~3 min |

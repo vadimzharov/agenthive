@@ -375,8 +375,7 @@ with `Deprecation` and `Link` response headers.
 `owner`; credentials and repositories also have a `shared` flag (set only by
 an admin, on their own or unowned objects). Instance specs reference
 credentials and saved configs by ID (`sshCredentialId`, `envCredentialIds`,
-`dockerConfigCredentialIds`, `restoreConfigFromId`); the old name fields are
-still accepted and resolved among what the caller may use. Credential names
+`capabilities.buildkitd.registryCredentialIds`, `restoreConfigFromId`). Credential names are not accepted in place of credential IDs. Credential names
 are unique per owner, enforced with claim ConfigMaps
 (`agenthive-credname-<owner-key>-<name>`), the same way as instance names.
 Saved configs are personal only and never shared; new ones are stored as
@@ -457,7 +456,7 @@ through basic auth over the actual Gateway route. Not yet verified: an
 actual interactive Claude Code session over that terminal (needs a
 real `ANTHROPIC_API_KEY` and a WebSocket-capable client, neither
 available in this environment) and every combination of `agentType:
-claude` with `buildkitEnabled`/`codeServerEnabled`/`cloneRepo` (each
+claude` with `capabilities.buildkitd`/`cloneRepo` (each
 verified independently against opencode already; not re-verified
 pairwise against Claude).
 
@@ -757,7 +756,7 @@ The split:
 | Layer | Image | Mounted | Provides |
 |---|---|---|---|
 | Agent runtime | `agents/agent-runtime`, fleet-wide (`GET`/`PUT /api/settings/harness-runtime-image`, seeded from `instanceDefaults.runtimeImage`) | Always, at `/opt/agent-runtime` | static `tini`; `su-exec`, `tmux`, `ttyd`, procps `ps` (wrapped, see below); terminfo; CA certificates; the Claude and Codex CLIs |
-| Toolbox | `agents/agent-tools` or any image with its layout, per instance (Harness catalog) | Only when `toolboxEnabled` (default), at `/opt/agent-tools` | everything else: git, ssh, compilers, package managers, kubectl, helm, buildctl, crane, … |
+| Toolbox | `agents/agent-tools` or any image with its layout, per instance (Harness catalog) | Only when `capabilities.toolbox` is enabled (default), at `/opt/agent-tools` | everything else: git, ssh, compilers, package managers, kubectl, helm, buildctl, crane, … |
 
 Both are delivered the same way (`toolsDeliveryMode`): one copy init
 container each, or one image volume each. The chart builds all of this in
@@ -797,7 +796,7 @@ second finding from k8s03: Codex CLI 0.169 records its app server's start
 time with `ps -o lstart=`, which busybox `ps` doesn't support, so the
 runtime ships procps.
 
-**Toolbox off.** With `toolboxEnabled: false` the agent can chat and edit
+**Toolbox off.** With `capabilities.toolbox` omitted or disabled, the agent can chat and edit
 files in `/workspace`, nothing more. AgentHive rejects what can't work
 without the toolbox, in the create pre-flight and on create and update:
 repositories (git), an SSH credential, and every capability whose
@@ -896,8 +895,7 @@ its server/TUI form: `opencode run "<instructions>" --auto`, `claude -p
 "<instructions>" --dangerously-skip-permissions`. Both flags exist
 specifically for "no human in the loop, already sandboxed" use --
 confirmed against each CLI's own `--help`/docs before relying on them,
-not guessed. `codeServerEnabled`/`opencodeTerminalEnabled`/
-`ingressHost` are rejected outright alongside `mode: "task"` -- none of
+not guessed. The code-server and terminal capabilities, plus `ingressHost`, are rejected outright alongside `mode: "task"` -- none of
 them mean anything for a Job with no human ever looking at it. The
 `workspace` PVC (and `cloneRepo`, unchanged) work the same way
 regardless of mode; `config`/`data` become plain `emptyDir`s instead of
@@ -905,8 +903,11 @@ PVCs for a task, since there's no "next session" of the same instance
 to persist a cache for.
 
 **Browser and headless browser in task mode (CDP-only, native sidecar).**
-`browserEnabled` and `browserHeadlessEnabled` are allowed for tasks; they are
-mutually exclusive — a create or update whose resulting spec has both enabled is rejected with `400`. To switch, send the other one `false` in the same request. (The **dialog** deselects the other automatically.) The browser runs as a
+`capabilities.browser` and `capabilities.browser-headless` are allowed for tasks;
+they are mutually exclusive — a create or update whose resulting spec has both
+enabled is rejected with `400`. To switch, remove the other key from
+`capabilities` in the same request. (The **dialog** deselects the other
+automatically.) The browser runs as a
 Kubernetes native sidecar (init container with `restartPolicy: Always`),
 terminated when the Job ends. The agent accesses it via CDP at
 `http://127.0.0.1:9222` inside the pod. No Service, Ingress, or HTTPRoute
@@ -1029,7 +1030,7 @@ type) behind one shared loop; two small optional interfaces
 (`SkillProvider` and the shared Pod Security computation) cover the two
 capabilities that need more than that (a skill doc; buildkit's
 namespace-PSS escalation) without forcing every capability to implement
-methods it doesn't need. `k8sSandboxEnabled`'s genuinely bespoke
+methods it doesn't need. `capabilities.k8s-sandbox`'s genuinely bespoke
 namespace/RBAC lifecycle (create-time-only naming, idempotent re-apply,
 rollback-on-failure) deliberately stayed outside this abstraction --
 forcing it in would have meant a leaky lowest-common-denominator shape
@@ -1110,7 +1111,7 @@ User-supplied OCI charts arrive with #192.
 same pod, sharing the `workspace` PVC with opencode, gives a human a real
 VS Code UI on the exact files opencode is editing -- see
 `charts/agenthive-instance/values.yaml`'s `codeServer` block. Off by
-default (`codeServerEnabled` checkbox in the UI, unchecked), and can be
+default (the code-server capability checkbox in the UI is unchecked), and can be
 turned on or off on an existing instance like any other pod change
 (Restart pending; the StatefulSet is OnDelete). Its own extensions and
 settings live on a standalone PVC, `<release>-code-server-data`, not a
@@ -1128,7 +1129,8 @@ own hostname (`codeServerHost`), not a path under the main UI's host.
 
 ### buildkitd
 
-**buildkitd support (optional, opt-in).** When `buildkitEnabled` is set,
+**buildkitd support (optional, opt-in).** When `capabilities.buildkitd` is
+enabled,
 AgentHive creates a separate namespace `hive-<id>-build` (PSA
 `privileged`) with a buildkitd Deployment, Service, and cache PVC. The
 agent namespace is *not* affected — buildkitd no longer runs alongside
@@ -1204,16 +1206,15 @@ a `registry` skill explaining push/pull with `registry.insecure=true` /
 own pods and the instance's buildkitd pod in `hive-<id>-build`. Fleet
 settings (image, resources, label) are stored under
 `capability.registry.*` keys, with automatic migration from the legacy
-`harness.registry.*` keys on startup. The flat `registryEnabled` API
-field still maps to `capabilities.registry` for backward compatibility.
+`harness.registry.*` keys on startup. The registry is enabled through `capabilities.registry`.
 It's a default `buildctl` push target for when no other registry is
-configured, independent of `buildkitEnabled`, though only useful
+configured, independent of `capabilities.buildkitd`, though only useful
 alongside it in practice.
 
 ### Kubernetes sandbox namespace
 
 **Kubernetes sandbox: scoped access to a separate namespace (optional,
-opt-in, agent-agnostic from the start).** `k8sSandboxEnabled` grants
+opt-in, agent-agnostic from the start).** `capabilities.k8s-sandbox` grants
 this instance's agent access to one separate namespace,
 `hive-<id>-sandbox` (derived from the instance ID), reached over the
 standard in-cluster API (no kubeconfig — the token is auto-mounted,
@@ -1294,8 +1295,8 @@ Each instance can span several namespaces:
 | Namespace | PSA | Contents |
 |---|---|---|
 | `hive-<id>` | `restricted` | Agent pod (StatefulSet or Job), sidecars (browser, code-server), init containers |
-| `hive-<id>-build` | `privileged` | buildkitd Deployment + Service + cache PVC (only when `buildkitEnabled`) |
-| `hive-<id>-sandbox` | `restricted` (default, configurable to `baseline`) | Agent-deployed workloads via k8s-sandbox capability (only when `k8sSandboxEnabled`) |
+| `hive-<id>-build` | `privileged` | buildkitd Deployment + Service + cache PVC (only when `capabilities.buildkitd` is enabled) |
+| `hive-<id>-sandbox` | `restricted` (default, configurable to `baseline`) | Agent-deployed workloads via k8s-sandbox capability (only when `capabilities.k8s-sandbox` is enabled) |
 | `hive-<id>-registry` | `restricted` | Container registry Deployment + Service + PVC (when the registry capability is on) |
 | `hive-<id>-<cap>` | definition's `podSecurity` (≤ `baseline`) | Capability namespace for extensions with a `namespace` block |
 
