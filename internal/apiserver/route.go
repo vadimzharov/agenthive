@@ -129,7 +129,11 @@ func (s *Server) makeMiddleware(pattern string, level AccessLevel, sensitiveRead
 					valid = strings.EqualFold(strings.TrimSpace(strings.Split(ct, ";")[0]), "application/octet-stream")
 				}
 				if !valid {
-					writeError(w, http.StatusUnsupportedMediaType, errors.New("Content-Type must be application/json for mutating requests"))
+					msg := "Content-Type must be application/json for mutating requests"
+					if isRaw {
+						msg = "Content-Type must be application/octet-stream for this upload route"
+					}
+					writeError(w, http.StatusUnsupportedMediaType, errors.New(msg))
 					if s.auditLogger != nil {
 						s.auditLogger.Log(s.auditRecord(r, pattern, Identity{}, "", http.StatusUnsupportedMediaType, sensitiveRead))
 					}

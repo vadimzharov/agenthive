@@ -3,6 +3,7 @@ package instances
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"io"
 	"math/big"
@@ -10,6 +11,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"k8s.io/client-go/util/exec"
 )
 
 var ErrUploadsUnavailable = fmt.Errorf("uploads directory is missing; update the agent to enable uploads")
@@ -25,6 +28,7 @@ func (p *Provisioner) UploadFile(ctx context.Context, target ShellTarget, fileNa
 	script := `set -eu
 test -d /uploads || { echo 'UPLOADS_DIR_MISSING' >&2; exit 42; }
 tmp="/uploads/.$1.partial"
+trap 'rm -f "$tmp"' EXIT
 cat > "$tmp"
 actual=$(wc -c < "$tmp")
 if [ "$actual" -ne "$2" ]; then rm -f "$tmp"; exit 43; fi
@@ -33,7 +37,8 @@ mv "$tmp" "/uploads/$1"`
 		if strings.Contains(err.Error(), "UPLOADS_DIR_MISSING") {
 			return "", ErrUploadsUnavailable
 		}
-		if strings.Contains(err.Error(), "exit code 43") {
+		var codeExit exec.ExitError
+		if errors.As(err, &codeExit) && codeExit.ExitStatus() == 43 {
 			return "", ErrUploadInterrupted
 		}
 		if strings.Contains(strings.ToLower(err.Error()), "no space left on device") {

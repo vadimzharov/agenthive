@@ -290,7 +290,7 @@ spec:
               readOnly: true
             {{- end }}
             {{- range $name, $skill := $.Values.skills }}
-{{- if $skill.enabled }}
+            {{- if $skill.enabled }}
             - name: skill-{{ $name }}
               mountPath: /home/claude/.claude/skills/{{ $name }}
               readOnly: true
