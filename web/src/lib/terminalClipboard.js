@@ -17,7 +17,7 @@
 // the iframe's window, whose document is the focused one -- Chrome
 // rejects navigator.clipboard.writeText from an unfocused document.
 
-export const COPY_HINT = "Copy: select text (auto-copied) or Ctrl+C with a selection · Paste: Ctrl+V / Ctrl+Shift+V";
+export const COPY_HINT = "Copy: select text (auto-copied) or Ctrl+C with a selection · Paste: Ctrl+V / Ctrl+Shift+V · Upload: drop files or paste images";
 // Agent TTY tabs (ttyd + tmux with `mouse on`, issue #83): the wheel
 // scrolls tmux's history, and a plain drag is a tmux (or opencode TUI)
 // selection, copied on release via OSC 52. Shift/Option forces a raw

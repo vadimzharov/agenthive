@@ -79,6 +79,12 @@ chart.
 Every chart option is documented in the comments of
 [`charts/agenthive/values.yaml`](https://github.com/vadimzharov/agenthive/blob/main/charts/agenthive/values.yaml).
 
+File uploads to agent terminals allow files up to 50 MiB. If AgentHive is
+behind an ingress controller, configure its request-body limit to at least
+50 MiB as well. For ingress-nginx, add
+`nginx.ingress.kubernetes.io/proxy-body-size: "50m"` to the AgentHive
+Ingress annotations. An HTTPRoute's body limit depends on its Gateway.
+
 ## Local accounts (auth.mode=local)
 
 With `auth.mode=local`, AgentHive reads user credentials from a Kubernetes
@@ -332,6 +338,10 @@ See [security.md](security.md) for the full security model, including the
 AgentHive ClusterRole and API-key threat model.
 
 ## Upgrading
+
+After upgrading AgentHive, existing agents get the `/uploads` Data-volume
+mount when you update the agent and restart it. Until then, upload requests
+return 409 with an update instruction.
 
 For how an AgentHive release affects existing agent releases—and when to use Update versus Restart—see [Agent lifecycle](agent-lifecycle.md).
 

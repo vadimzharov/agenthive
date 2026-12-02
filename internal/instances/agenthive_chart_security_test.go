@@ -864,6 +864,88 @@ func TestSecurityPasswdInitContainer(t *testing.T) {
 	}
 }
 
+func TestPersistentUploadsMounts(t *testing.T) {
+	for _, agentType := range []string{"claude", "codex", "opencode"} {
+		t.Run(agentType, func(t *testing.T) {
+			values := baseValues()
+			values["agentType"] = agentType
+			rendered := renderInstanceChart(t, values)
+			var sts appsv1.StatefulSet
+			for name, manifest := range rendered {
+				if strings.HasSuffix(name, "statefulset.yaml") {
+					if err := yaml.Unmarshal([]byte(manifest), &sts); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			if sts.Name == "" {
+				t.Fatal("StatefulSet not rendered")
+			}
+			spec := sts.Spec.Template.Spec
+			agent := containerByName(spec, "agent")
+			if agent == nil {
+				t.Fatal("agent container not rendered")
+			}
+			foundMount, foundEnv := false, false
+			for _, mount := range agent.VolumeMounts {
+				if mount.MountPath == "/uploads" {
+					foundMount = mount.Name == "data" && mount.SubPath == "agenthive-uploads"
+				}
+			}
+			for _, env := range agent.Env {
+				if env.Name == "AGENTHIVE_UPLOADS_DIR" && env.Value == "/uploads" {
+					foundEnv = true
+				}
+			}
+			if !foundMount || !foundEnv {
+				t.Fatalf("uploads mount/env missing: mount=%v env=%v", foundMount, foundEnv)
+			}
+			var init *corev1.Container
+			for i := range spec.InitContainers {
+				if spec.InitContainers[i].Name == "passwd-init" {
+					init = &spec.InitContainers[i]
+				}
+			}
+			if init == nil {
+				t.Fatal("passwd-init not rendered")
+			}
+			dataMount := false
+			for _, mount := range init.VolumeMounts {
+				if mount.Name == "data" && mount.MountPath == "/mnt/data" {
+					dataMount = true
+				}
+			}
+			if !dataMount || !strings.Contains(strings.Join(init.Command, " ")+strings.Join(init.Args, " "), "agenthive-uploads") {
+				t.Fatal("passwd-init must prepare the uploads subPath on Data")
+			}
+			values["mode"] = "task"
+			values["task"] = map[string]interface{}{"instructions": "test"}
+			rendered = renderInstanceChart(t, values)
+			for name, manifest := range rendered {
+				if !strings.HasSuffix(name, "task-job.yaml") {
+					continue
+				}
+				var job batchv1.Job
+				if err := yaml.Unmarshal([]byte(manifest), &job); err != nil {
+					t.Fatal(err)
+				}
+				for _, c := range job.Spec.Template.Spec.Containers {
+					for _, m := range c.VolumeMounts {
+						if m.MountPath == "/uploads" {
+							t.Fatal("task Job unexpectedly has uploads mount")
+						}
+					}
+					for _, e := range c.Env {
+						if e.Name == "AGENTHIVE_UPLOADS_DIR" {
+							t.Fatal("task Job unexpectedly has uploads env")
+						}
+					}
+				}
+			}
+		})
+	}
+}
+
 // TestSecurityPasswdSubPathMounts: agent container has subPath mounts for
 // /etc/passwd and /etc/group from the passwd-overlay volume.
 func TestSecurityPasswdSubPathMounts(t *testing.T) {

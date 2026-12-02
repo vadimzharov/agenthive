@@ -23,6 +23,7 @@ import { instanceActions } from "../lib/instanceActions";
 import { TasksTab } from "./TasksTab";
 import { RunTaskDialog } from "./RunTaskDialog";
 import { taskChipText } from "../lib/taskHelpers";
+import { uploadFiles } from "../lib/upload";
 
 // Single full-bleed page for an instance, with TTY, Shell and (when the
 // capability is enabled) Browser as tabs of the same page (see issues
@@ -38,6 +39,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
   const [copying, setCopying] = useState(false);
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState("");
+  const [uploadState, setUploadState] = useState(null);
   // The Status tab's "Edit & retry" and "Delete" for a failed create
   // (issue #42), same dialogs as the Agents table's.
   const [editOpen, setEditOpen] = useState(false);
@@ -128,6 +130,20 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
   function handleStopOrStart(action, inst) {
     setStopStartAction(action);
     setStopStartTarget(inst);
+  }
+
+  async function handleUploadFiles(files) {
+    setUploadState({ status: "uploading", done: 0, count: files.length, file: "", fraction: 0 });
+    try {
+      const result = await uploadFiles(instance.spec.id, files, (progress) => {
+        setUploadState((current) => ({ ...current, done: progress.index, count: progress.count, file: progress.file.name, fraction: progress.fraction }));
+      });
+      setUploadState({ status: "done", paths: result.map((item) => item.path), count: result.length });
+      return result;
+    } catch (err) {
+      setUploadState({ status: "error", error: err.message });
+      throw err;
+    }
   }
 
   // The header's right-side slot depends on the active tab: TTY offers
@@ -301,6 +317,16 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         </div>
       )}
 
+      {activeTab === "shell" && uploadState && (
+        <div className={cn("flex shrink-0 items-center gap-3 border-b border-border px-6 py-2 text-xs", uploadState.status === "error" ? "bg-red-500/10 text-red-300" : "bg-emerald-500/10 text-emerald-300")}>
+          <span className="min-w-0 flex-1 truncate">
+            {uploadState.status === "uploading" ? `Uploading ${uploadState.file || "files"} (${uploadState.done + 1}/${uploadState.count})… ${Math.round(uploadState.fraction * 100)}%` : uploadState.status === "done" ? `Uploaded ${uploadState.count} file${uploadState.count === 1 ? "" : "s"} to /uploads` : uploadState.error}
+          </span>
+          {uploadState.status === "error" && uploadState.error.includes("Update the agent") && <Button size="sm" variant="secondary" onClick={() => setUpdateOpen(true)}>Update agent…</Button>}
+          {uploadState.status !== "uploading" && <button type="button" className="underline" onClick={() => setUploadState(null)}>Dismiss</button>}
+        </div>
+      )}
+
       <div className="flex-1 overflow-hidden">
         {activeTab === "output" && isTask && <TaskOutputPage instance={instance} onRefresh={onRefresh} onControlsChange={setOutputControls} onRerun={isFinishedTask && canEdit ? openRerun : null} />}
         {activeTab === "workspace" && isFinishedTask && <WorkspacePage instance={instance} />}
@@ -320,7 +346,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
           </div>
         )}
         {!isStopped && activeTab === "terminal" && <AgentTerminalPage instance={instance} />}
-        {!isStopped && activeTab === "shell" && <ShellPage instance={instance} />}
+        {!isStopped && activeTab === "shell" && <ShellPage instance={instance} onUploadFiles={handleUploadFiles} />}
         {!isStopped && activeTab === "browser" && <AgentBrowserPage instance={instance} />}
         {activeTab === "tasks" && instance.spec.mode !== "task" && (
           <TasksTab

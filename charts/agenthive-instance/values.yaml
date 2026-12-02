@@ -516,6 +516,20 @@ dockerConfigSecretName: ""
 # skills.buildkitd.content=your-file.md, or inline in your own values
 # file) to customize what ships in this specific deployment.
 skills:
+  uploads:
+    enabled: true
+    content: |
+      ---
+      name: AgentHive uploads
+      description: Read files uploaded by the user to /uploads.
+      ---
+
+      Files dropped into the AgentHive terminal are stored in `/uploads`.
+      Use the path shown in the terminal when reading an uploaded image,
+      log, document, or other file. This directory is on the instance's
+      persistent Data volume and is shared with other processes in the
+      agent container. Remove files you no longer need with `rm -rf /uploads/*`.
+
   buildkitd:
     enabled: true
     content: |

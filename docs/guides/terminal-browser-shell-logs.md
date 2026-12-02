@@ -13,6 +13,24 @@ an admin. API key calls need a **full-scope** key: these sensitive routes are
 not available to read-only keys. With `auth.mode: none`, omit the bearer
 header. See [base URL and authentication](conventions.md#base-url-and-authentication).
 
+## Uploading files in the Bash tab
+
+In the instance page's **Bash** tab, drop files onto the terminal or paste an
+image from the clipboard. AgentHive uploads each file into `/uploads` on the
+instance's persistent Data volume, then types its path into the shell. Batches
+are limited to 10 files, 50 MiB per file. Clear uploads you no longer need
+with `rm -rf /uploads/*`.
+
+The same operation is available through the API as one raw request per file:
+
+```sh
+curl --data-binary @file.png "$AH/api/instances/$INSTANCE_ID/files?name=file.png"
+```
+
+This requires owner access and a full-scope API key. Older agents need an
+update and restart before `/uploads` is available; until then the API returns
+409.
+
 Set `AH_TOKEN` from a secret manager or a secure local input method. Do not
 put a real key in a command, URL, script, shell history, terminal recording,
 or shared log; do not enable shell tracing. The examples never print the key.
