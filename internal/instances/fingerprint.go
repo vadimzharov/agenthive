@@ -203,7 +203,7 @@ func hashRouting(r RoutingSettings) string {
 func hashBuiltinSkills(spec StoredSpec, skills map[string]HarnessSkill) string {
 	// Collect skill contents for all rendered built-in skills.
 	// SkillProvider capabilities that are enabled, plus managed-config
-	// skills (opencode-config, codex-config) when enabled.
+	// skills (opencode-config, codex-config, uploads) when enabled.
 	type skillEntry struct {
 		Name    string
 		Content string
@@ -228,6 +228,9 @@ func hashBuiltinSkills(spec StoredSpec, skills map[string]HarnessSkill) string {
 	}
 	if agentProf.SupportsCodexConfig && skills[codexConfigSkill].Content != "" {
 		entries = append(entries, skillEntry{Name: codexConfigSkill, Content: skills[codexConfigSkill].Content})
+	}
+	if spec.Mode != "task" && skills[uploadsSkill].Content != "" {
+		entries = append(entries, skillEntry{Name: uploadsSkill, Content: skills[uploadsSkill].Content})
 	}
 
 	if len(entries) == 0 {

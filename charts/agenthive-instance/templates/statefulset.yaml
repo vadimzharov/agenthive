@@ -91,7 +91,7 @@ spec:
       # write anywhere under ~/.local (pip, npm, uv, etc.) and other tool
       # directories without permission errors.
       initContainers:
-        {{- include "agenthive-instance.passwdInitContainer" (dict "ctx" . "withHome" true) | nindent 8 }}
+        {{- include "agenthive-instance.passwdInitContainer" (dict "ctx" . "withHome" true "withData" true "dataMountPath" "/mnt/data") | nindent 8 }}
         # Toolchain delivery (agent-runtime always, agent-tools when the
         # toolbox is on) -- see _helpers.tpl's toolchain helpers. SSH
         # staging init container is merged into the same list when
@@ -181,6 +181,8 @@ spec:
                 name: {{ .Values.envSecretName }}
             {{- end }}
           env:
+            - name: AGENTHIVE_UPLOADS_DIR
+              value: /uploads
             - name: AGENT_WORKDIR
               value: {{ include "agenthive-instance.agentWorkdir" . | quote }}
             # Everything from here down through GIT_EXEC_PATH is what
@@ -255,6 +257,9 @@ spec:
               mountPath: /home/claude/.claude
             - name: data
               mountPath: /home/claude/.cache
+            - name: data
+              mountPath: /uploads
+              subPath: agenthive-uploads
             - name: workspace
               mountPath: /workspace
             - name: passwd-overlay
@@ -339,6 +344,8 @@ spec:
                 name: {{ .Values.envSecretName }}
             {{- end }}
           env:
+            - name: AGENTHIVE_UPLOADS_DIR
+              value: /uploads
             - name: AGENT_WORKDIR
               value: {{ include "agenthive-instance.agentWorkdir" . | quote }}
             - name: HOME
@@ -393,6 +400,9 @@ spec:
               mountPath: /home/codex/.codex
             - name: data
               mountPath: /home/codex/.cache
+            - name: data
+              mountPath: /uploads
+              subPath: agenthive-uploads
             - name: workspace
               mountPath: /workspace
             - name: passwd-overlay
@@ -482,6 +492,8 @@ spec:
                 name: {{ .Values.envSecretName }}
             {{- end }}
           env:
+            - name: AGENTHIVE_UPLOADS_DIR
+              value: /uploads
             # Everything from here down through GIT_EXEC_PATH is what
             # used to be baked into opencode-docker's own ENV lines --
             # moved to pod env since none of it needs a rebuild to
@@ -562,6 +574,9 @@ spec:
               mountPath: /home/opencode/.config/opencode
             - name: data
               mountPath: /home/opencode/.local/share/opencode
+            - name: data
+              mountPath: /uploads
+              subPath: agenthive-uploads
             - name: workspace
               mountPath: /workspace
             - name: passwd-overlay

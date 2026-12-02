@@ -522,6 +522,33 @@ func TestTaskRestoreConfigValuesDisabled(t *testing.T) {
 	}
 }
 
+func TestUploadsSkillProvisionerValues(t *testing.T) {
+	for _, agentType := range []AgentType{AgentOpenCode, AgentClaude, AgentCodex} {
+		for _, mode := range []string{"persistent", "task"} {
+			t.Run(string(agentType)+"/"+mode, func(t *testing.T) {
+				p, _ := newTestProvisionerNP(t, "none", "open", "auto", false)
+				spec := fullSpec()
+				spec.AgentType = agentType
+				spec.Mode = mode
+				inputs := renderInputs{harness: HarnessCapabilityImages{}, builtinSkills: map[string]HarnessSkill{uploadsSkill: {Content: "upload skill"}}, runtimeImage: RuntimeImage{Repository: "example.com/agent-runtime", Tag: "v1"}}
+				values, err := p.buildValues(context.Background(), spec, inputs, "", "", nil)
+				if err != nil {
+					t.Fatalf("buildValues: %v", err)
+				}
+				skills := values["skills"].(map[string]interface{})
+				uploads := skills[uploadsSkill].(map[string]interface{})
+				want := mode != "task"
+				if got := uploads["enabled"]; got != want {
+					t.Fatalf("uploads.enabled=%v want=%v", got, want)
+				}
+				if uploads["content"] != "upload skill" {
+					t.Fatalf("uploads.content=%v", uploads["content"])
+				}
+			})
+		}
+	}
+}
+
 // TestRerunSkipsRestorePVC verifies the update step list used by a rerun
 // excludes restore and that the existing config PVC is not replaced.
 func TestRerunSkipsRestorePVC(t *testing.T) {

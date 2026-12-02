@@ -25,12 +25,19 @@ func TestManagedConfigSkillsExistInChart(t *testing.T) {
 			t.Errorf("skills.%s frontmatter must start with name: %s and have a description:\n%.200s", name, name, content)
 		}
 	}
+	uploads := defaults[uploadsSkill]
+	for _, required := range []string{"uploaded", "attached", "dropped", "pasted", "$AGENTHIVE_UPLOADS_DIR", "ls -t /uploads | head", "Do not", "commit uploaded files"} {
+		if !strings.Contains(strings.ToLower(uploads), strings.ToLower(required)) {
+			t.Errorf("uploads skill missing %q", required)
+		}
+	}
 }
 
 func TestIsBuiltinSkillName(t *testing.T) {
 	for name, want := range map[string]bool{
 		opencodeConfigSkill: true,
 		codexConfigSkill:    true,
+		uploadsSkill:        true,
 		"buildkitd":         true,
 		"my-skill":          false,
 	} {
@@ -40,5 +47,17 @@ func TestIsBuiltinSkillName(t *testing.T) {
 	}
 	if err := validateCustomSkill(opencodeConfigSkill, "d", "b"); err == nil {
 		t.Errorf("custom skill named %q was accepted", opencodeConfigSkill)
+	}
+	if err := validateCustomSkill(uploadsSkill, "d", "b"); err == nil {
+		t.Errorf("custom skill named %q was accepted", uploadsSkill)
+	}
+}
+
+func TestUploadsContentIsFingerprintInput(t *testing.T) {
+	spec := StoredSpec{AgentType: AgentOpenCode, Mode: "persistent"}
+	base := map[string]HarnessSkill{uploadsSkill: {Content: "original"}}
+	changed := map[string]HarnessSkill{uploadsSkill: {Content: "changed"}}
+	if hashBuiltinSkills(spec, base) == hashBuiltinSkills(spec, changed) {
+		t.Fatal("uploads content change did not change the built-in skill hash")
 	}
 }

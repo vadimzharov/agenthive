@@ -857,8 +857,13 @@ On the instance's own public URL (**Open in new tab**), a plain drag doesn't
 reach your clipboard. Use **Shift**+drag (**Option**+drag on macOS) there.
 
 The **Bash** tab is a plain terminal: select text to copy it, and scroll
-with the wheel as usual. Switching tabs closes the inactive terminal
-session (same as the TTY tab).
+with the wheel as usual. Drop files onto the terminal or paste an image
+from the clipboard to upload it to `/uploads`; AgentHive types the uploaded
+path at the prompt after the full batch finishes. Uploads are limited to
+10 files per batch and 50 MiB per file. They live on the instance's Data
+volume, shared with the agent, and can be cleared with `rm -rf /uploads/*`.
+Older agents must be updated and restarted before uploads are available.
+Switching tabs closes the inactive terminal session (same as the TTY tab).
 
 ## Harness {#harness}
 
