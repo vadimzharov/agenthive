@@ -24,6 +24,22 @@ print(sd)
 # Validate the generated Markdown copies and llms.txt.
 python3 "$root/hack/check-docs-md.py" --site-dir "$SITE_DIR" --config "$tmp/mkdocs.yml"
 
+# Validate UI docs links against the built site.
+python3 "$root/hack/check-docs-md.py" --site-dir "$SITE_DIR" --config "$tmp/mkdocs.yml" --check-ui-links --repo-root "$root"
+
+# Negative UI link check: inject a broken fragment into a source file and
+# assert that the check fails.
+_neg_tmp=$(mktemp -d)
+trap 'rm -rf "$tmp" "$tmp2" "$tmp3" "$tmp4" "$_neg_tmp"' EXIT HUP INT TERM
+cp -R "$root/web" "$_neg_tmp/web"
+# Inject a broken docs link into a copy of docsLinks.js
+printf 'const BROKEN = "/docs/create-edit-agent/#no-such-anchor";\n' >> "$_neg_tmp/web/src/lib/docsLinks.js"
+if python3 "$root/hack/check-docs-md.py" --site-dir "$SITE_DIR" --config "$tmp/mkdocs.yml" --check-ui-links --repo-root "$_neg_tmp"; then
+  echo "UI link check should have failed on broken fragment" >&2
+  exit 1
+fi
+echo "UI link check correctly rejects broken fragment"
+
 # Run negative tests against the same build.
 python3 "$root/hack/check-docs-md.py" --site-dir "$SITE_DIR" --config "$tmp/mkdocs.yml" --negative
 

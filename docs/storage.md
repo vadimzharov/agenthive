@@ -1,4 +1,4 @@
-# Storage
+# Storage {#storage}
 
 AgentHive stores durable state in Kubernetes resources and PVC-backed files; it has no external database. This page is an inventory of the main storage locations and lifecycle boundaries, not a backup or recovery procedure. Object names and optional resources below are based on the current code and charts. The control-plane namespace is the Helm release namespace (often `agenthive`); instance namespaces use a generated 12-character ID, not the user-visible instance name.
 

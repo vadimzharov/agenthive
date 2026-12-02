@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../lib/api";
-import { Bot, Settings, KeyRound, Archive, Terminal, Wrench, GitBranch, ListChecks, LogOut, Key, ArrowDownCircle, Menu, X, Circle } from "lucide-react";
+import { Bot, Settings, KeyRound, Archive, Terminal, Wrench, GitBranch, ListChecks, LogOut, Key, ArrowDownCircle, Menu, X, Circle, BookOpen, FileText } from "lucide-react";
 import { cn, describeUpdate } from "../lib/utils";
+import { DOCS } from "../lib/docsLinks";
 
 // The brand mark: a hollow hex cell with a small honeycomb cluster inside
 // it (one cell lit -- the active agent -- two dormant), plus a pair of
@@ -206,6 +207,26 @@ function SidebarContent({ active, onNavigate, instances, user, onLogout, isAdmin
           </div>
         )}
       </nav>
+      <div className="px-2 py-1 space-y-0.5 border-t border-border">
+        <a
+          href={DOCS.index}
+          target="_blank"
+          rel="noopener"
+          className="flex items-center gap-2.5 rounded-md px-3 py-2 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+        >
+          <BookOpen className="h-4 w-4" />
+          Documentation
+        </a>
+        <a
+          href={DOCS.apiReference}
+          target="_blank"
+          rel="noopener"
+          className="flex items-center gap-2.5 rounded-md px-3 py-2 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+        >
+          <FileText className="h-4 w-4" />
+          API reference
+        </a>
+      </div>
       <VersionLabel />
     </>
   );

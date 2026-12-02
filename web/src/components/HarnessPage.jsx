@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from ".
 import { ConfirmDialog } from "./ui/confirm-dialog";
 import { cn } from "../lib/utils";
 import { api } from "../lib/api";
+import { DOCS } from "../lib/docsLinks";
 import { CatalogList, capabilityIdsOf } from "./capabilities/CatalogList";
 import { CapabilityDetail } from "./capabilities/CapabilityDetail";
 import { CoreOverview } from "./capabilities/CoreOverview";
@@ -83,7 +84,8 @@ export function HarnessPage({ instances = [] }) {
         <h2 className="text-lg font-semibold">Harness</h2>
         <p className="text-sm text-muted-foreground mt-0.5">
           Every image AgentHive deploys alongside the agent itself, fleet-wide capability settings, and the skills
-          that teach the agent to use them.
+          that teach the agent to use them.{" "}
+          <a href={DOCS.uiGuideHarness} target="_blank" rel="noopener" className="text-accent hover:underline text-xs">Learn more</a>
         </p>
         {harnessOutdatedCount > 0 && (
           <p className="text-xs text-amber-300 mt-1">

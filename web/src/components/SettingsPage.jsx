@@ -9,6 +9,7 @@ import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from ".
 import { Checkbox } from "./ui/checkbox";
 import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from "./ui/dialog";
 import { api } from "../lib/api";
+import { DOCS } from "../lib/docsLinks";
 import { ownerLabel } from "../lib/owner";
 
 // Each settings concern gets its own <SettingsTile> below, stacked in this
@@ -20,7 +21,7 @@ export function SettingsPage() {
     <div>
       <div className="mb-6">
         <h2 className="text-lg font-semibold">Settings</h2>
-        <p className="text-sm text-muted-foreground mt-0.5">Fleet-wide configuration, grouped by concern.</p>
+        <p className="text-sm text-muted-foreground mt-0.5">Fleet-wide configuration, grouped by concern. <a href={DOCS.uiGuideSettings} target="_blank" rel="noopener" className="text-accent hover:underline text-xs">Learn more</a></p>
       </div>
 
       <div className="space-y-6">
