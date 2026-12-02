@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../lib/api";
-import { Bot, Settings, KeyRound, Archive, Terminal, Wrench, GitBranch, ListChecks, LogOut, Key, ArrowDownCircle, Menu, X, Circle, BookOpen, FileText } from "lucide-react";
+import { Bot, Settings, KeyRound, Archive, Terminal, Wrench, GitBranch, ListChecks, LogOut, Key, ArrowDownCircle, Menu, X, Circle, BookOpen, FileText, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { cn, describeUpdate } from "../lib/utils";
 import { DOCS } from "../lib/docsLinks";
 
@@ -98,7 +98,7 @@ function VersionLabel() {
 // Shared sidebar content -- used by both the inline desktop sidebar and
 // the mobile drawer.  `onClose` is called when a nav action completes in
 // drawer mode (to close the overlay).
-function SidebarContent({ active, onNavigate, instances, user, onLogout, isAdmin, authMode, onClose }) {
+function SidebarContent({ active, onNavigate, instances, user, onLogout, isAdmin, authMode, onClose, onToggleCollapsed }) {
   function handleNavigate(view) {
     onNavigate(view);
     onClose?.();
@@ -118,7 +118,12 @@ function SidebarContent({ active, onNavigate, instances, user, onLogout, isAdmin
           </button>
         )}
         <BeeMark className="h-5 w-5 text-accent" />
-        <h1 className="font-mono text-sm font-bold tracking-tight">AgentHive</h1>
+        <h1 className="font-mono text-sm font-bold tracking-tight flex-1">AgentHive</h1>
+        {onToggleCollapsed && (
+          <button type="button" onClick={onToggleCollapsed} aria-label="Collapse sidebar" aria-expanded="true" title="Collapse sidebar" className="text-muted-foreground hover:text-foreground">
+            <PanelLeftClose className="h-4 w-4" />
+          </button>
+        )}
       </div>
       <nav className="flex-1 p-2 space-y-1 overflow-y-auto">
         <button
@@ -232,7 +237,16 @@ function SidebarContent({ active, onNavigate, instances, user, onLogout, isAdmin
   );
 }
 
-export function Sidebar({ active, onNavigate, instances, user, onLogout, isAdmin, authMode }) {
+export function Sidebar({ active, onNavigate, instances, user, onLogout, isAdmin, authMode, collapsed, onToggleCollapsed }) {
+  if (collapsed) {
+    return (
+      <aside className="sidebar-desktop sticky top-0 h-screen w-10 shrink-0 border-r border-border bg-muted/30 flex flex-col items-center">
+        <button type="button" onClick={onToggleCollapsed} aria-label="Expand sidebar" aria-expanded="false" title="Expand sidebar" className="mt-4 rounded p-2 text-muted-foreground hover:bg-muted hover:text-foreground">
+          <PanelLeftOpen className="h-4 w-4" />
+        </button>
+      </aside>
+    );
+  }
   return (
     <aside className="sidebar-desktop sticky top-0 h-screen w-56 shrink-0 border-r border-border bg-muted/30 flex flex-col">
       <SidebarContent
@@ -243,6 +257,7 @@ export function Sidebar({ active, onNavigate, instances, user, onLogout, isAdmin
         onLogout={onLogout}
         isAdmin={isAdmin}
         authMode={authMode}
+        onToggleCollapsed={onToggleCollapsed}
       />
     </aside>
   );
