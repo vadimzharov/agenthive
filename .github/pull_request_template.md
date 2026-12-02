@@ -8,7 +8,11 @@ Closes #
 
 ## Docs
 
-<!-- Updated: <pages or API reference> — or "No update needed: <reason>" -->
+<!-- Required (AGENTS.md step 6), one of:
+Updated in this PR: <docs pages / api/openapi/openapi.yaml operations, and what changed>
+Follow-up #N: <docs work left out, and why it's out of scope>
+Not needed: <why nothing a user or API client sees changed>
+Whoever merges checks this against the diff. -->
 
 ## Upgrade notes
 
