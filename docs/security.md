@@ -128,7 +128,7 @@ Read this before exposing AgentHive beyond your own workstation.
   tails are stored in owner-referenced ConfigMaps; status exposes a bounded
   summary and up to 20 records. Prompts and output are not written to audit
   events. Starts and cancellation requests are recorded as `task.start` and
-  `task.cancel`. See the [task API](api.md#persistent-agent-tasks).
+  `task.cancel`. See the [task API](api/reference/).
 - **Terminal and browser path tokens as bearer links.** The tokenized
   paths (`…/terminal/t/<token>/`, `…/browser/t/<token>/`) act as
   short-lived bearer links: whoever has the token acts as the subject
@@ -767,7 +767,7 @@ JSON filter is enough.
 
 - [The configurable harness](harness.md): the per-instance environment, capabilities, and security boundaries.
 - [Installation](installation.md): access-control choices when exposing the UI.
-- [API reference](api.md#conventions): secret write/read behavior and sensitive data routes.
+- [API reference](api/reference/): secret write/read behavior and sensitive data routes.
 - `charts/agenthive/templates/clusterrole.yaml`: the exact RBAC AgentHive gets.
 
 
