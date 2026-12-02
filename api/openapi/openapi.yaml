@@ -697,9 +697,9 @@ paths:
       summary: Delete an instance
       description: >
         Permanently deletes the instance namespace and its persistent volumes.
-        If fleet setting `k8sSandbox.autoDeleteNamespace` is disabled, the
-        sandbox namespace is retained; when enabled it is removed with the
-        instance. Requires `confirm=true`; deletion protection causes a conflict. With
+        For a k8s-sandbox instance, the sandbox namespace is removed with the
+        instance when the k8s-sandbox fleet setting `deletePolicy` is `delete`
+        (the default) and kept when it is `retain`. Requires `confirm=true`; deletion protection causes a conflict. With
         `wait=true`, waits for completion and returns 204; otherwise returns
         202 with the deleting instance unless it disappeared before the response,
         in which case the handler returns 204.
@@ -5113,11 +5113,8 @@ components:
     ReadinessSpec:
       type: object
       description: >
-        Readiness timeout for a capability workload. For task workloads this
-        for task workloads, `task.readiness.timeoutSeconds` bounds startup
-        checks for buildkitd and the registry (default 300 seconds). On timeout
-        the task process fails with exit code 42 (buildkitd) or 43 (registry);
-        the task becomes Failed and exposes a workload-specific failure message.
+        Readiness timeout for a capability workload, as declared in its
+        capability definition.
       properties:
         timeout: {type: string}
 
@@ -6172,7 +6169,12 @@ components:
           type: string
           description: >
             Task-mode only. Mirrors `spec.taskStatus`: "Running",
-            "Succeeded", or "Failed".
+            "Succeeded", or "Failed". Before the agent CLI starts, a task
+            waits for its buildkitd and registry workloads, bounded by the
+            instance chart value `task.readiness.timeoutSeconds` (default 300).
+            On timeout the task exits with code 42 (buildkitd) or 43
+            (registry), becomes "Failed", and `message` says, for example,
+            `timed out waiting for buildkitd after 300s`.
         taskOutput:
           type: string
           description: >

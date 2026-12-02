@@ -298,7 +298,11 @@ REST API reference](../api/index.md).
 
 ## Readiness timeout
 
-Task capability readiness is bounded by `task.readiness.timeoutSeconds`. If
-the workload does not become ready before the timeout, the readiness check
-fails and the instance is reported as `Degraded`; inspect its conditions and
-status message to diagnose the capability.
+Before the agent CLI starts, a task instance waits for its buildkitd and
+registry workloads (when those capabilities are on). The wait is bounded by
+the instance chart value `task.readiness.timeoutSeconds` (default 300). If a
+workload isn't ready in time, the task exits with code 42 (buildkitd) or 43
+(registry), `taskStatus` becomes `Failed`, and `message` names the workload,
+for example `timed out waiting for buildkitd after 300s`. Check the
+instance's details for the workload's own failure, such as an image pull
+error.
