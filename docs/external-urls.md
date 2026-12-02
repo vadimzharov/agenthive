@@ -133,4 +133,4 @@ fields (non-empty hosts where the capability is enabled) are checked.
 ## API reference
 
 For the tri-state host semantics, `defaultHosts` field, and update pointer
-semantics, see the [REST API reference](api.md#hostnames).
+semantics, see the [REST API reference](api/reference/).
