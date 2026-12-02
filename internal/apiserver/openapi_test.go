@@ -12,6 +12,8 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"golang.org/x/crypto/bcrypt"
+
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/vadimzharov/agenthive/api/openapi"
 	"github.com/vadimzharov/agenthive/internal/instances"
@@ -1419,5 +1421,359 @@ func TestOpenAPISessionAuthSchemas(t *testing.T) {
 	}
 	if login429.Value.Headers == nil || login429.Value.Headers["Retry-After"] == nil {
 		t.Error("login 429 must document Retry-After header")
+	}
+}
+
+func TestOpenAPIRekeyOwnerPartialMoveSemantics(t *testing.T) {
+	doc := loadOpenAPISpec(t)
+
+	// The rekey operation description must document both preflight-clash
+	// (409 with conflicts only) and mid-move failure (409/500 with
+	// both moved and conflicts) paths.
+	rekeyOp := doc.Paths.Value("/api/owners/rekey").Post
+	if rekeyOp == nil {
+		t.Fatal("rekey operation not found")
+	}
+
+	desc := rekeyOp.Description
+	if !strings.Contains(desc, "preflight") {
+		t.Error("rekey description must mention the preflight check stage")
+	}
+	if !strings.Contains(desc, "moved") {
+		t.Error("rekey description must mention the moved field for partial results")
+	}
+	if !strings.Contains(desc, "conflicts") {
+		t.Error("rekey description must mention the conflicts field")
+	}
+
+	// 409 response must describe both preflight and mid-move cases.
+	conflictResp := rekeyOp.Responses.Value("409")
+	if conflictResp == nil || conflictResp.Value == nil {
+		t.Fatal("rekey 409 response not found")
+	}
+	conflictDesc := ""
+	if conflictResp.Value.Description != nil {
+		conflictDesc = *conflictResp.Value.Description
+	}
+	if !strings.Contains(conflictDesc, "preflight") {
+		t.Error("rekey 409 description must mention preflight")
+	}
+	if !strings.Contains(conflictDesc, "moved") {
+		t.Error("rekey 409 description must mention the moved field for mid-move clashes")
+	}
+
+	// 500 response must document partial failure shape.
+	errResp := rekeyOp.Responses.Value("500")
+	if errResp == nil || errResp.Value == nil {
+		t.Fatal("rekey 500 response not found")
+	}
+	errDesc := ""
+	if errResp.Value.Description != nil {
+		errDesc = *errResp.Value.Description
+	}
+	if !strings.Contains(errDesc, "moved") {
+		t.Error("rekey 500 description must mention the moved field for partial failures")
+	}
+
+	// RekeyOwnerPartialFailure schema must exist with required fields.
+	partialSchema := doc.Components.Schemas["RekeyOwnerPartialFailure"]
+	if partialSchema == nil || partialSchema.Value == nil {
+		t.Fatal("RekeyOwnerPartialFailure schema not found")
+	}
+	for _, f := range []string{"error", "moved", "conflicts"} {
+		if !slices.Contains(partialSchema.Value.Required, f) {
+			t.Errorf("RekeyOwnerPartialFailure must require %q", f)
+		}
+	}
+
+	// Partial failure example must validate against the schema.
+	partialExample := doc.Components.Examples["RekeyOwnerPartialFailureExample"]
+	if partialExample == nil || partialExample.Value == nil {
+		t.Fatal("RekeyOwnerPartialFailureExample not found")
+	}
+	if err := partialSchema.Value.VisitJSON(partialExample.Value.Value); err != nil {
+		t.Errorf("partial failure example does not match schema: %v", err)
+	}
+}
+
+func TestOpenAPISaveConfigScope(t *testing.T) {
+	doc := loadOpenAPISpec(t)
+
+	saveOp := doc.Paths.Value("/api/instances/{id}/save-config").Post
+	if saveOp == nil {
+		t.Fatal("save-config operation not found")
+	}
+
+	desc := saveOp.Description
+	// Must mention that it works for OpenCode, Claude, and Codex.
+	if !strings.Contains(desc, "OpenCode") {
+		t.Error("save-config description must mention OpenCode")
+	}
+	if !strings.Contains(desc, "Claude") {
+		t.Error("save-config description must mention Claude")
+	}
+	if !strings.Contains(desc, "Codex") {
+		t.Error("save-config description must mention Codex")
+	}
+	// Must mention task-mode rejection.
+	if !strings.Contains(strings.ToLower(desc), "task-mode") && !strings.Contains(strings.ToLower(desc), "task mode") {
+		t.Error("save-config description must mention that task-mode instances are not supported")
+	}
+	if !strings.Contains(desc, "persistent") {
+		t.Error("save-config description must mention persistent-mode")
+	}
+}
+
+func TestOpenAPITransferOwnerValidation(t *testing.T) {
+	doc := loadOpenAPISpec(t)
+
+	transferOp := doc.Paths.Value("/api/instances/{id}/owner").Put
+	if transferOp == nil {
+		t.Fatal("transfer-owner operation not found")
+	}
+
+	desc := transferOp.Description
+	// Must describe the validation behavior, not require matching auth mode.
+	if strings.Contains(desc, "must be valid for the current auth mode") {
+		t.Error("transfer-owner must not claim the target must match the current auth mode")
+	}
+	if !strings.Contains(desc, "valid format") {
+		t.Error("transfer-owner description must mention valid format")
+	}
+
+	// TransferOwnerRequest.owner description must also be correct.
+	transferReq := doc.Components.Schemas["TransferOwnerRequest"]
+	if transferReq == nil || transferReq.Value == nil {
+		t.Fatal("TransferOwnerRequest schema not found")
+	}
+	ownerProp := transferReq.Value.Properties["owner"]
+	if ownerProp == nil || ownerProp.Value == nil {
+		t.Fatal("TransferOwnerRequest.owner property not found")
+	}
+	propDesc := ownerProp.Value.Description
+	if strings.Contains(propDesc, "must be valid for the current auth mode") {
+		t.Error("TransferOwnerRequest.owner must not claim it must match the current auth mode")
+	}
+
+	// The 200 success example must show the transferred owner.
+	resp200 := transferOp.Responses.Value("200")
+	if resp200 == nil || resp200.Value == nil {
+		t.Fatal("transfer-owner 200 response not found")
+	}
+	content := resp200.Value.Content["application/json"]
+	if content == nil {
+		t.Fatal("transfer-owner 200 has no application/json content")
+	}
+	// Must use InstanceTransferred example, not InstanceLifecycle.
+	if len(content.Examples) == 0 {
+		t.Error("transfer-owner 200 must have examples")
+	}
+	for name, ex := range content.Examples {
+		if ex == nil || ex.Value == nil {
+			continue
+		}
+		val := ex.Value.Value
+		if m, ok := val.(map[string]any); ok {
+			spec, _ := m["spec"].(map[string]any)
+			if spec == nil {
+				continue
+			}
+			if got, _ := spec["owner"].(string); got == "" {
+				t.Errorf("transfer-owner example %q must show a non-empty owner field", name)
+			}
+		}
+	}
+}
+
+func TestOpenAPILogoutCookieMaxAge(t *testing.T) {
+	doc := loadOpenAPISpec(t)
+
+	logoutOp := doc.Paths.Value("/api/auth/logout").Post
+	if logoutOp == nil {
+		t.Fatal("logout operation not found")
+	}
+
+	resp204 := logoutOp.Responses.Value("204")
+	if resp204 == nil || resp204.Value == nil {
+		t.Fatal("logout 204 response not found")
+	}
+
+	// The description must say Max-Age=0, not Max-Age=-1.
+	desc := ""
+	if resp204.Value.Description != nil {
+		desc = *resp204.Value.Description
+	}
+	if strings.Contains(desc, "Max-Age=-1") {
+		t.Error("logout 204 description must not say Max-Age=-1 (Go encodes it as Max-Age=0)")
+	}
+	if !strings.Contains(desc, "Max-Age=0") {
+		t.Error("logout 204 description must say Max-Age=0")
+	}
+
+	// The Set-Cookie header description must also say Max-Age=0.
+	if resp204.Value.Headers == nil || resp204.Value.Headers["Set-Cookie"] == nil {
+		t.Fatal("logout 204 must document Set-Cookie header")
+	}
+	cookieHeader := resp204.Value.Headers["Set-Cookie"]
+	if cookieHeader.Value == nil || cookieHeader.Value.Description == "" {
+		t.Fatal("Set-Cookie header has no description")
+	}
+	headerDesc := cookieHeader.Value.Description
+	if strings.Contains(headerDesc, "Max-Age=-1") {
+		t.Error("Set-Cookie header description must not say Max-Age=-1")
+	}
+	if !strings.Contains(headerDesc, "Max-Age=0") {
+		t.Error("Set-Cookie header description must say Max-Age=0")
+	}
+}
+
+func TestHandleLogoutCookieMaxAge(t *testing.T) {
+	// Verify the actual handler response: Go's http.Cookie encodes
+	// MaxAge=-1 as Max-Age=0 on the wire.
+	hash, _ := bcrypt.GenerateFromPassword([]byte("pass"), bcrypt.MinCost)
+	la := &LocalAuthenticator{
+		sessionKey:  []byte("test-session-key-must-be-32-bytes!!"),
+		rateLimiter: &LoginRateLimiter{perUserIP: make(map[string]slidingWindow), perUser: make(map[string]slidingWindow)},
+	}
+	la.store.Store(&userStore{
+		users: map[string][]byte{"admin": hash},
+	})
+
+	// Mint a valid session cookie first.
+	loginReq := httptest.NewRequest("POST", "/api/auth/login", strings.NewReader(`{"username":"admin","password":"pass"}`))
+	loginReq.Header.Set("Content-Type", "application/json")
+	loginReq.RemoteAddr = "1.2.3.4:1234"
+	loginRec := httptest.NewRecorder()
+	la.HandleLogin(loginRec, loginReq)
+	if loginRec.Code != http.StatusOK {
+		t.Fatalf("login: %d", loginRec.Code)
+	}
+
+	// Find the session cookie.
+	var sessionCookie *http.Cookie
+	for _, c := range loginRec.Result().Cookies() {
+		if c.Name == "agenthive-session" {
+			sessionCookie = c
+			break
+		}
+	}
+	if sessionCookie == nil {
+		t.Fatal("login did not set agenthive-session cookie")
+	}
+
+	// Now logout with the session cookie.
+	logoutReq := httptest.NewRequest("POST", "/api/auth/logout", nil)
+	logoutReq.AddCookie(sessionCookie)
+	logoutRec := httptest.NewRecorder()
+	la.HandleLogout(logoutRec, logoutReq)
+
+	if logoutRec.Code != http.StatusNoContent {
+		t.Fatalf("logout: %d", logoutRec.Code)
+	}
+
+	// Check the Set-Cookie header.
+	cookies := logoutRec.Header().Values("Set-Cookie")
+	if len(cookies) == 0 {
+		t.Fatal("logout did not set Set-Cookie header")
+	}
+
+	found := false
+	for _, c := range cookies {
+		if strings.HasPrefix(c, "agenthive-session=") {
+			found = true
+			// Go's http.Cookie encodes MaxAge=-1 as Max-Age=0.
+			if !strings.Contains(c, "Max-Age=0") {
+				t.Errorf("logout Set-Cookie = %q, want Max-Age=0", c)
+			}
+			if strings.Contains(c, "Max-Age=-1") {
+				t.Errorf("logout Set-Cookie = %q, must not contain Max-Age=-1", c)
+			}
+		}
+	}
+	if !found {
+		t.Error("logout did not clear agenthive-session cookie")
+	}
+}
+
+func TestHandleRekeyOwnerPartialMove(t *testing.T) {
+	f := newRekeyFixture(t)
+
+	// 1. Preflight clash: target already has an instance with the same name.
+	f.addInstance(t, "a1", "cdfghjklmnpq", rekeyTo)
+	code, out := f.post(t, `{"from":"local:alice","to":"`+rekeyTo+`"}`)
+	if code != http.StatusConflict {
+		t.Fatalf("preflight clash: status = %d, want 409", code)
+	}
+	// Preflight clash must NOT have a "moved" field.
+	if _, hasMoved := out["moved"]; hasMoved {
+		t.Error("preflight clash response must not contain 'moved' field")
+	}
+	// Must have a "conflicts" field.
+	if _, hasConflicts := out["conflicts"]; !hasConflicts {
+		t.Error("preflight clash response must contain 'conflicts' field")
+	}
+}
+
+func TestHandleRekeyOwnerDryRun(t *testing.T) {
+	f := newRekeyFixture(t)
+
+	// Dry run must succeed and return a plan without moving anything.
+	code, out := f.post(t, `{"from":"local:alice","to":"`+rekeyTo+`","dryRun":true}`)
+	if code != http.StatusOK {
+		t.Fatalf("dry run: %d %s", code, out["error"])
+	}
+	var plan RekeyResult
+	_ = json.Unmarshal(out["moved"], &plan)
+	if len(plan.Instances) != 1 || len(plan.Credentials) != 2 || len(plan.Repositories) != 1 || len(plan.SavedConfigs) != 2 {
+		t.Fatalf("dry-run plan = %+v", plan)
+	}
+	// Nothing should have moved.
+	if got := f.ownedBy(t, rekeyTo); !got.empty() {
+		t.Fatalf("dry run moved %+v", got)
+	}
+}
+
+func TestHandleTransferOwnerValidation(t *testing.T) {
+	s := newOwnershipTestServer(t)
+	spec := s.addInstance(t, "inst-a", "bcdfghjklmnp", "local:alice")
+	s.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:admin", Role: "admin", Via: "local"}}
+	s.authMode = AuthModeLocal
+	la := &LocalAuthenticator{
+		dummyHash:  []byte("hashed"),
+		sessionKey: []byte("test-session-key-must-be-32-bytes!!"),
+	}
+	la.store.Store(&userStore{
+		users:      map[string][]byte{"admin": []byte("hashed"), "bob": []byte("hashed")},
+		adminUsers: map[string]struct{}{"admin": {}},
+	})
+	s.localAuth = la
+
+	// Valid transfer to existing local user.
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("PUT", "/api/instances/"+spec.ID+"/owner", strings.NewReader(`{"owner":"local:bob"}`))
+	req.Header.Set("Content-Type", "application/json")
+	s.mux.ServeHTTP(rec, req)
+	// 200 is expected (the handler calls provisioner.TransferOwner which
+	// will succeed with the fake store).
+	if rec.Code == http.StatusBadRequest {
+		t.Fatalf("valid transfer: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Invalid subject format must return 400.
+	rec2 := httptest.NewRecorder()
+	req2 := httptest.NewRequest("PUT", "/api/instances/"+spec.ID+"/owner", strings.NewReader(`{"owner":"bob"}`))
+	req2.Header.Set("Content-Type", "application/json")
+	s.mux.ServeHTTP(rec2, req2)
+	if rec2.Code != http.StatusBadRequest {
+		t.Errorf("invalid format: status = %d, want 400", rec2.Code)
+	}
+
+	// Non-existent local user must return 400.
+	rec3 := httptest.NewRecorder()
+	req3 := httptest.NewRequest("PUT", "/api/instances/"+spec.ID+"/owner", strings.NewReader(`{"owner":"local:nonexistent"}`))
+	req3.Header.Set("Content-Type", "application/json")
+	s.mux.ServeHTTP(rec3, req3)
+	if rec3.Code != http.StatusBadRequest {
+		t.Errorf("non-existent user: status = %d, want 400", rec3.Code)
 	}
 }

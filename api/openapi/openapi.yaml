@@ -177,11 +177,11 @@ paths:
         "204":
           description: >
             Session cleared. The `agenthive-session` cookie is set to an
-            empty value with `Max-Age=-1` and a past `Expires` date.
+            empty value with `Max-Age=0` and a past `Expires` date.
           headers:
             Set-Cookie:
               description: >
-                `agenthive-session=; Path=/; Max-Age=-1; HttpOnly;
+                `agenthive-session=; Path=/; Max-Age=0; HttpOnly;
                 Secure; SameSite=Lax`
               schema:
                 type: string
@@ -1919,13 +1919,16 @@ paths:
       x-agenthive-read-only-api-key-allowed: false
       summary: Save instance config to a saved-config tarball
       description: >
-        Executes into a running instance and saves its opencode config
-        (login + session history) onto AgentHive's saved-configs PVC.
-        The `name` field in the request body is the saved config's own
-        name, defaulting to the instance's name if omitted; the saved
-        config is independent of (and may outlive) the source instance.
-        Returns 409 if the instance pod is not running or a saved config
-        with the same name already exists for the caller.
+        Executes into a running persistent-mode OpenCode, Claude, or Codex
+        instance with a configured agent profile and saves its config
+        (including login data and session history where applicable) onto
+        AgentHive's saved-configs PVC. Task-mode instances are not supported:
+        their config directory is not persisted. The `name` field in the
+        request body is the saved config's own name, defaulting to the
+        instance's name if omitted; the saved config is independent of (and
+        may outlive) the source instance. Returns 409 if the instance pod is
+        not running or a saved config with the same name already exists for
+        the caller.
       tags: [SavedConfigs]
       security:
         - cookieAuth: []
@@ -1974,9 +1977,11 @@ paths:
       summary: Transfer instance ownership to another subject
       description: >
         Changes the owner of an instance to the specified subject. The
-        target subject must be valid for the current auth mode
-        (e.g. `local:bob` in local mode). Returns 409 if the target
-        already has an instance with the same name. Admin-only.
+        target subject must have a valid format
+        (`none:`, `local:<user>`, `jwt:<issuer>#<sub>`, or
+        `header:<user>`). In local mode the user must exist in the users
+        Secret; proxy mode has no user directory check. Returns 409 if
+        the target already has an instance with the same name. Admin-only.
       tags: [Instances]
       security:
         - cookieAuth: []
@@ -1999,14 +2004,14 @@ paths:
                 $ref: "#/components/examples/TransferOwnerRequestExample"
       responses:
         "200":
-          description: Ownership transferred. Returns the updated instance.
+          description: Ownership transferred. Returns the updated instance with the new owner.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Instance"
               examples:
                 transferred:
-                  $ref: "#/components/examples/InstanceLifecycle"
+                  $ref: "#/components/examples/InstanceTransferred"
         "400":
           $ref: "#/components/responses/BadRequest"
         "403":
@@ -2060,11 +2065,16 @@ paths:
       description: >
         Moves every instance, credential, repository, and saved config
         owned by `from` to `to`. Use `dryRun: true` to preview what
-        would move without making changes. Name clashes with the
-        target's existing objects cause 409 with the conflicting names;
-        nothing moves on a clash. The operation is idempotent so it can
-        be re-run after a mid-way failure to move the remaining objects.
-        Admin-only.
+        would move without making changes. A name clash found during the
+        preflight check returns 409 with `conflicts` and no `moved` field;
+        nothing has moved at that stage. A clash discovered during the
+        actual move returns 409 with both `conflicts` and `moved`, because
+        earlier objects may already have moved. An error during preflight
+        returns the standard error body on 500; an error during the actual
+        move returns 500 with `error`, `moved`, and `conflicts`. On either
+        partial-result response, inspect `moved`: the operation is
+        idempotent, so retrying the same request moves the remaining
+        objects (after resolving any conflicts). Admin-only.
       tags: [Owners]
       security:
         - cookieAuth: []
@@ -2099,8 +2109,11 @@ paths:
         "409":
           description: >
             Name clash: the target already owns objects with conflicting
-            names. Nothing was moved. Response includes the list of
-            conflicting names per kind.
+            names. If the clash was detected during the preflight check,
+            nothing was moved and only `conflicts` is present. If the clash
+            appeared mid-move (after the preflight passed), `moved` lists
+            objects that were already moved, and `conflicts` lists the
+            clashing names.
           content:
             application/json:
               schema:
@@ -2111,7 +2124,18 @@ paths:
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
         "500":
-          $ref: "#/components/responses/InternalError"
+          description: >
+            If an error occurs during preflight, the standard Error response
+            is returned. If an error occurs after moves begin, the body
+            includes `error`, `moved`, and `conflicts`; inspect `moved` and
+            safely retry the same request to continue.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RekeyOwnerPartialFailure"
+              examples:
+                partialFailure:
+                  $ref: "#/components/examples/RekeyOwnerPartialFailureExample"
 
   /api/saved-configs/{id}/edit-session/shell:
     get:
@@ -5123,8 +5147,10 @@ components:
         owner:
           type: string
           description: >
-            Required. Target owner subject. Must be valid for the
-            current auth mode.
+            Required. Target owner subject. Must have a valid format
+            (`none:`, `local:<user>`, `jwt:<issuer>#<sub>`, or
+            `header:<user>`). In local mode the user must exist in the
+            users Secret; proxy mode has no user directory check.
       required:
         - owner
 
@@ -5269,6 +5295,26 @@ components:
             actual move (not dry-run); lists objects moved so far.
       required:
         - error
+        - conflicts
+
+    RekeyOwnerPartialFailure:
+      type: object
+      description: >
+        Response body for `POST /api/owners/rekey` on partial 409/500 after
+        the preflight passed. Contains `error`, `moved` (objects already
+        moved so far), and `conflicts` (names that clashed, if any).
+      properties:
+        error:
+          type: string
+          description: Human-readable error message with retry guidance.
+        moved:
+          $ref: "#/components/schemas/RekeyResult"
+        conflicts:
+          $ref: "#/components/schemas/RekeyResult"
+          description: Present only on mid-move 409; empty on 500.
+      required:
+        - error
+        - moved
         - conflicts
 
     SavedConfig:
@@ -5504,12 +5550,31 @@ components:
             - my-config
 
     RekeyOwnerConflictExample:
-      summary: Name clash conflict
+      summary: Name clash found during preflight; nothing moved
       value:
         error: "local:newuser already owns objects with these names; rename or delete them, then retry -- nothing was moved"
         conflicts:
           instances:
             - my-instance
+          credentials: []
+          repositories: []
+          savedConfigs: []
+
+    RekeyOwnerPartialFailureExample:
+      summary: Mid-move failure; inspect moved before retrying
+      value:
+        error: "moving instance \"another-instance\": conflict -- re-run the same request to move the rest"
+        moved:
+          instances: []
+          credentials:
+            - my-ssh-key
+          repositories:
+            - git@github.com:org/repo.git
+          savedConfigs:
+            - my-config
+        conflicts:
+          instances:
+            - another-instance
           credentials: []
           repositories: []
           savedConfigs: []
@@ -5623,6 +5688,36 @@ components:
           resourceRequestsMemory: 512Mi
           resourceLimitsMemory: 1Gi
           deletionProtection: false
+          createdAt: "2026-01-02T03:04:05Z"
+          updatedAt: "2026-01-02T03:04:05Z"
+        phase: Running
+        podSecurityLevel: restricted
+        restartPending: false
+        restarting: false
+
+    InstanceTransferred:
+      summary: Instance after owner transfer
+      value:
+        spec:
+          name: sample-instance
+          id: bcdfghjklmnp
+          namespace: hive-bcdfghjklmnp
+          agentType: opencode
+          imageRepository: ghcr.io/example/agent
+          imageTag: v0.6.0
+          toolsImageRepository: ghcr.io/example/agent-tools
+          toolsImageTag: v0.6.0
+          storageConfigSize: 1Gi
+          storageDataSize: 5Gi
+          storageWorkspaceSize: 20Gi
+          storageClassName: standard
+          opencodeConfigJson: "{}"
+          ingressHost: ""
+          resourceRequestsCpu: 250m
+          resourceRequestsMemory: 512Mi
+          resourceLimitsMemory: 1Gi
+          deletionProtection: false
+          owner: "local:bob"
           createdAt: "2026-01-02T03:04:05Z"
           updatedAt: "2026-01-02T03:04:05Z"
         phase: Running
