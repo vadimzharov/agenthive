@@ -2943,6 +2943,294 @@ paths:
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
 
+  /api/agent-defaults:
+    get:
+      operationId: getAgentDefaults
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: true
+      summary: List agent image defaults
+      description: >
+        Returns the effective default image for every known agent type
+        (opencode, claude, codex). Each entry includes the agent type,
+        display name, and the container image repository and tag. The
+        values reflect any admin overrides saved via `PUT /api/agent-defaults`;
+        if no override exists for an agent type, the hardcoded fallback
+        from the agent profile is used. Read-only API keys can call this
+        endpoint.
+
+      tags:
+        - Settings
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "200":
+          description: List of agent image defaults.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AgentImageDefault"
+              examples:
+                allDefaults:
+                  $ref: "#/components/examples/AgentImageDefaults"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+    put:
+      operationId: setAgentDefaults
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Update agent image defaults
+      description: >
+        Saves image-repository/tag overrides for one or more agent types in a
+        single call. Each entry is validated independently: an unknown
+        `agentType` returns `400`. The `displayName` field is accepted but
+        ignored; only `repository` and `tag` are persisted. Returns the
+        updated list of all agent defaults on success.
+
+      tags:
+        - Settings
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: "#/components/schemas/AgentImageDefault"
+            examples:
+              updateDefaults:
+                $ref: "#/components/examples/AgentImageDefaultsUpdate"
+      responses:
+        "200":
+          description: Updated agent image defaults.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AgentImageDefault"
+              examples:
+                updatedDefaults:
+                  $ref: "#/components/examples/AgentImageDefaults"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+
+  /api/agent-resource-defaults:
+    get:
+      operationId: getAgentResourceDefaults
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: true
+      summary: List agent resource defaults
+      description: >
+        Returns the effective default CPU and memory settings for every known
+        agent type. Each entry includes the agent type, display name, and the
+        requests and limits for CPU and memory. The values reflect any admin
+        overrides saved via `PUT /api/agent-resource-defaults`; if no override
+        exists, the hardcoded fallbacks are used (250m CPU, 512Mi request
+        memory, 2Gi limit memory). Read-only API keys can call this endpoint.
+
+      tags:
+        - Settings
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "200":
+          description: List of agent resource defaults.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AgentResourceDefault"
+              examples:
+                allDefaults:
+                  $ref: "#/components/examples/AgentResourceDefaults"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+    put:
+      operationId: setAgentResourceDefaults
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Update agent resource defaults
+      description: >
+        Saves CPU/memory overrides for one or more agent types in a single
+        call. Each entry is validated independently: an unknown `agentType`
+        returns `400`. The `displayName` field is accepted but ignored; only
+        `requestsCpu`, `requestsMemory`, and `limitsMemory` are persisted.
+        Returns the updated list of all resource defaults on success.
+
+      tags:
+        - Settings
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: "#/components/schemas/AgentResourceDefault"
+            examples:
+              updateDefaults:
+                $ref: "#/components/examples/AgentResourceDefaultsUpdate"
+      responses:
+        "200":
+          description: Updated agent resource defaults.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AgentResourceDefault"
+              examples:
+                updatedDefaults:
+                  $ref: "#/components/examples/AgentResourceDefaults"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+
+  /api/runtime-classes:
+    get:
+      operationId: listRuntimeClasses
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: true
+      summary: List cluster runtime classes
+      description: >
+        Returns all RuntimeClass objects available on the cluster, for use in
+        the create/edit instance form's runtime-class dropdown. Each entry has
+        the class name and the runtime handler it maps to (e.g. `runsc` for
+        gVisor, `kata-qemu` for Kata Containers). This endpoint is read-only;
+        runtime class selection is per-instance, not fleet-wide. Read-only API
+        keys can call this endpoint.
+
+      tags:
+        - Settings
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "200":
+          description: List of runtime classes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RuntimeClassesResponse"
+              examples:
+                withKata:
+                  $ref: "#/components/examples/RuntimeClassesWithKata"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/settings/harness-runtime-image:
+    get:
+      operationId: getHarnessRuntimeImage
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Get harness runtime image
+      description: >
+        Returns the fleet-wide minimal agent-runtime image that is mounted into
+        every agent pod. This single image is used for instances whose toolbox
+        is off and provides the base environment to boot the pod and run the
+        agent. Empty `repository` or `tag` means the chart default is used.
+
+      tags:
+        - Settings
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "200":
+          description: Harness runtime image.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RuntimeImage"
+              examples:
+                defaultImage:
+                  $ref: "#/components/examples/RuntimeImageDefault"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+    put:
+      operationId: setHarnessRuntimeImage
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Update harness runtime image
+      description: >
+        Saves the fleet-wide agent-runtime image. Empty fields fall back to
+        the chart default (no explicit validation required). Returns the
+        updated value on success.
+
+      tags:
+        - Settings
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RuntimeImage"
+            examples:
+              customImage:
+                $ref: "#/components/examples/RuntimeImageCustom"
+      responses:
+        "200":
+          description: Updated harness runtime image.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RuntimeImage"
+              examples:
+                updatedImage:
+                  $ref: "#/components/examples/RuntimeImageCustom"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+
 components:
   securitySchemes:
     cookieAuth:
@@ -5211,6 +5499,116 @@ components:
             Optional. New name for the saved config. If empty,
             overwrites the original.
 
+    AgentImageDefault:
+      type: object
+      description: >
+        One agent type's effective default image — an admin override if one
+        has been saved, otherwise the hardcoded fallback from the agent
+        profile. Used by both the create-instance form (to auto-fill image
+        fields) and the Settings panel.
+      properties:
+        agentType:
+          type: string
+          enum:
+            - opencode
+            - claude
+            - codex
+          description: Agent type identifier.
+        displayName:
+          type: string
+          description: Human-readable name for the agent type.
+        repository:
+          type: string
+          description: Container image repository (e.g. `ghcr.io/vadimzharov/opencode`).
+        tag:
+          type: string
+          description: Image tag (e.g. `v0.1.0`).
+      required:
+        - agentType
+        - displayName
+        - repository
+        - tag
+
+    AgentResourceDefault:
+      type: object
+      description: >
+        One agent type's effective default CPU and memory settings — an admin
+        override if one has been saved, otherwise the hardcoded fallback
+        (250m CPU, 512Mi request memory, 2Gi limit memory).
+      properties:
+        agentType:
+          type: string
+          enum:
+            - opencode
+            - claude
+            - codex
+          description: Agent type identifier.
+        displayName:
+          type: string
+          description: Human-readable name for the agent type.
+        requestsCpu:
+          type: string
+          description: CPU request (e.g. `250m`, `1`).
+        requestsMemory:
+          type: string
+          description: Memory request (e.g. `512Mi`, `1Gi`).
+        limitsMemory:
+          type: string
+          description: Memory limit (e.g. `2Gi`, `4Gi`).
+      required:
+        - agentType
+        - displayName
+        - requestsCpu
+        - requestsMemory
+        - limitsMemory
+
+    RuntimeClassOption:
+      type: object
+      description: >
+        One RuntimeClass available on the cluster, for the create/edit
+        instance form's dropdown. `handler` is the runtime binary it maps
+        to (e.g. `runsc` for gVisor, `kata-qemu` for Kata Containers).
+      properties:
+        name:
+          type: string
+          description: RuntimeClass name.
+        handler:
+          type: string
+          description: Runtime handler binary (e.g. `runsc`, `kata-qemu`).
+      required:
+        - name
+        - handler
+
+    RuntimeClassesResponse:
+      type: object
+      description: >
+        Wrapper response for the runtime classes list endpoint.
+      properties:
+        runtimeClasses:
+          type: array
+          items:
+            $ref: "#/components/schemas/RuntimeClassOption"
+          description: List of available runtime classes on the cluster.
+      required:
+        - runtimeClasses
+
+    RuntimeImage:
+      type: object
+      description: >
+        The fleet-wide minimal agent-runtime image, mounted into every agent
+        pod. Used for instances whose toolbox is off. Empty fields fall back
+        to the chart default.
+      properties:
+        repository:
+          type: string
+          description: Container image repository (e.g. `ghcr.io/vadimzharov/agent-tools`).
+        tag:
+          type: string
+          description: Image tag (e.g. `v1.0.0`).
+      required:
+        - repository
+        - tag
+
   responses:
     BadRequest:
       description: Malformed JSON, unknown request field, or validation error.
@@ -5751,3 +6149,94 @@ components:
             limits.memory: 16Gi
             requests.storage: 50Gi
             pvcs: "10"
+
+    AgentImageDefaults:
+      summary: Default agent image defaults
+      value:
+        - agentType: opencode
+          displayName: OpenCode
+          repository: ghcr.io/vadimzharov/opencode
+          tag: v0.1.0
+        - agentType: claude
+          displayName: Claude Code
+          repository: ghcr.io/anthropics/claude-code
+          tag: latest
+        - agentType: codex
+          displayName: Codex CLI
+          repository: ghcr.io/openai/codex
+          tag: latest
+
+    AgentImageDefaultsUpdate:
+      summary: Override agent image defaults
+      value:
+        - agentType: opencode
+          displayName: OpenCode
+          repository: ghcr.io/vadimzharov/opencode
+          tag: v0.2.0
+        - agentType: claude
+          displayName: Claude Code
+          repository: ghcr.io/anthropics/claude-code
+          tag: "2.0.0"
+        - agentType: codex
+          displayName: Codex CLI
+          repository: ghcr.io/openai/codex
+          tag: "0.3.0"
+
+    AgentResourceDefaults:
+      summary: Default agent resource defaults
+      value:
+        - agentType: opencode
+          displayName: OpenCode
+          requestsCpu: 250m
+          requestsMemory: 512Mi
+          limitsMemory: 2Gi
+        - agentType: claude
+          displayName: Claude Code
+          requestsCpu: 500m
+          requestsMemory: 1Gi
+          limitsMemory: 4Gi
+        - agentType: codex
+          displayName: Codex CLI
+          requestsCpu: 250m
+          requestsMemory: 512Mi
+          limitsMemory: 2Gi
+
+    AgentResourceDefaultsUpdate:
+      summary: Override agent resource defaults
+      value:
+        - agentType: opencode
+          displayName: OpenCode
+          requestsCpu: 500m
+          requestsMemory: 1Gi
+          limitsMemory: 4Gi
+        - agentType: claude
+          displayName: Claude Code
+          requestsCpu: "1"
+          requestsMemory: 2Gi
+          limitsMemory: 8Gi
+        - agentType: codex
+          displayName: Codex CLI
+          requestsCpu: 500m
+          requestsMemory: 1Gi
+          limitsMemory: 4Gi
+
+    RuntimeClassesWithKata:
+      summary: Runtime classes with Kata Containers
+      value:
+        runtimeClasses:
+          - name: kata
+            handler: kata-qemu
+          - name: runsc
+            handler: runsc
+
+    RuntimeImageDefault:
+      summary: Default harness runtime image
+      value:
+        repository: ghcr.io/vadimzharov/agent-tools
+        tag: v1.0.0
+
+    RuntimeImageCustom:
+      summary: Custom harness runtime image
+      value:
+        repository: ghcr.io/vadimzharov/agent-tools
+        tag: v2.0.0

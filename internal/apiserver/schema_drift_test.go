@@ -3613,3 +3613,239 @@ func toInterfaceSlice(values []string) []interface{} {
 	}
 	return result
 }
+
+// -----------------------------------------------------------------------
+// Agent defaults, resource defaults, runtime classes, harness runtime image
+// -----------------------------------------------------------------------
+
+func TestSchemaDrift_AgentImageDefault(t *testing.T) {
+	doc := loadSpec(t)
+
+	wantRequired := map[string]bool{
+		"agentType": true, "displayName": true, "repository": true, "tag": true,
+	}
+
+	checkSchemaBidirectional(t, doc, reflect.TypeOf(instances.AgentImageDefault{}), "AgentImageDefault", wantRequired, nil, nil, nil)
+
+	// agentType must be an enum with the three known agent types.
+	spec := specSchema(t, doc, "AgentImageDefault")
+	agentTypeProp := spec.Properties["agentType"]
+	if agentTypeProp == nil || agentTypeProp.Value == nil {
+		t.Fatal("AgentImageDefault.agentType not found")
+	}
+	if len(agentTypeProp.Value.Enum) != 3 {
+		t.Fatalf("agentType enum has %d values, want 3", len(agentTypeProp.Value.Enum))
+	}
+	for _, want := range []string{"opencode", "claude", "codex"} {
+		found := false
+		for _, v := range agentTypeProp.Value.Enum {
+			if v == want {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("agentType enum missing %q", want)
+		}
+	}
+}
+
+func TestSchemaDrift_AgentResourceDefault(t *testing.T) {
+	doc := loadSpec(t)
+
+	wantRequired := map[string]bool{
+		"agentType": true, "displayName": true,
+		"requestsCpu": true, "requestsMemory": true, "limitsMemory": true,
+	}
+
+	checkSchemaBidirectional(t, doc, reflect.TypeOf(instances.AgentResourceDefault{}), "AgentResourceDefault", wantRequired, nil, nil, nil)
+
+	// agentType must be an enum.
+	spec := specSchema(t, doc, "AgentResourceDefault")
+	agentTypeProp := spec.Properties["agentType"]
+	if agentTypeProp == nil || agentTypeProp.Value == nil {
+		t.Fatal("AgentResourceDefault.agentType not found")
+	}
+	for _, want := range []string{"opencode", "claude", "codex"} {
+		found := false
+		for _, v := range agentTypeProp.Value.Enum {
+			if v == want {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("AgentResourceDefault.agentType enum missing %q", want)
+		}
+	}
+}
+
+func TestSchemaDrift_RuntimeClassOption(t *testing.T) {
+	doc := loadSpec(t)
+
+	wantRequired := map[string]bool{"name": true, "handler": true}
+
+	checkSchemaBidirectional(t, doc, reflect.TypeOf(instances.RuntimeClassOption{}), "RuntimeClassOption", wantRequired, nil, nil, nil)
+}
+
+func TestSchemaDrift_RuntimeImage(t *testing.T) {
+	doc := loadSpec(t)
+
+	wantRequired := map[string]bool{"repository": true, "tag": true}
+
+	checkSchemaBidirectional(t, doc, reflect.TypeOf(instances.RuntimeImage{}), "RuntimeImage", wantRequired, nil, nil, nil)
+}
+
+func TestSchemaDrift_RuntimeClassesResponse(t *testing.T) {
+	doc := loadSpec(t)
+
+	spec := specSchema(t, doc, "RuntimeClassesResponse")
+
+	// runtimeClasses must be required.
+	if !specRequiredSet(spec)["runtimeClasses"] {
+		t.Error("RuntimeClassesResponse.runtimeClasses must be required")
+	}
+
+	// runtimeClasses items must $ref RuntimeClassOption.
+	prop := spec.Properties["runtimeClasses"]
+	if prop == nil || prop.Value == nil || prop.Value.Items == nil {
+		t.Fatal("RuntimeClassesResponse.runtimeClasses has no items")
+	}
+	if prop.Value.Items.Ref != "#/components/schemas/RuntimeClassOption" {
+		t.Errorf("runtimeClasses items $ref = %q, want #/components/schemas/RuntimeClassOption", prop.Value.Items.Ref)
+	}
+}
+
+func TestSchemaDriftNegative_AgentImageDefault_MissingField(t *testing.T) {
+	// Fabricate an AgentImageDefault spec that omits "tag".
+	doc := loadSpec(t)
+	realSpec := specSchema(t, doc, "AgentImageDefault")
+
+	fixture := &fixtureSchema{
+		properties: make(map[string]*openapi3.Schema),
+		required:   []string{"agentType", "displayName", "repository"},
+	}
+	for k, v := range realSpec.Properties {
+		if k == "tag" {
+			continue
+		}
+		fixture.properties[k] = v.Value
+	}
+
+	fixtureSpec := fixture.toOpenAPI()
+	fields := goFields(reflect.TypeOf(instances.AgentImageDefault{}))
+	wantRequired := map[string]bool{"agentType": true, "displayName": true, "repository": true, "tag": true}
+	res := compareSchemaBidirectional(fixtureSpec, "AgentImageDefault", fields, wantRequired, nil, nil, nil)
+
+	if !slices.Contains(res.missingInSpec, "tag") {
+		t.Error("expected 'tag' in missingInSpec")
+	}
+	if !slices.Contains(res.requiredInGoButNotSpec, "tag") {
+		t.Error("expected 'tag' in requiredInGoButNotSpec")
+	}
+}
+
+func TestSchemaDriftNegative_RuntimeImage_WrongType(t *testing.T) {
+	// Fabricate a RuntimeImage spec where "repository" is integer instead of string.
+	doc := loadSpec(t)
+	realSpec := specSchema(t, doc, "RuntimeImage")
+
+	fixture := &fixtureSchema{
+		properties: make(map[string]*openapi3.Schema),
+		required:   []string{"repository", "tag"},
+	}
+	for k, v := range realSpec.Properties {
+		fixture.properties[k] = v.Value
+	}
+	fixture.properties["repository"] = integerType()
+
+	fixtureSpec := fixture.toOpenAPI()
+	fields := goFields(reflect.TypeOf(instances.RuntimeImage{}))
+	wantRequired := map[string]bool{"repository": true, "tag": true}
+	res := compareSchemaBidirectional(fixtureSpec, "RuntimeImage", fields, wantRequired, nil, nil, nil)
+
+	if len(res.typeMismatch) == 0 {
+		t.Error("expected type mismatches for repository")
+	}
+}
+
+func TestOpenAPIAgentDefaultsExamplesValidateAgainstSchemas(t *testing.T) {
+	doc := loadOpenAPISpec(t)
+
+	tests := []struct {
+		method string
+		path   string
+		status string
+		schema string
+		agg    bool
+	}{
+		{"get", "/api/agent-defaults", "200", "AgentImageDefault", true},
+		{"put", "/api/agent-defaults", "200", "AgentImageDefault", true},
+		{"get", "/api/agent-resource-defaults", "200", "AgentResourceDefault", true},
+		{"put", "/api/agent-resource-defaults", "200", "AgentResourceDefault", true},
+		{"get", "/api/runtime-classes", "200", "RuntimeClassesResponse", false},
+		{"get", "/api/settings/harness-runtime-image", "200", "RuntimeImage", false},
+		{"put", "/api/settings/harness-runtime-image", "200", "RuntimeImage", false},
+	}
+
+	for _, test := range tests {
+		t.Run(test.method+" "+test.path+" "+test.status, func(t *testing.T) {
+			item := doc.Paths.Value(test.path)
+			if item == nil {
+				t.Fatalf("missing path %q", test.path)
+			}
+			operation := item.GetOperation(strings.ToUpper(test.method))
+			if operation == nil {
+				t.Fatalf("missing %s operation", test.method)
+			}
+			response := operation.Responses.Value(test.status)
+			if response == nil || response.Value == nil {
+				t.Fatalf("missing %s response", test.status)
+			}
+			content := response.Value.Content["application/json"]
+			if content == nil {
+				t.Fatalf("no application/json on %s %s %s", test.method, test.path, test.status)
+			}
+
+			hasExample := content.Example != nil || len(content.Examples) > 0
+			if !hasExample {
+				t.Errorf("no example on %s %s %s", test.method, test.path, test.status)
+			}
+
+			schemaObj := doc.Components.Schemas[test.schema]
+			if schemaObj == nil || schemaObj.Value == nil {
+				t.Fatalf("schema %q not found", test.schema)
+			}
+
+			validateValue := func(val any) {
+				if test.agg {
+					arr, ok := val.([]any)
+					if !ok {
+						t.Errorf("expected array value, got %T", val)
+						return
+					}
+					for i, item := range arr {
+						if err := schemaObj.Value.VisitJSON(item); err != nil {
+							t.Errorf("item[%d] failed schema %s: %v", i, test.schema, err)
+						}
+					}
+				} else {
+					if err := schemaObj.Value.VisitJSON(val); err != nil {
+						t.Errorf("example failed schema %s: %v", test.schema, err)
+					}
+				}
+			}
+
+			if content.Example != nil {
+				validateValue(content.Example)
+			}
+			for name, ex := range content.Examples {
+				if ex == nil || ex.Value == nil {
+					t.Errorf("example %q has no value", name)
+					continue
+				}
+				validateValue(ex.Value.Value)
+			}
+		})
+	}
+}

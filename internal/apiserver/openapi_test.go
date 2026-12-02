@@ -23,19 +23,14 @@ type routeAllowlistEntry struct {
 }
 
 var undocumentedAllowlist = map[string]routeAllowlistEntry{
-	"POST /api/auth/login":                            {"POST /api/auth/login", "auth login"},
-	"POST /api/auth/logout":                           {"POST /api/auth/logout", "auth logout"},
-	"POST /api/instances/{id}/save-config":            {"POST /api/instances/{id}/save-config", "saved configs"},
-	"PUT /api/instances/{id}/owner":                   {"PUT /api/instances/{id}/owner", "owner transfer"},
-	"GET /api/owners":                                 {"GET /api/owners", "owners admin"},
-	"POST /api/owners/rekey":                          {"POST /api/owners/rekey", "owners admin"},
-	"GET /api/agent-defaults":                         {"GET /api/agent-defaults", "agent defaults"},
-	"PUT /api/agent-defaults":                         {"PUT /api/agent-defaults", "agent defaults admin"},
-	"GET /api/agent-resource-defaults":                {"GET /api/agent-resource-defaults", "agent resource defaults"},
-	"PUT /api/agent-resource-defaults":                {"PUT /api/agent-resource-defaults", "agent resource defaults admin"},
-	"GET /api/runtime-classes":                        {"GET /api/runtime-classes", "runtime classes"},
-	"GET /api/settings/harness-runtime-image":         {"GET /api/settings/harness-runtime-image", "harness settings"},
-	"PUT /api/settings/harness-runtime-image":         {"PUT /api/settings/harness-runtime-image", "harness settings"},
+	"POST /api/auth/login":                 {"POST /api/auth/login", "auth login"},
+	"POST /api/auth/logout":                {"POST /api/auth/logout", "auth logout"},
+	"POST /api/instances/{id}/save-config": {"POST /api/instances/{id}/save-config", "saved configs"},
+	"PUT /api/instances/{id}/owner":        {"PUT /api/instances/{id}/owner", "owner transfer"},
+	"GET /api/owners":                      {"GET /api/owners", "owners admin"},
+	"POST /api/owners/rekey":               {"POST /api/owners/rekey", "owners admin"},
+	// Agent defaults, resource defaults, runtime classes, and harness
+	// runtime image are now documented in the OpenAPI spec.
 	"GET /api/settings/storage-class":                 {"GET /api/settings/storage-class", "settings"},
 	"PUT /api/settings/storage-class":                 {"PUT /api/settings/storage-class", "settings"},
 	"GET /api/settings/domain":                        {"GET /api/settings/domain", "settings"},
@@ -302,6 +297,14 @@ func TestOpenAPIDocumentedResponsePoliciesMatchHandlers(t *testing.T) {
 		"PUT /api/repositories/{id}":        {"200", "400", "403", "404", "415", "500"},
 		"DELETE /api/repositories/{id}":     {"204", "403", "404"},
 		"PUT /api/repositories/{id}/shared": {"200", "400", "403", "404", "409", "415", "500"},
+		// Agent defaults
+		"GET /api/agent-defaults":                 {"200", "401", "403", "500"},
+		"PUT /api/agent-defaults":                 {"200", "400", "401", "403", "415"},
+		"GET /api/agent-resource-defaults":        {"200", "401", "403", "500"},
+		"PUT /api/agent-resource-defaults":        {"200", "400", "401", "403", "415"},
+		"GET /api/runtime-classes":                {"200", "401", "403", "500"},
+		"GET /api/settings/harness-runtime-image": {"200", "401", "403", "500"},
+		"PUT /api/settings/harness-runtime-image": {"200", "400", "401", "403", "415"},
 	}
 	for route, statuses := range requirements {
 		method, path, _ := strings.Cut(route, " ")
@@ -366,6 +369,14 @@ func TestOpenAPILifecycleResponseContracts(t *testing.T) {
 		{"post", "/api/repositories", "201", "SavedRepository"},
 		{"put", "/api/repositories/{id}", "200", "SavedRepository"},
 		{"put", "/api/repositories/{id}/shared", "200", "SavedRepository"},
+		// Agent defaults
+		{"get", "/api/agent-defaults", "200", "array:AgentImageDefault"},
+		{"put", "/api/agent-defaults", "200", "array:AgentImageDefault"},
+		{"get", "/api/agent-resource-defaults", "200", "array:AgentResourceDefault"},
+		{"put", "/api/agent-resource-defaults", "200", "array:AgentResourceDefault"},
+		{"get", "/api/runtime-classes", "200", "RuntimeClassesResponse"},
+		{"get", "/api/settings/harness-runtime-image", "200", "RuntimeImage"},
+		{"put", "/api/settings/harness-runtime-image", "200", "RuntimeImage"},
 	}
 	for _, test := range tests {
 		t.Run(test.method+" "+test.path, func(t *testing.T) {
@@ -671,6 +682,15 @@ func TestOpenAPILifecycleExamplesPresent(t *testing.T) {
 		{"post", "/api/repositories", "201"},
 		{"put", "/api/repositories/{id}", "200"},
 		{"put", "/api/repositories/{id}/shared", "200"},
+		// Agent defaults
+		{"get", "/api/agent-defaults", "200"},
+		{"put", "/api/agent-defaults", "200"},
+		{"get", "/api/agent-resource-defaults", "200"},
+		{"put", "/api/agent-resource-defaults", "200"},
+		{"get", "/api/runtime-classes", "200"},
+		// Harness runtime image
+		{"get", "/api/settings/harness-runtime-image", "200"},
+		{"put", "/api/settings/harness-runtime-image", "200"},
 	}
 	for _, test := range tests {
 		t.Run(test.method+" "+test.path, func(t *testing.T) {
