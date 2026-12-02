@@ -18,13 +18,18 @@ type instanceFileUploader interface {
 }
 
 type uploadCounter struct {
-	reader io.Reader
-	n      int64
+	reader   io.Reader
+	n        int64
+	tooLarge bool
 }
 
 func (c *uploadCounter) Read(p []byte) (int, error) {
 	n, err := c.reader.Read(p)
 	c.n += int64(n)
+	var maxErr *http.MaxBytesError
+	if errors.As(err, &maxErr) {
+		c.tooLarge = true
+	}
 	return n, err
 }
 
@@ -64,10 +69,13 @@ func (s *Server) handleUploadFile(w http.ResponseWriter, r *http.Request) {
 		uploader = s.provisioner
 	}
 	path, err := uploader.UploadFile(r.Context(), target, name, counter)
+	if err == nil && counter.tooLarge {
+		err = &http.MaxBytesError{Limit: maxUploadBytes}
+	}
 	if err != nil {
 		var maxErr *http.MaxBytesError
 		switch {
-		case errors.As(err, &maxErr):
+		case counter.tooLarge || errors.As(err, &maxErr):
 			writeError(w, http.StatusRequestEntityTooLarge, fmt.Errorf("file exceeds 50 MiB upload limit"))
 		case errors.Is(err, instances.ErrUploadsUnavailable):
 			writeError(w, http.StatusConflict, err)
