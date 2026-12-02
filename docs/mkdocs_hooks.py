@@ -7,12 +7,21 @@ is generated from a template with the try-it build flag injected.
 
 import os
 import stat
+from urllib.parse import urlparse
 
 
 def on_config(config):
     # Material's offline plugin disables directory URLs for file:// browsing.
     # AgentHive serves the site over HTTP and owns /docs/api/ as a stable path.
     config.use_directory_urls = True
+    site_url = os.environ.get("AGENTHIVE_DOCS_SITE_URL", "https://docs.invalid/docs/")
+    config.site_url = site_url
+    # Material's offline plugin renders these URLs verbatim in every page.
+    # Use the mount path for the built-in app and project path for Pages.
+    base_path = urlparse(site_url).path.rstrip("/")
+    config.extra["polyfills"] = [
+        f"{base_path}/js/iframe-worker-shim.js?iframe-worker"
+    ]
     return config
 
 
