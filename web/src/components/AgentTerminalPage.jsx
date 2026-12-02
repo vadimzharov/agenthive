@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { TTY_HINT, writeClipboard } from "../lib/terminalClipboard";
 import { createTTYUploadMessageHandler } from "../lib/ttyUpload";
-import { releaseEdge, terminalClipboardAction } from "../lib/terminalCopy";
+import { releaseEdge, sgrMouseRelease, terminalClipboardAction } from "../lib/terminalCopy";
 
 // Embeds an instance's own ttyd terminal directly in the dashboard,
 // reverse-proxied by AgentHive's backend (see internal/apiserver/
@@ -27,6 +27,7 @@ export function AgentTerminalPage({ instance, onUploadFiles }) {
   const messageHandlerRef = useRef(null);
   const dragRef = useRef({ active: false, count: 0 });
   const pointerDragRef = useRef(false);
+  const pointerCellRef = useRef({ col: 1, row: 1 });
   const [, setDragVersion] = React.useState(0);
   const [notice, setNotice] = useState("");
 
@@ -60,7 +61,11 @@ export function AgentTerminalPage({ instance, onUploadFiles }) {
     const handler = (e) => {
       if (e.source !== iframeRef.current?.contentWindow) return;
       if (e.data?.type === "ah-pointer") {
-        pointerDragRef.current = e.data.phase === "down";
+        if (e.data.phase === "down") pointerDragRef.current = true;
+        else if (e.data.phase === "up") pointerDragRef.current = false;
+        if (Number.isFinite(e.data.col) && Number.isFinite(e.data.row)) {
+          pointerCellRef.current = { col: e.data.col, row: e.data.row };
+        }
       }
       if (e.data && e.data.type === "ah-clipboard" && typeof e.data.text === "string") {
         if (terminalClipboardAction(e.data.text) === "history") setNotice("Selection is too large to copy; use Copy pane history");
@@ -77,7 +82,8 @@ export function AgentTerminalPage({ instance, onUploadFiles }) {
       if (!frame) return;
       const rect = frame.getBoundingClientRect();
       const edge = releaseEdge(rect, event.clientY);
-      frame.contentWindow?.postMessage({ type: "ah-release", edge }, "*");
+      const { col, row } = pointerCellRef.current;
+      frame.contentWindow?.postMessage({ type: "ah-release", edge, sgr: sgrMouseRelease(col, row) }, "*");
       pointerDragRef.current = false;
     };
     window.addEventListener("mouseup", release);

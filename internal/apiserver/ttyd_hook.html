@@ -6,19 +6,36 @@
     var term = window.term;
     var pointerDown = false;
     var lastPointer = { x: 0, y: 0 };
+    var lastCell = { col: 1, row: 1 };
+    function cellAt(x, y) {
+      var rect = term.element.getBoundingClientRect();
+      var cellWidth = rect.width / Math.max(1, term.cols);
+      var cellHeight = rect.height / Math.max(1, term.rows);
+      return {
+        col: Math.min(term.cols, Math.max(1, Math.floor((x - rect.left) / cellWidth) + 1)),
+        row: Math.min(term.rows, Math.max(1, Math.floor((y - rect.top) / cellHeight) + 1))
+      };
+    }
+    function postPointer(phase, x, y) {
+      lastCell = cellAt(x, y);
+      window.parent.postMessage({ type: "ah-pointer", phase: phase, col: lastCell.col, row: lastCell.row }, "*");
+    }
     function onTerminalMouseDown(event) {
       if (event.button !== 0 || !term.element.contains(event.target)) return;
       pointerDown = true;
       lastPointer = { x: event.clientX, y: event.clientY };
-      window.parent.postMessage({ type: "ah-pointer", phase: "down" }, "*");
+      postPointer("down", event.clientX, event.clientY);
     }
     function onTerminalMouseMove(event) {
-      if (pointerDown) lastPointer = { x: event.clientX, y: event.clientY };
+      if (pointerDown) {
+        lastPointer = { x: event.clientX, y: event.clientY };
+        postPointer("move", event.clientX, event.clientY);
+      }
     }
     function onTerminalMouseUp() {
       if (!pointerDown) return;
       pointerDown = false;
-      window.parent.postMessage({ type: "ah-pointer", phase: "up" }, "*");
+      postPointer("up", lastPointer.x, lastPointer.y);
     }
     document.addEventListener("mousedown", onTerminalMouseDown, true);
     document.addEventListener("mousemove", onTerminalMouseMove, true);
@@ -92,6 +109,7 @@
         var y = event.data.edge === "top" ? rect.top + cellHeight / 2 : event.data.edge === "bottom" ? rect.bottom - cellHeight / 2 : Math.max(rect.top + cellHeight / 2, Math.min(rect.bottom - cellHeight / 2, lastPointer.y));
         var target = document;
         target.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, cancelable: true, view: window, button: 0, buttons: 0, clientX: lastPointer.x, clientY: y }));
+        if (typeof event.data.sgr === "string" && typeof term.input === "function") term.input(event.data.sgr, true);
         pointerDown = false;
         return;
       }
