@@ -2761,7 +2761,6 @@ paths:
         an `isDefault` flag. When the catalog is non-empty, exactly one
         entry must be the default; an empty catalog is also valid.
         Read-only API keys can call this endpoint.
-
       tags:
         - Settings
       security:
@@ -2787,7 +2786,6 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "500":
           $ref: "#/components/responses/InternalError"
-
     put:
       operationId: setHarnessToolImages
       x-agenthive-access-level: admin
@@ -2800,7 +2798,6 @@ paths:
         `name` values are rejected with `400`. Each entry requires `name`,
         `repository`, and `tag`. The `description` and `isDefault` fields
         are optional. Returns the updated catalog on success.
-
       tags:
         - Settings
       security:
@@ -2837,6 +2834,329 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
+
+  /api/capabilities:
+    get:
+      operationId: listCapabilities
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: true
+      summary: List capabilities
+      description: >
+        Returns the capability catalog in its defined order. Entries include
+        settings schemas, defaults, compatibility, and caller-specific
+        availability. The list omits the full description and skill content;
+        use the detail operation for those. Admin responses may include
+        definition status for seeded extension capabilities.
+      tags:
+        - Capability catalog
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "200":
+          description: Catalog entries.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CapabilityInfo"
+              examples:
+                builtInCatalog:
+                  summary: Built-in catalog entries
+                  value:
+                    - id: toolbox
+                      tier: core
+                      source: builtin
+                      displayName: Toolbox
+                      category: Dev tools
+                      hiveLabel: TOOLS
+                      summary: The full agent-tools toolbox (binaries, compilers, utilities) copied or mounted into the agent container
+                      requires: {toolbox: false, adminOnly: false}
+                      compatibility: {agentTypes: ["*"], modes: [persistent, task]}
+                      adds: {sidecars: [], namespaces: [], podSecurity: "", surfaces: []}
+                      settings:
+                        - {key: image, type: string, label: Toolbox image, ui: {component: toolbox-image}}
+                        - {key: delivery, type: enum, label: Delivery mode, default: copy, values: [copy, image-volume]}
+                      fleetSettings:
+                        - {key: label, type: string, label: Hive label, default: TOOLS, max: 6}
+                      available: true
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/capabilities/{id}:
+    parameters:
+      - $ref: "#/components/parameters/CapabilityID"
+    get:
+      operationId: getCapability
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: true
+      summary: Get capability details
+      description: >
+        Returns one built-in or valid extension catalog entry, including its
+        full description and effective skill content when it has a skill.
+        Availability and host-override metadata reflect the caller and current
+        field-gating settings. Unknown IDs return 404.
+      tags:
+        - Capability catalog
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "200":
+          description: Capability details.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CapabilityInfo"
+              examples:
+                browser:
+                  summary: Browser capability detail
+                  value:
+                    id: browser
+                    tier: core
+                    source: builtin
+                    displayName: Browser
+                    category: Dev tools
+                    hiveLabel: WEB
+                    summary: A Chromium browser the agent drives over CDP for web debugging and screenshots
+                    description: Browser capability documentation.
+                    requires: {toolbox: true, adminOnly: false}
+                    compatibility: {agentTypes: ["*"], modes: [persistent, task], conflictsWith: [browser-headless]}
+                    adds: {sidecars: [browser], namespaces: [], podSecurity: "", surfaces: [web]}
+                    skill: {name: browser, content: "# Browser skill"}
+                    settings:
+                      - {key: web, type: surface, label: Web UI, password: true, hostSuffix: browser}
+                    fleetSettings:
+                      - {key: image, type: image, default: {repository: ghcr.io/vadimzharov/agenthive-browser, tag: v0.1.0}}
+                      - {key: resources, type: resources, default: {requests: {cpu: 200m, memory: 512Mi}, limits: {memory: 2Gi}}}
+                      - {key: label, type: string, label: Hive label, default: WEB, max: 6}
+                    available: true
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    put:
+      operationId: updateCapability
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Update a capability definition
+      description: >
+        If `spec` is supplied, replaces the stored definition with it; if
+        omitted, validates and saves the current definition without changes.
+        Updates are limited to seeded capabilities. The definition is validated
+        against the other capabilities before it is stored. Invalid definitions
+        return 400; unknown capabilities return 404. This operation does not
+        create arbitrary capability resources. Because the entire spec is
+        replaced, clients must first fetch the full definition via
+        `GET /api/capabilities/{id}/definition`, use its `spec` as the starting
+        point, apply their intended changes, and send the complete spec back.
+        Sending a partial spec will silently discard any fields not included
+        in the request.
+      tags:
+        - Capability catalog
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CapabilityUpdateRequest"
+            examples:
+              validateOnly:
+                summary: Validate and save the current definition without changes
+                value: {}
+      responses:
+        "200":
+          description: Updated capability detail.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CapabilityInfo"
+              example:
+                 id: code-server
+                 tier: extension
+                 source: builtin
+                 displayName: code-server IDE
+                 category: Dev tools
+                 hiveLabel: IDE
+                 summary: A code-server IDE sidecar sharing the agent's workspace
+                 requires: {toolbox: false, adminOnly: false}
+                 compatibility: {agentTypes: ["*"], modes: [persistent]}
+                 adds: {sidecars: [code-server], namespaces: [], podSecurity: restricted, surfaces: [ide]}
+                 settings: [{key: ide, type: surface, label: "IDE web UI"}]
+                 fleetSettings: [{key: image, type: image}, {key: resources, type: resources}, {key: label, type: string}]
+                 available: true
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/capabilities/{id}/validate:
+    parameters:
+      - $ref: "#/components/parameters/CapabilityID"
+    post:
+      operationId: validateCapability
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Validate a capability definition
+      description: >
+        Dry-runs validation of the supplied spec, or the current stored
+        definition when `spec` is omitted. This checks definition constraints
+        without saving changes. Validation failures return 200 with `valid:
+        false` and an errors array; malformed JSON returns 400.
+      tags:
+        - Capability catalog
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CapabilityValidateRequest"
+            examples:
+              validateCurrent:
+                summary: Validate the stored definition
+                value: {}
+              validateProposed:
+                summary: Validate a proposed definition without saving it
+                value:
+                  spec:
+                    displayName: code-server IDE
+                    category: Dev tools
+                    summary: Browser-based development environment
+      responses:
+        "200":
+          description: Validation result; invalid definitions are reported in the response body.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CapabilityValidateResult"
+              examples:
+                valid:
+                  value: {valid: true}
+                invalid:
+                  value: {valid: false, errors: ["Invalid: definition is not valid"]}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/capabilities/{id}/definition:
+    parameters:
+      - $ref: "#/components/parameters/CapabilityID"
+    get:
+      operationId: getCapabilityDefinition
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Get a capability definition
+      description: >
+        Returns the current and embedded built-in specs plus definition status
+        for a seeded extension capability. Core and unknown IDs return 404.
+      tags:
+        - Capability catalog
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "200":
+          description: Current definition, built-in baseline, and status.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CapabilityDefinitionResponse"
+              example:
+                id: code-server
+                spec:
+                  displayName: code-server IDE
+                  category: Dev tools
+                  summary: Browser-based development environment
+                builtIn:
+                  displayName: code-server IDE
+                  category: Dev tools
+                  summary: Browser-based development environment
+                status:
+                  valid: true
+                  reason: Valid
+                  message: Capability definition is valid
+                  modified: false
+                  newerBuiltInAvailable: false
+                  inUse: true
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/capabilities/{id}/reset:
+    parameters:
+      - $ref: "#/components/parameters/CapabilityID"
+    post:
+      operationId: resetCapabilityDefinition
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Reset a capability definition
+      description: >
+        Replaces a seeded extension capability's current definition with its
+        embedded built-in seed and returns the updated definition response.
+        Core and unknown IDs return 404; a seed that fails validation returns
+        400. This operation cannot reset arbitrary capability IDs.
+      tags:
+        - Capability catalog
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "200":
+          description: Reset definition and status.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CapabilityDefinitionResponse"
+              example:
+                id: code-server
+                spec: {displayName: code-server IDE, category: Dev tools, summary: Browser-based development environment}
+                builtIn: {displayName: code-server IDE, category: Dev tools, summary: Browser-based development environment}
+                status: {valid: true, reason: Valid, message: Capability definition is valid, modified: false, newerBuiltInAvailable: false, inUse: false}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/capabilities/{id}/fleet-settings:
     get:
@@ -2885,7 +3205,6 @@ paths:
           $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/InternalError"
-
     put:
       operationId: setCapabilityFleetSettings
       x-agenthive-access-level: admin
@@ -2943,7 +3262,125 @@ paths:
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
 
+  /api/capabilities/{id}/skill:
+    parameters:
+      - $ref: "#/components/parameters/CapabilityID"
+    put:
+      operationId: setCapabilitySkill
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Override a built-in capability skill
+      description: >
+        Sets the built-in skill content for a catalog capability that has an
+        associated skill, then returns its catalog detail. An empty content
+        string removes the override and restores the bundled default. Unknown
+        capabilities return 404; capabilities without a built-in skill return
+        400.
+      tags:
+        - Capability catalog
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CapabilitySkillRequest"
+            examples:
+              override:
+                summary: Set skill content
+                value:
+                  content: "# Buildkit\nUse the buildkit daemon to build and push images."
+              reset:
+                summary: Restore bundled skill by clearing the override
+                value:
+                  content: ""
+      responses:
+        "200":
+          description: Updated catalog detail, including effective skill content.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CapabilityInfo"
+              example:
+                id: buildkit
+                tier: core
+                source: builtin
+                displayName: Docker build
+                category: Build & ship
+                hiveLabel: BK
+                summary: A buildkitd daemon for building and pushing container images
+                requires: {toolbox: true, adminOnly: false}
+                compatibility: {agentTypes: ["*"], modes: [persistent, task]}
+                adds: {sidecars: [], namespaces: [hive-<id>-build], podSecurity: "", surfaces: []}
+                skill: {name: buildkitd, content: "# Buildkit"}
+                settings:
+                  - {key: registryCredentialIds, type: credentialRefs, credentialType: registry, label: Registry credentials}
+                fleetSettings:
+                  - {key: image, type: image, default: {repository: moby/buildkit, tag: latest}}
+                  - {key: resources, type: resources, default: {requests: {cpu: 500m, memory: 1Gi}, limits: {cpu: 2, memory: 4Gi}}}
+                  - {key: isolation, type: enum, default: rootless, values: [rootless, kata, privileged]}
+                  - {key: userNamespace, type: bool, default: true}
+                  - {key: runtimeClassName, type: string}
+                  - {key: label, type: string, label: Hive label, default: BK, max: 6}
+                available: true
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/capabilities/buildkit/isolation:
+    get:
+      operationId: getBuildkitIsolationSettings
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: true
+      summary: Get buildkit isolation settings
+      description: >
+        Returns the fleet-wide buildkit isolation configuration. Defaults are
+        `rootless` isolation and user namespaces enabled. The runtime class
+        name is used when isolation is `kata`.
+      tags:
+        - Capability catalog
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "200":
+          description: Current buildkit isolation settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BuildkitIsolationSettings"
+              examples:
+                defaults:
+                  value: {isolation: rootless, userNamespace: true, runtimeClassName: ""}
+                kata:
+                  value: {isolation: kata, userNamespace: true, runtimeClassName: kata-qemu}
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
 components:
+  parameters:
+    CapabilityID:
+      name: id
+      in: path
+      required: true
+      description: Capability catalog ID.
+      example: buildkit
+      schema:
+        type: string
+
   securitySchemes:
     cookieAuth:
       type: apiKey
@@ -2971,6 +3408,564 @@ components:
       required:
         - error
 
+    CapabilityInfo:
+      type: object
+      description: >
+        Catalog entry. List responses omit description and skill content;
+        detail responses include both when available. `definitionStatus` is
+        present only for admins on extension definitions.
+      properties:
+        id: {type: string}
+        tier: {type: string, enum: [core, extension]}
+        source: {type: string}
+        displayName: {type: string}
+        category: {type: string}
+        hiveLabel: {type: string}
+        summary: {type: string}
+        description: {type: string}
+        requires:
+          $ref: "#/components/schemas/CapabilityRequires"
+        compatibility:
+          $ref: "#/components/schemas/CapabilityCompat"
+        adds:
+          $ref: "#/components/schemas/CapabilityAdds"
+        skill:
+          $ref: "#/components/schemas/CapabilitySkillInfo"
+        settings:
+          type: array
+          items:
+            $ref: "#/components/schemas/SettingSchema"
+        fleetSettings:
+          type: array
+          items:
+            $ref: "#/components/schemas/SettingSchema"
+        available: {type: boolean}
+        unavailableReason:
+          type: string
+        definitionStatus:
+          $ref: "#/components/schemas/CapabilityDefinitionStatus"
+      required: [id, tier, source, displayName, category, hiveLabel, summary, requires, compatibility, adds, settings, fleetSettings, available]
+
+    CapabilityRequires:
+      type: object
+      properties:
+        toolbox: {type: boolean}
+        adminOnly: {type: boolean}
+        kubernetesVersion: {type: string}
+      required: [toolbox, adminOnly]
+
+    CapabilityCompat:
+      type: object
+      properties:
+        agentTypes: {type: array, items: {type: string}}
+        modes: {type: array, items: {type: string}}
+        builtInFor: {type: array, items: {type: string}}
+        conflictsWith: {type: array, items: {type: string}}
+      required: [agentTypes, modes]
+
+    CapabilityAdds:
+      type: object
+      properties:
+        sidecars: {type: array, items: {type: string}}
+        namespaces: {type: array, items: {type: string}}
+        podSecurity: {type: string}
+        surfaces: {type: array, items: {type: string}}
+      required: [sidecars, namespaces, podSecurity, surfaces]
+
+    CapabilitySkillInfo:
+      type: object
+      properties:
+        name: {type: string}
+        content: {type: string}
+      required: [name]
+
+    CapabilityDefinitionStatus:
+      type: object
+      properties:
+        valid: {type: boolean}
+        modified: {type: boolean}
+        newerBuiltInAvailable: {type: boolean}
+        message: {type: string}
+      required: [valid, modified, newerBuiltInAvailable]
+
+    SettingSchema:
+      type: object
+      description: >
+        Describes one fleet or per-instance setting for a capability.
+        The `type` field determines the expected JSON type of the value.
+        For enum types, `values` lists the allowed options. For string
+        types, `min`/`max` constrain the length.
+      properties:
+        key:
+          type: string
+          description: Setting key name.
+        type:
+          type: string
+          description: JSON type of the value (e.g. `string`, `integer`, `boolean`, `enum`).
+        default:
+          description: >
+            Default value for the setting. May be any JSON value: string,
+            boolean, number, object, or array. Go type is json.RawMessage.
+        label:
+          type: string
+          description: Human-readable label.
+        help:
+          type: string
+          description: Help text shown in the UI.
+        adminOnly:
+          type: boolean
+          description: Whether only admins can change this setting.
+        createOnly:
+          type: boolean
+          description: Whether the setting can only be set at instance creation time.
+        required:
+          type: boolean
+          description: Whether the setting must have a non-default value.
+        values:
+          type: array
+          items:
+            type: string
+          description: Allowed values for enum-type settings.
+        min:
+          type: [integer, 'null']
+          description: Minimum value or length.
+        max:
+          type: [integer, 'null']
+          description: Maximum value or length.
+        pattern:
+          type: string
+          description: Regex pattern for string validation.
+        credentialType:
+          type: string
+          description: Credential type for credential-linked settings.
+        password:
+          type: boolean
+          description: Whether the setting holds a password value.
+        hostSuffix:
+          type: string
+          description: Hostname suffix for host-type settings.
+        hostAdminOnly:
+          type: boolean
+          description: Whether only admins can set the host value.
+        ui:
+          $ref: "#/components/schemas/UIComponent"
+      required:
+        - key
+        - type
+
+    UIComponent:
+      type: object
+      properties:
+        component: {type: string}
+      required: [component]
+
+    FleetSettingsResponse:
+      type: object
+      description: >
+        Response for GET and successful PUT of
+        `/api/capabilities/{id}/fleet-settings`. Contains the schema
+        (list of configurable keys with type, label, help, constraints)
+        and the current effective values (defaults merged with admin
+        overrides).
+      properties:
+        schema:
+          type: array
+          items:
+            $ref: "#/components/schemas/SettingSchema"
+          description: Schema describing all configurable fleet settings.
+        values:
+          type: object
+          description: Current effective values for each setting key.
+          additionalProperties: true
+      required:
+        - schema
+        - values
+
+    FleetSettingsPutRequest:
+      type: object
+      description: >
+        Request body for PUT `/api/capabilities/{id}/fleet-settings`.
+        Only keys present in `values` are merged; omitted keys are
+        unchanged. Unknown keys are rejected with `400`.
+      properties:
+        values:
+          type: object
+          description: Settings to update. Only known keys are accepted.
+          additionalProperties: true
+      required:
+        - values
+
+    HarnessToolImage:
+      type: object
+      description: >
+        One entry returned in the admin-managed harness tool images catalog.
+        `name` is a human-readable label for the New Instance dialog's selector.
+        When the catalog is non-empty, exactly one entry has `isDefault: true`;
+        an empty catalog is also valid.
+      properties:
+        name:
+          type: string
+          description: Human-readable label for the image entry.
+        repository:
+          type: string
+          description: Container image repository (e.g. `ghcr.io/vadimzharov/agent-tools`).
+        tag:
+          type: string
+          description: Image tag (e.g. `v1.0.0`).
+        description:
+          type: string
+          description: Description of this image; always emitted in responses.
+        isDefault:
+          type: boolean
+          description: >
+            Whether this image is the default for new instances. When the
+            catalog is non-empty, exactly one entry has the default.
+      required:
+        - name
+        - repository
+        - tag
+        - description
+        - isDefault
+
+    HarnessToolImageRequest:
+      type: object
+      description: >
+        An entry submitted when replacing the harness tool images catalog.
+        `isDefault` and `description` are optional; when the catalog is
+        non-empty, exactly one entry must have `isDefault: true`. An empty
+        catalog is also valid.
+      properties:
+        name:
+          type: string
+          description: Human-readable label for the image entry.
+        repository:
+          type: string
+          description: Container image repository (e.g. `ghcr.io/vadimzharov/agent-tools`).
+        tag:
+          type: string
+          description: Image tag (e.g. `v1.0.0`).
+        description:
+          type: string
+          description: Optional description of this image.
+        isDefault:
+          type: boolean
+          description: >
+            Whether this image is the default for new instances. When the
+            catalog is non-empty, exactly one entry must have the default.
+      required:
+        - name
+        - repository
+        - tag
+
+    CapabilityUpdateRequest:
+      type: object
+      description: When supplied, spec replaces the stored definition. If omitted, the current definition is validated and saved without changes.
+      properties:
+        spec:
+          $ref: "#/components/schemas/AgentCapabilitySpec"
+
+    CapabilityValidateRequest:
+      type: object
+      description: Validates the supplied spec without saving it; if omitted, validates the current definition.
+      properties:
+        spec:
+          $ref: "#/components/schemas/AgentCapabilitySpec"
+
+    CapabilityValidateResult:
+      type: object
+      properties:
+        valid: {type: boolean}
+        errors: {type: array, items: {type: string}}
+      required: [valid]
+
+    CapabilityDefinitionResponse:
+      type: object
+      properties:
+        id: {type: string}
+        spec:
+          $ref: "#/components/schemas/AgentCapabilitySpec"
+        builtIn:
+          $ref: "#/components/schemas/AgentCapabilitySpec"
+        status:
+          $ref: "#/components/schemas/CapabilityDefinitionStatusDetail"
+      required: [id, spec, builtIn, status]
+
+    CapabilityDefinitionStatusDetail:
+      type: object
+      properties:
+        valid: {type: boolean}
+        reason: {type: string}
+        message: {type: string}
+        modified: {type: boolean}
+        newerBuiltInAvailable: {type: boolean}
+        inUse: {type: boolean}
+      required: [valid, modified, newerBuiltInAvailable, inUse]
+
+    CapabilitySkillRequest:
+      type: object
+      description: Omit content or set it to an empty string to restore the bundled default skill.
+      properties:
+        content: {type: string}
+
+    BuildkitIsolationSettings:
+      type: object
+      properties:
+        isolation: {type: string, enum: [rootless, kata, privileged]}
+        userNamespace: {type: boolean}
+        runtimeClassName: {type: string}
+      required: [isolation, userNamespace, runtimeClassName]
+
+    AgentCapabilitySpec:
+      type: object
+      description: Capability definition spec accepted by the definition update and validation operations.
+      properties:
+        displayName: {type: string}
+        shortName: {type: string}
+        category: {type: string}
+        hiveLabel: {type: string}
+        summary: {type: string}
+        description: {type: string}
+        compatibility:
+          $ref: "#/components/schemas/CapabilityCompatSpec"
+        requires:
+          $ref: "#/components/schemas/CapabilityRequiresSpec"
+        settings:
+          type: array
+          items: {$ref: "#/components/schemas/SettingSpec"}
+        fleetSettings:
+          type: array
+          items: {$ref: "#/components/schemas/SettingSpec"}
+        secrets:
+          type: array
+          items: {$ref: "#/components/schemas/SecretSpec"}
+        namespace:
+          $ref: "#/components/schemas/CapabilityNamespaceSpec"
+        chart:
+          $ref: "#/components/schemas/CapabilityChartSpec"
+        agent:
+          $ref: "#/components/schemas/AgentSpec"
+        skill:
+          $ref: "#/components/schemas/SkillSpec"
+        backend:
+          type: object
+          additionalProperties: false
+      required: [displayName, category, summary]
+
+    CapabilityCompatSpec:
+      type: object
+      properties:
+        agentTypes: {type: array, items: {type: string}}
+        modes: {type: array, items: {type: string}}
+
+    CapabilityRequiresSpec:
+      type: object
+      properties:
+        toolbox: {type: boolean}
+        adminOnly: {type: boolean}
+
+    SettingSpec:
+      type: object
+      properties:
+        key: {type: string}
+        type: {type: string}
+        default: {}
+        label: {type: string}
+        help: {type: string}
+        adminOnly: {type: boolean}
+        createOnly: {type: boolean}
+        required: {type: boolean}
+        values: {type: array, items: {type: string}}
+        min: {type: integer}
+        max: {type: integer}
+        pattern: {type: string}
+        credentialType: {type: string}
+        password: {type: boolean}
+        hostSuffix: {type: string}
+        hostAdminOnly: {type: boolean}
+        ui: {$ref: "#/components/schemas/UISpec"}
+      required: [key, type]
+
+    UISpec:
+      type: object
+      properties:
+        component: {type: string}
+      required: [component]
+
+    SecretSpec:
+      type: object
+      properties:
+        name: {type: string}
+        length: {type: integer}
+      required: [name]
+
+    CapabilityNamespaceSpec:
+      type: object
+      properties:
+        podSecurity: {type: string}
+        quota: {type: object, additionalProperties: {type: string}}
+        deletePolicy: {type: string}
+        reachAgent: {type: boolean}
+        ingressFromFleetPeers: {type: boolean}
+
+    CapabilityChartSpec:
+      type: object
+      properties:
+        oci: {type: string}
+        version: {type: string}
+        digest: {type: string}
+        credentialRef: {type: [string, 'null']}
+        values: {type: string}
+        readiness: {$ref: "#/components/schemas/ReadinessSpec"}
+
+    ReadinessSpec:
+      type: object
+      properties:
+        timeout: {type: string}
+
+    AgentSpec:
+      type: object
+      properties:
+        env: {type: array, items: {$ref: "#/components/schemas/EnvEntry"}}
+        envFromCredential: {type: array, items: {$ref: "#/components/schemas/EnvFromCredentialEntry"}}
+        access: {type: array, items: {$ref: "#/components/schemas/AccessEntry"}}
+        role: {$ref: "#/components/schemas/RoleSpec"}
+        serviceAccountToken: {type: boolean}
+        initContainers: {type: array, items: {$ref: "#/components/schemas/ContainerSpec"}}
+        sidecars: {type: array, items: {$ref: "#/components/schemas/ContainerSpec"}}
+        volumes: {type: array, items: {$ref: "#/components/schemas/VolumeSpec"}}
+        files: {type: array, items: {$ref: "#/components/schemas/FileSpec"}}
+        podSecurity: {type: string}
+        surfaces: {type: array, items: {$ref: "#/components/schemas/SurfaceSpec"}}
+
+    EnvEntry:
+      type: object
+      properties:
+        name: {type: string}
+        value: {type: string}
+      required: [name]
+
+    EnvFromCredentialEntry:
+      type: object
+      properties:
+        type: {type: string}
+        keys: {type: array, items: {type: string}}
+      required: [type]
+
+    AccessEntry:
+      type: object
+      properties:
+        port: {type: integer}
+        from: {type: array, items: {type: string}}
+
+    RoleSpec:
+      type: object
+      properties:
+        clusterRole: {type: string}
+        rules: {type: array, items: {$ref: "#/components/schemas/RoleRuleSpec"}}
+
+    RoleRuleSpec:
+      type: object
+      properties:
+        apiGroups: {type: array, items: {type: string}}
+        resources: {type: array, items: {type: string}}
+        verbs: {type: array, items: {type: string}}
+
+    ContainerSpec:
+      type: object
+      properties:
+        name: {type: string}
+        image: {type: string}
+        command: {type: array, items: {type: string}}
+        args: {type: array, items: {type: string}}
+        env: {type: array, items: {$ref: "#/components/schemas/EnvEntry"}}
+        envFrom: {type: array, items: {$ref: "#/components/schemas/EnvFromSourceSpec"}}
+        readinessProbe: {$ref: "#/components/schemas/ProbeSpec"}
+        livenessProbe: {$ref: "#/components/schemas/ProbeSpec"}
+        ports: {type: array, items: {$ref: "#/components/schemas/ContainerPortSpec"}}
+        volumeMounts: {type: array, items: {$ref: "#/components/schemas/VolumeMountSpec"}}
+        resources: {type: string}
+        securityContext: {}
+      required: [name, image]
+
+    EnvFromSourceSpec:
+      type: object
+      properties:
+        secretRef: {$ref: "#/components/schemas/EnvFromSecretRef"}
+        configMapRef: {$ref: "#/components/schemas/EnvFromConfigMapRef"}
+
+    EnvFromSecretRef:
+      type: object
+      properties:
+        name: {type: string}
+      required: [name]
+
+    EnvFromConfigMapRef:
+      type: object
+      properties:
+        name: {type: string}
+      required: [name]
+
+    ProbeSpec:
+      type: object
+      properties:
+        tcpSocket: {$ref: "#/components/schemas/ProbeTCPSocket"}
+        initialDelaySeconds: {type: integer}
+        periodSeconds: {type: integer}
+
+    ProbeTCPSocket:
+      type: object
+      properties:
+        port: {type: string}
+      required: [port]
+
+    ContainerPortSpec:
+      type: object
+      properties:
+        name: {type: string}
+        containerPort: {type: integer}
+      required: [containerPort]
+
+    VolumeMountSpec:
+      type: object
+      properties:
+        name: {type: string}
+        mountPath: {type: string}
+      required: [name, mountPath]
+
+    VolumeSpec:
+      type: object
+      properties:
+        name: {type: string}
+        persistent: {$ref: "#/components/schemas/PersistentVolumeSpec"}
+      required: [name]
+
+    PersistentVolumeSpec:
+      type: object
+      properties:
+        size: {type: string}
+
+    FileSpec:
+      type: object
+      properties:
+        path: {type: string}
+        content: {type: string}
+        secret: {type: string}
+      required: [path]
+
+    SurfaceSpec:
+      type: object
+      properties:
+        key: {type: string}
+        port: {type: integer}
+        portName: {type: string}
+      required: [key, port]
+
+    SkillSpec:
+      type: object
+      properties:
+        name: {type: string}
+        content: {type: string}
+      required: [name]
     VersionResponse:
       type: object
       description: >
@@ -4299,180 +5294,6 @@ components:
       required:
         - instructions
 
-    HarnessToolImage:
-      type: object
-      description: >
-        One entry returned in the admin-managed harness tool images catalog.
-        `name` is a human-readable label for the New Instance dialog's selector.
-        When the catalog is non-empty, exactly one entry has `isDefault: true`;
-        an empty catalog is also valid.
-      properties:
-        name:
-          type: string
-          description: Human-readable label for the image entry.
-        repository:
-          type: string
-          description: Container image repository (e.g. `ghcr.io/vadimzharov/agent-tools`).
-        tag:
-          type: string
-          description: Image tag (e.g. `v1.0.0`).
-        description:
-          type: string
-          description: Description of this image; always emitted in responses.
-        isDefault:
-          type: boolean
-          description: >
-            Whether this image is the default for new instances. When the
-            catalog is non-empty, exactly one entry has the default.
-      required:
-        - name
-        - repository
-        - tag
-        - description
-        - isDefault
-
-    HarnessToolImageRequest:
-      type: object
-      description: >
-        An entry submitted when replacing the harness tool images catalog.
-        `isDefault` and `description` are optional; when the catalog is
-        non-empty, exactly one entry must have `isDefault: true`. An empty
-        catalog is also valid.
-      properties:
-        name:
-          type: string
-          description: Human-readable label for the image entry.
-        repository:
-          type: string
-          description: Container image repository (e.g. `ghcr.io/vadimzharov/agent-tools`).
-        tag:
-          type: string
-          description: Image tag (e.g. `v1.0.0`).
-        description:
-          type: string
-          description: Optional description of this image.
-        isDefault:
-          type: boolean
-          description: >
-            Whether this image is the default for new instances. When the
-            catalog is non-empty, exactly one entry must have the default.
-      required:
-        - name
-        - repository
-        - tag
-
-
-    SettingSchema:
-      type: object
-      description: >
-        Describes one fleet or per-instance setting for a capability.
-        The `type` field determines the expected JSON type of the value.
-        For enum types, `values` lists the allowed options. For string
-        types, `min`/`max` constrain the length.
-      properties:
-        key:
-          type: string
-          description: Setting key name.
-        type:
-          type: string
-          description: JSON type of the value (e.g. `string`, `integer`, `boolean`, `enum`).
-        default:
-          description: >
-            Default value for the setting. May be any JSON value: string,
-            boolean, number, object, or array. Go type is json.RawMessage.
-        label:
-          type: string
-          description: Human-readable label.
-        help:
-          type: string
-          description: Help text shown in the UI.
-        adminOnly:
-          type: boolean
-          description: Whether only admins can change this setting.
-        createOnly:
-          type: boolean
-          description: Whether the setting can only be set at instance creation time.
-        required:
-          type: boolean
-          description: Whether the setting must have a non-default value.
-        values:
-          type: array
-          items:
-            type: string
-          description: Allowed values for enum-type settings.
-        min:
-          type: [integer, 'null']
-          description: Minimum value or length.
-        max:
-          type: [integer, 'null']
-          description: Maximum value or length.
-        pattern:
-          type: string
-          description: Regex pattern for string validation.
-        credentialType:
-          type: string
-          description: Credential type for credential-linked settings.
-        password:
-          type: boolean
-          description: Whether the setting holds a password value.
-        hostSuffix:
-          type: string
-          description: Hostname suffix for host-type settings.
-        hostAdminOnly:
-          type: boolean
-          description: Whether only admins can set the host value.
-        ui:
-          $ref: "#/components/schemas/UIComponent"
-      required:
-        - key
-        - type
-
-    UIComponent:
-      type: object
-      description: UI component escape hatch for custom frontend rendering.
-      properties:
-        component:
-          type: string
-          description: Component name.
-      required:
-        - component
-
-    FleetSettingsResponse:
-      type: object
-      description: >
-        Response for GET and successful PUT of
-        `/api/capabilities/{id}/fleet-settings`. Contains the schema
-        (list of configurable keys with type, label, help, constraints)
-        and the current effective values (defaults merged with admin
-        overrides).
-      properties:
-        schema:
-          type: array
-          items:
-            $ref: "#/components/schemas/SettingSchema"
-          description: Schema describing all configurable fleet settings.
-        values:
-          type: object
-          description: Current effective values for each setting key.
-          additionalProperties: true
-      required:
-        - schema
-        - values
-
-    FleetSettingsPutRequest:
-      type: object
-      description: >
-        Request body for PUT `/api/capabilities/{id}/fleet-settings`.
-        Only keys present in `values` are merged; omitted keys are
-        unchanged. Unknown keys are rejected with `400`.
-      properties:
-        values:
-          type: object
-          description: Settings to update. Only known keys are accepted.
-          additionalProperties: true
-      required:
-        - values
-
     CloneTarget:
       type: object
       description: Resolved clone target for a repository.
@@ -5606,10 +6427,7 @@ components:
           - key: isolation
             type: enum
             default: rootless
-            values:
-              - rootless
-              - kata
-              - privileged
+            values: [rootless, kata, privileged]
           - key: userNamespace
             type: bool
             default: true
@@ -5622,16 +6440,10 @@ components:
             label: Hive label
             max: 6
         values:
-          image:
-            repository: moby/buildkit
-            tag: latest
+          image: {repository: moby/buildkit, tag: latest}
           resources:
-            requests:
-              cpu: 500m
-              memory: 1Gi
-            limits:
-              cpu: "2"
-              memory: 4Gi
+            requests: {cpu: 500m, memory: 1Gi}
+            limits: {cpu: "2", memory: 4Gi}
           isolation: rootless
           userNamespace: true
           runtimeClassName: ""
@@ -5643,39 +6455,23 @@ components:
         schema:
           - key: quota
             type: quota
-            default:
-              pods: "10"
-              requests.cpu: "4"
-              requests.memory: 8Gi
-              limits.memory: 16Gi
-              requests.storage: 50Gi
-              pvcs: "10"
+            default: {pods: "10", requests.cpu: "4", requests.memory: 8Gi, limits.memory: 16Gi, requests.storage: 50Gi, pvcs: "10"}
             label: Resource quota
           - key: deletePolicy
             type: enum
             default: delete
-            values:
-              - delete
-              - retain
+            values: [delete, retain]
           - key: podSecurity
             type: enum
             default: restricted
-            values:
-              - restricted
-              - baseline
+            values: [restricted, baseline]
           - key: label
             type: string
             default: SBX
             label: Hive label
             max: 6
         values:
-          quota:
-            pods: "10"
-            requests.cpu: "4"
-            requests.memory: 8Gi
-            limits.memory: 16Gi
-            requests.storage: 50Gi
-            pvcs: "10"
+          quota: {pods: "10", requests.cpu: "4", requests.memory: 8Gi, limits.memory: 16Gi, requests.storage: 50Gi, pvcs: "10"}
           deletePolicy: delete
           podSecurity: restricted
           label: SBX
@@ -5684,9 +6480,7 @@ components:
       summary: Update buildkit image tag
       value:
         values:
-          image:
-            repository: moby/buildkit
-            tag: v0.19.0
+          image: {repository: moby/buildkit, tag: v0.19.0}
 
     FleetSettingsBuildkitImageUpdated:
       summary: Buildkit settings after updating the image tag
@@ -5694,25 +6488,16 @@ components:
         schema:
           - key: image
             type: image
-            default:
-              repository: moby/buildkit
-              tag: latest
+            default: {repository: moby/buildkit, tag: latest}
           - key: resources
             type: resources
             default:
-              requests:
-                cpu: 500m
-                memory: 1Gi
-              limits:
-                cpu: "2"
-                memory: 4Gi
+              requests: {cpu: 500m, memory: 1Gi}
+              limits: {cpu: "2", memory: 4Gi}
           - key: isolation
             type: enum
             default: rootless
-            values:
-              - rootless
-              - kata
-              - privileged
+            values: [rootless, kata, privileged]
           - key: userNamespace
             type: bool
             default: true
@@ -5725,16 +6510,10 @@ components:
             label: Hive label
             max: 6
         values:
-          image:
-            repository: moby/buildkit
-            tag: v0.19.0
+          image: {repository: moby/buildkit, tag: v0.19.0}
           resources:
-            requests:
-              cpu: 500m
-              memory: 1Gi
-            limits:
-              cpu: "2"
-              memory: 4Gi
+            requests: {cpu: 500m, memory: 1Gi}
+            limits: {cpu: "2", memory: 4Gi}
           isolation: rootless
           userNamespace: true
           runtimeClassName: ""
@@ -5744,10 +6523,4 @@ components:
       summary: Update k8s-sandbox quota
       value:
         values:
-          quota:
-            pods: "20"
-            requests.cpu: "4"
-            requests.memory: 8Gi
-            limits.memory: 16Gi
-            requests.storage: 50Gi
-            pvcs: "10"
+          quota: {pods: "20", requests.cpu: "4", requests.memory: 8Gi, limits.memory: 16Gi, requests.storage: 50Gi, pvcs: "10"}
