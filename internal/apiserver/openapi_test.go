@@ -34,8 +34,6 @@ var undocumentedAllowlist = map[string]routeAllowlistEntry{
 	"GET /api/agent-resource-defaults":                {"GET /api/agent-resource-defaults", "agent resource defaults"},
 	"PUT /api/agent-resource-defaults":                {"PUT /api/agent-resource-defaults", "agent resource defaults admin"},
 	"GET /api/runtime-classes":                        {"GET /api/runtime-classes", "runtime classes"},
-	"GET /api/settings/harness-tool-images":           {"GET /api/settings/harness-tool-images", "harness settings"},
-	"PUT /api/settings/harness-tool-images":           {"PUT /api/settings/harness-tool-images", "harness settings"},
 	"GET /api/settings/harness-runtime-image":         {"GET /api/settings/harness-runtime-image", "harness settings"},
 	"PUT /api/settings/harness-runtime-image":         {"PUT /api/settings/harness-runtime-image", "harness settings"},
 	"GET /api/settings/storage-class":                 {"GET /api/settings/storage-class", "settings"},
@@ -59,9 +57,8 @@ var undocumentedAllowlist = map[string]routeAllowlistEntry{
 	"GET /api/capabilities/{id}/definition":           {"GET /api/capabilities/{id}/definition", "capability catalog admin"},
 	"POST /api/capabilities/{id}/reset":               {"POST /api/capabilities/{id}/reset", "capability catalog admin"},
 	"PUT /api/capabilities/{id}/skill":                {"PUT /api/capabilities/{id}/skill", "capability catalog admin"},
-	"GET /api/capabilities/{id}/fleet-settings":       {"GET /api/capabilities/{id}/fleet-settings", "capability fleet settings"},
-	"PUT /api/capabilities/{id}/fleet-settings":       {"PUT /api/capabilities/{id}/fleet-settings", "capability fleet settings"},
-	"GET /api/capabilities/buildkit/isolation":        {"GET /api/capabilities/buildkit/isolation", "buildkit settings"},
+
+	"GET /api/capabilities/buildkit/isolation": {"GET /api/capabilities/buildkit/isolation", "buildkit settings"},
 	"GET /docs":           {"GET /docs", "built-in docs redirect"},
 	"GET /docs/{path...}": {"GET /docs/{path...}", "built-in docs assets and pages"},
 	"GET /{path...}":      {"GET /{path...}", "static SPA fallback"},
@@ -160,7 +157,6 @@ func TestOpenAPIRouteInventory(t *testing.T) {
 	// Maximum allowlist entries: the undocumented allowlist should shrink
 	// as routes are documented. Fail if it grows beyond this ceiling.
 	const maxAllowlist = 88
-
 	if len(allowedRoutes) > maxAllowlist {
 		t.Errorf("temporary allowlist entries = %d, must not exceed %d", len(allowedRoutes), maxAllowlist)
 	}
@@ -288,6 +284,12 @@ func TestOpenAPIDocumentedResponsePoliciesMatchHandlers(t *testing.T) {
 		"POST /api/saved-configs/{id}/edit-session":      {"200", "404", "500"},
 		"DELETE /api/saved-configs/{id}/edit-session":    {"204", "404", "500"},
 		"POST /api/saved-configs/{id}/edit-session/save": {"200", "400", "404", "409", "415"},
+		// Harness tool images
+		"GET /api/settings/harness-tool-images": {"200", "401", "403", "500"},
+		"PUT /api/settings/harness-tool-images": {"200", "400", "401", "403", "415"},
+		// Capability fleet settings
+		"GET /api/capabilities/{id}/fleet-settings": {"200", "401", "403", "404", "500"},
+		"PUT /api/capabilities/{id}/fleet-settings": {"200", "400", "401", "403", "404", "415"},
 		// Custom skills
 		"GET /api/custom-skills":           {"200", "500"},
 		"POST /api/custom-skills":          {"201", "400", "409", "415", "500"},
@@ -342,6 +344,9 @@ func TestOpenAPILifecycleResponseContracts(t *testing.T) {
 		// Saved configs
 		{"post", "/api/saved-configs/{id}/edit-session", "200", "EditSession"},
 		{"post", "/api/saved-configs/{id}/edit-session/save", "200", "SavedConfig"},
+		// Fleet settings
+		{"get", "/api/capabilities/{id}/fleet-settings", "200", "FleetSettingsResponse"},
+		{"put", "/api/capabilities/{id}/fleet-settings", "200", "FleetSettingsResponse"},
 		// Health
 		{"get", "/api/version", "200", "VersionResponse"},
 		// Auth
@@ -640,6 +645,12 @@ func TestOpenAPILifecycleExamplesPresent(t *testing.T) {
 		{"post", "/api/instances/{id}/start", "202"},
 		{"get", "/api/instances/{id}/stop-preview", "200"},
 		{"post", "/api/instances/update-all", "200"},
+		// Harness tool images
+		{"get", "/api/settings/harness-tool-images", "200"},
+		{"put", "/api/settings/harness-tool-images", "200"},
+		// Capability fleet settings
+		{"get", "/api/capabilities/{id}/fleet-settings", "200"},
+		{"put", "/api/capabilities/{id}/fleet-settings", "200"},
 		// Health
 		{"get", "/api/version", "200"},
 		// Auth
