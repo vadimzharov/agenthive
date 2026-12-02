@@ -46,6 +46,10 @@
          * Share/Deploy/AI actions from this pinned standalone UI below. */
         agent: { disabled: true },
         telemetry: false,
+        /* Default 'localhost' shows Scalar's developer toolbar (Generate SDK,
+         * a "Deploy on Scalar" waitlist form) whenever the docs are opened
+         * via localhost, e.g. through kubectl port-forward. */
+        showDeveloperTools: 'never',
         searchKey: undefined,
       });
 

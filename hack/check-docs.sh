@@ -130,6 +130,10 @@ if ! grep -q 'telemetry: false' "$PAGES_SITE/api/reference/index.html" 2>/dev/nu
   echo "Pages build: viewer missing telemetry disable config" >&2
   exit 1
 fi
+if ! grep -q "showDeveloperTools: 'never'" "$PAGES_SITE/api/reference/index.html" 2>/dev/null; then
+  echo "Pages build: viewer must set showDeveloperTools: 'never'" >&2
+  exit 1
+fi
 if ! grep -q 'removeExternalActions' "$PAGES_SITE/api/reference/index.html" 2>/dev/null; then
   echo "Pages build: viewer missing removal of unsupported external controls" >&2
   exit 1
@@ -191,6 +195,10 @@ echo "Built-in build: viewer fetches spec from API as expected"
 # Built-in build: verify external-service integrations are disabled.
 if ! grep -q 'telemetry: false' "$SITE_DIR/api/reference/index.html" 2>/dev/null; then
   echo "Built-in build: viewer missing telemetry disable config" >&2
+  exit 1
+fi
+if ! grep -q "showDeveloperTools: 'never'" "$SITE_DIR/api/reference/index.html" 2>/dev/null; then
+  echo "Built-in build: viewer must set showDeveloperTools: 'never'" >&2
   exit 1
 fi
 if ! grep -q 'removeExternalActions' "$SITE_DIR/api/reference/index.html" 2>/dev/null; then
