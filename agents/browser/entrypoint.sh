@@ -17,8 +17,8 @@ rm -f "$USER_DATA_DIR"/Singleton*
 rm -f /tmp/.X99-lock /tmp/.X11-unix/X99
 mkdir -m 1777 -p /tmp/.X11-unix
 
-Xvfb :99 -screen 0 1280x800x24 -nolisten tcp &
-xvfb_pid=$!
+Xvnc :99 -localhost -rfbport 5900 -SecurityTypes None -AcceptSetDesktopSize -geometry 1920x1080 -depth 24 &
+xvnc_pid=$!
 
 _wait=0
 while [ ! -e /tmp/.X11-unix/X99 ] && [ "$_wait" -lt 40 ]; do
@@ -26,16 +26,12 @@ while [ ! -e /tmp/.X11-unix/X99 ] && [ "$_wait" -lt 40 ]; do
     _wait=$(( _wait + 1 ))
 done
 if [ ! -e /tmp/.X11-unix/X99 ]; then
-    echo "[entrypoint] Xvfb did not create display socket in time" >&2
+    echo "[entrypoint] Xvnc did not create display socket in time" >&2
     exit 1
 fi
 
 DISPLAY=:99 openbox --sm-disable &
 wm_pid=$!
-x11vnc -display :99 -localhost -nopw -forever -shared &
-x11vnc_pid=$!
-
-# Give x11vnc time to bind port 5900
 sleep 1
 
 websockify --web /usr/share/novnc --web-auth --auth-plugin BasicHTTPAuth \
@@ -45,7 +41,7 @@ websockify_pid=$!
 
 watch_services() {
     while :; do
-        if ! kill -0 "$xvfb_pid" 2>/dev/null || ! kill -0 "$x11vnc_pid" 2>/dev/null || ! kill -0 "$websockify_pid" 2>/dev/null; then
+        if ! kill -0 "$xvnc_pid" 2>/dev/null || ! kill -0 "$wm_pid" 2>/dev/null || ! kill -0 "$websockify_pid" 2>/dev/null; then
             echo "[entrypoint] a required browser service exited" >&2
             kill -TERM "$$"
             exit 1
@@ -57,7 +53,7 @@ watch_services() {
 watch_services &
 watcher_pid=$!
 cleanup() {
-    kill "$watcher_pid" "$xvfb_pid" "$wm_pid" "$x11vnc_pid" "$websockify_pid" 2>/dev/null || true
+    kill "$watcher_pid" "$xvnc_pid" "$wm_pid" "$websockify_pid" 2>/dev/null || true
 }
 trap cleanup EXIT
 trap 'exit 1' INT TERM
@@ -74,6 +70,7 @@ while :; do
         --remote-debugging-port=9222 \
         --no-first-run \
         --no-default-browser-check \
+        --start-maximized \
         about:blank &
     chromium_pid=$!
     wait "$chromium_pid" || true

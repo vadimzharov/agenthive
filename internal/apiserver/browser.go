@@ -210,6 +210,10 @@ func (s *Server) browserSessionByID(ctx context.Context, id string) (entry brows
 	return entry, nil
 }
 
+// dynamicResizeMarker is in the index.html of browser images whose X
+// server follows the viewer's size (agents/browser/index.html).
+var dynamicResizeMarker = []byte(`name="agenthive-browser-resize" content="remote"`)
+
 // rewriteNoVNCResize replaces noVNC's resize=remote with resize=scale in an
 // HTML body. modifyProxyResponse has already decompressed and buffered HTML
 // pages, so the body is plain bytes here. Non-HTML responses (the
@@ -222,6 +226,16 @@ func rewriteNoVNCResize(resp *http.Response) {
 	resp.Body.Close()
 	if err != nil {
 		resp.Body = io.NopCloser(bytes.NewReader(nil))
+		return
+	}
+	// Browser images built for dynamic resolution (TigerVNC Xvnc with
+	// SetDesktopSize, issue #429) mark their index.html and must keep
+	// resize=remote, so noVNC resizes the desktop to the pane. Older
+	// images (browser-v0.1.0: Xvfb + x11vnc at a fixed 1280x800) can't
+	// resize and still need resize=scale, so the rewrite stays for them
+	// until they are updated.
+	if bytes.Contains(body, dynamicResizeMarker) {
+		resp.Body = io.NopCloser(bytes.NewReader(body))
 		return
 	}
 	if bytes.Contains(body, []byte("resize=remote")) {

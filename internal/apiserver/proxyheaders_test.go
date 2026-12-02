@@ -342,6 +342,36 @@ func TestBrowserProxyRewritesMetaRefreshResize(t *testing.T) {
 
 // --- Helper tests for the proxy path rewrite ---
 
+func TestBrowserProxyKeepsRemoteResizeForDynamicImage(t *testing.T) {
+	// A TigerVNC image (#429) marks its index.html: resize=remote must pass
+	// through untouched so noVNC resizes the remote desktop to the pane.
+	page := `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="agenthive-browser-resize" content="remote"><meta http-equiv="refresh" content="0;url=vnc.html?autoconnect=1&amp;resize=remote&amp;path=websockify"></head>` +
+		`<body><a href="vnc.html?autoconnect=1&amp;resize=remote&amp;path=websockify">Connect to browser</a></body></html>`
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = io.WriteString(w, page)
+	}))
+	defer upstream.Close()
+
+	upstreamURL, _ := url.Parse(upstream.URL)
+	prefix := "/api/instances/test/browser"
+	proxy := newBrowserProxy(upstreamURL, prefix, "dXNlcjpwYXNz")
+
+	req := httptest.NewRequest("GET", prefix+"/", nil)
+	rec := httptest.NewRecorder()
+	proxy.ServeHTTP(rec, req)
+
+	got := rec.Body.String()
+	if strings.Count(got, "resize=remote") != 2 || strings.Contains(got, "resize=scale") {
+		t.Errorf("want both URLs to keep resize=remote for a marked image, got: %s", got)
+	}
+	if cl := rec.Header().Get("Content-Length"); cl != "" && cl != strconv.Itoa(len(got)) {
+		t.Errorf("Content-Length = %s, body is %d bytes", cl, len(got))
+	}
+}
+
+// --- Helper tests for the proxy path rewrite ---
+
 func TestTerminalProxyPathRewrite(t *testing.T) {
 	var receivedPath string
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
