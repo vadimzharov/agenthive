@@ -14,6 +14,8 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/util/validation/field"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	"k8s.io/client-go/kubernetes/fake"
 	ktesting "k8s.io/client-go/testing"
@@ -355,6 +357,167 @@ func TestSetDeletionProtectionRejectsDeletingRecord(t *testing.T) {
 	}
 	if err := store.SetDeletionProtection(ctx, spec.ID, true, "local:alice"); !errors.Is(err, ErrDeleting) {
 		t.Fatalf("SetDeletionProtection error = %v", err)
+	}
+}
+
+func TestSetDeletionProtectionRetriesResourceVersionMismatch(t *testing.T) {
+	store, _ := newCRTestStore()
+	ctx := context.Background()
+	spec := StoredSpec{Name: "retry-protection", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: AgentClaude}
+	if err := store.Reserve(ctx, spec, "request-1"); err != nil {
+		t.Fatal(err)
+	}
+	dyn := store.dyn.(*dynamicfake.FakeDynamicClient)
+	patches := 0
+	dyn.PrependReactor("patch", "agentinstances", func(ktesting.Action) (bool, runtime.Object, error) {
+		patches++
+		if patches == 1 {
+			return true, nil, staleResourceVersionError(spec.ID)
+		}
+		return false, nil, nil
+	})
+	if err := store.SetDeletionProtection(ctx, spec.ID, true, "local:alice"); err != nil {
+		t.Fatalf("SetDeletionProtection: %v", err)
+	}
+	cr, err := store.GetCR(ctx, spec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if patches != 2 || cr.Annotations[deletionProtectionAnnotation] != "true" {
+		t.Fatalf("patches=%d protection=%q; want 2 patches and true", patches, cr.Annotations[deletionProtectionAnnotation])
+	}
+}
+
+func TestSetDeletionProtectionExhaustedRetriesReturnsConflict(t *testing.T) {
+	store, _ := newCRTestStore()
+	ctx := context.Background()
+	spec := StoredSpec{Name: "retry-protection", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: AgentClaude}
+	if err := store.Reserve(ctx, spec, "request-1"); err != nil {
+		t.Fatal(err)
+	}
+	patches := 0
+	store.dyn.(*dynamicfake.FakeDynamicClient).PrependReactor("patch", "agentinstances", func(ktesting.Action) (bool, runtime.Object, error) {
+		patches++
+		return true, nil, staleResourceVersionError(spec.ID)
+	})
+	if err := store.SetDeletionProtection(ctx, spec.ID, true, "local:alice"); !errors.Is(err, ErrConflict) {
+		t.Fatalf("SetDeletionProtection error = %v, want ErrConflict", err)
+	}
+	if patches != 5 {
+		t.Fatalf("patches = %d, want 5", patches)
+	}
+}
+
+func TestSetDeletionProtectionDetectsDeletionBetweenRetries(t *testing.T) {
+	store, _ := newCRTestStore()
+	ctx := context.Background()
+	spec := StoredSpec{Name: "retry-protection", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: AgentClaude}
+	if err := store.Reserve(ctx, spec, "request-1"); err != nil {
+		t.Fatal(err)
+	}
+	patches := 0
+	gets := 0
+	dyn := store.dyn.(*dynamicfake.FakeDynamicClient)
+	cr, err := store.GetCR(ctx, spec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stamp := metav1.Now()
+	cr.DeletionTimestamp = &stamp
+	deleting, err := toUnstructured(cr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dyn.PrependReactor("get", "agentinstances", func(action ktesting.Action) (bool, runtime.Object, error) {
+		// SetDeletionProtection's initial GET succeeds, then its retry GET
+		// observes a record that became deleting after the failed patch.
+		if action.(ktesting.GetAction).GetName() != spec.ID {
+			return false, nil, nil
+		}
+		if gets++; gets == 1 {
+			return false, nil, nil
+		}
+		return true, deleting.DeepCopyObject(), nil
+	})
+	dyn.PrependReactor("patch", "agentinstances", func(ktesting.Action) (bool, runtime.Object, error) {
+		patches++
+		return true, nil, staleResourceVersionError(spec.ID)
+	})
+	if err := store.SetDeletionProtection(ctx, spec.ID, true, "local:alice"); !errors.Is(err, ErrDeleting) {
+		t.Fatalf("SetDeletionProtection error = %v, want ErrDeleting", err)
+	}
+	if patches != 1 {
+		t.Fatalf("patches = %d, want 1", patches)
+	}
+}
+
+// staleResourceVersionError is what a real API server (k8s-03, 2026-12-02)
+// returns for a failed JSON Patch "test" op: 422 Invalid, generic message,
+// empty details.
+func staleResourceVersionError(string) error {
+	return &apierrors.StatusError{ErrStatus: metav1.Status{
+		Status:  metav1.StatusFailure,
+		Code:    422,
+		Reason:  metav1.StatusReasonInvalid,
+		Message: "the server rejected our request due to an error in our request",
+		Details: &metav1.StatusDetails{},
+	}}
+}
+
+// celValidationError is the shape of a schema/CEL validation failure: also
+// 422 Invalid, but with the kind, name and field causes filled in.
+func celValidationError(id string) error {
+	return apierrors.NewInvalid(schema.GroupKind{Group: agentInstanceGVR.Group, Kind: "AgentInstance"}, id, field.ErrorList{
+		field.Invalid(field.NewPath("spec"), "", "mode is immutable"),
+	})
+}
+
+func TestIsPatchTestFailure(t *testing.T) {
+	if !isPatchTestFailure(staleResourceVersionError("x")) {
+		t.Error("failed test op not recognized")
+	}
+	if isPatchTestFailure(celValidationError("x")) {
+		t.Error("validation error mistaken for a failed test op")
+	}
+	if isPatchTestFailure(errors.New("boom")) {
+		t.Error("plain error mistaken for a failed test op")
+	}
+}
+
+func TestSetDeletionProtectionReturnsValidationErrorWithoutRetry(t *testing.T) {
+	store, _ := newCRTestStore()
+	ctx := context.Background()
+	spec := StoredSpec{Name: "retry-protection", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: AgentClaude}
+	if err := store.Reserve(ctx, spec, "request-1"); err != nil {
+		t.Fatal(err)
+	}
+	patches := 0
+	store.dyn.(*dynamicfake.FakeDynamicClient).PrependReactor("patch", "agentinstances", func(ktesting.Action) (bool, runtime.Object, error) {
+		patches++
+		return true, nil, celValidationError(spec.ID)
+	})
+	err := store.SetDeletionProtection(ctx, spec.ID, true, "local:alice")
+	if err == nil || errors.Is(err, ErrConflict) || errors.Is(err, ErrNotFound) || !apierrors.IsInvalid(err) {
+		t.Fatalf("SetDeletionProtection error = %v, want the validation error itself", err)
+	}
+	if patches != 1 {
+		t.Fatalf("patches = %d, want 1 (no retry on a validation error)", patches)
+	}
+}
+
+func TestSaveSpecValidationErrorIsNotNotFound(t *testing.T) {
+	store, _ := newCRTestStore()
+	ctx := context.Background()
+	spec := StoredSpec{Name: "spec-validation", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: AgentClaude}
+	if err := store.Reserve(ctx, spec, "request-1"); err != nil {
+		t.Fatal(err)
+	}
+	store.dyn.(*dynamicfake.FakeDynamicClient).PrependReactor("patch", "agentinstances", func(ktesting.Action) (bool, runtime.Object, error) {
+		return true, nil, celValidationError(spec.ID)
+	})
+	err := store.SaveSpec(ctx, spec, "request-2")
+	if err == nil || errors.Is(err, ErrNotFound) || !strings.Contains(err.Error(), "mode is immutable") {
+		t.Fatalf("SaveSpec error = %v, want the validation message, not ErrNotFound", err)
 	}
 }
 

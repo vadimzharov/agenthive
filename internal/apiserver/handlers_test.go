@@ -13,6 +13,7 @@ import (
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
@@ -23,6 +24,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	"k8s.io/client-go/kubernetes/fake"
+	ktesting "k8s.io/client-go/testing"
 )
 
 func TestRejectDuplicateEnvKeys(t *testing.T) {
@@ -157,6 +159,30 @@ func TestDeletionProtectionToggleOwnerAdminAndForeignUser(t *testing.T) {
 	}
 	if rec := call("local:bob", "", true); rec.Code != http.StatusNotFound {
 		t.Fatalf("foreign status=%d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestDeletionProtectionRetryExhaustionReturnsConflict(t *testing.T) {
+	s := newTestServer(t)
+	spec := instances.StoredSpec{Name: "retry-conflict", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: instances.AgentClaude, Owner: "local:alice"}
+	if err := s.store.Reserve(context.Background(), spec, "req1"); err != nil {
+		t.Fatal(err)
+	}
+	s.dyn.PrependReactor("patch", "agentinstances", func(ktesting.Action) (bool, runtime.Object, error) {
+		// The real API server's answer to a failed JSON Patch test op.
+		return true, nil, &apierrors.StatusError{ErrStatus: metav1.Status{
+			Status: metav1.StatusFailure, Code: 422, Reason: metav1.StatusReasonInvalid,
+			Message: "the server rejected our request due to an error in our request",
+		}}
+	})
+	ctx := actor.With(context.Background(), "local:alice")
+	ctx = withIdentity(ctx, Identity{Subject: "local:alice"}, "")
+	req := httptest.NewRequest("PUT", "/api/instances/"+spec.ID+"/deletion-protection", strings.NewReader(`{"enabled":true}`)).WithContext(ctx)
+	req.SetPathValue("id", spec.ID)
+	rec := httptest.NewRecorder()
+	s.handleSetDeletionProtection(rec, req)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("status=%d body=%s; want 409", rec.Code, rec.Body.String())
 	}
 }
 

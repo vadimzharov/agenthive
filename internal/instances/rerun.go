@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -151,7 +150,7 @@ func (s *Store) SaveRerun(ctx context.Context, id string, spec StoredSpec, reque
 		if apierrors.IsNotFound(err) {
 			return ErrNotFound
 		}
-		if (apierrors.IsInvalid(err) && strings.Contains(err.Error(), "test")) || apierrors.IsConflict(err) {
+		if isPatchTestFailure(err) || apierrors.IsConflict(err) {
 			latest, getErr := s.GetCR(ctx, id)
 			if errors.Is(getErr, ErrNotFound) || getErr == nil && cr.UID != "" && latest.UID != cr.UID {
 				return ErrNotFound
