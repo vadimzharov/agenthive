@@ -216,10 +216,7 @@ func TestTaskRunnerPreservesInstructionsAsSingleArgument(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		wantCount := "5\n"
-		if agent == AgentOpenCode {
-			wantCount = "4\n"
-		}
+		wantCount := "4\n"
 		if string(count) != wantCount || string(got) != instructions {
 			t.Errorf("%s argv count=%q instruction=%q", agent, count, got)
 		}
@@ -247,11 +244,19 @@ type transferTaskExec struct {
 	writes      int
 	alwaysShort bool
 	commands    [][]string
+	launches    int
 }
 
 func (f *transferTaskExec) Run(_ context.Context, _ ShellTarget, command []string, stdin io.Reader) (string, error) {
 	f.commands = append(f.commands, append([]string(nil), command...))
 	if stdin == nil {
+		joined := strings.Join(command, " ")
+		if strings.Contains(joined, "realpath") {
+			return "/workspace", nil
+		}
+		if strings.Contains(joined, "nohup setsid") {
+			f.launches++
+		}
 		return "", nil
 	}
 	f.writes++
@@ -283,6 +288,21 @@ func TestWriteTaskFileFailsAfterShortTransferRetry(t *testing.T) {
 	}
 	if exec.writes != 2 || len(exec.commands) != 2 {
 		t.Fatalf("write attempts=%d commands=%d", exec.writes, len(exec.commands))
+	}
+}
+
+func TestRunTaskDoesNotLaunchAfterRepeatedShortTransfer(t *testing.T) {
+	oldPrivateDir := taskPrivateDir
+	taskPrivateDir = func(string) string { return "/private" }
+	defer func() { taskPrivateDir = oldPrivateDir }()
+	exec := &transferTaskExec{alwaysShort: true}
+	p := &Provisioner{taskExecutor: exec}
+	_, err := p.runTask(context.Background(), ShellTarget{}, AgentOpenCode, storedTaskRequest{ID: "0123456789abcdef", Request: TaskRequest{Instructions: "prompt", TimeoutSeconds: 60}}, "pod")
+	if err == nil || !strings.Contains(err.Error(), "instructions transfer incomplete (got 5 of 6 bytes)") {
+		t.Fatalf("runTask error = %v", err)
+	}
+	if exec.launches != 0 {
+		t.Fatalf("CLI launch count = %d, want 0", exec.launches)
 	}
 }
 
