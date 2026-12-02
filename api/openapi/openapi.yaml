@@ -2989,10 +2989,14 @@ paths:
       summary: Update agent image defaults
       description: >
         Saves image-repository/tag overrides for one or more agent types in a
-        single call. Each entry is validated independently: an unknown
-        `agentType` returns `400`. The `displayName` field is accepted but
-        ignored; only `repository` and `tag` are persisted. Returns the
-        updated list of all agent defaults on success.
+        single call. Entries are processed sequentially and independently; the
+        request is not transactional. If a later entry is invalid, earlier
+        entries may already have been persisted when the handler returns `400`,
+        and later entries are not processed. After an error, GET this endpoint
+        to inspect the effective values before retrying. An unknown `agentType`
+        returns `400`. `displayName` is accepted but ignored and may be omitted;
+        only `repository` and `tag` are persisted. Returns all effective agent
+        defaults on success.
 
       tags:
         - Settings
@@ -3006,7 +3010,7 @@ paths:
             schema:
               type: array
               items:
-                $ref: "#/components/schemas/AgentImageDefault"
+                $ref: "#/components/schemas/AgentImageDefaultRequest"
             examples:
               updateDefaults:
                 $ref: "#/components/examples/AgentImageDefaultsUpdate"
@@ -3021,7 +3025,7 @@ paths:
                   $ref: "#/components/schemas/AgentImageDefault"
               examples:
                 updatedDefaults:
-                  $ref: "#/components/examples/AgentImageDefaults"
+                  $ref: "#/components/examples/AgentImageDefaultsUpdated"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -3076,10 +3080,14 @@ paths:
       summary: Update agent resource defaults
       description: >
         Saves CPU/memory overrides for one or more agent types in a single
-        call. Each entry is validated independently: an unknown `agentType`
-        returns `400`. The `displayName` field is accepted but ignored; only
-        `requestsCpu`, `requestsMemory`, and `limitsMemory` are persisted.
-        Returns the updated list of all resource defaults on success.
+        call. Entries are processed sequentially and independently; the
+        request is not transactional. If a later entry is invalid, earlier
+        entries may already have been persisted when the handler returns `400`,
+        and later entries are not processed. After an error, GET this endpoint
+        to inspect the effective values before retrying. An unknown `agentType`
+        returns `400`. `displayName` is accepted but ignored and may be omitted;
+        only `requestsCpu`, `requestsMemory`, and `limitsMemory` are persisted.
+        Returns all effective resource defaults on success.
 
       tags:
         - Settings
@@ -3093,7 +3101,7 @@ paths:
             schema:
               type: array
               items:
-                $ref: "#/components/schemas/AgentResourceDefault"
+                $ref: "#/components/schemas/AgentResourceDefaultRequest"
             examples:
               updateDefaults:
                 $ref: "#/components/examples/AgentResourceDefaultsUpdate"
@@ -3108,7 +3116,7 @@ paths:
                   $ref: "#/components/schemas/AgentResourceDefault"
               examples:
                 updatedDefaults:
-                  $ref: "#/components/examples/AgentResourceDefaults"
+                  $ref: "#/components/examples/AgentResourceDefaultsUpdated"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -3161,10 +3169,12 @@ paths:
       x-agenthive-read-only-api-key-allowed: false
       summary: Get harness runtime image
       description: >
-        Returns the fleet-wide minimal agent-runtime image that is mounted into
-        every agent pod. This single image is used for instances whose toolbox
-        is off and provides the base environment to boot the pod and run the
-        agent. Empty `repository` or `tag` means the chart default is used.
+        Returns the fleet-wide minimal `agent-runtime` image mounted into
+        every agent pod at `/opt/agent-runtime`, regardless of whether the
+        optional `agent-tools` toolbox is enabled. It supplies the pod's
+        terminal and process tools and the Claude/Codex CLIs. This is not the
+        `agent-tools` image. Empty `repository` or `tag` means the chart
+        default is used; chart defaults are shown in the example.
 
       tags:
         - Settings
@@ -3194,9 +3204,10 @@ paths:
       x-agenthive-read-only-api-key-allowed: false
       summary: Update harness runtime image
       description: >
-        Saves the fleet-wide agent-runtime image. Empty fields fall back to
-        the chart default (no explicit validation required). Returns the
-        updated value on success.
+        Saves the fleet-wide `agent-runtime` image, not the optional
+        `agent-tools` toolbox image. Empty fields fall back to the chart
+        default (no explicit validation required). Returns the updated value
+        on success.
 
       tags:
         - Settings
@@ -3210,8 +3221,8 @@ paths:
             schema:
               $ref: "#/components/schemas/RuntimeImage"
             examples:
-              customImage:
-                $ref: "#/components/examples/RuntimeImageCustom"
+              resetToChartDefault:
+                $ref: "#/components/examples/RuntimeImageResetToChartDefault"
       responses:
         "200":
           description: Updated harness runtime image.
@@ -3221,7 +3232,7 @@ paths:
                 $ref: "#/components/schemas/RuntimeImage"
               examples:
                 updatedImage:
-                  $ref: "#/components/examples/RuntimeImageCustom"
+                  $ref: "#/components/examples/RuntimeImageDefault"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -5505,7 +5516,9 @@ components:
         One agent type's effective default image — an admin override if one
         has been saved, otherwise the hardcoded fallback from the agent
         profile. Used by both the create-instance form (to auto-fill image
-        fields) and the Settings panel.
+        fields) and the Settings panel. This response shape always includes
+        `displayName`; PUT request entries use `AgentImageDefaultRequest`,
+        where that ignored field is optional.
       properties:
         agentType:
           type: string
@@ -5519,10 +5532,10 @@ components:
           description: Human-readable name for the agent type.
         repository:
           type: string
-          description: Container image repository (e.g. `ghcr.io/vadimzharov/opencode`).
+          description: Container image repository (e.g. `ghcr.io/anomalyco/opencode`).
         tag:
           type: string
-          description: Image tag (e.g. `v0.1.0`).
+          description: Image tag (e.g. `latest`).
       required:
         - agentType
         - displayName
@@ -5534,7 +5547,9 @@ components:
       description: >
         One agent type's effective default CPU and memory settings — an admin
         override if one has been saved, otherwise the hardcoded fallback
-        (250m CPU, 512Mi request memory, 2Gi limit memory).
+        (250m CPU, 512Mi request memory, 2Gi limit memory). This response
+        shape always includes `displayName`; PUT request entries use
+        `AgentResourceDefaultRequest`, where that ignored field is optional.
       properties:
         agentType:
           type: string
@@ -5597,17 +5612,65 @@ components:
       description: >
         The fleet-wide minimal agent-runtime image, mounted into every agent
         pod. Used for instances whose toolbox is off. Empty fields fall back
-        to the chart default.
+        to the chart default. This is distinct from the optional
+        `agent-tools` toolbox image.
       properties:
         repository:
           type: string
-          description: Container image repository (e.g. `ghcr.io/vadimzharov/agent-tools`).
+          description: Container image repository (e.g. `ghcr.io/vadimzharov/agenthive-agent-runtime`).
         tag:
           type: string
-          description: Image tag (e.g. `v1.0.0`).
+          description: Image tag (e.g. `v0.1.1`).
       required:
         - repository
         - tag
+
+    AgentImageDefaultRequest:
+      type: object
+      description: >
+        One agent type's image override in a PUT request. `displayName` is
+        accepted but ignored by the handler and may be omitted; only
+        `repository` and `tag` are persisted.
+      properties:
+        agentType:
+          type: string
+          enum: [opencode, claude, codex]
+          description: Agent type identifier.
+        displayName:
+          type: string
+          description: Optional and ignored; not needed when updating defaults.
+        repository:
+          type: string
+          description: Container image repository.
+        tag:
+          type: string
+          description: Image tag.
+      required: [agentType, repository, tag]
+
+    AgentResourceDefaultRequest:
+      type: object
+      description: >
+        One agent type's CPU and memory override in a PUT request.
+        `displayName` is accepted but ignored by the handler and may be
+        omitted; only the resource fields are persisted.
+      properties:
+        agentType:
+          type: string
+          enum: [opencode, claude, codex]
+          description: Agent type identifier.
+        displayName:
+          type: string
+          description: Optional and ignored; not needed when updating defaults.
+        requestsCpu:
+          type: string
+          description: CPU request.
+        requestsMemory:
+          type: string
+          description: Memory request.
+        limitsMemory:
+          type: string
+          description: Memory limit.
+      required: [agentType, requestsCpu, requestsMemory, limitsMemory]
 
   responses:
     BadRequest:
@@ -6151,50 +6214,63 @@ components:
             pvcs: "10"
 
     AgentImageDefaults:
-      summary: Default agent image defaults
+      summary: Effective defaults from the agent profiles
       value:
         - agentType: opencode
-          displayName: OpenCode
-          repository: ghcr.io/vadimzharov/opencode
-          tag: v0.1.0
+          displayName: opencode
+          repository: ghcr.io/anomalyco/opencode
+          tag: latest
         - agentType: claude
           displayName: Claude Code
-          repository: ghcr.io/anthropics/claude-code
-          tag: latest
+          repository: node
+          tag: 22-alpine
         - agentType: codex
           displayName: Codex CLI
-          repository: ghcr.io/openai/codex
-          tag: latest
+          repository: node
+          tag: 22-alpine
 
     AgentImageDefaultsUpdate:
-      summary: Override agent image defaults
+      summary: Clear image overrides without displayName
       value:
         - agentType: opencode
-          displayName: OpenCode
-          repository: ghcr.io/vadimzharov/opencode
-          tag: v0.2.0
+          repository: ""
+          tag: ""
+        - agentType: claude
+          repository: ""
+          tag: ""
+        - agentType: codex
+          repository: ""
+          tag: ""
+
+    AgentImageDefaultsUpdated:
+      summary: Effective defaults returned after the example update
+      value:
+        - agentType: opencode
+          displayName: opencode
+          repository: ghcr.io/anomalyco/opencode
+          tag: latest
         - agentType: claude
           displayName: Claude Code
-          repository: ghcr.io/anthropics/claude-code
-          tag: "2.0.0"
+          repository: node
+          tag: 22-alpine
         - agentType: codex
           displayName: Codex CLI
-          repository: ghcr.io/openai/codex
-          tag: "0.3.0"
+          repository: node
+          tag: 22-alpine
 
     AgentResourceDefaults:
-      summary: Default agent resource defaults
+      summary: Effective resource defaults from source fallbacks
       value:
         - agentType: opencode
-          displayName: OpenCode
+          displayName: opencode
           requestsCpu: 250m
           requestsMemory: 512Mi
           limitsMemory: 2Gi
         - agentType: claude
           displayName: Claude Code
-          requestsCpu: 500m
-          requestsMemory: 1Gi
-          limitsMemory: 4Gi
+          requestsCpu: 250m
+          requestsMemory: 512Mi
+          limitsMemory: 2Gi
         - agentType: codex
           displayName: Codex CLI
           requestsCpu: 250m
@@ -6202,10 +6278,26 @@ components:
           limitsMemory: 2Gi
 
     AgentResourceDefaultsUpdate:
-      summary: Override agent resource defaults
+      summary: Override resource defaults without displayName
       value:
         - agentType: opencode
-          displayName: OpenCode
+          requestsCpu: 500m
+          requestsMemory: 1Gi
+          limitsMemory: 4Gi
+        - agentType: claude
+          requestsCpu: "1"
+          requestsMemory: 2Gi
+          limitsMemory: 8Gi
+        - agentType: codex
+          requestsCpu: 500m
+          requestsMemory: 1Gi
+          limitsMemory: 4Gi
+
+    AgentResourceDefaultsUpdated:
+      summary: Effective defaults returned after the example update
+      value:
+        - agentType: opencode
+          displayName: opencode
           requestsCpu: 500m
           requestsMemory: 1Gi
           limitsMemory: 4Gi
@@ -6230,13 +6322,13 @@ components:
             handler: runsc
 
     RuntimeImageDefault:
-      summary: Default harness runtime image
+      summary: Chart-configured minimal agent-runtime image
       value:
-        repository: ghcr.io/vadimzharov/agent-tools
-        tag: v1.0.0
+        repository: ghcr.io/vadimzharov/agenthive-agent-runtime
+        tag: v0.1.1
 
-    RuntimeImageCustom:
-      summary: Custom harness runtime image
+    RuntimeImageResetToChartDefault:
+      summary: Reset both fields to use the chart runtime image
       value:
-        repository: ghcr.io/vadimzharov/agent-tools
-        tag: v2.0.0
+        repository: ""
+        tag: ""

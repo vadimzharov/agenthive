@@ -3773,19 +3773,20 @@ func TestOpenAPIAgentDefaultsExamplesValidateAgainstSchemas(t *testing.T) {
 	doc := loadOpenAPISpec(t)
 
 	tests := []struct {
-		method string
-		path   string
-		status string
-		schema string
-		agg    bool
+		method        string
+		path          string
+		status        string
+		schema        string
+		requestSchema string
+		agg           bool
 	}{
-		{"get", "/api/agent-defaults", "200", "AgentImageDefault", true},
-		{"put", "/api/agent-defaults", "200", "AgentImageDefault", true},
-		{"get", "/api/agent-resource-defaults", "200", "AgentResourceDefault", true},
-		{"put", "/api/agent-resource-defaults", "200", "AgentResourceDefault", true},
-		{"get", "/api/runtime-classes", "200", "RuntimeClassesResponse", false},
-		{"get", "/api/settings/harness-runtime-image", "200", "RuntimeImage", false},
-		{"put", "/api/settings/harness-runtime-image", "200", "RuntimeImage", false},
+		{"get", "/api/agent-defaults", "200", "AgentImageDefault", "", true},
+		{"put", "/api/agent-defaults", "200", "AgentImageDefault", "AgentImageDefaultRequest", true},
+		{"get", "/api/agent-resource-defaults", "200", "AgentResourceDefault", "", true},
+		{"put", "/api/agent-resource-defaults", "200", "AgentResourceDefault", "AgentResourceDefaultRequest", true},
+		{"get", "/api/runtime-classes", "200", "RuntimeClassesResponse", "", false},
+		{"get", "/api/settings/harness-runtime-image", "200", "RuntimeImage", "", false},
+		{"put", "/api/settings/harness-runtime-image", "200", "RuntimeImage", "", false},
 	}
 
 	for _, test := range tests {
@@ -3817,7 +3818,14 @@ func TestOpenAPIAgentDefaultsExamplesValidateAgainstSchemas(t *testing.T) {
 				t.Fatalf("schema %q not found", test.schema)
 			}
 
-			validateValue := func(val any) {
+			validateValue := func(val any, schemaName string) {
+				currentSchema := schemaObj
+				if schemaName != "" {
+					currentSchema = doc.Components.Schemas[schemaName]
+					if currentSchema == nil || currentSchema.Value == nil {
+						t.Fatalf("schema %q not found", schemaName)
+					}
+				}
 				if test.agg {
 					arr, ok := val.([]any)
 					if !ok {
@@ -3825,27 +3833,71 @@ func TestOpenAPIAgentDefaultsExamplesValidateAgainstSchemas(t *testing.T) {
 						return
 					}
 					for i, item := range arr {
-						if err := schemaObj.Value.VisitJSON(item); err != nil {
-							t.Errorf("item[%d] failed schema %s: %v", i, test.schema, err)
+						if err := currentSchema.Value.VisitJSON(item); err != nil {
+							t.Errorf("item[%d] failed schema %s: %v", i, schemaNameOrResponse(schemaName, test.schema), err)
 						}
 					}
 				} else {
-					if err := schemaObj.Value.VisitJSON(val); err != nil {
-						t.Errorf("example failed schema %s: %v", test.schema, err)
+					if err := currentSchema.Value.VisitJSON(val); err != nil {
+						t.Errorf("example failed schema %s: %v", schemaNameOrResponse(schemaName, test.schema), err)
 					}
 				}
 			}
 
 			if content.Example != nil {
-				validateValue(content.Example)
+				validateValue(content.Example, "")
 			}
 			for name, ex := range content.Examples {
 				if ex == nil || ex.Value == nil {
 					t.Errorf("example %q has no value", name)
 					continue
 				}
-				validateValue(ex.Value.Value)
+				validateValue(ex.Value.Value, "")
+			}
+			if test.requestSchema != "" {
+				requestContent := operation.RequestBody.Value.Content["application/json"]
+				if requestContent == nil || requestContent.Schema == nil || requestContent.Schema.Value == nil || requestContent.Schema.Value.Items == nil || requestContent.Schema.Value.Items.Ref != "#/components/schemas/"+test.requestSchema {
+					t.Errorf("PUT request item schema = %#v, want %s", requestContent, test.requestSchema)
+				}
+				requestSchema := doc.Components.Schemas[test.requestSchema]
+				if requestSchema == nil || requestSchema.Value == nil {
+					t.Fatalf("request schema %q not found", test.requestSchema)
+				}
+				if slices.Contains(requestSchema.Value.Required, "displayName") {
+					t.Errorf("PUT request schema %s must not require displayName", test.requestSchema)
+				}
+				if prop := requestSchema.Value.Properties["displayName"]; prop == nil || prop.Value == nil {
+					t.Errorf("PUT request schema %s must accept optional displayName", test.requestSchema)
+				}
+				responseSchema := doc.Components.Schemas[test.schema]
+				if !slices.Contains(responseSchema.Value.Required, "displayName") {
+					t.Errorf("GET response schema %s must require displayName", test.schema)
+				}
+				requestExample := operation.RequestBody.Value.Content["application/json"].Examples
+				for name, ex := range requestExample {
+					if ex == nil || ex.Value == nil {
+						t.Errorf("request example %q has no value", name)
+						continue
+					}
+					items, ok := ex.Value.Value.([]any)
+					if !ok {
+						t.Errorf("request example %q is %T, want array", name, ex.Value.Value)
+						continue
+					}
+					for i, item := range items {
+						if err := requestSchema.Value.VisitJSON(item); err != nil {
+							t.Errorf("request example %q item %d failed schema %s: %v", name, i, test.requestSchema, err)
+						}
+					}
+				}
 			}
 		})
 	}
+}
+
+func schemaNameOrResponse(requestSchema, responseSchema string) string {
+	if requestSchema != "" {
+		return requestSchema
+	}
+	return responseSchema
 }
