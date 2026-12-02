@@ -190,8 +190,10 @@ func (p *Provisioner) TaskRecords(ctx context.Context, instanceID string) ([]Tas
 		return nil, err
 	}
 	out := make([]TaskRecord, 0, len(cr.Status.Tasks))
+	statusIDs := make(map[string]struct{}, len(cr.Status.Tasks))
 	for _, r := range cr.Status.Tasks {
 		out = append(out, taskRecordFromCR(r))
+		statusIDs[r.ID] = struct{}{}
 	}
 	requests, err := p.store.ListTaskRequests(ctx, instanceID)
 	if err != nil {
@@ -204,11 +206,26 @@ func (p *Provisioner) TaskRecords(ctx context.Context, instanceID string) ([]Tas
 		}
 	}
 	for _, cm := range requests {
-		if cm.Labels[taskStateLabel] != "queued" && cm.Labels[taskStateLabel] != "cancel-requested" {
+		state := cm.Labels[taskStateLabel]
+		startedRequest := state == "running" || (state == "cancel-requested" && cm.Annotations[taskPodUIDAnnotation] != "")
+		if state != "queued" && state != "cancel-requested" && !startedRequest {
 			continue
 		}
 		req, e := decodeTaskRequest(cm)
 		if e != nil {
+			continue
+		}
+		if startedRequest {
+			if _, ok := statusIDs[req.ID]; ok {
+				continue
+			}
+			rec := TaskRecord{ID: req.ID, Status: "Running", CreatedAt: &req.CreatedAt, RequestedBy: req.RequestedBy, Preview: truncate(strings.TrimSpace(req.Request.Instructions), 2048), Workdir: req.Request.Workdir, TimeoutSeconds: req.Request.TimeoutSeconds, QueuedCount: queued, PodUID: cm.Annotations[taskPodUIDAnnotation]}
+			if started := cm.Annotations[taskStartedAnnotation]; started != "" {
+				if parsed, parseErr := time.Parse(time.RFC3339Nano, started); parseErr == nil {
+					rec.StartedAt = &parsed
+				}
+			}
+			out = append(out, rec)
 			continue
 		}
 		rec := TaskRecord{ID: req.ID, Status: "Queued", CreatedAt: &req.CreatedAt, RequestedBy: req.RequestedBy, Preview: truncate(strings.TrimSpace(req.Request.Instructions), 2048), Workdir: req.Request.Workdir, TimeoutSeconds: req.Request.TimeoutSeconds, QueuedCount: queued}

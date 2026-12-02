@@ -138,6 +138,96 @@ func TestCancelQueuedTasksRemovesPrompt(t *testing.T) {
 	}
 }
 
+func TestTaskRecordIncludesRunningRequestBeforeStatusWrite(t *testing.T) {
+	store, ctx, id := runningTaskStore(t)
+	req, err := store.CreateTaskRequest(ctx, id, TaskRequest{Instructions: "  still running  ", Workdir: "/workspace/project", TimeoutSeconds: 90}, "local:alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cm, err := store.client.CoreV1().ConfigMaps(store.namespace).Get(ctx, taskRequestName(id, req.ID), metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	started := time.Date(2026, 6, 7, 8, 9, 10, 0, time.UTC)
+	if err := store.MarkTaskRunnerStarted(ctx, cm, "pod-uid", started); err != nil {
+		t.Fatal(err)
+	}
+	p := &Provisioner{store: store, k8s: store.client}
+	got, err := p.TaskRecord(ctx, id, req.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != "Running" || got.StartedAt == nil || !got.StartedAt.Equal(started) || got.PodUID != "pod-uid" || got.Preview != "still running" || got.Workdir != "/workspace/project" || got.TimeoutSeconds != 90 {
+		t.Fatalf("synthesized running record = %#v", got)
+	}
+	if err := store.UpdateStatus(ctx, id, func(st *v1alpha1.AgentInstanceStatus) {
+		st.Tasks = append(st.Tasks, v1alpha1.AgentTaskRecord{ID: req.ID, Status: "Failed", Reason: "status record", Preview: "authoritative"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	records, err := p.TaskRecords(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for _, record := range records {
+		if record.ID == req.ID {
+			count++
+			if record.Status != "Failed" || record.Reason != "status record" || record.Preview != "authoritative" {
+				t.Fatalf("CR status not authoritative: %#v", record)
+			}
+		}
+	}
+	if count != 1 {
+		t.Fatalf("task record count = %d, want 1: %#v", count, records)
+	}
+}
+
+func TestTaskRecordIncludesCancelRequestedRunningAndMissingAnnotations(t *testing.T) {
+	store, ctx, id := runningTaskStore(t)
+	p := &Provisioner{store: store, k8s: store.client}
+	runningReq, err := store.CreateTaskRequest(ctx, id, TaskRequest{Instructions: "running"}, "local:alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cm, err := store.client.CoreV1().ConfigMaps(store.namespace).Get(ctx, taskRequestName(id, runningReq.ID), metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.MarkTaskRunnerStarted(ctx, cm, "pod-uid", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	cm, err = store.client.CoreV1().ConfigMaps(store.namespace).Get(ctx, taskRequestName(id, runningReq.ID), metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cm.Labels[taskStateLabel] = "cancel-requested"
+	if _, err := store.client.CoreV1().ConfigMaps(store.namespace).Update(ctx, cm, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := p.TaskRecord(ctx, id, runningReq.ID)
+	if err != nil || got.Status != "Running" || got.PodUID != "pod-uid" {
+		t.Fatalf("cancel-requested active task = %#v, %v", got, err)
+	}
+
+	plainReq, err := store.CreateTaskRequest(ctx, id, TaskRequest{Instructions: "no annotations"}, "local:alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, err := store.client.CoreV1().ConfigMaps(store.namespace).Get(ctx, taskRequestName(id, plainReq.ID), metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain.Labels[taskStateLabel] = "running"
+	if _, err := store.client.CoreV1().ConfigMaps(store.namespace).Update(ctx, plain, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	got, err = p.TaskRecord(ctx, id, plainReq.ID)
+	if err != nil || got.Status != "Running" || got.StartedAt != nil || got.PodUID != "" {
+		t.Fatalf("running task without annotations = %#v, %v", got, err)
+	}
+}
+
 func TestTaskOutputStoreTailCapAndHistoryRotation(t *testing.T) {
 	store, ctx, id := runningTaskStore(t)
 	for i := 0; i < maxTaskHistory+1; i++ {
