@@ -292,9 +292,10 @@ startup failures. These reasons contribute to the workload diagnosis and
 ## LLM gateway configuration
 
 Set `llmBaseUrl` and `llmModels` on an instance to configure its gateway.
-OpenCode receives a generated `provider.llm` configuration with `name`,
-`npm`, `options.baseURL`, `options.apiKey`, and model entries under `models`
-(including `models.extra`). Claude Code receives `ANTHROPIC_BASE_URL` and,
+OpenCode receives a generated `provider.llm` configuration: `provider.llm.name`,
+`provider.llm.npm`, `provider.llm.options.baseURL`,
+`provider.llm.options.apiKey`, `provider.llm.models`, and
+`provider.llm.models.extra`. Claude Code receives `ANTHROPIC_BASE_URL` and,
 when a default model is selected, `ANTHROPIC_MODEL`. Codex receives a
 `model_providers.llm` table in its generated config. The gateway key comes
 from the configured credential. See `internal/instances/agents.go`,
