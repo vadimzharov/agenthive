@@ -34,6 +34,7 @@ import (
 
 type Server struct {
 	provisioner   *instances.Provisioner
+	uploadFile    instanceFileUploader
 	creds         *credentials.Manager
 	agentSettings *instances.AgentSettingsStore
 	customSkills  *instances.CustomSkillManager

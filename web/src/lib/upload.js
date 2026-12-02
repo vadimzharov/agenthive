@@ -9,25 +9,28 @@ export function uploadError(status, message = "") {
   return message || `Upload failed${status ? ` (${status})` : ""}.`;
 }
 
-function uploadOne(id, file, onProgress) {
+function uploadOne(id, file, onProgress, signal) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
+    const abort = () => xhr.abort();
+    signal?.addEventListener("abort", abort, { once: true });
     xhr.open("POST", `/api/instances/${encodeURIComponent(id)}/files?name=${encodeURIComponent(file.name || "pasted-image.png")}`);
     xhr.setRequestHeader("Content-Type", file.type || "application/octet-stream");
     xhr.upload.onprogress = (event) => onProgress?.(event.lengthComputable ? event.loaded / event.total : 0);
     xhr.onload = () => {
       let body = {};
       try { body = JSON.parse(xhr.responseText || "{}"); } catch { /* use status message */ }
+      signal?.removeEventListener("abort", abort);
       if (xhr.status >= 200 && xhr.status < 300) resolve(body);
       else reject(new Error(uploadError(xhr.status, body.error)));
     };
-    xhr.onerror = () => reject(new Error("Upload connection failed."));
-    xhr.onabort = () => reject(new DOMException("Upload cancelled", "AbortError"));
+    xhr.onerror = () => { signal?.removeEventListener("abort", abort); reject(new Error("Upload connection failed.")); };
+    xhr.onabort = () => { signal?.removeEventListener("abort", abort); reject(new DOMException("Upload cancelled", "AbortError")); };
     xhr.send(file);
   });
 }
 
-export async function uploadFiles(id, files, onProgress) {
+export async function uploadFiles(id, files, onProgress, { signal } = {}) {
   const list = Array.from(files || []);
   if (list.length > 10) throw new Error("Upload at most 10 files at a time.");
   const results = [];
@@ -35,7 +38,8 @@ export async function uploadFiles(id, files, onProgress) {
     const file = list[i];
     if (!(file instanceof File)) continue;
     if (file.size > MAX_UPLOAD_BYTES) throw new Error(`${file.name || "File"} exceeds the 50 MiB limit.`);
-    results.push(await uploadOne(id, file, (fraction) => onProgress?.({ index: i, count: list.length, fraction, file })));
+    if (signal?.aborted) throw new DOMException("Upload cancelled", "AbortError");
+    results.push(await uploadOne(id, file, (fraction) => onProgress?.({ index: i, count: list.length, fraction, file }), signal));
   }
   return results;
 }

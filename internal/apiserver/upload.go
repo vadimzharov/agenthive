@@ -1,6 +1,7 @@
 package apiserver
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -11,6 +12,10 @@ import (
 )
 
 const maxUploadBytes int64 = 50 << 20
+
+type instanceFileUploader interface {
+	UploadFile(context.Context, instances.ShellTarget, string, io.Reader) (string, error)
+}
 
 type uploadCounter struct {
 	reader io.Reader
@@ -54,7 +59,11 @@ func (s *Server) handleUploadFile(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	path, err := s.provisioner.UploadFile(r.Context(), target, name, counter)
+	uploader := s.uploadFile
+	if uploader == nil {
+		uploader = s.provisioner
+	}
+	path, err := uploader.UploadFile(r.Context(), target, name, counter)
 	if err != nil {
 		var maxErr *http.MaxBytesError
 		switch {

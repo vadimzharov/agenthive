@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, ExternalLink, KeyRound, Check, ShieldAlert, Shield, TriangleAlert, Play } from "lucide-react";
 import { Button } from "./ui/button";
 import { PhaseBadge } from "./ui/badge";
@@ -40,6 +40,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState("");
   const [uploadState, setUploadState] = useState(null);
+  const uploadAbortRef = useRef(null);
   // The Status tab's "Edit & retry" and "Delete" for a failed create
   // (issue #42), same dialogs as the Agents table's.
   const [editOpen, setEditOpen] = useState(false);
@@ -133,16 +134,20 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
   }
 
   async function handleUploadFiles(files) {
+    const controller = new AbortController();
+    uploadAbortRef.current = controller;
     setUploadState({ status: "uploading", done: 0, count: files.length, file: "", fraction: 0 });
     try {
       const result = await uploadFiles(instance.spec.id, files, (progress) => {
         setUploadState((current) => ({ ...current, done: progress.index, count: progress.count, file: progress.file.name, fraction: progress.fraction }));
-      });
+      }, { signal: controller.signal });
       setUploadState({ status: "done", paths: result.map((item) => item.path), count: result.length });
       return result;
     } catch (err) {
-      setUploadState({ status: "error", error: err.message });
+      setUploadState(err.name === "AbortError" ? null : { status: "error", error: err.message });
       throw err;
+    } finally {
+      if (uploadAbortRef.current === controller) uploadAbortRef.current = null;
     }
   }
 
@@ -322,6 +327,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
           <span className="min-w-0 flex-1 truncate">
             {uploadState.status === "uploading" ? `Uploading ${uploadState.file || "files"} (${uploadState.done + 1}/${uploadState.count})… ${Math.round(uploadState.fraction * 100)}%` : uploadState.status === "done" ? `Uploaded ${uploadState.count} file${uploadState.count === 1 ? "" : "s"} to /uploads` : uploadState.error}
           </span>
+          {uploadState.status === "uploading" && <button type="button" className="underline" onClick={() => uploadAbortRef.current?.abort()}>Cancel</button>}
           {uploadState.status === "error" && uploadState.error.includes("Update the agent") && <Button size="sm" variant="secondary" onClick={() => setUpdateOpen(true)}>Update agent…</Button>}
           {uploadState.status !== "uploading" && <button type="button" className="underline" onClick={() => setUploadState(null)}>Dismiss</button>}
         </div>

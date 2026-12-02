@@ -290,7 +290,7 @@ spec:
               readOnly: true
             {{- end }}
             {{- range $name, $skill := $.Values.skills }}
-            {{- if $skill.enabled }}
+            {{- if and $skill.enabled (ne $name "uploads") }}
             - name: skill-{{ $name }}
               mountPath: /home/claude/.claude/skills/{{ $name }}
               readOnly: true
@@ -390,7 +390,7 @@ spec:
               readOnly: true
             {{- end }}
             {{- range $name, $skill := $.Values.skills }}
-            {{- if $skill.enabled }}
+            {{- if and $skill.enabled (ne $name "uploads") }}
             - name: skill-{{ $name }}
               mountPath: /home/codex/.agents/skills/{{ $name }}
               readOnly: true
@@ -500,7 +500,7 @@ spec:
               readOnly: true
             {{- end }}
             {{- range $name, $skill := $.Values.skills }}
-            {{- if $skill.enabled }}
+            {{- if and $skill.enabled (ne $name "uploads") }}
             - name: skill-{{ $name }}
               mountPath: /home/opencode/.config/opencode/skills/{{ $name }}
               readOnly: true
@@ -577,7 +577,7 @@ spec:
                 path: config.json
         {{- end }}
         {{- range $name, $skill := .Values.skills }}
-        {{- if $skill.enabled }}
+        {{- if and $skill.enabled (ne $name "uploads") }}
         - name: skill-{{ $name }}
           configMap:
             name: {{ $.Release.Name }}-skill-{{ $name }}

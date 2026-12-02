@@ -886,10 +886,13 @@ func TestPersistentUploadsMounts(t *testing.T) {
 			if agent == nil {
 				t.Fatal("agent container not rendered")
 			}
-			foundMount, foundEnv := false, false
+			foundMount, foundEnv, foundSkill := false, false, false
 			for _, mount := range agent.VolumeMounts {
 				if mount.MountPath == "/uploads" {
 					foundMount = mount.Name == "data" && mount.SubPath == "agenthive-uploads"
+				}
+				if mount.Name == "skill-uploads" {
+					foundSkill = true
 				}
 			}
 			for _, env := range agent.Env {
@@ -897,8 +900,8 @@ func TestPersistentUploadsMounts(t *testing.T) {
 					foundEnv = true
 				}
 			}
-			if !foundMount || !foundEnv {
-				t.Fatalf("uploads mount/env missing: mount=%v env=%v", foundMount, foundEnv)
+			if !foundMount || !foundEnv || !foundSkill {
+				t.Fatalf("uploads mount/env/skill missing: mount=%v env=%v skill=%v", foundMount, foundEnv, foundSkill)
 			}
 			var init *corev1.Container
 			for i := range spec.InitContainers {
@@ -939,6 +942,11 @@ func TestPersistentUploadsMounts(t *testing.T) {
 						if e.Name == "AGENTHIVE_UPLOADS_DIR" {
 							t.Fatal("task Job unexpectedly has uploads env")
 						}
+					}
+				}
+				for _, v := range job.Spec.Template.Spec.Volumes {
+					if v.Name == "skill-uploads" {
+						t.Fatal("task Job unexpectedly has uploads skill")
 					}
 				}
 			}

@@ -1,0 +1,116 @@
+package apiserver
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/vadimzharov/agenthive/internal/actor"
+	"github.com/vadimzharov/agenthive/internal/instances"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+)
+
+type fakeInstanceUploader struct {
+	path       string
+	err        error
+	name, body string
+}
+
+func (f *fakeInstanceUploader) UploadFile(_ context.Context, _ instances.ShellTarget, name string, r io.Reader) (string, error) {
+	f.name = name
+	b, _ := io.ReadAll(r)
+	f.body = string(b)
+	return f.path, f.err
+}
+
+func uploadTestInstance(t *testing.T, s *testServer, mode string) instances.StoredSpec {
+	t.Helper()
+	spec := instances.StoredSpec{Name: "upload-test", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", Owner: "local:alice", AgentType: instances.AgentOpenCode, WorkloadName: "opencode-01", Mode: mode}
+	if err := s.store.Reserve(context.Background(), spec, "upload-request"); err != nil {
+		t.Fatal(err)
+	}
+	if mode != "task" {
+		pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "opencode-01-0", Namespace: spec.Namespace}, Status: corev1.PodStatus{Phase: corev1.PodRunning, ContainerStatuses: []corev1.ContainerStatus{{Name: "agent", Ready: true}}}}
+		if _, err := s.k8s.CoreV1().Pods(spec.Namespace).Create(context.Background(), pod, metav1.CreateOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return spec
+}
+
+func uploadRequest(spec instances.StoredSpec, subject, body string) *http.Request {
+	ctx := actor.With(context.Background(), subject)
+	ctx = withIdentity(ctx, Identity{Subject: subject}, "user")
+	r := httptest.NewRequest(http.MethodPost, "/api/instances/"+spec.ID+"/files?name=screen.png", strings.NewReader(body)).WithContext(ctx)
+	r.SetPathValue("id", spec.ID)
+	return r
+}
+
+func TestHandleUploadFileSuccessAndErrors(t *testing.T) {
+	t.Run("success streams body and returns shape", func(t *testing.T) {
+		s := newTestServer(t)
+		spec := uploadTestInstance(t, s, "persistent")
+		fake := &fakeInstanceUploader{path: "/uploads/20261202-153012-a1b2-screen.png"}
+		s.uploadFile = fake
+		rec := httptest.NewRecorder()
+		s.handleUploadFile(rec, uploadRequest(spec, "local:alice", "bytes"))
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+		}
+		var got struct {
+			Path string `json:"path"`
+			Name string `json:"name"`
+			Size int64  `json:"size"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		if got.Path != fake.path || got.Name != "screen.png" || got.Size != 5 || fake.name != "screen.png" || fake.body != "bytes" {
+			t.Fatalf("response=%+v uploader=%+v", got, fake)
+		}
+	})
+	t.Run("missing name", func(t *testing.T) {
+		s := newTestServer(t)
+		spec := uploadTestInstance(t, s, "persistent")
+		r := uploadRequest(spec, "local:alice", "bytes")
+		r.URL.RawQuery = ""
+		rec := httptest.NewRecorder()
+		s.handleUploadFile(rec, r)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+		}
+	})
+	tests := []struct {
+		name          string
+		subject       string
+		mode          string
+		contentLength int64
+		uploadErr     error
+		want          int
+	}{
+		{name: "not owner", subject: "local:bob", mode: "persistent", want: http.StatusNotFound},
+		{name: "task instance", subject: "local:alice", mode: "task", want: http.StatusBadRequest},
+		{name: "oversize", subject: "local:alice", mode: "persistent", contentLength: maxUploadBytes + 1, want: http.StatusRequestEntityTooLarge},
+		{name: "old instance", subject: "local:alice", mode: "persistent", uploadErr: instances.ErrUploadsUnavailable, want: http.StatusConflict},
+		{name: "data full", subject: "local:alice", mode: "persistent", uploadErr: instances.ErrUploadDataFull, want: http.StatusInsufficientStorage},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newTestServer(t)
+			spec := uploadTestInstance(t, s, tc.mode)
+			s.uploadFile = &fakeInstanceUploader{err: tc.uploadErr}
+			r := uploadRequest(spec, tc.subject, "x")
+			r.ContentLength = tc.contentLength
+			rec := httptest.NewRecorder()
+			s.handleUploadFile(rec, r)
+			if rec.Code != tc.want {
+				t.Fatalf("status=%d want=%d body=%s", rec.Code, tc.want, rec.Body.String())
+			}
+		})
+	}
+}

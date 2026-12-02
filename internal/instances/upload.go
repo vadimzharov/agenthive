@@ -3,9 +3,9 @@ package instances
 import (
 	"context"
 	"crypto/rand"
-	"encoding/hex"
 	"fmt"
 	"io"
+	"math/big"
 	"path"
 	"regexp"
 	"strings"
@@ -60,9 +60,13 @@ func SanitizeUploadName(input string) string {
 }
 
 func generatedUploadName(input string, now time.Time) (string, error) {
-	b := make([]byte, 2)
-	if _, err := rand.Read(b); err != nil {
-		return "", fmt.Errorf("generate upload name: %w", err)
+	var suffix strings.Builder
+	for range 4 {
+		n, err := rand.Int(rand.Reader, big.NewInt(int64(len(instanceIDAlphabet))))
+		if err != nil {
+			return "", fmt.Errorf("generate upload name: %w", err)
+		}
+		suffix.WriteByte(instanceIDAlphabet[n.Int64()])
 	}
-	return now.UTC().Format("20060102-150405") + "-" + hex.EncodeToString(b) + "-" + SanitizeUploadName(input), nil
+	return now.UTC().Format("20060102-150405") + "-" + suffix.String() + "-" + SanitizeUploadName(input), nil
 }
