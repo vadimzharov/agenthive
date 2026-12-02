@@ -64,7 +64,7 @@ On **AgentHive-managed instance deletion**, `volumeRetentionPolicy: retain` patc
 
 ## Secret material and APIs
 
-Secret values can exist in Kubernetes Secrets, saved-config archives, agent PVCs, task output/logs and configuration supplied to agents. Some rendered passwords also occur in instance Helm release data. AgentHive's API includes password read-back and routes for task output, logs, shells and saved-config editing; configuration and other responses can also contain sensitive information. Do not infer that an API response is safe solely from its route or read-only scope. See the [API reference](api.md) and [Security notes](security.md) for endpoint behavior and access controls. Do not read stored Secret data, task output, logs, full settings or Helm values for routine inventory.
+Secret values can exist in Kubernetes Secrets, saved-config archives, agent PVCs, task output/logs and configuration supplied to agents. Some rendered passwords also occur in instance Helm release data. AgentHive's API includes password read-back and routes for task output, logs, shells and saved-config editing; configuration and other responses can also contain sensitive information. Do not infer that an API response is safe solely from its route or read-only scope. See the [API reference](api/reference/) and [Security notes](security.md) for endpoint behavior and access controls. Do not read stored Secret data, task output, logs, full settings or Helm values for routine inventory.
 
 ## In-memory state
 
