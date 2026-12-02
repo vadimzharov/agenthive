@@ -150,6 +150,13 @@ func (p *Provisioner) execInResolvedTarget(ctx context.Context, target ShellTarg
 	})
 }
 
+// ExecCommandAgentByID runs a non-interactive command in the agent
+// container (which runs as the agent user, UID 1000). Only stdout is
+// written to stdout; stderr is kept out of it and reported in the error.
+func (p *Provisioner) ExecCommandAgentByID(ctx context.Context, target ShellTarget, command []string, stdout io.Writer) error {
+	return p.execNonInteractive(ctx, target, command, nil, stdout)
+}
+
 // execInTarget resolves the shell target for name and runs command in
 // the pod's container, bridging stdin/stdout/resize.  Used by both Exec
 // (root shell) and ExecAgent (agent-uid shell).

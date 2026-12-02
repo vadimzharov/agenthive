@@ -1749,6 +1749,47 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /api/instances/{id}/terminal-history:
+    get:
+      operationId: getInstanceTerminalHistory
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Capture terminal pane history
+      description: >
+        Reads the newest terminal pane history from the instance's tmux session
+        as plain text. This is a sensitive read and is unavailable to read-only
+        API keys. Responses are capped at 8 MiB; a truncated response sets
+        `X-AgentHive-Truncated: true`. Returns 409 when no tmux session exists.
+      tags: [Streams]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+          description: Instance ID.
+      responses:
+        "200":
+          description: Captured pane history.
+          headers:
+            X-AgentHive-Truncated:
+              schema: { type: boolean }
+              description: True when older pane history was omitted.
+          content:
+            text/plain:
+              schema: { type: string }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "502":
+          description: The exec into the agent pod failed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
   /api/instances/{id}/terminal/:
     get:
       operationId: proxyInstanceTerminal

@@ -277,6 +277,7 @@ var goldenRoutes = []struct {
 	{"GET /api/instances/{id}/stop-preview", owner, false},
 	{"POST /api/instances/update-all", userFiltered, false},
 	{"GET /api/instances/{id}/terminal/", owner, true},
+	{"GET /api/instances/{id}/terminal-history", owner, true},
 	{"GET /api/instances/{id}/browser/", owner, true},
 	{"GET /api/instances/{id}/password", owner, true},
 	{"GET /api/instances/{id}/shell", owner, true},

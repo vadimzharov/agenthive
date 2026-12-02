@@ -4,6 +4,42 @@
     if (!window.term) return;
     clearInterval(checkTerm);
     var term = window.term;
+    var pointerDown = false;
+    var lastPointer = { x: 0, y: 0 };
+    var lastCell = { col: 1, row: 1 };
+    function cellAt(x, y) {
+      var rect = term.element.getBoundingClientRect();
+      var cellWidth = rect.width / Math.max(1, term.cols);
+      var cellHeight = rect.height / Math.max(1, term.rows);
+      return {
+        col: Math.min(term.cols, Math.max(1, Math.floor((x - rect.left) / cellWidth) + 1)),
+        row: Math.min(term.rows, Math.max(1, Math.floor((y - rect.top) / cellHeight) + 1))
+      };
+    }
+    function postPointer(phase, x, y) {
+      lastCell = cellAt(x, y);
+      window.parent.postMessage({ type: "ah-pointer", phase: phase, col: lastCell.col, row: lastCell.row }, "*");
+    }
+    function onTerminalMouseDown(event) {
+      if (event.button !== 0 || !term.element.contains(event.target)) return;
+      pointerDown = true;
+      lastPointer = { x: event.clientX, y: event.clientY };
+      postPointer("down", event.clientX, event.clientY);
+    }
+    function onTerminalMouseMove(event) {
+      if (pointerDown) {
+        lastPointer = { x: event.clientX, y: event.clientY };
+        postPointer("move", event.clientX, event.clientY);
+      }
+    }
+    function onTerminalMouseUp() {
+      if (!pointerDown) return;
+      pointerDown = false;
+      postPointer("up", lastPointer.x, lastPointer.y);
+    }
+    document.addEventListener("mousedown", onTerminalMouseDown, true);
+    document.addEventListener("mousemove", onTerminalMouseMove, true);
+    document.addEventListener("mouseup", onTerminalMouseUp, true);
 
     // Ctrl+C copy handler (same logic as clipboardKeyHandler in terminalClipboard.js)
     term.attachCustomKeyEventHandler(function(e) {
@@ -66,7 +102,28 @@
       window.parent.postMessage({ type: "ah-files", files: files }, "*");
     }
     function onParentMessage(event) {
-      if (event.source !== window.parent || !event.data || event.data.type !== "ah-insert" || typeof event.data.text !== "string") return;
+      if (event.source !== window.parent || !event.data) return;
+      if (event.data.type === "ah-release" && pointerDown) {
+        // Only when an app in the terminal (tmux) asked for mouse reports:
+        // otherwise the SGR bytes would be typed into the shell as text. For
+        // tracked drags, send just the ttyd-bound SGR release: a synthetic
+        // mouseup makes xterm send a second release at the clamped screen edge,
+        // which can leave tmux in copy mode instead of completing the copy.
+        var tracking = term.modes && term.modes.mouseTrackingMode && term.modes.mouseTrackingMode !== "none";
+        if (tracking && typeof event.data.sgr === "string" && /^\x1b\[<0;\d+;\d+m$/.test(event.data.sgr) && term._core && term._core._onData) {
+          term._core._onData.fire(event.data.sgr);
+        } else {
+          // With tracking off xterm owns selection locally, so finish that
+          // selection with a synthetic mouseup clamped inside its viewport.
+          var rect = term.element.getBoundingClientRect();
+          var cellHeight = rect.height / Math.max(1, term.rows);
+          var y = event.data.edge === "top" ? rect.top + cellHeight / 2 : event.data.edge === "bottom" ? rect.bottom - cellHeight / 2 : Math.max(rect.top + cellHeight / 2, Math.min(rect.bottom - cellHeight / 2, lastPointer.y));
+          document.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, cancelable: true, view: window, button: 0, buttons: 0, clientX: lastPointer.x, clientY: y }));
+        }
+        pointerDown = false;
+        return;
+      }
+      if (event.data.type !== "ah-insert" || typeof event.data.text !== "string") return;
       // xterm's paste API wraps the payload in bracketed-paste markers when
       // the running application enabled that mode, and sends plain input
       // otherwise. No newline is added; the caller supplies a trailing space.

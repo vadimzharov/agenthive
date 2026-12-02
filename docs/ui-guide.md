@@ -779,6 +779,10 @@ running; Status stays available.
   it to `/uploads`; the uploaded path is inserted at the prompt after the batch succeeds. The
   shared upload strip shows progress and errors. Clear files you no longer
   need with `rm -rf /uploads/*`.
+  Drag selections copy on release, including when the pointer is released
+  outside the terminal frame. Use **Copy pane history** in the TTY hint bar
+  to copy the tmux scrollback; histories above 8 MiB keep the newest text.
+  If clipboard access fails, the history is downloaded as a `.txt` file.
 - **Bash** is a shell in the agent container, started in `/workspace`. It
   runs as the agent's user (UID 1000), the same user the agent process
   runs as. It shows an identity banner at startup and uses Bash when

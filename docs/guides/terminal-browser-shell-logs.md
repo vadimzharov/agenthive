@@ -74,6 +74,17 @@ For direct browser access, use the signed-in AgentHive UI so the initial
 request can authenticate and mint the iframe token. Do not paste a raw
 tokenized URL into a shared browser or use `curl -v` on it.
 
+## Copy terminal history
+
+`GET /api/instances/{id}/terminal-history` returns the running agent's tmux
+pane history as `text/plain`. It requires owner access and is audited as a
+sensitive read; read-only API keys cannot call it. The response is capped at
+8 MiB. When older output is omitted, the response includes
+`X-AgentHive-Truncated: true`. A missing tmux session returns `409`.
+
+The TTY tab's **Copy pane history** action uses this route. If browser clipboard
+access is denied after the request, the UI downloads the captured text instead.
+
 ## Shell over WebSocket
 
 `GET /api/instances/{id}/shell` opens an interactive shell in the running
