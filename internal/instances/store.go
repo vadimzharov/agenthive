@@ -234,7 +234,7 @@ func (s *Store) SaveSpec(ctx context.Context, spec StoredSpec, requestID string)
 		return err
 	}
 	if _, err := s.crs().Patch(ctx, spec.ID, types.JSONPatchType, patch, metav1.PatchOptions{}); err != nil {
-		if apierrors.IsNotFound(err) || apierrors.IsInvalid(err) {
+		if apierrors.IsNotFound(err) || isPatchTestFailure(err) {
 			return ErrNotFound
 		}
 		return fmt.Errorf("writing store record for %q: %w", spec.Name, err)
@@ -297,6 +297,27 @@ func (s *Store) RequestUpdate(ctx context.Context, id string, requestID string) 
 	return s.patchMeta(ctx, cr, false, requestID)
 }
 
+// isPatchTestFailure reports whether err is the API server's answer to a
+// JSON Patch whose "test" operation failed (a stale resourceVersion or a
+// re-created object's uid). The server sends that as 422 Invalid with only
+// the generic message "the server rejected our request due to an error in
+// our request" and no details, so the error text never names the test.
+// Schema and CEL validation failures (e.g. "mode is immutable") are also
+// 422 Invalid, but they always carry details: the kind and the field
+// causes. Treating every Invalid as a lost race would turn those into a
+// misleading 404/409 (issue #508 review).
+func isPatchTestFailure(err error) bool {
+	if !apierrors.IsInvalid(err) {
+		return false
+	}
+	var status apierrors.APIStatus
+	if !errors.As(err, &status) {
+		return false
+	}
+	d := status.Status().Details
+	return d == nil || (d.Kind == "" && d.Name == "" && len(d.Causes) == 0)
+}
+
 // SetDeletionProtection changes only deletion-protection and editor stamps.
 // The resourceVersion test prevents a toggle from being lost to concurrent writes.
 func (s *Store) SetDeletionProtection(ctx context.Context, id string, enabled bool, actor string) error {
@@ -334,10 +355,9 @@ func (s *Store) SetDeletionProtection(ctx context.Context, id string, enabled bo
 		if apierrors.IsNotFound(err) {
 			return ErrNotFound
 		}
-		// This patch has fixed, valid paths and values. Kubernetes reports a
-		// failed resourceVersion test as Invalid with a generic message, so
-		// any Invalid response here is an optimistic concurrency failure.
-		if !apierrors.IsInvalid(err) {
+		// Only a failed resourceVersion test is retried; a validation
+		// error is returned as is (see isPatchTestFailure).
+		if !isPatchTestFailure(err) {
 			return err
 		}
 		if attempt == 4 {

@@ -15,7 +15,6 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/util/validation/field"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/actor"
@@ -170,9 +169,11 @@ func TestDeletionProtectionRetryExhaustionReturnsConflict(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.dyn.PrependReactor("patch", "agentinstances", func(ktesting.Action) (bool, runtime.Object, error) {
-		return true, nil, apierrors.NewInvalid(schema.GroupKind{Group: agentInstanceGVRForTest.Group, Kind: "AgentInstance"}, spec.ID, field.ErrorList{
-			field.Invalid(field.NewPath("metadata", "resourceVersion"), "stale", "the server rejected our request due to an error in our request"),
-		})
+		// The real API server's answer to a failed JSON Patch test op.
+		return true, nil, &apierrors.StatusError{ErrStatus: metav1.Status{
+			Status: metav1.StatusFailure, Code: 422, Reason: metav1.StatusReasonInvalid,
+			Message: "the server rejected our request due to an error in our request",
+		}}
 	})
 	ctx := actor.With(context.Background(), "local:alice")
 	ctx = withIdentity(ctx, Identity{Subject: "local:alice"}, "")

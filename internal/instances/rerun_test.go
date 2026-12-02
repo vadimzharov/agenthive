@@ -16,7 +16,6 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
-	"k8s.io/apimachinery/pkg/util/validation/field"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	clienttesting "k8s.io/client-go/testing"
 )
@@ -141,7 +140,7 @@ func TestSaveRerunResourceVersionMismatchIsConflict(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.store.dyn.(*dynamicfake.FakeDynamicClient).PrependReactor("patch", "agentinstances", func(clienttesting.Action) (bool, runtime.Object, error) {
-		return true, nil, apierrors.NewInvalid(schema.GroupKind{Group: agentInstanceGVR.Group, Kind: "AgentInstance"}, spec.ID, field.ErrorList{field.Invalid(field.NewPath("metadata", "resourceVersion"), "stale", "test failed")})
+		return true, nil, staleResourceVersionError(spec.ID)
 	})
 	if err := p.store.SaveRerun(context.Background(), spec.ID, crToSpec(cr), "test-req"); !errors.Is(err, ErrConflict) {
 		t.Fatalf("expected ErrConflict for the stale resource version, got %v", err)
