@@ -15,8 +15,8 @@ header. See [base URL and authentication](conventions.md#base-url-and-authentica
 
 ## Uploading files in TTY and Bash
 
-In the instance page's **TTY** or **Bash** tab, drop files onto the terminal
-or paste an image from the clipboard. AgentHive uploads each file into
+In a persistent instance's **TTY** or **Bash** tab, drop files onto the
+terminal or paste an image from the clipboard. AgentHive uploads each file into
 `/uploads` on the instance's persistent Data volume, then inserts its path at
 the terminal prompt. Batches are limited to 10 files, 50 MiB per file. Clear
 uploads you no longer need with `rm -rf /uploads/*`.

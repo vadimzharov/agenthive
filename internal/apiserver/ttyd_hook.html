@@ -32,28 +32,28 @@
     function hasFiles(event) {
       return event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files.length > 0;
     }
-    document.addEventListener("dragenter", function(event) {
+    function onDragEnter(event) {
       if (!Array.from(event.dataTransfer && event.dataTransfer.types || []).includes("Files")) return;
       event.preventDefault();
       dragDepth += 1;
       postDrag(true, event.dataTransfer.items ? event.dataTransfer.items.length : 0);
-    });
-    document.addEventListener("dragover", function(event) {
+    }
+    function onDragOver(event) {
       if (Array.from(event.dataTransfer && event.dataTransfer.types || []).includes("Files")) event.preventDefault();
-    });
-    document.addEventListener("dragleave", function(event) {
+    }
+    function onDragLeave(event) {
       if (!event.dataTransfer || !Array.from(event.dataTransfer.types || []).includes("Files")) return;
       dragDepth = Math.max(0, dragDepth - 1);
       if (dragDepth === 0) postDrag(false, 0);
-    });
-    document.addEventListener("drop", function(event) {
+    }
+    function onDrop(event) {
       if (!hasFiles(event)) return;
       event.preventDefault();
       dragDepth = 0;
       postDrag(false, 0);
       window.parent.postMessage({ type: "ah-files", files: Array.from(event.dataTransfer.files) }, "*");
-    });
-    document.addEventListener("paste", function(event) {
+    }
+    function onPaste(event) {
       var files = Array.from(event.clipboardData && event.clipboardData.files || []).filter(function(file) {
         return file instanceof File;
       });
@@ -64,15 +64,21 @@
         return new File([file], "pasted-image.png", { type: file.type || "image/png", lastModified: file.lastModified });
       });
       window.parent.postMessage({ type: "ah-files", files: files }, "*");
-    }, true);
-
-    window.addEventListener("message", function(event) {
+    }
+    function onParentMessage(event) {
       if (event.source !== window.parent || !event.data || event.data.type !== "ah-insert" || typeof event.data.text !== "string") return;
       // xterm's paste API wraps the payload in bracketed-paste markers when
       // the running application enabled that mode, and sends plain input
       // otherwise. No newline is added; the caller supplies a trailing space.
       term.paste(event.data.text);
-    });
+    }
+    document.addEventListener("dragenter", onDragEnter);
+    document.addEventListener("dragover", onDragOver);
+    document.addEventListener("dragleave", onDragLeave);
+    document.addEventListener("drop", onDrop);
+    document.addEventListener("paste", onPaste, true);
+
+    window.addEventListener("message", onParentMessage);
 
     // OSC 52 clipboard writes (same as registerOsc52 in terminalClipboard.js)
     if (term.parser && term.parser.registerOscHandler) {
