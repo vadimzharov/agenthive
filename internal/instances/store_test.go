@@ -14,6 +14,8 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/util/validation/field"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	"k8s.io/client-go/kubernetes/fake"
 	ktesting "k8s.io/client-go/testing"
@@ -356,6 +358,96 @@ func TestSetDeletionProtectionRejectsDeletingRecord(t *testing.T) {
 	if err := store.SetDeletionProtection(ctx, spec.ID, true, "local:alice"); !errors.Is(err, ErrDeleting) {
 		t.Fatalf("SetDeletionProtection error = %v", err)
 	}
+}
+
+func TestSetDeletionProtectionRetriesResourceVersionMismatch(t *testing.T) {
+	store, _ := newCRTestStore()
+	ctx := context.Background()
+	spec := StoredSpec{Name: "retry-protection", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: AgentClaude}
+	if err := store.Reserve(ctx, spec, "request-1"); err != nil {
+		t.Fatal(err)
+	}
+	dyn := store.dyn.(*dynamicfake.FakeDynamicClient)
+	patches := 0
+	dyn.PrependReactor("patch", "agentinstances", func(ktesting.Action) (bool, runtime.Object, error) {
+		patches++
+		if patches == 1 {
+			return true, nil, staleResourceVersionError(spec.ID)
+		}
+		return false, nil, nil
+	})
+	if err := store.SetDeletionProtection(ctx, spec.ID, true, "local:alice"); err != nil {
+		t.Fatalf("SetDeletionProtection: %v", err)
+	}
+	cr, err := store.GetCR(ctx, spec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if patches != 2 || cr.Annotations[deletionProtectionAnnotation] != "true" {
+		t.Fatalf("patches=%d protection=%q; want 2 patches and true", patches, cr.Annotations[deletionProtectionAnnotation])
+	}
+}
+
+func TestSetDeletionProtectionExhaustedRetriesReturnsConflict(t *testing.T) {
+	store, _ := newCRTestStore()
+	ctx := context.Background()
+	spec := StoredSpec{Name: "retry-protection", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: AgentClaude}
+	if err := store.Reserve(ctx, spec, "request-1"); err != nil {
+		t.Fatal(err)
+	}
+	patches := 0
+	store.dyn.(*dynamicfake.FakeDynamicClient).PrependReactor("patch", "agentinstances", func(ktesting.Action) (bool, runtime.Object, error) {
+		patches++
+		return true, nil, staleResourceVersionError(spec.ID)
+	})
+	if err := store.SetDeletionProtection(ctx, spec.ID, true, "local:alice"); !errors.Is(err, ErrConflict) {
+		t.Fatalf("SetDeletionProtection error = %v, want ErrConflict", err)
+	}
+	if patches != 5 {
+		t.Fatalf("patches = %d, want 5", patches)
+	}
+}
+
+func TestSetDeletionProtectionDetectsDeletionBetweenRetries(t *testing.T) {
+	store, _ := newCRTestStore()
+	ctx := context.Background()
+	spec := StoredSpec{Name: "retry-protection", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: AgentClaude}
+	if err := store.Reserve(ctx, spec, "request-1"); err != nil {
+		t.Fatal(err)
+	}
+	patches := 0
+	store.dyn.(*dynamicfake.FakeDynamicClient).PrependReactor("patch", "agentinstances", func(ktesting.Action) (bool, runtime.Object, error) {
+		patches++
+		if patches == 1 {
+			cr, err := store.GetCR(ctx, spec.ID)
+			if err != nil {
+				return true, nil, err
+			}
+			stamp := metav1.Now()
+			cr.DeletionTimestamp = &stamp
+			u, err := toUnstructured(cr)
+			if err != nil {
+				return true, nil, err
+			}
+			if _, err = store.crs().Update(ctx, u, metav1.UpdateOptions{}); err != nil {
+				return true, nil, err
+			}
+			return true, nil, staleResourceVersionError(spec.ID)
+		}
+		return false, nil, nil
+	})
+	if err := store.SetDeletionProtection(ctx, spec.ID, true, "local:alice"); !errors.Is(err, ErrDeleting) {
+		t.Fatalf("SetDeletionProtection error = %v, want ErrDeleting", err)
+	}
+	if patches != 1 {
+		t.Fatalf("patches = %d, want 1", patches)
+	}
+}
+
+func staleResourceVersionError(id string) error {
+	return apierrors.NewInvalid(schema.GroupKind{Group: agentInstanceGVR.Group, Kind: "AgentInstance"}, id, field.ErrorList{
+		field.Invalid(field.NewPath("metadata", "resourceVersion"), "stale", "the server rejected our request due to an error in our request"),
+	})
 }
 
 func TestRequestDeleteUsesResourceVersionPrecondition(t *testing.T) {
