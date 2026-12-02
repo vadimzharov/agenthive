@@ -369,7 +369,7 @@ browserHeadless:
   enabled: false
   image:
     repository: ghcr.io/vadimzharov/agenthive-browser-headless
-    tag: "v0.1.0"
+    tag: "v0.1.1"
   resources:
     requests:
       cpu: 200m
