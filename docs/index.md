@@ -20,6 +20,6 @@ serving it.
 
 ## API reference
 
-See the [REST API reference](api.md) for endpoints, request formats, and
+See the [REST API reference](api/reference/) for endpoints, request formats, and
 examples. API guide pages and the generated OpenAPI viewer will live below the
 API reference tree as they are added.
