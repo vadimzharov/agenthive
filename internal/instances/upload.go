@@ -1,0 +1,59 @@
+package instances
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"path"
+	"regexp"
+	"strings"
+	"time"
+)
+
+// UploadFile writes a streamed upload into the instance's persistent Data volume.
+func (p *Provisioner) UploadFile(ctx context.Context, target ShellTarget, fileName string, r io.Reader) (string, error) {
+	name, err := generatedUploadName(fileName, time.Now().UTC())
+	if err != nil {
+		return "", err
+	}
+	script := `set -eu
+test -d /uploads || { echo 'UPLOADS_DIR_MISSING' >&2; exit 42; }
+tmp="/uploads/.$1.partial"
+cat > "$tmp" && mv "$tmp" "/uploads/$1" || { rm -f "$tmp"; exit 1; }`
+	if err := p.execNonInteractive(ctx, target, []string{"/bin/sh", "-c", script, "sh", name}, r, io.Discard); err != nil {
+		return "", err
+	}
+	return "/uploads/" + name, nil
+}
+
+var uploadInvalid = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
+var uploadUnderscores = regexp.MustCompile(`_+`)
+
+// SanitizeUploadName makes a client filename safe to use as one path component.
+func SanitizeUploadName(input string) string {
+	base := path.Base(strings.ReplaceAll(input, "\\", "/"))
+	base = uploadInvalid.ReplaceAllString(base, "_")
+	base = uploadUnderscores.ReplaceAllString(base, "_")
+	base = strings.TrimLeft(base, ".")
+	if base == "" || base == "." || base == ".." {
+		base = "file"
+	}
+	if len(base) > 80 {
+		ext := path.Ext(base)
+		if len(ext) >= 80 {
+			ext = ""
+		}
+		base = base[:80-len(ext)] + ext
+	}
+	return base
+}
+
+func generatedUploadName(input string, now time.Time) (string, error) {
+	b := make([]byte, 2)
+	if _, err := rand.Read(b); err != nil {
+		return "", fmt.Errorf("generate upload name: %w", err)
+	}
+	return now.UTC().Format("20060102-150405") + "-" + hex.EncodeToString(b) + "-" + SanitizeUploadName(input), nil
+}
