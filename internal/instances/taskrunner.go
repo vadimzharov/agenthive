@@ -74,11 +74,11 @@ func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\"'
 func taskCLI(agent AgentType) ([]string, error) {
 	switch agent {
 	case AgentOpenCode:
-		return []string{"opencode", "run", `"$AGENTHIVE_INSTRUCTIONS"`, "--auto"}, nil
+		return []string{"opencode", "run", "--auto", "--", `"$AGENTHIVE_INSTRUCTIONS"`}, nil
 	case AgentClaude:
-		return []string{"claude", "-p", `"$AGENTHIVE_INSTRUCTIONS"`, "--dangerously-skip-permissions"}, nil
+		return []string{"claude", "-p", "--dangerously-skip-permissions", "--", `"$AGENTHIVE_INSTRUCTIONS"`}, nil
 	case AgentCodex:
-		return []string{"codex", "exec", `"$AGENTHIVE_INSTRUCTIONS"`, "--dangerously-bypass-approvals-and-sandbox"}, nil
+		return []string{"codex", "exec", "--dangerously-bypass-approvals-and-sandbox", "--", `"$AGENTHIVE_INSTRUCTIONS"`}, nil
 	default:
 		return nil, fmt.Errorf("unsupported agent type")
 	}
@@ -111,6 +111,7 @@ func taskRunnerScript(agent AgentType, id, workdir string, req TaskRequest) (str
 		b.WriteString(strings.Join(parts, " ") + " || { echo 'repository clone failed'; finish 125; }\n")
 	}
 	b.WriteString("AGENTHIVE_INSTRUCTIONS=$(cat \"$TASK_DIR/instructions\")\nexport AGENTHIVE_INSTRUCTIONS\n")
+	b.WriteString("if [ ! -s \"$TASK_DIR/instructions\" ]; then echo 'task setup: instructions file is empty'; finish 125; fi\n")
 	b.WriteString("timeout -k 10s " + fmt.Sprintf("%ds", req.TimeoutSeconds) + " " + strings.Join(cli, " ") + "\n")
 	b.WriteString("rc=$?\nfinish \"$rc\"\n")
 	return b.String(), nil
@@ -320,14 +321,14 @@ func (p *Provisioner) runTask(ctx context.Context, target ShellTarget, agent Age
 	if _, err = p.taskExec().Run(ctx, target, []string{"sh", "-c", "mkdir -p -- \"$1\"", "sh", private}, nil); err != nil {
 		return TaskRecord{}, err
 	}
-	if _, err = p.taskExec().Run(ctx, target, []string{"sh", "-c", "chmod 700 \"$1\" && umask 077 && cat > \"$1/instructions\"", "sh", private}, strings.NewReader(req.Request.Instructions)); err != nil {
+	if err = p.writeTaskFile(ctx, target, private, "instructions", []byte(req.Request.Instructions)); err != nil {
 		return TaskRecord{}, err
 	}
 	script, err := taskRunnerScript(agent, req.ID, resolved, req.Request)
 	if err != nil {
 		return TaskRecord{}, err
 	}
-	if _, err = p.taskExec().Run(ctx, target, []string{"sh", "-c", "cat > \"$1/runner.sh\" && chmod 700 \"$1/runner.sh\"", "sh", private}, strings.NewReader(script)); err != nil {
+	if err = p.writeTaskFile(ctx, target, private, "runner.sh", []byte(script)); err != nil {
 		return TaskRecord{}, err
 	}
 	launch := "cd \"$1\" || exit; nohup setsid sh \"$1/runner.sh\" > out.log 2>&1 </dev/null & pid=$!; printf '%s\\n' \"$pid\" > \"$1/pid\"; printf '%s\\n' \"$pid\""
@@ -336,6 +337,30 @@ func (p *Provisioner) runTask(ctx context.Context, target ShellTarget, agent Age
 	}
 	now := time.Now().UTC()
 	return TaskRecord{ID: req.ID, Status: "Running", CreatedAt: &req.CreatedAt, StartedAt: &now, RequestedBy: req.RequestedBy, Preview: truncate(strings.TrimSpace(req.Request.Instructions), 2048), Workdir: resolved, TimeoutSeconds: req.Request.TimeoutSeconds, PodUID: podUID}, nil
+}
+
+func (p *Provisioner) writeTaskFile(ctx context.Context, target ShellTarget, dir, name string, contents []byte) error {
+	// The private task directory is chmod 700 before every write: it holds
+	// the prompt, which may be sensitive (this was done by the old inline
+	// write and must not be lost).
+	command := []string{"sh", "-c", "chmod 700 \"$1\" && umask 077 && cat > \"$1/\"\"$2\"; got=$(wc -c < \"$1/\"\"$2\" | tr -d ' '); printf '%s' \"$got\"", "sh", dir, name}
+	for attempt := 0; attempt < 2; attempt++ {
+		gotText, err := p.taskExec().Run(ctx, target, command, strings.NewReader(string(contents)))
+		if err != nil {
+			return err
+		}
+		got, parseErr := strconv.Atoi(strings.TrimSpace(gotText))
+		if parseErr == nil && got == len(contents) {
+			if name == "runner.sh" {
+				_, err = p.taskExec().Run(ctx, target, []string{"chmod", "700", path.Join(dir, name)}, nil)
+			}
+			return err
+		}
+		if attempt == 1 {
+			return fmt.Errorf("task setup: %s transfer incomplete (got %s of %d bytes)", name, strings.TrimSpace(gotText), len(contents))
+		}
+	}
+	return nil
 }
 
 // taskTransitionRequeue is how soon the controller looks at an agent's
