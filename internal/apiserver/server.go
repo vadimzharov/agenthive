@@ -278,6 +278,7 @@ func (s *Server) routes() {
 	// below it (ttyd's token/ws/etc. requests) -- see terminal.go's doc
 	// comment for why no path rewriting happens on ttyd's own side.
 	s.routeSensitive("GET /api/instances/{id}/terminal/", owner, s.handleInstanceTerminal)
+	s.routeSensitive("GET /api/instances/{id}/terminal-history", owner, s.handleTerminalHistory)
 	// Same subtree convention as the terminal route above, for the
 	// browser sidecar's web UI (noVNC + assets + its websockify
 	// websocket, all path-relative) -- see browser.go for the webauth

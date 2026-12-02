@@ -36,23 +36,24 @@ function execCommandCopy(win, text) {
   ta.style.opacity = "0";
   doc.body.appendChild(ta);
   ta.select();
+  let copied = false;
   try {
-    doc.execCommand("copy");
+    copied = doc.execCommand("copy");
   } catch {
     // Nothing more we can do without a clipboard API.
   }
   ta.remove();
   prev?.focus?.();
+  return copied;
 }
 
 export function writeClipboard(win, text) {
-  if (!text) return;
+  if (!text) return Promise.resolve(false);
   const clip = win.navigator.clipboard;
   if (clip?.writeText) {
-    clip.writeText(text).catch(() => execCommandCopy(win, text));
-  } else {
-    execCommandCopy(win, text);
+    return Promise.resolve().then(() => clip.writeText(text)).then(() => true, () => execCommandCopy(win, text));
   }
+  return Promise.resolve(execCommandCopy(win, text));
 }
 
 // Returns the function to pass to term.attachCustomKeyEventHandler.

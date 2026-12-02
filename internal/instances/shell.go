@@ -150,6 +150,17 @@ func (p *Provisioner) execInResolvedTarget(ctx context.Context, target ShellTarg
 	})
 }
 
+// ExecCommandAgentByID runs a non-interactive command as the agent user.
+func (p *Provisioner) ExecCommandAgentByID(ctx context.Context, target ShellTarget, command []string, stdout io.Writer) error {
+	req := p.k8s.CoreV1().RESTClient().Post().Resource("pods").Namespace(target.Namespace).Name(target.PodName).SubResource("exec").
+		VersionedParams(&corev1.PodExecOptions{Container: target.ContainerName, Command: command, Stdout: true, Stderr: true}, scheme.ParameterCodec)
+	executor, err := remotecommand.NewSPDYExecutor(p.restConfig, "POST", req.URL())
+	if err != nil {
+		return fmt.Errorf("creating exec stream: %w", err)
+	}
+	return executor.StreamWithContext(ctx, remotecommand.StreamOptions{Stdout: stdout, Stderr: stdout, Tty: false})
+}
+
 // execInTarget resolves the shell target for name and runs command in
 // the pod's container, bridging stdin/stdout/resize.  Used by both Exec
 // (root shell) and ExecAgent (agent-uid shell).

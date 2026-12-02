@@ -4,6 +4,25 @@
     if (!window.term) return;
     clearInterval(checkTerm);
     var term = window.term;
+    var pointerDown = false;
+    var lastPointer = { x: 0, y: 0 };
+    function onTerminalMouseDown(event) {
+      if (event.button !== 0) return;
+      pointerDown = true;
+      lastPointer = { x: event.clientX, y: event.clientY };
+      window.parent.postMessage({ type: "ah-pointer", phase: "down" }, "*");
+    }
+    function onTerminalMouseMove(event) {
+      if (pointerDown) lastPointer = { x: event.clientX, y: event.clientY };
+    }
+    function onTerminalMouseUp() {
+      if (!pointerDown) return;
+      pointerDown = false;
+      window.parent.postMessage({ type: "ah-pointer", phase: "up" }, "*");
+    }
+    document.addEventListener("mousedown", onTerminalMouseDown, true);
+    document.addEventListener("mousemove", onTerminalMouseMove, true);
+    document.addEventListener("mouseup", onTerminalMouseUp, true);
 
     // Ctrl+C copy handler (same logic as clipboardKeyHandler in terminalClipboard.js)
     term.attachCustomKeyEventHandler(function(e) {
@@ -66,7 +85,17 @@
       window.parent.postMessage({ type: "ah-files", files: files }, "*");
     }
     function onParentMessage(event) {
-      if (event.source !== window.parent || !event.data || event.data.type !== "ah-insert" || typeof event.data.text !== "string") return;
+      if (event.source !== window.parent || !event.data) return;
+      if (event.data.type === "ah-release" && pointerDown) {
+        var rect = term.element.getBoundingClientRect();
+        var cellHeight = rect.height / Math.max(1, term.rows);
+        var y = event.data.edge === "top" ? rect.top + cellHeight / 2 : rect.bottom - cellHeight / 2;
+        var target = document;
+        target.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, cancelable: true, view: window, button: 0, buttons: 0, clientX: lastPointer.x, clientY: y }));
+        pointerDown = false;
+        return;
+      }
+      if (event.data.type !== "ah-insert" || typeof event.data.text !== "string") return;
       // xterm's paste API wraps the payload in bracketed-paste markers when
       // the running application enabled that mode, and sends plain input
       // otherwise. No newline is added; the caller supplies a trailing space.

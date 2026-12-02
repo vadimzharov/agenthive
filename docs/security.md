@@ -755,7 +755,7 @@ endpoints return 404.
 
 ## Audit log
 
-Every mutating API call, every sensitive read (terminal, shell, browser,
+Every mutating API call, every sensitive read (terminal, terminal history, shell, browser,
 password, logs, saved-config edit session and shell), every login attempt,
 and every `401`/`403` produces one JSON line on stdout:
 
@@ -771,7 +771,7 @@ and every `401`/`403` produces one JSON line on stdout:
   so those accesses are easy to filter (the key is absent otherwise).
 - **`action`** is the route pattern (e.g. `PUT /api/instances/{id}`), not
   the raw URL, so it never carries IDs in the path.
-- **`sensitive: true`** on terminal, shell, browser, password, logs, and
+- **`sensitive: true`** on terminal, terminal-history, shell, browser, password, logs, and
   edit-session shell routes.
 - **Never recorded:** request or response bodies, secret values, passwords,
   tokens, cookies. For settings, the names of the fields that changed, not
