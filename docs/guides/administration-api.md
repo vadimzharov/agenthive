@@ -1,7 +1,7 @@
 # Administration API
 
 This guide explains the purpose and scope of fleet administration settings. The
-[API reference](../api/reference/) remains authoritative for exact fields,
+[API reference](../api/index.md) remains authoritative for exact fields,
 request bodies, response schemas, status codes, and access requirements.
 
 ## Instance defaults

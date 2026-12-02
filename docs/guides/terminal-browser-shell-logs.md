@@ -1,7 +1,7 @@
 # Terminal, browser, shell and logs
 
 This guide covers the interactive surfaces on an instance. The REST API
-reference has the full [route behavior and response details](../api/reference/).
+reference has the full [route behavior and response details](../api/index.md).
 
 ## Before you connect
 

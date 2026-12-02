@@ -11,7 +11,7 @@ key creation. The [Conventions guide](conventions.md) covers JSON-only
 requests, error shapes, and safe client behavior. The [Working with
 agents guide](working-with-agents.md) covers instance lifecycle operations.
 The [Tasks guide](tasks.md) covers the two task workflows and output
-retrieval. The [REST API reference](../api/reference/) documents every field and
+retrieval. The [REST API reference](../api/index.md) documents every field and
 status code.
 
 ## Prerequisites
@@ -24,7 +24,7 @@ status code.
   delete resources.
 - A saved config owned by the same caller. Saved configs are created by
   running `POST /api/instances/{id}/save-config` on a running instance
-  ([save config](../api/reference/)), or through the
+  ([save config](../api/index.md)), or through the
   admin UI. List available saved configs with `GET /api/saved-configs`; each
   item has top-level `id`, `name`, `owner`, and `agentType` fields. The script
   requires exactly one config matching the selected name and OpenCode type.
@@ -498,8 +498,8 @@ printf 'Done.\n'
   only the resource confirmed to have been created by this invocation.
 - Task output is capped at 64 KiB by the server. Longer output is
   truncated to the last 64 KiB.
-- `GET /api/openapi.json` serves the current OpenAPI document. Use the [interactive API reference](../api/reference/) for route documentation.
+- `GET /api/openapi.json` serves the current OpenAPI document. Use the [interactive API reference](../api/index.md) for route documentation.
 
-For field-level details, see [create request fields](../api/reference/)
-and [persistent-agent tasks](../api/reference/) in the REST API
+For field-level details, see [create request fields](../api/index.md)
+and [persistent-agent tasks](../api/index.md) in the REST API
 reference.

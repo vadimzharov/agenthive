@@ -126,7 +126,7 @@ resistance; don't do that against a shared cluster.
 (hand-authored components over Radix UI primitives, under
 `web/src/components/ui/` -- not the shadcn CLI, which needs an interactive
 init flow this repo doesn't use). It calls the plain JSON `/api/*` endpoints
-(see [api/reference/](api/reference/)), plus one WebSocket endpoint (`/api/instances/{name}/shell`, see
+(see [api/reference/](api/index.md)), plus one WebSocket endpoint (`/api/instances/{name}/shell`, see
 [Raw container shell](architecture.md#raw-container-shell)) rendered with `@xterm/xterm` +
 `@xterm/addon-fit` -- the only two frontend dependencies here that aren't
 either React/Vite/Tailwind plumbing or a Radix primitive. `Dockerfile`
