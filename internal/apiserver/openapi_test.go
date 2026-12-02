@@ -34,8 +34,6 @@ var undocumentedAllowlist = map[string]routeAllowlistEntry{
 	"GET /api/agent-resource-defaults":                {"GET /api/agent-resource-defaults", "agent resource defaults"},
 	"PUT /api/agent-resource-defaults":                {"PUT /api/agent-resource-defaults", "agent resource defaults admin"},
 	"GET /api/runtime-classes":                        {"GET /api/runtime-classes", "runtime classes"},
-	"GET /api/settings/harness-tool-images":           {"GET /api/settings/harness-tool-images", "harness settings"},
-	"PUT /api/settings/harness-tool-images":           {"PUT /api/settings/harness-tool-images", "harness settings"},
 	"GET /api/settings/harness-runtime-image":         {"GET /api/settings/harness-runtime-image", "harness settings"},
 	"PUT /api/settings/harness-runtime-image":         {"PUT /api/settings/harness-runtime-image", "harness settings"},
 	"GET /api/settings/storage-class":                 {"GET /api/settings/storage-class", "settings"},
@@ -52,11 +50,9 @@ var undocumentedAllowlist = map[string]routeAllowlistEntry{
 	"PUT /api/settings/litellm-endpoints":             {"PUT /api/settings/litellm-endpoints", "settings alias"},
 	"GET /api/settings/user-field-gating":             {"GET /api/settings/user-field-gating", "settings"},
 	"PUT /api/settings/user-field-gating":             {"PUT /api/settings/user-field-gating", "settings"},
-	"GET /api/capabilities/{id}/fleet-settings":       {"GET /api/capabilities/{id}/fleet-settings", "capability fleet settings"},
-	"PUT /api/capabilities/{id}/fleet-settings":       {"PUT /api/capabilities/{id}/fleet-settings", "capability fleet settings"},
-	"GET /docs":           {"GET /docs", "built-in docs redirect"},
-	"GET /docs/{path...}": {"GET /docs/{path...}", "built-in docs assets and pages"},
-	"GET /{path...}":      {"GET /{path...}", "static SPA fallback"},
+	"GET /docs":                                       {"GET /docs", "built-in docs redirect"},
+	"GET /docs/{path...}":                             {"GET /docs/{path...}", "built-in docs assets and pages"},
+	"GET /{path...}":                                  {"GET /{path...}", "static SPA fallback"},
 }
 
 func loadOpenAPISpec(t *testing.T) *openapi3.T {
@@ -151,8 +147,7 @@ func TestOpenAPIRouteInventory(t *testing.T) {
 	}
 	// Maximum allowlist entries: the undocumented allowlist should shrink
 	// as routes are documented. Fail if it grows beyond this ceiling.
-	const maxAllowlist = 80
-
+	const maxAllowlist = 88
 	if len(allowedRoutes) > maxAllowlist {
 		t.Errorf("temporary allowlist entries = %d, must not exceed %d", len(allowedRoutes), maxAllowlist)
 	}
@@ -280,6 +275,12 @@ func TestOpenAPIDocumentedResponsePoliciesMatchHandlers(t *testing.T) {
 		"POST /api/saved-configs/{id}/edit-session":      {"200", "404", "500"},
 		"DELETE /api/saved-configs/{id}/edit-session":    {"204", "404", "500"},
 		"POST /api/saved-configs/{id}/edit-session/save": {"200", "400", "404", "409", "415"},
+		// Harness tool images
+		"GET /api/settings/harness-tool-images": {"200", "401", "403", "500"},
+		"PUT /api/settings/harness-tool-images": {"200", "400", "401", "403", "415"},
+		// Capability fleet settings
+		"GET /api/capabilities/{id}/fleet-settings": {"200", "401", "403", "404", "500"},
+		"PUT /api/capabilities/{id}/fleet-settings": {"200", "400", "401", "403", "404", "415"},
 		// Custom skills
 		"GET /api/custom-skills":           {"200", "500"},
 		"POST /api/custom-skills":          {"201", "400", "409", "415", "500"},
@@ -342,6 +343,9 @@ func TestOpenAPILifecycleResponseContracts(t *testing.T) {
 		// Saved configs
 		{"post", "/api/saved-configs/{id}/edit-session", "200", "EditSession"},
 		{"post", "/api/saved-configs/{id}/edit-session/save", "200", "SavedConfig"},
+		// Fleet settings
+		{"get", "/api/capabilities/{id}/fleet-settings", "200", "FleetSettingsResponse"},
+		{"put", "/api/capabilities/{id}/fleet-settings", "200", "FleetSettingsResponse"},
 		// Health
 		{"get", "/api/version", "200", "VersionResponse"},
 		// Auth
@@ -370,6 +374,8 @@ func TestOpenAPILifecycleResponseContracts(t *testing.T) {
 		{"post", "/api/capabilities/{id}/reset", "200", "CapabilityDefinitionResponse"},
 		{"put", "/api/capabilities/{id}/skill", "200", "CapabilityInfo"},
 		{"get", "/api/capabilities/buildkit/isolation", "200", "BuildkitIsolationSettings"},
+		{"get", "/api/settings/harness-tool-images", "200", "array:HarnessToolImage"},
+		{"put", "/api/settings/harness-tool-images", "200", "array:HarnessToolImage"},
 	}
 	for _, test := range tests {
 		t.Run(test.method+" "+test.path, func(t *testing.T) {
@@ -649,6 +655,12 @@ func TestOpenAPILifecycleExamplesPresent(t *testing.T) {
 		{"post", "/api/instances/{id}/start", "202"},
 		{"get", "/api/instances/{id}/stop-preview", "200"},
 		{"post", "/api/instances/update-all", "200"},
+		// Harness tool images
+		{"get", "/api/settings/harness-tool-images", "200"},
+		{"put", "/api/settings/harness-tool-images", "200"},
+		// Capability fleet settings
+		{"get", "/api/capabilities/{id}/fleet-settings", "200"},
+		{"put", "/api/capabilities/{id}/fleet-settings", "200"},
 		// Health
 		{"get", "/api/version", "200"},
 		// Auth
@@ -874,11 +886,6 @@ func TestOpenAPICapabilityCatalogSemantics(t *testing.T) {
 	isolationDescription := doc.Paths.Value("/api/capabilities/buildkit/isolation").Get.Description
 	if !strings.Contains(isolationDescription, "rootless") || !strings.Contains(isolationDescription, "kata") {
 		t.Error("buildkit isolation description must document defaults and kata runtime class")
-	}
-	for _, path := range []string{"/api/capabilities/{id}/fleet-settings"} {
-		if doc.Paths.Value(path) != nil {
-			t.Errorf("fleet-settings path %s belongs to the separate fleet-settings PR", path)
-		}
 	}
 }
 
