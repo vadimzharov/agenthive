@@ -4713,6 +4713,9 @@ components:
         hiveLabel: {type: string}
         summary: {type: string}
         description: {type: string}
+        docs:
+          type: string
+          description: Same-origin link into the built-in documentation site (built-in capabilities only).
         requires:
           $ref: "#/components/schemas/CapabilityRequires"
         compatibility:

@@ -45,6 +45,8 @@ nav:
           - Scripting example: guides/scripting-example.md
           - Terminal, browser, shell and logs: guides/terminal-browser-shell-logs.md
           - Administration API: guides/administration-api.md
+markdown_extensions:
+  - attr_list
 theme:
   name: material
   font: false

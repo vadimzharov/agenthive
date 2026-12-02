@@ -591,7 +591,7 @@ summarizes the security posture of each container.
   filesystem. Its ClusterRole grants cluster-wide access to specific
   resource types (see below).
 
-## Namespaces and Pod Security Admission
+## Namespaces and Pod Security Admission {#namespaces-and-pod-security-admission}
 
 Each instance can span several namespaces:
 

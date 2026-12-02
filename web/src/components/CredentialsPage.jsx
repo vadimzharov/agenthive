@@ -9,6 +9,7 @@ import { Checkbox } from "./ui/checkbox";
 import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from "./ui/dialog";
 import { ConfirmDialog } from "./ui/confirm-dialog";
 import { api } from "../lib/api";
+import { DOCS } from "../lib/docsLinks";
 import { effectiveOwner, ownerLabel } from "../lib/owner";
 import { insertPastedRows, parseEnvPaste, serializeEnvRows, validateEnvRows } from "../lib/credentialEnv";
 
@@ -158,7 +159,8 @@ export function CredentialsPage({ user, authMode }) {
           <p className="text-sm text-muted-foreground mt-0.5">
             Saved once, attached to any number of instances from the instance form's SSH/env fields.
             Values are never shown again after creation -- only the name and (for env bundles) which keys
-            it sets.
+            it sets.{" "}
+            <a href={DOCS.uiGuideCredentials} target="_blank" rel="noopener" className="text-accent hover:underline text-xs">Learn more</a>
           </p>
         </div>
         <div className="flex gap-2 shrink-0">

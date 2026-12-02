@@ -47,11 +47,18 @@ def main():
                         help="Path to mkdocs.yml")
     parser.add_argument("--negative", action="store_true",
                         help="Run negative tests that mutate build output")
+    parser.add_argument("--check-ui-links", action="store_true",
+                        help="Validate /docs/… links in web/src and internal/instances")
+    parser.add_argument("--repo-root", default=None,
+                        help="Repository root (for --check-ui-links; defaults to dirname of --config)")
     args = parser.parse_args()
 
     site_dir = os.path.abspath(args.site_dir)
     config_path = os.path.abspath(args.config)
 
+    if args.check_ui_links:
+        repo_root = args.repo_root or os.path.dirname(os.path.abspath(config_path))
+        return run_ui_link_check(site_dir, repo_root)
     if args.negative:
         return run_negative_tests(site_dir, config_path)
 
@@ -147,6 +154,20 @@ def main():
             print(f"  {err}", file=sys.stderr)
         raise SystemExit(
             f"{len(link_errors)} unresolved relative link(s) in Markdown copies"
+        )
+
+    # ---- Check 3b: no {#id} attribute in Markdown copies ----
+    heading_attr_re = re.compile(r"\s+\{#[^}]+\}\s*$", re.MULTILINE)
+    attr_found = []
+    for md_file in sorted(md_files):
+        full = os.path.join(site_dir, md_file)
+        with open(full, encoding="utf-8") as f:
+            content = f.read()
+        if heading_attr_re.search(content):
+            attr_found.append(md_file)
+    if attr_found:
+        raise SystemExit(
+            f"Markdown copies must not contain {{#id}} heading attributes: {', '.join(attr_found[:5])}"
         )
 
     # ---- Check 4: llms.txt references every nav page ----
@@ -374,6 +395,7 @@ def run_negative_tests(site_dir, config_path):
         ("broken-fragment-link", _break_fragment_link),
         ("missing-product-summary", _remove_product_summary),
         ("multiline-description", _break_entry_multiline),
+        ("heading-attr-in-copy", _inject_heading_attr_in_copy),
     ]
 
     passed = 0
@@ -626,6 +648,105 @@ def _break_entry_multiline(site_dir, config_path):
         raise RuntimeError("Could not find a one-line entry to split")
     with open(llms_path, "w", encoding="utf-8") as f:
         f.write(new_content)
+
+
+def _inject_heading_attr_in_copy(site_dir, config_path):
+    """Inject a {#id} attribute into a .md copy so the validator must reject it."""
+    for root, _, files in os.walk(site_dir):
+        for fname in files:
+            if fname.endswith(".md") and fname != "llms.txt":
+                full = os.path.join(root, fname)
+                with open(full, encoding="utf-8") as f:
+                    content = f.read()
+                # Inject a heading with trailing {#id} attribute (at end of heading line).
+                content = re.sub(
+                    r"^(#+\s+.+)$",
+                    r"\1 {#injected-id}",
+                    content,
+                    count=1,
+                    flags=re.MULTILINE,
+                )
+                if "{#injected-id}" in content:
+                    with open(full, "w", encoding="utf-8") as f:
+                        f.write(content)
+                    return
+    raise RuntimeError("No .md copy found to inject heading attr")
+
+
+def run_ui_link_check(site_dir, repo_root):
+    """Validate every /docs/… string literal in web/src and internal/instances.
+
+    For each literal:
+    - the page must exist in the built site (<page>/index.html)
+    - the fragment, if any, must exist as id="…" in that HTML
+    """
+    import glob as globmod
+
+    repo_root = os.path.abspath(repo_root)
+    web_src = os.path.join(repo_root, "web", "src")
+    go_instances = os.path.join(repo_root, "internal", "instances")
+
+    # Collect all "/docs/…" string literals from JS/JSX and Go source files.
+    docs_link_re = re.compile(r'["\'](/docs/[^"\']*)["\']')
+
+    patterns = []
+    if os.path.isdir(web_src):
+        for ext in ("*.js", "*.jsx"):
+            patterns.extend(globmod.glob(os.path.join(web_src, "**", ext), recursive=True))
+    if os.path.isdir(go_instances):
+        for f in os.listdir(go_instances):
+            if f.endswith(".go") and not f.endswith("_test.go"):
+                patterns.append(os.path.join(go_instances, f))
+
+    links = []
+    for src_file in patterns:
+        with open(src_file, encoding="utf-8") as f:
+            for m in docs_link_re.finditer(f.read()):
+                links.append((src_file, m.group(1)))
+
+    if not links:
+        raise SystemExit("No /docs/… links found in source files — expected at least one")
+
+    errors = []
+    for src_file, link in links:
+        # Parse path and fragment.
+        frag = None
+        if "#" in link:
+            link_path, frag = link.split("#", 1)
+        else:
+            link_path = link
+
+        # Resolve to built HTML: /docs/foo/bar/ → foo/bar/index.html
+        # /docs/ → index.html
+        if link_path == "/docs/":
+            html_rel = "index.html"
+        else:
+            # Strip leading /docs/
+            page_path = link_path[len("/docs/"):]
+            if page_path.endswith("/"):
+                html_rel = page_path + "index.html"
+            else:
+                html_rel = page_path + "/index.html"
+
+        html_path = os.path.join(site_dir, html_rel)
+        if not os.path.isfile(html_path):
+            errors.append(f"{os.path.relpath(src_file, repo_root)}: page not built: {link} → {html_rel}")
+            continue
+
+        # Check fragment exists as id="…" in the HTML.
+        if frag:
+            with open(html_path, encoding="utf-8") as f:
+                html_content = f.read()
+            id_re = re.compile(rf'id=["\']?{re.escape(frag)}["\']?')
+            if not id_re.search(html_content):
+                errors.append(f"{os.path.relpath(src_file, repo_root)}: fragment not found: {link} (id={frag!r})")
+
+    if errors:
+        for err in errors:
+            print(f"  {err}", file=sys.stderr)
+        raise SystemExit(f"{len(errors)} UI docs link error(s)")
+
+    print(f"UI docs link check passed: {len(links)} link(s) validated")
 
 
 if __name__ == "__main__":

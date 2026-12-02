@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Archive, FolderOpen, Trash2 } from "lucide-react";
 import { Card } from "./ui/card";
+import { DOCS } from "../lib/docsLinks";
 import { Table, Thead, Th, Tbody, Tr, Td } from "./ui/table";
 import { Button } from "./ui/button";
 import { ConfirmDialog } from "./ui/confirm-dialog";
@@ -68,7 +69,8 @@ export function SavedConfigsPage({ onAccessFiles, user, authMode }) {
           Config backups saved from running instances (see their "Save config" button) and restorable into a
           brand-new instance from the create-instance dialog. For Claude/Codex: login + session history. For
           opencode: config files only (agents, commands, plugins, themes) -- login and session history are not
-          included.
+          included.{" "}
+          <a href={DOCS.uiGuideSavedConfigs} target="_blank" rel="noopener" className="text-accent hover:underline text-xs">Learn more</a>
         </p>
       </div>
 
