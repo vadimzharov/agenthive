@@ -6,7 +6,10 @@ is generated from a template with the try-it build flag injected.
 """
 
 import os
+import re
 import stat
+
+_HEADING_ATTR_RE = re.compile(r"\s+\{#[^}]+\}\s*$", re.MULTILINE)
 
 
 def on_config(config):
@@ -151,7 +154,6 @@ def on_post_build(config):
 
     # --- helpers ---
     def _first_heading(text):
-        import re
         m = re.match(r"^#\s+(.+)$", text, re.MULTILINE)
         return m.group(1).strip() if m else ""
 
@@ -208,8 +210,7 @@ def on_post_build(config):
         os.makedirs(os.path.dirname(dest) or site_dir, exist_ok=True)
         # Strip trailing {#id} attribute lists from headings so copies
         # and llms.txt don't expose MkDocs-specific markup.
-        import re
-        stripped = re.sub(r"\s+\{#[^}]+\}\s*$", "", content, flags=re.MULTILINE)
+        stripped = _HEADING_ATTR_RE.sub("", content)
         with open(dest, "w", encoding="utf-8") as f:
             f.write(stripped)
 

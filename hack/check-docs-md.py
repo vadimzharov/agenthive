@@ -49,13 +49,16 @@ def main():
                         help="Run negative tests that mutate build output")
     parser.add_argument("--check-ui-links", action="store_true",
                         help="Validate /docs/… links in web/src and internal/instances")
+    parser.add_argument("--repo-root", default=None,
+                        help="Repository root (for --check-ui-links; defaults to dirname of --config)")
     args = parser.parse_args()
 
     site_dir = os.path.abspath(args.site_dir)
     config_path = os.path.abspath(args.config)
 
     if args.check_ui_links:
-        return run_ui_link_check(site_dir, config_path)
+        repo_root = args.repo_root or os.path.dirname(os.path.abspath(config_path))
+        return run_ui_link_check(site_dir, repo_root)
     if args.negative:
         return run_negative_tests(site_dir, config_path)
 
@@ -670,7 +673,7 @@ def _inject_heading_attr_in_copy(site_dir, config_path):
     raise RuntimeError("No .md copy found to inject heading attr")
 
 
-def run_ui_link_check(site_dir, config_path):
+def run_ui_link_check(site_dir, repo_root):
     """Validate every /docs/… string literal in web/src and internal/instances.
 
     For each literal:
@@ -679,7 +682,7 @@ def run_ui_link_check(site_dir, config_path):
     """
     import glob as globmod
 
-    repo_root = os.path.dirname(os.path.abspath(config_path))
+    repo_root = os.path.abspath(repo_root)
     web_src = os.path.join(repo_root, "web", "src")
     go_instances = os.path.join(repo_root, "internal", "instances")
 
@@ -702,8 +705,7 @@ def run_ui_link_check(site_dir, config_path):
                 links.append((src_file, m.group(1)))
 
     if not links:
-        print("No /docs/… links found in source files")
-        return
+        raise SystemExit("No /docs/… links found in source files — expected at least one")
 
     errors = []
     for src_file, link in links:
