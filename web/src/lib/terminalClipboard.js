@@ -22,7 +22,7 @@ export const COPY_HINT = "Copy: select text (auto-copied) or Ctrl+C with a selec
 // scrolls tmux's history, and a plain drag is a tmux (or opencode TUI)
 // selection, copied on release via OSC 52. Shift/Option forces a raw
 // xterm.js selection instead.
-export const TTY_HINT = "Scroll: mouse wheel · Copy: drag (copied on release), or Shift+drag (Option+drag on Mac) for a raw selection · Paste: Ctrl+V / Ctrl+Shift+V";
+export const TTY_HINT = "Scroll: mouse wheel · Copy: drag (copied on release), or Shift+drag (Option+drag on Mac) for a raw selection · Paste: Ctrl+V / Ctrl+Shift+V · Upload: drop files or paste images";
 
 // Fallback for non-secure contexts (plain-HTTP AgentHive), where
 // navigator.clipboard is undefined: copy through a throwaway textarea.
