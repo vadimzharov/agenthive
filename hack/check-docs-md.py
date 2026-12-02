@@ -204,8 +204,8 @@ def main():
         raise SystemExit("llms.txt must not present the OpenAPI endpoint as a static Pages URL")
     if api_link not in llms_content:
         raise SystemExit("llms.txt missing current OpenAPI endpoint link (expected relative ../api/openapi.json)")
-    if "Current incomplete OpenAPI spec" not in llms_content:
-        raise SystemExit("llms.txt must state that the served API spec is incomplete")
+    if "OpenAPI specification" not in llms_content:
+        raise SystemExit("llms.txt must identify the served OpenAPI specification")
     if "static GitHub Pages documentation site" not in llms_content:
         raise SystemExit("llms.txt must explain that the API endpoint is not available on static Pages")
 
@@ -448,7 +448,7 @@ def run_negative_tests(site_dir, config_path):
         guide = os.path.join(tmp_site, "guides", "getting-started.md")
         with open(guide, encoding="utf-8") as f:
             content = f.read()
-        content += "\n[valid nested link](../api.md#section)\n[same page](#section)\n"
+        content += "\n[valid nested link](../api/index.md#section)\n[same page](#section)\n"
         with open(guide, "w", encoding="utf-8") as f:
             f.write(content)
         result = subprocess.run(
@@ -511,7 +511,7 @@ def _remove_openapi_link(site_dir, config_path):
         content = f.read()
     new_content = "\n".join(
         line for line in content.splitlines()
-        if "Current incomplete OpenAPI spec" not in line
+        if "OpenAPI specification" not in line
     ) + "\n"
     if new_content == content:
         raise RuntimeError("Could not find the current OpenAPI endpoint link")
@@ -530,8 +530,8 @@ def _replace_openapi_link_with_pages_url(site_dir, config_path):
     if new_content == content:
         raise RuntimeError("Could not find the current OpenAPI endpoint link")
     new_content = new_content.replace(
-        "[Current incomplete OpenAPI spec]",
-        "[Current OpenAPI spec]",
+        "[OpenAPI specification]",
+        "[OpenAPI specification]",
     )
     with open(llms_path, "w", encoding="utf-8") as f:
         f.write(new_content)

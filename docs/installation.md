@@ -236,7 +236,7 @@ To move a user's objects to their new identity:
    identity, **Preview**, then **Move**. Or use the API:
    `POST /api/owners/rekey` with `{"from": "local:alice", "to": "<new
    subject>", "dryRun": true}`, then again without `dryRun` (see
-   [api.md](api.md#post-apiownersrekey)).
+   [api/reference/](api/index.md)).
 3. If the new identity already owns something with the same name, nothing
    moves and the clashing names are listed: rename or delete one side and
    retry.

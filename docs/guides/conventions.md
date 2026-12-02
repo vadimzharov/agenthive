@@ -1,7 +1,7 @@
 # Conventions
 
 This page gives API clients a safe starting point. The
-[REST API reference](../api.md) remains the source for every route, field,
+[interactive API reference](../api/index.md) remains the source for every route, field,
 response, and authorization rule.
 
 ## Base URL and authentication
@@ -31,7 +31,7 @@ the owner's rights. A `read-only` key is limited to explicitly allowlisted
 GET routes; it cannot call create or preflight routes. Sensitive streams and
 surfaces, including task output and logs, terminal, browser, shell, and
 password routes, require their route-specific authorization and are not
-available merely because a key is read-only. See [API keys in the reference](../api.md#api-keys-authmodelocalproxy).
+available merely because a key is read-only. See [API keys in the reference](../api/index.md).
 
 Never put credentials in URLs, source control, or shared shell history. API
 responses do not return saved SSH, environment, or registry credential values.
@@ -63,7 +63,7 @@ is `200 OK`; it does not create the instance. A create at
 `POST /api/instances` normally returns `202 Accepted` with a request ID while
 the controller applies it. Poll the instance until that request is observed.
 Adding `?wait=true` waits for the apply and returns `201 Created` on success.
-See [following a change](../api.md#following-a-change).
+See instance create operation in the [API reference](../api/index.md).
 
 ## Instance identifiers
 
@@ -86,8 +86,7 @@ also documented legacy inputs; prefer stable credential IDs and `repos`.
 The former flat capability fields are rejected as unknown fields. Send
 capabilities in the `capabilities` map, keyed by capability ID. Do not infer
 that fields accepted by older releases or stored in a Kubernetes CR are valid
-REST request fields. See [capabilities map](../api.md#capabilities-map) and
-[create request fields](../api.md#create-request-fields).
+REST request fields. See capability and instance schemas in the [API reference](../api/index.md).
 
 ## Replacement and polling
 
@@ -101,5 +100,15 @@ instance, so it does not use that generic polling loop: use `DELETE` with
 an asynchronous delete, check until `GET /api/instances/{id}` returns `404`.
 Deletion requires a full key (or the applicable session/proxy identity).
 
-The [REST API reference](../api.md) documents route-specific status codes,
+The [interactive API reference](../api/index.md) documents route-specific status codes,
 ownership, API-key scope, and write-only secret behavior.
+
+## JSON arrays
+
+Array fields may be `null` instead of `[]` when empty. Treat both values as
+an empty collection.
+
+Name-addressed legacy routes may return `Deprecation: @<unix-seconds>` and
+`Link: </api/.../{id}>; rel="successor-version"` headers. Follow the link
+and use the ID route for later requests. These headers are added when the
+resolver matches a legacy name alias (`internal/apiserver/resolver.go`).

@@ -137,7 +137,7 @@ Public documentation: [AgentHive docs](https://vadimzharov.github.io/agenthive/)
 | [Installation](docs/installation.md) | Helm install, Ingress or HTTPRoute, upgrade, uninstall |
 | [Agent lifecycle](docs/agent-lifecycle.md) | How per-agent releases are changed, updated and restarted |
 | [UI guide](docs/ui-guide.md) | Tour of the admin UI |
-| [API reference](docs/api.md) | Every REST endpoint, with examples |
+| [API reference](docs/api/) | Every REST endpoint, with examples |
 | [Security notes](docs/security.md) | Read before exposing AgentHive |
 | [Architecture](docs/architecture.md) | Design decisions and how each feature works |
 | [Development](docs/development.md) | Run from source, repo layout |

@@ -270,7 +270,7 @@ def on_post_build(config):
     lines.extend([
         "### API specification",
         "",
-        "- [Current incomplete OpenAPI spec](../api/openapi.json) — machine-readable JSON served only by your AgentHive installation; this relative link resolves from `/docs/llms.txt` to `/api/openapi.json` on a live instance, and does not work on the static GitHub Pages documentation site.",
+        "- [OpenAPI specification](../api/openapi.json) — machine-readable JSON served only by your AgentHive installation; this relative link resolves from `/docs/llms.txt` to `/api/openapi.json` on a live instance, and does not work on the static GitHub Pages documentation site.",
        "- [Interactive API reference viewer](api/reference/) — bundled Scalar viewer with the same spec; \"Try it\" works on live instances with your session cookie or an API key, and is disabled on the static GitHub Pages copy.",
         "",
     ])

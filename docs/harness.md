@@ -171,4 +171,4 @@ namespaces relies on `NetworkPolicy` enforcement, which is CNI-dependent.
 - [Security notes](security.md): full security model, RBAC, auth modes, and
   privilege table.
 - [UI guide](ui-guide.md): using the admin UI, including the Harness page.
-- [API reference](api.md): REST API endpoints for instances and settings.
+- [API reference](api/index.md): REST API endpoints for instances and settings.

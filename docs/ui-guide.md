@@ -238,7 +238,7 @@ Actions that stop or replace the agent explain which tasks they affect. **Stop**
 
 ![Finished task details and captured output](images/tasks-06a-finished-output.png)
 
-For request fields, status values, authorization, and endpoint behavior, see the [persistent-agent task API](api.md#persistent-agent-tasks).
+For request fields, status values, authorization, and endpoint behavior, see the [persistent-agent task API](api/index.md).
 
 ### Stopping and starting agents
 
@@ -558,7 +558,7 @@ and which models exist. If you change one of these in the editor, or add a
 model that isn't in the gateway's model list, a warning under the editor
 lists each such key and what it becomes on save. Change those in the **LLM
 gateway** instead. The full rules are in
-[the API reference](api.md#opencodejson-and-the-llm-gateway).
+[the API reference](api/index.md).
 
 Saving opencode.json doesn't restart the agent. The instance shows
 **Restart pending** and offers a restart, and opencode reads the new file
@@ -963,7 +963,7 @@ none), Default (radio button), and a delete button. An **Add image** button
 adds a new row, and **Save** persists the table. The default row is what new
 agents get; the New Instance dialog can pick another on the Toolbox row's
 **Configure**. Your own toolbox image only needs the `/opt/agent-tools`
-layout (see [api.md](api.md#tool-images)).
+layout (see [api/reference/](api/index.md)).
 
 Below the table, **Agent runtime** sets the image every agent pod runs
 from (tini, tmux, ttyd, and the CLIs), toolbox or not, and the label of

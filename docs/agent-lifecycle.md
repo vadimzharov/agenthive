@@ -17,7 +17,7 @@ flowchart LR
     E --> F[Status: phase, steps, errors, renderedWith]
 ```
 
-The API accepts the change and the controller reports progress and outcome in status. For an API client, follow `requestId` until it matches `observedRequestId`, or request a wait where supported (`internal/instances/reconcile.go`; [API: following a change](api.md#following-a-change)).
+The API accepts the change and the controller reports progress and outcome in status. For an API client, follow `requestId` until it matches `observedRequestId`, or request a wait where supported (`internal/instances/reconcile.go`; [API: following a change](api/index.md)).
 
 ## 2. Changing one agent
 

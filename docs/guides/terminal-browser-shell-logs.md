@@ -1,7 +1,7 @@
 # Terminal, browser, shell and logs
 
 This guide covers the interactive surfaces on an instance. The REST API
-reference has the full [route behavior and response details](../api.md#instance-terminal-browser-shell-and-logs).
+reference has the full [route behavior and response details](../api/index.md).
 
 ## Before you connect
 
@@ -42,6 +42,11 @@ chat, tickets, shell commands, or logs. Reload the UI if it expires. The
 upstream terminal/browser password is injected by AgentHive and is not
 returned to the client. A missing capability returns `400`, a missing
 instance `404`, and an upstream that is not ready can return `502`.
+
+The proxy strips upstream `X-Frame-Options`, `Access-Control-Allow-Origin`,
+`Access-Control-Allow-Headers`, and `Cross-Origin-Resource-Policy` headers so
+the iframe can render. It then sets `Access-Control-Allow-Origin: *` and
+`Referrer-Policy: no-referrer`.
 
 For direct browser access, use the signed-in AgentHive UI so the initial
 request can authenticate and mint the iframe token. Do not paste a raw
@@ -183,6 +188,12 @@ curl --fail --silent --show-error --no-buffer \
   -H 'Accept: text/event-stream' \
   "${AH_URL}/api/instances/${INSTANCE_ID}/logs?follow=true&tailLines=100"
 ```
+
+The stream response uses `Content-Type: text/event-stream` and
+`X-Accel-Buffering: no`. `SinceTime` is used to resume Kubernetes log reads
+from the event timestamp supplied by `Last-Event-ID` (or `lastEventId`).
+Frames are `event: chunk` for output, `event: done` at exit, and `: keepalive`
+comments during quiet periods.
 
 SSE `chunk` events carry log lines, `done` means the container exited, and
 keepalive comments are sent during quiet periods. `tailLines` defaults to
