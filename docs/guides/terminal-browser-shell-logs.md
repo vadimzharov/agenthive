@@ -21,14 +21,15 @@ instance's persistent Data volume, then types its path into the shell. Batches
 are limited to 10 files, 50 MiB per file. Clear uploads you no longer need
 with `rm -rf /uploads/*`.
 
-For a raw API upload, send the file as the request body with a known
-`Content-Length`: `curl -X POST -H 'Content-Type: application/octet-stream' --data-binary @file '.../api/instances/ID/files?name=file'`.
-
 The same operation is available through the API as one raw request per file:
 
 ```sh
-curl --data-binary @file.png "$AH/api/instances/$INSTANCE_ID/files?name=file.png"
+curl -H 'Content-Type: application/octet-stream' --data-binary @file.png \
+  "$AH/api/instances/$INSTANCE_ID/files?name=file.png"
 ```
+
+The request must include `Content-Length`; `curl --data-binary @file` sends
+it automatically. Chunked requests without a length receive 411.
 
 This requires owner access and a full-scope API key. Older agents need an
 update and restart before `/uploads` is available; until then the API returns
