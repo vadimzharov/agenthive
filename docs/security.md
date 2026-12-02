@@ -745,7 +745,7 @@ and every `401`/`403` produces one JSON line on stdout:
  "actor":{"subject":"local:alice","role":"user","via":"local"},
  "action":"PUT /api/instances/{id}",
  "target":{"kind":"instance","id":"k7x2m9pq4rtz","name":"dev","owner":"local:alice"},
- "status":200,"client":"10.42.0.17"}
+ "status":200,"client":"192.0.2.10"}
 ```
 
 - **`crossUser: true`** when an admin acts on another user's resource,

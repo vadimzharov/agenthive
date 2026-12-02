@@ -129,6 +129,9 @@ Details: [Architecture](docs/architecture.md).
 
 ## Documentation
 
+Public documentation: [AgentHive docs](https://vadimzharov.github.io/agenthive/).
+
+
 | | |
 |---|---|
 | [Installation](docs/installation.md) | Helm install, Ingress or HTTPRoute, upgrade, uninstall |
