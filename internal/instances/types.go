@@ -517,6 +517,8 @@ type TaskRequest struct {
 	Workdir        string     `json:"workdir,omitempty"`
 	TimeoutSeconds int        `json:"timeoutSeconds,omitempty"`
 	ContinueTask   string     `json:"continueTask,omitempty"`
+	sessionID      string
+	continuedFrom  string
 }
 
 type TaskSummary struct {

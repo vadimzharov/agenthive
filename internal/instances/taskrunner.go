@@ -2,6 +2,8 @@ package instances
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -84,6 +86,37 @@ func taskCLI(agent AgentType) ([]string, error) {
 	}
 }
 
+func newTaskSessionID() (string, error) {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	b[6] = (b[6] & 0x0f) | 0x40
+	b[8] = (b[8] & 0x3f) | 0x80
+	h := hex.EncodeToString(b)
+	return h[:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:], nil
+}
+
+func taskCLIFor(agent AgentType, sessionID string, continuing bool) ([]string, error) {
+	switch agent {
+	case AgentClaude:
+		args := []string{"claude", "-p", "--dangerously-skip-permissions"}
+		if continuing {
+			args = append(args, "--resume", shellQuote(sessionID))
+		} else {
+			args = append(args, "--session-id", shellQuote(sessionID))
+		}
+		return append(args, "--", `"$AGENTHIVE_INSTRUCTIONS"`), nil
+	case AgentCodex:
+		if continuing {
+			return []string{"codex", "exec", "resume", shellQuote(sessionID), "--dangerously-bypass-approvals-and-sandbox", "--", `"$AGENTHIVE_INSTRUCTIONS"`}, nil
+		}
+		return []string{"codex", "exec", "--dangerously-bypass-approvals-and-sandbox", "--", `"$AGENTHIVE_INSTRUCTIONS"`}, nil
+	default:
+		return taskCLI(agent)
+	}
+}
+
 func taskRunnerScript(agent AgentType, id, workdir string, req TaskRequest) (string, error) {
 	cli, err := taskCLI(agent)
 	if err != nil {
@@ -112,6 +145,27 @@ func taskRunnerScript(agent AgentType, id, workdir string, req TaskRequest) (str
 	}
 	b.WriteString("AGENTHIVE_INSTRUCTIONS=$(cat \"$TASK_DIR/instructions\")\nexport AGENTHIVE_INSTRUCTIONS\n")
 	b.WriteString("if [ ! -s \"$TASK_DIR/instructions\" ]; then echo 'task setup: instructions file is empty'; finish 125; fi\n")
+	if agent == AgentClaude || agent == AgentCodex {
+		sessionID := req.sessionID
+		if sessionID == "" && agent == AgentClaude {
+			sessionID, err = newTaskSessionID()
+			if err != nil {
+				return "", err
+			}
+		}
+		if sessionID != "" {
+			b.WriteString("printf '%s\\n' " + shellQuote(sessionID) + " > \"$TASK_DIR/session.id\"\n")
+		}
+		cli, err = taskCLIFor(agent, sessionID, req.ContinueTask != "")
+		if err != nil {
+			return "", err
+		}
+		if agent == AgentCodex && req.ContinueTask == "" {
+			b.WriteString("timeout -k 10s " + fmt.Sprintf("%ds", req.TimeoutSeconds) + " " + strings.Join(cli, " ") + "\n")
+			b.WriteString("rc=$?; sed -n 's/.*session id: \\([0-9a-f-][0-9a-f-]*\\).*/\\1/p' out.log | head -n 1 > \"$TASK_DIR/session.id\"\nfinish \"$rc\"\n")
+			return b.String(), nil
+		}
+	}
 	b.WriteString("timeout -k 10s " + fmt.Sprintf("%ds", req.TimeoutSeconds) + " " + strings.Join(cli, " ") + "\n")
 	b.WriteString("rc=$?\nfinish \"$rc\"\n")
 	return b.String(), nil
@@ -153,6 +207,31 @@ func (p *Provisioner) StartTask(ctx context.Context, instanceID string, req Task
 	}
 	if cr.Status.Phase != string(PhaseRunning) || cr.Status.WorkloadPhase != string(PhaseRunning) {
 		return TaskRecord{}, fmt.Errorf("%w: agent is not Running", ErrTaskConflict)
+	}
+	if req.ContinueTask != "" {
+		if AgentType(cr.Spec.AgentType) == AgentOpenCode {
+			return TaskRecord{}, fmt.Errorf("%w: OpenCode task continuation is available in a later release", ErrTaskConflict)
+		}
+		parent, lookupErr := p.TaskRecord(ctx, instanceID, req.ContinueTask)
+		if lookupErr != nil {
+			return TaskRecord{}, lookupErr
+		}
+		if parent.Status != "Succeeded" && parent.Status != "Failed" && parent.Status != "Cancelled" {
+			return TaskRecord{}, fmt.Errorf("%w: task to continue must be terminal", ErrTaskConflict)
+		}
+		if parent.SessionID == "" {
+			return TaskRecord{}, fmt.Errorf("%w: task has no captured session", ErrTaskConflict)
+		}
+		req.sessionID = parent.SessionID
+		req.continuedFrom = parent.ID
+		if req.Workdir == "" {
+			req.Workdir = parent.Workdir
+		}
+	} else if AgentType(cr.Spec.AgentType) == AgentClaude {
+		req.sessionID, err = newTaskSessionID()
+		if err != nil {
+			return TaskRecord{}, err
+		}
 	}
 	restart := p.computeRestartState(ctx, *spec)
 	if restart.RestartPending || restart.Restarting {
@@ -220,7 +299,7 @@ func (p *Provisioner) TaskRecords(ctx context.Context, instanceID string) ([]Tas
 			if _, ok := statusIDs[req.ID]; ok {
 				continue
 			}
-			rec := TaskRecord{ID: req.ID, Status: "Running", CreatedAt: &req.CreatedAt, RequestedBy: req.RequestedBy, Preview: truncate(strings.TrimSpace(req.Request.Instructions), 2048), Workdir: req.Request.Workdir, TimeoutSeconds: req.Request.TimeoutSeconds, QueuedCount: queued, PodUID: cm.Annotations[taskPodUIDAnnotation]}
+			rec := TaskRecord{ID: req.ID, Status: "Running", CreatedAt: &req.CreatedAt, RequestedBy: req.RequestedBy, Preview: truncate(strings.TrimSpace(req.Request.Instructions), 2048), Workdir: taskWorkdir(req.Request, req.ID), TimeoutSeconds: req.Request.TimeoutSeconds, QueuedCount: queued, PodUID: cm.Annotations[taskPodUIDAnnotation], SessionID: req.SessionID, ContinuedFrom: req.ContinuedFrom}
 			if started := cm.Annotations[taskStartedAnnotation]; started != "" {
 				if parsed, parseErr := time.Parse(time.RFC3339Nano, started); parseErr == nil {
 					rec.StartedAt = &parsed
@@ -229,7 +308,7 @@ func (p *Provisioner) TaskRecords(ctx context.Context, instanceID string) ([]Tas
 			out = append(out, rec)
 			continue
 		}
-		rec := TaskRecord{ID: req.ID, Status: "Queued", CreatedAt: &req.CreatedAt, RequestedBy: req.RequestedBy, Preview: truncate(strings.TrimSpace(req.Request.Instructions), 2048), Workdir: req.Request.Workdir, TimeoutSeconds: req.Request.TimeoutSeconds, QueuedCount: queued}
+		rec := TaskRecord{ID: req.ID, Status: "Queued", CreatedAt: &req.CreatedAt, RequestedBy: req.RequestedBy, Preview: truncate(strings.TrimSpace(req.Request.Instructions), 2048), Workdir: taskWorkdir(req.Request, req.ID), TimeoutSeconds: req.Request.TimeoutSeconds, ContinuedFrom: req.ContinuedFrom, QueuedCount: queued}
 		for _, existing := range out {
 			if existing.ID == rec.ID {
 				rec.Status = existing.Status
@@ -341,7 +420,10 @@ func (p *Provisioner) runTask(ctx context.Context, target ShellTarget, agent Age
 	if err = p.writeTaskFile(ctx, target, private, "instructions", []byte(req.Request.Instructions)); err != nil {
 		return TaskRecord{}, err
 	}
-	script, err := taskRunnerScript(agent, req.ID, resolved, req.Request)
+	runnerRequest := req.Request
+	runnerRequest.sessionID = req.SessionID
+	runnerRequest.continuedFrom = req.ContinuedFrom
+	script, err := taskRunnerScript(agent, req.ID, resolved, runnerRequest)
 	if err != nil {
 		return TaskRecord{}, err
 	}
@@ -353,7 +435,7 @@ func (p *Provisioner) runTask(ctx context.Context, target ShellTarget, agent Age
 		return TaskRecord{}, err
 	}
 	now := time.Now().UTC()
-	return TaskRecord{ID: req.ID, Status: "Running", CreatedAt: &req.CreatedAt, StartedAt: &now, RequestedBy: req.RequestedBy, Preview: truncate(strings.TrimSpace(req.Request.Instructions), 2048), Workdir: resolved, TimeoutSeconds: req.Request.TimeoutSeconds, PodUID: podUID}, nil
+	return TaskRecord{ID: req.ID, Status: "Running", CreatedAt: &req.CreatedAt, StartedAt: &now, RequestedBy: req.RequestedBy, Preview: truncate(strings.TrimSpace(req.Request.Instructions), 2048), Workdir: resolved, TimeoutSeconds: req.Request.TimeoutSeconds, PodUID: podUID, SessionID: req.SessionID, ContinuedFrom: req.ContinuedFrom}, nil
 }
 
 func (p *Provisioner) writeTaskFile(ctx context.Context, target ShellTarget, dir, name string, contents []byte) error {
@@ -554,7 +636,7 @@ func (r *instanceReconciler) reconcileTasksStep(ctx context.Context, cr *v1alpha
 		if started.IsZero() {
 			started = req.CreatedAt
 		}
-		rec := v1alpha1.AgentTaskRecord{ID: req.ID, Status: "Running", CreatedAt: metaTime(req.CreatedAt), StartedAt: metaTime(started), RequestedBy: req.RequestedBy, Preview: truncate(strings.TrimSpace(req.Request.Instructions), 2048), Workdir: req.Request.Workdir, TimeoutSeconds: req.Request.TimeoutSeconds, PodUID: cm.Annotations[taskPodUIDAnnotation]}
+		rec := v1alpha1.AgentTaskRecord{ID: req.ID, Status: "Running", CreatedAt: metaTime(req.CreatedAt), StartedAt: metaTime(started), RequestedBy: req.RequestedBy, Preview: truncate(strings.TrimSpace(req.Request.Instructions), 2048), Workdir: req.Request.Workdir, TimeoutSeconds: req.Request.TimeoutSeconds, PodUID: cm.Annotations[taskPodUIDAnnotation], SessionID: req.SessionID, ContinuedFrom: req.ContinuedFrom}
 		if err := p.store.UpdateStatus(ctx, cr.Spec.ID, func(st *v1alpha1.AgentInstanceStatus) {
 			st.Tasks = append([]v1alpha1.AgentTaskRecord{rec}, st.Tasks...)
 			setActiveTaskSummary(st)
@@ -606,7 +688,7 @@ func (r *instanceReconciler) reconcileTasksStep(ctx context.Context, cr *v1alpha
 			return true, reconcile.Result{}, p.store.SaveTaskRecord(ctx, cr.Spec.ID, rec, "")
 		}
 		if err = p.store.UpdateStatus(ctx, cr.Spec.ID, func(st *v1alpha1.AgentInstanceStatus) {
-			st.Tasks = append([]v1alpha1.AgentTaskRecord{{ID: started.ID, Status: started.Status, CreatedAt: metaTimePtr(started.CreatedAt), StartedAt: metaTimePtr(started.StartedAt), RequestedBy: started.RequestedBy, Preview: started.Preview, Workdir: started.Workdir, TimeoutSeconds: started.TimeoutSeconds, PodUID: started.PodUID, QueuedCount: queued}}, st.Tasks...)
+			st.Tasks = append([]v1alpha1.AgentTaskRecord{{ID: started.ID, Status: started.Status, CreatedAt: metaTimePtr(started.CreatedAt), StartedAt: metaTimePtr(started.StartedAt), RequestedBy: started.RequestedBy, Preview: started.Preview, Workdir: started.Workdir, TimeoutSeconds: started.TimeoutSeconds, PodUID: started.PodUID, QueuedCount: queued, SessionID: started.SessionID, ContinuedFrom: started.ContinuedFrom}}, st.Tasks...)
 			setActiveTaskSummary(st)
 		}); err != nil {
 			return true, reconcile.Result{}, err
@@ -617,6 +699,9 @@ func (r *instanceReconciler) reconcileTasksStep(ctx context.Context, cr *v1alpha
 }
 
 func (p *Provisioner) finishTask(ctx context.Context, instanceID string, record TaskRecord, status, reason string, target ShellTarget) error {
+	if data, err := p.taskExec().Run(ctx, target, []string{"cat", taskPrivateDir(record.ID) + "/session.id"}, nil); err == nil {
+		record.SessionID = strings.TrimSpace(data)
+	}
 	output, err := p.taskExec().Run(ctx, target, []string{"tail", "-c", fmt.Sprint(maxTaskOutputBytes), taskOutputPath(record.ID)}, nil)
 	if err != nil {
 		output = ""

@@ -39,3 +39,16 @@ func TestSetActiveTaskSummaryNone(t *testing.T) {
 		t.Fatalf("summary = %#v, want nil", st.ActiveTask)
 	}
 }
+
+func TestTaskRecordSessionLineageSurvivesCRRoundTrip(t *testing.T) {
+	const sessionID = "11111111-2222-4333-8444-555555555555"
+	status := []string{"Succeeded", "Succeeded", "Succeeded"}
+	parents := []string{"", "0123456789abcdef", "fedcba9876543210"}
+	ids := []string{"0123456789abcdef", "fedcba9876543210", "0011223344556677"}
+	for i := range ids {
+		got := taskRecordFromCR(v1alpha1.AgentTaskRecord{ID: ids[i], Status: status[i], SessionID: sessionID, ContinuedFrom: parents[i]})
+		if got.SessionID != sessionID || got.ContinuedFrom != parents[i] {
+			t.Fatalf("task %s lineage = (%q, %q), want (%q, %q)", ids[i], got.SessionID, got.ContinuedFrom, sessionID, parents[i])
+		}
+	}
+}

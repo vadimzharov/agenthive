@@ -34,7 +34,7 @@ func TestTaskRunnerCLIAndEnvironmentParity(t *testing.T) {
 		command string
 	}{
 		{AgentOpenCode, `opencode run --auto -- "$AGENTHIVE_INSTRUCTIONS"`},
-		{AgentClaude, `claude -p --dangerously-skip-permissions -- "$AGENTHIVE_INSTRUCTIONS"`},
+		{AgentClaude, `claude -p --dangerously-skip-permissions --session-id `},
 		{AgentCodex, `codex exec --dangerously-bypass-approvals-and-sandbox -- "$AGENTHIVE_INSTRUCTIONS"`},
 	}
 	for _, tc := range cases {
@@ -56,6 +56,42 @@ func TestTaskRunnerCLIAndEnvironmentParity(t *testing.T) {
 				t.Errorf("%s runner refers to credential env name %s", tc.agent, credentialName)
 			}
 		}
+	}
+}
+
+func TestTaskContinuationCLIAndSessionCapture(t *testing.T) {
+	id := "01234567-89ab-4cde-8fab-0123456789ab"
+	for _, tc := range []struct {
+		agent     AgentType
+		continued bool
+		want      []string
+	}{{AgentClaude, false, []string{"claude -p --dangerously-skip-permissions --session-id '" + id + "' -- \"$AGENTHIVE_INSTRUCTIONS\"", "session.id"}},
+		{AgentClaude, true, []string{"claude -p --dangerously-skip-permissions --resume '" + id + "' -- \"$AGENTHIVE_INSTRUCTIONS\"", "session.id"}},
+		{AgentCodex, false, []string{"codex exec --dangerously-bypass-approvals-and-sandbox -- \"$AGENTHIVE_INSTRUCTIONS\"", "session id: \\([0-9a-f-]"}},
+		{AgentCodex, true, []string{"codex exec resume '" + id + "' --dangerously-bypass-approvals-and-sandbox -- \"$AGENTHIVE_INSTRUCTIONS\"", "session.id"}}} {
+		req := TaskRequest{Instructions: "kept outside script", TimeoutSeconds: 60, sessionID: id}
+		if tc.continued {
+			req.ContinueTask = "0123456789abcdef"
+		}
+		script, err := taskRunnerScript(tc.agent, "fedcba9876543210", "/workspace/tasks/work", req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range tc.want {
+			if !strings.Contains(script, want) {
+				t.Errorf("%s continued=%v script missing %q", tc.agent, tc.continued, want)
+			}
+		}
+		if strings.Contains(script, "kept outside script") {
+			t.Fatal("runner embedded prompt text")
+		}
+	}
+	got, err := newTaskSessionID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 36 || got[14] != '4' || (got[19] != '8' && got[19] != '9' && got[19] != 'a' && got[19] != 'b') {
+		t.Fatalf("session id is not an RFC 4122 UUID: %q", got)
 	}
 }
 
@@ -306,7 +342,13 @@ func TestTaskRunnerPreservesInstructionsAsSingleArgument(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		// argv after the program name: opencode run --auto -- X (4),
+		// claude -p --dangerously-skip-permissions --session-id ID -- X (6),
+		// codex exec --dangerously-bypass-approvals-and-sandbox -- X (4).
 		wantCount := "4\n"
+		if agent == AgentClaude {
+			wantCount = "6\n"
+		}
 		if string(count) != wantCount || string(got) != instructions {
 			t.Errorf("%s argv count=%q instruction=%q", agent, count, got)
 		}

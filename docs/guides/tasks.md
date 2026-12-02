@@ -204,6 +204,14 @@ JSON object with `instructions` (1 byte to 64 KiB). Optional `repos` entries
 need toolbox and an attached SSH credential; optional `workdir` must resolve
 under `/workspace` (default `/workspace/tasks/<task-id>`); `timeoutSeconds`
 defaults to 3600 and ranges from 1 to 86400. Unknown fields are rejected.
+For Claude and Codex, a later request can include `continueTask` with the ID of
+a completed task on the same instance. The parent must have a captured CLI
+session (`sessionId`); otherwise the request returns `409`. Unknown or
+cross-instance task IDs return `404`. The continuation inherits the parent's
+workdir unless you supply `workdir`, and records `continuedFrom` for lineage.
+Older records have no session ID and cannot be continued. OpenCode continuation
+is not supported in this release. Avoid using the same session in the
+interactive terminal while a continuation task is running.
 The create call returns `202` and a task record with its task ID. Invalid
 requests return `400`, missing or inaccessible instances return `404`, and
 an instance that is not running or a full queue returns `409`. At most 10
@@ -211,7 +219,8 @@ tasks may wait in FIFO order and one may run.
 
 `GET /api/instances/{id}/tasks` returns up to 20 newest records. A record has
 `id`, `status`, `createdAt`, `requestedBy`, and a short `preview`, and may
-include `startedAt`, `completedAt`, `exitCode`, and `reason`. Status is
+include `startedAt`, `completedAt`, `exitCode`, `reason`, `sessionId`, and
+`continuedFrom`. Status is
 `Queued`, `Running`, `Succeeded`, `Failed`, or `Cancelled`. A read-only key
 can list and inspect these records, but cannot submit, cancel, or access
 output/logs. The following example saves the task ID from your own accepted
@@ -239,6 +248,18 @@ while [ "$attempt" -lt 600 ]; do
   sleep 2
 done
 case "$task_status" in Succeeded|Failed|Cancelled) ;; *) printf 'timed out waiting for task record after 20 minutes\n' >&2; exit 1 ;; esac
+```
+
+Continue the completed task's session by passing its ID as `continueTask`.
+The workdir is inherited by default; supply `workdir` to override it.
+
+```sh
+code=$(curl -sS -o "$tmp" -w '%{http_code}' -X POST \
+  "$AH/api/instances/$INSTANCE_ID/tasks" \
+  -H "Authorization: Bearer $AH_TOKEN" -H 'Content-Type: application/json' \
+  -d "$(jq -n --arg parent "$TASK_ID" '{instructions:"Continue with the earlier task context",continueTask:$parent}')") || exit 1
+if [ "$code" != 202 ]; then printf 'continuation failed: HTTP %s\n' "$code" >&2; exit 1; fi
+jq '{id,continuedFrom,sessionId,workdir}' "$tmp"
 ```
 
 After it finishes, `GET /api/instances/{id}/tasks/{taskId}/output` returns
