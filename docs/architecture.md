@@ -375,8 +375,9 @@ with `Deprecation` and `Link` response headers.
 `owner`; credentials and repositories also have a `shared` flag (set only by
 an admin, on their own or unowned objects). Instance specs reference
 credentials and saved configs by ID (`sshCredentialId`, `envCredentialIds`,
-`capabilities.buildkitd.registryCredentialIds`, `restoreConfigFromId`). Credential names are not accepted in place of credential IDs. Credential names
-are unique per owner, enforced with claim ConfigMaps
+`capabilities.buildkit.registryCredentialIds`, `restoreConfigFromId`).
+Credential names are not accepted in place of credential IDs. Names are unique
+per owner, enforced with claim ConfigMaps
 (`agenthive-credname-<owner-key>-<name>`), the same way as instance names.
 Saved configs are personal only and never shared; new ones are stored as
 `<id>.*` files, while configs that existed before the upgrade keep their
@@ -456,7 +457,7 @@ through basic auth over the actual Gateway route. Not yet verified: an
 actual interactive Claude Code session over that terminal (needs a
 real `ANTHROPIC_API_KEY` and a WebSocket-capable client, neither
 available in this environment) and every combination of `agentType:
-claude` with `capabilities.buildkitd`/`cloneRepo` (each
+claude` with `capabilities.buildkit`/`cloneRepo` (each
 verified independently against opencode already; not re-verified
 pairwise against Claude).
 
@@ -1129,7 +1130,7 @@ own hostname (`codeServerHost`), not a path under the main UI's host.
 
 ### buildkitd
 
-**buildkitd support (optional, opt-in).** When `capabilities.buildkitd` is
+**buildkitd support (optional, opt-in).** When `capabilities.buildkit` is
 enabled,
 AgentHive creates a separate namespace `hive-<id>-build` (PSA
 `privileged`) with a buildkitd Deployment, Service, and cache PVC. The
@@ -1208,7 +1209,7 @@ settings (image, resources, label) are stored under
 `capability.registry.*` keys, with automatic migration from the legacy
 `harness.registry.*` keys on startup. The registry is enabled through `capabilities.registry`.
 It's a default `buildctl` push target for when no other registry is
-configured, independent of `capabilities.buildkitd`, though only useful
+configured, independent of `capabilities.buildkit`, though only useful
 alongside it in practice.
 
 ### Kubernetes sandbox namespace
@@ -1295,7 +1296,7 @@ Each instance can span several namespaces:
 | Namespace | PSA | Contents |
 |---|---|---|
 | `hive-<id>` | `restricted` | Agent pod (StatefulSet or Job), sidecars (browser, code-server), init containers |
-| `hive-<id>-build` | `privileged` | buildkitd Deployment + Service + cache PVC (only when `capabilities.buildkitd` is enabled) |
+| `hive-<id>-build` | `privileged` | buildkitd Deployment + Service + cache PVC (only when `capabilities.buildkit` is enabled) |
 | `hive-<id>-sandbox` | `restricted` (default, configurable to `baseline`) | Agent-deployed workloads via k8s-sandbox capability (only when `capabilities.k8s-sandbox` is enabled) |
 | `hive-<id>-registry` | `restricted` | Container registry Deployment + Service + PVC (when the registry capability is on) |
 | `hive-<id>-<cap>` | definition's `podSecurity` (≤ `baseline`) | Capability namespace for extensions with a `namespace` block |
