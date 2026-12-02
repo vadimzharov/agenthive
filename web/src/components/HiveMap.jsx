@@ -424,7 +424,7 @@ function hubTip(instance, agentLabel, tipMode) {
   return detail ? `${head}\n${detail}` : head;
 }
 
-function HubHex({ instance, pos, w, h, onRestart, onOpenAgentTab }) {
+function HubHex({ instance, pos, w, h, onRestart, onUpdate, onOpenAgentTab }) {
   const phase = instance.phase;
   const agentLabel = AGENT_TYPE_LABEL[instance.spec.agentType] || instance.spec.agentType;
   const isTask = instance.spec.mode === "task";
@@ -467,12 +467,12 @@ function HubHex({ instance, pos, w, h, onRestart, onOpenAgentTab }) {
         />
       )}
       <RestartBadge inst={instance} onRestart={onRestart} compact />
-      <UpdateBadge updateAvailable={instance.updateAvailable} onUpdate={() => onSelect?.(instance)} onRestart={onRestart} inst={instance} compact />
+      <UpdateBadge updateAvailable={instance.updateAvailable} onUpdate={() => onUpdate?.(instance)} onRestart={onRestart} inst={instance} compact />
     </Hex>
   );
 }
 
-function AgentCluster({ instance, index, pos, scale, onSelect, onOpenAgentTab, onRestart, labels, skillsByName, hovered, dimmed, onHoverChange, reducedMotion }) {
+function AgentCluster({ instance, index, pos, scale, onSelect, onOpenAgentTab, onRestart, onUpdate, labels, skillsByName, hovered, dimmed, onHoverChange, reducedMotion }) {
   const layout = computeClusterLayout(instance, skillsByName);
   const variant = FLOAT_VARIANTS[index % FLOAT_VARIANTS.length];
   const lift = hovered && !reducedMotion ? -6 : 0;
@@ -518,13 +518,13 @@ function AgentCluster({ instance, index, pos, scale, onSelect, onOpenAgentTab, o
             instance={instance}
           />
         ))}
-        <HubHex instance={instance} pos={layout.hubPos} w={layout.w} h={layout.h} onRestart={onRestart} onOpenAgentTab={onOpenAgentTab} />
+        <HubHex instance={instance} pos={layout.hubPos} w={layout.w} h={layout.h} onRestart={onRestart} onUpdate={onUpdate} onOpenAgentTab={onOpenAgentTab} />
       </div>
     </div>
   );
 }
 
-export function HiveMap({ instances, loading, error, onSelect, onOpenAgentTab, onRestart }) {
+export function HiveMap({ instances, loading, error, onSelect, onOpenAgentTab, onRestart, onUpdate }) {
 
   // Admin-overridable hex labels (Harness > Capabilities > "Hive map
   // labels") -- fetched once here rather than threaded in as a prop,
@@ -595,6 +595,7 @@ export function HiveMap({ instances, loading, error, onSelect, onOpenAgentTab, o
             onSelect={onSelect}
             onOpenAgentTab={onOpenAgentTab}
             onRestart={onRestart}
+            onUpdate={onUpdate}
             labels={labels}
             skillsByName={skillsByName}
             hovered={hoveredName === inst.spec.id}
