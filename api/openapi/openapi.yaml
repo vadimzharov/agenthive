@@ -6678,7 +6678,7 @@ components:
           pattern: "^[0-9a-f]{16}$"
           description: >
             Optional terminal task ID on this instance. Continues its captured
-            Claude or Codex session; inherits that task's workdir unless overridden.
+            Claude, Codex, or OpenCode session; inherits that task's workdir unless overridden.
       required:
         - instructions
 
