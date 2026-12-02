@@ -33,9 +33,9 @@ func TestTaskRunnerCLIAndEnvironmentParity(t *testing.T) {
 		agent   AgentType
 		command string
 	}{
-		{AgentOpenCode, `opencode run "$AGENTHIVE_INSTRUCTIONS" --auto`},
-		{AgentClaude, `claude -p "$AGENTHIVE_INSTRUCTIONS" --dangerously-skip-permissions`},
-		{AgentCodex, `codex exec "$AGENTHIVE_INSTRUCTIONS" --dangerously-bypass-approvals-and-sandbox`},
+		{AgentOpenCode, `opencode run --auto -- "$AGENTHIVE_INSTRUCTIONS"`},
+		{AgentClaude, `claude -p --dangerously-skip-permissions -- "$AGENTHIVE_INSTRUCTIONS"`},
+		{AgentCodex, `codex exec --dangerously-bypass-approvals-and-sandbox -- "$AGENTHIVE_INSTRUCTIONS"`},
 	}
 	for _, tc := range cases {
 		script, err := taskRunnerScript(tc.agent, "0123456789abcdef", "/workspace/tasks/0123456789abcdef", TaskRequest{Instructions: "prompt stays in file", TimeoutSeconds: 3600})
@@ -177,7 +177,7 @@ func TestTaskRunnerPreservesInstructionsAsSingleArgument(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, agent := range []string{"opencode", "claude", "codex", "timeout"} {
-		body := "#!/bin/sh\nprintf '%s\\n' \"$#\" > \"$COUNT\"\nfor arg do case \"$arg\" in *\"second line\") printf '%s' \"$arg\" > \"$RESULT\";; esac; done\n"
+		body := "#!/bin/sh\nprintf '%s\\n' \"$#\" > \"$COUNT\"\nfor arg do case \"$arg\" in *body) printf '%s' \"$arg\" > \"$RESULT\";; esac; done\n"
 		if agent == "timeout" {
 			body = "#!/bin/sh\nshift 3\nexec \"$@\"\n"
 		}
@@ -185,7 +185,7 @@ func TestTaskRunnerPreservesInstructionsAsSingleArgument(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	instructions := "fix bug in *.go $(id) 'single' \"double\"\nsecond line"
+	instructions := "-x test\n--foo test\n---\nname: x\n---\nbody"
 	for _, agent := range []AgentType{AgentOpenCode, AgentClaude, AgentCodex} {
 		id := "0123456789abcdef"
 		script, err := taskRunnerScript(agent, id, filepath.Join(root, "work"), TaskRequest{Instructions: instructions, TimeoutSeconds: 60})
@@ -216,7 +216,11 @@ func TestTaskRunnerPreservesInstructionsAsSingleArgument(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if string(count) != "3\n" || string(got) != instructions {
+		wantCount := "5\n"
+		if agent == AgentOpenCode {
+			wantCount = "4\n"
+		}
+		if string(count) != wantCount || string(got) != instructions {
 			t.Errorf("%s argv count=%q instruction=%q", agent, count, got)
 		}
 		exitCode, err := os.ReadFile(filepath.Join(private, "exit.code"))
@@ -226,6 +230,59 @@ func TestTaskRunnerPreservesInstructionsAsSingleArgument(t *testing.T) {
 		if string(exitCode) != "0\n" {
 			t.Errorf("%s exit.code = %q", agent, exitCode)
 		}
+	}
+}
+
+func TestTaskRunnerRejectsEmptyInstructions(t *testing.T) {
+	script, err := taskRunnerScript(AgentOpenCode, "0123456789abcdef", "/workspace/tasks/0123456789abcdef", TaskRequest{TimeoutSeconds: 60})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(script, `[ ! -s "$TASK_DIR/instructions" ]`) || !strings.Contains(script, "task setup: instructions file is empty") {
+		t.Fatalf("runner has no empty-instructions guard:\n%s", script)
+	}
+}
+
+type transferTaskExec struct {
+	writes      int
+	alwaysShort bool
+	commands    [][]string
+}
+
+func (f *transferTaskExec) Run(_ context.Context, _ ShellTarget, command []string, stdin io.Reader) (string, error) {
+	f.commands = append(f.commands, append([]string(nil), command...))
+	if stdin == nil {
+		return "", nil
+	}
+	f.writes++
+	data, _ := io.ReadAll(stdin)
+	if f.alwaysShort || f.writes == 1 {
+		return fmt.Sprint(len(data) - 1), nil
+	}
+	return fmt.Sprint(len(data)), nil
+}
+
+func TestWriteTaskFileRetriesShortTransfer(t *testing.T) {
+	exec := &transferTaskExec{}
+	p := &Provisioner{taskExecutor: exec}
+	prefix := ShellTarget{}
+	if err := p.writeTaskFile(context.Background(), prefix, "/private", "instructions", []byte("prompt")); err != nil {
+		t.Fatal(err)
+	}
+	if exec.writes != 2 {
+		t.Fatalf("write attempts = %d, want 2", exec.writes)
+	}
+}
+
+func TestWriteTaskFileFailsAfterShortTransferRetry(t *testing.T) {
+	exec := &transferTaskExec{alwaysShort: true}
+	p := &Provisioner{taskExecutor: exec}
+	err := p.writeTaskFile(context.Background(), ShellTarget{}, "/private", "runner.sh", []byte("script"))
+	if err == nil || !strings.Contains(err.Error(), "task setup: runner.sh transfer incomplete (got 5 of 6 bytes)") {
+		t.Fatalf("transfer error = %v", err)
+	}
+	if exec.writes != 2 || len(exec.commands) != 2 {
+		t.Fatalf("write attempts=%d commands=%d", exec.writes, len(exec.commands))
 	}
 }
 

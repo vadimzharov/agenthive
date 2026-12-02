@@ -93,7 +93,7 @@ cd "${AGENT_WORKDIR:-/workspace}" 2>/dev/null || cd /workspace 2>/dev/null || tr
 # unattended environment.
 if [ -n "${AGENT_TASK_INSTRUCTIONS:-}" ]; then
     . /etc/agent-entrypoint/task-wait.sh
-    exec codex exec "$AGENT_TASK_INSTRUCTIONS" --dangerously-bypass-approvals-and-sandbox
+    exec codex exec --dangerously-bypass-approvals-and-sandbox -- "$AGENT_TASK_INSTRUCTIONS"
 fi
 
 # tmux, not a bare shell -- same reasoning as claude-entrypoint.sh's own

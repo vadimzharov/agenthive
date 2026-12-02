@@ -175,7 +175,7 @@ cd "${AGENT_WORKDIR:-/workspace}" 2>/dev/null || cd /workspace 2>/dev/null || tr
 # exactly for a sandbox like this one.
 if [ -n "${AGENT_TASK_INSTRUCTIONS:-}" ]; then
     . /etc/agent-entrypoint/task-wait.sh
-    exec claude -p "$AGENT_TASK_INSTRUCTIONS" --dangerously-skip-permissions
+    exec claude -p --dangerously-skip-permissions -- "$AGENT_TASK_INSTRUCTIONS"
 fi
 
 # tmux, not a bare shell: ttyd normally spawns a fresh process per browser

@@ -105,7 +105,7 @@ fi
 # behavior is completely untouched when this var is unset.
 if [ -n "${AGENT_TASK_INSTRUCTIONS:-}" ]; then
     . /etc/agent-entrypoint/task-wait.sh
-    exec opencode run "$AGENT_TASK_INSTRUCTIONS" --auto
+    exec opencode run --auto -- "$AGENT_TASK_INSTRUCTIONS"
 fi
 
 exec opencode "$@"
