@@ -8,7 +8,7 @@ cp "$root/mkdocs.yml" "$tmp/mkdocs.yml"
 cp -R "$root/docs" "$tmp/docs"
 
 # Build docs — the on_post_build hook generates Markdown copies and llms.txt.
-AGENTHIVE_OPENAPI_SPEC="$root/api/openapi/openapi.yaml" mkdocs build --strict --config-file "$tmp/mkdocs.yml"
+AGENTHIVE_DOCS_SITE_URL=https://docs.invalid/docs/ AGENTHIVE_OPENAPI_SPEC="$root/api/openapi/openapi.yaml" mkdocs build --strict --config-file "$tmp/mkdocs.yml"
 
 # Resolve the site_dir from mkdocs.yml (may be relative or absolute).
 SITE_DIR=$(python3 -c "
@@ -87,7 +87,7 @@ tmp3=$(mktemp -d)
 trap 'rm -rf "$tmp" "$tmp2" "$tmp3"' EXIT HUP INT TERM
 cp "$root/mkdocs.yml" "$tmp3/mkdocs.yml"
 cp -R "$root/docs" "$tmp3/docs"
-(cd "$tmp3" && AGENTHIVE_DOCS_TRY_IT=0 AGENTHIVE_OPENAPI_SPEC="$root/api/openapi/openapi.yaml" mkdocs build --strict --config-file mkdocs.yml)
+(cd "$tmp3" && AGENTHIVE_DOCS_TRY_IT=0 AGENTHIVE_DOCS_SITE_URL=https://vadimzharov.github.io/agenthive/ AGENTHIVE_OPENAPI_SPEC="$root/api/openapi/openapi.yaml" mkdocs build --strict --config-file mkdocs.yml)
 PAGES_SITE=$(python3 -c "
 import yaml
 with open('$tmp3/mkdocs.yml') as f:
@@ -202,6 +202,11 @@ if ! grep -q 'iframe-worker-shim' "$SITE_DIR/api/reference/index.html" 2>/dev/nu
   exit 1
 fi
 echo "Built-in build: external-service integrations disabled as expected"
+
+# Check every generated page under both supported mount paths, including 404.
+python3 "$root/hack/check-docs-pages.py" "$SITE_DIR" --prefix /docs/
+python3 "$root/hack/check-docs-pages.py" "$PAGES_SITE" --prefix /agenthive/
+python3 "$root/hack/check-docs-pages.py" --negative
 
 # Opt-in because the regular docs build container intentionally has no Node
 # or browser runtime. The browser suite exercises both builds when requested.
