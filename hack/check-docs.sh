@@ -24,6 +24,9 @@ print(sd)
 # Validate the generated Markdown copies and llms.txt.
 python3 "$root/hack/check-docs-md.py" --site-dir "$SITE_DIR" --config "$tmp/mkdocs.yml"
 
+# Validate UI docs links against the built site.
+python3 "$root/hack/check-docs-md.py" --site-dir "$SITE_DIR" --config "$tmp/mkdocs.yml" --check-ui-links
+
 # Run negative tests against the same build.
 python3 "$root/hack/check-docs-md.py" --site-dir "$SITE_DIR" --config "$tmp/mkdocs.yml" --negative
 
