@@ -507,6 +507,8 @@ type TaskRecord struct {
 	PodUID         string     `json:"podUid,omitempty"`
 	Reason         string     `json:"reason,omitempty"`
 	QueuedCount    int        `json:"queuedCount,omitempty"`
+	SessionID      string     `json:"sessionId,omitempty"`
+	ContinuedFrom  string     `json:"continuedFrom,omitempty"`
 }
 
 type TaskRequest struct {
@@ -514,6 +516,7 @@ type TaskRequest struct {
 	Repos          []RepoSpec `json:"repos,omitempty"`
 	Workdir        string     `json:"workdir,omitempty"`
 	TimeoutSeconds int        `json:"timeoutSeconds,omitempty"`
+	ContinueTask   string     `json:"continueTask,omitempty"`
 }
 
 type TaskSummary struct {

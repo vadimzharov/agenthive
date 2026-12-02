@@ -434,6 +434,8 @@ type AgentTaskRecord struct {
 	PodUID         string       `json:"podUid,omitempty"`
 	Reason         string       `json:"reason,omitempty"`
 	QueuedCount    int          `json:"queuedCount,omitempty"`
+	SessionID      string       `json:"sessionId,omitempty"`
+	ContinuedFrom  string       `json:"continuedFrom,omitempty"`
 }
 
 // AgentActiveTask is the summary included in list responses.

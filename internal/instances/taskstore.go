@@ -56,6 +56,8 @@ type storedTaskRequest struct {
 	Request     TaskRequest `json:"request"`
 	RequestedBy string      `json:"requestedBy"`
 	CreatedAt   time.Time   `json:"createdAt"`
+	SessionID   string      `json:"sessionId,omitempty"`
+	ContinuedFrom string    `json:"continuedFrom,omitempty"`
 }
 
 func taskRequestName(instanceID, taskID string) string {
