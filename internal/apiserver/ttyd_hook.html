@@ -104,15 +104,22 @@
     function onParentMessage(event) {
       if (event.source !== window.parent || !event.data) return;
       if (event.data.type === "ah-release" && pointerDown) {
-        var rect = term.element.getBoundingClientRect();
-        var cellHeight = rect.height / Math.max(1, term.rows);
-        var y = event.data.edge === "top" ? rect.top + cellHeight / 2 : event.data.edge === "bottom" ? rect.bottom - cellHeight / 2 : Math.max(rect.top + cellHeight / 2, Math.min(rect.bottom - cellHeight / 2, lastPointer.y));
-        var target = document;
-        target.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, cancelable: true, view: window, button: 0, buttons: 0, clientX: lastPointer.x, clientY: y }));
         // Only when an app in the terminal (tmux) asked for mouse reports:
-        // otherwise the SGR bytes would be typed into the shell as text.
+        // otherwise the SGR bytes would be typed into the shell as text. For
+        // tracked drags, send just the ttyd-bound SGR release: a synthetic
+        // mouseup makes xterm send a second release at the clamped screen edge,
+        // which can leave tmux in copy mode instead of completing the copy.
         var tracking = term.modes && term.modes.mouseTrackingMode && term.modes.mouseTrackingMode !== "none";
-        if (tracking && typeof event.data.sgr === "string" && /^\x1b\[<0;\d+;\d+m$/.test(event.data.sgr) && term._core && term._core._onData) term._core._onData.fire(event.data.sgr);
+        if (tracking && typeof event.data.sgr === "string" && /^\x1b\[<0;\d+;\d+m$/.test(event.data.sgr) && term._core && term._core._onData) {
+          term._core._onData.fire(event.data.sgr);
+        } else {
+          // With tracking off xterm owns selection locally, so finish that
+          // selection with a synthetic mouseup clamped inside its viewport.
+          var rect = term.element.getBoundingClientRect();
+          var cellHeight = rect.height / Math.max(1, term.rows);
+          var y = event.data.edge === "top" ? rect.top + cellHeight / 2 : event.data.edge === "bottom" ? rect.bottom - cellHeight / 2 : Math.max(rect.top + cellHeight / 2, Math.min(rect.bottom - cellHeight / 2, lastPointer.y));
+          document.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, cancelable: true, view: window, button: 0, buttons: 0, clientX: lastPointer.x, clientY: y }));
+        }
         pointerDown = false;
         return;
       }
