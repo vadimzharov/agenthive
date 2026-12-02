@@ -2933,8 +2933,10 @@ paths:
         extension capability namespaces. Every non-empty field is validated
         with `resource.ParseQuantity` — quota pods and PVCs must be positive
         integers, other values must be valid Kubernetes quantities (e.g.
-        "250m", "512Mi", "16Gi"). Empty fields are skipped and keep their
-        current values. Returns the updated settings on success. Validation
+        "250m", "512Mi", "16Gi"). The request replaces all nine values: an
+        omitted or empty field is saved empty and then reads back as its
+        built-in default, not as its current value. Send the full object
+        from `GET` with your changes. Returns the updated settings on success. Validation
         errors return `400` with the offending field name. Admin-only.
       tags:
         - Settings
@@ -3099,7 +3101,10 @@ paths:
       summary: Set user field gating settings
       description: >
         Saves the fleet-wide user-field-gating configuration. Replaces all
-        fields in one call. `allowHostnameOverrides`, `allowBuildkit`, and
+        fields in one call: an omitted field is saved as its zero value
+        (`false`, an empty list, `""`), so a partial body can revoke a
+        permission that is currently granted or clear `defaultRuntimeClass`.
+        Send the full object from `GET` with your changes. `allowHostnameOverrides`, `allowBuildkit`, and
         `allowK8sSandbox` are booleans controlling whether non-admin users
         may set the corresponding instance fields. `allowedRuntimeClasses` is
         a list of RuntimeClass names non-admins may select (empty means none).
@@ -3975,7 +3980,9 @@ components:
       description: >
         Fleet-wide default ResourceQuota and LimitRange values applied to
         every extension capability namespace. All fields are Kubernetes
-        quantity strings. Empty fields are skipped on PUT (keep current value).
+        quantity strings. `GET` always returns all nine fields, with built-in
+        defaults filled in. On `PUT`, an omitted or empty field resets to its
+        built-in default (it does not keep the current value).
       properties:
         quotaMaxPods:
           type: string
@@ -4008,16 +4015,6 @@ components:
         defaultLimitMemory:
           type: string
           description: LimitRange default memory limit. Default "2Gi".
-      required:
-        - quotaMaxPods
-        - quotaCpuRequests
-        - quotaMemoryRequests
-        - quotaMemoryLimits
-        - quotaStorageRequests
-        - quotaMaxPvcs
-        - defaultRequestCpu
-        - defaultRequestMemory
-        - defaultLimitMemory
 
     LLMEndpoint:
       type: object
@@ -4042,18 +4039,21 @@ components:
           items:
             type: string
           description: >
-            List of model names available through this gateway.
+            List of model names available through this gateway. Optional
+            on `PUT`; an omitted list is saved and returned as `null`.
       required:
         - name
         - baseUrl
-        - models
 
     UserFieldGatingSettings:
       type: object
       description: >
         Controls which instance fields non-admin users may set (issue #228).
         Defaults are all `false`/empty, meaning non-admins can only use
-        defaults and de-escalate existing gated fields.
+        defaults and de-escalate existing gated fields. `GET` always returns
+        all five fields. `PUT` replaces all five: an omitted field is saved as
+        its zero value (`false`, an empty list, `""`), which can revoke a
+        permission or clear the default RuntimeClass.
       properties:
         allowHostnameOverrides:
           type: boolean
@@ -4082,12 +4082,6 @@ components:
           description: >
             RuntimeClass used when a non-admin omits the field. Empty means
             cluster default.
-      required:
-        - allowHostnameOverrides
-        - allowBuildkit
-        - allowK8sSandbox
-        - allowedRuntimeClasses
-        - defaultRuntimeClass
 
     AgentCapabilitySpec:
       type: object

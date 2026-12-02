@@ -1562,9 +1562,13 @@ func TestOpenAPISettingsSemantics(t *testing.T) {
 			t.Errorf("PUT read-only API key = %v, want false", got)
 		}
 
-		// Schema: LLMEndpoint must require name and baseUrl.
+		// Schema: LLMEndpoint must require name and baseUrl; models is
+		// optional on PUT (SetLLMEndpoints validates only name and baseUrl).
 		schema := specSchema(t, doc, "LLMEndpoint")
-		for _, req := range []string{"name", "baseUrl", "models"} {
+		if slices.Contains(schema.Required, "models") {
+			t.Error("LLMEndpoint must not require \"models\": the handler accepts an omitted list")
+		}
+		for _, req := range []string{"name", "baseUrl"} {
 			found := false
 			for _, r := range schema.Required {
 				if r == req {
