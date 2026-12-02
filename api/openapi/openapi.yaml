@@ -2126,14 +2126,18 @@ paths:
         "500":
           description: >
             If an error occurs during preflight, the standard Error response
-            is returned. If an error occurs after moves begin, the body
-            includes `error`, `moved`, and `conflicts`; inspect `moved` and
-            safely retry the same request to continue.
+            is returned (only `error` field). If an error occurs after moves
+            begin, the body includes `error`, `moved`, and `conflicts`;
+            inspect `moved` and safely retry the same request to continue.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/RekeyOwnerPartialFailure"
+                anyOf:
+                  - $ref: "#/components/schemas/Error"
+                  - $ref: "#/components/schemas/RekeyOwnerPartialFailure"
               examples:
+                preflightError:
+                  $ref: "#/components/examples/RekeyOwnerPreflightErrorExample"
                 partialFailure:
                   $ref: "#/components/examples/RekeyOwnerPartialFailureExample"
 
@@ -5548,6 +5552,11 @@ components:
           repositories: []
           savedConfigs:
             - my-config
+
+    RekeyOwnerPreflightErrorExample:
+      summary: Storage error during preflight; nothing moved
+      value:
+        error: "list credentials for local:alice: storage error"
 
     RekeyOwnerConflictExample:
       summary: Name clash found during preflight; nothing moved

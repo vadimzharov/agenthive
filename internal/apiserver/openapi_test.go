@@ -1462,7 +1462,7 @@ func TestOpenAPIRekeyOwnerPartialMoveSemantics(t *testing.T) {
 		t.Error("rekey 409 description must mention the moved field for mid-move clashes")
 	}
 
-	// 500 response must document partial failure shape.
+	// 500 response must document both preflight Error and partial-move shapes.
 	errResp := rekeyOp.Responses.Value("500")
 	if errResp == nil || errResp.Value == nil {
 		t.Fatal("rekey 500 response not found")
@@ -1471,8 +1471,34 @@ func TestOpenAPIRekeyOwnerPartialMoveSemantics(t *testing.T) {
 	if errResp.Value.Description != nil {
 		errDesc = *errResp.Value.Description
 	}
+	if !strings.Contains(errDesc, "preflight") {
+		t.Error("rekey 500 description must mention preflight errors")
+	}
 	if !strings.Contains(errDesc, "moved") {
 		t.Error("rekey 500 description must mention the moved field for partial failures")
+	}
+
+	// 500 response schema must use anyOf to model both shapes.
+	errContent := errResp.Value.Content["application/json"]
+	if errContent == nil || errContent.Schema == nil || errContent.Schema.Value == nil {
+		t.Fatal("rekey 500 response schema not found")
+	}
+	errSchema := errContent.Schema.Value
+	if len(errSchema.AnyOf) != 2 {
+		t.Fatalf("rekey 500 schema anyOf has %d entries, want 2", len(errSchema.AnyOf))
+	}
+	// Collect the refs from anyOf.
+	var anyOfRefs []string
+	for _, sub := range errSchema.AnyOf {
+		if sub != nil && sub.Ref != "" {
+			anyOfRefs = append(anyOfRefs, sub.Ref)
+		}
+	}
+	if !slices.Contains(anyOfRefs, "#/components/schemas/Error") {
+		t.Error("rekey 500 anyOf must include Error schema for preflight errors")
+	}
+	if !slices.Contains(anyOfRefs, "#/components/schemas/RekeyOwnerPartialFailure") {
+		t.Error("rekey 500 anyOf must include RekeyOwnerPartialFailure schema for mid-move errors")
 	}
 
 	// RekeyOwnerPartialFailure schema must exist with required fields.
@@ -1486,13 +1512,70 @@ func TestOpenAPIRekeyOwnerPartialMoveSemantics(t *testing.T) {
 		}
 	}
 
-	// Partial failure example must validate against the schema.
+	// Error schema must exist with required fields.
+	errorSchema := doc.Components.Schemas["Error"]
+	if errorSchema == nil || errorSchema.Value == nil {
+		t.Fatal("Error schema not found")
+	}
+	if !slices.Contains(errorSchema.Value.Required, "error") {
+		t.Error("Error schema must require error field")
+	}
+
+	// Preflight error example must validate against Error schema.
+	preflightExample := doc.Components.Examples["RekeyOwnerPreflightErrorExample"]
+	if preflightExample == nil || preflightExample.Value == nil {
+		t.Fatal("RekeyOwnerPreflightErrorExample not found")
+	}
+	if err := errorSchema.Value.VisitJSON(preflightExample.Value.Value); err != nil {
+		t.Errorf("preflight error example does not match Error schema: %v", err)
+	}
+	// Preflight error example must NOT have moved or conflicts fields.
+	preflightVal, ok := preflightExample.Value.Value.(map[string]interface{})
+	if !ok {
+		t.Fatal("preflight error example value is not an object")
+	}
+	if _, has := preflightVal["moved"]; has {
+		t.Error("preflight error example must not contain moved field")
+	}
+	if _, has := preflightVal["conflicts"]; has {
+		t.Error("preflight error example must not contain conflicts field")
+	}
+
+	// Partial failure example must validate against RekeyOwnerPartialFailure schema.
 	partialExample := doc.Components.Examples["RekeyOwnerPartialFailureExample"]
 	if partialExample == nil || partialExample.Value == nil {
 		t.Fatal("RekeyOwnerPartialFailureExample not found")
 	}
 	if err := partialSchema.Value.VisitJSON(partialExample.Value.Value); err != nil {
 		t.Errorf("partial failure example does not match schema: %v", err)
+	}
+	// Partial failure example must have moved and conflicts fields.
+	partialVal, ok := partialExample.Value.Value.(map[string]interface{})
+	if !ok {
+		t.Fatal("partial failure example value is not an object")
+	}
+	if _, has := partialVal["moved"]; !has {
+		t.Error("partial failure example must contain moved field")
+	}
+	if _, has := partialVal["conflicts"]; !has {
+		t.Error("partial failure example must contain conflicts field")
+	}
+
+	// Both examples must be referenced from the 500 response.
+	if errContent.Examples == nil {
+		t.Fatal("rekey 500 response has no examples")
+	}
+	var exampleRefs []string
+	for _, ex := range errContent.Examples {
+		if ex != nil && ex.Ref != "" {
+			exampleRefs = append(exampleRefs, ex.Ref)
+		}
+	}
+	if !slices.Contains(exampleRefs, "#/components/examples/RekeyOwnerPreflightErrorExample") {
+		t.Error("rekey 500 examples must include preflight error example")
+	}
+	if !slices.Contains(exampleRefs, "#/components/examples/RekeyOwnerPartialFailureExample") {
+		t.Error("rekey 500 examples must include partial failure example")
 	}
 }
 
