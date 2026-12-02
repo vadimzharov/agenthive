@@ -17,7 +17,7 @@ rm -f "$USER_DATA_DIR"/Singleton*
 rm -f /tmp/.X99-lock /tmp/.X11-unix/X99
 mkdir -m 1777 -p /tmp/.X11-unix
 
-Xvnc :99 -localhost -SecurityTypes None -AcceptSetDesktopSize -geometry 1920x1080 -depth 24 &
+Xvnc :99 -localhost -rfbport 5900 -SecurityTypes None -AcceptSetDesktopSize -geometry 1920x1080 -depth 24 &
 xvnc_pid=$!
 
 _wait=0
