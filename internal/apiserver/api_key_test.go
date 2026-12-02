@@ -350,6 +350,10 @@ func TestScopeEnforcementReadOnlyDeny(t *testing.T) {
 	if scopeEnforcement(req, id, false) {
 		t.Error("read-only should deny terminal")
 	}
+	req = httptest.NewRequest("GET", "/api/instances/x/terminal-history", nil)
+	if scopeEnforcement(req, id, false) {
+		t.Error("read-only should deny terminal history")
+	}
 
 	// Deny browser
 	req = httptest.NewRequest("GET", "/api/instances/x/browser/", nil)

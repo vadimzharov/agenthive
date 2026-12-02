@@ -7,7 +7,7 @@
     var pointerDown = false;
     var lastPointer = { x: 0, y: 0 };
     function onTerminalMouseDown(event) {
-      if (event.button !== 0) return;
+      if (event.button !== 0 || !term.element.contains(event.target)) return;
       pointerDown = true;
       lastPointer = { x: event.clientX, y: event.clientY };
       window.parent.postMessage({ type: "ah-pointer", phase: "down" }, "*");
@@ -89,7 +89,7 @@
       if (event.data.type === "ah-release" && pointerDown) {
         var rect = term.element.getBoundingClientRect();
         var cellHeight = rect.height / Math.max(1, term.rows);
-        var y = event.data.edge === "top" ? rect.top + cellHeight / 2 : rect.bottom - cellHeight / 2;
+        var y = event.data.edge === "top" ? rect.top + cellHeight / 2 : event.data.edge === "bottom" ? rect.bottom - cellHeight / 2 : Math.max(rect.top + cellHeight / 2, Math.min(rect.bottom - cellHeight / 2, lastPointer.y));
         var target = document;
         target.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, cancelable: true, view: window, button: 0, buttons: 0, clientX: lastPointer.x, clientY: y }));
         pointerDown = false;

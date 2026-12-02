@@ -51,7 +51,11 @@ export function writeClipboard(win, text) {
   if (!text) return Promise.resolve(false);
   const clip = win.navigator.clipboard;
   if (clip?.writeText) {
-    return Promise.resolve().then(() => clip.writeText(text)).then(() => true, () => execCommandCopy(win, text));
+    try {
+      return Promise.resolve(clip.writeText(text)).then(() => true, () => execCommandCopy(win, text));
+    } catch {
+      return Promise.resolve(execCommandCopy(win, text));
+    }
   }
   return Promise.resolve(execCommandCopy(win, text));
 }
