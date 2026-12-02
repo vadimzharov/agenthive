@@ -25,12 +25,6 @@ type routeAllowlistEntry struct {
 }
 
 var undocumentedAllowlist = map[string]routeAllowlistEntry{
-	"GET /api/settings/storage-class":                 {"GET /api/settings/storage-class", "settings"},
-	"PUT /api/settings/storage-class":                 {"PUT /api/settings/storage-class", "settings"},
-	"GET /api/settings/domain":                        {"GET /api/settings/domain", "settings"},
-	"PUT /api/settings/domain":                        {"PUT /api/settings/domain", "settings"},
-	"GET /api/settings/routing":                       {"GET /api/settings/routing", "settings"},
-	"PUT /api/settings/routing":                       {"PUT /api/settings/routing", "settings"},
 	"GET /api/settings/capability-namespace-defaults": {"GET /api/settings/capability-namespace-defaults", "settings"},
 	"PUT /api/settings/capability-namespace-defaults": {"PUT /api/settings/capability-namespace-defaults", "settings"},
 	"GET /api/settings/llm-endpoints":                 {"GET /api/settings/llm-endpoints", "settings"},
@@ -258,6 +252,13 @@ func TestOpenAPIDocumentedResponsePoliciesMatchHandlers(t *testing.T) {
 		"DELETE /api/auth/keys/{id}":       {"204", "400", "401", "403", "404"},
 		"GET /api/settings/api-key-expiry": {"200", "401", "403"},
 		"PUT /api/settings/api-key-expiry": {"200", "400", "401", "403", "415"},
+		// Settings: storage-class, domain, routing
+		"GET /api/settings/storage-class": {"200", "401", "403", "500"},
+		"PUT /api/settings/storage-class": {"200", "400", "401", "403", "415", "500"},
+		"GET /api/settings/domain":        {"200", "401"},
+		"PUT /api/settings/domain":        {"200", "400", "401", "403", "415", "500"},
+		"GET /api/settings/routing":       {"200", "401", "403", "500"},
+		"PUT /api/settings/routing":       {"200", "400", "401", "403", "415", "500"},
 		// Credentials
 		"GET /api/credentials":             {"200"},
 		"POST /api/credentials":            {"201", "400", "403", "409", "415"},
@@ -357,6 +358,13 @@ func TestOpenAPILifecycleResponseContracts(t *testing.T) {
 		{"post", "/api/auth/keys", "201", "APIKeyWithSecret"},
 		{"get", "/api/settings/api-key-expiry", "200", "APIKeyExpirySettings"},
 		{"put", "/api/settings/api-key-expiry", "200", "APIKeyExpirySettings"},
+		// Settings: storage-class, domain, routing
+		{"get", "/api/settings/storage-class", "200", "StorageClassSettings"},
+		{"put", "/api/settings/storage-class", "200", "StorageClassSettings"},
+		{"get", "/api/settings/domain", "200", "DomainSettings"},
+		{"put", "/api/settings/domain", "200", "DomainSettings"},
+		{"get", "/api/settings/routing", "200", "RoutingSettings"},
+		{"put", "/api/settings/routing", "200", "RoutingSettings"},
 		// Custom skills
 		{"get", "/api/custom-skills", "200", "array:CustomSkillResponse"},
 		{"post", "/api/custom-skills", "201", "CustomSkillResponse"},
@@ -389,6 +397,12 @@ func TestOpenAPILifecycleResponseContracts(t *testing.T) {
 		{"post", "/api/capabilities/{id}/reset", "200", "CapabilityDefinitionResponse"},
 		{"put", "/api/capabilities/{id}/skill", "200", "CapabilityInfo"},
 		{"get", "/api/capabilities/buildkit/isolation", "200", "BuildkitIsolationSettings"},
+		{"get", "/api/settings/storage-class", "200", "StorageClassSettings"},
+		{"put", "/api/settings/storage-class", "200", "StorageClassSettings"},
+		{"get", "/api/settings/domain", "200", "DomainSettings"},
+		{"put", "/api/settings/domain", "200", "DomainSettings"},
+		{"get", "/api/settings/routing", "200", "RoutingSettings"},
+		{"put", "/api/settings/routing", "200", "RoutingSettings"},
 	}
 	for _, test := range tests {
 		t.Run(test.method+" "+test.path, func(t *testing.T) {
@@ -1389,6 +1403,137 @@ func TestHandleOpenAPIJSONReadOnlyAllowed(t *testing.T) {
 		t.Fatalf("route %q not in readOnlyAllowedPatterns", pattern)
 	} else if !allowed {
 		t.Errorf("route %q should be read-only allowed", pattern)
+	}
+}
+
+func TestOpenAPIStorageDomainRoutingSemantics(t *testing.T) {
+	doc := loadOpenAPISpec(t)
+
+	checks := []struct {
+		name       string
+		request    string
+		response   string
+		examples   []string
+		reqExample map[string]any
+	}{
+		{
+			name:       "storage class",
+			request:    "SetStorageClassRequest",
+			response:   "StorageClassSettings",
+			examples:   []string{"SetStorageClassRequestOverride", "SetStorageClassRequestReset", "StorageClassSettingsClusterDefault", "StorageClassSettingsOverride"},
+			reqExample: map[string]any{"storageClassName": "fast-ssd"},
+		},
+		{
+			name:       "domain",
+			request:    "SetDomainRequest",
+			response:   "DomainSettings",
+			examples:   []string{"SetDomainRequestExample", "DomainSettingsDefault", "DomainSettingsConfigured"},
+			reqExample: map[string]any{"domain": "agents.example.com", "exposeByDefault": true},
+		},
+		{
+			name:     "routing",
+			request:  "SetRoutingRequest",
+			response: "RoutingSettings",
+			examples: []string{"SetRoutingRequestHTTPRoute", "SetRoutingRequestIngress", "RoutingSettingsDefaultIngress", "RoutingSettingsHTTPRoute"},
+			reqExample: map[string]any{
+				"type":        "httpRoute",
+				"parentRefs":  []any{map[string]any{"name": "main-gateway", "namespace": "gateway-system", "sectionName": "https"}},
+				"labels":      []any{map[string]any{"key": "team", "value": "platform"}},
+				"annotations": []any{},
+			},
+		},
+	}
+	for _, check := range checks {
+		t.Run(check.name, func(t *testing.T) {
+			requestSchema := specSchema(t, doc, check.request)
+			responseSchema := specSchema(t, doc, check.response)
+			if err := requestSchema.VisitJSON(check.reqExample); err != nil {
+				t.Errorf("request example does not match %s: %v", check.request, err)
+			}
+			for _, exampleName := range check.examples {
+				example := doc.Components.Examples[exampleName]
+				if example == nil || example.Value == nil {
+					t.Fatalf("missing example %q", exampleName)
+				}
+				value := example.Value.Value
+				if strings.HasPrefix(exampleName, "Set") {
+					if err := requestSchema.VisitJSON(value); err != nil {
+						t.Errorf("example %s does not match %s: %v", exampleName, check.request, err)
+					}
+				} else if err := responseSchema.VisitJSON(value); err != nil {
+					t.Errorf("example %s does not match %s: %v", exampleName, check.response, err)
+				}
+			}
+		})
+	}
+
+	storageRequest := specSchema(t, doc, "SetStorageClassRequest")
+	if !slices.Contains(storageRequest.Required, "storageClassName") {
+		t.Error("SetStorageClassRequest must require storageClassName")
+	}
+	if !strings.Contains(storageRequest.Description, "accepts an omitted field") {
+		t.Error("storage class request schema must document omitted-field reset semantics")
+	}
+
+	domainRequest := specSchema(t, doc, "SetDomainRequest")
+	if slices.Contains(domainRequest.Required, "domain") {
+		t.Error("SetDomainRequest.domain must be optional because omission clears the saved domain")
+	}
+	if err := domainRequest.VisitJSON(map[string]any{}); err != nil {
+		t.Errorf("SetDomainRequest must accept an omitted domain: %v", err)
+	}
+	if !strings.Contains(domainRequest.Description, "omitting it decodes to") || !strings.Contains(domainRequest.Description, "clears the saved domain") {
+		t.Error("SetDomainRequest must warn that omitting domain clears it")
+	}
+	if slices.Contains(domainRequest.Required, "exposeByDefault") {
+		t.Error("SetDomainRequest.exposeByDefault must be optional to preserve existing value")
+	}
+	if !strings.Contains(domainRequest.Description, "omitted or `null` preserves") {
+		t.Error("SetDomainRequest must document omitted/null preservation semantics")
+	}
+
+	routingRequest := specSchema(t, doc, "SetRoutingRequest")
+	if !slices.Contains(routingRequest.Required, "type") {
+		t.Error("SetRoutingRequest must require type")
+	}
+	if slices.Contains(routingRequest.Required, "parentRefs") {
+		t.Error("SetRoutingRequest.parentRefs is conditional, not always required")
+	}
+
+	for route, want := range map[string]struct {
+		access   string
+		readOnly bool
+	}{
+		"GET /api/settings/storage-class": {"admin", false},
+		"PUT /api/settings/storage-class": {"admin", false},
+		"GET /api/settings/domain":        {"user", true},
+		"PUT /api/settings/domain":        {"admin", false},
+		"GET /api/settings/routing":       {"admin", false},
+		"PUT /api/settings/routing":       {"admin", false},
+	} {
+		method, path, _ := strings.Cut(route, " ")
+		operation := doc.Paths.Value(path).GetOperation(method)
+		if got := operation.Extensions["x-agenthive-access-level"]; got != want.access {
+			t.Errorf("%s access level = %v, want %q", route, got, want.access)
+		}
+		if got := operation.Extensions["x-agenthive-read-only-api-key-allowed"]; got != want.readOnly {
+			t.Errorf("%s read-only API key allowed = %v, want %t", route, got, want.readOnly)
+		}
+	}
+
+	domainDescription := doc.Paths.Value("/api/settings/domain").Put.Description
+	if !strings.Contains(domainDescription, "omission decodes") || !strings.Contains(domainDescription, "clears") {
+		t.Error("domain settings operation must warn that omitting domain clears it")
+	}
+	if !strings.Contains(domainDescription, "enables a newly") || !strings.Contains(domainDescription, "current domain") {
+		t.Error("domain settings operation must document edit-time default-host generation")
+	}
+
+	routingDescription := doc.Paths.Value("/api/settings/routing").Put.Description
+	for _, phrase := range []string{"HTTPRoute mode requires at least one", "DNS-1123", "duplicate", "next update"} {
+		if !strings.Contains(routingDescription, phrase) {
+			t.Errorf("routing description must document %q", phrase)
+		}
 	}
 }
 
