@@ -13,6 +13,10 @@
       color: #666; font-size: 14px;
     }
     #scalar-loading.error { color: #c00; }
+    /* Scalar 1.86 still renders its developer-tools header on localhost
+     * hostnames (e.g. a kubectl port-forward) despite
+     * showDeveloperTools: 'never'. */
+    #api-reference header[aria-label="Developer Tools"] { display: none !important; }
   </style>
 </head>
 <body>
