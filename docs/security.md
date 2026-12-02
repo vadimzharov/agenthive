@@ -166,9 +166,11 @@ Read this before exposing AgentHive beyond your own workstation.
   Unsharing doesn't revoke copies already in running agents — rotate the
   credential value to revoke it.
 - **Credential editing is replace-only.** The API and UI never read stored
-  credential values back for editing. SSH key fields are plain text;
-  registry password is a masked placeholder. Leaving one untouched preserves
-  its stored value. An edit changes the
+  credential values back for editing. Edit dialogs open with empty fields and
+  a "stored value hidden" placeholder; leaving a field empty preserves its
+  stored value. (What you type into the SSH key fields is shown as plain text
+  so you can check a pasted key; env values and registry passwords stay masked
+  while typing.) An edit changes the
   central library only; attached instance copies refresh through normal
   instance Update.
 - **Admins can't attach another user's personal credential.** If an admin
