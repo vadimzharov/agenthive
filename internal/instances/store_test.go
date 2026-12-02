@@ -416,25 +416,32 @@ func TestSetDeletionProtectionDetectsDeletionBetweenRetries(t *testing.T) {
 		t.Fatal(err)
 	}
 	patches := 0
-	store.dyn.(*dynamicfake.FakeDynamicClient).PrependReactor("patch", "agentinstances", func(ktesting.Action) (bool, runtime.Object, error) {
-		patches++
-		if patches == 1 {
-			cr, err := store.GetCR(ctx, spec.ID)
-			if err != nil {
-				return true, nil, err
-			}
-			stamp := metav1.Now()
-			cr.DeletionTimestamp = &stamp
-			u, err := toUnstructured(cr)
-			if err != nil {
-				return true, nil, err
-			}
-			if _, err = store.crs().Update(ctx, u, metav1.UpdateOptions{}); err != nil {
-				return true, nil, err
-			}
-			return true, nil, staleResourceVersionError(spec.ID)
+	gets := 0
+	dyn := store.dyn.(*dynamicfake.FakeDynamicClient)
+	cr, err := store.GetCR(ctx, spec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stamp := metav1.Now()
+	cr.DeletionTimestamp = &stamp
+	deleting, err := toUnstructured(cr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dyn.PrependReactor("get", "agentinstances", func(action ktesting.Action) (bool, runtime.Object, error) {
+		// SetDeletionProtection's initial GET succeeds, then its retry GET
+		// observes a record that became deleting after the failed patch.
+		if action.(ktesting.GetAction).GetName() != spec.ID {
+			return false, nil, nil
 		}
-		return false, nil, nil
+		if gets++; gets == 1 {
+			return false, nil, nil
+		}
+		return true, deleting.DeepCopyObject(), nil
+	})
+	dyn.PrependReactor("patch", "agentinstances", func(ktesting.Action) (bool, runtime.Object, error) {
+		patches++
+		return true, nil, staleResourceVersionError(spec.ID)
 	})
 	if err := store.SetDeletionProtection(ctx, spec.ID, true, "local:alice"); !errors.Is(err, ErrDeleting) {
 		t.Fatalf("SetDeletionProtection error = %v, want ErrDeleting", err)
