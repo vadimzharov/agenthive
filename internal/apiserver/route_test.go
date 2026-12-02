@@ -267,6 +267,7 @@ var goldenRoutes = []struct {
 	{"POST /api/instances/{id}/restart", owner, false},
 	{"POST /api/instances/{id}/rerun", owner, false},
 	{"POST /api/instances/{id}/workspace", owner, false},
+	{"POST /api/instances/{id}/files", owner, false},
 	{"GET /api/instances/{id}/workspace", owner, false},
 	{"DELETE /api/instances/{id}/workspace", owner, false},
 	{"GET /api/instances/{id}/workspace/shell", owner, true},
