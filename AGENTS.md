@@ -2,7 +2,7 @@
 
 Instructions for Claude Code (and other coding agents) working in this repo.
 See `docs/` for the full documentation (`docs/architecture.md` for the
-design, `docs/api.md` for the REST API, `docs/installation.md` for
+design, `api/openapi/openapi.yaml` for the REST API, `docs/installation.md` for
 deployment) -- this file is the short version: how to build, verify, and ship a
 change here without breaking the live deployment. Releasing is covered
 separately in `RELEASING.md`.
@@ -223,7 +223,7 @@ Don't commit straight to `main` for issue work. Per issue:
 6. **Check whether the docs need an update.** Every issue, before you
    finish: does the change add, remove or alter anything a user or API
    client sees? Typical cases: an `/api/...` route or field
-   (`docs/api.md`), a UI page or flow (`docs/ui-guide.md`, screenshots in
+   (`api/openapi/openapi.yaml`), a UI page or flow (`docs/ui-guide.md`, screenshots in
    `docs/images/`), a chart value or install/upgrade step
    (`docs/installation.md`, `agentic-install.md`, `agentic-upgrade.md`),
    a security-relevant

@@ -494,7 +494,7 @@ land:
   and saved configs they had, and admins can't share or reassign them one by
   one. After switching: have each user sign in once, then move their old
   subject's objects to the new one -- **Settings → Owners → Move to…**, or
-  `POST /api/owners/rekey` (`docs/api.md`) with `dryRun` first. Owners that
+  `POST /api/owners/rekey` ([API reference](docs/api/)) with `dryRun` first. Owners that
   can't sign in under the new mode are marked there. Plan this with the
   user before switching; on an existing install, list the owners first
   (`GET /api/owners`) so you know which subjects need moving.
@@ -548,7 +548,7 @@ Common problems:
 | Creating or editing an instance hangs, or `kubectl get agentinstances` shows no PHASE long after the upgrade | The controller isn't running or lacks RBAC: look for `acquired lease` and RBAC errors (`agentinstances`, `leases`, `statefulsets` watch) in AgentHive's log. The chart's Role and ClusterRole grant them, so a values file or tooling that strips them breaks it. |
 | The agent page's Status tab says *listing events in hive-…: … forbidden* | The ClusterRole lacks `events` `get`/`list` (added with the Status tab's live details, #42): a values file or tooling that manages RBAC outside the chart needs the rule. Everything else on the tab still works. |
 | `helm upgrade` fails on the `CustomResourceDefinition` | The upgrading user can't create or update CRDs (step 1). |
-| Scripts get `202` instead of a result from `POST`/`PUT`/`DELETE /api/instances...` | Expected since the asynchronous API: add `?wait=true` for the old synchronous behaviour, or follow `requestId` (`docs/api.md`, "Following a change"). |
+| Scripts get `202` instead of a result from `POST`/`PUT`/`DELETE /api/instances...` | Expected since the asynchronous API: add `?wait=true` for the old synchronous behaviour, or follow `requestId` ([API reference](docs/api/)). |
 | Instances missing from `/api/instances` | Crossing v0.3.0: instances created before it are expected to disappear until migrated (`agentic-migrate-v0.3.md`); AgentHive's log says "skipping legacy instance record". Otherwise: AgentHive is running in a different namespace than before (its store lives there). Check `-n`. |
 | Update / Update all fails with `cannot patch "agent-sa" with kind ServiceAccount … forbidden`, agent `Degraded` | ClusterRole up to v0.5.4 missing `patch` verb on `serviceaccounts` (#305). Upgrade to the fixed release; agents recover on the controller's next retry (5s–10m backoff). If the hotfix ClusterRole/Binding was applied, delete both afterwards. |
 | Creating an agent with a repository never finishes, clone Job `BackoffLimitExceeded` or clone pod `runAsNonRoot != true` / `No user exists for uid 1000` | v0.5.4 clone Job violates restricted PSA and has no passwd entry for uid 1000 (#306). Upgrade to the fixed release; stuck agents finish by themselves on the controller's next retry, or delete and recreate them. |
