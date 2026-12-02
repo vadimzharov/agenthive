@@ -31,16 +31,17 @@ jobs:
           REF_NAME: ${{ github.ref_name }}
           INPUT_TAG: ${{ inputs.tag }}
           REPOSITORY: ${{ github.repository }}
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
           if [ "$EVENT_NAME" = workflow_dispatch ]; then tag=$INPUT_TAG; else tag=$REF_NAME; fi
-          case "$tag" in
-            v[0-9]*.[0-9]*.[0-9]*) ;;
-            *) echo "Expected a stable vX.Y.Z tag, got: $tag" >&2; exit 1 ;;
-          esac
           if ! printf '%s' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
-            echo "Expected a stable vX.Y.Z tag, got: $tag" >&2; exit 1
+            if [ "$EVENT_NAME" = workflow_dispatch ]; then
+              echo "Expected a stable vX.Y.Z tag, got: $tag" >&2
+              exit 1
+            fi
+            echo "Skipping non-stable tag: $tag"
+            echo "value=" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
           if ! git ls-remote --exit-code "https://github.com/$REPOSITORY.git" "refs/tags/$tag" >/dev/null 2>&1; then
             echo "Stable tag does not exist: $tag" >&2; exit 1
@@ -49,6 +50,7 @@ jobs:
 
   build:
     needs: validate
+    if: needs.validate.outputs.tag != ''
     runs-on: ubuntu-latest
     permissions:
       contents: read
