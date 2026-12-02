@@ -12,6 +12,8 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"golang.org/x/crypto/bcrypt"
+
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/vadimzharov/agenthive/api/openapi"
 	"github.com/vadimzharov/agenthive/internal/instances"
@@ -23,30 +25,9 @@ type routeAllowlistEntry struct {
 }
 
 var undocumentedAllowlist = map[string]routeAllowlistEntry{
-	"POST /api/auth/login":                    {"POST /api/auth/login", "auth login"},
-	"POST /api/auth/logout":                   {"POST /api/auth/logout", "auth logout"},
-	"POST /api/instances/{id}/save-config":    {"POST /api/instances/{id}/save-config", "saved configs"},
-	"PUT /api/instances/{id}/owner":           {"PUT /api/instances/{id}/owner", "owner transfer"},
-	"GET /api/owners":                         {"GET /api/owners", "owners admin"},
-	"POST /api/owners/rekey":                  {"POST /api/owners/rekey", "owners admin"},
-	"GET /api/agent-defaults":                 {"GET /api/agent-defaults", "agent defaults"},
-	"PUT /api/agent-defaults":                 {"PUT /api/agent-defaults", "agent defaults admin"},
-	"GET /api/agent-resource-defaults":        {"GET /api/agent-resource-defaults", "agent resource defaults"},
-	"PUT /api/agent-resource-defaults":        {"PUT /api/agent-resource-defaults", "agent resource defaults admin"},
-	"GET /api/runtime-classes":                {"GET /api/runtime-classes", "runtime classes"},
-	"GET /api/settings/harness-runtime-image": {"GET /api/settings/harness-runtime-image", "harness settings"},
-	"PUT /api/settings/harness-runtime-image": {"PUT /api/settings/harness-runtime-image", "harness settings"},
-	"GET /api/settings/storage-class":         {"GET /api/settings/storage-class", "settings"},
-	"PUT /api/settings/storage-class":         {"PUT /api/settings/storage-class", "settings"},
-	"GET /api/settings/domain":                {"GET /api/settings/domain", "settings"},
-	"PUT /api/settings/domain":                {"PUT /api/settings/domain", "settings"},
-	"GET /api/settings/routing":               {"GET /api/settings/routing", "settings"},
-	"PUT /api/settings/routing":               {"PUT /api/settings/routing", "settings"},
-	"GET /api/settings/litellm-endpoints":     {"GET /api/settings/litellm-endpoints", "settings alias"},
-	"PUT /api/settings/litellm-endpoints":     {"PUT /api/settings/litellm-endpoints", "settings alias"},
-	"GET /docs":                               {"GET /docs", "built-in docs redirect"},
-	"GET /docs/{path...}":                     {"GET /docs/{path...}", "built-in docs assets and pages"},
-	"GET /{path...}":                          {"GET /{path...}", "static SPA fallback"},
+	"GET /docs":           {"GET /docs", "built-in docs redirect"},
+	"GET /docs/{path...}": {"GET /docs/{path...}", "built-in docs assets and pages"},
+	"GET /{path...}":      {"GET /{path...}", "static SPA fallback"},
 }
 
 func loadOpenAPISpec(t *testing.T) *openapi3.T {
@@ -141,7 +122,7 @@ func TestOpenAPIRouteInventory(t *testing.T) {
 	}
 	// Maximum allowlist entries: the undocumented allowlist should shrink
 	// as routes are documented. Fail if it grows beyond this ceiling.
-	const maxAllowlist = 88
+	const maxAllowlist = 3
 	if len(allowedRoutes) > maxAllowlist {
 		t.Errorf("temporary allowlist entries = %d, must not exceed %d", len(allowedRoutes), maxAllowlist)
 	}
@@ -249,14 +230,27 @@ func TestOpenAPIDocumentedResponsePoliciesMatchHandlers(t *testing.T) {
 		"GET /healthz":     {"200"},
 		"GET /api/version": {"200"},
 		// Auth
-		"GET /api/auth/me":     {"200", "401"},
-		"GET /api/auth/config": {"200"},
+		"GET /api/auth/me":                     {"200", "401"},
+		"GET /api/auth/config":                 {"200"},
+		"POST /api/auth/login":                 {"200", "400", "401", "405", "415", "429"},
+		"POST /api/auth/logout":                {"204", "405"},
+		"POST /api/instances/{id}/save-config": {"201", "400", "403", "404", "409", "415"},
+		"PUT /api/instances/{id}/owner":        {"200", "400", "403", "404", "409", "415"},
+		"GET /api/owners":                      {"200", "403", "500"},
+		"POST /api/owners/rekey":               {"200", "400", "403", "409", "415", "500"},
 		// API keys
 		"GET /api/auth/keys":               {"200", "401", "403", "404"},
 		"POST /api/auth/keys":              {"201", "400", "401", "403", "404", "415"},
 		"DELETE /api/auth/keys/{id}":       {"204", "400", "401", "403", "404"},
 		"GET /api/settings/api-key-expiry": {"200", "401", "403"},
 		"PUT /api/settings/api-key-expiry": {"200", "400", "401", "403", "415"},
+		// Settings: storage-class, domain, routing
+		"GET /api/settings/storage-class": {"200", "401", "403", "500"},
+		"PUT /api/settings/storage-class": {"200", "400", "401", "403", "415", "500"},
+		"GET /api/settings/domain":        {"200", "401"},
+		"PUT /api/settings/domain":        {"200", "400", "401", "403", "415", "500"},
+		"GET /api/settings/routing":       {"200", "401", "403", "500"},
+		"PUT /api/settings/routing":       {"200", "400", "401", "403", "415", "500"},
 		// Credentials
 		"GET /api/credentials":             {"200"},
 		"POST /api/credentials":            {"201", "400", "403", "409", "415"},
@@ -287,6 +281,13 @@ func TestOpenAPIDocumentedResponsePoliciesMatchHandlers(t *testing.T) {
 		"PUT /api/repositories/{id}":               {"200", "400", "403", "404", "415", "500"},
 		"DELETE /api/repositories/{id}":            {"204", "403", "404"},
 		"PUT /api/repositories/{id}/shared":        {"200", "400", "403", "404", "409", "415", "500"},
+		"GET /api/agent-defaults":                  {"200", "401", "403", "500"},
+		"PUT /api/agent-defaults":                  {"200", "400", "401", "403", "415"},
+		"GET /api/agent-resource-defaults":         {"200", "401", "403", "500"},
+		"PUT /api/agent-resource-defaults":         {"200", "400", "401", "403", "415"},
+		"GET /api/runtime-classes":                 {"200", "401", "403", "500"},
+		"GET /api/settings/harness-runtime-image":  {"200", "401", "403", "500"},
+		"PUT /api/settings/harness-runtime-image":  {"200", "400", "401", "403", "415"},
 		"GET /api/capabilities":                    {"200", "401", "500"},
 		"GET /api/capabilities/{id}":               {"200", "400", "401", "404", "500"},
 		"PUT /api/capabilities/{id}":               {"200", "400", "401", "403", "404", "415", "500"},
@@ -356,6 +357,13 @@ func TestOpenAPILifecycleResponseContracts(t *testing.T) {
 		{"post", "/api/auth/keys", "201", "APIKeyWithSecret"},
 		{"get", "/api/settings/api-key-expiry", "200", "APIKeyExpirySettings"},
 		{"put", "/api/settings/api-key-expiry", "200", "APIKeyExpirySettings"},
+		// Settings: storage-class, domain, routing
+		{"get", "/api/settings/storage-class", "200", "StorageClassSettings"},
+		{"put", "/api/settings/storage-class", "200", "StorageClassSettings"},
+		{"get", "/api/settings/domain", "200", "DomainSettings"},
+		{"put", "/api/settings/domain", "200", "DomainSettings"},
+		{"get", "/api/settings/routing", "200", "RoutingSettings"},
+		{"put", "/api/settings/routing", "200", "RoutingSettings"},
 		// Custom skills
 		{"get", "/api/custom-skills", "200", "array:CustomSkillResponse"},
 		{"post", "/api/custom-skills", "201", "CustomSkillResponse"},
@@ -366,6 +374,19 @@ func TestOpenAPILifecycleResponseContracts(t *testing.T) {
 		{"post", "/api/repositories", "201", "SavedRepository"},
 		{"put", "/api/repositories/{id}", "200", "SavedRepository"},
 		{"put", "/api/repositories/{id}/shared", "200", "SavedRepository"},
+		{"post", "/api/auth/login", "200", "LoginResponse"},
+		{"post", "/api/instances/{id}/save-config", "201", "SavedConfig"},
+		{"put", "/api/instances/{id}/owner", "200", "Instance"},
+		{"post", "/api/owners/rekey", "200", "RekeyOwnerResponse"},
+		{"get", "/api/agent-defaults", "200", "array:AgentImageDefault"},
+		{"put", "/api/agent-defaults", "200", "array:AgentImageDefault"},
+		{"get", "/api/agent-resource-defaults", "200", "array:AgentResourceDefault"},
+		{"put", "/api/agent-resource-defaults", "200", "array:AgentResourceDefault"},
+		{"get", "/api/runtime-classes", "200", "RuntimeClassesResponse"},
+		{"get", "/api/settings/harness-runtime-image", "200", "RuntimeImage"},
+		{"put", "/api/settings/harness-runtime-image", "200", "RuntimeImage"},
+		{"get", "/api/settings/harness-tool-images", "200", "array:HarnessToolImage"},
+		{"put", "/api/settings/harness-tool-images", "200", "array:HarnessToolImage"},
 		// Capability catalog
 		{"get", "/api/capabilities", "200", "array:CapabilityInfo"},
 		{"get", "/api/capabilities/{id}", "200", "CapabilityInfo"},
@@ -375,8 +396,12 @@ func TestOpenAPILifecycleResponseContracts(t *testing.T) {
 		{"post", "/api/capabilities/{id}/reset", "200", "CapabilityDefinitionResponse"},
 		{"put", "/api/capabilities/{id}/skill", "200", "CapabilityInfo"},
 		{"get", "/api/capabilities/buildkit/isolation", "200", "BuildkitIsolationSettings"},
-		{"get", "/api/settings/harness-tool-images", "200", "array:HarnessToolImage"},
-		{"put", "/api/settings/harness-tool-images", "200", "array:HarnessToolImage"},
+		{"get", "/api/settings/storage-class", "200", "StorageClassSettings"},
+		{"put", "/api/settings/storage-class", "200", "StorageClassSettings"},
+		{"get", "/api/settings/domain", "200", "DomainSettings"},
+		{"put", "/api/settings/domain", "200", "DomainSettings"},
+		{"get", "/api/settings/routing", "200", "RoutingSettings"},
+		{"put", "/api/settings/routing", "200", "RoutingSettings"},
 		// Settings: capability-namespace-defaults, llm-endpoints, user-field-gating
 		{"get", "/api/settings/capability-namespace-defaults", "200", "CapabilityNamespaceDefaults"},
 		{"put", "/api/settings/capability-namespace-defaults", "200", "CapabilityNamespaceDefaults"},
@@ -674,6 +699,11 @@ func TestOpenAPILifecycleExamplesPresent(t *testing.T) {
 		// Auth
 		{"get", "/api/auth/me", "200"},
 		{"get", "/api/auth/config", "200"},
+		{"post", "/api/auth/login", "200"},
+		{"post", "/api/instances/{id}/save-config", "201"},
+		{"put", "/api/instances/{id}/owner", "200"},
+		{"get", "/api/owners", "200"},
+		{"post", "/api/owners/rekey", "200"},
 		// API keys
 		{"get", "/api/auth/keys", "200"},
 		{"post", "/api/auth/keys", "201"},
@@ -689,6 +719,15 @@ func TestOpenAPILifecycleExamplesPresent(t *testing.T) {
 		{"post", "/api/repositories", "201"},
 		{"put", "/api/repositories/{id}", "200"},
 		{"put", "/api/repositories/{id}/shared", "200"},
+		// Agent defaults
+		{"get", "/api/agent-defaults", "200"},
+		{"put", "/api/agent-defaults", "200"},
+		{"get", "/api/agent-resource-defaults", "200"},
+		{"put", "/api/agent-resource-defaults", "200"},
+		{"get", "/api/runtime-classes", "200"},
+		// Harness runtime image
+		{"get", "/api/settings/harness-runtime-image", "200"},
+		{"put", "/api/settings/harness-runtime-image", "200"},
 		// Settings: capability-namespace-defaults, llm-endpoints, user-field-gating
 		{"get", "/api/settings/capability-namespace-defaults", "200"},
 		{"put", "/api/settings/capability-namespace-defaults", "200"},
@@ -1387,6 +1426,137 @@ func TestHandleOpenAPIJSONReadOnlyAllowed(t *testing.T) {
 	}
 }
 
+func TestOpenAPIStorageDomainRoutingSemantics(t *testing.T) {
+	doc := loadOpenAPISpec(t)
+
+	checks := []struct {
+		name       string
+		request    string
+		response   string
+		examples   []string
+		reqExample map[string]any
+	}{
+		{
+			name:       "storage class",
+			request:    "SetStorageClassRequest",
+			response:   "StorageClassSettings",
+			examples:   []string{"SetStorageClassRequestOverride", "SetStorageClassRequestReset", "StorageClassSettingsClusterDefault", "StorageClassSettingsOverride"},
+			reqExample: map[string]any{"storageClassName": "fast-ssd"},
+		},
+		{
+			name:       "domain",
+			request:    "SetDomainRequest",
+			response:   "DomainSettings",
+			examples:   []string{"SetDomainRequestExample", "DomainSettingsDefault", "DomainSettingsConfigured"},
+			reqExample: map[string]any{"domain": "agents.example.com", "exposeByDefault": true},
+		},
+		{
+			name:     "routing",
+			request:  "SetRoutingRequest",
+			response: "RoutingSettings",
+			examples: []string{"SetRoutingRequestHTTPRoute", "SetRoutingRequestIngress", "RoutingSettingsDefaultIngress", "RoutingSettingsHTTPRoute"},
+			reqExample: map[string]any{
+				"type":        "httpRoute",
+				"parentRefs":  []any{map[string]any{"name": "main-gateway", "namespace": "gateway-system", "sectionName": "https"}},
+				"labels":      []any{map[string]any{"key": "team", "value": "platform"}},
+				"annotations": []any{},
+			},
+		},
+	}
+	for _, check := range checks {
+		t.Run(check.name, func(t *testing.T) {
+			requestSchema := specSchema(t, doc, check.request)
+			responseSchema := specSchema(t, doc, check.response)
+			if err := requestSchema.VisitJSON(check.reqExample); err != nil {
+				t.Errorf("request example does not match %s: %v", check.request, err)
+			}
+			for _, exampleName := range check.examples {
+				example := doc.Components.Examples[exampleName]
+				if example == nil || example.Value == nil {
+					t.Fatalf("missing example %q", exampleName)
+				}
+				value := example.Value.Value
+				if strings.HasPrefix(exampleName, "Set") {
+					if err := requestSchema.VisitJSON(value); err != nil {
+						t.Errorf("example %s does not match %s: %v", exampleName, check.request, err)
+					}
+				} else if err := responseSchema.VisitJSON(value); err != nil {
+					t.Errorf("example %s does not match %s: %v", exampleName, check.response, err)
+				}
+			}
+		})
+	}
+
+	storageRequest := specSchema(t, doc, "SetStorageClassRequest")
+	if !slices.Contains(storageRequest.Required, "storageClassName") {
+		t.Error("SetStorageClassRequest must require storageClassName")
+	}
+	if !strings.Contains(storageRequest.Description, "accepts an omitted field") {
+		t.Error("storage class request schema must document omitted-field reset semantics")
+	}
+
+	domainRequest := specSchema(t, doc, "SetDomainRequest")
+	if slices.Contains(domainRequest.Required, "domain") {
+		t.Error("SetDomainRequest.domain must be optional because omission clears the saved domain")
+	}
+	if err := domainRequest.VisitJSON(map[string]any{}); err != nil {
+		t.Errorf("SetDomainRequest must accept an omitted domain: %v", err)
+	}
+	if !strings.Contains(domainRequest.Description, "omitting it decodes to") || !strings.Contains(domainRequest.Description, "clears the saved domain") {
+		t.Error("SetDomainRequest must warn that omitting domain clears it")
+	}
+	if slices.Contains(domainRequest.Required, "exposeByDefault") {
+		t.Error("SetDomainRequest.exposeByDefault must be optional to preserve existing value")
+	}
+	if !strings.Contains(domainRequest.Description, "omitted or `null` preserves") {
+		t.Error("SetDomainRequest must document omitted/null preservation semantics")
+	}
+
+	routingRequest := specSchema(t, doc, "SetRoutingRequest")
+	if !slices.Contains(routingRequest.Required, "type") {
+		t.Error("SetRoutingRequest must require type")
+	}
+	if slices.Contains(routingRequest.Required, "parentRefs") {
+		t.Error("SetRoutingRequest.parentRefs is conditional, not always required")
+	}
+
+	for route, want := range map[string]struct {
+		access   string
+		readOnly bool
+	}{
+		"GET /api/settings/storage-class": {"admin", false},
+		"PUT /api/settings/storage-class": {"admin", false},
+		"GET /api/settings/domain":        {"user", true},
+		"PUT /api/settings/domain":        {"admin", false},
+		"GET /api/settings/routing":       {"admin", false},
+		"PUT /api/settings/routing":       {"admin", false},
+	} {
+		method, path, _ := strings.Cut(route, " ")
+		operation := doc.Paths.Value(path).GetOperation(method)
+		if got := operation.Extensions["x-agenthive-access-level"]; got != want.access {
+			t.Errorf("%s access level = %v, want %q", route, got, want.access)
+		}
+		if got := operation.Extensions["x-agenthive-read-only-api-key-allowed"]; got != want.readOnly {
+			t.Errorf("%s read-only API key allowed = %v, want %t", route, got, want.readOnly)
+		}
+	}
+
+	domainDescription := doc.Paths.Value("/api/settings/domain").Put.Description
+	if !strings.Contains(domainDescription, "omission decodes") || !strings.Contains(domainDescription, "clears") {
+		t.Error("domain settings operation must warn that omitting domain clears it")
+	}
+	if !strings.Contains(domainDescription, "enables a newly") || !strings.Contains(domainDescription, "current domain") {
+		t.Error("domain settings operation must document edit-time default-host generation")
+	}
+
+	routingDescription := doc.Paths.Value("/api/settings/routing").Put.Description
+	for _, phrase := range []string{"HTTPRoute mode requires at least one", "DNS-1123", "duplicate", "next update"} {
+		if !strings.Contains(routingDescription, phrase) {
+			t.Errorf("routing description must document %q", phrase)
+		}
+	}
+}
+
 func TestOpenAPIEnvValuesUpdateSemantics(t *testing.T) {
 	doc := loadOpenAPISpec(t)
 
@@ -1654,4 +1824,589 @@ func TestOpenAPISettingsSemantics(t *testing.T) {
 			t.Error("GET description must mention FieldGatedError")
 		}
 	})
+}
+
+func TestOpenAPISessionAuthSchemas(t *testing.T) {
+	doc := loadOpenAPISpec(t)
+
+	// LoginRequest: password must be writeOnly.
+	loginReq := doc.Components.Schemas["LoginRequest"]
+	if loginReq == nil || loginReq.Value == nil {
+		t.Fatal("missing LoginRequest schema")
+	}
+	pw := loginReq.Value.Properties["password"]
+	if pw == nil || pw.Value == nil || !pw.Value.WriteOnly {
+		t.Error("LoginRequest.password must be writeOnly")
+	}
+	for _, f := range []string{"username", "password"} {
+		if !slices.Contains(loginReq.Value.Required, f) {
+			t.Errorf("LoginRequest must require %q", f)
+		}
+	}
+
+	// LoginResponse: must have subject and role fields.
+	loginResp := doc.Components.Schemas["LoginResponse"]
+	if loginResp == nil || loginResp.Value == nil {
+		t.Fatal("missing LoginResponse schema")
+	}
+	for _, f := range []string{"subject", "role"} {
+		if loginResp.Value.Properties[f] == nil {
+			t.Errorf("LoginResponse is missing %q", f)
+		}
+		if !slices.Contains(loginResp.Value.Required, f) {
+			t.Errorf("LoginResponse must require %q", f)
+		}
+	}
+	roleProp := loginResp.Value.Properties["role"].Value
+	if len(roleProp.Enum) != 2 {
+		t.Errorf("LoginResponse.role enum = %v, want [user, admin]", roleProp.Enum)
+	}
+
+	// SaveConfigRequest: name is optional (empty required list).
+	saveCfgReq := doc.Components.Schemas["SaveConfigRequest"]
+	if saveCfgReq == nil || saveCfgReq.Value == nil {
+		t.Fatal("missing SaveConfigRequest schema")
+	}
+	if len(saveCfgReq.Value.Required) != 0 {
+		t.Errorf("SaveConfigRequest required = %v, want empty (name is optional)", saveCfgReq.Value.Required)
+	}
+
+	// TransferOwnerRequest: owner is required.
+	transferReq := doc.Components.Schemas["TransferOwnerRequest"]
+	if transferReq == nil || transferReq.Value == nil {
+		t.Fatal("missing TransferOwnerRequest schema")
+	}
+	if !slices.Contains(transferReq.Value.Required, "owner") {
+		t.Error("TransferOwnerRequest must require owner")
+	}
+
+	// OwnerSummary: required fields.
+	ownerSum := doc.Components.Schemas["OwnerSummary"]
+	if ownerSum == nil || ownerSum.Value == nil {
+		t.Fatal("missing OwnerSummary schema")
+	}
+	for _, f := range []string{"subject", "canSignIn", "instances", "credentials", "repositories", "savedConfigs"} {
+		if !slices.Contains(ownerSum.Value.Required, f) {
+			t.Errorf("OwnerSummary must require %q", f)
+		}
+	}
+
+	// RekeyOwnerRequest: from and to required, dryRun optional.
+	rekeyReq := doc.Components.Schemas["RekeyOwnerRequest"]
+	if rekeyReq == nil || rekeyReq.Value == nil {
+		t.Fatal("missing RekeyOwnerRequest schema")
+	}
+	for _, f := range []string{"from", "to"} {
+		if !slices.Contains(rekeyReq.Value.Required, f) {
+			t.Errorf("RekeyOwnerRequest must require %q", f)
+		}
+	}
+
+	// RekeyResult: all four kind fields required.
+	rekeyResult := doc.Components.Schemas["RekeyResult"]
+	if rekeyResult == nil || rekeyResult.Value == nil {
+		t.Fatal("missing RekeyResult schema")
+	}
+	for _, f := range []string{"instances", "credentials", "repositories", "savedConfigs"} {
+		if !slices.Contains(rekeyResult.Value.Required, f) {
+			t.Errorf("RekeyResult must require %q", f)
+		}
+	}
+
+	// Validate LoginRequest example against schema.
+	loginExample := map[string]any{
+		"username": "admin",
+		"password": "example-password",
+	}
+	if err := loginReq.Value.VisitJSON(loginExample); err != nil {
+		t.Errorf("LoginRequest example does not match schema: %v", err)
+	}
+	if err := loginReq.Value.VisitJSON(map[string]any{"username": "admin"}); err == nil {
+		t.Error("LoginRequest schema accepted a request without password")
+	}
+
+	// Validate OwnerSummary example against schema.
+	ownerExample := map[string]any{
+		"subject":      "local:admin",
+		"canSignIn":    true,
+		"instances":    float64(3),
+		"credentials":  float64(1),
+		"repositories": float64(2),
+		"savedConfigs": float64(1),
+	}
+	if err := ownerSum.Value.VisitJSON(ownerExample); err != nil {
+		t.Errorf("OwnerSummary example does not match schema: %v", err)
+	}
+
+	// Login 200 must document the Set-Cookie header.
+	loginOp := doc.Paths.Value("/api/auth/login").Post
+	if loginOp == nil {
+		t.Fatal("login operation not found")
+	}
+	loginResp200 := loginOp.Responses.Value("200")
+	if loginResp200 == nil || loginResp200.Value == nil {
+		t.Fatal("login 200 response not found")
+	}
+	if loginResp200.Value.Headers == nil || loginResp200.Value.Headers["Set-Cookie"] == nil {
+		t.Error("login 200 must document Set-Cookie header")
+	}
+
+	// Logout 204 must document the Set-Cookie header.
+	logoutOp := doc.Paths.Value("/api/auth/logout").Post
+	if logoutOp == nil {
+		t.Fatal("logout operation not found")
+	}
+	logoutResp204 := logoutOp.Responses.Value("204")
+	if logoutResp204 == nil || logoutResp204.Value == nil {
+		t.Fatal("logout 204 response not found")
+	}
+	if logoutResp204.Value.Headers == nil || logoutResp204.Value.Headers["Set-Cookie"] == nil {
+		t.Error("logout 204 must document Set-Cookie header")
+	}
+
+	// Login 429 must document Retry-After header.
+	login429 := loginOp.Responses.Value("429")
+	if login429 == nil || login429.Value == nil {
+		t.Fatal("login 429 response not found")
+	}
+	if login429.Value.Headers == nil || login429.Value.Headers["Retry-After"] == nil {
+		t.Error("login 429 must document Retry-After header")
+	}
+}
+
+func TestOpenAPIRekeyOwnerPartialMoveSemantics(t *testing.T) {
+	doc := loadOpenAPISpec(t)
+
+	// The rekey operation description must document both preflight-clash
+	// (409 with conflicts only) and mid-move failure (409/500 with
+	// both moved and conflicts) paths.
+	rekeyOp := doc.Paths.Value("/api/owners/rekey").Post
+	if rekeyOp == nil {
+		t.Fatal("rekey operation not found")
+	}
+
+	desc := rekeyOp.Description
+	if !strings.Contains(desc, "preflight") {
+		t.Error("rekey description must mention the preflight check stage")
+	}
+	if !strings.Contains(desc, "moved") {
+		t.Error("rekey description must mention the moved field for partial results")
+	}
+	if !strings.Contains(desc, "conflicts") {
+		t.Error("rekey description must mention the conflicts field")
+	}
+
+	// 409 response must describe both preflight and mid-move cases.
+	conflictResp := rekeyOp.Responses.Value("409")
+	if conflictResp == nil || conflictResp.Value == nil {
+		t.Fatal("rekey 409 response not found")
+	}
+	conflictDesc := ""
+	if conflictResp.Value.Description != nil {
+		conflictDesc = *conflictResp.Value.Description
+	}
+	if !strings.Contains(conflictDesc, "preflight") {
+		t.Error("rekey 409 description must mention preflight")
+	}
+	if !strings.Contains(conflictDesc, "moved") {
+		t.Error("rekey 409 description must mention the moved field for mid-move clashes")
+	}
+
+	// 500 response must document both preflight Error and partial-move shapes.
+	errResp := rekeyOp.Responses.Value("500")
+	if errResp == nil || errResp.Value == nil {
+		t.Fatal("rekey 500 response not found")
+	}
+	errDesc := ""
+	if errResp.Value.Description != nil {
+		errDesc = *errResp.Value.Description
+	}
+	if !strings.Contains(errDesc, "preflight") {
+		t.Error("rekey 500 description must mention preflight errors")
+	}
+	if !strings.Contains(errDesc, "moved") {
+		t.Error("rekey 500 description must mention the moved field for partial failures")
+	}
+
+	// 500 response schema must use anyOf to model both shapes.
+	errContent := errResp.Value.Content["application/json"]
+	if errContent == nil || errContent.Schema == nil || errContent.Schema.Value == nil {
+		t.Fatal("rekey 500 response schema not found")
+	}
+	errSchema := errContent.Schema.Value
+	if len(errSchema.AnyOf) != 2 {
+		t.Fatalf("rekey 500 schema anyOf has %d entries, want 2", len(errSchema.AnyOf))
+	}
+	// Collect the refs from anyOf.
+	var anyOfRefs []string
+	for _, sub := range errSchema.AnyOf {
+		if sub != nil && sub.Ref != "" {
+			anyOfRefs = append(anyOfRefs, sub.Ref)
+		}
+	}
+	if !slices.Contains(anyOfRefs, "#/components/schemas/Error") {
+		t.Error("rekey 500 anyOf must include Error schema for preflight errors")
+	}
+	if !slices.Contains(anyOfRefs, "#/components/schemas/RekeyOwnerPartialFailure") {
+		t.Error("rekey 500 anyOf must include RekeyOwnerPartialFailure schema for mid-move errors")
+	}
+
+	// RekeyOwnerPartialFailure schema must exist with required fields.
+	partialSchema := doc.Components.Schemas["RekeyOwnerPartialFailure"]
+	if partialSchema == nil || partialSchema.Value == nil {
+		t.Fatal("RekeyOwnerPartialFailure schema not found")
+	}
+	for _, f := range []string{"error", "moved", "conflicts"} {
+		if !slices.Contains(partialSchema.Value.Required, f) {
+			t.Errorf("RekeyOwnerPartialFailure must require %q", f)
+		}
+	}
+
+	// Error schema must exist with required fields.
+	errorSchema := doc.Components.Schemas["Error"]
+	if errorSchema == nil || errorSchema.Value == nil {
+		t.Fatal("Error schema not found")
+	}
+	if !slices.Contains(errorSchema.Value.Required, "error") {
+		t.Error("Error schema must require error field")
+	}
+
+	// Preflight error example must validate against Error schema.
+	preflightExample := doc.Components.Examples["RekeyOwnerPreflightErrorExample"]
+	if preflightExample == nil || preflightExample.Value == nil {
+		t.Fatal("RekeyOwnerPreflightErrorExample not found")
+	}
+	if err := errorSchema.Value.VisitJSON(preflightExample.Value.Value); err != nil {
+		t.Errorf("preflight error example does not match Error schema: %v", err)
+	}
+	// Preflight error example must NOT have moved or conflicts fields.
+	preflightVal, ok := preflightExample.Value.Value.(map[string]interface{})
+	if !ok {
+		t.Fatal("preflight error example value is not an object")
+	}
+	if _, has := preflightVal["moved"]; has {
+		t.Error("preflight error example must not contain moved field")
+	}
+	if _, has := preflightVal["conflicts"]; has {
+		t.Error("preflight error example must not contain conflicts field")
+	}
+
+	// Partial failure example must validate against RekeyOwnerPartialFailure schema.
+	partialExample := doc.Components.Examples["RekeyOwnerPartialFailureExample"]
+	if partialExample == nil || partialExample.Value == nil {
+		t.Fatal("RekeyOwnerPartialFailureExample not found")
+	}
+	if err := partialSchema.Value.VisitJSON(partialExample.Value.Value); err != nil {
+		t.Errorf("partial failure example does not match schema: %v", err)
+	}
+	// Partial failure example must have moved and conflicts fields.
+	partialVal, ok := partialExample.Value.Value.(map[string]interface{})
+	if !ok {
+		t.Fatal("partial failure example value is not an object")
+	}
+	if _, has := partialVal["moved"]; !has {
+		t.Error("partial failure example must contain moved field")
+	}
+	if _, has := partialVal["conflicts"]; !has {
+		t.Error("partial failure example must contain conflicts field")
+	}
+
+	// Both examples must be referenced from the 500 response.
+	if errContent.Examples == nil {
+		t.Fatal("rekey 500 response has no examples")
+	}
+	var exampleRefs []string
+	for _, ex := range errContent.Examples {
+		if ex != nil && ex.Ref != "" {
+			exampleRefs = append(exampleRefs, ex.Ref)
+		}
+	}
+	if !slices.Contains(exampleRefs, "#/components/examples/RekeyOwnerPreflightErrorExample") {
+		t.Error("rekey 500 examples must include preflight error example")
+	}
+	if !slices.Contains(exampleRefs, "#/components/examples/RekeyOwnerPartialFailureExample") {
+		t.Error("rekey 500 examples must include partial failure example")
+	}
+}
+
+func TestOpenAPISaveConfigScope(t *testing.T) {
+	doc := loadOpenAPISpec(t)
+
+	saveOp := doc.Paths.Value("/api/instances/{id}/save-config").Post
+	if saveOp == nil {
+		t.Fatal("save-config operation not found")
+	}
+
+	desc := saveOp.Description
+	// Must mention that it works for OpenCode, Claude, and Codex.
+	if !strings.Contains(desc, "OpenCode") {
+		t.Error("save-config description must mention OpenCode")
+	}
+	if !strings.Contains(desc, "Claude") {
+		t.Error("save-config description must mention Claude")
+	}
+	if !strings.Contains(desc, "Codex") {
+		t.Error("save-config description must mention Codex")
+	}
+	// Must mention task-mode rejection.
+	if !strings.Contains(strings.ToLower(desc), "task-mode") && !strings.Contains(strings.ToLower(desc), "task mode") {
+		t.Error("save-config description must mention that task-mode instances are not supported")
+	}
+	if !strings.Contains(desc, "persistent") {
+		t.Error("save-config description must mention persistent-mode")
+	}
+}
+
+func TestOpenAPITransferOwnerValidation(t *testing.T) {
+	doc := loadOpenAPISpec(t)
+
+	transferOp := doc.Paths.Value("/api/instances/{id}/owner").Put
+	if transferOp == nil {
+		t.Fatal("transfer-owner operation not found")
+	}
+
+	desc := transferOp.Description
+	// Must describe the validation behavior, not require matching auth mode.
+	if strings.Contains(desc, "must be valid for the current auth mode") {
+		t.Error("transfer-owner must not claim the target must match the current auth mode")
+	}
+	if !strings.Contains(desc, "valid format") {
+		t.Error("transfer-owner description must mention valid format")
+	}
+
+	// TransferOwnerRequest.owner description must also be correct.
+	transferReq := doc.Components.Schemas["TransferOwnerRequest"]
+	if transferReq == nil || transferReq.Value == nil {
+		t.Fatal("TransferOwnerRequest schema not found")
+	}
+	ownerProp := transferReq.Value.Properties["owner"]
+	if ownerProp == nil || ownerProp.Value == nil {
+		t.Fatal("TransferOwnerRequest.owner property not found")
+	}
+	propDesc := ownerProp.Value.Description
+	if strings.Contains(propDesc, "must be valid for the current auth mode") {
+		t.Error("TransferOwnerRequest.owner must not claim it must match the current auth mode")
+	}
+
+	// The 200 success example must show the transferred owner.
+	resp200 := transferOp.Responses.Value("200")
+	if resp200 == nil || resp200.Value == nil {
+		t.Fatal("transfer-owner 200 response not found")
+	}
+	content := resp200.Value.Content["application/json"]
+	if content == nil {
+		t.Fatal("transfer-owner 200 has no application/json content")
+	}
+	// Must use InstanceTransferred example, not InstanceLifecycle.
+	if len(content.Examples) == 0 {
+		t.Error("transfer-owner 200 must have examples")
+	}
+	for name, ex := range content.Examples {
+		if ex == nil || ex.Value == nil {
+			continue
+		}
+		val := ex.Value.Value
+		if m, ok := val.(map[string]any); ok {
+			spec, _ := m["spec"].(map[string]any)
+			if spec == nil {
+				continue
+			}
+			if got, _ := spec["owner"].(string); got == "" {
+				t.Errorf("transfer-owner example %q must show a non-empty owner field", name)
+			}
+		}
+	}
+}
+
+func TestOpenAPILogoutCookieMaxAge(t *testing.T) {
+	doc := loadOpenAPISpec(t)
+
+	logoutOp := doc.Paths.Value("/api/auth/logout").Post
+	if logoutOp == nil {
+		t.Fatal("logout operation not found")
+	}
+
+	resp204 := logoutOp.Responses.Value("204")
+	if resp204 == nil || resp204.Value == nil {
+		t.Fatal("logout 204 response not found")
+	}
+
+	// The description must say Max-Age=0, not Max-Age=-1.
+	desc := ""
+	if resp204.Value.Description != nil {
+		desc = *resp204.Value.Description
+	}
+	if strings.Contains(desc, "Max-Age=-1") {
+		t.Error("logout 204 description must not say Max-Age=-1 (Go encodes it as Max-Age=0)")
+	}
+	if !strings.Contains(desc, "Max-Age=0") {
+		t.Error("logout 204 description must say Max-Age=0")
+	}
+
+	// The Set-Cookie header description must also say Max-Age=0.
+	if resp204.Value.Headers == nil || resp204.Value.Headers["Set-Cookie"] == nil {
+		t.Fatal("logout 204 must document Set-Cookie header")
+	}
+	cookieHeader := resp204.Value.Headers["Set-Cookie"]
+	if cookieHeader.Value == nil || cookieHeader.Value.Description == "" {
+		t.Fatal("Set-Cookie header has no description")
+	}
+	headerDesc := cookieHeader.Value.Description
+	if strings.Contains(headerDesc, "Max-Age=-1") {
+		t.Error("Set-Cookie header description must not say Max-Age=-1")
+	}
+	if !strings.Contains(headerDesc, "Max-Age=0") {
+		t.Error("Set-Cookie header description must say Max-Age=0")
+	}
+}
+
+func TestHandleLogoutCookieMaxAge(t *testing.T) {
+	// Verify the actual handler response: Go's http.Cookie encodes
+	// MaxAge=-1 as Max-Age=0 on the wire.
+	hash, _ := bcrypt.GenerateFromPassword([]byte("pass"), bcrypt.MinCost)
+	la := &LocalAuthenticator{
+		sessionKey:  []byte("test-session-key-must-be-32-bytes!!"),
+		rateLimiter: &LoginRateLimiter{perUserIP: make(map[string]slidingWindow), perUser: make(map[string]slidingWindow)},
+	}
+	la.store.Store(&userStore{
+		users: map[string][]byte{"admin": hash},
+	})
+
+	// Mint a valid session cookie first.
+	loginReq := httptest.NewRequest("POST", "/api/auth/login", strings.NewReader(`{"username":"admin","password":"pass"}`))
+	loginReq.Header.Set("Content-Type", "application/json")
+	loginReq.RemoteAddr = "1.2.3.4:1234"
+	loginRec := httptest.NewRecorder()
+	la.HandleLogin(loginRec, loginReq)
+	if loginRec.Code != http.StatusOK {
+		t.Fatalf("login: %d", loginRec.Code)
+	}
+
+	// Find the session cookie.
+	var sessionCookie *http.Cookie
+	for _, c := range loginRec.Result().Cookies() {
+		if c.Name == "agenthive-session" {
+			sessionCookie = c
+			break
+		}
+	}
+	if sessionCookie == nil {
+		t.Fatal("login did not set agenthive-session cookie")
+	}
+
+	// Now logout with the session cookie.
+	logoutReq := httptest.NewRequest("POST", "/api/auth/logout", nil)
+	logoutReq.AddCookie(sessionCookie)
+	logoutRec := httptest.NewRecorder()
+	la.HandleLogout(logoutRec, logoutReq)
+
+	if logoutRec.Code != http.StatusNoContent {
+		t.Fatalf("logout: %d", logoutRec.Code)
+	}
+
+	// Check the Set-Cookie header.
+	cookies := logoutRec.Header().Values("Set-Cookie")
+	if len(cookies) == 0 {
+		t.Fatal("logout did not set Set-Cookie header")
+	}
+
+	found := false
+	for _, c := range cookies {
+		if strings.HasPrefix(c, "agenthive-session=") {
+			found = true
+			// Go's http.Cookie encodes MaxAge=-1 as Max-Age=0.
+			if !strings.Contains(c, "Max-Age=0") {
+				t.Errorf("logout Set-Cookie = %q, want Max-Age=0", c)
+			}
+			if strings.Contains(c, "Max-Age=-1") {
+				t.Errorf("logout Set-Cookie = %q, must not contain Max-Age=-1", c)
+			}
+		}
+	}
+	if !found {
+		t.Error("logout did not clear agenthive-session cookie")
+	}
+}
+
+func TestHandleRekeyOwnerPartialMove(t *testing.T) {
+	f := newRekeyFixture(t)
+
+	// 1. Preflight clash: target already has an instance with the same name.
+	f.addInstance(t, "a1", "cdfghjklmnpq", rekeyTo)
+	code, out := f.post(t, `{"from":"local:alice","to":"`+rekeyTo+`"}`)
+	if code != http.StatusConflict {
+		t.Fatalf("preflight clash: status = %d, want 409", code)
+	}
+	// Preflight clash must NOT have a "moved" field.
+	if _, hasMoved := out["moved"]; hasMoved {
+		t.Error("preflight clash response must not contain 'moved' field")
+	}
+	// Must have a "conflicts" field.
+	if _, hasConflicts := out["conflicts"]; !hasConflicts {
+		t.Error("preflight clash response must contain 'conflicts' field")
+	}
+}
+
+func TestHandleRekeyOwnerDryRun(t *testing.T) {
+	f := newRekeyFixture(t)
+
+	// Dry run must succeed and return a plan without moving anything.
+	code, out := f.post(t, `{"from":"local:alice","to":"`+rekeyTo+`","dryRun":true}`)
+	if code != http.StatusOK {
+		t.Fatalf("dry run: %d %s", code, out["error"])
+	}
+	var plan RekeyResult
+	_ = json.Unmarshal(out["moved"], &plan)
+	if len(plan.Instances) != 1 || len(plan.Credentials) != 2 || len(plan.Repositories) != 1 || len(plan.SavedConfigs) != 2 {
+		t.Fatalf("dry-run plan = %+v", plan)
+	}
+	// Nothing should have moved.
+	if got := f.ownedBy(t, rekeyTo); !got.empty() {
+		t.Fatalf("dry run moved %+v", got)
+	}
+}
+
+func TestHandleTransferOwnerValidation(t *testing.T) {
+	s := newOwnershipTestServer(t)
+	spec := s.addInstance(t, "inst-a", "bcdfghjklmnp", "local:alice")
+	s.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:admin", Role: "admin", Via: "local"}}
+	s.authMode = AuthModeLocal
+	la := &LocalAuthenticator{
+		dummyHash:  []byte("hashed"),
+		sessionKey: []byte("test-session-key-must-be-32-bytes!!"),
+	}
+	la.store.Store(&userStore{
+		users:      map[string][]byte{"admin": []byte("hashed"), "bob": []byte("hashed")},
+		adminUsers: map[string]struct{}{"admin": {}},
+	})
+	s.localAuth = la
+
+	// Valid transfer to existing local user.
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("PUT", "/api/instances/"+spec.ID+"/owner", strings.NewReader(`{"owner":"local:bob"}`))
+	req.Header.Set("Content-Type", "application/json")
+	s.mux.ServeHTTP(rec, req)
+	// 200 is expected (the handler calls provisioner.TransferOwner which
+	// will succeed with the fake store).
+	if rec.Code == http.StatusBadRequest {
+		t.Fatalf("valid transfer: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Invalid subject format must return 400.
+	rec2 := httptest.NewRecorder()
+	req2 := httptest.NewRequest("PUT", "/api/instances/"+spec.ID+"/owner", strings.NewReader(`{"owner":"bob"}`))
+	req2.Header.Set("Content-Type", "application/json")
+	s.mux.ServeHTTP(rec2, req2)
+	if rec2.Code != http.StatusBadRequest {
+		t.Errorf("invalid format: status = %d, want 400", rec2.Code)
+	}
+
+	// Non-existent local user must return 400.
+	rec3 := httptest.NewRecorder()
+	req3 := httptest.NewRequest("PUT", "/api/instances/"+spec.ID+"/owner", strings.NewReader(`{"owner":"local:nonexistent"}`))
+	req3.Header.Set("Content-Type", "application/json")
+	s.mux.ServeHTTP(rec3, req3)
+	if rec3.Code != http.StatusBadRequest {
+		t.Errorf("non-existent user: status = %d, want 400", rec3.Code)
+	}
 }
