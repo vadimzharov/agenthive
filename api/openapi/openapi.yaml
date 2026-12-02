@@ -8,11 +8,8 @@ info:
     This spec version is independent of the AgentHive application release
     version and tracks changes to the OpenAPI document itself.
 
-    **This spec is incomplete.** Only a subset of the registered routes
-    is fully documented. The remaining proxy, WebSocket and streaming
-    routes have minimal entries or are not yet covered. See issue #432
-    for the rollout plan. Auth login/logout, instance save-config, and
-    owner administration/transfer routes are documented in this version.
+    This OpenAPI document is the API reference. Proxy, WebSocket and streaming
+    routes are represented only as far as their HTTP surface permits.
 
     Authentication is one of:
     - Session cookie (`agenthive-session`) in `auth.mode=local`
@@ -21,6 +18,8 @@ info:
     - Proxy headers in `auth.mode=proxy`
 
     Unknown JSON fields in request bodies are rejected with `400 Bad Request`.
+    Array fields may be `null` instead of `[]` when empty; clients should treat
+    both values as the same empty collection.
     Secrets (passwords, credential values) are `writeOnly: true` on input
     schemas. The password value is returned only by the explicitly authorized
     `GET /api/instances/{id}/password` endpoint. Note that API authorization
