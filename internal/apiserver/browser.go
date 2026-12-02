@@ -1,16 +1,13 @@
 package apiserver
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
 	"errors"
-	"io"
 	"log"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
-	"strconv"
 	"strings"
 
 	"github.com/vadimzharov/agenthive/internal/instances"
@@ -57,18 +54,7 @@ func newBrowserProxy(
 		req.Header.Del("Accept-Encoding")
 	}
 	proxy.ModifyResponse = func(resp *http.Response) error {
-		// Rewrite the browser image's redirect from resize=remote to
-		// resize=scale so noVNC fills the iframe pane (issue #317).
-		if loc := resp.Header.Get("Location"); loc != "" && strings.Contains(loc, "resize=remote") {
-			resp.Header.Set("Location", strings.Replace(loc, "resize=remote", "resize=scale", 1))
-		}
 		modifyProxyResponse(resp, novncShimScript, true)
-		// The published agenthive-browser image redirects with a
-		// <meta http-equiv="refresh"> in its noVNC index.html, not an
-		// HTTP 302, so the Location rewrite above never sees it. Rewrite
-		// the HTML body as well: resize=scale makes noVNC fit the
-		// desktop to the Browser tab's pane instead of overflowing it.
-		rewriteNoVNCResize(resp)
 		// Strip the WWW-Authenticate header so the client doesn't see
 		// the upstream's 401 challenges.
 		resp.Header.Del("WWW-Authenticate")
@@ -208,26 +194,4 @@ func (s *Server) browserSessionByID(ctx context.Context, id string) (entry brows
 	s.browserAuth[id] = entry
 	s.browserAuthMu.Unlock()
 	return entry, nil
-}
-
-// rewriteNoVNCResize replaces noVNC's resize=remote with resize=scale in an
-// HTML body. modifyProxyResponse has already decompressed and buffered HTML
-// pages, so the body is plain bytes here. Non-HTML responses (the
-// websocket, scripts, images) are left alone.
-func rewriteNoVNCResize(resp *http.Response) {
-	if !isHTMLPage(resp) || resp.Body == nil {
-		return
-	}
-	body, err := io.ReadAll(resp.Body)
-	resp.Body.Close()
-	if err != nil {
-		resp.Body = io.NopCloser(bytes.NewReader(nil))
-		return
-	}
-	if bytes.Contains(body, []byte("resize=remote")) {
-		body = bytes.ReplaceAll(body, []byte("resize=remote"), []byte("resize=scale"))
-		resp.ContentLength = int64(len(body))
-		resp.Header.Set("Content-Length", strconv.Itoa(len(body)))
-	}
-	resp.Body = io.NopCloser(bytes.NewReader(body))
 }

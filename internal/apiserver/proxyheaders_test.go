@@ -304,13 +304,13 @@ func TestBrowserProxyPassthroughRedirect(t *testing.T) {
 	rec := httptest.NewRecorder()
 	proxy.ServeHTTP(rec, req)
 
-	// resize=remote should be rewritten to resize=scale
-	if loc := rec.Header().Get("Location"); loc != "/vnc.html?autoconnect=1&resize=scale&path=websockify" {
-		t.Errorf("Location = %q, want resize=scale", loc)
+	// Preserve resize=remote so noVNC can request matching desktop geometry.
+	if loc := rec.Header().Get("Location"); loc != "/vnc.html?autoconnect=1&resize=remote&path=websockify" {
+		t.Errorf("Location = %q, want resize=remote", loc)
 	}
 }
 
-func TestBrowserProxyRewritesMetaRefreshResize(t *testing.T) {
+func TestBrowserProxyPassesThroughMetaRefreshResize(t *testing.T) {
 	// The published image's noVNC index.html redirects with a meta refresh.
 	page := `<!DOCTYPE html><html><head><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=vnc.html?autoconnect=1&amp;resize=remote&amp;path=websockify"></head>` +
 		`<body><a href="vnc.html?autoconnect=1&amp;resize=remote&amp;path=websockify">Connect to browser</a></body></html>`
@@ -329,11 +329,8 @@ func TestBrowserProxyRewritesMetaRefreshResize(t *testing.T) {
 	proxy.ServeHTTP(rec, req)
 
 	got := rec.Body.String()
-	if strings.Contains(got, "resize=remote") {
-		t.Errorf("body still has resize=remote: %s", got)
-	}
-	if strings.Count(got, "resize=scale") != 2 {
-		t.Errorf("want both URLs rewritten to resize=scale, got: %s", got)
+	if strings.Count(got, "resize=remote") != 2 || strings.Contains(got, "resize=scale") {
+		t.Errorf("want both URLs to preserve resize=remote, got: %s", got)
 	}
 	if cl := rec.Header().Get("Content-Length"); cl != "" && cl != strconv.Itoa(len(got)) {
 		t.Errorf("Content-Length = %s, body is %d bytes", cl, len(got))
