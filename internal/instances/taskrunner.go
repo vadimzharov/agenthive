@@ -209,23 +209,13 @@ func (p *Provisioner) StartTask(ctx context.Context, instanceID string, req Task
 		return TaskRecord{}, fmt.Errorf("%w: agent is not Running", ErrTaskConflict)
 	}
 	if req.ContinueTask != "" {
-		if AgentType(cr.Spec.AgentType) == AgentOpenCode {
-			return TaskRecord{}, fmt.Errorf("%w: OpenCode task continuation is available in a later release", ErrTaskConflict)
-		}
 		parent, lookupErr := p.TaskRecord(ctx, instanceID, req.ContinueTask)
 		if lookupErr != nil {
 			return TaskRecord{}, lookupErr
 		}
-		if parent.Status != "Succeeded" && parent.Status != "Failed" && parent.Status != "Cancelled" {
-			return TaskRecord{}, fmt.Errorf("%w: task to continue must be terminal", ErrTaskConflict)
-		}
-		if parent.SessionID == "" {
-			return TaskRecord{}, fmt.Errorf("%w: task has no captured session", ErrTaskConflict)
-		}
-		req.sessionID = parent.SessionID
-		req.continuedFrom = parent.ID
-		if req.Workdir == "" {
-			req.Workdir = parent.Workdir
+		req, err = continuationRequest(req, AgentType(cr.Spec.AgentType), parent)
+		if err != nil {
+			return TaskRecord{}, err
 		}
 	} else if AgentType(cr.Spec.AgentType) == AgentClaude {
 		req.sessionID, err = newTaskSessionID()
@@ -262,6 +252,24 @@ func (p *Provisioner) StartTask(ctx context.Context, instanceID string, req Task
 		return TaskRecord{}, err
 	}
 	return record, nil
+}
+
+func continuationRequest(req TaskRequest, agent AgentType, parent TaskRecord) (TaskRequest, error) {
+	if agent == AgentOpenCode {
+		return TaskRequest{}, fmt.Errorf("%w: OpenCode task continuation is available in a later release", ErrTaskConflict)
+	}
+	if parent.Status != "Succeeded" && parent.Status != "Failed" && parent.Status != "Cancelled" {
+		return TaskRequest{}, fmt.Errorf("%w: task to continue must be terminal", ErrTaskConflict)
+	}
+	if parent.SessionID == "" {
+		return TaskRequest{}, fmt.Errorf("%w: task has no captured session", ErrTaskConflict)
+	}
+	req.sessionID = parent.SessionID
+	req.continuedFrom = parent.ID
+	if req.Workdir == "" {
+		req.Workdir = parent.Workdir
+	}
+	return req, nil
 }
 
 func (p *Provisioner) TaskRecords(ctx context.Context, instanceID string) ([]TaskRecord, error) {

@@ -526,6 +526,39 @@ func (failingTaskExec) Run(context.Context, ShellTarget, []string, io.Reader) (s
 	return "", errors.New("exec unavailable")
 }
 
+type sessionCaptureTaskExec struct{}
+
+func (sessionCaptureTaskExec) Run(_ context.Context, _ ShellTarget, command []string, _ io.Reader) (string, error) {
+	if len(command) > 0 && command[0] == "cat" {
+		return "11111111-2222-4333-8444-555555555555\n", nil
+	}
+	if len(command) > 0 && command[0] == "tail" {
+		return "readable output\n", nil
+	}
+	return "", nil
+}
+
+func TestFinishTaskPersistsSessionSidecarIntoStatus(t *testing.T) {
+	store, ctx, id := runningTaskStore(t)
+	p := &Provisioner{store: store, taskExecutor: sessionCaptureTaskExec{}}
+	now := time.Now().UTC()
+	record := TaskRecord{ID: "0123456789abcdef", Status: "Running", CreatedAt: &now, Workdir: "/workspace/tasks/original"}
+	if err := p.finishTask(ctx, id, record, "Succeeded", "", ShellTarget{}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := p.TaskRecord(ctx, id, record.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.SessionID != "11111111-2222-4333-8444-555555555555" || got.Status != "Succeeded" {
+		t.Fatalf("finished task = %#v", got)
+	}
+	output, err := store.TaskOutput(ctx, id, record.ID)
+	if err != nil || output != "readable output\n" {
+		t.Fatalf("task output = %q, err=%v", output, err)
+	}
+}
+
 func TestCancelActiveTaskBestEffortPreservesStartTime(t *testing.T) {
 	store, ctx, id := runningTaskStore(t)
 	req, err := store.CreateTaskRequest(ctx, id, TaskRequest{Instructions: "run"}, "local:alice")
