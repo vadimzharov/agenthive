@@ -369,6 +369,7 @@ export function AgentsPage({
             onSelect={(inst) => onOpenAgent(inst)}
             onOpenAgentTab={onOpenAgentTab}
             onRestart={setRestartTarget}
+            onUpdate={setSingleUpdateTarget}
           />
         </Card>
       )}
