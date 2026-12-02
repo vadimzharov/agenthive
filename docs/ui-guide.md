@@ -960,7 +960,7 @@ none), Default (radio button), and a delete button. An **Add image** button
 adds a new row, and **Save** persists the table. The default row is what new
 agents get; the New Instance dialog can pick another on the Toolbox row's
 **Configure**. Your own toolbox image only needs the `/opt/agent-tools`
-layout (see [api.md](api/reference/)).
+layout (see [api/reference/](api/reference/)).
 
 Below the table, **Agent runtime** sets the image every agent pod runs
 from (tini, tmux, ttyd, and the CLIs), toolbox or not, and the label of

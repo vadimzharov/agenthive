@@ -14,4 +14,4 @@ Use the API guides for client conventions, authentication, instance workflows, t
 - [Tasks](../guides/tasks.md)
 - [Scripting example](../guides/scripting-example.md)
 - [Terminal, browser, shell and logs](../guides/terminal-browser-shell-logs.md)
-- [Administration API](../guides/administration-api.md)
+- [Administration API](../guides/administration-api/reference/)
