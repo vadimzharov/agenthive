@@ -107,3 +107,8 @@ ownership, API-key scope, and write-only secret behavior.
 
 Array fields may be `null` instead of `[]` when empty. Treat both values as
 an empty collection.
+
+Name-addressed legacy routes may return `Deprecation: @<unix-seconds>` and
+`Link: </api/.../{id}>; rel="successor-version"` headers. Follow the link
+and use the ID route for later requests. These headers are added when the
+resolver matches a legacy name alias (`internal/apiserver/resolver.go`).

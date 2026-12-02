@@ -520,7 +520,9 @@ paths:
       description: >
         Creates a new agent instance. Returns 202 (accepted) or 201 with
         `?wait=true`. Poll `GET /api/instances/{id}` until `phase` is
-        `Running`.
+        `Running`. When an instance is addressed through a legacy name alias,
+        the response includes `Deprecation: @<unix-seconds>` and a `Link`
+        header with `rel="successor-version"` pointing to its ID route.
 
         Only `name` is strictly required. `taskInstructions` is additionally
         required when `mode` is `task`. All other fields have server-side
@@ -573,7 +575,13 @@ paths:
       x-agenthive-read-only-api-key-allowed: true
       summary: Get an instance
       description: >
-        Returns the full instance object including live phase and URLs.
+        Returns the full instance object including live phase and URLs. The
+        `HostConflict` condition reason is `HostnameInUse` while a host is
+        claimed by another resource and `NoConflict` when clear. Preflight
+        warnings use `HostConflict` or `DuplicateHost`; `SameInstance` means
+        two proposed surfaces claim the same host. Conflict references identify
+        the claiming object with `kind`, `namespace`, and `name`, and include
+        `instance` when it belongs to an AgentHive instance.
       tags:
         - Instances
       security:
@@ -588,7 +596,15 @@ paths:
           description: Instance ID.
       responses:
         "200":
-          description: Instance object.
+          description: Instance object. A legacy name alias also returns the
+            `Deprecation` and `Link` successor-version response headers.
+          headers:
+            Deprecation:
+              description: Present when the request used a deprecated name alias.
+              schema: {type: string, example: "@1764633600"}
+            Link:
+              description: ID-addressed successor route for a name alias.
+              schema: {type: string, example: '</api/instances/abc123>; rel="successor-version"'}
           content:
             application/json:
               schema:
@@ -615,7 +631,12 @@ paths:
         200 (with `?wait=true`) or 202. Omitted string fields keep their
         current value; pointer fields use nil = keep, non-nil = replace.
         Slice fields use nil = keep, non-nil (including `[]`) = replace
-        entire set.
+        entire set. Workload readiness may become `Degraded` after the request
+        is applied: `ErrImagePull`, `ImagePullBackOff`, and `ErrImageNeverPull`
+        indicate image retrieval/policy failures; `InvalidImageName` indicates
+        an invalid image reference; `CreateContainerConfigError`,
+        `CreateContainerError`, and `RunContainerError` indicate container
+        setup or start failures. Check `phase`, `message`, and live details.
       tags:
         - Instances
       security:
@@ -676,7 +697,9 @@ paths:
       summary: Delete an instance
       description: >
         Permanently deletes the instance namespace and its persistent volumes.
-        Requires `confirm=true`; deletion protection causes a conflict. With
+        If fleet setting `k8sSandbox.autoDeleteNamespace` is disabled, the
+        sandbox namespace is retained; when enabled it is removed with the
+        instance. Requires `confirm=true`; deletion protection causes a conflict. With
         `wait=true`, waits for completion and returns 204; otherwise returns
         202 with the deleting instance unless it disappeared before the response,
         in which case the handler returns 204.
@@ -740,8 +763,11 @@ paths:
       description: >
         Runs create validation and availability checks without creating an
         instance or changing cluster state. Hostname conflicts are warnings;
-        name/namespace conflicts are errors. This endpoint uses the same
-        CreateRequest as the create operation.
+        name/namespace conflicts are errors. Warnings use `HostConflict` for
+        a host claimed by an existing resource and `DuplicateHost` for
+        duplicates among proposed surfaces. Entries identify the resource by
+        `kind`, `namespace`, and `name`, plus `instance` when known. This
+        endpoint uses the same CreateRequest as the create operation.
       tags: [Instances]
       security:
         - cookieAuth: []
@@ -1678,7 +1704,10 @@ paths:
       x-agenthive-read-only-api-key-allowed: false
       summary: Proxy to instance terminal
       description: >
-        Reverse proxy to the instance's ttyd terminal. The bare path
+        Reverse proxy to the instance's ttyd terminal. Proxied responses strip
+        upstream `X-Frame-Options`, `Cross-Origin-Resource-Policy`, and
+        `Access-Control-Allow-*` headers, then set `Referrer-Policy: no-referrer`
+        and `Access-Control-Allow-Origin: *` for the AgentHive iframe. The bare path
         (`/api/instances/{id}/terminal/`) authenticates the caller and
         redirects (302) to a short-lived tokenized iframe URL. The
         tokenized path uses the token as its sole credential.
@@ -1722,7 +1751,10 @@ paths:
       x-agenthive-read-only-api-key-allowed: false
       summary: Proxy to instance browser
       description: >
-        Reverse proxy to the instance's noVNC browser UI. The bare path
+        Reverse proxy to the instance's noVNC browser UI. Proxied responses strip
+        upstream `X-Frame-Options`, `Cross-Origin-Resource-Policy`, and
+        `Access-Control-Allow-*` headers, then set `Referrer-Policy: no-referrer`
+        and `Access-Control-Allow-Origin: *` for the AgentHive iframe. The bare path
         authenticates the caller and redirects (302) to a short-lived
         tokenized iframe URL. The tokenized path uses the token as its
         sole credential. Missing browser returns 400, missing instance
@@ -5077,6 +5109,12 @@ components:
 
     ReadinessSpec:
       type: object
+      description: >
+        Readiness timeout for a capability workload. For task workloads this
+        for task workloads, `task.readiness.timeoutSeconds` bounds startup
+        checks for buildkitd and the registry (default 300 seconds). On timeout
+        the task process fails with exit code 42 (buildkitd) or 43 (registry);
+        the task becomes Failed and exposes a workload-specific failure message.
       properties:
         timeout: {type: string}
 
@@ -5801,6 +5839,9 @@ components:
           items:
             type: string
         conflictsWith:
+          description: >
+            The claimant's kind, namespace and name; instance is present when
+            the resource belongs to a known AgentHive instance.
           $ref: "#/components/schemas/HostConflictResourceRef"
       required: [type, host]
 
@@ -6307,8 +6348,12 @@ components:
           type: string
         llmBaseUrl:
           type: string
+          description: >
+            LLM gateway URL used to generate agent-specific provider settings;
+            see the working-with-agents guide for OpenCode, Claude Code and Codex.
         llmModels:
           type: array
+          description: Model IDs exposed through the configured gateway.
           items:
             type: string
         llmSetDefault:
@@ -6661,7 +6706,10 @@ components:
 
     HostConflictEntry:
       type: object
-      description: Hostname collision detected at runtime.
+      description: >
+        Hostname collision detected at runtime. `SameInstance` means two
+        surfaces of this instance claim the same host; `HostnameInUse` means
+        another resource claims it; `NoConflict` means no claim remains.
       properties:
         field:
           type: string
@@ -6672,6 +6720,9 @@ components:
           type: string
           description: The conflicting hostname.
         conflictsWith:
+          description: >
+            The claimant's kind, namespace and name; instance is present when
+            the resource belongs to a known AgentHive instance.
           $ref: "#/components/schemas/HostConflictResourceRef"
       required:
         - field

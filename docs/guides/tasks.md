@@ -295,3 +295,10 @@ and delete cancel them too. Editing without a restart does not cancel tasks.
 Deleting the instance removes its task records and storage. For complete
 request/response and persistence details, see [persistent-agent tasks in the
 REST API reference](../api/reference/).
+
+## Readiness timeout
+
+Task capability readiness is bounded by `task.readiness.timeoutSeconds`. If
+the workload does not become ready before the timeout, the readiness check
+fails and the instance is reported as `Degraded`; inspect its conditions and
+status message to diagnose the capability.

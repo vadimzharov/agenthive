@@ -277,3 +277,25 @@ curl -sS -X DELETE "$AH/api/instances/$INSTANCE_ID?confirm=true&wait=true" \
 The expected success status for this waited delete is `204`. Do not retry
 against a different instance ID if the original returns `404`; that is the
 expected final result for an asynchronous deletion that has completed.
+
+## Workload failure reasons
+
+If readiness becomes `Degraded`, inspect the condition and live details.
+`ErrImagePull`, `ImagePullBackOff`, and `ErrImageNeverPull` mean the image
+could not be pulled or the pull policy forbids it; `InvalidImageName` means
+Kubernetes could not parse the reference. `CreateContainerConfigError`,
+`CreateContainerError`, and `RunContainerError` identify container setup or
+startup failures. These reasons contribute to the workload diagnosis and
+`Degraded` phase (`internal/instances/diagnose.go` and
+`internal/instances/stuckpod.go`).
+
+## LLM gateway configuration
+
+Set `llmBaseUrl` and `llmModels` on an instance to configure its gateway.
+OpenCode receives a generated `provider.llm` configuration with `name`,
+`npm`, `options.baseURL`, `options.apiKey`, and model entries under `models`
+(including `models.extra`). Claude Code receives `ANTHROPIC_BASE_URL` and,
+when a default model is selected, `ANTHROPIC_MODEL`. Codex receives a
+`model_providers.llm` table in its generated config. The gateway key comes
+from the configured credential. See `internal/instances/agents.go`,
+`internal/instances/codex_config.go`, and `internal/instances/provisioner.go`.
