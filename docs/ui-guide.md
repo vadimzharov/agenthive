@@ -228,7 +228,7 @@ The Tasks tab separates the running task, the FIFO queue, and history. Select a 
 
 ![Tasks tab showing a running task, live log, queue, and cancelled task in history](images/tasks-03b-queued-cancelled.png)
 
-An active task appears as a chip on its agent's table row and the Hive hub, for example **TASK 3m · 1 queued**. Click the chip to open that agent's Tasks tab. While a task runs, a banner on the agent page warns that typing in TTY can interfere with the task.
+An active task appears as a chip on its agent's table row and the Hive hub, for example **TASK 3m · 1 queued**. The table shows the full status text; the narrower Hive hub shortens it to **TASK 3m +1** (or **+1 queued** if only queued work remains). Hover or focus the Hive chip to see the agent context and the full task status. Click the chip to open that agent's Tasks tab. While a task runs, a banner on the agent page warns that typing in TTY can interfere with the task.
 
 ![Running task chip on the agents table](images/tasks-04a-table-chip.png)
 
@@ -299,8 +299,19 @@ If AgentHive can't be reached for a while, the page keeps showing the last
 list it got and keeps trying; it catches up when the connection is back.
 
 An amber **Restart pending** badge means an edit changed something the
-running pod only reads at startup. Click it to restart the pod when it suits
-you; AgentHive never restarts an agent in the middle of your work on its own.
+running pod only reads at startup. After editing from the Agents list, the
+saved agent opens the restart confirmation; on the agent detail page, save
+closes the edit dialog and refreshes the page, and you can return to the
+Agents list and click **Restart pending** when ready. The confirmation lists
+what has not been applied and explains that the agent pod and its terminal
+session will be replaced while workspace files are kept. Choose **Cancel**
+to leave the agent running, or **Restart now** to apply the changes. Restart
+is always an explicit choice for a running agent.
+
+If a task is running, the confirmation names it and warns that restarting
+cancels it. Queued tasks stay queued and run after the restarted pod is
+ready. A pod that never started is handled differently: saving a fix
+replaces its stuck pod automatically, as described below.
 
 **Update available.** When AgentHive's chart or fleet settings change,
 existing agents show an "Update available" indicator. Clicking it opens a
