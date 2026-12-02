@@ -2,10 +2,9 @@
 """Check generated documentation URLs under a hosted base path."""
 
 import argparse
+import re
 from html.parser import HTMLParser
-import os
 from pathlib import Path
-import shutil
 import tempfile
 from urllib.parse import unquote, urlsplit
 
@@ -15,6 +14,7 @@ class Links(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.urls = []
         self.images = []
+        self.attrs_by_url = {}
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
@@ -22,6 +22,9 @@ class Links(HTMLParser):
             value = attrs.get(key, "")
             if value:
                 self.urls.append((tag, key, value))
+                self.attrs_by_url.setdefault(value, []).extend(
+                    (name, item) for name, item in attrs.items() if name != key
+                )
                 if tag == "img" and key == "src":
                     self.images.append(value)
         srcset = attrs.get("srcset", "")
@@ -43,7 +46,7 @@ def check(site: Path, prefix: str):
     references = set()
     errors = []
     required = ["index.html", "guides/getting-started/index.html",
-                "api/reference/index.html", "404.html"]
+                "api/reference/index.html", "404.html", "search/search_index.json"]
     for rel in required:
         if not (site / rel).is_file():
             errors.append(f"required page missing: {rel}")
@@ -51,13 +54,20 @@ def check(site: Path, prefix: str):
     for page in html_files:
         parser = Links()
         parser.feed(page.read_text(encoding="utf-8"))
-        for _, _, value in parser.urls:
+        for tag, attr, value in parser.urls:
             parsed = urlsplit(value)
             if parsed.scheme in ("data", "mailto", "tel", "javascript") or value.startswith("#"):
                 continue
             if parsed.scheme in ("http", "https"):
-                # Navigational links may leave the site; fetched resources may not.
-                if any(value == url for _, attr, url in parser.urls if attr in ("src", "srcset")):
+                rel = " ".join(
+                    attr_value for attr_name, attr_value in
+                    parser.attrs_by_url.get(value, []) if attr_name == "rel"
+                )
+                is_resource = attr in ("src", "srcset") or (
+                    tag == "link" and attr == "href" and
+                    any(token in rel.split() for token in ("stylesheet", "preload", "icon"))
+                )
+                if is_resource:
                     errors.append(f"external resource in {page.relative_to(site)}: {value}")
                 continue
             if value.startswith("//"):
@@ -86,6 +96,11 @@ def check(site: Path, prefix: str):
                 errors.append(f"unresolved URL in {page.relative_to(site)}: {value}")
             else:
                 references.add(target)
+
+    for stylesheet in site.rglob("*.css"):
+        css = stylesheet.read_text(encoding="utf-8", errors="replace")
+        if re.search(r"url\(\s*['\"]?https?://|@import\s+['\"]https?://", css, re.I):
+            errors.append(f"external resource in stylesheet {stylesheet.relative_to(site)}")
 
     images = [p for p in site.rglob("*") if p.is_file() and p.suffix.lower() in
               (".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg")]
