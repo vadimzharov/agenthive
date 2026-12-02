@@ -112,6 +112,12 @@ func taskCLIFor(agent AgentType, sessionID string, continuing bool) ([]string, e
 			return []string{"codex", "exec", "resume", shellQuote(sessionID), "--dangerously-bypass-approvals-and-sandbox", "--", `"$AGENTHIVE_INSTRUCTIONS"`}, nil
 		}
 		return []string{"codex", "exec", "--dangerously-bypass-approvals-and-sandbox", "--", `"$AGENTHIVE_INSTRUCTIONS"`}, nil
+	case AgentOpenCode:
+		args := []string{"opencode", "run", "--auto", "--format", "json"}
+		if continuing && sessionID != "" {
+			args = append(args, "--session", shellQuote(sessionID))
+		}
+		return append(args, "--", `"$AGENTHIVE_INSTRUCTIONS"`), nil
 	default:
 		return taskCLI(agent)
 	}
@@ -145,7 +151,7 @@ func taskRunnerScript(agent AgentType, id, workdir string, req TaskRequest) (str
 	}
 	b.WriteString("AGENTHIVE_INSTRUCTIONS=$(cat \"$TASK_DIR/instructions\")\nexport AGENTHIVE_INSTRUCTIONS\n")
 	b.WriteString("if [ ! -s \"$TASK_DIR/instructions\" ]; then echo 'task setup: instructions file is empty'; finish 125; fi\n")
-	if agent == AgentClaude || agent == AgentCodex {
+	if agent == AgentClaude || agent == AgentCodex || agent == AgentOpenCode {
 		sessionID := req.sessionID
 		if sessionID == "" && agent == AgentClaude {
 			sessionID, err = newTaskSessionID()
@@ -153,7 +159,13 @@ func taskRunnerScript(agent AgentType, id, workdir string, req TaskRequest) (str
 				return "", err
 			}
 		}
-		if sessionID != "" {
+		if sessionID != "" && agent == AgentClaude {
+			b.WriteString("printf '%s\\n' " + shellQuote(sessionID) + " > \"$TASK_DIR/session.id\"\n")
+		}
+		if sessionID != "" && agent == AgentCodex {
+			b.WriteString("printf '%s\\n' " + shellQuote(sessionID) + " > \"$TASK_DIR/session.id\"\n")
+		}
+		if sessionID != "" && agent == AgentOpenCode {
 			b.WriteString("printf '%s\\n' " + shellQuote(sessionID) + " > \"$TASK_DIR/session.id\"\n")
 		}
 		cli, err = taskCLIFor(agent, sessionID, req.ContinueTask != "")
@@ -163,6 +175,21 @@ func taskRunnerScript(agent AgentType, id, workdir string, req TaskRequest) (str
 		if agent == AgentCodex && req.ContinueTask == "" {
 			b.WriteString("timeout -k 10s " + fmt.Sprintf("%ds", req.TimeoutSeconds) + " " + strings.Join(cli, " ") + "\n")
 			b.WriteString("rc=$?; sed -n 's/.*session id: \\([0-9a-f-][0-9a-f-]*\\).*/\\1/p' \"$TASK_DIR/out.log\" | head -n 1 > \"$TASK_DIR/session.id\"\nfinish \"$rc\"\n")
+			return b.String(), nil
+		}
+		if agent == AgentOpenCode {
+			b.WriteString("oc_proj() {\n")
+			b.WriteString("  while IFS= read -r line; do\n")
+			b.WriteString("    if [ ! -s \"$TASK_DIR/session.id\" ]; then\n")
+			b.WriteString("      case \"$line\" in *'\"sessionID\"'*) printf '%s\\n' \"$(printf '%s' \"$line\" | sed 's/.*\"sessionID\":\"\\([^\"]*\\)\".*/\\1/')\" > \"$TASK_DIR/session.id\";; esac\n")
+			b.WriteString("    fi\n")
+			b.WriteString("    case \"$line\" in\n")
+			b.WriteString("      *'\"type\":\"text\"'*)\n")
+			b.WriteString("        printf '%s\\n' \"$(printf '%s' \"$line\" | sed 's/.*\"text\":\"\\([^\"]*\\)\".*/\\1/')\";;\n")
+			b.WriteString("    esac\n")
+			b.WriteString("  done\n")
+			b.WriteString("}\n")
+			b.WriteString("timeout -k 10s " + fmt.Sprintf("%ds", req.TimeoutSeconds) + " " + strings.Join(cli, " ") + " > \"$TASK_DIR/events.jsonl\" 2>&1; rc=$?; cat \"$TASK_DIR/events.jsonl\" | oc_proj; finish \"$rc\"\n")
 			return b.String(), nil
 		}
 	}
@@ -255,9 +282,6 @@ func (p *Provisioner) StartTask(ctx context.Context, instanceID string, req Task
 }
 
 func continuationRequest(req TaskRequest, agent AgentType, parent TaskRecord) (TaskRequest, error) {
-	if agent == AgentOpenCode {
-		return TaskRequest{}, fmt.Errorf("%w: OpenCode task continuation is available in a later release", ErrTaskConflict)
-	}
 	if parent.Status != "Succeeded" && parent.Status != "Failed" && parent.Status != "Cancelled" {
 		return TaskRequest{}, fmt.Errorf("%w: task to continue must be terminal", ErrTaskConflict)
 	}

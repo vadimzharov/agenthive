@@ -33,7 +33,7 @@ func TestTaskRunnerCLIAndEnvironmentParity(t *testing.T) {
 		agent   AgentType
 		command string
 	}{
-		{AgentOpenCode, `opencode run --auto -- "$AGENTHIVE_INSTRUCTIONS"`},
+		{AgentOpenCode, `opencode run --auto --format json -- "$AGENTHIVE_INSTRUCTIONS"`},
 		{AgentClaude, `claude -p --dangerously-skip-permissions --session-id `},
 		{AgentCodex, `codex exec --dangerously-bypass-approvals-and-sandbox -- "$AGENTHIVE_INSTRUCTIONS"`},
 	}
@@ -68,7 +68,9 @@ func TestTaskContinuationCLIAndSessionCapture(t *testing.T) {
 	}{{AgentClaude, false, []string{"claude -p --dangerously-skip-permissions --session-id '" + id + "' -- \"$AGENTHIVE_INSTRUCTIONS\"", "session.id"}},
 		{AgentClaude, true, []string{"claude -p --dangerously-skip-permissions --resume '" + id + "' -- \"$AGENTHIVE_INSTRUCTIONS\"", "session.id"}},
 		{AgentCodex, false, []string{"codex exec --dangerously-bypass-approvals-and-sandbox -- \"$AGENTHIVE_INSTRUCTIONS\"", "session id: \\([0-9a-f-]"}},
-		{AgentCodex, true, []string{"codex exec resume '" + id + "' --dangerously-bypass-approvals-and-sandbox -- \"$AGENTHIVE_INSTRUCTIONS\"", "session.id"}}} {
+		{AgentCodex, true, []string{"codex exec resume '" + id + "' --dangerously-bypass-approvals-and-sandbox -- \"$AGENTHIVE_INSTRUCTIONS\"", "session.id"}},
+		{AgentOpenCode, false, []string{"opencode run --auto --format json -- \"$AGENTHIVE_INSTRUCTIONS\"", "oc_proj", "events.jsonl"}},
+		{AgentOpenCode, true, []string{"opencode run --auto --format json --session '" + id + "' -- \"$AGENTHIVE_INSTRUCTIONS\"", "session.id", "events.jsonl"}}} {
 		req := TaskRequest{Instructions: "kept outside script", TimeoutSeconds: 60, sessionID: id}
 		if tc.continued {
 			req.ContinueTask = "0123456789abcdef"
@@ -304,6 +306,9 @@ func TestTaskRunnerPreservesInstructionsAsSingleArgument(t *testing.T) {
 	}
 	for _, agent := range []string{"opencode", "claude", "codex", "timeout"} {
 		body := "#!/bin/sh\nprintf '%s\\n' \"$#\" > \"$COUNT\"\nfor arg do case \"$arg\" in *body) printf '%s' \"$arg\" > \"$RESULT\";; esac; done\n"
+		if agent == "opencode" {
+			body = "#!/bin/sh\nprintf '%s\\n' \"$#\" > \"$COUNT\"\nfor arg do case \"$arg\" in *body) printf '%s' \"$arg\" > \"$RESULT\";; esac; done\nprintf '{\"type\":\"step_start\",\"sessionID\":\"ses_test1234567890abcdef\",\"part\":{\"type\":\"step-start\"}}\\n'\nprintf '{\"type\":\"text\",\"sessionID\":\"ses_test1234567890abcdef\",\"part\":{\"type\":\"text\",\"text\":\"mock\"}}\\n'\nprintf '{\"type\":\"step_finish\",\"sessionID\":\"ses_test1234567890abcdef\",\"part\":{\"type\":\"step-finish\",\"reason\":\"stop\"}}\\n'\n"
+		}
 		if agent == "codex" {
 			body = "#!/bin/sh\necho 'session id: 12345678-1234-1234-1234-123456789abc' >&2\n" + strings.TrimPrefix(body, "#!/bin/sh\n")
 		}
@@ -355,11 +360,11 @@ func TestTaskRunnerPreservesInstructionsAsSingleArgument(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// argv after the program name: opencode run --auto -- X (4),
+		// argv after the program name: opencode run --auto --format json -- X (6),
 		// claude -p --dangerously-skip-permissions --session-id ID -- X (6),
 		// codex exec --dangerously-bypass-approvals-and-sandbox -- X (4).
 		wantCount := "4\n"
-		if agent == AgentClaude {
+		if agent == AgentOpenCode || agent == AgentClaude {
 			wantCount = "6\n"
 		}
 		if string(count) != wantCount || string(got) != instructions {
@@ -598,5 +603,126 @@ func TestCancelActiveTaskBestEffortPreservesStartTime(t *testing.T) {
 	}
 	if got.StartedAt == nil || !got.StartedAt.Equal(started.Time) {
 		t.Fatalf("startedAt = %v, want %v", got.StartedAt, started)
+	}
+}
+
+func TestOpenCodeJSONProjection(t *testing.T) {
+	samples := []struct {
+		name    string
+		events  string
+		wantOut string
+		wantSID string
+	}{
+		{
+			name: "basic text event",
+			events: `{"type":"step_start","sessionID":"ses_abc123","part":{"type":"step-start"}}
+{"type":"text","sessionID":"ses_abc123","part":{"type":"text","text":"Hello world"}}
+{"type":"step_finish","sessionID":"ses_abc123","part":{"type":"step-finish","reason":"stop"}}
+`,
+			wantOut: "Hello world\n",
+			wantSID: "ses_abc123",
+		},
+		{
+			name: "no json leak",
+			events: `{"type":"step_start","sessionID":"ses_leaktest","part":{"type":"step-start","id":"prt_123","messageID":"msg_456","snapshot":"abc"}}
+{"type":"text","sessionID":"ses_leaktest","part":{"type":"text","text":"OK","time":{"start":1,"end":2}}}
+{"type":"step_finish","sessionID":"ses_leaktest","part":{"type":"step-finish","reason":"stop","tokens":{"total":100,"input":99,"output":1}}}
+`,
+			wantOut: "OK\n",
+			wantSID: "ses_leaktest",
+		},
+	}
+	for _, tc := range samples {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			script := `#!/bin/sh
+TASK_DIR='` + root + `'
+oc_proj() {
+  while IFS= read -r line; do
+    if [ ! -s "$TASK_DIR/session.id" ]; then
+      case "$line" in *'"sessionID"'*) printf '%s\n' "$(printf '%s' "$line" | sed 's/.*"sessionID":"\([^"]*\)".*/\1/')" > "$TASK_DIR/session.id";; esac
+    fi
+    case "$line" in
+      *'"type":"text"'*)
+        printf '%s\n' "$(printf '%s' "$line" | sed 's/.*"text":"\([^"]*\)".*/\1/')";;
+    esac
+  done
+}
+printf '%s' '` + tc.events + `' > "$TASK_DIR/events.jsonl"; rc=0; cat "$TASK_DIR/events.jsonl" | oc_proj > "$TASK_DIR/out.log"; finish "$rc"
+finish() { rc=$1; printf '%s\n' "$rc" > "$TASK_DIR/exit.code"; }
+`
+			if err := os.WriteFile(filepath.Join(root, "runner.sh"), []byte(script), 0755); err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.Command("sh", filepath.Join(root, "runner.sh"))
+			cmd.Dir = root
+			if err := cmd.Run(); err != nil {
+				t.Fatalf("runner: %v", err)
+			}
+			out, err := os.ReadFile(filepath.Join(root, "out.log"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(out) != tc.wantOut {
+				t.Errorf("output = %q, want %q", out, tc.wantOut)
+			}
+			sid, err := os.ReadFile(filepath.Join(root, "session.id"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.TrimSpace(string(sid)) != tc.wantSID {
+				t.Errorf("session.id = %q, want %q", sid, tc.wantSID)
+			}
+			// Verify no JSON in output
+			if strings.Contains(string(out), `"type"`) {
+				t.Error("output contains JSON")
+			}
+		})
+	}
+}
+
+func TestOpenCodeContinuationChain(t *testing.T) {
+	id := "01234567-89ab-4cde-8fab-0123456789ab"
+	// New task (no session ID, no continuation)
+	newScript, err := taskRunnerScript(AgentOpenCode, "aaaaaaaaaaaaaaaa", "/workspace/tasks/aaaaaaaaaaaaaaaa", TaskRequest{Instructions: "task A", TimeoutSeconds: 60})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(newScript, "opencode run --auto --format json -- \"$AGENTHIVE_INSTRUCTIONS\"") {
+		t.Errorf("new opencode task missing expected command:\n%s", newScript)
+	}
+	if strings.Contains(newScript, "--session") {
+		t.Error("new opencode task should not have --session")
+	}
+	// Continuation task
+	contScript, err := taskRunnerScript(AgentOpenCode, "bbbbbbbbbbbbbbbb", "/workspace/tasks/continuation", TaskRequest{Instructions: "task B", TimeoutSeconds: 60, ContinueTask: "parent-task", sessionID: id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(contScript, "--session '"+id+"'") {
+		t.Errorf("continuation opencode task missing --session:\n%s", contScript)
+	}
+	if !strings.Contains(contScript, "session.id") {
+		t.Error("continuation opencode task should write session.id")
+	}
+}
+
+func TestOpenCodeTaskCLIFor(t *testing.T) {
+	// New session
+	cli, err := taskCLIFor(AgentOpenCode, "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(strings.Join(cli, " "), "opencode run --auto --format json --") {
+		t.Errorf("new opencode CLI = %v", cli)
+	}
+	// Continuation
+	cli, err = taskCLIFor(AgentOpenCode, "ses_test123", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(cli, " ")
+	if !strings.Contains(got, "--session 'ses_test123'") {
+		t.Errorf("continue opencode CLI = %v", cli)
 	}
 }
