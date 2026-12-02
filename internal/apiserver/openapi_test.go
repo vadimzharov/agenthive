@@ -820,46 +820,48 @@ func TestOpenAPICapabilityCatalogSemantics(t *testing.T) {
 	if !strings.Contains(updateDescription, "seeded") || !strings.Contains(updateDescription, "does not create") {
 		t.Error("update operation must document seeded-only update behavior")
 	}
-	if !strings.Contains(updateDescription, "fetch") || !strings.Contains(updateDescription, "replaced") {
-		t.Error("update operation must warn callers to fetch the full definition before replacing it")
+	if !strings.Contains(updateDescription, "GET /api/capabilities/{id}/definition") || !strings.Contains(updateDescription, "its `spec`") || !strings.Contains(updateDescription, "replaced") {
+		t.Error("update operation must explain that replacements start from the full spec returned by the definition endpoint")
 	}
-	// Verify the update request examples are safe: each example either
-	// sends no spec (validate-only) or sends a complete spec that includes
-	// the required fields (displayName, category, summary). A partial spec
-	// example would mislead callers into losing fields on replace.
 	updateOp := doc.Paths.Value("/api/capabilities/{id}").Put
 	updateContent := updateOp.RequestBody.Value.Content["application/json"]
+	validateOnly, hasValidateOnly := updateContent.Examples["validateOnly"]
+	if !hasValidateOnly || validateOnly == nil || validateOnly.Value == nil {
+		t.Fatal("update request must retain the safe validateOnly example")
+	}
+	validateBody, ok := validateOnly.Value.Value.(map[string]any)
+	if !ok || len(validateBody) != 0 {
+		t.Errorf("validateOnly example must be an empty object, got %#v", validateOnly.Value.Value)
+	}
 	for name, example := range updateContent.Examples {
 		if example == nil || example.Value == nil {
+			t.Errorf("update request example %q has no value", name)
 			continue
 		}
-		val := example.Value.Value.(map[string]any)
-		spec, hasSpec := val["spec"]
-		if !hasSpec {
-			continue
-		}
-		specMap, ok := spec.(map[string]any)
+		val, ok := example.Value.Value.(map[string]any)
 		if !ok {
-			t.Errorf("%s: spec is not an object", name)
+			t.Errorf("update request example %q must be an object", name)
 			continue
 		}
-		for _, required := range []string{"displayName", "category", "summary"} {
-			if _, has := specMap[required]; !has {
-				t.Errorf("update request example %q has a partial spec missing %q", name, required)
-			}
+		if _, hasSpec := val["spec"]; hasSpec {
+			t.Errorf("update request example %q must not submit spec: updates replace the entire built-in definition, so a partial example would discard omitted fields", name)
 		}
 	}
-	// Verify the 200 response example is consistent with the replace semantics.
 	updateResponse := updateOp.Responses.Value("200").Value.Content["application/json"]
 	if updateResponse.Example == nil {
 		t.Fatal("update 200 response has no example")
 	}
 	respExample := updateResponse.Example.(map[string]any)
-	if respExample["displayName"] == "" {
-		t.Error("update 200 response example must include displayName from the replaced spec")
+	if respExample["displayName"] != "code-server IDE" || respExample["summary"] != "A code-server IDE sidecar sharing the agent's workspace" || respExample["hiveLabel"] != "IDE" {
+		t.Error("update 200 response example must reflect the current code-server definition")
 	}
-	if respExample["summary"] == "" {
-		t.Error("update 200 response example must include summary from the replaced spec")
+	adds, ok := respExample["adds"].(map[string]any)
+	if !ok {
+		t.Fatal("update 200 response example must include adds")
+	}
+	sidecars, ok := adds["sidecars"].([]any)
+	if !ok || !slices.Contains(sidecars, "code-server") || adds["podSecurity"] != "restricted" {
+		t.Error("update 200 response example must reflect code-server's sidecar and pod security")
 	}
 	skillRequest := specSchema(t, doc, "CapabilitySkillRequest")
 	if slices.Contains(skillRequest.Required, "content") {
