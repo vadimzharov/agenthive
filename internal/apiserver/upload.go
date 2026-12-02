@@ -73,6 +73,9 @@ func (s *Server) handleUploadFile(w http.ResponseWriter, r *http.Request) {
 		uploader = s.provisioner
 	}
 	path, err := uploader.UploadFile(r.Context(), target, name, r.ContentLength, counter)
+	if err == nil && counter.n != r.ContentLength {
+		err = instances.ErrUploadInterrupted
+	}
 	if err == nil && counter.tooLarge {
 		err = &http.MaxBytesError{Limit: maxUploadBytes}
 	}

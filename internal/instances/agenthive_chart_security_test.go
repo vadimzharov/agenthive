@@ -923,6 +923,7 @@ func TestPersistentUploadsMounts(t *testing.T) {
 			}
 			values["mode"] = "task"
 			values["task"] = map[string]interface{}{"instructions": "test"}
+			values["skills"] = map[string]interface{}{"uploads": map[string]interface{}{"enabled": false}}
 			rendered = renderInstanceChart(t, values)
 			for name, manifest := range rendered {
 				if !strings.HasSuffix(name, "task-job.yaml") {
