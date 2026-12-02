@@ -162,7 +162,7 @@ func taskRunnerScript(agent AgentType, id, workdir string, req TaskRequest) (str
 		}
 		if agent == AgentCodex && req.ContinueTask == "" {
 			b.WriteString("timeout -k 10s " + fmt.Sprintf("%ds", req.TimeoutSeconds) + " " + strings.Join(cli, " ") + "\n")
-			b.WriteString("rc=$?; sed -n 's/.*session id: \\([0-9a-f-][0-9a-f-]*\\).*/\\1/p' out.log | head -n 1 > \"$TASK_DIR/session.id\"\nfinish \"$rc\"\n")
+			b.WriteString("rc=$?; sed -n 's/.*session id: \\([0-9a-f-][0-9a-f-]*\\).*/\\1/p' \"$TASK_DIR/out.log\" | head -n 1 > \"$TASK_DIR/session.id\"\nfinish \"$rc\"\n")
 			return b.String(), nil
 		}
 	}

@@ -304,6 +304,9 @@ func TestTaskRunnerPreservesInstructionsAsSingleArgument(t *testing.T) {
 	}
 	for _, agent := range []string{"opencode", "claude", "codex", "timeout"} {
 		body := "#!/bin/sh\nprintf '%s\\n' \"$#\" > \"$COUNT\"\nfor arg do case \"$arg\" in *body) printf '%s' \"$arg\" > \"$RESULT\";; esac; done\n"
+		if agent == "codex" {
+			body = "#!/bin/sh\necho 'session id: 12345678-1234-1234-1234-123456789abc' >&2\n" + strings.TrimPrefix(body, "#!/bin/sh\n")
+		}
 		if agent == "timeout" {
 			body = "#!/bin/sh\nshift 3\nexec \"$@\"\n"
 		}
@@ -330,9 +333,19 @@ func TestTaskRunnerPreservesInstructionsAsSingleArgument(t *testing.T) {
 		}
 		result := filepath.Join(root, string(agent)+".result")
 		cmd := exec.Command("sh", filepath.Join(private, "runner.sh"))
+		cmd.Dir = private
 		cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "RESULT="+result, "COUNT="+filepath.Join(root, string(agent)+".count"))
+		logFile, err := os.Create(filepath.Join(private, "out.log"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd.Stdout, cmd.Stderr = logFile, logFile
 		if err := cmd.Run(); err != nil {
+			_ = logFile.Close()
 			t.Fatalf("%s runner: %v", agent, err)
+		}
+		if err := logFile.Close(); err != nil {
+			t.Fatal(err)
 		}
 		got, err := os.ReadFile(result)
 		if err != nil {
@@ -358,6 +371,12 @@ func TestTaskRunnerPreservesInstructionsAsSingleArgument(t *testing.T) {
 		}
 		if string(exitCode) != "0\n" {
 			t.Errorf("%s exit.code = %q", agent, exitCode)
+		}
+		if agent == AgentCodex {
+			sessionID, err := os.ReadFile(filepath.Join(private, "session.id"))
+			if err != nil || strings.TrimSpace(string(sessionID)) != "12345678-1234-1234-1234-123456789abc" {
+				t.Errorf("Codex session.id = %q, err=%v", sessionID, err)
+			}
 		}
 	}
 }
