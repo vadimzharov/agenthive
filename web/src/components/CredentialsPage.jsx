@@ -246,7 +246,6 @@ export function CredentialsPage({ user, authMode }) {
           <DialogHeader title={editTarget ? `Edit SSH key: ${editTarget.name}` : "New SSH key"} />
           <form onSubmit={submitSSH}>
             <DialogBody>
-              <label className="text-xs flex items-center gap-1 mb-2"><Checkbox checked={showTyped} onCheckedChange={(v) => setShowTyped(v === true)} /> Show typed values</label>
               <Field label="Name">
                 <Input
                   required
@@ -266,14 +265,19 @@ export function CredentialsPage({ user, authMode }) {
                   required={!editTarget}
                   rows={4}
                   placeholder={editTarget ? "•••••••• (stored value hidden)" : "-----BEGIN OPENSSH PRIVATE KEY-----"}
-                  style={{ WebkitTextSecurity: showTyped ? "none" : "disc" }}
+                  spellCheck={false}
+                  autoComplete="off"
+                  className="font-mono"
                   value={sshForm.sshPrivateKey}
                   onChange={(e) => setSshForm((f) => ({ ...f, sshPrivateKey: e.target.value }))}
                 />
               </Field>
               <Field label="Public key" hint={editTarget ? "Stored value hidden. Leave blank to keep it." : undefined}>
                 <Textarea
-                  rows={2} placeholder={editTarget ? "•••••••• (stored value hidden)" : "ssh-ed25519 ..."} style={{ WebkitTextSecurity: showTyped ? "none" : "disc" }}
+                  rows={2} placeholder={editTarget ? "•••••••• (stored value hidden)" : "ssh-ed25519 ..."}
+                  spellCheck={false}
+                  autoComplete="off"
+                  className="font-mono"
                   value={sshForm.sshPublicKey}
                   onChange={(e) => setSshForm((f) => ({ ...f, sshPublicKey: e.target.value }))}
                 />
@@ -293,7 +297,9 @@ export function CredentialsPage({ user, authMode }) {
                 <Textarea
                   rows={3}
                   placeholder={editTarget ? "•••••••• (stored value hidden)" : "github.com ssh-ed25519 ..."}
-                  style={{ WebkitTextSecurity: showTyped ? "none" : "disc" }}
+                  spellCheck={false}
+                  autoComplete="off"
+                  className="font-mono"
                   value={sshForm.sshKnownHosts}
                   onChange={(e) => setSshForm((f) => ({ ...f, sshKnownHosts: e.target.value }))}
                 />

@@ -323,8 +323,9 @@ are separate from instance-specific surface passwords:
 General credential values are not shown back in the credential editor; the
 Agents table's explicit surface-password copy actions are a separate,
 on-demand read-back of instance access passwords. Editing a general
-credential is replace-only: secret fields are masked placeholders; leaving
-one untouched preserves its stored value.
+credential is replace-only: SSH key fields are plain text, registry
+password is a masked placeholder; leaving one untouched preserves its stored
+value.
 
 Credentials can be **personal** (visible only to the owning user) or
 **shared** (visible and attachable by any user). Sharing a credential
