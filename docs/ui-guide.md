@@ -213,7 +213,7 @@ toggle shows the count of hidden tasks, e.g. "Show finished tasks (3
 hidden)". The setting is not persisted — refreshing the page shows all
 tasks again.
 
-### Tasks on persistent agents
+### Tasks on persistent agents {#tasks-on-persistent-agents}
 
 Persistent agents have a **Tasks** tab for detached work that runs alongside the interactive agent session. Submit work with **Run task…** in an agents table row or **Run task** on the Tasks tab. The row action is available only for persistent agents and is disabled unless the agent is Running.
 
@@ -843,7 +843,7 @@ The **Bash** tab is a plain terminal: select text to copy it, and scroll
 with the wheel as usual. Switching tabs closes the inactive terminal
 session (same as the TTY tab).
 
-## Harness
+## Harness {#harness}
 
 ![Harness — Capabilities catalog](images/harness.png)
 
@@ -980,7 +980,7 @@ doesn't restart any agent.
 The built-in skills that come with a capability aren't on this tab: edit one
 on that capability's **Skill** tab.
 
-## Credentials
+## Credentials {#credentials}
 
 ![Credentials page](images/credentials.png)
 
@@ -1086,7 +1086,7 @@ repository (matched by URL). Deleting a repository is always allowed and
 doesn't affect those agents: each keeps its own copy of the URL and its
 cloned workspace. The delete confirmation names them.
 
-## Saved configs
+## Saved configs {#saved-configs}
 
 This page lists config backups saved from running instances. Claude Code and
 Codex backups include login and session history; opencode backups include
@@ -1109,7 +1109,7 @@ current user, even when done from another user's instance (admins only).
 
 ![Non-admin saved configs view](images/alice-saved-configs.png)
 
-## Settings
+## Settings {#settings}
 
 ![Settings page](images/settings.png)
 

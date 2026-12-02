@@ -206,8 +206,12 @@ def on_post_build(config):
 
         dest = os.path.join(site_dir, src_uri)
         os.makedirs(os.path.dirname(dest) or site_dir, exist_ok=True)
+        # Strip trailing {#id} attribute lists from headings so copies
+        # and llms.txt don't expose MkDocs-specific markup.
+        import re
+        stripped = re.sub(r"\s+\{#[^}]+\}\s*$", "", content, flags=re.MULTILINE)
         with open(dest, "w", encoding="utf-8") as f:
-            f.write(content)
+            f.write(stripped)
 
         title = _first_heading(content) or page.title
         desc = _truncate(_first_paragraph(content))

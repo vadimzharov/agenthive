@@ -37,6 +37,8 @@ nav:
           - Storage: storage.md
   - API reference:
       - REST API: api.md
+markdown_extensions:
+  - attr_list
 theme:
   name: material
   font: false

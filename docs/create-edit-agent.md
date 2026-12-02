@@ -37,7 +37,7 @@ One of three options, chosen at creation:
 Agent type is **create-only** — it cannot be changed after creation. The
 dialog locks it with a "set at creation" indicator in edit mode.
 
-### Mode
+### Mode {#mode}
 
 - **Persistent** — a StatefulSet that runs until you delete it. Normally
   has persistent config, data, and workspace volumes. Capability availability
@@ -58,7 +58,7 @@ dialog locks it with a "set at creation" indicator in edit mode.
   new instructions or create a replacement instance to change other settings.
   See [Storage](storage.md) for details.
 
-### LLM gateway
+### LLM gateway {#llm-gateway}
 
 Set a Base URL and model list to use an OpenAI- or Anthropic-compatible
 gateway. You can pick a saved endpoint from Settings → LLM gateway
@@ -81,7 +81,7 @@ provider/model is selected by default for new opencode sessions. This is
 a create-only setting; after creation, change the model in `opencode.json`
 or the opencode UI.
 
-### Runtime class
+### Runtime class {#runtime-class}
 
 Optional. A configured RuntimeClass can change the runtime used for this
 pod. You can change the selected class after creation (which rolls the pod),
@@ -90,14 +90,14 @@ back to the cluster default.
 Runtime classes are not a complete security boundary; see
 [Security notes](security.md) for the threat model.
 
-### Agent image
+### Agent image {#agent-image}
 
 The container image the agent runs. Defaults depend on agent type
 (opencode: `ghcr.io/anomalyco/opencode:latest`; Claude/Codex:
 `node:22-alpine`). Can be changed after creation. Non-admin users may
 have this field gated by [user-field-gating setting](api.md#user-field-gating).
 
-### Agent tools (toolbox)
+### Agent tools (toolbox) {#agent-tools-toolbox}
 
 The `agent-tools` image adds `git`, `ssh`, `kubectl`, `helm`, `buildctl`,
 `crane`, compilers, and other development tools. Enabled by default.
@@ -114,7 +114,7 @@ credentials cannot remain attached with the toolbox disabled. See
 [The configurable harness](harness.md) for the full security model and
 known gaps.
 
-### Storage
+### Storage {#storage}
 
 Three storage size fields are shown in Advanced settings. Persistent agents
 use all three as PVC sizes. Task mode uses the workspace size for its
@@ -139,7 +139,7 @@ PVC expansion operation depends on StorageClass/provider support; shrinking
 claims is not supported. See [Storage](storage.md)
 for retention behavior and the full volume inventory.
 
-### Volume retention
+### Volume retention {#volume-retention}
 
 - **Delete** (default) — AgentHive does not change the PV reclaim policy;
   whether backing storage survives PVC deletion depends on the PV and
@@ -186,7 +186,7 @@ authentication; put a real authenticating proxy in front of exposed surfaces.
 See [External URLs](external-urls.md#passwords-and-authentication) and
 [Security notes](security.md). Changeable after creation.
 
-### opencode.json (opencode only)
+### opencode.json (opencode only) {#opencode-json}
 
 Custom `opencode.json` configuration, available on create and edit. The
 editor shows which keys are managed by AgentHive (e.g. with a gateway,
@@ -207,7 +207,7 @@ snapshot explicitly from its file editor when needed.
 
 ![Restore from saved config](images/new-instance-advanced.png)
 
-## Step 2: Repositories
+## Step 2: Repositories {#step-2-repositories}
 
 ![Repositories step](images/new-instance-repositories.png)
 
@@ -232,7 +232,7 @@ Repositories are **create-only**. Adding a repo after creation is not
 supported — the clone runs as a Helm pre-install hook on initial install
 only.
 
-## Step 3: Capabilities
+## Step 3: Capabilities {#step-3-capabilities}
 
 ![Capabilities step](images/new-instance-capabilities.png)
 
@@ -259,7 +259,7 @@ settings; the table's editability column applies only to persistent agents.
 
 ![Capability picker](images/new-instance-capability-picker.png)
 
-### Terminal behavior
+### Terminal behavior {#terminal-behavior}
 
 - **opencode**: the ttyd Terminal capability is optional and pre-added for
   persistent agents; task mode has no ttyd terminal. It can be toggled off
@@ -269,13 +269,13 @@ settings; the table's editability column applies only to persistent agents.
   ttyd service, though the dashboard may list the TTY tab while its Job runs.
   The Terminal catalog entry is not offered for those agent types.
 
-### Browser choice
+### Browser choice {#browser-choice}
 
 Browser (full) provides a noVNC web UI visible on the agent page and,
 optionally, an external URL. Browser (headless) provides CDP only, for
 agent-driven web automation. They are mutually exclusive.
 
-### Build and sandbox notes
+### Build and sandbox notes {#build-and-sandbox-notes}
 
 Docker build and K8s Sandbox use separate namespaces; their Pod Security
 Admission, quotas, and network policies depend on their configuration.
@@ -287,7 +287,7 @@ See [The configurable harness](harness.md) and
 [Security notes](security.md) for the full threat model, including
 namespace isolation, known gaps, and the RBAC impact.
 
-## Step 4: Skills
+## Step 4: Skills {#step-4-skills}
 
 ![Skills step](images/new-instance-skills.png)
 
@@ -303,7 +303,7 @@ Skills are instructions the agent reads at startup. Two kinds:
 Skill instructions can influence actions taken with existing permissions —
 review custom skills before attaching them.
 
-## Step 5: Credentials
+## Step 5: Credentials {#step-5-credentials}
 
 ![Credentials step](images/new-instance-credentials.png)
 
