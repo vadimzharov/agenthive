@@ -89,7 +89,7 @@ it: namespace, sandbox, quotas and policies, credentials, restored config,
 Helm install or upgrade. It records the outcome in status:
 `observedRequest`, `reconcileError`, the apply's `steps`, and the
 `Applied`/`Ready` conditions. Clients follow a change through the request
-ID, or pass `?wait=true` (see [api.md](api.md#following-a-change)).
+ID, or pass `?wait=true` (see [api.md](api/reference/)).
 
 Because the intent is stored before any work starts, an AgentHive restart
 in the middle of a create, edit or delete doesn't orphan anything (issue
@@ -683,7 +683,7 @@ ones, by design -- see `AgentSettingsStore.Get`).
 
 > **Note (current behavior):** the fleet-wide agent-tools image is no longer a single
 > Settings value. It is now a catalog on the **Harness** page
-> (`GET`/`PUT /api/settings/harness-tool-images`, see [api.md](api.md#harness)); the
+> (`GET`/`PUT /api/settings/harness-tool-images`, see [api.md](api/reference/)); the
 > `/api/settings/tools-image` endpoint mentioned above no longer exists. The chart's
 > `instanceDefaults.toolsImage` only seeds that catalog the first time it is read.
 >
@@ -1005,7 +1005,7 @@ as well. A regular edit or an Update without restart does not cancel active
 work. The runner uses a process group so cancellation reaches its child agent
 processes even when the CLI forks.
 
-See the [persistent-agent task API](api.md#persistent-agent-tasks) for its
+See the [persistent-agent task API](api/reference/) for its
 request, response, authorization, and status details.
 
 ## Capabilities
