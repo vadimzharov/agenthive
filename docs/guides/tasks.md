@@ -44,7 +44,7 @@ config with provider configuration using `restoreConfigFromId`; saved configs
 contain config files only and do not include login or session state. Attach the
 provider's required environment credential (for example, `LLM_API_KEY` for the
 generated gateway provider), or use another supported noninteractive
-authentication method for the task. See the [create fields](../api.md#create-request-fields)
+authentication method for the task. See the [create fields](../api/reference/)
 for all options.
 
 ```sh
@@ -294,4 +294,4 @@ cancels active tasks; restart and update preserve queued requests, while stop
 and delete cancel them too. Editing without a restart does not cancel tasks.
 Deleting the instance removes its task records and storage. For complete
 request/response and persistence details, see [persistent-agent tasks in the
-REST API reference](../api.md#persistent-agent-tasks).
+REST API reference](../api/reference/).
