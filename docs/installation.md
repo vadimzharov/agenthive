@@ -252,6 +252,26 @@ kubectl -n agenthive port-forward svc/agenthive 8080:80
 # then open http://localhost:8080
 ```
 
+## Built-in documentation site
+
+AgentHive serves the generated, version-matched product guide at `/docs/` and
+REST API reference at `/docs/api/`. The release image includes the generated
+site under `/app/docs`; it is served by the AgentHive process, so the docs
+match the running release. The `/docs` URL redirects to `/docs/`.
+
+The documentation routes are public at the AgentHive application layer in
+all auth modes. In `local` mode, no login is required to read them. In `proxy`
+mode, the configured proxy may still require authentication before requests
+reach AgentHive. In `none` mode, the same network boundary you use for the
+admin UI should protect the site.
+
+Source runs read `DOCS_DIR` (default `docs-site`). The container image sets it
+to `/app/docs`. Custom images must include a generated documentation site at
+the configured directory; if the directory or requested file is missing,
+AgentHive returns 404 rather than falling back to the admin UI. HTML pages and
+unhashed files use `Cache-Control: no-cache` and an ETag for revalidation;
+content-hashed assets use a one-year immutable cache.
+
 ## Checking the install
 
 ```sh

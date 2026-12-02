@@ -675,6 +675,14 @@ Mitigations:
 - Protect admin accounts and API keys with the same rigor as cluster
   admin credentials.
 
+## Built-in documentation access
+
+The `/docs/` product guide and `/docs/api/` reference are public routes in
+AgentHive's application auth layer, including when `auth.mode=local` or
+`auth.mode=proxy`. In proxy mode, the proxy itself may still authenticate
+requests. If the documentation should be private, enforce that at the network
+or proxy boundary; do not rely on the AgentHive login page to protect `/docs/`.
+
 ## API-key threat model
 
 API keys provide a token-based authentication alternative to session
