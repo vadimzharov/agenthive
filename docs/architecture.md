@@ -376,8 +376,9 @@ with `Deprecation` and `Link` response headers.
 an admin, on their own or unowned objects). Instance specs reference
 credentials and saved configs by ID (`sshCredentialId`, `envCredentialIds`,
 `capabilities.buildkit.registryCredentialIds`, `restoreConfigFromId`).
-Credential names are not accepted in place of credential IDs. Names are unique
-per owner, enforced with claim ConfigMaps
+The name fields `sshCredentialName` and `envCredentialNames` are still
+accepted on create and edit, and are resolved among the credentials the caller
+may use. Names are unique per owner, enforced with claim ConfigMaps
 (`agenthive-credname-<owner-key>-<name>`), the same way as instance names.
 Saved configs are personal only and never shared; new ones are stored as
 `<id>.*` files, while configs that existed before the upgrade keep their
