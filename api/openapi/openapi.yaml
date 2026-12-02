@@ -2,7 +2,7 @@ openapi: "3.1.0"
 info:
   title: AgentHive API
   version: "0.2.0"
-  description: >
+  description: |
     REST API for AgentHive — a control plane for running coding-agent
     instances as per-tenant Helm releases in Kubernetes.
     This spec version is independent of the AgentHive application release
