@@ -30,7 +30,7 @@ export function AgentTerminalPage({ instance, onUploadFiles }) {
   useEffect(() => {
     // Listen for clipboard messages from the sandboxed iframe.
     const handleUploadMessage = createTTYUploadMessageHandler({
-      source: iframeRef.current?.contentWindow,
+      getSource: () => iframeRef.current?.contentWindow,
       instanceId: id,
       isFile: (item) => typeof File !== "undefined" && item instanceof File,
       uploadFiles: (_instanceId, files) => onUploadFiles?.(files) || Promise.resolve([]),

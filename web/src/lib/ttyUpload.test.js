@@ -5,7 +5,7 @@ import { createTTYUploadMessageHandler } from "./ttyUpload.js";
 test("TTY upload ignores messages from another window", async () => {
   let uploads = 0;
   const handler = createTTYUploadMessageHandler({
-    source: {}, instanceId: "from-props", isFile: () => true,
+    getSource: () => ({}), instanceId: "from-props", isFile: () => true,
     uploadFiles: async () => { uploads += 1; return []; }, postInsert() {},
   });
   await handler({ source: {}, data: { type: "ah-files", files: [{}] } });
@@ -18,7 +18,7 @@ test("TTY upload filters non-Files, uses the prop ID and inserts joined paths wi
   const inserted = [];
   let uploadedId;
   const handler = createTTYUploadMessageHandler({
-    source, instanceId: "instance-from-props", isFile: (item) => item !== files[2],
+    getSource: () => source, instanceId: "instance-from-props", isFile: (item) => item !== files[2],
     uploadFiles: async (id, accepted) => {
       uploadedId = id;
       assert.deepEqual(accepted, files.slice(0, 2));
@@ -29,4 +29,18 @@ test("TTY upload filters non-Files, uses the prop ID and inserts joined paths wi
   await handler({ source, data: { type: "ah-files", instanceId: "hostile-id", files } });
   assert.equal(uploadedId, "instance-from-props");
   assert.deepEqual(inserted, ["/uploads/one /uploads/two "]);
+});
+
+test("TTY upload reads the iframe source on each message (iframe appears after mount)", async () => {
+  let current; // no iframe yet: the agent is still provisioning
+  let uploads = 0;
+  const handler = createTTYUploadMessageHandler({
+    getSource: () => current, instanceId: "id", isFile: () => true,
+    uploadFiles: async () => { uploads += 1; return [{ path: "/uploads/a" }]; }, postInsert() {},
+  });
+  await handler({ source: undefined, data: { type: "ah-files", files: [{}] } });
+  assert.equal(uploads, 0, "no iframe: nothing matches, not even an undefined source");
+  current = {}; // the terminal iframe is rendered now
+  await handler({ source: current, data: { type: "ah-files", files: [{}] } });
+  assert.equal(uploads, 1);
 });
