@@ -37,6 +37,7 @@ func newTestServer(t *testing.T) *testServer {
 		Server: &Server{provisioner: prov, mux: http.NewServeMux()},
 		k8s:    k8s,
 		store:  store,
+		dyn:    dyn,
 	}
 }
 
@@ -44,6 +45,7 @@ type testServer struct {
 	*Server
 	k8s   *fake.Clientset
 	store *instances.Store
+	dyn   *dynamicfake.FakeDynamicClient
 }
 
 func (s *testServer) addTaskInstance(t *testing.T) instances.StoredSpec {
