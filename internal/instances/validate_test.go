@@ -29,6 +29,25 @@ func TestValidateStorageSizeUpdate(t *testing.T) {
 	}
 }
 
+func TestResolveCreateStorageSizes(t *testing.T) {
+	defaults := StorageDefaults{"10Gi", "40Gi", "40Gi"}
+	cfg := DefaultConfig()
+	got := resolveCreateStorageSizes(CreateRequest{}, defaults, cfg)
+	if got != defaults {
+		t.Fatalf("resolved defaults = %#v, want %#v", got, defaults)
+	}
+	got = resolveCreateStorageSizes(CreateRequest{StorageDataSize: "75Gi"}, defaults, cfg)
+	if got.StorageDataSize != "75Gi" || got.StorageConfigSize != "10Gi" {
+		t.Fatalf("explicit override resolution = %#v", got)
+	}
+	// Task instances use the same workspace default; config/data are not
+	// allocated unless config restore is requested.
+	task := resolveCreateStorageSizes(CreateRequest{Mode: "task"}, defaults, cfg)
+	if task.StorageWorkspaceSize != "40Gi" {
+		t.Fatalf("task workspace size = %q", task.StorageWorkspaceSize)
+	}
+}
+
 func TestValidateQuantitiesValid(t *testing.T) {
 	tests := []struct {
 		name   string
