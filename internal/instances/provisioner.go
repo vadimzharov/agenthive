@@ -2096,8 +2096,9 @@ type SkillOutdatedEntry struct {
 // GetSkillsOutdated returns the applied (instance ConfigMap) and library
 // content for each outdated custom skill on the given instance. Only
 // returns skills listed in spec.CustomSkills whose library hash differs
-// from spec.AppliedCustomSkills. Returns [] (not nil) when nothing is
-// outdated. AppliedContent is nil when the instance ConfigMap is missing;
+// from spec.AppliedCustomSkills. Also includes skills removed from the
+// library (libraryContent will be nil). Returns [] (not nil) when nothing
+// is outdated. AppliedContent is nil when the instance ConfigMap is missing;
 // LibraryContent is nil when the skill was removed from the library.
 func (p *Provisioner) GetSkillsOutdated(ctx context.Context, spec StoredSpec) []SkillOutdatedEntry {
 	library, err := p.customSkillLibrary(ctx)
@@ -2105,6 +2106,26 @@ func (p *Provisioner) GetSkillsOutdated(ctx context.Context, spec StoredSpec) []
 		log.Printf("warning: could not load custom skill library for skills-outdated: %v", err)
 	}
 	outdated := computeSkillsOutdated(spec, library)
+	// Also include skills that have been removed from the library so
+	// the UI can show libraryContent: null.
+	for _, name := range spec.CustomSkills {
+		if library != nil {
+			if _, exists := library[name]; exists {
+				continue
+			}
+		}
+		// Check not already in outdated list.
+		already := false
+		for _, o := range outdated {
+			if o == name {
+				already = true
+				break
+			}
+		}
+		if !already {
+			outdated = append(outdated, name)
+		}
+	}
 	if len(outdated) == 0 {
 		return []SkillOutdatedEntry{}
 	}
