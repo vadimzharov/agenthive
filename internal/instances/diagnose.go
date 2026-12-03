@@ -62,7 +62,7 @@ func firstContainerReason(statuses []corev1.ContainerStatus, init bool) string {
 			name += " (init)"
 		}
 		if hasDataFullMessage(cs.State.Waiting, cs.State.Terminated) || hasDataFullMessage(cs.LastTerminationState.Waiting, cs.LastTerminationState.Terminated) {
-			return "Data volume is full: free space in the agent terminal, or resize the volume"
+			return name + ": no space left on device (a volume is full): free space or resize the volume"
 		}
 		switch {
 		case cs.State.Waiting != nil && cs.State.Waiting.Reason != "" && !benignWaiting[cs.State.Waiting.Reason]:

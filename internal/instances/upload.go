@@ -22,14 +22,19 @@ var ErrUploadInterrupted = fmt.Errorf("upload interrupted")
 const uploadFileScript = `set -eu
 dir="${AGENTHIVE_UPLOADS_DIR:-}"
 [ -n "$dir" ] || { echo 'UPLOADS_DIR_MISSING' >&2; exit 42; }
-[ "$dir" = "$3" ] || { echo 'UPLOADS_DIR_MISSING' >&2; exit 42; }
+if [ "$dir" = /uploads ] && [ -d /uploads ]; then
+  :
+else
+  [ "$dir" = "$3" ] || { echo 'UPLOADS_DIR_MISSING' >&2; exit 42; }
+fi
 mkdir -p "$dir"
 tmp="$dir/.$1.partial"
 trap 'rm -f "$tmp"' EXIT
 cat > "$tmp"
 actual=$(wc -c < "$tmp")
 if [ "$actual" -ne "$2" ]; then rm -f "$tmp"; exit 43; fi
-mv "$tmp" "$dir/$1"`
+mv "$tmp" "$dir/$1"
+printf '%s' "$dir"`
 
 // UploadFile writes a streamed upload into the instance's persistent Data volume.
 func (p *Provisioner) UploadFile(ctx context.Context, target ShellTarget, fileName string, size int64, r io.Reader) (string, error) {
@@ -41,10 +46,15 @@ func (p *Provisioner) UploadFile(ctx context.Context, target ShellTarget, fileNa
 	if uploadsDir == "" {
 		return "", ErrUploadsUnavailable
 	}
-	if err := p.execNonInteractive(ctx, target, []string{"/bin/sh", "-c", uploadFileScript, "sh", name, fmt.Sprint(size), uploadsDir}, r, io.Discard); err != nil {
+	var output strings.Builder
+	if err := p.execNonInteractive(ctx, target, []string{"/bin/sh", "-c", uploadFileScript, "sh", name, fmt.Sprint(size), uploadsDir}, r, &output); err != nil {
 		return "", classifyUploadExecError(err)
 	}
-	return uploadsDir + "/" + name, nil
+	usedDir := output.String()
+	if usedDir != uploadsDir && usedDir != "/uploads" {
+		return "", ErrUploadsUnavailable
+	}
+	return usedDir + "/" + name, nil
 }
 
 func classifyUploadExecError(err error) error {

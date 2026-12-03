@@ -33,6 +33,18 @@ func TestUploadFileScriptCreatesDirectoryLazily(t *testing.T) {
 	}
 }
 
+func TestUploadFileScriptSupportsLegacyAndCurrentLayouts(t *testing.T) {
+	if !strings.Contains(uploadFileScript, `[ "$dir" = /uploads ] && [ -d /uploads ]`) {
+		t.Fatal("upload script must accept an existing legacy /uploads directory")
+	}
+	if !strings.Contains(uploadFileScript, `[ "$dir" = "$3" ]`) {
+		t.Fatal("upload script must validate the current agent-specific directory")
+	}
+	if !strings.Contains(uploadFileScript, `printf '%s' "$dir"`) {
+		t.Fatal("upload script must report the directory it used")
+	}
+}
+
 func TestClassifyUploadExecError(t *testing.T) {
 	for _, tc := range []struct {
 		name string
