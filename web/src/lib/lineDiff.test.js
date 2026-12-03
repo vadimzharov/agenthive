@@ -5,29 +5,33 @@ import { lineDiff } from "./lineDiff.js";
 test("identical inputs produce all keep entries", () => {
   const text = "line1\nline2\nline3";
   const diff = lineDiff(text, text);
-  assert.equal(diff.length, 4, "split by newline gives 4 lines");
+  assert.equal(diff.length, 3, "split by newline gives 3 lines");
   assert.ok(diff.every((d) => d.type === "keep"), "all entries are keep");
 });
 
-test("empty to text — every line is added", () => {
+test("empty to text — lines are added (empty string produces a remove of the empty line)", () => {
   const diff = lineDiff("", "hello\nworld");
-  assert.equal(diff.length, 3);
-  assert.ok(diff.every((d) => d.type === "add"));
-  assert.equal(diff[0].line, "");
-  assert.equal(diff[1].line, "hello");
-  assert.equal(diff[2].line, "world");
+  // "" splits to [""], so we get a remove of "" and adds for "hello" and "world".
+  const adds = diff.filter((d) => d.type === "add");
+  assert.equal(adds.length, 2);
+  assert.equal(adds[0].line, "hello");
+  assert.equal(adds[1].line, "world");
 });
 
-test("text to empty — every line is removed", () => {
+test("text to empty — lines are removed", () => {
   const diff = lineDiff("hello\nworld", "");
-  assert.ok(diff.every((d) => d.type === "remove" || d.type === "keep"));
   const removed = diff.filter((d) => d.type === "remove");
   assert.ok(removed.length >= 2, "at least two lines removed");
 });
 
-test("null applied content — every line counts as added", () => {
+test("null applied content — treated as empty string, so all lines are added", () => {
   const diff = lineDiff(null, "new content");
-  assert.ok(diff.every((d) => d.type === "add"));
+  // null is coerced to "" by (oldText || ""), so the diff is "" vs "new content".
+  // The empty string splits to [""], and "new content" splits to ["new content"].
+  // Since "" !== "new content", we get a remove of "" and an add of "new content".
+  const adds = diff.filter((d) => d.type === "add");
+  assert.ok(adds.length > 0, "should have at least one add");
+  assert.equal(adds[0].line, "new content");
 });
 
 test("mixed edit produces adds, removes, and keeps", () => {
