@@ -22,7 +22,9 @@ on any computer with a browser.
 
 **Let one agent plan the work and others do it.** Use Claude Code to plan
 and review, and hand the work itself to Codex or opencode agents running
-cheaper models. With the **AgentHive access** capability, an agent can
+cheaper models, each in its own secure environment: a child agent gets
+only the tools, capabilities and credentials its job needs, which can be
+far less than the planning agent has. With the **AgentHive access** capability, an agent can
 create its own task agents, give them instructions, follow their progress,
 read their results and clean them up. This is how AgentHive itself is
 built: a Claude Code agent picks up a GitHub issue and starts an opencode
