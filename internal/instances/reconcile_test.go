@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -117,6 +119,103 @@ func TestApplyCredentialsWritesEmptyFileSecretOnDetach(t *testing.T) {
 	}
 	if len(sec.Data) != 0 {
 		t.Fatalf("detached file Secret retains keys: %v", sec.Data)
+	}
+}
+
+type selectiveFileReader struct{ calls, failAt int }
+
+func (r *selectiveFileReader) SSHMaterial(context.Context, string) (map[string]string, error) {
+	return nil, nil
+}
+func (r *selectiveFileReader) EnvMaterial(context.Context, []string) (map[string]string, error) {
+	return nil, nil
+}
+func (r *selectiveFileReader) MergedDockerConfigJSON(context.Context, []string) (string, error) {
+	return "", nil
+}
+func (r *selectiveFileReader) FileMaterials(_ context.Context, ids []string) ([]credentials.FileMaterial, error) {
+	r.calls++
+	if r.calls == r.failAt {
+		return nil, fmt.Errorf("synthetic write source failure")
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	return []credentials.FileMaterial{{ID: ids[0], FileName: "config.yaml", Content: []byte("bytes")}}, nil
+}
+
+type fileMetadataReader struct {
+	*selectiveFileReader
+	metadata []CredentialMetadata
+}
+
+func (r *fileMetadataReader) CredentialMetadataList(context.Context) ([]CredentialMetadata, error) {
+	return r.metadata, nil
+}
+
+func TestFileEnvVarChangesRenderedAgentEnv(t *testing.T) {
+	p, _ := newReconcileTestProvisioner(t)
+	reader := &fileMetadataReader{selectiveFileReader: &selectiveFileReader{}, metadata: []CredentialMetadata{{ID: "f1", Name: "kube", Kind: "file", FileName: "config.yaml", EnvVar: "KUBECONFIG"}}}
+	p.creds = reader
+	spec := StoredSpec{ID: "bcdfghjklmnp", Name: "agent", Namespace: "hive-bcdfghjklmnp", FileCredentialIDs: []string{"f1"}, AgentType: AgentOpenCode}
+	inputs := renderInputs{harness: HarnessCapabilityImages{}, runtimeImage: RuntimeImage{Repository: "example.com/agent-runtime", Tag: "v1"}}
+	values, err := p.buildValues(context.Background(), spec, inputs, "", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	readEnv := func() string {
+		for _, v := range values["customEnv"].([]map[string]string) {
+			if v["name"] == "KUBECONFIG" {
+				return v["value"]
+			}
+		}
+		return ""
+	}
+	if got := readEnv(); got != "/etc/agenthive/files/config.yaml" {
+		t.Fatalf("file env path=%q", got)
+	}
+	reader.metadata[0].FileName = "new-name.yaml"
+	reader.metadata[0].UpdatedAt = time.Now()
+	values, err = p.buildValues(context.Background(), spec, inputs, "", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := readEnv(); got != "/etc/agenthive/files/new-name.yaml" {
+		t.Fatalf("renamed file env path=%q", got)
+	}
+}
+
+func TestSyncFileCredentialZeroOneManyAndPartialFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		instances  int
+		failAt     int
+		wantFailed []string
+	}{{"zero", 0, 0, nil}, {"one", 1, 0, nil}, {"many partial", 3, 2, []string{"i184-agent-2"}}} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, _ := newReconcileTestProvisioner(t)
+			reader := &selectiveFileReader{failAt: tc.failAt}
+			p.creds = reader
+			ids := []string{"bcdfghjklmnp", "qrstvwxz2456", "bcdfghjklmn2"}
+			for i := 1; i <= tc.instances; i++ {
+				name := fmt.Sprintf("i184-agent-%d", i)
+				spec := StoredSpec{ID: ids[i-1], Name: name, Namespace: "hive-" + fmt.Sprint(i), WorkloadName: "agent-" + fmt.Sprint(i), Mode: "task", FileCredentialIDs: []string{"credential-id"}}
+				createTestCR(t, p, spec, 1, "request")
+			}
+			failed := p.SyncFileCredential(context.Background(), "credential-id")
+			if !reflect.DeepEqual(failed, tc.wantFailed) {
+				t.Fatalf("failed=%v want %v", failed, tc.wantFailed)
+			}
+			if tc.instances > 0 {
+				first, err := p.k8s.CoreV1().Secrets("hive-1").Get(context.Background(), fileSecretName("hive-1"), metav1.GetOptions{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if tc.failAt != 1 && string(first.Data["config.yaml"]) != "bytes" {
+					t.Fatalf("first file Secret not propagated")
+				}
+			}
+		})
 	}
 }
 
