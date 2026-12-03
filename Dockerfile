@@ -13,12 +13,18 @@ FROM --platform=linux/amd64 python:3.14.10-slim@sha256:f57c4c23b985d95deea5bc524
 WORKDIR /src
 COPY mkdocs.yml ./mkdocs.yml
 COPY docs/requirements.lock ./requirements.lock
-COPY docs/index.md docs/installation.md docs/ui-guide.md docs/create-edit-agent.md docs/external-urls.md docs/security.md docs/agent-lifecycle.md docs/harness.md docs/storage.md ./docs/
-COPY docs/guides/getting-started.md docs/guides/conventions.md docs/guides/working-with-agents.md docs/guides/tasks.md docs/guides/scripting-example.md docs/guides/terminal-browser-shell-logs.md docs/guides/administration-api.md ./docs/guides/
-COPY docs/api/index.md ./docs/api/index.md
+# Only published pages: top-level pages are listed one by one and the
+# section folders (use/, admin/, concepts/, api/) are copied whole, so
+# repo-only pages (architecture.md, design/, ...) stay out of the image.
+COPY docs/index.md docs/installation.md docs/ui-guide.md docs/security.md ./docs/
+COPY docs/use/ ./docs/use/
+COPY docs/admin/ ./docs/admin/
+COPY docs/concepts/ ./docs/concepts/
+COPY docs/api/ ./docs/api/
+COPY docs/assets/ ./docs/assets/
+COPY docs/stylesheets/ ./docs/stylesheets/
 COPY docs/images/ ./docs/images/
 COPY docs/js/iframe-worker-shim.js docs/js/iframe-worker-LICENSE.txt docs/js/scalar.standalone.js docs/js/scalar.style.css docs/js/scalar-LICENSE.txt ./docs/js/
-COPY docs/api/reference.html.template ./docs/api/reference.html.template
 COPY api/openapi/openapi.yaml ./api/openapi/openapi.yaml
 COPY docs/mkdocs_hooks.py ./docs/mkdocs_hooks.py
 RUN pip install --no-cache-dir --require-hashes -r requirements.lock \
