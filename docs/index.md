@@ -20,6 +20,18 @@ tests for the frontend. Each has its own workspace, its own credentials and
 its own namespace, and you switch between their terminals from one page,
 on any computer with a browser.
 
+**Let one agent plan the work and others do it.** Use Claude Code to plan
+and review, and hand the work itself to Codex or opencode agents running
+cheaper models. With the **AgentHive access** capability, an agent can
+create its own task agents, give them instructions, follow their progress,
+read their results and clean them up. This is how AgentHive itself is
+built: a Claude Code agent picks up a GitHub issue and starts an opencode
+agent to write a plan, then reviews the plan in the issue thread until it's
+right. Next it starts another agent to implement the plan, test it on a
+test cluster and open a pull request, and reviews that until it's ready to
+merge. The orchestrating agent can manage only the agents it created, they
+can't start agents of their own, and deleting it deletes them too.
+
 **Hand off work and come back for the result.** Start a task with
 instructions like "update the dependencies, run the tests and summarize what
 broke". The agent runs to completion on the cluster, not on your laptop, and
