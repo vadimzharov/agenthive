@@ -776,9 +776,9 @@ running; Status stays available.
   runs; that tab cannot connect. In persistent mode, the session keeps
   running when you close the tab, and viewers share the same session.
   In persistent mode, drop files onto the terminal or paste an image to upload
-  it to `/uploads`; the uploaded path is inserted at the prompt after the batch succeeds. The
+  it to `$AGENTHIVE_UPLOADS_DIR`; the uploaded path is inserted at the prompt after the batch succeeds. The
   shared upload strip shows progress and errors. Clear files you no longer
-  need with `rm -rf /uploads/*`.
+  need with `rm -rf "$AGENTHIVE_UPLOADS_DIR"/*`.
   Drag selections copy on release, including when the pointer is released
   outside the terminal frame. Use **Copy pane history** in the TTY hint bar
   to copy the tmux scrollback; histories above 8 MiB keep the newest text.
@@ -787,9 +787,9 @@ running; Status stays available.
   runs as the agent's user (UID 1000), the same user the agent process
   runs as. It shows an identity banner at startup and uses Bash when
   installed (for example, with the toolbox), otherwise `sh`. In persistent
-  mode, drop files or paste images to upload them to `/uploads`; their paths
+  mode, drop files or paste images to upload them to `$AGENTHIVE_UPLOADS_DIR`; their paths
   are inserted at the prompt after the batch succeeds. Clear files with
-  `rm -rf /uploads/*`. It can connect
+  `rm -rf "$AGENTHIVE_UPLOADS_DIR"/*`. It can connect
   to a running task pod too; after task completion, pod tabs cannot connect.
 - **Browser** (when enabled) is the Chromium sidecar's desktop in persistent
   mode, the same browser the agent drives over CDP. Task mode has no browser
@@ -870,10 +870,10 @@ reach your clipboard. Use **Shift**+drag (**Option**+drag on macOS) there.
 
 The **Bash** tab is a plain terminal: select text to copy it, and scroll
 with the wheel as usual. Drop files onto the terminal or paste an image
-from the clipboard to upload it to `/uploads`; AgentHive types the uploaded
+from the clipboard to upload it to `$AGENTHIVE_UPLOADS_DIR`; AgentHive types the uploaded
 path at the prompt after the full batch finishes. Uploads are limited to
 10 files per batch and 50 MiB per file. They live on the instance's Data
-volume, shared with the agent, and can be cleared with `rm -rf /uploads/*`.
+volume, shared with the agent, and can be cleared with `rm -rf "$AGENTHIVE_UPLOADS_DIR"/*`.
 Older agents must be updated and restarted before uploads are available.
 Switching tabs closes the inactive terminal session (same as the TTY tab).
 Click an `http:` or `https:` URL to open it in a new browser tab; other

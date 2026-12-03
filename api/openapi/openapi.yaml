@@ -1039,7 +1039,7 @@ paths:
       x-agenthive-access-level: owner
       x-agenthive-read-only-api-key-allowed: false
       summary: Upload a file to an instance
-      description: Streams one raw file body to the persistent `/uploads` directory in the agent container.
+      description: Streams one raw file body to the agent's persistent uploads directory on its Data volume. The response path identifies the uploaded file.
       tags: [Instances]
       security:
         - cookieAuth: []

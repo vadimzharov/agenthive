@@ -92,6 +92,12 @@ func TestPodReason(t *testing.T) {
 			State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "ContainerCreating"}}}}}}, ""},
 		{"probe", &corev1.Pod{Status: corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{Name: "agent",
 			State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}}}}}, "agent: running, not ready yet"},
+		{"waiting data full", &corev1.Pod{Status: corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{Name: "agent",
+			State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "CrashLoopBackOff", Message: "mkdir failed: no space left on device"}}}}}},
+			"agent: no space left on device (a volume is full): free space or resize the volume"},
+		{"terminated data full", &corev1.Pod{Status: corev1.PodStatus{InitContainerStatuses: []corev1.ContainerStatus{{Name: "passwd-init",
+			State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{Reason: "Error", ExitCode: 1, Message: "no space left on device"}}}}}},
+			"passwd-init (init): no space left on device (a volume is full): free space or resize the volume"},
 	}
 	for _, c := range cases {
 		if got := podReason(c.pod); got != c.want {

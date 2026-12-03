@@ -293,7 +293,7 @@ Read this before exposing AgentHive beyond your own workstation.
   for the current implementation.
 - **Terminal uploads require owner access.** Upload requests must use `Content-Type: application/octet-stream`; this prevents cross-site HTML form uploads while allowing raw file bodies. Read-only API keys cannot
   upload. The API streams each request directly into the instance as UID
-  1000 under `/uploads`, using a server-generated filename; neither the
+  1000 under the configured uploads directory, using a server-generated filename; neither the
   filename nor file bytes are interpolated into the shell command. AgentHive
   keeps no local copy. Upload audit records include the instance, generated
   filename, and byte count, never the contents. The sandboxed TTY iframe

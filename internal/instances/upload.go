@@ -19,34 +19,69 @@ var ErrUploadsUnavailable = fmt.Errorf("uploads directory is missing; update the
 var ErrUploadDataFull = fmt.Errorf("instance Data volume is full")
 var ErrUploadInterrupted = fmt.Errorf("upload interrupted")
 
+const uploadFileScript = `set -eu
+dir="${AGENTHIVE_UPLOADS_DIR:-}"
+[ -n "$dir" ] || { echo 'UPLOADS_DIR_MISSING' >&2; exit 42; }
+if [ "$dir" = /uploads ] && [ -d /uploads ]; then
+  :
+else
+  [ "$dir" = "$3" ] || { echo 'UPLOADS_DIR_MISSING' >&2; exit 42; }
+fi
+mkdir -p "$dir"
+tmp="$dir/.$1.partial"
+trap 'rm -f "$tmp"' EXIT
+cat > "$tmp"
+actual=$(wc -c < "$tmp")
+if [ "$actual" -ne "$2" ]; then rm -f "$tmp"; exit 43; fi
+mv "$tmp" "$dir/$1"
+printf '%s' "$dir"`
+
 // UploadFile writes a streamed upload into the instance's persistent Data volume.
 func (p *Provisioner) UploadFile(ctx context.Context, target ShellTarget, fileName string, size int64, r io.Reader) (string, error) {
 	name, err := generatedUploadName(fileName, time.Now().UTC())
 	if err != nil {
 		return "", err
 	}
-	script := `set -eu
-test -d /uploads || { echo 'UPLOADS_DIR_MISSING' >&2; exit 42; }
-tmp="/uploads/.$1.partial"
-trap 'rm -f "$tmp"' EXIT
-cat > "$tmp"
-actual=$(wc -c < "$tmp")
-if [ "$actual" -ne "$2" ]; then rm -f "$tmp"; exit 43; fi
-mv "$tmp" "/uploads/$1"`
-	if err := p.execNonInteractive(ctx, target, []string{"/bin/sh", "-c", script, "sh", name, fmt.Sprint(size)}, r, io.Discard); err != nil {
-		if strings.Contains(err.Error(), "UPLOADS_DIR_MISSING") {
-			return "", ErrUploadsUnavailable
-		}
-		var codeExit exec.ExitError
-		if errors.As(err, &codeExit) && codeExit.ExitStatus() == 43 {
-			return "", ErrUploadInterrupted
-		}
-		if strings.Contains(strings.ToLower(err.Error()), "no space left on device") {
-			return "", ErrUploadDataFull
-		}
-		return "", err
+	uploadsDir := uploadsDirectory(target.AgentType)
+	if uploadsDir == "" {
+		return "", ErrUploadsUnavailable
 	}
-	return "/uploads/" + name, nil
+	var output strings.Builder
+	if err := p.execNonInteractive(ctx, target, []string{"/bin/sh", "-c", uploadFileScript, "sh", name, fmt.Sprint(size), uploadsDir}, r, &output); err != nil {
+		return "", classifyUploadExecError(err)
+	}
+	usedDir := output.String()
+	if usedDir != uploadsDir && usedDir != "/uploads" {
+		return "", ErrUploadsUnavailable
+	}
+	return usedDir + "/" + name, nil
+}
+
+func classifyUploadExecError(err error) error {
+	if strings.Contains(err.Error(), "UPLOADS_DIR_MISSING") {
+		return ErrUploadsUnavailable
+	}
+	var codeExit exec.ExitError
+	if errors.As(err, &codeExit) && codeExit.ExitStatus() == 43 {
+		return ErrUploadInterrupted
+	}
+	if strings.Contains(strings.ToLower(err.Error()), "no space left on device") {
+		return ErrUploadDataFull
+	}
+	return err
+}
+
+func uploadsDirectory(agentType AgentType) string {
+	switch agentType {
+	case AgentClaude:
+		return "/home/claude/.cache/agenthive-uploads"
+	case AgentCodex:
+		return "/home/codex/.cache/agenthive-uploads"
+	case AgentOpenCode:
+		return "/home/opencode/.local/share/opencode/agenthive-uploads"
+	default:
+		return ""
+	}
 }
 
 var uploadInvalid = regexp.MustCompile(`[^A-Za-z0-9._-]+`)

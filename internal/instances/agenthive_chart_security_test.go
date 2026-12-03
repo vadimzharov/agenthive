@@ -886,22 +886,23 @@ func TestPersistentUploadsMounts(t *testing.T) {
 			if agent == nil {
 				t.Fatal("agent container not rendered")
 			}
-			foundMount, foundEnv, foundSkill := false, false, false
+			foundEnv, foundSkill := false, false
+			wantUploadsDir := uploadsDirectory(AgentType(agentType))
 			for _, mount := range agent.VolumeMounts {
-				if mount.MountPath == "/uploads" {
-					foundMount = mount.Name == "data" && mount.SubPath == "agenthive-uploads"
+				if mount.MountPath == "/home/claude/.cache/agenthive-uploads" || mount.SubPath == "agenthive-uploads" {
+					t.Errorf("%s: uploads must not use a subPath mount", agentType)
 				}
 				if mount.Name == "skill-uploads" {
 					foundSkill = true
 				}
 			}
 			for _, env := range agent.Env {
-				if env.Name == "AGENTHIVE_UPLOADS_DIR" && env.Value == "/uploads" {
+				if env.Name == "AGENTHIVE_UPLOADS_DIR" && env.Value == wantUploadsDir {
 					foundEnv = true
 				}
 			}
-			if !foundMount || !foundEnv || !foundSkill {
-				t.Fatalf("uploads mount/env/skill missing: mount=%v env=%v skill=%v", foundMount, foundEnv, foundSkill)
+			if !foundEnv || !foundSkill {
+				t.Fatalf("uploads env/skill missing: env=%v skill=%v", foundEnv, foundSkill)
 			}
 			var init *corev1.Container
 			for i := range spec.InitContainers {
@@ -912,14 +913,13 @@ func TestPersistentUploadsMounts(t *testing.T) {
 			if init == nil {
 				t.Fatal("passwd-init not rendered")
 			}
-			dataMount := false
 			for _, mount := range init.VolumeMounts {
-				if mount.Name == "data" && mount.MountPath == "/mnt/data" {
-					dataMount = true
+				if mount.Name == "data" {
+					t.Errorf("%s: passwd-init must not mount Data for uploads setup", agentType)
 				}
 			}
-			if !dataMount || !strings.Contains(strings.Join(init.Command, " ")+strings.Join(init.Args, " "), "agenthive-uploads") {
-				t.Fatal("passwd-init must prepare the uploads subPath on Data")
+			if strings.Contains(strings.Join(init.Command, " ")+strings.Join(init.Args, " "), "agenthive-uploads") {
+				t.Fatal("passwd-init must not create the uploads directory")
 			}
 			values["mode"] = "task"
 			values["task"] = map[string]interface{}{"instructions": "test"}
@@ -935,7 +935,7 @@ func TestPersistentUploadsMounts(t *testing.T) {
 				}
 				for _, c := range job.Spec.Template.Spec.Containers {
 					for _, m := range c.VolumeMounts {
-						if m.MountPath == "/uploads" {
+						if m.MountPath == "/home/claude/.cache/agenthive-uploads" {
 							t.Fatal("task Job unexpectedly has uploads mount")
 						}
 					}

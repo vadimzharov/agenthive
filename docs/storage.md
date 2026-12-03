@@ -58,6 +58,17 @@ PVC names depend on the workload mode and options:
 - `cloneRepo.enabled` uses a standalone `<release>-workspace` PVC; task mode also uses that standalone PVC because Jobs have no claim templates. Otherwise persistent mode normally uses the `workspace` claim template.
 - Enabled BuildKit has `<release>-buildkitd-cache` in the build namespace. The registry chart uses `registry-data` in its own namespace when that capability is enabled. Capability-provided PVC names and namespaces come from their definitions; code-server storage is one such optional capability PVC.
 
+The instance Data volume is shared by agent caches, state and terminal uploads.
+Uploads live under `$AGENTHIVE_UPLOADS_DIR` and the directory is created when a
+file is first uploaded, so a full Data volume does not prevent the agent from
+starting. Builds can grow Go's cache substantially. Check usage with
+`df -h ~/.cache` and `du -sh ~/.cache/go-build` (for opencode, inspect its
+configured Go cache under `~/.local/share/opencode/go/build-cache`). To reclaim
+Go build cache, run `go clean -cache`; this removes reusable build artifacts
+and later builds may take longer. Remove unneeded uploads with the path shown
+by `$AGENTHIVE_UPLOADS_DIR`. When Data is full, uploads return 507; free space
+in the agent terminal and retry.
+
 The StatefulSet claim templates do not specify `helm.sh/resource-policy: keep` or a StatefulSet PVC-retention policy. The standalone workspace and BuildKit cache PVC templates also have no resource-policy keep annotation; workspace is a persistent pre-install hook. The instance chart's Helm keep annotations are limited to capability PVCs added by capability renderers. Such an annotation protects a PVC from that Helm release's uninstall, but not from namespace deletion. A capability namespace with `deletePolicy: retain` is left behind on instance deletion; AgentHive removes its managed `agent-sa-sandbox` RoleBinding and `default-deny-ingress` / `allow-same-namespace` policies, but other resources remain in that namespace. A retained namespace is excluded from AgentHive's namespace-deletion wait, so its resources are not cleaned up by the instance teardown.
 
 On **AgentHive-managed instance deletion**, `volumeRetentionPolicy: retain` patches the reclaim policy of bound PVCs matching the `config`, `data`, `workspace` and `code-server-data` name roles to `Retain` before the instance release and namespace are deleted. This matcher can include both StatefulSet claim names and standalone claim names; it does not retain BuildKit cache or registry-data PVs. With the default `delete` policy, PV reclaim is left to the StorageClass/PV. A PVC annotation and the PV's reclaim policy are different mechanisms: whether a backing volume survives PVC deletion depends on the PV reclaim policy and storage provisioner. Retained PVs are left `Released` and need operator-managed recovery and cleanup.

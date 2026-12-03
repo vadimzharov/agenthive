@@ -42,7 +42,7 @@ export function ExecTerminal({ wsPath, onStatus, onUploadFiles }) {
     const node = containerRef.current;
     const dragOverlay = document.createElement("div");
     dragOverlay.className = "pointer-events-none absolute inset-4 z-10 flex items-center justify-center rounded-lg border-2 border-dashed border-primary bg-background/90 text-sm text-foreground";
-    dragOverlay.textContent = "Drop to upload to /uploads";
+    dragOverlay.textContent = "Drop to upload to the agent's Data volume";
     node.classList.add("relative");
     const handleFiles = async (files) => {
       if (!files?.length || !onUploadFilesRef.current) return;

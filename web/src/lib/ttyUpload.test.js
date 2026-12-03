@@ -22,13 +22,13 @@ test("TTY upload filters non-Files, uses the prop ID and inserts joined paths wi
     uploadFiles: async (id, accepted) => {
       uploadedId = id;
       assert.deepEqual(accepted, files.slice(0, 2));
-      return [{ path: "/uploads/one" }, { path: "/uploads/two" }];
+      return [{ path: "/home/claude/.cache/agenthive-uploads/one" }, { path: "/home/claude/.cache/agenthive-uploads/two" }];
     },
     postInsert: (text) => inserted.push(text),
   });
   await handler({ source, data: { type: "ah-files", instanceId: "hostile-id", files } });
   assert.equal(uploadedId, "instance-from-props");
-  assert.deepEqual(inserted, ["/uploads/one /uploads/two "]);
+  assert.deepEqual(inserted, ["/home/claude/.cache/agenthive-uploads/one /home/claude/.cache/agenthive-uploads/two "]);
 });
 
 test("TTY upload reads the iframe source on each message (iframe appears after mount)", async () => {
@@ -36,7 +36,7 @@ test("TTY upload reads the iframe source on each message (iframe appears after m
   let uploads = 0;
   const handler = createTTYUploadMessageHandler({
     getSource: () => current, instanceId: "id", isFile: () => true,
-    uploadFiles: async () => { uploads += 1; return [{ path: "/uploads/a" }]; }, postInsert() {},
+    uploadFiles: async () => { uploads += 1; return [{ path: "/home/claude/.cache/agenthive-uploads/a" }]; }, postInsert() {},
   });
   await handler({ source: undefined, data: { type: "ah-files", files: [{}] } });
   assert.equal(uploads, 0, "no iframe: nothing matches, not even an undefined source");

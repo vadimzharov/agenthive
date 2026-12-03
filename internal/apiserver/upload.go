@@ -97,6 +97,6 @@ func (s *Server) handleUploadFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cleanName := instances.SanitizeUploadName(name)
-	log.Printf("uploaded file to instance %s: %s (%d bytes)", spec.ID, path[len("/uploads/"):], counter.n)
+	log.Printf("uploaded file to instance %s: %s (%d bytes)", spec.ID, instances.SanitizeUploadName(name), counter.n)
 	writeJSON(w, http.StatusCreated, map[string]interface{}{"path": path, "name": cleanName, "size": counter.n})
 }

@@ -547,12 +547,11 @@ jobs. Live Codex 0.171 verification confirmed the CLI's managed package install
 follows the symlink: the 423.5 MiB daemon package resides on the data volume
 while `~/.codex` remains about 1.4 MiB.
 
-**Terminal uploads share the Data volume.** Persistent agent pods mount the
-`agenthive-uploads` subdirectory of the existing Data PVC at `/uploads` for
-Claude, Codex, and opencode. `passwd-init` creates the subdirectory before
-Kubernetes applies the `subPath` mount, so files are writable by UID 1000.
-This adds no PVC: uploads share Data's existing persistence and capacity.
-Task Jobs do not expose the upload directory.
+**Terminal uploads share the Data volume.** Persistent agent pods store uploads
+in `agenthive-uploads` inside the existing Data mount, exposed to the agent as
+`$AGENTHIVE_UPLOADS_DIR`. The directory is created on the first upload, so a
+full Data volume cannot prevent pod startup. This adds no PVC: uploads share
+Data's existing persistence and capacity. Task Jobs do not expose uploads.
 
 **In-pod self-updates disabled.** The system config always includes
 `check_for_update_on_startup = false` (issue #180), placed as a top-level
