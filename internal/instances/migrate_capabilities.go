@@ -46,7 +46,7 @@ func (s *Store) MigrateCapabilitiesMap(ctx context.Context) error {
 			before := crToSpec(cr)
 			wasSync := !cr.Status.Provisioning && cr.Generation == cr.Status.ObservedGeneration &&
 				cr.Annotations[requestAnnotation] == cr.Status.ObservedRequest && cr.Status.ReconcileError == ""
-			capMap := buildCapabilitiesMap(&before)
+			capMap := cloneCapabilityMap(before.Capabilities)
 			if capMap == nil {
 				capMap = map[string]json.RawMessage{}
 			}
@@ -64,6 +64,27 @@ func (s *Store) MigrateCapabilitiesMap(ctx context.Context) error {
 			}
 			if cr.Spec.Capabilities != nil && hasLegacy {
 				log.Printf("store: instance %q dropping ignored legacy capability fields: %v", cr.Spec.Name, present)
+			}
+			// Validate the exact planned transformation before persisting it. This
+			// catches conversion or normalization changes without risking a partial
+			// write to the live object.
+			planned := current.DeepCopy()
+			if err := unstructured.SetNestedMap(planned.Object, rawCapabilitiesMap(capMap), "spec", "capabilities"); err != nil {
+				return fmt.Errorf("preparing capabilities for %q: %w", name, err)
+			}
+			plannedSpec, _, _ := unstructured.NestedMap(planned.Object, "spec")
+			for _, field := range present {
+				delete(plannedSpec, field)
+			}
+			if err := unstructured.SetNestedMap(planned.Object, plannedSpec, "spec"); err != nil {
+				return fmt.Errorf("preparing legacy-field removal for %q: %w", name, err)
+			}
+			plannedCR, decodeErr := fromUnstructured(planned)
+			if decodeErr != nil {
+				return fmt.Errorf("decoding planned migration for %q: %w", name, decodeErr)
+			}
+			if !sameEffectiveCapabilities(before, crToSpec(plannedCR)) {
+				return fmt.Errorf("verifying planned migration for %q: effective capability settings changed", name)
 			}
 
 			ops := []map[string]any{}
@@ -102,7 +123,7 @@ func (s *Store) MigrateCapabilitiesMap(ctx context.Context) error {
 				return fmt.Errorf("decoding migrated instance %q: %w", name, decodeErr)
 			}
 			after := crToSpec(afterCR)
-			if !capabilityMapsEqual(before.Capabilities, after.Capabilities) {
+			if !sameEffectiveCapabilities(before, after) {
 				return fmt.Errorf("verifying migrated instance %q: effective capability settings changed", name)
 			}
 			if wasSync {
@@ -131,12 +152,40 @@ func capabilityMapsEqual(a, b map[string]json.RawMessage) bool {
 		return false
 	}
 	for key, value := range a {
-		if !reflect.DeepEqual(value, b[key]) {
+		var av, bv any
+		if json.Unmarshal(value, &av) != nil || json.Unmarshal(b[key], &bv) != nil || !reflect.DeepEqual(av, bv) {
 			return false
 		}
 	}
 	return true
 }
 
-// Keep an explicit use of unstructured in this file's migration contract.
-var _ *unstructured.Unstructured
+func cloneCapabilityMap(in map[string]json.RawMessage) map[string]json.RawMessage {
+	if in == nil {
+		return map[string]json.RawMessage{}
+	}
+	out := make(map[string]json.RawMessage, len(in))
+	for key, value := range in {
+		out[key] = append(json.RawMessage(nil), value...)
+	}
+	return out
+}
+
+func rawCapabilitiesMap(in map[string]json.RawMessage) map[string]any {
+	encoded, _ := json.Marshal(in)
+	var out map[string]any
+	_ = json.Unmarshal(encoded, &out)
+	return out
+}
+
+func sameEffectiveCapabilities(a, b StoredSpec) bool {
+	return capabilityMapsEqual(a.Capabilities, b.Capabilities) &&
+		a.OpencodeTerminalHost == b.OpencodeTerminalHost && a.BrowserHost == b.BrowserHost &&
+		a.CodeServerHost == b.CodeServerHost &&
+		reflect.DeepEqual(a.DockerConfigCredentialIDs, b.DockerConfigCredentialIDs) &&
+		a.IngressHost == b.IngressHost && a.BrowserEnabled == b.BrowserEnabled &&
+		a.BrowserHeadlessEnabled == b.BrowserHeadlessEnabled &&
+		a.CodeServerEnabled == b.CodeServerEnabled && a.OpencodeTerminalEnabled == b.OpencodeTerminalEnabled &&
+		a.BuildkitEnabled == b.BuildkitEnabled && a.RegistryEnabled == b.RegistryEnabled &&
+		a.K8sSandboxEnabled == b.K8sSandboxEnabled && a.K8sAwarenessEnabled == b.K8sAwarenessEnabled
+}

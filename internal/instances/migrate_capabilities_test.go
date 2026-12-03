@@ -185,6 +185,57 @@ func TestMigrateCapabilitiesPartialMapDoesNotResurrectIgnoredFlatValues(t *testi
 	}
 }
 
+func TestMigrateCapabilitiesPreservesExtensionAndUnknownBuiltinSettings(t *testing.T) {
+	ctx := context.Background()
+	store := NewStore(fake.NewSimpleClientset(), newFakeDynamic(), "agenthive")
+	const id = "bcdfghjklmnp"
+	createLegacyCR(t, store, id, "extension", true)
+	const raw = `{"spec":{"capabilities":{"browser":{"enabled":false,"custom":{"n":1}},"my-ext":{"foo":"bar"}}}}`
+	if _, err := store.crs().Patch(ctx, id, types.MergePatchType, []byte(raw), metav1.PatchOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	beforeCR, err := store.GetCR(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := crToSpec(beforeCR)
+	if err := store.MigrateCapabilitiesMap(ctx); err != nil {
+		t.Fatal(err)
+	}
+	afterCR, err := store.GetCR(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after := crToSpec(afterCR)
+	if !sameEffectiveCapabilities(before, after) {
+		t.Fatalf("effective settings changed: before=%v after=%v", before.Capabilities, after.Capabilities)
+	}
+	for key, want := range map[string]string{
+		"my-ext":  `{"foo":"bar"}`,
+		"browser": `{"custom":{"n":1},"enabled":false}`,
+	} {
+		var got any
+		if err := json.Unmarshal(after.Capabilities[key], &got); err != nil {
+			t.Fatal(err)
+		}
+		var expected any
+		if err := json.Unmarshal([]byte(want), &expected); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got, expected) {
+			t.Errorf("capability %q = %#v, want %#v", key, got, expected)
+		}
+	}
+}
+
+func TestCapabilityMapsEqualIgnoresJSONEncoding(t *testing.T) {
+	a := map[string]json.RawMessage{"ext": json.RawMessage(`{"a":1,"b":2}`)}
+	b := map[string]json.RawMessage{"ext": json.RawMessage("{\"b\": 2, \"a\": 1.0}")}
+	if !capabilityMapsEqual(a, b) {
+		t.Fatal("semantically equal JSON capability values should compare equal")
+	}
+}
+
 // TestMigrateCapabilitiesSyncStatus: in-sync CR → observedGeneration advances.
 func TestMigrateCapabilitiesSyncStatus(t *testing.T) {
 	ctx := context.Background()
