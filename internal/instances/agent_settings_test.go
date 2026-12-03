@@ -14,6 +14,31 @@ import (
 	k8stesting "k8s.io/client-go/testing"
 )
 
+func TestStorageDefaultsRoundTripAndValidation(t *testing.T) {
+	ctx := context.Background()
+	s := NewAgentSettingsStore(fake.NewSimpleClientset(), "ns")
+	got, err := s.GetStorageDefaults(ctx)
+	if err != nil || got != defaultStorageDefaults {
+		t.Fatalf("defaults = %#v, %v", got, err)
+	}
+	want := StorageDefaults{"12Gi", "80Gi", "120Gi"}
+	if err := ValidateStorageDefaults(want); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetStorageDefaults(ctx, want); err != nil {
+		t.Fatal(err)
+	}
+	got, err = s.GetStorageDefaults(ctx)
+	if err != nil || got != want {
+		t.Fatalf("round trip = %#v, %v", got, err)
+	}
+	for _, bad := range []StorageDefaults{{"0Gi", "1Gi", "1Gi"}, {"bogus", "1Gi", "1Gi"}} {
+		if err := ValidateStorageDefaults(bad); err == nil {
+			t.Errorf("ValidateStorageDefaults(%#v) succeeded", bad)
+		}
+	}
+}
+
 // A terminal label customized before issue #34 (stored under the legacy
 // opencode-only key) must survive the rename, and the first save under
 // the new key must retire the legacy one.

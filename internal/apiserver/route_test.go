@@ -311,6 +311,8 @@ var goldenRoutes = []struct {
 	{"PUT /api/agent-defaults", admin, false},
 	{"GET /api/agent-resource-defaults", user, false},
 	{"PUT /api/agent-resource-defaults", admin, false},
+	{"GET /api/storage-defaults", user, false},
+	{"PUT /api/storage-defaults", admin, false},
 	{"GET /api/runtime-classes", user, false},
 	{"GET /api/settings/harness-tool-images", user, false},
 	{"PUT /api/settings/harness-tool-images", admin, false},

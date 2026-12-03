@@ -85,6 +85,8 @@ var readOnlyAllowedPatterns = map[string]bool{
 	"PUT /api/agent-defaults":                         false,
 	"GET /api/agent-resource-defaults":                true,
 	"PUT /api/agent-resource-defaults":                false,
+	"GET /api/storage-defaults":                       true,
+	"PUT /api/storage-defaults":                       false,
 	"GET /api/runtime-classes":                        true,
 	"GET /api/settings/harness-tool-images":           true,
 	"PUT /api/settings/harness-tool-images":           false,

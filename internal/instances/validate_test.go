@@ -11,6 +11,21 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 )
 
+func TestValidateStorageSizeUpdate(t *testing.T) {
+	existing := &StoredSpec{StorageConfigSize: "10Gi", StorageDataSize: "40Gi", StorageWorkspaceSize: "40Gi"}
+	if err := validateStorageSizeUpdate(UpdateRequest{StorageConfigSize: "10Gi"}, existing); err != nil {
+		t.Fatalf("unchanged size rejected: %v", err)
+	}
+	if err := validateStorageSizeUpdate(UpdateRequest{}, existing); err != nil {
+		t.Fatalf("omitted sizes rejected: %v", err)
+	}
+	for _, req := range []UpdateRequest{{StorageConfigSize: "11Gi"}, {StorageDataSize: "41Gi"}, {StorageWorkspaceSize: "41Gi"}} {
+		if err := validateStorageSizeUpdate(req, existing); err == nil {
+			t.Errorf("changed size accepted: %#v", req)
+		}
+	}
+}
+
 func TestValidateQuantitiesValid(t *testing.T) {
 	tests := []struct {
 		name   string

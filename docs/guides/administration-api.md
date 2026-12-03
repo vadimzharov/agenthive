@@ -19,6 +19,14 @@ affect newly rendered resources when an instance is created or updated. The
 storage class setting selects the default class for new claims; existing volume
 claims retain their class.
 
+`GET /api/storage-defaults` returns the effective config, data, and workspace
+PVC sizes and is readable by users. Administrators update the values with
+`PUT /api/storage-defaults`; each field must be a positive Kubernetes quantity.
+The defaults for new instances are 10Gi, 40Gi, and 40Gi respectively unless
+overridden. Explicit sizes on create take precedence. Instance sizes cannot be
+changed through `PUT /api/instances/{id}`; a changed value returns HTTP 400
+until safe volume expansion is supported.
+
 ## Capabilities and harness
 
 The capability catalog describes available extensions and their configurable

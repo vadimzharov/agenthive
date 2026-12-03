@@ -116,7 +116,10 @@ known gaps.
 
 ### Storage {#storage}
 
-Three storage size fields are shown in Advanced settings. Persistent agents
+Three storage size fields are shown in Advanced settings. Their placeholders
+use the fleet defaults (10Gi config, 40Gi data, 40Gi workspace unless an
+administrator changes them in Settings); explicit values on creation take
+precedence. Persistent agents
 use all three as PVC sizes. Task mode uses the workspace size for its
 workspace PVC; config uses a PVC only when restored from a saved config,
 using the Config size setting. Task mode has no data PVC:
@@ -128,12 +131,10 @@ using the Config size setting. Task mode has no data PVC:
 | **Workspace** | Cloned repositories and working files | PVC; survives pod restart | PVC; available for inspection and reruns |
 
 Config and data use `emptyDir` in task mode, except restored config uses a
-PVC; workspace always uses a PVC. The size fields can be submitted on edit,
-but updating a persistent agent re-renders the StatefulSet's claim
-specifications. Kubernetes treats those specifications as immutable, so a
-size change can cause the Helm update to fail instead of resizing existing
-PVCs. Task workspace PVCs are created by an install-only hook, and restored
-config PVCs are created before install; neither is resized by the edit path.
+PVC; workspace always uses a PVC. PVC sizes are **create-only**: AgentHive
+rejects a changed size on update with HTTP 400 because Kubernetes does not
+resize claim templates through a Helm update. The fields are read-only while
+editing. Safe expansion support is tracked in [#548](https://github.com/vadimzharov/agenthive/issues/548).
 The StorageClass is **create-only**. PVC growth through a separate supported
 PVC expansion operation depends on StorageClass/provider support; shrinking
 claims is not supported. See [Storage](storage.md)

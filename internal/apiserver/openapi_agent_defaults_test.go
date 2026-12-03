@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/getkin/kin-openapi/openapi3"
@@ -163,6 +164,29 @@ func TestOpenAPIAgentDefaultsExamplesMatchHandlersAndSources(t *testing.T) {
 	wantRuntimeUpdated := exampleValue[instances.RuntimeImage](t, doc, "RuntimeImageDefault")
 	if runtimeUpdated != wantRuntimeUpdated {
 		t.Errorf("PUT runtime image response = %#v, want chart fallback %#v", runtimeUpdated, wantRuntimeUpdated)
+	}
+}
+
+func TestStorageDefaultsHandlersAndValidation(t *testing.T) {
+	server := newCatalogTestServer(t)
+	get := doCatalogRequest(server, http.MethodGet, "/api/storage-defaults", nil)
+	var defaults instances.StorageDefaults
+	decodeCatalogResponse(t, get, &defaults)
+	want := instances.StorageDefaults{StorageConfigSize: "10Gi", StorageDataSize: "40Gi", StorageWorkspaceSize: "40Gi"}
+	if defaults != want {
+		t.Fatalf("defaults = %#v, want %#v", defaults, want)
+	}
+	put := doCatalogRequest(server, http.MethodPut, "/api/storage-defaults", json.RawMessage(`{"storageConfigSize":"12Gi","storageDataSize":"80Gi","storageWorkspaceSize":"120Gi"}`))
+	decodeCatalogResponse(t, put, &defaults)
+	if defaults.StorageConfigSize != "12Gi" || defaults.StorageDataSize != "80Gi" || defaults.StorageWorkspaceSize != "120Gi" {
+		t.Fatalf("saved defaults = %#v", defaults)
+	}
+	bad := doCatalogRequest(server, http.MethodPut, "/api/storage-defaults", json.RawMessage(`{"storageConfigSize":"0Gi","storageDataSize":"40Gi","storageWorkspaceSize":"40Gi"}`))
+	if bad.Code != http.StatusBadRequest {
+		t.Fatalf("invalid default status = %d, want 400", bad.Code)
+	}
+	if !strings.Contains(bad.Body.String(), "storageConfigSize") {
+		t.Fatalf("validation error does not name field: %s", bad.Body.String())
 	}
 }
 
