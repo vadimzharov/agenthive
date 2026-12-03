@@ -2086,6 +2086,72 @@ func (p *Provisioner) SkillUsageAll(ctx context.Context) (map[string][]string, m
 	return usedByMap, outdatedMap, nil
 }
 
+// SkillOutdatedEntry is one entry in the GET /api/instances/{id}/skills/outdated response.
+type SkillOutdatedEntry struct {
+	Name           string  `json:"name"`
+	AppliedContent *string `json:"appliedContent,omitempty"`
+	LibraryContent *string `json:"libraryContent,omitempty"`
+}
+
+// GetSkillsOutdated returns the applied (instance ConfigMap) and library
+// content for each outdated custom skill on the given instance. Only
+// returns skills listed in spec.CustomSkills whose library hash differs
+// from spec.AppliedCustomSkills. Also includes skills removed from the
+// library (libraryContent will be nil). Returns [] (not nil) when nothing
+// is outdated. AppliedContent is nil when the instance ConfigMap is missing;
+// LibraryContent is nil when the skill was removed from the library.
+func (p *Provisioner) GetSkillsOutdated(ctx context.Context, spec StoredSpec) []SkillOutdatedEntry {
+	library, err := p.customSkillLibrary(ctx)
+	if err != nil {
+		log.Printf("warning: could not load custom skill library for skills-outdated: %v", err)
+	}
+	outdated := computeSkillsOutdated(spec, library)
+	// Also include skills that have been removed from the library so
+	// the UI can show libraryContent: null.
+	for _, name := range spec.CustomSkills {
+		if library != nil {
+			if _, exists := library[name]; exists {
+				continue
+			}
+		}
+		// Check not already in outdated list.
+		already := false
+		for _, o := range outdated {
+			if o == name {
+				already = true
+				break
+			}
+		}
+		if !already {
+			outdated = append(outdated, name)
+		}
+	}
+	if len(outdated) == 0 {
+		return []SkillOutdatedEntry{}
+	}
+	release := spec.releaseName()
+	entries := make([]SkillOutdatedEntry, 0, len(outdated))
+	for _, name := range outdated {
+		entry := SkillOutdatedEntry{Name: name}
+		// Read applied content from instance namespace ConfigMap.
+		cm, err := p.k8s.CoreV1().ConfigMaps(spec.Namespace).Get(ctx, release+"-skill-"+name, metav1.GetOptions{})
+		if err == nil {
+			content := cm.Data["SKILL.md"]
+			entry.AppliedContent = &content
+		}
+		// Read library content from custom skill library.
+		if p.customSkills != nil {
+			skill, err := p.customSkills.Get(ctx, name)
+			if err == nil {
+				content := BuildSkillMarkdown(skill.Name, skill.Description, skill.Body)
+				entry.LibraryContent = &content
+			}
+		}
+		entries = append(entries, entry)
+	}
+	return entries
+}
+
 func (p *Provisioner) DeleteCustomSkill(ctx context.Context, skillName string) ([]string, error) {
 	usedBy, _, err := p.SkillUsage(ctx, skillName)
 	if err != nil {

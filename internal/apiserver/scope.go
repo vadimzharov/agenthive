@@ -54,6 +54,7 @@ var readOnlyAllowedPatterns = map[string]bool{
 	"GET /api/instances/{id}/terminal-history":        false,
 	"GET /api/instances/{id}/browser/":                false,
 	"GET /api/instances/{id}/password":                false,
+	"GET /api/instances/{id}/skills/outdated":         true,
 	"GET /api/instances/{id}/shell":                   false,
 	"GET /api/instances/{id}/logs":                    false,
 	"POST /api/instances/{id}/save-config":            false,

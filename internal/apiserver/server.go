@@ -285,6 +285,7 @@ func (s *Server) routes() {
 	// login the proxy performs on the admin's behalf.
 	s.routeSensitive("GET /api/instances/{id}/browser/", owner, s.handleInstanceBrowser)
 	s.routeSensitive("GET /api/instances/{id}/password", owner, s.handleGetInstancePasswords)
+	s.route("GET /api/instances/{id}/skills/outdated", owner, s.handleGetSkillsOutdated)
 	// Exact path, not a subtree like the terminal route above: this is
 	// one logical WebSocket connection with no sub-resources of its own
 	// (see shell.go).
