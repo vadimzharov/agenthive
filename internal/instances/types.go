@@ -36,6 +36,7 @@ import (
 // the library's Secret, not even transiently in a request this package
 // handles).
 type StoredSpec struct {
+	Env                []EnvVar     `json:"env,omitempty"`
 	TaskRecords        []TaskRecord `json:"-"`
 	DeletionProtection bool         `json:"deletionProtection"`
 	// Name is the instance's display and lookup name (the {name} in
@@ -491,6 +492,12 @@ type StoredSpec struct {
 	CapabilitiesStatus map[string]v1alpha1.InstanceCapabilityStatus `json:"-"`
 }
 
+// EnvVar is a visible, non-secret environment variable supplied by the user.
+type EnvVar struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
 // TaskRecord is bounded metadata for a persistent agent task. Prompt and
 // output contents are stored separately from AgentInstance status.
 type TaskRecord struct {
@@ -533,8 +540,9 @@ type TaskSummary struct {
 // StoredSpec plus the secret material that only ever flows through to a
 // Kubernetes Secret, never into AgentHive's own store.
 type CreateRequest struct {
-	DeletionProtection bool   `json:"deletionProtection,omitempty"`
-	Name               string `json:"name"`
+	Env                []EnvVar `json:"env,omitempty"`
+	DeletionProtection bool     `json:"deletionProtection,omitempty"`
+	Name               string   `json:"name"`
 
 	// AgentType: empty defaults to "opencode" (see resolveAgentType) --
 	// unlike most other *Enabled-style fields, there's no UpdateRequest
@@ -774,7 +782,9 @@ type CreateRequest struct {
 // present/absent distinction instead (see their own comments) so a
 // multi-select UI can unambiguously detach everything, not just add.
 type UpdateRequest struct {
-	DeletionProtection *bool `json:"deletionProtection,omitempty"`
+	// nil keeps existing values; non-nil replaces them, including an empty list.
+	Env                []EnvVar `json:"env"`
+	DeletionProtection *bool    `json:"deletionProtection,omitempty"`
 	// RuntimeClassName: empty means "leave as-is" (same firstNonEmpty
 	// convention as IngressHost -- same limitation too: no way to
 	// explicitly clear it back to the cluster default through Update,

@@ -136,6 +136,19 @@ spec:
                 items:
                   type: string
                 type: array
+              env:
+                items:
+                  type: object
+                  required:
+                  - name
+                  - value
+                  properties:
+                    name:
+                      type: string
+                    value:
+                      type: string
+                type: array
+                x-kubernetes-list-type: atomic
               envCredentialNames:
                 items:
                   type: string

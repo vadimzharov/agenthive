@@ -393,6 +393,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		SSHCredentialID:             req.SSHCredentialID,
 		EnvCredentialNames:          req.EnvCredentialNames,
 		EnvCredentialIDs:            req.EnvCredentialIDs,
+		Env:                         append([]EnvVar(nil), req.Env...),
 		DockerConfigCredentialNames: req.DockerConfigCredentialNames,
 		DockerConfigCredentialIDs:   req.DockerConfigCredentialIDs,
 		CustomSkills:                req.CustomSkills,
@@ -1255,6 +1256,9 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 				}
 			}
 		}
+	}
+	if req.Env != nil {
+		spec.Env = append([]EnvVar(nil), req.Env...)
 	}
 	if req.EnvCredentialIDs != nil || req.EnvCredentialNames != nil {
 		names, ids := req.EnvCredentialNames, req.EnvCredentialIDs
@@ -2192,6 +2196,14 @@ func firstNonEmptyOrRandom(requested string) (string, error) {
 // fields with a meaningful override are set -- everything else falls back
 // to charts/agenthive-instance/values.yaml's own defaults, which Helm merges
 // underneath whatever's returned here.
+func escapedEnvValues(in []EnvVar) []map[string]string {
+	out := make([]map[string]string, len(in))
+	for i, e := range in {
+		out[i] = map[string]string{"name": e.Name, "value": strings.ReplaceAll(e.Value, "$(", "$$(")}
+	}
+	return out
+}
+
 func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs renderInputs, serverPassword, browserPassword string, resolvedCustomSkills map[string]string) (map[string]interface{}, error) {
 	harness := inputs.harness
 	capResources := inputs.capResources
@@ -2223,6 +2235,7 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 	}
 
 	values := map[string]interface{}{
+		"customEnv":  escapedEnvValues(spec.Env),
 		"instanceId": spec.ID,
 		"agentType":  string(spec.AgentType),
 		// Always the resolved name, never left to the chart's own

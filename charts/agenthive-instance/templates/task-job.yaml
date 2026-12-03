@@ -246,6 +246,10 @@ spec:
             - name: BROWSER_CDP_URL
               value: "http://127.0.0.1:9222"
             {{- end }}
+            {{- range .Values.customEnv }}
+            - name: {{ .name | quote }}
+              value: {{ .value | quote }}
+            {{- end }}
           securityContext:
             runAsUser: 1000
             runAsGroup: 1000

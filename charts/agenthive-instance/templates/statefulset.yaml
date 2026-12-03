@@ -234,6 +234,10 @@ spec:
               value: {{ .Values.llm.model | quote }}
             {{- end }}
             {{- end }}
+            {{- range .Values.customEnv }}
+            - name: {{ .name | quote }}
+              value: {{ .value | quote }}
+            {{- end }}
           securityContext:
             runAsUser: 1000
             runAsGroup: 1000
