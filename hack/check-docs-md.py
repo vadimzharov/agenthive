@@ -281,9 +281,9 @@ def main():
             raise SystemExit(f"Viewer must not reference external services: {bad}")
 
     # ---- Check 5: guide pages present (getting-started, conventions) ----
-    guides_present = [p for p in expected_pages if p.startswith("guides/")]
+    guides_present = [p for p in expected_pages if p.startswith("api/guides/")]
     if not guides_present:
-        raise SystemExit("No guides/ pages in nav")
+        raise SystemExit("No api/guides/ pages in nav")
 
     for guide in guides_present:
         if not os.path.isfile(os.path.join(site_dir, guide)):
@@ -443,10 +443,10 @@ def run_negative_tests(site_dir, config_path):
                 shutil.copytree(src, dst)
             else:
                 shutil.copy2(src, dst)
-        guide = os.path.join(tmp_site, "guides", "getting-started.md")
+        guide = os.path.join(tmp_site, "api", "guides", "getting-started.md")
         with open(guide, encoding="utf-8") as f:
             content = f.read()
-        content += "\n[valid nested link](../api/index.md#section)\n[same page](#section)\n"
+        content += "\n[valid nested link](../index.md#section)\n[same page](#section)\n"
         with open(guide, "w", encoding="utf-8") as f:
             f.write(content)
         result = subprocess.run(

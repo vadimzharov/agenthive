@@ -2,7 +2,7 @@
 
 This guide walks through creating, checking, monitoring, editing, stopping,
 starting, and deleting an AgentHive instance through the REST API. The
-[REST API reference](../api/index.md) documents every field and response. The
+[REST API reference](../index.md) documents every field and response. The
 [getting-started guide](getting-started.md) covers authentication setup and
 the [conventions guide](conventions.md) covers safe client behavior.
 
@@ -240,7 +240,7 @@ Task mode is a one-shot run configured at creation with `mode: "task"` and
 required `taskInstructions`. It is not a persistent agent: instance updates,
 restart, stop, and start are unavailable. Use the task-specific routes to
 rerun a finished task or inspect task output; see [persistent-agent tasks in
-the REST API reference](../api/index.md) for the separate
+the REST API reference](../index.md) for the separate
 task routes and lifecycle details. Capabilities still belong in the
 `capabilities` map, and each capability's catalog metadata determines whether
 it supports task mode.

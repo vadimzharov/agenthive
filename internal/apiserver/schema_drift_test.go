@@ -2588,18 +2588,19 @@ func TestOpenAPIGuideLinksResolve(t *testing.T) {
 				}
 				checked++
 
-				// Guide links must be relative (../../guides/...) to resolve correctly
+				// Guide links must be relative (../guides/...) to resolve correctly
 				// from the interactive reference page at /docs/api/reference/
-				// (installed) or /project/api/reference/ (Pages build).
-				if !strings.HasPrefix(href, "../../guides/") {
-					t.Errorf("%s guide link must use a relative ../../guides/ URL, got %q", path, href)
+				// (installed) or /project/api/reference/ (Pages build); the
+				// guides live at api/guides/.
+				if !strings.HasPrefix(href, "../guides/") {
+					t.Errorf("%s guide link must use a relative ../guides/ URL, got %q", path, href)
 					continue
 				}
 
 				// Extract the page path and anchor from the relative URL.
-				pageAndAnchor := strings.SplitN(strings.TrimPrefix(href, "../../"), "#", 2)
-				pageURL := strings.TrimSuffix(pageAndAnchor[0], "/")
-				if !strings.HasPrefix(pageURL, "guides/") || strings.Contains(pageURL, "..") {
+				pageAndAnchor := strings.SplitN(strings.TrimPrefix(href, "../"), "#", 2)
+				pageURL := "api/" + strings.TrimSuffix(pageAndAnchor[0], "/")
+				if !strings.HasPrefix(pageURL, "api/guides/") || strings.Contains(pageURL, "..") {
 					t.Errorf("%s guide link has invalid page path %q", path, href)
 					continue
 				}
@@ -2639,38 +2640,38 @@ func TestOpenAPIGuideLinkURLResolution(t *testing.T) {
 		{
 			name:     "installed viewer — tasks guide",
 			baseURL:  "/docs/api/reference/",
-			href:     "../../guides/tasks/#tasks-submitted-to-a-persistent-agent",
-			wantPath: "/docs/guides/tasks/#tasks-submitted-to-a-persistent-agent",
+			href:     "../guides/tasks/#tasks-submitted-to-a-persistent-agent",
+			wantPath: "/docs/api/guides/tasks/#tasks-submitted-to-a-persistent-agent",
 		},
 		{
 			name:     "project-prefix viewer — tasks guide",
 			baseURL:  "/project/api/reference/",
-			href:     "../../guides/tasks/#tasks-submitted-to-a-persistent-agent",
-			wantPath: "/project/guides/tasks/#tasks-submitted-to-a-persistent-agent",
+			href:     "../guides/tasks/#tasks-submitted-to-a-persistent-agent",
+			wantPath: "/project/api/guides/tasks/#tasks-submitted-to-a-persistent-agent",
 		},
 		{
 			name:     "installed viewer — terminal-browser guide",
 			baseURL:  "/docs/api/reference/",
-			href:     "../../guides/terminal-browser-shell-logs/#terminal-and-browser",
-			wantPath: "/docs/guides/terminal-browser-shell-logs/#terminal-and-browser",
+			href:     "../guides/terminal-browser-shell-logs/#terminal-and-browser",
+			wantPath: "/docs/api/guides/terminal-browser-shell-logs/#terminal-and-browser",
 		},
 		{
 			name:     "project-prefix viewer — terminal-browser guide",
 			baseURL:  "/project/api/reference/",
-			href:     "../../guides/terminal-browser-shell-logs/#terminal-and-browser",
-			wantPath: "/project/guides/terminal-browser-shell-logs/#terminal-and-browser",
+			href:     "../guides/terminal-browser-shell-logs/#terminal-and-browser",
+			wantPath: "/project/api/guides/terminal-browser-shell-logs/#terminal-and-browser",
 		},
 		{
 			name:     "installed viewer — shell-over-websocket guide",
 			baseURL:  "/docs/api/reference/",
-			href:     "../../guides/terminal-browser-shell-logs/#shell-over-websocket",
-			wantPath: "/docs/guides/terminal-browser-shell-logs/#shell-over-websocket",
+			href:     "../guides/terminal-browser-shell-logs/#shell-over-websocket",
+			wantPath: "/docs/api/guides/terminal-browser-shell-logs/#shell-over-websocket",
 		},
 		{
 			name:     "project-prefix viewer — shell-over-websocket guide",
 			baseURL:  "/project/api/reference/",
-			href:     "../../guides/terminal-browser-shell-logs/#shell-over-websocket",
-			wantPath: "/project/guides/terminal-browser-shell-logs/#shell-over-websocket",
+			href:     "../guides/terminal-browser-shell-logs/#shell-over-websocket",
+			wantPath: "/project/api/guides/terminal-browser-shell-logs/#shell-over-websocket",
 		},
 	}
 

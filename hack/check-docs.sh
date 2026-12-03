@@ -33,7 +33,7 @@ _neg_tmp=$(mktemp -d)
 trap 'rm -rf "$tmp" "$tmp2" "$tmp3" "$tmp4" "$_neg_tmp"' EXIT HUP INT TERM
 cp -R "$root/web" "$_neg_tmp/web"
 # Inject a broken docs link into a copy of docsLinks.js
-printf 'const BROKEN = "/docs/create-edit-agent/#no-such-anchor";\n' >> "$_neg_tmp/web/src/lib/docsLinks.js"
+printf 'const BROKEN = "/docs/use/create-edit-agent/#no-such-anchor";\n' >> "$_neg_tmp/web/src/lib/docsLinks.js"
 if python3 "$root/hack/check-docs-md.py" --site-dir "$SITE_DIR" --config "$tmp/mkdocs.yml" --check-ui-links --repo-root "$_neg_tmp"; then
   echo "UI link check should have failed on broken fragment" >&2
   exit 1

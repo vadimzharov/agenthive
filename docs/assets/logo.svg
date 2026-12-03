@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="AgentHive" color="#fbbd23">
+  <!-- The app's BeeMark (web/src/components/Sidebar.jsx), in the accent color. -->
+  <polygon points="50,16 79.45,33 79.45,67 50,84 20.55,67 20.55,33" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M44,36 Q30,28 22,38" stroke="currentColor" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+  <path d="M56,36 Q70,28 78,38" stroke="currentColor" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+  <polygon points="36,51 43.79,55.5 43.79,64.5 36,69 28.21,64.5 28.21,55.5" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round" opacity="0.35"/>
+  <polygon points="64,51 71.79,55.5 71.79,64.5 64,69 56.21,64.5 56.21,55.5" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round" opacity="0.35"/>
+  <polygon points="50,31 57.79,35.5 57.79,44.5 50,49 42.21,44.5 42.21,35.5" fill="currentColor"/>
+</svg>

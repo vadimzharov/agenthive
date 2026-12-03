@@ -9,16 +9,16 @@ if len(sys.argv) != 2:
 
 expected = {
     "app/docs/index.html",
-    "app/docs/guides/getting-started/index.html",
-    "app/docs/guides/conventions/index.html",
-    "app/docs/guides/working-with-agents/index.html",
-    "app/docs/guides/tasks/index.html",
-    "app/docs/guides/scripting-example/index.html",
-    "app/docs/guides/terminal-browser-shell-logs/index.html",
+    "app/docs/api/guides/getting-started/index.html",
+    "app/docs/api/guides/conventions/index.html",
+    "app/docs/api/guides/working-with-agents/index.html",
+    "app/docs/api/guides/tasks/index.html",
+    "app/docs/api/guides/scripting-example/index.html",
+    "app/docs/api/guides/terminal-browser-shell-logs/index.html",
     "app/docs/api/index.html",
-    "app/docs/storage/index.html",
-    "app/docs/external-urls/index.html",
-    "app/docs/create-edit-agent/index.html",
+    "app/docs/admin/storage/index.html",
+    "app/docs/use/external-urls/index.html",
+    "app/docs/use/create-edit-agent/index.html",
     "app/docs/search/search_index.js",
     "app/docs/js/iframe-worker-shim.js",
     "app/docs/js/iframe-worker-LICENSE.txt",
@@ -30,11 +30,11 @@ expected = {
     # #489: Markdown copies and llms.txt for agent consumption
     "app/docs/llms.txt",
     "app/docs/index.md",
-    "app/docs/guides/getting-started.md",
-    "app/docs/guides/conventions.md",
-    "app/docs/guides/working-with-agents.md",
-    "app/docs/guides/scripting-example.md",
-    "app/docs/guides/terminal-browser-shell-logs.md",
+    "app/docs/api/guides/getting-started.md",
+    "app/docs/api/guides/conventions.md",
+    "app/docs/api/guides/working-with-agents.md",
+    "app/docs/api/guides/scripting-example.md",
+    "app/docs/api/guides/terminal-browser-shell-logs.md",
 }
 with tarfile.open(sys.argv[1], "r") as image:
     index = json.load(image.extractfile("index.json"))

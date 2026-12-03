@@ -1,25 +1,38 @@
 # AgentHive
 
-AgentHive runs isolated coding-agent instances as per-tenant Kubernetes releases.
-This site contains the product guide and the REST API reference for the version
-serving it.
+AgentHive runs Claude Code, Codex CLI and opencode on your own Kubernetes
+cluster, each agent in its own sandbox, all of them from one web UI. Every
+agent starts from a minimal base with no cluster access and no secrets, and
+gets only the tools, capabilities, repositories and credentials you give it.
 
-## Product guide
+This site documents the version of AgentHive that serves it.
 
-- [Getting started](guides/getting-started.md): find your way around AgentHive and create an agent.
-- [Conventions](guides/conventions.md): API authentication, requests, and safe client behavior.
-- [The configurable harness](harness.md): how AgentHive assembles an isolated environment per instance.
-- [Install and upgrade AgentHive](installation.md)
-- [Use the admin UI](ui-guide.md)
-- [Create and edit an agent](create-edit-agent.md)
-- [External URLs](external-urls.md)
-- [Review the security model](security.md)
-- [Understand the instance lifecycle](agent-lifecycle.md)
-- [Understand storage and retention](storage.md)
-- [The configurable harness](harness.md): how AgentHive assembles an isolated environment per instance.
+## Use AgentHive
 
-## API reference
+- [UI guide](ui-guide.md): a tour of the web UI, from the agents table to
+  the terminal, tasks, credentials and settings.
+- [Create and edit an agent](use/create-edit-agent.md): every option in the
+  create dialog, step by step.
+- [External URLs](use/external-urls.md): reach an agent's terminal, web UI
+  or browser from outside the dashboard.
 
-See the [REST API reference](api/index.md) for endpoints, request formats, and
-examples. API guide pages and the generated OpenAPI viewer will live below the
-API reference tree as they are added.
+## Administer
+
+- [Installation](installation.md): install with Helm, expose the UI, choose
+  an auth mode, upgrade and uninstall.
+- [Security notes](security.md): read this before exposing AgentHive to
+  anyone else.
+- [Storage](admin/storage.md): where AgentHive keeps its data, and what is
+  kept or deleted with an agent.
+
+## Concepts
+
+- [The harness](concepts/harness.md): how AgentHive builds an isolated
+  environment for each agent, and what every agent gets by default.
+- [Agent lifecycle](concepts/agent-lifecycle.md): how changes, updates and
+  restarts reach a running agent.
+
+## API
+
+- [API home](api/index.md): the interactive REST API reference and the API
+  guides for scripting AgentHive.

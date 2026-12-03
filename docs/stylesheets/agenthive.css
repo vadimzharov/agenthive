@@ -1,0 +1,98 @@
+/* AgentHive docs theme: the app's "Dark Hive" palette (web/src/index.css)
+   mapped onto Material for MkDocs' slate scheme. Near-black ground, one
+   amber accent. Keep the values in step with the app's tokens. */
+[data-md-color-scheme="slate"] {
+  --ah-bg: #0c0c0d;          /* --background */
+  --ah-card: #161618;        /* --card */
+  --ah-muted: #1d1d20;       /* --muted */
+  --ah-border: #242428;      /* --border */
+  --ah-fg: #f4f4f5;          /* --foreground */
+  --ah-fg-muted: #a1a1aa;    /* --muted-foreground */
+  --ah-accent: #fbbd23;      /* --accent */
+  --ah-accent-light: #fccc55;
+  --ah-accent-fg: #111111;   /* --accent-foreground */
+
+  --md-hue: 240;
+  --md-default-bg-color: var(--ah-bg);
+  --md-default-fg-color: var(--ah-fg);
+  --md-default-fg-color--light: var(--ah-fg-muted);
+  --md-default-fg-color--lighter: #71717a;
+  --md-default-fg-color--lightest: var(--ah-border);
+
+  --md-primary-fg-color: var(--ah-card);
+  --md-primary-fg-color--light: var(--ah-muted);
+  --md-primary-fg-color--dark: var(--ah-bg);
+  --md-primary-bg-color: var(--ah-fg);
+  --md-primary-bg-color--light: var(--ah-fg-muted);
+
+  --md-accent-fg-color: var(--ah-accent-light);
+  --md-accent-fg-color--transparent: rgba(251, 189, 35, 0.1);
+  --md-accent-bg-color: var(--ah-accent-fg);
+
+  --md-typeset-color: var(--ah-fg);
+  --md-typeset-a-color: var(--ah-accent);
+  --md-code-bg-color: var(--ah-card);
+  --md-code-fg-color: #e4e4e7;
+  --md-typeset-table-color: var(--ah-border);
+  --md-footer-bg-color: var(--ah-card);
+  --md-footer-bg-color--dark: var(--ah-bg);
+  --md-shadow-z1: none;
+}
+
+/* Header and tabs: dark bar with a hairline border, like the app sidebar. */
+[data-md-color-scheme="slate"] .md-header,
+[data-md-color-scheme="slate"] .md-tabs {
+  background-color: var(--ah-card);
+  border-bottom: 1px solid var(--ah-border);
+}
+.md-header__button.md-logo img,
+.md-header__button.md-logo svg {
+  height: 1.6rem;
+}
+.md-tabs__link--active,
+.md-tabs__item--active .md-tabs__link {
+  color: var(--ah-accent);
+  opacity: 1;
+}
+
+/* Sidebar navigation: amber for the current page. */
+.md-nav__link--active,
+.md-nav__item .md-nav__link--active {
+  color: var(--ah-accent);
+}
+.md-nav__item--section > .md-nav__link {
+  color: var(--ah-fg);
+}
+
+/* Search box on a muted fill. */
+[data-md-color-scheme="slate"] .md-search__input {
+  background-color: var(--ah-muted);
+}
+
+/* Content: headings in full white, tables and code on card panels. */
+.md-typeset h1,
+.md-typeset h2,
+.md-typeset h3 {
+  color: var(--ah-fg);
+}
+.md-typeset h1 {
+  font-weight: 700;
+}
+.md-typeset table:not([class]) {
+  background-color: var(--ah-card);
+  border: 1px solid var(--ah-border);
+  border-radius: 6px;
+}
+.md-typeset table:not([class]) th {
+  background-color: var(--ah-muted);
+}
+.md-typeset code {
+  border-radius: 4px;
+}
+.md-typeset img {
+  border: 1px solid var(--ah-border);
+  border-radius: 6px;
+}
+.md-typeset img[src$="logo.svg"] {
+  border: none;
+}

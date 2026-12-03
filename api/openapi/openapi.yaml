@@ -1458,7 +1458,7 @@ paths:
         preview: the first 2048 bytes of the trimmed instructions, with an
         ellipsis (U+2026) appended when the original is longer. Short prompts
         (2048 bytes or fewer after trimming) are returned in full.
-        See the [Tasks guide](../../guides/tasks/#tasks-submitted-to-a-persistent-agent)
+        See the [Tasks guide](../guides/tasks/#tasks-submitted-to-a-persistent-agent)
         for scripting examples.
       tags: [Tasks]
       security:
@@ -1510,7 +1510,7 @@ paths:
         Unknown fields are rejected. At most 10 tasks may wait in the
         FIFO queue; one additional task may be running.
         Returns 202 with a task record. A read-only key cannot call this route.
-        See the [Tasks guide](../../guides/tasks/#tasks-submitted-to-a-persistent-agent)
+        See the [Tasks guide](../guides/tasks/#tasks-submitted-to-a-persistent-agent)
         for scripting examples.
       tags: [Tasks]
       security:
@@ -1806,7 +1806,7 @@ paths:
         tokenized path uses the token as its sole credential.
         Missing capability returns 400, missing instance 404, upstream
         not ready 502.
-        See the [Terminal, browser, shell and logs guide](../../guides/terminal-browser-shell-logs/#terminal-and-browser)
+        See the [Terminal, browser, shell and logs guide](../guides/terminal-browser-shell-logs/#terminal-and-browser)
         for connection details and security notes.
       tags: [Streams]
       security:
@@ -1852,7 +1852,7 @@ paths:
         tokenized iframe URL. The tokenized path uses the token as its
         sole credential. Missing browser returns 400, missing instance
         404, upstream not ready 502.
-        See the [Terminal, browser, shell and logs guide](../../guides/terminal-browser-shell-logs/#terminal-and-browser)
+        See the [Terminal, browser, shell and logs guide](../guides/terminal-browser-shell-logs/#terminal-and-browser)
         for connection details and security notes.
       tags: [Streams]
       security:
@@ -1896,7 +1896,7 @@ paths:
         `root`); both currently connect as the agent user. The
         WebSocket exchanges JSON messages with `type` of `stdin`,
         `stdout`, or `resize`. A read-only key cannot open this shell.
-        See the [Shell over WebSocket guide](../../guides/terminal-browser-shell-logs/#shell-over-websocket)
+        See the [Shell over WebSocket guide](../guides/terminal-browser-shell-logs/#shell-over-websocket)
         for a copyable client example and protocol details.
       tags: [Streams]
       security:
@@ -1944,7 +1944,7 @@ paths:
         `lastEventId` query parameter. Returns 400 for persistent
         instances, 404 for missing instances, 409 while pod not ready,
         410 after pod gone. A read-only key cannot call this route.
-        See the [Task logs guide](../../guides/terminal-browser-shell-logs/#task-logs)
+        See the [Task logs guide](../guides/terminal-browser-shell-logs/#task-logs)
         for connection examples and retention behavior.
       tags: [Streams]
       security:
@@ -2007,7 +2007,7 @@ paths:
         instance shell. Returns 409 when the workspace is unavailable
         or 503 if the helper pod is not running. A read-only key
         cannot open this shell.
-        See the [Shell over WebSocket guide](../../guides/terminal-browser-shell-logs/#shell-over-websocket)
+        See the [Shell over WebSocket guide](../guides/terminal-browser-shell-logs/#shell-over-websocket)
         for protocol details.
       tags: [Streams]
       security:
@@ -2276,7 +2276,7 @@ paths:
         the same JSON message protocol as the instance shell. File
         contents are never returned through any other endpoint.
         A read-only key cannot open this shell.
-        See the [Shell over WebSocket guide](../../guides/terminal-browser-shell-logs/#shell-over-websocket)
+        See the [Shell over WebSocket guide](../guides/terminal-browser-shell-logs/#shell-over-websocket)
         for protocol details.
       tags: [Streams]
       security:

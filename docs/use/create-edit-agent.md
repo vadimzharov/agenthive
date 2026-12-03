@@ -1,18 +1,18 @@
 # Create and edit an agent
 
 This guide walks through the create dialog step by step, explains each
-option, and covers the differences in edit mode. The [UI guide](ui-guide.md)
+option, and covers the differences in edit mode. The [UI guide](../ui-guide.md)
 covers the rest of the admin interface.
 
 ## Before you start
 
 You need a running AgentHive installation. See
-[Installation](installation.md). The screenshots come from a demo install
+[Installation](../installation.md). The screenshots come from a demo install
 with throwaway data (`example.com` hostnames, fake credentials).
 
 ## Step 1: Agent
 
-![Agent step — name, type, mode, LLM gateway](images/new-instance.png)
+![Agent step — name, type, mode, LLM gateway](../images/new-instance.png)
 
 ### Name
 
@@ -56,7 +56,7 @@ dialog locks it with a "set at creation" indicator in edit mode.
   deleted; workspace uses a PVC for inspection and reruns. A restored config
   also uses a PVC. Task instances cannot be edited after creation; rerun with
   new instructions or create a replacement instance to change other settings.
-  See [Storage](storage.md) for details.
+  See [Storage](../admin/storage.md) for details.
 
 ### LLM gateway {#llm-gateway}
 
@@ -88,14 +88,14 @@ pod. You can change the selected class after creation (which rolls the pod),
 subject to user-field gating; the edit request cannot clear an existing class
 back to the cluster default.
 Runtime classes are not a complete security boundary; see
-[Security notes](security.md) for the threat model.
+[Security notes](../security.md) for the threat model.
 
 ### Agent image {#agent-image}
 
 The container image the agent runs. Defaults depend on agent type
 (opencode: `ghcr.io/anomalyco/opencode:latest`; Claude/Codex:
 `node:22-alpine`). Can be changed after creation. Non-admin users may
-have this field gated by [user-field-gating setting](api/index.md).
+have this field gated by [user-field-gating setting](../api/index.md).
 
 ### Agent tools (toolbox) {#agent-tools-toolbox}
 
@@ -111,7 +111,7 @@ When the toolbox is off, the agent can still chat and edit files, but
 AgentHive rejects managed repository clones, attached SSH credentials,
 and enabled capabilities that depend on toolbox binaries. Existing SSH
 credentials cannot remain attached with the toolbox disabled. See
-[The configurable harness](harness.md) for the full security model and
+[The configurable harness](../concepts/harness.md) for the full security model and
 known gaps.
 
 ### Storage {#storage}
@@ -136,7 +136,7 @@ PVCs. Task workspace PVCs are created by an install-only hook, and restored
 config PVCs are created before install; neither is resized by the edit path.
 The StorageClass is **create-only**. PVC growth through a separate supported
 PVC expansion operation depends on StorageClass/provider support; shrinking
-claims is not supported. See [Storage](storage.md)
+claims is not supported. See [Storage](../admin/storage.md)
 for retention behavior and the full volume inventory.
 
 ### Volume retention {#volume-retention}
@@ -147,7 +147,7 @@ for retention behavior and the full volume inventory.
 - **Retain** — before namespace deletion, AgentHive marks eligible bound
   config, data, workspace, and code-server-data PVs `Retain`. They remain
   `Released`; BuildKit cache and registry PVs are not included. See
-  [Storage](storage.md) for the full lifecycle.
+  [Storage](../admin/storage.md) for the full lifecycle.
 
 Changeable after creation, but only takes effect at delete time.
 
@@ -184,7 +184,7 @@ action. These buttons do not expose attached SSH, environment, or registry
 credential values. Passwords are a convenience, not internet-grade
 authentication; put a real authenticating proxy in front of exposed surfaces.
 See [External URLs](external-urls.md#passwords-and-authentication) and
-[Security notes](security.md). Changeable after creation.
+[Security notes](../security.md). Changeable after creation.
 
 ### opencode.json (opencode only) {#opencode-json}
 
@@ -193,7 +193,7 @@ editor shows which keys are managed by AgentHive (e.g. with a gateway,
 `apiKey` references `{env:LLM_API_KEY}`). Managed gateway keys are regenerated
 on update; custom keys are merged in.
 
-See the [API reference](api/index.md) for merge rules.
+See the [API reference](../api/index.md) for merge rules.
 
 ### Restore from saved config
 
@@ -205,11 +205,11 @@ opencode snapshots include config files only. Changes to an existing
 instance's config are separate from the saved snapshot; update the saved
 snapshot explicitly from its file editor when needed.
 
-![Restore from saved config](images/new-instance-advanced.png)
+![Restore from saved config](../images/new-instance-advanced.png)
 
 ## Step 2: Repositories {#step-2-repositories}
 
-![Repositories step](images/new-instance-repositories.png)
+![Repositories step](../images/new-instance-repositories.png)
 
 Attach one or more git repositories to clone at creation time:
 
@@ -226,7 +226,7 @@ Attach one or more git repositories to clone at creation time:
   the checkbox is only shown for a single repo. Repo directory names are
   derived from the repository URL and normalized to a safe path component.
 
-![Repository picker dialog](images/new-instance-repo-picker.png)
+![Repository picker dialog](../images/new-instance-repo-picker.png)
 
 Repositories are **create-only**. Adding a repo after creation is not
 supported — the clone runs as a Helm pre-install hook on initial install
@@ -234,7 +234,7 @@ only.
 
 ## Step 3: Capabilities {#step-3-capabilities}
 
-![Capabilities step](images/new-instance-capabilities.png)
+![Capabilities step](../images/new-instance-capabilities.png)
 
 For persistent agents, capabilities can be added, configured, and (except
 agent-type built-ins) removed in edit mode. Task instances cannot be edited
@@ -249,15 +249,15 @@ settings; the table's editability column applies only to persistent agents.
 |---|---|---|---|---|
 | **Toolbox** | persistent, task | — | Yes | Adds `git`, `ssh`, compilers, `kubectl`, `helm`, `buildctl`, and `crane`. Keep it on for repository clones and tool-dependent capabilities; disabling limits tools but does not sandbox code. |
 | **Terminal** | opencode: persistent; Claude/Codex: persistent only | No | opencode: yes; Claude/Codex built-in | Optional ttyd+tmux terminal for opencode. Claude/Codex use ttyd in persistent mode; task mode has no ttyd service, though the dashboard may list a TTY tab that cannot connect. Bash is a separate shell. |
-| **Browser** | persistent, task | Yes | Yes | Chromium with CDP in both modes; persistent mode also has an embedded noVNC view and optional external URL. Task mode has no browser web UI, Service, or external URL; a Browser tab may still be listed while its Job runs but has no Service behind it. Chromium's own sandbox is disabled; see [Security notes](security.md). |
+| **Browser** | persistent, task | Yes | Yes | Chromium with CDP in both modes; persistent mode also has an embedded noVNC view and optional external URL. Task mode has no browser web UI, Service, or external URL; a Browser tab may still be listed while its Job runs but has no Service behind it. Chromium's own sandbox is disabled; see [Security notes](../security.md). |
 | **Browser (headless)** | persistent, task | Yes | Yes | Chromium sidecar for CDP only; no web UI. Mutually exclusive with Browser. |
 | **code-server IDE** | persistent only | No | Yes, but enabling/disabling may fail | VS Code web IDE sharing the workspace, with a separate data PVC. Direct external access needs a host; toggling it can hit immutable StatefulSet volume-claim changes. |
-| **Docker build (BuildKit)** | persistent, task | Yes | Yes | Adds buildkitd and a separate `hive-<id>-build` namespace/cache. The namespace enforces PSA `privileged` regardless of isolation mode; BuildKit's runtime isolation (rootless, Kata, or privileged) is configured separately. See [Security notes](security.md). |
+| **Docker build (BuildKit)** | persistent, task | Yes | Yes | Adds buildkitd and a separate `hive-<id>-build` namespace/cache. The namespace enforces PSA `privileged` regardless of isolation mode; BuildKit's runtime isolation (rootless, Kata, or privileged) is configured separately. See [Security notes](../security.md). |
 | **Container registry** | persistent, task | Yes | Yes | Adds an in-cluster registry in `hive-<id>-registry`; the built-in registry is unauthenticated and intended as an internal push/pull target. NetworkPolicy limits rely on the cluster's CNI enforcing them. |
 | **K8s Sandbox** | persistent, task | Yes | Yes | Adds `hive-<id>-sandbox` with scoped admin access, subject to role gating and fleet settings. The namespace is retained or deleted on instance removal according to its separate fleet delete policy. Not an absolute escape boundary. |
 | **K8s Awareness** | persistent, task | No | Yes | Adds an informational skill only; no sidecar or Kubernetes API access. |
 
-![Capability picker](images/new-instance-capability-picker.png)
+![Capability picker](../images/new-instance-capability-picker.png)
 
 ### Terminal behavior {#terminal-behavior}
 
@@ -283,20 +283,20 @@ BuildKit isolation is fleet-configured as rootless, Kata, or privileged;
 the build namespace's PSA level and security context vary accordingly.
 K8s Sandbox defaults to PSA `restricted` but can be configured as
 `baseline`.
-See [The configurable harness](harness.md) and
-[Security notes](security.md) for the full threat model, including
+See [The configurable harness](../concepts/harness.md) and
+[Security notes](../security.md) for the full threat model, including
 namespace isolation, known gaps, and the RBAC impact.
 
 ## Step 4: Skills {#step-4-skills}
 
-![Skills step](images/new-instance-skills.png)
+![Skills step](../images/new-instance-skills.png)
 
 Skills are instructions the agent reads at startup. Two kinds:
 
 - **Built-in skills** — come with capabilities (e.g. Browser skill tells
   the agent about CDP). Automatic and locked in this dialog. You can view
   each built-in `SKILL.md` with the eye icon.
-  ![Skill viewer](images/new-instance-skill-view.png)
+  ![Skill viewer](../images/new-instance-skill-view.png)
 - **Library skills** — custom skills managed on the **Harness** → Skills
   page (admin only). Attach them here from the library picker.
 
@@ -305,7 +305,7 @@ review custom skills before attaching them.
 
 ## Step 5: Credentials {#step-5-credentials}
 
-![Credentials step](images/new-instance-credentials.png)
+![Credentials step](../images/new-instance-credentials.png)
 
 Persistent agents can attach SSH, environment, and Registry credentials
 from the general Credentials library. Task instances can attach environment
@@ -332,7 +332,7 @@ Credentials can be **personal** (visible only to the owning user) or
 **shared** (visible and attachable by any user). Sharing a credential
 allows users who can attach it to use its value; an attached environment
 secret is available to processes in the agent container. See
-[Security notes](security.md) for the full credential model.
+[Security notes](../security.md) for the full credential model.
 
 ### LLM gateway credential names
 
@@ -348,7 +348,7 @@ configuration and are not provided automatically by these gateway fields.
 
 ## Step 6: Review
 
-![Review step — summary with pod security level](images/new-instance-review.png)
+![Review step — summary with pod security level](../images/new-instance-review.png)
 
 The final step shows a summary of all choices, grouped by area, with
 pod security level and reason. For persistent-agent edits, a pending changes
@@ -357,7 +357,7 @@ diff shows what will change.
 The Create button is disabled until required fields are valid, with a red
 explanation for any blocking issue. On persistent-agent edits, Save applies
 the changes; missing credentials and skills show an explicit warning.
-![Missing credential warning — credential no longer exists](images/edit-missing-reference.png)
+![Missing credential warning — credential no longer exists](../images/edit-missing-reference.png)
 
 ## After creating
 
@@ -368,7 +368,7 @@ setup, then pod startup) to **Running** when ready. Task instances instead
 report task lifecycle phases such as **Running**, **Succeeded**, or **Failed**.
 A persistent instance can become **Degraded** with a reason (for example,
 a container crash-loop, image pull failure, or failed edit).
-See the [UI guide](ui-guide.md#phase-badge) for all phases.
+See the [UI guide](../ui-guide.md#phase-badge) for all phases.
 
 ### Restart pending
 
@@ -442,7 +442,7 @@ The persistent-agent edit dialog is the same as create, with these differences:
 - Blue dots on changed tabs indicate pending changes.
 - A **pending changes diff** shows what will change, with +/- badges
   for added/removed capabilities.
-  ![Edit review diff](images/edit-review-diff.png)
+  ![Edit review diff](../images/edit-review-diff.png)
 - The Hive preview panel shows the current and pending state side by
   side.
 - **Save** keeps the dialog open while the change is being applied,
@@ -476,9 +476,9 @@ Task mode has additional behavior beyond the create-only fields:
 
 ## See also
 
-- [UI guide](ui-guide.md) — full tour of the admin interface
+- [UI guide](../ui-guide.md) — full tour of the admin interface
 - [External URLs](external-urls.md) — hostname model, domain settings, task-mode limitations
-- [The configurable harness](harness.md) — per-instance environment, capabilities, and security boundaries
-- [Security notes](security.md) — auth modes, RBAC, credential model
-- [Storage](storage.md) — volume inventory, retention, and lifecycle
-- [API reference](api/index.md) — REST API equivalents for all operations
+- [The configurable harness](../concepts/harness.md) — per-instance environment, capabilities, and security boundaries
+- [Security notes](../security.md) — auth modes, RBAC, credential model
+- [Storage](../admin/storage.md) — volume inventory, retention, and lifecycle
+- [API reference](../api/index.md) — REST API equivalents for all operations

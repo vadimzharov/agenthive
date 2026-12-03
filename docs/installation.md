@@ -363,7 +363,7 @@ After upgrading AgentHive, existing agents get the `/uploads` Data-volume
 mount when you update the agent and restart it. Until then, upload requests
 return 409 with an update instruction.
 
-For how an AgentHive release affects existing agent releases—and when to use Update versus Restart—see [Agent lifecycle](agent-lifecycle.md).
+For how an AgentHive release affects existing agent releases—and when to use Update versus Restart—see [Agent lifecycle](concepts/agent-lifecycle.md).
 
 **Prefer a guided upgrade?** Point your AI coding agent at
 [`agentic-upgrade.md`](https://github.com/vadimzharov/agenthive/blob/main/agentic-upgrade.md). It finds your install, reads
@@ -503,7 +503,7 @@ ConfigMaps those versions read, so they would see no instances at all.
 
 ## Backing up
 
-See the [Storage reference](storage.md) for a scoped inventory of AgentHive's
+See the [Storage reference](admin/storage.md) for a scoped inventory of AgentHive's
 Kubernetes objects and PVC-backed data. It is not a tested restore procedure;
 include the control-plane resources and persistent storage relevant to your
 installation in your established backup plan.
@@ -524,7 +524,7 @@ PV outcome depends on its reclaim policy. Both CRDs
 **kept** (`helm.sh/resource-policy: keep`). Uninstall does not run instance
 teardown: records, instance namespaces, releases, workloads and dynamically
 managed objects can remain, without the controller managing them. Review the
-[Storage reference](storage.md) for the inventory and lifecycle limits before
+[Storage reference](admin/storage.md) for the inventory and lifecycle limits before
 uninstalling. Remove the CRDs only after handling any remaining records:
 
 ```sh
