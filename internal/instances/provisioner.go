@@ -171,6 +171,9 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		return nil, err
 	}
 	req.SSHCredentialID, req.EnvCredentialIDs, req.DockerConfigCredentialIDs = sshID, envIDs, registryIDs
+	if err := p.validateCustomEnvCredentialCollisions(ctx, req.Env, envIDs, req.EnvCredentialNames); err != nil {
+		return nil, err
+	}
 	storageDefaults, err := p.agentSettings.GetStorageDefaults(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("resolving default storage sizes: %w", err)
@@ -818,6 +821,9 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 		return checkCreateWarnings{}, err
 	}
 	req.SSHCredentialID, req.EnvCredentialIDs, req.DockerConfigCredentialIDs = sshID, envIDs, registryIDs
+	if err := p.validateCustomEnvCredentialCollisions(ctx, req.Env, envIDs, req.EnvCredentialNames); err != nil {
+		return checkCreateWarnings{}, err
+	}
 	if err := p.authorizeCredentialAttachments(ctx, nil, sshID, envIDs, registryIDs); err != nil {
 		return checkCreateWarnings{}, err
 	}
@@ -1372,6 +1378,9 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	// the merged spec so an Update that detaches a missing item passes
 	// (issue #101). Only checked here; the controller copies their
 	// content when it applies the change.
+	if err := p.validateCustomEnvCredentialCollisions(ctx, spec.Env, spec.EnvCredentialIDs, spec.EnvCredentialNames); err != nil {
+		return nil, err
+	}
 	if err := p.validateReferences(ctx, firstNonEmpty(spec.SSHCredentialID, spec.SSHCredentialName), credentialRefs(spec.EnvCredentialIDs, spec.EnvCredentialNames), credentialRefs(spec.DockerConfigCredentialIDs, spec.DockerConfigCredentialNames), spec.CustomSkills); err != nil {
 		return nil, err
 	}
@@ -2212,6 +2221,38 @@ func firstNonEmptyOrRandom(requested string) (string, error) {
 // fields with a meaningful override are set -- everything else falls back
 // to charts/agenthive-instance/values.yaml's own defaults, which Helm merges
 // underneath whatever's returned here.
+func (p *Provisioner) validateCustomEnvCredentialCollisions(ctx context.Context, vars []EnvVar, ids, names []string) error {
+	reader, ok := p.creds.(CredentialMetadataReader)
+	if !ok {
+		return nil
+	}
+	refs := credentialRefs(ids, names)
+	for i, ref := range refs {
+		var meta CredentialMetadata
+		var found bool
+		var err error
+		if i < len(ids) && ids[i] != "" {
+			meta, found, err = reader.CredentialByID(ctx, ids[i])
+		} else {
+			meta, found, err = reader.CredentialByName(ctx, ref)
+		}
+		if err != nil {
+			return err
+		}
+		if !found {
+			continue
+		}
+		for _, key := range meta.EnvKeys {
+			for _, v := range vars {
+				if key == v.Name {
+					return fmt.Errorf("custom environment variable %q conflicts with attached env credential %q", key, meta.Name)
+				}
+			}
+		}
+	}
+	return nil
+}
+
 func escapedEnvValues(in []EnvVar) []map[string]string {
 	out := make([]map[string]string, len(in))
 	for i, e := range in {

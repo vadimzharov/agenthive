@@ -89,6 +89,7 @@ type CredentialMetadata struct {
 	Owner     string
 	Shared    bool
 	UpdatedAt time.Time
+	EnvKeys   []string `json:"-"`
 }
 
 func validID(id string) bool {
@@ -706,7 +707,7 @@ func (m *Manager) lookup(ctx context.Context, id string) (*corev1.ConfigMap, Cre
 }
 
 func metadata(cred Credential) CredentialMetadata {
-	return CredentialMetadata{ID: cred.ID, Name: cred.Name, Kind: string(cred.Kind), Owner: cred.Owner, Shared: cred.Shared, UpdatedAt: cred.UpdatedAt}
+	return CredentialMetadata{ID: cred.ID, Name: cred.Name, Kind: string(cred.Kind), Owner: cred.Owner, Shared: cred.Shared, UpdatedAt: cred.UpdatedAt, EnvKeys: append([]string(nil), cred.EnvKeys...)}
 }
 
 func (m *Manager) CredentialByID(ctx context.Context, id string) (CredentialMetadata, bool, error) {
