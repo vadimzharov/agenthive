@@ -22,3 +22,17 @@ func TestSanitizeUploadName(t *testing.T) {
 		})
 	}
 }
+
+func TestUploadsDirectory(t *testing.T) {
+	cases := map[AgentType]string{
+		AgentClaude:   "/home/claude/.cache/agenthive-uploads",
+		AgentCodex:    "/home/codex/.cache/agenthive-uploads",
+		AgentOpenCode: "/home/opencode/.local/share/opencode/agenthive-uploads",
+		"unknown":     "",
+	}
+	for agent, want := range cases {
+		if got := uploadsDirectory(agent); got != want {
+			t.Errorf("uploadsDirectory(%q) = %q, want %q", agent, got, want)
+		}
+	}
+}

@@ -25,15 +25,22 @@ func (p *Provisioner) UploadFile(ctx context.Context, target ShellTarget, fileNa
 	if err != nil {
 		return "", err
 	}
+	uploadsDir := uploadsDirectory(target.AgentType)
+	if uploadsDir == "" {
+		return "", ErrUploadsUnavailable
+	}
 	script := `set -eu
-test -d /uploads || { echo 'UPLOADS_DIR_MISSING' >&2; exit 42; }
-tmp="/uploads/.$1.partial"
+dir="${AGENTHIVE_UPLOADS_DIR:-}"
+[ -n "$dir" ] || { echo 'UPLOADS_DIR_MISSING' >&2; exit 42; }
+[ "$dir" = "$3" ] || { echo 'UPLOADS_DIR_MISSING' >&2; exit 42; }
+mkdir -p "$dir"
+tmp="$dir/.$1.partial"
 trap 'rm -f "$tmp"' EXIT
 cat > "$tmp"
 actual=$(wc -c < "$tmp")
 if [ "$actual" -ne "$2" ]; then rm -f "$tmp"; exit 43; fi
-mv "$tmp" "/uploads/$1"`
-	if err := p.execNonInteractive(ctx, target, []string{"/bin/sh", "-c", script, "sh", name, fmt.Sprint(size)}, r, io.Discard); err != nil {
+mv "$tmp" "$dir/$1"`
+	if err := p.execNonInteractive(ctx, target, []string{"/bin/sh", "-c", script, "sh", name, fmt.Sprint(size), uploadsDir}, r, io.Discard); err != nil {
 		if strings.Contains(err.Error(), "UPLOADS_DIR_MISSING") {
 			return "", ErrUploadsUnavailable
 		}
@@ -46,7 +53,20 @@ mv "$tmp" "/uploads/$1"`
 		}
 		return "", err
 	}
-	return "/uploads/" + name, nil
+	return uploadsDir + "/" + name, nil
+}
+
+func uploadsDirectory(agentType AgentType) string {
+	switch agentType {
+	case AgentClaude:
+		return "/home/claude/.cache/agenthive-uploads"
+	case AgentCodex:
+		return "/home/codex/.cache/agenthive-uploads"
+	case AgentOpenCode:
+		return "/home/opencode/.local/share/opencode/agenthive-uploads"
+	default:
+		return ""
+	}
 }
 
 var uploadInvalid = regexp.MustCompile(`[^A-Za-z0-9._-]+`)

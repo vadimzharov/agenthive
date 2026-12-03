@@ -325,7 +325,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
       {(activeTab === "shell" || activeTab === "terminal") && uploadState && (
         <div className={cn("flex shrink-0 items-center gap-3 border-b border-border px-6 py-2 text-xs", uploadState.status === "error" ? "bg-red-500/10 text-red-300" : "bg-emerald-500/10 text-emerald-300")}>
           <span className="min-w-0 flex-1 truncate">
-            {uploadState.status === "uploading" ? `Uploading ${uploadState.file || "files"} (${uploadState.done + 1}/${uploadState.count})… ${Math.round(uploadState.fraction * 100)}%` : uploadState.status === "done" ? `Uploaded ${uploadState.count} file${uploadState.count === 1 ? "" : "s"} to /uploads` : uploadState.error}
+            {uploadState.status === "uploading" ? `Uploading ${uploadState.file || "files"} (${uploadState.done + 1}/${uploadState.count})… ${Math.round(uploadState.fraction * 100)}%` : uploadState.status === "done" ? `Uploaded ${uploadState.count} file${uploadState.count === 1 ? "" : "s"} to the agent's Data volume` : uploadState.error}
           </span>
           {uploadState.status === "done" && uploadState.paths?.length > 0 && <button type="button" className="underline" onClick={() => navigator.clipboard?.writeText(uploadState.paths.join(" "))}>Copy paths</button>}
           {uploadState.status === "uploading" && <button type="button" className="underline" onClick={() => uploadAbortRef.current?.abort()}>Cancel</button>}
