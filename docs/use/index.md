@@ -2,8 +2,7 @@
 
 This section is for people who create and work with agents in the
 AgentHive web UI. It starts with what to set up before your first agent,
-then points to the guides for creating an agent and working with it, and
-ends with a short map of the UI.
+then points to the guides for creating an agent and working with it.
 
 ## Before you create an agent
 
@@ -105,50 +104,18 @@ Choose the mode first:
 
 ## Find your way around
 
-The sidebar lists every page, plus each running agent under **Agents** for
-one-click access to its terminal. Just above the version label,
-**Documentation** and **API reference** open this site and the API
-reference in a new tab. The login page also has a Documentation link for
-users who are not signed in.
-
-The bottom of the sidebar shows the running AgentHive version, the same
-value as `GET /api/version`: a release tag such as `v1.2.0`, which links to
-its GitHub release notes, or `sha-<shortsha>` for a dev build. On desktop,
-**Collapse sidebar** beside the AgentHive title gives the page more room,
-and **Expand sidebar** brings it back. The choice is saved in this browser
-and doesn't change the mobile navigation drawer.
+- **The sidebar** lists every page, and each of your running agents under
+  **Agents**, so one click takes you to an agent's terminal. On a desktop
+  you can collapse it for more room.
+- **Every page and every agent tab has its own address**, so you can
+  bookmark an agent's terminal or reload any page and land in the same
+  place, and the browser's Back button works as you'd expect.
+- **Documentation**, near the bottom of the sidebar, opens this site.
+  Below it is the AgentHive version you're running.
 
 Admins also see the **Harness** and **Settings** pages; see
 [The Harness page](../admin/harness-page.md) and
 [Settings](../admin/settings.md).
-
-### Page URLs {#path-urls}
-
-Every page and agent tab has its own URL, so the browser's Back and Forward
-buttons work, and you can bookmark or share a link to any of them.
-
-| Page / tab | URL pattern |
-|---|---|
-| Agents list | `/agents` |
-| Agent page (default tab) | `/agents/<id>` |
-| Agent terminal | `/agents/<id>/terminal` |
-| Agent shell (Bash) | `/agents/<id>/shell` |
-| Agent browser | `/agents/<id>/browser` |
-| Agent status | `/agents/<id>/status` |
-| Agent output (task) | `/agents/<id>/output` |
-| Settings | `/settings` |
-| Harness | `/harness` |
-| Credentials | `/credentials` |
-| Repositories | `/repositories` |
-| Saved configs | `/saved-configs` |
-| Saved config files | `/saved-configs/<id>/files` |
-| API keys (local and proxy auth modes) | `/api-keys` |
-
-`/` opens `/agents`, and so does any unknown path. An unknown agent ID also
-opens `/agents`, with "Agent not found". An unknown tab opens the agent's
-default tab: Terminal for persistent agents, Output for tasks. A task that
-finishes while you're on its TTY, Bash or Browser tab switches to Output;
-its Status tab stays available.
 
 The screenshots in these pages come from a demo install with throwaway data
 (`example.com` hostnames, fake credentials).

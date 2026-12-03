@@ -39,7 +39,7 @@ REDIRECTS = {
 SPLIT_REDIRECTS = {
     "ui-guide/": {
         "": "use/",
-        "path-urls": "use/#path-urls",
+        "path-urls": "use/#find-your-way-around",
         "multi-user": "admin/users-and-access/#multi-user",
         "logging-in-local-mode": "admin/users-and-access/#logging-in-local-mode",
         "proxy-mode-sidebar": "admin/users-and-access/#proxy-mode-sidebar",
