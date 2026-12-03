@@ -19,12 +19,15 @@
     clearInterval(checkTerm);
     var term = window.term;
 
-    // OSC 8 hyperlink handler: ttyd's bundled WebLinksAddon uses
-    // confirm() + window.open() for OSC 8, but confirm() is blocked
-    // in the sandbox.  Set a direct linkHandler to bypass confirm().
-    term.options.linkHandler = function(ev, url) {
-      ev.preventDefault();
-      window.parent.postMessage({ type: "ah-open-url", url: url }, "*");
+    // OSC 8 hyperlink handler: xterm.js's default for OSC 8 uses
+    // confirm() + window.open(), and confirm() is blocked in the sandbox.
+    // linkHandler must be an ILinkHandler object ({ activate }), not a
+    // bare function: a function is silently ignored (issue #557).
+    term.options.linkHandler = {
+      activate: function(ev, url) {
+        ev.preventDefault();
+        window.parent.postMessage({ type: "ah-open-url", url: url }, "*");
+      }
     };
 
     var pointerDown = false;

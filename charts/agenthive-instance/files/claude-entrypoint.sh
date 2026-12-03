@@ -191,7 +191,9 @@ fi
 # them (issues #60, #83). `mouse on` is what makes the wheel scroll here:
 # this agent prints to the normal screen and never asks for the mouse.
 if [ -n "${TTYD_CREDENTIAL:-}" ]; then
-    exec ttyd --writable -t rendererType=dom -t macOptionClickForcesSelection=true -c "$TTYD_CREDENTIAL" tmux start-server \; set -g history-limit 20000 \; set -g mouse on \; set -g set-clipboard on \; new-session -A -s agent claude --add-dir "${AGENTHIVE_UPLOADS_DIR}"
+    # Issue #557: advertise OSC 8 hyperlink support so tmux passes links through to ttyd.
+    exec ttyd --writable -t rendererType=dom -t macOptionClickForcesSelection=true -c "$TTYD_CREDENTIAL" tmux start-server \; set -as terminal-features ',xterm*:hyperlinks' \; set -g history-limit 20000 \; set -g mouse on \; set -g set-clipboard on \; new-session -A -s agent claude --add-dir "${AGENTHIVE_UPLOADS_DIR}"
 else
-    exec ttyd --writable -t rendererType=dom -t macOptionClickForcesSelection=true tmux start-server \; set -g history-limit 20000 \; set -g mouse on \; set -g set-clipboard on \; new-session -A -s agent claude --add-dir "${AGENTHIVE_UPLOADS_DIR}"
+    # Issue #557: advertise OSC 8 hyperlink support so tmux passes links through to ttyd.
+    exec ttyd --writable -t rendererType=dom -t macOptionClickForcesSelection=true tmux start-server \; set -as terminal-features ',xterm*:hyperlinks' \; set -g history-limit 20000 \; set -g mouse on \; set -g set-clipboard on \; new-session -A -s agent claude --add-dir "${AGENTHIVE_UPLOADS_DIR}"
 fi
