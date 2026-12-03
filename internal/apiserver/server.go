@@ -334,6 +334,8 @@ func (s *Server) routes() {
 	s.route("PUT /api/agent-defaults", admin, s.handleSetAgentDefaults)
 	s.route("GET /api/agent-resource-defaults", user, s.handleGetAgentResourceDefaults)
 	s.route("PUT /api/agent-resource-defaults", admin, s.handleSetAgentResourceDefaults)
+	s.route("GET /api/storage-defaults", user, s.handleGetStorageDefaults)
+	s.route("PUT /api/storage-defaults", admin, s.handleSetStorageDefaults)
 
 	// Read-only, no Settings-panel counterpart (unlike storage-class
 	// below): RuntimeClassName is a per-instance, opt-in choice the

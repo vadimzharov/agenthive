@@ -244,6 +244,8 @@ export const api = {
     }),
 
   getStorageClassSettings: () => request("/api/settings/storage-class"),
+  getStorageDefaults: () => request("/api/storage-defaults"),
+  setStorageDefaults: (settings) => request("/api/storage-defaults", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(settings) }),
   setStorageClassSettings: (storageClassName) =>
     request("/api/settings/storage-class", {
       method: "PUT",

@@ -43,6 +43,47 @@ const settingsUpdatedAnnotation = "agenthive.io/settings-updated"
 // i.e. don't set storageClassName on the PVC at all.
 const storageClassNameKey = "global.storageClassName"
 
+const (
+	storageConfigSizeKey    = "global.storageConfigSize"
+	storageDataSizeKey      = "global.storageDataSize"
+	storageWorkspaceSizeKey = "global.storageWorkspaceSize"
+)
+
+// StorageDefaults are the effective fleet defaults for newly created PVCs.
+type StorageDefaults struct {
+	StorageConfigSize    string `json:"storageConfigSize"`
+	StorageDataSize      string `json:"storageDataSize"`
+	StorageWorkspaceSize string `json:"storageWorkspaceSize"`
+}
+
+var defaultStorageDefaults = StorageDefaults{"10Gi", "40Gi", "40Gi"}
+
+func (s *AgentSettingsStore) GetStorageDefaults(ctx context.Context) (StorageDefaults, error) {
+	data, err := s.rawOverrides(ctx)
+	if err != nil {
+		return StorageDefaults{}, err
+	}
+	out := defaultStorageDefaults
+	if data[storageConfigSizeKey] != "" {
+		out.StorageConfigSize = data[storageConfigSizeKey]
+	}
+	if data[storageDataSizeKey] != "" {
+		out.StorageDataSize = data[storageDataSizeKey]
+	}
+	if data[storageWorkspaceSizeKey] != "" {
+		out.StorageWorkspaceSize = data[storageWorkspaceSizeKey]
+	}
+	return out, nil
+}
+
+func (s *AgentSettingsStore) SetStorageDefaults(ctx context.Context, value StorageDefaults) error {
+	return s.updateConfigMapData(ctx, func(data map[string]string) {
+		data[storageConfigSizeKey] = value.StorageConfigSize
+		data[storageDataSizeKey] = value.StorageDataSize
+		data[storageWorkspaceSizeKey] = value.StorageWorkspaceSize
+	})
+}
+
 // AgentImageDefault is one agent type's EFFECTIVE default image -- an
 // admin override if one's been saved, otherwise agentProfiles' own
 // hardcoded fallback. This is what both the create-instance form (to

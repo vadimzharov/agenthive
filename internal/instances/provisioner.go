@@ -106,6 +106,14 @@ func (p *Provisioner) SetSavedConfigStore(s *SavedConfigStore) {
 	p.savedConfigs = s
 }
 
+func resolveCreateStorageSizes(req CreateRequest, defaults StorageDefaults, cfg ProvisionerConfig) StorageDefaults {
+	return StorageDefaults{
+		StorageConfigSize:    firstNonEmpty(req.StorageConfigSize, defaults.StorageConfigSize, cfg.DefaultStorageConfigSize),
+		StorageDataSize:      firstNonEmpty(req.StorageDataSize, defaults.StorageDataSize, cfg.DefaultStorageDataSize),
+		StorageWorkspaceSize: firstNonEmpty(req.StorageWorkspaceSize, defaults.StorageWorkspaceSize, cfg.DefaultStorageWorkspaceSize),
+	}
+}
+
 // SetAgentSettings sets the agent settings store on an existing Provisioner.
 func (p *Provisioner) SetAgentSettings(s *AgentSettingsStore) {
 	p.agentSettings = s
@@ -160,6 +168,11 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		return nil, err
 	}
 	req.SSHCredentialID, req.EnvCredentialIDs, req.DockerConfigCredentialIDs = sshID, envIDs, registryIDs
+	storageDefaults, err := p.agentSettings.GetStorageDefaults(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("resolving default storage sizes: %w", err)
+	}
+	storageSizes := resolveCreateStorageSizes(req, storageDefaults, p.cfg)
 	if err := p.authorizeCredentialAttachments(ctx, nil, sshID, envIDs, registryIDs); err != nil {
 		return nil, err
 	}
@@ -350,9 +363,9 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		ToolsImageTag:               firstNonEmpty(req.ToolsImageTag, defaultToolsTag),
 		ToolsDeliveryMode:           toolsDeliveryMode,
 		ToolboxDisabled:             toolboxDisabled,
-		StorageConfigSize:           firstNonEmpty(req.StorageConfigSize, p.cfg.DefaultStorageConfigSize),
-		StorageDataSize:             firstNonEmpty(req.StorageDataSize, p.cfg.DefaultStorageDataSize),
-		StorageWorkspaceSize:        firstNonEmpty(req.StorageWorkspaceSize, p.cfg.DefaultStorageWorkspaceSize),
+		StorageConfigSize:           storageSizes.StorageConfigSize,
+		StorageDataSize:             storageSizes.StorageDataSize,
+		StorageWorkspaceSize:        storageSizes.StorageWorkspaceSize,
 		StorageClassName:            storageClassName,
 		VolumeRetentionPolicy:       normalizeRetention(req.VolumeRetentionPolicy),
 		OpencodeConfigJSON:          req.OpencodeConfigJSON,
@@ -949,6 +962,9 @@ func (p *Provisioner) CheckUpdateAvailable(ctx context.Context, id string, req U
 	if err := validateQuantities(updateQuantityFields(req, existing)); err != nil {
 		return checkCreateWarnings{}, err
 	}
+	if err := validateStorageSizeUpdate(req, existing); err != nil {
+		return checkCreateWarnings{}, err
+	}
 	if err := p.validateUpdateGating(ctx, req, existing); err != nil {
 		return checkCreateWarnings{}, err
 	}
@@ -1067,6 +1083,9 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 		}
 	}
 	if err := validateQuantities(updateQuantityFields(req, existing)); err != nil {
+		return nil, err
+	}
+	if err := validateStorageSizeUpdate(req, existing); err != nil {
 		return nil, err
 	}
 

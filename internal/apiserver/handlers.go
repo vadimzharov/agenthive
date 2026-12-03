@@ -1527,6 +1527,32 @@ func (s *Server) handleSetStorageClassSettings(w http.ResponseWriter, r *http.Re
 	s.handleGetStorageClassSettings(w, r)
 }
 
+func (s *Server) handleGetStorageDefaults(w http.ResponseWriter, r *http.Request) {
+	defaults, err := s.agentSettings.GetStorageDefaults(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, defaults)
+}
+
+func (s *Server) handleSetStorageDefaults(w http.ResponseWriter, r *http.Request) {
+	var req instances.StorageDefaults
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := instances.ValidateStorageDefaults(req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := s.agentSettings.SetStorageDefaults(r.Context(), req); err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	s.handleGetStorageDefaults(w, r)
+}
+
 // handleListRuntimeClasses lists the cluster's actual RuntimeClasses (see
 // AgentSettingsStore.ListRuntimeClasses) for the create/edit-instance
 // form's dropdown -- so an admin picks from what's really configured

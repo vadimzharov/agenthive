@@ -4129,6 +4129,53 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
+  /api/storage-defaults:
+    get:
+      operationId: getStorageDefaults
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: true
+      summary: Get effective default PVC sizes
+      description: Returns fleet defaults for newly created instance PVCs. Existing instances retain their recorded sizes.
+      tags: [Settings]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "200":
+          description: Effective config, data, and workspace PVC sizes.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/StorageDefaults"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+    put:
+      operationId: setStorageDefaults
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Set default PVC sizes
+      description: Saves positive Kubernetes quantity defaults for new instances. Existing instances are unchanged.
+      tags: [Settings]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/StorageDefaults"}
+      responses:
+        "200":
+          description: Updated defaults.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/StorageDefaults"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "415": {$ref: "#/components/responses/UnsupportedMediaType"}
+        "500": {$ref: "#/components/responses/InternalError"}
+
   /api/settings/storage-class:
     get:
       operationId: getStorageClassSettings
@@ -7891,6 +7938,23 @@ components:
       required:
         - name
         - isDefault
+
+    StorageDefaults:
+      type: object
+      required: [storageConfigSize, storageDataSize, storageWorkspaceSize]
+      properties:
+        storageConfigSize:
+          type: string
+          description: Default config PVC size, as a positive Kubernetes quantity.
+          example: 10Gi
+        storageDataSize:
+          type: string
+          description: Default data PVC size, as a positive Kubernetes quantity.
+          example: 40Gi
+        storageWorkspaceSize:
+          type: string
+          description: Default workspace PVC size, as a positive Kubernetes quantity.
+          example: 40Gi
 
     StorageClassSettings:
       type: object

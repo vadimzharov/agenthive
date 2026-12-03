@@ -8,6 +8,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
 )
@@ -100,7 +101,43 @@ func (p *Provisioner) applyNamespace(ctx context.Context, spec StoredSpec, mustC
 // (ProvisionerConfig), not currently exposed per-instance in the UI --
 // deliberately simple for v1; a natural next step is letting an admin
 // override these per instance the same way image/storage are overridden.
-func (p *Provisioner) ensureQuota(ctx context.Context, namespace string) error {
+func (p *Provisioner) ensureQuota(ctx context.Context, spec StoredSpec) error {
+	namespace := spec.Namespace
+	minimum := resource.MustParse("100Gi")
+	storage := minimum.DeepCopy()
+	if p.cfg.QuotaStorageRequests != "" {
+		configuredFloor := quantity(p.cfg.QuotaStorageRequests)
+		if configuredFloor.Cmp(storage) > 0 {
+			storage = configuredFloor
+		}
+	}
+	if storage.Cmp(minimum) < 0 {
+		storage = minimum
+	}
+	requested := resource.MustParse("0")
+	addPVCSize := func(value string) {
+		if value != "" {
+			requested.Add(quantity(value))
+		}
+	}
+	if spec.Mode == "task" {
+		addPVCSize(spec.StorageWorkspaceSize)
+	} else {
+		addPVCSize(spec.StorageConfigSize)
+		addPVCSize(spec.StorageDataSize)
+		addPVCSize(spec.StorageWorkspaceSize)
+	}
+	if spec.RestoredConfigFrom != "" || spec.RestoredConfigFromID != "" {
+		// Restore replaces the StatefulSet config claim; the standalone PVC
+		// uses the configured config size and still counts once.
+		if spec.Mode == "task" {
+			addPVCSize(spec.StorageConfigSize)
+		}
+	}
+	requested.Add(resource.MustParse("20Gi"))
+	if requested.Cmp(storage) > 0 {
+		storage = requested
+	}
 	quota := &corev1.ResourceQuota{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      "opencode-instance-quota",
@@ -113,7 +150,7 @@ func (p *Provisioner) ensureQuota(ctx context.Context, namespace string) error {
 				corev1.ResourceRequestsCPU:            quantity(p.cfg.QuotaCPURequests),
 				corev1.ResourceRequestsMemory:         quantity(p.cfg.QuotaMemoryRequests),
 				corev1.ResourceLimitsMemory:           quantity(p.cfg.QuotaMemoryLimits),
-				corev1.ResourceRequestsStorage:        quantity(p.cfg.QuotaStorageRequests),
+				corev1.ResourceRequestsStorage:        storage,
 				corev1.ResourcePersistentVolumeClaims: quantity(p.cfg.QuotaMaxPVCs),
 			},
 		},

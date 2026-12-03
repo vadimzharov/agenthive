@@ -11,6 +11,43 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 )
 
+func TestValidateStorageSizeUpdate(t *testing.T) {
+	existing := &StoredSpec{StorageConfigSize: "10Gi", StorageDataSize: "40Gi", StorageWorkspaceSize: "40Gi"}
+	if err := validateStorageSizeUpdate(UpdateRequest{StorageConfigSize: "10Gi"}, existing); err != nil {
+		t.Fatalf("unchanged size rejected: %v", err)
+	}
+	if err := validateStorageSizeUpdate(UpdateRequest{StorageConfigSize: "10240Mi"}, existing); err != nil {
+		t.Fatalf("equivalent quantity rejected: %v", err)
+	}
+	if err := validateStorageSizeUpdate(UpdateRequest{}, existing); err != nil {
+		t.Fatalf("omitted sizes rejected: %v", err)
+	}
+	for _, req := range []UpdateRequest{{StorageConfigSize: "11Gi"}, {StorageDataSize: "41Gi"}, {StorageWorkspaceSize: "41Gi"}} {
+		if err := validateStorageSizeUpdate(req, existing); err == nil {
+			t.Errorf("changed size accepted: %#v", req)
+		}
+	}
+}
+
+func TestResolveCreateStorageSizes(t *testing.T) {
+	defaults := StorageDefaults{"10Gi", "40Gi", "40Gi"}
+	cfg := DefaultConfig()
+	got := resolveCreateStorageSizes(CreateRequest{}, defaults, cfg)
+	if got != defaults {
+		t.Fatalf("resolved defaults = %#v, want %#v", got, defaults)
+	}
+	got = resolveCreateStorageSizes(CreateRequest{StorageDataSize: "75Gi"}, defaults, cfg)
+	if got.StorageDataSize != "75Gi" || got.StorageConfigSize != "10Gi" {
+		t.Fatalf("explicit override resolution = %#v", got)
+	}
+	// Task instances use the same workspace default; config/data are not
+	// allocated unless config restore is requested.
+	task := resolveCreateStorageSizes(CreateRequest{Mode: "task"}, defaults, cfg)
+	if task.StorageWorkspaceSize != "40Gi" {
+		t.Fatalf("task workspace size = %q", task.StorageWorkspaceSize)
+	}
+}
+
 func TestValidateQuantitiesValid(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -260,9 +297,9 @@ func TestCheckUpdateAvailableValidatesMergedValue(t *testing.T) {
 	p := &Provisioner{k8s: k8s, store: store, agentSettings: settings, cfg: DefaultConfig()}
 	p.hostCache = newHostnameCache(p.buildHostIndex)
 
-	// Valid request — all quantities fine, existing data is valid
+	// An unchanged size remains valid when clients echo full specs.
 	req := UpdateRequest{
-		StorageDataSize: "10Gi",
+		StorageDataSize: "5Gi",
 	}
 	_, err := p.CheckUpdateAvailable(ctx, spec.ID, req)
 	if err != nil {
