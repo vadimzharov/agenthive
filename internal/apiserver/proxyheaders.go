@@ -158,7 +158,9 @@ func decompressGzipBody(resp *http.Response) ([]byte, bool, error) {
 }
 
 // injectIntoHTML injects the given script into the HTML body.
-// For ttyd: appends before </body>.
+// For ttyd: appends before </body>. The window.open shim must also be
+// injected before ttyd's first <script> so that ttyd's bundled WebLinksAddon
+// picks it up at initialisation time (it calls window.open on click).
 // For noVNC: inserts before the first <script type="module">.
 func injectIntoHTML(html []byte, script string, injectBeforeModule bool) []byte {
 	scriptStr := string(script)
@@ -177,7 +179,13 @@ func injectIntoHTML(html []byte, script string, injectBeforeModule bool) []byte 
 		// ttyd: inject before </body>
 		idx := strings.LastIndex(string(html), "</body>")
 		if idx >= 0 {
-			return append(append([]byte{}, html[:idx]...), append([]byte(scriptStr), html[idx:]...)...)
+			html = append(append([]byte{}, html[:idx]...), append([]byte(scriptStr), html[idx:]...)...)
+		}
+		// Also inject the window.open shim before ttyd's first <script>
+		// so the bundled WebLinksAddon sees it at init time.
+		scriptIdx := strings.Index(string(html), "<script")
+		if scriptIdx >= 0 {
+			html = append(append([]byte{}, html[:scriptIdx]...), append([]byte(scriptStr), html[scriptIdx:]...)...)
 		}
 	}
 	// Fallback: append at end

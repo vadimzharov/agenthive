@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { TTY_HINT, writeClipboard } from "../lib/terminalClipboard";
 import { createTTYUploadMessageHandler } from "../lib/ttyUpload";
 import { releaseEdge, sgrMouseRelease, terminalClipboardAction } from "../lib/terminalCopy";
+import { validateOpenUrl } from "../lib/openUrl";
 
 // Embeds an instance's own ttyd terminal directly in the dashboard,
 // reverse-proxied by AgentHive's backend (see internal/apiserver/
@@ -70,6 +71,10 @@ export function AgentTerminalPage({ instance, onUploadFiles }) {
       if (e.data && e.data.type === "ah-clipboard" && typeof e.data.text === "string") {
         if (terminalClipboardAction(e.data.text) === "history") setNotice("Selection is too large to copy; use Copy pane history");
         else void writeClipboard(window, e.data.text).then((ok) => { if (!ok) setNotice("Couldn't copy to the clipboard"); });
+      }
+      if (e.data && e.data.type === "ah-open-url" && typeof e.data.url === "string") {
+        var url = validateOpenUrl(e.data.url);
+        if (url) window.open(url, "_blank", "noopener,noreferrer");
       }
       void handleUploadMessage(e);
     };

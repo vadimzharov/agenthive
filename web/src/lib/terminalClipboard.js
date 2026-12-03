@@ -17,12 +17,13 @@
 // the iframe's window, whose document is the focused one -- Chrome
 // rejects navigator.clipboard.writeText from an unfocused document.
 
-export const COPY_HINT = "Copy: select text (auto-copied) or Ctrl+C with a selection · Paste: Ctrl+V / Ctrl+Shift+V · Upload: drop files or paste images";
+export const COPY_HINT = "Copy: select text (auto-copied) or Ctrl+C with a selection · Paste: Ctrl+V / Ctrl+Shift+V · Upload: drop files or paste images · Links: click to open";
 // Agent TTY tabs (ttyd + tmux with `mouse on`, issue #83): the wheel
 // scrolls tmux's history, and a plain drag is a tmux (or opencode TUI)
 // selection, copied on release via OSC 52. Shift/Option forces a raw
-// xterm.js selection instead.
-export const TTY_HINT = "Scroll: mouse wheel · Copy: drag (copied on release), or Shift+drag (Option+drag on Mac) for a raw selection · Paste: Ctrl+V / Ctrl+Shift+V · Upload: drop files or paste images";
+// xterm.js selection instead. Links: Shift+click opens in a new tab
+// (plain click goes to tmux with `mouse on`).
+export const TTY_HINT = "Scroll: mouse wheel · Copy: drag (copied on release), or Shift+drag (Option+drag on Mac) for a raw selection · Paste: Ctrl+V / Ctrl+Shift+V · Upload: drop files or paste images · Links: Shift+click to open";
 
 // Fallback for non-secure contexts (plain-HTTP AgentHive), where
 // navigator.clipboard is undefined: copy through a throwaway textarea.
