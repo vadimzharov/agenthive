@@ -5,42 +5,7 @@ import { Button } from "./ui/button";
 import { AlertTriangle } from "lucide-react";
 import { api } from "../lib/api";
 import { describeUpdate } from "../lib/utils";
-
-// lineDiff produces a unified diff of two text blocks, returning an array
-// of { type: "add"|"remove"|"keep", line: string } entries.
-function lineDiff(oldText, newText) {
-  const oldLines = (oldText || "").split("\n");
-  const newLines = (newText || "").split("\n");
-  // Simple LCS-based diff for small inputs.
-  const m = oldLines.length;
-  const n = newLines.length;
-  const dp = Array.from({ length: m + 1 }, () => Array(n + 1).fill(0));
-  for (let i = 1; i <= m; i++) {
-    for (let j = 1; j <= n; j++) {
-      if (oldLines[i - 1] === newLines[j - 1]) {
-        dp[i][j] = dp[i - 1][j - 1] + 1;
-      } else {
-        dp[i][j] = Math.max(dp[i - 1][j], dp[i][j - 1]);
-      }
-    }
-  }
-  const result = [];
-  let i = m, j = n;
-  while (i > 0 || j > 0) {
-    if (i > 0 && j > 0 && oldLines[i - 1] === newLines[j - 1]) {
-      result.push({ type: "keep", line: oldLines[i - 1] });
-      i--; j--;
-    } else if (j > 0 && (i === 0 || dp[i][j - 1] >= dp[i - 1][j])) {
-      result.push({ type: "add", line: newLines[j - 1] });
-      j--;
-    } else {
-      result.push({ type: "remove", line: oldLines[i - 1] });
-      i--;
-    }
-  }
-  result.reverse();
-  return result;
-}
+import { lineDiff } from "../lib/lineDiff";
 
 // Shared single-agent update confirmation dialog used by both AgentPage
 // and AgentsPage (InstanceTable). Contains the full warning text about
@@ -58,9 +23,9 @@ export function UpdateDialog({ open, onOpenChange, instance, onUpdated }) {
   // updateAvailable and no outdated skills, so there's nothing to confirm.
   const ua = instance?.updateAvailable;
   const outdated = instance?.skillsOutdated;
-  if (!instance || (!ua && !outdated?.length)) return null;
 
   // Fetch skill diffs when dialog opens and instance has outdated skills.
+  // Guard inside the effect to avoid fetching for agents with no outdated skills.
   useEffect(() => {
     if (!open || !outdated?.length) return;
     setSkillsLoading(true);
@@ -69,6 +34,8 @@ export function UpdateDialog({ open, onOpenChange, instance, onUpdated }) {
       .catch(() => setSkillDiffs([]))
       .finally(() => setSkillsLoading(false));
   }, [open, instance?.spec?.id]);
+
+  if (!instance || (!ua && !outdated?.length)) return null;
 
   const reset = () => {
     setPending(false);
@@ -123,10 +90,21 @@ export function UpdateDialog({ open, onOpenChange, instance, onUpdated }) {
               {skillsLoading ? (
                 <p className="text-xs text-muted-foreground">Loading diffs…</p>
               ) : (
-                skillDiffs.map((entry, idx) => (
-                  <div key={entry.name || idx} className="mb-2">
-                    <p className="text-xs font-medium text-muted-foreground">{entry.name}</p>
-                    <div className="overflow-auto rounded border border-border max-h-48">
+                skillDiffs.map((entry) => (
+                  <details
+                    key={entry.name}
+                    className="mb-2"
+                    open={outdated.length === 1}
+                  >
+                    <summary className="text-xs font-medium text-muted-foreground cursor-pointer hover:text-foreground">
+                      {entry.name}
+                    </summary>
+                    {entry.appliedContent === null && (
+                      <p className="text-xs text-amber-300 mt-1">
+                        Applied copy not found; showing the library version.
+                      </p>
+                    )}
+                    <div className="overflow-auto rounded border border-border max-h-48 mt-1">
                       <table className="w-full text-[11px] font-mono">
                         <tbody>
                           {lineDiff(entry.appliedContent, entry.libraryContent).map((d, li) => (
@@ -147,11 +125,13 @@ export function UpdateDialog({ open, onOpenChange, instance, onUpdated }) {
                         </tbody>
                       </table>
                     </div>
-                  </div>
+                  </details>
                 ))
               )}
               <p className="text-xs text-muted-foreground mt-1">
-                Skill updates are applied in-place — no restart needed.
+                {instance?.spec?.agentType === "codex"
+                  ? "Codex usually picks up the new version within a minute. If it doesn't, restart the agent."
+                  : "The running agent picks up the new version automatically, usually within a minute."}
               </p>
             </div>
           )}
