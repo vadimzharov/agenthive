@@ -91,7 +91,7 @@ spec:
       # write anywhere under ~/.local (pip, npm, uv, etc.) and other tool
       # directories without permission errors.
       initContainers:
-        {{- include "agenthive-instance.passwdInitContainer" (dict "ctx" . "withHome" true "withData" true "dataMountPath" "/mnt/data") | nindent 8 }}
+        {{- include "agenthive-instance.passwdInitContainer" (dict "ctx" . "withHome" true) | nindent 8 }}
         # Toolchain delivery (agent-runtime always, agent-tools when the
         # toolbox is on) -- see _helpers.tpl's toolchain helpers. SSH
         # staging init container is merged into the same list when
