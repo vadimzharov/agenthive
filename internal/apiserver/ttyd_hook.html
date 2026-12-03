@@ -1,9 +1,32 @@
 <script>
 (function() {
+  // --- window.open stand-in (issue #537) ---
+  // ttyd's bundled WebLinksAddon calls window.open() at click time and then
+  // sets .location.href on the result. The sandboxed iframe has no
+  // allow-popups, so the real window.open returns null and the click is
+  // dropped. This stand-in posts the URL to the parent instead, which
+  // validates it (http/https only) and opens it. It only has to be in place
+  // before the first click, so injecting the hook before </body> is enough.
+  window.open = function(url) {
+    if (url && typeof url === "string") {
+      window.parent.postMessage({ type: "ah-open-url", url: url }, "*");
+    }
+    return { opener: null, location: { set href(u) { window.parent.postMessage({ type: "ah-open-url", url: u }, "*"); } } };
+  };
+
   var checkTerm = setInterval(function() {
     if (!window.term) return;
     clearInterval(checkTerm);
     var term = window.term;
+
+    // OSC 8 hyperlink handler: ttyd's bundled WebLinksAddon uses
+    // confirm() + window.open() for OSC 8, but confirm() is blocked
+    // in the sandbox.  Set a direct linkHandler to bypass confirm().
+    term.options.linkHandler = function(ev, url) {
+      ev.preventDefault();
+      window.parent.postMessage({ type: "ah-open-url", url: url }, "*");
+    };
+
     var pointerDown = false;
     var lastPointer = { x: 0, y: 0 };
     var lastCell = { col: 1, row: 1 };

@@ -1,8 +1,10 @@
 import React, { useEffect, useRef } from "react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
+import { WebLinksAddon } from "@xterm/addon-web-links";
 import "@xterm/xterm/css/xterm.css";
 import { clipboardKeyHandler, copyOnSelect } from "../lib/terminalClipboard";
+import { validateOpenUrl } from "../lib/openUrl";
 
 // xterm.js bridged to one of the backend's exec WebSockets (internal/
 // apiserver/shell.go's serveExecWebSocket protocol: JSON "stdin"/"resize"
@@ -24,6 +26,12 @@ export function ExecTerminal({ wsPath, onStatus, onUploadFiles }) {
     const term = new Terminal({ cursorBlink: true, convertEol: true });
     const fitAddon = new FitAddon();
     term.loadAddon(fitAddon);
+    // @xterm/addon-web-links takes the click handler as its first
+    // argument (constructor(handler?, options?)), not as an option.
+    term.loadAddon(new WebLinksAddon((_ev, url) => {
+      const valid = validateOpenUrl(url);
+      if (valid) window.open(valid, "_blank", "noopener,noreferrer");
+    }));
     term.open(containerRef.current);
     fitAddon.fit();
     term.focus();
