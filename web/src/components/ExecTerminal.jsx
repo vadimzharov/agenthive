@@ -26,11 +26,11 @@ export function ExecTerminal({ wsPath, onStatus, onUploadFiles }) {
     const term = new Terminal({ cursorBlink: true, convertEol: true });
     const fitAddon = new FitAddon();
     term.loadAddon(fitAddon);
-    term.loadAddon(new WebLinksAddon({
-      handler: (_ev, url) => {
-        var valid = validateOpenUrl(url);
-        if (valid) window.open(valid, "_blank", "noopener,noreferrer");
-      },
+    // @xterm/addon-web-links takes the click handler as its first
+    // argument (constructor(handler?, options?)), not as an option.
+    term.loadAddon(new WebLinksAddon((_ev, url) => {
+      const valid = validateOpenUrl(url);
+      if (valid) window.open(valid, "_blank", "noopener,noreferrer");
     }));
     term.open(containerRef.current);
     fitAddon.fit();
