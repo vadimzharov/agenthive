@@ -1,62 +1,115 @@
 # AgentHive
 
-**Run coding agents on your own Kubernetes cluster, each in its own sandbox,
-from one web UI.**
+**Run Claude Code, Codex CLI and opencode on your own Kubernetes cluster —
+each agent in its own sandbox, all of them from one web UI.**
 
-AgentHive is a control plane for [opencode](https://opencode.ai), Claude Code
-and [Codex CLI](https://developers.openai.com/codex). Every agent you create
-gets its own namespace (`hive-<id>`, never named after the agent), its own
-Helm release, its own volumes and its own network policy. You manage all of them from an admin UI or a REST API, and
-open each agent's terminal, shell, IDE or browser right in the dashboard.
+Spin up as many coding agents as you need. Each one starts from a minimal
+base with no cluster access and no secrets, and gets only the tools,
+capabilities, repos and credentials you give it. Work with them from your
+browser: their terminal, an IDE, even a Chromium desktop the agent can drive. Or skip
+the chat entirely: hand an agent a task, let it run, and read the result.
 
 ![AgentHive agents table](docs/images/agents.png)
 
-## Features
+## Why AgentHive
 
-- **Three agents, one workflow.** opencode (with its web UI), Claude Code and
-  Codex CLI (in a ttyd terminal), all created and configured the same way.
-- **Isolation per instance.** A namespace each, with a ResourceQuota,
-  LimitRange, default-deny ingress NetworkPolicy and Pod Security
-  enforcement. Optional gVisor/Kata via RuntimeClass.
-- **Persistent agents or one-shot tasks.** Keep an agent running with its own
-  URL, or hand it an instruction, let it run to completion, and read the
-  output. Re-run a finished task with the same or updated instructions.
-- **Everything in the browser.** The agent's terminal, a shell, a
-  code-server IDE and a Chromium desktop the agent can drive, all embedded in
-  the dashboard. Headless browser option for agents that only need CDP.
-- **Shareable URLs.** Every page and agent tab has a unique path URL.
-  Deep links, bookmarks, and browser Back/Forward all work correctly.
-- **Capabilities you switch on per instance.** buildkitd and a private
-  registry for building images, an admin sandbox namespace for deploying to
-  a real cluster, Kubernetes-awareness, custom skills.
-- **Credentials library.** Store SSH deploy keys, API tokens and registry
-  logins once, attach them to any instance. Values are never shown again.
-- **LLM gateways.** Point agents at LiteLLM or any OpenAI/Anthropic-compatible
-  proxy, configured centrally.
-- **Saved configs.** Keep agent configuration and, for Claude Code and Codex,
-  login and session history to start new instances from. OpenCode saves
-  provider configuration files only.
-- **Repositories.** Clone SSH repositories into the workspace at creation.
-- **Multi-user support.** Three auth modes (`none`, `local`, `proxy`) with role-based access, instance ownership, credential/repository sharing, field gating for non-admins, and optional network isolation between users' agents.
-- **Says what's wrong.** A Degraded or failed agent shows the reason inline
-  (a crash loop, an image that can't be pulled, git's error for a clone),
-  and its Status tab shows the pod, containers, volumes, recent events and
-  a crashing container's last log lines. No `kubectl` needed.
-- **No database.** Each instance is an `AgentInstance` custom resource,
-  applied by a built-in controller that survives restarts mid-change and
-  shows each change's progress. `helm install` it and you're done.
+### An agent can do only what you allow
+
+A coding agent can do anything its environment lets it do, so AgentHive
+puts the security boundary in the environment, not the model. It doesn't
+hand every agent one big image with every tool in it. Each agent starts
+from a minimal base: the agent CLI in its unmodified vendor image, plus a
+small runtime that serves its terminal. The base has no git, no kubectl,
+no compilers, no access to the Kubernetes API and no secrets. On top of it,
+you choose what each agent gets:
+
+1. **Tools**: the toolbox decides which binaries the agent can run. It's on
+   by default with a general set (git, ssh, kubectl, helm, compilers,
+   package managers), because almost every agent needs tools. Turn it off
+   for an agent that should only chat and edit files. You can also build
+   your own toolbox image that contains exactly the tools you want to give
+   agents. It holds only tools, not an agent, so you don't rebuild any
+   agent image, and the same toolbox works with Claude Code, Codex and
+   opencode. Add it on the Harness page and pick it for each agent.
+2. **Capabilities**: safely give the agent more to work with, one piece at
+   a time. Some run inside the agent's pod, such as a Chromium browser
+   the agent can drive or a code-server IDE. Others run as separate
+   services next to the agent, each in its own namespace: a BuildKit
+   daemon to build container images, a private registry to push them to,
+   or a sandbox namespace where the agent has admin rights to deploy and
+   test what it built. A capability's namespace gets its own quota and a
+   default-deny NetworkPolicy, and only that agent can reach the service.
+   The sandbox is the only place the agent can touch the Kubernetes API.
+   Capabilities are opt-in for each agent and shown on its page, and
+   AgentHive rejects combinations that don't make sense.
+3. **Credentials and repositories**: attach only the SSH keys, tokens and
+   registry logins an agent needs. Credential values are write-only and
+   never shown again.
+
+![New agent dialog, capabilities step](docs/images/new-instance-capabilities.png)
+
+### Kubernetes guardrails, on by default
+
+Every agent gets the guardrails Kubernetes offers, without any setup:
+
+- **Its own namespace**, plus a separate namespace for each capability
+  that runs its own workloads. One agent can't touch another.
+- **Pod Security Admission at `restricted`**: non-root, no privilege
+  escalation, all Linux capabilities dropped, seccomp `RuntimeDefault`.
+- **No Kubernetes API access**: no service account token, unless a
+  capability needs cluster access, and then only to its own sandbox
+  namespace.
+- **A default-deny NetworkPolicy** for inbound traffic, with an optional
+  mode that also isolates different users' agents from each other.
+- **A ResourceQuota and LimitRange**, so one agent can't use up the
+  cluster.
+- **Optional gVisor or Kata** through a RuntimeClass, when you want a
+  stronger boundary than containers.
+
+Outbound traffic stays open so agents can reach their LLM and git hosts.
+Add an egress policy that fits your cluster, and use a CNI that enforces
+NetworkPolicies. The [security notes](docs/security.md) cover these points
+and the rest of the threat model.
+
+### Everything in the browser
+
+Open any agent's terminal, a shell in its pod, a code-server IDE, or a
+Chromium desktop the agent drives, embedded right in the dashboard. Every
+page and tab has its own URL, so you can bookmark and share them. No
+`kubectl`, no SSH, nothing to install on your laptop.
 
 | | |
 |---|---|
-| ![Embedded Claude Code terminal](docs/images/terminal.png) | ![New instance dialog](docs/images/new-instance.png) |
-| ![Hive view](docs/images/hive.png) | ![Harness page](docs/images/harness.png) |
+| ![Embedded Claude Code terminal](docs/images/terminal.png) | ![Hive view of all agents](docs/images/hive.png) |
 
-More in the [UI guide](docs/ui-guide.md) and [create/edit-agent guide](docs/create-edit-agent.md).
+### Interactive agents or one-shot tasks
+
+Keep an agent running and come back to it whenever you like, or give it
+instructions and walk away. Tasks run to completion, keep their output, and
+can be re-run with the same or updated instructions. Persistent agents
+can queue tasks too, alongside your interactive session.
+
+![Task output](docs/images/tasks-06a-finished-output.png)
+
+### Also
+
+- **LLM gateways**: point agents at LiteLLM or any OpenAI- or
+  Anthropic-compatible proxy, configured in one place.
+- **For teams**: local accounts or your SSO proxy, admin and user roles,
+  per-user agents, sharing of credentials and repositories, and optional
+  network isolation between users.
+- **Tells you what's wrong**: a failing agent shows why (a crash loop, an
+  image that won't pull, git's clone error), with pod events and logs in
+  its Status tab.
+- **Saved configs**: start new agents from a saved setup, including Claude
+  Code and Codex logins and session history.
+- **Simple to run**: one Helm chart, no database. Everything is also
+  available through a REST API.
 
 ## Quick start
 
 You need a Kubernetes cluster where you can create namespaces and
-ClusterRoles, and Helm 3. Release images are public on GHCR (`linux/amd64`).
+ClusterRoles, and Helm 3.
 
 ```sh
 helm install agenthive oci://ghcr.io/vadimzharov/charts/agenthive \
@@ -67,81 +120,59 @@ kubectl -n agenthive port-forward svc/agenthive 8080:80
 # open http://localhost:8080
 ```
 
-Then add a credential (for example an env bundle with `ANTHROPIC_API_KEY`) on
-the **Credentials** page and click **New instance**.
-
-To expose the UI with an Ingress or a Gateway API HTTPRoute, see
-[Installation](docs/installation.md). Or let your AI coding agent do it:
-point Claude Code or Codex at [`agentic-install.md`](agentic-install.md) and
-it will inspect your cluster, ask a few questions and install the chart.
-To upgrade later, point it at [`agentic-upgrade.md`](agentic-upgrade.md): it
-reads the release notes for every version you skip, updates your values file
-with you, upgrades, and checks the result.
+Add a credential on the **Credentials** page (for example an env bundle
+with `ANTHROPIC_API_KEY`), then click **New instance**.
 
 > [!WARNING]
-> **`auth.mode=none` gives everyone full admin access.** In the default
-> `auth.mode=none` mode, anyone who can reach the UI or API can create
-> agents, attach credentials and open shells in agent pods. Keep it
-> behind port-forward, a VPN or an authenticating proxy. For multi-user
-> setups use `auth.mode=local` (built-in password accounts) or
-> `auth.mode=proxy` (an authenticating proxy in front of AgentHive).
-> Read the [security notes](docs/security.md) before exposing it.
+> With `auth.mode=none`, anyone who can reach AgentHive is an admin. Keep it
+> behind port-forward or a VPN, or switch to `auth.mode=local` or
+> `auth.mode=proxy` before exposing it. See [Installation](docs/installation.md)
+> and [Security](docs/security.md).
+
+Prefer to let an agent do it? Point Claude Code or Codex at
+[`agentic-install.md`](agentic-install.md): it inspects your cluster, asks a
+few questions and installs the chart. [`agentic-upgrade.md`](agentic-upgrade.md)
+does the same for upgrades.
 
 ## How it works
 
+1. **You describe an agent**: which CLI, which repos, which credentials
+   and which capabilities.
+2. **AgentHive builds its sandbox**: a fresh namespace with guardrails, a
+   pod running the agent with the tools you chose, and only the secrets you
+   attached.
+3. **You work with it**: open its terminal, IDE or browser from the
+   dashboard, or give it a task and read the result.
+
 ```mermaid
 flowchart LR
-    admin([Admin]) -->|UI / REST API| ah
-    subgraph agenthive ["namespace: agenthive"]
-        ah["agenthive<br/>UI + API"]
-        state[("AgentInstance CRs + ConfigMaps + Secrets<br/>instances, settings, credentials")]
-        ah --- state
+    you([You]) -->|web UI or REST API| ah[AgentHive]
+    ah -->|builds and manages| sb1
+    ah -->|builds and manages| sb2
+    subgraph sb1 ["Sandbox: my-claude"]
+        direction TB
+        a1["Claude Code<br/>+ toolbox<br/>+ capabilities"]
+        g1["quota · network policy<br/>attached secrets · volumes"]
     end
-    ah -->|"client-go: namespace, quota,<br/>NetworkPolicy, Secrets"| ns1
-    ah -->|"Helm SDK: install<br/>charts/agenthive-instance"| ns1
-    ah --> ns2
-    subgraph ns1 ["namespace: hive-k7x2mq9dbr4z (my-claude)"]
-        a1["Claude Code pod<br/>+ optional sidecars"]
-    end
-    subgraph ns2 ["namespace: hive-p4wz8s2tcn6g (my-opencode)"]
-        a2["opencode pod<br/>+ optional sidecars"]
+    subgraph sb2 ["Sandbox: nightly-task"]
+        direction TB
+        a2["Codex CLI<br/>runs a task, keeps the output"]
+        g2["quota · network policy<br/>attached secrets · volumes"]
     end
 ```
 
-- **agenthive** is one Go binary that serves the React admin UI and the REST
-  API, and runs the AgentInstance controller. It is deployed with
-  `charts/agenthive`.
-- Creating or editing an instance saves it as an `AgentInstance` resource
-  (the API answers `202`, or waits with `?wait=true`). The controller creates
-  the namespace and its guardrails, copies the attached credentials into
-  Secrets, and installs `charts/agenthive-instance` (embedded in the binary)
-  as a Helm release, recording each step and the result in the resource's
-  status. `kubectl get agentinstances` lists them with their phase.
-- Agent pods run the vendor images (`ghcr.io/anomalyco/opencode`,
-  `node:22-alpine`). A small **agent-runtime** image supplies what every pod
-  needs at startup (tini, tmux, ttyd, the agent CLIs). The **toolbox** on
-  top (git, kubectl, helm, ...) is optional per instance, and can be your
-  own image. Without it the agent can chat and edit files, nothing more.
-- AgentHive's own state is `AgentInstance` resources, ConfigMaps and Secrets
-  in its namespace, plus one PVC for saved configs.
-
-Details: [Architecture](docs/architecture.md).
+Under the hood, AgentHive is a single Go binary. Each agent is a Kubernetes
+custom resource that a built-in controller turns into a namespace and a
+Helm release. Details: [Architecture](docs/architecture.md).
 
 ## Documentation
 
-Public documentation: [AgentHive docs](https://vadimzharov.github.io/agenthive/).
-
-
-| | |
-|---|---|
-| [Installation](docs/installation.md) | Helm install, Ingress or HTTPRoute, upgrade, uninstall |
-| [Agent lifecycle](docs/agent-lifecycle.md) | How per-agent releases are changed, updated and restarted |
-| [UI guide](docs/ui-guide.md) | Tour of the admin UI |
-| [API reference](docs/api/) | Every REST endpoint, with examples |
-| [Security notes](docs/security.md) | Read before exposing AgentHive |
-| [Architecture](docs/architecture.md) | Design decisions and how each feature works |
-| [Development](docs/development.md) | Run from source, repo layout |
-| [Known gaps](docs/roadmap.md) | Limitations and next steps |
+**[AgentHive docs](https://vadimzharov.github.io/agenthive/)**: start with
+[installation](docs/installation.md), then
+[create your first agent](docs/create-edit-agent.md) and take the
+[UI tour](docs/ui-guide.md). Before exposing AgentHive to others, read the
+[security notes](docs/security.md). Scripting it? See the
+[REST API](docs/api/).
 
 What's new in each version, with upgrade notes:
 [GitHub Releases](https://github.com/vadimzharov/agenthive/releases).
