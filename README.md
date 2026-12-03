@@ -20,12 +20,17 @@ puts the security boundary in the environment, not the model. It doesn't
 hand every agent one big image with every tool in it. Each agent starts
 from a minimal base: the agent CLI in its unmodified vendor image, plus a
 small runtime that serves its terminal. The base has no git, no kubectl,
-no compilers, no access to the Kubernetes API and no secrets. You choose
-what to add, separately for each agent:
+no compilers, no access to the Kubernetes API and no secrets. On top of it,
+you choose what each agent gets:
 
-1. **Tools**: the toolbox adds the binaries the agent can run, such as git,
-   ssh, kubectl, helm and compilers, or you can use your own tools image.
-   It's one switch: turn it off and the agent can only chat and edit files.
+1. **Tools**: the toolbox decides which binaries the agent can run. It's on
+   by default with a general set (git, ssh, kubectl, helm, compilers,
+   package managers), because almost every agent needs tools. Turn it off
+   for an agent that should only chat and edit files. You can also build
+   your own toolbox image that contains exactly the tools you want to give
+   agents. It holds only tools, not an agent, so you don't rebuild any
+   agent image, and the same toolbox works with Claude Code, Codex and
+   opencode. Add it on the Harness page and pick it for each agent.
 2. **Capabilities**: build and push images, admin rights in a separate
    sandbox namespace to deploy into, a browser the agent can drive, custom
    skills. Each one is opt-in, scoped to that agent, and shown on its page.
