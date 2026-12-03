@@ -232,9 +232,6 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	if err := validateQuantities(createQuantityFields(req)); err != nil {
 		return nil, err
 	}
-	if err := validateMemoryRequestLimit(req.ResourceRequestsMemory, req.ResourceLimitsMemory); err != nil {
-		return nil, err
-	}
 	if mode == "task" {
 		if req.TaskInstructions == "" {
 			return nil, fmt.Errorf("taskInstructions is required when mode is \"task\"")
@@ -306,6 +303,9 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	defaultResourceRequestsCPU, defaultResourceRequestsMemory, defaultResourceLimitsMemory, err := p.agentSettings.GetResourceDefaults(ctx, agentType)
 	if err != nil {
 		return nil, fmt.Errorf("resolving default resources for agentType %q: %w", agentType, err)
+	}
+	if err := validateMemoryRequestLimit(req.ResourceRequestsMemory, firstNonEmpty(req.ResourceLimitsMemory, defaultResourceLimitsMemory)); err != nil {
+		return nil, err
 	}
 	domain, err := p.agentSettings.GetDomain(ctx)
 	if err != nil {
@@ -851,7 +851,15 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 	if err := validateQuantities(createQuantityFields(req)); err != nil {
 		return checkCreateWarnings{}, err
 	}
-	if err := validateMemoryRequestLimit(req.ResourceRequestsMemory, req.ResourceLimitsMemory); err != nil {
+	agentType, err := resolveAgentType(req.AgentType)
+	if err != nil {
+		return checkCreateWarnings{}, err
+	}
+	_, _, defaultLimit, err := p.agentSettings.GetResourceDefaults(ctx, agentType)
+	if err != nil {
+		return checkCreateWarnings{}, fmt.Errorf("resolving default resources for agentType %q: %w", agentType, err)
+	}
+	if err := validateMemoryRequestLimit(req.ResourceRequestsMemory, firstNonEmpty(req.ResourceLimitsMemory, defaultLimit)); err != nil {
 		return checkCreateWarnings{}, err
 	}
 	toolsRepository, toolsTag, err := p.agentSettings.GetToolsImage(ctx)
@@ -932,6 +940,20 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 	return warnings, nil
 }
 
+func (p *Provisioner) effectiveDefaultMemoryLimit(ctx context.Context, agentType AgentType) (string, error) {
+	if p.agentSettings != nil {
+		_, _, limit, err := p.agentSettings.GetResourceDefaults(ctx, agentType)
+		if err != nil {
+			return "", fmt.Errorf("resolving default resources for agentType %q: %w", agentType, err)
+		}
+		return limit, nil
+	}
+	if p.cfg.DefaultResourceLimitsMemory != "" {
+		return p.cfg.DefaultResourceLimitsMemory, nil
+	}
+	return defaultAgentLimitsMemory, nil
+}
+
 func applyUpdateHosts(spec *StoredSpec, req UpdateRequest) {
 	if req.IngressHost != nil {
 		spec.IngressHost = *req.IngressHost
@@ -971,7 +993,11 @@ func (p *Provisioner) CheckUpdateAvailable(ctx context.Context, id string, req U
 	if err := validateStorageSizeUpdate(req, existing); err != nil {
 		return checkCreateWarnings{}, err
 	}
-	if err := validateMemoryRequestLimit(firstNonEmpty(req.ResourceRequestsMemory, existing.ResourceRequestsMemory), firstNonEmpty(req.ResourceLimitsMemory, existing.ResourceLimitsMemory)); err != nil {
+	defaultLimit, err := p.effectiveDefaultMemoryLimit(ctx, existing.AgentType)
+	if err != nil {
+		return checkCreateWarnings{}, err
+	}
+	if err := validateMemoryRequestLimit(firstNonEmpty(req.ResourceRequestsMemory, existing.ResourceRequestsMemory), firstNonEmpty(firstNonEmpty(req.ResourceLimitsMemory, existing.ResourceLimitsMemory), defaultLimit)); err != nil {
 		return checkCreateWarnings{}, err
 	}
 	if err := p.validateUpdateGating(ctx, req, existing); err != nil {
@@ -1097,7 +1123,11 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	if err := validateStorageSizeUpdate(req, existing); err != nil {
 		return nil, err
 	}
-	if err := validateMemoryRequestLimit(firstNonEmpty(req.ResourceRequestsMemory, existing.ResourceRequestsMemory), firstNonEmpty(req.ResourceLimitsMemory, existing.ResourceLimitsMemory)); err != nil {
+	defaultLimit, err := p.effectiveDefaultMemoryLimit(ctx, existing.AgentType)
+	if err != nil {
+		return nil, err
+	}
+	if err := validateMemoryRequestLimit(firstNonEmpty(req.ResourceRequestsMemory, existing.ResourceRequestsMemory), firstNonEmpty(firstNonEmpty(req.ResourceLimitsMemory, existing.ResourceLimitsMemory), defaultLimit)); err != nil {
 		return nil, err
 	}
 

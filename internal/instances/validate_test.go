@@ -84,6 +84,9 @@ func TestValidateMemoryRequestLimit(t *testing.T) {
 		wantErr        bool
 	}{
 		{"512Mi", "1Gi", false}, {"1Gi", "1Gi", false}, {"2Gi", "1Gi", true}, {"", "1Gi", false}, {"2Gi", "", false},
+		// The caller substitutes the agent type's effective default limit
+		// when the request leaves resourceLimitsMemory empty.
+		{"4Gi", defaultAgentLimitsMemory, true}, {"1Gi", defaultAgentLimitsMemory, false},
 	} {
 		err := validateMemoryRequestLimit(tt.request, tt.limit)
 		if (err != nil) != tt.wantErr {
