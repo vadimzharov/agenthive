@@ -65,6 +65,27 @@ func updateQuantityFields(req UpdateRequest, existing *StoredSpec) map[string]st
 	}
 }
 
+func validateStorageSizeUpdate(req UpdateRequest, existing *StoredSpec) error {
+	for _, field := range []struct{ name, value, current string }{
+		{"storageConfigSize", req.StorageConfigSize, existing.StorageConfigSize},
+		{"storageDataSize", req.StorageDataSize, existing.StorageDataSize},
+		{"storageWorkspaceSize", req.StorageWorkspaceSize, existing.StorageWorkspaceSize},
+	} {
+		if field.value != "" && field.value != field.current {
+			return fmt.Errorf("%s cannot be changed on an existing instance; volumes cannot be resized yet (#548)", field.name)
+		}
+	}
+	return nil
+}
+
+func ValidateStorageDefaults(value StorageDefaults) error {
+	return validateQuantities(map[string]string{
+		"storageConfigSize":    value.StorageConfigSize,
+		"storageDataSize":      value.StorageDataSize,
+		"storageWorkspaceSize": value.StorageWorkspaceSize,
+	}, "storageConfigSize", "storageDataSize", "storageWorkspaceSize")
+}
+
 // validateQuantities checks fields in name order, so the error for a
 // request with several bad values is always the same one.
 func validateQuantities(fields map[string]string, requiredFields ...string) error {

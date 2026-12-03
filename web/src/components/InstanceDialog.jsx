@@ -240,6 +240,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const [skillsLoaded, setSkillsLoaded] = useState(false);
   const [llmEndpoints, setLlmEndpoints] = useState([]);
   const [runtimeClasses, setRuntimeClasses] = useState([]);
+  const [storageDefaults, setStorageDefaults] = useState({ storageConfigSize: "10Gi", storageDataSize: "40Gi", storageWorkspaceSize: "40Gi" });
   const [harnessToolImages, setHarnessToolImages] = useState([]);
   // Saved Claude/Codex configs (see SavedConfigsPage.jsx / issue #3) --
   // only ever offered on Create (restoreConfigFrom has no Update
@@ -403,6 +404,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       })
       .catch((err) => setError(`Failed to load saved credentials: ${err.message}`));
     api.listRuntimeClasses().then(setRuntimeClasses).catch(() => setRuntimeClasses([]));
+    api.getStorageDefaults().then(setStorageDefaults).catch(() => {});
     api.listSavedConfigs().then(setSavedConfigs).catch(() => setSavedConfigs([]));
     api.listRepositories().then((r) => setSavedRepos(r || [])).catch(() => setSavedRepos([]));
     api
@@ -1164,7 +1166,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         {
                           label: "Advanced",
                           value: [
-                            `${form.storageConfigSize || "1Gi"} / ${form.storageDataSize || "5Gi"} / ${form.storageWorkspaceSize || "20Gi"}`,
+                            `${form.storageConfigSize || storageDefaults.storageConfigSize} / ${form.storageDataSize || storageDefaults.storageDataSize} / ${form.storageWorkspaceSize || storageDefaults.storageWorkspaceSize}`,
                             (form.volumeRetentionPolicy || "delete") === "retain" ? "keep volumes on remove" : "delete on remove",
                             form.runtimeClassName !== NONE ? `runtime ${form.runtimeClassName}` : "cluster runtime",
                           ].filter(Boolean).join(", "),
@@ -1524,25 +1526,29 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">Storage</p>
                     <Field label={<span className="flex items-center gap-1">Config PVC size <HintButton tip="storage" /></span>}>
                       <Input
-                        placeholder="1Gi"
+                        placeholder={storageDefaults.storageConfigSize}
                         value={form.storageConfigSize}
+                        readOnly={!!editingName}
                         onChange={(e) => setForm((f) => ({ ...f, storageConfigSize: e.target.value }))}
                       />
                     </Field>
                     <Field label="Data PVC size">
                       <Input
-                        placeholder="5Gi"
+                        placeholder={storageDefaults.storageDataSize}
                         value={form.storageDataSize}
+                        readOnly={!!editingName}
                         onChange={(e) => setForm((f) => ({ ...f, storageDataSize: e.target.value }))}
                       />
                     </Field>
                     <Field label="Workspace PVC size">
                       <Input
-                        placeholder="20Gi"
+                        placeholder={storageDefaults.storageWorkspaceSize}
                         value={form.storageWorkspaceSize}
+                        readOnly={!!editingName}
                         onChange={(e) => setForm((f) => ({ ...f, storageWorkspaceSize: e.target.value }))}
                       />
                     </Field>
+                    {editingName && <p className="text-xs text-muted-foreground">Volumes can't be resized from AgentHive yet (#548).</p>}
                     <Field
                       label={<span className="flex items-center gap-1">Volume retention <HintButton tip="retention" /></span>}
                       hint="Delete removes the namespace and PVCs but leaves PV reclaim policies unchanged, so backing storage may survive or be removed. Retain marks eligible bound config, data, workspace, and editor PVs Retain; BuildKit and registry PVs follow their own reclaim policies. Deletion may be irreversible."

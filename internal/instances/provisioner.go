@@ -160,6 +160,10 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		return nil, err
 	}
 	req.SSHCredentialID, req.EnvCredentialIDs, req.DockerConfigCredentialIDs = sshID, envIDs, registryIDs
+	storageDefaults, err := p.agentSettings.GetStorageDefaults(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("resolving default storage sizes: %w", err)
+	}
 	if err := p.authorizeCredentialAttachments(ctx, nil, sshID, envIDs, registryIDs); err != nil {
 		return nil, err
 	}
@@ -350,9 +354,9 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		ToolsImageTag:               firstNonEmpty(req.ToolsImageTag, defaultToolsTag),
 		ToolsDeliveryMode:           toolsDeliveryMode,
 		ToolboxDisabled:             toolboxDisabled,
-		StorageConfigSize:           firstNonEmpty(req.StorageConfigSize, p.cfg.DefaultStorageConfigSize),
-		StorageDataSize:             firstNonEmpty(req.StorageDataSize, p.cfg.DefaultStorageDataSize),
-		StorageWorkspaceSize:        firstNonEmpty(req.StorageWorkspaceSize, p.cfg.DefaultStorageWorkspaceSize),
+		StorageConfigSize:           firstNonEmpty(req.StorageConfigSize, storageDefaults.StorageConfigSize, p.cfg.DefaultStorageConfigSize),
+		StorageDataSize:             firstNonEmpty(req.StorageDataSize, storageDefaults.StorageDataSize, p.cfg.DefaultStorageDataSize),
+		StorageWorkspaceSize:        firstNonEmpty(req.StorageWorkspaceSize, storageDefaults.StorageWorkspaceSize, p.cfg.DefaultStorageWorkspaceSize),
 		StorageClassName:            storageClassName,
 		VolumeRetentionPolicy:       normalizeRetention(req.VolumeRetentionPolicy),
 		OpencodeConfigJSON:          req.OpencodeConfigJSON,
@@ -949,6 +953,9 @@ func (p *Provisioner) CheckUpdateAvailable(ctx context.Context, id string, req U
 	if err := validateQuantities(updateQuantityFields(req, existing)); err != nil {
 		return checkCreateWarnings{}, err
 	}
+	if err := validateStorageSizeUpdate(req, existing); err != nil {
+		return checkCreateWarnings{}, err
+	}
 	if err := p.validateUpdateGating(ctx, req, existing); err != nil {
 		return checkCreateWarnings{}, err
 	}
@@ -1067,6 +1074,9 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 		}
 	}
 	if err := validateQuantities(updateQuantityFields(req, existing)); err != nil {
+		return nil, err
+	}
+	if err := validateStorageSizeUpdate(req, existing); err != nil {
 		return nil, err
 	}
 

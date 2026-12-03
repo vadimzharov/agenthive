@@ -30,6 +30,7 @@ export function SettingsPage() {
         <DomainTile />
         <RoutingTile />
         <StorageClassTile />
+        <StorageDefaultsTile />
         <LLMEndpointsTile />
         <UserFieldGatingTile />
         <APIKeyExpiryTile />
@@ -169,6 +170,24 @@ function StorageClassTile() {
       )}
     </SettingsTile>
   );
+}
+
+function StorageDefaultsTile() {
+  const [settings, setSettings] = useState({ storageConfigSize: "10Gi", storageDataSize: "40Gi", storageWorkspaceSize: "40Gi" });
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  useEffect(() => { api.getStorageDefaults().then(setSettings).catch((err) => setError(err.message)).finally(() => setLoading(false)); }, []);
+  async function handleSave() {
+    setSaving(true); setError("");
+    try { setSettings(await api.setStorageDefaults(settings)); setSaved(true); }
+    catch (err) { setError(err.message); }
+    finally { setSaving(false); }
+  }
+  return <SettingsTile title="Default PVC sizes" description="Defaults for config, data, and workspace volumes on new instances. Existing instances keep their recorded sizes." footer={<><Button onClick={handleSave} disabled={saving || loading}>{saving ? "Saving…" : "Save"}</Button>{saved && !error && <span className="text-sm text-muted-foreground">Saved.</span>}{error && <span className="text-sm text-destructive">{error}</span>}</>}>
+    {loading ? <p className="text-sm text-muted-foreground py-4">Loading…</p> : <div className="grid max-w-lg grid-cols-3 gap-4">{[["storageConfigSize", "Config"], ["storageDataSize", "Data"], ["storageWorkspaceSize", "Workspace"]].map(([key, label]) => <Field key={key} label={`${label} (quantity)`}><Input value={settings[key]} onChange={(event) => { setSaved(false); setSettings((current) => ({ ...current, [key]: event.target.value })); }} /></Field>)}</div>}
+  </SettingsTile>;
 }
 
 // DomainTile is a pure form-convenience setting -- see

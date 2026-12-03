@@ -97,9 +97,9 @@ type GatewayParentRef struct {
 // deployment.
 func DefaultConfig() ProvisionerConfig {
 	return ProvisionerConfig{
-		DefaultStorageConfigSize:    "1Gi",
-		DefaultStorageDataSize:      "5Gi",
-		DefaultStorageWorkspaceSize: "20Gi",
+		DefaultStorageConfigSize:    "10Gi",
+		DefaultStorageDataSize:      "40Gi",
+		DefaultStorageWorkspaceSize: "40Gi",
 
 		DefaultResourceRequestsCPU:    "250m",
 		DefaultResourceRequestsMemory: "512Mi",
