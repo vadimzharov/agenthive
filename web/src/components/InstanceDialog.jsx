@@ -28,6 +28,7 @@ import { clonePaths } from "../lib/clonePaths.js";
 import { RepoPickerDialog } from "./instance-dialog/RepoPickerDialog";
 import { OpencodeJsonEditor, validateOpencodeJson, regeneratedOpencodeKeys } from "./OpencodeJsonEditor";
 import { cn, describeUpdate } from "../lib/utils";
+import { isKubernetesQuantity, compareKubernetesQuantities } from "../lib/kubernetesQuantity.js";
 
 const NONE = "__none__";
 const CONFIG_SAVEABLE_AGENT_TYPES = new Set(["opencode", "claude", "codex"]);
@@ -212,6 +213,9 @@ const EMPTY_FORM = {
   storageConfigSize: "",
   storageDataSize: "",
   storageWorkspaceSize: "",
+  resourceRequestsCpu: "",
+  resourceRequestsMemory: "",
+  resourceLimitsMemory: "",
   volumeRetentionPolicy: "",
   // [{ key, url, ref, savedId? }] -- see instance-dialog/RepositoriesStep.jsx (issue #22).
   repos: [],
@@ -294,6 +298,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   // warning in the dialog even when the instance hasn't been saved yet.
   const [buildkitIsolationSetting, setBuildkitIsolationSetting] = useState("");
   const [catalog, setCatalog] = useState([]);
+  const [resourceDefaults, setResourceDefaults] = useState([]);
   const [capabilities, setCapabilities] = useState({});
   const [capabilitiesBaseline, setCapabilitiesBaseline] = useState({});
   const waitAbort = useRef(null);
@@ -405,6 +410,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       .catch((err) => setError(`Failed to load saved credentials: ${err.message}`));
     api.listRuntimeClasses().then(setRuntimeClasses).catch(() => setRuntimeClasses([]));
     api.getStorageDefaults().then(setStorageDefaults).catch(() => {});
+    api.getAgentResourceDefaults().then(setResourceDefaults).catch(() => setResourceDefaults([]));
     api.listSavedConfigs().then(setSavedConfigs).catch(() => setSavedConfigs([]));
     api.listRepositories().then((r) => setSavedRepos(r || [])).catch(() => setSavedRepos([]));
     api
@@ -486,6 +492,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         storageConfigSize: s.storageConfigSize || "",
         storageDataSize: s.storageDataSize || "",
         storageWorkspaceSize: s.storageWorkspaceSize || "",
+        resourceRequestsCpu: s.resourceRequestsCpu || "",
+        resourceRequestsMemory: s.resourceRequestsMemory || "",
+        resourceLimitsMemory: s.resourceLimitsMemory || "",
         volumeRetentionPolicy: s.volumeRetentionPolicy || "",
         ingressHost: s.ingressHost || "",
         opencodeConfigJson: instance.opencodeConfigEffective || s.opencodeConfigJson || "",
@@ -640,6 +649,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       storageConfigSize: form.storageConfigSize,
       storageDataSize: form.storageDataSize,
       storageWorkspaceSize: form.storageWorkspaceSize,
+      resourceRequestsCpu: form.resourceRequestsCpu,
+      resourceRequestsMemory: form.resourceRequestsMemory,
+      resourceLimitsMemory: form.resourceLimitsMemory,
       volumeRetentionPolicy: form.volumeRetentionPolicy,
       serverPassword: form.serverPassword,
       opencodeConfigJson: form.opencodeConfigJson,
@@ -890,11 +902,19 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   ];
   // Advanced opens by itself when something in it needs fixing.
   const showAdvanced = advancedOpen || !!opencodeJsonError;
-  const advancedSummary = ["image", "storage", "runtime class", "agent UI access", showOpencodeOnly && "opencode.json"].filter(Boolean).join(" · ");
+  const resourceDefault = resourceDefaults.find((row) => row.agentType === form.agentType) || {};
+  const resourceErrors = [
+    ...[["CPU request", form.resourceRequestsCpu], ["Memory request", form.resourceRequestsMemory], ["Memory limit", form.resourceLimitsMemory]]
+      .filter(([, value]) => value && (!isKubernetesQuantity(value) || compareKubernetesQuantities(value, "0") <= 0))
+      .map(([label]) => `${label} must be a positive Kubernetes quantity`),
+    form.resourceRequestsMemory && form.resourceLimitsMemory && compareKubernetesQuantities(form.resourceRequestsMemory, form.resourceLimitsMemory) > 0
+      ? "Memory request must be less than or equal to memory limit" : "",
+  ].filter(Boolean);
+  const advancedSummary = ["image", "storage", `cpu ${form.resourceRequestsCpu || resourceDefault.requestsCpu || "default"}, mem ${form.resourceRequestsMemory || resourceDefault.requestsMemory || "default"}/${form.resourceLimitsMemory || resourceDefault.limitsMemory || "default"}`, "runtime class", "agent UI access", showOpencodeOnly && "opencode.json"].filter(Boolean).join(" · ");
   const sectionShown = (id) => STEPS[activeStep].sections.includes(id) && visibleSections.some((s) => s.id === id);
   const stepHasError = (index) => {
     const step = STEPS[index];
-     if (step.id === "agent") return !!opencodeJsonError || (form.mode === "task" && !form.taskInstructions.trim());
+    if (step.id === "agent") return !!opencodeJsonError || resourceErrors.length > 0 || (form.mode === "task" && !form.taskInstructions.trim());
      if (step.id === "creds") return missingRefs.some((ref) => ref.includes("Secrets"));
      if (step.id === "skills") return missingSkills.length > 0;
      if (step.id === "repos") return !toolboxOff && form.repos.some((repo) => !repo.url.trim());
@@ -907,7 +927,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const stepChanged = (index) => {
     if (!instance) return false;
     const spec = instance.spec;
-    if (index === 0) return form.runtimeClassName !== (spec.runtimeClassName || NONE) || form.imageRepository !== (spec.imageRepository || "") || form.imageTag !== (spec.imageTag || "") || form.toolsImageRepository !== (spec.toolsImageRepository || "") || form.toolsImageTag !== (spec.toolsImageTag || "") || form.storageConfigSize !== (spec.storageConfigSize || "") || form.storageDataSize !== (spec.storageDataSize || "") || form.storageWorkspaceSize !== (spec.storageWorkspaceSize || "") || form.volumeRetentionPolicy !== (spec.volumeRetentionPolicy || "") || form.llmBaseUrl !== (spec.llmBaseUrl || "") || form.llmModels !== (spec.llmModels || []).join("\n") || form.opencodeConfigJson !== (instance.opencodeConfigEffective || spec.opencodeConfigJson || "");
+    if (index === 0) return form.runtimeClassName !== (spec.runtimeClassName || NONE) || form.imageRepository !== (spec.imageRepository || "") || form.imageTag !== (spec.imageTag || "") || form.toolsImageRepository !== (spec.toolsImageRepository || "") || form.toolsImageTag !== (spec.toolsImageTag || "") || form.storageConfigSize !== (spec.storageConfigSize || "") || form.storageDataSize !== (spec.storageDataSize || "") || form.storageWorkspaceSize !== (spec.storageWorkspaceSize || "") || form.resourceRequestsCpu !== (spec.resourceRequestsCpu || "") || form.resourceRequestsMemory !== (spec.resourceRequestsMemory || "") || form.resourceLimitsMemory !== (spec.resourceLimitsMemory || "") || form.volumeRetentionPolicy !== (spec.volumeRetentionPolicy || "") || form.llmBaseUrl !== (spec.llmBaseUrl || "") || form.llmModels !== (spec.llmModels || []).join("\n") || form.opencodeConfigJson !== (instance.opencodeConfigEffective || spec.opencodeConfigJson || "");
     if (index === 1) return false;
     if (index === 2) return JSON.stringify(Object.keys(capabilities).sort()) !== JSON.stringify(Object.keys(capabilitiesBaseline).sort()) || JSON.stringify(updateCapabilitiesPayload(capabilitiesBaseline, capabilities, form.agentType)) !== JSON.stringify({});
     if (index === 3) return JSON.stringify([...form.customSkills].sort()) !== JSON.stringify([...(spec.customSkills || [])].sort());
@@ -1130,6 +1150,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         <b className="font-semibold">Update available: {describeUpdate(instance.updateAvailable) || instance.updateAvailable.reasons.join(", ")}.</b>{" "}
                         Saving also applies pending updates ({instance.updateAvailable.reasons.join(", ")}). The agent will show Restart pending afterwards.
                       </Callout>
+                    )}
+                    {editingName && (form.resourceRequestsCpu !== (instance.spec.resourceRequestsCpu || "") || form.resourceRequestsMemory !== (instance.spec.resourceRequestsMemory || "") || form.resourceLimitsMemory !== (instance.spec.resourceLimitsMemory || "")) && (
+                      <Callout tone="info">Saving CPU or memory changes marks the agent Restart pending. Restart the agent to apply the new resources.</Callout>
                     )}
                     <div className="divide-y divide-border rounded-[10px] border border-border">
                       {[
@@ -1549,6 +1572,18 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       />
                     </Field>
                     {editingName && <p className="text-xs text-muted-foreground">Volume sizes are set at creation and can't be changed from AgentHive.</p>}
+                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mt-5 mb-2">Resources</p>
+                    <p className="text-xs text-muted-foreground mb-2">Leave a field empty to use the current {form.agentType} default. Resource changes mark the agent Restart pending; restart the agent to apply them.</p>
+                    <Field label="CPU request">
+                      <Input placeholder={resourceDefault.requestsCpu || "Loading default…"} value={form.resourceRequestsCpu} onChange={(e) => setForm((f) => ({ ...f, resourceRequestsCpu: e.target.value }))} />
+                    </Field>
+                    <Field label="Memory request">
+                      <Input placeholder={resourceDefault.requestsMemory || "Loading default…"} value={form.resourceRequestsMemory} onChange={(e) => setForm((f) => ({ ...f, resourceRequestsMemory: e.target.value }))} />
+                    </Field>
+                    <Field label="Memory limit" hint="The namespace quota may limit the memory available to this agent. Check Harness → Namespace defaults if the pod cannot schedule.">
+                      <Input placeholder={resourceDefault.limitsMemory || "Loading default…"} value={form.resourceLimitsMemory} onChange={(e) => setForm((f) => ({ ...f, resourceLimitsMemory: e.target.value }))} />
+                    </Field>
+                    {resourceErrors.map((message) => <p key={message} className="text-xs text-destructive">{message}</p>)}
                     <Field
                       label={<span className="flex items-center gap-1">Volume retention <HintButton tip="retention" /></span>}
                       hint="Delete removes the namespace and PVCs but leaves PV reclaim policies unchanged, so backing storage may survive or be removed. Retain marks eligible bound config, data, workspace, and editor PVs Retain; BuildKit and registry PVs follow their own reclaim policies. Deletion may be irreversible."

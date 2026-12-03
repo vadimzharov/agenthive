@@ -78,6 +78,23 @@ func TestValidateQuantitiesValid(t *testing.T) {
 	}
 }
 
+func TestValidateMemoryRequestLimit(t *testing.T) {
+	for _, tt := range []struct {
+		request, limit string
+		wantErr        bool
+	}{
+		{"512Mi", "1Gi", false}, {"1Gi", "1Gi", false}, {"2Gi", "1Gi", true}, {"", "1Gi", false}, {"2Gi", "", false},
+		// The caller substitutes the agent type's effective default limit
+		// when the request leaves resourceLimitsMemory empty.
+		{"4Gi", defaultAgentLimitsMemory, true}, {"1Gi", defaultAgentLimitsMemory, false},
+	} {
+		err := validateMemoryRequestLimit(tt.request, tt.limit)
+		if (err != nil) != tt.wantErr {
+			t.Errorf("validateMemoryRequestLimit(%q,%q) = %v", tt.request, tt.limit, err)
+		}
+	}
+}
+
 func TestValidateQuantitiesInvalid(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -213,6 +230,23 @@ func TestCheckCreateAvailableAllowsEmptyQuantity(t *testing.T) {
 	}
 }
 
+func TestCheckCreateAvailableRejectsMemoryRequestAboveLimit(t *testing.T) {
+	ctx := context.Background()
+	k8s := fake.NewSimpleClientset()
+	store := NewStore(k8s, newFakeDynamic(), storeTestNS)
+	settings := NewAgentSettingsStore(k8s, storeTestNS)
+	settings.SetDefaultToolsImage("example.com/agent-tools", "v1")
+	settings.SetDefaultRuntimeImage("example.com/agent-runtime", "v1")
+	p := &Provisioner{k8s: k8s, store: store, agentSettings: settings, cfg: DefaultConfig()}
+	_, err := p.CheckCreateAvailable(ctx, CreateRequest{
+		Name: "test-memory-limit", AgentType: "opencode",
+		ResourceRequestsMemory: "2Gi", ResourceLimitsMemory: "1Gi",
+	})
+	if err == nil || !strings.Contains(err.Error(), "resourceRequestsMemory") {
+		t.Fatalf("CheckCreateAvailable error = %v, want memory request/limit validation", err)
+	}
+}
+
 func TestCheckUpdateAvailableRejectsInvalidQuantity(t *testing.T) {
 	ctx := context.Background()
 	k8s := fake.NewSimpleClientset()
@@ -304,6 +338,37 @@ func TestCheckUpdateAvailableValidatesMergedValue(t *testing.T) {
 	_, err := p.CheckUpdateAvailable(ctx, spec.ID, req)
 	if err != nil {
 		t.Fatalf("unexpected error for valid update: %v", err)
+	}
+}
+
+func TestCheckUpdateAvailableRejectsMemoryRequestAboveLimit(t *testing.T) {
+	ctx := context.Background()
+	k8s := fake.NewSimpleClientset()
+	store := NewStore(k8s, newFakeDynamic(), storeTestNS)
+	settings := NewAgentSettingsStore(k8s, storeTestNS)
+	spec := StoredSpec{
+		Name: "test-memory-limit", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp",
+		AgentType: AgentOpenCode, Mode: "persistent", Owner: "local:alice",
+		ResourceRequestsMemory: "512Mi", ResourceLimitsMemory: "1Gi",
+	}
+	if err := store.Reserve(ctx, spec, "req-1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.UpdateStatus(ctx, spec.ID, func(status *v1alpha1.AgentInstanceStatus) {
+		status.Provisioning = false
+		status.ObservedRequest = "req-1"
+		status.ObservedGeneration = 1
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := k8s.CoreV1().Namespaces().Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: spec.Namespace}}, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	p := &Provisioner{k8s: k8s, store: store, agentSettings: settings, cfg: DefaultConfig()}
+	p.hostCache = newHostnameCache(p.buildHostIndex)
+	_, err := p.CheckUpdateAvailable(ctx, spec.ID, UpdateRequest{ResourceRequestsMemory: "2Gi"})
+	if err == nil || !strings.Contains(err.Error(), "resourceRequestsMemory") {
+		t.Fatalf("CheckUpdateAvailable error = %v, want memory request/limit validation", err)
 	}
 }
 
