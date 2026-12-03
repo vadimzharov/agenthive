@@ -237,7 +237,7 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (*Credential, e
 	secret := &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: m.namespace, Labels: labels},
 		Type:       secretType,
-		StringData: secretData,
+		Data:       stringBytes(secretData),
 	}
 	if _, err := m.k8s.CoreV1().Secrets(m.namespace).Create(ctx, secret, metav1.CreateOptions{}); err != nil {
 		_ = m.releaseClaim(ctx, cred)
@@ -383,18 +383,13 @@ func (m *Manager) Update(ctx context.Context, id string, req UpdateRequest) (*Cr
 			data = map[string][]byte{cred.FileName: decoded}
 			cred.Size = len(decoded)
 		} else {
-			if cred.FileName == "" {
-				return nil, fmt.Errorf("fileName is required")
-			}
-			if cred.EnvVar != "" {
-				if !envKeyPattern.MatchString(cred.EnvVar) || IsReservedEnvName(cred.EnvVar) {
-					return nil, fmt.Errorf("invalid or reserved envVar %q", cred.EnvVar)
-				}
-			}
 			var content []byte
 			for _, v := range oldData {
 				content = v
 				break
+			}
+			if _, err := ValidateFileCredential(cred.FileName, cred.EnvVar, base64.StdEncoding.EncodeToString(content)); err != nil {
+				return nil, err
 			}
 			data = map[string][]byte{cred.FileName: content}
 			cred.Size = len(content)
@@ -434,6 +429,14 @@ func credentialLabels(cred Credential) map[string]string {
 		ownerLabel:        ownerKey(cred.Owner),
 		sharedLabel:       fmt.Sprint(cred.Shared),
 	}
+}
+
+func stringBytes(values map[string]string) map[string][]byte {
+	out := make(map[string][]byte, len(values))
+	for k, v := range values {
+		out[k] = []byte(v)
+	}
+	return out
 }
 
 func (m *Manager) claim(ctx context.Context, cred Credential) error {

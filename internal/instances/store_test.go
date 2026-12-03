@@ -62,7 +62,7 @@ func fullSpec() StoredSpec {
 		CloneIntoSubdir: true, RestoredConfigFrom: "saved-1", RestoredConfigFromID: "bcdfghjklmnp",
 		ResourceRequestsCPU: "100m", ResourceRequestsMemory: "256Mi", ResourceLimitsMemory: "1Gi",
 		Env:               []EnvVar{{Name: "USER_FLAG", Value: "enabled"}},
-		SSHCredentialName: "ssh", SSHCredentialID: "qrstvwxz2456", EnvCredentialNames: []string{"env1"}, EnvCredentialIDs: []string{"bcdfghjklmnp"}, DockerConfigCredentialNames: []string{"dc1"}, DockerConfigCredentialIDs: []string{"qrstvwxz2456"},
+		SSHCredentialName: "ssh", SSHCredentialID: "qrstvwxz2456", EnvCredentialNames: []string{"env1"}, EnvCredentialIDs: []string{"bcdfghjklmnp"}, FileCredentialNames: []string{"file1"}, FileCredentialIDs: []string{"fghjklmnp123"}, DockerConfigCredentialNames: []string{"dc1"}, DockerConfigCredentialIDs: []string{"qrstvwxz2456"},
 		CustomSkills: []string{"s1"}, AppliedCustomSkills: map[string]string{"s1": "hash"},
 		CreatedAt: created, UpdatedAt: updated,
 		Mode: "task", TaskInstructions: "do it", TaskRun: 1, TaskStatus: "Succeeded", TaskStartedAt: &done, TaskCompletedAt: &done,

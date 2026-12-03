@@ -56,6 +56,7 @@ type Credential struct {
 	FileName       string    `json:"fileName,omitempty"`
 	Size           int       `json:"size,omitempty"`
 	EnvVar         string    `json:"envVar,omitempty"`
+	SyncFailures   []string  `json:"syncFailures,omitempty"`
 	CreatedAt      time.Time `json:"createdAt"`
 	// UpdatedBy is the actor who last created/modified this credential (issue #223).
 	UpdatedBy string `json:"updatedBy,omitempty"`

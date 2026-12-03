@@ -236,6 +236,14 @@ func attachedCredentialIDs(spec *instances.StoredSpec) map[string]bool {
 // her personal key, or alice after an admin unshared a credential she
 // attached (plan v2 section 4). They must still exist.
 func resolveCredentialRequestNames(w http.ResponseWriter, r *http.Request, manager *credentials.Manager, attached map[string]bool, sshID *string, sshName *string, envIDs *[]string, envNames *[]string, registryIDs *[]string, registryNames *[]string, fileIDs *[]string, fileNames *[]string) error {
+	if fileIDs == nil {
+		empty := []string{}
+		fileIDs = &empty
+	}
+	if fileNames == nil {
+		empty := []string{}
+		fileNames = &empty
+	}
 	if *sshID == "" && *sshName == "" && len(*envIDs) == 0 && len(*envNames) == 0 && len(*registryIDs) == 0 && len(*registryNames) == 0 && len(*fileIDs) == 0 && len(*fileNames) == 0 {
 		return nil
 	}
@@ -1020,8 +1028,8 @@ func (s *Server) handleUpdateCredential(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, err)
 	default:
 		if updated.Kind == credentials.KindFile {
-			failed := s.provisioner.SyncFileCredential(r.Context(), updated.ID)
-			writeJSON(w, http.StatusOK, map[string]any{"credential": updated, "syncFailures": failed})
+			updated.SyncFailures = s.provisioner.SyncFileCredential(r.Context(), updated.ID)
+			writeJSON(w, http.StatusOK, updated)
 		} else {
 			writeJSON(w, http.StatusOK, updated)
 		}

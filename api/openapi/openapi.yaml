@@ -7216,6 +7216,20 @@ components:
           description: >
             Only present for kind `registry` — the registry hostname
             this credential authenticates against.
+        fileName:
+          type: string
+          description: Only present for kind `file`; mounted file basename.
+        size:
+          type: integer
+          description: Decoded file size in bytes.
+        envVar:
+          type: string
+          description: Optional env var whose value is the mounted file path.
+        syncFailures:
+          type: array
+          items:
+            type: string
+          description: Instances where immediate file propagation failed.
         createdAt:
           type: string
           format: date-time
@@ -7267,6 +7281,10 @@ components:
           type: integer
         envVar:
           type: string
+        syncFailures:
+          type: array
+          items:
+            type: string
         createdAt:
           type: string
           format: date-time

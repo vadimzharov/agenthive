@@ -90,6 +90,36 @@ func TestApplyCredentialsDeletesDetachedSecrets(t *testing.T) {
 	}
 }
 
+func TestApplyCredentialsWritesEmptyFileSecretOnDetach(t *testing.T) {
+	ctx := context.Background()
+	ns := "hive-bcdfghjklmnp"
+	release := ns
+	client := fake.NewSimpleClientset()
+	p := &Provisioner{k8s: client, creds: &testCredentialReader{files: []credentials.FileMaterial{{ID: "f1", FileName: "kubeconfig.yaml", Content: []byte("secret")}}}}
+	spec := StoredSpec{Name: "agent", Namespace: ns, WorkloadName: release, FileCredentialIDs: []string{"f1"}}
+	if err := p.applyCredentials(ctx, spec); err != nil {
+		t.Fatal(err)
+	}
+	sec, err := client.CoreV1().Secrets(ns).Get(ctx, fileSecretName(release), metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(sec.Data["kubeconfig.yaml"]) != "secret" {
+		t.Fatalf("file Secret data not applied")
+	}
+	spec.FileCredentialIDs = nil
+	if err := p.applyCredentials(ctx, spec); err != nil {
+		t.Fatal(err)
+	}
+	sec, err = client.CoreV1().Secrets(ns).Get(ctx, fileSecretName(release), metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sec.Data) != 0 {
+		t.Fatalf("detached file Secret retains keys: %v", sec.Data)
+	}
+}
+
 // TestApplyCredentialsDockerConfigBuildNamespace verifies the docker-config
 // Secret is written to both the instance namespace and the build namespace
 // when buildkit is enabled, and only to the instance namespace when it's off.
@@ -190,6 +220,7 @@ func TestApplyCredentialsDockerConfigBuildNamespace(t *testing.T) {
 
 type testCredentialReader struct {
 	dockerConfig string
+	files        []credentials.FileMaterial
 }
 
 func (r *testCredentialReader) SSHMaterial(context.Context, string) (map[string]string, error) {
@@ -203,8 +234,14 @@ func (r *testCredentialReader) EnvMaterial(context.Context, []string) (map[strin
 func (r *testCredentialReader) MergedDockerConfigJSON(context.Context, []string) (string, error) {
 	return r.dockerConfig, nil
 }
-func (r *testCredentialReader) FileMaterials(context.Context, []string) ([]credentials.FileMaterial, error) {
-	return nil, nil
+func (r *testCredentialReader) FileMaterials(_ context.Context, ids []string) ([]credentials.FileMaterial, error) {
+	var out []credentials.FileMaterial
+	for _, f := range r.files {
+		if containsString(ids, f.ID) {
+			out = append(out, f)
+		}
+	}
+	return out, nil
 }
 
 func createTestCR(t *testing.T, p *Provisioner, spec StoredSpec, gen int64, requestID string) {
