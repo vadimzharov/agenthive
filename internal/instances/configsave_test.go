@@ -316,6 +316,15 @@ func TestBuildConfigSaveCommand(t *testing.T) {
 	}
 }
 
+func TestConfigSaveCommandNeverSerializesInstanceEnvironment(t *testing.T) {
+	spec := StoredSpec{AgentType: AgentClaude, Env: []EnvVar{{Name: "VISIBLE_VALUE", Value: "must-not-be-saved"}}}
+	command := buildConfigSaveCommand(agentProfiles[spec.AgentType], agentProfiles[spec.AgentType].ConfigSaveExcludes)
+	joined := strings.Join(command, " ")
+	if strings.Contains(joined, "VISIBLE_VALUE") || strings.Contains(joined, "must-not-be-saved") {
+		t.Fatalf("config save command includes instance environment: %q", joined)
+	}
+}
+
 func makePVC(ns, name, phase string, storageClass *string) *corev1.PersistentVolumeClaim {
 	return &corev1.PersistentVolumeClaim{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},

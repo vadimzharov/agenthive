@@ -60,6 +60,7 @@ func fullSpec() StoredSpec {
 		Repos:           []RepoSpec{{URL: "https://example.com/a.git", Ref: "main"}, {URL: "https://example.com/b.git"}},
 		CloneIntoSubdir: true, RestoredConfigFrom: "saved-1", RestoredConfigFromID: "bcdfghjklmnp",
 		ResourceRequestsCPU: "100m", ResourceRequestsMemory: "256Mi", ResourceLimitsMemory: "1Gi",
+		Env:               []EnvVar{{Name: "USER_FLAG", Value: "enabled"}},
 		SSHCredentialName: "ssh", SSHCredentialID: "qrstvwxz2456", EnvCredentialNames: []string{"env1"}, EnvCredentialIDs: []string{"bcdfghjklmnp"}, DockerConfigCredentialNames: []string{"dc1"}, DockerConfigCredentialIDs: []string{"qrstvwxz2456"},
 		CustomSkills: []string{"s1"}, AppliedCustomSkills: map[string]string{"s1": "hash"},
 		CreatedAt: created, UpdatedAt: updated,
@@ -106,7 +107,7 @@ func TestCRConversionRoundTrip(t *testing.T) {
 func TestMigrateCredentialReferencesIdempotentAndDangling(t *testing.T) {
 	ctx := context.Background()
 	store, _ := newCRTestStore()
-	first := StoredSpec{Name: "first", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", SSHCredentialName: "ssh-old", EnvCredentialNames: []string{"env-old", "missing"}, DockerConfigCredentialNames: []string{"registry-old"}}
+	first := StoredSpec{Name: "first", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", SSHCredentialName: "ssh-old", EnvCredentialNames: []string{"env-old", "missing"}, DockerConfigCredentialNames: []string{"registry-old"}, BuildkitEnabled: true}
 	if err := store.Reserve(ctx, first, "r1"); err != nil {
 		t.Fatal(err)
 	}
@@ -755,7 +756,7 @@ func TestStoreSaveKeepsControllerStatus(t *testing.T) {
 	if after.Annotations[requestAnnotation] != "r2" {
 		t.Fatalf("request annotation = %q, want r2", after.Annotations[requestAnnotation])
 	}
-	if !after.Spec.BrowserEnabled {
+	if !crToSpec(after).BrowserEnabled {
 		t.Fatal("spec change not saved")
 	}
 }

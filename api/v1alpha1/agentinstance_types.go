@@ -61,6 +61,12 @@ type AgentInstanceList struct {
 // +kubebuilder:validation:XValidation:rule="has(self.repos) == has(oldSelf.repos) && (!has(self.repos) || self.repos == oldSelf.repos)",message="repos is immutable"
 // +kubebuilder:validation:XValidation:rule="(has(self.cloneIntoSubdir) && self.cloneIntoSubdir) == (has(oldSelf.cloneIntoSubdir) && oldSelf.cloneIntoSubdir)",message="cloneIntoSubdir is immutable"
 // +kubebuilder:validation:XValidation:rule="self.namespace == 'hive-' + self.id",message="namespace must be hive-<id>"
+// EnvVarSpec stores an explicit custom environment variable.
+type EnvVarSpec struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
 type AgentInstanceSpec struct {
 	// ---- Identity (set at create, never changes except name) ----
 
@@ -247,6 +253,10 @@ type AgentInstanceSpec struct {
 	EnvCredentialNames []string `json:"envCredentialNames,omitempty"`
 	// +optional
 	EnvCredentialIDs []string `json:"envCredentialIds,omitempty"`
+	// Env is the ordered list of user supplied non-secret variables.
+	// +optional
+	// +listType=atomic
+	Env []EnvVarSpec `json:"env,omitempty"`
 	// +optional
 	DockerConfigCredentialNames []string `json:"dockerConfigCredentialNames,omitempty"`
 	// +optional

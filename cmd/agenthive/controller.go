@@ -19,6 +19,7 @@ import (
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/agenthivetls"
 	"github.com/vadimzharov/agenthive/internal/instances"
 )
 
@@ -30,6 +31,23 @@ func (r workspaceReaperRunnable) Start(ctx context.Context) error {
 }
 
 func (r workspaceReaperRunnable) NeedLeaderElection() bool { return true }
+
+type capabilityMigrationRunnable struct {
+	store        *instances.Store
+	buildVersion string
+}
+
+func (r capabilityMigrationRunnable) Start(ctx context.Context) error {
+	if err := r.store.MigrateCapabilitiesMap(ctx); err != nil {
+		return fmt.Errorf("leader capability migration sweep: %w", err)
+	}
+	if err := r.store.WriteCapabilityMigrationMarker(ctx, r.buildVersion); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (r capabilityMigrationRunnable) NeedLeaderElection() bool { return true }
 
 // instanceLabelled selects objects carrying the agenthive.io/instance-id
 // label.
@@ -80,3 +98,8 @@ func newControllerManager(restConfig *rest.Config, namespace string) (ctrl.Manag
 	}
 	return mgr, nil
 }
+
+type internalTLSRunnable struct{ controller agenthivetls.Controller }
+
+func (r internalTLSRunnable) Start(ctx context.Context) error { r.controller.Start(ctx); return nil }
+func (r internalTLSRunnable) NeedLeaderElection() bool        { return true }

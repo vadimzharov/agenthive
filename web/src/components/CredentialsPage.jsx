@@ -205,7 +205,7 @@ export function CredentialsPage({ user, authMode }) {
                   <Td>{c.kind}</Td>
                   <Td className="text-muted-foreground">
                     {c.kind === "env"
-                      ? (c.envKeys || []).join(", ")
+                      ? <>{(c.envKeys || []).join(", ")}{c.reservedKeys?.length > 0 && <p className="mt-1 text-xs text-amber-400">{c.reservedKeys.map((key) => <span className="block" key={key}><code>{key}</code> is set by AgentHive and is ignored or overrides the agent; remove it.</span>)}</p>}</>
                       : c.kind === "registry"
                       ? c.registryServer
                       : "deploy keypair"}

@@ -148,7 +148,7 @@ func TestNormalizeCapabilitiesNilMapNoFlat(t *testing.T) {
 	}
 }
 
-func TestSpecToCRCapabilitiesDualWrite(t *testing.T) {
+func TestSpecToCRCapabilitiesMapOnly(t *testing.T) {
 	spec := StoredSpec{
 		Name: "test", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp",
 		BrowserEnabled: true, BrowserHost: "browser.example.com",
@@ -158,9 +158,9 @@ func TestSpecToCRCapabilitiesDualWrite(t *testing.T) {
 	}
 	cr := specToCR(spec, "agenthive")
 
-	// Flat fields are written.
-	if !cr.Spec.BrowserEnabled || cr.Spec.BrowserHost != "browser.example.com" {
-		t.Errorf("flat fields: %+v", cr.Spec)
+	// The old typed fields remain available for reading, but writes omit them.
+	if cr.Spec.BrowserEnabled || cr.Spec.BrowserHost != "" || cr.Spec.BuildkitEnabled || cr.Spec.K8sSandboxEnabled {
+		t.Errorf("legacy capability fields were written: %+v", cr.Spec)
 	}
 
 	// Capabilities map is also written.
@@ -596,5 +596,13 @@ func TestOpencodeTerminalUnchanged(t *testing.T) {
 	_ = json.Unmarshal(capObj["tty"], &ttyObj)
 	if ttyObj["external"] != true || ttyObj["host"] != "tty.example.com" {
 		t.Errorf("terminal.tty = %v", ttyObj)
+	}
+}
+
+func TestCustomEnvCRRoundTrip(t *testing.T) {
+	in := StoredSpec{Name: "agent", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", Env: []EnvVar{{Name: "FOO", Value: "first"}, {Name: "BAR", Value: "second"}}}
+	got := crToSpec(specToCR(in, "agenthive"))
+	if !reflect.DeepEqual(got.Env, in.Env) {
+		t.Fatalf("env = %#v, want %#v", got.Env, in.Env)
 	}
 }

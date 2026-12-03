@@ -17,6 +17,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -36,6 +37,7 @@ import (
 // the library's Secret, not even transiently in a request this package
 // handles).
 type StoredSpec struct {
+	Env                []EnvVar     `json:"env,omitempty"`
 	TaskRecords        []TaskRecord `json:"-"`
 	DeletionProtection bool         `json:"deletionProtection"`
 	// Name is the instance's display and lookup name (the {name} in
@@ -491,6 +493,37 @@ type StoredSpec struct {
 	CapabilitiesStatus map[string]v1alpha1.InstanceCapabilityStatus `json:"-"`
 }
 
+// EnvVar is a visible, non-secret environment variable supplied by the user.
+type EnvVar struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+var envNamePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+func validateCustomEnv(vars []EnvVar) error {
+	if len(vars) > 10 {
+		return fmt.Errorf("at most 10 custom environment variables are allowed")
+	}
+	seen := map[string]bool{}
+	for _, v := range vars {
+		if !envNamePattern.MatchString(v.Name) {
+			return fmt.Errorf("invalid environment variable name %q", v.Name)
+		}
+		if seen[v.Name] {
+			return fmt.Errorf("duplicate environment variable name %q", v.Name)
+		}
+		seen[v.Name] = true
+		if strings.HasPrefix(v.Name, "AGENTHIVE_") {
+			return fmt.Errorf("environment variable %q is managed by AgentHive", v.Name)
+		}
+		if len([]byte(v.Value)) > 4096 {
+			return fmt.Errorf("environment variable %q exceeds 4096 bytes", v.Name)
+		}
+	}
+	return nil
+}
+
 // TaskRecord is bounded metadata for a persistent agent task. Prompt and
 // output contents are stored separately from AgentInstance status.
 type TaskRecord struct {
@@ -533,8 +566,9 @@ type TaskSummary struct {
 // StoredSpec plus the secret material that only ever flows through to a
 // Kubernetes Secret, never into AgentHive's own store.
 type CreateRequest struct {
-	DeletionProtection bool   `json:"deletionProtection,omitempty"`
-	Name               string `json:"name"`
+	Env                []EnvVar `json:"env,omitempty"`
+	DeletionProtection bool     `json:"deletionProtection,omitempty"`
+	Name               string   `json:"name"`
 
 	// AgentType: empty defaults to "opencode" (see resolveAgentType) --
 	// unlike most other *Enabled-style fields, there's no UpdateRequest
@@ -774,7 +808,9 @@ type CreateRequest struct {
 // present/absent distinction instead (see their own comments) so a
 // multi-select UI can unambiguously detach everything, not just add.
 type UpdateRequest struct {
-	DeletionProtection *bool `json:"deletionProtection,omitempty"`
+	// nil keeps existing values; non-nil replaces them, including an empty list.
+	Env                []EnvVar `json:"env"`
+	DeletionProtection *bool    `json:"deletionProtection,omitempty"`
 	// RuntimeClassName: empty means "leave as-is" (same firstNonEmpty
 	// convention as IngressHost -- same limitation too: no way to
 	// explicitly clear it back to the cluster default through Update,
