@@ -762,3 +762,29 @@ func TestSweepPendingCredentials(t *testing.T) {
 		}
 	}
 }
+
+func TestSyncFileCredentialRerenderIsRequestedWithoutWaiting(t *testing.T) {
+	for _, rerender := range []bool{false, true} {
+		t.Run(fmt.Sprintf("rerender=%t", rerender), func(t *testing.T) {
+			p, _ := newReconcileTestProvisioner(t)
+			p.creds = &selectiveFileReader{}
+			spec := StoredSpec{ID: "bcdfghjklmnp", Name: "i184-agent", Namespace: "hive-i184", WorkloadName: "agent", Mode: "persistent", FileCredentialIDs: []string{"credential-id"}}
+			createTestCR(t, p, spec, 1, "old-request")
+			failed := p.SyncFileCredential(context.Background(), "credential-id", rerender)
+			if len(failed) != 0 {
+				t.Fatalf("sync failures = %v", failed)
+			}
+			cr, err := p.store.GetCR(context.Background(), spec.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := cr.Annotations[requestAnnotation]
+			if rerender && (got == "" || got == "old-request") {
+				t.Fatalf("request annotation = %q, expected async request", got)
+			}
+			if !rerender && got != "old-request" {
+				t.Fatalf("content-only update changed request annotation to %q", got)
+			}
+		})
+	}
+}
