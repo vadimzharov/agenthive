@@ -50,7 +50,7 @@ export function FilesPage({ instance, onInsert }) {
     }
     setFiles((cur) => cur.map((item) => item === row ? { ...item, status: "uploading", error: "" } : item));
     try {
-      const [result] = await uploadFiles(id, [row.file], (p) => setFiles((cur) => cur.map((item) => item === row ? { ...item, progress: p.fraction } : item)), { maxBytes: limit, dest, subpath: cleanFolder, overwrite });
+      const [result] = await uploadFiles(id, [row.file], (p) => setFiles((cur) => cur.map((item) => item === row ? { ...item, progress: p.fraction } : item)), { maxBytes: limit, dest, subpath: dest === "uploads" ? "" : cleanFolder, overwrite });
       setFiles((cur) => cur.map((item) => item === row ? { ...item, status: "done", path: result.path, progress: 1 } : item));
     } catch (error) {
       setFiles((cur) => cur.map((item) => item === row ? { ...item, status: error.status === 409 ? "exists" : "error", path: error.path, error: error.message } : item));
