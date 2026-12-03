@@ -72,8 +72,11 @@ spec:
             - name: http
               containerPort: 8080
           env:
+            # `helm upgrade --reuse-values` from a release without an
+            # `uploads` block leaves .Values.uploads unset, so fall back to
+            # the chart default instead of failing the render.
             - name: AGENTHIVE_UPLOAD_MAX_BYTES
-              value: {{ .Values.uploads.maxFileSize | quote }}
+              value: {{ (.Values.uploads | default dict).maxFileSize | default "50Mi" | quote }}
             # Downward API, not a hardcoded value -- AgentHive's own
             # desired-state Store (ConfigMaps) lives alongside it in
             # whatever namespace this release is actually installed into.
