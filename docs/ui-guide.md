@@ -863,7 +863,7 @@ has its own **Copy browser password** button (username `admin`).
 | Copy | Drag across the text. It's copied when you release the mouse. |
 | Select exactly what's on screen | **Shift**+drag (**Option**+drag on macOS), then Ctrl+C or Ctrl+Shift+C. |
 | Paste | Ctrl+V or Ctrl+Shift+V. |
-| Open a URL | Click the link; it opens in a new browser tab. URLs that wrap onto the next line open in full. Only `http:` and `https:` links open; other schemes and URLs with credentials are ignored. OSC 8 hyperlinks (link text that differs from the URL) don't open in the TTY tab, because tmux doesn't pass them through. A `localhost` URL opens on your own machine, not in the agent's pod. |
+| Open a URL | Click the link; it opens in a new browser tab. URLs that wrap onto the next line open in full. Only `http:` and `https:` links open; other schemes and URLs with credentials are ignored. OSC 8 hyperlinks (link text that differs from the URL) open the same way; agents created before this feature need **Update** and a restart first. A `localhost` URL opens on your own machine, not in the agent's pod. |
 
 On the instance's own public URL (**Open in new tab**), a plain drag doesn't
 reach your clipboard. Use **Shift**+drag (**Option**+drag on macOS) there.
