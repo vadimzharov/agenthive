@@ -1548,7 +1548,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         onChange={(e) => setForm((f) => ({ ...f, storageWorkspaceSize: e.target.value }))}
                       />
                     </Field>
-                    {editingName && <p className="text-xs text-muted-foreground">Volumes can't be resized from AgentHive yet (#548).</p>}
+                    {editingName && <p className="text-xs text-muted-foreground">Volume sizes are set at creation and can't be changed from AgentHive.</p>}
                     <Field
                       label={<span className="flex items-center gap-1">Volume retention <HintButton tip="retention" /></span>}
                       hint="Delete removes the namespace and PVCs but leaves PV reclaim policies unchanged, so backing storage may survive or be removed. Retain marks eligible bound config, data, workspace, and editor PVs Retain; BuildKit and registry PVs follow their own reclaim policies. Deletion may be irreversible."

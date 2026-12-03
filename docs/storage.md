@@ -55,8 +55,7 @@ New instances use fleet defaults of 10Gi for config, 40Gi for data, and
 40Gi for workspace PVCs. Administrators can change these in Settings;
 explicit create request sizes take precedence. Task mode uses only the
 workspace PVC, plus a config PVC when restoring a saved config. Sizes cannot
-be changed on an existing instance until safe expansion support is available
-(tracked in [#548](https://github.com/vadimzharov/agenthive/issues/548)).
+be changed on an existing instance from AgentHive.
 Each instance namespace's `requests.storage` quota is recomputed on create
 and update as at least 100Gi, or the instance's PVC total plus 20Gi headroom.
 

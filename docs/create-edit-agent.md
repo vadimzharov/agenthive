@@ -134,7 +134,7 @@ Config and data use `emptyDir` in task mode, except restored config uses a
 PVC; workspace always uses a PVC. PVC sizes are **create-only**: AgentHive
 rejects a changed size on update with HTTP 400 because Kubernetes does not
 resize claim templates through a Helm update. The fields are read-only while
-editing. Safe expansion support is tracked in [#548](https://github.com/vadimzharov/agenthive/issues/548).
+editing.
 The StorageClass is **create-only**. PVC growth through a separate supported
 PVC expansion operation depends on StorageClass/provider support; shrinking
 claims is not supported. See [Storage](storage.md)
