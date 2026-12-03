@@ -659,7 +659,8 @@ limit for the agent container. Empty fields use the selected agent type's
 current defaults on creation; editing shows the instance's saved values.
 Values must be positive Kubernetes quantities, and the memory request cannot
 exceed the memory limit. Namespace quota guidance appears beside the limit.
-Saving a resource change restarts the agent.
+Saving a resource change marks the agent Restart pending. Restart the agent
+to apply the new values.
 
 ### Volume retention
 

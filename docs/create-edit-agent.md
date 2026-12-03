@@ -148,7 +148,8 @@ when creating an agent. Editing starts with the instance's saved values.
 Resource quantities use Kubernetes quantity syntax. A memory request cannot
 exceed its memory limit. Namespace quotas can still prevent scheduling; check
 Harness → Namespace defaults when an agent remains pending. Changing any of
-these values updates the pod template and restarts the agent.
+these values updates the pod template and marks the agent Restart pending;
+restart the agent to apply the new resources.
 
 ### Volume retention {#volume-retention}
 

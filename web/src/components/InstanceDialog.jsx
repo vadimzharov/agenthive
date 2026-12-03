@@ -1152,7 +1152,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       </Callout>
                     )}
                     {editingName && (form.resourceRequestsCpu !== (instance.spec.resourceRequestsCpu || "") || form.resourceRequestsMemory !== (instance.spec.resourceRequestsMemory || "") || form.resourceLimitsMemory !== (instance.spec.resourceLimitsMemory || "")) && (
-                      <Callout tone="info">Changing CPU or memory resources rolls the pod. The agent restarts when you save.</Callout>
+                      <Callout tone="info">Saving CPU or memory changes marks the agent Restart pending. Restart the agent to apply the new resources.</Callout>
                     )}
                     <div className="divide-y divide-border rounded-[10px] border border-border">
                       {[
