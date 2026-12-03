@@ -222,9 +222,6 @@ key), ready to be merged into a list with nindent.
       mkdir -p "${HOME_DIR}/.config" "${HOME_DIR}/.claude" "${HOME_DIR}/.codex"
       mkdir -p "${HOME_DIR}/.agents/skills" "${HOME_DIR}/.cache" "${HOME_DIR}/.ssh"
 {{- end }}
-{{- if .withData }}
-      mkdir -p "{{ .dataMountPath }}/agenthive-uploads"
-{{- end }}
   volumeMounts:
     - name: passwd-overlay
       mountPath: /tmp/passwd-overlay

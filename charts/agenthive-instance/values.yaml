@@ -524,9 +524,9 @@ skills:
       description: Use this when the user refers to an uploaded, attached, dropped, or pasted file or screenshot.
       ---
 
-      Uploaded files are available under `$AGENTHIVE_UPLOADS_DIR` (normally
-      `/uploads`). Names are prefixed with a timestamp and random suffix, so
-      inspect the directory with `ls -t /uploads | head` to find the newest.
+      Uploaded files are available under `$AGENTHIVE_UPLOADS_DIR`. Names are
+      prefixed with a timestamp and random suffix, so inspect the directory
+      with `ls -t "$AGENTHIVE_UPLOADS_DIR" | head` to find the newest.
       Read the referenced file or screenshot from that directory. Do not
       commit uploaded files unless the user asks you to.
 

@@ -182,7 +182,7 @@ spec:
             {{- end }}
           env:
             - name: AGENTHIVE_UPLOADS_DIR
-              value: /uploads
+              value: /home/claude/.cache/agenthive-uploads
             - name: AGENT_WORKDIR
               value: {{ include "agenthive-instance.agentWorkdir" . | quote }}
             # Everything from here down through GIT_EXEC_PATH is what
@@ -257,9 +257,6 @@ spec:
               mountPath: /home/claude/.claude
             - name: data
               mountPath: /home/claude/.cache
-            - name: data
-              mountPath: /uploads
-              subPath: agenthive-uploads
             - name: workspace
               mountPath: /workspace
             - name: passwd-overlay
@@ -345,7 +342,7 @@ spec:
             {{- end }}
           env:
             - name: AGENTHIVE_UPLOADS_DIR
-              value: /uploads
+              value: /home/codex/.cache/agenthive-uploads
             - name: AGENT_WORKDIR
               value: {{ include "agenthive-instance.agentWorkdir" . | quote }}
             - name: HOME
@@ -400,9 +397,6 @@ spec:
               mountPath: /home/codex/.codex
             - name: data
               mountPath: /home/codex/.cache
-            - name: data
-              mountPath: /uploads
-              subPath: agenthive-uploads
             - name: workspace
               mountPath: /workspace
             - name: passwd-overlay
@@ -493,7 +487,7 @@ spec:
             {{- end }}
           env:
             - name: AGENTHIVE_UPLOADS_DIR
-              value: /uploads
+              value: /home/opencode/.local/share/opencode/agenthive-uploads
             # Everything from here down through GIT_EXEC_PATH is what
             # used to be baked into opencode-docker's own ENV lines --
             # moved to pod env since none of it needs a rebuild to
@@ -574,9 +568,6 @@ spec:
               mountPath: /home/opencode/.config/opencode
             - name: data
               mountPath: /home/opencode/.local/share/opencode
-            - name: data
-              mountPath: /uploads
-              subPath: agenthive-uploads
             - name: workspace
               mountPath: /workspace
             - name: passwd-overlay
