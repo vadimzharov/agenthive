@@ -1249,3 +1249,7 @@ llm:
   enabled: false
   baseUrl: ""
   model: ""
+
+# Injected by AgentHive when its in-cluster HTTPS listener is enabled.
+agenthiveCA:
+  enabled: false

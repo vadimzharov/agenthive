@@ -13,6 +13,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -21,6 +22,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -32,6 +34,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 	crtlClient "sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/vadimzharov/agenthive/internal/agenthivetls"
 	"github.com/vadimzharov/agenthive/internal/apikeys"
 	"github.com/vadimzharov/agenthive/internal/apiserver"
 	"github.com/vadimzharov/agenthive/internal/capabilityseeds"
@@ -194,6 +197,9 @@ func run() error {
 	}
 	customSkills := instances.NewCustomSkillManager(clientset, storeNamespace)
 	provisioner := instances.NewProvisioner(clientset, dyn, restConfig, installer, store, credsManager, agentSettings, savedConfigs, cfg, customSkills)
+	if strings.EqualFold(os.Getenv("AGENTHIVE_INTERNAL_TLS_ENABLED"), "true") {
+		provisioner.SetInternalTLSController(&agenthivetls.Controller{Client: clientset, Namespace: storeNamespace, Service: envOr("AGENTHIVE_SERVICE_NAME", "agenthive"), ClusterDomain: envOr("AGENTHIVE_CLUSTER_DOMAIN", "cluster.local"), Enabled: true})
+	}
 
 	// The AgentInstance controller (issue #140): applies what the API
 	// saves. Leader-elected, so a second replica (or a local `go run`
@@ -298,6 +304,55 @@ func run() error {
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
+	tlsEnabled := strings.EqualFold(os.Getenv("AGENTHIVE_INTERNAL_TLS_ENABLED"), "true")
+	var tlsServer *http.Server
+	var tlsCertMu sync.RWMutex
+	var tlsCert *tls.Certificate
+	tlsManager := agenthivetls.Controller{Client: clientset, Namespace: storeNamespace, Service: envOr("AGENTHIVE_SERVICE_NAME", "agenthive"), ClusterDomain: envOr("AGENTHIVE_CLUSTER_DOMAIN", "cluster.local"), Enabled: tlsEnabled}
+	if err := mgr.Add(internalTLSRunnable{controller: tlsManager}); err != nil {
+		return fmt.Errorf("registering internal TLS controller: %w", err)
+	}
+	if tlsEnabled {
+		if _, err := agenthivetls.EnsureSecret(clientset, storeNamespace, tlsManager.Service, tlsManager.ClusterDomain); err != nil {
+			log.Printf("internal TLS unavailable at startup; HTTP remains available: %v", err)
+		}
+		refresh := func() {
+			sec, err := clientset.CoreV1().Secrets(storeNamespace).Get(ctx, agenthivetls.SecretName, metav1.GetOptions{})
+			if err != nil {
+				return
+			}
+			cert, err := tls.X509KeyPair(sec.Data["tls.crt"], sec.Data["tls.key"])
+			if err != nil {
+				log.Printf("internal TLS certificate invalid: %v", err)
+				return
+			}
+			tlsCertMu.Lock()
+			tlsCert = &cert
+			tlsCertMu.Unlock()
+		}
+		refresh()
+		tlsServer = &http.Server{Addr: ":8443", Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+			tlsCertMu.RLock()
+			defer tlsCertMu.RUnlock()
+			if tlsCert == nil {
+				return nil, fmt.Errorf("internal TLS certificate unavailable")
+			}
+			return tlsCert, nil
+		}}}
+		go func() {
+			t := time.NewTicker(time.Minute)
+			defer t.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-t.C:
+					refresh()
+				}
+			}
+		}()
+	}
+
 	mgrErr := make(chan error, 1)
 	go func() { mgrErr <- mgr.Start(ctx) }()
 
@@ -308,11 +363,19 @@ func run() error {
 		provisioner.MigrateLegacySandboxBindings(ctx)
 	}()
 
-	errCh := make(chan error, 1)
+	errCh := make(chan error, 2)
 	go func() {
 		log.Printf("AgentHive %s listening on %s (web dir: %s, store namespace: %s, saved configs: %s)", version.Version, addr, webDir, storeNamespace, savedConfigsDir)
 		errCh <- httpServer.ListenAndServe()
 	}()
+	if tlsServer != nil {
+		go func() {
+			log.Printf("AgentHive internal HTTPS listening on :8443")
+			if err := tlsServer.ListenAndServeTLS("", ""); err != nil && err != http.ErrServerClosed {
+				log.Printf("internal HTTPS listener stopped; HTTP remains available: %v", err)
+			}
+		}()
+	}
 
 	// Finished tasks are captured by the AgentInstance controller, which
 	// watches their Jobs (issue #141).
@@ -338,7 +401,13 @@ func run() error {
 		log.Println("shutting down")
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		return httpServer.Shutdown(shutdownCtx)
+		httpErr := httpServer.Shutdown(shutdownCtx)
+		if tlsServer != nil {
+			if err := tlsServer.Shutdown(shutdownCtx); httpErr == nil {
+				httpErr = err
+			}
+		}
+		return httpErr
 	}
 	return nil
 }

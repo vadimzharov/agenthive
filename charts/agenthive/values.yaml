@@ -206,3 +206,9 @@ httpRoute:
 # brand-new namespaces it doesn't know the names of ahead of time.
 serviceAccount:
   name: agenthive
+
+# In-cluster TLS listener.
+tls:
+  internal:
+    enabled: true
+clusterDomain: cluster.local

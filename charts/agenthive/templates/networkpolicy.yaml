@@ -19,4 +19,8 @@ spec:
       ports:
         - port: 8080
           protocol: TCP
+        {{- if .Values.tls.internal.enabled }}
+        - port: 8443
+          protocol: TCP
+        {{- end }}
 {{- end }}
