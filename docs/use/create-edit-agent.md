@@ -222,7 +222,8 @@ agent's pod is removed.
 
 Sizes are set at creation. In the edit dialog they're read-only: "Volume
 sizes are set at creation and can't be changed from AgentHive." So is
-the storage class (the kind of disk the cluster provides). See [Storage](../admin/storage.md)
+the storage class (the kind of disk the cluster provides). See
+[Storage](../admin/storage.md)
 for the full volume inventory.
 
 ### Volume retention {#volume-retention}
