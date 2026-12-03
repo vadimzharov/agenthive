@@ -64,6 +64,20 @@ section, so every read must survive a missing map.
 {{- end -}}
 
 {{/*
+The TLS listener defaults on even when --reuse-values carries values from a
+release created before the tls block existed. Preserve an explicit false.
+*/}}
+{{- define "agenthive.internalTLSEnabled" -}}
+{{- $tls := .Values.tls | default dict -}}
+{{- $internal := $tls.internal | default dict -}}
+{{- if hasKey $internal "enabled" -}}
+{{- toString $internal.enabled -}}
+{{- else -}}
+true
+{{- end -}}
+{{- end -}}
+
+{{/*
 "auto" unless set. Not `default "auto"`: that would turn `false` into "auto".
 */}}
 {{- define "agenthive.ciliumGatewayIngress" -}}
