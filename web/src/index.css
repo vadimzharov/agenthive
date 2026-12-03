@@ -90,6 +90,24 @@ body {
   .hive-hub-glow { animation: hivePulse 3s ease-in-out infinite; }
 }
 
+/* Hive view zoom buttons (issue #450) */
+.hive-zoom-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  border: 1px solid hsl(var(--border));
+  background: hsl(var(--card));
+  color: hsl(var(--foreground));
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+.hive-zoom-btn:hover {
+  background: hsl(var(--muted));
+}
+
 /* Narrow viewport: sidebar becomes an overlay drawer (issue #345).
    The breakpoint is 768px -- below this the fixed 224px sidebar would
    leave less than half the viewport for content.  The drawer sits

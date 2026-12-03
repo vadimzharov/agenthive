@@ -386,3 +386,27 @@ initContainers:
   value: {{ .value | quote }}
 {{- end }}
 {{- end }}
+
+{{- define "agenthive-instance.caEnv" -}}
+{{- if (.Values.agenthiveCA | default dict).enabled }}
+- name: AGENTHIVE_CA_FILE
+  value: /etc/agenthive/ca/ca.crt
+{{- end }}
+{{- end }}
+
+{{- define "agenthive-instance.caMount" -}}
+{{- if (.Values.agenthiveCA | default dict).enabled }}
+- name: agenthive-ca
+  mountPath: /etc/agenthive/ca
+  readOnly: true
+{{- end }}
+{{- end }}
+
+{{- define "agenthive-instance.caVolume" -}}
+{{- if (.Values.agenthiveCA | default dict).enabled }}
+- name: agenthive-ca
+  configMap:
+    name: agenthive-ca
+    optional: true
+{{- end }}
+{{- end }}

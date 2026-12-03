@@ -181,6 +181,7 @@ spec:
                 name: {{ .Values.envSecretName }}
             {{- end }}
           env:
+            {{- include "agenthive-instance.caEnv" . | nindent 12 }}
             - name: AGENTHIVE_UPLOADS_DIR
               value: /home/claude/.cache/agenthive-uploads
             - name: AGENT_WORKDIR
@@ -243,6 +244,7 @@ spec:
             capabilities:
               drop: ["ALL"]
           volumeMounts:
+            {{- include "agenthive-instance.caMount" . | nindent 12 }}
             {{- include "agenthive-instance.toolchainMounts" . | nindent 12 }}
             {{- include "agenthive-instance.buildkitMounts" . | nindent 12 }}
             - name: agent-entrypoint
@@ -345,6 +347,7 @@ spec:
                 name: {{ .Values.envSecretName }}
             {{- end }}
           env:
+            {{- include "agenthive-instance.caEnv" . | nindent 12 }}
             - name: AGENTHIVE_UPLOADS_DIR
               value: /home/codex/.cache/agenthive-uploads
             - name: AGENT_WORKDIR
@@ -386,6 +389,7 @@ spec:
             capabilities:
               drop: ["ALL"]
           volumeMounts:
+            {{- include "agenthive-instance.caMount" . | nindent 12 }}
             {{- include "agenthive-instance.toolchainMounts" . | nindent 12 }}
             {{- include "agenthive-instance.buildkitMounts" . | nindent 12 }}
             - name: agent-entrypoint
@@ -494,6 +498,7 @@ spec:
                 name: {{ .Values.envSecretName }}
             {{- end }}
           env:
+            {{- include "agenthive-instance.caEnv" . | nindent 12 }}
             - name: AGENTHIVE_UPLOADS_DIR
               value: /home/opencode/.local/share/opencode/agenthive-uploads
             # Everything from here down through GIT_EXEC_PATH is what
@@ -562,6 +567,7 @@ spec:
             capabilities:
               drop: ["ALL"]
           volumeMounts:
+            {{- include "agenthive-instance.caMount" . | nindent 12 }}
             {{- include "agenthive-instance.toolchainMounts" . | nindent 12 }}
             {{- include "agenthive-instance.buildkitMounts" . | nindent 12 }}
             - name: agent-entrypoint
@@ -741,6 +747,7 @@ spec:
             secretName: {{ .Release.Name }}-files
             optional: true
             defaultMode: 0440
+        {{- include "agenthive-instance.caVolume" . | nindent 8 }}
         {{- include "agenthive-instance.toolchainVolumes" . | nindent 8 }}
         {{- include "agenthive-instance.buildkitVolumes" . | nindent 8 }}
         - name: agent-entrypoint

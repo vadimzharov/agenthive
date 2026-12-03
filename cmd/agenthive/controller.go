@@ -19,6 +19,7 @@ import (
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/agenthivetls"
 	"github.com/vadimzharov/agenthive/internal/instances"
 )
 
@@ -80,3 +81,8 @@ func newControllerManager(restConfig *rest.Config, namespace string) (ctrl.Manag
 	}
 	return mgr, nil
 }
+
+type internalTLSRunnable struct{ controller agenthivetls.Controller }
+
+func (r internalTLSRunnable) Start(ctx context.Context) error { r.controller.Start(ctx); return nil }
+func (r internalTLSRunnable) NeedLeaderElection() bool        { return true }

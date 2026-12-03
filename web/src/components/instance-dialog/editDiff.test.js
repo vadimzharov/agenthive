@@ -14,6 +14,19 @@ test("buildEditDiffRows: no changes", () => {
   assert.deepStrictEqual(buildEditDiffRows({ baseline, current, labels: {}, capabilityCatalog: catalog }), []);
 });
 
+test("buildEditDiffRows: custom env reports names and statuses without values", () => {
+  const rows = buildEditDiffRows({
+    baseline: { credentials: { customEnv: [{ name: "KEEP", value: "old" }, { name: "REMOVE", value: "secret" }, { name: "CHANGE", value: "old-value" }] } },
+    current: { credentials: { customEnv: [{ name: "KEEP", value: "old" }, { name: "CHANGE", value: "new-value" }, { name: "ADD", value: "secret" }] } },
+  });
+  assert.deepStrictEqual(rows.map(({ label, after, kind }) => ({ label, after, kind })), [
+    { label: "Environment variable · REMOVE", after: "Removed", kind: "removed" },
+    { label: "Environment variable · CHANGE", after: "Changed", kind: "changed" },
+    { label: "Environment variable · ADD", after: "Added", kind: "added" },
+  ]);
+  assert.ok(!JSON.stringify(rows).includes("secret"));
+});
+
 test("buildEditDiffRows: capability added", () => {
   const baseline = { capabilities: { browser: {} } };
   const current = { capabilities: { browser: {}, terminal: {} } };

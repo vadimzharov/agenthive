@@ -13,6 +13,8 @@ import { HivePreview } from "./instance-dialog/HivePreview";
 import { capabilitiesFromInstance, createCapabilitiesPayload, updateCapabilitiesPayload, dropBuiltInCapabilities } from "./instance-dialog/capabilityPayload";
 import { pruneCapabilities } from "./instance-dialog/capabilityCompat";
 import { buildEditDiffRows } from "./instance-dialog/editDiff";
+import { customEnvPayload, validateCustomEnvRows } from "./instance-dialog/customEnv.js";
+import { CustomEnvStep } from "./instance-dialog/CustomEnvStep.jsx";
 import { computeBlockingState } from "./instance-dialog/blockingState.js";
 import { ToolboxImagePicker, ToolboxImageView } from "./instance-dialog/ToolboxImagePicker";
 import { EnvSecretPicker, SkillPicker } from "./instance-dialog/EnvSkillPicker";
@@ -233,6 +235,7 @@ const EMPTY_FORM = {
   envCredentialNames: [],
   fileCredentialIds: [],
   fileCredentialNames: [],
+  customEnv: [],
   customSkills: [],
 };
 
@@ -513,6 +516,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         envCredentialNames: s.envCredentialNames || [],
         fileCredentialIds: s.fileCredentialIds || s.fileCredentialNames || [],
         fileCredentialNames: s.fileCredentialNames || [],
+        customEnv: (s.env || []).map(({ name, value }) => ({ name, value })),
          customSkills: s.customSkills || [],
       };
       setForm(initialForm);
@@ -671,6 +675,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       envCredentialNames: form.envCredentialNames,
       fileCredentialIds: form.fileCredentialIds,
       fileCredentialNames: form.fileCredentialNames,
+      ...customEnvPayload(form.customEnv, initialFormRef.current.customEnv || [], forCreate),
       customSkills: form.customSkills,
     };
     if (!terminalOnly) {
@@ -925,7 +930,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const stepHasError = (index) => {
     const step = STEPS[index];
     if (step.id === "agent") return !!opencodeJsonError || resourceErrors.length > 0 || (form.mode === "task" && !form.taskInstructions.trim());
-     if (step.id === "creds") return missingRefs.some((ref) => ref.includes("Secrets"));
+     if (step.id === "creds") return missingRefs.some((ref) => ref.includes("Secrets")) || !!validateCustomEnvRows(form.customEnv);
      if (step.id === "skills") return missingSkills.length > 0;
      if (step.id === "repos") return !toolboxOff && form.repos.some((repo) => !repo.url.trim());
      if (step.id === "caps") return (missingRegistry.length > 0) || (toolboxOff && Object.keys(capabilities).some((id) => {
@@ -941,7 +946,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     if (index === 1) return false;
     if (index === 2) return JSON.stringify(Object.keys(capabilities).sort()) !== JSON.stringify(Object.keys(capabilitiesBaseline).sort()) || JSON.stringify(updateCapabilitiesPayload(capabilitiesBaseline, capabilities, form.agentType)) !== JSON.stringify({});
     if (index === 3) return JSON.stringify([...form.customSkills].sort()) !== JSON.stringify([...(spec.customSkills || [])].sort());
-    if (index === 4) return JSON.stringify([...form.fileCredentialIds].sort()) !== JSON.stringify([...(spec.fileCredentialIds || spec.fileCredentialNames || [])].sort()) || form.sshCredentialId !== (spec.sshCredentialId || spec.sshCredentialName || NONE) || JSON.stringify([...form.envCredentialIds].sort()) !== JSON.stringify([...(spec.envCredentialIds || spec.envCredentialNames || [])].sort()) || JSON.stringify([...registryCredentialIds].sort()) !== JSON.stringify([...(spec.capabilities?.buildkit?.registryCredentialIds || [])].sort());
+    if (index === 4) return JSON.stringify([...form.fileCredentialIds].sort()) !== JSON.stringify([...(spec.fileCredentialIds || spec.fileCredentialNames || [])].sort()) || form.sshCredentialId !== (spec.sshCredentialId || spec.sshCredentialName || NONE) || JSON.stringify([...form.envCredentialIds].sort()) !== JSON.stringify([...(spec.envCredentialIds || spec.envCredentialNames || [])].sort()) || JSON.stringify(form.customEnv || []) !== JSON.stringify((spec.env || []).map(({ name, value }) => ({ name, value }))) || JSON.stringify([...registryCredentialIds].sort()) !== JSON.stringify([...(spec.capabilities?.buildkit?.registryCredentialIds || [])].sort());
     return false;
   };
   const hasChanges = STEPS.some((_, i) => stepChanged(i));
@@ -1217,6 +1222,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                           value: <>{form.sshCredentialName !== NONE ? <>SSH: <b className="font-semibold text-foreground">{form.sshCredentialName}</b></> : "no SSH key"}{form.envCredentialNames.length > 0 && <> · env: <b className="font-semibold text-foreground">{form.envCredentialNames.join(", ")}</b></>}</>,
                           step: 4,
                         },
+                        { label: `Environment variables · ${(form.customEnv || []).length}`, chips: (form.customEnv || []).map(({ name }) => name), step: 4 },
                         {
                           label: "Pod security",
                           value: <span className="flex flex-wrap items-center gap-1.5"><Pill className={podSecurity.level === "restricted" ? "border-emerald-500/60 text-emerald-400" : "border-amber-500/60 text-amber-300"}>{podSecurity.level}</Pill>{podSecurity.reason ? `the ${podSecurity.reason}` : "the default for agents"}</span>,
@@ -1259,6 +1265,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                             sshCredentialId: instance.spec.sshCredentialId || instance.spec.sshCredentialName || NONE,
                             envCredentialIds: instance.spec.envCredentialIds || instance.spec.envCredentialNames || [],
                             fileCredentialIds: instance.spec.fileCredentialNames || instance.spec.fileCredentialIds || [],
+                            customEnv: (instance.spec.env || []).map(({ name, value }) => ({ name, value })),
                           },
                         },
                         current: {
@@ -1274,6 +1281,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                             sshCredentialId: form.sshCredentialId,
                             envCredentialIds: form.envCredentialIds,
                             fileCredentialIds: form.fileCredentialNames,
+                            customEnv: form.customEnv,
                           },
                         },
                         labels: {
@@ -1812,6 +1820,10 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                           </div>
                         ))}
                       </div>
+                    )}
+                    <CustomEnvStep rows={form.customEnv || []} onChange={(customEnv) => setForm((f) => ({ ...f, customEnv }))} />
+                    {editingName && JSON.stringify(form.customEnv || []) !== JSON.stringify((instance.spec.env || []).map(({ name, value }) => ({ name, value }))) && (
+                      <Callout tone="info">Saving environment variable changes marks the agent Restart pending. Restart the agent to apply them.</Callout>
                     )}
                   </>
                 )}
