@@ -34,3 +34,26 @@ func TestTTYDHookTrackedReleaseUsesOnlyTTYDDataEvent(t *testing.T) {
 		t.Fatal("tracked SGR relay and local mouseup fallback are out of order")
 	}
 }
+
+func TestTTYDHookContainsOpenURLBridge(t *testing.T) {
+	// window.open shim must be set before the term-ready check so that
+	// ttyd's bundled WebLinksAddon picks it up at init time.
+	shimIdx := strings.Index(ttydHookScript, "window.open = function")
+	if shimIdx < 0 {
+		t.Fatal("terminal hook must replace window.open with an ah-open-url stand-in")
+	}
+	// The shim must post to the parent.
+	postIdx := strings.Index(ttydHookScript[shimIdx:], `type: "ah-open-url"`)
+	if postIdx < 0 {
+		t.Fatal("window.open shim must post ah-open-url to the parent")
+	}
+	// OSC 8 linkHandler must be set so OSC 8 hyperlinks also go through the bridge.
+	linkHandlerIdx := strings.Index(ttydHookScript, "term.options.linkHandler")
+	if linkHandlerIdx < 0 {
+		t.Fatal("terminal hook must set term.options.linkHandler for OSC 8 links")
+	}
+	linkHandlerPostIdx := strings.Index(ttydHookScript[linkHandlerIdx:], `type: "ah-open-url"`)
+	if linkHandlerPostIdx < 0 {
+		t.Fatal("linkHandler must post ah-open-url to the parent")
+	}
+}
