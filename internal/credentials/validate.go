@@ -13,7 +13,7 @@ import (
 var envKeyPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 var reservedEnvNames = map[string]struct{}{
-	"HOME": {}, "PATH": {}, "TZ": {}, "XDG_CONFIG_HOME": {}, "XDG_DATA_HOME": {}, "XDG_STATE_HOME": {}, "CLAUDE_CONFIG_DIR": {}, "CODEX_HOME": {}, "GIT_CONFIG_GLOBAL": {}, "DOCKER_CONFIG": {}, "AGENT_WORKDIR": {}, "AGENT_TASK_INSTRUCTIONS": {},
+	"HOME": {}, "PATH": {}, "TZ": {}, "AGENT_WORKDIR": {}, "GIT_CONFIG_GLOBAL": {}, "TERMINFO_DIRS": {},
 }
 
 func ReservedEnvNames() map[string]struct{} {

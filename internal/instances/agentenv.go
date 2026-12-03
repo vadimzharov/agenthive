@@ -71,11 +71,14 @@ func (p *Provisioner) AgentEnvNames(ctx context.Context, spec StoredSpec) (map[s
 			}
 		}
 		psa, _ := podSecurityFor(spec)
-		return renderAgentEnvNames(chart, values, podadditions.NewPostRenderer(spec.Namespace, psa, ext), p.k8s, spec.Namespace, values["envSecretName"])
+		return renderAgentEnvNames(ctx, chart, values, podadditions.NewPostRenderer(spec.Namespace, psa, ext), p.k8s, spec.Namespace, values["envSecretName"])
 	}
 }
 
 func (p *Provisioner) validateAgentEnvNames(ctx context.Context, spec StoredSpec) error {
+	if len(spec.Env) == 0 && len(spec.EnvCredentialIDs) == 0 && len(spec.EnvCredentialNames) == 0 {
+		return nil
+	}
 	names, err := p.AgentEnvNames(ctx, spec)
 	if err != nil {
 		return err
@@ -121,7 +124,7 @@ func (p *Provisioner) validateAgentEnvNames(ctx context.Context, spec StoredSpec
 	return nil
 }
 
-func renderAgentEnvNames(ch *chart.Chart, values map[string]interface{}, renderer interface {
+func renderAgentEnvNames(ctx context.Context, ch *chart.Chart, values map[string]interface{}, renderer interface {
 	Run(*bytes.Buffer) (*bytes.Buffer, error)
 }, k8s kubernetes.Interface, namespace string, attachedEnvSecret interface{}) (map[string]struct{}, error) {
 	// Kept as a focused chart renderer so the API validation and chart tests
@@ -144,6 +147,25 @@ func renderAgentEnvNames(ch *chart.Chart, values map[string]interface{}, rendere
 		return nil, fmt.Errorf("applying capability post-renderer: %w", err)
 	}
 	result := map[string]struct{}{}
+	secretKeys := map[string][]string{}
+	for _, manifest := range bytes.Split(postRendered.Bytes(), []byte("\n---")) {
+		var secret struct {
+			Kind     string `json:"kind"`
+			Metadata struct {
+				Name string `json:"name"`
+			} `json:"metadata"`
+			Data       map[string]string `json:"data"`
+			StringData map[string]string `json:"stringData"`
+		}
+		if yaml.Unmarshal(manifest, &secret) == nil && secret.Kind == "Secret" {
+			for key := range secret.Data {
+				secretKeys[secret.Metadata.Name] = append(secretKeys[secret.Metadata.Name], key)
+			}
+			for key := range secret.StringData {
+				secretKeys[secret.Metadata.Name] = append(secretKeys[secret.Metadata.Name], key)
+			}
+		}
+	}
 	for _, manifest := range bytes.Split(postRendered.Bytes(), []byte("\n---")) {
 		var pod corev1.PodSpec
 		var kind string
@@ -174,11 +196,17 @@ func renderAgentEnvNames(ch *chart.Chart, values map[string]interface{}, rendere
 			if from.SecretRef == nil || from.SecretRef.Name == fmt.Sprint(attachedEnvSecret) {
 				continue
 			}
-			secret, getErr := k8s.CoreV1().Secrets(namespace).Get(context.Background(), from.SecretRef.Name, metav1.GetOptions{})
-			if getErr == nil {
-				for key := range secret.Data {
-					result[key] = struct{}{}
+			keys := secretKeys[from.SecretRef.Name]
+			if len(keys) == 0 && k8s != nil {
+				secret, getErr := k8s.CoreV1().Secrets(namespace).Get(ctx, from.SecretRef.Name, metav1.GetOptions{})
+				if getErr == nil {
+					for key := range secret.Data {
+						keys = append(keys, key)
+					}
 				}
+			}
+			for _, key := range keys {
+				result[key] = struct{}{}
 			}
 		}
 	}

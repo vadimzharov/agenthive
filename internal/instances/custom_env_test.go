@@ -9,7 +9,7 @@ func TestValidateCustomEnv(t *testing.T) {
 	}
 	cases := [][]EnvVar{
 		{{Name: "bad-name", Value: "x"}},
-		{{Name: "HOME", Value: "x"}},
+		{{Name: "AGENTHIVE_USER", Value: "x"}},
 		{{Name: "FOO", Value: "1"}, {Name: "FOO", Value: "2"}},
 		{{Name: "BIG", Value: string(make([]byte, 4097))}},
 	}
