@@ -179,11 +179,29 @@ matter. See the [security notes](../security.md).
 
 ### Agent image {#agent-image}
 
-Under **Advanced**: the image the agent runs, filled in from the agent
-type's default on the Settings page (opencode:
-`ghcr.io/anomalyco/opencode:latest`; Claude and Codex: `node:22-alpine`).
-It can be changed after creation. Non-admin users may have to use the
-default; see
+Under **Advanced**: the container image the agent's main container runs.
+It's filled in from the agent type's default on the Settings page.
+AgentHive doesn't build its own agent images; the defaults are the
+upstream images, unmodified:
+
+- **opencode**: `ghcr.io/anomalyco/opencode:latest`, opencode's own image,
+  which ships the `opencode` program.
+- **Claude Code and Codex**: `node:22-alpine`, the official Node.js 22
+  image. Claude Code and Codex are Node.js programs, so their container
+  only needs Node.js. The CLIs themselves don't come from this image:
+  AgentHive installs them in its agent runtime layer, which every agent
+  pod gets (see [The harness](../concepts/harness.md#the-minimal-base)).
+  That's also why a newer `node:22-alpine` doesn't change the Claude Code
+  or Codex version; a new AgentHive runtime image does.
+
+Anything else in the image stays available to the agent, even with the
+toolbox off: `node:22-alpine`, for example, also has `npm`. If you change
+the image for Claude Code or Codex, stay with a Node.js 22 Alpine image:
+the CLIs were installed against it, and a different base may not run
+them.
+
+You can change the image after creation. Non-admin users may have to use
+the default; see
 [field gating](../admin/users-and-access.md#field-gating-for-non-admin-users).
 The toolbox image isn't set here but on the
 [Toolbox](#agent-tools-toolbox) row of the Capabilities step.
