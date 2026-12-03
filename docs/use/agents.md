@@ -1,0 +1,208 @@
+# Agents and the Hive view
+
+The **Agents** page lists your agents. Switch between the **Table** and the
+**Hive** view with the toggle at the top. Click **New instance** to create
+one; see [Create and edit an agent](create-edit-agent.md).
+
+![Agents table](../images/agents.png)
+
+## Agents table
+
+Each row is one agent: one Helm release in its own namespace, `hive-<id>`,
+shown under the agent's name. Click the name to open the
+[agent's page](agent-page.md), the same page its sidebar entry opens. A
+mode icon beside the name tells agents apart: a bot for persistent agents,
+a checklist for one-shot tasks. Each row also shows the agent type, the
+live [phase](#phase-badge), the public URLs and actions.
+
+### URL columns
+
+The URL columns are **Terminal**, **WEB UI** and **IDE**. Each cell has two
+icon buttons instead of the printed URL: **Copy** copies the URL (the icon
+turns into a check for a moment) and **Open** opens it in a new tab. Hover
+either one to see the full URL. A cell shows `—` when the agent has no
+such URL.
+
+- **Claude Code and Codex**: the agent's URL is its terminal, so it's under
+  **Terminal**, and **WEB UI** is `—`.
+- **opencode**: **WEB UI** is opencode's web UI. **Terminal** is the
+  optional extra terminal, `—` when it's off.
+- **IDE** is code-server, when enabled.
+
+The image isn't in the table; see it in the edit dialog. The browser URL is
+on the agent page's **Browser** tab. [External URLs](external-urls.md)
+explains where these URLs come from.
+
+### Row actions
+
+- **Copy … password** buttons fetch only the selected password when
+  clicked: **Copy TTY password** (username `admin`), **Copy UI password**
+  (username `opencode`), or **Copy UI/TTY password** when both opencode
+  surfaces share the same password; **Copy browser password** (username
+  `admin`) and **Copy IDE password** are separate. The IDE is password-only
+  and has no username. The URL columns show the matching username beside
+  each link. Task rows have no password buttons, and embedded tabs in the
+  dashboard need no password. These passwords are not the values of your
+  [credentials](credentials.md), which are never shown.
+- **Save config** saves a snapshot of the agent's config to start future
+  agents from. Claude Code and Codex snapshots include login and session
+  history; opencode snapshots include config files only. See
+  [Saved configs](credentials.md#saved-configs).
+- **Edit** opens the same dialog as create, with create-only fields locked.
+  See [Edit mode](create-edit-agent.md#edit-mode).
+- **Run task…** (persistent agents) queues a task on the agent. See
+  [Tasks on persistent agents](tasks.md#tasks-on-persistent-agents).
+- **View output** (task agents) opens the task's **Output** tab. See
+  [Tasks](tasks.md#output-tab).
+- **Stop** shuts a persistent agent down; see
+  [Stopping and starting agents](#stopping-and-starting-agents).
+- **Delete** removes the agent **and its namespace, including all
+  volumes**, unless the agent's
+  [volume retention](create-edit-agent.md#volume-retention) is **Retain**.
+  You have to confirm; the confirmation says which of the two will happen.
+- **Deletion protection**, on the agent page or in **Edit**, blocks
+  deleting the agent from the UI or the API until you turn it off.
+  Protected agents show a lock in the table, and their Delete buttons are
+  disabled with an explanation.
+
+In a multi-user install you see only your own agents. Admins see everyone's,
+with the owner under each name and an owner filter; see
+[Users and access](../admin/users-and-access.md#owners-and-visibility).
+
+## Phase badge
+
+The phase badge says where an agent is:
+
+| Phase | Meaning |
+|---|---|
+| **Provisioning** | Being created, or its new pod is still starting (a volume binding, an image pulling) for up to 5 minutes. |
+| **Stopping** / **Starting** | Stop or start is being applied. |
+| **Stopped** | A persistent agent has been scaled down; its stored data is retained. |
+| **Updating** | An edit is saved and being applied. |
+| **Running** | Up (for a task: still running). |
+| **Degraded** | Not up: a container is crash-looping or failed, its image can't be pulled, the pod still isn't running after 5 minutes (e.g. no node can fit it), or the last edit failed to apply. The reason line says which. |
+| **Failed** | Creating it failed (or, for a task, the task failed). |
+| **Succeeded** | A task that finished successfully (only appears for task agents). |
+| **Deleting** | Being deleted; it disappears from the list when it's gone. |
+
+Under the badge, a line says what's going on:
+
+- While a change is being applied: a progress bar, the step count, the time
+  since it started, and the current step, e.g. *Workloads ready: starting:
+  buildkitd 0/1 ready (ContainerCreating)* while buildkitd starts, or
+  *Workloads ready: starting: agent pod Unschedulable: …* while the volume
+  binds.
+- When an agent is **Degraded** or **Failed**: the reason, taken from the
+  pod, e.g. *agent: CrashLoopBackOff (6 restarts, last exit 1)*,
+  *agent: ImagePullBackOff (image node:does-not-exist)*, or, for a create
+  whose clone failed, *clone git@github.com:acme/api.git: Permission denied
+  (publickey).*
+
+Click the badge or that line to open the agent's
+[Status tab](agent-page.md#status) with the full picture.
+
+## Stopping and starting agents
+
+Stop a persistent agent with **Stop** in its table row. The confirmation
+lists the workloads that will be scaled down, and any
+[tasks](tasks.md#tasks-on-persistent-agents) it will cancel: the running
+task and all queued ones. Stopped agents show a **Stopped** badge, and the
+Hive view draws them grey and faded.
+
+To start it again, use **Start agent** on the agent page; the page explains
+that the workspace, config and credentials are kept. TTY, Bash and Browser
+are unavailable while the agent is stopped, and Save config is disabled.
+Starting applies the current chart. Tasks cancelled by Stop are not
+resumed.
+
+## Staying up to date
+
+The Agents table, the Hive view and the sidebar's list of agents refresh by
+themselves, with no need to reload the page:
+
+- every **5 seconds** normally;
+- every **2 seconds** while any agent is being created, updated, deleted or
+  restarted, so progress shows as it happens. A running task alone doesn't
+  speed it up: tasks take a long time, and the 5-second refresh still
+  catches when one finishes.
+
+After you create, edit, delete or restart an agent, the list refreshes
+right away instead of waiting for the next tick. Refreshes never overlap: a
+refresh asked for while one is in progress runs as soon as it's done.
+
+While the browser tab is hidden (another tab in front, the window
+minimized), refreshing pauses. When you come back to the tab or the window,
+the list refreshes at once and the regular refresh resumes.
+
+If AgentHive can't be reached for a while, the page keeps showing the last
+list it got and keeps trying; it catches up when the connection is back.
+
+### Restart pending
+
+An amber **Restart pending** badge means an edit changed something the
+running pod only reads at startup. After editing from the Agents list, the
+saved agent opens the restart confirmation; on the agent page, saving
+closes the edit dialog and refreshes the page, and you can return to the
+Agents list and click **Restart pending** when you're ready. The
+confirmation lists what hasn't been applied yet and explains that the agent
+pod and its terminal session will be replaced while workspace files are
+kept. Choose **Cancel** to leave the agent running, or **Restart now** to
+apply the changes. Restarting a running agent is always your choice.
+
+If a task is running, the confirmation names it and warns that restarting
+cancels it. Queued tasks stay queued and run after the restarted pod is
+ready.
+
+The one exception is a pod that never started: a bad image tag, a broken
+setting, or resources no node can fit. If you save a fix for such an agent,
+AgentHive restarts its stuck pod right away, and the Agents page shows a
+blue notice: *Saved "name". Restarted its stuck pod to apply the update*,
+followed by the pod and the reason. A pod that is up and Ready still waits
+for you to click **Restart pending**.
+
+### Update available
+
+When AgentHive's chart or fleet settings change, existing agents show an
+**Update available** indicator. Clicking it opens a dialog with the diff of
+what will change. Common reasons:
+
+- **rendered by an older AgentHive**: the agent was last rendered by a
+  previous AgentHive version;
+- **buildkit isolation**: the fleet's buildkit isolation mode changed on
+  the Harness page;
+- **buildkit certificate expires soon**: the mTLS certificate for buildkitd
+  is approaching expiry and will be rotated;
+- capability image, resource, or routing changes.
+
+## Hive view
+
+![Hive view](../images/hive.png)
+
+**Hive** shows the same agents as a map: each agent in the middle, with its
+enabled capabilities around it (toolbox, terminal, registry, Kubernetes
+awareness, browser, IDE, ...). The **TOOLS** hex means the agent has the
+toolbox; hover it to see which image. An agent without a TOOLS hex runs
+without a toolbox (see
+[Agent tools (toolbox)](create-edit-agent.md#agent-tools-toolbox)). Admins
+can change the hex labels on the Harness page. Hover the agent in the
+middle for its name, type and phase, with a second line for the step in
+progress or the reason it's Degraded or Failed.
+
+The map keeps its layout across refreshes. Clusters move only when an
+agent is added or removed (or the window is resized): the map then spreads
+them out again, shrinking them a little as more agents join so everyone
+still fits without scrolling.
+
+Custom skills can appear on the map too. When a skill has **Show on the Hive
+view** on (Harness → Skills), every agent it's attached to shows an extra,
+outlined hex with the skill's label after its capability hexes. A purple
+border means that agent runs an older version of the skill; save the agent
+to apply the new one. Hover a skill hex to see the skill's name and
+description. An agent has room for 18 hexes around it. If it has more
+capabilities and skills than that, the last hex shows **+N** and its
+tooltip lists the rest.
+
+Task agents show a **TASK** pill below the agent label, and finished tasks
+are dimmed; see [Tasks](tasks.md#task-agents). A running task on a
+persistent agent shows as a chip on the hub; see
+[Tasks on persistent agents](tasks.md#tasks-on-persistent-agents).

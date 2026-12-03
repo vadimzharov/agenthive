@@ -18,12 +18,18 @@ nav:
   - Home: index.md
   - Use AgentHive:
       - Overview: use/index.md
-      - UI guide: ui-guide.md
       - Create and edit an agent: use/create-edit-agent.md
+      - Agents and the Hive view: use/agents.md
+      - Work with an agent: use/agent-page.md
+      - Tasks: use/tasks.md
+      - Credentials, repositories and saved configs: use/credentials.md
       - External URLs: use/external-urls.md
   - Administration and installation:
       - Installation: installation.md
       - Security notes: security.md
+      - Users and access: admin/users-and-access.md
+      - The Harness page: admin/harness-page.md
+      - Settings: admin/settings.md
       - Storage: admin/storage.md
   - Concepts:
       - The harness: concepts/harness.md

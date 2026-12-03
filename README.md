@@ -170,7 +170,7 @@ Helm release. Details: [Architecture](docs/architecture.md).
 **[AgentHive docs](https://vadimzharov.github.io/agenthive/)**: start with
 [installation](docs/installation.md), then
 [create your first agent](docs/use/create-edit-agent.md) and take the
-[UI tour](docs/ui-guide.md). Before exposing AgentHive to others, read the
+[UI tour](docs/use/index.md). Before exposing AgentHive to others, read the
 [security notes](docs/security.md). Scripting it? See the
 [REST API](docs/api/).
 

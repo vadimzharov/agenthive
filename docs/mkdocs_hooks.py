@@ -5,6 +5,7 @@ during ``mkdocs build`` via the ``on_post_build`` hook.  The viewer HTML
 is generated from a template with the try-it build flag injected.
 """
 
+import json
 import os
 import posixpath
 import re
@@ -32,6 +33,66 @@ REDIRECTS = {
     "guides/administration-api/": "api/guides/administration-api/",
 }
 
+# Pages that were split. The old page redirects each of its #fragments to
+# the page and section the content moved to; any other fragment (or none)
+# goes to the default target. Every mapped section must exist.
+SPLIT_REDIRECTS = {
+    "ui-guide/": {
+        "": "use/",
+        "path-urls": "use/#path-urls",
+        "multi-user": "admin/users-and-access/#multi-user",
+        "logging-in-local-mode": "admin/users-and-access/#logging-in-local-mode",
+        "proxy-mode-sidebar": "admin/users-and-access/#proxy-mode-sidebar",
+        "non-admin-users": "admin/users-and-access/#non-admin-users",
+        "agents": "use/agents/",
+        "owners-and-visibility-authmodelocal-proxy": "admin/users-and-access/#owners-and-visibility",
+        "change-owner": "admin/users-and-access/#change-owner",
+        "owner-banner": "admin/users-and-access/#owner-banner",
+        "task-instances": "use/tasks/#task-agents",
+        "finished-task-workspace": "use/tasks/#finished-task-workspace",
+        "show-finished-tasks": "use/tasks/#show-finished-tasks",
+        "tasks-on-persistent-agents": "use/tasks/#tasks-on-persistent-agents",
+        "stopping-and-starting-agents": "use/agents/#stopping-and-starting-agents",
+        "phase-badge": "use/agents/#phase-badge",
+        "staying-up-to-date": "use/agents/#staying-up-to-date",
+        "hive-view": "use/agents/#hive-view",
+        "creating-an-instance": "use/create-edit-agent/#the-create-dialog",
+        "step-1-agent": "use/create-edit-agent/#step-1-agent",
+        "step-2-repositories": "use/create-edit-agent/#step-2-repositories",
+        "step-3-capabilities": "use/create-edit-agent/#step-3-capabilities",
+        "step-4-skills": "use/create-edit-agent/#step-4-skills",
+        "step-5-credentials": "use/create-edit-agent/#step-5-credentials",
+        "step-6-review": "use/create-edit-agent/#step-6-review",
+        "disabled-create-and-save": "use/create-edit-agent/#disabled-create-and-save",
+        "hive-preview": "use/create-edit-agent/#hive-preview",
+        "editing-an-instance": "use/create-edit-agent/#edit-mode",
+        "editing-opencodejson": "use/create-edit-agent/#opencode-json",
+        "missing-credentials-and-skills": "use/create-edit-agent/#missing-credentials-and-skills",
+        "toolbox-on-or-off": "use/create-edit-agent/#agent-tools-toolbox",
+        "browser-and-headless-browser-in-task-mode": "use/tasks/#how-a-task-agent-differs",
+        "volume-retention": "use/create-edit-agent/#volume-retention",
+        "hostnames": "use/create-edit-agent/#hostnames",
+        "field-gating-for-non-admin-users": "admin/users-and-access/#field-gating-for-non-admin-users",
+        "working-with-an-instance": "use/agent-page/",
+        "scrolling-and-copying-in-the-tty": "use/agent-page/#scrolling-and-copying-in-the-tty",
+        "harness": "admin/harness-page/",
+        "capabilities-catalog": "admin/harness-page/#capabilities-catalog",
+        "capability-detail": "admin/harness-page/#capability-detail",
+        "definition-tab-extensions": "admin/harness-page/#definition-tab-extensions",
+        "namespace-defaults-admins-only": "admin/harness-page/#namespace-defaults",
+        "toolbox": "admin/harness-page/#toolbox",
+        "skills": "admin/harness-page/#skills",
+        "credentials": "use/credentials/#credentials",
+        "credentials-in-multi-user-mode": "use/credentials/#credentials-in-multi-user-mode",
+        "api-keys": "admin/users-and-access/#api-keys",
+        "repositories": "use/credentials/#repositories",
+        "repositories-in-multi-user-mode": "use/credentials/#repositories-in-multi-user-mode",
+        "saved-configs": "use/credentials/#saved-configs",
+        "saved-configs-in-multi-user-mode": "use/credentials/#saved-configs-in-multi-user-mode",
+        "settings": "admin/settings/",
+    },
+}
+
 _REDIRECT_TEMPLATE = """<!doctype html>
 <html lang="en">
 <head>
@@ -46,23 +107,70 @@ _REDIRECT_TEMPLATE = """<!doctype html>
 </html>
 """
 
+# No meta refresh here: it would fire before the script could pick the
+# section. Browsers without JavaScript get the link list instead.
+_SPLIT_REDIRECT_TEMPLATE = """<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Moved</title>
+<meta name="robots" content="noindex">
+<link rel="canonical" href="{default}">
+<script>
+var map = {mapping};
+var key = decodeURIComponent(location.hash.slice(1));
+location.replace(map[key] || ("{default}" + location.hash));
+</script>
+</head>
+<body><p>This page was split. Its content is now at <a href="{default}">{default}</a>.</p></body>
+</html>
+"""
+
+_ID_RE = re.compile(r'\bid="([^"]+)"')
+
+
+def _check_target(site_dir, old, new):
+    path, _, frag = new.partition("#")
+    page = os.path.join(site_dir, path, "index.html")
+    if not os.path.isfile(page):
+        raise RuntimeError(f"Redirect target {new} (from {old}) is not a built page")
+    if frag:
+        with open(page, encoding="utf-8") as f:
+            if frag not in _ID_RE.findall(f.read()):
+                raise RuntimeError(f"Redirect target {new} (from {old}) has no #{frag}")
+
+
+def _relative(old, new):
+    path, _, frag = new.partition("#")
+    rel = posixpath.relpath(path or ".", old) + "/"
+    return rel + ("#" + frag if frag else "")
+
 
 def _write_redirects(site_dir):
-    """Write a redirect page at each old URL in REDIRECTS.
+    """Write a redirect page at each old URL in REDIRECTS and SPLIT_REDIRECTS.
 
     Targets are relative, so the same pages work under /docs/ in the app
     and under a project prefix on GitHub Pages.
     """
+    pages = {}
     for old, new in REDIRECTS.items():
+        _check_target(site_dir, old, new)
+        pages[old] = _REDIRECT_TEMPLATE.format(target=_relative(old, new))
+    for old, sections in SPLIT_REDIRECTS.items():
+        for frag, new in sections.items():
+            _check_target(site_dir, old + ("#" + frag if frag else ""), new)
+        mapping = {frag: _relative(old, new) for frag, new in sections.items() if frag}
+        pages[old] = _SPLIT_REDIRECT_TEMPLATE.format(
+            default=_relative(old, sections[""]),
+            mapping=json.dumps(mapping, sort_keys=True),
+        )
+    for old, html in pages.items():
         dest = os.path.join(site_dir, old, "index.html")
         if os.path.exists(dest):
             raise RuntimeError(f"Redirect for {old} would overwrite a real page")
-        if not os.path.isfile(os.path.join(site_dir, new, "index.html")):
-            raise RuntimeError(f"Redirect target {new} (from {old}) is not a built page")
-        target = posixpath.relpath(new, old) + "/"
         os.makedirs(os.path.dirname(dest), exist_ok=True)
         with open(dest, "w", encoding="utf-8") as f:
-            f.write(_REDIRECT_TEMPLATE.format(target=target))
+            f.write(html)
 
 
 def on_config(config):

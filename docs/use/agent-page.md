@@ -1,0 +1,134 @@
+# Work with an agent
+
+Click an agent under **Agents** in the sidebar, or its name in the
+[Agents table](agents.md), to open its page.
+
+![Embedded terminal](../images/terminal.png)
+
+Persistent agents open on **TTY**. Task agents open on **Output**; see
+[Tasks](tasks.md#output-tab) for their tabs.
+
+| Tab | What it is |
+|---|---|
+| **TTY** | The agent's own terminal, with no extra login. |
+| **Bash** | A shell in the agent's container. |
+| **Browser** | The browser the agent drives, when the Browser capability is on. |
+| **Status** | What's going on with the agent, from Kubernetes. |
+| **Tasks** | Persistent agents: tasks queued on this agent. See [Tasks on persistent agents](tasks.md#tasks-on-persistent-agents). |
+
+## TTY
+
+**TTY** is the agent's own terminal: Claude Code and Codex in persistent
+mode, and opencode when its optional Terminal capability is on. The session
+keeps running when you close the tab, and everyone who opens it shares the
+same session. See [Scrolling and copying in the TTY](#scrolling-and-copying-in-the-tty).
+
+opencode's own web UI isn't embedded; open it from the **WEB UI** column of
+the Agents table.
+
+## Bash
+
+**Bash** is a shell in the agent container, started in `/workspace`. It
+runs as the agent's user (UID 1000), the same user the agent process runs
+as. It shows an identity banner at startup and uses Bash when it's
+installed (for example, with the toolbox), otherwise `sh`.
+
+It's a plain terminal: select text to copy it, and scroll with the wheel as
+usual. Click an `http:` or `https:` URL to open it in a new browser tab;
+other schemes are rejected. Switching tabs closes the inactive terminal
+session, the same as on the TTY tab.
+
+## Uploading files
+
+In persistent mode, drop files onto the TTY or Bash terminal, or paste an
+image from the clipboard, to upload it to `$AGENTHIVE_UPLOADS_DIR`. When
+the whole batch has uploaded, AgentHive types the uploaded paths at the
+prompt. A shared upload strip shows progress and errors.
+
+Uploads are limited to 10 files per batch and 50 MiB per file. They live on
+the agent's Data volume, shared with the agent. Clear files you no longer
+need with `rm -rf "$AGENTHIVE_UPLOADS_DIR"/*`. Older agents must be updated
+and restarted before uploads are available.
+
+## Browser
+
+With the **Browser** capability on, the **Browser** tab shows the
+Chromium sidecar's desktop: the same browser the agent drives over CDP, so
+you can watch what the agent does in it. The tab has its
+own **Copy browser password** button (username `admin`) for its public URL.
+The **Browser (headless)** capability has no desktop, so the tab is hidden.
+See [Browser choice](create-edit-agent.md#browser-choice).
+
+## Status
+
+**Status** shows what's going on with the agent, refreshed every few
+seconds:
+
+- for a Degraded agent, a banner with the reason, a hint when it's a known
+  workload problem, the last lines of a crash-looping container's log (from
+  its previous run), or hostname conflict details when the cause is a host
+  collision;
+- for a failed create, which step failed, each repository's clone result
+  with git's error, and **Edit & retry** and **Delete** buttons;
+- the latest change's steps, with how long each took, and conditions:
+  **Applied** (the agent's settings are applied), **Ready** (its pod, or
+  task, is up), and **HostConflict** (a hostname collides with another
+  Ingress or HTTPRoute on the cluster);
+- when there are hostname conflicts, a section that lists each conflict
+  with the hostname, which field it's on, and the conflicting resource
+  (kind, namespace, name, and AgentHive agent name if known);
+- **Pods**: every pod in the agent's namespace, with its conditions and
+  each container's state, reason, restarts and image;
+- **Volumes**: the PVCs, with their phase and size;
+- **Recent events** in the namespace (and the sandbox namespace), newest
+  first, with a **Warnings only** filter. Kubernetes keeps events for about
+  an hour.
+
+Log lines and events are shown with credentials in URLs removed. Secret and
+environment values are never shown.
+
+![Status tab](../images/status.png)
+
+## Pod Security badge and warnings
+
+A shield badge next to the agent's name shows the Pod Security Standard
+level of its namespace: green for `restricted`, amber for `baseline`, red
+for `privileged`. The tooltip shows the reason. The browser sidecar (full or
+headless) runs under `restricted` and doesn't lower the agent's level.
+buildkitd runs in a separate `hive-<id>-build` namespace and doesn't affect
+it either.
+
+![Agent page PSA badge](../images/agent-page-psa-badge.png)
+
+When this agent's buildkitd actually runs privileged, a red banner at the
+top of the page warns "buildkitd runs privileged: anyone controlling this
+agent's builds can gain root on the node." The banner follows the mode the
+agent is running with, not the current fleet setting: after the setting
+changes, it stays as it was until you run Update. Agents created before the
+separate build namespace existed count as privileged until updated. The
+create and edit dialog shows the same red warning in its Docker build
+section when saving would apply the privileged mode.
+
+![Agent page privileged buildkit warning](../images/agent-page-privileged-warning.png)
+
+## Open in new tab
+
+**Open in new tab** opens the agent's own public URL for that view (its
+hostname from the create dialog), when it has one. Sign in with the
+username shown beside the link in the Agents table, and the password from
+the matching **Copy … password** button there. See
+[External URLs](external-urls.md).
+
+## Scrolling and copying in the TTY
+
+| To | Do |
+|---|---|
+| Scroll back through output | Mouse wheel or touchpad. The terminal keeps the last 20,000 lines. Scroll back down to the bottom, or press `q`, to return to the live view. Full-screen views (opencode, some Codex screens) handle the wheel themselves. |
+| Copy | Drag across the text. It's copied when you release the mouse, even if you release it outside the terminal. |
+| Copy the whole history | **Copy pane history** in the TTY hint bar copies the tmux scrollback. Histories above 8 MiB keep the newest text. If clipboard access fails, the history downloads as a `.txt` file. |
+| Select exactly what's on screen | **Shift**+drag (**Option**+drag on macOS), then Ctrl+C or Ctrl+Shift+C. |
+| Paste | Ctrl+V or Ctrl+Shift+V. |
+| Open a URL | Click the link; it opens in a new browser tab. URLs that wrap onto the next line open in full. Only `http:` and `https:` links open; other schemes and URLs with credentials are ignored. OSC 8 hyperlinks (link text that differs from the URL) don't open in the TTY tab, because tmux doesn't pass them through. A `localhost` URL opens on your own machine, not in the agent's pod. |
+
+On the agent's own public URL (**Open in new tab**), a plain drag doesn't
+reach your clipboard. Use **Shift**+drag (**Option**+drag on macOS) there.

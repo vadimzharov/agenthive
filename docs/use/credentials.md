@@ -1,0 +1,117 @@
+# Credentials, repositories and saved configs
+
+These three pages hold things you create once and attach to any number of
+agents. [Use AgentHive](index.md#before-you-create-an-agent) explains which
+ones you need before your first agent.
+
+## Credentials {#credentials}
+
+![Credentials page](../images/credentials.png)
+
+Secrets you create once and attach to many agents:
+
+- **SSH deploy keys**, to clone and push repositories;
+- **environment** credentials: bundles of environment variables such as
+  `ANTHROPIC_API_KEY`, `LLM_API_KEY` or `GH_TOKEN`;
+- **registry** logins, for pushing images with the Docker build capability.
+
+Values are never shown again after you save them: the page shows only the
+name and, for an environment bundle, the variable names.
+
+**Edit** replaces credential material. Every field opens empty (stored
+values are never shown), and a field you leave blank keeps its stored
+value. SSH key fields show what you type as plain text, so you can check a
+pasted key; the registry username and password are masked while you type,
+and must be replaced together. Environment bundles use key/value rows:
+existing values stay hidden and unchanged until you type over them,
+removing a row removes that key, and pasted `KEY=VALUE` lines split at the
+first `=`.
+
+Editing changes the stored credential only. Agents it's attached to show
+**Update available**; run their Update to copy the new value in, then
+restart them when they show **Restart pending**.
+
+The **Used by** column lists the agents each credential is attached to.
+While it's attached to any, **Delete** is disabled (hover it to see which
+agents): detach it from each one with **Edit** first.
+
+### Credentials in multi-user mode
+
+In `auth.mode=local` and `auth.mode=proxy`, credentials are personal by
+default. The table has an **Access** column (Personal / Shared); admins
+also get an **Owner** column.
+
+![Admin credentials with Owner and Access columns](../images/admin-credentials.png)
+
+**Non-admin users** see only their own credentials plus any shared with
+them. Shared credentials can't be edited; only an admin can change them.
+
+![Non-admin credentials view](../images/alice-credentials.png)
+
+**Sharing:** admins can share their own or unowned credentials with all
+users using the **Share** button. A confirmation warns that sharing
+discloses the credential's value to every user who attaches it.
+**Unshare** stops other users from attaching it; agents that already have
+it keep it, and those agents still have the value, so rotate the
+credential to revoke it.
+
+When you edit an agent with an attached credential that isn't in your
+list, the dialog shows it as "not in your credentials (deleted, or no
+longer shared with you)". A credential that was only unshared stays
+attached and keeps working; a deleted one blocks saving until you remove
+it. See [Missing credentials and skills](create-edit-agent.md#missing-credentials-and-skills).
+
+![Edit dialog — a credential that's no longer shared with you](../images/alice-edit-unshared-credential.png)
+
+In `auth.mode=none` there's no Owner column and no Share button.
+
+## Repositories
+
+![Repositories page](../images/repositories.png)
+
+Your list of git repositories (SSH URL, display name, default branch),
+which the create dialog's **Repositories** step offers. To clone a private
+repository, the agent also needs an SSH deploy key that the git host
+accepts; see [Step 2: Repositories](create-edit-agent.md#step-2-repositories).
+
+The **Used by** column lists the agents that were created with each
+repository (matched by URL). Deleting a repository is always allowed and
+doesn't affect those agents: each keeps its own copy of the URL and its
+cloned workspace. The delete confirmation names them.
+
+### Repositories in multi-user mode
+
+In `auth.mode=local` and `auth.mode=proxy`, repositories work like
+credentials: personal by default, with an **Access** column and, for
+admins, an **Owner** column. Admins can share admin-owned or unowned
+repositories with all users using **Share** / **Unshare**. Non-admin users
+see their own plus shared repositories. Access keys stay in Credentials:
+to clone a shared repository, a user also needs access to a matching SSH
+credential.
+
+## Saved configs {#saved-configs}
+
+A saved config is a snapshot of an agent's config, saved with **Save
+config** on a running persistent agent. Claude Code and Codex snapshots
+include login and session history; opencode snapshots include config files
+only (such as agents, commands, plugins and themes), without login or
+session history.
+
+To use one, choose **Start from a saved config** on the first step of the
+create dialog; it's restored into the new agent once, at creation. See
+[Restore from a saved config](create-edit-agent.md#restore-from-saved-config).
+
+**Access files** opens a terminal on a temporary copy of the saved files,
+so you can inspect or edit them. Then **Save changes**, **Save as** a new
+saved config, or **Discard**.
+
+### Saved configs in multi-user mode
+
+In `auth.mode=local` and `auth.mode=proxy`, saved configs are personal and
+can't be shared. Non-admin users see only their own. Admins see all saved
+configs, with an **Owner** column. **Save config** always saves as the
+current user, even when an admin does it from another user's agent.
+
+![Admin saved configs with Owner column](../images/admin-saved-configs.png)
+
+![Non-admin saved configs view](../images/alice-saved-configs.png)

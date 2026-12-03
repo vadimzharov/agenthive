@@ -59,6 +59,28 @@ if mkdocs build --strict --config-file "$tmp/mkdocs.yml" >"$tmp/broken-anchor.lo
 fi
 
 echo "strict docs build rejects broken page and anchor links"
+cp "$root/docs/index.md" "$tmp/docs/index.md"
+
+# Meta-test: a split-page redirect to a section that doesn't exist fails
+# the build, so old #fragment links can't silently land on the wrong place.
+# Builds in its own directory: a failed build leaves a half-written site.
+tmp5=$(mktemp -d)
+trap 'rm -rf "$tmp" "$_neg_tmp" "$tmp5"' EXIT HUP INT TERM
+cp "$root/mkdocs.yml" "$tmp5/mkdocs.yml"
+cp -R "$root/docs" "$tmp5/docs"
+sed 's|"use/tasks/#show-finished-tasks"|"use/tasks/#no-such-section"|' \
+  "$root/docs/mkdocs_hooks.py" > "$tmp5/docs/mkdocs_hooks.py"
+if AGENTHIVE_OPENAPI_SPEC="$root/api/openapi/openapi.yaml" mkdocs build --strict --config-file "$tmp5/mkdocs.yml" >"$tmp5/broken-redirect.log" 2>&1; then
+  echo "docs build accepted a redirect to a missing section" >&2
+  exit 1
+fi
+if ! grep -q "has no #no-such-section" "$tmp5/broken-redirect.log"; then
+  echo "docs build failed, but not on the missing redirect section:" >&2
+  tail -20 "$tmp5/broken-redirect.log" >&2
+  exit 1
+fi
+rm -rf "$tmp5"
+echo "redirects to missing sections are rejected"
 
 # Meta-test: excluded nav leak — rebuild with an excluded file in nav and
 # confirm the Markdown copy is not generated.
