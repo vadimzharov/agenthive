@@ -38,6 +38,19 @@ if [ "$actual" -ne "$2" ]; then rm -f "$tmp"; exit 43; fi
 mv "$tmp" "$dir/$1"
 printf '%s' "$dir"`
 
+const uploadDestinationScript = `set -eu
+root=$1; sub=$2; name=$3; overwrite=$4; size=$5
+dir="$root${sub:+/$sub}"
+mkdir -p "$dir"
+dest="$dir/$name"
+if [ -e "$dest" ] && [ "$overwrite" != true ]; then echo EXISTS >&2; exit 17; fi
+tmp="$dir/.$name.partial"
+trap 'rm -f "$tmp"' EXIT
+cat > "$tmp"
+actual=$(wc -c < "$tmp")
+if [ "$actual" -ne "$size" ]; then rm -f "$tmp"; exit 43; fi
+mv -f "$tmp" "$dest"`
+
 // UploadFile writes a streamed upload into the instance's persistent Data volume.
 func (p *Provisioner) UploadFile(ctx context.Context, target ShellTarget, fileName string, size int64, r io.Reader) (string, error) {
 	name, err := generatedUploadName(fileName, time.Now().UTC())
@@ -89,23 +102,8 @@ func uploadsDirectory(agentType AgentType) string {
 // UploadFileTo writes a file beneath a resolved instance volume path. Callers
 // must validate root and subpath before invoking this method.
 func (p *Provisioner) UploadFileTo(ctx context.Context, target ShellTarget, root, subpath, name string, overwrite bool, size int64, r io.Reader) (string, error) {
-	script := `set -eu
-root=$1; sub=$2; name=$3; overwrite=$4; size=$5
-dir="$root${sub:+/$sub}"
-mkdir -p "$dir"
-dest="$dir/$name"
-if [ -e "$dest" ] && [ "$overwrite" != true ]; then echo EXISTS >&2; exit 17; fi
-tmp="$dir/.$name.partial"
-trap 'rm -f "$tmp"' EXIT
-cat > "$tmp"
-actual=$(wc -c < "$tmp")
-if [ "$actual" -ne "$size" ]; then rm -f "$tmp"; exit 43; fi
-mv -f "$tmp" "$dest"`
-	flag := "false"
-	if overwrite {
-		flag = "true"
-	}
-	if err := p.execNonInteractive(ctx, target, []string{"/bin/sh", "-c", script, "sh", root, subpath, name, flag, fmt.Sprint(size)}, r, io.Discard); err != nil {
+	args := uploadDestinationCommand(root, subpath, name, overwrite, size)
+	if err := p.execNonInteractive(ctx, target, args, r, io.Discard); err != nil {
 		if strings.Contains(err.Error(), "UPLOADS_DIR_MISSING") {
 			return "", ErrUploadsUnavailable
 		}
@@ -125,6 +123,14 @@ mv -f "$tmp" "$dest"`
 		return "", err
 	}
 	return path.Join(root, subpath, name), nil
+}
+
+func uploadDestinationCommand(root, subpath, name string, overwrite bool, size int64) []string {
+	flag := "false"
+	if overwrite {
+		flag = "true"
+	}
+	return []string{"/bin/sh", "-c", uploadDestinationScript, "sh", root, subpath, name, flag, fmt.Sprint(size)}
 }
 
 var uploadInvalid = regexp.MustCompile(`[^A-Za-z0-9._-]+`)

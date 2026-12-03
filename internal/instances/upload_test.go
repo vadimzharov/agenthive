@@ -2,9 +2,26 @@ package instances
 
 import (
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 )
+
+func TestUploadDestinationCommandUsesPositionalArguments(t *testing.T) {
+	cmd := uploadDestinationCommand("/workspace", "repo/test data", "name; touch /tmp/pwned", true, 123)
+	if len(cmd) != 9 || cmd[0] != "/bin/sh" || cmd[1] != "-c" || cmd[3] != "sh" {
+		t.Fatalf("unexpected command layout: %#v", cmd)
+	}
+	if !strings.Contains(cmd[2], "root=$1; sub=$2; name=$3; overwrite=$4; size=$5") {
+		t.Fatalf("script does not assign positional args: %s", cmd[2])
+	}
+	if strings.Contains(cmd[2], "/workspace") || strings.Contains(cmd[2], "repo/test data") || strings.Contains(cmd[2], "name; touch") {
+		t.Fatalf("user path/name was interpolated into script: %s", cmd[2])
+	}
+	if cmd[4] != "/workspace" || cmd[5] != "repo/test data" || cmd[6] != "name; touch /tmp/pwned" || cmd[7] != "true" || cmd[8] != strconv.FormatInt(123, 10) {
+		t.Fatalf("positional args are wrong: %#v", cmd[4:])
+	}
+}
 
 func TestSanitizeUploadName(t *testing.T) {
 	cases := []struct{ input, want string }{
