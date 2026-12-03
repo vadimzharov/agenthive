@@ -38,9 +38,8 @@ export function FilesPage({ instance, onInsert }) {
     const rows = batch.map((file) => ({ file, name: file.name, size: file.size, progress: 0, status: "queued" }));
     setFiles((current) => [...current, ...rows]);
     for (const row of rows) {
-      if (dest === "config" && row.size > 5 * 1024 * 1024 && !window.confirm(`${row.name} is over 5 MB. It will be included in saved configs and can affect agent behavior. Upload anyway?`)) {
-        setFiles((current) => current.filter((item) => item !== row));
-      } else await send(row, false);
+      if (dest === "config" && row.size > 5 * 1024 * 1024) setFiles((current) => current.map((item) => item === row ? { ...item, status: "confirm" } : item));
+      else await send(row, false);
     }
   }
   async function send(row, overwrite) {
@@ -82,6 +81,7 @@ export function FilesPage({ instance, onInsert }) {
     <ul className="max-w-4xl divide-y divide-border">{files.map((file, index) => <li key={`${file.name}-${index}`} className="py-3 flex flex-wrap items-center gap-3 text-sm">
       <span className="min-w-48 flex-1 truncate">{file.name} <span className="text-xs text-muted-foreground">{(file.size / 1048576).toFixed(2)} MiB</span></span>
       {file.status === "uploading" && <progress className="w-36" value={file.progress} max="1" />}
+      {file.status === "confirm" && <><span className="text-amber-400">Included in saved configs; may affect agent behavior.</span><Button size="sm" variant="secondary" onClick={() => send(file, false)}>Upload anyway</Button><Button size="sm" variant="ghost" onClick={() => setFiles((cur) => cur.filter((item) => item !== file))}>Cancel</Button></>}
       {file.status === "done" && <><code className="truncate text-xs">{file.path}</code><Button size="sm" variant="ghost" onClick={() => navigator.clipboard?.writeText(file.path)}>Copy path</Button><Button size="sm" variant="ghost" onClick={() => onInsert?.(quoteTerminalPath(file.path))}>Insert into terminal</Button></>}
       {file.status === "exists" && <><span className="text-amber-400">Already exists</span><Button size="sm" variant="secondary" onClick={() => send(file, true)}>Overwrite</Button><Button size="sm" variant="ghost" onClick={() => setFiles((cur) => cur.filter((item) => item !== file))}>Skip</Button></>}
       {file.status === "error" && <span className="text-destructive">{file.error}</span>}
