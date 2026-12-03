@@ -1,6 +1,7 @@
 package credentials
 
 import (
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"regexp"
@@ -11,6 +12,31 @@ import (
 )
 
 var envKeyPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+var fileNamePattern = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
+
+const MaxFileCredentialBytes = 64 * 1024
+
+func ValidateFileCredential(fileName, envVar, contentBase64 string) ([]byte, error) {
+	if fileName == "" || fileName == "." || fileName == ".." || !fileNamePattern.MatchString(fileName) {
+		return nil, fmt.Errorf("invalid fileName %q", fileName)
+	}
+	if envVar != "" {
+		if !envKeyPattern.MatchString(envVar) {
+			return nil, fmt.Errorf("invalid envVar %q", envVar)
+		}
+		if IsReservedEnvName(envVar) {
+			return nil, fmt.Errorf("environment variable %q is managed by AgentHive", envVar)
+		}
+	}
+	data, err := base64.StdEncoding.Strict().DecodeString(contentBase64)
+	if err != nil {
+		return nil, fmt.Errorf("contentBase64 must be valid base64")
+	}
+	if len(data) > MaxFileCredentialBytes {
+		return nil, fmt.Errorf("file content exceeds %d bytes", MaxFileCredentialBytes)
+	}
+	return data, nil
+}
 
 var reservedEnvNames = map[string]struct{}{
 	"HOME": {}, "PATH": {}, "TZ": {}, "AGENT_WORKDIR": {}, "GIT_CONFIG_GLOBAL": {}, "TERMINFO_DIRS": {},

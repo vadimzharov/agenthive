@@ -84,6 +84,42 @@ func TestCredentialMetadataNeverContainsSecretMaterial(t *testing.T) {
 	}
 }
 
+func TestFileCredentialMetadataOnlyAndMetadataUpdate(t *testing.T) {
+	client := fake.NewSimpleClientset()
+	manager := NewManager(client, "agenthive")
+	ctx := actor.With(context.Background(), "local:alice")
+	const secret = "private-file-bytes"
+	created, err := manager.Create(ctx, CreateRequest{Name: "kubeconfig", Kind: KindFile, FileName: "config.yaml", EnvVar: "KUBECONFIG", ContentBase64: base64.StdEncoding.EncodeToString([]byte(secret))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created.Size != len(secret) || created.FileName != "config.yaml" || created.EnvVar != "KUBECONFIG" {
+		t.Fatalf("metadata = %#v", created)
+	}
+	updated, err := manager.Update(ctx, created.ID, UpdateRequest{FileName: strPtr("kube.yaml"), EnvVar: strPtr("KUBECONFIG")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sec, err := client.CoreV1().Secrets("agenthive").Get(ctx, objectName(created.ID), metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(sec.Data["kube.yaml"]) != secret || len(sec.Data) != 1 {
+		t.Fatalf("updated file secret keys/content incorrect")
+	}
+	list, err := manager.List(ctx, "local:alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, _ := json.Marshal([]any{created, updated, list})
+	if strings.Contains(string(encoded), secret) {
+		t.Fatal("file bytes leaked through metadata response")
+	}
+	if _, err := manager.Update(ctx, created.ID, UpdateRequest{FileName: strPtr("../escape")}); err == nil {
+		t.Fatal("accepted invalid renamed filename")
+	}
+}
+
 func TestUpdateRegistryKeepsOrReplacesPairedLogin(t *testing.T) {
 	client := fake.NewSimpleClientset()
 	manager := NewManager(client, "agenthive")

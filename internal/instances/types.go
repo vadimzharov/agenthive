@@ -379,10 +379,12 @@ type StoredSpec struct {
 
 	// Credential IDs are stable references; names are retained for display
 	// and compatibility with existing clients. Empty means "none attached".
-	SSHCredentialName  string   `json:"sshCredentialName,omitempty"`
-	SSHCredentialID    string   `json:"sshCredentialId,omitempty"`
-	EnvCredentialNames []string `json:"envCredentialNames,omitempty"`
-	EnvCredentialIDs   []string `json:"envCredentialIds,omitempty"`
+	SSHCredentialName   string   `json:"sshCredentialName,omitempty"`
+	SSHCredentialID     string   `json:"sshCredentialId,omitempty"`
+	EnvCredentialNames  []string `json:"envCredentialNames,omitempty"`
+	EnvCredentialIDs    []string `json:"envCredentialIds,omitempty"`
+	FileCredentialNames []string `json:"fileCredentialNames,omitempty"`
+	FileCredentialIDs   []string `json:"fileCredentialIds,omitempty"`
 
 	// DockerConfigCredentialNames retains the display names for one or more saved
 	// registry credentials (credentials.KindRegistry) -- their
@@ -767,8 +769,10 @@ type CreateRequest struct {
 	// EnvCredentialNames optionally names one or more saved env-var
 	// bundles to attach; their values are merged (later names in the list
 	// win on a key collision) into this instance's own env Secret.
-	EnvCredentialNames []string `json:"envCredentialNames,omitempty"`
-	EnvCredentialIDs   []string `json:"envCredentialIds,omitempty"`
+	EnvCredentialNames  []string `json:"envCredentialNames,omitempty"`
+	EnvCredentialIDs    []string `json:"envCredentialIds,omitempty"`
+	FileCredentialNames []string `json:"fileCredentialNames,omitempty"`
+	FileCredentialIDs   []string `json:"fileCredentialIds,omitempty"`
 
 	// DockerConfigCredentialNames retains the display names for one or more saved
 	// registry credentials (see StoredSpec's own doc comment) to attach
@@ -946,8 +950,10 @@ type UpdateRequest struct {
 	// full attached set (not merged/appended). The UI always sends the
 	// complete desired set on every save, since that's the natural shape
 	// of a multi-select.
-	EnvCredentialNames []string `json:"envCredentialNames"`
-	EnvCredentialIDs   []string `json:"envCredentialIds"`
+	EnvCredentialNames  []string `json:"envCredentialNames"`
+	EnvCredentialIDs    []string `json:"envCredentialIds"`
+	FileCredentialNames []string `json:"fileCredentialNames"`
+	FileCredentialIDs   []string `json:"fileCredentialIds"`
 
 	// DockerConfigCredentialNames: nil (field omitted) means "leave the
 	// current set alone"; a non-nil slice -- including an empty one --

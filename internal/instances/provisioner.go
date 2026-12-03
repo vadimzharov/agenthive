@@ -176,6 +176,14 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		return nil, err
 	}
 	req.SSHCredentialID, req.EnvCredentialIDs, req.DockerConfigCredentialIDs = sshID, envIDs, registryIDs
+	fileIDs, fileNames, err := p.resolveFileCredentialReferences(ctx, ActorFrom(ctx), req.FileCredentialNames, req.FileCredentialIDs, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.FileCredentialIDs, req.FileCredentialNames = fileIDs, fileNames
+	if err := p.validateFileCredentials(ctx, fileIDs, envIDs, req.Env); err != nil {
+		return nil, err
+	}
 	if err := p.validateCustomEnvCredentialCollisions(ctx, req.Env, envIDs, req.EnvCredentialNames); err != nil {
 		return nil, err
 	}
@@ -404,6 +412,8 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		SSHCredentialID:             req.SSHCredentialID,
 		EnvCredentialNames:          req.EnvCredentialNames,
 		EnvCredentialIDs:            req.EnvCredentialIDs,
+		FileCredentialIDs:           req.FileCredentialIDs,
+		FileCredentialNames:         req.FileCredentialNames,
 		Env:                         append([]EnvVar(nil), req.Env...),
 		DockerConfigCredentialNames: req.DockerConfigCredentialNames,
 		DockerConfigCredentialIDs:   req.DockerConfigCredentialIDs,
@@ -829,6 +839,14 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 		return checkCreateWarnings{}, err
 	}
 	req.SSHCredentialID, req.EnvCredentialIDs, req.DockerConfigCredentialIDs = sshID, envIDs, registryIDs
+	fileIDs, fileNames, err := p.resolveFileCredentialReferences(ctx, ActorFrom(ctx), req.FileCredentialNames, req.FileCredentialIDs, nil)
+	if err != nil {
+		return checkCreateWarnings{}, err
+	}
+	req.FileCredentialIDs, req.FileCredentialNames = fileIDs, fileNames
+	if err := p.validateFileCredentials(ctx, fileIDs, envIDs, req.Env); err != nil {
+		return checkCreateWarnings{}, err
+	}
 	if err := p.validateCustomEnvCredentialCollisions(ctx, req.Env, envIDs, req.EnvCredentialNames); err != nil {
 		return checkCreateWarnings{}, err
 	}
@@ -864,6 +882,7 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 		AgentType: checkAgentType, Mode: firstNonEmpty(req.Mode, "persistent"),
 		LLMBaseURL: req.LLMBaseURL, LLMModels: req.LLMModels,
 		Env: req.Env, EnvCredentialIDs: envIDs, EnvCredentialNames: req.EnvCredentialNames,
+		FileCredentialIDs: fileIDs, FileCredentialNames: fileNames,
 		Capabilities:           req.Capabilities,
 		ResourceRequestsCPU:    firstNonEmpty(req.ResourceRequestsCPU, defaultCPU),
 		ResourceRequestsMemory: firstNonEmpty(req.ResourceRequestsMemory, defaultMemory),
@@ -1293,6 +1312,9 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	for _, id := range existing.EnvCredentialIDs {
 		existingIDs[id] = true
 	}
+	for _, id := range existing.FileCredentialIDs {
+		existingIDs[id] = true
+	}
 	for _, id := range existing.DockerConfigCredentialIDs {
 		existingIDs[id] = true
 	}
@@ -1366,6 +1388,13 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 			spec.DockerConfigCredentialNames = names
 		}
 	}
+	if req.FileCredentialIDs != nil || req.FileCredentialNames != nil {
+		ids, names, err := p.resolveFileCredentialReferences(ctx, ActorFrom(ctx), req.FileCredentialNames, req.FileCredentialIDs, existingIDs)
+		if err != nil {
+			return nil, err
+		}
+		spec.FileCredentialIDs, spec.FileCredentialNames = ids, names
+	}
 	if req.CustomSkills != nil {
 		spec.CustomSkills = customSkills
 	}
@@ -1426,6 +1455,9 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	// (issue #101). Only checked here; the controller copies their
 	// content when it applies the change.
 	if err := p.validateCustomEnvCredentialCollisions(ctx, spec.Env, spec.EnvCredentialIDs, spec.EnvCredentialNames); err != nil {
+		return nil, err
+	}
+	if err := p.validateFileCredentials(ctx, spec.FileCredentialIDs, spec.EnvCredentialIDs, spec.Env); err != nil {
 		return nil, err
 	}
 	if err := p.validateReferences(ctx, firstNonEmpty(spec.SSHCredentialID, spec.SSHCredentialName), credentialRefs(spec.EnvCredentialIDs, spec.EnvCredentialNames), credentialRefs(spec.DockerConfigCredentialIDs, spec.DockerConfigCredentialNames), spec.CustomSkills); err != nil {
@@ -2264,6 +2296,55 @@ func firstNonEmptyOrRandom(requested string) (string, error) {
 	return randomPassword()
 }
 
+func (p *Provisioner) validateFileCredentials(ctx context.Context, fileIDs, envIDs []string, vars []EnvVar) error {
+	if len(fileIDs) > 5 {
+		return fmt.Errorf("at most five file credentials may be attached")
+	}
+	reader, ok := p.creds.(CredentialMetadataReader)
+	if !ok {
+		return nil
+	}
+	files := map[string]bool{}
+	envs := map[string]bool{}
+	for _, id := range envIDs {
+		m, found, err := reader.CredentialByID(ctx, id)
+		if err != nil {
+			return err
+		}
+		if found {
+			for _, key := range m.EnvKeys {
+				envs[key] = true
+			}
+		}
+	}
+	for _, v := range vars {
+		envs[v.Name] = true
+	}
+	for _, id := range fileIDs {
+		m, found, err := reader.CredentialByID(ctx, id)
+		if err != nil {
+			return err
+		}
+		if !found {
+			return fmt.Errorf("file credential %q not found", id)
+		}
+		if files[m.FileName] {
+			return fmt.Errorf("duplicate fileName %q", m.FileName)
+		}
+		files[m.FileName] = true
+		if m.EnvVar != "" {
+			if envs[m.EnvVar] {
+				return fmt.Errorf("file credential %q envVar %q conflicts with another environment variable", m.Name, m.EnvVar)
+			}
+			if files["env:"+m.EnvVar] {
+				return fmt.Errorf("duplicate file envVar %q", m.EnvVar)
+			}
+			files["env:"+m.EnvVar] = true
+		}
+	}
+	return nil
+}
+
 func (p *Provisioner) validateCustomEnvCredentialCollisions(ctx context.Context, vars []EnvVar, ids, names []string) error {
 	reader, ok := p.creds.(CredentialMetadataReader)
 	if !ok {
@@ -2350,8 +2431,15 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 		}
 	}
 
+	customEnv := escapedEnvValues(spec.Env)
+	metadata := p.credentialMetadata(ctx)
+	for _, id := range credentialRefs(spec.FileCredentialIDs, spec.FileCredentialNames) {
+		if meta, ok := metadata[id]; ok && meta.EnvVar != "" {
+			customEnv = append(customEnv, map[string]string{"name": meta.EnvVar, "value": "/etc/agenthive/files/" + meta.FileName})
+		}
+	}
 	values := map[string]interface{}{
-		"customEnv":   escapedEnvValues(spec.Env),
+		"customEnv":   customEnv,
 		"instanceId":  spec.ID,
 		"agenthiveCA": map[string]interface{}{"enabled": p.internalTLS != nil},
 		"agentType":   string(spec.AgentType),

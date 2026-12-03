@@ -68,6 +68,83 @@ func TestCustomEnvRenderedInAgentContainerInOrder(t *testing.T) {
 	}
 }
 
+func TestFileCredentialVolumeRenderedTypedForAllAgentsAndModes(t *testing.T) {
+	for _, agentType := range []string{"opencode", "claude", "codex"} {
+		for _, mode := range []string{"persistent", "task"} {
+			t.Run(agentType+"/"+mode, func(t *testing.T) {
+				values := baseValues()
+				values["buildkit"] = map[string]interface{}{"enabled": false, "namespace": "test-build"}
+				values["agentType"], values["mode"] = agentType, mode
+				values["customEnv"] = []map[string]string{{"name": "KUBECONFIG", "value": "/etc/agenthive/files/kubeconfig.yaml"}}
+				found := false
+				for _, manifest := range renderInstanceChart(t, values) {
+					var h struct {
+						Kind string `json:"kind"`
+					}
+					if err := yaml.Unmarshal([]byte(manifest), &h); err != nil {
+						t.Fatal(err)
+					}
+					if mode == "persistent" && h.Kind != "StatefulSet" || mode == "task" && h.Kind != "Job" {
+						continue
+					}
+					var ps corev1.PodSpec
+					if mode == "persistent" {
+						var v appsv1.StatefulSet
+						if err := yaml.Unmarshal([]byte(manifest), &v); err != nil {
+							t.Fatal(err)
+						}
+						ps = v.Spec.Template.Spec
+					} else {
+						var v batchv1.Job
+						if err := yaml.Unmarshal([]byte(manifest), &v); err != nil {
+							t.Fatal(err)
+						}
+						ps = v.Spec.Template.Spec
+					}
+					found = true
+					vol := false
+					for _, v := range ps.Volumes {
+						if v.Name == "file-credentials" {
+							vol = true
+							if v.Secret == nil || v.Secret.SecretName != "test-files" || v.Secret.Optional == nil || !*v.Secret.Optional || v.Secret.DefaultMode == nil || *v.Secret.DefaultMode != 0440 {
+								t.Errorf("file Secret volume = %#v", v.Secret)
+							}
+						}
+					}
+					if !vol {
+						t.Fatal("file Secret volume missing")
+					}
+					c := containerByName(ps, "agent")
+					if c == nil {
+						t.Fatal("agent container missing")
+					}
+					mount := false
+					env := false
+					for _, m := range c.VolumeMounts {
+						if m.Name == "file-credentials" {
+							mount = true
+							if m.MountPath != "/etc/agenthive/files" || !m.ReadOnly || m.SubPath != "" {
+								t.Errorf("file mount = %#v", m)
+							}
+						}
+					}
+					for _, e := range c.Env {
+						if e.Name == "KUBECONFIG" && e.Value == "/etc/agenthive/files/kubeconfig.yaml" {
+							env = true
+						}
+					}
+					if !mount || !env {
+						t.Fatalf("file mount/env missing: mount=%v env=%v", mount, env)
+					}
+				}
+				if !found {
+					t.Fatal("agent workload missing")
+				}
+			})
+		}
+	}
+}
+
 func TestUniversalReservedEnvNamesCoverRenderedCommonAgentEnv(t *testing.T) {
 	var common map[string]struct{}
 	for _, agentType := range []string{"opencode", "claude", "codex"} {

@@ -224,6 +224,9 @@ func attachedCredentialIDs(spec *instances.StoredSpec) map[string]bool {
 	for _, id := range spec.DockerConfigCredentialIDs {
 		ids[id] = true
 	}
+	for _, id := range spec.FileCredentialIDs {
+		ids[id] = true
+	}
 	return ids
 }
 
@@ -232,8 +235,16 @@ func attachedCredentialIDs(spec *instances.StoredSpec) map[string]bool {
 // attach them anew -- e.g. an admin editing alice's instance that carries
 // her personal key, or alice after an admin unshared a credential she
 // attached (plan v2 section 4). They must still exist.
-func resolveCredentialRequestNames(w http.ResponseWriter, r *http.Request, manager *credentials.Manager, attached map[string]bool, sshID *string, sshName *string, envIDs *[]string, envNames *[]string, registryIDs *[]string, registryNames *[]string) error {
-	if *sshID == "" && *sshName == "" && len(*envIDs) == 0 && len(*envNames) == 0 && len(*registryIDs) == 0 && len(*registryNames) == 0 {
+func resolveCredentialRequestNames(w http.ResponseWriter, r *http.Request, manager *credentials.Manager, attached map[string]bool, sshID *string, sshName *string, envIDs *[]string, envNames *[]string, registryIDs *[]string, registryNames *[]string, fileIDs *[]string, fileNames *[]string) error {
+	if fileIDs == nil {
+		empty := []string{}
+		fileIDs = &empty
+	}
+	if fileNames == nil {
+		empty := []string{}
+		fileNames = &empty
+	}
+	if *sshID == "" && *sshName == "" && len(*envIDs) == 0 && len(*envNames) == 0 && len(*registryIDs) == 0 && len(*registryNames) == 0 && len(*fileIDs) == 0 && len(*fileNames) == 0 {
 		return nil
 	}
 	identity := identityFromContext(r.Context())
@@ -314,6 +325,20 @@ func resolveCredentialRequestNames(w http.ResponseWriter, r *http.Request, manag
 		writeError(w, http.StatusBadRequest, err)
 		return err
 	}
+	if err := resolveList(*fileNames, fileIDs, "file"); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return err
+	}
+	for _, id := range *fileIDs {
+		meta, found, err := manager.CredentialByID(r.Context(), id)
+		if err != nil || !found || meta.Kind != "file" {
+			if err == nil {
+				err = fmt.Errorf("file credential %q does not exist", id)
+			}
+			writeError(w, http.StatusBadRequest, err)
+			return err
+		}
+	}
 	return nil
 }
 
@@ -332,7 +357,7 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
-	if resolveCredentialRequestNames(w, r, s.creds, nil, &req.SSHCredentialID, &req.SSHCredentialName, &req.EnvCredentialIDs, &req.EnvCredentialNames, &req.DockerConfigCredentialIDs, &req.DockerConfigCredentialNames) != nil {
+	if resolveCredentialRequestNames(w, r, s.creds, nil, &req.SSHCredentialID, &req.SSHCredentialName, &req.EnvCredentialIDs, &req.EnvCredentialNames, &req.DockerConfigCredentialIDs, &req.DockerConfigCredentialNames, &req.FileCredentialIDs, &req.FileCredentialNames) != nil {
 		return
 	}
 	ctx, cancel := detachedContext(r, mutatingHandlerTimeout)
@@ -374,7 +399,7 @@ func (s *Server) handleCheckCreate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
-	if resolveCredentialRequestNames(w, r, s.creds, nil, &req.SSHCredentialID, &req.SSHCredentialName, &req.EnvCredentialIDs, &req.EnvCredentialNames, &req.DockerConfigCredentialIDs, &req.DockerConfigCredentialNames) != nil {
+	if resolveCredentialRequestNames(w, r, s.creds, nil, &req.SSHCredentialID, &req.SSHCredentialName, &req.EnvCredentialIDs, &req.EnvCredentialNames, &req.DockerConfigCredentialIDs, &req.DockerConfigCredentialNames, &req.FileCredentialIDs, &req.FileCredentialNames) != nil {
 		return
 	}
 
@@ -409,7 +434,7 @@ func (s *Server) handleCheckUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sshID, sshName := stringValue(req.SSHCredentialID), stringValue(req.SSHCredentialName)
-	if resolveCredentialRequestNames(w, r, s.creds, attachedCredentialIDs(spec), &sshID, &sshName, &req.EnvCredentialIDs, &req.EnvCredentialNames, &req.DockerConfigCredentialIDs, &req.DockerConfigCredentialNames) != nil {
+	if resolveCredentialRequestNames(w, r, s.creds, attachedCredentialIDs(spec), &sshID, &sshName, &req.EnvCredentialIDs, &req.EnvCredentialNames, &req.DockerConfigCredentialIDs, &req.DockerConfigCredentialNames, &req.FileCredentialIDs, &req.FileCredentialNames) != nil {
 		return
 	}
 	if req.SSHCredentialID != nil || req.SSHCredentialName != nil {
@@ -444,7 +469,7 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sshID, sshName := stringValue(req.SSHCredentialID), stringValue(req.SSHCredentialName)
-	if resolveCredentialRequestNames(w, r, s.creds, attachedCredentialIDs(spec), &sshID, &sshName, &req.EnvCredentialIDs, &req.EnvCredentialNames, &req.DockerConfigCredentialIDs, &req.DockerConfigCredentialNames) != nil {
+	if resolveCredentialRequestNames(w, r, s.creds, attachedCredentialIDs(spec), &sshID, &sshName, &req.EnvCredentialIDs, &req.EnvCredentialNames, &req.DockerConfigCredentialIDs, &req.DockerConfigCredentialNames, &req.FileCredentialIDs, &req.FileCredentialNames) != nil {
 		return
 	}
 	if req.SSHCredentialID != nil || req.SSHCredentialName != nil {
@@ -981,6 +1006,7 @@ func (s *Server) handleUpdateCredential(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	var req credentials.UpdateRequest
+	before, _, _ := s.creds.CredentialByID(r.Context(), cred.ID)
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err)
@@ -1002,7 +1028,13 @@ func (s *Server) handleUpdateCredential(w http.ResponseWriter, r *http.Request) 
 	case err != nil:
 		writeError(w, http.StatusBadRequest, err)
 	default:
-		writeJSON(w, http.StatusOK, updated)
+		if updated.Kind == credentials.KindFile {
+			rerender := before.EnvVar != updated.EnvVar || before.FileName != updated.FileName
+			updated.SyncFailures = s.provisioner.SyncFileCredential(r.Context(), updated.ID, rerender)
+			writeJSON(w, http.StatusOK, updated)
+		} else {
+			writeJSON(w, http.StatusOK, updated)
+		}
 	}
 }
 

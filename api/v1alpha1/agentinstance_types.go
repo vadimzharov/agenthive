@@ -253,6 +253,10 @@ type AgentInstanceSpec struct {
 	EnvCredentialNames []string `json:"envCredentialNames,omitempty"`
 	// +optional
 	EnvCredentialIDs []string `json:"envCredentialIds,omitempty"`
+	// +optional
+	FileCredentialNames []string `json:"fileCredentialNames,omitempty"`
+	// +optional
+	FileCredentialIDs []string `json:"fileCredentialIds,omitempty"`
 	// Env is the ordered list of user supplied non-secret variables.
 	// +optional
 	// +listType=atomic

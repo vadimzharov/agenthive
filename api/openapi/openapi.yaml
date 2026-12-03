@@ -5864,6 +5864,14 @@ components:
           type: array
           items:
             type: string
+        fileCredentialNames:
+          type: array
+          items:
+            type: string
+        fileCredentialIds:
+          type: array
+          items:
+            type: string
           description: Stable IDs of env credentials to attach.
         dockerConfigCredentialNames:
           type: array
@@ -6057,6 +6065,14 @@ components:
             Go type is `[]string` (no omitempty). Present (including `[]`)
             replaces the full set; absent keeps existing.
         envCredentialIds:
+          type: array
+          items:
+            type: string
+        fileCredentialNames:
+          type: array
+          items:
+            type: string
+        fileCredentialIds:
           type: array
           items:
             type: string
@@ -6687,6 +6703,14 @@ components:
           type: array
           items:
             type: string
+        fileCredentialNames:
+          type: array
+          items:
+            type: string
+        fileCredentialIds:
+          type: array
+          items:
+            type: string
         dockerConfigCredentialNames:
           type: array
           items:
@@ -7164,7 +7188,7 @@ components:
           description: Credential name.
         kind:
           type: string
-          enum: [ssh, env, registry]
+          enum: [ssh, env, registry, file]
           description: Credential kind.
         owner:
           type: string
@@ -7192,6 +7216,23 @@ components:
           description: >
             Only present for kind `registry` — the registry hostname
             this credential authenticates against.
+        fileName:
+          type: string
+          description: Only present for kind `file`; mounted file basename.
+        description:
+          type: string
+          description: Optional non-secret description of a file credential.
+        size:
+          type: integer
+          description: Decoded file size in bytes.
+        envVar:
+          type: string
+          description: Optional env var whose value is the mounted file path.
+        syncFailures:
+          type: array
+          items:
+            type: string
+          description: Instances where immediate file propagation failed.
         createdAt:
           type: string
           format: date-time
@@ -7221,7 +7262,7 @@ components:
           type: string
         kind:
           type: string
-          enum: [ssh, env, registry]
+          enum: [ssh, env, registry, file]
         owner:
           type: string
         shared:
@@ -7237,6 +7278,18 @@ components:
           description: Only present for env credentials; keys AgentHive manages for every agent type.
         registryServer:
           type: string
+        fileName:
+          type: string
+        description:
+          type: string
+        size:
+          type: integer
+        envVar:
+          type: string
+        syncFailures:
+          type: array
+          items:
+            type: string
         createdAt:
           type: string
           format: date-time
@@ -7271,7 +7324,7 @@ components:
           description: Credential name.
         kind:
           type: string
-          enum: [ssh, env, registry]
+          enum: [ssh, env, registry, file]
           description: Credential kind.
         shared:
           type: boolean
@@ -7311,6 +7364,19 @@ components:
           writeOnly: true
           description: >
             Only for kind `registry`. Registry password.
+        fileName:
+          type: string
+          description: File credential filename.
+        description:
+          type: string
+          description: Optional non-secret description.
+        envVar:
+          type: string
+          description: Optional env var set to the mounted file path.
+        contentBase64:
+          type: string
+          writeOnly: true
+          description: Base64 file contents; never returned.
       required:
         - name
         - kind
@@ -7373,6 +7439,16 @@ components:
           writeOnly: true
           description: >
             Only for kind `registry`. Go type is `*string`; nil = keep.
+        fileName:
+          type: [string, 'null']
+        description:
+          type: [string, 'null']
+        envVar:
+          type: [string, 'null']
+        contentBase64:
+          type: [string, 'null']
+          writeOnly: true
+          description: Replacement file content; never returned.
 
     ShareCredentialRequest:
       type: object

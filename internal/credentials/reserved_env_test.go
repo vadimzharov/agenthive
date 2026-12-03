@@ -1,6 +1,9 @@
 package credentials
 
-import "testing"
+import (
+	"encoding/base64"
+	"testing"
+)
 
 func TestReservedEnvNames(t *testing.T) {
 	for _, k := range []string{"HOME", "PATH", "TZ", "AGENTHIVE_ANYTHING"} {
@@ -18,5 +21,24 @@ func TestReservedEnvNames(t *testing.T) {
 	}
 	if err := ValidateEnvValues(map[string]string{"ANTHROPIC_API_KEY": "x", "ANTHROPIC_BASE_URL": "x"}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestValidateFileCredential(t *testing.T) {
+	if _, err := ValidateFileCredential("kubeconfig.yaml", "KUBECONFIG", "aGVsbG8="); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ name, env, data string }{{"../escape", "", ""}, {"bad/name", "", ""}, {"safe", "HOME", ""}, {"safe", "", "!!!!"}} {
+		if _, err := ValidateFileCredential(tc.name, tc.env, tc.data); err == nil {
+			t.Errorf("accepted invalid file credential %+v", tc)
+		}
+	}
+	large := base64.StdEncoding.EncodeToString(make([]byte, MaxFileCredentialBytes+1))
+	if _, err := ValidateFileCredential("safe", "", large); err == nil {
+		t.Fatal("accepted oversized file")
+	}
+	boundary := base64.StdEncoding.EncodeToString(make([]byte, MaxFileCredentialBytes))
+	if decoded, err := ValidateFileCredential("safe", "", boundary); err != nil || len(decoded) != MaxFileCredentialBytes {
+		t.Fatalf("64 KiB boundary rejected: size=%d err=%v", len(decoded), err)
 	}
 }
