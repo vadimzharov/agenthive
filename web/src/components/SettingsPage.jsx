@@ -21,7 +21,7 @@ export function SettingsPage() {
     <div>
       <div className="mb-6">
         <h2 className="text-lg font-semibold">Settings</h2>
-        <p className="text-sm text-muted-foreground mt-0.5">Fleet-wide configuration, grouped by concern. <a href={DOCS.uiGuideSettings} target="_blank" rel="noopener" className="text-accent hover:underline text-xs">Learn more</a></p>
+        <p className="text-sm text-muted-foreground mt-0.5">Fleet-wide configuration, grouped by concern. <a href={DOCS.settingsPage} target="_blank" rel="noopener" className="text-accent hover:underline text-xs">Learn more</a></p>
       </div>
 
       <div className="space-y-6">

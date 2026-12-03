@@ -85,7 +85,7 @@ export function HarnessPage({ instances = [] }) {
         <p className="text-sm text-muted-foreground mt-0.5">
           Every image AgentHive deploys alongside the agent itself, fleet-wide capability settings, and the skills
           that teach the agent to use them.{" "}
-          <a href={DOCS.uiGuideHarness} target="_blank" rel="noopener" className="text-accent hover:underline text-xs">Learn more</a>
+          <a href={DOCS.harnessPage} target="_blank" rel="noopener" className="text-accent hover:underline text-xs">Learn more</a>
         </p>
         {harnessOutdatedCount > 0 && (
           <p className="text-xs text-amber-300 mt-1">

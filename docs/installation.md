@@ -299,7 +299,7 @@ kubectl -n agenthive get agentinstances           # the instances, with their ph
    default domain, the StorageClass, and LLM gateway endpoints if you use one.
 3. Add **Credentials** (an `ANTHROPIC_API_KEY` or `LLM_API_KEY` env
    bundle, an SSH deploy key for private repositories).
-4. Create an instance. See the [UI guide](ui-guide.md).
+4. Create an instance. See [Create and edit an agent](use/create-edit-agent.md).
 
 **Built-in capability definitions.** AgentHive seeds built-in
 `AgentCapability` definitions (k8s-awareness, code-server, k8s-sandbox,

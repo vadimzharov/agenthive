@@ -173,7 +173,7 @@ export function CredentialsPage({ user, authMode }) {
             Saved once, attached to any number of instances from the instance form's SSH/env fields.
             Values are never shown again after creation -- only the name and (for env bundles) which keys
             it sets.{" "}
-            <a href={DOCS.uiGuideCredentials} target="_blank" rel="noopener" className="text-accent hover:underline text-xs">Learn more</a>
+            <a href={DOCS.credentials} target="_blank" rel="noopener" className="text-accent hover:underline text-xs">Learn more</a>
           </p>
         </div>
         <div className="flex gap-2 shrink-0">

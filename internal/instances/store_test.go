@@ -108,7 +108,7 @@ func TestCRConversionRoundTrip(t *testing.T) {
 func TestMigrateCredentialReferencesIdempotentAndDangling(t *testing.T) {
 	ctx := context.Background()
 	store, _ := newCRTestStore()
-	first := StoredSpec{Name: "first", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", SSHCredentialName: "ssh-old", EnvCredentialNames: []string{"env-old", "missing"}, DockerConfigCredentialNames: []string{"registry-old"}}
+	first := StoredSpec{Name: "first", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", SSHCredentialName: "ssh-old", EnvCredentialNames: []string{"env-old", "missing"}, DockerConfigCredentialNames: []string{"registry-old"}, BuildkitEnabled: true}
 	if err := store.Reserve(ctx, first, "r1"); err != nil {
 		t.Fatal(err)
 	}
@@ -760,7 +760,7 @@ func TestStoreSaveKeepsControllerStatus(t *testing.T) {
 	if after.Annotations[requestAnnotation] != "r2" {
 		t.Fatalf("request annotation = %q, want r2", after.Annotations[requestAnnotation])
 	}
-	if !after.Spec.BrowserEnabled {
+	if !crToSpec(after).BrowserEnabled {
 		t.Fatal("spec change not saved")
 	}
 }
