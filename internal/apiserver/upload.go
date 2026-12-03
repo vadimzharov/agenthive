@@ -15,6 +15,13 @@ import (
 
 var maxUploadBytes int64 = 50 << 20
 
+// SetMaxUploadBytes configures the shared terminal and Files tab upload cap.
+func SetMaxUploadBytes(n int64) {
+	if n > 0 {
+		maxUploadBytes = n
+	}
+}
+
 type instanceFileUploader interface {
 	UploadFile(context.Context, instances.ShellTarget, string, int64, io.Reader) (string, error)
 }
@@ -118,7 +125,6 @@ func (s *Server) handleUploadFile(w http.ResponseWriter, r *http.Request) {
 	}
 	finalName := instances.SanitizeUploadName(name)
 	var resultPath string
-	var err error
 	if dest == "uploads" {
 		resultPath, err = uploader.UploadFile(r.Context(), target, name, r.ContentLength, counter)
 	} else if advanced, ok := uploader.(destinationFileUploader); ok {

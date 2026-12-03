@@ -791,6 +791,15 @@ running; Status stays available.
   are inserted at the prompt after the batch succeeds. Clear files with
   `rm -rf "$AGENTHIVE_UPLOADS_DIR"/*`. It can connect
   to a running task pod too; after task completion, pod tabs cannot connect.
+- **Files** is available for a running persistent instance. Choose Uploads
+  for the flat terminal-drop folder, Workspace for files that remain with
+  the agent's work, Config for files included in saved configs, or Temp for
+  scratch files cleared on restart. Workspace suggests the instance's cloned
+  repository folders; a subfolder can also be typed directly. Large files in
+  Config need confirmation because they are saved and may change agent
+  behavior. Each file reports upload progress and its final path; existing
+  files offer Overwrite or Skip. Use Copy path or Insert into terminal after
+  upload. The per-file size limit is `uploads.maxFileSize`.
 - **Browser** (when enabled) is the Chromium sidecar's desktop in persistent
   mode, the same browser the agent drives over CDP. Task mode has no browser
   web UI or Service; the dashboard may still list a Browser tab while its

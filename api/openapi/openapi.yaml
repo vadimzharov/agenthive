@@ -1039,7 +1039,7 @@ paths:
       x-agenthive-access-level: owner
       x-agenthive-read-only-api-key-allowed: false
       summary: Upload a file to an instance
-      description: Streams one raw file body to the agent's persistent uploads directory on its Data volume. The response path identifies the uploaded file.
+      description: Streams one raw file body to a selected writable instance destination.
       tags: [Instances]
       security:
         - cookieAuth: []
@@ -1053,6 +1053,18 @@ paths:
           in: query
           required: true
           schema: { type: string, minLength: 1 }
+        - name: dest
+          in: query
+          required: false
+          schema: { type: string, enum: [uploads, workspace, config, tmp], default: uploads }
+        - name: subpath
+          in: query
+          required: false
+          schema: { type: string, maxLength: 200 }
+        - name: overwrite
+          in: query
+          required: false
+          schema: { type: boolean, default: false }
       requestBody:
         required: true
         content:
@@ -1073,11 +1085,21 @@ paths:
                   size: { type: integer, format: int64 }
         "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
-        "409": { $ref: "#/components/responses/Conflict" }
-        "413": { description: File exceeds the 50 MiB limit. }
+        "409":
+          description: Target already exists and overwrite was false.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error, exists, path]
+                properties:
+                  error: { type: string }
+                  exists: { type: boolean, enum: [true] }
+                  path: { type: string }
+        "413": { description: File exceeds the configured upload limit. }
         "411": { description: Content-Length is required. }
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
-        "507": { description: The instance Data volume is full. }
+        "507": { description: The destination volume is full. }
         "500": { $ref: "#/components/responses/InternalError" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
@@ -5412,8 +5434,13 @@ components:
         version:
           type: string
           description: Build version string.
+        maxUploadBytes:
+          type: integer
+          format: int64
+          description: Configured maximum size in bytes for each uploaded file.
       required:
         - version
+        - maxUploadBytes
 
     AuthIdentity:
       type: object

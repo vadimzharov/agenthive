@@ -21,10 +21,13 @@ import { validateOpenUrl } from "../lib/openUrl";
 // Pure content -- no header/back-button/loading chrome of its own. Those
 // live in AgentPage.jsx, which hosts this as one of its tabs alongside
 // ShellPage's content.
-export function AgentTerminalPage({ instance, onUploadFiles }) {
+export function AgentTerminalPage({ instance, onUploadFiles, pendingInsert = "", onInsertSent }) {
   const name = instance.spec.name;
   const id = instance.spec.id;
   const iframeRef = useRef(null);
+  const terminalReadyRef = useRef(false);
+  const pendingInsertRef = useRef(pendingInsert);
+  pendingInsertRef.current = pendingInsert;
   const messageHandlerRef = useRef(null);
   const dragRef = useRef({ active: false, count: 0 });
   const pointerDragRef = useRef(false);
@@ -61,6 +64,10 @@ export function AgentTerminalPage({ instance, onUploadFiles }) {
     });
     const handler = (e) => {
       if (e.source !== iframeRef.current?.contentWindow) return;
+      if (e.data?.type === "ah-term-ready") {
+        terminalReadyRef.current = true;
+        if (pendingInsertRef.current) { iframeRef.current?.contentWindow?.postMessage({ type: "ah-insert", text: pendingInsertRef.current }, "*"); pendingInsertRef.current = ""; onInsertSent?.(); }
+      }
       if (e.data?.type === "ah-pointer") {
         if (e.data.phase === "down") pointerDragRef.current = true;
         else if (e.data.phase === "up") pointerDragRef.current = false;
@@ -98,7 +105,7 @@ export function AgentTerminalPage({ instance, onUploadFiles }) {
       window.removeEventListener("mouseup", release);
       window.removeEventListener("blur", release);
     };
-  }, [id, onUploadFiles]);
+  }, [id, onUploadFiles, onInsertSent]);
 
   // Claude and Codex both wrap themselves in ttyd+tmux as their only UI
   // (no native web UI either way) -- opencode only has one when its

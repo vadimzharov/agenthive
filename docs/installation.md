@@ -79,11 +79,13 @@ chart.
 Every chart option is documented in the comments of
 [`charts/agenthive/values.yaml`](https://github.com/vadimzharov/agenthive/blob/main/charts/agenthive/values.yaml).
 
-File uploads to agent terminals allow files up to 50 MiB. If AgentHive is
-behind an ingress controller, configure its request-body limit to at least
-50 MiB as well. For ingress-nginx, add
+File uploads allow up to `uploads.maxFileSize` per file (default `50Mi`).
+The same value limits terminal drops and the Files tab. If AgentHive is
+behind an ingress controller, keep its request-body limit at least as large.
+For ingress-nginx with the default chart value, add
 `nginx.ingress.kubernetes.io/proxy-body-size: "50m"` to the AgentHive
-Ingress annotations. An HTTPRoute's body limit depends on its Gateway.
+Ingress annotations; raise it when you raise `uploads.maxFileSize`. An
+HTTPRoute's body limit depends on its Gateway.
 
 ## Local accounts (auth.mode=local)
 
