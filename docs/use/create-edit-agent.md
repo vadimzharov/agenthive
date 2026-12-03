@@ -157,11 +157,16 @@ the node:
 - **Kata Containers** runs the pod inside a lightweight virtual machine
   with its own kernel.
 
-Both cost some performance. The dropdown lists the runtime classes your
-cluster has (Kubernetes RuntimeClass objects); if it only shows the
-default, your cluster administrator hasn't installed a sandboxed runtime.
-One agent image works under every runtime, so you don't need special
-images.
+Both cost some performance. One agent image works under every runtime, so
+you don't need special images.
+
+**Runtime classes come from your Kubernetes cluster, not from
+AgentHive.** A cluster administrator has to install the runtime (gVisor or
+Kata Containers) on the nodes and create a Kubernetes RuntimeClass object
+for it. AgentHive reads the list of RuntimeClass objects from the cluster
+and offers exactly those in the dropdown. If none are configured, the
+dropdown shows only the cluster default, and there's nothing else to
+pick.
 
 You can change the runtime class after creation; the agent shows
 **Restart pending**, and the change applies when it restarts. An edit
