@@ -90,6 +90,10 @@ func TestCRDMatchesTypes(t *testing.T) {
 		t.Error("CRD has no spec.repos items schema")
 	}
 
+	if env := root.Properties["spec"].Properties["env"]; env.Items == nil || !reflect.DeepEqual(keys(env.Items.Properties), []string{"name", "value"}) {
+		t.Errorf("CRD spec.env items schema missing name/value properties: %+v", env)
+	}
+
 	for _, c := range cases {
 		want, got := jsonFields(c.goType), keys(c.node.Properties)
 		if !reflect.DeepEqual(want, got) {

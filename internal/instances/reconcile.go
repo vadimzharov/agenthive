@@ -375,6 +375,11 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 		if err := p.createNamespace(ctx, spec); err != nil {
 			return fmt.Errorf("creating namespace: %w", err)
 		}
+		if p.internalTLS != nil {
+			if err := p.internalTLS.PublishNamespace(ctx, spec.Namespace); err != nil {
+				log.Printf("warning: publishing AgentHive CA to %s: %v", spec.Namespace, err)
+			}
+		}
 		return nil
 	}); err != nil {
 		return applyResult{}, err

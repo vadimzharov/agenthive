@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bot, ListChecks, Power } from "lucide-react";
+import { Bot, ListChecks, Maximize2, Power, ZoomIn, ZoomOut } from "lucide-react";
 import { cn } from "../lib/utils";
 import { api } from "../lib/api";
 import { RestartBadge } from "./RestartDialog";
@@ -8,6 +8,7 @@ import { UpdateBadge } from "./InstanceTable";
 import { stepProgress, statusReason } from "./InstanceStatus";
 import { taskCompactLine } from "../lib/taskTimes";
 import { CAPABILITIES, isCapabilityOn } from "./hiveCapabilities";
+import { MIN_ZOOM, MAX_ZOOM, DRAG_THRESHOLD, zoomDeltaFromWheel, exponentialZoom, zoomTowardCursor, clampPan } from "../lib/hiveZoomPan";
 
 // Same hex-grid tessellation as the fleet table, just drawn instead of
 // listed: one hub hex per instance (name + phase) with its capability
@@ -537,6 +538,12 @@ export function HiveMap({ instances, loading, error, onSelect, onOpenAgentTab, o
     () => typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
   );
   const [mapRef, mapSize] = useElementSize();
+  // Separate ref to access the DOM node in event handlers (mapRef is a callback ref).
+  const mapNodeRef = useRef(null);
+  const mapRefWithNode = useCallback((el) => {
+    mapNodeRef.current = el;
+    mapRef(el);
+  }, [mapRef]);
   // Custom skills (issue #121): one list fetch for the whole map, not a
   // per-agent call. Only skills with showOnHive draw anything, so until
   // this resolves (or if it fails) the map just shows capabilities.
@@ -548,6 +555,147 @@ export function HiveMap({ instances, loading, error, onSelect, onOpenAgentTab, o
       .then((list) => setSkillsByName(new Map(list.map((sk) => [sk.name, sk]))))
       .catch(() => {});
   }, []);
+
+  // Zoom and pan state (issue #450) — single state object, functional
+  // updates, and a ref so the wheel listener doesn't need to re-register.
+  const [view, setView] = useState({ zoom: 1, x: 0, y: 0 });
+  const viewRef = useRef(view);
+  viewRef.current = view;
+
+  // Drag state refs (avoid re-renders during drag).
+  const isDragging = useRef(false);
+  const [dragging, setDragging] = useState(false);
+  const dragStart = useRef(null);
+  const panStart = useRef(null);
+  const wasDrag = useRef(false);
+
+  // Debounce will-change: drop it 150 ms after the last zoom change
+  // to avoid re-rasterizing on every wheel event.
+  const willChange = useRef(true);
+  const willChangeTimer = useRef(null);
+
+  const scheduleDropWillChange = useCallback(() => {
+    if (willChangeTimer.current) clearTimeout(willChangeTimer.current);
+    willChange.current = true;
+    willChangeTimer.current = setTimeout(() => {
+      willChange.current = false;
+      // Force re-render to apply the style change.
+      setView((v) => v);
+    }, 150);
+  }, []);
+
+  // Wheel handler — registered once per mount, non-passive.
+  useEffect(() => {
+    const container = mapNodeRef.current;
+    if (!container) return;
+
+    const onWheel = (e) => {
+      const r = zoomDeltaFromWheel(e, mapSize.height);
+      if (!r.isZoom) return;
+
+      e.preventDefault();
+      const { zoom: currentZoom, x, y } = viewRef.current;
+      const newZoom = clamp(exponentialZoom(currentZoom, r.delta), MIN_ZOOM, MAX_ZOOM);
+      if (newZoom === currentZoom) return;
+
+      const rect = container.getBoundingClientRect();
+      const pan = zoomTowardCursor({
+        currentZoom, newZoom, x, y,
+        cursorX: e.clientX - rect.left,
+        cursorY: e.clientY - rect.top,
+        containerW: rect.width,
+        containerH: rect.height,
+      });
+      setView({ zoom: newZoom, x: pan.x, y: pan.y });
+      scheduleDropWillChange();
+    };
+
+    container.addEventListener("wheel", onWheel, { passive: false });
+    return () => container.removeEventListener("wheel", onWheel);
+  }, [mapSize.height, scheduleDropWillChange]);
+
+  // Suppress click on the map container (capture phase) if it was a drag,
+  // so the click never reaches a hex. Only suppress the single click that
+  // ends the drag — reset wasDrag immediately so later clicks (e.g. zoom
+  // buttons) are not swallowed.
+  const suppressClick = useCallback((e) => {
+    if (wasDrag.current) {
+      wasDrag.current = false;
+      e.stopPropagation();
+      e.preventDefault();
+    }
+  }, []);
+
+  // Pointer drag handlers — registered on window to track movement outside
+  // the container, and on the container for pointerdown.
+  useEffect(() => {
+    const container = mapNodeRef.current;
+    if (!container) return;
+
+    const onPointerDown = (e) => {
+      if (e.button !== 0) return;
+      // Reset wasDrag on every pointerdown so a drag ending outside the
+      // window still suppresses its click, and a subsequent pointerdown
+      // doesn't leave the flag from a previous drag.
+      wasDrag.current = false;
+      // Ignore pointerdown on zoom buttons (they have data-hive-zoom-btn).
+      if (e.target.closest("[data-hive-zoom-btn]")) return;
+      isDragging.current = true;
+      setDragging(true);
+      dragStart.current = { clientX: e.clientX, clientY: e.clientY };
+      panStart.current = { ...viewRef.current };
+    };
+
+    const onPointerMove = (e) => {
+      if (!isDragging.current) return;
+      const dx = e.clientX - dragStart.current.clientX;
+      const dy = e.clientY - dragStart.current.clientY;
+      if (Math.abs(dx) > DRAG_THRESHOLD || Math.abs(dy) > DRAG_THRESHOLD) {
+        wasDrag.current = true;
+      }
+      const { x: px, y: py } = panStart.current;
+      const { zoom } = viewRef.current;
+      const contentW = mapSize.width;
+      const contentH = mapSize.height;
+      const newPan = clampPan({
+        x: px + dx, y: py + dy, zoom,
+        contentW, contentH,
+        containerW: mapSize.width, containerH: mapSize.height,
+      });
+      setView((v) => ({ ...v, x: newPan.x, y: newPan.y }));
+    };
+
+    const onPointerUp = () => {
+      isDragging.current = false;
+      setDragging(false);
+    };
+
+    container.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", onPointerUp);
+    container.addEventListener("click", suppressClick, true);
+    return () => {
+      container.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+      container.removeEventListener("click", suppressClick, true);
+    };
+  }, [mapSize, suppressClick]);
+
+  // Zoom button handler — zooms toward center of container.
+  const zoomBy = useCallback((factor) => {
+    setView((v) => {
+      const newZoom = clamp(v.zoom * factor, MIN_ZOOM, MAX_ZOOM);
+      if (newZoom === v.zoom) return v;
+      const pan = zoomTowardCursor({
+        currentZoom: v.zoom, newZoom, x: v.x, y: v.y,
+        cursorX: mapSize.width / 2, cursorY: mapSize.height / 2,
+        containerW: mapSize.width, containerH: mapSize.height,
+      });
+      scheduleDropWillChange();
+      return { zoom: newZoom, x: pan.x, y: pan.y };
+    });
+  }, [mapSize, scheduleDropWillChange]);
 
   // Sorted so the scatter below is keyed by the instance *set*, not by
   // whatever order this particular fetch happened to return -- otherwise
@@ -581,30 +729,80 @@ export function HiveMap({ instances, loading, error, onSelect, onOpenAgentTab, o
     return <p className="text-sm text-muted-foreground px-4 py-6">No instances yet.</p>;
   }
   return (
-    <div ref={mapRef} className="relative h-full min-h-[560px] overflow-hidden">
-      {instances.map((inst, i) => {
-        const pos = posById.get(inst.spec.id);
-        if (!pos) return null;
-        return (
-          <AgentCluster
-            key={inst.spec.id}
-            instance={inst}
-            index={i}
-            pos={pos}
-            scale={scale}
-            onSelect={onSelect}
-            onOpenAgentTab={onOpenAgentTab}
-            onRestart={onRestart}
-            onUpdate={onUpdate}
-            labels={labels}
-            skillsByName={skillsByName}
-            hovered={hoveredName === inst.spec.id}
-            dimmed={hoveredName !== null && hoveredName !== inst.spec.id}
-            onHoverChange={(h) => setHoveredName(h === null ? null : inst.spec.id)}
-            reducedMotion={reducedMotion}
-          />
-        );
-      })}
+    <div
+      ref={mapRefWithNode}
+      className="relative h-full min-h-[560px] overflow-hidden select-none"
+      style={{ cursor: dragging ? "grabbing" : "grab" }}
+    >
+      <div
+        className="absolute inset-0"
+        style={{
+          transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})`,
+          transformOrigin: "0 0",
+          willChange: willChange.current ? "transform" : "auto",
+        }}
+      >
+        {instances.map((inst, i) => {
+          const pos = posById.get(inst.spec.id);
+          if (!pos) return null;
+          return (
+            <AgentCluster
+              key={inst.spec.id}
+              instance={inst}
+              index={i}
+              pos={pos}
+              scale={scale}
+              onSelect={onSelect}
+              onOpenAgentTab={onOpenAgentTab}
+              onRestart={onRestart}
+              onUpdate={onUpdate}
+              labels={labels}
+              skillsByName={skillsByName}
+              hovered={hoveredName === inst.spec.id}
+              dimmed={hoveredName !== null && hoveredName !== inst.spec.id}
+              onHoverChange={(h) => setHoveredName(h === null ? null : inst.spec.id)}
+              reducedMotion={reducedMotion}
+            />
+          );
+        })}
+      </div>
+      {/* Zoom controls — outside the transform layer so they don't move */}
+      <div className="absolute bottom-4 right-4 z-10 flex flex-col gap-1">
+        <button
+          type="button"
+          className="hive-zoom-btn"
+          data-hive-zoom-btn
+          aria-label="Zoom in"
+          title="Zoom in"
+          onClick={() => zoomBy(1.25)}
+        >
+          <ZoomIn className="h-4 w-4" />
+        </button>
+        <button
+          type="button"
+          className="hive-zoom-btn"
+          data-hive-zoom-btn
+          aria-label="Zoom out"
+          title="Zoom out"
+          onClick={() => zoomBy(0.8)}
+        >
+          <ZoomOut className="h-4 w-4" />
+        </button>
+        <button
+          type="button"
+          className="hive-zoom-btn"
+          data-hive-zoom-btn
+          aria-label="Fit to view"
+          title="Fit to view"
+          onClick={() => setView({ zoom: 1, x: 0, y: 0 })}
+        >
+          <Maximize2 className="h-4 w-4" />
+        </button>
+      </div>
     </div>
   );
+}
+
+function clamp(v, min, max) {
+  return Math.max(min, Math.min(max, v));
 }

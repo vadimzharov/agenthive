@@ -5839,6 +5839,20 @@ components:
         sshCredentialId:
           type: string
           description: Stable ID of an SSH credential to attach.
+        env:
+          type: array
+          maxItems: 10
+          items:
+            type: object
+            required: [name, value]
+            properties:
+              name:
+                type: string
+                pattern: '^[A-Za-z_][A-Za-z0-9_]*$'
+              value:
+                type: string
+                maxLength: 4096
+          description: Ordered, visible non-secret values; update omission keeps the current list and [] clears it.
         envCredentialNames:
           type: array
           items:
@@ -6021,6 +6035,20 @@ components:
           type: [string, 'null']
           description: >
             Go type is `*string`; nil = leave as-is; non-nil replaces.
+        env:
+          type: array
+          maxItems: 10
+          items:
+            type: object
+            required: [name, value]
+            properties:
+              name:
+                type: string
+                pattern: '^[A-Za-z_][A-Za-z0-9_]*$'
+              value:
+                type: string
+                maxLength: 4096
+          description: Ordered, visible non-secret values; update omission keeps the current list and [] clears it.
         envCredentialNames:
           type: array
           items:
@@ -6637,6 +6665,20 @@ components:
           type: string
         sshCredentialId:
           type: string
+        env:
+          type: array
+          maxItems: 10
+          items:
+            type: object
+            required: [name, value]
+            properties:
+              name:
+                type: string
+                pattern: '^[A-Za-z_][A-Za-z0-9_]*$'
+              value:
+                type: string
+                maxLength: 4096
+          description: Ordered, visible non-secret values; update omission keeps the current list and [] clears it.
         envCredentialNames:
           type: array
           items:
@@ -7140,6 +7182,11 @@ components:
           description: >
             Only present for kind `env` — the env var names this
             bundle sets. Values are never returned.
+        reservedKeys:
+          type: array
+          items:
+            type: string
+          description: Only present for env credentials; keys AgentHive manages for every agent type.
         registryServer:
           type: string
           description: >
@@ -7183,6 +7230,11 @@ components:
           type: array
           items:
             type: string
+        reservedKeys:
+          type: array
+          items:
+            type: string
+          description: Only present for env credentials; keys AgentHive manages for every agent type.
         registryServer:
           type: string
         createdAt:

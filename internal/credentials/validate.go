@@ -12,11 +12,30 @@ import (
 
 var envKeyPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
+var reservedEnvNames = map[string]struct{}{
+	"HOME": {}, "PATH": {}, "TZ": {}, "AGENT_WORKDIR": {}, "GIT_CONFIG_GLOBAL": {}, "TERMINFO_DIRS": {},
+}
+
+func ReservedEnvNames() map[string]struct{} {
+	out := make(map[string]struct{}, len(reservedEnvNames))
+	for k := range reservedEnvNames {
+		out[k] = struct{}{}
+	}
+	return out
+}
+func IsReservedEnvName(name string) bool {
+	_, ok := reservedEnvNames[name]
+	return ok || strings.HasPrefix(name, "AGENTHIVE_")
+}
+
 func ValidateEnvValues(values map[string]string) error {
 	if len(values) == 0 {
 		return fmt.Errorf("envValues must have at least one entry for an env credential")
 	}
 	for key := range values {
+		if IsReservedEnvName(key) {
+			return fmt.Errorf("environment variable %q is managed by AgentHive", key)
+		}
 		if !envKeyPattern.MatchString(key) {
 			return fmt.Errorf("invalid env key %q", key)
 		}

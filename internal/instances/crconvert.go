@@ -78,6 +78,7 @@ func specToCR(spec StoredSpec, namespace string) *v1alpha1.AgentInstance {
 			SSHCredentialID:             spec.SSHCredentialID,
 			EnvCredentialNames:          spec.EnvCredentialNames,
 			EnvCredentialIDs:            spec.EnvCredentialIDs,
+			Env:                         envVarsToCR(spec.Env),
 			DockerConfigCredentialNames: spec.DockerConfigCredentialNames,
 			CustomSkills:                spec.CustomSkills,
 			TaskInstructions:            spec.TaskInstructions,
@@ -184,6 +185,7 @@ func crToSpec(cr *v1alpha1.AgentInstance) StoredSpec {
 		SSHCredentialID:             s.SSHCredentialID,
 		EnvCredentialNames:          s.EnvCredentialNames,
 		EnvCredentialIDs:            s.EnvCredentialIDs,
+		Env:                         envVarsFromCR(s.Env),
 		DockerConfigCredentialNames: s.DockerConfigCredentialNames,
 		DockerConfigCredentialIDs:   s.DockerConfigCredentialIDs,
 		CustomSkills:                s.CustomSkills,
@@ -312,4 +314,25 @@ func recordLabels(spec StoredSpec) map[string]string {
 		labels[ownerLabel] = ownerKey(owner)
 	}
 	return labels
+}
+
+func envVarsToCR(in []EnvVar) []v1alpha1.EnvVarSpec {
+	if in == nil {
+		return nil
+	}
+	out := make([]v1alpha1.EnvVarSpec, len(in))
+	for i, e := range in {
+		out[i] = v1alpha1.EnvVarSpec{Name: e.Name, Value: e.Value}
+	}
+	return out
+}
+func envVarsFromCR(in []v1alpha1.EnvVarSpec) []EnvVar {
+	if in == nil {
+		return nil
+	}
+	out := make([]EnvVar, len(in))
+	for i, e := range in {
+		out[i] = EnvVar{Name: e.Name, Value: e.Value}
+	}
+	return out
 }
