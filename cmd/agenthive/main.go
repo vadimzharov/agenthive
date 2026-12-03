@@ -27,7 +27,6 @@ import (
 	"golang.org/x/crypto/bcrypt"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
@@ -53,11 +52,11 @@ var _ instances.CredentialReferenceMigrator = (*credentials.Manager)(nil)
 
 func main() {
 	if raw := os.Getenv("AGENTHIVE_UPLOAD_MAX_BYTES"); raw != "" {
-		q, err := resource.ParseQuantity(raw)
-		if err != nil || q.Value() <= 0 {
-			log.Fatalf("invalid AGENTHIVE_UPLOAD_MAX_BYTES %q: must be a positive Kubernetes quantity", raw)
+		maxBytes, err := apiserver.ParseMaxUploadBytes(raw)
+		if err != nil {
+			log.Fatalf("invalid AGENTHIVE_UPLOAD_MAX_BYTES %q: %v", raw, err)
 		}
-		apiserver.SetMaxUploadBytes(q.Value())
+		apiserver.SetMaxUploadBytes(maxBytes)
 	}
 	if err := run(); err != nil {
 		log.Fatal(err)

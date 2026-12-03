@@ -8502,11 +8502,13 @@ components:
       summary: Release version
       value:
         version: v0.1.0
+        maxUploadBytes: 52428800
 
     VersionDev:
       summary: Dev build version
       value:
         version: sha-a1b2c3d
+        maxUploadBytes: 52428800
 
     AuthIdentityLocalAdmin:
       summary: Local admin identity
