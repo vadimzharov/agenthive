@@ -1,4 +1,5 @@
 import { updateCapabilitiesPayload } from "./capabilityPayload.js";
+import { customEnvDiff } from "./customEnv.js";
 
 const STEP_LABELS = {
   agent: "Agent",
@@ -56,7 +57,13 @@ export function buildEditDiffRows({ baseline = {}, current = {}, labels = {}, ca
     const previous = baseline[step] || {};
     const next = current[step] || {};
     const fieldLabels = labels[step] || {};
+    if (step === "credentials") {
+      for (const change of customEnvDiff(previous.customEnv || [], next.customEnv || [])) {
+        rows.push({ step, stepLabel: STEP_LABELS[step], label: `Environment variable · ${change.name}`, before: change.kind === "added" ? undefined : change.kind === "removed" ? change.name : "Set", after: change.kind === "removed" ? "Removed" : change.kind === "added" ? "Added" : "Changed", kind: change.kind });
+      }
+    }
     for (const key of new Set([...Object.keys(previous), ...Object.keys(next)])) {
+      if (step === "credentials" && key === "customEnv") continue;
       const oldValue = previous[key];
       const newValue = next[key];
       if (/password/i.test(key)) {
