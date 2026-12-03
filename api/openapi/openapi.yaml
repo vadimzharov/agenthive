@@ -7219,6 +7219,9 @@ components:
         fileName:
           type: string
           description: Only present for kind `file`; mounted file basename.
+        description:
+          type: string
+          description: Optional non-secret description of a file credential.
         size:
           type: integer
           description: Decoded file size in bytes.
@@ -7276,6 +7279,8 @@ components:
         registryServer:
           type: string
         fileName:
+          type: string
+        description:
           type: string
         size:
           type: integer
@@ -7362,6 +7367,9 @@ components:
         fileName:
           type: string
           description: File credential filename.
+        description:
+          type: string
+          description: Optional non-secret description.
         envVar:
           type: string
           description: Optional env var set to the mounted file path.
@@ -7432,6 +7440,8 @@ components:
           description: >
             Only for kind `registry`. Go type is `*string`; nil = keep.
         fileName:
+          type: [string, 'null']
+        description:
           type: [string, 'null']
         envVar:
           type: [string, 'null']

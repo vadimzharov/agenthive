@@ -56,6 +56,7 @@ type Credential struct {
 	FileName       string    `json:"fileName,omitempty"`
 	Size           int       `json:"size,omitempty"`
 	EnvVar         string    `json:"envVar,omitempty"`
+	Description    string    `json:"description,omitempty"`
 	SyncFailures   []string  `json:"syncFailures,omitempty"`
 	CreatedAt      time.Time `json:"createdAt"`
 	// UpdatedBy is the actor who last created/modified this credential (issue #223).
@@ -94,6 +95,7 @@ type CreateRequest struct {
 	FileName         string `json:"fileName,omitempty"`
 	EnvVar           string `json:"envVar,omitempty"`
 	ContentBase64    string `json:"contentBase64,omitempty"`
+	Description      string `json:"description,omitempty"`
 }
 
 // UpdateRequest changes credential material without ever returning it. Nil
@@ -111,4 +113,5 @@ type UpdateRequest struct {
 	FileName         *string            `json:"fileName,omitempty"`
 	EnvVar           *string            `json:"envVar,omitempty"`
 	ContentBase64    *string            `json:"contentBase64,omitempty"`
+	Description      *string            `json:"description,omitempty"`
 }

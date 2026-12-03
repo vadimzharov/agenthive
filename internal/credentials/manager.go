@@ -94,6 +94,7 @@ type CredentialMetadata struct {
 	FileName     string
 	Size         int
 	EnvVar       string
+	Description  string
 }
 
 func validID(id string) bool {
@@ -149,7 +150,7 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (*Credential, e
 	shared := req.Shared && actor.RoleFrom(ctx) == "admin"
 
 	var secretData map[string]string
-	cred := Credential{ID: id, Name: req.Name, Kind: req.Kind, Owner: owner, Shared: shared, CreatedAt: time.Now()}
+	cred := Credential{ID: id, Name: req.Name, Kind: req.Kind, Owner: owner, Shared: shared, CreatedAt: time.Now(), Description: req.Description}
 	if a := actor.From(ctx); a != "" {
 		cred.UpdatedBy = a
 		cred.UpdatedAt = time.Now().UTC()
@@ -369,6 +370,9 @@ func (m *Manager) Update(ctx context.Context, id string, req UpdateRequest) (*Cr
 			data[corev1.DockerConfigJsonKey] = []byte(GenerateDockerConfigJSON(cred.RegistryServer, u, p))
 		}
 	case KindFile:
+		if req.Description != nil {
+			cred.Description = *req.Description
+		}
 		if req.FileName != nil {
 			cred.FileName = *req.FileName
 		}
@@ -781,7 +785,7 @@ func metadata(cred Credential) CredentialMetadata {
 			}
 		}
 	}
-	return CredentialMetadata{ID: cred.ID, Name: cred.Name, Kind: string(cred.Kind), Owner: cred.Owner, Shared: cred.Shared, UpdatedAt: cred.UpdatedAt, EnvKeys: append([]string(nil), cred.EnvKeys...), ReservedKeys: reserved, FileName: cred.FileName, Size: cred.Size, EnvVar: cred.EnvVar}
+	return CredentialMetadata{ID: cred.ID, Name: cred.Name, Kind: string(cred.Kind), Owner: cred.Owner, Shared: cred.Shared, UpdatedAt: cred.UpdatedAt, EnvKeys: append([]string(nil), cred.EnvKeys...), ReservedKeys: reserved, FileName: cred.FileName, Size: cred.Size, EnvVar: cred.EnvVar, Description: cred.Description}
 }
 
 func (m *Manager) CredentialByID(ctx context.Context, id string) (CredentialMetadata, bool, error) {
