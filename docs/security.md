@@ -241,6 +241,18 @@ Read this before exposing AgentHive beyond your own workstation.
   sandboxed context (noVNC depends on both). These scripts are embedded in
   the binary via `//go:embed` and only injected into `200 text/html`
   responses (not WebSocket upgrades or static assets).
+- **`ah-open-url` bridge for terminal links.** Clicking a URL in the
+  embedded terminal (TTY or Bash tab) opens it in a new browser tab. The
+  sandboxed iframe cannot call `window.open()` directly (no `allow-popups`
+  in the CSP sandbox), so the injected script replaces `window.open` with a
+  stand-in that posts `{ type: "ah-open-url", url }` to the parent. The
+  parent validates the URL before opening: it must parse as a valid URL,
+  use only `http:` or `https:` schemes, be at most 2048 characters, and
+  contain no user credentials (`user:pass@`). Rejected URLs produce a
+  `console.warn` naming only the scheme. The Bash tab uses
+  `@xterm/addon-web-links` with the same validation. The sandbox does not
+  have `allow-popups` because that would let any JavaScript in the terminal
+  page open windows without validation.
 - **opencode's own basic auth (`serverPassword`) is a thin guard**, inherited
   from the original opencode-docker chart's own assessment of it -- fine
   behind a VPN, not a substitute for a real auth layer on anything
