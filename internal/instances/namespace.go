@@ -115,18 +115,23 @@ func (p *Provisioner) ensureQuota(ctx context.Context, spec StoredSpec) error {
 		storage = minimum
 	}
 	requested := resource.MustParse("0")
+	addPVCSize := func(value string) {
+		if value != "" {
+			requested.Add(quantity(value))
+		}
+	}
 	if spec.Mode == "task" {
-		requested.Add(quantity(spec.StorageWorkspaceSize))
+		addPVCSize(spec.StorageWorkspaceSize)
 	} else {
-		requested.Add(quantity(spec.StorageConfigSize))
-		requested.Add(quantity(spec.StorageDataSize))
-		requested.Add(quantity(spec.StorageWorkspaceSize))
+		addPVCSize(spec.StorageConfigSize)
+		addPVCSize(spec.StorageDataSize)
+		addPVCSize(spec.StorageWorkspaceSize)
 	}
 	if spec.RestoredConfigFrom != "" || spec.RestoredConfigFromID != "" {
 		// Restore replaces the StatefulSet config claim; the standalone PVC
 		// uses the configured config size and still counts once.
 		if spec.Mode == "task" {
-			requested.Add(quantity(spec.StorageConfigSize))
+			addPVCSize(spec.StorageConfigSize)
 		}
 	}
 	requested.Add(resource.MustParse("20Gi"))
