@@ -22,6 +22,13 @@ func TestPublisherOnlyTouchesManagedNamespaces(t *testing.T) {
 	if cm.Data["ca.crt"] != "public-ca" {
 		t.Fatal("CA not published")
 	}
+	if err := ctl.publish(context.Background(), []byte("rotated-ca")); err != nil {
+		t.Fatal(err)
+	}
+	cm, err = c.CoreV1().ConfigMaps("agent-a").Get(context.Background(), CAConfigMapName, metav1.GetOptions{})
+	if err != nil || cm.Data["ca.crt"] != "rotated-ca" {
+		t.Fatalf("CA update was not published: cm=%v err=%v", cm, err)
+	}
 	if _, err := c.CoreV1().ConfigMaps("foreign").Get(context.Background(), CAConfigMapName, metav1.GetOptions{}); err == nil {
 		t.Fatal("published to unmanaged namespace")
 	}
