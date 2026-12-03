@@ -14,7 +14,7 @@ import { COPY_HINT } from "../lib/terminalClipboard";
 // Runs as the agent user (UID 1000) — the container no longer starts as
 // root, so there is no root/agent distinction. Pure content -- no
 // header/back-button/loading chrome of its own. Those live in AgentPage.jsx.
-export function ShellPage({ instance, onUploadFiles }) {
+export function ShellPage({ instance, onUploadFiles, pendingInsert = "", onInsertSent }) {
   const [status, setStatus] = useState("connecting"); // connecting | open | closed
 
   const isRunning = instance.phase === "Running";
@@ -41,6 +41,8 @@ export function ShellPage({ instance, onUploadFiles }) {
             wsPath={wsPath}
             onStatus={setStatus}
             onUploadFiles={onUploadFiles}
+            pendingInsert={pendingInsert}
+            onInsertSent={onInsertSent}
           />
         )}
       </div>

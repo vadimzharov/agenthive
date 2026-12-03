@@ -24,6 +24,7 @@ import { TasksTab } from "./TasksTab";
 import { RunTaskDialog } from "./RunTaskDialog";
 import { taskChipText } from "../lib/taskHelpers";
 import { uploadFiles } from "../lib/upload";
+import { FilesPage } from "./FilesPage";
 
 // Single full-bleed page for an instance, with TTY, Shell and (when the
 // capability is enabled) Browser as tabs of the same page (see issues
@@ -40,6 +41,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState("");
   const [uploadState, setUploadState] = useState(null);
+  const [pendingInsert, setPendingInsert] = useState("");
   const uploadAbortRef = useRef(null);
   // The Status tab's "Edit & retry" and "Delete" for a failed create
   // (issue #42), same dialogs as the Agents table's.
@@ -100,6 +102,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
     ...(isFinishedTask ? [{ id: "workspace", label: "Workspace" }] : []),
     { id: "terminal", label: "TTY", pod: true },
     { id: "shell", label: "Bash", pod: true },
+    ...(!isTask && instance.spec.mode === "persistent" ? [{ id: "files", label: "Files", pod: true }] : []),
     ...(hasBrowser ? [{ id: "browser", label: "Browser", pod: true }] : []),
     ...(instance.spec.mode !== "task" ? [{ id: "tasks", label: "Tasks" }] : []),
     { id: "status", label: "Status" },
@@ -352,8 +355,9 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
             </div>
           </div>
         )}
-        {!isStopped && activeTab === "terminal" && <AgentTerminalPage instance={instance} onUploadFiles={handleUploadFiles} />}
-        {!isStopped && activeTab === "shell" && <ShellPage instance={instance} onUploadFiles={handleUploadFiles} />}
+        {!isStopped && activeTab === "terminal" && <AgentTerminalPage instance={instance} onUploadFiles={handleUploadFiles} pendingInsert={pendingInsert} onInsertSent={() => setPendingInsert("")} />}
+        {!isStopped && activeTab === "shell" && <ShellPage instance={instance} onUploadFiles={handleUploadFiles} pendingInsert={pendingInsert} onInsertSent={() => setPendingInsert("")} />}
+        {!isStopped && activeTab === "files" && <FilesPage instance={instance} onInsert={(value) => { setPendingInsert(value); const hasTTY = ["claude", "codex"].includes(instance.spec.agentType) || instance.spec.capabilities?.terminal != null; onTabChange(hasTTY ? "terminal" : "shell"); }} />}
         {!isStopped && activeTab === "browser" && <AgentBrowserPage instance={instance} />}
         {activeTab === "tasks" && instance.spec.mode !== "task" && (
           <TasksTab

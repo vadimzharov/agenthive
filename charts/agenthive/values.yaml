@@ -66,6 +66,11 @@ auth:
     #           kubernetes.io/metadata.name: oauth2-proxy
     from: []
 
+# Maximum upload size for terminal drops and the Files tab. When using
+# ingress, raise its request body size limit to at least this value too.
+uploads:
+  maxFileSize: 50Mi
+
 # Per-instance namespace ingress isolation (issue #229).
 networkPolicy:
   exposedPorts: open

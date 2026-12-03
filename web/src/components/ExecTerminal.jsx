@@ -12,12 +12,16 @@ import { validateOpenUrl } from "../lib/openUrl";
 // the saved-config "Access files" page (ConfigFilesPage.jsx) -- they only
 // differ in wsPath. Reconnects whenever wsPath changes; onStatus reports
 // "connecting" | "open" | "closed".
-export function ExecTerminal({ wsPath, onStatus, onUploadFiles }) {
+export function ExecTerminal({ wsPath, onStatus, onUploadFiles, pendingInsert = "", onInsertSent }) {
   const containerRef = useRef(null);
   const onUploadFilesRef = useRef(onUploadFiles);
   onUploadFilesRef.current = onUploadFiles;
   const onStatusRef = useRef(onStatus);
   onStatusRef.current = onStatus;
+  const pendingInsertRef = useRef(pendingInsert);
+  pendingInsertRef.current = pendingInsert;
+  const onInsertSentRef = useRef(onInsertSent);
+  onInsertSentRef.current = onInsertSent;
 
   useEffect(() => {
     const setStatus = (s) => onStatusRef.current?.(s);
@@ -85,6 +89,7 @@ export function ExecTerminal({ wsPath, onStatus, onUploadFiles }) {
     ws.onopen = () => {
       setStatus("open");
       sendResize();
+      if (pendingInsertRef.current) { ws.send(JSON.stringify({ type: "stdin", data: `${pendingInsertRef.current} ` })); pendingInsertRef.current = ""; onInsertSentRef.current?.(); }
     };
     ws.onclose = () => setStatus("closed");
     ws.onerror = () => setStatus("closed");

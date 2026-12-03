@@ -211,7 +211,7 @@ func (s *Server) routes() {
 	// Which build is running -- lets anyone tell a release (v0.1.0) from
 	// a dev image (sha-<shortsha>) on a given cluster without kubectl.
 	s.route("GET /api/version", public, func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]string{"version": version.Version})
+		writeJSON(w, http.StatusOK, map[string]interface{}{"version": version.Version, "maxUploadBytes": maxUploadBytes})
 	})
 
 	// Auth identity endpoint (issue #223)

@@ -135,6 +135,11 @@ func AllAgentTypes() []AgentType {
 	return []AgentType{AgentOpenCode, AgentClaude, AgentCodex}
 }
 
+// ConfigHomePathFor returns the agent's configured home used for config saves.
+func ConfigHomePathFor(agentType AgentType) string {
+	return agentProfiles[agentType].ConfigHomePath
+}
+
 // resolveAgentType validates a possibly-empty agentType string from a
 // request, defaulting "" to AgentOpenCode so existing API callers/UI code
 // that predates this field keep working unchanged.
