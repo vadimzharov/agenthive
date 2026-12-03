@@ -481,6 +481,13 @@ export function SkillsOutdatedBadge({ outdated, onSkillsOutdated }) {
           onSkillsOutdated();
         }
       }}
+      onKeyDown={(e) => {
+        if (onSkillsOutdated && (e.key === "Enter" || e.key === " ")) {
+          e.preventDefault();
+          e.stopPropagation();
+          onSkillsOutdated();
+        }
+      }}
       role={onSkillsOutdated ? "button" : undefined}
       tabIndex={onSkillsOutdated ? 0 : undefined}
     >

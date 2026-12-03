@@ -1661,7 +1661,7 @@ func (p *Provisioner) Get(ctx context.Context, id string) (*Instance, error) {
 	} else if err != nil {
 		return nil, err
 	}
-	library, err := p.CustomSkillLibrary(ctx)
+	library, err := p.customSkillLibrary(ctx)
 	if err != nil {
 		log.Printf("warning: could not load custom skill library for %s: %v", id, err)
 	}
@@ -1681,7 +1681,7 @@ func (p *Provisioner) GetByID(ctx context.Context, id string) (*Instance, error)
 			spec.TaskOutput = out.TaskOutput
 		}
 	}
-	library, libErr := p.CustomSkillLibrary(ctx)
+	library, libErr := p.customSkillLibrary(ctx)
 	if libErr != nil {
 		log.Printf("warning: could not load custom skill library for %s: %v", id, libErr)
 	}
@@ -1718,7 +1718,7 @@ func (p *Provisioner) List(ctx context.Context) ([]*Instance, error) {
 	if err != nil {
 		return nil, err
 	}
-	library, err := p.CustomSkillLibrary(ctx)
+	library, err := p.customSkillLibrary(ctx)
 	if err != nil {
 		log.Printf("warning: could not load custom skill library for instance list: %v", err)
 	}
@@ -1736,7 +1736,7 @@ func (p *Provisioner) List(ctx context.Context) ([]*Instance, error) {
 }
 
 func (p *Provisioner) toInstance(ctx context.Context, spec StoredSpec) *Instance {
-	library, err := p.CustomSkillLibrary(ctx)
+	library, err := p.customSkillLibrary(ctx)
 	if err != nil {
 		library = nil
 	}
@@ -1932,7 +1932,7 @@ func customSkillContentHashes(content map[string]string) map[string]string {
 	return hashes
 }
 
-func (p *Provisioner) CustomSkillLibrary(ctx context.Context) (map[string]string, error) {
+func (p *Provisioner) customSkillLibrary(ctx context.Context) (map[string]string, error) {
 	if p.customSkills == nil {
 		return map[string]string{}, nil
 	}
@@ -2046,7 +2046,7 @@ func (p *Provisioner) SkillUsage(ctx context.Context, skillName string) (usedBy,
 	if err != nil {
 		return nil, nil, err
 	}
-	library, libErr := p.CustomSkillLibrary(ctx)
+	library, libErr := p.customSkillLibrary(ctx)
 	if libErr != nil {
 		log.Printf("warning: could not load custom skill library for usage lookup: %v", libErr)
 	}
@@ -2069,7 +2069,7 @@ func (p *Provisioner) SkillUsageAll(ctx context.Context) (map[string][]string, m
 	if err != nil {
 		return nil, nil, err
 	}
-	library, libErr := p.CustomSkillLibrary(ctx)
+	library, libErr := p.customSkillLibrary(ctx)
 	if libErr != nil {
 		log.Printf("warning: could not load custom skill library for usage lookup: %v", libErr)
 	}
@@ -2099,7 +2099,11 @@ type SkillOutdatedEntry struct {
 // from spec.AppliedCustomSkills. Returns [] (not nil) when nothing is
 // outdated. AppliedContent is nil when the instance ConfigMap is missing;
 // LibraryContent is nil when the skill was removed from the library.
-func (p *Provisioner) GetSkillsOutdated(ctx context.Context, spec StoredSpec, library map[string]string) []SkillOutdatedEntry {
+func (p *Provisioner) GetSkillsOutdated(ctx context.Context, spec StoredSpec) []SkillOutdatedEntry {
+	library, err := p.customSkillLibrary(ctx)
+	if err != nil {
+		log.Printf("warning: could not load custom skill library for skills-outdated: %v", err)
+	}
 	outdated := computeSkillsOutdated(spec, library)
 	if len(outdated) == 0 {
 		return []SkillOutdatedEntry{}

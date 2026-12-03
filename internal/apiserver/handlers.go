@@ -200,11 +200,7 @@ func (s *Server) handleGetSkillsOutdated(w http.ResponseWriter, r *http.Request)
 	if spec == nil {
 		return
 	}
-	library, err := s.provisioner.CustomSkillLibrary(r.Context())
-	if err != nil {
-		log.Printf("warning: could not load custom skill library for skills-outdated: %v", err)
-	}
-	entries := s.provisioner.GetSkillsOutdated(r.Context(), *spec, library)
+	entries := s.provisioner.GetSkillsOutdated(r.Context(), *spec)
 	writeJSON(w, http.StatusOK, entries)
 }
 
