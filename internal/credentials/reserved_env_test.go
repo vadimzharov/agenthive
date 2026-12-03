@@ -37,4 +37,8 @@ func TestValidateFileCredential(t *testing.T) {
 	if _, err := ValidateFileCredential("safe", "", large); err == nil {
 		t.Fatal("accepted oversized file")
 	}
+	boundary := base64.StdEncoding.EncodeToString(make([]byte, MaxFileCredentialBytes))
+	if decoded, err := ValidateFileCredential("safe", "", boundary); err != nil || len(decoded) != MaxFileCredentialBytes {
+		t.Fatalf("64 KiB boundary rejected: size=%d err=%v", len(decoded), err)
+	}
 }
