@@ -21,10 +21,12 @@ export function FilesPage({ instance, onInsert }) {
   const [dragging, setDragging] = useState(false);
   const fileInput = useRef(null);
   const cleanFolder = useMemo(() => { try { return cleanSubpath(folder); } catch { return null; } }, [folder]);
-  const repoSuggestions = (instance.spec.repos || []).map((repo) => {
-    const raw = String(repo.url || "").replace(/\.git$/, "").split("/").pop() || "repo";
-    return raw.replace(/[^A-Za-z0-9._-]/g, "_");
-  });
+  const repoSuggestions = instance.spec.cloneIntoSubdir ? (instance.spec.repos || []).map((repo) => {
+    let raw = String(repo.url || "").replace(/\/+$/, "").replace(/\.git$/, "");
+    raw = raw.slice(raw.lastIndexOf("/") + 1);
+    raw = raw.slice(raw.lastIndexOf(":") + 1);
+    return raw;
+  }) : [];
   useEffect(() => { getMaxUploadBytes().then(setLimit).catch(() => {}); }, []);
   useEffect(() => { localStorage.setItem(`agenthive-files:${id}:dest`, dest); }, [id, dest]);
   useEffect(() => { localStorage.setItem(`agenthive-files:${id}:subpath`, folder); }, [id, folder]);
@@ -35,7 +37,11 @@ export function FilesPage({ instance, onInsert }) {
     if (batch.length > 10) { setFiles([{ name: "Batch", size: 0, error: "Upload at most 10 files at a time." }, ...files]); return; }
     const rows = batch.map((file) => ({ file, name: file.name, size: file.size, progress: 0, status: "queued" }));
     setFiles((current) => [...current, ...rows]);
-    for (const row of rows) await send(row, false);
+    for (const row of rows) {
+      if (dest === "config" && row.size > 5 * 1024 * 1024 && !window.confirm(`${row.name} is over 5 MB. It will be included in saved configs and can affect agent behavior. Upload anyway?`)) {
+        setFiles((current) => current.filter((item) => item !== row));
+      } else await send(row, false);
+    }
   }
   async function send(row, overwrite) {
     if (limit && row.size > limit) {
@@ -53,6 +59,7 @@ export function FilesPage({ instance, onInsert }) {
     }
   }
   const preview = previewUploadPath(dest, cleanFolder || "", "<file>", configPath);
+  if (instance.phase !== "Running") return <div className="max-w-xl mx-auto px-8 py-8"><p className="text-sm text-muted-foreground">Not ready yet (phase: {instance.phase}{instance.message ? ` — ${instance.message}` : ""}). Files will be available once the pod is running.</p></div>;
   return <div className="h-full overflow-auto p-6 space-y-5">
     <p className="text-sm text-muted-foreground">Choose where files should be available to this agent.</p>
     <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">

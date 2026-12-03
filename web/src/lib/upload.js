@@ -1,7 +1,7 @@
 export function uploadError(status, message = "") {
   if (status === 413) return message || "File too large for this AgentHive or its ingress body-size limit.";
   if (status === 409) return "Update the agent to enable uploads to /uploads.";
-  if (status === 507 || /no space left on device/i.test(message)) return "The instance's Data volume is full.";
+  if (status === 507 || /no space left on device/i.test(message)) return message || "The destination volume is full.";
   if (status === 400) return message || "The agent is not running.";
   if (status === 404) return "This instance was not found or you do not own it.";
   return message || `Upload failed${status ? ` (${status})` : ""}.`;

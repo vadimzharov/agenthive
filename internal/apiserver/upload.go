@@ -61,6 +61,9 @@ func resolveUploadDestination(agentType instances.AgentType, dest, subpath strin
 		root = "/tmp"
 	case "config":
 		root = instances.ConfigHomePathFor(agentType)
+		if root == "" {
+			return "", "", fmt.Errorf("config destination is unavailable for this agent type")
+		}
 	default:
 		return "", "", fmt.Errorf("unknown destination")
 	}
