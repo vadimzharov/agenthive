@@ -696,6 +696,9 @@ func (m *Manager) lookup(ctx context.Context, id string) (*corev1.ConfigMap, Cre
 			if cred.ID == "" {
 				cred.ID = id
 			}
+			if cred.Kind == KindEnv {
+				cred.ReservedKeys = reservedEnvKeys(cred.EnvKeys)
+			}
 			return cm, cred, nil
 		}
 	} else if err != nil && !apierrors.IsNotFound(err) {
@@ -716,6 +719,9 @@ func (m *Manager) lookup(ctx context.Context, id string) (*corev1.ConfigMap, Cre
 			cred.ID = labelID
 		}
 		if cred.ID == id && labelID == id {
+			if cred.Kind == KindEnv {
+				cred.ReservedKeys = reservedEnvKeys(cred.EnvKeys)
+			}
 			return item, cred, nil
 		}
 	}
