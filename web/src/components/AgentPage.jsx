@@ -102,7 +102,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
     ...(isFinishedTask ? [{ id: "workspace", label: "Workspace" }] : []),
     { id: "terminal", label: "TTY", pod: true },
     { id: "shell", label: "Bash", pod: true },
-    ...(!isTask && instance.spec.mode === "persistent" && [{ id: "files", label: "Files", pod: true }]),
+    ...(!isTask && instance.spec.mode === "persistent" ? [{ id: "files", label: "Files", pod: true }] : []),
     ...(hasBrowser ? [{ id: "browser", label: "Browser", pod: true }] : []),
     ...(instance.spec.mode !== "task" ? [{ id: "tasks", label: "Tasks" }] : []),
     { id: "status", label: "Status" },

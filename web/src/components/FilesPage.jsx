@@ -6,7 +6,7 @@ import { cleanSubpath, previewUploadPath, quoteTerminalPath } from "../lib/fileU
 
 const destinations = [
   ["uploads", "Uploads", "/uploads", "Fast terminal drop folder"],
-  ["workspace", "Workspace", "/workspace", "Included in saved workspace"],
+  ["workspace", "Workspace", "/workspace", "Workspace volume; repo folders are suggested below"],
   ["config", "Config", "", "Included in saved configs"],
   ["tmp", "Temp", "/tmp", "Cleared on restart"],
 ];
@@ -21,12 +21,10 @@ export function FilesPage({ instance, onInsert }) {
   const [dragging, setDragging] = useState(false);
   const fileInput = useRef(null);
   const cleanFolder = useMemo(() => { try { return cleanSubpath(folder); } catch { return null; } }, [folder]);
-  const repoSuggestions = instance.spec.cloneIntoSubdir ? (instance.spec.repos || []).map((repo) => {
-    let raw = String(repo.url || "").replace(/\/+$/, "").replace(/\.git$/, "");
-    raw = raw.slice(raw.lastIndexOf("/") + 1);
-    raw = raw.slice(raw.lastIndexOf(":") + 1);
-    return raw;
-  }) : [];
+  const repoSuggestions = [...new Set((instance.cloneTargets || []).map((target) => {
+    const path = String(target.path || "").replace(/\/+$/, "");
+    return path.startsWith("/workspace/") ? path.slice("/workspace/".length) : "";
+  }).filter(Boolean))];
   useEffect(() => { getMaxUploadBytes().then(setLimit).catch(() => {}); }, []);
   useEffect(() => { localStorage.setItem(`agenthive-files:${id}:dest`, dest); }, [id, dest]);
   useEffect(() => { localStorage.setItem(`agenthive-files:${id}:subpath`, folder); }, [id, folder]);
@@ -74,7 +72,7 @@ export function FilesPage({ instance, onInsert }) {
       <datalist id="repo-folders">{repoSuggestions.map((item) => <option key={item} value={item} />)}</datalist>
       <p className="text-xs text-muted-foreground">{cleanFolder === null ? "Invalid folder path" : `→ ${preview}`}</p>
     </div>
-    <div onDragOver={(e) => { e.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={(e) => { e.preventDefault(); setDragging(false); void addFiles(e.dataTransfer.files); }} onPaste={(e) => { const pasted = e.clipboardData.files; if (pasted?.length) { e.preventDefault(); void addFiles(pasted); } }} className={`max-w-3xl rounded-xl border-2 border-dashed p-8 text-center ${dragging ? "border-primary bg-primary/5" : "border-border"}`}>
+    <div tabIndex={0} onDragOver={(e) => { e.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={(e) => { e.preventDefault(); setDragging(false); void addFiles(e.dataTransfer.files); }} onPaste={(e) => { const pasted = e.clipboardData.files; if (pasted?.length) { e.preventDefault(); void addFiles(pasted); } }} className={`max-w-3xl rounded-xl border-2 border-dashed p-8 text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${dragging ? "border-primary bg-primary/5" : "border-border"}`}>
       <p className="mb-3 text-sm">Drop or paste files here</p><Button variant="secondary" onClick={() => fileInput.current?.click()}>Choose files</Button><input ref={fileInput} hidden type="file" multiple onChange={(e) => { void addFiles(e.target.files); e.target.value = ""; }} />
     </div>
     {dest === "config" && files.some((f) => f.size > 5 * 1024 * 1024) && <p className="text-sm text-amber-400">Large files in Config are included in saved configs and can affect agent behavior. Confirm each upload before proceeding.</p>}
