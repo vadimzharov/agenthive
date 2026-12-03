@@ -11,7 +11,7 @@ import { WorkspacePage } from "./WorkspacePage";
 import { InstanceStatusPanel, stepSummary } from "./InstanceStatus";
 import { InstanceDialog } from "./InstanceDialog";
 import { ConfirmDialog } from "./ui/confirm-dialog";
-import { UpdateBadge } from "./InstanceTable";
+import { UpdateBadge, SkillsOutdatedBadge } from "./InstanceTable";
 import { UpdateDialog } from "./UpdateDialog";
 import { RerunDialog } from "./RerunDialog";
 import { StopStartDialog } from "./StopStartDialog";
@@ -290,6 +290,9 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
                 onUpdate={() => setUpdateOpen(true)}
                 inst={instance}
               />
+            )}
+            {instance.skillsOutdated && instance.skillsOutdated.length > 0 && (
+              <SkillsOutdatedBadge outdated={instance.skillsOutdated} onSkillsOutdated={() => setUpdateOpen(true)} />
             )}
             {headerRight}
           </div>

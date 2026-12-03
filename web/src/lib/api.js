@@ -422,6 +422,8 @@ export const api = {
       method: "POST",
       headers: { "Content-Type": "application/json" },
     }),
+  getSkillsOutdated: (id) =>
+    request(`/api/instances/${encodeURIComponent(id)}/skills/outdated`),
   triggerUpdateAll: (restart) =>
     request(`/api/instances/update-all${restart ? "?restart=true" : ""}`, {
       method: "POST",

@@ -192,6 +192,22 @@ func (s *Server) handleGetInstancePasswords(w http.ResponseWriter, r *http.Reque
 	writeJSON(w, http.StatusOK, pw)
 }
 
+// handleGetSkillsOutdated returns the applied and library skill content
+// for each outdated custom skill on the instance. Returns an empty array
+// when nothing is outdated.
+func (s *Server) handleGetSkillsOutdated(w http.ResponseWriter, r *http.Request) {
+	spec, _, _ := s.instanceFor(w, r)
+	if spec == nil {
+		return
+	}
+	library, err := s.provisioner.CustomSkillLibrary(r.Context())
+	if err != nil {
+		log.Printf("warning: could not load custom skill library for skills-outdated: %v", err)
+	}
+	entries := s.provisioner.GetSkillsOutdated(r.Context(), *spec, library)
+	writeJSON(w, http.StatusOK, entries)
+}
+
 func stringValue(value *string) string {
 	if value == nil {
 		return ""
@@ -622,12 +638,12 @@ func (s *Server) handleUpdateAll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Filter to authorized + outdated only.
+	// Filter to authorized + outdated only (updateAvailable or skillsOutdated).
 	actor := instances.ActorFrom(ctx)
 	role := roleFromContext(ctx)
 	var outdated []*instances.StoredSpec
 	for _, inst := range specs {
-		if inst.UpdateAvailable == nil {
+		if inst.UpdateAvailable == nil && len(inst.SkillsOutdated) == 0 {
 			continue
 		}
 		stored, err := s.provisioner.GetStoredSpecByID(ctx, inst.Spec.ID)

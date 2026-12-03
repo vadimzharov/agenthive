@@ -1355,11 +1355,67 @@ paths:
           $ref: "#/components/responses/Forbidden"
 
   /api/instances/{id}/stop-preview:
+     get:
+       operationId: getInstanceStopPreview
+       x-agenthive-access-level: owner
+       x-agenthive-read-only-api-key-allowed: true
+       summary: Preview workloads affected by stop
+       tags: [Instances]
+       security:
+         - cookieAuth: []
+         - apiKeyAuth: []
+       parameters:
+         - name: id
+           in: path
+           required: true
+           schema:
+             type: string
+           description: Instance ID or the caller's legacy name alias.
+       responses:
+         "200":
+           description: Sandbox workloads that would be scaled or left running.
+           content:
+             application/json:
+               schema:
+                 $ref: "#/components/schemas/StopPreview"
+               examples:
+                 sandboxDisabled:
+                   summary: No sandbox configured
+                   value:
+                     scaled: null
+                     leftRunning: null
+                 sandboxEnabled:
+                   summary: Sandbox with workloads
+                   value:
+                     sandboxNamespace: hive-bcdfghjklmnp-sandbox
+                     scaled:
+                       - kind: Deployment
+                         name: sample-web
+                         replicas: 2
+                     leftRunning: []
+         "404":
+           $ref: "#/components/responses/NotFound"
+         "500":
+           $ref: "#/components/responses/InternalError"
+         "401":
+           $ref: "#/components/responses/Unauthorized"
+         "403":
+           $ref: "#/components/responses/Forbidden"
+
+  /api/instances/{id}/skills/outdated:
     get:
-      operationId: getInstanceStopPreview
+      operationId: getInstanceSkillsOutdated
       x-agenthive-access-level: owner
       x-agenthive-read-only-api-key-allowed: true
-      summary: Preview workloads affected by stop
+      summary: Get outdated custom skill diffs for an instance
+      description: >
+        Returns the applied (instance ConfigMap) and library (custom skill
+        definition) content for each outdated custom skill. Only skills listed
+        in the instance's customSkills whose library content hash differs from
+        the applied hash are included. Returns an empty array when nothing is
+        outdated. Applied content may be null if the instance ConfigMap is
+        missing; library content may be null if the skill was removed from the
+        library.
       tags: [Instances]
       security:
         - cookieAuth: []
@@ -1373,30 +1429,25 @@ paths:
           description: Instance ID or the caller's legacy name alias.
       responses:
         "200":
-          description: Sandbox workloads that would be scaled or left running.
+          description: Array of outdated skill entries with applied and library content.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/StopPreview"
+                type: array
+                items:
+                  $ref: "#/components/schemas/SkillOutdatedEntry"
               examples:
-                sandboxDisabled:
-                  summary: No sandbox configured
+                empty:
+                  summary: No outdated skills
+                  value: []
+                outdated:
+                  summary: One outdated skill
                   value:
-                    scaled: null
-                    leftRunning: null
-                sandboxEnabled:
-                  summary: Sandbox with workloads
-                  value:
-                    sandboxNamespace: hive-bcdfghjklmnp-sandbox
-                    scaled:
-                      - kind: Deployment
-                        name: sample-web
-                        replicas: 2
-                    leftRunning: []
+                    - name: my-skill
+                      appliedContent: "---\nname: my-skill\ndescription: \"old\"\n---\n\nold body"
+                      libraryContent: "---\nname: my-skill\ndescription: \"new\"\n---\n\nnew body"
         "404":
           $ref: "#/components/responses/NotFound"
-        "500":
-          $ref: "#/components/responses/InternalError"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -6124,6 +6175,27 @@ components:
           items:
             $ref: "#/components/schemas/SandboxWorkloadInfo"
       required: [scaled, leftRunning]
+
+    SkillOutdatedEntry:
+      type: object
+      description: >
+        One entry in the GET /api/instances/{id}/skills/outdated response.
+        Contains the skill name, the content rendered in the instance
+        ConfigMap (appliedContent), and the current library content
+        (libraryContent). Either field may be null: appliedContent is null
+        if the instance ConfigMap is missing, libraryContent is null if the
+        skill was removed from the custom skill library.
+      properties:
+        name:
+          type: string
+          description: The custom skill name.
+        appliedContent:
+          type: [string, 'null']
+          description: The SKILL.md content from the instance's ConfigMap, in agent-friendly Markdown format.
+        libraryContent:
+          type: [string, 'null']
+          description: The current SKILL.md content from the custom skill library, in agent-friendly Markdown format.
+      required: [name]
 
     SandboxWorkloadInfo:
       type: object

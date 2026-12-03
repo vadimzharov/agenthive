@@ -334,6 +334,16 @@ shows a blue notice: *Saved "name". Restarted its stuck pod to apply the
 update*, followed by the pod and the reason. A pod that is up and Ready
 still waits for you to click **Restart pending**.
 
+**Skills outdated.** When a custom skill attached to an agent is edited on
+the Harness → Skills page, the agent shows a purple **Skills outdated**
+badge listing the affected skill names. Clicking the badge opens the same
+Update dialog, now with a per-skill diff showing the old (applied) and new
+(library) content side by side. Skill updates are applied in-place — the
+agent pod reads the refreshed ConfigMap within ~30 seconds and hot-reloads
+the skill file, so no restart is needed. Only adding or removing a skill
+from an agent requires a restart (the pod template changes). The bulk
+"Update all" also includes agents with outdated skills.
+
 ### Hive view
 
 ![Hive view](images/hive.png)

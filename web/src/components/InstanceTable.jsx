@@ -188,7 +188,7 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
           <RestartBadge inst={inst} onRestart={onRestart} />
           <UpdateBadge updateAvailable={inst.updateAvailable} onUpdate={() => onUpdate?.(inst)} onRestart={onRestart} inst={inst} />
           {inst.skillsOutdated && inst.skillsOutdated.length > 0 && (
-            <SkillsOutdatedBadge outdated={inst.skillsOutdated} />
+            <SkillsOutdatedBadge outdated={inst.skillsOutdated} onSkillsOutdated={() => onUpdate?.(inst)} />
           )}
           {inst.spec.mode !== "task" && inst.activeTask && (
             <TaskChip activeTask={inst.activeTask} onOpenAgentTab={() => onOpenAgentTab?.(inst, "tasks")} />
@@ -466,11 +466,23 @@ function UrlActions({ href, username }) {
 // SkillsOutdatedBadge: shown when one or more attached custom skills have
 // been updated in the library and the instance needs an update to apply them.
 // Purple/violet to distinguish from the amber "Restart pending" badge.
-export function SkillsOutdatedBadge({ outdated }) {
+// Clickable — fires onSkillsOutdated to open the skill diffs dialog.
+export function SkillsOutdatedBadge({ outdated, onSkillsOutdated }) {
   return (
     <span
-      className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[#2e1065] text-[#c084fc] font-medium px-2.5 py-0.5 text-xs"
+      className={
+        "inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[#2e1065] text-[#c084fc] font-medium px-2.5 py-0.5 text-xs" +
+        (onSkillsOutdated ? " cursor-pointer hover:bg-[#3b1278]" : "")
+      }
       title={`Outdated skills: ${outdated.join(", ")}`}
+      onClick={(e) => {
+        if (onSkillsOutdated) {
+          e.stopPropagation();
+          onSkillsOutdated();
+        }
+      }}
+      role={onSkillsOutdated ? "button" : undefined}
+      tabIndex={onSkillsOutdated ? 0 : undefined}
     >
       <PencilRuler className="h-3 w-3" /> Skills outdated
     </span>

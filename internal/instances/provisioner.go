@@ -1661,7 +1661,7 @@ func (p *Provisioner) Get(ctx context.Context, id string) (*Instance, error) {
 	} else if err != nil {
 		return nil, err
 	}
-	library, err := p.customSkillLibrary(ctx)
+	library, err := p.CustomSkillLibrary(ctx)
 	if err != nil {
 		log.Printf("warning: could not load custom skill library for %s: %v", id, err)
 	}
@@ -1681,7 +1681,7 @@ func (p *Provisioner) GetByID(ctx context.Context, id string) (*Instance, error)
 			spec.TaskOutput = out.TaskOutput
 		}
 	}
-	library, libErr := p.customSkillLibrary(ctx)
+	library, libErr := p.CustomSkillLibrary(ctx)
 	if libErr != nil {
 		log.Printf("warning: could not load custom skill library for %s: %v", id, libErr)
 	}
@@ -1718,7 +1718,7 @@ func (p *Provisioner) List(ctx context.Context) ([]*Instance, error) {
 	if err != nil {
 		return nil, err
 	}
-	library, err := p.customSkillLibrary(ctx)
+	library, err := p.CustomSkillLibrary(ctx)
 	if err != nil {
 		log.Printf("warning: could not load custom skill library for instance list: %v", err)
 	}
@@ -1736,7 +1736,7 @@ func (p *Provisioner) List(ctx context.Context) ([]*Instance, error) {
 }
 
 func (p *Provisioner) toInstance(ctx context.Context, spec StoredSpec) *Instance {
-	library, err := p.customSkillLibrary(ctx)
+	library, err := p.CustomSkillLibrary(ctx)
 	if err != nil {
 		library = nil
 	}
@@ -1932,7 +1932,7 @@ func customSkillContentHashes(content map[string]string) map[string]string {
 	return hashes
 }
 
-func (p *Provisioner) customSkillLibrary(ctx context.Context) (map[string]string, error) {
+func (p *Provisioner) CustomSkillLibrary(ctx context.Context) (map[string]string, error) {
 	if p.customSkills == nil {
 		return map[string]string{}, nil
 	}
@@ -2046,7 +2046,7 @@ func (p *Provisioner) SkillUsage(ctx context.Context, skillName string) (usedBy,
 	if err != nil {
 		return nil, nil, err
 	}
-	library, libErr := p.customSkillLibrary(ctx)
+	library, libErr := p.CustomSkillLibrary(ctx)
 	if libErr != nil {
 		log.Printf("warning: could not load custom skill library for usage lookup: %v", libErr)
 	}
@@ -2069,7 +2069,7 @@ func (p *Provisioner) SkillUsageAll(ctx context.Context) (map[string][]string, m
 	if err != nil {
 		return nil, nil, err
 	}
-	library, libErr := p.customSkillLibrary(ctx)
+	library, libErr := p.CustomSkillLibrary(ctx)
 	if libErr != nil {
 		log.Printf("warning: could not load custom skill library for usage lookup: %v", libErr)
 	}
@@ -2084,6 +2084,47 @@ func (p *Provisioner) SkillUsageAll(ctx context.Context) (map[string][]string, m
 		}
 	}
 	return usedByMap, outdatedMap, nil
+}
+
+// SkillOutdatedEntry is one entry in the GET /api/instances/{id}/skills/outdated response.
+type SkillOutdatedEntry struct {
+	Name           string  `json:"name"`
+	AppliedContent *string `json:"appliedContent,omitempty"`
+	LibraryContent *string `json:"libraryContent,omitempty"`
+}
+
+// GetSkillsOutdated returns the applied (instance ConfigMap) and library
+// content for each outdated custom skill on the given instance. Only
+// returns skills listed in spec.CustomSkills whose library hash differs
+// from spec.AppliedCustomSkills. Returns [] (not nil) when nothing is
+// outdated. AppliedContent is nil when the instance ConfigMap is missing;
+// LibraryContent is nil when the skill was removed from the library.
+func (p *Provisioner) GetSkillsOutdated(ctx context.Context, spec StoredSpec, library map[string]string) []SkillOutdatedEntry {
+	outdated := computeSkillsOutdated(spec, library)
+	if len(outdated) == 0 {
+		return []SkillOutdatedEntry{}
+	}
+	release := spec.releaseName()
+	entries := make([]SkillOutdatedEntry, 0, len(outdated))
+	for _, name := range outdated {
+		entry := SkillOutdatedEntry{Name: name}
+		// Read applied content from instance namespace ConfigMap.
+		cm, err := p.k8s.CoreV1().ConfigMaps(spec.Namespace).Get(ctx, release+"-skill-"+name, metav1.GetOptions{})
+		if err == nil {
+			content := cm.Data["SKILL.md"]
+			entry.AppliedContent = &content
+		}
+		// Read library content from custom skill library.
+		if p.customSkills != nil {
+			skill, err := p.customSkills.Get(ctx, name)
+			if err == nil {
+				content := BuildSkillMarkdown(skill.Name, skill.Description, skill.Body)
+				entry.LibraryContent = &content
+			}
+		}
+		entries = append(entries, entry)
+	}
+	return entries
 }
 
 func (p *Provisioner) DeleteCustomSkill(ctx context.Context, skillName string) ([]string, error) {
