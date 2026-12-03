@@ -205,6 +205,7 @@ spec:
                 name: {{ .Values.envSecretName }}
             {{- end }}
           env:
+            {{- include "agenthive-instance.caEnv" . | nindent 12 }}
             - name: AGENT_WORKDIR
               value: {{ include "agenthive-instance.agentWorkdir" . | quote }}
             - name: HOME
@@ -255,6 +256,7 @@ spec:
             capabilities:
               drop: ["ALL"]
           volumeMounts:
+            {{- include "agenthive-instance.caMount" . | nindent 12 }}
             {{- include "agenthive-instance.toolchainMounts" . | nindent 12 }}
             {{- include "agenthive-instance.buildkitMounts" . | nindent 12 }}
             - name: agent-entrypoint
@@ -320,6 +322,7 @@ spec:
                 name: {{ .Values.envSecretName }}
             {{- end }}
           env:
+            {{- include "agenthive-instance.caEnv" . | nindent 12 }}
             - name: AGENT_WORKDIR
               value: {{ include "agenthive-instance.agentWorkdir" . | quote }}
             - name: HOME
@@ -356,6 +359,7 @@ spec:
             capabilities:
               drop: ["ALL"]
           volumeMounts:
+            {{- include "agenthive-instance.caMount" . | nindent 12 }}
             {{- include "agenthive-instance.toolchainMounts" . | nindent 12 }}
             {{- include "agenthive-instance.buildkitMounts" . | nindent 12 }}
             - name: agent-entrypoint
@@ -422,6 +426,7 @@ spec:
                 name: {{ .Values.envSecretName }}
             {{- end }}
           env:
+            {{- include "agenthive-instance.caEnv" . | nindent 12 }}
             - name: HOME
               value: /home/opencode
             - name: XDG_CONFIG_HOME
@@ -472,6 +477,7 @@ spec:
             capabilities:
               drop: ["ALL"]
           volumeMounts:
+            {{- include "agenthive-instance.caMount" . | nindent 12 }}
             {{- include "agenthive-instance.toolchainMounts" . | nindent 12 }}
             {{- include "agenthive-instance.buildkitMounts" . | nindent 12 }}
             - name: agent-entrypoint
@@ -524,6 +530,7 @@ spec:
             {{- toYaml .Values.resources | nindent 12 }}
         {{- end }}
       volumes:
+        {{- include "agenthive-instance.caVolume" . | nindent 8 }}
         {{- include "agenthive-instance.toolchainVolumes" . | nindent 8 }}
         {{- include "agenthive-instance.buildkitVolumes" . | nindent 8 }}
         - name: agent-entrypoint
