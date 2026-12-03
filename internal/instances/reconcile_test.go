@@ -202,7 +202,7 @@ func TestSyncFileCredentialZeroOneManyAndPartialFailure(t *testing.T) {
 				spec := StoredSpec{ID: ids[i-1], Name: name, Namespace: "hive-" + fmt.Sprint(i), WorkloadName: "agent-" + fmt.Sprint(i), Mode: "task", FileCredentialIDs: []string{"credential-id"}}
 				createTestCR(t, p, spec, 1, "request")
 			}
-			failed := p.SyncFileCredential(context.Background(), "credential-id")
+			failed := p.SyncFileCredential(context.Background(), "credential-id", false)
 			if !reflect.DeepEqual(failed, tc.wantFailed) {
 				t.Fatalf("failed=%v want %v", failed, tc.wantFailed)
 			}

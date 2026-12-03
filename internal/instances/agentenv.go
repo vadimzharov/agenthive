@@ -76,6 +76,28 @@ func (p *Provisioner) AgentEnvNames(ctx context.Context, spec StoredSpec) (map[s
 }
 
 func (p *Provisioner) validateAgentEnvNames(ctx context.Context, spec StoredSpec) error {
+	if len(spec.FileCredentialIDs) > 0 || len(spec.FileCredentialNames) > 0 {
+		withoutFiles := spec
+		withoutFiles.FileCredentialIDs = nil
+		withoutFiles.FileCredentialNames = nil
+		names, err := p.AgentEnvNames(ctx, withoutFiles)
+		if err != nil {
+			return err
+		}
+		if reader, ok := p.creds.(CredentialMetadataReader); ok {
+			for _, id := range credentialRefs(spec.FileCredentialIDs, spec.FileCredentialNames) {
+				meta, found, err := reader.CredentialByID(ctx, id)
+				if err != nil {
+					return err
+				}
+				if found && meta.EnvVar != "" {
+					if _, reserved := names[meta.EnvVar]; reserved {
+						return fmt.Errorf("file credential %q envVar %q is managed by AgentHive for this agent configuration", meta.Name, meta.EnvVar)
+					}
+				}
+			}
+		}
+	}
 	if len(spec.Env) == 0 && len(spec.EnvCredentialIDs) == 0 && len(spec.EnvCredentialNames) == 0 {
 		return nil
 	}

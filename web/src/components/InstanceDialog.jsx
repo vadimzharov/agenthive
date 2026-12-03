@@ -16,6 +16,7 @@ import { buildEditDiffRows } from "./instance-dialog/editDiff";
 import { computeBlockingState } from "./instance-dialog/blockingState.js";
 import { ToolboxImagePicker, ToolboxImageView } from "./instance-dialog/ToolboxImagePicker";
 import { EnvSecretPicker, SkillPicker } from "./instance-dialog/EnvSkillPicker";
+import { FileCredentialAttachments } from "./instance-dialog/FileCredentialAttachments";
 import { envRows } from "./instance-dialog/envRows.js";
 import { SkillView } from "./instance-dialog/SkillView";
 import { HintButton } from "./instance-dialog/HintButton";
@@ -230,6 +231,8 @@ const EMPTY_FORM = {
   sshCredentialName: NONE,
   envCredentialIds: [],
   envCredentialNames: [],
+  fileCredentialIds: [],
+  fileCredentialNames: [],
   customSkills: [],
 };
 
@@ -351,6 +354,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const sshCreds = useMemo(() => creds.filter((c) => c.kind === "ssh"), [creds]);
   const envCreds = useMemo(() => creds.filter((c) => c.kind === "env"), [creds]);
   const registryCreds = useMemo(() => creds.filter((c) => c.kind === "registry"), [creds]);
+  const fileCreds = useMemo(() => creds.filter((c) => c.kind === "file"), [creds]);
   const missingFrom = (names, list) => names.filter((name) => !list.some((item) => item.name === name));
   // Attached names with no matching library item of the right kind.
   const missingSsh = credsLoaded && form.sshCredentialId !== NONE && !sshCreds.some((c) => c.id === form.sshCredentialId);
@@ -404,6 +408,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
             sshCredentialName: resolveOne(s.sshCredentialId, s.sshCredentialName, "ssh").name,
             envCredentialIds: env.ids,
             envCredentialNames: env.names,
+            fileCredentialIds: resolveMany(s.fileCredentialIds, s.fileCredentialNames, "file").ids,
+            fileCredentialNames: resolveMany(s.fileCredentialIds, s.fileCredentialNames, "file").names,
           }));
         }
       })
@@ -505,6 +511,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         sshCredentialName: s.sshCredentialName || NONE,
         envCredentialIds: s.envCredentialIds || s.envCredentialNames || [],
         envCredentialNames: s.envCredentialNames || [],
+        fileCredentialIds: s.fileCredentialIds || s.fileCredentialNames || [],
+        fileCredentialNames: s.fileCredentialNames || [],
          customSkills: s.customSkills || [],
       };
       setForm(initialForm);
@@ -661,6 +669,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       sshCredentialName: form.sshCredentialName === NONE ? "" : form.sshCredentialName,
       envCredentialIds: form.envCredentialIds,
       envCredentialNames: form.envCredentialNames,
+      fileCredentialIds: form.fileCredentialIds,
+      fileCredentialNames: form.fileCredentialNames,
       customSkills: form.customSkills,
     };
     if (!terminalOnly) {
@@ -931,7 +941,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     if (index === 1) return false;
     if (index === 2) return JSON.stringify(Object.keys(capabilities).sort()) !== JSON.stringify(Object.keys(capabilitiesBaseline).sort()) || JSON.stringify(updateCapabilitiesPayload(capabilitiesBaseline, capabilities, form.agentType)) !== JSON.stringify({});
     if (index === 3) return JSON.stringify([...form.customSkills].sort()) !== JSON.stringify([...(spec.customSkills || [])].sort());
-    if (index === 4) return form.sshCredentialId !== (spec.sshCredentialId || spec.sshCredentialName || NONE) || JSON.stringify([...form.envCredentialIds].sort()) !== JSON.stringify([...(spec.envCredentialIds || spec.envCredentialNames || [])].sort()) || JSON.stringify([...registryCredentialIds].sort()) !== JSON.stringify([...(spec.capabilities?.buildkit?.registryCredentialIds || [])].sort());
+    if (index === 4) return JSON.stringify([...form.fileCredentialIds].sort()) !== JSON.stringify([...(spec.fileCredentialIds || spec.fileCredentialNames || [])].sort()) || form.sshCredentialId !== (spec.sshCredentialId || spec.sshCredentialName || NONE) || JSON.stringify([...form.envCredentialIds].sort()) !== JSON.stringify([...(spec.envCredentialIds || spec.envCredentialNames || [])].sort()) || JSON.stringify([...registryCredentialIds].sort()) !== JSON.stringify([...(spec.capabilities?.buildkit?.registryCredentialIds || [])].sort());
     return false;
   };
   const hasChanges = STEPS.some((_, i) => stepChanged(i));
@@ -1098,7 +1108,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     credentialsCount:
       (form.sshCredentialId !== NONE ? 1 : 0) +
       form.envCredentialIds.length +
-      registryCredentialIds.length,
+      registryCredentialIds.length + form.fileCredentialIds.length,
   };
 
   return (
@@ -1248,6 +1258,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                           credentials: {
                             sshCredentialId: instance.spec.sshCredentialId || instance.spec.sshCredentialName || NONE,
                             envCredentialIds: instance.spec.envCredentialIds || instance.spec.envCredentialNames || [],
+                            fileCredentialIds: instance.spec.fileCredentialNames || instance.spec.fileCredentialIds || [],
                           },
                         },
                         current: {
@@ -1262,12 +1273,13 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                           credentials: {
                             sshCredentialId: form.sshCredentialId,
                             envCredentialIds: form.envCredentialIds,
+                            fileCredentialIds: form.fileCredentialNames,
                           },
                         },
                         labels: {
                           agent: { runtimeClassName: "Runtime class", llmBaseUrl: "LLM endpoint", llmModels: "Models", serverPassword: "Server password" },
                           skills: { customSkills: "Custom skills" },
-                          credentials: { sshCredentialId: "SSH key", envCredentialIds: "Env secrets" },
+                          credentials: { sshCredentialId: "SSH key", envCredentialIds: "Env secrets", fileCredentialIds: "Files" },
                         },
                         capabilityCatalog: catalog,
                       });
@@ -1765,6 +1777,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         <Plus className="mr-1 h-3.5 w-3.5" /> Add env secret
                       </Button>
                     </div>
+                    <FileCredentialAttachments credentials={fileCreds} selectedIds={form.fileCredentialIds} onChange={(rows) => setForm((f) => ({ ...f, fileCredentialIds: rows.map((r) => r.id), fileCredentialNames: rows.map((r) => r.name) }))} />
+                    {form.fileCredentialIds.some((id) => fileCreds.find((c) => c.id === id)?.envVar === "KUBECONFIG") && capabilities.k8sSandbox?.enabled && <Callout tone="warn">KUBECONFIG changes kubectl's default away from the k8s-sandbox service account.</Callout>}
                     {form.envCredentialIds.length === 0 ? (
                       <p className="rounded-[10px] border border-dashed border-border px-4 py-5 text-center text-[13px] text-muted-foreground">
                         No environment secrets. <b className="font-semibold text-foreground">Add env secret</b> attaches a saved bundle; only variable names are shown, never values.

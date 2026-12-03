@@ -1006,6 +1006,7 @@ func (s *Server) handleUpdateCredential(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	var req credentials.UpdateRequest
+	before, _, _ := s.creds.CredentialByID(r.Context(), cred.ID)
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err)
@@ -1028,7 +1029,8 @@ func (s *Server) handleUpdateCredential(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, err)
 	default:
 		if updated.Kind == credentials.KindFile {
-			updated.SyncFailures = s.provisioner.SyncFileCredential(r.Context(), updated.ID)
+			rerender := before.EnvVar != updated.EnvVar || before.FileName != updated.FileName
+			updated.SyncFailures = s.provisioner.SyncFileCredential(r.Context(), updated.ID, rerender)
 			writeJSON(w, http.StatusOK, updated)
 		} else {
 			writeJSON(w, http.StatusOK, updated)

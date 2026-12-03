@@ -16,6 +16,7 @@ import { insertPastedRows, parseEnvPaste, serializeEnvRows, validateEnvRows } fr
 const EMPTY_SSH_FORM = { name: "", sshPrivateKey: "", sshPublicKey: "", sshKnownHosts: "" };
 const EMPTY_ENV_FORM = { name: "", envValuesRaw: "" };
 const EMPTY_REGISTRY_FORM = { name: "", registryServer: "", registryUsername: "", registryPassword: "" };
+const EMPTY_FILE_FORM = { name: "", fileName: "", contentBase64: "", description: "", envVar: "" };
 
 export function CredentialsPage({ user, authMode }) {
   const [creds, setCreds] = useState([]);
@@ -25,6 +26,7 @@ export function CredentialsPage({ user, authMode }) {
   const [sshForm, setSshForm] = useState(EMPTY_SSH_FORM);
   const [envForm, setEnvForm] = useState(EMPTY_ENV_FORM);
   const [registryForm, setRegistryForm] = useState(EMPTY_REGISTRY_FORM);
+  const [fileForm, setFileForm] = useState(EMPTY_FILE_FORM);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [shareTarget, setShareTarget] = useState(null);
   const [editTarget, setEditTarget] = useState(null);
@@ -75,6 +77,8 @@ export function CredentialsPage({ user, authMode }) {
       setSshForm({ name: c.name, sshPrivateKey: "", sshPublicKey: "", sshKnownHosts: "" }); setActiveForm("ssh");
     } else if (c.kind === "env") {
       setEnvForm({ name: c.name, rows: (c.envKeys || []).map((key) => ({ key, value: "", unchanged: true })) }); setActiveForm("env");
+    } else if (c.kind === "file") {
+      setFileForm({ name: c.name, fileName: c.fileName, contentBase64: "", description: c.description || "", envVar: c.envVar || "" }); setActiveForm("file");
     } else {
       setRegistryForm({ name: c.name, registryServer: c.registryServer, registryUsername: "", registryPassword: "" }); setActiveForm("registry");
     }
@@ -94,6 +98,14 @@ export function CredentialsPage({ user, authMode }) {
     }
     const validation = validateEnvRows(envForm.rows || []); if (validation) { setError(validation); return; }
     await submit({ name: envForm.name, kind: "env", envValues: Object.fromEntries(envForm.rows.map(({key,value}) => [key,value])) });
+  }
+
+  async function submitFile(ev) {
+    ev.preventDefault();
+    const payload = { name: fileForm.name, kind: "file", fileName: fileForm.fileName, description: fileForm.description, envVar: fileForm.envVar, ...(fileForm.contentBase64 ? { contentBase64: fileForm.contentBase64 } : {}) };
+    if (editTarget) return submitUpdate(payload);
+    if (!fileForm.contentBase64) { setError("Choose a file or paste its contents."); return; }
+    await submit(payload);
   }
 
   async function submitRegistry(ev) {
@@ -120,6 +132,7 @@ export function CredentialsPage({ user, authMode }) {
       setSshForm(EMPTY_SSH_FORM);
       setEnvForm(EMPTY_ENV_FORM);
       setRegistryForm(EMPTY_REGISTRY_FORM);
+      setFileForm(EMPTY_FILE_FORM);
       await refresh();
     } catch (err) {
       setError(err.message);
@@ -170,6 +183,7 @@ export function CredentialsPage({ user, authMode }) {
           <Button onClick={openEnv}>
             <Plus className="h-4 w-4" /> New env bundle
           </Button>
+          <Button onClick={() => { setEditTarget(null); setFileForm(EMPTY_FILE_FORM); setActiveForm("file"); }}><Plus className="h-4 w-4" /> New file credential</Button>
           <Button onClick={openRegistry}>
             <Container className="h-4 w-4" /> New registry credential
           </Button>
@@ -208,6 +222,8 @@ export function CredentialsPage({ user, authMode }) {
                       ? (c.envKeys || []).join(", ")
                       : c.kind === "registry"
                       ? c.registryServer
+                      : c.kind === "file"
+                      ? `${c.fileName} · ${c.size} bytes${c.envVar ? ` · ${c.envVar}` : ""}${c.description ? ` · ${c.description}` : ""}`
                       : "deploy keypair"}
                   </Td>
                   {showOwners && <Td className="text-muted-foreground text-xs" title={effectiveOwner(c.owner)}>{ownerLabel(c.owner)}</Td>}
@@ -353,6 +369,22 @@ export function CredentialsPage({ user, authMode }) {
               <Button type="submit">Save</Button>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={activeForm === "file"} onOpenChange={(v) => !v && setActiveForm(null)}>
+        <DialogContent><DialogHeader title={editTarget ? `Edit file credential: ${editTarget.name}` : "New file credential"} />
+          <form onSubmit={submitFile}><DialogBody>
+            <Field label="Name"><Input required={!editTarget} readOnly={!!editTarget} value={fileForm.name} onChange={(e) => setFileForm((f) => ({ ...f, name: e.target.value }))} /></Field>
+            <Field label="File name"><Input required value={fileForm.fileName} onChange={(e) => setFileForm((f) => ({ ...f, fileName: e.target.value }))} /></Field>
+            <Field label="Description"><Input value={fileForm.description} onChange={(e) => setFileForm((f) => ({ ...f, description: e.target.value }))} /></Field>
+            <Field label="Environment variable (optional)"><Input value={fileForm.envVar} onChange={(e) => setFileForm((f) => ({ ...f, envVar: e.target.value }))} /></Field>
+            <Field label="File content" hint={editTarget ? "Stored content is write-only. Leave empty to keep it." : "Content is write-only and will not be shown again."}>
+              <input aria-label="Upload file" type="file" onChange={(e) => { const file = e.target.files?.[0]; if (!file) return; const reader = new FileReader(); reader.onload = () => setFileForm((f) => ({ ...f, contentBase64: String(reader.result).split(",")[1] || "" })); reader.readAsDataURL(file); }} />
+              <Textarea rows={4} placeholder="Or paste text content" value={fileForm.pasted || ""} onChange={(e) => setFileForm((f) => ({ ...f, pasted: e.target.value, contentBase64: e.target.value ? btoa(unescape(encodeURIComponent(e.target.value))) : "" }))} />
+            </Field>
+            {error && <p className="text-sm text-destructive mb-2">{error}</p>}
+          </DialogBody><DialogFooter><Button type="button" variant="secondary" onClick={() => setActiveForm(null)}>Cancel</Button><Button type="submit">Save</Button></DialogFooter></form>
         </DialogContent>
       </Dialog>
 

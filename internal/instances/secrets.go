@@ -150,7 +150,7 @@ func (p *Provisioner) applyCredentials(ctx context.Context, spec StoredSpec) err
 }
 
 // SyncFileCredential reapplies one edited file credential to every attached instance.
-func (p *Provisioner) SyncFileCredential(ctx context.Context, credID string) []string {
+func (p *Provisioner) SyncFileCredential(ctx context.Context, credID string, rerender bool) []string {
 	usage, err := p.ReferenceUsage(ctx)
 	if err != nil {
 		return []string{"<usage lookup>"}
@@ -169,8 +169,13 @@ func (p *Provisioner) SyncFileCredential(ctx context.Context, credID string) []s
 			continue
 		}
 		// A changed envVar or fileName changes the rendered pod template.
-		if spec.Mode != "task" {
-			if _, err = p.UpdateInstance(ctx, spec.ID, false); err != nil {
+		if rerender && spec.Mode != "task" {
+			reqID, idErr := newRequestID()
+			if idErr != nil {
+				failed = append(failed, name)
+				continue
+			}
+			if err = p.store.RequestUpdate(ctx, spec.ID, reqID); err != nil {
 				failed = append(failed, name)
 			}
 		}

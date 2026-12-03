@@ -2324,7 +2324,7 @@ func (p *Provisioner) validateFileCredentials(ctx context.Context, fileIDs, envI
 		files[m.FileName] = true
 		if m.EnvVar != "" {
 			if envs[m.EnvVar] {
-				return fmt.Errorf("file envVar %q conflicts with another environment variable", m.EnvVar)
+				return fmt.Errorf("file credential %q envVar %q conflicts with another environment variable", m.Name, m.EnvVar)
 			}
 			if files["env:"+m.EnvVar] {
 				return fmt.Errorf("duplicate file envVar %q", m.EnvVar)
