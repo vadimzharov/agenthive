@@ -70,11 +70,11 @@ it locked, "set at creation".
 
 ### Mode {#mode}
 
-- **Persistent**: a StatefulSet that runs until you stop or delete it, with
+- **Persistent**: a Kubernetes StatefulSet that runs until you stop or delete it, with
   persistent config, data and workspace volumes. You work with it in its
   terminal, and can queue [tasks](tasks.md#tasks-on-persistent-agents) on
   it.
-- **Task**: a one-shot Job that runs your **Task instructions** to
+- **Task**: a one-shot Kubernetes Job that runs your **Task instructions** to
   completion, for example `Run the test suite and summarize failures.` It
   runs non-interactively, gets no public hostnames, and can't be edited
   after creation, only re-run. See
@@ -171,7 +171,7 @@ volumes. Empty fields use the fleet's defaults from the Settings page.
 | Volume | Purpose | Persistent agent | Task agent |
 |---|---|---|---|
 | **Config** | Agent config files and login state | PVC; survives pod restart | `emptyDir`, unless restored from a saved config (then a PVC) |
-| **Data** | Agent data and state, including uploads | PVC; survives pod restart | `emptyDir`; lasts until the Job pod is deleted |
+| **Data** | Agent data and state, including uploads | PVC; survives pod restart | `emptyDir`; lasts until the task's pod is deleted |
 | **Workspace** | Cloned repositories and working files | PVC; survives pod restart | PVC; kept for inspection and re-runs |
 
 Sizes are set at creation. In the edit dialog they're read-only: "Volume
@@ -337,7 +337,7 @@ with **Edit**.
 | **Terminal** | opencode: persistent; Claude/Codex: built in, persistent only | No | opencode: yes; Claude/Codex: built in | An optional ttyd+tmux terminal for opencode. See [Terminal behavior](#terminal-behavior). |
 | **Browser** | persistent, task | Yes | Yes | Chromium the agent drives over CDP; in persistent mode also a desktop on the agent's Browser tab and an optional external URL. Chromium's own sandbox is disabled; see the [security notes](../security.md). |
 | **Browser (headless)** | persistent, task | Yes | Yes | Chromium for CDP only, with no desktop. Can't be combined with Browser. |
-| **code-server IDE** | persistent only | No | Yes, but turning it on or off may fail | VS Code in the browser, sharing the workspace, with its own data PVC. Direct external access needs a host; turning it on or off can hit immutable StatefulSet volume-claim changes. |
+| **code-server IDE** | persistent only | No | Yes, but turning it on or off may fail | VS Code in the browser, sharing the workspace, with its own data PVC. Direct external access needs a host; turning it on or off can hit immutable Kubernetes StatefulSet volume-claim changes. |
 | **Docker build (BuildKit)** | persistent, task | Yes | Yes | buildkitd in a separate `hive-<id>-build` namespace, with a build cache. The namespace enforces PSA `privileged` whatever the isolation mode; BuildKit's own isolation (rootless, Kata or privileged) is a fleet setting. Registry logins for pushes are set in its **Configure**. See the [security notes](../security.md). |
 | **Container registry** | persistent, task | Yes | Yes | An in-cluster registry in `hive-<id>-registry`. It's unauthenticated and meant as an internal push/pull target. NetworkPolicy limits rely on the cluster's CNI enforcing them. |
 | **K8s Sandbox** | persistent, task | Yes | Yes | A `hive-<id>-sandbox` namespace the agent has admin access to, subject to role gating and fleet settings. It's kept or deleted with the agent according to its own fleet setting. Not an absolute escape boundary. |
@@ -529,7 +529,7 @@ replacement.
   and StorageClass** are locked, "set at creation".
 - Runtime class and volume retention can be changed; a runtime-class
   change rolls the pod. Capability settings can generally be changed too,
-  but turning code-server on or off can fail on immutable StatefulSet
+  but turning code-server on or off can fail on immutable Kubernetes StatefulSet
   volume claims.
 - Tabs with changes show a blue dot. The Hive preview shows a **PENDING
   CHANGES** chip, a **+** on new hexes, and a legend for added and removed.

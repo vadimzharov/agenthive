@@ -46,9 +46,9 @@ tasks are dimmed slightly, and hovering them restores full opacity.
   the create is rejected with a version error.
 - **Storage.** Config and data use `emptyDir` volumes (unless config is
   restored from a saved config, which uses a PVC). An `emptyDir` lasts as
-  long as the pod: it's removed when Kubernetes deletes the Job pod, not
-  when the Job reports completion, and AgentHive doesn't promise when that
-  happens. The workspace is a PVC, kept for inspection and re-runs while
+  long as the pod: it's removed when Kubernetes deletes the task's pod,
+  not when the Kubernetes Job reports completion, and AgentHive doesn't
+  promise when that happens. The workspace is a PVC, kept for inspection and re-runs while
   the agent exists. See [Storage](../admin/storage.md).
 
 ### Output tab
