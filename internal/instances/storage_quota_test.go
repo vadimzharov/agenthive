@@ -13,7 +13,8 @@ func TestEnsureQuotaStorageFromInstancePVCs(t *testing.T) {
 	for _, tc := range []struct{ name, mode, config, data, workspace, restored, want string }{
 		{"persistent", "persistent", "10Gi", "40Gi", "40Gi", "", "110Gi"},
 		{"task", "task", "10Gi", "40Gi", "40Gi", "", "100Gi"},
-		{"task-restored", "task", "10Gi", "40Gi", "40Gi", "saved", "100Gi"},
+		{"task-large", "task", "10Gi", "40Gi", "90Gi", "", "110Gi"},
+		{"task-restored", "task", "10Gi", "40Gi", "90Gi", "saved", "120Gi"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			client := fake.NewSimpleClientset()

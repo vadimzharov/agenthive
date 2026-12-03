@@ -16,6 +16,9 @@ func TestValidateStorageSizeUpdate(t *testing.T) {
 	if err := validateStorageSizeUpdate(UpdateRequest{StorageConfigSize: "10Gi"}, existing); err != nil {
 		t.Fatalf("unchanged size rejected: %v", err)
 	}
+	if err := validateStorageSizeUpdate(UpdateRequest{StorageConfigSize: "10240Mi"}, existing); err != nil {
+		t.Fatalf("equivalent quantity rejected: %v", err)
+	}
 	if err := validateStorageSizeUpdate(UpdateRequest{}, existing); err != nil {
 		t.Fatalf("omitted sizes rejected: %v", err)
 	}
