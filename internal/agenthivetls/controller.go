@@ -2,6 +2,7 @@ package agenthivetls
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"time"
@@ -70,16 +71,19 @@ func (c Controller) reconcile(ctx context.Context) {
 }
 
 func (c Controller) publish(ctx context.Context, ca []byte) error {
-	nss, err := c.Client.CoreV1().Namespaces().List(ctx, metav1.ListOptions{LabelSelector: ManagedByLabel + "=" + ManagedByValue})
+	nss, err := c.Client.CoreV1().Namespaces().List(ctx, metav1.ListOptions{LabelSelector: ManagedByLabel + "=" + ManagedByValue + ",!agenthive.io/capability"})
 	if err != nil {
 		return err
 	}
+	var failures []error
 	for i := range nss.Items {
 		if err := c.publishNamespace(ctx, nss.Items[i].Name, ca); err != nil {
-			return fmt.Errorf("namespace %s: %w", nss.Items[i].Name, err)
+			wrapped := fmt.Errorf("namespace %s: %w", nss.Items[i].Name, err)
+			log.Printf("internal TLS: publishing CA: %v", wrapped)
+			failures = append(failures, wrapped)
 		}
 	}
-	return nil
+	return errors.Join(failures...)
 }
 
 func (c Controller) PublishNamespace(ctx context.Context, namespace string) error {
@@ -115,7 +119,7 @@ func (c Controller) publishNamespace(ctx context.Context, namespace string, ca [
 }
 
 func (c Controller) removePublished(ctx context.Context) {
-	nss, err := c.Client.CoreV1().Namespaces().List(ctx, metav1.ListOptions{LabelSelector: ManagedByLabel + "=" + ManagedByValue})
+	nss, err := c.Client.CoreV1().Namespaces().List(ctx, metav1.ListOptions{LabelSelector: ManagedByLabel + "=" + ManagedByValue + ",!agenthive.io/capability"})
 	if err != nil {
 		return
 	}

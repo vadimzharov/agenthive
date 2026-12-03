@@ -377,7 +377,7 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 		}
 		if p.internalTLS != nil {
 			if err := p.internalTLS.PublishNamespace(ctx, spec.Namespace); err != nil {
-				return fmt.Errorf("publishing AgentHive CA: %w", err)
+				log.Printf("warning: publishing AgentHive CA to %s: %v", spec.Namespace, err)
 			}
 		}
 		return nil
