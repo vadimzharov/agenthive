@@ -18,6 +18,8 @@ import (
 var ErrUploadsUnavailable = fmt.Errorf("uploads directory is missing; update the agent to enable uploads")
 var ErrUploadDataFull = fmt.Errorf("instance Data volume is full")
 var ErrUploadInterrupted = fmt.Errorf("upload interrupted")
+var ErrUploadExists = fmt.Errorf("file already exists")
+var ErrUploadReadOnly = fmt.Errorf("location is read-only")
 
 const uploadFileScript = `set -eu
 dir="${AGENTHIVE_UPLOADS_DIR:-}"
@@ -82,6 +84,47 @@ func uploadsDirectory(agentType AgentType) string {
 	default:
 		return ""
 	}
+}
+
+// UploadFileTo writes a file beneath a resolved instance volume path. Callers
+// must validate root and subpath before invoking this method.
+func (p *Provisioner) UploadFileTo(ctx context.Context, target ShellTarget, root, subpath, name string, overwrite bool, size int64, r io.Reader) (string, error) {
+	script := `set -eu
+root=$1; sub=$2; name=$3; overwrite=$4; size=$5
+dir="$root${sub:+/$sub}"
+mkdir -p "$dir"
+dest="$dir/$name"
+if [ -e "$dest" ] && [ "$overwrite" != true ]; then echo EXISTS >&2; exit 17; fi
+tmp="$dir/.$name.partial"
+trap 'rm -f "$tmp"' EXIT
+cat > "$tmp"
+actual=$(wc -c < "$tmp")
+if [ "$actual" -ne "$size" ]; then rm -f "$tmp"; exit 43; fi
+mv -f "$tmp" "$dest"`
+	flag := "false"
+	if overwrite {
+		flag = "true"
+	}
+	if err := p.execNonInteractive(ctx, target, []string{"/bin/sh", "-c", script, "sh", root, subpath, name, flag, fmt.Sprint(size)}, r, io.Discard); err != nil {
+		if strings.Contains(err.Error(), "UPLOADS_DIR_MISSING") {
+			return "", ErrUploadsUnavailable
+		}
+		var codeExit exec.ExitError
+		if errors.As(err, &codeExit) && codeExit.ExitStatus() == 43 {
+			return "", ErrUploadInterrupted
+		}
+		if errors.As(err, &codeExit) && codeExit.ExitStatus() == 17 {
+			return "", ErrUploadExists
+		}
+		if strings.Contains(err.Error(), "Read-only file system") || strings.Contains(err.Error(), "Permission denied") {
+			return "", ErrUploadReadOnly
+		}
+		if strings.Contains(strings.ToLower(err.Error()), "no space left on device") {
+			return "", ErrUploadDataFull
+		}
+		return "", err
+	}
+	return path.Join(root, subpath, name), nil
 }
 
 var uploadInvalid = regexp.MustCompile(`[^A-Za-z0-9._-]+`)

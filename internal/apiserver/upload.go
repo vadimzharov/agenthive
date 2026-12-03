@@ -7,14 +7,20 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"path"
+	"strings"
 
 	"github.com/vadimzharov/agenthive/internal/instances"
 )
 
-const maxUploadBytes int64 = 50 << 20
+var maxUploadBytes int64 = 50 << 20
 
 type instanceFileUploader interface {
 	UploadFile(context.Context, instances.ShellTarget, string, int64, io.Reader) (string, error)
+}
+
+type destinationFileUploader interface {
+	UploadFileTo(context.Context, instances.ShellTarget, string, string, string, bool, int64, io.Reader) (string, error)
 }
 
 type uploadCounter struct {
@@ -47,6 +53,44 @@ func (s *Server) handleUploadFile(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, fmt.Errorf("file uploads are not available for task instances"))
 		return
 	}
+	dest := r.URL.Query().Get("dest")
+	if dest == "" {
+		dest = "uploads"
+	}
+	subpath := r.URL.Query().Get("subpath")
+	overwrite := r.URL.Query().Get("overwrite") == "true"
+	if raw := r.URL.Query().Get("overwrite"); raw != "" && raw != "true" && raw != "false" {
+		writeError(w, http.StatusBadRequest, fmt.Errorf("overwrite must be true or false"))
+		return
+	}
+	root := ""
+	switch dest {
+	case "uploads":
+		root = "/uploads"
+	case "workspace":
+		root = "/workspace"
+	case "tmp":
+		root = "/tmp"
+	case "config":
+		root = instances.ConfigHomePathFor(instances.AgentType(spec.AgentType))
+	default:
+		writeError(w, http.StatusBadRequest, fmt.Errorf("unknown destination"))
+		return
+	}
+	cleanSub := path.Clean(subpath)
+	if subpath != "" && (dest == "uploads" || strings.HasPrefix(cleanSub, "/") || cleanSub == ".." || strings.HasPrefix(cleanSub, "../") || len(subpath) > 200 || len(strings.Split(cleanSub, "/")) > 10) {
+		writeError(w, http.StatusBadRequest, fmt.Errorf("invalid subpath"))
+		return
+	}
+	for _, part := range strings.Split(cleanSub, "/") {
+		if strings.HasPrefix(part, ".git") {
+			writeError(w, http.StatusBadRequest, fmt.Errorf("invalid subpath"))
+			return
+		}
+	}
+	if cleanSub == "." {
+		cleanSub = ""
+	}
 	if r.ContentLength > maxUploadBytes {
 		writeError(w, http.StatusRequestEntityTooLarge, fmt.Errorf("File too large: the limit is 50 MiB, or less if this AgentHive's ingress sets a lower body-size limit."))
 		return
@@ -72,7 +116,16 @@ func (s *Server) handleUploadFile(w http.ResponseWriter, r *http.Request) {
 	if uploader == nil {
 		uploader = s.provisioner
 	}
-	path, err := uploader.UploadFile(r.Context(), target, name, r.ContentLength, counter)
+	finalName := instances.SanitizeUploadName(name)
+	var resultPath string
+	var err error
+	if dest == "uploads" {
+		resultPath, err = uploader.UploadFile(r.Context(), target, name, r.ContentLength, counter)
+	} else if advanced, ok := uploader.(destinationFileUploader); ok {
+		resultPath, err = advanced.UploadFileTo(r.Context(), target, root, cleanSub, finalName, overwrite, r.ContentLength, counter)
+	} else {
+		err = fmt.Errorf("destination uploads are unavailable")
+	}
 	if err == nil && counter.n != r.ContentLength {
 		err = instances.ErrUploadInterrupted
 	}
@@ -87,7 +140,11 @@ func (s *Server) handleUploadFile(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, instances.ErrUploadsUnavailable):
 			writeError(w, http.StatusConflict, err)
 		case errors.Is(err, instances.ErrUploadDataFull):
-			writeError(w, http.StatusInsufficientStorage, err)
+			writeError(w, http.StatusInsufficientStorage, fmt.Errorf("%s volume full", map[string]string{"uploads": "Data", "workspace": "Workspace", "config": "Config", "tmp": "Data"}[dest]))
+		case errors.Is(err, instances.ErrUploadExists):
+			writeJSON(w, http.StatusConflict, map[string]interface{}{"error": "file already exists", "exists": true, "path": path.Join(root, cleanSub, finalName)})
+		case errors.Is(err, instances.ErrUploadReadOnly):
+			writeError(w, http.StatusBadRequest, fmt.Errorf("location is read-only"))
 		case errors.Is(err, instances.ErrUploadInterrupted):
 			writeError(w, http.StatusBadRequest, fmt.Errorf("upload interrupted"))
 		default:
@@ -96,7 +153,6 @@ func (s *Server) handleUploadFile(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	cleanName := instances.SanitizeUploadName(name)
-	log.Printf("uploaded file to instance %s: %s (%d bytes)", spec.ID, instances.SanitizeUploadName(name), counter.n)
-	writeJSON(w, http.StatusCreated, map[string]interface{}{"path": path, "name": cleanName, "size": counter.n})
+	log.Printf("uploaded file to instance %s: dest=%s path=%s size=%d", spec.ID, dest, resultPath, counter.n)
+	writeJSON(w, http.StatusCreated, map[string]interface{}{"path": resultPath, "name": finalName, "size": counter.n})
 }
