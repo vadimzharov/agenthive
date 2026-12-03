@@ -1573,7 +1573,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     </Field>
                     {editingName && <p className="text-xs text-muted-foreground">Volume sizes are set at creation and can't be changed from AgentHive.</p>}
                     <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mt-5 mb-2">Resources</p>
-                    <p className="text-xs text-muted-foreground mb-2">Leave a field empty to use the current {form.agentType} default. Resource changes restart the agent.</p>
+                    <p className="text-xs text-muted-foreground mb-2">Leave a field empty to use the current {form.agentType} default. Resource changes mark the agent Restart pending; restart the agent to apply them.</p>
                     <Field label="CPU request">
                       <Input placeholder={resourceDefault.requestsCpu || "Loading default…"} value={form.resourceRequestsCpu} onChange={(e) => setForm((f) => ({ ...f, resourceRequestsCpu: e.target.value }))} />
                     </Field>
