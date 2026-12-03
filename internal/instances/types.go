@@ -17,6 +17,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -24,6 +25,7 @@ import (
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/actor"
+	"github.com/vadimzharov/agenthive/internal/credentials"
 )
 
 // StoredSpec is the durable record AgentHive keeps for one instance --
@@ -496,6 +498,31 @@ type StoredSpec struct {
 type EnvVar struct {
 	Name  string `json:"name"`
 	Value string `json:"value"`
+}
+
+var envNamePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+func validateCustomEnv(vars []EnvVar) error {
+	if len(vars) > 10 {
+		return fmt.Errorf("at most 10 custom environment variables are allowed")
+	}
+	seen := map[string]bool{}
+	for _, v := range vars {
+		if !envNamePattern.MatchString(v.Name) {
+			return fmt.Errorf("invalid environment variable name %q", v.Name)
+		}
+		if seen[v.Name] {
+			return fmt.Errorf("duplicate environment variable name %q", v.Name)
+		}
+		seen[v.Name] = true
+		if credentials.IsReservedEnvName(v.Name) {
+			return fmt.Errorf("environment variable %q is managed by AgentHive", v.Name)
+		}
+		if len([]byte(v.Value)) > 4096 {
+			return fmt.Errorf("environment variable %q exceeds 4096 bytes", v.Name)
+		}
+	}
+	return nil
 }
 
 // TaskRecord is bounded metadata for a persistent agent task. Prompt and

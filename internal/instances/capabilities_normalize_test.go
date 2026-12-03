@@ -598,3 +598,11 @@ func TestOpencodeTerminalUnchanged(t *testing.T) {
 		t.Errorf("terminal.tty = %v", ttyObj)
 	}
 }
+
+func TestCustomEnvCRRoundTrip(t *testing.T) {
+	in := StoredSpec{Name: "agent", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", Env: []EnvVar{{Name: "FOO", Value: "first"}, {Name: "BAR", Value: "second"}}}
+	got := crToSpec(specToCR(in, "agenthive"))
+	if !reflect.DeepEqual(got.Env, in.Env) {
+		t.Fatalf("env = %#v, want %#v", got.Env, in.Env)
+	}
+}
