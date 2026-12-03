@@ -70,7 +70,7 @@ export function SavedConfigsPage({ onAccessFiles, user, authMode }) {
           brand-new instance from the create-instance dialog. For Claude/Codex: login + session history. For
           opencode: config files only (agents, commands, plugins, themes) -- login and session history are not
           included.{" "}
-          <a href={DOCS.uiGuideSavedConfigs} target="_blank" rel="noopener" className="text-accent hover:underline text-xs">Learn more</a>
+          <a href={DOCS.savedConfigs} target="_blank" rel="noopener" className="text-accent hover:underline text-xs">Learn more</a>
         </p>
       </div>
 

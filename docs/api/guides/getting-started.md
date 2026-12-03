@@ -83,7 +83,7 @@ instance. The dialog checks fast validation errors before it closes. See
   values are write-only after saving.
 - **Settings** contains shared configuration. **Harness** contains capability
   definitions and fleet-wide defaults for administrators.
-- **Docs** includes the [UI guide](../../ui-guide.md),
+- **Docs** includes the [Use AgentHive](../../use/index.md) guides,
   [REST API reference](../index.md), and [API client conventions](conventions.md).
 
 Instance names are not Kubernetes namespace names. Use the generated instance

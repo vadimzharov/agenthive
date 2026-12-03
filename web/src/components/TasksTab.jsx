@@ -172,7 +172,7 @@ export function TasksTab({ instance, onRunTask, onRefresh }) {
           <Button size="sm" className="w-full" onClick={() => onRunTask(null)} disabled={!instance}>
             <Play className="h-3.5 w-3.5" /> Run task
           </Button>
-          <a href={DOCS.uiGuideTasks} target="_blank" rel="noopener" className="block mt-1 text-xs text-accent hover:underline text-center">Learn more</a>
+          <a href={DOCS.tasksOnPersistentAgents} target="_blank" rel="noopener" className="block mt-1 text-xs text-accent hover:underline text-center">Learn more</a>
         </div>
 
         {/* Running task */}

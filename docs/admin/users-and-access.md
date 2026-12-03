@@ -1,0 +1,157 @@
+# Users and access
+
+In `auth.mode=local` and `auth.mode=proxy`, AgentHive has users, with an
+**admin** or **user** role. This page covers what each role sees, who owns
+what, what admins can stop users from setting, and API keys.
+[Installation](../installation.md#local-accounts-authmodelocal) covers
+setting up an auth mode, and the [security notes](../security.md) cover the
+full access model.
+
+## Roles {#multi-user}
+
+The UI adapts to your role: admins see everything, non-admin users see only
+their own resources. In `auth.mode=none` everyone is an admin and none of
+the multi-user features appear.
+
+### Logging in (local mode)
+
+![Login page](../images/login.png)
+
+With `auth.mode=local`, the first thing you see is the login page. Enter your
+username and password. On first start, AgentHive creates an initial admin
+account; read its credentials from the `agenthive-initial-admin` Secret
+(see [Local accounts](../installation.md#local-accounts-authmodelocal)).
+
+After logging in, the sidebar shows your username and a **Logout** button.
+
+### Proxy mode {#proxy-mode-sidebar}
+
+In `auth.mode=proxy`, the sidebar shows your email or name (from the proxy's
+identity headers), but no **Logout** button — the proxy owns the session.
+
+If your session expires, the UI shows **Session expired** with a **Reload**
+button. Reloading redirects you to the proxy's login flow.
+
+![Session expired view](../images/session-expired.png)
+
+For this to work, the proxy must answer unauthenticated API calls with `401`
+(not a redirect). For oauth2-proxy, set `--api-route=^/api/`.
+
+### Non-admin users
+
+Non-admin users see a restricted set of pages in the sidebar: **Agents**,
+**Credentials**, **API keys**, **Repositories** and **Saved configs**. The **Settings**
+and **Harness** pages are hidden entirely — those are admin-only. The API keys
+page is available only in local and proxy auth modes.
+
+If a request is refused anyway (for example, an admin demoted you while the
+page was open), the UI shows **Access denied** -- "You don't have permission
+to view this resource." -- and the server stays the authority either way.
+
+Non-admin users can create agents, manage their own credentials, repositories
+and saved configs, but cannot change fleet-wide settings, manage the Harness
+catalog, or access another user's resources. See the [security notes](../security.md)
+for the full access model.
+
+## Owners and visibility {#owners-and-visibility}
+
+In `local` and `proxy` mode, each instance has an owner — the user who
+created it. Under the instance name, the table shows "by alice" (or
+"Unowned" for instances created in `none` mode that haven't been assigned).
+
+![Admin agents table with each owner under the instance name](../images/admin-table.png)
+
+**Non-admin users** see only their own agents. They can't see, open, or
+change another user's agents.
+
+![Non-admin agents view](../images/alice-agents.png)
+
+**Admins** see all agents, with the owner under each name, and get an owner
+filter dropdown (All owners / Mine / Unowned / per user). The filter applies to
+both the table and the Hive view, and is remembered in the browser.
+
+![Admin owner filter — Mine (empty)](../images/admin-filter-mine-empty.png)
+
+![Admin Hive view filtered by owner](../images/admin-hive-filter-bob.png)
+
+### Change owner
+
+Admins can transfer an instance to another user with the **Change owner**
+button (row action). The dialog asks for the target user. If the target user
+already has an instance with the same name, the transfer fails with `409`
+(per-owner name uniqueness). An invalid subject returns `400`. The owner is
+entered as a subject: `local:<user>`, `header:<user>`, `jwt:<issuer>#<sub>`,
+or `none:` for unowned.
+
+After a successful transfer, the previous owner loses access immediately,
+including terminal and browser links they already had open.
+
+### Owner banner
+
+When an admin opens another user's agent page, a banner at the top says
+"You're viewing alice's agent". For unowned agents, it says "an unowned
+agent".
+
+![Banner — viewing another user's agent](../images/09-banner-bob.png)
+
+![Banner — unowned agent](../images/08-banner-unowned.png)
+
+In `auth.mode=none`, none of this appears: there's no Owner column, no
+filter, no banner, and no Change owner button.
+
+![None mode — no owner UI](../images/10-none-mode.png)
+
+## Field gating for non-admin users
+
+In `auth.mode=local` and `auth.mode=proxy`, non-admin users can't set certain
+instance fields by default. An admin controls what's allowed in Settings →
+**User field gating**. The gated fields and what a non-admin sees:
+
+- **Hostname overrides:** read-only, "Set by an admin". The user gets the
+  ID-derived default hostname.
+- **Buildkit** and **Kubernetes sandbox:** shown as "(admin-only)" and
+  disabled. The user can still turn them off if they're already on.
+- **Images:** the agent image must be the agent type's default (the dialog
+  shows it read-only), and the tools image must be the fleet default or one
+  from the Harness catalog -- no free-text images.
+- **Runtime class:** a dropdown with "default (<class>)" plus the admin's
+  allowlist.
+
+If a non-admin sends a request with a gated field set, the API returns `403`
+with the field name. In the dialog, the refused field is outlined in red.
+
+In `auth.mode=none` everyone is admin, so field gating has no effect.
+
+## API keys
+
+The **API keys** page is available in `auth.mode=local` and `auth.mode=proxy`
+(both for admins and non-admin users). In `auth.mode=none` the page is hidden
+and API key routes return 404.
+
+**Create** generates a new key. The bearer token (`ahk_<id>_<secret>`) is
+shown **once** in the create dialog and is never returned by the API again.
+The key has a mandatory expiry (default 30 days, maximum 90 days, admin
+configurable on the Settings page). A maximum of 10 active keys per user is
+enforced.
+
+**Scopes:** each key is either `full` (same rights as the owning user) or
+`read-only` (GET-only on an allowlisted set of routes; sensitive settings
+like `k8s-sandbox` are excluded).
+
+**Revoke** removes a key immediately. Revocation requires session or proxy
+auth — you cannot revoke a key using that key itself. Non-admins can only
+revoke their own keys.
+
+**Auth mode binding.** A key only authenticates when the owner's subject
+belongs to the current identity namespace (`local:` in local mode,
+`header:` in proxy sharedSecret, `jwt:<issuer>#…` in proxy jwt). Switching
+`auth.mode`, changing proxy `trust`, or changing the JWT issuer marks all
+keys as `inactive` (they return 401 on use). Inactive keys appear in the
+list with that status.
+
+**`lastUsed` cadence.** The `lastUsedAt` field is updated at most once per
+hour, so it is approximate and cannot serve as an exact audit trail. For
+precise audit logging, use the AgentHive audit log.
+
+See the [API-key threat model](../security.md#api-key-threat-model) for the full
+threat model.

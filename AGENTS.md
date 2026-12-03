@@ -236,7 +236,10 @@ Don't commit straight to `main` for issue work. Per issue:
      `tasks.md`, `terminal-browser-shell-logs.md`,
      `administration-api.md`, `conventions.md`, `getting-started.md`,
      `scripting-example.md`);
-   - a UI page or flow: `docs/ui-guide.md`, `docs/use/create-edit-agent.md`,
+   - a UI page or flow: the page under `docs/use/` or `docs/admin/` that
+     covers it (`create-edit-agent.md`, `agents.md`, `agent-page.md`,
+     `tasks.md`, `credentials.md`, `harness-page.md`, `settings.md`,
+     `users-and-access.md`),
      screenshots in `docs/images/`;
    - a capability, the harness, storage or external URLs:
      `docs/use/create-edit-agent.md`, `docs/concepts/harness.md`, `docs/admin/storage.md`,
