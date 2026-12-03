@@ -32,11 +32,18 @@
   --md-typeset-color: var(--ah-fg);
   --md-typeset-a-color: var(--ah-accent);
   --md-code-bg-color: var(--ah-card);
-  --md-code-fg-color: #e4e4e7;
+  --md-code-fg-color: #d4d4d8;
   --md-typeset-table-color: var(--ah-border);
   --md-footer-bg-color: var(--ah-card);
   --md-footer-bg-color--dark: var(--ah-bg);
   --md-shadow-z1: none;
+}
+
+/* Fonts: the app's stacks (web/src/index.css). Nothing is downloaded; the
+   docs stay offline, so these resolve to whatever the reader has. */
+:root {
+  --md-text-font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --md-code-font-family: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Mono", Menlo, Consolas, monospace;
 }
 
 /* Header and tabs: dark bar with a hairline border, like the app sidebar. */
@@ -95,6 +102,18 @@
 }
 .md-typeset code {
   border-radius: 4px;
+}
+/* Inline code: quieter than the body text so a value like `restricted`
+   doesn't jump out of a sentence. Code blocks keep the brighter color. */
+.md-typeset :not(pre) > code {
+  color: #c8c8d0;
+  background-color: rgba(255, 255, 255, 0.07);
+  font-size: 0.85em;
+  font-weight: 400;
+  padding: 0.1em 0.35em;
+}
+.md-typeset a > code {
+  color: inherit;
 }
 .md-typeset img {
   border: 1px solid var(--ah-border);
