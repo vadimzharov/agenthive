@@ -175,7 +175,7 @@ may be limited to a list an admin allows; see
 [field gating](../admin/users-and-access.md#field-gating-for-non-admin-users).
 A sandboxed runtime makes escaping to the node much harder, but it isn't
 the whole story: network access and the credentials you attach still
-matter. See the [security notes](../concepts/security-model.md).
+matter. See the [security model](../concepts/security-model.md).
 
 ### Agent image {#agent-image}
 
@@ -261,12 +261,12 @@ for recovering and deleting them.
 A persistent agent's main UI can have its own public hostname: opencode's
 web UI, or Claude Code's and Codex's terminal. opencode's web UI hostname is
 under **Advanced → Exposure**; for Claude Code and Codex it's the TTY
-surface of the Terminal capability. Browser, code-server and opencode's
+option in the Terminal capability's **Configure**. Browser, code-server and opencode's
 optional terminal set theirs in the capability's **Configure** on the
-Capabilities step: tick the surface (e.g. **Web UI**), then type a **Host**
-or leave it empty for the default.
+Capabilities step: tick its option (e.g. **Web UI** on the Browser), then
+type a **Host** or leave it empty for the default.
 
-For each surface you can:
+For each of them you can:
 
 1. type a **custom hostname**;
 2. tick **Generate default hostname** for `hive-<id>-<suffix>.<domain>`,
@@ -288,13 +288,13 @@ never get a hostname.
 Ingress or HTTPRoute on the cluster (including one from another AgentHive
 agent), the dialog shows an amber warning listing the conflict. It doesn't
 block you ("Save anyway" or "Create anyway"), but traffic to that hostname
-may reach the wrong agent. The same check catches two surfaces of one agent
+may reach the wrong agent. The same check catches two parts of one agent
 with the same hostname. After deployment, conflicting agents show
 **Degraded** with the conflict on the Status tab.
 
 [External URLs](external-urls.md) explains the hostname model in full.
 
-### Surface passwords
+### Passwords
 
 The server password protects opencode's web UI and its optional terminal;
 for Claude Code and Codex it protects their terminal. If you leave it
@@ -303,11 +303,11 @@ passwords. These passwords are separate from your
 [credentials](credentials.md), and can be changed after creation.
 
 The Agents table's **Copy … password** buttons fetch them on demand for
-surfaces with a public URL; the dashboard's embedded tabs need no
+anything with a public URL; the dashboard's embedded tabs need no
 password. Passwords are a convenience, not internet-grade authentication:
-put a real authenticating proxy in front of exposed surfaces. See
+put a real authenticating proxy in front of anything on a public URL. See
 [External URLs](external-urls.md#sign-in-to-an-external-url) and the
-[security notes](../concepts/security-model.md).
+[security model](../concepts/security-model.md).
 
 ### opencode.json (opencode only) {#opencode-json}
 
@@ -382,10 +382,10 @@ with **Edit**.
 |---|---|---|---|---|
 | **Toolbox** | persistent, task | — | Yes | `git`, `ssh`, compilers, `kubectl`, `helm`, `buildctl`, `crane` and more. See [below](#agent-tools-toolbox). |
 | **Terminal** | opencode: persistent; Claude/Codex: built in, persistent only | No | opencode: yes; Claude/Codex: built in | An optional terminal for opencode. See [Terminal behavior](#terminal-behavior). |
-| **Browser** | persistent, task | Yes | Yes | A Chromium browser the agent controls from code; in persistent mode also a desktop on the agent's Browser tab and an optional external URL. Chromium's own sandbox is disabled; see the [security notes](../concepts/security-model.md). |
+| **Browser** | persistent, task | Yes | Yes | A Chromium browser the agent controls from code; in persistent mode also a desktop on the agent's Browser tab and an optional external URL. Chromium's own sandbox is disabled; see the [security model](../concepts/security-model.md). |
 | **Browser (headless)** | persistent, task | Yes | Yes | A Chromium browser for the agent only, with no desktop. Can't be combined with Browser. |
 | **code-server IDE** | persistent only | No | Yes, but turning it on or off may fail | VS Code in the browser, sharing the workspace, with its own persistent volume. Direct external access needs a host; turning it on or off can hit immutable Kubernetes StatefulSet volume-claim changes. |
-| **Docker build (BuildKit)** | persistent, task | Yes | Yes | buildkitd in a separate `hive-<id>-build` namespace, with a build cache. That namespace has the `privileged` Pod Security level whatever the isolation mode; BuildKit's own isolation (rootless, Kata or privileged) is a fleet setting. Registry logins for pushes are set in its **Configure**. See the [security notes](../concepts/security-model.md). |
+| **Docker build (BuildKit)** | persistent, task | Yes | Yes | buildkitd in a separate `hive-<id>-build` namespace, with a build cache. That namespace has the `privileged` Pod Security level whatever the isolation mode; BuildKit's own isolation (rootless, Kata or privileged) is a fleet setting. Registry logins for pushes are set in its **Configure**. See the [security model](../concepts/security-model.md). |
 | **Container registry** | persistent, task | Yes | Yes | An in-cluster registry in `hive-<id>-registry`. It's unauthenticated and meant as an internal push/pull target. NetworkPolicy limits rely on the cluster's CNI enforcing them. |
 | **K8s Sandbox** | persistent, task | Yes | Yes | A `hive-<id>-sandbox` namespace the agent has admin access to, subject to role gating and fleet settings. It's kept or deleted with the agent according to its own fleet setting. Not an absolute escape boundary. |
 | **K8s Awareness** | persistent, task | No | Yes | An informational skill only; no sidecar and no Kubernetes API access. |
@@ -448,7 +448,7 @@ Protocol (CDP).
 
 - **Browser** runs a full Chromium desktop, shown on the agent page's
   Browser tab and optionally on its own public hostname (its **Web UI**
-  surface).
+  option).
 - **Browser (headless)** is for the agent only, with no desktop: the Browser tab is
   hidden and there's no public URL. It comes with a `browser-headless`
   skill (with `cdpshot.mjs`) for agents that only need to drive a browser
@@ -467,7 +467,7 @@ build namespace's security context varies accordingly. K8s Sandbox defaults
 to the `restricted` Pod Security level but can be configured as
 `baseline`. See
 [The harness](../concepts/harness.md) and the
-[security notes](../concepts/security-model.md) for the full threat model, including
+[security model](../concepts/security-model.md) for the full threat model, including
 namespace isolation, known gaps, and the RBAC impact.
 
 ## Step 4: Skills {#step-4-skills}

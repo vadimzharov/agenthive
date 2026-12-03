@@ -11,10 +11,9 @@ New agents get **no** external URLs unless you ask for one.
 
 ## What can have one
 
-Each part of an agent that has a web interface (AgentHive calls these
-*surfaces*) can get its own address:
+Each part of an agent that has a web interface can get its own address:
 
-| Surface | Default address | When it's available |
+| Part of the agent | Default address | When it's available |
 |---|---|---|
 | opencode's web UI | `hive-<id>-ui.<domain>` | opencode, persistent agents |
 | The terminal (Claude Code's and Codex's main UI, opencode's extra terminal) | `hive-<id>-tty.<domain>` | Claude Code and Codex: persistent agents; opencode: with the Terminal capability |
@@ -27,13 +26,13 @@ work both ways.
 
 Task agents never get external URLs.
 
-## Give a surface an address
+## Set up an external URL
 
 In the create or edit dialog:
 
 - **opencode's web UI**: under **Advanced → Exposure** on the Agent step.
 - **Everything else**: on the Capabilities step, open the capability's
-  **Configure** and tick its surface (for example **Web UI** on the
+  **Configure** and tick its option (for example **Web UI** on the
   Browser). For Claude Code and Codex, the terminal is the Terminal row's
   **Configure**.
 
@@ -72,13 +71,13 @@ addresses by hand.
 decides what an untouched field gets when someone creates an agent:
 
 - **Off** (the default): no address unless the user asks for one.
-- **On**: a generated address for every surface the agent has, as before
-  v0.6.
+- **On**: a generated address for every part of the agent that can have
+  one, as before v0.6.
 
 Changing either setting doesn't change existing agents: each agent keeps
 the addresses it has. With the switch on, though, an edit that turns on a
-new capability on an existing agent can give that capability's surface a
-generated address.
+new capability on an existing agent can give that capability a generated
+address.
 
 Whether addresses use Ingress or Gateway API HTTPRoutes is set in
 **Settings → Routing**.
@@ -86,7 +85,7 @@ Whether addresses use Ingress or Gateway API HTTPRoutes is set in
 ## When two agents want the same address
 
 If an address you type is already used by another Ingress or HTTPRoute on
-the cluster (including another agent's), or by another surface of the same
+the cluster (including another agent's), or by another part of the same
 agent, the dialog shows an amber warning. You can still go ahead ("Save
 anyway", "Create anyway"), but traffic for that address may reach the wrong
 agent.
