@@ -134,7 +134,6 @@ paths:
                 adminLogin:
                   $ref: "#/components/examples/LoginResponseAdmin"
         "400":
-          description: Invalid update request, including a memory request greater than its memory limit.
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
@@ -329,7 +328,6 @@ paths:
                 createdKey:
                   $ref: "#/components/examples/APIKeyCreated"
         "400":
-          description: Invalid update request, including a memory request greater than its memory limit.
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
@@ -8317,7 +8315,7 @@ components:
 
   responses:
     BadRequest:
-      description: Malformed JSON, unknown request field, or validation error.
+      description: Malformed JSON, unknown request field, or validation error, including a memory request greater than its memory limit.
       content:
         application/json:
           schema:
