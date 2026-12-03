@@ -53,8 +53,8 @@ and restarted before uploads are available.
 ## Browser
 
 With the **Browser** capability on, the **Browser** tab shows the
-Chromium sidecar's desktop: the same browser the agent drives over CDP, so
-you can watch what the agent does in it. The tab has its
+desktop of the agent's Chromium browser: the same browser the agent
+controls from code, so you can watch what the agent does in it. The tab has its
 own **Copy browser password** button (username `admin`) for its public URL.
 The **Browser (headless)** capability has no desktop, so the tab is hidden.
 See [Browser choice](create-edit-agent.md#browser-choice).
@@ -79,29 +79,32 @@ seconds:
   (kind, namespace, name, and AgentHive agent name if known);
 - **Pods**: every pod in the agent's namespace, with its conditions and
   each container's state, reason, restarts and image;
-- **Volumes**: the PVCs, with their phase and size;
+- **Volumes**: the agent's persistent volumes (Kubernetes PVCs), with
+  their state and size;
 - **Recent events** in the namespace (and the sandbox namespace), newest
   first, with a **Warnings only** filter. Kubernetes keeps events for about
   an hour.
 
-Log lines and events are shown with credentials in URLs removed. Secret and
-environment values are never shown.
+Credentials in URLs are removed from log lines and events. The values of
+your credentials and environment variables are never shown.
 
 ![Status tab](../images/status.png)
 
 ## Pod Security badge and warnings
 
-A shield badge next to the agent's name shows the Pod Security Standard
-level of its namespace: green for `restricted`, amber for `baseline`, red
-for `privileged`. The tooltip shows the reason. The browser sidecar (full or
-headless) runs under `restricted` and doesn't lower the agent's level.
-buildkitd runs in a separate `hive-<id>-build` namespace and doesn't affect
-it either.
+Kubernetes Pod Security levels limit what the containers in a namespace
+may do: `restricted` is the strictest, `baseline` allows a little more,
+and `privileged` allows anything. A shield badge next to the agent's name
+shows the level of the agent's namespace: green for `restricted`, amber
+for `baseline`, red for `privileged`. The tooltip says why. Agents
+normally get `restricted`, including with the Browser capability. The
+Docker build capability's BuildKit daemon runs in its own namespace
+(`hive-<id>-build`), so it doesn't change the agent's level either.
 
 ![Agent page PSA badge](../images/agent-page-psa-badge.png)
 
-When this agent's buildkitd actually runs privileged, a red banner at the
-top of the page warns "buildkitd runs privileged: anyone controlling this
+When this agent's BuildKit daemon (buildkitd) actually runs privileged, a
+red banner at the top of the page warns "buildkitd runs privileged: anyone controlling this
 agent's builds can gain root on the node." The banner follows the mode the
 agent is running with, not the current fleet setting: after the setting
 changes, it stays as it was until you run Update. Agents created before the

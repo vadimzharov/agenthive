@@ -8,8 +8,8 @@ one; see [Create and edit an agent](create-edit-agent.md).
 
 ## Agents table
 
-Each row is one agent: one Helm release in its own namespace, `hive-<id>`,
-shown under the agent's name. Click the name to open the
+Each row is one agent. Every agent runs in its own Kubernetes namespace,
+`hive-<id>`, shown under the agent's name. Click the name to open the
 [agent's page](agent-page.md), the same page its sidebar entry opens. A
 mode icon beside the name tells agents apart: a bot for persistent agents,
 a checklist for one-shot tasks. Each row also shows the agent type, the

@@ -29,27 +29,29 @@ tasks are dimmed slightly, and hovering them restores full opacity.
   [re-run](#re-run) the task, you can change them.
 - **No editing.** A task agent can't be edited after creation. Re-run it
   with new instructions, or create a replacement to change other settings.
-- **Runs non-interactively.** All agent types run the task without an agent
-  TTY service. The page may list a **TTY** tab while the task runs, but it
-  can't connect. **Bash** works while the pod is running. Once the task
-  succeeds or fails, its pod tabs are disabled because no pod is running;
-  **Status** stays available.
+- **Runs on its own.** The agent works through the instructions without a
+  terminal you can type into. The page may list a **TTY** tab while the
+  task runs, but it can't connect. **Bash** gives you a shell while the
+  task is running. Once the task succeeds or fails, nothing is running any
+  more, so those tabs are disabled; **Output** and **Status** stay
+  available.
 - **No public URLs.** Task agents never get hostnames.
-- **Browser is CDP-only.** The Browser and Browser (headless) capabilities
-  both run Chromium for the agent to drive over CDP at
-  `http://127.0.0.1:9222` inside the pod. There's no browser desktop,
-  Service, Ingress or public URL, and no hostname field in the dialog. The
-  page may list a Browser tab while the task runs, but there's nothing
-  behind it. The browser runs as a native Kubernetes sidecar (an init
-  container with `restartPolicy: Always`) and stops when the task's main
-  container finishes. It needs Kubernetes 1.29 or later; on older clusters
-  the create is rejected with a version error.
-- **Storage.** Config and data use `emptyDir` volumes (unless config is
-  restored from a saved config, which uses a PVC). An `emptyDir` lasts as
-  long as the pod: it's removed when Kubernetes deletes the task's pod,
-  not when the Kubernetes Job reports completion, and AgentHive doesn't
-  promise when that happens. The workspace is a PVC, kept for inspection and re-runs while
-  the agent exists. See [Storage](../admin/storage.md).
+- **The browser is for the agent only.** With Browser or Browser
+  (headless), the agent gets a Chromium browser it controls from code,
+  through the Chrome DevTools Protocol at `http://127.0.0.1:9222`. You
+  can't watch it: there's no browser desktop and no public URL. The page
+  may list a Browser tab while the task runs, but there's nothing behind
+  it. The browser stops when the task finishes. It needs Kubernetes 1.29 or
+  later; on older clusters, creating the task fails with a version
+  error.
+- **What's kept.** The workspace, with your repositories and the files
+  the agent wrote, is on a persistent volume. It's kept while the task
+  agent exists, so you can [look at it](#finished-task-workspace) after
+  the task finishes, and a re-run starts from it. The agent's config and
+  data are temporary: they're gone once the task's pod is removed, at a
+  time Kubernetes decides. A config restored from a
+  [saved config](credentials.md#saved-configs) is the exception; it's kept
+  like the workspace. [Storage](../admin/storage.md) has the details.
 
 ### Output tab
 
@@ -59,7 +61,7 @@ tasks are dimmed slightly, and hovering them restores full opacity.
 **Follow** checkbox to keep it scrolled to the end. If the connection
 drops, the stream reconnects and resumes where it left off, with no
 duplicate or missing lines. Once the task finishes, the tab shows its full
-captured output, with ANSI codes stripped. **View output** in the Agents
+captured output, without terminal color codes. **View output** in the Agents
 table opens this tab.
 
 The log fills the rest of the tab. The task's instructions appear above it,
@@ -108,8 +110,7 @@ available only for persistent agents, and only while the agent is Running.
 
 The Run task dialog takes:
 
-- **Instructions**, up to 64 KiB counted in UTF-8 bytes; the dialog shows
-  the byte count.
+- **Instructions**, up to 64 KiB; the dialog shows how much you've used.
 - **Repositories** to clone for the task, under **Add repositories…**.
   Repositories already attached to the agent are pre-checked.
 - **Working directory**, by default `/workspace/tasks/<id>`.

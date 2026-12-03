@@ -47,7 +47,7 @@ section. Its footer reads "Ready: every remaining step is optional."
 
 ### Name
 
-A DNS-1123 label (lowercase letters, digits, hyphens, up to 63 characters).
+Lowercase letters, digits and hyphens, up to 63 characters.
 Used as the display name and lookup key. **Can't be changed after
 creation.**
 
@@ -110,9 +110,9 @@ opencode UI.
 [saved config](credentials.md#saved-configs) of the same agent type. It's
 available for opencode, Claude Code and Codex, in persistent and task mode,
 and only at creation. Admins see the owner beside configs that belong to
-other users. The snapshot is restored once, into a new config PVC; it
-doesn't stay linked to the saved config. Task re-runs reuse that PVC rather
-than restoring again.
+other users. The snapshot is copied once, into the new agent's config volume; it
+doesn't stay linked to the saved config. Task re-runs reuse that volume
+rather than restoring again.
 
 What carries over depends on the agent type:
 
@@ -130,7 +130,7 @@ What carries over depends on the agent type:
 opencode details:
 
 - AgentHive's managed `opencode.json` is mounted over the restored
-  `opencode.json` on the PVC, replacing only that one file.
+  `opencode.json` in the config volume, replacing only that one file.
 - In the tested opencode 1.19.6 configuration, a restored or user-created
   `opencode.jsonc` in the same directory overrides the mounted global
   `opencode.json`. Other configuration sources may also affect the
@@ -208,18 +208,21 @@ The toolbox image isn't set here but on the
 
 ### Storage {#storage}
 
-Under **Advanced → Storage**: the sizes of the config, data and workspace
-volumes. Empty fields use the fleet's defaults from the Settings page.
+Under **Advanced → Storage**: the sizes of the agent's three volumes.
+Empty fields use the fleet's defaults from the Settings page.
+"Persistent" below means a persistent volume (a Kubernetes PVC): it keeps
+its files when the agent restarts. "Temporary" means it's gone once the
+agent's pod is removed.
 
-| Volume | Purpose | Persistent agent | Task agent |
+| Volume | Holds | Persistent agent | Task agent |
 |---|---|---|---|
-| **Config** | Agent config files and login state | PVC; survives pod restart | `emptyDir`, unless restored from a saved config (then a PVC) |
-| **Data** | Agent data and state, including uploads | PVC; survives pod restart | `emptyDir`; lasts until the task's pod is deleted |
-| **Workspace** | Cloned repositories and working files | PVC; survives pod restart | PVC; kept for inspection and re-runs |
+| **Config** | Agent config files and login state | Persistent | Temporary, unless restored from a saved config (then persistent) |
+| **Data** | Agent data and state, including uploads | Persistent | Temporary |
+| **Workspace** | Cloned repositories and working files | Persistent | Persistent, kept for inspection and re-runs |
 
 Sizes are set at creation. In the edit dialog they're read-only: "Volume
-sizes are set at creation and can't be changed from AgentHive." The
-StorageClass is also set at creation. See [Storage](../admin/storage.md)
+sizes are set at creation and can't be changed from AgentHive." So is
+the storage class (the kind of disk the cluster provides). See [Storage](../admin/storage.md)
 for the full volume inventory.
 
 ### Volume retention {#volume-retention}
@@ -229,14 +232,14 @@ for the full volume inventory.
 **Volume retention**, under **Advanced → Storage**, decides what AgentHive
 does with the agent's volumes when you delete it:
 
-- **Delete** (the default): AgentHive leaves the PV reclaim policy alone;
-  whether the backing storage survives depends on the PV and StorageClass
-  reclaim policy. The delete confirmation describes the delete as
-  permanent.
-- **Retain**: before deleting the namespace, AgentHive sets the reclaim
-  policy of the bound PVs behind config, data, workspace and code-server
-  data to `Retain`. They stay behind as `Released`. BuildKit cache and
-  registry volumes are not included.
+- **Delete** (the default): the volumes go with the agent. Strictly, what
+  happens to the underlying disks is up to the cluster's storage settings
+  (the reclaim policy), which AgentHive leaves alone; usually they're
+  deleted. The delete confirmation describes the delete as permanent.
+- **Retain**: AgentHive tells Kubernetes to keep the disks behind the
+  config, data, workspace and code-server volumes (it sets their reclaim
+  policy to `Retain`). They stay in the cluster, unattached, after the
+  agent is gone. BuildKit cache and registry volumes are not included.
 
 ![Delete confirmation for an agent with Retain](../images/volume-retention-delete.png)
 
@@ -377,11 +380,11 @@ with **Edit**.
 | Capability | Modes | Requires toolbox | Can edit later? | What it adds |
 |---|---|---|---|---|
 | **Toolbox** | persistent, task | — | Yes | `git`, `ssh`, compilers, `kubectl`, `helm`, `buildctl`, `crane` and more. See [below](#agent-tools-toolbox). |
-| **Terminal** | opencode: persistent; Claude/Codex: built in, persistent only | No | opencode: yes; Claude/Codex: built in | An optional ttyd+tmux terminal for opencode. See [Terminal behavior](#terminal-behavior). |
-| **Browser** | persistent, task | Yes | Yes | Chromium the agent drives over CDP; in persistent mode also a desktop on the agent's Browser tab and an optional external URL. Chromium's own sandbox is disabled; see the [security notes](../security.md). |
-| **Browser (headless)** | persistent, task | Yes | Yes | Chromium for CDP only, with no desktop. Can't be combined with Browser. |
-| **code-server IDE** | persistent only | No | Yes, but turning it on or off may fail | VS Code in the browser, sharing the workspace, with its own data PVC. Direct external access needs a host; turning it on or off can hit immutable Kubernetes StatefulSet volume-claim changes. |
-| **Docker build (BuildKit)** | persistent, task | Yes | Yes | buildkitd in a separate `hive-<id>-build` namespace, with a build cache. The namespace enforces PSA `privileged` whatever the isolation mode; BuildKit's own isolation (rootless, Kata or privileged) is a fleet setting. Registry logins for pushes are set in its **Configure**. See the [security notes](../security.md). |
+| **Terminal** | opencode: persistent; Claude/Codex: built in, persistent only | No | opencode: yes; Claude/Codex: built in | An optional terminal for opencode. See [Terminal behavior](#terminal-behavior). |
+| **Browser** | persistent, task | Yes | Yes | A Chromium browser the agent controls from code; in persistent mode also a desktop on the agent's Browser tab and an optional external URL. Chromium's own sandbox is disabled; see the [security notes](../security.md). |
+| **Browser (headless)** | persistent, task | Yes | Yes | A Chromium browser for the agent only, with no desktop. Can't be combined with Browser. |
+| **code-server IDE** | persistent only | No | Yes, but turning it on or off may fail | VS Code in the browser, sharing the workspace, with its own persistent volume. Direct external access needs a host; turning it on or off can hit immutable Kubernetes StatefulSet volume-claim changes. |
+| **Docker build (BuildKit)** | persistent, task | Yes | Yes | buildkitd in a separate `hive-<id>-build` namespace, with a build cache. That namespace has the `privileged` Pod Security level whatever the isolation mode; BuildKit's own isolation (rootless, Kata or privileged) is a fleet setting. Registry logins for pushes are set in its **Configure**. See the [security notes](../security.md). |
 | **Container registry** | persistent, task | Yes | Yes | An in-cluster registry in `hive-<id>-registry`. It's unauthenticated and meant as an internal push/pull target. NetworkPolicy limits rely on the cluster's CNI enforcing them. |
 | **K8s Sandbox** | persistent, task | Yes | Yes | A `hive-<id>-sandbox` namespace the agent has admin access to, subject to role gating and fleet settings. It's kept or deleted with the agent according to its own fleet setting. Not an absolute escape boundary. |
 | **K8s Awareness** | persistent, task | No | Yes | An informational skill only; no sidecar and no Kubernetes API access. |
@@ -401,8 +404,8 @@ Its **Configure** picks the toolbox image (from the images an admin set up
 on the [Harness page](../admin/harness-page.md#toolbox)) and how it's
 delivered:
 
-- **Copy**: an init container copies the toolbox into the agent's
-  filesystem. Works on any cluster.
+- **Copy**: the toolbox is copied into the agent's pod when it starts.
+  Works on any cluster.
 - **Image volume**: mounts the toolbox image directly as a volume. Needs
   cluster support for image volumes.
 
@@ -422,7 +425,7 @@ You can turn the toolbox on or off later with **Edit**. The agent shows
 
 ### Terminal behavior {#terminal-behavior}
 
-- **opencode**: the Terminal capability (ttyd and tmux) is optional and
+- **opencode**: the Terminal capability is optional and
   pre-added for persistent agents, and can be removed. Task agents have no
   terminal.
 - **Claude Code / Codex CLI**: the terminal is built in as their main UI in
@@ -439,25 +442,29 @@ every agent; see [Work with an agent](agent-page.md#bash).
 
 For persistent agents:
 
+The agent controls either browser from code, through the Chrome DevTools
+Protocol (CDP).
+
 - **Browser** runs a full Chromium desktop, shown on the agent page's
   Browser tab and optionally on its own public hostname (its **Web UI**
   surface).
-- **Browser (headless)** is CDP-only, with no desktop: the Browser tab is
+- **Browser (headless)** is for the agent only, with no desktop: the Browser tab is
   hidden and there's no public URL. It comes with a `browser-headless`
   skill (with `cdpshot.mjs`) for agents that only need to drive a browser
   from code.
 
-Adding one removes the other. In task mode both are CDP-only; see
+Adding one removes the other. In task mode both are for the agent only; see
 [How a task agent differs](tasks.md#how-a-task-agent-differs).
 
 ### Build and sandbox notes {#build-and-sandbox-notes}
 
 Docker build and K8s Sandbox use separate namespaces; their Pod Security
-Admission, quotas, and network policies depend on their configuration.
+levels, quotas, and network policies depend on their configuration.
 BuildKit isolation is set fleet-wide as rootless, Kata or privileged (see
 [Docker build isolation](../admin/harness-page.md#buildkit-isolation)); the
 build namespace's security context varies accordingly. K8s Sandbox defaults
-to PSA `restricted` but can be configured as `baseline`. See
+to the `restricted` Pod Security level but can be configured as
+`baseline`. See
 [The harness](../concepts/harness.md) and the
 [security notes](../security.md) for the full threat model, including
 namespace isolation, known gaps, and the RBAC impact.
@@ -470,7 +477,7 @@ Skills are instructions the agent reads at startup. There are two kinds:
 
 - **Built-in skills** come with capabilities ("WITH BROWSER", "WITH
   CONTAINER REGISTRY"), for example the Browser skill that tells the agent
-  how to use CDP. They come and go with their capability and are locked
+  how to control the browser. They come and go with their capability and are locked
   here ("automatic"). **View** opens a read-only viewer with the SKILL.md
   and where it's mounted, for example `~/.agents/skills/browser/SKILL.md`.
 - **Custom skills** are managed by admins on
@@ -596,8 +603,8 @@ shows **Restart pending**, and you choose when to restart it; see
 ![Edit dialog with a missing credential](../images/edit-missing-reference.png)
 
 A credential or custom skill that's attached to an agent can't be deleted
-from the UI, but it can still disappear: someone deletes its Secret or
-ConfigMap directly in Kubernetes, or it was deleted before AgentHive
+from the UI, but it can still disappear: someone deletes it directly in
+Kubernetes, or it was deleted before AgentHive
 checked for this. The running agent keeps working, because its pod has its
 own copy.
 
