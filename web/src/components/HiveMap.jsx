@@ -615,10 +615,12 @@ export function HiveMap({ instances, loading, error, onSelect, onOpenAgentTab, o
   }, [mapSize.height, scheduleDropWillChange]);
 
   // Suppress click on the map container (capture phase) if it was a drag,
-  // so the click never reaches a hex. Reset wasDrag on pointerdown so a
-  // drag that ends outside the map still suppresses the click.
+  // so the click never reaches a hex. Only suppress the single click that
+  // ends the drag — reset wasDrag immediately so later clicks (e.g. zoom
+  // buttons) are not swallowed.
   const suppressClick = useCallback((e) => {
     if (wasDrag.current) {
+      wasDrag.current = false;
       e.stopPropagation();
       e.preventDefault();
     }
@@ -632,11 +634,14 @@ export function HiveMap({ instances, loading, error, onSelect, onOpenAgentTab, o
 
     const onPointerDown = (e) => {
       if (e.button !== 0) return;
+      // Reset wasDrag on every pointerdown so a drag ending outside the
+      // window still suppresses its click, and a subsequent pointerdown
+      // doesn't leave the flag from a previous drag.
+      wasDrag.current = false;
       // Ignore pointerdown on zoom buttons (they have data-hive-zoom-btn).
       if (e.target.closest("[data-hive-zoom-btn]")) return;
       isDragging.current = true;
       setDragging(true);
-      wasDrag.current = false;
       dragStart.current = { clientX: e.clientX, clientY: e.clientY };
       panStart.current = { ...viewRef.current };
     };
@@ -726,7 +731,7 @@ export function HiveMap({ instances, loading, error, onSelect, onOpenAgentTab, o
   return (
     <div
       ref={mapRefWithNode}
-      className="relative h-full min-h-[560px] overflow-hidden"
+      className="relative h-full min-h-[560px] overflow-hidden select-none"
       style={{ cursor: dragging ? "grabbing" : "grab" }}
     >
       <div
