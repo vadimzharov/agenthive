@@ -106,7 +106,7 @@ func TestCRConversionRoundTrip(t *testing.T) {
 func TestMigrateCredentialReferencesIdempotentAndDangling(t *testing.T) {
 	ctx := context.Background()
 	store, _ := newCRTestStore()
-	first := StoredSpec{Name: "first", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", SSHCredentialName: "ssh-old", EnvCredentialNames: []string{"env-old", "missing"}, DockerConfigCredentialNames: []string{"registry-old"}}
+	first := StoredSpec{Name: "first", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", SSHCredentialName: "ssh-old", EnvCredentialNames: []string{"env-old", "missing"}, DockerConfigCredentialNames: []string{"registry-old"}, BuildkitEnabled: true}
 	if err := store.Reserve(ctx, first, "r1"); err != nil {
 		t.Fatal(err)
 	}

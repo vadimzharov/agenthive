@@ -79,7 +79,6 @@ func specToCR(spec StoredSpec, namespace string) *v1alpha1.AgentInstance {
 			EnvCredentialNames:          spec.EnvCredentialNames,
 			EnvCredentialIDs:            spec.EnvCredentialIDs,
 			DockerConfigCredentialNames: spec.DockerConfigCredentialNames,
-			DockerConfigCredentialIDs:   spec.DockerConfigCredentialIDs,
 			CustomSkills:                spec.CustomSkills,
 			TaskInstructions:            spec.TaskInstructions,
 			TaskRun:                     spec.TaskRun,
