@@ -31,9 +31,16 @@ you choose what each agent gets:
    agents. It holds only tools, not an agent, so you don't rebuild any
    agent image, and the same toolbox works with Claude Code, Codex and
    opencode. Add it on the Harness page and pick it for each agent.
-2. **Capabilities**: build and push images, admin rights in a separate
-   sandbox namespace to deploy into, a browser the agent can drive, custom
-   skills. Each one is opt-in, scoped to that agent, and shown on its page.
+2. **Capabilities**: safely give the agent more to work with, one piece at
+   a time. Some run inside the agent's pod, such as a Chromium browser
+   the agent can drive or a code-server IDE. Others run as separate
+   services next to the agent, each in its own namespace: a BuildKit
+   daemon to build container images, a private registry to push them to,
+   or a sandbox namespace where the agent has admin rights to deploy and
+   test what it built. A capability's namespace gets its own quota and a
+   default-deny NetworkPolicy, and only that agent can reach the service.
+   The sandbox is the only place the agent can touch the Kubernetes API.
+   Capabilities are opt-in for each agent and shown on its page, and
    AgentHive rejects combinations that don't make sense.
 3. **Credentials and repositories**: attach only the SSH keys, tokens and
    registry logins an agent needs. Credential values are write-only and
