@@ -2,10 +2,10 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { getMaxUploadBytes, uploadFiles } from "../lib/upload";
-import { cleanSubpath, previewUploadPath, quoteTerminalPath } from "../lib/fileUploadUtils";
+import { cleanSubpath, previewUploadPath, quoteTerminalPath, uploadsDirectory } from "../lib/fileUploadUtils";
 
 const destinations = [
-  ["uploads", "Uploads", "/uploads", "Fast terminal drop folder"],
+  ["uploads", "Uploads", "", "Fast terminal drop folder"],
   ["workspace", "Workspace", "/workspace", "Workspace volume; repo folders are suggested below"],
   ["config", "Config", "", "Included in saved configs"],
   ["tmp", "Temp", "/tmp", "Cleared on restart"],
@@ -13,6 +13,7 @@ const destinations = [
 
 export function FilesPage({ instance, onInsert }) {
   const id = instance.spec.id;
+  const uploadsPath = uploadsDirectory(instance.spec.agentType);
   const configPath = ({ claude: "/home/claude/.claude", codex: "/home/codex/.codex", opencode: "/home/opencode/.config/opencode" })[instance.spec.agentType] || "";
   const [dest, setDest] = useState(() => localStorage.getItem(`agenthive-files:${id}:dest`) || "uploads");
   const [folder, setFolder] = useState(() => localStorage.getItem(`agenthive-files:${id}:subpath`) || "");
@@ -55,14 +56,14 @@ export function FilesPage({ instance, onInsert }) {
       setFiles((cur) => cur.map((item) => item === row ? { ...item, status: error.status === 409 ? "exists" : "error", path: error.path, error: error.message } : item));
     }
   }
-  const preview = previewUploadPath(dest, cleanFolder || "", "<file>", configPath);
+  const preview = previewUploadPath(dest, cleanFolder || "", "<file>", configPath, uploadsPath);
   if (instance.phase !== "Running") return <div className="max-w-xl mx-auto px-8 py-8"><p className="text-sm text-muted-foreground">Not ready yet (phase: {instance.phase}{instance.message ? ` — ${instance.message}` : ""}). Files will be available once the pod is running.</p></div>;
   return <div className="h-full overflow-auto p-6 space-y-5">
     <p className="text-sm text-muted-foreground">Choose where files should be available to this agent.</p>
     <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
       {destinations.map(([value, label, root, note]) => <button key={value} type="button" onClick={() => setDest(value)} className={`rounded-lg border p-4 text-left ${dest === value ? "border-primary bg-primary/5" : "border-border"}`}>
         <span className="flex gap-2 items-center font-medium"><input type="radio" checked={dest === value} readOnly />{label}</span>
-        <span className="mt-2 block font-mono text-xs text-muted-foreground">{value === "config" ? configPath : root}</span>
+        <span className="mt-2 block font-mono text-xs text-muted-foreground">{value === "config" ? configPath : value === "uploads" ? uploadsPath : root}</span>
         <span className={`mt-1 block text-xs ${value === "config" ? "text-amber-400" : "text-muted-foreground"}`}>{note}</span>
       </button>)}
     </div>

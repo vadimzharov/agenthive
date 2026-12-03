@@ -1,10 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cleanSubpath, previewUploadPath, quoteTerminalPath } from "./fileUploadUtils.js";
+import { cleanSubpath, previewUploadPath, quoteTerminalPath, uploadsDirectory } from "./fileUploadUtils.js";
 
 test("subpath preview normalizes relative folders and rejects unsafe paths", () => {
   assert.equal(cleanSubpath("repo/./testdata"), "repo/testdata");
   assert.equal(previewUploadPath("workspace", "repo/testdata", "photo.png"), "/workspace/repo/testdata/photo.png");
+  assert.equal(uploadsDirectory("opencode"), "/home/opencode/.local/share/opencode/agenthive-uploads");
+  assert.equal(previewUploadPath("uploads", "", "<file>", "", uploadsDirectory("claude")), "/home/claude/.cache/agenthive-uploads/<generated-name>");
   for (const value of ["../x", "/etc", "a/../../b", ".git/hooks", "x/".repeat(10) + "last", "x".repeat(201)]) assert.throws(() => cleanSubpath(value));
 });
 

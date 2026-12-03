@@ -7,8 +7,16 @@ export function cleanSubpath(value) {
   return parts.join("/");
 }
 
-export function previewUploadPath(dest, subpath, name = "<file>", configPath = "") {
-  const roots = { uploads: "/uploads", workspace: "/workspace", tmp: "/tmp", config: configPath };
+export function uploadsDirectory(agentType) {
+  return ({
+    claude: "/home/claude/.cache/agenthive-uploads",
+    codex: "/home/codex/.cache/agenthive-uploads",
+    opencode: "/home/opencode/.local/share/opencode/agenthive-uploads",
+  })[agentType] || "agent uploads directory";
+}
+
+export function previewUploadPath(dest, subpath, name = "<file>", configPath = "", uploadsPath = "agent uploads directory") {
+  const roots = { uploads: uploadsPath, workspace: "/workspace", tmp: "/tmp", config: configPath };
   return `${roots[dest] || "/uploads"}${subpath ? `/${subpath}` : ""}${dest === "uploads" ? "/<generated-name>" : `/${name}`}`;
 }
 
