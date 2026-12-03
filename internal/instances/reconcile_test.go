@@ -788,3 +788,21 @@ func TestSyncFileCredentialRerenderIsRequestedWithoutWaiting(t *testing.T) {
 		})
 	}
 }
+
+func TestReplaceSecretSkipsIdenticalData(t *testing.T) {
+	p, _ := newReconcileTestProvisioner(t)
+	ctx := context.Background()
+	if err := p.replaceSecret(ctx, "hive-i184", "agent-env", corev1.SecretTypeOpaque, map[string]string{"A": "one"}); err != nil {
+		t.Fatal(err)
+	}
+	before := len(p.k8s.(*fake.Clientset).Actions())
+	if err := p.replaceSecret(ctx, "hive-i184", "agent-env", corev1.SecretTypeOpaque, map[string]string{"A": "one"}); err != nil {
+		t.Fatal(err)
+	}
+	actions := p.k8s.(*fake.Clientset).Actions()[before:]
+	for _, action := range actions {
+		if action.GetVerb() == "update" {
+			t.Fatal("identical Secret data caused an Update")
+		}
+	}
+}
