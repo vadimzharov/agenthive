@@ -34,7 +34,7 @@ export function FilesPage({ instance, onInsert }) {
     const batch = Array.from(fileList || []);
     if (!batch.length) return;
     if (batch.length > 10) { setFiles([{ name: "Batch", size: 0, error: "Upload at most 10 files at a time." }, ...files]); return; }
-    const rows = batch.map((file) => ({ file, name: file.name, size: file.size, progress: 0, status: "queued" }));
+    const rows = batch.map((file) => ({ id: crypto.randomUUID(), file, name: file.name, size: file.size, progress: 0, status: "queued" }));
     setFiles((current) => [...current, ...rows]);
     for (const row of rows) {
       if (dest === "config" && row.size > 5 * 1024 * 1024) setFiles((current) => current.map((item) => item === row ? { ...item, status: "confirm" } : item));
@@ -43,17 +43,17 @@ export function FilesPage({ instance, onInsert }) {
   }
   async function send(row, overwrite) {
     if (limit && row.size > limit) {
-      setFiles((cur) => cur.map((item) => item === row ? { ...item, status: "error", error: `${item.name} exceeds this AgentHive's upload limit.` } : item)); return;
+      setFiles((cur) => cur.map((item) => item.id === row.id ? { ...item, status: "error", error: `${item.name} exceeds this AgentHive's upload limit.` } : item)); return;
     }
     if (cleanFolder === null) {
-      setFiles((cur) => cur.map((item) => item === row ? { ...item, status: "error", error: "That folder path is not allowed." } : item)); return;
+      setFiles((cur) => cur.map((item) => item.id === row.id ? { ...item, status: "error", error: "That folder path is not allowed." } : item)); return;
     }
-    setFiles((cur) => cur.map((item) => item === row ? { ...item, status: "uploading", error: "" } : item));
+    setFiles((cur) => cur.map((item) => item.id === row.id ? { ...item, status: "uploading", error: "" } : item));
     try {
-      const [result] = await uploadFiles(id, [row.file], (p) => setFiles((cur) => cur.map((item) => item === row ? { ...item, progress: p.fraction } : item)), { maxBytes: limit, dest, subpath: dest === "uploads" ? "" : cleanFolder, overwrite });
-      setFiles((cur) => cur.map((item) => item === row ? { ...item, status: "done", path: result.path, progress: 1 } : item));
+      const [result] = await uploadFiles(id, [row.file], (p) => setFiles((cur) => cur.map((item) => item.id === row.id ? { ...item, progress: p.fraction } : item)), { maxBytes: limit, dest, subpath: dest === "uploads" ? "" : cleanFolder, overwrite });
+      setFiles((cur) => cur.map((item) => item.id === row.id ? { ...item, status: "done", path: result.path, progress: 1 } : item));
     } catch (error) {
-      setFiles((cur) => cur.map((item) => item === row ? { ...item, status: error.status === 409 ? "exists" : "error", path: error.path, error: error.message } : item));
+      setFiles((cur) => cur.map((item) => item.id === row.id ? { ...item, status: error.status === 409 ? "exists" : "error", path: error.path, error: error.message } : item));
     }
   }
   const preview = previewUploadPath(dest, cleanFolder || "", "<file>", configPath, uploadsPath);
@@ -80,9 +80,9 @@ export function FilesPage({ instance, onInsert }) {
     <ul className="max-w-4xl divide-y divide-border">{files.map((file, index) => <li key={`${file.name}-${index}`} className="py-3 flex flex-wrap items-center gap-3 text-sm">
       <span className="min-w-48 flex-1 truncate">{file.name} <span className="text-xs text-muted-foreground">{(file.size / 1048576).toFixed(2)} MiB</span></span>
       {file.status === "uploading" && <progress className="w-36" value={file.progress} max="1" />}
-      {file.status === "confirm" && <><span className="text-amber-400">Included in saved configs; may affect agent behavior.</span><Button size="sm" variant="secondary" onClick={() => send(file, false)}>Upload anyway</Button><Button size="sm" variant="ghost" onClick={() => setFiles((cur) => cur.filter((item) => item !== file))}>Cancel</Button></>}
+      {file.status === "confirm" && <><span className="text-amber-400">Included in saved configs; may affect agent behavior.</span><Button size="sm" variant="secondary" onClick={() => send(file, false)}>Upload anyway</Button><Button size="sm" variant="ghost" onClick={() => setFiles((cur) => cur.filter((item) => item.id !== file.id))}>Cancel</Button></>}
       {file.status === "done" && <><code className="truncate text-xs">{file.path}</code><Button size="sm" variant="ghost" onClick={() => navigator.clipboard?.writeText(file.path)}>Copy path</Button><Button size="sm" variant="ghost" onClick={() => onInsert?.(quoteTerminalPath(file.path))}>Insert into terminal</Button></>}
-      {file.status === "exists" && <><span className="text-amber-400">Already exists</span><Button size="sm" variant="secondary" onClick={() => send(file, true)}>Overwrite</Button><Button size="sm" variant="ghost" onClick={() => setFiles((cur) => cur.filter((item) => item !== file))}>Skip</Button></>}
+      {file.status === "exists" && <><span className="text-amber-400">Already exists</span><Button size="sm" variant="secondary" onClick={() => send(file, true)}>Overwrite</Button><Button size="sm" variant="ghost" onClick={() => setFiles((cur) => cur.filter((item) => item.id !== file.id))}>Skip</Button></>}
       {file.status === "error" && <span className="text-destructive">{file.error}</span>}
     </li>)}</ul>
   </div>;
