@@ -755,7 +755,7 @@ func TestStoreSaveKeepsControllerStatus(t *testing.T) {
 	if after.Annotations[requestAnnotation] != "r2" {
 		t.Fatalf("request annotation = %q, want r2", after.Annotations[requestAnnotation])
 	}
-	if !after.Spec.BrowserEnabled {
+	if !crToSpec(after).BrowserEnabled {
 		t.Fatal("spec change not saved")
 	}
 }

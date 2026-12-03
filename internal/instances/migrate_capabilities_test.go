@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"testing"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
@@ -12,6 +13,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	fake "k8s.io/client-go/kubernetes/fake"
 	ktesting "k8s.io/client-go/testing"
@@ -140,6 +142,46 @@ func TestMigrateCapabilitiesAddsMapFromFlatFields(t *testing.T) {
 	// Flat fields preserved.
 	if !got.BrowserEnabled {
 		t.Error("BrowserEnabled should still be true")
+	}
+}
+
+func TestMigrateCapabilitiesPartialMapDoesNotResurrectIgnoredFlatValues(t *testing.T) {
+	ctx := context.Background()
+	store := NewStore(fake.NewSimpleClientset(), newFakeDynamic(), "agenthive")
+	const id = "bcdfghjklmnp"
+	createLegacyCR(t, store, id, "partial", true)
+	_, err := store.crs().Patch(ctx, id, types.MergePatchType, []byte(`{"spec":{"capabilities":{"browser-headless":{}}}}`), metav1.PatchOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	beforeCR, err := store.GetCR(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := crToSpec(beforeCR)
+	if before.BrowserEnabled {
+		t.Fatal("flat browser field should be ignored when map exists")
+	}
+	if err := store.MigrateCapabilitiesMap(ctx); err != nil {
+		t.Fatal(err)
+	}
+	afterCR, err := store.GetCR(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after := crToSpec(afterCR)
+	if !reflect.DeepEqual(before.Capabilities, after.Capabilities) || before.BrowserEnabled != after.BrowserEnabled {
+		t.Fatalf("effective state changed: before=%+v after=%+v", before.Capabilities, after.Capabilities)
+	}
+	raw, err := store.crs().Get(ctx, id, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec, _, _ := unstructured.NestedMap(raw.Object, "spec")
+	for _, field := range capabilityLegacyFields {
+		if _, ok := spec[field]; ok {
+			t.Errorf("legacy field %q remains", field)
+		}
 	}
 }
 
