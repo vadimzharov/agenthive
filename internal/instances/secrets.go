@@ -195,8 +195,8 @@ func (p *Provisioner) replaceSecret(ctx context.Context, namespace, name string,
 				Namespace: namespace,
 				Labels:    map[string]string{managedByLabel: managedByValue},
 			},
-			Type:       secretType,
-			StringData: data,
+			Type: secretType,
+			Data: secretBytes(data),
 		}
 		_, err := p.k8s.CoreV1().Secrets(namespace).Create(ctx, sec, metav1.CreateOptions{})
 		return err
@@ -211,10 +211,18 @@ func (p *Provisioner) replaceSecret(ctx context.Context, namespace, name string,
 	if existing.Type == secretType && secretDataEqual(existing.Data, data) {
 		return nil
 	}
-	existing.Data = nil
-	existing.StringData = data
+	existing.Data = secretBytes(data)
+	existing.StringData = nil
 	_, err = p.k8s.CoreV1().Secrets(namespace).Update(ctx, existing, metav1.UpdateOptions{})
 	return err
+}
+
+func secretBytes(data map[string]string) map[string][]byte {
+	out := make(map[string][]byte, len(data))
+	for k, v := range data {
+		out[k] = []byte(v)
+	}
+	return out
 }
 
 func (p *Provisioner) deleteSecret(ctx context.Context, namespace, name string) error {
