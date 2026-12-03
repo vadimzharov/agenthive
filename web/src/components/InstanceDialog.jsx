@@ -1785,8 +1785,6 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         <Plus className="mr-1 h-3.5 w-3.5" /> Add env secret
                       </Button>
                     </div>
-                    <FileCredentialAttachments credentials={fileCreds} selectedIds={form.fileCredentialIds} onChange={(rows) => setForm((f) => ({ ...f, fileCredentialIds: rows.map((r) => r.id), fileCredentialNames: rows.map((r) => r.name) }))} />
-                    {form.fileCredentialIds.some((id) => fileCreds.find((c) => c.id === id)?.envVar === "KUBECONFIG") && Object.hasOwn(capabilities, "k8s-sandbox") && <Callout tone="warn">KUBECONFIG changes kubectl's default away from the k8s-sandbox service account.</Callout>}
                     {form.envCredentialIds.length === 0 ? (
                       <p className="rounded-[10px] border border-dashed border-border px-4 py-5 text-center text-[13px] text-muted-foreground">
                         No environment secrets. <b className="font-semibold text-foreground">Add env secret</b> attaches a saved bundle; only variable names are shown, never values.
@@ -1821,6 +1819,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         ))}
                       </div>
                     )}
+                    <FileCredentialAttachments credentials={fileCreds} selectedIds={form.fileCredentialIds} onChange={(rows) => setForm((f) => ({ ...f, fileCredentialIds: rows.map((r) => r.id), fileCredentialNames: rows.map((r) => r.name) }))} />
+                    {form.fileCredentialIds.some((id) => fileCreds.find((c) => c.id === id)?.envVar === "KUBECONFIG") && Object.hasOwn(capabilities, "k8s-sandbox") && <Callout tone="warn">KUBECONFIG changes kubectl's default away from the k8s-sandbox service account.</Callout>}
                     <CustomEnvStep rows={form.customEnv || []} onChange={(customEnv) => setForm((f) => ({ ...f, customEnv }))} />
                     {editingName && JSON.stringify(form.customEnv || []) !== JSON.stringify((instance.spec.env || []).map(({ name, value }) => ({ name, value }))) && (
                       <Callout tone="info">Saving environment variable changes marks the agent Restart pending. Restart the agent to apply them.</Callout>
