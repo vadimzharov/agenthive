@@ -23,6 +23,11 @@ display name and a default branch. When you create an agent, pick
 repositories from this list and AgentHive clones them into the agent's
 workspace before it starts.
 
+AgentHive clones over **SSH only**: use a URL like
+`git@github.com:org/repo.git` or `ssh://git@host:22/org/repo.git`. HTTPS
+URLs aren't supported, so the agent needs an SSH key the git host accepts
+(next step).
+
 ### 2. An SSH key for those repositories
 
 To let an agent clone and push to a private repository, create an **SSH
