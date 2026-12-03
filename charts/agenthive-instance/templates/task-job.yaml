@@ -247,6 +247,7 @@ spec:
             - name: BROWSER_CDP_URL
               value: "http://127.0.0.1:9222"
             {{- end }}
+          {{- include "agenthive-instance.customEnv" . | nindent 12 }}
           securityContext:
             runAsUser: 1000
             runAsGroup: 1000
@@ -349,6 +350,7 @@ spec:
             - name: BROWSER_CDP_URL
               value: "http://127.0.0.1:9222"
             {{- end }}
+          {{- include "agenthive-instance.customEnv" . | nindent 12 }}
           securityContext:
             runAsUser: 1000
             runAsGroup: 1000
@@ -466,6 +468,7 @@ spec:
             - name: BROWSER_CDP_URL
               value: "http://127.0.0.1:9222"
             {{- end }}
+          {{- include "agenthive-instance.customEnv" . | nindent 12 }}
           securityContext:
             runAsUser: 1000
             runAsGroup: 1000

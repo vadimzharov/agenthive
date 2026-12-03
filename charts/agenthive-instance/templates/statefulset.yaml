@@ -235,6 +235,7 @@ spec:
               value: {{ .Values.llm.model | quote }}
             {{- end }}
             {{- end }}
+          {{- include "agenthive-instance.customEnv" . | nindent 12 }}
           securityContext:
             runAsUser: 1000
             runAsGroup: 1000
@@ -376,6 +377,7 @@ spec:
             # custom provider -- its LLM gateway wiring goes through the
             # generated config.toml instead (see codexConfig below and
             # AgentProfile.SupportsCodexConfig's doc comment for why).
+          {{- include "agenthive-instance.customEnv" . | nindent 12 }}
           securityContext:
             runAsUser: 1000
             runAsGroup: 1000
@@ -550,6 +552,7 @@ spec:
             - name: BROWSER_CDP_URL
               value: "http://127.0.0.1:9222"
             {{- end }}
+          {{- include "agenthive-instance.customEnv" . | nindent 12 }}
           securityContext:
             runAsUser: 1000
             runAsGroup: 1000

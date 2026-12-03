@@ -164,6 +164,7 @@ func TestRerunIncrementsTaskRun(t *testing.T) {
 	spec.Provisioning = false
 	spec.TaskStatus = "Succeeded"
 	spec.TaskRun = 0
+	spec.Env = []EnvVar{{Name: "TASK_ENV", Value: "preserved"}}
 	mustReserve(t, p.store, spec)
 	mustSaveSpec(t, p.store, spec)
 
@@ -184,6 +185,9 @@ func TestRerunIncrementsTaskRun(t *testing.T) {
 	}
 	if latest.Annotations[requestAnnotation] == "" || latest.Spec.TaskRun != 2 {
 		t.Fatalf("rerun spec and request annotation were not saved together: taskRun=%d request=%q", latest.Spec.TaskRun, latest.Annotations[requestAnnotation])
+	}
+	if got := crToSpec(latest).Env; len(got) != 1 || got[0] != spec.Env[0] {
+		t.Fatalf("rerun did not preserve custom environment: %#v", got)
 	}
 
 	if inst.Spec.TaskInstructions != newInstructions {

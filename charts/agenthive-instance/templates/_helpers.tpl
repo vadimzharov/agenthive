@@ -379,6 +379,14 @@ initContainers:
 {{- end }}
 {{- end -}}
 
+{{/* Ordered user-visible environment variables for each agent workload. */}}
+{{- define "agenthive-instance.customEnv" -}}
+{{- range .Values.customEnv }}
+- name: {{ .name | quote }}
+  value: {{ .value | quote }}
+{{- end }}
+{{- end }}
+
 {{- define "agenthive-instance.caEnv" -}}
 {{- if (.Values.agenthiveCA | default dict).enabled }}
 - name: AGENTHIVE_CA_FILE

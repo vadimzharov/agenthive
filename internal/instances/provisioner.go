@@ -161,6 +161,9 @@ var ErrProvisioning = fmt.Errorf("this instance is still being created -- wait f
 // create when it's back. A cluster-side failure leaves the instance
 // listed as Failed (no rollback); the controller keeps retrying.
 func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) (*Instance, error) {
+	if err := validateCustomEnv(req.Env); err != nil {
+		return nil, err
+	}
 	registryIDsFromCapabilities, hasRegistryIDs, err := registryCredentialIDsFromCapabilities(req.Capabilities)
 	if err != nil {
 		return nil, err
@@ -173,6 +176,9 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		return nil, err
 	}
 	req.SSHCredentialID, req.EnvCredentialIDs, req.DockerConfigCredentialIDs = sshID, envIDs, registryIDs
+	if err := p.validateCustomEnvCredentialCollisions(ctx, req.Env, envIDs, req.EnvCredentialNames); err != nil {
+		return nil, err
+	}
 	storageDefaults, err := p.agentSettings.GetStorageDefaults(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("resolving default storage sizes: %w", err)
@@ -398,6 +404,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		SSHCredentialID:             req.SSHCredentialID,
 		EnvCredentialNames:          req.EnvCredentialNames,
 		EnvCredentialIDs:            req.EnvCredentialIDs,
+		Env:                         append([]EnvVar(nil), req.Env...),
 		DockerConfigCredentialNames: req.DockerConfigCredentialNames,
 		DockerConfigCredentialIDs:   req.DockerConfigCredentialIDs,
 		CustomSkills:                req.CustomSkills,
@@ -426,6 +433,9 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		spec.IngressHost = *req.IngressHost
 	}
 	normalizeCapabilities(&spec)
+	if err := p.validateAgentEnvNames(ctx, spec); err != nil {
+		return nil, err
+	}
 	if err := validateCapabilitiesMap(&spec, agentType, mode, extensions); err != nil {
 		return nil, err
 	}
@@ -804,6 +814,9 @@ func validateCreateSandboxNamespace(requested string) error {
 // there (Store.Reserve), just later than the user would like. Namespace
 // collisions no longer need a pre-flight: namespaces are random.
 func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateRequest) (checkCreateWarnings, error) {
+	if err := validateCustomEnv(req.Env); err != nil {
+		return checkCreateWarnings{}, err
+	}
 	registryIDsFromCapabilities, hasRegistryIDs, err := registryCredentialIDsFromCapabilities(req.Capabilities)
 	if err != nil {
 		return checkCreateWarnings{}, err
@@ -816,6 +829,9 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 		return checkCreateWarnings{}, err
 	}
 	req.SSHCredentialID, req.EnvCredentialIDs, req.DockerConfigCredentialIDs = sshID, envIDs, registryIDs
+	if err := p.validateCustomEnvCredentialCollisions(ctx, req.Env, envIDs, req.EnvCredentialNames); err != nil {
+		return checkCreateWarnings{}, err
+	}
 	if err := p.authorizeCredentialAttachments(ctx, nil, sshID, envIDs, registryIDs); err != nil {
 		return checkCreateWarnings{}, err
 	}
@@ -834,6 +850,35 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 
 	// Validate capabilities map against catalog (#324).
 	if err := p.validateCreateCapabilities(ctx, req); err != nil {
+		return checkCreateWarnings{}, err
+	}
+	checkAgentType, err := resolveAgentType(req.AgentType)
+	if err != nil {
+		return checkCreateWarnings{}, err
+	}
+	defaultCPU, defaultMemory, defaultLimit, err := p.agentSettings.GetResourceDefaults(ctx, checkAgentType)
+	if err != nil {
+		return checkCreateWarnings{}, fmt.Errorf("resolving default resources for agentType %q: %w", checkAgentType, err)
+	}
+	envCheckSpec := StoredSpec{
+		AgentType: checkAgentType, Mode: firstNonEmpty(req.Mode, "persistent"),
+		LLMBaseURL: req.LLMBaseURL, LLMModels: req.LLMModels,
+		Env: req.Env, EnvCredentialIDs: envIDs, EnvCredentialNames: req.EnvCredentialNames,
+		Capabilities:           req.Capabilities,
+		ResourceRequestsCPU:    firstNonEmpty(req.ResourceRequestsCPU, defaultCPU),
+		ResourceRequestsMemory: firstNonEmpty(req.ResourceRequestsMemory, defaultMemory),
+		ResourceLimitsMemory:   firstNonEmpty(req.ResourceLimitsMemory, defaultLimit),
+	}
+	if req.BrowserEnabled != nil {
+		envCheckSpec.BrowserEnabled = *req.BrowserEnabled
+	}
+	if req.BrowserHeadlessEnabled != nil {
+		envCheckSpec.BrowserHeadlessEnabled = *req.BrowserHeadlessEnabled
+	}
+	if req.BuildkitEnabled != nil {
+		envCheckSpec.BuildkitEnabled = *req.BuildkitEnabled
+	}
+	if err := p.validateAgentEnvNames(ctx, envCheckSpec); err != nil {
 		return checkCreateWarnings{}, err
 	}
 
@@ -855,14 +900,6 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 	}
 	if err := validateQuantities(createQuantityFields(req)); err != nil {
 		return checkCreateWarnings{}, err
-	}
-	agentType, err := resolveAgentType(req.AgentType)
-	if err != nil {
-		return checkCreateWarnings{}, err
-	}
-	_, _, defaultLimit, err := p.agentSettings.GetResourceDefaults(ctx, agentType)
-	if err != nil {
-		return checkCreateWarnings{}, fmt.Errorf("resolving default resources for agentType %q: %w", agentType, err)
 	}
 	if err := validateMemoryRequestLimit(req.ResourceRequestsMemory, firstNonEmpty(req.ResourceLimitsMemory, defaultLimit)); err != nil {
 		return checkCreateWarnings{}, err
@@ -978,6 +1015,11 @@ func applyUpdateHosts(spec *StoredSpec, req UpdateRequest) {
 // hostname conflicts, issue #106). Returns warnings (hostname conflicts)
 // or an error (instance not found, validation failure).
 func (p *Provisioner) CheckUpdateAvailable(ctx context.Context, id string, req UpdateRequest) (checkCreateWarnings, error) {
+	if req.Env != nil {
+		if err := validateCustomEnv(req.Env); err != nil {
+			return checkCreateWarnings{}, err
+		}
+	}
 	registryIDsFromCapabilities, hasRegistryIDs, err := registryCredentialIDsFromCapabilities(req.Capabilities)
 	if err != nil {
 		return checkCreateWarnings{}, err
@@ -1029,6 +1071,21 @@ func (p *Provisioner) CheckUpdateAvailable(ctx context.Context, id string, req U
 	if req.OpencodeTerminalEnabled != nil {
 		proposed.OpencodeTerminalEnabled = *req.OpencodeTerminalEnabled
 	}
+	if req.Env != nil {
+		proposed.Env = append([]EnvVar(nil), req.Env...)
+	}
+	if req.EnvCredentialIDs != nil {
+		proposed.EnvCredentialIDs = req.EnvCredentialIDs
+	}
+	if req.EnvCredentialNames != nil {
+		proposed.EnvCredentialNames = req.EnvCredentialNames
+	}
+	if req.LLMBaseURL != "" {
+		proposed.LLMBaseURL = req.LLMBaseURL
+	}
+	if err := p.validateAgentEnvNames(ctx, proposed); err != nil {
+		return checkCreateWarnings{}, err
+	}
 
 	// Check for conflicts.
 	warnings := newCheckCreateWarnings()
@@ -1059,6 +1116,11 @@ func (p *Provisioner) CheckUpdateAvailable(ctx context.Context, id string, req U
 // RestartPending until the admin calls Restart (see restart.go, issue
 // #48).
 func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, wait bool) (*Instance, error) {
+	if req.Env != nil {
+		if err := validateCustomEnv(req.Env); err != nil {
+			return nil, err
+		}
+	}
 	registryIDsFromCapabilities, hasRegistryIDs, err := registryCredentialIDsFromCapabilities(req.Capabilities)
 	if err != nil {
 		return nil, err
@@ -1261,6 +1323,9 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 			}
 		}
 	}
+	if req.Env != nil {
+		spec.Env = append([]EnvVar(nil), req.Env...)
+	}
 	if req.EnvCredentialIDs != nil || req.EnvCredentialNames != nil {
 		names, ids := req.EnvCredentialNames, req.EnvCredentialIDs
 		_, resolved, _, err := p.resolveCredentialReferences(ctx, ActorFrom(ctx), "", "", names, ids, nil, nil, existingIDs)
@@ -1346,6 +1411,9 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 		}
 	}
 	normalizeCapabilities(&spec)
+	if err := p.validateAgentEnvNames(ctx, spec); err != nil {
+		return nil, err
+	}
 	if err := validateCapabilitiesMap(&spec, spec.AgentType, spec.Mode, extensions); err != nil {
 		return nil, err
 	}
@@ -1357,6 +1425,9 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	// the merged spec so an Update that detaches a missing item passes
 	// (issue #101). Only checked here; the controller copies their
 	// content when it applies the change.
+	if err := p.validateCustomEnvCredentialCollisions(ctx, spec.Env, spec.EnvCredentialIDs, spec.EnvCredentialNames); err != nil {
+		return nil, err
+	}
 	if err := p.validateReferences(ctx, firstNonEmpty(spec.SSHCredentialID, spec.SSHCredentialName), credentialRefs(spec.EnvCredentialIDs, spec.EnvCredentialNames), credentialRefs(spec.DockerConfigCredentialIDs, spec.DockerConfigCredentialNames), spec.CustomSkills); err != nil {
 		return nil, err
 	}
@@ -2193,6 +2264,58 @@ func firstNonEmptyOrRandom(requested string) (string, error) {
 	return randomPassword()
 }
 
+func (p *Provisioner) validateCustomEnvCredentialCollisions(ctx context.Context, vars []EnvVar, ids, names []string) error {
+	reader, ok := p.creds.(CredentialMetadataReader)
+	if !ok {
+		return nil
+	}
+	lookup := func(id, name string) (CredentialMetadata, bool, error) {
+		var meta CredentialMetadata
+		var found bool
+		var err error
+		if id != "" {
+			meta, found, err = reader.CredentialByID(ctx, id)
+		} else {
+			meta, found, err = reader.CredentialByName(ctx, name)
+		}
+		return meta, found, err
+	}
+	refs := make([]struct{ id, name string }, 0, len(ids)+len(names))
+	for _, id := range ids {
+		refs = append(refs, struct{ id, name string }{id: id})
+	}
+	if len(ids) == 0 {
+		for _, name := range names {
+			refs = append(refs, struct{ id, name string }{name: name})
+		}
+	}
+	for _, ref := range refs {
+		meta, found, err := lookup(ref.id, ref.name)
+		if err != nil {
+			return err
+		}
+		if !found {
+			continue
+		}
+		for _, key := range meta.EnvKeys {
+			for _, v := range vars {
+				if key == v.Name {
+					return fmt.Errorf("custom environment variable %q conflicts with attached env credential %q", key, meta.Name)
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func escapedEnvValues(in []EnvVar) []map[string]string {
+	out := make([]map[string]string, len(in))
+	for i, e := range in {
+		out[i] = map[string]string{"name": e.Name, "value": strings.ReplaceAll(e.Value, "$(", "$$(")}
+	}
+	return out
+}
+
 // buildValues produces the Helm values map for one install/upgrade. Only
 // fields with a meaningful override are set -- everything else falls back
 // to charts/agenthive-instance/values.yaml's own defaults, which Helm merges
@@ -2228,6 +2351,7 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 	}
 
 	values := map[string]interface{}{
+		"customEnv":   escapedEnvValues(spec.Env),
 		"instanceId":  spec.ID,
 		"agenthiveCA": map[string]interface{}{"enabled": p.internalTLS != nil},
 		"agentType":   string(spec.AgentType),

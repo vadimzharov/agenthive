@@ -38,7 +38,8 @@ type Credential struct {
 	// EnvKeys is only populated for Kind == KindEnv -- the env var names
 	// this bundle sets, so the UI can show e.g. "GH_TOKEN, LLM_API_KEY"
 	// without ever seeing the values.
-	EnvKeys []string `json:"envKeys,omitempty"`
+	EnvKeys      []string `json:"envKeys,omitempty"`
+	ReservedKeys []string `json:"reservedKeys,omitempty"`
 	// RegistryServer is only populated for Kind == KindRegistry -- the
 	// registry hostname this credential authenticates against (e.g.
 	// "ghcr.io"), same "what it's for, never the value" reasoning as
