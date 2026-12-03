@@ -7230,6 +7230,11 @@ components:
           type: array
           items:
             type: string
+        reservedKeys:
+          type: array
+          items:
+            type: string
+          description: Only present for env credentials; keys AgentHive manages for every agent type.
         registryServer:
           type: string
         createdAt:
