@@ -17,10 +17,11 @@ exclude_docs: |
 nav:
   - Home: index.md
   - Use AgentHive:
+      - Overview: use/index.md
       - UI guide: ui-guide.md
       - Create and edit an agent: use/create-edit-agent.md
       - External URLs: use/external-urls.md
-  - Administer:
+  - Administration and installation:
       - Installation: installation.md
       - Security notes: security.md
       - Storage: admin/storage.md
