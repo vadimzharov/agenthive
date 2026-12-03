@@ -260,6 +260,9 @@ spec:
               mountPath: /home/claude/.cache
             - name: workspace
               mountPath: /workspace
+            - name: file-credentials
+              mountPath: /etc/agenthive/files
+              readOnly: true
             - name: passwd-overlay
               mountPath: /etc/passwd
               subPath: passwd
@@ -401,6 +404,9 @@ spec:
               mountPath: /home/codex/.cache
             - name: workspace
               mountPath: /workspace
+            - name: file-credentials
+              mountPath: /etc/agenthive/files
+              readOnly: true
             - name: passwd-overlay
               mountPath: /etc/passwd
               subPath: passwd
@@ -573,6 +579,9 @@ spec:
               mountPath: /home/opencode/.local/share/opencode
             - name: workspace
               mountPath: /workspace
+            - name: file-credentials
+              mountPath: /etc/agenthive/files
+              readOnly: true
             - name: passwd-overlay
               mountPath: /etc/passwd
               subPath: passwd
@@ -727,6 +736,11 @@ spec:
       # Always rendered: the toolchain volumes and agent-entrypoint are
       # needed regardless of which optional features below are on.
       volumes:
+        - name: file-credentials
+          secret:
+            secretName: {{ .Release.Name }}-files
+            optional: true
+            defaultMode: 0440
         {{- include "agenthive-instance.toolchainVolumes" . | nindent 8 }}
         {{- include "agenthive-instance.buildkitVolumes" . | nindent 8 }}
         - name: agent-entrypoint

@@ -23,6 +23,9 @@ func (f fakeCredKinds) EnvMaterial(context.Context, []string) (map[string]string
 func (f fakeCredKinds) MergedDockerConfigJSON(context.Context, []string) (string, error) {
 	return "", nil
 }
+func (f fakeCredKinds) FileMaterials(context.Context, []string) ([]credentials.FileMaterial, error) {
+	return nil, nil
+}
 func (f fakeCredKinds) CredentialKind(_ context.Context, name string) (string, error) {
 	return f[name], nil
 }

@@ -91,6 +91,9 @@ type CredentialMetadata struct {
 	UpdatedAt    time.Time
 	EnvKeys      []string `json:"-"`
 	ReservedKeys []string `json:"-"`
+	FileName     string
+	Size         int
+	EnvVar       string
 }
 
 func validID(id string) bool {
@@ -204,8 +207,15 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (*Credential, e
 		secretData = map[string]string{
 			corev1.DockerConfigJsonKey: GenerateDockerConfigJSON(server, username, password),
 		}
+	case KindFile:
+		data, err := ValidateFileCredential(req.FileName, req.EnvVar, req.ContentBase64)
+		if err != nil {
+			return nil, err
+		}
+		cred.FileName, cred.EnvVar, cred.Size = req.FileName, req.EnvVar, len(data)
+		secretData = map[string]string{req.FileName: string(data)}
 	default:
-		return nil, fmt.Errorf("unknown credential kind %q (must be %q, %q, or %q)", req.Kind, KindSSH, KindEnv, KindRegistry)
+		return nil, fmt.Errorf("unknown credential kind %q (must be %q, %q, %q, or %q)", req.Kind, KindSSH, KindEnv, KindRegistry, KindFile)
 	}
 
 	// kubernetes.io/dockerconfigjson is its own Secret type specifically
@@ -357,6 +367,37 @@ func (m *Manager) Update(ctx context.Context, id string, req UpdateRequest) (*Cr
 				return nil, fmt.Errorf("registry username and password are required")
 			}
 			data[corev1.DockerConfigJsonKey] = []byte(GenerateDockerConfigJSON(cred.RegistryServer, u, p))
+		}
+	case KindFile:
+		if req.FileName != nil {
+			cred.FileName = *req.FileName
+		}
+		if req.EnvVar != nil {
+			cred.EnvVar = *req.EnvVar
+		}
+		if req.ContentBase64 != nil {
+			decoded, err := ValidateFileCredential(cred.FileName, cred.EnvVar, *req.ContentBase64)
+			if err != nil {
+				return nil, err
+			}
+			data = map[string][]byte{cred.FileName: decoded}
+			cred.Size = len(decoded)
+		} else {
+			if cred.FileName == "" {
+				return nil, fmt.Errorf("fileName is required")
+			}
+			if cred.EnvVar != "" {
+				if !envKeyPattern.MatchString(cred.EnvVar) || IsReservedEnvName(cred.EnvVar) {
+					return nil, fmt.Errorf("invalid or reserved envVar %q", cred.EnvVar)
+				}
+			}
+			var content []byte
+			for _, v := range oldData {
+				content = v
+				break
+			}
+			data = map[string][]byte{cred.FileName: content}
+			cred.Size = len(content)
 		}
 	default:
 		return nil, fmt.Errorf("unknown credential kind %q", cred.Kind)
@@ -737,7 +778,7 @@ func metadata(cred Credential) CredentialMetadata {
 			}
 		}
 	}
-	return CredentialMetadata{ID: cred.ID, Name: cred.Name, Kind: string(cred.Kind), Owner: cred.Owner, Shared: cred.Shared, UpdatedAt: cred.UpdatedAt, EnvKeys: append([]string(nil), cred.EnvKeys...), ReservedKeys: reserved}
+	return CredentialMetadata{ID: cred.ID, Name: cred.Name, Kind: string(cred.Kind), Owner: cred.Owner, Shared: cred.Shared, UpdatedAt: cred.UpdatedAt, EnvKeys: append([]string(nil), cred.EnvKeys...), ReservedKeys: reserved, FileName: cred.FileName, Size: cred.Size, EnvVar: cred.EnvVar}
 }
 
 func (m *Manager) CredentialByID(ctx context.Context, id string) (CredentialMetadata, bool, error) {
@@ -1103,6 +1144,25 @@ func (m *Manager) EnvMaterial(ctx context.Context, names []string) (map[string]s
 		}
 	}
 	return merged, nil
+}
+
+func (m *Manager) FileMaterials(ctx context.Context, ids []string) ([]FileMaterial, error) {
+	out := make([]FileMaterial, 0, len(ids))
+	for _, id := range ids {
+		cm, cred, err := m.lookup(ctx, id)
+		if err != nil {
+			return nil, fmt.Errorf("credential %q: %w", id, err)
+		}
+		if cred.Kind != KindFile {
+			return nil, fmt.Errorf("credential %q is not a file credential", id)
+		}
+		sec, err := m.k8s.CoreV1().Secrets(m.namespace).Get(ctx, cm.Name, metav1.GetOptions{})
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, FileMaterial{ID: cred.ID, FileName: cred.FileName, EnvVar: cred.EnvVar, Content: append([]byte(nil), sec.Data[cred.FileName]...)})
+	}
+	return out, nil
 }
 
 // MergedDockerConfigJSON merges the `auths` entries of every registry

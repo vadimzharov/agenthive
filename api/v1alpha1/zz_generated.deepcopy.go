@@ -288,6 +288,14 @@ func (in *AgentInstanceSpec) DeepCopyInto(out *AgentInstanceSpec) {
 		*out = make([]string, len(*in))
 		copy(*out, *in)
 	}
+	if in.FileCredentialNames != nil {
+		in, out := &in.FileCredentialNames, &out.FileCredentialNames
+		*out = append([]string(nil), *in...)
+	}
+	if in.FileCredentialIDs != nil {
+		in, out := &in.FileCredentialIDs, &out.FileCredentialIDs
+		*out = append([]string(nil), *in...)
+	}
 	if in.Env != nil {
 		in, out := &in.Env, &out.Env
 		*out = make([]EnvVarSpec, len(*in))

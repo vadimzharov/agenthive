@@ -238,6 +238,9 @@ func pFillPending(w *workloadRestartState, spec StoredSpec, selector *metav1.Lab
 		}
 		for container, started := range containerStartTimes(pod) {
 			for _, ref := range refs[container] {
+				if ref.kind == "Secret" && ref.name == fileSecretName(release) {
+					continue
+				}
 				t, ok := lastChanged(ref)
 				if !ok || !t.After(started) {
 					continue

@@ -18,6 +18,7 @@ import (
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/actor"
+	"github.com/vadimzharov/agenthive/internal/credentials"
 )
 
 func crObj(gen int64, ann map[string]string, deleting bool, finalizers ...string) *v1alpha1.AgentInstance {
@@ -201,6 +202,9 @@ func (r *testCredentialReader) EnvMaterial(context.Context, []string) (map[strin
 
 func (r *testCredentialReader) MergedDockerConfigJSON(context.Context, []string) (string, error) {
 	return r.dockerConfig, nil
+}
+func (r *testCredentialReader) FileMaterials(context.Context, []string) ([]credentials.FileMaterial, error) {
+	return nil, nil
 }
 
 func createTestCR(t *testing.T, p *Provisioner, spec StoredSpec, gen int64, requestID string) {

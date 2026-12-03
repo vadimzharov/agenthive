@@ -21,6 +21,7 @@ import (
 	ktesting "k8s.io/client-go/testing"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/credentials"
 )
 
 const storeTestNS = "agenthive"
@@ -181,6 +182,9 @@ func (r migrationCredentialReader) EnvMaterial(context.Context, []string) (map[s
 }
 func (r migrationCredentialReader) MergedDockerConfigJSON(context.Context, []string) (string, error) {
 	return "", nil
+}
+func (r migrationCredentialReader) FileMaterials(context.Context, []string) ([]credentials.FileMaterial, error) {
+	return nil, nil
 }
 func (r migrationCredentialReader) CredentialKind(ctx context.Context, id string) (string, error) {
 	meta, ok, err := r.CredentialByID(ctx, id)
