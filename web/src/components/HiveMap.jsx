@@ -538,6 +538,12 @@ export function HiveMap({ instances, loading, error, onSelect, onOpenAgentTab, o
     () => typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
   );
   const [mapRef, mapSize] = useElementSize();
+  // Separate ref to access the DOM node in event handlers (mapRef is a callback ref).
+  const mapNodeRef = useRef(null);
+  const mapRefWithNode = useCallback((el) => {
+    mapNodeRef.current = el;
+    mapRef(el);
+  }, [mapRef]);
   // Custom skills (issue #121): one list fetch for the whole map, not a
   // per-agent call. Only skills with showOnHive draw anything, so until
   // this resolves (or if it fails) the map just shows capabilities.
@@ -558,6 +564,7 @@ export function HiveMap({ instances, loading, error, onSelect, onOpenAgentTab, o
 
   // Drag state refs (avoid re-renders during drag).
   const isDragging = useRef(false);
+  const [dragging, setDragging] = useState(false);
   const dragStart = useRef(null);
   const panStart = useRef(null);
   const wasDrag = useRef(false);
@@ -579,7 +586,7 @@ export function HiveMap({ instances, loading, error, onSelect, onOpenAgentTab, o
 
   // Wheel handler — registered once per mount, non-passive.
   useEffect(() => {
-    const container = mapRef.current;
+    const container = mapNodeRef.current;
     if (!container) return;
 
     const onWheel = (e) => {
@@ -587,7 +594,7 @@ export function HiveMap({ instances, loading, error, onSelect, onOpenAgentTab, o
       if (!r.isZoom) return;
 
       e.preventDefault();
-      const { currentZoom, x, y } = viewRef.current;
+      const { zoom: currentZoom, x, y } = viewRef.current;
       const newZoom = clamp(exponentialZoom(currentZoom, r.delta), MIN_ZOOM, MAX_ZOOM);
       if (newZoom === currentZoom) return;
 
@@ -607,10 +614,20 @@ export function HiveMap({ instances, loading, error, onSelect, onOpenAgentTab, o
     return () => container.removeEventListener("wheel", onWheel);
   }, [mapSize.height, scheduleDropWillChange]);
 
+  // Suppress click on the map container (capture phase) if it was a drag,
+  // so the click never reaches a hex. Reset wasDrag on pointerdown so a
+  // drag that ends outside the map still suppresses the click.
+  const suppressClick = useCallback((e) => {
+    if (wasDrag.current) {
+      e.stopPropagation();
+      e.preventDefault();
+    }
+  }, []);
+
   // Pointer drag handlers — registered on window to track movement outside
   // the container, and on the container for pointerdown.
   useEffect(() => {
-    const container = mapRef.current;
+    const container = mapNodeRef.current;
     if (!container) return;
 
     const onPointerDown = (e) => {
@@ -618,10 +635,10 @@ export function HiveMap({ instances, loading, error, onSelect, onOpenAgentTab, o
       // Ignore pointerdown on zoom buttons (they have data-hive-zoom-btn).
       if (e.target.closest("[data-hive-zoom-btn]")) return;
       isDragging.current = true;
+      setDragging(true);
       wasDrag.current = false;
       dragStart.current = { clientX: e.clientX, clientY: e.clientY };
       panStart.current = { ...viewRef.current };
-      container.setPointerCapture(e.pointerId);
     };
 
     const onPointerMove = (e) => {
@@ -645,17 +662,20 @@ export function HiveMap({ instances, loading, error, onSelect, onOpenAgentTab, o
 
     const onPointerUp = () => {
       isDragging.current = false;
+      setDragging(false);
     };
 
     container.addEventListener("pointerdown", onPointerDown);
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", onPointerUp);
+    container.addEventListener("click", suppressClick, true);
     return () => {
       container.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerup", onPointerUp);
+      container.removeEventListener("click", suppressClick, true);
     };
-  }, [mapSize]);
+  }, [mapSize, suppressClick]);
 
   // Zoom button handler — zooms toward center of container.
   const zoomBy = useCallback((factor) => {
@@ -671,15 +691,6 @@ export function HiveMap({ instances, loading, error, onSelect, onOpenAgentTab, o
       return { zoom: newZoom, x: pan.x, y: pan.y };
     });
   }, [mapSize, scheduleDropWillChange]);
-
-  // onClickCapture on transform layer: suppress click if it was a drag.
-  const onTransformClick = useCallback((e) => {
-    if (wasDrag.current) {
-      e.stopPropagation();
-      e.preventDefault();
-      wasDrag.current = false;
-    }
-  }, []);
 
   // Sorted so the scatter below is keyed by the instance *set*, not by
   // whatever order this particular fetch happened to return -- otherwise
@@ -714,9 +725,9 @@ export function HiveMap({ instances, loading, error, onSelect, onOpenAgentTab, o
   }
   return (
     <div
-      ref={mapRef}
+      ref={mapRefWithNode}
       className="relative h-full min-h-[560px] overflow-hidden"
-      style={{ cursor: isDragging.current ? "grabbing" : "grab" }}
+      style={{ cursor: dragging ? "grabbing" : "grab" }}
     >
       <div
         className="absolute inset-0"
@@ -725,7 +736,6 @@ export function HiveMap({ instances, loading, error, onSelect, onOpenAgentTab, o
           transformOrigin: "0 0",
           willChange: willChange.current ? "transform" : "auto",
         }}
-        onClickCapture={onTransformClick}
       >
         {instances.map((inst, i) => {
           const pos = posById.get(inst.spec.id);

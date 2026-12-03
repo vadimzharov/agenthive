@@ -65,11 +65,9 @@ export function zoomTowardCursor({ currentZoom, newZoom, x, y, cursorX, cursorY,
 export function clampPan({ x, y, zoom, contentW, contentH, containerW, containerH }) {
   const tw = contentW * zoom;
   const th = contentH * zoom;
-  const maxX = Math.max(0, tw - containerW);
-  const maxY = Math.max(0, th - containerH);
   return {
-    x: clamp(x, containerW - tw, 0),
-    y: clamp(y, containerH - th, 0),
+    x: clamp(x, Math.min(0, containerW - tw), Math.max(0, containerW - tw)),
+    y: clamp(y, Math.min(0, containerH - th), Math.max(0, containerH - th)),
   };
 }
 

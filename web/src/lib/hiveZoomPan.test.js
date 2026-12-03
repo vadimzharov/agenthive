@@ -235,4 +235,45 @@ describe("clampPan", () => {
     assert.strictEqual(result.x, 0);
     assert.strictEqual(result.y, 0);
   });
+
+  it("allows pan when zoom < 1 and content is smaller than container", () => {
+    const result = clampPan({
+      x: 200,
+      y: 150,
+      zoom: 0.5,
+      contentW: 800,
+      contentH: 600,
+      containerW: 800,
+      containerH: 600,
+    });
+    // Content is 400x300, container 800x600 -> pan range: [0, 400] (x), [0, 300] (y)
+    assert.strictEqual(result.x, 200);
+    assert.strictEqual(result.y, 150);
+  });
+
+  it("clamps x below minimum when zoom < 1", () => {
+    const result = clampPan({
+      x: -500,
+      y: 0,
+      zoom: 0.5,
+      contentW: 800,
+      contentH: 600,
+      containerW: 800,
+      containerH: 600,
+    });
+    assert.strictEqual(result.x, 0);
+  });
+
+  it("clamps x above maximum when zoom < 1", () => {
+    const result = clampPan({
+      x: 500,
+      y: 0,
+      zoom: 0.5,
+      contentW: 800,
+      contentH: 600,
+      containerW: 800,
+      containerH: 600,
+    });
+    assert.strictEqual(result.x, 400);
+  });
 });
