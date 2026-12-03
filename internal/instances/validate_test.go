@@ -78,6 +78,20 @@ func TestValidateQuantitiesValid(t *testing.T) {
 	}
 }
 
+func TestValidateMemoryRequestLimit(t *testing.T) {
+	for _, tt := range []struct {
+		request, limit string
+		wantErr        bool
+	}{
+		{"512Mi", "1Gi", false}, {"1Gi", "1Gi", false}, {"2Gi", "1Gi", true}, {"", "1Gi", false}, {"2Gi", "", false},
+	} {
+		err := validateMemoryRequestLimit(tt.request, tt.limit)
+		if (err != nil) != tt.wantErr {
+			t.Errorf("validateMemoryRequestLimit(%q,%q) = %v", tt.request, tt.limit, err)
+		}
+	}
+}
+
 func TestValidateQuantitiesInvalid(t *testing.T) {
 	tests := []struct {
 		name    string

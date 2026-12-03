@@ -652,6 +652,15 @@ Selecting one browser automatically deselects the other.
 
 ![Capabilities step with the Browser added (Web UI off); Browser (headless) is in the Add capability picker](images/create-browser-choice.png)
 
+### Agent resources
+
+Under **Advanced → Resources**, set CPU request, memory request, and memory
+limit for the agent container. Empty fields use the selected agent type's
+current defaults on creation; editing shows the instance's saved values.
+Values must be positive Kubernetes quantities, and the memory request cannot
+exceed the memory limit. Namespace quota guidance appears beside the limit.
+Saving a resource change restarts the agent.
+
 ### Volume retention
 
 ![Volume retention selector in the Storage part of Advanced](images/volume-retention.png)
