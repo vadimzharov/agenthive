@@ -19,17 +19,7 @@ var ErrUploadsUnavailable = fmt.Errorf("uploads directory is missing; update the
 var ErrUploadDataFull = fmt.Errorf("instance Data volume is full")
 var ErrUploadInterrupted = fmt.Errorf("upload interrupted")
 
-// UploadFile writes a streamed upload into the instance's persistent Data volume.
-func (p *Provisioner) UploadFile(ctx context.Context, target ShellTarget, fileName string, size int64, r io.Reader) (string, error) {
-	name, err := generatedUploadName(fileName, time.Now().UTC())
-	if err != nil {
-		return "", err
-	}
-	uploadsDir := uploadsDirectory(target.AgentType)
-	if uploadsDir == "" {
-		return "", ErrUploadsUnavailable
-	}
-	script := `set -eu
+const uploadFileScript = `set -eu
 dir="${AGENTHIVE_UPLOADS_DIR:-}"
 [ -n "$dir" ] || { echo 'UPLOADS_DIR_MISSING' >&2; exit 42; }
 [ "$dir" = "$3" ] || { echo 'UPLOADS_DIR_MISSING' >&2; exit 42; }
@@ -40,20 +30,35 @@ cat > "$tmp"
 actual=$(wc -c < "$tmp")
 if [ "$actual" -ne "$2" ]; then rm -f "$tmp"; exit 43; fi
 mv "$tmp" "$dir/$1"`
-	if err := p.execNonInteractive(ctx, target, []string{"/bin/sh", "-c", script, "sh", name, fmt.Sprint(size), uploadsDir}, r, io.Discard); err != nil {
-		if strings.Contains(err.Error(), "UPLOADS_DIR_MISSING") {
-			return "", ErrUploadsUnavailable
-		}
-		var codeExit exec.ExitError
-		if errors.As(err, &codeExit) && codeExit.ExitStatus() == 43 {
-			return "", ErrUploadInterrupted
-		}
-		if strings.Contains(strings.ToLower(err.Error()), "no space left on device") {
-			return "", ErrUploadDataFull
-		}
+
+// UploadFile writes a streamed upload into the instance's persistent Data volume.
+func (p *Provisioner) UploadFile(ctx context.Context, target ShellTarget, fileName string, size int64, r io.Reader) (string, error) {
+	name, err := generatedUploadName(fileName, time.Now().UTC())
+	if err != nil {
 		return "", err
 	}
+	uploadsDir := uploadsDirectory(target.AgentType)
+	if uploadsDir == "" {
+		return "", ErrUploadsUnavailable
+	}
+	if err := p.execNonInteractive(ctx, target, []string{"/bin/sh", "-c", uploadFileScript, "sh", name, fmt.Sprint(size), uploadsDir}, r, io.Discard); err != nil {
+		return "", classifyUploadExecError(err)
+	}
 	return uploadsDir + "/" + name, nil
+}
+
+func classifyUploadExecError(err error) error {
+	if strings.Contains(err.Error(), "UPLOADS_DIR_MISSING") {
+		return ErrUploadsUnavailable
+	}
+	var codeExit exec.ExitError
+	if errors.As(err, &codeExit) && codeExit.ExitStatus() == 43 {
+		return ErrUploadInterrupted
+	}
+	if strings.Contains(strings.ToLower(err.Error()), "no space left on device") {
+		return ErrUploadDataFull
+	}
+	return err
 }
 
 func uploadsDirectory(agentType AgentType) string {

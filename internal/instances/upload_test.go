@@ -1,6 +1,7 @@
 package instances
 
 import (
+	"errors"
 	"strings"
 	"testing"
 )
@@ -18,6 +19,33 @@ func TestSanitizeUploadName(t *testing.T) {
 		t.Run(tc.input, func(t *testing.T) {
 			if got := SanitizeUploadName(tc.input); got != tc.want {
 				t.Fatalf("SanitizeUploadName(%q) = %q, want %q", tc.input, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestUploadFileScriptCreatesDirectoryLazily(t *testing.T) {
+	if !strings.Contains(uploadFileScript, `mkdir -p "$dir"`) {
+		t.Fatal("upload script must create the uploads directory on demand")
+	}
+	if strings.Contains(uploadFileScript, "test -d") {
+		t.Fatal("upload script must not require the directory to exist before upload")
+	}
+}
+
+func TestClassifyUploadExecError(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+		want error
+	}{
+		{name: "missing environment", err: errors.New("UPLOADS_DIR_MISSING"), want: ErrUploadsUnavailable},
+		{name: "mkdir ENOSPC", err: errors.New("mkdir: no space left on device"), want: ErrUploadDataFull},
+		{name: "write ENOSPC", err: errors.New("cat: write error: no space left on device"), want: ErrUploadDataFull},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := classifyUploadExecError(tc.err); !errors.Is(got, tc.want) {
+				t.Fatalf("classifyUploadExecError() = %v, want %v", got, tc.want)
 			}
 		})
 	}
