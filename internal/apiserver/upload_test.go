@@ -55,7 +55,7 @@ func TestHandleUploadFileSuccessAndErrors(t *testing.T) {
 	t.Run("success streams body and returns shape", func(t *testing.T) {
 		s := newTestServer(t)
 		spec := uploadTestInstance(t, s, "persistent")
-		fake := &fakeInstanceUploader{path: "/uploads/20261202-153012-a1b2-screen.png"}
+		fake := &fakeInstanceUploader{path: "/home/claude/.cache/agenthive-uploads/20261202-153012-a1b2-screen.png"}
 		s.uploadFile = fake
 		rec := httptest.NewRecorder()
 		s.handleUploadFile(rec, uploadRequest(spec, "local:alice", "bytes"))
