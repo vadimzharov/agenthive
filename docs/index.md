@@ -55,7 +55,11 @@ network.
 Every agent starts from a minimal base with no access to the Kubernetes API
 and no secrets, and gets only the tools, capabilities, repositories and
 credentials you give it. Its namespace has Pod Security at `restricted`, a
-default-deny NetworkPolicy, and a resource quota. See
+default-deny NetworkPolicy, and a resource quota. For a stronger boundary
+than a container, an agent can run under **gVisor** or **Kata
+Containers** when your cluster has a RuntimeClass for them: its pod then
+runs on a sandboxed kernel or in a lightweight VM. The Docker build
+capability can run its BuildKit daemon in a Kata VM too. See
 [The harness](concepts/harness.md) for the full picture.
 
 ## Where to go next
