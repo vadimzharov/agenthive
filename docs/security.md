@@ -270,7 +270,7 @@ Read this before exposing AgentHive beyond your own workstation.
   cluster-wide, but caches only the ones labelled
   `agenthive.io/instance-id` (the agents' own).
 - **AgentHive's own namespace holds its records and some secret material.**
-  See the [Storage reference](storage.md#secret-material-and-apis) for the
+  See the [Storage reference](admin/storage.md#secret-material-and-apis) for the
   storage inventory and sensitive-data boundaries. A namespaced Role (`charts/agenthive/templates/role.yaml`) grants it the
   `AgentInstance` resources and their status, the Lease
   `agenthive-controller` for leader election, and events. Anyone who can
@@ -796,7 +796,7 @@ JSON filter is enough.
 
 ## See also
 
-- [The configurable harness](harness.md): the per-instance environment, capabilities, and security boundaries.
+- [The configurable harness](concepts/harness.md): the per-instance environment, capabilities, and security boundaries.
 - [Installation](installation.md): access-control choices when exposing the UI.
 - [API reference](api/index.md): secret write/read behavior and sensitive data routes.
 - `charts/agenthive/templates/clusterrole.yaml`: the exact RBAC AgentHive gets.

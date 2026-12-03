@@ -4,7 +4,7 @@ How AgentHive works inside, and why it is built the way it is. Most sections
 also record how a feature was verified and which bugs live testing caught,
 because those notes explain constraints that are easy to break again.
 
-For a short overview, see the [README](../README.md#how-it-works). For the operator/API-client flow to update and restart individual agents, see [Agent lifecycle](agent-lifecycle.md).
+For a short overview, see the [README](../README.md#how-it-works). For the operator/API-client flow to update and restart individual agents, see [Agent lifecycle](concepts/agent-lifecycle.md).
 
 ## Contents
 
@@ -176,7 +176,7 @@ record any more: if they find one that was never migrated (an upgrade that
 skipped v0.4.0), they refuse to start, change nothing, and name the records
 in the error.
 
-See [Storage](storage.md) for the current object inventory, sensitive-data
+See [Storage](admin/storage.md) for the current object inventory, sensitive-data
 boundaries and retention behavior.
 
 ### Instance identity: name, ID and namespace
@@ -1020,7 +1020,7 @@ request, response, authorization, and status details.
 ## Capabilities
 
 For a user-facing overview of how the harness is assembled and what each
-capability does, see [The configurable harness](harness.md).
+capability does, see [The configurable harness](concepts/harness.md).
 
 ### The capability registry
 

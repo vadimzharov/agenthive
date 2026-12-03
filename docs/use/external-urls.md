@@ -107,7 +107,7 @@ Surface authentication varies: some surfaces use HTTP basic auth, others
 use a password-based login form (for example, code-server). Multiple
 surfaces can share the same password. These per-surface credentials are
 not sufficient for internet exposure. For exact configuration, credential
-details, and risk assessment, see [security.md](security.md).
+details, and risk assessment, see [security.md](../security.md).
 
 Basic auth is a convenience, not a replacement for an authenticating proxy.
 For production deployments, place a real proxy (e.g. oauth2-proxy) in front
@@ -133,4 +133,4 @@ fields (non-empty hosts where the capability is enabled) are checked.
 ## API reference
 
 For the tri-state host semantics, `defaultHosts` field, and update pointer
-semantics, see the [REST API reference](api/index.md).
+semantics, see the [REST API reference](../api/index.md).

@@ -45,7 +45,7 @@ def check(site: Path, prefix: str):
 
     references = set()
     errors = []
-    required = ["index.html", "guides/getting-started/index.html",
+    required = ["index.html", "api/guides/getting-started/index.html",
                 "api/reference/index.html", "404.html", "search/search_index.json"]
     for rel in required:
         if not (site / rel).is_file():
@@ -115,7 +115,7 @@ def negative_check():
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         (root / "index.html").write_text('<a href="/docs/missing.html">broken</a>')
-        for rel in ("guides/getting-started/index.html", "api/reference/index.html", "404.html"):
+        for rel in ("api/guides/getting-started/index.html", "api/reference/index.html", "404.html"):
             target = root / rel
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text("<html></html>")

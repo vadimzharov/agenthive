@@ -11,7 +11,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parent.parent
-GUIDE = ROOT / "docs/guides/scripting-example.md"
+GUIDE = ROOT / "docs/api/guides/scripting-example.md"
 SCRIPT = re.search(r"```sh\n(#!/bin/sh.*?)\n```", GUIDE.read_text(), re.S).group(1)
 
 

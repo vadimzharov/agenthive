@@ -1,14 +1,26 @@
 # AgentHive documentation
 
+The published site (`mkdocs.yml`) is organized by what the reader is doing,
+and the folders follow its navigation: `use/` (working with agents),
+`admin/` (running AgentHive), `concepts/` (how it works) and `api/` (the
+REST API and its guides). Pages still at the top level are being split
+into those folders. If you move or rename a published page, add its old URL
+to `REDIRECTS` in `mkdocs_hooks.py` so existing links keep working, and
+update any app deep links in `web/src/lib/docsLinks.js` and
+`internal/instances/catalog.go`.
+
 | Page | What's in it |
 |---|---|
 | [Installation](installation.md) | Install, upgrade and uninstall with Helm; Ingress vs. HTTPRoute; the default NetworkPolicy. |
 | [UI guide](ui-guide.md) | A tour of the admin UI with screenshots. |
-| [Create and edit an agent](create-edit-agent.md) | Step-by-step guide to creating and editing agents, modes, capabilities, credentials and storage. |
-| [API reference](api/index.md) | Interactive route reference; API client guidance is under `guides/`. |
+| [Create and edit an agent](use/create-edit-agent.md) | Step-by-step guide to creating and editing agents, modes, capabilities, credentials and storage. |
+| [API reference](api/index.md) | Interactive route reference; API client guides are under `api/guides/`. |
 | [Security notes](security.md) | What to know before exposing AgentHive: auth modes, per-component privileges, RBAC, network policies, API keys. |
 | [Architecture](architecture.md) | How it works inside, design decisions, and how each feature was verified. |
-| [Storage](storage.md) | Where AgentHive stores records, credentials, task data and persistent volumes; retention and backup boundaries. |
+| [The harness](concepts/harness.md) | How each agent's isolated environment is built, and what every agent gets by default. |
+| [Agent lifecycle](concepts/agent-lifecycle.md) | How changes, updates and restarts reach a running agent. |
+| [External URLs](use/external-urls.md) | Reaching an agent's terminal, web UI or browser from outside the dashboard. |
+| [Storage](admin/storage.md) | Where AgentHive stores records, credentials, task data and persistent volumes; retention and backup boundaries. |
 | [Development](development.md) | Running from source, repo layout, frontend stack. |
 | [Known gaps](roadmap.md) | Accepted limitations and the natural next steps. |
 | [Design: CRDs and a reconcile loop](design/operator.md) | Proposal (#135): move instance state to CRDs with a controller, keep Helm and no external DB. |

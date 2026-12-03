@@ -78,13 +78,13 @@ state, `/tmp`, and other `emptyDir` volumes) is ephemeral in both modes.
 - **Egress is open by default.** The `NetworkPolicy` AgentHive applies only
   covers ingress. Consider adding a cluster-level egress policy to restrict
   access to sensitive destinations (cloud metadata service, Kubernetes API
-  server). See [Security notes](security.md).
+  server). See [Security notes](../security.md).
 - **No built-in auth in `none` mode.** `auth.mode=none` means no login and
   everyone is admin. Use `local` or `proxy` for anything beyond a single
   trusted workstation.
 - **AgentHive's own ServiceAccount has broad permissions.** It needs
   cluster-scoped access to Namespaces, Secrets, workloads, and more.
-  See [AgentHive RBAC and compromise impact](security.md#agenthive-rbac-and-compromise-impact).
+  See [AgentHive RBAC and compromise impact](../security.md#agenthive-rbac-and-compromise-impact).
 - **NetworkPolicy enforcement is CNI-dependent.** Standard `NetworkPolicy`
   objects require a CNI that enforces them (Calico, Cilium, kube-router).
   On a non-enforcing CNI (plain Flannel), the policies are silently a no-op
@@ -168,7 +168,7 @@ namespaces relies on `NetworkPolicy` enforcement, which is CNI-dependent.
 
 ## See also
 
-- [Security notes](security.md): full security model, RBAC, auth modes, and
+- [Security notes](../security.md): full security model, RBAC, auth modes, and
   privilege table.
-- [UI guide](ui-guide.md): using the admin UI, including the Harness page.
-- [API reference](api/index.md): REST API endpoints for instances and settings.
+- [UI guide](../ui-guide.md): using the admin UI, including the Harness page.
+- [API reference](../api/index.md): REST API endpoints for instances and settings.

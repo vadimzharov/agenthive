@@ -6,11 +6,63 @@ is generated from a template with the try-it build flag injected.
 """
 
 import os
+import posixpath
 import re
 import stat
 from urllib.parse import urlparse
 
 _HEADING_ATTR_RE = re.compile(r"\s+\{#[^}]+\}\s*$", re.MULTILINE)
+
+# Pages that moved when the docs were restructured. Each old URL gets a
+# small redirect page, so bookmarks and links into older releases' docs
+# (including a fragment such as #mode) keep working. Keys and values are
+# directory URLs relative to the site root.
+REDIRECTS = {
+    "harness/": "concepts/harness/",
+    "agent-lifecycle/": "concepts/agent-lifecycle/",
+    "storage/": "admin/storage/",
+    "external-urls/": "use/external-urls/",
+    "create-edit-agent/": "use/create-edit-agent/",
+    "guides/getting-started/": "api/guides/getting-started/",
+    "guides/conventions/": "api/guides/conventions/",
+    "guides/working-with-agents/": "api/guides/working-with-agents/",
+    "guides/tasks/": "api/guides/tasks/",
+    "guides/scripting-example/": "api/guides/scripting-example/",
+    "guides/terminal-browser-shell-logs/": "api/guides/terminal-browser-shell-logs/",
+    "guides/administration-api/": "api/guides/administration-api/",
+}
+
+_REDIRECT_TEMPLATE = """<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Moved</title>
+<meta name="robots" content="noindex">
+<link rel="canonical" href="{target}">
+<meta http-equiv="refresh" content="0; url={target}">
+<script>location.replace("{target}" + location.hash);</script>
+</head>
+<body><p>This page moved to <a href="{target}">{target}</a>.</p></body>
+</html>
+"""
+
+
+def _write_redirects(site_dir):
+    """Write a redirect page at each old URL in REDIRECTS.
+
+    Targets are relative, so the same pages work under /docs/ in the app
+    and under a project prefix on GitHub Pages.
+    """
+    for old, new in REDIRECTS.items():
+        dest = os.path.join(site_dir, old, "index.html")
+        if os.path.exists(dest):
+            raise RuntimeError(f"Redirect for {old} would overwrite a real page")
+        if not os.path.isfile(os.path.join(site_dir, new, "index.html")):
+            raise RuntimeError(f"Redirect target {new} (from {old}) is not a built page")
+        target = posixpath.relpath(new, old) + "/"
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        with open(dest, "w", encoding="utf-8") as f:
+            f.write(_REDIRECT_TEMPLATE.format(target=target))
 
 
 def on_config(config):
@@ -295,5 +347,15 @@ def on_post_build(config):
 
     # --- generate interactive API viewer HTML ---
     _generate_viewer(docs_dir, site_dir)
+
+    # --- redirect pages for moved URLs ---
+    _write_redirects(site_dir)
+
+    # Material copies its default favicon even when mkdocs.yml sets our
+    # own (assets/logo.svg); nothing links to it, so leave it out.
+    if config["theme"].get("favicon") != "assets/images/favicon.png":
+        default_favicon = os.path.join(site_dir, "assets", "images", "favicon.png")
+        if os.path.isfile(default_favicon):
+            os.remove(default_favicon)
 
     print(f"Generated {len(entries)} Markdown copies, llms.txt, and API viewer in {site_dir}")

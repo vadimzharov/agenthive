@@ -15,50 +15,52 @@ exclude_docs: |
   requirements.lock
   mkdocs_hooks.py
 nav:
-  - Product guide:
-      - Overview: index.md
-      - Guides:
-          - Getting started: guides/getting-started.md
-          - Conventions: guides/conventions.md
-          - Working with agents: guides/working-with-agents.md
-          - Tasks: guides/tasks.md
-          - Scripting example: guides/scripting-example.md
-          - Terminal, browser, shell and logs: guides/terminal-browser-shell-logs.md
-      - Concepts:
-          - The harness: harness.md
+  - Home: index.md
+  - Use AgentHive:
+      - Overview: use/index.md
+      - UI guide: ui-guide.md
+      - Create and edit an agent: use/create-edit-agent.md
+      - External URLs: use/external-urls.md
+  - Administration and installation:
       - Installation: installation.md
-      - Using AgentHive:
-          - UI guide: ui-guide.md
-          - Create and edit an agent: create-edit-agent.md
-          - External URLs: external-urls.md
-      - Security: security.md
-      - Agent lifecycle: agent-lifecycle.md
-      - Administration:
-          - Storage: storage.md
+      - Security notes: security.md
+      - Storage: admin/storage.md
+  - Concepts:
+      - The harness: concepts/harness.md
+      - Agent lifecycle: concepts/agent-lifecycle.md
   - API:
       - API home: api/index.md
       - Guides:
-          - Getting started: guides/getting-started.md
-          - Conventions: guides/conventions.md
-          - Working with agents: guides/working-with-agents.md
-          - Tasks: guides/tasks.md
-          - Scripting example: guides/scripting-example.md
-          - Terminal, browser, shell and logs: guides/terminal-browser-shell-logs.md
-          - Administration API: guides/administration-api.md
+          - Getting started: api/guides/getting-started.md
+          - Conventions: api/guides/conventions.md
+          - Working with agents: api/guides/working-with-agents.md
+          - Tasks: api/guides/tasks.md
+          - Scripting example: api/guides/scripting-example.md
+          - Terminal, browser, shell and logs: api/guides/terminal-browser-shell-logs.md
+          - Administration API: api/guides/administration-api.md
 markdown_extensions:
   - attr_list
 theme:
   name: material
   font: false
+  logo: assets/logo.svg
+  favicon: assets/logo.svg
   features:
     - navigation.tabs
     - navigation.sections
+    - navigation.top
+    - navigation.footer
     - search.suggest
     - search.highlight
+    - content.code.copy
+  # One dark theme, like the app itself ("Dark Hive" in web/src/index.css).
+  # docs/stylesheets/agenthive.css maps the app's colors onto Material.
   palette:
-    - scheme: default
-      primary: indigo
-      accent: cyan
+    - scheme: slate
+      primary: custom
+      accent: custom
+extra_css:
+  - stylesheets/agenthive.css
 plugins:
   - search
   - offline

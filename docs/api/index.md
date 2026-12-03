@@ -8,10 +8,10 @@ On an AgentHive installation, the viewer loads `/api/openapi.json` from the same
 
 Use the API guides for client conventions, authentication, instance workflows, tasks, scripting, and interactive surfaces:
 
-- [Getting started](../guides/getting-started.md)
-- [Conventions](../guides/conventions.md)
-- [Working with agents](../guides/working-with-agents.md)
-- [Tasks](../guides/tasks.md)
-- [Scripting example](../guides/scripting-example.md)
-- [Terminal, browser, shell and logs](../guides/terminal-browser-shell-logs.md)
-- [Administration API](../guides/administration-api.md)
+- [Getting started](guides/getting-started.md)
+- [Conventions](guides/conventions.md)
+- [Working with agents](guides/working-with-agents.md)
+- [Tasks](guides/tasks.md)
+- [Scripting example](guides/scripting-example.md)
+- [Terminal, browser, shell and logs](guides/terminal-browser-shell-logs.md)
+- [Administration API](guides/administration-api.md)

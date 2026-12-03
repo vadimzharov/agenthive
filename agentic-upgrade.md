@@ -12,7 +12,7 @@ separate Helm releases in their own namespaces. The upgrade doesn't touch
 them, and they keep running. Existing agents show **Update available** where
 their render differs; use Update or Update all to apply the current chart and
 settings, then Restart when the agent pod has pending changes. See
-[Agent lifecycle](docs/agent-lifecycle.md) for the full flow. If there's no
+[Agent lifecycle](docs/concepts/agent-lifecycle.md) for the full flow. If there's no
 existing install, follow [`agentic-install.md`](agentic-install.md) instead.
 
 ## Ground rules
@@ -384,7 +384,7 @@ HTTPRoute `Accepted=True`), if there is one.
 agent shows *Update available — rendered by an older AgentHive* until it's
 updated once. Nothing changes automatically. The installing agent should ask
 the user: update all now? restart now? See
-[docs/agent-lifecycle.md](docs/agent-lifecycle.md) (#290) for the full
+[docs/concepts/agent-lifecycle.md](docs/concepts/agent-lifecycle.md) (#290) for the full
 lifecycle. Update re-renders and leaves the agent pod *Restart pending*;
 buildkitd/registry restart immediately if their spec changed.
 
@@ -412,7 +412,7 @@ Post-upgrade actions agreed in step 4:
   `hive-<id>` (not the new `hive-<id>-build` namespace) and shows the
   privileged buildkit warning. The build cache is *not* carried over to
   the new buildkitd — builds will need to re-cache. See
-  [docs/agent-lifecycle.md](docs/agent-lifecycle.md) for the Update flow.
+  [docs/concepts/agent-lifecycle.md](docs/concepts/agent-lifecycle.md) for the Update flow.
 - Anything else the **Upgrade notes** listed as a manual step.
 
 ### Capability catalog release

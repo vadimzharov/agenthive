@@ -232,15 +232,15 @@ Don't commit straight to `main` for issue work. Per issue:
    - an `/api/...` route, field, status code or behavior:
      `api/openapi/openapi.yaml` (the route-inventory and schema-drift
      tests fail when a registered route or a Go field is missing), and
-     the API guide that covers it (`docs/guides/`: `working-with-agents.md`,
+     the API guide that covers it (`docs/api/guides/`: `working-with-agents.md`,
      `tasks.md`, `terminal-browser-shell-logs.md`,
      `administration-api.md`, `conventions.md`, `getting-started.md`,
      `scripting-example.md`);
-   - a UI page or flow: `docs/ui-guide.md`, `docs/create-edit-agent.md`,
+   - a UI page or flow: `docs/ui-guide.md`, `docs/use/create-edit-agent.md`,
      screenshots in `docs/images/`;
    - a capability, the harness, storage or external URLs:
-     `docs/create-edit-agent.md`, `docs/harness.md`, `docs/storage.md`,
-     `docs/external-urls.md`, `docs/agent-lifecycle.md`;
+     `docs/use/create-edit-agent.md`, `docs/concepts/harness.md`, `docs/admin/storage.md`,
+     `docs/use/external-urls.md`, `docs/concepts/agent-lifecycle.md`;
    - a chart value or install/upgrade step: `docs/installation.md`,
      `agentic-install.md`, `agentic-upgrade.md`;
    - a security-relevant behavior: `docs/security.md`;

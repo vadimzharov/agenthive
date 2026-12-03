@@ -709,7 +709,7 @@ instance. The same check runs for in-instance duplicates (e.g. `browserHost`
 and `codeServerHost` set to the same value). After deployment, conflicting
 instances show `Degraded` with the conflict details on the Status tab.
 
-For the full explanation of external URLs, see [External URLs](external-urls.md).
+For the full explanation of external URLs, see [External URLs](use/external-urls.md).
 
 ### Field gating for non-admin users
 

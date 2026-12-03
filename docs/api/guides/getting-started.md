@@ -12,7 +12,7 @@ the key value is shown only once, so copy it to a secure secret store when it
 is created. A `full` key has the owner's rights, including allowed write
 operations. A `read-only` key can call only the explicitly allowlisted GET
 routes, including the version and instance-list requests below; it cannot
-create instances or call preflight. See [API keys in the REST API reference](../api/index.md)
+create instances or call preflight. See [API keys in the REST API reference](../index.md)
 for the full scope and route details.
 
 Set the base URL and provide the key to curl through an environment variable
@@ -50,7 +50,7 @@ administer it; use this mode only in a suitably restricted environment. In
 proxy mode, a browser sign-in does not automatically authenticate a separate
 API client: the client must use the identity path configured by the
 administrator's trusted proxy setup. Do not guess or forward identity headers
-yourself. See [Installation](../installation.md) and [Security](../security.md).
+yourself. See [Installation](../../installation.md) and [Security](../../security.md).
 
 ## Make a first change
 
@@ -68,23 +68,23 @@ The preflight route requires full-key authorization when using an API key.
 With `auth.mode=none`, omit the authorization header; with proxy auth, call it
 through the configured proxy identity path. A read-only key receives a
 forbidden response. On success, create using the request shape in the
-[REST API reference](../api/index.md). Create normally returns
+[REST API reference](../index.md). Create normally returns
 `202 Accepted` while the controller applies the instance; add `?wait=true` to
 wait for completion. Follow the returned request ID as described in
-[following a change](../api/index.md).
+[following a change](../index.md).
 
 ## Use the UI and continue
 
 In **Agents**, choose **New instance** and follow the dialog to create an
 instance. The dialog checks fast validation errors before it closes. See
-[Create and edit an agent](../create-edit-agent.md) for the dialog options.
+[Create and edit an agent](../../use/create-edit-agent.md) for the dialog options.
 
 - **Credentials** and **Repositories** are separate navigation pages. Secret
   values are write-only after saving.
 - **Settings** contains shared configuration. **Harness** contains capability
   definitions and fleet-wide defaults for administrators.
-- **Docs** includes the [UI guide](../ui-guide.md),
-  [REST API reference](../api/index.md), and [API client conventions](conventions.md).
+- **Docs** includes the [UI guide](../../ui-guide.md),
+  [REST API reference](../index.md), and [API client conventions](conventions.md).
 
 Instance names are not Kubernetes namespace names. Use the generated instance
 ID shown by AgentHive when working with API routes or cluster resources. A
@@ -94,6 +94,6 @@ instances.
 ## Next steps
 
 - [API client conventions](conventions.md)
-- [REST API reference](../api/index.md)
-- [Create and edit an agent](../create-edit-agent.md)
-- [Security model](../security.md)
+- [REST API reference](../index.md)
+- [Create and edit an agent](../../use/create-edit-agent.md)
+- [Security model](../../security.md)
