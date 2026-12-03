@@ -851,7 +851,19 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 	if err != nil {
 		return checkCreateWarnings{}, err
 	}
-	envCheckSpec := StoredSpec{AgentType: checkAgentType, Mode: firstNonEmpty(req.Mode, "persistent"), LLMBaseURL: req.LLMBaseURL, LLMModels: req.LLMModels, Env: req.Env, EnvCredentialIDs: envIDs, EnvCredentialNames: req.EnvCredentialNames, Capabilities: req.Capabilities}
+	defaultCPU, defaultMemory, defaultLimit, err := p.agentSettings.GetResourceDefaults(ctx, checkAgentType)
+	if err != nil {
+		return checkCreateWarnings{}, fmt.Errorf("resolving default resources for agentType %q: %w", checkAgentType, err)
+	}
+	envCheckSpec := StoredSpec{
+		AgentType: checkAgentType, Mode: firstNonEmpty(req.Mode, "persistent"),
+		LLMBaseURL: req.LLMBaseURL, LLMModels: req.LLMModels,
+		Env: req.Env, EnvCredentialIDs: envIDs, EnvCredentialNames: req.EnvCredentialNames,
+		Capabilities:           req.Capabilities,
+		ResourceRequestsCPU:    firstNonEmpty(req.ResourceRequestsCPU, defaultCPU),
+		ResourceRequestsMemory: firstNonEmpty(req.ResourceRequestsMemory, defaultMemory),
+		ResourceLimitsMemory:   firstNonEmpty(req.ResourceLimitsMemory, defaultLimit),
+	}
 	if req.BrowserEnabled != nil {
 		envCheckSpec.BrowserEnabled = *req.BrowserEnabled
 	}
@@ -883,14 +895,6 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 	}
 	if err := validateQuantities(createQuantityFields(req)); err != nil {
 		return checkCreateWarnings{}, err
-	}
-	agentType, err := resolveAgentType(req.AgentType)
-	if err != nil {
-		return checkCreateWarnings{}, err
-	}
-	_, _, defaultLimit, err := p.agentSettings.GetResourceDefaults(ctx, agentType)
-	if err != nil {
-		return checkCreateWarnings{}, fmt.Errorf("resolving default resources for agentType %q: %w", agentType, err)
 	}
 	if err := validateMemoryRequestLimit(req.ResourceRequestsMemory, firstNonEmpty(req.ResourceLimitsMemory, defaultLimit)); err != nil {
 		return checkCreateWarnings{}, err
