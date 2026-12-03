@@ -240,7 +240,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const [skillsLoaded, setSkillsLoaded] = useState(false);
   const [llmEndpoints, setLlmEndpoints] = useState([]);
   const [runtimeClasses, setRuntimeClasses] = useState([]);
-  const [storageDefaults, setStorageDefaults] = useState({ storageConfigSize: "10Gi", storageDataSize: "40Gi", storageWorkspaceSize: "40Gi" });
+  const [storageDefaults, setStorageDefaults] = useState({ storageConfigSize: "", storageDataSize: "", storageWorkspaceSize: "" });
   const [harnessToolImages, setHarnessToolImages] = useState([]);
   // Saved Claude/Codex configs (see SavedConfigsPage.jsx / issue #3) --
   // only ever offered on Create (restoreConfigFrom has no Update
@@ -1166,7 +1166,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         {
                           label: "Advanced",
                           value: [
-                            `${form.storageConfigSize || storageDefaults.storageConfigSize} / ${form.storageDataSize || storageDefaults.storageDataSize} / ${form.storageWorkspaceSize || storageDefaults.storageWorkspaceSize}`,
+                            `${form.storageConfigSize || storageDefaults.storageConfigSize || "…"} / ${form.storageDataSize || storageDefaults.storageDataSize || "…"} / ${form.storageWorkspaceSize || storageDefaults.storageWorkspaceSize || "…"}`,
                             (form.volumeRetentionPolicy || "delete") === "retain" ? "keep volumes on remove" : "delete on remove",
                             form.runtimeClassName !== NONE ? `runtime ${form.runtimeClassName}` : "cluster runtime",
                           ].filter(Boolean).join(", "),
@@ -1526,7 +1526,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">Storage</p>
                     <Field label={<span className="flex items-center gap-1">Config PVC size <HintButton tip="storage" /></span>}>
                       <Input
-                        placeholder={storageDefaults.storageConfigSize}
+                        placeholder={storageDefaults.storageConfigSize || "…"}
                         value={form.storageConfigSize}
                         readOnly={!!editingName}
                         onChange={(e) => setForm((f) => ({ ...f, storageConfigSize: e.target.value }))}
@@ -1534,7 +1534,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     </Field>
                     <Field label="Data PVC size">
                       <Input
-                        placeholder={storageDefaults.storageDataSize}
+                        placeholder={storageDefaults.storageDataSize || "…"}
                         value={form.storageDataSize}
                         readOnly={!!editingName}
                         onChange={(e) => setForm((f) => ({ ...f, storageDataSize: e.target.value }))}
@@ -1542,7 +1542,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     </Field>
                     <Field label="Workspace PVC size">
                       <Input
-                        placeholder={storageDefaults.storageWorkspaceSize}
+                        placeholder={storageDefaults.storageWorkspaceSize || "…"}
                         value={form.storageWorkspaceSize}
                         readOnly={!!editingName}
                         onChange={(e) => setForm((f) => ({ ...f, storageWorkspaceSize: e.target.value }))}

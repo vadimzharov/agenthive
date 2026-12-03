@@ -173,7 +173,7 @@ function StorageClassTile() {
 }
 
 function StorageDefaultsTile() {
-  const [settings, setSettings] = useState({ storageConfigSize: "10Gi", storageDataSize: "40Gi", storageWorkspaceSize: "40Gi" });
+  const [settings, setSettings] = useState({ storageConfigSize: "", storageDataSize: "", storageWorkspaceSize: "" });
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);

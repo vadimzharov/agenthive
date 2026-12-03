@@ -78,7 +78,7 @@ func validateStorageSizeUpdate(req UpdateRequest, existing *StoredSpec) error {
 			} // validateQuantities reports the field-specific parse error first.
 			current, err := resource.ParseQuantity(field.current)
 			if err == nil && proposed.Cmp(current) != 0 {
-				return fmt.Errorf("%s cannot be changed on an existing instance; volumes cannot be resized yet (#548)", field.name)
+				return fmt.Errorf("%s cannot be changed on an existing instance; volumes can't be resized from AgentHive yet", field.name)
 			}
 		}
 	}
