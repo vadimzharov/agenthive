@@ -116,6 +116,3 @@ Choose the mode first:
 Admins also see the **Harness** and **Settings** pages; see
 [The Harness page](../admin/harness-page.md) and
 [Settings](../admin/settings.md).
-
-The screenshots in these pages come from a demo install with throwaway data
-(`example.com` hostnames, fake credentials).

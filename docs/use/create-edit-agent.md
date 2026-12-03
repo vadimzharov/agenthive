@@ -9,8 +9,7 @@ You need a running AgentHive installation (see
 [Installation](../installation.md)), and usually your repositories and an
 SSH deploy key for them:
 [Use AgentHive](index.md#before-you-create-an-agent) lists what to set up
-first. The screenshots come from a demo install with throwaway data
-(`example.com` hostnames, fake credentials).
+first.
 
 ## The create dialog
 
