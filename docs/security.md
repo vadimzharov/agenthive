@@ -291,18 +291,14 @@ Read this before exposing AgentHive beyond your own workstation.
   accepted for backward compatibility but have no effect. See
   `internal/instances/shell.go` and `internal/instances/shell_test.go`
   for the current implementation.
-- **File uploads require owner access.** Requests use
-  `Content-Type: application/octet-stream`; read-only API keys cannot upload.
-  Uploads are limited to the agent's configured uploads directory (with
-  legacy `/uploads` supported), `/workspace`, `/tmp`, or agent config volume.
-  The server validates relative subpaths (including
-  traversal and `.git` paths) and passes paths as positional shell arguments.
-  Existing files require explicit overwrite. Read-only mounts are refused by
-  the filesystem. Config is writable by the instance owner on purpose, and
-  its contents are included in saved configs. AgentHive keeps no local copy;
-  audit records include destination and final path, never contents. The
-  sandboxed TTY iframe remains unable to call the API directly; its parent
-  validates messages before performing uploads.
+- **Terminal uploads require owner access.** Upload requests must use `Content-Type: application/octet-stream`; this prevents cross-site HTML form uploads while allowing raw file bodies. Read-only API keys cannot
+  upload. The API streams each request directly into the instance as UID
+  1000 under the configured uploads directory, using a server-generated filename; neither the
+  filename nor file bytes are interpolated into the shell command. AgentHive
+  keeps no local copy. Upload audit records include the instance, generated
+  filename, and byte count, never the contents. The sandboxed TTY iframe
+  remains unable to call the API directly; its parent validates messages
+  before performing uploads.
 - **The Status tab shows container logs and cluster events.** For an
   instance that isn't healthy, `GET /api/instances/{name}/details` (the
   agent page's Status tab) returns the last 20 log lines of a

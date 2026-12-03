@@ -22,22 +22,12 @@ its path at the terminal prompt. Batches are limited to 10 files, 50 MiB per
 file. Clear uploads you no longer need with
 `rm -rf "$AGENTHIVE_UPLOADS_DIR"/*`.
 
-The **Files** tab also lets you choose `/uploads`, `/workspace`, the agent's
-config directory, or `/tmp`, with a validated subfolder and explicit
-overwrite prompt. Its per-file size limit is the configured
-`uploads.maxFileSize` value.
-
-The same operation is available through the API as one raw request per file.
-`dest` defaults to `uploads`; `subpath` and `overwrite` are optional. For
-example, put a file under a repository's test data folder:
+The same operation is available through the API as one raw request per file:
 
 ```sh
 curl -H 'Content-Type: application/octet-stream' --data-binary @file.png \
-  "$AH/api/instances/$INSTANCE_ID/files?name=file.png&dest=workspace&subpath=my-repo%2Ftestdata"
+  "$AH/api/instances/$INSTANCE_ID/files?name=file.png"
 ```
-
-If the target file exists and `overwrite` is not `true`, the API returns
-409 with `{ "exists": true, "path": "…" }`. A read-only mount returns 400.
 
 The request must include `Content-Length`; `curl --data-binary @file` sends
 it automatically. Chunked requests without a length receive 411.
