@@ -19,7 +19,7 @@ spec:
       ports:
         - port: 8080
           protocol: TCP
-        {{- if .Values.tls.internal.enabled }}
+        {{- if eq (include "agenthive.internalTLSEnabled" .) "true" }}
         - port: 8443
           protocol: TCP
         {{- end }}

@@ -71,7 +71,7 @@ spec:
           ports:
             - name: http
               containerPort: 8080
-            {{- if .Values.tls.internal.enabled }}
+            {{- if eq (include "agenthive.internalTLSEnabled" .) "true" }}
             - name: https
               containerPort: 8443
             {{- end }}
@@ -85,7 +85,7 @@ spec:
             # desired-state Store (ConfigMaps) lives alongside it in
             # whatever namespace this release is actually installed into.
             - name: AGENTHIVE_INTERNAL_TLS_ENABLED
-              value: {{ .Values.tls.internal.enabled | quote }}
+              value: {{ include "agenthive.internalTLSEnabled" . | quote }}
             - name: AGENTHIVE_SERVICE_NAME
               value: agenthive
             - name: AGENTHIVE_CLUSTER_DOMAIN
