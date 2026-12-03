@@ -106,6 +106,14 @@ func (p *Provisioner) SetSavedConfigStore(s *SavedConfigStore) {
 	p.savedConfigs = s
 }
 
+func resolveCreateStorageSizes(req CreateRequest, defaults StorageDefaults, cfg ProvisionerConfig) StorageDefaults {
+	return StorageDefaults{
+		StorageConfigSize:    firstNonEmpty(req.StorageConfigSize, defaults.StorageConfigSize, cfg.DefaultStorageConfigSize),
+		StorageDataSize:      firstNonEmpty(req.StorageDataSize, defaults.StorageDataSize, cfg.DefaultStorageDataSize),
+		StorageWorkspaceSize: firstNonEmpty(req.StorageWorkspaceSize, defaults.StorageWorkspaceSize, cfg.DefaultStorageWorkspaceSize),
+	}
+}
+
 // SetAgentSettings sets the agent settings store on an existing Provisioner.
 func (p *Provisioner) SetAgentSettings(s *AgentSettingsStore) {
 	p.agentSettings = s
@@ -160,6 +168,11 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		return nil, err
 	}
 	req.SSHCredentialID, req.EnvCredentialIDs, req.DockerConfigCredentialIDs = sshID, envIDs, registryIDs
+	storageDefaults, err := p.agentSettings.GetStorageDefaults(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("resolving default storage sizes: %w", err)
+	}
+	storageSizes := resolveCreateStorageSizes(req, storageDefaults, p.cfg)
 	if err := p.authorizeCredentialAttachments(ctx, nil, sshID, envIDs, registryIDs); err != nil {
 		return nil, err
 	}
@@ -291,6 +304,9 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	if err != nil {
 		return nil, fmt.Errorf("resolving default resources for agentType %q: %w", agentType, err)
 	}
+	if err := validateMemoryRequestLimit(req.ResourceRequestsMemory, firstNonEmpty(req.ResourceLimitsMemory, defaultResourceLimitsMemory)); err != nil {
+		return nil, err
+	}
 	domain, err := p.agentSettings.GetDomain(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("resolving default domain: %w", err)
@@ -350,9 +366,9 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		ToolsImageTag:               firstNonEmpty(req.ToolsImageTag, defaultToolsTag),
 		ToolsDeliveryMode:           toolsDeliveryMode,
 		ToolboxDisabled:             toolboxDisabled,
-		StorageConfigSize:           firstNonEmpty(req.StorageConfigSize, p.cfg.DefaultStorageConfigSize),
-		StorageDataSize:             firstNonEmpty(req.StorageDataSize, p.cfg.DefaultStorageDataSize),
-		StorageWorkspaceSize:        firstNonEmpty(req.StorageWorkspaceSize, p.cfg.DefaultStorageWorkspaceSize),
+		StorageConfigSize:           storageSizes.StorageConfigSize,
+		StorageDataSize:             storageSizes.StorageDataSize,
+		StorageWorkspaceSize:        storageSizes.StorageWorkspaceSize,
 		StorageClassName:            storageClassName,
 		VolumeRetentionPolicy:       normalizeRetention(req.VolumeRetentionPolicy),
 		OpencodeConfigJSON:          req.OpencodeConfigJSON,
@@ -835,6 +851,17 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 	if err := validateQuantities(createQuantityFields(req)); err != nil {
 		return checkCreateWarnings{}, err
 	}
+	agentType, err := resolveAgentType(req.AgentType)
+	if err != nil {
+		return checkCreateWarnings{}, err
+	}
+	_, _, defaultLimit, err := p.agentSettings.GetResourceDefaults(ctx, agentType)
+	if err != nil {
+		return checkCreateWarnings{}, fmt.Errorf("resolving default resources for agentType %q: %w", agentType, err)
+	}
+	if err := validateMemoryRequestLimit(req.ResourceRequestsMemory, firstNonEmpty(req.ResourceLimitsMemory, defaultLimit)); err != nil {
+		return checkCreateWarnings{}, err
+	}
 	toolsRepository, toolsTag, err := p.agentSettings.GetToolsImage(ctx)
 	if err != nil {
 		return checkCreateWarnings{}, fmt.Errorf("resolving default tools image: %w", err)
@@ -913,6 +940,20 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 	return warnings, nil
 }
 
+func (p *Provisioner) effectiveDefaultMemoryLimit(ctx context.Context, agentType AgentType) (string, error) {
+	if p.agentSettings != nil {
+		_, _, limit, err := p.agentSettings.GetResourceDefaults(ctx, agentType)
+		if err != nil {
+			return "", fmt.Errorf("resolving default resources for agentType %q: %w", agentType, err)
+		}
+		return limit, nil
+	}
+	if p.cfg.DefaultResourceLimitsMemory != "" {
+		return p.cfg.DefaultResourceLimitsMemory, nil
+	}
+	return defaultAgentLimitsMemory, nil
+}
+
 func applyUpdateHosts(spec *StoredSpec, req UpdateRequest) {
 	if req.IngressHost != nil {
 		spec.IngressHost = *req.IngressHost
@@ -947,6 +988,16 @@ func (p *Provisioner) CheckUpdateAvailable(ctx context.Context, id string, req U
 		return checkCreateWarnings{}, fmt.Errorf("loading instance: %w", err)
 	}
 	if err := validateQuantities(updateQuantityFields(req, existing)); err != nil {
+		return checkCreateWarnings{}, err
+	}
+	if err := validateStorageSizeUpdate(req, existing); err != nil {
+		return checkCreateWarnings{}, err
+	}
+	defaultLimit, err := p.effectiveDefaultMemoryLimit(ctx, existing.AgentType)
+	if err != nil {
+		return checkCreateWarnings{}, err
+	}
+	if err := validateMemoryRequestLimit(firstNonEmpty(req.ResourceRequestsMemory, existing.ResourceRequestsMemory), firstNonEmpty(firstNonEmpty(req.ResourceLimitsMemory, existing.ResourceLimitsMemory), defaultLimit)); err != nil {
 		return checkCreateWarnings{}, err
 	}
 	if err := p.validateUpdateGating(ctx, req, existing); err != nil {
@@ -1067,6 +1118,16 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 		}
 	}
 	if err := validateQuantities(updateQuantityFields(req, existing)); err != nil {
+		return nil, err
+	}
+	if err := validateStorageSizeUpdate(req, existing); err != nil {
+		return nil, err
+	}
+	defaultLimit, err := p.effectiveDefaultMemoryLimit(ctx, existing.AgentType)
+	if err != nil {
+		return nil, err
+	}
+	if err := validateMemoryRequestLimit(firstNonEmpty(req.ResourceRequestsMemory, existing.ResourceRequestsMemory), firstNonEmpty(firstNonEmpty(req.ResourceLimitsMemory, existing.ResourceLimitsMemory), defaultLimit)); err != nil {
 		return nil, err
 	}
 
@@ -2023,6 +2084,72 @@ func (p *Provisioner) SkillUsageAll(ctx context.Context) (map[string][]string, m
 		}
 	}
 	return usedByMap, outdatedMap, nil
+}
+
+// SkillOutdatedEntry is one entry in the GET /api/instances/{id}/skills/outdated response.
+type SkillOutdatedEntry struct {
+	Name           string  `json:"name"`
+	AppliedContent *string `json:"appliedContent,omitempty"`
+	LibraryContent *string `json:"libraryContent,omitempty"`
+}
+
+// GetSkillsOutdated returns the applied (instance ConfigMap) and library
+// content for each outdated custom skill on the given instance. Only
+// returns skills listed in spec.CustomSkills whose library hash differs
+// from spec.AppliedCustomSkills. Also includes skills removed from the
+// library (libraryContent will be nil). Returns [] (not nil) when nothing
+// is outdated. AppliedContent is nil when the instance ConfigMap is missing;
+// LibraryContent is nil when the skill was removed from the library.
+func (p *Provisioner) GetSkillsOutdated(ctx context.Context, spec StoredSpec) []SkillOutdatedEntry {
+	library, err := p.customSkillLibrary(ctx)
+	if err != nil {
+		log.Printf("warning: could not load custom skill library for skills-outdated: %v", err)
+	}
+	outdated := computeSkillsOutdated(spec, library)
+	// Also include skills that have been removed from the library so
+	// the UI can show libraryContent: null.
+	for _, name := range spec.CustomSkills {
+		if library != nil {
+			if _, exists := library[name]; exists {
+				continue
+			}
+		}
+		// Check not already in outdated list.
+		already := false
+		for _, o := range outdated {
+			if o == name {
+				already = true
+				break
+			}
+		}
+		if !already {
+			outdated = append(outdated, name)
+		}
+	}
+	if len(outdated) == 0 {
+		return []SkillOutdatedEntry{}
+	}
+	release := spec.releaseName()
+	entries := make([]SkillOutdatedEntry, 0, len(outdated))
+	for _, name := range outdated {
+		entry := SkillOutdatedEntry{Name: name}
+		// Read applied content from instance namespace ConfigMap.
+		cm, err := p.k8s.CoreV1().ConfigMaps(spec.Namespace).Get(ctx, release+"-skill-"+name, metav1.GetOptions{})
+		if err == nil {
+			content := cm.Data["SKILL.md"]
+			entry.AppliedContent = &content
+		}
+		// Read library content from custom skill library.
+		if p.customSkills != nil {
+			skill, err := p.customSkills.Get(ctx, name)
+			if err == nil {
+				content := BuildSkillMarkdown(skill.Name, skill.Description, skill.Body)
+				entry.LibraryContent = &content
+			}
+		}
+		entries = append(entries, entry)
+	}
+	return entries
 }
 
 func (p *Provisioner) DeleteCustomSkill(ctx context.Context, skillName string) ([]string, error) {

@@ -61,6 +61,9 @@ func firstContainerReason(statuses []corev1.ContainerStatus, init bool) string {
 		if init {
 			name += " (init)"
 		}
+		if hasDataFullMessage(cs.State.Waiting, cs.State.Terminated) || hasDataFullMessage(cs.LastTerminationState.Waiting, cs.LastTerminationState.Terminated) {
+			return name + ": no space left on device (a volume is full): free space or resize the volume"
+		}
 		switch {
 		case cs.State.Waiting != nil && cs.State.Waiting.Reason != "" && !benignWaiting[cs.State.Waiting.Reason]:
 			return name + ": " + cs.State.Waiting.Reason + containerSuffix(cs)
@@ -76,6 +79,11 @@ func firstContainerReason(statuses []corev1.ContainerStatus, init bool) string {
 		}
 	}
 	return ""
+}
+
+func hasDataFullMessage(waiting *corev1.ContainerStateWaiting, terminated *corev1.ContainerStateTerminated) bool {
+	return waiting != nil && strings.Contains(strings.ToLower(waiting.Message), "no space left on device") ||
+		terminated != nil && strings.Contains(strings.ToLower(terminated.Message), "no space left on device")
 }
 
 // containerSuffix adds restarts and the last run's end, e.g.

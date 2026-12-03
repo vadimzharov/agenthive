@@ -30,6 +30,7 @@ type ShellTarget struct {
 	Namespace     string
 	PodName       string
 	ContainerName string
+	AgentType     AgentType
 }
 
 // ResolveShellTarget finds the running pod+container to exec into for
@@ -73,7 +74,7 @@ func (p *Provisioner) ResolveShellTarget(ctx context.Context, id string) (ShellT
 		}
 	}
 
-	return ShellTarget{Namespace: spec.Namespace, PodName: podName, ContainerName: containerName}, nil
+	return ShellTarget{Namespace: spec.Namespace, PodName: podName, ContainerName: containerName, AgentType: spec.AgentType}, nil
 }
 
 // ResolveShellTargetByID resolves a shell target from an instance ID.
@@ -118,7 +119,7 @@ func (p *Provisioner) ResolveShellTargetByID(ctx context.Context, id string) (Sh
 		}
 	}
 
-	return ShellTarget{Namespace: spec.Namespace, PodName: podName, ContainerName: containerName}, nil
+	return ShellTarget{Namespace: spec.Namespace, PodName: podName, ContainerName: containerName, AgentType: spec.AgentType}, nil
 }
 
 // execInResolvedTarget runs command in a pre-resolved ShellTarget.

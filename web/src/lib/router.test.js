@@ -193,6 +193,11 @@ test("resolveTab: keeps valid tab (running)", () => {
   assert.equal(view.tab, "shell");
 });
 
+test("resolveTab: keeps Files for persistent agents when available", () => {
+  assert.equal(resolveTab({ type: "agent", id: "x", tab: "files" }, ["terminal", "shell", "files", "status"], false).tab, "files");
+  assert.equal(resolveTab({ type: "agent", id: "x", tab: "files" }, ["terminal", "shell", "status"], true).tab, "output");
+});
+
 test("resolveTab: falls back for unknown tab", () => {
   const view = resolveTab({ type: "agent", id: "x", tab: "browser" }, ["terminal", "shell", "status"], false, false);
   assert.equal(view.tab, "terminal");

@@ -51,6 +51,13 @@ var _ instances.CredentialValidator = (*credentials.Manager)(nil)
 var _ instances.CredentialReferenceMigrator = (*credentials.Manager)(nil)
 
 func main() {
+	if raw := os.Getenv("AGENTHIVE_UPLOAD_MAX_BYTES"); raw != "" {
+		maxBytes, err := apiserver.ParseMaxUploadBytes(raw)
+		if err != nil {
+			log.Fatalf("invalid AGENTHIVE_UPLOAD_MAX_BYTES %q: %v", raw, err)
+		}
+		apiserver.SetMaxUploadBytes(maxBytes)
+	}
 	if err := run(); err != nil {
 		log.Fatal(err)
 	}

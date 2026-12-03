@@ -228,6 +228,8 @@ func pFillPending(w *workloadRestartState, spec StoredSpec, selector *metav1.Lab
 		return
 	}
 	refs := containerRefs(podSpec)
+	release := spec.releaseName()
+	skillPrefix := release + "-skill-"
 	seen := map[string]bool{}
 	for i := range pods {
 		pod := &pods[i]
@@ -238,6 +240,15 @@ func pFillPending(w *workloadRestartState, spec StoredSpec, selector *metav1.Lab
 			for _, ref := range refs[container] {
 				t, ok := lastChanged(ref)
 				if !ok || !t.After(started) {
+					continue
+				}
+				// Skill ConfigMap content changes do NOT require a restart:
+				// (a) Kubernetes refreshes whole-directory ConfigMap mounts
+				// in place (~30 s), and (b) all three agent CLIs hot-reload
+				// skill files. A newly attached or removed skill DOES change
+				// the pod template (a new volume), and the updateRevision
+				// check in statefulSetOnDeleteState already flags that.
+				if ref.kind == "ConfigMap" && strings.HasPrefix(ref.name, skillPrefix) {
 					continue
 				}
 				w.pending = true

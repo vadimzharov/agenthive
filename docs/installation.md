@@ -359,9 +359,10 @@ AgentHive ClusterRole and API-key threat model.
 
 ## Upgrading
 
-After upgrading AgentHive, existing agents get the `/uploads` Data-volume
-mount when you update the agent and restart it. Until then, upload requests
-return 409 with an update instruction.
+After upgrading AgentHive, existing agents use `$AGENTHIVE_UPLOADS_DIR` on the
+same Data volume when you update the agent and restart it. Existing uploaded
+files are retained. Until then, upload requests return 409 with an update
+instruction.
 
 For how an AgentHive release affects existing agent releases—and when to use Update versus Restart—see [Agent lifecycle](concepts/agent-lifecycle.md).
 

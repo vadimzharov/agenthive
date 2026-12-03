@@ -244,6 +244,8 @@ export const api = {
     }),
 
   getStorageClassSettings: () => request("/api/settings/storage-class"),
+  getStorageDefaults: () => request("/api/storage-defaults"),
+  setStorageDefaults: (settings) => request("/api/storage-defaults", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(settings) }),
   setStorageClassSettings: (storageClassName) =>
     request("/api/settings/storage-class", {
       method: "PUT",
@@ -420,6 +422,8 @@ export const api = {
       method: "POST",
       headers: { "Content-Type": "application/json" },
     }),
+  getSkillsOutdated: (id) =>
+    request(`/api/instances/${encodeURIComponent(id)}/skills/outdated`),
   triggerUpdateAll: (restart) =>
     request(`/api/instances/update-all${restart ? "?restart=true" : ""}`, {
       method: "POST",

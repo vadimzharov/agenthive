@@ -89,9 +89,11 @@ if [ "${OPENCODE_ENABLE_TERMINAL:-false}" = "true" ]; then
         export OPENCODE_TUI_CONFIG
     fi
     if [ -n "${TTYD_CREDENTIAL:-}" ]; then
-        ttyd --writable -t rendererType=dom -t macOptionClickForcesSelection=true -p 7681 -c "$TTYD_CREDENTIAL" tmux start-server \; set -g history-limit 20000 \; set -g mouse on \; set -g set-clipboard on \; new-session -A -s agent opencode &
+        # Issue #557: advertise OSC 8 hyperlink support so tmux passes links through to ttyd.
+        ttyd --writable -t rendererType=dom -t macOptionClickForcesSelection=true -p 7681 -c "$TTYD_CREDENTIAL" tmux start-server \; set -as terminal-features ',xterm*:hyperlinks' \; set -g history-limit 20000 \; set -g mouse on \; set -g set-clipboard on \; new-session -A -s agent opencode &
     else
-        ttyd --writable -t rendererType=dom -t macOptionClickForcesSelection=true -p 7681 tmux start-server \; set -g history-limit 20000 \; set -g mouse on \; set -g set-clipboard on \; new-session -A -s agent opencode &
+        # Issue #557: advertise OSC 8 hyperlink support so tmux passes links through to ttyd.
+        ttyd --writable -t rendererType=dom -t macOptionClickForcesSelection=true -p 7681 tmux start-server \; set -as terminal-features ',xterm*:hyperlinks' \; set -g history-limit 20000 \; set -g mouse on \; set -g set-clipboard on \; new-session -A -s agent opencode &
     fi
 fi
 

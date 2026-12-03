@@ -65,6 +65,34 @@ func updateQuantityFields(req UpdateRequest, existing *StoredSpec) map[string]st
 	}
 }
 
+func validateStorageSizeUpdate(req UpdateRequest, existing *StoredSpec) error {
+	for _, field := range []struct{ name, value, current string }{
+		{"storageConfigSize", req.StorageConfigSize, existing.StorageConfigSize},
+		{"storageDataSize", req.StorageDataSize, existing.StorageDataSize},
+		{"storageWorkspaceSize", req.StorageWorkspaceSize, existing.StorageWorkspaceSize},
+	} {
+		if field.value != "" {
+			proposed, err := resource.ParseQuantity(field.value)
+			if err != nil {
+				continue
+			} // validateQuantities reports the field-specific parse error first.
+			current, err := resource.ParseQuantity(field.current)
+			if err == nil && proposed.Cmp(current) != 0 {
+				return fmt.Errorf("%s cannot be changed on an existing instance; volumes can't be resized from AgentHive yet", field.name)
+			}
+		}
+	}
+	return nil
+}
+
+func ValidateStorageDefaults(value StorageDefaults) error {
+	return validateQuantities(map[string]string{
+		"storageConfigSize":    value.StorageConfigSize,
+		"storageDataSize":      value.StorageDataSize,
+		"storageWorkspaceSize": value.StorageWorkspaceSize,
+	}, "storageConfigSize", "storageDataSize", "storageWorkspaceSize")
+}
+
 // validateQuantities checks fields in name order, so the error for a
 // request with several bad values is always the same one.
 func validateQuantities(fields map[string]string, requiredFields ...string) error {
@@ -89,6 +117,24 @@ func validateQuantities(fields map[string]string, requiredFields ...string) erro
 		if quantity.Sign() <= 0 {
 			return fmt.Errorf("%s %q: must be greater than zero", field, value)
 		}
+	}
+	return nil
+}
+
+func validateMemoryRequestLimit(request, limit string) error {
+	if request == "" || limit == "" {
+		return nil
+	}
+	requestQuantity, err := resource.ParseQuantity(request)
+	if err != nil {
+		return nil
+	} // validateQuantities reports the more specific parse error.
+	limitQuantity, err := resource.ParseQuantity(limit)
+	if err != nil {
+		return nil
+	}
+	if requestQuantity.Cmp(limitQuantity) > 0 {
+		return fmt.Errorf("resourceRequestsMemory must be less than or equal to resourceLimitsMemory")
 	}
 	return nil
 }

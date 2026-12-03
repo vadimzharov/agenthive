@@ -2694,9 +2694,14 @@ func TestSchemaDrift_VersionResponse(t *testing.T) {
 
 	sp := specSchema(t, doc, "VersionResponse")
 
-	// Must have exactly one property: version (string).
-	if n := len(sp.Properties); n != 1 {
-		t.Errorf("VersionResponse has %d properties, want 1", n)
+	// Version plus the user-visible upload cap.
+	if n := len(sp.Properties); n != 2 {
+		t.Errorf("VersionResponse has %d properties, want 2", n)
+	}
+	if sp.Properties["maxUploadBytes"] == nil {
+		t.Error("VersionResponse is missing 'maxUploadBytes' property")
+	} else if vt := specTypes(sp.Properties["maxUploadBytes"].Value); vt == nil || !slices.Contains(vt, "integer") {
+		t.Errorf("VersionResponse.maxUploadBytes type = %v, want integer", vt)
 	}
 	if sp.Properties["version"] == nil {
 		t.Error("VersionResponse is missing 'version' property")
@@ -2710,6 +2715,9 @@ func TestSchemaDrift_VersionResponse(t *testing.T) {
 	// Required field.
 	if !slices.Contains(sp.Required, "version") {
 		t.Error("VersionResponse must require 'version'")
+	}
+	if !slices.Contains(sp.Required, "maxUploadBytes") {
+		t.Error("VersionResponse must require 'maxUploadBytes'")
 	}
 }
 

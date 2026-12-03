@@ -425,7 +425,7 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 		steps.skip(stepBuildTLS)
 	}
 	if err := steps.run(ctx, stepPolicies, func() error {
-		if err := p.ensureQuota(ctx, spec.Namespace); err != nil {
+		if err := p.ensureQuota(ctx, spec); err != nil {
 			return err
 		}
 		return p.ensureNetworkPolicies(ctx, spec.Namespace, spec.workloadName())
@@ -590,7 +590,7 @@ func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstanc
 		if err := p.ensureNamespace(ctx, spec); err != nil {
 			return fmt.Errorf("updating namespace: %w", err)
 		}
-		if err := p.ensureQuota(ctx, spec.Namespace); err != nil {
+		if err := p.ensureQuota(ctx, spec); err != nil {
 			return err
 		}
 		return p.ensureNetworkPolicies(ctx, spec.Namespace, spec.workloadName())

@@ -89,17 +89,13 @@ type GatewayParentRef struct {
 	SectionName string `json:"sectionName,omitempty"`
 }
 
-// DefaultConfig returns sane out-of-the-box values -- generous enough for
-// one real opencode instance plus its buildkitd sidecar (see
-// charts/agenthive-instance/values.yaml's own buildkit.resources), tight
-// enough that a single instance can't quietly consume a whole shared
-// cluster. Override via charts/agenthive/values.yaml in a real
-// deployment.
+// DefaultConfig returns sane out-of-the-box values. Storage size values are
+// fallback defaults; effective fleet defaults are persisted in agent-settings.
 func DefaultConfig() ProvisionerConfig {
 	return ProvisionerConfig{
-		DefaultStorageConfigSize:    "1Gi",
-		DefaultStorageDataSize:      "5Gi",
-		DefaultStorageWorkspaceSize: "20Gi",
+		DefaultStorageConfigSize:    "10Gi",
+		DefaultStorageDataSize:      "40Gi",
+		DefaultStorageWorkspaceSize: "40Gi",
 
 		DefaultResourceRequestsCPU:    "250m",
 		DefaultResourceRequestsMemory: "512Mi",

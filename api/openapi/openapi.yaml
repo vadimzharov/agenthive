@@ -679,7 +679,11 @@ paths:
               schema:
                 $ref: "#/components/schemas/Instance"
         "400":
-          $ref: "#/components/responses/BadRequest"
+          description: Invalid update request, including a memory request greater than its memory limit.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -883,7 +887,11 @@ paths:
               example:
                 warnings: []
         "400":
-          $ref: "#/components/responses/BadRequest"
+          description: Invalid update request, including a memory request greater than its memory limit.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "404":
           $ref: "#/components/responses/NotFound"
         "403":
@@ -1039,7 +1047,7 @@ paths:
       x-agenthive-access-level: owner
       x-agenthive-read-only-api-key-allowed: false
       summary: Upload a file to an instance
-      description: Streams one raw file body to the persistent `/uploads` directory in the agent container.
+      description: Streams one raw file body to a selected writable instance destination.
       tags: [Instances]
       security:
         - cookieAuth: []
@@ -1053,6 +1061,18 @@ paths:
           in: query
           required: true
           schema: { type: string, minLength: 1 }
+        - name: dest
+          in: query
+          required: false
+          schema: { type: string, enum: [uploads, workspace, config, tmp], default: uploads }
+        - name: subpath
+          in: query
+          required: false
+          schema: { type: string, maxLength: 200 }
+        - name: overwrite
+          in: query
+          required: false
+          schema: { type: boolean, default: false }
       requestBody:
         required: true
         content:
@@ -1073,11 +1093,21 @@ paths:
                   size: { type: integer, format: int64 }
         "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
-        "409": { $ref: "#/components/responses/Conflict" }
-        "413": { description: File exceeds the 50 MiB limit. }
+        "409":
+          description: Target already exists and overwrite was false.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error, exists, path]
+                properties:
+                  error: { type: string }
+                  exists: { type: boolean, enum: [true] }
+                  path: { type: string }
+        "413": { description: File exceeds the configured upload limit. }
         "411": { description: Content-Length is required. }
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
-        "507": { description: The instance Data volume is full. }
+        "507": { description: The destination volume is full. }
         "500": { $ref: "#/components/responses/InternalError" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
@@ -1325,11 +1355,67 @@ paths:
           $ref: "#/components/responses/Forbidden"
 
   /api/instances/{id}/stop-preview:
+     get:
+       operationId: getInstanceStopPreview
+       x-agenthive-access-level: owner
+       x-agenthive-read-only-api-key-allowed: true
+       summary: Preview workloads affected by stop
+       tags: [Instances]
+       security:
+         - cookieAuth: []
+         - apiKeyAuth: []
+       parameters:
+         - name: id
+           in: path
+           required: true
+           schema:
+             type: string
+           description: Instance ID or the caller's legacy name alias.
+       responses:
+         "200":
+           description: Sandbox workloads that would be scaled or left running.
+           content:
+             application/json:
+               schema:
+                 $ref: "#/components/schemas/StopPreview"
+               examples:
+                 sandboxDisabled:
+                   summary: No sandbox configured
+                   value:
+                     scaled: null
+                     leftRunning: null
+                 sandboxEnabled:
+                   summary: Sandbox with workloads
+                   value:
+                     sandboxNamespace: hive-bcdfghjklmnp-sandbox
+                     scaled:
+                       - kind: Deployment
+                         name: sample-web
+                         replicas: 2
+                     leftRunning: []
+         "404":
+           $ref: "#/components/responses/NotFound"
+         "500":
+           $ref: "#/components/responses/InternalError"
+         "401":
+           $ref: "#/components/responses/Unauthorized"
+         "403":
+           $ref: "#/components/responses/Forbidden"
+
+  /api/instances/{id}/skills/outdated:
     get:
-      operationId: getInstanceStopPreview
+      operationId: getInstanceSkillsOutdated
       x-agenthive-access-level: owner
       x-agenthive-read-only-api-key-allowed: true
-      summary: Preview workloads affected by stop
+      summary: Get outdated custom skill diffs for an instance
+      description: >
+        Returns the applied (instance ConfigMap) and library (custom skill
+        definition) content for each outdated custom skill. Only skills listed
+        in the instance's customSkills whose library content hash differs from
+        the applied hash are included. Returns an empty array when nothing is
+        outdated. Applied content may be null if the instance ConfigMap is
+        missing; library content may be null if the skill was removed from the
+        library.
       tags: [Instances]
       security:
         - cookieAuth: []
@@ -1343,30 +1429,25 @@ paths:
           description: Instance ID or the caller's legacy name alias.
       responses:
         "200":
-          description: Sandbox workloads that would be scaled or left running.
+          description: Array of outdated skill entries with applied and library content.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/StopPreview"
+                type: array
+                items:
+                  $ref: "#/components/schemas/SkillOutdatedEntry"
               examples:
-                sandboxDisabled:
-                  summary: No sandbox configured
+                empty:
+                  summary: No outdated skills
+                  value: []
+                outdated:
+                  summary: One outdated skill
                   value:
-                    scaled: null
-                    leftRunning: null
-                sandboxEnabled:
-                  summary: Sandbox with workloads
-                  value:
-                    sandboxNamespace: hive-bcdfghjklmnp-sandbox
-                    scaled:
-                      - kind: Deployment
-                        name: sample-web
-                        replicas: 2
-                    leftRunning: []
+                    - name: my-skill
+                      appliedContent: "---\nname: my-skill\ndescription: \"old\"\n---\n\nold body"
+                      libraryContent: "---\nname: my-skill\ndescription: \"new\"\n---\n\nnew body"
         "404":
           $ref: "#/components/responses/NotFound"
-        "500":
-          $ref: "#/components/responses/InternalError"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -4129,6 +4210,53 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
+  /api/storage-defaults:
+    get:
+      operationId: getStorageDefaults
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: true
+      summary: Get effective default PVC sizes
+      description: Returns fleet defaults for newly created instance PVCs. Existing instances retain their recorded sizes.
+      tags: [Settings]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "200":
+          description: Effective config, data, and workspace PVC sizes.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/StorageDefaults"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+    put:
+      operationId: setStorageDefaults
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Set default PVC sizes
+      description: Saves positive Kubernetes quantity defaults for new instances. Existing instances are unchanged.
+      tags: [Settings]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/StorageDefaults"}
+      responses:
+        "200":
+          description: Updated defaults.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/StorageDefaults"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "415": {$ref: "#/components/responses/UnsupportedMediaType"}
+        "500": {$ref: "#/components/responses/InternalError"}
+
   /api/settings/storage-class:
     get:
       operationId: getStorageClassSettings
@@ -5365,8 +5493,13 @@ components:
         version:
           type: string
           description: Build version string.
+        maxUploadBytes:
+          type: integer
+          format: int64
+          description: Configured maximum size in bytes for each uploaded file.
       required:
         - version
+        - maxUploadBytes
 
     AuthIdentity:
       type: object
@@ -6042,6 +6175,27 @@ components:
           items:
             $ref: "#/components/schemas/SandboxWorkloadInfo"
       required: [scaled, leftRunning]
+
+    SkillOutdatedEntry:
+      type: object
+      description: >
+        One entry in the GET /api/instances/{id}/skills/outdated response.
+        Contains the skill name, the content rendered in the instance
+        ConfigMap (appliedContent), and the current library content
+        (libraryContent). Either field may be null: appliedContent is null
+        if the instance ConfigMap is missing, libraryContent is null if the
+        skill was removed from the custom skill library.
+      properties:
+        name:
+          type: string
+          description: The custom skill name.
+        appliedContent:
+          type: [string, 'null']
+          description: The SKILL.md content from the instance's ConfigMap, in agent-friendly Markdown format.
+        libraryContent:
+          type: [string, 'null']
+          description: The current SKILL.md content from the custom skill library, in agent-friendly Markdown format.
+      required: [name]
 
     SandboxWorkloadInfo:
       type: object
@@ -7892,6 +8046,23 @@ components:
         - name
         - isDefault
 
+    StorageDefaults:
+      type: object
+      required: [storageConfigSize, storageDataSize, storageWorkspaceSize]
+      properties:
+        storageConfigSize:
+          type: string
+          description: Default config PVC size, as a positive Kubernetes quantity.
+          example: 10Gi
+        storageDataSize:
+          type: string
+          description: Default data PVC size, as a positive Kubernetes quantity.
+          example: 40Gi
+        storageWorkspaceSize:
+          type: string
+          description: Default workspace PVC size, as a positive Kubernetes quantity.
+          example: 40Gi
+
     StorageClassSettings:
       type: object
       description: >
@@ -8224,7 +8395,7 @@ components:
 
   responses:
     BadRequest:
-      description: Malformed JSON, unknown request field, or validation error.
+      description: Malformed JSON, unknown request field, or validation error, including a memory request greater than its memory limit.
       content:
         application/json:
           schema:
@@ -8411,11 +8582,13 @@ components:
       summary: Release version
       value:
         version: v0.1.0
+        maxUploadBytes: 52428800
 
     VersionDev:
       summary: Dev build version
       value:
         version: sha-a1b2c3d
+        maxUploadBytes: 52428800
 
     AuthIdentityLocalAdmin:
       summary: Local admin identity

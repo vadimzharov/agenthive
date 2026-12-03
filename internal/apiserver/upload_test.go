@@ -19,10 +19,19 @@ type fakeInstanceUploader struct {
 	path       string
 	err        error
 	name, body string
+	root, sub  string
+	overwrite  bool
 }
 
 func (f *fakeInstanceUploader) UploadFile(_ context.Context, _ instances.ShellTarget, name string, _ int64, r io.Reader) (string, error) {
 	f.name = name
+	b, _ := io.ReadAll(r)
+	f.body = string(b)
+	return f.path, f.err
+}
+
+func (f *fakeInstanceUploader) UploadFileTo(_ context.Context, _ instances.ShellTarget, root, sub, name string, overwrite bool, _ int64, r io.Reader) (string, error) {
+	f.root, f.sub, f.name, f.overwrite = root, sub, name, overwrite
 	b, _ := io.ReadAll(r)
 	f.body = string(b)
 	return f.path, f.err
@@ -55,7 +64,7 @@ func TestHandleUploadFileSuccessAndErrors(t *testing.T) {
 	t.Run("success streams body and returns shape", func(t *testing.T) {
 		s := newTestServer(t)
 		spec := uploadTestInstance(t, s, "persistent")
-		fake := &fakeInstanceUploader{path: "/uploads/20261202-153012-a1b2-screen.png"}
+		fake := &fakeInstanceUploader{path: "/home/claude/.cache/agenthive-uploads/20261202-153012-a1b2-screen.png"}
 		s.uploadFile = fake
 		rec := httptest.NewRecorder()
 		s.handleUploadFile(rec, uploadRequest(spec, "local:alice", "bytes"))
@@ -127,6 +136,39 @@ func TestHandleUploadFileSuccessAndErrors(t *testing.T) {
 			t.Fatalf("status=%d want=411 body=%s", rec.Code, rec.Body.String())
 		}
 	})
+}
+
+func TestHandleUploadDestinationErrorsAndOverwrite(t *testing.T) {
+	for _, tc := range []struct {
+		name, query string
+		uploadErr   error
+		want        int
+		overwrite   bool
+	}{
+		{"exists", "dest=workspace&subpath=repo&name=a.txt", instances.ErrUploadExists, http.StatusConflict, false},
+		{"read only", "dest=config&name=a.txt", instances.ErrUploadReadOnly, http.StatusBadRequest, false},
+		{"overwrite reaches uploader", "dest=workspace&overwrite=true&name=a.txt", nil, http.StatusCreated, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newTestServer(t)
+			spec := uploadTestInstance(t, s, "persistent")
+			fake := &fakeInstanceUploader{path: "/workspace/repo/a.txt", err: tc.uploadErr}
+			s.uploadFile = fake
+			r := uploadRequest(spec, "local:alice", "bytes")
+			r.URL.RawQuery = tc.query
+			rec := httptest.NewRecorder()
+			s.handleUploadFile(rec, r)
+			if rec.Code != tc.want {
+				t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+			}
+			if tc.want == http.StatusConflict && (!strings.Contains(rec.Body.String(), `"exists":true`) || !strings.Contains(rec.Body.String(), `"path":"/workspace/repo/a.txt"`)) {
+				t.Fatalf("bad conflict shape: %s", rec.Body.String())
+			}
+			if tc.name == "overwrite reaches uploader" && (!fake.overwrite || fake.root != "/workspace" || fake.name != "a.txt") {
+				t.Fatalf("uploader args: %+v", fake)
+			}
+		})
+	}
 }
 
 func TestUploadRouteContentTypeThroughMiddleware(t *testing.T) {

@@ -214,6 +214,7 @@ func TestOpenAPIDocumentedResponsePoliciesMatchHandlers(t *testing.T) {
 		"POST /api/instances/{id}/stop":                  {"202", "403", "404", "409"},
 		"POST /api/instances/{id}/start":                 {"202", "403", "404", "409"},
 		"GET /api/instances/{id}/stop-preview":           {"200", "403", "404"},
+		"GET /api/instances/{id}/skills/outdated":        {"200", "403", "404"},
 		"POST /api/instances/update-all":                 {"200", "403"},
 		"GET /api/instances/{id}/tasks":                  {"200", "401", "403", "404", "500"},
 		"POST /api/instances/{id}/tasks":                 {"202", "400", "401", "403", "404", "409", "415", "500"},
@@ -286,6 +287,8 @@ func TestOpenAPIDocumentedResponsePoliciesMatchHandlers(t *testing.T) {
 		"PUT /api/agent-defaults":                  {"200", "400", "401", "403", "415"},
 		"GET /api/agent-resource-defaults":         {"200", "401", "403", "500"},
 		"PUT /api/agent-resource-defaults":         {"200", "400", "401", "403", "415"},
+		"GET /api/storage-defaults":                {"200", "401", "403", "500"},
+		"PUT /api/storage-defaults":                {"200", "400", "401", "403", "415", "500"},
 		"GET /api/runtime-classes":                 {"200", "401", "403", "500"},
 		"GET /api/settings/harness-runtime-image":  {"200", "401", "403", "500"},
 		"PUT /api/settings/harness-runtime-image":  {"200", "400", "401", "403", "415"},
@@ -338,6 +341,7 @@ func TestOpenAPILifecycleResponseContracts(t *testing.T) {
 		{"post", "/api/instances/{id}/stop", "202", "Instance"},
 		{"post", "/api/instances/{id}/start", "202", "Instance"},
 		{"get", "/api/instances/{id}/stop-preview", "200", "StopPreview"},
+		{"get", "/api/instances/{id}/skills/outdated", "200", "array:SkillOutdatedEntry"},
 		{"post", "/api/instances/update-all", "200", "UpdateAllResponse"},
 		// Credentials
 		{"post", "/api/credentials", "201", "Credential"},
@@ -361,6 +365,8 @@ func TestOpenAPILifecycleResponseContracts(t *testing.T) {
 		// Settings: storage-class, domain, routing
 		{"get", "/api/settings/storage-class", "200", "StorageClassSettings"},
 		{"put", "/api/settings/storage-class", "200", "StorageClassSettings"},
+		{"get", "/api/storage-defaults", "200", "StorageDefaults"},
+		{"put", "/api/storage-defaults", "200", "StorageDefaults"},
 		{"get", "/api/settings/domain", "200", "DomainSettings"},
 		{"put", "/api/settings/domain", "200", "DomainSettings"},
 		{"get", "/api/settings/routing", "200", "RoutingSettings"},
@@ -383,6 +389,8 @@ func TestOpenAPILifecycleResponseContracts(t *testing.T) {
 		{"put", "/api/agent-defaults", "200", "array:AgentImageDefault"},
 		{"get", "/api/agent-resource-defaults", "200", "array:AgentResourceDefault"},
 		{"put", "/api/agent-resource-defaults", "200", "array:AgentResourceDefault"},
+		{"get", "/api/storage-defaults", "200", "StorageDefaults"},
+		{"put", "/api/storage-defaults", "200", "StorageDefaults"},
 		{"get", "/api/runtime-classes", "200", "RuntimeClassesResponse"},
 		{"get", "/api/settings/harness-runtime-image", "200", "RuntimeImage"},
 		{"put", "/api/settings/harness-runtime-image", "200", "RuntimeImage"},
@@ -688,6 +696,7 @@ func TestOpenAPILifecycleExamplesPresent(t *testing.T) {
 		{"post", "/api/instances/{id}/stop", "202"},
 		{"post", "/api/instances/{id}/start", "202"},
 		{"get", "/api/instances/{id}/stop-preview", "200"},
+		{"get", "/api/instances/{id}/skills/outdated", "200"},
 		{"post", "/api/instances/update-all", "200"},
 		// Harness tool images
 		{"get", "/api/settings/harness-tool-images", "200"},
@@ -969,6 +978,8 @@ func TestOpenAPICustomSkillAndRepositoryExamplesValidateAgainstSchemas(t *testin
 		{"post", "/api/custom-skills", "201", "CustomSkillResponse", false},
 		{"get", "/api/custom-skills/{name}", "200", "CustomSkillResponse", false},
 		{"put", "/api/custom-skills/{name}", "200", "CustomSkillResponse", false},
+		// Skills outdated
+		{"get", "/api/instances/{id}/skills/outdated", "200", "SkillOutdatedEntry", true},
 		// Repositories
 		{"get", "/api/repositories", "200", "RepositoryResponse", true},
 		{"post", "/api/repositories", "201", "SavedRepository", false},

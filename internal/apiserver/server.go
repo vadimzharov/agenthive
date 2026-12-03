@@ -211,7 +211,7 @@ func (s *Server) routes() {
 	// Which build is running -- lets anyone tell a release (v0.1.0) from
 	// a dev image (sha-<shortsha>) on a given cluster without kubectl.
 	s.route("GET /api/version", public, func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]string{"version": version.Version})
+		writeJSON(w, http.StatusOK, map[string]interface{}{"version": version.Version, "maxUploadBytes": maxUploadBytes})
 	})
 
 	// Auth identity endpoint (issue #223)
@@ -285,6 +285,7 @@ func (s *Server) routes() {
 	// login the proxy performs on the admin's behalf.
 	s.routeSensitive("GET /api/instances/{id}/browser/", owner, s.handleInstanceBrowser)
 	s.routeSensitive("GET /api/instances/{id}/password", owner, s.handleGetInstancePasswords)
+	s.route("GET /api/instances/{id}/skills/outdated", owner, s.handleGetSkillsOutdated)
 	// Exact path, not a subtree like the terminal route above: this is
 	// one logical WebSocket connection with no sub-resources of its own
 	// (see shell.go).
@@ -334,6 +335,8 @@ func (s *Server) routes() {
 	s.route("PUT /api/agent-defaults", admin, s.handleSetAgentDefaults)
 	s.route("GET /api/agent-resource-defaults", user, s.handleGetAgentResourceDefaults)
 	s.route("PUT /api/agent-resource-defaults", admin, s.handleSetAgentResourceDefaults)
+	s.route("GET /api/storage-defaults", user, s.handleGetStorageDefaults)
+	s.route("PUT /api/storage-defaults", admin, s.handleSetStorageDefaults)
 
 	// Read-only, no Settings-panel counterpart (unlike storage-class
 	// below): RuntimeClassName is a per-instance, opt-in choice the

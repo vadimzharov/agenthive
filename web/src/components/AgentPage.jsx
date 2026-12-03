@@ -11,7 +11,7 @@ import { WorkspacePage } from "./WorkspacePage";
 import { InstanceStatusPanel, stepSummary } from "./InstanceStatus";
 import { InstanceDialog } from "./InstanceDialog";
 import { ConfirmDialog } from "./ui/confirm-dialog";
-import { UpdateBadge } from "./InstanceTable";
+import { UpdateBadge, SkillsOutdatedBadge } from "./InstanceTable";
 import { UpdateDialog } from "./UpdateDialog";
 import { RerunDialog } from "./RerunDialog";
 import { StopStartDialog } from "./StopStartDialog";
@@ -24,6 +24,7 @@ import { TasksTab } from "./TasksTab";
 import { RunTaskDialog } from "./RunTaskDialog";
 import { taskChipText } from "../lib/taskHelpers";
 import { uploadFiles } from "../lib/upload";
+import { FilesPage } from "./FilesPage";
 
 // Single full-bleed page for an instance, with TTY, Shell and (when the
 // capability is enabled) Browser as tabs of the same page (see issues
@@ -40,6 +41,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState("");
   const [uploadState, setUploadState] = useState(null);
+  const [pendingInsert, setPendingInsert] = useState("");
   const uploadAbortRef = useRef(null);
   // The Status tab's "Edit & retry" and "Delete" for a failed create
   // (issue #42), same dialogs as the Agents table's.
@@ -100,6 +102,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
     ...(isFinishedTask ? [{ id: "workspace", label: "Workspace" }] : []),
     { id: "terminal", label: "TTY", pod: true },
     { id: "shell", label: "Bash", pod: true },
+    ...(!isTask && instance.spec.mode === "persistent" ? [{ id: "files", label: "Files", pod: true }] : []),
     ...(hasBrowser ? [{ id: "browser", label: "Browser", pod: true }] : []),
     ...(instance.spec.mode !== "task" ? [{ id: "tasks", label: "Tasks" }] : []),
     { id: "status", label: "Status" },
@@ -288,6 +291,9 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
                 inst={instance}
               />
             )}
+            {instance.skillsOutdated && instance.skillsOutdated.length > 0 && (
+              <SkillsOutdatedBadge outdated={instance.skillsOutdated} onSkillsOutdated={() => setUpdateOpen(true)} />
+            )}
             {headerRight}
           </div>
         </div>
@@ -325,7 +331,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
       {(activeTab === "shell" || activeTab === "terminal") && uploadState && (
         <div className={cn("flex shrink-0 items-center gap-3 border-b border-border px-6 py-2 text-xs", uploadState.status === "error" ? "bg-red-500/10 text-red-300" : "bg-emerald-500/10 text-emerald-300")}>
           <span className="min-w-0 flex-1 truncate">
-            {uploadState.status === "uploading" ? `Uploading ${uploadState.file || "files"} (${uploadState.done + 1}/${uploadState.count})… ${Math.round(uploadState.fraction * 100)}%` : uploadState.status === "done" ? `Uploaded ${uploadState.count} file${uploadState.count === 1 ? "" : "s"} to /uploads` : uploadState.error}
+            {uploadState.status === "uploading" ? `Uploading ${uploadState.file || "files"} (${uploadState.done + 1}/${uploadState.count})… ${Math.round(uploadState.fraction * 100)}%` : uploadState.status === "done" ? `Uploaded ${uploadState.count} file${uploadState.count === 1 ? "" : "s"} to the agent's Data volume` : uploadState.error}
           </span>
           {uploadState.status === "done" && uploadState.paths?.length > 0 && <button type="button" className="underline" onClick={() => navigator.clipboard?.writeText(uploadState.paths.join(" "))}>Copy paths</button>}
           {uploadState.status === "uploading" && <button type="button" className="underline" onClick={() => uploadAbortRef.current?.abort()}>Cancel</button>}
@@ -352,8 +358,9 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
             </div>
           </div>
         )}
-        {!isStopped && activeTab === "terminal" && <AgentTerminalPage instance={instance} onUploadFiles={handleUploadFiles} />}
-        {!isStopped && activeTab === "shell" && <ShellPage instance={instance} onUploadFiles={handleUploadFiles} />}
+        {!isStopped && activeTab === "terminal" && <AgentTerminalPage instance={instance} onUploadFiles={handleUploadFiles} pendingInsert={pendingInsert} onInsertSent={() => setPendingInsert("")} />}
+        {!isStopped && activeTab === "shell" && <ShellPage instance={instance} onUploadFiles={handleUploadFiles} pendingInsert={pendingInsert} onInsertSent={() => setPendingInsert("")} />}
+        {!isStopped && activeTab === "files" && <FilesPage instance={instance} onInsert={(value) => { setPendingInsert(value); const hasTTY = ["claude", "codex"].includes(instance.spec.agentType) || instance.spec.capabilities?.terminal != null; onTabChange(hasTTY ? "terminal" : "shell"); }} />}
         {!isStopped && activeTab === "browser" && <AgentBrowserPage instance={instance} />}
         {activeTab === "tasks" && instance.spec.mode !== "task" && (
           <TasksTab

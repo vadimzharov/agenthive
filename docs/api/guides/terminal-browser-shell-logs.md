@@ -17,9 +17,10 @@ header. See [base URL and authentication](conventions.md#base-url-and-authentica
 
 In a persistent instance's **TTY** or **Bash** tab, drop files onto the
 terminal or paste an image from the clipboard. AgentHive uploads each file into
-`/uploads` on the instance's persistent Data volume, then inserts its path at
-the terminal prompt. Batches are limited to 10 files, 50 MiB per file. Clear
-uploads you no longer need with `rm -rf /uploads/*`.
+`$AGENTHIVE_UPLOADS_DIR` on the instance's persistent Data volume, then inserts
+its path at the terminal prompt. Batches are limited to 10 files, 50 MiB per
+file. Clear uploads you no longer need with
+`rm -rf "$AGENTHIVE_UPLOADS_DIR"/*`.
 
 The same operation is available through the API as one raw request per file:
 
@@ -32,7 +33,7 @@ The request must include `Content-Length`; `curl --data-binary @file` sends
 it automatically. Chunked requests without a length receive 411.
 
 This requires owner access and a full-scope API key. Older agents need an
-update and restart before `/uploads` is available; until then the API returns
+update and restart before the configured uploads directory is available; until then the API returns
 409.
 
 Set `AH_TOKEN` from a secret manager or a secure local input method. Do not
