@@ -16,7 +16,10 @@ export function FilesPage({ instance, onInsert }) {
   const uploadsPath = uploadsDirectory(instance.spec.agentType);
   const configPath = ({ claude: "/home/claude/.claude", codex: "/home/codex/.codex", opencode: "/home/opencode/.config/opencode" })[instance.spec.agentType] || "";
   const [dest, setDest] = useState(() => localStorage.getItem(`agenthive-files:${id}:dest`) || "uploads");
-  const [folder, setFolder] = useState(() => localStorage.getItem(`agenthive-files:${id}:subpath`) || "");
+  // The subfolder is remembered per destination: a repo folder typed for
+  // Workspace must not silently carry over to Config or Temp.
+  const folderKey = (d) => `agenthive-files:${id}:subpath:${d}`;
+  const [folder, setFolder] = useState(() => localStorage.getItem(folderKey(dest)) || "");
   const [files, setFiles] = useState([]);
   const [limit, setLimit] = useState(null);
   const [dragging, setDragging] = useState(false);
@@ -28,7 +31,12 @@ export function FilesPage({ instance, onInsert }) {
   }).filter(Boolean))];
   useEffect(() => { getMaxUploadBytes().then(setLimit).catch(() => {}); }, []);
   useEffect(() => { localStorage.setItem(`agenthive-files:${id}:dest`, dest); }, [id, dest]);
-  useEffect(() => { localStorage.setItem(`agenthive-files:${id}:subpath`, folder); }, [id, folder]);
+  useEffect(() => { localStorage.setItem(folderKey(dest), folder); }, [id, dest, folder]);
+  const chooseDest = (value) => {
+    if (value === dest) return;
+    setDest(value);
+    setFolder(localStorage.getItem(folderKey(value)) || "");
+  };
 
   async function addFiles(fileList) {
     const batch = Array.from(fileList || []);
@@ -61,7 +69,7 @@ export function FilesPage({ instance, onInsert }) {
   return <div className="h-full overflow-auto p-6 space-y-5">
     <p className="text-sm text-muted-foreground">Choose where files should be available to this agent.</p>
     <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
-      {destinations.map(([value, label, root, note]) => <button key={value} type="button" onClick={() => setDest(value)} className={`rounded-lg border p-4 text-left ${dest === value ? "border-primary bg-primary/5" : "border-border"}`}>
+      {destinations.map(([value, label, root, note]) => <button key={value} type="button" onClick={() => chooseDest(value)} className={`rounded-lg border p-4 text-left ${dest === value ? "border-primary bg-primary/5" : "border-border"}`}>
         <span className="flex gap-2 items-center font-medium"><input type="radio" checked={dest === value} readOnly />{label}</span>
         <span className="mt-2 block font-mono text-xs text-muted-foreground">{value === "config" ? configPath : value === "uploads" ? uploadsPath : root}</span>
         <span className={`mt-1 block text-xs ${value === "config" ? "text-amber-400" : "text-muted-foreground"}`}>{note}</span>
@@ -69,7 +77,7 @@ export function FilesPage({ instance, onInsert }) {
     </div>
     <div className="max-w-2xl space-y-2">
       <label className="text-sm font-medium" htmlFor="files-subfolder">Subfolder</label>
-      <Input id="files-subfolder" disabled={dest === "uploads"} value={folder} onChange={(e) => setFolder(e.target.value)} placeholder={dest === "uploads" ? "Uploads is a flat folder" : "e.g. my-repo/testdata"} list="repo-folders" />
+      <Input id="files-subfolder" disabled={dest === "uploads"} value={folder} onChange={(e) => setFolder(e.target.value)} placeholder={dest === "uploads" ? "Uploads is a flat folder" : "e.g. my-repo/testdata"} list={dest === "workspace" ? "repo-folders" : undefined} />
       <datalist id="repo-folders">{repoSuggestions.map((item) => <option key={item} value={item} />)}</datalist>
       <p className="text-xs text-muted-foreground">{cleanFolder === null ? "Invalid folder path" : `→ ${preview}`}</p>
     </div>
