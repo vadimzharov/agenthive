@@ -14,7 +14,7 @@ test("custom env validation checks syntax, duplicate names, count, and UTF-8 byt
   assert.equal(validateCustomEnvRows([{ name: "FOO_2", value: "bar" }]), "");
   assert.match(validateCustomEnvRows([{ name: "2BAD", value: "" }]), /name must match/);
   assert.match(validateCustomEnvRows([{ name: "A", value: "1" }, { name: "A", value: "2" }]), /duplicated/);
-  assert.match(validateCustomEnvRows(Array.from({ length: 11 }, (_, i) => ({ name: `V${i}`, value: "" })), /at most 10/);
+  assert.match(validateCustomEnvRows(Array.from({ length: 11 }, (_, i) => ({ name: `V${i}`, value: "" }))), /at most 10/);
   assert.match(validateCustomEnvRows([{ name: "BIG", value: "a".repeat(4097) }]), /at most 4 KiB/);
   assert.match(validateCustomEnvRows([{ name: "BIG", value: "é".repeat(2049) }]), /at most 4 KiB/);
 });
