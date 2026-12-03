@@ -1786,7 +1786,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       </Button>
                     </div>
                     <FileCredentialAttachments credentials={fileCreds} selectedIds={form.fileCredentialIds} onChange={(rows) => setForm((f) => ({ ...f, fileCredentialIds: rows.map((r) => r.id), fileCredentialNames: rows.map((r) => r.name) }))} />
-                    {form.fileCredentialIds.some((id) => fileCreds.find((c) => c.id === id)?.envVar === "KUBECONFIG") && capabilities.sandbox?.enabled && <Callout tone="warn">KUBECONFIG changes kubectl's default away from the k8s-sandbox service account.</Callout>}
+                    {form.fileCredentialIds.some((id) => fileCreds.find((c) => c.id === id)?.envVar === "KUBECONFIG") && Object.hasOwn(capabilities, "k8s-sandbox") && <Callout tone="warn">KUBECONFIG changes kubectl's default away from the k8s-sandbox service account.</Callout>}
                     {form.envCredentialIds.length === 0 ? (
                       <p className="rounded-[10px] border border-dashed border-border px-4 py-5 text-center text-[13px] text-muted-foreground">
                         No environment secrets. <b className="font-semibold text-foreground">Add env secret</b> attaches a saved bundle; only variable names are shown, never values.
