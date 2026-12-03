@@ -3,22 +3,61 @@
 **Run Claude Code, Codex CLI and opencode on your own Kubernetes cluster —
 each agent in its own sandbox, all of them from one web UI.**
 
-Spin up as many coding agents as you need, give each one only the repos,
-credentials and tools it should have, and work with them from your browser:
-their terminal, an IDE, even a Chromium desktop the agent can drive. Or skip
+Spin up as many coding agents as you need. Each one starts from a minimal
+base with no cluster access and no secrets, and gets only the tools,
+capabilities, repos and credentials you give it. Work with them from your
+browser: their terminal, an IDE, even a Chromium desktop the agent can drive. Or skip
 the chat entirely: hand an agent a task, let it run, and read the result.
 
 ![AgentHive agents table](docs/images/agents.png)
 
 ## Why AgentHive
 
-### A real sandbox for every agent
+### An agent can do only what you allow
 
 A coding agent can do anything its environment lets it do, so AgentHive
-makes the environment the boundary. Every agent gets its own Kubernetes
-namespace with a resource quota, a default-deny network policy and Pod
-Security enforcement, and runs unprivileged. Add gVisor or Kata for a
-stronger boundary. One agent going wrong can't touch another.
+puts the security boundary in the environment, not the model. It doesn't
+hand every agent one big image with every tool in it. Each agent starts
+from a minimal base: the agent CLI in its unmodified vendor image, plus a
+small runtime that serves its terminal. The base has no git, no kubectl,
+no compilers, no access to the Kubernetes API and no secrets. You choose
+what to add, separately for each agent:
+
+1. **Tools**: the toolbox adds the binaries the agent can run, such as git,
+   ssh, kubectl, helm and compilers, or you can use your own tools image.
+   It's one switch: turn it off and the agent can only chat and edit files.
+2. **Capabilities**: build and push images, admin rights in a separate
+   sandbox namespace to deploy into, a browser the agent can drive, custom
+   skills. Each one is opt-in, scoped to that agent, and shown on its page.
+   AgentHive rejects combinations that don't make sense.
+3. **Credentials and repositories**: attach only the SSH keys, tokens and
+   registry logins an agent needs. Credential values are write-only and
+   never shown again.
+
+![New agent dialog, capabilities step](docs/images/new-instance-capabilities.png)
+
+### Kubernetes guardrails, on by default
+
+Every agent gets the guardrails Kubernetes offers, without any setup:
+
+- **Its own namespace**, plus a separate namespace for each capability
+  that runs its own workloads. One agent can't touch another.
+- **Pod Security Admission at `restricted`**: non-root, no privilege
+  escalation, all Linux capabilities dropped, seccomp `RuntimeDefault`.
+- **No Kubernetes API access**: no service account token, unless a
+  capability needs cluster access, and then only to its own sandbox
+  namespace.
+- **A default-deny NetworkPolicy** for inbound traffic, with an optional
+  mode that also isolates different users' agents from each other.
+- **A ResourceQuota and LimitRange**, so one agent can't use up the
+  cluster.
+- **Optional gVisor or Kata** through a RuntimeClass, when you want a
+  stronger boundary than containers.
+
+Outbound traffic stays open so agents can reach their LLM and git hosts.
+Add an egress policy that fits your cluster, and use a CNI that enforces
+NetworkPolicies. The [security notes](docs/security.md) cover these points
+and the rest of the threat model.
 
 ### Everything in the browser
 
@@ -40,23 +79,10 @@ can queue tasks too, alongside your interactive session.
 
 ![Task output](docs/images/tasks-06a-finished-output.png)
 
-### You decide what each agent can do
-
-Agents start from a minimal base and get only what you switch on:
-
-- **Toolbox**: git, kubectl, helm, compilers, or your own tools image.
-- **Capabilities**: build and push images, a sandbox namespace to deploy
-  into, Kubernetes awareness, a browser, custom skills.
-- **Credentials**: SSH deploy keys, API tokens and registry logins, stored
-  once and attached where needed. Values are never shown again.
-- **LLM gateways**: point agents at LiteLLM or any OpenAI- or
-  Anthropic-compatible proxy, configured in one place.
-- **Repositories**: cloned into the workspace when the agent starts.
-
-![New agent dialog](docs/images/new-instance.png)
-
 ### Also
 
+- **LLM gateways**: point agents at LiteLLM or any OpenAI- or
+  Anthropic-compatible proxy, configured in one place.
 - **For teams**: local accounts or your SSO proxy, admin and user roles,
   per-user agents, sharing of credentials and repositories, and optional
   network isolation between users.
