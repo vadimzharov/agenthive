@@ -232,6 +232,9 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	if err := validateQuantities(createQuantityFields(req)); err != nil {
 		return nil, err
 	}
+	if err := validateMemoryRequestLimit(req.ResourceRequestsMemory, req.ResourceLimitsMemory); err != nil {
+		return nil, err
+	}
 	if mode == "task" {
 		if req.TaskInstructions == "" {
 			return nil, fmt.Errorf("taskInstructions is required when mode is \"task\"")
@@ -848,6 +851,9 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 	if err := validateQuantities(createQuantityFields(req)); err != nil {
 		return checkCreateWarnings{}, err
 	}
+	if err := validateMemoryRequestLimit(req.ResourceRequestsMemory, req.ResourceLimitsMemory); err != nil {
+		return checkCreateWarnings{}, err
+	}
 	toolsRepository, toolsTag, err := p.agentSettings.GetToolsImage(ctx)
 	if err != nil {
 		return checkCreateWarnings{}, fmt.Errorf("resolving default tools image: %w", err)
@@ -963,6 +969,9 @@ func (p *Provisioner) CheckUpdateAvailable(ctx context.Context, id string, req U
 		return checkCreateWarnings{}, err
 	}
 	if err := validateStorageSizeUpdate(req, existing); err != nil {
+		return checkCreateWarnings{}, err
+	}
+	if err := validateMemoryRequestLimit(firstNonEmpty(req.ResourceRequestsMemory, existing.ResourceRequestsMemory), firstNonEmpty(req.ResourceLimitsMemory, existing.ResourceLimitsMemory)); err != nil {
 		return checkCreateWarnings{}, err
 	}
 	if err := p.validateUpdateGating(ctx, req, existing); err != nil {
@@ -1086,6 +1095,9 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 		return nil, err
 	}
 	if err := validateStorageSizeUpdate(req, existing); err != nil {
+		return nil, err
+	}
+	if err := validateMemoryRequestLimit(firstNonEmpty(req.ResourceRequestsMemory, existing.ResourceRequestsMemory), firstNonEmpty(req.ResourceLimitsMemory, existing.ResourceLimitsMemory)); err != nil {
 		return nil, err
 	}
 

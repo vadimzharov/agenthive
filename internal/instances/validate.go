@@ -120,3 +120,21 @@ func validateQuantities(fields map[string]string, requiredFields ...string) erro
 	}
 	return nil
 }
+
+func validateMemoryRequestLimit(request, limit string) error {
+	if request == "" || limit == "" {
+		return nil
+	}
+	requestQuantity, err := resource.ParseQuantity(request)
+	if err != nil {
+		return nil
+	} // validateQuantities reports the more specific parse error.
+	limitQuantity, err := resource.ParseQuantity(limit)
+	if err != nil {
+		return nil
+	}
+	if requestQuantity.Cmp(limitQuantity) > 0 {
+		return fmt.Errorf("resourceRequestsMemory must be less than or equal to resourceLimitsMemory")
+	}
+	return nil
+}
