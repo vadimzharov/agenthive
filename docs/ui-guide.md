@@ -401,7 +401,7 @@ The Advanced section contains:
 
 - **Runtime class** — which container runtime the pod runs under.
 - **Agent image** — the agent image (repository/tag, auto-filled from the agent's default on the Settings page). The toolbox image isn't here: it's the Toolbox row on the Capabilities step.
-- **Storage** — config/data/workspace size requests and [volume retention](#volume-retention). Defaults come from the fleet setting; administrators edit them in **Settings → Default PVC sizes**. Instance sizes are create-only and read-only while editing because volumes cannot be resized through AgentHive yet.
+- **Storage** — config/data/workspace size requests and [volume retention](#volume-retention). Persistent instances use PVCs for all three; task instances use `emptyDir` for config and data (unless restoring a saved config) and a PVC for workspace. Changing persistent-agent sizes can make the Helm update fail because StatefulSet claim templates are immutable; task workspace and restored-config PVCs are not resized by this edit path.
 - **Exposure** — the agent UI's public hostname (see [Hostnames](#hostnames)) and, for opencode, its server password.
 - **opencode.json** (opencode only) — see [Editing opencode.json](#editing-opencodejson).
 
@@ -1150,7 +1150,7 @@ current user, even when done from another user's instance (admins only).
 Fleet-wide settings:
 
 - **Agent images** and **Agent resources**: defaults per agent type.
-- **Storage**: the StorageClass and default config/data/workspace PVC sizes for new instances.
+- **Storage**: the StorageClass for new instances' volumes.
 - **Domain**: new instances get their default hostnames on it
   (`hive-<id>-ui.<domain>` and so on).
 - **Routing**: whether instance URLs use Gateway API HTTPRoutes (and which

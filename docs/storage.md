@@ -51,18 +51,6 @@ BuildKit, when enabled, uses namespace `hive-<id>-build`; its cache PVC and work
 
 ### Persistent volumes and deletion
 
-New instances use fleet defaults of 10Gi for config, 40Gi for data, and
-40Gi for workspace PVCs. Administrators can change these in Settings;
-explicit create request sizes take precedence. Task mode uses only the
-workspace PVC, plus a config PVC when restoring a saved config. Sizes cannot
-be changed on an existing instance from AgentHive.
-Each instance namespace's `requests.storage` quota is recomputed on create
-and update as at least 100Gi, or the instance's PVC total plus 20Gi headroom.
-
-The instance chart's capability PVCs are rendered into their capability
-release namespaces; the instance chart's own PVC resources are the config,
-data, and workspace claims described below.
-
 PVC names depend on the workload mode and options:
 
 - A persistent StatefulSet uses `volumeClaimTemplates` named `config`, `data`, and normally `workspace`. Kubernetes creates PVCs as `<claim-template>-<statefulset-name>-<ordinal>` (for example, `config-opencode-01-0`), not as `<release>-config` or `<release>-data`.
