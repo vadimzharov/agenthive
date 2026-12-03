@@ -157,7 +157,7 @@ export function AgentTerminalPage({ instance, onUploadFiles, pendingInsert = "",
       </div>
       {dragRef.current.active && (
         <div className="pointer-events-none absolute inset-x-4 top-12 bottom-4 z-10 flex items-center justify-center rounded-lg border-2 border-dashed border-primary bg-background/90 text-sm text-foreground">
-          Drop {dragRef.current.count ? `${dragRef.current.count} file${dragRef.current.count === 1 ? "" : "s"}` : "files"} to upload to the agent's Data volume · up to 10 files, 50 MiB each
+          Drop {dragRef.current.count ? `${dragRef.current.count} file${dragRef.current.count === 1 ? "" : "s"}` : "files"} to upload to the agent's uploads directory · up to 10 files per batch
         </div>
       )}
       <iframe

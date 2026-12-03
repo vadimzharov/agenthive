@@ -357,7 +357,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         )}
         {!isStopped && activeTab === "terminal" && <AgentTerminalPage instance={instance} onUploadFiles={handleUploadFiles} pendingInsert={pendingInsert} onInsertSent={() => setPendingInsert("")} />}
         {!isStopped && activeTab === "shell" && <ShellPage instance={instance} onUploadFiles={handleUploadFiles} pendingInsert={pendingInsert} onInsertSent={() => setPendingInsert("")} />}
-        {!isStopped && activeTab === "files" && <FilesPage instance={instance} onInsert={(value) => { setPendingInsert(value); onTabChange(instance.spec.agentType === "opencode" && !instance.url ? "shell" : "terminal"); }} />}
+        {!isStopped && activeTab === "files" && <FilesPage instance={instance} onInsert={(value) => { setPendingInsert(value); const hasTTY = ["claude", "codex"].includes(instance.spec.agentType) || instance.spec.capabilities?.terminal != null; onTabChange(hasTTY ? "terminal" : "shell"); }} />}
         {!isStopped && activeTab === "browser" && <AgentBrowserPage instance={instance} />}
         {activeTab === "tasks" && instance.spec.mode !== "task" && (
           <TasksTab
