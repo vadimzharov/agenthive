@@ -103,8 +103,14 @@ func (p *Provisioner) applyNamespace(ctx context.Context, spec StoredSpec, mustC
 // override these per instance the same way image/storage are overridden.
 func (p *Provisioner) ensureQuota(ctx context.Context, spec StoredSpec) error {
 	namespace := spec.Namespace
-	storage := quantity(p.cfg.QuotaStorageRequests)
 	minimum := resource.MustParse("100Gi")
+	storage := minimum.DeepCopy()
+	if p.cfg.QuotaStorageRequests != "" {
+		configuredFloor := quantity(p.cfg.QuotaStorageRequests)
+		if configuredFloor.Cmp(storage) > 0 {
+			storage = configuredFloor
+		}
+	}
 	if storage.Cmp(minimum) < 0 {
 		storage = minimum
 	}
