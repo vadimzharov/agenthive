@@ -297,9 +297,9 @@ func TestCheckUpdateAvailableValidatesMergedValue(t *testing.T) {
 	p := &Provisioner{k8s: k8s, store: store, agentSettings: settings, cfg: DefaultConfig()}
 	p.hostCache = newHostnameCache(p.buildHostIndex)
 
-	// Valid request — all quantities fine, existing data is valid
+	// An unchanged size remains valid when clients echo full specs.
 	req := UpdateRequest{
-		StorageDataSize: "10Gi",
+		StorageDataSize: "5Gi",
 	}
 	_, err := p.CheckUpdateAvailable(ctx, spec.ID, req)
 	if err != nil {
