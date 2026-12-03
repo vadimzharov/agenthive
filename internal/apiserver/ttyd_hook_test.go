@@ -52,6 +52,11 @@ func TestTTYDHookContainsOpenURLBridge(t *testing.T) {
 	if linkHandlerIdx < 0 {
 		t.Fatal("terminal hook must set term.options.linkHandler for OSC 8 links")
 	}
+	// xterm.js ignores a bare function here: it calls linkHandler.activate.
+	if !strings.HasPrefix(ttydHookScript[linkHandlerIdx:], "term.options.linkHandler = {") ||
+		!strings.Contains(ttydHookScript[linkHandlerIdx:], "activate: function") {
+		t.Fatal("term.options.linkHandler must be an ILinkHandler object with activate(), not a function")
+	}
 	linkHandlerPostIdx := strings.Index(ttydHookScript[linkHandlerIdx:], `type: "ah-open-url"`)
 	if linkHandlerPostIdx < 0 {
 		t.Fatal("linkHandler must post ah-open-url to the parent")
