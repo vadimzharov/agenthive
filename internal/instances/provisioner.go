@@ -26,6 +26,7 @@ import (
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/actor"
+	"github.com/vadimzharov/agenthive/internal/agenthivetls"
 	"github.com/vadimzharov/agenthive/internal/helmutil"
 	"github.com/vadimzharov/agenthive/internal/podadditions"
 	ahversion "github.com/vadimzharov/agenthive/internal/version"
@@ -60,6 +61,7 @@ type Provisioner struct {
 	extensionRenderer *ExtensionRenderer
 	workloadClient    client.Client
 	capabilityCharts  capabilityChartInstaller
+	internalTLS       *agenthivetls.Controller
 	taskExecutor      TaskExec
 	// Cached server version for feature-gate checks (e.g. native
 	// sidecars require >= 1.29). Populated lazily; only successful
@@ -100,6 +102,9 @@ func (p *Provisioner) SetCapabilityClient(c client.Client, namespace string) {
 func (p *Provisioner) SetWorkloadClient(c client.Client) {
 	p.workloadClient = c
 }
+
+// SetInternalTLSController enables CA publication before an agent release is installed.
+func (p *Provisioner) SetInternalTLSController(c *agenthivetls.Controller) { p.internalTLS = c }
 
 // SetSavedConfigStore sets the saved config store on an existing Provisioner.
 func (p *Provisioner) SetSavedConfigStore(s *SavedConfigStore) {
@@ -2223,8 +2228,9 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 	}
 
 	values := map[string]interface{}{
-		"instanceId": spec.ID,
-		"agentType":  string(spec.AgentType),
+		"instanceId":  spec.ID,
+		"agenthiveCA": map[string]interface{}{"enabled": p.internalTLS != nil},
+		"agentType":   string(spec.AgentType),
 		// Always the resolved name, never left to the chart's own
 		// <agentType>-<NN> derivation -- see workload.go. Pre-#38
 		// instances resolve to "opencode" here, which keeps their

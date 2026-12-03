@@ -96,9 +96,9 @@ func TestAgentHiveChartProxyNetworkPolicy(t *testing.T) {
 	if p.NamespaceSelector == nil || p.PodSelector == nil {
 		t.Fatalf("peer split into separate selectors (OR instead of AND): %+v", p)
 	}
-	if len(np.Spec.Ingress[0].Ports) != 1 || np.Spec.Ingress[0].Ports[0].Port.IntValue() != 8080 ||
-		*np.Spec.Ingress[0].Ports[0].Protocol != corev1.ProtocolTCP {
-		t.Fatalf("ports = %+v, want 8080/TCP", np.Spec.Ingress[0].Ports)
+	if len(np.Spec.Ingress[0].Ports) != 2 || np.Spec.Ingress[0].Ports[0].Port.IntValue() != 8080 || np.Spec.Ingress[0].Ports[1].Port.IntValue() != 8443 ||
+		*np.Spec.Ingress[0].Ports[0].Protocol != corev1.ProtocolTCP || *np.Spec.Ingress[0].Ports[1].Protocol != corev1.ProtocolTCP {
+		t.Fatalf("ports = %+v, want 8080/TCP and 8443/TCP", np.Spec.Ingress[0].Ports)
 	}
 	if np.Spec.PodSelector.MatchLabels["app"] != "agenthive" {
 		t.Fatalf("podSelector = %+v", np.Spec.PodSelector)
