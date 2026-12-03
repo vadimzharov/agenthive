@@ -27,6 +27,7 @@ export function UpdateDialog({ open, onOpenChange, instance, onUpdated }) {
   // Fetch skill diffs when dialog opens and instance has outdated skills.
   // Guard inside the effect to avoid fetching for agents with no outdated skills.
   useEffect(() => {
+    setSkillDiffs([]); // never show the previous agent's diff
     if (!open || !outdated?.length) return;
     setSkillsLoading(true);
     api.getSkillsOutdated(instance.spec.id)
