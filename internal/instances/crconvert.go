@@ -17,9 +17,10 @@ import (
 //
 // The legacy single-repo fields (RepoURL/RepoRef) are folded into Repos,
 // the same normalization Create already applies to new requests.
-// The capabilities map and flat fields are both written (dual-write).
+// Capability settings are persisted only in the capabilities map. The flat
+// fields remain readable for records written by older releases.
 func specToCR(spec StoredSpec, namespace string) *v1alpha1.AgentInstance {
-	// Normalize so the map and flat fields agree before writing.
+	// Normalize legacy request fields into the map before writing.
 	normalizeCapabilities(&spec)
 
 	repos := make([]v1alpha1.RepoSpec, 0, len(spec.Repos))
@@ -65,17 +66,6 @@ func specToCR(spec StoredSpec, namespace string) *v1alpha1.AgentInstance {
 			LLMModels:                   spec.LLMModels,
 			LLMSetDefault:               spec.LLMSetDefault,
 			IngressHost:                 spec.IngressHost,
-			CodeServerEnabled:           spec.CodeServerEnabled,
-			CodeServerHost:              spec.CodeServerHost,
-			BrowserEnabled:              spec.BrowserEnabled,
-			BrowserHost:                 spec.BrowserHost,
-			BrowserHeadlessEnabled:      spec.BrowserHeadlessEnabled,
-			OpencodeTerminalEnabled:     spec.OpencodeTerminalEnabled,
-			OpencodeTerminalHost:        spec.OpencodeTerminalHost,
-			BuildkitEnabled:             spec.BuildkitEnabled,
-			RegistryEnabled:             spec.RegistryEnabled,
-			K8sSandboxEnabled:           spec.K8sSandboxEnabled,
-			K8sAwarenessEnabled:         spec.K8sAwarenessEnabled,
 			Capabilities:                capabilities,
 			Repos:                       repos,
 			CloneIntoSubdir:             spec.CloneIntoSubdir,
@@ -90,7 +80,6 @@ func specToCR(spec StoredSpec, namespace string) *v1alpha1.AgentInstance {
 			EnvCredentialIDs:            spec.EnvCredentialIDs,
 			Env:                         envVarsToCR(spec.Env),
 			DockerConfigCredentialNames: spec.DockerConfigCredentialNames,
-			DockerConfigCredentialIDs:   spec.DockerConfigCredentialIDs,
 			CustomSkills:                spec.CustomSkills,
 			TaskInstructions:            spec.TaskInstructions,
 			TaskRun:                     spec.TaskRun,

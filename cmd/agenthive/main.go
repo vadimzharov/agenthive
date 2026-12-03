@@ -251,6 +251,9 @@ func run() error {
 	if err := mgr.Add(workspaceReaperRunnable{provisioner: provisioner}); err != nil {
 		return fmt.Errorf("registering workspace reaper: %w", err)
 	}
+	if err := mgr.Add(capabilityMigrationRunnable{store: store, buildVersion: version.Version}); err != nil {
+		return fmt.Errorf("registering capability migration sweep: %w", err)
+	}
 	srv.SetKnownUsers(apiserver.NewKnownUsers(clientset, storeNamespace))
 
 	// Created before any goroutine launch below so both the HTTP server

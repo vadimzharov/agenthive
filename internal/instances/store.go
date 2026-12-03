@@ -751,6 +751,25 @@ func (s *Store) MigrateCredentialReferences(ctx context.Context, reader Credenti
 		}
 		changed = changed || did
 		if changed {
+			// BuildKit registry credential IDs now live in the capability
+			// payload. Keep a resolved legacy name reference in that payload
+			// before specToCR stops writing the deprecated top-level alias.
+			if spec.BuildkitEnabled && len(spec.DockerConfigCredentialIDs) > 0 {
+				if spec.Capabilities == nil {
+					spec.Capabilities = map[string]json.RawMessage{}
+				}
+				var buildkit map[string]json.RawMessage
+				if raw := spec.Capabilities["buildkit"]; len(raw) > 0 {
+					_ = json.Unmarshal(raw, &buildkit)
+				}
+				if buildkit == nil {
+					buildkit = map[string]json.RawMessage{}
+				}
+				ids, _ := json.Marshal(spec.DockerConfigCredentialIDs)
+				buildkit["registryCredentialIds"] = ids
+				raw, _ := json.Marshal(buildkit)
+				spec.Capabilities["buildkit"] = raw
+			}
 			reqID, err := newRequestID()
 			if err != nil {
 				return err
