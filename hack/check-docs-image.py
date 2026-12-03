@@ -16,7 +16,7 @@ expected = {
     "app/docs/api/guides/scripting-example/index.html",
     "app/docs/api/guides/terminal-browser-shell-logs/index.html",
     "app/docs/api/index.html",
-    "app/docs/admin/storage/index.html",
+    "app/docs/reference/storage/index.html",
     "app/docs/use/external-urls/index.html",
     "app/docs/use/create-edit-agent/index.html",
     "app/docs/search/search_index.js",

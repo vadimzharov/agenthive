@@ -6,7 +6,7 @@ option, and covers what's different when you edit an agent.
 ## Before you start
 
 You need a running AgentHive installation (see
-[Installation](../installation.md)), and usually your repositories and an
+[Install AgentHive](../admin/install.md)), and usually your repositories and an
 SSH deploy key for them:
 [Use AgentHive](index.md#before-you-create-an-agent) lists what to set up
 first.
@@ -175,7 +175,7 @@ may be limited to a list an admin allows; see
 [field gating](../admin/users-and-access.md#field-gating-for-non-admin-users).
 A sandboxed runtime makes escaping to the node much harder, but it isn't
 the whole story: network access and the credentials you attach still
-matter. See the [security notes](../security.md).
+matter. See the [security notes](../concepts/security-model.md).
 
 ### Agent image {#agent-image}
 
@@ -223,7 +223,7 @@ agent's pod is removed.
 Sizes are set at creation. In the edit dialog they're read-only: "Volume
 sizes are set at creation and can't be changed from AgentHive." So is
 the storage class (the kind of disk the cluster provides). See
-[Storage](../admin/storage.md)
+[Storage](../reference/storage.md)
 for the full volume inventory.
 
 ### Volume retention {#volume-retention}
@@ -306,8 +306,8 @@ The Agents table's **Copy … password** buttons fetch them on demand for
 surfaces with a public URL; the dashboard's embedded tabs need no
 password. Passwords are a convenience, not internet-grade authentication:
 put a real authenticating proxy in front of exposed surfaces. See
-[External URLs](external-urls.md#passwords-and-authentication) and the
-[security notes](../security.md).
+[External URLs](external-urls.md#sign-in-to-an-external-url) and the
+[security notes](../concepts/security-model.md).
 
 ### opencode.json (opencode only) {#opencode-json}
 
@@ -382,10 +382,10 @@ with **Edit**.
 |---|---|---|---|---|
 | **Toolbox** | persistent, task | — | Yes | `git`, `ssh`, compilers, `kubectl`, `helm`, `buildctl`, `crane` and more. See [below](#agent-tools-toolbox). |
 | **Terminal** | opencode: persistent; Claude/Codex: built in, persistent only | No | opencode: yes; Claude/Codex: built in | An optional terminal for opencode. See [Terminal behavior](#terminal-behavior). |
-| **Browser** | persistent, task | Yes | Yes | A Chromium browser the agent controls from code; in persistent mode also a desktop on the agent's Browser tab and an optional external URL. Chromium's own sandbox is disabled; see the [security notes](../security.md). |
+| **Browser** | persistent, task | Yes | Yes | A Chromium browser the agent controls from code; in persistent mode also a desktop on the agent's Browser tab and an optional external URL. Chromium's own sandbox is disabled; see the [security notes](../concepts/security-model.md). |
 | **Browser (headless)** | persistent, task | Yes | Yes | A Chromium browser for the agent only, with no desktop. Can't be combined with Browser. |
 | **code-server IDE** | persistent only | No | Yes, but turning it on or off may fail | VS Code in the browser, sharing the workspace, with its own persistent volume. Direct external access needs a host; turning it on or off can hit immutable Kubernetes StatefulSet volume-claim changes. |
-| **Docker build (BuildKit)** | persistent, task | Yes | Yes | buildkitd in a separate `hive-<id>-build` namespace, with a build cache. That namespace has the `privileged` Pod Security level whatever the isolation mode; BuildKit's own isolation (rootless, Kata or privileged) is a fleet setting. Registry logins for pushes are set in its **Configure**. See the [security notes](../security.md). |
+| **Docker build (BuildKit)** | persistent, task | Yes | Yes | buildkitd in a separate `hive-<id>-build` namespace, with a build cache. That namespace has the `privileged` Pod Security level whatever the isolation mode; BuildKit's own isolation (rootless, Kata or privileged) is a fleet setting. Registry logins for pushes are set in its **Configure**. See the [security notes](../concepts/security-model.md). |
 | **Container registry** | persistent, task | Yes | Yes | An in-cluster registry in `hive-<id>-registry`. It's unauthenticated and meant as an internal push/pull target. NetworkPolicy limits rely on the cluster's CNI enforcing them. |
 | **K8s Sandbox** | persistent, task | Yes | Yes | A `hive-<id>-sandbox` namespace the agent has admin access to, subject to role gating and fleet settings. It's kept or deleted with the agent according to its own fleet setting. Not an absolute escape boundary. |
 | **K8s Awareness** | persistent, task | No | Yes | An informational skill only; no sidecar and no Kubernetes API access. |
@@ -467,7 +467,7 @@ build namespace's security context varies accordingly. K8s Sandbox defaults
 to the `restricted` Pod Security level but can be configured as
 `baseline`. See
 [The harness](../concepts/harness.md) and the
-[security notes](../security.md) for the full threat model, including
+[security notes](../concepts/security-model.md) for the full threat model, including
 namespace isolation, known gaps, and the RBAC impact.
 
 ## Step 4: Skills {#step-4-skills}
@@ -635,5 +635,5 @@ dialog runs the same check before it closes.
 - [External URLs](external-urls.md): hostnames, domain settings and passwords
 - [The harness](../concepts/harness.md): what an agent's environment is
   made of, and its security boundaries
-- [Storage](../admin/storage.md): volume inventory, retention and lifecycle
+- [Storage](../reference/storage.md): volume inventory, retention and lifecycle
 - [API reference](../api/index.md): the REST API behind every option

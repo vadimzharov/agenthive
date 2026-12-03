@@ -16,7 +16,7 @@ COPY docs/requirements.lock ./requirements.lock
 # Only published pages: top-level pages are listed one by one and the
 # section folders (use/, admin/, concepts/, api/) are copied whole, so
 # repo-only pages (architecture.md, design/, ...) stay out of the image.
-COPY docs/index.md docs/installation.md docs/security.md ./docs/
+COPY docs/index.md ./docs/
 COPY docs/use/ ./docs/use/
 COPY docs/admin/ ./docs/admin/
 COPY docs/concepts/ ./docs/concepts/

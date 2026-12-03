@@ -1,7 +1,7 @@
 # Design: multi-user support (admin and user roles)
 
 > **Historical design record.** Current behavior is documented in
-> [`docs/security.md`](../security.md) and
+> [`docs/reference/security.md`](../reference/security.md) and
 > [`docs/architecture.md`](../architecture.md). Some statements in this
 > file reflect the original design and may no longer match the
 > implementation.

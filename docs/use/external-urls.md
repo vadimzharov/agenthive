@@ -1,136 +1,101 @@
 # External URLs
 
-An external URL makes an agent surface reachable from outside the cluster.
-By default, new agents get **no** public hostname. You must explicitly
-request one, or change the fleet-wide default-exposure setting.
+You don't need an external URL to use an agent: its terminal, shell and
+browser all work inside AgentHive, on the
+[agent's page](agent-page.md). An external URL gives one part of an agent
+its own web address, for example `https://hive-k7x2m9pq4rtz-tty.example.com`,
+so you can open it in a browser tab of its own or reach it from somewhere
+the AgentHive UI isn't.
 
-## What an external URL enables
+New agents get **no** external URLs unless you ask for one.
 
-When a surface has a public hostname, AgentHive creates a Service and an
-Ingress (or HTTPRoute) that routes traffic to the agent pod. The URL is
-reachable from any network that can reach the cluster's ingress controller.
+## What can have one
 
-A hostname on a surface does **not** mean the agent's embedded UI is
-available there. For example, an opencode terminal URL (`-tty` suffix) is
-a separate TTY endpoint, not the opencode web UI. The embedded tabs
-(TTY, Browser) on the agent page are only available when the
-corresponding capability is enabled and the instance workload is running.
-A hostname alone does not make an embedded surface available.
+Each part of an agent that has a web interface (AgentHive calls these
+*surfaces*) can get its own address:
 
-## Embedded vs. external capability surfaces
-
-Some capabilities provide an embedded tab on the agent page, an external
-URL, or both — availability depends on the specific capability and its
-configuration:
-
-- **Embedded** — the tab on the agent page (e.g. Browser, TTY). Only
-  available when that capability is enabled and the instance is in a
-  running state. No external URL needed.
-- **External** — a public hostname routed through the cluster ingress.
-  Requires the capability to be enabled **and** the surface's external
-  toggle switched on. Only then do the Host and Password fields appear.
-
-For example, the Browser capability can be used inside the agent page
-without any external URL. Enabling the external surface gives a separate
-URL for direct browser access. Some capabilities (such as code-server)
-only provide an external URL and have no embedded tab.
-
-## Choosing a hostname
-
-When creating or editing an instance, each surface with an external toggle
-offers three options:
-
-1. **Custom hostname** — type any valid hostname in the Host field. Used as-is.
-2. **Generate default hostname** — tick the checkbox. The server generates
-   `hive-<id>-<suffix>.<domain>` where the ID is assigned at creation
-   time and the domain comes from Settings → Domain.
-3. **No hostname** — leave the field empty without ticking Generate. The
-   surface is accessible only through the embedded tab (if available).
-
-The available surfaces and their suffixes:
-
-| Surface | Suffix | Requirement |
+| Surface | Default address | When it's available |
 |---|---|---|
-| Main agent UI (opencode WEB UI, Claude terminal, Codex terminal) | `-ui` for opencode, `-tty` for Claude/Codex | Persistent mode |
-| opencode extra terminal | `-tty` | Terminal capability enabled |
-| Browser Web UI | `-browser` | Browser capability enabled |
-| code-server IDE | `-code` | code-server capability enabled |
+| opencode's web UI | `hive-<id>-ui.<domain>` | opencode, persistent agents |
+| The terminal (Claude Code's and Codex's main UI, opencode's extra terminal) | `hive-<id>-tty.<domain>` | Claude Code and Codex: persistent agents; opencode: with the Terminal capability |
+| The browser's desktop | `hive-<id>-browser.<domain>` | Browser capability |
+| The code-server IDE | `hive-<id>-code.<domain>` | code-server capability |
 
-In edit mode, the Generate checkbox is not shown. To remove an external
-URL, clear the Host field and save. To change it, type a new hostname.
+A few things only work through an external URL: opencode's web UI and the
+code-server IDE have no tab inside AgentHive. The terminal and the browser
+work both ways.
 
-## Configuring the default domain
+Task agents never get external URLs.
 
-**Settings → Domain** sets the fleet-wide domain used for generated
-hostnames. The pattern is `hive-<id>-<suffix>.<domain>`.
+## Give a surface an address
 
-Leaving the domain blank means no default hostname can be generated;
-hostnames can only be typed by hand.
+In the create or edit dialog:
 
-### Default-exposure switch
+- **opencode's web UI**: under **Advanced → Exposure** on the Agent step.
+- **Everything else**: on the Capabilities step, open the capability's
+  **Configure** and tick its surface (for example **Web UI** on the
+  Browser). For Claude Code and Codex, the terminal is the Terminal row's
+  **Configure**.
 
-The **Give new agents a public hostname by default** checkbox in Settings
-→ Domain controls whether an untouched hostname field on create gets a
-generated hostname:
+Then choose one of:
 
-- **Off** (default): new agents get no public hostname unless the create
-  dialog explicitly asks for one. This is the secure default.
-- **On** (legacy): new agents automatically get a generated hostname for
-  every enabled surface, matching the pre-v0.6 behavior.
+1. **Type a hostname** of your own. It's used as-is.
+2. **Tick Generate default hostname** to get `hive-<id>-<suffix>.<domain>`.
+   The domain is the one an admin set in **Settings → Domain**; without
+   one, this option isn't there. The `<id>` is assigned when the agent is
+   created.
+3. **Leave it empty** for no address.
 
-Changing the setting alone does not rewrite current hosts. When the
-setting is **On**, a later update that newly enables an applicable
-capability on an existing instance may generate a default hostname for
-that surface — a default domain must be configured for the hostname to
-be generated. Only enabled and applicable surfaces are eligible; not
-every surface gets one.
+To change an address later, **Edit** the agent and type a new one; to
+remove it, clear the field and save. (The Generate checkbox only appears
+when creating.)
 
-## Existing instances
+## Sign in to an external URL
 
-Updating the fleet domain or the default-exposure switch does not change
-existing instances. Hostnames are persisted per instance. To add or remove
-an external URL on an existing agent, use **Edit** and modify the Host
-field for the relevant surface.
+Each address asks for a password; the Agents table's **Copy … password**
+buttons fetch it, and show the username to use. See
+[Row actions](agents.md#row-actions).
 
-## No-domain and task-mode limitations
+These passwords are a convenience, not real protection for something on
+the internet. If an address can be reached from outside your network, put
+an authenticating proxy (such as oauth2-proxy) in front of it. Inside the
+cluster, whether other users' agents can reach an agent depends on
+[network isolation](../admin/network.md).
 
-- **No domain configured**: the Generate default hostname option is not
-  available. You can still type a custom hostname manually.
-- **Task mode**: task instances never get generated hostnames, and the UI
-  does not offer external URL controls for tasks. Task mode has no
-  persistent agent UI route; when enabled, the browser runs as a CDP
-  sidecar for the task.
+## Settings for admins
 
-## Passwords and authentication
+**Settings → Domain** sets the domain for generated addresses
+(`hive-<id>-<suffix>.<domain>`). Leave it empty and users can only type
+addresses by hand.
 
-Surface authentication varies: some surfaces use HTTP basic auth, others
-use a password-based login form (for example, code-server). Multiple
-surfaces can share the same password. These per-surface credentials are
-not sufficient for internet exposure. For exact configuration, credential
-details, and risk assessment, see [security.md](../security.md).
+**Give new agents a public hostname by default**, in the same place,
+decides what an untouched field gets when someone creates an agent:
 
-Basic auth is a convenience, not a replacement for an authenticating proxy.
-For production deployments, place a real proxy (e.g. oauth2-proxy) in front
-of the ingress. A reachable ingress is only as restricted as your
-network policy allows; see `security.md` for `networkPolicy.exposedPorts`.
+- **Off** (the default): no address unless the user asks for one.
+- **On**: a generated address for every surface the agent has, as before
+  v0.6.
 
-## Hostname conflicts
+Changing either setting doesn't change existing agents: each agent keeps
+the addresses it has. With the switch on, though, an edit that turns on a
+new capability on an existing agent can give that capability's surface a
+generated address.
 
-When an explicitly-set hostname collides with an existing Ingress or
-HTTPRoute on the cluster, or with another surface in the same instance,
-the create or edit dialog shows an amber warning. The operation is not
-blocked — you can proceed with "Save anyway" or "Create anyway" — but
-traffic may route to the wrong instance.
+Whether addresses use Ingress or Gateway API HTTPRoutes is set in
+**Settings → Routing**.
 
-After deployment, if the instance's workload is Running and a hostname
-conflict exists, the instance shows **Degraded** with the conflict
-details on the Status tab. The conflict is re-evaluated periodically
-(every 2 minutes for running instances, faster when a conflict is active).
-If the workload is already Degraded for another reason (e.g. a container
-crash), that reason takes precedence. Only conflicts on exposed hostname
-fields (non-empty hosts where the capability is enabled) are checked.
+## When two agents want the same address
 
-## API reference
+If an address you type is already used by another Ingress or HTTPRoute on
+the cluster (including another agent's), or by another surface of the same
+agent, the dialog shows an amber warning. You can still go ahead ("Save
+anyway", "Create anyway"), but traffic for that address may reach the wrong
+agent.
 
-For the tri-state host semantics, `defaultHosts` field, and update pointer
-semantics, see the [REST API reference](../api/index.md).
+Once the agent is running, a conflict shows it as **Degraded**, with the
+details on its [Status tab](agent-page.md#status). AgentHive checks again
+every 2 minutes (sooner while a conflict is active). If the agent is
+Degraded for another reason, such as a crashing container, that reason is
+shown instead.
+
+The API equivalents (the tri-state host fields and `defaultHosts`) are in
+the [API reference](../api/index.md).

@@ -60,14 +60,16 @@ than a container, an agent can run under **gVisor** or **Kata
 Containers** when your cluster has a RuntimeClass for them: its pod then
 runs on a sandboxed kernel or in a lightweight VM. The Docker build
 capability can run its BuildKit daemon in a Kata VM too. See
-[The harness](concepts/harness.md) for the full picture.
+the [security model](concepts/security-model.md) for the full picture,
+including what an agent can still do.
 
 ## Where to go next
 
 - **New to AgentHive?** Read [Use AgentHive](use/index.md): what to set up
   before your first agent, and where everything is in the UI.
-- **Installing it?** Start with [Installation](installation.md), and read
-  the [security notes](security.md) before exposing it to anyone else.
+- **Installing it?** Start with [Install AgentHive](admin/install.md), and
+  read the [security model](concepts/security-model.md) before exposing it
+  to anyone else.
 - **Curious how it works?** [The harness](concepts/harness.md) and
   [Agent lifecycle](concepts/agent-lifecycle.md) explain the model.
 - **Scripting it?** The [API section](api/index.md) has guides and an

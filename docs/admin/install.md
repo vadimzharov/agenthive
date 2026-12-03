@@ -1,0 +1,200 @@
+# Install AgentHive
+
+AgentHive installs with one Helm chart. The chart deploys the AgentHive
+server (the web UI and the REST API) as a Kubernetes Deployment, with a
+Service, a persistent volume for saved configs, the cluster-wide
+permissions it needs, and optionally an Ingress or a Gateway API
+HTTPRoute so people can reach it. Agents themselves aren't part of the
+chart: AgentHive creates each one, in its own namespace, when someone
+creates an agent.
+
+**Prefer a guided install?** Point your AI coding agent (Claude Code,
+Codex, opencode, ...) at
+[`agentic-install.md`](https://github.com/vadimzharov/agenthive/blob/main/agentic-install.md).
+It inspects your cluster, asks a few questions, writes a `values.yaml` and
+installs the chart.
+
+## Before you start
+
+- **A Kubernetes cluster** where you may create ClusterRoles,
+  CustomResourceDefinitions and namespaces, and **Helm 3**. Release images
+  are `linux/amd64` only.
+- **A default StorageClass**, or set `savedConfigs.storageClassName`.
+- **A NetworkPolicy-enforcing CNI** (Calico, Cilium, ...) if you want the
+  network isolation between agents to actually apply. See
+  [Network isolation](network.md).
+- **A sign-in choice.** The `auth.mode` chart value is required and has no
+  default; the chart refuses to install without it:
+  - `none`: no login, everyone is an admin. Only for a cluster you alone
+    can reach, for example through `kubectl port-forward` or a VPN.
+  - `local`: built-in accounts with a login page.
+  - `proxy`: an authenticating proxy (oauth2-proxy, Pomerium, Cloudflare
+    Access, ...) in front of AgentHive.
+
+  [Sign-in setup](sign-in.md) explains each one. Read the
+  [security model](../concepts/security-model.md) before you let anyone
+  else use AgentHive.
+
+## Install
+
+Release images are public on GHCR (`ghcr.io/vadimzharov/agenthive`,
+`ghcr.io/vadimzharov/agenthive-agent-runtime`,
+`ghcr.io/vadimzharov/agenthive-agent-tools`) and are the chart's defaults,
+so you don't need to build anything. Every chart option is documented in
+the comments of
+[`charts/agenthive/values.yaml`](https://github.com/vadimzharov/agenthive/blob/main/charts/agenthive/values.yaml).
+
+With a classic Ingress:
+
+```sh
+helm install agenthive oci://ghcr.io/vadimzharov/charts/agenthive \
+   --version <x.y.z> -n agenthive --create-namespace \
+   --set auth.mode=local \
+   --set ingress.enabled=true --set ingress.host=<your-host> \
+   --set ingress.className=<ingress-class>
+```
+
+Or with a Gateway API `HTTPRoute`:
+
+```sh
+helm install agenthive oci://ghcr.io/vadimzharov/charts/agenthive \
+   --version <x.y.z> -n agenthive --create-namespace \
+   --set auth.mode=local \
+   --set httpRoute.enabled=true --set httpRoute.host=<your-host> \
+   --set httpRoute.parentRefs[0].name=<your-gateway> \
+   --set httpRoute.parentRefs[0].namespace=<gateway-namespace> \
+   --set httpRoute.parentRefs[0].sectionName=<https-listener-name>
+```
+
+`auth.mode=local` needs HTTPS (or a port-forward to `localhost`): its
+session cookie is only sent over HTTPS. Both `ingress` and `httpRoute`
+accept `labels` and `annotations`.
+
+`instanceDefaults.gatewayParentRefs` sets the Gateway that agents' own
+HTTPRoutes attach to, for their [external URLs](../use/external-urls.md).
+Leave it empty and agents use Ingress. **Settings → Routing** in the UI
+overrides it.
+
+**File uploads.** Users can upload files up to 50 MiB to agents
+(`uploads.maxFileSize`). If AgentHive is behind an ingress controller, set
+its request-body limit at least as high. For ingress-nginx, add
+`nginx.ingress.kubernetes.io/proxy-body-size: "50m"` to the AgentHive
+Ingress annotations. An HTTPRoute's body limit depends on its Gateway.
+
+### Without an Ingress or HTTPRoute
+
+Leave both disabled and reach the UI with a port-forward:
+
+```sh
+kubectl -n agenthive port-forward svc/agenthive 8080:80
+# then open http://localhost:8080
+```
+
+### Your own images
+
+To run your own build, or to pull from your own registry, push all three
+images there and override `image.repository`/`image.tag`,
+`instanceDefaults.runtimeImage.repository`/`.tag` and
+`instanceDefaults.toolsImage.repository`/`.tag`:
+
+```sh
+docker buildx build --platform linux/amd64 --build-arg VERSION=<tag> -t <registry>/agenthive:<tag> --push .
+docker buildx build --platform linux/amd64 -t <registry>/agent-runtime:<tag> --push agents/agent-runtime
+docker buildx build --platform linux/amd64 -t <registry>/agent-tools:<tag> --push agents/agent-tools
+```
+
+Every agent pod needs the **agent runtime** (tini, tmux, ttyd, the Claude
+Code and Codex CLIs): without a runtime image, creating an agent fails.
+The **toolbox** (agent-tools) is optional per agent, and can be an image
+you build yourself; it only needs the same layout, `/opt/agent-tools/bin`
+and `/opt/agent-tools-root`.
+
+## Check the install
+
+```sh
+kubectl -n agenthive rollout status deploy/agenthive
+kubectl -n agenthive port-forward svc/agenthive 18080:80 &
+curl -fsS http://127.0.0.1:18080/healthz          # ok
+curl -fsS http://127.0.0.1:18080/api/version      # {"version":"vX.Y.Z",...}
+kubectl get crd agentinstances.agenthive.io       # installed by the chart
+kubectl -n agenthive get agentinstances           # the agents, with their phase ("No resources" on a fresh install)
+```
+
+With `auth.mode=local`, sign in as the initial admin; see
+[Sign-in setup](sign-in.md#local-accounts).
+
+## After installing
+
+1. **Harness** page, Toolbox tab: the default toolbox image is seeded from
+   the chart's `instanceDefaults.toolsImage`, and the **Agent runtime**
+   card shows the runtime image from `instanceDefaults.runtimeImage`. See
+   [The Harness page](harness-page.md).
+2. **Settings**: routing for agents' URLs (HTTPRoute or Ingress), the
+   default domain, the StorageClass, and LLM gateway endpoints if you use
+   one. See [Settings](settings.md).
+3. **Network isolation**: with several users, keep their agents apart; see
+   [Network isolation](network.md).
+4. Create a first agent; [Use AgentHive](../use/index.md) walks through
+   what to set up before it.
+
+AgentHive seeds its built-in capability definitions (Kubernetes awareness,
+code-server, the Kubernetes sandbox, the registry) at startup. If one is
+deleted, it's re-created on the next restart. To stop offering a built-in
+capability, use [field gating](users-and-access.md#field-gating-for-non-admin-users)
+rather than deleting it.
+
+## Namespaces AgentHive creates
+
+Each agent runs in its own namespace, `hive-<id>`. Some capabilities add
+more:
+
+| Namespace | When |
+|---|---|
+| `hive-<id>-build` | Docker build: the BuildKit daemon and its cache |
+| `hive-<id>-sandbox` | Kubernetes sandbox: workloads the agent deploys |
+| `hive-<id>-registry` | Container registry |
+
+**Admission policies.** If your cluster uses Kyverno, Gatekeeper or
+namespace allowlists, make sure AgentHive can create these namespaces. The
+`hive-<id>-build` namespace needs the `privileged` Pod Security level for
+the BuildKit daemon; see
+[Docker build isolation](harness-page.md#buildkit-isolation) for the
+isolation modes, and the [security reference](../reference/security.md#namespaces-and-pod-security-admission)
+for every namespace's level.
+
+**AgentHive's own namespace.** The chart doesn't set Pod Security labels
+on it. AgentHive runs non-root with a read-only root filesystem, so label
+it `restricted`:
+
+```sh
+kubectl label ns agenthive \
+  pod-security.kubernetes.io/enforce=restricted \
+  pod-security.kubernetes.io/audit=restricted \
+  pod-security.kubernetes.io/warn=restricted \
+  --overwrite
+```
+
+## The built-in documentation site
+
+AgentHive serves this documentation, matching the running version, at
+`/docs/`, and the REST API reference at `/docs/api/`. The release image
+includes the generated site under `/app/docs`; `/docs` redirects to
+`/docs/`.
+
+The documentation is public at AgentHive's own layer in every auth mode:
+in `local` mode, no login is needed to read it. In `proxy` mode, your proxy
+may still require a login before requests reach AgentHive. If the docs must
+be private, restrict them at the network or proxy.
+
+When running from source, AgentHive reads the site from `DOCS_DIR` (default
+`docs-site`); the container image sets it to `/app/docs`. Custom images
+must include a generated site there; if a file is missing, AgentHive
+returns 404 rather than falling back to the admin UI.
+
+## Next
+
+- [Sign-in setup](sign-in.md): local accounts, an authenticating proxy, or
+  switching between them.
+- [Network isolation](network.md): keeping agents apart, and what they can
+  reach.
+- [Upgrade, back up and uninstall](upgrade.md).

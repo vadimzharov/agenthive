@@ -2,7 +2,7 @@
 
 Instructions for Claude Code (and other coding agents) working in this repo.
 See `docs/` for the full documentation (`docs/architecture.md` for the
-design, `api/openapi/openapi.yaml` for the REST API, `docs/installation.md` for
+design, `api/openapi/openapi.yaml` for the REST API, `docs/admin/install.md` for
 deployment) -- this file is the short version: how to build, verify, and ship a
 change here without breaking the live deployment. Releasing is covered
 separately in `RELEASING.md`.
@@ -242,11 +242,13 @@ Don't commit straight to `main` for issue work. Per issue:
      `users-and-access.md`),
      screenshots in `docs/images/`;
    - a capability, the harness, storage or external URLs:
-     `docs/use/create-edit-agent.md`, `docs/concepts/harness.md`, `docs/admin/storage.md`,
+     `docs/use/create-edit-agent.md`, `docs/concepts/harness.md`, `docs/reference/storage.md`,
      `docs/use/external-urls.md`, `docs/concepts/agent-lifecycle.md`;
-   - a chart value or install/upgrade step: `docs/installation.md`,
-     `agentic-install.md`, `agentic-upgrade.md`;
-   - a security-relevant behavior: `docs/security.md`;
+   - a chart value or install/upgrade step: `docs/admin/install.md`,
+     `docs/admin/sign-in.md`, `docs/admin/network.md`,
+     `docs/admin/upgrade.md`, `agentic-install.md`, `agentic-upgrade.md`;
+   - a security-relevant behavior: `docs/reference/security.md`, and
+     `docs/concepts/security-model.md` if it changes the overview;
    - a design decision: `docs/architecture.md`;
    - a feature worth listing: `README.md`.
 

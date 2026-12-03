@@ -12,7 +12,7 @@
 // boundary AgentHive already operates in, same RBAC it already holds),
 // not a new kind of exposure -- but it does mean AgentHive's own
 // namespace is now a higher-value target than it was before this package
-// existed. See this repo's docs/security.md.
+// existed. See this repo's docs/reference/security.md.
 package credentials
 
 import "time"

@@ -3,8 +3,8 @@
 In `auth.mode=local` and `auth.mode=proxy`, AgentHive has users, with an
 **admin** or **user** role. This page covers what each role sees, who owns
 what, what admins can stop users from setting, and API keys.
-[Installation](../installation.md#local-accounts-authmodelocal) covers
-setting up an auth mode, and the [security notes](../security.md) cover the
+[Sign-in setup](sign-in.md) covers
+setting up an auth mode, and the [security reference](../reference/security.md) covers the
 full access model.
 
 ## Roles {#multi-user}
@@ -20,7 +20,7 @@ the multi-user features appear.
 With `auth.mode=local`, the first thing you see is the login page. Enter your
 username and password. On first start, AgentHive creates an initial admin
 account; read its credentials from the `agenthive-initial-admin` Secret
-(see [Local accounts](../installation.md#local-accounts-authmodelocal)).
+(see [Local accounts](sign-in.md#local-accounts)).
 
 After logging in, the sidebar shows your username and a **Logout** button.
 
@@ -50,7 +50,7 @@ to view this resource." -- and the server stays the authority either way.
 
 Non-admin users can create agents, manage their own credentials, repositories
 and saved configs, but cannot change fleet-wide settings, manage the Harness
-catalog, or access another user's resources. See the [security notes](../security.md)
+catalog, or access another user's resources. See the [security reference](../reference/security.md#access-control)
 for the full access model.
 
 ## Owners and visibility {#owners-and-visibility}
@@ -153,5 +153,5 @@ list with that status.
 hour, so it is approximate and cannot serve as an exact audit trail. For
 precise audit logging, use the AgentHive audit log.
 
-See the [API-key threat model](../security.md#api-key-threat-model) for the full
+See the [API-key threat model](../reference/security.md#api-key-threat-model) for the full
 threat model.

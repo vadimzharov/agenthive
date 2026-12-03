@@ -2,16 +2,20 @@
 
 The published site (`mkdocs.yml`) is organized by what the reader is doing,
 and the folders follow its navigation: `use/` (working with agents),
-`admin/` (running AgentHive), `concepts/` (how it works) and `api/` (the
-REST API and its guides). Pages still at the top level are being split
-into those folders. If you move or rename a published page, add its old URL
-to `REDIRECTS` in `mkdocs_hooks.py` so existing links keep working, and
+`admin/` (running AgentHive), `concepts/` (how it works), `reference/`
+(detailed reference) and `api/` (the REST API and its guides). If you move
+or rename a published page, add its old URL to `REDIRECTS` in
+`mkdocs_hooks.py` (or `SPLIT_REDIRECTS`, with each old section, when you
+split a page) so existing links keep working, and
 update any app deep links in `web/src/lib/docsLinks.js` and
 `internal/instances/catalog.go`.
 
 | Page | What's in it |
 |---|---|
-| [Installation](installation.md) | Install, upgrade and uninstall with Helm; Ingress vs. HTTPRoute; the default NetworkPolicy. |
+| [Install AgentHive](admin/install.md) | Install with Helm; Ingress vs. HTTPRoute; namespaces AgentHive creates; the built-in docs site. |
+| [Sign-in setup](admin/sign-in.md) | `auth.mode`: local accounts, an authenticating proxy, switching modes. |
+| [Network isolation](admin/network.md) | NetworkPolicies between agents, restricting access to AgentHive, open egress. |
+| [Upgrade, back up and uninstall](admin/upgrade.md) | Upgrading with Helm, rolling back, backups, uninstalling. |
 | [Use AgentHive](use/index.md) | What to set up before the first agent, and a map of the UI. |
 | [Agents and the Hive view](use/agents.md) | The Agents table, phases, stop/start, restarts and updates, the Hive view. |
 | [Work with an agent](use/agent-page.md) | An agent's page: TTY, Bash, uploads, Browser, Status. |
@@ -22,12 +26,13 @@ update any app deep links in `web/src/lib/docsLinks.js` and
 | [Settings](admin/settings.md) | The fleet-wide Settings page. |
 | [Create and edit an agent](use/create-edit-agent.md) | Step-by-step guide to creating and editing agents, modes, capabilities, credentials and storage. |
 | [API reference](api/index.md) | Interactive route reference; API client guides are under `api/guides/`. |
-| [Security notes](security.md) | What to know before exposing AgentHive: auth modes, per-component privileges, RBAC, network policies, API keys. |
+| [Security model](concepts/security-model.md) | What keeps an agent contained and what it can still do, in plain language. |
+| [Security reference](reference/security.md) | Auth internals, access control, privileges, RBAC and compromise impact, network policies, API keys, audit log. |
 | [Architecture](architecture.md) | How it works inside, design decisions, and how each feature was verified. |
 | [The harness](concepts/harness.md) | How each agent's isolated environment is built, and what every agent gets by default. |
 | [Agent lifecycle](concepts/agent-lifecycle.md) | How changes, updates and restarts reach a running agent. |
 | [External URLs](use/external-urls.md) | Reaching an agent's terminal, web UI or browser from outside the dashboard. |
-| [Storage](admin/storage.md) | Where AgentHive stores records, credentials, task data and persistent volumes; retention and backup boundaries. |
+| [Storage](reference/storage.md) | Where AgentHive stores records, credentials, task data and persistent volumes; retention and backup boundaries. |
 | [Development](development.md) | Running from source, repo layout, frontend stack. |
 | [Known gaps](roadmap.md) | Accepted limitations and the natural next steps. |
 | [Design: CRDs and a reconcile loop](design/operator.md) | Proposal (#135): move instance state to CRDs with a controller, keep Helm and no external DB. |

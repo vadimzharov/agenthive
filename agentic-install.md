@@ -10,7 +10,7 @@ repository. It deploys AgentHive's control plane, a single Deployment that
 serves the admin UI and REST API, plus a Service, a PVC, RBAC and,
 optionally, an Ingress or a Gateway API HTTPRoute. AgentHive then creates
 coding-agent instances in their own namespaces when the user asks it to.
-See `docs/architecture.md` for the architecture and `docs/installation.md`
+See `docs/architecture.md` for the architecture and `docs/admin/install.md`
 for the same install described for humans.
 
 ## Ground rules
@@ -217,10 +217,10 @@ without it. Accepted values: `none` (no login, everyone is admin),
 shared-secret from an authenticating proxy). If the user chose `local`,
 add `auth.local.adminUsers` and remind them to read the initial
 password from `agenthive-initial-admin` after the install. If `proxy`,
-add the proxy config (see [docs/installation.md](docs/installation.md)
+add the proxy config (see [docs/admin/sign-in.md](docs/admin/sign-in.md)
 for examples). If `none`, remind the user to keep AgentHive behind
 port-forward, a VPN or an authenticating proxy
-([docs/security.md](docs/security.md)).
+([docs/concepts/security-model.md](docs/concepts/security-model.md)).
 
 Example with every option filled in; drop what the user didn't choose:
 
@@ -392,4 +392,4 @@ Tell the user:
   release. Both CRDs (`agentinstances.agenthive.io` and
   `agentcapabilities.agenthive.io`) are kept on uninstall; delete them
   with `kubectl delete crd` once no records are left (see
-  `docs/installation.md`, "Uninstalling").
+  `docs/admin/upgrade.md`, "Uninstall").
