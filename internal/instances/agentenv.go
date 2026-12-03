@@ -44,6 +44,10 @@ func cachedInstanceChart() (*chart.Chart, error) {
 // AgentEnvNames returns environment names set by the rendered AgentHive
 // workload, including names contributed by capability post-rendering.
 func (p *Provisioner) AgentEnvNames(ctx context.Context, spec StoredSpec) (map[string]struct{}, error) {
+	// Render the AgentHive-managed environment without the user's custom
+	// values. Those values are validated against the rendered names below;
+	// including them here would make every custom name collide with itself.
+	spec.Env = nil
 	chart, err := cachedInstanceChart()
 	if err != nil {
 		return nil, fmt.Errorf("loading embedded instance chart: %w", err)
