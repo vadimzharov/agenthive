@@ -7182,6 +7182,11 @@ components:
           description: >
             Only present for kind `env` — the env var names this
             bundle sets. Values are never returned.
+        reservedKeys:
+          type: array
+          items:
+            type: string
+          description: Only present for env credentials; keys AgentHive manages for every agent type.
         registryServer:
           type: string
           description: >

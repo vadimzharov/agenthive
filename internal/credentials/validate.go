@@ -13,7 +13,7 @@ import (
 var envKeyPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 var reservedEnvNames = map[string]struct{}{
-	"HOME": {}, "PATH": {}, "TZ": {}, "XDG_CONFIG_HOME": {}, "XDG_DATA_HOME": {}, "XDG_STATE_HOME": {}, "CLAUDE_CONFIG_DIR": {}, "CODEX_HOME": {}, "GIT_CONFIG_GLOBAL": {}, "DOCKER_CONFIG": {}, "BUILDKIT_HOST": {}, "BROWSER_CDP_URL": {}, "AGENT_WORKDIR": {}, "AGENT_TASK_INSTRUCTIONS": {}, "OPENCODE_ENABLE_TERMINAL": {}, "AGENTHIVE_UPLOADS_DIR": {}, "GOPATH": {}, "GOMODCACHE": {}, "GOCACHE": {}, "NPM_CONFIG_CACHE": {}, "OPENCODE_SERVER_PASSWORD": {}, "TTYD_CREDENTIAL": {}, "ANTHROPIC_BASE_URL": {}, "ANTHROPIC_MODEL": {}, "AGENTHIVE_BUILDKIT_ENABLED": {}, "AGENTHIVE_TASK_READINESS_TIMEOUT_SECONDS": {},
+	"HOME": {}, "PATH": {}, "TZ": {}, "XDG_CONFIG_HOME": {}, "XDG_DATA_HOME": {}, "XDG_STATE_HOME": {}, "CLAUDE_CONFIG_DIR": {}, "CODEX_HOME": {}, "GIT_CONFIG_GLOBAL": {}, "DOCKER_CONFIG": {}, "AGENT_WORKDIR": {}, "AGENT_TASK_INSTRUCTIONS": {},
 }
 
 func ReservedEnvNames() map[string]struct{} {

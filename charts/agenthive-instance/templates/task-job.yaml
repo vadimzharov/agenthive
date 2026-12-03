@@ -84,6 +84,7 @@ spec:
         {{- if .Values.sshSecretName }}
         - name: ssh-stage
           image: {{ include "agenthive-instance.runtimeImageRef" . | quote }}
+          {{- include "agenthive-instance.customEnv" . | nindent 10 }}
           securityContext:
             runAsUser: 1000
             runAsGroup: 1000
@@ -120,6 +121,7 @@ spec:
         - name: browser
           image: "{{ .Values.browser.image.repository }}:{{ .Values.browser.image.tag }}"
           restartPolicy: Always
+          {{- include "agenthive-instance.customEnv" . | nindent 10 }}
           securityContext:
             runAsUser: 1000
             runAsGroup: 1000
@@ -155,6 +157,7 @@ spec:
         - name: browser
           image: "{{ .Values.browserHeadless.image.repository }}:{{ .Values.browserHeadless.image.tag }}"
           restartPolicy: Always
+          {{- include "agenthive-instance.customEnv" . | nindent 10 }}
           securityContext:
             runAsUser: 1000
             runAsGroup: 1000
@@ -246,10 +249,8 @@ spec:
             - name: BROWSER_CDP_URL
               value: "http://127.0.0.1:9222"
             {{- end }}
-            {{- range .Values.customEnv }}
-            - name: {{ .name | quote }}
-              value: {{ .value | quote }}
-            {{- end }}
+{{- include "agenthive-instance.customEnv" . | nindent 12 }}
+          {{- include "agenthive-instance.customEnv" . | nindent 10 }}
           securityContext:
             runAsUser: 1000
             runAsGroup: 1000
@@ -350,6 +351,7 @@ spec:
             - name: BROWSER_CDP_URL
               value: "http://127.0.0.1:9222"
             {{- end }}
+          {{- include "agenthive-instance.customEnv" . | nindent 10 }}
           securityContext:
             runAsUser: 1000
             runAsGroup: 1000
@@ -465,6 +467,7 @@ spec:
             - name: BROWSER_CDP_URL
               value: "http://127.0.0.1:9222"
             {{- end }}
+          {{- include "agenthive-instance.customEnv" . | nindent 10 }}
           securityContext:
             runAsUser: 1000
             runAsGroup: 1000

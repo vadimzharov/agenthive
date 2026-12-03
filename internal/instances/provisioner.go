@@ -428,6 +428,9 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		spec.IngressHost = *req.IngressHost
 	}
 	normalizeCapabilities(&spec)
+	if err := p.validateAgentEnvNames(ctx, spec); err != nil {
+		return nil, err
+	}
 	if err := validateCapabilitiesMap(&spec, agentType, mode, extensions); err != nil {
 		return nil, err
 	}
@@ -844,6 +847,23 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 	if err := p.validateCreateCapabilities(ctx, req); err != nil {
 		return checkCreateWarnings{}, err
 	}
+	checkAgentType, err := resolveAgentType(req.AgentType)
+	if err != nil {
+		return checkCreateWarnings{}, err
+	}
+	envCheckSpec := StoredSpec{AgentType: checkAgentType, Mode: firstNonEmpty(req.Mode, "persistent"), LLMBaseURL: req.LLMBaseURL, LLMModels: req.LLMModels, Env: req.Env, EnvCredentialIDs: envIDs, EnvCredentialNames: req.EnvCredentialNames, Capabilities: req.Capabilities}
+	if req.BrowserEnabled != nil {
+		envCheckSpec.BrowserEnabled = *req.BrowserEnabled
+	}
+	if req.BrowserHeadlessEnabled != nil {
+		envCheckSpec.BrowserHeadlessEnabled = *req.BrowserHeadlessEnabled
+	}
+	if req.BuildkitEnabled != nil {
+		envCheckSpec.BuildkitEnabled = *req.BuildkitEnabled
+	}
+	if err := p.validateAgentEnvNames(ctx, envCheckSpec); err != nil {
+		return checkCreateWarnings{}, err
+	}
 
 	if err := p.validateCreateDefaultHosts(ctx, req.DefaultHosts); err != nil {
 		return checkCreateWarnings{}, err
@@ -1041,6 +1061,21 @@ func (p *Provisioner) CheckUpdateAvailable(ctx context.Context, id string, req U
 	}
 	if req.OpencodeTerminalEnabled != nil {
 		proposed.OpencodeTerminalEnabled = *req.OpencodeTerminalEnabled
+	}
+	if req.Env != nil {
+		proposed.Env = append([]EnvVar(nil), req.Env...)
+	}
+	if req.EnvCredentialIDs != nil {
+		proposed.EnvCredentialIDs = req.EnvCredentialIDs
+	}
+	if req.EnvCredentialNames != nil {
+		proposed.EnvCredentialNames = req.EnvCredentialNames
+	}
+	if req.LLMBaseURL != "" {
+		proposed.LLMBaseURL = req.LLMBaseURL
+	}
+	if err := p.validateAgentEnvNames(ctx, proposed); err != nil {
+		return checkCreateWarnings{}, err
 	}
 
 	// Check for conflicts.
@@ -1367,6 +1402,9 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 		}
 	}
 	normalizeCapabilities(&spec)
+	if err := p.validateAgentEnvNames(ctx, spec); err != nil {
+		return nil, err
+	}
 	if err := validateCapabilitiesMap(&spec, spec.AgentType, spec.Mode, extensions); err != nil {
 		return nil, err
 	}
@@ -2217,25 +2255,33 @@ func firstNonEmptyOrRandom(requested string) (string, error) {
 	return randomPassword()
 }
 
-// buildValues produces the Helm values map for one install/upgrade. Only
-// fields with a meaningful override are set -- everything else falls back
-// to charts/agenthive-instance/values.yaml's own defaults, which Helm merges
-// underneath whatever's returned here.
 func (p *Provisioner) validateCustomEnvCredentialCollisions(ctx context.Context, vars []EnvVar, ids, names []string) error {
 	reader, ok := p.creds.(CredentialMetadataReader)
 	if !ok {
 		return nil
 	}
-	refs := credentialRefs(ids, names)
-	for i, ref := range refs {
+	lookup := func(id, name string) (CredentialMetadata, bool, error) {
 		var meta CredentialMetadata
 		var found bool
 		var err error
-		if i < len(ids) && ids[i] != "" {
-			meta, found, err = reader.CredentialByID(ctx, ids[i])
+		if id != "" {
+			meta, found, err = reader.CredentialByID(ctx, id)
 		} else {
-			meta, found, err = reader.CredentialByName(ctx, ref)
+			meta, found, err = reader.CredentialByName(ctx, name)
 		}
+		return meta, found, err
+	}
+	refs := make([]struct{ id, name string }, 0, len(ids)+len(names))
+	for _, id := range ids {
+		refs = append(refs, struct{ id, name string }{id: id})
+	}
+	if len(ids) == 0 {
+		for _, name := range names {
+			refs = append(refs, struct{ id, name string }{name: name})
+		}
+	}
+	for _, ref := range refs {
+		meta, found, err := lookup(ref.id, ref.name)
 		if err != nil {
 			return err
 		}
@@ -2261,6 +2307,10 @@ func escapedEnvValues(in []EnvVar) []map[string]string {
 	return out
 }
 
+// buildValues produces the Helm values map for one install/upgrade. Only
+// fields with a meaningful override are set -- everything else falls back
+// to charts/agenthive-instance/values.yaml's own defaults, which Helm merges
+// underneath whatever's returned here.
 func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs renderInputs, serverPassword, browserPassword string, resolvedCustomSkills map[string]string) (map[string]interface{}, error) {
 	harness := inputs.harness
 	capResources := inputs.capResources

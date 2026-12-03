@@ -25,7 +25,6 @@ import (
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/actor"
-	"github.com/vadimzharov/agenthive/internal/credentials"
 )
 
 // StoredSpec is the durable record AgentHive keeps for one instance --
@@ -515,7 +514,7 @@ func validateCustomEnv(vars []EnvVar) error {
 			return fmt.Errorf("duplicate environment variable name %q", v.Name)
 		}
 		seen[v.Name] = true
-		if credentials.IsReservedEnvName(v.Name) {
+		if strings.HasPrefix(v.Name, "AGENTHIVE_") {
 			return fmt.Errorf("environment variable %q is managed by AgentHive", v.Name)
 		}
 		if len([]byte(v.Value)) > 4096 {

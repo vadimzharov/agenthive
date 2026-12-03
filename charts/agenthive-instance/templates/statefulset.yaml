@@ -108,6 +108,7 @@ spec:
         # (see files/opencode-entrypoint.sh, claude-entrypoint.sh, codex-entrypoint.sh).
         - name: ssh-stage
           image: {{ include "agenthive-instance.runtimeImageRef" . | quote }}
+          {{- include "agenthive-instance.customEnv" . | nindent 10 }}
           securityContext:
             runAsUser: 1000
             runAsGroup: 1000
@@ -234,10 +235,8 @@ spec:
               value: {{ .Values.llm.model | quote }}
             {{- end }}
             {{- end }}
-            {{- range .Values.customEnv }}
-            - name: {{ .name | quote }}
-              value: {{ .value | quote }}
-            {{- end }}
+{{- include "agenthive-instance.customEnv" . | nindent 12 }}
+          {{- include "agenthive-instance.customEnv" . | nindent 10 }}
           securityContext:
             runAsUser: 1000
             runAsGroup: 1000
@@ -377,6 +376,7 @@ spec:
             # custom provider -- its LLM gateway wiring goes through the
             # generated config.toml instead (see codexConfig below and
             # AgentProfile.SupportsCodexConfig's doc comment for why).
+          {{- include "agenthive-instance.customEnv" . | nindent 10 }}
           securityContext:
             runAsUser: 1000
             runAsGroup: 1000
@@ -549,6 +549,7 @@ spec:
             - name: BROWSER_CDP_URL
               value: "http://127.0.0.1:9222"
             {{- end }}
+          {{- include "agenthive-instance.customEnv" . | nindent 10 }}
           securityContext:
             runAsUser: 1000
             runAsGroup: 1000
@@ -649,6 +650,7 @@ spec:
         # filesystem, under PodSecurity "restricted".
         - name: browser
           image: "{{ .Values.browser.image.repository }}:{{ .Values.browser.image.tag }}"
+          {{- include "agenthive-instance.customEnv" . | nindent 10 }}
           securityContext:
             runAsUser: 1000
             runAsGroup: 1000
@@ -694,6 +696,7 @@ spec:
         {{- if .Values.browserHeadless.enabled }}
         - name: browser
           image: "{{ .Values.browserHeadless.image.repository }}:{{ .Values.browserHeadless.image.tag }}"
+          {{- include "agenthive-instance.customEnv" . | nindent 10 }}
           securityContext:
             runAsUser: 1000
             runAsGroup: 1000

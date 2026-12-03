@@ -378,3 +378,11 @@ initContainers:
 {{- end }}
 {{- end }}
 {{- end -}}
+
+{{/* Ordered user-visible environment variables for each agent workload. */}}
+{{- define "agenthive-instance.customEnv" -}}
+{{- range .Values.customEnv }}
+- name: {{ .name | quote }}
+  value: {{ .value | quote }}
+{{- end }}
+{{- end }}

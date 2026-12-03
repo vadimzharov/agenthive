@@ -83,13 +83,14 @@ func ambiguousNameError(creds []Credential) error {
 }
 
 type CredentialMetadata struct {
-	ID        string
-	Name      string
-	Kind      string
-	Owner     string
-	Shared    bool
-	UpdatedAt time.Time
-	EnvKeys   []string `json:"-"`
+	ID           string
+	Name         string
+	Kind         string
+	Owner        string
+	Shared       bool
+	UpdatedAt    time.Time
+	EnvKeys      []string `json:"-"`
+	ReservedKeys []string `json:"-"`
 }
 
 func validID(id string) bool {
@@ -186,6 +187,7 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (*Credential, e
 		}
 		secretData = req.EnvValues
 		cred.EnvKeys = sortedKeys(req.EnvValues)
+		cred.ReservedKeys = reservedEnvKeys(cred.EnvKeys)
 	case KindRegistry:
 		// TrimSpace, not the full line-oriented normalization
 		// NormalizePastedSSHText does: these are single-line fields (a
@@ -341,6 +343,7 @@ func (m *Manager) Update(ctx context.Context, id string, req UpdateRequest) (*Cr
 			data[k] = []byte(v)
 		}
 		cred.EnvKeys = sortedKeys(merged)
+		cred.ReservedKeys = reservedEnvKeys(cred.EnvKeys)
 	case KindRegistry:
 		if req.RegistryServer != nil && strings.TrimSpace(*req.RegistryServer) != cred.RegistryServer {
 			return nil, fmt.Errorf("registry server is immutable")
@@ -660,6 +663,9 @@ func (m *Manager) List(ctx context.Context, owners ...string) ([]Credential, err
 		if filterOwner && cred.Owner != owner && !cred.Shared {
 			continue
 		}
+		if cred.Kind == KindEnv {
+			cred.ReservedKeys = reservedEnvKeys(cred.EnvKeys)
+		}
 		creds = append(creds, cred)
 	}
 	sort.Slice(creds, func(i, j int) bool {
@@ -669,6 +675,16 @@ func (m *Manager) List(ctx context.Context, owners ...string) ([]Credential, err
 		return creds[i].Name < creds[j].Name
 	})
 	return creds, nil
+}
+
+func reservedEnvKeys(keys []string) []string {
+	out := make([]string, 0)
+	for _, key := range keys {
+		if IsReservedEnvName(key) {
+			out = append(out, key)
+		}
+	}
+	return out
 }
 
 func (m *Manager) lookup(ctx context.Context, id string) (*corev1.ConfigMap, Credential, error) {
@@ -707,7 +723,15 @@ func (m *Manager) lookup(ctx context.Context, id string) (*corev1.ConfigMap, Cre
 }
 
 func metadata(cred Credential) CredentialMetadata {
-	return CredentialMetadata{ID: cred.ID, Name: cred.Name, Kind: string(cred.Kind), Owner: cred.Owner, Shared: cred.Shared, UpdatedAt: cred.UpdatedAt, EnvKeys: append([]string(nil), cred.EnvKeys...)}
+	reserved := make([]string, 0)
+	if cred.Kind == KindEnv {
+		for _, key := range cred.EnvKeys {
+			if IsReservedEnvName(key) {
+				reserved = append(reserved, key)
+			}
+		}
+	}
+	return CredentialMetadata{ID: cred.ID, Name: cred.Name, Kind: string(cred.Kind), Owner: cred.Owner, Shared: cred.Shared, UpdatedAt: cred.UpdatedAt, EnvKeys: append([]string(nil), cred.EnvKeys...), ReservedKeys: reserved}
 }
 
 func (m *Manager) CredentialByID(ctx context.Context, id string) (CredentialMetadata, bool, error) {
