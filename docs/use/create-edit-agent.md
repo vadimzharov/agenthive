@@ -145,12 +145,32 @@ opencode details:
 
 ### Runtime class {#runtime-class}
 
-Optional, under **Advanced**. A configured RuntimeClass can change the
-runtime this pod runs under. You can change it after creation (which rolls
-the pod), subject to [field gating](../admin/users-and-access.md#field-gating-for-non-admin-users);
-an edit can't clear an existing class back to the cluster default. Runtime
-classes are not a complete security boundary; see the
-[security notes](../security.md).
+Optional, under **Advanced**. A runtime class picks the container runtime
+that runs the agent's pod. By default a pod runs under the cluster's
+normal runtime (usually runc): its containers share the node's Linux
+kernel, separated from other pods only by kernel features such as
+namespaces. A sandboxed runtime puts a stronger wall between the agent and
+the node:
+
+- **gVisor** runs the pod on its own user-space kernel, so the agent's
+  system calls never reach the node's kernel directly.
+- **Kata Containers** runs the pod inside a lightweight virtual machine
+  with its own kernel.
+
+Both cost some performance. The dropdown lists the runtime classes your
+cluster has (Kubernetes RuntimeClass objects); if it only shows the
+default, your cluster administrator hasn't installed a sandboxed runtime.
+One agent image works under every runtime, so you don't need special
+images.
+
+You can change the runtime class after creation; the agent shows
+**Restart pending**, and the change applies when it restarts. An edit
+can't clear an existing class back to the cluster default. Non-admin users
+may be limited to a list an admin allows; see
+[field gating](../admin/users-and-access.md#field-gating-for-non-admin-users).
+A sandboxed runtime makes escaping to the node much harder, but it isn't
+the whole story: network access and the credentials you attach still
+matter. See the [security notes](../security.md).
 
 ### Agent image {#agent-image}
 
