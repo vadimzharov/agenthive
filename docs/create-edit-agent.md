@@ -139,18 +139,6 @@ PVC expansion operation depends on StorageClass/provider support; shrinking
 claims is not supported. See [Storage](storage.md)
 for retention behavior and the full volume inventory.
 
-### Resources {#resources}
-
-The **Resources** block in Advanced sets CPU request, memory request, and
-memory limit for the main agent container. Placeholders show the current
-default for the selected agent type; leave a field empty to use that default
-when creating an agent. Editing starts with the instance's saved values.
-Resource quantities use Kubernetes quantity syntax. A memory request cannot
-exceed its memory limit. Namespace quotas can still prevent scheduling; check
-Harness → Namespace defaults when an agent remains pending. Changing any of
-these values updates the pod template and marks the agent Restart pending;
-restart the agent to apply the new resources.
-
 ### Volume retention {#volume-retention}
 
 - **Delete** (default) — AgentHive does not change the PV reclaim policy;
