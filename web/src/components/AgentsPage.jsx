@@ -138,7 +138,7 @@ export function AgentsPage({
 
   // Outdated agents count (issue #240)
   const outdatedInstances = useMemo(
-    () => displayedInstances.filter((i) => i.updateAvailable && i.spec.mode !== "task"),
+    () => displayedInstances.filter((i) => (i.updateAvailable || i.skillsOutdated?.length > 0) && i.spec.mode !== "task"),
     [displayedInstances]
   );
   const updateFilteredInstances = useMemo(
@@ -413,7 +413,7 @@ export function AgentsPage({
             <ul className="mb-3 list-disc pl-5 text-sm text-muted-foreground max-h-40 overflow-y-auto">
               {outdatedInstances.map((i) => (
                 <li key={i.spec.id} className="py-0.5">
-                  <span className="font-medium">{i.spec.name}</span>: {i.updateAvailable.reasons.join(", ")}
+                  <span className="font-medium">{i.spec.name}</span>: {[...(i.updateAvailable?.reasons || []), ...(i.skillsOutdated?.length ? [`Skills: ${i.skillsOutdated.join(", ")}`] : [])].join(", ")}
                 </li>
               ))}
             </ul>
