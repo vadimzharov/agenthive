@@ -36,8 +36,8 @@ func TestTTYDHookTrackedReleaseUsesOnlyTTYDDataEvent(t *testing.T) {
 }
 
 func TestTTYDHookContainsOpenURLBridge(t *testing.T) {
-	// window.open shim must be set before the term-ready check so that
-	// ttyd's bundled WebLinksAddon picks it up at init time.
+	// The window.open stand-in is installed at the top of the hook, outside
+	// the term-ready check, so it is in place before the first click.
 	shimIdx := strings.Index(ttydHookScript, "window.open = function")
 	if shimIdx < 0 {
 		t.Fatal("terminal hook must replace window.open with an ah-open-url stand-in")
@@ -55,5 +55,19 @@ func TestTTYDHookContainsOpenURLBridge(t *testing.T) {
 	linkHandlerPostIdx := strings.Index(ttydHookScript[linkHandlerIdx:], `type: "ah-open-url"`)
 	if linkHandlerPostIdx < 0 {
 		t.Fatal("linkHandler must post ah-open-url to the parent")
+	}
+}
+
+func TestInjectIntoHTMLTTYDInjectsHookOnce(t *testing.T) {
+	page := []byte("<html><head><script>var a=1;</script></head><body><script>ttyd()</script></body></html>")
+	out := string(injectIntoHTML(page, ttydHookScript, false))
+	if n := strings.Count(out, "ah-open-url"); n == 0 {
+		t.Fatal("hook not injected")
+	}
+	if got, want := strings.Count(out, ttydHookScript), 1; got != want {
+		t.Fatalf("hook injected %d times, want %d", got, want)
+	}
+	if !strings.HasSuffix(out, ttydHookScript+"</body></html>") {
+		t.Fatal("hook must be injected right before </body>")
 	}
 }

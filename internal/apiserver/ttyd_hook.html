@@ -1,9 +1,12 @@
 <script>
 (function() {
-  // --- window.open shim (runs immediately, before ttyd's bundle) ---
-  // ttyd's bundled WebLinksAddon calls window.open() on link clicks.
-  // The sandboxed iframe has no allow-popups, so window.open returns null.
-  // Replace it with a stand-in that posts the URL to the parent instead.
+  // --- window.open stand-in (issue #537) ---
+  // ttyd's bundled WebLinksAddon calls window.open() at click time and then
+  // sets .location.href on the result. The sandboxed iframe has no
+  // allow-popups, so the real window.open returns null and the click is
+  // dropped. This stand-in posts the URL to the parent instead, which
+  // validates it (http/https only) and opens it. It only has to be in place
+  // before the first click, so injecting the hook before </body> is enough.
   window.open = function(url) {
     if (url && typeof url === "string") {
       window.parent.postMessage({ type: "ah-open-url", url: url }, "*");
