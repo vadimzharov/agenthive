@@ -21,7 +21,19 @@ Persistent agents open on **TTY**. Task agents open on **Output**; see
 **TTY** is the agent's own terminal: Claude Code and Codex in persistent
 mode, and opencode when its optional Terminal capability is on. The session
 keeps running when you close the tab, and everyone who opens it shares the
-same session. See [Scrolling and copying in the TTY](#scrolling-and-copying-in-the-tty).
+same session.
+
+It works like a terminal on your own computer:
+
+- **Copy and paste text.** Select text with the mouse to copy it, and
+  paste with Ctrl+V. **Copy pane history** copies everything the terminal
+  has shown. See [Scrolling and copying in the TTY](#scrolling-and-copying-in-the-tty).
+- **Give the agent files.** Drop files onto the terminal, or paste a
+  screenshot, and AgentHive uploads them to the agent and types their
+  paths at the prompt, so you can tell the agent "look at this". See
+  [Uploading files](#uploading-files).
+- **Open links.** Click a URL the agent prints to open it in a new browser
+  tab.
 
 opencode's own web UI isn't embedded; open it from the **WEB UI** column of
 the Agents table.
@@ -34,30 +46,57 @@ as. It shows an identity banner at startup and uses Bash when it's
 installed (for example, with the toolbox), otherwise `sh`.
 
 It's a plain terminal: select text to copy it, and scroll with the wheel as
-usual. Click an `http:` or `https:` URL to open it in a new browser tab;
-other schemes are rejected. Switching tabs closes the inactive terminal
-session, the same as on the TTY tab.
+usual. You can upload files here the same way as on the TTY tab. Click an
+`http:` or `https:` URL to open it in a new browser tab; other schemes are
+rejected. Switching tabs closes the inactive terminal session, the same as
+on the TTY tab.
 
 ## Uploading files
 
-In persistent mode, drop files onto the TTY or Bash terminal, or paste an
-image from the clipboard, to upload it to `$AGENTHIVE_UPLOADS_DIR`. When
-the whole batch has uploaded, AgentHive types the uploaded paths at the
-prompt. A shared upload strip shows progress and errors.
+On a persistent agent, drop files onto the TTY or Bash terminal, or paste
+an image from the clipboard, to upload it to the agent. When the whole
+batch has uploaded, AgentHive types the uploaded paths at the prompt. An
+upload strip shows progress and errors.
 
-Uploads are limited to 10 files per batch and 50 MiB per file. They live on
-the agent's Data volume, shared with the agent. Clear files you no longer
-need with `rm -rf "$AGENTHIVE_UPLOADS_DIR"/*`. Older agents must be updated
-and restarted before uploads are available.
+Uploaded files go to a fixed folder, the same for every agent of a type:
+
+| Agent | Upload folder |
+|---|---|
+| Claude Code | `/home/claude/.cache/agenthive-uploads` |
+| Codex CLI | `/home/codex/.cache/agenthive-uploads` |
+| opencode | `/home/opencode/.local/share/opencode/agenthive-uploads` |
+
+Inside the agent, `$AGENTHIVE_UPLOADS_DIR` always points to it, and the
+agent's built-in instructions tell it where to look. The folder is on the
+agent's Data volume, so files survive restarts.
+
+You can upload up to 10 files at a time, each up to 50 MiB unless your
+admin changed the limit. Clear files you no longer need with
+`rm -rf "$AGENTHIVE_UPLOADS_DIR"/*` in the Bash tab.
 
 ## Browser
 
-With the **Browser** capability on, the **Browser** tab shows the
-desktop of the agent's Chromium browser: the same browser the agent
-controls from code, so you can watch what the agent does in it. The tab has its
-own **Copy browser password** button (username `admin`) for its public URL.
-The **Browser (headless)** capability has no desktop, so the tab is hidden.
-See [Browser choice](create-edit-agent.md#browser-choice).
+With the **Browser** capability on, the **Browser** tab shows the desktop
+of the agent's Chromium browser over VNC (a remote desktop, in your own
+browser through noVNC). It's the same browser the agent controls from
+code, so you can watch what the agent does in it, and click and type in
+it yourself, for example to sign in to a site for the agent.
+
+**Copy and paste.** Your computer's clipboard and the remote browser's
+clipboard are separate, so text goes through noVNC's clipboard panel:
+
+1. Open the noVNC control bar with the small tab on the left edge of the
+   Browser tab, and choose **Clipboard**.
+2. **To paste into the browser:** paste your text into the clipboard box,
+   then click into the remote browser and press Ctrl+V.
+3. **To copy out of the browser:** copy text in the remote browser with
+   Ctrl+C; it appears in the clipboard box, where you can select and copy
+   it.
+
+The browser also has its own public URL if you gave it one, with its own
+**Copy browser password** button (username `admin`). The **Browser
+(headless)** capability has no desktop, so the tab is hidden. See
+[Browser choice](create-edit-agent.md#browser-choice).
 
 ## Status
 
