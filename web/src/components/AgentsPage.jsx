@@ -12,6 +12,7 @@ import { Checkbox } from "./ui/checkbox";
 import { UpdateDialog } from "./UpdateDialog";
 import { StopStartDialog } from "./StopStartDialog";
 import { api } from "../lib/api";
+import { updateAllDialogView } from "./updateAllDialog.js";
 import { cn } from "../lib/utils";
 import { effectiveOwner, ownerLabel } from "../lib/owner";
 
@@ -85,6 +86,7 @@ export function AgentsPage({
   const [updateAllRestart, setUpdateAllRestart] = useState(false);
   const [updateAllPending, setUpdateAllPending] = useState(false);
   const [updateAllResults, setUpdateAllResults] = useState(null);
+  const [updateAllSnapshot, setUpdateAllSnapshot] = useState([]);
   const [stopStartTarget, setStopStartTarget] = useState(null);
   const [stopStartAction, setStopStartAction] = useState(null);
 
@@ -145,6 +147,7 @@ export function AgentsPage({
     () => showUpdateFilter ? outdatedInstances : displayedInstances,
     [showUpdateFilter, outdatedInstances, displayedInstances]
   );
+  const updateAllView = updateAllDialogView(updateAllResults);
 
   function openCreate() {
     setEditingInstance(null);
@@ -324,7 +327,7 @@ export function AgentsPage({
             />
             Show only outdated
           </label>
-          <Button variant="secondary" size="sm" onClick={() => { setUpdateAllOpen(true); setUpdateAllRestart(false); setUpdateAllResults(null); }}>
+          <Button variant="secondary" size="sm" onClick={() => { setUpdateAllSnapshot(outdatedInstances); setUpdateAllOpen(true); setUpdateAllRestart(false); setUpdateAllResults(null); }}>
             <ArrowDownCircle className="h-3.5 w-3.5" /> Update all
           </Button>
         </div>
@@ -405,43 +408,57 @@ export function AgentsPage({
       {/* Update all confirmation dialog (issue #240) */}
       <Dialog open={updateAllOpen} onOpenChange={(v) => !updateAllPending && setUpdateAllOpen(v)}>
         <DialogContent>
-          <DialogHeader title="Update all outdated agents?" />
+          <DialogHeader title={updateAllView.title} />
           <DialogBody>
-            <p className="text-sm mb-2">
-              The following {outdatedInstances.length} agents have updates available:
-            </p>
-            <ul className="mb-3 list-disc pl-5 text-sm text-muted-foreground max-h-40 overflow-y-auto">
-              {outdatedInstances.map((i) => (
-                <li key={i.spec.id} className="py-0.5">
-                  <span className="font-medium">{i.spec.name}</span>: {[...(i.updateAvailable?.reasons || []), ...(i.skillsOutdated?.length ? [`Skills: ${i.skillsOutdated.join(", ")}`] : [])].join(", ")}
-                </li>
-              ))}
-            </ul>
-            <p className="text-xs text-amber-300 mb-2">
-              <AlertTriangle className="h-3.5 w-3.5 inline mr-1" />
-              Agent pods keep running their current version until restarted (they will show Restart pending).
-            </p>
-            <label className="flex items-center gap-2 text-sm mb-1">
-              <Checkbox checked={updateAllRestart} onCheckedChange={(v) => setUpdateAllRestart(v === true)} />
-              Also restart them (ends their live sessions)
-            </label>
-            {updateAllResults && updateAllResults.results && (
-              <div className="mt-3 text-xs space-y-1 max-h-32 overflow-y-auto">
-                {updateAllResults.results.map((r, i) => (
-                  <div key={i} className={r.updated ? "text-emerald-300" : r.skipped ? "text-muted-foreground" : "text-destructive"}>
-                    {r.name}: {r.updated ? "updated" : r.skipped ? `skipped (${r.reason})` : r.error || "skipped"}
-                  </div>
-                ))}
-              </div>
+            {updateAllResults ? (
+              <>
+                <p className="text-sm mb-2">
+                  {updateAllView.summary}
+                </p>
+                <div className="text-xs space-y-1 max-h-48 overflow-y-auto">
+                  {(updateAllResults.results || []).map((r, i) => (
+                    <div key={i} className={r.updated ? "text-emerald-300" : r.skipped ? "text-muted-foreground" : "text-destructive"}>
+                      {r.name || "Update request"}: {r.updated ? "updated" : r.skipped ? `skipped (${r.reason})` : r.error || "failed"}
+                    </div>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <>
+                <p className="text-sm mb-2">
+                  The following {updateAllSnapshot.length} agents have updates available:
+                </p>
+                <ul className="mb-3 list-disc pl-5 text-sm text-muted-foreground max-h-40 overflow-y-auto">
+                  {updateAllSnapshot.map((i) => (
+                    <li key={i.spec.id} className="py-0.5">
+                      <span className="font-medium">{i.spec.name}</span>: {[...(i.updateAvailable?.reasons || []), ...(i.skillsOutdated?.length ? [`Skills: ${i.skillsOutdated.join(", ")}`] : [])].join(", ")}
+                    </li>
+                  ))}
+                </ul>
+                <p className="text-xs text-amber-300 mb-2">
+                  <AlertTriangle className="h-3.5 w-3.5 inline mr-1" />
+                  Agent pods keep running their current version until restarted (they will show Restart pending).
+                </p>
+                <label className="flex items-center gap-2 text-sm mb-1">
+                  <Checkbox checked={updateAllRestart} onCheckedChange={(v) => setUpdateAllRestart(v === true)} />
+                  Also restart them (ends their live sessions)
+                </label>
+              </>
             )}
           </DialogBody>
           <DialogFooter>
-            <Button type="button" variant="secondary" onClick={() => setUpdateAllOpen(false)} disabled={updateAllPending}>
-              Cancel
-            </Button>
-            <Button type="button" onClick={handleUpdateAll} disabled={updateAllPending}>
-              {updateAllPending ? "Updating…" : "Update all"}
-            </Button>
+            {updateAllResults ? (
+              <Button type="button" onClick={() => setUpdateAllOpen(false)}>Close</Button>
+            ) : (
+              <>
+                <Button type="button" variant="secondary" onClick={() => setUpdateAllOpen(false)} disabled={updateAllPending}>
+                  Cancel
+                </Button>
+                <Button type="button" onClick={handleUpdateAll} disabled={updateAllPending}>
+                  {updateAllPending ? "Updating…" : "Update all"}
+                </Button>
+              </>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>

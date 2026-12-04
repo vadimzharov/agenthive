@@ -1,0 +1,162 @@
+# AgentHive chart values
+
+This page lists the configurable values in the AgentHive control-plane Helm
+chart and the defaults from its `values.yaml`. Values are grouped by their
+top-level key. An empty value means the chart default is empty; some values
+are required or only used when their feature is enabled. See
+[Install AgentHive](../admin/install.md) for setup guidance and the
+[chart source](https://github.com/vadimzharov/agenthive/blob/main/charts/agenthive/values.yaml)
+for comments and examples.
+
+<!-- generated-values:start -->
+
+### `auth`
+
+| Value | Default |
+|---|---|
+| `auth.mode` | *(empty)* |
+| `auth.local.usersSecret` | `agenthive-local-users` |
+| `auth.local.adminUsers` | `[admin]` |
+| `auth.proxy.trust` | *(empty)* |
+| `auth.proxy.jwt.header` | `Authorization` |
+| `auth.proxy.jwt.issuerURL` | *(empty)* |
+| `auth.proxy.jwt.jwksURL` | *(empty)* |
+| `auth.proxy.jwt.audience` | *(empty)* |
+| `auth.proxy.jwt.claims.subject` | `sub` |
+| `auth.proxy.jwt.claims.email` | `email` |
+| `auth.proxy.jwt.claims.name` | `name` |
+| `auth.proxy.jwt.claims.groups` | `groups` |
+| `auth.proxy.sharedSecret.existingSecret` | `agenthive-proxy-secret` |
+| `auth.proxy.sharedSecret.header` | `X-AgentHive-Proxy-Auth` |
+| `auth.proxy.sharedSecret.userHeader` | `Remote-User` |
+| `auth.proxy.sharedSecret.emailHeader` | `Remote-Email` |
+| `auth.proxy.sharedSecret.groupsHeader` | `Remote-Groups` |
+| `auth.proxy.adminGroups` | `[]` |
+| `auth.proxy.adminUsers` | `[]` |
+| `auth.networkPolicy.enabled` | `false` |
+| `auth.networkPolicy.from` | `[]` |
+
+### `uploads`
+
+| Value | Default |
+|---|---|
+| `uploads.maxFileSize` | `50Mi` |
+
+### `networkPolicy`
+
+| Value | Default |
+|---|---|
+| `networkPolicy.exposedPorts` | `open` |
+| `networkPolicy.ingressFrom` | `[]` |
+| `networkPolicy.ciliumGatewayIngress` | `auto` |
+
+### `image`
+
+| Value | Default |
+|---|---|
+| `image.repository` | *the chart's default image repository* |
+| `image.tag` | *(empty)* |
+| `image.pullPolicy` | `IfNotPresent` |
+
+### `imagePullSecrets`
+
+| Value | Default |
+|---|---|
+| `imagePullSecrets` | `[]` |
+
+### `replicas`
+
+| Value | Default |
+|---|---|
+| `replicas` | `1` |
+
+### `instanceDefaults`
+
+| Value | Default |
+|---|---|
+| `instanceDefaults.toolsImage.repository` | *the chart's default image repository* |
+| `instanceDefaults.toolsImage.tag` | `v0.1.4` |
+| `instanceDefaults.runtimeImage.repository` | *the chart's default image repository* |
+| `instanceDefaults.runtimeImage.tag` | `v0.1.1` |
+| `instanceDefaults.gatewayParentRefs` | `[]` |
+
+### `savedConfigs`
+
+| Value | Default |
+|---|---|
+| `savedConfigs.size` | `5Gi` |
+| `savedConfigs.storageClassName` | *(empty)* |
+
+### `resources`
+
+| Value | Default |
+|---|---|
+| `resources.requests.cpu` | `100m` |
+| `resources.requests.memory` | `128Mi` |
+| `resources.limits.memory` | `512Mi` |
+
+### `nodeSelector`
+
+| Value | Default |
+|---|---|
+| `nodeSelector` | `{}` |
+
+### `tolerations`
+
+| Value | Default |
+|---|---|
+| `tolerations` | `[]` |
+
+### `affinity`
+
+| Value | Default |
+|---|---|
+| `affinity` | `{}` |
+
+### `service`
+
+| Value | Default |
+|---|---|
+| `service.port` | `80` |
+
+### `ingress`
+
+| Value | Default |
+|---|---|
+| `ingress.enabled` | `false` |
+| `ingress.className` | *(empty)* |
+| `ingress.host` | `agenthive.example.com` |
+| `ingress.labels` | `{}` |
+| `ingress.annotations` | `{}` |
+| `ingress.tls.enabled` | `false` |
+| `ingress.tls.secretName` | `agenthive-tls` |
+
+### `httpRoute`
+
+| Value | Default |
+|---|---|
+| `httpRoute.enabled` | `false` |
+| `httpRoute.host` | `agenthive.example.com` |
+| `httpRoute.labels` | `{}` |
+| `httpRoute.annotations` | `{}` |
+| `httpRoute.parentRefs` | `[]` |
+
+### `serviceAccount`
+
+| Value | Default |
+|---|---|
+| `serviceAccount.name` | `agenthive` |
+
+### `tls`
+
+| Value | Default |
+|---|---|
+| `tls.internal.enabled` | `true` |
+
+### `clusterDomain`
+
+| Value | Default |
+|---|---|
+| `clusterDomain` | `cluster.local` |
+
+<!-- generated-values:end -->

@@ -54,9 +54,50 @@ func TestChartHashDeterministicAndNormalized(t *testing.T) {
 	if content == "" {
 		t.Fatalf("missing template %q", path)
 	}
-	mutated[path] = &fstest.MapFile{Data: []byte(content + "\n")}
+	mutated[path] = &fstest.MapFile{Data: []byte(content + "\nchanged: true\n")}
 	if got := hashChartFS(mutated); got == first {
 		t.Fatal("template byte change did not change chart hash")
+	}
+}
+
+func TestChartHashIgnoresSelectedComments(t *testing.T) {
+	base := fstest.MapFS{
+		"Chart.yaml":              &fstest.MapFile{Data: []byte("apiVersion: v2\nversion: 1.0.0\nappVersion: 1.0\n")},
+		"values.yaml":             &fstest.MapFile{Data: []byte("replicas: 2\n")},
+		"templates/resource.yaml": &fstest.MapFile{Data: []byte("kind: ConfigMap\nmetadata:\n  name: example\n")},
+		"templates/_helpers.tpl":  &fstest.MapFile{Data: []byte("{{ define \"name\" }}example{{ end }}\n")},
+		"files/entrypoint.sh":     &fstest.MapFile{Data: []byte("#!/bin/sh\necho ok\n")},
+	}
+	baseline := hashChartFS(base)
+
+	withComments := copyChartFS(t, base)
+	withComments["values.yaml"] = &fstest.MapFile{Data: []byte("# value comment\nreplicas: 2\n")}
+	withComments["templates/resource.yaml"] = &fstest.MapFile{Data: []byte("# template comment\nkind: ConfigMap\n\nmetadata:\n  name: example\n")}
+	withComments["templates/_helpers.tpl"] = &fstest.MapFile{Data: []byte("{{/* one line */}}\n{{- /* multi\nline */ -}}\n{{ define \"name\" }}example{{ end }}\n")}
+	if got := hashChartFS(withComments); got != baseline {
+		t.Fatalf("comment-only changes changed hash: %q != %q", got, baseline)
+	}
+
+	for name, changed := range map[string]fstest.MapFS{
+		"values.yaml value": func() fstest.MapFS {
+			m := copyChartFS(t, base)
+			m["values.yaml"] = &fstest.MapFile{Data: []byte("replicas: 3\n")}
+			return m
+		}(),
+		"template line": func() fstest.MapFS {
+			m := copyChartFS(t, base)
+			m["templates/resource.yaml"] = &fstest.MapFile{Data: []byte("kind: Secret\nmetadata:\n  name: example\n")}
+			return m
+		}(),
+		"script comment": func() fstest.MapFS {
+			m := copyChartFS(t, base)
+			m["files/entrypoint.sh"] = &fstest.MapFile{Data: []byte("#!/bin/sh\n# changed comment\necho ok\n")}
+			return m
+		}(),
+	} {
+		if got := hashChartFS(changed); got == baseline {
+			t.Errorf("%s change did not change hash", name)
+		}
 	}
 }
 
@@ -303,5 +344,26 @@ func TestUpdateAvailableSuppressedWhileStopped(t *testing.T) {
 	got := computeUpdateAvailable(spec, inputs, nil, ChartHash())
 	if got != nil {
 		t.Errorf("updateAvailable while stopped = %v, want nil", got.Reasons)
+	}
+}
+
+// The real embedded agent chart: a comment-only change in every template
+// and in values.yaml (like #585's docs-link edit) must not change the hash.
+func TestChartHashRealChartIgnoresCommentOnlyEdits(t *testing.T) {
+	chart := copyChartFS(t, charts.AgentHiveInstanceFS)
+	baseline := hashChartFS(chart)
+	edited := 0
+	for path, file := range chart {
+		rel := strings.TrimPrefix(path, "agenthive-instance/")
+		if rel == "values.yaml" || (strings.HasPrefix(rel, "templates/") && strings.HasSuffix(rel, ".yaml")) {
+			chart[path] = &fstest.MapFile{Data: append([]byte("# docs moved: see the AgentHive documentation\n{{/* reviewer note */}}\n\n"), file.Data...)}
+			edited++
+		}
+	}
+	if edited < 5 {
+		t.Fatalf("edited only %d chart files; expected the agent chart's templates and values.yaml", edited)
+	}
+	if got := hashChartFS(chart); got != baseline {
+		t.Fatalf("comment-only edits to %d files changed the chart hash", edited)
 	}
 }
