@@ -273,6 +273,28 @@ func TestInstanceKeyListContainsOnlyItsChildren(t *testing.T) {
 			return ids
 		}(), child)
 	}
+	for _, path := range []string{"/api/instances/" + child, "/api/instances/" + parent} {
+		apiKeyE2EAssertStatus(t, server, http.MethodGet, path, "", apiKeyE2EBearer(string(secret.Data["api-key"])), http.StatusOK)
+	}
+	var first404 string
+	for _, path := range []string{"/api/instances/" + sibling, "/api/instances/" + foreignChild, "/api/instances/bcdfghjklmnb"} {
+		rec := apiKeyE2ERequest(t, server, http.MethodGet, path, "", apiKeyE2EBearer(string(secret.Data["api-key"])))
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("GET %s status=%d, want 404; body=%s", path, rec.Code, rec.Body.String())
+		}
+		if first404 == "" {
+			first404 = rec.Body.String()
+		} else if rec.Body.String() != first404 {
+			t.Errorf("404 body for %s differs from other hidden instances", path)
+		}
+	}
+	for _, tc := range []struct{ method, path string }{
+		{http.MethodGet, "/api/instances/" + parent + "/tasks"},
+		{http.MethodDelete, "/api/instances/" + parent},
+		{http.MethodPost, "/api/instances/" + parent + "/rerun"},
+	} {
+		apiKeyE2EAssertStatus(t, server, tc.method, tc.path, `{}`, withAPIKeyE2EJSON(apiKeyE2EBearer(string(secret.Data["api-key"]))), http.StatusNotFound)
+	}
 }
 
 func withAPIKeyE2EJSON(headers http.Header) http.Header {
