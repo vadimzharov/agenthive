@@ -26,7 +26,7 @@ shows the agent as you build it.
 
 | Step | What you set |
 |---|---|
-| [1. Agent](#step-1-agent) | Name, agent type, mode, LLM gateway, a saved config to start from, and under **Advanced**: runtime class, agent image, storage, volume retention, hostname, and opencode.json. Each field has a **?** button with help and a link to this page. |
+| [1. Agent](#step-1-agent) | Name, agent type, mode, LLM gateway, a saved config to start from, and under **Advanced**: runtime class, agent image, storage, resources, volume retention, hostname, and opencode.json. |
 | [2. Repositories](#step-2-repositories) | Repositories to clone, their branch and where they go. |
 | [3. Capabilities](#step-3-capabilities) | The toolbox and capabilities such as Browser, Docker build and Container registry. |
 | [4. Skills](#step-4-skills) | Built-in skills that come with capabilities, plus custom skills you add. |
@@ -225,6 +225,23 @@ sizes are set at creation and can't be changed from AgentHive." So is
 the storage class (the kind of disk the cluster provides). See
 [Storage](../reference/storage.md)
 for the full volume inventory.
+
+### Resources {#resources}
+
+Under **Advanced → Resources**, set a CPU request, memory request and memory
+limit for the agent's main container. A request tells Kubernetes what amount
+to plan for when choosing a node for the agent. The memory limit caps how much
+memory the agent can use; exceeding it can cause the container to be stopped.
+
+Leave a field empty to use the selected agent type's default, shown as the
+placeholder. Admins can change these defaults in **Settings → Agent
+resources**; changes there apply to new agents, not agents that already
+exist. The memory request can't be higher than the memory limit. A namespace
+quota can still prevent an agent from starting; check **Harness → Namespace
+defaults** if it can't be scheduled.
+
+When you change these values for an existing agent, it shows **Restart
+pending**. Restart the agent to apply the new resources.
 
 ### Volume retention {#volume-retention}
 
