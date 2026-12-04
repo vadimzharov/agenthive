@@ -370,7 +370,7 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 	if spec.Mode == "task" {
 		last = stepTaskRunning
 	}
-	steps := p.newSteps(ctx, cr.Name, cr.Annotations[requestAnnotation], true, stepNamespace, stepCapabilityNamespaces, stepCapabilityCharts, stepBuildNS, stepBuildTLS, stepPolicies, stepCredentials, stepRestore, stepRelease, last)
+	steps := p.newSteps(ctx, cr.Name, cr.Annotations[requestAnnotation], true, stepNamespace, stepAgentHiveKey, stepCapabilityNamespaces, stepCapabilityCharts, stepBuildNS, stepBuildTLS, stepPolicies, stepCredentials, stepRestore, stepRelease, last)
 	if err := steps.run(ctx, stepNamespace, func() error {
 		if err := p.createNamespace(ctx, spec); err != nil {
 			return fmt.Errorf("creating namespace: %w", err)
@@ -384,10 +384,13 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 	}); err != nil {
 		return applyResult{}, err
 	}
-	if p.instanceKeys != nil && (agenthiveAccessCapability{}).Enabled(spec) {
-		if err := p.ensureAgentHiveInstanceKey(ctx, spec); err != nil {
-			return applyResult{}, err
+	if err := steps.run(ctx, stepAgentHiveKey, func() error {
+		if p.instanceKeys != nil && (agenthiveAccessCapability{}).Enabled(spec) {
+			return p.ensureAgentHiveInstanceKey(ctx, spec)
 		}
+		return nil
+	}); err != nil {
+		return applyResult{}, err
 	}
 	// Capability namespaces: sandbox + extension capabilities (#326).
 	// applyCapabilityNamespaces now handles k8s-sandbox through the
@@ -538,21 +541,23 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 // in status as soon as it exists (so it's never unowned, #126), and
 // revoked only after the release no longer renders it.
 func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstance, spec StoredSpec) (applyResult, error) {
-	if p.instanceKeys != nil {
-		if (agenthiveAccessCapability{}).Enabled(spec) {
-			if err := p.ensureAgentHiveInstanceKey(ctx, spec); err != nil {
-				return applyResult{}, err
-			}
-		} else if err := p.instanceKeys.RevokeInstanceKey(ctx, spec.ID, spec.Namespace); err != nil {
-			return applyResult{}, err
-		}
-	}
 	recorded := cr.Status.SandboxNamespace != ""
 	last := stepPodReady
 	if spec.Mode == "task" {
 		last = stepTaskRunning
 	}
 	steps := p.newSteps(ctx, cr.Name, cr.Annotations[requestAnnotation], false, updateStepNames(spec.Mode)...)
+	if err := steps.run(ctx, stepAgentHiveKey, func() error {
+		if p.instanceKeys == nil {
+			return nil
+		}
+		if (agenthiveAccessCapability{}).Enabled(spec) {
+			return p.ensureAgentHiveInstanceKey(ctx, spec)
+		}
+		return p.instanceKeys.RevokeInstanceKey(ctx, spec.ID, spec.Namespace)
+	}); err != nil {
+		return applyResult{}, err
+	}
 
 	// Capability namespaces: sandbox + extension capabilities (#326).
 	// applyCapabilityNamespaces now handles k8s-sandbox through the

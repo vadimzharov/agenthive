@@ -241,6 +241,30 @@ func TestInstanceKeyCannotReadOwnerOnlyResources(t *testing.T) {
 	}
 }
 
+func TestDisabledInstanceKeyFailsAuthentication(t *testing.T) {
+	k8s, dyn, store := newAPIKeyE2EClients(t)
+	server := newAPIKeyE2EServer(t, k8s, dyn, store, NewAuditLogger(&bytes.Buffer{}))
+	localAuth := NewLocalAuthenticator(k8s, apiKeyE2ENamespace, "users", []string{"admin"}, []byte("test-session-key-must-be-32-bytes!!"), nil)
+	localAuth.parseAndStore(apiKeyE2EUsers(t, "admin"))
+	server.SetLocalAuth(localAuth)
+	server.SetAPIKeyAuth(store, []string{"admin"})
+	const id = "bcdfghjklmnp"
+	resolver := mapInstanceKeyResolver{id: {Owner: "local:admin", Enabled: true, Exists: true}}
+	server.instanceKeyResolver = resolver
+	server.authenticator.(*AuthenticatorChain).authenticators[0].(*APIKeyAuthenticator).SetInstanceResolver(resolver)
+	if _, err := store.IssueInstanceKey(context.Background(), id, "hive-"+id, "test"); err != nil {
+		t.Fatal(err)
+	}
+	secret, err := k8s.CoreV1().Secrets("hive-"+id).Get(context.Background(), "agenthive-access", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	headers := withAPIKeyE2EJSON(apiKeyE2EBearer(string(secret.Data["api-key"])))
+	apiKeyE2EAssertStatus(t, server, http.MethodGet, "/api/auth/me", "", headers, http.StatusOK)
+	resolver[id] = InstanceKeyResolution{Owner: "local:admin", Exists: true, Enabled: false}
+	apiKeyE2EAssertStatus(t, server, http.MethodGet, "/api/auth/me", "", headers, http.StatusUnauthorized)
+}
+
 func TestInstanceKeyListContainsOnlyItsChildren(t *testing.T) {
 	k8s, dyn, store := newAPIKeyE2EClients(t)
 	server := newAPIKeyE2EServer(t, k8s, dyn, store, NewAuditLogger(&bytes.Buffer{}))

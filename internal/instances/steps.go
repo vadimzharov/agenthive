@@ -19,6 +19,7 @@ const (
 	stepBuildNS              = "Build namespace"
 	stepBuildTLS             = "Buildkit TLS"
 	stepCapabilityNamespaces = "Capability namespaces"
+	stepAgentHiveKey         = "Issue AgentHive key"
 	stepCapabilityCharts     = "Capability charts"
 	stepPolicies             = "Quota and network policies"
 	stepCredentials          = "Credentials"
@@ -50,7 +51,7 @@ func updateStepNames(mode string) []string {
 	if mode == "task" {
 		last = stepTaskRunning
 	}
-	return []string{stepCapabilityNamespaces, stepCapabilityCharts, stepBuildNS, stepBuildTLS, stepCredentials, stepPolicies, stepMigrateVolumes, stepRelease, stepResizeVolumes, stepStuckPods, stepSandboxOff, stepBuildOff, last}
+	return []string{stepAgentHiveKey, stepCapabilityNamespaces, stepCapabilityCharts, stepBuildNS, stepBuildTLS, stepCredentials, stepPolicies, stepMigrateVolumes, stepRelease, stepResizeVolumes, stepStuckPods, stepSandboxOff, stepBuildOff, last}
 }
 
 func (p *Provisioner) newSteps(ctx context.Context, id, request string, creating bool, names ...string) *stepRecorder {
