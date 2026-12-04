@@ -39,7 +39,9 @@ func (s *Server) instanceFor(w http.ResponseWriter, r *http.Request) (*instances
 
 	id := identityFromContext(r.Context())
 	role := roleFromContext(r.Context())
-	isAdmin := role == "admin"
+	// Instance keys always act with user-level visibility, including keys
+	// whose owner is an admin. Their role must not bypass owner/lineage checks.
+	isAdmin := role == "admin" && !(id.Via == "api-key" && id.APIKeyScope == "instance")
 
 	var spec *instances.StoredSpec
 	isAlias := false
@@ -71,6 +73,14 @@ func (s *Server) instanceFor(w http.ResponseWriter, r *http.Request) (*instances
 	if !isAdmin && instances.EffectiveOwner(spec.Owner) != instances.EffectiveOwner(id.Subject) {
 		writeError(w, http.StatusNotFound, instances.ErrNotFound)
 		return nil, false, false
+	}
+	if id.Via == "api-key" && id.APIKeyScope == "instance" {
+		resolved, err := s.instanceKeyResolver.ResolveInstanceKey(r.Context(), spec.ID)
+		selfRead := r.Pattern == "GET /api/instances/{id}" && spec.ID == id.Instance
+		if err != nil || (!selfRead && (spec.ID == id.Instance || resolved.ParentID != id.Instance)) {
+			writeError(w, http.StatusNotFound, instances.ErrNotFound)
+			return nil, false, false
+		}
 	}
 
 	// Write Deprecation header for alias hits.
