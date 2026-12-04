@@ -45,8 +45,39 @@ func TestCapabilityMarkerStartupGateStates(t *testing.T) {
 				if wantErr := !marker && hasInstance; (err != nil) != wantErr {
 					t.Fatalf("gate error=%v, wantErr=%v", err, wantErr)
 				}
+				// Fresh-install path (no marker, no instances) must create the marker.
+				if !marker && !hasInstance {
+					ok, err := store.CapabilityMigrationMarkerValid(ctx)
+					if err != nil || !ok {
+						t.Fatalf("fresh-install path did not create marker: ok=%v err=%v", ok, err)
+					}
+				}
 			})
 		}
+	}
+}
+
+func TestCapabilityMarkerStartupGateAlreadyExists(t *testing.T) {
+	ctx := context.Background()
+	cs := fake.NewSimpleClientset()
+	// Simulate another replica creating the marker between our List and Create.
+	cs.PrependReactor("create", "configmaps", func(k8stesting.Action) (bool, runtime.Object, error) {
+		_ = cs.Tracker().Add(&corev1.ConfigMap{
+			ObjectMeta: metav1.ObjectMeta{Name: instances.CapabilityMigrationMarkerName, Namespace: testNS},
+			Data:       map[string]string{instances.CapabilityMigrationMarkerKey: instances.CapabilityMigrationMarkerV1, "buildVersion": "other-replica"},
+		})
+		return true, nil, apierrors.NewAlreadyExists(schema.GroupResource{Resource: "configmaps"}, instances.CapabilityMigrationMarkerName)
+	})
+	gvr := schema.GroupVersionResource{Group: "agenthive.io", Version: "v1alpha1", Resource: "agentinstances"}
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{gvr: "AgentInstanceList"})
+	store := instances.NewStore(cs, dyn, testNS)
+	err := requireCapabilityMigrationMarker(ctx, store)
+	if err != nil {
+		t.Fatalf("AlreadyExists must be treated as success: %v", err)
+	}
+	ok, err := store.CapabilityMigrationMarkerValid(ctx)
+	if err != nil || !ok {
+		t.Fatalf("marker not valid after AlreadyExists: ok=%v err=%v", ok, err)
 	}
 }
 

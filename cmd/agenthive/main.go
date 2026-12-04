@@ -250,9 +250,6 @@ func run() error {
 	if err := mgr.Add(workspaceReaperRunnable{provisioner: provisioner}); err != nil {
 		return fmt.Errorf("registering workspace reaper: %w", err)
 	}
-	if err := mgr.Add(capabilityMigrationRunnable{store: store, buildVersion: version.Version}); err != nil {
-		return fmt.Errorf("registering capability migration sweep: %w", err)
-	}
 	srv.SetKnownUsers(apiserver.NewKnownUsers(clientset, storeNamespace))
 
 	// Created before any goroutine launch below so both the HTTP server
@@ -415,6 +412,8 @@ func run() error {
 }
 
 // requireCapabilityMigrationMarker prevents schema-pruned records from starting without the v0.6.8 migration marker.
+// On a fresh install with zero instances it creates the marker synchronously so the
+// chart guard and the startup gate are satisfied before the API server begins serving.
 func requireCapabilityMigrationMarker(ctx context.Context, store *instances.Store) error {
 	ok, err := store.CapabilityMigrationMarkerValid(ctx)
 	if err != nil {
@@ -429,6 +428,10 @@ func requireCapabilityMigrationMarker(ctx context.Context, store *instances.Stor
 	}
 	if len(specs) > 0 {
 		return fmt.Errorf("capability migration marker missing; upgrade to v0.6.8 or later first and let it start once; see the upgrade notes")
+	}
+	// Fresh install with zero instances — create the marker now.
+	if err := store.WriteCapabilityMigrationMarker(ctx, version.Version); err != nil {
+		return fmt.Errorf("creating capability migration marker: %w", err)
 	}
 	return nil
 }
