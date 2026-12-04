@@ -60,6 +60,47 @@ func TestChartHashDeterministicAndNormalized(t *testing.T) {
 	}
 }
 
+func TestChartHashIgnoresSelectedComments(t *testing.T) {
+	base := fstest.MapFS{
+		"Chart.yaml":              &fstest.MapFile{Data: []byte("apiVersion: v2\nversion: 1.0.0\nappVersion: 1.0\n")},
+		"values.yaml":             &fstest.MapFile{Data: []byte("replicas: 2\n")},
+		"templates/resource.yaml": &fstest.MapFile{Data: []byte("kind: ConfigMap\nmetadata:\n  name: example\n")},
+		"templates/_helpers.tpl":  &fstest.MapFile{Data: []byte("{{ define \"name\" }}example{{ end }}\n")},
+		"files/entrypoint.sh":     &fstest.MapFile{Data: []byte("#!/bin/sh\necho ok\n")},
+	}
+	baseline := hashChartFS(base)
+
+	withComments := copyChartFS(t, base)
+	withComments["values.yaml"] = &fstest.MapFile{Data: []byte("# value comment\nreplicas: 2\n")}
+	withComments["templates/resource.yaml"] = &fstest.MapFile{Data: []byte("# template comment\nkind: ConfigMap\n\nmetadata:\n  name: example\n")}
+	withComments["templates/_helpers.tpl"] = &fstest.MapFile{Data: []byte("{{/* one line */}}\n{{- /* multi\nline */ -}}\n{{ define \"name\" }}example{{ end }}\n")}
+	if got := hashChartFS(withComments); got != baseline {
+		t.Fatalf("comment-only changes changed hash: %q != %q", got, baseline)
+	}
+
+	for name, changed := range map[string]fstest.MapFS{
+		"values.yaml value": func() fstest.MapFS {
+			m := copyChartFS(t, base)
+			m["values.yaml"] = &fstest.MapFile{Data: []byte("replicas: 3\n")}
+			return m
+		}(),
+		"template line": func() fstest.MapFS {
+			m := copyChartFS(t, base)
+			m["templates/resource.yaml"] = &fstest.MapFile{Data: []byte("kind: Secret\nmetadata:\n  name: example\n")}
+			return m
+		}(),
+		"script comment": func() fstest.MapFS {
+			m := copyChartFS(t, base)
+			m["files/entrypoint.sh"] = &fstest.MapFile{Data: []byte("#!/bin/sh\n# changed comment\necho ok\n")}
+			return m
+		}(),
+	} {
+		if got := hashChartFS(changed); got == baseline {
+			t.Errorf("%s change did not change hash", name)
+		}
+	}
+}
+
 func TestChartVersionDoesNotAppearInPodTemplateMetadata(t *testing.T) {
 	chart, err := fs.ReadFile(charts.AgentHiveInstanceFS, "agenthive-instance/Chart.yaml")
 	if err != nil {
