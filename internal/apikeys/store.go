@@ -471,6 +471,9 @@ func (s *Store) List(ctx context.Context, ownerSubject string) ([]*Key, error) {
 		if !isAPIKeySecret(&secs.Items[i]) {
 			continue
 		}
+		if secs.Items[i].Annotations[AnnotationScope] == string(ScopeInstance) {
+			continue
+		}
 		keys = append(keys, s.secretToKey(&secs.Items[i]))
 	}
 
@@ -506,6 +509,9 @@ func (s *Store) Delete(ctx context.Context, id string) error {
 		return fmt.Errorf("getting API key Secret: %w", err)
 	}
 	if !isAPIKeySecret(sec) {
+		return ErrNotFound
+	}
+	if sec.Annotations[AnnotationScope] == string(ScopeInstance) {
 		return ErrNotFound
 	}
 	if err := s.client.CoreV1().Secrets(s.namespace).Delete(ctx, name, metav1.DeleteOptions{}); err != nil {

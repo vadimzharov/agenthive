@@ -364,6 +364,27 @@ func TestRouteEntriesReadOnlyClassification(t *testing.T) {
 		if _, ok := readOnlyAllowedPatterns[entry.pattern]; !ok {
 			t.Errorf("route %q has no read-only classification", entry.pattern)
 		}
+		if _, ok := instanceAllowedPatterns[entry.pattern]; !ok {
+			t.Errorf("route %q has no instance scope classification", entry.pattern)
+		}
+	}
+}
+
+func TestInstanceScopeAllowlist(t *testing.T) {
+	for _, pattern := range []string{"GET /healthz", "GET /api/auth/config", "GET /api/instances", "POST /api/instances", "DELETE /api/instances/{id}/tasks/{taskId}", "GET /api/credentials"} {
+		if !instanceAllowedPatterns[pattern] {
+			t.Errorf("expected instance scope allow: %s", pattern)
+		}
+	}
+	for _, pattern := range []string{"POST /api/auth/login", "GET /api/instances/{id}/details", "GET /api/instances/{id}/terminal/", "GET /api/custom-skills/{name}"} {
+		if instanceAllowedPatterns[pattern] {
+			t.Errorf("expected instance scope deny: %s", pattern)
+		}
+	}
+	for pattern := range instanceAllowedPatterns {
+		if _, ok := readOnlyAllowedPatterns[pattern]; !ok {
+			t.Errorf("instance pattern %q is not a registered classification source", pattern)
+		}
 	}
 }
 
