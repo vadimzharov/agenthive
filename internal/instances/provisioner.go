@@ -1140,6 +1140,9 @@ func (p *Provisioner) checkPersistentVolumeUpdate(ctx context.Context, spec Stor
 	}
 	sts, err := p.k8s.AppsV1().StatefulSets(spec.Namespace).Get(ctx, spec.workloadName(), metav1.GetOptions{})
 	if err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil
+		}
 		return fmt.Errorf("checking persistent volumes: %w", err)
 	}
 	if len(sts.Spec.VolumeClaimTemplates) != 0 {
