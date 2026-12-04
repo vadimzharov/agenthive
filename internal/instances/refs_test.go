@@ -23,6 +23,9 @@ func (f fakeCredKinds) EnvMaterial(context.Context, []string) (map[string]string
 func (f fakeCredKinds) MergedDockerConfigJSON(context.Context, []string) (string, error) {
 	return "", nil
 }
+func (f fakeCredKinds) FileMaterials(context.Context, []string) ([]credentials.FileMaterial, error) {
+	return nil, nil
+}
 func (f fakeCredKinds) CredentialKind(_ context.Context, name string) (string, error) {
 	return f[name], nil
 }
@@ -141,11 +144,11 @@ func TestResolveCredentialReferenceErrorsDoNotRevealForeignCredentials(t *testin
 
 func TestReferenceUsage(t *testing.T) {
 	u := referenceUsage([]StoredSpec{
-		{Name: "b", SSHCredentialID: "ssh-id", EnvCredentialIDs: []string{"env-id"}, Repos: []RepoSpec{{URL: "git@github.com:o/r.git"}}},
-		{Name: "a", SSHCredentialID: "ssh-id", EnvCredentialIDs: []string{"env-id", "env-id"}, DockerConfigCredentialIDs: []string{"registry-id"}},
+		{Name: "b", SSHCredentialID: "ssh-id", EnvCredentialIDs: []string{"env-id"}, FileCredentialIDs: []string{"file-id"}, Repos: []RepoSpec{{URL: "git@github.com:o/r.git"}}},
+		{Name: "a", SSHCredentialID: "ssh-id", EnvCredentialIDs: []string{"env-id", "env-id"}, FileCredentialNames: []string{"file-name"}, DockerConfigCredentialIDs: []string{"registry-id"}},
 		{Name: "c", RepoURL: " git@github.com:o/r/ "},
 	})
-	want := map[string][]string{"ssh-id": {"a", "b"}, "env-id": {"a", "b"}, "registry-id": {"a"}}
+	want := map[string][]string{"ssh-id": {"a", "b"}, "env-id": {"a", "b"}, "file-id": {"b"}, "file-name": {"a"}, "registry-id": {"a"}}
 	if !reflect.DeepEqual(u.Credentials, want) {
 		t.Fatalf("credentials usage = %v, want %v", u.Credentials, want)
 	}

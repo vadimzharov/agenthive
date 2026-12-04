@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +20,7 @@ import (
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/actor"
+	"github.com/vadimzharov/agenthive/internal/credentials"
 )
 
 func crObj(gen int64, ann map[string]string, deleting bool, finalizers ...string) *v1alpha1.AgentInstance {
@@ -86,6 +89,133 @@ func TestApplyCredentialsDeletesDetachedSecrets(t *testing.T) {
 		if _, err := client.CoreV1().Secrets(namespace).Get(ctx, secret.Name, metav1.GetOptions{}); !apierrors.IsNotFound(err) {
 			t.Errorf("Secret %q still exists or returned unexpected error: %v", secret.Name, err)
 		}
+	}
+}
+
+func TestApplyCredentialsWritesEmptyFileSecretOnDetach(t *testing.T) {
+	ctx := context.Background()
+	ns := "hive-bcdfghjklmnp"
+	release := ns
+	client := fake.NewSimpleClientset()
+	p := &Provisioner{k8s: client, creds: &testCredentialReader{files: []credentials.FileMaterial{{ID: "f1", FileName: "kubeconfig.yaml", Content: []byte("secret")}}}}
+	spec := StoredSpec{Name: "agent", Namespace: ns, WorkloadName: release, FileCredentialIDs: []string{"f1"}}
+	if err := p.applyCredentials(ctx, spec); err != nil {
+		t.Fatal(err)
+	}
+	sec, err := client.CoreV1().Secrets(ns).Get(ctx, fileSecretName(release), metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(sec.Data["kubeconfig.yaml"]) != "secret" {
+		t.Fatalf("file Secret data not applied")
+	}
+	spec.FileCredentialIDs = nil
+	if err := p.applyCredentials(ctx, spec); err != nil {
+		t.Fatal(err)
+	}
+	sec, err = client.CoreV1().Secrets(ns).Get(ctx, fileSecretName(release), metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sec.Data) != 0 {
+		t.Fatalf("detached file Secret retains keys: %v", sec.Data)
+	}
+}
+
+type selectiveFileReader struct{ calls, failAt int }
+
+func (r *selectiveFileReader) SSHMaterial(context.Context, string) (map[string]string, error) {
+	return nil, nil
+}
+func (r *selectiveFileReader) EnvMaterial(context.Context, []string) (map[string]string, error) {
+	return nil, nil
+}
+func (r *selectiveFileReader) MergedDockerConfigJSON(context.Context, []string) (string, error) {
+	return "", nil
+}
+func (r *selectiveFileReader) FileMaterials(_ context.Context, ids []string) ([]credentials.FileMaterial, error) {
+	r.calls++
+	if r.calls == r.failAt {
+		return nil, fmt.Errorf("synthetic write source failure")
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	return []credentials.FileMaterial{{ID: ids[0], FileName: "config.yaml", Content: []byte("bytes")}}, nil
+}
+
+type fileMetadataReader struct {
+	*selectiveFileReader
+	metadata []CredentialMetadata
+}
+
+func (r *fileMetadataReader) CredentialMetadataList(context.Context) ([]CredentialMetadata, error) {
+	return r.metadata, nil
+}
+
+func TestFileEnvVarChangesRenderedAgentEnv(t *testing.T) {
+	p, _ := newReconcileTestProvisioner(t)
+	reader := &fileMetadataReader{selectiveFileReader: &selectiveFileReader{}, metadata: []CredentialMetadata{{ID: "f1", Name: "kube", Kind: "file", FileName: "config.yaml", EnvVar: "KUBECONFIG"}}}
+	p.creds = reader
+	spec := StoredSpec{ID: "bcdfghjklmnp", Name: "agent", Namespace: "hive-bcdfghjklmnp", FileCredentialIDs: []string{"f1"}, AgentType: AgentOpenCode}
+	inputs := renderInputs{harness: HarnessCapabilityImages{}, runtimeImage: RuntimeImage{Repository: "example.com/agent-runtime", Tag: "v1"}}
+	values, err := p.buildValues(context.Background(), spec, inputs, "", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	readEnv := func() string {
+		for _, v := range values["customEnv"].([]map[string]string) {
+			if v["name"] == "KUBECONFIG" {
+				return v["value"]
+			}
+		}
+		return ""
+	}
+	if got := readEnv(); got != "/etc/agenthive/files/config.yaml" {
+		t.Fatalf("file env path=%q", got)
+	}
+	reader.metadata[0].FileName = "new-name.yaml"
+	reader.metadata[0].UpdatedAt = time.Now()
+	values, err = p.buildValues(context.Background(), spec, inputs, "", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := readEnv(); got != "/etc/agenthive/files/new-name.yaml" {
+		t.Fatalf("renamed file env path=%q", got)
+	}
+}
+
+func TestSyncFileCredentialZeroOneManyAndPartialFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		instances  int
+		failAt     int
+		wantFailed []string
+	}{{"zero", 0, 0, nil}, {"one", 1, 0, nil}, {"many partial", 3, 2, []string{"i184-agent-2"}}} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, _ := newReconcileTestProvisioner(t)
+			reader := &selectiveFileReader{failAt: tc.failAt}
+			p.creds = reader
+			ids := []string{"bcdfghjklmnp", "qrstvwxz2456", "bcdfghjklmn2"}
+			for i := 1; i <= tc.instances; i++ {
+				name := fmt.Sprintf("i184-agent-%d", i)
+				spec := StoredSpec{ID: ids[i-1], Name: name, Namespace: "hive-" + fmt.Sprint(i), WorkloadName: "agent-" + fmt.Sprint(i), Mode: "task", FileCredentialIDs: []string{"credential-id"}}
+				createTestCR(t, p, spec, 1, "request")
+			}
+			failed := p.SyncFileCredential(context.Background(), "credential-id", false)
+			if !reflect.DeepEqual(failed, tc.wantFailed) {
+				t.Fatalf("failed=%v want %v", failed, tc.wantFailed)
+			}
+			if tc.instances > 0 {
+				first, err := p.k8s.CoreV1().Secrets("hive-1").Get(context.Background(), fileSecretName("hive-1"), metav1.GetOptions{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if tc.failAt != 1 && string(first.Data["config.yaml"]) != "bytes" {
+					t.Fatalf("first file Secret not propagated")
+				}
+			}
+		})
 	}
 }
 
@@ -189,6 +319,7 @@ func TestApplyCredentialsDockerConfigBuildNamespace(t *testing.T) {
 
 type testCredentialReader struct {
 	dockerConfig string
+	files        []credentials.FileMaterial
 }
 
 func (r *testCredentialReader) SSHMaterial(context.Context, string) (map[string]string, error) {
@@ -201,6 +332,15 @@ func (r *testCredentialReader) EnvMaterial(context.Context, []string) (map[strin
 
 func (r *testCredentialReader) MergedDockerConfigJSON(context.Context, []string) (string, error) {
 	return r.dockerConfig, nil
+}
+func (r *testCredentialReader) FileMaterials(_ context.Context, ids []string) ([]credentials.FileMaterial, error) {
+	var out []credentials.FileMaterial
+	for _, f := range r.files {
+		if containsString(ids, f.ID) {
+			out = append(out, f)
+		}
+	}
+	return out, nil
 }
 
 func createTestCR(t *testing.T, p *Provisioner, spec StoredSpec, gen int64, requestID string) {
@@ -619,6 +759,50 @@ func TestSweepPendingCredentials(t *testing.T) {
 		_, err := client.CoreV1().Secrets(storeTestNS).Get(ctx, pendingCredentialsName(id), metav1.GetOptions{})
 		if gone := apierrors.IsNotFound(err); gone != wantGone {
 			t.Errorf("%s: gone=%v, want %v", id, gone, wantGone)
+		}
+	}
+}
+
+func TestSyncFileCredentialRerenderIsRequestedWithoutWaiting(t *testing.T) {
+	for _, rerender := range []bool{false, true} {
+		t.Run(fmt.Sprintf("rerender=%t", rerender), func(t *testing.T) {
+			p, _ := newReconcileTestProvisioner(t)
+			p.creds = &selectiveFileReader{}
+			spec := StoredSpec{ID: "bcdfghjklmnp", Name: "i184-agent", Namespace: "hive-i184", WorkloadName: "agent", Mode: "persistent", FileCredentialIDs: []string{"credential-id"}}
+			createTestCR(t, p, spec, 1, "old-request")
+			failed := p.SyncFileCredential(context.Background(), "credential-id", rerender)
+			if len(failed) != 0 {
+				t.Fatalf("sync failures = %v", failed)
+			}
+			cr, err := p.store.GetCR(context.Background(), spec.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := cr.Annotations[requestAnnotation]
+			if rerender && (got == "" || got == "old-request") {
+				t.Fatalf("request annotation = %q, expected async request", got)
+			}
+			if !rerender && got != "old-request" {
+				t.Fatalf("content-only update changed request annotation to %q", got)
+			}
+		})
+	}
+}
+
+func TestReplaceSecretSkipsIdenticalData(t *testing.T) {
+	p, _ := newReconcileTestProvisioner(t)
+	ctx := context.Background()
+	if err := p.replaceSecret(ctx, "hive-i184", "agent-env", corev1.SecretTypeOpaque, map[string]string{"A": "one"}); err != nil {
+		t.Fatal(err)
+	}
+	before := len(p.k8s.(*fake.Clientset).Actions())
+	if err := p.replaceSecret(ctx, "hive-i184", "agent-env", corev1.SecretTypeOpaque, map[string]string{"A": "one"}); err != nil {
+		t.Fatal(err)
+	}
+	actions := p.k8s.(*fake.Clientset).Actions()[before:]
+	for _, action := range actions {
+		if action.GetVerb() == "update" {
+			t.Fatal("identical Secret data caused an Update")
 		}
 	}
 }

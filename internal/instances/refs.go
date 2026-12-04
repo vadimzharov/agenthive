@@ -167,6 +167,70 @@ func (p *Provisioner) resolveCredentialReferences(ctx context.Context, owner str
 	return sshID, envIDs, registryIDs, nil
 }
 
+func (p *Provisioner) resolveFileCredentialReferences(ctx context.Context, owner string, names, ids []string, existing map[string]bool) ([]string, []string, error) {
+	reader, ok := p.creds.(CredentialMetadataReader)
+	if !ok {
+		if ids == nil {
+			ids = append([]string(nil), names...)
+		}
+		return ids, names, nil
+	}
+	accessible, err := reader.AccessibleCredentialIDs(ctx, effectiveOwner(owner))
+	if err != nil {
+		return nil, nil, err
+	}
+	out := make([]string, 0, max(len(ids), len(names)))
+	resolve := func(id, name string) (CredentialMetadata, error) {
+		var m CredentialMetadata
+		var found bool
+		if id != "" {
+			m, found, err = reader.CredentialByID(ctx, id)
+		} else {
+			m, found, err = reader.ResolveCredentialName(ctx, name, accessible)
+		}
+		if err != nil {
+			return m, err
+		}
+		key := id
+		if key == "" {
+			key = name
+		}
+		if (!found || !containsString(accessible, m.ID)) && (existing == nil || !existing[id]) {
+			return m, fmt.Errorf("file credential %q does not exist -- detach it or recreate it", key)
+		}
+		if m.Kind != "file" {
+			return m, fmt.Errorf("credential %q is of kind %s, not file", key, m.Kind)
+		}
+		return m, nil
+	}
+	if len(ids) > 0 {
+		for _, id := range ids {
+			m, e := resolve(id, "")
+			if e != nil {
+				return nil, nil, e
+			}
+			out = append(out, m.ID)
+		}
+	} else {
+		for _, name := range names {
+			m, e := resolve("", name)
+			if e != nil {
+				return nil, nil, e
+			}
+			out = append(out, m.ID)
+		}
+	}
+	resolvedNames := make([]string, len(out))
+	for i, id := range out {
+		m, _, e := reader.CredentialByID(ctx, id)
+		if e != nil {
+			return nil, nil, e
+		}
+		resolvedNames[i] = m.Name
+	}
+	return out, resolvedNames, nil
+}
+
 func credentialRefs(ids, names []string) []string {
 	if ids == nil {
 		return names
@@ -276,6 +340,9 @@ func referenceUsage(specs []StoredSpec) ReferenceUsage {
 			add(u.Credentials, id, spec.Name)
 		}
 		for _, id := range credentialRefs(spec.DockerConfigCredentialIDs, spec.DockerConfigCredentialNames) {
+			add(u.Credentials, id, spec.Name)
+		}
+		for _, id := range credentialRefs(spec.FileCredentialIDs, spec.FileCredentialNames) {
 			add(u.Credentials, id, spec.Name)
 		}
 		for _, r := range normalizeRepos(spec.Repos, spec.RepoURL, "") {

@@ -253,7 +253,7 @@ func TestResolveCredentialRequestNamesBlocksForeignCredentials(t *testing.T) {
 	envNames := []string{}
 	regIDs := []string{}
 	regNames := []string{}
-	err = resolveCredentialRequestNames(w, r, manager, nil, &sshID, &sshName, &envIDs, &envNames, &regIDs, &regNames)
+	err = resolveCredentialRequestNames(w, r, manager, nil, &sshID, &sshName, &envIDs, &envNames, &regIDs, &regNames, nil, nil)
 	if err == nil {
 		t.Fatal("admin attaching alice's credential should fail")
 	}
@@ -271,7 +271,7 @@ func TestResolveCredentialRequestNamesBlocksForeignCredentials(t *testing.T) {
 	envNames = []string{}
 	regIDs = []string{}
 	regNames = []string{}
-	err = resolveCredentialRequestNames(w, r, manager, nil, &sshID, &sshName, &envIDs, &envNames, &regIDs, &regNames)
+	err = resolveCredentialRequestNames(w, r, manager, nil, &sshID, &sshName, &envIDs, &envNames, &regIDs, &regNames, nil, nil)
 	if err == nil {
 		t.Fatal("admin resolving alice's credential by name should fail")
 	}
@@ -318,7 +318,7 @@ func TestResolveCredentialRequestNamesAmbiguousForAdmin(t *testing.T) {
 	envNames := []string{}
 	regIDs := []string{}
 	regNames := []string{}
-	err = resolveCredentialRequestNames(w, r, manager, nil, &sshID, &sshName, &envIDs, &envNames, &regIDs, &regNames)
+	err = resolveCredentialRequestNames(w, r, manager, nil, &sshID, &sshName, &envIDs, &envNames, &regIDs, &regNames, nil, nil)
 	if err == nil {
 		t.Fatal("admin resolving ambiguous name should fail")
 	}
@@ -354,7 +354,7 @@ func TestResolveCredentialRequestNamesWithRealManager(t *testing.T) {
 	envNames := []string{}
 	regIDs := []string{}
 	regNames := []string{}
-	err = resolveCredentialRequestNames(w, r, manager, nil, &sshID, &sshName, &envIDs, &envNames, &regIDs, &regNames)
+	err = resolveCredentialRequestNames(w, r, manager, nil, &sshID, &sshName, &envIDs, &envNames, &regIDs, &regNames, nil, nil)
 	if err != nil {
 		t.Fatalf("alice resolving own credential by ID: %v", err)
 	}
@@ -369,7 +369,7 @@ func TestResolveCredentialRequestNamesWithRealManager(t *testing.T) {
 	envNames = []string{"alice-env"}
 	regIDs = []string{}
 	regNames = []string{}
-	err = resolveCredentialRequestNames(w, r, manager, nil, &sshID, &sshName, &envIDs, &envNames, &regIDs, &regNames)
+	err = resolveCredentialRequestNames(w, r, manager, nil, &sshID, &sshName, &envIDs, &envNames, &regIDs, &regNames, nil, nil)
 	if err != nil {
 		t.Fatalf("alice resolving own credential by name: %v", err)
 	}
@@ -404,7 +404,7 @@ func TestResolveCredentialRequestNamesAcceptsAttachedOnUpdate(t *testing.T) {
 		r := httptest.NewRequest("PUT", "/api/instances/x", nil).WithContext(adminCtx)
 		sshID, sshName := "", ""
 		envNames, regIDs, regNames := []string{}, []string{}, []string{}
-		return resolveCredentialRequestNames(w, r, manager, attached, &sshID, &sshName, &ids, &envNames, &regIDs, &regNames)
+		return resolveCredentialRequestNames(w, r, manager, attached, &sshID, &sshName, &ids, &envNames, &regIDs, &regNames, nil, nil)
 	}
 	if err := run([]string{attachedCred.ID}); err != nil {
 		t.Fatalf("admin re-sending alice's attached credential: %v", err)

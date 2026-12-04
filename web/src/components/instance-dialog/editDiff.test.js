@@ -153,3 +153,16 @@ test("buildEditDiffRows: unknown capability uses id as name", () => {
   assert.strictEqual(rows[0].label, "custom-caps");
   assert.strictEqual(rows[0].kind, "added");
 });
+
+test("buildEditDiffRows: file credential changes show names only", () => {
+  const rows = buildEditDiffRows({
+    baseline: { credentials: { fileCredentialIds: ["kubeconfig.yaml"] } },
+    current: { credentials: { fileCredentialIds: ["deploy-key.pem"] } },
+    labels: { credentials: { fileCredentialIds: "Files" } },
+  });
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].label, "Files");
+  assert.equal(rows[0].before, "kubeconfig.yaml");
+  assert.equal(rows[0].after, "deploy-key.pem");
+  assert.doesNotMatch(JSON.stringify(rows), /content|base64|secret bytes/i);
+});

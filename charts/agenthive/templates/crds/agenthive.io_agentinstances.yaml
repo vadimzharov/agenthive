@@ -136,6 +136,14 @@ spec:
                 items:
                   type: string
                 type: array
+              fileCredentialIds:
+                items:
+                  type: string
+                type: array
+              fileCredentialNames:
+                items:
+                  type: string
+                type: array
               env:
                 items:
                   type: object

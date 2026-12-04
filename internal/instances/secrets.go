@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"fmt"
+	"sort"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -19,6 +20,7 @@ type CredentialReader interface {
 	SSHMaterial(ctx context.Context, id string) (map[string]string, error)
 	EnvMaterial(ctx context.Context, ids []string) (map[string]string, error)
 	MergedDockerConfigJSON(ctx context.Context, ids []string) (string, error)
+	FileMaterials(ctx context.Context, ids []string) ([]credentials.FileMaterial, error)
 }
 
 type CredentialValidator interface {
@@ -60,6 +62,7 @@ type CredentialMetadataLister interface {
 func sshSecretName(release string) string          { return release + "-ssh" }
 func envSecretName(release string) string          { return release + "-env" }
 func dockerConfigSecretName(release string) string { return release + "-docker-config" }
+func fileSecretName(release string) string         { return release + "-files" }
 
 // applyCredentials copies the current value of whatever credentials spec
 // references (from the library, via reader) into this instance's own
@@ -128,8 +131,56 @@ func (p *Provisioner) applyCredentials(ctx context.Context, spec StoredSpec) err
 			}
 		}
 	}
+	fileIDs := credentialRefs(spec.FileCredentialIDs, spec.FileCredentialNames)
+	var fileData = map[string]string{}
+	if len(fileIDs) > 0 {
+		files, err := p.creds.FileMaterials(ctx, fileIDs)
+		if err != nil {
+			return fmt.Errorf("fetching file credentials: %w", err)
+		}
+		for _, f := range files {
+			fileData[f.FileName] = string(f.Content)
+		}
+	}
+	if err := p.replaceSecret(ctx, namespace, fileSecretName(release), corev1.SecretTypeOpaque, fileData); err != nil {
+		return fmt.Errorf("writing file credentials secret: %w", err)
+	}
 
 	return nil
+}
+
+// SyncFileCredential reapplies one edited file credential to every attached instance.
+func (p *Provisioner) SyncFileCredential(ctx context.Context, credID string, rerender bool) []string {
+	usage, err := p.ReferenceUsage(ctx)
+	if err != nil {
+		return []string{"<usage lookup>"}
+	}
+	names := usage.Credentials[credID]
+	sort.Strings(names)
+	var failed []string
+	for _, name := range names {
+		spec, err := p.store.Get(ctx, name)
+		if err != nil {
+			failed = append(failed, name)
+			continue
+		}
+		if err = p.applyCredentials(ctx, *spec); err != nil {
+			failed = append(failed, name)
+			continue
+		}
+		// A changed envVar or fileName changes the rendered pod template.
+		if rerender && spec.Mode != "task" {
+			reqID, idErr := newRequestID()
+			if idErr != nil {
+				failed = append(failed, name)
+				continue
+			}
+			if err = p.store.RequestUpdate(ctx, spec.ID, reqID); err != nil {
+				failed = append(failed, name)
+			}
+		}
+	}
+	return failed
 }
 
 // replaceSecret creates the Secret if absent, or overwrites its entire
@@ -149,8 +200,8 @@ func (p *Provisioner) replaceSecret(ctx context.Context, namespace, name string,
 				Namespace: namespace,
 				Labels:    map[string]string{managedByLabel: managedByValue},
 			},
-			Type:       secretType,
-			StringData: data,
+			Type: secretType,
+			Data: secretBytes(data),
 		}
 		_, err := p.k8s.CoreV1().Secrets(namespace).Create(ctx, sec, metav1.CreateOptions{})
 		return err
@@ -165,10 +216,18 @@ func (p *Provisioner) replaceSecret(ctx context.Context, namespace, name string,
 	if existing.Type == secretType && secretDataEqual(existing.Data, data) {
 		return nil
 	}
-	existing.Data = nil
-	existing.StringData = data
+	existing.Data = secretBytes(data)
+	existing.StringData = nil
 	_, err = p.k8s.CoreV1().Secrets(namespace).Update(ctx, existing, metav1.UpdateOptions{})
 	return err
+}
+
+func secretBytes(data map[string]string) map[string][]byte {
+	out := make(map[string][]byte, len(data))
+	for k, v := range data {
+		out[k] = []byte(v)
+	}
+	return out
 }
 
 func (p *Provisioner) deleteSecret(ctx context.Context, namespace, name string) error {

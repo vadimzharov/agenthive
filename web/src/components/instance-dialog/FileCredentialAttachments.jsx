@@ -1,0 +1,23 @@
+import React from "react";
+import { Button } from "../ui/button";
+
+export function FileCredentialAttachments({ credentials = [], selectedIds = [], onChange }) {
+  const attached = selectedIds.map((id) => credentials.find((item) => item.id === id) || { id, name: id, missing: true });
+  function toggle(credential) {
+    const next = selectedIds.includes(credential.id)
+      ? selectedIds.filter((id) => id !== credential.id)
+      : [...selectedIds, credential.id];
+    onChange(next.map((id) => credentials.find((item) => item.id === id) || { id, name: id }));
+  }
+  return <section className="mt-5">
+    <div className="mb-2 flex items-center justify-between"><b className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Files · {selectedIds.length}</b></div>
+    <div className="space-y-2">
+      {attached.map((file) => <div key={file.id} className="flex items-center justify-between rounded-lg border border-border px-3 py-2 text-sm">
+        <div><b>{file.name}</b><div className="text-xs text-muted-foreground">{file.fileName ? `${file.fileName} · /etc/agenthive/files/${file.fileName}` : "Credential unavailable"}{file.envVar ? ` · ${file.envVar}` : ""}</div></div>
+        <Button type="button" variant="secondary" size="sm" onClick={() => toggle(file)}>Remove</Button>
+      </div>)}
+    </div>
+    {credentials.filter((c) => !selectedIds.includes(c.id)).length > 0 && <div className="mt-2 flex flex-wrap gap-2">{credentials.filter((c) => !selectedIds.includes(c.id)).map((c) => <Button type="button" variant="secondary" size="sm" key={c.id} onClick={() => toggle(c)}>Add {c.name}</Button>)}</div>}
+    {!credentials.length && !selectedIds.length && <p className="text-xs text-muted-foreground">Create a file credential in the Credentials page to attach it here.</p>}
+  </section>;
+}

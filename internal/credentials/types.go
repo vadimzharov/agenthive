@@ -19,10 +19,18 @@ import "time"
 
 type Kind string
 
+type FileMaterial struct {
+	ID       string
+	FileName string
+	EnvVar   string
+	Content  []byte
+}
+
 const (
 	KindSSH      Kind = "ssh"
 	KindEnv      Kind = "env"
 	KindRegistry Kind = "registry"
+	KindFile     Kind = "file"
 )
 
 // Credential is what the API/UI sees: metadata only, never the secret
@@ -45,6 +53,11 @@ type Credential struct {
 	// "ghcr.io"), same "what it's for, never the value" reasoning as
 	// EnvKeys above (the username/password themselves never round-trip).
 	RegistryServer string    `json:"registryServer,omitempty"`
+	FileName       string    `json:"fileName,omitempty"`
+	Size           int       `json:"size,omitempty"`
+	EnvVar         string    `json:"envVar,omitempty"`
+	Description    string    `json:"description,omitempty"`
+	SyncFailures   []string  `json:"syncFailures,omitempty"`
 	CreatedAt      time.Time `json:"createdAt"`
 	// UpdatedBy is the actor who last created/modified this credential (issue #223).
 	UpdatedBy string `json:"updatedBy,omitempty"`
@@ -79,6 +92,10 @@ type CreateRequest struct {
 	RegistryServer   string `json:"registryServer,omitempty"`
 	RegistryUsername string `json:"registryUsername,omitempty"`
 	RegistryPassword string `json:"registryPassword,omitempty"`
+	FileName         string `json:"fileName,omitempty"`
+	EnvVar           string `json:"envVar,omitempty"`
+	ContentBase64    string `json:"contentBase64,omitempty"`
+	Description      string `json:"description,omitempty"`
 }
 
 // UpdateRequest changes credential material without ever returning it. Nil
@@ -93,4 +110,8 @@ type UpdateRequest struct {
 	RegistryServer   *string            `json:"registryServer,omitempty"`
 	RegistryUsername *string            `json:"registryUsername,omitempty"`
 	RegistryPassword *string            `json:"registryPassword,omitempty"`
+	FileName         *string            `json:"fileName,omitempty"`
+	EnvVar           *string            `json:"envVar,omitempty"`
+	ContentBase64    *string            `json:"contentBase64,omitempty"`
+	Description      *string            `json:"description,omitempty"`
 }
