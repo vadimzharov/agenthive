@@ -100,6 +100,8 @@ Under the badge, a line says what's going on:
 
 Click the badge or that line to open the agent's
 [Status tab](agent-page.md#status) with the full picture.
+For help interpreting a phase or its reason, see
+[Troubleshooting](../reference/troubleshooting.md#an-agent-stays-in-provisioning-or-becomes-degraded).
 
 ## Stopping and starting agents
 
