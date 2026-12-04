@@ -27,8 +27,8 @@ The agent Kubernetes StatefulSet uses `OnDelete`: Helm can update its pod templa
 
 Custom environment variable changes update the pod template and need a
 restart to reach a persistent agent. File credential content changes update
-the mounted file without a restart; Kubernetes refreshes mounted Kubernetes
-Secret files asynchronously. Changing a file credential's name or environment
+the mounted file without a restart; Kubernetes refreshes files mounted from a
+Kubernetes Secret asynchronously. Changing a file credential's name or environment
 variable requires a new pod template and shows **Restart pending**. Detaching
 a file removes it from the mounted files without restarting the agent.
 
