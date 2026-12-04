@@ -41,4 +41,21 @@ func TestAgentHiveAccessChartEnv(t *testing.T) {
 	if !foundURL || !foundKey || !foundID {
 		t.Fatalf("access env missing or wrong: URL=%v key=%v ID=%v", foundURL, foundKey, foundID)
 	}
+
+	values["agenthiveAccess"] = map[string]interface{}{"enabled": false}
+	rendered = renderInstanceChart(t, values)
+	for name, manifest := range rendered {
+		if !strings.HasSuffix(name, "statefulset.yaml") || strings.TrimSpace(manifest) == "" {
+			continue
+		}
+		statefulSet = appsv1.StatefulSet{}
+		if err := yaml.Unmarshal([]byte(manifest), &statefulSet); err != nil {
+			t.Fatalf("decode disabled StatefulSet: %v", err)
+		}
+		for _, env := range statefulSet.Spec.Template.Spec.Containers[0].Env {
+			if strings.HasPrefix(env.Name, "AGENTHIVE_") {
+				t.Fatalf("disabled capability rendered %s", env.Name)
+			}
+		}
+	}
 }
