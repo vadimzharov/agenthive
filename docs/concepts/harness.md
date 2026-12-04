@@ -106,7 +106,7 @@ curl --cacert "$AGENTHIVE_CA_FILE" \
 ```
 
 AgentHive publishes the certificate to agents of all three supported types.
-Disabling internal TLS removes the certificate mount and environment variable.
+Disabling internal TLS removes the published CA Kubernetes ConfigMaps, certificate mount and environment variable.
 
 ## Capabilities (opt-in additions)
 
