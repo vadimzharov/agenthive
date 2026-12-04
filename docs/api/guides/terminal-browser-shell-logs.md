@@ -42,9 +42,10 @@ curl -H 'Content-Type: application/octet-stream' --data-binary @file.png \
   "$AH/api/instances/$INSTANCE_ID/files?name=file.png&dest=workspace&subpath=my-repo%2Ftestdata"
 ```
 
-The server sanitizes `name` to a single file name. The **Files** tab shows
-the resulting path after upload and offers **Copy path** and **Insert into
-terminal**.
+The server treats `name` as a file name, not a path. For the Uploads
+destination, it adds a unique prefix to the sanitized name. The **Files** tab
+shows the resulting path after upload and offers **Copy path** and **Insert
+into terminal**.
 
 `GET /api/version` reports the active limit in the `maxUploadBytes` field.
 
