@@ -191,6 +191,9 @@ key), ready to be merged into a list with nindent.
 - name: passwd-init
   image: "{{ $.Values.image.repository }}:{{ $.Values.image.tag }}"
   securityContext:
+    {{- if $.Values.readOnlyRootFilesystem }}
+    readOnlyRootFilesystem: true
+    {{- end }}
     runAsUser: 1000
     runAsGroup: 1000
     runAsNonRoot: true
@@ -223,6 +226,10 @@ key), ready to be merged into a list with nindent.
       mkdir -p "${HOME_DIR}/.agents/skills" "${HOME_DIR}/.cache" "${HOME_DIR}/.ssh"
 {{- end }}
   volumeMounts:
+    {{- if $.Values.readOnlyRootFilesystem }}
+    - name: tmp
+      mountPath: /tmp
+    {{- end }}
     - name: passwd-overlay
       mountPath: /tmp/passwd-overlay
 {{- if .withHome }}
@@ -278,6 +285,9 @@ initContainers:
   - name: agent-runtime-copy
     image: {{ include "agenthive-instance.runtimeImageRef" . | quote }}
     securityContext:
+      {{- if .Values.readOnlyRootFilesystem }}
+      readOnlyRootFilesystem: true
+      {{- end }}
       runAsUser: 1000
       runAsGroup: 1000
       runAsNonRoot: true
@@ -291,12 +301,19 @@ initContainers:
         set -euo pipefail
         tar -C /opt/agent-runtime --exclude=./root/lib/apk/exec -cf - . | tar -C /mnt/agent-runtime -xf -
     volumeMounts:
+      {{- if .Values.readOnlyRootFilesystem }}
+      - name: tmp
+        mountPath: /tmp
+      {{- end }}
       - name: agent-runtime
         mountPath: /mnt/agent-runtime
   {{- if .Values.toolbox.enabled }}
   - name: agent-tools-copy
     image: {{ include "agenthive-instance.toolsImageRef" . | quote }}
     securityContext:
+      {{- if .Values.readOnlyRootFilesystem }}
+      readOnlyRootFilesystem: true
+      {{- end }}
       runAsUser: 1000
       runAsGroup: 1000
       runAsNonRoot: true
@@ -312,6 +329,10 @@ initContainers:
         mkdir -p /mnt/agent-tools/root
         tar -C /opt/agent-tools-root --exclude=./lib/apk/exec -cf - . | tar -C /mnt/agent-tools/root -xf -
     volumeMounts:
+      {{- if .Values.readOnlyRootFilesystem }}
+      - name: tmp
+        mountPath: /tmp
+      {{- end }}
       - name: agent-tools
         mountPath: /mnt/agent-tools
   {{- end }}

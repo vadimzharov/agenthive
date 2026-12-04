@@ -122,6 +122,9 @@ type AgentInstanceSpec struct {
 
 	// +optional
 	RuntimeClassName string `json:"runtimeClassName,omitempty"`
+	// ReadOnlyRootFilesystem makes supported agent and init containers read-only.
+	// +optional
+	ReadOnlyRootFilesystem bool `json:"readOnlyRootFilesystem"`
 	// +optional
 	ImageRepository string `json:"imageRepository,omitempty"`
 	// +optional
