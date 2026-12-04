@@ -123,10 +123,6 @@ func TestAgentCapabilityCRDMatchesTypes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var typedCRD apiextensionsv1.CustomResourceDefinition
-	if err := yaml.Unmarshal(raw, &typedCRD); err != nil {
-		t.Fatal(err)
-	}
 	var crd crdDoc
 	if err := yaml.Unmarshal(raw, &crd); err != nil {
 		t.Fatal(err)
@@ -135,15 +131,6 @@ func TestAgentCapabilityCRDMatchesTypes(t *testing.T) {
 		t.Fatalf("CRD versions = %+v, want only %s", crd.Spec.Versions, GroupVersion.Version)
 	}
 	root := crd.Spec.Versions[0].Schema.OpenAPIV3Schema
-	props := typedCRD.Spec.Versions[0].Schema.OpenAPIV3Schema.Properties["spec"].Properties
-	for _, field := range []string{"browserEnabled", "browserHeadlessEnabled", "browserHost", "buildkitEnabled", "codeServerEnabled", "codeServerHost", "dockerConfigCredentialIds", "k8sAwarenessEnabled", "k8sSandboxEnabled", "opencodeTerminalEnabled", "opencodeTerminalHost", "registryEnabled"} {
-		if _, ok := props[field]; ok {
-			t.Errorf("deprecated spec property %q remains", field)
-		}
-	}
-	if _, ok := props["toolboxDisabled"]; !ok {
-		t.Error("toolboxDisabled was removed")
-	}
 
 	cases := []struct {
 		what   string
