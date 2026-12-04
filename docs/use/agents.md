@@ -174,6 +174,9 @@ what will change. Common reasons:
   the Harness page;
 - **buildkit certificate expires soon**: the mTLS certificate for buildkitd
   is approaching expiry and will be rotated;
+- **Volumes need migrating to v0.7.0**: use **Update** to move this agent's
+  volumes to the v0.7.0 layout. After the update, the agent shows
+  **Restart pending**; its pod keeps running until you restart it.
 - capability image, resource, or routing changes.
 
 ### Skills outdated
@@ -191,6 +194,15 @@ Applying a skill content change does not require a restart. The new skill
 usually appears within about a minute; Claude Code and opencode reload skill
 files automatically. If a Codex agent doesn't pick up the change, restart it. Attaching or removing a skill changes
 the agent's configuration and still shows **Restart pending**.
+
+### Update all results
+
+After **Update all** finishes, the dialog shows **Agents updated** or
+**Update finished with errors**, with counts for updated, skipped and failed
+agents. Each row gives that agent's result and, for skipped or failed
+agents, the reason. The list is a snapshot from when the dialog opened.
+Choose **Close** to dismiss the results; reopening **Update all** starts
+with the confirmation list again.
 
 ## Hive view
 
