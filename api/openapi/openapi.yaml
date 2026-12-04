@@ -619,8 +619,6 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
-
-
     put:
       operationId: updateInstance
       x-agenthive-access-level: owner
@@ -805,6 +803,35 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
+
+  /api/instances/{id}/agenthive-access/rotate:
+    post:
+      operationId: rotateInstanceAccessKey
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Rotate an instance access key
+      description: Replaces the instance's AgentHive access key when the capability is enabled. The key value is never returned.
+      tags:
+        - Instances
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        "200":
+          description: Key metadata only.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
 
   /api/instances/{id}/details:
     get:

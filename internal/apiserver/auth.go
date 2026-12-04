@@ -29,6 +29,7 @@ type Identity struct {
 	Role        string   // pre-computed role from authenticator (used by roleFor in local/proxy mode)
 	APIKeyID    string   // key ID when Via == "api-key"
 	APIKeyScope string   // scope ("full" or "read-only") when Via == "api-key"
+	Instance    string   // instance ID for instance-scoped API keys
 }
 
 // Authenticator produces an Identity from an HTTP request.

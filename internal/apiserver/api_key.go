@@ -1,6 +1,7 @@
 package apiserver
 
 import (
+	"context"
 	"errors"
 	"log"
 	"net/http"
@@ -13,13 +14,24 @@ import (
 // It is placed first in the authenticator chain so ahk_ tokens are
 // resolved before session cookies or proxy JWTs.
 type APIKeyAuthenticator struct {
-	store       *apikeys.Store
-	roleRes     subjectRoleResolver
-	adminUsers  []string
-	authMode    AuthMode
-	proxyTrust  string // "sharedSecret" or "jwt"
-	proxyIssuer string // JWT issuer URL (only meaningful when proxyTrust == "jwt")
+	store            *apikeys.Store
+	roleRes          subjectRoleResolver
+	adminUsers       []string
+	authMode         AuthMode
+	proxyTrust       string // "sharedSecret" or "jwt"
+	proxyIssuer      string // JWT issuer URL (only meaningful when proxyTrust == "jwt")
+	instanceResolver InstanceKeyResolver
 }
+
+type InstanceKeyResolution struct {
+	Owner, Email, ParentID string
+	Enabled, Exists        bool
+}
+type InstanceKeyResolver interface {
+	ResolveInstanceKey(context.Context, string) (InstanceKeyResolution, error)
+}
+
+func (a *APIKeyAuthenticator) SetInstanceResolver(r InstanceKeyResolver) { a.instanceResolver = r }
 
 // NewAPIKeyAuthenticator creates a new API key authenticator.
 // Pass localAuth for local mode (role resolved per-request from htpasswd cache).
@@ -77,6 +89,19 @@ func (a *APIKeyAuthenticator) Auth(r *http.Request) (Identity, error) {
 		return Identity{}, errors.New("invalid API key")
 	}
 
+	instanceID := ""
+	if key.Scope == apikeys.ScopeInstance {
+		instanceID = key.Instance
+		if instanceID == "" || a.instanceResolver == nil {
+			return Identity{}, errors.New("invalid API key")
+		}
+		resolved, err := a.instanceResolver.ResolveInstanceKey(r.Context(), instanceID)
+		if err != nil || !resolved.Exists || !resolved.Enabled || resolved.Owner == "" {
+			return Identity{}, errors.New("invalid API key")
+		}
+		key.Owner, key.OwnerEmail = resolved.Owner, resolved.Email
+	}
+
 	// Check that the key's owner belongs to the current identity namespace.
 	// After an auth.mode switch (or proxy trust/issuer change), keys from the
 	// old identity system must be invalidated.
@@ -98,6 +123,7 @@ func (a *APIKeyAuthenticator) Auth(r *http.Request) (Identity, error) {
 		Role:        role,
 		APIKeyID:    id,
 		APIKeyScope: string(key.Scope),
+		Instance:    instanceID,
 	}, nil
 }
 

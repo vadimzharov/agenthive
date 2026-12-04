@@ -177,6 +177,145 @@ func TestAPIKeyEndToEndLocalServer(t *testing.T) {
 	apiKeyE2EAssertSecretAbsent(t, output.String(), fullKey, readOnlyKey)
 }
 
+type mapInstanceKeyResolver map[string]InstanceKeyResolution
+
+func (m mapInstanceKeyResolver) ResolveInstanceKey(_ context.Context, id string) (InstanceKeyResolution, error) {
+	resolution, ok := m[id]
+	if !ok {
+		return InstanceKeyResolution{}, fmt.Errorf("unknown instance %s", id)
+	}
+	return resolution, nil
+}
+
+func TestInstanceKeyCannotReadOwnerOnlyResources(t *testing.T) {
+	k8s, dyn, store := newAPIKeyE2EClients(t)
+	server := newAPIKeyE2EServer(t, k8s, dyn, store, NewAuditLogger(&bytes.Buffer{}))
+	savedConfigs := instances.NewSavedConfigStore(t.TempDir())
+	server.provisioner.SetSavedConfigStore(savedConfigs)
+	if _, err := savedConfigs.Save(context.Background(), "other-user-config", instances.AgentOpenCode, "", "local:other", strings.NewReader("test archive")); err != nil {
+		t.Fatal(err)
+	}
+	localAuth := NewLocalAuthenticator(k8s, apiKeyE2ENamespace, "users", []string{"admin"}, []byte("test-session-key-must-be-32-bytes!!"), nil)
+	localAuth.parseAndStore(apiKeyE2EUsers(t, "admin"))
+	server.SetLocalAuth(localAuth)
+	server.SetAPIKeyAuth(store, []string{"admin"})
+	resolver := mapInstanceKeyResolver{"bcdfghjklmnp": {Owner: "local:admin", Enabled: true, Exists: true}}
+	server.instanceKeyResolver = resolver
+	chain := server.authenticator.(*AuthenticatorChain)
+	chain.authenticators[0].(*APIKeyAuthenticator).SetInstanceResolver(resolver)
+	if _, err := store.IssueInstanceKey(context.Background(), "bcdfghjklmnp", "hive-bcdfghjklmnp", "test"); err != nil {
+		t.Fatal(err)
+	}
+	secret, err := k8s.CoreV1().Secrets("hive-bcdfghjklmnp").Get(context.Background(), "agenthive-access", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	headers := withAPIKeyE2EJSON(apiKeyE2EBearer(string(secret.Data["api-key"])))
+	for _, tc := range []struct{ method, path string }{
+		{http.MethodDelete, "/api/saved-configs/example"},
+		{http.MethodPost, "/api/saved-configs/example/edit-session"},
+		{http.MethodDelete, "/api/saved-configs/example/edit-session"},
+		{http.MethodGet, "/api/saved-configs/example/edit-session/shell"},
+		{http.MethodPost, "/api/saved-configs/example/edit-session/save"},
+		{http.MethodGet, "/api/custom-skills/example"},
+		{http.MethodPost, "/api/instances/bcdfghjklmnp/agenthive-access/rotate"},
+	} {
+		apiKeyE2EAssertStatus(t, server, tc.method, tc.path, `{}`, headers, http.StatusForbidden)
+	}
+	for _, path := range []string{"/api/saved-configs", "/api/credentials", "/api/repositories", "/api/custom-skills"} {
+		apiKeyE2EAssertStatus(t, server, http.MethodGet, path, "", headers, http.StatusOK)
+	}
+	keyList := apiKeyE2ERequest(t, server, http.MethodGet, "/api/saved-configs", "", headers)
+	if strings.Contains(keyList.Body.String(), "other-user-config") {
+		t.Fatal("admin-owned instance key exposed another user's saved config")
+	}
+	login := apiKeyE2ERequest(t, server, http.MethodPost, "/api/auth/login", `{"username":"admin","password":"test-password"}`, withAPIKeyE2EJSON(make(http.Header)))
+	if login.Code != http.StatusOK || len(login.Result().Cookies()) == 0 {
+		t.Fatalf("admin login: status=%d body=%s", login.Code, login.Body.String())
+	}
+	sessionHeaders := make(http.Header)
+	sessionHeaders.Set("Cookie", login.Result().Cookies()[0].Name+"="+login.Result().Cookies()[0].Value)
+	adminList := apiKeyE2ERequest(t, server, http.MethodGet, "/api/saved-configs", "", sessionHeaders)
+	if !strings.Contains(adminList.Body.String(), "other-user-config") {
+		t.Fatal("admin session did not see the other user's saved config")
+	}
+}
+
+func TestInstanceKeyListContainsOnlyItsChildren(t *testing.T) {
+	k8s, dyn, store := newAPIKeyE2EClients(t)
+	server := newAPIKeyE2EServer(t, k8s, dyn, store, NewAuditLogger(&bytes.Buffer{}))
+	localAuth := NewLocalAuthenticator(k8s, apiKeyE2ENamespace, "users", []string{"admin"}, []byte("test-session-key-must-be-32-bytes!!"), nil)
+	localAuth.parseAndStore(apiKeyE2EUsers(t, "admin"))
+	server.SetLocalAuth(localAuth)
+	server.SetAPIKeyAuth(store, []string{"admin"})
+	parent, child, sibling, foreignChild := "bcdfghjklmnp", "bcdfghjklmnr", "bcdfghjklmns", "bcdfghjklmnw"
+	resolver := mapInstanceKeyResolver{
+		parent:       {Owner: "local:admin", Enabled: true, Exists: true},
+		child:        {Owner: "local:admin", Enabled: true, Exists: true, ParentID: parent},
+		sibling:      {Owner: "local:admin", Enabled: true, Exists: true},
+		foreignChild: {Owner: "local:other", Enabled: true, Exists: true, ParentID: parent},
+	}
+	server.instanceKeyResolver = resolver
+	server.authenticator.(*AuthenticatorChain).authenticators[0].(*APIKeyAuthenticator).SetInstanceResolver(resolver)
+	instanceStore := instances.NewStore(k8s, dyn, apiKeyE2ENamespace)
+	for _, spec := range []instances.StoredSpec{
+		{ID: parent, Name: "parent", Namespace: "hive-" + parent, Owner: "local:admin"},
+		{ID: child, Name: "child", Namespace: "hive-" + child, Owner: "local:admin"},
+		{ID: sibling, Name: "sibling", Namespace: "hive-" + sibling, Owner: "local:admin"},
+		{ID: foreignChild, Name: "foreign-child", Namespace: "hive-" + foreignChild, Owner: "local:other"},
+	} {
+		if err := instanceStore.Reserve(context.Background(), spec, "test"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := store.IssueInstanceKey(context.Background(), parent, "hive-"+parent, "test"); err != nil {
+		t.Fatal(err)
+	}
+	secret, err := k8s.CoreV1().Secrets("hive-"+parent).Get(context.Background(), "agenthive-access", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := apiKeyE2ERequest(t, server, http.MethodGet, "/api/instances", "", apiKeyE2EBearer(string(secret.Data["api-key"])))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list instances: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var got []instances.Instance
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Spec.ID != child {
+		t.Fatalf("instance key list IDs = %v, want only child %s", func() []string {
+			ids := make([]string, 0, len(got))
+			for _, inst := range got {
+				ids = append(ids, inst.Spec.ID)
+			}
+			return ids
+		}(), child)
+	}
+	for _, path := range []string{"/api/instances/" + child, "/api/instances/" + parent} {
+		apiKeyE2EAssertStatus(t, server, http.MethodGet, path, "", apiKeyE2EBearer(string(secret.Data["api-key"])), http.StatusOK)
+	}
+	var first404 string
+	for _, path := range []string{"/api/instances/" + sibling, "/api/instances/" + foreignChild, "/api/instances/bcdfghjklmnb"} {
+		rec := apiKeyE2ERequest(t, server, http.MethodGet, path, "", apiKeyE2EBearer(string(secret.Data["api-key"])))
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("GET %s status=%d, want 404; body=%s", path, rec.Code, rec.Body.String())
+		}
+		if first404 == "" {
+			first404 = rec.Body.String()
+		} else if rec.Body.String() != first404 {
+			t.Errorf("404 body for %s differs from other hidden instances", path)
+		}
+	}
+	for _, tc := range []struct{ method, path string }{
+		{http.MethodGet, "/api/instances/" + parent + "/tasks"},
+		{http.MethodDelete, "/api/instances/" + parent},
+		{http.MethodPost, "/api/instances/" + parent + "/rerun"},
+	} {
+		apiKeyE2EAssertStatus(t, server, tc.method, tc.path, `{}`, withAPIKeyE2EJSON(apiKeyE2EBearer(string(secret.Data["api-key"]))), http.StatusNotFound)
+	}
+}
+
 func withAPIKeyE2EJSON(headers http.Header) http.Header {
 	out := headers.Clone()
 	out.Set("Content-Type", "application/json")

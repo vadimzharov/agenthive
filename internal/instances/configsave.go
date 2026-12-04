@@ -354,8 +354,11 @@ func (p *Provisioner) deleteLegacyHelperPod(ctx context.Context, namespace, name
 // waitForRestorePodTimeout is the maximum time to wait for the config PVC
 // to bind (phase 1) and for the helper pod to start (phase 2).
 var (
-	waitForRestorePVCTimeout   = 5 * time.Minute
-	waitForRestorePodRunningTo = 2 * time.Minute
+	waitForRestorePVCTimeout      = 5 * time.Minute
+	waitForRestorePodRunningTo    = 2 * time.Minute
+	waitForRestorePodPullCap      = 10 * time.Minute
+	waitForRestorePodEventPoll    = 10 * time.Second
+	waitForRestorePodPollInterval = 2 * time.Second
 )
 
 // waitForRestorePod is a two-phase wait used by restoreConfig:
@@ -378,48 +381,140 @@ func (p *Provisioner) waitForRestorePod(ctx context.Context, namespace, pvcName,
 
 	// Phase 2: wait for pod to be Running, with the phase-2 timeout
 	// measured from the moment the PVC bound.
-	phase2Deadline := boundAt.Add(waitForRestorePodRunningTo)
-	remaining := time.Until(phase2Deadline)
-	if remaining <= 0 {
-		return fmt.Errorf("config-restore pod not Running %s after its PVC bound: pod already exceeded phase-2 timeout", waitForRestorePodRunningTo.Round(time.Second))
-	}
-
-	// A failed Get inside the poll is not fatal: keep polling until the
-	// deadline. Near the deadline client-go's rate limiter itself fails the
-	// call ("rate: Wait(n=1) would exceed context deadline"), which would
-	// otherwise abort the wait with a confusing error instead of the
-	// timeout message below. Only a terminal pod phase stops it early.
+	baseDeadline, capDeadline := boundAt.Add(waitForRestorePodRunningTo), boundAt.Add(waitForRestorePodPullCap)
+	deadline := baseDeadline
 	var lastGetErr error
-	err = wait.PollUntilContextTimeout(ctx, 2*time.Second, remaining, true, func(pollCtx context.Context) (bool, error) {
-		pod, err := p.k8s.CoreV1().Pods(namespace).Get(pollCtx, podName, metav1.GetOptions{})
-		if err != nil {
-			lastGetErr = err
-			return false, nil
+	var lastEventCheck time.Time
+	pullInProgress := false
+	for {
+		pod, getErr := p.k8s.CoreV1().Pods(namespace).Get(ctx, podName, metav1.GetOptions{})
+		if getErr == nil {
+			lastGetErr = nil
+			switch pod.Status.Phase {
+			case corev1.PodRunning:
+				if time.Now().After(baseDeadline) {
+					log.Printf("restoreConfig %q: helper pod reached Running after the %s startup deadline", podName, waitForRestorePodRunningTo.Round(time.Second))
+				}
+				return nil
+			case corev1.PodFailed, corev1.PodSucceeded:
+				return fmt.Errorf("config-restore pod reached %s: %s", pod.Status.Phase, podPhaseMessage(pod))
+			default:
+				if reason := restorePodFatalWaitingReason(pod); reason != "" {
+					return fmt.Errorf("config-restore pod container waiting: %s", reason)
+				}
+				if time.Now().After(baseDeadline) && time.Since(lastEventCheck) >= waitForRestorePodEventPoll {
+					lastEventCheck = time.Now()
+					events, _ := p.k8s.CoreV1().Events(namespace).List(ctx, metav1.ListOptions{FieldSelector: fmt.Sprintf("involvedObject.kind=Pod,involvedObject.name=%s", podName)})
+					_, pullInProgress = activeImagePull(pod, events)
+				}
+				if time.Now().After(baseDeadline) && pullInProgress && restoreContainersCreating(pod) {
+					deadline = capDeadline
+				} else if !pullInProgress {
+					deadline = baseDeadline
+				}
+			}
+		} else {
+			lastGetErr = getErr
 		}
-		lastGetErr = nil
-		switch pod.Status.Phase {
-		case corev1.PodRunning:
-			return true, nil
-		case corev1.PodFailed, corev1.PodSucceeded:
-			return false, fmt.Errorf("config-restore pod reached %s: %s", pod.Status.Phase, podPhaseMessage(pod))
+
+		now := time.Now()
+		if !now.Before(deadline) {
+			// A final read closes the race where the pod became Running just
+			// after the last poll tick and before the deadline fired.
+			pod, getErr = p.k8s.CoreV1().Pods(namespace).Get(ctx, podName, metav1.GetOptions{})
+			if getErr == nil && pod.Status.Phase == corev1.PodRunning {
+				if now.After(baseDeadline) {
+					log.Printf("restoreConfig %q: helper pod reached Running on the post-deadline read", podName)
+				}
+				return nil
+			}
+			if getErr == nil && (pod.Status.Phase == corev1.PodFailed || pod.Status.Phase == corev1.PodSucceeded) {
+				return fmt.Errorf("config-restore pod reached %s: %s", pod.Status.Phase, podPhaseMessage(pod))
+			}
+			if lastGetErr != nil && getErr != nil {
+				return fmt.Errorf("config-restore pod not Running %s after its PVC bound: reading the pod failed: %w", waitForRestorePodRunningTo.Round(time.Second), lastGetErr)
+			}
+			if getErr != nil {
+				return fmt.Errorf("config-restore pod not Running %s after its PVC bound: reading the pod failed: %w", waitForRestorePodRunningTo.Round(time.Second), getErr)
+			}
+			if pullInProgress && now.After(capDeadline) {
+				return fmt.Errorf("config-restore pod not Running %s after its PVC bound: image pull still in progress after %s", waitForRestorePodRunningTo.Round(time.Second), waitForRestorePodPullCap.Round(time.Second))
+			}
+			return fmt.Errorf("config-restore pod not Running %s after its PVC bound: %s", waitForRestorePodRunningTo.Round(time.Second), podStatusEvidence(pod))
 		}
-		return false, nil
-	})
-	if err == nil || ctx.Err() != nil || !wait.Interrupted(err) {
-		// Success, the caller's own context ended, or a terminal pod
-		// phase: return as is.
-		return err
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(waitForRestorePodPollInterval):
+		}
 	}
-	// The poll's own deadline passed.
-	pod, getErr := p.k8s.CoreV1().Pods(namespace).Get(ctx, podName, metav1.GetOptions{})
-	switch {
-	case getErr == nil:
-		return fmt.Errorf("config-restore pod not Running %s after its PVC bound: %s", waitForRestorePodRunningTo.Round(time.Second), podStatusEvidence(pod))
-	case lastGetErr != nil:
-		return fmt.Errorf("config-restore pod not Running %s after its PVC bound: reading the pod failed: %w", waitForRestorePodRunningTo.Round(time.Second), lastGetErr)
-	default:
-		return fmt.Errorf("config-restore pod not Running %s after its PVC bound: reading the pod failed: %w", waitForRestorePodRunningTo.Round(time.Second), getErr)
+}
+
+func restorePodFatalWaitingReason(pod *corev1.Pod) string {
+	fatal := map[string]bool{"ErrImagePull": true, "ImagePullBackOff": true, "InvalidImageName": true, "CreateContainerConfigError": true}
+	for _, statuses := range [][]corev1.ContainerStatus{pod.Status.InitContainerStatuses, pod.Status.ContainerStatuses} {
+		for _, cs := range statuses {
+			if cs.State.Waiting != nil && fatal[cs.State.Waiting.Reason] {
+				return fmt.Sprintf("%s: %s", cs.State.Waiting.Reason, cs.State.Waiting.Message)
+			}
+		}
 	}
+	return ""
+}
+
+func restoreContainersCreating(pod *corev1.Pod) bool {
+	seen := false
+	for _, statuses := range [][]corev1.ContainerStatus{pod.Status.InitContainerStatuses, pod.Status.ContainerStatuses} {
+		for _, cs := range statuses {
+			seen = true
+			if cs.State.Waiting == nil || (cs.State.Waiting.Reason != "ContainerCreating" && cs.State.Waiting.Reason != "PodInitializing") {
+				return false
+			}
+		}
+	}
+	return seen
+}
+
+func activeImagePull(pod *corev1.Pod, events *corev1.EventList) (string, bool) {
+	if events == nil {
+		return "", false
+	}
+	type pullEvent struct {
+		at     time.Time
+		active bool
+	}
+	images := map[string]pullEvent{}
+	for _, e := range events.Items {
+		msg := e.Message
+		image := ""
+		for _, prefix := range []string{"Pulling image ", "Successfully pulled image ", "Failed to pull image ", "Back-off pulling image "} {
+			if strings.Contains(msg, prefix) {
+				image = strings.SplitN(msg[strings.Index(msg, prefix)+len(prefix):], " ", 2)[0]
+				image = strings.Trim(image, "'\"`")
+				break
+			}
+		}
+		if image == "" {
+			continue
+		}
+		at := e.EventTime.Time
+		if at.IsZero() {
+			at = e.LastTimestamp.Time
+		}
+		active := e.Reason == "Pulling"
+		if !active && e.Reason != "Pulled" && e.Reason != "Failed" && !strings.Contains(e.Reason, "BackOff") {
+			continue
+		}
+		if previous, ok := images[image]; !ok || !at.Before(previous.at) {
+			images[image] = pullEvent{at: at, active: active}
+		}
+	}
+	for image, state := range images {
+		if state.active {
+			return image, true
+		}
+	}
+	return "", false
 }
 
 // waitForPVCBound polls the PVC until it reaches Bound. Returns the time

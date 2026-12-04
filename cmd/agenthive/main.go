@@ -16,6 +16,7 @@ import (
 	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -197,6 +198,16 @@ func run() error {
 	}
 	customSkills := instances.NewCustomSkillManager(clientset, storeNamespace)
 	provisioner := instances.NewProvisioner(clientset, dyn, restConfig, installer, store, credsManager, agentSettings, savedConfigs, cfg, customSkills)
+	apiKeyStore := apikeys.NewStore(clientset, storeNamespace)
+	if err := apiKeyStore.SweepInstanceKeys(context.Background(), func(ctx context.Context, id string) (bool, error) {
+		_, err := provisioner.GetStoredSpecByID(ctx, id)
+		if errors.Is(err, instances.ErrNotFound) {
+			return false, nil
+		}
+		return err == nil, err
+	}); err != nil {
+		log.Printf("warning: sweeping stale instance API keys: %v", err)
+	}
 	if strings.EqualFold(os.Getenv("AGENTHIVE_INTERNAL_TLS_ENABLED"), "true") {
 		provisioner.SetInternalTLSController(&agenthivetls.Controller{Client: clientset, Namespace: storeNamespace, Service: envOr("AGENTHIVE_SERVICE_NAME", "agenthive"), ClusterDomain: envOr("AGENTHIVE_CLUSTER_DOMAIN", "cluster.local"), Enabled: true})
 	}
@@ -283,7 +294,6 @@ func run() error {
 		la.Start(ctx)
 
 		// Wire API key auth (local/proxy only).
-		apiKeyStore := apikeys.NewStore(clientset, storeNamespace)
 		srv.SetAPIKeyAuth(apiKeyStore, adminUsers)
 	} else if authMode == apiserver.AuthModeProxy {
 		adminUsers, err := wireProxyAuth(ctx, clientset, storeNamespace, srv)
@@ -291,7 +301,6 @@ func run() error {
 			return err
 		}
 
-		apiKeyStore := apikeys.NewStore(clientset, storeNamespace)
 		srv.SetAPIKeyAuth(apiKeyStore, adminUsers)
 	} else {
 		srv.SetAuthMode(authMode)

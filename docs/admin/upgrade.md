@@ -56,14 +56,23 @@ helm upgrade agenthive oci://ghcr.io/vadimzharov/charts/agenthive \
 > `--set auth.mode=none` on the command line. Without it, the chart will
 > fail to render.
 
-> **Upgrading across v0.6.8** is a one-way capability-settings migration.
-> Before upgrading to v0.6.8, back up every `AgentInstance`:
-> `kubectl get agi -A -o yaml > agi-backup.yaml`. On its first start, v0.6.8
-> moves capability settings into `spec.capabilities` and removes the old flat
-> fields from stored records, preserving the settings AgentHive already used.
-> Pass through v0.6.8 before upgrading to a release that removes those fields
-> from the CRD. Rolling back below v0.6.8 after the migration is unsupported;
-> restore the backup or roll forward.
+> **Upgrading to v0.7.0:** if your installation has agents, upgrade to
+> v0.6.8 or later first and let its capability migration finish before
+> upgrading to v0.7.0. Back up the AgentInstances before that migration:
+> `kubectl get agi -A -o yaml > agi-backup.yaml`. v0.6.8 writes the
+> `agenthive-capability-migration` completion marker after its migration.
+> Without the marker, the v0.7.0 chart refuses to render the CRD change, and
+> the AgentHive pod refuses to start. Fresh installs and installs with no
+> AgentInstances are exempt; v0.7.0 writes the marker at startup.
+>
+> After the control plane upgrade, every existing persistent agent shows
+> **Update available** with **Volumes need migrating**. Use **Update** or
+> **Update all** to adopt its existing PVCs as standalone claims. The
+> volumes and data are kept and the pod keeps running during migration; the
+> agent then shows **Restart pending**. Task agents are unaffected. Once an
+> agent's volumes have migrated, rolling AgentHive back below v0.7.0 is
+> unsupported. Restore a compatible CRD and the pre-upgrade AgentInstance
+> backup, or roll forward.
 
 - Prefer `-f <your values file>` over `--reuse-values`. `--reuse-values`
   keeps every value from the previous install, including old image
@@ -148,9 +157,9 @@ before the `AgentInstance` migration (v0.3.x or older) isn't possible once
 a release after v0.4.0 has started: it deletes the old `instance-<name>`
 ConfigMaps those versions read, so they would see no instances at all.
 
-**Capability settings migration (v0.6.8).** Rolling back below v0.6.8 after
-that release has migrated the AgentInstances is unsupported. Restore the
-pre-upgrade `AgentInstance` backup or roll forward.
+**v0.7.0 migrations.** Rolling back below v0.7.0 after the CRD change or
+volume migration is unsupported. Restore a compatible CRD and the
+pre-upgrade `AgentInstance` backup, or roll forward.
 
 ## Back up
 

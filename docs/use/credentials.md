@@ -67,15 +67,16 @@ them. Shared credentials can't be edited; only an admin can change them.
 users using the **Share** button. A confirmation warns that sharing
 discloses the credential's value to every user who attaches it.
 **Unshare** stops other users from attaching it; agents that already have
-it keep it, and those agents still have the value, so rotate the
-credential to revoke it.
+it keep it. Their owners can still save edits while leaving that credential
+attached, or remove it to detach it. Those agents still have the value, so
+rotate the credential to revoke it.
 
 When you edit an agent with an attached credential that isn't in your
-list, the dialog shows it as "not in your credentials (deleted, or no
-longer shared with you)", by its ID when you can't see its name. Either way,
-**Save** stays disabled until you remove it from the agent. The running agent
-keeps working meanwhile, and removing a credential that was only unshared
-just detaches it; the credential itself is kept. See
+list, the dialog distinguishes a deleted credential from one that's no
+longer shared with you. A deleted credential blocks **Save** until removed.
+A credential that's no longer shared stays attached and doesn't block
+saving; remove it to detach it. The running agent keeps working meanwhile.
+See
 [Missing credentials and skills](create-edit-agent.md#missing-credentials-and-skills).
 
 ![Edit dialog — a credential that's no longer shared with you](../images/alice-edit-unshared-credential.png)

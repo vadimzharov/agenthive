@@ -132,6 +132,19 @@ apply them. Restart the agent if the UI shows **Restart pending** afterward.
 See [Agents and the Hive view](../use/agents.md#staying-up-to-date)
 and [Upgrade, back up and uninstall](../admin/upgrade.md).
 
+## A tool reports "Read-only file system"
+
+**What you see:** A command fails with `Read-only file system`, often while
+installing a tool or writing a file outside the workspace.
+
+**Why:** **Read-only root filesystem** is enabled for this agent, and the
+command is trying to write somewhere that is not mounted writable storage.
+
+**What to do:** Install tools in the workspace or home directory when
+possible. If the tool must write elsewhere, edit the agent and turn off
+**Read-only root filesystem**, then restart the agent when it shows
+**Restart pending**. See [Create and edit an agent](../use/create-edit-agent.md#read-only-root-filesystem).
+
 ## An opencode agent crash-loops after editing opencode.json
 
 **What you see:** After you save a change to **opencode.json**, the opencode

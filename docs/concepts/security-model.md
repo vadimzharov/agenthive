@@ -22,6 +22,10 @@ not root, with every Linux capability removed. Its namespace enforces the
 `restricted` Pod Security level, the strictest Kubernetes has, so nothing
 in it can run privileged or reach into the node.
 
+An agent's owner can also turn on a read-only root filesystem for that agent. Writes then
+need to go to mounted storage such as the workspace or home directory; tools
+that install files elsewhere may fail. See [Create and edit an agent](../use/create-edit-agent.md#read-only-root-filesystem).
+
 **No access to Kubernetes.** The agent gets no Kubernetes credentials. The
 one exception is the Kubernetes sandbox capability, which gives it admin
 access to one extra namespace of its own, `hive-<id>-sandbox`, and nothing

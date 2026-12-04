@@ -51,13 +51,19 @@ curl -sS -X POST "$AH/api/instances/check" \
 Create only after a successful check. The example uses a placeholder name;
 choose a unique DNS label. `capabilities` is a map keyed by capability ID,
 as shown above. Read `GET /api/capabilities` to discover the catalog,
-settings, and caller-specific availability. REST requests reject the former
-flat capability fields; they are not deprecated request aliases. An explicit
-capabilities map selects the listed
-capabilities, so include `toolbox` whenever a selected capability requires
-it. Only `name` is required. Set optional fields such as
+settings, and caller-specific availability. An explicit `capabilities` map
+selects the listed capabilities, so include `toolbox` whenever a selected
+capability requires it. Legacy flat capability fields are still accepted as
+REST request aliases for compatibility, but the map is the stored form and
+the only capability settings shape in the `AgentInstance` CRD. Only `name`
+is required. Set optional fields such as
 `agentType`, `mode`, `repos`, and credential IDs to values available to the
 current caller. Credentials must be accessible to that caller.
+
+The saved-endpoint default in the web dialog is a UI convenience. The API's
+`llmSetDefault` field remains false when omitted; to request it at creation,
+send `"llmSetDefault": true`. It is create-only. The optional
+`readOnlyRootFilesystem` field defaults to `false`.
 
 ```sh
 curl -sS -X POST "$AH/api/instances" \
@@ -193,6 +199,25 @@ supplied list replaces that list. `fileCredentialIds` and
 credential's content updates mounted files; changing its file name or
 `envVar` changes the pod template and can set `restartPending` on attached
 persistent agents.
+
+Persistent agents can grow, but not shrink, their config, data and workspace
+volumes by sending `storageConfigSize`, `storageDataSize` or
+`storageWorkspaceSize` in an update. The new size must be greater than or
+equal to the live claim size, and the StorageClass must allow expansion.
+Invalid quantities or attempted shrinking return `400`. Use
+`POST /api/instances/{id}/check` to preflight an update, including volume
+growth and StorageClass expansion support. Some storage systems finish
+expansion only after a restart; inspect each `volumes` entry's
+`resizePending` state and the instance's pending reasons.
+
+Instance responses may include `credentialRefs`, with each attached
+credential's `id`, `name`, `kind` and caller-specific `state` (`available`,
+`notShared` or `deleted`). These are metadata only and never include
+credential values. `notShared` means the credential remains attached and
+does not prevent saving; a deleted credential must be removed before save.
+The `volumes` object reports observed persistent claims by role, including
+their claim name, requested size, capacity, StorageClass and whether resize
+is pending.
 
 ### Compare outdated custom skills
 
