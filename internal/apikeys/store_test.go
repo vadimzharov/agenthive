@@ -361,6 +361,91 @@ func TestStoreCountActive(t *testing.T) {
 	}
 }
 
+func TestInstanceKeyLifecycleAndPersonalQuotaIsolation(t *testing.T) {
+	ctx := context.Background()
+	client := fake.NewSimpleClientset(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "hive-abcdefghjkmn"}})
+	store := NewStore(client, "agenthive")
+	value, err := store.IssueInstanceKey(ctx, "abcdefghjkmn", "hive-abcdefghjkmn", "agenthive-access: test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, secret, ok := ParseKey(value)
+	if !ok {
+		t.Fatal("issued key did not parse")
+	}
+	keySecret, err := client.CoreV1().Secrets("agenthive").Get(ctx, SecretName(id), metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if keySecret.Annotations[AnnotationScope] != string(ScopeInstance) || keySecret.Annotations[AnnotationExpiresAt] != "" || keySecret.Labels[LabelKeyOwner] != "" || keySecret.Annotations[AnnotationOwnerSubject] != "" {
+		t.Fatalf("instance key metadata includes disallowed owner/expiry: %#v", keySecret.ObjectMeta)
+	}
+	if len(keySecret.Data["digest"]) != 32 || string(keySecret.Data["digest"]) == secret {
+		t.Fatal("expected digest-only key storage")
+	}
+	podSecret, err := client.CoreV1().Secrets("hive-abcdefghjkmn").Get(ctx, "agenthive-access", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(podSecret.Data["api-key"]) != value {
+		t.Fatal("issued value missing from pod Secret")
+	}
+	if _, err := store.Get(ctx, id, secret); err != nil {
+		t.Fatalf("non-expiring instance key was rejected: %v", err)
+	}
+	listed, err := store.List(ctx, "local:alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(listed) != 0 {
+		t.Fatalf("instance key appeared in personal listing: %#v", listed)
+	}
+	count, err := store.CountActive(ctx, "local:alice")
+	if err != nil || count != 0 {
+		t.Fatalf("personal count = %d, %v", count, err)
+	}
+	newValue, err := store.RotateInstanceKey(ctx, "abcdefghjkmn", "hive-abcdefghjkmn", "agenthive-access: test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	newID, newSecret, _ := ParseKey(newValue)
+	if _, err := store.Get(ctx, id, secret); err == nil {
+		t.Fatal("old key remained valid after rotation")
+	}
+	if _, err := store.Get(ctx, newID, newSecret); err != nil {
+		t.Fatalf("rotated key invalid: %v", err)
+	}
+	if err := store.RevokeInstanceKey(ctx, "abcdefghjkmn"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.CoreV1().Secrets("hive-abcdefghjkmn").Get(ctx, "agenthive-access", metav1.GetOptions{}); err == nil {
+		t.Fatal("pod key Secret was not revoked")
+	}
+}
+
+func TestSweepInstanceKeysOnlyRemovesMissingInstances(t *testing.T) {
+	ctx := context.Background()
+	client := fake.NewSimpleClientset()
+	store := NewStore(client, "agenthive")
+	for _, id := range []string{"existing", "missing"} {
+		value, keyID := GenerateKey()
+		sec := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: SecretName(keyID), Namespace: "agenthive", Labels: map[string]string{LabelKeyKind: LabelKeyKindValue, LabelKeyInstance: id}, Annotations: map[string]string{AnnotationScope: string(ScopeInstance)}}, Data: map[string][]byte{"digest": HashSecret(value)}}
+		if _, err := client.CoreV1().Secrets("agenthive").Create(ctx, sec, metav1.CreateOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.SweepInstanceKeys(ctx, func(_ context.Context, id string) (bool, error) { return id == "existing", nil }); err != nil {
+		t.Fatal(err)
+	}
+	secs, err := client.CoreV1().Secrets("agenthive").List(ctx, metav1.ListOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(secs.Items) != 1 || secs.Items[0].Labels[LabelKeyInstance] != "existing" {
+		t.Fatalf("unexpected keys after sweep: %#v", secs.Items)
+	}
+}
+
 func TestStoreGetExpired(t *testing.T) {
 	client := fake.NewSimpleClientset()
 	store := NewStore(client, "test-ns")

@@ -153,6 +153,11 @@ func (s *Store) IssueInstanceKey(ctx context.Context, instanceID, instanceNamesp
 	return value, nil
 }
 
+// RotateInstanceKey issues a replacement key, invalidating the previous value.
+func (s *Store) RotateInstanceKey(ctx context.Context, instanceID, instanceNamespace, keyName string) (string, error) {
+	return s.IssueInstanceKey(ctx, instanceID, instanceNamespace, keyName)
+}
+
 // RevokeInstanceKey removes the key for one instance and its pod Secret.
 func (s *Store) RevokeInstanceKey(ctx context.Context, instanceID string) error {
 	secs, err := s.client.CoreV1().Secrets(s.namespace).List(ctx, metav1.ListOptions{LabelSelector: LabelKeyKind + "=" + LabelKeyKindValue + "," + LabelKeyInstance + "=" + instanceID})
@@ -162,6 +167,11 @@ func (s *Store) RevokeInstanceKey(ctx context.Context, instanceID string) error 
 	for i := range secs.Items {
 		if err := s.client.CoreV1().Secrets(s.namespace).Delete(ctx, secs.Items[i].Name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
 			return err
+		}
+	}
+	if instanceID != "" {
+		if err := s.client.CoreV1().Secrets("hive-"+instanceID).Delete(ctx, "agenthive-access", metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+			return fmt.Errorf("deleting instance API key Secret: %w", err)
 		}
 	}
 	return nil
