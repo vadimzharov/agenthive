@@ -205,7 +205,7 @@ func TestInstanceKeyCannotReadOwnerOnlyResources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	headers := apiKeyE2EBearer(string(secret.Data["api-key"]))
+	headers := withAPIKeyE2EJSON(apiKeyE2EBearer(string(secret.Data["api-key"])))
 	for _, tc := range []struct{ method, path string }{
 		{http.MethodDelete, "/api/saved-configs/example"},
 		{http.MethodPost, "/api/saved-configs/example/edit-session"},
