@@ -106,11 +106,14 @@ func (p *Provisioner) migratePersistentVolumes(ctx context.Context, cr *v1alpha1
 			changed = true
 		}
 	}
-	if changed {
-		// Preserve manually expanded claims before the first adoption write.
-		if err := p.preserveLiveVolumeRequests(ctx, spec); err != nil {
-			return err
-		}
+	// Preserve manually expanded claims before the first adoption write,
+	// including a retry where names were persisted by an earlier attempt.
+	oldSizes := [3]string{spec.StorageConfigSize, spec.StorageDataSize, spec.StorageWorkspaceSize}
+	if err := p.preserveLiveVolumeRequests(ctx, spec); err != nil {
+		return err
+	}
+	sizesChanged := oldSizes != [3]string{spec.StorageConfigSize, spec.StorageDataSize, spec.StorageWorkspaceSize}
+	if changed || sizesChanged {
 		if err := p.store.SaveSpec(ctx, *spec, cr.Annotations[requestAnnotation]); err != nil {
 			return fmt.Errorf("storing migrated volume claim names: %w", err)
 		}
