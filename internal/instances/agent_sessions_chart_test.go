@@ -49,8 +49,9 @@ func TestClaudeCodexSessionLauncherChartWiring(t *testing.T) {
 					}
 				}
 			}
-			if !strings.Contains(config.Data["agenthive-session"], "--detach") || !strings.Contains(config.Data["agenthive-session"], "terminal-features") {
-				t.Fatal("shared launcher is missing detached-session or tmux setup")
+			launcher := config.Data["agenthive-session"]
+			if !strings.Contains(launcher, "AGENTHIVE_SESSION_DETACH") || !strings.Contains(launcher, "new-session -d") || !strings.Contains(launcher, "terminal-features") {
+				t.Fatal("shared launcher is missing exec-only detached-session mode or tmux setup")
 			}
 		})
 	}
