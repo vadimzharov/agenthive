@@ -1060,8 +1060,10 @@ func (p *Provisioner) CheckUpdateAvailable(ctx context.Context, id string, req U
 	if err := validateQuantities(updateQuantityFields(req, existing)); err != nil {
 		return checkCreateWarnings{}, err
 	}
-	if err := validateStorageSizeUpdate(req, existing); err != nil {
-		return checkCreateWarnings{}, err
+	if existing.Mode == "task" {
+		if err := validateStorageSizeUpdate(req, existing); err != nil {
+			return checkCreateWarnings{}, err
+		}
 	}
 	defaultLimit, err := p.effectiveDefaultMemoryLimit(ctx, existing.AgentType)
 	if err != nil {
@@ -1327,8 +1329,10 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	if err := validateQuantities(updateQuantityFields(req, existing)); err != nil {
 		return nil, err
 	}
-	if err := validateStorageSizeUpdate(req, existing); err != nil {
-		return nil, err
+	if existing.Mode == "task" {
+		if err := validateStorageSizeUpdate(req, existing); err != nil {
+			return nil, err
+		}
 	}
 	defaultLimit, err := p.effectiveDefaultMemoryLimit(ctx, existing.AgentType)
 	if err != nil {
