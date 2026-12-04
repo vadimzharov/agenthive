@@ -179,6 +179,8 @@ A sandboxed runtime makes escaping to the node much harder, but it isn't
 the whole story: network access and the credentials you attach still
 matter. See the [security model](../concepts/security-model.md).
 
+### Read-only root filesystem {#read-only-root-filesystem}
+
 **Read-only root filesystem**, also under **Advanced**, is off by default.
 When enabled, the agent container can write only to mounted storage such as
 the workspace, home directory, `/tmp` and caches. Tools that install files
