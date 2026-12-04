@@ -20,6 +20,9 @@ var buildkitDescription string
 //go:embed catalogdocs/k8s-sandbox.md
 var k8sSandboxDescription string
 
+//go:embed catalogdocs/agenthive-access.md
+var agenthiveAccessDescription string
+
 // CapabilityInfo is the catalog entry for one capability.
 type CapabilityInfo struct {
 	ID                string              `json:"id"`
@@ -201,6 +204,12 @@ func AllCatalogCapabilities() []CatalogCapability {
 			description: k8sSandboxDescription,
 			docs:        "/docs/use/create-edit-agent/#build-and-sandbox-notes",
 		},
+		{
+			cap: agenthiveAccessCapability{}, catalogID: "agenthive-access", tier: "core",
+			displayName: "AgentHive access", category: "Orchestration", hiveLabel: "AH",
+			summary:     "Lets this agent create, run and delete its own child agents through the AgentHive API",
+			description: agenthiveAccessDescription, docs: "/docs/use/create-edit-agent/",
+		},
 	}
 }
 
@@ -309,6 +318,19 @@ func (c CatalogCapability) DescribeForCatalog(isAdmin bool, gating UserFieldGati
 			{Key: "podSecurity", Type: "enum", Values: []string{"restricted", "baseline"}, Default: json.RawMessage(`"restricted"`)},
 			{Key: "label", Type: "string", Default: json.RawMessage(`"` + defaultK8sSandboxLabel + `"`), Label: "Hive label", Max: intPtr(maxHexLabelLen)},
 		}
+
+	case "agenthive-access":
+		info.Requires = &CapabilityRequires{Toolbox: true}
+		info.Compatibility = &CapabilityCompat{AgentTypes: []string{"*"}, Modes: []string{"persistent", "task"}}
+		info.Adds = &CapabilityAdds{Sidecars: []string{}, Namespaces: []string{}, PodSecurity: "", Surfaces: []string{}}
+		info.Skill = &SkillInfo{Name: "agenthive-access"}
+		info.Settings = []SettingSchema{{Key: "maxChildren", Type: "integer", Default: json.RawMessage("3"), Label: "Max concurrent children", Min: intPtr(1), Max: intPtr(100)}}
+		info.FleetSettings = []SettingSchema{
+			{Key: "defaultMaxChildren", Type: "integer", Default: json.RawMessage("3"), Min: intPtr(1), Max: intPtr(10)},
+			{Key: "maxChildrenLimit", Type: "integer", Default: json.RawMessage("10"), Min: intPtr(1), Max: intPtr(100)},
+			{Key: "finishedChildTTL", Type: "duration", Default: json.RawMessage(`"24h"`)},
+			{Key: "apiURL", Type: "string", Default: json.RawMessage(`""`)},
+		}
 	}
 
 	for i := range info.Settings {
@@ -327,6 +349,10 @@ func (c CatalogCapability) DescribeForCatalog(isAdmin bool, gating UserFieldGati
 
 	// Compute availability.
 	info.Available, info.UnavailableReason = computeAvailability(info, isAdmin, gating)
+	if c.catalogID == "agenthive-access" && gating.AuthMode == "none" {
+		reason := "requires authentication (auth.mode local or proxy)"
+		info.Available, info.UnavailableReason = false, &reason
+	}
 
 	// Populate skill content from skills map if applicable.
 	if info.Skill != nil && skills != nil {

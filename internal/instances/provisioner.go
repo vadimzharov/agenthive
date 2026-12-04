@@ -8,8 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/url"
 	"reflect"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -457,6 +459,12 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	if err := validateCapabilities(spec, agentType); err != nil {
 		return nil, err
 	}
+	if err := p.validateAgentHiveAccessSettings(ctx, spec.Capabilities); err != nil {
+		return nil, err
+	}
+	if (agenthiveAccessCapability{}).Enabled(spec) && p.cfg.AuthMode == "none" {
+		return nil, fmt.Errorf("agenthive-access requires authentication (auth.mode local or proxy)")
+	}
 
 	reqID, err := newRequestID()
 	if err != nil {
@@ -872,6 +880,12 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 	if err := p.validateCreateCapabilities(ctx, req); err != nil {
 		return checkCreateWarnings{}, err
 	}
+	if err := p.validateAgentHiveAccessSettings(ctx, req.Capabilities); err != nil {
+		return checkCreateWarnings{}, err
+	}
+	if _, enabled := req.Capabilities["agenthive-access"]; enabled && p.cfg.AuthMode == "none" {
+		return checkCreateWarnings{}, fmt.Errorf("agenthive-access requires authentication (auth.mode local or proxy)")
+	}
 	checkAgentType, err := resolveAgentType(req.AgentType)
 	if err != nil {
 		return checkCreateWarnings{}, err
@@ -1084,6 +1098,13 @@ func (p *Provisioner) CheckUpdateAvailable(ctx context.Context, id string, req U
 
 	// Build the proposed spec by merging req over existing.
 	proposed := *existing
+	if req.Capabilities != nil {
+		proposed.Capabilities = req.Capabilities
+		normalizeCapabilities(&proposed)
+	}
+	if err := p.validateAgentHiveAccessSettings(ctx, proposed.Capabilities); err != nil {
+		return checkCreateWarnings{}, err
+	}
 	applyUpdateHosts(&proposed, req)
 	if req.CodeServerEnabled != nil {
 		proposed.CodeServerEnabled = *req.CodeServerEnabled
@@ -1108,6 +1129,12 @@ func (p *Provisioner) CheckUpdateAvailable(ctx context.Context, id string, req U
 	}
 	if req.LLMBaseURL != "" {
 		proposed.LLMBaseURL = req.LLMBaseURL
+	}
+	if err := validateCapabilities(proposed, proposed.AgentType); err != nil {
+		return checkCreateWarnings{}, err
+	}
+	if (agenthiveAccessCapability{}).Enabled(proposed) && p.cfg.AuthMode == "none" {
+		return checkCreateWarnings{}, fmt.Errorf("agenthive-access requires authentication (auth.mode local or proxy)")
 	}
 	if err := p.validateAgentEnvNames(ctx, proposed); err != nil {
 		return checkCreateWarnings{}, err
@@ -1602,6 +1629,12 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	if err := validateCapabilities(spec, spec.AgentType); err != nil {
 		return nil, err
 	}
+	if err := p.validateAgentHiveAccessSettings(ctx, spec.Capabilities); err != nil {
+		return nil, err
+	}
+	if (agenthiveAccessCapability{}).Enabled(spec) && p.cfg.AuthMode == "none" {
+		return nil, fmt.Errorf("agenthive-access requires authentication (auth.mode local or proxy)")
+	}
 	if req.DeletionProtection != nil && spec.DeletionProtection != existing.DeletionProtection {
 		comparison := spec
 		comparison.DeletionProtection = existing.DeletionProtection
@@ -2011,6 +2044,45 @@ func (p *Provisioner) toInstance(ctx context.Context, spec StoredSpec) *Instance
 		library = nil
 	}
 	return p.toInstanceWithLibrary(ctx, spec, library)
+}
+
+func (p *Provisioner) validateAgentHiveAccessSettings(ctx context.Context, capabilities map[string]json.RawMessage) error {
+	raw, enabled := capabilities["agenthive-access"]
+	if !enabled {
+		return nil
+	}
+	fleet, err := p.agentSettings.GetExtensionFleetSettings(ctx, "agenthive-access")
+	if err != nil {
+		return err
+	}
+	defaultCount, limit := 3, 10
+	if n, err := strconv.Atoi(fleet["defaultMaxChildren"]); err == nil {
+		defaultCount = n
+	}
+	if n, err := strconv.Atoi(fleet["maxChildrenLimit"]); err == nil {
+		limit = n
+	}
+	var settings struct {
+		MaxChildren *int `json:"maxChildren"`
+	}
+	if err := json.Unmarshal(raw, &settings); err != nil {
+		return fmt.Errorf("agenthive-access settings: %w", err)
+	}
+	count := defaultCount
+	if settings.MaxChildren != nil {
+		count = *settings.MaxChildren
+	}
+	if count < 1 || count > limit {
+		return fmt.Errorf("agenthive-access maxChildren must be between 1 and %d", limit)
+	}
+	apiURL := fleet["apiURL"]
+	if apiURL != "" {
+		u, err := url.Parse(apiURL)
+		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+			return fmt.Errorf("agenthive-access apiURL must be an https:// URL with a host and no credentials")
+		}
+	}
+	return nil
 }
 
 // validateCreateCapabilities validates the capabilities map in a CreateRequest
@@ -2788,7 +2860,15 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 	// another hand-written block here.
 	skillContent := inputs.builtinSkills
 	bkitSettings, _ := p.agentSettings.GetBuildkitIsolationSettings(ctx)
-	capCtx := capabilityContext{spec: spec, browserPassword: browserPassword, routes: routes, harness: harness, resources: capResources, buildkitIsolation: bkitSettings}
+	capCtx := capabilityContext{spec: spec, browserPassword: browserPassword, routes: routes, harness: harness, resources: capResources, buildkitIsolation: bkitSettings, agenthiveURL: "https://agenthive." + p.agentSettings.Namespace() + ".svc"}
+	if accessFleet, err := p.agentSettings.GetExtensionFleetSettings(ctx, "agenthive-access"); err == nil {
+		if accessFleet["apiURL"] != "" {
+			capCtx.agenthiveURL = accessFleet["apiURL"]
+		}
+		if n, err := strconv.Atoi(accessFleet["defaultMaxChildren"]); err == nil {
+			capCtx.defaultMaxChildren = n
+		}
+	}
 	skills := map[string]interface{}{}
 	for _, cap := range capabilityRegistry {
 		cap.ApplyValues(capCtx, values)

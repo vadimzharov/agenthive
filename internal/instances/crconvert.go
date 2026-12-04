@@ -52,6 +52,7 @@ func specToCR(spec StoredSpec, namespace string) *v1alpha1.AgentInstance {
 			Labels:    recordLabels(spec),
 		},
 		Spec: v1alpha1.AgentInstanceSpec{
+			ParentID:                    spec.ParentID,
 			VolumeClaimNames:            cloneStringMap(spec.VolumeClaimNames),
 			Name:                        spec.Name,
 			ID:                          spec.ID,
@@ -150,6 +151,7 @@ func crToSpec(cr *v1alpha1.AgentInstance) StoredSpec {
 
 	spec := StoredSpec{
 		VolumeClaimNames:            cloneStringMap(s.VolumeClaimNames),
+		ParentID:                    s.ParentID,
 		DeletionProtection:          cr.Annotations[deletionProtectionAnnotation] == "true",
 		Name:                        s.Name,
 		ID:                          s.ID,
@@ -319,6 +321,9 @@ func recordLabels(spec StoredSpec) map[string]string {
 	owner := effectiveOwner(spec.Owner)
 	if owner != "" {
 		labels[ownerLabel] = ownerKey(owner)
+	}
+	if spec.ParentID != "" {
+		labels["agenthive.io/parent"] = spec.ParentID
 	}
 	return labels
 }

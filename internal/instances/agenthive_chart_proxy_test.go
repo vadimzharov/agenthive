@@ -89,8 +89,8 @@ func TestAgentHiveChartProxyNetworkPolicy(t *testing.T) {
 	if np.Name == "" {
 		t.Fatal("networkpolicy.yaml not rendered")
 	}
-	if len(np.Spec.Ingress) != 1 || len(np.Spec.Ingress[0].From) != 1 {
-		t.Fatalf("want 1 ingress rule with 1 peer, got %+v", np.Spec.Ingress)
+	if len(np.Spec.Ingress) != 2 || len(np.Spec.Ingress[0].From) != 1 || len(np.Spec.Ingress[1].From) != 1 {
+		t.Fatalf("want ingress source and AgentHive-access rules, got %+v", np.Spec.Ingress)
 	}
 	p := np.Spec.Ingress[0].From[0]
 	if p.NamespaceSelector == nil || p.PodSelector == nil {
@@ -99,6 +99,10 @@ func TestAgentHiveChartProxyNetworkPolicy(t *testing.T) {
 	if len(np.Spec.Ingress[0].Ports) != 2 || np.Spec.Ingress[0].Ports[0].Port.IntValue() != 8080 || np.Spec.Ingress[0].Ports[1].Port.IntValue() != 8443 ||
 		*np.Spec.Ingress[0].Ports[0].Protocol != corev1.ProtocolTCP || *np.Spec.Ingress[0].Ports[1].Protocol != corev1.ProtocolTCP {
 		t.Fatalf("ports = %+v, want 8080/TCP and 8443/TCP", np.Spec.Ingress[0].Ports)
+	}
+	accessPeer := np.Spec.Ingress[1].From[0]
+	if accessPeer.NamespaceSelector == nil || accessPeer.NamespaceSelector.MatchLabels["agenthive.io/agenthive-access"] != "true" || len(np.Spec.Ingress[1].Ports) != 1 || np.Spec.Ingress[1].Ports[0].Port.IntValue() != 8443 {
+		t.Fatalf("AgentHive access rule = %+v", np.Spec.Ingress[1])
 	}
 	if np.Spec.PodSelector.MatchLabels["app"] != "agenthive" {
 		t.Fatalf("podSelector = %+v", np.Spec.PodSelector)

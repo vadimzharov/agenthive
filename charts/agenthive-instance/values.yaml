@@ -519,6 +519,28 @@ dockerConfigSecretName: ""
 # skills.buildkitd.content=your-file.md, or inline in your own values
 # file) to customize what ships in this specific deployment.
 skills:
+  agenthive-access:
+    enabled: false
+    content: |
+      ---
+      name: AgentHive access
+      description: Create and manage child agents through the AgentHive API.
+      ---
+
+      Use `$AGENTHIVE_URL`, `$AGENTHIVE_API_KEY`, and
+      `$AGENTHIVE_INSTANCE_ID`. Send the key as
+      `Authorization: Bearer $AGENTHIVE_API_KEY`. You can manage only agents
+      you create. Delete children when finished; children are deleted with
+      you, and finished task children are cleaned up after 24 hours.
+
+      ```sh
+      curl --cacert "$AGENTHIVE_CA_FILE" \
+        -H "Authorization: Bearer $AGENTHIVE_API_KEY" \
+        "$AGENTHIVE_URL/api/instances?parent=$AGENTHIVE_INSTANCE_ID"
+      ```
+
+      For exact request fields and errors, read
+      `$AGENTHIVE_URL/api/openapi.json` with this key.
   uploads:
     enabled: true
     content: |
@@ -1256,6 +1278,12 @@ llm:
 # Injected by AgentHive when its in-cluster HTTPS listener is enabled.
 agenthiveCA:
   enabled: false
+
+agenthiveAccess:
+  enabled: false
+  apiURL: ""
+  secretName: agenthive-access
+  maxChildren: 3
 
 # Make supported agent and init containers use a read-only root filesystem.
 readOnlyRootFilesystem: false

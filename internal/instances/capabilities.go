@@ -1,6 +1,7 @@
 package instances
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 )
@@ -61,7 +62,9 @@ type capabilityContext struct {
 	resources HarnessCapabilityResources
 	// buildkitIsolation is the fleet-wide buildkit isolation settings
 	// (isolation mode, userNamespace, runtimeClassName).
-	buildkitIsolation BuildkitIsolationSettings
+	buildkitIsolation  BuildkitIsolationSettings
+	agenthiveURL       string
+	defaultMaxChildren int
 }
 
 // SkillProvider marks a capability that ships a SKILL.md the agent should
@@ -91,7 +94,47 @@ var capabilityRegistry = []Capability{
 	buildkitCapability{},
 	browserCapability{},
 	browserHeadlessCapability{},
+	agenthiveAccessCapability{},
 	opencodeTerminalCapability{},
+}
+
+// agenthiveAccessCapability configures an agent as a depth-one orchestrator.
+type agenthiveAccessCapability struct{}
+
+func (agenthiveAccessCapability) Name() string          { return "agenthive-access" }
+func (agenthiveAccessCapability) RequiresToolbox() bool { return true }
+func (agenthiveAccessCapability) Enabled(spec StoredSpec) bool {
+	_, ok := spec.Capabilities["agenthive-access"]
+	return ok
+}
+func (c agenthiveAccessCapability) Validate(spec StoredSpec, _ AgentType) error {
+	if !c.Enabled(spec) {
+		return nil
+	}
+	if spec.ParentID != "" {
+		return fmt.Errorf("agenthive-access cannot be enabled on a child instance")
+	}
+	return nil
+}
+func (agenthiveAccessCapability) isSkillProvider() {}
+func (agenthiveAccessCapability) ApplyValues(ctx capabilityContext, values map[string]interface{}) {
+	if !(agenthiveAccessCapability{}).Enabled(ctx.spec) {
+		return
+	}
+	var settings struct {
+		MaxChildren int `json:"maxChildren"`
+	}
+	_ = json.Unmarshal(ctx.spec.Capabilities["agenthive-access"], &settings)
+	if settings.MaxChildren == 0 {
+		settings.MaxChildren = ctx.defaultMaxChildren
+	}
+	if settings.MaxChildren == 0 {
+		settings.MaxChildren = 3
+	}
+	values["agenthiveAccess"] = map[string]interface{}{
+		"enabled": true, "maxChildren": settings.MaxChildren,
+		"secretName": "agenthive-access", "apiURL": ctx.agenthiveURL,
+	}
 }
 
 // validateCapabilities runs every registered capability's Validate against

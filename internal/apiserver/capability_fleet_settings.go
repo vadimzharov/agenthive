@@ -3,7 +3,10 @@ package apiserver
 import (
 	"context"
 	"fmt"
+	"net/url"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/vadimzharov/agenthive/internal/instances"
 )
@@ -35,6 +38,10 @@ func fleetString(configKey string) capabilityFleetRule {
 
 func fleetBool(configKey string) capabilityFleetRule {
 	return capabilityFleetRule{kind: "bool", configKey: configKey}
+}
+
+func fleetInteger(configKey string) capabilityFleetRule {
+	return capabilityFleetRule{kind: "integer", configKey: configKey}
 }
 
 func fleetEnum(configKey string, values ...string) capabilityFleetRule {
@@ -129,6 +136,12 @@ var capabilityFleetRules = map[string]map[string]capabilityFleetRule{
 		"podSecurity":  fleetEnum("k8sSandbox.podSecurityLevel", "restricted", "baseline"),
 		"label":        fleetString("harness.labels.k8sSandbox"),
 	},
+	"agenthive-access": {
+		"defaultMaxChildren": fleetInteger("capability.agenthive-access.defaultMaxChildren"),
+		"maxChildrenLimit":   fleetInteger("capability.agenthive-access.maxChildrenLimit"),
+		"finishedChildTTL":   {kind: "duration", configKey: "capability.agenthive-access.finishedChildTTL"},
+		"apiURL":             fleetString("capability.agenthive-access.apiURL"),
+	},
 }
 
 func (s *Server) applyCapabilityFleetSettings(ctx context.Context, c *instances.CatalogCapability, values map[string]interface{}) error {
@@ -162,6 +175,17 @@ func (s *Server) applyCapabilityFleetSettings(ctx context.Context, c *instances.
 			path = []string{"quota", strings.Join(path[1:], ".")}
 		}
 		setCapabilityFleetValue(effective, path, value)
+	}
+	if id == "agenthive-access" {
+		defaultCount, _ := effective["defaultMaxChildren"].(int)
+		limit, _ := effective["maxChildrenLimit"].(int)
+		if defaultCount < 1 || limit < 1 || defaultCount > limit {
+			return fleetValidationError(id, "defaultMaxChildren", "must be between 1 and maxChildrenLimit")
+		}
+		apiURL, _ := effective["apiURL"].(string)
+		if err := validateAgentHiveURL(apiURL); err != nil {
+			return fleetValidationError(id, "apiURL", err.Error())
+		}
 	}
 	labels, err := s.agentSettings.GetHarnessCapabilityLabels(ctx)
 	if err != nil {
@@ -274,8 +298,37 @@ func parseCapabilityFleetValue(capability, key string, rule capabilityFleetRule,
 		}
 		patches[rule.configKey] = fmt.Sprint(boolean)
 		changes[key] = boolean
+	case "integer":
+		number, ok := value.(float64)
+		if !ok || number != float64(int(number)) || number < 1 || number > 100 {
+			return fleetValidationError(capability, key, "must be an integer from 1 to 100")
+		}
+		patches[rule.configKey] = strconv.Itoa(int(number))
+		changes[key] = int(number)
+	case "duration":
+		text, ok := value.(string)
+		if !ok {
+			return fleetValidationError(capability, key, "must be a duration string")
+		}
+		duration, err := time.ParseDuration(text)
+		if err != nil || duration <= 0 {
+			return fleetValidationError(capability, key, "must be a positive duration")
+		}
+		patches[rule.configKey] = text
+		changes[key] = text
 	default:
 		return fleetValidationError(capability, key, "has an unsupported type")
+	}
+	return nil
+}
+
+func validateAgentHiveURL(value string) error {
+	if value == "" {
+		return nil
+	}
+	u, err := url.Parse(value)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+		return fmt.Errorf("apiURL must be an https:// URL with a host and no credentials")
 	}
 	return nil
 }

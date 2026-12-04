@@ -1,0 +1,44 @@
+package instances
+
+import (
+	"strings"
+	"testing"
+
+	appsv1 "k8s.io/api/apps/v1"
+	"sigs.k8s.io/yaml"
+)
+
+func TestAgentHiveAccessChartEnv(t *testing.T) {
+	values := baseValues()
+	values["instanceId"] = "bcdfghjklmnp"
+	values["agenthiveAccess"] = map[string]interface{}{
+		"enabled": true, "apiURL": "https://agenthive.agenthive.svc",
+		"secretName": "agenthive-access", "maxChildren": 3,
+	}
+	rendered := renderInstanceChart(t, values)
+	var statefulSet appsv1.StatefulSet
+	for name, manifest := range rendered {
+		if strings.HasSuffix(name, "statefulset.yaml") && strings.TrimSpace(manifest) != "" {
+			if err := yaml.Unmarshal([]byte(manifest), &statefulSet); err != nil {
+				t.Fatalf("decode StatefulSet: %v", err)
+			}
+		}
+	}
+	if statefulSet.Name == "" {
+		t.Fatal("StatefulSet not rendered")
+	}
+	var foundURL, foundKey, foundID bool
+	for _, env := range statefulSet.Spec.Template.Spec.Containers[0].Env {
+		switch env.Name {
+		case "AGENTHIVE_URL":
+			foundURL = env.Value == "https://agenthive.agenthive.svc"
+		case "AGENTHIVE_API_KEY":
+			foundKey = env.ValueFrom != nil && env.ValueFrom.SecretKeyRef != nil && env.ValueFrom.SecretKeyRef.Name == "agenthive-access" && env.ValueFrom.SecretKeyRef.Key == "api-key"
+		case "AGENTHIVE_INSTANCE_ID":
+			foundID = env.Value == "bcdfghjklmnp"
+		}
+	}
+	if !foundURL || !foundKey || !foundID {
+		t.Fatalf("access env missing or wrong: URL=%v key=%v ID=%v", foundURL, foundKey, foundID)
+	}
+}

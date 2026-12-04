@@ -23,4 +23,13 @@ spec:
         - port: 8443
           protocol: TCP
         {{- end }}
+    {{- if eq (include "agenthive.internalTLSEnabled" .) "true" }}
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              agenthive.io/agenthive-access: "true"
+      ports:
+        - port: 8443
+          protocol: TCP
+    {{- end }}
 {{- end }}

@@ -37,6 +37,8 @@ import (
 // the library's Secret, not even transiently in a request this package
 // handles).
 type StoredSpec struct {
+	// ParentID links child instances to the orchestrator that created them.
+	ParentID string `json:"parentId,omitempty"`
 	// VolumeClaimNames preserve the Kubernetes PVC names across chart changes.
 	// Empty entries resolve to <release>-<role> for newly created agents.
 	VolumeClaimNames   map[string]string `json:"-"`
@@ -1020,6 +1022,7 @@ const (
 // status.
 type Instance struct {
 	Spec                StoredSpec                `json:"spec"`
+	ChildCount          int                       `json:"childCount"`
 	Volumes             map[string]InstanceVolume `json:"volumes,omitempty"`
 	CredentialRefs      []CredentialReference     `json:"credentialRefs,omitempty"`
 	ActiveTask          *TaskSummary              `json:"activeTask,omitempty"`

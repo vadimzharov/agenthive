@@ -8,6 +8,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -83,6 +84,23 @@ func decodeJSON(r *http.Request, v any) error {
 	return nil
 }
 
+// decodeInstanceRequest reserves parentId for server managed lineage while
+// keeping the request schema strict for every other unknown field.
+func decodeInstanceRequest(r *http.Request, v any) error {
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		return err
+	}
+	r.Body = io.NopCloser(strings.NewReader(string(body)))
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(body, &fields); err == nil {
+		if _, exists := fields["parentId"]; exists {
+			return errors.New("parentId is set by AgentHive")
+		}
+	}
+	return decodeJSON(r, v)
+}
+
 func (s *Server) handleList(w http.ResponseWriter, r *http.Request) {
 	list, err := s.provisioner.List(r.Context())
 	if err != nil {
@@ -94,6 +112,28 @@ func (s *Server) handleList(w http.ResponseWriter, r *http.Request) {
 	role := roleFromContext(r.Context())
 	list = s.filterInstances(list, id, role)
 	s.addCredentialRefs(r.Context(), list)
+	childCounts := map[string]int{}
+	for _, inst := range list {
+		if inst.Spec.ParentID != "" {
+			childCounts[inst.Spec.ParentID]++
+		}
+	}
+	for _, inst := range list {
+		inst.ChildCount = childCounts[inst.Spec.ID]
+	}
+	parentFilter := r.URL.Query().Get("parent")
+	if parentFilter != "" {
+		var filtered []*instances.Instance
+		for _, inst := range list {
+			if inst.Spec.ParentID == parentFilter {
+				filtered = append(filtered, inst)
+			}
+		}
+		list = filtered
+		if list == nil {
+			list = []*instances.Instance{}
+		}
+	}
 
 	// ?owner= filter: admin only.
 	ownerFilter := r.URL.Query().Get("owner")
@@ -355,7 +395,7 @@ func containsString(values []string, value string) bool {
 
 func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 	var req instances.CreateRequest
-	if err := decodeJSON(r, &req); err != nil {
+	if err := decodeInstanceRequest(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
@@ -397,7 +437,7 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 // An empty warnings array means clean.
 func (s *Server) handleCheckCreate(w http.ResponseWriter, r *http.Request) {
 	var req instances.CreateRequest
-	if err := decodeJSON(r, &req); err != nil {
+	if err := decodeInstanceRequest(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
@@ -431,7 +471,7 @@ func (s *Server) handleCheckUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req instances.UpdateRequest
-	if err := decodeJSON(r, &req); err != nil {
+	if err := decodeInstanceRequest(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
@@ -466,7 +506,7 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req instances.UpdateRequest
-	if err := decodeJSON(r, &req); err != nil {
+	if err := decodeInstanceRequest(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
@@ -2010,6 +2050,7 @@ func (s *Server) handleListCapabilities(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
+	gating.AuthMode = string(s.authMode)
 	labels, err := s.agentSettings.GetHarnessCapabilityLabels(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
@@ -2019,6 +2060,10 @@ func (s *Server) handleListCapabilities(w http.ResponseWriter, r *http.Request) 
 	entries := make([]instances.CapabilityInfo, 0, len(instances.AllCatalogCapabilities()))
 	for _, c := range instances.AllCatalogCapabilities() {
 		info := c.DescribeForCatalog(isAdmin, gating, labels, nil)
+		if err := s.applyAgentHiveAccessSchema(r.Context(), &info); err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
 		// List endpoint: strip description and skill content.
 		info.Description = ""
 		if info.Skill != nil {
@@ -2102,6 +2147,7 @@ func (s *Server) handleGetCapability(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
+	gating.AuthMode = string(s.authMode)
 	labels, err := s.agentSettings.GetHarnessCapabilityLabels(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
@@ -2135,7 +2181,35 @@ func (s *Server) handleGetCapability(w http.ResponseWriter, r *http.Request) {
 	}
 
 	info := c.DescribeForCatalog(isAdmin, gating, labels, skills)
+	if err := s.applyAgentHiveAccessSchema(r.Context(), &info); err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, info)
+}
+
+func (s *Server) applyAgentHiveAccessSchema(ctx context.Context, info *instances.CapabilityInfo) error {
+	if info.ID != "agenthive-access" {
+		return nil
+	}
+	settings, err := s.agentSettings.GetExtensionFleetSettings(ctx, info.ID)
+	if err != nil {
+		return err
+	}
+	defaultCount, limit := 3, 10
+	if n, err := strconv.Atoi(settings["defaultMaxChildren"]); err == nil {
+		defaultCount = n
+	}
+	if n, err := strconv.Atoi(settings["maxChildrenLimit"]); err == nil {
+		limit = n
+	}
+	for i := range info.Settings {
+		if info.Settings[i].Key == "maxChildren" {
+			info.Settings[i].Default = json.RawMessage(strconv.Itoa(defaultCount))
+			info.Settings[i].Max = &limit
+		}
+	}
+	return nil
 }
 
 // handleUpdateCapability updates a built-in AgentCapability definition.
@@ -2405,6 +2479,26 @@ func (s *Server) buildCapabilityFleetValues(ctx context.Context, c *instances.Ca
 		values["deletePolicy"] = map[bool]string{true: "delete", false: "retain"}[sandbox.AutoDeleteNamespace]
 		values["podSecurity"] = sandbox.PodSecurityLevel
 		values["label"] = labels.K8sSandboxLabel
+
+	case "agenthive-access":
+		values["defaultMaxChildren"] = 3
+		values["maxChildrenLimit"] = 10
+		values["finishedChildTTL"] = "24h"
+		values["apiURL"] = ""
+		overrides, err := s.agentSettings.GetExtensionFleetSettings(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		for key, raw := range overrides {
+			switch key {
+			case "defaultMaxChildren", "maxChildrenLimit":
+				if n, err := strconv.Atoi(raw); err == nil {
+					values[key] = n
+				}
+			case "finishedChildTTL", "apiURL":
+				values[key] = raw
+			}
+		}
 	}
 
 	return values, nil

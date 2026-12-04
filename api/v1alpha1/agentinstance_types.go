@@ -68,6 +68,11 @@ type EnvVarSpec struct {
 }
 
 type AgentInstanceSpec struct {
+	// ParentID is the immutable ID of the orchestrator that created this child.
+	// +optional
+	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="parentId is immutable"
+	ParentID string `json:"parentId,omitempty"`
+
 	// VolumeClaimNames stores the PVC names managed for each persistent role.
 	// +optional
 	VolumeClaimNames map[string]string `json:"volumeClaimNames,omitempty"`
