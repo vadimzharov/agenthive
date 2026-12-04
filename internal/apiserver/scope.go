@@ -152,12 +152,15 @@ var readOnlyAllowedPatterns = map[string]bool{
 // "full" scope: same rights as the owner identity, no additional restriction.
 // "read-only" scope: only safe GET reads are allowed. All mutating methods,
 // WebSocket upgrades, and sensitive GET routes are denied.
-func scopeEnforcement(r *http.Request, id Identity, allowed bool) bool {
+func scopeEnforcement(r *http.Request, id Identity, allowed bool, instanceAllowed ...bool) bool {
 	if id.Via != "api-key" {
 		return true
 	}
 	if id.APIKeyScope == "instance" {
-		return instanceAllowedPatterns[r.Method+" "+r.Pattern]
+		if len(instanceAllowed) == 0 || !instanceAllowed[0] || isWebSocketUpgrade(r) {
+			return false
+		}
+		return r.Method == http.MethodGet || r.Method == http.MethodHead
 	}
 	if id.APIKeyScope != "read-only" {
 		return true

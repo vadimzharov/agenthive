@@ -20,6 +20,7 @@ type routeEntry struct {
 	handler         http.HandlerFunc
 	sensitiveRead   bool
 	readOnlyAllowed bool
+	instanceAllowed bool
 	rawBody         bool
 }
 
@@ -35,8 +36,9 @@ func (s *Server) routeRaw(pattern string, level AccessLevel, handler http.Handle
 	if _, ok := instanceAllowedPatterns[pattern]; !ok {
 		panic(fmt.Sprintf("route %q has no instance scope classification", pattern))
 	}
-	s.routeEntries = append(s.routeEntries, routeEntry{pattern: pattern, level: level, handler: handler, readOnlyAllowed: readOnlyAllowed, rawBody: true})
-	s.mux.Handle(pattern, s.makeMiddleware(pattern, level, false, readOnlyAllowed, handler, true))
+	instanceAllowed := instanceAllowedPatterns[pattern]
+	s.routeEntries = append(s.routeEntries, routeEntry{pattern: pattern, level: level, handler: handler, readOnlyAllowed: readOnlyAllowed, instanceAllowed: instanceAllowed, rawBody: true})
+	s.mux.Handle(pattern, s.makeMiddleware(pattern, level, false, readOnlyAllowed, instanceAllowed, handler, true))
 }
 
 // route registers a route with the given access level.
@@ -52,8 +54,9 @@ func (s *Server) route(pattern string, level AccessLevel, handler http.HandlerFu
 	if _, ok := instanceAllowedPatterns[pattern]; !ok {
 		panic(fmt.Sprintf("route %q has no instance scope classification", pattern))
 	}
-	s.routeEntries = append(s.routeEntries, routeEntry{pattern: pattern, level: level, handler: handler, readOnlyAllowed: readOnlyAllowed})
-	s.mux.Handle(pattern, s.makeMiddleware(pattern, level, false, readOnlyAllowed, handler, false))
+	instanceAllowed := instanceAllowedPatterns[pattern]
+	s.routeEntries = append(s.routeEntries, routeEntry{pattern: pattern, level: level, handler: handler, readOnlyAllowed: readOnlyAllowed, instanceAllowed: instanceAllowed})
+	s.mux.Handle(pattern, s.makeMiddleware(pattern, level, false, readOnlyAllowed, instanceAllowed, handler, false))
 }
 
 // routeSensitive registers a route with the sensitive-read flag set,
@@ -69,8 +72,9 @@ func (s *Server) routeSensitive(pattern string, level AccessLevel, handler http.
 	if _, ok := instanceAllowedPatterns[pattern]; !ok {
 		panic(fmt.Sprintf("route %q has no instance scope classification", pattern))
 	}
-	s.routeEntries = append(s.routeEntries, routeEntry{pattern: pattern, level: level, handler: handler, sensitiveRead: true, readOnlyAllowed: readOnlyAllowed})
-	s.mux.Handle(pattern, s.makeMiddleware(pattern, level, true, readOnlyAllowed, handler, false))
+	instanceAllowed := instanceAllowedPatterns[pattern]
+	s.routeEntries = append(s.routeEntries, routeEntry{pattern: pattern, level: level, handler: handler, sensitiveRead: true, readOnlyAllowed: readOnlyAllowed, instanceAllowed: instanceAllowed})
+	s.mux.Handle(pattern, s.makeMiddleware(pattern, level, true, readOnlyAllowed, instanceAllowed, handler, false))
 }
 
 // shouldAudit reports whether this request should produce an audit line.
@@ -115,7 +119,7 @@ func shouldAudit(r *http.Request, sensitiveRead bool, status int) bool {
 }
 
 // makeMiddleware builds the middleware chain for a route.
-func (s *Server) makeMiddleware(pattern string, level AccessLevel, sensitiveRead, readOnlyAllowed bool, handler http.HandlerFunc, rawBody ...bool) http.Handler {
+func (s *Server) makeMiddleware(pattern string, level AccessLevel, sensitiveRead, readOnlyAllowed, instanceAllowed bool, handler http.HandlerFunc, rawBody ...bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// 0. CSRF Content-Type check for mutating methods.
 		// Every POST/PUT/PATCH/DELETE that has a body OR any Content-Type
@@ -233,7 +237,7 @@ func (s *Server) makeMiddleware(pattern string, level AccessLevel, sensitiveRead
 		}
 
 		// 6b. Scope enforcement for read-only API keys.
-		if !scopeEnforcement(r, id, readOnlyAllowed) {
+		if !scopeEnforcement(r, id, readOnlyAllowed, instanceAllowed) {
 			writeError(w, http.StatusForbidden, scopeDeniedError())
 			if s.auditLogger != nil {
 				s.auditLogger.Log(s.auditRecord(r, pattern, id, role, http.StatusForbidden, sensitiveRead))
