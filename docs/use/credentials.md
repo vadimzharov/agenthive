@@ -13,10 +13,15 @@ Secrets you create once and attach to many agents:
 - **SSH deploy keys**, to clone and push repositories;
 - **environment** credentials: bundles of environment variables such as
   `ANTHROPIC_API_KEY`, `LLM_API_KEY` or `GH_TOKEN`;
+- **file** credentials: small files such as a kubeconfig or another config
+  file a tool reads. Each file can be up to 64 KiB, and can optionally set
+  an environment variable to its path in the agent;
 - **registry** logins, for pushing images with the Docker build capability.
 
-Values are never shown again after you save them: the page shows only the
-name and, for an environment bundle, the variable names.
+Credential contents are never shown again after you save them. The page
+shows only metadata: names and environment keys for environment credentials,
+and file name, size, optional environment variable and description for file
+credentials.
 
 **Edit** replaces credential material. Every field opens empty (stored
 values are never shown), and a field you leave blank keeps its stored
@@ -27,6 +32,11 @@ existing values stay hidden and unchanged until you type over them,
 removing a row removes that key, and pasted `KEY=VALUE` lines split at the
 first `=`.
 
+Environment credentials cannot use names AgentHive sets itself, such as
+`HOME` and `PATH`. If an older credential contains a reserved name, the
+Credentials page flags it; agents using it cannot be edited until you remove
+that key from the credential.
+
 Editing changes the stored credential only. Agents it's attached to show
 **Update available**; run their Update to copy the new value in, then
 restart them when they show **Restart pending**.
@@ -34,6 +44,11 @@ restart them when they show **Restart pending**.
 The **Used by** column lists the agents each credential is attached to.
 While it's attached to any, **Delete** is disabled (hover it to see which
 agents): detach it from each one with **Edit** first.
+
+File credential content is write-only. When editing one, leave its content
+blank to keep the current file; add new content to replace it. In
+multi-user mode, file credentials follow the same personal and shared access
+rules as other credentials.
 
 ### Credentials in multi-user mode
 
