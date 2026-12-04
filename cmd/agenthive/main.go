@@ -140,7 +140,7 @@ func run() error {
 	if err := store.MigrateCredentialReferences(context.Background(), credsManager); err != nil {
 		log.Printf("warning: credential reference migration errors: %v", err)
 	}
-	if err := migrateCapabilitiesBeforeController(context.Background(), store.MigrateCapabilitiesMap); err != nil {
+	if err := requireCapabilityMigrationMarker(context.Background(), store); err != nil {
 		return err
 	}
 	agentSettings := instances.NewAgentSettingsStore(clientset, storeNamespace)
@@ -210,8 +210,7 @@ func run() error {
 		return err
 	}
 	// Seed built-in AgentCapability objects before the controller starts.
-	// Must run after MigrateCapabilitiesMap so that any migrated instances
-	// can reference the seeded capabilities. Uses a non-caching client
+	// Seed built-in capabilities before the controller starts. Uses a non-caching client
 	// since the manager's cache hasn't started yet.
 	seedClient, err := crtlClient.New(restConfig, crtlClient.Options{Scheme: mgr.GetScheme()})
 	if err != nil {
@@ -415,12 +414,21 @@ func run() error {
 	return nil
 }
 
-// migrateCapabilitiesBeforeController keeps startup fail-closed: the
-// controller must not reconcile legacy records until their capability maps
-// have been migrated successfully.
-func migrateCapabilitiesBeforeController(ctx context.Context, migrate func(context.Context) error) error {
-	if err := migrate(ctx); err != nil {
-		return fmt.Errorf("migrating instance capability maps; startup aborted before controller startup: %w; repair or restore the affected AgentInstance records, then restart AgentHive", err)
+// requireCapabilityMigrationMarker prevents schema-pruned records from starting without the v0.6.8 migration marker.
+func requireCapabilityMigrationMarker(ctx context.Context, store *instances.Store) error {
+	ok, err := store.CapabilityMigrationMarkerValid(ctx)
+	if err != nil {
+		return err
+	}
+	if ok {
+		return nil
+	}
+	specs, err := store.List(ctx)
+	if err != nil {
+		return fmt.Errorf("checking capability migration marker: %w", err)
+	}
+	if len(specs) > 0 {
+		return fmt.Errorf("capability migration marker missing; upgrade to v0.6.8 or later first and let it start once; see the upgrade notes")
 	}
 	return nil
 }

@@ -38,10 +38,7 @@ type capabilityMigrationRunnable struct {
 }
 
 func (r capabilityMigrationRunnable) Start(ctx context.Context) error {
-	if err := r.store.MigrateCapabilitiesMap(ctx); err != nil {
-		return fmt.Errorf("leader capability migration sweep: %w", err)
-	}
-	if err := r.store.WriteCapabilityMigrationMarker(ctx, r.buildVersion); err != nil {
+	if err := r.store.WriteEmptyCapabilityMigrationMarker(ctx, r.buildVersion); err != nil {
 		return err
 	}
 	return nil

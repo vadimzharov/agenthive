@@ -1,0 +1,9 @@
+{{- /* lookup returns empty on fresh/offline renders and when this CRD is not yet installed. */ -}}
+{{- $marker := lookup "v1" "ConfigMap" .Release.Namespace "agenthive-capability-migration" -}}
+{{- $instances := lookup "agenthive.io/v1alpha1" "AgentInstance" "" "" -}}
+{{- $items := (get $instances "items") | default list -}}
+{{- $version := "" -}}
+{{- if $marker -}}{{- $version = (get (get $marker "data") "capabilities-map") | default "" -}}{{- end -}}
+{{- if and (gt (len $items) 0) (ne $version "v1") -}}
+{{- fail "AgentInstances exist without the capability migration marker; upgrade to v0.6.8 or later first and let it start once" -}}
+{{- end -}}
