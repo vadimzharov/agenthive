@@ -79,7 +79,7 @@ func TestListCredentialRefsUsesOneMetadataList(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i := 0; i < 3; i++ {
-		spec := instances.StoredSpec{ID: []string{"bcdfghjklmnp", "bcdfghjklmnq", "bcdfghjklmnr"}[i], Name: "list-credential-refs", Namespace: "hive-list-credential-refs", Owner: "local:admin", EnvCredentialIDs: []string{cred.ID}}
+		spec := instances.StoredSpec{ID: []string{"bcdfghjklmnp", "bcdfghjklmnq", "bcdfghjklmnr"}[i], Name: []string{"list-credential-refs-a", "list-credential-refs-b", "list-credential-refs-c"}[i], Namespace: []string{"hive-bcdfghjklmnp", "hive-bcdfghjklmnq", "hive-bcdfghjklmnr"}[i], Owner: "local:admin", EnvCredentialIDs: []string{cred.ID}}
 		if err := s.store.Reserve(context.Background(), spec, "refs-list"); err != nil {
 			t.Fatal(err)
 		}
@@ -93,7 +93,7 @@ func TestListCredentialRefsUsesOneMetadataList(t *testing.T) {
 	}
 	var configMapLists, configMapGets int
 	for _, action := range s.k8s.Actions() {
-		if action.GetResource().Resource != "configmaps" {
+		if action.GetResource().Resource != "configmaps" || !strings.Contains(action.(ktesting.ListAction).GetListRestrictions().Labels.String(), "app.kubernetes.io/managed-by=agenthive") {
 			continue
 		}
 		switch action.GetVerb() {
@@ -116,7 +116,11 @@ func TestListSucceedsWhenCredentialMetadataFails(t *testing.T) {
 	if err := s.store.Reserve(context.Background(), spec, "refs-error"); err != nil {
 		t.Fatal(err)
 	}
-	s.k8s.PrependReactor("list", "configmaps", func(ktesting.Action) (bool, runtime.Object, error) {
+	s.k8s.PrependReactor("list", "configmaps", func(action ktesting.Action) (bool, runtime.Object, error) {
+		listAction, ok := action.(ktesting.ListAction)
+		if !ok || !strings.Contains(listAction.GetListRestrictions().Labels.String(), "app.kubernetes.io/managed-by=agenthive") {
+			return false, nil, nil
+		}
 		return true, nil, errors.New("credential store unavailable")
 	})
 	r := httptest.NewRequest("GET", "/api/instances", nil).WithContext(ctx)
