@@ -190,6 +190,11 @@ func (m mapInstanceKeyResolver) ResolveInstanceKey(_ context.Context, id string)
 func TestInstanceKeyCannotReadOwnerOnlyResources(t *testing.T) {
 	k8s, dyn, store := newAPIKeyE2EClients(t)
 	server := newAPIKeyE2EServer(t, k8s, dyn, store, NewAuditLogger(&bytes.Buffer{}))
+	savedConfigs := instances.NewSavedConfigStore(t.TempDir())
+	server.provisioner.SetSavedConfigStore(savedConfigs)
+	if _, err := savedConfigs.Save(context.Background(), "other-user-config", instances.AgentOpenCode, "", "local:other", strings.NewReader("test archive")); err != nil {
+		t.Fatal(err)
+	}
 	localAuth := NewLocalAuthenticator(k8s, apiKeyE2ENamespace, "users", []string{"admin"}, []byte("test-session-key-must-be-32-bytes!!"), nil)
 	localAuth.parseAndStore(apiKeyE2EUsers(t, "admin"))
 	server.SetLocalAuth(localAuth)
@@ -219,6 +224,20 @@ func TestInstanceKeyCannotReadOwnerOnlyResources(t *testing.T) {
 	}
 	for _, path := range []string{"/api/saved-configs", "/api/credentials", "/api/repositories", "/api/custom-skills"} {
 		apiKeyE2EAssertStatus(t, server, http.MethodGet, path, "", headers, http.StatusOK)
+	}
+	keyList := apiKeyE2ERequest(t, server, http.MethodGet, "/api/saved-configs", "", headers)
+	if strings.Contains(keyList.Body.String(), "other-user-config") {
+		t.Fatal("admin-owned instance key exposed another user's saved config")
+	}
+	login := apiKeyE2ERequest(t, server, http.MethodPost, "/api/auth/login", `{"username":"admin","password":"test-password"}`, withAPIKeyE2EJSON(make(http.Header)))
+	if login.Code != http.StatusOK || len(login.Result().Cookies()) == 0 {
+		t.Fatalf("admin login: status=%d body=%s", login.Code, login.Body.String())
+	}
+	sessionHeaders := make(http.Header)
+	sessionHeaders.Set("Cookie", login.Result().Cookies()[0].Name+"="+login.Result().Cookies()[0].Value)
+	adminList := apiKeyE2ERequest(t, server, http.MethodGet, "/api/saved-configs", "", sessionHeaders)
+	if !strings.Contains(adminList.Body.String(), "other-user-config") {
+		t.Fatal("admin session did not see the other user's saved config")
 	}
 }
 
