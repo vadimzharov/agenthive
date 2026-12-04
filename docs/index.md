@@ -70,8 +70,9 @@ including what an agent can still do.
 - **Installing it?** Start with [Install AgentHive](admin/install.md), and
   read the [security model](concepts/security-model.md) before exposing it
   to anyone else.
-- **Curious how it works?** [The harness](concepts/harness.md) and
-  [Agent lifecycle](concepts/agent-lifecycle.md) explain the model.
+- **Curious how it works?** [Design](concepts/design.md) gives the overview;
+  [the harness](concepts/harness.md) and [Agent lifecycle](concepts/agent-lifecycle.md)
+  explain the environment and how changes reach it.
 - **Scripting it?** The [API section](api/index.md) has guides and an
   interactive reference.
 
