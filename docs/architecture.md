@@ -1709,9 +1709,9 @@ to `LLM_API_KEY`, which the release's upgrade notes say.
 
 ### In-cluster HTTPS certificate lifecycle
 
-When enabled, the AgentHive chart exposes Service port `443` to container
-port `8443`. AgentHive creates a 10-year CA with DNS name constraints for
-`agenthive.<namespace>.svc` and
+When enabled, the AgentHive chart exposes Kubernetes Service port `443` to container
+port `8443`. AgentHive creates a 10-year CA with DNS name constraints for the
+`agenthive.<namespace>.svc` name and
 `agenthive.<namespace>.svc.<clusterDomain>`, and stores its CA key and the
 serving key/certificate in the control-plane Kubernetes Secret
 `agenthive-internal-tls`. The serving certificate is valid for one year. The
