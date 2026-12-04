@@ -3,18 +3,52 @@ package main
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"testing"
 
+	"github.com/vadimzharov/agenthive/internal/instances"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	dynamicfake "k8s.io/client-go/dynamic/fake"
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
 )
 
 const testNS = "agenthive"
+
+func TestCapabilityMarkerStartupGateStates(t *testing.T) {
+	for _, marker := range []bool{false, true} {
+		for _, hasInstance := range []bool{false, true} {
+			t.Run(fmt.Sprintf("marker=%v/instance=%v", marker, hasInstance), func(t *testing.T) {
+				ctx := context.Background()
+				cs := fake.NewSimpleClientset()
+				if marker {
+					_, err := cs.CoreV1().ConfigMaps(testNS).Create(ctx, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: instances.CapabilityMigrationMarkerName, Namespace: testNS}, Data: map[string]string{instances.CapabilityMigrationMarkerKey: instances.CapabilityMigrationMarkerV1}}, metav1.CreateOptions{})
+					if err != nil {
+						t.Fatal(err)
+					}
+				}
+				gvr := schema.GroupVersionResource{Group: "agenthive.io", Version: "v1alpha1", Resource: "agentinstances"}
+				dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{gvr: "AgentInstanceList"})
+				if hasInstance {
+					_, err := dyn.Resource(gvr).Namespace(testNS).Create(ctx, &unstructured.Unstructured{Object: map[string]interface{}{"apiVersion": "agenthive.io/v1alpha1", "kind": "AgentInstance", "metadata": map[string]interface{}{"name": "instance-a"}, "spec": map[string]interface{}{"id": "bcdfghjklmnp", "name": "instance-a", "namespace": "hive-bcdfghjklmnp", "agentType": "opencode"}}}, metav1.CreateOptions{})
+					if err != nil {
+						t.Fatal(err)
+					}
+				}
+				store := instances.NewStore(cs, dyn, testNS)
+				err := requireCapabilityMigrationMarker(ctx, store)
+				if wantErr := !marker && hasInstance; (err != nil) != wantErr {
+					t.Fatalf("gate error=%v, wantErr=%v", err, wantErr)
+				}
+			})
+		}
+	}
+}
 
 func TestEnsureProxyTokenKeyCreatesWhenAbsent(t *testing.T) {
 	cs := fake.NewSimpleClientset()
