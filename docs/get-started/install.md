@@ -12,6 +12,7 @@ sign-in turned on, and adds a second user. There are two ways to reach it:
 Both continue with the same sign-in and user steps. Network rules, other
 sign-in modes and the rest of a production setup are in
 [Install AgentHive](../admin/install.md).
+Unfamiliar term? See the [Glossary](../reference/glossary.md).
 
 ## What you need
 
