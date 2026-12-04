@@ -8,7 +8,7 @@ ones you need before your first agent.
 
 ![Credentials page](../images/credentials.png)
 
-Secrets you create once and attach to many agents:
+Credentials you create once and attach to many agents:
 
 - **SSH deploy keys**, to clone and push repositories;
 - **environment** credentials: bundles of environment variables such as
