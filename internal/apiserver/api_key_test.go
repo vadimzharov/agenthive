@@ -328,6 +328,22 @@ func TestScopeEnforcementFullScope(t *testing.T) {
 	}
 }
 
+func TestScopeEnforcementInstanceScope(t *testing.T) {
+	id := Identity{Via: "api-key", APIKeyScope: "instance"}
+	if !scopeEnforcement(httptest.NewRequest("POST", "/api/instances", nil), id, false, true) {
+		t.Fatal("instance scope should allow an explicitly allowlisted create route")
+	}
+	if scopeEnforcement(httptest.NewRequest("POST", "/api/instances", nil), id, false, false) {
+		t.Fatal("instance scope should deny a route outside its allowlist")
+	}
+	r := httptest.NewRequest("POST", "/api/instances", nil)
+	r.Header.Set("Connection", "Upgrade")
+	r.Header.Set("Upgrade", "websocket")
+	if scopeEnforcement(r, id, false, true) {
+		t.Fatal("instance scope should deny WebSocket upgrades")
+	}
+}
+
 func TestScopeEnforcementReadOnlyDeny(t *testing.T) {
 	id := Identity{Via: "api-key", APIKeyScope: "read-only"}
 
