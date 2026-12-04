@@ -61,8 +61,8 @@ run Update (or Update all) to apply it. The modes:
 - **privileged** (escape hatch): a red warning says anyone controlling an
   agent's builds can gain root on the node.
 
-See [Installation](../installation.md#instance-namespaces-and-buildkit-isolation)
-for the details. The **Kubernetes sandbox** keeps its quota and auto-delete
+See the [security reference](../reference/security.md#per-component-privilege-table)
+for what each mode runs with. The **Kubernetes sandbox** keeps its quota and auto-delete
 setting in its fleet settings too.
 
 ### Definition tab (extensions)

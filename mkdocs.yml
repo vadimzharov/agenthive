@@ -25,15 +25,20 @@ nav:
       - Credentials, repositories and saved configs: use/credentials.md
       - External URLs: use/external-urls.md
   - Administration and installation:
-      - Installation: installation.md
-      - Security notes: security.md
+      - Install AgentHive: admin/install.md
+      - Sign-in setup: admin/sign-in.md
+      - Network isolation: admin/network.md
+      - Upgrade, back up and uninstall: admin/upgrade.md
       - Users and access: admin/users-and-access.md
       - The Harness page: admin/harness-page.md
       - Settings: admin/settings.md
-      - Storage: admin/storage.md
   - Concepts:
+      - Security model: concepts/security-model.md
       - The harness: concepts/harness.md
       - Agent lifecycle: concepts/agent-lifecycle.md
+  - Reference:
+      - Security reference: reference/security.md
+      - Storage: reference/storage.md
   - API:
       - API home: api/index.md
       - Guides:

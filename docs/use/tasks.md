@@ -51,7 +51,7 @@ tasks are dimmed slightly, and hovering them restores full opacity.
   data are temporary: they're gone once the task's pod is removed, at a
   time Kubernetes decides. A config restored from a
   [saved config](credentials.md#saved-configs) is the exception; it's kept
-  like the workspace. [Storage](../admin/storage.md) has the details.
+  like the workspace. [Storage](../reference/storage.md) has the details.
 
 ### Output tab
 

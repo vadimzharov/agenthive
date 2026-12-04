@@ -26,7 +26,7 @@ The **Settings** page (admins only) holds fleet-wide settings.
   with. Identities nobody can sign in as under the current `auth.mode`
   are marked. **Move to…** moves everything one identity owns to another
   (preview first) -- the step after switching `auth.mode`, see
-  [Switching auth.mode](../installation.md#switching-authmode-on-an-existing-install).
+  [Switching auth.mode](sign-in.md#switching-authmode).
 
 Changes to defaults affect new agents. Routing, sandbox quota and
 capability images reach an existing agent on its next edit.

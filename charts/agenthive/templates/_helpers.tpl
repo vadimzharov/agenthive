@@ -7,7 +7,7 @@ Fails at render time with a clear message for each validation error.
 {{- include "agenthive.validateNetworkPolicy" . -}}
 {{- $mode := (.Values.auth | default dict).mode | default "" -}}
 {{- if not $mode -}}
-{{- fail "auth.mode is required: set it to \"none\" (no authentication, everyone is admin), \"local\" (built-in accounts), or \"proxy\" (an authenticating proxy, see docs/security.md)" -}}
+{{- fail "auth.mode is required: set it to \"none\" (no authentication, everyone is admin), \"local\" (built-in accounts), or \"proxy\" (an authenticating proxy, see docs/admin/sign-in.md)" -}}
 {{- end -}}
 {{- if and (ne $mode "none") (ne $mode "local") (ne $mode "proxy") -}}
 {{- fail (printf "auth.mode=%s is not valid; use \"none\", \"local\" or \"proxy\"" $mode) -}}

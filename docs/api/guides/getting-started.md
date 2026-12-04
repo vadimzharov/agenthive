@@ -50,7 +50,7 @@ administer it; use this mode only in a suitably restricted environment. In
 proxy mode, a browser sign-in does not automatically authenticate a separate
 API client: the client must use the identity path configured by the
 administrator's trusted proxy setup. Do not guess or forward identity headers
-yourself. See [Installation](../../installation.md) and [Security](../../security.md).
+yourself. See [Install AgentHive](../../admin/install.md) and [Sign-in setup](../../admin/sign-in.md).
 
 ## Make a first change
 
@@ -96,4 +96,4 @@ instances.
 - [API client conventions](conventions.md)
 - [REST API reference](../index.md)
 - [Create and edit an agent](../../use/create-edit-agent.md)
-- [Security model](../../security.md)
+- [Security model](../../concepts/security-model.md)

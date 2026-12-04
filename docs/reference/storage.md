@@ -75,7 +75,7 @@ On **AgentHive-managed instance deletion**, `volumeRetentionPolicy: retain` patc
 
 ## Secret material and APIs
 
-Secret values can exist in Kubernetes Secrets, saved-config archives, agent PVCs, task output/logs and configuration supplied to agents. Some rendered passwords also occur in instance Helm release data. AgentHive's API includes password read-back and routes for task output, logs, shells and saved-config editing; configuration and other responses can also contain sensitive information. Do not infer that an API response is safe solely from its route or read-only scope. See the [API reference](../api/index.md) and [Security notes](../security.md) for endpoint behavior and access controls. Do not read stored Secret data, task output, logs, full settings or Helm values for routine inventory.
+Secret values can exist in Kubernetes Secrets, saved-config archives, agent PVCs, task output/logs and configuration supplied to agents. Some rendered passwords also occur in instance Helm release data. AgentHive's API includes password read-back and routes for task output, logs, shells and saved-config editing; configuration and other responses can also contain sensitive information. Do not infer that an API response is safe solely from its route or read-only scope. See the [API reference](../api/index.md) and [Security reference](security.md) for endpoint behavior and access controls. Do not read stored Secret data, task output, logs, full settings or Helm values for routine inventory.
 
 ## In-memory state
 
@@ -93,7 +93,7 @@ A recovery inventory should consider:
 
 Some workloads, policies, quotas and other objects are regenerated from records, settings and chart definitions, but this page does not assert that restoring those inputs alone is sufficient. PVC snapshots, CSI snapshots, PV reclaim behavior, and storage-class availability require separate planning. Task requests/output, logs and saved configs are not automatically safe to discard.
 
-`helm uninstall <release> -n <control-plane-namespace>` removes chart-managed control-plane resources except the two CRDs, which are annotated `helm.sh/resource-policy: keep`. It does not delete the namespace itself or run AgentHive's instance teardown. AgentInstance records and dynamically created objects can therefore remain, while their instance namespaces/releases and workloads continue to exist without the controller managing them. The chart-managed `agenthive-saved-configs` PVC has no keep annotation and is removed with the release; the backing PV outcome is governed separately by its reclaim policy. Uninstall is not an instance-deletion or cleanup procedure. See [Installation: uninstalling](../installation.md#uninstalling) before uninstalling.
+`helm uninstall <release> -n <control-plane-namespace>` removes chart-managed control-plane resources except the two CRDs, which are annotated `helm.sh/resource-policy: keep`. It does not delete the namespace itself or run AgentHive's instance teardown. AgentInstance records and dynamically created objects can therefore remain, while their instance namespaces/releases and workloads continue to exist without the controller managing them. The chart-managed `agenthive-saved-configs` PVC has no keep annotation and is removed with the release; the backing PV outcome is governed separately by its reclaim policy. Uninstall is not an instance-deletion or cleanup procedure. See [Installation: uninstalling](../admin/upgrade.md#uninstalling) before uninstalling.
 
 ## Metadata-only inventory
 

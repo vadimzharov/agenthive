@@ -37,8 +37,8 @@ explains where these URLs come from.
 
 - **Copy … password** buttons fetch only the selected password when
   clicked: **Copy TTY password** (username `admin`), **Copy UI password**
-  (username `opencode`), or **Copy UI/TTY password** when both opencode
-  surfaces share the same password; **Copy browser password** (username
+  (username `opencode`), or **Copy UI/TTY password** when opencode's web UI
+  and terminal share the same password; **Copy browser password** (username
   `admin`) and **Copy IDE password** are separate. The IDE is password-only
   and has no username. The URL columns show the matching username beside
   each link. Task rows have no password buttons, and embedded tabs in the

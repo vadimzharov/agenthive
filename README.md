@@ -68,7 +68,7 @@ Every agent gets the guardrails Kubernetes offers, without any setup:
 
 Outbound traffic stays open so agents can reach their LLM and git hosts.
 Add an egress policy that fits your cluster, and use a CNI that enforces
-NetworkPolicies. The [security notes](docs/security.md) cover these points
+NetworkPolicies. The [security model](docs/concepts/security-model.md) covers these points
 and the rest of the threat model.
 
 ### Everything in the browser
@@ -126,8 +126,8 @@ with `ANTHROPIC_API_KEY`), then click **New instance**.
 > [!WARNING]
 > With `auth.mode=none`, anyone who can reach AgentHive is an admin. Keep it
 > behind port-forward or a VPN, or switch to `auth.mode=local` or
-> `auth.mode=proxy` before exposing it. See [Installation](docs/installation.md)
-> and [Security](docs/security.md).
+> `auth.mode=proxy` before exposing it. See [Sign-in setup](docs/admin/sign-in.md)
+> and the [security model](docs/concepts/security-model.md).
 
 Prefer to let an agent do it? Point Claude Code or Codex at
 [`agentic-install.md`](agentic-install.md): it inspects your cluster, asks a
@@ -168,10 +168,10 @@ Helm release. Details: [Architecture](docs/architecture.md).
 ## Documentation
 
 **[AgentHive docs](https://vadimzharov.github.io/agenthive/)**: start with
-[installation](docs/installation.md), then
+[installation](docs/admin/install.md), then
 [create your first agent](docs/use/create-edit-agent.md) and take the
 [UI tour](docs/use/index.md). Before exposing AgentHive to others, read the
-[security notes](docs/security.md). Scripting it? See the
+[security model](docs/concepts/security-model.md). Scripting it? See the
 [REST API](docs/api/).
 
 What's new in each version, with upgrade notes:

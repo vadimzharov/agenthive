@@ -176,7 +176,7 @@ record any more: if they find one that was never migrated (an upgrade that
 skipped v0.4.0), they refuse to start, change nothing, and name the records
 in the error.
 
-See [Storage](admin/storage.md) for the current object inventory, sensitive-data
+See [Storage](reference/storage.md) for the current object inventory, sensitive-data
 boundaries and retention behavior.
 
 ### Instance identity: name, ID and namespace
@@ -817,7 +817,7 @@ The stored field is inverted (`spec.toolboxDisabled`), so instances created
 before it existed keep their toolbox with no migration. Claude and Codex
 containers still have `node` and `npm`: they come from the vendor
 `node:22-alpine` image, not the toolbox. This is a capability limit, not a
-sandbox (see [security.md](security.md)).
+sandbox (see the [security reference](reference/security.md)).
 
 **Upgrading.** An instance created before this keeps running as is. Its
 next Edit re-renders it onto the two-layer layout: one more volume and init
@@ -2067,4 +2067,4 @@ multi-node clusters.
   and never more than one under the new strategy.
 - Admins who applied the old workaround (`kubectl patch … Recreate`) and use
   Helm 4 server-side apply need `--force-conflicts` once, because the patch
-  owns `.spec.strategy.type`. See `docs/installation.md`.
+  owns `.spec.strategy.type`. See `docs/admin/upgrade.md`.

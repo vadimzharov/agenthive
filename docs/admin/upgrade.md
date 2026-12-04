@@ -1,0 +1,182 @@
+# Upgrade, back up and uninstall
+
+Upgrading AgentHive restarts only the AgentHive pod: running agents keep
+running. For how a new release then reaches existing agents, and when to
+use Update or Restart, see [Agent lifecycle](../concepts/agent-lifecycle.md).
+
+**Prefer a guided upgrade?** Point your AI coding agent at
+[`agentic-upgrade.md`](https://github.com/vadimzharov/agenthive/blob/main/agentic-upgrade.md).
+It finds your install, reads the release notes of every version you skip,
+proposes the values-file changes, and upgrades and verifies after you
+confirm.
+
+**Upgrading from below v0.3.0 to v0.3.0 or newer** needs a second step:
+agents created before v0.3.0 keep running but are no longer managed (they
+disappear from the UI and API) until they're moved to their new
+`hive-<id>` namespaces. Hand
+[`agentic-migrate-v0.3.md`](https://github.com/vadimzharov/agenthive/blob/main/agentic-migrate-v0.3.md)
+to your agent right after the upgrade; it migrates them one at a time,
+keeping logins, session history, files and hostnames.
+
+## Upgrade
+
+### 1. Read the release notes
+
+Read the [GitHub Release](https://github.com/vadimzharov/agenthive/releases)
+of **every** version between the one you run and the one you're upgrading to,
+not only the latest. Check your current version with
+`curl <agenthive-url>/api/version` or `helm list -n agenthive`.
+
+Each release starts with the sections that matter for an upgrade:
+
+- **⚠️ Upgrade notes**: breaking changes, and the steps each change needs
+  (renamed or removed chart values, API changes, manual migrations). If a
+  release has no such section, it needs nothing special.
+- **Chart values changes** (app releases): a diff of
+  `charts/agenthive/values.yaml` since the previous release. If you set a key
+  that was renamed or removed, update your values file before upgrading.
+
+Below those is the full list of changes. agent-tools releases
+(`agent-tools-vX.Y.Z`) and agent-runtime releases (`agent-runtime-vX.Y.Z`)
+are published separately. See
+[step 3](#3-after-the-upgrade) for when they affect you.
+
+### 2. Upgrade
+
+Upgrade in place, with the same release name and namespace, and pass your
+values file explicitly:
+
+```sh
+helm upgrade agenthive oci://ghcr.io/vadimzharov/charts/agenthive \
+  --version <x.y.z> -n agenthive -f agenthive-values.yaml
+```
+
+> **Upgrading from v0.5.1 or earlier** requires `auth.mode` to be set. If your
+> values file doesn't include it, add `auth.mode: none` or pass
+> `--set auth.mode=none` on the command line. Without it, the chart will
+> fail to render.
+
+- Prefer `-f <your values file>` over `--reuse-values`. `--reuse-values`
+  keeps every value from the previous install, including old image
+  overrides, and ignores new chart defaults.
+- If you lost your values file, `helm get values agenthive -n agenthive`
+  prints the values you set.
+- Only the AgentHive pod restarts. Running agents aren't touched.
+- Never uninstall and reinstall to upgrade: that deletes the saved-configs
+  PVC.
+
+> **Multi-node clusters.** Chart versions after 0.1.0 stop the old AgentHive
+> pod before they start the new one, because its saved-configs volume can
+> only be attached to one node at a time
+> ([#50](https://github.com/vadimzharov/agenthive/issues/50)). This already
+> applies to the upgrade that installs such a version, so no workaround is
+> needed. A `Multi-Attach error` event for a few seconds while the old pod
+> shuts down is normal.
+>
+> Only chart **0.1.0** can hang on a multi-node cluster (the new pod waits
+> for the volume, the old pod never stops). If you're installing or
+> upgrading to 0.1.0 itself, switch the Deployment to `Recreate` first, or
+> while it's stuck:
+>
+> ```sh
+> kubectl -n agenthive patch deploy agenthive --type merge \
+>   -p '{"spec":{"strategy":{"type":"Recreate","rollingUpdate":null}}}'
+> ```
+
+> **Did you apply that `kubectl patch` earlier, and do you use Helm 4?** Helm 4
+> installs with server-side apply by default (`helm get metadata agenthive -n
+> agenthive` shows `APPLY_METHOD: server-side apply`). Then the next upgrade
+> fails with `conflict with "kubectl-patch" … .spec.strategy.type`, because
+> the patch now owns that field. Run that one upgrade with `--force-conflicts`;
+> later upgrades don't need it. Helm 3 (no `APPLY_METHOD` line) and Helm 4
+> client-side apply aren't affected.
+
+Check the result:
+
+```sh
+kubectl -n agenthive rollout status deploy/agenthive
+curl -fsS <agenthive-url>/api/version    # the new version
+```
+
+### 3. After the upgrade
+
+- **Agent-tools image.** The chart's `instanceDefaults.toolsImage` only seeds
+  the **Harness** catalog while that catalog is still empty, so upgrading
+  the chart doesn't change the tools image of an existing install. If the release
+  notes recommend a newer agent-tools release, add it on the Harness page
+  (Toolbox tab) and make it the default.
+- **Agent-runtime image.** Unlike the toolbox, `instanceDefaults.runtimeImage`
+  is read on every start, so a newer chart default takes effect by itself.
+  A runtime image saved on the Harness page (Toolbox tab → **Agent
+  runtime**) overrides it, field by field: clear the tag there to follow
+  the chart again. If you mirror images to your own registry, mirror the
+  new agent-runtime tag too, and set `instanceDefaults.runtimeImage`.
+- **Instance records are `AgentInstance` resources.** v0.4.0 moved each
+  instance's record from its `instance-<name>` ConfigMap into an
+  `AgentInstance` on its first start (same ID and namespace; no pod
+  restarts), logging `store: migrated instance ...` per instance, and kept
+  the ConfigMaps as its rollback path. **Releases after v0.4.0 can't do
+  that migration**: from an older version, upgrade to v0.4.0 first, check
+  that `kubectl -n agenthive get agentinstances` lists every instance, then
+  upgrade further. Later releases delete the migrated ConfigMaps on their
+  first start (`store: deleted old instance record ...`). If they find a
+  record that was never migrated, they don't start (the pod crash-loops),
+  change nothing, and name the records in the log.
+- **Existing agents** keep running the configuration they were created
+  with. Changes that apply on an agent's next update (routing, capability
+  images, sandbox quotas) reach it when you run its Update, or edit and
+  save it; it shows **Restart pending** if the change needs a pod restart.
+
+### Rolling back
+
+```sh
+helm history agenthive -n agenthive
+helm rollback agenthive <revision> -n agenthive
+```
+
+Rolling back to v0.4.0 or later works. Rolling back to a release from
+before the `AgentInstance` migration (v0.3.x or older) isn't possible once
+a release after v0.4.0 has started: it deletes the old `instance-<name>`
+ConfigMaps those versions read, so they would see no instances at all.
+
+## Back up
+
+See the [Storage reference](../reference/storage.md) for a scoped inventory of AgentHive's
+Kubernetes objects and PVC-backed data. It is not a tested restore procedure;
+include the control-plane resources and persistent storage relevant to your
+installation in your established backup plan.
+
+## Uninstall {#uninstalling}
+
+Delete the agent instances from the UI first, and wait until they're gone
+from the list. Each one lives in its own namespace and Helm release, and
+uninstalling AgentHive doesn't remove them. Then:
+
+```sh
+helm uninstall agenthive -n agenthive
+```
+
+The `agenthive-saved-configs` PVC is removed with the release; the backing
+PV outcome depends on its reclaim policy. Both CRDs
+(`agentinstances.agenthive.io` and `agentcapabilities.agenthive.io`) are
+**kept** (`helm.sh/resource-policy: keep`). Uninstall does not run instance
+teardown: records, instance namespaces, releases, workloads and dynamically
+managed objects can remain, without the controller managing them. Review the
+[Storage reference](../reference/storage.md) for the inventory and lifecycle limits before
+uninstalling. Remove the CRDs only after handling any remaining records:
+
+```sh
+kubectl get agentinstances -A        # should be empty
+kubectl delete crd agentinstances.agenthive.io
+```
+
+An `AgentInstance` left behind keeps its `agenthive.io/teardown` finalizer,
+which only AgentHive removes, so deleting the CRD (or the namespace) would
+hang on it. Either reinstall AgentHive and delete the instance properly, or
+drop the finalizer -- this deletes the record only, not the instance's
+`hive-<id>` namespace, which you then delete yourself:
+
+```sh
+kubectl -n agenthive patch agentinstance <id> --type merge -p '{"metadata":{"finalizers":null}}'
+```
+
