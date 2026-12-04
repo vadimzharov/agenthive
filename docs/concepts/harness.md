@@ -98,7 +98,7 @@ CA certificate as a read-only file at
 `/etc/agenthive/ca/ca.crt`. The `AGENTHIVE_CA_FILE` environment variable
 contains that path. The certificate is not added to the system trust store,
 so pass it explicitly to tools that support a CA file. For example, from an
-agent you can call the in-cluster Service with:
+agent you can call the in-cluster Kubernetes Service with:
 
 ```sh
 curl --cacert "$AGENTHIVE_CA_FILE" \
