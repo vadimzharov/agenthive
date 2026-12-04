@@ -185,8 +185,7 @@ change is an outdated skill.
 
 Applying a skill content change does not require a restart. The new skill
 usually appears within about a minute; Claude Code and opencode reload skill
-files automatically. Codex usually picks up the change within a minute too,
-but restart the agent if it does not. Attaching or removing a skill changes
+files automatically. If a Codex agent doesn't pick up the change, restart it. Attaching or removing a skill changes
 the agent's configuration and still shows **Restart pending**.
 
 ## Hive view
@@ -210,10 +209,10 @@ still fits without scrolling.
 
 Custom skills can appear on the map too. When a skill has **Show on the Hive
 view** on (Harness → Skills), every agent it's attached to shows an extra,
-  outlined hex with the skill's label after its capability hexes. A purple
-  border means that agent runs an older version of the skill; use its
-  **Skills outdated** badge to review and apply the new version. Hover a skill hex to see the skill's name and
-description. An agent has room for 18 hexes around it. If it has more
+outlined hex with the skill's label after its capability hexes. A purple
+border means that agent runs an older version of the skill; use its
+**Skills outdated** badge to review and apply the new version. Hover a skill
+hex to see the skill's name and description. An agent has room for 18 hexes around it. If it has more
 capabilities and skills than that, the last hex shows **+N** and its
 tooltip lists the rest.
 
