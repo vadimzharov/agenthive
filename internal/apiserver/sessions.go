@@ -123,7 +123,8 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	used := make(map[string]bool, len(names))
+	used := make(map[string]bool, len(names)+1)
+	used["agent"] = true // The UI's default tab counts even before tmux creates it.
 	for _, n := range names {
 		used[n] = true
 	}
@@ -145,7 +146,7 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, errors.New("session already exists"))
 		return
 	}
-	if len(names) >= maxAgentSessions {
+	if len(used) >= maxAgentSessions {
 		writeError(w, http.StatusConflict, errors.New("maximum of 4 terminal sessions reached"))
 		return
 	}

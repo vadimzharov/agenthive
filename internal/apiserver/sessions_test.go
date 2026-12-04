@@ -75,7 +75,7 @@ func TestSessionHandlersLimitAndLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fakeExec := &fakeSessionCommandExecutor{sessions: map[string]bool{"agent": true}}
+	fakeExec := &fakeSessionCommandExecutor{sessions: map[string]bool{}}
 	s.sessionCommandExecutor = fakeExec
 	path := "/api/instances/" + spec.ID + "/sessions"
 	request := func(method, url, body string) *httptest.ResponseRecorder {
