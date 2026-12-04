@@ -76,7 +76,12 @@ func TestMigratePersistentVolumesResumesAtEachBoundary(t *testing.T) {
 	k8s := fake.NewSimpleClientset()
 	store := NewStore(k8s, newFakeDynamic(), "agenthive")
 	const id = "abcde12345fg"
-	createLegacyCR(t, store, id, "agent", false)
+	if err := store.Reserve(ctx, StoredSpec{
+		ID: id, Name: "agent", Namespace: "hive-" + id,
+		AgentType: AgentOpenCode, Mode: "persistent", ToolboxDisabled: true,
+	}, "req1"); err != nil {
+		t.Fatal(err)
+	}
 	cr, err := store.GetCR(ctx, id)
 	if err != nil {
 		t.Fatal(err)
