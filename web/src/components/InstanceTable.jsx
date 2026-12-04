@@ -17,6 +17,7 @@ import { cn, describeUpdate } from "../lib/utils";
 import { effectiveOwner, ownerLabel } from "../lib/owner";
 import { passwordButtons, SURFACE_AUTH, surfaceUrls } from "../lib/surfaceAuth";
 import { instanceActions } from "../lib/instanceActions";
+import { groupInstances } from "../lib/agenthiveAccess.js";
 
 // All agent types with AgentProfile.ConfigHomePath set -- see agents.go.
 // Only offered for persistent-mode instances (task-mode has emptyDir).
@@ -24,6 +25,7 @@ const CONFIG_SAVEABLE_AGENT_TYPES = new Set(["opencode", "claude", "codex"]);
 
 export function InstanceTable({ instances, loading, error, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart, canEdit, onRunTask, onOpenAgentTab }) {
   const canEditFn = typeof canEdit === "function" ? canEdit : null;
+  const groupedRows = groupInstances(instances);
   if (error) {
     return <p className="text-sm text-destructive px-4 py-6">Failed to load: {error}</p>;
   }
@@ -48,7 +50,9 @@ export function InstanceTable({ instances, loading, error, onEdit, onDelete, onR
         </Tr>
       </Thead>
       <Tbody>
-        {instances.map((inst) => (
+        {groupedRows.map(({ instance: original, child, parent, orphan }) => {
+          const inst = { ...original, _lineage: { child, parent, orphan } };
+          return (
           <InstanceRow
             key={inst.spec.id}
             inst={inst}
@@ -64,7 +68,8 @@ export function InstanceTable({ instances, loading, error, onEdit, onDelete, onR
             onRunTask={onRunTask}
             onOpenAgentTab={onOpenAgentTab}
           />
-        ))}
+          );
+        })}
       </Tbody>
     </Table>
   );
@@ -164,7 +169,9 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
             title={`Open ${inst.spec.name}'s page`}
             onClick={() => onOpenAgent?.(inst)}
           >
-            {inst.spec.name}{inst.spec.deletionProtection && <span className="ml-1 inline-block" aria-label="Deletion protection enabled" title="Deletion protection is on"><Lock className="inline h-3 w-3 text-amber-400" /></span>}
+            {inst._lineage?.child && <span className="mr-1 text-muted-foreground" aria-label="Child agent">↳</span>}
+            {inst.spec.name}{inst._lineage?.orphan && <span className="ml-2 text-[10px] text-muted-foreground">parent deleted</span>}{inst.spec.deletionProtection && <span className="ml-1 inline-block" aria-label="Deletion protection enabled" title="Deletion protection is on"><Lock className="inline h-3 w-3 text-amber-400" /></span>}
+            {inst._lineage?.child && <div className="text-[10px] text-muted-foreground">created by {inst._lineage.parent.spec.name}</div>}
           </button>
         </div>
         {showOwners && (
