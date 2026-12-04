@@ -302,6 +302,10 @@ spec:
                   WorkloadName is the agent StatefulSet's name. Empty means the
                   pre-#38 fixed name. Immutable.
                 type: string
+              volumeClaimNames:
+                additionalProperties:
+                  type: string
+                type: object
             required:
             - agentType
             - id

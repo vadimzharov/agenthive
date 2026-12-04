@@ -24,6 +24,8 @@ const (
 	stepCredentials          = "Credentials"
 	stepRestore              = "Restore saved config"
 	stepRelease              = "Helm release"
+	stepMigrateVolumes       = "Migrate volumes"
+	stepResizeVolumes        = "Resize volumes"
 	stepStuckPods            = "Replace stuck pods"
 	stepSandboxOff           = "Remove sandbox access"
 	stepBuildOff             = "Remove build namespace"
@@ -48,7 +50,7 @@ func updateStepNames(mode string) []string {
 	if mode == "task" {
 		last = stepTaskRunning
 	}
-	return []string{stepCapabilityNamespaces, stepCapabilityCharts, stepBuildNS, stepBuildTLS, stepCredentials, stepPolicies, stepRelease, stepStuckPods, stepSandboxOff, stepBuildOff, last}
+	return []string{stepCapabilityNamespaces, stepCapabilityCharts, stepBuildNS, stepBuildTLS, stepCredentials, stepPolicies, stepMigrateVolumes, stepRelease, stepResizeVolumes, stepStuckPods, stepSandboxOff, stepBuildOff, last}
 }
 
 func (p *Provisioner) newSteps(ctx context.Context, id, request string, creating bool, names ...string) *stepRecorder {

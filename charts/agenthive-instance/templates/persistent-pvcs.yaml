@@ -1,0 +1,20 @@
+{{- if eq .Values.mode "persistent" }}
+{{- range $role := list "config" "data" "workspace" }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ default (printf "%s-%s" $.Release.Name $role) (index $.Values.persistence $role "claimName") }}
+  namespace: {{ $.Release.Namespace }}
+  annotations:
+    "helm.sh/resource-policy": keep
+spec:
+  {{- if $.Values.storageClassName }}
+  storageClassName: {{ $.Values.storageClassName | quote }}
+  {{- end }}
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: {{ index $.Values.persistence $role "size" }}
+---
+{{- end }}
+{{- end }}

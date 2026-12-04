@@ -1,4 +1,4 @@
-{{- if or .Values.cloneRepo.enabled (eq .Values.mode "task") }}
+{{- if eq .Values.mode "task" }}
 # Rendered whenever cloneRepo.enabled (see values.yaml's cloneRepo
 # comment for why this exists as a standalone PVC instead of the normal
 # StatefulSet volumeClaimTemplate in that case: templates/clone-job.yaml,

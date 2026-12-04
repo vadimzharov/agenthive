@@ -68,6 +68,9 @@ type EnvVarSpec struct {
 }
 
 type AgentInstanceSpec struct {
+	// VolumeClaimNames stores the PVC names managed for each persistent role.
+	// +optional
+	VolumeClaimNames map[string]string `json:"volumeClaimNames,omitempty"`
 	// ---- Identity (set at create, never changes except name) ----
 
 	// Name is the display and lookup name: the {name} in

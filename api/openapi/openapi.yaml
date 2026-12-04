@@ -6440,6 +6440,21 @@ components:
       required:
         - url
 
+    InstanceVolume:
+      type: object
+      required: [claimName, resizePending]
+      properties:
+        claimName:
+          type: string
+        requestedSize:
+          type: string
+        capacity:
+          type: string
+        storageClassName:
+          type: string
+        resizePending:
+          type: boolean
+
     InstanceCredentialReference:
       type: object
       description: Caller-specific access state for a credential attached to an instance. Never includes credential values or env keys.
@@ -6459,6 +6474,11 @@ components:
       properties:
         spec:
           $ref: "#/components/schemas/StoredSpec"
+        volumes:
+          type: object
+          description: Observed persistent volume claims by role.
+          additionalProperties:
+            $ref: "#/components/schemas/InstanceVolume"
         credentialRefs:
           type: array
           description: Caller-specific access state for credentials attached to this instance; contains no credential values.

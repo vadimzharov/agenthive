@@ -1347,13 +1347,62 @@ run_upgrade_rerender() {
         local rev_before rev_mid rev_after mid_manifest
         rev_before=$(helm history "$release" -n "$ns" -o json 2>/dev/null | jq -r '.[-1].revision // 0' || echo 0)
 
-        # Re-render with previous chart.
-        if ! helm upgrade "${helm_args[@]}" "$release" "$tree/charts/agenthive-instance" -n "$ns" -f "$old_values" >/dev/null 2>&1; then
-            fail_row "$row" "$((SECONDS-start))s" "helm upgrade with old chart failed for $release"
+        # The previous chart uses volumeClaimTemplates. Its shape cannot be
+        # patched onto a current standalone-PVC StatefulSet. Orphan-delete
+        # the StatefulSet first so this row exercises a previous-chart render
+        # while preserving the running pod and its claims.
+        local sts_json old_upgrade_log sts_name
+        sts_json=$(kubectl get statefulsets -n "$ns" -l agenthive.io/role=agent -o json)
+        sts_name=$(jq -r '.items[0].metadata.name // empty' <<<"$sts_json")
+        sts_json=$(jq '.items[0] // {}' <<<"$sts_json")
+        if [[ -z "$sts_name" ]]; then
+            fail_row "$row" "$((SECONDS-start))s" "agent StatefulSet missing for $release"
             rm -f "$old_manifest" "$old_values" "$new_manifest"
             git -C "$(dirname "$0")/.." worktree remove "$tree" --force >/dev/null 2>&1 || true
             return 0
         fi
+        if [[ $(jq '.spec.volumeClaimTemplates | length' <<<"$sts_json") == 0 ]]; then
+            if ! helm template "$release" "$tree/charts/agenthive-instance" -n "$ns" -f "$old_values" | grep -q 'volumeClaimTemplates:'; then
+                fail_row "$row" "$((SECONDS-start))s" "previous chart did not render volumeClaimTemplates for $release"
+                rm -f "$old_manifest" "$old_values" "$new_manifest"
+                git -C "$(dirname "$0")/.." worktree remove "$tree" --force >/dev/null 2>&1 || true
+                return 0
+            fi
+            # Confirm and capture the original immutable-field failure on this
+            # test agent, then prepare the orphaned recreation for the row.
+            old_upgrade_log=$(mktemp); chmod 600 "$old_upgrade_log"
+            if helm upgrade "${helm_args[@]}" "$release" "$tree/charts/agenthive-instance" -n "$ns" -f "$old_values" > /dev/null 2>"$old_upgrade_log"; then
+                rm -f "$old_upgrade_log"
+                fail_row "$row" "$((SECONDS-start))s" "old-chart upgrade unexpectedly accepted claim templates for $release"
+                rm -f "$old_manifest" "$old_values" "$new_manifest"
+                git -C "$(dirname "$0")/.." worktree remove "$tree" --force >/dev/null 2>&1 || true
+                return 0
+            fi
+            if ! grep -qi 'volumeClaimTemplates\|Forbidden' "$old_upgrade_log"; then
+                local err_tail
+                err_tail=$(tail -n 5 "$old_upgrade_log" | tr '\n' ' ' | cut -c1-300)
+                rm -f "$old_upgrade_log"
+                fail_row "$row" "$((SECONDS-start))s" "old-chart failure was not the expected immutable StatefulSet error: $err_tail"
+                rm -f "$old_manifest" "$old_values" "$new_manifest"
+                git -C "$(dirname "$0")/.." worktree remove "$tree" --force >/dev/null 2>&1 || true
+                return 0
+            fi
+            rm -f "$old_upgrade_log"
+            kubectl delete statefulset "$sts_name" -n "$ns" --cascade=orphan >/dev/null
+        fi
+
+        # Re-render with previous chart and preserve stderr for useful,
+        # secret-free failure details.
+        old_upgrade_log=$(mktemp); chmod 600 "$old_upgrade_log"
+        if ! helm upgrade "${helm_args[@]}" "$release" "$tree/charts/agenthive-instance" -n "$ns" -f "$old_values" >/dev/null 2>"$old_upgrade_log"; then
+            local err_tail
+            err_tail=$(tail -n 5 "$old_upgrade_log" | tr '\n' ' ' | cut -c1-300)
+            fail_row "$row" "$((SECONDS-start))s" "helm upgrade with old chart failed for $release: $err_tail"
+            rm -f "$old_upgrade_log" "$old_manifest" "$old_values" "$new_manifest"
+            git -C "$(dirname "$0")/.." worktree remove "$tree" --force >/dev/null 2>&1 || true
+            return 0
+        fi
+        rm -f "$old_upgrade_log"
 
         # Assert the previous chart was really applied: a new, deployed
         # revision. (Chart *versions* can't be compared: a dev build and the
@@ -1376,6 +1425,40 @@ run_upgrade_rerender() {
             -H 'Content-Type: application/json')
         if [[ "$update_http" != 200 ]]; then
             fail_row "$row" "$((SECONDS-start))s" "Update returned $update_http for $release"
+            rm -f "$old_manifest" "$old_values" "$new_manifest"
+            git -C "$(dirname "$0")/.." worktree remove "$tree" --force >/dev/null 2>&1 || true
+            return 0
+        fi
+
+        # The API Update must migrate the previous-chart claim templates
+        # back to standalone claims, while preserving the live mounts.
+        instance=$(ah_curl_short "$AH/api/instances/$id") || instance="{}"
+        if ! jq -e '[.steps[]?.name] | index("Migrate volumes") != null' <<<"$instance" >/dev/null; then
+            fail_row "$row" "$((SECONDS-start))s" "Migrate volumes step missing after Update for $release"
+            rm -f "$old_manifest" "$old_values" "$new_manifest"
+            git -C "$(dirname "$0")/.." worktree remove "$tree" --force >/dev/null 2>&1 || true
+            return 0
+        fi
+        local migrated_sts mounts manifest_claims
+        migrated_sts=$(kubectl get statefulset "$sts_name" -n "$ns" -o json)
+        if [[ $(jq '.spec.volumeClaimTemplates | length' <<<"$migrated_sts") != 0 ]]; then
+            fail_row "$row" "$((SECONDS-start))s" "StatefulSet still has claim templates after migration for $release"
+            rm -f "$old_manifest" "$old_values" "$new_manifest"
+            git -C "$(dirname "$0")/.." worktree remove "$tree" --force >/dev/null 2>&1 || true
+            return 0
+        fi
+        mounts=$(jq -r '[.spec.template.spec.volumes[] | select(.persistentVolumeClaim) | .persistentVolumeClaim.claimName] | sort | join(",")' <<<"$migrated_sts")
+        manifest_claims=$(helm get manifest "$release" -n "$ns" | awk '
+            /^kind: PersistentVolumeClaim$/ { pvc=1; next }
+            /^kind:/ { pvc=0 }
+            pvc && /^  name:/ { sub(/^  name: */, ""); print; pvc=0 }
+        ' | sort | paste -sd, -)
+        local missing_mounts
+        missing_mounts=$(comm -23 \
+            <(tr ',' '\n' <<<"$mounts" | sort -u) \
+            <(tr ',' '\n' <<<"$manifest_claims" | sort -u) | paste -sd, -)
+        if [[ -z "$mounts" || -n "$missing_mounts" ]]; then
+            fail_row "$row" "$((SECONDS-start))s" "StatefulSet PVC mounts missing from the Helm manifest for $release: $missing_mounts"
             rm -f "$old_manifest" "$old_values" "$new_manifest"
             git -C "$(dirname "$0")/.." worktree remove "$tree" --force >/dev/null 2>&1 || true
             return 0

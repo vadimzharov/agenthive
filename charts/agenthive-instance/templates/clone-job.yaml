@@ -264,7 +264,7 @@ spec:
         {{- end }}
         - name: workspace
           persistentVolumeClaim:
-            claimName: {{ .Release.Name }}-workspace
+            claimName: {{ default (printf "%s-workspace" .Release.Name) .Values.persistence.workspace.claimName }}
         - name: agent-tools
           emptyDir: {}
         {{- include "agenthive-instance.passwdOverlayVolume" . | nindent 8 }}

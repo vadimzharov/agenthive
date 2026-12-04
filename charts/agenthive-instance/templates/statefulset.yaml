@@ -770,6 +770,17 @@ spec:
       # Always rendered: the toolchain volumes and agent-entrypoint are
       # needed regardless of which optional features below are on.
       volumes:
+        {{- if not .Values.restoreConfig.enabled }}
+        - name: config
+          persistentVolumeClaim:
+            claimName: {{ default (printf "%s-config" .Release.Name) .Values.persistence.config.claimName }}
+        {{- end }}
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ default (printf "%s-data" .Release.Name) .Values.persistence.data.claimName }}
+        - name: workspace
+          persistentVolumeClaim:
+            claimName: {{ default (printf "%s-workspace" .Release.Name) .Values.persistence.workspace.claimName }}
         {{- if .Values.readOnlyRootFilesystem }}
         - name: tmp
           emptyDir: {}
@@ -804,15 +815,6 @@ spec:
         # container mounts them via subPath at /etc/passwd and /etc/group.
         - name: passwd-overlay
           emptyDir: {}
-        {{- if .Values.cloneRepo.enabled }}
-        # See values.yaml's cloneRepo comment -- standalone PVC instead of
-        # the usual volumeClaimTemplates entry below, so the pre-install
-        # clone Job (templates/clone-job.yaml) can mount it before this
-        # StatefulSet (and the pod that would otherwise own it) exists.
-        - name: workspace
-          persistentVolumeClaim:
-            claimName: {{ .Release.Name }}-workspace
-        {{- end }}
         {{- if or .Values.browser.enabled .Values.browserHeadless.enabled }}
         - name: browser-tmp
           emptyDir: {}
@@ -826,14 +828,11 @@ spec:
         # instead of the usual volumeClaimTemplates entry below, created
         # (and populated from a saved config tarball) directly by
         # AgentHive's Go layer BEFORE this chart is ever installed --
-        # see Provisioner.restoreConfig in internal/instances. Unlike
-        # workspace's own standalone-PVC case above, this one is never a
-        # Helm-templated resource at all (no config-pvc.yaml): Helm only
-        # ever references it by name here, so there's no "already
-        # exists" conflict with the object AgentHive already created.
+        # see Provisioner.restoreConfig in internal/instances. Helm adopts
+        # the PVC rendered by persistent-pvcs.yaml.
         - name: config
           persistentVolumeClaim:
-            claimName: {{ .Release.Name }}-config
+            claimName: {{ default (printf "%s-config" .Release.Name) .Values.persistence.config.claimName }}
         {{- end }}
         {{- if .Values.dockerConfigSecretName }}
         - name: docker-config
@@ -870,39 +869,4 @@ spec:
           configMap:
             name: {{ .Release.Name }}-codex-config
         {{- end }}
-  volumeClaimTemplates:
-    {{- if not .Values.restoreConfig.enabled }}
-    - metadata:
-        name: config
-      spec:
-        {{- if .Values.storageClassName }}
-        storageClassName: {{ .Values.storageClassName | quote }}
-        {{- end }}
-        accessModes: ["ReadWriteOnce"]
-        resources:
-          requests:
-            storage: {{ .Values.persistence.config.size }}
-    {{- end }}
-    - metadata:
-        name: data
-      spec:
-        {{- if .Values.storageClassName }}
-        storageClassName: {{ .Values.storageClassName | quote }}
-        {{- end }}
-        accessModes: ["ReadWriteOnce"]
-        resources:
-          requests:
-            storage: {{ .Values.persistence.data.size }}
-    {{- if not .Values.cloneRepo.enabled }}
-    - metadata:
-        name: workspace
-      spec:
-        {{- if .Values.storageClassName }}
-        storageClassName: {{ .Values.storageClassName | quote }}
-        {{- end }}
-        accessModes: ["ReadWriteOnce"]
-        resources:
-          requests:
-            storage: {{ .Values.persistence.workspace.size }}
-    {{- end }}
 {{- end }}

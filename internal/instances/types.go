@@ -37,9 +37,12 @@ import (
 // the library's Secret, not even transiently in a request this package
 // handles).
 type StoredSpec struct {
-	Env                []EnvVar     `json:"env,omitempty"`
-	TaskRecords        []TaskRecord `json:"-"`
-	DeletionProtection bool         `json:"deletionProtection"`
+	// VolumeClaimNames preserve the Kubernetes PVC names across chart changes.
+	// Empty entries resolve to <release>-<role> for newly created agents.
+	VolumeClaimNames   map[string]string `json:"-"`
+	Env                []EnvVar          `json:"env,omitempty"`
+	TaskRecords        []TaskRecord      `json:"-"`
+	DeletionProtection bool              `json:"deletionProtection"`
 	// Name is the instance's display and lookup name (the {name} in
 	// /api/instances/{name}, and the Store key). It is NOT a cluster object
 	// name any more (issue #110) -- see ID/Namespace. Must still be a valid
@@ -494,6 +497,13 @@ type StoredSpec struct {
 	// CapabilitiesStatus is the per-capability observed state from the
 	// CR status, populated by crToSpec (#324).
 	CapabilitiesStatus map[string]v1alpha1.InstanceCapabilityStatus `json:"-"`
+}
+
+func volumeClaimName(spec StoredSpec, role string) string {
+	if name := spec.VolumeClaimNames[role]; name != "" {
+		return name
+	}
+	return spec.releaseName() + "-" + role
 }
 
 // EnvVar is a visible, non-secret environment variable supplied by the user.
@@ -1009,15 +1019,16 @@ const (
 // Instance is what the API returns: the stored desired config plus live
 // status.
 type Instance struct {
-	Spec                StoredSpec            `json:"spec"`
-	CredentialRefs      []CredentialReference `json:"credentialRefs,omitempty"`
-	ActiveTask          *TaskSummary          `json:"activeTask,omitempty"`
-	Phase               Phase                 `json:"phase"`
-	Message             string                `json:"message,omitempty"`
-	URL                 string                `json:"url,omitempty"`
-	CodeServerURL       string                `json:"codeServerUrl,omitempty"`
-	BrowserURL          string                `json:"browserUrl,omitempty"`
-	OpencodeTerminalURL string                `json:"opencodeTerminalUrl,omitempty"`
+	Spec                StoredSpec                `json:"spec"`
+	Volumes             map[string]InstanceVolume `json:"volumes,omitempty"`
+	CredentialRefs      []CredentialReference     `json:"credentialRefs,omitempty"`
+	ActiveTask          *TaskSummary              `json:"activeTask,omitempty"`
+	Phase               Phase                     `json:"phase"`
+	Message             string                    `json:"message,omitempty"`
+	URL                 string                    `json:"url,omitempty"`
+	CodeServerURL       string                    `json:"codeServerUrl,omitempty"`
+	BrowserURL          string                    `json:"browserUrl,omitempty"`
+	OpencodeTerminalURL string                    `json:"opencodeTerminalUrl,omitempty"`
 
 	// TerminalEnabled says whether this instance has a ttyd+tmux
 	// terminal at all: always for agent types whose profile sets
@@ -1127,6 +1138,15 @@ type Instance struct {
 	// Capabilities is the per-capability settings map for display and editing
 	// (#324). Populated from the spec's Capabilities map after normalization.
 	Capabilities map[string]json.RawMessage `json:"capabilities,omitempty"`
+}
+
+// InstanceVolume is the observed state of one persistent volume claim.
+type InstanceVolume struct {
+	ClaimName        string `json:"claimName"`
+	RequestedSize    string `json:"requestedSize,omitempty"`
+	Capacity         string `json:"capacity,omitempty"`
+	StorageClassName string `json:"storageClassName,omitempty"`
+	ResizePending    bool   `json:"resizePending"`
 }
 
 // CredentialReference reports the caller's access to a credential attached

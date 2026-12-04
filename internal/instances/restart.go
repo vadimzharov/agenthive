@@ -89,6 +89,14 @@ type objectRef struct {
 // listing things just mean "can't tell" -- returned as not pending, so a
 // transient API error never shows a false badge.
 func (p *Provisioner) computeRestartState(ctx context.Context, spec StoredSpec) RestartState {
+	var pvcs *corev1.PersistentVolumeClaimList
+	if spec.Mode != "task" {
+		pvcs, _ = p.k8s.CoreV1().PersistentVolumeClaims(spec.Namespace).List(ctx, metav1.ListOptions{})
+	}
+	return p.computeRestartStateWithPVCs(ctx, spec, pvcs)
+}
+
+func (p *Provisioner) computeRestartStateWithPVCs(ctx context.Context, spec StoredSpec, pvcs *corev1.PersistentVolumeClaimList) RestartState {
 	var state RestartState
 	if spec.Mode == "task" {
 		return state
@@ -110,6 +118,25 @@ func (p *Provisioner) computeRestartState(ctx context.Context, spec StoredSpec) 
 			if !seen[r] {
 				seen[r] = true
 				state.PendingReasons = append(state.PendingReasons, r)
+			}
+		}
+	}
+	if pvcs == nil {
+		return state
+	}
+	claims := map[string]bool{volumeClaimName(spec, "config"): true, volumeClaimName(spec, "data"): true, volumeClaimName(spec, "workspace"): true}
+	for i := range pvcs.Items {
+		pvc := &pvcs.Items[i]
+		if !claims[pvc.Name] {
+			continue
+		}
+		for _, condition := range pvc.Status.Conditions {
+			if condition.Type == corev1.PersistentVolumeClaimFileSystemResizePending {
+				state.RestartPending = true
+				if !seen["Volume resize finishes on restart"] {
+					state.PendingReasons = append(state.PendingReasons, "Volume resize finishes on restart")
+					seen["Volume resize finishes on restart"] = true
+				}
 			}
 		}
 	}
