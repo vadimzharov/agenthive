@@ -1361,13 +1361,14 @@ run_upgrade_rerender() {
             git -C "$(dirname "$0")/.." worktree remove "$tree" --force >/dev/null 2>&1 || true
             return 0
         fi
-        if [[ $(jq '.spec.volumeClaimTemplates | length' <<<"$sts_json") == 0 ]]; then
-            if ! helm template "$release" "$tree/charts/agenthive-instance" -n "$ns" -f "$old_values" | grep -q 'volumeClaimTemplates:'; then
-                fail_row "$row" "$((SECONDS-start))s" "previous chart did not render volumeClaimTemplates for $release"
-                rm -f "$old_manifest" "$old_values" "$new_manifest"
-                git -C "$(dirname "$0")/.." worktree remove "$tree" --force >/dev/null 2>&1 || true
-                return 0
-            fi
+        # Only a pre-v0.7.0 previous chart renders claim templates; from
+        # v0.7.0 on, both charts use standalone PVCs and the previous chart
+        # applies on top of the current StatefulSet directly.
+        local prev_has_vct=false
+        if helm template "$release" "$tree/charts/agenthive-instance" -n "$ns" -f "$old_values" 2>/dev/null | grep -q 'volumeClaimTemplates:'; then
+            prev_has_vct=true
+        fi
+        if [[ $(jq '.spec.volumeClaimTemplates | length' <<<"$sts_json") == 0 && $prev_has_vct == true ]]; then
             # Confirm and capture the original immutable-field failure on this
             # test agent, then prepare the orphaned recreation for the row.
             old_upgrade_log=$(mktemp); chmod 600 "$old_upgrade_log"
