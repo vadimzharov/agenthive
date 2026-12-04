@@ -188,9 +188,10 @@ Task-mode instances cannot be edited.
 
 For credential attachments, omitted fields keep their current values and a
 supplied list replaces that list. `fileCredentialIds` and
-`fileCredentialNames` identify file credentials. Editing the file credential's content updates mounted
-files; changing its file name or `envVar` changes the pod template and can
-set `restartPending` on attached persistent agents.
+`fileCredentialNames` identify file credentials. Editing the file
+credential's content updates mounted files; changing its file name or
+`envVar` changes the pod template and can set `restartPending` on attached
+persistent agents.
 
 ## Stop and start a persistent agent
 
