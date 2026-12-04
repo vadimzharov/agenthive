@@ -75,3 +75,67 @@ func TestCheckPersistentVolumeUpdate(t *testing.T) {
 		}
 	})
 }
+
+// Exercise the public update entry points as well as the low-level volume
+// precheck. A storage validation placed after the precheck can otherwise
+// accidentally keep rejecting growth (issue #548 regression).
+func TestPersistentVolumeUpdateEntryPoints(t *testing.T) {
+	ctx := context.Background()
+	newProvisioner := func(t *testing.T, mode string) (*Provisioner, StoredSpec) {
+		t.Helper()
+		p := newTestProvisionerWithVersion(t, "v1.31.0")
+		allow := true
+		scName := "expandable"
+		ns := "hive-resize123"
+		spec := StoredSpec{Name: "resize", ID: "resize123", Namespace: ns, AgentType: AgentOpenCode, Mode: mode, WorkloadName: "opencode", StorageConfigSize: "5Gi", StorageDataSize: "5Gi", StorageWorkspaceSize: "5Gi"}
+		if mode == "task" {
+			spec.StorageConfigSize, spec.StorageWorkspaceSize = "", ""
+		}
+		if err := p.store.Reserve(ctx, spec, "create-1"); err != nil {
+			t.Fatalf("Reserve: %v", err)
+		}
+		sts := &appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Name: "opencode", Namespace: ns}}
+		pvc := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: ns + "-data", Namespace: ns}, Spec: corev1.PersistentVolumeClaimSpec{StorageClassName: &scName, Resources: corev1.VolumeResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceStorage: resource.MustParse("5Gi")}}}}
+		_, _ = p.k8s.AppsV1().StatefulSets(ns).Create(ctx, sts, metav1.CreateOptions{})
+		_, _ = p.k8s.CoreV1().PersistentVolumeClaims(ns).Create(ctx, pvc, metav1.CreateOptions{})
+		_, _ = p.k8s.StorageV1().StorageClasses().Create(ctx, &storagev1.StorageClass{ObjectMeta: metav1.ObjectMeta{Name: scName}, AllowVolumeExpansion: &allow}, metav1.CreateOptions{})
+		return p, spec
+	}
+	for _, entry := range []struct {
+		name string
+		call func(*Provisioner, StoredSpec, UpdateRequest) error
+	}{
+		{"Update", func(p *Provisioner, s StoredSpec, r UpdateRequest) error {
+			_, err := p.Update(ctx, s.ID, r, false)
+			return err
+		}},
+		{"CheckUpdateAvailable", func(p *Provisioner, s StoredSpec, r UpdateRequest) error {
+			_, err := p.CheckUpdateAvailable(ctx, s.ID, r)
+			return err
+		}},
+	} {
+		t.Run(entry.name+" allows persistent growth", func(t *testing.T) {
+			p, spec := newProvisioner(t, "persistent")
+			err := entry.call(p, spec, UpdateRequest{StorageDataSize: "6Gi"})
+			if err != nil {
+				t.Fatalf("persistent growth should be accepted: %v", err)
+			}
+		})
+		t.Run(entry.name+" rejects persistent shrink", func(t *testing.T) {
+			p, spec := newProvisioner(t, "persistent")
+			err := entry.call(p, spec, UpdateRequest{StorageDataSize: "4Gi"})
+			if err == nil || !strings.Contains(err.Error(), "data volume cannot be shrunk") {
+				t.Fatalf("error = %v, want shrink rejection", err)
+			}
+		})
+		t.Run(entry.name+" retains task size guard", func(t *testing.T) {
+			p, spec := newProvisioner(t, "task")
+			// Task instances have no data PVC, and preserve their historical
+			// validation message for any attempted size change.
+			err := entry.call(p, spec, UpdateRequest{StorageDataSize: "6Gi"})
+			if err == nil || !strings.Contains(err.Error(), "volumes can't be resized from AgentHive yet") {
+				t.Fatalf("error = %v, want existing task size guard", err)
+			}
+		})
+	}
+}
