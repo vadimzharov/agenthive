@@ -52,6 +52,13 @@ BuildKit, when enabled, uses namespace `hive-<id>-build`; its cache PVC and work
 
 ### Persistent volumes and deletion
 
+The agent namespace's `requests.storage` quota is at least 100Gi and grows
+when its PVCs need more space: AgentHive sets it to the greater of 100Gi or
+the total requested size of the agent's PVCs plus 20Gi. For task agents, this
+counts the workspace PVC and, when restoring a saved config, its config PVC;
+persistent agents count their config, data, and workspace PVCs. AgentHive
+recomputes the quota when it creates or updates the agent.
+
 PVC names depend on the workload mode and options:
 
 - A persistent StatefulSet uses `volumeClaimTemplates` named `config`, `data`, and normally `workspace`. Kubernetes creates PVCs as `<claim-template>-<statefulset-name>-<ordinal>` (for example, `config-opencode-01-0`), not as `<release>-config` or `<release>-data`.
