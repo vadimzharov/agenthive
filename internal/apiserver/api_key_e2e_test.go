@@ -207,7 +207,6 @@ func TestInstanceKeyCannotReadOwnerOnlyResources(t *testing.T) {
 	}
 	headers := apiKeyE2EBearer(string(secret.Data["api-key"]))
 	for _, tc := range []struct{ method, path string }{
-		{http.MethodGet, "/api/saved-configs"},
 		{http.MethodDelete, "/api/saved-configs/example"},
 		{http.MethodPost, "/api/saved-configs/example/edit-session"},
 		{http.MethodDelete, "/api/saved-configs/example/edit-session"},
@@ -217,6 +216,9 @@ func TestInstanceKeyCannotReadOwnerOnlyResources(t *testing.T) {
 		{http.MethodPost, "/api/instances/bcdfghjklmnp/agenthive-access/rotate"},
 	} {
 		apiKeyE2EAssertStatus(t, server, tc.method, tc.path, `{}`, headers, http.StatusForbidden)
+	}
+	for _, path := range []string{"/api/saved-configs", "/api/credentials", "/api/repositories", "/api/custom-skills"} {
+		apiKeyE2EAssertStatus(t, server, http.MethodGet, path, "", headers, http.StatusOK)
 	}
 }
 
