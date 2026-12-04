@@ -70,6 +70,8 @@ variable names.
   login.
 - **Registry login**: a **registry** credential lets an agent with the
   Docker build capability push images to your registry.
+- **Tool configuration files**: a **file** credential makes a small config
+  file, such as a kubeconfig, available to tools inside the agent.
 
 In multi-user installs, credentials, repositories and saved configs are
 personal by default. Credentials and repositories can be shared with
