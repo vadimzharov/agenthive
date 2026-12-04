@@ -546,8 +546,8 @@ kubectl label ns agenthive \
 ### In-cluster HTTPS
 
 When `tls.internal.enabled` is true, AgentHive serves HTTPS on container port
-`8443`, exposed as Service port `443`. AgentHive generates a CA whose DNS
-name constraints cover the Service names, with a 10-year validity period. Its
+`8443`, exposed as Kubernetes Service port `443`. AgentHive generates a CA whose DNS
+name constraints cover the Service DNS names, with a 10-year validity period. Its
 private key and the serving certificate are stored in the control-plane
 Kubernetes Secret `agenthive-internal-tls`. The serving certificate is valid
 for one year; the leader checks it every five minutes and renews it 30 days
@@ -555,7 +555,7 @@ before expiry without restarting the pod.
 
 Agents receive only the CA certificate, through a Kubernetes ConfigMap in their namespace;
 they do not receive the CA private key. When `auth.networkPolicy.enabled` is
-false, a client that can reach AgentHive may still choose plain HTTP on Service
+false, a client that can reach AgentHive may still choose plain HTTP on the Kubernetes Service
 port `80`; enabling the HTTPS listener does not disable that port.
 
 ### Capability namespaces and extensions
