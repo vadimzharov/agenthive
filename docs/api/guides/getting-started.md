@@ -54,7 +54,7 @@ yourself. See [Install AgentHive](../../admin/install.md) and [Sign-in setup](..
 
 ## Call the API from an agent
 
-An agent can call AgentHive through its in-cluster Service address. Use the
+An agent can call AgentHive through its in-cluster Kubernetes Service address. Use the
 CA file mounted into the agent and replace `<agenthive-namespace>` with the
 namespace where AgentHive is installed:
 
