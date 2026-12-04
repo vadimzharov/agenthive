@@ -72,9 +72,11 @@ credential to revoke it.
 
 When you edit an agent with an attached credential that isn't in your
 list, the dialog shows it as "not in your credentials (deleted, or no
-longer shared with you)". A credential that was only unshared stays
-attached and keeps working; a deleted one blocks saving until you remove
-it. See [Missing credentials and skills](create-edit-agent.md#missing-credentials-and-skills).
+longer shared with you)", by its ID when you can't see its name. Either way,
+**Save** stays disabled until you remove it from the agent. The running agent
+keeps working meanwhile, and removing a credential that was only unshared
+just detaches it; the credential itself is kept. See
+[Missing credentials and skills](create-edit-agent.md#missing-credentials-and-skills).
 
 ![Edit dialog — a credential that's no longer shared with you](../images/alice-edit-unshared-credential.png)
 

@@ -1,0 +1,81 @@
+# Documentation screenshots
+
+`seed.sh` fills a throwaway AgentHive install with demo data, and
+`capture.mjs` takes the screenshots in `docs/images/` from it with
+Playwright (from `web/node_modules`; run `npm ci` in `web/` first). Every
+shot is taken at 1440×900 in the app's dark theme. Before each shot the
+page is masked (the gateway URL, the demo repository and anything in
+`MASK`), and a shot is refused if the page still matches `FORBID`.
+
+Use a cluster nobody else uses: the procedure creates users, agents and
+fleet settings, and edits and deletes some of them.
+
+## What you need
+
+- A fresh AgentHive install of the release you document, reached through a
+  port-forward, for example on `localhost:8090`. Install it with
+  `auth.mode=none` first; step 3 switches it to `local`.
+- `kubectl` pointing at that cluster, `jq`, `curl`, `htpasswd`, `ssh-keygen`.
+- Optional, so agents answer instead of failing: an OpenAI-compatible LLM
+  gateway (`LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY`) and a repository with
+  a deploy key (`DEMO_REPO_URL`, `DEMO_SSH_KEY` plus `.pub` and
+  `.known_hosts` next to it). Without them the seed uses fake values.
+- A browser: Playwright launches its own Chromium, or set `BROWSER_CDP_URL`
+  to drive an existing one over the Chrome DevTools Protocol (CDP).
+
+```sh
+export AH_URL=http://localhost:8090 AH_NAMESPACE=agenthive-demo
+export KUBECTL=kubectl STATE_DIR=$(mktemp -d) DEMO_PASSWORD=$(openssl rand -hex 12)
+export DEMO_REPO_URL=... DEMO_SSH_KEY=... LLM_BASE_URL=... LLM_MODEL=... LLM_API_KEY=...
+export MASK='node-name-1=node-1'                     # real value=shown value, comma-separated
+export FORBID='internal\.example|registry\.internal'  # your real domains, registries, IPs
+```
+
+## Steps
+
+```sh
+S=hack/docs-screenshots
+$S/seed.sh none                  # 1. unowned agent, privileged BuildKit banner
+node $S/capture.mjs none         # 2. 10-none-mode is retaken at the end, see 8
+
+helm upgrade agenthive ... -n $AH_NAMESPACE --reuse-values --set auth.mode=local
+export ADMIN_PASSWORD=$($KUBECTL -n $AH_NAMESPACE get secret agenthive-initial-admin -o jsonpath='{.data.password}' | base64 -d)
+$S/seed.sh local                 # 3. users alice and bob, credentials, repositories, skills, agents
+node $S/capture.mjs local        # 4. pages, the create dialog, the agent page, Harness
+
+$S/seed.sh queue-tasks           # 5. a long task running on web-app, one queued, one cancelled
+node $S/capture.mjs tasks        #    within the long task's 150 seconds
+$S/seed.sh retain-agent          #    then wait until web-app's tasks have finished
+node $S/capture.mjs tasks-done
+
+$S/seed.sh unshare && node $S/capture.mjs unshared               # 6.
+$S/seed.sh delete-old-key && node $S/capture.mjs deleted
+$S/seed.sh edit-skill && node $S/capture.mjs skill-edited
+
+helm upgrade ... --reuse-values --set auth.mode=none             # 7. back to none mode
+node $S/capture.mjs none 10-none-mode                            # 8.
+```
+
+`node capture.mjs <phase> <shot> ...` retakes single shots. `seed.sh call
+<user> <METHOD> <path> [json]` makes one API call as a demo user, and
+`seed.sh restart <user> <agent>` restarts an agent (for example to reset
+web-app's remote browser between tries).
+
+Look at every PNG before committing: the guard only knows the strings you
+gave it.
+
+## Not scripted
+
+- `session-expired.png`: that view only appears in `auth.mode=proxy`.
+- `gs-*.png` (Get started): taken by hand on a fresh install while writing
+  those pages, following them step by step.
+
+## Notes
+
+- Some pages show bugs that were filed while taking these shots: #610 (the
+  agent page header truncates the name), #612 (Files tab path overflow),
+  #613 (the edit dialog's unshared-credential messages).
+- Copy and paste on the Browser tab is checked live by the
+  `agent-page-browser` shot: it pastes into the remote browser through
+  noVNC's clipboard panel and logs what a remote mouse selection copies
+  out (#611).

@@ -199,11 +199,48 @@ edit_skill() {
       body:"# Code review\n\nCheck that the change has tests, that errors are handled, that the docs match,\nand that no secrets or internal hostnames are in the diff.\n", showOnHive:true, hiveLabel:"REVIEW"}')" >/dev/null
 }
 
+# call <user> <METHOD> <path> [json]: one API call as a demo user (logs in first).
+call() {
+  local who=$1; shift
+  if [ "$who" = admin ]; then login admin "$($KUBECTL -n "$AH_NAMESPACE" get secret agenthive-initial-admin -o jsonpath='{.data.password}' | base64 -d)"
+  elif [ "$who" != "-" ]; then login "$who" "$DEMO_PASSWORD"; fi
+  api "$who" "$@"
+}
+# restart <user> <agent>: restart an agent and wait until it's Running again.
+restart_agent() {
+  local id; id=$(call "$1" GET /api/instances | jq -r --arg n "$2" '.[] | select(.spec.name==$n) | .spec.id')
+  api "$1" POST "/api/instances/$id/restart" >/dev/null
+  sleep 10; wait_phase "$1" "$2" Running
+}
+
+# queue-tasks: on web-app, one long task running, two queued, the last cancelled.
+queue_tasks() {
+  login alice "$DEMO_PASSWORD"
+  local id t3; id=$(inst_id alice web-app)
+  api alice POST "/api/instances/$id/tasks" '{"instructions":"Run the shell command `sleep 150`, then list the Go packages under /workspace/internal in one line."}' >/dev/null
+  sleep 5
+  api alice POST "/api/instances/$id/tasks" '{"instructions":"Summarize the last five commits in /workspace in three bullets."}' >/dev/null
+  t3=$(api alice POST "/api/instances/$id/tasks" '{"instructions":"Update the Go dependencies and run the tests."}' | jq -r '.id // .taskId')
+  sleep 2
+  api alice DELETE "/api/instances/$id/tasks/$t3" >/dev/null
+}
+
+# retain-agent: a small agent with volume retention Retain, for the delete dialog.
+retain_agent() {
+  login alice "$DEMO_PASSWORD"
+  api alice POST /api/instances '{"name":"scratch-pad","agentType":"opencode","volumeRetentionPolicy":"retain","capabilities":{"toolbox":{},"terminal":{}}}' >/dev/null
+  wait_phase alice scratch-pad Running
+}
+
 case "${1:-}" in
+  call) shift; call "$@" ;;
+  retain-agent) retain_agent ;;
+  queue-tasks) queue_tasks ;;
+  restart) restart_agent "$2" "$3" ;;
   none) seed_none ;;
   local) seed_local ;;
   unshare) unshare ;;
   delete-old-key) delete_old_key ;;
   edit-skill) edit_skill ;;
-  *) echo "usage: $0 none|local|unshare|delete-old-key|edit-skill" >&2; exit 2 ;;
+  *) echo "usage: $0 none|local|unshare|delete-old-key|edit-skill|call <user> <METHOD> <path> [json]|restart <user> <agent>" >&2; exit 2 ;;
 esac

@@ -16,7 +16,7 @@ const PW = process.env.DEMO_PASSWORD;
 const ADMIN_PW = process.env.ADMIN_PASSWORD;
 const img = (n) => `${OUT}${n}.png`;
 
-const shots = { none: {}, local: {}, unshared: {}, deleted: {}, "skill-edited": {} };
+const shots = { none: {}, local: {}, tasks: {}, "tasks-done": {}, unshared: {}, deleted: {}, "skill-edited": {} };
 const def = (phase, user, name, fn) => { shots[phase][name] = { user, fn }; };
 
 // ---------------------------------------------------------------- none
@@ -114,8 +114,7 @@ def("local", "alice", "volume-retention", async (p) => {
 });
 def("local", "admin", "create-hostname", async (p) => {
   await openNew(p); await advanced(p); await scrollTo(p, "EXPOSURE");
-  const gen = D(p).getByText(/Generate default hostname/).first();
-  if (await gen.count()) { await gen.click(); await sleep(400); }
+  await D(p).getByRole("checkbox", { name: "Generate default hostname" }).first().check(); await sleep(400);
   await scrollTo(p, "EXPOSURE"); await inDialog(p, "create-hostname"); await closeDialogs(p);
 });
 def("local", "alice", "opencode-json-managed-keys", async (p) => {
@@ -240,9 +239,11 @@ def("local", "alice", "agent-page-browser", async (p) => {
   // Click the remote address bar (top of the remote screen) and paste.
   const canvas = await vnc.locator("canvas").first().boundingBox();
   const bar = { x: canvas.x + canvas.width * 0.6, y: canvas.y + 62 };
-  await p.mouse.click(bar.x, bar.y); await sleep(400);
-  await p.keyboard.press("Control+A"); await p.keyboard.press("Control+V"); await sleep(1000);
+  await p.mouse.click(bar.x, bar.y, { clickCount: 3 }); await sleep(500);
+  await p.keyboard.press("Control+V"); await sleep(1000);
   await p.keyboard.press("Escape"); await sleep(300);
+  // The triple-click selection was synced into the box; show the pasted text there again.
+  await box.fill("https://docs.example.com/getting-started"); await sleep(300);
   await shoot(p, img("agent-page-browser"));
   // Copy out. Ctrl+C in the remote browser doesn't reach the box (only the
   // remote mouse selection is synced), so select with the mouse instead.
@@ -261,6 +262,90 @@ def("local", "alice", "tasks-01-run-dialog", async (p) => {
   await openAgent(p, "web-app", "Tasks"); await p.getByRole("button", { name: "Run task" }).first().click(); await sleep(800);
   await topDialog(p).locator("textarea").fill("Run the Go unit tests under internal/instances and summarize any failures in a short list.");
   await sleep(400); await shoot(p, img("tasks-01-run-dialog"), { locator: topDialog(p), pad: 0 }); await closeDialogs(p);
+});
+
+// ---------------------------------------------------------------- harness (admin)
+const harness = async (p, tab) => { await nav(p, "Harness"); if (tab) { await p.locator("main").getByRole("button", { name: tab, exact: true }).first().click(); await sleep(1500); } };
+const capability = async (p, name, tab) => {
+  await harness(p); await p.locator("main").getByText(name, { exact: true }).first().click(); await sleep(1500);
+  if (tab) { await p.locator("main").getByRole("button", { name: tab, exact: true }).first().click(); await sleep(1500); }
+};
+def("local", "admin", "harness-capability-overview", async (p) => { await capability(p, "Browser"); await shoot(p, img("harness-capability-overview")); });
+def("local", "admin", "harness-capability-fleet", async (p) => { await capability(p, "Browser", "Fleet settings"); await shoot(p, img("harness-capability-fleet")); });
+def("local", "admin", "harness-capability-skill", async (p) => { await capability(p, "Browser", "Skill"); await shoot(p, img("harness-capability-skill")); });
+def("local", "admin", "harness-definition", async (p) => { await capability(p, "Container registry", "Definition"); await shoot(p, img("harness-definition")); });
+def("local", "admin", "harness-definition-edited", async (p) => {
+  await capability(p, "Container registry", "Definition");
+  // Change the summary (the Form's first text area) and save.
+  await p.locator("main textarea").first().fill("An in-cluster container registry for push/pull, for the team's build agents."); await sleep(300);
+  await p.locator("main").getByRole("button", { name: /^Save/ }).first().click(); await sleep(2500);
+  await p.mouse.wheel(0, -3000); await sleep(300);
+  await shoot(p, img("harness-definition-edited"));
+  await p.locator("main").getByRole("button", { name: "View diff" }).first().click(); await sleep(1000);
+  await shoot(p, img("harness-definition-diff"), { locator: topDialog(p), pad: 0 }); await closeDialogs(p);
+  // Back to the built-in definition.
+  await p.locator("main").getByRole("button", { name: "Reset" }).first().click(); await sleep(800);
+  const confirm = topDialog(p).getByRole("button", { name: /^(Reset|Confirm)/ }).first();
+  if (await confirm.count()) { await confirm.click(); await sleep(1500); }
+});
+def("local", "admin", "harness-namespace-defaults", async (p) => {
+  await harness(p); await p.locator("main").getByRole("button", { name: "Namespace defaults" }).click(); await sleep(1000);
+  await shoot(p, img("harness-namespace-defaults"), { locator: topDialog(p), pad: 0 }); await closeDialogs(p);
+});
+def("local", "admin", "harness-toolbox", async (p) => { await harness(p, "Toolbox"); await shoot(p, img("harness-toolbox")); });
+
+// ---------------------------------------------------------------- tasks on a persistent agent
+// Run `seed.sh queue-tasks` first: these need a running task, a queued one
+// and a cancelled one on web-app. tasks-06a needs the long task finished.
+def("tasks", "alice", "tasks-03b-queued-cancelled", async (p) => {
+  await openAgent(p, "web-app", "Tasks"); await sleep(3000); await shoot(p, img("tasks-03b-queued-cancelled"));
+});
+def("tasks", "alice", "tasks-04a-table-chip", async (p) => { await home(p); await shoot(p, img("tasks-04a-table-chip")); });
+def("tasks", "alice", "tasks-05a-stop-dialog", async (p) => {
+  await home(p);
+  const row = p.locator("tr").filter({ has: p.getByText("web-app", { exact: true }) }).first();
+  await row.getByRole("button", { name: "Stop", exact: true }).click(); await sleep(1000);
+  await shoot(p, img("tasks-05a-stop-dialog"), { locator: topDialog(p), pad: 0 });
+  await topDialog(p).getByRole("button", { name: "Cancel", exact: true }).click(); await sleep(500);
+});
+def("tasks-done", "alice", "tasks-06a-finished-output", async (p) => {
+  await openAgent(p, "web-app", "Tasks"); await sleep(1500);
+  await p.locator("main").getByText(/^Run the shell command/).first().click(); await sleep(2000);
+  await shoot(p, img("tasks-06a-finished-output"));
+});
+
+// ---------------------------------------------------------------- editing, deleting, sessions
+const rowButton = async (p, agent, name) => {
+  const row = p.locator("tr").filter({ has: p.getByText(agent, { exact: true }) }).first();
+  await row.getByRole("button", { name, exact: true }).click(); await sleep(1200);
+};
+def("tasks-done", "alice", "edit-review-diff", async (p) => {
+  await home(p); await rowButton(p, "docs-writer", "Edit");
+  await step(p, "Credentials");
+  await D(p).getByRole("button", { name: "Add variable" }).click(); await sleep(300);
+  await D(p).getByPlaceholder("NAME").last().fill("LOG_LEVEL"); await D(p).getByPlaceholder("Value").last().fill("debug");
+  await step(p, "Review"); await inDialog(p, "edit-review-diff"); await closeDialogs(p);
+});
+// Needs a throwaway agent with Retain: `seed.sh retain-agent`.
+def("tasks-done", "alice", "volume-retention-delete", async (p) => {
+  await home(p); await rowButton(p, "scratch-pad", "Delete");
+  await shoot(p, img("volume-retention-delete"), { locator: topDialog(p), pad: 0 }); await closeDialogs(p);
+});
+// session-expired.png is not scripted: that view only appears in auth.mode=proxy (README.md).
+// After `seed.sh unshare`: the admin stopped sharing team-npm-token, which web-app still uses.
+def("unshared", "alice", "alice-edit-unshared-credential", async (p) => {
+  await home(p); await rowButton(p, "web-app", "Edit"); await step(p, "Credentials");
+  await inDialog(p, "alice-edit-unshared-credential"); await closeDialogs(p);
+});
+// After `seed.sh delete-old-key`: old-api-key, used by docs-writer, was deleted behind AgentHive's back.
+def("deleted", "alice", "edit-missing-reference", async (p) => {
+  await home(p); await rowButton(p, "docs-writer", "Edit"); await sleep(800);
+  await inDialog(p, "edit-missing-reference"); await closeDialogs(p);
+});
+// After `seed.sh edit-skill`: code-review changed, so web-app shows Skills outdated.
+def("skill-edited", "alice", "skills-outdated-dialog", async (p) => {
+  await home(p); await p.getByText("Skills outdated").first().click(); await sleep(1500);
+  await shoot(p, img("skills-outdated-dialog"), { locator: topDialog(p), pad: 0 }); await closeDialogs(p);
 });
 
 // ---------------------------------------------------------------- runner
