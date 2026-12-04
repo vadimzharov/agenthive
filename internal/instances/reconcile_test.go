@@ -503,11 +503,7 @@ func TestCreateOpencodeTerminalDefaults(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Create: %v", err)
 			}
-			stored, err := p.store.Get(ctx, inst.Name)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got := stored.OpencodeTerminalEnabled; got != tt.want {
+			if got := inst.Spec.OpencodeTerminalEnabled; got != tt.want {
 				t.Fatalf("OpencodeTerminalEnabled = %v, want %v", got, tt.want)
 			}
 		})
