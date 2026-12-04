@@ -158,9 +158,14 @@ func TestSpecToCRCapabilitiesMapOnly(t *testing.T) {
 	}
 	cr := specToCR(spec, "agenthive")
 
-	// The old typed fields remain available for reading, but writes omit them.
-	if cr.Spec.BrowserEnabled || cr.Spec.BrowserHost != "" || cr.Spec.BuildkitEnabled || cr.Spec.K8sSandboxEnabled {
-		t.Errorf("legacy capability fields were written: %+v", cr.Spec)
+	encoded, err := json.Marshal(cr.Spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"browserEnabled", "browserHost", "buildkitEnabled", "k8sSandboxEnabled", "dockerConfigCredentialIds"} {
+		if strings.Contains(string(encoded), `"`+key+`"`) {
+			t.Errorf("legacy field %q was written: %s", key, encoded)
+		}
 	}
 
 	// Capabilities map is also written.
@@ -175,59 +180,6 @@ func TestSpecToCRCapabilitiesMapOnly(t *testing.T) {
 		t.Error("missing buildkit in capabilities map")
 	}
 	if _, ok := caps["k8s-sandbox"]; !ok {
-		t.Error("missing k8s-sandbox in capabilities map")
-	}
-}
-
-func TestCRToSpecOldCRWithoutMap(t *testing.T) {
-	cr := &v1alpha1.AgentInstance{
-		Spec: v1alpha1.AgentInstanceSpec{
-			Name:                      "old",
-			ID:                        "bcdfghjklmnp",
-			Namespace:                 "hive-bcdfghjklmnp",
-			BrowserEnabled:            true,
-			BrowserHost:               "browser.example.com",
-			CodeServerEnabled:         true,
-			CodeServerHost:            "code.example.com",
-			OpencodeTerminalEnabled:   true,
-			BuildkitEnabled:           true,
-			DockerConfigCredentialIDs: []string{"cred-1"},
-			RegistryEnabled:           true,
-			K8sSandboxEnabled:         true,
-			K8sAwarenessEnabled:       true,
-		},
-		Status: v1alpha1.AgentInstanceStatus{
-			SandboxNamespace: "hive-bcdfghjklmnp-sandbox",
-		},
-	}
-
-	spec := crToSpec(cr)
-
-	// Flat fields preserved from CR.
-	if !spec.BrowserEnabled || spec.BrowserHost != "browser.example.com" {
-		t.Errorf("browser: enabled=%v host=%q", spec.BrowserEnabled, spec.BrowserHost)
-	}
-	if !spec.CodeServerEnabled || spec.CodeServerHost != "code.example.com" {
-		t.Errorf("code-server: enabled=%v host=%q", spec.CodeServerEnabled, spec.CodeServerHost)
-	}
-	if !spec.BuildkitEnabled {
-		t.Error("BuildkitEnabled should be true")
-	}
-	if !spec.RegistryEnabled {
-		t.Error("RegistryEnabled should be true")
-	}
-	if !spec.K8sSandboxEnabled {
-		t.Error("K8sSandboxEnabled should be true")
-	}
-
-	// Map built from flat fields.
-	if spec.Capabilities == nil {
-		t.Fatal("Capabilities map is nil")
-	}
-	if _, ok := spec.Capabilities["browser"]; !ok {
-		t.Error("missing browser in capabilities map")
-	}
-	if _, ok := spec.Capabilities["k8s-sandbox"]; !ok {
 		t.Error("missing k8s-sandbox in capabilities map")
 	}
 }
