@@ -69,10 +69,10 @@ export function FilesPage({ instance, onInsert }) {
   return <div className="h-full overflow-auto p-6 space-y-5">
     <p className="text-sm text-muted-foreground">Choose where files should be available to this agent.</p>
     <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
-      {destinations.map(([value, label, root, note]) => <button key={value} type="button" onClick={() => chooseDest(value)} className={`rounded-lg border p-4 text-left ${dest === value ? "border-primary bg-primary/5" : "border-border"}`}>
+      {destinations.map(([value, label, root, note]) => <button key={value} type="button" onClick={() => chooseDest(value)} className={`min-w-0 rounded-lg border p-4 text-left ${dest === value ? "border-primary bg-primary/5" : "border-border"}`}>
         <span className="flex gap-2 items-center font-medium"><input type="radio" checked={dest === value} readOnly />{label}</span>
-        <span className="mt-2 block font-mono text-xs text-muted-foreground">{value === "config" ? configPath : value === "uploads" ? uploadsPath : root}</span>
-        <span className={`mt-1 block text-xs ${value === "config" ? "text-amber-400" : "text-muted-foreground"}`}>{note}</span>
+        <span className="mt-2 block min-w-0 break-all font-mono text-xs text-muted-foreground">{value === "config" ? configPath : value === "uploads" ? uploadsPath : root}</span>
+        <span className={`mt-1 block break-words text-xs ${value === "config" ? "text-amber-400" : "text-muted-foreground"}`}>{note}</span>
       </button>)}
     </div>
     <div className="max-w-2xl space-y-2">
