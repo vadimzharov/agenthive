@@ -120,3 +120,5 @@ Choose the mode first:
 Admins also see the **Harness** and **Settings** pages; see
 [The Harness page](../admin/harness-page.md) and
 [Settings](../admin/settings.md).
+
+Unfamiliar term? See the [Glossary](../reference/glossary.md).
