@@ -553,7 +553,7 @@ Kubernetes Secret `agenthive-internal-tls`. The serving certificate is valid
 for one year; the leader checks it every five minutes and renews it 30 days
 before expiry without restarting the pod.
 
-Agents receive only the CA certificate, through a ConfigMap in their namespace;
+Agents receive only the CA certificate, through a Kubernetes ConfigMap in their namespace;
 they do not receive the CA private key. When `auth.networkPolicy.enabled` is
 false, a client that can reach AgentHive may still choose plain HTTP on Service
 port `80`; enabling the HTTPS listener does not disable that port.
