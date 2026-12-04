@@ -827,8 +827,8 @@ paths:
           required: true
           schema: {type: string}
       responses:
-        "200":
-          description: Key metadata only.
+        "204":
+          description: The key was rotated and the instance restarted. The key value is never returned.
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":

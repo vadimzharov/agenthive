@@ -260,9 +260,9 @@ func TestInstanceKeyListContainsOnlyItsChildren(t *testing.T) {
 	instanceStore := instances.NewStore(k8s, dyn, apiKeyE2ENamespace)
 	for _, spec := range []instances.StoredSpec{
 		{ID: parent, Name: "parent", Namespace: "hive-" + parent, Owner: "local:admin"},
-		{ID: child, Name: "child", Namespace: "hive-" + child, Owner: "local:admin"},
+		{ID: child, Name: "child", Namespace: "hive-" + child, Owner: "local:admin", ParentID: parent},
 		{ID: sibling, Name: "sibling", Namespace: "hive-" + sibling, Owner: "local:admin"},
-		{ID: foreignChild, Name: "foreign-child", Namespace: "hive-" + foreignChild, Owner: "local:other"},
+		{ID: foreignChild, Name: "foreign-child", Namespace: "hive-" + foreignChild, Owner: "local:other", ParentID: parent},
 	} {
 		if err := instanceStore.Reserve(context.Background(), spec, "test"); err != nil {
 			t.Fatal(err)

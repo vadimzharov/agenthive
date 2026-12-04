@@ -60,3 +60,24 @@ func TestAgentHiveAccessChartEnv(t *testing.T) {
 		}
 	}
 }
+
+func TestAgentHiveAccessSkillContinuationsAndExample(t *testing.T) {
+	values := baseValues()
+	values["skills"] = map[string]interface{}{"agenthive-access": map[string]interface{}{"enabled": true}}
+	rendered := renderInstanceChart(t, values)
+	for name, manifest := range rendered {
+		if !strings.HasSuffix(name, "skill-configmaps.yaml") || strings.TrimSpace(manifest) == "" {
+			continue
+		}
+		if !strings.Contains(manifest, "PARENT=$(ahcurl") || !strings.Contains(manifest, "llmBaseUrl") || !strings.Contains(manifest, "task or persistent child can start") {
+			t.Fatal("AgentHive access skill should show a viable child setup and saved-config support for both modes")
+		}
+		for _, line := range strings.Split(manifest, "\n") {
+			if strings.HasSuffix(strings.TrimRight(line, " \t"), `\\`) {
+				t.Fatalf("skill line ends with a doubled shell continuation: %q", line)
+			}
+		}
+		return
+	}
+	t.Fatal("agenthive-access skill ConfigMap was not rendered")
+}

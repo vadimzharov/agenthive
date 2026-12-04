@@ -544,14 +544,18 @@ skills:
       ```
 
       Create a task child. The precheck catches invalid requests before
-      provisioning starts:
+      provisioning starts. Start from your own setup so the child has the
+      same agent type, model endpoint, and credential attachments:
 
       ```sh
-      ahcurl -H 'Content-Type: application/json' \\
-        -d '{"name":"worker-task","mode":"task","taskInstructions":"Implement the requested change","capabilities":{}}' \\
+      PARENT=$(ahcurl "$AGENTHIVE_URL/api/instances/$AGENTHIVE_INSTANCE_ID")
+      CHILD=$(printf '%s' "$PARENT" | jq '{agentType:.spec.agentType, llmBaseUrl:.spec.llmBaseUrl, llmApiKeyCredentialId:.spec.llmApiKeyCredentialId, sshCredentialId:.spec.sshCredentialId, envCredentialIds:.spec.envCredentialIds, dockerConfigCredentialIds:.spec.dockerConfigCredentialIds, fileCredentialIds:.spec.fileCredentialIds}')
+      REQUEST=$(printf '%s' "$CHILD" | jq -c '. + {name:"worker-task", mode:"task", taskInstructions:"Implement the requested change"}')
+      ahcurl -H 'Content-Type: application/json' \
+        -d "$REQUEST" \
         "$AGENTHIVE_URL/api/instances/check"
-      ahcurl -H 'Content-Type: application/json' \\
-        -d '{"name":"worker-task","mode":"task","taskInstructions":"Implement the requested change","capabilities":{}}' \\
+      ahcurl -H 'Content-Type: application/json' \
+        -d "$REQUEST" \
         "$AGENTHIVE_URL/api/instances"
       ```
 
@@ -567,8 +571,8 @@ skills:
       A persistent child can run and report a task:
 
       ```sh
-      ahcurl -H 'Content-Type: application/json' \\
-        -d '{"instructions":"Review the implementation"}' \\
+      ahcurl -H 'Content-Type: application/json' \
+        -d '{"instructions":"Review the implementation"}' \
         "$AGENTHIVE_URL/api/instances/CHILD_ID/tasks"
       ahcurl "$AGENTHIVE_URL/api/instances/CHILD_ID/tasks/TASK_ID/output"
       ```
@@ -578,7 +582,7 @@ skills:
 
       Choose attachments by inspecting your own instance, then
       `GET /api/capabilities`. A capabilities map turns off capabilities it
-      does not list. A persistent child can start from an owner's saved
+      does not list. A task or persistent child can start from an owner's saved
       config using `restoreConfigFromId`. Task instructions are prompts for
       an agent, not shell commands. Never put secret values in prompts; attach
       named credentials instead. A 409 means your child limit is full. If

@@ -30,6 +30,7 @@ import (
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/actor"
 	"github.com/vadimzharov/agenthive/internal/agenthivetls"
+	"github.com/vadimzharov/agenthive/internal/apikeys"
 	"github.com/vadimzharov/agenthive/internal/helmutil"
 	"github.com/vadimzharov/agenthive/internal/podadditions"
 	ahversion "github.com/vadimzharov/agenthive/internal/version"
@@ -59,6 +60,8 @@ type Provisioner struct {
 	workspaceSessions    workspaceSessions
 	workspaceLifecycleMu sync.Mutex
 	customSkills         *CustomSkillManager
+	instanceKeys         *apikeys.Store
+	childCreateLocks     sync.Map
 	// extensionRenderer builds podadditions for extension capabilities
 	// from AgentCapability CRs (issue #325). Nil if not set.
 	extensionRenderer *ExtensionRenderer
@@ -79,6 +82,10 @@ type Provisioner struct {
 	// concurrently with the controller's applyCreate/applyUpdate, hence atomic.
 	ciliumCRDExists atomic.Bool
 }
+
+var ErrChildLimit = errors.New("concurrent child limit reached")
+
+func (p *Provisioner) SetInstanceKeyStore(store *apikeys.Store) { p.instanceKeys = store }
 
 func NewProvisioner(k8s kubernetes.Interface, dyn dynamic.Interface, restConfig *rest.Config, helm *helmutil.Installer, store *Store, creds CredentialReader, agentSettings *AgentSettingsStore, savedConfigs *SavedConfigStore, cfg ProvisionerConfig, customSkills *CustomSkillManager) *Provisioner {
 	p := &Provisioner{k8s: k8s, dyn: dyn, restConfig: restConfig, helm: helm, store: store, creds: creds, agentSettings: agentSettings, savedConfigs: savedConfigs, cfg: cfg, customSkills: customSkills}
@@ -164,6 +171,18 @@ var ErrProvisioning = fmt.Errorf("this instance is still being created -- wait f
 // create when it's back. A cluster-side failure leaves the instance
 // listed as Failed (no rollback); the controller keeps retrying.
 func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) (*Instance, error) {
+	if req.ParentID != "" {
+		lockValue, _ := p.childCreateLocks.LoadOrStore(req.ParentID, &sync.Mutex{})
+		lock := lockValue.(*sync.Mutex)
+		lock.Lock()
+		defer lock.Unlock()
+		if err := p.checkChildLimit(ctx, req.ParentID); err != nil {
+			return nil, err
+		}
+		if err := validateInstanceChildRequest(req, actor.RoleFrom(ctx)); err != nil {
+			return nil, err
+		}
+	}
 	if err := validateCustomEnv(req.Env); err != nil {
 		return nil, err
 	}
@@ -373,6 +392,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	}
 
 	spec := StoredSpec{
+		ParentID:                    req.ParentID,
 		DeletionProtection:          req.DeletionProtection,
 		Name:                        req.Name,
 		ID:                          id,
@@ -462,7 +482,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	if err := p.validateAgentHiveAccessSettings(ctx, spec.Capabilities); err != nil {
 		return nil, err
 	}
-	if (agenthiveAccessCapability{}).Enabled(spec) && p.cfg.AuthMode == "none" {
+	if (agenthiveAccessCapability{}).Enabled(spec) && p.cfg.AuthMode != "local" && p.cfg.AuthMode != "proxy" {
 		return nil, fmt.Errorf("agenthive-access requires authentication (auth.mode local or proxy)")
 	}
 
@@ -834,6 +854,14 @@ func validateCreateSandboxNamespace(requested string) error {
 // there (Store.Reserve), just later than the user would like. Namespace
 // collisions no longer need a pre-flight: namespaces are random.
 func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateRequest) (checkCreateWarnings, error) {
+	if req.ParentID != "" {
+		if err := p.checkChildLimit(ctx, req.ParentID); err != nil {
+			return checkCreateWarnings{}, err
+		}
+		if err := validateInstanceChildRequest(req, actor.RoleFrom(ctx)); err != nil {
+			return checkCreateWarnings{}, err
+		}
+	}
 	if err := validateCustomEnv(req.Env); err != nil {
 		return checkCreateWarnings{}, err
 	}
@@ -883,7 +911,7 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 	if err := p.validateAgentHiveAccessSettings(ctx, req.Capabilities); err != nil {
 		return checkCreateWarnings{}, err
 	}
-	if _, enabled := req.Capabilities["agenthive-access"]; enabled && p.cfg.AuthMode == "none" {
+	if _, enabled := req.Capabilities["agenthive-access"]; enabled && p.cfg.AuthMode != "local" && p.cfg.AuthMode != "proxy" {
 		return checkCreateWarnings{}, fmt.Errorf("agenthive-access requires authentication (auth.mode local or proxy)")
 	}
 	checkAgentType, err := resolveAgentType(req.AgentType)
@@ -1133,7 +1161,7 @@ func (p *Provisioner) CheckUpdateAvailable(ctx context.Context, id string, req U
 	if err := validateCapabilities(proposed, proposed.AgentType); err != nil {
 		return checkCreateWarnings{}, err
 	}
-	if (agenthiveAccessCapability{}).Enabled(proposed) && p.cfg.AuthMode == "none" {
+	if (agenthiveAccessCapability{}).Enabled(proposed) && p.cfg.AuthMode != "local" && p.cfg.AuthMode != "proxy" {
 		return checkCreateWarnings{}, fmt.Errorf("agenthive-access requires authentication (auth.mode local or proxy)")
 	}
 	if err := p.validateAgentEnvNames(ctx, proposed); err != nil {
@@ -1632,7 +1660,7 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	if err := p.validateAgentHiveAccessSettings(ctx, spec.Capabilities); err != nil {
 		return nil, err
 	}
-	if (agenthiveAccessCapability{}).Enabled(spec) && p.cfg.AuthMode == "none" {
+	if (agenthiveAccessCapability{}).Enabled(spec) && p.cfg.AuthMode != "local" && p.cfg.AuthMode != "proxy" {
 		return nil, fmt.Errorf("agenthive-access requires authentication (auth.mode local or proxy)")
 	}
 	if req.DeletionProtection != nil && spec.DeletionProtection != existing.DeletionProtection {
@@ -1788,6 +1816,11 @@ func (p *Provisioner) finishRequest(ctx context.Context, spec StoredSpec, reques
 // cluster, so there's always a record to find the namespace from -- the
 // name alone no longer identifies a namespace (issue #110).
 func (p *Provisioner) Delete(ctx context.Context, spec StoredSpec, wait bool) (*Instance, error) {
+	if p.instanceKeys != nil {
+		if err := p.instanceKeys.RevokeInstanceKey(ctx, spec.ID, spec.Namespace); err != nil {
+			return nil, fmt.Errorf("revoking instance access key: %w", err)
+		}
+	}
 	cr, err := p.store.GetCR(ctx, spec.ID)
 	if errors.Is(err, ErrNotFound) {
 		return nil, nil
@@ -1841,6 +1874,42 @@ func (p *Provisioner) SetDeletionProtection(ctx context.Context, id string, enab
 // then updates spec.owner and the record's owner label, then deletes the
 // previous owner's claim. Rolls back the new claim if the CR update fails.
 func (p *Provisioner) TransferOwner(ctx context.Context, id, newOwner string) (*Instance, error) {
+	spec, err := p.GetStoredSpecByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if spec.ParentID != "" {
+		return nil, fmt.Errorf("child instances cannot be transferred separately")
+	}
+	specs, err := p.store.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	children := make([]StoredSpec, 0)
+	for _, child := range specs {
+		if child.ParentID == id {
+			children = append(children, child)
+		}
+	}
+	parent, err := p.transferOwnerSingle(ctx, id, newOwner)
+	if err != nil {
+		return nil, err
+	}
+	moved := make([]string, 0, len(children))
+	for _, child := range children {
+		if _, err := p.transferOwnerSingle(ctx, child.ID, newOwner); err != nil {
+			for i := len(moved) - 1; i >= 0; i-- {
+				_, _ = p.transferOwnerSingle(context.WithoutCancel(ctx), moved[i], spec.Owner)
+			}
+			_, _ = p.transferOwnerSingle(context.WithoutCancel(ctx), id, spec.Owner)
+			return nil, fmt.Errorf("transferring child %q failed; ownership changes rolled back: %w", child.Name, err)
+		}
+		moved = append(moved, child.ID)
+	}
+	return parent, nil
+}
+
+func (p *Provisioner) transferOwnerSingle(ctx context.Context, id, newOwner string) (*Instance, error) {
 	spec, err := p.GetStoredSpecByID(ctx, id)
 	if err != nil {
 		return nil, err
@@ -2062,15 +2131,23 @@ func (p *Provisioner) validateAgentHiveAccessSettings(ctx context.Context, capab
 	if n, err := strconv.Atoi(fleet["maxChildrenLimit"]); err == nil {
 		limit = n
 	}
-	var settings struct {
-		MaxChildren *int `json:"maxChildren"`
-	}
+	var settings map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &settings); err != nil {
 		return fmt.Errorf("agenthive-access settings: %w", err)
 	}
+	for key := range settings {
+		if key != "maxChildren" {
+			if key == "children" {
+				return fmt.Errorf("agenthive-access children is reserved")
+			}
+			return fmt.Errorf("agenthive-access setting %q is unknown", key)
+		}
+	}
 	count := defaultCount
-	if settings.MaxChildren != nil {
-		count = *settings.MaxChildren
+	if value, ok := settings["maxChildren"]; ok {
+		if err := json.Unmarshal(value, &count); err != nil {
+			return fmt.Errorf("agenthive-access maxChildren must be an integer")
+		}
 	}
 	if count < 1 || count > limit {
 		return fmt.Errorf("agenthive-access maxChildren must be between 1 and %d", limit)
@@ -2081,6 +2158,72 @@ func (p *Provisioner) validateAgentHiveAccessSettings(ctx context.Context, capab
 		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
 			return fmt.Errorf("agenthive-access apiURL must be an https:// URL with a host and no credentials")
 		}
+	}
+	return nil
+}
+
+func validateInstanceChildRequest(req CreateRequest, ownerRole string) error {
+	if req.DeletionProtection {
+		return fmt.Errorf("instance-key children cannot use deletionProtection")
+	}
+	if req.VolumeRetentionPolicy == "retain" {
+		return fmt.Errorf("instance-key children cannot use volumeRetentionPolicy retain")
+	}
+	if _, enabled := req.Capabilities["agenthive-access"]; enabled {
+		return fmt.Errorf("instance-key children cannot enable agenthive-access")
+	}
+	return nil
+}
+
+func (p *Provisioner) checkChildLimit(ctx context.Context, parentID string) error {
+	parent, err := p.GetStoredSpecByID(ctx, parentID)
+	if err != nil {
+		return fmt.Errorf("resolving parent instance: %w", err)
+	}
+	max := 3
+	if raw := parent.Capabilities["agenthive-access"]; len(raw) > 0 {
+		var settings struct {
+			MaxChildren int `json:"maxChildren"`
+		}
+		if json.Unmarshal(raw, &settings) == nil && settings.MaxChildren > 0 {
+			max = settings.MaxChildren
+		}
+	}
+	specs, err := p.store.List(ctx)
+	if err != nil {
+		return fmt.Errorf("counting child instances: %w", err)
+	}
+	count := 0
+	for _, child := range specs {
+		if child.ParentID != parentID {
+			continue
+		}
+		if child.Mode != "task" || (child.TaskStatus != "Succeeded" && child.TaskStatus != "Failed") {
+			count++
+		}
+	}
+	if count >= max {
+		return fmt.Errorf("%w: parent has %d of %d concurrent children", ErrChildLimit, count, max)
+	}
+	return nil
+}
+
+// ensureAgentHiveInstanceKey repairs an absent pod Secret without inspecting
+// its data. A metadata-presence check is sufficient: existing values remain
+// write-only and are assumed to be the current key.
+func (p *Provisioner) ensureAgentHiveInstanceKey(ctx context.Context, spec StoredSpec) error {
+	if p.instanceKeys == nil {
+		return nil
+	}
+	_, err := p.k8s.CoreV1().Secrets(spec.Namespace).Get(ctx, "agenthive-access", metav1.GetOptions{})
+	if err == nil {
+		return nil
+	}
+	if !apierrors.IsNotFound(err) {
+		return fmt.Errorf("checking AgentHive access Secret metadata: %w", err)
+	}
+	if _, err := p.instanceKeys.IssueInstanceKey(ctx, spec.ID, spec.Namespace, "agenthive-access: orchestrator"); err != nil {
+		return fmt.Errorf("issuing AgentHive access key: %w", err)
 	}
 	return nil
 }

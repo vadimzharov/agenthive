@@ -26,3 +26,23 @@ func TestAgentHiveAccessDepthAndValues(t *testing.T) {
 		t.Fatalf("unexpected chart values: %#v", got)
 	}
 }
+
+func TestInstanceChildRequestPolicy(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		request CreateRequest
+		wantErr bool
+	}{
+		{name: "normal task"},
+		{name: "deletion protection", request: CreateRequest{DeletionProtection: true}, wantErr: true},
+		{name: "retained volume", request: CreateRequest{VolumeRetentionPolicy: "retain"}, wantErr: true},
+		{name: "recursive access", request: CreateRequest{Capabilities: map[string]json.RawMessage{"agenthive-access": json.RawMessage(`{}`)}}, wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := validateInstanceChildRequest(tc.request, "user")
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("error = %v, wantErr %v", err, tc.wantErr)
+			}
+		})
+	}
+}

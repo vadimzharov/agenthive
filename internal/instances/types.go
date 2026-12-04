@@ -581,6 +581,7 @@ type TaskSummary struct {
 // StoredSpec plus the secret material that only ever flows through to a
 // Kubernetes Secret, never into AgentHive's own store.
 type CreateRequest struct {
+	ParentID           string   `json:"-"`
 	Env                []EnvVar `json:"env,omitempty"`
 	DeletionProtection bool     `json:"deletionProtection,omitempty"`
 	Name               string   `json:"name"`

@@ -199,6 +199,7 @@ func run() error {
 	customSkills := instances.NewCustomSkillManager(clientset, storeNamespace)
 	provisioner := instances.NewProvisioner(clientset, dyn, restConfig, installer, store, credsManager, agentSettings, savedConfigs, cfg, customSkills)
 	apiKeyStore := apikeys.NewStore(clientset, storeNamespace)
+	provisioner.SetInstanceKeyStore(apiKeyStore)
 	if err := apiKeyStore.SweepInstanceKeys(context.Background(), func(ctx context.Context, id string) (bool, error) {
 		_, err := provisioner.GetStoredSpecByID(ctx, id)
 		if errors.Is(err, instances.ErrNotFound) {

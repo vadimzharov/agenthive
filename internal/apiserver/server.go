@@ -763,7 +763,19 @@ func (s *Server) handleRotateInstanceAccessKey(w http.ResponseWriter, r *http.Re
 		writeError(w, http.StatusConflict, errors.New("instance does not have the agenthive-access capability enabled"))
 		return
 	}
-	writeError(w, http.StatusConflict, errors.New("instance access key rotation is unavailable until the capability is configured"))
+	if s.apiKeyStore == nil {
+		writeError(w, http.StatusNotFound, errors.New("API keys are not available in this auth mode"))
+		return
+	}
+	if _, err := s.apiKeyStore.RotateInstanceKey(r.Context(), spec.ID, spec.Namespace, "agenthive-access: orchestrator"); err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	if _, err := s.provisioner.Restart(r.Context(), spec.ID); err != nil {
+		writeError(w, http.StatusConflict, fmt.Errorf("key rotated but restarting instance failed: %w", err))
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // handleCreateAPIKey creates a new API key for the authenticated user.

@@ -112,11 +112,8 @@ func (s *Server) handleList(w http.ResponseWriter, r *http.Request) {
 	role := roleFromContext(r.Context())
 	if id.Via == "api-key" && id.APIKeyScope == "instance" {
 		children := make([]*instances.Instance, 0)
-		// TODO(#460): filter directly on spec.ParentID to avoid one resolver
-		// lookup per listed instance once lineage is available here.
 		for _, inst := range list {
-			resolution, err := s.instanceKeyResolver.ResolveInstanceKey(r.Context(), inst.Spec.ID)
-			if err == nil && resolution.ParentID == id.Instance && resolution.ParentID != "" {
+			if inst.Spec.ParentID == id.Instance {
 				children = append(children, inst)
 			}
 		}
@@ -412,6 +409,9 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
+	if id := identityFromContext(r.Context()); id.APIKeyScope == "instance" {
+		req.ParentID = id.Instance
+	}
 	if resolveCredentialRequestNames(w, r, s.creds, nil, &req.SSHCredentialID, &req.SSHCredentialName, &req.EnvCredentialIDs, &req.EnvCredentialNames, &req.DockerConfigCredentialIDs, &req.DockerConfigCredentialNames, &req.FileCredentialIDs, &req.FileCredentialNames) != nil {
 		return
 	}
@@ -420,7 +420,7 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 
 	inst, err := s.provisioner.Create(ctx, req, waitRequested(r))
 	switch {
-	case errors.Is(err, instances.ErrAlreadyExists), errors.Is(err, instances.ErrNamespaceTaken), errors.Is(err, instances.ErrSandboxNamespaceExists):
+	case errors.Is(err, instances.ErrAlreadyExists), errors.Is(err, instances.ErrNamespaceTaken), errors.Is(err, instances.ErrSandboxNamespaceExists), errors.Is(err, instances.ErrChildLimit):
 		writeError(w, http.StatusConflict, err)
 	default:
 		var fgErr *instances.FieldGatedError
@@ -454,6 +454,9 @@ func (s *Server) handleCheckCreate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
+	if id := identityFromContext(r.Context()); id.APIKeyScope == "instance" {
+		req.ParentID = id.Instance
+	}
 	if resolveCredentialRequestNames(w, r, s.creds, nil, &req.SSHCredentialID, &req.SSHCredentialName, &req.EnvCredentialIDs, &req.EnvCredentialNames, &req.DockerConfigCredentialIDs, &req.DockerConfigCredentialNames, &req.FileCredentialIDs, &req.FileCredentialNames) != nil {
 		return
 	}
@@ -462,7 +465,7 @@ func (s *Server) handleCheckCreate(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case err == nil:
 		writeJSON(w, http.StatusOK, map[string]any{"warnings": warnings.Warnings})
-	case errors.Is(err, instances.ErrAlreadyExists), errors.Is(err, instances.ErrNamespaceTaken), errors.Is(err, instances.ErrSandboxNamespaceExists):
+	case errors.Is(err, instances.ErrAlreadyExists), errors.Is(err, instances.ErrNamespaceTaken), errors.Is(err, instances.ErrSandboxNamespaceExists), errors.Is(err, instances.ErrChildLimit):
 		writeError(w, http.StatusConflict, err)
 	default:
 		var fgErr *instances.FieldGatedError
