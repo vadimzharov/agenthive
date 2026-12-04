@@ -2262,6 +2262,50 @@ func TestFilterInstanceOpenAPI(t *testing.T) {
 	}
 }
 
+func TestFilterInstanceOpenAPIMatchesAllowlistBothWays(t *testing.T) {
+	data, err := openAPISpecJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	filtered, err := filterInstanceOpenAPI(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var full, got struct {
+		Paths map[string]map[string]json.RawMessage `json:"paths"`
+	}
+	if err := json.Unmarshal(data, &full); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(filtered, &got); err != nil {
+		t.Fatal(err)
+	}
+	methods := map[string]bool{"get": true, "head": true, "post": true, "put": true, "patch": true, "delete": true}
+	for path, ops := range got.Paths {
+		for method := range ops {
+			if methods[method] && !instanceAllowedPatterns[strings.ToUpper(method)+" "+path] {
+				t.Errorf("filtered document contains disallowed operation %s %s", method, path)
+			}
+		}
+	}
+	for path, ops := range full.Paths {
+		for method := range ops {
+			if methods[method] && instanceAllowedPatterns[strings.ToUpper(method)+" "+path] {
+				if _, ok := got.Paths[path][method]; !ok {
+					t.Errorf("allowed operation %s %s missing from filtered document", method, path)
+				}
+			}
+		}
+	}
+	for path, ops := range got.Paths {
+		if len(ops) == 1 {
+			if _, onlyParameters := ops["parameters"]; onlyParameters {
+				t.Errorf("path %s retained with only path parameters", path)
+			}
+		}
+	}
+}
+
 func TestOpenAPILogoutCookieMaxAge(t *testing.T) {
 	doc := loadOpenAPISpec(t)
 
