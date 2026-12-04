@@ -76,9 +76,10 @@ type Server struct {
 
 	// Cached webauth session cookies for each instance's browser
 	// sidecar, keyed by instance name -- see browser.go.
-	browserAuthMu sync.Mutex
-	browserAuth   map[string]browserAuthEntry
-	sessionsMu    sync.Mutex
+	browserAuthMu   sync.Mutex
+	browserAuth     map[string]browserAuthEntry
+	sessionsLocksMu sync.Mutex
+	sessionsLocks   map[string]*sync.Mutex
 }
 
 var openAPISpecOnce sync.Once

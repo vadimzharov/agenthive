@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/vadimzharov/agenthive/internal/instances"
 )
@@ -17,6 +18,20 @@ import (
 const maxAgentSessions = 4
 
 var validSessionName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
+
+func (s *Server) sessionLock(id string) *sync.Mutex {
+	s.sessionsLocksMu.Lock()
+	defer s.sessionsLocksMu.Unlock()
+	if s.sessionsLocks == nil {
+		s.sessionsLocks = make(map[string]*sync.Mutex)
+	}
+	lock := s.sessionsLocks[id]
+	if lock == nil {
+		lock = &sync.Mutex{}
+		s.sessionsLocks[id] = lock
+	}
+	return lock
+}
 
 type sessionsResponse struct {
 	Sessions    []string `json:"sessions"`
@@ -82,8 +97,9 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	s.sessionsMu.Lock()
-	defer s.sessionsMu.Unlock()
+	lock := s.sessionLock(spec.ID)
+	lock.Lock()
+	defer lock.Unlock()
 	names, ok := s.listAgentSessions(w, r, spec)
 	if !ok {
 		return
