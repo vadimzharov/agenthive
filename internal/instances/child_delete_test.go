@@ -3,6 +3,7 @@ package instances
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -29,6 +30,84 @@ func TestDeleteParentCascadeProtectedPreflightMakesNoDeletes(t *testing.T) {
 			t.Fatalf("preflight touched cluster with delete action: %v", action)
 		}
 	}
+}
+
+func TestCascadeParentDeletePreflightAndOrder(t *testing.T) {
+	parent := StoredSpec{ID: "parent"}
+	child := StoredSpec{ID: "child", Name: "child", ParentID: parent.ID}
+	var calls []string
+	listCalls := 0
+	_, err := cascadeParentDelete(parent, func() ([]StoredSpec, error) {
+		listCalls++
+		if listCalls == 1 {
+			return []StoredSpec{child}, nil
+		}
+		return []StoredSpec{child}, nil
+	}, func() error { calls = append(calls, "revoke"); return nil }, func(s StoredSpec) error {
+		calls = append(calls, "child:"+s.ID)
+		return nil
+	}, func() (*Instance, error) { calls = append(calls, "parent"); return nil, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(calls, ","); got != "revoke,child:child,parent" {
+		t.Fatalf("cascade order = %s", got)
+	}
+
+	child.DeletionProtection = true
+	calls = nil
+	_, err = cascadeParentDelete(parent, func() ([]StoredSpec, error) { return []StoredSpec{child}, nil }, func() error { calls = append(calls, "revoke"); return nil }, func(StoredSpec) error { calls = append(calls, "child"); return nil }, func() (*Instance, error) { calls = append(calls, "parent"); return nil, nil })
+	if !errors.Is(err, ErrProtectedChildren) || !strings.Contains(err.Error(), child.ID) || len(calls) != 0 {
+		t.Fatalf("protected preflight error=%v calls=%v", err, calls)
+	}
+}
+
+func TestCascadeDeletesChildCreatedAfterPreflightAndStopsForRetry(t *testing.T) {
+	parent := StoredSpec{ID: "parent"}
+	first := StoredSpec{ID: "first", Name: "first", ParentID: parent.ID}
+	newChild := StoredSpec{ID: "late", Name: "late", ParentID: parent.ID}
+	children := []StoredSpec{first}
+	var removed []string
+	parentDeleted := false
+	listCalls := 0
+	failLate := true
+	_, err := cascadeParentDelete(parent, func() ([]StoredSpec, error) {
+		listCalls++
+		if listCalls == 1 {
+			return []StoredSpec{first}, nil // protection preflight
+		}
+		return children, nil // second list sees concurrent child
+	}, func() error { children = append(children, newChild); return nil }, func(child StoredSpec) error {
+		if child.ID == newChild.ID && failLate {
+			failLate = false
+			return fmt.Errorf("temporary child failure")
+		}
+		removed = append(removed, child.ID)
+		return nil
+	}, func() (*Instance, error) { parentDeleted = true; return nil, nil })
+	if err == nil || parentDeleted {
+		t.Fatalf("midway failure err=%v parentDeleted=%v", err, parentDeleted)
+	}
+	// A retry sees the remaining children; deletes are idempotent, including
+	// the already requested first child, and parent deletion follows them.
+	_, err = cascadeParentDelete(parent, func() ([]StoredSpec, error) { return children, nil }, func() error { return nil }, func(child StoredSpec) error {
+		if !containsID(removed, child.ID) {
+			removed = append(removed, child.ID)
+		}
+		return nil
+	}, func() (*Instance, error) { parentDeleted = true; return nil, nil })
+	if err != nil || !parentDeleted || !containsID(removed, newChild.ID) {
+		t.Fatalf("retry err=%v parentDeleted=%v removed=%v", err, parentDeleted, removed)
+	}
+}
+
+func containsID(ids []string, id string) bool {
+	for _, got := range ids {
+		if got == id {
+			return true
+		}
+	}
+	return false
 }
 
 func TestChildCreateLockRejectsDeletingParent(t *testing.T) {

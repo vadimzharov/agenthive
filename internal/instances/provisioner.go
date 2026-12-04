@@ -1891,7 +1891,27 @@ func (p *Provisioner) Delete(ctx context.Context, spec StoredSpec, wait bool) (*
 func (p *Provisioner) DeleteParentCascade(ctx context.Context, parent StoredSpec, wait bool, beforeChildDelete func(StoredSpec)) (*Instance, error) {
 	unlock := p.lockChildMutations(parent.ID)
 	defer unlock()
-	children, err := p.store.List(ctx)
+	return cascadeParentDelete(parent,
+		func() ([]StoredSpec, error) { return p.store.List(ctx) },
+		func() error {
+			p.parentDeletes.Store(parent.ID, struct{}{})
+			if p.instanceKeys == nil {
+				return nil
+			}
+			return p.instanceKeys.RevokeInstanceKey(ctx, parent.ID, parent.Namespace)
+		},
+		func(child StoredSpec) error {
+			if beforeChildDelete != nil {
+				beforeChildDelete(child)
+			}
+			_, err := p.Delete(ctx, child, false)
+			return err
+		},
+		func() (*Instance, error) { return p.Delete(ctx, parent, wait) })
+}
+
+func cascadeParentDelete(parent StoredSpec, listChildren func() ([]StoredSpec, error), revokeParentKey func() error, deleteChild func(StoredSpec) error, deleteParent func() (*Instance, error)) (*Instance, error) {
+	children, err := listChildren()
 	if err != nil {
 		return nil, fmt.Errorf("listing child instances: %w", err)
 	}
@@ -1905,13 +1925,10 @@ func (p *Provisioner) DeleteParentCascade(ctx context.Context, parent StoredSpec
 		sort.Strings(protected)
 		return nil, fmt.Errorf("%w: %s", ErrProtectedChildren, strings.Join(protected, ", "))
 	}
-	p.parentDeletes.Store(parent.ID, struct{}{})
-	if p.instanceKeys != nil {
-		if err := p.instanceKeys.RevokeInstanceKey(ctx, parent.ID, parent.Namespace); err != nil {
-			return nil, fmt.Errorf("revoking parent instance access key: %w", err)
-		}
+	if err := revokeParentKey(); err != nil {
+		return nil, fmt.Errorf("revoking parent instance access key: %w", err)
 	}
-	children, err = p.store.List(ctx)
+	children, err = listChildren()
 	if err != nil {
 		return nil, fmt.Errorf("relisting child instances: %w", err)
 	}
@@ -1919,14 +1936,11 @@ func (p *Provisioner) DeleteParentCascade(ctx context.Context, parent StoredSpec
 		if child.ParentID != parent.ID {
 			continue
 		}
-		if beforeChildDelete != nil {
-			beforeChildDelete(child)
-		}
-		if _, err := p.Delete(ctx, child, false); err != nil {
+		if err := deleteChild(child); err != nil {
 			return nil, fmt.Errorf("deleting child %s (%s): %w", child.Name, child.ID, err)
 		}
 	}
-	return p.Delete(ctx, parent, wait)
+	return deleteParent()
 }
 
 func (p *Provisioner) SetDeletionProtection(ctx context.Context, id string, enabled bool, actor string) error {
