@@ -44,11 +44,19 @@ Changing a global Harness or routing setting does not continuously re-render exi
 
 When current settings cannot be read for comparison, the API reports `could not compare (settings unavailable)` rather than guessing specific drift. Custom skill content has a separate `skillsOutdated` indicator; it is not one of the built-in-skill fingerprint reasons (`internal/instances/provisioner.go`, `internal/instances/fingerprint.go`). `updateAvailable` is computed from stored `status.renderedWith` and current inputs; inspect that status field directly on the AgentInstance resource when you need the raw hashes.
 
+When a custom skill in the library changes, agents with that skill attached
+report its name in `skillsOutdated`. The update dialog can compare the applied
+content with the library version. Applying a content change does not trigger
+**Restart pending**: Kubernetes refreshes the mounted skill files, and the
+agent CLIs reload them. If Codex does not pick up the change, restart the
+agent. Adding or removing a skill changes the agent's pod template and still
+requires a restart (`internal/instances/restart.go`).
+
 ## 4. Upgrading AgentHive
 
 Upgrading the AgentHive Helm release updates the control plane binary and the embedded chart, but does not automatically apply that chart to existing agent releases. Existing persistent agents keep running as they are until a client explicitly re-renders them. The list/detail API reports `updateAvailable` with `renderedBy`, `current` and `reasons` when the embedded chart or relevant global inputs differ (`internal/instances/types.go`, `internal/instances/provisioner.go`).
 
-Use **Update** for one persistent agent, or **Update all** for outdated agents in scope. The API equivalents are `POST /api/instances/{id}/update` and `POST /api/instances/update-all`; `?restart=true` asks for a restart after successful apply. Update all runs sequentially, continues after errors and reports skipped entries (for example, provisioning, deleting or task-mode agents) (`internal/apiserver/handlers.go`).
+Use **Update** for one persistent agent, or **Update all** for outdated agents in scope. The API equivalents are `POST /api/instances/{id}/update` and `POST /api/instances/update-all`; `?restart=true` asks for a restart after successful apply. Update all runs sequentially, continues after errors and reports skipped entries (for example, provisioning, deleting or task-mode agents). Agents with outdated custom skills (`skillsOutdated`) are included alongside agents with `updateAvailable` (`internal/apiserver/handlers.go`).
 
 Update re-renders the stored spec with the current embedded chart and settings. If the agent pod template or its consumed objects changed, it reports **Restart pending**; choose Restart (or Update with `restart=true`) when it is safe to end the live agent session. A capability Deployment whose own spec changes, such as BuildKit or registry, restarts immediately during the apply. An unrelated edit + Save also re-renders using current chart and settings, so it can apply pending updates as well.
 
