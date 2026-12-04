@@ -30,7 +30,7 @@ shows the agent as you build it.
 | [2. Repositories](#step-2-repositories) | Repositories to clone, their branch and where they go. |
 | [3. Capabilities](#step-3-capabilities) | The toolbox and capabilities such as Browser, Docker build and Container registry. |
 | [4. Skills](#step-4-skills) | Built-in skills that come with capabilities, plus custom skills you add. |
-| [5. Credentials](#step-5-credentials) | An SSH deploy key and environment credentials. |
+| [5. Credentials](#step-5-credentials) | SSH deploy keys, environment credentials, plain environment variables and files. |
 | [6. Review](#step-6-review) | A summary, the Pod Security level, and in edit mode the pending changes. |
 
 In a multi-user install, an admin may have locked some fields for
@@ -492,7 +492,7 @@ it has: review custom skills before attaching them.
 
 ## Step 5: Credentials {#step-5-credentials}
 
-![Credentials step — SSH deploy key and env secrets](../images/new-instance-credentials.png)
+![Credentials step — SSH deploy key, env secrets and files](../images/new-instance-credentials.png)
 
 Attach [credentials](credentials.md) from your library:
 
@@ -500,10 +500,32 @@ Attach [credentials](credentials.md) from your library:
 |---|---|---|
 | **SSH deploy key** | Clone (and push) repositories. The selector shows "NEEDED TO CLONE YOUR REPOSITORIES" when you added any. | This step |
 | **Environment secrets** | Variables in the agent's environment, e.g. `LLM_API_KEY`, `ANTHROPIC_API_KEY`, `GH_TOKEN`. **Add env secret** attaches another. | This step |
+| **Files** | Up to five files, mounted read-only at `/etc/agenthive/files/<file name>`. If a file credential has an environment variable, its value is the file's path. | This step |
 | **Registry credentials** | Registry logins for Docker build pushes (persistent agents). | Capabilities → Docker build → **Configure** |
 
 Values are write-only: the dialog shows names, never values. An attached
 environment secret is available to every process in the agent's container.
+
+### Environment variables
+
+Use custom environment variables for non-secret settings such as `LOG_LEVEL`.
+They are visible to anyone who can see the agent, so put secrets in an
+environment credential instead. Add up to 10 variables; their order is kept.
+Values such as `$(VAR)` are passed literally and are not expanded. Names set
+by AgentHive itself, such as `HOME` and `PATH`, are reserved. Changing these
+variables on a persistent agent shows **Restart pending**; restart the agent
+to apply them.
+
+### Files
+
+Attach a file credential when a tool needs a file such as a kubeconfig. The
+file is available read-only at `/etc/agenthive/files/<file name>` in the
+agent's containers. If you set an environment variable on the credential,
+AgentHive sets it to that path (for example, `KUBECONFIG`).
+
+**Kubernetes sandbox:** if you set `KUBECONFIG`, tools such as `kubectl` use
+that file instead of the sandbox service account. Remove `KUBECONFIG` when
+you want those tools to use the sandbox account.
 
 ### LLM gateway credential names
 
