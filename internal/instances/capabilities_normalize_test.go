@@ -3,6 +3,7 @@ package instances
 import (
 	"encoding/json"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
