@@ -59,18 +59,9 @@ existing install, follow [`agentic-install.md`](agentic-install.md) instead.
   v0.6.0 or later and confirm the ConfigMap-to-AgentInstance migration has
   completed before continuing to v0.6.5. A later release will remove the
   compatibility schema after the writer transition is safe.
-- **Crossing v0.6.8 migrates stored capability settings.** Before upgrading
-  to v0.6.8, back up all AgentInstances:
-  `kubectl get agi -A -o yaml > agi-backup.yaml`. On first start, v0.6.8
-  moves each record's effective capability settings into `spec.capabilities`
-  and removes its old flat capability fields. Records that already have a
-  map keep it; ignored flat fields are dropped. Upgrade through v0.6.8 before
-  any later release that removes the flat fields from the CRD. After this
-  migration, rolling back below v0.6.8 is unsupported: restore the backup or
-  roll forward. The migration marker is `agenthive-capability-migration` in
-  the AgentHive namespace as a Kubernetes ConfigMap, with
-  `capabilities-map: v1` after the leader's
-  sweep completes.
+- **For v0.7.0 migration requirements, follow the single procedure in Step 7.**
+  It covers the v0.6.8 capability marker, the persistent-volume migration,
+  and rollback limits together.
 - **Crossing v0.3.0 is a two-part job.** Instances created before v0.3.0
   stop being managed by AgentHive after the upgrade (they keep running, but
   disappear from the UI and API) until they're migrated with
@@ -368,6 +359,27 @@ kubectl -n "$NS" get agentinstances
 kubectl -n "$NS" logs deploy/agenthive | grep -E 'migrat|acquired lease|ERROR'
 ```
 
+### Upgrading to v0.7.0
+
+If AgentInstances exist, the installation must have run v0.6.8 or later
+before this upgrade. Back up the AgentInstances before the v0.6.8
+capability migration (`kubectl get agi -A -o yaml > agi-backup.yaml`) and
+let that release finish its sweep. The marker is the `agenthive-capability-migration`
+Kubernetes ConfigMap with `capabilities-map: v1`. If the chart reports
+`AgentInstances exist without the capability migration marker`, roll back
+to the previous version, upgrade through v0.6.8 or later, wait for its
+migration marker, then retry v0.7.0. Fresh installs and installs without
+AgentInstances are exempt; v0.7.0 writes the marker at startup.
+
+Every persistent agent then shows **Update available** with **Volumes need
+migrating to v0.7.0**. After the normal upgrade checks above, use Update or
+Update all to migrate each agent's existing claims in place. The pod keeps
+running and the PVC names and data are kept; after migration, the agent
+shows **Restart pending**. Restart it when convenient. Task agents are
+unaffected. Once the CRD has been changed or an agent's volumes have been
+migrated, rollback below v0.7.0 is unsupported; restore a compatible CRD
+with the pre-upgrade AgentInstance backup, or roll forward.
+
 **Upgrading to v0.4.0 (the `AgentInstance` migration):** AgentHive moves
 every instance record from its `instance-<name>` ConfigMap into an
 `AgentInstance` on its first start and logs `store: migrated instance ...`
@@ -545,8 +557,9 @@ Tell the user before doing it, and list what would be affected:
 after v0.4.0 has started, those ConfigMaps are gone and rolling back below
 v0.4.0 isn't possible; rolling back to v0.4.0 itself still works.
 
-**Rolling back below v0.6.8 after the capability-settings migration** is
-unsupported. Restore the pre-upgrade AgentInstance backup or roll forward.
+**Rolling back below v0.7.0 after its CRD or volume migration** is
+unsupported. Restore a compatible CRD and the pre-upgrade AgentInstance
+backup, or roll forward.
 
 Common problems:
 
