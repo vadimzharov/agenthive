@@ -78,6 +78,7 @@ type Server struct {
 	// sidecar, keyed by instance name -- see browser.go.
 	browserAuthMu sync.Mutex
 	browserAuth   map[string]browserAuthEntry
+	sessionsMu    sync.Mutex
 }
 
 var openAPISpecOnce sync.Once
@@ -243,6 +244,9 @@ func (s *Server) routes() {
 	s.route("POST /api/instances/check", user, s.handleCheckCreate)
 	s.route("GET /api/instances/{id}", owner, s.handleGet)
 	s.route("GET /api/instances/{id}/tasks", owner, s.handleListTasks)
+	s.route("GET /api/instances/{id}/sessions", owner, s.handleListSessions)
+	s.route("POST /api/instances/{id}/sessions", owner, s.handleCreateSession)
+	s.route("DELETE /api/instances/{id}/sessions/{name}", owner, s.handleDeleteSession)
 	s.route("POST /api/instances/{id}/tasks", owner, s.handleStartTask)
 	s.route("GET /api/instances/{id}/tasks/{taskId}", owner, s.handleGetTask)
 	s.routeSensitive("GET /api/instances/{id}/tasks/{taskId}/output", owner, s.handleTaskOutput)

@@ -106,6 +106,12 @@ func (s *Server) handleInstanceTerminal(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) handleTokenizedTerminal(w http.ResponseWriter, r *http.Request, idParam, tokenStr string) {
+	if values, present := r.URL.Query()["arg"]; present {
+		if len(values) != 1 || !validSessionName.MatchString(values[0]) {
+			writeError(w, http.StatusBadRequest, errors.New("invalid terminal session name"))
+			return
+		}
+	}
 	// Token already validated in the middleware; re-extract claims for
 	// the instance-ID binding check.
 	claims, err := ValidateProxyToken(s.proxyTokenKey, tokenStr)
