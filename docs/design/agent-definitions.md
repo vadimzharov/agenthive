@@ -22,7 +22,7 @@ seeding, same admin-only editing, same "behind" detection.
 - [Security model](#security-model)
 - [Migration](#migration)
 - [Phasing](#phasing)
-- [Open questions](#open-questions)
+- [Smaller decisions](#smaller-decisions)
 - [Alternatives considered](#alternatives-considered)
 
 ## Goals
@@ -307,7 +307,7 @@ fi
 **Versions.** `version` is exact and required. Changing it in the
 definition marks every agent using it "behind"; **Update** rolls them,
 like any definition change. An owner can't pick a different version per
-agent in v0.7.5 (see [Open questions](#open-questions)).
+agent (see [Smaller decisions](#smaller-decisions)).
 
 **agent-runtime** keeps tini, su-exec, tmux, ttyd, terminfo, ps and CA
 certificates. The `claude-cli`/`codex-cli` folders are dropped in the
@@ -541,20 +541,20 @@ The same rules as `AgentCapability` (see
 
 All in v0.7.5 except phase 6. Each phase is a sub-issue of #635 and a PR.
 
-1. **CRD, seeds, catalog API (read-only).** `AgentDefinition` CRD,
+1. **#638: CRD, seeds, catalog API (read-only).** `AgentDefinition` CRD,
    seeding, validation, `GET /api/agent-definitions`. Go reads the
    profile from definitions instead of `agentProfiles`; the chart is
    unchanged. No visible change.
-2. **Generic pod.** The `agent:` values block, one chart branch, one
+2. **#639: Generic pod.** The `agent:` values block, one chart branch, one
    entrypoint, `setup` scripts in the seeds, `files`, `llm.env`, the
    `opencode` adapter's `RenderFiles`. The golden diff test. Removes the
    per-agent startup scripts and ConfigMaps.
-3. **npm install.** The `agent-cli-install` init container, the cache, the
+3. **#640: npm install.** The `agent-cli-install` init container, the cache, the
    npm registry setting; Claude Code and Codex seeds switch to npm; opencode
    pinned.
-4. **Generic task runner.** `task` block, sessions, the adapter's
+4. **#641: Generic task runner.** `task` block, sessions, the adapter's
    `TaskOutput`; removes the `switch` in `taskrunner.go`.
-5. **UI and editing.** Create dialog from the list, the 19 checks
+5. **#642: UI and editing.** Create dialog from the list, the 19 checks
    replaced, Harness **Agents** section with the YAML editor, admin write
    API, finalizer, behind detection, docs.
 6. **v0.7.6, #636:** pi as a definition. Any Go change needed counts as a
@@ -563,23 +563,20 @@ All in v0.7.5 except phase 6. Each phase is a sub-issue of #635 and a PR.
 Dependencies: 2 and 4 after 1; 3 after 2; 5 after 1, and its editor after
 2–4.
 
-## Open questions
+## Smaller decisions
 
-Smaller choices the maintainer may want to change; this note proposes a
-default for each.
+Proposed in the first draft and accepted by the maintainer on 2026-12-04.
 
-1. **Per-agent CLI version.** Proposed: no; the version is per
-   definition, and an admin who needs two versions makes two definitions.
-   Alternative: let owners pick from an allowlist of versions.
-2. **Task agents downloading the CLI on every run.** Proposed: accept it
-   (10–30 s). Alternative: a fleet-wide CLI cache (an RWX volume or an
-   image AgentHive builds), which is a lot more machinery.
-3. **Definition icons.** Proposed: inline SVG, sanitized server-side.
-   Alternative: monogram only.
-4. **`/api/agent-defaults` removal.** Proposed: computed view for one
+1. **Per-agent CLI version:** no. The version is per definition; an admin
+   who needs two versions makes two definitions.
+2. **Task agents download the CLI on every run** (10–30 s): accepted. No
+   fleet-wide CLI cache.
+3. **Definition icons:** inline SVG, sanitized server-side; a monogram
+   from `hiveLabel` when unset.
+4. **`/api/agent-defaults`:** a view computed from the definitions for one
    release, removed in the next breaking release.
-5. **pi's default base image** `node:24-alpine` vs. bumping every npm
-   definition's default to Node 24.
+5. **pi's base image:** `node:24-alpine` in pi's own definition; the other
+   npm definitions stay on `node:22-alpine`.
 
 ## Alternatives considered
 
