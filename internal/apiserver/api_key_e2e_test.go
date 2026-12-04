@@ -177,6 +177,49 @@ func TestAPIKeyEndToEndLocalServer(t *testing.T) {
 	apiKeyE2EAssertSecretAbsent(t, output.String(), fullKey, readOnlyKey)
 }
 
+type mapInstanceKeyResolver map[string]InstanceKeyResolution
+
+func (m mapInstanceKeyResolver) ResolveInstanceKey(_ context.Context, id string) (InstanceKeyResolution, error) {
+	resolution, ok := m[id]
+	if !ok {
+		return InstanceKeyResolution{}, fmt.Errorf("unknown instance %s", id)
+	}
+	return resolution, nil
+}
+
+func TestInstanceKeyCannotReadOwnerOnlyResources(t *testing.T) {
+	k8s, dyn, store := newAPIKeyE2EClients(t)
+	server := newAPIKeyE2EServer(t, k8s, dyn, store, NewAuditLogger(&bytes.Buffer{}))
+	localAuth := NewLocalAuthenticator(k8s, apiKeyE2ENamespace, "users", []string{"admin"}, []byte("test-session-key-must-be-32-bytes!!"), nil)
+	localAuth.parseAndStore(apiKeyE2EUsers(t, "admin"))
+	server.SetLocalAuth(localAuth)
+	server.SetAPIKeyAuth(store, []string{"admin"})
+	resolver := mapInstanceKeyResolver{"bcdfghjklmnp": {Owner: "local:admin", Enabled: true, Exists: true}}
+	server.instanceKeyResolver = resolver
+	chain := server.authenticator.(*AuthenticatorChain)
+	chain.authenticators[0].(*APIKeyAuthenticator).SetInstanceResolver(resolver)
+	if _, err := store.IssueInstanceKey(context.Background(), "bcdfghjklmnp", "hive-bcdfghjklmnp", "test"); err != nil {
+		t.Fatal(err)
+	}
+	secret, err := k8s.CoreV1().Secrets(apiKeyE2ENamespace).Get(context.Background(), "agenthive-access", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	headers := apiKeyE2EBearer(string(secret.Data["api-key"]))
+	for _, tc := range []struct{ method, path string }{
+		{http.MethodGet, "/api/saved-configs"},
+		{http.MethodDelete, "/api/saved-configs/example"},
+		{http.MethodPost, "/api/saved-configs/example/edit-session"},
+		{http.MethodDelete, "/api/saved-configs/example/edit-session"},
+		{http.MethodGet, "/api/saved-configs/example/edit-session/shell"},
+		{http.MethodPost, "/api/saved-configs/example/edit-session/save"},
+		{http.MethodGet, "/api/custom-skills/example"},
+		{http.MethodPost, "/api/instances/bcdfghjklmnp/agenthive-access/rotate"},
+	} {
+		apiKeyE2EAssertStatus(t, server, tc.method, tc.path, `{}`, headers, http.StatusForbidden)
+	}
+}
+
 func withAPIKeyE2EJSON(headers http.Header) http.Header {
 	out := headers.Clone()
 	out.Set("Content-Type", "application/json")

@@ -94,6 +94,8 @@ func (s *Server) handleList(w http.ResponseWriter, r *http.Request) {
 	role := roleFromContext(r.Context())
 	if id.Via == "api-key" && id.APIKeyScope == "instance" {
 		children := make([]*instances.Instance, 0)
+		// TODO(#460): filter directly on spec.ParentID to avoid one resolver
+		// lookup per listed instance once lineage is available here.
 		for _, inst := range list {
 			resolution, err := s.instanceKeyResolver.ResolveInstanceKey(r.Context(), inst.Spec.ID)
 			if err == nil && resolution.ParentID == id.Instance && resolution.ParentID != "" {
