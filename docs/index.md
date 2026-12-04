@@ -65,8 +65,10 @@ including what an agent can still do.
 
 ## Where to go next
 
-- **New to AgentHive?** Read [Use AgentHive](use/index.md): what to set up
-  before your first agent, and where everything is in the UI.
+- **Trying it for the first time?** [Get started](get-started/install.md):
+  install it in five minutes, create your first agent, and hand it a task.
+- **Setting up for real work?** Read [Use AgentHive](use/index.md): what to
+  set up before your first agent, and where everything is in the UI.
 - **Installing it?** Start with [Install AgentHive](admin/install.md), and
   read the [security model](concepts/security-model.md) before exposing it
   to anyone else.

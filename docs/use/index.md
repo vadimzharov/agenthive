@@ -2,7 +2,9 @@
 
 This section is for people who create and work with agents in the
 AgentHive web UI. It starts with what to set up before your first agent,
-then points to the guides for creating an agent and working with it.
+then points to the guides for creating an agent and working with it. New
+to AgentHive? [Get started](../get-started/install.md) walks you from install
+to a first agent and task in one sitting.
 
 ## Before you create an agent
 

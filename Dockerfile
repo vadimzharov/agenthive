@@ -17,6 +17,7 @@ COPY docs/requirements.lock ./requirements.lock
 # section folders (use/, admin/, concepts/, api/) are copied whole, so
 # repo-only pages (architecture.md, design/, ...) stay out of the image.
 COPY docs/index.md ./docs/
+COPY docs/get-started/ ./docs/get-started/
 COPY docs/use/ ./docs/use/
 COPY docs/admin/ ./docs/admin/
 COPY docs/concepts/ ./docs/concepts/

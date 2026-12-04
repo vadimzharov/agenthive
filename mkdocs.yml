@@ -17,6 +17,10 @@ exclude_docs: |
   mkdocs_hooks.py
 nav:
   - Home: index.md
+  - Get started:
+      - Install in 5 minutes: get-started/install.md
+      - Your first agent: get-started/first-agent.md
+      - Your first task: get-started/first-task.md
   - Use AgentHive:
       - Overview: use/index.md
       - Create and edit an agent: use/create-edit-agent.md
