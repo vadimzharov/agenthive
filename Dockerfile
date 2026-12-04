@@ -20,6 +20,7 @@ COPY docs/index.md ./docs/
 COPY docs/use/ ./docs/use/
 COPY docs/admin/ ./docs/admin/
 COPY docs/concepts/ ./docs/concepts/
+COPY docs/reference/ ./docs/reference/
 COPY docs/api/ ./docs/api/
 COPY docs/assets/ ./docs/assets/
 COPY docs/stylesheets/ ./docs/stylesheets/
