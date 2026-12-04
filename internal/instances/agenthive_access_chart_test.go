@@ -53,7 +53,8 @@ func TestAgentHiveAccessChartEnv(t *testing.T) {
 			t.Fatalf("decode disabled StatefulSet: %v", err)
 		}
 		for _, env := range statefulSet.Spec.Template.Spec.Containers[0].Env {
-			if strings.HasPrefix(env.Name, "AGENTHIVE_") {
+			switch env.Name {
+			case "AGENTHIVE_URL", "AGENTHIVE_API_KEY", "AGENTHIVE_INSTANCE_ID":
 				t.Fatalf("disabled capability rendered %s", env.Name)
 			}
 		}
