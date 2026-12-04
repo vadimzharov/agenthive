@@ -35,7 +35,7 @@ func TestSessionLauncherStartsFreshTmuxServer(t *testing.T) {
 	}
 	t.Cleanup(func() {
 		cmd := exec.Command(tmux, "kill-server")
-		cmd.Env = append(os.Environ(), "TMUX_TMPDIR="+tmpdir, "HOME="+root)
+		cmd.Env = []string{"TMUX_TMPDIR=" + tmpdir, "HOME=" + root}
 		_ = cmd.Run()
 	})
 	run := func(name string, detach bool) error {
@@ -44,7 +44,14 @@ func TestSessionLauncherStartsFreshTmuxServer(t *testing.T) {
 		if detach {
 			detachValue = "1"
 		}
-		cmd.Env = append(os.Environ(), "PATH="+bin+":"+filepath.Dir(tmux)+":"+os.Getenv("PATH"), "TMUX_TMPDIR="+tmpdir, "AGENTHIVE_SESSION_AGENT=codex", "AGENT_WORKDIR="+root, "HOME="+root, "AGENTHIVE_SESSION_DETACH="+detachValue)
+		cmd.Env = []string{
+			"PATH=" + bin + ":" + filepath.Dir(tmux) + ":/usr/bin:/bin",
+			"TMUX_TMPDIR=" + tmpdir,
+			"AGENTHIVE_SESSION_AGENT=codex",
+			"AGENT_WORKDIR=" + root,
+			"HOME=" + root,
+			"AGENTHIVE_SESSION_DETACH=" + detachValue,
+		}
 		return cmd.Run()
 	}
 	if err := run("first", false); err != nil {
