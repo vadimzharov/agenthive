@@ -46,6 +46,7 @@ nav:
       - Security reference: reference/security.md
       - Storage: reference/storage.md
       - Troubleshooting: reference/troubleshooting.md
+      - Glossary: reference/glossary.md
   - API:
       - API home: api/index.md
       - Guides:
