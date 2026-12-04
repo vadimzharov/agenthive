@@ -88,12 +88,14 @@ if [ "${OPENCODE_ENABLE_TERMINAL:-false}" = "true" ]; then
         printf '%s\n' '{"$schema":"https://opencode.ai/tui.json","keybinds":{"app_exit":"<leader>q"}}' >"$OPENCODE_TUI_CONFIG"
         export OPENCODE_TUI_CONFIG
     fi
+    # Start the TUI in the same working directory as the web server (issue #623).
+    _opencode_dir="${AGENT_WORKDIR:-/workspace}"
     if [ -n "${TTYD_CREDENTIAL:-}" ]; then
         # Issue #557: advertise OSC 8 hyperlink support so tmux passes links through to ttyd.
-        ttyd --writable -t rendererType=dom -t macOptionClickForcesSelection=true -p 7681 -c "$TTYD_CREDENTIAL" tmux start-server \; set -as terminal-features ',xterm*:hyperlinks' \; set -g history-limit 20000 \; set -g mouse on \; set -g set-clipboard on \; new-session -A -s agent opencode &
+        ttyd --writable -t rendererType=dom -t macOptionClickForcesSelection=true -p 7681 -c "$TTYD_CREDENTIAL" tmux start-server \; set -as terminal-features ',xterm*:hyperlinks' \; set -g history-limit 20000 \; set -g mouse on \; set -g set-clipboard on \; new-session -A -s agent -c "$_opencode_dir" opencode &
     else
         # Issue #557: advertise OSC 8 hyperlink support so tmux passes links through to ttyd.
-        ttyd --writable -t rendererType=dom -t macOptionClickForcesSelection=true -p 7681 tmux start-server \; set -as terminal-features ',xterm*:hyperlinks' \; set -g history-limit 20000 \; set -g mouse on \; set -g set-clipboard on \; new-session -A -s agent opencode &
+        ttyd --writable -t rendererType=dom -t macOptionClickForcesSelection=true -p 7681 tmux start-server \; set -as terminal-features ',xterm*:hyperlinks' \; set -g history-limit 20000 \; set -g mouse on \; set -g set-clipboard on \; new-session -A -s agent -c "$_opencode_dir" opencode &
     fi
 fi
 
@@ -111,4 +113,9 @@ if [ -n "${AGENT_TASK_INSTRUCTIONS:-}" ]; then
     exec opencode run --auto -- "$AGENT_TASK_INSTRUCTIONS"
 fi
 
+# Persistent mode: start in the workspace, same as Claude Code and Codex
+# (issue #623). The chart sets workingDir and AGENT_WORKDIR, but the
+# entrypoint cd's as well so the process cwd is correct even if the
+# container runtime ignores workingDir.
+cd "${AGENT_WORKDIR:-/workspace}" 2>/dev/null || cd /workspace 2>/dev/null || true
 exec opencode "$@"
