@@ -227,6 +227,10 @@ spec:
                   "proxy:uuid", "none:"). Set at create time from the caller's
                   identity. Empty means unowned (treated as "none:").
                 type: string
+              readOnlyRootFilesystem:
+                description: ReadOnlyRootFilesystem makes supported agent and init
+                  containers read-only.
+                type: boolean
               registryEnabled:
                 type: boolean
               repos:
