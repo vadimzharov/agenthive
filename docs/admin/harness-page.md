@@ -143,5 +143,11 @@ to. While it's attached anywhere, its delete button is disabled (hover it to
 see why): detach it from those agents first. Changing the Hive view settings
 doesn't restart any agent.
 
+Editing a custom skill marks agents that use it with a **Skills outdated**
+badge. The badge links to the update dialog, where you can review the
+skill-content diff and apply the library version. Editing skill content does
+not set **Restart pending**; adding or removing a skill from an agent still
+requires a restart.
+
 The built-in skills that come with a capability aren't on this tab: edit one
 on that capability's **Skill** tab.

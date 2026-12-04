@@ -156,6 +156,18 @@ instance still being created returns `409`. Pod-affecting changes may set
 `restartPending`; restart the instance when appropriate for the change.
 Task-mode instances cannot be edited.
 
+### Compare outdated custom skills
+
+Use `GET /api/instances/{id}/skills/outdated` to retrieve the applied and
+current library content for custom skills that have changed or were removed.
+The response is an array with each skill's `name`, `appliedContent` and
+`libraryContent`; content fields are omitted when that copy is unavailable.
+An empty array means no custom skills are outdated. The route is available
+to the agent's owner or an admin and to read-only API keys with access to
+the agent. Use the returned content to show or inspect a diff, then call
+`POST /api/instances/{id}/update` to apply the current custom skills. Add
+`?restart=true` only when the update should also restart the agent.
+
 ## Stop and start a persistent agent
 
 Stop and start requests have no body. They return `202 Accepted`; poll the
