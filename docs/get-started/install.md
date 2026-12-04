@@ -1,11 +1,17 @@
 # Install in 5 minutes
 
 This page gets AgentHive running on a Kubernetes cluster you control, with
-sign-in turned on, and adds a second user. It skips everything a shared
-install needs (a hostname, HTTPS, network rules) by reaching AgentHive
-through `kubectl port-forward` from your own machine. When you're ready to
-let other people in, follow [Install AgentHive](../admin/install.md)
-instead.
+sign-in turned on, and adds a second user. There are two ways to reach it:
+
+- **Port-forward** (steps 1 and 2): nothing to set up, but only you can open
+  it, from your own machine.
+- **A hostname** ([Install with an Ingress and a hostname](#install-with-an-ingress-and-a-hostname)):
+  needs an ingress controller, a DNS name and a TLS certificate, and gives
+  everyone a normal `https://` address.
+
+Both continue with the same sign-in and user steps. Network rules, other
+sign-in modes and the rest of a production setup are in
+[Install AgentHive](../admin/install.md).
 
 ## What you need
 
@@ -40,6 +46,69 @@ HTTPS or `localhost`, because the session cookie is only sent over a secure
 connection, and browsers treat `localhost` as secure.
 
 ![The AgentHive sign-in page](../images/gs-login.png)
+
+## Install with an Ingress and a hostname {#install-with-an-ingress-and-a-hostname}
+
+Use this instead of steps 1 and 2 when people should reach AgentHive at an
+address like `https://agenthive.example.com`. You need:
+
+- **An ingress controller** in the cluster. `kubectl get ingressclass`
+  lists its class name, for example `nginx`.
+- **A DNS name** that points at that ingress controller.
+- **A TLS certificate** for that name. Signing in requires HTTPS, so plain
+  `http://` won't work. Use certificate files you already have, or let
+  [cert-manager](https://cert-manager.io/) issue one (below).
+
+Put the certificate in a Kubernetes Secret in the `agenthive` namespace:
+
+```sh
+kubectl create namespace agenthive
+kubectl -n agenthive create secret tls agenthive-tls \
+  --cert=agenthive.crt --key=agenthive.key
+```
+
+Write the settings to a `values.yaml` file. Replace the host and the
+ingress class with yours:
+
+```yaml
+auth:
+  mode: local
+ingress:
+  enabled: true
+  className: nginx
+  host: agenthive.example.com
+  annotations:
+    # ingress-nginx: keep terminal connections open, allow 50 MiB uploads
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-body-size: "50m"
+  tls:
+    enabled: true
+    secretName: agenthive-tls
+```
+
+Install with it:
+
+```sh
+helm install agenthive oci://ghcr.io/vadimzharov/charts/agenthive \
+  -n agenthive --create-namespace -f values.yaml
+kubectl -n agenthive rollout status deploy/agenthive
+```
+
+Open `https://agenthive.example.com` (your host) and continue with step 3.
+
+**With cert-manager**, skip the Secret: add your issuer as an annotation
+(for example `cert-manager.io/cluster-issuer: letsencrypt`) under
+`ingress.annotations`, keep `tls.secretName: agenthive-tls`, and
+cert-manager creates the certificate in that Secret. Leave out the three
+`nginx.ingress.kubernetes.io` annotations if your ingress controller isn't
+ingress-nginx; other controllers have their own timeout and body-size
+settings.
+
+Agents can get their own addresses too, for their web UI or terminal. Set
+that up later, with [External URLs](../use/external-urls.md). If your
+cluster uses the Gateway API instead of Ingress, see
+[Install AgentHive](../admin/install.md#install).
 
 ## 3. Sign in as the admin
 

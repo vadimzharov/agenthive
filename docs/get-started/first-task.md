@@ -74,6 +74,10 @@ the history. Select a finished task to read its output.
 
 ## Next
 
+- An agent can also hand work to task agents of its own: start them with
+  their own instructions and credentials, follow their progress and collect
+  their results. See how AgentHive itself is built that way in
+  [What it's for](../index.md#what-its-for).
 - [Tasks](../use/tasks.md) covers timeouts, working directories, queues,
   cancelling and the finished-task workspace.
 - [Work with an agent](../use/agent-page.md) covers the agent page's tabs.
