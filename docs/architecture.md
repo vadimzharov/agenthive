@@ -1954,9 +1954,10 @@ resources owned by the agent's Helm release, named `<release>-<role>` and
 marked `helm.sh/resource-policy: keep`. The AgentInstance's
 `spec.volumeClaimNames` records the actual claim names. On the first Update
 after upgrading, AgentHive adopts the existing claim-template PVCs and
-records their names; the running pod stays up while the StatefulSet is
-re-rendered without claim templates. The instance API reports each observed
-volume's claim name, requested size, capacity, StorageClass and resize state.
+records their names; the running pod stays up while the Kubernetes
+StatefulSet is re-rendered without claim templates. The instance API reports
+each observed volume's claim name, requested size, capacity, StorageClass and
+resize state.
 `readOnlyRootFilesystem` is stored on the AgentInstance spec and passed to
 the instance chart.
 
