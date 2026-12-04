@@ -34,6 +34,7 @@ folder is for, the style and terminology rules, and how to check a change.
 | [Architecture](architecture.md) | How it works inside, design decisions, and how each feature was verified. |
 | [The harness](concepts/harness.md) | How each agent's isolated environment is built, and what every agent gets by default. |
 | [Agent lifecycle](concepts/agent-lifecycle.md) | How changes, updates and restarts reach a running agent. |
+| [Design](concepts/design.md) | Public overview of AgentHive components, agent creation, state, capabilities and design decisions. |
 | [External URLs](use/external-urls.md) | Reaching an agent's terminal, web UI or browser from outside the dashboard. |
 | [Storage](reference/storage.md) | Where AgentHive stores records, credentials, task data and persistent volumes; retention and backup boundaries. |
 | [Development](development.md) | Running from source, repo layout, frontend stack. |
