@@ -287,6 +287,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   // endpoint supplied those values, by design (see LLMEndpoint's doc
   // comment in agent_settings.go).
   const [selectedEndpoint, setSelectedEndpoint] = useState(CUSTOM_ENDPOINT);
+  const llmSetDefaultTouched = useRef(false);
   // Custom gateway chosen with nothing typed yet (else "none" would show).
   const [llmCustomOpen, setLlmCustomOpen] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -395,6 +396,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     setHostWarnings([]);
     setGatedFields([]);
     setSelectedEndpoint(CUSTOM_ENDPOINT);
+    llmSetDefaultTouched.current = false;
     setHostTouched(NO_HOSTS_TOUCHED);
     setHostExposed({ ingress: false });
     setActiveStep(instance ? 5 : 0);
@@ -605,6 +607,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       ...f,
       llmBaseUrl: match.baseUrl,
       llmModels: (match.models || []).join("\n"),
+      ...(!editingName && !llmSetDefaultTouched.current ? { llmSetDefault: true } : {}),
     }));
   }
 
@@ -720,7 +723,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       payload.restoreConfigFromId = form.restoreConfigFrom === NONE ? "" : form.restoreConfigFrom;
       payload.repos = form.repos.map((r) => ({ url: r.url.trim(), ref: (r.ref || "").trim() }));
       payload.cloneIntoSubdir = form.repos.length === 1 && form.cloneIntoSubdir;
-      payload.llmSetDefault = form.llmSetDefault;
+      payload.llmSetDefault = llmChoice !== "none" && form.llmSetDefault;
       payload.mode = form.mode;
       if (form.mode === "task") {
         payload.taskInstructions = form.taskInstructions;
@@ -1489,12 +1492,17 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         }}
                       />
                     </Field>
-                    {showOpencodeOnly &&
+                      </div>
+                    )}
+                    {showOpencodeOnly && llmChoice !== "none" &&
                       (!editingName ? (
                         <label className="flex items-center gap-2 text-sm my-2">
                           <Checkbox
                             checked={form.llmSetDefault}
-                            onCheckedChange={(v) => setForm((f) => ({ ...f, llmSetDefault: v === true }))}
+                            onCheckedChange={(v) => {
+                              llmSetDefaultTouched.current = true;
+                              setForm((f) => ({ ...f, llmSetDefault: v === true }));
+                            }}
                           />
                           Make this the default model (set at creation; can't be changed later)
                         </label>
@@ -1504,8 +1512,6 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                           key in the opencode.json section; a "model" set there always wins.
                         </p>
                       ) : null)}
-                      </div>
-                    )}
                   </div>
                 )}
 

@@ -147,6 +147,55 @@ with an invalid file. A common case is a per-model `limit` that sets
 `context`, or remove the `limit` block), save, and restart the agent. See
 [opencode.json](../use/create-edit-agent.md#opencode-json).
 
+## An opencode setting seems to be ignored
+
+**What you see:** You changed an opencode setting, but the running agent
+still uses a different value.
+
+**Why:** A restored or user-created `opencode.jsonc` in the same config
+directory can take precedence over AgentHive's managed `opencode.json`.
+Other opencode configuration sources can also affect the effective value.
+
+**What to do:** Inspect the effective configuration with
+`opencode debug config` if the installed version supports it. Back up and
+edit a conflicting `opencode.jsonc`, then save a new config if you need a
+fresh snapshot. See [the opencode.jsonc conflict](../use/create-edit-agent.md#restore-from-saved-config).
+
+## An agent stays in Deleting
+
+**What you see:** An agent remains in **Deleting**, and its namespace has
+not gone away.
+
+**Why:** If AgentHive is not running, its `agenthive.io/teardown` finalizer
+cannot finish cleanup, so the agent record remains while Kubernetes waits
+for AgentHive to remove it.
+
+**What to do:** If AgentHive was uninstalled or cannot run, follow [the
+uninstall cleanup steps](../admin/upgrade.md#uninstalling) to restore
+AgentHive or remove the finalizer and clean up the namespace.
+
+## Delete is refused: deletion protection is on
+
+**What you see:** AgentHive refuses to delete an agent because deletion
+protection is enabled.
+
+**What to do:** Turn off **Deletion protection** on the agent, then delete
+it. See [Agents](../use/agents.md) for details.
+
+## A task waits before its container starts
+
+**What you see:** The Output tab says **Waiting for the task container to
+start…** before showing the live log.
+
+**Why:** The task waits for enabled BuildKit or registry services to become
+ready before starting its instructions. This can take time while those
+services start.
+
+**What to do:** Check the task's **Status** tab for pod events and service
+errors. If the wait times out, check whether the enabled BuildKit or
+registry capability is healthy, then re-run the task. See
+[Tasks](../use/tasks.md#task-agents).
+
 ## Docker build fails with a user-namespace error
 
 **What you see:** The BuildKit daemon reports a user-namespace error and
