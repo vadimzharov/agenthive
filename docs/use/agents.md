@@ -174,6 +174,21 @@ what will change. Common reasons:
   is approaching expiry and will be rotated;
 - capability image, resource, or routing changes.
 
+### Skills outdated
+
+When a custom skill attached to an agent is edited on the Harness page, a
+purple **Skills outdated** badge appears for agents using that skill. Click
+the badge in the Agents table or on the agent's page to open the update
+dialog. It shows a diff for each changed skill; choose **Update** to apply
+the library versions. **Update all** also includes agents whose only pending
+change is an outdated skill.
+
+Applying a skill content change does not require a restart. The new skill
+usually appears within about a minute; Claude Code and opencode reload skill
+files automatically. Codex usually picks up the change within a minute too,
+but restart the agent if it does not. Attaching or removing a skill changes
+the agent's configuration and still shows **Restart pending**.
+
 ## Hive view
 
 ![Hive view](../images/hive.png)
@@ -201,6 +216,13 @@ to apply the new one. Hover a skill hex to see the skill's name and
 description. An agent has room for 18 hexes around it. If it has more
 capabilities and skills than that, the last hex shows **+N** and its
 tooltip lists the rest.
+
+Zoom the map with **Ctrl**+scroll (or **⌘**+scroll on macOS), or pinch on a
+trackpad. Zoom follows the pointer and ranges from 30% to 400%; regular
+scrolling still scrolls the page. Drag to pan the map. A drag does not open
+an agent, while a click does. The bottom-right controls are **Zoom in**,
+**Zoom out** and **Fit to view**; the last returns the map to 100% and its
+starting position.
 
 Task agents show a **TASK** pill below the agent label, and finished tasks
 are dimmed; see [Tasks](tasks.md#task-agents). A running task on a
