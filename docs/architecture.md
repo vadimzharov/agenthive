@@ -189,10 +189,18 @@ effective settings are preserved before writing each record.
 
 The startup path runs the migration before starting the controller and aborts
 if any record cannot be migrated. The elected controller leader then performs
-a full sweep and writes the `agenthive-capability-migration` Kubernetes
-Kubernetes ConfigMap with `capabilities-map: v1` and the build version. The old flat
-properties remain in the CRD schema temporarily for stored-record compatibility,
-but are not part of REST requests.
+a full sweep and writes the `agenthive-capability-migration` Kubernetes ConfigMap
+with `capabilities-map: v1` and the build version. v0.7.0 removes the
+legacy flat capability properties from the CRD schema. Its Helm render guard
+requires the completion marker when AgentInstances exist; startup also stops
+with a clear error if the marker is missing. Fresh installs and clusters with
+no AgentInstances are exempt, and startup writes the marker. Rollback below
+v0.7.0 after this schema change is unsupported; restore a compatible CRD and
+AgentInstance backup or roll forward.
+
+The REST API continues to accept legacy flat capability fields as aliases,
+but `spec.capabilities` is the stored form. Direct custom-resource writers
+must use the map.
 
 ### Instance identity: name, ID and namespace
 
@@ -1936,14 +1944,22 @@ from the rendered PVCs entirely rather than setting it to `""` (a real
 difference -- an explicit empty string means *no* StorageClass on some
 clusters, not "whichever one is marked default"). `StoredSpec.
 StorageClassName` snapshots the setting at Create time rather than
-Provisioner.Update re-resolving it on every call: it ends up on the
-StatefulSet's `volumeClaimTemplates`, which Kubernetes treats as
-immutable after creation (same restriction as `cloneRepo.enabled`/
-`codeServer.enabled` elsewhere in this chart), so changing the
-fleet-wide setting only affects instances created afterward -- an
-existing instance keeps whatever it was created with. Verified via
-`helm template` with and without the value set: the field is correctly
-omitted or rendered on all five PVC sites with no stray blank lines.
+re-resolving the fleet setting on each update. Existing agents keep their
+original class; a fleet-wide change affects new agents.
+
+### v0.7.0 standalone persistent claims
+
+In v0.7.0, persistent config, data and workspace PVCs are standalone
+resources owned by the agent's Helm release, named `<release>-<role>` and
+marked `helm.sh/resource-policy: keep`. The AgentInstance's
+`spec.volumeClaimNames` records the actual claim names. On the first Update
+after upgrading, AgentHive adopts the existing claim-template PVCs and
+records their names; the running pod stays up while the Kubernetes
+StatefulSet is re-rendered without claim templates. The instance API reports
+each observed volume's claim name, requested size, capacity, StorageClass and
+resize state.
+`readOnlyRootFilesystem` is stored on the AgentInstance spec and passed to
+the instance chart.
 
 ### Retained volumes
 

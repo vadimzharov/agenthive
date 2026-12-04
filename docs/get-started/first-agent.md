@@ -56,9 +56,10 @@ needs three of them.
 **Step 1, Agent.** Type the name `hello-agent` at the top. Keep **opencode**
 and **Persistent** selected. Under **LLM gateway**, pick `team-gateway`,
 then switch the same list to **Custom: type a base URL and models**. The
-fields stay filled in from the saved gateway, and a checkbox appears: tick
-**Make this the default model**, so opencode starts with the gateway's
-model instead of its own default.
+fields stay filled in from the saved gateway, and **Make this the default
+model** is checked automatically. The endpoint's first model becomes
+opencode's default for new sessions; you can clear the checkbox if you
+prefer not to use it.
 
 ![Step 1 with opencode, Persistent and the gateway filled in](../images/gs-agent-step1.png)
 

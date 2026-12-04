@@ -99,10 +99,12 @@ gateway auth schemes: use the agent's own provider configuration or login
 flow when the gateway expects different headers or credentials. See
 [LLM gateway credential names](#llm-gateway-credential-names).
 
-**LLM set default** (opencode only): when checked, the gateway's
-provider/model is selected by default for new opencode sessions. It's
-set at creation; afterwards, change the model in `opencode.json` or the
-opencode UI.
+**Make this the default model** (opencode only): when you select a saved
+LLM endpoint for a new agent, this is checked by default. The endpoint's
+first model becomes the default for new sessions. You can clear the box;
+the choice is set at creation and can't be changed later here. The box is
+hidden when **LLM gateway** is **None**. If you set a `model` in
+`opencode.json`, that value takes precedence.
 
 ### Restore from saved config
 
@@ -177,6 +179,15 @@ A sandboxed runtime makes escaping to the node much harder, but it isn't
 the whole story: network access and the credentials you attach still
 matter. See the [security model](../concepts/security-model.md).
 
+### Read-only root filesystem {#read-only-root-filesystem}
+
+**Read-only root filesystem**, also under **Advanced**, is off by default.
+When enabled, the agent container can write only to mounted storage such as
+the workspace, home directory, `/tmp` and caches. Tools that install files
+elsewhere, such as global package installs, may fail. Changing it on an
+existing persistent agent shows **Restart pending**; task agents use the
+setting on their next run.
+
 ### Agent image {#agent-image}
 
 Under **Advanced**: the container image the agent's main container runs.
@@ -220,11 +231,18 @@ agent's pod is removed.
 | **Data** | Agent data and state, including uploads | Persistent | Temporary |
 | **Workspace** | Cloned repositories and working files | Persistent | Persistent, kept for inspection and re-runs |
 
-Sizes are set at creation. In the edit dialog they're read-only: "Volume
-sizes are set at creation and can't be changed from AgentHive." So is
-the storage class (the kind of disk the cluster provides). See
+Sizes are set at creation. In the edit dialog, persistent agent volumes can
+grow but can't shrink. Growing needs a StorageClass (the kind of disk the
+cluster provides) that allows volume expansion; AgentHive checks this before
+saving. See
 [Storage](../reference/storage.md)
 for the full volume inventory.
+
+**Resize volumes:** in **Edit → Agent → Advanced → Storage**, increase one
+or more sizes and save. Some storage systems finish expanding only after the
+agent restarts; in that case the agent shows **Restart pending** with the
+reason **Volume resize finishes on restart**. Task agent sizes can't be
+changed after creation.
 
 ### Resources {#resources}
 
@@ -624,8 +642,9 @@ the [Agents table](agents.md#row-actions).
 current configuration. Task agents can't be edited; re-run them or create a
 replacement.
 
-- **Name, agent type, mode, repositories, a restored config, storage sizes
-  and StorageClass** are locked, "set at creation".
+- **Name, agent type, mode, repositories, a restored config and StorageClass**
+  are locked, "set at creation". Storage sizes can grow but not shrink; see
+  [Resize volumes](#storage).
 - Runtime class and volume retention can be changed; a runtime-class
   change rolls the pod. Capability settings can generally be changed too,
   but turning code-server on or off can fail on immutable Kubernetes StatefulSet
@@ -651,30 +670,34 @@ shows **Restart pending**, and you choose when to restart it; see
 
 ![Edit dialog with a missing credential](../images/edit-missing-reference.png)
 
-A credential or custom skill that's attached to an agent can't be deleted
-from the UI, but it can still disappear: someone deletes it directly in
-Kubernetes, or it was deleted before AgentHive
-checked for this. The running agent keeps working, because its pod has its
+A credential or custom skill that's attached to an agent can't normally be
+deleted from the UI, but it can disappear if it was deleted outside
+AgentHive. A credential can also become unavailable to you when an admin
+stops sharing it. The running agent keeps working because its pod has its
 own copy.
 
 When you open **Edit** on such an agent, each missing item is a red row,
 with **Remove**, where you'd normally see it:
 
 - an environment credential under **Credentials → Environment secrets**:
-  "Not in your credentials: deleted, or no longer shared with you." The row
-  shows the credential's ID when its name is gone;
+  a deleted credential says **Deleted. Remove it to save.**; one no longer
+  shared with you says **No longer shared with you. It stays attached; remove
+  it to detach.** The row shows its ID if its name is unavailable;
+- a file credential under **Credentials → Files** shows the same deleted or
+  no-longer-shared message;
 - a registry credential under **Capabilities → Docker build → Configure**;
 - a custom skill under **Skills**: "This skill no longer exists in the
   library.";
 - a missing SSH key as a red line under the **SSH deploy key** list: pick
-  another key or none.
+  another key or none. An SSH key that's only no longer shared with you
+  stays attached, with the same "No longer shared with you" note, and
+  doesn't block saving.
 
-The step's tab gets a red dot, **Save** is disabled, and the footer says
-which step to fix ("Fix Credentials to save."). A credential that's only no
-longer shared with you still exists, so removing it detaches it from this
-agent. Instead of removing an item, you can recreate it with the same name
-and kind on the Credentials page or the Harness → Skills tab. The create
-dialog runs the same check before it closes.
+The step's tab gets a red dot and the footer says which step to fix. A
+deleted credential blocks **Save** until you remove it. A credential that's
+only no longer shared stays attached and doesn't block saving; remove it to
+detach it. Missing custom skills and deleted SSH keys still need to be removed or
+replaced before saving. See [Credentials](credentials.md#credentials-in-multi-user-mode).
 
 ## See also
 
