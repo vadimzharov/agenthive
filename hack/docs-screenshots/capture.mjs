@@ -1,0 +1,284 @@
+#!/usr/bin/env node
+// Capture the documentation screenshots from a demo install seeded with
+// seed.sh. See README.md in this directory for the whole procedure.
+//
+//   node hack/docs-screenshots/capture.mjs <phase> [shot-name ...]
+//
+// Phases follow the seed steps: "none" (auth.mode=none), then "local",
+// "unshared" (after `seed.sh unshare`), "deleted" (after `seed.sh
+// delete-old-key`) and "skill-edited" (after `seed.sh edit-skill`).
+// With shot names, only those shots of the phase run.
+import { startBrowser, newUserPage, shoot, openAgent, dialog, step, sleep, VIEWPORT } from "./lib.mjs";
+
+const BASE = process.env.AH_URL || "http://localhost:8090";
+const OUT = process.env.OUT_DIR || new URL("../../docs/images/", import.meta.url).pathname;
+const PW = process.env.DEMO_PASSWORD;
+const ADMIN_PW = process.env.ADMIN_PASSWORD;
+const img = (n) => `${OUT}${n}.png`;
+
+const shots = { none: {}, local: {}, unshared: {}, deleted: {}, "skill-edited": {} };
+const def = (phase, user, name, fn) => { shots[phase][name] = { user, fn }; };
+
+// ---------------------------------------------------------------- none
+def("none", null, "10-none-mode", async (p) => {
+  await p.goto("/"); await sleep(2000);
+  await shoot(p, img("10-none-mode"));
+});
+
+// ---------------------------------------------------------------- local
+const home = async (p) => { await p.goto("/"); await sleep(2500); };
+const ownerFilter = async (p, label) => { await p.getByLabel("Filter by owner").selectOption({ label }); await sleep(1500); };
+const hiveView = async (p) => { await p.getByRole("button", { name: "Hive", exact: true }).click(); await sleep(2000); await p.getByRole("button", { name: "Fit to view" }).click(); await sleep(1500); };
+const nav = async (p, name) => { await p.goto("/"); await p.locator("aside, nav").getByText(name, { exact: true }).first().click(); await sleep(2500); };
+const SIDEBAR = 224;
+const top = () => ({ x: SIDEBAR, y: 0, width: VIEWPORT.width - SIDEBAR, height: 140 });
+
+def("local", "anon", "login", async (p) => { await home(p); await shoot(p, img("login"), { clip: { x: (VIEWPORT.width - 600) / 2, y: 120, width: 600, height: 400 } }); });
+def("local", "alice", "agents", async (p) => { await home(p); await shoot(p, img("agents")); });
+def("local", "alice", "alice-agents", async (p) => { await home(p); await shoot(p, img("alice-agents")); });
+const tableView = async (p) => { await p.getByRole("button", { name: "Table", exact: true }).click(); await sleep(1000); };
+def("local", "alice", "hive", async (p) => { await home(p); await hiveView(p); await shoot(p, img("hive")); await tableView(p); });
+def("local", "admin", "admin-table", async (p) => { await home(p); await shoot(p, img("admin-table")); });
+def("local", "admin", "admin-filter-mine-empty", async (p) => { await home(p); await ownerFilter(p, "Mine"); await shoot(p, img("admin-filter-mine-empty")); await p.getByLabel("Filter by owner").selectOption({ index: 0 }); await sleep(800); });
+def("local", "admin", "admin-hive-filter-bob", async (p) => {
+  await home(p); await ownerFilter(p, "bob"); await hiveView(p); await shoot(p, img("admin-hive-filter-bob"));
+  await tableView(p); await p.getByLabel("Filter by owner").selectOption({ index: 0 }); await sleep(800);
+});
+def("local", "alice", "credentials", async (p) => { await nav(p, "Credentials"); await shoot(p, img("credentials")); });
+def("local", "alice", "alice-credentials", async (p) => { await nav(p, "Credentials"); await shoot(p, img("alice-credentials")); });
+def("local", "admin", "admin-credentials", async (p) => { await nav(p, "Credentials"); await shoot(p, img("admin-credentials")); });
+def("local", "alice", "repositories", async (p) => { await nav(p, "Repositories"); await shoot(p, img("repositories")); });
+def("local", "alice", "alice-saved-configs", async (p) => { await nav(p, "Saved configs"); await shoot(p, img("alice-saved-configs")); });
+def("local", "admin", "admin-saved-configs", async (p) => { await nav(p, "Saved configs"); await shoot(p, img("admin-saved-configs")); });
+def("local", "admin", "settings", async (p) => { await nav(p, "Settings"); await shoot(p, img("settings")); });
+def("local", "admin", "harness", async (p) => { await nav(p, "Harness"); await shoot(p, img("harness")); });
+def("local", "admin", "09-banner-bob", async (p) => { await openAgent(p, "bob-reviewer"); await shoot(p, img("09-banner-bob"), { clip: top() }); });
+def("local", "admin", "08-banner-unowned", async (p) => { await openAgent(p, "shared-builder"); await shoot(p, img("08-banner-unowned"), { clip: top() }); });
+def("local", "admin", "agent-page-privileged-warning", async (p) => { await openAgent(p, "shared-builder"); await shoot(p, img("agent-page-privileged-warning"), { clip: top() }); });
+def("local", "alice", "agent-page-psa-badge", async (p) => { await openAgent(p, "web-app"); await shoot(p, img("agent-page-psa-badge"), { clip: { x: SIDEBAR, y: 0, width: 760, height: 56 } }); });
+def("local", "alice", "status", async (p) => { await openAgent(p, "web-app", "Status"); await shoot(p, img("status")); });
+
+// ---------------------------------------------------------------- create dialog
+const D = (p) => dialog(p);
+const openNew = async (p, name = "api-service") => {
+  await home(p); await p.getByRole("button", { name: "New instance" }).click(); await sleep(800);
+  await p.locator("#instance-name").fill(name); await sleep(300);
+};
+const advanced = async (p) => { await D(p).getByText("Advanced", { exact: true }).click(); await sleep(700); };
+// Section headings are upper-cased with CSS; match their text case-insensitively.
+const scrollTo = async (p, text) => { await D(p).getByText(new RegExp(`^${text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "i")).first().scrollIntoViewIfNeeded(); await sleep(400); };
+const gateway = (p) => D(p).locator('select[aria-label="LLM gateway"]');
+// Click the "Add" (or other) button in the picker row whose title is exactly `name`.
+const pickRow = async (p, name, button = "Add") => {
+  const ok = await p.evaluate(([name, button]) => {
+    const dlg = [...document.querySelectorAll("[role=dialog]")].at(-1);
+    const hasName = (el) => [...el.querySelectorAll("*")].some((e) => [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim() === name));
+    // Pickers: the whole row is one button whose text ends with the action ("…Add").
+    const rowButton = [...dlg.querySelectorAll("button")].find((x) => x.textContent.trim() !== button && x.textContent.trim().endsWith(button) && hasName(x));
+    if (rowButton) { rowButton.click(); return true; }
+    // Lists: a separate action button next to the item's name.
+    for (const b of [...dlg.querySelectorAll("button")].filter((x) => x.textContent.trim() === button)) {
+      let row = b.parentElement;
+      while (row && row !== dlg) {
+        if ([...row.querySelectorAll("button")].filter((x) => x.textContent.trim() === button).length > 1) break;
+        if ([...row.querySelectorAll("*")].some((e) => [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim() === name))) { b.click(); return true; }
+        row = row.parentElement;
+      }
+    }
+    return false;
+  }, [name, button]);
+  if (!ok) throw new Error(`no "${button}" row for ${name}`);
+  await sleep(700);
+};
+const inDialog = async (p, file) => shoot(p, img(file), { locator: D(p), pad: 0 });
+const closeDialogs = async (p) => { for (let i = 0; i < 3; i++) { await p.keyboard.press("Escape"); await sleep(300); } };
+const topDialog = (p) => p.locator("[role=dialog]").last();
+const topButton = (p, name) => topDialog(p).getByRole("button", { name, exact: true }).first();
+
+def("local", "alice", "new-instance", async (p) => {
+  await openNew(p); await gateway(p).selectOption("team-gateway"); await sleep(400);
+  await inDialog(p, "new-instance"); await closeDialogs(p);
+});
+def("local", "alice", "new-instance-advanced", async (p) => {
+  await openNew(p); await advanced(p); await scrollTo(p, "RUNTIME"); await inDialog(p, "new-instance-advanced"); await closeDialogs(p);
+});
+def("local", "alice", "new-instance-resources", async (p) => {
+  await openNew(p); await advanced(p);
+  await D(p).getByLabel("CPU request").fill("500m"); await D(p).getByLabel("Memory request").fill("1Gi"); await D(p).getByLabel("Memory limit").fill("512Mi");
+  await sleep(400); await D(p).getByLabel("Memory limit").scrollIntoViewIfNeeded(); await D(p).getByText(/^resources$/i).first().scrollIntoViewIfNeeded(); await p.mouse.wheel(0, 120); await sleep(400);
+  await inDialog(p, "new-instance-resources"); await closeDialogs(p);
+});
+def("local", "alice", "volume-retention", async (p) => {
+  await openNew(p); await advanced(p); await D(p).locator("select").filter({ has: p.locator("option", { hasText: "Retain" }) }).selectOption({ index: 1 }); await sleep(400);
+  await scrollTo(p, "Volume retention"); await inDialog(p, "volume-retention"); await closeDialogs(p);
+});
+def("local", "admin", "create-hostname", async (p) => {
+  await openNew(p); await advanced(p); await scrollTo(p, "EXPOSURE");
+  const gen = D(p).getByText(/Generate default hostname/).first();
+  if (await gen.count()) { await gen.click(); await sleep(400); }
+  await scrollTo(p, "EXPOSURE"); await inDialog(p, "create-hostname"); await closeDialogs(p);
+});
+def("local", "alice", "opencode-json-managed-keys", async (p) => {
+  await openNew(p); await gateway(p).selectOption("team-gateway"); await sleep(300); await advanced(p);
+  const ed = D(p).getByLabel("opencode.json");
+  await ed.click(); await p.keyboard.press("Control+A");
+  await p.keyboard.insertText('{\n  "model": "llm/hybrid",\n  "provider": { "llm": { "options": { "timeout": 600000 } } },\n  "autoupdate": false\n}');
+  await sleep(800); await scrollTo(p, "OPENCODE.JSON"); await inDialog(p, "opencode-json-managed-keys"); await closeDialogs(p);
+});
+def("local", "alice", "new-instance-repo-picker", async (p) => {
+  await openNew(p); await step(p, "Repositories"); await D(p).getByRole("button", { name: "Add repository" }).click(); await sleep(800);
+  await shoot(p, img("new-instance-repo-picker"), { locator: topDialog(p), pad: 0 }); await closeDialogs(p);
+});
+def("local", "alice", "new-instance-repositories", async (p) => {
+  await openNew(p); await step(p, "Repositories"); await D(p).getByRole("button", { name: "Add repository" }).click(); await sleep(800);
+  await topDialog(p).getByText("web-app", { exact: true }).first().click(); await sleep(400);
+  const add = topDialog(p).getByRole("button", { name: /^Add( 1)?( selected)?$/ }).first();
+  if (await add.count()) await add.click(); else await topButton(p, "Close").click();
+  await sleep(600); if ((await p.locator("[role=dialog]").count()) > 1) { await topButton(p, "Close").click(); await sleep(400); }
+  await inDialog(p, "new-instance-repositories"); await closeDialogs(p);
+});
+def("local", "alice", "new-instance-capability-picker", async (p) => {
+  await openNew(p); await step(p, "Capabilities"); await D(p).getByRole("button", { name: "Add capability" }).click(); await sleep(800);
+  await shoot(p, img("new-instance-capability-picker"), { locator: topDialog(p), pad: 0 }); await closeDialogs(p);
+});
+const addCapability = async (p, name) => {
+  await D(p).getByRole("button", { name: "Add capability" }).click(); await sleep(700);
+  await pickRow(p, name);
+  if ((await p.locator("[role=dialog]").count()) > 1) { await topButton(p, "Close").click(); await sleep(400); }
+};
+def("local", "alice", "new-instance-capabilities", async (p) => {
+  await openNew(p); await step(p, "Capabilities"); await addCapability(p, "Browser"); await inDialog(p, "new-instance-capabilities"); await closeDialogs(p);
+});
+def("local", "alice", "create-browser-choice", async (p) => {
+  await openNew(p); await step(p, "Capabilities"); await addCapability(p, "Browser");
+  await D(p).getByRole("button", { name: "Add capability" }).click(); await sleep(700);
+  await topDialog(p).getByText("Browser (headless)", { exact: true }).first().scrollIntoViewIfNeeded();
+  await shoot(p, img("create-browser-choice")); await closeDialogs(p);
+});
+def("local", "alice", "toolbox-off", async (p) => {
+  await openNew(p); await step(p, "Capabilities"); await addCapability(p, "Browser");
+  await pickRow(p, "Toolbox", "Remove");
+  await inDialog(p, "toolbox-off"); await closeDialogs(p);
+});
+const addSkills = async (p) => {
+  await step(p, "Skills");
+  await D(p).getByRole("button", { name: "Add skill" }).click(); await sleep(700);
+  for (const n of ["code-review", "release-notes"]) { await topDialog(p).getByText(n, { exact: true }).first().click(); await sleep(400); }
+  if ((await p.locator("[role=dialog]").count()) > 1) { await topButton(p, "Close").click(); await sleep(400); }
+};
+def("local", "alice", "new-instance-skills", async (p) => {
+  await openNew(p); await addSkills(p); await inDialog(p, "new-instance-skills"); await closeDialogs(p);
+});
+def("local", "alice", "new-instance-skill-view", async (p) => {
+  await openNew(p); await addSkills(p); await D(p).getByRole("button", { name: "View", exact: true }).first().click(); await sleep(800);
+  await shoot(p, img("new-instance-skill-view"), { locator: topDialog(p), pad: 0 }); await closeDialogs(p);
+});
+const credentialsStep = async (p) => {
+  await step(p, "Credentials");
+  for (const s of await D(p).locator("select").all()) {
+    const labels = await s.locator("option").allTextContents();
+    if (labels.includes("github-deploy-key")) await s.selectOption({ label: "github-deploy-key" });
+  }
+  await D(p).getByRole("button", { name: "Add env secret" }).click(); await sleep(700);
+  for (const n of ["llm-gateway-key", "github-cli"]) await topDialog(p).locator("label, div").filter({ hasText: new RegExp(`^${n}`) }).locator("input[type=checkbox], button[role=checkbox]").first().click();
+  await sleep(300); await topButton(p, "Close").click(); await sleep(500);
+};
+def("local", "alice", "new-instance-credentials", async (p) => {
+  await openNew(p); await credentialsStep(p); await inDialog(p, "new-instance-credentials"); await closeDialogs(p);
+});
+def("local", "alice", "new-instance-files", async (p) => {
+  await openNew(p); await credentialsStep(p);
+  await D(p).getByRole("button", { name: "Add staging-kubeconfig" }).click(); await sleep(600);
+  await D(p).getByText(/^files/i).first().scrollIntoViewIfNeeded(); await sleep(300);
+  await inDialog(p, "new-instance-files"); await closeDialogs(p);
+});
+def("local", "alice", "new-instance-env-vars", async (p) => {
+  await openNew(p); await step(p, "Credentials");
+  for (const [k, v] of [["LOG_LEVEL", "debug"], ["APP_ENV", "staging"]]) {
+    await D(p).getByRole("button", { name: "Add variable" }).click(); await sleep(300);
+    await D(p).getByPlaceholder("NAME").last().fill(k); await D(p).getByPlaceholder("Value").last().fill(v);
+  }
+  await D(p).getByText(/^environment variables/i).first().scrollIntoViewIfNeeded(); await sleep(300);
+  await inDialog(p, "new-instance-env-vars"); await closeDialogs(p);
+});
+def("local", "alice", "new-instance-review", async (p) => {
+  await openNew(p); await gateway(p).selectOption("team-gateway"); await sleep(300);
+  await step(p, "Repositories"); await D(p).getByRole("button", { name: "Add repository" }).click(); await sleep(700);
+  await topDialog(p).getByText("web-app", { exact: true }).first().click(); await sleep(400);
+  while ((await p.locator("[role=dialog]").count()) > 1) { await topButton(p, "Close").click(); await sleep(400); }
+  await credentialsStep(p); await step(p, "Review"); await inDialog(p, "new-instance-review"); await closeDialogs(p);
+});
+
+// ---------------------------------------------------------------- agent page
+const typeInTerminal = async (p, text) => {
+  const box = await p.locator("iframe").first().boundingBox();
+  await p.mouse.click(box.x + box.width / 2, box.y + box.height - 60); await sleep(600);
+  await p.keyboard.type(text, { delay: 15 }); await sleep(300); await p.keyboard.press("Enter");
+};
+def("local", "alice", "terminal", async (p) => {
+  await openAgent(p, "web-app"); await sleep(3000);
+  await typeInTerminal(p, "Which folders hold the Go code, and what is each one for? Answer in three short bullets.");
+  await sleep(Number(process.env.ANSWER_WAIT_MS || 150000));
+  await shoot(p, img("terminal"));
+});
+def("local", "alice", "agent-page-files", async (p) => {
+  await openAgent(p, "web-app", "Files"); await shoot(p, img("agent-page-files"));
+});
+// Also checks the copy/paste steps in docs/use/agent-page.md (Browser):
+// paste into the remote browser through noVNC's clipboard panel, then copy
+// back out. Logs what the remote side ended up with.
+def("local", "alice", "agent-page-browser", async (p) => {
+  await openAgent(p, "web-app", "Browser"); await sleep(6000);
+  // The Browser tab's frame redirects to noVNC's vnc.html; find it by URL.
+  const vnc = p.frames().find((f) => f.url().includes("vnc.html"));
+  if (!vnc) throw new Error("noVNC frame not found");
+  // DOM clicks inside the frame: a coordinate click on the slide-out handle can land on the parent page.
+  await vnc.evaluate(() => document.getElementById("noVNC_control_bar_handle").click()); await sleep(800);
+  await vnc.evaluate(() => document.getElementById("noVNC_clipboard_button").click()); await sleep(600);
+  const box = vnc.locator("#noVNC_clipboard_text");
+  await box.fill("https://docs.example.com/getting-started"); await box.blur(); await sleep(800);
+  // Click the remote address bar (top of the remote screen) and paste.
+  const canvas = await vnc.locator("canvas").first().boundingBox();
+  const bar = { x: canvas.x + canvas.width * 0.6, y: canvas.y + 62 };
+  await p.mouse.click(bar.x, bar.y); await sleep(400);
+  await p.keyboard.press("Control+A"); await p.keyboard.press("Control+V"); await sleep(1000);
+  await p.keyboard.press("Escape"); await sleep(300);
+  await shoot(p, img("agent-page-browser"));
+  // Copy out. Ctrl+C in the remote browser doesn't reach the box (only the
+  // remote mouse selection is synced), so select with the mouse instead.
+  await box.fill(""); await box.blur();
+  await p.mouse.dblclick(bar.x, bar.y); await sleep(1500);
+  console.log("noVNC clipboard after remote mouse selection:", JSON.stringify(await box.inputValue()));
+});
+
+// ---------------------------------------------------------------- tasks
+def("local", "alice", "task-output", async (p) => { await openAgent(p, "nightly-tests"); await sleep(2000); await shoot(p, img("task-output")); });
+def("local", "alice", "rerun-dialog", async (p) => {
+  await openAgent(p, "nightly-tests"); await p.getByRole("button", { name: "Re-run" }).click(); await sleep(800);
+  await shoot(p, img("rerun-dialog"), { locator: topDialog(p), pad: 0 }); await closeDialogs(p);
+});
+def("local", "alice", "tasks-01-run-dialog", async (p) => {
+  await openAgent(p, "web-app", "Tasks"); await p.getByRole("button", { name: "Run task" }).first().click(); await sleep(800);
+  await topDialog(p).locator("textarea").fill("Run the Go unit tests under internal/instances and summarize any failures in a short list.");
+  await sleep(400); await shoot(p, img("tasks-01-run-dialog"), { locator: topDialog(p), pad: 0 }); await closeDialogs(p);
+});
+
+// ---------------------------------------------------------------- runner
+const [phase, ...only] = process.argv.slice(2);
+if (!shots[phase]) { console.error(`usage: capture.mjs ${Object.keys(shots).join("|")} [shot ...]`); process.exit(2); }
+const browser = await startBrowser();
+const pages = {};
+const pageFor = async (user) => {
+  if (!(user in pages)) pages[user] = await newUserPage(browser, BASE, user === "anon" ? null : user, user === "admin" ? ADMIN_PW : PW);
+  return pages[user];
+};
+let failed = 0;
+for (const [name, { user, fn }] of Object.entries(shots[phase])) {
+  if (only.length && !only.includes(name)) continue;
+  const p = await pageFor(user);
+  try { await fn(p); } catch (e) { failed++; console.error(`FAILED ${name}: ${e.message.split("\n")[0]}`); }
+  if (p.errors.length) { console.error(`console errors during ${name}:\n  ${p.errors.join("\n  ")}`); p.errors.length = 0; }
+}
+for (const p of Object.values(pages)) await p.context().close();
+if (!process.env.BROWSER_CDP_URL) await browser.close();
+process.exit(failed ? 1 : 0);
