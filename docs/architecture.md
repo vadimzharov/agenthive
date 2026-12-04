@@ -190,7 +190,7 @@ effective settings are preserved before writing each record.
 The startup path runs the migration before starting the controller and aborts
 if any record cannot be migrated. The elected controller leader then performs
 a full sweep and writes the `agenthive-capability-migration` Kubernetes
-ConfigMap with `capabilities-map: v1` and the build version. The old flat
+Kubernetes ConfigMap with `capabilities-map: v1` and the build version. The old flat
 properties remain in the CRD schema temporarily for stored-record compatibility,
 but are not part of REST requests.
 
