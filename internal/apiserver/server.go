@@ -793,6 +793,10 @@ func (s *Server) handleGetInstanceAccessKeyMetadata(w http.ResponseWriter, r *ht
 	if spec == nil {
 		return
 	}
+	if s.instanceKeyResolver == nil || s.apiKeyStore == nil {
+		writeError(w, http.StatusInternalServerError, errors.New("instance access key metadata is unavailable"))
+		return
+	}
 	resolved, err := s.instanceKeyResolver.ResolveInstanceKey(r.Context(), spec.ID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
