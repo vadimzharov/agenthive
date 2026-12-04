@@ -194,7 +194,7 @@ export function AgentTerminalPage({ instance, onUploadFiles, pendingInsert = "",
             <button type="button" role="tab" aria-selected={activeSession === session} className="px-3 py-1 text-sm" onClick={() => setActiveSession(session)}>{session}</button>
             {session !== "agent" && <button type="button" aria-label={`Close ${session} tab`} className="px-2 text-muted-foreground hover:text-foreground" onClick={() => void closeSession(session)}>×</button>}
           </div>)}
-          <button type="button" className="rounded border border-border px-3 py-1 text-sm disabled:cursor-not-allowed disabled:opacity-50" disabled={sessions.length >= 4} title={sessions.length >= 4 ? "Up to four terminal tabs" : "New terminal tab"} onClick={() => void createSession()}>+</button>
+          <button type="button" className="rounded border border-border px-3 py-1 text-sm disabled:cursor-not-allowed disabled:opacity-50" disabled={sessions.length >= 4} title={sessions.length >= 4 ? "Up to 4 sessions per instance" : "New terminal tab"} onClick={() => void createSession()}>+</button>
         </div>
         <p className="mt-1 text-xs text-muted-foreground">Tabs share the same workspace and container memory.</p>
         {sessionError && <p role="alert" className="mt-1 text-sm text-destructive">{sessionError}</p>}
