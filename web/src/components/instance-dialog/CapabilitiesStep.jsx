@@ -65,13 +65,13 @@ export function CapabilitiesStep({
   );
 
   const notAdded = useMemo(() =>
-    catalog.filter((c) => isOfferable(c, agentType, mode) && !addedIds.has(c.id)),
-    [catalog, agentType, mode, addedIds]
+    catalog.filter((c) => isOfferable(c, agentType, mode) && !addedIds.has(c.id) && !(isChild && c.id === "agenthive-access")),
+    [catalog, agentType, mode, addedIds, isChild]
   );
 
   const unavailable = useMemo(() =>
-    catalog.filter((c) => !c.available && !Object.hasOwn(selected, c.id) && (c.id !== "toolbox" || c.id === "agenthive-access")),
-    [catalog, selected]
+    catalog.filter((c) => !c.available && !Object.hasOwn(selected, c.id) && (c.id !== "toolbox" || c.id === "agenthive-access") && !(isChild && c.id === "agenthive-access")),
+    [catalog, selected, isChild]
   );
 
   const categories = useMemo(() => {
@@ -122,6 +122,7 @@ export function CapabilitiesStep({
   }, [notAdded, unavailable, toolboxEnabled, isAdmin]);
 
   function handleAdd(item) {
+    if (isChild && item.id === "agenthive-access") return;
     if (!item.available) return;
     const cap = catalog.find((c) => c.id === item.id);
     if (!cap) return;
