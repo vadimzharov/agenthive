@@ -55,7 +55,13 @@ guessing, and say which pages you considered.
   Where the kind adds nothing, use plain words ("the task's pod"). Before
   asking for review, grep your pages:
   `grep -nwE 'StatefulSet|Job|Deployment|DaemonSet|Secret|ConfigMap' <files>`
-  and check every hit is prefixed or is a UI label.
+  and check every hit **in lines you added or changed** is prefixed or is
+  a UI label. Kind names in backticks on `reference/` pages (allowlists,
+  RBAC rules) are fine as they are.
+- **Change only what your issue needs.** Don't reword untouched paragraphs
+  to satisfy a style rule: several PRs edit the same pages at once, and
+  unrelated rewording turns into merge conflicts. Note older text that
+  breaks a rule in the PR instead.
 - **No internal words.** Don't write "surface" (or "plumbing", "wire
   through", "reconcile" on user pages); say "part of the agent", "web
   interface", or name the thing.
