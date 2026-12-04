@@ -69,7 +69,7 @@ PVC names depend on the workload mode and options:
 
 - Since v0.7.0, persistent agents use standalone `<release>-config`, `<release>-data` and `<release>-workspace` PVCs. These are owned by the instance Helm release and have `helm.sh/resource-policy: keep`, so Helm uninstall does not remove them directly; instance deletion removes the namespace and its claims.
 - Agents migrated from earlier releases keep the claim names they already used (for example, `<role>-<statefulset-name>-0`). AgentHive records the adopted names in the AgentInstance `volumeClaimNames` map, and the next render uses those names. A v0.7.0 Update migrates the claims while leaving the running pod in place; see [Agent lifecycle](../concepts/agent-lifecycle.md#4-upgrading-agenthive).
-- Restoring a saved config and `cloneRepo.enabled` can also use standalone claims before v0.7.0; task agents use standalone `<release>-workspace` because Jobs have no claim templates.
+- Restoring a saved config and `cloneRepo.enabled` can also use standalone claims before v0.7.0; task agents use standalone `<release>-workspace` because Kubernetes Jobs have no claim templates.
 - Enabled BuildKit has `<release>-buildkitd-cache` in the build namespace. The registry chart uses `registry-data` in its own namespace when that capability is enabled. Capability-provided PVC names and namespaces come from their definitions; code-server storage is one such optional capability PVC.
 
 **Growing and retaining volumes:** persistent config, data and workspace
