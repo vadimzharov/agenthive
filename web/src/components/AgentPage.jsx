@@ -69,9 +69,10 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
   useEffect(() => {
     if (!accessId || !accessEnabled || instance?.spec?.parentId) { setAccessKey(null); setChildren([]); return; }
     let live = true;
-    Promise.all([api.getInstanceAccessKeyMetadata(accessId), api.listInstances({ parent: accessId })])
-      .then(([key, childList]) => { if (live) { setAccessKey(key); setChildren(childList || []); setAccessKeyError(""); } })
+    api.getInstanceAccessKeyMetadata(accessId)
+      .then((key) => { if (live) { setAccessKey(key); setAccessKeyError(""); } })
       .catch((err) => { if (live) setAccessKeyError(err.message); });
+    api.listInstances({ parent: accessId }).then((list) => { if (live) setChildren(list || []); }).catch(() => {});
     return () => { live = false; };
   }, [accessId, accessEnabled, instance?.spec?.parentId]);
   // Fetch repositories for the dialog.
