@@ -7,7 +7,7 @@ test("known credential", () => {
   const names = ["MySecret"];
   const creds = [{ id: "abc", envKeys: ["FOO", "BAR"], shared: false }];
   assert.deepStrictEqual(envRows(ids, names, creds), [
-    { id: "abc", name: "MySecret", missing: false, envKeys: ["FOO", "BAR"], shared: false, owner: null },
+    { id: "abc", name: "MySecret", state: "available", missing: false, envKeys: ["FOO", "BAR"], shared: false, owner: null },
   ]);
 });
 
@@ -16,8 +16,8 @@ test("missing credential with known name", () => {
   const names = ["MySecret", "Gone"];
   const creds = [{ id: "abc", envKeys: ["FOO"], shared: false }];
   assert.deepStrictEqual(envRows(ids, names, creds), [
-    { id: "abc", name: "MySecret", missing: false, envKeys: ["FOO"], shared: false, owner: null },
-    { id: "def", name: "Gone", missing: true, envKeys: [], shared: false, owner: null },
+    { id: "abc", name: "MySecret", state: "available", missing: false, envKeys: ["FOO"], shared: false, owner: null },
+    { id: "def", name: "Gone", state: "deleted", missing: true, envKeys: [], shared: false, owner: null },
   ]);
 });
 
@@ -26,7 +26,7 @@ test("missing credential with only an ID", () => {
   const names = [""];
   const creds = [];
   assert.deepStrictEqual(envRows(ids, names, creds), [
-    { id: "xyz", name: "xyz", missing: true, envKeys: [], shared: false, owner: null },
+    { id: "xyz", name: "xyz", state: "deleted", missing: true, envKeys: [], shared: false, owner: null },
   ]);
 });
 
@@ -50,6 +50,13 @@ test("shared credential shows owner", () => {
   const names = ["SharedCred"];
   const creds = [{ id: "s1", envKeys: ["K"], shared: true, owner: "admin" }];
   assert.deepStrictEqual(envRows(ids, names, creds), [
-    { id: "s1", name: "SharedCred", missing: false, envKeys: ["K"], shared: true, owner: "admin" },
+    { id: "s1", name: "SharedCred", state: "available", missing: false, envKeys: ["K"], shared: true, owner: "admin" },
   ]);
+});
+
+test("unshared credential keeps its stored name and hides env keys", () => {
+  const rows = envRows(["secret-id"], ["Stored name"], [], [
+    { id: "secret-id", name: "Stored name", kind: "env", state: "notShared" },
+  ]);
+  assert.deepStrictEqual(rows, [{ id: "secret-id", name: "Stored name", state: "notShared", missing: false, envKeys: [], shared: false, owner: null }]);
 });

@@ -20,6 +20,7 @@ import { ToolboxImagePicker, ToolboxImageView } from "./instance-dialog/ToolboxI
 import { EnvSecretPicker, SkillPicker } from "./instance-dialog/EnvSkillPicker";
 import { FileCredentialAttachments } from "./instance-dialog/FileCredentialAttachments";
 import { envRows } from "./instance-dialog/envRows.js";
+import { classifyCredentialRefs, credentialRefState } from "./instance-dialog/credentialRefs.js";
 import { SkillView } from "./instance-dialog/SkillView";
 import { HintButton } from "./instance-dialog/HintButton";
 import { GatewayCredentialHint } from "./instance-dialog/GatewayCredentialHint.js";
@@ -362,16 +363,33 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const fileCreds = useMemo(() => creds.filter((c) => c.kind === "file"), [creds]);
   const missingFrom = (names, list) => names.filter((name) => !list.some((item) => item.name === name));
   // Attached names with no matching library item of the right kind.
-  const missingSsh = credsLoaded && form.sshCredentialId !== NONE && !sshCreds.some((c) => c.id === form.sshCredentialId);
-  const missingEnv = credsLoaded ? form.envCredentialIds.filter((id) => !envCreds.some((c) => c.id === id)) : [];
+  const credentialRefs = instance?.credentialRefs || [];
+  const sshState = form.sshCredentialId !== NONE ? credentialRefState(credentialRefs, "ssh", form.sshCredentialId, sshCreds.some((c) => c.id === form.sshCredentialId)) : "available";
+  const missingSsh = credsLoaded && form.sshCredentialId !== NONE && sshState === "deleted";
+  const unsharedSsh = credsLoaded && form.sshCredentialId !== NONE && sshState === "notShared";
+  const envStates = credsLoaded ? classifyCredentialRefs(credentialRefs, "env", form.envCredentialIds, envCreds.map((c) => c.id)) : [];
+  const missingEnv = envStates.filter((item) => item.state === "deleted").map((item) => item.id);
+  const unsharedEnv = envStates.filter((item) => item.state === "notShared").map((item) => item.id);
   const registryCredentialIds = capabilities.buildkit?.registryCredentialIds || [];
-  const missingRegistry = credsLoaded ? registryCredentialIds.filter((id) => !registryCreds.some((c) => c.id === id)) : [];
+  const registryStates = credsLoaded ? classifyCredentialRefs(credentialRefs, "registry", registryCredentialIds, registryCreds.map((c) => c.id)) : [];
+  const missingRegistry = registryStates.filter((item) => item.state === "deleted").map((item) => item.id);
+  const unsharedRegistry = registryStates.filter((item) => item.state === "notShared").map((item) => item.id);
+  const fileStates = credsLoaded ? classifyCredentialRefs(credentialRefs, "file", form.fileCredentialIds, fileCreds.map((c) => c.id)) : [];
+  const missingFile = fileStates.filter((item) => item.state === "deleted").map((item) => item.id);
+  const unsharedFile = fileStates.filter((item) => item.state === "notShared").map((item) => item.id);
   const missingSkills = skillsLoaded ? missingFrom(form.customSkills, customSkills) : [];
   const missingRefs = [
     missingSsh && `SSH key "${form.sshCredentialName}" (Secrets)`,
     ...missingEnv.map((id) => `env credential "${form.envCredentialNames[form.envCredentialIds.indexOf(id)] || id}" (Secrets)`),
-    ...missingRegistry.map((id) => `registry credential "${id}" (Docker build)`),
+    ...missingRegistry.map((id) => `registry credential "${credentialRefs.find((ref) => ref.kind === "registry" && ref.id === id)?.name || id}" (Docker build)`),
+    ...missingFile.map((id) => `file credential "${credentialRefs.find((ref) => ref.kind === "file" && ref.id === id)?.name || id}" (Files)`),
     ...missingSkills.map((n) => `custom skill "${n}" (Custom skills)`),
+  ].filter(Boolean);
+  const unsharedRefs = [
+    unsharedSsh && `SSH key "${form.sshCredentialName}"`,
+    ...unsharedEnv.map((id) => `env credential "${credentialRefs.find((ref) => ref.kind === "env" && ref.id === id)?.name || form.envCredentialNames[form.envCredentialIds.indexOf(id)] || id}"`),
+    ...unsharedRegistry.map((id) => `registry credential "${credentialRefs.find((ref) => ref.kind === "registry" && ref.id === id)?.name || id}"`),
+    ...unsharedFile.map((id) => `file credential "${credentialRefs.find((ref) => ref.kind === "file" && ref.id === id)?.name || id}"`),
   ].filter(Boolean);
   useEffect(() => {
     if (!open) return;
@@ -936,7 +954,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const stepHasError = (index) => {
     const step = STEPS[index];
     if (step.id === "agent") return !!opencodeJsonError || resourceErrors.length > 0 || (form.mode === "task" && !form.taskInstructions.trim());
-     if (step.id === "creds") return missingRefs.some((ref) => ref.includes("Secrets")) || !!validateCustomEnvRows(form.customEnv);
+     if (step.id === "creds") return missingRefs.some((ref) => ref.includes("Secrets")) || missingFile.length > 0 || !!validateCustomEnvRows(form.customEnv);
      if (step.id === "skills") return missingSkills.length > 0;
      if (step.id === "repos") return !toolboxOff && form.repos.some((repo) => !repo.url.trim());
      if (step.id === "caps") return (missingRegistry.length > 0) || (toolboxOff && Object.keys(capabilities).some((id) => {
@@ -1163,9 +1181,10 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     {toolboxOff && <Callout tone="warn">{MINIMAL_RUNTIME_WARNING}</Callout>}
                     {missingRefs.length > 0 && (
                       <Callout tone="err">
-                        This agent refers to {missingRefs.length === 1 ? "an item that isn't" : "items that aren't"} in your lists: {missingRefs.join(", ")}. A deleted item makes saving fail until you detach it in the step named (or recreate it); a credential that's only no longer shared with you stays attached. The running agent isn't affected.
+                        Saving is blocked by deleted items: {missingRefs.join(", ")}. Detach or recreate them to save. The running agent isn't affected.
                       </Callout>
                     )}
+                    {unsharedRefs.length > 0 && <Callout tone="info">No longer shared with you: {unsharedRefs.join(", ")}. These credentials stay attached; remove them to detach.</Callout>}
                     {instance?.updateAvailable && (
                       <Callout tone="info">
                         <b className="font-semibold">Update available: {describeUpdate(instance.updateAvailable) || instance.updateAvailable.reasons.join(", ")}.</b>{" "}
@@ -1777,8 +1796,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       </SelectTrigger>
                       <SelectContent>
                         <SelectItem value={NONE}>— none —</SelectItem>
-                        {missingSsh && (
-                          <SelectItem value={form.sshCredentialId}>{form.sshCredentialName} (not in your credentials)</SelectItem>
+                        {(missingSsh || unsharedSsh) && (
+                          <SelectItem value={form.sshCredentialId}>{form.sshCredentialName} ({unsharedSsh ? "no longer shared" : "deleted"})</SelectItem>
                         )}
                         {sshCreds.map((c) => (
                           <SelectItem key={c.id} value={c.id}>
@@ -1792,9 +1811,10 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     )}
                     {missingSsh && (
                       <p className="text-xs text-destructive mt-1">
-                        SSH key "{form.sshCredentialName}" isn't in your credentials -- deleted, or no longer shared with you. Pick another key or none to save.
+                        SSH key "{form.sshCredentialName}" was deleted. Remove it or pick another key to save.
                       </p>
                     )}
+                    {unsharedSsh && <p className="mt-1 text-xs text-muted-foreground">No longer shared with you. It stays attached; remove it to detach.</p>}
 
                     <div className="mb-2.5 mt-6 flex items-center gap-2.5">
                       <b className="text-xs font-semibold uppercase tracking-[0.06em] text-muted-foreground">Environment secrets · {form.envCredentialIds.length}</b>
@@ -1809,7 +1829,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       </p>
                     ) : (
                       <div className="space-y-2">
-                        {envRows(form.envCredentialIds, form.envCredentialNames, envCreds).map((row) => (
+                        {envRows(form.envCredentialIds, form.envCredentialNames, envCreds, credentialRefs).map((row) => (
                           <div key={row.id} className={cn("flex items-center gap-2.5 rounded-[10px] border bg-background px-2.5 py-2", row.missing ? "border-red-500/60" : "border-border")}>
                             <span
                               className="flex h-[39px] w-[34px] shrink-0 items-center justify-center bg-muted text-[9px] font-extrabold text-muted-foreground"
@@ -1823,7 +1843,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                                 {row.shared && <Pill>shared · {row.owner}</Pill>}
                               </div>
                               {row.missing
-                                ? <p className="mt-0.5 flex items-center gap-1 text-[11.5px] text-red-400"><TriangleAlert className="h-3 w-3" /> Not in your credentials: deleted, or no longer shared with you. Remove it to save.</p>
+                                ? <p className="mt-0.5 flex items-center gap-1 text-[11.5px] text-red-400"><TriangleAlert className="h-3 w-3" /> Deleted. Remove it to save.</p>
+                                : row.state === "notShared"
+                                  ? <p className="mt-0.5 text-[11.5px] text-muted-foreground">No longer shared with you. It stays attached; remove it to detach.</p>
                                 : <div className="mt-0.5 flex flex-wrap gap-1">{row.envKeys.map((k) => <code key={k} className="rounded bg-muted px-1.5 py-px text-[11px] text-muted-foreground">{k}</code>)}</div>
                               }
                             </div>
@@ -1837,7 +1859,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         ))}
                       </div>
                     )}
-                    <FileCredentialAttachments credentials={fileCreds} selectedIds={form.fileCredentialIds} onChange={(rows) => setForm((f) => ({ ...f, fileCredentialIds: rows.map((r) => r.id), fileCredentialNames: rows.map((r) => r.name) }))} />
+                    <FileCredentialAttachments credentials={fileCreds} selectedIds={form.fileCredentialIds} credentialRefs={credentialRefs} onChange={(rows) => setForm((f) => ({ ...f, fileCredentialIds: rows.map((r) => r.id), fileCredentialNames: rows.map((r) => r.name) }))} />
                     {form.fileCredentialIds.some((id) => fileCreds.find((c) => c.id === id)?.envVar === "KUBECONFIG") && Object.hasOwn(capabilities, "k8s-sandbox") && <Callout tone="warn">KUBECONFIG changes kubectl's default away from the k8s-sandbox service account.</Callout>}
                     <CustomEnvStep rows={form.customEnv || []} onChange={(customEnv) => setForm((f) => ({ ...f, customEnv }))} />
                     {editingName && JSON.stringify(form.customEnv || []) !== JSON.stringify((instance.spec.env || []).map(({ name, value }) => ({ name, value }))) && (
