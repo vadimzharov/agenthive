@@ -228,6 +228,8 @@ for the full volume inventory.
 
 ### Resources {#resources}
 
+![The Resources part of Advanced, with a memory request above the limit](../images/new-instance-resources.png)
+
 Under **Advanced → Resources**, set a CPU request, memory request and memory
 limit for the agent's main container. A request tells Kubernetes what amount
 to plan for when choosing a node for the agent. The memory limit caps how much
@@ -489,7 +491,7 @@ namespace isolation, known gaps, and the RBAC impact.
 
 ## Step 4: Skills {#step-4-skills}
 
-![Added · 2 built-in skills](../images/new-instance-skills.png)
+![Skills step with two skills from the library added](../images/new-instance-skills.png)
 
 Skills are instructions the agent reads at startup. There are two kinds:
 
@@ -502,7 +504,7 @@ Skills are instructions the agent reads at startup. There are two kinds:
   [Harness → Skills](../admin/harness-page.md#skills). **Add skill** opens
   the library picker.
 
-![Built-in skill viewer](../images/new-instance-skill-view.png)
+![The skill viewer, showing a skill exactly as the agent gets it](../images/new-instance-skill-view.png)
 
 Skill instructions can influence what the agent does with the permissions
 it has: review custom skills before attaching them.
@@ -525,6 +527,8 @@ environment secret is available to every process in the agent's container.
 
 ### Environment variables
 
+![Two environment variables in the Credentials step](../images/new-instance-env-vars.png)
+
 Use custom environment variables for non-secret settings such as `LOG_LEVEL`.
 They are visible to anyone who can see the agent, so put secrets in an
 environment credential instead. Add up to 10 variables; their order is kept.
@@ -534,6 +538,8 @@ variables on a persistent agent shows **Restart pending**; restart the agent
 to apply them.
 
 ### Files
+
+![A file credential attached in the Credentials step](../images/new-instance-files.png)
 
 Attach a file credential when a tool needs a file such as a kubeconfig. The
 file is available read-only at `/etc/agenthive/files/<file name>` in the

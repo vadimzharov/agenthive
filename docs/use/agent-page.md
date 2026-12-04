@@ -79,6 +79,8 @@ Use the **Files** tab to put files anywhere other than the uploads folder.
 
 ## Files
 
+![The Files tab with its four destinations](../images/agent-page-files.png)
+
 The **Files** tab is available on persistent agents. Choose where each file
 goes:
 
@@ -97,6 +99,8 @@ or Bash prompt. If a file with the same name is already there, choose
 
 ## Browser
 
+![The Browser tab with noVNC's Clipboard panel open, after pasting a URL into the remote address bar](../images/agent-page-browser.png)
+
 With the **Browser** capability on, the **Browser** tab shows the desktop
 of the agent's Chromium browser over VNC (a remote desktop, in your own
 browser through noVNC). It's the same browser the agent controls from
@@ -110,9 +114,10 @@ clipboard are separate, so text goes through noVNC's clipboard panel:
    Browser tab, and choose **Clipboard**.
 2. **To paste into the browser:** paste your text into the clipboard box,
    then click into the remote browser and press Ctrl+V.
-3. **To copy out of the browser:** copy text in the remote browser with
-   Ctrl+C; it appears in the clipboard box, where you can select and copy
-   it.
+3. **To copy out of the browser:** select the text in the remote browser
+   with the mouse (drag across it, or double-click a word). The selection
+   appears in the clipboard box, where you can select and copy it.
+   Pressing Ctrl+C in the remote browser doesn't update the box.
 
 The browser also has its own public URL if you gave it one, with its own
 **Copy browser password** button (username `admin`). The **Browser

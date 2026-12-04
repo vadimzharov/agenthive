@@ -178,6 +178,8 @@ what will change. Common reasons:
 
 ### Skills outdated
 
+![The update dialog showing what changed in a skill](../images/skills-outdated-dialog.png)
+
 When a custom skill attached to an agent is edited on the Harness page, a
 purple **Skills outdated** badge appears for agents using that skill. Click
 the badge in the Agents table or on the agent's page to open the update
