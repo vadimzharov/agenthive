@@ -7,6 +7,7 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes/fake"
@@ -81,10 +82,15 @@ func TestMigratePersistentVolumesResumesAtEachBoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 	spec := crToSpec(cr)
+	spec.StorageDataSize = "1Gi"
 	sts := &appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Name: spec.workloadName(), Namespace: spec.Namespace}, Spec: appsv1.StatefulSetSpec{VolumeClaimTemplates: []corev1.PersistentVolumeClaim{{ObjectMeta: metav1.ObjectMeta{Name: "config"}}, {ObjectMeta: metav1.ObjectMeta{Name: "data"}}, {ObjectMeta: metav1.ObjectMeta{Name: "workspace"}}}}}
 	for _, role := range []string{"config", "data", "workspace"} {
 		name := role + "-" + sts.Name + "-0"
-		_, err := k8s.CoreV1().PersistentVolumeClaims(spec.Namespace).Create(ctx, &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: spec.Namespace, Annotations: map[string]string{"helm.sh/hook": "pre-install", "helm.sh/hook-delete-policy": "before-hook-creation"}}}, metav1.CreateOptions{})
+		pvc := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: spec.Namespace, Annotations: map[string]string{"helm.sh/hook": "pre-install", "helm.sh/hook-delete-policy": "before-hook-creation"}}}
+		if role == "data" {
+			pvc.Spec.Resources.Requests = corev1.ResourceList{corev1.ResourceStorage: resource.MustParse("5Gi")}
+		}
+		_, err := k8s.CoreV1().PersistentVolumeClaims(spec.Namespace).Create(ctx, pvc, metav1.CreateOptions{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -111,6 +117,9 @@ func TestMigratePersistentVolumesResumesAtEachBoundary(t *testing.T) {
 	}
 	if err := p.migratePersistentVolumes(ctx, cr, &spec); err != nil {
 		t.Fatalf("resume after adoption: %v", err)
+	}
+	if spec.StorageDataSize != "5Gi" {
+		t.Fatalf("migration stored data size = %q, want live PVC request 5Gi", spec.StorageDataSize)
 	}
 	for _, name := range spec.VolumeClaimNames {
 		pvc, err := k8s.CoreV1().PersistentVolumeClaims(spec.Namespace).Get(ctx, name, metav1.GetOptions{})
