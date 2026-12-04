@@ -37,6 +37,7 @@ nav:
       - Security model: concepts/security-model.md
       - The harness: concepts/harness.md
       - Agent lifecycle: concepts/agent-lifecycle.md
+      - Design: concepts/design.md
   - Reference:
       - Security reference: reference/security.md
       - Storage: reference/storage.md
