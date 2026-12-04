@@ -812,6 +812,14 @@ func (m *Manager) CredentialMetadataList(ctx context.Context) ([]CredentialMetad
 	return out, nil
 }
 
+// CredentialMetadataVisible reports whether a caller can access credential metadata.
+// Keep this rule shared with AccessibleCredentialIDs so API annotations and
+// credential selection cannot disagree about visibility.
+func CredentialMetadataVisible(cred CredentialMetadata, owner string, isAdmin bool) bool {
+	owner = effectiveOwner(owner)
+	return cred.Owner == owner || cred.Shared || isAdmin && cred.Owner == "none:"
+}
+
 func (m *Manager) credentials(ctx context.Context) ([]Credential, error) {
 	list, err := m.k8s.CoreV1().ConfigMaps(m.namespace).List(ctx, metav1.ListOptions{LabelSelector: managedByLabel + "=" + managedByValue})
 	if err != nil {
@@ -898,11 +906,10 @@ func (m *Manager) AccessibleCredentialIDs(ctx context.Context, owner string) ([]
 	if err != nil {
 		return nil, err
 	}
-	owner = effectiveOwner(owner)
 	ids := make([]string, 0, len(creds))
 	isAdmin := actor.RoleFrom(ctx) == "admin"
 	for _, cred := range creds {
-		if cred.Owner == owner || cred.Shared || isAdmin && cred.Owner == "none:" {
+		if CredentialMetadataVisible(metadata(cred), owner, isAdmin) {
 			ids = append(ids, cred.ID)
 		}
 	}

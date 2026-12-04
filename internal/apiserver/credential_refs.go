@@ -2,76 +2,78 @@ package apiserver
 
 import (
 	"context"
+	"log"
 
+	"github.com/vadimzharov/agenthive/internal/credentials"
 	"github.com/vadimzharov/agenthive/internal/instances"
 )
 
-// addCredentialRefs annotates an instance with the credentials attached to
-// it and whether each credential is available to this caller.
-func (s *Server) addCredentialRefs(ctx context.Context, inst *instances.Instance) error {
-	if inst == nil || s.creds == nil {
-		return nil
+// addCredentialRefs annotates instances from one metadata snapshot. A failed
+// store read is logged once and leaves credentialRefs absent; instance reads
+// remain available and the UI falls back to its existing missing-item state.
+func (s *Server) addCredentialRefs(ctx context.Context, list []*instances.Instance) {
+	if s.creds == nil || len(list) == 0 {
+		return
 	}
-	owner := instances.EffectiveOwner(identityFromContext(ctx).Subject)
-	accessible, err := s.creds.AccessibleCredentialIDs(ctx, owner)
+	metadata, err := s.creds.CredentialMetadataList(ctx)
 	if err != nil {
-		return err
+		log.Printf("list credential metadata for instance responses: %v", err)
+		return
 	}
-	visible := make(map[string]bool, len(accessible))
-	for _, id := range accessible {
-		visible[id] = true
+	byID := make(map[string]credentials.CredentialMetadata, len(metadata))
+	for _, item := range metadata {
+		byID[item.ID] = item
 	}
-	spec := inst.Spec
+	identity := identityFromContext(ctx)
+	owner := instances.EffectiveOwner(identity.Subject)
+	isAdmin := roleFromContext(ctx) == "admin"
+	for _, inst := range list {
+		if inst == nil {
+			continue
+		}
+		inst.CredentialRefs = credentialRefsForSpec(inst.Spec, byID, owner, isAdmin)
+	}
+}
+
+func credentialRefsForSpec(spec instances.StoredSpec, byID map[string]credentials.CredentialMetadata, owner string, isAdmin bool) []instances.CredentialReference {
 	refs := make([]instances.CredentialReference, 0)
-	add := func(id, name, kind string) error {
+	add := func(id, name, kind string) {
 		if id == "" {
-			return nil
+			return
 		}
-		state := "available"
-		meta, found, err := s.creds.CredentialByID(ctx, id)
-		if err != nil {
-			return err
+		meta, found := byID[id]
+		state := "deleted"
+		if found {
+			state = "available"
+			if !credentials.CredentialMetadataVisible(meta, owner, isAdmin) {
+				state = "notShared"
+			}
 		}
-		if !found {
-			state = "deleted"
-		} else if !visible[id] {
-			state = "notShared"
-		}
-		// For an inaccessible credential, only return the name already
-		// recorded on the instance. Registry IDs historically lacked a
-		// display name, so resolve that one from the credential store.
-		if name == "" && kind == "registry" && found {
+		// Registry IDs historically lacked a display name; use metadata only
+		// when that credential is visible to this caller.
+		if name == "" && kind == "registry" && found && state == "available" {
 			name = meta.Name
 		}
 		if name == "" {
 			name = id
 		}
 		refs = append(refs, instances.CredentialReference{ID: id, Name: name, Kind: kind, State: state})
-		return nil
 	}
 	if spec.SSHCredentialID != "" {
-		if err := add(spec.SSHCredentialID, spec.SSHCredentialName, "ssh"); err != nil {
-			return err
-		}
+		add(spec.SSHCredentialID, spec.SSHCredentialName, "ssh")
 	} else if spec.SSHCredentialName != "" {
-		if err := add(spec.SSHCredentialName, spec.SSHCredentialName, "ssh"); err != nil {
-			return err
-		}
+		add(spec.SSHCredentialName, spec.SSHCredentialName, "ssh")
 	}
 	for i, id := range spec.EnvCredentialIDs {
 		name := ""
 		if i < len(spec.EnvCredentialNames) {
 			name = spec.EnvCredentialNames[i]
 		}
-		if err := add(id, name, "env"); err != nil {
-			return err
-		}
+		add(id, name, "env")
 	}
 	if len(spec.EnvCredentialIDs) == 0 {
 		for _, name := range spec.EnvCredentialNames {
-			if err := add(name, name, "env"); err != nil {
-				return err
-			}
+			add(name, name, "env")
 		}
 	}
 	for i, id := range spec.FileCredentialIDs {
@@ -79,15 +81,11 @@ func (s *Server) addCredentialRefs(ctx context.Context, inst *instances.Instance
 		if i < len(spec.FileCredentialNames) {
 			name = spec.FileCredentialNames[i]
 		}
-		if err := add(id, name, "file"); err != nil {
-			return err
-		}
+		add(id, name, "file")
 	}
 	if len(spec.FileCredentialIDs) == 0 {
 		for _, name := range spec.FileCredentialNames {
-			if err := add(name, name, "file"); err != nil {
-				return err
-			}
+			add(name, name, "file")
 		}
 	}
 	for i, id := range spec.DockerConfigCredentialIDs {
@@ -95,10 +93,7 @@ func (s *Server) addCredentialRefs(ctx context.Context, inst *instances.Instance
 		if i < len(spec.DockerConfigCredentialNames) {
 			name = spec.DockerConfigCredentialNames[i]
 		}
-		if err := add(id, name, "registry"); err != nil {
-			return err
-		}
+		add(id, name, "registry")
 	}
-	inst.CredentialRefs = refs
-	return nil
+	return refs
 }
