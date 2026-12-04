@@ -527,20 +527,68 @@ skills:
       description: Create and manage child agents through the AgentHive API.
       ---
 
-      Use `$AGENTHIVE_URL`, `$AGENTHIVE_API_KEY`, and
-      `$AGENTHIVE_INSTANCE_ID`. Send the key as
-      `Authorization: Bearer $AGENTHIVE_API_KEY`. You can manage only agents
-      you create. Delete children when finished; children are deleted with
-      you, and finished task children are cleaned up after 24 hours.
+      You have `$AGENTHIVE_URL`, `$AGENTHIVE_API_KEY`, and
+      `$AGENTHIVE_INSTANCE_ID`. Your key can manage only children you create,
+      up to your concurrent child limit. Children are deleted with you;
+      finished task children are cleaned up after 24 hours.
+
+      Every request sends the bearer key and trusts AgentHive's in-cluster CA:
 
       ```sh
-      curl --cacert "$AGENTHIVE_CA_FILE" \
-        -H "Authorization: Bearer $AGENTHIVE_API_KEY" \
-        "$AGENTHIVE_URL/api/instances?parent=$AGENTHIVE_INSTANCE_ID"
+      ahcurl() { curl --cacert "$AGENTHIVE_CA_FILE" -H "Authorization: Bearer $AGENTHIVE_API_KEY" "$@"; }
+      ahcurl "$AGENTHIVE_URL/api/credentials"
+      ahcurl "$AGENTHIVE_URL/api/repositories"
+      ahcurl "$AGENTHIVE_URL/api/custom-skills"
+      ahcurl "$AGENTHIVE_URL/api/settings/llm-endpoints"
+      ahcurl "$AGENTHIVE_URL/api/instances/$AGENTHIVE_INSTANCE_ID"
       ```
 
-      For exact request fields and errors, read
-      `$AGENTHIVE_URL/api/openapi.json` with this key.
+      Create a task child. The precheck catches invalid requests before
+      provisioning starts:
+
+      ```sh
+      ahcurl -H 'Content-Type: application/json' \\
+        -d '{"name":"worker-task","mode":"task","taskInstructions":"Implement the requested change","capabilities":{}}' \\
+        "$AGENTHIVE_URL/api/instances/check"
+      ahcurl -H 'Content-Type: application/json' \\
+        -d '{"name":"worker-task","mode":"task","taskInstructions":"Implement the requested change","capabilities":{}}' \\
+        "$AGENTHIVE_URL/api/instances"
+      ```
+
+      Save the returned `id`, poll its status, read output, and delete it:
+
+      ```sh
+      CHILD_ID=replace-with-returned-id
+      ahcurl "$AGENTHIVE_URL/api/instances/$CHILD_ID"
+      ahcurl "$AGENTHIVE_URL/api/instances/$CHILD_ID" | jq -r .taskOutput
+      ahcurl -X DELETE "$AGENTHIVE_URL/api/instances/$CHILD_ID?confirm=true"
+      ```
+
+      A persistent child can run and report a task:
+
+      ```sh
+      ahcurl -H 'Content-Type: application/json' \\
+        -d '{"instructions":"Review the implementation"}' \\
+        "$AGENTHIVE_URL/api/instances/CHILD_ID/tasks"
+      ahcurl "$AGENTHIVE_URL/api/instances/CHILD_ID/tasks/TASK_ID/output"
+      ```
+
+      List saved configs with `GET /api/saved-configs`; pass a permitted
+      config ID as `restoreConfigFromId` when creating a child.
+
+      Choose attachments by inspecting your own instance, then
+      `GET /api/capabilities`. A capabilities map turns off capabilities it
+      does not list. A persistent child can start from an owner's saved
+      config using `restoreConfigFromId`. Task instructions are prompts for
+      an agent, not shell commands. Never put secret values in prompts; attach
+      named credentials instead. A 409 means your child limit is full. If
+      `k8s-awareness` is attached, follow its skill for Kubernetes access and
+      the in-pod kubeconfig caveat.
+
+      Look things up in this order: this skill, the key-scoped
+      `$AGENTHIVE_URL/api/openapi.json`, then the built-in Markdown docs at
+      `$AGENTHIVE_URL/docs/llms.txt`. The docs describe more than your key
+      permits; a 403 means the route is unavailable to you.
   uploads:
     enabled: true
     content: |
