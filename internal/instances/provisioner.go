@@ -1911,6 +1911,9 @@ func (p *Provisioner) DeleteParentCascade(ctx context.Context, parent StoredSpec
 }
 
 func cascadeParentDelete(parent StoredSpec, listChildren func() ([]StoredSpec, error), revokeParentKey func() error, deleteChild func(StoredSpec) error, deleteParent func() (*Instance, error)) (*Instance, error) {
+	if parent.DeletionProtection {
+		return nil, ErrDeletionProtected
+	}
 	children, err := listChildren()
 	if err != nil {
 		return nil, fmt.Errorf("listing child instances: %w", err)
