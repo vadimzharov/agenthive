@@ -206,6 +206,7 @@ const EMPTY_FORM = {
   name: "",
   agentType: "opencode",
   runtimeClassName: NONE,
+  readOnlyRootFilesystem: false,
   mode: "persistent",
   taskInstructions: "",
   restoreConfigFrom: NONE,
@@ -494,6 +495,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         deletionProtection: s.deletionProtection === true,
         agentType: s.agentType || "opencode",
         runtimeClassName: s.runtimeClassName || NONE,
+        readOnlyRootFilesystem: s.readOnlyRootFilesystem === true,
         mode: s.mode || "persistent",
         taskInstructions: s.taskInstructions || "",
         imageRepository: s.imageRepository || "",
@@ -657,6 +659,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     const payload = {
       deletionProtection: form.deletionProtection,
       runtimeClassName: form.runtimeClassName === NONE ? "" : form.runtimeClassName,
+      readOnlyRootFilesystem: form.readOnlyRootFilesystem,
       imageRepository: form.imageRepository,
       imageTag: form.imageTag,
       toolsImageRepository: form.toolsImageRepository,
@@ -945,7 +948,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const stepChanged = (index) => {
     if (!instance) return false;
     const spec = instance.spec;
-    if (index === 0) return form.runtimeClassName !== (spec.runtimeClassName || NONE) || form.imageRepository !== (spec.imageRepository || "") || form.imageTag !== (spec.imageTag || "") || form.toolsImageRepository !== (spec.toolsImageRepository || "") || form.toolsImageTag !== (spec.toolsImageTag || "") || form.storageConfigSize !== (spec.storageConfigSize || "") || form.storageDataSize !== (spec.storageDataSize || "") || form.storageWorkspaceSize !== (spec.storageWorkspaceSize || "") || form.resourceRequestsCpu !== (spec.resourceRequestsCpu || "") || form.resourceRequestsMemory !== (spec.resourceRequestsMemory || "") || form.resourceLimitsMemory !== (spec.resourceLimitsMemory || "") || form.volumeRetentionPolicy !== (spec.volumeRetentionPolicy || "") || form.llmBaseUrl !== (spec.llmBaseUrl || "") || form.llmModels !== (spec.llmModels || []).join("\n") || form.opencodeConfigJson !== (instance.opencodeConfigEffective || spec.opencodeConfigJson || "");
+    if (index === 0) return form.readOnlyRootFilesystem !== (spec.readOnlyRootFilesystem === true) || form.runtimeClassName !== (spec.runtimeClassName || NONE) || form.imageRepository !== (spec.imageRepository || "") || form.imageTag !== (spec.imageTag || "") || form.toolsImageRepository !== (spec.toolsImageRepository || "") || form.toolsImageTag !== (spec.toolsImageTag || "") || form.storageConfigSize !== (spec.storageConfigSize || "") || form.storageDataSize !== (spec.storageDataSize || "") || form.storageWorkspaceSize !== (spec.storageWorkspaceSize || "") || form.resourceRequestsCpu !== (spec.resourceRequestsCpu || "") || form.resourceRequestsMemory !== (spec.resourceRequestsMemory || "") || form.resourceLimitsMemory !== (spec.resourceLimitsMemory || "") || form.volumeRetentionPolicy !== (spec.volumeRetentionPolicy || "") || form.llmBaseUrl !== (spec.llmBaseUrl || "") || form.llmModels !== (spec.llmModels || []).join("\n") || form.opencodeConfigJson !== (instance.opencodeConfigEffective || spec.opencodeConfigJson || "");
     if (index === 1) return false;
     if (index === 2) return JSON.stringify(Object.keys(capabilities).sort()) !== JSON.stringify(Object.keys(capabilitiesBaseline).sort()) || JSON.stringify(updateCapabilitiesPayload(capabilitiesBaseline, capabilities, form.agentType)) !== JSON.stringify({});
     if (index === 3) return JSON.stringify([...form.customSkills].sort()) !== JSON.stringify([...(spec.customSkills || [])].sort());
@@ -1540,6 +1543,15 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         <p className="text-xs text-muted-foreground mt-1">
                           No additional runtimes are available on this cluster.
                         </p>
+                      )}
+                    </Field>
+                    <Field label="Read-only root filesystem" hint="The container can write only to mounted storage such as the workspace, home directory, /tmp, and caches. Tools that install files elsewhere, such as global package installs, may fail.">
+                      <label className="flex items-center gap-2 text-sm">
+                        <Checkbox checked={form.readOnlyRootFilesystem} onCheckedChange={(checked) => setForm((f) => ({ ...f, readOnlyRootFilesystem: checked === true }))} />
+                        Enable read-only root filesystem
+                      </label>
+                      {editingName && form.readOnlyRootFilesystem !== (instance.spec.readOnlyRootFilesystem === true) && (
+                        <p className="mt-1 text-xs text-muted-foreground">Saving changes marks Restart pending. Restart the agent to apply the setting.</p>
                       )}
                     </Field>
                   </div>

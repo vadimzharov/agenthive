@@ -109,6 +109,9 @@ spec:
         - name: ssh-stage
           image: {{ include "agenthive-instance.runtimeImageRef" . | quote }}
           securityContext:
+            {{- if .Values.readOnlyRootFilesystem }}
+            readOnlyRootFilesystem: true
+            {{- end }}
             runAsUser: 1000
             runAsGroup: 1000
             runAsNonRoot: true
@@ -127,6 +130,10 @@ spec:
               done
               chmod 600 /tmp/ssh-staging/ssh/*
           volumeMounts:
+            {{- if .Values.readOnlyRootFilesystem }}
+            - name: tmp
+              mountPath: /tmp
+            {{- end }}
             - name: ssh-secret
               mountPath: /etc/agent-ssh
               readOnly: true
@@ -237,6 +244,9 @@ spec:
             {{- end }}
           {{- include "agenthive-instance.customEnv" . | nindent 12 }}
           securityContext:
+            {{- if .Values.readOnlyRootFilesystem }}
+            readOnlyRootFilesystem: true
+            {{- end }}
             runAsUser: 1000
             runAsGroup: 1000
             runAsNonRoot: true
@@ -244,6 +254,10 @@ spec:
             capabilities:
               drop: ["ALL"]
           volumeMounts:
+            {{- if .Values.readOnlyRootFilesystem }}
+            - name: tmp
+              mountPath: /tmp
+            {{- end }}
             {{- include "agenthive-instance.caMount" . | nindent 12 }}
             {{- include "agenthive-instance.toolchainMounts" . | nindent 12 }}
             {{- include "agenthive-instance.buildkitMounts" . | nindent 12 }}
@@ -382,6 +396,9 @@ spec:
             # AgentProfile.SupportsCodexConfig's doc comment for why).
           {{- include "agenthive-instance.customEnv" . | nindent 12 }}
           securityContext:
+            {{- if .Values.readOnlyRootFilesystem }}
+            readOnlyRootFilesystem: true
+            {{- end }}
             runAsUser: 1000
             runAsGroup: 1000
             runAsNonRoot: true
@@ -389,6 +406,10 @@ spec:
             capabilities:
               drop: ["ALL"]
           volumeMounts:
+            {{- if .Values.readOnlyRootFilesystem }}
+            - name: tmp
+              mountPath: /tmp
+            {{- end }}
             {{- include "agenthive-instance.caMount" . | nindent 12 }}
             {{- include "agenthive-instance.toolchainMounts" . | nindent 12 }}
             {{- include "agenthive-instance.buildkitMounts" . | nindent 12 }}
@@ -560,6 +581,9 @@ spec:
             {{- end }}
           {{- include "agenthive-instance.customEnv" . | nindent 12 }}
           securityContext:
+            {{- if .Values.readOnlyRootFilesystem }}
+            readOnlyRootFilesystem: true
+            {{- end }}
             runAsUser: 1000
             runAsGroup: 1000
             runAsNonRoot: true
@@ -567,6 +591,10 @@ spec:
             capabilities:
               drop: ["ALL"]
           volumeMounts:
+            {{- if .Values.readOnlyRootFilesystem }}
+            - name: tmp
+              mountPath: /tmp
+            {{- end }}
             {{- include "agenthive-instance.caMount" . | nindent 12 }}
             {{- include "agenthive-instance.toolchainMounts" . | nindent 12 }}
             {{- include "agenthive-instance.buildkitMounts" . | nindent 12 }}
@@ -742,6 +770,10 @@ spec:
       # Always rendered: the toolchain volumes and agent-entrypoint are
       # needed regardless of which optional features below are on.
       volumes:
+        {{- if .Values.readOnlyRootFilesystem }}
+        - name: tmp
+          emptyDir: {}
+        {{- end }}
         - name: file-credentials
           secret:
             secretName: {{ .Release.Name }}-files

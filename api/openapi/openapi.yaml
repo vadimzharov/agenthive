@@ -5817,6 +5817,9 @@ components:
             Public hostname for the agent's UI. Go type is `*string`;
             tri-state: omitted/null = use default hostname (if domain
             configured), `""` = no public host, non-empty = custom host.
+        readOnlyRootFilesystem:
+          type: boolean
+          description: Create the agent and supported init containers with a read-only root filesystem. Defaults to false.
         resourceRequestsCpu:
           type: string
           description: Agent container CPU request (e.g. `250m`).
@@ -5952,6 +5955,9 @@ components:
           description: >
             RuntimeClass for the pod. Empty string keeps existing value
             (`firstNonEmpty` semantics).
+        readOnlyRootFilesystem:
+          type: [boolean, 'null']
+          description: Whether supported agent containers use a read-only root filesystem. Omitted or null keeps the current value.
         imageRepository:
           type: string
           description: Agent image repository.
@@ -6634,6 +6640,9 @@ components:
             Base name of the agent workload (StatefulSet, pod, etc.).
         runtimeClassName:
           type: string
+        readOnlyRootFilesystem:
+          type: boolean
+          description: Whether supported agent containers use a read-only root filesystem.
         imageRepository:
           type: string
         imageTag:

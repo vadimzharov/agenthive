@@ -379,6 +379,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		Owner:                       ActorFrom(ctx),
 		WorkloadName:                agentWorkloadName(agentType, firstAgentIndex),
 		RuntimeClassName:            firstNonEmpty(req.RuntimeClassName, gatingSettings.DefaultRuntimeClass),
+		ReadOnlyRootFilesystem:      req.ReadOnlyRootFilesystem,
 		ImageRepository:             firstNonEmpty(req.ImageRepository, defaultRepository),
 		ImageTag:                    firstNonEmpty(req.ImageTag, defaultTag),
 		ToolsImageRepository:        firstNonEmpty(req.ToolsImageRepository, defaultToolsRepository),
@@ -1229,6 +1230,9 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 		customSkills = req.CustomSkills
 	}
 	spec.RuntimeClassName = firstNonEmpty(req.RuntimeClassName, spec.RuntimeClassName)
+	if req.ReadOnlyRootFilesystem != nil {
+		spec.ReadOnlyRootFilesystem = *req.ReadOnlyRootFilesystem
+	}
 	spec.ImageRepository = firstNonEmpty(req.ImageRepository, spec.ImageRepository)
 	spec.ImageTag = firstNonEmpty(req.ImageTag, spec.ImageTag)
 	spec.ToolsImageRepository = firstNonEmpty(req.ToolsImageRepository, spec.ToolsImageRepository, defaultToolsRepository)
@@ -2473,10 +2477,11 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 			"repository": runtimeImage.Repository,
 			"tag":        runtimeImage.Tag,
 		},
-		"toolsDeliveryMode": firstNonEmpty(spec.ToolsDeliveryMode, "copy"),
-		"serverPassword":    serverPassword,
-		"storageClassName":  spec.StorageClassName,
-		"runtimeClassName":  spec.RuntimeClassName,
+		"toolsDeliveryMode":      firstNonEmpty(spec.ToolsDeliveryMode, "copy"),
+		"serverPassword":         serverPassword,
+		"storageClassName":       spec.StorageClassName,
+		"runtimeClassName":       spec.RuntimeClassName,
+		"readOnlyRootFilesystem": spec.ReadOnlyRootFilesystem,
 		"persistence": map[string]interface{}{
 			"config":    map[string]interface{}{"size": spec.StorageConfigSize},
 			"data":      map[string]interface{}{"size": spec.StorageDataSize},
