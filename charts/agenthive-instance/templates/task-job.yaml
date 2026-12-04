@@ -424,6 +424,9 @@ spec:
             - "--"
             - /bin/sh
             - /etc/agent-entrypoint/opencode-entrypoint.sh
+          # Same as Claude/Codex: the vendor image has no WORKDIR, so the
+          # task would run in / and never see the cloned repo (issue #603).
+          workingDir: /workspace
           envFrom:
             - secretRef:
                 name: {{ include "agenthive-instance.agentName" . }}-server-auth
@@ -433,6 +436,8 @@ spec:
             {{- end }}
           env:
             {{- include "agenthive-instance.caEnv" . | nindent 12 }}
+            - name: AGENT_WORKDIR
+              value: {{ include "agenthive-instance.agentWorkdir" . | quote }}
             - name: HOME
               value: /home/opencode
             - name: XDG_CONFIG_HOME
