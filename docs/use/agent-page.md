@@ -191,7 +191,7 @@ the matching **Copy … password** button there. See
 | Copy the whole history | **Copy pane history** in the TTY hint bar copies the tmux scrollback. Histories above 8 MiB keep the newest text. If clipboard access fails, the history downloads as a `.txt` file. |
 | Select exactly what's on screen | **Shift**+drag (**Option**+drag on macOS), then Ctrl+C or Ctrl+Shift+C. |
 | Paste | Ctrl+V or Ctrl+Shift+V. |
-| Open a URL | Click the link; it opens in a new browser tab. URLs that wrap onto the next line open in full. Only `http:` and `https:` links open; other schemes and URLs with credentials are ignored. OSC 8 hyperlinks (link text that differs from the URL) don't open in the TTY tab, because tmux doesn't pass them through. A `localhost` URL opens on your own machine, not in the agent's pod. |
+| Open a URL | Click the link; it opens in a new browser tab. URLs that wrap onto the next line open in full. Only `http:` and `https:` links open; other schemes and URLs with credentials are ignored. OSC 8 hyperlinks (link text that differs from the URL) open the same way. Agents created before v0.6.7 need **Update** and a restart first. A `localhost` URL opens on your own machine, not in the agent's pod. |
 
 On the agent's own public URL (**Open in new tab**), a plain drag doesn't
 reach your clipboard. Use **Shift**+drag (**Option**+drag on macOS) there.
