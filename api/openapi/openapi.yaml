@@ -6434,6 +6434,16 @@ components:
       required:
         - url
 
+    InstanceCredentialReference:
+      type: object
+      description: Caller-specific access state for a credential attached to an instance. Never includes credential values or env keys.
+      properties:
+        id: {type: string}
+        name: {type: string}
+        kind: {type: string, enum: [ssh, env, file, registry]}
+        state: {type: string, enum: [available, notShared, deleted]}
+      required: [id, name, kind, state]
+
     Instance:
       type: object
       description: >
@@ -6443,6 +6453,11 @@ components:
       properties:
         spec:
           $ref: "#/components/schemas/StoredSpec"
+        credentialRefs:
+          type: array
+          description: Caller-specific access state for credentials attached to this instance; contains no credential values.
+          items:
+            $ref: "#/components/schemas/InstanceCredentialReference"
         activeTask:
           $ref: "#/components/schemas/TaskSummary"
         phase:

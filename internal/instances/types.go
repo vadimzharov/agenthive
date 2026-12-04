@@ -1006,14 +1006,15 @@ const (
 // Instance is what the API returns: the stored desired config plus live
 // status.
 type Instance struct {
-	Spec                StoredSpec   `json:"spec"`
-	ActiveTask          *TaskSummary `json:"activeTask,omitempty"`
-	Phase               Phase        `json:"phase"`
-	Message             string       `json:"message,omitempty"`
-	URL                 string       `json:"url,omitempty"`
-	CodeServerURL       string       `json:"codeServerUrl,omitempty"`
-	BrowserURL          string       `json:"browserUrl,omitempty"`
-	OpencodeTerminalURL string       `json:"opencodeTerminalUrl,omitempty"`
+	Spec                StoredSpec            `json:"spec"`
+	CredentialRefs      []CredentialReference `json:"credentialRefs,omitempty"`
+	ActiveTask          *TaskSummary          `json:"activeTask,omitempty"`
+	Phase               Phase                 `json:"phase"`
+	Message             string                `json:"message,omitempty"`
+	URL                 string                `json:"url,omitempty"`
+	CodeServerURL       string                `json:"codeServerUrl,omitempty"`
+	BrowserURL          string                `json:"browserUrl,omitempty"`
+	OpencodeTerminalURL string                `json:"opencodeTerminalUrl,omitempty"`
 
 	// TerminalEnabled says whether this instance has a ttyd+tmux
 	// terminal at all: always for agent types whose profile sets
@@ -1123,6 +1124,16 @@ type Instance struct {
 	// Capabilities is the per-capability settings map for display and editing
 	// (#324). Populated from the spec's Capabilities map after normalization.
 	Capabilities map[string]json.RawMessage `json:"capabilities,omitempty"`
+}
+
+// CredentialReference reports the caller's access to a credential attached
+// to an instance. It contains metadata only; credential material is never
+// included in an instance response.
+type CredentialReference struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Kind  string `json:"kind"`
+	State string `json:"state"`
 }
 
 // ---- Field gating (issue #228) ----

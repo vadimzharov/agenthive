@@ -93,6 +93,12 @@ func (s *Server) handleList(w http.ResponseWriter, r *http.Request) {
 	id := identityFromContext(r.Context())
 	role := roleFromContext(r.Context())
 	list = s.filterInstances(list, id, role)
+	for _, inst := range list {
+		if err := s.addCredentialRefs(r.Context(), inst); err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+	}
 
 	// ?owner= filter: admin only.
 	ownerFilter := r.URL.Query().Get("owner")
@@ -143,6 +149,10 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	if err := s.addCredentialRefs(r.Context(), inst); err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
