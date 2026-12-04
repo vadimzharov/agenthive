@@ -56,6 +56,15 @@ helm upgrade agenthive oci://ghcr.io/vadimzharov/charts/agenthive \
 > `--set auth.mode=none` on the command line. Without it, the chart will
 > fail to render.
 
+> **Upgrading across v0.6.8** is a one-way capability-settings migration.
+> Before upgrading to v0.6.8, back up every `AgentInstance`:
+> `kubectl get agi -A -o yaml > agi-backup.yaml`. On its first start, v0.6.8
+> moves capability settings into `spec.capabilities` and removes the old flat
+> fields from stored records, preserving the settings AgentHive already used.
+> Pass through v0.6.8 before upgrading to a release that removes those fields
+> from the CRD. Rolling back below v0.6.8 after the migration is unsupported;
+> restore the backup or roll forward.
+
 - Prefer `-f <your values file>` over `--reuse-values`. `--reuse-values`
   keeps every value from the previous install, including old image
   overrides, and ignores new chart defaults.
@@ -138,6 +147,10 @@ Rolling back to v0.4.0 or later works. Rolling back to a release from
 before the `AgentInstance` migration (v0.3.x or older) isn't possible once
 a release after v0.4.0 has started: it deletes the old `instance-<name>`
 ConfigMaps those versions read, so they would see no instances at all.
+
+**Capability settings migration (v0.6.8).** Rolling back below v0.6.8 after
+that release has migrated the AgentInstances is unsupported. Restore the
+pre-upgrade `AgentInstance` backup or roll forward.
 
 ## Back up
 

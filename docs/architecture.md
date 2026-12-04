@@ -179,6 +179,21 @@ in the error.
 See [Storage](reference/storage.md) for the current object inventory, sensitive-data
 boundaries and retention behavior.
 
+### Capability-map migration (v0.6.8)
+
+v0.6.8 moves persisted capability settings from the legacy flat fields in
+`AgentInstance.spec` into `spec.capabilities`. A record with no capabilities
+map gets one built from the flat fields; an existing map remains authoritative,
+and flat values it already overrides are dropped. The migration verifies that
+effective settings are preserved before writing each record.
+
+The startup path runs the migration before starting the controller and aborts
+if any record cannot be migrated. The elected controller leader then performs
+a full sweep and writes the `agenthive-capability-migration` Kubernetes
+Kubernetes ConfigMap with `capabilities-map: v1` and the build version. The old flat
+properties remain in the CRD schema temporarily for stored-record compatibility,
+but are not part of REST requests.
+
 ### Instance identity: name, ID and namespace
 
 **An instance's name is a label, not a cluster object name** (since
@@ -1691,6 +1706,23 @@ the env var: an admin's `LITELLM_API_KEY` credential has to be renamed
 to `LLM_API_KEY`, which the release's upgrade notes say.
 
 ## Networking and access
+
+### In-cluster HTTPS certificate lifecycle
+
+When enabled, the AgentHive chart exposes Kubernetes Service port `443` to container
+port `8443`. AgentHive creates a 10-year CA with DNS name constraints for the
+`agenthive.<namespace>.svc` name and
+`agenthive.<namespace>.svc.<clusterDomain>`, and stores its CA key and the
+serving key/certificate in the control-plane Kubernetes Secret
+`agenthive-internal-tls`. The serving certificate is valid for one year. The
+leader checks it every five minutes and renews it 30 days before expiry;
+renewal updates the Kubernetes Secret without a pod restart.
+
+The public CA certificate is copied into the `agenthive-ca` Kubernetes ConfigMap in each
+agent namespace and mounted into agent workloads as
+`/etc/agenthive/ca/ca.crt`, with `AGENTHIVE_CA_FILE` pointing to it. Internal
+TLS can be disabled with `tls.internal.enabled`; this removes the HTTPS
+listener and CA publication.
 
 ### HTTPRoute or Ingress for instances
 

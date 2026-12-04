@@ -6,12 +6,14 @@ AgentHive stores durable state in Kubernetes resources and PVC-backed files; it 
 
 | Data | Kind and name | Namespace | Content and sensitivity |
 |---|---|---|---|
-| Instance records | `AgentInstance` `<id>` | Control plane | Desired spec and observed status, including task summaries and status details. Treat as potentially sensitive; passwords are kept separately. |
+| Instance records | `AgentInstance` `<id>` | Control plane | Desired spec and observed status, including task summaries and status details. Capability settings are stored in `spec.capabilities`. Treat as potentially sensitive; passwords are kept separately. |
 | Capability definitions | `AgentCapability` `<capability-id>` | Control plane | Capability definitions seeded at startup and customized by administrators. |
 | Fleet settings | ConfigMap `agent-settings` | Control plane | Fleet-wide settings and integration configuration. Treat as potentially sensitive. |
 | Credentials | ConfigMap and Secret `credential-<id>` | Control plane | The ConfigMap contains credential metadata; the Secret contains credential values. |
 | Custom skills | ConfigMap `agenthive-skill-<name>` | Control plane | `skill.json` (skill description and body). |
 | Task requests and outputs | ConfigMaps `agenthive-task-req-<id>-<task-id>` and `agenthive-task-output-<id>-<task-id>`; task-mode output `agenthive-task-output-<id>` | Control plane | Requests, prompts, results and task output; treat as potentially sensitive. |
+| Internal TLS | Kubernetes Secret `agenthive-internal-tls` | Control plane | Serving certificate, private keys and CA certificate for the in-cluster HTTPS listener. |
+| Capability migration marker | Kubernetes ConfigMap `agenthive-capability-migration` | Control plane | Records completion of the capability-map migration (`capabilities-map: v1`) and the build version. |
 | Transient password handoff | Secret `agenthive-pending-<id>` | Control plane | Short-lived password update handoff; deleted after application or stale cleanup. |
 | Saved agent configs | PVC `agenthive-saved-configs` with `<id>.tar.gz` and `<id>.json` files (legacy files may use the name) | Control plane | Agent configuration snapshots can include logins, session history and credentials. |
 | API keys | Secret `agenthive-key-<id>` | Control plane | A digest and metadata, not the raw API key. Still restrict access to the Secret. |
@@ -33,7 +35,9 @@ The namespace is the Helm release namespace. AgentHive writes the following obje
 - **Tasks:** persistent task requests and captured output use separate ConfigMaps. Requests are labelled with task state, task ID and instance ID; output records are labelled with task ID and instance ID. One-shot task-mode output uses `agenthive-task-output-<id>` and label `agenthive.io/task-output=true`. Prompts, output and logs can contain private or secret material; do not read them as part of a metadata inventory.
 - **Transient password handoff:** `agenthive-pending-<id>` Secrets temporarily carry password changes to the controller and are deleted after application; stale pending objects are cleaned up.
 - **System and auth Secrets:** `agenthive-proxy-token-key`, `agenthive-session-key`, `agenthive-local-users` (when local auth is enabled), and the one-time `agenthive-initial-admin` (when created). Treat their contents as secret. API-key Secrets are named `agenthive-key-<id>`; only a digest is stored, but Kubernetes access should still be restricted.
+- **Internal TLS:** the `agenthive-internal-tls` Kubernetes Secret stores the listener's serving certificate and private key, the CA certificate and CA private key.
 - **Saved configs:** the `agenthive-saved-configs` PVC backs files mounted into the AgentHive Deployment. Current files are `<id>.tar.gz` plus `<id>.json`; older name-based files can remain. Archives may contain logins, session history and credentials.
+- **Migration marker:** the `agenthive-capability-migration` Kubernetes ConfigMap records `capabilities-map: v1` and the build version after the leader completes the capability migration.
 - **Helm state:** the control-plane release is stored in Helm release Secrets in this namespace. Release data includes chart values and manifests and should be treated as sensitive. The controller also uses a Lease named `agenthive-controller` for leader election.
 
 The AgentHive chart also creates its Deployment, Service, service account, RBAC and optional ingress/HTTPRoute or proxy NetworkPolicy. These are chart resources, not additional application state stores. The two CRDs (`agentinstances.agenthive.io` and `agentcapabilities.agenthive.io`) have `helm.sh/resource-policy: keep`; other chart resources generally follow Helm uninstall behavior unless noted. Some Go-created resources are outside the control-plane release and can remain after uninstall.
@@ -43,6 +47,8 @@ The AgentHive chart also creates its Deployment, Service, service account, RBAC 
 Each instance uses namespace and Helm release `hive-<12-character-id>`. The display name is not used for Kubernetes object names. Capabilities may create namespaces such as `hive-<id>-sandbox`, `hive-<id>-registry`, `hive-<id>-build`, or `hive-<id>-<capability-short-name>`; which namespaces exist depends on the instance's enabled capabilities and capability definitions.
 
 ### Workload objects and credentials
+
+When internal TLS is enabled, AgentHive publishes the `agenthive-ca` Kubernetes ConfigMap in `hive-<id>`; it contains the public CA certificate mounted into agent workloads.
 
 In `hive-<id>`, AgentHive applies a quota (`opencode-instance-quota`), limit range (`opencode-instance-limits`), ingress policies (`default-deny-ingress` and `allow-exposed-ports`), and the `agent-sa` ServiceAccount. AgentHive-owned objects use the `app.kubernetes.io/managed-by=agenthive` label where the creator applies it. Instance release-history Secrets use the `sh.helm.release.v1.<release>.v<N>` pattern; the release name equals the namespace. In restricted mode, a Cilium policy named `allow-gateway-ingress` is conditional on the Cilium CRD and gateway setting. Helm-rendered workload objects include the agent StatefulSet or task Job, Services, auth Secrets, and ConfigMaps such as `<release>-agent-entrypoint`, optional `<release>-opencode-config` / `<release>-codex-config`, and enabled `<release>-skill-<name>` objects. Ingresses or HTTPRoutes depend on routing settings; browser, code-server and terminal objects depend on enabled capabilities and agent type. The agent workload name is selected from the instance's agent type/name, so workload-derived names vary.
 

@@ -59,6 +59,18 @@ existing install, follow [`agentic-install.md`](agentic-install.md) instead.
   v0.6.0 or later and confirm the ConfigMap-to-AgentInstance migration has
   completed before continuing to v0.6.5. A later release will remove the
   compatibility schema after the writer transition is safe.
+- **Crossing v0.6.8 migrates stored capability settings.** Before upgrading
+  to v0.6.8, back up all AgentInstances:
+  `kubectl get agi -A -o yaml > agi-backup.yaml`. On first start, v0.6.8
+  moves each record's effective capability settings into `spec.capabilities`
+  and removes its old flat capability fields. Records that already have a
+  map keep it; ignored flat fields are dropped. Upgrade through v0.6.8 before
+  any later release that removes the flat fields from the CRD. After this
+  migration, rolling back below v0.6.8 is unsupported: restore the backup or
+  roll forward. The migration marker is `agenthive-capability-migration` in
+  the AgentHive namespace as a Kubernetes ConfigMap, with
+  `capabilities-map: v1` after the leader's
+  sweep completes.
 - **Crossing v0.3.0 is a two-part job.** Instances created before v0.3.0
   stop being managed by AgentHive after the upgrade (they keep running, but
   disappear from the UI and API) until they're migrated with
@@ -532,6 +544,9 @@ Tell the user before doing it, and list what would be affected:
 `kubectl -n "$NS" get cm -l agenthive.io/migrated=true`. Once a release
 after v0.4.0 has started, those ConfigMaps are gone and rolling back below
 v0.4.0 isn't possible; rolling back to v0.4.0 itself still works.
+
+**Rolling back below v0.6.8 after the capability-settings migration** is
+unsupported. Restore the pre-upgrade AgentInstance backup or roll forward.
 
 Common problems:
 

@@ -91,6 +91,23 @@ state, `/tmp`, and other `emptyDir` volumes) is ephemeral in both modes.
   and agents can reach each other's registry and buildkitd, which have no
   auth of their own.
 
+## AgentHive CA certificate {#agenthive-ca-certificate}
+
+When internal HTTPS is enabled, each persistent or task agent gets AgentHive's
+CA certificate as a read-only file at
+`/etc/agenthive/ca/ca.crt`. The `AGENTHIVE_CA_FILE` environment variable
+contains that path. The certificate is not added to the system trust store,
+so pass it explicitly to tools that support a CA file. For example, from an
+agent you can call the in-cluster Kubernetes Service with:
+
+```sh
+curl --cacert "$AGENTHIVE_CA_FILE" \
+  https://agenthive.<namespace>.svc/api/version
+```
+
+AgentHive publishes the certificate to agents of all three supported types.
+Disabling internal TLS removes the published CA Kubernetes ConfigMaps, certificate mount and environment variable.
+
 ## Capabilities (opt-in additions)
 
 Each capability is independently toggleable. The table below describes every

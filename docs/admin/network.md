@@ -95,6 +95,8 @@ auth:
 
 Things to know:
 
+- **HTTPS uses the same allowed peers.** When internal TLS is enabled, this
+  policy allows the same peers to reach port `8443` as port `8080`.
 - **Agents can't reach AgentHive's API** any more, and neither can any
   other client in the cluster that isn't an allowed peer.
 - **Health checks** come from the node. Cilium and Calico allow node-to-pod
