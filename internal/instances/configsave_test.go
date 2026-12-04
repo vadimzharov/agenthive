@@ -514,6 +514,88 @@ func TestDeleteLegacyHelperPod_NoLegacy(t *testing.T) {
 	}
 }
 
+func TestWaitForRestorePod_RunningAfterDeadlineSucceeds(t *testing.T) {
+	ns, pvcName, podName := "hive-test", "test-config", "config-restore"
+	var calls atomic.Int32
+	client := fake.NewSimpleClientset(makePVC(ns, pvcName, string(corev1.ClaimBound), nil))
+	client.PrependReactor("get", "pods", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		if calls.Add(1) == 1 {
+			return true, makeTestPod(ns, podName, string(corev1.PodPending), "ContainerCreating", ""), nil
+		}
+		return true, makeTestPod(ns, podName, string(corev1.PodRunning), "", ""), nil
+	})
+	p := &Provisioner{k8s: client}
+	origTimeout, origInterval := waitForRestorePodRunningTo, waitForRestorePodPollInterval
+	waitForRestorePodRunningTo, waitForRestorePodPollInterval = 10*time.Millisecond, 20*time.Millisecond
+	defer func() { waitForRestorePodRunningTo, waitForRestorePodPollInterval = origTimeout, origInterval }()
+	if err := p.waitForRestorePod(context.Background(), ns, pvcName, podName); err != nil {
+		t.Fatalf("waitForRestorePod: %v", err)
+	}
+}
+
+func TestWaitForRestorePod_SlowImagePullGetsExtraTime(t *testing.T) {
+	ns, pvcName, podName := "hive-test", "test-config", "config-restore"
+	start := time.Now()
+	client := fake.NewSimpleClientset(makePVC(ns, pvcName, string(corev1.ClaimBound), nil))
+	client.PrependReactor("get", "pods", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		if time.Since(start) > 100*time.Millisecond {
+			return true, makeTestPod(ns, podName, string(corev1.PodRunning), "", ""), nil
+		}
+		return true, makeTestPod(ns, podName, string(corev1.PodPending), "ContainerCreating", ""), nil
+	})
+	client.PrependReactor("list", "events", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		return true, &corev1.EventList{Items: []corev1.Event{{Reason: "Pulling", Message: "Pulling image 'example/image:tag'", EventTime: metav1.MicroTime{Time: start}}}}, nil
+	})
+	p := &Provisioner{k8s: client}
+	orig := []time.Duration{waitForRestorePodRunningTo, waitForRestorePodPullCap, waitForRestorePodPollInterval, waitForRestorePodEventPoll}
+	waitForRestorePodRunningTo, waitForRestorePodPullCap, waitForRestorePodPollInterval, waitForRestorePodEventPoll = 40*time.Millisecond, 300*time.Millisecond, 10*time.Millisecond, 10*time.Millisecond
+	defer func() {
+		waitForRestorePodRunningTo, waitForRestorePodPullCap, waitForRestorePodPollInterval, waitForRestorePodEventPoll = orig[0], orig[1], orig[2], orig[3]
+	}()
+	if err := p.waitForRestorePod(context.Background(), ns, pvcName, podName); err != nil {
+		t.Fatalf("slow image pull should be allowed: %v", err)
+	}
+}
+
+func TestWaitForRestorePod_ImagePullStillInProgressAtCap(t *testing.T) {
+	ns, pvcName, podName := "hive-test", "test-config", "config-restore"
+	start := time.Now()
+	client := fake.NewSimpleClientset(makePVC(ns, pvcName, string(corev1.ClaimBound), nil))
+	client.PrependReactor("get", "pods", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		return true, makeTestPod(ns, podName, string(corev1.PodPending), "ContainerCreating", ""), nil
+	})
+	client.PrependReactor("list", "events", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		return true, &corev1.EventList{Items: []corev1.Event{{Reason: "Pulling", Message: "Pulling image 'example/image:tag'", EventTime: metav1.MicroTime{Time: start}}}}, nil
+	})
+	p := &Provisioner{k8s: client}
+	orig := []time.Duration{waitForRestorePodRunningTo, waitForRestorePodPullCap, waitForRestorePodPollInterval, waitForRestorePodEventPoll}
+	waitForRestorePodRunningTo, waitForRestorePodPullCap, waitForRestorePodPollInterval, waitForRestorePodEventPoll = 30*time.Millisecond, 1100*time.Millisecond, 10*time.Millisecond, 10*time.Millisecond
+	defer func() {
+		waitForRestorePodRunningTo, waitForRestorePodPullCap, waitForRestorePodPollInterval, waitForRestorePodEventPoll = orig[0], orig[1], orig[2], orig[3]
+	}()
+	err := p.waitForRestorePod(context.Background(), ns, pvcName, podName)
+	if err == nil || !strings.Contains(err.Error(), "image pull still in progress after 1s") {
+		t.Fatalf("want pull cap error, got %v", err)
+	}
+}
+
+func TestWaitForRestorePod_ImagePullBackOffFailsFast(t *testing.T) {
+	ns, pvcName, podName := "hive-test", "test-config", "config-restore"
+	client := fake.NewSimpleClientset(makePVC(ns, pvcName, string(corev1.ClaimBound), nil), makeTestPod(ns, podName, string(corev1.PodPending), "ImagePullBackOff", "pull failed"))
+	p := &Provisioner{k8s: client}
+	orig := waitForRestorePodRunningTo
+	waitForRestorePodRunningTo = time.Second
+	defer func() { waitForRestorePodRunningTo = orig }()
+	started := time.Now()
+	err := p.waitForRestorePod(context.Background(), ns, pvcName, podName)
+	if err == nil || !strings.Contains(err.Error(), "ImagePullBackOff") {
+		t.Fatalf("want fast ImagePullBackOff error, got %v", err)
+	}
+	if time.Since(started) > 500*time.Millisecond {
+		t.Fatalf("failure was not fast: %s", time.Since(started))
+	}
+}
+
 func TestDeleteLegacyHelperPod_RemovesLegacy(t *testing.T) {
 	ctx := context.Background()
 	ns := "hive-test"
