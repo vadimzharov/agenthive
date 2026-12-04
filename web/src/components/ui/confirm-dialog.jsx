@@ -14,6 +14,7 @@ export function ConfirmDialog({
   confirmLabel = "Delete",
   cancelLabel = "Cancel",
   destructive = true,
+  confirmDisabled = false,
   onConfirm,
 }) {
   const [pending, setPending] = useState(false);
@@ -53,7 +54,7 @@ export function ConfirmDialog({
             type="button"
             variant={destructive ? "danger" : "default"}
             onClick={handleConfirm}
-            disabled={pending}
+            disabled={pending || confirmDisabled}
           >
             {pending ? "Working…" : confirmLabel}
           </Button>

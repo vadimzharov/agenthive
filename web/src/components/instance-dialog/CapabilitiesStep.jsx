@@ -51,6 +51,7 @@ export function CapabilitiesStep({
   buildkitIsolation,
   renderConfig,
   configSummary,
+  isChild = false,
 }) {
   const [pickerOpen, setPickerOpen] = useState(false);
   // The row whose settings are open (mockup: Configure / Done).
@@ -69,7 +70,7 @@ export function CapabilitiesStep({
   );
 
   const unavailable = useMemo(() =>
-    catalog.filter((c) => !c.available && !Object.hasOwn(selected, c.id) && c.id !== "toolbox"),
+    catalog.filter((c) => !c.available && !Object.hasOwn(selected, c.id) && (c.id !== "toolbox" || c.id === "agenthive-access")),
     [catalog, selected]
   );
 
@@ -177,7 +178,7 @@ export function CapabilitiesStep({
         </p>
       )}
       <div className="mb-4 flex flex-col gap-2">
-        {added.map((capability) => {
+        {added.filter((cap) => !(isChild && cap.id === "agenthive-access")).map((capability) => {
           const builtIn = (capability.compatibility?.builtInFor || []).includes(agentType);
           const needsToolbox = capability.requires?.toolbox && !toolboxEnabled;
           const isBuildkit = capability.id === "buildkit";
@@ -208,6 +209,7 @@ export function CapabilitiesStep({
                   ) : (
                     <p className="truncate text-[11.5px] text-muted-foreground">{summary}</p>
                   )}
+                  {capability.id === "agenthive-access" && <p className="text-[11px] text-muted-foreground">Max concurrent children: {selected[capability.id]?.maxChildren ?? 3}</p>}
                 </div>
                 <div className="flex w-full shrink-0 items-center justify-end gap-1 sm:w-auto">
                   <Button type="button" variant="secondary" size="sm" className="h-7 px-2.5 text-xs" onClick={() => setViewCap(capability)}>View</Button>

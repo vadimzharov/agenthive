@@ -31,7 +31,7 @@ import { FilesPage } from "./FilesPage";
 // #13/#4) rather than separate sidebar destinations -- the sidebar just
 // navigates here, and `tab` (sub-state of the "agent" view) decides
 // which page's content renders below the shared header.
-export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefresh, user, authMode }) {
+export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefresh, user, authMode, onOpenAgent }) {
   const [outputControls, setOutputControls] = useState(null);
   // Copy the browser sidecar's own web-UI password -- only relevant for
   // its PUBLIC URL (the embedded tab below is auto-logged-in by the
@@ -60,6 +60,20 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
   const [runTaskOpen, setRunTaskOpen] = useState(false);
   const [runTaskPrefill, setRunTaskPrefill] = useState(null);
   const [repositories, setRepositories] = useState(null);
+  const [accessKey, setAccessKey] = useState(null);
+  const [accessKeyError, setAccessKeyError] = useState("");
+  const [children, setChildren] = useState([]);
+  const [rotateKeyOpen, setRotateKeyOpen] = useState(false);
+  const accessId = instance?.spec?.id;
+  const accessEnabled = !!instance?.spec?.capabilities?.["agenthive-access"];
+  useEffect(() => {
+    if (!accessId || !accessEnabled || instance?.spec?.parentId) { setAccessKey(null); setChildren([]); return; }
+    let live = true;
+    Promise.all([api.getInstanceAccessKeyMetadata(accessId), api.listInstances({ parent: accessId })])
+      .then(([key, childList]) => { if (live) { setAccessKey(key); setChildren(childList || []); setAccessKeyError(""); } })
+      .catch((err) => { if (live) setAccessKeyError(err.message); });
+    return () => { live = false; };
+  }, [accessId, accessEnabled, instance?.spec?.parentId]);
   // Fetch repositories for the dialog.
   useEffect(() => {
     if (!runTaskOpen) return;
@@ -341,6 +355,18 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
       )}
 
       <div className="flex-1 overflow-hidden">
+        {accessEnabled && !instance.spec.parentId && (
+          <section className="mx-6 mt-3 rounded-lg border border-border p-3 text-sm">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="font-medium">AgentHive access</span>
+              {accessKey && <span className="text-muted-foreground">Issued {new Date(accessKey.createdAt).toLocaleString()}{accessKey.lastUsed ? ` · last used ${new Date(accessKey.lastUsed).toLocaleString()}` : ""}</span>}
+              {accessKeyError && <span className="text-muted-foreground">Key status unavailable: {accessKeyError}</span>}
+              {canEdit && <Button size="sm" variant="secondary" onClick={() => setRotateKeyOpen(true)}>Rotate key</Button>}
+              <span className="text-muted-foreground">Active children: {children.filter((c) => !(c.spec.mode === "task" && ["Succeeded", "Failed"].includes(c.phase))).length} of {instance.spec.capabilities["agenthive-access"]?.maxChildren ?? "unlimited"}</span>
+            </div>
+            {children.length > 0 && <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1">{children.map((child) => <li key={child.spec.id}><button className="text-accent hover:underline" onClick={() => onOpenAgent?.(child)}>{child.spec.name}</button>{child.spec.mode === "task" && ["Succeeded", "Failed"].includes(child.phase) && <span className="ml-1 text-xs text-muted-foreground">finished</span>}</li>)}</ul>}
+          </section>
+        )}
         {activeTab === "output" && isTask && <TaskOutputPage instance={instance} onRefresh={onRefresh} onControlsChange={setOutputControls} onRerun={isFinishedTask && canEdit ? openRerun : null} />}
         {activeTab === "workspace" && isFinishedTask && <WorkspacePage instance={instance} />}
         {activeTab === "status" && (
@@ -381,6 +407,15 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         }}
         onApplyingInBackground={() => onRefresh?.()}
         user={user}
+      />
+      <ConfirmDialog
+        open={rotateKeyOpen}
+        onOpenChange={setRotateKeyOpen}
+        title="Rotate AgentHive access key?"
+        description="The current key will stop working. The replacement key is written directly to the agent and will never be shown here."
+        confirmLabel="Rotate key"
+        destructive={false}
+        onConfirm={async () => { await api.rotateInstanceAccessKey(instance.spec.id); setAccessKey(await api.getInstanceAccessKeyMetadata(instance.spec.id)); onRefresh?.(); }}
       />
       <ConfirmDialog
         open={deleteOpen}

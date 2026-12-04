@@ -349,6 +349,7 @@ export default function App() {
         onTabChange={(tab) => navigate({ type: "agent", id: activeView.id, tab })}
         onBack={() => navigate({ type: "agents" })}
         onRefresh={refreshInstances}
+        onOpenAgent={(child) => navigate({ type: "agent", id: child.spec.id })}
         user={user}
         authMode={authMode}
       />
