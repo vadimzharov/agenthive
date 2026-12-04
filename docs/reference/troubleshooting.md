@@ -113,4 +113,4 @@ runtime does not enable them for the BuildKit daemon.
 **What to do:** Ask an administrator to turn off **Pod user namespace** in
 fleet settings, then retry the build. This setting requires Kubernetes 1.33
 or newer and runtime support when enabled. See
-[The Harness page](../admin/harness-page.md#docker-build-isolation).
+[The Harness page](../admin/harness-page.md#buildkit-isolation).
