@@ -97,6 +97,29 @@ func (p *Provisioner) migratePersistentVolumes(ctx context.Context, cr *v1alpha1
 	claims := p.k8s.CoreV1().PersistentVolumeClaims(spec.Namespace)
 	resolved := migratedClaimNames(*spec, sts)
 	changed := false
+	// During an in-place chart re-render the old StatefulSet can be recreated
+	// before its controller has materialized claim-template PVCs. If a
+	// standalone claim from the immediately preceding chart exists, retain
+	// that live volume instead of persisting a template-derived name that
+	// cannot be adopted. Existing legacy claim-template PVCs remain preferred.
+	for role, name := range resolved {
+		_, getErr := claims.Get(ctx, name, metav1.GetOptions{})
+		if !apierrors.IsNotFound(getErr) {
+			if getErr != nil {
+				return fmt.Errorf("finding %s volume claim %q for migration: %w", role, name, getErr)
+			}
+			continue
+		}
+		standalone := spec.releaseName() + "-" + role
+		if standalone == name {
+			continue
+		}
+		if _, fallbackErr := claims.Get(ctx, standalone, metav1.GetOptions{}); fallbackErr == nil {
+			resolved[role] = standalone
+		} else if !apierrors.IsNotFound(fallbackErr) {
+			return fmt.Errorf("finding standalone %s volume claim %q for migration: %w", role, standalone, fallbackErr)
+		}
+	}
 	for role, name := range resolved {
 		if spec.VolumeClaimNames[role] == "" {
 			if spec.VolumeClaimNames == nil {

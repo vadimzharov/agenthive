@@ -142,3 +142,46 @@ func TestMigratePersistentVolumesResumesAtEachBoundary(t *testing.T) {
 		t.Fatalf("resume after StatefulSet deletion: %v", err)
 	}
 }
+
+func TestMigratePersistentVolumesFallsBackToExistingStandaloneClaims(t *testing.T) {
+	ctx := context.Background()
+	k8s := fake.NewSimpleClientset()
+	store := NewStore(k8s, newFakeDynamic(), "agenthive")
+	const id = "abcde12345gh"
+	base := StoredSpec{ID: id, Name: "agent", Namespace: "hive-" + id, AgentType: AgentOpenCode, Mode: "persistent", ToolboxDisabled: true}
+	if err := store.Reserve(ctx, base, "req1"); err != nil {
+		t.Fatal(err)
+	}
+	cr, err := store.GetCR(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := crToSpec(cr)
+	sts := &appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Name: spec.workloadName(), Namespace: spec.Namespace}, Spec: appsv1.StatefulSetSpec{VolumeClaimTemplates: []corev1.PersistentVolumeClaim{{ObjectMeta: metav1.ObjectMeta{Name: "config"}}, {ObjectMeta: metav1.ObjectMeta{Name: "data"}}, {ObjectMeta: metav1.ObjectMeta{Name: "workspace"}}}}}
+	for _, role := range []string{"config", "data", "workspace"} {
+		pvc := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: spec.releaseName() + "-" + role, Namespace: spec.Namespace}}
+		if _, err := k8s.CoreV1().PersistentVolumeClaims(spec.Namespace).Create(ctx, pvc, metav1.CreateOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := k8s.AppsV1().StatefulSets(spec.Namespace).Create(ctx, sts, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	p := &Provisioner{k8s: k8s, store: store}
+	if err := p.migratePersistentVolumes(ctx, cr, &spec); err != nil {
+		t.Fatalf("migrate standalone claims: %v", err)
+	}
+	for _, role := range []string{"config", "data", "workspace"} {
+		want := spec.releaseName() + "-" + role
+		if spec.VolumeClaimNames[role] != want {
+			t.Errorf("%s claim = %q, want existing standalone %q", role, spec.VolumeClaimNames[role], want)
+		}
+		pvc, err := k8s.CoreV1().PersistentVolumeClaims(spec.Namespace).Get(ctx, want, metav1.GetOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if pvc.Annotations["meta.helm.sh/release-name"] != spec.releaseName() || pvc.Labels["app.kubernetes.io/managed-by"] != "Helm" {
+			t.Errorf("standalone %s claim was not adopted: labels=%v annotations=%v", role, pvc.Labels, pvc.Annotations)
+		}
+	}
+}
