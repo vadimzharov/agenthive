@@ -39,7 +39,9 @@ func (s *Server) instanceFor(w http.ResponseWriter, r *http.Request) (*instances
 
 	id := identityFromContext(r.Context())
 	role := roleFromContext(r.Context())
-	isAdmin := role == "admin"
+	// Instance keys always act with user-level visibility, including keys
+	// whose owner is an admin. Their role must not bypass owner/lineage checks.
+	isAdmin := role == "admin" && !(id.Via == "api-key" && id.APIKeyScope == "instance")
 
 	var spec *instances.StoredSpec
 	isAlias := false
