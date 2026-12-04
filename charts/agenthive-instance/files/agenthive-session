@@ -20,7 +20,7 @@ case "${AGENTHIVE_SESSION_AGENT:-}" in
 esac
 
 if [ "$detach" = 1 ]; then
-  tmux has-session -t "$name" 2>/dev/null && { echo 'session already exists' >&2; exit 1; }
+  tmux has-session -t "=$name" 2>/dev/null && { echo 'session already exists' >&2; exit 1; }
   exec tmux start-server \; set-option -g history-limit 20000 \; set-option -g mouse on \; set-option -g set-clipboard on \; set-option -as terminal-features ',xterm*:hyperlinks' \; new-session -d -s "$name" "$@"
 else
   exec tmux start-server \; set-option -g history-limit 20000 \; set-option -g mouse on \; set-option -g set-clipboard on \; set-option -as terminal-features ',xterm*:hyperlinks' \; new-session -A -s "$name" "$@"

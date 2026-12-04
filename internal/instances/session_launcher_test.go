@@ -26,7 +26,10 @@ func TestSessionLauncherStartsFreshTmuxServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	codex := filepath.Join(bin, "codex")
-	if err := os.WriteFile(codex, []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
+	// The fake agent exits at once (so the attaching first run returns),
+	// unless the hold file exists: then detached sessions stay alive.
+	hold := filepath.Join(root, "hold")
+	if err := os.WriteFile(codex, []byte("#!/bin/sh\n[ -f "+hold+" ] && sleep 30\nexit 0\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	launcher, err := filepath.Abs("../../charts/agenthive-instance/files/agenthive-session")
@@ -57,10 +60,21 @@ func TestSessionLauncherStartsFreshTmuxServer(t *testing.T) {
 	if err := run("first", false); err != nil {
 		t.Fatalf("first attach-or-create failed on a fresh server: %v", err)
 	}
+	if err := os.WriteFile(hold, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
 	if err := run("second", true); err != nil {
 		t.Fatalf("detached session create failed: %v", err)
 	}
 	if err := run("second", true); err == nil {
 		t.Fatal("second detached create unexpectedly succeeded")
+	}
+	// tmux targets match by prefix unless written "=name": an existing
+	// "tab-23" must not make "tab-2" look taken.
+	if err := run("tab-23", true); err != nil {
+		t.Fatalf("detached create of tab-23 failed: %v", err)
+	}
+	if err := run("tab-2", true); err != nil {
+		t.Fatalf("tab-2 refused while tab-23 exists (prefix match): %v", err)
 	}
 }

@@ -52,10 +52,16 @@ func (f *fakeSessionCommandExecutor) ExecCommandAgentByID(_ context.Context, _ i
 		}
 		f.sessions[command[3]] = true
 	case len(command) == 4 && command[0] == "tmux" && command[1] == "kill-session":
-		if !f.sessions[command[3]] {
+		// tmux matches "-t name" by prefix ("tab" would kill "tab-2", "agen"
+		// the default tab); the handler must use the exact form "=name".
+		if !strings.HasPrefix(command[3], "=") {
+			return fmt.Errorf("non-exact tmux target %q", command[3])
+		}
+		name := strings.TrimPrefix(command[3], "=")
+		if !f.sessions[name] {
 			return fmt.Errorf("not found")
 		}
-		delete(f.sessions, command[3])
+		delete(f.sessions, name)
 	default:
 		return fmt.Errorf("unexpected command")
 	}

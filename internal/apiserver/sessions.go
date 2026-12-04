@@ -184,7 +184,7 @@ func (s *Server) handleDeleteSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var out bytes.Buffer
-	err = s.execSessionCommand(r.Context(), target, []string{"tmux", "kill-session", "-t", name}, &out)
+	err = s.execSessionCommand(r.Context(), target, []string{"tmux", "kill-session", "-t", "=" + name}, &out)
 	if err != nil {
 		writeError(w, http.StatusNotFound, errors.New("terminal session not found"))
 		return
