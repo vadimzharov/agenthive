@@ -102,7 +102,8 @@ type StoredSpec struct {
 	// this through: naming a RuntimeClass the target node doesn't
 	// actually support fails at pod admission/scheduling, the same way a
 	// typo'd StorageClassName would.
-	RuntimeClassName string `json:"runtimeClassName,omitempty"`
+	RuntimeClassName       string `json:"runtimeClassName,omitempty"`
+	ReadOnlyRootFilesystem bool   `json:"readOnlyRootFilesystem,omitempty"`
 
 	ImageRepository string `json:"imageRepository"`
 	ImageTag        string `json:"imageTag"`
@@ -591,7 +592,8 @@ type CreateRequest struct {
 	// runtime. See StoredSpec.RuntimeClassName's doc comment -- also
 	// settable on UpdateRequest below, unlike AgentType, since this
 	// doesn't touch anything immutable.
-	RuntimeClassName string `json:"runtimeClassName,omitempty"`
+	RuntimeClassName       string `json:"runtimeClassName,omitempty"`
+	ReadOnlyRootFilesystem bool   `json:"readOnlyRootFilesystem,omitempty"`
 
 	ImageRepository string `json:"imageRepository"`
 	ImageTag        string `json:"imageTag"`
@@ -830,7 +832,8 @@ type UpdateRequest struct {
 	// explicitly clear it back to the cluster default through Update,
 	// only change it to a different named RuntimeClass). See
 	// StoredSpec.RuntimeClassName's doc comment.
-	RuntimeClassName string `json:"runtimeClassName"`
+	RuntimeClassName       string `json:"runtimeClassName"`
+	ReadOnlyRootFilesystem *bool  `json:"readOnlyRootFilesystem,omitempty"`
 
 	ImageRepository string `json:"imageRepository"`
 	ImageTag        string `json:"imageTag"`

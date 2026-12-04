@@ -80,6 +80,9 @@ spec:
         - name: agent-tools-copy
           image: "{{ .Values.toolsImage.repository }}:{{ .Values.toolsImage.tag }}"
           securityContext:
+            {{- if .Values.readOnlyRootFilesystem }}
+            readOnlyRootFilesystem: true
+            {{- end }}
             runAsUser: 1000
             runAsGroup: 1000
             runAsNonRoot: true
@@ -95,6 +98,10 @@ spec:
               mkdir -p /mnt/agent-tools/root
               tar -C /opt/agent-tools-root --exclude=./lib/apk/exec -cf - . | tar -C /mnt/agent-tools/root -xf -
           volumeMounts:
+            {{- if .Values.readOnlyRootFilesystem }}
+            - name: tmp
+              mountPath: /tmp
+            {{- end }}
             - name: agent-tools
               mountPath: /mnt/agent-tools
       containers:
@@ -220,11 +227,18 @@ spec:
             - name: GIT_EXEC_PATH
               value: /opt/agent-tools/root/usr/libexec/git-core
           securityContext:
+            {{- if .Values.readOnlyRootFilesystem }}
+            readOnlyRootFilesystem: true
+            {{- end }}
             runAsNonRoot: true
             allowPrivilegeEscalation: false
             capabilities:
               drop: ["ALL"]
           volumeMounts:
+            {{- if .Values.readOnlyRootFilesystem }}
+            - name: tmp
+              mountPath: /tmp
+            {{- end }}
             - name: workspace
               mountPath: /workspace
             - name: agent-tools
@@ -244,6 +258,10 @@ spec:
               readOnly: true
             {{- end }}
       volumes:
+        {{- if .Values.readOnlyRootFilesystem }}
+        - name: tmp
+          emptyDir: {}
+        {{- end }}
         - name: workspace
           persistentVolumeClaim:
             claimName: {{ default (printf "%s-workspace" .Release.Name) .Values.persistence.workspace.claimName }}

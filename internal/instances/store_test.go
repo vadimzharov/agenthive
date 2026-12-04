@@ -47,7 +47,7 @@ func fullSpec() StoredSpec {
 		DeletionProtection: true,
 		Name:               "dev", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp",
 		Provisioning: true, AgentType: AgentClaude, WorkloadName: "claude-dev",
-		RuntimeClassName: "kata", ImageRepository: "repo/img", ImageTag: "v1",
+		RuntimeClassName: "kata", ReadOnlyRootFilesystem: true, ImageRepository: "repo/img", ImageTag: "v1",
 		ToolsImageRepository: "repo/tools", ToolsImageTag: "v2", ToolsDeliveryMode: "image-volume",
 		ToolboxDisabled:   true,
 		StorageConfigSize: "1Gi", StorageDataSize: "2Gi", StorageWorkspaceSize: "3Gi", StorageClassName: "fast",

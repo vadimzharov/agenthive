@@ -1256,3 +1256,6 @@ llm:
 # Injected by AgentHive when its in-cluster HTTPS listener is enabled.
 agenthiveCA:
   enabled: false
+
+# Make supported agent and init containers use a read-only root filesystem.
+readOnlyRootFilesystem: false

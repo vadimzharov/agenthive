@@ -85,6 +85,9 @@ spec:
         - name: ssh-stage
           image: {{ include "agenthive-instance.runtimeImageRef" . | quote }}
           securityContext:
+            {{- if .Values.readOnlyRootFilesystem }}
+            readOnlyRootFilesystem: true
+            {{- end }}
             runAsUser: 1000
             runAsGroup: 1000
             runAsNonRoot: true
@@ -249,6 +252,9 @@ spec:
             {{- end }}
           {{- include "agenthive-instance.customEnv" . | nindent 12 }}
           securityContext:
+            {{- if .Values.readOnlyRootFilesystem }}
+            readOnlyRootFilesystem: true
+            {{- end }}
             runAsUser: 1000
             runAsGroup: 1000
             runAsNonRoot: true
@@ -256,6 +262,10 @@ spec:
             capabilities:
               drop: ["ALL"]
           volumeMounts:
+            {{- if .Values.readOnlyRootFilesystem }}
+            - name: tmp
+              mountPath: /tmp
+            {{- end }}
             {{- include "agenthive-instance.caMount" . | nindent 12 }}
             {{- include "agenthive-instance.toolchainMounts" . | nindent 12 }}
             {{- include "agenthive-instance.buildkitMounts" . | nindent 12 }}
@@ -355,6 +365,9 @@ spec:
             {{- end }}
           {{- include "agenthive-instance.customEnv" . | nindent 12 }}
           securityContext:
+            {{- if .Values.readOnlyRootFilesystem }}
+            readOnlyRootFilesystem: true
+            {{- end }}
             runAsUser: 1000
             runAsGroup: 1000
             runAsNonRoot: true
@@ -362,6 +375,10 @@ spec:
             capabilities:
               drop: ["ALL"]
           volumeMounts:
+            {{- if .Values.readOnlyRootFilesystem }}
+            - name: tmp
+              mountPath: /tmp
+            {{- end }}
             {{- include "agenthive-instance.caMount" . | nindent 12 }}
             {{- include "agenthive-instance.toolchainMounts" . | nindent 12 }}
             {{- include "agenthive-instance.buildkitMounts" . | nindent 12 }}
@@ -481,6 +498,9 @@ spec:
             {{- end }}
           {{- include "agenthive-instance.customEnv" . | nindent 12 }}
           securityContext:
+            {{- if .Values.readOnlyRootFilesystem }}
+            readOnlyRootFilesystem: true
+            {{- end }}
             runAsUser: 1000
             runAsGroup: 1000
             runAsNonRoot: true
@@ -488,6 +508,10 @@ spec:
             capabilities:
               drop: ["ALL"]
           volumeMounts:
+            {{- if .Values.readOnlyRootFilesystem }}
+            - name: tmp
+              mountPath: /tmp
+            {{- end }}
             {{- include "agenthive-instance.caMount" . | nindent 12 }}
             {{- include "agenthive-instance.toolchainMounts" . | nindent 12 }}
             {{- include "agenthive-instance.buildkitMounts" . | nindent 12 }}
@@ -544,6 +568,10 @@ spec:
             {{- toYaml .Values.resources | nindent 12 }}
         {{- end }}
       volumes:
+        {{- if .Values.readOnlyRootFilesystem }}
+        - name: tmp
+          emptyDir: {}
+        {{- end }}
         - name: file-credentials
           secret:
             secretName: {{ .Release.Name }}-files
