@@ -78,6 +78,9 @@ func newTerminalProxy(upstream *url.URL, prefix, authHeader string) *httputil.Re
 // sees or re-enters ttyd's own basic-auth prompt going through this path,
 // same as they're never asked to separately log into code-server.
 func (s *Server) handleInstanceTerminal(w http.ResponseWriter, r *http.Request) {
+	if !validTerminalSessionArg(w, r) {
+		return
+	}
 	idParam := r.PathValue("id")
 	if idParam == "" {
 		idParam = r.PathValue("name")
@@ -106,11 +109,8 @@ func (s *Server) handleInstanceTerminal(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) handleTokenizedTerminal(w http.ResponseWriter, r *http.Request, idParam, tokenStr string) {
-	if values, present := r.URL.Query()["arg"]; present {
-		if len(values) != 1 || !validSessionName.MatchString(values[0]) {
-			writeError(w, http.StatusBadRequest, errors.New("invalid terminal session name"))
-			return
-		}
+	if !validTerminalSessionArg(w, r) {
+		return
 	}
 	// Token already validated in the middleware; re-extract claims for
 	// the instance-ID binding check.
@@ -161,4 +161,12 @@ func (s *Server) handleTokenizedTerminal(w http.ResponseWriter, r *http.Request,
 		writeError(w, http.StatusBadGateway, errors.New("couldn't reach this instance's terminal -- it may still be starting up"))
 	}
 	proxy.ServeHTTP(w, r)
+}
+
+func validTerminalSessionArg(w http.ResponseWriter, r *http.Request) bool {
+	if values, present := r.URL.Query()["arg"]; present && (len(values) != 1 || !validSessionName.MatchString(values[0])) {
+		writeError(w, http.StatusBadRequest, errors.New("invalid terminal session name"))
+		return false
+	}
+	return true
 }
