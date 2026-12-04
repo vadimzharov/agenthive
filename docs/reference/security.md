@@ -626,6 +626,16 @@ summarizes the security posture of each container.
 | k8s sandbox namespace | N/A (agent-deployed) | N/A | N/A | `hive-<id>-sandbox` (restricted, configurable to baseline) | `agent-sa` → `agenthive-sandbox` ClusterRole | default-deny + per-peer allow policies |
 | AgentHive Deployment | UID 1000, non-root, readOnlyRootFS | drop ALL | RuntimeDefault | `agenthive` (no PSA set by chart) | `agenthive` SA | no NP rendered by chart |
 
+**Optional read-only root filesystem for an agent:** when
+`readOnlyRootFilesystem` is enabled, the main agent container, passwd and
+runtime/toolbox copy init containers, SSH staging init container, and the
+clone Kubernetes Job's containers use a read-only root filesystem. Writable
+paths needed by these workloads are mounted storage, including `/tmp`
+(provided by an `emptyDir` volume). The browser sidecar and registry already
+use a read-only root filesystem regardless of this option. Code-server and
+BuildKit are not changed by the option. The setting is off by default; see
+[Create and edit an agent](../use/create-edit-agent.md#read-only-root-filesystem).
+
 **Why:**
 
 - **Agent containers (all types)** run as UID 1000 with all
