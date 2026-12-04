@@ -51,7 +51,7 @@ An HTTPRoute is a Kubernetes Gateway API resource that directs web traffic to a 
 An Ingress is a Kubernetes resource for routing external HTTP or HTTPS traffic to services in the cluster. AgentHive can create one when ingress routing is configured. See [Install AgentHive](../admin/install.md#install).
 
 ### Kubernetes ConfigMap {#kubernetes-configmap}
-A Kubernetes ConfigMap holds non-secret configuration for workloads. AgentHive uses ConfigMaps for configuration and credential metadata. See [Storage](storage.md#control-plane-namespace).
+A Kubernetes ConfigMap holds non-secret configuration for workloads. AgentHive uses Kubernetes ConfigMaps for configuration and credential metadata. See [Storage](storage.md#control-plane-namespace).
 
 ### Kubernetes Job {#kubernetes-job}
 A Kubernetes Job runs a workload to completion. AgentHive uses one for a task agent, which stops after its task finishes. See [Tasks](../use/tasks.md#task-agents).
