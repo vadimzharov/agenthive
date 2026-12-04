@@ -230,12 +230,12 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
           than overflow: an overflowing header widens the page, and the
           scrollbars that brings shift the centered tabs too. The
           namespace gives way before the name. */}
-      <header className="agent-header grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-4 border-b border-border px-6 py-3 shrink-0">
+      <header className="agent-header grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-4 border-b border-border px-6 py-3 shrink-0 max-md:grid-cols-[minmax(0,1fr)_minmax(0,auto)]">
         <div className="-m-1 flex min-w-0 items-center gap-3 overflow-hidden p-1">
           <Button variant="ghost" size="sm" onClick={onBack} className="shrink-0">
             <ArrowLeft className="h-3.5 w-3.5" /> Agents
           </Button>
-          <span className="min-w-0 truncate font-medium text-sm" title={name}>
+          <span className="min-w-[6rem] max-w-56 truncate font-medium text-sm" title={name}>
             {name}
           </span>
           <ModeIcon instance={instance} />
@@ -253,7 +253,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
           </span>
         </div>
 
-        <div className="flex items-center rounded-md bg-muted p-0.5">
+        <div className="flex items-center rounded-md bg-muted p-0.5 max-md:col-span-2 max-md:row-start-2 max-md:justify-self-center">
           {tabs.map(({ id, label, pod }) => {
             const disabled = (pod && isFinishedTask) || (pod && !actions.podTabsEnabled);
             const title = pod && !actions.podTabsEnabled ? "Agent is stopped; start it to use the terminal" : (pod && isFinishedTask ? "Task finished: no running pod" : undefined);
