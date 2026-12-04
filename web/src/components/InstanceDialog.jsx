@@ -705,7 +705,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       payload.restoreConfigFromId = form.restoreConfigFrom === NONE ? "" : form.restoreConfigFrom;
       payload.repos = form.repos.map((r) => ({ url: r.url.trim(), ref: (r.ref || "").trim() }));
       payload.cloneIntoSubdir = form.repos.length === 1 && form.cloneIntoSubdir;
-      payload.llmSetDefault = form.llmSetDefault;
+      payload.llmSetDefault = llmChoice !== "none" && form.llmSetDefault;
       payload.mode = form.mode;
       if (form.mode === "task") {
         payload.taskInstructions = form.taskInstructions;
