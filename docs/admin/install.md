@@ -116,7 +116,7 @@ and `/opt/agent-tools-root`.
 The chart enables AgentHive's internal HTTPS listener by default. Its Kubernetes Service
 exposes port `443` for HTTPS and the existing HTTP port `80`; set
 `tls.internal.enabled: false` to disable the HTTPS listener. The chart value
-`clusterDomain` defaults to `cluster.local` and is used for the Service's
+`clusterDomain` defaults to `cluster.local` and is used for the Kubernetes Service's
 fully qualified in-cluster certificate name.
 
 With the default TLS setting, AgentHive publishes its CA certificate to each
