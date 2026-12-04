@@ -33,6 +33,7 @@ folder is for, the style and terminology rules, and how to check a change.
 | [Create and edit an agent](use/create-edit-agent.md) | Step-by-step guide to creating and editing agents, modes, capabilities, credentials and storage. |
 | [API reference](api/index.md) | Interactive route reference; API client guides are under `api/guides/`. |
 | [Security model](concepts/security-model.md) | What keeps an agent contained and what it can still do, in plain language. |
+| [Agents](concepts/agents.md) | Agent types, modes, saved configs, and what persists. |
 | [Security reference](reference/security.md) | Auth internals, access control, privileges, RBAC and compromise impact, network policies, API keys, audit log. |
 | [Architecture](architecture.md) | How it works inside, design decisions, and how each feature was verified. |
 | [The harness](concepts/harness.md) | How each agent's isolated environment is built, and what every agent gets by default. |
@@ -40,6 +41,8 @@ folder is for, the style and terminology rules, and how to check a change.
 | [Design](concepts/design.md) | Public overview of AgentHive components, agent creation, state, capabilities and design decisions. |
 | [External URLs](use/external-urls.md) | Reaching an agent's terminal, web UI or browser from outside the dashboard. |
 | [Storage](reference/storage.md) | Where AgentHive stores records, credentials, task data and persistent volumes; retention and backup boundaries. |
+| [Agent environment variables](reference/agent-environment.md) | Variables AgentHive sets in agent pods and names users cannot override. |
+| [Chart values](reference/chart-values.md) | Admin-set values for the AgentHive Helm chart and their defaults. |
 | [Troubleshooting](reference/troubleshooting.md) | Common agent, sign-in, network, upload and update problems, organized by symptom. |
 | [Glossary](reference/glossary.md) | Plain-language definitions of AgentHive and Kubernetes terms used across the guides. |
 | [Development](development.md) | Running from source, repo layout, frontend stack. |

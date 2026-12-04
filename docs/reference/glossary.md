@@ -3,7 +3,7 @@
 AgentHive and Kubernetes terms used in the published guides, in one alphabetical list.
 
 ### Agent {#agent}
-An agent is an isolated coding-agent environment that you create and manage in AgentHive. Choose persistent or task mode depending on whether you want to keep working in the same environment. See [Create and edit an agent](../use/create-edit-agent.md).
+An agent is an isolated coding-agent environment that you create and manage in AgentHive. Choose persistent or task mode depending on whether you want to keep working in the same environment. See [Agents](../concepts/agents.md).
 
 ### Agent runtime {#agent-runtime}
 The agent runtime is the small image that starts the coding agent and prepares its environment. It works with the toolbox image to provide the tools the agent needs. See [Create and edit an agent](../use/create-edit-agent.md#agent-tools-toolbox).
@@ -72,7 +72,7 @@ A NetworkPolicy is a Kubernetes rule that controls which network connections can
 The owner is the user account that owns an agent or library item. Ownership determines who can manage the item, subject to sharing and administrator access. See [Users and access](../admin/users-and-access.md#owners-and-visibility).
 
 ### Persistent agent {#persistent-agent}
-A persistent agent keeps its workspace and state so you can return to it after stopping or restarting it. Use it for ongoing work across sessions. See [Agents and the Hive view](../use/agents.md).
+A persistent agent keeps its workspace and state so you can return to it after stopping or restarting it. Use it for ongoing work across sessions. See [Agents](../concepts/agents.md).
 
 ### Persistent volume claim (PVC) {#persistent-volume-claim-pvc}
 A persistent volume claim (PVC) asks Kubernetes for storage that outlives an individual pod. AgentHive uses persistent volumes for agent workspaces and other data. See [Storage](storage.md#persistent-volumes-and-deletion).
@@ -93,7 +93,7 @@ A Pod Security level is a Kubernetes baseline for restricting what workloads may
 A RuntimeClass selects a container runtime configuration for a pod, which can provide additional isolation. Some AgentHive capability settings can select a RuntimeClass when the cluster offers one. See [The Harness page](../admin/harness-page.md#buildkit-isolation).
 
 ### Saved config {#saved-config}
-A saved config is a snapshot of an agent's configuration that can be used to start another agent of the same type. Depending on the agent, it can include tool settings and session data. See [Credentials, repositories and saved configs](../use/credentials.md#saved-configs).
+A saved config is a snapshot of an agent's configuration that can be used to start another agent of the same type. Depending on the agent, it can include tool settings and session data. See [Agents](../concepts/agents.md).
 
 ### Kubernetes Secret {#kubernetes-secret}
 A Kubernetes Secret stores sensitive data for use by workloads or cluster services. AgentHive uses these for credentials and other protected values; access to them should be restricted. See [Security reference](security.md#data-deletion-and-retention).
@@ -114,7 +114,7 @@ A StorageClass tells Kubernetes how to provision persistent storage. The cluster
 A subject is the identity string AgentHive records as an owner, such as `local:alice` for a local account or `proxy:<id>` for a user signed in through an authenticating proxy. See [Users and access](../admin/users-and-access.md#owners-and-visibility).
 
 ### Task agent {#task-agent}
-A task agent runs one task and then stops, rather than keeping a long-lived workspace for ongoing work. See [Tasks](../use/tasks.md#task-agents).
+A task agent runs one task and then stops, rather than keeping a long-lived workspace for ongoing work. See [Agents](../concepts/agents.md).
 
 ### Task on a persistent agent {#task-on-a-persistent-agent}
 A task on a persistent agent is queued work that runs in an existing persistent agent's environment. It lets you ask for a focused task while keeping that agent's workspace. See [Tasks](../use/tasks.md#tasks-on-persistent-agents).
