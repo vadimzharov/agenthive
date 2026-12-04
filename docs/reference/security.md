@@ -14,13 +14,13 @@ it up is covered in [Sign-in setup](../admin/sign-in.md).
 
 ### Local accounts {#local-accounts}
 
-- **Local accounts (`auth.mode=local`).** Users are stored in a Kubernetes
-    Kubernetes Secret in htpasswd format (bcrypt only; non-bcrypt hashes are rejected
+- **Local accounts (`auth.mode=local`).** Users are stored as a Kubernetes Secret
+    in htpasswd format (bcrypt only; non-bcrypt hashes are rejected
     at load time). The session cookie (`agenthive-session`) is signed with
     HMAC-SHA256, marked `HttpOnly`, `Secure`, and `SameSite=Lax`, and
     contains a SHA-256 fingerprint of the user's bcrypt hash. Changing a
-    user's password in the Kubernetes Secret invalidates all existing sessions for
-    that user within seconds (the Kubernetes Secret is watched, not polled). The
+    user's password in the Kubernetes Secret invalidates all existing sessions
+    for that user within seconds (the Kubernetes Secret is watched, not polled). The
     cookie is valid for 12 hours.
 - **Local auth rate limits.** Failed login attempts are limited per
     (username, IP) to 10 per minute and per username (across all IPs) to
