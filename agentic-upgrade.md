@@ -68,7 +68,8 @@ existing install, follow [`agentic-install.md`](agentic-install.md) instead.
   any later release that removes the flat fields from the CRD. After this
   migration, rolling back below v0.6.8 is unsupported: restore the backup or
   roll forward. The migration marker is `agenthive-capability-migration` in
-  the AgentHive namespace, with `capabilities-map: v1` after the leader's
+  the AgentHive namespace as a Kubernetes ConfigMap, with
+  `capabilities-map: v1` after the leader's
   sweep completes.
 - **Crossing v0.3.0 is a two-part job.** Instances created before v0.3.0
   stop being managed by AgentHive after the upgrade (they keep running, but
