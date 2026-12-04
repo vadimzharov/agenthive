@@ -193,3 +193,17 @@ drop the finalizer -- this deletes the record only, not the instance's
 kubectl -n agenthive patch agentinstance <id> --type merge -p '{"metadata":{"finalizers":null}}'
 ```
 
+The capability definitions (`AgentCapability` objects in AgentHive's
+namespace) have a finalizer too, `agenthive.io/in-use`, which AgentHive
+removes only while it runs and no agent uses the capability. After
+`helm uninstall` nothing removes it, so deleting AgentHive's namespace or
+the `agentcapabilities.agenthive.io` CRD hangs. Once the agents are gone,
+clear it first:
+
+```sh
+kubectl -n agenthive get agentcapabilities -o name | \
+  xargs -r -I{} kubectl -n agenthive patch {} --type merge -p '{"metadata":{"finalizers":null}}'
+kubectl delete namespace agenthive
+kubectl delete crd agentcapabilities.agenthive.io
+```
+
