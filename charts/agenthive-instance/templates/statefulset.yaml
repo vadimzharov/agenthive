@@ -742,6 +742,19 @@ spec:
       # Always rendered: the toolchain volumes and agent-entrypoint are
       # needed regardless of which optional features below are on.
       volumes:
+        {{- if not .Values.restoreConfig.enabled }}
+        - name: config
+          persistentVolumeClaim:
+            claimName: {{ default (printf "%s-config" .Release.Name) .Values.persistence.config.claimName }}
+        {{- end }}
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ default (printf "%s-data" .Release.Name) .Values.persistence.data.claimName }}
+        {{- if not .Values.cloneRepo.enabled }}
+        - name: workspace
+          persistentVolumeClaim:
+            claimName: {{ default (printf "%s-workspace" .Release.Name) .Values.persistence.workspace.claimName }}
+        {{- end }}
         - name: file-credentials
           secret:
             secretName: {{ .Release.Name }}-files
@@ -779,7 +792,7 @@ spec:
         # StatefulSet (and the pod that would otherwise own it) exists.
         - name: workspace
           persistentVolumeClaim:
-            claimName: {{ .Release.Name }}-workspace
+          claimName: {{ default (printf "%s-workspace" .Release.Name) .Values.persistence.workspace.claimName }}
         {{- end }}
         {{- if or .Values.browser.enabled .Values.browserHeadless.enabled }}
         - name: browser-tmp
@@ -801,7 +814,7 @@ spec:
         # exists" conflict with the object AgentHive already created.
         - name: config
           persistentVolumeClaim:
-            claimName: {{ .Release.Name }}-config
+          claimName: {{ default (printf "%s-config" .Release.Name) .Values.persistence.config.claimName }}
         {{- end }}
         {{- if .Values.dockerConfigSecretName }}
         - name: docker-config
@@ -838,39 +851,4 @@ spec:
           configMap:
             name: {{ .Release.Name }}-codex-config
         {{- end }}
-  volumeClaimTemplates:
-    {{- if not .Values.restoreConfig.enabled }}
-    - metadata:
-        name: config
-      spec:
-        {{- if .Values.storageClassName }}
-        storageClassName: {{ .Values.storageClassName | quote }}
-        {{- end }}
-        accessModes: ["ReadWriteOnce"]
-        resources:
-          requests:
-            storage: {{ .Values.persistence.config.size }}
-    {{- end }}
-    - metadata:
-        name: data
-      spec:
-        {{- if .Values.storageClassName }}
-        storageClassName: {{ .Values.storageClassName | quote }}
-        {{- end }}
-        accessModes: ["ReadWriteOnce"]
-        resources:
-          requests:
-            storage: {{ .Values.persistence.data.size }}
-    {{- if not .Values.cloneRepo.enabled }}
-    - metadata:
-        name: workspace
-      spec:
-        {{- if .Values.storageClassName }}
-        storageClassName: {{ .Values.storageClassName | quote }}
-        {{- end }}
-        accessModes: ["ReadWriteOnce"]
-        resources:
-          requests:
-            storage: {{ .Values.persistence.workspace.size }}
-    {{- end }}
 {{- end }}

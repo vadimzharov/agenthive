@@ -17,6 +17,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/version"
@@ -1053,6 +1054,9 @@ func (p *Provisioner) CheckUpdateAvailable(ctx context.Context, id string, req U
 	if err != nil {
 		return checkCreateWarnings{}, fmt.Errorf("loading instance: %w", err)
 	}
+	if err := p.checkPersistentVolumeUpdate(ctx, *existing, req); err != nil {
+		return checkCreateWarnings{}, err
+	}
 	if err := validateQuantities(updateQuantityFields(req, existing)); err != nil {
 		return checkCreateWarnings{}, err
 	}
@@ -1123,6 +1127,61 @@ func (p *Provisioner) CheckUpdateAvailable(ctx context.Context, id string, req U
 	}
 
 	return warnings, nil
+}
+
+// checkPersistentVolumeUpdate validates growth against the live claims. Helm
+// remains the sole writer of PVC requests; this is only a read-only precheck.
+func (p *Provisioner) checkPersistentVolumeUpdate(ctx context.Context, spec StoredSpec, req UpdateRequest) error {
+	if firstNonEmpty(spec.Mode, "persistent") != "persistent" {
+		return nil
+	}
+	if req.StorageConfigSize == "" && req.StorageDataSize == "" && req.StorageWorkspaceSize == "" {
+		return nil
+	}
+	sts, err := p.k8s.AppsV1().StatefulSets(spec.Namespace).Get(ctx, spec.workloadName(), metav1.GetOptions{})
+	if err != nil {
+		return fmt.Errorf("checking persistent volumes: %w", err)
+	}
+	if len(sts.Spec.VolumeClaimTemplates) != 0 {
+		return fmt.Errorf("this agent's volumes haven't been migrated to v0.7.0 yet: the StatefulSet still uses volume claim templates")
+	}
+	requested := map[string]string{"config": req.StorageConfigSize, "data": req.StorageDataSize, "workspace": req.StorageWorkspaceSize}
+	current := map[string]string{"config": spec.StorageConfigSize, "data": spec.StorageDataSize, "workspace": spec.StorageWorkspaceSize}
+	for role, next := range requested {
+		if next == "" || next == current[role] {
+			continue
+		}
+		want, e := resource.ParseQuantity(next)
+		if e != nil {
+			continue
+		}
+		claim := volumeClaimName(spec, role)
+		pvc, e := p.k8s.CoreV1().PersistentVolumeClaims(spec.Namespace).Get(ctx, claim, metav1.GetOptions{})
+		if e != nil {
+			return fmt.Errorf("checking %s volume PVC %q: %w", role, claim, e)
+		}
+		old, ok := pvc.Spec.Resources.Requests[corev1.ResourceStorage]
+		if !ok {
+			old = pvc.Status.Capacity[corev1.ResourceStorage]
+		}
+		if want.Cmp(old) < 0 {
+			return fmt.Errorf("%s volume cannot be shrunk", role)
+		}
+		if want.Cmp(old) == 0 {
+			continue
+		}
+		if pvc.Spec.StorageClassName == nil || *pvc.Spec.StorageClassName == "" {
+			return fmt.Errorf("%s volume has no StorageClass and cannot be expanded", role)
+		}
+		sc, e := p.k8s.StorageV1().StorageClasses().Get(ctx, *pvc.Spec.StorageClassName, metav1.GetOptions{})
+		if e != nil {
+			return fmt.Errorf("checking %s volume StorageClass %q: %w", role, *pvc.Spec.StorageClassName, e)
+		}
+		if sc.AllowVolumeExpansion == nil || !*sc.AllowVolumeExpansion {
+			return fmt.Errorf("%s volume: StorageClass `%s` doesn't allow volume expansion", role, sc.Name)
+		}
+	}
+	return nil
 }
 
 // Update applies changed fields to an existing instance: merges non-empty
@@ -1492,6 +1551,9 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	cr, err := p.store.GetCR(ctx, spec.ID)
 	if err != nil {
 		return nil, fmt.Errorf("loading instance: %w", err)
+	}
+	if err := p.checkPersistentVolumeUpdate(ctx, *existing, req); err != nil {
+		return nil, err
 	}
 	pw := pendingPasswords{Server: req.ServerPassword, Browser: req.BrowserPassword}
 	if err := p.store.WritePendingCredentials(ctx, spec.ID, pw, cr); err != nil {
@@ -2478,9 +2540,9 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 		"storageClassName":  spec.StorageClassName,
 		"runtimeClassName":  spec.RuntimeClassName,
 		"persistence": map[string]interface{}{
-			"config":    map[string]interface{}{"size": spec.StorageConfigSize},
-			"data":      map[string]interface{}{"size": spec.StorageDataSize},
-			"workspace": map[string]interface{}{"size": spec.StorageWorkspaceSize},
+			"config":    map[string]interface{}{"size": spec.StorageConfigSize, "claimName": volumeClaimName(spec, "config")},
+			"data":      map[string]interface{}{"size": spec.StorageDataSize, "claimName": volumeClaimName(spec, "data")},
+			"workspace": map[string]interface{}{"size": spec.StorageWorkspaceSize, "claimName": volumeClaimName(spec, "workspace")},
 		},
 		"resources": map[string]interface{}{
 			"requests": map[string]interface{}{

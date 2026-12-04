@@ -37,9 +37,12 @@ import (
 // the library's Secret, not even transiently in a request this package
 // handles).
 type StoredSpec struct {
-	Env                []EnvVar     `json:"env,omitempty"`
-	TaskRecords        []TaskRecord `json:"-"`
-	DeletionProtection bool         `json:"deletionProtection"`
+	// VolumeClaimNames preserve the Kubernetes PVC names across chart changes.
+	// Empty entries resolve to <release>-<role> for newly created agents.
+	VolumeClaimNames   map[string]string `json:"-"`
+	Env                []EnvVar          `json:"env,omitempty"`
+	TaskRecords        []TaskRecord      `json:"-"`
+	DeletionProtection bool              `json:"deletionProtection"`
 	// Name is the instance's display and lookup name (the {name} in
 	// /api/instances/{name}, and the Store key). It is NOT a cluster object
 	// name any more (issue #110) -- see ID/Namespace. Must still be a valid
@@ -493,6 +496,13 @@ type StoredSpec struct {
 	// CapabilitiesStatus is the per-capability observed state from the
 	// CR status, populated by crToSpec (#324).
 	CapabilitiesStatus map[string]v1alpha1.InstanceCapabilityStatus `json:"-"`
+}
+
+func volumeClaimName(spec StoredSpec, role string) string {
+	if name := spec.VolumeClaimNames[role]; name != "" {
+		return name
+	}
+	return spec.Namespace + "-" + role
 }
 
 // EnvVar is a visible, non-secret environment variable supplied by the user.

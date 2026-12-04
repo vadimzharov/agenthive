@@ -258,9 +258,10 @@ func (p *Provisioner) restoreConfig(ctx context.Context, spec StoredSpec, savedC
 	pvcName := spec.releaseName() + "-config"
 	pvc := &corev1.PersistentVolumeClaim{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      pvcName,
-			Namespace: ns,
-			Labels:    map[string]string{managedByLabel: managedByValue},
+			Name:        pvcName,
+			Namespace:   ns,
+			Labels:      map[string]string{"app.kubernetes.io/managed-by": "Helm"},
+			Annotations: map[string]string{"meta.helm.sh/release-name": spec.releaseName(), "meta.helm.sh/release-namespace": ns, "helm.sh/resource-policy": "keep"},
 		},
 		Spec: corev1.PersistentVolumeClaimSpec{
 			AccessModes: []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce},
@@ -275,7 +276,7 @@ func (p *Provisioner) restoreConfig(ctx context.Context, spec StoredSpec, savedC
 	}
 	existingPVC, err := p.k8s.CoreV1().PersistentVolumeClaims(ns).Get(ctx, pvcName, metav1.GetOptions{})
 	if err == nil {
-		if existingPVC.Labels[managedByLabel] != managedByValue {
+		if existingPVC.Labels["app.kubernetes.io/managed-by"] != "Helm" && existingPVC.Labels[managedByLabel] != managedByValue {
 			return fmt.Errorf("config PVC %q already exists without %s=%s; leaving it alone", pvcName, managedByLabel, managedByValue)
 		}
 	} else if !apierrors.IsNotFound(err) {
@@ -288,7 +289,7 @@ func (p *Provisioner) restoreConfig(ctx context.Context, spec StoredSpec, savedC
 		if getErr != nil {
 			return fmt.Errorf("checking config PVC %q after create race: %w", pvcName, getErr)
 		}
-		if existingPVC.Labels[managedByLabel] != managedByValue {
+		if existingPVC.Labels["app.kubernetes.io/managed-by"] != "Helm" && existingPVC.Labels[managedByLabel] != managedByValue {
 			return fmt.Errorf("config PVC %q already exists without %s=%s; leaving it alone", pvcName, managedByLabel, managedByValue)
 		}
 	}

@@ -208,12 +208,15 @@ supplementalGroupsPolicy: ""
 persistence:
   # Settings, opencode.json, custom agents/commands/plugins.
   config:
+    claimName: ""
     size: 1Gi
   # Provider credentials (auth.json), session/message history, local db.
   data:
+    claimName: ""
     size: 5Gi
   # Repos opencode operates on.
   workspace:
+    claimName: ""
     size: 20Gi
 
 # One-time git clone into the `workspace` PVC, run as a Helm pre-install

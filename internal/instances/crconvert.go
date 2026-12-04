@@ -10,6 +10,17 @@ import (
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 )
 
+func cloneStringMap(in map[string]string) map[string]string {
+	if in == nil {
+		return nil
+	}
+	out := make(map[string]string, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
+}
+
 // specToCR converts a StoredSpec into the AgentInstance that stores it
 // (issue #139). The fields AgentHive writes as observed state go to status.
 // TaskOutput goes to neither: it's kept in its own ConfigMap (see
@@ -41,6 +52,7 @@ func specToCR(spec StoredSpec, namespace string) *v1alpha1.AgentInstance {
 			Labels:    recordLabels(spec),
 		},
 		Spec: v1alpha1.AgentInstanceSpec{
+			VolumeClaimNames:            cloneStringMap(spec.VolumeClaimNames),
 			Name:                        spec.Name,
 			ID:                          spec.ID,
 			Namespace:                   spec.Namespace,
@@ -136,6 +148,7 @@ func crToSpec(cr *v1alpha1.AgentInstance) StoredSpec {
 	capabilities := crCapabilitiesToStoredSpec(s.Capabilities)
 
 	spec := StoredSpec{
+		VolumeClaimNames:            cloneStringMap(s.VolumeClaimNames),
 		DeletionProtection:          cr.Annotations[deletionProtectionAnnotation] == "true",
 		Name:                        s.Name,
 		ID:                          s.ID,
