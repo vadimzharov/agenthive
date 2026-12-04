@@ -51,11 +51,12 @@ curl -sS -X POST "$AH/api/instances/check" \
 Create only after a successful check. The example uses a placeholder name;
 choose a unique DNS label. `capabilities` is a map keyed by capability ID,
 as shown above. Read `GET /api/capabilities` to discover the catalog,
-settings, and caller-specific availability. REST requests reject the former
-flat capability fields; they are not deprecated request aliases. An explicit
-capabilities map selects the listed
-capabilities, so include `toolbox` whenever a selected capability requires
-it. Only `name` is required. Set optional fields such as
+settings, and caller-specific availability. An explicit `capabilities` map
+selects the listed capabilities, so include `toolbox` whenever a selected
+capability requires it. Legacy flat capability fields are still accepted as
+REST request aliases for compatibility, but the map is the stored form and
+the only capability settings shape in the `AgentInstance` CRD. Only `name`
+is required. Set optional fields such as
 `agentType`, `mode`, `repos`, and credential IDs to values available to the
 current caller. Credentials must be accessible to that caller.
 
@@ -202,9 +203,10 @@ persistent agents.
 Persistent agents can grow, but not shrink, their config, data and workspace
 volumes by sending `storageConfigSize`, `storageDataSize` or
 `storageWorkspaceSize` in an update. The new size must be greater than or
-equal to the current size, and the StorageClass must allow expansion;
-`POST /api/instances/check` applies the same preflight validation. Invalid
-quantities or attempted shrinking return `400`. Some storage systems finish
+equal to the live claim size, and the StorageClass must allow expansion.
+Invalid quantities or attempted shrinking return `400`. Use
+`POST /api/instances/{id}/check` to preflight an update, including volume
+growth and StorageClass expansion support. Some storage systems finish
 expansion only after a restart; inspect each `volumes` entry's
 `resizePending` state and the instance's pending reasons.
 
