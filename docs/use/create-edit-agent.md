@@ -492,7 +492,7 @@ it has: review custom skills before attaching them.
 
 ## Step 5: Credentials {#step-5-credentials}
 
-![Credentials step — SSH deploy key, env secrets and files](../images/new-instance-credentials.png)
+![Credentials step — SSH deploy key and env secrets](../images/new-instance-credentials.png)
 
 Attach [credentials](credentials.md) from your library:
 
