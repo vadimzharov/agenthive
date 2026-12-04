@@ -110,6 +110,19 @@ func (s *Server) handleList(w http.ResponseWriter, r *http.Request) {
 	// Filter by owner for non-admins.
 	id := identityFromContext(r.Context())
 	role := roleFromContext(r.Context())
+	if id.Via == "api-key" && id.APIKeyScope == "instance" {
+		children := make([]*instances.Instance, 0)
+		// TODO(#460): filter directly on spec.ParentID to avoid one resolver
+		// lookup per listed instance once lineage is available here.
+		for _, inst := range list {
+			resolution, err := s.instanceKeyResolver.ResolveInstanceKey(r.Context(), inst.Spec.ID)
+			if err == nil && resolution.ParentID == id.Instance && resolution.ParentID != "" {
+				children = append(children, inst)
+			}
+		}
+		list = children
+		role = "user"
+	}
 	list = s.filterInstances(list, id, role)
 	s.addCredentialRefs(r.Context(), list)
 	childCounts := map[string]int{}
@@ -919,6 +932,9 @@ func (s *Server) handleTransferOwner(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleListSavedConfigs(w http.ResponseWriter, r *http.Request) {
 	id := identityFromContext(r.Context())
 	role := roleFromContext(r.Context())
+	if id.Via == "api-key" && id.APIKeyScope == "instance" {
+		role = "user"
+	}
 	list, err := s.provisioner.ListSavedConfigs(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
@@ -966,6 +982,9 @@ type credentialResponse struct {
 func (s *Server) handleListCredentials(w http.ResponseWriter, r *http.Request) {
 	id := identityFromContext(r.Context())
 	role := roleFromContext(r.Context())
+	if id.Via == "api-key" && id.APIKeyScope == "instance" {
+		role = "user"
+	}
 	list, err := s.creds.List(r.Context(), instances.EffectiveOwner(id.Subject))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
@@ -1916,6 +1935,9 @@ type repositoryResponse struct {
 func (s *Server) handleListRepositories(w http.ResponseWriter, r *http.Request) {
 	id := identityFromContext(r.Context())
 	role := roleFromContext(r.Context())
+	if id.Via == "api-key" && id.APIKeyScope == "instance" {
+		role = "user"
+	}
 	var repos []instances.SavedRepository
 	var err error
 	if role == "admin" {

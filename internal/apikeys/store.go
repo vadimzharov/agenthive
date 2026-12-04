@@ -47,7 +47,8 @@ const (
 	LabelManagedBy = "agenthive"
 
 	// LabelKeyOwner is the label for the owner-key hash (selector use).
-	LabelKeyOwner = "agenthive.io/owner-key"
+	LabelKeyOwner    = "agenthive.io/owner-key"
+	LabelKeyInstance = "agenthive.io/instance"
 
 	LabelKeyKind      = "agenthive.io/kind"
 	LabelKeyKindValue = "api-key"
@@ -88,6 +89,7 @@ type Scope string
 const (
 	ScopeFull     Scope = "full"
 	ScopeReadOnly Scope = "read-only"
+	ScopeInstance Scope = "instance"
 )
 
 // Key is the metadata returned in list responses.
@@ -103,6 +105,7 @@ type Key struct {
 	ExpiresAt    string `json:"expiresAt"`
 	LastUsed     string `json:"lastUsed,omitempty"`
 	Status       string `json:"status"`
+	Instance     string `json:"instance,omitempty"`
 }
 
 // CreateRequest is the request body for creating a new API key.
@@ -116,6 +119,86 @@ type CreateRequest struct {
 type Store struct {
 	client    kubernetes.Interface
 	namespace string
+}
+
+// InstanceKeyResolver validates that an instance exists during startup cleanup.
+type InstanceKeyResolver func(context.Context, string) (bool, error)
+
+// IssueInstanceKey replaces any existing key for the instance and writes the
+// generated value to the instance namespace. The value is never read back.
+func (s *Store) IssueInstanceKey(ctx context.Context, instanceID, instanceNamespace, keyName string) (string, error) {
+	if instanceID == "" || instanceNamespace == "" {
+		return "", errors.New("instance ID and namespace are required")
+	}
+	if !ValidKeyName(keyName) {
+		return "", errors.New("key name must be 1-64 printable characters")
+	}
+	if err := s.RevokeInstanceKey(ctx, instanceID, instanceNamespace); err != nil {
+		return "", err
+	}
+	value, id := GenerateKey()
+	sec := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: SecretName(id), Namespace: s.namespace,
+		Labels:      map[string]string{"app.kubernetes.io/managed-by": LabelManagedBy, LabelKeyKind: LabelKeyKindValue, LabelKeyInstance: instanceID},
+		Annotations: map[string]string{AnnotationScope: string(ScopeInstance), AnnotationKeyName: keyName, AnnotationKeyID: id, AnnotationCreatedAt: time.Now().UTC().Format(time.RFC3339)}},
+		Data: map[string][]byte{"digest": HashSecret(value)}}
+	if _, err := s.client.CoreV1().Secrets(s.namespace).Create(ctx, sec, metav1.CreateOptions{}); err != nil {
+		return "", fmt.Errorf("creating instance API key Secret: %w", err)
+	}
+	podSecret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "agenthive-access", Namespace: instanceNamespace, Labels: map[string]string{"app.kubernetes.io/managed-by": LabelManagedBy}}, Data: map[string][]byte{"api-key": []byte(value)}}
+	_ = s.client.CoreV1().Secrets(instanceNamespace).Delete(ctx, "agenthive-access", metav1.DeleteOptions{})
+	if _, err := s.client.CoreV1().Secrets(instanceNamespace).Create(ctx, podSecret, metav1.CreateOptions{}); err != nil {
+		_ = s.client.CoreV1().Secrets(s.namespace).Delete(ctx, sec.Name, metav1.DeleteOptions{})
+		return "", fmt.Errorf("writing instance API key Secret: %w", err)
+	}
+	return id, nil
+}
+
+// RotateInstanceKey issues a replacement key, invalidating the previous value.
+func (s *Store) RotateInstanceKey(ctx context.Context, instanceID, instanceNamespace, keyName string) (string, error) {
+	return s.IssueInstanceKey(ctx, instanceID, instanceNamespace, keyName)
+}
+
+// RevokeInstanceKey removes the key for one instance and its pod Secret.
+func (s *Store) RevokeInstanceKey(ctx context.Context, instanceID, instanceNamespace string) error {
+	secs, err := s.client.CoreV1().Secrets(s.namespace).List(ctx, metav1.ListOptions{LabelSelector: LabelKeyKind + "=" + LabelKeyKindValue + "," + LabelKeyInstance + "=" + instanceID})
+	if err != nil {
+		return fmt.Errorf("listing instance API keys: %w", err)
+	}
+	for i := range secs.Items {
+		if err := s.client.CoreV1().Secrets(s.namespace).Delete(ctx, secs.Items[i].Name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+			return err
+		}
+	}
+	if instanceID != "" && instanceNamespace != "" {
+		if err := s.client.CoreV1().Secrets(instanceNamespace).Delete(ctx, "agenthive-access", metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+			return fmt.Errorf("deleting instance API key Secret: %w", err)
+		}
+	}
+	return nil
+}
+
+// SweepInstanceKeys removes instance keys whose owning instance no longer exists.
+func (s *Store) SweepInstanceKeys(ctx context.Context, exists InstanceKeyResolver) error {
+	secs, err := s.client.CoreV1().Secrets(s.namespace).List(ctx, metav1.ListOptions{LabelSelector: LabelKeyKind + "=" + LabelKeyKindValue})
+	if err != nil {
+		return fmt.Errorf("listing instance API keys: %w", err)
+	}
+	for i := range secs.Items {
+		if secs.Items[i].Annotations[AnnotationScope] != string(ScopeInstance) {
+			continue
+		}
+		instance := secs.Items[i].Labels[LabelKeyInstance]
+		ok, err := exists(ctx, instance)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			if err := s.client.CoreV1().Secrets(s.namespace).Delete(ctx, secs.Items[i].Name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // NewStore creates a new API key store.
@@ -316,10 +399,12 @@ func (s *Store) Get(ctx context.Context, id, secret string) (*Key, error) {
 		return nil, ErrInvalidKey
 	}
 
-	// Check expiry
-	expiresAt, err := time.Parse(time.RFC3339, sec.Annotations[AnnotationExpiresAt])
-	if err != nil || time.Now().UTC().After(expiresAt) {
-		return nil, ErrExpired
+	// Instance keys have no expiry. Personal keys retain their established expiry behavior.
+	if sec.Annotations[AnnotationScope] != string(ScopeInstance) {
+		expiresAt, err := time.Parse(time.RFC3339, sec.Annotations[AnnotationExpiresAt])
+		if err != nil || time.Now().UTC().After(expiresAt) {
+			return nil, ErrExpired
+		}
 	}
 
 	// Update lastUsedAt (throttled to hourly)
@@ -349,10 +434,9 @@ func (s *Store) updateAnnotation(ctx context.Context, name, key, value string) e
 }
 
 func (s *Store) secretToKey(sec *corev1.Secret) *Key {
-	expiresAt, _ := time.Parse(time.RFC3339, sec.Annotations[AnnotationExpiresAt])
 	now := time.Now().UTC()
 	status := "active"
-	if now.After(expiresAt) {
+	if expires, err := time.Parse(time.RFC3339, sec.Annotations[AnnotationExpiresAt]); err == nil && now.After(expires) {
 		status = "expired"
 	}
 
@@ -365,6 +449,7 @@ func (s *Store) secretToKey(sec *corev1.Secret) *Key {
 		Scope:        Scope(sec.Annotations[AnnotationScope]),
 		CreatedAt:    sec.Annotations[AnnotationCreatedAt],
 		ExpiresAt:    sec.Annotations[AnnotationExpiresAt],
+		Instance:     sec.Labels[LabelKeyInstance],
 		LastUsed:     sec.Annotations[AnnotationLastUsedAt],
 		Status:       status,
 	}
@@ -384,6 +469,9 @@ func (s *Store) List(ctx context.Context, ownerSubject string) ([]*Key, error) {
 	keys := make([]*Key, 0, len(secs.Items))
 	for i := range secs.Items {
 		if !isAPIKeySecret(&secs.Items[i]) {
+			continue
+		}
+		if secs.Items[i].Annotations[AnnotationScope] == string(ScopeInstance) {
 			continue
 		}
 		keys = append(keys, s.secretToKey(&secs.Items[i]))
@@ -421,6 +509,9 @@ func (s *Store) Delete(ctx context.Context, id string) error {
 		return fmt.Errorf("getting API key Secret: %w", err)
 	}
 	if !isAPIKeySecret(sec) {
+		return ErrNotFound
+	}
+	if sec.Annotations[AnnotationScope] == string(ScopeInstance) {
 		return ErrNotFound
 	}
 	if err := s.client.CoreV1().Secrets(s.namespace).Delete(ctx, name, metav1.DeleteOptions{}); err != nil {
