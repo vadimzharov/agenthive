@@ -1,0 +1,161 @@
+# Troubleshooting
+
+This page explains common problems by what you see. The agent's **Status**
+tab shows the current phase, the reason, recent events and, when available,
+container logs. A pod is the Kubernetes unit that runs an agent or one of its
+supporting services.
+
+## An agent stays in Provisioning or becomes Degraded
+
+**What you see:** The phase badge stays **Provisioning** or changes to
+**Degraded**. The line under it may say `ImagePullBackOff`, `CrashLoopBackOff`,
+`Unschedulable`, or that a volume is waiting to bind.
+
+**Why:** Kubernetes has not been able to start the agent or a supporting
+service. Common causes are an unavailable image, a container that keeps
+exiting, no node with enough resources, or storage that the cluster cannot
+provide. Provisioning changes to Degraded after the startup wait expires.
+
+**What to do:** Open the agent's **Status** tab. Check the reason, pod events
+and previous container logs. Correct the image or its registry access, adjust
+resources or storage, or ask the cluster administrator to resolve scheduling
+or storage capacity. See [Agents and the Hive view](../use/agents.md#phase-badge)
+and [Work with an agent](../use/agent-page.md#status).
+
+## A repository clone fails
+
+**What you see:** The phase is **Failed**, or the status line starts with
+`clone` and shows a Git error such as `Permission denied (publickey)`,
+`Host key verification failed`, `Repository not found`, or `Remote branch … not found`.
+
+**Why:** Git could not authenticate to the repository, trust its SSH host,
+find the repository, or find the requested branch or tag.
+
+**What to do:** In the **Status** tab, read the error for each repository.
+Check the repository URL and branch or tag, then attach an SSH credential
+that can read the repository and trusts its host. Choose **Edit & retry** to
+correct the settings and try creation again. See
+[Create and edit an agent](../use/create-edit-agent.md#step-2-repositories)
+and [Credentials](../use/credentials.md).
+
+## Local sign-in fails over plain HTTP
+
+**What you see:** You submit the local login form, but AgentHive does not keep
+you signed in.
+
+**Why:** Local sign-in uses a `Secure` session cookie. Browsers send that
+cookie only over HTTPS, except for a local connection such as
+`kubectl port-forward` to `localhost`.
+
+**What to do:** Serve AgentHive over HTTPS, or access it through a local
+port-forward. See [Sign-in setup](../admin/sign-in.md#local-accounts).
+
+## The terminal says "Press ⏎ to Reconnect" behind a sign-in proxy
+
+**What you see:** With `auth.mode=proxy`, the dashboard works, but the
+**TTY**, **Bash** or **Browser** tab keeps showing "Press ⏎ to Reconnect".
+
+**Why:** These tabs load in frames that prove access with a short-lived token
+in the address instead of your login. The proxy asks those requests to log in
+again, so the frame never connects.
+
+**What to do:** Ask an administrator to let `GET` requests matching
+`^/api/instances/[^/]+/(terminal|browser)/t/` through the proxy without a
+login (for oauth2-proxy, `--skip-auth-route`). See
+[Proxy settings AgentHive needs](../admin/sign-in.md#proxy-settings-agenthive-needs).
+
+## "Failed to fetch" instead of Session expired behind a sign-in proxy
+
+**What you see:** With `auth.mode=proxy`, after a while the UI shows
+"Failed to fetch" errors instead of a **Session expired** message with a
+**Reload** button.
+
+**Why:** When your session at the proxy ends, the proxy redirects API calls
+to its login page. The browser can't follow that redirect for a background
+request, so the request fails. AgentHive can only offer **Reload** when the
+proxy answers with `401`.
+
+**What to do:** Reload the page to sign in again. Ask an administrator to
+make the proxy answer API calls with `401` instead of a redirect (for
+oauth2-proxy, `--api-route=^/api/`). See
+[Proxy settings AgentHive needs](../admin/sign-in.md#proxy-settings-agenthive-needs).
+
+## An agent's public hostname times out
+
+**What you see:** The dashboard works, but an agent's public hostname does
+not answer when `networkPolicy.exposedPorts` is `restricted`.
+
+**Why:** Restricted access allows agent UI traffic only from configured
+network peers. The ingress controller or Gateway that handles the hostname
+may not be included; Cilium's Gateway needs its own allow rule.
+
+**What to do:** Ask an administrator to add the ingress controller's
+namespace to `networkPolicy.ingressFrom`. For Cilium Gateway, keep
+`ciliumGatewayIngress` set to `auto` and confirm the cluster's network plugin
+supports the required policy. See [Network isolation](../admin/network.md#keep-users-agents-apart)
+and [Cilium's Gateway API](../admin/network.md#ciliums-gateway-api).
+
+## A file upload is rejected with HTTP 413
+
+**What you see:** Uploading a file returns `413 Request Entity Too Large`.
+
+**Why:** The upload exceeds the size limit configured on AgentHive or on the
+ingress proxy in front of it.
+
+**What to do:** Ask an administrator to check the ingress request-size limit
+and AgentHive's `uploads.maxFileSize` setting. Increase the applicable limit
+if the file should be accepted. See [Install AgentHive](../admin/install.md)
+for chart configuration.
+
+## An agent shows Restart pending
+
+**What you see:** The agent list shows **Restart pending** after you save a
+change.
+
+**Why:** Some changes are saved immediately but take effect only after the
+agent restarts. The running agent continues with its current configuration
+until then.
+
+**What to do:** When it is safe to interrupt the agent, use **Restart pending**
+to restart it. See [Agents and the Hive view](../use/agents.md#stopping-and-starting-agents)
+and [Agent lifecycle](../concepts/agent-lifecycle.md).
+
+## An agent shows Update available
+
+**What you see:** The agent list shows **Update available**.
+
+**Why:** AgentHive has a newer instance chart or a changed fleet default or
+capability definition that can be applied to this agent.
+
+**What to do:** Review the update details, then use **Update available** to
+apply them. Restart the agent if the UI shows **Restart pending** afterward.
+See [Agents and the Hive view](../use/agents.md#staying-up-to-date)
+and [Upgrade, back up and uninstall](../admin/upgrade.md).
+
+## An opencode agent crash-loops after editing opencode.json
+
+**What you see:** After you save a change to **opencode.json**, the opencode
+agent goes **Degraded** with `CrashLoopBackOff`. Its logs in the **Status**
+tab say the configuration is invalid, for example
+`Missing key provider.llm.models.<model>.limit.output`.
+
+**Why:** opencode checks `opencode.json` when it starts and refuses to run
+with an invalid file. A common case is a per-model `limit` that sets
+`context` but not `output`: opencode needs both.
+
+**What to do:** Edit the agent, fix **opencode.json** (add `output` next to
+`context`, or remove the `limit` block), save, and restart the agent. See
+[opencode.json](../use/create-edit-agent.md#opencode-json).
+
+## Docker build fails with a user-namespace error
+
+**What you see:** The BuildKit daemon reports a user-namespace error and
+Docker builds do not start.
+
+**Why:** The cluster does not support Kubernetes pod user namespaces, or its
+runtime does not enable them for the BuildKit daemon.
+
+**What to do:** Ask an administrator to turn off **Pod user namespace** in
+fleet settings, then retry the build. This setting requires Kubernetes 1.33
+or newer and runtime support when enabled. See
+[The Harness page](../admin/harness-page.md#buildkit-isolation).

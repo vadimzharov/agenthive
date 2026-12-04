@@ -150,6 +150,9 @@ your credentials and environment variables are never shown.
 
 ![Status tab](../images/status.png)
 
+For help with a status message or a common failure, see
+[Troubleshooting](../reference/troubleshooting.md).
+
 ## Pod Security badge and warnings
 
 Kubernetes Pod Security levels limit what the containers in a namespace
