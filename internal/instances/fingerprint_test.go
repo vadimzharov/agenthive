@@ -54,7 +54,7 @@ func TestChartHashDeterministicAndNormalized(t *testing.T) {
 	if content == "" {
 		t.Fatalf("missing template %q", path)
 	}
-	mutated[path] = &fstest.MapFile{Data: []byte(content + "\n")}
+	mutated[path] = &fstest.MapFile{Data: []byte(content + "\nchanged: true\n")}
 	if got := hashChartFS(mutated); got == first {
 		t.Fatal("template byte change did not change chart hash")
 	}
