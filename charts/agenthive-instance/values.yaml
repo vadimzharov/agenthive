@@ -549,7 +549,7 @@ skills:
 
       ```sh
       PARENT=$(ahcurl "$AGENTHIVE_URL/api/instances/$AGENTHIVE_INSTANCE_ID")
-      CHILD=$(printf '%s' "$PARENT" | jq '{agentType:.spec.agentType, llmBaseUrl:.spec.llmBaseUrl, llmApiKeyCredentialId:.spec.llmApiKeyCredentialId, sshCredentialId:.spec.sshCredentialId, envCredentialIds:.spec.envCredentialIds, dockerConfigCredentialIds:.spec.dockerConfigCredentialIds, fileCredentialIds:.spec.fileCredentialIds}')
+      CHILD=$(printf '%s' "$PARENT" | jq '{agentType:.spec.agentType, llmBaseUrl:.spec.llmBaseUrl, llmModels:.spec.llmModels, sshCredentialId:.spec.sshCredentialId, envCredentialIds:.spec.envCredentialIds, fileCredentialIds:.spec.fileCredentialIds}')
       REQUEST=$(printf '%s' "$CHILD" | jq -c '. + {name:"worker-task", mode:"task", taskInstructions:"Implement the requested change"}')
       ahcurl -H 'Content-Type: application/json' \
         -d "$REQUEST" \

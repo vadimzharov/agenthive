@@ -2225,6 +2225,15 @@ func (p *Provisioner) ensureAgentHiveInstanceKey(ctx context.Context, spec Store
 	if _, err := p.instanceKeys.IssueInstanceKey(ctx, spec.ID, spec.Namespace, "agenthive-access: orchestrator"); err != nil {
 		return fmt.Errorf("issuing AgentHive access key: %w", err)
 	}
+	pods, err := p.k8s.CoreV1().Pods(spec.Namespace).List(ctx, metav1.ListOptions{LabelSelector: instanceIDLabel + "=" + spec.ID})
+	if err != nil {
+		return fmt.Errorf("finding pods to refresh after key repair: %w", err)
+	}
+	for i := range pods.Items {
+		if err := p.k8s.CoreV1().Pods(spec.Namespace).Delete(ctx, pods.Items[i].Name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+			return fmt.Errorf("restarting pod %q after key repair: %w", pods.Items[i].Name, err)
+		}
+	}
 	return nil
 }
 

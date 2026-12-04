@@ -1,7 +1,9 @@
 package instances
 
 import (
+	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -24,6 +26,20 @@ func TestAgentHiveAccessDepthAndValues(t *testing.T) {
 	got := values["agenthiveAccess"].(map[string]interface{})
 	if got["maxChildren"] != 4 || got["secretName"] != "agenthive-access" {
 		t.Fatalf("unexpected chart values: %#v", got)
+	}
+}
+
+func TestAgentHiveAccessSettingsRejectReservedAndUnknownKeys(t *testing.T) {
+	p, _ := newCapabilityTestProvisioner(t)
+	for _, tc := range []struct{ raw, want string }{
+		{`{"children":[]}`, "children is reserved"},
+		{`{"unexpected":true}`, `setting "unexpected" is unknown`},
+		{`{"maxChildren":"many"}`, "must be an integer"},
+	} {
+		err := p.validateAgentHiveAccessSettings(context.Background(), map[string]json.RawMessage{"agenthive-access": json.RawMessage(tc.raw)})
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("settings %s error = %v, want %q", tc.raw, err, tc.want)
+		}
 	}
 }
 
