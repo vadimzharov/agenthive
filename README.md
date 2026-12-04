@@ -68,7 +68,7 @@ Every agent gets the guardrails Kubernetes offers, without any setup:
 
 Outbound traffic stays open so agents can reach their LLM and git hosts.
 Add an egress policy that fits your cluster, and use a CNI that enforces
-NetworkPolicies. The [security model](docs/concepts/security-model.md) covers these points
+NetworkPolicies. The [security model](https://vadimzharov.github.io/agenthive/concepts/security-model/) covers these points
 and the rest of the threat model.
 
 ### Everything in the browser
@@ -124,10 +124,10 @@ kubectl -n agenthive port-forward svc/agenthive 8080:80
 # open http://localhost:8080 and sign in as admin
 ```
 
-[Get started](docs/get-started/install.md) continues from here: adding a
+[Get started](https://vadimzharov.github.io/agenthive/get-started/install/) continues from here: adding a
 user, your first agent and your first task. Before anyone else uses it, read
-the [security model](docs/concepts/security-model.md) and
-[Install AgentHive](docs/admin/install.md) for a shared install.
+the [security model](https://vadimzharov.github.io/agenthive/concepts/security-model/) and
+[Install AgentHive](https://vadimzharov.github.io/agenthive/admin/install/) for a shared install.
 
 Prefer to let an agent do it? Point Claude Code or Codex at
 [`agentic-install.md`](agentic-install.md): it inspects your cluster, asks a
@@ -163,16 +163,16 @@ flowchart LR
 
 Under the hood, AgentHive is a single Go binary. Each agent is a Kubernetes
 custom resource that a built-in controller turns into a namespace and a
-Helm release. Details: [Architecture](docs/architecture.md).
+Helm release. Details: [Design](https://vadimzharov.github.io/agenthive/concepts/design/).
 
 ## Documentation
 
-**[AgentHive docs](https://vadimzharov.github.io/agenthive/)**: start with
-[installation](docs/admin/install.md), then
-[create your first agent](docs/use/create-edit-agent.md) and take the
-[UI tour](docs/use/index.md). Before exposing AgentHive to others, read the
-[security model](docs/concepts/security-model.md). Scripting it? See the
-[REST API](docs/api/).
+**[AgentHive documentation](https://vadimzharov.github.io/agenthive/)**. New here? [Get started](https://vadimzharov.github.io/agenthive/get-started/install/):
+install AgentHive in five minutes, create your first agent and hand it a
+task. Then [Use AgentHive](https://vadimzharov.github.io/agenthive/use/) covers everything in the web UI, and
+[Install AgentHive](https://vadimzharov.github.io/agenthive/admin/install/) a shared install. Before exposing
+AgentHive to others, read the [security model](https://vadimzharov.github.io/agenthive/concepts/security-model/).
+Scripting it? See the [REST API](https://vadimzharov.github.io/agenthive/api/).
 
 What's new in each version, with upgrade notes:
 [GitHub Releases](https://github.com/vadimzharov/agenthive/releases).
