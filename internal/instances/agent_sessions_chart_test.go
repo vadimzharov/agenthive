@@ -10,7 +10,7 @@ import (
 )
 
 func TestClaudeCodexSessionLauncherChartWiring(t *testing.T) {
-	for _, agent := range []string{"claude", "codex"} {
+	for _, agent := range []string{"claude", "codex", "opencode"} {
 		t.Run(agent, func(t *testing.T) {
 			values := baseValues()
 			values["agentType"] = agent
@@ -52,6 +52,11 @@ func TestClaudeCodexSessionLauncherChartWiring(t *testing.T) {
 			launcher := config.Data["agenthive-session"]
 			if !strings.Contains(launcher, "AGENTHIVE_SESSION_DETACH") || !strings.Contains(launcher, "new-session -d") || !strings.Contains(launcher, "terminal-features") {
 				t.Fatal("shared launcher is missing exec-only detached-session mode or tmux setup")
+			}
+			if agent == "opencode" {
+				if !strings.Contains(launcher, "opencode attach") {
+					t.Fatal("shared launcher is missing opencode attach case")
+				}
 			}
 		})
 	}

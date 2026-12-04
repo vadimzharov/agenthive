@@ -130,6 +130,39 @@ func TestSessionHandlersLimitAndLifecycle(t *testing.T) {
 	}
 }
 
+func TestSessionHandlersOpencode(t *testing.T) {
+	s := newOwnershipTestServer(t)
+	spec := instances.StoredSpec{Name: "oc-sessions", ID: "bcdfghjklmnr", Namespace: "hive-bcdfghjklmnr", Mode: "persistent", AgentType: instances.AgentOpenCode, WorkloadName: "opencode-01", Owner: "local:alice", OpencodeTerminalEnabled: true}
+	if err := s.store.Reserve(context.Background(), spec, "req2"); err != nil {
+		t.Fatal(err)
+	}
+	_, err := s.k8s.CoreV1().Pods(spec.Namespace).Create(context.Background(), &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: spec.WorkloadName + "-0", Namespace: spec.Namespace},
+		Status:     corev1.PodStatus{Phase: corev1.PodRunning, ContainerStatuses: []corev1.ContainerStatus{{Name: "agent", Ready: true}}},
+	}, metav1.CreateOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fakeExec := &fakeSessionCommandExecutor{sessions: map[string]bool{}}
+	s.sessionCommandExecutor = fakeExec
+	path := "/api/instances/" + spec.ID + "/sessions"
+	request := func(method, url, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, url, bytes.NewBufferString(body))
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		s.mux.ServeHTTP(w, r)
+		return w
+	}
+	listed := request(http.MethodGet, path, "")
+	if listed.Code != http.StatusOK || !strings.Contains(listed.Body.String(), `"maxSessions":4`) {
+		t.Fatalf("opencode list response: %d %s", listed.Code, listed.Body.String())
+	}
+	created := request(http.MethodPost, path, `{}`)
+	if created.Code != http.StatusCreated {
+		t.Fatalf("opencode create response: %d %s", created.Code, created.Body.String())
+	}
+}
+
 func TestTerminalSessionArgValidation(t *testing.T) {
 	for _, tc := range []struct {
 		query  string

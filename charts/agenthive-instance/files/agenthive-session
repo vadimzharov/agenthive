@@ -16,6 +16,7 @@ cd "${AGENT_WORKDIR:-/workspace}" 2>/dev/null || cd /workspace
 case "${AGENTHIVE_SESSION_AGENT:-}" in
   claude) set -- claude --add-dir "${AGENTHIVE_UPLOADS_DIR:-/workspace/.agenthive-uploads}" ;;
   codex) set -- codex ;;
+  opencode) set -- opencode attach http://127.0.0.1:4096 ;;
   *) echo 'unsupported session agent' >&2; exit 1 ;;
 esac
 

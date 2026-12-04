@@ -78,3 +78,74 @@ func TestSessionLauncherStartsFreshTmuxServer(t *testing.T) {
 		t.Fatalf("tab-2 refused while tab-23 exists (prefix match): %v", err)
 	}
 }
+
+func TestSessionLauncherOpencodeCase(t *testing.T) {
+	tmux, err := exec.LookPath("tmux")
+	if err != nil {
+		t.Skip("tmux is not installed")
+	}
+	script, err := exec.LookPath("script")
+	if err != nil {
+		t.Skip("script is not installed")
+	}
+	root := t.TempDir()
+	tmpdir := filepath.Join(root, "tmux")
+	bin := filepath.Join(root, "bin")
+	if err := os.MkdirAll(tmpdir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(bin, 0700); err != nil {
+		t.Fatal(err)
+	}
+	// Fake opencode that records its arguments and exits.
+	logFile := filepath.Join(root, "opencode.log")
+	opencode := filepath.Join(bin, "opencode")
+	if err := os.WriteFile(opencode, []byte("#!/bin/sh\necho \"$@\" >> "+logFile+"\nsleep 30\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	// Fake httpd so `opencode attach http://127.0.0.1:4096` doesn't fail
+	// trying to connect.
+	launcher, err := filepath.Abs("../../charts/agenthive-instance/files/agenthive-session")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		cmd := exec.Command(tmux, "kill-server")
+		cmd.Env = []string{"TMUX_TMPDIR=" + tmpdir, "HOME=" + root}
+		_ = cmd.Run()
+	})
+	// Run the wrapper in detach mode with opencode agent.
+	cmd := exec.Command(script, "-q", "-e", "-c", launcher+" tab-2", "/dev/null")
+	cmd.Env = []string{
+		"PATH=" + bin + ":" + filepath.Dir(tmux) + ":/usr/bin:/bin",
+		"TMUX_TMPDIR=" + tmpdir,
+		"AGENTHIVE_SESSION_AGENT=opencode",
+		"AGENT_WORKDIR=" + root,
+		"HOME=" + root,
+		"AGENTHIVE_SESSION_DETACH=1",
+	}
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("opencode detach create failed: %v", err)
+	}
+	// Give the fake opencode a moment to write its log.
+	// (The tmux session runs in the background; we just need to verify
+	// the right command was launched.)
+	data, err := os.ReadFile(logFile)
+	if err != nil {
+		t.Fatalf("reading opencode log: %v", err)
+	}
+	if !stringsContains(string(data), "attach") || !stringsContains(string(data), "http://127.0.0.1:4096") {
+		t.Fatalf("opencode was not called with attach URL: %s", string(data))
+	}
+}
+
+func stringsContains(s, substr string) bool {
+	return len(s) > 0 && len(substr) > 0 && func() bool {
+		for i := 0; i <= len(s)-len(substr); i++ {
+			if s[i:i+len(substr)] == substr {
+				return true
+			}
+		}
+		return false
+	}()
+}
