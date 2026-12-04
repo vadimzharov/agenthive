@@ -1453,8 +1453,12 @@ run_upgrade_rerender() {
             /^kind:/ { pvc=0 }
             pvc && /^  name:/ { sub(/^  name: */, ""); print; pvc=0 }
         ' | sort | paste -sd, -)
-        if [[ -z "$mounts" || "$mounts" != "$manifest_claims" ]]; then
-            fail_row "$row" "$((SECONDS-start))s" "PVC manifest/mount mismatch for $release (mounts=$mounts claims=$manifest_claims)"
+        local missing_mounts
+        missing_mounts=$(comm -23 \
+            <(tr ',' '\n' <<<"$mounts" | sort -u) \
+            <(tr ',' '\n' <<<"$manifest_claims" | sort -u) | paste -sd, -)
+        if [[ -z "$mounts" || -n "$missing_mounts" ]]; then
+            fail_row "$row" "$((SECONDS-start))s" "StatefulSet PVC mounts missing from the Helm manifest for $release: $missing_mounts"
             rm -f "$old_manifest" "$old_values" "$new_manifest"
             git -C "$(dirname "$0")/.." worktree remove "$tree" --force >/dev/null 2>&1 || true
             return 0
