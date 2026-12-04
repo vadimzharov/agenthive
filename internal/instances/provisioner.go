@@ -1825,11 +1825,6 @@ func (p *Provisioner) finishRequest(ctx context.Context, spec StoredSpec, reques
 // cluster, so there's always a record to find the namespace from -- the
 // name alone no longer identifies a namespace (issue #110).
 func (p *Provisioner) Delete(ctx context.Context, spec StoredSpec, wait bool) (*Instance, error) {
-	if p.instanceKeys != nil {
-		if err := p.instanceKeys.RevokeInstanceKey(ctx, spec.ID, spec.Namespace); err != nil {
-			return nil, fmt.Errorf("revoking instance access key: %w", err)
-		}
-	}
 	cr, err := p.store.GetCR(ctx, spec.ID)
 	if errors.Is(err, ErrNotFound) {
 		return nil, nil
@@ -1838,6 +1833,13 @@ func (p *Provisioner) Delete(ctx context.Context, spec StoredSpec, wait bool) (*
 	}
 	if cr.Annotations[deletionProtectionAnnotation] == "true" && cr.DeletionTimestamp == nil {
 		return nil, ErrDeletionProtected
+	}
+	// Revoke only once the delete will go ahead: a refused (protected)
+	// delete must leave the agent's key working.
+	if p.instanceKeys != nil {
+		if err := p.instanceKeys.RevokeInstanceKey(ctx, spec.ID, spec.Namespace); err != nil {
+			return nil, fmt.Errorf("revoking instance access key: %w", err)
+		}
 	}
 	if err := p.CloseWorkspace(ctx, spec.ID); err != nil && !errors.Is(err, ErrNotFound) {
 		return nil, err
