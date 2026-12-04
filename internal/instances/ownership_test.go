@@ -2,8 +2,11 @@ package instances
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
@@ -279,6 +282,93 @@ func TestGetByOwnerAndName(t *testing.T) {
 	_, err = prov.GetByOwnerAndName(ctx, "local:bob", "myinst")
 	if !errors.Is(err, ErrNotFound) {
 		t.Errorf("bob lookup: want ErrNotFound, got %v", err)
+	}
+}
+
+func TestConcurrentChildCreatesRespectLastSlot(t *testing.T) {
+	k8s := fake.NewSimpleClientset()
+	dyn := newFakeDynamic()
+	store := NewStore(k8s, dyn, "agenthive")
+	prov := NewProvisioner(k8s, dyn, nil, nil, store, nil, nil, nil, ProvisionerConfig{}, nil)
+	ctx := context.Background()
+	parentID := "bcdfghjklmnp"
+	parent := StoredSpec{ID: parentID, Name: "parent", Namespace: "hive-" + parentID, Owner: "local:alice", Mode: "persistent", AgentType: AgentOpenCode,
+		Capabilities: map[string]json.RawMessage{"agenthive-access": json.RawMessage(`{"maxChildren":2}`)}}
+	if err := store.Reserve(ctx, parent, "parent-req"); err != nil {
+		t.Fatal(err)
+	}
+	child := StoredSpec{ID: "bcdfghjklmnq", Name: "existing", Namespace: "hive-bcdfghjklmnq", Owner: "local:alice", ParentID: parentID, Mode: "persistent", AgentType: AgentOpenCode}
+	if err := store.Reserve(ctx, child, "child-req"); err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	var successes atomic.Int32
+	errs := make(chan error, 2)
+	for i, id := range []string{"bcdfghjklmnr", "bcdfghjklmns"} {
+		wg.Add(1)
+		go func(i int, id string) {
+			defer wg.Done()
+			release, err := prov.lockChildCreate(ctx, parentID)
+			if err != nil {
+				errs <- err
+				return
+			}
+			defer release()
+			err = store.Reserve(ctx, StoredSpec{ID: id, Name: fmt.Sprintf("new-%d", i), Namespace: "hive-" + id, Owner: "local:alice", ParentID: parentID, Mode: "persistent", AgentType: AgentOpenCode}, fmt.Sprintf("req-%d", i))
+			if err != nil {
+				errs <- err
+				return
+			}
+			successes.Add(1)
+		}(i, id)
+	}
+	wg.Wait()
+	close(errs)
+	var limitErrors int
+	for err := range errs {
+		if errors.Is(err, ErrChildLimit) {
+			limitErrors++
+		} else {
+			t.Errorf("concurrent create error: %v", err)
+		}
+	}
+	if successes.Load() != 1 || limitErrors != 1 {
+		t.Fatalf("successes=%d limit errors=%d; want one each", successes.Load(), limitErrors)
+	}
+}
+
+func TestTransferOwnerMovesChildrenAndRollsBackPartialFailure(t *testing.T) {
+	k8s := fake.NewSimpleClientset()
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{agentInstanceGVR: "AgentInstanceList"})
+	dyn.PrependReactor("patch", "*", func(a clienttesting.Action) (bool, runtime.Object, error) {
+		if patch, ok := a.(clienttesting.PatchAction); ok && patch.GetName() == "bcdfghjklmnq" {
+			return true, nil, apierrors.NewInternalError(errors.New("simulated child transfer failure"))
+		}
+		return false, nil, nil
+	})
+	store := NewStore(k8s, dyn, "agenthive")
+	prov := NewProvisioner(k8s, dyn, nil, nil, store, nil, nil, nil, ProvisionerConfig{}, nil)
+	ctx := context.Background()
+	parentID, childID := "bcdfghjklmnp", "bcdfghjklmnq"
+	for _, spec := range []StoredSpec{
+		{ID: parentID, Name: "parent", Namespace: "hive-" + parentID, Owner: "local:alice", Mode: "persistent", AgentType: AgentOpenCode},
+		{ID: childID, Name: "child", Namespace: "hive-" + childID, Owner: "local:alice", ParentID: parentID, Mode: "persistent", AgentType: AgentOpenCode},
+	} {
+		if err := store.Reserve(ctx, spec, "req-"+spec.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := prov.TransferOwner(ctx, parentID, "local:bob"); err == nil {
+		t.Fatal("transfer should fail when child update fails")
+	}
+	for _, id := range []string{parentID, childID} {
+		got, err := prov.GetStoredSpecByID(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Owner != "local:alice" {
+			t.Errorf("instance %s owner=%q after rollback, want local:alice", id, got.Owner)
+		}
 	}
 }
 

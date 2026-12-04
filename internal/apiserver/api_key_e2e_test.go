@@ -316,6 +316,17 @@ func TestInstanceKeyListContainsOnlyItsChildren(t *testing.T) {
 			return ids
 		}(), child)
 	}
+	filtered := apiKeyE2ERequest(t, server, http.MethodGet, "/api/instances?parent="+parent, "", apiKeyE2EBearer(string(secret.Data["api-key"])))
+	if filtered.Code != http.StatusOK {
+		t.Fatalf("parent-filtered list: status=%d body=%s", filtered.Code, filtered.Body.String())
+	}
+	var parentChildren []instances.Instance
+	if err := json.Unmarshal(filtered.Body.Bytes(), &parentChildren); err != nil {
+		t.Fatal(err)
+	}
+	if len(parentChildren) != 1 || parentChildren[0].Spec.ID != child {
+		t.Fatalf("?parent= returned %v, want only child %s", parentChildren, child)
+	}
 	for _, path := range []string{"/api/instances/" + child, "/api/instances/" + parent} {
 		apiKeyE2EAssertStatus(t, server, http.MethodGet, path, "", apiKeyE2EBearer(string(secret.Data["api-key"])), http.StatusOK)
 	}

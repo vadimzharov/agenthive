@@ -172,13 +172,11 @@ var ErrProvisioning = fmt.Errorf("this instance is still being created -- wait f
 // listed as Failed (no rollback); the controller keeps retrying.
 func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) (*Instance, error) {
 	if req.ParentID != "" {
-		lockValue, _ := p.childCreateLocks.LoadOrStore(req.ParentID, &sync.Mutex{})
-		lock := lockValue.(*sync.Mutex)
-		lock.Lock()
-		defer lock.Unlock()
-		if err := p.checkChildLimit(ctx, req.ParentID); err != nil {
+		release, err := p.lockChildCreate(ctx, req.ParentID)
+		if err != nil {
 			return nil, err
 		}
+		defer release()
 		if err := validateInstanceChildRequest(req, actor.RoleFrom(ctx)); err != nil {
 			return nil, err
 		}
@@ -519,6 +517,17 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		inst.OpencodeConfigRegenerated = opencodeConfigRegenerated(spec, "")
 	}
 	return inst, err
+}
+
+func (p *Provisioner) lockChildCreate(ctx context.Context, parentID string) (func(), error) {
+	lockValue, _ := p.childCreateLocks.LoadOrStore(parentID, &sync.Mutex{})
+	lock := lockValue.(*sync.Mutex)
+	lock.Lock()
+	if err := p.checkChildLimit(ctx, parentID); err != nil {
+		lock.Unlock()
+		return nil, err
+	}
+	return lock.Unlock, nil
 }
 
 // maxIDAttempts bounds allocateInstanceID's retries. With 27^12 IDs a
@@ -2181,6 +2190,15 @@ func (p *Provisioner) checkChildLimit(ctx context.Context, parentID string) erro
 		return fmt.Errorf("resolving parent instance: %w", err)
 	}
 	max := 3
+	if p.agentSettings != nil {
+		fleet, err := p.agentSettings.GetExtensionFleetSettings(ctx, "agenthive-access")
+		if err != nil {
+			return fmt.Errorf("reading agenthive-access child limit: %w", err)
+		}
+		if configured, err := strconv.Atoi(fleet["defaultMaxChildren"]); err == nil && configured > 0 {
+			max = configured
+		}
+	}
 	if raw := parent.Capabilities["agenthive-access"]; len(raw) > 0 {
 		var settings struct {
 			MaxChildren int `json:"maxChildren"`
