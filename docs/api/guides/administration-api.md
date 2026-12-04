@@ -26,7 +26,7 @@ quantity. When unset, the defaults are 10Gi for config, 40Gi for data, and
 40Gi for workspace. An explicit size supplied when creating an agent takes
 precedence over its corresponding default. A size cannot be changed through
 `PUT /api/instances/{id}`: a changed config, data, or workspace size returns
-HTTP 400. See [Storage defaults](../../reference/storage.md#persistent-volumes-and-deletion)
+HTTP 400. See [Persistent volumes and deletion](../../reference/storage.md#persistent-volumes-and-deletion)
 for how the namespace storage quota is calculated.
 
 ## Capabilities and harness
