@@ -5956,8 +5956,8 @@ components:
             RuntimeClass for the pod. Empty string keeps existing value
             (`firstNonEmpty` semantics).
         readOnlyRootFilesystem:
-          type: boolean
-          description: Whether supported agent containers use a read-only root filesystem.
+          type: [boolean, 'null']
+          description: Whether supported agent containers use a read-only root filesystem. Omitted or null keeps the current value.
         imageRepository:
           type: string
           description: Agent image repository.
