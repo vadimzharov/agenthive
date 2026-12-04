@@ -422,10 +422,12 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         onOpenChange={setDeleteOpen}
         title={`Delete "${name}"?`}
         description={
+          <>{accessEnabled && children.length > 0 && <>Also deletes {children.length} children: {children.map((c) => c.spec.name).join(", ")}. {children.some((c) => c.spec.deletionProtection) && <strong> Protected children: {children.filter((c) => c.spec.deletionProtection).map((c) => c.spec.name).join(", ")}; turn off deletion protection on these first. </strong>}</>}
           instance.spec.volumeRetentionPolicy === "retain"
             ? "This deletes the agent namespace and PVCs. Bound config, data, workspace, and editor PVs are marked Retain for recovery; BuildKit and registry PVs are not included and follow their own reclaim policies."
-            : "This deletes the agent namespace and PVCs but leaves PV reclaim policies unchanged. Backing storage may survive or be removed according to those policies, so deletion may be irreversible."
+            : "This deletes the agent namespace and PVCs but leaves PV reclaim policies unchanged. Backing storage may survive or be removed according to those policies, so deletion may be irreversible."}</>
         }
+        confirmDisabled={children.some((c) => c.spec.deletionProtection)}
         onConfirm={async () => {
           if (instance.spec.deletionProtection) throw new Error("Deletion protection is on; turn it off first.");
           await api.deleteInstance(instance.spec.id);

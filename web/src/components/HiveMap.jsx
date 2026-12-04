@@ -425,7 +425,7 @@ function hubTip(instance, agentLabel, tipMode) {
   return detail ? `${head}\n${detail}` : head;
 }
 
-function HubHex({ instance, pos, w, h, onRestart, onUpdate, onOpenAgentTab }) {
+function HubHex({ instance, pos, w, h, onRestart, onUpdate, onOpenAgentTab, parentName }) {
   const phase = instance.phase;
   const agentLabel = AGENT_TYPE_LABEL[instance.spec.agentType] || instance.spec.agentType;
   const isTask = instance.spec.mode === "task";
@@ -448,6 +448,7 @@ function HubHex({ instance, pos, w, h, onRestart, onUpdate, onOpenAgentTab }) {
       <span className="rounded border border-border px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">
         {agentLabel}
       </span>
+      {parentName && <span className="max-w-[92px] truncate text-[9px] text-muted-foreground">child of {parentName}</span>}
       {isTask && (
         <span className="flex items-center gap-1 rounded border border-border px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">
           <ListChecks className="h-2.5 w-2.5" /> TASK
@@ -473,7 +474,7 @@ function HubHex({ instance, pos, w, h, onRestart, onUpdate, onOpenAgentTab }) {
   );
 }
 
-function AgentCluster({ instance, index, pos, scale, onSelect, onOpenAgentTab, onRestart, onUpdate, labels, skillsByName, hovered, dimmed, onHoverChange, reducedMotion }) {
+function AgentCluster({ instance, index, pos, scale, onSelect, onOpenAgentTab, onRestart, onUpdate, labels, skillsByName, hovered, dimmed, onHoverChange, reducedMotion, parentName }) {
   const layout = computeClusterLayout(instance, skillsByName);
   const variant = FLOAT_VARIANTS[index % FLOAT_VARIANTS.length];
   const lift = hovered && !reducedMotion ? -6 : 0;
@@ -519,7 +520,7 @@ function AgentCluster({ instance, index, pos, scale, onSelect, onOpenAgentTab, o
             instance={instance}
           />
         ))}
-        <HubHex instance={instance} pos={layout.hubPos} w={layout.w} h={layout.h} onRestart={onRestart} onUpdate={onUpdate} onOpenAgentTab={onOpenAgentTab} />
+        <HubHex instance={instance} pos={layout.hubPos} w={layout.w} h={layout.h} onRestart={onRestart} onUpdate={onUpdate} onOpenAgentTab={onOpenAgentTab} parentName={parentName} />
       </div>
     </div>
   );
@@ -718,6 +719,7 @@ export function HiveMap({ instances, loading, error, onSelect, onOpenAgentTab, o
     return { posById: m, scale: s };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sortedIds.join("|"), mapSize.width, mapSize.height, baseR]);
+  const instancesById = useMemo(() => new Map(instances.map((inst) => [inst.spec.id, inst])), [instances]);
 
   if (error) {
     return <p className="text-sm text-destructive px-4 py-6">Failed to load: {error}</p>;
@@ -742,6 +744,12 @@ export function HiveMap({ instances, loading, error, onSelect, onOpenAgentTab, o
           willChange: willChange.current ? "transform" : "auto",
         }}
       >
+        <svg className="pointer-events-none absolute inset-0 h-full w-full overflow-visible" aria-hidden="true">
+          {instances.filter((inst) => inst.spec.parentId && posById.has(inst.spec.parentId) && posById.has(inst.spec.id)).map((inst) => {
+            const parent = posById.get(inst.spec.parentId); const child = posById.get(inst.spec.id);
+            return <line key={`line-${inst.spec.id}`} x1={parent.x} y1={parent.y} x2={child.x} y2={child.y} stroke="hsl(var(--accent))" strokeOpacity=".45" strokeWidth="2" strokeDasharray="5 5" />;
+          })}
+        </svg>
         {instances.map((inst, i) => {
           const pos = posById.get(inst.spec.id);
           if (!pos) return null;
@@ -762,6 +770,7 @@ export function HiveMap({ instances, loading, error, onSelect, onOpenAgentTab, o
               dimmed={hoveredName !== null && hoveredName !== inst.spec.id}
               onHoverChange={(h) => setHoveredName(h === null ? null : inst.spec.id)}
               reducedMotion={reducedMotion}
+              parentName={instancesById.get(inst.spec.parentId)?.spec.name}
             />
           );
         })}

@@ -813,7 +813,7 @@ paths:
     get:
       operationId: getInstanceAccessKeyMetadata
       x-agenthive-access-level: owner
-      x-agenthive-read-only-api-key-allowed: false
+      x-agenthive-read-only-api-key-allowed: true
       summary: Get instance access key metadata
       description: Returns lifecycle metadata only. The key value, digest and Secret data are never returned.
       tags:
