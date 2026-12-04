@@ -502,7 +502,7 @@ func volumeClaimName(spec StoredSpec, role string) string {
 	if name := spec.VolumeClaimNames[role]; name != "" {
 		return name
 	}
-	return spec.Namespace + "-" + role
+	return spec.releaseName() + "-" + role
 }
 
 // EnvVar is a visible, non-secret environment variable supplied by the user.

@@ -1143,6 +1143,7 @@ func (p *Provisioner) checkPersistentVolumeUpdate(ctx context.Context, spec Stor
 		return fmt.Errorf("checking persistent volumes: %w", err)
 	}
 	if len(sts.Spec.VolumeClaimTemplates) != 0 {
+		// TODO(#548 round D): migrate claims during the update instead of blocking it.
 		return fmt.Errorf("this agent's volumes haven't been migrated to v0.7.0 yet: the StatefulSet still uses volume claim templates")
 	}
 	requested := map[string]string{"config": req.StorageConfigSize, "data": req.StorageDataSize, "workspace": req.StorageWorkspaceSize}
@@ -1196,6 +1197,9 @@ func (p *Provisioner) waitForVolumeResize(ctx context.Context, spec StoredSpec) 
 		pending := false
 		var details []string
 		for role, size := range map[string]string{"config": spec.StorageConfigSize, "data": spec.StorageDataSize, "workspace": spec.StorageWorkspaceSize} {
+			if size == "" {
+				continue
+			}
 			want, err := resource.ParseQuantity(size)
 			if err != nil {
 				return err

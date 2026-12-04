@@ -796,14 +796,11 @@ spec:
         # instead of the usual volumeClaimTemplates entry below, created
         # (and populated from a saved config tarball) directly by
         # AgentHive's Go layer BEFORE this chart is ever installed --
-        # see Provisioner.restoreConfig in internal/instances. Unlike
-        # workspace's own standalone-PVC case above, this one is never a
-        # Helm-templated resource at all (no config-pvc.yaml): Helm only
-        # ever references it by name here, so there's no "already
-        # exists" conflict with the object AgentHive already created.
+        # see Provisioner.restoreConfig in internal/instances. Helm adopts
+        # the PVC rendered by persistent-pvcs.yaml.
         - name: config
           persistentVolumeClaim:
-          claimName: {{ default (printf "%s-config" .Release.Name) .Values.persistence.config.claimName }}
+            claimName: {{ default (printf "%s-config" .Release.Name) .Values.persistence.config.claimName }}
         {{- end }}
         {{- if .Values.dockerConfigSecretName }}
         - name: docker-config

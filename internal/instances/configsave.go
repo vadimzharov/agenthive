@@ -260,7 +260,7 @@ func (p *Provisioner) restoreConfig(ctx context.Context, spec StoredSpec, savedC
 		ObjectMeta: metav1.ObjectMeta{
 			Name:        pvcName,
 			Namespace:   ns,
-			Labels:      map[string]string{"app.kubernetes.io/managed-by": "Helm"},
+			Labels:      map[string]string{"app.kubernetes.io/managed-by": "Helm", instanceIDLabel: spec.ID},
 			Annotations: map[string]string{"meta.helm.sh/release-name": spec.releaseName(), "meta.helm.sh/release-namespace": ns, "helm.sh/resource-policy": "keep"},
 		},
 		Spec: corev1.PersistentVolumeClaimSpec{
