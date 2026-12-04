@@ -255,7 +255,7 @@ func (p *Provisioner) restoreConfig(ctx context.Context, spec StoredSpec, savedC
 	}
 
 	// Must match statefulset.yaml's `{{ .Release.Name }}-config`.
-	pvcName := spec.releaseName() + "-config"
+	pvcName := volumeClaimName(spec, "config")
 	pvc := &corev1.PersistentVolumeClaim{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:        pvcName,

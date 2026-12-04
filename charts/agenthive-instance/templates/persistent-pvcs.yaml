@@ -1,8 +1,5 @@
 {{- if eq .Values.mode "persistent" }}
 {{- range $role := list "config" "data" "workspace" }}
-{{- if and (eq $role "config") $.Values.restoreConfig.enabled }}
-{{- else if and (eq $role "workspace") $.Values.cloneRepo.enabled }}
-{{- else }}
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -19,6 +16,5 @@ spec:
     requests:
       storage: {{ index $.Values.persistence $role "size" }}
 ---
-{{- end }}
 {{- end }}
 {{- end }}

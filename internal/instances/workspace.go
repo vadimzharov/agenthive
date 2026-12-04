@@ -108,7 +108,7 @@ func (p *Provisioner) WorkspaceStatus(ctx context.Context, id string) (Workspace
 	if spec.TaskStatus != "Succeeded" && spec.TaskStatus != "Failed" {
 		return WorkspaceStatus{}, ErrWorkspaceUnavailable
 	}
-	if _, err := p.k8s.CoreV1().PersistentVolumeClaims(spec.Namespace).Get(ctx, spec.releaseName()+"-workspace", metav1.GetOptions{}); err != nil {
+	if _, err := p.k8s.CoreV1().PersistentVolumeClaims(spec.Namespace).Get(ctx, volumeClaimName(*spec, "workspace"), metav1.GetOptions{}); err != nil {
 		if apierrors.IsNotFound(err) {
 			return WorkspaceStatus{}, ErrWorkspaceUnavailable
 		}
@@ -267,7 +267,7 @@ func (p *Provisioner) CreateWorkspace(ctx context.Context, id string) (Workspace
 	if spec.Mode != "task" || (spec.TaskStatus != "Succeeded" && spec.TaskStatus != "Failed") {
 		return WorkspaceStatus{}, ErrWorkspaceUnavailable
 	}
-	if _, err = p.k8s.CoreV1().PersistentVolumeClaims(spec.Namespace).Get(ctx, spec.releaseName()+"-workspace", metav1.GetOptions{}); err != nil {
+	if _, err = p.k8s.CoreV1().PersistentVolumeClaims(spec.Namespace).Get(ctx, volumeClaimName(*spec, "workspace"), metav1.GetOptions{}); err != nil {
 		if apierrors.IsNotFound(err) {
 			return WorkspaceStatus{}, ErrWorkspaceUnavailable
 		}
@@ -290,7 +290,7 @@ func (p *Provisioner) CreateWorkspace(ctx context.Context, id string) (Workspace
 	}
 	image := repo + ":" + tag
 	volumes := []corev1.Volume{
-		{Name: "workspace", VolumeSource: corev1.VolumeSource{PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: spec.releaseName() + "-workspace"}}},
+		{Name: "workspace", VolumeSource: corev1.VolumeSource{PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: volumeClaimName(*spec, "workspace")}}},
 		{Name: "home", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}},
 		{Name: "passwd", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}},
 		{Name: "tmp", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}},
@@ -408,7 +408,7 @@ func (p *Provisioner) WorkspaceShellTarget(ctx context.Context, id string) (Shel
 	if spec.Mode != "task" || (spec.TaskStatus != "Succeeded" && spec.TaskStatus != "Failed") {
 		return ShellTarget{}, ErrWorkspaceUnavailable
 	}
-	if _, err := p.k8s.CoreV1().PersistentVolumeClaims(spec.Namespace).Get(ctx, spec.releaseName()+"-workspace", metav1.GetOptions{}); err != nil {
+	if _, err := p.k8s.CoreV1().PersistentVolumeClaims(spec.Namespace).Get(ctx, volumeClaimName(*spec, "workspace"), metav1.GetOptions{}); err != nil {
 		if apierrors.IsNotFound(err) {
 			return ShellTarget{}, ErrWorkspaceUnavailable
 		}

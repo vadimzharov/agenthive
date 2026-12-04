@@ -462,6 +462,11 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 	var skills map[string]string
 	var renderedWith *RenderedWith
 	if err := steps.run(ctx, stepRelease, func() error {
+		if firstNonEmpty(spec.Mode, "persistent") == "persistent" && len(spec.cloneRepos()) > 0 {
+			if err := p.ensureHelmAdoptablePVC(ctx, spec, "workspace", spec.StorageWorkspaceSize); err != nil {
+				return err
+			}
+		}
 		pending, err := p.store.ReadPendingCredentials(ctx, cr.Name)
 		if err != nil {
 			return err
@@ -606,6 +611,11 @@ func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstanc
 	var skills map[string]string
 	var renderedWith *RenderedWith
 	if err := steps.run(ctx, stepRelease, func() error {
+		if firstNonEmpty(spec.Mode, "persistent") == "persistent" && len(spec.cloneRepos()) > 0 {
+			if err := p.ensureHelmAdoptablePVC(ctx, spec, "workspace", spec.StorageWorkspaceSize); err != nil {
+				return err
+			}
+		}
 		pending, err := p.store.ReadPendingCredentials(ctx, cr.Name)
 		if err != nil {
 			return err
