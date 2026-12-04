@@ -60,6 +60,12 @@ func TestCascadeParentDeletePreflightAndOrder(t *testing.T) {
 	if !errors.Is(err, ErrProtectedChildren) || !strings.Contains(err.Error(), child.ID) || len(calls) != 0 {
 		t.Fatalf("protected preflight error=%v calls=%v", err, calls)
 	}
+	parent.DeletionProtection = true
+	calls = nil
+	_, err = cascadeParentDelete(parent, func() ([]StoredSpec, error) { return nil, nil }, func() error { calls = append(calls, "revoke"); return nil }, func(StoredSpec) error { calls = append(calls, "child"); return nil }, func() (*Instance, error) { calls = append(calls, "parent"); return nil, nil })
+	if !errors.Is(err, ErrDeletionProtected) || len(calls) != 0 {
+		t.Fatalf("protected parent preflight error=%v calls=%v", err, calls)
+	}
 }
 
 func TestCascadeDeletesChildCreatedAfterPreflightAndStopsForRetry(t *testing.T) {
