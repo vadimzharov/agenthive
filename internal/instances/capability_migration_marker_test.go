@@ -2,10 +2,15 @@ package instances
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	dynamicfake "k8s.io/client-go/dynamic/fake"
 	fake "k8s.io/client-go/kubernetes/fake"
 )
 
@@ -54,5 +59,37 @@ func TestCapabilityMigrationMarkerVersion(t *testing.T) {
 	ok, err := HasCapabilityMigrationMarker(ctx, client.CoreV1().ConfigMaps("agenthive"))
 	if err != nil || !ok {
 		t.Fatalf("expected marker: ok=%v err=%v", ok, err)
+	}
+}
+
+func TestEmptyStoreMarkerWriterStates(t *testing.T) {
+	ctx := context.Background()
+	for _, hasMarker := range []bool{false, true} {
+		for _, hasInstance := range []bool{false, true} {
+			t.Run(fmt.Sprintf("marker=%v/instance=%v", hasMarker, hasInstance), func(t *testing.T) {
+				var objects []runtime.Object
+				if hasInstance {
+					objects = append(objects, &unstructured.Unstructured{Object: map[string]interface{}{
+						"apiVersion": "agenthive.io/v1alpha1", "kind": "AgentInstance",
+						"metadata": map[string]interface{}{"name": "bcdfghjklmnp", "namespace": "agenthive"},
+						"spec":     map[string]interface{}{"id": "bcdfghjklmnp", "name": "instance-a", "namespace": "hive-bcdfghjklmnp", "agentType": "opencode"},
+					}})
+				}
+				cs := fake.NewSimpleClientset()
+				if hasMarker {
+					cs.CoreV1().ConfigMaps("agenthive").Create(ctx, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: CapabilityMigrationMarkerName, Namespace: "agenthive"}, Data: map[string]string{CapabilityMigrationMarkerKey: CapabilityMigrationMarkerV1}}, metav1.CreateOptions{})
+				}
+				dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{agentInstanceGVR: "AgentInstanceList"}, objects...)
+				store := NewStore(cs, dyn, "agenthive")
+				if err := store.WriteEmptyCapabilityMigrationMarker(ctx, "build"); err != nil {
+					t.Fatal(err)
+				}
+				ok, err := store.CapabilityMigrationMarkerValid(ctx)
+				want := hasMarker || !hasInstance
+				if err != nil || ok != want {
+					t.Fatalf("marker valid=%v err=%v, want %v", ok, err, want)
+				}
+			})
+		}
 	}
 }

@@ -40,8 +40,9 @@ installs the chart.
 Release images are public on GHCR (`ghcr.io/vadimzharov/agenthive`,
 `ghcr.io/vadimzharov/agenthive-agent-runtime`,
 `ghcr.io/vadimzharov/agenthive-agent-tools`) and are the chart's defaults,
-so you don't need to build anything. Every chart option is documented in
-the comments of
+so you don't need to build anything. The chart values and their defaults are
+listed in the [chart values reference](../reference/chart-values.md). The
+full source is also in
 [`charts/agenthive/values.yaml`](https://github.com/vadimzharov/agenthive/blob/main/charts/agenthive/values.yaml).
 
 With a classic Ingress:

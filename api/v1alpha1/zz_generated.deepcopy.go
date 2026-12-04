@@ -313,11 +313,6 @@ func (in *AgentInstanceSpec) DeepCopyInto(out *AgentInstanceSpec) {
 		*out = make([]string, len(*in))
 		copy(*out, *in)
 	}
-	if in.DockerConfigCredentialIDs != nil {
-		in, out := &in.DockerConfigCredentialIDs, &out.DockerConfigCredentialIDs
-		*out = make([]string, len(*in))
-		copy(*out, *in)
-	}
 	if in.CustomSkills != nil {
 		in, out := &in.CustomSkills, &out.CustomSkills
 		*out = make([]string, len(*in))

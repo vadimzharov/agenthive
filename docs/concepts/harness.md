@@ -45,6 +45,25 @@ the runtime and toolbox layers. The vendor images may also contain their own
 binaries (e.g. `node`, `npm`, `curl` in `node:22-alpine`) that remain
 available even when the toolbox is off.
 
+**How the CLI tools arrive.** Claude Code and Codex are installed into the
+AgentHive runtime image from their npm packages. The runtime image is separate
+from the vendor agent image and is attached to every agent pod. By default,
+an init container copies its files into a shared volume before the agent
+starts. If **Image volume** delivery is selected, Kubernetes mounts the
+runtime image directly instead; this requires cluster support for image
+volumes. The optional toolbox uses the same delivery choice. The diagram
+shows both paths:
+
+![AgentHive runtime image delivery to an agent pod](../images/agent-cli-delivery.svg)
+
+The CLI installs in `agents/agent-runtime/Dockerfile` use unpinned npm
+versions, so the source does not promise a particular Claude Code or Codex
+version for a runtime release. To see the version in a running agent, open
+its **Bash** tab and run `claude --version` or `codex --version`. opencode
+uses the upstream `latest` image tag by default, so its version can change
+when that image is pulled. Administrators can provide their own images; see
+[Your own images](../admin/install.md#your-own-images).
+
 **Entrypoint behavior.** All three entrypoints (opencode, Claude, Codex)
 run directly as UID 1000 (non-root). None of them has a root phase — no
 user creation — the container starts as the agent user.

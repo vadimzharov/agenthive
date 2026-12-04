@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	"sigs.k8s.io/yaml"
 )
 
@@ -63,6 +64,10 @@ func TestCRDMatchesTypes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var typedCRD apiextensionsv1.CustomResourceDefinition
+	if err := yaml.Unmarshal(raw, &typedCRD); err != nil {
+		t.Fatal(err)
+	}
 	var crd crdDoc
 	if err := yaml.Unmarshal(raw, &crd); err != nil {
 		t.Fatal(err)
@@ -71,6 +76,19 @@ func TestCRDMatchesTypes(t *testing.T) {
 		t.Fatalf("CRD versions = %+v, want only %s", crd.Spec.Versions, GroupVersion.Version)
 	}
 	root := crd.Spec.Versions[0].Schema.OpenAPIV3Schema
+	props := typedCRD.Spec.Versions[0].Schema.OpenAPIV3Schema.Properties["spec"].Properties
+	for _, field := range []string{"browserEnabled", "browserHeadlessEnabled", "browserHost", "buildkitEnabled", "codeServerEnabled", "codeServerHost", "dockerConfigCredentialIds", "k8sAwarenessEnabled", "k8sSandboxEnabled", "opencodeTerminalEnabled", "opencodeTerminalHost", "registryEnabled"} {
+		if _, ok := props[field]; ok {
+			t.Errorf("deprecated spec property %q remains", field)
+		}
+	}
+	if _, ok := props["toolboxDisabled"]; !ok {
+		t.Error("toolboxDisabled was removed")
+	}
+	capabilities := props["capabilities"]
+	if capabilities.AdditionalProperties == nil || capabilities.AdditionalProperties.Schema == nil || capabilities.AdditionalProperties.Schema.XPreserveUnknownFields == nil || !*capabilities.AdditionalProperties.Schema.XPreserveUnknownFields {
+		t.Error("capabilities values must preserve free-form fields")
+	}
 
 	cases := []struct {
 		what   string

@@ -61,3 +61,24 @@ func HasCapabilityMigrationMarker(ctx context.Context, client coreclient.ConfigM
 	}
 	return cm.Data[CapabilityMigrationMarkerKey] == CapabilityMigrationMarkerV1, nil
 }
+
+// CapabilityMigrationMarkerValid reports whether the transition marker is present.
+func (s *Store) CapabilityMigrationMarkerValid(ctx context.Context) (bool, error) {
+	return HasCapabilityMigrationMarker(ctx, s.client.CoreV1().ConfigMaps(s.namespace))
+}
+
+// WriteEmptyCapabilityMigrationMarker creates the marker only for an empty store.
+func (s *Store) WriteEmptyCapabilityMigrationMarker(ctx context.Context, buildVersion string) error {
+	specs, err := s.List(ctx)
+	if err != nil {
+		return err
+	}
+	if len(specs) != 0 {
+		return nil
+	}
+	ok, err := s.CapabilityMigrationMarkerValid(ctx)
+	if err != nil || ok {
+		return err
+	}
+	return s.WriteCapabilityMigrationMarker(ctx, buildVersion)
+}
