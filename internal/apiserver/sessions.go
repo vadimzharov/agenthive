@@ -2,6 +2,7 @@ package apiserver
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,6 +19,17 @@ import (
 const maxAgentSessions = 4
 
 var validSessionName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
+
+type sessionCommandExecutor interface {
+	ExecCommandAgentByID(context.Context, instances.ShellTarget, []string, io.Writer) error
+}
+
+func (s *Server) execSessionCommand(ctx context.Context, target instances.ShellTarget, command []string, stdout io.Writer) error {
+	if s.sessionCommandExecutor != nil {
+		return s.sessionCommandExecutor.ExecCommandAgentByID(ctx, target, command, stdout)
+	}
+	return s.provisioner.ExecCommandAgentByID(ctx, target, command, stdout)
+}
 
 func (s *Server) sessionLock(id string) *sync.Mutex {
 	s.sessionsLocksMu.Lock()
@@ -45,7 +57,7 @@ func (s *Server) listAgentSessions(w http.ResponseWriter, r *http.Request, spec 
 		return nil, false
 	}
 	var out bytes.Buffer
-	err = s.provisioner.ExecCommandAgentByID(r.Context(), target, []string{"/bin/sh", "-c", "tmux list-sessions -F '#{session_name}' 2>/dev/null || true"}, &out)
+	err = s.execSessionCommand(r.Context(), target, []string{"/bin/sh", "-c", "tmux list-sessions -F '#{session_name}' 2>/dev/null || true"}, &out)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, errors.New("couldn't list terminal sessions"))
 		return nil, false
@@ -143,7 +155,7 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var out bytes.Buffer
-	err = s.provisioner.ExecCommandAgentByID(r.Context(), target, []string{"/etc/agent-entrypoint/agenthive-session", "--detach", name}, &out)
+	err = s.execSessionCommand(r.Context(), target, []string{"/etc/agent-entrypoint/agenthive-session", "--detach", name}, &out)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, fmt.Errorf("couldn't create terminal session: %w", err))
 		return
@@ -171,7 +183,7 @@ func (s *Server) handleDeleteSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var out bytes.Buffer
-	err = s.provisioner.ExecCommandAgentByID(r.Context(), target, []string{"tmux", "kill-session", "-t", name}, &out)
+	err = s.execSessionCommand(r.Context(), target, []string{"tmux", "kill-session", "-t", name}, &out)
 	if err != nil {
 		writeError(w, http.StatusNotFound, errors.New("terminal session not found"))
 		return
