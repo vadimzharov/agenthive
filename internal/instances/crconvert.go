@@ -18,7 +18,7 @@ import (
 // The legacy single-repo fields (RepoURL/RepoRef) are folded into Repos,
 // the same normalization Create already applies to new requests.
 // Capability settings are persisted only in the capabilities map. The flat
-// fields remain readable for records written by older releases.
+// fields are not persisted.
 func specToCR(spec StoredSpec, namespace string) *v1alpha1.AgentInstance {
 	// Normalize legacy request fields into the map before writing.
 	normalizeCapabilities(&spec)
@@ -164,18 +164,7 @@ func crToSpec(cr *v1alpha1.AgentInstance) StoredSpec {
 		LLMModels:                   s.LLMModels,
 		LLMSetDefault:               s.LLMSetDefault,
 		IngressHost:                 s.IngressHost,
-		CodeServerEnabled:           s.CodeServerEnabled,
-		CodeServerHost:              s.CodeServerHost,
-		BrowserEnabled:              s.BrowserEnabled,
-		BrowserHost:                 s.BrowserHost,
-		BrowserHeadlessEnabled:      s.BrowserHeadlessEnabled,
-		OpencodeTerminalEnabled:     s.OpencodeTerminalEnabled,
-		OpencodeTerminalHost:        s.OpencodeTerminalHost,
-		BuildkitEnabled:             s.BuildkitEnabled,
-		RegistryEnabled:             s.RegistryEnabled,
-		K8sSandboxEnabled:           s.K8sSandboxEnabled,
 		K8sSandboxNamespace:         st.SandboxNamespace,
-		K8sAwarenessEnabled:         s.K8sAwarenessEnabled,
 		Capabilities:                capabilities,
 		CapabilitiesStatus:          st.Capabilities,
 		Repos:                       repos,
@@ -193,7 +182,6 @@ func crToSpec(cr *v1alpha1.AgentInstance) StoredSpec {
 		FileCredentialIDs:           s.FileCredentialIDs,
 		Env:                         envVarsFromCR(s.Env),
 		DockerConfigCredentialNames: s.DockerConfigCredentialNames,
-		DockerConfigCredentialIDs:   s.DockerConfigCredentialIDs,
 		CustomSkills:                s.CustomSkills,
 		TaskRun:                     s.TaskRun,
 		AppliedCustomSkills:         st.AppliedCustomSkills,

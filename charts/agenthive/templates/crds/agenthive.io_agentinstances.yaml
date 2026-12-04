@@ -91,17 +91,6 @@ spec:
                 x-kubernetes-validations:
                 - message: agentType is immutable
                   rule: self == oldSelf
-              browserEnabled:
-                type: boolean
-              browserHeadlessEnabled:
-                description: |-
-                  BrowserHeadlessEnabled enables the headless browser sidecar
-                  (CDP only, no noVNC). Mutually exclusive with BrowserEnabled.
-                type: boolean
-              browserHost:
-                type: string
-              buildkitEnabled:
-                type: boolean
               capabilities:
                 additionalProperties:
                   x-kubernetes-preserve-unknown-fields: true
@@ -109,22 +98,14 @@ spec:
                   Capabilities is the per-capability settings map keyed by capability
                   id (e.g. "browser", "toolbox", "buildkit"). Each value is a free-form
                   JSON object: unknown fields are preserved for forward-compatibility
-                  (#324). The flat *Enabled/*Host fields remain as deprecated aliases.
+                  (#324).
                 type: object
               cloneIntoSubdir:
                 description: |-
                   CloneIntoSubdir clones a single repo into its own subdirectory.
                   Immutable.
                 type: boolean
-              codeServerEnabled:
-                type: boolean
-              codeServerHost:
-                type: string
               customSkills:
-                items:
-                  type: string
-                type: array
-              dockerConfigCredentialIds:
                 items:
                   type: string
                 type: array
@@ -175,13 +156,6 @@ spec:
                 type: string
               ingressHost:
                 type: string
-              k8sAwarenessEnabled:
-                type: boolean
-              k8sSandboxEnabled:
-                description: |-
-                  K8sSandboxEnabled gives the agent admin in its own sandbox
-                  namespace, hive-<id>-sandbox.
-                type: boolean
               llmBaseUrl:
                 type: string
               llmModels:
@@ -217,10 +191,6 @@ spec:
                 description: OpencodeConfigJSON is opencode.json's content (opencode
                   only).
                 type: string
-              opencodeTerminalEnabled:
-                type: boolean
-              opencodeTerminalHost:
-                type: string
               owner:
                 description: |-
                   Owner is the subject that owns this instance (e.g. "local:alice",
@@ -230,8 +200,6 @@ spec:
               readOnlyRootFilesystem:
                 description: ReadOnlyRootFilesystem makes supported agent and init
                   containers read-only.
-                type: boolean
-              registryEnabled:
                 type: boolean
               repos:
                 description: Repos are cloned into the workspace once, at create.

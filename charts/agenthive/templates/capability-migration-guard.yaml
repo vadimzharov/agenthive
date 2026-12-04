@@ -1,0 +1,13 @@
+{{- /* Check the known CRD first: lookup on an unknown kind errors during fresh installs. */ -}}
+{{- $marker := lookup "v1" "ConfigMap" .Release.Namespace "agenthive-capability-migration" -}}
+{{- $crd := lookup "apiextensions.k8s.io/v1" "CustomResourceDefinition" "" "agentinstances.agenthive.io" -}}
+{{- $items := list -}}
+{{- if $crd -}}
+{{- $instances := lookup "agenthive.io/v1alpha1" "AgentInstance" "" "" -}}
+{{- $items = (get $instances "items") | default list -}}
+{{- end -}}
+{{- $version := "" -}}
+{{- if $marker -}}{{- $version = (get (get $marker "data") "capabilities-map") | default "" -}}{{- end -}}
+{{- if and (gt (len $items) 0) (ne $version "v1") -}}
+{{- fail "AgentInstances exist without the capability migration marker; upgrade to v0.6.8 or later first and let it start once" -}}
+{{- end -}}

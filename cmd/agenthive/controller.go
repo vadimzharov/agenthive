@@ -32,23 +32,6 @@ func (r workspaceReaperRunnable) Start(ctx context.Context) error {
 
 func (r workspaceReaperRunnable) NeedLeaderElection() bool { return true }
 
-type capabilityMigrationRunnable struct {
-	store        *instances.Store
-	buildVersion string
-}
-
-func (r capabilityMigrationRunnable) Start(ctx context.Context) error {
-	if err := r.store.MigrateCapabilitiesMap(ctx); err != nil {
-		return fmt.Errorf("leader capability migration sweep: %w", err)
-	}
-	if err := r.store.WriteCapabilityMigrationMarker(ctx, r.buildVersion); err != nil {
-		return err
-	}
-	return nil
-}
-
-func (r capabilityMigrationRunnable) NeedLeaderElection() bool { return true }
-
 // instanceLabelled selects objects carrying the agenthive.io/instance-id
 // label.
 var instanceLabelled = func() labels.Selector {
