@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -58,12 +59,43 @@ func hashChartFS(chartFS fs.FS) string {
 			data = normalizeChartYAML(data)
 		}
 		relativePath := strings.TrimPrefix(strings.TrimPrefix(p, root), "/")
+		data = normalizeChartComments(relativePath, data)
 		h.Write([]byte(relativePath))
 		h.Write([]byte{0})
 		h.Write(data)
 		h.Write([]byte{0})
 	}
 	return hex.EncodeToString(h.Sum(nil))
+}
+
+var helmTemplateComment = regexp.MustCompile(`(?s){{-?\s*/\*.*?\*/\s*-?}}`)
+
+func normalizeChartComments(path string, data []byte) []byte {
+	text := string(data)
+	stripYAMLComments := path == "values.yaml" || (strings.HasPrefix(path, "templates/") && strings.HasSuffix(path, ".yaml"))
+	stripTemplateComments := stripYAMLComments || (strings.HasPrefix(path, "templates/") && strings.HasSuffix(path, ".tpl"))
+	if !stripYAMLComments && !stripTemplateComments {
+		return data
+	}
+	if stripTemplateComments {
+		text = helmTemplateComment.ReplaceAllString(text, "")
+	}
+	lines := strings.Split(text, "\n")
+	out := make([]string, 0, len(lines))
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		// In a template's embedded block scalar, a full-line # is emitted
+		// into the rendered object. Ignoring a change to that script comment
+		// is harmless, and avoids treating comment edits as chart drift.
+		if stripYAMLComments && strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		if trimmed == "" {
+			continue
+		}
+		out = append(out, line)
+	}
+	return []byte(strings.Join(out, "\n"))
 }
 
 // normalizeChartYAML drops version and appVersion fields (setting them
