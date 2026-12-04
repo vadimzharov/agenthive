@@ -2,6 +2,7 @@ package instances
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"time"
@@ -42,7 +43,14 @@ func (p *Provisioner) SweepChildInstances(ctx context.Context, now time.Time) []
 		log.Printf("child cleanup: listing instances: %v", err)
 		return nil
 	}
-	return sweepChildSpecs(specs, now, ttl, func(spec StoredSpec, reason string, parentOwner string) error {
+	// List skips records that don't decode, so a parent missing from it is
+	// not proof the parent is gone: confirm with a direct read before
+	// treating its children as orphans.
+	parentGone := func(id string) bool {
+		_, err := p.store.GetCR(ctx, id)
+		return errors.Is(err, ErrNotFound)
+	}
+	return sweepChildSpecs(specs, now, ttl, parentGone, func(spec StoredSpec, reason string, parentOwner string) error {
 		_, err := p.Delete(ctx, spec, false)
 		return err
 	})
@@ -56,7 +64,7 @@ func parseFinishedChildTTL(raw string) time.Duration {
 	return parsed
 }
 
-func sweepChildSpecs(specs []StoredSpec, now time.Time, ttl time.Duration, remove func(StoredSpec, string, string) error) []ChildCleanupResult {
+func sweepChildSpecs(specs []StoredSpec, now time.Time, ttl time.Duration, parentGone func(string) bool, remove func(StoredSpec, string, string) error) []ChildCleanupResult {
 	if ttl <= 0 {
 		ttl = defaultFinishedChildTTL
 	}
@@ -67,7 +75,9 @@ func sweepChildSpecs(specs []StoredSpec, now time.Time, ttl time.Duration, remov
 	results := make([]ChildCleanupResult, 0)
 	cutoff := now.Add(-ttl)
 	for _, child := range specs {
-		if child.ParentID == "" {
+		// Already being deleted: requesting it again every tick would only
+		// repeat the audit record.
+		if child.ParentID == "" || child.Deleting {
 			continue
 		}
 		parent, parentExists := byID[child.ParentID]
@@ -77,6 +87,9 @@ func sweepChildSpecs(specs []StoredSpec, now time.Time, ttl time.Duration, remov
 		}
 		reason := ""
 		if !parentExists {
+			if !parentGone(child.ParentID) {
+				continue
+			}
 			reason = "orphan"
 		} else if child.DeletionProtection {
 			continue

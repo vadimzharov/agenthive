@@ -26,7 +26,7 @@ func TestSweepChildSpecsSelectionAndFailures(t *testing.T) {
 		{ID: "orphan-protected", Mode: "task", ParentID: "missing", DeletionProtection: true},
 	}
 	var removed []string
-	results := sweepChildSpecs(specs, now, 24*time.Hour, func(spec StoredSpec, _, _ string) error {
+	results := sweepChildSpecs(specs, now, 24*time.Hour, func(string) bool { return true }, func(spec StoredSpec, _, _ string) error {
 		removed = append(removed, spec.ID)
 		if spec.ID == "succeeded" {
 			return errors.New("temporary delete failure")
@@ -55,7 +55,7 @@ func TestSweepChildSpecsRemovesUnprotectedOrphans(t *testing.T) {
 		{ID: "root", Mode: "task"},
 	}
 	var removed []string
-	results := sweepChildSpecs(specs, time.Now(), time.Hour, func(spec StoredSpec, _, _ string) error {
+	results := sweepChildSpecs(specs, time.Now(), time.Hour, func(string) bool { return true }, func(spec StoredSpec, _, _ string) error {
 		removed = append(removed, spec.ID)
 		return nil
 	})
@@ -72,5 +72,27 @@ func TestFinishedChildTTLDefaultsOnInvalidSetting(t *testing.T) {
 	}
 	if got := parseFinishedChildTTL("2h"); got != 2*time.Hour {
 		t.Errorf("parseFinishedChildTTL(2h) = %v, want 2h", got)
+	}
+}
+
+func TestSweepChildSpecsKeepsUnconfirmedOrphansAndSkipsDeleting(t *testing.T) {
+	now := time.Now()
+	old := now.Add(-48 * time.Hour)
+	specs := []StoredSpec{
+		// The parent's record exists but didn't decode, so it's missing
+		// from the list: its child must not be deleted as an orphan.
+		{ID: "live-parent-child", Mode: "persistent", ParentID: "undecodable"},
+		{ID: "gone-parent-child", Mode: "persistent", ParentID: "gone"},
+		{ID: "already-deleting", Mode: "task", ParentID: "gone", Deleting: true},
+		{ID: "parent"},
+		{ID: "finished-deleting", Mode: "task", ParentID: "parent", TaskStatus: "Succeeded", TaskCompletedAt: &old, Deleting: true},
+	}
+	var removed []string
+	sweepChildSpecs(specs, now, time.Hour, func(id string) bool { return id == "gone" }, func(spec StoredSpec, _, _ string) error {
+		removed = append(removed, spec.ID)
+		return nil
+	})
+	if len(removed) != 1 || removed[0] != "gone-parent-child" {
+		t.Fatalf("removed = %v, want only gone-parent-child", removed)
 	}
 }
