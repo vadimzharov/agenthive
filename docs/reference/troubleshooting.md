@@ -50,6 +50,36 @@ cookie only over HTTPS, except for a local connection such as
 **What to do:** Serve AgentHive over HTTPS, or access it through a local
 port-forward. See [Sign-in setup](../admin/sign-in.md#local-accounts).
 
+## The terminal says "Press ⏎ to Reconnect" behind a sign-in proxy
+
+**What you see:** With `auth.mode=proxy`, the dashboard works, but the
+**TTY**, **Bash** or **Browser** tab keeps showing "Press ⏎ to Reconnect".
+
+**Why:** These tabs load in frames that prove access with a short-lived token
+in the address instead of your login. The proxy asks those requests to log in
+again, so the frame never connects.
+
+**What to do:** Ask an administrator to let `GET` requests matching
+`^/api/instances/[^/]+/(terminal|browser)/t/` through the proxy without a
+login (for oauth2-proxy, `--skip-auth-route`). See
+[Proxy settings AgentHive needs](../admin/sign-in.md#proxy-settings-agenthive-needs).
+
+## "Failed to fetch" instead of Session expired behind a sign-in proxy
+
+**What you see:** With `auth.mode=proxy`, after a while the UI shows
+"Failed to fetch" errors instead of a **Session expired** message with a
+**Reload** button.
+
+**Why:** When your session at the proxy ends, the proxy redirects API calls
+to its login page. The browser can't follow that redirect for a background
+request, so the request fails. AgentHive can only offer **Reload** when the
+proxy answers with `401`.
+
+**What to do:** Reload the page to sign in again. Ask an administrator to
+make the proxy answer API calls with `401` instead of a redirect (for
+oauth2-proxy, `--api-route=^/api/`). See
+[Proxy settings AgentHive needs](../admin/sign-in.md#proxy-settings-agenthive-needs).
+
 ## An agent's public hostname times out
 
 **What you see:** The dashboard works, but an agent's public hostname does
@@ -101,6 +131,21 @@ capability definition that can be applied to this agent.
 apply them. Restart the agent if the UI shows **Restart pending** afterward.
 See [Agents and the Hive view](../use/agents.md#staying-up-to-date)
 and [Upgrade, back up and uninstall](../admin/upgrade.md).
+
+## An opencode agent crash-loops after editing opencode.json
+
+**What you see:** After you save a change to **opencode.json**, the opencode
+agent goes **Degraded** with `CrashLoopBackOff`. Its logs in the **Status**
+tab say the configuration is invalid, for example
+`Missing key provider.llm.models.<model>.limit.output`.
+
+**Why:** opencode checks `opencode.json` when it starts and refuses to run
+with an invalid file. A common case is a per-model `limit` that sets
+`context` but not `output`: opencode needs both.
+
+**What to do:** Edit the agent, fix **opencode.json** (add `output` next to
+`context`, or remove the `limit` block), save, and restart the agent. See
+[opencode.json](../use/create-edit-agent.md#opencode-json).
 
 ## Docker build fails with a user-namespace error
 
