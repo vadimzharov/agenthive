@@ -537,6 +537,9 @@ by AgentHive itself, such as `HOME` and `PATH`, are reserved. Changing these
 variables on a persistent agent shows **Restart pending**; restart the agent
 to apply them.
 
+See the [agent environment reference](../reference/agent-environment.md) for
+the environment variables AgentHive manages, including reserved names.
+
 ### Files
 
 ![A file credential attached in the Credentials step](../images/new-instance-files.png)

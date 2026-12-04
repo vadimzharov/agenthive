@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 300" role="img" aria-labelledby="title desc">
+  <title id="title">How agent CLIs reach the pod</title>
+  <desc id="desc">The selected agent image runs beside an AgentHive runtime image. An init container copies the runtime contents into a shared volume, or Kubernetes mounts the runtime image directly when image volumes are selected.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L0,6 L9,3 z" fill="#8a8a8a" />
+    </marker>
+  </defs>
+  <g font-family="Inter, system-ui, sans-serif" font-size="16" fill="#e6e6e6" stroke="#8a8a8a" stroke-width="2">
+    <rect x="25" y="34" width="245" height="92" rx="12" fill="#202020" />
+    <text x="147" y="69" text-anchor="middle" stroke="none" font-weight="700">Agent image</text>
+    <text x="147" y="99" text-anchor="middle" stroke="none">opencode or node:22-alpine</text>
+
+    <rect x="25" y="174" width="245" height="92" rx="12" fill="#3a3019" stroke="#f5b82e" stroke-width="3" />
+    <text x="147" y="209" text-anchor="middle" stroke="none" font-weight="700">Agent runtime image</text>
+    <text x="147" y="239" text-anchor="middle" stroke="none">Claude and Codex CLIs</text>
+
+    <rect x="370" y="34" width="245" height="92" rx="12" fill="#202020" />
+    <text x="492" y="69" text-anchor="middle" stroke="none" font-weight="700">Init container</text>
+    <text x="492" y="99" text-anchor="middle" stroke="none">copies runtime to shared volume</text>
+
+    <rect x="370" y="174" width="245" height="92" rx="12" fill="#202020" />
+    <text x="492" y="209" text-anchor="middle" stroke="none" font-weight="700">Image volume</text>
+    <text x="492" y="239" text-anchor="middle" stroke="none">direct mount when selected</text>
+
+    <rect x="715" y="84" width="180" height="132" rx="12" fill="#202020" />
+    <text x="805" y="122" text-anchor="middle" stroke="none" font-weight="700">Agent container</text>
+    <text x="805" y="154" text-anchor="middle" stroke="none">agent + runtime tools</text>
+    <text x="805" y="184" text-anchor="middle" stroke="none" font-size="14">toolbox is optional</text>
+
+    <path d="M270 219 H355" fill="none" marker-end="url(#arrow)" />
+    <path d="M615 80 H700" fill="none" marker-end="url(#arrow)" />
+    <path d="M615 220 C665 220 665 190 700 190" fill="none" marker-end="url(#arrow)" />
+    <path d="M270 80 C475 5 650 15 715 104" fill="none" marker-end="url(#arrow)" />
+  </g>
+</svg>
