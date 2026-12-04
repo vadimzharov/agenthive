@@ -3,7 +3,9 @@
 Status: **approved** by the maintainer on 2026-11-29 (tracking issue
 #186). Decisions were taken with the maintainer in the design session
 on 2026-11-29; decision 18 (where the agent looks things up) was added
-on 2026-11-30. Implementation is split into the sub-issues listed under
+on 2026-11-30; decisions 19 and 20 (volume retention and saved configs
+for children) on 2026-12-04, when the note was also re-checked against
+v0.7.0. Implementation is split into the sub-issues listed under
 [Phasing](#phasing).
 
 **Conclusion:** a new **core** capability, `agenthive-access`, gives an
@@ -89,6 +91,15 @@ Non-goals (for this issue):
 - **Network:** instance namespaces have open egress. AgentHive's own pod
   gets an ingress NetworkPolicy only when `auth.networkPolicy.enabled`
   (proxy mode), and then agent pods **can't** reach it.
+- **In-cluster HTTPS (#465)** is in (v0.6.8): AgentHive's Service has
+  a TLS port 443, and every agent pod already gets the listener's CA at
+  `/etc/agenthive/ca/ca.crt` with `AGENTHIVE_CA_FILE` pointing at it.
+- **v0.7.0** removes the legacy capability fields from the
+  `AgentInstance` CRD (#472, PR #620), so `capabilities` is the only
+  shape, as this note assumes, and turns the agent volumes into
+  standalone PVCs that can be resized (#548, PR #621). Resizing is a
+  `PUT`, which an instance key can't call, and a child's volumes are
+  deleted with it like any agent's ([decision 19](#decisions)).
 - **Nothing** records which agent created another, limits how many an
   agent may create, or cleans up finished task agents.
 
@@ -114,6 +125,8 @@ Non-goals (for this issue):
 | 16 | Transport | **HTTPS only** *(decided)*: AgentHive gets an in-cluster TLS listener (#465); the capability never injects an `http://` URL. |
 | 17 | Reading its own agent | **Allowed** *(2026-11-29)*: `GET /api/instances/{self}` only, read-only (no `details`, password, tasks or any other route on itself). The skill's "choose what to attach" starts from the parent's own spec. |
 | 18 | Where the agent looks up the API | **Skill first, then the OpenAPI spec narrowed to the key's scope, then the built-in docs** *(2026-11-30)*. All three come from the AgentHive the agent runs in (`$AGENTHIVE_URL`), never the public docs site, so they match the running version. See [Where the agent looks things up](#where-the-agent-looks-things-up). |
+| 19 | Volume retention for children | **Always `delete`** *(2026-12-04)*: a create with an instance key that asks for `volumeRetentionPolicy: "retain"` gets a 400. Children are deleted automatically (cascade, TTL), so retained ones would leave volumes nobody chose to keep. The owner can still switch a persistent child to `retain` through their own edit. |
+| 20 | Saved configs for children | **Allowed** *(2026-12-04)*: a child may be created with `restoreConfigFrom` / `restoreConfigFromId`, and the key may list the owner's saved configs (`GET /api/saved-configs`, as a user). A saved config can hold a CLI sign-in, so it counts as a credential in the [security model](#security-model). |
 
 ## The capability
 
@@ -153,7 +166,7 @@ What it adds to the agent pod:
 |---|---|
 | Secret `agenthive-access` in `hive-<id>` | `apiKey: ahk_…` (written once by AgentHive, never read back) |
 | env `AGENTHIVE_URL` | `https://agenthive.<agenthive-ns>.svc`, AgentHive's in-cluster TLS listener (#465), or the `apiURL` fleet setting (must be `https://`). Never `http://` (decision 16). |
-| env `AGENTHIVE_CA_FILE` | the CA certificate of that listener, mounted from a ConfigMap (#465) |
+| env `AGENTHIVE_CA_FILE` | the CA certificate of that listener. Every agent already gets it from #465 (`/etc/agenthive/ca/ca.crt`); the capability adds nothing here |
 | env `AGENTHIVE_API_KEY` | `secretKeyRef` to the Secret above |
 | env `AGENTHIVE_INSTANCE_ID` | the agent's own ID, so the skill can say "your children are `?parent=$AGENTHIVE_INSTANCE_ID`" |
 | skill `agenthive-access` | [below](#the-built-in-skill); text editable on the Harness page like other core skills |
@@ -246,9 +259,10 @@ other agents.
 | `POST /api/instances/{id}/rerun` | children only |
 | `GET`, `POST /api/instances/{id}/tasks`; `GET`, `DELETE …/tasks/{taskId}`; `GET …/tasks/{taskId}/output`, `…/logs` | children only |
 | `GET /api/credentials`, `/api/repositories`, `/api/custom-skills` | yes: what the owner sees **as a user**, even if the owner is an admin (decision 12): their own and shared ones, names and metadata only (values never leave AgentHive anyway) |
+| `GET /api/saved-configs` | yes: the owner's own saved configs **as a user**, even if the owner is an admin (decisions 12 and 20), so a child can be restored from one. Every other saved-config route is denied |
 | `GET /api/capabilities`, `/api/capabilities/{id}`, `/api/settings/llm-endpoints`, `/api/agent-defaults`, `/api/runtime-classes`, `/api/settings/harness-tool-images` | yes (to build a valid create request) |
 | `GET /api/openapi.json` (#432), `GET /docs/…` | yes (both are public routes anyway). With an instance key, `openapi.json` is **narrowed to the routes in this table** ([decision 18](#where-the-agent-looks-things-up)) |
-| **everything else** | **no (403)**: `PUT` on instances, stop/start/restart, owner, deletion protection, `details`, `password`, every terminal, shell, browser and log WebSocket, workspace, saved configs, keys, owners, every `PUT /api/settings/…`, capability definitions |
+| **everything else** | **no (403)**: `PUT` on instances, stop/start/restart, owner, deletion protection, `details`, `password`, every terminal, shell, browser and log WebSocket, workspace, every other saved-config route (delete, edit sessions), keys, owners, every `PUT /api/settings/…`, capability definitions |
 
 ### Creating a child
 
@@ -264,6 +278,10 @@ gating, admin-only capabilities, name rules, the precheck), plus:
 - `mode` may be `task` or `persistent` (decision 10).
 - Credentials, repositories and skills: any the owner may attach today
   as a user, by name or ID (decisions 3 and 12).
+- `volumeRetentionPolicy` may not be `retain` (400, decision 19).
+- `restoreConfigFrom` / `restoreConfigFromId`: any saved config the
+  owner has as a user, under the same rules as the owner's own create
+  (persistent mode, matching agent type) (decision 20).
 - Admin-only capabilities: allowed when the owner is an admin
   (decision 12), refused otherwise, exactly as for the owner.
 - The child limit is checked, in the precheck and again under the
@@ -369,7 +387,10 @@ Generic, short, and safe to read for any agent type. Outline:
   (`GET /api/instances/$AGENTHIVE_INSTANCE_ID`), then a short "the child
   needs to… → attach" table (LLM, code, GitHub, images, web UI,
   throwaway Kubernetes, another cluster, toolbox) and pointers into
-  `GET /api/capabilities`. The gotcha that a `capabilities` map turns off
+  `GET /api/capabilities`. A persistent child can start from one of
+  the owner's saved configs (`GET /api/saved-configs`,
+  `restoreConfigFromId`), for example one that's already signed in to
+  its CLI. The gotcha that a `capabilities` map turns off
   everything it doesn't list (the toolbox and the terminal included).
   Which capabilities *a project's* workers need belongs in a custom
   workflow skill now, and in Agent Templates later (#464).
@@ -462,7 +483,9 @@ What it **can** do, and what that means:
   it holds, not in what it can reach. Prompt injection into an
   orchestrator (from a repo, an issue, a web page) is therefore about as
   serious as prompt injection into an agent that holds all those
-  credentials. The [template lock](#later-lock-orchestrators-to-agent-templates-105)
+  credentials. The same goes for the owner's **saved configs**
+  (decision 20): one can hold a CLI sign-in, and a child restored from
+  it has that sign-in. The [template lock](#later-lock-orchestrators-to-agent-templates-105)
   is the planned way to narrow it.
 - **It can spend compute:** up to `maxChildren` agents at a time, each
   with whatever resources the owner may request, and with no owner-wide
@@ -481,8 +504,9 @@ What it **can** do, and what that means:
   orchestrator can create, for example, k8s-sandbox children; admins
   should give it only to agents they'd trust with that.
 
-`docs/security.md` gets a section "Agents that create agents" with this
-list.
+`docs/reference/security.md` gets a section "Agents that create agents"
+with this list, and `docs/concepts/security-model.md` a line in its
+overview.
 
 ## Later: lock orchestrators to Agent Templates (#105)
 
@@ -528,8 +552,13 @@ if set until #105 lands) so adding it isn't a breaking change.
 3. **Cleanup** (#461): cascade on parent delete, the finished-task TTL, audit.
 4. **UI** (#462): the dialog card, key status and rotate, children on the agent
    page, grouping in the table and Hive, the parent's delete dialog.
-5. **Docs** (#463): `docs/api.md`, `docs/security.md`, `docs/architecture.md`,
-   `docs/ui-guide.md`, README.
+5. **Docs** (#463): `api/openapi/openapi.yaml` and the API guides
+   (`docs/api/guides/`), `docs/reference/security.md` and
+   `docs/concepts/security-model.md`, the `docs/use/` pages (create and
+   edit, agent page, agents list), `docs/admin/harness-page.md`,
+   `docs/admin/network.md`, `docs/architecture.md`,
+   `docs/reference/glossary.md`, README; check that `docs/index.md`
+   matches what shipped. Where each goes: `docs/AGENTS.md`.
 6. **Later** (#464): the template lock, after #105.
 
 Phases 1 and 2 touch RBAC-adjacent auth and namespace handling, so their
@@ -543,6 +572,10 @@ On k8s-03, with `auth.mode: local` and two users:
 - an agent with `agenthive-access` creates a task child with its key,
   follows it to completion, reads its output and deletes it; it also
   creates a persistent child, runs a task on it and reads that output;
+- a child create with `volumeRetentionPolicy: retain` gets a 400; a
+  persistent child restored from one of the owner's saved configs comes
+  up with that config (signed in), and the key lists only the owner's
+  own saved configs;
 - with its key, `GET /api/openapi.json` returns only the instance-scope
   routes; from the pod, `$AGENTHIVE_URL/docs/llms.txt` and a page it
   lists return Markdown;
@@ -571,7 +604,8 @@ On k8s-03, with `auth.mode: local` and two users:
 None at the moment. Settled in the 2026-11-29 session: child modes
 (decision 10), protected children on parent delete (11), admin-owned
 orchestrators (12), ownership transfer (13), no internal listener (14)
-and `auth.mode: none` (15).
+and `auth.mode: none` (15). Settled on 2026-12-04: volume retention
+(19) and saved configs (20) for children.
 
 ## Alternatives considered
 
