@@ -87,7 +87,7 @@ agent restarts. The running agent continues with its current configuration
 until then.
 
 **What to do:** When it is safe to interrupt the agent, use **Restart pending**
-to restart it. See [Agents and the Hive view](../use/agents.md#restarting-and-updating-agents)
+to restart it. See [Agents and the Hive view](../use/agents.md#stopping-and-starting-agents)
 and [Agent lifecycle](../concepts/agent-lifecycle.md).
 
 ## An agent shows Update available
@@ -99,7 +99,7 @@ capability definition that can be applied to this agent.
 
 **What to do:** Review the update details, then use **Update available** to
 apply them. Restart the agent if the UI shows **Restart pending** afterward.
-See [Agents and the Hive view](../use/agents.md#restarting-and-updating-agents)
+See [Agents and the Hive view](../use/agents.md#staying-up-to-date)
 and [Upgrade, back up and uninstall](../admin/upgrade.md).
 
 ## Docker build fails with a user-namespace error
