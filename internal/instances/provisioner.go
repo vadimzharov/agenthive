@@ -2262,6 +2262,9 @@ func (p *Provisioner) checkChildLimit(ctx context.Context, parentID string) erro
 	}
 	parent, err := p.GetStoredSpecByID(ctx, parentID)
 	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return fmt.Errorf("%w: parent instance no longer exists", ErrDeleting)
+		}
 		return fmt.Errorf("resolving parent instance: %w", err)
 	}
 	parentCR, err := p.store.GetCR(ctx, parentID)
