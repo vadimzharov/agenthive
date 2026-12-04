@@ -48,7 +48,7 @@ Changing a global Harness or routing setting does not continuously re-render exi
 - `routing`, only when the agent has a host;
 - `built-in skills`, only when applicable skills render;
 - `Volumes need migrating to v0.7.0` for persistent agents whose PVCs still
-  use the pre-v0.7.0 StatefulSet layout;
+  use the pre-v0.7.0 Kubernetes StatefulSet layout;
 - `rendered by an older AgentHive` when there is no prior fingerprint.
 
 When current settings cannot be read for comparison, the API reports `could not compare (settings unavailable)` rather than guessing specific drift. Custom skill content has a separate `skillsOutdated` indicator; it is not one of the built-in-skill fingerprint reasons (`internal/instances/provisioner.go`, `internal/instances/fingerprint.go`). `updateAvailable` is computed from stored `status.renderedWith` and current inputs; inspect that status field directly on the AgentInstance resource when you need the raw hashes.
