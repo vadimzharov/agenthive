@@ -75,11 +75,13 @@ HTTPRoutes attach to, for their [external URLs](../use/external-urls.md).
 Leave it empty and agents use Ingress. **Settings → Routing** in the UI
 overrides it.
 
-**File uploads.** Users can upload files up to 50 MiB to agents
-(`uploads.maxFileSize`). If AgentHive is behind an ingress controller, set
-its request-body limit at least as high. For ingress-nginx, add
+**File uploads.** Users can upload files up to `uploads.maxFileSize` per
+file (default `50Mi`). This limit applies to terminal drops and the Files
+tab. If AgentHive is behind an ingress controller, set its request-body
+limit at least as high. For ingress-nginx with the default chart value, add
 `nginx.ingress.kubernetes.io/proxy-body-size: "50m"` to the AgentHive
-Ingress annotations. An HTTPRoute's body limit depends on its Gateway.
+Ingress annotations, and raise it if you raise `uploads.maxFileSize`. An
+HTTPRoute's body limit depends on its Gateway.
 
 ### Without an Ingress or HTTPRoute
 

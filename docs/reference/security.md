@@ -350,14 +350,17 @@ endpoints return 404.
   accepted for backward compatibility but have no effect. See
   `internal/instances/shell.go` and `internal/instances/shell_test.go`
   for the current implementation.
-- **Terminal uploads require owner access.** Upload requests must use `Content-Type: application/octet-stream`; this prevents cross-site HTML form uploads while allowing raw file bodies. Read-only API keys cannot
-  upload. The API streams each request directly into the instance as UID
-  1000 under the configured uploads directory, using a server-generated filename; neither the
-  filename nor file bytes are interpolated into the shell command. AgentHive
-  keeps no local copy. Upload audit records include the instance, generated
-  filename, and byte count, never the contents. The sandboxed TTY iframe
-  remains unable to call the API directly; its parent validates messages
-  before performing uploads.
+- **File uploads require owner access.** Upload requests use
+  `Content-Type: application/octet-stream`; read-only API keys cannot upload.
+  The Files tab can write to the uploads folder, workspace, `/tmp`, or the
+  agent's config home. The config home is writable by the agent owner on
+  purpose, and its files are included in saved configs. The server validates
+  relative subfolders, rejecting path escapes and `.git` paths, and passes
+  path values as positional shell arguments rather than interpolating them
+  into a command. Read-only locations are refused. AgentHive keeps no local
+  copy; upload audit records include the instance, destination, final path,
+  and byte count, never file contents. The sandboxed TTY iframe cannot call
+  the API directly; its parent validates messages before performing uploads.
 - **opencode's own basic auth (`serverPassword`) is a thin guard**, inherited
   from the original opencode-docker chart's own assessment of it -- fine
   behind a VPN, not a substitute for a real auth layer on anything
