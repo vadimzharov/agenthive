@@ -192,6 +192,27 @@ func (s *Store) InstanceKeyID(ctx context.Context, instanceID string) (string, e
 	return "", nil
 }
 
+// InstanceKeyMetadata returns only the public lifecycle metadata for an
+// instance key. Secret data and digests are never read.
+func (s *Store) InstanceKeyMetadata(ctx context.Context, instanceID string) (map[string]interface{}, bool, error) {
+	secs, err := s.client.CoreV1().Secrets(s.namespace).List(ctx, metav1.ListOptions{LabelSelector: LabelKeyKind + "=" + LabelKeyKindValue + "," + LabelKeyInstance + "=" + instanceID})
+	if err != nil {
+		return nil, false, fmt.Errorf("listing instance API keys: %w", err)
+	}
+	for i := range secs.Items {
+		sec := &secs.Items[i]
+		if sec.Annotations[AnnotationScope] != string(ScopeInstance) {
+			continue
+		}
+		meta := map[string]interface{}{"id": sec.Annotations[AnnotationKeyID], "createdAt": sec.Annotations[AnnotationCreatedAt], "lastUsed": nil}
+		if used := sec.Annotations[AnnotationLastUsedAt]; used != "" {
+			meta["lastUsed"] = used
+		}
+		return meta, true, nil
+	}
+	return nil, false, nil
+}
+
 // SweepInstanceKeys removes instance keys whose owning instance no longer exists.
 func (s *Store) SweepInstanceKeys(ctx context.Context, exists InstanceKeyResolver) error {
 	secs, err := s.client.CoreV1().Secrets(s.namespace).List(ctx, metav1.ListOptions{LabelSelector: LabelKeyKind + "=" + LabelKeyKindValue})
