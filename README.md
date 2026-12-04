@@ -113,21 +113,21 @@ ClusterRoles, and Helm 3.
 
 ```sh
 helm install agenthive oci://ghcr.io/vadimzharov/charts/agenthive \
-  --version <x.y.z> -n agenthive --create-namespace \
-  --set auth.mode=none
+  -n agenthive --create-namespace \
+  --set auth.mode=local
+
+# The initial admin's password (user: admin)
+kubectl -n agenthive get secret agenthive-initial-admin \
+  -o jsonpath='{.data.password}' | base64 -d; echo
 
 kubectl -n agenthive port-forward svc/agenthive 8080:80
-# open http://localhost:8080
+# open http://localhost:8080 and sign in as admin
 ```
 
-Add a credential on the **Credentials** page (for example an env bundle
-with `ANTHROPIC_API_KEY`), then click **New instance**.
-
-> [!WARNING]
-> With `auth.mode=none`, anyone who can reach AgentHive is an admin. Keep it
-> behind port-forward or a VPN, or switch to `auth.mode=local` or
-> `auth.mode=proxy` before exposing it. See [Sign-in setup](docs/admin/sign-in.md)
-> and the [security model](docs/concepts/security-model.md).
+[Get started](docs/get-started/install.md) continues from here: adding a
+user, your first agent and your first task. Before anyone else uses it, read
+the [security model](docs/concepts/security-model.md) and
+[Install AgentHive](docs/admin/install.md) for a shared install.
 
 Prefer to let an agent do it? Point Claude Code or Codex at
 [`agentic-install.md`](agentic-install.md): it inspects your cluster, asks a

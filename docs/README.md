@@ -1,7 +1,7 @@
 # AgentHive documentation
 
 The published site (`mkdocs.yml`) is organized by what the reader is doing,
-and the folders follow its navigation: `use/` (working with agents),
+and the folders follow its navigation: `get-started/` (a first-time walkthrough), `use/` (working with agents),
 `admin/` (running AgentHive), `concepts/` (how it works), `reference/`
 (detailed reference) and `api/` (the REST API and its guides). If you move
 or rename a published page, add its old URL to `REDIRECTS` in
@@ -15,6 +15,9 @@ folder is for, the style and terminology rules, and how to check a change.
 
 | Page | What's in it |
 |---|---|
+| [Install in 5 minutes](get-started/install.md) | Get started: a port-forward install with local sign-in, and adding a user. |
+| [Your first agent](get-started/first-agent.md) | Get started: SSH key, gateway key, an opencode agent on a repository, asking it something. |
+| [Your first task](get-started/first-task.md) | Get started: a task agent, Re-run, and a task on a persistent agent. |
 | [Install AgentHive](admin/install.md) | Install with Helm; Ingress vs. HTTPRoute; namespaces AgentHive creates; the built-in docs site. |
 | [Sign-in setup](admin/sign-in.md) | `auth.mode`: local accounts, an authenticating proxy, switching modes. |
 | [Network isolation](admin/network.md) | NetworkPolicies between agents, restricting access to AgentHive, open egress. |
