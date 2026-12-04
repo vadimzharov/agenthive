@@ -9,7 +9,7 @@ import (
 // addCredentialRefs annotates an instance with the credentials attached to
 // it and whether each credential is available to this caller.
 func (s *Server) addCredentialRefs(ctx context.Context, inst *instances.Instance) error {
-	if inst == nil {
+	if inst == nil || s.creds == nil {
 		return nil
 	}
 	owner := instances.EffectiveOwner(identityFromContext(ctx).Subject)
