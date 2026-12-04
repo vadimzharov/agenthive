@@ -89,6 +89,14 @@ type objectRef struct {
 // listing things just mean "can't tell" -- returned as not pending, so a
 // transient API error never shows a false badge.
 func (p *Provisioner) computeRestartState(ctx context.Context, spec StoredSpec) RestartState {
+	var pvcs *corev1.PersistentVolumeClaimList
+	if spec.Mode != "task" {
+		pvcs, _ = p.k8s.CoreV1().PersistentVolumeClaims(spec.Namespace).List(ctx, metav1.ListOptions{})
+	}
+	return p.computeRestartStateWithPVCs(ctx, spec, pvcs)
+}
+
+func (p *Provisioner) computeRestartStateWithPVCs(ctx context.Context, spec StoredSpec, pvcs *corev1.PersistentVolumeClaimList) RestartState {
 	var state RestartState
 	if spec.Mode == "task" {
 		return state
@@ -113,9 +121,13 @@ func (p *Provisioner) computeRestartState(ctx context.Context, spec StoredSpec) 
 			}
 		}
 	}
-	for _, role := range []string{"config", "data", "workspace"} {
-		pvc, err := p.k8s.CoreV1().PersistentVolumeClaims(spec.Namespace).Get(ctx, volumeClaimName(spec, role), metav1.GetOptions{})
-		if err != nil {
+	if pvcs == nil {
+		return state
+	}
+	claims := map[string]bool{volumeClaimName(spec, "config"): true, volumeClaimName(spec, "data"): true, volumeClaimName(spec, "workspace"): true}
+	for i := range pvcs.Items {
+		pvc := &pvcs.Items[i]
+		if !claims[pvc.Name] {
 			continue
 		}
 		for _, condition := range pvc.Status.Conditions {

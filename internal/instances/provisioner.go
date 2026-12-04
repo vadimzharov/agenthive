@@ -1371,6 +1371,9 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	spec.StorageConfigSize = firstNonEmpty(req.StorageConfigSize, spec.StorageConfigSize)
 	spec.StorageDataSize = firstNonEmpty(req.StorageDataSize, spec.StorageDataSize)
 	spec.StorageWorkspaceSize = firstNonEmpty(req.StorageWorkspaceSize, spec.StorageWorkspaceSize)
+	if err := p.preserveLiveVolumeRequests(ctx, &spec); err != nil {
+		return nil, err
+	}
 	if req.VolumeRetentionPolicy != nil {
 		if err := ValidateVolumeRetentionPolicy(*req.VolumeRetentionPolicy); err != nil {
 			return nil, err
@@ -1633,6 +1636,33 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 		inst.OpencodeConfigRegenerated = opencodeConfigRegenerated(spec, previous)
 	}
 	return inst, err
+}
+
+// preserveLiveVolumeRequests prevents a chart re-render from asking Kubernetes
+// to shrink a claim that an operator previously expanded by hand.
+func (p *Provisioner) preserveLiveVolumeRequests(ctx context.Context, spec *StoredSpec) error {
+	if p.k8s == nil || firstNonEmpty(spec.Mode, "persistent") != "persistent" {
+		return nil
+	}
+	sizes := map[string]*string{"config": &spec.StorageConfigSize, "data": &spec.StorageDataSize, "workspace": &spec.StorageWorkspaceSize}
+	for role, size := range sizes {
+		pvc, err := p.k8s.CoreV1().PersistentVolumeClaims(spec.Namespace).Get(ctx, volumeClaimName(*spec, role), metav1.GetOptions{})
+		if apierrors.IsNotFound(err) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("checking %s volume size: %w", role, err)
+		}
+		live, ok := pvc.Spec.Resources.Requests[corev1.ResourceStorage]
+		if !ok {
+			live = pvc.Status.Capacity[corev1.ResourceStorage]
+		}
+		stored, err := resource.ParseQuantity(*size)
+		if *size == "" || err == nil && live.Cmp(stored) > 0 {
+			*size = live.String()
+		}
+	}
+	return nil
 }
 
 // UpdateInstance re-renders the instance with current chart/settings
@@ -2072,12 +2102,20 @@ func (p *Provisioner) credentialMetadata(ctx context.Context) map[string]Credent
 func (p *Provisioner) toInstanceWithLibraryAndFingerprint(ctx context.Context, spec StoredSpec, library map[string]string, inputs renderInputs, settingsErr error, chartHash string) *Instance {
 	phase, msg := computeStatus(ctx, p.k8s, spec)
 	inst := &Instance{Spec: spec, Phase: phase, Message: msg}
+	var instancePVCs *corev1.PersistentVolumeClaimList
 	if firstNonEmpty(spec.Mode, "persistent") == "persistent" && p.k8s != nil {
 		inst.Volumes = map[string]InstanceVolume{}
+		instancePVCs, _ = p.k8s.CoreV1().PersistentVolumeClaims(spec.Namespace).List(ctx, metav1.ListOptions{})
+		pvcByName := map[string]*corev1.PersistentVolumeClaim{}
+		if instancePVCs != nil {
+			for i := range instancePVCs.Items {
+				pvcByName[instancePVCs.Items[i].Name] = &instancePVCs.Items[i]
+			}
+		}
 		for _, role := range []string{"config", "data", "workspace"} {
 			claim := volumeClaimName(spec, role)
-			pvc, err := p.k8s.CoreV1().PersistentVolumeClaims(spec.Namespace).Get(ctx, claim, metav1.GetOptions{})
-			if err != nil {
+			pvc := pvcByName[claim]
+			if pvc == nil {
 				continue
 			}
 			v := InstanceVolume{ClaimName: claim, ResizePending: false}
@@ -2120,7 +2158,11 @@ func (p *Provisioner) toInstanceWithLibraryAndFingerprint(ctx context.Context, s
 	inst.TaskOutput = spec.TaskOutput
 	inst.TaskStartedAt = spec.TaskStartedAt
 	inst.TaskCompletedAt = spec.TaskCompletedAt
-	inst.RestartState = p.computeRestartState(ctx, spec)
+	if firstNonEmpty(spec.Mode, "persistent") == "persistent" && p.k8s != nil {
+		inst.RestartState = p.computeRestartStateWithPVCs(ctx, spec, instancePVCs)
+	} else {
+		inst.RestartState = p.computeRestartState(ctx, spec)
+	}
 	inst.SkillsOutdated = computeSkillsOutdated(spec, library)
 	inst.RequestID = spec.RequestID
 	inst.ObservedRequestID = spec.ObservedRequest
