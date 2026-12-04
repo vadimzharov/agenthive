@@ -14,20 +14,20 @@ An API key lets an API client authenticate as a user without using the web sign-
 ### Capability {#capability}
 A capability adds an optional tool or service to an agent, such as a browser or Docker build support. Available capabilities depend on the Harness configuration and your access. See [Create and edit an agent](../use/create-edit-agent.md#step-4-capabilities).
 
-### Capability catalog {#capability-catalog}
-The capability catalog is the set of capability definitions available to agents, managed from the Harness page. Admins can configure which capabilities users can select. See [The Harness page](../admin/harness-page.md#capability-catalog).
+### Capability catalog {#capabilities-catalog}
+The capability catalog is the set of capability definitions available to agents, managed from the Harness page. Admins can configure which capabilities users can select. See [The Harness page](../admin/harness-page.md#capabilities-catalog).
 
 ### Credential {#credential}
 A credential is a saved secret or file that you can attach to agents, such as an SSH key or environment variables. Its value is not shown again after it is saved. See [Credentials, repositories and saved configs](../use/credentials.md).
 
 ### Env bundle {#env-bundle}
-An env bundle is a named set of environment variables that can be attached to an agent. Use one to provide settings or authentication values to tools running in the agent. See [Credentials, repositories and saved configs](../use/credentials.md#environment-secrets).
+An env bundle is a named set of environment variables that can be attached to an agent. Use one to provide settings or authentication values to tools running in the agent. See [Credentials, repositories and saved configs](../use/credentials.md#credentials).
 
 ### Field gating {#field-gating}
 Field gating controls which configuration fields a user can see or change when creating an agent. It lets an admin limit options for particular user roles. See [Users and access](../admin/users-and-access.md#field-gating).
 
 ### File credential {#file-credential}
-A file credential stores a file for an agent to use, such as a configuration file or certificate. Attached files are mounted read-only inside the agent. See [Credentials, repositories and saved configs](../use/credentials.md#files).
+A file credential stores a file for an agent to use, such as a configuration file or certificate. Attached files are mounted read-only inside the agent. See [Credentials, repositories and saved configs](../use/credentials.md#credentials).
 
 ### Fleet setting {#fleet-setting}
 A fleet setting applies across agents rather than to just one agent. Admins manage these defaults and policies in Settings or on the Harness page. See [Settings](../admin/settings.md).
@@ -51,13 +51,13 @@ An Ingress is a Kubernetes resource for routing external HTTP or HTTPS traffic t
 A Kubernetes Job runs a workload to completion. AgentHive uses one for a task agent, which stops after its task finishes. See [Tasks](../use/tasks.md#task-agents).
 
 ### Kubernetes Secret {#kubernetes-secret}
-A Kubernetes Secret stores sensitive data for use by workloads or cluster services. AgentHive uses these for credentials and other protected values; access to them should be restricted. See [Security reference](security.md#secrets-and-sensitive-data).
+A Kubernetes Secret stores sensitive data for use by workloads or cluster services. AgentHive uses these for credentials and other protected values; access to them should be restricted. See [Security reference](security.md#data-deletion-and-retention).
 
 ### Kubernetes StatefulSet {#kubernetes-statefulset}
 A Kubernetes StatefulSet manages a workload that keeps stable storage and identity across restarts. AgentHive uses one for a persistent agent. See [Agent lifecycle](../concepts/agent-lifecycle.md).
 
 ### LLM gateway {#llm-gateway}
-An LLM gateway is a service that provides access to language models, often with shared routing or credentials. AgentHive can configure an agent to use a gateway endpoint. See [Your first agent](../get-started/first-agent.md#configure-the-llm-gateway).
+An LLM gateway is a service that provides access to language models, often with shared routing or credentials. AgentHive can configure an agent to use a gateway endpoint. See [Your first agent](../get-started/first-agent.md#1-save-the-gateway-admin).
 
 ### Namespace {#namespace}
 A namespace is a Kubernetes boundary for grouping resources and applying access or security settings. AgentHive places each agent in its own namespace to isolate its resources. See [Security model](../concepts/security-model.md).
@@ -72,7 +72,7 @@ The owner is the user account that owns an agent or library item. Ownership dete
 A persistent agent keeps its workspace and state so you can return to it after stopping or restarting it. Use it for ongoing work across sessions. See [Tasks](../use/tasks.md#tasks-on-persistent-agents).
 
 ### Persistent volume claim (PVC) {#persistent-volume-claim-pvc}
-A persistent volume claim (PVC) asks Kubernetes for storage that outlives an individual pod. AgentHive uses persistent volumes for agent workspaces and other data. See [Storage](storage.md#agent-storage).
+A persistent volume claim (PVC) asks Kubernetes for storage that outlives an individual pod. AgentHive uses persistent volumes for agent workspaces and other data. See [Storage](storage.md#persistent-volumes-and-deletion).
 
 ### Phase {#phase}
 A phase is the current lifecycle state shown for an agent, such as creating, running or stopped. It helps explain what AgentHive is doing with the agent. See [Agents and the Hive view](../use/agents.md#phase-badge).
@@ -81,22 +81,22 @@ A phase is the current lifecycle state shown for an agent, such as creating, run
 A pod is the Kubernetes unit that runs one or more containers. AgentHive's agent runtime and tools run in pods. See [The harness](../concepts/harness.md).
 
 ### Pod Security level {#pod-security-level}
-A Pod Security level is a Kubernetes baseline for restricting what workloads may do. AgentHive applies a level to agent namespaces based on its security settings. See [Security model](../concepts/security-model.md#pod-security).
+A Pod Security level is a Kubernetes baseline for restricting what workloads may do. AgentHive applies a level to agent namespaces based on its security settings. See [Security model](../concepts/security.md#namespaces-and-pod-security-admission).
 
 ### RuntimeClass {#runtimeclass}
-A RuntimeClass selects a container runtime configuration for a pod, which can provide additional isolation. Some AgentHive capability settings can select a RuntimeClass when the cluster offers one. See [The Harness page](../admin/harness-page.md#fleet-settings).
+A RuntimeClass selects a container runtime configuration for a pod, which can provide additional isolation. Some AgentHive capability settings can select a RuntimeClass when the cluster offers one. See [The Harness page](../admin/harness-page.md#buildkit-isolation).
 
 ### Saved config {#saved-config}
 A saved config is a snapshot of an agent's configuration that can be used to start another agent of the same type. Depending on the agent, it can include tool settings and session data. See [Credentials, repositories and saved configs](../use/credentials.md#saved-configs).
 
 ### Skills outdated {#skills-outdated}
-**Skills outdated** is a status shown when the skills attached to an agent no longer match the current skill configuration. Restart or update the agent as described on the lifecycle page. See [Agent lifecycle](../concepts/agent-lifecycle.md#skills-outdated).
+**Skills outdated** is a status shown when the skills attached to an agent no longer match the current skill configuration. Restart or update the agent as described on the lifecycle page. See [Agent lifecycle](../concepts/agent-lifecycle.md#3-global-settings-changes-and-drift).
 
 ### SSH deploy key {#ssh-deploy-key}
-An SSH deploy key is a private key used to authenticate when cloning or pushing a repository. Attach one to an agent that needs access to a private repository. See [Credentials, repositories and saved configs](../use/credentials.md#ssh-keys).
+An SSH deploy key is a private key used to authenticate when cloning or pushing a repository. Attach one to an agent that needs access to a private repository. See [Credentials, repositories and saved configs](../use/credentials.md#credentials).
 
 ### StorageClass {#storageclass}
-A StorageClass tells Kubernetes how to provision persistent storage. The cluster's default StorageClass is used when an agent needs a persistent volume and no other class is selected. See [Storage](storage.md#agent-storage).
+A StorageClass tells Kubernetes how to provision persistent storage. The cluster's default StorageClass is used when an agent needs a persistent volume and no other class is selected. See [Storage](storage.md#persistent-volumes-and-deletion).
 
 ### Subject {#subject}
 A subject is the identity name supplied by an authenticating proxy for the signed-in user. AgentHive uses it to associate requests with a user account. See [Sign-in setup](../admin/sign-in.md#authenticating-proxy).
@@ -111,7 +111,7 @@ A task on a persistent agent is queued work that runs in an existing persistent 
 The toolbox is the image containing common command-line tools used by an agent, such as Git and shells. It works alongside the agent runtime and can be configured by an admin. See [Create and edit an agent](../use/create-edit-agent.md#agent-tools-toolbox).
 
 ### Update available {#update-available}
-**Update available** means an agent's configured workload can be refreshed to pick up changes that are available to it. Review the update and apply it from the agent controls. See [Agent lifecycle](../concepts/agent-lifecycle.md#updates).
+**Update available** means an agent's configured workload can be refreshed to pick up changes that are available to it. Review the update and apply it from the agent controls. See [Agent lifecycle](../concepts/agent-lifecycle.md#5-restart-vs-update-vs-edit).
 
 ### Restart pending {#restart-pending}
 **Restart pending** means a change has been saved that needs an agent restart before it takes effect. Restart the agent when it is convenient. See [Agents and the Hive view](../use/agents.md#restart-pending).
