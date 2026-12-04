@@ -12,7 +12,7 @@ The agent runtime is the small image that starts the coding agent and prepares i
 An API key lets an API client authenticate as a user without using the web sign-in flow. Treat it like a password and revoke it if it is exposed. See [Users and access](../admin/users-and-access.md#api-keys).
 
 ### Capability {#capability}
-A capability adds an optional tool or service to an agent, such as a browser or Docker build support. Available capabilities depend on the Harness configuration and your access. See [Create and edit an agent](../use/create-edit-agent.md#step-4-capabilities).
+A capability adds an optional tool or service to an agent, such as a browser or Docker build support. Available capabilities depend on the Harness configuration and your access. See [Create and edit an agent](../use/create-edit-agent.md#step-3-capabilities).
 
 ### Capability catalog {#capabilities-catalog}
 The capability catalog is the set of capability definitions available to agents, managed from the Harness page. Admins can configure which capabilities users can select. See [The Harness page](../admin/harness-page.md#capabilities-catalog).
@@ -26,8 +26,8 @@ A credential is a saved secret or file that you can attach to agents, such as an
 ### Env bundle {#env-bundle}
 An env bundle is a named set of environment variables that can be attached to an agent. Use one to provide settings or authentication values to tools running in the agent. See [Credentials, repositories and saved configs](../use/credentials.md#credentials).
 
-### Field gating {#field-gating}
-Field gating controls which configuration fields a user can see or change when creating an agent. It lets an admin limit options for particular user roles. See [Users and access](../admin/users-and-access.md#field-gating).
+### Field gating {#field-gating-for-non-admin-users}
+Field gating controls which configuration fields a user can see or change when creating an agent. It lets an admin limit options for particular user roles. See [Users and access](../admin/users-and-access.md#field-gating-for-non-admin-users).
 
 ### File credential {#file-credential}
 A file credential stores a file for an agent to use, such as a configuration file or certificate. Attached files are mounted read-only inside the agent. See [Credentials, repositories and saved configs](../use/credentials.md#credentials).
@@ -45,10 +45,10 @@ A Helm release is an installed instance of a Helm chart, with its own name and c
 The Hive view is a visual map of agents and their current phases. It helps you scan agent status and open an agent's page. See [Agents and the Hive view](../use/agents.md#hive-view).
 
 ### HTTPRoute {#httproute}
-An HTTPRoute is a Kubernetes Gateway API resource that directs web traffic to a service. AgentHive can use it when the cluster provides Gateway API routing. See [Install AgentHive](../admin/install.md#ingress-or-httproute).
+An HTTPRoute is a Kubernetes Gateway API resource that directs web traffic to a service. AgentHive can use it when the cluster provides Gateway API routing. See [Install AgentHive](../admin/install.md#install).
 
 ### Ingress {#ingress}
-An Ingress is a Kubernetes resource for routing external HTTP or HTTPS traffic to services in the cluster. AgentHive can create one when ingress routing is configured. See [Install AgentHive](../admin/install.md#ingress-or-httproute).
+An Ingress is a Kubernetes resource for routing external HTTP or HTTPS traffic to services in the cluster. AgentHive can create one when ingress routing is configured. See [Install AgentHive](../admin/install.md#install).
 
 ### Kubernetes ConfigMap {#kubernetes-configmap}
 A Kubernetes ConfigMap holds non-secret configuration for workloads. AgentHive uses ConfigMaps for configuration and credential metadata. See [Storage](storage.md#control-plane-namespace).
@@ -75,7 +75,7 @@ A namespace is a Kubernetes boundary for grouping resources and applying access 
 A NetworkPolicy is a Kubernetes rule that controls which network connections can reach selected pods. AgentHive uses network policies to limit traffic between agents and other services. See [Network isolation](../admin/network.md).
 
 ### Owner {#owner}
-The owner is the user account that owns an agent or library item. Ownership determines who can manage the item, subject to sharing and administrator access. See [Users and access](../admin/users-and-access.md#owners-and-sharing).
+The owner is the user account that owns an agent or library item. Ownership determines who can manage the item, subject to sharing and administrator access. See [Users and access](../admin/users-and-access.md#owners-and-visibility).
 
 ### Persistent agent {#persistent-agent}
 A persistent agent keeps its workspace and state so you can return to it after stopping or restarting it. Use it for ongoing work across sessions. See [Tasks](../use/tasks.md#tasks-on-persistent-agents).
@@ -90,7 +90,7 @@ A phase is the current lifecycle state shown for an agent, such as creating, run
 A pod is the Kubernetes unit that runs one or more containers. AgentHive's agent runtime and tools run in pods. See [The harness](../concepts/harness.md).
 
 ### Pod Security level {#pod-security-level}
-A Pod Security level is a Kubernetes baseline for restricting what workloads may do. AgentHive applies a level to agent namespaces based on its security settings. See [Security model](../concepts/security.md#namespaces-and-pod-security-admission).
+A Pod Security level is a Kubernetes baseline for restricting what workloads may do. AgentHive applies a level to agent namespaces based on its security settings. See [Security model](../reference/security.md#namespaces-and-pod-security-admission).
 
 ### RuntimeClass {#runtimeclass}
 A RuntimeClass selects a container runtime configuration for a pod, which can provide additional isolation. Some AgentHive capability settings can select a RuntimeClass when the cluster offers one. See [The Harness page](../admin/harness-page.md#buildkit-isolation).
@@ -108,7 +108,7 @@ An SSH deploy key is a private key used to authenticate when cloning or pushing 
 A StorageClass tells Kubernetes how to provision persistent storage. The cluster's default StorageClass is used when an agent needs a persistent volume and no other class is selected. See [Storage](storage.md#persistent-volumes-and-deletion).
 
 ### Subject {#subject}
-A subject is the identity name supplied by an authenticating proxy for the signed-in user. AgentHive uses it to associate requests with a user account. See [Sign-in setup](../admin/sign-in.md#authenticating-proxy).
+A subject is the identity name supplied by an authenticating proxy for the signed-in user. AgentHive uses it to associate requests with a user account. See [Sign-in setup](../admin/sign-in.md#proxy-mode).
 
 ### Task agent {#task-agent}
 A task agent runs one task and then stops, rather than keeping a long-lived workspace for ongoing work. See [Tasks](../use/tasks.md#task-agents).
