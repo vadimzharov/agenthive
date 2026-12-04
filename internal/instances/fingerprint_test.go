@@ -346,3 +346,24 @@ func TestUpdateAvailableSuppressedWhileStopped(t *testing.T) {
 		t.Errorf("updateAvailable while stopped = %v, want nil", got.Reasons)
 	}
 }
+
+// The real embedded agent chart: a comment-only change in every template
+// and in values.yaml (like #585's docs-link edit) must not change the hash.
+func TestChartHashRealChartIgnoresCommentOnlyEdits(t *testing.T) {
+	chart := copyChartFS(t, charts.AgentHiveInstanceFS)
+	baseline := hashChartFS(chart)
+	edited := 0
+	for path, file := range chart {
+		rel := strings.TrimPrefix(path, "agenthive-instance/")
+		if rel == "values.yaml" || (strings.HasPrefix(rel, "templates/") && strings.HasSuffix(rel, ".yaml")) {
+			chart[path] = &fstest.MapFile{Data: append([]byte("# docs moved: see the AgentHive documentation\n{{/* reviewer note */}}\n\n"), file.Data...)}
+			edited++
+		}
+	}
+	if edited < 5 {
+		t.Fatalf("edited only %d chart files; expected the agent chart's templates and values.yaml", edited)
+	}
+	if got := hashChartFS(chart); got != baseline {
+		t.Fatalf("comment-only edits to %d files changed the chart hash", edited)
+	}
+}
