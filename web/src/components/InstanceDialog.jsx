@@ -948,7 +948,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const stepHasError = (index) => {
     const step = STEPS[index];
     if (step.id === "agent") return !!opencodeJsonError || resourceErrors.length > 0 || (form.mode === "task" && !form.taskInstructions.trim());
-     if (step.id === "creds") return missingRefs.some((ref) => ref.includes("Secrets")) || !!validateCustomEnvRows(form.customEnv);
+     if (step.id === "creds") return missingRefs.some((ref) => ref.includes("Secrets")) || missingFile.length > 0 || !!validateCustomEnvRows(form.customEnv);
      if (step.id === "skills") return missingSkills.length > 0;
      if (step.id === "repos") return !toolboxOff && form.repos.some((repo) => !repo.url.trim());
      if (step.id === "caps") return (missingRegistry.length > 0) || (toolboxOff && Object.keys(capabilities).some((id) => {
