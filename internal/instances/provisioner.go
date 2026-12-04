@@ -1135,9 +1135,6 @@ func (p *Provisioner) checkPersistentVolumeUpdate(ctx context.Context, spec Stor
 	if firstNonEmpty(spec.Mode, "persistent") != "persistent" {
 		return nil
 	}
-	if req.StorageConfigSize == "" && req.StorageDataSize == "" && req.StorageWorkspaceSize == "" {
-		return nil
-	}
 	sts, err := p.k8s.AppsV1().StatefulSets(spec.Namespace).Get(ctx, spec.workloadName(), metav1.GetOptions{})
 	if err != nil {
 		if apierrors.IsNotFound(err) {
