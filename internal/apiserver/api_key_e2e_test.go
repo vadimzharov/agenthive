@@ -241,6 +241,55 @@ func TestInstanceKeyCannotReadOwnerOnlyResources(t *testing.T) {
 	}
 }
 
+func TestInstanceAccessKeyMetadataOwnerOnlyAndSecretFree(t *testing.T) {
+	k8s, dyn, store := newAPIKeyE2EClients(t)
+	server := newAPIKeyE2EServer(t, k8s, dyn, store, NewAuditLogger(&bytes.Buffer{}))
+	local := NewLocalAuthenticator(k8s, apiKeyE2ENamespace, "users", []string{"alice"}, []byte("test-session-key-must-be-32-bytes!!"), nil)
+	local.parseAndStore(apiKeyE2EUsers(t, "alice"))
+	server.SetLocalAuth(local)
+	server.SetAPIKeyAuth(store, nil)
+	const id = "bcdfghjklmnp"
+	resolver := mapInstanceKeyResolver{id: {Owner: "local:alice", Enabled: true, Exists: true}}
+	server.instanceKeyResolver = resolver
+	server.authenticator.(*AuthenticatorChain).authenticators[0].(*APIKeyAuthenticator).SetInstanceResolver(resolver)
+	instanceStore := instances.NewStore(k8s, dyn, apiKeyE2ENamespace)
+	if err := instanceStore.Reserve(context.Background(), instances.StoredSpec{ID: id, Name: "parent", Namespace: "hive-" + id, Owner: "local:alice", Capabilities: map[string]json.RawMessage{"agenthive-access": json.RawMessage(`{"maxChildren":3}`)}}, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.IssueInstanceKey(context.Background(), id, "hive-"+id, "test"); err != nil {
+		t.Fatal(err)
+	}
+	login := apiKeyE2ERequest(t, server, http.MethodPost, "/api/auth/login", `{"username":"alice","password":"test-password"}`, withAPIKeyE2EJSON(make(http.Header)))
+	if login.Code != http.StatusOK {
+		t.Fatalf("login status %d: %s", login.Code, login.Body.String())
+	}
+	headers := make(http.Header)
+	headers.Set("Cookie", login.Result().Cookies()[0].Name+"="+login.Result().Cookies()[0].Value)
+	rec := apiKeyE2ERequest(t, server, http.MethodGet, "/api/instances/"+id+"/agenthive-access/key", "", headers)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("metadata status %d: %s", rec.Code, rec.Body.String())
+	}
+	var body map[string]interface{}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if len(body) != 3 || body["id"] == nil || body["createdAt"] == nil || body["lastUsed"] != nil {
+		t.Fatalf("unexpected metadata fields: %#v", body)
+	}
+	for _, forbidden := range []string{"key", "digest", "secret", "owner"} {
+		if _, ok := body[forbidden]; ok {
+			t.Fatalf("metadata exposed %s", forbidden)
+		}
+	}
+	foreign := NewLocalAuthenticator(k8s, apiKeyE2ENamespace, "users", nil, []byte("test-session-key-must-be-32-bytes!!"), nil)
+	foreign.parseAndStore(apiKeyE2EUsers(t, "bob"))
+	server.SetLocalAuth(foreign)
+	foreignLogin := apiKeyE2ERequest(t, server, http.MethodPost, "/api/auth/login", `{"username":"bob","password":"test-password"}`, withAPIKeyE2EJSON(make(http.Header)))
+	foreignHeaders := make(http.Header)
+	foreignHeaders.Set("Cookie", foreignLogin.Result().Cookies()[0].Name+"="+foreignLogin.Result().Cookies()[0].Value)
+	apiKeyE2EAssertStatus(t, server, http.MethodGet, "/api/instances/"+id+"/agenthive-access/key", "", foreignHeaders, http.StatusNotFound)
+}
+
 func TestDisabledInstanceKeyFailsAuthentication(t *testing.T) {
 	k8s, dyn, store := newAPIKeyE2EClients(t)
 	server := newAPIKeyE2EServer(t, k8s, dyn, store, NewAuditLogger(&bytes.Buffer{}))
