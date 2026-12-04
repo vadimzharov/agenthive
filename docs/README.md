@@ -10,6 +10,9 @@ split a page) so existing links keep working, and
 update any app deep links in `web/src/lib/docsLinks.js` and
 `internal/instances/catalog.go`.
 
+Writing or changing a page? Read [`AGENTS.md`](AGENTS.md) first: who each
+folder is for, the style and terminology rules, and how to check a change.
+
 | Page | What's in it |
 |---|---|
 | [Install AgentHive](admin/install.md) | Install with Helm; Ingress vs. HTTPRoute; namespaces AgentHive creates; the built-in docs site. |

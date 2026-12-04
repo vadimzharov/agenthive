@@ -6,6 +6,7 @@ strict: true
 docs_dir: docs
 exclude_docs: |
   README.md
+  AGENTS.md
   architecture.md
   development.md
   release-testing.md

@@ -228,7 +228,10 @@ Don't commit straight to `main` for issue work. Per issue:
    in the PR.
 6. **Check whether the docs need an update.** Every issue, before you
    finish: does the change add, remove or alter anything a user or API
-   client sees? Typical cases:
+   client sees? When you write or change docs, follow
+   [`docs/AGENTS.md`](docs/AGENTS.md): where each kind of content goes,
+   the style and terminology rules, and how to check a docs change.
+   Typical cases:
    - an `/api/...` route, field, status code or behavior:
      `api/openapi/openapi.yaml` (the route-inventory and schema-drift
      tests fail when a registered route or a Go field is missing), and
