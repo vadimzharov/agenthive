@@ -220,6 +220,13 @@ endpoints return 404.
   Unsharing only narrows access, so any admin can unshare any shared
   credential or repository -- including one shared under a subject nobody
   can sign in as any more (after an `auth.mode` switch, or a removed admin).
+- **File credentials follow the same access rules.** Their stored content is
+  write-only in the Credentials page and API, and is copied into a per-agent
+  Kubernetes Secret when attached. A file credential cannot be deleted while
+  an agent uses it; detach it first. Custom environment variable values are
+  stored in the AgentInstance spec rather than a Secret, so anyone who can
+  read that resource can read those values. Do not put secrets in custom
+  environment variables.
 - **Moving ownership is admin-only and audited.** `POST /api/owners/rekey`
   moves every object one subject owns to another; the new owner gets full
   control of them, including the instances' terminals and the personal
@@ -364,6 +371,13 @@ endpoints return 404.
   internet-reachable.
 
 ## Inside an agent
+
+Custom environment variable values are stored in the AgentInstance spec, not
+in a Kubernetes Secret. Anyone with permission to read that resource can read
+them; use an environment credential for secret values. File credential
+contents are stored in AgentHive's credential Secrets and copied to a
+`<release>-files` Kubernetes Secret in the agent namespace, mounted read-only
+in agent containers. Saved configs do not include file credentials.
 
 - **Turning the toolbox off limits tools, it doesn't sandbox the agent.**
   Without the toolbox there's no git, ssh, curl, compilers or kubectl in
@@ -753,6 +767,12 @@ Mitigations:
   admin credentials.
 
 ## Data, deletion and retention
+
+File credential content is stored in AgentHive's credential Secrets and
+copied into the `<release>-files` Kubernetes Secret in each attached agent's
+namespace. The file is not included in saved configs. Deleting the agent
+namespace removes its copy; deleting the library credential removes the
+source after it has been detached from every agent.
 
 - **The Status tab shows container logs and cluster events.** For an
   instance that isn't healthy, `GET /api/instances/{name}/details` (the
