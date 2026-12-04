@@ -238,6 +238,14 @@ func (s *Server) makeMiddleware(pattern string, level AccessLevel, sensitiveRead
 
 		// 6b. Scope enforcement for read-only API keys.
 		if !scopeEnforcement(r, id, readOnlyAllowed, instanceAllowed) {
+			// Hide the key's own instance for owner-only subroutes and
+			// mutations, matching instanceFor's 404 for non-self reads. The
+			// rotate route remains an explicit 403 while phase one is disabled.
+			if id.Via == "api-key" && id.APIKeyScope == "instance" &&
+				r.PathValue("id") == id.Instance && r.URL.Path != "/api/instances/"+id.Instance+"/agenthive-access/rotate" {
+				writeError(w, http.StatusNotFound, errors.New("not found"))
+				return
+			}
 			writeError(w, http.StatusForbidden, scopeDeniedError())
 			if s.auditLogger != nil {
 				s.auditLogger.Log(s.auditRecord(r, pattern, id, role, http.StatusForbidden, sensitiveRead))
