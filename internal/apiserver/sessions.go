@@ -155,7 +155,7 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var out bytes.Buffer
-	err = s.execSessionCommand(r.Context(), target, []string{"/etc/agent-entrypoint/agenthive-session", "--detach", name}, &out)
+	err = s.execSessionCommand(r.Context(), target, []string{"env", "AGENTHIVE_SESSION_DETACH=1", "/etc/agent-entrypoint/agenthive-session", name}, &out)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, fmt.Errorf("couldn't create terminal session: %w", err))
 		return

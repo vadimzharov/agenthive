@@ -46,11 +46,11 @@ func (f *fakeSessionCommandExecutor) ExecCommandAgentByID(_ context.Context, _ i
 		}
 		sort.Strings(names)
 		_, _ = io.WriteString(stdout, strings.Join(names, "\n"))
-	case len(command) == 3 && strings.HasSuffix(command[0], "agenthive-session") && command[1] == "--detach":
-		if f.sessions[command[2]] {
+	case len(command) == 4 && command[0] == "env" && command[1] == "AGENTHIVE_SESSION_DETACH=1" && strings.HasSuffix(command[2], "agenthive-session"):
+		if f.sessions[command[3]] {
 			return fmt.Errorf("already exists")
 		}
-		f.sessions[command[2]] = true
+		f.sessions[command[3]] = true
 	case len(command) == 4 && command[0] == "tmux" && command[1] == "kill-session":
 		if !f.sessions[command[3]] {
 			return fmt.Errorf("not found")
