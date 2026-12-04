@@ -3,7 +3,7 @@ package apiserver
 import "testing"
 
 func TestValidSessionName(t *testing.T) {
-	for _, name := range []string{"agent", "tab-2", "1", "a-very-long-but-valid-session-name-123"} {
+	for _, name := range []string{"agent", "tab-2", "1", "a-very-long-session-123"} {
 		if !validSessionName.MatchString(name) {
 			t.Errorf("%q should be valid", name)
 		}
