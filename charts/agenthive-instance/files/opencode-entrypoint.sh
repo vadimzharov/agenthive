@@ -107,6 +107,7 @@ fi
 # behavior is completely untouched when this var is unset.
 if [ -n "${AGENT_TASK_INSTRUCTIONS:-}" ]; then
     . /etc/agent-entrypoint/task-wait.sh
+    cd "${AGENT_WORKDIR:-/workspace}" 2>/dev/null || cd /workspace 2>/dev/null || true
     exec opencode run --auto -- "$AGENT_TASK_INSTRUCTIONS"
 fi
 
