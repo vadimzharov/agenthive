@@ -2,6 +2,7 @@ package instances
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"sync"
@@ -331,6 +332,45 @@ func TestNamespaceNeverAdopted(t *testing.T) {
 	}
 	if err := p.ensureNamespace(ctx, fresh); err != nil {
 		t.Fatalf("ensureNamespace on own namespace: %v", err)
+	}
+}
+
+func TestChildNamespaceLineageLabels(t *testing.T) {
+	ctx := context.Background()
+	client := fake.NewSimpleClientset()
+	p := &Provisioner{k8s: client}
+	spec := StoredSpec{
+		Name: "child", ID: "cccccccc", Namespace: "hive-cccccccc", ParentID: "bbbbbbbb",
+		Capabilities: map[string]json.RawMessage{"agenthive-access": json.RawMessage(`{"maxChildren":3}`)},
+	}
+	if err := p.createNamespace(ctx, spec); err != nil {
+		t.Fatal(err)
+	}
+	ns, err := client.CoreV1().Namespaces().Get(ctx, spec.Namespace, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ns.Labels["agenthive.io/parent"] != spec.ParentID {
+		t.Fatalf("parent label = %q", ns.Labels["agenthive.io/parent"])
+	}
+	if ns.Labels["agenthive.io/agenthive-access"] != "true" {
+		t.Fatalf("access label = %q", ns.Labels["agenthive.io/agenthive-access"])
+	}
+
+	spec.ParentID = ""
+	spec.Capabilities = nil
+	if err := p.ensureNamespace(ctx, spec); err != nil {
+		t.Fatal(err)
+	}
+	ns, err = client.CoreV1().Namespaces().Get(ctx, spec.Namespace, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := ns.Labels["agenthive.io/parent"]; ok {
+		t.Fatal("stale parent label remained")
+	}
+	if _, ok := ns.Labels["agenthive.io/agenthive-access"]; ok {
+		t.Fatal("stale access label remained")
 	}
 }
 
