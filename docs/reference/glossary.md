@@ -17,6 +17,9 @@ A capability adds an optional tool or service to an agent, such as a browser or 
 ### Capability catalog {#capabilities-catalog}
 The capability catalog is the set of capability definitions available to agents, managed from the Harness page. Admins can configure which capabilities users can select. See [The Harness page](../admin/harness-page.md#capabilities-catalog).
 
+### CustomResourceDefinition (CRD) {#customresourcedefinition-crd}
+A CustomResourceDefinition (CRD) extends the Kubernetes API with a new resource type. AgentHive installs CRDs for its agent and capability records. See [Install AgentHive](../admin/install.md#install).
+
 ### Credential {#credential}
 A credential is a saved secret or file that you can attach to agents, such as an SSH key or environment variables. Its value is not shown again after it is saved. See [Credentials, repositories and saved configs](../use/credentials.md).
 
@@ -47,8 +50,14 @@ An HTTPRoute is a Kubernetes Gateway API resource that directs web traffic to a 
 ### Ingress {#ingress}
 An Ingress is a Kubernetes resource for routing external HTTP or HTTPS traffic to services in the cluster. AgentHive can create one when ingress routing is configured. See [Install AgentHive](../admin/install.md#ingress-or-httproute).
 
+### Kubernetes ConfigMap {#kubernetes-configmap}
+A Kubernetes ConfigMap holds non-secret configuration for workloads. AgentHive uses ConfigMaps for configuration and credential metadata. See [Storage](storage.md#control-plane-namespace).
+
 ### Kubernetes Job {#kubernetes-job}
 A Kubernetes Job runs a workload to completion. AgentHive uses one for a task agent, which stops after its task finishes. See [Tasks](../use/tasks.md#task-agents).
+
+### Kubernetes Deployment {#kubernetes-deployment}
+A Kubernetes Deployment manages a workload whose pods can be replaced as needed. AgentHive itself runs as a Deployment in its control-plane namespace. See [Install AgentHive](../admin/install.md#install).
 
 ### Kubernetes Secret {#kubernetes-secret}
 A Kubernetes Secret stores sensitive data for use by workloads or cluster services. AgentHive uses these for credentials and other protected values; access to them should be restricted. See [Security reference](security.md#data-deletion-and-retention).
