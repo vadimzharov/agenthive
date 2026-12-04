@@ -683,6 +683,8 @@ with **Remove**, where you'd normally see it:
   a deleted credential says **Deleted. Remove it to save.**; one no longer
   shared with you says **No longer shared with you. It stays attached; remove
   it to detach.** The row shows its ID if its name is unavailable;
+- a file credential under **Credentials → Files** shows the same deleted or
+  no-longer-shared message;
 - a registry credential under **Capabilities → Docker build → Configure**;
 - a custom skill under **Skills**: "This skill no longer exists in the
   library.";
