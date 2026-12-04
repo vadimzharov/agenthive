@@ -47,6 +47,8 @@ Changing a global Harness or routing setting does not continuously re-render exi
 - `buildkit certificate expires soon`, only when buildkit is enabled and the mTLS certificate will expire within 30 days;
 - `routing`, only when the agent has a host;
 - `built-in skills`, only when applicable skills render;
+- `Volumes need migrating to v0.7.0` for persistent agents whose PVCs still
+  use the pre-v0.7.0 StatefulSet layout;
 - `rendered by an older AgentHive` when there is no prior fingerprint.
 
 When current settings cannot be read for comparison, the API reports `could not compare (settings unavailable)` rather than guessing specific drift. Custom skill content has a separate `skillsOutdated` indicator; it is not one of the built-in-skill fingerprint reasons (`internal/instances/provisioner.go`, `internal/instances/fingerprint.go`). `updateAvailable` is computed from stored `status.renderedWith` and current inputs; inspect that status field directly on the AgentInstance resource when you need the raw hashes.
@@ -64,6 +66,12 @@ requires a restart (`internal/instances/restart.go`).
 Upgrading the AgentHive Helm release updates the control plane binary and the embedded chart, but does not automatically apply that chart to existing agent releases. Existing persistent agents keep running as they are until a client explicitly re-renders them. The list/detail API reports `updateAvailable` with `renderedBy`, `current` and `reasons` when the embedded chart or relevant global inputs differ (`internal/instances/types.go`, `internal/instances/provisioner.go`).
 
 Use **Update** for one persistent agent, or **Update all** for outdated agents in scope. The API equivalents are `POST /api/instances/{id}/update` and `POST /api/instances/update-all`; `?restart=true` asks for a restart after successful apply. Update all runs sequentially, continues after errors and reports skipped entries (for example, provisioning, deleting or task-mode agents). Agents with outdated custom skills (`skillsOutdated`) are included alongside agents with `updateAvailable` (`internal/apiserver/handlers.go`).
+
+In v0.7.0, the first Update of a persistent agent migrates its volumes to
+standalone claims managed by that agent's Helm release. Existing PVCs and
+data are adopted without stopping the running pod. After migration, the
+agent shows **Restart pending**; restart it when convenient. This does not
+apply to task agents.
 
 Update re-renders the stored spec with the current embedded chart and settings. If the agent pod template or its consumed objects changed, it reports **Restart pending**; choose Restart (or Update with `restart=true`) when it is safe to end the live agent session. A capability Deployment whose own spec changes, such as BuildKit or registry, restarts immediately during the apply. An unrelated edit + Save also re-renders using current chart and settings, so it can apply pending updates as well.
 
