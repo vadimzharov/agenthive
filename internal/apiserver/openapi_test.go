@@ -2306,6 +2306,36 @@ func TestFilterInstanceOpenAPIMatchesAllowlistBothWays(t *testing.T) {
 	}
 }
 
+func TestFilterInstanceOpenAPIDropsParameterOnlyPaths(t *testing.T) {
+	data, err := openAPISpecJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(data, &doc); err != nil {
+		t.Fatal(err)
+	}
+	paths := doc["paths"].(map[string]any)
+	paths["/api/key-only-parameters"] = map[string]any{"parameters": []any{map[string]any{"name": "id"}}}
+	data, err = json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	filtered, err := filterInstanceOpenAPI(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Paths map[string]json.RawMessage `json:"paths"`
+	}
+	if err := json.Unmarshal(filtered, &got); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := got.Paths["/api/key-only-parameters"]; ok {
+		t.Fatal("path containing only path-level parameters was retained")
+	}
+}
+
 func TestOpenAPILogoutCookieMaxAge(t *testing.T) {
 	doc := loadOpenAPISpec(t)
 

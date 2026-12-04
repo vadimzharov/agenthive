@@ -453,7 +453,16 @@ func filterInstanceOpenAPI(data []byte) ([]byte, error) {
 				delete(ops, method)
 			}
 		}
-		if len(ops) == 0 {
+		// Path-level parameters do not describe an operation and must not
+		// leave a path behind after every method has been filtered out.
+		hasOperation := false
+		for method := range ops {
+			if methods[method] {
+				hasOperation = true
+				break
+			}
+		}
+		if !hasOperation {
 			delete(paths, path)
 		}
 	}
