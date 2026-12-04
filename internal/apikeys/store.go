@@ -133,7 +133,7 @@ func (s *Store) IssueInstanceKey(ctx context.Context, instanceID, instanceNamesp
 	if !ValidKeyName(keyName) {
 		return "", errors.New("key name must be 1-64 printable characters")
 	}
-	if err := s.RevokeInstanceKey(ctx, instanceID); err != nil {
+	if err := s.RevokeInstanceKey(ctx, instanceID, instanceNamespace); err != nil {
 		return "", err
 	}
 	value, id := GenerateKey()
@@ -150,7 +150,7 @@ func (s *Store) IssueInstanceKey(ctx context.Context, instanceID, instanceNamesp
 		_ = s.client.CoreV1().Secrets(s.namespace).Delete(ctx, sec.Name, metav1.DeleteOptions{})
 		return "", fmt.Errorf("writing instance API key Secret: %w", err)
 	}
-	return value, nil
+	return id, nil
 }
 
 // RotateInstanceKey issues a replacement key, invalidating the previous value.
@@ -159,7 +159,7 @@ func (s *Store) RotateInstanceKey(ctx context.Context, instanceID, instanceNames
 }
 
 // RevokeInstanceKey removes the key for one instance and its pod Secret.
-func (s *Store) RevokeInstanceKey(ctx context.Context, instanceID string) error {
+func (s *Store) RevokeInstanceKey(ctx context.Context, instanceID, instanceNamespace string) error {
 	secs, err := s.client.CoreV1().Secrets(s.namespace).List(ctx, metav1.ListOptions{LabelSelector: LabelKeyKind + "=" + LabelKeyKindValue + "," + LabelKeyInstance + "=" + instanceID})
 	if err != nil {
 		return fmt.Errorf("listing instance API keys: %w", err)
@@ -169,8 +169,8 @@ func (s *Store) RevokeInstanceKey(ctx context.Context, instanceID string) error 
 			return err
 		}
 	}
-	if instanceID != "" {
-		if err := s.client.CoreV1().Secrets("hive-"+instanceID).Delete(ctx, "agenthive-access", metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+	if instanceID != "" && instanceNamespace != "" {
+		if err := s.client.CoreV1().Secrets(instanceNamespace).Delete(ctx, "agenthive-access", metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
 			return fmt.Errorf("deleting instance API key Secret: %w", err)
 		}
 	}

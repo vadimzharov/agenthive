@@ -365,12 +365,17 @@ func TestInstanceKeyLifecycleAndPersonalQuotaIsolation(t *testing.T) {
 	ctx := context.Background()
 	client := fake.NewSimpleClientset(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "hive-abcdefghjkmn"}})
 	store := NewStore(client, "agenthive")
-	value, err := store.IssueInstanceKey(ctx, "abcdefghjkmn", "hive-abcdefghjkmn", "agenthive-access: test")
+	id, err := store.IssueInstanceKey(ctx, "abcdefghjkmn", "hive-abcdefghjkmn", "agenthive-access: test")
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, secret, ok := ParseKey(value)
-	if !ok {
+	podSecret, err := client.CoreV1().Secrets("hive-abcdefghjkmn").Get(ctx, "agenthive-access", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	value := string(podSecret.Data["api-key"])
+	parsedID, secret, ok := ParseKey(value)
+	if !ok || parsedID != id {
 		t.Fatal("issued key did not parse")
 	}
 	keySecret, err := client.CoreV1().Secrets("agenthive").Get(ctx, SecretName(id), metav1.GetOptions{})
@@ -383,7 +388,7 @@ func TestInstanceKeyLifecycleAndPersonalQuotaIsolation(t *testing.T) {
 	if len(keySecret.Data["digest"]) != 32 || string(keySecret.Data["digest"]) == secret {
 		t.Fatal("expected digest-only key storage")
 	}
-	podSecret, err := client.CoreV1().Secrets("hive-abcdefghjkmn").Get(ctx, "agenthive-access", metav1.GetOptions{})
+	podSecret, err = client.CoreV1().Secrets("hive-abcdefghjkmn").Get(ctx, "agenthive-access", metav1.GetOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -404,18 +409,22 @@ func TestInstanceKeyLifecycleAndPersonalQuotaIsolation(t *testing.T) {
 	if err != nil || count != 0 {
 		t.Fatalf("personal count = %d, %v", count, err)
 	}
-	newValue, err := store.RotateInstanceKey(ctx, "abcdefghjkmn", "hive-abcdefghjkmn", "agenthive-access: test")
+	newID, err := store.RotateInstanceKey(ctx, "abcdefghjkmn", "hive-abcdefghjkmn", "agenthive-access: test")
 	if err != nil {
 		t.Fatal(err)
 	}
-	newID, newSecret, _ := ParseKey(newValue)
+	newPodSecret, err := client.CoreV1().Secrets("hive-abcdefghjkmn").Get(ctx, "agenthive-access", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, newSecret, _ := ParseKey(string(newPodSecret.Data["api-key"]))
 	if _, err := store.Get(ctx, id, secret); err == nil {
 		t.Fatal("old key remained valid after rotation")
 	}
 	if _, err := store.Get(ctx, newID, newSecret); err != nil {
 		t.Fatalf("rotated key invalid: %v", err)
 	}
-	if err := store.RevokeInstanceKey(ctx, "abcdefghjkmn"); err != nil {
+	if err := store.RevokeInstanceKey(ctx, "abcdefghjkmn", "hive-abcdefghjkmn"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := client.CoreV1().Secrets("hive-abcdefghjkmn").Get(ctx, "agenthive-access", metav1.GetOptions{}); err == nil {
