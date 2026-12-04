@@ -201,7 +201,7 @@ func TestInstanceKeyCannotReadOwnerOnlyResources(t *testing.T) {
 	if _, err := store.IssueInstanceKey(context.Background(), "bcdfghjklmnp", "hive-bcdfghjklmnp", "test"); err != nil {
 		t.Fatal(err)
 	}
-	secret, err := k8s.CoreV1().Secrets(apiKeyE2ENamespace).Get(context.Background(), "agenthive-access", metav1.GetOptions{})
+	secret, err := k8s.CoreV1().Secrets("hive-bcdfghjklmnp").Get(context.Background(), "agenthive-access", metav1.GetOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
