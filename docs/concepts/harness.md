@@ -189,3 +189,4 @@ namespaces relies on `NetworkPolicy` enforcement, which is CNI-dependent.
   privilege table.
 - [The Harness page](../admin/harness-page.md): managing capabilities, toolbox images and skills in the UI.
 - [API reference](../api/index.md): REST API endpoints for instances and settings.
+- [Design](design.md): how the server, controller, per-agent chart, and capabilities fit together.
