@@ -420,7 +420,7 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 
 	inst, err := s.provisioner.Create(ctx, req, waitRequested(r))
 	switch {
-	case errors.Is(err, instances.ErrAlreadyExists), errors.Is(err, instances.ErrNamespaceTaken), errors.Is(err, instances.ErrSandboxNamespaceExists), errors.Is(err, instances.ErrChildLimit):
+	case errors.Is(err, instances.ErrAlreadyExists), errors.Is(err, instances.ErrNamespaceTaken), errors.Is(err, instances.ErrSandboxNamespaceExists), errors.Is(err, instances.ErrChildLimit), errors.Is(err, instances.ErrDeleting):
 		writeError(w, http.StatusConflict, err)
 	default:
 		var fgErr *instances.FieldGatedError
@@ -465,7 +465,7 @@ func (s *Server) handleCheckCreate(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case err == nil:
 		writeJSON(w, http.StatusOK, map[string]any{"warnings": warnings.Warnings})
-	case errors.Is(err, instances.ErrAlreadyExists), errors.Is(err, instances.ErrNamespaceTaken), errors.Is(err, instances.ErrSandboxNamespaceExists), errors.Is(err, instances.ErrChildLimit):
+	case errors.Is(err, instances.ErrAlreadyExists), errors.Is(err, instances.ErrNamespaceTaken), errors.Is(err, instances.ErrSandboxNamespaceExists), errors.Is(err, instances.ErrChildLimit), errors.Is(err, instances.ErrDeleting):
 		writeError(w, http.StatusConflict, err)
 	default:
 		var fgErr *instances.FieldGatedError
@@ -799,7 +799,13 @@ func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := detachedContext(r, mutatingHandlerTimeout)
 	defer cancel()
 
-	inst, err := s.provisioner.Delete(ctx, *spec, waitRequested(r))
+	var inst *instances.Instance
+	var err error
+	if spec.ParentID == "" {
+		inst, err = s.provisioner.DeleteParentCascade(ctx, *spec, waitRequested(r))
+	} else {
+		inst, err = s.provisioner.Delete(ctx, *spec, waitRequested(r))
+	}
 	if err == nil {
 		// The browser proxy caches a login per instance ID, pointing at
 		// that instance's namespace. A later instance re-using the name
@@ -812,6 +818,8 @@ func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, instances.ErrNotFound):
 		writeError(w, http.StatusNotFound, err)
 	case errors.Is(err, instances.ErrDeletionProtected):
+		writeError(w, http.StatusConflict, err)
+	case errors.Is(err, instances.ErrProtectedChildren):
 		writeError(w, http.StatusConflict, err)
 	case err != nil:
 		writeError(w, http.StatusInternalServerError, err)

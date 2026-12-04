@@ -62,6 +62,7 @@ type Provisioner struct {
 	customSkills         *CustomSkillManager
 	instanceKeys         *apikeys.Store
 	childCreateLocks     sync.Map
+	parentDeletes        sync.Map
 	// extensionRenderer builds podadditions for extension capabilities
 	// from AgentCapability CRs (issue #325). Nil if not set.
 	extensionRenderer *ExtensionRenderer
@@ -147,6 +148,7 @@ func (p *Provisioner) loadExtensionEntries(ctx context.Context) []CapabilityInfo
 var ErrAlreadyExists = fmt.Errorf("instance already exists")
 var ErrNotFound = fmt.Errorf("instance not found")
 var ErrDeletionProtected = fmt.Errorf("deletion protection is on; turn it off first")
+var ErrProtectedChildren = errors.New("one or more child instances have deletion protection enabled")
 var ErrDeleting = fmt.Errorf("instance is being deleted")
 
 // ErrProvisioning means the instance's Create is still running (the
@@ -520,14 +522,20 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 }
 
 func (p *Provisioner) lockChildCreate(ctx context.Context, parentID string) (func(), error) {
+	unlock := p.lockChildMutations(parentID)
+	lock := func() { unlock() }
+	if err := p.checkChildLimit(ctx, parentID); err != nil {
+		lock()
+		return nil, err
+	}
+	return lock, nil
+}
+
+func (p *Provisioner) lockChildMutations(parentID string) func() {
 	lockValue, _ := p.childCreateLocks.LoadOrStore(parentID, &sync.Mutex{})
 	lock := lockValue.(*sync.Mutex)
 	lock.Lock()
-	if err := p.checkChildLimit(ctx, parentID); err != nil {
-		lock.Unlock()
-		return nil, err
-	}
-	return lock.Unlock, nil
+	return lock.Unlock
 }
 
 // maxIDAttempts bounds allocateInstanceID's retries. With 27^12 IDs a
@@ -1876,6 +1884,48 @@ func (p *Provisioner) Delete(ctx context.Context, spec StoredSpec, wait bool) (*
 	return p.toInstance(ctx, *latest), nil
 }
 
+// DeleteParentCascade preflights every child before changing anything, then
+// revokes the parent's key and removes children before requesting parent
+// deletion. The shared parent lock prevents an authenticated child create
+// from crossing the preflight/revoke boundary.
+func (p *Provisioner) DeleteParentCascade(ctx context.Context, parent StoredSpec, wait bool) (*Instance, error) {
+	unlock := p.lockChildMutations(parent.ID)
+	defer unlock()
+	children, err := p.store.List(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("listing child instances: %w", err)
+	}
+	protected := make([]string, 0)
+	for _, child := range children {
+		if child.ParentID == parent.ID && child.DeletionProtection {
+			protected = append(protected, fmt.Sprintf("%s (%s)", child.Name, child.ID))
+		}
+	}
+	if len(protected) > 0 {
+		sort.Strings(protected)
+		return nil, fmt.Errorf("%w: %s", ErrProtectedChildren, strings.Join(protected, ", "))
+	}
+	p.parentDeletes.Store(parent.ID, struct{}{})
+	if p.instanceKeys != nil {
+		if err := p.instanceKeys.RevokeInstanceKey(ctx, parent.ID, parent.Namespace); err != nil {
+			return nil, fmt.Errorf("revoking parent instance access key: %w", err)
+		}
+	}
+	children, err = p.store.List(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("relisting child instances: %w", err)
+	}
+	for _, child := range children {
+		if child.ParentID != parent.ID {
+			continue
+		}
+		if _, err := p.Delete(ctx, child, false); err != nil {
+			return nil, fmt.Errorf("deleting child %s (%s): %w", child.Name, child.ID, err)
+		}
+	}
+	return p.Delete(ctx, parent, wait)
+}
+
 func (p *Provisioner) SetDeletionProtection(ctx context.Context, id string, enabled bool, actor string) error {
 	return p.store.SetDeletionProtection(ctx, id, enabled, actor)
 }
@@ -2187,9 +2237,19 @@ func validateInstanceChildRequest(req CreateRequest, ownerRole string) error {
 }
 
 func (p *Provisioner) checkChildLimit(ctx context.Context, parentID string) error {
+	if _, deleting := p.parentDeletes.Load(parentID); deleting {
+		return fmt.Errorf("%w: parent instance is being deleted", ErrDeleting)
+	}
 	parent, err := p.GetStoredSpecByID(ctx, parentID)
 	if err != nil {
 		return fmt.Errorf("resolving parent instance: %w", err)
+	}
+	parentCR, err := p.store.GetCR(ctx, parentID)
+	if errors.Is(err, ErrNotFound) || (err == nil && parentCR.DeletionTimestamp != nil) {
+		return fmt.Errorf("%w: parent instance is being deleted", ErrDeleting)
+	}
+	if err != nil {
+		return fmt.Errorf("checking parent deletion state: %w", err)
 	}
 	max := 3
 	if p.agentSettings != nil {
