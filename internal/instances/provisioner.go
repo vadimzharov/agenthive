@@ -1142,9 +1142,11 @@ func (p *Provisioner) checkPersistentVolumeUpdate(ctx context.Context, spec Stor
 		}
 		return fmt.Errorf("checking persistent volumes: %w", err)
 	}
-	if len(sts.Spec.VolumeClaimTemplates) != 0 {
-		// TODO(#548 round D): migrate claims during the update instead of blocking it.
-		return fmt.Errorf("this agent's volumes haven't been migrated to v0.7.0 yet: the StatefulSet still uses volume claim templates")
+	claims := spec.VolumeClaimNames
+	if len(sts.Spec.VolumeClaimTemplates) > 0 {
+		// Validate requested growth against the existing claim names while the
+		// update path still migrates the StatefulSet before rendering.
+		claims = migratedClaimNames(spec, sts)
 	}
 	requested := map[string]string{"config": req.StorageConfigSize, "data": req.StorageDataSize, "workspace": req.StorageWorkspaceSize}
 	current := map[string]string{"config": spec.StorageConfigSize, "data": spec.StorageDataSize, "workspace": spec.StorageWorkspaceSize}
@@ -1156,7 +1158,10 @@ func (p *Provisioner) checkPersistentVolumeUpdate(ctx context.Context, spec Stor
 		if e != nil {
 			continue
 		}
-		claim := volumeClaimName(spec, role)
+		claim := claims[role]
+		if claim == "" {
+			claim = volumeClaimName(spec, role)
+		}
 		pvc, e := p.k8s.CoreV1().PersistentVolumeClaims(spec.Namespace).Get(ctx, claim, metav1.GetOptions{})
 		if e != nil {
 			return fmt.Errorf("checking %s volume PVC %q: %w", role, claim, e)
@@ -2185,6 +2190,18 @@ func (p *Provisioner) toInstanceWithLibraryAndFingerprint(ctx context.Context, s
 	// Update available (#240): compare stored fingerprint with current.
 	if ua := computeUpdateAvailable(spec, inputs, settingsErr, chartHash); ua != nil {
 		inst.UpdateAvailable = ua
+	}
+	if spec.Mode != "task" && p.k8s != nil {
+		if sts, err := p.k8s.AppsV1().StatefulSets(spec.Namespace).Get(ctx, spec.workloadName(), metav1.GetOptions{}); err == nil && len(sts.Spec.VolumeClaimTemplates) > 0 {
+			if inst.UpdateAvailable == nil {
+				renderedBy := "unknown"
+				if spec.RenderedWithCR != nil {
+					renderedBy = spec.RenderedWithCR.AgentHiveVersion
+				}
+				inst.UpdateAvailable = &UpdateAvailable{RenderedBy: renderedBy, Current: ahversion.Version}
+			}
+			inst.UpdateAvailable.Reasons = append(inst.UpdateAvailable.Reasons, "Volumes need migrating to v0.7.0")
+		}
 	}
 	// Buildkit isolation: the mode buildkitd is actually running with, not
 	// the fleet setting (which only takes effect on Update/Save).

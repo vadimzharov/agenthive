@@ -23,7 +23,11 @@ func TestCheckPersistentVolumeUpdate(t *testing.T) {
 		if templates {
 			sts.Spec.VolumeClaimTemplates = []corev1.PersistentVolumeClaim{{ObjectMeta: metav1.ObjectMeta{Name: "data"}}}
 		}
-		pvc := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: ns + "-data", Namespace: ns}, Spec: corev1.PersistentVolumeClaimSpec{StorageClassName: &scName, Resources: corev1.VolumeResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceStorage: resource.MustParse("5Gi")}}}}
+		claimName := ns + "-data"
+		if templates {
+			claimName = "data-opencode-0"
+		}
+		pvc := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: claimName, Namespace: ns}, Spec: corev1.PersistentVolumeClaimSpec{StorageClassName: &scName, Resources: corev1.VolumeResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceStorage: resource.MustParse("5Gi")}}}}
 		allow = expansionAllowed
 		p := &Provisioner{k8s: fake.NewSimpleClientset(sts, pvc, &storagev1.StorageClass{ObjectMeta: metav1.ObjectMeta{Name: scName}, AllowVolumeExpansion: &allow})}
 		return p, StoredSpec{Namespace: ns, WorkloadName: "opencode", StorageDataSize: "5Gi"}
@@ -38,8 +42,8 @@ func TestCheckPersistentVolumeUpdate(t *testing.T) {
 	t.Run("unmigrated", func(t *testing.T) {
 		p, spec := base(t, true, true)
 		err := p.checkPersistentVolumeUpdate(context.Background(), spec, UpdateRequest{StorageDataSize: "6Gi"})
-		if err == nil || !strings.Contains(err.Error(), "haven't been migrated") {
-			t.Fatalf("error = %v", err)
+		if err != nil {
+			t.Fatalf("migration update should allow size growth: %v", err)
 		}
 	})
 	t.Run("growth with expansion", func(t *testing.T) {

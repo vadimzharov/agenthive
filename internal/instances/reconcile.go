@@ -607,6 +607,21 @@ func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstanc
 	}); err != nil {
 		return applyResult{}, err
 	}
+	needsMigration, err := persistentClaimsNeedMigration(ctx, p, spec)
+	if err != nil {
+		return applyResult{}, fmt.Errorf("checking volume migration: %w", err)
+	}
+	if needsMigration {
+		if err := steps.run(ctx, stepMigrateVolumes, func() error { return p.migratePersistentVolumes(ctx, cr, &spec) }); err != nil {
+			return applyResult{}, err
+		}
+	} else {
+		steps.skip(stepMigrateVolumes)
+	}
+	resizeNeeded, err := persistentVolumeGrowthPending(ctx, p, spec)
+	if err != nil {
+		return applyResult{}, err
+	}
 
 	var skills map[string]string
 	var renderedWith *RenderedWith
@@ -669,7 +684,7 @@ func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstanc
 	}); err != nil {
 		return applyResult{}, err
 	}
-	if spec.Mode == "task" {
+	if spec.Mode == "task" || !resizeNeeded {
 		steps.skip(stepResizeVolumes)
 	} else if err := steps.run(ctx, stepResizeVolumes, func() error { return p.waitForVolumeResize(ctx, spec) }); err != nil {
 		return applyResult{}, err
