@@ -10,7 +10,8 @@ Some values are present only when the related feature is enabled.
 |---|---|
 | `HOME`, `PATH`, `TZ` | Set the agent's home directory, executable search path and time zone. |
 | `AGENT_WORKDIR` | Names the agent's working directory. |
-| `AGENTHIVE_PATH` | Marks the base path used by AgentHive-managed toolchain settings. |
+| `AGENTHIVE_PATH` | Copies the container's `PATH`, which `/etc/profile.d/agenthive-path.sh` restores
+for login shells. |
 | `AGENTHIVE_UPLOADS_DIR` | Points to the directory where uploaded files are stored for the selected agent type. |
 | `AGENTHIVE_CA_FILE` | Points to AgentHive's CA certificate when internal HTTPS is enabled. Tools that need to trust AgentHive can use this file. |
 | `AGENTHIVE_BUILDKIT_ENABLED` | Tells task agents whether BuildKit is enabled; used while waiting for task dependencies. |
@@ -35,8 +36,9 @@ and are not shown again in the UI. See [LLM gateway credential names](../use/cre
 A file credential is mounted read-only under `/etc/agenthive/files/`. If the
 credential has an environment variable name, AgentHive sets that variable to
 the mounted file's path. For example, set the name to `KUBECONFIG` when a
-tool should read a supplied kubeconfig. The sandbox service account is used
-when no `KUBECONFIG` file credential is attached.
+tool should read a supplied kubeconfig. With the Kubernetes sandbox capability
+enabled, tools use the sandbox service account unless a `KUBECONFIG` file
+credential is attached.
 
 ## Reserved names
 

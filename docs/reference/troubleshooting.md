@@ -166,15 +166,21 @@ fresh snapshot. See [the opencode.jsonc conflict](../use/create-edit-agent.md#re
 **What you see:** An agent remains in **Deleting**, and its namespace has
 not gone away.
 
-**Why:** Deletion protection blocks the request until it is turned off. If
-AgentHive is not running, its `agenthive.io/teardown` finalizer cannot
-finish cleanup, so the agent record remains while Kubernetes waits for
-AgentHive to remove it.
+**Why:** If AgentHive is not running, its `agenthive.io/teardown` finalizer
+cannot finish cleanup, so the agent record remains while Kubernetes waits
+for AgentHive to remove it.
 
-**What to do:** If the agent still exists in AgentHive, turn off **Deletion
-protection** and retry deletion. If AgentHive was uninstalled or cannot
-run, follow [the uninstall cleanup steps](../admin/upgrade.md#uninstalling)
-to restore AgentHive or remove the finalizer and clean up the namespace.
+**What to do:** If AgentHive was uninstalled or cannot run, follow [the
+uninstall cleanup steps](../admin/upgrade.md#uninstalling) to restore
+AgentHive or remove the finalizer and clean up the namespace.
+
+## Delete is refused: deletion protection is on
+
+**What you see:** AgentHive refuses to delete an agent because deletion
+protection is enabled.
+
+**What to do:** Turn off **Deletion protection** on the agent, then delete
+it. See [Agents](../use/agents.md) for details.
 
 ## A task waits before its container starts
 

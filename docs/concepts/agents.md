@@ -11,7 +11,7 @@ covers the wider system.
 
 | Type | Default image | How you use it | Sign-in and gateway access | Saved config |
 |---|---|---|---|---|
-| **opencode** | Upstream image, using its `latest` tag by default | Web UI, with an optional terminal | Sign in with an opencode provider, or attach `LLM_API_KEY` for the configured gateway | Provider configuration files; no login or session history |
+| **opencode** | Upstream image, using its `latest` tag by default | Web UI, with an optional terminal | Sign in with an opencode provider, or attach `LLM_API_KEY` for the configured gateway | Config files such as agents, commands, plugins and themes; no login or session history |
 | **Claude Code** | `node:22-alpine` | Terminal | Sign in with a Claude subscription, or attach `ANTHROPIC_API_KEY` for the configured gateway | Login and session history |
 | **Codex CLI** | `node:22-alpine` | Terminal | Sign in with a ChatGPT account, or attach `LLM_API_KEY` for the configured gateway | Login and session history |
 
@@ -56,7 +56,8 @@ for deletion and retention details.
 
 A saved config is a snapshot you can choose when creating another agent of the
 same type. Claude Code and Codex snapshots include login and session history;
-opencode snapshots include provider configuration files. It is copied into
-the new agent's config storage and does not remain linked to the snapshot.
+opencode snapshots include config files such as agents, commands, plugins and
+themes, but no login or session history. The snapshot is copied into the new
+agent's config storage and does not remain linked to the snapshot.
 See [Restore from a saved config](../use/create-edit-agent.md#restore-from-saved-config)
 for the details and limits for each type.
