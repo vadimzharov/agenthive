@@ -12,6 +12,10 @@ func TestSessionLauncherStartsFreshTmuxServer(t *testing.T) {
 	if err != nil {
 		t.Skip("tmux is not installed")
 	}
+	script, err := exec.LookPath("script")
+	if err != nil {
+		t.Skip("script is not installed")
+	}
 	root := t.TempDir()
 	tmpdir := filepath.Join(root, "tmux")
 	bin := filepath.Join(root, "bin")
@@ -21,21 +25,26 @@ func TestSessionLauncherStartsFreshTmuxServer(t *testing.T) {
 	if err := os.MkdirAll(bin, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(tmux, filepath.Join(bin, "tmux")); err != nil {
-		t.Fatal(err)
-	}
 	codex := filepath.Join(bin, "codex")
 	if err := os.WriteFile(codex, []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	launcher := "../../charts/agenthive-instance/files/agenthive-session"
+	launcher, err := filepath.Abs("../../charts/agenthive-instance/files/agenthive-session")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		cmd := exec.Command(tmux, "kill-server")
+		cmd.Env = append(os.Environ(), "TMUX_TMPDIR="+tmpdir, "HOME="+root)
+		_ = cmd.Run()
+	})
 	run := func(name string, detach bool) error {
-		cmd := exec.Command(launcher, name)
+		cmd := exec.Command(script, "-q", "-e", "-c", launcher+" "+name, "/dev/null")
 		detachValue := ""
 		if detach {
 			detachValue = "1"
 		}
-		cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "TMUX_TMPDIR="+tmpdir, "AGENTHIVE_SESSION_AGENT=codex", "AGENT_WORKDIR="+root, "HOME="+root, "AGENTHIVE_SESSION_DETACH="+detachValue)
+		cmd.Env = append(os.Environ(), "PATH="+bin+":"+filepath.Dir(tmux)+":"+os.Getenv("PATH"), "TMUX_TMPDIR="+tmpdir, "AGENTHIVE_SESSION_AGENT=codex", "AGENT_WORKDIR="+root, "HOME="+root, "AGENTHIVE_SESSION_DETACH="+detachValue)
 		return cmd.Run()
 	}
 	if err := run("first", false); err != nil {
