@@ -2,6 +2,31 @@ package apiserver
 
 import "net/http"
 
+// instanceAllowedPatterns is exhaustive: every registered pattern inherits
+// an explicit deny unless it appears in the instance-key allowlist below.
+var instanceAllowedPatterns = func() map[string]bool {
+	m := make(map[string]bool, len(readOnlyAllowedPatterns))
+	for pattern := range readOnlyAllowedPatterns {
+		m[pattern] = false
+	}
+	for _, pattern := range []string{
+		"GET /healthz", "GET /api/version", "GET /api/auth/config", "GET /api/openapi.json",
+		"GET /docs", "GET /docs/{path...}", "GET /{path...}", "GET /api/auth/me",
+		"GET /api/instances", "POST /api/instances", "POST /api/instances/check",
+		"GET /api/instances/{id}", "DELETE /api/instances/{id}", "POST /api/instances/{id}/rerun",
+		"GET /api/instances/{id}/tasks", "POST /api/instances/{id}/tasks",
+		"GET /api/instances/{id}/tasks/{taskId}", "GET /api/instances/{id}/tasks/{taskId}/output",
+		"GET /api/instances/{id}/tasks/{taskId}/logs", "DELETE /api/instances/{id}/tasks/{taskId}",
+		"GET /api/credentials", "GET /api/repositories", "GET /api/custom-skills", "GET /api/saved-configs",
+		"GET /api/capabilities", "GET /api/capabilities/{id}", "GET /api/settings/llm-endpoints",
+		"GET /api/settings/litellm-endpoints", "GET /api/agent-defaults", "GET /api/runtime-classes",
+		"GET /api/settings/harness-tool-images",
+	} {
+		m[pattern] = true
+	}
+	return m
+}()
+
 var readOnlyAllowedPatterns = map[string]bool{
 	"GET /test":                                       false,
 	"POST /test":                                      false,
@@ -128,7 +153,13 @@ var readOnlyAllowedPatterns = map[string]bool{
 // "read-only" scope: only safe GET reads are allowed. All mutating methods,
 // WebSocket upgrades, and sensitive GET routes are denied.
 func scopeEnforcement(r *http.Request, id Identity, allowed bool) bool {
-	if id.Via != "api-key" || id.APIKeyScope != "read-only" {
+	if id.Via != "api-key" {
+		return true
+	}
+	if id.APIKeyScope == "instance" {
+		return instanceAllowedPatterns[r.Method+" "+r.Pattern]
+	}
+	if id.APIKeyScope != "read-only" {
 		return true
 	}
 	return r.Method == http.MethodGet && allowed && !isWebSocketUpgrade(r)

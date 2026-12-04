@@ -72,6 +72,14 @@ func (s *Server) instanceFor(w http.ResponseWriter, r *http.Request) (*instances
 		writeError(w, http.StatusNotFound, instances.ErrNotFound)
 		return nil, false, false
 	}
+	if id.Via == "api-key" && id.APIKeyScope == "instance" {
+		resolved, err := s.instanceKeyResolver.ResolveInstanceKey(r.Context(), spec.ID)
+		selfRead := r.Pattern == "GET /api/instances/{id}" && spec.ID == id.Instance
+		if err != nil || (!selfRead && (spec.ID == id.Instance || resolved.ParentID != id.Instance)) {
+			writeError(w, http.StatusNotFound, instances.ErrNotFound)
+			return nil, false, false
+		}
+	}
 
 	// Write Deprecation header for alias hits.
 	if isAlias {

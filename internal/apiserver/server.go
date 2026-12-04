@@ -59,10 +59,11 @@ type Server struct {
 	proxyAuth Authenticator
 
 	// API keys (local/proxy only, nil in none mode)
-	apiKeyStore       *apikeys.Store
-	apiKeyAuthMode    AuthMode // auth mode at time of SetAPIKeyAuth (for cross-mode detection)
-	apiKeyProxyTrust  string   // proxy trust type at time of SetAPIKeyAuth
-	apiKeyProxyIssuer string   // proxy issuer at time of SetAPIKeyAuth
+	apiKeyStore         *apikeys.Store
+	instanceKeyResolver InstanceKeyResolver
+	apiKeyAuthMode      AuthMode // auth mode at time of SetAPIKeyAuth (for cross-mode detection)
+	apiKeyProxyTrust    string   // proxy trust type at time of SetAPIKeyAuth
+	apiKeyProxyIssuer   string   // proxy issuer at time of SetAPIKeyAuth
 
 	// Subjects seen signing in (issue #275); nil records nothing.
 	knownUsers *KnownUsers
@@ -184,6 +185,8 @@ func (s *Server) SetAPIKeyAuth(store *apikeys.Store, adminUsers []string) {
 		roleResolver = s.localAuth
 	}
 	keyAuth := NewAPIKeyAuthenticator(store, roleResolver, adminUsers)
+	keyAuth.SetInstanceResolver(provisionerInstanceKeyResolver{s.provisioner})
+	s.instanceKeyResolver = provisionerInstanceKeyResolver{s.provisioner}
 	keyAuth.SetAuthMode(s.authMode)
 	// Pass proxy trust type and issuer for cross-mode key validation.
 	if s.authMode == AuthModeProxy {

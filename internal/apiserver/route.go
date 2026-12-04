@@ -32,6 +32,9 @@ func (s *Server) routeRaw(pattern string, level AccessLevel, handler http.Handle
 	if !classified {
 		panic(fmt.Sprintf("route %q has no read-only scope classification", pattern))
 	}
+	if _, ok := instanceAllowedPatterns[pattern]; !ok {
+		panic(fmt.Sprintf("route %q has no instance scope classification", pattern))
+	}
 	s.routeEntries = append(s.routeEntries, routeEntry{pattern: pattern, level: level, handler: handler, readOnlyAllowed: readOnlyAllowed, rawBody: true})
 	s.mux.Handle(pattern, s.makeMiddleware(pattern, level, false, readOnlyAllowed, handler, true))
 }
@@ -46,6 +49,9 @@ func (s *Server) route(pattern string, level AccessLevel, handler http.HandlerFu
 	if !classified {
 		panic(fmt.Sprintf("route %q has no read-only scope classification", pattern))
 	}
+	if _, ok := instanceAllowedPatterns[pattern]; !ok {
+		panic(fmt.Sprintf("route %q has no instance scope classification", pattern))
+	}
 	s.routeEntries = append(s.routeEntries, routeEntry{pattern: pattern, level: level, handler: handler, readOnlyAllowed: readOnlyAllowed})
 	s.mux.Handle(pattern, s.makeMiddleware(pattern, level, false, readOnlyAllowed, handler, false))
 }
@@ -59,6 +65,9 @@ func (s *Server) routeSensitive(pattern string, level AccessLevel, handler http.
 	readOnlyAllowed, classified := readOnlyAllowedPatterns[pattern]
 	if !classified {
 		panic(fmt.Sprintf("route %q has no read-only scope classification", pattern))
+	}
+	if _, ok := instanceAllowedPatterns[pattern]; !ok {
+		panic(fmt.Sprintf("route %q has no instance scope classification", pattern))
 	}
 	s.routeEntries = append(s.routeEntries, routeEntry{pattern: pattern, level: level, handler: handler, sensitiveRead: true, readOnlyAllowed: readOnlyAllowed})
 	s.mux.Handle(pattern, s.makeMiddleware(pattern, level, true, readOnlyAllowed, handler, false))
