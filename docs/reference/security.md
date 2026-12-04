@@ -14,13 +14,13 @@ it up is covered in [Sign-in setup](../admin/sign-in.md).
 
 ### Local accounts {#local-accounts}
 
-- **Local accounts (`auth.mode=local`).** Users are stored as a Kubernetes Secret
-    in htpasswd format (bcrypt only; non-bcrypt hashes are rejected
+- **Local accounts (`auth.mode=local`).** Users are stored in a Kubernetes
+    Secret in htpasswd format (bcrypt only; non-bcrypt hashes are rejected
     at load time). The session cookie (`agenthive-session`) is signed with
     HMAC-SHA256, marked `HttpOnly`, `Secure`, and `SameSite=Lax`, and
     contains a SHA-256 fingerprint of the user's bcrypt hash. Changing a
-    user's password in the Kubernetes Secret invalidates all existing sessions
-    for that user within seconds (the Kubernetes Secret is watched, not polled). The
+    user's password in the Secret invalidates all existing sessions for
+    that user within seconds (the Secret is watched, not polled). The
     cookie is valid for 12 hours.
 - **Local auth rate limits.** Failed login attempts are limited per
     (username, IP) to 10 per minute and per username (across all IPs) to
@@ -136,7 +136,7 @@ that cannot maintain a browser session.
 **Format and storage.** Keys use the format
 `ahk_<id>_<secret>` where the id is a 96-bit lowercase hex value and the
 secret is a 256-bit base64url-encoded value. Only the SHA-256 digest is
-stored, in a per-key Kubernetes Secret named `agenthive-key-<id>` in AgentHive's
+stored, in a per-key Secret named `agenthive-key-<id>` in AgentHive's
 namespace. The raw key value is never stored.
 
 **Shown once.** The bearer token appears only in the `201` Create
@@ -211,7 +211,7 @@ endpoints return 404.
   can see all resources. Shared credentials and repositories can be listed and
   attached by every user. Sharing a credential does not revoke copies already
   made into instance namespaces; detach it from an instance to remove its
-  copied Kubernetes Secret on reconciliation. Keep Kubernetes access to AgentHive's and
+  copied Secret on reconciliation. Keep Kubernetes access to AgentHive's and
   instance namespaces restricted accordingly, since namespace access can
   bypass the UI's per-user visibility rules and expose copied secret material.
 - **Admins can unshare anything, but share only their own or unowned
@@ -226,7 +226,7 @@ endpoints return 404.
   credentials' use (never their values through the API). It writes one
   audit line with target `{"kind": "owner", "name": "<from> -> <to>"}`.
 - **Sharing a credential discloses its value.** Attaching a shared
-  credential copies its value into the instance's own Kubernetes Secret in `hive-<id>`,
+  credential copies its value into the instance's own Secret in `hive-<id>`,
   and from there into the agent's environment. Any user who attaches a
   shared credential can read its value from their agent's terminal.
   Unsharing doesn't revoke copies already in running agents — rotate the
@@ -295,10 +295,10 @@ endpoints return 404.
   iframe's content could make authenticated requests, it would only have
   the token scoped to that one instance. When a token expires, the proxy
   returns 401; reloading the tab goes through the bare path again and gets
-  a fresh token. The signing key (32 random bytes) lives in the Kubernetes Secret
+  a fresh token. The signing key (32 random bytes) lives in the Secret
   `agenthive-proxy-token-key` in AgentHive's namespace, created on first
   start, so tokens survive restarts and are shared by replicas. Deleting
-  that Kubernetes Secret and restarting AgentHive rotates the key and invalidates
+  that Secret and restarting AgentHive rotates the key and invalidates
   every outstanding token.
 - **Terminal and browser proxies sandbox content in an opaque origin.** The
   terminal (`/terminal/`) and browser (`/browser/`) embedded views are
@@ -433,9 +433,9 @@ Each instance can span several namespaces:
 | Namespace | PSA enforce | PSA audit/warn | Purpose |
 |---|---|---|---|
 | `hive-<id>` | `restricted` | `restricted` | Agent pod, sidecars (browser, code-server), init containers |
-| `hive-<id>-build` | `privileged` | `restricted` | buildkitd Kubernetes Deployment + Service + PVC (required for rootless buildkitd's Unconfined seccomp/AppArmor) |
+| `hive-<id>-build` | `privileged` | `restricted` | buildkitd Deployment + Service + PVC (required for rootless buildkitd's Unconfined seccomp/AppArmor) |
 | `hive-<id>-sandbox` | `restricted` (default, configurable to `baseline`) | `restricted` | Agent-deployed workloads via k8s-sandbox capability |
-| `hive-<id>-registry` | `restricted` | `restricted` | Container registry Kubernetes Deployment + Service + PVC (registry:2, on port 5000) |
+| `hive-<id>-registry` | `restricted` | `restricted` | Container registry Deployment + Service + PVC (registry:2, on port 5000) |
 | `hive-<id>-<cap>` | definition's `podSecurity` (≤ `baseline`) | `restricted` | Capability namespace for extensions with a `namespace` block (e.g. registry) |
 
 The browser sidecar (full or headless) runs under `restricted` PSA and no
@@ -448,7 +448,7 @@ through the Settings API when workloads need to run as root (for example,
 container images that require root privileges at startup).
 
 **AgentHive namespace PSA:** The chart does not set PSA labels on the
-`agenthive` namespace. Since the AgentHive Kubernetes Deployment runs non-root with
+`agenthive` namespace. Since the AgentHive Deployment runs non-root with
 RuntimeDefault seccomp/AppArmor and a read-only root filesystem, admins
 should label it `restricted`:
 
@@ -553,25 +553,25 @@ kubectl label ns agenthive \
 - **Capability charts.** A chart that a definition installs into its
   capability namespace (today only the built-in `builtin://registry`) is
   rendered first and refused unless every object is one of an allowlist
-  of namespaced Kubernetes kinds (`Deployment`, `StatefulSet`, `Job`, `CronJob`, `Pod`,
-  `Service`, `ConfigMap`, `Secret`, `PVC`, `ServiceAccount`, `PodDisruptionBudget`,
-  `HorizontalPodAutoscaler`) in that namespace. No cluster-scoped objects,
-  `DaemonSets`, `Ingress` or `HTTPRoutes` (web UIs are AgentHive surfaces), and
+  of namespaced Kubernetes kinds (Deployment, StatefulSet, Job, CronJob, Pod,
+  Service, ConfigMap, Secret, PVC, ServiceAccount, PodDisruptionBudget,
+  HorizontalPodAutoscaler) in that namespace. No cluster-scoped objects,
+  DaemonSets, Ingress or HTTPRoutes (web UIs are AgentHive surfaces), and
   no LoadBalancer or NodePort Services. The chart is installed with
   AgentHive's own service account.
 - **Extension post-renderer allowlists.** Extension definitions render
   into the agent pod through a post-renderer that enforces strict
   allowlists:
-  - **Object kinds:** `ConfigMap`, `Secret`, `Service` (ClusterIP or headless
-    only), `PersistentVolumeClaim`, `Ingress`, `HTTPRoute` (the kinds
+  - **Object kinds:** ConfigMap, Secret, Service (ClusterIP or headless
+    only), PersistentVolumeClaim, Ingress, HTTPRoute (the kinds
     AgentHive's surfaces use). Cluster-scoped
     resources, DaemonSets, LoadBalancer and NodePort Services are blocked.
   - **Volumes:** `emptyDir`, `downwardAPI`, `secret`, `configMap`,
     `persistentVolumeClaim`, `projected` (secret/configMap/downwardAPI
     only).
-  - **Templated secrets:** Kubernetes Secret references in extension templates
+  - **Templated secrets:** Secret references in extension templates
     (`{{ .secrets.<name> }}`, `{{ .surfaces.<key>.password }}`) render as
-    `secretKeyRef` to an AgentHive-managed Kubernetes Secret
+    `secretKeyRef` to an AgentHive-managed Secret
     (`<ns>-<id>-ext`). Extensions cannot create arbitrary Secrets:
     templated secrets only reach the `Secret` kind.
 
@@ -598,7 +598,7 @@ summarizes the security posture of each container.
 | buildkitd (kata) | root, privileged | no drop/add | none | `hive-<id>-build` (**privileged**) | off | same NP |
 | buildkitd (privileged) | root, privileged | no drop/add | none | `hive-<id>-build` (**privileged**) | off | same NP |
 | k8s sandbox namespace | N/A (agent-deployed) | N/A | N/A | `hive-<id>-sandbox` (restricted, configurable to baseline) | `agent-sa` → `agenthive-sandbox` ClusterRole | default-deny + per-peer allow policies |
-| AgentHive Kubernetes Deployment | UID 1000, non-root, readOnlyRootFS | drop ALL | RuntimeDefault | `agenthive` (no PSA set by chart) | `agenthive` SA | no NP rendered by chart |
+| AgentHive Deployment | UID 1000, non-root, readOnlyRootFS | drop ALL | RuntimeDefault | `agenthive` (no PSA set by chart) | `agenthive` SA | no NP rendered by chart |
 
 **Why:**
 
@@ -651,7 +651,7 @@ summarizes the security posture of each container.
   it maps to a high UID range defined in subuid/subgid ConfigMaps.
   `allowPrivilegeEscalation` is left unset (not `false`) because
   `no_new_privs` breaks the `newuidmap` binary that pod user namespaces
-  require. The `docker-config` Kubernetes Secret with registry credentials is
+  require. The `docker-config` Secret with registry credentials is
   written into the build namespace by AgentHive at provision time.
 - **buildkitd (kata)** runs a privileged container inside a lightweight
   VM via a RuntimeClass (opt-in). The `privileged: true` applies inside
@@ -665,7 +665,7 @@ summarizes the security posture of each container.
   escalate on ClusterRoles. Sandbox workloads cannot reach buildkitd:
   the build-namespace NP targets `hive-<id>` only, and the agent SA has
   no RBAC in `hive-<id>` to create pods with the required label there.
-- **AgentHive Kubernetes Deployment** runs non-root with a read-only root
+- **AgentHive Deployment** runs non-root with a read-only root
   filesystem. Its ClusterRole grants cluster-wide access to specific
   resource types (see below).
 
@@ -690,9 +690,9 @@ summarizes the security posture of each container.
   `agenthive-controller` for leader election, and events. Anyone who can
   edit `AgentInstance`s there effectively controls what AgentHive deploys,
   so treat write access to that namespace like admin access to AgentHive.
-  Passwords set through the API pass through a short-lived Kubernetes Secret
+  Passwords set through the API pass through a short-lived Secret
   `agenthive-pending-<id>` there on their way to the instance, and are
-  never written into the `AgentInstance` itself; the Kubernetes Secret is deleted
+  never written into the `AgentInstance` itself; the Secret is deleted
   once applied. The `agentinstances.agenthive.io` CRD is cluster-scoped
   and kept on `helm uninstall` (see
   [Uninstall](../admin/upgrade.md#uninstalling)).
@@ -707,15 +707,15 @@ summarizes the security posture of each container.
   or `retain` deletes stay stuck in `Deleting` (retrying) until you do;
   without it, `delete`-policy instances are unaffected.
 
-The AgentHive Kubernetes Deployment's ClusterRole (`agenthive`) grants cluster-wide
+The AgentHive Deployment's ClusterRole (`agenthive`) grants cluster-wide
 access to specific resource types. Key rules:
 
 - **Namespaces:** full CRUD — creates and deletes instance namespaces on
   demand.
-- **Kubernetes Secrets:** get/list/create/update/patch/delete — manages SSH keys,
+- **Secrets:** get/list/create/update/patch/delete — manages SSH keys,
   environment credentials, server auth, buildkit TLS certificates, and
   Helm release storage across all namespaces.
-- **Kubernetes ConfigMaps:** full CRUD — desired-state Store and chart ConfigMaps.
+- **ConfigMaps:** full CRUD — desired-state Store and chart ConfigMaps.
 - **Workloads** (Kubernetes StatefulSets, Deployments, Jobs, Pods): full CRUD plus
   `pods/log` and `pods/exec` — manages instance pods, clone hooks, task
   jobs, and the raw container shell feature.
@@ -740,7 +740,7 @@ access to specific resource types. Key rules:
   dropdowns, node feature checks, and per-namespace resource limits.
 
 **Compromise impact:** The ClusterRole includes cluster-wide `secrets`
-get/list, meaning a compromised AgentHive can read every Kubernetes Secret in every
+get/list, meaning a compromised AgentHive can read every Secret in every
 namespace on the cluster. It can also create a new namespace labelled PSA
 `privileged` and deploy a privileged pod into it, gaining root on a node.
 **Compromising AgentHive is effectively equivalent to compromising the
@@ -794,7 +794,7 @@ Mitigations:
 
 ### Finished-task workspace helper {#finished-task-workspace-helper}
 
-Opening a finished task workspace creates a temporary helper pod in the instance namespace. It runs the agent-tools image as uid 1000 with a read-only root filesystem, no service-account token, and a writable `/tmp`. It mounts the task's workspace and only the credentials attached to that task; the UI/API expose credential names only, never Kubernetes Secret data. The helper is removed on close, after 30 minutes idle, or at its eight-hour maximum lifetime. The controller's reaper runs leader-only and checks the instance ID, namespace and deterministic helper name before deleting a pod. Following an AgentHive restart, the in-memory idle clock starts again from the helper pod's creation time.
+Opening a finished task workspace creates a temporary helper pod in the instance namespace. It runs the agent-tools image as uid 1000 with a read-only root filesystem, no service-account token, and a writable `/tmp`. It mounts the task's workspace and only the credentials attached to that task; the UI/API expose credential names only, never Secret data. The helper is removed on close, after 30 minutes idle, or at its eight-hour maximum lifetime. The controller's reaper runs leader-only and checks the instance ID, namespace and deterministic helper name before deleting a pod. Following an AgentHive restart, the in-memory idle clock starts again from the helper pod's creation time.
 
 Workspace API routes follow normal instance owner authorization. Read-only API keys can read `GET .../workspace` status, while opening/closing (`POST`/`DELETE`) and the shell WebSocket are denied. The shell route is sensitive and is not available to read-only keys.
 
