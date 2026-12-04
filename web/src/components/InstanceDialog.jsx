@@ -32,6 +32,7 @@ import { RepoPickerDialog } from "./instance-dialog/RepoPickerDialog";
 import { OpencodeJsonEditor, validateOpencodeJson, regeneratedOpencodeKeys } from "./OpencodeJsonEditor";
 import { cn, describeUpdate } from "../lib/utils";
 import { isKubernetesQuantity, compareKubernetesQuantities } from "../lib/kubernetesQuantity.js";
+import { storageCurrentText, storageShrinkError } from "./instance-dialog/storageFields.js";
 
 const NONE = "__none__";
 const CONFIG_SAVEABLE_AGENT_TYPES = new Set(["opencode", "claude", "codex"]);
@@ -251,6 +252,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const [llmEndpoints, setLlmEndpoints] = useState([]);
   const [runtimeClasses, setRuntimeClasses] = useState([]);
   const [storageDefaults, setStorageDefaults] = useState({ storageConfigSize: "", storageDataSize: "", storageWorkspaceSize: "" });
+  const [liveVolumes, setLiveVolumes] = useState(null);
   const [harnessToolImages, setHarnessToolImages] = useState([]);
   // Saved Claude/Codex configs (see SavedConfigsPage.jsx / issue #3) --
   // only ever offered on Create (restoreConfigFrom has no Update
@@ -384,6 +386,10 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     setVisitedSteps(new Set(["agent"]));
     setCredsLoaded(false);
     setSkillsLoaded(false);
+    setLiveVolumes(null);
+    if (instance && (instance.spec.mode || "persistent") === "persistent") {
+      api.getInstanceDetails(instance.spec.id).then((details) => setLiveVolumes(details?.volumes || [])).catch(() => setLiveVolumes([]));
+    }
     api
       .listCredentials()
       .then((c) => {
@@ -925,11 +931,19 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     form.resourceRequestsMemory && form.resourceLimitsMemory && compareKubernetesQuantities(form.resourceRequestsMemory, form.resourceLimitsMemory) > 0
       ? "Memory request must be less than or equal to memory limit" : "",
   ].filter(Boolean);
+  const volumeInfo = (role) => {
+    const stored = instance?.volumes?.[role];
+    const detail = liveVolumes?.find((volume) => volume.name === stored?.claimName);
+    return stored ? { ...stored, capacity: detail?.size || stored.capacity } : null;
+  };
+  const storageErrors = [
+    ["config", form.storageConfigSize], ["data", form.storageDataSize], ["workspace", form.storageWorkspaceSize],
+  ].map(([role, value]) => storageShrinkError(value, volumeInfo(role)?.requestedSize)).filter(Boolean);
   const advancedSummary = ["image", "storage", `cpu ${form.resourceRequestsCpu || resourceDefault.requestsCpu || "default"}, mem ${form.resourceRequestsMemory || resourceDefault.requestsMemory || "default"}/${form.resourceLimitsMemory || resourceDefault.limitsMemory || "default"}`, "runtime class", "agent UI access", showOpencodeOnly && "opencode.json"].filter(Boolean).join(" · ");
   const sectionShown = (id) => STEPS[activeStep].sections.includes(id) && visibleSections.some((s) => s.id === id);
   const stepHasError = (index) => {
     const step = STEPS[index];
-    if (step.id === "agent") return !!opencodeJsonError || resourceErrors.length > 0 || (form.mode === "task" && !form.taskInstructions.trim());
+    if (step.id === "agent") return !!opencodeJsonError || resourceErrors.length > 0 || storageErrors.length > 0 || (form.mode === "task" && !form.taskInstructions.trim());
      if (step.id === "creds") return missingRefs.some((ref) => ref.includes("Secrets")) || !!validateCustomEnvRows(form.customEnv);
      if (step.id === "skills") return missingSkills.length > 0;
      if (step.id === "repos") return !toolboxOff && form.repos.some((repo) => !repo.url.trim());
@@ -1567,31 +1581,29 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                 {showAdvanced && sectionShown("storage") && (
                   <>
                     <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">Storage</p>
-                    <Field label={<span className="flex items-center gap-1">Config PVC size <HintButton tip="storage" /></span>}>
+                    <Field label={<span className="flex items-center gap-1">Config PVC size <HintButton tip="storage" /></span>} hint={editingName ? storageCurrentText(volumeInfo("config")) : undefined}>
                       <Input
                         placeholder={storageDefaults.storageConfigSize || "…"}
                         value={form.storageConfigSize}
-                        readOnly={!!editingName}
                         onChange={(e) => setForm((f) => ({ ...f, storageConfigSize: e.target.value }))}
                       />
                     </Field>
-                    <Field label="Data PVC size">
+                    <Field label="Data PVC size" hint={editingName ? storageCurrentText(volumeInfo("data")) : undefined}>
                       <Input
                         placeholder={storageDefaults.storageDataSize || "…"}
                         value={form.storageDataSize}
-                        readOnly={!!editingName}
                         onChange={(e) => setForm((f) => ({ ...f, storageDataSize: e.target.value }))}
                       />
                     </Field>
-                    <Field label="Workspace PVC size">
+                    <Field label="Workspace PVC size" hint={editingName ? storageCurrentText(volumeInfo("workspace")) : undefined}>
                       <Input
                         placeholder={storageDefaults.storageWorkspaceSize || "…"}
                         value={form.storageWorkspaceSize}
-                        readOnly={!!editingName}
                         onChange={(e) => setForm((f) => ({ ...f, storageWorkspaceSize: e.target.value }))}
                       />
                     </Field>
-                    {editingName && <p className="text-xs text-muted-foreground">Volume sizes are set at creation and can't be changed from AgentHive.</p>}
+                    {editingName && <p className="text-xs text-muted-foreground">Volumes can grow, not shrink. Growing needs a StorageClass that allows volume expansion.</p>}
+                    {storageErrors.map((message) => <p key={message} className="text-xs text-destructive">{message}</p>)}
                     <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mt-5 mb-2">Resources</p>
                     <p className="text-xs text-muted-foreground mb-2">Leave a field empty to use the current {form.agentType} default. Resource changes mark the agent Restart pending; restart the agent to apply them.</p>
                     <Field label="CPU request">
