@@ -1021,6 +1021,7 @@ const (
 type Instance struct {
 	Spec                StoredSpec                `json:"spec"`
 	Volumes             map[string]InstanceVolume `json:"volumes,omitempty"`
+	CredentialRefs      []CredentialReference     `json:"credentialRefs,omitempty"`
 	ActiveTask          *TaskSummary              `json:"activeTask,omitempty"`
 	Phase               Phase                     `json:"phase"`
 	Message             string                    `json:"message,omitempty"`
@@ -1146,6 +1147,16 @@ type InstanceVolume struct {
 	Capacity         string `json:"capacity,omitempty"`
 	StorageClassName string `json:"storageClassName,omitempty"`
 	ResizePending    bool   `json:"resizePending"`
+}
+
+// CredentialReference reports the caller's access to a credential attached
+// to an instance. It contains metadata only; credential material is never
+// included in an instance response.
+type CredentialReference struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Kind  string `json:"kind"`
+	State string `json:"state"`
 }
 
 // ---- Field gating (issue #228) ----

@@ -4,15 +4,18 @@
 // can use to decide whether a row is missing.
 //
 // Returns { id, name, missing, envKeys, shared, owner } for each row.
-export function envRows(ids, names, envCreds) {
+export function envRows(ids, names, envCreds, credentialRefs = []) {
   return ids.map((id) => {
     const name = names[ids.indexOf(id)] || id;
     const cred = envCreds.find((c) => c.id === id);
+    const ref = credentialRefs.find((item) => item.kind === "env" && item.id === id);
+    const state = ref?.state || (cred ? "available" : "deleted");
     return {
       id,
-      name,
-      missing: !cred,
-      envKeys: cred?.envKeys || [],
+      name: ref?.name || name,
+      state,
+      missing: state === "deleted",
+      envKeys: state === "notShared" ? [] : cred?.envKeys || [],
       shared: cred?.shared || false,
       owner: cred?.owner || null,
     };
