@@ -177,6 +177,21 @@ func (s *Store) RevokeInstanceKey(ctx context.Context, instanceID, instanceNames
 	return nil
 }
 
+// InstanceKeyID returns only the metadata identifier for an instance key.
+// It never reads the stored digest or the pod Secret value.
+func (s *Store) InstanceKeyID(ctx context.Context, instanceID string) (string, error) {
+	secs, err := s.client.CoreV1().Secrets(s.namespace).List(ctx, metav1.ListOptions{LabelSelector: LabelKeyKind + "=" + LabelKeyKindValue + "," + LabelKeyInstance + "=" + instanceID})
+	if err != nil {
+		return "", fmt.Errorf("listing instance API keys: %w", err)
+	}
+	for i := range secs.Items {
+		if secs.Items[i].Annotations[AnnotationScope] == string(ScopeInstance) {
+			return secs.Items[i].Annotations[AnnotationKeyID], nil
+		}
+	}
+	return "", nil
+}
+
 // SweepInstanceKeys removes instance keys whose owning instance no longer exists.
 func (s *Store) SweepInstanceKeys(ctx context.Context, exists InstanceKeyResolver) error {
 	secs, err := s.client.CoreV1().Secrets(s.namespace).List(ctx, metav1.ListOptions{LabelSelector: LabelKeyKind + "=" + LabelKeyKindValue})

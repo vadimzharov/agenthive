@@ -22,12 +22,14 @@ type AuditRecord struct {
 		Role     string `json:"role"`
 		Via      string `json:"via"`
 		APIKeyID string `json:"authKeyId,omitempty"`
+		Instance string `json:"instance,omitempty"`
 	} `json:"actor"`
 
 	Action    string `json:"action"`
 	Status    int    `json:"status"`
 	Sensitive bool   `json:"sensitive,omitempty"`
 	ParentID  string `json:"parentId,omitempty"`
+	Reason    string `json:"reason,omitempty"`
 
 	Target struct {
 		Kind  string `json:"kind,omitempty"`

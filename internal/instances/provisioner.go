@@ -61,6 +61,7 @@ type Provisioner struct {
 	workspaceLifecycleMu sync.Mutex
 	customSkills         *CustomSkillManager
 	instanceKeys         *apikeys.Store
+	instanceKeyAudit     func(context.Context, string, StoredSpec, string, string, error)
 	childCreateLocks     sync.Map
 	parentDeletes        sync.Map
 	// extensionRenderer builds podadditions for extension capabilities
@@ -87,6 +88,42 @@ type Provisioner struct {
 var ErrChildLimit = errors.New("concurrent child limit reached")
 
 func (p *Provisioner) SetInstanceKeyStore(store *apikeys.Store) { p.instanceKeys = store }
+
+func (p *Provisioner) SetInstanceKeyAudit(fn func(context.Context, string, StoredSpec, string, string, error)) {
+	p.instanceKeyAudit = fn
+}
+
+func (p *Provisioner) revokeInstanceKey(ctx context.Context, spec StoredSpec) error {
+	if p.instanceKeys == nil {
+		return nil
+	}
+	id, err := p.instanceKeys.InstanceKeyID(ctx, spec.ID)
+	if err != nil {
+		return err
+	}
+	err = p.instanceKeys.RevokeInstanceKey(ctx, spec.ID, spec.Namespace)
+	if p.instanceKeyAudit != nil && id != "" {
+		p.instanceKeyAudit(ctx, "revoke", spec, id, ActorFrom(ctx), err)
+	}
+	return err
+}
+
+func (p *Provisioner) issueInstanceKey(ctx context.Context, spec StoredSpec) error {
+	if p.instanceKeys == nil {
+		return nil
+	}
+	id, err := p.instanceKeys.IssueInstanceKey(ctx, spec.ID, spec.Namespace, "agenthive-access: orchestrator")
+	if p.instanceKeyAudit != nil && id != "" {
+		p.instanceKeyAudit(ctx, "issue", spec, id, ActorFrom(ctx), err)
+	}
+	return err
+}
+
+func (p *Provisioner) AuditInstanceKey(ctx context.Context, action string, spec StoredSpec, keyID string, err error) {
+	if p.instanceKeyAudit != nil && keyID != "" {
+		p.instanceKeyAudit(ctx, action, spec, keyID, ActorFrom(ctx), err)
+	}
+}
 
 func NewProvisioner(k8s kubernetes.Interface, dyn dynamic.Interface, restConfig *rest.Config, helm *helmutil.Installer, store *Store, creds CredentialReader, agentSettings *AgentSettingsStore, savedConfigs *SavedConfigStore, cfg ProvisionerConfig, customSkills *CustomSkillManager) *Provisioner {
 	p := &Provisioner{k8s: k8s, dyn: dyn, restConfig: restConfig, helm: helm, store: store, creds: creds, agentSettings: agentSettings, savedConfigs: savedConfigs, cfg: cfg, customSkills: customSkills}
@@ -1845,7 +1882,7 @@ func (p *Provisioner) Delete(ctx context.Context, spec StoredSpec, wait bool) (*
 	// Revoke only once the delete will go ahead: a refused (protected)
 	// delete must leave the agent's key working.
 	if p.instanceKeys != nil {
-		if err := p.instanceKeys.RevokeInstanceKey(ctx, spec.ID, spec.Namespace); err != nil {
+		if err := p.revokeInstanceKey(ctx, spec); err != nil {
 			return nil, fmt.Errorf("revoking instance access key: %w", err)
 		}
 	}
@@ -1906,7 +1943,7 @@ func (p *Provisioner) DeleteParentCascade(ctx context.Context, parent StoredSpec
 			if p.instanceKeys == nil {
 				return nil
 			}
-			return p.instanceKeys.RevokeInstanceKey(ctx, parent.ID, parent.Namespace)
+			return p.revokeInstanceKey(ctx, parent)
 		},
 		func(child StoredSpec) error {
 			_, err := p.Delete(ctx, child, false)
@@ -2333,7 +2370,7 @@ func (p *Provisioner) ensureAgentHiveInstanceKey(ctx context.Context, spec Store
 	if !apierrors.IsNotFound(err) {
 		return fmt.Errorf("checking AgentHive access Secret metadata: %w", err)
 	}
-	if _, err := p.instanceKeys.IssueInstanceKey(ctx, spec.ID, spec.Namespace, "agenthive-access: orchestrator"); err != nil {
+	if err := p.issueInstanceKey(ctx, spec); err != nil {
 		return fmt.Errorf("issuing AgentHive access key: %w", err)
 	}
 	pods, err := p.k8s.CoreV1().Pods(spec.Namespace).List(ctx, metav1.ListOptions{LabelSelector: instanceIDLabel + "=" + spec.ID})

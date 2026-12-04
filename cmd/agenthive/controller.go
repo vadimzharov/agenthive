@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"net/http"
+	"time"
 
 	"github.com/go-logr/logr/funcr"
 	appsv1 "k8s.io/api/apps/v1"
@@ -20,8 +22,11 @@ import (
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/agenthivetls"
+	"github.com/vadimzharov/agenthive/internal/apiserver"
 	"github.com/vadimzharov/agenthive/internal/instances"
 )
+
+const childCleanupInterval = 5 * time.Minute
 
 type workspaceReaperRunnable struct{ provisioner *instances.Provisioner }
 
@@ -31,6 +36,48 @@ func (r workspaceReaperRunnable) Start(ctx context.Context) error {
 }
 
 func (r workspaceReaperRunnable) NeedLeaderElection() bool { return true }
+
+type childCleanupRunnable struct {
+	provisioner *instances.Provisioner
+	audit       *apiserver.AuditLogger
+	interval    time.Duration
+	now         func() time.Time
+}
+
+func (r childCleanupRunnable) Start(ctx context.Context) error {
+	interval := r.interval
+	if interval <= 0 {
+		interval = childCleanupInterval
+	}
+	now := r.now
+	if now == nil {
+		now = time.Now
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-ticker.C:
+			for _, result := range r.provisioner.SweepChildInstances(ctx, now().UTC()) {
+				if r.audit == nil {
+					continue
+				}
+				status := http.StatusAccepted
+				if result.Err != nil {
+					status = http.StatusInternalServerError
+				}
+				rec := apiserver.AuditRecord{Action: "delete", Status: status, ParentID: result.ParentID, Reason: result.Reason}
+				rec.Actor.Subject, rec.Actor.Role, rec.Actor.Via = "system:child-ttl", "system", "internal"
+				rec.Target.Kind, rec.Target.Name, rec.Target.ID, rec.Target.Owner = "instance", result.Child.Name, result.Child.ID, result.ParentOwner
+				r.audit.Log(rec)
+			}
+		}
+	}
+}
+
+func (r childCleanupRunnable) NeedLeaderElection() bool { return true }
 
 // instanceLabelled selects objects carrying the agenthive.io/instance-id
 // label.

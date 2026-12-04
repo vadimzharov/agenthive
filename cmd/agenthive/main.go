@@ -260,11 +260,27 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	provisioner.SetInstanceKeyAudit(func(ctx context.Context, action string, spec instances.StoredSpec, keyID, actor string, auditErr error) {
+		status := http.StatusAccepted
+		if auditErr != nil {
+			status = http.StatusInternalServerError
+		}
+		rec := apiserver.AuditRecord{Action: "instance-key:" + action, Status: status}
+		rec.Actor.Subject, rec.Actor.Role, rec.Actor.Via = actor, "user", "internal"
+		if rec.Actor.Subject == "" {
+			rec.Actor.Subject, rec.Actor.Role = "system:controller", "system"
+		}
+		rec.Target.Kind, rec.Target.ID, rec.Target.Owner = "api-key", keyID, spec.Owner
+		srv.AuditLogger().Log(rec)
+	})
 	srv.SetCapabilityClient(mgr.GetClient())
 	provisioner.SetCapabilityClient(mgr.GetClient(), storeNamespace)
 	provisioner.SetWorkloadClient(mgr.GetClient())
 	if err := mgr.Add(workspaceReaperRunnable{provisioner: provisioner}); err != nil {
 		return fmt.Errorf("registering workspace reaper: %w", err)
+	}
+	if err := mgr.Add(childCleanupRunnable{provisioner: provisioner, audit: srv.AuditLogger()}); err != nil {
+		return fmt.Errorf("registering child cleanup sweep: %w", err)
 	}
 	srv.SetKnownUsers(apiserver.NewKnownUsers(clientset, storeNamespace))
 

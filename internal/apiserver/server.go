@@ -767,14 +767,17 @@ func (s *Server) handleRotateInstanceAccessKey(w http.ResponseWriter, r *http.Re
 		writeError(w, http.StatusNotFound, errors.New("API keys are not available in this auth mode"))
 		return
 	}
-	if _, err := s.apiKeyStore.RotateInstanceKey(r.Context(), spec.ID, spec.Namespace, "agenthive-access: orchestrator"); err != nil {
+	keyID, err := s.apiKeyStore.RotateInstanceKey(r.Context(), spec.ID, spec.Namespace, "agenthive-access: orchestrator")
+	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
 	if err := s.provisioner.RefreshInstanceAccessKey(r.Context(), spec.ID); err != nil {
+		s.provisioner.AuditInstanceKey(r.Context(), "rotate", *spec, keyID, err)
 		writeError(w, http.StatusConflict, fmt.Errorf("key rotated but restarting instance failed: %w", err))
 		return
 	}
+	s.provisioner.AuditInstanceKey(r.Context(), "rotate", *spec, keyID, nil)
 	w.WriteHeader(http.StatusNoContent)
 }
 

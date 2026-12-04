@@ -58,6 +58,25 @@ func TestAuditCascadeCarriesParentID(t *testing.T) {
 	}
 }
 
+func TestAuditChildAndInstanceKeyMetadataExcludeSecrets(t *testing.T) {
+	var buf bytes.Buffer
+	rec := AuditRecord{Action: "instance-key:issue", Status: 202, ParentID: "parent-id", Reason: "orphan"}
+	rec.Actor.Subject, rec.Actor.Role, rec.Actor.Via, rec.Actor.Instance = "system:child-ttl", "system", "internal", "child-agent"
+	rec.Target.Kind, rec.Target.ID, rec.Target.Owner = "api-key", "key-id-only", "local:owner"
+	NewAuditLogger(&buf).Log(rec)
+	line := buf.String()
+	for _, want := range []string{`"subject":"system:child-ttl"`, `"instance":"child-agent"`, `"parentId":"parent-id"`, `"owner":"local:owner"`, `"id":"key-id-only"`, `"reason":"orphan"`} {
+		if !strings.Contains(line, want) {
+			t.Errorf("audit line missing %s: %s", want, line)
+		}
+	}
+	for _, forbidden := range []string{"secret-value", "sha256-hash", "digest"} {
+		if strings.Contains(line, forbidden) {
+			t.Errorf("audit line contains forbidden key material %q", forbidden)
+		}
+	}
+}
+
 func TestEmitAuditFields(t *testing.T) {
 	rec := AuditRecord{
 		RequestID: "abc123",
