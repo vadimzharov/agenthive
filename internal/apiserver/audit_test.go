@@ -46,6 +46,18 @@ func TestAuditLoggerWritesValidJSON(t *testing.T) {
 	}
 }
 
+func TestAuditCascadeCarriesParentID(t *testing.T) {
+	var buf bytes.Buffer
+	NewAuditLogger(&buf).Log(AuditRecord{Action: "delete", ParentID: "parent-id"})
+	var rec map[string]any
+	if err := json.Unmarshal(buf.Bytes(), &rec); err != nil {
+		t.Fatal(err)
+	}
+	if rec["parentId"] != "parent-id" {
+		t.Fatalf("parentId = %v, want parent-id", rec["parentId"])
+	}
+}
+
 func TestEmitAuditFields(t *testing.T) {
 	rec := AuditRecord{
 		RequestID: "abc123",
