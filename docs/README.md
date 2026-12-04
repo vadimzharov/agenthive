@@ -36,6 +36,7 @@ folder is for, the style and terminology rules, and how to check a change.
 | [Agent lifecycle](concepts/agent-lifecycle.md) | How changes, updates and restarts reach a running agent. |
 | [External URLs](use/external-urls.md) | Reaching an agent's terminal, web UI or browser from outside the dashboard. |
 | [Storage](reference/storage.md) | Where AgentHive stores records, credentials, task data and persistent volumes; retention and backup boundaries. |
+| [Troubleshooting](reference/troubleshooting.md) | Common agent, sign-in, network, upload and update problems, organized by symptom. |
 | [Development](development.md) | Running from source, repo layout, frontend stack. |
 | [Known gaps](roadmap.md) | Accepted limitations and the natural next steps. |
 | [Design: CRDs and a reconcile loop](design/operator.md) | Proposal (#135): move instance state to CRDs with a controller, keep Helm and no external DB. |
