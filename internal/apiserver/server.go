@@ -245,6 +245,7 @@ func (s *Server) routes() {
 	// closing itself -- see handleCheckCreate's own doc comment.
 	s.route("POST /api/instances/check", user, s.handleCheckCreate)
 	s.route("GET /api/instances/{id}", owner, s.handleGet)
+	s.route("POST /api/instances/{id}/agenthive-access/rotate", owner, s.handleRotateInstanceAccessKey)
 	s.route("GET /api/instances/{id}/tasks", owner, s.handleListTasks)
 	s.route("POST /api/instances/{id}/tasks", owner, s.handleStartTask)
 	s.route("GET /api/instances/{id}/tasks/{taskId}", owner, s.handleGetTask)
@@ -416,7 +417,47 @@ func (s *Server) routes() {
 func (s *Server) handleOpenAPIJSON(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-cache")
+	if id := identityFromContext(r.Context()); id.Via == "api-key" && id.APIKeyScope == "instance" {
+		filtered, err := filterInstanceOpenAPI([]byte(s.openAPISpecJSON))
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+		_, _ = w.Write(filtered)
+		return
+	}
 	_, _ = io.WriteString(w, s.openAPISpecJSON)
+}
+
+func filterInstanceOpenAPI(data []byte) ([]byte, error) {
+	var doc map[string]any
+	if err := json.Unmarshal(data, &doc); err != nil {
+		return nil, err
+	}
+	paths, ok := doc["paths"].(map[string]any)
+	if !ok {
+		return nil, errors.New("OpenAPI document has no paths")
+	}
+	methods := map[string]bool{"get": true, "head": true, "post": true, "put": true, "patch": true, "delete": true}
+	for path, raw := range paths {
+		ops, ok := raw.(map[string]any)
+		if !ok {
+			delete(paths, path)
+			continue
+		}
+		for method := range ops {
+			if !methods[method] {
+				continue
+			}
+			if !instanceAllowedPatterns[strings.ToUpper(method)+" "+path] {
+				delete(ops, method)
+			}
+		}
+		if len(ops) == 0 {
+			delete(paths, path)
+		}
+	}
+	return json.Marshal(doc)
 }
 
 func openAPISpecJSON() ([]byte, error) {
@@ -697,6 +738,23 @@ func (s *Server) handleListAPIKeys(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, keys)
+}
+
+func (s *Server) handleRotateInstanceAccessKey(w http.ResponseWriter, r *http.Request) {
+	spec, _, _ := s.instanceFor(w, r)
+	if spec == nil {
+		return
+	}
+	resolved, err := s.instanceKeyResolver.ResolveInstanceKey(r.Context(), spec.ID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	if !resolved.Enabled {
+		writeError(w, http.StatusConflict, errors.New("instance does not have the agenthive-access capability enabled"))
+		return
+	}
+	writeError(w, http.StatusConflict, errors.New("instance access key rotation is unavailable until the capability is configured"))
 }
 
 // handleCreateAPIKey creates a new API key for the authenticated user.

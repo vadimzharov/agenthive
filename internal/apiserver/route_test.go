@@ -445,6 +445,38 @@ type fakeAuthenticator struct {
 	err error
 }
 
+func TestInstanceScopeUsesRegisteredRouteDecision(t *testing.T) {
+	for _, tc := range []struct {
+		name, method, path string
+		upgrade            bool
+		want               int
+	}{
+		{"allowed", http.MethodGet, "/api/instances", false, http.StatusNoContent},
+		{"head allowed", http.MethodHead, "/api/instances", false, http.StatusNoContent},
+		{"denied", http.MethodGet, "/api/auth/keys", false, http.StatusForbidden},
+		{"websocket denied", http.MethodGet, "/api/instances/x/shell", true, http.StatusForbidden},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newAuthTestServer()
+			s.authMode = AuthModeLocal
+			s.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:owner", Role: "user", Via: "api-key", APIKeyScope: "instance", Instance: "abc"}}
+			s.route("GET /api/instances", user, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })
+			s.route("GET /api/auth/keys", user, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })
+			s.routeSensitive("GET /api/instances/{id}/shell", owner, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })
+			r := httptest.NewRequest(tc.method, tc.path, nil)
+			if tc.upgrade {
+				r.Header.Set("Connection", "Upgrade")
+				r.Header.Set("Upgrade", "websocket")
+			}
+			w := httptest.NewRecorder()
+			s.mux.ServeHTTP(w, r)
+			if w.Code != tc.want {
+				t.Fatalf("status = %d, want %d", w.Code, tc.want)
+			}
+		})
+	}
+}
+
 func (f *fakeAuthenticator) Auth(r *http.Request) (Identity, error) {
 	return f.id, f.err
 }

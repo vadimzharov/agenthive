@@ -2230,6 +2230,38 @@ func TestOpenAPITransferOwnerValidation(t *testing.T) {
 	}
 }
 
+func TestFilterInstanceOpenAPI(t *testing.T) {
+	data, err := openAPISpecJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	filtered, err := filterInstanceOpenAPI(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Paths map[string]map[string]json.RawMessage `json:"paths"`
+	}
+	if err := json.Unmarshal(filtered, &doc); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		path, method string
+		want         bool
+	}{
+		{"/api/instances", "get", true},
+		{"/api/instances/{id}", "get", true},
+		{"/api/instances/{id}", "put", false},
+		{"/api/auth/keys", "get", false},
+		{"/api/instances/{id}/agenthive-access/rotate", "post", false},
+	} {
+		_, got := doc.Paths[tc.path][tc.method]
+		if got != tc.want {
+			t.Errorf("%s %s present = %v, want %v", tc.method, tc.path, got, tc.want)
+		}
+	}
+}
+
 func TestOpenAPILogoutCookieMaxAge(t *testing.T) {
 	doc := loadOpenAPISpec(t)
 
