@@ -22,7 +22,7 @@ not root, with every Linux capability removed. Its namespace enforces the
 `restricted` Pod Security level, the strictest Kubernetes has, so nothing
 in it can run privileged or reach into the node.
 
-Admins can also enable a per-agent read-only root filesystem. Writes then
+An agent's owner can also turn on a read-only root filesystem for that agent. Writes then
 need to go to mounted storage such as the workspace or home directory; tools
 that install files elsewhere may fail. See [Create and edit an agent](../use/create-edit-agent.md#read-only-root-filesystem).
 

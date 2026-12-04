@@ -75,9 +75,11 @@ PVC names depend on the workload mode and options:
 **Growing and retaining volumes:** persistent config, data and workspace
 claims can grow when their StorageClass allows expansion; they cannot
 shrink. The instance response reports observed claim names, requested sizes,
-capacity, StorageClass and resize status. A manually expanded PVC's live
-capacity is reported separately from the desired size stored in the
-AgentInstance. Set the desired size through AgentHive when editing volumes.
+capacity, StorageClass and resize status. If an operator expands a claim by
+hand, AgentHive never shrinks it back: the next time the agent is saved in
+**Edit** (or its volumes are migrated), the stored size is raised to the
+claim's live size. Until then, the instance response shows the live capacity
+next to the stored size.
 
 The instance Data volume is shared by agent caches, state and terminal uploads.
 Uploads live under `$AGENTHIVE_UPLOADS_DIR` and the directory is created when a

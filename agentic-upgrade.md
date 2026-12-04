@@ -59,9 +59,12 @@ existing install, follow [`agentic-install.md`](agentic-install.md) instead.
   v0.6.0 or later and confirm the ConfigMap-to-AgentInstance migration has
   completed before continuing to v0.6.5. A later release will remove the
   compatibility schema after the writer transition is safe.
-- **For v0.7.0 migration requirements, follow the single procedure in Step 7.**
-  It covers the v0.6.8 capability marker, the persistent-volume migration,
-  and rollback limits together.
+- **Crossing v0.7.0 needs v0.6.8 or later first** when any AgentInstances
+  exist: back up the AgentInstances (`kubectl get agi -A -o yaml >
+  agi-backup.yaml`) and let v0.6.8's capability migration write its marker
+  before upgrading. After the upgrade, every persistent agent needs an Update
+  to migrate its volumes. The full procedure, including rollback limits, is
+  [Upgrading to v0.7.0](#upgrading-to-v070) under Step 8.
 - **Crossing v0.3.0 is a two-part job.** Instances created before v0.3.0
   stop being managed by AgentHive after the upgrade (they keep running, but
   disappear from the UI and API) until they're migrated with

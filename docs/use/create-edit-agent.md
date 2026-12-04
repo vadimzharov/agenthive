@@ -689,12 +689,14 @@ with **Remove**, where you'd normally see it:
 - a custom skill under **Skills**: "This skill no longer exists in the
   library.";
 - a missing SSH key as a red line under the **SSH deploy key** list: pick
-  another key or none.
+  another key or none. An SSH key that's only no longer shared with you
+  stays attached, with the same "No longer shared with you" note, and
+  doesn't block saving.
 
 The step's tab gets a red dot and the footer says which step to fix. A
 deleted credential blocks **Save** until you remove it. A credential that's
 only no longer shared stays attached and doesn't block saving; remove it to
-detach it. Custom skills and missing SSH keys still need to be removed or
+detach it. Missing custom skills and deleted SSH keys still need to be removed or
 replaced before saving. See [Credentials](credentials.md#credentials-in-multi-user-mode).
 
 ## See also
