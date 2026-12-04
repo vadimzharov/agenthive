@@ -12,6 +12,7 @@ import { Checkbox } from "./ui/checkbox";
 import { UpdateDialog } from "./UpdateDialog";
 import { StopStartDialog } from "./StopStartDialog";
 import { api } from "../lib/api";
+import { updateAllDialogView } from "./updateAllDialog.js";
 import { cn } from "../lib/utils";
 import { effectiveOwner, ownerLabel } from "../lib/owner";
 
@@ -146,6 +147,7 @@ export function AgentsPage({
     () => showUpdateFilter ? outdatedInstances : displayedInstances,
     [showUpdateFilter, outdatedInstances, displayedInstances]
   );
+  const updateAllView = updateAllDialogView(updateAllResults);
 
   function openCreate() {
     setEditingInstance(null);
@@ -406,12 +408,12 @@ export function AgentsPage({
       {/* Update all confirmation dialog (issue #240) */}
       <Dialog open={updateAllOpen} onOpenChange={(v) => !updateAllPending && setUpdateAllOpen(v)}>
         <DialogContent>
-          <DialogHeader title={updateAllResults ? (updateAllResults.errors > 0 ? "Update finished with errors" : "Agents updated") : "Update all outdated agents?"} />
+          <DialogHeader title={updateAllView.title} />
           <DialogBody>
             {updateAllResults ? (
               <>
                 <p className="text-sm mb-2">
-                  {updateAllResults.updated || 0} updated · {updateAllResults.skipped || 0} skipped · {updateAllResults.errors || 0} failed
+                  {updateAllView.summary}
                 </p>
                 <div className="text-xs space-y-1 max-h-48 overflow-y-auto">
                   {(updateAllResults.results || []).map((r, i) => (
