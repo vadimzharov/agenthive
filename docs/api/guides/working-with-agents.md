@@ -59,6 +59,11 @@ it. Only `name` is required. Set optional fields such as
 `agentType`, `mode`, `repos`, and credential IDs to values available to the
 current caller. Credentials must be accessible to that caller.
 
+The saved-endpoint default in the web dialog is a UI convenience. The API's
+`llmSetDefault` field remains false when omitted; to request it at creation,
+send `"llmSetDefault": true`. It is create-only. The optional
+`readOnlyRootFilesystem` field defaults to `false`.
+
 ```sh
 curl -sS -X POST "$AH/api/instances" \
   -H "Authorization: Bearer $AH_TOKEN" \
@@ -193,6 +198,24 @@ supplied list replaces that list. `fileCredentialIds` and
 credential's content updates mounted files; changing its file name or
 `envVar` changes the pod template and can set `restartPending` on attached
 persistent agents.
+
+Persistent agents can grow, but not shrink, their config, data and workspace
+volumes by sending `storageConfigSize`, `storageDataSize` or
+`storageWorkspaceSize` in an update. The new size must be greater than or
+equal to the current size, and the StorageClass must allow expansion;
+`POST /api/instances/check` applies the same preflight validation. Invalid
+quantities or attempted shrinking return `400`. Some storage systems finish
+expansion only after a restart; inspect each `volumes` entry's
+`resizePending` state and the instance's pending reasons.
+
+Instance responses may include `credentialRefs`, with each attached
+credential's `id`, `name`, `kind` and caller-specific `state` (`available`,
+`notShared` or `deleted`). These are metadata only and never include
+credential values. `notShared` means the credential remains attached and
+does not prevent saving; a deleted credential must be removed before save.
+The `volumes` object reports observed persistent claims by role, including
+their claim name, requested size, capacity, StorageClass and whether resize
+is pending.
 
 ### Compare outdated custom skills
 
