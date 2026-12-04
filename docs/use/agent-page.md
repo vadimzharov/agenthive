@@ -15,6 +15,7 @@ Persistent agents open on **TTY**. Task agents open on **Output**; see
 | **Browser** | The browser the agent drives, when the Browser capability is on. |
 | **Status** | What's going on with the agent, from Kubernetes. |
 | **Tasks** | Persistent agents: tasks queued on this agent. See [Tasks on persistent agents](tasks.md#tasks-on-persistent-agents). |
+| **Files** | Upload files to a persistent agent's uploads folder, workspace, config, or temporary folder. |
 
 ## TTY
 
@@ -73,6 +74,26 @@ agent's Data volume, so files survive restarts.
 You can upload up to 10 files at a time, each up to 50 MiB unless your
 admin changed the limit. Clear files you no longer need with
 `rm -rf "$AGENTHIVE_UPLOADS_DIR"/*` in the Bash tab.
+
+Use the **Files** tab to put files anywhere other than the uploads folder.
+
+## Files
+
+The **Files** tab is available on persistent agents. Choose where each file
+goes:
+
+| Destination | Use it for |
+|---|---|
+| **Uploads** | Files you want the agent to find in its usual uploads folder. This folder is flat, so it has no subfolders. |
+| **Workspace** | Project files. The tab suggests folders for cloned repositories, or you can enter a subfolder. |
+| **Config** | Agent settings and other config files. These files are included in saved configs and can affect how the agent behaves. Files larger than 5 MiB need **Upload anyway** confirmation. |
+| **Temp** | Scratch files in `/tmp`; they are cleared when the agent restarts. |
+
+Each destination remembers its own subfolder. Drop or paste files into the
+tab, or choose them from your computer. After an upload, use **Copy path**
+to copy its location or **Insert into terminal** to put the path in the TTY
+or Bash prompt. If a file with the same name is already there, choose
+**Overwrite** or **Skip**.
 
 ## Browser
 
