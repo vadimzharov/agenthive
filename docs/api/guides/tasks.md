@@ -72,7 +72,7 @@ printf 'Created your task-mode instance: %s\n' "$INSTANCE_ID"
 Read `GET /api/instances/{id}` for `phase`, `taskStatus`, `taskOutput`,
 `taskStartedAt`, and `taskCompletedAt`. Phases for this mode are `Running`,
 `Succeeded`, and `Failed`. The timestamps are RFC3339 UTC and may be absent
-when an older task did not start; completion time can fall back to Job
+when an older task did not start; completion time can fall back to Kubernetes Job
 completion or controller observation. Captured output is limited to the last
 64 KiB. The ordinary instance GET is allowed to read-only keys and includes
 the captured `taskOutput` field, so treat even that response as sensitive.
@@ -121,8 +121,8 @@ when that run's pod is deleted. If creation used `restoreConfigFromId`, the
 restored config is instead held on a config PVC and reused by later runs; the
 snapshot is restored only once. The workspace is a PVC and its files remain
 available across reruns. Review or clean up prior run files before rerunning
-if they could affect the new task. The old Job is deleted, and AgentHive
-retries rerun reconciliation while its old Job or pods still exist; the new
+if they could affect the new task. The old Kubernetes Job is deleted, and AgentHive
+retries rerun reconciliation while its old Kubernetes Job or pods still exist; the new
 run begins after they are gone.
 
 ```sh
