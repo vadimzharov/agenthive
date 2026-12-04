@@ -38,3 +38,12 @@ Credential values are write-only. The API returns credential metadata, never
 stored secret values. Owner administration and rekeying are sensitive actions;
 use the operation-specific authorization requirements in the reference and
 start owner rekeying with its dry-run mode.
+
+The credential library also supports the `file` kind for small configuration
+files. A file credential has a `fileName`, content supplied as base64 on
+create or when replacing it, and optional `envVar` and `description` metadata.
+Decoded content is limited to 64 KiB and is never returned by the API.
+Omitting content during an update keeps the existing file. The returned
+metadata includes its size and file name. File credentials follow the same
+ownership and sharing rules as other credentials; they cannot be deleted
+while attached to an agent.

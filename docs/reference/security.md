@@ -220,6 +220,10 @@ endpoints return 404.
   Unsharing only narrows access, so any admin can unshare any shared
   credential or repository -- including one shared under a subject nobody
   can sign in as any more (after an `auth.mode` switch, or a removed admin).
+- **File credentials follow the same access rules.** Their stored content is
+  write-only in the Credentials page and API, and is copied into a per-agent
+  Kubernetes Secret when attached. A file credential cannot be deleted while
+  an agent uses it; detach it first.
 - **Moving ownership is admin-only and audited.** `POST /api/owners/rekey`
   moves every object one subject owns to another; the new owner gets full
   control of them, including the instances' terminals and the personal
@@ -367,6 +371,13 @@ endpoints return 404.
   internet-reachable.
 
 ## Inside an agent
+
+Custom environment variable values are stored in the AgentInstance spec, not
+in a Kubernetes Secret. Anyone with permission to read that resource can read
+them; use an environment credential for secret values. File credential
+contents are stored in AgentHive's credential Kubernetes Secrets and copied to a
+`<release>-files` Kubernetes Secret in the agent namespace, mounted read-only
+in agent containers. Saved configs do not include file credentials.
 
 - **Turning the toolbox off limits tools, it doesn't sandbox the agent.**
   Without the toolbox there's no git, ssh, curl, compilers or kubectl in
@@ -756,6 +767,10 @@ Mitigations:
   admin credentials.
 
 ## Data, deletion and retention
+
+File credentials: deleting the agent namespace removes the agent's
+`<release>-files` copy; deleting the library credential, which needs it
+detached from every agent first, removes the source.
 
 - **The Status tab shows container logs and cluster events.** For an
   instance that isn't healthy, `GET /api/instances/{name}/details` (the

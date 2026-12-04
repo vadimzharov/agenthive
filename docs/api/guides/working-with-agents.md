@@ -73,6 +73,36 @@ are ready: check `phase` separately for `Running`. Validation errors return
 `400`; an existing name returns `409`. An accepted create may later fail:
 inspect `applyError` after the request is observed.
 
+### Environment variables and file credentials
+
+Create, check and edit accept `env`, an ordered list of `{ "name": "...",
+"value": "..." }` objects. Omit `env` from an update to leave it unchanged;
+send `[]` to clear it, or a list to replace it. At most 10 variables are
+allowed, with names matching `^[A-Za-z_][A-Za-z0-9_]*$` and values up to
+4096 bytes. Values are passed literally: `$(VAR)` is not expanded.
+
+The request is rejected with `400` for invalid or duplicate names, values
+over the limit, names beginning `AGENTHIVE_`, names reserved by AgentHive or
+rendered by the selected agent configuration (for example `HOME`, `PATH`,
+`TZ`, `BUILDKIT_HOST` when BuildKit is enabled, or `ANTHROPIC_BASE_URL` when
+a Claude Code LLM base URL is configured), or a name that matches an attached
+environment credential key. Environment credential keys reserved across
+agent configurations are `HOME`, `PATH`, `TZ`, `AGENT_WORKDIR`,
+`GIT_CONFIG_GLOBAL`, `TERMINFO_DIRS`, and any `AGENTHIVE_*` name. Existing
+environment credentials containing a reserved key are reported through
+`reservedKeys`; remove the key before editing an agent that uses that
+credential. Environment values are stored in the AgentInstance spec, so use
+environment credentials for secrets. Changing `env` on a persistent agent
+sets `restartPending` until restart.
+
+Agents can also attach file credentials with `fileCredentialIds` or
+`fileCredentialNames`. Up to five may be attached. They appear as files at
+`/etc/agenthive/files/<fileName>`; a file credential's optional `envVar` is
+set to that path. `400 Bad Request` covers more than five attachments,
+duplicate file names or environment variables, a reserved environment name,
+or an environment variable that conflicts with an attached environment
+credential or custom `env` entry. Check and create apply the same validation.
+
 ## Read status and follow an accepted change
 
 Use the ID from your create response. A caller only sees instances it may
@@ -155,6 +185,13 @@ return `400`, an inaccessible or missing instance returns `404`, and an
 instance still being created returns `409`. Pod-affecting changes may set
 `restartPending`; restart the instance when appropriate for the change.
 Task-mode instances cannot be edited.
+
+For credential attachments, omitted fields keep their current values and a
+supplied list replaces that list. `fileCredentialIds` and
+`fileCredentialNames` identify file credentials. Editing the file
+credential's content updates mounted files; changing its file name or
+`envVar` changes the pod template and can set `restartPending` on attached
+persistent agents.
 
 ### Compare outdated custom skills
 

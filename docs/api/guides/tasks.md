@@ -25,6 +25,9 @@ and bound polling. Set `AH` and `AH_TOKEN` as described in the linked setup.
 ## Task-mode instances
 
 Create an instance with `mode: "task"` and non-empty `taskInstructions`.
+Task-mode and persistent-agent tasks receive the instance's configured
+environment variables, including custom `env` values and environment
+credentials.
 `POST /api/instances/check` accepts the same JSON body and returns `200` on a
 valid preflight; it does not create anything. `POST /api/instances` returns
 `202` and an instance object while provisioning, or `201` with `?wait=true`

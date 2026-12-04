@@ -15,6 +15,9 @@ Create one with **New instance** and **Task** as the mode, and write the
 failures.` The rest of the dialog works as for a persistent agent; see
 [Create and edit an agent](create-edit-agent.md).
 
+Task agents receive the environment variables configured for the agent,
+including custom variables and attached environment credentials.
+
 Task agents show a neutral **Task** badge with a checklist icon to the left
 of the phase badge in the Agents table. Its tooltip shows the phase and,
 for a finished task, when it finished (e.g. "Finished 5m ago"). The table
@@ -105,6 +108,8 @@ Persistent agents have a **Tasks** tab for detached work that runs
 alongside the interactive session. Submit work with **Run task…** in the
 agent's table row, or **Run task** on the Tasks tab. The row action is
 available only for persistent agents, and only while the agent is Running.
+Tasks inherit the agent's environment variables, including custom variables
+and attached environment credentials.
 
 ![Run task dialog with instructions, working directory and timeout](../images/tasks-01-run-dialog.png)
 
