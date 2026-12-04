@@ -771,7 +771,7 @@ func (s *Server) handleRotateInstanceAccessKey(w http.ResponseWriter, r *http.Re
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	if _, err := s.provisioner.Restart(r.Context(), spec.ID); err != nil {
+	if err := s.provisioner.RefreshInstanceAccessKey(r.Context(), spec.ID); err != nil {
 		writeError(w, http.StatusConflict, fmt.Errorf("key rotated but restarting instance failed: %w", err))
 		return
 	}
