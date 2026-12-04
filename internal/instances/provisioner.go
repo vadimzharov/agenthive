@@ -1888,23 +1888,31 @@ func (p *Provisioner) Delete(ctx context.Context, spec StoredSpec, wait bool) (*
 // revokes the parent's key and removes children before requesting parent
 // deletion. The shared parent lock prevents an authenticated child create
 // from crossing the preflight/revoke boundary.
-func (p *Provisioner) DeleteParentCascade(ctx context.Context, parent StoredSpec, wait bool, beforeChildDelete func(StoredSpec)) (*Instance, error) {
+func (p *Provisioner) DeleteParentCascade(ctx context.Context, parent StoredSpec, wait bool, auditChildDelete func(StoredSpec, error)) (*Instance, error) {
 	unlock := p.lockChildMutations(parent.ID)
 	defer unlock()
+	// The handler's spec may predate a deletion-protection toggle. Read the
+	// CR after acquiring the same lock used by child creates.
+	cr, err := p.store.GetCR(ctx, parent.ID)
+	if err != nil {
+		return nil, fmt.Errorf("loading parent instance: %w", err)
+	}
+	parent.DeletionProtection = cr.Annotations[deletionProtectionAnnotation] == "true"
+	p.parentDeletes.Store(parent.ID, struct{}{})
+	defer p.parentDeletes.Delete(parent.ID)
 	return cascadeParentDelete(parent,
 		func() ([]StoredSpec, error) { return p.store.List(ctx) },
 		func() error {
-			p.parentDeletes.Store(parent.ID, struct{}{})
 			if p.instanceKeys == nil {
 				return nil
 			}
 			return p.instanceKeys.RevokeInstanceKey(ctx, parent.ID, parent.Namespace)
 		},
 		func(child StoredSpec) error {
-			if beforeChildDelete != nil {
-				beforeChildDelete(child)
-			}
 			_, err := p.Delete(ctx, child, false)
+			if auditChildDelete != nil {
+				auditChildDelete(child, err)
+			}
 			return err
 		},
 		func() (*Instance, error) { return p.Delete(ctx, parent, wait) })

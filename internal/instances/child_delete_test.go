@@ -32,6 +32,26 @@ func TestDeleteParentCascadeProtectedPreflightMakesNoDeletes(t *testing.T) {
 	}
 }
 
+func TestDeleteParentCascadeUsesFreshProtectionAndClearsDeletingMarker(t *testing.T) {
+	ctx := context.Background()
+	p := newTestProvisioner(t, fake.NewSimpleClientset())
+	parent := StoredSpec{Name: "parent", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp"}
+	if err := p.store.Reserve(ctx, parent, "request"); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.SetDeletionProtection(ctx, parent.ID, true, "test"); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate the stale unprotected spec captured by the delete handler.
+	_, err := p.DeleteParentCascade(ctx, parent, false, nil)
+	if !errors.Is(err, ErrDeletionProtected) {
+		t.Fatalf("DeleteParentCascade error = %v, want ErrDeletionProtected", err)
+	}
+	if _, deleting := p.parentDeletes.Load(parent.ID); deleting {
+		t.Fatal("parent deletion marker remained after refused cascade")
+	}
+}
+
 func TestCascadeParentDeletePreflightAndOrder(t *testing.T) {
 	parent := StoredSpec{ID: "parent"}
 	child := StoredSpec{ID: "child", Name: "child", ParentID: parent.ID}

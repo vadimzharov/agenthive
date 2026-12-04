@@ -802,11 +802,18 @@ func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 	var inst *instances.Instance
 	var err error
 	if spec.ParentID == "" {
-		inst, err = s.provisioner.DeleteParentCascade(ctx, *spec, waitRequested(r), func(child instances.StoredSpec) {
+		inst, err = s.provisioner.DeleteParentCascade(ctx, *spec, waitRequested(r), func(child instances.StoredSpec, deleteErr error) {
 			if s.auditLogger == nil {
 				return
 			}
-			rec := AuditRecord{RequestID: requestIDFromContext(r.Context()), Client: r.RemoteAddr, Action: "delete", Status: http.StatusAccepted, ParentID: spec.ID}
+			status := http.StatusAccepted
+			if deleteErr != nil {
+				status = http.StatusInternalServerError
+				if errors.Is(deleteErr, instances.ErrDeletionProtected) || errors.Is(deleteErr, instances.ErrProtectedChildren) {
+					status = http.StatusConflict
+				}
+			}
+			rec := AuditRecord{RequestID: requestIDFromContext(r.Context()), Client: r.RemoteAddr, Action: "delete", Status: status, ParentID: spec.ID}
 			rec.Actor.Subject, rec.Actor.Role, rec.Actor.Via = "system:cascade", "system", "internal"
 			rec.Target.Kind, rec.Target.Name, rec.Target.ID, rec.Target.Owner = "instance", child.Name, child.ID, spec.Owner
 			s.auditLogger.Log(rec)
