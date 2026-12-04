@@ -52,6 +52,20 @@ API client: the client must use the identity path configured by the
 administrator's trusted proxy setup. Do not guess or forward identity headers
 yourself. See [Install AgentHive](../../admin/install.md) and [Sign-in setup](../../admin/sign-in.md).
 
+## Call the API from an agent
+
+An agent can call AgentHive through its in-cluster Service address. Use the
+CA file mounted into the agent and replace `<agenthive-namespace>` with the
+namespace where AgentHive is installed:
+
+```sh
+curl --cacert "$AGENTHIVE_CA_FILE" \
+  "https://agenthive.<agenthive-namespace>.svc/api/version"
+```
+
+This CA file is provided when internal TLS is enabled; it is not installed in
+the agent's system trust store.
+
 ## Make a first change
 
 Use a `full` API key for create and preflight requests. This request checks the
