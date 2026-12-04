@@ -10,7 +10,7 @@ AgentHive turns a saved description of an agent into an isolated environment, th
 
 The AgentHive server is one Go process. It serves the web interface and REST API, validates changes, stores desired state, and runs the controller that applies it. The per-agent Helm chart is embedded in the server binary, so each apply uses the chart version shipped with that server.
 
-An agent's workload uses the selected coding-agent image, a small runtime layer for starting and serving the agent, and an optional toolbox image with development tools. Persistent agents run as a StatefulSet; one-shot tasks run as a Job and retain their result. Optional capabilities can add a sidecar in the agent pod or a service in a separate namespace.
+An agent's workload uses the selected coding-agent image, a small runtime layer for starting and serving the agent, and an optional toolbox image with development tools. Persistent agents run as a Kubernetes StatefulSet; one-shot tasks run as a Kubernetes Job and retain their result. Optional capabilities can add a sidecar in the agent pod or a service in a separate namespace.
 
 See [The harness](harness.md) for the runtime and toolbox layers, and [the security model](security-model.md) for isolation boundaries and remaining risks.
 
