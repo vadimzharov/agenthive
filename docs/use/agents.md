@@ -204,6 +204,8 @@ agents, the reason. The list is a snapshot from when the dialog opened.
 Choose **Close** to dismiss the results; reopening **Update all** starts
 with the confirmation list again.
 
+![Update all results, with two agents updated and one failed because its credential was deleted](../images/update-all-results.png)
+
 ## Hive view
 
 ![Hive view](../images/hive.png)

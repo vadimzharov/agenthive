@@ -244,6 +244,8 @@ agent restarts; in that case the agent shows **Restart pending** with the
 reason **Volume resize finishes on restart**. Task agent sizes can't be
 changed after creation.
 
+![Edit → Agent → Advanced → Storage, with all three volume sizes editable](../images/edit-storage.png)
+
 ### Resources {#resources}
 
 ![The Resources part of Advanced, with a memory request above the limit](../images/new-instance-resources.png)
