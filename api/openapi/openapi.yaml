@@ -1415,7 +1415,8 @@ paths:
         the applied hash are included. Returns an empty array when nothing is
         outdated. Applied content may be null if the instance ConfigMap is
         missing; library content may be null if the skill was removed from the
-        library.
+        library. These unavailable content fields may be omitted from the
+        JSON response.
       tags: [Instances]
       security:
         - cookieAuth: []
