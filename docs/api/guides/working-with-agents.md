@@ -164,8 +164,9 @@ The response is an array with each skill's `name`, `appliedContent` and
 `libraryContent`; content fields are omitted when that copy is unavailable.
 An empty array means no custom skills are outdated. The route is available
 to the agent's owner or an admin and to read-only API keys with access to
-the agent. Use the returned content to show or inspect a diff, then call the
-normal instance update operation to apply the current custom skills.
+the agent. Use the returned content to show or inspect a diff, then call
+`POST /api/instances/{id}/update` to apply the current custom skills. Add
+`?restart=true` only when the update should also restart the agent.
 
 ## Stop and start a persistent agent
 
