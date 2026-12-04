@@ -85,6 +85,10 @@ func TestCRDMatchesTypes(t *testing.T) {
 	if _, ok := props["toolboxDisabled"]; !ok {
 		t.Error("toolboxDisabled was removed")
 	}
+	capabilities := props["capabilities"]
+	if capabilities.AdditionalProperties == nil || capabilities.AdditionalProperties.Schema == nil || capabilities.AdditionalProperties.Schema.XPreserveUnknownFields == nil || !*capabilities.AdditionalProperties.Schema.XPreserveUnknownFields {
+		t.Error("capabilities values must preserve free-form fields")
+	}
 
 	cases := []struct {
 		what   string
