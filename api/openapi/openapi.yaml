@@ -6434,6 +6434,20 @@ components:
       required:
         - url
 
+    InstanceVolume:
+      type: object
+      required: [claimName, resizePending]
+      properties:
+        claimName:
+          type: string
+        requestedSize:
+          type: string
+        capacity:
+          type: string
+        storageClassName:
+          type: string
+        resizePending:
+          type: boolean
     Instance:
       type: object
       description: >
@@ -6443,6 +6457,11 @@ components:
       properties:
         spec:
           $ref: "#/components/schemas/StoredSpec"
+        volumes:
+          type: object
+          description: Observed persistent volume claims by role.
+          additionalProperties:
+            $ref: "#/components/schemas/InstanceVolume"
         activeTask:
           $ref: "#/components/schemas/TaskSummary"
         phase:

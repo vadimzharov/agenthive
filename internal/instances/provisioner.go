@@ -1184,6 +1184,53 @@ func (p *Provisioner) checkPersistentVolumeUpdate(ctx context.Context, spec Stor
 	return nil
 }
 
+func (p *Provisioner) waitForVolumeResize(ctx context.Context, spec StoredSpec) error {
+	if spec.Mode == "task" {
+		return nil
+	}
+	deadline := time.NewTimer(5 * time.Minute)
+	defer deadline.Stop()
+	ticker := time.NewTicker(5 * time.Second)
+	defer ticker.Stop()
+	for {
+		pending := false
+		for role, size := range map[string]string{"config": spec.StorageConfigSize, "data": spec.StorageDataSize, "workspace": spec.StorageWorkspaceSize} {
+			want, err := resource.ParseQuantity(size)
+			if err != nil {
+				return err
+			}
+			pvc, err := p.k8s.CoreV1().PersistentVolumeClaims(spec.Namespace).Get(ctx, volumeClaimName(spec, role), metav1.GetOptions{})
+			if err != nil {
+				return fmt.Errorf("reading %s volume after resize: %w", role, err)
+			}
+			capacity, ok := pvc.Status.Capacity[corev1.ResourceStorage]
+			if ok && capacity.Cmp(want) >= 0 {
+				continue
+			}
+			fsPending := false
+			for _, condition := range pvc.Status.Conditions {
+				if condition.Type == corev1.PersistentVolumeClaimFileSystemResizePending {
+					fsPending = true
+				}
+			}
+			if fsPending {
+				continue
+			}
+			pending = true
+		}
+		if !pending {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-deadline.C:
+			return fmt.Errorf("timed out waiting for PVC capacity to reach the requested size")
+		case <-ticker.C:
+		}
+	}
+}
+
 // Update applies changed fields to an existing instance: merges non-empty
 // fields from req over the stored spec, re-applies secrets that were
 // resupplied, and re-runs Helm (an upgrade in place). Changes that alter
@@ -2015,6 +2062,32 @@ func (p *Provisioner) credentialMetadata(ctx context.Context) map[string]Credent
 func (p *Provisioner) toInstanceWithLibraryAndFingerprint(ctx context.Context, spec StoredSpec, library map[string]string, inputs renderInputs, settingsErr error, chartHash string) *Instance {
 	phase, msg := computeStatus(ctx, p.k8s, spec)
 	inst := &Instance{Spec: spec, Phase: phase, Message: msg}
+	if firstNonEmpty(spec.Mode, "persistent") == "persistent" && p.k8s != nil {
+		inst.Volumes = map[string]InstanceVolume{}
+		for _, role := range []string{"config", "data", "workspace"} {
+			claim := volumeClaimName(spec, role)
+			pvc, err := p.k8s.CoreV1().PersistentVolumeClaims(spec.Namespace).Get(ctx, claim, metav1.GetOptions{})
+			if err != nil {
+				continue
+			}
+			v := InstanceVolume{ClaimName: claim, ResizePending: false}
+			if q, ok := pvc.Spec.Resources.Requests[corev1.ResourceStorage]; ok {
+				v.RequestedSize = q.String()
+			}
+			if q, ok := pvc.Status.Capacity[corev1.ResourceStorage]; ok {
+				v.Capacity = q.String()
+			}
+			if pvc.Spec.StorageClassName != nil {
+				v.StorageClassName = *pvc.Spec.StorageClassName
+			}
+			for _, condition := range pvc.Status.Conditions {
+				if condition.Type == corev1.PersistentVolumeClaimFileSystemResizePending {
+					v.ResizePending = true
+				}
+			}
+			inst.Volumes[role] = v
+		}
+	}
 	if active := activeTask(spec.TaskRecords); active != nil {
 		inst.ActiveTask = &TaskSummary{ID: active.ID, Status: active.Status, StartedAt: active.StartedAt, Preview: active.Preview, QueuedCount: active.QueuedCount}
 	}

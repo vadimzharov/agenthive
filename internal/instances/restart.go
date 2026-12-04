@@ -113,6 +113,21 @@ func (p *Provisioner) computeRestartState(ctx context.Context, spec StoredSpec) 
 			}
 		}
 	}
+	for _, role := range []string{"config", "data", "workspace"} {
+		pvc, err := p.k8s.CoreV1().PersistentVolumeClaims(spec.Namespace).Get(ctx, volumeClaimName(spec, role), metav1.GetOptions{})
+		if err != nil {
+			continue
+		}
+		for _, condition := range pvc.Status.Conditions {
+			if condition.Type == corev1.PersistentVolumeClaimFileSystemResizePending {
+				state.RestartPending = true
+				if !seen["Volume resize finishes on restart"] {
+					state.PendingReasons = append(state.PendingReasons, "Volume resize finishes on restart")
+					seen["Volume resize finishes on restart"] = true
+				}
+			}
+		}
+	}
 	return state
 }
 

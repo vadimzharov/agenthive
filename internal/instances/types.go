@@ -1016,14 +1016,15 @@ const (
 // Instance is what the API returns: the stored desired config plus live
 // status.
 type Instance struct {
-	Spec                StoredSpec   `json:"spec"`
-	ActiveTask          *TaskSummary `json:"activeTask,omitempty"`
-	Phase               Phase        `json:"phase"`
-	Message             string       `json:"message,omitempty"`
-	URL                 string       `json:"url,omitempty"`
-	CodeServerURL       string       `json:"codeServerUrl,omitempty"`
-	BrowserURL          string       `json:"browserUrl,omitempty"`
-	OpencodeTerminalURL string       `json:"opencodeTerminalUrl,omitempty"`
+	Spec                StoredSpec                `json:"spec"`
+	Volumes             map[string]InstanceVolume `json:"volumes,omitempty"`
+	ActiveTask          *TaskSummary              `json:"activeTask,omitempty"`
+	Phase               Phase                     `json:"phase"`
+	Message             string                    `json:"message,omitempty"`
+	URL                 string                    `json:"url,omitempty"`
+	CodeServerURL       string                    `json:"codeServerUrl,omitempty"`
+	BrowserURL          string                    `json:"browserUrl,omitempty"`
+	OpencodeTerminalURL string                    `json:"opencodeTerminalUrl,omitempty"`
 
 	// TerminalEnabled says whether this instance has a ttyd+tmux
 	// terminal at all: always for agent types whose profile sets
@@ -1133,6 +1134,15 @@ type Instance struct {
 	// Capabilities is the per-capability settings map for display and editing
 	// (#324). Populated from the spec's Capabilities map after normalization.
 	Capabilities map[string]json.RawMessage `json:"capabilities,omitempty"`
+}
+
+// InstanceVolume is the observed state of one persistent volume claim.
+type InstanceVolume struct {
+	ClaimName        string `json:"claimName"`
+	RequestedSize    string `json:"requestedSize,omitempty"`
+	Capacity         string `json:"capacity,omitempty"`
+	StorageClassName string `json:"storageClassName,omitempty"`
+	ResizePending    bool   `json:"resizePending"`
 }
 
 // ---- Field gating (issue #228) ----

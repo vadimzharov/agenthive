@@ -659,6 +659,11 @@ func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstanc
 	}); err != nil {
 		return applyResult{}, err
 	}
+	if spec.Mode == "task" {
+		steps.skip(stepResizeVolumes)
+	} else if err := steps.run(ctx, stepResizeVolumes, func() error { return p.waitForVolumeResize(ctx, spec) }); err != nil {
+		return applyResult{}, err
+	}
 
 	// So the restart-pending state is computed against the new revision
 	// (issue #56), then replace a pod that never came up (issue #37).
