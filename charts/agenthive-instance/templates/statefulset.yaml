@@ -503,6 +503,12 @@ spec:
             - /bin/sh
             - /etc/agent-entrypoint/opencode-entrypoint.sh
           args: ["web", "--hostname", "0.0.0.0", "--port", "4096"]
+          # The vendor image has no WORKDIR -- issue #46. The entrypoint
+          # then cd's into AGENT_WORKDIR (a cloned repo's own
+          # subdirectory, when there is one) before starting the server.
+          # Persistent opencode agents now start in the workspace, like
+          # Claude Code and Codex (issue #623).
+          workingDir: /workspace
           ports:
             - name: http
               containerPort: 4096
@@ -526,6 +532,10 @@ spec:
             {{- include "agenthive-instance.caEnv" . | nindent 12 }}
             - name: AGENTHIVE_UPLOADS_DIR
               value: /home/opencode/.local/share/opencode/agenthive-uploads
+            # Persistent opencode agents start in the workspace, like
+            # Claude Code and Codex (issue #623).
+            - name: AGENT_WORKDIR
+              value: {{ include "agenthive-instance.agentWorkdir" . | quote }}
             # Everything from here down through GIT_EXEC_PATH is what
             # used to be baked into opencode-docker's own ENV lines --
             # moved to pod env since none of it needs a rebuild to
