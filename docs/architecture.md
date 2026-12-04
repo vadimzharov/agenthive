@@ -1718,7 +1718,7 @@ serving key/certificate in the control-plane Kubernetes Secret
 leader checks it every five minutes and renews it 30 days before expiry;
 renewal updates the Kubernetes Secret without a pod restart.
 
-The public CA certificate is copied into an `agenthive-ca` ConfigMap in each
+The public CA certificate is copied into the `agenthive-ca` Kubernetes ConfigMap in each
 agent namespace and mounted into agent workloads as
 `/etc/agenthive/ca/ca.crt`, with `AGENTHIVE_CA_FILE` pointing to it. Internal
 TLS can be disabled with `tls.internal.enabled`; this removes the HTTPS
