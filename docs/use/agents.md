@@ -210,9 +210,9 @@ still fits without scrolling.
 
 Custom skills can appear on the map too. When a skill has **Show on the Hive
 view** on (Harness → Skills), every agent it's attached to shows an extra,
-outlined hex with the skill's label after its capability hexes. A purple
-border means that agent runs an older version of the skill; save the agent
-to apply the new one. Hover a skill hex to see the skill's name and
+  outlined hex with the skill's label after its capability hexes. A purple
+  border means that agent runs an older version of the skill; use its
+  **Skills outdated** badge to review and apply the new version. Hover a skill hex to see the skill's name and
 description. An agent has room for 18 hexes around it. If it has more
 capabilities and skills than that, the last hex shows **+N** and its
 tooltip lists the rest.
