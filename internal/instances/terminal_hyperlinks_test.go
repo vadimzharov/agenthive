@@ -13,8 +13,16 @@ func TestPersistentEntrypointsAdvertiseTmuxHyperlinks(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if count := strings.Count(string(content), "set -as terminal-features ',xterm*:hyperlinks'"); count != 2 {
-				t.Fatalf("entrypoint advertises tmux hyperlinks %d times, want 2 (credentialed and uncredentialed ttyd)", count)
+			want := 2
+			needle := "set -as terminal-features ',xterm*:hyperlinks'"
+			if name != "opencode-entrypoint.sh" {
+				want = 0 // Claude/Codex delegate tmux setup to agenthive-session.
+				if !strings.Contains(string(content), "-a /etc/agent-entrypoint/agenthive-session") {
+					t.Fatalf("entrypoint does not enable URL args for the shared session launcher")
+				}
+			}
+			if count := strings.Count(string(content), needle); count != want {
+				t.Fatalf("entrypoint advertises tmux hyperlinks %d times, want %d", count, want)
 			}
 		})
 	}
