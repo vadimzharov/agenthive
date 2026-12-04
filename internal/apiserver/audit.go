@@ -27,6 +27,7 @@ type AuditRecord struct {
 	Action    string `json:"action"`
 	Status    int    `json:"status"`
 	Sensitive bool   `json:"sensitive,omitempty"`
+	ParentID  string `json:"parentId,omitempty"`
 
 	Target struct {
 		Kind  string `json:"kind,omitempty"`

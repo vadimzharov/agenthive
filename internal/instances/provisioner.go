@@ -1888,7 +1888,7 @@ func (p *Provisioner) Delete(ctx context.Context, spec StoredSpec, wait bool) (*
 // revokes the parent's key and removes children before requesting parent
 // deletion. The shared parent lock prevents an authenticated child create
 // from crossing the preflight/revoke boundary.
-func (p *Provisioner) DeleteParentCascade(ctx context.Context, parent StoredSpec, wait bool) (*Instance, error) {
+func (p *Provisioner) DeleteParentCascade(ctx context.Context, parent StoredSpec, wait bool, beforeChildDelete func(StoredSpec)) (*Instance, error) {
 	unlock := p.lockChildMutations(parent.ID)
 	defer unlock()
 	children, err := p.store.List(ctx)
@@ -1918,6 +1918,9 @@ func (p *Provisioner) DeleteParentCascade(ctx context.Context, parent StoredSpec
 	for _, child := range children {
 		if child.ParentID != parent.ID {
 			continue
+		}
+		if beforeChildDelete != nil {
+			beforeChildDelete(child)
 		}
 		if _, err := p.Delete(ctx, child, false); err != nil {
 			return nil, fmt.Errorf("deleting child %s (%s): %w", child.Name, child.ID, err)

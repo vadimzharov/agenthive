@@ -20,7 +20,7 @@ func TestDeleteParentCascadeProtectedPreflightMakesNoDeletes(t *testing.T) {
 			t.Fatalf("reserve %d: %v", i, err)
 		}
 	}
-	_, err := p.DeleteParentCascade(ctx, parent, false)
+	_, err := p.DeleteParentCascade(ctx, parent, false, nil)
 	if !errors.Is(err, ErrProtectedChildren) || !strings.Contains(err.Error(), child.Name) || !strings.Contains(err.Error(), child.ID) {
 		t.Fatalf("DeleteParentCascade error = %v, want named protected-child conflict", err)
 	}
