@@ -189,8 +189,8 @@ effective settings are preserved before writing each record.
 
 The startup path runs the migration before starting the controller and aborts
 if any record cannot be migrated. The elected controller leader then performs
-a full sweep and writes the `agenthive-capability-migration` Kubernetes
-ConfigMap with `capabilities-map: v1` and the build version. v0.7.0 removes the
+a full sweep and writes the `agenthive-capability-migration` Kubernetes ConfigMap
+with `capabilities-map: v1` and the build version. v0.7.0 removes the
 legacy flat capability properties from the CRD schema. Its Helm render guard
 requires the completion marker when AgentInstances exist; startup also stops
 with a clear error if the marker is missing. Fresh installs and clusters with
