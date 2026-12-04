@@ -22,12 +22,31 @@ its path at the terminal prompt. Batches are limited to 10 files, 50 MiB per
 file. Clear uploads you no longer need with
 `rm -rf "$AGENTHIVE_UPLOADS_DIR"/*`.
 
-The same operation is available through the API as one raw request per file:
+The **Files** tab also uploads to the uploads folder, `/workspace`, the
+agent's config home, or `/tmp`. You can choose a subfolder except under
+Uploads. Files in Config are included in saved configs; files larger than
+5 MiB require confirmation in the UI. Temp files are cleared when the agent
+restarts. The Files tab uses the same per-file upload limit as terminal drops.
+
+The upload API accepts one raw request per file. `dest` selects `uploads`
+(the default), `workspace`, `config`, or `tmp`. `subpath` selects a relative
+subfolder and is optional; it is not allowed for `uploads`. Path escapes and
+`.git` paths are rejected. Set `overwrite=true` to replace an existing file;
+otherwise an existing target returns `409` with `exists` and `path` fields.
+Invalid destinations or paths, an invalid `overwrite` value, and read-only
+locations return `400`. A file over the configured upload limit returns
+`413`.
 
 ```sh
 curl -H 'Content-Type: application/octet-stream' --data-binary @file.png \
-  "$AH/api/instances/$INSTANCE_ID/files?name=file.png"
+  "$AH/api/instances/$INSTANCE_ID/files?name=file.png&dest=workspace&subpath=my-repo%2Ftestdata"
 ```
+
+The server sanitizes `name` to a single file name. The **Files** tab shows
+the resulting path after upload and offers **Copy path** and **Insert into
+terminal**.
+
+`GET /api/version` reports the active limit in the `maxUploadBytes` field.
 
 The request must include `Content-Length`; `curl --data-binary @file` sends
 it automatically. Chunked requests without a length receive 411.
