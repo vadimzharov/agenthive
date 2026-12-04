@@ -750,11 +750,9 @@ spec:
         - name: data
           persistentVolumeClaim:
             claimName: {{ default (printf "%s-data" .Release.Name) .Values.persistence.data.claimName }}
-        {{- if not .Values.cloneRepo.enabled }}
         - name: workspace
           persistentVolumeClaim:
             claimName: {{ default (printf "%s-workspace" .Release.Name) .Values.persistence.workspace.claimName }}
-        {{- end }}
         - name: file-credentials
           secret:
             secretName: {{ .Release.Name }}-files
@@ -785,15 +783,6 @@ spec:
         # container mounts them via subPath at /etc/passwd and /etc/group.
         - name: passwd-overlay
           emptyDir: {}
-        {{- if .Values.cloneRepo.enabled }}
-        # See values.yaml's cloneRepo comment -- standalone PVC instead of
-        # the usual volumeClaimTemplates entry below, so the pre-install
-        # clone Job (templates/clone-job.yaml) can mount it before this
-        # StatefulSet (and the pod that would otherwise own it) exists.
-        - name: workspace
-          persistentVolumeClaim:
-          claimName: {{ default (printf "%s-workspace" .Release.Name) .Values.persistence.workspace.claimName }}
-        {{- end }}
         {{- if or .Values.browser.enabled .Values.browserHeadless.enabled }}
         - name: browser-tmp
           emptyDir: {}

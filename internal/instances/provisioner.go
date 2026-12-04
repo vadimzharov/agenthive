@@ -1197,6 +1197,7 @@ func (p *Provisioner) waitForVolumeResize(ctx context.Context, spec StoredSpec) 
 	defer ticker.Stop()
 	for {
 		pending := false
+		var details []string
 		for role, size := range map[string]string{"config": spec.StorageConfigSize, "data": spec.StorageDataSize, "workspace": spec.StorageWorkspaceSize} {
 			want, err := resource.ParseQuantity(size)
 			if err != nil {
@@ -1214,6 +1215,8 @@ func (p *Provisioner) waitForVolumeResize(ctx context.Context, spec StoredSpec) 
 			for _, condition := range pvc.Status.Conditions {
 				if condition.Type == corev1.PersistentVolumeClaimFileSystemResizePending {
 					fsPending = true
+				} else if condition.Message != "" {
+					details = append(details, role+" volume: "+condition.Message)
 				}
 			}
 			if fsPending {
@@ -1228,6 +1231,9 @@ func (p *Provisioner) waitForVolumeResize(ctx context.Context, spec StoredSpec) 
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-deadline.C:
+			if len(details) > 0 {
+				return fmt.Errorf("timed out waiting for PVC capacity to reach the requested size: %s", strings.Join(details, "; "))
+			}
 			return fmt.Errorf("timed out waiting for PVC capacity to reach the requested size")
 		case <-ticker.C:
 		}

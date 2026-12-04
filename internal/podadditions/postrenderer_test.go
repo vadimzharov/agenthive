@@ -208,7 +208,11 @@ func TestPostRendererAddsPersistentClaimsForStatefulSetAndJob(t *testing.T) {
 			objects := parseObjects(t, output.Bytes())
 			// Both StatefulSet and Job now get standalone PVC objects.
 			found := false
+			baseClaims := map[string]bool{}
 			for _, object := range objects {
+				if object.GetKind() == "PersistentVolumeClaim" {
+					baseClaims[object.GetName()] = true
+				}
 				if object.GetKind() == "PersistentVolumeClaim" && object.GetName() == "extension-storage" {
 					found = true
 					if object.GetNamespace() != "hive-target" {
@@ -218,6 +222,21 @@ func TestPostRendererAddsPersistentClaimsForStatefulSetAndJob(t *testing.T) {
 			}
 			if !found {
 				t.Fatalf("%s mode: standalone PVC object was not appended", mode)
+			}
+			if mode == "persistent" {
+				for _, name := range []string{"test-config", "test-data", "test-workspace", "extension-storage"} {
+					if !baseClaims[name] {
+						t.Errorf("persistent chart + extension PVCs missing %q", name)
+					}
+				}
+				for _, object := range objects {
+					if object.GetKind() == "StatefulSet" {
+						spec, _ := object.Object["spec"].(map[string]interface{})
+						if templates, ok := spec["volumeClaimTemplates"].([]interface{}); ok && len(templates) != 0 {
+							t.Error("persistent chart retained StatefulSet volumeClaimTemplates")
+						}
+					}
+				}
 			}
 		})
 	}
