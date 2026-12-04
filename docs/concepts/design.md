@@ -57,6 +57,11 @@ Agents that need to build container images use a remote BuildKit service in a se
 
 AgentHive stores credential values for use during apply, but does not return them to the admin interface after entry. This reduces accidental exposure through routine reads; cluster administrators and an agent that receives an attached credential can still access its value, so attachment remains a trust decision.
 
-### Public hostnames are opt-in
+### Public hostnames are off by default
 
-External hostnames are configured for an agent capability or interface only when requested and supported by the installation's routing settings. This keeps external reachability an explicit deployment choice rather than a default for every agent.
+A new agent gets public hostnames for its interfaces only when someone asks
+for them, and only if the installation has a domain and routing configured.
+An admin can change that default so new agents get hostnames automatically.
+Either way, reaching an agent from outside the cluster stays an explicit
+choice for each installation, not something every agent has. See
+[External URLs](../use/external-urls.md).
