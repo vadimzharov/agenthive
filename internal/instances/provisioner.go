@@ -1751,27 +1751,15 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	if (agenthiveAccessCapability{}).Enabled(spec) && p.cfg.AuthMode != "local" && p.cfg.AuthMode != "proxy" {
 		return nil, fmt.Errorf("agenthive-access requires authentication (auth.mode local or proxy)")
 	}
-	if req.DeletionProtection != nil && spec.DeletionProtection != existing.DeletionProtection {
-		comparison := spec
-		comparison.DeletionProtection = existing.DeletionProtection
-		if reflect.DeepEqual(comparison, *existing) {
-			if err := p.store.SetDeletionProtection(ctx, id, spec.DeletionProtection, ActorFrom(ctx)); err != nil {
-				return nil, err
-			}
-			latest, err := p.store.GetByID(ctx, id)
-			if err != nil {
-				return nil, err
-			}
-			return p.toInstance(ctx, *latest), nil
-		}
-	}
-	if !slicesEqualStrings(spec.Tags, existing.Tags) {
+	tagsChanged := !slicesEqualStrings(spec.Tags, existing.Tags)
+	protectionChanged := spec.DeletionProtection != existing.DeletionProtection
+	if tagsChanged || protectionChanged {
 		comparison := spec
 		comparison.Tags = existing.Tags
+		comparison.DeletionProtection = existing.DeletionProtection
 		if reflect.DeepEqual(comparison, *existing) {
-			if err := p.store.SetTags(ctx, id, spec.Tags); err != nil {
-				return nil, fmt.Errorf("updating tags: %w", err)
-			}
+			if tagsChanged { if err := p.store.SetTags(ctx, id, spec.Tags); err != nil { return nil, fmt.Errorf("updating tags: %w", err) } }
+			if protectionChanged { if err := p.store.SetDeletionProtection(ctx, id, spec.DeletionProtection, ActorFrom(ctx)); err != nil { return nil, err } }
 			latest, err := p.store.GetByID(ctx, id)
 			if err != nil {
 				return nil, err

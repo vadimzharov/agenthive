@@ -15,6 +15,7 @@ import { api } from "../lib/api";
 import { updateAllDialogView } from "./updateAllDialog.js";
 import { cn } from "../lib/utils";
 import { effectiveOwner, ownerLabel } from "../lib/owner";
+import { TagFilterBar } from "./TagFilterBar";
 
 function canEditInstance(inst, user, showOwners) {
   if (showOwners) return true;
@@ -46,6 +47,11 @@ export function AgentsPage({
   onDismissAgentNotFound,
 }) {
   const [instanceDialogOpen, setInstanceDialogOpen] = useState(false);
+  const readTagState = () => { const params = new URLSearchParams(window.location.search); return { tags: params.getAll("tag"), query: params.get("q") || "" }; };
+  const [tagState, setTagState] = useState(() => { try { return JSON.parse(localStorage.getItem("agentTagFilters") || "null") || readTagState(); } catch { return readTagState(); } });
+  const [runningOnly, setRunningOnly] = useState(false);
+  useEffect(() => { const update = () => setTagState(readTagState()); window.addEventListener("popstate", update); return () => window.removeEventListener("popstate", update); }, []);
+  useEffect(() => { try { localStorage.setItem("agentTagFilters", JSON.stringify(tagState)); } catch {} const params = new URLSearchParams(window.location.search); params.delete("tag"); tagState.tags.forEach((tag) => params.append("tag", tag)); if (tagState.query) params.set("q", tagState.query); else params.delete("q"); const query = params.toString(); window.history.replaceState(window.history.state, "", `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`); }, [tagState]);
   const [editingInstance, setEditingInstance] = useState(null);
   const [view, setView] = useState(() => {
     if (typeof localStorage !== "undefined") {
@@ -144,6 +150,7 @@ export function AgentsPage({
     return filteredInstances.filter((i) => effectiveOwner(i.spec.owner) === effectiveOwnerFilter);
   }, [filteredInstances, effectiveOwnerFilter, ownerFilteringEnabled, user]);
   const displayedInstances = ownerFilteringEnabled ? ownerFilteredInstances : filteredInstances;
+  const taggedInstances = useMemo(() => displayedInstances.filter((i) => (!tagState.tags.length || tagState.tags.some((tag) => [...(i.spec.tags || []), ...(i.systemTags || [])].includes(tag))) && (!tagState.query || i.spec.name.toLowerCase().includes(tagState.query.toLowerCase())) && (!runningOnly || i.phase === "Running")), [displayedInstances, tagState, runningOnly]);
   const noAgentsForOwner = ownerFilteringEnabled && effectiveOwnerFilter !== "all" && displayedInstances.length === 0;
 
   // Outdated agents count (issue #240)
@@ -152,8 +159,8 @@ export function AgentsPage({
     [displayedInstances]
   );
   const updateFilteredInstances = useMemo(
-    () => showUpdateFilter ? outdatedInstances : displayedInstances,
-    [showUpdateFilter, outdatedInstances, displayedInstances]
+    () => (showUpdateFilter ? outdatedInstances : displayedInstances).filter((i) => taggedInstances.includes(i)),
+    [showUpdateFilter, outdatedInstances, displayedInstances, taggedInstances]
   );
   const updateAllView = updateAllDialogView(updateAllResults);
 
@@ -286,6 +293,8 @@ export function AgentsPage({
         </div>
       )}
 
+      <TagFilterBar instances={instances} selected={tagState.tags} onChange={(tags) => setTagState((state) => ({ ...state, tags }))} query={tagState.query} onQueryChange={(query) => setTagState((state) => ({ ...state, query }))} />
+
       {agentNotFound && (
         <div className="mb-4 flex items-start justify-between gap-3 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-300">
           <span>{agentNotFound}</span>
@@ -335,6 +344,7 @@ export function AgentsPage({
             />
             Show only outdated
           </label>
+          <label className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer select-none whitespace-nowrap"><input type="checkbox" aria-label="Running only" checked={runningOnly} onChange={(e) => setRunningOnly(e.target.checked)} className="rounded border-border" />Running</label>
           <Button variant="secondary" size="sm" onClick={() => { setUpdateAllSnapshot(outdatedInstances); setUpdateAllOpen(true); setUpdateAllRestart(false); setUpdateAllResults(null); }}>
             <ArrowDownCircle className="h-3.5 w-3.5" /> Update all
           </Button>
