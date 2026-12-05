@@ -10,6 +10,9 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 )
 
@@ -25,6 +28,7 @@ type Controller struct {
 	Enabled                           bool
 	CertManagerEnabled                bool
 	ExternalCA                        []byte
+	Dynamic                           dynamic.Interface
 }
 
 func (c Controller) Start(ctx context.Context) {
@@ -77,17 +81,18 @@ const switchStateName = "agenthive-internal-tls-switch"
 func (c Controller) reconcileActive(ctx context.Context, builtin *corev1.Secret) error {
 	target, source := builtin, "builtin"
 	if c.CertManagerEnabled {
+		ready, reason := c.certificateReady(ctx)
 		candidate, err := c.Client.CoreV1().Secrets(c.Namespace).Get(ctx, CertManagerSecretName, metav1.GetOptions{})
 		if err == nil {
 			ca := candidate.Data["ca.crt"]
 			if len(ca) == 0 {
 				ca = c.ExternalCA
 			}
-			if len(candidate.Data["tls.crt"]) > 0 && len(candidate.Data["tls.key"]) > 0 && len(ca) > 0 {
+			if ready && len(candidate.Data["tls.crt"]) > 0 && len(candidate.Data["tls.key"]) > 0 && len(ca) > 0 {
 				candidate.Data["ca.crt"] = ca
 				target, source = candidate, "cert-manager"
 			} else {
-				log.Printf("internal TLS: cert-manager certificate is unavailable or has no CA bundle; still using the built-in certificate")
+				log.Printf("internal TLS: cert-manager certificate not ready: %s, still using the built-in certificate", reason)
 			}
 		} else if err != nil && !apierrors.IsNotFound(err) {
 			return err
@@ -114,6 +119,37 @@ func (c Controller) reconcileActive(ctx context.Context, builtin *corev1.Secret)
 		}
 	}
 	return c.saveSwitchState(ctx, next)
+}
+
+func (c Controller) certificateReady(ctx context.Context) (bool, string) {
+	if c.Dynamic == nil {
+		return false, "Certificate status reader is unavailable"
+	}
+	gvr := schema.GroupVersionResource{Group: "cert-manager.io", Version: "v1", Resource: "certificates"}
+	obj, err := c.Dynamic.Resource(gvr).Namespace(c.Namespace).Get(ctx, "agenthive-internal-tls", metav1.GetOptions{})
+	if err != nil {
+		return false, err.Error()
+	}
+	conditions, _, _ := unstructured.NestedSlice(obj.Object, "status", "conditions")
+	for _, item := range conditions {
+		condition, ok := item.(map[string]interface{})
+		if !ok || condition["type"] != "Ready" {
+			continue
+		}
+		if condition["status"] == "True" {
+			return true, "Ready"
+		}
+		reason, _ := condition["reason"].(string)
+		message, _ := condition["message"].(string)
+		if reason == "" {
+			reason = "not Ready"
+		}
+		if message != "" {
+			return false, reason + ": " + message
+		}
+		return false, reason
+	}
+	return false, "Ready condition is not present"
 }
 
 func sameLeaf(a, b []byte) bool { return string(a) == string(b) }
