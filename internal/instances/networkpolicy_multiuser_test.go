@@ -61,8 +61,10 @@ func TestExposedPortsMode(t *testing.T) {
 		want       string
 	}{
 		{"none + restricted → open", "none", "restricted", "open"},
+		{"none + restricted-cilium → open", "none", "restricted-cilium", "open"},
 		{"none + open → open", "none", "open", "open"},
 		{"local + restricted → restricted", "local", "restricted", "restricted"},
+		{"local + restricted-cilium → restricted-cilium", "local", "restricted-cilium", "restricted-cilium"},
 		{"local + open → open", "local", "open", "open"},
 		{"proxy + restricted → restricted", "proxy", "restricted", "restricted"},
 		{"proxy + open → open", "proxy", "open", "open"},

@@ -26,7 +26,7 @@ var ciliumNetworkPolicyGVR = schema.GroupVersionResource{
 // exposedPortsMode returns the effective exposedPorts mode for the given
 // auth mode. Under auth.mode=none, restricted is ignored and "open" is used.
 func exposedPortsMode(authMode, configured string) string {
-	if authMode == "none" && configured == "restricted" {
+	if authMode == "none" && configured != "open" {
 		return "open"
 	}
 	return configured
@@ -53,7 +53,7 @@ func (p *Provisioner) ensureNetworkPoliciesUnlocked(ctx context.Context, namespa
 	}
 	mode := exposedPortsMode(p.cfg.AuthMode, configured)
 
-	if mode == "restricted" {
+	if mode == "restricted" || mode == "restricted-cilium" {
 		return p.ensureNetworkPoliciesRestricted(ctx, namespace, workloadName)
 	}
 
@@ -327,6 +327,9 @@ func (p *Provisioner) ensureNetworkPoliciesRestricted(ctx context.Context, names
 // nil ports (sandbox namespaces) the rule allows every port.
 func (p *Provisioner) ensureCiliumGatewayPolicy(ctx context.Context, namespace string, exposedPorts []networkingv1.NetworkPolicyPort) error {
 	setting := p.networkPolicySetting.Load()
+	if setting != nil && setting.Mode != "restricted-cilium" {
+		return nil
+	}
 	if p.cfg.CiliumGatewayIngress == "false" && (setting == nil || setting.Mode != "restricted-cilium") {
 		return nil
 	}
@@ -415,7 +418,7 @@ func (p *Provisioner) reconcileNetworkPolicies(ctx context.Context) (int, []Netw
 		configured = setting.Mode
 	}
 	mode := exposedPortsMode(p.cfg.AuthMode, configured)
-	if setting == nil || setting.Mode != "restricted-cilium" {
+	if mode == "open" || setting == nil || setting.Mode != "restricted-cilium" {
 		// Clean up any leftover CiliumNetworkPolicy objects from a previous
 		// restricted run.
 		p.deleteCiliumGatewayPolicies(ctx)
