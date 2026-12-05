@@ -77,11 +77,13 @@ any CNI.
 ## Restrict who can reach AgentHive {#restrict-who-can-reach-agenthive}
 
 With an authenticating proxy, you can make sure nothing bypasses it:
-`auth.networkPolicy.enabled: true` adds a NetworkPolicy on AgentHive's own
+`auth.networkPolicy.enabled: true` works only with `auth.mode: proxy` and adds a NetworkPolicy on AgentHive's own
 pod that admits only the peers in `auth.networkPolicy.from` (standard
 NetworkPolicy peers; a `namespaceSelector` and a `podSelector` in the same
 entry mean "these pods in those namespaces"). An empty `from` would block
-everything, so the chart refuses it.
+everything, so the chart refuses it. The chart also rejects this setting
+with `auth.mode: local` or `none`; remove it or set it to `false` before
+upgrading an installation in either mode.
 
 ```yaml
 auth:

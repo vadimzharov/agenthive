@@ -44,6 +44,13 @@ The AgentHive chart also creates its Deployment, Service, service account, RBAC 
 
 ## Instance namespaces
 
+Persistent Claude Code and Codex agents start in `/workspace` (or the
+configured repository subdirectory). Persistent opencode agents use the
+same working directory. After an opencode agent with a cloned repository
+updates and restarts, sessions created before the update remain in the `/`
+project; the web UI defaults to the repository project. Agents without a
+repository continue to list their earlier sessions by default.
+
 Each instance uses namespace and Helm release `hive-<12-character-id>`. The display name is not used for Kubernetes object names. Capabilities may create namespaces such as `hive-<id>-sandbox`, `hive-<id>-registry`, `hive-<id>-build`, or `hive-<id>-<capability-short-name>`; which namespaces exist depends on the instance's enabled capabilities and capability definitions.
 
 ### Workload objects and credentials

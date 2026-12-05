@@ -104,7 +104,9 @@ it up is covered in [Sign-in setup](../admin/sign-in.md).
     it once it expires.
 
     **NetworkPolicy (optional):** Setting `auth.networkPolicy.enabled: true`
-    creates a NetworkPolicy on AgentHive's pod, allowing ingress only from
+    is supported only with `auth.mode: proxy`; the chart rejects it in
+    `local` or `none` mode. It creates a NetworkPolicy on AgentHive's pod,
+    allowing ingress only from
     the peers listed in `auth.networkPolicy.from` (each entry is a standard
     NetworkPolicy peer; a `namespaceSelector` and `podSelector` in the
     same entry mean "these pods in those namespaces"). Rendering fails if

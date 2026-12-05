@@ -26,6 +26,21 @@ same session.
 
 It works like a terminal on your own computer:
 
+The TTY has a tab strip for up to four terminal sessions. **agent** is the
+default session and returns after the next connection if it was removed;
+use **+** to add up to three more. At four sessions, **+** is disabled.
+Closing a tab asks for confirmation and ends the agent process running in
+that tab. Tabs share the agent's workspace and memory. If memory is
+exhausted and the container is killed, every tab ends. For opencode, extra
+tabs attach to the agent's opencode server, so its sessions are shared with
+the web UI.
+
+Persistent opencode agents start in `/workspace`, or in the cloned
+repository's subdirectory when one repository is configured. After an
+update and restart, existing sessions created from `/` remain in opencode's
+`/` project; switch to that project to find them. Agents without a cloned
+repository continue to list their earlier sessions by default.
+
 - **Copy and paste text.** Select text with the mouse to copy it, and
   paste with Ctrl+V. **Copy pane history** copies everything the terminal
   has shown. See [Scrolling and copying in the TTY](#scrolling-and-copying-in-the-tty).

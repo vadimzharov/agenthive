@@ -95,6 +95,17 @@ For direct browser access, use the signed-in AgentHive UI so the initial
 request can authenticate and mint the iframe token. Do not paste a raw
 tokenized URL into a shared browser or use `curl -v` on it.
 
+Persistent agents can have up to four terminal sessions. `GET
+/api/instances/{id}/sessions` lists them; `POST` creates a detached session
+and returns `201`, selecting the lowest free `tab-N` name when no name is
+provided. The fifth session returns `409`. `DELETE
+/api/instances/{id}/sessions/{name}` closes a named session; the default
+`agent` session cannot be closed (`409`), and an unknown name returns
+`404`. Terminal links accept `?arg=<session>`; invalid names return `400`.
+These routes require owner access. Tabs share the same workspace and
+container memory; an out-of-memory kill of the container ends all tabs.
+See [Work with an agent](../../use/agent-page.md#tty) for the UI behavior.
+
 ## Copy terminal history
 
 `GET /api/instances/{id}/terminal-history` returns the running agent's tmux
