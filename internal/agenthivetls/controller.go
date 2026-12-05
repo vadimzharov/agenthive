@@ -301,7 +301,11 @@ func (c Controller) Status(ctx context.Context) map[string]interface{} {
 	if c.CertManagerEnabled {
 		mode = "cert-manager"
 	}
-	return map[string]interface{}{"mode": mode, "ready": d["reason"] == "", "reason": d["reason"], "phase": phase, "activeSource": source, "activeSecret": activeSecret, "activeCAFingerprint": BundleHash([]byte(d["newCA"])), "oldCAFingerprint": BundleHash([]byte(d["oldCA"])), "newCAFingerprint": BundleHash([]byte(d["newCA"])), "startedAt": timeString(started), "publishedAt": timeString(published), "retireAt": retireAt}
+	activeCA := d["newCA"]
+	if phase == string(SwitchOverlap) {
+		activeCA = d["oldCA"]
+	}
+	return map[string]interface{}{"mode": mode, "ready": d["reason"] == "", "reason": d["reason"], "phase": phase, "activeSource": source, "activeSecret": activeSecret, "activeCAFingerprint": BundleHash([]byte(activeCA)), "oldCAFingerprint": BundleHash([]byte(d["oldCA"])), "newCAFingerprint": BundleHash([]byte(d["newCA"])), "startedAt": timeString(started), "publishedAt": timeString(published), "retireAt": retireAt}
 }
 
 func timeString(t time.Time) string {

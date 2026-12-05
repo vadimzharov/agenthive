@@ -2,6 +2,7 @@ package agenthivetls
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -296,5 +297,21 @@ func TestLegacyInstallPublishesOnlyBuiltinCA(t *testing.T) {
 	}
 	if ca.Data["ca.crt"] != string(builtin.Data["ca.crt"]) {
 		t.Fatal("legacy install did not preserve the exact built-in CA")
+	}
+}
+
+func TestStatusFingerprintsActiveCAWithoutReturningBundle(t *testing.T) {
+	ctx := context.Background()
+	client := kubeFake.NewSimpleClientset(&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: switchStateName, Namespace: "control"}, Data: map[string]string{"phase": "overlap", "activeSource": "builtin", "oldCA": "old PEM MATERIAL", "newCA": "new PEM MATERIAL", "startedAt": "2026-01-01T00:00:00Z", "publishedAt": "2026-01-01T00:01:00Z"}})
+	status := Controller{Client: client, Namespace: "control", CertManagerEnabled: true}.Status(ctx)
+	if status["activeCAFingerprint"] != BundleHash([]byte("old PEM MATERIAL")) {
+		t.Fatalf("active fingerprint did not describe serving CA: %#v", status)
+	}
+	if status["newCAFingerprint"] != BundleHash([]byte("new PEM MATERIAL")) {
+		t.Fatalf("pending fingerprint missing: %#v", status)
+	}
+	encoded := fmt.Sprint(status)
+	if strings.Contains(encoded, "PEM MATERIAL") || strings.Contains(encoded, "PRIVATE KEY") {
+		t.Fatalf("status exposed certificate material: %s", encoded)
 	}
 }
