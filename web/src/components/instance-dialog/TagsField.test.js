@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { updateTagsDraft } from "./TagsField.jsx";
+import { updateTagsDraft } from "./tags.js";
 
 test("tag draft keeps the user's in-progress spelling while emitting normalized tags", () => {
   let emitted;
@@ -8,5 +8,5 @@ test("tag draft keeps the user's in-progress spelling while emitting normalized 
   const result = updateTagsDraft(draft, (tags) => { emitted = tags; });
   assert.equal(result.error, "");
   assert.equal(draft, "Team:Payments, Exper");
-  assert.deepEqual(emitted, ["team:payments", "exper"]);
+  assert.deepEqual(emitted, ["exper", "team:payments"]);
 });

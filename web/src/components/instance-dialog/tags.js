@@ -18,3 +18,9 @@ export function normalizeUserTags(text) {
   }
   return { tags, error: "" };
 }
+
+export function updateTagsDraft(text, onChange) {
+  const parsed = normalizeUserTags(text);
+  if (!parsed.error) onChange(parsed.tags);
+  return parsed;
+}

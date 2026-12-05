@@ -1,15 +1,9 @@
-import React, { useMemo, useState } from "react";
+import React, { useState } from "react";
+import { tagCounts } from "../lib/tagFilter.js";
 
 export function TagFilterBar({ instances, selected, onChange, query, onQueryChange }) {
   const [search, setSearch] = useState("");
-  const counts = useMemo(() => {
-    const result = new Map();
-    for (const instance of instances) {
-      const tags = new Set([...(instance.spec.tags || []), ...(instance.systemTags || [])]);
-      for (const tag of tags) result.set(tag, (result.get(tag) || 0) + 1);
-    }
-    return [...result].sort(([a], [b]) => a.localeCompare(b));
-  }, [instances]);
+  const counts = tagCounts(instances);
   const visible = counts.filter(([tag]) => tag.toLowerCase().includes(search.toLowerCase()));
   const toggle = (tag) => onChange(
     selected.includes(tag)

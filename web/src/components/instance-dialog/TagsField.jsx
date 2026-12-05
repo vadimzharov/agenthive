@@ -1,11 +1,5 @@
 import React, { useState } from "react";
-import { normalizeUserTags } from "./tags.js";
-
-export function updateTagsDraft(text, onChange) {
-  const parsed = normalizeUserTags(text);
-  if (!parsed.error) onChange(parsed.tags);
-  return parsed;
-}
+import { normalizeUserTags, updateTagsDraft } from "./tags.js";
 
 export function TagsField({ value = [], onChange }) {
   const [text, setText] = useState(() => value.join("\n"));
