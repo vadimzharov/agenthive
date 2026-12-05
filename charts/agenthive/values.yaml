@@ -74,6 +74,7 @@ uploads:
 
 # Per-instance namespace ingress isolation (issue #229).
 networkPolicy:
+  mode: ""
   exposedPorts: open
   ingressFrom: []
   ciliumGatewayIngress: auto

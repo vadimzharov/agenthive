@@ -331,6 +331,8 @@ var goldenRoutes = []struct {
 	{"PUT /api/settings/domain", admin, false},
 	{"GET /api/settings/routing", admin, false},
 	{"PUT /api/settings/routing", admin, false},
+	{"GET /api/settings/network-policy", admin, false},
+	{"PUT /api/settings/network-policy", admin, false},
 	{"GET /api/settings/capability-namespace-defaults", admin, false},
 	{"PUT /api/settings/capability-namespace-defaults", admin, false},
 	{"GET /api/settings/llm-endpoints", user, false},

@@ -98,12 +98,17 @@ func (p *Provisioner) ensureCapabilityAccessPolicies(ctx context.Context, instan
 // ingress from the fleet-wide ingressFrom peers (e.g. the ingress
 // controller) into the capability namespace.
 func (p *Provisioner) ensureCapabilityFleetPeersPolicy(ctx context.Context, capNS string, cap *v1alpha1.AgentCapability) error {
-	if len(p.cfg.IngressFrom) == 0 {
+	setting := p.networkPolicySetting.Load()
+	var peers []NetworkPolicyPeer
+	if setting != nil {
+		peers = setting.IngressFrom
+	}
+	if len(peers) == 0 {
 		return nil
 	}
 
-	ingressRules := make([]networkingv1.NetworkPolicyIngressRule, 0, len(p.cfg.IngressFrom))
-	for _, peer := range p.cfg.IngressFrom {
+	ingressRules := make([]networkingv1.NetworkPolicyIngressRule, 0, len(peers))
+	for _, peer := range peers {
 		ingressRules = append(ingressRules, networkingv1.NetworkPolicyIngressRule{
 			From: []networkingv1.NetworkPolicyPeer{peer.toPeer()},
 		})

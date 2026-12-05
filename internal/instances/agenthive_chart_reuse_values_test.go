@@ -112,7 +112,7 @@ func TestAgentHiveChartReuseValuesFromPreV052(t *testing.T) {
 				"AGENTHIVE_NETWORK_POLICY_EXPOSED_PORTS":          "open",
 				"AGENTHIVE_NETWORK_POLICY_CILIUM_GATEWAY_INGRESS": "false",
 			},
-			wantCilium: false,
+			wantCilium: true,
 		},
 	}
 	for _, tc := range cases {

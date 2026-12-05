@@ -8,6 +8,10 @@ are required or only used when their feature is enabled. See
 [chart source](https://github.com/vadimzharov/agenthive/blob/main/charts/agenthive/values.yaml)
 for comments and examples.
 
+`auth.networkPolicy.enabled` is valid only with `auth.mode: proxy`. The chart
+rejects it with `local` or `none` because it prevents requests from bypassing
+the authenticating proxy.
+
 <!-- generated-values:start -->
 
 ### `auth`

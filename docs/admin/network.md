@@ -77,11 +77,13 @@ any CNI.
 ## Restrict who can reach AgentHive {#restrict-who-can-reach-agenthive}
 
 With an authenticating proxy, you can make sure nothing bypasses it:
-`auth.networkPolicy.enabled: true` adds a NetworkPolicy on AgentHive's own
+`auth.networkPolicy.enabled: true` works only with `auth.mode: proxy` and adds a NetworkPolicy on AgentHive's own
 pod that admits only the peers in `auth.networkPolicy.from` (standard
 NetworkPolicy peers; a `namespaceSelector` and a `podSelector` in the same
 entry mean "these pods in those namespaces"). An empty `from` would block
-everything, so the chart refuses it.
+everything, so the chart refuses it. The chart also rejects this setting
+with `auth.mode: local` or `none`; remove it or set it to `false` before
+upgrading an installation in either mode.
 
 ```yaml
 auth:
@@ -97,8 +99,10 @@ Things to know:
 
 - **HTTPS uses the same allowed peers.** When internal TLS is enabled, this
   policy allows the same peers to reach port `8443` as port `8080`.
-- **Agents can't reach AgentHive's API** any more, and neither can any
-  other client in the cluster that isn't an allowed peer.
+- **Agents can't reach AgentHive's API** unless they have the
+  **AgentHive access** capability. Its marked namespaces get HTTPS access
+  on port `8443`; other agent pods and clients remain blocked unless they
+  match a configured peer.
 - **Health checks** come from the node. Cilium and Calico allow node-to-pod
   traffic by default, so they keep passing; check your CNI if it filters
   host traffic.

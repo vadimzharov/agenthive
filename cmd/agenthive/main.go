@@ -173,6 +173,7 @@ func run() error {
 	// Network policy config (issue #229).
 	cfg.AuthMode = string(authMode)
 	cfg.ExposedPorts = envOr("AGENTHIVE_NETWORK_POLICY_EXPOSED_PORTS", "open")
+	cfg.NetworkPolicyMode = os.Getenv("AGENTHIVE_NETWORK_POLICY_MODE")
 	cfg.CiliumGatewayIngress = envOr("AGENTHIVE_NETWORK_POLICY_CILIUM_GATEWAY_INGRESS", "auto")
 	cfg.AgentHiveNamespace = storeNamespace
 	if raw := os.Getenv("AGENTHIVE_NETWORK_POLICY_INGRESS_FROM"); raw != "" {
@@ -403,6 +404,9 @@ func run() error {
 	// Check for Cilium CRD and reconcile network policies (issue #229).
 	go func() {
 		provisioner.CheckCiliumCRD(ctx)
+		if _, _, err := provisioner.NetworkPolicySettings(ctx); err != nil {
+			log.Printf("network policy settings startup: %v", err)
+		}
 		provisioner.ReconcileNetworkPolicies(ctx)
 		provisioner.MigrateLegacySandboxBindings(ctx)
 	}()

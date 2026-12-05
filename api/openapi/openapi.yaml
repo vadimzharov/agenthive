@@ -569,7 +569,13 @@ paths:
 
         Only `name` is strictly required. `taskInstructions` is additionally
         required when `mode` is `task`. All other fields have server-side
-        defaults.
+        defaults. The server manages parent lineage; `parentId` is not an
+        accepted request field. An instance-scoped API key creates a child
+        linked to the key's parent. Such keys cannot set volume retention to
+        `retain` (400), cannot create a child after the parent is deleting
+        (409), and receive 409 when the parent's concurrent-child limit is
+        full. An instance key cannot enable `agenthive-access` on a child
+        (400), so lineage is limited to one child level.
       tags:
         - Instances
       security:
@@ -744,7 +750,11 @@ paths:
         Permanently deletes the instance namespace and its persistent volumes.
         For a k8s-sandbox instance, the sandbox namespace is removed with the
         instance when the k8s-sandbox fleet setting `deletePolicy` is `delete`
-        (the default) and kept when it is `retain`. Requires `confirm=true`; deletion protection causes a conflict. With
+        (the default) and kept when it is `retain`. Requires `confirm=true`; deletion protection causes a conflict.
+        Deleting a parent also deletes its children. If a child
+        has deletion protection enabled, deletion returns 409 and names the
+        protected children; no child is removed. Child creation is refused
+        once parent deletion begins. With
         `wait=true`, waits for completion and returns 204; otherwise returns
         202 with the deleting instance unless it disappeared before the response,
         in which case the handler returns 204.
@@ -812,7 +822,10 @@ paths:
         a host claimed by an existing resource and `DuplicateHost` for
         duplicates among proposed surfaces. Entries identify the resource by
         `kind`, `namespace`, and `name`, plus `instance` when known. This
-        endpoint uses the same CreateRequest as the create operation.
+        endpoint uses the same CreateRequest as the create operation. For an
+        instance-scoped key, a full child limit or deleting parent returns
+        409; requesting retained volumes or enabling `agenthive-access` on
+        the child returns 400.
       tags: [Instances]
       security:
         - cookieAuth: []
@@ -853,7 +866,7 @@ paths:
       x-agenthive-access-level: owner
       x-agenthive-read-only-api-key-allowed: true
       summary: Get instance access key metadata
-      description: Returns lifecycle metadata only. The key value, digest and Secret data are never returned.
+      description: Returns lifecycle metadata only (`id`, `createdAt`, `lastUsed`). The instance key value, digest and Secret data are never returned. Available to the owner of the parent instance, not to an instance-scoped key.
       tags:
         - Instances
       security:
@@ -890,7 +903,7 @@ paths:
       x-agenthive-access-level: owner
       x-agenthive-read-only-api-key-allowed: false
       summary: Rotate an instance access key
-      description: Replaces the instance's AgentHive access key when the capability is enabled. The key value is never returned.
+      description: Replaces the instance's AgentHive access key when the capability is enabled. Returns 409 if the capability is disabled. The key value is never returned; the workload is restarted to load the replacement.
       tags:
         - Instances
       security:
@@ -4646,6 +4659,59 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /api/settings/network-policy:
+    get:
+      operationId: getNetworkPolicySettings
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Get live network policy settings
+      tags: [Settings]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "200":
+          description: Current selected and effective network policy modes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NetworkPolicySettings"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/InternalError" }
+    put:
+      operationId: setNetworkPolicySettings
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Set live network policy settings
+      description: >
+        Replaces the saved ingress policy and synchronously reconciles managed
+        instance namespaces. Namespace failures are returned in `applied.failed`.
+        `restricted-cilium` requires the CiliumNetworkPolicy CRD. Peer objects
+        are validated by the Kubernetes API server. Admin-only.
+      tags: [Settings]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetNetworkPolicySettings"
+      responses:
+        "200":
+          description: Saved settings and reconciliation result.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NetworkPolicySettings"
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
   /api/settings/routing:
     get:
       operationId: getRoutingSettings
@@ -6694,7 +6760,9 @@ components:
       description: >
         Full instance object returned by GET and create/update responses.
         Contains the stored spec, live phase, URLs, restart state, task
-        output, and controller progress.
+        output, and controller progress. `spec.parentId`, when present,
+        identifies the parent. `childCount` is the number of direct children
+        visible to the caller.
       properties:
         spec:
           $ref: "#/components/schemas/StoredSpec"
@@ -6889,7 +6957,7 @@ components:
             Subject that owns this instance (e.g. `local:alice`).
         parentId:
           type: string
-          description: Immutable ID of the parent orchestrator, when this is a child.
+          description: Immutable ID of the parent orchestrator, when this is a child. Set by AgentHive; create and update requests cannot supply it.
         provisioning:
           type: boolean
           description: >
@@ -8592,6 +8660,58 @@ components:
       required:
         - key
         - value
+
+    NetworkPolicyPeer:
+      type: object
+      description: Kubernetes NetworkPolicyPeer with one supported selector or IP block.
+      properties:
+        namespaceSelector: { $ref: "#/components/schemas/LabelSelector" }
+        podSelector: { $ref: "#/components/schemas/LabelSelector" }
+        ipBlock: { $ref: "#/components/schemas/IPBlock" }
+      additionalProperties: false
+    LabelSelector:
+      type: object
+      properties:
+        matchLabels: { type: object, additionalProperties: { type: string } }
+        matchExpressions:
+          type: array
+          items: { type: object, additionalProperties: true }
+    IPBlock:
+      type: object
+      properties:
+        cidr: { type: string }
+        except: { type: array, items: { type: string } }
+      required: [cidr]
+    SetNetworkPolicySettings:
+      type: object
+      properties:
+        mode: { type: string, enum: [open, restricted, restricted-cilium] }
+        ingressFrom:
+          type: array
+          items: { $ref: "#/components/schemas/NetworkPolicyPeer" }
+      required: [mode, ingressFrom]
+      additionalProperties: false
+    NetworkPolicySettings:
+      allOf:
+        - $ref: "#/components/schemas/SetNetworkPolicySettings"
+        - type: object
+          properties:
+            effectiveMode: { type: string, enum: [open, restricted, restricted-cilium] }
+            ciliumAvailable: { type: boolean }
+            authModeIgnoresRestriction: { type: boolean }
+            applied:
+              type: object
+              properties:
+                namespaces: { type: integer }
+                failed:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      namespace: { type: string }
+                      error: { type: string }
+                    required: [namespace, error]
+              required: [namespaces, failed]
 
     RoutingSettings:
       type: object

@@ -11,6 +11,7 @@ import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from ".
 import { api } from "../lib/api";
 import { DOCS } from "../lib/docsLinks";
 import { ownerLabel } from "../lib/owner";
+import { NetworkPolicyTile } from "./NetworkPolicyTile";
 
 // Each settings concern gets its own <SettingsTile> below, stacked in this
 // page -- AgentImagesTile is the first; a future one (e.g. quotas,
@@ -29,6 +30,7 @@ export function SettingsPage() {
         <AgentResourcesTile />
         <DomainTile />
         <RoutingTile />
+        <NetworkPolicyTile />
         <StorageClassTile />
         <StorageDefaultsTile />
         <LLMEndpointsTile />

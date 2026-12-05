@@ -370,6 +370,8 @@ func (s *Server) routes() {
 
 	s.route("GET /api/settings/routing", admin, s.handleGetRoutingSettings)
 	s.route("PUT /api/settings/routing", admin, s.handleSetRoutingSettings)
+	s.route("GET /api/settings/network-policy", admin, s.handleGetNetworkPolicySettings)
+	s.route("PUT /api/settings/network-policy", admin, s.handleSetNetworkPolicySettings)
 
 	s.route("GET /api/settings/capability-namespace-defaults", admin, s.handleGetCapabilityNamespaceDefaults)
 	s.route("PUT /api/settings/capability-namespace-defaults", admin, s.handleSetCapabilityNamespaceDefaults)

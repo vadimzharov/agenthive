@@ -103,6 +103,9 @@ can queue tasks too, alongside your interactive session.
   its Status tab.
 - **Saved configs**: start new agents from a saved setup, including Claude
   Code and Codex logins and session history.
+- **AgentHive access**: let an agent create task or persistent child agents,
+  follow their work, and clean them up. Children are linked to the parent,
+  limited per parent, and deleted with it.
 - **Simple to run**: one Helm chart, no database. Everything is also
   available through a REST API.
 

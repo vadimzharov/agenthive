@@ -43,6 +43,11 @@ are published separately. See
 
 ### 2. Upgrade
 
+**Before upgrading to v0.7.1:** if your values set
+`auth.networkPolicy.enabled: true` with `auth.mode: local` or `none`, remove
+the setting or set it to `false`. The chart now accepts this setting only
+with `auth.mode: proxy` and otherwise stops the upgrade with an error.
+
 Upgrade in place, with the same release name and namespace, and pass your
 values file explicitly:
 
