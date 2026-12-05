@@ -65,6 +65,21 @@ func TestNetworkPolicySettingsHandlerRequiredFieldsAndApplied(t *testing.T) {
 	}
 }
 
+type fixedAuthenticator struct{ identity Identity }
+
+func (a fixedAuthenticator) Auth(*http.Request) (Identity, error) { return a.identity, nil }
+
+func TestNetworkPolicySettingsAdminOnly(t *testing.T) {
+	s := &Server{authMode: AuthModeLocal, authenticator: fixedAuthenticator{identity: Identity{Subject: "local:user", Role: "user"}}}
+	h := s.makeMiddleware("PUT /api/settings/network-policy", admin, false, false, false, func(http.ResponseWriter, *http.Request) { t.Fatal("non-admin reached handler") })
+	r := httptest.NewRequest(http.MethodPut, "/api/settings/network-policy", nil)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+}
+
 func TestCredentialHandlersNeverReturnSecretValues(t *testing.T) {
 	ts := newTestServer(t)
 	ts.creds = credentials.NewManager(ts.k8s, testNS)
