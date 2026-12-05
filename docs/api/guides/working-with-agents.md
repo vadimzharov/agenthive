@@ -65,6 +65,31 @@ The saved-endpoint default in the web dialog is a UI convenience. The API's
 send `"llmSetDefault": true`. It is create-only. The optional
 `readOnlyRootFilesystem` field defaults to `false`.
 
+The server owns child lineage. A caller cannot set `parentId` in a create
+or edit request; doing so returns `400`. A child created with an instance
+key is linked automatically. Instance responses include `parentId` when
+there is a parent and `childCount` for direct children visible to the
+caller. `GET /api/instances?parent=<id>` filters to the visible direct
+children of that parent. An instance key can use this to list its children;
+the key cannot query other owners' agents.
+
+### Instance keys and child creation
+
+An instance key is scoped to its parent and direct children. The key can
+read its own instance, but cannot update or delete it. It can create children
+under `POST /api/instances`; AgentHive sets their `parentId` and inherits
+the parent's owner. A full concurrent-child limit returns `409`. The key
+cannot create children while its parent is deleting, request
+`volumeRetentionPolicy: "retain"` (`400`), or enable `agenthive-access` on
+a child (`400`). The key cannot create grandchildren.
+
+Owners can inspect key metadata with `GET
+/api/instances/{id}/agenthive-access/key` (`id`, `createdAt`, and `lastUsed`;
+no key value), and rotate it with `POST
+/api/instances/{id}/agenthive-access/rotate` (`204`). Rotation restarts the
+parent. Rotation returns `409` when the capability is not enabled. These
+owner routes are not available to the instance key itself.
+
 ```sh
 curl -sS -X POST "$AH/api/instances" \
   -H "Authorization: Bearer $AH_TOKEN" \

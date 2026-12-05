@@ -15,6 +15,18 @@ mode icon beside the name tells agents apart: a bot for persistent agents,
 a checklist for one-shot tasks. Each row also shows the agent type, the
 live [phase](#phase-badge), the public URLs and actions.
 
+### Parent and child agents
+
+Agents created by another agent appear grouped beneath their parent, with
+a child marker. The same relationship is shown in the **Hive** view. A
+child can also appear without its parent in the current filtered list; the
+table then shows it as a root row.
+
+Deleting a parent opens a confirmation that lists its children. Any child
+with deletion protection is named in the dialog and disables the Delete
+button. Turn off protection for those children first, or delete them
+separately.
+
 ### URL columns
 
 The URL columns are **Terminal**, **WEB UI** and **IDE**. Each cell has two
@@ -245,3 +257,5 @@ Task agents show a **TASK** pill below the agent label, and finished tasks
 are dimmed; see [Tasks](tasks.md#task-agents). A running task on a
 persistent agent shows as a chip on the hub; see
 [Tasks on persistent agents](tasks.md#tasks-on-persistent-agents).
+When agents have parent-child relationships, the Hive map draws a dashed
+line from each parent to its child and labels the child relationship.

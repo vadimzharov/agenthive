@@ -180,6 +180,15 @@ your credentials and environment variables are never shown.
 For help with a status message or a common failure, see
 [Troubleshooting](../reference/troubleshooting.md).
 
+## AgentHive access
+
+An agent with **AgentHive access** shows an **AgentHive access** panel on
+its page. The panel shows when its key was issued and last used, the number
+of active children against its limit, and links to its children. **Rotate
+key** replaces the key and restarts the parent workload. For a task-mode
+parent, that restart can run its task again from the beginning. The key
+value is never shown in the UI. A child agent does not get this panel.
+
 ## Pod Security badge and warnings
 
 Kubernetes Pod Security levels limit what the containers in a namespace

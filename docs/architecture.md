@@ -11,6 +11,7 @@ For a short overview, see the [README](../README.md#how-it-works). For the opera
 - [Overview](#overview)
 - [Design principles](#design-principles)
 - [Multi-user: identity, ownership, isolation](#multi-user-identity-ownership-isolation)
+- [AgentHive access and child agents](#agenthive-access-and-child-agents)
 - [Agent types and images](#agent-types-and-images)
 - [Task mode](#task-mode)
 - [Capabilities](#capabilities)
@@ -424,6 +425,39 @@ Gateway API, `ciliumGatewayIngress: auto` adds a `CiliumNetworkPolicy`
 per namespace to allow the host-network Gateway proxy. Standard
 `NetworkPolicy` objects require a CNI that enforces them (Calico, Cilium,
 kube-router).
+
+### AgentHive access and child agents
+
+The core `agenthive-access` capability gives an agent an instance-scoped
+API key. The key acts as its current owner but can manage only the agent's
+direct children. It can create task or persistent children, follow their
+tasks, and read their output. It can read the parent's own spec and list
+owner-visible resources so it can choose what to attach. Route classification
+and instance-key resolution enforce this scope; the OpenAPI document is
+filtered to the routes available to the key. A child cannot enable the
+capability, so child lineage is limited to one level.
+
+AgentHive writes the generated key once into a Kubernetes Secret in the
+agent namespace and stores only its digest in the control plane. The chart
+exposes the URL, key reference and instance ID through `AGENTHIVE_URL`,
+`AGENTHIVE_API_KEY` and `AGENTHIVE_INSTANCE_ID`. The key has no expiry and
+is revoked when the capability is disabled or the parent is deleted; an
+owner can rotate it, which restarts the workload. The in-cluster API call
+uses HTTPS and the CA path in `AGENTHIVE_CA_FILE`. Under the proxy-only
+control-plane NetworkPolicy, AgentHive access namespaces are admitted on
+the HTTPS port.
+
+Every child stores its parent ID in its Kubernetes AgentInstance custom
+resource spec. Children inherit
+the parent's owner, count toward its concurrent-child limit, and are removed
+when the parent is deleted. Deletion is refused if any child has deletion
+protection enabled. Finished task children are cleaned up after the fleet
+`finishedChildTTL` (24h by default); persistent children stay until deleted.
+The instance key may attach resources visible to the owner, including
+credentials and saved configs that can contain CLI logins, so the capability
+can extend credential reach through children. The generic built-in skill
+directs the agent to the live, scope-filtered OpenAPI document and built-in
+docs rather than a version-independent public API description.
 
 ## Agent types and images
 
