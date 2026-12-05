@@ -24,6 +24,7 @@ type Controller struct {
 	Namespace, Service, ClusterDomain string
 	Enabled                           bool
 	CertManagerEnabled                bool
+	ExternalCA                        []byte
 }
 
 func (c Controller) Start(ctx context.Context) {
@@ -77,8 +78,17 @@ func (c Controller) reconcileActive(ctx context.Context, builtin *corev1.Secret)
 	target, source := builtin, "builtin"
 	if c.CertManagerEnabled {
 		candidate, err := c.Client.CoreV1().Secrets(c.Namespace).Get(ctx, CertManagerSecretName, metav1.GetOptions{})
-		if err == nil && len(candidate.Data["tls.crt"]) > 0 && len(candidate.Data["tls.key"]) > 0 && len(candidate.Data["ca.crt"]) > 0 {
-			target, source = candidate, "cert-manager"
+		if err == nil {
+			ca := candidate.Data["ca.crt"]
+			if len(ca) == 0 {
+				ca = c.ExternalCA
+			}
+			if len(candidate.Data["tls.crt"]) > 0 && len(candidate.Data["tls.key"]) > 0 && len(ca) > 0 {
+				candidate.Data["ca.crt"] = ca
+				target, source = candidate, "cert-manager"
+			} else {
+				log.Printf("internal TLS: cert-manager certificate is unavailable or has no CA bundle; still using the built-in certificate")
+			}
 		} else if err != nil && !apierrors.IsNotFound(err) {
 			return err
 		}

@@ -96,6 +96,23 @@ spec:
               value: {{ .Values.clusterDomain | quote }}
             - name: AGENTHIVE_INTERNAL_TLS_CERT_MANAGER
               value: {{ ternary "true" "false" $certManagerEnabled | quote }}
+            {{- with $certManager.caFrom }}
+            {{- if .configMap }}
+            - name: AGENTHIVE_INTERNAL_TLS_CA_FROM
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ .configMap }}
+                  key: {{ .key }}
+                  optional: true
+            {{- else if .secret }}
+            - name: AGENTHIVE_INTERNAL_TLS_CA_FROM
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .secret }}
+                  key: {{ .key }}
+                  optional: true
+            {{- end }}
+            {{- end }}
             - name: AGENTHIVE_NAMESPACE
               valueFrom:
                 fieldRef:
