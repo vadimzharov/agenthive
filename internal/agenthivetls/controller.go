@@ -161,7 +161,10 @@ func (c Controller) reconcileActive(ctx context.Context, builtin *corev1.Secret)
 		next.ActiveSource, next.Phase, next.StartedAt = next.TargetSource, SwitchRetiring, now
 		activate = true
 	}
-	if activate || (next.ActiveSource == source && !sameLeaf(active.Data["tls.crt"], target.Data["tls.crt"])) {
+	// A changed leaf from the active source can be a same-source CA rotation.
+	// Keep serving the old leaf until its replacement CA has been published
+	// through the full overlap grace period.
+	if activate || (next.Phase != SwitchOverlap && next.ActiveSource == source && !sameLeaf(active.Data["tls.crt"], target.Data["tls.crt"])) {
 		if err := copyActive(c.Client, c.Namespace, target); err != nil {
 			return err
 		}

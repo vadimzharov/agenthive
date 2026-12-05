@@ -330,6 +330,54 @@ func TestReconcileActiveSameCACertManagerRenewalCopiesActiveLeaf(t *testing.T) {
 	}
 }
 
+func TestReconcileActiveSameSourceCARotationWaitsForPublishedGrace(t *testing.T) {
+	ctx := context.Background()
+	client := kubeFake.NewSimpleClientset()
+	builtin, _ := Generate("agenthive", "control", "cluster.local", time.Now())
+	builtin.Namespace = "control"
+	client.CoreV1().Secrets("control").Create(ctx, builtin, metav1.CreateOptions{})
+	oldCA, newCA := []byte("external-ca-v1\n"), []byte("external-ca-v2\n")
+	candidate := builtin.DeepCopy()
+	candidate.Name = CertManagerSecretName
+	candidate.Data["ca.crt"] = newCA
+	candidate.Data["tls.crt"] = []byte("leaf signed by external-ca-v2")
+	client.CoreV1().Secrets("control").Create(ctx, candidate, metav1.CreateOptions{})
+	cert := &unstructured.Unstructured{Object: map[string]interface{}{"apiVersion": "cert-manager.io/v1", "kind": "Certificate", "metadata": map[string]interface{}{"name": "agenthive-internal-tls", "namespace": "control"}, "status": map[string]interface{}{"conditions": []interface{}{map[string]interface{}{"type": "Ready", "status": "True"}}}}}
+	dyn := fake.NewSimpleDynamicClient(runtime.NewScheme(), cert)
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	active, _ := EnsureActiveSecret(client, "control", builtin)
+	active.Data["tls.crt"] = []byte("old leaf signed by external-ca-v1")
+	client.CoreV1().Secrets("control").Update(ctx, active, metav1.UpdateOptions{})
+	c := Controller{Client: client, Dynamic: dyn, Namespace: "control", Enabled: true, CertManagerEnabled: true, GracePeriod: time.Minute, RetireAfter: time.Hour, Now: func() time.Time { return now }}
+	state := SwitchState{Phase: SwitchStable, ActiveSource: "cert-manager", NewCA: NormalizeBundle(oldCA)}
+	if err := c.saveSwitchState(ctx, state); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.reconcileActive(ctx, builtin); err != nil {
+		t.Fatal(err)
+	}
+	active, _ = client.CoreV1().Secrets("control").Get(ctx, ActiveSecretName, metav1.GetOptions{})
+	if string(active.Data["tls.crt"]) != "old leaf signed by external-ca-v1" {
+		t.Fatal("same-source CA rotation changed the active leaf before overlap")
+	}
+	stateCM, _ := client.CoreV1().ConfigMaps("control").Get(ctx, switchStateName, metav1.GetOptions{})
+	if stateCM.Data["phase"] != string(SwitchOverlap) || stateCM.Data["publishedAt"] == "" {
+		t.Fatalf("rotated CA was not published in overlap: %#v", stateCM.Data)
+	}
+	trust, err := client.CoreV1().ConfigMaps("control").Get(ctx, CAConfigMapName, metav1.GetOptions{})
+	if err != nil || !strings.Contains(trust.Data["ca.crt"], string(oldCA)) || !strings.Contains(trust.Data["ca.crt"], string(newCA)) {
+		t.Fatalf("overlap bundle did not contain both CAs before serving change: %v", err)
+	}
+	now = now.Add(time.Minute)
+	if err := c.reconcileActive(ctx, builtin); err != nil {
+		t.Fatal(err)
+	}
+	active, _ = client.CoreV1().Secrets("control").Get(ctx, ActiveSecretName, metav1.GetOptions{})
+	if string(active.Data["tls.crt"]) != string(candidate.Data["tls.crt"]) {
+		t.Fatal("rotated leaf was not activated after published grace period")
+	}
+}
+
 func TestLegacyInstallPublishesOnlyBuiltinCA(t *testing.T) {
 	ctx := context.Background()
 	client := kubeFake.NewSimpleClientset(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "agent", Labels: map[string]string{ManagedByLabel: ManagedByValue}}})
