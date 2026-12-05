@@ -48,3 +48,14 @@ func TestRegistryCredentialIDsStayInCapabilityMap(t *testing.T) {
 		t.Fatalf("resolved ids = %v, %v, %v", ids, found, err)
 	}
 }
+
+func TestRegistryCredentialIDsCanBeClearedFromBuildkit(t *testing.T) {
+	caps := map[string]json.RawMessage{"buildkit": json.RawMessage(`{"registryCredentialIds":["credential-id"]}`)}
+	if err := setRegistryCredentialIDs(caps, []string{}); err != nil {
+		t.Fatal(err)
+	}
+	ids, found, err := registryCredentialIDsFromCapabilities(caps)
+	if err != nil || !found || len(ids) != 0 {
+		t.Fatalf("cleared ids = %v, %v, %v", ids, found, err)
+	}
+}

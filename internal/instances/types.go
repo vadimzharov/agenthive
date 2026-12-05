@@ -406,7 +406,9 @@ type StoredSpec struct {
 	// an existing instance (plain Secret references, not anything
 	// immutable).
 	DockerConfigCredentialNames []string `json:"dockerConfigCredentialNames,omitempty"`
-	DockerConfigCredentialIDs   []string `json:"-"`
+	// DockerConfigCredentialIDs is the handler-resolved internal bridge from
+	// dockerConfigCredentialNames to capabilities.buildkit.registryCredentialIds.
+	DockerConfigCredentialIDs []string `json:"-"`
 
 	// CustomSkills lists the names of custom skills attached to this instance.
 	// Unlike the capability booleans, this is a list of user-defined skill names
@@ -732,7 +734,9 @@ type CreateRequest struct {
 	// (buildctl pushes only work against an unauthenticated registry,
 	// e.g. this instance's own RegistryEnabled one, until this is set).
 	DockerConfigCredentialNames []string `json:"dockerConfigCredentialNames,omitempty"`
-	DockerConfigCredentialIDs   []string `json:"-"`
+	// DockerConfigCredentialIDs is the handler-resolved internal bridge from
+	// dockerConfigCredentialNames to capabilities.buildkit.registryCredentialIds.
+	DockerConfigCredentialIDs []string `json:"-"`
 
 	// CustomSkills lists the names of custom skills to attach.
 	// These must exist in the custom skill library (400 if any name doesn't exist).

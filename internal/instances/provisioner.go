@@ -1587,7 +1587,7 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 			return nil, err
 		}
 		spec.DockerConfigCredentialIDs = resolved
-		if len(resolved) > 0 {
+		if len(resolved) > 0 || spec.Capabilities["buildkit"] != nil {
 			if spec.Capabilities == nil {
 				spec.Capabilities = map[string]json.RawMessage{}
 			}
