@@ -381,6 +381,7 @@ func TestNetworkPolicyRestrictedCiliumAuto(t *testing.T) {
 		cfg:           cfg,
 	}
 	p.ciliumCRDExists.Store(true)
+	p.networkPolicySetting.Store(&NetworkPolicySetting{Mode: "restricted-cilium"})
 
 	ctx := context.Background()
 	ports := []networkingv1.NetworkPolicyPort{
@@ -914,11 +915,13 @@ func TestSandboxCiliumPolicyNotPortScoped(t *testing.T) {
 	}
 }
 
-func TestCiliumFalseSkipsDiscovery(t *testing.T) {
+func TestRestrictedFalseDoesNotEnableCiliumPolicy(t *testing.T) {
 	p, _ := newTestProvisionerNP(t, "local", "restricted", "false", true)
-	p.CheckCiliumCRD(context.Background()) // no restConfig: must not reach discovery
-	if p.ciliumCRDExists.Load() {
-		t.Fatal("ciliumGatewayIngress=false must leave the add-on off")
+	if err := p.ensureCiliumGatewayPolicy(context.Background(), "hive-a", nil); err != nil {
+		t.Fatal(err)
+	}
+	if cnpFor(t, p, "hive-a") != nil {
+		t.Fatal("restricted mode with ciliumGatewayIngress=false created a Cilium policy")
 	}
 }
 
