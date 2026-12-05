@@ -68,6 +68,12 @@ A namespace is a Kubernetes boundary for grouping resources and applying access 
 ### NetworkPolicy {#networkpolicy}
 A NetworkPolicy is a Kubernetes rule that controls which network connections can reach selected pods. AgentHive uses network policies to limit traffic between agents and other services. See [Network isolation](../admin/network.md).
 
+### Instance key {#instance-key}
+An API key issued to an agent with the **AgentHive access** capability. It can manage only that agent's direct children and does not expire while the capability remains enabled. See [instance-scoped API keys](security.md#instance-api-keys).
+
+### Parent and child agents {#parent-and-child-agents}
+A parent agent creates child agents through **AgentHive access**. Children inherit its owner, are linked to it in the Agents table and Hive view, and are removed with it. See [Agents that create agents](../concepts/security-model.md#agents-that-create-agents).
+
 ### Owner {#owner}
 The owner is the user account that owns an agent or library item. Ownership determines who can manage the item, subject to sharing and administrator access. See [Users and access](../admin/users-and-access.md#owners-and-visibility).
 

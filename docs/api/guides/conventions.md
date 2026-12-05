@@ -36,6 +36,25 @@ available merely because a key is read-only. See [API keys in the reference](../
 Never put credentials in URLs, source control, or shared shell history. API
 responses do not return saved SSH, environment, or registry credential values.
 
+### Instance-scoped API keys
+
+An **instance key** is issued to an agent with the **AgentHive access**
+capability. The chart supplies it inside that agent as
+`AGENTHIVE_API_KEY`; it is for calls from the agent to its own AgentHive
+control plane. It uses `Authorization: Bearer <key>` over HTTPS, with
+`AGENTHIVE_URL` and `AGENTHIVE_CA_FILE` for the URL and CA certificate.
+Unlike personal keys, it has the `instance` scope, does not expire, and is
+revoked when the capability is disabled or the agent is removed. Owners can
+rotate it from the agent page. The key's value is never returned by the
+metadata or rotation routes.
+
+The key can read its own agent and manage only children linked to it. It
+cannot manage its parent, siblings, or unrelated agents, or use owner-only
+routes. It can list resources visible to the owner so it can attach them to
+children. See the [scope-filtered OpenAPI reference](../index.md) served by
+the same AgentHive installation; it contains only routes allowed to this
+key.
+
 ## Requests and errors
 
 Send JSON with `Content-Type: application/json` for requests that have a body.

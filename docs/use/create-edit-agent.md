@@ -428,6 +428,7 @@ with **Edit**.
 | **Container registry** | persistent, task | Yes | Yes | An in-cluster registry in `hive-<id>-registry`. It's unauthenticated and meant as an internal push/pull target. NetworkPolicy limits rely on the cluster's CNI enforcing them. |
 | **K8s Sandbox** | persistent, task | Yes | Yes | A `hive-<id>-sandbox` namespace the agent has admin access to, subject to role gating and fleet settings. It's kept or deleted with the agent according to its own fleet setting. Not an absolute escape boundary. |
 | **K8s Awareness** | persistent, task | No | Yes | An informational skill only; no sidecar and no Kubernetes API access. |
+| **AgentHive access** | persistent, task | Yes | Yes | Lets an agent create and manage its own child agents through AgentHive. It is unavailable when authentication is off and cannot be added to a child. Configure the maximum concurrent children. Children inherit the parent's owner, are removed with it, and finished task children are cleaned up after the configured fleet period (24 hours by default). See [Agents that create agents](../concepts/security-model.md#agents-that-create-agents). |
 
 The Hive preview shows a hex for each capability (TOOLS, WEB, REG, …) and
 the Pod Security level the agent's namespace will get.

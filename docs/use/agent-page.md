@@ -3,6 +3,13 @@
 Click an agent under **Agents** in the sidebar, or its name in the
 [Agents table](agents.md), to open its page.
 
+An agent with **AgentHive access** shows an **AgentHive access** panel on
+its page. The panel shows when its key was issued and last used, the number
+of active children against its limit, and links to its children. **Rotate
+key** replaces the key and restarts the parent workload. For a task-mode
+parent, that restart can run its task again from the beginning. The key
+value is never shown in the UI. A child agent does not get this panel.
+
 ![Embedded terminal](../images/terminal.png)
 
 Persistent agents open on **TTY**. Task agents open on **Output**; see

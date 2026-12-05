@@ -531,7 +531,13 @@ paths:
 
         Only `name` is strictly required. `taskInstructions` is additionally
         required when `mode` is `task`. All other fields have server-side
-        defaults.
+        defaults. The server manages parent lineage; `parentId` is not an
+        accepted request field. An instance-scoped API key creates a child
+        linked to the key's parent. Such keys cannot set volume retention to
+        `retain` (400), cannot create a child after the parent is deleting
+        (409), and receive 409 when the parent's concurrent-child limit is
+        full. An instance key cannot enable `agenthive-access` on a child
+        (400), so lineage is limited to one child level.
       tags:
         - Instances
       security:
@@ -707,6 +713,10 @@ paths:
         For a k8s-sandbox instance, the sandbox namespace is removed with the
         instance when the k8s-sandbox fleet setting `deletePolicy` is `delete`
         (the default) and kept when it is `retain`. Requires `confirm=true`; deletion protection causes a conflict. With
+        Deleting a parent also deletes its unprotected children. If a child
+        has deletion protection enabled, deletion returns 409 and names the
+        protected children; no child is removed. Child creation is refused
+        once parent deletion begins. With
         `wait=true`, waits for completion and returns 204; otherwise returns
         202 with the deleting instance unless it disappeared before the response,
         in which case the handler returns 204.
@@ -774,7 +784,10 @@ paths:
         a host claimed by an existing resource and `DuplicateHost` for
         duplicates among proposed surfaces. Entries identify the resource by
         `kind`, `namespace`, and `name`, plus `instance` when known. This
-        endpoint uses the same CreateRequest as the create operation.
+        endpoint uses the same CreateRequest as the create operation. For an
+        instance-scoped key, a full child limit or deleting parent returns
+        409; requesting retained volumes or enabling `agenthive-access` on
+        the child returns 400.
       tags: [Instances]
       security:
         - cookieAuth: []
@@ -815,7 +828,7 @@ paths:
       x-agenthive-access-level: owner
       x-agenthive-read-only-api-key-allowed: true
       summary: Get instance access key metadata
-      description: Returns lifecycle metadata only. The key value, digest and Secret data are never returned.
+      description: Returns lifecycle metadata only (`id`, `createdAt`, `lastUsed`). The instance key value, digest and Secret data are never returned. Available to the owner of the parent instance, not to an instance-scoped key.
       tags:
         - Instances
       security:
@@ -852,7 +865,7 @@ paths:
       x-agenthive-access-level: owner
       x-agenthive-read-only-api-key-allowed: false
       summary: Rotate an instance access key
-      description: Replaces the instance's AgentHive access key when the capability is enabled. The key value is never returned.
+      description: Replaces the instance's AgentHive access key when the capability is enabled. Returns 409 if the capability is disabled. The key value is never returned; the workload is restarted to load the replacement.
       tags:
         - Instances
       security:
@@ -6639,7 +6652,9 @@ components:
       description: >
         Full instance object returned by GET and create/update responses.
         Contains the stored spec, live phase, URLs, restart state, task
-        output, and controller progress.
+        output, and controller progress. `spec.parentId`, when present,
+        identifies the parent. `childCount` is the number of direct children
+        visible to the caller.
       properties:
         spec:
           $ref: "#/components/schemas/StoredSpec"
@@ -6834,7 +6849,7 @@ components:
             Subject that owns this instance (e.g. `local:alice`).
         parentId:
           type: string
-          description: Immutable ID of the parent orchestrator, when this is a child.
+          description: Immutable ID of the parent orchestrator, when this is a child. Set by AgentHive; create and update requests cannot supply it.
         provisioning:
           type: boolean
           description: >

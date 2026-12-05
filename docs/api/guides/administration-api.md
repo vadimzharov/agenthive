@@ -44,6 +44,17 @@ reported as update availability and take effect when that instance is updated.
 
 ## Credentials and ownership
 
+### Child agent limits
+
+The **AgentHive access** capability has fleet settings under its capability
+settings: `defaultMaxChildren` (default 3), `maxChildrenLimit` (default
+10), `finishedChildTTL` (default 24h), and `apiURL` (empty selects the
+in-cluster HTTPS URL). The parent's per-instance `maxChildren` cannot exceed
+the fleet maximum. Finished task children are deleted after the configured
+TTL; persistent children remain until deleted directly or with their
+parent. Changing the fleet settings affects child creation and cleanup
+behavior; it does not change existing parents' configured child limit.
+
 Credential values are write-only. The API returns credential metadata, never
 stored secret values. Owner administration and rekeying are sensitive actions;
 use the operation-specific authorization requirements in the reference and
