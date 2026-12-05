@@ -23,7 +23,7 @@ import { groupInstances } from "../lib/agenthiveAccess.js";
 // Only offered for persistent-mode instances (task-mode has emptyDir).
 const CONFIG_SAVEABLE_AGENT_TYPES = new Set(["opencode", "claude", "codex"]);
 
-export function InstanceTable({ instances, loading, error, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart, canEdit, onRunTask, onOpenAgentTab, onTagsSaved }) {
+export function InstanceTable({ instances, loading, error, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart, canEdit, onRunTask, onOpenAgentTab, onTagsSaved, onTagClick }) {
   const canEditFn = typeof canEdit === "function" ? canEdit : null;
   const groupedRows = groupInstances(instances);
   if (error) {
@@ -69,6 +69,7 @@ export function InstanceTable({ instances, loading, error, onEdit, onDelete, onR
             onOpenAgentTab={onOpenAgentTab}
             canEdit={canEditFn ? canEditFn(inst) : false}
             onTagsSaved={onTagsSaved}
+            onTagClick={onTagClick}
           />
           );
         })}
@@ -88,7 +89,7 @@ function rowUrls(inst) {
   return { terminal: urls.terminal.href, webUi: urls.webUi.href };
 }
 
-function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart, onRunTask, onOpenAgentTab, canEdit, onTagsSaved }) {
+function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart, onRunTask, onOpenAgentTab, canEdit, onTagsSaved, onTagClick }) {
   const urls = rowUrls(inst);
   const authButtons = passwordButtons(inst);
   const actions = instanceActions(inst);
@@ -188,7 +189,7 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
         {showOwners && (
           <div className="whitespace-nowrap text-xs text-muted-foreground" title={effectiveOwner(inst.spec.owner)}>{effectiveOwner(inst.spec.owner) === "none:" ? ownerDisplay : `by ${ownerDisplay}`}</div>
         )}
-        {[...(inst.spec.tags || []).map((tag) => [tag, false]), ...(inst.systemTags || []).map((tag) => [tag, true])].length > 0 && <div className="mt-1 flex flex-wrap gap-1">{[...(inst.spec.tags || []).map((tag) => [tag, false]), ...(inst.systemTags || []).map((tag) => [tag, true])].map(([tag, system]) => <span key={`${system}-${tag}`} className={`rounded-full border px-1.5 py-0.5 text-[10px] ${system ? "border-border text-muted-foreground" : "border-accent/40 text-accent"}`}>{tag}</span>)}</div>}
+        {[...(inst.spec.tags || []).map((tag) => [tag, false]), ...(inst.systemTags || []).map((tag) => [tag, true])].length > 0 && <div className="mt-1 flex flex-wrap gap-1">{[...(inst.spec.tags || []).map((tag) => [tag, false]), ...(inst.systemTags || []).map((tag) => [tag, true])].map(([tag, system]) => <button type="button" key={`${system}-${tag}`} onClick={() => onTagClick?.(tag)} className={`rounded-full border px-1.5 py-0.5 text-[10px] hover:ring-1 hover:ring-accent ${system ? "border-border text-muted-foreground" : "border-accent/40 text-accent"}`}>{tag}</button>)}</div>}
         {canEdit && <div className="mt-1"><button type="button" className="text-[10px] text-muted-foreground hover:text-accent" onClick={() => { setTagText((inst.spec.tags || []).join(", ")); setTagEditorOpen((open) => !open); }}>{tagEditorOpen ? "Cancel tag edit" : "Edit tags"}</button>{tagEditorOpen && <form onSubmit={saveTags} className="mt-1 flex gap-1"><input aria-label={`Edit tags for ${inst.spec.name}`} value={tagText} onChange={(event) => setTagText(event.target.value)} className="min-w-0 flex-1 rounded border border-border bg-background px-1.5 py-1 text-xs" placeholder="team:payments, experimental" /><button type="submit" disabled={savingTags} className="rounded bg-primary px-2 py-1 text-xs text-primary-foreground">Save</button>{tagError && <span role="alert" className="text-xs text-destructive">{tagError}</span>}</form>}</div>}
         {inst.spec.namespace && (
           <div className="whitespace-nowrap font-mono text-xs font-normal text-muted-foreground">{inst.spec.namespace}</div>

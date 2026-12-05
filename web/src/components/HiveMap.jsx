@@ -425,7 +425,7 @@ function hubTip(instance, agentLabel, tipMode) {
   return detail ? `${head}\n${detail}` : head;
 }
 
-function HubHex({ instance, pos, w, h, onRestart, onUpdate, onOpenAgentTab, parentName }) {
+function HubHex({ instance, pos, w, h, onRestart, onUpdate, onOpenAgentTab, onTagClick, parentName }) {
   const phase = instance.phase;
   const agentLabel = AGENT_TYPE_LABEL[instance.spec.agentType] || instance.spec.agentType;
   const isTask = instance.spec.mode === "task";
@@ -448,7 +448,7 @@ function HubHex({ instance, pos, w, h, onRestart, onUpdate, onOpenAgentTab, pare
       <span className="rounded border border-border px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">
         {agentLabel}
       </span>
-      {[...(instance.spec.tags || []).map((tag) => [tag, false]), ...(instance.systemTags || []).map((tag) => [tag, true])].length > 0 && <div className="flex max-w-[104px] flex-wrap justify-center gap-0.5">{[...(instance.spec.tags || []).map((tag) => [tag, false]), ...(instance.systemTags || []).map((tag) => [tag, true])].slice(0, 3).map(([tag, system]) => <span key={`${system}-${tag}`} className={`rounded-full border px-1 py-0.5 text-[8px] ${system ? "border-border text-muted-foreground" : "border-accent/40 text-accent"}`}>{tag}</span>)}</div>}
+      {[...(instance.spec.tags || []).map((tag) => [tag, false]), ...(instance.systemTags || []).map((tag) => [tag, true])].length > 0 && <div className="flex max-w-[104px] flex-wrap justify-center gap-0.5">{[...(instance.spec.tags || []).map((tag) => [tag, false]), ...(instance.systemTags || []).map((tag) => [tag, true])].slice(0, 3).map(([tag, system]) => <button type="button" key={`${system}-${tag}`} onClick={(event) => { event.stopPropagation(); onTagClick?.(tag); }} className={`rounded-full border px-1 py-0.5 text-[8px] ${system ? "border-border text-muted-foreground" : "border-accent/40 text-accent"}`}>{tag}</button>)}</div>}
       {parentName && <span className="max-w-[92px] truncate text-[9px] text-muted-foreground">child of {parentName}</span>}
       {isTask && (
         <span className="flex items-center gap-1 rounded border border-border px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">
@@ -475,7 +475,7 @@ function HubHex({ instance, pos, w, h, onRestart, onUpdate, onOpenAgentTab, pare
   );
 }
 
-function AgentCluster({ instance, index, pos, scale, onSelect, onOpenAgentTab, onRestart, onUpdate, labels, skillsByName, hovered, dimmed, onHoverChange, reducedMotion, parentName }) {
+function AgentCluster({ instance, index, pos, scale, onSelect, onOpenAgentTab, onRestart, onUpdate, onTagClick, labels, skillsByName, hovered, dimmed, onHoverChange, reducedMotion, parentName }) {
   const layout = computeClusterLayout(instance, skillsByName);
   const variant = FLOAT_VARIANTS[index % FLOAT_VARIANTS.length];
   const lift = hovered && !reducedMotion ? -6 : 0;
@@ -521,13 +521,13 @@ function AgentCluster({ instance, index, pos, scale, onSelect, onOpenAgentTab, o
             instance={instance}
           />
         ))}
-        <HubHex instance={instance} pos={layout.hubPos} w={layout.w} h={layout.h} onRestart={onRestart} onUpdate={onUpdate} onOpenAgentTab={onOpenAgentTab} parentName={parentName} />
+        <HubHex instance={instance} pos={layout.hubPos} w={layout.w} h={layout.h} onRestart={onRestart} onUpdate={onUpdate} onOpenAgentTab={onOpenAgentTab} onTagClick={onTagClick} parentName={parentName} />
       </div>
     </div>
   );
 }
 
-export function HiveMap({ instances, loading, error, onSelect, onOpenAgentTab, onRestart, onUpdate }) {
+export function HiveMap({ instances, loading, error, onSelect, onOpenAgentTab, onRestart, onUpdate, onTagClick }) {
 
   // Admin-overridable hex labels (Harness > Capabilities > "Hive map
   // labels") -- fetched once here rather than threaded in as a prop,
@@ -769,6 +769,7 @@ export function HiveMap({ instances, loading, error, onSelect, onOpenAgentTab, o
               onOpenAgentTab={onOpenAgentTab}
               onRestart={onRestart}
               onUpdate={onUpdate}
+              onTagClick={onTagClick}
               labels={labels}
               skillsByName={skillsByName}
               hovered={hoveredName === inst.spec.id}

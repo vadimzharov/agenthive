@@ -266,7 +266,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
             {name}
           </span>
           <ModeIcon instance={instance} />
-          <span className="flex min-w-0 flex-wrap gap-1">{[...(instance.spec.tags || []).map((tag) => [tag, false]), ...(instance.systemTags || []).map((tag) => [tag, true])].map(([tag, system]) => <span key={`${system}-${tag}`} className={`rounded-full border px-1.5 py-0.5 text-[10px] ${system ? "border-border text-muted-foreground" : "border-accent/40 text-accent"}`}>{tag}</span>)}</span>
+          <span className="flex min-w-0 flex-wrap gap-1">{[...(instance.spec.tags || []).map((tag) => [tag, false]), ...(instance.systemTags || []).map((tag) => [tag, true])].map(([tag, system]) => <button type="button" key={`${system}-${tag}`} onClick={() => { window.location.href = `/agents?tag=${encodeURIComponent(tag)}`; }} className={`rounded-full border px-1.5 py-0.5 text-[10px] hover:ring-1 hover:ring-accent ${system ? "border-border text-muted-foreground" : "border-accent/40 text-accent"}`}>{tag}</button>)}</span>
           {instance.spec.namespace && (
             <span className="min-w-0 shrink-[100] truncate font-mono text-xs text-muted-foreground" title="Kubernetes namespace">
               {instance.spec.namespace}
