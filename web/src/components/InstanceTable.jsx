@@ -177,6 +177,7 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
         {showOwners && (
           <div className="whitespace-nowrap text-xs text-muted-foreground" title={effectiveOwner(inst.spec.owner)}>{effectiveOwner(inst.spec.owner) === "none:" ? ownerDisplay : `by ${ownerDisplay}`}</div>
         )}
+        {[...(inst.spec.tags || []).map((tag) => [tag, false]), ...(inst.systemTags || []).map((tag) => [tag, true])].length > 0 && <div className="mt-1 flex flex-wrap gap-1">{[...(inst.spec.tags || []).map((tag) => [tag, false]), ...(inst.systemTags || []).map((tag) => [tag, true])].map(([tag, system]) => <span key={`${system}-${tag}`} className={`rounded-full border px-1.5 py-0.5 text-[10px] ${system ? "border-border text-muted-foreground" : "border-accent/40 text-accent"}`}>{tag}</span>)}</div>}
         {inst.spec.namespace && (
           <div className="whitespace-nowrap font-mono text-xs font-normal text-muted-foreground">{inst.spec.namespace}</div>
         )}
