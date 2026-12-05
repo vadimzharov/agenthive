@@ -45,6 +45,7 @@ func newTestProvisionerNP(t *testing.T, authMode, exposedPorts, ciliumGatewayIng
 		agentSettings: settings,
 		cfg:           cfg,
 	}
+	p.networkPolicySetting.Store(&NetworkPolicySetting{Mode: exposedPorts, IngressFrom: append([]NetworkPolicyPeer(nil), cfg.IngressFrom...)})
 
 	if ciliumCRD {
 		p.ciliumCRDExists.Store(true)
@@ -208,6 +209,7 @@ func TestNetworkPolicyRestricted(t *testing.T) {
 	p.cfg.IngressFrom = []NetworkPolicyPeer{
 		{NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": "cilium-system"}}},
 	}
+	p.networkPolicySetting.Store(&NetworkPolicySetting{Mode: "restricted", IngressFrom: p.cfg.IngressFrom})
 	ctx := context.Background()
 
 	if err := p.ensureNetworkPolicies(ctx, "hive-test", "opencode-01"); err != nil {
@@ -519,6 +521,7 @@ func TestForeignPolicyNotTouched(t *testing.T) {
 	// Switch to open mode.
 	p.cfg.AuthMode = "none"
 	p.cfg.ExposedPorts = "open"
+	p.networkPolicySetting.Store(&NetworkPolicySetting{Mode: "open"})
 
 	// Re-apply open policies.
 	if err := p.ensureNetworkPolicies(ctx, "hive-test", "opencode-01"); err != nil {
