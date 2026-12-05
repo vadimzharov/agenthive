@@ -388,6 +388,12 @@ func (s *Server) auditRecord(r *http.Request, pattern string, id Identity, role 
 	rec.Actor.Role = role
 	rec.Actor.Via = id.Via
 	rec.Actor.APIKeyID = id.APIKeyID
+	if id.Via == "api-key" && id.APIKeyScope == "instance" {
+		rec.Actor.Instance = id.Instance
+	}
+	if pattern == "POST /api/instances" && id.APIKeyScope == "instance" {
+		rec.ParentID = id.Instance
+	}
 
 	// Derive target from path.
 	targetKind := ""
@@ -403,6 +409,7 @@ func (s *Server) auditRecord(r *http.Request, pattern string, id Identity, role 
 			targetID = h.id
 			targetName = h.name
 			rec.Target.Owner = h.owner
+			rec.ParentID = h.parentID
 			rec.CrossUser = h.crossUser
 		} else {
 			// Fallback: extract from path.

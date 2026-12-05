@@ -94,6 +94,7 @@ func (s *Server) instanceFor(w http.ResponseWriter, r *http.Request) (*instances
 		h.id = spec.ID
 		h.name = spec.Name
 		h.owner = spec.Owner
+		h.parentID = spec.ParentID
 		h.crossUser = crossUser
 	}
 
@@ -110,6 +111,7 @@ type instanceTargetHolder struct {
 	id        string
 	name      string
 	owner     string
+	parentID  string
 	crossUser bool
 }
 
@@ -367,6 +369,7 @@ func (s *Server) tokenizedInstanceFor(w http.ResponseWriter, r *http.Request, id
 	}
 	if h := instanceTargetFromContext(r.Context()); h != nil {
 		h.id, h.name, h.owner, h.crossUser = spec.ID, spec.Name, spec.Owner, isAdmin && !mine
+		h.parentID = spec.ParentID
 	}
 	return spec, true
 }

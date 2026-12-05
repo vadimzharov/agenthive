@@ -61,7 +61,9 @@ type Provisioner struct {
 	workspaceLifecycleMu sync.Mutex
 	customSkills         *CustomSkillManager
 	instanceKeys         *apikeys.Store
+	instanceKeyAudit     func(context.Context, string, StoredSpec, string, string, error)
 	childCreateLocks     sync.Map
+	parentDeletes        sync.Map
 	// extensionRenderer builds podadditions for extension capabilities
 	// from AgentCapability CRs (issue #325). Nil if not set.
 	extensionRenderer *ExtensionRenderer
@@ -86,6 +88,42 @@ type Provisioner struct {
 var ErrChildLimit = errors.New("concurrent child limit reached")
 
 func (p *Provisioner) SetInstanceKeyStore(store *apikeys.Store) { p.instanceKeys = store }
+
+func (p *Provisioner) SetInstanceKeyAudit(fn func(context.Context, string, StoredSpec, string, string, error)) {
+	p.instanceKeyAudit = fn
+}
+
+func (p *Provisioner) revokeInstanceKey(ctx context.Context, spec StoredSpec) error {
+	if p.instanceKeys == nil {
+		return nil
+	}
+	id, err := p.instanceKeys.InstanceKeyID(ctx, spec.ID)
+	if err != nil {
+		return err
+	}
+	err = p.instanceKeys.RevokeInstanceKey(ctx, spec.ID, spec.Namespace)
+	if p.instanceKeyAudit != nil && id != "" {
+		p.instanceKeyAudit(ctx, "revoke", spec, id, ActorFrom(ctx), err)
+	}
+	return err
+}
+
+func (p *Provisioner) issueInstanceKey(ctx context.Context, spec StoredSpec) error {
+	if p.instanceKeys == nil {
+		return nil
+	}
+	id, err := p.instanceKeys.IssueInstanceKey(ctx, spec.ID, spec.Namespace, "agenthive-access: orchestrator")
+	if p.instanceKeyAudit != nil && id != "" {
+		p.instanceKeyAudit(ctx, "issue", spec, id, ActorFrom(ctx), err)
+	}
+	return err
+}
+
+func (p *Provisioner) AuditInstanceKey(ctx context.Context, action string, spec StoredSpec, keyID string, err error) {
+	if p.instanceKeyAudit != nil && keyID != "" {
+		p.instanceKeyAudit(ctx, action, spec, keyID, ActorFrom(ctx), err)
+	}
+}
 
 func NewProvisioner(k8s kubernetes.Interface, dyn dynamic.Interface, restConfig *rest.Config, helm *helmutil.Installer, store *Store, creds CredentialReader, agentSettings *AgentSettingsStore, savedConfigs *SavedConfigStore, cfg ProvisionerConfig, customSkills *CustomSkillManager) *Provisioner {
 	p := &Provisioner{k8s: k8s, dyn: dyn, restConfig: restConfig, helm: helm, store: store, creds: creds, agentSettings: agentSettings, savedConfigs: savedConfigs, cfg: cfg, customSkills: customSkills}
@@ -147,6 +185,7 @@ func (p *Provisioner) loadExtensionEntries(ctx context.Context) []CapabilityInfo
 var ErrAlreadyExists = fmt.Errorf("instance already exists")
 var ErrNotFound = fmt.Errorf("instance not found")
 var ErrDeletionProtected = fmt.Errorf("deletion protection is on; turn it off first")
+var ErrProtectedChildren = errors.New("one or more child instances have deletion protection enabled")
 var ErrDeleting = fmt.Errorf("instance is being deleted")
 
 // ErrProvisioning means the instance's Create is still running (the
@@ -521,14 +560,20 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 
 // Child create coordination is process-local; it relies on a single AgentHive API replica.
 func (p *Provisioner) lockChildCreate(ctx context.Context, parentID string) (func(), error) {
+	unlock := p.lockChildMutations(parentID)
+	lock := func() { unlock() }
+	if err := p.checkChildLimit(ctx, parentID); err != nil {
+		lock()
+		return nil, err
+	}
+	return lock, nil
+}
+
+func (p *Provisioner) lockChildMutations(parentID string) func() {
 	lockValue, _ := p.childCreateLocks.LoadOrStore(parentID, &sync.Mutex{})
 	lock := lockValue.(*sync.Mutex)
 	lock.Lock()
-	if err := p.checkChildLimit(ctx, parentID); err != nil {
-		lock.Unlock()
-		return nil, err
-	}
-	return lock.Unlock, nil
+	return lock.Unlock
 }
 
 // maxIDAttempts bounds allocateInstanceID's retries. With 27^12 IDs a
@@ -1838,7 +1883,7 @@ func (p *Provisioner) Delete(ctx context.Context, spec StoredSpec, wait bool) (*
 	// Revoke only once the delete will go ahead: a refused (protected)
 	// delete must leave the agent's key working.
 	if p.instanceKeys != nil {
-		if err := p.instanceKeys.RevokeInstanceKey(ctx, spec.ID, spec.Namespace); err != nil {
+		if err := p.revokeInstanceKey(ctx, spec); err != nil {
 			return nil, fmt.Errorf("revoking instance access key: %w", err)
 		}
 	}
@@ -1875,6 +1920,76 @@ func (p *Provisioner) Delete(ctx context.Context, spec StoredSpec, wait bool) (*
 		return nil, err
 	}
 	return p.toInstance(ctx, *latest), nil
+}
+
+// DeleteParentCascade preflights every child before changing anything, then
+// revokes the parent's key and removes children before requesting parent
+// deletion. The shared parent lock prevents an authenticated child create
+// from crossing the preflight/revoke boundary.
+func (p *Provisioner) DeleteParentCascade(ctx context.Context, parent StoredSpec, wait bool, auditChildDelete func(StoredSpec, error)) (*Instance, error) {
+	unlock := p.lockChildMutations(parent.ID)
+	defer unlock()
+	// The handler's spec may predate a deletion-protection toggle. Read the
+	// CR after acquiring the same lock used by child creates.
+	cr, err := p.store.GetCR(ctx, parent.ID)
+	if err != nil {
+		return nil, fmt.Errorf("loading parent instance: %w", err)
+	}
+	parent.DeletionProtection = cr.Annotations[deletionProtectionAnnotation] == "true"
+	p.parentDeletes.Store(parent.ID, struct{}{})
+	defer p.parentDeletes.Delete(parent.ID)
+	return cascadeParentDelete(parent,
+		func() ([]StoredSpec, error) { return p.store.List(ctx) },
+		func() error {
+			if p.instanceKeys == nil {
+				return nil
+			}
+			return p.revokeInstanceKey(ctx, parent)
+		},
+		func(child StoredSpec) error {
+			_, err := p.Delete(ctx, child, false)
+			if auditChildDelete != nil {
+				auditChildDelete(child, err)
+			}
+			return err
+		},
+		func() (*Instance, error) { return p.Delete(ctx, parent, wait) })
+}
+
+func cascadeParentDelete(parent StoredSpec, listChildren func() ([]StoredSpec, error), revokeParentKey func() error, deleteChild func(StoredSpec) error, deleteParent func() (*Instance, error)) (*Instance, error) {
+	if parent.DeletionProtection {
+		return nil, ErrDeletionProtected
+	}
+	children, err := listChildren()
+	if err != nil {
+		return nil, fmt.Errorf("listing child instances: %w", err)
+	}
+	protected := make([]string, 0)
+	for _, child := range children {
+		if child.ParentID == parent.ID && child.DeletionProtection {
+			protected = append(protected, fmt.Sprintf("%s (%s)", child.Name, child.ID))
+		}
+	}
+	if len(protected) > 0 {
+		sort.Strings(protected)
+		return nil, fmt.Errorf("%w: %s", ErrProtectedChildren, strings.Join(protected, ", "))
+	}
+	if err := revokeParentKey(); err != nil {
+		return nil, fmt.Errorf("revoking parent instance access key: %w", err)
+	}
+	children, err = listChildren()
+	if err != nil {
+		return nil, fmt.Errorf("relisting child instances: %w", err)
+	}
+	for _, child := range children {
+		if child.ParentID != parent.ID {
+			continue
+		}
+		if err := deleteChild(child); err != nil {
+			return nil, fmt.Errorf("deleting child %s (%s): %w", child.Name, child.ID, err)
+		}
+	}
+	return deleteParent()
 }
 
 func (p *Provisioner) SetDeletionProtection(ctx context.Context, id string, enabled bool, actor string) error {
@@ -2188,9 +2303,22 @@ func validateInstanceChildRequest(req CreateRequest) error {
 }
 
 func (p *Provisioner) checkChildLimit(ctx context.Context, parentID string) error {
+	if _, deleting := p.parentDeletes.Load(parentID); deleting {
+		return fmt.Errorf("%w: parent instance is being deleted", ErrDeleting)
+	}
 	parent, err := p.GetStoredSpecByID(ctx, parentID)
 	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return fmt.Errorf("%w: parent instance no longer exists", ErrDeleting)
+		}
 		return fmt.Errorf("resolving parent instance: %w", err)
+	}
+	parentCR, err := p.store.GetCR(ctx, parentID)
+	if errors.Is(err, ErrNotFound) || (err == nil && parentCR.DeletionTimestamp != nil) {
+		return fmt.Errorf("%w: parent instance is being deleted", ErrDeleting)
+	}
+	if err != nil {
+		return fmt.Errorf("checking parent deletion state: %w", err)
 	}
 	max := 3
 	if p.agentSettings != nil {
@@ -2243,7 +2371,7 @@ func (p *Provisioner) ensureAgentHiveInstanceKey(ctx context.Context, spec Store
 	if !apierrors.IsNotFound(err) {
 		return fmt.Errorf("checking AgentHive access Secret metadata: %w", err)
 	}
-	if _, err := p.instanceKeys.IssueInstanceKey(ctx, spec.ID, spec.Namespace, "agenthive-access: orchestrator"); err != nil {
+	if err := p.issueInstanceKey(ctx, spec); err != nil {
 		return fmt.Errorf("issuing AgentHive access key: %w", err)
 	}
 	pods, err := p.k8s.CoreV1().Pods(spec.Namespace).List(ctx, metav1.ListOptions{LabelSelector: instanceIDLabel + "=" + spec.ID})
