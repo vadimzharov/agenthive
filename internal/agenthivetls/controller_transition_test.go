@@ -332,7 +332,7 @@ func TestReconcileActiveSameCACertManagerRenewalCopiesActiveLeaf(t *testing.T) {
 
 func TestReconcileActiveSameSourceCARotationWaitsForPublishedGrace(t *testing.T) {
 	ctx := context.Background()
-	client := kubeFake.NewSimpleClientset()
+	client := kubeFake.NewSimpleClientset(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "agents", Labels: map[string]string{ManagedByLabel: ManagedByValue}}})
 	builtin, _ := Generate("agenthive", "control", "cluster.local", time.Now())
 	builtin.Namespace = "control"
 	client.CoreV1().Secrets("control").Create(ctx, builtin, metav1.CreateOptions{})
@@ -364,7 +364,7 @@ func TestReconcileActiveSameSourceCARotationWaitsForPublishedGrace(t *testing.T)
 	if stateCM.Data["phase"] != string(SwitchOverlap) || stateCM.Data["publishedAt"] == "" {
 		t.Fatalf("rotated CA was not published in overlap: %#v", stateCM.Data)
 	}
-	trust, err := client.CoreV1().ConfigMaps("control").Get(ctx, CAConfigMapName, metav1.GetOptions{})
+	trust, err := client.CoreV1().ConfigMaps("agents").Get(ctx, CAConfigMapName, metav1.GetOptions{})
 	if err != nil || !strings.Contains(trust.Data["ca.crt"], string(oldCA)) || !strings.Contains(trust.Data["ca.crt"], string(newCA)) {
 		t.Fatalf("overlap bundle did not contain both CAs before serving change: %v", err)
 	}
