@@ -24,3 +24,8 @@ export function updateTagsDraft(text, onChange) {
   if (!parsed.error) onChange(parsed.tags);
   return parsed;
 }
+
+export function tagsChanged(current = [], original = []) {
+  const normalize = (tags) => [...new Set(tags)].sort();
+  return JSON.stringify(normalize(current)) !== JSON.stringify(normalize(original));
+}
