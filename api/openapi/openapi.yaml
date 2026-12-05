@@ -1900,6 +1900,106 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /api/instances/{id}/sessions:
+    get:
+      operationId: listInstanceSessions
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: true
+      summary: List terminal sessions
+      tags: [Streams]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Active tmux sessions and the per-instance limit.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sessions, maxSessions]
+                properties:
+                  sessions: { type: array, items: { type: string } }
+                  maxSessions: { type: integer, const: 4 }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+    post:
+      operationId: createInstanceSession
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Create a terminal session
+      description: Creates a detached session. An omitted name selects the lowest free tab-N name. At most four sessions can exist.
+      tags: [Streams]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                name: { type: string, pattern: '^[a-z0-9][a-z0-9-]{0,31}$' }
+      responses:
+        "201":
+          description: Created session.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [name]
+                properties:
+                  name: { type: string }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "502": { description: The exec into the agent pod failed. }
+
+  /api/instances/{id}/sessions/{name}:
+    delete:
+      operationId: deleteInstanceSession
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Close a terminal session
+      description: The default agent session cannot be closed through this route.
+      tags: [Streams]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: name
+          in: path
+          required: true
+          schema: { type: string, pattern: '^[a-z0-9][a-z0-9-]{0,31}$' }
+      responses:
+        "204": { description: Session closed. }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "502": { description: The exec into the agent pod failed. }
+
   /api/instances/{id}/terminal-history:
     get:
       operationId: getInstanceTerminalHistory

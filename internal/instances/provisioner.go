@@ -216,7 +216,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 			return nil, err
 		}
 		defer release()
-		if err := validateInstanceChildRequest(req, actor.RoleFrom(ctx)); err != nil {
+		if err := validateInstanceChildRequest(req); err != nil {
 			return nil, err
 		}
 	}
@@ -558,6 +558,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	return inst, err
 }
 
+// Child create coordination is process-local; it relies on a single AgentHive API replica.
 func (p *Provisioner) lockChildCreate(ctx context.Context, parentID string) (func(), error) {
 	unlock := p.lockChildMutations(parentID)
 	lock := func() { unlock() }
@@ -912,7 +913,7 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 		if err := p.checkChildLimit(ctx, req.ParentID); err != nil {
 			return checkCreateWarnings{}, err
 		}
-		if err := validateInstanceChildRequest(req, actor.RoleFrom(ctx)); err != nil {
+		if err := validateInstanceChildRequest(req); err != nil {
 			return checkCreateWarnings{}, err
 		}
 	}
@@ -2288,7 +2289,7 @@ func (p *Provisioner) validateAgentHiveAccessSettings(ctx context.Context, capab
 	return nil
 }
 
-func validateInstanceChildRequest(req CreateRequest, ownerRole string) error {
+func validateInstanceChildRequest(req CreateRequest) error {
 	if req.DeletionProtection {
 		return fmt.Errorf("instance-key children cannot use deletionProtection")
 	}

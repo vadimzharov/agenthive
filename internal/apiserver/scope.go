@@ -54,6 +54,9 @@ var readOnlyAllowedPatterns = map[string]bool{
 	"GET /api/instances/{id}":                      true,
 	"GET /api/instances/{id}/agenthive-access/key": true,
 	"POST /api/instances/{id}/agenthive-access/rotate": false,
+	"GET /api/instances/{id}/sessions":                 true,
+	"POST /api/instances/{id}/sessions":                false,
+	"DELETE /api/instances/{id}/sessions/{name}":       false,
 	"GET /api/instances/{id}/tasks":                    true,
 	"POST /api/instances/{id}/tasks":                   false,
 	"GET /api/instances/{id}/tasks/{taskId}":           true,
@@ -159,10 +162,10 @@ func scopeEnforcement(r *http.Request, id Identity, allowed bool, instanceAllowe
 		return true
 	}
 	if id.APIKeyScope == "instance" {
-		if len(instanceAllowed) == 0 || !instanceAllowed[0] || isWebSocketUpgrade(r) {
-			return false
-		}
-		return r.Method == http.MethodGet || r.Method == http.MethodHead
+		// The route's explicit instance-key allowlist controls which reads and
+		// writes this scoped key may perform. Route registration includes the
+		// method, and ownership checks in the handler constrain the target.
+		return len(instanceAllowed) > 0 && instanceAllowed[0] && !isWebSocketUpgrade(r)
 	}
 	if id.APIKeyScope != "read-only" {
 		return true

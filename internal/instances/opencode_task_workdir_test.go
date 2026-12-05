@@ -95,10 +95,10 @@ func TestOpencodeTaskWorkdirWithRepo(t *testing.T) {
 	}
 }
 
-// TestOpencodePersistentNoWorkdir verifies that the persistent opencode
-// StatefulSet does NOT have workingDir set, so existing sessions are
-// not disrupted (issue #603).
-func TestOpencodePersistentNoWorkdir(t *testing.T) {
+// TestOpencodePersistentWorkdir verifies that the persistent opencode
+// StatefulSet sets workingDir and AGENT_WORKDIR, matching the
+// Claude/Codex behavior (issue #623).
+func TestOpencodePersistentWorkdir(t *testing.T) {
 	values := baseValues()
 	// mode: persistent is the default from baseValues
 	rendered := renderInstanceChart(t, values)
@@ -115,8 +115,61 @@ func TestOpencodePersistentNoWorkdir(t *testing.T) {
 		found = true
 
 		c := ss.Spec.Template.Spec.Containers[0]
-		if c.WorkingDir != "" {
-			t.Errorf("persistent opencode workingDir = %q, want empty (not set)", c.WorkingDir)
+		if c.WorkingDir != "/workspace" {
+			t.Errorf("persistent opencode workingDir = %q, want /workspace", c.WorkingDir)
+		}
+
+		envMap := make(map[string]string)
+		for _, e := range c.Env {
+			envMap[e.Name] = e.Value
+		}
+		if envMap["AGENT_WORKDIR"] != "/workspace" {
+			t.Errorf("AGENT_WORKDIR = %q, want /workspace", envMap["AGENT_WORKDIR"])
+		}
+	}
+	if !found {
+		t.Fatal("statefulset.yaml not rendered")
+	}
+}
+
+// TestOpencodePersistentWorkdirWithRepo verifies that when a single repo
+// with a subdirectory is cloned, AGENT_WORKDIR points to that subdirectory
+// (issue #623).
+func TestOpencodePersistentWorkdirWithRepo(t *testing.T) {
+	values := baseValues()
+	values["cloneRepo"] = map[string]interface{}{
+		"enabled": true,
+		"repos": []interface{}{
+			map[string]interface{}{
+				"url": "https://github.com/octocat/Hello-World.git",
+				"dir": "hello",
+			},
+		},
+	}
+	rendered := renderInstanceChart(t, values)
+
+	var found bool
+	for name, manifest := range rendered {
+		if !strings.HasSuffix(name, "statefulset.yaml") || strings.TrimSpace(manifest) == "" {
+			continue
+		}
+		var ss appsv1.StatefulSet
+		if err := yaml.Unmarshal([]byte(manifest), &ss); err != nil {
+			t.Fatalf("unmarshaling statefulset.yaml: %v", err)
+		}
+		found = true
+
+		c := ss.Spec.Template.Spec.Containers[0]
+		if c.WorkingDir != "/workspace" {
+			t.Errorf("workingDir = %q, want /workspace", c.WorkingDir)
+		}
+
+		envMap := make(map[string]string)
+		for _, e := range c.Env {
+			envMap[e.Name] = e.Value
+		}
+		if envMap["AGENT_WORKDIR"] != "/workspace/hello" {
+			t.Errorf("AGENT_WORKDIR = %q, want /workspace/hello", envMap["AGENT_WORKDIR"])
 		}
 	}
 	if !found {

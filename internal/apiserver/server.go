@@ -33,15 +33,16 @@ import (
 )
 
 type Server struct {
-	provisioner   *instances.Provisioner
-	uploadFile    instanceFileUploader
-	creds         *credentials.Manager
-	agentSettings *instances.AgentSettingsStore
-	customSkills  *instances.CustomSkillManager
-	webDir        string
-	docsDir       string
-	docsDirWarn   sync.Once
-	mux           *http.ServeMux
+	provisioner            *instances.Provisioner
+	sessionCommandExecutor sessionCommandExecutor
+	uploadFile             instanceFileUploader
+	creds                  *credentials.Manager
+	agentSettings          *instances.AgentSettingsStore
+	customSkills           *instances.CustomSkillManager
+	webDir                 string
+	docsDir                string
+	docsDirWarn            sync.Once
+	mux                    *http.ServeMux
 	// capabilityClient is the controller-runtime client used to list
 	// AgentCapability CRs for the catalog. Nil if not set (pre-#325).
 	capabilityClient capabilityClient
@@ -77,8 +78,10 @@ type Server struct {
 
 	// Cached webauth session cookies for each instance's browser
 	// sidecar, keyed by instance name -- see browser.go.
-	browserAuthMu sync.Mutex
-	browserAuth   map[string]browserAuthEntry
+	browserAuthMu   sync.Mutex
+	browserAuth     map[string]browserAuthEntry
+	sessionsLocksMu sync.Mutex
+	sessionsLocks   map[string]*sync.Mutex
 }
 
 var openAPISpecOnce sync.Once
