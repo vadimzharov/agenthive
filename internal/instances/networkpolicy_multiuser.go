@@ -92,11 +92,11 @@ func (p *Provisioner) NetworkPolicySettings(ctx context.Context) (NetworkPolicyS
 }
 
 func (p *Provisioner) SetNetworkPolicySettings(ctx context.Context, setting NetworkPolicySetting) (int, []NetworkPolicyFailure, error) {
+	p.CheckCiliumCRD(ctx)
 	if setting.Mode != "open" && setting.Mode != "restricted" && setting.Mode != "restricted-cilium" {
 		return 0, nil, fmt.Errorf("mode must be open, restricted, or restricted-cilium")
 	}
 	if setting.Mode == "restricted-cilium" {
-		p.CheckCiliumCRD(ctx)
 		if !p.ciliumCRDExists.Load() {
 			return 0, nil, fmt.Errorf("restricted-cilium requires the CiliumNetworkPolicy CRD")
 		}
@@ -490,6 +490,10 @@ func (p *Provisioner) deleteCiliumGatewayPolicies(ctx context.Context) {
 // CheckCiliumCRD checks whether the CiliumNetworkPolicy CRD exists on the
 // cluster, using the discovery client. Called once at startup.
 func (p *Provisioner) CheckCiliumCRD(ctx context.Context) {
+	if p.restConfig == nil {
+		p.ciliumCRDExists.Store(false)
+		return
+	}
 	discoveryClient, err := discovery.NewDiscoveryClientForConfig(p.restConfig)
 	if err != nil {
 		log.Printf("network policy: cannot create discovery client: %v", err)

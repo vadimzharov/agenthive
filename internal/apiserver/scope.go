@@ -129,6 +129,8 @@ var readOnlyAllowedPatterns = map[string]bool{
 	"PUT /api/settings/domain":                         false,
 	"GET /api/settings/routing":                        false,
 	"PUT /api/settings/routing":                        false,
+	"GET /api/settings/network-policy":                 false,
+	"PUT /api/settings/network-policy":                 false,
 	"GET /api/settings/capability-namespace-defaults":  false,
 	"PUT /api/settings/capability-namespace-defaults":  false,
 	"GET /api/settings/llm-endpoints":                  true,
