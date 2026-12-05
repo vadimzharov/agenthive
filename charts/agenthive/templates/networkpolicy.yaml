@@ -1,4 +1,4 @@
-{{- if and (eq (include "agenthive.authMode" .) "proxy") ((.Values.auth | default dict).networkPolicy | default dict).enabled }}
+{{- if and (or (eq (include "agenthive.authMode" .) "local") (eq (include "agenthive.authMode" .) "proxy")) ((.Values.auth | default dict).networkPolicy | default dict).enabled }}
 {{- $from := ((.Values.auth | default dict).networkPolicy | default dict).from | default list }}
 {{- if eq (len $from) 0 }}
 {{- fail "auth.networkPolicy.from must not be empty when auth.networkPolicy.enabled is true (would deny all ingress)" }}

@@ -119,3 +119,30 @@ func TestAgentHiveChartProxyNetworkPolicy(t *testing.T) {
 		}
 	}
 }
+
+func TestAgentHiveChartLocalNetworkPolicy(t *testing.T) {
+	a := map[string]any{
+		"mode": "local",
+		"networkPolicy": map[string]any{"enabled": true, "from": []any{map[string]any{
+			"namespaceSelector": map[string]any{"matchLabels": map[string]any{"agenthive.io/agenthive-access": "true"}},
+		}}},
+	}
+	out, err := renderAgentHiveChart(t, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var np networkingv1.NetworkPolicy
+	for name, m := range out {
+		if strings.HasSuffix(name, "networkpolicy.yaml") && strings.TrimSpace(m) != "" {
+			if err := yaml.Unmarshal([]byte(m), &np); err != nil {
+				t.Fatalf("%v\n%s", err, m)
+			}
+		}
+	}
+	if np.Name == "" {
+		t.Fatal("NetworkPolicy not rendered in local mode")
+	}
+	if len(np.Spec.Ingress) != 2 || len(np.Spec.Ingress[1].Ports) != 1 || np.Spec.Ingress[1].Ports[0].Port.IntValue() != 8443 {
+		t.Fatalf("local-mode AgentHive access ingress = %+v", np.Spec.Ingress)
+	}
+}
