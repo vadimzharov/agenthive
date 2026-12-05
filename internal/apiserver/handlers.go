@@ -179,6 +179,33 @@ func (s *Server) handleList(w http.ResponseWriter, r *http.Request) {
 			list = []*instances.Instance{}
 		}
 	}
+	// Repeated ?tag= filters use OR semantics across user and visible system tags.
+	tagFilters := r.URL.Query()["tag"]
+	if len(tagFilters) > 0 {
+		var filtered []*instances.Instance
+		for _, inst := range list {
+			matched := false
+			for _, wanted := range tagFilters {
+				for _, tag := range inst.Spec.Tags {
+					if tag == wanted {
+						matched = true
+					}
+				}
+				for _, tag := range inst.SystemTags {
+					if tag == wanted {
+						matched = true
+					}
+				}
+			}
+			if matched {
+				filtered = append(filtered, inst)
+			}
+		}
+		list = filtered
+		if list == nil {
+			list = []*instances.Instance{}
+		}
+	}
 
 	writeJSON(w, http.StatusOK, list)
 }

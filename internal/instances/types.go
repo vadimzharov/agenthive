@@ -1028,6 +1028,7 @@ const (
 // status.
 type Instance struct {
 	Spec                StoredSpec                `json:"spec"`
+	SystemTags          []string                  `json:"systemTags"`
 	ChildCount          int                       `json:"childCount"`
 	Volumes             map[string]InstanceVolume `json:"volumes,omitempty"`
 	CredentialRefs      []CredentialReference     `json:"credentialRefs,omitempty"`

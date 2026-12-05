@@ -34,6 +34,7 @@ import (
 	"github.com/vadimzharov/agenthive/internal/apikeys"
 	"github.com/vadimzharov/agenthive/internal/helmutil"
 	"github.com/vadimzharov/agenthive/internal/podadditions"
+	"github.com/vadimzharov/agenthive/internal/role"
 	ahversion "github.com/vadimzharov/agenthive/internal/version"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
@@ -211,6 +212,11 @@ var ErrProvisioning = fmt.Errorf("this instance is still being created -- wait f
 // create when it's back. A cluster-side failure leaves the instance
 // listed as Failed (no rollback); the controller keeps retrying.
 func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) (*Instance, error) {
+	tags, err := ValidateTags(req.Tags)
+	if err != nil {
+		return nil, err
+	}
+	req.Tags = tags
 	if req.ParentID != "" {
 		release, err := p.lockChildCreate(ctx, req.ParentID)
 		if err != nil {
@@ -430,6 +436,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	}
 
 	spec := StoredSpec{
+		Tags:                        req.Tags,
 		ParentID:                    req.ParentID,
 		DeletionProtection:          req.DeletionProtection,
 		Name:                        req.Name,
@@ -910,6 +917,9 @@ func validateCreateSandboxNamespace(requested string) error {
 // there (Store.Reserve), just later than the user would like. Namespace
 // collisions no longer need a pre-flight: namespaces are random.
 func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateRequest) (checkCreateWarnings, error) {
+	if _, err := ValidateTags(req.Tags); err != nil {
+		return checkCreateWarnings{}, err
+	}
 	if req.ParentID != "" {
 		if err := p.checkChildLimit(ctx, req.ParentID); err != nil {
 			return checkCreateWarnings{}, err
@@ -1377,6 +1387,13 @@ func (p *Provisioner) waitForVolumeResize(ctx context.Context, spec StoredSpec) 
 // RestartPending until the admin calls Restart (see restart.go, issue
 // #48).
 func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, wait bool) (*Instance, error) {
+	if req.Tags != nil {
+		tags, err := ValidateTags(req.Tags)
+		if err != nil {
+			return nil, err
+		}
+		req.Tags = tags
+	}
 	if req.Env != nil {
 		if err := validateCustomEnv(req.Env); err != nil {
 			return nil, err
@@ -1462,6 +1479,9 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	}
 
 	spec := *existing
+	if req.Tags != nil {
+		spec.Tags = req.Tags
+	}
 	if req.DeletionProtection != nil {
 		spec.DeletionProtection = *req.DeletionProtection
 	}
@@ -1732,6 +1752,20 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 		if reflect.DeepEqual(comparison, *existing) {
 			if err := p.store.SetDeletionProtection(ctx, id, spec.DeletionProtection, ActorFrom(ctx)); err != nil {
 				return nil, err
+			}
+			latest, err := p.store.GetByID(ctx, id)
+			if err != nil {
+				return nil, err
+			}
+			return p.toInstance(ctx, *latest), nil
+		}
+	}
+	if !slicesEqualStrings(spec.Tags, existing.Tags) {
+		comparison := spec
+		comparison.Tags = existing.Tags
+		if reflect.DeepEqual(comparison, *existing) {
+			if err := p.store.SetTags(ctx, id, spec.Tags); err != nil {
+				return nil, fmt.Errorf("updating tags: %w", err)
 			}
 			latest, err := p.store.GetByID(ctx, id)
 			if err != nil {
@@ -2497,7 +2531,7 @@ func (p *Provisioner) credentialMetadata(ctx context.Context) map[string]Credent
 
 func (p *Provisioner) toInstanceWithLibraryAndFingerprint(ctx context.Context, spec StoredSpec, library map[string]string, inputs renderInputs, settingsErr error, chartHash string) *Instance {
 	phase, msg := computeStatus(ctx, p.k8s, spec)
-	inst := &Instance{Spec: spec, Phase: phase, Message: msg}
+	inst := &Instance{Spec: spec, SystemTags: systemTags(spec, ctx), Phase: phase, Message: msg}
 	var instancePVCs *corev1.PersistentVolumeClaimList
 	if firstNonEmpty(spec.Mode, "persistent") == "persistent" && p.k8s != nil {
 		inst.Volumes = map[string]InstanceVolume{}
@@ -2603,6 +2637,21 @@ func (p *Provisioner) toInstanceWithLibraryAndFingerprint(ctx context.Context, s
 	inst.CapabilitiesStatus = spec.CapabilitiesStatus
 	inst.Capabilities = spec.Capabilities
 	return inst
+}
+
+func systemTags(spec StoredSpec, ctx context.Context) []string {
+	tags := []string{"type:" + string(spec.AgentType), "mode:" + spec.Mode}
+	if spec.ParentID != "" {
+		tags = append(tags, "parent:"+spec.ParentID)
+	}
+	for id := range spec.Capabilities {
+		tags = append(tags, "cap:"+id)
+	}
+	if role.IsAdmin(ctx) {
+		tags = append(tags, "owner:"+effectiveOwner(spec.Owner))
+	}
+	sort.Strings(tags)
+	return tags
 }
 
 func (p *Provisioner) resolveCustomSkills(ctx context.Context, names []string) (map[string]string, error) {

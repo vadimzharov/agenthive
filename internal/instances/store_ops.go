@@ -76,6 +76,38 @@ func (s *Store) GetCR(ctx context.Context, id string) (*v1alpha1.AgentInstance, 
 	return fromUnstructured(u)
 }
 
+// SetTags changes only AgentInstance metadata, avoiding a generation bump and reconciliation.
+func (s *Store) SetTags(ctx context.Context, id string, tags []string) error {
+	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		cr, err := s.GetCR(ctx, id)
+		if err != nil {
+			return err
+		}
+		labels := cloneStringMap(cr.Labels)
+		for key := range labels {
+			if strings.HasPrefix(key, "tag.agenthive.io/") {
+				delete(labels, key)
+			}
+		}
+		for _, tag := range tags {
+			key, value, hasValue := strings.Cut(tag, ":")
+			label := "tag.agenthive.io/" + key
+			if hasValue {
+				labels[label] = value
+			} else {
+				labels[label] = ""
+			}
+		}
+		cr.Labels = labels
+		u, err := toUnstructured(cr)
+		if err != nil {
+			return err
+		}
+		_, err = s.crs().Update(ctx, u, metav1.UpdateOptions{})
+		return err
+	})
+}
+
 // UpdateStatus applies mutate to the latest status of AgentInstance id and
 // writes it, retrying on conflicts.
 func (s *Store) UpdateStatus(ctx context.Context, id string, mutate func(*v1alpha1.AgentInstanceStatus)) error {
