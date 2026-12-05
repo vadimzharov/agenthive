@@ -374,6 +374,44 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /api/settings/internal-tls-status:
+    get:
+      operationId: getInternalTLSStatus
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Get internal TLS status
+      description: Returns certificate source, transition phase, sanitized reason, CA fingerprints, and transition timestamps. Certificate and key material are never returned.
+      tags: [Settings]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "200":
+          description: Internal TLS status.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InternalTLSStatus"
+              examples:
+                switching:
+                  value:
+                    mode: cert-manager
+                    ready: true
+                    reason: ""
+                    phase: overlap
+                    activeSource: builtin
+                    activeSecret: agenthive-internal-tls-active
+                    activeCAFingerprint: "0123456789abcdef"
+                    oldCAFingerprint: "0123456789abcdef"
+                    newCAFingerprint: "fedcba9876543210"
+                    startedAt: "2026-01-01T00:00:00Z"
+                    publishedAt: "2026-01-01T00:01:00Z"
+                    retireAt: ""
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /api/settings/api-key-expiry:
     get:
       operationId: getAPIKeyExpirySettings
@@ -5921,6 +5959,23 @@ components:
       required:
         - name
         - scope
+
+    InternalTLSStatus:
+      type: object
+      properties:
+        mode: {type: string, enum: [built-in, cert-manager]}
+        ready: {type: boolean}
+        reason: {type: string}
+        phase: {type: string, enum: [stable, overlap, retiring]}
+        activeSource: {type: string, enum: [builtin, cert-manager]}
+        activeSecret: {type: string}
+        activeCAFingerprint: {type: string}
+        oldCAFingerprint: {type: string}
+        newCAFingerprint: {type: string}
+        startedAt: {type: string}
+        publishedAt: {type: string}
+        retireAt: {type: string}
+      required: [mode, ready, reason, phase, activeSource, activeSecret, activeCAFingerprint, oldCAFingerprint, newCAFingerprint, startedAt, publishedAt, retireAt]
 
     APIKeyExpirySettings:
       type: object

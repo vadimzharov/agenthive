@@ -36,6 +36,7 @@ export function SettingsPage() {
         <LLMEndpointsTile />
         <UserFieldGatingTile />
         <APIKeyExpiryTile />
+        <InternalTLSTile />
         <OwnersTile />
       </div>
     </div>
@@ -86,6 +87,34 @@ function APIKeyExpiryTile() {
           <Field label="Default expiry (days)"><Input type="number" min="1" value={settings.defaultExpiryDays} onChange={(event) => { setJustSaved(false); setSettings((current) => ({ ...current, defaultExpiryDays: event.target.value })); }} /></Field>
           <Field label="Maximum expiry (days)"><Input type="number" min="1" value={settings.maxExpiryDays} onChange={(event) => { setJustSaved(false); setSettings((current) => ({ ...current, maxExpiryDays: event.target.value })); }} /></Field>
         </div>
+      )}
+    </SettingsTile>
+  );
+}
+
+function InternalTLSTile() {
+  const [status, setStatus] = useState(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let mounted = true;
+    const load = () => api.getInternalTLSStatus().then((value) => { if (mounted) { setStatus(value); setError(""); } }).catch((err) => { if (mounted) setError(err.message); });
+    load();
+    const timer = setInterval(load, 30000);
+    return () => { mounted = false; clearInterval(timer); };
+  }, []);
+  return (
+    <SettingsTile title="Internal TLS" description="Certificate source and trust transition status for AgentHive's in-cluster HTTPS endpoint.">
+      {!status && !error ? <p className="text-sm text-muted-foreground">Loading…</p> : error ? <p className="text-sm text-destructive">{error}</p> : (
+        <dl className="grid max-w-2xl grid-cols-2 gap-x-6 gap-y-2 text-sm">
+          <dt className="text-muted-foreground">Mode</dt><dd>{status.mode}</dd>
+          <dt className="text-muted-foreground">Ready</dt><dd>{status.ready ? "Yes" : "No"}</dd>
+          <dt className="text-muted-foreground">Status</dt><dd>{status.reason || "Certificate source is ready"}</dd>
+          <dt className="text-muted-foreground">Transition</dt><dd>{status.phase}</dd>
+          <dt className="text-muted-foreground">Serving source</dt><dd>{status.activeSource} ({status.activeSecret})</dd>
+          <dt className="text-muted-foreground">CA fingerprints</dt><dd className="break-all">{status.oldCAFingerprint || "—"} / {status.newCAFingerprint || status.activeCAFingerprint || "—"}</dd>
+          <dt className="text-muted-foreground">Published</dt><dd>{status.publishedAt || "—"}</dd>
+          <dt className="text-muted-foreground">Retire old CA</dt><dd>{status.retireAt || "—"}</dd>
+        </dl>
       )}
     </SettingsTile>
   );

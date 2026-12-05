@@ -20,11 +20,13 @@ import (
 )
 
 const (
-	SecretName      = "agenthive-internal-tls"
-	CAConfigMapName = "agenthive-ca"
-	LeafValidity    = 365 * 24 * time.Hour
-	CAValidity      = 10 * 365 * 24 * time.Hour
-	ReissueBefore   = 30 * 24 * time.Hour
+	SecretName            = "agenthive-internal-tls"
+	ActiveSecretName      = "agenthive-internal-tls-active"
+	CertManagerSecretName = "agenthive-internal-tls-cert-manager"
+	CAConfigMapName       = "agenthive-ca"
+	LeafValidity          = 365 * 24 * time.Hour
+	CAValidity            = 10 * 365 * 24 * time.Hour
+	ReissueBefore         = 30 * 24 * time.Hour
 )
 
 // DNSNames returns the two service DNS names accepted by the certificate.
@@ -103,6 +105,38 @@ func EnsureSecret(client kubernetes.Interface, namespace, service, clusterDomain
 		return nil, fmt.Errorf("create TLS secret: %w", err)
 	}
 	return created, nil
+}
+
+// EnsureActiveSecret seeds the listener's committed certificate without ever
+// allowing an external issuer to overwrite the built-in renewal Secret.
+func EnsureActiveSecret(client kubernetes.Interface, namespace string, source *corev1.Secret) (*corev1.Secret, error) {
+	ctx := context.Background()
+	secrets := client.CoreV1().Secrets(namespace)
+	active, err := secrets.Get(ctx, ActiveSecretName, metav1.GetOptions{})
+	if err == nil {
+		return active, nil
+	}
+	if !apierrors.IsNotFound(err) {
+		return nil, err
+	}
+	active = &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: ActiveSecretName, Namespace: namespace, Labels: map[string]string{ManagedByLabel: ManagedByValue}}, Type: corev1.SecretTypeTLS, Data: map[string][]byte{"tls.crt": append([]byte(nil), source.Data["tls.crt"]...), "tls.key": append([]byte(nil), source.Data["tls.key"]...)}}
+	created, err := secrets.Create(ctx, active, metav1.CreateOptions{})
+	if apierrors.IsAlreadyExists(err) {
+		return secrets.Get(ctx, ActiveSecretName, metav1.GetOptions{})
+	}
+	return created, err
+}
+
+func copyActive(client kubernetes.Interface, namespace string, source *corev1.Secret) error {
+	ctx := context.Background()
+	secrets := client.CoreV1().Secrets(namespace)
+	active, err := secrets.Get(ctx, ActiveSecretName, metav1.GetOptions{})
+	if err != nil {
+		return err
+	}
+	active.Data = map[string][]byte{"tls.crt": append([]byte(nil), source.Data["tls.crt"]...), "tls.key": append([]byte(nil), source.Data["tls.key"]...)}
+	_, err = secrets.Update(ctx, active, metav1.UpdateOptions{})
+	return err
 }
 
 func LeafNeedsRenewal(sec *corev1.Secret, now time.Time) bool {

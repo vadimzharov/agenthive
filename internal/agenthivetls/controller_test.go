@@ -12,7 +12,7 @@ import (
 func TestPublisherOnlyTouchesManagedNamespaces(t *testing.T) {
 	c := fake.NewSimpleClientset(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "agent-a", Labels: map[string]string{ManagedByLabel: ManagedByValue}}}, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "capability", Labels: map[string]string{ManagedByLabel: ManagedByValue, "agenthive.io/capability": "k8s-sandbox"}}}, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "foreign"}})
 	ctl := Controller{Client: c, Namespace: "control", Enabled: true}
-	if err := ctl.publish(context.Background(), []byte("public-ca")); err != nil {
+	if _, err := ctl.publish(context.Background(), []byte("public-ca")); err != nil {
 		t.Fatal(err)
 	}
 	cm, err := c.CoreV1().ConfigMaps("agent-a").Get(context.Background(), CAConfigMapName, metav1.GetOptions{})
@@ -22,7 +22,7 @@ func TestPublisherOnlyTouchesManagedNamespaces(t *testing.T) {
 	if cm.Data["ca.crt"] != "public-ca" {
 		t.Fatal("CA not published")
 	}
-	if err := ctl.publish(context.Background(), []byte("rotated-ca")); err != nil {
+	if _, err := ctl.publish(context.Background(), []byte("rotated-ca")); err != nil {
 		t.Fatal(err)
 	}
 	cm, err = c.CoreV1().ConfigMaps("agent-a").Get(context.Background(), CAConfigMapName, metav1.GetOptions{})
