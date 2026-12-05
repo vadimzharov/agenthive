@@ -466,6 +466,17 @@ by default, since a terminal is a materially bigger blast radius than
 opencode's constrained web UI (shell-out risk from most of these CLIs,
 not just "chat with the agent").
 
+Since v0.7.1, ttyd doesn't start tmux directly: it runs `agenthive-session`,
+a launcher script the instance chart mounts from its entrypoint ConfigMap.
+With no argument it attaches the `agent` tmux session (creating it if
+needed); with ttyd's `?arg=<name>` it attaches that session instead, which
+is how the UI's terminal tabs work. `POST /api/instances/{id}/sessions` runs
+the same script through `exec` with `AGENTHIVE_SESSION_DETACH=1` to create
+a detached session, and `DELETE` runs `tmux kill-session`. The launcher
+starts the agent's CLI in the session (`opencode attach` against the
+agent's own opencode server for opencode), so every tab shares the
+workspace, the container and its memory limit.
+
 `agentType` is create-only, like `cloneRepo`'s fields -- no
 `UpdateRequest` field exists for it at all. Changing it in place would
 mean swapping the main container's image/launch/mount layout entirely

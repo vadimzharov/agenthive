@@ -174,6 +174,20 @@ Other opencode configuration sources can also affect the effective value.
 edit a conflicting `opencode.jsonc`, then save a new config if you need a
 fresh snapshot. See [the opencode.jsonc conflict](../use/create-edit-agent.md#restore-from-saved-config).
 
+## Every terminal tab ended at once {#every-terminal-tab-ended-at-once}
+
+The agent's [terminal tabs](../use/agent-page.md#terminal-tabs) all run in
+one container and share its memory limit. When the agents in them use more
+memory together than the limit allows, the kernel kills the container, and
+every tab ends. The agent's **Status** tab shows the container's last state
+as `OOMKilled`, and its restart count goes up.
+
+Raise the agent's memory limit (Edit → **Advanced → Resources**), or run
+fewer tabs at once. Cluster admins can set the kubelet option
+`singleProcessOOMKill: true` on nodes that support it (Kubernetes 1.32 and
+later, with cgroup v2): the kernel then kills only the process that used the
+most memory, so one tab ends instead of all of them.
+
 ## An agent stays in Deleting
 
 **What you see:** An agent remains in **Deleting**, and its namespace has

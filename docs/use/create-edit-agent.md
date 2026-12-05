@@ -254,6 +254,8 @@ Under **Advanced → Resources**, set a CPU request, memory request and memory
 limit for the agent's main container. A request tells Kubernetes what amount
 to plan for when choosing a node for the agent. The memory limit caps how much
 memory the agent can use; exceeding it can cause the container to be stopped.
+All [terminal tabs](agent-page.md#terminal-tabs) on the agent page run in
+this container and share the limit.
 
 Leave a field empty to use the selected agent type's default, shown as the
 placeholder. Admins can change these defaults in **Settings → Agent
