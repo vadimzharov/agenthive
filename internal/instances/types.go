@@ -37,6 +37,8 @@ import (
 // the library's Secret, not even transiently in a request this package
 // handles).
 type StoredSpec struct {
+	// Tags are user-assigned labels stored on AgentInstance metadata.
+	Tags []string `json:"tags,omitempty"`
 	// ParentID links child instances to the orchestrator that created them.
 	ParentID string `json:"parentId,omitempty"`
 	// VolumeClaimNames preserve the Kubernetes PVC names across chart changes.
@@ -582,6 +584,7 @@ type TaskSummary struct {
 // Kubernetes Secret, never into AgentHive's own store.
 type CreateRequest struct {
 	ParentID           string   `json:"-"`
+	Tags               []string `json:"tags,omitempty"`
 	Env                []EnvVar `json:"env,omitempty"`
 	DeletionProtection bool     `json:"deletionProtection,omitempty"`
 	Name               string   `json:"name"`
@@ -827,6 +830,8 @@ type CreateRequest struct {
 // present/absent distinction instead (see their own comments) so a
 // multi-select UI can unambiguously detach everything, not just add.
 type UpdateRequest struct {
+	// nil keeps existing tags; an empty list clears them.
+	Tags []string `json:"tags"`
 	// nil keeps existing values; non-nil replaces them, including an empty list.
 	Env                []EnvVar `json:"env"`
 	DeletionProtection *bool    `json:"deletionProtection,omitempty"`
