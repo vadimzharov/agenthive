@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/role"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
@@ -112,7 +113,7 @@ func TestTagAndProtectionMetadataUpdateDoesNotWriteRequest(t *testing.T) {
 	if _, ok := after.Labels["tag.agenthive.io/old"]; ok {
 		t.Fatalf("stale tag label remains: %#v", after.Labels)
 	}
-	if _, err := p.Update(ctx, spec.ID, UpdateRequest{Tags: []string{"team:search"}, ImageTag: "v2"}, false); err != nil {
+	if _, err := p.Update(role.With(ctx, "admin"), spec.ID, UpdateRequest{Tags: []string{"team:search"}, ImageTag: "v2"}, false); err != nil {
 		t.Fatalf("mixed tags and image update: %v", err)
 	}
 	mixed, err := store.GetCR(ctx, spec.ID)
