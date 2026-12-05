@@ -36,6 +36,37 @@ const agentSettingsConfigMapName = "agent-settings"
 // Value is JSON: {"<key>":{"by":"<actor>","at":"<RFC3339>"}}
 const settingsUpdatedAnnotation = "agenthive.io/settings-updated"
 
+const networkPolicySettingKey = "global.networkPolicy"
+
+// NetworkPolicySetting is the live fleet-wide instance ingress policy.
+type NetworkPolicySetting struct {
+	Mode        string              `json:"mode"`
+	IngressFrom []NetworkPolicyPeer `json:"ingressFrom"`
+}
+
+func (s *AgentSettingsStore) GetNetworkPolicySetting(ctx context.Context) (*NetworkPolicySetting, error) {
+	data, err := s.rawOverrides(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if raw := data[networkPolicySettingKey]; raw != "" {
+		var setting NetworkPolicySetting
+		if err := json.Unmarshal([]byte(raw), &setting); err != nil {
+			return nil, fmt.Errorf("decoding network policy setting: %w", err)
+		}
+		return &setting, nil
+	}
+	return nil, nil
+}
+
+func (s *AgentSettingsStore) SetNetworkPolicySetting(ctx context.Context, setting NetworkPolicySetting) error {
+	raw, err := json.Marshal(setting)
+	if err != nil {
+		return err
+	}
+	return s.setJSONKey(ctx, networkPolicySettingKey, string(raw))
+}
+
 // storageClassNameKey is the flat key storing the fleet-wide default
 // StorageClass -- applied to every PVC (config/data/workspace,
 // code-server, buildkitd cache) of every instance, across all agent

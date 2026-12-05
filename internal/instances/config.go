@@ -65,6 +65,9 @@ type ProvisionerConfig struct {
 	// "restricted" (from limited to AgentHive ns, same ns, sandbox ns, and
 	// ingressFrom peers). Only takes effect when auth.mode is local/proxy.
 	ExposedPorts string
+	// NetworkPolicyMode is an optional explicit initial mode (open, restricted,
+	// restricted-cilium); persisted settings take precedence after startup.
+	NetworkPolicyMode string
 	// IngressFrom is a list of raw NetworkPolicyPeer objects
 	// (namespaceSelector/podSelector/ipBlock) used as additional ingress
 	// allow rules in restricted mode.

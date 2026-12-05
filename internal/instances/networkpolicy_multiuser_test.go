@@ -1,8 +1,12 @@
 package instances
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"log"
+	"strings"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
@@ -15,6 +19,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/intstr"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	"k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 )
 
 func newTestProvisionerNP(t *testing.T, authMode, exposedPorts, ciliumGatewayIngress string, ciliumCRD bool) (*Provisioner, *fake.Clientset) {
@@ -45,6 +50,11 @@ func newTestProvisionerNP(t *testing.T, authMode, exposedPorts, ciliumGatewayIng
 		agentSettings: settings,
 		cfg:           cfg,
 	}
+	initialMode := exposedPorts
+	if ciliumCRD && exposedPorts == "restricted" && ciliumGatewayIngress == "auto" {
+		initialMode = "restricted-cilium"
+	}
+	p.networkPolicySetting.Store(&NetworkPolicySetting{Mode: initialMode, IngressFrom: append([]NetworkPolicyPeer(nil), cfg.IngressFrom...)})
 
 	if ciliumCRD {
 		p.ciliumCRDExists.Store(true)
@@ -61,8 +71,10 @@ func TestExposedPortsMode(t *testing.T) {
 		want       string
 	}{
 		{"none + restricted → open", "none", "restricted", "open"},
+		{"none + restricted-cilium → open", "none", "restricted-cilium", "open"},
 		{"none + open → open", "none", "open", "open"},
 		{"local + restricted → restricted", "local", "restricted", "restricted"},
+		{"local + restricted-cilium → restricted-cilium", "local", "restricted-cilium", "restricted-cilium"},
 		{"local + open → open", "local", "open", "open"},
 		{"proxy + restricted → restricted", "proxy", "restricted", "restricted"},
 		{"proxy + open → open", "proxy", "open", "open"},
@@ -74,6 +86,153 @@ func TestExposedPortsMode(t *testing.T) {
 				t.Errorf("got %q, want %q", got, c.want)
 			}
 		})
+	}
+}
+
+func TestNetworkPolicySettingsSeedOnceAndStoredWins(t *testing.T) {
+	ctx := context.Background()
+	p, _ := newTestProvisionerNP(t, "local", "restricted", "false", false)
+	p.cfg.IngressFrom = []NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "192.0.2.0/24"}}}
+	first, _, err := p.NetworkPolicySettings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.Mode != "restricted" || len(first.IngressFrom) != 1 {
+		t.Fatalf("seeded setting = %+v", first)
+	}
+	p.cfg.ExposedPorts = "open"
+	p.cfg.IngressFrom = nil
+	second, _, err := p.NetworkPolicySettings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.Mode != first.Mode || len(second.IngressFrom) != 1 {
+		t.Fatalf("stored setting changed after chart defaults changed: %+v", second)
+	}
+}
+
+func TestNetworkPolicySeedMappings(t *testing.T) {
+	cases := []struct {
+		name, mode, exposed, gateway string
+		cilium                       bool
+		want                         string
+	}{
+		{"explicit mode wins", "restricted", "open", "auto", true, "restricted"},
+		{"open ignores gateway", "", "open", "auto", true, "open"},
+		{"restricted false", "", "restricted", "false", true, "restricted"},
+		{"restricted auto with cilium", "", "restricted", "auto", true, "restricted-cilium"},
+		{"restricted auto without cilium", "", "restricted", "auto", false, "restricted"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p, _ := newTestProvisionerNP(t, "local", tc.exposed, tc.gateway, tc.cilium)
+			p.cfg.NetworkPolicyMode = tc.mode
+			got, _, err := p.NetworkPolicySettings(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Mode != tc.want {
+				t.Fatalf("mode=%q want %q", got.Mode, tc.want)
+			}
+		})
+	}
+}
+
+func TestNetworkPolicyChartDriftWarningLoggedOnce(t *testing.T) {
+	p, _ := newTestProvisionerNP(t, "local", "open", "false", false)
+	if err := p.agentSettings.SetNetworkPolicySetting(context.Background(), NetworkPolicySetting{Mode: "restricted"}); err != nil {
+		t.Fatal(err)
+	}
+	var output bytes.Buffer
+	original := log.Writer()
+	log.SetOutput(&output)
+	defer log.SetOutput(original)
+	for i := 0; i < 2; i++ {
+		if _, _, err := p.NetworkPolicySettings(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := strings.Count(output.String(), "chart values differ from the stored setting"); got != 1 {
+		t.Fatalf("drift warning count=%d, want 1; logs=%s", got, output.String())
+	}
+}
+
+func TestNetworkPolicySettingsReadDoesNotOverwritePutSnapshot(t *testing.T) {
+	p, _ := newTestProvisionerNP(t, "local", "open", "false", false)
+	ctx := context.Background()
+	if _, _, err := p.NetworkPolicySettings(ctx); err != nil {
+		t.Fatal(err)
+	}
+	want := NetworkPolicySetting{Mode: "restricted", IngressFrom: []NetworkPolicyPeer{}}
+	if _, _, err := p.SetNetworkPolicySettings(ctx, want); err != nil {
+		t.Fatal(err)
+	}
+	got, _, err := p.NetworkPolicySettings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Mode != want.Mode || p.networkPolicySetting.Load().Mode != want.Mode {
+		t.Fatalf("GET changed PUT snapshot: got=%+v snapshot=%+v", got, p.networkPolicySetting.Load())
+	}
+}
+
+func TestNetworkPolicySettingValidationErrors(t *testing.T) {
+	ctx := context.Background()
+	t.Run("unknown mode", func(t *testing.T) {
+		p, _ := newTestProvisionerNP(t, "local", "open", "false", false)
+		_, _, err := p.SetNetworkPolicySettings(ctx, NetworkPolicySetting{Mode: "bogus"})
+		var validation NetworkPolicyValidationError
+		if !errors.As(err, &validation) {
+			t.Fatalf("expected typed validation error, got %v", err)
+		}
+	})
+	t.Run("missing Cilium CRD", func(t *testing.T) {
+		p, _ := newTestProvisionerNP(t, "local", "open", "false", false)
+		_, _, err := p.SetNetworkPolicySettings(ctx, NetworkPolicySetting{Mode: "restricted-cilium"})
+		if err == nil || !strings.Contains(err.Error(), "CiliumNetworkPolicy CRD") {
+			t.Fatalf("error = %v", err)
+		}
+	})
+	t.Run("API rejects peer with field attribution", func(t *testing.T) {
+		p, client := newTestProvisionerNP(t, "local", "open", "false", false)
+		client.PrependReactor("create", "networkpolicies", func(action k8stesting.Action) (bool, runtime.Object, error) {
+			create := action.(k8stesting.CreateAction)
+			if create.GetObject().(*networkingv1.NetworkPolicy).Name == "agenthive-peer-validation" {
+				return true, nil, fmt.Errorf("peer invalid")
+			}
+			return false, nil, nil
+		})
+		_, _, err := p.SetNetworkPolicySettings(ctx, NetworkPolicySetting{Mode: "restricted", IngressFrom: []NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "broken"}}}})
+		if err == nil || !strings.Contains(err.Error(), "ingressFrom[0]") {
+			t.Fatalf("error lacks ingressFrom[0]: %v", err)
+		}
+	})
+}
+
+func TestCapabilityFleetPeerPolicyTracksLivePeersAndDeletesWhenEmpty(t *testing.T) {
+	p, client := newTestProvisionerNP(t, "local", "restricted", "false", false)
+	ctx := context.Background()
+	policy := &networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Name: "allow-ui-from-fleet-peers", Namespace: "hive-x-ui", Labels: map[string]string{managedByLabel: managedByValue}}, Spec: networkingv1.NetworkPolicySpec{Ingress: []networkingv1.NetworkPolicyIngressRule{{}}}}
+	if _, err := client.NetworkingV1().NetworkPolicies(policy.Namespace).Create(ctx, policy, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	p.networkPolicySetting.Store(&NetworkPolicySetting{Mode: "restricted", IngressFrom: []NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "192.0.2.0/24"}}}})
+	if err := p.reconcileCapabilityFleetPeers(ctx, policy.Namespace); err != nil {
+		t.Fatal(err)
+	}
+	updated, err := client.NetworkingV1().NetworkPolicies(policy.Namespace).Get(ctx, policy.Name, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(updated.Spec.Ingress) != 1 || updated.Spec.Ingress[0].From[0].IPBlock.CIDR != "192.0.2.0/24" {
+		t.Fatalf("live peers not applied: %+v", updated.Spec.Ingress)
+	}
+	p.networkPolicySetting.Store(&NetworkPolicySetting{Mode: "restricted"})
+	if err := p.reconcileCapabilityFleetPeers(ctx, policy.Namespace); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.NetworkingV1().NetworkPolicies(policy.Namespace).Get(ctx, policy.Name, metav1.GetOptions{}); !apierrors.IsNotFound(err) {
+		t.Fatalf("empty peer policy still exists: %v", err)
 	}
 }
 
@@ -138,6 +297,7 @@ func TestNetworkPolicyRestricted(t *testing.T) {
 	p.cfg.IngressFrom = []NetworkPolicyPeer{
 		{NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": "cilium-system"}}},
 	}
+	p.networkPolicySetting.Store(&NetworkPolicySetting{Mode: "restricted", IngressFrom: p.cfg.IngressFrom})
 	ctx := context.Background()
 
 	if err := p.ensureNetworkPolicies(ctx, "hive-test", "opencode-01"); err != nil {
@@ -242,6 +402,7 @@ func TestNetworkPolicyRestrictedCiliumAuto(t *testing.T) {
 		cfg:           cfg,
 	}
 	p.ciliumCRDExists.Store(true)
+	p.networkPolicySetting.Store(&NetworkPolicySetting{Mode: "restricted-cilium"})
 
 	ctx := context.Background()
 	ports := []networkingv1.NetworkPolicyPort{
@@ -449,6 +610,7 @@ func TestForeignPolicyNotTouched(t *testing.T) {
 	// Switch to open mode.
 	p.cfg.AuthMode = "none"
 	p.cfg.ExposedPorts = "open"
+	p.networkPolicySetting.Store(&NetworkPolicySetting{Mode: "open"})
 
 	// Re-apply open policies.
 	if err := p.ensureNetworkPolicies(ctx, "hive-test", "opencode-01"); err != nil {
@@ -507,6 +669,7 @@ func TestIngressFromWithPodSelectorAndIPBlock(t *testing.T) {
 		agentSettings: settings,
 		cfg:           cfg,
 	}
+	p.networkPolicySetting.Store(&NetworkPolicySetting{Mode: "restricted", IngressFrom: append([]NetworkPolicyPeer(nil), cfg.IngressFrom...)})
 
 	ctx := context.Background()
 	if err := p.ensureNetworkPolicies(ctx, "hive-test", "opencode-01"); err != nil {
@@ -773,11 +936,35 @@ func TestSandboxCiliumPolicyNotPortScoped(t *testing.T) {
 	}
 }
 
-func TestCiliumFalseSkipsDiscovery(t *testing.T) {
+func TestRestrictedFalseDoesNotEnableCiliumPolicy(t *testing.T) {
 	p, _ := newTestProvisionerNP(t, "local", "restricted", "false", true)
-	p.CheckCiliumCRD(context.Background()) // no restConfig: must not reach discovery
-	if p.ciliumCRDExists.Load() {
-		t.Fatal("ciliumGatewayIngress=false must leave the add-on off")
+	if err := p.ensureCiliumGatewayPolicy(context.Background(), "hive-a", nil); err != nil {
+		t.Fatal(err)
+	}
+	if cnpFor(t, p, "hive-a") != nil {
+		t.Fatal("restricted mode with ciliumGatewayIngress=false created a Cilium policy")
+	}
+}
+
+func TestCiliumGatewayPolicySkipsMissingSandboxNamespace(t *testing.T) {
+	p, client := newTestProvisionerNP(t, "local", "restricted", "auto", true)
+	ctx := context.Background()
+
+	if err := p.ensureCiliumGatewayPolicyIfNamespaceExists(ctx, "hive-a-sandbox", nil); err != nil {
+		t.Fatalf("missing optional sandbox namespace: %v", err)
+	}
+	if cnpFor(t, p, "hive-a-sandbox") != nil {
+		t.Fatal("created a Cilium policy in a missing sandbox namespace")
+	}
+
+	if _, err := client.CoreV1().Namespaces().Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "hive-a-sandbox"}}, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.ensureCiliumGatewayPolicyIfNamespaceExists(ctx, "hive-a-sandbox", nil); err != nil {
+		t.Fatalf("existing sandbox namespace: %v", err)
+	}
+	if cnpFor(t, p, "hive-a-sandbox") == nil {
+		t.Fatal("did not create Cilium policy in existing sandbox namespace")
 	}
 }
 
