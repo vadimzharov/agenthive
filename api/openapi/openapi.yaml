@@ -6143,7 +6143,7 @@ components:
           type: [boolean, 'null']
           description: Whether supported agent containers use a read-only root filesystem. Omitted or null keeps the current value.
         tags:
-          type: [array, 'null']
+          type: array
           maxItems: 20
           items:
             type: string
