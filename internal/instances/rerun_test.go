@@ -125,6 +125,25 @@ func TestRerunRejectsDeleting(t *testing.T) {
 	}
 }
 
+func TestSaveRerunPreservesTagLabels(t *testing.T) {
+	p, _ := newTestProvisionerNP(t, "none", "open", "auto", false)
+	spec := fullSpec()
+	spec.Provisioning = false
+	spec.Mode = "task"
+	spec.TaskStatus = "Succeeded"
+	mustReserve(t, p.store, spec)
+	if err := p.store.SaveRerun(context.Background(), spec.ID, spec, "rerun-request"); err != nil {
+		t.Fatal(err)
+	}
+	cr, err := p.store.GetCR(context.Background(), spec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cr.Labels["tag.agenthive.io/team"] != "payments" || cr.Labels["tag.agenthive.io/experimental"] != "" {
+		t.Fatalf("rerun lost tag labels: %#v", cr.Labels)
+	}
+}
+
 // TestRerunRejectsNotFound ensures the API returns ErrNotFound when the
 // instance doesn't exist.
 func TestSaveRerunResourceVersionMismatchIsConflict(t *testing.T) {

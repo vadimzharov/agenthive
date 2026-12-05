@@ -372,6 +372,27 @@ func TestTransferOwnerMovesChildrenAndRollsBackPartialFailure(t *testing.T) {
 	}
 }
 
+func TestTransferOwnerPreservesTagLabels(t *testing.T) {
+	k8s := fake.NewSimpleClientset()
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{agentInstanceGVR: "AgentInstanceList"})
+	store := NewStore(k8s, dyn, "agenthive")
+	prov := NewProvisioner(k8s, dyn, nil, nil, store, nil, nil, nil, ProvisionerConfig{}, nil)
+	spec := StoredSpec{ID: "bcdfghjklmnp", Name: "tagged", Namespace: "hive-bcdfghjklmnp", Owner: "local:alice", Mode: "persistent", AgentType: AgentOpenCode, Tags: []string{"team:payments", "experimental"}}
+	if err := store.Reserve(context.Background(), spec, "request-1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := prov.TransferOwner(context.Background(), spec.ID, "local:bob"); err != nil {
+		t.Fatal(err)
+	}
+	cr, err := store.GetCR(context.Background(), spec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cr.Labels["tag.agenthive.io/team"] != "payments" || cr.Labels["tag.agenthive.io/experimental"] != "" {
+		t.Fatalf("owner transfer lost tag labels: %#v", cr.Labels)
+	}
+}
+
 // TestTransferOwnerRollbackOnCRFailure: when the CR update fails, the new
 // claim is rolled back and the old owner/claim are intact.
 func TestTransferOwnerRollbackOnCRFailure(t *testing.T) {
