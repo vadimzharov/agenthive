@@ -3,6 +3,7 @@ import { TTY_HINT, writeClipboard } from "../lib/terminalClipboard";
 import { createTTYUploadMessageHandler } from "../lib/ttyUpload";
 import { releaseEdge, sgrMouseRelease, terminalClipboardAction } from "../lib/terminalCopy";
 import { validateOpenUrl } from "../lib/openUrl";
+import { ConfirmDialog } from "./ui/confirm-dialog";
 
 // Embeds an instance's own ttyd terminal directly in the dashboard,
 // reverse-proxied by AgentHive's backend (see internal/apiserver/
@@ -36,6 +37,7 @@ export function AgentTerminalPage({ instance, onUploadFiles, pendingInsert = "",
   const [sessions, setSessions] = useState(["agent"]);
   const [activeSession, setActiveSession] = useState("agent");
   const [sessionError, setSessionError] = useState("");
+  const [closeTarget, setCloseTarget] = useState(null);
   activeTabRef.current = activeSession;
 
   const sessionsURL = `/api/instances/${encodeURIComponent(id)}/sessions`;
@@ -192,13 +194,21 @@ export function AgentTerminalPage({ instance, onUploadFiles, pendingInsert = "",
         <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Terminal sessions">
           {sessions.map((session) => <div key={session} className={`flex items-center rounded border ${activeSession === session ? "border-primary bg-muted" : "border-border"}`}>
             <button type="button" role="tab" aria-selected={activeSession === session} className="px-3 py-1 text-sm" onClick={() => setActiveSession(session)}>{session}</button>
-            {session !== "agent" && <button type="button" aria-label={`Close ${session} tab`} className="px-2 text-muted-foreground hover:text-foreground" onClick={() => void closeSession(session)}>×</button>}
+            {session !== "agent" && <button type="button" aria-label={`Close ${session} tab`} className="px-2 text-muted-foreground hover:text-foreground" onClick={() => setCloseTarget(session)}>×</button>}
           </div>)}
           <button type="button" className="rounded border border-border px-3 py-1 text-sm disabled:cursor-not-allowed disabled:opacity-50" disabled={sessions.length >= 4} title={sessions.length >= 4 ? "Up to 4 sessions per instance" : "New terminal tab"} onClick={() => void createSession()}>+</button>
         </div>
         <p className="mt-1 text-xs text-muted-foreground">Tabs share the same workspace and container memory.</p>
         {sessionError && <p role="alert" className="mt-1 text-sm text-destructive">{sessionError}</p>}
       </div>
+      <ConfirmDialog
+        open={closeTarget !== null}
+        onOpenChange={(open) => { if (!open) setCloseTarget(null); }}
+        title={`Close tab "${closeTarget}"?`}
+        description="This ends the agent running in this tab. Its files stay in the workspace; other tabs keep running."
+        confirmLabel="Close tab"
+        onConfirm={async () => { const target = closeTarget; setCloseTarget(null); await closeSession(target); }}
+      />
       {dragRef.current.active && (
         <div className="pointer-events-none absolute inset-x-4 top-12 bottom-4 z-10 flex items-center justify-center rounded-lg border-2 border-dashed border-primary bg-background/90 text-sm text-foreground">
           Drop {dragRef.current.count ? `${dragRef.current.count} file${dragRef.current.count === 1 ? "" : "s"}` : "files"} to upload to the agent's uploads directory · up to 10 files per batch
