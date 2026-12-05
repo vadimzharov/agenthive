@@ -448,6 +448,7 @@ function HubHex({ instance, pos, w, h, onRestart, onUpdate, onOpenAgentTab, pare
       <span className="rounded border border-border px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">
         {agentLabel}
       </span>
+      {[...(instance.spec.tags || []).map((tag) => [tag, false]), ...(instance.systemTags || []).map((tag) => [tag, true])].length > 0 && <div className="flex max-w-[104px] flex-wrap justify-center gap-0.5">{[...(instance.spec.tags || []).map((tag) => [tag, false]), ...(instance.systemTags || []).map((tag) => [tag, true])].slice(0, 3).map(([tag, system]) => <span key={`${system}-${tag}`} className={`rounded-full border px-1 py-0.5 text-[8px] ${system ? "border-border text-muted-foreground" : "border-accent/40 text-accent"}`}>{tag}</span>)}</div>}
       {parentName && <span className="max-w-[92px] truncate text-[9px] text-muted-foreground">child of {parentName}</span>}
       {isTask && (
         <span className="flex items-center gap-1 rounded border border-border px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">
