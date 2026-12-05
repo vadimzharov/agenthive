@@ -405,6 +405,22 @@ func (p *Provisioner) ensureCiliumGatewayPolicy(ctx context.Context, namespace s
 	return nil
 }
 
+// Sandbox namespaces are optional and may not exist for instances without a
+// sandbox capability. Reconciliation should apply the Cilium policy when the
+// namespace exists, while treating its absence as a normal state.
+func (p *Provisioner) ensureCiliumGatewayPolicyIfNamespaceExists(ctx context.Context, namespace string, exposedPorts []networkingv1.NetworkPolicyPort) error {
+	if p.k8s != nil {
+		_, err := p.k8s.CoreV1().Namespaces().Get(ctx, namespace, metav1.GetOptions{})
+		if apierrors.IsNotFound(err) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("checking namespace %s: %w", namespace, err)
+		}
+	}
+	return p.ensureCiliumGatewayPolicy(ctx, namespace, exposedPorts)
+}
+
 func portsToCiliumPorts(ports []networkingv1.NetworkPolicyPort) []interface{} {
 	out := make([]interface{}, 0, len(ports))
 	for _, p := range ports {
@@ -494,7 +510,7 @@ func (p *Provisioner) reconcileNetworkPolicies(ctx context.Context) (int, []Netw
 			}
 		}
 		if mode != "open" && p.ciliumCRDExists.Load() {
-			if err := p.ensureCiliumGatewayPolicy(ctx, spec.Namespace+"-sandbox", nil); err != nil {
+			if err := p.ensureCiliumGatewayPolicyIfNamespaceExists(ctx, spec.Namespace+"-sandbox", nil); err != nil {
 				failed = append(failed, NetworkPolicyFailure{Namespace: spec.Namespace + "-sandbox", Error: err.Error()})
 			}
 		}

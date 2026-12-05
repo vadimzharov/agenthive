@@ -946,6 +946,28 @@ func TestRestrictedFalseDoesNotEnableCiliumPolicy(t *testing.T) {
 	}
 }
 
+func TestCiliumGatewayPolicySkipsMissingSandboxNamespace(t *testing.T) {
+	p, client := newTestProvisionerNP(t, "local", "restricted", "auto", true)
+	ctx := context.Background()
+
+	if err := p.ensureCiliumGatewayPolicyIfNamespaceExists(ctx, "hive-a-sandbox", nil); err != nil {
+		t.Fatalf("missing optional sandbox namespace: %v", err)
+	}
+	if cnpFor(t, p, "hive-a-sandbox") != nil {
+		t.Fatal("created a Cilium policy in a missing sandbox namespace")
+	}
+
+	if _, err := client.CoreV1().Namespaces().Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "hive-a-sandbox"}}, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.ensureCiliumGatewayPolicyIfNamespaceExists(ctx, "hive-a-sandbox", nil); err != nil {
+		t.Fatalf("existing sandbox namespace: %v", err)
+	}
+	if cnpFor(t, p, "hive-a-sandbox") == nil {
+		t.Fatal("did not create Cilium policy in existing sandbox namespace")
+	}
+}
+
 // TestStaleRegistryPolicyRemoved: ensureNetworkPolicies (open and restricted)
 // deletes the stale allow-registry-from-same-namespace policy that was created
 // by Go code before the registry moved to a capability namespace.
