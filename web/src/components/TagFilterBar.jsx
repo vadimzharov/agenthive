@@ -1,10 +1,14 @@
 import React, { useState } from "react";
 import { tagCounts } from "../lib/tagFilter.js";
 
-export function TagFilterBar({ instances, selected, onChange, query, onQueryChange }) {
+export function TagFilterBar({ instances, allInstances = instances, selected, onChange, query, onQueryChange }) {
   const [search, setSearch] = useState("");
   const counts = tagCounts(instances);
-  const visible = counts.filter(([tag]) => tag.toLowerCase().includes(search.toLowerCase()));
+  const namesById = new Map(allInstances.map((instance) => [instance.spec.id, instance.spec.name]));
+  const label = (tag) => tag.startsWith("parent:")
+    ? `parent:${namesById.get(tag.slice("parent:".length)) || tag.slice("parent:".length)}`
+    : tag;
+  const visible = counts.filter(([tag]) => label(tag).toLowerCase().includes(search.toLowerCase()));
   const toggle = (tag) => onChange(
     selected.includes(tag)
       ? selected.filter((item) => item !== tag)
@@ -58,7 +62,7 @@ export function TagFilterBar({ instances, selected, onChange, query, onQueryChan
               aria-pressed={selected.includes(tag)}
               className={`rounded-full border px-2 py-1 text-xs ${selected.includes(tag) ? "border-primary bg-primary/15" : "border-border text-muted-foreground"}`}
             >
-              {tag} <span className="opacity-60">{count}</span>
+              {label(tag)} <span className="opacity-60">{count}</span>
             </button>
           ))}
         </div>

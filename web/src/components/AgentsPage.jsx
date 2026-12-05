@@ -16,7 +16,7 @@ import { updateAllDialogView } from "./updateAllDialog.js";
 import { cn } from "../lib/utils";
 import { effectiveOwner, ownerLabel } from "../lib/owner";
 import { TagFilterBar } from "./TagFilterBar";
-import { filterAgents, readTagState } from "../lib/tagFilter.js";
+import { filterAgents, readTagState, writeTagState } from "../lib/tagFilter.js";
 
 function canEditInstance(inst, user, showOwners) {
   if (showOwners) return true;
@@ -64,7 +64,14 @@ export function AgentsPage({
     window.addEventListener("popstate", update);
     return () => window.removeEventListener("popstate", update);
   }, []);
-  useEffect(() => { try { localStorage.setItem("agentTagFilters", JSON.stringify(tagState)); } catch {} const params = new URLSearchParams(window.location.search); params.delete("tag"); tagState.tags.forEach((tag) => params.append("tag", tag)); if (tagState.query) params.set("q", tagState.query); else params.delete("q"); const query = params.toString(); window.history.replaceState(window.history.state, "", `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`); }, [tagState]);
+  useEffect(() => {
+    const query = writeTagState(window.location.search, tagState);
+    window.history.replaceState(
+      window.history.state,
+      "",
+      `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`,
+    );
+  }, [tagState]);
   const [editingInstance, setEditingInstance] = useState(null);
   const [view, setView] = useState(() => {
     if (typeof localStorage !== "undefined") {
@@ -313,7 +320,7 @@ export function AgentsPage({
         </div>
       )}
 
-      <TagFilterBar instances={displayedInstances} selected={tagState.tags} onChange={(tags) => setTagState((state) => ({ ...state, tags }))} query={tagState.query} onQueryChange={(query) => setTagState((state) => ({ ...state, query }))} />
+      <TagFilterBar instances={displayedInstances} allInstances={instances} selected={tagState.tags} onChange={(tags) => setTagState((state) => ({ ...state, tags }))} query={tagState.query} onQueryChange={(query) => setTagState((state) => ({ ...state, query }))} />
 
       {agentNotFound && (
         <div className="mb-4 flex items-start justify-between gap-3 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-300">

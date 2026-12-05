@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { filterAgents, readTagState, tagCounts } from "./tagFilter.js";
+import { filterAgents, readTagState, tagCounts, writeTagState } from "./tagFilter.js";
 import { groupInstances } from "./agenthiveAccess.js";
 
 const agent = (id, { parentId, tags = [], systemTags = [], phase = "Running", name = id } = {}) => ({
@@ -41,4 +41,8 @@ test("URL tags and query take precedence over local storage", () => {
     tags: ["team:one", "cap:x"], query: "pay",
   });
   assert.deepEqual(readTagState("", '{"tags":["local"],"query":"old"}'), { tags: ["local"], query: "old" });
+});
+
+test("writeTagState preserves unrelated query parameters while replacing tag state", () => {
+  assert.equal(writeTagState("?view=hive&tag=old", { tags: ["parent:abc", "team:one"], query: "pay" }), "view=hive&tag=parent%3Aabc&tag=team%3Aone&q=pay");
 });

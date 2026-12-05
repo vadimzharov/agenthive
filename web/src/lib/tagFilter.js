@@ -31,3 +31,17 @@ export function readTagState(search, stored) {
   }
   return { tags: [], query: "" };
 }
+
+export function writeTagState(search, state) {
+  try {
+    localStorage.setItem("agentTagFilters", JSON.stringify(state));
+  } catch {
+    // Storage may be unavailable in private browsing.
+  }
+  const params = new URLSearchParams(search);
+  params.delete("tag");
+  state.tags.forEach((tag) => params.append("tag", tag));
+  if (state.query) params.set("q", state.query);
+  else params.delete("q");
+  return params.toString();
+}
