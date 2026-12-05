@@ -21,7 +21,7 @@ func TestValidateTags(t *testing.T) {
 }
 
 func TestTagsRoundTripThroughCRLabels(t *testing.T) {
-	want := StoredSpec{ID: "bcdfghjklmnp", Name: "tagged", Tags: []string{"team:payments", "experimental"}}
+	want := StoredSpec{ID: "bcdfghjklmnp", Name: "tagged", Tags: []string{"experimental", "team:payments"}}
 	cr := specToCR(want, "agenthive")
 	if cr.Labels["tag.agenthive.io/team"] != "payments" || cr.Labels["tag.agenthive.io/experimental"] != "" {
 		t.Fatalf("tag labels = %#v", cr.Labels)

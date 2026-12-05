@@ -44,6 +44,7 @@ func fullSpec() StoredSpec {
 	updated := created.Add(time.Hour)
 	done := updated.Add(time.Minute)
 	spec := StoredSpec{
+		Tags:               []string{"experimental", "team:payments"},
 		ParentID:           "bdfghjklmnpq",
 		VolumeClaimNames:   map[string]string{"config": "cfg", "data": "dat", "workspace": "wsp"},
 		DeletionProtection: true,
