@@ -3,6 +3,7 @@ package apiserver
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log"
 	"net/http"
 	"net/http/httptest"
@@ -33,6 +34,50 @@ func TestRejectDuplicateEnvKeys(t *testing.T) {
 	}
 	if err := rejectDuplicateEnvKeys([]byte(`{"envValues":{"TOKEN":"one=two"}}`)); err != nil {
 		t.Fatalf("valid env body rejected: %v", err)
+	}
+}
+
+func TestListTagFiltersNormalizeORAndComposeWithExistingFilters(t *testing.T) {
+	ts := newTestServer(t)
+	parent := instances.StoredSpec{Name: "parent", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: instances.AgentClaude, Mode: "persistent", Owner: "local:alice", Tags: []string{"team:payments"}}
+	child := instances.StoredSpec{Name: "child", ID: "qrstvwxz2456", Namespace: "hive-qrstvwxz2456", AgentType: instances.AgentClaude, Mode: "persistent", Owner: "local:alice", ParentID: parent.ID, Tags: []string{"experimental"}}
+	other := instances.StoredSpec{Name: "other", ID: "vwxz24567890", Namespace: "hive-vwxz24567890", AgentType: instances.AgentClaude, Mode: "persistent", Owner: "local:bob", Tags: []string{"team:search"}}
+	for i, spec := range []instances.StoredSpec{parent, child, other} {
+		if err := ts.store.Reserve(context.Background(), spec, fmt.Sprintf("request-%d", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	call := func(rawURL string, identity Identity, role string) []instances.Instance {
+		t.Helper()
+		ctx := withIdentity(context.Background(), identity, role)
+		req := httptest.NewRequest(http.MethodGet, rawURL, nil).WithContext(ctx)
+		rec := httptest.NewRecorder()
+		ts.handleList(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s: status %d: %s", rawURL, rec.Code, rec.Body.String())
+		}
+		var got []instances.Instance
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	admin := Identity{Subject: "local:admin"}
+	got := call("/api/instances?tag=%20TEAM%3APAYMENTS%20&tag=TYPE%3ACLAUDE", admin, "admin")
+	if len(got) != 3 {
+		t.Fatalf("OR normalized system/user tags returned %d instances, want 3", len(got))
+	}
+	got = call("/api/instances?parent="+parent.ID+"&tag=EXPERIMENTAL", Identity{Subject: "local:alice"}, "user")
+	if len(got) != 1 || got[0].Spec.ID != child.ID {
+		t.Fatalf("parent AND tag filters = %#v", got)
+	}
+	got = call("/api/instances?owner=local%3Aalice&tag=TEAM%3APAYMENTS", admin, "admin")
+	if len(got) != 1 || got[0].Spec.ID != parent.ID {
+		t.Fatalf("owner AND tag filters = %#v", got)
+	}
+	got = call("/api/instances?tag=owner%3Alocal%3Aalice", Identity{Subject: "local:alice"}, "user")
+	if len(got) != 0 {
+		t.Fatalf("non-admin owner tag matched %#v", got)
 	}
 }
 

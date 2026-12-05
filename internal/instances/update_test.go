@@ -2,10 +2,13 @@ package instances
 
 import (
 	"context"
+	"encoding/json"
+	"reflect"
 	"testing"
 	"time"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/role"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
@@ -68,7 +71,7 @@ func TestUpdateInstanceLeavesStoredSpecUnchangedAndWritesRequest(t *testing.T) {
 	}
 }
 
-func TestFlagOnlyUpdateDoesNotWriteRequest(t *testing.T) {
+func TestFullDialogTagOnlyUpdateDoesNotWriteRequest(t *testing.T) {
 	ctx := context.Background()
 	k8s := fake.NewSimpleClientset()
 	dyn := newFakeDynamic()
@@ -76,7 +79,62 @@ func TestFlagOnlyUpdateDoesNotWriteRequest(t *testing.T) {
 	settings := NewAgentSettingsStore(k8s, storeTestNS)
 	settings.SetDefaultToolsImage("example.com/agent-tools", "v1")
 	settings.SetDefaultRuntimeImage("example.com/agent-runtime", "v1")
-	spec := StoredSpec{Name: "agent", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: AgentOpenCode, Mode: "persistent", Owner: "local:alice", ImageRepository: "example.com/agent", ImageTag: "v1", RequestID: "old-request"}
+	spec := StoredSpec{Name: "agent", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: AgentClaude, Mode: "persistent", Owner: "none:", ImageRepository: "example.com/agent", ImageTag: "v1", VolumeRetentionPolicy: "delete", ResourceRequestsCPU: "25m", ResourceRequestsMemory: "128Mi", ResourceLimitsMemory: "2Gi", ToolsImageRepository: "example.com/agent-tools", ToolsImageTag: "v1", ToolsDeliveryMode: "copy", Capabilities: map[string]json.RawMessage{"terminal": json.RawMessage(`{"tty":{"external":false}}`), "toolbox": json.RawMessage(`{"delivery":"copy"}`)}, RequestID: "old-request"}
+	if err := store.Reserve(ctx, spec, spec.RequestID); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.UpdateStatus(ctx, spec.ID, func(status *v1alpha1.AgentInstanceStatus) {
+		status.Provisioning = false
+		status.ObservedRequest = spec.RequestID
+		status.ObservedGeneration = 1
+	}); err != nil {
+		t.Fatal(err)
+	}
+	p := &Provisioner{k8s: k8s, store: store, agentSettings: settings}
+	p.hostCache = newHostnameCache(p.buildHostIndex)
+	readOnly := false
+	retention := "delete"
+	_, err := p.Update(ctx, spec.ID, UpdateRequest{
+		Tags: []string{"team:payments"}, ReadOnlyRootFilesystem: &readOnly,
+		LLMModels: []string{}, EnvCredentialIDs: []string{}, EnvCredentialNames: []string{},
+		FileCredentialIDs: []string{}, FileCredentialNames: []string{}, CustomSkills: []string{},
+		VolumeRetentionPolicy: &retention,
+	}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, err := store.GetCR(ctx, spec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Annotations[requestAnnotation] != "old-request" {
+		got, _ := store.GetByID(ctx, spec.ID)
+		var changed []string
+		a, b := reflect.ValueOf(spec), reflect.ValueOf(*got)
+		for i := 0; i < a.NumField(); i++ {
+			if !reflect.DeepEqual(a.Field(i).Interface(), b.Field(i).Interface()) {
+				changed = append(changed, a.Type().Field(i).Name)
+			}
+		}
+		t.Fatalf("request annotation changed to %q; spec fields differ: %v", after.Annotations[requestAnnotation], changed)
+	}
+	if after.Generation != 0 {
+		t.Fatalf("generation = %d, expected unchanged", after.Generation)
+	}
+	if after.Labels["tag.agenthive.io/team"] != "payments" {
+		t.Fatalf("tag labels = %#v", after.Labels)
+	}
+}
+
+func TestTagAndProtectionMetadataUpdateDoesNotWriteRequest(t *testing.T) {
+	ctx := context.Background()
+	k8s := fake.NewSimpleClientset()
+	dyn := newFakeDynamic()
+	store := NewStore(k8s, dyn, storeTestNS)
+	settings := NewAgentSettingsStore(k8s, storeTestNS)
+	settings.SetDefaultToolsImage("example.com/agent-tools", "v1")
+	settings.SetDefaultRuntimeImage("example.com/agent-runtime", "v1")
+	spec := StoredSpec{Name: "agent", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: AgentOpenCode, Mode: "persistent", Owner: "local:alice", ImageRepository: "example.com/agent", ImageTag: "v1", Tags: []string{"old"}, RequestID: "old-request"}
 	if err := store.Reserve(ctx, spec, spec.RequestID); err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +148,7 @@ func TestFlagOnlyUpdateDoesNotWriteRequest(t *testing.T) {
 	p := &Provisioner{k8s: k8s, store: store, agentSettings: settings}
 	p.hostCache = newHostnameCache(p.buildHostIndex)
 	enabled := true
-	if _, err := p.Update(ctx, spec.ID, UpdateRequest{DeletionProtection: &enabled}, false); err != nil {
+	if _, err := p.Update(ctx, spec.ID, UpdateRequest{DeletionProtection: &enabled, Tags: []string{"team:payments"}}, false); err != nil {
 		t.Fatal(err)
 	}
 	after, err := store.GetCR(ctx, spec.ID)
@@ -105,5 +163,24 @@ func TestFlagOnlyUpdateDoesNotWriteRequest(t *testing.T) {
 	}
 	if after.Annotations[deletionProtectionAnnotation] != "true" {
 		t.Fatalf("protection annotation = %q", after.Annotations[deletionProtectionAnnotation])
+	}
+	if after.Labels["tag.agenthive.io/team"] != "payments" {
+		t.Fatalf("tag labels after metadata update = %#v", after.Labels)
+	}
+	if _, ok := after.Labels["tag.agenthive.io/old"]; ok {
+		t.Fatalf("stale tag label remains: %#v", after.Labels)
+	}
+	if _, err := p.Update(role.With(ctx, "admin"), spec.ID, UpdateRequest{Tags: []string{"team:search"}, ImageTag: "v2"}, false); err != nil {
+		t.Fatalf("mixed tags and image update: %v", err)
+	}
+	mixed, err := store.GetCR(ctx, spec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mixed.Annotations[requestAnnotation] == "old-request" {
+		t.Fatal("mixed update did not write a request annotation")
+	}
+	if mixed.Labels["tag.agenthive.io/team"] != "search" {
+		t.Fatalf("mixed update tag labels = %#v", mixed.Labels)
 	}
 }

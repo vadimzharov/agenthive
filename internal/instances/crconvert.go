@@ -2,6 +2,8 @@ package instances
 
 import (
 	"encoding/json"
+	"slices"
+	"strings"
 	"time"
 
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
@@ -150,6 +152,7 @@ func crToSpec(cr *v1alpha1.AgentInstance) StoredSpec {
 	capabilities := crCapabilitiesToStoredSpec(s.Capabilities)
 
 	spec := StoredSpec{
+		Tags:                        tagsFromLabels(cr.Labels),
 		VolumeClaimNames:            cloneStringMap(s.VolumeClaimNames),
 		ParentID:                    s.ParentID,
 		DeletionProtection:          cr.Annotations[deletionProtectionAnnotation] == "true",
@@ -247,6 +250,23 @@ func crToSpec(cr *v1alpha1.AgentInstance) StoredSpec {
 	return spec
 }
 
+func tagsFromLabels(labels map[string]string) []string {
+	var tags []string
+	for label, value := range labels {
+		if !strings.HasPrefix(label, "tag.agenthive.io/") {
+			continue
+		}
+		key := strings.TrimPrefix(label, "tag.agenthive.io/")
+		if value == "" {
+			tags = append(tags, key)
+		} else {
+			tags = append(tags, key+":"+value)
+		}
+	}
+	slices.Sort(tags)
+	return tags
+}
+
 func taskRecordsToCR(records []TaskRecord) []v1alpha1.AgentTaskRecord {
 	if len(records) == 0 {
 		return nil
@@ -324,6 +344,15 @@ func recordLabels(spec StoredSpec) map[string]string {
 	}
 	if spec.ParentID != "" {
 		labels["agenthive.io/parent"] = spec.ParentID
+	}
+	for _, tag := range spec.Tags {
+		key, value, hasValue := strings.Cut(tag, ":")
+		label := "tag.agenthive.io/" + key
+		if hasValue {
+			labels[label] = value
+		} else {
+			labels[label] = ""
+		}
 	}
 	return labels
 }

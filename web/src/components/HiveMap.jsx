@@ -4,6 +4,7 @@ import { cn } from "../lib/utils";
 import { api } from "../lib/api";
 import { RestartBadge } from "./RestartDialog";
 import { HiveTaskChip } from "./HiveTaskChip";
+import { hubTagsLine } from "./hiveTags.js";
 import { UpdateBadge } from "./InstanceTable";
 import { stepProgress, statusReason } from "./InstanceStatus";
 import { taskCompactLine } from "../lib/taskTimes";
@@ -406,7 +407,7 @@ function CapabilityHex({ cap, abbr, pos, w, h, instance }) {
 // The hub's tooltip: name, agent and phase, then (issue #42) the step in
 // progress or why it's Degraded/Failed, on a second line.
 // For tasks, includes timing info.
-function hubTip(instance, agentLabel, tipMode) {
+export function hubTip(instance, agentLabel, tipMode) {
   const modeLabel = instance.spec.mode === "task" ? "One-shot task" : "Persistent agent";
   const head = `${instance.spec.name} — ${agentLabel} · ${modeLabel} · ${instance.phase}`;
   const progress = stepProgress(instance);
@@ -422,7 +423,8 @@ function hubTip(instance, agentLabel, tipMode) {
     if (compact) detail = detail ? `${detail}; ${compact}` : compact;
   }
   if (detail.length > 90) detail = detail.slice(0, 89) + "…";
-  return detail ? `${head}\n${detail}` : head;
+  const tags = hubTagsLine(instance.spec.tags);
+  return [head, tags, detail].filter(Boolean).join("\n");
 }
 
 function HubHex({ instance, pos, w, h, onRestart, onUpdate, onOpenAgentTab, parentName }) {
@@ -474,7 +476,7 @@ function HubHex({ instance, pos, w, h, onRestart, onUpdate, onOpenAgentTab, pare
   );
 }
 
-function AgentCluster({ instance, index, pos, scale, onSelect, onOpenAgentTab, onRestart, onUpdate, labels, skillsByName, hovered, dimmed, onHoverChange, reducedMotion, parentName }) {
+function AgentCluster({ instance, index, pos, scale, onSelect, onOpenAgentTab, onRestart, onUpdate, onTagClick, labels, skillsByName, hovered, dimmed, onHoverChange, reducedMotion, parentName }) {
   const layout = computeClusterLayout(instance, skillsByName);
   const variant = FLOAT_VARIANTS[index % FLOAT_VARIANTS.length];
   const lift = hovered && !reducedMotion ? -6 : 0;
@@ -526,7 +528,7 @@ function AgentCluster({ instance, index, pos, scale, onSelect, onOpenAgentTab, o
   );
 }
 
-export function HiveMap({ instances, loading, error, onSelect, onOpenAgentTab, onRestart, onUpdate }) {
+export function HiveMap({ instances, loading, error, onSelect, onOpenAgentTab, onRestart, onUpdate, onTagClick }) {
 
   // Admin-overridable hex labels (Harness > Capabilities > "Hive map
   // labels") -- fetched once here rather than threaded in as a prop,
@@ -768,6 +770,7 @@ export function HiveMap({ instances, loading, error, onSelect, onOpenAgentTab, o
               onOpenAgentTab={onOpenAgentTab}
               onRestart={onRestart}
               onUpdate={onUpdate}
+              onTagClick={onTagClick}
               labels={labels}
               skillsByName={skillsByName}
               hovered={hoveredName === inst.spec.id}

@@ -344,6 +344,14 @@ export default function App() {
     page = (
       <AgentPage
         instance={instance}
+        instances={instances}
+        onTagClick={(tag) => {
+          navigate({ type: "agents" }, { replace: true });
+          const params = new URLSearchParams(window.location.search);
+          if (!params.getAll("tag").includes(tag)) params.append("tag", tag);
+          const query = params.toString();
+          window.history.replaceState(window.history.state, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
+        }}
         loading={instancesLoading && !instance}
         tab={resolved.tab}
         onTabChange={(tab) => navigate({ type: "agent", id: activeView.id, tab })}

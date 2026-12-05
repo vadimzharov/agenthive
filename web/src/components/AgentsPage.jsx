@@ -15,6 +15,8 @@ import { api } from "../lib/api";
 import { updateAllDialogView } from "./updateAllDialog.js";
 import { cn } from "../lib/utils";
 import { effectiveOwner, ownerLabel } from "../lib/owner";
+import { TagFilterBar } from "./TagFilterBar";
+import { filterAgents, readTagState, writeTagState } from "../lib/tagFilter.js";
 
 function canEditInstance(inst, user, showOwners) {
   if (showOwners) return true;
@@ -46,6 +48,30 @@ export function AgentsPage({
   onDismissAgentNotFound,
 }) {
   const [instanceDialogOpen, setInstanceDialogOpen] = useState(false);
+  const [tagState, setTagState] = useState(() => {
+    let stored = null;
+    try {
+      stored = localStorage.getItem("agentTagFilters");
+    } catch {
+      // Storage may be unavailable in private browsing.
+    }
+    return readTagState(window.location.search, stored);
+  });
+  const [runningOnly, setRunningOnly] = useState(false);
+  const addTagFilter = (tag) => setTagState((state) => ({ ...state, tags: state.tags.includes(tag) ? state.tags : [...state.tags, tag] }));
+  useEffect(() => {
+    const update = () => setTagState(readTagState(window.location.search, null));
+    window.addEventListener("popstate", update);
+    return () => window.removeEventListener("popstate", update);
+  }, []);
+  useEffect(() => {
+    const query = writeTagState(window.location.search, tagState);
+    window.history.replaceState(
+      window.history.state,
+      "",
+      `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`,
+    );
+  }, [tagState]);
   const [editingInstance, setEditingInstance] = useState(null);
   const [view, setView] = useState(() => {
     if (typeof localStorage !== "undefined") {
@@ -144,6 +170,10 @@ export function AgentsPage({
     return filteredInstances.filter((i) => effectiveOwner(i.spec.owner) === effectiveOwnerFilter);
   }, [filteredInstances, effectiveOwnerFilter, ownerFilteringEnabled, user]);
   const displayedInstances = ownerFilteringEnabled ? ownerFilteredInstances : filteredInstances;
+  const taggedInstances = useMemo(
+    () => filterAgents(displayedInstances, { ...tagState, runningOnly }),
+    [displayedInstances, tagState, runningOnly],
+  );
   const noAgentsForOwner = ownerFilteringEnabled && effectiveOwnerFilter !== "all" && displayedInstances.length === 0;
 
   // Outdated agents count (issue #240)
@@ -152,8 +182,8 @@ export function AgentsPage({
     [displayedInstances]
   );
   const updateFilteredInstances = useMemo(
-    () => showUpdateFilter ? outdatedInstances : displayedInstances,
-    [showUpdateFilter, outdatedInstances, displayedInstances]
+    () => (showUpdateFilter ? outdatedInstances : displayedInstances).filter((i) => taggedInstances.includes(i)),
+    [showUpdateFilter, outdatedInstances, displayedInstances, taggedInstances]
   );
   const updateAllView = updateAllDialogView(updateAllResults);
 
@@ -234,6 +264,10 @@ export function AgentsPage({
               ({finishedTaskCount} hidden)
             </span>
           </label>
+          <label className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer select-none whitespace-nowrap">
+            <input type="checkbox" aria-label="Running only" checked={runningOnly} onChange={(e) => setRunningOnly(e.target.checked)} className="rounded border-border" />
+            Running
+          </label>
           {ownerFilteringEnabled && (
             <select
               value={effectiveOwnerFilter}
@@ -285,6 +319,8 @@ export function AgentsPage({
           </button>
         </div>
       )}
+
+      <TagFilterBar instances={displayedInstances} allInstances={instances} selected={tagState.tags} onChange={(tags) => setTagState((state) => ({ ...state, tags }))} query={tagState.query} onQueryChange={(query) => setTagState((state) => ({ ...state, query }))} />
 
       {agentNotFound && (
         <div className="mb-4 flex items-start justify-between gap-3 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-300">
@@ -361,6 +397,8 @@ export function AgentsPage({
              showOwners={showOwners}
 
             onTransferOwner={onTransferOwner}
+            onTagsSaved={onRefresh}
+            onTagClick={addTagFilter}
             onUpdate={setSingleUpdateTarget}
             onStopOrStart={handleStopOrStart}
             canEdit={(inst) => canEditInstance(inst, user, showOwners)}
@@ -381,6 +419,7 @@ export function AgentsPage({
             onOpenAgentTab={onOpenAgentTab}
             onRestart={setRestartTarget}
             onUpdate={setSingleUpdateTarget}
+            onTagClick={addTagFilter}
           />
         </Card>
       )}

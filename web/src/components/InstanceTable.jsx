@@ -18,12 +18,14 @@ import { effectiveOwner, ownerLabel } from "../lib/owner";
 import { passwordButtons, SURFACE_AUTH, surfaceUrls } from "../lib/surfaceAuth";
 import { instanceActions } from "../lib/instanceActions";
 import { groupInstances } from "../lib/agenthiveAccess.js";
+import { normalizeUserTags } from "./instance-dialog/tags.js";
+import { TagChips } from "./TagChips";
 
 // All agent types with AgentProfile.ConfigHomePath set -- see agents.go.
 // Only offered for persistent-mode instances (task-mode has emptyDir).
 const CONFIG_SAVEABLE_AGENT_TYPES = new Set(["opencode", "claude", "codex"]);
 
-export function InstanceTable({ instances, loading, error, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart, canEdit, onRunTask, onOpenAgentTab }) {
+export function InstanceTable({ instances, loading, error, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart, canEdit, onRunTask, onOpenAgentTab, onTagsSaved, onTagClick }) {
   const canEditFn = typeof canEdit === "function" ? canEdit : null;
   const groupedRows = groupInstances(instances);
   if (error) {
@@ -67,6 +69,9 @@ export function InstanceTable({ instances, loading, error, onEdit, onDelete, onR
             onStopOrStart={canEditFn(inst) ? onStopOrStart : null}
             onRunTask={onRunTask}
             onOpenAgentTab={onOpenAgentTab}
+            canEdit={canEditFn ? canEditFn(inst) : false}
+            onTagsSaved={onTagsSaved}
+            onTagClick={onTagClick}
           />
           );
         })}
@@ -86,7 +91,7 @@ function rowUrls(inst) {
   return { terminal: urls.terminal.href, webUi: urls.webUi.href };
 }
 
-function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart, onRunTask, onOpenAgentTab }) {
+function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart, onRunTask, onOpenAgentTab, canEdit, onTagsSaved, onTagClick }) {
   const urls = rowUrls(inst);
   const authButtons = passwordButtons(inst);
   const actions = instanceActions(inst);
@@ -106,6 +111,29 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
   const [transferOwner, setTransferOwner] = useState("");
   const [transferError, setTransferError] = useState("");
   const [transferring, setTransferring] = useState(false);
+  const [tagEditorOpen, setTagEditorOpen] = useState(false);
+  const [tagText, setTagText] = useState((inst.spec.tags || []).join(", "));
+  const [tagError, setTagError] = useState("");
+  const [savingTags, setSavingTags] = useState(false);
+  async function saveTags(event) {
+    event.preventDefault();
+    const parsed = normalizeUserTags(tagText);
+    if (parsed.error) {
+      setTagError(parsed.error);
+      return;
+    }
+    setSavingTags(true);
+    setTagError("");
+    try {
+      await api.updateInstance(inst.spec.id, { tags: parsed.tags });
+      setTagEditorOpen(false);
+      await onTagsSaved?.();
+    } catch (err) {
+      setTagError(err.message);
+    } finally {
+      setSavingTags(false);
+    }
+  }
 
   function openSaveConfig() {
     setSaveConfigName(inst.spec.name);
@@ -177,6 +205,16 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
         {showOwners && (
           <div className="whitespace-nowrap text-xs text-muted-foreground" title={effectiveOwner(inst.spec.owner)}>{effectiveOwner(inst.spec.owner) === "none:" ? ownerDisplay : `by ${ownerDisplay}`}</div>
         )}
+        {inst.spec.tags?.length > 0 && (
+          <div className="mt-1">
+            <TagChips instance={inst} onTagClick={onTagClick} />
+          </div>
+        )}
+        {tagEditorOpen && <form onSubmit={saveTags} className="mt-1 flex flex-wrap gap-1">
+          <input aria-label={`Edit tags for ${inst.spec.name}`} value={tagText} onChange={(event) => setTagText(event.target.value)} className="min-w-0 flex-1 rounded border border-border bg-background px-1.5 py-1 text-xs" placeholder="team:payments, experimental" />
+          <button type="submit" disabled={savingTags} className="rounded bg-primary px-2 py-1 text-xs text-primary-foreground">Save</button>
+          {tagError && <span role="alert" className="w-full text-xs text-destructive">{tagError}</span>}
+        </form>}
         {inst.spec.namespace && (
           <div className="whitespace-nowrap font-mono text-xs font-normal text-muted-foreground">{inst.spec.namespace}</div>
         )}
@@ -289,6 +327,22 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
               {inst.phase === "Stopping" ? "Stopping…" : "Starting…"}
             </span>
           ) : null}
+          {canEdit && (
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={`Edit tags for ${inst.spec.name}`}
+              title={tagEditorOpen ? "Close tag editor" : "Edit tags"}
+              onClick={(event) => {
+                event.stopPropagation();
+                setTagText((inst.spec.tags || []).join(", "));
+                setTagError("");
+                setTagEditorOpen((open) => !open);
+              }}
+            >
+              <Pencil className="h-3.5 w-3.5" />
+            </Button>
+          )}
           <Button variant="secondary" size="sm" onClick={() => onEdit(inst)}>
             <Pencil className="h-3.5 w-3.5" /> Edit
           </Button>

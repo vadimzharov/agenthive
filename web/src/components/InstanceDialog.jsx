@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Info, TriangleAlert, ArrowDownCircle, Lock, ArrowLeft, ArrowRight, X, Plus } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogBody } from "./ui/dialog";
 import { Field, Hint } from "./ui/label";
+import { TagsField } from "./instance-dialog/TagsField";
+import { tagsChanged } from "./instance-dialog/tags.js";
 import { Input, Textarea } from "./ui/input";
 import { Button } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";
@@ -204,6 +206,7 @@ const TOOLS_DELIVERY_MODE_OPTIONS = [
 ];
 
 const EMPTY_FORM = {
+  tags: [],
   deletionProtection: false,
   name: "",
   agentType: "opencode",
@@ -515,6 +518,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       const s = instance.spec;
       const initialForm = {
         ...EMPTY_FORM,
+        tags: s.tags || [],
         name: s.name,
         deletionProtection: s.deletionProtection === true,
         agentType: s.agentType || "opencode",
@@ -681,6 +685,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     // capability — never send the flat field so the API uses the map only.
     const terminalOnly = form.agentType === "claude" || form.agentType === "codex";
     const payload = {
+      tags: form.tags,
       deletionProtection: form.deletionProtection,
       runtimeClassName: form.runtimeClassName === NONE ? "" : form.runtimeClassName,
       readOnlyRootFilesystem: form.readOnlyRootFilesystem,
@@ -980,7 +985,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const stepChanged = (index) => {
     if (!instance) return false;
     const spec = instance.spec;
-    if (index === 0) return form.readOnlyRootFilesystem !== (spec.readOnlyRootFilesystem === true) || form.runtimeClassName !== (spec.runtimeClassName || NONE) || form.imageRepository !== (spec.imageRepository || "") || form.imageTag !== (spec.imageTag || "") || form.toolsImageRepository !== (spec.toolsImageRepository || "") || form.toolsImageTag !== (spec.toolsImageTag || "") || form.storageConfigSize !== (spec.storageConfigSize || "") || form.storageDataSize !== (spec.storageDataSize || "") || form.storageWorkspaceSize !== (spec.storageWorkspaceSize || "") || form.resourceRequestsCpu !== (spec.resourceRequestsCpu || "") || form.resourceRequestsMemory !== (spec.resourceRequestsMemory || "") || form.resourceLimitsMemory !== (spec.resourceLimitsMemory || "") || form.volumeRetentionPolicy !== (spec.volumeRetentionPolicy || "") || form.llmBaseUrl !== (spec.llmBaseUrl || "") || form.llmModels !== (spec.llmModels || []).join("\n") || form.opencodeConfigJson !== (instance.opencodeConfigEffective || spec.opencodeConfigJson || "");
+    if (index === 0) return tagsChanged(form.tags, spec.tags || []) || form.readOnlyRootFilesystem !== (spec.readOnlyRootFilesystem === true) || form.runtimeClassName !== (spec.runtimeClassName || NONE) || form.imageRepository !== (spec.imageRepository || "") || form.imageTag !== (spec.imageTag || "") || form.toolsImageRepository !== (spec.toolsImageRepository || "") || form.toolsImageTag !== (spec.toolsImageTag || "") || form.storageConfigSize !== (spec.storageConfigSize || "") || form.storageDataSize !== (spec.storageDataSize || "") || form.storageWorkspaceSize !== (spec.storageWorkspaceSize || "") || form.resourceRequestsCpu !== (spec.resourceRequestsCpu || "") || form.resourceRequestsMemory !== (spec.resourceRequestsMemory || "") || form.resourceLimitsMemory !== (spec.resourceLimitsMemory || "") || form.volumeRetentionPolicy !== (spec.volumeRetentionPolicy || "") || form.llmBaseUrl !== (spec.llmBaseUrl || "") || form.llmModels !== (spec.llmModels || []).join("\n") || form.opencodeConfigJson !== (instance.opencodeConfigEffective || spec.opencodeConfigJson || "");
     if (index === 1) return false;
     if (index === 2) return JSON.stringify(Object.keys(capabilities).sort()) !== JSON.stringify(Object.keys(capabilitiesBaseline).sort()) || JSON.stringify(updateCapabilitiesPayload(capabilitiesBaseline, capabilities, form.agentType)) !== JSON.stringify({});
     if (index === 3) return JSON.stringify([...form.customSkills].sort()) !== JSON.stringify([...(spec.customSkills || [])].sort());
@@ -1674,6 +1679,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       <input type="checkbox" className="mt-0.5 accent-primary" checked={form.deletionProtection} onChange={(e) => setForm((f) => ({ ...f, deletionProtection: e.target.checked }))} />
                       <span><span className="block text-sm font-medium">Deletion protection</span><span className="block text-xs text-muted-foreground">Prevents this agent from being deleted until you turn this off.</span></span>
                     </label>
+
+                    <TagsField key={instance?.spec.id || "new"} value={form.tags} onChange={(tags) => setForm((f) => ({ ...f, tags }))} />
 
                     {showPersistentOnly && (
                       <>

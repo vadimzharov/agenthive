@@ -541,6 +541,15 @@ paths:
           schema:
             type: string
           description: Filter to direct children of the given visible instance.
+        - name: tag
+          in: query
+          schema:
+            type: array
+            items:
+              type: string
+          style: form
+          explode: true
+          description: Repeated tags are ORed; each may match a user tag or visible system tag.
       responses:
         "200":
           description: List of instances.
@@ -6012,6 +6021,12 @@ components:
           description: >
             Required. DNS-1123 label (lowercase letters, digits, `-`,
             max 63 characters), unique among instances.
+        tags:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+          description: User tags (lowercase Kubernetes label syntax; reserved keys are rejected).
         agentType:
           type: string
           enum: [opencode, claude, codex]
@@ -6248,6 +6263,12 @@ components:
         readOnlyRootFilesystem:
           type: [boolean, 'null']
           description: Whether supported agent containers use a read-only root filesystem. Omitted or null keeps the current value.
+        tags:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+          description: Nil keeps existing tags; an empty array clears them.
         imageRepository:
           type: string
           description: Agent image repository.
@@ -6766,6 +6787,11 @@ components:
       properties:
         spec:
           $ref: "#/components/schemas/StoredSpec"
+        systemTags:
+          type: array
+          items:
+            type: string
+          description: Computed system tags; owner tags are returned only to admins.
         volumes:
           type: object
           description: Observed persistent volume claims by role.
@@ -6951,6 +6977,11 @@ components:
           type: string
           description: >
             Kubernetes namespace (`hive-<id>`).
+        tags:
+          type: array
+          items:
+            type: string
+          description: User-assigned tags.
         owner:
           type: string
           description: >

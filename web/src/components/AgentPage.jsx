@@ -26,13 +26,14 @@ import { taskChipText } from "../lib/taskHelpers";
 import { childCounts, isFinishedChild } from "../lib/agenthiveAccess";
 import { uploadFiles } from "../lib/upload";
 import { FilesPage } from "./FilesPage";
+import { TagChips } from "./TagChips";
 
 // Single full-bleed page for an instance, with TTY, Shell and (when the
 // capability is enabled) Browser as tabs of the same page (see issues
 // #13/#4) rather than separate sidebar destinations -- the sidebar just
 // navigates here, and `tab` (sub-state of the "agent" view) decides
 // which page's content renders below the shared header.
-export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefresh, user, authMode, onOpenAgent }) {
+export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefresh, user, authMode, onOpenAgent, onTagClick, instances = [] }) {
   const [outputControls, setOutputControls] = useState(null);
   // Copy the browser sidecar's own web-UI password -- only relevant for
   // its PUBLIC URL (the embedded tab below is auto-logged-in by the
@@ -262,7 +263,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
           <Button variant="ghost" size="sm" onClick={onBack} className="shrink-0">
             <ArrowLeft className="h-3.5 w-3.5" /> Agents
           </Button>
-          <span className="min-w-[6rem] max-w-56 truncate font-medium text-sm" title={name}>
+          <span className="min-w-[6rem] max-w-56 shrink-0 truncate font-medium text-sm" title={name}>
             {name}
           </span>
           <ModeIcon instance={instance} />
@@ -325,6 +326,14 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
           </div>
         </div>
        </header>
+      {/* User tags get their own line: the header's left column is sized to
+          keep the tabs centered and has no room for chips. */}
+      {instance.spec.tags?.length > 0 && (
+        <div className="flex shrink-0 items-center gap-2 border-b border-border px-6 py-1.5 text-xs text-muted-foreground">
+          <span>Tags</span>
+          <TagChips instance={instance} onTagClick={onTagClick} />
+        </div>
+      )}
        {showOwnerBanner && (
         <div className="flex items-center gap-2 bg-amber-500/10 px-6 py-1.5 text-xs text-amber-400 shrink-0 border-b border-border">
           <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
