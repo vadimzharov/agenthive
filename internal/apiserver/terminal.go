@@ -105,6 +105,12 @@ func (s *Server) handleInstanceTerminal(w http.ResponseWriter, r *http.Request) 
 	// resolves instances by ID only, so keeping the name in the path
 	// would 404 (bookmarks and tabs from before v0.5.2 use names).
 	redirectPath := ProxyTokenRedirectPath(terminalPrefix(spec.ID)+"/", token)
+	// Keep the (already validated) tab name: ttyd reads ?arg= from its
+	// WebSocket URL, which its page builds from the page's own query, so
+	// a redirect that drops it attaches every tab to the default session.
+	if arg := r.URL.Query().Get("arg"); arg != "" {
+		redirectPath += "?" + url.Values{"arg": {arg}}.Encode()
+	}
 	http.Redirect(w, r, redirectPath, http.StatusFound)
 }
 
