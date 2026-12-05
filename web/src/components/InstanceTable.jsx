@@ -23,7 +23,7 @@ import { groupInstances } from "../lib/agenthiveAccess.js";
 // Only offered for persistent-mode instances (task-mode has emptyDir).
 const CONFIG_SAVEABLE_AGENT_TYPES = new Set(["opencode", "claude", "codex"]);
 
-export function InstanceTable({ instances, loading, error, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart, canEdit, onRunTask, onOpenAgentTab }) {
+export function InstanceTable({ instances, loading, error, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart, canEdit, onRunTask, onOpenAgentTab, onTagsSaved }) {
   const canEditFn = typeof canEdit === "function" ? canEdit : null;
   const groupedRows = groupInstances(instances);
   if (error) {
@@ -67,6 +67,8 @@ export function InstanceTable({ instances, loading, error, onEdit, onDelete, onR
             onStopOrStart={canEditFn(inst) ? onStopOrStart : null}
             onRunTask={onRunTask}
             onOpenAgentTab={onOpenAgentTab}
+            canEdit={canEditFn ? canEditFn(inst) : false}
+            onTagsSaved={onTagsSaved}
           />
           );
         })}
@@ -86,7 +88,7 @@ function rowUrls(inst) {
   return { terminal: urls.terminal.href, webUi: urls.webUi.href };
 }
 
-function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart, onRunTask, onOpenAgentTab }) {
+function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart, onRunTask, onOpenAgentTab, canEdit, onTagsSaved }) {
   const urls = rowUrls(inst);
   const authButtons = passwordButtons(inst);
   const actions = instanceActions(inst);
@@ -106,6 +108,15 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
   const [transferOwner, setTransferOwner] = useState("");
   const [transferError, setTransferError] = useState("");
   const [transferring, setTransferring] = useState(false);
+  const [tagEditorOpen, setTagEditorOpen] = useState(false);
+  const [tagText, setTagText] = useState((inst.spec.tags || []).join(", "));
+  const [tagError, setTagError] = useState("");
+  const [savingTags, setSavingTags] = useState(false);
+  async function saveTags(event) {
+    event.preventDefault(); setSavingTags(true); setTagError("");
+    try { const tags = [...new Set(tagText.split(/[\n,]/).map((tag) => tag.trim().toLowerCase()).filter(Boolean))]; await api.updateInstance(inst.spec.id, { tags }); setTagEditorOpen(false); await onTagsSaved?.(); }
+    catch (err) { setTagError(err.message); } finally { setSavingTags(false); }
+  }
 
   function openSaveConfig() {
     setSaveConfigName(inst.spec.name);
@@ -178,6 +189,7 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
           <div className="whitespace-nowrap text-xs text-muted-foreground" title={effectiveOwner(inst.spec.owner)}>{effectiveOwner(inst.spec.owner) === "none:" ? ownerDisplay : `by ${ownerDisplay}`}</div>
         )}
         {[...(inst.spec.tags || []).map((tag) => [tag, false]), ...(inst.systemTags || []).map((tag) => [tag, true])].length > 0 && <div className="mt-1 flex flex-wrap gap-1">{[...(inst.spec.tags || []).map((tag) => [tag, false]), ...(inst.systemTags || []).map((tag) => [tag, true])].map(([tag, system]) => <span key={`${system}-${tag}`} className={`rounded-full border px-1.5 py-0.5 text-[10px] ${system ? "border-border text-muted-foreground" : "border-accent/40 text-accent"}`}>{tag}</span>)}</div>}
+        {canEdit && <div className="mt-1"><button type="button" className="text-[10px] text-muted-foreground hover:text-accent" onClick={() => { setTagText((inst.spec.tags || []).join(", ")); setTagEditorOpen((open) => !open); }}>{tagEditorOpen ? "Cancel tag edit" : "Edit tags"}</button>{tagEditorOpen && <form onSubmit={saveTags} className="mt-1 flex gap-1"><input aria-label={`Edit tags for ${inst.spec.name}`} value={tagText} onChange={(event) => setTagText(event.target.value)} className="min-w-0 flex-1 rounded border border-border bg-background px-1.5 py-1 text-xs" placeholder="team:payments, experimental" /><button type="submit" disabled={savingTags} className="rounded bg-primary px-2 py-1 text-xs text-primary-foreground">Save</button>{tagError && <span role="alert" className="text-xs text-destructive">{tagError}</span>}</form>}</div>}
         {inst.spec.namespace && (
           <div className="whitespace-nowrap font-mono text-xs font-normal text-muted-foreground">{inst.spec.namespace}</div>
         )}

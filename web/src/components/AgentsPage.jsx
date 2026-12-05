@@ -371,6 +371,7 @@ export function AgentsPage({
              showOwners={showOwners}
 
             onTransferOwner={onTransferOwner}
+            onTagsSaved={onRefresh}
             onUpdate={setSingleUpdateTarget}
             onStopOrStart={handleStopOrStart}
             canEdit={(inst) => canEditInstance(inst, user, showOwners)}
