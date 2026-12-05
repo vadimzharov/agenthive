@@ -100,6 +100,7 @@ func (p *Provisioner) NetworkPolicySettings(ctx context.Context) (NetworkPolicyS
 		}
 	}
 	p.networkPolicySetting.Store(setting)
+	p.networkPolicyInitialized.Store(true)
 	return *setting, p.ciliumCRDExists.Load(), nil
 }
 
@@ -134,6 +135,7 @@ func (p *Provisioner) SetNetworkPolicySettings(ctx context.Context, setting Netw
 		return 0, nil, err
 	}
 	p.networkPolicySetting.Store(&setting)
+	p.networkPolicyInitialized.Store(true)
 	return p.reconcileNetworkPolicies(ctx)
 }
 
