@@ -22,6 +22,8 @@ a child marker. The same relationship is shown in the **Hive** view. A
 child can also appear without its parent in the current filtered list; the
 table then shows it as a root row.
 
+![Two children grouped under their parent, each marked "created by orchestrator"; the protected child shows a lock and a disabled Delete](../images/access-table.png)
+
 Deleting a parent opens a confirmation that lists its children. Any child
 with deletion protection is named in the dialog and disables the Delete
 button. Turn off protection for those children first, or delete them
@@ -261,3 +263,5 @@ persistent agent shows as a chip on the hub; see
 [Tasks on persistent agents](tasks.md#tasks-on-persistent-agents).
 When agents have parent-child relationships, the Hive map draws a dashed
 line from each parent to its child and labels the child relationship.
+
+![Hive view: dashed lines link the parent to its two children, each labeled "child of orchestrator"](../images/access-hive.png)
