@@ -112,4 +112,17 @@ func TestTagAndProtectionMetadataUpdateDoesNotWriteRequest(t *testing.T) {
 	if _, ok := after.Labels["tag.agenthive.io/old"]; ok {
 		t.Fatalf("stale tag label remains: %#v", after.Labels)
 	}
+	if _, err := p.Update(ctx, spec.ID, UpdateRequest{Tags: []string{"team:search"}, ImageTag: "v2"}, false); err != nil {
+		t.Fatalf("mixed tags and image update: %v", err)
+	}
+	mixed, err := store.GetCR(ctx, spec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mixed.Annotations[requestAnnotation] == "old-request" {
+		t.Fatal("mixed update did not write a request annotation")
+	}
+	if mixed.Labels["tag.agenthive.io/team"] != "search" {
+		t.Fatalf("mixed update tag labels = %#v", mixed.Labels)
+	}
 }
