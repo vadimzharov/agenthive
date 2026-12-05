@@ -2,7 +2,9 @@ package instances
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
@@ -15,6 +17,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/intstr"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	"k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 )
 
 func newTestProvisionerNP(t *testing.T, authMode, exposedPorts, ciliumGatewayIngress string, ciliumCRD bool) (*Provisioner, *fake.Clientset) {
@@ -150,6 +153,39 @@ func TestNetworkPolicySettingsReadDoesNotOverwritePutSnapshot(t *testing.T) {
 	if got.Mode != want.Mode || p.networkPolicySetting.Load().Mode != want.Mode {
 		t.Fatalf("GET changed PUT snapshot: got=%+v snapshot=%+v", got, p.networkPolicySetting.Load())
 	}
+}
+
+func TestNetworkPolicySettingValidationErrors(t *testing.T) {
+	ctx := context.Background()
+	t.Run("unknown mode", func(t *testing.T) {
+		p, _ := newTestProvisionerNP(t, "local", "open", "false", false)
+		_, _, err := p.SetNetworkPolicySettings(ctx, NetworkPolicySetting{Mode: "bogus"})
+		var validation NetworkPolicyValidationError
+		if !errors.As(err, &validation) {
+			t.Fatalf("expected typed validation error, got %v", err)
+		}
+	})
+	t.Run("missing Cilium CRD", func(t *testing.T) {
+		p, _ := newTestProvisionerNP(t, "local", "open", "false", false)
+		_, _, err := p.SetNetworkPolicySettings(ctx, NetworkPolicySetting{Mode: "restricted-cilium"})
+		if err == nil || !strings.Contains(err.Error(), "CiliumNetworkPolicy CRD") {
+			t.Fatalf("error = %v", err)
+		}
+	})
+	t.Run("API rejects peer with field attribution", func(t *testing.T) {
+		p, client := newTestProvisionerNP(t, "local", "open", "false", false)
+		client.PrependReactor("create", "networkpolicies", func(action k8stesting.Action) (bool, runtime.Object, error) {
+			create := action.(k8stesting.CreateAction)
+			if len(create.GetCreateOptions().DryRun) > 0 {
+				return true, nil, fmt.Errorf("peer invalid")
+			}
+			return false, nil, nil
+		})
+		_, _, err := p.SetNetworkPolicySettings(ctx, NetworkPolicySetting{Mode: "restricted", IngressFrom: []NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "broken"}}}})
+		if err == nil || !strings.Contains(err.Error(), "ingressFrom[0]") {
+			t.Fatalf("error lacks ingressFrom[0]: %v", err)
+		}
+	})
 }
 
 func TestNetworkPolicyOpen(t *testing.T) {
