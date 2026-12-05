@@ -1,3 +1,7 @@
+{{- $tls := .Values.tls | default dict -}}
+{{- $internal := $tls.internal | default dict -}}
+{{- $certManager := $internal.certManager | default dict -}}
+{{- $certManagerEnabled := and (hasKey $certManager "issuerRef") (not (empty $certManager.issuerRef)) -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -90,6 +94,8 @@ spec:
               value: agenthive
             - name: AGENTHIVE_CLUSTER_DOMAIN
               value: {{ .Values.clusterDomain | quote }}
+            - name: AGENTHIVE_INTERNAL_TLS_CERT_MANAGER
+              value: {{ ternary "true" "false" $certManagerEnabled | quote }}
             - name: AGENTHIVE_NAMESPACE
               valueFrom:
                 fieldRef:

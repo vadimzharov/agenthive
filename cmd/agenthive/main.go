@@ -344,6 +344,10 @@ func run() error {
 	if tlsEnabled {
 		if _, err := agenthivetls.EnsureSecret(clientset, storeNamespace, tlsManager.Service, tlsManager.ClusterDomain); err != nil {
 			log.Printf("internal TLS unavailable at startup; HTTP remains available: %v", err)
+		} else if builtIn, err := clientset.CoreV1().Secrets(storeNamespace).Get(ctx, agenthivetls.SecretName, metav1.GetOptions{}); err == nil {
+			if _, err := agenthivetls.EnsureActiveSecret(clientset, storeNamespace, builtIn); err != nil {
+				log.Printf("internal TLS active certificate unavailable at startup: %v", err)
+			}
 		}
 		refresh := func() {
 			sec, err := clientset.CoreV1().Secrets(storeNamespace).Get(ctx, agenthivetls.ActiveSecretName, metav1.GetOptions{})
