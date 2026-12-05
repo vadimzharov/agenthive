@@ -21,7 +21,7 @@ func TestClaudeTerminalHostAndReportedURL(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			caps := map[string]json.RawMessage{"terminal": json.RawMessage(`{"tty":` + tt.capability + `}`)}
+			caps := map[string]json.RawMessage{"terminal": json.RawMessage(tt.capability)}
 			ingress := tt.requestHost
 			if tt.update {
 				stored := StoredSpec{AgentType: AgentClaude, IngressHost: "old.example.test", Capabilities: map[string]json.RawMessage{
