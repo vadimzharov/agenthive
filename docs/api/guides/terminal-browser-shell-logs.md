@@ -95,16 +95,29 @@ For direct browser access, use the signed-in AgentHive UI so the initial
 request can authenticate and mint the iframe token. Do not paste a raw
 tokenized URL into a shared browser or use `curl -v` on it.
 
-Persistent agents can have up to four terminal sessions. `GET
-/api/instances/{id}/sessions` lists them; `POST` creates a detached session
-and returns `201`, selecting the lowest free `tab-N` name when no name is
-provided. The fifth session returns `409`. `DELETE
-/api/instances/{id}/sessions/{name}` closes a named session; the default
-`agent` session cannot be closed (`409`), and an unknown name returns
-`404`. Terminal links accept `?arg=<session>`; invalid names return `400`.
-These routes require owner access. Tabs share the same workspace and
-container memory; an out-of-memory kill of the container ends all tabs.
-See [Work with an agent](../../use/agent-page.md#tty) for the UI behavior.
+### Terminal tabs
+
+Agents with a terminal (persistent Claude Code and Codex, and opencode with
+the Terminal capability) can have up to four terminal sessions, the UI's
+tabs, including the default `agent` session:
+
+- `GET /api/instances/{id}/sessions` lists the running sessions and returns
+  `maxSessions`.
+- `POST /api/instances/{id}/sessions` starts a detached session and returns
+  `201` with its `name`. The body `{"name": "<name>"}` is optional; without
+  it AgentHive picks the lowest free `tab-N`, starting at `tab-2`. A name
+  must match `^[a-z0-9][a-z0-9-]{0,31}$` and can't be `agent` (`400`). An
+  existing name, or a fifth session, returns `409`.
+- `DELETE /api/instances/{id}/sessions/{name}` ends a session and returns
+  `204`. `agent` can't be ended (`409`; it's re-created on the next
+  connection), an unknown name returns `404`, an invalid one `400`.
+
+To open a session in the terminal, add `?arg=<name>` to the terminal path;
+an invalid name returns `400`. The routes need the same access as the
+terminal: the agent's owner or an admin. Sessions share the agent's
+workspace and memory, so an out-of-memory kill of the container ends all of
+them. See [Work with an agent](../../use/agent-page.md#terminal-tabs) for
+the UI.
 
 ## Copy terminal history
 

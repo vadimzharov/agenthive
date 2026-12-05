@@ -26,21 +26,6 @@ same session.
 
 It works like a terminal on your own computer:
 
-The TTY has a tab strip for up to four terminal sessions. **agent** is the
-default session and returns after the next connection if it was removed;
-use **+** to add up to three more. At four sessions, **+** is disabled.
-Closing a tab asks for confirmation and ends the agent process running in
-that tab. Tabs share the agent's workspace and memory. If memory is
-exhausted and the container is killed, every tab ends. For opencode, extra
-tabs attach to the agent's opencode server, so its sessions are shared with
-the web UI.
-
-Persistent opencode agents start in `/workspace`, or in the cloned
-repository's subdirectory when one repository is configured. After an
-update and restart, existing sessions created from `/` remain in opencode's
-`/` project; switch to that project to find them. Agents without a cloned
-repository continue to list their earlier sessions by default.
-
 - **Copy and paste text.** Select text with the mouse to copy it, and
   paste with Ctrl+V. **Copy pane history** copies everything the terminal
   has shown. See [Scrolling and copying in the TTY](#scrolling-and-copying-in-the-tty).
@@ -53,6 +38,28 @@ repository continue to list their earlier sessions by default.
 
 opencode's own web UI isn't embedded; open it from the **WEB UI** column of
 the Agents table.
+
+Persistent opencode agents start in `/workspace`, or in the cloned
+repository's subdirectory when the agent has exactly one repository, the same
+as Claude Code and Codex. Agents created before v0.7.1 switch on their next
+Update and restart. If such an agent has a repository, opencode opens a new
+project for that directory, and sessions from before the update stay in the
+`/` project: pick `/` in opencode's project switcher to find them. Agents
+without a repository keep listing their earlier sessions.
+
+### Terminal tabs
+
+The TTY has a tab strip with up to four terminals. **agent** is the default
+tab and is always there: if it's ended, it's re-created the next time you
+connect. Click **+** to add another tab, each running its own copy of the
+agent in the same workspace; **+** is disabled at four tabs. Closing a tab
+(**×**) asks for confirmation, then ends the agent running in it. For
+opencode, every tab runs `opencode attach` against the agent's own opencode
+server, so the tabs share its sessions with the web UI.
+
+All tabs share the agent's container, including its memory limit. If the
+container runs out of memory, Kubernetes may stop it and every tab ends; see
+[Every terminal tab ended at once](../reference/troubleshooting.md#every-terminal-tab-ended-at-once).
 
 ## Bash
 

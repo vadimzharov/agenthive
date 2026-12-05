@@ -44,13 +44,6 @@ The AgentHive chart also creates its Deployment, Service, service account, RBAC 
 
 ## Instance namespaces
 
-Persistent Claude Code and Codex agents start in `/workspace` (or the
-configured repository subdirectory). Persistent opencode agents use the
-same working directory. After an opencode agent with a cloned repository
-updates and restarts, sessions created before the update remain in the `/`
-project; the web UI defaults to the repository project. Agents without a
-repository continue to list their earlier sessions by default.
-
 Each instance uses namespace and Helm release `hive-<12-character-id>`. The display name is not used for Kubernetes object names. Capabilities may create namespaces such as `hive-<id>-sandbox`, `hive-<id>-registry`, `hive-<id>-build`, or `hive-<id>-<capability-short-name>`; which namespaces exist depends on the instance's enabled capabilities and capability definitions.
 
 ### Workload objects and credentials
@@ -62,6 +55,13 @@ In `hive-<id>`, AgentHive applies a quota (`opencode-instance-quota`), limit ran
 The chart-rendered auth Secrets include `<workload-name>-server-auth`; `browser-auth` is rendered only when the browser is enabled. These passwords are chart values and can therefore be present in Helm release history. AgentHive separately creates `<release>-ssh`, `<release>-env` and `<release>-docker-config` Secrets through the Kubernetes API. Credential values in these Secrets are not supplied to Helm as values. Capability extensions may create additional managed Secrets, ConfigMaps, services, routes and PVCs according to their definitions. Generated extension Secrets use `<namespace>-<capability-id>-ext` in the instance namespace when the extension declares secrets.
 
 BuildKit, when enabled, uses namespace `hive-<id>-build`; its cache PVC and workload are named `<release>-buildkitd-cache` and `<release>-buildkitd`, and its NetworkPolicy is `<release>-buildkitd-network-policy`. BuildKit also uses `<release>-buildkit-tls` in that namespace and `<release>-buildkit-client-tls` in the instance namespace; when registry credentials are attached, `<release>-docker-config` is copied into the build namespace. The Go-managed build namespace also gets `buildkit-quota` and `buildkit-limits`. The registry capability uses `hive-<id>-registry` when enabled. Capability namespaces get a `default-deny-ingress` policy, `agent-<short-name>-quota` and `agent-<short-name>-limits`; access policies depend on the capability definition. When its role requests the allowed sandbox ClusterRole, the capability namespace gets the `agent-sa-sandbox` RoleBinding. These are conditional resources, not a promise that every installation has each object.
+
+### Working directory
+
+Agents start in `/workspace`, the workspace volume's mount point, or in the
+cloned repository's subdirectory when the agent has exactly one repository.
+Since v0.7.1 this applies to persistent opencode agents too; before, they
+started in `/`.
 
 ### Persistent volumes and deletion
 

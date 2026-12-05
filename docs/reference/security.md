@@ -280,6 +280,13 @@ endpoints return 404.
 
 ## The embedded terminal, shell and browser
 
+- **Terminal tab names are checked twice.** The API accepts only names
+  matching `^[a-z0-9][a-z0-9-]{0,31}$`, both in the sessions routes and in
+  the terminal's `?arg=` parameter, and the `agenthive-session` launcher in
+  the pod checks the name again, because a direct Ingress to the agent's
+  terminal reaches ttyd without passing through the API. Creating a
+  detached session is selected by an environment variable that only the
+  API's `exec` sets, not by an argument, so a URL can't request it.
 - **Terminal and browser path tokens as bearer links.** The tokenized
   paths (`…/terminal/t/<token>/`, `…/browser/t/<token>/`) act as
   short-lived bearer links: whoever has the token acts as the subject
