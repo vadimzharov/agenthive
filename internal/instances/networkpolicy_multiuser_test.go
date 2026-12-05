@@ -176,7 +176,7 @@ func TestNetworkPolicySettingValidationErrors(t *testing.T) {
 		p, client := newTestProvisionerNP(t, "local", "open", "false", false)
 		client.PrependReactor("create", "networkpolicies", func(action k8stesting.Action) (bool, runtime.Object, error) {
 			create := action.(k8stesting.CreateAction)
-			if len(create.GetCreateOptions().DryRun) > 0 {
+			if create.GetObject().GetName() == "agenthive-peer-validation" {
 				return true, nil, fmt.Errorf("peer invalid")
 			}
 			return false, nil, nil
