@@ -18,6 +18,7 @@ import { effectiveOwner, ownerLabel } from "../lib/owner";
 import { passwordButtons, SURFACE_AUTH, surfaceUrls } from "../lib/surfaceAuth";
 import { instanceActions } from "../lib/instanceActions";
 import { groupInstances } from "../lib/agenthiveAccess.js";
+import { normalizeUserTags } from "./instance-dialog/tags.js";
 import { TagChips } from "./TagChips";
 
 // All agent types with AgentProfile.ConfigHomePath set -- see agents.go.
@@ -115,9 +116,23 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
   const [tagError, setTagError] = useState("");
   const [savingTags, setSavingTags] = useState(false);
   async function saveTags(event) {
-    event.preventDefault(); setSavingTags(true); setTagError("");
-    try { const tags = [...new Set(tagText.split(/[\n,]/).map((tag) => tag.trim().toLowerCase()).filter(Boolean))]; await api.updateInstance(inst.spec.id, { tags }); setTagEditorOpen(false); await onTagsSaved?.(); }
-    catch (err) { setTagError(err.message); } finally { setSavingTags(false); }
+    event.preventDefault();
+    const parsed = normalizeUserTags(tagText);
+    if (parsed.error) {
+      setTagError(parsed.error);
+      return;
+    }
+    setSavingTags(true);
+    setTagError("");
+    try {
+      await api.updateInstance(inst.spec.id, { tags: parsed.tags });
+      setTagEditorOpen(false);
+      await onTagsSaved?.();
+    } catch (err) {
+      setTagError(err.message);
+    } finally {
+      setSavingTags(false);
+    }
   }
 
   function openSaveConfig() {
