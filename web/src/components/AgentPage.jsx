@@ -26,13 +26,14 @@ import { taskChipText } from "../lib/taskHelpers";
 import { childCounts, isFinishedChild } from "../lib/agenthiveAccess";
 import { uploadFiles } from "../lib/upload";
 import { FilesPage } from "./FilesPage";
+import { TagChips } from "./TagChips";
 
 // Single full-bleed page for an instance, with TTY, Shell and (when the
 // capability is enabled) Browser as tabs of the same page (see issues
 // #13/#4) rather than separate sidebar destinations -- the sidebar just
 // navigates here, and `tab` (sub-state of the "agent" view) decides
 // which page's content renders below the shared header.
-export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefresh, user, authMode, onOpenAgent }) {
+export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefresh, user, authMode, onOpenAgent, onTagClick, instances = [] }) {
   const [outputControls, setOutputControls] = useState(null);
   // Copy the browser sidecar's own web-UI password -- only relevant for
   // its PUBLIC URL (the embedded tab below is auto-logged-in by the
@@ -266,7 +267,11 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
             {name}
           </span>
           <ModeIcon instance={instance} />
-          <span className="flex min-w-0 flex-wrap gap-1">{[...(instance.spec.tags || []).map((tag) => [tag, false]), ...(instance.systemTags || []).map((tag) => [tag, true])].map(([tag, system]) => <button type="button" key={`${system}-${tag}`} onClick={() => { window.location.href = `/agents?tag=${encodeURIComponent(tag)}`; }} className={`rounded-full border px-1.5 py-0.5 text-[10px] hover:ring-1 hover:ring-accent ${system ? "border-border text-muted-foreground" : "border-accent/40 text-accent"}`}>{tag}</button>)}</span>
+          <TagChips
+            instance={instance}
+            onTagClick={onTagClick}
+            parentName={instances.find((item) => item.spec.id === instance.spec.parentId)?.spec.name}
+          />
           {instance.spec.namespace && (
             <span className="min-w-0 shrink-[100] truncate font-mono text-xs text-muted-foreground" title="Kubernetes namespace">
               {instance.spec.namespace}

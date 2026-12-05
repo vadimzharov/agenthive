@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { TagChips } from "./TagChips";
 import { Bot, ListChecks, Maximize2, Power, ZoomIn, ZoomOut } from "lucide-react";
 import { cn } from "../lib/utils";
 import { api } from "../lib/api";
@@ -448,7 +449,11 @@ function HubHex({ instance, pos, w, h, onRestart, onUpdate, onOpenAgentTab, onTa
       <span className="rounded border border-border px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">
         {agentLabel}
       </span>
-      {[...(instance.spec.tags || []).map((tag) => [tag, false]), ...(instance.systemTags || []).map((tag) => [tag, true])].length > 0 && <div className="flex max-w-[104px] flex-wrap justify-center gap-0.5">{[...(instance.spec.tags || []).map((tag) => [tag, false]), ...(instance.systemTags || []).map((tag) => [tag, true])].slice(0, 3).map(([tag, system]) => <button type="button" key={`${system}-${tag}`} onClick={(event) => { event.stopPropagation(); onTagClick?.(tag); }} className={`rounded-full border px-1 py-0.5 text-[8px] ${system ? "border-border text-muted-foreground" : "border-accent/40 text-accent"}`}>{tag}</button>)}</div>}
+      {(instance.spec.tags?.length > 0 || instance.systemTags?.length > 0) && (
+        <div className="max-w-[104px] justify-center">
+          <TagChips instance={instance} onTagClick={onTagClick} max={3} parentName={parentName} />
+        </div>
+      )}
       {parentName && <span className="max-w-[92px] truncate text-[9px] text-muted-foreground">child of {parentName}</span>}
       {isTask && (
         <span className="flex items-center gap-1 rounded border border-border px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">
