@@ -20,7 +20,7 @@ func TestAdvanceSwitchPublishesBeforeServingAndRetiresAfterGrace(t *testing.T) {
 	if !activate || state.ActiveSource != "cert-manager" || state.Phase != SwitchRetiring {
 		t.Fatalf("did not commit source: %#v activate=%v", state, activate)
 	}
-	state, bundle, _ = AdvanceSwitch(state, "cert-manager", []byte("external-ca"), now.Add(2*time.Hour), time.Minute, 2*time.Hour)
+	state, bundle, _ = AdvanceSwitch(state, "cert-manager", []byte("external-ca"), now.Add(2*time.Hour+time.Minute), time.Minute, 2*time.Hour)
 	if state.Phase != SwitchStable || string(bundle) != "external-ca\n" {
 		t.Fatalf("did not retire old CA: %#v bundle=%q", state, bundle)
 	}
