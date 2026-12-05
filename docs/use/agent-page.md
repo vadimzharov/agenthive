@@ -136,10 +136,10 @@ clipboard are separate, so text goes through noVNC's clipboard panel:
    Browser tab, and choose **Clipboard**.
 2. **To paste into the browser:** paste your text into the clipboard box,
    then click into the remote browser and press Ctrl+V.
-3. **To copy out of the browser:** select the text in the remote browser
-   with the mouse (drag across it, or double-click a word). The selection
-   appears in the clipboard box, where you can select and copy it.
-   Pressing Ctrl+C in the remote browser doesn't update the box.
+3. **To copy out of the browser:** copy the text in the remote browser
+   with Ctrl+C, or just select it with the mouse (drag across it, or
+   double-click a word). It appears in the clipboard box, where you can
+   select and copy it.
 
 The browser also has its own public URL if you gave it one, with its own
 **Copy browser password** button (username `admin`). The **Browser
