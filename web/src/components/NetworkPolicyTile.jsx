@@ -34,6 +34,9 @@ export function NetworkPolicyTile() {
     } catch (e) { setError(e.message); } finally { setSaving(false); }
   }
 
+  let peersEmpty = false;
+  try { const parsedPeers = YAML.parse(peersText); peersEmpty = Array.isArray(parsedPeers) && parsedPeers.length === 0; } catch { /* save reports YAML errors inline */ }
+
   return <SettingsTile title="Network policy" description="Choose the ingress policy applied to every agent namespace and configure trusted ingress peers."
     footer={<><Button onClick={save} disabled={loading || saving}>{saving ? "Saving…" : "Save"}</Button>{applied && <span className="text-sm text-muted-foreground">Applied to {applied.namespaces} namespaces{applied.failed?.length ? `; ${applied.failed.length} failed` : "."}</span>}{error && <span className="text-sm text-destructive">{error}</span>}</>}>
     {loading ? <p className="py-4 text-sm text-muted-foreground">Loading…</p> : <div className="max-w-2xl space-y-4">
@@ -41,7 +44,7 @@ export function NetworkPolicyTile() {
         <option value="open">Open</option><option value="restricted">Restricted</option><option value="restricted-cilium" disabled={!ciliumAvailable}>Restricted with Cilium{!ciliumAvailable ? " (Cilium CRD not found)" : ""}</option>
       </select></Field>
       <Field label="Ingress peers (YAML or JSON)"><Textarea rows={8} value={peersText} onChange={(e) => setPeersText(e.target.value)} className="font-mono text-xs" /></Field>
-      {setting.mode.startsWith("restricted") && setting.ingressFrom.length === 0 && <p className="text-sm text-amber-700">Restricted mode with no peers: agents’ public hostnames will stop answering.</p>}
+      {setting.mode.startsWith("restricted") && peersEmpty && <p className="text-sm text-amber-700">Restricted mode with no peers: agents’ public hostnames will stop answering.</p>}
       {ignored && <p className="text-sm text-amber-700">auth.mode: none ignores restricted network policy settings; the effective mode is open.</p>}
       {!!applied?.failed?.length && <ul className="text-sm text-destructive">{applied.failed.map((f) => <li key={f.namespace}>{f.namespace}: {f.error}</li>)}</ul>}
     </div>}
