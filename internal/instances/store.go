@@ -220,6 +220,7 @@ func (s *Store) SaveSpec(ctx context.Context, spec StoredSpec, requestID string)
 		ops = append(ops, map[string]any{"op": "test", "path": "/metadata/uid", "value": string(existing.UID)})
 	}
 	ops = append(ops, map[string]any{"op": "replace", "path": "/spec", "value": want.Spec})
+	ops = append(ops, map[string]any{"op": "add", "path": "/metadata/labels", "value": recordLabels(spec)})
 	if existing.Annotations == nil {
 		ops = append(ops, map[string]any{"op": "add", "path": "/metadata/annotations", "value": map[string]string{}})
 	}
