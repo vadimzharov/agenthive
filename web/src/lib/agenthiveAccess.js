@@ -1,5 +1,8 @@
 export function isFinishedChild(instance) {
-  return instance?.spec?.mode === "task" && ["Succeeded", "Failed"].includes(instance.phase ?? instance.taskStatus);
+  // Same rule as the server's child limit (checkChildLimit): only the task
+  // status counts. phase can read "Failed" for a task whose provisioning is
+  // still being retried, which the server still counts as active.
+  return instance?.spec?.mode === "task" && ["Succeeded", "Failed"].includes(instance.taskStatus);
 }
 
 export function childCounts(children, limit) {
