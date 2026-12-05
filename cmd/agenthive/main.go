@@ -346,7 +346,7 @@ func run() error {
 			log.Printf("internal TLS unavailable at startup; HTTP remains available: %v", err)
 		}
 		refresh := func() {
-			sec, err := clientset.CoreV1().Secrets(storeNamespace).Get(ctx, agenthivetls.SecretName, metav1.GetOptions{})
+			sec, err := clientset.CoreV1().Secrets(storeNamespace).Get(ctx, agenthivetls.ActiveSecretName, metav1.GetOptions{})
 			if err != nil {
 				return
 			}
