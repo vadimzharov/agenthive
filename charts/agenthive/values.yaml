@@ -51,6 +51,7 @@ auth:
     # Emails (or usernames for shared-secret mode) that are admin users.
     adminUsers: []
   networkPolicy:
+    # Only for auth.mode: proxy -- the chart refuses it with local or none.
     # When true, creates a NetworkPolicy on AgentHive's pod allowing
     # ingress only from the NetworkPolicy peers listed in "from" (must not
     # be empty). Agent pods can't reach AgentHive's Service when this is
