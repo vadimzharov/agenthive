@@ -1,6 +1,9 @@
 package instances
 
 import (
+	"context"
+	"encoding/json"
+	"github.com/vadimzharov/agenthive/internal/role"
 	"reflect"
 	"testing"
 )
@@ -18,6 +21,32 @@ func TestValidateTags(t *testing.T) {
 			t.Errorf("ValidateTags(%q) succeeded", tags)
 		}
 	}
+}
+
+func TestSystemTagsLegacyDefaultsAndVisibility(t *testing.T) {
+	spec := StoredSpec{Owner: "local:alice", Capabilities: map[string]json.RawMessage{"custom-tool": json.RawMessage(`{}`)}}
+	userTags := systemTags(spec, context.Background())
+	adminTags := systemTags(spec, role.With(context.Background(), "admin"))
+	for _, tag := range []string{"mode:persistent", "type:opencode", "cap:custom-tool"} {
+		if !containsTag(userTags, tag) {
+			t.Errorf("user system tags %v missing %q", userTags, tag)
+		}
+	}
+	if containsTag(userTags, "owner:local:alice") {
+		t.Fatalf("owner leaked to non-admin: %v", userTags)
+	}
+	if !containsTag(adminTags, "owner:local:alice") {
+		t.Errorf("admin tags %v missing owner", adminTags)
+	}
+}
+
+func containsTag(tags []string, want string) bool {
+	for _, tag := range tags {
+		if tag == want {
+			return true
+		}
+	}
+	return false
 }
 
 func TestValidateTagsErrorsAndLimit(t *testing.T) {
