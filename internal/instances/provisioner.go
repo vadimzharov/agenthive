@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"net/url"
 	"reflect"
 	"sort"
@@ -1179,10 +1180,17 @@ func (p *Provisioner) CheckUpdateAvailable(ctx context.Context, id string, req U
 		return checkCreateWarnings{}, err
 	}
 
-	// Build the proposed spec by merging req over existing.
+	// Build the proposed spec by merging req over existing. The request's
+	// capabilities are changes ({"id": null} removes one), so merge them the
+	// way Update does instead of taking them as the whole map.
 	proposed := *existing
-	if req.Capabilities != nil {
-		proposed.Capabilities = req.Capabilities
+	proposed.Capabilities = maps.Clone(existing.Capabilities)
+	if req.Capabilities != nil || HasFlatCapabilityFieldsUpdate(&req) {
+		merge := req
+		merge.Capabilities = maps.Clone(req.Capabilities)
+		if _, _, _, err := translateUpdateFlatToCapabilities(&merge, &proposed, p.loadExtensionEntries(ctx)); err != nil {
+			return checkCreateWarnings{}, err
+		}
 		normalizeCapabilities(&proposed)
 	}
 	if err := p.validateAgentHiveAccessSettings(ctx, proposed.Capabilities); err != nil {
@@ -2420,6 +2428,8 @@ func (p *Provisioner) validateUpdateCapabilities(ctx context.Context, existing *
 		return nil
 	}
 	proposed := *existing
+	proposed.Capabilities = maps.Clone(existing.Capabilities)
+	req.Capabilities = maps.Clone(req.Capabilities)
 	extensions := p.loadExtensionEntries(ctx)
 	if _, _, _, err := translateUpdateFlatToCapabilities(&req, &proposed, extensions); err != nil {
 		return err

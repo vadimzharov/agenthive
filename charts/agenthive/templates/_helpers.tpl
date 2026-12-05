@@ -12,6 +12,12 @@ Fails at render time with a clear message for each validation error.
 {{- if and (ne $mode "none") (ne $mode "local") (ne $mode "proxy") -}}
 {{- fail (printf "auth.mode=%s is not valid; use \"none\", \"local\" or \"proxy\"" $mode) -}}
 {{- end -}}
+{{- /* auth.networkPolicy keeps requests from bypassing the authenticating
+proxy (issue #672): it has no meaning without one, so refuse it instead of
+silently ignoring it. */ -}}
+{{- if and (ne $mode "proxy") (((.Values.auth | default dict).networkPolicy | default dict).enabled) -}}
+{{- fail (printf "auth.networkPolicy.enabled applies only to auth.mode=proxy (it stops requests from bypassing the authenticating proxy); with auth.mode=%s it has no effect. Remove auth.networkPolicy.enabled or set it to false." $mode) -}}
+{{- end -}}
 {{- if eq $mode "proxy" -}}
 {{- include "agenthive.validateProxyMode" . -}}
 {{- end -}}
