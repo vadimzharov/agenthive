@@ -242,6 +242,10 @@ export function AgentsPage({
               ({finishedTaskCount} hidden)
             </span>
           </label>
+          <label className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer select-none whitespace-nowrap">
+            <input type="checkbox" aria-label="Running only" checked={runningOnly} onChange={(e) => setRunningOnly(e.target.checked)} className="rounded border-border" />
+            Running
+          </label>
           {ownerFilteringEnabled && (
             <select
               value={effectiveOwnerFilter}
@@ -345,7 +349,6 @@ export function AgentsPage({
             />
             Show only outdated
           </label>
-          <label className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer select-none whitespace-nowrap"><input type="checkbox" aria-label="Running only" checked={runningOnly} onChange={(e) => setRunningOnly(e.target.checked)} className="rounded border-border" />Running</label>
           <Button variant="secondary" size="sm" onClick={() => { setUpdateAllSnapshot(outdatedInstances); setUpdateAllOpen(true); setUpdateAllRestart(false); setUpdateAllResults(null); }}>
             <ArrowDownCircle className="h-3.5 w-3.5" /> Update all
           </Button>
