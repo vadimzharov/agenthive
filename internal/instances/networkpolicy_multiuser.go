@@ -2,9 +2,9 @@ package instances
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
-	"reflect"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -93,7 +93,7 @@ func (p *Provisioner) NetworkPolicySettings(ctx context.Context) (NetworkPolicyS
 				chartMode = "restricted-cilium"
 			}
 		}
-		if setting.Mode != chartMode || !reflect.DeepEqual(setting.IngressFrom, p.cfg.IngressFrom) {
+		if setting.Mode != chartMode || !sameNetworkPolicyPeers(setting.IngressFrom, p.cfg.IngressFrom) {
 			if p.networkPolicyInitialized.CompareAndSwap(false, true) {
 				log.Printf("network policy: chart values differ from the stored setting; the stored setting wins; change it on the Settings page")
 			}
@@ -101,6 +101,18 @@ func (p *Provisioner) NetworkPolicySettings(ctx context.Context) (NetworkPolicyS
 	}
 	p.networkPolicySetting.Store(setting)
 	return *setting, p.ciliumCRDExists.Load(), nil
+}
+
+func sameNetworkPolicyPeers(a, b []NetworkPolicyPeer) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	if len(a) == 0 {
+		return true
+	}
+	left, _ := json.Marshal(a)
+	right, _ := json.Marshal(b)
+	return string(left) == string(right)
 }
 
 func (p *Provisioner) SetNetworkPolicySettings(ctx context.Context, setting NetworkPolicySetting) (int, []NetworkPolicyFailure, error) {
@@ -418,7 +430,7 @@ func (p *Provisioner) reconcileNetworkPolicies(ctx context.Context) (int, []Netw
 		configured = setting.Mode
 	}
 	mode := exposedPortsMode(p.cfg.AuthMode, configured)
-	if mode == "open" || setting == nil || setting.Mode != "restricted-cilium" {
+	if p.ciliumCRDExists.Load() && (mode == "open" || setting == nil || setting.Mode != "restricted-cilium") {
 		// Clean up any leftover CiliumNetworkPolicy objects from a previous
 		// restricted run.
 		p.deleteCiliumGatewayPolicies(ctx)
