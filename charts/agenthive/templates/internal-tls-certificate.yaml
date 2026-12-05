@@ -3,27 +3,24 @@
 {{- $cm := $internal.certManager | default dict -}}
 {{- $issuer := $cm.issuerRef | default dict -}}
 {{- $caFrom := $cm.caFrom | default dict -}}
-{{- if $issuer }}
-{{- if not (.Capabilities.APIVersions.Has "cert-manager.io/v1/Certificate") }}
-{{- fail "tls.internal.certManager.issuerRef requires cert-manager.io/v1/Certificate (install cert-manager CRDs first)" }}
-{{- end }}
-{{- if or (not $issuer.kind) (not $issuer.name) }}
-{{- fail "tls.internal.certManager.issuerRef requires kind and name" }}
-{{- end }}
-{{- if and $caFrom (not (or $caFrom.configMap $caFrom.secret)) }}
-{{- fail "tls.internal.certManager.caFrom requires configMap or secret" }}
-{{- end }}
 {{- if and $caFrom (not $issuer) }}
 {{- fail "tls.internal.certManager.caFrom requires issuerRef" }}
 {{- end }}
-{{- if and $caFrom (not (or (not $caFrom.configMap) (not $caFrom.secret))) }}
-{{- fail "tls.internal.certManager.caFrom must specify exactly one of configMap or secret" }}
+{{- if and $caFrom (not (or $caFrom.configMap $caFrom.secret)) }}
+{{- fail "tls.internal.certManager.caFrom requires configMap or secret" }}
 {{- end }}
 {{- if and $caFrom $caFrom.configMap $caFrom.secret }}
 {{- fail "tls.internal.certManager.caFrom must specify exactly one of configMap or secret" }}
 {{- end }}
 {{- if and $caFrom (not $caFrom.key) }}
 {{- fail "tls.internal.certManager.caFrom requires key" }}
+{{- end }}
+{{- if $issuer }}
+{{- if not (.Capabilities.APIVersions.Has "cert-manager.io/v1/Certificate") }}
+{{- fail "tls.internal.certManager.issuerRef requires cert-manager.io/v1/Certificate (install cert-manager CRDs first)" }}
+{{- end }}
+{{- if or (not $issuer.kind) (not $issuer.name) }}
+{{- fail "tls.internal.certManager.issuerRef requires kind and name" }}
 {{- end }}
 apiVersion: cert-manager.io/v1
 kind: Certificate
