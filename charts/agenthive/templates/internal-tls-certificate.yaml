@@ -1,0 +1,50 @@
+{{- $tls := .Values.tls | default dict -}}
+{{- $internal := $tls.internal | default dict -}}
+{{- $cm := $internal.certManager | default dict -}}
+{{- $issuer := $cm.issuerRef | default dict -}}
+{{- $caFrom := $cm.caFrom | default dict -}}
+{{- $caFromConfigured := hasKey $cm "caFrom" -}}
+{{- if and $caFromConfigured (not $issuer) }}
+{{- fail "tls.internal.certManager.caFrom requires issuerRef" }}
+{{- end }}
+{{- if and $caFromConfigured (not (or $caFrom.configMap $caFrom.secret)) }}
+{{- fail "tls.internal.certManager.caFrom requires configMap or secret" }}
+{{- end }}
+{{- if and $caFromConfigured $caFrom.configMap $caFrom.secret }}
+{{- fail "tls.internal.certManager.caFrom must specify exactly one of configMap or secret" }}
+{{- end }}
+{{- if and $caFromConfigured (not $caFrom.key) }}
+{{- fail "tls.internal.certManager.caFrom requires key" }}
+{{- end }}
+{{- if $issuer }}
+{{- if not (.Capabilities.APIVersions.Has "cert-manager.io/v1/Certificate") }}
+{{- fail "tls.internal.certManager.issuerRef requires cert-manager.io/v1/Certificate (install cert-manager CRDs first)" }}
+{{- end }}
+{{- if or (not $issuer.kind) (not $issuer.name) }}
+{{- fail "tls.internal.certManager.issuerRef requires kind and name" }}
+{{- end }}
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: agenthive-internal-tls
+  namespace: {{ .Release.Namespace }}
+spec:
+  secretName: agenthive-internal-tls-cert-manager
+  dnsNames:
+    - agenthive.{{ .Release.Namespace }}.svc
+    - agenthive.{{ .Release.Namespace }}.svc.{{ .Values.clusterDomain | default "cluster.local" }}
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  issuerRef:
+    kind: {{ $issuer.kind }}
+    name: {{ $issuer.name }}
+    group: {{ $issuer.group | default "cert-manager.io" }}
+{{- with $cm.duration }}
+  duration: {{ . | quote }}
+{{- end }}
+{{- with $cm.renewBefore }}
+  renewBefore: {{ . | quote }}
+{{- end }}
+{{- end }}

@@ -22,6 +22,13 @@ The examples below use synthetic values, POSIX shell, `curl`, and `jq`. They
 store response bodies in temporary files, check transport and HTTP failures,
 and bound polling. Set `AH` and `AH_TOKEN` as described in the linked setup.
 
+An instance key issued to an **AgentHive access** orchestrator can create
+task-mode children and follow their task state and output. The child is
+linked to the orchestrator automatically. The key cannot add the capability
+to a child, so child agents cannot create grandchildren. A child's output
+and logs are still sensitive data; keep them out of shared logs and
+transcripts. See [Instance-scoped API keys](conventions.md#instance-scoped-api-keys).
+
 ## Task-mode instances
 
 Create an instance with `mode: "task"` and non-empty `taskInstructions`.

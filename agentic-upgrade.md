@@ -65,6 +65,10 @@ existing install, follow [`agentic-install.md`](agentic-install.md) instead.
   before upgrading. After the upgrade, every persistent agent needs an Update
   to migrate its volumes. The full procedure, including rollback limits, is
   [Upgrading to v0.7.0](#upgrading-to-v070) under Step 8.
+- **Upgrading to v0.7.1:** if your values set
+  `auth.networkPolicy.enabled: true` with `auth.mode: local` or `none`, remove
+  the setting or set it to `false` before upgrading. The chart accepts this
+  setting only with `auth.mode: proxy` and otherwise refuses to render.
 - **Crossing v0.3.0 is a two-part job.** Instances created before v0.3.0
   stop being managed by AgentHive after the upgrade (they keep running, but
   disappear from the UI and API) until they're migrated with

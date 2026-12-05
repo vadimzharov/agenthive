@@ -42,6 +42,12 @@ rules:
     resources: ["configmaps"]
     verbs: ["get", "list", "create", "update", "patch", "delete"]
 
+  # cert-manager's Certificate is read-only input to the internal TLS
+  # controller; the chart owns its lifecycle.
+  - apiGroups: ["cert-manager.io"]
+    resources: ["certificates"]
+    verbs: ["get"]
+
   - apiGroups: [""]
     resources: ["services"]
     verbs: ["get", "list", "create", "update", "patch", "delete"]
@@ -123,11 +129,9 @@ rules:
   - apiGroups: ["networking.k8s.io"]
     resources: ["networkpolicies", "ingresses"]
     verbs: ["get", "list", "create", "update", "patch", "delete"]
-  {{- if ne (include "agenthive.ciliumGatewayIngress" .) "false" }}
   - apiGroups: ["cilium.io"]
     resources: ["ciliumnetworkpolicies"]
     verbs: ["get", "list", "create", "update", "patch", "delete"]
-  {{- end }}
 
 
   # Only relevant if the target cluster has the Gateway API CRDs installed

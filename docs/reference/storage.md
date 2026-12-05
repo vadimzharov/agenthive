@@ -56,6 +56,13 @@ The chart-rendered auth Secrets include `<workload-name>-server-auth`; `browser-
 
 BuildKit, when enabled, uses namespace `hive-<id>-build`; its cache PVC and workload are named `<release>-buildkitd-cache` and `<release>-buildkitd`, and its NetworkPolicy is `<release>-buildkitd-network-policy`. BuildKit also uses `<release>-buildkit-tls` in that namespace and `<release>-buildkit-client-tls` in the instance namespace; when registry credentials are attached, `<release>-docker-config` is copied into the build namespace. The Go-managed build namespace also gets `buildkit-quota` and `buildkit-limits`. The registry capability uses `hive-<id>-registry` when enabled. Capability namespaces get a `default-deny-ingress` policy, `agent-<short-name>-quota` and `agent-<short-name>-limits`; access policies depend on the capability definition. When its role requests the allowed sandbox ClusterRole, the capability namespace gets the `agent-sa-sandbox` RoleBinding. These are conditional resources, not a promise that every installation has each object.
 
+### Working directory
+
+Agents start in `/workspace`, the workspace volume's mount point, or in the
+cloned repository's subdirectory when the agent has exactly one repository.
+Since v0.7.1 this applies to persistent opencode agents too; before, they
+started in `/`.
+
 ### Persistent volumes and deletion
 
 The agent namespace's `requests.storage` quota is at least 100Gi and grows

@@ -39,6 +39,28 @@ It works like a terminal on your own computer:
 opencode's own web UI isn't embedded; open it from the **WEB UI** column of
 the Agents table.
 
+Persistent opencode agents start in `/workspace`, or in the cloned
+repository's subdirectory when the agent has exactly one repository, the same
+as Claude Code and Codex. Agents created before v0.7.1 switch on their next
+Update and restart. If such an agent has a repository, opencode opens a new
+project for that directory, and sessions from before the update stay in the
+`/` project: pick `/` in opencode's project switcher to find them. Agents
+without a repository keep listing their earlier sessions.
+
+### Terminal tabs
+
+The TTY has a tab strip with up to four terminals. **agent** is the default
+tab and is always there: if it's ended, it's re-created the next time you
+connect. Click **+** to add another tab, each running its own copy of the
+agent in the same workspace; **+** is disabled at four tabs. Closing a tab
+(**×**) asks for confirmation, then ends the agent running in it. For
+opencode, every tab runs `opencode attach` against the agent's own opencode
+server, so the tabs share its sessions with the web UI.
+
+All tabs share the agent's container, including its memory limit. If the
+container runs out of memory, Kubernetes may stop it and every tab ends; see
+[Every terminal tab ended at once](../reference/troubleshooting.md#every-terminal-tab-ended-at-once).
+
 ## Bash
 
 **Bash** is a shell in the agent container, started in `/workspace`. It
@@ -114,10 +136,10 @@ clipboard are separate, so text goes through noVNC's clipboard panel:
    Browser tab, and choose **Clipboard**.
 2. **To paste into the browser:** paste your text into the clipboard box,
    then click into the remote browser and press Ctrl+V.
-3. **To copy out of the browser:** select the text in the remote browser
-   with the mouse (drag across it, or double-click a word). The selection
-   appears in the clipboard box, where you can select and copy it.
-   Pressing Ctrl+C in the remote browser doesn't update the box.
+3. **To copy out of the browser:** copy the text in the remote browser
+   with Ctrl+C, or just select it with the mouse (drag across it, or
+   double-click a word). It appears in the clipboard box, where you can
+   select and copy it.
 
 The browser also has its own public URL if you gave it one, with its own
 **Copy browser password** button (username `admin`). The **Browser
@@ -157,6 +179,15 @@ your credentials and environment variables are never shown.
 
 For help with a status message or a common failure, see
 [Troubleshooting](../reference/troubleshooting.md).
+
+## AgentHive access
+
+An agent with **AgentHive access** shows an **AgentHive access** panel on
+its page. The panel shows when its key was issued and last used, the number
+of active children against its limit, and links to its children. **Rotate
+key** replaces the key and restarts the parent workload. For a task-mode
+parent, that restart can run its task again from the beginning. The key
+value is never shown in the UI. A child agent does not get this panel.
 
 ## Pod Security badge and warnings
 

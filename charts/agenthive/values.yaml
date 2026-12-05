@@ -74,6 +74,7 @@ uploads:
 
 # Per-instance namespace ingress isolation (issue #229).
 networkPolicy:
+  mode: ""
   exposedPorts: open
   ingressFrom: []
   ciliumGatewayIngress: auto
@@ -212,4 +213,16 @@ serviceAccount:
 tls:
   internal:
     enabled: true
+    # When issuerRef is configured, cert-manager issues a separate certificate
+    # that AgentHive can switch to after distributing its CA to agent namespaces.
+    certManager: {}
+    #  issuerRef:
+    #    kind: ClusterIssuer
+    #    name: internal-ca
+    #    group: cert-manager.io
+    #  caFrom:
+    #    configMap: trust-bundle # or secret: trust-bundle, in this namespace
+    #    key: ca.crt
+    #  duration: 8760h
+    #  renewBefore: 720h
 clusterDomain: cluster.local

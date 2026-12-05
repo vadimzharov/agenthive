@@ -104,7 +104,9 @@ it up is covered in [Sign-in setup](../admin/sign-in.md).
     it once it expires.
 
     **NetworkPolicy (optional):** Setting `auth.networkPolicy.enabled: true`
-    creates a NetworkPolicy on AgentHive's pod, allowing ingress only from
+    is supported only with `auth.mode: proxy`; the chart rejects it in
+    `local` or `none` mode. It creates a NetworkPolicy on AgentHive's pod,
+    allowing ingress only from
     the peers listed in `auth.networkPolicy.from` (each entry is a standard
     NetworkPolicy peer; a `namespaceSelector` and `podSelector` in the
     same entry mean "these pods in those namespaces"). Rendering fails if
@@ -185,6 +187,43 @@ owner no longer exists, authentication fails with 401.
 
 **None mode.** API keys are disabled when `auth.mode=none`; key
 endpoints return 404.
+
+### Instance keys and child agents {#instance-api-keys}
+
+The **AgentHive access** capability issues an instance key to an agent that
+can create child agents. The key uses the `instance` scope: it can read the
+issuing agent and manage only its direct children, including creating them,
+running and following their tasks, and deleting them. It cannot read or
+change the parent, siblings, or unrelated agents, or use personal-key
+lifecycle routes. AgentHive creates children with the same owner as the
+parent and records the parent relationship. A child cannot enable the
+capability, so the hierarchy has one child level.
+
+The key has no expiry. Disabling the capability or deleting the parent
+revokes it; owners can rotate it through the AgentHive access panel on the
+parent page. Rotation restarts the parent workload. The key is written to the Secret `agenthive-access` in the agent's own
+namespace for the agent to use, and its value
+is never returned to the UI or API caller. Metadata contains only the key
+ID, issue time, and approximate last-use time. See the [API key guide](../api/guides/conventions.md#instance-scoped-api-keys).
+
+**Indirect credential reach.** An orchestrator can attach resources
+available to its owner to children: credentials, repositories, custom
+skills, and saved configs. Saved configs can contain CLI logins. A child
+can use what it receives and can consume compute. This means the capability
+can extend an owner's access indirectly even though the key itself is
+children-only. Give the orchestrator only the permissions and credentials it
+needs, set a modest child limit, and treat its output as sensitive.
+
+Children inherit their parent's owner and are deleted with it. The delete
+preflight refuses to cascade when any child has deletion protection enabled
+(409); remove that protection or delete the children first. Finished task
+children are deleted after `finishedChildTTL` (24 hours by default).
+
+**Network path.** Agents reach the control plane over its internal HTTPS
+listener, using `AGENTHIVE_URL` and the CA file at `AGENTHIVE_CA_FILE`.
+When the proxy-only `auth.networkPolicy` is enabled, the policy admits
+AgentHive access agents on port 8443 through their marked namespaces in
+addition to the configured proxy peers; arbitrary agents remain blocked.
 
 ## Access control
 
@@ -278,6 +317,13 @@ endpoints return 404.
 
 ## The embedded terminal, shell and browser
 
+- **Terminal tab names are checked twice.** The API accepts only names
+  matching `^[a-z0-9][a-z0-9-]{0,31}$`, both in the sessions routes and in
+  the terminal's `?arg=` parameter, and the `agenthive-session` launcher in
+  the pod checks the name again, because a direct Ingress to the agent's
+  terminal reaches ttyd without passing through the API. Creating a
+  detached session is selected by an environment variable that only the
+  API's `exec` sets, not by an argument, so a URL can't request it.
 - **Terminal and browser path tokens as bearer links.** The tokenized
   paths (`…/terminal/t/<token>/`, `…/browser/t/<token>/`) act as
   short-lived bearer links: whoever has the token acts as the subject

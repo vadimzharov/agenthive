@@ -1,3 +1,7 @@
+{{- $tls := .Values.tls | default dict -}}
+{{- $internal := $tls.internal | default dict -}}
+{{- $certManager := $internal.certManager | default dict -}}
+{{- $certManagerEnabled := and (hasKey $certManager "issuerRef") (not (empty $certManager.issuerRef)) -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -90,6 +94,19 @@ spec:
               value: agenthive
             - name: AGENTHIVE_CLUSTER_DOMAIN
               value: {{ .Values.clusterDomain | quote }}
+            - name: AGENTHIVE_INTERNAL_TLS_CERT_MANAGER
+              value: {{ ternary "true" "false" $certManagerEnabled | quote }}
+            {{- with $certManager.caFrom }}
+            {{- if .configMap }}
+            - name: AGENTHIVE_INTERNAL_TLS_CA_FROM
+              value: {{ printf "configMap:%s" .configMap | quote }}
+            {{- else if .secret }}
+            - name: AGENTHIVE_INTERNAL_TLS_CA_FROM
+              value: {{ printf "secret:%s" .secret | quote }}
+            {{- end }}
+            - name: AGENTHIVE_INTERNAL_TLS_CA_KEY
+              value: {{ .key | quote }}
+            {{- end }}
             - name: AGENTHIVE_NAMESPACE
               valueFrom:
                 fieldRef:
@@ -128,6 +145,8 @@ spec:
             # `helm upgrade --reuse-values` from a chart without them renders
             # with the old chart's defaults, where these maps don't exist.
             {{- $np := .Values.networkPolicy | default dict }}
+            {{- $npMode := $np.mode | default "" }}
+            {{- if and $npMode (not (has $npMode (list "open" "restricted" "restricted-cilium"))) }}{{ fail "networkPolicy.mode must be empty, open, restricted, or restricted-cilium" }}{{ end }}
             {{- $auth := .Values.auth | default dict }}
             {{- $local := $auth.local | default dict }}
             {{- $proxy := $auth.proxy | default dict }}
@@ -135,6 +154,8 @@ spec:
               value: {{ include "agenthive.authMode" . | quote }}
             - name: AGENTHIVE_NETWORK_POLICY_EXPOSED_PORTS
               value: {{ include "agenthive.exposedPorts" . | quote }}
+            - name: AGENTHIVE_NETWORK_POLICY_MODE
+              value: {{ $npMode | quote }}
             - name: AGENTHIVE_NETWORK_POLICY_INGRESS_FROM
               value: {{ toJson ($np.ingressFrom | default list) | quote }}
             - name: AGENTHIVE_NETWORK_POLICY_CILIUM_GATEWAY_INGRESS

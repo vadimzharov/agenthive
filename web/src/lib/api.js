@@ -288,6 +288,10 @@ export const api = {
     }),
 
   getCapabilityNamespaceDefaults: () => request("/api/settings/capability-namespace-defaults"),
+  getNetworkPolicySettings: () => request("/api/settings/network-policy"),
+  setNetworkPolicySettings: (payload) => request("/api/settings/network-policy", {
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+  }),
   setCapabilityNamespaceDefaults: (payload) =>
     request("/api/settings/capability-namespace-defaults", {
       method: "PUT",
@@ -371,6 +375,7 @@ export const api = {
     }),
   revokeAPIKey: (id) => request(`/api/auth/keys/${encodeURIComponent(id)}`, { method: "DELETE" }),
   getAPIKeyExpirySettings: () => request("/api/settings/api-key-expiry"),
+  getInternalTLSStatus: () => request("/api/settings/internal-tls-status"),
   setAPIKeyExpirySettings: (payload) =>
     request("/api/settings/api-key-expiry", {
       method: "PUT",

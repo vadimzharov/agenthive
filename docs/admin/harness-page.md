@@ -10,6 +10,15 @@ The page has three tabs: **Capabilities**, **Toolbox**, and **Skills**.
 
 ## Capabilities catalog
 
+The core **AgentHive access** capability lets an agent create task or
+persistent child agents using a scoped API key. It requires **Toolbox** and
+is unavailable when authentication mode is `none`. Its **Max concurrent
+children** setting is capped by the fleet's **Max children limit**. Fleet
+settings also control the default limit, how long finished task children
+remain (24 hours by default), and the HTTPS API URL available to orchestrator
+agents. The built-in **AgentHive access** skill describes how the agent uses
+its key; administrators can review or edit it in the **Skill** tab.
+
 The **Capabilities** tab shows the capability catalog: a search bar, tier
 and source filters, a **Needs attention** toggle with a count, and a **Namespace defaults**
 button. **New capability** is disabled for now: custom
