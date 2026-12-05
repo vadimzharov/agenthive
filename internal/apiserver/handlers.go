@@ -1828,7 +1828,12 @@ func (s *Server) handleSetNetworkPolicySettings(w http.ResponseWriter, r *http.R
 	req := instances.NetworkPolicySetting{Mode: *body.Mode, IngressFrom: *body.IngressFrom}
 	count, failed, err := s.provisioner.SetNetworkPolicySettings(r.Context(), req)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err)
+		var validation instances.NetworkPolicyValidationError
+		if errors.As(err, &validation) {
+			writeError(w, http.StatusBadRequest, err)
+		} else {
+			writeError(w, http.StatusInternalServerError, err)
+		}
 		return
 	}
 	setting, cilium, err := s.provisioner.NetworkPolicySettings(r.Context())

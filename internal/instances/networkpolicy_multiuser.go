@@ -47,7 +47,7 @@ func (p *Provisioner) ensureNetworkPolicies(ctx context.Context, namespace, work
 
 func (p *Provisioner) ensureNetworkPoliciesUnlocked(ctx context.Context, namespace, workloadName string) error {
 	setting := p.networkPolicySetting.Load()
-	configured := p.cfg.ExposedPorts
+	configured := "open"
 	if setting != nil {
 		configured = setting.Mode
 	}
@@ -65,12 +65,27 @@ func (p *Provisioner) ensureNetworkPoliciesUnlocked(ctx context.Context, namespa
 // once, and returns the saved operator choice thereafter.
 func (p *Provisioner) NetworkPolicySettings(ctx context.Context) (NetworkPolicySetting, bool, error) {
 	p.CheckCiliumCRD(ctx)
+	if p.networkPolicySetting.Load() == nil {
+		p.networkPolicyMu.Lock()
+		defer p.networkPolicyMu.Unlock()
+		if p.networkPolicySetting.Load() == nil {
+			if err := p.initNetworkPolicySetting(ctx); err != nil {
+				return NetworkPolicySetting{}, false, err
+			}
+		}
+	}
+	setting := p.networkPolicySetting.Load()
+	return *setting, p.ciliumCRDExists.Load(), nil
+}
+
+// initNetworkPolicySetting loads or seeds the setting. Caller holds networkPolicyMu.
+func (p *Provisioner) initNetworkPolicySetting(ctx context.Context) error {
 	if p.agentSettings == nil {
-		return NetworkPolicySetting{}, false, fmt.Errorf("network policy settings store is unavailable")
+		return fmt.Errorf("network policy settings store is unavailable")
 	}
 	setting, err := p.agentSettings.GetNetworkPolicySetting(ctx)
 	if err != nil {
-		return NetworkPolicySetting{}, false, err
+		return err
 	}
 	if setting == nil {
 		mode := p.cfg.NetworkPolicyMode
@@ -82,7 +97,7 @@ func (p *Provisioner) NetworkPolicySettings(ctx context.Context) (NetworkPolicyS
 		}
 		setting = &NetworkPolicySetting{Mode: mode, IngressFrom: append([]NetworkPolicyPeer(nil), p.cfg.IngressFrom...)}
 		if err := p.agentSettings.SetNetworkPolicySetting(ctx, *setting); err != nil {
-			return NetworkPolicySetting{}, false, err
+			return err
 		}
 		p.networkPolicyInitialized.Store(true)
 	} else {
@@ -101,7 +116,7 @@ func (p *Provisioner) NetworkPolicySettings(ctx context.Context) (NetworkPolicyS
 	}
 	p.networkPolicySetting.Store(setting)
 	p.networkPolicyInitialized.Store(true)
-	return *setting, p.ciliumCRDExists.Load(), nil
+	return nil
 }
 
 func sameNetworkPolicyPeers(a, b []NetworkPolicyPeer) bool {
@@ -119,18 +134,23 @@ func sameNetworkPolicyPeers(a, b []NetworkPolicyPeer) bool {
 func (p *Provisioner) SetNetworkPolicySettings(ctx context.Context, setting NetworkPolicySetting) (int, []NetworkPolicyFailure, error) {
 	p.CheckCiliumCRD(ctx)
 	if setting.Mode != "open" && setting.Mode != "restricted" && setting.Mode != "restricted-cilium" {
-		return 0, nil, fmt.Errorf("mode must be open, restricted, or restricted-cilium")
+		return 0, nil, NetworkPolicyValidationError{fmt.Errorf("mode must be open, restricted, or restricted-cilium")}
 	}
 	if setting.Mode == "restricted-cilium" {
 		if !p.ciliumCRDExists.Load() {
-			return 0, nil, fmt.Errorf("restricted-cilium requires the CiliumNetworkPolicy CRD")
+			return 0, nil, NetworkPolicyValidationError{fmt.Errorf("restricted-cilium requires the CiliumNetworkPolicy CRD")}
 		}
 	}
 	if err := p.validateNetworkPolicyPeers(ctx, setting.IngressFrom); err != nil {
-		return 0, nil, err
+		return 0, nil, NetworkPolicyValidationError{err}
 	}
 	p.networkPolicyMu.Lock()
 	defer p.networkPolicyMu.Unlock()
+	if p.networkPolicySetting.Load() == nil {
+		if err := p.initNetworkPolicySetting(ctx); err != nil {
+			return 0, nil, err
+		}
+	}
 	if err := p.agentSettings.SetNetworkPolicySetting(ctx, setting); err != nil {
 		return 0, nil, err
 	}
@@ -138,6 +158,11 @@ func (p *Provisioner) SetNetworkPolicySettings(ctx context.Context, setting Netw
 	p.networkPolicyInitialized.Store(true)
 	return p.reconcileNetworkPolicies(ctx)
 }
+
+type NetworkPolicyValidationError struct{ Err error }
+
+func (e NetworkPolicyValidationError) Error() string { return e.Err.Error() }
+func (e NetworkPolicyValidationError) Unwrap() error { return e.Err }
 
 type NetworkPolicyFailure struct {
 	Namespace string `json:"namespace"`
@@ -287,7 +312,7 @@ func (p *Provisioner) ensureNetworkPoliciesRestricted(ctx context.Context, names
 
 	// Configured ingressFrom peers.
 	setting := p.networkPolicySetting.Load()
-	peers := p.cfg.IngressFrom
+	var peers []NetworkPolicyPeer
 	if setting != nil {
 		peers = setting.IngressFrom
 	}
@@ -342,9 +367,6 @@ func (p *Provisioner) ensureNetworkPoliciesRestricted(ctx context.Context, names
 func (p *Provisioner) ensureCiliumGatewayPolicy(ctx context.Context, namespace string, exposedPorts []networkingv1.NetworkPolicyPort) error {
 	setting := p.networkPolicySetting.Load()
 	if setting != nil && setting.Mode != "restricted-cilium" {
-		return nil
-	}
-	if p.cfg.CiliumGatewayIngress == "false" && (setting == nil || setting.Mode != "restricted-cilium") {
 		return nil
 	}
 	if !p.ciliumCRDExists.Load() {
@@ -427,7 +449,7 @@ func (p *Provisioner) ReconcileNetworkPolicies(ctx context.Context) {
 
 func (p *Provisioner) reconcileNetworkPolicies(ctx context.Context) (int, []NetworkPolicyFailure, error) {
 	setting := p.networkPolicySetting.Load()
-	configured := p.cfg.ExposedPorts
+	configured := "open"
 	if setting != nil {
 		configured = setting.Mode
 	}
