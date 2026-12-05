@@ -1138,6 +1138,24 @@ func (p *Provisioner) effectiveDefaultMemoryLimit(ctx context.Context, agentType
 func applyUpdateHosts(spec *StoredSpec, req UpdateRequest) {
 	if req.IngressHost != nil {
 		spec.IngressHost = *req.IngressHost
+		if spec.AgentType == AgentClaude || spec.AgentType == AgentCodex {
+			if raw := spec.Capabilities["terminal"]; len(raw) > 0 {
+				var terminal map[string]json.RawMessage
+				var tty map[string]json.RawMessage
+				if json.Unmarshal(raw, &terminal) == nil && json.Unmarshal(terminal["tty"], &tty) == nil {
+					var external bool
+					_ = json.Unmarshal(tty["external"], &external)
+					if external {
+						host, _ := json.Marshal(spec.IngressHost)
+						tty["host"] = host
+						terminal["tty"], _ = json.Marshal(tty)
+						if updated, err := json.Marshal(terminal); err == nil {
+							spec.Capabilities["terminal"] = updated
+						}
+					}
+				}
+			}
+		}
 	}
 }
 
