@@ -45,7 +45,11 @@ func newTestProvisionerNP(t *testing.T, authMode, exposedPorts, ciliumGatewayIng
 		agentSettings: settings,
 		cfg:           cfg,
 	}
-	p.networkPolicySetting.Store(&NetworkPolicySetting{Mode: exposedPorts, IngressFrom: append([]NetworkPolicyPeer(nil), cfg.IngressFrom...)})
+	initialMode := exposedPorts
+	if ciliumCRD && exposedPorts == "restricted" && ciliumGatewayIngress == "auto" {
+		initialMode = "restricted-cilium"
+	}
+	p.networkPolicySetting.Store(&NetworkPolicySetting{Mode: initialMode, IngressFrom: append([]NetworkPolicyPeer(nil), cfg.IngressFrom...)})
 
 	if ciliumCRD {
 		p.ciliumCRDExists.Store(true)
@@ -580,6 +584,7 @@ func TestIngressFromWithPodSelectorAndIPBlock(t *testing.T) {
 		agentSettings: settings,
 		cfg:           cfg,
 	}
+	p.networkPolicySetting.Store(&NetworkPolicySetting{Mode: "restricted", IngressFrom: append([]NetworkPolicyPeer(nil), cfg.IngressFrom...)})
 
 	ctx := context.Background()
 	if err := p.ensureNetworkPolicies(ctx, "hive-test", "opencode-01"); err != nil {

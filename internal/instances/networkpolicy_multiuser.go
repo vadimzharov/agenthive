@@ -606,7 +606,6 @@ func (p *Provisioner) deleteCiliumGatewayPolicies(ctx context.Context) {
 // cluster, using the discovery client. Called once at startup.
 func (p *Provisioner) CheckCiliumCRD(ctx context.Context) {
 	if p.restConfig == nil {
-		p.ciliumCRDExists.Store(false)
 		return
 	}
 	discoveryClient, err := discovery.NewDiscoveryClientForConfig(p.restConfig)
