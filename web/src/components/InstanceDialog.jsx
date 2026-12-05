@@ -1679,7 +1679,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       <span><span className="block text-sm font-medium">Deletion protection</span><span className="block text-xs text-muted-foreground">Prevents this agent from being deleted until you turn this off.</span></span>
                     </label>
 
-                    <TagsField value={form.tags} onChange={(tags) => setForm((f) => ({ ...f, tags }))} />
+                    <TagsField key={instance?.spec.id || "new"} value={form.tags} onChange={(tags) => setForm((f) => ({ ...f, tags }))} />
 
                     {showPersistentOnly && (
                       <>
