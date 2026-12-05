@@ -30,6 +30,12 @@ if [ ! -e /tmp/.X11-unix/X99 ]; then
     exit 1
 fi
 
+# Xvnc's VNC clipboard is backed by the X cut buffer, while Chromium's
+# Ctrl+C writes the CLIPBOARD selection. Bridge the two so keyboard copies
+# reach noVNC's clipboard panel as well as mouse selections.
+DISPLAY=:99 autocutsel -selection CLIPBOARD &
+autocutsel_pid=$!
+
 DISPLAY=:99 openbox --sm-disable &
 wm_pid=$!
 sleep 1
@@ -41,7 +47,7 @@ websockify_pid=$!
 
 watch_services() {
     while :; do
-        if ! kill -0 "$xvnc_pid" 2>/dev/null || ! kill -0 "$wm_pid" 2>/dev/null || ! kill -0 "$websockify_pid" 2>/dev/null; then
+        if ! kill -0 "$xvnc_pid" 2>/dev/null || ! kill -0 "$autocutsel_pid" 2>/dev/null || ! kill -0 "$wm_pid" 2>/dev/null || ! kill -0 "$websockify_pid" 2>/dev/null; then
             echo "[entrypoint] a required browser service exited" >&2
             kill -TERM "$$"
             exit 1
@@ -53,7 +59,7 @@ watch_services() {
 watch_services &
 watcher_pid=$!
 cleanup() {
-    kill "$watcher_pid" "$xvnc_pid" "$wm_pid" "$websockify_pid" 2>/dev/null || true
+    kill "$watcher_pid" "$xvnc_pid" "$autocutsel_pid" "$wm_pid" "$websockify_pid" 2>/dev/null || true
 }
 trap cleanup EXIT
 trap 'exit 1' INT TERM
