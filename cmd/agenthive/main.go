@@ -199,12 +199,17 @@ func run() error {
 	customSkills := instances.NewCustomSkillManager(clientset, storeNamespace)
 	provisioner := instances.NewProvisioner(clientset, dyn, restConfig, installer, store, credsManager, agentSettings, savedConfigs, cfg, customSkills)
 	apiKeyStore := apikeys.NewStore(clientset, storeNamespace)
+	provisioner.SetInstanceKeyStore(apiKeyStore)
 	if err := apiKeyStore.SweepInstanceKeys(context.Background(), func(ctx context.Context, id string) (bool, error) {
-		_, err := provisioner.GetStoredSpecByID(ctx, id)
+		spec, err := provisioner.GetStoredSpecByID(ctx, id)
 		if errors.Is(err, instances.ErrNotFound) {
 			return false, nil
 		}
-		return err == nil, err
+		if err != nil {
+			return false, err
+		}
+		_, enabled := spec.Capabilities["agenthive-access"]
+		return enabled, nil
 	}); err != nil {
 		log.Printf("warning: sweeping stale instance API keys: %v", err)
 	}

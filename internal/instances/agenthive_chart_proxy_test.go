@@ -89,8 +89,8 @@ func TestAgentHiveChartProxyNetworkPolicy(t *testing.T) {
 	if np.Name == "" {
 		t.Fatal("networkpolicy.yaml not rendered")
 	}
-	if len(np.Spec.Ingress) != 1 || len(np.Spec.Ingress[0].From) != 1 {
-		t.Fatalf("want 1 ingress rule with 1 peer, got %+v", np.Spec.Ingress)
+	if len(np.Spec.Ingress) != 2 || len(np.Spec.Ingress[0].From) != 1 || len(np.Spec.Ingress[1].From) != 1 {
+		t.Fatalf("want ingress source and AgentHive-access rules, got %+v", np.Spec.Ingress)
 	}
 	p := np.Spec.Ingress[0].From[0]
 	if p.NamespaceSelector == nil || p.PodSelector == nil {
@@ -99,6 +99,10 @@ func TestAgentHiveChartProxyNetworkPolicy(t *testing.T) {
 	if len(np.Spec.Ingress[0].Ports) != 2 || np.Spec.Ingress[0].Ports[0].Port.IntValue() != 8080 || np.Spec.Ingress[0].Ports[1].Port.IntValue() != 8443 ||
 		*np.Spec.Ingress[0].Ports[0].Protocol != corev1.ProtocolTCP || *np.Spec.Ingress[0].Ports[1].Protocol != corev1.ProtocolTCP {
 		t.Fatalf("ports = %+v, want 8080/TCP and 8443/TCP", np.Spec.Ingress[0].Ports)
+	}
+	accessPeer := np.Spec.Ingress[1].From[0]
+	if accessPeer.NamespaceSelector == nil || accessPeer.NamespaceSelector.MatchLabels["agenthive.io/agenthive-access"] != "true" || len(np.Spec.Ingress[1].Ports) != 1 || np.Spec.Ingress[1].Ports[0].Port.IntValue() != 8443 {
+		t.Fatalf("AgentHive access rule = %+v", np.Spec.Ingress[1])
 	}
 	if np.Spec.PodSelector.MatchLabels["app"] != "agenthive" {
 		t.Fatalf("podSelector = %+v", np.Spec.PodSelector)
@@ -113,5 +117,44 @@ func TestAgentHiveChartProxyNetworkPolicy(t *testing.T) {
 		if strings.HasSuffix(name, "networkpolicy.yaml") && strings.TrimSpace(m) != "" {
 			t.Fatalf("NetworkPolicy rendered in mode none:\n%s", m)
 		}
+	}
+}
+
+// auth.networkPolicy is a proxy-mode control (docs/admin/network.md,
+// docs/design/agenthive-access.md): with proxy auth it admits the
+// configured peers plus agenthive-access namespaces on 8443; with local
+// auth the chart renders no policy, so existing in-cluster API clients keep
+// working.
+func TestAgentHiveChartNetworkPolicyAccessPeerIsProxyOnly(t *testing.T) {
+	from := []any{map[string]any{"namespaceSelector": map[string]any{"matchLabels": map[string]any{"kubernetes.io/metadata.name": "oauth2-proxy"}}}}
+	render := func(a map[string]any) networkingv1.NetworkPolicy {
+		t.Helper()
+		out, err := renderAgentHiveChart(t, a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var np networkingv1.NetworkPolicy
+		for name, m := range out {
+			if strings.HasSuffix(name, "networkpolicy.yaml") && strings.TrimSpace(m) != "" {
+				if err := yaml.Unmarshal([]byte(m), &np); err != nil {
+					t.Fatalf("%v\n%s", err, m)
+				}
+			}
+		}
+		return np
+	}
+	proxy := render(map[string]any{
+		"mode":          "proxy",
+		"proxy":         map[string]any{"trust": "jwt", "jwt": map[string]any{"issuerURL": "https://idp.example", "audience": "agenthive"}, "adminUsers": []any{"admin@example.com"}},
+		"networkPolicy": map[string]any{"enabled": true, "from": from},
+	})
+	if len(proxy.Spec.Ingress) != 2 || len(proxy.Spec.Ingress[1].Ports) != 1 || proxy.Spec.Ingress[1].Ports[0].Port.IntValue() != 8443 {
+		t.Fatalf("proxy-mode ingress = %+v, want the configured peers plus the agenthive-access peer on 8443", proxy.Spec.Ingress)
+	}
+	if got := proxy.Spec.Ingress[1].From[0].NamespaceSelector.MatchLabels["agenthive.io/agenthive-access"]; got != "true" {
+		t.Fatalf("agenthive-access peer selector = %q", got)
+	}
+	if local := render(map[string]any{"mode": "local", "networkPolicy": map[string]any{"enabled": true, "from": from}}); local.Name != "" {
+		t.Fatal("NetworkPolicy rendered in local mode; auth.networkPolicy is proxy-only")
 	}
 }

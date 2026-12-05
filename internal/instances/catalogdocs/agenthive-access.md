@@ -1,0 +1,18 @@
+# AgentHive access
+
+This capability gives an agent an API key scoped to agents it creates. Use
+`$AGENTHIVE_URL`, `$AGENTHIVE_API_KEY`, and `$AGENTHIVE_INSTANCE_ID` from the
+pod environment. Send the key as `Authorization: Bearer $AGENTHIVE_API_KEY`.
+Create task or persistent children, attach only resources available to your
+owner, and delete children when finished. Child agents are deleted with you.
+Finished task children are cleaned up after 24 hours. A 409 on create means
+your concurrent child limit is full.
+
+```sh
+curl --cacert "$AGENTHIVE_CA_FILE" -H "Authorization: Bearer $AGENTHIVE_API_KEY" \
+  "$AGENTHIVE_URL/api/instances?parent=$AGENTHIVE_INSTANCE_ID"
+```
+
+Read the scoped API description at `$AGENTHIVE_URL/api/openapi.json` for
+request fields and errors. The API key cannot manage your own instance or
+other agents.

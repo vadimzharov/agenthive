@@ -1389,6 +1389,7 @@ const (
 // changes settings with PUT, but anyone may GET the values so dialogs can
 // adjust their UI.
 type UserFieldGatingSettings struct {
+	AuthMode               string   `json:"-"`
 	AllowHostnameOverrides bool     `json:"allowHostnameOverrides"`
 	AllowBuildkit          bool     `json:"allowBuildkit"`
 	AllowK8sSandbox        bool     `json:"allowK8sSandbox"`
@@ -1832,7 +1833,11 @@ func (s *AgentSettingsStore) PatchCapabilityFleetSettings(ctx context.Context, p
 		// New capability.registry.* keys.
 		"capability.registry.image.repository": true, "capability.registry.image.tag": true,
 		"capability.registry.resources.requests.cpu": true, "capability.registry.resources.requests.memory": true,
-		"capability.registry.resources.limits.memory": true,
+		"capability.registry.resources.limits.memory":    true,
+		"capability.agenthive-access.defaultMaxChildren": true,
+		"capability.agenthive-access.maxChildrenLimit":   true,
+		"capability.agenthive-access.finishedChildTTL":   true,
+		"capability.agenthive-access.apiURL":             true,
 	}
 	for key := range patches {
 		if !allowed[key] {

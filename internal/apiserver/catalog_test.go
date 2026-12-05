@@ -94,12 +94,12 @@ func TestCatalogListReturnsAllCapabilities(t *testing.T) {
 		t.Fatalf("decode: %v\nbody: %s", err, body[:min(500, len(body))])
 	}
 
-	if len(entries) != 6 {
-		t.Fatalf("got %d entries, want 6", len(entries))
+	if len(entries) != 7 {
+		t.Fatalf("got %d entries, want 7", len(entries))
 	}
 
 	// Check order (k8s-awareness, code-server, and registry removed from hard-coded catalog, now CR-based).
-	wantIDs := []string{"toolbox", "terminal", "browser", "browser-headless", "buildkit", "k8s-sandbox"}
+	wantIDs := []string{"toolbox", "terminal", "browser", "browser-headless", "buildkit", "k8s-sandbox", "agenthive-access"}
 	for i, want := range wantIDs {
 		if entries[i].ID != want {
 			t.Errorf("entries[%d].id = %q, want %q", i, entries[i].ID, want)
@@ -136,6 +136,7 @@ func TestCatalogListTiersAndCategories(t *testing.T) {
 		"code-server":      {"extension", "Dev tools"},
 		"k8s-awareness":    {"extension", "Kubernetes"},
 		"k8s-sandbox":      {"extension", "Kubernetes"},
+		"agenthive-access": {"core", "Orchestration"},
 	}
 
 	for _, e := range entries {
@@ -160,6 +161,9 @@ func TestCatalogListAllAvailableForAdmin(t *testing.T) {
 	json.NewDecoder(rec.Body).Decode(&entries)
 
 	for _, e := range entries {
+		if e.ID == "agenthive-access" {
+			continue
+		}
 		if !e.Available {
 			t.Errorf("%s: available = false for admin, want true", e.ID)
 		}
@@ -324,6 +328,12 @@ func TestCatalogAuthModeNoneAllAvailable(t *testing.T) {
 	json.NewDecoder(rec.Body).Decode(&entries)
 
 	for _, e := range entries {
+		if e.ID == "agenthive-access" {
+			if e.Available || e.UnavailableReason == nil {
+				t.Errorf("agenthive-access should be unavailable without auth")
+			}
+			continue
+		}
 		if !e.Available {
 			t.Errorf("%s: available = false with auth.mode=none, want true", e.ID)
 		}
@@ -766,6 +776,7 @@ func TestCatalogRequiresToolbox(t *testing.T) {
 		"code-server":      false,
 		"k8s-awareness":    false,
 		"k8s-sandbox":      true,
+		"agenthive-access": true,
 	}
 
 	for _, e := range entries {

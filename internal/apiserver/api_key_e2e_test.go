@@ -241,6 +241,30 @@ func TestInstanceKeyCannotReadOwnerOnlyResources(t *testing.T) {
 	}
 }
 
+func TestDisabledInstanceKeyFailsAuthentication(t *testing.T) {
+	k8s, dyn, store := newAPIKeyE2EClients(t)
+	server := newAPIKeyE2EServer(t, k8s, dyn, store, NewAuditLogger(&bytes.Buffer{}))
+	localAuth := NewLocalAuthenticator(k8s, apiKeyE2ENamespace, "users", []string{"admin"}, []byte("test-session-key-must-be-32-bytes!!"), nil)
+	localAuth.parseAndStore(apiKeyE2EUsers(t, "admin"))
+	server.SetLocalAuth(localAuth)
+	server.SetAPIKeyAuth(store, []string{"admin"})
+	const id = "bcdfghjklmnp"
+	resolver := mapInstanceKeyResolver{id: {Owner: "local:admin", Enabled: true, Exists: true}}
+	server.instanceKeyResolver = resolver
+	server.authenticator.(*AuthenticatorChain).authenticators[0].(*APIKeyAuthenticator).SetInstanceResolver(resolver)
+	if _, err := store.IssueInstanceKey(context.Background(), id, "hive-"+id, "test"); err != nil {
+		t.Fatal(err)
+	}
+	secret, err := k8s.CoreV1().Secrets("hive-"+id).Get(context.Background(), "agenthive-access", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	headers := withAPIKeyE2EJSON(apiKeyE2EBearer(string(secret.Data["api-key"])))
+	apiKeyE2EAssertStatus(t, server, http.MethodGet, "/api/auth/me", "", headers, http.StatusOK)
+	resolver[id] = InstanceKeyResolution{Owner: "local:admin", Exists: true, Enabled: false}
+	apiKeyE2EAssertStatus(t, server, http.MethodGet, "/api/auth/me", "", headers, http.StatusUnauthorized)
+}
+
 func TestInstanceKeyListContainsOnlyItsChildren(t *testing.T) {
 	k8s, dyn, store := newAPIKeyE2EClients(t)
 	server := newAPIKeyE2EServer(t, k8s, dyn, store, NewAuditLogger(&bytes.Buffer{}))
@@ -260,9 +284,9 @@ func TestInstanceKeyListContainsOnlyItsChildren(t *testing.T) {
 	instanceStore := instances.NewStore(k8s, dyn, apiKeyE2ENamespace)
 	for _, spec := range []instances.StoredSpec{
 		{ID: parent, Name: "parent", Namespace: "hive-" + parent, Owner: "local:admin"},
-		{ID: child, Name: "child", Namespace: "hive-" + child, Owner: "local:admin"},
+		{ID: child, Name: "child", Namespace: "hive-" + child, Owner: "local:admin", ParentID: parent},
 		{ID: sibling, Name: "sibling", Namespace: "hive-" + sibling, Owner: "local:admin"},
-		{ID: foreignChild, Name: "foreign-child", Namespace: "hive-" + foreignChild, Owner: "local:other"},
+		{ID: foreignChild, Name: "foreign-child", Namespace: "hive-" + foreignChild, Owner: "local:other", ParentID: parent},
 	} {
 		if err := instanceStore.Reserve(context.Background(), spec, "test"); err != nil {
 			t.Fatal(err)
@@ -291,6 +315,17 @@ func TestInstanceKeyListContainsOnlyItsChildren(t *testing.T) {
 			}
 			return ids
 		}(), child)
+	}
+	filtered := apiKeyE2ERequest(t, server, http.MethodGet, "/api/instances?parent="+parent, "", apiKeyE2EBearer(string(secret.Data["api-key"])))
+	if filtered.Code != http.StatusOK {
+		t.Fatalf("parent-filtered list: status=%d body=%s", filtered.Code, filtered.Body.String())
+	}
+	var parentChildren []instances.Instance
+	if err := json.Unmarshal(filtered.Body.Bytes(), &parentChildren); err != nil {
+		t.Fatal(err)
+	}
+	if len(parentChildren) != 1 || parentChildren[0].Spec.ID != child {
+		t.Fatalf("?parent= returned %v, want only child %s", parentChildren, child)
 	}
 	for _, path := range []string{"/api/instances/" + child, "/api/instances/" + parent} {
 		apiKeyE2EAssertStatus(t, server, http.MethodGet, path, "", apiKeyE2EBearer(string(secret.Data["api-key"])), http.StatusOK)

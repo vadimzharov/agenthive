@@ -161,10 +161,10 @@ func scopeEnforcement(r *http.Request, id Identity, allowed bool, instanceAllowe
 		return true
 	}
 	if id.APIKeyScope == "instance" {
-		if len(instanceAllowed) == 0 || !instanceAllowed[0] || isWebSocketUpgrade(r) {
-			return false
-		}
-		return r.Method == http.MethodGet || r.Method == http.MethodHead
+		// The route's explicit instance-key allowlist controls which reads and
+		// writes this scoped key may perform. Route registration includes the
+		// method, and ownership checks in the handler constrain the target.
+		return len(instanceAllowed) > 0 && instanceAllowed[0] && !isWebSocketUpgrade(r)
 	}
 	if id.APIKeyScope != "read-only" {
 		return true

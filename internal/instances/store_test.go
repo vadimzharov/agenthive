@@ -21,6 +21,7 @@ import (
 	ktesting "k8s.io/client-go/testing"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/apikeys"
 	"github.com/vadimzharov/agenthive/internal/credentials"
 )
 
@@ -43,6 +44,7 @@ func fullSpec() StoredSpec {
 	updated := created.Add(time.Hour)
 	done := updated.Add(time.Minute)
 	spec := StoredSpec{
+		ParentID:           "bdfghjklmnpq",
 		VolumeClaimNames:   map[string]string{"config": "cfg", "data": "dat", "workspace": "wsp"},
 		DeletionProtection: true,
 		Name:               "dev", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp",
@@ -329,8 +331,17 @@ func TestDeletionProtectionAnnotationAndSaveSpecPreservation(t *testing.T) {
 		t.Fatal("protected CR acquired deletionTimestamp")
 	}
 	p := NewProvisioner(nil, nil, nil, nil, store, nil, nil, nil, ProvisionerConfig{}, nil)
+	keyClient := fake.NewSimpleClientset()
+	keys := apikeys.NewStore(keyClient, "agenthive")
+	p.SetInstanceKeyStore(keys)
+	if _, err := keys.IssueInstanceKey(ctx, spec.ID, spec.Namespace, "agenthive-access: orchestrator"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := p.Delete(ctx, spec, false); !errors.Is(err, ErrDeletionProtected) {
 		t.Fatalf("Delete error = %v", err)
+	}
+	if _, err := keyClient.CoreV1().Secrets(spec.Namespace).Get(ctx, "agenthive-access", metav1.GetOptions{}); err != nil {
+		t.Fatalf("refused delete revoked the instance key: %v", err)
 	}
 	cr, err = store.GetCR(ctx, spec.ID)
 	if err != nil {

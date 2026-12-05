@@ -642,6 +642,31 @@ func (p *Provisioner) Restart(ctx context.Context, id string) (*Instance, error)
 	return p.toInstance(ctx, *spec), nil
 }
 
+// RefreshInstanceAccessKey restarts the workload after rotating the
+// Secret-backed environment value. Task workloads are owned by Jobs, so
+// deleting their pods lets the Job controller recreate them with the new
+// Secret; persistent workloads use the standard restart path.
+func (p *Provisioner) RefreshInstanceAccessKey(ctx context.Context, id string) error {
+	spec, err := p.GetStoredSpecByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	if spec.Mode != "task" {
+		_, err := p.Restart(ctx, id)
+		return err
+	}
+	pods, err := p.k8s.CoreV1().Pods(spec.Namespace).List(ctx, metav1.ListOptions{LabelSelector: instanceIDLabel + "=" + spec.ID})
+	if err != nil {
+		return fmt.Errorf("listing task pods for key refresh: %w", err)
+	}
+	for i := range pods.Items {
+		if err := p.k8s.CoreV1().Pods(spec.Namespace).Delete(ctx, pods.Items[i].Name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+			return fmt.Errorf("restarting task pod %q after key rotation: %w", pods.Items[i].Name, err)
+		}
+	}
+	return nil
+}
+
 // deleteAgentPods deletes all non-Job pods in ns matching sel, so the
 // OnDelete StatefulSet controller recreates them from the current
 // template. Uses a normal delete (graceful) so the kubelet can confirm

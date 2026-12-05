@@ -406,6 +406,17 @@ initContainers:
 - name: {{ .name | quote }}
   value: {{ .value | quote }}
 {{- end }}
+{{- if (.Values.agenthiveAccess | default dict).enabled }}
+- name: AGENTHIVE_URL
+  value: {{ .Values.agenthiveAccess.apiURL | quote }}
+- name: AGENTHIVE_API_KEY
+  valueFrom:
+    secretKeyRef:
+      name: {{ .Values.agenthiveAccess.secretName | quote }}
+      key: api-key
+- name: AGENTHIVE_INSTANCE_ID
+  value: {{ .Values.instanceId | quote }}
+{{- end }}
 {{- end }}
 
 {{- define "agenthive-instance.caEnv" -}}

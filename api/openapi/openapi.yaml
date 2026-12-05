@@ -498,6 +498,11 @@ paths:
           description: >
             Admin-only. Filter to instances owned by the given subject
             (e.g. `local:alice`). Returns `403` for non-admin callers.
+        - name: parent
+          in: query
+          schema:
+            type: string
+          description: Filter to direct children of the given visible instance.
       responses:
         "200":
           description: List of instances.
@@ -822,8 +827,8 @@ paths:
           required: true
           schema: {type: string}
       responses:
-        "200":
-          description: Key metadata only.
+        "204":
+          description: The key was rotated and the instance restarted. The key value is never returned.
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -6639,6 +6644,9 @@ components:
           items:
             $ref: "#/components/schemas/CloneTarget"
           description: Resolved clone plan (what was cloned where).
+        childCount:
+          type: integer
+          description: Number of direct children visible to the caller.
         taskStatus:
           type: string
           description: >
@@ -6787,6 +6795,9 @@ components:
           type: string
           description: >
             Subject that owns this instance (e.g. `local:alice`).
+        parentId:
+          type: string
+          description: Immutable ID of the parent orchestrator, when this is a child.
         provisioning:
           type: boolean
           description: >

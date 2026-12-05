@@ -67,6 +67,12 @@ func (p *Provisioner) applyNamespace(ctx context.Context, spec StoredSpec, mustC
 		"pod-security.kubernetes.io/audit":   "restricted",
 		"pod-security.kubernetes.io/warn":    "restricted",
 	}
+	if (agenthiveAccessCapability{}).Enabled(spec) {
+		labels["agenthive.io/agenthive-access"] = "true"
+	}
+	if spec.ParentID != "" {
+		labels["agenthive.io/parent"] = spec.ParentID
+	}
 
 	name := spec.Namespace
 	ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: name, Labels: labels}}
@@ -89,6 +95,12 @@ func (p *Provisioner) applyNamespace(ctx context.Context, spec StoredSpec, mustC
 		}
 		for k, v := range labels {
 			existing.Labels[k] = v
+		}
+		if !((agenthiveAccessCapability{}).Enabled(spec)) {
+			delete(existing.Labels, "agenthive.io/agenthive-access")
+		}
+		if spec.ParentID == "" {
+			delete(existing.Labels, "agenthive.io/parent")
 		}
 		_, err = p.k8s.CoreV1().Namespaces().Update(ctx, existing, metav1.UpdateOptions{})
 	}

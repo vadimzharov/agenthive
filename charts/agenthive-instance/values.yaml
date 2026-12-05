@@ -519,6 +519,80 @@ dockerConfigSecretName: ""
 # skills.buildkitd.content=your-file.md, or inline in your own values
 # file) to customize what ships in this specific deployment.
 skills:
+  agenthive-access:
+    enabled: false
+    content: |
+      ---
+      name: AgentHive access
+      description: Create and manage child agents through the AgentHive API.
+      ---
+
+      You have `$AGENTHIVE_URL`, `$AGENTHIVE_API_KEY`, and
+      `$AGENTHIVE_INSTANCE_ID`. Your key can manage only children you create,
+      up to your concurrent child limit. Children are deleted with you;
+      finished task children are cleaned up after 24 hours.
+
+      Every request sends the bearer key and trusts AgentHive's in-cluster CA:
+
+      ```sh
+      ahcurl() { curl --cacert "$AGENTHIVE_CA_FILE" -H "Authorization: Bearer $AGENTHIVE_API_KEY" "$@"; }
+      ahcurl "$AGENTHIVE_URL/api/credentials"
+      ahcurl "$AGENTHIVE_URL/api/repositories"
+      ahcurl "$AGENTHIVE_URL/api/custom-skills"
+      ahcurl "$AGENTHIVE_URL/api/settings/llm-endpoints"
+      ahcurl "$AGENTHIVE_URL/api/instances/$AGENTHIVE_INSTANCE_ID"
+      ```
+
+      Create a task child. The precheck catches invalid requests before
+      provisioning starts. Start from your own setup so the child has the
+      same agent type, model endpoint, and credential attachments:
+
+      ```sh
+      PARENT=$(ahcurl "$AGENTHIVE_URL/api/instances/$AGENTHIVE_INSTANCE_ID")
+      CHILD=$(printf '%s' "$PARENT" | jq '{agentType:.spec.agentType, llmBaseUrl:.spec.llmBaseUrl, llmModels:.spec.llmModels, sshCredentialId:.spec.sshCredentialId, envCredentialIds:.spec.envCredentialIds, fileCredentialIds:.spec.fileCredentialIds}')
+      REQUEST=$(printf '%s' "$CHILD" | jq -c '. + {name:"worker-task", mode:"task", taskInstructions:"Implement the requested change"}')
+      ahcurl -H 'Content-Type: application/json' \
+        -d "$REQUEST" \
+        "$AGENTHIVE_URL/api/instances/check"
+      ahcurl -H 'Content-Type: application/json' \
+        -d "$REQUEST" \
+        "$AGENTHIVE_URL/api/instances"
+      ```
+
+      Save the returned `id`, poll its status, read output, and delete it:
+
+      ```sh
+      CHILD_ID=replace-with-returned-id
+      ahcurl "$AGENTHIVE_URL/api/instances/$CHILD_ID"
+      ahcurl "$AGENTHIVE_URL/api/instances/$CHILD_ID" | jq -r .taskOutput
+      ahcurl -X DELETE "$AGENTHIVE_URL/api/instances/$CHILD_ID?confirm=true"
+      ```
+
+      A persistent child can run and report a task:
+
+      ```sh
+      ahcurl -H 'Content-Type: application/json' \
+        -d '{"instructions":"Review the implementation"}' \
+        "$AGENTHIVE_URL/api/instances/CHILD_ID/tasks"
+      ahcurl "$AGENTHIVE_URL/api/instances/CHILD_ID/tasks/TASK_ID/output"
+      ```
+
+      List saved configs with `GET /api/saved-configs`; pass a permitted
+      config ID as `restoreConfigFromId` when creating a child.
+
+      Choose attachments by inspecting your own instance, then
+      `GET /api/capabilities`. A capabilities map turns off capabilities it
+      does not list. A task or persistent child can start from an owner's saved
+      config using `restoreConfigFromId`. Task instructions are prompts for
+      an agent, not shell commands. Never put secret values in prompts; attach
+      named credentials instead. A 409 means your child limit is full. If
+      `k8s-awareness` is attached, follow its skill for Kubernetes access and
+      the in-pod kubeconfig caveat.
+
+      Look things up in this order: this skill, the key-scoped
+      `$AGENTHIVE_URL/api/openapi.json`, then the built-in Markdown docs at
+      `$AGENTHIVE_URL/docs/llms.txt`. The docs describe more than your key
+      permits; a 403 means the route is unavailable to you.
   uploads:
     enabled: true
     content: |
@@ -1256,6 +1330,12 @@ llm:
 # Injected by AgentHive when its in-cluster HTTPS listener is enabled.
 agenthiveCA:
   enabled: false
+
+agenthiveAccess:
+  enabled: false
+  apiURL: ""
+  secretName: agenthive-access
+  maxChildren: 3
 
 # Make supported agent and init containers use a read-only root filesystem.
 readOnlyRootFilesystem: false
