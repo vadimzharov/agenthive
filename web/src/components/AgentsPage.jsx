@@ -68,7 +68,8 @@ export function AgentsPage({
   const [deleteTarget, setDeleteTarget] = useState(null); // full instance object
   const [deleteChildren, setDeleteChildren] = useState([]);
   useEffect(() => {
-    if (!deleteTarget || !deleteTarget.spec.capabilities?.["agenthive-access"]) { setDeleteChildren([]); return; }
+    // Children stay (and cascade) after the capability is turned off.
+    if (!deleteTarget || (!deleteTarget.spec.capabilities?.["agenthive-access"] && !(deleteTarget.childCount > 0))) { setDeleteChildren([]); return; }
     let live = true;
     api.listInstances({ parent: deleteTarget.spec.id }).then((list) => { if (live) setDeleteChildren(list || []); }).catch(() => { if (live) setDeleteChildren([]); });
     return () => { live = false; };

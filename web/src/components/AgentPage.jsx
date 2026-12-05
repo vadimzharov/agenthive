@@ -23,6 +23,7 @@ import { instanceActions } from "../lib/instanceActions";
 import { TasksTab } from "./TasksTab";
 import { RunTaskDialog } from "./RunTaskDialog";
 import { taskChipText } from "../lib/taskHelpers";
+import { childCounts, isFinishedChild } from "../lib/agenthiveAccess";
 import { uploadFiles } from "../lib/upload";
 import { FilesPage } from "./FilesPage";
 
@@ -66,15 +67,26 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
   const [rotateKeyOpen, setRotateKeyOpen] = useState(false);
   const accessId = instance?.spec?.id;
   const accessEnabled = !!instance?.spec?.capabilities?.["agenthive-access"];
+  // Children outlive the capability being turned off and still go with the
+  // parent on delete, so look them up whenever the parent has any.
+  const hasChildren = (instance?.childCount ?? 0) > 0;
   useEffect(() => {
-    if (!accessId || !accessEnabled || instance?.spec?.parentId) { setAccessKey(null); setChildren([]); return; }
+    if (!accessId || instance?.spec?.parentId) { setAccessKey(null); setChildren([]); return; }
     let live = true;
-    api.getInstanceAccessKeyMetadata(accessId)
-      .then((key) => { if (live) { setAccessKey(key); setAccessKeyError(""); } })
-      .catch((err) => { if (live) setAccessKeyError(err.message); });
-    api.listInstances({ parent: accessId }).then((list) => { if (live) setChildren(list || []); }).catch(() => {});
+    if (accessEnabled) {
+      api.getInstanceAccessKeyMetadata(accessId)
+        .then((key) => { if (live) { setAccessKey(key); setAccessKeyError(""); } })
+        .catch((err) => { if (live) setAccessKeyError(err.message); });
+    } else {
+      setAccessKey(null);
+    }
+    if (accessEnabled || hasChildren) {
+      api.listInstances({ parent: accessId }).then((list) => { if (live) setChildren(list || []); }).catch(() => {});
+    } else {
+      setChildren([]);
+    }
     return () => { live = false; };
-  }, [accessId, accessEnabled, instance?.spec?.parentId]);
+  }, [accessId, accessEnabled, hasChildren, instance?.spec?.parentId]);
   // Fetch repositories for the dialog.
   useEffect(() => {
     if (!runTaskOpen) return;
@@ -363,9 +375,9 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
               {accessKey && <span className="text-muted-foreground">Issued {new Date(accessKey.createdAt).toLocaleString()}{accessKey.lastUsed ? ` · last used ${new Date(accessKey.lastUsed).toLocaleString()}` : ""}</span>}
               {accessKeyError && <span className="text-muted-foreground">Key status unavailable: {accessKeyError}</span>}
               {canEdit && <Button size="sm" variant="secondary" onClick={() => setRotateKeyOpen(true)}>Rotate key</Button>}
-              <span className="text-muted-foreground">Active children: {children.filter((c) => !(c.spec.mode === "task" && ["Succeeded", "Failed"].includes(c.phase))).length} of {instance.spec.capabilities["agenthive-access"]?.maxChildren ?? "unlimited"}</span>
+              <span className="text-muted-foreground">Active children: {childCounts(children).active} of {instance.spec.capabilities["agenthive-access"]?.maxChildren ?? "unlimited"}</span>
             </div>
-            {children.length > 0 && <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1">{children.map((child) => <li key={child.spec.id}><button className="text-accent hover:underline" onClick={() => onOpenAgent?.(child)}>{child.spec.name}</button>{child.spec.mode === "task" && ["Succeeded", "Failed"].includes(child.phase) && <span className="ml-1 text-xs text-muted-foreground">finished</span>}</li>)}</ul>}
+            {children.length > 0 && <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1">{children.map((child) => <li key={child.spec.id}><button className="text-accent hover:underline" onClick={() => onOpenAgent?.(child)}>{child.spec.name}</button>{isFinishedChild(child) && <span className="ml-1 text-xs text-muted-foreground">finished</span>}</li>)}</ul>}
           </section>
         )}
         {activeTab === "output" && isTask && <TaskOutputPage instance={instance} onRefresh={onRefresh} onControlsChange={setOutputControls} onRerun={isFinishedTask && canEdit ? openRerun : null} />}
@@ -423,7 +435,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         onOpenChange={setDeleteOpen}
         title={`Delete "${name}"?`}
         description={
-          <>{accessEnabled && children.length > 0 && <>Also deletes {children.length} children: {children.map((c) => c.spec.name).join(", ")}. {children.some((c) => c.spec.deletionProtection) && <strong> Protected children: {children.filter((c) => c.spec.deletionProtection).map((c) => c.spec.name).join(", ")}; turn off deletion protection on these first. </strong>}</>}
+          <>{children.length > 0 && <>Also deletes {children.length} children: {children.map((c) => c.spec.name).join(", ")}. {children.some((c) => c.spec.deletionProtection) && <strong> Protected children: {children.filter((c) => c.spec.deletionProtection).map((c) => c.spec.name).join(", ")}; turn off deletion protection on these first. </strong>}</>}
           {instance.spec.volumeRetentionPolicy === "retain"
             ? "This deletes the agent namespace and PVCs. Bound config, data, workspace, and editor PVs are marked Retain for recovery; BuildKit and registry PVs are not included and follow their own reclaim policies."
             : "This deletes the agent namespace and PVCs but leaves PV reclaim policies unchanged. Backing storage may survive or be removed according to those policies, so deletion may be irreversible."}</>}
