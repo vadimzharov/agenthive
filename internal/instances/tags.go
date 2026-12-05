@@ -15,7 +15,7 @@ var tagPartPattern = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9._-]{0,61}[a-z0-9])?
 // ValidateTags validates and canonicalizes user tags.
 func ValidateTags(tags []string) ([]string, error) {
 	if len(tags) > 20 {
-		return nil, fmt.Errorf("at most 20 tags are allowed")
+		return nil, fmt.Errorf("tags must contain at most 20 entries")
 	}
 	reserved := make(map[string]bool, len(ReservedTagKeys))
 	for _, key := range ReservedTagKeys {
