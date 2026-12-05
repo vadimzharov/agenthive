@@ -188,6 +188,33 @@ func TestNetworkPolicySettingValidationErrors(t *testing.T) {
 	})
 }
 
+func TestCapabilityFleetPeerPolicyTracksLivePeersAndDeletesWhenEmpty(t *testing.T) {
+	p, client := newTestProvisionerNP(t, "local", "restricted", "false", false)
+	ctx := context.Background()
+	policy := &networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Name: "allow-ui-from-fleet-peers", Namespace: "hive-x-ui", Labels: map[string]string{managedByLabel: managedByValue}}, Spec: networkingv1.NetworkPolicySpec{Ingress: []networkingv1.NetworkPolicyIngressRule{{}}}}
+	if _, err := client.NetworkingV1().NetworkPolicies(policy.Namespace).Create(ctx, policy, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	p.networkPolicySetting.Store(&NetworkPolicySetting{Mode: "restricted", IngressFrom: []NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "192.0.2.0/24"}}}})
+	if err := p.reconcileCapabilityFleetPeers(ctx, policy.Namespace); err != nil {
+		t.Fatal(err)
+	}
+	updated, err := client.NetworkingV1().NetworkPolicies(policy.Namespace).Get(ctx, policy.Name, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(updated.Spec.Ingress) != 1 || updated.Spec.Ingress[0].From[0].IPBlock.CIDR != "192.0.2.0/24" {
+		t.Fatalf("live peers not applied: %+v", updated.Spec.Ingress)
+	}
+	p.networkPolicySetting.Store(&NetworkPolicySetting{Mode: "restricted"})
+	if err := p.reconcileCapabilityFleetPeers(ctx, policy.Namespace); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.NetworkingV1().NetworkPolicies(policy.Namespace).Get(ctx, policy.Name, metav1.GetOptions{}); !apierrors.IsNotFound(err) {
+		t.Fatalf("empty peer policy still exists: %v", err)
+	}
+}
+
 func TestNetworkPolicyOpen(t *testing.T) {
 	p, client := newTestProvisionerNP(t, "none", "open", "auto", false)
 	ctx := context.Background()
