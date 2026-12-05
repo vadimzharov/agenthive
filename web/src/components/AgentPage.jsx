@@ -271,7 +271,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
             instance={instance}
             onTagClick={onTagClick}
             max={2}
-            className="min-w-0 flex-1 flex-nowrap overflow-hidden"
+            className="min-w-0 max-w-[16rem] shrink flex-nowrap overflow-hidden"
           />
           {instance.spec.namespace && (
             <span className="min-w-0 shrink-[100] truncate font-mono text-xs text-muted-foreground" title="Kubernetes namespace">
