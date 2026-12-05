@@ -631,3 +631,9 @@ func TestCodeServerHTTPRouteSurface(t *testing.T) {
 		t.Error("expected HTTPRoute object in addition.Objects")
 	}
 }
+
+func TestAgentHiveAccessIsHardcodedCatalogCapability(t *testing.T) {
+	if !isHardcodedCatalogID("agenthive-access") {
+		t.Fatal("agenthive-access must not be loaded as an AgentCapability CR")
+	}
+}
