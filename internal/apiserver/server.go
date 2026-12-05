@@ -33,15 +33,16 @@ import (
 )
 
 type Server struct {
-	provisioner   *instances.Provisioner
-	uploadFile    instanceFileUploader
-	creds         *credentials.Manager
-	agentSettings *instances.AgentSettingsStore
-	customSkills  *instances.CustomSkillManager
-	webDir        string
-	docsDir       string
-	docsDirWarn   sync.Once
-	mux           *http.ServeMux
+	provisioner            *instances.Provisioner
+	sessionCommandExecutor sessionCommandExecutor
+	uploadFile             instanceFileUploader
+	creds                  *credentials.Manager
+	agentSettings          *instances.AgentSettingsStore
+	customSkills           *instances.CustomSkillManager
+	webDir                 string
+	docsDir                string
+	docsDirWarn            sync.Once
+	mux                    *http.ServeMux
 	// capabilityClient is the controller-runtime client used to list
 	// AgentCapability CRs for the catalog. Nil if not set (pre-#325).
 	capabilityClient capabilityClient
@@ -77,8 +78,10 @@ type Server struct {
 
 	// Cached webauth session cookies for each instance's browser
 	// sidecar, keyed by instance name -- see browser.go.
-	browserAuthMu sync.Mutex
-	browserAuth   map[string]browserAuthEntry
+	browserAuthMu   sync.Mutex
+	browserAuth     map[string]browserAuthEntry
+	sessionsLocksMu sync.Mutex
+	sessionsLocks   map[string]*sync.Mutex
 }
 
 var openAPISpecOnce sync.Once
@@ -247,6 +250,9 @@ func (s *Server) routes() {
 	s.route("GET /api/instances/{id}", owner, s.handleGet)
 	s.route("POST /api/instances/{id}/agenthive-access/rotate", owner, s.handleRotateInstanceAccessKey)
 	s.route("GET /api/instances/{id}/tasks", owner, s.handleListTasks)
+	s.route("GET /api/instances/{id}/sessions", owner, s.handleListSessions)
+	s.route("POST /api/instances/{id}/sessions", owner, s.handleCreateSession)
+	s.route("DELETE /api/instances/{id}/sessions/{name}", owner, s.handleDeleteSession)
 	s.route("POST /api/instances/{id}/tasks", owner, s.handleStartTask)
 	s.route("GET /api/instances/{id}/tasks/{taskId}", owner, s.handleGetTask)
 	s.routeSensitive("GET /api/instances/{id}/tasks/{taskId}/output", owner, s.handleTaskOutput)

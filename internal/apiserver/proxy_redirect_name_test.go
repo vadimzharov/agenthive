@@ -69,3 +69,27 @@ func TestProxyRedirectUsesInstanceID(t *testing.T) {
 		}
 	}
 }
+
+// The terminal redirect must carry the tab name over: ttyd takes ?arg=
+// from the WebSocket URL its page derives from the page's own query, so
+// dropping it here attached every tab to the default "agent" session.
+func TestTerminalRedirectKeepsSessionArg(t *testing.T) {
+	s := newTestServer(t)
+	s.proxyTokenKey = []byte("0123456789abcdef0123456789abcdef")
+	s.authMode = AuthModeNone
+	spec := instances.StoredSpec{Name: "tabs", ID: "bcd245fgh679", Namespace: "hive-bcd245fgh679", Owner: "none:", Mode: "persistent", WorkloadName: "codex-01"}
+	if err := s.store.Reserve(context.Background(), spec, "req1"); err != nil {
+		t.Fatalf("reserve: %v", err)
+	}
+	ctx := withIdentity(context.Background(), Identity{Subject: "none:"}, "admin")
+	for query, wantSuffix := range map[string]string{"?arg=tab-2": "/?arg=tab-2", "": "/"} {
+		r := httptest.NewRequest("GET", "/api/instances/"+spec.ID+"/terminal/"+query, nil).WithContext(ctx)
+		r.SetPathValue("id", spec.ID)
+		w := httptest.NewRecorder()
+		s.handleInstanceTerminal(w, r)
+		loc := w.Header().Get("Location")
+		if w.Code != http.StatusFound || !strings.HasSuffix(loc, wantSuffix) || strings.Count(loc, "?") > 1 {
+			t.Fatalf("query %q: %d Location %q, want suffix %q", query, w.Code, loc, wantSuffix)
+		}
+	}
+}

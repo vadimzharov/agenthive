@@ -8,6 +8,8 @@ metadata:
   name: {{ .Release.Name }}-agent-entrypoint
   namespace: {{ .Release.Namespace }}
 data:
+  agenthive-session: |
+    {{- .Files.Get "files/agenthive-session" | nindent 4 }}
   opencode-entrypoint.sh: |
     {{- .Files.Get "files/opencode-entrypoint.sh" | nindent 4 }}
   claude-entrypoint.sh: |
