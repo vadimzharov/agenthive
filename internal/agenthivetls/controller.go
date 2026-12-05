@@ -27,9 +27,11 @@ type Controller struct {
 	Namespace, Service, ClusterDomain string
 	Enabled                           bool
 	CertManagerEnabled                bool
-	ExternalCA                        []byte
+	CAConfigMap, CASecret, CAKey      string
 	Dynamic                           dynamic.Interface
 	GracePeriod, RetireAfter          time.Duration
+	Now                               func() time.Time
+	statusReason                      string
 }
 
 func (c Controller) Start(ctx context.Context) {
@@ -80,25 +82,42 @@ func (c Controller) reconcile(ctx context.Context) {
 const switchStateName = "agenthive-internal-tls-switch"
 
 func (c Controller) reconcileActive(ctx context.Context, builtin *corev1.Secret) error {
+	now := time.Now()
+	if c.Now != nil {
+		now = c.Now()
+	}
 	target, source := builtin, "builtin"
+	reason := ""
 	if c.CertManagerEnabled {
-		ready, reason := c.certificateReady(ctx)
+		ready, notReadyReason := c.certificateReady(ctx)
 		candidate, err := c.Client.CoreV1().Secrets(c.Namespace).Get(ctx, CertManagerSecretName, metav1.GetOptions{})
 		if err == nil {
 			ca := candidate.Data["ca.crt"]
 			if len(ca) == 0 {
-				ca = c.ExternalCA
+				ca, err = c.readExternalCA(ctx)
+				if err != nil {
+					notReadyReason = "caFrom: " + err.Error()
+				}
 			}
 			if ready && len(candidate.Data["tls.crt"]) > 0 && len(candidate.Data["tls.key"]) > 0 && len(ca) > 0 {
 				candidate.Data["ca.crt"] = ca
 				target, source = candidate, "cert-manager"
 			} else {
-				log.Printf("internal TLS: cert-manager certificate not ready: %s, still using the built-in certificate", reason)
+				reason = "cert-manager certificate not ready: " + notReadyReason + ", still using the built-in certificate"
 			}
 		} else if err != nil && !apierrors.IsNotFound(err) {
 			return err
+		} else {
+			reason = "cert-manager Secret is missing, still using the built-in certificate"
+		}
+		if reason == "" && !ready {
+			reason = "cert-manager certificate not ready: " + notReadyReason + ", still using the built-in certificate"
+		}
+		if reason != "" {
+			log.Printf("internal TLS: %s", reason)
 		}
 	}
+	c.statusReason = reason
 	active, err := c.Client.CoreV1().Secrets(c.Namespace).Get(ctx, ActiveSecretName, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
 		active, err = EnsureActiveSecret(c.Client, c.Namespace, builtin)
@@ -110,16 +129,67 @@ func (c Controller) reconcileActive(ctx context.Context, builtin *corev1.Secret)
 	if err != nil {
 		return err
 	}
-	next, bundle, activate := AdvanceSwitch(state, source, target.Data["ca.crt"], time.Now(), c.GracePeriod, c.RetireAfter)
-	if err := c.publish(ctx, bundle); err != nil {
+	next, bundle, activate := AdvanceSwitch(state, source, target.Data["ca.crt"], now, c.GracePeriod, c.RetireAfter)
+	if next.Phase == SwitchOverlap && (state.Phase != SwitchOverlap || next.TargetSource != state.TargetSource || BundleHash([]byte(next.NewCA)) != BundleHash([]byte(state.NewCA))) {
+		next.PublishedAt = time.Time{}
+	}
+	if err := c.saveSwitchState(ctx, next); err != nil {
 		return err
 	}
-	if activate || (next.Phase == SwitchStable && next.ActiveSource == source && !sameLeaf(active.Data["tls.crt"], target.Data["tls.crt"])) {
+	if err := c.publish(ctx, bundle); err != nil {
+		next.PublishedAt = time.Time{}
+		_ = c.saveSwitchState(ctx, next)
+		return err
+	}
+	if next.Phase == SwitchOverlap && next.PublishedAt.IsZero() {
+		next.PublishedAt = now
+	}
+	if next.Phase == SwitchOverlap && !next.PublishedAt.IsZero() && now.Sub(next.PublishedAt) >= c.gracePeriod() {
+		next.ActiveSource, next.Phase, next.StartedAt = next.TargetSource, SwitchRetiring, now
+		activate = true
+	}
+	if activate || (next.ActiveSource == source && !sameLeaf(active.Data["tls.crt"], target.Data["tls.crt"])) {
 		if err := copyActive(c.Client, c.Namespace, target); err != nil {
 			return err
 		}
 	}
 	return c.saveSwitchState(ctx, next)
+}
+
+func (c Controller) gracePeriod() time.Duration {
+	if c.GracePeriod > 0 {
+		return c.GracePeriod
+	}
+	return SwitchGracePeriod
+}
+
+func (c Controller) readExternalCA(ctx context.Context) ([]byte, error) {
+	if c.CAKey == "" {
+		return nil, errors.New("no ca.crt or caFrom configured")
+	}
+	if c.CAConfigMap != "" {
+		obj, err := c.Client.CoreV1().ConfigMaps(c.Namespace).Get(ctx, c.CAConfigMap, metav1.GetOptions{})
+		if err != nil {
+			return nil, err
+		}
+		value := obj.Data[c.CAKey]
+		if value == "" {
+			return nil, fmt.Errorf("key %q is empty or missing", c.CAKey)
+		}
+		return []byte(value), nil
+	}
+	if c.CASecret != "" {
+		obj, err := c.Client.CoreV1().Secrets(c.Namespace).Get(ctx, c.CASecret, metav1.GetOptions{})
+		if err != nil {
+			return nil, err
+		}
+		value := obj.Data[c.CAKey]
+		if len(value) == 0 {
+			return nil, fmt.Errorf("key %q is empty or missing", c.CAKey)
+		}
+		return value, nil
+	}
+	return nil, errors.New("no ca.crt or caFrom configured")
 }
 
 func (c Controller) certificateReady(ctx context.Context) (bool, string) {
@@ -170,11 +240,13 @@ func (c Controller) loadSwitchState(ctx context.Context, active *corev1.Secret) 
 	}
 	d := cm.Data
 	started, _ := time.Parse(time.RFC3339Nano, d["startedAt"])
-	return SwitchState{Phase: SwitchPhase(d["phase"]), ActiveSource: d["activeSource"], TargetSource: d["targetSource"], OldCA: d["oldCA"], NewCA: d["newCA"], StartedAt: started}, nil
+	published, _ := time.Parse(time.RFC3339Nano, d["publishedAt"])
+	c.statusReason = d["reason"]
+	return SwitchState{Phase: SwitchPhase(d["phase"]), ActiveSource: d["activeSource"], TargetSource: d["targetSource"], OldCA: d["oldCA"], NewCA: d["newCA"], StartedAt: started, PublishedAt: published}, nil
 }
 
 func (c Controller) saveSwitchState(ctx context.Context, state SwitchState) error {
-	d := map[string]string{"phase": string(state.Phase), "activeSource": state.ActiveSource, "targetSource": state.TargetSource, "oldCA": state.OldCA, "newCA": state.NewCA, "startedAt": state.StartedAt.Format(time.RFC3339Nano)}
+	d := map[string]string{"phase": string(state.Phase), "activeSource": state.ActiveSource, "targetSource": state.TargetSource, "oldCA": state.OldCA, "newCA": state.NewCA, "startedAt": state.StartedAt.Format(time.RFC3339Nano), "publishedAt": state.PublishedAt.Format(time.RFC3339Nano), "reason": c.statusReason}
 	cms := c.Client.CoreV1().ConfigMaps(c.Namespace)
 	cm, err := cms.Get(ctx, switchStateName, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
@@ -190,6 +262,50 @@ func (c Controller) saveSwitchState(ctx context.Context, state SwitchState) erro
 	cm.Data = d
 	_, err = cms.Update(ctx, cm, metav1.UpdateOptions{})
 	return err
+}
+
+// Status returns operational transition metadata without exposing CA or key material.
+func (c Controller) Status(ctx context.Context) map[string]interface{} {
+	cm, err := c.Client.CoreV1().ConfigMaps(c.Namespace).Get(ctx, switchStateName, metav1.GetOptions{})
+	d := map[string]string{}
+	if err == nil {
+		d = cm.Data
+	}
+	phase, source := d["phase"], d["activeSource"]
+	if phase == "" {
+		phase = string(SwitchStable)
+	}
+	if source == "" {
+		source = "builtin"
+	}
+	activeSecret := SecretName
+	if source == "cert-manager" {
+		activeSecret = CertManagerSecretName
+	}
+	started, _ := time.Parse(time.RFC3339Nano, d["startedAt"])
+	published, _ := time.Parse(time.RFC3339Nano, d["publishedAt"])
+	retireAt := ""
+	if phase == string(SwitchRetiring) && !started.IsZero() {
+		retireAt = started.Add(c.retireAfter()).Format(time.RFC3339Nano)
+	}
+	mode := "built-in"
+	if c.CertManagerEnabled {
+		mode = "cert-manager"
+	}
+	return map[string]interface{}{"mode": mode, "ready": d["reason"] == "", "reason": d["reason"], "phase": phase, "activeSource": source, "activeSecret": activeSecret, "activeCAFingerprint": BundleHash([]byte(d["newCA"])), "oldCAFingerprint": BundleHash([]byte(d["oldCA"])), "newCAFingerprint": BundleHash([]byte(d["newCA"])), "startedAt": timeString(started), "publishedAt": timeString(published), "retireAt": retireAt}
+}
+
+func timeString(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return t.Format(time.RFC3339Nano)
+}
+func (c Controller) retireAfter() time.Duration {
+	if c.RetireAfter > 0 {
+		return c.RetireAfter
+	}
+	return SwitchRetireAfter
 }
 
 func (c Controller) publish(ctx context.Context, ca []byte) error {

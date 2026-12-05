@@ -99,19 +99,13 @@ spec:
             {{- with $certManager.caFrom }}
             {{- if .configMap }}
             - name: AGENTHIVE_INTERNAL_TLS_CA_FROM
-              valueFrom:
-                configMapKeyRef:
-                  name: {{ .configMap }}
-                  key: {{ .key }}
-                  optional: true
+              value: {{ printf "configMap:%s" .configMap | quote }}
             {{- else if .secret }}
             - name: AGENTHIVE_INTERNAL_TLS_CA_FROM
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .secret }}
-                  key: {{ .key }}
-                  optional: true
+              value: {{ printf "secret:%s" .secret | quote }}
             {{- end }}
+            - name: AGENTHIVE_INTERNAL_TLS_CA_KEY
+              value: {{ .key | quote }}
             {{- end }}
             - name: AGENTHIVE_NAMESPACE
               valueFrom:

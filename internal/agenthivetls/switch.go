@@ -75,7 +75,7 @@ func AdvanceSwitch(state SwitchState, targetSource string, targetCA []byte, now 
 			return state, []byte(newCA), false
 		}
 		if state.ActiveSource != targetSource || BundleHash([]byte(state.NewCA)) != BundleHash([]byte(newCA)) {
-			state.Phase, state.TargetSource, state.OldCA, state.NewCA, state.StartedAt = SwitchOverlap, targetSource, NormalizeBundle([]byte(state.NewCA)), newCA, now
+			state.Phase, state.TargetSource, state.OldCA, state.NewCA, state.StartedAt, state.PublishedAt = SwitchOverlap, targetSource, NormalizeBundle([]byte(state.NewCA)), newCA, now, time.Time{}
 			return state, []byte(state.OldCA + state.NewCA), false
 		}
 		state.NewCA = newCA
@@ -84,17 +84,17 @@ func AdvanceSwitch(state SwitchState, targetSource string, targetCA []byte, now 
 		if state.TargetSource != targetSource || BundleHash([]byte(state.NewCA)) != BundleHash([]byte(newCA)) {
 			// ActiveSource is still serving during overlap. Keep its CA trusted
 			// while replacing the pending target and restarting the grace clock.
-			state.Phase, state.TargetSource, state.NewCA, state.StartedAt = SwitchOverlap, targetSource, newCA, now
+			state.Phase, state.TargetSource, state.NewCA, state.StartedAt, state.PublishedAt = SwitchOverlap, targetSource, newCA, now, time.Time{}
 			return state, []byte(state.OldCA + state.NewCA), false
 		}
-		if now.Sub(state.StartedAt) < grace {
+		if state.PublishedAt.IsZero() || now.Sub(state.PublishedAt) < grace {
 			return state, []byte(state.OldCA + state.NewCA), false
 		}
 		state.ActiveSource, state.Phase, state.StartedAt = state.TargetSource, SwitchRetiring, now
 		return state, []byte(state.OldCA + state.NewCA), true
 	case SwitchRetiring:
 		if state.ActiveSource != targetSource || BundleHash([]byte(state.NewCA)) != BundleHash([]byte(newCA)) {
-			state.Phase, state.TargetSource, state.OldCA, state.NewCA, state.StartedAt = SwitchOverlap, targetSource, NormalizeBundle([]byte(state.NewCA)), newCA, now
+			state.Phase, state.TargetSource, state.OldCA, state.NewCA, state.StartedAt, state.PublishedAt = SwitchOverlap, targetSource, NormalizeBundle([]byte(state.NewCA)), newCA, now, time.Time{}
 			return state, []byte(state.OldCA + state.NewCA), false
 		}
 		if now.Sub(state.StartedAt) < retire {

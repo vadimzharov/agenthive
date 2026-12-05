@@ -6,6 +6,7 @@ package apiserver
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -73,8 +74,9 @@ type Server struct {
 	// agenthive-proxy-token-key Secret so tokens survive restarts.
 	// Used to sign tokens for the sandboxed terminal and browser
 	// proxy iframes.
-	proxyTokenKey   []byte
-	openAPISpecJSON string
+	proxyTokenKey     []byte
+	openAPISpecJSON   string
+	internalTLSStatus func(context.Context) map[string]interface{}
 
 	// Cached webauth session cookies for each instance's browser
 	// sidecar, keyed by instance name -- see browser.go.
@@ -241,6 +243,7 @@ func (s *Server) routes() {
 	s.route("DELETE /api/auth/keys/{id}", user, s.handleRevokeAPIKey)
 	s.route("GET /api/settings/api-key-expiry", admin, s.handleGetAPIKeyExpirySettings)
 	s.route("PUT /api/settings/api-key-expiry", admin, s.handleSetAPIKeyExpirySettings)
+	s.route("GET /api/settings/internal-tls-status", admin, s.handleGetInternalTLSStatus)
 
 	s.route("GET /api/instances", userFiltered, s.handleList)
 	s.route("POST /api/instances", user, s.handleCreate)
@@ -418,6 +421,19 @@ func (s *Server) routes() {
 
 	// Static admin UI last, as the catch-all.
 	s.route("GET /{path...}", public, s.handleStatic)
+}
+
+// SetInternalTLSStatus provides the read-only internal TLS controller state.
+func (s *Server) SetInternalTLSStatus(status func(context.Context) map[string]interface{}) {
+	s.internalTLSStatus = status
+}
+
+func (s *Server) handleGetInternalTLSStatus(w http.ResponseWriter, r *http.Request) {
+	if s.internalTLSStatus == nil {
+		writeJSON(w, http.StatusOK, map[string]interface{}{"mode": "built-in", "ready": true, "reason": "", "phase": "stable", "activeSource": "builtin", "activeSecret": "agenthive-internal-tls", "activeCAFingerprint": "", "oldCAFingerprint": "", "newCAFingerprint": "", "startedAt": "", "publishedAt": "", "retireAt": ""})
+		return
+	}
+	writeJSON(w, http.StatusOK, s.internalTLSStatus(r.Context()))
 }
 
 // handleOpenAPIJSON serves the precomputed embedded OpenAPI spec as JSON.

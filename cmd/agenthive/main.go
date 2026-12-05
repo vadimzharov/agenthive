@@ -198,6 +198,16 @@ func run() error {
 	}
 	customSkills := instances.NewCustomSkillManager(clientset, storeNamespace)
 	provisioner := instances.NewProvisioner(clientset, dyn, restConfig, installer, store, credsManager, agentSettings, savedConfigs, cfg, customSkills)
+	caRef := strings.SplitN(os.Getenv("AGENTHIVE_INTERNAL_TLS_CA_FROM"), ":", 2)
+	caConfigMap, caSecret := "", ""
+	if len(caRef) == 2 {
+		if caRef[0] == "configMap" {
+			caConfigMap = caRef[1]
+		}
+		if caRef[0] == "secret" {
+			caSecret = caRef[1]
+		}
+	}
 	apiKeyStore := apikeys.NewStore(clientset, storeNamespace)
 	provisioner.SetInstanceKeyStore(apiKeyStore)
 	if err := apiKeyStore.SweepInstanceKeys(context.Background(), func(ctx context.Context, id string) (bool, error) {
@@ -214,7 +224,7 @@ func run() error {
 		log.Printf("warning: sweeping stale instance API keys: %v", err)
 	}
 	if strings.EqualFold(os.Getenv("AGENTHIVE_INTERNAL_TLS_ENABLED"), "true") {
-		provisioner.SetInternalTLSController(&agenthivetls.Controller{Client: clientset, Dynamic: dyn, Namespace: storeNamespace, Service: envOr("AGENTHIVE_SERVICE_NAME", "agenthive"), ClusterDomain: envOr("AGENTHIVE_CLUSTER_DOMAIN", "cluster.local"), Enabled: true, CertManagerEnabled: strings.EqualFold(os.Getenv("AGENTHIVE_INTERNAL_TLS_CERT_MANAGER"), "true"), ExternalCA: []byte(os.Getenv("AGENTHIVE_INTERNAL_TLS_CA_FROM"))})
+		provisioner.SetInternalTLSController(&agenthivetls.Controller{Client: clientset, Dynamic: dyn, Namespace: storeNamespace, Service: envOr("AGENTHIVE_SERVICE_NAME", "agenthive"), ClusterDomain: envOr("AGENTHIVE_CLUSTER_DOMAIN", "cluster.local"), Enabled: true, CertManagerEnabled: strings.EqualFold(os.Getenv("AGENTHIVE_INTERNAL_TLS_CERT_MANAGER"), "true"), CAConfigMap: caConfigMap, CASecret: caSecret, CAKey: os.Getenv("AGENTHIVE_INTERNAL_TLS_CA_KEY")})
 	}
 
 	// The AgentInstance controller (issue #140): applies what the API
@@ -337,7 +347,8 @@ func run() error {
 	var tlsServer *http.Server
 	var tlsCertMu sync.RWMutex
 	var tlsCert *tls.Certificate
-	tlsManager := agenthivetls.Controller{Client: clientset, Dynamic: dyn, Namespace: storeNamespace, Service: envOr("AGENTHIVE_SERVICE_NAME", "agenthive"), ClusterDomain: envOr("AGENTHIVE_CLUSTER_DOMAIN", "cluster.local"), Enabled: tlsEnabled, CertManagerEnabled: strings.EqualFold(os.Getenv("AGENTHIVE_INTERNAL_TLS_CERT_MANAGER"), "true"), ExternalCA: []byte(os.Getenv("AGENTHIVE_INTERNAL_TLS_CA_FROM")), GracePeriod: durationEnv("AGENTHIVE_INTERNAL_TLS_SWITCH_GRACE", agenthivetls.SwitchGracePeriod), RetireAfter: durationEnv("AGENTHIVE_INTERNAL_TLS_SWITCH_RETIRE", agenthivetls.SwitchRetireAfter)}
+	tlsManager := agenthivetls.Controller{Client: clientset, Dynamic: dyn, Namespace: storeNamespace, Service: envOr("AGENTHIVE_SERVICE_NAME", "agenthive"), ClusterDomain: envOr("AGENTHIVE_CLUSTER_DOMAIN", "cluster.local"), Enabled: tlsEnabled, CertManagerEnabled: strings.EqualFold(os.Getenv("AGENTHIVE_INTERNAL_TLS_CERT_MANAGER"), "true"), CAConfigMap: caConfigMap, CASecret: caSecret, CAKey: os.Getenv("AGENTHIVE_INTERNAL_TLS_CA_KEY"), GracePeriod: durationEnv("AGENTHIVE_INTERNAL_TLS_SWITCH_GRACE", agenthivetls.SwitchGracePeriod), RetireAfter: durationEnv("AGENTHIVE_INTERNAL_TLS_SWITCH_RETIRE", agenthivetls.SwitchRetireAfter)}
+	srv.SetInternalTLSStatus(tlsManager.Status)
 	if err := mgr.Add(internalTLSRunnable{controller: tlsManager}); err != nil {
 		return fmt.Errorf("registering internal TLS controller: %w", err)
 	}
