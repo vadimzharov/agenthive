@@ -113,7 +113,11 @@ func TestReconcileActivePublishFailureDoesNotStartGrace(t *testing.T) {
 	client.CoreV1().Secrets("control").Create(ctx, candidate, metav1.CreateOptions{})
 	cert := &unstructured.Unstructured{Object: map[string]interface{}{"apiVersion": "cert-manager.io/v1", "kind": "Certificate", "metadata": map[string]interface{}{"name": "agenthive-internal-tls", "namespace": "control"}, "status": map[string]interface{}{"conditions": []interface{}{map[string]interface{}{"type": "Ready", "status": "True"}}}}}
 	dyn := fake.NewSimpleDynamicClient(runtime.NewScheme(), cert)
-	c := Controller{Client: client, Dynamic: dyn, Namespace: "control", Enabled: true, CertManagerEnabled: true, GracePeriod: time.Minute}
+	now := time.Date(2026, 1, 1, 0, 2, 0, 0, time.UTC)
+	c := Controller{Client: client, Dynamic: dyn, Namespace: "control", Enabled: true, CertManagerEnabled: true, GracePeriod: time.Minute, Now: func() time.Time { return now }}
+	if err := c.saveSwitchState(ctx, SwitchState{Phase: SwitchOverlap, ActiveSource: "builtin", TargetSource: "cert-manager", OldCA: NormalizeBundle(builtin.Data["ca.crt"]), NewCA: NormalizeBundle(candidate.Data["ca.crt"]), StartedAt: now.Add(-2 * time.Minute), PublishedAt: now.Add(-2 * time.Minute)}); err != nil {
+		t.Fatal(err)
+	}
 	client.PrependReactor("create", "configmaps", func(action k8stesting.Action) (bool, runtime.Object, error) {
 		if action.GetNamespace() == "agents" {
 			return true, nil, context.DeadlineExceeded

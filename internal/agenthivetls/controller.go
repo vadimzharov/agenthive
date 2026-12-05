@@ -133,13 +133,20 @@ func (c Controller) reconcileActive(ctx context.Context, builtin *corev1.Secret)
 	if next.Phase == SwitchOverlap && (state.Phase != SwitchOverlap || next.TargetSource != state.TargetSource || BundleHash([]byte(next.NewCA)) != BundleHash([]byte(state.NewCA))) {
 		next.PublishedAt = time.Time{}
 	}
-	if err := c.saveSwitchState(ctx, next); err != nil {
+	persisted := next
+	if state.Phase == SwitchOverlap && next.Phase == SwitchRetiring {
+		// Keep the serving source durable until this reconcile confirms every
+		// managed namespace still has the overlap bundle.
+		persisted.Phase, persisted.ActiveSource, persisted.StartedAt = SwitchOverlap, state.ActiveSource, state.StartedAt
+		persisted.PublishedAt = state.PublishedAt
+	}
+	if err := c.saveSwitchState(ctx, persisted); err != nil {
 		return err
 	}
 	publicationChanged, err := c.publish(ctx, bundle)
 	if err != nil {
-		next.PublishedAt = time.Time{}
-		_ = c.saveSwitchState(ctx, next)
+		persisted.PublishedAt = time.Time{}
+		_ = c.saveSwitchState(ctx, persisted)
 		return err
 	}
 	if publicationChanged && state.Phase == SwitchOverlap && next.Phase == SwitchRetiring {
