@@ -405,7 +405,7 @@ the agent is installed.
 ![Add a capability picker](../images/new-instance-capability-picker.png)
 
 **Add a capability** opens a picker with search, category chips (All /
-Build & ship / Dev tools / Kubernetes), and rows with Core/Extension and
+Build & ship / Dev tools / Kubernetes / Orchestration), and rows with Core/Extension and
 Builtin chips and an **Add** button.
 
 ![Added · 3 capabilities](../images/new-instance-capabilities.png)
@@ -431,6 +431,10 @@ with **Edit**.
 | **K8s Sandbox** | persistent, task | Yes | Yes | A `hive-<id>-sandbox` namespace the agent has admin access to, subject to role gating and fleet settings. It's kept or deleted with the agent according to its own fleet setting. Not an absolute escape boundary. |
 | **K8s Awareness** | persistent, task | No | Yes | An informational skill only; no sidecar and no Kubernetes API access. |
 | **AgentHive access** | persistent, task | Yes | Yes | Lets an agent create and manage its own child agents through AgentHive. It is unavailable when authentication is off and cannot be added to a child. Configure the maximum concurrent children. Children inherit the parent's owner, are removed with it, and finished task children are cleaned up after the configured fleet period (24 hours by default). See [Agents that create agents](../concepts/security-model.md#agents-that-create-agents). |
+
+![The capability picker with AgentHive access under Orchestration](../images/access-capability-picker.png)
+
+![AgentHive access added, with its Max concurrent children setting](../images/access-capability-settings.png)
 
 The Hive preview shows a hex for each capability (TOOLS, WEB, REG, …) and
 the Pod Security level the agent's namespace will get.

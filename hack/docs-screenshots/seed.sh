@@ -5,6 +5,7 @@
 #
 #   seed.sh none    # while the install runs with auth.mode=none
 #   seed.sh local   # after switching the same install to auth.mode=local
+#   seed.sh access  # AgentHive access parent and children, terminal tabs (auth.mode=local)
 #
 # Environment:
 #   AH_URL            AgentHive base URL, e.g. http://localhost:8090 (a port-forward)
@@ -71,6 +72,53 @@ fake_ssh_key() { # a throwaway key pair, never added to any git host
   ssh-keygen -q -t ed25519 -N '' -C "$1@example.com" -f "$f"
 }
 known_hosts_example='github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl'
+
+# --- AgentHive access and terminal tabs (#463, #673) -------------------------
+# alice's "orchestrator" gets the agenthive-access capability and creates two
+# children with its own instance key, from inside its pod, the way a real
+# agent would (the key never leaves the pod). A key can't create a protected
+# child, so alice turns deletion protection on for one of them afterwards: the
+# delete-parent dialog then shows a protected child. The orchestrator also
+# gets a second terminal tab. Needs auth.mode=local and seed.sh local's users
+# (it adds them if missing).
+seed_access() {
+  : "${DEMO_PASSWORD:?set DEMO_PASSWORD}"
+  local admin_pw id pod child
+  admin_pw=$($KUBECTL -n "$AH_NAMESPACE" get secret agenthive-initial-admin -o jsonpath='{.data.password}' | base64 -d)
+  login admin "$admin_pw"
+  add_users
+  login alice "$DEMO_PASSWORD"
+  api alice POST /api/instances "$(jq -n '{name:"orchestrator", agentType:"claude",
+      capabilities:{toolbox:{}, "agenthive-access":{maxChildren:3}}}')" >/dev/null
+  wait_phase alice orchestrator Running
+  id=$(inst_id alice orchestrator)
+  pod=$($KUBECTL -n "hive-$id" get pods -o jsonpath='{.items[0].metadata.name}')
+  for child in '{"name":"test-runner","agentType":"opencode","capabilities":{"toolbox":{}}}' \
+               '{"name":"release-notes","agentType":"claude","capabilities":{"toolbox":{}}}'; do
+    # shellcheck disable=SC2016 # expanded inside the agent's pod
+    $KUBECTL -n "hive-$id" exec -i "$pod" -c agent -- sh -c 'curl -sS -o /dev/null -w "child: HTTP %{http_code}\n" \
+      --cacert "$AGENTHIVE_CA_FILE" -H "Authorization: Bearer $AGENTHIVE_API_KEY" \
+      -H "Content-Type: application/json" -X POST "$AGENTHIVE_URL/api/instances" -d @-' <<<"$child"
+  done
+  wait_phase alice test-runner Running
+  wait_phase alice release-notes Running
+  api alice PUT "/api/instances/$(inst_id alice release-notes)" '{"deletionProtection":true}' >/dev/null
+  api alice POST "/api/instances/$id/sessions" '{"name":"review"}' >/dev/null
+  access_used
+}
+# access_used: the orchestrator lists its children with its key, so the
+# agent page shows a "last used" time (run it again after `capture.mjs access
+# access-rotate`, which issues a new key and restarts the agent).
+access_used() {
+  local id pod
+  login alice "$DEMO_PASSWORD"
+  id=$(inst_id alice orchestrator)
+  pod=$($KUBECTL -n "hive-$id" get pods -o jsonpath='{.items[0].metadata.name}')
+  # shellcheck disable=SC2016 # expanded inside the agent's pod
+  $KUBECTL -n "hive-$id" exec "$pod" -c agent -- sh -c 'curl -sS -o /dev/null -w "list children: HTTP %{http_code}\n" \
+    --cacert "$AGENTHIVE_CA_FILE" -H "Authorization: Bearer $AGENTHIVE_API_KEY" \
+    "$AGENTHIVE_URL/api/instances?parent=$AGENTHIVE_INSTANCE_ID"'
+}
 
 # --- auth.mode=none: an unowned agent and the privileged BuildKit warning ----
 seed_none() {
@@ -239,6 +287,8 @@ case "${1:-}" in
   restart) restart_agent "$2" "$3" ;;
   none) seed_none ;;
   local) seed_local ;;
+  access) seed_access ;;
+  access-used) access_used ;;
   unshare) unshare ;;
   delete-old-key) delete_old_key ;;
   edit-skill) edit_skill ;;

@@ -50,6 +50,7 @@ the authenticating proxy.
 
 | Value | Default |
 |---|---|
+| `networkPolicy.mode` | *(empty)* |
 | `networkPolicy.exposedPorts` | `open` |
 | `networkPolicy.ingressFrom` | `[]` |
 | `networkPolicy.ciliumGatewayIngress` | `auto` |
@@ -156,6 +157,7 @@ the authenticating proxy.
 | Value | Default |
 |---|---|
 | `tls.internal.enabled` | `true` |
+| `tls.internal.certManager` | `{}` |
 
 ### `clusterDomain`
 

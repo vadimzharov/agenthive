@@ -19,6 +19,10 @@ remain (24 hours by default), and the HTTPS API URL available to orchestrator
 agents. The built-in **AgentHive access** skill describes how the agent uses
 its key; administrators can review or edit it in the **Skill** tab.
 
+![AgentHive access — Fleet settings tab](../images/access-harness-fleet.png)
+
+![AgentHive access — Skill tab](../images/access-harness-skill.png)
+
 The **Capabilities** tab shows the capability catalog: a search bar, tier
 and source filters, a **Needs attention** toggle with a count, and a **Namespace defaults**
 button. **New capability** is disabled for now: custom
@@ -47,6 +51,8 @@ list" breadcrumb goes back to the catalog. The tabs:
   body (Markdown). Editing the skill tab on an extension marks its
   definition as Edited.
 - **Agents**: the agents using this capability.
+
+  ![AgentHive access — Agents tab, listing the one agent that uses it](../images/access-harness-agents.png)
 - **Definition** (extensions only): the full capability definition editor;
   see [Definition tab](#definition-tab-extensions).
 

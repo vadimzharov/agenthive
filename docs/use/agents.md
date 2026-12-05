@@ -27,6 +27,8 @@ with deletion protection is named in the dialog and disables the Delete
 button. Turn off protection for those children first, or delete them
 separately.
 
+![Deleting a parent: the dialog lists its children, names the protected one, and Delete is disabled](../images/access-delete-parent.png)
+
 ### URL columns
 
 The URL columns are **Terminal**, **WEB UI** and **IDE**. Each cell has two
