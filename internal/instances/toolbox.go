@@ -109,8 +109,9 @@ func validateToolbox(spec StoredSpec) error {
 // from a CreateRequest, so CheckCreateAvailable can run the same rules as
 // Create without assembling a whole spec.
 func toolboxCheckSpec(req CreateRequest) StoredSpec {
+	toolboxDisabled := req.Capabilities != nil && !capabilityMapEnables(req.Capabilities, "toolbox")
 	return StoredSpec{
-		ToolboxDisabled: !capabilityMapEnables(req.Capabilities, "toolbox"),
+		ToolboxDisabled: toolboxDisabled,
 		Repos:           normalizeRepos(req.Repos, req.RepoURL, req.RepoRef), SSHCredentialName: req.SSHCredentialName,
 		BuildkitEnabled: capabilityMapEnables(req.Capabilities, "buildkit"), RegistryEnabled: capabilityMapEnables(req.Capabilities, "registry"),
 		K8sSandboxEnabled: capabilityMapEnables(req.Capabilities, "k8s-sandbox"), BrowserEnabled: capabilityMapEnables(req.Capabilities, "browser"),

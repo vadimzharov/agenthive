@@ -11,7 +11,7 @@ import (
 // syncTerminalTTYIngressHost applies the terminal capability's public host
 // setting to ingressHost for Claude and Codex, whose terminal is built in.
 // It also reports when external:true needs a generated default host.
-func syncTerminalTTYIngressHost(agentType AgentType, ingressHost **string, capabilities map[string]json.RawMessage, _ *string) (bool, error) {
+func syncTerminalTTYIngressHost(agentType AgentType, ingressHost **string, capabilities map[string]json.RawMessage, requestedIngressHost *string) (bool, error) {
 	if agentType != AgentClaude && agentType != AgentCodex {
 		return false, nil
 	}
@@ -31,6 +31,12 @@ func syncTerminalTTYIngressHost(agentType AgentType, ingressHost **string, capab
 	}
 	if err := json.Unmarshal(terminal.TTY, &surface); err != nil {
 		return false, nil
+	}
+	if requestedIngressHost != nil && surface.External && surface.Host != "" && *requestedIngressHost != surface.Host {
+		return false, fmt.Errorf("ingressHost conflicts with capabilities.terminal.tty.host")
+	}
+	if requestedIngressHost != nil && *requestedIngressHost == "" && surface.External {
+		return false, fmt.Errorf("ingressHost conflicts with capabilities.terminal.tty.external")
 	}
 	if ingressHost == nil {
 		return surface.External && surface.Host == "", nil
@@ -90,7 +96,7 @@ func translateUpdateFlatToCapabilities(req *UpdateRequest, spec *StoredSpec, ext
 	if err != nil {
 		return false, false, nil, err
 	}
-	wantDefault, err := syncTerminalTTYIngressHost(spec.AgentType, &req.IngressHost, req.Capabilities, nil)
+	wantDefault, err := syncTerminalTTYIngressHost(spec.AgentType, &req.IngressHost, req.Capabilities, req.IngressHost)
 	if err != nil {
 		return false, false, nil, err
 	}

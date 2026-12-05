@@ -72,7 +72,7 @@ func normalizeCapabilities(spec *StoredSpec) {
 	specFromMap(spec)
 	// Claude/Codex: terminal is always-on and synthesized from ingressHost.
 	// Ensure the map always contains a terminal entry derived from IngressHost.
-	if spec.AgentType == AgentClaude || spec.AgentType == AgentCodex {
+	if (spec.AgentType == AgentClaude || spec.AgentType == AgentCodex) && spec.Capabilities["terminal"] == nil {
 		spec.Capabilities["terminal"] = marshalSurfaceCapability("tty", spec.IngressHost)
 	}
 }

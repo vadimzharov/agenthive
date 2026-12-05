@@ -448,6 +448,8 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		ImageTag:                    firstNonEmpty(req.ImageTag, defaultTag),
 		ToolsImageRepository:        firstNonEmpty(req.ToolsImageRepository, defaultToolsRepository),
 		ToolsImageTag:               firstNonEmpty(req.ToolsImageTag, defaultToolsTag),
+		ToolsDeliveryMode:           toolsDeliveryMode,
+		OpencodeTerminalEnabled:     defaultOpencodeTerminalEnabled(agentType, mode, nil),
 		StorageConfigSize:           storageSizes.StorageConfigSize,
 		StorageDataSize:             storageSizes.StorageDataSize,
 		StorageWorkspaceSize:        storageSizes.StorageWorkspaceSize,
@@ -501,6 +503,21 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	}
 	normalizeCapabilities(&spec)
 	applyCreateHosts(&spec, req, domain, exposeByDefault)
+	if wantDefaultTerminal {
+		spec.IngressHost = spec.defaultHost(hostSuffixTerminal, domain)
+		if raw := spec.Capabilities["terminal"]; len(raw) > 0 {
+			var terminal map[string]json.RawMessage
+			var tty map[string]json.RawMessage
+			_ = json.Unmarshal(raw, &terminal)
+			_ = json.Unmarshal(terminal["tty"], &tty)
+			host, _ := json.Marshal(spec.IngressHost)
+			tty["host"] = host
+			updatedTTY, _ := json.Marshal(tty)
+			terminal["tty"] = updatedTTY
+			updated, _ := json.Marshal(terminal)
+			spec.Capabilities["terminal"] = updated
+		}
+	}
 	normalizeCapabilities(&spec)
 	if err := p.validateAgentEnvNames(ctx, spec); err != nil {
 		return nil, err

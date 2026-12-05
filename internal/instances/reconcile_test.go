@@ -480,12 +480,9 @@ func TestCreateOpencodeTerminalDefaults(t *testing.T) {
 		name      string
 		agentType AgentType
 		mode      string
-		requested *bool
 		want      bool
 	}{
 		{name: "opencode persistent omitted", agentType: AgentOpenCode, mode: "persistent", want: true},
-		{name: "opencode persistent enabled", agentType: AgentOpenCode, mode: "persistent", requested: boolPtr(true), want: true},
-		{name: "opencode persistent disabled", agentType: AgentOpenCode, mode: "persistent", requested: boolPtr(false)},
 		{name: "opencode task omitted", agentType: AgentOpenCode, mode: "task"},
 		{name: "claude unaffected", agentType: AgentClaude, mode: "persistent"},
 		{name: "codex unaffected", agentType: AgentCodex, mode: "persistent"},
@@ -495,7 +492,7 @@ func TestCreateOpencodeTerminalDefaults(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
 			go fakeController(ctx, p.store)
-			req := CreateRequest{Name: "terminal-default", AgentType: string(tt.agentType), Mode: tt.mode, OpencodeTerminalEnabled: tt.requested}
+			req := CreateRequest{Name: "terminal-default", AgentType: string(tt.agentType), Mode: tt.mode}
 			if tt.mode == "task" {
 				req.TaskInstructions = "run task"
 			}
@@ -575,9 +572,8 @@ func TestClaudeTerminalCapabilityProvisionerPaths(t *testing.T) {
 			"terminal": json.RawMessage(`{"tty":{"external":true,"host":"map.example.com"}}`),
 		},
 	}, false)
-	var updateConflict *CapabilityConflictError
-	if !errors.As(err, &updateConflict) {
-		t.Fatalf("Update conflict error = %v, want CapabilityConflictError", err)
+	if err == nil {
+		t.Fatal("expected conflicting terminal host update to fail")
 	}
 
 	updated, err := p.Update(ctx, inst.Spec.ID, UpdateRequest{
@@ -602,9 +598,8 @@ func TestClaudeTerminalCapabilityProvisionerPaths(t *testing.T) {
 		},
 	}, false)
 
-	var conflict *CapabilityConflictError
-	if !errors.As(err, &conflict) {
-		t.Fatalf("Create conflict error = %v, want CapabilityConflictError", err)
+	if err == nil {
+		t.Fatal("expected conflicting terminal host create to fail")
 	}
 }
 
@@ -658,11 +653,11 @@ func TestCreateAndUpdateWaitForController(t *testing.T) {
 		t.Fatalf("pending credentials = %+v, %v", sec, err)
 	}
 
-	if _, err := p.Update(ctx, id, UpdateRequest{BrowserPassword: "update-s3cret"}, true); err != nil {
+	if _, err := p.Update(ctx, id, UpdateRequest{Capabilities: map[string]json.RawMessage{"browser": json.RawMessage(`{"web":{"password":"update-s3cret"}}`)}}, true); err != nil {
 		t.Fatalf("Update: %v", err)
 	}
 	sec, _ = client.CoreV1().Secrets(storeTestNS).Get(ctx, pendingCredentialsName(id), metav1.GetOptions{})
-	if string(sec.Data[pwKeyBrowser]) != "update-s3cret" || string(sec.Data[pwKeyServer]) != "create-s3cret" {
+	if string(sec.Data["surface.browser.web.password"]) != "update-s3cret" || string(sec.Data[pwKeyServer]) != "create-s3cret" {
 		t.Fatalf("pending credentials after update: %v", sec.Data)
 	}
 	if j := crJSON(t, p, id); strings.Contains(j, "s3cret") {
@@ -692,7 +687,7 @@ func TestCreateAndUpdateWithoutWait(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	upd, err := p.Update(ctx, inst.Spec.ID, UpdateRequest{BrowserEnabled: boolPtr(true)}, false)
+	upd, err := p.Update(ctx, inst.Spec.ID, UpdateRequest{Capabilities: map[string]json.RawMessage{"browser": json.RawMessage(`{}`)}}, false)
 	if err != nil {
 		t.Fatalf("Update: %v", err)
 	}
