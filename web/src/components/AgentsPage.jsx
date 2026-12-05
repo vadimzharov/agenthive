@@ -375,7 +375,6 @@ export function AgentsPage({
             onTagsSaved={onRefresh}
             onTagClick={addTagFilter}
             onUpdate={setSingleUpdateTarget}
-            onTagClick={addTagFilter}
             onStopOrStart={handleStopOrStart}
             canEdit={(inst) => canEditInstance(inst, user, showOwners)}
           />
@@ -395,6 +394,7 @@ export function AgentsPage({
             onOpenAgentTab={onOpenAgentTab}
             onRestart={setRestartTarget}
             onUpdate={setSingleUpdateTarget}
+            onTagClick={addTagFilter}
           />
         </Card>
       )}
