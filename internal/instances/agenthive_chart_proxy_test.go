@@ -120,29 +120,41 @@ func TestAgentHiveChartProxyNetworkPolicy(t *testing.T) {
 	}
 }
 
-func TestAgentHiveChartLocalNetworkPolicy(t *testing.T) {
-	a := map[string]any{
-		"mode": "local",
-		"networkPolicy": map[string]any{"enabled": true, "from": []any{map[string]any{
-			"namespaceSelector": map[string]any{"matchLabels": map[string]any{"agenthive.io/agenthive-access": "true"}},
-		}}},
-	}
-	out, err := renderAgentHiveChart(t, a)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var np networkingv1.NetworkPolicy
-	for name, m := range out {
-		if strings.HasSuffix(name, "networkpolicy.yaml") && strings.TrimSpace(m) != "" {
-			if err := yaml.Unmarshal([]byte(m), &np); err != nil {
-				t.Fatalf("%v\n%s", err, m)
+// auth.networkPolicy is a proxy-mode control (docs/admin/network.md,
+// docs/design/agenthive-access.md): with proxy auth it admits the
+// configured peers plus agenthive-access namespaces on 8443; with local
+// auth the chart renders no policy, so existing in-cluster API clients keep
+// working.
+func TestAgentHiveChartNetworkPolicyAccessPeerIsProxyOnly(t *testing.T) {
+	from := []any{map[string]any{"namespaceSelector": map[string]any{"matchLabels": map[string]any{"kubernetes.io/metadata.name": "oauth2-proxy"}}}}
+	render := func(a map[string]any) networkingv1.NetworkPolicy {
+		t.Helper()
+		out, err := renderAgentHiveChart(t, a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var np networkingv1.NetworkPolicy
+		for name, m := range out {
+			if strings.HasSuffix(name, "networkpolicy.yaml") && strings.TrimSpace(m) != "" {
+				if err := yaml.Unmarshal([]byte(m), &np); err != nil {
+					t.Fatalf("%v\n%s", err, m)
+				}
 			}
 		}
+		return np
 	}
-	if np.Name == "" {
-		t.Fatal("NetworkPolicy not rendered in local mode")
+	proxy := render(map[string]any{
+		"mode":          "proxy",
+		"proxy":         map[string]any{"trust": "jwt", "jwt": map[string]any{"issuerURL": "https://idp.example", "audience": "agenthive"}, "adminUsers": []any{"admin@example.com"}},
+		"networkPolicy": map[string]any{"enabled": true, "from": from},
+	})
+	if len(proxy.Spec.Ingress) != 2 || len(proxy.Spec.Ingress[1].Ports) != 1 || proxy.Spec.Ingress[1].Ports[0].Port.IntValue() != 8443 {
+		t.Fatalf("proxy-mode ingress = %+v, want the configured peers plus the agenthive-access peer on 8443", proxy.Spec.Ingress)
 	}
-	if len(np.Spec.Ingress) != 2 || len(np.Spec.Ingress[1].Ports) != 1 || np.Spec.Ingress[1].Ports[0].Port.IntValue() != 8443 {
-		t.Fatalf("local-mode AgentHive access ingress = %+v", np.Spec.Ingress)
+	if got := proxy.Spec.Ingress[1].From[0].NamespaceSelector.MatchLabels["agenthive.io/agenthive-access"]; got != "true" {
+		t.Fatalf("agenthive-access peer selector = %q", got)
+	}
+	if local := render(map[string]any{"mode": "local", "networkPolicy": map[string]any{"enabled": true, "from": from}}); local.Name != "" {
+		t.Fatal("NetworkPolicy rendered in local mode; auth.networkPolicy is proxy-only")
 	}
 }
