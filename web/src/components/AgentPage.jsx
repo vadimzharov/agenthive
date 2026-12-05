@@ -267,12 +267,6 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
             {name}
           </span>
           <ModeIcon instance={instance} />
-          <TagChips
-            instance={instance}
-            onTagClick={onTagClick}
-            max={2}
-            className="min-w-0 max-w-[16rem] shrink flex-nowrap overflow-hidden"
-          />
           {instance.spec.namespace && (
             <span className="min-w-0 shrink-[100] truncate font-mono text-xs text-muted-foreground" title="Kubernetes namespace">
               {instance.spec.namespace}
@@ -332,6 +326,14 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
           </div>
         </div>
        </header>
+      {/* User tags get their own line: the header's left column is sized to
+          keep the tabs centered and has no room for chips. */}
+      {instance.spec.tags?.length > 0 && (
+        <div className="flex shrink-0 items-center gap-2 border-b border-border px-6 py-1.5 text-xs text-muted-foreground">
+          <span>Tags</span>
+          <TagChips instance={instance} onTagClick={onTagClick} />
+        </div>
+      )}
        {showOwnerBanner && (
         <div className="flex items-center gap-2 bg-amber-500/10 px-6 py-1.5 text-xs text-amber-400 shrink-0 border-b border-border">
           <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
