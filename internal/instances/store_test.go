@@ -353,6 +353,47 @@ func TestDeletionProtectionAnnotationAndSaveSpecPreservation(t *testing.T) {
 	}
 }
 
+func TestSetTagsReplacesOnlyTagLabels(t *testing.T) {
+	store, _ := newCRTestStore()
+	ctx := context.Background()
+	spec := StoredSpec{Name: "tagged", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: AgentClaude, Tags: []string{"old", "team:old"}, ParentID: "qrstvwxz2456", Owner: "local:alice"}
+	if err := store.Reserve(ctx, spec, "request-1"); err != nil {
+		t.Fatal(err)
+	}
+	cr, err := store.GetCR(ctx, spec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cr.Labels["tag.agenthive.io/stale"] = "yes"
+	cr.Annotations["custom.example/keep"] = "value"
+	u, err := toUnstructured(cr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = store.crs().Update(ctx, u, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetTags(ctx, spec.ID, []string{"new", "team:payments"}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.GetCR(ctx, spec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := recordLabels(spec)
+	for key, want := range map[string]string{"tag.agenthive.io/new": "", "tag.agenthive.io/team": "payments", ownerLabel: base[ownerLabel], "agenthive.io/parent": spec.ParentID, managedByLabel: managedByValue} {
+		if got.Labels[key] != want {
+			t.Errorf("label %s = %q, want %q", key, got.Labels[key], want)
+		}
+	}
+	if _, ok := got.Labels["tag.agenthive.io/stale"]; ok {
+		t.Error("stale tag label remains")
+	}
+	if got.Annotations["custom.example/keep"] != "value" {
+		t.Errorf("custom annotation was changed: %#v", got.Annotations)
+	}
+}
+
 func TestSetDeletionProtectionRejectsDeletingRecord(t *testing.T) {
 	store, _ := newCRTestStore()
 	ctx := context.Background()
