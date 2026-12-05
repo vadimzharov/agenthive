@@ -174,6 +174,51 @@ func TestReconcileActiveMissingCAFromKeepsBuiltinAndReportsReason(t *testing.T) 
 	}
 }
 
+func TestReconcileActiveReadsUpdatedCAFromObjectEveryTime(t *testing.T) {
+	ctx := context.Background()
+	client := kubeFake.NewSimpleClientset()
+	builtin, _ := Generate("agenthive", "control", "cluster.local", time.Now())
+	builtin.Namespace = "control"
+	client.CoreV1().Secrets("control").Create(ctx, builtin, metav1.CreateOptions{})
+	candidate := builtin.DeepCopy()
+	candidate.Name = CertManagerSecretName
+	candidate.Data["ca.crt"] = nil
+	candidate.Data["tls.crt"] = []byte("external leaf")
+	client.CoreV1().Secrets("control").Create(ctx, candidate, metav1.CreateOptions{})
+	cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "bundle", Namespace: "control"}, Data: map[string]string{"ca.crt": "external CA v1"}}
+	client.CoreV1().ConfigMaps("control").Create(ctx, cm, metav1.CreateOptions{})
+	cert := &unstructured.Unstructured{Object: map[string]interface{}{"apiVersion": "cert-manager.io/v1", "kind": "Certificate", "metadata": map[string]interface{}{"name": "agenthive-internal-tls", "namespace": "control"}, "status": map[string]interface{}{"conditions": []interface{}{map[string]interface{}{"type": "Ready", "status": "True"}}}}}
+	dyn := fake.NewSimpleDynamicClient(runtime.NewScheme(), cert)
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	c := Controller{Client: client, Dynamic: dyn, Namespace: "control", Enabled: true, CertManagerEnabled: true, CAConfigMap: "bundle", CAKey: "ca.crt", Now: func() time.Time { return now }}
+	if err := c.reconcileActive(ctx, builtin); err != nil {
+		t.Fatal(err)
+	}
+	state, err := client.CoreV1().ConfigMaps("control").Get(ctx, switchStateName, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(state.Data["newCA"], "external CA v1") {
+		t.Fatalf("initial caFrom value not read: %q", state.Data["newCA"])
+	}
+	cm, err = client.CoreV1().ConfigMaps("control").Get(ctx, "bundle", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cm.Data["ca.crt"] = "external CA v2"
+	client.CoreV1().ConfigMaps("control").Update(ctx, cm, metav1.UpdateOptions{})
+	if err := c.reconcileActive(ctx, builtin); err != nil {
+		t.Fatal(err)
+	}
+	state, err = client.CoreV1().ConfigMaps("control").Get(ctx, switchStateName, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(state.Data["newCA"], "external CA v2") || state.Data["publishedAt"] == "" {
+		t.Fatalf("updated caFrom value was not reconciled and published: %#v", state.Data)
+	}
+}
+
 func TestUnreadyCertificateOrMissingCAKeepsBuiltinAndPersistsReason(t *testing.T) {
 	cases := []struct {
 		name        string

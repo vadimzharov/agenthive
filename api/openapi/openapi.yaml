@@ -401,9 +401,9 @@ paths:
                     phase: overlap
                     activeSource: builtin
                     activeSecret: agenthive-internal-tls-active
-                    activeCAFingerprint: "sha256:…"
-                    oldCAFingerprint: "sha256:…"
-                    newCAFingerprint: "sha256:…"
+                    activeCAFingerprint: "0123456789abcdef"
+                    oldCAFingerprint: "0123456789abcdef"
+                    newCAFingerprint: "fedcba9876543210"
                     startedAt: "2026-01-01T00:00:00Z"
                     publishedAt: "2026-01-01T00:01:00Z"
                     retireAt: ""
