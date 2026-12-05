@@ -26,8 +26,8 @@ cheaper models, each in its own secure environment: a child agent gets
 only the tools, capabilities and credentials its job needs, which can be
 far less than the planning agent has. With the **AgentHive access** capability, an agent can
 create task or persistent child agents, give them instructions, follow their
-progress, read their results and clean them up. Children inherit the owner's
-available resources they are given, cannot create children of their own, and
+progress, read their results and clean them up. Children belong to the same owner,
+get only what the parent attaches, can't create children of their own, and
 are deleted with their parent. This is how AgentHive itself is
 built: a Claude Code agent picks up a GitHub issue and starts an opencode
 agent to write a plan, then reviews the plan in the issue thread until it's

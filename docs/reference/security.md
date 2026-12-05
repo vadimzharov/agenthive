@@ -199,8 +199,8 @@ capability, so the hierarchy has one child level.
 
 The key has no expiry. Disabling the capability or deleting the parent
 revokes it; owners can rotate it through the AgentHive access panel on the
-parent page. Rotation restarts the parent workload. The key is written to a
-Kubernetes Secret in the child namespace for the agent to use, and its value
+parent page. Rotation restarts the parent workload. The key is written to the Secret `agenthive-access` in the agent's own
+namespace for the agent to use, and its value
 is never returned to the UI or API caller. Metadata contains only the key
 ID, issue time, and approximate last-use time. See the [API key guide](../api/guides/conventions.md#instance-scoped-api-keys).
 

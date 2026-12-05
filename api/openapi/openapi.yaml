@@ -712,8 +712,8 @@ paths:
         Permanently deletes the instance namespace and its persistent volumes.
         For a k8s-sandbox instance, the sandbox namespace is removed with the
         instance when the k8s-sandbox fleet setting `deletePolicy` is `delete`
-        (the default) and kept when it is `retain`. Requires `confirm=true`; deletion protection causes a conflict. With
-        Deleting a parent also deletes its unprotected children. If a child
+        (the default) and kept when it is `retain`. Requires `confirm=true`; deletion protection causes a conflict.
+        Deleting a parent also deletes its children. If a child
         has deletion protection enabled, deletion returns 409 and names the
         protected children; no child is removed. Child creation is refused
         once parent deletion begins. With

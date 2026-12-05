@@ -57,27 +57,6 @@ audit log. See [Users and access](../admin/users-and-access.md).
 
 ## What an agent can still do
 
-### Agents that create agents
-
-The optional **AgentHive access** capability gives an agent a key that can
-act only for its owner and only on its own children. It can create task or
-persistent children, follow their work, read their output, and delete them.
-Children receive their own owner-scoped resources and cannot create further
-children. The capability is unavailable when AgentHive authentication is
-off. An owner can see the key's issue and last-use times and rotate it from
-the parent agent page; the key value is never displayed there.
-
-This capability grants meaningful reach through the parent. A child can use
-any credential, repository, skill or saved configuration available to the
-owner that the orchestrator chooses to attach. Saved configurations can
-contain CLI logins. A child can also consume compute and may access saved
-configs that contain credentials. Treat a parent with this capability as
-trusted to pass those resources to its children. Keep the orchestrator's
-own credentials and permissions limited, and configure a modest child limit.
-Deleting a parent deletes its children; a protected child prevents the
-cascade until protection is removed. Finished task children are cleaned up
-after the fleet's configured retention period, 24 hours by default.
-
 These are deliberate trade-offs, or limits you should plan for:
 
 - **It can use every credential you attach.** Attached secrets are
@@ -105,6 +84,25 @@ These are deliberate trade-offs, or limits you should plan for:
   browser or IDE on a public hostname is protected by a password. For
   anything reachable from the internet, put an authenticating proxy in
   front.
+
+### Agents that create agents
+
+The optional **AgentHive access** capability gives an agent a key that can
+act only for its owner and only on its own children. It can create task or
+persistent children, follow their work, read their output, and delete them.
+Children belong to the same owner and cannot create children of their own. The capability is unavailable when AgentHive authentication is
+off. An owner can see the key's issue and last-use times and rotate it from
+the parent agent page; the key value is never displayed there.
+
+This capability grants meaningful reach through the parent. A child can use
+any credential, repository, skill or saved configuration available to the
+owner that the orchestrator chooses to attach. Saved configurations can
+contain CLI logins. A child also uses compute. Treat a parent with this capability as
+trusted to pass those resources to its children. Keep the orchestrator's
+own credentials and permissions limited, and configure a modest child limit.
+Deleting a parent deletes its children; a protected child prevents the
+cascade until protection is removed. Finished task children are cleaned up
+after the fleet's configured retention period, 24 hours by default.
 
 ## What you're trusting
 
