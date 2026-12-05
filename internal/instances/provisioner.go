@@ -1395,6 +1395,21 @@ func (p *Provisioner) waitForVolumeResize(ctx context.Context, spec StoredSpec) 
 // pod keeps its old values, and the returned Instance reports
 // RestartPending until the admin calls Restart (see restart.go, issue
 // #48).
+func storedSpecsEqual(left, right StoredSpec) bool {
+	normalizeEmptyCollections := func(spec *StoredSpec) {
+		value := reflect.ValueOf(spec).Elem()
+		for i := 0; i < value.NumField(); i++ {
+			field := value.Field(i)
+			if field.CanSet() && (field.Kind() == reflect.Slice || field.Kind() == reflect.Map) && field.Len() == 0 {
+				field.SetZero()
+			}
+		}
+	}
+	normalizeEmptyCollections(&left)
+	normalizeEmptyCollections(&right)
+	return reflect.DeepEqual(left, right)
+}
+
 func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, wait bool) (*Instance, error) {
 	if req.Tags != nil {
 		tags, err := ValidateTags(req.Tags)
@@ -1775,7 +1790,7 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 		comparison := spec
 		comparison.Tags = existing.Tags
 		comparison.DeletionProtection = existing.DeletionProtection
-		if reflect.DeepEqual(comparison, *existing) {
+		if storedSpecsEqual(comparison, *existing) {
 			if tagsChanged {
 				if err := p.store.SetTags(ctx, id, spec.Tags); err != nil {
 					return nil, fmt.Errorf("updating tags: %w", err)
