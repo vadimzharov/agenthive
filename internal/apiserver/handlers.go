@@ -1784,6 +1784,63 @@ func (s *Server) handleSetRoutingSettings(w http.ResponseWriter, r *http.Request
 	s.handleGetRoutingSettings(w, r)
 }
 
+type networkPolicySettingsResponse struct {
+	instances.NetworkPolicySetting
+	EffectiveMode              string `json:"effectiveMode"`
+	CiliumAvailable            bool   `json:"ciliumAvailable"`
+	AuthModeIgnoresRestriction bool   `json:"authModeIgnoresRestriction"`
+	Applied                    *struct {
+		Namespaces int                              `json:"namespaces"`
+		Failed     []instances.NetworkPolicyFailure `json:"failed"`
+	} `json:"applied,omitempty"`
+}
+
+func (s *Server) handleGetNetworkPolicySettings(w http.ResponseWriter, r *http.Request) {
+	setting, cilium, err := s.provisioner.NetworkPolicySettings(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	effective := setting.Mode
+	ignored := s.authMode == AuthModeNone && effective != "open"
+	if ignored || (effective == "restricted-cilium" && !cilium) {
+		effective = "restricted"
+	}
+	if ignored {
+		effective = "open"
+	}
+	writeJSON(w, http.StatusOK, networkPolicySettingsResponse{NetworkPolicySetting: setting, EffectiveMode: effective, CiliumAvailable: cilium, AuthModeIgnoresRestriction: ignored})
+}
+
+func (s *Server) handleSetNetworkPolicySettings(w http.ResponseWriter, r *http.Request) {
+	var req instances.NetworkPolicySetting
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	count, failed, err := s.provisioner.SetNetworkPolicySettings(r.Context(), req)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	setting, cilium, err := s.provisioner.NetworkPolicySettings(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	effective := setting.Mode
+	ignored := s.authMode == AuthModeNone && effective != "open"
+	if ignored {
+		effective = "open"
+	} else if effective == "restricted-cilium" && !cilium {
+		effective = "restricted"
+	}
+	writeJSON(w, http.StatusOK, networkPolicySettingsResponse{NetworkPolicySetting: setting, EffectiveMode: effective, CiliumAvailable: cilium, AuthModeIgnoresRestriction: ignored, Applied: &struct {
+		Namespaces int                              `json:"namespaces"`
+		Failed     []instances.NetworkPolicyFailure `json:"failed"`
+	}{Namespaces: count, Failed: failed}})
+}
+
 func (s *Server) handleGetK8sSandboxSettings(w http.ResponseWriter, r *http.Request) {
 	settings, err := s.agentSettings.GetK8sSandboxSettings(r.Context())
 	if err != nil {

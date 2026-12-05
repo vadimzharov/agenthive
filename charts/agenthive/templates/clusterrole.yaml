@@ -123,11 +123,9 @@ rules:
   - apiGroups: ["networking.k8s.io"]
     resources: ["networkpolicies", "ingresses"]
     verbs: ["get", "list", "create", "update", "patch", "delete"]
-  {{- if ne (include "agenthive.ciliumGatewayIngress" .) "false" }}
   - apiGroups: ["cilium.io"]
     resources: ["ciliumnetworkpolicies"]
     verbs: ["get", "list", "create", "update", "patch", "delete"]
-  {{- end }}
 
 
   # Only relevant if the target cluster has the Gateway API CRDs installed

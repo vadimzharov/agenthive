@@ -64,8 +64,8 @@ func TestAgentHiveChartCiliumRBAC(t *testing.T) {
 	}{
 		{"defaults (auto)", nil, true},
 		{"auto", map[string]any{"ciliumGatewayIngress": "auto"}, true},
-		{"false (bool)", map[string]any{"ciliumGatewayIngress": false}, false},
-		{"false (string)", map[string]any{"ciliumGatewayIngress": "false"}, false},
+		{"false (bool)", map[string]any{"ciliumGatewayIngress": false}, true},
+		{"false (string)", map[string]any{"ciliumGatewayIngress": "false"}, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
