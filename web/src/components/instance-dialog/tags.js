@@ -1,0 +1,15 @@
+const reserved = new Set(["type", "mode", "owner", "cap", "parent", "toolbox"]);
+const part = /^[a-z0-9](?:[a-z0-9._-]{0,61}[a-z0-9])?$/;
+export function normalizeUserTags(text) {
+  const tags = [...new Set(text.split(/[\n,]/).map((tag) => tag.trim().toLowerCase()).filter(Boolean))].sort();
+  if (tags.length > 20) return { tags, error: "Tags must contain at most 20 entries." };
+  const keys = new Set();
+  for (const tag of tags) {
+    const [key, value, ...extra] = tag.split(":");
+    if (extra.length || !part.test(key) || (value !== undefined && !part.test(value))) return { tags, error: `Invalid tag “${tag}”. Use a plain tag or key:value.` };
+    if (reserved.has(key)) return { tags, error: `Tag key “${key}” is reserved.` };
+    if (keys.has(key)) return { tags, error: `Only one value is allowed for key “${key}”.` };
+    keys.add(key);
+  }
+  return { tags, error: "" };
+}

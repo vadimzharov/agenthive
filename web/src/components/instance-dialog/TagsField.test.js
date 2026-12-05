@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { normalizeUserTags } from "./TagsField.jsx";
+import { normalizeUserTags } from "./tags.js";
 
 test("normalizes valid tags and deduplicates case variants", () => {
   assert.deepEqual(normalizeUserTags("Team:Payments, experimental, team:payments"), { tags: ["experimental", "team:payments"], error: "" });
