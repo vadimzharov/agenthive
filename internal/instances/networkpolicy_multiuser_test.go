@@ -1,9 +1,11 @@
 package instances
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"strings"
 	"testing"
 
@@ -133,6 +135,25 @@ func TestNetworkPolicySeedMappings(t *testing.T) {
 				t.Fatalf("mode=%q want %q", got.Mode, tc.want)
 			}
 		})
+	}
+}
+
+func TestNetworkPolicyChartDriftWarningLoggedOnce(t *testing.T) {
+	p, _ := newTestProvisionerNP(t, "local", "open", "false", false)
+	if err := p.agentSettings.SetNetworkPolicySetting(context.Background(), NetworkPolicySetting{Mode: "restricted"}); err != nil {
+		t.Fatal(err)
+	}
+	var output bytes.Buffer
+	original := log.Writer()
+	log.SetOutput(&output)
+	defer log.SetOutput(original)
+	for i := 0; i < 2; i++ {
+		if _, _, err := p.NetworkPolicySettings(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := strings.Count(output.String(), "chart values differ from the stored setting"); got != 1 {
+		t.Fatalf("drift warning count=%d, want 1; logs=%s", got, output.String())
 	}
 }
 
