@@ -2,6 +2,7 @@ package instances
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"strings"
 	"sync"
@@ -43,7 +44,6 @@ func newTestProvisionerWithVersion(t *testing.T, gitVersion string) *Provisioner
 // browserHost is rejected for task mode (CDP-only, no web UI to expose).
 func TestBrowserHostRejectedForTaskMode(t *testing.T) {
 	p := newTestProvisionerWithVersion(t, "v1.31.0")
-	host := "demo.example.com"
 	ctx := context.Background()
 
 	// browserHost set on task mode must be rejected.
@@ -52,7 +52,7 @@ func TestBrowserHostRejectedForTaskMode(t *testing.T) {
 		Name:             "test-task-browser",
 		Mode:             "task",
 		TaskInstructions: "do something",
-		BrowserHost:      &host,
+		Capabilities:     map[string]json.RawMessage{"toolbox": json.RawMessage(`{}`), "browser": json.RawMessage(`{"web":{"external":true,"host":"demo.example.com"}}`)},
 	}
 	_, err := p.Create(ctx, req, false)
 	if err == nil || !strings.Contains(err.Error(), `browserHost is not supported for mode "task"`) {
@@ -60,7 +60,7 @@ func TestBrowserHostRejectedForTaskMode(t *testing.T) {
 	}
 
 	// browserHost empty on task mode is fine (passes this check).
-	req.BrowserHost = nil
+	req.Capabilities = map[string]json.RawMessage{"toolbox": json.RawMessage(`{}`), "browser": json.RawMessage(`{"web":{"external":false}}`)}
 	_, err = p.Create(ctx, req, false)
 	// Should pass the browserHost check; will fail on image resolution, which is fine.
 	if err != nil && strings.Contains(err.Error(), "browserHost") {
@@ -94,7 +94,12 @@ func TestTaskBrowserK8sVersionGate(t *testing.T) {
 				Name:             "test-task-browser",
 				Mode:             "task",
 				TaskInstructions: "do something",
-				BrowserEnabled:   &c.browserOn,
+				Capabilities: func() map[string]json.RawMessage {
+					if c.browserOn {
+						return map[string]json.RawMessage{"toolbox": json.RawMessage(`{}`), "browser": json.RawMessage(`{}`)}
+					}
+					return nil
+				}(),
 			}
 			_, err := p.Create(ctx, req, false)
 			if c.wantErr == "" {
@@ -114,15 +119,14 @@ func TestTaskBrowserK8sVersionGate(t *testing.T) {
 // so the dialog gets a fast rejection.
 func TestCheckCreateAvailableTaskBrowser(t *testing.T) {
 	ctx := context.Background()
-	yes := true
 
 	// Old cluster should reject.
 	p := newTestProvisionerWithVersion(t, "v1.28.0")
 	req := CreateRequest{
-		AgentType:      "opencode",
-		Name:           "test-check",
-		Mode:           "task",
-		BrowserEnabled: &yes,
+		AgentType:    "opencode",
+		Name:         "test-check",
+		Mode:         "task",
+		Capabilities: map[string]json.RawMessage{"toolbox": json.RawMessage(`{}`), "browser": json.RawMessage(`{}`)},
 	}
 	_, err := p.CheckCreateAvailable(ctx, req)
 	if err == nil || !strings.Contains(err.Error(), "requires Kubernetes >= 1.29") {
@@ -137,8 +141,7 @@ func TestCheckCreateAvailableTaskBrowser(t *testing.T) {
 	}
 
 	// Browser off on old cluster should pass.
-	no := false
-	req.BrowserEnabled = &no
+	req.Capabilities = nil
 	p = newTestProvisionerWithVersion(t, "v1.28.0")
 	_, err = p.CheckCreateAvailable(ctx, req)
 	if err != nil {

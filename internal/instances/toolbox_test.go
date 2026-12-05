@@ -2,6 +2,7 @@ package instances
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -59,12 +60,11 @@ func with(s StoredSpec, f func(*StoredSpec)) StoredSpec {
 // The pre-flight's partial spec must carry every field validateToolbox
 // reads, or the dialog would accept what Create then rejects.
 func TestToolboxCheckSpecMatchesCreate(t *testing.T) {
-	no, yes := false, true
-	req := CreateRequest{ToolboxEnabled: &no, BuildkitEnabled: &yes}
+	req := CreateRequest{Capabilities: map[string]json.RawMessage{"buildkit": json.RawMessage("{}")}}
 	if err := validateToolbox(toolboxCheckSpec(req)); err == nil {
 		t.Fatal("pre-flight accepted buildkitd with the toolbox off")
 	}
-	req = CreateRequest{ToolboxEnabled: &no, RepoURL: "https://x/y.git"}
+	req = CreateRequest{Capabilities: map[string]json.RawMessage{}, RepoURL: "https://x/y.git"}
 	if err := validateToolbox(toolboxCheckSpec(req)); err == nil {
 		t.Fatal("pre-flight accepted a repo with the toolbox off")
 	}

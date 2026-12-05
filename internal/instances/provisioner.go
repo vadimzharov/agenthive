@@ -246,6 +246,14 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		return nil, err
 	}
 	req.SSHCredentialID, req.EnvCredentialIDs, req.DockerConfigCredentialIDs = sshID, envIDs, registryIDs
+	if len(registryIDs) > 0 {
+		if req.Capabilities == nil {
+			req.Capabilities = map[string]json.RawMessage{}
+		}
+		if err := setRegistryCredentialIDs(req.Capabilities, registryIDs); err != nil {
+			return nil, err
+		}
+	}
 	fileIDs, fileNames, err := p.resolveFileCredentialReferences(ctx, ActorFrom(ctx), req.FileCredentialNames, req.FileCredentialIDs, nil)
 	if err != nil {
 		return nil, err
@@ -311,7 +319,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	if mode != "persistent" && mode != "task" {
 		return nil, fmt.Errorf(`mode must be "persistent" or "task" (or omitted), got %q`, mode)
 	}
-	toolsDeliveryMode := firstNonEmpty(req.ToolsDeliveryMode, "copy")
+	toolsDeliveryMode := firstNonEmpty(capabilityToolboxDelivery(req.Capabilities), "copy")
 	if toolsDeliveryMode != "copy" && toolsDeliveryMode != "image-volume" {
 		return nil, fmt.Errorf(`toolsDeliveryMode must be "copy" or "image-volume" (or omitted), got %q`, toolsDeliveryMode)
 	}
@@ -331,10 +339,10 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		if req.IngressHost != nil && *req.IngressHost != "" {
 			return nil, fmt.Errorf(`ingressHost is not supported for mode "task" -- a one-shot Job has no persistent UI to expose`)
 		}
-		if req.CodeServerEnabled != nil && *req.CodeServerEnabled {
+		if capabilityMapEnables(req.Capabilities, "code-server") {
 			return nil, fmt.Errorf(`codeServerEnabled is not supported for mode "task" -- a one-shot Job has no persistent UI to expose`)
 		}
-		if req.BrowserHost != nil && *req.BrowserHost != "" {
+		if capabilitySurfaceHost(req.Capabilities, "browser", "web") != "" {
 			return nil, fmt.Errorf(`browserHost is not supported for mode "task" -- the browser is CDP-only for tasks, with no web UI to expose`)
 		}
 		// Task-mode browser uses native sidecars (initContainer with
@@ -342,7 +350,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		// older clusters the field is silently dropped, so the Job would
 		// hang in Init:0/N forever — exactly the failure this issue
 		// exists to avoid. Check here so the dialog gets a fast rejection.
-		if req.BrowserEnabled != nil && *req.BrowserEnabled {
+		if capabilityMapEnables(req.Capabilities, "browser") {
 			supported, err := p.nativeSidecarsSupported(ctx)
 			if err != nil {
 				return nil, fmt.Errorf("checking Kubernetes version for task-mode browser: %w", err)
@@ -352,7 +360,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 				return nil, fmt.Errorf(`browserEnabled requires Kubernetes >= 1.29 for task mode (native sidecars); your cluster runs %s`, v.String())
 			}
 		}
-		if req.OpencodeTerminalEnabled != nil && *req.OpencodeTerminalEnabled {
+		if capabilityMapEnables(req.Capabilities, "terminal") {
 			return nil, fmt.Errorf(`opencodeTerminalEnabled is not supported for mode "task" -- a one-shot Job has no persistent UI to expose`)
 		}
 
@@ -380,7 +388,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	}
 	// Every pod boots from the agent-runtime image; the toolbox image is
 	// only needed when the toolbox is on (issue #102).
-	toolboxDisabled := req.ToolboxEnabled != nil && !*req.ToolboxEnabled
+	toolboxDisabled := !capabilityMapEnables(req.Capabilities, "toolbox")
 	if !toolboxDisabled {
 		if err := requireToolsImage(firstNonEmpty(req.ToolsImageRepository, defaultToolsRepository), firstNonEmpty(req.ToolsImageTag, defaultToolsTag)); err != nil {
 			return nil, err
@@ -429,11 +437,6 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		return nil, err
 	}
 
-	k8sSandboxEnabled := req.K8sSandboxEnabled != nil && *req.K8sSandboxEnabled
-	if err := validateCreateSandboxNamespace(req.K8sSandboxNamespace); err != nil {
-		return nil, err
-	}
-
 	id, err := p.allocateInstanceID(ctx)
 	if err != nil {
 		return nil, err
@@ -457,7 +460,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		ToolsImageRepository:        firstNonEmpty(req.ToolsImageRepository, defaultToolsRepository),
 		ToolsImageTag:               firstNonEmpty(req.ToolsImageTag, defaultToolsTag),
 		ToolsDeliveryMode:           toolsDeliveryMode,
-		ToolboxDisabled:             toolboxDisabled,
+		OpencodeTerminalEnabled:     defaultOpencodeTerminalEnabled(agentType, mode, nil),
 		StorageConfigSize:           storageSizes.StorageConfigSize,
 		StorageDataSize:             storageSizes.StorageDataSize,
 		StorageWorkspaceSize:        storageSizes.StorageWorkspaceSize,
@@ -467,14 +470,6 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		LLMBaseURL:                  req.LLMBaseURL,
 		LLMModels:                   req.LLMModels,
 		LLMSetDefault:               req.LLMSetDefault != nil && *req.LLMSetDefault,
-		CodeServerEnabled:           req.CodeServerEnabled != nil && *req.CodeServerEnabled,
-		BrowserEnabled:              req.BrowserEnabled != nil && *req.BrowserEnabled,
-		BrowserHeadlessEnabled:      req.BrowserHeadlessEnabled != nil && *req.BrowserHeadlessEnabled,
-		OpencodeTerminalEnabled:     defaultOpencodeTerminalEnabled(agentType, mode, req.OpencodeTerminalEnabled),
-		BuildkitEnabled:             req.BuildkitEnabled != nil && *req.BuildkitEnabled,
-		RegistryEnabled:             req.RegistryEnabled != nil && *req.RegistryEnabled,
-		K8sSandboxEnabled:           k8sSandboxEnabled,
-		K8sAwarenessEnabled:         req.K8sAwarenessEnabled != nil && *req.K8sAwarenessEnabled,
 		Repos:                       repos,
 		CloneIntoSubdir:             req.CloneIntoSubdir && len(repos) > 0,
 		Mode:                        mode,
@@ -496,7 +491,9 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		RestoredConfigFromID:        req.RestoreConfigFromID,
 		CreatedAt:                   time.Now(),
 	}
-	applyCreateHosts(&spec, req, domain, exposeByDefault)
+	if req.IngressHost != nil {
+		spec.IngressHost = *req.IngressHost
+	}
 	if mode == "task" {
 		spec.TaskInstructions = req.TaskInstructions
 		spec.TaskStatus = "Running"
@@ -514,6 +511,23 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	}
 	if req.IngressHost != nil {
 		spec.IngressHost = *req.IngressHost
+	}
+	normalizeCapabilities(&spec)
+	applyCreateHosts(&spec, req, domain, exposeByDefault)
+	if wantDefaultTerminal {
+		spec.IngressHost = spec.defaultHost(hostSuffixTerminal, domain)
+		if raw := spec.Capabilities["terminal"]; len(raw) > 0 {
+			var terminal map[string]json.RawMessage
+			var tty map[string]json.RawMessage
+			_ = json.Unmarshal(raw, &terminal)
+			_ = json.Unmarshal(terminal["tty"], &tty)
+			host, _ := json.Marshal(spec.IngressHost)
+			tty["host"] = host
+			updatedTTY, _ := json.Marshal(tty)
+			terminal["tty"] = updatedTTY
+			updated, _ := json.Marshal(terminal)
+			spec.Capabilities["terminal"] = updated
+		}
 	}
 	normalizeCapabilities(&spec)
 	if err := p.validateAgentEnvNames(ctx, spec); err != nil {
@@ -542,7 +556,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	// Passwords go to a pending Secret, never into the record. It's
 	// written before the record so the controller never starts without
 	// them, and linked to the record (for GC) once that exists.
-	pw := pendingPasswords{Server: req.ServerPassword, Browser: req.BrowserPassword}
+	pw := pendingPasswords{Server: req.ServerPassword}
 	if err := p.store.WritePendingCredentials(ctx, spec.ID, pw, nil); err != nil {
 		return nil, fmt.Errorf("saving passwords: %w", err)
 	}
@@ -693,9 +707,16 @@ func applyCreateHosts(spec *StoredSpec, req CreateRequest, domain string, expose
 		return ""
 	}
 	spec.IngressHost = resolve(req.IngressHost, true, mainHostSuffix(spec.AgentType), "ingress")
-	spec.CodeServerHost = resolve(req.CodeServerHost, spec.CodeServerEnabled, hostSuffixCodeServer, "codeServer")
-	spec.BrowserHost = resolve(req.BrowserHost, spec.BrowserEnabled, hostSuffixBrowser, "browser")
-	spec.OpencodeTerminalHost = resolve(req.OpencodeTerminalHost, spec.OpencodeTerminalEnabled, hostSuffixTerminal, "opencodeTerminal")
+	spec.CodeServerHost = resolve(optionalHost(capabilitySurfaceHost(req.Capabilities, "code-server", "ide")), spec.CodeServerEnabled, hostSuffixCodeServer, "codeServer")
+	spec.BrowserHost = resolve(optionalHost(capabilitySurfaceHost(req.Capabilities, "browser", "web")), spec.BrowserEnabled, hostSuffixBrowser, "browser")
+	spec.OpencodeTerminalHost = resolve(optionalHost(capabilitySurfaceHost(req.Capabilities, "terminal", "tty")), spec.OpencodeTerminalEnabled, hostSuffixTerminal, "opencodeTerminal")
+}
+
+func optionalHost(host string) *string {
+	if host == "" {
+		return nil
+	}
+	return &host
 }
 
 // applyUpdateDefaultHosts fills in the default hostname of a capability
@@ -947,6 +968,14 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 		return checkCreateWarnings{}, err
 	}
 	req.SSHCredentialID, req.EnvCredentialIDs, req.DockerConfigCredentialIDs = sshID, envIDs, registryIDs
+	if len(registryIDs) > 0 {
+		if req.Capabilities == nil {
+			req.Capabilities = map[string]json.RawMessage{}
+		}
+		if err := setRegistryCredentialIDs(req.Capabilities, registryIDs); err != nil {
+			return checkCreateWarnings{}, err
+		}
+	}
 	fileIDs, fileNames, err := p.resolveFileCredentialReferences(ctx, ActorFrom(ctx), req.FileCredentialNames, req.FileCredentialIDs, nil)
 	if err != nil {
 		return checkCreateWarnings{}, err
@@ -1002,15 +1031,9 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 		ResourceRequestsMemory: firstNonEmpty(req.ResourceRequestsMemory, defaultMemory),
 		ResourceLimitsMemory:   firstNonEmpty(req.ResourceLimitsMemory, defaultLimit),
 	}
-	if req.BrowserEnabled != nil {
-		envCheckSpec.BrowserEnabled = *req.BrowserEnabled
-	}
-	if req.BrowserHeadlessEnabled != nil {
-		envCheckSpec.BrowserHeadlessEnabled = *req.BrowserHeadlessEnabled
-	}
-	if req.BuildkitEnabled != nil {
-		envCheckSpec.BuildkitEnabled = *req.BuildkitEnabled
-	}
+	envCheckSpec.BrowserEnabled = capabilityMapEnables(req.Capabilities, "browser")
+	envCheckSpec.BrowserHeadlessEnabled = capabilityMapEnables(req.Capabilities, "browser-headless")
+	envCheckSpec.BuildkitEnabled = capabilityMapEnables(req.Capabilities, "buildkit")
 	if err := p.validateAgentEnvNames(ctx, envCheckSpec); err != nil {
 		return checkCreateWarnings{}, err
 	}
@@ -1023,9 +1046,6 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 		return checkCreateWarnings{}, err
 	}
 	if err := validateOpencodeConfigJSON(req.OpencodeConfigJSON); err != nil {
-		return checkCreateWarnings{}, err
-	}
-	if err := validateCreateSandboxNamespace(req.K8sSandboxNamespace); err != nil {
 		return checkCreateWarnings{}, err
 	}
 	if err := ValidateVolumeRetentionPolicy(req.VolumeRetentionPolicy); err != nil {
@@ -1062,7 +1082,7 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 	// Task-mode browser precheck: same native-sidecar version gate as
 	// Create, so the dialog gets a fast rejection before closing.
 	mode := firstNonEmpty(req.Mode, "persistent")
-	if mode == "task" && req.BrowserEnabled != nil && *req.BrowserEnabled {
+	if mode == "task" && capabilityMapEnables(req.Capabilities, "browser") {
 		supported, err := p.nativeSidecarsSupported(ctx)
 		if err != nil {
 			return checkCreateWarnings{}, fmt.Errorf("checking Kubernetes version for task-mode browser: %w", err)
@@ -1082,14 +1102,14 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 	if req.IngressHost != nil && *req.IngressHost != "" {
 		explicitHosts["ingressHost"] = *req.IngressHost
 	}
-	if req.CodeServerHost != nil && *req.CodeServerHost != "" {
-		explicitHosts["codeServerHost"] = *req.CodeServerHost
+	if h := capabilitySurfaceHost(req.Capabilities, "code-server", "ide"); h != "" {
+		explicitHosts["codeServerHost"] = h
 	}
-	if req.BrowserHost != nil && *req.BrowserHost != "" {
-		explicitHosts["browserHost"] = *req.BrowserHost
+	if h := capabilitySurfaceHost(req.Capabilities, "browser", "web"); h != "" {
+		explicitHosts["browserHost"] = h
 	}
-	if req.OpencodeTerminalHost != nil && *req.OpencodeTerminalHost != "" {
-		explicitHosts["opencodeTerminalHost"] = *req.OpencodeTerminalHost
+	if h := capabilitySurfaceHost(req.Capabilities, "terminal", "tty"); h != "" {
+		explicitHosts["opencodeTerminalHost"] = h
 	}
 	for _, c := range checkIntraInstanceDuplicates(explicitHosts) {
 		warnings.Warnings = append(warnings.Warnings, hostConflictWarning{
@@ -1132,15 +1152,24 @@ func (p *Provisioner) effectiveDefaultMemoryLimit(ctx context.Context, agentType
 func applyUpdateHosts(spec *StoredSpec, req UpdateRequest) {
 	if req.IngressHost != nil {
 		spec.IngressHost = *req.IngressHost
-	}
-	if req.CodeServerHost != nil {
-		spec.CodeServerHost = *req.CodeServerHost
-	}
-	if req.BrowserHost != nil {
-		spec.BrowserHost = *req.BrowserHost
-	}
-	if req.OpencodeTerminalHost != nil {
-		spec.OpencodeTerminalHost = *req.OpencodeTerminalHost
+		if spec.AgentType == AgentClaude || spec.AgentType == AgentCodex {
+			if raw := spec.Capabilities["terminal"]; len(raw) > 0 {
+				var terminal map[string]json.RawMessage
+				var tty map[string]json.RawMessage
+				if json.Unmarshal(raw, &terminal) == nil && json.Unmarshal(terminal["tty"], &tty) == nil {
+					var external bool
+					_ = json.Unmarshal(tty["external"], &external)
+					if external {
+						host, _ := json.Marshal(spec.IngressHost)
+						tty["host"] = host
+						terminal["tty"], _ = json.Marshal(tty)
+						if updated, err := json.Marshal(terminal); err == nil {
+							spec.Capabilities["terminal"] = updated
+						}
+					}
+				}
+			}
+		}
 	}
 }
 
@@ -1204,7 +1233,7 @@ func (p *Provisioner) CheckUpdateAvailable(ctx context.Context, id string, req U
 	// way Update does instead of taking them as the whole map.
 	proposed := *existing
 	proposed.Capabilities = maps.Clone(existing.Capabilities)
-	if req.Capabilities != nil || HasFlatCapabilityFieldsUpdate(&req) {
+	if req.Capabilities != nil {
 		merge := req
 		merge.Capabilities = maps.Clone(req.Capabilities)
 		if _, _, _, err := translateUpdateFlatToCapabilities(&merge, &proposed, p.loadExtensionEntries(ctx)); err != nil {
@@ -1216,18 +1245,6 @@ func (p *Provisioner) CheckUpdateAvailable(ctx context.Context, id string, req U
 		return checkCreateWarnings{}, err
 	}
 	applyUpdateHosts(&proposed, req)
-	if req.CodeServerEnabled != nil {
-		proposed.CodeServerEnabled = *req.CodeServerEnabled
-	}
-	if req.BrowserEnabled != nil {
-		proposed.BrowserEnabled = *req.BrowserEnabled
-	}
-	if req.BrowserHeadlessEnabled != nil {
-		proposed.BrowserHeadlessEnabled = *req.BrowserHeadlessEnabled
-	}
-	if req.OpencodeTerminalEnabled != nil {
-		proposed.OpencodeTerminalEnabled = *req.OpencodeTerminalEnabled
-	}
 	if req.Env != nil {
 		proposed.Env = append([]EnvVar(nil), req.Env...)
 	}
@@ -1492,9 +1509,6 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 		return nil, fmt.Errorf("resolving default tools image: %w", err)
 	}
 
-	if req.ToolsDeliveryMode != "" && req.ToolsDeliveryMode != "copy" && req.ToolsDeliveryMode != "image-volume" {
-		return nil, fmt.Errorf(`toolsDeliveryMode must be "copy" or "image-volume" (or omitted), got %q`, req.ToolsDeliveryMode)
-	}
 	if req.OpencodeConfigJSON != nil {
 		if err := validateOpencodeConfigJSON(*req.OpencodeConfigJSON); err != nil {
 			return nil, err
@@ -1542,10 +1556,6 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	// this field existed, same reasoning as ToolsImageRepository/Tag
 	// above -- their stored spec has "" (not "deliberately copy"), and
 	// without a fallback that would stay empty forever.
-	spec.ToolsDeliveryMode = firstNonEmpty(req.ToolsDeliveryMode, spec.ToolsDeliveryMode, "copy")
-	if req.ToolboxEnabled != nil {
-		spec.ToolboxDisabled = !*req.ToolboxEnabled
-	}
 	// Every pod boots from the agent-runtime image -- including instances
 	// created before it existed, which pick it up on this re-render. The
 	// toolbox image is only needed while the toolbox is on (issue #102).
@@ -1577,36 +1587,6 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 		spec.LLMModels = req.LLMModels
 	}
 	applyUpdateHosts(&spec, req)
-	if req.CodeServerEnabled != nil {
-		spec.CodeServerEnabled = *req.CodeServerEnabled
-	}
-	if req.BrowserEnabled != nil {
-		spec.BrowserEnabled = *req.BrowserEnabled
-	}
-	if req.BrowserHeadlessEnabled != nil {
-		spec.BrowserHeadlessEnabled = *req.BrowserHeadlessEnabled
-	}
-	if req.OpencodeTerminalEnabled != nil {
-		spec.OpencodeTerminalEnabled = *req.OpencodeTerminalEnabled
-	}
-	if req.BuildkitEnabled != nil {
-		spec.BuildkitEnabled = *req.BuildkitEnabled
-	}
-	if req.RegistryEnabled != nil {
-		spec.RegistryEnabled = *req.RegistryEnabled
-	}
-	if req.K8sSandboxNamespace != "" && req.K8sSandboxNamespace != spec.sandboxNamespace() {
-		return nil, fmt.Errorf("k8sSandboxNamespace can't be chosen -- it's always %q for this instance; omit it", spec.sandboxNamespace())
-	}
-	// Only the intent: the controller creates or removes the sandbox
-	// once the spec is saved (issue #140), and nothing touches the cluster
-	// before validation has passed (issue #126).
-	if req.K8sSandboxEnabled != nil {
-		spec.K8sSandboxEnabled = *req.K8sSandboxEnabled
-	}
-	if req.K8sAwarenessEnabled != nil {
-		spec.K8sAwarenessEnabled = *req.K8sAwarenessEnabled
-	}
 	if err := p.applyUpdateDefaultHosts(ctx, existing, &spec); err != nil {
 		return nil, err
 	}
@@ -1683,6 +1663,14 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 			return nil, err
 		}
 		spec.DockerConfigCredentialIDs = resolved
+		if len(resolved) > 0 || spec.Capabilities["buildkit"] != nil {
+			if spec.Capabilities == nil {
+				spec.Capabilities = map[string]json.RawMessage{}
+			}
+			if err := setRegistryCredentialIDs(spec.Capabilities, resolved); err != nil {
+				return nil, err
+			}
+		}
 		if ids != nil {
 			spec.DockerConfigCredentialNames = make([]string, len(ids))
 			for i, id := range ids {
@@ -1820,7 +1808,7 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	if err := p.checkPersistentVolumeUpdate(ctx, *existing, req); err != nil {
 		return nil, err
 	}
-	pw := pendingPasswords{Server: req.ServerPassword, Browser: req.BrowserPassword}
+	pw := pendingPasswords{Server: req.ServerPassword}
 	if err := p.store.WritePendingCredentials(ctx, spec.ID, pw, cr); err != nil {
 		return nil, fmt.Errorf("saving passwords: %w", err)
 	}
@@ -2467,7 +2455,7 @@ func (p *Provisioner) ensureAgentHiveInstanceKey(ctx context.Context, spec Store
 // and capabilities, translates flat fields into the map, normalizes, and
 // validates.
 func (p *Provisioner) validateCreateCapabilities(ctx context.Context, req CreateRequest) error {
-	if req.Capabilities == nil && !HasFlatCapabilityFields(&req) {
+	if req.Capabilities == nil {
 		return nil
 	}
 	agentType, _ := resolveAgentType(req.AgentType)
@@ -2476,7 +2464,7 @@ func (p *Provisioner) validateCreateCapabilities(ctx context.Context, req Create
 		AgentType: agentType,
 		Mode:      mode,
 	}
-	toolboxDisabled := req.ToolboxEnabled != nil && !*req.ToolboxEnabled
+	toolboxDisabled := !capabilityMapEnables(req.Capabilities, "toolbox")
 	spec.ToolboxDisabled = toolboxDisabled
 	// Report conflicts and type errors here too, so the dialog's precheck
 	// (POST /api/instances/check) catches them before it closes.
@@ -2492,7 +2480,7 @@ func (p *Provisioner) validateCreateCapabilities(ctx context.Context, req Create
 // against the catalog. It merges the request over the existing spec and
 // validates the result.
 func (p *Provisioner) validateUpdateCapabilities(ctx context.Context, existing *StoredSpec, req UpdateRequest) error {
-	if req.Capabilities == nil && !HasFlatCapabilityFieldsUpdate(&req) {
+	if req.Capabilities == nil {
 		return nil
 	}
 	proposed := *existing

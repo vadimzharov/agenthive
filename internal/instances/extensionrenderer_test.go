@@ -177,9 +177,9 @@ func TestValidateCapabilitiesMapTypesWithExtension(t *testing.T) {
 	}
 }
 
-// TestTranslateCreateFlatK8SAwareness: creating with capabilities.k8s-awareness
-// or flat k8sAwarenessEnabled is accepted when the extension entry exists.
-func TestTranslateCreateFlatK8SAwareness(t *testing.T) {
+// TestTranslateCreateK8SAwareness: creating with capabilities.k8s-awareness
+// is accepted when the extension entry exists.
+func TestTranslateCreateK8SAwareness(t *testing.T) {
 	ctx := context.Background()
 	ns := "test"
 	cap := seededK8SAwarenessCR(t, ns, true)
@@ -199,15 +199,6 @@ func TestTranslateCreateFlatK8SAwareness(t *testing.T) {
 		t.Fatalf("create with capabilities.k8s-awareness: %v", err)
 	}
 
-	// Test with flat field.
-	req2 := CreateRequest{
-		K8sAwarenessEnabled: boolPtr(true),
-	}
-	spec2 := &StoredSpec{}
-	_, _, err = translateCreateFlatToCapabilities(&req2, spec2, entries)
-	if err != nil {
-		t.Fatalf("create with k8sAwarenessEnabled: %v", err)
-	}
 }
 
 // TestTranslateUpdateWithK8SAwareness: updating an agent whose stored map

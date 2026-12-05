@@ -75,19 +75,6 @@ func takeSurfacePasswords(capMap map[string]json.RawMessage) (map[string]map[str
 	return out, nil
 }
 
-// routeSurfacePassword moves a password taken from the map into the flat
-// write-only field, refusing a different value already set there.
-func routeSurfacePassword(flat *string, flatName, mapPath, fromMap string) error {
-	if fromMap == "" {
-		return nil
-	}
-	if *flat != "" && *flat != fromMap {
-		return &CapabilityConflictError{FlatField: flatName, MapPath: mapPath}
-	}
-	*flat = fromMap
-	return nil
-}
-
 // stripSurfacePasswords is the persistence guard: whatever path built the
 // map, no surface password is ever stored in spec.capabilities.
 func stripSurfacePasswords(capMap map[string]json.RawMessage) {

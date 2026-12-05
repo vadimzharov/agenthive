@@ -408,7 +408,9 @@ type StoredSpec struct {
 	// an existing instance (plain Secret references, not anything
 	// immutable).
 	DockerConfigCredentialNames []string `json:"dockerConfigCredentialNames,omitempty"`
-	DockerConfigCredentialIDs   []string `json:"-"`
+	// DockerConfigCredentialIDs is the handler-resolved internal bridge from
+	// dockerConfigCredentialNames to capabilities.buildkit.registryCredentialIds.
+	DockerConfigCredentialIDs []string `json:"-"`
 
 	// CustomSkills lists the names of custom skills attached to this instance.
 	// Unlike the capability booleans, this is a list of user-defined skill names
@@ -612,17 +614,6 @@ type CreateRequest struct {
 	ToolsImageRepository string `json:"toolsImageRepository"`
 	ToolsImageTag        string `json:"toolsImageTag"`
 
-	// ToolsDeliveryMode: empty defaults to "copy" (today's behavior). See
-	// StoredSpec.ToolsDeliveryMode's doc comment -- also settable on
-	// UpdateRequest below, unlike AgentType, since this doesn't touch
-	// anything immutable.
-	ToolsDeliveryMode string `json:"-"`
-
-	// ToolboxEnabled: nil defaults to true (the full toolbox, as before
-	// this field existed); false runs the agent in the minimal runtime
-	// image. See StoredSpec.ToolboxDisabled.
-	ToolboxEnabled *bool `json:"-"`
-
 	StorageConfigSize    string `json:"storageConfigSize"`
 	StorageDataSize      string `json:"storageDataSize"`
 	StorageWorkspaceSize string `json:"storageWorkspaceSize"`
@@ -664,49 +655,6 @@ type CreateRequest struct {
 	// configured the request is rejected with 400. An unknown value is 400.
 	// Listing a surface whose capability is disabled is silently ignored.
 	DefaultHosts []string `json:"defaultHosts,omitempty"`
-
-	// CodeServerEnabled: nil defaults to false (matching the chart's own
-	// codeServer.enabled default) -- it's an opt-in extra. A pointer here,
-	// unlike StoredSpec's plain bool, so an explicit `false` and an
-	// omitted field are distinguishable if that ever matters, even though
-	// today they behave the same.
-	CodeServerEnabled *bool   `json:"-"`
-	CodeServerHost    *string `json:"-"`
-
-	// BrowserEnabled: nil defaults to false -- an opt-in extra, same
-	// reasoning as CodeServerEnabled. Mutually exclusive with
-	// BrowserHeadlessEnabled.
-	BrowserEnabled *bool   `json:"-"`
-	BrowserHost    *string `json:"-"`
-
-	// BrowserHeadlessEnabled: nil defaults to false -- headless Chromium
-	// (CDP only, no noVNC). Mutually exclusive with BrowserEnabled.
-	BrowserHeadlessEnabled *bool `json:"-"`
-
-	// OpencodeTerminalEnabled: nil defaults to false -- an opt-in extra,
-	// same reasoning as CodeServerEnabled. Rejected (not just ignored) if
-	// AgentType resolves to AgentClaude -- see StoredSpec's doc comment.
-	OpencodeTerminalEnabled *bool   `json:"-"`
-	OpencodeTerminalHost    *string `json:"-"`
-
-	// BuildkitEnabled: nil defaults to false -- an opt-in extra, same
-	// reasoning as CodeServerEnabled.
-	BuildkitEnabled *bool `json:"-"`
-
-	// RegistryEnabled: nil defaults to false -- same reasoning as
-	// BuildkitEnabled.
-	RegistryEnabled *bool `json:"-"`
-
-	// K8sSandboxEnabled: nil means not enabled. The sandbox namespace is
-	// always derived (hive-<id>-sandbox) -- see StoredSpec.
-	// K8sSandboxNamespace. A non-empty K8sSandboxNamespace in the request
-	// is rejected rather than silently ignored, so an old client finds out.
-	K8sSandboxEnabled   *bool  `json:"-"`
-	K8sSandboxNamespace string `json:"-"`
-
-	// K8sAwarenessEnabled: nil defaults to false -- same reasoning as
-	// BuildkitEnabled. See StoredSpec.K8sAwarenessEnabled's doc comment.
-	K8sAwarenessEnabled *bool `json:"-"`
 
 	// RepoURL optionally git-clones a repo into `workspace` at creation
 	// time, via a Helm pre-install hook Job -- see
@@ -767,16 +715,6 @@ type CreateRequest struct {
 	// meant to be reused across several.
 	ServerPassword string `json:"serverPassword,omitempty"`
 
-	// CodeServerPassword is code-server's own login password (same thin-
-	// guard caveat as ServerPassword). Left empty, the provisioner
-	// generates a random one.
-	CodeServerPassword string `json:"-"`
-
-	// BrowserPassword is the browser sidecar's web-UI login password
-	// (username "admin"; same thin-guard caveat as ServerPassword). Left
-	// empty, the provisioner generates a random one.
-	BrowserPassword string `json:"-"`
-
 	// SSHCredentialName optionally names a saved SSH credential (see
 	// internal/credentials) to attach -- its current value is copied into
 	// this instance's own ssh Secret at create time. Leave empty to skip
@@ -799,7 +737,9 @@ type CreateRequest struct {
 	// (buildctl pushes only work against an unauthenticated registry,
 	// e.g. this instance's own RegistryEnabled one, until this is set).
 	DockerConfigCredentialNames []string `json:"dockerConfigCredentialNames,omitempty"`
-	DockerConfigCredentialIDs   []string `json:"-"`
+	// DockerConfigCredentialIDs is the handler-resolved internal bridge from
+	// dockerConfigCredentialNames to capabilities.buildkit.registryCredentialIds.
+	DockerConfigCredentialIDs []string `json:"-"`
 
 	// CustomSkills lists the names of custom skills to attach.
 	// These must exist in the custom skill library (400 if any name doesn't exist).
@@ -808,8 +748,7 @@ type CreateRequest struct {
 	// Capabilities is the per-capability settings map keyed by capability
 	// id (e.g. "browser", "toolbox", "buildkit"). Each value is a JSON object
 	// with capability-specific settings. Presence = enabled, {} = defaults,
-	// absent = off. When set, flat capability fields become deprecated
-	// aliases (#324).
+	// absent = off.
 	Capabilities map[string]json.RawMessage `json:"capabilities,omitempty"`
 
 	// Mode: empty/"persistent" (the default) is today's always-on
@@ -854,15 +793,6 @@ type UpdateRequest struct {
 	ToolsImageRepository string `json:"toolsImageRepository"`
 	ToolsImageTag        string `json:"toolsImageTag"`
 
-	// ToolsDeliveryMode: empty means "leave as-is" (same firstNonEmpty
-	// convention as RuntimeClassName/IngressHost). See
-	// StoredSpec.ToolsDeliveryMode's doc comment.
-	ToolsDeliveryMode string `json:"-"`
-
-	// ToolboxEnabled: nil means "leave as-is"; a non-nil pointer turns the
-	// full toolbox on or off. See StoredSpec.ToolboxDisabled.
-	ToolboxEnabled *bool `json:"-"`
-
 	StorageConfigSize    string `json:"storageConfigSize"`
 	StorageDataSize      string `json:"storageDataSize"`
 	StorageWorkspaceSize string `json:"storageWorkspaceSize"`
@@ -895,68 +825,11 @@ type UpdateRequest struct {
 	// with the previous plain string (where "" meant "keep current").
 	IngressHost *string `json:"ingressHost,omitempty"`
 
-	// CodeServerEnabled: nil means "leave as-is"; a non-nil pointer sets it
-	// (true/false). NOTE: flipping this for an existing instance can fail
-	// the Helm upgrade -- see the comment on charts/agenthive-instance/
-	// values.yaml's codeServer.enabled about volumeClaimTemplates being
-	// immutable on an existing StatefulSet.
-	CodeServerEnabled *bool `json:"-"`
-	// CodeServerHost: nil means "leave as-is"; non-nil sets it ("" removes).
-	CodeServerHost *string `json:"-"`
-
-	// BrowserEnabled: nil means "leave as-is"; a non-nil pointer sets it.
-	// Safe to flip either direction on an existing instance -- see the
-	// comment on StoredSpec.BrowserEnabled. Mutually exclusive with
-	// BrowserHeadlessEnabled.
-	BrowserEnabled *bool `json:"-"`
-	// BrowserHost: nil means "leave as-is"; non-nil sets it ("" removes).
-	BrowserHost *string `json:"-"`
-
-	// BrowserHeadlessEnabled: nil means "leave as-is". Mutually exclusive
-	// with BrowserEnabled.
-	BrowserHeadlessEnabled *bool `json:"-"`
-
-	// OpencodeTerminalEnabled: nil means "leave as-is"; a non-nil pointer
-	// sets it. Safe to flip either direction on an existing instance --
-	// unlike CodeServerEnabled, this doesn't touch volumeClaimTemplates,
-	// just a container port/process. Rejected if the instance's
-	// AgentType is AgentClaude.
-	OpencodeTerminalEnabled *bool `json:"-"`
-	// OpencodeTerminalHost: nil means "leave as-is"; non-nil sets it ("" removes).
-	OpencodeTerminalHost *string `json:"-"`
-
-	// BuildkitEnabled: nil means "leave as-is"; a non-nil pointer sets it.
-	// Safe to flip either direction on an existing instance -- see the
-	// comment on StoredSpec.BuildkitEnabled.
-	BuildkitEnabled *bool `json:"-"`
-
-	// RegistryEnabled: nil means "leave as-is". Safe to flip either
-	// direction on an existing instance -- see the comment on
-	// StoredSpec.RegistryEnabled.
-	RegistryEnabled *bool `json:"-"`
-
-	// K8sSandboxEnabled: nil means "leave as-is"; true enables (creating
-	// the derived sandbox namespace if not already enabled) and false
-	// disables (tearing down the RoleBinding, and the namespace itself if
-	// the fleet-wide auto-delete setting says to -- see
-	// AgentSettingsStore.GetK8sSandboxSettings). K8sSandboxNamespace is
-	// accepted only if empty or equal to the derived name, so a client
-	// echoing back the spec it read keeps working.
-	K8sSandboxEnabled   *bool  `json:"-"`
-	K8sSandboxNamespace string `json:"-"`
-
-	// K8sAwarenessEnabled: nil means "leave as-is". Safe to flip either
-	// direction on an existing instance -- see the comment on
-	// StoredSpec.K8sAwarenessEnabled.
-	K8sAwarenessEnabled *bool `json:"-"`
-
 	ResourceRequestsCPU    string `json:"resourceRequestsCpu"`
 	ResourceRequestsMemory string `json:"resourceRequestsMemory"`
 	ResourceLimitsMemory   string `json:"resourceLimitsMemory"`
 
-	ServerPassword     string `json:"serverPassword,omitempty"`
-	CodeServerPassword string `json:"-"`
-	BrowserPassword    string `json:"-"`
+	ServerPassword string `json:"serverPassword,omitempty"`
 
 	// SSHCredentialName: nil (key omitted from the JSON body) means "leave
 	// whatever's currently attached alone"; a non-nil pointer -- including
@@ -992,8 +865,7 @@ type UpdateRequest struct {
 
 	// Capabilities is the per-capability settings map keyed by capability
 	// id. On update, a key with an object merges that capability's settings;
-	// a key with `null` removes the capability entirely. When set, flat
-	// capability fields become deprecated aliases (#324).
+	// a key with `null` removes the capability entirely.
 	Capabilities map[string]json.RawMessage `json:"capabilities,omitempty"`
 }
 

@@ -692,11 +692,11 @@ run_capability_row() {
     local payload instance id
     local capability
     case "$field" in
-        buildkitEnabled) capability=buildkit ;;
-        k8sSandboxEnabled) capability=k8s-sandbox ;;
-        codeServerEnabled) capability=code-server ;;
-        registryEnabled) capability=registry ;;
-        opencodeTerminalEnabled) capability=terminal ;;
+        buildkit) capability=buildkit ;;
+        k8s-sandbox) capability=k8s-sandbox ;;
+        code-server) capability=code-server ;;
+        registry) capability=registry ;;
+        terminal) capability=terminal ;;
         *) fail_row "$row" "$((SECONDS-start))s" "unknown capability selector $field"; return 0 ;;
     esac
     payload=$(jq -n --arg name "$PREFIX-$row" --arg agent "$agent" --arg capability "$capability" \
@@ -708,7 +708,7 @@ run_capability_row() {
     fi
     id=$(jq -r '.spec.id' <<<"$instance")
     case "$field" in
-        buildkitEnabled)
+        buildkit)
             if ! kubectl get namespace "hive-$id-build" >/dev/null 2>&1; then
                 fail_row "$row" "$((SECONDS-start))s" 'build namespace missing'
                 cleanup_row_ids "$row"
@@ -722,7 +722,7 @@ run_capability_row() {
                 return 0
             fi
             ;;
-        k8sSandboxEnabled)
+        k8s-sandbox)
             if ! kubectl get namespace "hive-$id-sandbox" >/dev/null 2>&1; then
                 fail_row "$row" "$((SECONDS-start))s" 'sandbox namespace missing'
                 cleanup_row_ids "$row"
@@ -748,7 +748,7 @@ run_capability_row() {
                 fi
             fi
             ;;
-        codeServerEnabled)
+        code-server)
             # Check code-server pod exists. kubectl succeeds for an empty list.
             if ! kubectl get pods -n "hive-$id" -l 'app.kubernetes.io/component=code-server' -o name 2>/dev/null | grep -q .; then
                 fail_row "$row" "$((SECONDS-start))s" 'code-server pod not found'
@@ -756,14 +756,14 @@ run_capability_row() {
                 return 0
             fi
             ;;
-        opencodeTerminalEnabled)
+        terminal)
             if ! jq -e '.spec.capabilities.terminal != null' <<<"$instance" >/dev/null 2>&1; then
                 fail_row "$row" "$((SECONDS-start))s" 'terminal capability is absent'
                 cleanup_row_ids "$row"
                 return 0
             fi
             ;;
-        registryEnabled)
+        registry)
             # Check registry namespace exists.
             if ! kubectl get namespace "hive-$id-registry" >/dev/null 2>&1; then
                 fail_row "$row" "$((SECONDS-start))s" 'registry namespace missing'
@@ -1849,11 +1849,11 @@ run_row() {
         create-opencode-headless-on) create_headless_row "$row_name" opencode ;;
         create-claude-headless-on) create_headless_row "$row_name" claude ;;
         create-codex-headless-on) create_headless_row "$row_name" codex ;;
-        create-buildkit) run_capability_row "$row_name" buildkitEnabled ;;
-        create-sandbox) run_capability_row "$row_name" k8sSandboxEnabled ;;
+        create-buildkit) run_capability_row "$row_name" buildkit ;;
+        create-sandbox) run_capability_row "$row_name" k8s-sandbox ;;
         create-codeserver) run_codeserver_row "$row_name" ;;
-         create-terminal) run_capability_row "$row_name" opencodeTerminalEnabled ;;
-         create-registry) run_capability_row "$row_name" registryEnabled ;;
+         create-terminal) run_capability_row "$row_name" terminal ;;
+         create-registry) run_capability_row "$row_name" registry ;;
         create-task) run_task_row ;;
         edit-restart) run_edit_restart ;;
         stop-start) run_stop_start ;;
@@ -2428,7 +2428,7 @@ main() {
         for agent in opencode claude codex; do
             create_repo_row "create-$agent-browser-off" "$agent" false || true
         done
-        run_capability_row create-buildkit buildkitEnabled opencode || true
+        run_capability_row create-buildkit buildkit opencode || true
 
         # Save helm manifests and classify IDs into ids (has release) / recoverIds (no release).
         local id manifest_dir
