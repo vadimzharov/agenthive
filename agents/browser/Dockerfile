@@ -2,7 +2,6 @@ FROM debian:trixie-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     chromium \
-    autocutsel \
     fonts-liberation \
     fonts-noto-cjk \
     fonts-noto-color-emoji \
