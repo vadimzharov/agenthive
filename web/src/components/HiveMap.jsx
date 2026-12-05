@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { TagChips } from "./TagChips";
 import { Bot, ListChecks, Maximize2, Power, ZoomIn, ZoomOut } from "lucide-react";
 import { cn } from "../lib/utils";
 import { api } from "../lib/api";
 import { RestartBadge } from "./RestartDialog";
 import { HiveTaskChip } from "./HiveTaskChip";
+import { hubTagsLine } from "./hiveTags.js";
 import { UpdateBadge } from "./InstanceTable";
 import { stepProgress, statusReason } from "./InstanceStatus";
 import { taskCompactLine } from "../lib/taskTimes";
@@ -407,7 +407,7 @@ function CapabilityHex({ cap, abbr, pos, w, h, instance }) {
 // The hub's tooltip: name, agent and phase, then (issue #42) the step in
 // progress or why it's Degraded/Failed, on a second line.
 // For tasks, includes timing info.
-function hubTip(instance, agentLabel, tipMode) {
+export function hubTip(instance, agentLabel, tipMode) {
   const modeLabel = instance.spec.mode === "task" ? "One-shot task" : "Persistent agent";
   const head = `${instance.spec.name} — ${agentLabel} · ${modeLabel} · ${instance.phase}`;
   const progress = stepProgress(instance);
@@ -423,10 +423,11 @@ function hubTip(instance, agentLabel, tipMode) {
     if (compact) detail = detail ? `${detail}; ${compact}` : compact;
   }
   if (detail.length > 90) detail = detail.slice(0, 89) + "…";
-  return detail ? `${head}\n${detail}` : head;
+  const tags = hubTagsLine(instance.spec.tags);
+  return [head, tags, detail].filter(Boolean).join("\n");
 }
 
-function HubHex({ instance, pos, w, h, onRestart, onUpdate, onOpenAgentTab, onTagClick, parentName }) {
+function HubHex({ instance, pos, w, h, onRestart, onUpdate, onOpenAgentTab, parentName }) {
   const phase = instance.phase;
   const agentLabel = AGENT_TYPE_LABEL[instance.spec.agentType] || instance.spec.agentType;
   const isTask = instance.spec.mode === "task";
@@ -449,11 +450,6 @@ function HubHex({ instance, pos, w, h, onRestart, onUpdate, onOpenAgentTab, onTa
       <span className="rounded border border-border px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">
         {agentLabel}
       </span>
-      {instance.spec.tags?.length > 0 && (
-        <div className="max-w-[104px] justify-center">
-          <TagChips instance={instance} onTagClick={onTagClick} max={3} />
-        </div>
-      )}
       {parentName && <span className="max-w-[92px] truncate text-[9px] text-muted-foreground">child of {parentName}</span>}
       {isTask && (
         <span className="flex items-center gap-1 rounded border border-border px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">
@@ -526,7 +522,7 @@ function AgentCluster({ instance, index, pos, scale, onSelect, onOpenAgentTab, o
             instance={instance}
           />
         ))}
-        <HubHex instance={instance} pos={layout.hubPos} w={layout.w} h={layout.h} onRestart={onRestart} onUpdate={onUpdate} onOpenAgentTab={onOpenAgentTab} onTagClick={onTagClick} parentName={parentName} />
+        <HubHex instance={instance} pos={layout.hubPos} w={layout.w} h={layout.h} onRestart={onRestart} onUpdate={onUpdate} onOpenAgentTab={onOpenAgentTab} parentName={parentName} />
       </div>
     </div>
   );
