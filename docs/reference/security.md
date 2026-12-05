@@ -618,6 +618,7 @@ summarizes the security posture of each container.
 | clone (Kubernetes Job) | UID 1000, non-root | drop ALL | RuntimeDefault | `hive-<id>` (restricted/baseline) | off | no dedicated NP |
 | browser (sidecar, full or headless) | UID/GID 1000, non-root, readOnlyRootFS | drop ALL | RuntimeDefault | `hive-<id>` (**restricted**) | no token | port 5800 via `allow-exposed-ports` (full only); `:9222` (CDP) localhost-only |
 | code-server (sidecar) | non-root | drop ALL | RuntimeDefault | `hive-<id>` (restricted/baseline) | no token | port 8080 via `allow-exposed-ports` |
+| web-share (sidecar + init) | UID/GID 1000, non-root, readOnlyRootFS | drop ALL | RuntimeDefault | `hive-<id>` (**restricted**) | no token | port 8080 via `allow-exposed-ports` |
 | registry | UID/GID 1000, non-root, readOnlyRootFS | drop ALL | RuntimeDefault | `hive-<id>-registry` (**restricted**) | off | `allow-registry-from-agent` and `allow-registry-from-buildkit` on TCP 5000 (this agent and its buildkitd only) |
 | buildkitd (rootless, default) | UID/GID 1000 | drop ALL + SETUID, SETGID | **Unconfined** (both) | `hive-<id>-build` (**privileged**) | off | ingress `:1234` from agent ns with `agenthive.io/buildkit-client: "true"` |
 | buildkitd (rootless, no userNS) | UID/GID 1000 | drop ALL + SETUID, SETGID | **Unconfined** (both) | `hive-<id>-build` (**privileged**) | off | same NP |
@@ -672,6 +673,13 @@ BuildKit are not changed by the option. The setting is off by default; see
   namespace down from `restricted` to `baseline`.
 - **code-server** runs non-root with all capabilities dropped. It only
   serves the VS Code web UI.
+- **Web share** runs rclone's static file server as UID 1000 with a
+  read-only root filesystem and all capabilities dropped. It mounts the
+  workspace **read-only** and serves only `/workspace/public` (created by
+  its init container), behind HTTP Basic auth with the surface password.
+  The content is agent-written and may include HTML and JavaScript, so it
+  is served from the share's own host, never from AgentHive's origin: a
+  page there can't call the AgentHive API with the viewer's session.
 - **Registry** runs non-root with a read-only root filesystem. It lives
   in a dedicated namespace `hive-<id>-registry` (PSA `restricted`) with
   its own NetworkPolicies: `allow-registry-from-agent` and

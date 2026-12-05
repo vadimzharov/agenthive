@@ -1033,6 +1033,9 @@ type Instance struct {
 	CodeServerURL       string                    `json:"codeServerUrl,omitempty"`
 	BrowserURL          string                    `json:"browserUrl,omitempty"`
 	OpencodeTerminalURL string                    `json:"opencodeTerminalUrl,omitempty"`
+	// SurfaceURLs lists the exposed surfaces of extension capabilities
+	// (code-server, web-share, ...), generically; see SurfaceURL.
+	SurfaceURLs []SurfaceURL `json:"surfaceUrls,omitempty"`
 
 	// TerminalEnabled says whether this instance has a ttyd+tmux
 	// terminal at all: always for agent types whose profile sets

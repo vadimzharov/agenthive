@@ -155,7 +155,7 @@ With `auth.mode=local`, sign in as the initial admin; see
    what to set up before it.
 
 AgentHive seeds its built-in capability definitions (Kubernetes awareness,
-code-server, the Kubernetes sandbox, the registry) at startup. If one is
+code-server, the Kubernetes sandbox, the registry, the web share) at startup. If one is
 deleted, it's re-created on the next restart. To stop offering a built-in
 capability, use [field gating](users-and-access.md#field-gating-for-non-admin-users)
 rather than deleting it.

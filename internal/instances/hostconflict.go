@@ -352,9 +352,9 @@ func extractSurfaceHostsFromSettings(capID string, settings map[string]interface
 		if host == "" {
 			continue
 		}
-		// Only add if the surface is enabled (has a host or external flag).
-		external, _ := sm["external"].(bool)
-		if host == "" && !external {
+		// An explicit external:false means no route, even with a
+		// leftover host (same rule as getSurfaceHost).
+		if external, ok := sm["external"].(bool); ok && !external {
 			continue
 		}
 		*hosts = append(*hosts, exposedHostEntry{

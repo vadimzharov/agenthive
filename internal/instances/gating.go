@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"sort"
 	"strings"
 
 	"github.com/vadimzharov/agenthive/internal/role"
@@ -54,6 +55,7 @@ func (p *Provisioner) validateCreateGating(ctx context.Context, req CreateReques
 				fields = append(fields, surface.field)
 			}
 		}
+		fields = append(fields, extensionSurfaceHostFields(req.Capabilities, nil)...)
 	}
 
 	// Buildkit
@@ -173,6 +175,7 @@ func (p *Provisioner) validateUpdateGating(ctx context.Context, req UpdateReques
 				fields = append(fields, surface.field)
 			}
 		}
+		fields = append(fields, extensionSurfaceHostFields(req.Capabilities, existing.Capabilities)...)
 	}
 
 	// Buildkit: only gate escalation (false → true). De-escalation is allowed.
@@ -306,4 +309,40 @@ func capabilitySurfaceHost(capabilities map[string]json.RawMessage, id, surface 
 	var host string
 	_ = json.Unmarshal(settings["host"], &host)
 	return host
+}
+
+// extensionSurfaceHostFields lists capabilities.<id>.<key>.host for every
+// surface of an extension capability (other than code-server, which the
+// explicit lists above already cover) whose request sets a host that
+// differs from the stored one. A surface left without a host still gets
+// its generated default, which isn't an override.
+func extensionSurfaceHostFields(requested, stored map[string]json.RawMessage) []string {
+	ids := make([]string, 0, len(requested))
+	for id := range requested {
+		if id == "code-server" || isHardcodedCatalogID(id) {
+			continue
+		}
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	var fields []string
+	for _, id := range ids {
+		var capability map[string]json.RawMessage
+		if json.Unmarshal(requested[id], &capability) != nil {
+			continue
+		}
+		keys := make([]string, 0, len(capability))
+		for key := range capability {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+		for _, key := range keys {
+			host := capabilitySurfaceHost(requested, id, key)
+			if host == "" || host == capabilitySurfaceHost(stored, id, key) {
+				continue
+			}
+			fields = append(fields, fmt.Sprintf("capabilities.%s.%s.host", id, key))
+		}
+	}
+	return fields
 }

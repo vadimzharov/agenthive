@@ -2,8 +2,29 @@ export const SURFACE_AUTH = {
   tty: { username: "admin", passwordKey: "serverPassword" },
   ui: { username: "opencode", passwordKey: "serverPassword" },
   browser: { username: "admin", passwordKey: "browserPassword" },
-  ide: { username: null, passwordKey: "codeServerPassword" },
 };
+
+// extensionSurfaces lists the agent's exposed extension surfaces
+// (code-server's IDE, the web share, ...) as the server reports them in
+// instance.surfaceUrls: { capability, key, label, url, username, password }.
+export function extensionSurfaces(instance) {
+  return Array.isArray(instance.surfaceUrls) ? instance.surfaceUrls : [];
+}
+
+// surfacePasswordKey is the passwordKey of an extension surface: a path
+// into GET /api/instances/{id}/password's response (surfaces.<cap>.<key>).
+export function surfacePasswordKey(surface) {
+  return `surfaces.${surface.capability}.${surface.key}`;
+}
+
+// passwordFor reads one passwordKey out of the password response: a
+// top-level field (serverPassword, browserPassword) or a surfaces path.
+export function passwordFor(passwords, passwordKey) {
+  if (!passwords) return "";
+  if (!passwordKey.startsWith("surfaces.")) return passwords[passwordKey] || "";
+  const [, capability, ...rest] = passwordKey.split(".");
+  return passwords.surfaces?.[capability]?.[rest.join(".")] || "";
+}
 
 export function surfaceUrls(instance) {
   const mainIsTTY = ["claude", "codex"].includes(instance.spec.agentType) || instance.spec.capabilities?.terminal != null;
@@ -11,7 +32,6 @@ export function surfaceUrls(instance) {
     terminal: { href: mainIsTTY ? instance.url : instance.opencodeTerminalUrl, surface: "tty" },
     webUi: { href: mainIsTTY ? "" : instance.url, surface: "ui" },
     browser: { href: instance.browserUrl, surface: "browser" },
-    ide: { href: instance.codeServerUrl, surface: "ide" },
   };
 }
 
@@ -23,7 +43,6 @@ export function passwordButtons(instance) {
   if (urls.terminal.href) surfaces.push("tty");
   if (urls.webUi.href) surfaces.push("ui");
   if (urls.browser.href) surfaces.push("browser");
-  if (urls.ide.href) surfaces.push("ide");
 
   const grouped = new Map();
   for (const surface of surfaces) {
@@ -43,11 +62,13 @@ export function passwordButtons(instance) {
         : groupSurfaces.includes("ui")
           ? "Copy UI password"
           : "Copy TTY password";
-    } else if (passwordKey === "browserPassword") {
-      label = "Copy browser password";
     } else {
-      label = "Copy IDE password";
+      label = "Copy browser password";
     }
     return { label, passwordKey, usernames };
-  });
+  }).concat(extensionSurfaces(instance).filter((surface) => surface.password).map((surface) => ({
+    label: `Copy ${surface.label} password`,
+    passwordKey: surfacePasswordKey(surface),
+    usernames: [surface.username || null],
+  })));
 }

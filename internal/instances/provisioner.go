@@ -504,6 +504,9 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	if req.IngressHost != nil {
 		spec.IngressHost = *req.IngressHost
 	}
+	if err := fillExtensionSurfaceDefaultHosts(&spec, nil, extensions, domain); err != nil {
+		return nil, err
+	}
 	normalizeCapabilities(&spec)
 	if err := p.validateAgentEnvNames(ctx, spec); err != nil {
 		return nil, err
@@ -1462,6 +1465,9 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	}
 
 	spec := *existing
+	// spec shares existing's Capabilities map, which the flat->map
+	// translation below edits in place; keep the stored map to compare.
+	storedCapabilities := maps.Clone(existing.Capabilities)
 	if req.DeletionProtection != nil {
 		spec.DeletionProtection = *req.DeletionProtection
 	}
@@ -1688,6 +1694,9 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 				spec.Capabilities["terminal"] = req.Capabilities["terminal"]
 			}
 		}
+	}
+	if err := p.fillSurfaceDefaultHosts(ctx, &spec, storedCapabilities, extensions); err != nil {
+		return nil, err
 	}
 	normalizeCapabilities(&spec)
 	if err := p.validateAgentEnvNames(ctx, spec); err != nil {
@@ -2416,6 +2425,9 @@ func (p *Provisioner) validateCreateCapabilities(ctx context.Context, req Create
 	if _, _, err := translateCreateFlatToCapabilities(&req, &spec, extensions); err != nil {
 		return err
 	}
+	if err := p.fillSurfaceDefaultHosts(ctx, &spec, nil, extensions); err != nil {
+		return err
+	}
 	normalizeCapabilities(&spec)
 	return validateCapabilitiesMap(&spec, agentType, mode, extensions)
 }
@@ -2432,6 +2444,9 @@ func (p *Provisioner) validateUpdateCapabilities(ctx context.Context, existing *
 	req.Capabilities = maps.Clone(req.Capabilities)
 	extensions := p.loadExtensionEntries(ctx)
 	if _, _, _, err := translateUpdateFlatToCapabilities(&req, &proposed, extensions); err != nil {
+		return err
+	}
+	if err := p.fillSurfaceDefaultHosts(ctx, &proposed, existing.Capabilities, extensions); err != nil {
 		return err
 	}
 	normalizeCapabilities(&proposed)
@@ -2547,6 +2562,7 @@ func (p *Provisioner) toInstanceWithLibraryAndFingerprint(ctx context.Context, s
 	if spec.OpencodeTerminalHost != "" {
 		inst.OpencodeTerminalURL = "https://" + spec.OpencodeTerminalHost
 	}
+	inst.SurfaceURLs = p.extensionSurfaceURLs(ctx, spec)
 	inst.TerminalEnabled = agentProfiles[spec.AgentType].TerminalAlwaysOn || spec.OpencodeTerminalEnabled
 	inst.ToolboxEnabled = !spec.ToolboxDisabled
 	inst.CloneTargets = planClone(spec.cloneRepos(), spec.CloneIntoSubdir)

@@ -19,9 +19,10 @@ Each part of an agent that has a web interface can get its own address:
 | The terminal (Claude Code's and Codex's main UI, opencode's extra terminal) | `hive-<id>-tty.<domain>` | Claude Code and Codex: persistent agents; opencode: with the Terminal capability |
 | The browser's desktop | `hive-<id>-browser.<domain>` | Browser capability |
 | The code-server IDE | `hive-<id>-code.<domain>` | code-server capability |
+| The web share: pages and files the agent shares | `hive-<id>-share.<domain>` | Web share capability |
 
-A few things only work through an external URL: opencode's web UI and the
-code-server IDE have no tab inside AgentHive. The terminal and the browser
+A few things only work through an external URL: opencode's web UI, the
+code-server IDE and the web share have no tab inside AgentHive. The terminal and the browser
 work both ways.
 
 Task agents never get external URLs.
@@ -44,6 +45,11 @@ Then choose one of:
    one, this option isn't there. The `<id>` is assigned when the agent is
    created.
 3. **Leave it empty** for no address.
+
+For code-server and the web share, the option is a checkbox with a **Host**
+field: tick it and leave **Host** empty to get the default address
+`hive-<id>-<suffix>.<domain>`, or type your own. Without a domain in
+**Settings → Domain**, you have to type one.
 
 To change an address later, **Edit** the agent and type a new one; to
 remove it, clear the field and save. (The Generate checkbox only appears
@@ -81,6 +87,32 @@ address.
 
 Whether addresses use Ingress or Gateway API HTTPRoutes is set in
 **Settings → Routing**.
+
+## Share pages and files {#share-pages-and-files}
+
+With the **Web share** capability, the agent gets a small web server that
+serves one folder, `/workspace/public`, read-only. The agent is told to put
+what it wants to show you there, such as an HTML report, a built site, a
+chart or a zip file, and to reply with its link, for example
+`https://hive-k7x2m9pq4rtz-share.example.com/report.html`.
+
+- A page opens in the browser. A folder's address shows a list of its
+  files to download, even when the folder has an `index.html`, so open a
+  site through its page's own link.
+- The address asks for a username, `share`, and a password: the Agents
+  table's **Copy Web share password** button.
+- Only `/workspace/public` is served. The rest of the workspace, the
+  agent's config and its credentials are not reachable through it.
+- The server only hands out files; it doesn't run anything the agent puts
+  there.
+- Anyone with the address and the password can read the whole folder. Ask
+  the agent not to put secrets there.
+
+Add the capability on the Capabilities step, open its **Configure** and
+tick **Share web server** for the external URL. It's for persistent agents
+only. If the agent gets the URL after it has started, restart it so it
+learns the address. Until the URL is on, the agent tells you where it saved
+the file.
 
 ## When two agents want the same address
 

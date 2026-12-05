@@ -17,7 +17,7 @@ live [phase](#phase-badge), the public URLs and actions.
 
 ### URL columns
 
-The URL columns are **Terminal**, **WEB UI** and **IDE**. Each cell has two
+The URL columns are **Terminal**, **WEB UI** and **Other URLs**. Each cell has two
 icon buttons instead of the printed URL: **Copy** copies the URL (the icon
 turns into a check for a moment) and **Open** opens it in a new tab. Hover
 either one to see the full URL. A cell shows `—` when the agent has no
@@ -27,7 +27,8 @@ such URL.
   **Terminal**, and **WEB UI** is `—`.
 - **opencode**: **WEB UI** is opencode's web UI. **Terminal** is the
   optional extra terminal, `—` when it's off.
-- **IDE** is code-server, when enabled.
+- **Other URLs** lists the external URLs of the agent's other capabilities,
+  each under its name: **code-server IDE**, **Web share**.
 
 The image isn't in the table; see it in the edit dialog. The browser URL is
 on the agent page's **Browser** tab. [External URLs](external-urls.md)
@@ -39,8 +40,9 @@ explains where these URLs come from.
   clicked: **Copy TTY password** (username `admin`), **Copy UI password**
   (username `opencode`), or **Copy UI/TTY password** when opencode's web UI
   and terminal share the same password; **Copy browser password** (username
-  `admin`) and **Copy IDE password** are separate. The IDE is password-only
-  and has no username. The URL columns show the matching username beside
+  `admin`) is separate, and so is each capability under **Other URLs**:
+  **Copy code-server IDE password** (password only, no username) and
+  **Copy Web share password** (username `share`). The URL columns show the matching username beside
   each link. Task rows have no password buttons, and embedded tabs in the
   dashboard need no password. These passwords are not the values of your
   [credentials](credentials.md), which are never shown.

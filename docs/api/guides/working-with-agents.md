@@ -231,6 +231,32 @@ the agent. Use the returned content to show or inspect a diff, then call
 `POST /api/instances/{id}/update` to apply the current custom skills. Add
 `?restart=true` only when the update should also restart the agent.
 
+### External URLs of extension capabilities
+
+Extension capabilities with a web interface, such as `code-server` and
+`web-share`, are configured through their surface setting in the
+capabilities map. `{"external": true}` with no `host` gets the default
+`hive-<id>-<hostSuffix>.<domain>` (the suffix comes from the capability
+definition); without a configured domain the request returns `400`. A
+`host` you supply is used as-is. This example turns on the web share's
+external URL:
+
+```sh
+curl -sS -X PUT "$AH/api/instances/$INSTANCE_ID" \
+  -H "Authorization: Bearer $AH_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"capabilities":{"web-share":{"share":{"external":true}}}}'
+```
+
+The instance then lists each exposed surface in `surfaceUrls`
+(`capability`, `key`, `label`, `url`, optional `username`, `password`).
+For entries with `"password": true`, `GET /api/instances/{id}/password`
+returns the value under `surfaces.<capability>.<key>`, for example
+`surfaces["web-share"]["share"]`. Like the other passwords there, it's
+fetched only on request and only for surfaces that have an external URL.
+The agent sees the URL as `AGENTHIVE_SHARE_URL` after its next restart
+(`restartPending` is set).
+
 ## Stop and start a persistent agent
 
 Stop and start requests have no body. They return `202 Accepted`; poll the

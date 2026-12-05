@@ -5617,6 +5617,9 @@ components:
       properties:
         name: {type: string}
         mountPath: {type: string}
+        readOnly:
+          type: boolean
+          description: Mounts the volume read-only.
       required: [name, mountPath]
 
     VolumeSpec:
@@ -5645,6 +5648,11 @@ components:
         key: {type: string}
         port: {type: integer}
         portName: {type: string}
+        username:
+          type: string
+          description: >
+            The HTTP Basic username the surface's own login asks for.
+            Empty when it only asks for a password.
       required: [key, port]
 
     SkillSpec:
@@ -6676,6 +6684,14 @@ components:
         opencodeTerminalUrl:
           type: string
           description: Public URL for the opencode terminal.
+        surfaceUrls:
+          type: array
+          items:
+            $ref: "#/components/schemas/SurfaceURL"
+          description: >
+            The external URLs of the agent's extension capabilities
+            (for example code-server's IDE and the web share), one entry
+            per surface that has a host. Omitted when there are none.
         cloneTargets:
           type: array
           items:
@@ -7391,6 +7407,48 @@ components:
           description: >
             Only present when the browser sidecar is enabled and has a
             public host; omitted otherwise.
+        surfaces:
+          type: object
+          additionalProperties:
+            type: object
+            additionalProperties:
+              type: string
+          description: >
+            Passwords of the extension surfaces listed in the instance's
+            `surfaceUrls` that ask for one, keyed by capability ID and
+            then surface key, e.g. `{"web-share": {"share": "..."}}`.
+            Omitted when there are none.
+          example:
+            web-share:
+              share: "<password>"
+
+    SurfaceURL:
+      type: object
+      description: One exposed surface of an extension capability.
+      properties:
+        capability:
+          type: string
+          description: Capability ID, e.g. `web-share`.
+        key:
+          type: string
+          description: The surface's settings key, e.g. `share`.
+        label:
+          type: string
+          description: The capability's display name.
+        url:
+          type: string
+          description: The surface's external URL (`https://<host>`).
+        username:
+          type: string
+          description: >
+            The username the URL's login asks for. Omitted when it asks
+            only for a password.
+        password:
+          type: boolean
+          description: >
+            True when `GET /api/instances/{id}/password` returns this
+            surface's password under `surfaces.<capability>.<key>`.
+      required: [capability, key, label, url, password]
 
     Credential:
       type: object

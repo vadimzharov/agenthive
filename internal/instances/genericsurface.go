@@ -76,6 +76,11 @@ func getSurfaceHost(settings map[string]interface{}, key string) (string, bool) 
 	if !ok {
 		return "", false
 	}
+	// An explicit external:false wins over a leftover host: the dialog
+	// keeps the typed host in the form when the box is unticked.
+	if ext, ok := sm["external"].(bool); ok && !ext {
+		return "", false
+	}
 	// Check explicit host.
 	if h, ok := sm["host"]; ok && h != nil {
 		if s, ok := h.(string); ok && s != "" {
