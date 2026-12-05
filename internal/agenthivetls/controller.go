@@ -23,6 +23,7 @@ type Controller struct {
 	Client                            kubernetes.Interface
 	Namespace, Service, ClusterDomain string
 	Enabled                           bool
+	CertManagerEnabled                bool
 }
 
 func (c Controller) Start(ctx context.Context) {
@@ -65,9 +66,83 @@ func (c Controller) reconcile(ctx context.Context) {
 			return
 		}
 	}
-	if err = c.publish(ctx, sec.Data["ca.crt"]); err != nil {
-		log.Printf("internal TLS: publishing CA: %v", err)
+	if err = c.reconcileActive(ctx, sec); err != nil {
+		log.Printf("internal TLS: certificate transition: %v", err)
 	}
+}
+
+const switchStateName = "agenthive-internal-tls-switch"
+
+func (c Controller) reconcileActive(ctx context.Context, builtin *corev1.Secret) error {
+	target, source := builtin, "builtin"
+	if c.CertManagerEnabled {
+		candidate, err := c.Client.CoreV1().Secrets(c.Namespace).Get(ctx, CertManagerSecretName, metav1.GetOptions{})
+		if err == nil && len(candidate.Data["tls.crt"]) > 0 && len(candidate.Data["tls.key"]) > 0 && len(candidate.Data["ca.crt"]) > 0 {
+			target, source = candidate, "cert-manager"
+		} else if err != nil && !apierrors.IsNotFound(err) {
+			return err
+		}
+	}
+	active, err := c.Client.CoreV1().Secrets(c.Namespace).Get(ctx, ActiveSecretName, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		active, err = EnsureActiveSecret(c.Client, c.Namespace, builtin)
+	}
+	if err != nil {
+		return err
+	}
+	state, err := c.loadSwitchState(ctx, active)
+	if err != nil {
+		return err
+	}
+	next, bundle, activate := AdvanceSwitch(state, source, target.Data["ca.crt"], time.Now(), 0, 0)
+	if err := c.publish(ctx, bundle); err != nil {
+		return err
+	}
+	if activate || (next.Phase == SwitchStable && next.ActiveSource == source && !sameLeaf(active.Data["tls.crt"], target.Data["tls.crt"])) {
+		if err := copyActive(c.Client, c.Namespace, target); err != nil {
+			return err
+		}
+	}
+	return c.saveSwitchState(ctx, next)
+}
+
+func sameLeaf(a, b []byte) bool { return string(a) == string(b) }
+
+func (c Controller) loadSwitchState(ctx context.Context, active *corev1.Secret) (SwitchState, error) {
+	cm, err := c.Client.CoreV1().ConfigMaps(c.Namespace).Get(ctx, switchStateName, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		builtin, getErr := c.Client.CoreV1().Secrets(c.Namespace).Get(ctx, SecretName, metav1.GetOptions{})
+		if getErr != nil {
+			return SwitchState{}, getErr
+		}
+		_ = active
+		return SwitchState{Phase: SwitchStable, ActiveSource: "builtin", NewCA: NormalizeBundle(builtin.Data["ca.crt"])}, nil
+	}
+	if err != nil {
+		return SwitchState{}, err
+	}
+	d := cm.Data
+	started, _ := time.Parse(time.RFC3339Nano, d["startedAt"])
+	return SwitchState{Phase: SwitchPhase(d["phase"]), ActiveSource: d["activeSource"], TargetSource: d["targetSource"], OldCA: d["oldCA"], NewCA: d["newCA"], StartedAt: started}, nil
+}
+
+func (c Controller) saveSwitchState(ctx context.Context, state SwitchState) error {
+	d := map[string]string{"phase": string(state.Phase), "activeSource": state.ActiveSource, "targetSource": state.TargetSource, "oldCA": state.OldCA, "newCA": state.NewCA, "startedAt": state.StartedAt.Format(time.RFC3339Nano)}
+	cms := c.Client.CoreV1().ConfigMaps(c.Namespace)
+	cm, err := cms.Get(ctx, switchStateName, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		_, err = cms.Create(ctx, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: switchStateName}, Data: d}, metav1.CreateOptions{})
+		if apierrors.IsAlreadyExists(err) {
+			return c.saveSwitchState(ctx, state)
+		}
+		return err
+	}
+	if err != nil {
+		return err
+	}
+	cm.Data = d
+	_, err = cms.Update(ctx, cm, metav1.UpdateOptions{})
+	return err
 }
 
 func (c Controller) publish(ctx context.Context, ca []byte) error {
@@ -91,7 +166,20 @@ func (c Controller) PublishNamespace(ctx context.Context, namespace string) erro
 	if err != nil {
 		return err
 	}
-	return c.publishNamespace(ctx, namespace, sec.Data["ca.crt"])
+	ca := sec.Data["ca.crt"]
+	state, err := c.Client.CoreV1().ConfigMaps(c.Namespace).Get(ctx, switchStateName, metav1.GetOptions{})
+	if err != nil && !apierrors.IsNotFound(err) {
+		return err
+	}
+	if err == nil {
+		switch SwitchPhase(state.Data["phase"]) {
+		case SwitchOverlap, SwitchRetiring:
+			ca = []byte(state.Data["oldCA"] + state.Data["newCA"])
+		case SwitchStable:
+			ca = []byte(state.Data["newCA"])
+		}
+	}
+	return c.publishNamespace(ctx, namespace, ca)
 }
 
 func (c Controller) publishNamespace(ctx context.Context, namespace string, ca []byte) error {

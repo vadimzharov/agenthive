@@ -337,7 +337,7 @@ func run() error {
 	var tlsServer *http.Server
 	var tlsCertMu sync.RWMutex
 	var tlsCert *tls.Certificate
-	tlsManager := agenthivetls.Controller{Client: clientset, Namespace: storeNamespace, Service: envOr("AGENTHIVE_SERVICE_NAME", "agenthive"), ClusterDomain: envOr("AGENTHIVE_CLUSTER_DOMAIN", "cluster.local"), Enabled: tlsEnabled}
+	tlsManager := agenthivetls.Controller{Client: clientset, Namespace: storeNamespace, Service: envOr("AGENTHIVE_SERVICE_NAME", "agenthive"), ClusterDomain: envOr("AGENTHIVE_CLUSTER_DOMAIN", "cluster.local"), Enabled: tlsEnabled, CertManagerEnabled: strings.EqualFold(os.Getenv("AGENTHIVE_INTERNAL_TLS_CERT_MANAGER"), "true")}
 	if err := mgr.Add(internalTLSRunnable{controller: tlsManager}); err != nil {
 		return fmt.Errorf("registering internal TLS controller: %w", err)
 	}
