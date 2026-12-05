@@ -68,7 +68,7 @@ func TestUpdateInstanceLeavesStoredSpecUnchangedAndWritesRequest(t *testing.T) {
 	}
 }
 
-func TestFlagOnlyUpdateDoesNotWriteRequest(t *testing.T) {
+func TestTagAndProtectionMetadataUpdateDoesNotWriteRequest(t *testing.T) {
 	ctx := context.Background()
 	k8s := fake.NewSimpleClientset()
 	dyn := newFakeDynamic()
@@ -76,7 +76,7 @@ func TestFlagOnlyUpdateDoesNotWriteRequest(t *testing.T) {
 	settings := NewAgentSettingsStore(k8s, storeTestNS)
 	settings.SetDefaultToolsImage("example.com/agent-tools", "v1")
 	settings.SetDefaultRuntimeImage("example.com/agent-runtime", "v1")
-	spec := StoredSpec{Name: "agent", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: AgentOpenCode, Mode: "persistent", Owner: "local:alice", ImageRepository: "example.com/agent", ImageTag: "v1", RequestID: "old-request"}
+	spec := StoredSpec{Name: "agent", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: AgentOpenCode, Mode: "persistent", Owner: "local:alice", ImageRepository: "example.com/agent", ImageTag: "v1", Tags: []string{"old"}, RequestID: "old-request"}
 	if err := store.Reserve(ctx, spec, spec.RequestID); err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +90,7 @@ func TestFlagOnlyUpdateDoesNotWriteRequest(t *testing.T) {
 	p := &Provisioner{k8s: k8s, store: store, agentSettings: settings}
 	p.hostCache = newHostnameCache(p.buildHostIndex)
 	enabled := true
-	if _, err := p.Update(ctx, spec.ID, UpdateRequest{DeletionProtection: &enabled}, false); err != nil {
+	if _, err := p.Update(ctx, spec.ID, UpdateRequest{DeletionProtection: &enabled, Tags: []string{"team:payments"}}, false); err != nil {
 		t.Fatal(err)
 	}
 	after, err := store.GetCR(ctx, spec.ID)
@@ -105,5 +105,11 @@ func TestFlagOnlyUpdateDoesNotWriteRequest(t *testing.T) {
 	}
 	if after.Annotations[deletionProtectionAnnotation] != "true" {
 		t.Fatalf("protection annotation = %q", after.Annotations[deletionProtectionAnnotation])
+	}
+	if after.Labels["tag.agenthive.io/team"] != "payments" {
+		t.Fatalf("tag labels after metadata update = %#v", after.Labels)
+	}
+	if _, ok := after.Labels["tag.agenthive.io/old"]; ok {
+		t.Fatalf("stale tag label remains: %#v", after.Labels)
 	}
 }
