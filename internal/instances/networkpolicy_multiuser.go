@@ -369,7 +369,7 @@ func (p *Provisioner) ensureNetworkPoliciesRestricted(ctx context.Context, names
 // nil ports (sandbox namespaces) the rule allows every port.
 func (p *Provisioner) ensureCiliumGatewayPolicy(ctx context.Context, namespace string, exposedPorts []networkingv1.NetworkPolicyPort) error {
 	setting := p.networkPolicySetting.Load()
-	if setting != nil && setting.Mode != "restricted-cilium" {
+	if setting == nil || setting.Mode != "restricted-cilium" {
 		return nil
 	}
 	if !p.ciliumCRDExists.Load() {
