@@ -1,35 +1,28 @@
 import React from "react";
+import { visibleTagChips } from "./tagChips.js";
 
-export function TagChips({ instance, onTagClick, max, parentName }) {
-  const tags = [
-    ...(instance.spec.tags || []).map((tag) => ({ tag, system: false })),
-    ...(instance.systemTags || []).map((tag) => ({ tag, system: true })),
-  ];
-  const visible = max ? tags.slice(0, max) : tags;
-  const hidden = tags.slice(visible.length);
-  const label = (tag) => tag.startsWith("parent:") && parentName
-    ? `parent:${parentName}`
-    : tag;
+export function TagChips({ instance, onTagClick, max, className = "" }) {
+  const { visible, hidden } = visibleTagChips(instance.spec.tags, max);
   return (
-    <div className="flex flex-wrap gap-1">
-      {visible.map(({ tag, system }) => (
+    <div className={`flex flex-wrap gap-1 ${className}`}>
+      {visible.map((tag) => (
         <button
           type="button"
-          key={`${system}-${tag}`}
-          title={label(tag)}
+          key={tag}
+          title={tag}
           onClick={(event) => {
             event.stopPropagation();
             onTagClick?.(tag);
           }}
-          className={`rounded-full border px-1.5 py-0.5 text-[10px] hover:ring-1 hover:ring-accent ${system ? "border-border text-muted-foreground" : "border-accent/40 text-accent"}`}
+          className="rounded-full border border-accent/40 px-1.5 py-0.5 text-[10px] text-accent hover:ring-1 hover:ring-accent"
         >
-          {label(tag)}
+          {tag}
         </button>
       ))}
       {hidden.length > 0 && (
         <span
           className="rounded-full border border-border px-1.5 py-0.5 text-[10px] text-muted-foreground"
-          title={hidden.map(({ tag }) => label(tag)).join(", ")}
+          title={hidden.join(", ")}
         >
           +{hidden.length}
         </span>

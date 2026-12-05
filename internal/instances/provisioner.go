@@ -2681,11 +2681,6 @@ func systemTags(spec StoredSpec, ctx context.Context) []string {
 	for id := range spec.Capabilities {
 		tags = append(tags, "cap:"+id)
 	}
-	if spec.ToolboxDisabled {
-		tags = append(tags, "toolbox:off")
-	} else {
-		tags = append(tags, "toolbox:on")
-	}
 	if role.IsAdmin(ctx) {
 		tags = append(tags, "owner:"+effectiveOwner(spec.Owner))
 	}

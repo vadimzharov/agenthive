@@ -449,9 +449,9 @@ function HubHex({ instance, pos, w, h, onRestart, onUpdate, onOpenAgentTab, onTa
       <span className="rounded border border-border px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">
         {agentLabel}
       </span>
-      {(instance.spec.tags?.length > 0 || instance.systemTags?.length > 0) && (
+      {instance.spec.tags?.length > 0 && (
         <div className="max-w-[104px] justify-center">
-          <TagChips instance={instance} onTagClick={onTagClick} max={3} parentName={parentName} />
+          <TagChips instance={instance} onTagClick={onTagClick} max={3} />
         </div>
       )}
       {parentName && <span className="max-w-[92px] truncate text-[9px] text-muted-foreground">child of {parentName}</span>}

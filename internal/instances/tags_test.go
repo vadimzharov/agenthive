@@ -3,9 +3,11 @@ package instances
 import (
 	"context"
 	"encoding/json"
+	"strings"
+	"testing"
+
 	"github.com/vadimzharov/agenthive/internal/role"
 	"reflect"
-	"testing"
 )
 
 func TestValidateTags(t *testing.T) {
@@ -37,6 +39,13 @@ func TestSystemTagsLegacyDefaultsAndVisibility(t *testing.T) {
 	}
 	if !containsTag(adminTags, "owner:local:alice") {
 		t.Errorf("admin tags %v missing owner", adminTags)
+	}
+	for _, tags := range [][]string{userTags, adminTags} {
+		for _, tag := range tags {
+			if strings.HasPrefix(tag, "toolbox:") {
+				t.Fatalf("toolbox system tag should not be emitted: %v", tags)
+			}
+		}
 	}
 }
 

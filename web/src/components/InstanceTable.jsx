@@ -205,12 +205,16 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
         {showOwners && (
           <div className="whitespace-nowrap text-xs text-muted-foreground" title={effectiveOwner(inst.spec.owner)}>{effectiveOwner(inst.spec.owner) === "none:" ? ownerDisplay : `by ${ownerDisplay}`}</div>
         )}
-        {(inst.spec.tags?.length > 0 || inst.systemTags?.length > 0) && (
+        {inst.spec.tags?.length > 0 && (
           <div className="mt-1">
-            <TagChips instance={inst} onTagClick={onTagClick} parentName={inst._lineage?.parent?.spec.name} />
+            <TagChips instance={inst} onTagClick={onTagClick} />
           </div>
         )}
-        {canEdit && <div className="mt-1"><button type="button" className="text-[10px] text-muted-foreground hover:text-accent" onClick={() => { setTagText((inst.spec.tags || []).join(", ")); setTagEditorOpen((open) => !open); }}>{tagEditorOpen ? "Cancel tag edit" : "Edit tags"}</button>{tagEditorOpen && <form onSubmit={saveTags} className="mt-1 flex gap-1"><input aria-label={`Edit tags for ${inst.spec.name}`} value={tagText} onChange={(event) => setTagText(event.target.value)} className="min-w-0 flex-1 rounded border border-border bg-background px-1.5 py-1 text-xs" placeholder="team:payments, experimental" /><button type="submit" disabled={savingTags} className="rounded bg-primary px-2 py-1 text-xs text-primary-foreground">Save</button>{tagError && <span role="alert" className="text-xs text-destructive">{tagError}</span>}</form>}</div>}
+        {tagEditorOpen && <form onSubmit={saveTags} className="mt-1 flex flex-wrap gap-1">
+          <input aria-label={`Edit tags for ${inst.spec.name}`} value={tagText} onChange={(event) => setTagText(event.target.value)} className="min-w-0 flex-1 rounded border border-border bg-background px-1.5 py-1 text-xs" placeholder="team:payments, experimental" />
+          <button type="submit" disabled={savingTags} className="rounded bg-primary px-2 py-1 text-xs text-primary-foreground">Save</button>
+          {tagError && <span role="alert" className="w-full text-xs text-destructive">{tagError}</span>}
+        </form>}
         {inst.spec.namespace && (
           <div className="whitespace-nowrap font-mono text-xs font-normal text-muted-foreground">{inst.spec.namespace}</div>
         )}
@@ -323,6 +327,22 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
               {inst.phase === "Stopping" ? "Stopping…" : "Starting…"}
             </span>
           ) : null}
+          {canEdit && (
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={`Edit tags for ${inst.spec.name}`}
+              title={tagEditorOpen ? "Close tag editor" : "Edit tags"}
+              onClick={(event) => {
+                event.stopPropagation();
+                setTagText((inst.spec.tags || []).join(", "));
+                setTagError("");
+                setTagEditorOpen((open) => !open);
+              }}
+            >
+              <Pencil className="h-3.5 w-3.5" />
+            </Button>
+          )}
           <Button variant="secondary" size="sm" onClick={() => onEdit(inst)}>
             <Pencil className="h-3.5 w-3.5" /> Edit
           </Button>

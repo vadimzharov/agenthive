@@ -270,7 +270,8 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
           <TagChips
             instance={instance}
             onTagClick={onTagClick}
-            parentName={instances.find((item) => item.spec.id === instance.spec.parentId)?.spec.name}
+            max={2}
+            className="min-w-0 max-w-40 shrink-0 flex-nowrap overflow-hidden"
           />
           {instance.spec.namespace && (
             <span className="min-w-0 shrink-[100] truncate font-mono text-xs text-muted-foreground" title="Kubernetes namespace">
