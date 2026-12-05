@@ -56,6 +56,8 @@ type Provisioner struct {
 	agentSettings        *AgentSettingsStore
 	savedConfigs         *SavedConfigStore
 	cfg                  ProvisionerConfig
+	networkPolicyMu      sync.Mutex
+	networkPolicySetting atomic.Pointer[NetworkPolicySetting]
 	restConfig           *rest.Config
 	configEditors        configEditors
 	workspaceSessions    workspaceSessions
@@ -128,6 +130,7 @@ func (p *Provisioner) AuditInstanceKey(ctx context.Context, action string, spec 
 
 func NewProvisioner(k8s kubernetes.Interface, dyn dynamic.Interface, restConfig *rest.Config, helm *helmutil.Installer, store *Store, creds CredentialReader, agentSettings *AgentSettingsStore, savedConfigs *SavedConfigStore, cfg ProvisionerConfig, customSkills *CustomSkillManager) *Provisioner {
 	p := &Provisioner{k8s: k8s, dyn: dyn, restConfig: restConfig, helm: helm, store: store, creds: creds, agentSettings: agentSettings, savedConfigs: savedConfigs, cfg: cfg, customSkills: customSkills}
+	p.networkPolicySetting.Store(&NetworkPolicySetting{Mode: cfg.ExposedPorts, IngressFrom: append([]NetworkPolicyPeer(nil), cfg.IngressFrom...)})
 	p.workspaceSessions.started = time.Now()
 	// Assign only a non-nil installer: a nil *helmutil.Installer stored in
 	// the interface would be a typed nil, pass the "== nil" checks, and

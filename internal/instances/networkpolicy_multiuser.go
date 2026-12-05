@@ -39,7 +39,12 @@ func exposedPortsMode(authMode, configured string) string {
 // The sandbox namespace also gets policies in restricted mode:
 // default-deny-ingress + allow from parent instance namespace + same namespace.
 func (p *Provisioner) ensureNetworkPolicies(ctx context.Context, namespace, workloadName string) error {
-	mode := exposedPortsMode(p.cfg.AuthMode, p.cfg.ExposedPorts)
+	setting := p.networkPolicySetting.Load()
+	configured := p.cfg.ExposedPorts
+	if setting != nil {
+		configured = setting.Mode
+	}
+	mode := exposedPortsMode(p.cfg.AuthMode, configured)
 
 	if mode == "restricted" {
 		return p.ensureNetworkPoliciesRestricted(ctx, namespace, workloadName)
@@ -180,7 +185,12 @@ func (p *Provisioner) ensureNetworkPoliciesRestricted(ctx context.Context, names
 	})
 
 	// Configured ingressFrom peers.
-	for _, peer := range p.cfg.IngressFrom {
+	setting := p.networkPolicySetting.Load()
+	peers := p.cfg.IngressFrom
+	if setting != nil {
+		peers = setting.IngressFrom
+	}
+	for _, peer := range peers {
 		ingressRules = append(ingressRules, networkingv1.NetworkPolicyIngressRule{
 			From:  []networkingv1.NetworkPolicyPeer{peer.toPeer()},
 			Ports: exposedPorts,
