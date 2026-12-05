@@ -1427,12 +1427,26 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	if err := p.validateUpdateGating(ctx, req, existing); err != nil {
 		return nil, err
 	}
-	if req.DeletionProtection != nil && *req.DeletionProtection != existing.DeletionProtection {
-		flagOnly := req
-		flagOnly.DeletionProtection = nil
-		if reflect.ValueOf(flagOnly).IsZero() {
-			if err := p.store.SetDeletionProtection(ctx, id, *req.DeletionProtection, ActorFrom(ctx)); err != nil {
-				return nil, err
+	metadataOnly := req
+	metadataOnly.Tags = nil
+	metadataOnly.DeletionProtection = nil
+	if reflect.ValueOf(metadataOnly).IsZero() && (req.Tags != nil || req.DeletionProtection != nil) {
+		tags, tagsErr := ValidateTags(existing.Tags)
+		if tagsErr != nil {
+			return nil, tagsErr
+		}
+		tagsChanged := req.Tags != nil && !slicesEqualStrings(req.Tags, tags)
+		protectionChanged := req.DeletionProtection != nil && *req.DeletionProtection != existing.DeletionProtection
+		if tagsChanged || protectionChanged {
+			if tagsChanged {
+				if err := p.store.SetTags(ctx, id, req.Tags); err != nil {
+					return nil, fmt.Errorf("updating tags: %w", err)
+				}
+			}
+			if protectionChanged {
+				if err := p.store.SetDeletionProtection(ctx, id, *req.DeletionProtection, ActorFrom(ctx)); err != nil {
+					return nil, err
+				}
 			}
 			latest, err := p.store.GetByID(ctx, id)
 			if err != nil {
@@ -1758,8 +1772,16 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 		comparison.Tags = existing.Tags
 		comparison.DeletionProtection = existing.DeletionProtection
 		if reflect.DeepEqual(comparison, *existing) {
-			if tagsChanged { if err := p.store.SetTags(ctx, id, spec.Tags); err != nil { return nil, fmt.Errorf("updating tags: %w", err) } }
-			if protectionChanged { if err := p.store.SetDeletionProtection(ctx, id, spec.DeletionProtection, ActorFrom(ctx)); err != nil { return nil, err } }
+			if tagsChanged {
+				if err := p.store.SetTags(ctx, id, spec.Tags); err != nil {
+					return nil, fmt.Errorf("updating tags: %w", err)
+				}
+			}
+			if protectionChanged {
+				if err := p.store.SetDeletionProtection(ctx, id, spec.DeletionProtection, ActorFrom(ctx)); err != nil {
+					return nil, err
+				}
+			}
 			latest, err := p.store.GetByID(ctx, id)
 			if err != nil {
 				return nil, err
