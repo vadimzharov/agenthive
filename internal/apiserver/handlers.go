@@ -1813,11 +1813,19 @@ func (s *Server) handleGetNetworkPolicySettings(w http.ResponseWriter, r *http.R
 }
 
 func (s *Server) handleSetNetworkPolicySettings(w http.ResponseWriter, r *http.Request) {
-	var req instances.NetworkPolicySetting
-	if err := decodeJSON(r, &req); err != nil {
+	var body struct {
+		Mode        *string                        `json:"mode"`
+		IngressFrom *[]instances.NetworkPolicyPeer `json:"ingressFrom"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
+	if body.Mode == nil || body.IngressFrom == nil {
+		writeError(w, http.StatusBadRequest, fmt.Errorf("mode and ingressFrom are required"))
+		return
+	}
+	req := instances.NetworkPolicySetting{Mode: *body.Mode, IngressFrom: *body.IngressFrom}
 	count, failed, err := s.provisioner.SetNetworkPolicySettings(r.Context(), req)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err)

@@ -82,6 +82,7 @@ func TestAgentHiveChartCiliumRBAC(t *testing.T) {
 
 func TestAgentHiveChartNetworkPolicyEnv(t *testing.T) {
 	out, err := renderAgentHiveChartNP(t, map[string]any{
+		"mode":                 "restricted-cilium",
 		"exposedPorts":         "restricted",
 		"ciliumGatewayIngress": false,
 		"ingressFrom":          []any{map[string]any{"namespaceSelector": map[string]any{"matchLabels": map[string]any{"kubernetes.io/metadata.name": "ingress"}}}},
@@ -102,6 +103,7 @@ func TestAgentHiveChartNetworkPolicyEnv(t *testing.T) {
 		env[e.Name] = e.Value
 	}
 	want := map[string]string{
+		"AGENTHIVE_NETWORK_POLICY_MODE":                   "restricted-cilium",
 		"AGENTHIVE_NETWORK_POLICY_EXPOSED_PORTS":          "restricted",
 		"AGENTHIVE_NETWORK_POLICY_CILIUM_GATEWAY_INGRESS": "false",
 		"AGENTHIVE_NETWORK_POLICY_INGRESS_FROM":           `[{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"ingress"}}}]`,
@@ -121,6 +123,7 @@ func TestAgentHiveChartNetworkPolicyFails(t *testing.T) {
 		{map[string]any{"exposedPorts": "closed"}, `networkPolicy.exposedPorts must be "open" or "restricted"`},
 		{map[string]any{"ciliumGatewayIngress": "on"}, `networkPolicy.ciliumGatewayIngress must be "auto" or false`},
 		{map[string]any{"ciliumGatewayIngress": true}, `networkPolicy.ciliumGatewayIngress must be "auto" or false`},
+		{map[string]any{"mode": "bogus"}, `networkPolicy.mode must be empty, open, restricted, or restricted-cilium`},
 	}
 	for _, tc := range cases {
 		_, err := renderAgentHiveChartNP(t, tc.np)

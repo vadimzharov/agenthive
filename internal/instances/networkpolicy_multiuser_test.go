@@ -77,6 +77,28 @@ func TestExposedPortsMode(t *testing.T) {
 	}
 }
 
+func TestNetworkPolicySettingsSeedOnceAndStoredWins(t *testing.T) {
+	ctx := context.Background()
+	p, _ := newTestProvisionerNP(t, "local", "restricted", "false", false)
+	p.cfg.IngressFrom = []NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "192.0.2.0/24"}}}
+	first, _, err := p.NetworkPolicySettings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.Mode != "restricted" || len(first.IngressFrom) != 1 {
+		t.Fatalf("seeded setting = %+v", first)
+	}
+	p.cfg.ExposedPorts = "open"
+	p.cfg.IngressFrom = nil
+	second, _, err := p.NetworkPolicySettings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.Mode != first.Mode || len(second.IngressFrom) != 1 {
+		t.Fatalf("stored setting changed after chart defaults changed: %+v", second)
+	}
+}
+
 func TestNetworkPolicyOpen(t *testing.T) {
 	p, client := newTestProvisionerNP(t, "none", "open", "auto", false)
 	ctx := context.Background()

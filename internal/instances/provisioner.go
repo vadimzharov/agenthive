@@ -48,25 +48,26 @@ import (
 // (shell.go): remotecommand.NewSPDYExecutor takes the raw *rest.Config
 // directly, not the typed clientset k8s already is.
 type Provisioner struct {
-	k8s                  kubernetes.Interface
-	dyn                  dynamic.Interface
-	helm                 *helmutil.Installer
-	store                *Store
-	creds                CredentialReader
-	agentSettings        *AgentSettingsStore
-	savedConfigs         *SavedConfigStore
-	cfg                  ProvisionerConfig
-	networkPolicyMu      sync.Mutex
-	networkPolicySetting atomic.Pointer[NetworkPolicySetting]
-	restConfig           *rest.Config
-	configEditors        configEditors
-	workspaceSessions    workspaceSessions
-	workspaceLifecycleMu sync.Mutex
-	customSkills         *CustomSkillManager
-	instanceKeys         *apikeys.Store
-	instanceKeyAudit     func(context.Context, string, StoredSpec, string, string, error)
-	childCreateLocks     sync.Map
-	parentDeletes        sync.Map
+	k8s                      kubernetes.Interface
+	dyn                      dynamic.Interface
+	helm                     *helmutil.Installer
+	store                    *Store
+	creds                    CredentialReader
+	agentSettings            *AgentSettingsStore
+	savedConfigs             *SavedConfigStore
+	cfg                      ProvisionerConfig
+	networkPolicyMu          sync.Mutex
+	networkPolicySetting     atomic.Pointer[NetworkPolicySetting]
+	networkPolicyInitialized atomic.Bool
+	restConfig               *rest.Config
+	configEditors            configEditors
+	workspaceSessions        workspaceSessions
+	workspaceLifecycleMu     sync.Mutex
+	customSkills             *CustomSkillManager
+	instanceKeys             *apikeys.Store
+	instanceKeyAudit         func(context.Context, string, StoredSpec, string, string, error)
+	childCreateLocks         sync.Map
+	parentDeletes            sync.Map
 	// extensionRenderer builds podadditions for extension capabilities
 	// from AgentCapability CRs (issue #325). Nil if not set.
 	extensionRenderer *ExtensionRenderer
