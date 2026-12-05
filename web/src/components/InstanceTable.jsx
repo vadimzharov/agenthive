@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Pencil, Trash2, ExternalLink, KeyRound, Check, Copy, Archive, PencilRuler, UserPen, ArrowDownCircle, Lock, Power, Play, Loader2, ListChecks } from "lucide-react";
+import { Pencil, Trash2, ExternalLink, KeyRound, Check, Copy, Archive, PencilRuler, UserPen, ArrowDownCircle, Lock, Power, Play, Loader2, ListChecks, CornerDownRight } from "lucide-react";
 import { Table, Thead, Th, Tbody, Tr, Td } from "./ui/table";
 import { Button } from "./ui/button";
 import { PhaseBadge } from "./ui/badge";
@@ -169,7 +169,7 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
             title={`Open ${inst.spec.name}'s page`}
             onClick={() => onOpenAgent?.(inst)}
           >
-            {inst._lineage?.child && <span className="mr-1 text-muted-foreground" aria-label="Child agent">↳</span>}
+            {inst._lineage?.child && <CornerDownRight className="mr-1 inline h-3.5 w-3.5 text-muted-foreground" aria-label="Child agent" />}
             {inst.spec.name}{inst._lineage?.orphan && <span className="ml-2 text-[10px] text-muted-foreground">parent deleted</span>}{inst.spec.deletionProtection && <span className="ml-1 inline-block" aria-label="Deletion protection enabled" title="Deletion protection is on"><Lock className="inline h-3 w-3 text-amber-400" /></span>}
             {inst._lineage?.child && <div className="text-[10px] text-muted-foreground">created by {inst._lineage.parent.spec.name}</div>}
           </button>
