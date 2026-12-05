@@ -101,6 +101,52 @@ func TestNetworkPolicySettingsSeedOnceAndStoredWins(t *testing.T) {
 	}
 }
 
+func TestNetworkPolicySeedMappings(t *testing.T) {
+	cases := []struct {
+		name, mode, exposed, gateway string
+		cilium                       bool
+		want                         string
+	}{
+		{"explicit mode wins", "restricted", "open", "auto", true, "restricted"},
+		{"open ignores gateway", "", "open", "auto", true, "open"},
+		{"restricted false", "", "restricted", "false", true, "restricted"},
+		{"restricted auto with cilium", "", "restricted", "auto", true, "restricted-cilium"},
+		{"restricted auto without cilium", "", "restricted", "auto", false, "restricted"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p, _ := newTestProvisionerNP(t, "local", tc.exposed, tc.gateway, tc.cilium)
+			p.cfg.NetworkPolicyMode = tc.mode
+			got, _, err := p.NetworkPolicySettings(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Mode != tc.want {
+				t.Fatalf("mode=%q want %q", got.Mode, tc.want)
+			}
+		})
+	}
+}
+
+func TestNetworkPolicySettingsReadDoesNotOverwritePutSnapshot(t *testing.T) {
+	p, _ := newTestProvisionerNP(t, "local", "open", "false", false)
+	ctx := context.Background()
+	if _, _, err := p.NetworkPolicySettings(ctx); err != nil {
+		t.Fatal(err)
+	}
+	want := NetworkPolicySetting{Mode: "restricted", IngressFrom: []NetworkPolicyPeer{}}
+	if _, _, err := p.SetNetworkPolicySettings(ctx, want); err != nil {
+		t.Fatal(err)
+	}
+	got, _, err := p.NetworkPolicySettings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Mode != want.Mode || p.networkPolicySetting.Load().Mode != want.Mode {
+		t.Fatalf("GET changed PUT snapshot: got=%+v snapshot=%+v", got, p.networkPolicySetting.Load())
+	}
+}
+
 func TestNetworkPolicyOpen(t *testing.T) {
 	p, client := newTestProvisionerNP(t, "none", "open", "auto", false)
 	ctx := context.Background()

@@ -99,7 +99,7 @@ func (p *Provisioner) ensureCapabilityAccessPolicies(ctx context.Context, instan
 // controller) into the capability namespace.
 func (p *Provisioner) ensureCapabilityFleetPeersPolicy(ctx context.Context, capNS string, cap *v1alpha1.AgentCapability) error {
 	setting := p.networkPolicySetting.Load()
-	peers := p.cfg.IngressFrom
+	var peers []NetworkPolicyPeer
 	if setting != nil {
 		peers = setting.IngressFrom
 	}

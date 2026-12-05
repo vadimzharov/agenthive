@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"strings"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -471,23 +472,28 @@ func (p *Provisioner) reconcileNetworkPolicies(ctx context.Context) (int, []Netw
 			failed = append(failed, NetworkPolicyFailure{Namespace: spec.Namespace, Error: err.Error()})
 			continue
 		}
-		if mode != "open" && p.ciliumCRDExists.Load() {
-			if err := p.ensureCiliumGatewayPolicy(ctx, spec.Namespace+"-sandbox", nil); err != nil {
-				failed = append(failed, NetworkPolicyFailure{Namespace: spec.Namespace + "-sandbox", Error: err.Error()})
-			}
-			if spec.ID != "" {
-				namespaces, listErr := p.k8s.CoreV1().Namespaces().List(ctx, metav1.ListOptions{LabelSelector: instanceIDLabel + "=" + spec.ID})
-				if listErr != nil {
-					failed = append(failed, NetworkPolicyFailure{Namespace: spec.Namespace, Error: listErr.Error()})
-				} else {
-					for _, ns := range namespaces.Items {
-						if ns.Name != spec.Namespace && ns.Name != spec.Namespace+"-sandbox" {
-							if err := p.ensureCiliumGatewayPolicy(ctx, ns.Name, nil); err != nil {
-								failed = append(failed, NetworkPolicyFailure{Namespace: ns.Name, Error: err.Error()})
-							}
+		if spec.ID != "" {
+			namespaces, listErr := p.k8s.CoreV1().Namespaces().List(ctx, metav1.ListOptions{LabelSelector: instanceIDLabel + "=" + spec.ID})
+			if listErr != nil {
+				failed = append(failed, NetworkPolicyFailure{Namespace: spec.Namespace, Error: listErr.Error()})
+			} else {
+				for _, ns := range namespaces.Items {
+					if ns.Name != spec.Namespace && ns.Name != spec.Namespace+"-sandbox" && ns.Labels["agenthive.io/capability"] != "" {
+						if err := p.reconcileCapabilityFleetPeers(ctx, ns.Name); err != nil {
+							failed = append(failed, NetworkPolicyFailure{Namespace: ns.Name, Error: err.Error()})
+						}
+					}
+					if mode != "open" && p.ciliumCRDExists.Load() && ns.Name != spec.Namespace && ns.Name != spec.Namespace+"-sandbox" {
+						if err := p.ensureCiliumGatewayPolicy(ctx, ns.Name, nil); err != nil {
+							failed = append(failed, NetworkPolicyFailure{Namespace: ns.Name, Error: err.Error()})
 						}
 					}
 				}
+			}
+		}
+		if mode != "open" && p.ciliumCRDExists.Load() {
+			if err := p.ensureCiliumGatewayPolicy(ctx, spec.Namespace+"-sandbox", nil); err != nil {
+				failed = append(failed, NetworkPolicyFailure{Namespace: spec.Namespace + "-sandbox", Error: err.Error()})
 			}
 		}
 		if setting != nil && setting.Mode != "restricted-cilium" && p.ciliumCRDExists.Load() {
@@ -497,6 +503,38 @@ func (p *Provisioner) reconcileNetworkPolicies(ctx context.Context) (int, []Netw
 		}
 	}
 	return len(instances), failed, nil
+}
+
+func (p *Provisioner) reconcileCapabilityFleetPeers(ctx context.Context, namespace string) error {
+	policies, err := p.k8s.NetworkingV1().NetworkPolicies(namespace).List(ctx, metav1.ListOptions{LabelSelector: managedByLabel + "=" + managedByValue})
+	if err != nil {
+		return err
+	}
+	setting := p.networkPolicySetting.Load()
+	var peers []NetworkPolicyPeer
+	if setting != nil {
+		peers = setting.IngressFrom
+	}
+	for i := range policies.Items {
+		np := policies.Items[i].DeepCopy()
+		if !strings.HasSuffix(np.Name, "-from-fleet-peers") {
+			continue
+		}
+		if len(peers) == 0 {
+			if err := p.k8s.NetworkingV1().NetworkPolicies(namespace).Delete(ctx, np.Name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+				return err
+			}
+			continue
+		}
+		np.Spec.Ingress = make([]networkingv1.NetworkPolicyIngressRule, 0, len(peers))
+		for _, peer := range peers {
+			np.Spec.Ingress = append(np.Spec.Ingress, networkingv1.NetworkPolicyIngressRule{From: []networkingv1.NetworkPolicyPeer{peer.toPeer()}})
+		}
+		if _, err := p.k8s.NetworkingV1().NetworkPolicies(namespace).Update(ctx, np, metav1.UpdateOptions{}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // deleteAgentHivePolicy deletes a NetworkPolicy if it's AgentHive-labelled.
