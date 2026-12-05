@@ -36,7 +36,7 @@ export FORBID='internal\.example|registry\.internal'  # your real domains, regis
 ```sh
 S=hack/docs-screenshots
 $S/seed.sh none                  # 1. unowned agent, privileged BuildKit banner
-node $S/capture.mjs none         # 2. 10-none-mode is retaken at the end, see 8
+node $S/capture.mjs none         # 2. 10-none-mode is retaken at the end, see 9
 
 helm upgrade agenthive ... -n $AH_NAMESPACE --reuse-values --set auth.mode=local
 export ADMIN_PASSWORD=$($KUBECTL -n $AH_NAMESPACE get secret agenthive-initial-admin -o jsonpath='{.data.password}' | base64 -d)
@@ -52,8 +52,12 @@ $S/seed.sh unshare && node $S/capture.mjs unshared               # 6.
 $S/seed.sh delete-old-key && node $S/capture.mjs deleted
 $S/seed.sh edit-skill && node $S/capture.mjs skill-edited
 
-helm upgrade ... --reuse-values --set auth.mode=none             # 7. back to none mode
-node $S/capture.mjs none 10-none-mode                            # 8.
+$S/seed.sh access && node $S/capture.mjs access               # 7. AgentHive access and terminal tabs
+$S/seed.sh access-used                                          #    after access-rotate, for "last used"
+node $S/capture.mjs access access-agent-card
+
+helm upgrade ... --reuse-values --set auth.mode=none             # 8. back to none mode
+node $S/capture.mjs none 10-none-mode                            # 9.
 ```
 
 `node capture.mjs <phase> <shot> ...` retakes single shots. `seed.sh call

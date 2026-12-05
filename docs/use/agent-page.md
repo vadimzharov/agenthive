@@ -57,6 +57,8 @@ agent in the same workspace; **+** is disabled at four tabs. Closing a tab
 opencode, every tab runs `opencode attach` against the agent's own opencode
 server, so the tabs share its sessions with the web UI.
 
+![The TTY tab strip: the default agent tab, a second tab named review, and +](../images/terminal-tabs.png)
+
 All tabs share the agent's container, including its memory limit. If the
 container runs out of memory, Kubernetes may stop it and every tab ends; see
 [Every terminal tab ended at once](../reference/troubleshooting.md#every-terminal-tab-ended-at-once).
@@ -188,6 +190,10 @@ of active children against its limit, and links to its children. **Rotate
 key** replaces the key and restarts the parent workload. For a task-mode
 parent, that restart can run its task again from the beginning. The key
 value is never shown in the UI. A child agent does not get this panel.
+
+![The AgentHive access panel: key issued and last used, Rotate key, two of three children active, and links to them](../images/access-agent-card.png)
+
+![Rotate AgentHive access key? confirmation](../images/access-rotate-confirm.png)
 
 ## Pod Security badge and warnings
 

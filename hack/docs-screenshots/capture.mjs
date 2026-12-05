@@ -6,7 +6,8 @@
 //
 // Phases follow the seed steps: "none" (auth.mode=none), then "local",
 // "unshared" (after `seed.sh unshare`), "deleted" (after `seed.sh
-// delete-old-key`) and "skill-edited" (after `seed.sh edit-skill`).
+// delete-old-key`), "skill-edited" (after `seed.sh edit-skill`) and
+// "access" (after `seed.sh access`).
 // With shot names, only those shots of the phase run.
 import { startBrowser, newUserPage, shoot, openAgent, dialog, step, sleep, VIEWPORT } from "./lib.mjs";
 
@@ -16,7 +17,7 @@ const PW = process.env.DEMO_PASSWORD;
 const ADMIN_PW = process.env.ADMIN_PASSWORD;
 const img = (n) => `${OUT}${n}.png`;
 
-const shots = { none: {}, local: {}, tasks: {}, "tasks-done": {}, unshared: {}, deleted: {}, "skill-edited": {} };
+const shots = { none: {}, local: {}, tasks: {}, "tasks-done": {}, unshared: {}, deleted: {}, "skill-edited": {}, access: {} };
 const def = (phase, user, name, fn) => { shots[phase][name] = { user, fn }; };
 
 // ---------------------------------------------------------------- none
@@ -346,6 +347,52 @@ def("deleted", "alice", "edit-missing-reference", async (p) => {
 def("skill-edited", "alice", "skills-outdated-dialog", async (p) => {
   await home(p); await p.getByText("Skills outdated").first().click(); await sleep(1500);
   await shoot(p, img("skills-outdated-dialog"), { locator: topDialog(p), pad: 0 }); await closeDialogs(p);
+});
+
+// ---------------------------------------------------------------- AgentHive access and terminal tabs
+// After `seed.sh access`: alice's "orchestrator" has the agenthive-access
+// capability and two children it created with its key (release-notes is
+// deletion-protected), and a second terminal tab named "review".
+// The innermost element of `main` matching `sel` that contains every given text.
+const innermost = (p, sel, ...texts) => texts.reduce((l, t) => l.filter({ hasText: t }), p.locator(`main ${sel}`)).last();
+def("access", "alice", "access-capability-picker", async (p) => {
+  await openNew(p, "planner"); await step(p, "Capabilities"); await D(p).getByRole("button", { name: "Add capability" }).click(); await sleep(800);
+  await topDialog(p).getByText("AgentHive access", { exact: true }).first().scrollIntoViewIfNeeded(); await sleep(300);
+  await shoot(p, img("access-capability-picker"), { locator: topDialog(p), pad: 0 }); await closeDialogs(p);
+});
+def("access", "alice", "access-capability-settings", async (p) => {
+  await openNew(p, "planner"); await step(p, "Capabilities"); await addCapability(p, "AgentHive access");
+  await D(p).getByText("Max concurrent children").first().evaluate((e) => e.scrollIntoView({ block: "center" })); await sleep(300);
+  await D(p).getByLabel("Max concurrent children").fill("3"); await sleep(300);
+  await inDialog(p, "access-capability-settings"); await closeDialogs(p);
+});
+def("access", "alice", "access-agent-card", async (p) => {
+  await openAgent(p, "orchestrator");
+  await shoot(p, img("access-agent-card"), { locator: innermost(p, "*", "AgentHive access", "Rotate key", "release-notes"), pad: 2 });
+});
+def("access", "alice", "terminal-tabs", async (p) => {
+  await openAgent(p, "orchestrator");
+  await shoot(p, img("terminal-tabs"), { locator: innermost(p, "div", "review", "Tabs share"), pad: 2 });
+});
+def("access", "alice", "access-delete-parent", async (p) => {
+  await home(p); await rowButton(p, "orchestrator", "Delete");
+  await shoot(p, img("access-delete-parent"), { locator: topDialog(p), pad: 0 }); await closeDialogs(p);
+});
+def("access", "alice", "access-table", async (p) => {
+  await home(p); await tableView(p);
+  await shoot(p, img("access-table"), { locator: p.locator("main table").first() });
+});
+def("access", "alice", "access-hive", async (p) => { await home(p); await hiveView(p); await shoot(p, img("access-hive")); await tableView(p); });
+def("access", "admin", "access-harness-overview", async (p) => { await capability(p, "AgentHive access"); await shoot(p, img("access-harness-overview")); });
+def("access", "admin", "access-harness-fleet", async (p) => { await capability(p, "AgentHive access", "Fleet settings"); await shoot(p, img("access-harness-fleet")); });
+def("access", "admin", "access-harness-skill", async (p) => { await capability(p, "AgentHive access", "Skill"); await shoot(p, img("access-harness-skill")); });
+def("access", "admin", "access-harness-agents", async (p) => { await capability(p, "AgentHive access", "Agents"); await shoot(p, img("access-harness-agents")); });
+// Last: rotating restarts the agent. The confirmation, then the card afterwards.
+def("access", "alice", "access-rotate", async (p) => {
+  await openAgent(p, "orchestrator"); await p.locator("main").getByRole("button", { name: "Rotate key" }).click(); await sleep(800);
+  await shoot(p, img("access-rotate-confirm"), { locator: topDialog(p), pad: 0 });
+  await topDialog(p).getByRole("button", { name: /^Rotate/ }).last().click(); await sleep(3000);
+  await shoot(p, img("access-rotated"), { locator: innermost(p, "*", "AgentHive access", "Rotate key", "release-notes"), pad: 2 });
 });
 
 // ---------------------------------------------------------------- runner
