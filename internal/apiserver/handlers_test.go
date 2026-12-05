@@ -80,6 +80,31 @@ func TestNetworkPolicySettingsAdminOnly(t *testing.T) {
 	}
 }
 
+func TestNetworkPolicySettingsAuthNoneReportsEffectiveOpen(t *testing.T) {
+	k8s := fake.NewSimpleClientset()
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{agentInstanceGVRForTest: "AgentInstanceList"})
+	settings := instances.NewAgentSettingsStore(k8s, testNS)
+	if err := settings.SetNetworkPolicySetting(context.Background(), instances.NetworkPolicySetting{Mode: "restricted"}); err != nil {
+		t.Fatal(err)
+	}
+	cfg := instances.DefaultConfig()
+	cfg.AuthMode, cfg.AgentHiveNamespace = "none", testNS
+	prov := instances.NewProvisioner(k8s, dyn, nil, nil, instances.NewStore(k8s, dyn, testNS), nil, settings, nil, cfg, nil)
+	s := &Server{provisioner: prov, authMode: AuthModeNone}
+	w := httptest.NewRecorder()
+	s.handleGetNetworkPolicySettings(w, httptest.NewRequest(http.MethodGet, "/api/settings/network-policy", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+	var got networkPolicySettingsResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Mode != "restricted" || got.EffectiveMode != "open" || !got.AuthModeIgnoresRestriction {
+		t.Fatalf("unexpected auth-none response: %+v", got)
+	}
+}
+
 func TestCredentialHandlersNeverReturnSecretValues(t *testing.T) {
 	ts := newTestServer(t)
 	ts.creds = credentials.NewManager(ts.k8s, testNS)
