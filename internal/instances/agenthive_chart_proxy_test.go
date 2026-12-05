@@ -108,23 +108,17 @@ func TestAgentHiveChartProxyNetworkPolicy(t *testing.T) {
 		t.Fatalf("podSelector = %+v", np.Spec.PodSelector)
 	}
 
-	// Not rendered outside proxy mode.
-	out, err = renderAgentHiveChart(t, map[string]any{"mode": "none", "networkPolicy": a["networkPolicy"]})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for name, m := range out {
-		if strings.HasSuffix(name, "networkpolicy.yaml") && strings.TrimSpace(m) != "" {
-			t.Fatalf("NetworkPolicy rendered in mode none:\n%s", m)
-		}
+	// Outside proxy mode the chart refuses the setting (#672); the
+	// refusal itself is checked in TestAgentHiveChartNetworkPolicyAccessPeerIsProxyOnly.
+	if _, err := renderAgentHiveChart(t, map[string]any{"mode": "none", "networkPolicy": a["networkPolicy"]}); err == nil {
+		t.Fatal("auth.networkPolicy.enabled accepted in mode none")
 	}
 }
 
 // auth.networkPolicy is a proxy-mode control (docs/admin/network.md,
 // docs/design/agenthive-access.md): with proxy auth it admits the
-// configured peers plus agenthive-access namespaces on 8443; with local
-// auth the chart renders no policy, so existing in-cluster API clients keep
-// working.
+// configured peers plus agenthive-access namespaces on 8443; with local or
+// none auth the chart refuses it (#672).
 func TestAgentHiveChartNetworkPolicyAccessPeerIsProxyOnly(t *testing.T) {
 	from := []any{map[string]any{"namespaceSelector": map[string]any{"matchLabels": map[string]any{"kubernetes.io/metadata.name": "oauth2-proxy"}}}}
 	render := func(a map[string]any) networkingv1.NetworkPolicy {
@@ -154,7 +148,15 @@ func TestAgentHiveChartNetworkPolicyAccessPeerIsProxyOnly(t *testing.T) {
 	if got := proxy.Spec.Ingress[1].From[0].NamespaceSelector.MatchLabels["agenthive.io/agenthive-access"]; got != "true" {
 		t.Fatalf("agenthive-access peer selector = %q", got)
 	}
-	if local := render(map[string]any{"mode": "local", "networkPolicy": map[string]any{"enabled": true, "from": from}}); local.Name != "" {
-		t.Fatal("NetworkPolicy rendered in local mode; auth.networkPolicy is proxy-only")
+	// Without an authenticating proxy the setting has no meaning, so the
+	// chart refuses it rather than silently ignoring it (#672).
+	for _, mode := range []string{"local", "none"} {
+		_, err := renderAgentHiveChart(t, map[string]any{"mode": mode, "networkPolicy": map[string]any{"enabled": true, "from": from}})
+		if err == nil || !strings.Contains(err.Error(), "applies only to auth.mode=proxy") {
+			t.Fatalf("auth.mode=%s with auth.networkPolicy.enabled: err = %v, want a refusal", mode, err)
+		}
+		if _, err := renderAgentHiveChart(t, map[string]any{"mode": mode, "networkPolicy": map[string]any{"enabled": false}}); err != nil {
+			t.Fatalf("auth.mode=%s with auth.networkPolicy disabled: %v", mode, err)
+		}
 	}
 }
