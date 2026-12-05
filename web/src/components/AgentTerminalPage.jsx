@@ -3,6 +3,7 @@ import { TTY_HINT, writeClipboard } from "../lib/terminalClipboard";
 import { createTTYUploadMessageHandler } from "../lib/ttyUpload";
 import { releaseEdge, sgrMouseRelease, terminalClipboardAction } from "../lib/terminalCopy";
 import { validateOpenUrl } from "../lib/openUrl";
+import { ConfirmDialog } from "./ui/confirm-dialog";
 
 // Embeds an instance's own ttyd terminal directly in the dashboard,
 // reverse-proxied by AgentHive's backend (see internal/apiserver/
@@ -24,16 +25,51 @@ import { validateOpenUrl } from "../lib/openUrl";
 export function AgentTerminalPage({ instance, onUploadFiles, pendingInsert = "", onInsertSent }) {
   const name = instance.spec.name;
   const id = instance.spec.id;
-  const iframeRef = useRef(null);
-  const terminalReadyRef = useRef(false);
+  const iframeRefs = useRef(new Map());
+  const activeTabRef = useRef("agent");
   const pendingInsertRef = useRef(pendingInsert);
   pendingInsertRef.current = pendingInsert;
-  const messageHandlerRef = useRef(null);
   const dragRef = useRef({ active: false, count: 0 });
   const pointerDragRef = useRef(false);
   const pointerCellRef = useRef({ col: 1, row: 1 });
   const [, setDragVersion] = React.useState(0);
   const [notice, setNotice] = useState("");
+  const [sessions, setSessions] = useState(["agent"]);
+  const [activeSession, setActiveSession] = useState("agent");
+  const [sessionError, setSessionError] = useState("");
+  const [closeTarget, setCloseTarget] = useState(null);
+  activeTabRef.current = activeSession;
+
+  const sessionsURL = `/api/instances/${encodeURIComponent(id)}/sessions`;
+  useEffect(() => {
+    let live = true;
+    fetch(sessionsURL).then((response) => response.ok ? response.json() : null).then((data) => {
+      if (live && data?.sessions) setSessions(["agent", ...data.sessions.filter((session) => session !== "agent")]);
+    }).catch(() => {});
+    return () => { live = false; };
+  }, [sessionsURL]);
+
+  const createSession = async () => {
+    setSessionError("");
+    try {
+      const response = await fetch(sessionsURL, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+      if (!response.ok) throw new Error(response.status === 409 ? "You can have up to four terminal tabs." : (await response.text()) || "Could not create a terminal tab");
+      const { name: session } = await response.json();
+      setSessions((current) => current.includes(session) ? current : [...current, session]);
+      setActiveSession(session);
+    } catch (error) { setSessionError(error.message || "Could not create a terminal tab"); }
+  };
+
+  const closeSession = async (session) => {
+    setSessionError("");
+    try {
+      const response = await fetch(`${sessionsURL}/${encodeURIComponent(session)}`, { method: "DELETE" });
+      if (!response.ok) throw new Error((await response.text()) || "Could not close the terminal tab");
+      setSessions((current) => current.filter((item) => item !== session));
+      iframeRefs.current.delete(session);
+      if (activeTabRef.current === session) setActiveSession("agent");
+    } catch (error) { setSessionError(error.message || "Could not close the terminal tab"); }
+  };
 
   const copyHistory = async () => {
     try {
@@ -54,19 +90,11 @@ export function AgentTerminalPage({ instance, onUploadFiles, pendingInsert = "",
 
   useEffect(() => {
     // Listen for clipboard messages from the sandboxed iframe.
-    const handleUploadMessage = createTTYUploadMessageHandler({
-      getSource: () => iframeRef.current?.contentWindow,
-      instanceId: id,
-      isFile: (item) => typeof File !== "undefined" && item instanceof File,
-      uploadFiles: (_instanceId, files) => onUploadFiles?.(files) || Promise.resolve([]),
-      postInsert: (text) => iframeRef.current?.contentWindow?.postMessage({ type: "ah-insert", text }, "*"),
-      onDrag: (active, count) => { dragRef.current = { active, count }; setDragVersion((version) => version + 1); },
-    });
     const handler = (e) => {
-      if (e.source !== iframeRef.current?.contentWindow) return;
+      const frame = [...iframeRefs.current.values()].find((item) => item?.contentWindow === e.source);
+      if (!frame) return;
       if (e.data?.type === "ah-term-ready") {
-        terminalReadyRef.current = true;
-        if (pendingInsertRef.current) { iframeRef.current?.contentWindow?.postMessage({ type: "ah-insert", text: pendingInsertRef.current }, "*"); pendingInsertRef.current = ""; onInsertSent?.(); }
+        if (pendingInsertRef.current && [...iframeRefs.current.entries()].find(([, item]) => item === frame)?.[0] === activeTabRef.current) { frame.contentWindow?.postMessage({ type: "ah-insert", text: pendingInsertRef.current }, "*"); pendingInsertRef.current = ""; onInsertSent?.(); }
       }
       if (e.data?.type === "ah-pointer") {
         if (e.data.phase === "down") pointerDragRef.current = true;
@@ -83,14 +111,21 @@ export function AgentTerminalPage({ instance, onUploadFiles, pendingInsert = "",
         var url = validateOpenUrl(e.data.url);
         if (url) window.open(url, "_blank", "noopener,noreferrer");
       }
-      void handleUploadMessage(e);
+      const uploadHandler = createTTYUploadMessageHandler({
+        getSource: () => frame.contentWindow,
+        instanceId: id,
+        isFile: (item) => typeof File !== "undefined" && item instanceof File,
+        uploadFiles: (_instanceId, files) => onUploadFiles?.(files) || Promise.resolve([]),
+        postInsert: (text) => frame.contentWindow?.postMessage({ type: "ah-insert", text }, "*"),
+        onDrag: (active, count) => { dragRef.current = { active, count }; setDragVersion((version) => version + 1); },
+      });
+      void uploadHandler(e);
     };
-    messageHandlerRef.current = handler;
     window.addEventListener("message", handler);
     const release = (event) => {
       if (!pointerDragRef.current) return;
       if (event.type === "blur" && document.hasFocus()) return;
-      const frame = iframeRef.current;
+      const frame = iframeRefs.current.get(activeTabRef.current);
       if (!frame) return;
       const rect = frame.getBoundingClientRect();
       const edge = releaseEdge(rect, event.clientY);
@@ -155,19 +190,39 @@ export function AgentTerminalPage({ instance, onUploadFiles, pendingInsert = "",
         {TTY_HINT} · <button type="button" className="text-accent underline" onClick={copyHistory}>Copy pane history</button>
         {notice && <span role="status" className="ml-3 text-foreground">{notice}</span>}
       </div>
+      <div className="shrink-0 border-b border-border px-4 py-2">
+        <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Terminal sessions">
+          {sessions.map((session) => <div key={session} className={`flex items-center rounded border ${activeSession === session ? "border-primary bg-muted" : "border-border"}`}>
+            <button type="button" role="tab" aria-selected={activeSession === session} className="px-3 py-1 text-sm" onClick={() => setActiveSession(session)}>{session}</button>
+            {session !== "agent" && <button type="button" aria-label={`Close ${session} tab`} className="px-2 text-muted-foreground hover:text-foreground" onClick={() => setCloseTarget(session)}>×</button>}
+          </div>)}
+          <button type="button" className="rounded border border-border px-3 py-1 text-sm disabled:cursor-not-allowed disabled:opacity-50" disabled={sessions.length >= 4} title={sessions.length >= 4 ? "Up to 4 sessions per instance" : "New terminal tab"} onClick={() => void createSession()}>+</button>
+        </div>
+        <p className="mt-1 text-xs text-muted-foreground">Tabs share the same workspace and container memory.</p>
+        {sessionError && <p role="alert" className="mt-1 text-sm text-destructive">{sessionError}</p>}
+      </div>
+      <ConfirmDialog
+        open={closeTarget !== null}
+        onOpenChange={(open) => { if (!open) setCloseTarget(null); }}
+        title={`Close tab "${closeTarget}"?`}
+        description="This ends the agent running in this tab. Its files stay in the workspace; other tabs keep running."
+        confirmLabel="Close tab"
+        onConfirm={async () => { const target = closeTarget; setCloseTarget(null); await closeSession(target); }}
+      />
       {dragRef.current.active && (
         <div className="pointer-events-none absolute inset-x-4 top-12 bottom-4 z-10 flex items-center justify-center rounded-lg border-2 border-dashed border-primary bg-background/90 text-sm text-foreground">
           Drop {dragRef.current.count ? `${dragRef.current.count} file${dragRef.current.count === 1 ? "" : "s"}` : "files"} to upload to the agent's uploads directory · up to 10 files per batch
         </div>
       )}
-      <iframe
-        key={id}
-        ref={iframeRef}
+      {sessions.map((session) => <iframe
+        key={`${id}-${session}`}
+        ref={(frame) => { if (frame) iframeRefs.current.set(session, frame); else iframeRefs.current.delete(session); }}
         sandbox="allow-scripts"
-        src={`/api/instances/${encodeURIComponent(id)}/terminal/`}
-        title={`${name} terminal`}
-        className="w-full flex-1 border-0"
-      />
+        src={`/api/instances/${encodeURIComponent(id)}/terminal/?arg=${encodeURIComponent(session)}`}
+        title={`${name} ${session} terminal`}
+        className={`w-full flex-1 border-0 ${activeSession === session ? "" : "hidden"}`}
+        style={activeSession === session ? undefined : { display: "none" }}
+      />)}
     </div>
   );
 }

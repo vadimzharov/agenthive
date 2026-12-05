@@ -189,6 +189,8 @@ spec:
             {{- end }}
           env:
             {{- include "agenthive-instance.caEnv" . | nindent 12 }}
+            - name: AGENTHIVE_SESSION_AGENT
+              value: claude
             - name: AGENTHIVE_UPLOADS_DIR
               value: /home/claude/.cache/agenthive-uploads
             - name: AGENT_WORKDIR
@@ -362,6 +364,8 @@ spec:
             {{- end }}
           env:
             {{- include "agenthive-instance.caEnv" . | nindent 12 }}
+            - name: AGENTHIVE_SESSION_AGENT
+              value: codex
             - name: AGENTHIVE_UPLOADS_DIR
               value: /home/codex/.cache/agenthive-uploads
             - name: AGENT_WORKDIR
@@ -526,6 +530,8 @@ spec:
             {{- end }}
           env:
             {{- include "agenthive-instance.caEnv" . | nindent 12 }}
+            - name: AGENTHIVE_SESSION_AGENT
+              value: opencode
             - name: AGENTHIVE_UPLOADS_DIR
               value: /home/opencode/.local/share/opencode/agenthive-uploads
             # Persistent opencode agents start in the workspace, like
