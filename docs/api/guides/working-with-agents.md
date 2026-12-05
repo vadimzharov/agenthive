@@ -53,9 +53,8 @@ choose a unique DNS label. `capabilities` is a map keyed by capability ID,
 as shown above. Read `GET /api/capabilities` to discover the catalog,
 settings, and caller-specific availability. An explicit `capabilities` map
 selects the listed capabilities, so include `toolbox` whenever a selected
-capability requires it. Legacy flat capability fields are still accepted as
-REST request aliases for compatibility, but the map is the stored form and
-the only capability settings shape in the `AgentInstance` CRD. Only `name`
+capability requires it. The former flat capability fields are rejected as unknown fields. Send
+capabilities in the `capabilities` map, keyed by capability ID. Only `name`
 is required. Set optional fields such as
 `agentType`, `mode`, `repos`, and credential IDs to values available to the
 current caller. Credentials must be accessible to that caller.
