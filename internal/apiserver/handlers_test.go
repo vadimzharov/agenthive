@@ -36,6 +36,35 @@ func TestRejectDuplicateEnvKeys(t *testing.T) {
 	}
 }
 
+func TestNetworkPolicySettingsHandlerRequiredFieldsAndApplied(t *testing.T) {
+	k8s := fake.NewSimpleClientset()
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{agentInstanceGVRForTest: "AgentInstanceList"})
+	settings := instances.NewAgentSettingsStore(k8s, testNS)
+	cfg := instances.DefaultConfig()
+	cfg.AuthMode, cfg.AgentHiveNamespace = "local", testNS
+	prov := instances.NewProvisioner(k8s, dyn, nil, nil, instances.NewStore(k8s, dyn, testNS), nil, settings, nil, cfg, nil)
+	s := &Server{provisioner: prov, authMode: AuthModeLocal}
+
+	missing := httptest.NewRecorder()
+	s.handleSetNetworkPolicySettings(missing, httptest.NewRequest(http.MethodPut, "/api/settings/network-policy", strings.NewReader(`{"mode":"open"}`)))
+	if missing.Code != http.StatusBadRequest {
+		t.Fatalf("missing ingressFrom status=%d body=%s", missing.Code, missing.Body.String())
+	}
+
+	good := httptest.NewRecorder()
+	s.handleSetNetworkPolicySettings(good, httptest.NewRequest(http.MethodPut, "/api/settings/network-policy", strings.NewReader(`{"mode":"restricted","ingressFrom":[]}`)))
+	if good.Code != http.StatusOK {
+		t.Fatalf("save status=%d body=%s", good.Code, good.Body.String())
+	}
+	var response map[string]json.RawMessage
+	if err := json.Unmarshal(good.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := response["applied"]; !ok {
+		t.Fatalf("successful response lacks applied block: %s", good.Body.String())
+	}
+}
+
 func TestCredentialHandlersNeverReturnSecretValues(t *testing.T) {
 	ts := newTestServer(t)
 	ts.creds = credentials.NewManager(ts.k8s, testNS)
