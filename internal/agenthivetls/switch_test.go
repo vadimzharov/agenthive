@@ -26,6 +26,18 @@ func TestAdvanceSwitchPublishesBeforeServingAndRetiresAfterGrace(t *testing.T) {
 	}
 }
 
+func TestAdvanceSwitchTargetChangeDuringOverlapKeepsServingCA(t *testing.T) {
+	now := time.Now()
+	state := SwitchState{Phase: SwitchOverlap, ActiveSource: "builtin", TargetSource: "cert-manager", OldCA: "ca-a", NewCA: "ca-b", StartedAt: now}
+	next, bundle, activate := AdvanceSwitch(state, "cert-manager", []byte("ca-c"), now.Add(time.Second), time.Minute, time.Hour)
+	if activate || next.OldCA != "ca-a" || next.NewCA != NormalizeBundle([]byte("ca-c")) {
+		t.Fatalf("unexpected transition: %#v activate=%v", next, activate)
+	}
+	if string(bundle) != next.OldCA+next.NewCA {
+		t.Fatalf("bundle does not include serving and pending CAs")
+	}
+}
+
 func TestBundleHashIncludesWholeChain(t *testing.T) {
 	a := []byte("-----BEGIN CERTIFICATE-----\na\n-----END CERTIFICATE-----\n-----BEGIN CERTIFICATE-----\nb\n-----END CERTIFICATE-----")
 	b := []byte("-----BEGIN CERTIFICATE-----\na\n-----END CERTIFICATE-----\n-----BEGIN CERTIFICATE-----\nc\n-----END CERTIFICATE-----")

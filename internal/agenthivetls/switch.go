@@ -29,6 +29,7 @@ type SwitchState struct {
 	OldCA        string
 	NewCA        string
 	StartedAt    time.Time
+	PublishedAt  time.Time
 }
 
 // NormalizeBundle keeps complete chains while making whitespace-only changes
@@ -81,7 +82,9 @@ func AdvanceSwitch(state SwitchState, targetSource string, targetCA []byte, now 
 		return state, []byte(newCA), false
 	case SwitchOverlap:
 		if state.TargetSource != targetSource || BundleHash([]byte(state.NewCA)) != BundleHash([]byte(newCA)) {
-			state.Phase, state.TargetSource, state.OldCA, state.NewCA, state.StartedAt = SwitchOverlap, targetSource, NormalizeBundle([]byte(state.NewCA)), newCA, now
+			// ActiveSource is still serving during overlap. Keep its CA trusted
+			// while replacing the pending target and restarting the grace clock.
+			state.Phase, state.TargetSource, state.NewCA, state.StartedAt = SwitchOverlap, targetSource, newCA, now
 			return state, []byte(state.OldCA + state.NewCA), false
 		}
 		if now.Sub(state.StartedAt) < grace {
