@@ -446,7 +446,8 @@ uses HTTPS and the CA path in `AGENTHIVE_CA_FILE`. Under the proxy-only
 control-plane NetworkPolicy, AgentHive access namespaces are admitted on
 the HTTPS port.
 
-Every child stores its parent ID in the AgentInstance spec. Children inherit
+Every child stores its parent ID in its Kubernetes AgentInstance custom
+resource spec. Children inherit
 the parent's owner, count toward its concurrent-child limit, and are removed
 when the parent is deleted. Deletion is refused if any child has deletion
 protection enabled. Finished task children are cleaned up after the fleet
