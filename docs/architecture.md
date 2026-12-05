@@ -11,6 +11,7 @@ For a short overview, see the [README](../README.md#how-it-works). For the opera
 - [Overview](#overview)
 - [Design principles](#design-principles)
 - [Multi-user: identity, ownership, isolation](#multi-user-identity-ownership-isolation)
+- [AgentHive access and child agents](#agenthive-access-and-child-agents)
 - [Agent types and images](#agent-types-and-images)
 - [Task mode](#task-mode)
 - [Capabilities](#capabilities)
