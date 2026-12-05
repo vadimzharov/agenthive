@@ -337,7 +337,7 @@ func run() error {
 	var tlsServer *http.Server
 	var tlsCertMu sync.RWMutex
 	var tlsCert *tls.Certificate
-	tlsManager := agenthivetls.Controller{Client: clientset, Dynamic: dyn, Namespace: storeNamespace, Service: envOr("AGENTHIVE_SERVICE_NAME", "agenthive"), ClusterDomain: envOr("AGENTHIVE_CLUSTER_DOMAIN", "cluster.local"), Enabled: tlsEnabled, CertManagerEnabled: strings.EqualFold(os.Getenv("AGENTHIVE_INTERNAL_TLS_CERT_MANAGER"), "true"), ExternalCA: []byte(os.Getenv("AGENTHIVE_INTERNAL_TLS_CA_FROM"))}
+	tlsManager := agenthivetls.Controller{Client: clientset, Dynamic: dyn, Namespace: storeNamespace, Service: envOr("AGENTHIVE_SERVICE_NAME", "agenthive"), ClusterDomain: envOr("AGENTHIVE_CLUSTER_DOMAIN", "cluster.local"), Enabled: tlsEnabled, CertManagerEnabled: strings.EqualFold(os.Getenv("AGENTHIVE_INTERNAL_TLS_CERT_MANAGER"), "true"), ExternalCA: []byte(os.Getenv("AGENTHIVE_INTERNAL_TLS_CA_FROM")), GracePeriod: durationEnv("AGENTHIVE_INTERNAL_TLS_SWITCH_GRACE", agenthivetls.SwitchGracePeriod), RetireAfter: durationEnv("AGENTHIVE_INTERNAL_TLS_SWITCH_RETIRE", agenthivetls.SwitchRetireAfter)}
 	if err := mgr.Add(internalTLSRunnable{controller: tlsManager}); err != nil {
 		return fmt.Errorf("registering internal TLS controller: %w", err)
 	}
@@ -524,6 +524,16 @@ func ensureProxyTokenKey(ctx context.Context, clientset kubernetes.Interface, na
 func envOr(key, fallback string) string {
 	if v := os.Getenv(key); v != "" {
 		return v
+	}
+	return fallback
+}
+
+func durationEnv(key string, fallback time.Duration) time.Duration {
+	if value := os.Getenv(key); value != "" {
+		if parsed, err := time.ParseDuration(value); err == nil && parsed > 0 {
+			return parsed
+		}
+		log.Printf("ignoring invalid %s duration", key)
 	}
 	return fallback
 }

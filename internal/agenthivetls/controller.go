@@ -29,6 +29,7 @@ type Controller struct {
 	CertManagerEnabled                bool
 	ExternalCA                        []byte
 	Dynamic                           dynamic.Interface
+	GracePeriod, RetireAfter          time.Duration
 }
 
 func (c Controller) Start(ctx context.Context) {
@@ -109,7 +110,7 @@ func (c Controller) reconcileActive(ctx context.Context, builtin *corev1.Secret)
 	if err != nil {
 		return err
 	}
-	next, bundle, activate := AdvanceSwitch(state, source, target.Data["ca.crt"], time.Now(), 0, 0)
+	next, bundle, activate := AdvanceSwitch(state, source, target.Data["ca.crt"], time.Now(), c.GracePeriod, c.RetireAfter)
 	if err := c.publish(ctx, bundle); err != nil {
 		return err
 	}
