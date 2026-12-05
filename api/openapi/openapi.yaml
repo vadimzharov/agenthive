@@ -392,6 +392,21 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/InternalTLSStatus"
+              examples:
+                switching:
+                  value:
+                    mode: cert-manager
+                    ready: true
+                    reason: ""
+                    phase: overlap
+                    activeSource: builtin
+                    activeSecret: agenthive-internal-tls-active
+                    activeCAFingerprint: "sha256:…"
+                    oldCAFingerprint: "sha256:…"
+                    newCAFingerprint: "sha256:…"
+                    startedAt: "2026-01-01T00:00:00Z"
+                    publishedAt: "2026-01-01T00:01:00Z"
+                    retireAt: ""
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":

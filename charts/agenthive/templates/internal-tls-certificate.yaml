@@ -3,16 +3,17 @@
 {{- $cm := $internal.certManager | default dict -}}
 {{- $issuer := $cm.issuerRef | default dict -}}
 {{- $caFrom := $cm.caFrom | default dict -}}
-{{- if and $caFrom (not $issuer) }}
+{{- $caFromConfigured := hasKey $cm "caFrom" -}}
+{{- if and $caFromConfigured (not $issuer) }}
 {{- fail "tls.internal.certManager.caFrom requires issuerRef" }}
 {{- end }}
-{{- if and $caFrom (not (or $caFrom.configMap $caFrom.secret)) }}
+{{- if and $caFromConfigured (not (or $caFrom.configMap $caFrom.secret)) }}
 {{- fail "tls.internal.certManager.caFrom requires configMap or secret" }}
 {{- end }}
-{{- if and $caFrom $caFrom.configMap $caFrom.secret }}
+{{- if and $caFromConfigured $caFrom.configMap $caFrom.secret }}
 {{- fail "tls.internal.certManager.caFrom must specify exactly one of configMap or secret" }}
 {{- end }}
-{{- if and $caFrom (not $caFrom.key) }}
+{{- if and $caFromConfigured (not $caFrom.key) }}
 {{- fail "tls.internal.certManager.caFrom requires key" }}
 {{- end }}
 {{- if $issuer }}

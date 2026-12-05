@@ -12,6 +12,7 @@ func TestAdvanceSwitchPublishesBeforeServingAndRetiresAfterGrace(t *testing.T) {
 	if activate || state.Phase != SwitchOverlap || bundle == nil {
 		t.Fatalf("first step = %#v, activate %v", state, activate)
 	}
+	state.PublishedAt = now // successful publication completed
 	state, _, activate = AdvanceSwitch(state, "cert-manager", []byte("external-ca"), now.Add(time.Minute-time.Second), time.Minute, 2*time.Hour)
 	if activate || state.ActiveSource != "builtin" {
 		t.Fatalf("served too early: %#v", state)

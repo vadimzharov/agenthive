@@ -136,12 +136,18 @@ func (c Controller) reconcileActive(ctx context.Context, builtin *corev1.Secret)
 	if err := c.saveSwitchState(ctx, next); err != nil {
 		return err
 	}
-	if err := c.publish(ctx, bundle); err != nil {
+	publicationChanged, err := c.publish(ctx, bundle)
+	if err != nil {
 		next.PublishedAt = time.Time{}
 		_ = c.saveSwitchState(ctx, next)
 		return err
 	}
-	if next.Phase == SwitchOverlap && next.PublishedAt.IsZero() {
+	if publicationChanged && state.Phase == SwitchOverlap && next.Phase == SwitchRetiring {
+		next.Phase, next.ActiveSource, next.TargetSource = SwitchOverlap, state.ActiveSource, source
+		next.StartedAt, next.PublishedAt = state.StartedAt, now
+		activate = false
+	}
+	if next.Phase == SwitchOverlap && (next.PublishedAt.IsZero() || publicationChanged) {
 		next.PublishedAt = now
 	}
 	if next.Phase == SwitchOverlap && !next.PublishedAt.IsZero() && now.Sub(next.PublishedAt) >= c.gracePeriod() {
@@ -241,12 +247,14 @@ func (c Controller) loadSwitchState(ctx context.Context, active *corev1.Secret) 
 	d := cm.Data
 	started, _ := time.Parse(time.RFC3339Nano, d["startedAt"])
 	published, _ := time.Parse(time.RFC3339Nano, d["publishedAt"])
-	c.statusReason = d["reason"]
+	if c.statusReason == "" {
+		c.statusReason = d["reason"]
+	}
 	return SwitchState{Phase: SwitchPhase(d["phase"]), ActiveSource: d["activeSource"], TargetSource: d["targetSource"], OldCA: d["oldCA"], NewCA: d["newCA"], StartedAt: started, PublishedAt: published}, nil
 }
 
 func (c Controller) saveSwitchState(ctx context.Context, state SwitchState) error {
-	d := map[string]string{"phase": string(state.Phase), "activeSource": state.ActiveSource, "targetSource": state.TargetSource, "oldCA": state.OldCA, "newCA": state.NewCA, "startedAt": state.StartedAt.Format(time.RFC3339Nano), "publishedAt": state.PublishedAt.Format(time.RFC3339Nano), "reason": c.statusReason}
+	d := map[string]string{"phase": string(state.Phase), "activeSource": state.ActiveSource, "targetSource": state.TargetSource, "oldCA": state.OldCA, "newCA": state.NewCA, "startedAt": timeString(state.StartedAt), "publishedAt": timeString(state.PublishedAt), "reason": c.statusReason}
 	cms := c.Client.CoreV1().ConfigMaps(c.Namespace)
 	cm, err := cms.Get(ctx, switchStateName, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
@@ -270,6 +278,10 @@ func (c Controller) Status(ctx context.Context) map[string]interface{} {
 	d := map[string]string{}
 	if err == nil {
 		d = cm.Data
+	} else {
+		if builtin, getErr := c.Client.CoreV1().Secrets(c.Namespace).Get(ctx, SecretName, metav1.GetOptions{}); getErr == nil {
+			d["newCA"] = NormalizeBundle(builtin.Data["ca.crt"])
+		}
 	}
 	phase, source := d["phase"], d["activeSource"]
 	if phase == "" {
@@ -278,10 +290,7 @@ func (c Controller) Status(ctx context.Context) map[string]interface{} {
 	if source == "" {
 		source = "builtin"
 	}
-	activeSecret := SecretName
-	if source == "cert-manager" {
-		activeSecret = CertManagerSecretName
-	}
+	activeSecret := ActiveSecretName
 	started, _ := time.Parse(time.RFC3339Nano, d["startedAt"])
 	published, _ := time.Parse(time.RFC3339Nano, d["publishedAt"])
 	retireAt := ""
@@ -308,20 +317,23 @@ func (c Controller) retireAfter() time.Duration {
 	return SwitchRetireAfter
 }
 
-func (c Controller) publish(ctx context.Context, ca []byte) error {
+func (c Controller) publish(ctx context.Context, ca []byte) (bool, error) {
 	nss, err := c.Client.CoreV1().Namespaces().List(ctx, metav1.ListOptions{LabelSelector: ManagedByLabel + "=" + ManagedByValue + ",!agenthive.io/capability"})
 	if err != nil {
-		return err
+		return false, err
 	}
 	var failures []error
+	changed := false
 	for i := range nss.Items {
-		if err := c.publishNamespace(ctx, nss.Items[i].Name, ca); err != nil {
+		updated, err := c.publishNamespaceChanged(ctx, nss.Items[i].Name, ca)
+		changed = changed || updated
+		if err != nil {
 			wrapped := fmt.Errorf("namespace %s: %w", nss.Items[i].Name, err)
 			log.Printf("internal TLS: publishing CA: %v", wrapped)
 			failures = append(failures, wrapped)
 		}
 	}
-	return errors.Join(failures...)
+	return changed, errors.Join(failures...)
 }
 
 func (c Controller) PublishNamespace(ctx context.Context, namespace string) error {
@@ -346,27 +358,32 @@ func (c Controller) PublishNamespace(ctx context.Context, namespace string) erro
 }
 
 func (c Controller) publishNamespace(ctx context.Context, namespace string, ca []byte) error {
+	_, err := c.publishNamespaceChanged(ctx, namespace, ca)
+	return err
+}
+
+func (c Controller) publishNamespaceChanged(ctx context.Context, namespace string, ca []byte) (bool, error) {
 	cms := c.Client.CoreV1().ConfigMaps(namespace)
 	cm, err := cms.Get(ctx, CAConfigMapName, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
 		_, err = cms.Create(ctx, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: CAConfigMapName}, Data: map[string]string{"ca.crt": string(ca)}}, metav1.CreateOptions{})
 		if apierrors.IsAlreadyExists(err) {
-			return c.publishNamespace(ctx, namespace, ca)
+			return c.publishNamespaceChanged(ctx, namespace, ca)
 		}
-		return err
+		return err == nil, err
 	}
 	if err != nil {
-		return err
+		return false, err
 	}
 	if cm.Data == nil {
 		cm.Data = map[string]string{}
 	}
 	if cm.Data["ca.crt"] == string(ca) {
-		return nil
+		return false, nil
 	}
 	cm.Data["ca.crt"] = string(ca)
 	_, err = cms.Update(ctx, cm, metav1.UpdateOptions{})
-	return err
+	return err == nil, err
 }
 
 func (c Controller) removePublished(ctx context.Context) {

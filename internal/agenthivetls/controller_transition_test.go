@@ -12,6 +12,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/dynamic/fake"
 	kubeFake "k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 )
 
 func TestReconcileActiveSwitchesBothDirectionsAndResumes(t *testing.T) {
@@ -29,13 +30,17 @@ func TestReconcileActiveSwitchesBothDirectionsAndResumes(t *testing.T) {
 	candidate := builtin.DeepCopy()
 	candidate.Name = CertManagerSecretName
 	candidate.Data["ca.crt"] = externalCA
+	candidate.Data["tls.crt"] = []byte("external leaf")
 	if _, err := client.CoreV1().Secrets("control").Create(ctx, candidate, metav1.CreateOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	certificate := &unstructured.Unstructured{Object: map[string]interface{}{"apiVersion": "cert-manager.io/v1", "kind": "Certificate", "metadata": map[string]interface{}{"name": "agenthive-internal-tls", "namespace": "control"}, "status": map[string]interface{}{"conditions": []interface{}{map[string]interface{}{"type": "Ready", "status": "True"}}}}}
 	dyn := fake.NewSimpleDynamicClient(runtime.NewScheme(), certificate)
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	c := Controller{Client: client, Dynamic: dyn, Namespace: "control", Service: "agenthive", ClusterDomain: "cluster.local", Enabled: true, CertManagerEnabled: true, GracePeriod: time.Minute, RetireAfter: time.Hour, Now: func() time.Time { return now }}
+	newController := func(certManager bool) Controller {
+		return Controller{Client: client, Dynamic: dyn, Namespace: "control", Service: "agenthive", ClusterDomain: "cluster.local", Enabled: true, CertManagerEnabled: certManager, GracePeriod: time.Minute, RetireAfter: time.Hour, Now: func() time.Time { return now }}
+	}
+	c := newController(true)
 	if err := c.reconcileActive(ctx, builtin); err != nil {
 		t.Fatal(err)
 	}
@@ -53,23 +58,44 @@ func TestReconcileActiveSwitchesBothDirectionsAndResumes(t *testing.T) {
 	if !strings.Contains(ca.Data["ca.crt"], string(externalCA)) || !strings.Contains(ca.Data["ca.crt"], string(builtin.Data["ca.crt"])) {
 		t.Fatal("overlap did not publish both CAs")
 	}
+	if err := c.PublishNamespace(ctx, "late-agent"); err != nil {
+		t.Fatal(err)
+	}
+	late, err := client.CoreV1().ConfigMaps("late-agent").Get(ctx, CAConfigMapName, metav1.GetOptions{})
+	if err != nil || !strings.Contains(late.Data["ca.crt"], string(externalCA)) || !strings.Contains(late.Data["ca.crt"], string(builtin.Data["ca.crt"])) {
+		t.Fatalf("namespace during overlap did not receive both CAs: %v", err)
+	}
 	// A fresh controller instance resumes from persisted overlap state.
 	now = now.Add(time.Minute)
-	c.Now = func() time.Time { return now }
+	c = newController(true)
 	if err := c.reconcileActive(ctx, builtin); err != nil {
 		t.Fatal(err)
 	}
 	active, _ := client.CoreV1().Secrets("control").Get(ctx, ActiveSecretName, metav1.GetOptions{})
-	if !strings.Contains(string(active.Data["tls.crt"]), string(candidate.Data["tls.crt"])) {
+	if string(active.Data["tls.crt"]) != string(candidate.Data["tls.crt"]) {
 		t.Fatal("cert-manager leaf was not activated")
 	}
-	if err := c.Client.CoreV1().ConfigMaps("control").Delete(ctx, switchStateName, metav1.DeleteOptions{}); err != nil {
-		t.Fatal(err)
+	state, err = client.CoreV1().ConfigMaps("control").Get(ctx, switchStateName, metav1.GetOptions{})
+	if err != nil || state.Data["phase"] != string(SwitchRetiring) {
+		t.Fatalf("retiring phase was not persisted for restart: %v", err)
 	}
-	// Re-create controller state to confirm restart persistence in retiring phase.
-	// The state ConfigMap is retained by normal restarts; above deletion verifies legacy fallback.
+	// Revert using another fresh controller and the same persisted state.
+	c = newController(false)
 	if err := c.reconcileActive(ctx, builtin); err != nil {
 		t.Fatal(err)
+	}
+	state, _ = client.CoreV1().ConfigMaps("control").Get(ctx, switchStateName, metav1.GetOptions{})
+	if state.Data["phase"] != string(SwitchOverlap) || !strings.Contains(state.Data["oldCA"], "external-ca") {
+		t.Fatalf("reverse overlap lost current source CA: %#v", state.Data)
+	}
+	now = now.Add(time.Minute)
+	c = newController(false)
+	if err := c.reconcileActive(ctx, builtin); err != nil {
+		t.Fatal(err)
+	}
+	active, _ = client.CoreV1().Secrets("control").Get(ctx, ActiveSecretName, metav1.GetOptions{})
+	if string(active.Data["tls.crt"]) != string(builtin.Data["tls.crt"]) {
+		t.Fatal("built-in leaf was not restored")
 	}
 }
 
@@ -79,37 +105,196 @@ func TestReconcileActivePublishFailureDoesNotStartGrace(t *testing.T) {
 	builtin, _ := Generate("agenthive", "control", "cluster.local", time.Now())
 	builtin.Namespace = "control"
 	client.CoreV1().Secrets("control").Create(ctx, builtin, metav1.CreateOptions{})
-	c := Controller{Client: client, Namespace: "control", Enabled: true, GracePeriod: time.Minute}
-	if _, err := EnsureActiveSecret(client, "control", builtin); err != nil {
-		t.Fatal(err)
-	}
-	client.PrependReactor("create", "configmaps", func(action testing.Action) (bool, runtime.Object, error) {
+	candidate := builtin.DeepCopy()
+	candidate.Name = CertManagerSecretName
+	candidate.Data["ca.crt"] = []byte("next-ca")
+	candidate.Data["tls.crt"] = []byte("external leaf")
+	client.CoreV1().Secrets("control").Create(ctx, candidate, metav1.CreateOptions{})
+	cert := &unstructured.Unstructured{Object: map[string]interface{}{"apiVersion": "cert-manager.io/v1", "kind": "Certificate", "metadata": map[string]interface{}{"name": "agenthive-internal-tls", "namespace": "control"}, "status": map[string]interface{}{"conditions": []interface{}{map[string]interface{}{"type": "Ready", "status": "True"}}}}}
+	dyn := fake.NewSimpleDynamicClient(runtime.NewScheme(), cert)
+	c := Controller{Client: client, Dynamic: dyn, Namespace: "control", Enabled: true, CertManagerEnabled: true, GracePeriod: time.Minute}
+	client.PrependReactor("create", "configmaps", func(action k8stesting.Action) (bool, runtime.Object, error) {
 		if action.GetNamespace() == "agents" {
 			return true, nil, context.DeadlineExceeded
 		}
 		return false, nil, nil
 	})
-	state := SwitchState{Phase: SwitchStable, ActiveSource: "builtin", NewCA: NormalizeBundle(builtin.Data["ca.crt"])}
-	if err := c.saveSwitchState(ctx, state); err != nil {
-		t.Fatal(err)
-	}
-	state, _, _ = AdvanceSwitch(state, "other", []byte("next-ca"), time.Now(), time.Minute, time.Hour)
-	state.PublishedAt = time.Time{}
-	if err := c.saveSwitchState(ctx, state); err != nil {
-		t.Fatal(err)
-	}
-	if err := c.publish(ctx, []byte("bundle")); err == nil {
+	if err := c.reconcileActive(ctx, builtin); err == nil {
 		t.Fatal("expected injected publish failure")
 	}
-	state.PublishedAt = time.Time{}
-	if err := c.saveSwitchState(ctx, state); err != nil {
-		t.Fatal(err)
-	}
-	got, err := c.loadSwitchState(ctx, nil)
+	state, err := client.CoreV1().ConfigMaps("control").Get(ctx, switchStateName, metav1.GetOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !got.PublishedAt.IsZero() {
+	if state.Data["phase"] != string(SwitchOverlap) || state.Data["publishedAt"] != "" {
 		t.Fatal("publish failure started grace clock")
+	}
+	active, err := client.CoreV1().Secrets("control").Get(ctx, ActiveSecretName, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(active.Data["tls.crt"]) != string(builtin.Data["tls.crt"]) {
+		t.Fatal("publish failure activated target certificate")
+	}
+}
+
+func TestReconcileActiveMissingCAFromKeepsBuiltinAndReportsReason(t *testing.T) {
+	ctx := context.Background()
+	client := kubeFake.NewSimpleClientset()
+	builtin, err := Generate("agenthive", "control", "cluster.local", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	builtin.Namespace = "control"
+	client.CoreV1().Secrets("control").Create(ctx, builtin, metav1.CreateOptions{})
+	candidate := builtin.DeepCopy()
+	candidate.Name = CertManagerSecretName
+	candidate.Data["ca.crt"] = nil
+	client.CoreV1().Secrets("control").Create(ctx, candidate, metav1.CreateOptions{})
+	cert := &unstructured.Unstructured{Object: map[string]interface{}{"apiVersion": "cert-manager.io/v1", "kind": "Certificate", "metadata": map[string]interface{}{"name": "agenthive-internal-tls", "namespace": "control"}, "status": map[string]interface{}{"conditions": []interface{}{map[string]interface{}{"type": "Ready", "status": "True"}}}}}
+	dyn := fake.NewSimpleDynamicClient(runtime.NewScheme(), cert)
+	c := Controller{Client: client, Dynamic: dyn, Namespace: "control", Enabled: true, CertManagerEnabled: true, CAConfigMap: "missing-bundle", CAKey: "ca.crt"}
+	if err := c.reconcileActive(ctx, builtin); err != nil {
+		t.Fatal(err)
+	}
+	active, err := client.CoreV1().Secrets("control").Get(ctx, ActiveSecretName, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(active.Data["tls.crt"]) != string(builtin.Data["tls.crt"]) {
+		t.Fatal("missing caFrom object changed the active certificate")
+	}
+	state, err := client.CoreV1().ConfigMaps("control").Get(ctx, switchStateName, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(state.Data["reason"], "missing-bundle") {
+		t.Fatalf("missing caFrom reason was not persisted: %q", state.Data["reason"])
+	}
+}
+
+func TestUnreadyCertificateOrMissingCAKeepsBuiltinAndPersistsReason(t *testing.T) {
+	cases := []struct {
+		name        string
+		certificate *unstructured.Unstructured
+		ca          []byte
+		want        string
+	}{
+		{"not ready", &unstructured.Unstructured{Object: map[string]interface{}{"apiVersion": "cert-manager.io/v1", "kind": "Certificate", "metadata": map[string]interface{}{"name": "agenthive-internal-tls", "namespace": "control"}, "status": map[string]interface{}{"conditions": []interface{}{map[string]interface{}{"type": "Ready", "status": "False", "reason": "IssuerNotFound"}}}}}, []byte("external-ca"), "IssuerNotFound"},
+		{"missing certificate", nil, []byte("external-ca"), "not found"},
+		{"no CA", &unstructured.Unstructured{Object: map[string]interface{}{"apiVersion": "cert-manager.io/v1", "kind": "Certificate", "metadata": map[string]interface{}{"name": "agenthive-internal-tls", "namespace": "control"}, "status": map[string]interface{}{"conditions": []interface{}{map[string]interface{}{"type": "Ready", "status": "True"}}}}}, nil, "no ca.crt or caFrom configured"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			client := kubeFake.NewSimpleClientset()
+			builtin, _ := Generate("agenthive", "control", "cluster.local", time.Now())
+			builtin.Namespace = "control"
+			client.CoreV1().Secrets("control").Create(ctx, builtin, metav1.CreateOptions{})
+			candidate := builtin.DeepCopy()
+			candidate.Name = CertManagerSecretName
+			candidate.Data["ca.crt"] = tc.ca
+			candidate.Data["tls.crt"] = []byte("external leaf")
+			client.CoreV1().Secrets("control").Create(ctx, candidate, metav1.CreateOptions{})
+			objects := []runtime.Object{}
+			if tc.certificate != nil {
+				objects = append(objects, tc.certificate)
+			}
+			dyn := fake.NewSimpleDynamicClient(runtime.NewScheme(), objects...)
+			c := Controller{Client: client, Dynamic: dyn, Namespace: "control", Enabled: true, CertManagerEnabled: true}
+			if err := c.reconcileActive(ctx, builtin); err != nil {
+				t.Fatal(err)
+			}
+			active, err := client.CoreV1().Secrets("control").Get(ctx, ActiveSecretName, metav1.GetOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(active.Data["tls.crt"]) != string(builtin.Data["tls.crt"]) {
+				t.Fatal("unready source changed active certificate")
+			}
+			state, err := client.CoreV1().ConfigMaps("control").Get(ctx, switchStateName, metav1.GetOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(strings.ToLower(state.Data["reason"]), strings.ToLower(tc.want)) {
+				t.Fatalf("reason %q does not contain %q", state.Data["reason"], tc.want)
+			}
+		})
+	}
+}
+
+func TestReconcileActiveSameCABuiltinRenewalCopiesActiveLeaf(t *testing.T) {
+	ctx := context.Background()
+	client := kubeFake.NewSimpleClientset()
+	builtin, _ := Generate("agenthive", "control", "cluster.local", time.Now())
+	builtin.Namespace = "control"
+	client.CoreV1().Secrets("control").Create(ctx, builtin, metav1.CreateOptions{})
+	active, _ := EnsureActiveSecret(client, "control", builtin)
+	active.Data["tls.crt"] = []byte("previous leaf")
+	client.CoreV1().Secrets("control").Update(ctx, active, metav1.UpdateOptions{})
+	c := Controller{Client: client, Namespace: "control", Enabled: true}
+	if err := c.reconcileActive(ctx, builtin); err != nil {
+		t.Fatal(err)
+	}
+	active, _ = client.CoreV1().Secrets("control").Get(ctx, ActiveSecretName, metav1.GetOptions{})
+	if string(active.Data["tls.crt"]) != string(builtin.Data["tls.crt"]) {
+		t.Fatal("same-CA renewal did not refresh active leaf")
+	}
+	state, _ := client.CoreV1().ConfigMaps("control").Get(ctx, switchStateName, metav1.GetOptions{})
+	if state.Data["phase"] != string(SwitchStable) {
+		t.Fatalf("same-CA renewal entered transition: %s", state.Data["phase"])
+	}
+}
+
+func TestReconcileActiveSameCACertManagerRenewalCopiesActiveLeaf(t *testing.T) {
+	ctx := context.Background()
+	client := kubeFake.NewSimpleClientset()
+	builtin, _ := Generate("agenthive", "control", "cluster.local", time.Now())
+	builtin.Namespace = "control"
+	client.CoreV1().Secrets("control").Create(ctx, builtin, metav1.CreateOptions{})
+	candidate := builtin.DeepCopy()
+	candidate.Name = CertManagerSecretName
+	candidate.Data["ca.crt"] = []byte("external-ca")
+	candidate.Data["tls.crt"] = []byte("renewed external leaf")
+	client.CoreV1().Secrets("control").Create(ctx, candidate, metav1.CreateOptions{})
+	cert := &unstructured.Unstructured{Object: map[string]interface{}{"apiVersion": "cert-manager.io/v1", "kind": "Certificate", "metadata": map[string]interface{}{"name": "agenthive-internal-tls", "namespace": "control"}, "status": map[string]interface{}{"conditions": []interface{}{map[string]interface{}{"type": "Ready", "status": "True"}}}}}
+	dyn := fake.NewSimpleDynamicClient(runtime.NewScheme(), cert)
+	state := SwitchState{Phase: SwitchStable, ActiveSource: "cert-manager", NewCA: NormalizeBundle(candidate.Data["ca.crt"])}
+	active, _ := EnsureActiveSecret(client, "control", builtin)
+	active.Data["tls.crt"] = []byte("previous external leaf")
+	client.CoreV1().Secrets("control").Update(ctx, active, metav1.UpdateOptions{})
+	c := Controller{Client: client, Dynamic: dyn, Namespace: "control", Enabled: true, CertManagerEnabled: true}
+	if err := c.saveSwitchState(ctx, state); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.reconcileActive(ctx, builtin); err != nil {
+		t.Fatal(err)
+	}
+	active, _ = client.CoreV1().Secrets("control").Get(ctx, ActiveSecretName, metav1.GetOptions{})
+	if string(active.Data["tls.crt"]) != string(candidate.Data["tls.crt"]) {
+		t.Fatal("same-CA cert-manager renewal did not refresh active leaf")
+	}
+	stateCM, _ := client.CoreV1().ConfigMaps("control").Get(ctx, switchStateName, metav1.GetOptions{})
+	if stateCM.Data["phase"] != string(SwitchStable) {
+		t.Fatalf("same-CA renewal entered transition: %s", stateCM.Data["phase"])
+	}
+}
+
+func TestLegacyInstallPublishesOnlyBuiltinCA(t *testing.T) {
+	ctx := context.Background()
+	client := kubeFake.NewSimpleClientset(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "agent", Labels: map[string]string{ManagedByLabel: ManagedByValue}}})
+	builtin, _ := Generate("agenthive", "control", "cluster.local", time.Now())
+	builtin.Namespace = "control"
+	client.CoreV1().Secrets("control").Create(ctx, builtin, metav1.CreateOptions{})
+	c := Controller{Client: client, Namespace: "control", Enabled: true}
+	if err := c.reconcileActive(ctx, builtin); err != nil {
+		t.Fatal(err)
+	}
+	ca, err := client.CoreV1().ConfigMaps("agent").Get(ctx, CAConfigMapName, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ca.Data["ca.crt"] != string(builtin.Data["ca.crt"]) {
+		t.Fatal("legacy install did not preserve the exact built-in CA")
 	}
 }

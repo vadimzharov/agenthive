@@ -73,3 +73,43 @@ func TestAgentHiveCertManagerCertificateGuardAndManifest(t *testing.T) {
 	}
 	t.Fatal("Certificate manifest was not rendered")
 }
+
+func TestAgentHiveCertManagerCAFromValidationMessages(t *testing.T) {
+	chart, err := loader.LoadDir("../../charts/agenthive")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name   string
+		caFrom map[string]any
+		issuer map[string]any
+		want   string
+	}{
+		{"issuer required", map[string]any{"configMap": "bundle", "key": "ca.crt"}, nil, "caFrom requires issuerRef"},
+		{"source required", map[string]any{"key": "ca.crt"}, map[string]any{"kind": "ClusterIssuer", "name": "internal-ca"}, "caFrom requires configMap or secret"},
+		{"one source only", map[string]any{"configMap": "bundle", "secret": "bundle", "key": "ca.crt"}, map[string]any{"kind": "ClusterIssuer", "name": "internal-ca"}, "caFrom must specify exactly one"},
+		{"key required", map[string]any{"configMap": "bundle"}, map[string]any{"kind": "ClusterIssuer", "name": "internal-ca"}, "caFrom requires key"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cm := map[string]any{}
+			if tc.issuer != nil {
+				cm["issuerRef"] = tc.issuer
+			}
+			if tc.caFrom != nil {
+				cm["caFrom"] = tc.caFrom
+			}
+			values := map[string]any{"auth": map[string]any{"mode": "none"}, "tls": map[string]any{"internal": map[string]any{"certManager": cm}}}
+			caps := *chartutil.DefaultCapabilities
+			caps.APIVersions = append(caps.APIVersions, "cert-manager.io/v1/Certificate")
+			rv, err := chartutil.ToRenderValues(chart, values, chartutil.ReleaseOptions{Name: "agenthive", Namespace: "control"}, &caps)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = engine.Render(chart, rv)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("render error = %v; want containing %q", err, tc.want)
+			}
+		})
+	}
+}
