@@ -66,11 +66,12 @@ func (p *Provisioner) ensureNetworkPoliciesUnlocked(ctx context.Context, namespa
 // once, and returns the saved operator choice thereafter.
 func (p *Provisioner) NetworkPolicySettings(ctx context.Context) (NetworkPolicySetting, bool, error) {
 	p.CheckCiliumCRD(ctx)
-	if p.networkPolicySetting.Load() == nil {
+	if !p.networkPolicyInitialized.Load() {
 		p.networkPolicyMu.Lock()
 		defer p.networkPolicyMu.Unlock()
-		if p.networkPolicySetting.Load() == nil {
+		if !p.networkPolicyInitialized.Load() {
 			if err := p.initNetworkPolicySetting(ctx); err != nil {
+				log.Printf("ERROR network policy settings initialization: %v", err)
 				return NetworkPolicySetting{}, false, err
 			}
 		}
@@ -147,8 +148,9 @@ func (p *Provisioner) SetNetworkPolicySettings(ctx context.Context, setting Netw
 	}
 	p.networkPolicyMu.Lock()
 	defer p.networkPolicyMu.Unlock()
-	if p.networkPolicySetting.Load() == nil {
+	if !p.networkPolicyInitialized.Load() {
 		if err := p.initNetworkPolicySetting(ctx); err != nil {
+			log.Printf("ERROR network policy settings initialization: %v", err)
 			return 0, nil, err
 		}
 	}
