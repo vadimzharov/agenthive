@@ -73,6 +73,22 @@ export function SchemaRenderer({ schema = [], values = {}, onChange, disabled = 
           );
         }
 
+        if (setting.type === "integer") {
+          return (
+            <Field key={setting.key} label={<>{label}{flags}{schemaHint && <span className="ml-1">{schemaHint}</span>}</>} hint={hint}>
+              <Input
+                type="number"
+                step="1"
+                min={setting.min ?? undefined}
+                max={setting.max ?? undefined}
+                value={value ?? ""}
+                disabled={fieldDisabled}
+                onChange={(event) => update(setting.key, event.target.value === "" ? undefined : Number(event.target.value))}
+              />
+            </Field>
+          );
+        }
+
         if (setting.type === "image") {
           const image = value || {};
           return (

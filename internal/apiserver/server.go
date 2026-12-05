@@ -248,6 +248,7 @@ func (s *Server) routes() {
 	// closing itself -- see handleCheckCreate's own doc comment.
 	s.route("POST /api/instances/check", user, s.handleCheckCreate)
 	s.route("GET /api/instances/{id}", owner, s.handleGet)
+	s.route("GET /api/instances/{id}/agenthive-access/key", owner, s.handleGetInstanceAccessKeyMetadata)
 	s.route("POST /api/instances/{id}/agenthive-access/rotate", owner, s.handleRotateInstanceAccessKey)
 	s.route("GET /api/instances/{id}/tasks", owner, s.handleListTasks)
 	s.route("GET /api/instances/{id}/sessions", owner, s.handleListSessions)
@@ -785,6 +786,46 @@ func (s *Server) handleRotateInstanceAccessKey(w http.ResponseWriter, r *http.Re
 	}
 	s.provisioner.AuditInstanceKey(r.Context(), "rotate", *spec, keyID, nil)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+type instanceAccessKeyMetadata struct {
+	ID        string  `json:"id"`
+	CreatedAt string  `json:"createdAt"`
+	LastUsed  *string `json:"lastUsed"`
+}
+
+func (s *Server) handleGetInstanceAccessKeyMetadata(w http.ResponseWriter, r *http.Request) {
+	spec, _, _ := s.instanceFor(w, r)
+	if spec == nil {
+		return
+	}
+	if s.instanceKeyResolver == nil || s.apiKeyStore == nil {
+		writeError(w, http.StatusInternalServerError, errors.New("instance access key metadata is unavailable"))
+		return
+	}
+	resolved, err := s.instanceKeyResolver.ResolveInstanceKey(r.Context(), spec.ID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	if !resolved.Enabled || s.apiKeyStore == nil {
+		writeError(w, http.StatusNotFound, errors.New("instance access key not found"))
+		return
+	}
+	meta, found, err := s.apiKeyStore.InstanceKeyMetadata(r.Context(), spec.ID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	if !found {
+		writeError(w, http.StatusNotFound, errors.New("instance access key not found"))
+		return
+	}
+	response := instanceAccessKeyMetadata{ID: meta["id"].(string), CreatedAt: meta["createdAt"].(string)}
+	if used, ok := meta["lastUsed"].(string); ok {
+		response.LastUsed = &used
+	}
+	writeJSON(w, http.StatusOK, response)
 }
 
 // handleCreateAPIKey creates a new API key for the authenticated user.

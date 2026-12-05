@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import { Plus, TriangleAlert } from "lucide-react";
 import { SchemaRenderer } from "../capabilities/SchemaRenderer";
 import { Button } from "../ui/button";
@@ -10,6 +10,8 @@ import { isOfferable } from "./capabilityCompat.js";
 import { Pill } from "./DialogStepper";
 import { cn } from "../../lib/utils";
 import { CapabilitySecurityNotes } from "./CapabilitySecurityNotes.js";
+import { api } from "../../lib/api";
+import { childCounts } from "../../lib/agenthiveAccess.js";
 
 const HEX_CLIP = "polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%)";
 
@@ -51,11 +53,22 @@ export function CapabilitiesStep({
   buildkitIsolation,
   renderConfig,
   configSummary,
+  isChild = false,
+  instanceId,
 }) {
   const [pickerOpen, setPickerOpen] = useState(false);
   // The row whose settings are open (mockup: Configure / Done).
   const [openId, setOpenId] = useState(null);
   const [viewCap, setViewCap] = useState(null);
+  const [activeChildren, setActiveChildren] = useState(null);
+  useEffect(() => {
+    if (!instanceId || !selected["agenthive-access"]) { setActiveChildren(null); return; }
+    let live = true;
+    api.listInstances({ parent: instanceId }).then((list) => {
+      if (live) setActiveChildren(childCounts(list || [], selected["agenthive-access"]?.maxChildren).active);
+    }).catch(() => { if (live) setActiveChildren(null); });
+    return () => { live = false; };
+  }, [instanceId, selected["agenthive-access"]?.maxChildren, !!selected["agenthive-access"]]);
 
   const addedIds = useMemo(() => new Set(capabilityIdsForDisplay(selected)), [selected]);
   const added = useMemo(() =>
@@ -64,13 +77,13 @@ export function CapabilitiesStep({
   );
 
   const notAdded = useMemo(() =>
-    catalog.filter((c) => isOfferable(c, agentType, mode) && !addedIds.has(c.id)),
-    [catalog, agentType, mode, addedIds]
+    catalog.filter((c) => isOfferable(c, agentType, mode) && !addedIds.has(c.id) && !(isChild && c.id === "agenthive-access")),
+    [catalog, agentType, mode, addedIds, isChild]
   );
 
   const unavailable = useMemo(() =>
-    catalog.filter((c) => !c.available && !Object.hasOwn(selected, c.id) && c.id !== "toolbox"),
-    [catalog, selected]
+    catalog.filter((c) => !c.available && !Object.hasOwn(selected, c.id) && c.id !== "toolbox" && !(isChild && c.id === "agenthive-access")),
+    [catalog, selected, isChild]
   );
 
   const categories = useMemo(() => {
@@ -121,6 +134,7 @@ export function CapabilitiesStep({
   }, [notAdded, unavailable, toolboxEnabled, isAdmin]);
 
   function handleAdd(item) {
+    if (isChild && item.id === "agenthive-access") return;
     if (!item.available) return;
     const cap = catalog.find((c) => c.id === item.id);
     if (!cap) return;
@@ -177,7 +191,7 @@ export function CapabilitiesStep({
         </p>
       )}
       <div className="mb-4 flex flex-col gap-2">
-        {added.map((capability) => {
+        {added.filter((cap) => !(isChild && cap.id === "agenthive-access")).map((capability) => {
           const builtIn = (capability.compatibility?.builtInFor || []).includes(agentType);
           const needsToolbox = capability.requires?.toolbox && !toolboxEnabled;
           const isBuildkit = capability.id === "buildkit";
@@ -208,6 +222,7 @@ export function CapabilitiesStep({
                   ) : (
                     <p className="truncate text-[11.5px] text-muted-foreground">{summary}</p>
                   )}
+                  {capability.id === "agenthive-access" && <p className="text-[11px] text-muted-foreground">Max concurrent children: {selected[capability.id]?.maxChildren ?? 3}{activeChildren !== null && ` · Active children: ${activeChildren} of ${selected[capability.id]?.maxChildren ?? 3}`}{activeChildren !== null && activeChildren >= (selected[capability.id]?.maxChildren ?? 3) && <span className="ml-1 text-amber-400">Limit reached; the server will reject another child.</span>}</p>}
                 </div>
                 <div className="flex w-full shrink-0 items-center justify-end gap-1 sm:w-auto">
                   <Button type="button" variant="secondary" size="sm" className="h-7 px-2.5 text-xs" onClick={() => setViewCap(capability)}>View</Button>

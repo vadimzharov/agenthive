@@ -53,6 +53,8 @@ export const api = {
     return request(`/api/instances${qs ? "?" + qs : ""}`);
   },
   getInstance: (id) => request(`/api/instances/${encodeURIComponent(id)}`),
+  getInstanceAccessKeyMetadata: (id) => request(`/api/instances/${encodeURIComponent(id)}/agenthive-access/key`),
+  rotateInstanceAccessKey: (id) => request(`/api/instances/${encodeURIComponent(id)}/agenthive-access/rotate`, { method: "POST" }),
   // Create/Update/Delete return 202 Accepted with the instance and a
   // requestId as soon as the change is saved (issue #147); the controller
   // applies it in the background. This polls until it's done: resolves to

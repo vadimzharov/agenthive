@@ -47,6 +47,13 @@ export function CatalogList({ instances = [], onSelect, isAdmin }) {
     const ds = c.definitionStatus;
     return ds && (!ds.valid || ds.newerBuiltInAvailable);
   }).length, [capabilities]);
+  // Known categories first, in their order, then any other category a
+  // capability declares (agenthive-access is "Orchestration"), so no
+  // capability is left off the page.
+  const categories = useMemo(() => [
+    ...CATEGORIES,
+    ...[...new Set(capabilities.map((c) => c.category).filter((c) => c && !CATEGORIES.includes(c)))].sort(),
+  ], [capabilities]);
   const filtered = useMemo(() => capabilities.filter((capability) => {
     const text = `${capability.displayName} ${capability.id} ${capability.summary} ${capability.category}`.toLowerCase();
     const needsAttention = capability.tier === "extension" && capability.definitionStatus && (!capability.definitionStatus.valid || capability.definitionStatus.newerBuiltInAvailable);
@@ -74,7 +81,7 @@ export function CatalogList({ instances = [], onSelect, isAdmin }) {
         <button type="button" onClick={() => setAttentionOnly((value) => !value)} aria-pressed={attentionOnly} className={`rounded-md border px-3 py-2 text-xs ${attentionOnly ? "border-accent text-accent" : "border-border text-muted-foreground"}`}>Needs attention <span className="ml-1 rounded-full bg-muted px-1.5">{attentionCount}</span></button>
       </div>
       {error && <p className="text-sm text-destructive">Failed to load capabilities: {error}</p>}
-      {loading ? <p className="py-5 text-sm text-muted-foreground">Loading…</p> : CATEGORIES.map((category) => {
+      {loading ? <p className="py-5 text-sm text-muted-foreground">Loading…</p> : categories.map((category) => {
         const group = filtered.filter((capability) => capability.category === category);
         if (group.length === 0) return null;
         return <section key={category} className="space-y-2"><h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{category}</h4>

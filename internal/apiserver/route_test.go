@@ -253,6 +253,7 @@ var goldenRoutes = []struct {
 	{"POST /api/instances", user, false},
 	{"POST /api/instances/check", user, false},
 	{"GET /api/instances/{id}", owner, false},
+	{"GET /api/instances/{id}/agenthive-access/key", owner, false},
 	{"POST /api/instances/{id}/agenthive-access/rotate", owner, false},
 	{"GET /api/instances/{id}/tasks", owner, false},
 	{"GET /api/instances/{id}/sessions", owner, false},
@@ -1575,6 +1576,19 @@ func TestDocsContentTypeHelper(t *testing.T) {
 		got := docsContentType(tc.name)
 		if got != tc.want {
 			t.Errorf("docsContentType(%q) = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+// An instance key must not read key metadata or rotate keys: those are
+// owner actions on the orchestrator, never something its own key does.
+func TestInstanceKeysCannotReachAccessKeyRoutes(t *testing.T) {
+	for _, pattern := range []string{
+		"GET /api/instances/{id}/agenthive-access/key",
+		"POST /api/instances/{id}/agenthive-access/rotate",
+	} {
+		if instanceAllowedPatterns[pattern] {
+			t.Errorf("%s is allowed for instance keys", pattern)
 		}
 	}
 }

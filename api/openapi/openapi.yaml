@@ -809,6 +809,43 @@ paths:
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
 
+  /api/instances/{id}/agenthive-access/key:
+    get:
+      operationId: getInstanceAccessKeyMetadata
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: true
+      summary: Get instance access key metadata
+      description: Returns lifecycle metadata only. The key value, digest and Secret data are never returned.
+      tags:
+        - Instances
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        "200":
+          description: Instance key metadata
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [id, createdAt, lastUsed]
+                properties:
+                  id: {type: string}
+                  createdAt: {type: string}
+                  lastUsed: {type: [string, "null"]}
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /api/instances/{id}/agenthive-access/rotate:
     post:
       operationId: rotateInstanceAccessKey

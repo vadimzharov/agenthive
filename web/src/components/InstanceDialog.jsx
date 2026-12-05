@@ -1756,6 +1756,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     buildkitIsolation={buildkitIsolationSetting}
                     renderConfig={(id) => (id === "toolbox" ? toolboxConfig : null)}
                     configSummary={(id) => (id === "toolbox" ? toolboxSummary : "")}
+                    isChild={!!instance?.spec?.parentId}
+                    instanceId={instance?.spec?.id}
                   />
                 )}
 
