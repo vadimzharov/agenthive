@@ -27,6 +27,33 @@ func registryCredentialIDsFromCapabilities(capabilities map[string]json.RawMessa
 	return ids, true, nil
 }
 
+// setRegistryCredentialIDs keeps IDs resolved from dockerConfigCredentialNames
+// in the canonical buildkit capability so normalization cannot discard them.
+func setRegistryCredentialIDs(capabilities map[string]json.RawMessage, ids []string) error {
+	if capabilities == nil {
+		return fmt.Errorf("capabilities map is required to attach buildkit credentials")
+	}
+	var buildkit map[string]json.RawMessage
+	if raw := capabilities["buildkit"]; len(raw) != 0 {
+		if err := json.Unmarshal(raw, &buildkit); err != nil || buildkit == nil {
+			return fmt.Errorf("capabilities.buildkit must be an object")
+		}
+	} else {
+		buildkit = map[string]json.RawMessage{}
+	}
+	raw, err := json.Marshal(ids)
+	if err != nil {
+		return err
+	}
+	buildkit["registryCredentialIds"] = raw
+	encoded, err := json.Marshal(buildkit)
+	if err != nil {
+		return err
+	}
+	capabilities["buildkit"] = encoded
+	return nil
+}
+
 // normalizeCapabilities makes the flat capability fields on spec derived
 // from the capabilities map. If spec.Capabilities is nil it builds the map
 // from the existing flat fields (legacy instances). Otherwise it recomputes
@@ -220,4 +247,12 @@ func surfaceHostFromCapability(raw json.RawMessage) string {
 		return ""
 	}
 	return surface.Host
+}
+
+func capabilityToolboxDelivery(capabilities map[string]json.RawMessage) string {
+	var toolbox struct {
+		Delivery string `json:"delivery"`
+	}
+	_ = json.Unmarshal(capabilities["toolbox"], &toolbox)
+	return toolbox.Delivery
 }

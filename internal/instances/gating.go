@@ -36,15 +36,6 @@ func (p *Provisioner) validateCreateGating(ctx context.Context, req CreateReques
 		if req.IngressHost != nil && *req.IngressHost != "" {
 			fields = append(fields, "ingressHost")
 		}
-		if req.CodeServerHost != nil && *req.CodeServerHost != "" {
-			fields = append(fields, "codeServerHost")
-		}
-		if req.BrowserHost != nil && *req.BrowserHost != "" {
-			fields = append(fields, "browserHost")
-		}
-		if req.OpencodeTerminalHost != nil && *req.OpencodeTerminalHost != "" {
-			fields = append(fields, "opencodeTerminalHost")
-		}
 		for _, surface := range []struct{ capability, key, field string }{
 			{"browser", "web", "capabilities.browser.web.host"},
 			{"code-server", "ide", "capabilities.code-server.ide.host"},
@@ -58,14 +49,14 @@ func (p *Provisioner) validateCreateGating(ctx context.Context, req CreateReques
 
 	// Buildkit
 	if !settings.AllowBuildkit {
-		if req.BuildkitEnabled != nil && *req.BuildkitEnabled || capabilityMapEnables(req.Capabilities, "buildkit") {
+		if capabilityMapEnables(req.Capabilities, "buildkit") {
 			fields = append(fields, "capabilities.buildkit")
 		}
 	}
 
 	// K8s sandbox
 	if !settings.AllowK8sSandbox {
-		if req.K8sSandboxEnabled != nil && *req.K8sSandboxEnabled || capabilityMapEnables(req.Capabilities, "k8s-sandbox") {
+		if capabilityMapEnables(req.Capabilities, "k8s-sandbox") {
 			fields = append(fields, "capabilities.k8s-sandbox")
 		}
 	}
@@ -155,15 +146,6 @@ func (p *Provisioner) validateUpdateGating(ctx context.Context, req UpdateReques
 		if req.IngressHost != nil && *req.IngressHost != "" && *req.IngressHost != existing.IngressHost {
 			fields = append(fields, "ingressHost")
 		}
-		if req.CodeServerHost != nil && *req.CodeServerHost != "" && *req.CodeServerHost != existing.CodeServerHost {
-			fields = append(fields, "codeServerHost")
-		}
-		if req.BrowserHost != nil && *req.BrowserHost != "" && *req.BrowserHost != existing.BrowserHost {
-			fields = append(fields, "browserHost")
-		}
-		if req.OpencodeTerminalHost != nil && *req.OpencodeTerminalHost != "" && *req.OpencodeTerminalHost != existing.OpencodeTerminalHost {
-			fields = append(fields, "opencodeTerminalHost")
-		}
 		for _, surface := range []struct{ capability, key, field, existing string }{
 			{"browser", "web", "capabilities.browser.web.host", existing.BrowserHost},
 			{"code-server", "ide", "capabilities.code-server.ide.host", existing.CodeServerHost},
@@ -177,14 +159,14 @@ func (p *Provisioner) validateUpdateGating(ctx context.Context, req UpdateReques
 
 	// Buildkit: only gate escalation (false → true). De-escalation is allowed.
 	if !settings.AllowBuildkit {
-		if req.BuildkitEnabled != nil && *req.BuildkitEnabled && !existing.BuildkitEnabled || capabilityMapEnables(req.Capabilities, "buildkit") && !capabilityMapEnables(existing.Capabilities, "buildkit") {
+		if capabilityMapEnables(req.Capabilities, "buildkit") && !capabilityMapEnables(existing.Capabilities, "buildkit") {
 			fields = append(fields, "capabilities.buildkit")
 		}
 	}
 
 	// K8s sandbox: only gate escalation (false → true). De-escalation is allowed.
 	if !settings.AllowK8sSandbox {
-		if req.K8sSandboxEnabled != nil && *req.K8sSandboxEnabled && !existing.K8sSandboxEnabled || capabilityMapEnables(req.Capabilities, "k8s-sandbox") && !capabilityMapEnables(existing.Capabilities, "k8s-sandbox") {
+		if capabilityMapEnables(req.Capabilities, "k8s-sandbox") && !capabilityMapEnables(existing.Capabilities, "k8s-sandbox") {
 			fields = append(fields, "capabilities.k8s-sandbox")
 		}
 	}

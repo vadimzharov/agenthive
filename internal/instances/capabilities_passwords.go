@@ -82,7 +82,7 @@ func routeSurfacePassword(flat *string, flatName, mapPath, fromMap string) error
 		return nil
 	}
 	if *flat != "" && *flat != fromMap {
-		return &CapabilityConflictError{FlatField: flatName, MapPath: mapPath}
+		return fmt.Errorf("%s conflicts with %s", flatName, mapPath)
 	}
 	*flat = fromMap
 	return nil
