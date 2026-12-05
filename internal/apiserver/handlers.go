@@ -181,6 +181,9 @@ func (s *Server) handleList(w http.ResponseWriter, r *http.Request) {
 	}
 	// Repeated ?tag= filters use OR semantics across user and visible system tags.
 	tagFilters := r.URL.Query()["tag"]
+	for i := range tagFilters {
+		tagFilters[i] = strings.ToLower(strings.TrimSpace(tagFilters[i]))
+	}
 	if len(tagFilters) > 0 {
 		var filtered []*instances.Instance
 		for _, inst := range list {

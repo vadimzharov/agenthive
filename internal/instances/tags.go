@@ -24,20 +24,29 @@ func ValidateTags(tags []string) ([]string, error) {
 	byKey := map[string]string{}
 	out := make([]string, 0, len(tags))
 	for _, raw := range tags {
-		tag := strings.ToLower(raw)
+		tag := strings.ToLower(strings.TrimSpace(raw))
 		key, value, hasValue := strings.Cut(tag, ":")
 		if !tagPartPattern.MatchString(key) || (hasValue && !tagPartPattern.MatchString(value)) {
-			return nil, fmt.Errorf("invalid tag %q", raw)
+			return nil, fmt.Errorf("tag %q is invalid; use a plain tag or key:value with 1-63 lowercase letters, digits, '-', '_' or '.' and alphanumeric ends", raw)
 		}
 		if reserved[key] {
 			return nil, fmt.Errorf("tag key %q is reserved", key)
 		}
 		if previous, ok := byKey[key]; ok {
-			return nil, fmt.Errorf("tags %q and %q use the same key", previous, tag)
+			if previous == tag {
+				continue
+			}
+			return nil, fmt.Errorf("tags may contain only one value for key %q", key)
 		}
 		byKey[key] = tag
 		out = append(out, tag)
 	}
 	sort.Strings(out)
-	return out, nil
+	unique := out[:0]
+	for _, tag := range out {
+		if len(unique) == 0 || unique[len(unique)-1] != tag {
+			unique = append(unique, tag)
+		}
+	}
+	return unique, nil
 }

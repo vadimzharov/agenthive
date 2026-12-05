@@ -1144,6 +1144,11 @@ func applyUpdateHosts(spec *StoredSpec, req UpdateRequest) {
 // hostname conflicts, issue #106). Returns warnings (hostname conflicts)
 // or an error (instance not found, validation failure).
 func (p *Provisioner) CheckUpdateAvailable(ctx context.Context, id string, req UpdateRequest) (checkCreateWarnings, error) {
+	if req.Tags != nil {
+		if _, err := ValidateTags(req.Tags); err != nil {
+			return checkCreateWarnings{}, err
+		}
+	}
 	if req.Env != nil {
 		if err := validateCustomEnv(req.Env); err != nil {
 			return checkCreateWarnings{}, err
@@ -2640,12 +2645,17 @@ func (p *Provisioner) toInstanceWithLibraryAndFingerprint(ctx context.Context, s
 }
 
 func systemTags(spec StoredSpec, ctx context.Context) []string {
-	tags := []string{"type:" + string(spec.AgentType), "mode:" + spec.Mode}
+	tags := []string{"type:" + firstNonEmpty(string(spec.AgentType), string(AgentOpenCode)), "mode:" + firstNonEmpty(spec.Mode, "persistent")}
 	if spec.ParentID != "" {
 		tags = append(tags, "parent:"+spec.ParentID)
 	}
 	for id := range spec.Capabilities {
 		tags = append(tags, "cap:"+id)
+	}
+	if spec.ToolboxDisabled {
+		tags = append(tags, "toolbox:off")
+	} else {
+		tags = append(tags, "toolbox:on")
 	}
 	if role.IsAdmin(ctx) {
 		tags = append(tags, "owner:"+effectiveOwner(spec.Owner))
