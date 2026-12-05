@@ -48,7 +48,7 @@ export function AgentsPage({
 }) {
   const [instanceDialogOpen, setInstanceDialogOpen] = useState(false);
   const readTagState = () => { const params = new URLSearchParams(window.location.search); return { tags: params.getAll("tag"), query: params.get("q") || "" }; };
-  const [tagState, setTagState] = useState(() => { try { return JSON.parse(localStorage.getItem("agentTagFilters") || "null") || readTagState(); } catch { return readTagState(); } });
+  const [tagState, setTagState] = useState(() => { const params = new URLSearchParams(window.location.search); if (params.has("tag") || params.has("q")) return readTagState(); try { return JSON.parse(localStorage.getItem("agentTagFilters") || "null") || readTagState(); } catch { return readTagState(); } });
   const [runningOnly, setRunningOnly] = useState(false);
   useEffect(() => { const update = () => setTagState(readTagState()); window.addEventListener("popstate", update); return () => window.removeEventListener("popstate", update); }, []);
   useEffect(() => { try { localStorage.setItem("agentTagFilters", JSON.stringify(tagState)); } catch {} const params = new URLSearchParams(window.location.search); params.delete("tag"); tagState.tags.forEach((tag) => params.append("tag", tag)); if (tagState.query) params.set("q", tagState.query); else params.delete("q"); const query = params.toString(); window.history.replaceState(window.history.state, "", `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`); }, [tagState]);
