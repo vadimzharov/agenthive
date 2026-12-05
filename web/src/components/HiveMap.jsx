@@ -745,8 +745,12 @@ export function HiveMap({ instances, loading, error, onSelect, onOpenAgentTab, o
         }}
       >
         <svg className="pointer-events-none absolute inset-0 h-full w-full overflow-visible" aria-hidden="true">
-          {instances.filter((inst) => inst.spec.parentId && posById.has(inst.spec.parentId) && posById.has(inst.spec.id)).map((inst) => {
-            const parent = posById.get(inst.spec.parentId); const child = posById.get(inst.spec.id);
+          {instances.map((inst) => {
+            // A position can be missing (the scatter can return fewer
+            // positions than ids), like the cluster render below guards.
+            const parent = inst.spec.parentId ? posById.get(inst.spec.parentId) : null;
+            const child = posById.get(inst.spec.id);
+            if (!parent || !child) return null;
             return <line key={`line-${inst.spec.id}`} x1={parent.x} y1={parent.y} x2={child.x} y2={child.y} stroke="hsl(var(--accent))" strokeOpacity=".45" strokeWidth="2" strokeDasharray="5 5" />;
           })}
         </svg>

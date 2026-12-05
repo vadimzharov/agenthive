@@ -82,7 +82,7 @@ export function CapabilitiesStep({
   );
 
   const unavailable = useMemo(() =>
-    catalog.filter((c) => !c.available && !Object.hasOwn(selected, c.id) && (c.id !== "toolbox" || c.id === "agenthive-access") && !(isChild && c.id === "agenthive-access")),
+    catalog.filter((c) => !c.available && !Object.hasOwn(selected, c.id) && c.id !== "toolbox" && !(isChild && c.id === "agenthive-access")),
     [catalog, selected, isChild]
   );
 
