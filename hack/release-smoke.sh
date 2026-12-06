@@ -16,6 +16,8 @@ SSH_CREDENTIAL=github-deploy-key
 LLM_CREDENTIAL=homelab-creds
 LLM_KEY_ENV=LLM_API_KEY
 TEST_FORCE_DEGRADED=false
+TEST_CREATE_PENDING_ERROR=false
+TEST_HTTP_ERROR_HOST=${TEST_HTTP_ERROR_HOST:-}
 LOCAL_PORT=0
 RECOVER_TIMEOUT=600
 DELETE_RECORD_TIMEOUT=180
@@ -55,6 +57,7 @@ usage() {
         '  --request-timeout SECS  Timeout for waiting API calls (default: 900)' \
         '  --self-test             Run offline unit tests' \
         '  --test-force-degraded   Test-only: use a malformed OpenCode model limit to exercise failure diagnostics' \
+        '  --test-create-pending-error Test-only: use TEST_HTTP_ERROR_HOST and SSH credentials to hit post-record create errors' \
         '  --help                  Show this help'
 }
 
@@ -463,6 +466,13 @@ create_instance() {
     local http_code response id phase elapsed=0 response_file
     if [[ "$TEST_FORCE_DEGRADED" == true ]]; then
         payload=$(jq -c '. + {opencodeConfigJson:"{\"model\":\"llm/diagnostic-model\",\"provider\":{\"llm\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"diagnostic\",\"options\":{\"baseURL\":\"http://127.0.0.1:1\",\"apiKey\":\"unused\"},\"models\":{\"diagnostic-model\":{\"name\":\"diagnostic\",\"limit\":{\"context\":180000}}}}}}"} | del(.repos,.sshCredentialId)' <<<"$payload")
+    fi
+    if [[ "$TEST_CREATE_PENDING_ERROR" == true ]]; then
+        [[ -n "$TEST_HTTP_ERROR_HOST" ]] || die '--test-create-pending-error requires TEST_HTTP_ERROR_HOST'
+        local test_ssh_id
+        test_ssh_id=$(credential_id "$SSH_CREDENTIAL" ssh) || test_ssh_id=""
+        [[ -n "$test_ssh_id" ]] || die "--test-create-pending-error requires SSH credential '$SSH_CREDENTIAL'"
+        payload=$(jq -c --arg ssh "$test_ssh_id" --arg host "$TEST_HTTP_ERROR_HOST" '. + {repos:[{url:("ssh://git@" + $host + "/x.git")}],sshCredentialId:$ssh}' <<<"$payload")
     fi
     CREATE_FAILURE_DETAIL=""
     [[ -z "$CREATE_FAILURE_FILE" ]] || : >"$CREATE_FAILURE_FILE"
@@ -2481,6 +2491,7 @@ parse_args() {
             --request-timeout) (($# >= 2)) || die 'missing --request-timeout value'; REQUEST_TIMEOUT=$2; shift 2 ;;
             --self-test) run_self_test; exit $? ;;
             --test-force-degraded) TEST_FORCE_DEGRADED=true; shift ;;
+            --test-create-pending-error) TEST_CREATE_PENDING_ERROR=true; shift ;;
             --help) usage; exit 0 ;;
             *) die "unknown argument: $1" ;;
         esac
