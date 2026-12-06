@@ -27,52 +27,61 @@ Other agents and namespaces can't reach them, on an enforcing CNI.
 
 ## Keep users' agents apart
 
-`networkPolicy.exposedPorts` decides who can reach an agent's UI ports:
+The **Network policy** tile on **Settings** controls which sources can
+reach agent UI ports. The saved setting applies across agent, sandbox and
+capability namespaces when you save it; it does not require an AgentHive
+restart.
 
-- **`open` (the default):** any pod in the cluster. The agent's password
-  is the only barrier between users' agents.
-- **`restricted`:** only the agent's own namespace, its sandbox namespace,
-  AgentHive itself (for the terminal and browser tabs) and the peers you
-  list in `networkPolicy.ingressFrom`. Another user's agent is refused. It
-  takes effect only with `auth.mode` `local` or `proxy`; under `none`,
-  AgentHive logs that it's ignored and keeps `open`.
+Choose one of three modes:
 
-With several users, use `restricted`. Set `ingressFrom` to where your
-ingress controller or Gateway connects from, or agents' public hostnames
-stop answering:
+- **Open:** any pod in the cluster can reach the agent UI ports. The agent's
+  password is the only barrier between users' agents.
+- **Restricted:** only the agent's own namespace, its sandbox namespace,
+  AgentHive itself (for terminal and browser tabs), and the peers listed in
+  **Ingress peers** can reach those ports.
+- **Restricted with Cilium:** the same restrictions, with Cilium's `ingress`
+  entity allowed as well. Use this for a Cilium Gateway API proxy running on
+  the host network: a standard Kubernetes NetworkPolicy peer cannot select
+  that traffic. This mode is available when the CiliumNetworkPolicy CRD is
+  installed.
 
-```yaml
-networkPolicy:
-  exposedPorts: restricted     # open (default) | restricted
-  ingressFrom:                 # NetworkPolicy peers, as in a NetworkPolicy
-    - namespaceSelector:
-        matchLabels:
-          kubernetes.io/metadata.name: ingress-nginx
-  ciliumGatewayIngress: auto   # auto (default) | false
-```
+With restricted modes, configure the ingress peers where your ingress
+controller or Gateway connects from, or agents' public hostnames may stop
+answering. Enter peers as a YAML or JSON list of Kubernetes
+`NetworkPolicyPeer` objects. With no peers, the UI warns that public
+hostnames will stop answering.
 
-The policies apply to existing agents when AgentHive starts, and to new or
-edited ones as they're applied. Switching back to `open` restores the open
-rule on the next start.
+**With `auth.mode: none`, restrictions are ignored.** The saved mode and
+peers remain visible, but the effective mode is open. Use `local` or `proxy`
+authentication for restricted network policies to take effect.
 
-### Cilium's Gateway API
+The chart values `networkPolicy.mode` and `networkPolicy.ingressFrom` only
+seed this setting: AgentHive stores it the first time it starts without a
+stored setting (a new install, or the first start after upgrading from a
+version before v0.7.2). From then on the stored setting wins, and later
+changes to these chart values are ignored; AgentHive logs a line at startup
+when they differ. Change the mode and peers on the Settings page.
 
-Cilium's Gateway API proxy runs on the host network, so no
-`namespaceSelector`, `podSelector` or `ipBlock` peer matches its traffic,
-and in `restricted` mode agents' public hostnames time out. With
-`ciliumGatewayIngress: auto` (the default), AgentHive checks at startup
-whether Cilium's `CiliumNetworkPolicy` resource exists, and if so adds an
-`allow-gateway-ingress` policy to each agent namespace (and each sandbox
-namespace) that lets Cilium's ingress in.
+`networkPolicy.exposedPorts` and `networkPolicy.ciliumGatewayIngress` are
+deprecated and only matter for that first seed, when `mode` is empty:
+`exposedPorts` supplies the mode, and `restricted` becomes
+`restricted-cilium` when `ciliumGatewayIngress` is `auto` (the default) and
+the CiliumNetworkPolicy CRD exists. Use `networkPolicy.mode` instead.
 
-With `false`, AgentHive gets no Cilium permissions and never touches Cilium
-objects, and public hostnames through Cilium's Gateway break in
-`restricted` mode. Policies left from an earlier `auto` run aren't removed
-then; delete them with
-`kubectl delete ciliumnetworkpolicies -A -l app.kubernetes.io/managed-by=agenthive`.
+Leaving **Restricted with Cilium** removes AgentHive-managed Cilium
+policies; policies that AgentHive does not manage are left alone. The chart
+always grants the AgentHive controller the `cilium.io` permissions it needs
+to create and clean up its own policies. On clusters without Cilium, those
+permissions are unused.
 
-In `open` mode the allow rule admits every source, so a Gateway works with
-any CNI.
+### Cilium's Gateway API {#ciliums-gateway-api}
+
+Cilium's Gateway API proxy runs on the host network, so standard Kubernetes
+NetworkPolicy peers cannot select its traffic. Choose **Restricted with
+Cilium** in Settings to allow Cilium's `ingress` entity while keeping other
+sources restricted. This requires the CiliumNetworkPolicy CRD; see [Keep
+users' agents apart](#keep-users-agents-apart) for the available modes and
+chart initialization behavior.
 
 ## Restrict who can reach AgentHive {#restrict-who-can-reach-agenthive}
 

@@ -35,6 +35,11 @@ installs the chart.
   [security model](../concepts/security-model.md) before you let anyone
   else use AgentHive.
 
+For multi-user installations, you can set the initial agent network policy
+with `networkPolicy.mode` and `networkPolicy.ingressFrom`. A NetworkPolicy-
+enforcing CNI is required; after initialization, admins change the live
+setting in **Settings → Network policy**. See [Network isolation](network.md).
+
 ## Install
 
 Release images are public on GHCR (`ghcr.io/vadimzharov/agenthive`,
@@ -125,6 +130,33 @@ agent namespace. Agents can use it for trusted HTTPS requests to the
 AgentHive Kubernetes Service; see [the Harness certificate details](../concepts/harness.md#agenthive-ca-certificate).
 The listener is available on the Kubernetes Service as port `443` and targets the
 AgentHive container's HTTPS port.
+
+**Optional cert-manager certificate.** To use cert-manager, install its CRDs
+before installing or upgrading this chart, then configure
+`tls.internal.certManager.issuerRef` with an existing `Issuer` or
+`ClusterIssuer` that can issue the AgentHive service certificate. The chart
+creates a `Certificate` for the in-cluster Service names. If its issued Kubernetes
+Secret does not contain the CA bundle as `ca.crt`, configure `caFrom` to point
+to a Kubernetes ConfigMap or Secret in the AgentHive release namespace and the
+key holding the CA bundle. For example, when the CA is supplied by a ConfigMap:
+
+```yaml
+tls:
+  internal:
+    certManager:
+      issuerRef:
+        kind: ClusterIssuer
+        name: internal-ca
+      caFrom:
+        configMap: internal-ca-bundle
+        key: ca.crt
+```
+
+Omit `caFrom` when the issued Kubernetes Secret includes its CA in `ca.crt`. AgentHive
+keeps serving its current certificate until cert-manager and its CA are ready,
+then switches after publishing trust to agent namespaces.
+See [Internal TLS upgrades](upgrade.md#internal-tls-certificate-source) for
+the trust transition and switching back.
 
 ## Check the install
 

@@ -521,22 +521,29 @@ kubectl label ns agenthive \
 
 [Network isolation](../admin/network.md) explains how to configure these.
 
-- **Isolation between instance namespaces (`networkPolicy.exposedPorts`).**
+- **Isolation between instance namespaces (`networkPolicy.mode`).**
   Every instance namespace gets a `default-deny-ingress` policy plus allow
   rules for the agent's UI ports (4096, 7681, 8080, 5800) through
-  `allow-exposed-ports`. What `allow-exposed-ports` admits depends on
-  `networkPolicy.exposedPorts`:
+  `allow-exposed-ports`. What `allow-exposed-ports` admits depends on the live
+  network policy mode:
   - **`open` (the default):** the UI ports from any source, as before #229.
     Every pod in the cluster can reach every agent's UI port; the per-instance
     password is the only barrier.
-  - **`restricted`** (takes effect only with `auth.mode` `local` or `proxy`;
-    under `none` AgentHive logs that it's ignored and keeps `open`): the UI
-    ports only from the instance's own namespace, its sandbox namespace,
-    AgentHive's namespace (terminal, browser and edit-session proxies) and
-    each peer in `networkPolicy.ingressFrom` (raw `NetworkPolicyPeer`
-    objects: set it to your ingress controller's or Gateway's namespace or
-    pods, or public hostnames stop answering). Another user's agent is
-    denied everywhere.
+  - **`restricted`** (effective with `auth.mode` `local` or `proxy`; under
+    `none`, the effective mode remains `open`): the UI ports only from the
+    instance's own namespace, its sandbox namespace, AgentHive's namespace
+    (terminal, browser and edit-session proxies) and each peer in the saved
+    ingress peer list. Another user's agent is denied everywhere.
+  - **`restricted-cilium`**: the same restrictions, plus Cilium's `ingress`
+    entity. This supports Cilium Gateway API proxies on the host network,
+    which standard NetworkPolicy peers cannot select.
+
+  The live setting is initialized from `networkPolicy.mode`, or the legacy
+  `networkPolicy.exposedPorts` if `mode` is empty, and
+  `networkPolicy.ingressFrom` on the first start without a stored setting;
+  after that the stored setting wins over chart values. A save on the
+  Settings page reconciles every agent, sandbox and capability namespace
+  before it returns.
 
   buildkitd runs in the separate `hive-<id>-build` namespace, not in the
   agent's namespace. Its NetworkPolicy (`buildkitd-networkpolicy.yaml`)
@@ -558,26 +565,24 @@ kubectl label ns agenthive \
   (plain flannel) they're silently a no-op and agents can reach each
   other's registry and buildkitd, which have no auth of their own: don't
   give users buildkit or the registry on such a cluster. AgentHive labels
-  everything it creates `app.kubernetes.io/managed-by: agenthive` and only
-  ever updates or deletes objects with that label; switching back to `open`
-  removes the sandbox policies and restores the open allow rule on the next
-  start. The policies apply to existing instances at AgentHive's startup,
-  and to new or edited ones when they're applied.
-- **Cilium Gateway add-on (`networkPolicy.ciliumGatewayIngress`).** Cilium's
-  Gateway API proxy runs on the host network, so no standard
+  every policy it manages with `app.kubernetes.io/managed-by: agenthive` and
+  updates or deletes only those managed objects. Saving the live setting
+  applies it to existing managed namespaces; new namespaces receive the
+  current policy when they are created.
+- **Cilium Gateway (`restricted-cilium`).** Cilium's Gateway API proxy
+  runs on the host network, so no standard
   `namespaceSelector`/`podSelector`/`ipBlock` peer matches its traffic, and
-  public hostnames time out in `restricted` mode. With `auto` (the default)
-  AgentHive checks once at startup whether the `ciliumnetworkpolicies.cilium.io`
-  CRD exists (and logs the result); if it does, each instance namespace in
-  `restricted` mode also gets an `allow-gateway-ingress` `CiliumNetworkPolicy`
-  allowing `fromEntities: [ingress]` on the UI ports, and each sandbox
-  namespace one on all ports. A failed create is logged per namespace.
-  With `false`, the chart grants no `cilium.io` RBAC and AgentHive never
-  touches Cilium objects: AgentHive stays on standard policies only, and
-  public hostnames through Cilium's Gateway break in `restricted` mode.
-  `allow-gateway-ingress` objects left from an earlier `auto` run are then
-  not removed automatically (AgentHive no longer has the RBAC): delete them
-  with `kubectl delete ciliumnetworkpolicies -A -l app.kubernetes.io/managed-by=agenthive`.
+  in plain `restricted` mode agents' public hostnames through it time out.
+  In `restricted-cilium` mode, each instance namespace also gets an
+  `allow-gateway-ingress` `CiliumNetworkPolicy` allowing
+  `fromEntities: [ingress]` on the UI ports, and each sandbox namespace one
+  on all ports. The mode can only be chosen when the CiliumNetworkPolicy
+  CRD exists. Leaving it deletes AgentHive's own `allow-gateway-ingress`
+  objects (labelled `app.kubernetes.io/managed-by: agenthive`) and leaves
+  foreign ones alone. The chart always grants AgentHive the `cilium.io`
+  RBAC for this, whether or not Cilium is installed. The deprecated chart
+  value `networkPolicy.ciliumGatewayIngress` only affects the first seed of
+  the setting (see above).
 - **Egress from instance namespaces is intentionally left open.** The
   default-deny `NetworkPolicy` AgentHive applies only covers *ingress*
   -- opencode needs outbound access to git remotes, package registries, and
@@ -603,6 +608,27 @@ Agents receive only the CA certificate, through a Kubernetes ConfigMap in their 
 they do not receive the CA private key. When `auth.networkPolicy.enabled` is
 false, a client that can reach AgentHive may still choose plain HTTP on the Kubernetes Service
 port `80`; enabling the HTTPS listener does not disable that port.
+
+### Optional cert-manager source
+
+The chart can create a cert-manager `Certificate` from an existing `Issuer`
+or `ClusterIssuer`. The cert-manager CRDs must be installed before enabling
+this option. AgentHive reads the resulting certificate and its CA, either
+from the issued Secret's `ca.crt` or from the configured `caFrom` ConfigMap
+or Secret. It keeps serving the current certificate if the Certificate or CA
+is unavailable.
+
+When the certificate source or CA changes, AgentHive first publishes both
+CA certificates to every managed agent namespace. After all namespaces have
+the bundle for five minutes, it switches the serving certificate. It keeps
+both CA certificates published for 24 hours before removing the old one.
+The transition state is saved across AgentHive restarts. A CA rotation from
+the same cert-manager source follows the same process. Administrators can
+see readiness, phase, fingerprints and timestamps in the **Internal TLS**
+Settings tile; this status does not return certificate or key data. The
+AgentHive controller has read-only access to cert-manager `Certificate`
+resources. See [Internal TLS upgrades](../admin/upgrade.md#internal-tls-certificate-source)
+for switching sources and returning to the built-in certificate.
 
 ### Capability namespaces and extensions
 

@@ -178,11 +178,13 @@ are missing or ambiguous.
    users be isolated from each other at the network level? This requires a
    CNI that enforces NetworkPolicy (Calico, Cilium, kube-router — not plain
    flannel). Options: (a) yes, restrict cross-user access; (b) no, leave
-   open."* If yes, set `networkPolicy.exposedPorts: restricted` and
+   open."* If yes, set `networkPolicy.mode: restricted` and
    `networkPolicy.ingressFrom` to the peers your ingress controller or
-   Gateway connects from. On Cilium's Gateway API, also set
-   `ciliumGatewayIngress: auto` (the default) so the Cilium proxy on the
-   host network can reach agents.
+   Gateway connects from. On Cilium's Gateway API, use
+   `networkPolicy.mode: restricted-cilium` instead: Cilium's proxy runs on
+   the host network, and no standard peer matches it. These values only
+   seed the setting on the first start; after that an admin changes it on
+   the Settings page.
 
 10. **Field gating for non-admin users.** Only if `auth.mode` is `local`
      or `proxy` and there will be non-admin users: *"By default non-admin
@@ -291,8 +293,9 @@ httpRoute:
 
 # Multi-user network isolation (only effective with auth.mode=local/proxy):
 networkPolicy:
-  exposedPorts: open              # "open" (default) or "restricted"
-  # ingressFrom:                  # only needed with "restricted"
+  mode: open                      # open, restricted, or restricted-cilium (first start only;
+                                  # then Settings -> Network policy)
+  # ingressFrom:                  # only needed with a restricted mode
   #   - namespaceSelector:
   #       matchLabels:
   #         kubernetes.io/metadata.name: ingress-nginx

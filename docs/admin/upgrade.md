@@ -121,6 +121,50 @@ kubectl -n agenthive rollout status deploy/agenthive
 curl -fsS <agenthive-url>/api/version    # the new version
 ```
 
+### Network policy setting
+
+Since v0.7.2 the network policy is a live setting on the Settings page.
+The first start of v0.7.2 or later stores it from your chart values:
+`networkPolicy.mode`, or, when that's empty, the deprecated
+`networkPolicy.exposedPorts` (with `restricted` becoming
+`restricted-cilium` when `networkPolicy.ciliumGatewayIngress` is `auto` and
+Cilium's CRD exists), plus `networkPolicy.ingressFrom` for the peers. So an
+upgrade keeps your current behavior. From then on the stored setting wins:
+change it on the Settings page, not in the chart values. AgentHive logs a
+line at startup when the chart values differ from the stored setting.
+`exposedPorts` and `ciliumGatewayIngress` will be removed in a later
+release; move to `networkPolicy.mode`.
+
+### Internal TLS certificate source
+
+The built-in certificate remains the default. To enable cert-manager, install
+its CRDs first, then set `tls.internal.certManager.issuerRef` to an existing
+`Issuer` or `ClusterIssuer`. Set `caFrom` only when the issued Kubernetes Secret does not
+contain its CA bundle at `ca.crt`; point it to a Kubernetes ConfigMap or Secret and key
+in the AgentHive namespace. See [Install AgentHive](install.md#in-cluster-https)
+for the values shape and [Security reference](../reference/security.md#optional-cert-manager-source)
+for the trust model.
+
+AgentHive publishes the old and new CA certificates to managed agent
+namespaces before serving the new certificate. It waits five minutes after
+the bundle has reached every managed namespace, then switches certificates;
+it retains both CA certificates for 24 hours before retiring the old one.
+The controller saves transition state so it can resume after a restart.
+
+To switch back when using `helm upgrade --reuse-values`, explicitly clear
+both optional values so the chart removes the cert-manager `Certificate`:
+
+```sh
+helm upgrade agenthive oci://ghcr.io/vadimzharov/charts/agenthive \
+  --version <x.y.z> -n agenthive --reuse-values \
+  --set tls.internal.certManager.issuerRef=null \
+  --set tls.internal.certManager.caFrom=null
+```
+
+AgentHive keeps the cert-manager Kubernetes Secret after switching back; an administrator
+may remove it after the transition is complete. Check the **Internal TLS**
+Settings tile to follow readiness and transition status.
+
 ### 3. After the upgrade
 
 - **Agent-tools image.** The chart's `instanceDefaults.toolsImage` only seeds
