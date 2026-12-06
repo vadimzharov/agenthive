@@ -126,6 +126,18 @@ AgentHive Kubernetes Service; see [the Harness certificate details](../concepts/
 The listener is available on the Kubernetes Service as port `443` and targets the
 AgentHive container's HTTPS port.
 
+**Optional cert-manager certificate.** To use cert-manager, install its CRDs
+before installing or upgrading this chart, then configure
+`tls.internal.certManager.issuerRef` with an existing `Issuer` or
+`ClusterIssuer` that can issue the AgentHive service certificate. The chart
+creates a `Certificate` for the in-cluster Service names. If its issued Secret
+does not contain the CA bundle as `ca.crt`, configure `caFrom` to point to a
+ConfigMap or Secret in the AgentHive release namespace and the key holding the
+CA bundle. AgentHive keeps serving its current certificate until cert-manager
+and its CA are ready, then switches after publishing trust to agent namespaces.
+See [Internal TLS upgrades](upgrade.md#internal-tls-certificate-source) for
+the trust transition and switching back.
+
 ## Check the install
 
 ```sh
