@@ -4,6 +4,7 @@ import { createTTYUploadMessageHandler } from "../lib/ttyUpload";
 import { releaseEdge, sgrMouseRelease, terminalClipboardAction } from "../lib/terminalCopy";
 import { validateOpenUrl } from "../lib/openUrl";
 import { ConfirmDialog } from "./ui/confirm-dialog";
+import { readTerminalSession, rememberTerminalSession, resolveTerminalSession } from "../lib/terminalSessionState";
 
 // Embeds an instance's own ttyd terminal directly in the dashboard,
 // reverse-proxied by AgentHive's backend (see internal/apiserver/
@@ -35,17 +36,31 @@ export function AgentTerminalPage({ instance, onUploadFiles, pendingInsert = "",
   const [, setDragVersion] = React.useState(0);
   const [notice, setNotice] = useState("");
   const [sessions, setSessions] = useState(["agent"]);
-  const [activeSession, setActiveSession] = useState("agent");
+  const [activeSession, setActiveSession] = useState(() => readTerminalSession(id));
   const [sessionError, setSessionError] = useState("");
   const [closeTarget, setCloseTarget] = useState(null);
   activeTabRef.current = activeSession;
 
+  useEffect(() => {
+    setSessions(["agent"]);
+    setActiveSession(readTerminalSession(id));
+  }, [id]);
+  useEffect(() => { rememberTerminalSession(id, activeSession); }, [id, activeSession]);
+
   const sessionsURL = `/api/instances/${encodeURIComponent(id)}/sessions`;
   useEffect(() => {
     let live = true;
+    // Without a sessions list only the `agent` iframe is rendered, so a
+    // saved tab must fall back to it on a failed fetch too, or the page
+    // stays blank (#735).
+    const fallBack = () => { if (live) setActiveSession((current) => resolveTerminalSession(current, ["agent"])); };
     fetch(sessionsURL).then((response) => response.ok ? response.json() : null).then((data) => {
-      if (live && data?.sessions) setSessions(["agent", ...data.sessions.filter((session) => session !== "agent")]);
-    }).catch(() => {});
+      if (live && data?.sessions) {
+        const nextSessions = ["agent", ...data.sessions.filter((session) => session !== "agent")];
+        setSessions(nextSessions);
+        setActiveSession((current) => resolveTerminalSession(current, nextSessions));
+      } else fallBack();
+    }).catch(fallBack);
     return () => { live = false; };
   }, [sessionsURL]);
 
@@ -65,9 +80,10 @@ export function AgentTerminalPage({ instance, onUploadFiles, pendingInsert = "",
     try {
       const response = await fetch(`${sessionsURL}/${encodeURIComponent(session)}`, { method: "DELETE" });
       if (!response.ok) throw new Error((await response.text()) || "Could not close the terminal tab");
-      setSessions((current) => current.filter((item) => item !== session));
+      const remaining = sessions.filter((item) => item !== session);
+      setSessions(remaining);
       iframeRefs.current.delete(session);
-      if (activeTabRef.current === session) setActiveSession("agent");
+      if (activeTabRef.current === session) setActiveSession(resolveTerminalSession("agent", remaining));
     } catch (error) { setSessionError(error.message || "Could not close the terminal tab"); }
   };
 

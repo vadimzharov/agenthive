@@ -45,6 +45,10 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
   const [uploadState, setUploadState] = useState(null);
   const [pendingInsert, setPendingInsert] = useState("");
   const uploadAbortRef = useRef(null);
+  useEffect(() => () => {
+    uploadAbortRef.current?.abort();
+    uploadAbortRef.current = null;
+  }, []);
   // The Status tab's "Edit & retry" and "Delete" for a failed create
   // (issue #42), same dialogs as the Agents table's.
   const [editOpen, setEditOpen] = useState(false);
@@ -170,12 +174,13 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
     setUploadState({ status: "uploading", done: 0, count: files.length, file: "", fraction: 0 });
     try {
       const result = await uploadFiles(instance.spec.id, files, (progress) => {
-        setUploadState((current) => ({ ...current, done: progress.index, count: progress.count, file: progress.file.name, fraction: progress.fraction }));
+        if (!controller.signal.aborted) setUploadState((current) => ({ ...current, done: progress.index, count: progress.count, file: progress.file.name, fraction: progress.fraction }));
       }, { signal: controller.signal });
+      if (controller.signal.aborted) return [];
       setUploadState({ status: "done", paths: result.map((item) => item.path), count: result.length });
       return result;
     } catch (err) {
-      setUploadState(err.name === "AbortError" ? null : { status: "error", error: err.message });
+      if (!controller.signal.aborted) setUploadState(err.name === "AbortError" ? null : { status: "error", error: err.message });
       throw err;
     } finally {
       if (uploadAbortRef.current === controller) uploadAbortRef.current = null;

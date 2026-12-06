@@ -512,6 +512,9 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	if req.IngressHost != nil {
 		spec.IngressHost = *req.IngressHost
 	}
+	if err := fillExtensionSurfaceDefaultHosts(&spec, nil, extensions, domain); err != nil {
+		return nil, err
+	}
 	normalizeCapabilities(&spec)
 	applyCreateHosts(&spec, req, domain, exposeByDefault)
 	if wantDefaultTerminal {
@@ -1534,6 +1537,8 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	if req.Tags != nil {
 		spec.Tags = req.Tags
 	}
+	// Keep the stored map to compare after capability updates.
+	storedCapabilities := maps.Clone(existing.Capabilities)
 	if req.DeletionProtection != nil {
 		spec.DeletionProtection = *req.DeletionProtection
 	}
@@ -1735,6 +1740,9 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 			}
 		}
 	}
+	if err := p.fillSurfaceDefaultHosts(ctx, &spec, storedCapabilities, extensions); err != nil {
+		return nil, err
+	}
 	normalizeCapabilities(&spec)
 	if err := p.validateAgentEnvNames(ctx, spec); err != nil {
 		return nil, err
@@ -1912,6 +1920,11 @@ func (p *Provisioner) UpdateInstance(ctx context.Context, id string, restart boo
 func (p *Provisioner) finishRequest(ctx context.Context, spec StoredSpec, requestID string, wait bool) (*Instance, error) {
 	if wait {
 		if _, err := p.store.WaitForRequest(ctx, spec.ID, requestID); err != nil {
+			latest, getErr := p.store.GetByID(context.WithoutCancel(ctx), spec.ID)
+			if getErr == nil {
+				inst := p.toInstance(context.WithoutCancel(ctx), *latest)
+				return inst, &CreatePendingError{Instance: inst, Cause: err, Stuck: p.cloneHookStatus(context.WithoutCancel(ctx), spec), Timeout: errors.Is(err, errStillApplying) || errors.Is(err, context.DeadlineExceeded) || strings.Contains(strings.ToLower(err.Error()), "timed out")}
+			}
 			return nil, err
 		}
 	}
@@ -1921,6 +1934,18 @@ func (p *Provisioner) finishRequest(ctx context.Context, spec StoredSpec, reques
 	}
 	return p.toInstance(ctx, *latest), nil
 }
+
+// CreatePendingError means Create persisted an instance, but its first
+// reconciliation failed while the controller continues retrying.
+type CreatePendingError struct {
+	Instance *Instance
+	Cause    error
+	Stuck    string
+	Timeout  bool
+}
+
+func (e *CreatePendingError) Error() string { return e.Cause.Error() }
+func (e *CreatePendingError) Unwrap() error { return e.Cause }
 
 // Delete uninstalls the Helm release and deletes the whole namespace --
 // which takes every Secret/ConfigMap/PVC in it down too. PVC deletion
@@ -2472,6 +2497,9 @@ func (p *Provisioner) validateCreateCapabilities(ctx context.Context, req Create
 	if _, _, err := translateCreateFlatToCapabilities(&req, &spec, extensions); err != nil {
 		return err
 	}
+	if err := p.fillSurfaceDefaultHosts(ctx, &spec, nil, extensions); err != nil {
+		return err
+	}
 	normalizeCapabilities(&spec)
 	return validateCapabilitiesMap(&spec, agentType, mode, extensions)
 }
@@ -2488,6 +2516,9 @@ func (p *Provisioner) validateUpdateCapabilities(ctx context.Context, existing *
 	req.Capabilities = maps.Clone(req.Capabilities)
 	extensions := p.loadExtensionEntries(ctx)
 	if _, _, _, err := translateUpdateFlatToCapabilities(&req, &proposed, extensions); err != nil {
+		return err
+	}
+	if err := p.fillSurfaceDefaultHosts(ctx, &proposed, existing.Capabilities, extensions); err != nil {
 		return err
 	}
 	normalizeCapabilities(&proposed)
@@ -2603,6 +2634,7 @@ func (p *Provisioner) toInstanceWithLibraryAndFingerprint(ctx context.Context, s
 	if spec.OpencodeTerminalHost != "" {
 		inst.OpencodeTerminalURL = "https://" + spec.OpencodeTerminalHost
 	}
+	inst.SurfaceURLs = p.extensionSurfaceURLs(ctx, spec)
 	inst.TerminalEnabled = agentProfiles[spec.AgentType].TerminalAlwaysOn || spec.OpencodeTerminalEnabled
 	inst.ToolboxEnabled = !spec.ToolboxDisabled
 	inst.CloneTargets = planClone(spec.cloneRepos(), spec.CloneIntoSubdir)
