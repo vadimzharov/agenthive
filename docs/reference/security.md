@@ -225,6 +225,20 @@ When the proxy-only `auth.networkPolicy` is enabled, the policy admits
 AgentHive access agents on port 8443 through their marked namespaces in
 addition to the configured proxy peers; arbitrary agents remain blocked.
 
+## Agent tags
+
+User tags are visible to callers who can see the corresponding agent.
+AgentHive builds the available tag list and its counts from only those
+agents, so one user's tags are not exposed to another user through the UI
+or filtered list. Admins can see all agents. The computed `owner:` system
+tag is returned only to admins; the other system tags describe the agent's
+type, mode, capabilities and parent relationship.
+
+Tags are stored as labels on the Kubernetes AgentInstance custom
+resource. Kubernetes users who can read those resources can read their
+labels, so do not use tags for secrets or information that should be hidden
+from cluster operators.
+
 ## Access control
 
 - **Ownership enforcement.** In `auth.mode=local` and `auth.mode=proxy`,

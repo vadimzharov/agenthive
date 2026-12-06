@@ -8,6 +8,12 @@ Click an agent under **Agents** in the sidebar, or its name in the
 Persistent agents open on **TTY**. Task agents open on **Output**; see
 [Tasks](tasks.md#output-tab) for their tabs.
 
+When an agent has user tags, a **Tags** line below the header shows them as
+chips. Choose a chip to add it to the tag filter on the Agents page. To
+change tags, choose **Edit** and use the **Tags** field in the shared edit
+dialog; the chips themselves are not an editor. See
+[Tags](create-edit-agent.md#tags) and [tag filters](agents.md#tags-and-filters).
+
 | Tab | What it is |
 |---|---|
 | **TTY** | The agent's own terminal, with no extra login. |
