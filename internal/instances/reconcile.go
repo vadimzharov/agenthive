@@ -548,31 +548,31 @@ func (p *Provisioner) cloneHookStatus(ctx context.Context, spec StoredSpec) stri
 		return ""
 	}
 	pod := &pods.Items[0]
-	detail := string(pod.Status.Phase)
-	for _, condition := range pod.Status.Conditions {
-		if condition.Type == corev1.PodScheduled && condition.Status == corev1.ConditionFalse && condition.Message != "" {
-			detail += " (" + oneLine(condition.Message) + ")"
+	podData := p.podDetails(ctx, spec, pod)
+	detail := podData.Phase
+	for _, condition := range podData.Conditions {
+		if condition.Type == string(corev1.PodScheduled) && condition.Status == string(corev1.ConditionFalse) && condition.Message != "" {
+			detail += " (" + condition.Message + ")"
 			break
 		}
 	}
-	statuses := append(append([]corev1.ContainerStatus{}, pod.Status.InitContainerStatuses...), pod.Status.ContainerStatuses...)
-	for _, status := range statuses {
-		if state := status.State.Waiting; state != nil && state.Reason != "" {
-			detail = state.Reason
-			if state.Reason == "ImagePullBackOff" || state.Reason == "ErrImagePull" {
-				for _, container := range append(append([]corev1.Container{}, pod.Spec.InitContainers...), pod.Spec.Containers...) {
-					if container.Name == status.Name {
-						detail += " (" + container.Image + ")"
-					}
-				}
+	for _, container := range podData.Containers {
+		if container.State == "waiting" && container.Reason != "" {
+			detail = container.Reason
+			if container.Reason == "ImagePullBackOff" || container.Reason == "ErrImagePull" {
+				detail += " (" + container.Image + ")"
 			}
 			break
 		}
-		if state := status.State.Terminated; state != nil && (status.Name == "clone" || state.ExitCode != 0) {
-			detail = fmt.Sprintf("failed (exit %d)", state.ExitCode)
+		if container.State == "terminated" && (container.Name == "clone" || (container.ExitCode != nil && *container.ExitCode != 0)) {
+			code := 0
+			if container.ExitCode != nil {
+				code = int(*container.ExitCode)
+			}
+			detail = fmt.Sprintf("failed (exit %d)", code)
 			break
 		}
-		if status.State.Running != nil {
+		if container.State == "running" && container.Name == "clone" {
 			detail = "running for " + time.Since(pod.CreationTimestamp.Time).Round(time.Second).String() + " (git clone still running)"
 		}
 	}
