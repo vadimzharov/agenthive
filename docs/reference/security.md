@@ -521,11 +521,11 @@ kubectl label ns agenthive \
 
 [Network isolation](../admin/network.md) explains how to configure these.
 
-- **Isolation between instance namespaces (`networkPolicy.exposedPorts`).**
+- **Isolation between instance namespaces (`networkPolicy.mode`).**
   Every instance namespace gets a `default-deny-ingress` policy plus allow
   rules for the agent's UI ports (4096, 7681, 8080, 5800) through
-  `allow-exposed-ports`. What `allow-exposed-ports` admits depends on
-  `networkPolicy.exposedPorts`:
+  `allow-exposed-ports`. What `allow-exposed-ports` admits depends on the live
+  network policy mode:
   - **`open` (the default):** the UI ports from any source, as before #229.
     Every pod in the cluster can reach every agent's UI port; the per-instance
     password is the only barrier.
@@ -564,11 +564,10 @@ kubectl label ns agenthive \
   (plain flannel) they're silently a no-op and agents can reach each
   other's registry and buildkitd, which have no auth of their own: don't
   give users buildkit or the registry on such a cluster. AgentHive labels
-  everything it creates `app.kubernetes.io/managed-by: agenthive` and only
-  ever updates or deletes objects with that label; switching back to `open`
-  removes the sandbox policies and restores the open allow rule on the next
-  start. The policies apply to existing instances at AgentHive's startup,
-  and to new or edited ones when they're applied.
+  every policy it manages with `app.kubernetes.io/managed-by: agenthive` and
+  updates or deletes only those managed objects. Saving the live setting
+  applies it to existing managed namespaces; new namespaces receive the
+  current policy when they are created.
 - **Cilium Gateway add-on (`networkPolicy.ciliumGatewayIngress`).** Cilium's
   Gateway API proxy runs on the host network, so no standard
   `namespaceSelector`/`podSelector`/`ipBlock` peer matches its traffic, and
