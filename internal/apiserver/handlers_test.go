@@ -37,6 +37,15 @@ func TestRejectDuplicateEnvKeys(t *testing.T) {
 	}
 }
 
+func TestCreatePendingStatusMapping(t *testing.T) {
+	if got := createPendingStatus(nil); got != http.StatusInternalServerError {
+		t.Fatalf("post-record non-timeout status = %d, want 500", got)
+	}
+	if got := createPendingStatus(&instances.CreatePendingError{Timeout: true}); got != http.StatusGatewayTimeout {
+		t.Fatalf("post-record timeout status = %d, want 504", got)
+	}
+}
+
 func TestListTagFiltersNormalizeORAndComposeWithExistingFilters(t *testing.T) {
 	ts := newTestServer(t)
 	parent := instances.StoredSpec{Name: "parent", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: instances.AgentClaude, Mode: "persistent", Owner: "local:alice", Tags: []string{"team:payments"}}

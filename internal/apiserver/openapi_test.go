@@ -198,7 +198,7 @@ func TestOpenAPIDocumentedRoutePoliciesMatchImplementation(t *testing.T) {
 func TestOpenAPIDocumentedResponsePoliciesMatchHandlers(t *testing.T) {
 	doc := loadOpenAPISpec(t)
 	requirements := map[string][]string{
-		"POST /api/instances":                            {"201", "202", "400", "403", "409", "415"},
+		"POST /api/instances":                            {"201", "202", "400", "403", "409", "415", "500", "504"},
 		"POST /api/instances/check":                      {"200", "400", "403", "409", "415"},
 		"POST /api/instances/{id}/files":                 {"201", "400", "401", "403", "404", "409", "411", "413", "415", "500", "507"},
 		"PUT /api/instances/{id}":                        {"200", "202", "400", "403", "404", "409", "415"},

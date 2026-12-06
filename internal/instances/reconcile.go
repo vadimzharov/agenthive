@@ -523,6 +523,10 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 			// A clone that failed fails the install (it's a pre-install
 			// hook); say which repository, with git's own error (#42).
 			steps.find(stepRelease).Items = p.cloneItems(ctx, spec)
+			stuck := p.cloneHookStatus(ctx, spec)
+			if stuck != "" {
+				return fmt.Errorf("installing agenthive-instance release: %w (%s)", err, stuck)
+			}
 			return fmt.Errorf("installing agenthive-instance release: %w", err)
 		}
 		steps.find(stepRelease).Items = clonedItems(spec)
@@ -534,6 +538,45 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 	// moves it on as the controller sees the StatefulSet or Job change.
 	steps.find(last).State = v1alpha1.StepRunning
 	return applyResult{appliedSkills: customSkillContentHashes(skills), steps: steps.steps, renderedWith: renderedWith, buildkitCertExpires: ptrTime(buildkitCertExpires), buildkitIsolation: appliedIsolation}, nil
+}
+
+// cloneHookStatus summarizes the pre-install clone Job for create failures.
+// It intentionally reads pod status only; it never reads logs or Secrets.
+func (p *Provisioner) cloneHookStatus(ctx context.Context, spec StoredSpec) string {
+	pods, err := p.k8s.CoreV1().Pods(spec.Namespace).List(ctx, metav1.ListOptions{LabelSelector: "job-name=" + spec.releaseName() + "-clone-repo"})
+	if err != nil || len(pods.Items) == 0 {
+		return ""
+	}
+	pod := &pods.Items[0]
+	podData := p.podDetails(ctx, spec, pod)
+	detail := podData.Phase
+	for _, condition := range podData.Conditions {
+		if condition.Type == string(corev1.PodScheduled) && condition.Status == string(corev1.ConditionFalse) && condition.Message != "" {
+			detail += " (" + condition.Message + ")"
+			break
+		}
+	}
+	for _, container := range podData.Containers {
+		if container.State == "waiting" && container.Reason != "" {
+			detail = container.Reason
+			if container.Reason == "ImagePullBackOff" || container.Reason == "ErrImagePull" {
+				detail += " (" + container.Image + ")"
+			}
+			break
+		}
+		if container.State == "terminated" && (container.Name == "clone" || (container.ExitCode != nil && *container.ExitCode != 0)) {
+			code := 0
+			if container.ExitCode != nil {
+				code = int(*container.ExitCode)
+			}
+			detail = fmt.Sprintf("failed (exit %d)", code)
+			break
+		}
+		if container.State == "running" && container.Name == "clone" {
+			detail = "running for " + time.Since(pod.CreationTimestamp.Time).Round(time.Second).String() + " (git clone still running)"
+		}
+	}
+	return truncate("hook clone-repo: pod "+detail, 240)
 }
 
 // applyUpdate brings an existing instance in line with its spec -- what

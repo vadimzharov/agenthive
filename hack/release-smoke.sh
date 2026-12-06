@@ -16,6 +16,8 @@ SSH_CREDENTIAL=github-deploy-key
 LLM_CREDENTIAL=homelab-creds
 LLM_KEY_ENV=LLM_API_KEY
 TEST_FORCE_DEGRADED=false
+TEST_CREATE_PENDING_ERROR=false
+TEST_HTTP_ERROR_HOST=${TEST_HTTP_ERROR_HOST:-}
 LOCAL_PORT=0
 RECOVER_TIMEOUT=600
 DELETE_RECORD_TIMEOUT=180
@@ -55,6 +57,7 @@ usage() {
         '  --request-timeout SECS  Timeout for waiting API calls (default: 900)' \
         '  --self-test             Run offline unit tests' \
         '  --test-force-degraded   Test-only: use a malformed OpenCode model limit to exercise failure diagnostics' \
+        '  --test-create-pending-error Test-only: use TEST_HTTP_ERROR_HOST and SSH credentials to hit post-record create errors' \
         '  --help                  Show this help'
 }
 
@@ -464,6 +467,13 @@ create_instance() {
     if [[ "$TEST_FORCE_DEGRADED" == true ]]; then
         payload=$(jq -c '. + {opencodeConfigJson:"{\"model\":\"llm/diagnostic-model\",\"provider\":{\"llm\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"diagnostic\",\"options\":{\"baseURL\":\"http://127.0.0.1:1\",\"apiKey\":\"unused\"},\"models\":{\"diagnostic-model\":{\"name\":\"diagnostic\",\"limit\":{\"context\":180000}}}}}}"} | del(.repos,.sshCredentialId)' <<<"$payload")
     fi
+    if [[ "$TEST_CREATE_PENDING_ERROR" == true ]]; then
+        [[ -n "$TEST_HTTP_ERROR_HOST" ]] || die '--test-create-pending-error requires TEST_HTTP_ERROR_HOST'
+        local test_ssh_id
+        test_ssh_id=$(credential_id "$SSH_CREDENTIAL" ssh) || test_ssh_id=""
+        [[ -n "$test_ssh_id" ]] || die "--test-create-pending-error requires SSH credential '$SSH_CREDENTIAL'"
+        payload=$(jq -c --arg ssh "$test_ssh_id" --arg host "$TEST_HTTP_ERROR_HOST" '. + {repos:[{url:("ssh://git@" + $host + "/x.git")}],sshCredentialId:$ssh}' <<<"$payload")
+    fi
     CREATE_FAILURE_DETAIL=""
     [[ -z "$CREATE_FAILURE_FILE" ]] || : >"$CREATE_FAILURE_FILE"
     response_file=$(mktemp "${TMPDIR:-/tmp}/ah-response.XXXXXX")
@@ -478,15 +488,24 @@ create_instance() {
     rm -f "$response_file"
 
     # Register the ID immediately, even on failure/timeout, so the trap can clean up.
-    id=$(jq -r '.spec.id // empty' <<<"$response")
+    id=$(jq -r '.spec.id // .instance.spec.id // empty' <<<"$response")
     if [[ -n "$id" ]]; then
         register_id "$id"
     fi
 
     if [[ "$http_code" != 201 ]]; then
-        # Keep diagnostics safe for task logs and PR comments: API error bodies
-        # can contain submitted values, so report only the HTTP status.
+        # Keep the actionable API error while excluding spec fields and
+        # credential-bearing request data. The controller message is bounded.
+        local safe_body
+        safe_body=$(jq -c '{error:(.error // ""),instanceExists:(.instanceExists // false),retrying:(.retrying // false),instance:(if .instance then {spec:{id:.instance.spec.id,name:.instance.spec.name},phase:.instance.phase,message:.instance.message} else null end)}' <<<"$response" 2>/dev/null || printf '%s' '{}')
+        safe_body=$(format_diagnostic_summary "$safe_body")
+        printf 'create HTTP error body: %s\n' "$safe_body" >&2
         CREATE_FAILURE_DETAIL="create HTTP status=$([[ -n "$http_code" ]] && printf '%s' "$http_code" || printf 'unknown')"
+        if [[ -n "$id" ]]; then
+            local diagnostic_summary
+            diagnostic_summary=$(capture_failure_diagnostics "$id") || diagnostic_summary='diagnostics unavailable'
+            CREATE_FAILURE_DETAIL+="; $diagnostic_summary"
+        fi
         write_create_failure_detail
         return 1
     fi
@@ -2130,13 +2149,14 @@ run_self_test() {
     fi
 
     # Exercise the same command-substitution boundary used by matrix rows.
-    local _create_mode _create_stdout _create_detail
+    local _create_mode _create_stdout _create_detail _diagnostic_called
     AH=http://self-test.invalid
     local _create_state
     _create_state=$(mktemp "${TMPDIR:-/tmp}/release-smoke-create-state.XXXXXX")
     printf '{"prefix":"test","ids":[]}\n' >"$_create_state"
     STATE_PATH=$_create_state
     CURRENT_ROW=create-test
+    CREATE_FAILURE_FILE=$(mktemp "${TMPDIR:-/tmp}/release-smoke-create-failure-test.XXXXXX")
     _create_mode=http-error
     ah_curl_wait() {
         local _out=""
@@ -2144,19 +2164,21 @@ run_self_test() {
             if [[ "$1" == -o ]]; then _out=$2; shift 2; else shift; fi
         done
         if [[ "$_create_mode" == http-error ]]; then
-            printf '{"error":"sensitive request value"}' >"$_out"
+            printf '{"error":"created and retrying: hook clone-repo","instanceExists":true,"retrying":true,"instance":{"spec":{"id":"self-test-id","name":"test"},"phase":"Failed","message":"hook clone-repo: pod Pending"},"secret":"sensitive request value"}' >"$_out"
             printf '422'
         else
             printf '{"spec":{"id":"self-test-id","name":"test","capabilities":{"browser":{"web":{"external":false}}}}}' >"$_out"
             printf '201'
         fi
     }
+    capture_failure_diagnostics() { _diagnostic_called=$1; printf 'diagnostics captured'; }
+    _diagnostic_called=''
     if _create_stdout=$(create_instance '{"name":"test"}'); then
         selftest_fail 'command-substitution create unexpectedly succeeded for HTTP error'
     else
         _create_detail=$(create_failure_detail fallback)
-        assert_eq 'create HTTP failure detail survives command substitution' 'create HTTP status=422' "$_create_detail"
-        [[ "$_create_detail" != *sensitive* ]] && { printf 'PASS create HTTP detail excludes response body\n'; count=$((count + 1)); } || selftest_fail 'create HTTP detail should exclude response body'
+        assert_eq 'create HTTP failure detail and diagnostics survive command substitution' 'create HTTP status=422; diagnostics captured' "$_create_detail"
+        [[ "$_create_detail" != *sensitive* ]] && { printf 'PASS create HTTP detail excludes secret fields\n'; count=$((count + 1)); } || selftest_fail 'create HTTP detail should exclude secret fields'
     fi
     _create_mode=subset-mismatch
     if _create_stdout=$(create_instance '{"name":"test","capabilities":{"browser":{"web":{"external":true}}}}'); then
@@ -2469,6 +2491,7 @@ parse_args() {
             --request-timeout) (($# >= 2)) || die 'missing --request-timeout value'; REQUEST_TIMEOUT=$2; shift 2 ;;
             --self-test) run_self_test; exit $? ;;
             --test-force-degraded) TEST_FORCE_DEGRADED=true; shift ;;
+            --test-create-pending-error) TEST_CREATE_PENDING_ERROR=true; shift ;;
             --help) usage; exit 0 ;;
             *) die "unknown argument: $1" ;;
         esac
