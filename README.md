@@ -182,3 +182,13 @@ What's new in each version, with upgrade notes:
 
 Contributing (humans and agents): [`AGENTS.md`](AGENTS.md). Releases:
 [`RELEASING.md`](RELEASING.md).
+
+## Contributing
+
+See [`CONTRIBUTING.md`](CONTRIBUTING.md) for how to report bugs, request
+features, and submit pull requests.
+
+## License
+
+Licensed under the Apache License 2.0 -- see
+[`LICENSE`](LICENSE) for details.
