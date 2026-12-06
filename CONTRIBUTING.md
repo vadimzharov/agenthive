@@ -29,9 +29,9 @@ If you're invited to contribute:
    `feat(api): …`). PRs are squash-merged, so the title becomes the
    release-notes line.
 3. Build and test before pushing. The `AGENTS.md` "Build and check"
-    section has the commands (`go build`, `go vet`, `gofmt`, `go test`,
-    the web build, `helm lint`). The `checks.yml` workflow runs these
-    automatically on PRs.
+   section has the commands (`go build`, `go vet`, `gofmt`, `go test`,
+   the web build, `helm lint`). The `checks.yml` workflow runs these
+   automatically on PRs.
 4. Open a draft PR, say in it how you tested the change, and ask for
    review. The maintainer runs the live verification on a test cluster.
 

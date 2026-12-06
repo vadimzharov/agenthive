@@ -33,7 +33,7 @@ jobs:
           go build ./...
           go vet ./...
           test -z "$(gofmt -l .)"
-          go test ./... -skip 'TestSessionLauncher'
+          go test ./...
 
   web:
     name: Web build
@@ -96,12 +96,20 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      # Optional: the maintainer can store the internal-domain list as the
+      # Actions secret AGENTHIVE_FORBIDDEN_PATTERNS (one fixed string per
+      # line). Fork PRs never receive secrets, so they scan without it; the
+      # script reports matches by pattern number, never by value.
       - name: Scan secrets (PR)
         if: github.event_name == 'pull_request'
+        env:
+          AGENTHIVE_FORBIDDEN_PATTERNS: ${{ secrets.AGENTHIVE_FORBIDDEN_PATTERNS }}
         run: |
           hack/check-secrets.sh --no-email-check --range "${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
       - name: Scan secrets (push)
         if: github.event_name == 'push'
+        env:
+          AGENTHIVE_FORBIDDEN_PATTERNS: ${{ secrets.AGENTHIVE_FORBIDDEN_PATTERNS }}
         run: |
           BEFORE="${{ github.event.before }}"
           if [[ "$BEFORE" =~ ^0{40}$ ]]; then

@@ -42,7 +42,7 @@ func TestSessionLauncherStartsFreshTmuxServer(t *testing.T) {
 		_ = cmd.Run()
 	})
 	run := func(name string, detach bool) error {
-		cmd := exec.Command(script, "-q", "-e", "-c", launcher+" "+name, "/dev/null")
+		cmd := exec.Command(script, "-q", "-e", "-c", "/bin/sh "+launcher+" "+name, "/dev/null")
 		detachValue := ""
 		if detach {
 			detachValue = "1"
@@ -115,7 +115,7 @@ func TestSessionLauncherOpencodeCase(t *testing.T) {
 		_ = cmd.Run()
 	})
 	// Run the wrapper in detach mode with opencode agent.
-	cmd := exec.Command(script, "-q", "-e", "-c", launcher+" tab-2", "/dev/null")
+	cmd := exec.Command(script, "-q", "-e", "-c", "/bin/sh "+launcher+" tab-2", "/dev/null")
 	cmd.Env = []string{
 		"PATH=" + bin + ":" + filepath.Dir(tmux) + ":/usr/bin:/bin",
 		"TMUX_TMPDIR=" + tmpdir,

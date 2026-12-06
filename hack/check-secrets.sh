@@ -18,7 +18,8 @@
 #      names and added lines are checked. Matches are reported by pattern
 #      number and location, never by value.
 #   3. Commit mode only: author and committer emails must be GitHub noreply
-#      addresses (...@users.noreply.github.com), so no personal address goes
+#      addresses (...@users.noreply.github.com, or noreply@github.com, the
+#      committer of merges made on github.com), so no personal address goes
 #      public. Add more allowed addresses with $AGENTHIVE_ALLOWED_EMAILS
 #      (space-separated). Skipped with --no-email-check.
 #
@@ -134,7 +135,8 @@ else
       if ((SKIP_EMAIL == 0)); then
         allowed=" ${AGENTHIVE_ALLOWED_EMAILS:-} "
         for e in $(git -C "$ROOT" show -s --format='%ae %ce' "$c"); do
-          [[ $e == *@users.noreply.github.com || $allowed == *" $e "* ]] && continue
+          # noreply@github.com is GitHub's own committer for merges made on github.com.
+          [[ $e == *@users.noreply.github.com || $e == noreply@github.com || $allowed == *" $e "* ]] && continue
           finding "commit $short: author/committer email ${e:0:2}***@${e#*@} is not a GitHub noreply address"
         done
       fi
