@@ -35,6 +35,8 @@ filter remain separate filters; they narrow the results after tag filtering.
 To add or edit user tags, open the agent's edit dialog. See
 [Tags](create-edit-agent.md#tags).
 
+![The Agents table filtered by the tag team:payments: two agents match, each showing its tag chips](../images/agents-tag-filter.png)
+
 ### Parent and child agents
 
 Agents created by another agent appear grouped beneath their parent, with

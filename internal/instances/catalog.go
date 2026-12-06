@@ -326,10 +326,10 @@ func (c CatalogCapability) DescribeForCatalog(isAdmin bool, gating UserFieldGati
 		info.Skill = &SkillInfo{Name: "agenthive-access"}
 		info.Settings = []SettingSchema{{Key: "maxChildren", Type: "integer", Default: json.RawMessage("3"), Label: "Max concurrent children", Min: intPtr(1), Max: intPtr(100)}}
 		info.FleetSettings = []SettingSchema{
-			{Key: "defaultMaxChildren", Type: "integer", Default: json.RawMessage("3"), Min: intPtr(1), Max: intPtr(10)},
-			{Key: "maxChildrenLimit", Type: "integer", Default: json.RawMessage("10"), Min: intPtr(1), Max: intPtr(100)},
-			{Key: "finishedChildTTL", Type: "duration", Default: json.RawMessage(`"24h"`)},
-			{Key: "apiURL", Type: "string", Default: json.RawMessage(`""`)},
+			{Key: "defaultMaxChildren", Type: "integer", Default: json.RawMessage("3"), Label: "Default max children", Help: "Used when an agent does not set its own child limit.", Min: intPtr(1), Max: intPtr(10)},
+			{Key: "maxChildrenLimit", Type: "integer", Default: json.RawMessage("10"), Label: "Max children limit", Help: "The highest child limit an agent can configure.", Min: intPtr(1), Max: intPtr(100)},
+			{Key: "finishedChildTTL", Type: "duration", Default: json.RawMessage(`"24h"`), Label: "Finished child TTL", Help: "How long finished child agents are kept before cleanup."},
+			{Key: "apiURL", Type: "string", Default: json.RawMessage(`""`), Label: "API URL", Help: "Override the AgentHive API URL used by child agents."},
 		}
 	}
 

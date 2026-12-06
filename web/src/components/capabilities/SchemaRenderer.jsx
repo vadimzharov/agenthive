@@ -6,18 +6,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 import { Button } from "../ui/button";
 import { TriangleAlert } from "lucide-react";
 import { SchemaHint } from "../instance-dialog/HintButton";
-
-function defaultValue(setting) {
-  if (setting.default === undefined || setting.default === null) return undefined;
-  if (typeof setting.default === "string") {
-    try {
-      return JSON.parse(setting.default);
-    } catch {
-      return setting.default;
-    }
-  }
-  return setting.default;
-}
+import { settingValue } from "./schemaDefaults.js";
 
 // Fallback label for schema settings without one: "userNamespace" -> "User namespace".
 function humanize(key) {
@@ -37,7 +26,7 @@ export function SchemaRenderer({ schema = [], values = {}, onChange, disabled = 
   return (
     <div className="space-y-3">
       {schema.map((setting) => {
-        const value = values[setting.key] ?? (showDefaults ? defaultValue(setting) : undefined);
+        const value = settingValue(setting, values, showDefaults);
         const fieldDisabled = disabled || setting.createOnly;
         const flags = (
           <>

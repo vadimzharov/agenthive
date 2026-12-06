@@ -7,7 +7,8 @@
 // Phases follow the seed steps: "none" (auth.mode=none), then "local",
 // "unshared" (after `seed.sh unshare`), "deleted" (after `seed.sh
 // delete-old-key`), "skill-edited" (after `seed.sh edit-skill`) and
-// "access" (after `seed.sh access`).
+// "access" (after `seed.sh access`). "tags" runs in auth.mode=none after
+// `seed.sh tags` and also shoots the Network policy and Internal TLS tiles.
 // With shot names, only those shots of the phase run.
 import { startBrowser, newUserPage, shoot, openAgent, dialog, step, sleep, VIEWPORT } from "./lib.mjs";
 
@@ -17,13 +18,52 @@ const PW = process.env.DEMO_PASSWORD;
 const ADMIN_PW = process.env.ADMIN_PASSWORD;
 const img = (n) => `${OUT}${n}.png`;
 
-const shots = { none: {}, local: {}, tasks: {}, "tasks-done": {}, unshared: {}, deleted: {}, "skill-edited": {}, access: {} };
+const shots = { none: {}, tags: {}, local: {}, tasks: {}, "tasks-done": {}, unshared: {}, deleted: {}, "skill-edited": {}, access: {} };
 const def = (phase, user, name, fn) => { shots[phase][name] = { user, fn }; };
 
 // ---------------------------------------------------------------- none
 def("none", null, "10-none-mode", async (p) => {
   await p.goto("/"); await sleep(2000);
   await shoot(p, img("10-none-mode"));
+});
+
+// ---------------------------------------------------------------- tags (auth.mode=none, after `seed.sh tags`)
+const tile = (p, title) => p.locator("h3", { hasText: new RegExp(`^${title}$`) }).locator("xpath=ancestor::div[contains(@class,'overflow-hidden')][1]");
+const settingsPage = async (p) => { await p.goto("/"); await p.locator("aside, nav").getByText("Settings", { exact: true }).first().click(); await sleep(2500); };
+const api = async (p, method, path, body) => p.evaluate(async ([m, u, b]) => {
+  const r = await fetch(u, { method: m, headers: { "Content-Type": "application/json" }, body: b ? JSON.stringify(b) : undefined });
+  if (!r.ok) throw new Error(`${m} ${u}: ${r.status} ${await r.text()}`);
+  return r.json();
+}, [method, path, body]);
+def("tags", null, "settings-network-policy", async (p) => {
+  // Restricted with no peers shows the no-peers warning and, in auth.mode=none,
+  // the notice that the restriction is ignored. The setting is put back after.
+  await p.goto("/");
+  const before = await api(p, "GET", "/api/settings/network-policy");
+  await api(p, "PUT", "/api/settings/network-policy", { mode: "restricted", ingressFrom: [] });
+  try {
+    await settingsPage(p);
+    const t = tile(p, "Network policy"); await t.scrollIntoViewIfNeeded(); await sleep(800);
+    await shoot(p, img("settings-network-policy"), { locator: t });
+  } finally {
+    await api(p, "PUT", "/api/settings/network-policy", { mode: before.mode, ingressFrom: before.ingressFrom || [] });
+  }
+});
+def("tags", null, "settings-internal-tls", async (p) => {
+  await settingsPage(p);
+  const t = tile(p, "Internal TLS"); await t.scrollIntoViewIfNeeded(); await sleep(800);
+  await shoot(p, img("settings-internal-tls"), { locator: t });
+});
+def("tags", null, "agents-tag-filter", async (p) => {
+  await p.goto("/?"); await sleep(2500);
+  const bar = p.getByRole("region", { name: "Tag filters" });
+  await bar.getByRole("button", { name: /^team:payments/ }).first().click(); await sleep(1500);
+  await shoot(p, img("agents-tag-filter"));
+  await bar.getByRole("button", { name: "Clear tags" }).click(); await sleep(800);
+});
+def("tags", null, "agent-page-tags", async (p) => {
+  await openAgent(p, "web-app");
+  await shoot(p, img("agent-page-tags"), { clip: { x: SIDEBAR, y: 0, width: VIEWPORT.width - SIDEBAR, height: 96 } });
 });
 
 // ---------------------------------------------------------------- local

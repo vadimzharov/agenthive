@@ -26,11 +26,17 @@ The **Settings** page (admins only) holds fleet-wide settings.
   applies to every existing agent, sandbox and capability namespace at
   once. With `auth.mode: none`, the restricted modes are ignored and the
   effective mode stays open. See [Network isolation](network.md).
+
+  ![The Network policy tile in Restricted mode with no peers, showing the no-peers warning and the auth.mode none notice](../images/settings-network-policy.png)
+
 - **Internal TLS**: read-only status of AgentHive's in-cluster HTTPS
   certificate: its source (built-in or cert-manager), readiness, and any
   trust transition in progress. It shows fingerprints and transition
   times, never certificate or key data. See
   [In-cluster HTTPS](../reference/security.md#in-cluster-https).
+
+  ![The Internal TLS tile for the built-in certificate: ready, stable, with the CA fingerprints](../images/settings-internal-tls.png)
+
 - **Owners**: every identity that owns agents, credentials, repositories
   or saved configs, with counts, and the name/email it last signed in
   with. Identities nobody can sign in as under the current `auth.mode`
