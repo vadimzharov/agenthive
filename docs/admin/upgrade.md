@@ -135,7 +135,7 @@ initialization aliases; change the live choice in Settings after initialization.
 
 The built-in certificate remains the default. To enable cert-manager, install
 its CRDs first, then set `tls.internal.certManager.issuerRef` to an existing
-`Issuer` or `ClusterIssuer`. Set `caFrom` only when the issued Kubernetes Secret does
+`Issuer` or `ClusterIssuer`. Set `caFrom` only when the issued Kubernetes Secret does not
 contain its CA bundle at `ca.crt`; point it to a Kubernetes ConfigMap or Secret and key
 in the AgentHive namespace. See [Install AgentHive](install.md#in-cluster-https)
 for the values shape and [Security reference](../reference/security.md#optional-cert-manager-source)
