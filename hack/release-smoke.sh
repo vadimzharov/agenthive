@@ -518,6 +518,7 @@ create_instance() {
             diagnostic_summary=$(capture_failure_diagnostics "$id") || diagnostic_summary='diagnostics unavailable'
             CREATE_FAILURE_DETAIL+="; $diagnostic_summary"
             write_create_failure_detail
+            printf '%s\n' "$response"
             return 1
         fi
         sleep 5
@@ -572,13 +573,13 @@ capture_failure_diagnostics() {
         printf '%s\n' 'Pod container statuses (including init containers):' >&2
         jq -r '.items[]? as $p | (($p.status.initContainerStatuses // []) | .[] | ["pod="+$p.metadata.name,"init="+.name,"restarts="+((.restartCount // 0)|tostring),"waiting="+(.state.waiting.reason // ""),"terminated="+(.state.terminated.reason // ""),"exit="+((.state.terminated.exitCode // "")|tostring),"lastMessage="+(.lastTerminationState.terminated.message // "")] | @tsv), (($p.status.containerStatuses // []) | .[] | ["pod="+$p.metadata.name,"container="+.name,"restarts="+((.restartCount // 0)|tostring),"waiting="+(.state.waiting.reason // ""),"terminated="+(.state.terminated.reason // ""),"exit="+((.state.terminated.exitCode // "")|tostring),"lastMessage="+(.lastTerminationState.terminated.message // "")] | @tsv)' <<<"$pods" >&2 || true
     fi
-    events=$(kubectl get events -n "$namespace" --field-selector type=Warning --sort-by='.metadata.creationTimestamp' -o json 2>&1) || {
+    events=$(kubectl get events -n "$namespace" --field-selector type=Warning -o json 2>&1) || {
         printf 'warning event collection failed: %s\n' "$events" >&2
         events=""
     }
     if [[ -n "$events" ]]; then
         printf '%s\n' 'Recent Warning events (newest first, up to 20):' >&2
-        jq -r '[.items[]?] | reverse | .[:20][] | [.metadata.creationTimestamp,.reason,.involvedObject.kind,.involvedObject.name,.message] | @tsv' <<<"$events" >&2 || true
+        jq -r '[.items[]?] | sort_by(.eventTime // .lastTimestamp // .metadata.creationTimestamp) | reverse | .[:20][] | [(.eventTime // .lastTimestamp // .metadata.creationTimestamp),.reason,.involvedObject.kind,.involvedObject.name,.message] | @tsv' <<<"$events" >&2 || true
     fi
     printf '%s\n' '--- end failure diagnostics ---' >&2
     summary=$(jq -r '[.phase // empty, .message // empty, ([.conditions[]? | select(.message != null) | .message] | join(" "))] | map(select(length>0)) | join(" ")' <<<"$instance" 2>/dev/null || true)
@@ -1034,7 +1035,7 @@ run_task_row() {
             if [[ "$task_output" == *"connection"* || "$task_output" == *"auth"* || "$task_output" == *"unavailable"* || "$task_output" == *"401"* || "$task_output" == *"403"* ]]; then
                 skip_row "$row" "task failed: LLM connection/auth error (see task output)"
             else
-                fail_row "$row" "$((SECONDS-start))s" "task failed: $task_output"
+                fail_row "$row" "$((SECONDS-start))s" "task failed; $(create_failure_detail 'phase failure')"
             fi
             cleanup_row_ids "$row"
             return 0
