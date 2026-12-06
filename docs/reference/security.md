@@ -572,12 +572,12 @@ kubectl label ns agenthive \
   `restricted` mode also gets an `allow-gateway-ingress` `CiliumNetworkPolicy`
   allowing `fromEntities: [ingress]` on the UI ports, and each sandbox
   namespace one on all ports. A failed create is logged per namespace.
-  With `false`, the chart grants no `cilium.io` RBAC and AgentHive never
-  touches Cilium objects: AgentHive stays on standard policies only, and
-  public hostnames through Cilium's Gateway break in `restricted` mode.
-  `allow-gateway-ingress` objects left from an earlier `auto` run are then
-  not removed automatically (AgentHive no longer has the RBAC): delete them
-  with `kubectl delete ciliumnetworkpolicies -A -l app.kubernetes.io/managed-by=agenthive`.
+  This legacy chart switch controls automatic Cilium Gateway ingress when
+  the initial mode is `restricted`. The live **Restricted with Cilium** mode
+  uses Cilium's `ingress` entity directly. The chart always grants the
+  `cilium.io` permissions AgentHive needs for its managed policies; leaving
+  that live mode deletes AgentHive-managed policies and leaves unlabelled
+  policies alone.
 - **Egress from instance namespaces is intentionally left open.** The
   default-deny `NetworkPolicy` AgentHive applies only covers *ingress*
   -- opencode needs outbound access to git remotes, package registries, and
@@ -603,6 +603,27 @@ Agents receive only the CA certificate, through a Kubernetes ConfigMap in their 
 they do not receive the CA private key. When `auth.networkPolicy.enabled` is
 false, a client that can reach AgentHive may still choose plain HTTP on the Kubernetes Service
 port `80`; enabling the HTTPS listener does not disable that port.
+
+### Optional cert-manager source
+
+The chart can create a cert-manager `Certificate` from an existing `Issuer`
+or `ClusterIssuer`. The cert-manager CRDs must be installed before enabling
+this option. AgentHive reads the resulting certificate and its CA, either
+from the issued Secret's `ca.crt` or from the configured `caFrom` ConfigMap
+or Secret. It keeps serving the current certificate if the Certificate or CA
+is unavailable.
+
+When the certificate source or CA changes, AgentHive first publishes both
+CA certificates to every managed agent namespace. After all namespaces have
+the bundle for five minutes, it switches the serving certificate. It keeps
+both CA certificates published for 24 hours before removing the old one.
+The transition state is saved across AgentHive restarts. A CA rotation from
+the same cert-manager source follows the same process. Administrators can
+see readiness, phase, fingerprints and timestamps in the **Internal TLS**
+Settings tile; this status does not return certificate or key data. The
+AgentHive controller has read-only access to cert-manager `Certificate`
+resources. See [Internal TLS upgrades](../admin/upgrade.md#internal-tls-certificate-source)
+for switching sources and returning to the built-in certificate.
 
 ### Capability namespaces and extensions
 
