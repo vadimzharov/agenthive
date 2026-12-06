@@ -69,6 +69,15 @@ always grants the AgentHive controller the `cilium.io` permissions it needs
 to create and clean up its own policies. On clusters without Cilium, those
 permissions are unused.
 
+### Cilium's Gateway API {#ciliums-gateway-api}
+
+Cilium's Gateway API proxy runs on the host network, so standard Kubernetes
+NetworkPolicy peers cannot select its traffic. Choose **Restricted with
+Cilium** in Settings to allow Cilium's `ingress` entity while keeping other
+sources restricted. This requires the CiliumNetworkPolicy CRD; see [Keep
+users' agents apart](#keep-users-agents-apart) for the available modes and
+chart initialization behavior.
+
 ## Restrict who can reach AgentHive {#restrict-who-can-reach-agenthive}
 
 With an authenticating proxy, you can make sure nothing bypasses it:
