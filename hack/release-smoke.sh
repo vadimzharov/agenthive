@@ -581,8 +581,14 @@ capture_failure_diagnostics() {
         printf '%s\n' 'Recent Warning events (newest first, up to 20):' >&2
         jq -r '[.items[]?] | sort_by(.eventTime // .lastTimestamp // .metadata.creationTimestamp) | reverse | .[:20][] | [(.eventTime // .lastTimestamp // .metadata.creationTimestamp),.reason,.involvedObject.kind,.involvedObject.name,.message] | @tsv' <<<"$events" >&2 || true
     fi
+    if [[ -n "$instance" ]]; then
+        printf '%s\n' 'Task output (last 40 lines, task-mode only):' >&2
+        jq -r '.spec.taskOutput // "" | split("\n") | .[-40:] | join("\n")' <<<"$instance" >&2 2>/dev/null || true
+    fi
     printf '%s\n' '--- end failure diagnostics ---' >&2
-    summary=$(jq -r '[.phase // empty, .message // empty, ([.conditions[]? | select(.message != null) | .message] | join(" "))] | map(select(length>0)) | join(" ")' <<<"$instance" 2>/dev/null || true)
+    # Table summary: the phase message plus only the conditions that are
+    # unhealthy (HostConflict=True, or any other condition not True).
+    summary=$(jq -r '[.message // empty, ([.conditions[]? | select((.type == "HostConflict" and .status == "True") or (.type != "HostConflict" and .status != "True")) | "\(.type)=\(.status): \(.message // .reason // "")"] | join("; "))] | map(select(length>0)) | join("; ")' <<<"$instance" 2>/dev/null || true)
     format_diagnostic_summary "${summary:-diagnostics captured}"
 }
 
