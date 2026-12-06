@@ -81,3 +81,5 @@ including what an agent can still do.
   interactive reference.
 
 This site documents the version of AgentHive that serves it.
+
+AgentHive is licensed under the Apache License 2.0.
