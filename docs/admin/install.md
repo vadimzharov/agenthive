@@ -135,7 +135,7 @@ AgentHive container's HTTPS port.
 before installing or upgrading this chart, then configure
 `tls.internal.certManager.issuerRef` with an existing `Issuer` or
 `ClusterIssuer` that can issue the AgentHive service certificate. The chart
-creates a `Certificate` for the in-cluster Service names. If its issued Secret
+creates a `Certificate` for the in-cluster Service names. If its issued Kubernetes Secret
 does not contain the CA bundle as `ca.crt`, configure `caFrom` to point to a
 ConfigMap or Secret in the AgentHive release namespace and the key holding the
 CA bundle. AgentHive keeps serving its current certificate until cert-manager
