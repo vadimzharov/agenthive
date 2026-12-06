@@ -1,5 +1,6 @@
 site_name: AgentHive documentation
 site_url: https://docs.invalid/
+copyright: "AgentHive is licensed under the Apache License 2.0"
 site_dir: docs-site
 use_directory_urls: true
 strict: true

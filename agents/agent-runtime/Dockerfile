@@ -141,6 +141,7 @@ RUN set -eu; B=/mnt/x/opt/agent-runtime/bin; \
 
 # Not scratch: the copy initContainer needs sh/cp.
 FROM alpine:3.24
+LABEL org.opencontainers.image.licenses="Apache-2.0"
 COPY --from=verify /verified /tmp/.agent-runtime-verified
 COPY --from=build /opt/agent-runtime /opt/agent-runtime
 COPY --from=fetch-claude-cli /opt/agent-runtime/claude-cli /opt/agent-runtime/claude-cli

@@ -1,5 +1,7 @@
 apiVersion: v2
 name: agenthive
+annotations:
+  artifacthub.io/license: Apache-2.0
 description: >-
   AgentHive's control-plane app: an admin UI + REST API that deploys/
   edits/deletes coding-agent instances (opencode, Claude Code, Codex CLI),

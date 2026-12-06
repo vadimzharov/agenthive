@@ -51,5 +51,6 @@ COPY --from=web-build /src/dist ./web/dist
 COPY --from=docs-build /src/docs-site ./docs
 USER nonroot:nonroot
 ENV WEB_DIR=/app/web/dist DOCS_DIR=/app/docs
+LABEL org.opencontainers.image.licenses="Apache-2.0"
 EXPOSE 8080
 ENTRYPOINT ["/app/agenthive"]
