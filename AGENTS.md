@@ -124,10 +124,13 @@ it's on the front page.
   own unpushed commits instead.
 - **The domain check's pattern lives outside the repo.** Committing it
   (to `.gitleaks.toml` or anywhere else) would publish the domain itself.
-  `hack/check-secrets.sh` reads it from `$AGENTHIVE_FORBIDDEN_PATTERNS` or
-  `~/.config/agenthive/forbidden-patterns` (one fixed string per line) and
-  warns when neither is set. Agents get it from their environment; ask
-  the user if it's missing.
+  `hack/check-secrets.sh` reads it from `$CHECK_SECRETS_FORBIDDEN_PATTERNS`,
+  `$AGENTHIVE_FORBIDDEN_PATTERNS` or `~/.config/agenthive/forbidden-patterns`
+  (one fixed string per line) and warns when none is set. Agents running in
+  AgentHive get it from an env credential with the key
+  `CHECK_SECRETS_FORBIDDEN_PATTERNS`, attached to the agent: AgentHive
+  rejects env names that start with `AGENTHIVE_`, and a file under `~/.config`
+  doesn't survive a pod restart. Ask the user if it's missing.
 - **Commit emails are GitHub noreply addresses**
   (`<id>+<login>@users.noreply.github.com`, #656 D3). The agents' identity
   comes from their environment; don't override it with `git config`.
