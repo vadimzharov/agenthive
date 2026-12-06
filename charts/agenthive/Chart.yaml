@@ -11,5 +11,5 @@ description: >-
   across namespaces by necessity (it provisions arbitrary new ones),
   scoped by explicit resource kind rather than wildcards.
 type: application
-version: 0.7.4-rc.1
-appVersion: "v0.7.4-rc.1"
+version: 0.7.4
+appVersion: "v0.7.4"
