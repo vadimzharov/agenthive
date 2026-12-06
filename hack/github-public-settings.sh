@@ -36,6 +36,7 @@ name=${repo#*/}
 base="repos/$owner/$name"
 failures=0
 skips=0
+repo_private=true
 
 helpful_refusal="Refusing to apply settings: authenticated user is not an administrator of $repo. Re-run as a repository admin or use --dry-run."
 
@@ -83,8 +84,11 @@ result_ok() { printf 'OK: %s\n' "$1"; }
 result_skip() { printf 'SKIP (private): %s\n' "$1"; skips=$((skips + 1)); }
 result_fail() { printf 'FAIL: %s: %s\n' "$1" "$2"; failures=$((failures + 1)); }
 
+# A "not available" answer only counts as a skip while the repository is still
+# private; after the switch the same answer is a real failure.
 is_private_unavailable() {
   local status=$1 message=${2,,}
+  [[ $repo_private == true ]] &&
   [[ $status == 403 || $status == 404 || $status == 422 ]] &&
     [[ $message == *private* || $message == *public*repository* ||
        $message == *advanced*security* || $message == *secret*scanning*not*available* ]]
@@ -182,6 +186,8 @@ echo "Target repository: $repo"
 admin=false
 if api_call GET "$base"; then
   admin=$(jq -r '.permissions.admin // false' <<<"$API_BODY")
+  repo_private=$(jq -r '.private // false' <<<"$API_BODY")
+  echo "Repository is $([[ $repo_private == true ]] && echo private || echo public)."
 else
   result_fail 'repository admin check' "$API_ERROR (HTTP $API_STATUS)"
   echo "Summary: $failures failure(s), $skips skipped (private)."
