@@ -5,6 +5,7 @@ import { SettingsTile } from "./ui/settings-tile";
 import { Field } from "./ui/label";
 import { Textarea } from "./ui/input";
 import { Button } from "./ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 
 export function NetworkPolicyTile() {
   const [setting, setSetting] = useState({ mode: "open", ingressFrom: [] });
@@ -40,9 +41,11 @@ export function NetworkPolicyTile() {
   return <SettingsTile title="Network policy" description="Choose the ingress policy applied to every agent namespace and configure trusted ingress peers."
     footer={<><Button onClick={save} disabled={loading || saving}>{saving ? "Saving…" : "Save"}</Button>{applied && <span className="text-sm text-muted-foreground">Applied to {applied.namespaces} namespaces{applied.failed?.length ? `; ${applied.failed.length} failed` : "."}</span>}{error && <span className="text-sm text-destructive">{error}</span>}</>}>
     {loading ? <p className="py-4 text-sm text-muted-foreground">Loading…</p> : <div className="max-w-2xl space-y-4">
-      <Field label="Mode"><select className="h-9 rounded-md border bg-background px-3 text-sm" value={setting.mode} onChange={(e) => setSetting((s) => ({ ...s, mode: e.target.value }))}>
-        <option value="open">Open</option><option value="restricted">Restricted</option><option value="restricted-cilium" disabled={!ciliumAvailable}>Restricted with Cilium{!ciliumAvailable ? " (Cilium CRD not found)" : ""}</option>
-      </select></Field>
+      <Field label="Mode"><Select value={setting.mode} onValueChange={(mode) => setSetting((s) => ({ ...s, mode }))}>
+        <SelectTrigger><SelectValue /></SelectTrigger><SelectContent>
+          <SelectItem value="open">Open</SelectItem><SelectItem value="restricted">Restricted</SelectItem><SelectItem value="restricted-cilium" disabled={!ciliumAvailable}>Restricted with Cilium{!ciliumAvailable ? " (Cilium CRD not found)" : ""}</SelectItem>
+        </SelectContent>
+      </Select></Field>
       <Field label="Ingress peers (YAML or JSON)"><Textarea rows={8} value={peersText} onChange={(e) => setPeersText(e.target.value)} className="font-mono text-xs" /></Field>
       {setting.mode.startsWith("restricted") && peersEmpty && <p className="text-sm text-amber-700">Restricted mode with no peers: agents’ public hostnames will stop answering.</p>}
       {ignored && <p className="text-sm text-amber-700">auth.mode: none ignores restricted network policy settings; the effective mode is open.</p>}

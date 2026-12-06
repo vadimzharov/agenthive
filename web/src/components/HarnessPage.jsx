@@ -139,7 +139,7 @@ function AgentsTab({ id, instances = [] }) {
   const agentIds = useMemo(() => instances.filter((inst) => capabilityIdsOf(inst).includes(id)).map((inst) => inst.spec.id), [instances, id]);
   return (
     <div className="space-y-2">
-      <p className="text-sm text-muted-foreground">{agentIds.length} agent{agentIds.length !== 1 ? "s" : ""} use this capability.</p>
+      <p className="text-sm text-muted-foreground">{agentIds.length} agent{agentIds.length !== 1 ? "s" : ""} {agentIds.length === 1 ? "uses" : "use"} this capability.</p>
       {agentIds.length === 0 && <p className="rounded-md border border-border p-4 text-sm text-muted-foreground">No agents currently have this capability enabled.</p>}
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
         {instances.filter((inst) => capabilityIdsOf(inst).includes(id)).map((inst) => (
