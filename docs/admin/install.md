@@ -35,6 +35,11 @@ installs the chart.
   [security model](../concepts/security-model.md) before you let anyone
   else use AgentHive.
 
+For multi-user installations, you can set the initial agent network policy
+with `networkPolicy.mode` and `networkPolicy.ingressFrom`. A NetworkPolicy-
+enforcing CNI is required; after initialization, admins change the live
+setting in **Settings → Network policy**. See [Network isolation](network.md).
+
 ## Install
 
 Release images are public on GHCR (`ghcr.io/vadimzharov/agenthive`,

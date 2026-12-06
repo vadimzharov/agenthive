@@ -178,11 +178,12 @@ are missing or ambiguous.
    users be isolated from each other at the network level? This requires a
    CNI that enforces NetworkPolicy (Calico, Cilium, kube-router — not plain
    flannel). Options: (a) yes, restrict cross-user access; (b) no, leave
-   open."* If yes, set `networkPolicy.exposedPorts: restricted` and
+   open."* If yes, set `networkPolicy.mode: restricted` and
    `networkPolicy.ingressFrom` to the peers your ingress controller or
-   Gateway connects from. On Cilium's Gateway API, also set
-   `ciliumGatewayIngress: auto` (the default) so the Cilium proxy on the
-   host network can reach agents.
+   Gateway connects from. On Cilium Gateway API, choose
+   `restricted-cilium`, or use `ciliumGatewayIngress: auto` (the default)
+   with an initial `restricted` mode so the chart selects it when the Cilium
+   CRD is available. The Settings page controls the saved live choice later.
 
 10. **Field gating for non-admin users.** Only if `auth.mode` is `local`
      or `proxy` and there will be non-admin users: *"By default non-admin
