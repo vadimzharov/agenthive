@@ -94,7 +94,7 @@ export function CatalogList({ instances = [], onSelect, isAdmin }) {
               <button key={capability.id} type="button" onClick={() => onSelect(capability.id)} className="flex w-full items-center gap-3 p-4 text-left transition-colors hover:bg-muted/40">
                 <CatalogHex label={capability.hiveLabel}/>
                 <span className="min-w-0 flex-1"><span className="flex flex-wrap items-center gap-2"><span className="font-semibold">{capability.displayName}</span><Chip>{capability.tier}</Chip><Chip>{capability.source}</Chip></span><span className="mt-1 block text-sm text-muted-foreground">{capability.summary}</span></span>
-                <span className="hidden whitespace-nowrap text-xs text-muted-foreground sm:block">Used by {count} agents</span>
+                <span className="hidden whitespace-nowrap text-xs text-muted-foreground sm:block">Used by {count} {count === 1 ? "agent" : "agents"}</span>
                 <Chip className={pill.className}>{pill.label}</Chip><ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground"/>
               </button>
             );
