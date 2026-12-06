@@ -529,12 +529,32 @@ land:
   can't sign in under the new mode are marked there. Plan this with the
   user before switching; on an existing install, list the owners first
   (`GET /api/owners`) so you know which subjects need moving.
-- **Network isolation.** Nothing changes by default
-  (`networkPolicy.exposedPorts: open`). To isolate users' agents, set it to
-  `restricted` (see [agentic-install.md](agentic-install.md) question 9).
-  Switching `ciliumGatewayIngress` from `auto` to `false` leaves Cilium
-  objects behind — remove them with
-  `kubectl delete ciliumnetworkpolicies -A -l app.kubernetes.io/managed-by=agenthive`.
+- **Network policy setting (v0.7.2+).** The first start of v0.7.2 or later
+  stores the live setting from the chart values: `networkPolicy.mode`, or,
+  when it's empty, the deprecated `networkPolicy.exposedPorts` (`restricted`
+  becomes `restricted-cilium` when `ciliumGatewayIngress` is `auto` and the
+  CiliumNetworkPolicy CRD exists), plus `networkPolicy.ingressFrom`. The
+  current behavior is kept. From then on the stored setting wins and chart
+  changes are ignored (logged at startup): change the mode on the Settings
+  page or with `PUT /api/settings/network-policy`. With `auth.mode: none`,
+  restricted modes stay saved but the effective mode is open. Leaving
+  **Restricted with Cilium** removes AgentHive's own `CiliumNetworkPolicy`
+  objects and leaves foreign ones alone. `exposedPorts` and
+  `ciliumGatewayIngress` are deprecated: tell the user, and move the value
+  to `networkPolicy.mode` when you next edit their values.
+- **Internal TLS certificate source.** The built-in certificate remains
+  active unless `tls.internal.certManager.issuerRef` is configured. Enabling
+  cert-manager requires its CRDs to exist before Helm renders the chart. If
+  the issued Kubernetes Secret has no `ca.crt`, set `caFrom` to the CA
+  Kubernetes ConfigMap or Secret and key in the AgentHive namespace. On a source or CA change,
+  AgentHive publishes old and new CAs to every managed agent namespace, waits
+  five minutes after complete publication, switches the serving certificate,
+  and retains both CAs for 24 hours before removing the old one. State resumes
+  after a restart. To switch back with `--reuse-values`, explicitly set both
+  `tls.internal.certManager.issuerRef=null` and
+  `tls.internal.certManager.caFrom=null`; the cert-manager Kubernetes Secret remains
+  after the switch and can then be removed by an administrator. See
+  [Internal TLS upgrades](docs/admin/upgrade.md#internal-tls-certificate-source).
 - **Expect "Restart pending"** on existing instances after the first start,
   because the migration may have changed their chart output (e.g. filling in
   credential IDs). Nothing restarts by itself; restart them when convenient.

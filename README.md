@@ -180,5 +180,14 @@ Scripting it? See the [REST API](https://vadimzharov.github.io/agenthive/api/).
 What's new in each version, with upgrade notes:
 [GitHub Releases](https://github.com/vadimzharov/agenthive/releases).
 
-Contributing (humans and agents): [`AGENTS.md`](AGENTS.md). Releases:
+## Contributing
+
+See [`CONTRIBUTING.md`](CONTRIBUTING.md) for how to report bugs, request
+features and submit pull requests. Agents (and humans) working on the
+code follow [`AGENTS.md`](AGENTS.md); releases follow
 [`RELEASING.md`](RELEASING.md).
+
+## License
+
+Licensed under the Apache License 2.0 -- see
+[`LICENSE`](LICENSE) for details.

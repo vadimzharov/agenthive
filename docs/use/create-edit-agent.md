@@ -26,7 +26,7 @@ shows the agent as you build it.
 
 | Step | What you set |
 |---|---|
-| [1. Agent](#step-1-agent) | Name, agent type, mode, LLM gateway, a saved config to start from, and under **Advanced**: runtime class, agent image, storage, resources, volume retention, hostname, and opencode.json. |
+| [1. Agent](#step-1-agent) | Name, agent type, mode, LLM gateway, a saved config to start from, and under **Advanced**: tags, runtime class, agent image, storage, resources, volume retention, hostname, and opencode.json. |
 | [2. Repositories](#step-2-repositories) | Repositories to clone, their branch and where they go. |
 | [3. Capabilities](#step-3-capabilities) | The toolbox and capabilities such as Browser, Docker build and Container registry. |
 | [4. Skills](#step-4-skills) | Built-in skills that come with capabilities, plus custom skills you add. |
@@ -54,6 +54,26 @@ creation.**
 Each agent gets its own Kubernetes namespace, `hive-<id>`, where the ID is
 a random 12-character string chosen by AgentHive. The agent's name is never
 used as a Kubernetes object name.
+
+### Tags {#tags}
+
+In **Advanced**, use **Tags** to group agents for filtering in the Agents
+table and Hive view. Enter plain tags such as `experimental` or key/value
+tags such as `team:payments`. Separate tags with commas or new lines. Tags
+are saved in lowercase. Each key and value can contain 1–63 lowercase
+letters, digits, `.`, `_` or `-`, and must start and end with a letter or
+digit. An agent can have at most 20 tags, and only one tag per key; for
+example, `team:payments` and `team:search` cannot both be on the same agent.
+Repeated copies of the same tag are collapsed.
+
+The keys `type`, `mode`, `owner`, `cap`, `parent` and `toolbox` are reserved
+for AgentHive's system tags. A reserved key produces `tag key "<key>" is
+reserved`; invalid syntax produces an error explaining the allowed format,
+and too many tags produces `tags must contain at most 20 entries`.
+
+Saving a change to tags alone updates the agent's metadata. It does not
+restart the agent or create a new Helm revision. See [how tags appear and
+filter agents](agents.md#tags-and-filters).
 
 ### Agent type
 

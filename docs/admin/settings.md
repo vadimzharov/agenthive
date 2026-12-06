@@ -21,6 +21,16 @@ The **Settings** page (admins only) holds fleet-wide settings.
   default to off — non-admins can only use defaults and de-escalate
   existing gated fields until an admin turns them on. See
   [Field gating](users-and-access.md#field-gating-for-non-admin-users).
+- **Network policy**: who can reach agents' UI ports (open, restricted,
+  or restricted with Cilium) and the ingress peers allowed in. A save
+  applies to every existing agent, sandbox and capability namespace at
+  once. With `auth.mode: none`, the restricted modes are ignored and the
+  effective mode stays open. See [Network isolation](network.md).
+- **Internal TLS**: read-only status of AgentHive's in-cluster HTTPS
+  certificate: its source (built-in or cert-manager), readiness, and any
+  trust transition in progress. It shows fingerprints and transition
+  times, never certificate or key data. See
+  [In-cluster HTTPS](../reference/security.md#in-cluster-https).
 - **Owners**: every identity that owns agents, credentials, repositories
   or saved configs, with counts, and the name/email it last signed in
   with. Identities nobody can sign in as under the current `auth.mode`
