@@ -420,9 +420,14 @@ spec:
             {{- end }}
             {{- range $name, $skill := $.Values.skills }}
             {{- if $skill.enabled }}
+            {{- range $file := splitList "\n" (include "agenthive-instance.skillFiles" (dict "ctx" $ "name" $name)) }}
+            {{- if $file }}
             - name: skill-{{ $name }}
-              mountPath: /home/codex/.agents/skills/{{ $name }}
+              mountPath: /home/codex/.agents/skills/{{ $name }}/{{ $file }}
+              subPath: {{ $file }}
               readOnly: true
+            {{- end }}
+            {{- end }}
             {{- end }}
             {{- end }}
             {{- if .Values.codexConfig.enabled }}
