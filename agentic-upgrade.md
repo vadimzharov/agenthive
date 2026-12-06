@@ -529,17 +529,19 @@ land:
   can't sign in under the new mode are marked there. Plan this with the
   user before switching; on an existing install, list the owners first
   (`GET /api/owners`) so you know which subjects need moving.
-- **Network policy setting.** The live setting is seeded from
-  `networkPolicy.mode` (preferred), or the older `networkPolicy.exposedPorts`
-  when `mode` is empty, only the first time it initializes. `ingressFrom`
-  seeds the peers. After an admin saves a choice in Settings, that saved
-  setting takes precedence over chart values. Existing settings are not
-  replaced by chart changes. Use the Settings page to change the live mode;
-  with `auth.mode: none`, restricted choices remain saved but the effective
-  mode is open. `ciliumGatewayIngress` remains a supported legacy chart
-  setting for initial mode selection. The live **Restricted with Cilium**
-  mode cleans up AgentHive-managed Cilium policies when you leave it; foreign
-  policies are left alone.
+- **Network policy setting (v0.7.2+).** The first start of v0.7.2 or later
+  stores the live setting from the chart values: `networkPolicy.mode`, or,
+  when it's empty, the deprecated `networkPolicy.exposedPorts` (`restricted`
+  becomes `restricted-cilium` when `ciliumGatewayIngress` is `auto` and the
+  CiliumNetworkPolicy CRD exists), plus `networkPolicy.ingressFrom`. The
+  current behavior is kept. From then on the stored setting wins and chart
+  changes are ignored (logged at startup): change the mode on the Settings
+  page or with `PUT /api/settings/network-policy`. With `auth.mode: none`,
+  restricted modes stay saved but the effective mode is open. Leaving
+  **Restricted with Cilium** removes AgentHive's own `CiliumNetworkPolicy`
+  objects and leaves foreign ones alone. `exposedPorts` and
+  `ciliumGatewayIngress` are deprecated: tell the user, and move the value
+  to `networkPolicy.mode` when you next edit their values.
 - **Internal TLS certificate source.** The built-in certificate remains
   active unless `tls.internal.certManager.issuerRef` is configured. Enabling
   cert-manager requires its CRDs to exist before Helm renders the chart. If

@@ -540,9 +540,10 @@ kubectl label ns agenthive \
 
   The live setting is initialized from `networkPolicy.mode`, or the legacy
   `networkPolicy.exposedPorts` if `mode` is empty, and
-  `networkPolicy.ingressFrom`. Once initialized, the saved setting wins over
-  chart values. Settings saves synchronously reconcile managed agent,
-  sandbox and capability namespaces.
+  `networkPolicy.ingressFrom` on the first start without a stored setting;
+  after that the stored setting wins over chart values. A save on the
+  Settings page reconciles every agent, sandbox and capability namespace
+  before it returns.
 
   buildkitd runs in the separate `hive-<id>-build` namespace, not in the
   agent's namespace. Its NetworkPolicy (`buildkitd-networkpolicy.yaml`)
@@ -568,21 +569,20 @@ kubectl label ns agenthive \
   updates or deletes only those managed objects. Saving the live setting
   applies it to existing managed namespaces; new namespaces receive the
   current policy when they are created.
-- **Cilium Gateway add-on (`networkPolicy.ciliumGatewayIngress`).** Cilium's
-  Gateway API proxy runs on the host network, so no standard
+- **Cilium Gateway (`restricted-cilium`).** Cilium's Gateway API proxy
+  runs on the host network, so no standard
   `namespaceSelector`/`podSelector`/`ipBlock` peer matches its traffic, and
-  public hostnames time out in `restricted` mode. With `auto` (the default)
-  AgentHive checks once at startup whether the `ciliumnetworkpolicies.cilium.io`
-  CRD exists (and logs the result); if it does, each instance namespace in
-  `restricted` mode also gets an `allow-gateway-ingress` `CiliumNetworkPolicy`
-  allowing `fromEntities: [ingress]` on the UI ports, and each sandbox
-  namespace one on all ports. The legacy chart value
-  `networkPolicy.ciliumGatewayIngress` controls this behavior while chart
-  values seed the live setting. The live `restricted-cilium` mode uses
-  Cilium's `ingress` entity directly. The chart always grants the
-  `cilium.io` permissions AgentHive needs for its managed policies; leaving
-  the live Cilium mode removes AgentHive-managed Cilium policies and leaves
-  foreign policies alone.
+  in plain `restricted` mode agents' public hostnames through it time out.
+  In `restricted-cilium` mode, each instance namespace also gets an
+  `allow-gateway-ingress` `CiliumNetworkPolicy` allowing
+  `fromEntities: [ingress]` on the UI ports, and each sandbox namespace one
+  on all ports. The mode can only be chosen when the CiliumNetworkPolicy
+  CRD exists. Leaving it deletes AgentHive's own `allow-gateway-ingress`
+  objects (labelled `app.kubernetes.io/managed-by: agenthive`) and leaves
+  foreign ones alone. The chart always grants AgentHive the `cilium.io`
+  RBAC for this, whether or not Cilium is installed. The deprecated chart
+  value `networkPolicy.ciliumGatewayIngress` only affects the first seed of
+  the setting (see above).
 - **Egress from instance namespaces is intentionally left open.** The
   default-deny `NetworkPolicy` AgentHive applies only covers *ingress*
   -- opencode needs outbound access to git remotes, package registries, and

@@ -180,10 +180,11 @@ are missing or ambiguous.
    flannel). Options: (a) yes, restrict cross-user access; (b) no, leave
    open."* If yes, set `networkPolicy.mode: restricted` and
    `networkPolicy.ingressFrom` to the peers your ingress controller or
-   Gateway connects from. On Cilium Gateway API, choose
-   `restricted-cilium`, or use `ciliumGatewayIngress: auto` (the default)
-   with an initial `restricted` mode so the chart selects it when the Cilium
-   CRD is available. The Settings page controls the saved live choice later.
+   Gateway connects from. On Cilium's Gateway API, use
+   `networkPolicy.mode: restricted-cilium` instead: Cilium's proxy runs on
+   the host network, and no standard peer matches it. These values only
+   seed the setting on the first start; after that an admin changes it on
+   the Settings page.
 
 10. **Field gating for non-admin users.** Only if `auth.mode` is `local`
      or `proxy` and there will be non-admin users: *"By default non-admin
@@ -292,8 +293,8 @@ httpRoute:
 
 # Multi-user network isolation (only effective with auth.mode=local/proxy):
 networkPolicy:
-  mode: open                      # open, restricted, or restricted-cilium
-  # exposedPorts: open            # legacy initial-value alias for mode
+  mode: open                      # open, restricted, or restricted-cilium (first start only;
+                                  # then Settings -> Network policy)
   # ingressFrom:                  # only needed with a restricted mode
   #   - namespaceSelector:
   #       matchLabels:

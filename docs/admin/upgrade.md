@@ -123,13 +123,17 @@ curl -fsS <agenthive-url>/api/version    # the new version
 
 ### Network policy setting
 
-The live **Network policy** setting is seeded from chart values only when it
-is first initialized. `networkPolicy.mode` is the preferred initial value;
-when it is empty, the older `networkPolicy.exposedPorts` value supplies the
-mode, with `networkPolicy.ingressFrom` supplying peers. After an administrator
-saves the Settings tile, that saved choice takes precedence over chart values.
-The old `exposedPorts` and `ciliumGatewayIngress` values remain supported as
-initialization aliases; change the live choice in Settings after initialization.
+Since v0.7.2 the network policy is a live setting on the Settings page.
+The first start of v0.7.2 or later stores it from your chart values:
+`networkPolicy.mode`, or, when that's empty, the deprecated
+`networkPolicy.exposedPorts` (with `restricted` becoming
+`restricted-cilium` when `networkPolicy.ciliumGatewayIngress` is `auto` and
+Cilium's CRD exists), plus `networkPolicy.ingressFrom` for the peers. So an
+upgrade keeps your current behavior. From then on the stored setting wins:
+change it on the Settings page, not in the chart values. AgentHive logs a
+line at startup when the chart values differ from the stored setting.
+`exposedPorts` and `ciliumGatewayIngress` will be removed in a later
+release; move to `networkPolicy.mode`.
 
 ### Internal TLS certificate source
 

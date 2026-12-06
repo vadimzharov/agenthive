@@ -12,10 +12,12 @@ for comments and examples.
 rejects it with `local` or `none` because it prevents requests from bypassing
 the authenticating proxy.
 
-`networkPolicy.mode`, `networkPolicy.exposedPorts`, and
-`networkPolicy.ingressFrom` seed the live Network policy setting when it is
-first initialized. After an admin saves that setting, it takes precedence over
-these chart values. See [Network isolation](../admin/network.md).
+`networkPolicy.mode` and `networkPolicy.ingressFrom` seed the live Network
+policy setting the first time AgentHive starts without one; after that the
+stored setting wins and changes to these values are ignored.
+`networkPolicy.exposedPorts` and `networkPolicy.ciliumGatewayIngress` are
+deprecated and only used for that seed when `mode` is empty. See
+[Network isolation](../admin/network.md).
 
 `tls.internal.certManager.issuerRef` enables the optional cert-manager
 certificate. Its CRDs must be installed first. `caFrom` is needed only when

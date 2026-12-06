@@ -55,13 +55,18 @@ hostnames will stop answering.
 peers remain visible, but the effective mode is open. Use `local` or `proxy`
 authentication for restricted network policies to take effect.
 
-The chart values `networkPolicy.mode`, `networkPolicy.exposedPorts`, and
-`networkPolicy.ingressFrom` seed this setting only the first time it is
-initialized. If `mode` is empty, `exposedPorts` supplies the initial mode;
-`restricted` is upgraded to `restricted-cilium` when
-`ciliumGatewayIngress: auto` and the Cilium CRD is available. Once the
-setting has been saved, it takes precedence over chart values. Change it on
-the Settings page.
+The chart values `networkPolicy.mode` and `networkPolicy.ingressFrom` only
+seed this setting: AgentHive stores it the first time it starts without a
+stored setting (a new install, or the first start after upgrading from a
+version before v0.7.2). From then on the stored setting wins, and later
+changes to these chart values are ignored; AgentHive logs a line at startup
+when they differ. Change the mode and peers on the Settings page.
+
+`networkPolicy.exposedPorts` and `networkPolicy.ciliumGatewayIngress` are
+deprecated and only matter for that first seed, when `mode` is empty:
+`exposedPorts` supplies the mode, and `restricted` becomes
+`restricted-cilium` when `ciliumGatewayIngress` is `auto` (the default) and
+the CiliumNetworkPolicy CRD exists. Use `networkPolicy.mode` instead.
 
 Leaving **Restricted with Cilium** removes AgentHive-managed Cilium
 policies; policies that AgentHive does not manage are left alone. The chart
