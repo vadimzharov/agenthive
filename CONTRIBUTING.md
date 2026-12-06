@@ -31,7 +31,8 @@ If you're invited to contribute:
 3. Build and test before pushing. The `AGENTS.md` "Build and check"
    section has the commands (`go build`, `go vet`, `gofmt`, `go test`,
    the web build, `helm lint`).
-4. Open a draft PR, verify on the test cluster, and ask for review.
+4. Open a draft PR, say in it how you tested the change, and ask for
+   review. The maintainer runs the live verification on a test cluster.
 
 ## AI agents
 

@@ -1,35 +1,38 @@
-# Security Policy
+# Security policy
 
-## Supported Versions
+## Supported versions
 
-Only the **latest minor release** receives security fixes. AgentHive uses
-calendar-versioning minors (v0.7.x, v0.8.x, …): if the latest release is
-v0.7.3, only agents running v0.7.x will get a v0.7.4 with the fix. Earlier
-minor series (v0.6.x and below) are not patched. Upgrade to the current
-minor series to receive security updates.
+Security fixes go into the **latest minor release** only. AgentHive
+versions are `v0.MINOR.PATCH`: while the latest release is, for example,
+v0.7.3, a fix ships as the next v0.7.x patch release. Older minor series
+(v0.6.x and earlier) don't get fixes; upgrade to the latest release to
+receive them.
 
-## Reporting a Vulnerability
+## Reporting a vulnerability
 
-Report security issues privately through
-[GitHub Advisories](https://github.com/vadimzharov/agenthive/security/advisories/new).
-Do **not** open a public issue, pull request, or discussion for a
-vulnerability -- it may expose the problem to users who haven't had time to
-patch.
+Report it privately through GitHub's private vulnerability reporting:
+[open a security advisory](https://github.com/vadimzharov/agenthive/security/advisories/new)
+(the repository's **Security** tab → **Report a vulnerability**).
 
-## What to Include
+Don't open a public issue, pull request or discussion for a
+vulnerability, and don't describe it in a commit message: public text
+reaches every installation before a fix does.
 
-Help triage and reproduction by including:
+## What to include
 
-- **Affected version** -- the exact AgentHive version (from `GET /api/version`
-  or the UI).
-- **Configuration** -- relevant settings such as `auth.mode`, network policy
-  mode, and any capabilities enabled on the affected agent.
-- **Steps to reproduce** -- minimal, repeatable instructions.
-- **Impact** -- what an attacker can do with this vulnerability (data access,
-  privilege escalation, cluster escape, etc.).
+- **Affected version**: the exact AgentHive version (`GET /api/version`,
+  or the bottom of the UI sidebar).
+- **Configuration**: the relevant settings, such as `auth.mode`, the
+  network policy mode, and the capabilities enabled on the affected agent.
+- **Steps to reproduce**: minimal, repeatable instructions.
+- **Impact**: what an attacker can do with it (read data, escalate
+  privileges, reach another agent's namespace, leave the sandbox, and so
+  on).
 
-## What Happens Next
+Remove hostnames, IP addresses and secrets from logs before attaching them.
 
-The maintainer will acknowledge the report, assess the issue, and work on a
-fix. If the report is valid, a patched release will be published and a GitHub
-Security Advisory will be created. A response time target is being decided.
+## What happens next
+
+The maintainer acknowledges the report in the advisory, assesses it, and
+works on a fix there with you. The advisory is published once a fixed
+release is out.

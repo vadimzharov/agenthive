@@ -7,12 +7,12 @@ body:
     attributes:
       value: |
         Thanks for reporting a bug. If this is a security vulnerability,
-        report it privately instead: see [SECURITY.md](../../SECURITY.md).
+        report it privately instead: see [SECURITY.md](https://github.com/vadimzharov/agenthive/blob/main/SECURITY.md).
   - type: input
     id: version
     attributes:
       label: AgentHive version
-      description: From `GET /api/version` or the UI footer
+      description: From `GET /api/version`, or the bottom of the UI sidebar
       placeholder: "v0.7.2"
     validations:
       required: true

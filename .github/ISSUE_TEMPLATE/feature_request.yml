@@ -7,7 +7,7 @@ body:
     attributes:
       value: |
         For security vulnerabilities, report privately: see
-        [SECURITY.md](../../SECURITY.md).
+        [SECURITY.md](https://github.com/vadimzharov/agenthive/blob/main/SECURITY.md).
   - type: textarea
     id: problem
     attributes:
