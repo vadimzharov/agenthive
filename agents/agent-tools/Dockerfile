@@ -158,5 +158,6 @@ RUN rm -rf /opt/agent-tools-root/dev
 # `exec: "sh": executable file not found in $PATH` the moment the init
 # container tries to start). A plain small Alpine base is enough.
 FROM alpine:3.24
+LABEL org.opencontainers.image.licenses="Apache-2.0"
 COPY --from=fetch-static /opt/agent-tools /opt/agent-tools
 COPY --from=fetch-apkroot /opt/agent-tools-root /opt/agent-tools-root

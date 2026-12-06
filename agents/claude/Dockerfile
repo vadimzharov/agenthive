@@ -6,6 +6,7 @@
 # uid 1000, git+openssh-client for the agent's own git operations, tini as
 # PID 1.
 FROM node:22-alpine
+LABEL org.opencontainers.image.licenses="Apache-2.0"
 
 RUN apk add --no-cache \
       git \

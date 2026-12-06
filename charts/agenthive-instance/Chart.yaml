@@ -1,5 +1,7 @@
 apiVersion: v2
 name: agenthive-instance
+annotations:
+  artifacthub.io/license: Apache-2.0
 description: >-
   Single-agent coding instance for k8s (opencode, Claude Code, or Codex
   CLI), with a web UI/terminal behind an Ingress and optional bundled
