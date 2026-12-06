@@ -90,10 +90,12 @@ enabled capabilities, and `parent:<parent-id>` when the agent has a parent.
 Admins also receive `owner:<subject>`; other callers do not. System tags
 cannot be set through `tags`.
 
-The tags are mirrored as `tag.agenthive.io/<key>` labels on the Kubernetes
-AgentInstance custom resource. For example, `team:payments` becomes
-`tag.agenthive.io/team=payments`; a plain `experimental` tag has an empty
-label value. The spec's tags remain the source of truth.
+AgentHive stores tags as `tag.agenthive.io/<key>` labels on the Kubernetes
+AgentInstance custom resource, which has no tags field of its own. For
+example, `team:payments` becomes `tag.agenthive.io/team=payments`; a plain
+`experimental` tag has an empty label value. Change tags through the API or
+the UI, not by editing the labels with `kubectl`: only the API validates
+them.
 
 Repeated `tag` query parameters filter `GET /api/instances` against both
 user tags and system tags visible to the caller. They use OR semantics, so

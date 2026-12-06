@@ -234,7 +234,7 @@ or filtered list. Admins can see all agents. The computed `owner:` system
 tag is returned only to admins; the other system tags describe the agent's
 type, mode, capabilities and parent relationship.
 
-Tags are also mirrored as labels on the Kubernetes AgentInstance custom
+Tags are stored as labels on the Kubernetes AgentInstance custom
 resource. Kubernetes users who can read those resources can read their
 labels, so do not use tags for secrets or information that should be hidden
 from cluster operators.
