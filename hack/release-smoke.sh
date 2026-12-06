@@ -509,6 +509,9 @@ create_instance() {
         fi
         if [[ "$phase" == Degraded || "$phase" == Failed ]]; then
             CREATE_FAILURE_DETAIL="instance phase=$phase"
+            local diagnostic_summary
+            diagnostic_summary=$(capture_failure_diagnostics "$id") || diagnostic_summary='diagnostics unavailable'
+            CREATE_FAILURE_DETAIL+="; $diagnostic_summary"
             write_create_failure_detail
             return 1
         fi
@@ -533,6 +536,55 @@ create_failure_detail() {
         detail=$(<"$CREATE_FAILURE_FILE")
     fi
     printf '%s' "${detail:-$fallback}"
+}
+
+# Collect bounded, local-only diagnostics for an instance that failed by phase.
+# The returned summary is safe for the result table; collection errors never
+# change the row result.
+capture_failure_diagnostics() {
+    local id=$1 instance namespace summary pods events
+    instance=$(ah_curl_short "$AH/api/instances/$id" 2>/dev/null) || instance=""
+    namespace=$(jq -r '.spec.namespace // empty' <<<"$instance" 2>/dev/null || true)
+    if [[ -z "$namespace" ]]; then
+        printf '%s\n' "--- failure diagnostics: $CURRENT_ROW ($id) ---" >&2
+        printf '%s\n' 'instance record unavailable or has no namespace' >&2
+        printf '%s\n' '--- end failure diagnostics ---' >&2
+        printf 'diagnostics unavailable'
+        return 0
+    fi
+    printf '%s\n' "--- failure diagnostics: $CURRENT_ROW ($id, $namespace) ---" >&2
+    if [[ -z "$instance" ]]; then
+        printf '%s\n' 'instance record unavailable' >&2
+    else
+        printf '%s\n' 'Instance phase/message/conditions:' >&2
+        jq '{phase, message, conditions: ([.conditions[]? | {type,status,reason,message}] // [])}' <<<"$instance" >&2 2>/dev/null || printf '%s\n' 'instance diagnostic parse failed' >&2
+    fi
+    pods=$(kubectl get pods -n "$namespace" -o json 2>&1) || {
+        printf 'pod status collection failed: %s\n' "$pods" >&2
+        pods=""
+    }
+    if [[ -n "$pods" ]]; then
+        printf '%s\n' 'Pod container statuses (including init containers):' >&2
+        jq -r '.items[]? as $p | (($p.status.initContainerStatuses // []) | .[] | ["pod="+$p.metadata.name,"init="+.name,"restarts="+((.restartCount // 0)|tostring),"waiting="+(.state.waiting.reason // ""),"terminated="+(.state.terminated.reason // ""),"exit="+((.state.terminated.exitCode // "")|tostring),"lastMessage="+(.lastTerminationState.terminated.message // "")] | @tsv), (($p.status.containerStatuses // []) | .[] | ["pod="+$p.metadata.name,"container="+.name,"restarts="+((.restartCount // 0)|tostring),"waiting="+(.state.waiting.reason // ""),"terminated="+(.state.terminated.reason // ""),"exit="+((.state.terminated.exitCode // "")|tostring),"lastMessage="+(.lastTerminationState.terminated.message // "")] | @tsv)' <<<"$pods" >&2 || true
+    fi
+    events=$(kubectl get events -n "$namespace" --field-selector type=Warning --sort-by='.metadata.creationTimestamp' -o json 2>&1) || {
+        printf 'warning event collection failed: %s\n' "$events" >&2
+        events=""
+    }
+    if [[ -n "$events" ]]; then
+        printf '%s\n' 'Recent Warning events (newest first, up to 20):' >&2
+        jq -r '[.items[]?] | reverse | .[:20][] | [.metadata.creationTimestamp,.reason,.involvedObject.kind,.involvedObject.name,.message] | @tsv' <<<"$events" >&2 || true
+    fi
+    printf '%s\n' '--- end failure diagnostics ---' >&2
+    summary=$(jq -r '[.phase // empty, .message // empty, ([.conditions[]? | select(.message != null) | .message] | join(" "))] | map(select(length>0)) | join(" ")' <<<"$instance" 2>/dev/null || true)
+    format_diagnostic_summary "${summary:-diagnostics captured}"
+}
+
+format_diagnostic_summary() {
+    local summary=$1
+    summary=${summary//$'\n'/ }
+    summary=$(sed -E 's/[0-9]{1,3}(\.[0-9]{1,3}){3}/[ip]/g; s/[[:alnum:]-]+(\.[[:alnum:]-]+)+/[host]/g; s/[|]/ /g; s/[[:space:]]+/ /g' <<<"$summary")
+    printf '%.200s' "$summary"
 }
 
 # check_spec_subset verifies that every field in the request payload
@@ -998,10 +1050,12 @@ run_task_row() {
         fi
         if [[ "$task_status" == Failed || "$task_status" == Error ]]; then
             task_output=$(jq -r '.spec.taskOutput // ""' <<<"$instance")
+            local diagnostic_summary
+            diagnostic_summary=$(capture_failure_diagnostics "$id") || diagnostic_summary='diagnostics unavailable'
             if [[ "$task_output" == *"connection"* || "$task_output" == *"auth"* || "$task_output" == *"unavailable"* || "$task_output" == *"401"* || "$task_output" == *"403"* ]]; then
                 skip_row "$row" "task failed: LLM connection/auth error"
             else
-                fail_row "$row" "$((SECONDS-start))s" "taskStatus=$task_status; output: $task_output"
+                fail_row "$row" "$((SECONDS-start))s" "taskStatus=$task_status; $diagnostic_summary"
             fi
             cleanup_row_ids "$row"
             return 0
@@ -1998,6 +2052,11 @@ run_self_test() {
     rbac_clean='normal reconcile loop'
     assert_eq 'RBAC helper ignores normal logs' '0' "$(count_controller_rbac_errors "$rbac_clean")"
     assert_eq 'RBAC helper first line empty for clean log' '' "$(first_controller_rbac_error "$rbac_clean")"
+    local diag_summary
+    diag_summary=$(format_diagnostic_summary $'Degraded: failed at 10.20.30.40 node.internal.example\nretry | later')
+    assert_eq 'diagnostic summary removes newlines, pipes, IPv4s and dotted hosts' 'Degraded: failed at [ip] [host] retry later' "$diag_summary"
+    diag_summary=$(format_diagnostic_summary "$(printf '%220s' '' | tr ' ' x)")
+    assert_eq 'diagnostic summary truncates to 200 characters' '200' "${#diag_summary}"
     local pod_json
     pod_json='{"items":[{"spec":{"containers":[{"name":"agent"},{"name":"code-server"}]},"status":{"containerStatuses":[{"name":"agent"},{"name":"code-server","ready":true}]}}]}'
     pod_has_running_container "$pod_json" code-server && owned=yes || owned=no
