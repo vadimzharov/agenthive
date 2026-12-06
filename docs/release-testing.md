@@ -238,4 +238,4 @@ The release-lab cluster stays on releases only. At each rc:
 | `--ssh-credential NAME` | SSH credential name (default: `github-deploy-key`). |
 | `--llm-credential NAME` | Env credential name (default: `homelab-creds`). |
 | `--self-test` | Run offline unit tests. |
-| `--test-force-degraded` | Test-only: request a nonexistent agent image tag to exercise failed-row diagnostics and cleanup. |
+| `--test-force-degraded` | Test-only: add an OpenCode model limit that omits `output` to exercise failed-row diagnostics and cleanup. |

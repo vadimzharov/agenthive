@@ -54,7 +54,7 @@ usage() {
         '  --delete-record-timeout SECS  Timeout for delete row record wait (default: 180)' \
         '  --request-timeout SECS  Timeout for waiting API calls (default: 900)' \
         '  --self-test             Run offline unit tests' \
-        '  --test-force-degraded   Test-only: request a nonexistent agent image tag' \
+        '  --test-force-degraded   Test-only: use a malformed OpenCode model limit to exercise failure diagnostics' \
         '  --help                  Show this help'
 }
 
@@ -462,7 +462,7 @@ create_instance() {
     local payload=$1 timeout=${2:-300}
     local http_code response id phase elapsed=0 response_file
     if [[ "$TEST_FORCE_DEGRADED" == true ]]; then
-        payload=$(jq -c '. + {imageTag:"does-not-exist-704"}' <<<"$payload")
+        payload=$(jq -c '. + {opencodeConfigJson:"{\"model\":\"llm/diagnostic-model\",\"provider\":{\"llm\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"diagnostic\",\"options\":{\"baseURL\":\"http://127.0.0.1:1\",\"apiKey\":\"unused\"},\"models\":{\"diagnostic-model\":{\"name\":\"diagnostic\",\"limit\":{\"context\":180000}}}}}}"} | del(.repos,.sshCredentialId)' <<<"$payload")
     fi
     CREATE_FAILURE_DETAIL=""
     [[ -z "$CREATE_FAILURE_FILE" ]] || : >"$CREATE_FAILURE_FILE"
