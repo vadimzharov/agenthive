@@ -529,14 +529,20 @@ kubectl label ns agenthive \
   - **`open` (the default):** the UI ports from any source, as before #229.
     Every pod in the cluster can reach every agent's UI port; the per-instance
     password is the only barrier.
-  - **`restricted`** (takes effect only with `auth.mode` `local` or `proxy`;
-    under `none` AgentHive logs that it's ignored and keeps `open`): the UI
-    ports only from the instance's own namespace, its sandbox namespace,
-    AgentHive's namespace (terminal, browser and edit-session proxies) and
-    each peer in `networkPolicy.ingressFrom` (raw `NetworkPolicyPeer`
-    objects: set it to your ingress controller's or Gateway's namespace or
-    pods, or public hostnames stop answering). Another user's agent is
-    denied everywhere.
+  - **`restricted`** (effective with `auth.mode` `local` or `proxy`; under
+    `none`, the effective mode remains `open`): the UI ports only from the
+    instance's own namespace, its sandbox namespace, AgentHive's namespace
+    (terminal, browser and edit-session proxies) and each peer in the saved
+    ingress peer list. Another user's agent is denied everywhere.
+  - **`restricted-cilium`**: the same restrictions, plus Cilium's `ingress`
+    entity. This supports Cilium Gateway API proxies on the host network,
+    which standard NetworkPolicy peers cannot select.
+
+  The live setting is initialized from `networkPolicy.mode`, or the legacy
+  `networkPolicy.exposedPorts` if `mode` is empty, and
+  `networkPolicy.ingressFrom`. Once initialized, the saved setting wins over
+  chart values. Settings saves synchronously reconcile managed agent,
+  sandbox and capability namespaces.
 
   buildkitd runs in the separate `hive-<id>-build` namespace, not in the
   agent's namespace. Its NetworkPolicy (`buildkitd-networkpolicy.yaml`)
@@ -571,13 +577,13 @@ kubectl label ns agenthive \
   CRD exists (and logs the result); if it does, each instance namespace in
   `restricted` mode also gets an `allow-gateway-ingress` `CiliumNetworkPolicy`
   allowing `fromEntities: [ingress]` on the UI ports, and each sandbox
-  namespace one on all ports. A failed create is logged per namespace.
-  This legacy chart switch controls automatic Cilium Gateway ingress when
-  the initial mode is `restricted`. The live **Restricted with Cilium** mode
-  uses Cilium's `ingress` entity directly. The chart always grants the
+  namespace one on all ports. The legacy chart value
+  `networkPolicy.ciliumGatewayIngress` controls this behavior while chart
+  values seed the live setting. The live `restricted-cilium` mode uses
+  Cilium's `ingress` entity directly. The chart always grants the
   `cilium.io` permissions AgentHive needs for its managed policies; leaving
-  that live mode deletes AgentHive-managed policies and leaves unlabelled
-  policies alone.
+  the live Cilium mode removes AgentHive-managed Cilium policies and leaves
+  foreign policies alone.
 - **Egress from instance namespaces is intentionally left open.** The
   default-deny `NetworkPolicy` AgentHive applies only covers *ingress*
   -- opencode needs outbound access to git remotes, package registries, and
