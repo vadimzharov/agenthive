@@ -5,6 +5,7 @@
 #   hack/check-secrets.sh                 commits in origin/main..HEAD (run before every push)
 #   hack/check-secrets.sh --range A..B    commits in another range
 #   hack/check-secrets.sh --stdin         text on stdin (a PR body or comment before `gh` posts it)
+#   hack/check-secrets.sh --no-email-check  skip the noreply-email check (CI use)
 #
 # What it checks:
 #   1. gitleaks (pinned version, repo .gitleaks.toml) over the commits or the text.
@@ -20,7 +21,7 @@
 #      addresses (...@users.noreply.github.com, or noreply@github.com, the
 #      committer of merges made on github.com), so no personal address goes
 #      public. Add more allowed addresses with $AGENTHIVE_ALLOWED_EMAILS
-#      (space-separated).
+#      (space-separated). Skipped with --no-email-check.
 #
 # Exit status: 0 clean, 1 findings, 2 usage or tool error.
 #
@@ -43,10 +44,12 @@ usage() { sed -n '2,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//'; }
 
 MODE=commits
 RANGE=origin/main..HEAD
+SKIP_EMAIL=0
 while (($#)); do
   case $1 in
     --range) (($# >= 2)) || die 'missing --range value'; RANGE=$2; shift 2 ;;
     --stdin) MODE=stdin; shift ;;
+    --no-email-check) SKIP_EMAIL=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) die "unknown argument: $1 (see --help)" ;;
   esac
@@ -88,7 +91,7 @@ PATTERNS=$TMP/patterns
 {
   printf '%s\n' "${AGENTHIVE_FORBIDDEN_PATTERNS:-}"
   f=${XDG_CONFIG_HOME:-$HOME/.config}/agenthive/forbidden-patterns
-  [[ -r $f ]] && cat "$f"
+  [[ -r $f ]] && cat "$f" || true
 } | sed 's/#.*//; s/^[[:space:]]*//; s/[[:space:]]*$//' | awk 'NF' | sort -u > "$PATTERNS"
 NPAT=$(wc -l < "$PATTERNS")
 if ((NPAT == 0)); then
@@ -127,14 +130,16 @@ else
     if ! "$GL" git "$ROOT" --config "$CONFIG" --log-opts="$RANGE" --redact --verbose --no-banner --log-level warn; then
       finding "gitleaks reported a secret in $RANGE (see above, values redacted)"
     fi
-    allowed=" ${AGENTHIVE_ALLOWED_EMAILS:-} "
     for c in "${COMMITS[@]}"; do
       short=${c:0:8}
-      for e in $(git -C "$ROOT" show -s --format='%ae %ce' "$c"); do
-        # noreply@github.com is GitHub's own committer for merges made on github.com.
-        [[ $e == *@users.noreply.github.com || $e == noreply@github.com || $allowed == *" $e "* ]] && continue
-        finding "commit $short: author/committer email ${e:0:2}***@${e#*@} is not a GitHub noreply address"
-      done
+      if ((SKIP_EMAIL == 0)); then
+        allowed=" ${AGENTHIVE_ALLOWED_EMAILS:-} "
+        for e in $(git -C "$ROOT" show -s --format='%ae %ce' "$c"); do
+          # noreply@github.com is GitHub's own committer for merges made on github.com.
+          [[ $e == *@users.noreply.github.com || $e == noreply@github.com || $allowed == *" $e "* ]] && continue
+          finding "commit $short: author/committer email ${e:0:2}***@${e#*@} is not a GitHub noreply address"
+        done
+      fi
       if ((NPAT > 0)); then
         git -C "$ROOT" show -s --format='%an%n%cn%n%B' "$c" > "$TMP/meta"
         for n in $(forbidden_hits "$TMP/meta"); do

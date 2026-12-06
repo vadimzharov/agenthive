@@ -358,9 +358,12 @@ Don't commit straight to `main` for issue work. Per issue:
 7. Leave the `in-progress` label on while your PR is open, so nobody else
    picks the issue up. Remove it only if you stop without opening a PR.
 
-There is no PR CI on GitHub. The release workflow builds and publishes releases,
-and `docs.yml` publishes the documentation site on stable app release tags. So
-"green" means you ran the checks above yourself; don't claim it otherwise.
+The `checks.yml` workflow runs Go (build, vet, fmt, test), web build, docs
+check, helm lint, and secret scan on every PR and push to `main`. It does
+not replace the k8s-03 verification: a change that only passed CI has not
+been verified. Fork-PR runs need maintainer approval (#662). The release
+workflow builds and publishes releases, and `docs.yml` publishes the
+documentation site on stable app release tags.
 
 Only commit directly to `main` with no branch/PR when the user explicitly
 asks for that instead.
