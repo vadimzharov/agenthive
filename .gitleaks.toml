@@ -1,0 +1,46 @@
+# gitleaks configuration (https://github.com/gitleaks/gitleaks).
+#
+# Uses gitleaks' default rules and allowlists the known placeholders, test
+# fixtures and false positives found by the full-history scan in #657, so
+# `gitleaks git --log-opts="--all"` reports nothing unless something new
+# shows up. Allow entries match on the line content, not on commits or
+# paths, so later commits with the same placeholder stay clean too.
+#
+# Add an entry only for a value that is clearly not a secret (a documented
+# example, an RFC sample, a code identifier), with a comment saying which.
+# Never allowlist a real credential: rotate it instead.
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Documented placeholders and examples"
+regexTarget = "line"
+regexes = [
+  # Example AgentHive API key in api/openapi/openapi.yaml (random part is base64 of bytes 0x00..0x1f).
+  '''ahk_a1b2c3d4e5f6a1b2c3d4e5f6_''',
+  # Example API key in the old docs/api.md.
+  '''ahk_abc123_xyz''',
+]
+
+[[allowlists]]
+description = "Test fixtures"
+regexTarget = "line"
+regexes = [
+  # RFC 6455 sample Sec-WebSocket-Key ("the sample nonce"), internal/apiserver/proxyheaders_test.go.
+  '''dGhlIHNhbXBsZSBub25jZQ==''',
+  # Fake name-claim ID in internal/instances/ownership_test.go.
+  '''nameClaimIDKey: "qrstvwxz2456"''',
+]
+
+[[allowlists]]
+description = "Code identifiers and log text that look like key assignments"
+regexTarget = "line"
+regexes = [
+  # Log message in the old proxy JWT/JWKS auth code.
+  '''JWT auth failed: reason''',
+  # Field reference, not a value: internal/credentials/manager.go.
+  '''"id_ed25519":\s+req\.SSHPrivateKey''',
+  # Capability toggle name in web/src/components/HiveMap.jsx.
+  '''key: "k8sAwarenessEnabled"''',
+]
