@@ -1915,7 +1915,7 @@ func (p *Provisioner) finishRequest(ctx context.Context, spec StoredSpec, reques
 			latest, getErr := p.store.GetByID(context.WithoutCancel(ctx), spec.ID)
 			if getErr == nil {
 				inst := p.toInstance(context.WithoutCancel(ctx), *latest)
-				return inst, &CreatePendingError{Instance: inst, Cause: err, Timeout: errors.Is(err, errStillApplying) || errors.Is(err, context.DeadlineExceeded) || strings.Contains(strings.ToLower(err.Error()), "timed out")}
+				return inst, &CreatePendingError{Instance: inst, Cause: err, Stuck: p.cloneHookStatus(context.WithoutCancel(ctx), spec), Timeout: errors.Is(err, errStillApplying) || errors.Is(err, context.DeadlineExceeded) || strings.Contains(strings.ToLower(err.Error()), "timed out")}
 			}
 			return nil, err
 		}
@@ -1932,6 +1932,7 @@ func (p *Provisioner) finishRequest(ctx context.Context, spec StoredSpec, reques
 type CreatePendingError struct {
 	Instance *Instance
 	Cause    error
+	Stuck    string
 	Timeout  bool
 }
 

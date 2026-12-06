@@ -462,7 +462,11 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 			var pending *instances.CreatePendingError
 			if errors.As(err, &pending) {
 				status := createPendingStatus(pending)
-				message := fmt.Sprintf("instance was created and the controller is retrying; stuck: %s", pending.Cause.Error())
+				stuck := pending.Cause.Error()
+				if pending.Stuck != "" {
+					stuck = pending.Stuck
+				}
+				message := fmt.Sprintf("instance was created and the controller is retrying; stuck: %s", stuck)
 				writeJSON(w, status, map[string]any{"error": message, "instanceExists": true, "retrying": true, "instance": pending.Instance})
 				return
 			}

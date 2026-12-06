@@ -555,7 +555,8 @@ func (p *Provisioner) cloneHookStatus(ctx context.Context, spec StoredSpec) stri
 			break
 		}
 	}
-	for _, status := range append(append([]corev1.ContainerStatus{}, pod.Status.InitContainerStatuses...), pod.Status.ContainerStatuses...) {
+	statuses := append(append([]corev1.ContainerStatus{}, pod.Status.InitContainerStatuses...), pod.Status.ContainerStatuses...)
+	for _, status := range statuses {
 		if state := status.State.Waiting; state != nil && state.Reason != "" {
 			detail = state.Reason
 			if state.Reason == "ImagePullBackOff" || state.Reason == "ErrImagePull" {
@@ -567,7 +568,7 @@ func (p *Provisioner) cloneHookStatus(ctx context.Context, spec StoredSpec) stri
 			}
 			break
 		}
-		if state := status.State.Terminated; state != nil {
+		if state := status.State.Terminated; state != nil && (status.Name == "clone" || state.ExitCode != 0) {
 			detail = fmt.Sprintf("failed (exit %d)", state.ExitCode)
 			break
 		}
