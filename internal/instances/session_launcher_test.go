@@ -53,6 +53,7 @@ func TestSessionLauncherStartsFreshTmuxServer(t *testing.T) {
 			"AGENTHIVE_SESSION_AGENT=codex",
 			"AGENT_WORKDIR=" + root,
 			"HOME=" + root,
+			"TERM=xterm-256color",
 			"AGENTHIVE_SESSION_DETACH=" + detachValue,
 		}
 		return cmd.Run()
