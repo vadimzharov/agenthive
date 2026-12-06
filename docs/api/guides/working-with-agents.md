@@ -72,6 +72,44 @@ caller. `GET /api/instances?parent=<id>` filters to the visible direct
 children of that parent. An instance key can use this to list its children;
 the key cannot query other owners' agents.
 
+### Tags
+
+Create and update requests accept `tags`, an array of user-assigned tags;
+responses return them in `spec.tags`. Tags may be plain words or `key:value`
+pairs, such as `experimental` and `team:payments`. AgentHive trims whitespace,
+converts tags to lowercase, and stores them in sorted order. Each tag part
+must be 1–63 characters of lowercase letters, digits, `.`, `_` or `-`, with
+an alphanumeric first and last character. An agent may have at most 20 tags
+and at most one tag for each key. Exact duplicates are collapsed. The
+reserved keys are `type`, `mode`, `owner`, `cap`, `parent` and `toolbox`.
+Invalid tags return `400 Bad Request` with a validation message.
+
+`systemTags` is computed and returned separately on each instance response.
+It includes `type:<agent-type>`, `mode:<mode>`, `cap:<capability-id>` for
+enabled capabilities, and `parent:<parent-id>` when the agent has a parent.
+Admins also receive `owner:<subject>`; other callers do not. System tags
+cannot be set through `tags`.
+
+The tags are mirrored as `tag.agenthive.io/<key>` labels on the
+AgentInstance custom resource. For example, `team:payments` becomes
+`tag.agenthive.io/team=payments`; a plain `experimental` tag has an empty
+label value. The spec's tags remain the source of truth.
+
+Repeated `tag` query parameters filter `GET /api/instances` against both
+user tags and system tags visible to the caller. They use OR semantics, so
+an agent matching any supplied tag is returned. For example:
+
+```sh
+curl -sS --get "$AH/api/instances" \
+  -H "Authorization: Bearer $AH_TOKEN" \
+  --data-urlencode 'tag=team:payments' \
+  --data-urlencode 'tag=type:claude'
+```
+
+Changing only `tags` updates the AgentInstance metadata labels without
+changing the agent's pod template, restarting it, or creating a Helm
+revision.
+
 ### Instance keys and child creation
 
 An instance key is scoped to its parent and direct children. The key can
@@ -216,6 +254,10 @@ return `400`, an inaccessible or missing instance returns `404`, and an
 instance still being created returns `409`. Pod-affecting changes may set
 `restartPending`; restart the instance when appropriate for the change.
 Task-mode instances cannot be edited.
+
+Include `tags` to replace all user tags on a persistent agent. A tag-only
+update changes metadata and labels without setting `restartPending` or
+creating a Helm revision.
 
 For credential attachments, omitted fields keep their current values and a
 supplied list replaces that list. `fileCredentialIds` and

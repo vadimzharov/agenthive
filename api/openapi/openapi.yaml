@@ -6026,7 +6026,12 @@ components:
           maxItems: 20
           items:
             type: string
-          description: User tags (lowercase Kubernetes label syntax; reserved keys are rejected).
+          description: >
+            User tags. Plain tags and key:value pairs are accepted. Each part
+            is 1-63 ASCII letters, digits, '.', '_' or '-', with alphanumeric
+            ends; values are stored lowercase. At most 20 tags and one tag per
+            key are allowed. Exact duplicates are collapsed. Reserved keys
+            are type, mode, owner, cap, parent and toolbox.
         agentType:
           type: string
           enum: [opencode, claude, codex]
@@ -6268,7 +6273,9 @@ components:
           maxItems: 20
           items:
             type: string
-          description: Nil keeps existing tags; an empty array clears them.
+          description: >
+            Nil keeps existing tags; an empty array clears them. Supplied tags
+            follow the user-tag syntax and limits documented on CreateRequest.
         imageRepository:
           type: string
           description: Agent image repository.
@@ -6981,7 +6988,12 @@ components:
           type: array
           items:
             type: string
-          description: User-assigned tags.
+          description: >
+            User-assigned tags, stored lowercase. Plain tags and key:value
+            pairs are accepted; each part is 1-63 ASCII letters, digits,
+            '.', '_' or '-', with alphanumeric ends. At most 20 tags and one
+            tag per key are allowed. Reserved keys are type, mode, owner,
+            cap, parent and toolbox.
         owner:
           type: string
           description: >
