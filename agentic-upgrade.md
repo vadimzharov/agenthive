@@ -543,14 +543,14 @@ land:
 - **Internal TLS certificate source.** The built-in certificate remains
   active unless `tls.internal.certManager.issuerRef` is configured. Enabling
   cert-manager requires its CRDs to exist before Helm renders the chart. If
-  the issued Secret has no `ca.crt`, set `caFrom` to the CA ConfigMap or
-  Secret and key in the AgentHive namespace. On a source or CA change,
+  the issued Kubernetes Secret has no `ca.crt`, set `caFrom` to the CA
+  Kubernetes ConfigMap or Secret and key in the AgentHive namespace. On a source or CA change,
   AgentHive publishes old and new CAs to every managed agent namespace, waits
   five minutes after complete publication, switches the serving certificate,
   and retains both CAs for 24 hours before removing the old one. State resumes
   after a restart. To switch back with `--reuse-values`, explicitly set both
   `tls.internal.certManager.issuerRef=null` and
-  `tls.internal.certManager.caFrom=null`; the cert-manager Secret remains
+  `tls.internal.certManager.caFrom=null`; the cert-manager Kubernetes Secret remains
   after the switch and can then be removed by an administrator. See
   [Internal TLS upgrades](docs/admin/upgrade.md#internal-tls-certificate-source).
 - **Expect "Restart pending"** on existing instances after the first start,

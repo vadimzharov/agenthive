@@ -152,7 +152,7 @@ tls:
         key: ca.crt
 ```
 
-Omit `caFrom` when the issued Secret includes its CA in `ca.crt`. AgentHive
+Omit `caFrom` when the issued Kubernetes Secret includes its CA in `ca.crt`. AgentHive
 keeps serving its current certificate until cert-manager and its CA are ready,
 then switches after publishing trust to agent namespaces.
 See [Internal TLS upgrades](upgrade.md#internal-tls-certificate-source) for
