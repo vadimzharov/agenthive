@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect } from "react";
+import { settingValue } from "../capabilities/schemaDefaults.js";
 import { Plus, TriangleAlert } from "lucide-react";
 import { SchemaRenderer } from "../capabilities/SchemaRenderer";
 import { Button } from "../ui/button";
@@ -222,7 +223,7 @@ export function CapabilitiesStep({
                   ) : (
                     <p className="truncate text-[11.5px] text-muted-foreground">{summary}</p>
                   )}
-                  {capability.id === "agenthive-access" && <p className="text-[11px] text-muted-foreground">Max concurrent children: {selected[capability.id]?.maxChildren ?? 3}{activeChildren !== null && ` · Active children: ${activeChildren} of ${selected[capability.id]?.maxChildren ?? 3}`}{activeChildren !== null && activeChildren >= (selected[capability.id]?.maxChildren ?? 3) && <span className="ml-1 text-amber-400">Limit reached; the server will reject another child.</span>}</p>}
+                  {capability.id === "agenthive-access" && (() => { const maxChildren = settingValue(capability.settings?.find((setting) => setting.key === "maxChildren") || { key: "maxChildren", default: 3 }, selected[capability.id] || {}, true) ?? 3; return <p className="text-[11px] text-muted-foreground">Max concurrent children: {maxChildren}{activeChildren !== null && ` · Active children: ${activeChildren} of ${maxChildren}`}{activeChildren !== null && activeChildren >= maxChildren && <span className="ml-1 text-amber-400">Limit reached; the server will reject another child.</span>}</p>; })()}
                 </div>
                 <div className="flex w-full shrink-0 items-center justify-end gap-1 sm:w-auto">
                   <Button type="button" variant="secondary" size="sm" className="h-7 px-2.5 text-xs" onClick={() => setViewCap(capability)}>View</Button>
