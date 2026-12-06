@@ -291,8 +291,9 @@ httpRoute:
 
 # Multi-user network isolation (only effective with auth.mode=local/proxy):
 networkPolicy:
-  exposedPorts: open              # "open" (default) or "restricted"
-  # ingressFrom:                  # only needed with "restricted"
+  mode: open                      # open, restricted, or restricted-cilium
+  # exposedPorts: open            # legacy initial-value alias for mode
+  # ingressFrom:                  # only needed with a restricted mode
   #   - namespaceSelector:
   #       matchLabels:
   #         kubernetes.io/metadata.name: ingress-nginx
