@@ -32,6 +32,15 @@ repository settings: **Settings → Pages → Source → GitHub Actions**. Each 
 republish an existing stable tag, run the **Publish documentation** workflow
 with `workflow_dispatch` and enter the tag.
 
+## Public repository settings
+
+The maintainer runs `hack/github-public-settings.sh` once immediately before
+the repository visibility switch and again immediately after it, following
+the v0.7.3 release. The first run applies settings available while private and
+reports public-only features as skipped; the second enables those features.
+Only the maintainer runs the script with write access. Other agents may inspect
+its `--dry-run` output, which performs GET requests only.
+
 ## Version numbers
 
 SemVer. While we're on 0.x: **minor** (`0.2.0`) for features or anything
