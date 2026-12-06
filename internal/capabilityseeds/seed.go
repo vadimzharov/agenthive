@@ -45,12 +45,16 @@ var k8sSandboxSeed string
 //go:embed seeds/registry.yaml
 var registrySeed string
 
+//go:embed seeds/web-share.yaml
+var webShareSeed string
+
 func Seeds() []Seed {
 	return []Seed{
 		{ID: "k8s-awareness", YAML: k8sAwarenessSeed},
 		{ID: "code-server", YAML: codeServerSeed},
 		{ID: "k8s-sandbox", YAML: k8sSandboxSeed},
 		{ID: "registry", YAML: registrySeed},
+		{ID: "web-share", YAML: webShareSeed},
 	}
 }
 

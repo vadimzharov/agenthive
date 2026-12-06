@@ -1,0 +1,171 @@
+apiVersion: agenthive.io/v1alpha1
+kind: AgentCapability
+metadata:
+  name: web-share
+  namespace: agenthive
+spec:
+  displayName: Web share
+  shortName: share
+  category: Collaboration
+  hiveLabel: WEB
+  summary: "A web server the agent uses to share pages and downloadable files"
+  description: |
+    A small read-only web server next to the agent. Whatever the agent
+    writes to /workspace/public is served over HTTP: HTML pages render in
+    the browser, and other files can be downloaded from a directory
+    listing. Turn on its external URL to reach it from a browser; the URL
+    asks for a username (share) and a password.
+  compatibility:
+    agentTypes: ["*"]
+    modes: ["persistent"]
+  requires:
+    toolbox: false
+    adminOnly: false
+  settings:
+    - key: share
+      type: surface
+      label: "Share web server"
+      password: true
+      hostSuffix: share
+  fleetSettings:
+    - key: image
+      type: image
+      default: '{"repository":"rclone/rclone","tag":"1.76.0"}'
+    - key: resources
+      type: resources
+      default: '{"requests":{"cpu":"10m","memory":"32Mi"},"limits":{"memory":"128Mi"}}'
+    - key: label
+      type: string
+      default: "WEB"
+      label: "Hive label"
+      max: 6
+  agent:
+    env:
+      - name: AGENTHIVE_SHARE_DIR
+        value: /workspace/public
+      - name: AGENTHIVE_SHARE_URL
+        value: "{{ .surfaces.share.url }}"
+    initContainers:
+      # The web server mounts the workspace read-only, so the shared
+      # folder is created here (as the agent's uid, group-writable via the
+      # pod's fsGroup) before it starts.
+      - name: web-share-init
+        image: "{{ .fleet.image.repository }}:{{ .fleet.image.tag }}"
+        command: ["mkdir", "-p", "/workspace/public"]
+        volumeMounts:
+          - name: workspace
+            mountPath: /workspace
+        securityContext:
+          allowPrivilegeEscalation: false
+          runAsNonRoot: true
+          runAsUser: 1000
+          runAsGroup: 1000
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
+          seccompProfile:
+            type: RuntimeDefault
+    sidecars:
+      - name: web-share
+        image: "{{ .fleet.image.repository }}:{{ .fleet.image.tag }}"
+        args:
+          - serve
+          - http
+          - /workspace/public
+          - --addr
+          - ":8080"
+          - --dir-cache-time
+          - 1s
+        ports:
+          - name: web-share
+            containerPort: 8080
+        env:
+          - name: RCLONE_USER
+            value: share
+          - name: RCLONE_PASS
+            value: "{{ .surfaces.share.password }}"
+          # rclone looks for a config file and a cache directory under
+          # $HOME; neither is needed to serve a local folder, and the
+          # root filesystem is read-only.
+          - name: RCLONE_CONFIG
+            value: /dev/null
+          - name: XDG_CACHE_HOME
+            value: /tmp
+          - name: HOME
+            value: /tmp
+        volumeMounts:
+          - name: workspace
+            mountPath: /workspace
+            readOnly: true
+        resources: "{{ .fleet.resources | toJson }}"
+        securityContext:
+          allowPrivilegeEscalation: false
+          runAsNonRoot: true
+          runAsUser: 1000
+          runAsGroup: 1000
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
+          seccompProfile:
+            type: RuntimeDefault
+        readinessProbe:
+          tcpSocket:
+            port: web-share
+          initialDelaySeconds: 2
+          periodSeconds: 10
+        livenessProbe:
+          tcpSocket:
+            port: web-share
+          initialDelaySeconds: 10
+          periodSeconds: 20
+    surfaces:
+      - key: share
+        port: 8080
+        portName: web-share
+        username: share
+    podSecurity: restricted
+  skill:
+    name: web-share
+    content: |
+      ---
+      name: Web share
+      description: How to share web pages, reports and downloadable files with the user over HTTP -- use this whenever you produce something the user should open in a browser or download, instead of pasting it into the chat.
+      ---
+
+      A read-only web server runs next to you and serves everything under
+      `$AGENTHIVE_SHARE_DIR` (`/workspace/public`).
+
+      ## Share something
+
+      1. Write or copy the file into `$AGENTHIVE_SHARE_DIR`, for example
+         `cp report.html "$AGENTHIVE_SHARE_DIR/"` or
+         `mkdir -p "$AGENTHIVE_SHARE_DIR/build" && cp -r dist/. "$AGENTHIVE_SHARE_DIR/build/"`.
+      2. Give the user the link: `$AGENTHIVE_SHARE_URL/<path>`, e.g.
+         `$AGENTHIVE_SHARE_URL/report.html`. A folder URL always shows a
+         directory listing the user can download files from, even when
+         the folder has an `index.html`, so link to a site's page itself
+         (`$AGENTHIVE_SHARE_URL/site/index.html`).
+      3. If `$AGENTHIVE_SHARE_URL` is empty, the agent's owner hasn't turned
+         on an external URL for the web share yet. Tell them the file
+         is in `/workspace/public/<path>` and that they can turn on the
+         Web share's external URL by editing the agent.
+
+      The link asks for a username and password: the username is `share`,
+      and the password is under the agent's **Copy share password** button
+      in AgentHive. Never print or guess the password yourself.
+
+      ## Rules
+
+      - Only files under `$AGENTHIVE_SHARE_DIR` are served. Nothing else
+        in the workspace is reachable.
+      - Use relative links inside shared HTML (`img/chart.png`, not
+        `/img/chart.png`) so the pages keep working if they're moved to
+        another path.
+      - Never put secrets, credentials, `.env` files or private keys in
+        the shared folder. Anyone with the link and password can read
+        everything in it.
+      - The server only serves files. It doesn't run scripts or apps.
+        Build static output (HTML, CSS, JS, images, archives) and copy
+        that.
+      - Delete files from the folder when they no longer need to be
+        shared.

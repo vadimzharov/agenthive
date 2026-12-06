@@ -1181,6 +1181,35 @@ first (namespaced kinds only, no DaemonSets, Ingress or HTTPRoutes, no
 LoadBalancer/NodePort Services, everything in the capability namespace).
 User-supplied OCI charts arrive with #192.
 
+### web-share extension (#685)
+
+**web-share** is a seeded extension (`internal/capabilityseeds/seeds/web-share.yaml`)
+that needs no capability-specific Go: an rclone `serve http` sidecar mounts
+the workspace read-only (`volumeMounts[].readOnly`, added to the extension
+format for it) and serves `/workspace/public`, which an init container
+creates. Its surface uses the generic extension-surface path: Service and
+Ingress/HTTPRoute from `BuildSurfaceObjects`, the password from the
+extension Secret (`surface-share-password`), and HTTP Basic auth with the
+surface's `username`. The agent learns the URL from `{{ .surfaces.share.url }}`
+(`AGENTHIVE_SHARE_URL`) and the skill.
+
+Exposure was a choice between this direct host and proxying through
+AgentHive (`/api/instances/<name>/...`, like the browser). Direct came
+first: the content is agent-written HTML/JS, and serving it from
+AgentHive's origin would let a page call the API with the viewer's
+session. A generic proxied-surface flag (with `Content-Security-Policy:
+sandbox`) for installs without a domain is the planned follow-up.
+
+The same change made extension surfaces generic end to end, where they
+had been code-server-only outside rendering: `external: true` without a
+host gets `hive-<id>-<hostSuffix>.<domain>` on Create and when a surface
+changes on Update (`fillExtensionSurfaceDefaultHosts`); the catalog keeps
+every setting field (`password`, `hostSuffix` were dropped);
+hostname gating covers every surface; `Instance.surfaceUrls` and
+`InstancePasswords.surfaces` replace per-capability fields
+(`codeServerUrl`/`codeServerPassword` stay for compatibility); and an
+explicit `external: false` wins over a leftover host.
+
 ### code-server sidecar
 
 **code-server sidecar (optional, opt-in).** A second container in the
