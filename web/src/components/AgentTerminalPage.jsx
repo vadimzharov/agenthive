@@ -50,13 +50,17 @@ export function AgentTerminalPage({ instance, onUploadFiles, pendingInsert = "",
   const sessionsURL = `/api/instances/${encodeURIComponent(id)}/sessions`;
   useEffect(() => {
     let live = true;
+    // Without a sessions list only the `agent` iframe is rendered, so a
+    // saved tab must fall back to it on a failed fetch too, or the page
+    // stays blank (#735).
+    const fallBack = () => { if (live) setActiveSession((current) => resolveTerminalSession(current, ["agent"])); };
     fetch(sessionsURL).then((response) => response.ok ? response.json() : null).then((data) => {
       if (live && data?.sessions) {
         const nextSessions = ["agent", ...data.sessions.filter((session) => session !== "agent")];
         setSessions(nextSessions);
         setActiveSession((current) => resolveTerminalSession(current, nextSessions));
-      }
-    }).catch(() => {});
+      } else fallBack();
+    }).catch(fallBack);
     return () => { live = false; };
   }, [sessionsURL]);
 
