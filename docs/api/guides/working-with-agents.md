@@ -90,7 +90,7 @@ enabled capabilities, and `parent:<parent-id>` when the agent has a parent.
 Admins also receive `owner:<subject>`; other callers do not. System tags
 cannot be set through `tags`.
 
-The tags are mirrored as `tag.agenthive.io/<key>` labels on the
+The tags are mirrored as `tag.agenthive.io/<key>` labels on the Kubernetes
 AgentInstance custom resource. For example, `team:payments` becomes
 `tag.agenthive.io/team=payments`; a plain `experimental` tag has an empty
 label value. The spec's tags remain the source of truth.

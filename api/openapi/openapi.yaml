@@ -6798,7 +6798,10 @@ components:
           type: array
           items:
             type: string
-          description: Computed system tags; owner tags are returned only to admins.
+          description: >
+            Computed system tags: type:<agent-type>, mode:<mode>, cap:<id>
+            for enabled capabilities, parent:<id> when applicable, and
+            owner:<subject> for admins only.
         volumes:
           type: object
           description: Observed persistent volume claims by role.
