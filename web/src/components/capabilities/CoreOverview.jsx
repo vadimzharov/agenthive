@@ -1,6 +1,7 @@
 import React from "react";
 import { Card } from "../ui/card";
 import { cn } from "../../lib/utils";
+import { MarkdownContent } from "../ui/MarkdownContent";
 
 function Chip({ children, className = "" }) {
   return <span className={`inline-flex rounded-full border border-border px-2 py-0.5 text-[10px] font-medium capitalize text-muted-foreground ${className}`}>{children}</span>;
@@ -20,7 +21,7 @@ export function CoreOverview({ capability, instances = [], agentCount }) {
       <div className="space-y-5">
         <Card className="p-5">
           <h4 className="mb-3 text-sm font-semibold">About</h4>
-          <div className="whitespace-pre-wrap text-sm leading-relaxed text-muted-foreground">{capability.description || <span className="italic">No extended description.</span>}</div>
+          {capability.description ? <MarkdownContent className="text-sm leading-relaxed text-muted-foreground">{capability.description}</MarkdownContent> : <p className="text-sm italic text-muted-foreground">No extended description.</p>}
         </Card>
         {capability.settings && capability.settings.length > 0 && (
           <Card className="p-5">

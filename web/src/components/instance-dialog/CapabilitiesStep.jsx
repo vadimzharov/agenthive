@@ -240,7 +240,7 @@ export function CapabilitiesStep({
               {isOpen && (
                 <div className="border-t border-border px-3.5 pb-1 pt-3">
                   {custom || (
-                    <SchemaRenderer schema={capability.settings} values={selected[capability.id] || {}} credentials={credentials} disabled={!capability.available || (capability.requires?.adminOnly && !isAdmin)} onChange={(key, value) => updateSettings(capability.id, key, value)} />
+                    <SchemaRenderer schema={capability.settings} values={selected[capability.id] || {}} showDefaults credentials={credentials} disabled={!capability.available || (capability.requires?.adminOnly && !isAdmin)} onChange={(key, value) => updateSettings(capability.id, key, value)} />
                   )}
                   <div className="h-3" />
                 </div>
