@@ -461,10 +461,7 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			var pending *instances.CreatePendingError
 			if errors.As(err, &pending) {
-				status := http.StatusInternalServerError
-				if pending.Timeout {
-					status = http.StatusGatewayTimeout
-				}
+				status := createPendingStatus(pending)
 				message := fmt.Sprintf("instance was created and the controller is retrying; stuck: %s", pending.Cause.Error())
 				writeJSON(w, status, map[string]any{"error": message, "instanceExists": true, "retrying": true, "instance": pending.Instance})
 				return
@@ -474,6 +471,13 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, acceptedOr(r, http.StatusCreated), inst)
 	}
+}
+
+func createPendingStatus(err *instances.CreatePendingError) int {
+	if err != nil && err.Timeout {
+		return http.StatusGatewayTimeout
+	}
+	return http.StatusInternalServerError
 }
 
 // handleCheckCreate runs only Create's read-only pre-flight checks (see

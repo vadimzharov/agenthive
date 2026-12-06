@@ -623,6 +623,18 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "500":
+          description: The instance was recorded but the first provisioning attempt failed; the controller is retrying.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreatePendingError"
+        "504":
+          description: The instance was recorded but waited provisioning timed out; the controller is retrying.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreatePendingError"
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
 
@@ -6772,6 +6784,16 @@ components:
           type: string
         resizePending:
           type: boolean
+
+    CreatePendingError:
+      type: object
+      required: [error, instanceExists, retrying, instance]
+      properties:
+        error: {type: string, description: Explains that the instance was created and names the stuck provisioning step.}
+        instanceExists: {type: boolean, const: true}
+        retrying: {type: boolean, const: true}
+        instance:
+          $ref: "#/components/schemas/Instance"
 
     InstanceCredentialReference:
       type: object
