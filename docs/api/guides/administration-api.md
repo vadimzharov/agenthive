@@ -42,6 +42,25 @@ images, resource defaults, labels, and built-in skills used while rendering
 instance workloads. Changes that affect an already-created instance are
 reported as update availability and take effect when that instance is updated.
 
+## Network policy and internal TLS
+
+Administrators can read or replace the live agent ingress policy with
+`GET` and `PUT /api/settings/network-policy`. The request replaces both
+`mode` (`open`, `restricted`, or `restricted-cilium`) and `ingressFrom`, a
+list of Kubernetes NetworkPolicy peers. The response includes `effectiveMode`,
+`ciliumAvailable`, and `authModeIgnoresRestriction`; a successful `PUT` also
+returns `applied.namespaces` and per-namespace `applied.failed` details.
+Validation errors, including invalid peers or selecting `restricted-cilium`
+without the CiliumNetworkPolicy CRD, return `400`. The save synchronously
+reconciles managed namespaces; under `auth.mode: none`, restricted settings
+are retained but the effective mode is open.
+
+`GET /api/settings/internal-tls-status` reports the in-cluster HTTPS
+certificate source, readiness, transition phase, CA fingerprints and
+transition timestamps. It never returns certificate or private-key data.
+Both endpoints require admin access; API keys must be writable admin keys.
+See the [API reference](../index.md) for complete schemas and responses.
+
 ## Credentials and ownership
 
 ### Child agent limits
