@@ -15,6 +15,28 @@ mode icon beside the name tells agents apart: a bot for persistent agents,
 a checklist for one-shot tasks. Each row also shows the agent type, the
 live [phase](#phase-badge), the public URLs and actions.
 
+### Tags and filters
+
+The filter bar searches agent names and lists tags used by the agents you can
+see, with a count for each tag. Choose a tag to filter the table; choose more
+than one to show agents that have **any** of the selected tags. Choose a
+selected tag again, or **Clear tags**, to remove it. The filter also applies
+to the Hive view, which hides agents that do not match.
+
+User tags appear as chips on table rows. Choose a chip to add that tag to the
+filter. In the Hive view, hover an agent's center to see its user tags in the
+tooltip; the map does not show tag chips. System tags are available in the
+filter list too. The list and counts include only agents visible to you.
+
+The selected tags and name search are reflected in the page URL and saved in
+the browser, so you can return to a filtered view or share its URL. The
+**Running** switch, **Show finished tasks** control and (for admins) owner
+filter remain separate filters; they narrow the results after tag filtering.
+To add or edit user tags, open the agent's edit dialog. See
+[Tags](create-edit-agent.md#tags).
+
+![The Agents table filtered by the tag team:payments: two agents match, each showing its tag chips](../images/agents-tag-filter.png)
+
 ### Parent and child agents
 
 Agents created by another agent appear grouped beneath their parent, with

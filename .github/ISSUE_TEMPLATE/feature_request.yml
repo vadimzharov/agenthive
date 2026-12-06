@@ -1,0 +1,31 @@
+name: Feature request
+description: Suggest an improvement or new capability
+labels:
+  - enhancement
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For security vulnerabilities, report privately: see
+        [SECURITY.md](https://github.com/vadimzharov/agenthive/blob/main/SECURITY.md).
+  - type: textarea
+    id: problem
+    attributes:
+      label: Is your feature related to a problem?
+      description: Describe the problem you're trying to solve
+      placeholder: "I can't do X because…"
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Describe the solution you'd like
+      description: What would you like AgentHive to do differently?
+      placeholder: "Add a setting on the Settings page that lets me…"
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Describe alternatives you've considered
+      description: Other approaches you've thought about or workarounds you're using
