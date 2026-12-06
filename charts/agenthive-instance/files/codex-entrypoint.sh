@@ -20,6 +20,18 @@ export LC_ALL=C.UTF-8
 # Ensure XDG/config directories exist under the home emptyDir.
 mkdir -p /home/codex/.codex /home/codex/.cache/codex/packages /home/codex/.cache/codex/tmp /home/codex/.codex/app-server-daemon
 
+# Remove stale empty SKILL.md stubs left by the kubelet when a skill's
+# subPath mount is removed (issue #733). AgentHive skill files come from
+# ConfigMaps and are never empty; user-written skills are not empty either.
+# The only empty SKILL.md files are leftover mount-point stubs on the PVC.
+for _skill_dir in /home/codex/.agents/skills/*/; do
+    [ -d "$_skill_dir" ] || continue
+    _skill_md="$_skill_dir/SKILL.md"
+    if [ -f "$_skill_md" ] && [ ! -s "$_skill_md" ]; then
+        rm -f "$_skill_md"
+    fi
+done
+
 # --- AGENTHIVE_CODEX_DAEMON_RESET_START ---
 # Clear stale Codex daemon state from a restored saved config. The daemon
 # binary lives in ~/.cache/codex/packages (not saved), while per-pod

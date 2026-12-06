@@ -442,3 +442,21 @@ initContainers:
     optional: true
 {{- end }}
 {{- end }}
+
+{{/*
+agenthive-instance.skillFiles returns the list of file names for a given
+skill: always "SKILL.md", plus every file under files/skills/<name>/ in the
+chart. Used by skill-configmaps.yaml (ConfigMap data keys) and by the
+Codex per-file subPath mounts in statefulset.yaml / task-job.yaml. The
+single source prevents the ConfigMap and mount lists from drifting.
+
+Called with (dict "ctx" $ "name" "browser").
+*/}}
+{{- define "agenthive-instance.skillFiles" -}}
+{{- $ := .ctx -}}
+{{- $name := .name -}}
+SKILL.md
+{{- range $path, $_ := $.Files.Glob (printf "files/skills/%s/*" $name) }}
+{{ base $path }}
+{{- end }}
+{{- end -}}

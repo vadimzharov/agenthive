@@ -460,15 +460,21 @@ spec:
             # Codex's own docs, not assumed from the other two branches'
             # shape. Second mount of the `config` PVC with subPath so user
             # skills persist across restarts (issue #179). AgentHive skill
-            # ConfigMaps nest inside this mount, same as opencode/claude.
+            # files are mounted individually (one subPath per file) so Codex
+            # sees regular files, not symlinks (issue #733).
             - name: config
               mountPath: /home/codex/.agents/skills
               subPath: agents-skills
             {{- range $name, $skill := $.Values.skills }}
             {{- if $skill.enabled }}
+            {{- range $file := splitList "\n" (include "agenthive-instance.skillFiles" (dict "ctx" $ "name" $name)) }}
+            {{- if $file }}
             - name: skill-{{ $name }}
-              mountPath: /home/codex/.agents/skills/{{ $name }}
+              mountPath: /home/codex/.agents/skills/{{ $name }}/{{ $file }}
+              subPath: {{ $file }}
               readOnly: true
+            {{- end }}
+            {{- end }}
             {{- end }}
             {{- end }}
             {{- if .Values.codexConfig.enabled }}

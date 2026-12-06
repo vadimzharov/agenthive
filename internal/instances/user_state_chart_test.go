@@ -190,7 +190,9 @@ func TestCodexAgentsSkillsPersisted(t *testing.T) {
 		if vm.MountPath == skillsDir {
 			parent = &spec.Containers[0].VolumeMounts[i]
 		}
-		if vm.Name == "skill-k8s-awareness" && strings.HasSuffix(vm.MountPath, "k8s-awareness") {
+		// Codex uses per-file subPath mounts (#733): the mount path is
+		// ~/.agents/skills/<name>/<file>, not the directory itself.
+		if vm.Name == "skill-k8s-awareness" && strings.Contains(vm.MountPath, "/k8s-awareness/") {
 			nestedSkillMount = &spec.Containers[0].VolumeMounts[i]
 		}
 	}
