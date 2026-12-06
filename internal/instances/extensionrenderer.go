@@ -280,11 +280,17 @@ func buildSurfaceContexts(cap *v1alpha1.AgentCapability, settings map[string]int
 	for _, s := range cap.Spec.Agent.Surfaces {
 		host := ""
 		url := ""
+		host, _ = getSurfaceHost(settings, s.Key)
 		if sv, ok := settings[s.Key]; ok {
 			if sm, ok := sv.(map[string]interface{}); ok {
-				host = stringVal(sm["host"])
 				url = stringVal(sm["url"])
 			}
+		}
+		// .surfaces.<key>.url is the surface's external URL, so a
+		// definition can hand it to the agent (e.g. web-share's
+		// AGENTHIVE_SHARE_URL). Empty while the surface isn't exposed.
+		if url == "" && host != "" {
+			url = "https://" + host
 		}
 		// Password comes from the extension Secret (surface-<key>-password),
 		// not from the stored settings (passwords are write-only). Pass the

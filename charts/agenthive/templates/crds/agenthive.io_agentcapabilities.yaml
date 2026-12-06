@@ -307,6 +307,11 @@ spec:
                                 description: Name is the volume name.
                                 minLength: 1
                                 type: string
+                              readOnly:
+                                description: |-
+                                  ReadOnly mounts the volume read-only (for example, the workspace
+                                  for a sidecar that only serves or inspects files).
+                                type: boolean
                             required:
                             - mountPath
                             - name
@@ -525,6 +530,11 @@ spec:
                                 description: Name is the volume name.
                                 minLength: 1
                                 type: string
+                              readOnly:
+                                description: |-
+                                  ReadOnly mounts the volume read-only (for example, the workspace
+                                  for a sidecar that only serves or inspects files).
+                                type: boolean
                             required:
                             - mountPath
                             - name
@@ -556,6 +566,12 @@ spec:
                             PortName is the named port on the container (e.g. "code-server").
                             Used as the Service targetPort. If empty, Port is used as a numeric
                             targetPort instead.
+                          type: string
+                        username:
+                          description: |-
+                            Username is the HTTP Basic username the surface's own login asks
+                            for, shown next to its URL and password in the UI. Empty when the
+                            login only asks for a password (code-server).
                           type: string
                       required:
                       - key
