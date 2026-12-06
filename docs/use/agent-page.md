@@ -14,6 +14,8 @@ change tags, choose **Edit** and use the **Tags** field in the shared edit
 dialog; the chips themselves are not an editor. See
 [Tags](create-edit-agent.md#tags) and [tag filters](agents.md#tags-and-filters).
 
+![The Tags line under the agent page header, with the chips experimental and team:payments](../images/agent-page-tags.png)
+
 | Tab | What it is |
 |---|---|
 | **TTY** | The agent's own terminal, with no extra login. |

@@ -121,6 +121,16 @@ access_used() {
 }
 
 # --- auth.mode=none: an unowned agent and the privileged BuildKit warning ----
+# Agents with tags for the tag filter and Agent page shots (auth.mode=none).
+seed_tags() {
+  local spec
+  for spec in 'web-app:team:payments,experimental' 'payments-api:team:payments,env:prod' 'docs-writer:team:docs'; do
+    api - POST /api/instances "$(jq -n --arg n "${spec%%:*}" --arg t "${spec#*:}" \
+      '{name:$n, agentType:"opencode", tags:($t | split(",")), capabilities:{toolbox:{}, terminal:{}}}')" >/dev/null
+  done
+  for n in web-app payments-api docs-writer; do wait_phase - "$n" Running; done
+}
+
 seed_none() {
   # Privileged BuildKit isolation only while this agent is created, so its
   # page shows the red "buildkitd runs privileged" banner afterwards.
@@ -286,11 +296,12 @@ case "${1:-}" in
   queue-tasks) queue_tasks ;;
   restart) restart_agent "$2" "$3" ;;
   none) seed_none ;;
+  tags) seed_tags ;;
   local) seed_local ;;
   access) seed_access ;;
   access-used) access_used ;;
   unshare) unshare ;;
   delete-old-key) delete_old_key ;;
   edit-skill) edit_skill ;;
-  *) echo "usage: $0 none|local|unshare|delete-old-key|edit-skill|call <user> <METHOD> <path> [json]|restart <user> <agent>" >&2; exit 2 ;;
+  *) echo "usage: $0 none|tags|local|unshare|delete-old-key|edit-skill|call <user> <METHOD> <path> [json]|restart <user> <agent>" >&2; exit 2 ;;
 esac

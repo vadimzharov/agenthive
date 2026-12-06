@@ -37,6 +37,8 @@ export FORBID='internal\.example|registry\.internal'  # your real domains, regis
 S=hack/docs-screenshots
 $S/seed.sh none                  # 1. unowned agent, privileged BuildKit banner
 node $S/capture.mjs none         # 2. 10-none-mode is retaken at the end, see 9
+$S/seed.sh tags                  #    three tagged agents; the tags phase also shoots the
+node $S/capture.mjs tags         #    Network policy (puts the setting back) and Internal TLS tiles
 
 helm upgrade agenthive ... -n $AH_NAMESPACE --reuse-values --set auth.mode=local
 export ADMIN_PASSWORD=$($KUBECTL -n $AH_NAMESPACE get secret agenthive-initial-admin -o jsonpath='{.data.password}' | base64 -d)
