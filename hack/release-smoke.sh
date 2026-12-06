@@ -15,6 +15,7 @@ PREV_TAG=""
 SSH_CREDENTIAL=github-deploy-key
 LLM_CREDENTIAL=homelab-creds
 LLM_KEY_ENV=LLM_API_KEY
+TEST_FORCE_DEGRADED=false
 LOCAL_PORT=0
 RECOVER_TIMEOUT=600
 DELETE_RECORD_TIMEOUT=180
@@ -53,6 +54,7 @@ usage() {
         '  --delete-record-timeout SECS  Timeout for delete row record wait (default: 180)' \
         '  --request-timeout SECS  Timeout for waiting API calls (default: 900)' \
         '  --self-test             Run offline unit tests' \
+        '  --test-force-degraded   Test-only: request a nonexistent agent image tag' \
         '  --help                  Show this help'
 }
 
@@ -459,6 +461,9 @@ check_prefix_unused() {
 create_instance() {
     local payload=$1 timeout=${2:-300}
     local http_code response id phase elapsed=0 response_file
+    if [[ "$TEST_FORCE_DEGRADED" == true ]]; then
+        payload=$(jq -c '. + {imageTag:"does-not-exist-704"}' <<<"$payload")
+    fi
     CREATE_FAILURE_DETAIL=""
     [[ -z "$CREATE_FAILURE_FILE" ]] || : >"$CREATE_FAILURE_FILE"
     response_file=$(mktemp "${TMPDIR:-/tmp}/ah-response.XXXXXX")
@@ -2456,6 +2461,7 @@ parse_args() {
             --delete-record-timeout) (($# >= 2)) || die 'missing --delete-record-timeout value'; DELETE_RECORD_TIMEOUT=$2; shift 2 ;;
             --request-timeout) (($# >= 2)) || die 'missing --request-timeout value'; REQUEST_TIMEOUT=$2; shift 2 ;;
             --self-test) run_self_test; exit $? ;;
+            --test-force-degraded) TEST_FORCE_DEGRADED=true; shift ;;
             --help) usage; exit 0 ;;
             *) die "unknown argument: $1" ;;
         esac

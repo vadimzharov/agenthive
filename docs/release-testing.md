@@ -4,6 +4,12 @@ Every release candidate is tested against the full matrix below. The
 `hack/release-smoke.sh` script drives the matrix and prints a markdown
 pass/fail table.
 
+When a row fails because an instance is `Degraded` or `Failed` (or a task
+ends `Failed`/`Error`), the script logs the instance message and conditions,
+container statuses, and up to 20 recent namespace Warning events before
+cleanup. The table detail includes a sanitized summary truncated to 200
+characters; full diagnostics stay in the local run log.
+
 At the end of each row the script checks AgentHive's controller logs for
 `Observed a panic` or `panic:` lines since that row began. A panic that names
 one of the row's instance IDs, or names no instance, fails the row. Panics
@@ -232,3 +238,4 @@ The release-lab cluster stays on releases only. At each rc:
 | `--ssh-credential NAME` | SSH credential name (default: `github-deploy-key`). |
 | `--llm-credential NAME` | Env credential name (default: `homelab-creds`). |
 | `--self-test` | Run offline unit tests. |
+| `--test-force-degraded` | Test-only: request a nonexistent agent image tag to exercise failed-row diagnostics and cleanup. |
