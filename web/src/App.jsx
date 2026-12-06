@@ -343,6 +343,7 @@ export default function App() {
     const resolved = resolveTab(activeView, availableTabs, instance?.spec.mode === "task", instance?.taskStatus === "Succeeded" || instance?.taskStatus === "Failed");
     page = (
       <AgentPage
+        key={instance?.spec?.id || activeView.id}
         instance={instance}
         instances={instances}
         onTagClick={(tag) => {
