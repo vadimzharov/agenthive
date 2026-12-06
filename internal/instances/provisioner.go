@@ -1912,6 +1912,11 @@ func (p *Provisioner) UpdateInstance(ctx context.Context, id string, restart boo
 func (p *Provisioner) finishRequest(ctx context.Context, spec StoredSpec, requestID string, wait bool) (*Instance, error) {
 	if wait {
 		if _, err := p.store.WaitForRequest(ctx, spec.ID, requestID); err != nil {
+			latest, getErr := p.store.GetByID(context.WithoutCancel(ctx), spec.ID)
+			if getErr == nil {
+				inst := p.toInstance(context.WithoutCancel(ctx), *latest)
+				return inst, &CreatePendingError{Instance: inst, Cause: err, Timeout: errors.Is(err, errStillApplying) || errors.Is(err, context.DeadlineExceeded) || strings.Contains(strings.ToLower(err.Error()), "timed out")}
+			}
 			return nil, err
 		}
 	}
@@ -1921,6 +1926,17 @@ func (p *Provisioner) finishRequest(ctx context.Context, spec StoredSpec, reques
 	}
 	return p.toInstance(ctx, *latest), nil
 }
+
+// CreatePendingError means Create persisted an instance, but its first
+// reconciliation failed while the controller continues retrying.
+type CreatePendingError struct {
+	Instance *Instance
+	Cause    error
+	Timeout  bool
+}
+
+func (e *CreatePendingError) Error() string { return e.Cause.Error() }
+func (e *CreatePendingError) Unwrap() error { return e.Cause }
 
 // Delete uninstalls the Helm release and deletes the whole namespace --
 // which takes every Secret/ConfigMap/PVC in it down too. PVC deletion

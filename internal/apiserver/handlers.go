@@ -459,6 +459,16 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err != nil {
+			var pending *instances.CreatePendingError
+			if errors.As(err, &pending) {
+				status := http.StatusInternalServerError
+				if pending.Timeout {
+					status = http.StatusGatewayTimeout
+				}
+				message := fmt.Sprintf("instance was created and the controller is retrying; stuck: %s", pending.Cause.Error())
+				writeJSON(w, status, map[string]any{"error": message, "instanceExists": true, "retrying": true, "instance": pending.Instance})
+				return
+			}
 			writeError(w, http.StatusBadRequest, err)
 			return
 		}
