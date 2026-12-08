@@ -73,12 +73,12 @@ spec:
           - http
           - /workspace/public
           - --addr
-          - ":8080"
+          - ":8081"
           - --dir-cache-time
           - 1s
         ports:
           - name: web-share
-            containerPort: 8080
+            containerPort: 8081
         env:
           - name: RCLONE_USER
             value: share
@@ -120,7 +120,7 @@ spec:
           periodSeconds: 20
     surfaces:
       - key: share
-        port: 8080
+        port: 8081
         portName: web-share
         username: share
     podSecurity: restricted
