@@ -35,7 +35,7 @@ func (p *Provisioner) validAgentDefinition(ctx context.Context, agentType AgentT
 
 func definitionTemplateContext(spec StoredSpec, s v1alpha1.AgentDefinitionSpec, llm map[string]interface{}) map[string]interface{} {
 	return map[string]interface{}{
-		"instance": map[string]interface{}{"id": spec.ID, "name": spec.Name, "mode": spec.Mode, "timezone": "UTC"},
+		"instance": map[string]interface{}{"id": spec.ID, "name": spec.Name, "mode": spec.Mode, "timezone": instanceTimezone},
 		"paths":    map[string]interface{}{"config": s.Paths.Config, "data": s.Paths.Data, "uploads": s.Paths.Uploads, "skills": s.Paths.Skills, "skillsMount": s.Paths.SkillsMount},
 		"user":     map[string]interface{}{"name": s.User.Name, "home": s.User.Home},
 		"llm":      llm,
