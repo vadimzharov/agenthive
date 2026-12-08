@@ -18,6 +18,14 @@ func shArg(arg string) string {
 	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "`", "\\`").Replace(arg) + `"`
 }
 
+func shellCommand(args []string) string {
+	parts := make([]string, len(args))
+	for i, arg := range args {
+		parts[i] = shArg(arg)
+	}
+	return strings.Join(parts, " ")
+}
+
 func (p *Provisioner) validAgentDefinition(ctx context.Context, agentType AgentType) (*v1alpha1.AgentDefinition, bool) {
 	if p.definitionClient == nil {
 		return nil, false
@@ -112,9 +120,13 @@ func (p *Provisioner) buildAgentValues(ctx context.Context, spec StoredSpec) (ma
 	interactive := map[string]interface{}{}
 	if s.Interactive != nil {
 		if w := s.Interactive.Web; w != nil {
-			interactive = map[string]interface{}{"kind": "web", "command": w.Command, "port": w.Port, "passwordEnv": w.PasswordEnv, "terminal": w.Terminal}
+			terminal := interface{}(nil)
+			if w.Terminal != nil {
+				terminal = map[string]interface{}{"command": shellCommand(w.Terminal.Command)}
+			}
+			interactive = map[string]interface{}{"kind": "web", "command": shellCommand(w.Command), "port": w.Port, "passwordEnv": w.PasswordEnv, "terminal": terminal}
 		} else if x := s.Interactive.Terminal; x != nil {
-			interactive = map[string]interface{}{"kind": "terminal", "command": x.Command}
+			interactive = map[string]interface{}{"kind": "terminal", "command": shellCommand(x.Command), "terminal": nil}
 		}
 	}
 	return map[string]interface{}{
@@ -122,6 +134,6 @@ func (p *Provisioner) buildAgentValues(ctx context.Context, spec StoredSpec) (ma
 		"user":  map[string]interface{}{"name": s.User.Name, "home": s.User.Home},
 		"paths": map[string]interface{}{"config": s.Paths.Config, "data": s.Paths.Data, "uploads": s.Paths.Uploads, "skills": s.Paths.Skills, "skillsMount": s.Paths.SkillsMount},
 		"env":   env, "llm": llm, "files": files, "interactive": interactive,
-		"task": s.Task, "setupScript": s.Setup, "resources": s.Resources,
+		"task": map[string]interface{}{"command": shellCommand(s.Task.Command)}, "setupScript": s.Setup, "resources": s.Resources,
 	}, nil
 }
