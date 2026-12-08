@@ -154,8 +154,8 @@ func TestTaskWaitConfigMap(t *testing.T) {
 		if _, ok := cm.Data["task-wait.sh"]; !ok {
 			t.Error("agent-entrypoint ConfigMap missing task-wait.sh key")
 		}
-		if _, ok := cm.Data["opencode-entrypoint.sh"]; !ok {
-			t.Error("agent-entrypoint ConfigMap missing opencode-entrypoint.sh key")
+		if _, ok := cm.Data["agent-entrypoint.sh"]; !ok {
+			t.Error("agent-entrypoint ConfigMap missing agent-entrypoint.sh key")
 		}
 	}
 }

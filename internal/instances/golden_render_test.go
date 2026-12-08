@@ -46,12 +46,47 @@ func TestGoldenBeforeInstanceChart(t *testing.T) {
 						t.Fatalf("read %s: %v (run with -update-golden-before to create baselines)", path, err)
 					}
 					if string(got) != string(want) {
-						t.Errorf("render differs from baseline %s", path)
+						gotAllowed, wantAllowed := allowR2GoldenDifferences(t, got), allowR2GoldenDifferences(t, want)
+						if string(gotAllowed) != string(wantAllowed) {
+							t.Errorf("render differs from baseline %s outside the R2 allow-list", path)
+						}
 					}
 				}
 			}
 		}
 	}
+}
+
+// allowR2GoldenDifferences removes only the reviewed entrypoint ConfigMap
+// data fields. R2 replaces the three per-agent script keys and adds generated
+// command/setup scripts; all other objects and fields remain byte-compared.
+func allowR2GoldenDifferences(t *testing.T, raw []byte) []byte {
+	t.Helper()
+	var objects []map[string]interface{}
+	if err := json.Unmarshal(raw, &objects); err != nil {
+		t.Fatalf("decode golden objects: %v", err)
+	}
+	allowedKeys := map[string]bool{
+		"claude-entrypoint.sh": true, "codex-entrypoint.sh": true,
+		"opencode-entrypoint.sh": true, "agent-entrypoint.sh": true,
+		"agent-commands.sh": true, "setup.sh": true, "agenthive-session": true,
+	}
+	for _, object := range objects {
+		metadata, _ := object["metadata"].(map[string]interface{})
+		name, _ := metadata["name"].(string)
+		if !strings.HasSuffix(name, "-agent-entrypoint") {
+			continue
+		}
+		data, _ := object["data"].(map[string]interface{})
+		for key := range allowedKeys {
+			delete(data, key)
+		}
+	}
+	encoded, err := json.MarshalIndent(objects, "", "  ")
+	if err != nil {
+		t.Fatalf("encode normalized golden objects: %v", err)
+	}
+	return encoded
 }
 
 func goldenBeforeValues(t *testing.T, agent AgentType, mode string, browser, readOnly bool) map[string]interface{} {

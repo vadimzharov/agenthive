@@ -38,6 +38,8 @@ func TestClaudeCodexSessionLauncherChartWiring(t *testing.T) {
 					foundLauncherMount = true
 				}
 			}
+			// The legacy agent selector remains until the workload templates
+			// switch to definition-backed values in the next chart step.
 			if !foundAgentEnv || !foundLauncherMount {
 				t.Fatalf("session env/mount missing: env=%v mount=%v", foundAgentEnv, foundLauncherMount)
 			}
@@ -53,10 +55,8 @@ func TestClaudeCodexSessionLauncherChartWiring(t *testing.T) {
 			if !strings.Contains(launcher, "AGENTHIVE_SESSION_DETACH") || !strings.Contains(launcher, "new-session -d") || !strings.Contains(launcher, "terminal-features") {
 				t.Fatal("shared launcher is missing exec-only detached-session mode or tmux setup")
 			}
-			if agent == "opencode" {
-				if !strings.Contains(launcher, "opencode attach") {
-					t.Fatal("shared launcher is missing opencode attach case")
-				}
+			if !strings.Contains(launcher, "agent_terminal") {
+				t.Fatal("shared launcher does not call agent_terminal")
 			}
 		})
 	}
