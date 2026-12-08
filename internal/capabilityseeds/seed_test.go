@@ -702,6 +702,33 @@ func TestSeedRestoresFieldPrunedAtCreate(t *testing.T) {
 	}
 }
 
+func TestSeedRepairsLegacyPrunedField(t *testing.T) {
+	ctx := context.Background()
+	seed := Seeds()[0]
+	var live v1alpha1.AgentCapability
+	if err := yaml.Unmarshal([]byte(seed.YAML), &live); err != nil {
+		t.Fatal(err)
+	}
+	live.Namespace = "agenthive"
+	baseline := mustSpecHash(t, live.Spec) // legacy code hashed the embedded spec
+	live.Spec.Description = ""             // API server pruned this field
+	live.Annotations = map[string]string{crdseed.SeededSpecHashAnnotation: baseline}
+	live.Status.SeededHash = hash(seed.YAML)
+	c := newFakeSeedClient(t, &live)
+	if err := seedOne(ctx, c, live.Namespace, seed); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Get(ctx, types.NamespacedName{Namespace: live.Namespace, Name: seed.ID}, &live); err != nil {
+		t.Fatal(err)
+	}
+	if live.Spec.Description == "" {
+		t.Fatal("legacy pruned field was not repaired")
+	}
+	if live.Annotations[crdseed.SeededSpecHashSourceAnnotation] != "live" {
+		t.Fatal("live hash source marker was not stored")
+	}
+}
+
 func TestSeedKeepsPrunedAndAdminEditedObject(t *testing.T) {
 	ctx := context.Background()
 	seed := Seeds()[0]
