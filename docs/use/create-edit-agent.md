@@ -77,13 +77,22 @@ filter agents](agents.md#tags-and-filters).
 
 ### Agent type
 
-One of three options, chosen at creation:
+Choose one of the valid agent definitions shown in the picker. Each option
+shows its definition icon (or short label), display name and summary. The
+available options can change as an administrator adds or disables agent
+definitions.
 
-| Type | UI | Config file | Default image |
+The built-in definitions are:
+
+| Type | UI | Config file | Installation |
 |---|---|---|---|
-| **opencode** | Web UI + optional terminal | `opencode.json` | `ghcr.io/anomalyco/opencode:latest` |
-| **Claude Code** | Terminal only | `.claude/commands` / settings | `node:22-alpine` |
-| **Codex CLI** | Terminal only | `.codex/config.toml` | `node:22-alpine` |
+| **opencode** | Web UI + optional terminal | `opencode.json` | Container image |
+| **Claude Code** | Terminal only | `.claude/commands` / settings | Pinned npm package |
+| **Codex CLI** | Terminal only | `.codex/config.toml` | Pinned npm package |
+
+Under **Advanced → Agent image**, image-based definitions allow an admin to
+override the repository and tag. npm-based definitions show their pinned
+package and version as read-only; the version is managed in the definition.
 
 The agent type **can't be changed after creation**; the edit dialog shows
 it locked, "set at creation".
@@ -128,11 +137,10 @@ hidden when **LLM gateway** is **None**. If you set a `model` in
 
 ### Restore from saved config
 
-**Start from a saved config** starts the new agent from a
-[saved config](credentials.md#saved-configs) of the same agent type. It's
-available for opencode, Claude Code and Codex, in persistent and task mode,
-and only at creation. Admins see the owner beside configs that belong to
-other users. The snapshot is copied once, into the new agent's config volume; it
+**Start from a saved config** starts the new agent from a compatible
+[saved config](credentials.md#saved-configs), as declared by the selected
+agent definition. Admins see the owner beside configs that belong to other
+users. The snapshot is copied once, into the new agent's config volume; it
 doesn't stay linked to the saved config. Task re-runs reuse that volume
 rather than restoring again.
 

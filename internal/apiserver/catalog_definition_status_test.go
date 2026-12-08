@@ -86,9 +86,23 @@ func TestAgentDefinitionCatalogUsesRealSeedFields(t *testing.T) {
 				t.Errorf("%s lacks %s", entry["name"], key)
 			}
 		}
-		for _, key := range []string{"valid", "setup", "files", "task", "env", "llm"} {
+		for _, key := range []string{"setup", "files", "task", "env"} {
 			if _, ok := entry[key]; ok {
 				t.Errorf("%s exposes %s", entry["name"], key)
+			}
+		}
+		for _, key := range []string{"adapter", "interactive", "saveConfig", "paths", "llm", "valid"} {
+			if _, ok := entry[key]; !ok {
+				t.Errorf("%s lacks %s", entry["name"], key)
+			}
+		}
+		var llm map[string]json.RawMessage
+		if err := json.Unmarshal(entry["llm"], &llm); err != nil {
+			t.Fatal(err)
+		}
+		for key := range llm {
+			if key != "keyEnv" {
+				t.Errorf("%s exposes llm.%s", entry["name"], key)
 			}
 		}
 	}

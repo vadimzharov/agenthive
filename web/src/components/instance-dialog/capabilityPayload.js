@@ -1,4 +1,5 @@
 import { isBuiltIn } from "./capabilityCompat.js";
+import { cachedDefinition } from "../../lib/agentDefinitions.js";
 
 function cloneSettings(settings = {}) {
   return JSON.parse(JSON.stringify(settings));
@@ -32,10 +33,10 @@ export function capabilitiesFromInstance(instance) {
       }
     }
   }
-  // Backfill terminal from ingressHost for claude/codex (legacy instances)
+  // Backfill the terminal surface for definitions that expose terminal only.
   if (!Object.hasOwn(result, "terminal")) {
     const spec = instance?.spec;
-    if (spec && (spec.agentType === "claude" || spec.agentType === "codex")) {
+    if (spec && cachedDefinition(spec.agentType)?.interactive?.terminal && !cachedDefinition(spec.agentType)?.interactive?.web) {
       result.terminal = buildTerminalTty(spec.ingressHost);
     }
   }

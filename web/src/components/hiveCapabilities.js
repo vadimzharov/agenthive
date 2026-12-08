@@ -1,3 +1,5 @@
+import { cachedDefinition } from "../lib/agentDefinitions.js";
+
 // Capability indicators shown around each instance in the Hive map. Keep
 // this list in registry order so the map layout stays deterministic.
 export const CAPABILITIES = [
@@ -24,7 +26,7 @@ export const CAPABILITIES = [
 // means enabled, while null or an absent entry means disabled.
 export function isCapabilityOn(instance, cap) {
   const capabilities = instance?.spec?.capabilities;
-  if (cap.key === "terminal" && ["claude", "codex"].includes(instance?.spec?.agentType)) return true;
+  if (cap.key === "terminal" && cachedDefinition(instance?.spec?.agentType)?.interactive?.terminal) return true;
   return capabilities?.[cap.key] != null;
 }
 

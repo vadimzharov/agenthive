@@ -39,7 +39,6 @@ import { storageCurrentText, storageShrinkError } from "./instance-dialog/storag
 import { loadAgentDefinitions, definitionFor, compatibleSavedConfigs } from "../lib/agentDefinitions.js";
 
 const NONE = "__none__";
-const CONFIG_SAVEABLE_AGENT_TYPES = new Set(["opencode", "claude", "codex"]);
 // Sentinel for the LLM gateway endpoint picker's "type it myself" choice --
 // same reasoning as NONE above (Radix Select rejects value=""), kept as
 // a separate constant since NONE elsewhere means "no credential
@@ -1421,18 +1420,10 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                               </span>
                             </p>
                           )}
-                          {form.restoreConfigFrom !== NONE && form.agentType === "claude" && (
+                          {form.restoreConfigFrom !== NONE && activeDefinition?.llm?.keyEnv && (
                             <p className="mt-1 flex items-start gap-1 text-xs text-muted-foreground">
                               <Info className="h-3.5 w-3.5 mt-px shrink-0" />
-                              <span>
-                                An attached ANTHROPIC_API_KEY env takes precedence over the restored subscription login.
-                              </span>
-                            </p>
-                          )}
-                          {form.restoreConfigFrom !== NONE && form.agentType === "codex" && (
-                            <p className="mt-1 flex items-start gap-1 text-xs text-muted-foreground">
-                              <Info className="h-3.5 w-3.5 mt-px shrink-0" />
-                              <span>The restored config.toml overrides this instance's model and provider settings.</span>
+                              <span>An attached <code>{activeDefinition.llm.keyEnv}</code> environment secret may take precedence over restored sign-in settings.</span>
                             </p>
                           )}
                        </div>
@@ -1599,6 +1590,11 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                 {showAdvanced && sectionShown("image") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Agent image</h4>}
                 {showAdvanced && sectionShown("image") && (
                   <>
+                    {activeDefinition?.install?.npm ? (
+                      <Field label="Pinned npm package" hint="The package version is managed by this agent definition.">
+                        <Input readOnly value={`${activeDefinition.install.npm.package}@${activeDefinition.install.npm.version}`} />
+                      </Field>
+                    ) : activeDefinition?.install?.image ? <>
                     <Hint>Uses the selected agent's default image. Change it to pin a specific repository and tag.</Hint>
                     <Field label="Repository" hint={!isAdmin ? "Set by agent type defaults" : undefined}>
                       <Input
@@ -1616,6 +1612,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         disabled={!isAdmin}
                       />
                     </Field>
+                    </> : null}
 
                   </>
                 )}

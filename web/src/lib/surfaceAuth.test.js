@@ -1,6 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { passwordButtons, passwordFor, SURFACE_AUTH, surfaceUrls } from "./surfaceAuth.js";
+import { setAgentDefinitionsForTests } from "./agentDefinitions.js";
+
+setAgentDefinitionsForTests([
+  { agentType: "opencode", adapter: "opencode", interactive: { web: true, terminal: true } },
+  { agentType: "claude", interactive: { terminal: true } },
+  { agentType: "codex", interactive: { terminal: true } },
+]);
 
 const instance = (spec, extra = {}) => ({ spec, ...extra });
 

@@ -1,16 +1,19 @@
 import { api } from "./api.js";
 
 let catalogPromise;
+let catalogCache = [];
 
 export function loadAgentDefinitions() {
-  if (!catalogPromise) catalogPromise = api.getAgentDefinitions().catch((error) => {
-    catalogPromise = undefined;
-    throw error;
-  });
+  if (!catalogPromise) catalogPromise = api.getAgentDefinitions().then((definitions) => {
+    catalogCache = definitions || [];
+    return catalogCache;
+  }).catch((error) => { catalogPromise = undefined; throw error; });
   return catalogPromise;
 }
 
-export function resetAgentDefinitionsForTests() { catalogPromise = undefined; }
+export function resetAgentDefinitionsForTests() { catalogPromise = undefined; catalogCache = []; }
+export function setAgentDefinitionsForTests(definitions) { catalogCache = definitions; }
+export function cachedDefinition(agentType) { return definitionFor(catalogCache, agentType); }
 
 export function definitionFor(definitions, agentType) {
   return definitions?.find((definition) => definition.agentType === agentType) || null;
