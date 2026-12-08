@@ -146,6 +146,16 @@ func TestBuildAgentValuesFallsBackToEmbeddedBuiltInSeed(t *testing.T) {
 			t.Errorf("missing %s definition fallback = %#v, %v", agent, values, err)
 		}
 	}
+	invalid := &v1alpha1.AgentDefinition{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "agenthive", Name: "codex"},
+		Status:     v1alpha1.AgentDefinitionStatus{Conditions: []metav1.Condition{{Type: "Valid", Status: metav1.ConditionFalse, Reason: "SchemaInvalid"}}},
+	}
+	if err := c.Create(context.Background(), invalid); err != nil {
+		t.Fatal(err)
+	}
+	if values, err := p.buildAgentValues(context.Background(), StoredSpec{AgentType: AgentCodex}); err != nil || values == nil {
+		t.Errorf("invalid built-in definition fallback = %#v, %v", values, err)
+	}
 	if _, err := p.buildAgentValues(context.Background(), StoredSpec{AgentType: AgentType("custom")}); err == nil {
 		t.Fatal("non-built-in without a definition should fail")
 	}
