@@ -49,7 +49,7 @@
     "kind": "PersistentVolumeClaim",
     "metadata": {
       "name": "test-buildkitd-cache",
-      "namespace": "test-build"
+      "namespace": "hive-bcdfghjklmnp-build"
     },
     "spec": {
       "accessModes": [
@@ -59,7 +59,8 @@
         "requests": {
           "storage": "20Gi"
         }
-      }
+      },
+      "storageClassName": "fast"
     }
   },
   {
@@ -70,7 +71,7 @@
         "agenthive.io/instance-id": "test"
       },
       "name": "test-buildkitd",
-      "namespace": "test-build"
+      "namespace": "hive-bcdfghjklmnp-build"
     },
     "spec": {
       "replicas": 1,
@@ -101,8 +102,13 @@
                 "--root=/var/lib/buildkit",
                 "--oci-worker-no-process-sandbox"
               ],
-              "env": null,
-              "image": "moby/buildkit:latest",
+              "env": [
+                {
+                  "name": "DOCKER_CONFIG",
+                  "value": "/etc/buildkit-docker"
+                }
+              ],
+              "image": "moby/buildkit:rootless",
               "livenessProbe": {
                 "exec": {
                   "command": [
@@ -138,12 +144,12 @@
               },
               "resources": {
                 "limits": {
-                  "cpu": "2",
-                  "memory": "4Gi"
+                  "cpu": "",
+                  "memory": ""
                 },
                 "requests": {
-                  "cpu": "500m",
-                  "memory": "1Gi"
+                  "cpu": "",
+                  "memory": ""
                 }
               },
               "securityContext": {
@@ -180,6 +186,11 @@
                   "name": "buildkit-probe"
                 },
                 {
+                  "mountPath": "/etc/buildkit-docker",
+                  "name": "docker-config",
+                  "readOnly": true
+                },
+                {
                   "mountPath": "/etc/subuid",
                   "name": "subuid",
                   "readOnly": true,
@@ -208,12 +219,24 @@
             {
               "name": "buildkit-tls",
               "secret": {
-                "secretName": null
+                "secretName": "hive-bcdfghjklmnp-buildkit-tls"
               }
             },
             {
               "emptyDir": {},
               "name": "buildkit-probe"
+            },
+            {
+              "name": "docker-config",
+              "secret": {
+                "items": [
+                  {
+                    "key": ".dockerconfigjson",
+                    "path": "config.json"
+                  }
+                ],
+                "secretName": "hive-bcdfghjklmnp-docker-config"
+              }
             },
             {
               "configMap": {
@@ -249,7 +272,7 @@
     "kind": "NetworkPolicy",
     "metadata": {
       "name": "test-buildkitd-network-policy",
-      "namespace": "test-build"
+      "namespace": "hive-bcdfghjklmnp-build"
     },
     "spec": {
       "egress": [
@@ -295,7 +318,7 @@
     "kind": "Service",
     "metadata": {
       "name": "test-buildkitd",
-      "namespace": "test-build"
+      "namespace": "hive-bcdfghjklmnp-build"
     },
     "spec": {
       "ports": [
@@ -319,7 +342,217 @@
     "kind": "ConfigMap",
     "metadata": {
       "name": "test-buildkitd-subuid",
-      "namespace": "test-build"
+      "namespace": "hive-bcdfghjklmnp-build"
+    }
+  },
+  {
+    "apiVersion": "batch/v1",
+    "kind": "Job",
+    "metadata": {
+      "annotations": {
+        "helm.sh/hook": "pre-install",
+        "helm.sh/hook-delete-policy": "hook-succeeded"
+      },
+      "name": "test-clone-repo",
+      "namespace": "default"
+    },
+    "spec": {
+      "backoffLimit": 0,
+      "template": {
+        "spec": {
+          "automountServiceAccountToken": false,
+          "containers": [
+            {
+              "args": [
+                "set -eu\nif [ -d /etc/opencode-secrets/ssh ]; then\n  mkdir -p /tmp/ssh\n  cp -rL /etc/opencode-secrets/ssh/. /tmp/ssh/\n  chmod 700 /tmp/ssh\n  find /tmp/ssh -type f -exec chmod 600 {} \\;\n  export GIT_SSH_COMMAND=\"ssh -i /tmp/ssh/id_ed25519 -o UserKnownHostsFile=/tmp/ssh/known_hosts\"\nfi\n# One iteration per entry of cloneRepo.repos (issue #22).\n# The list arrives as indexed env vars (REPO_COUNT,\n# REPO_\u003cn\u003e_URL/_REF/_DIR -- see env below), never\n# interpolated into this script, so a URL/ref can't inject\n# shell. eval only ever expands a fixed variable name built\n# from the integer counter; the values themselves are\n# assigned, not re-evaluated.\n#\n# DIR is computed by AgentHive: \"\" means the workspace root\n# itself (single repo, subdirectory option off -- the\n# original behavior), otherwise /workspace/\u003cDIR\u003e.\n#\n# Idempotency checks for \u003ctarget\u003e/.git specifically, NOT\n# \"any content at all\" (confirmed broken against a real\n# instance on a block/iSCSI-backed StorageClass: a\n# freshly-formatted ext2/ext3 volume already contains a\n# `lost+found` entry before anything is ever written to it,\n# which made an old \"ls -A non-empty\" check treat a\n# genuinely-empty-to-the-user volume as already-cloned and\n# silently skip the real git clone).\n#\n# Each repo is cloned into a fresh scratch directory and\n# then copied into its target, rather than cloned directly\n# into it -- git refuses to clone into a non-empty\n# directory, and /workspace is never truly empty on a\n# block/iSCSI-backed volume (lost+found again).\n#\n# set -e fails the Job on the first error (backoffLimit: 0\n# above), so a bad URL/ref/key surfaces immediately.\n#\n# Per-repo report (issue #42): one line per repo reached,\n# \"\u003cindex\u003e ok|skipped|failed[ \u003cerror\u003e]\", rewritten into the\n# container's termination message after every repo.\n# AgentHive reads it back when the Helm step fails, to show\n# which repo failed and git's own error under that step. The\n# error is the tail of git's stderr, newlines turned into\n# \\037 to keep it on one line, capped well under the 4 KiB\n# termination-message limit. AgentHive strips credentials\n# from URLs in it before storing it.\n: \u003e /tmp/clone-report\nreport() {\n  printf '%s\\n' \"$1\" \u003e\u003e /tmp/clone-report\n  cat /tmp/clone-report \u003e /dev/termination-log 2\u003e/dev/null || true\n}\nfail() {\n  report \"$1 failed $(grep -v '^Cloning into' \"$2\" | tail -n 6 | cut -c1-300 | tr '\\n' '\\037')\"\n  exit 1\n}\nn=0\nwhile [ \"$n\" -lt \"$REPO_COUNT\" ]; do\n  eval \"url=\\${REPO_${n}_URL}; ref=\\${REPO_${n}_REF}; dir=\\${REPO_${n}_DIR}\"\n  if [ -n \"$dir\" ]; then\n    target=\"/workspace/$dir\"\n  else\n    target=/workspace\n  fi\n  if [ -d \"$target/.git\" ]; then\n    echo \"$target already has a .git directory -- skipping $url (this should only ever run once, on initial install)\"\n    report \"$n skipped\"\n    n=$((n + 1))\n    continue\n  fi\n  echo \"Cloning $url${ref:+ (ref $ref)} into $target\"\n  rm -rf \"/tmp/clone-$n\"\n  # git's stderr goes to a file (for the report) and then\n  # to the log, so `kubectl logs` still shows it.\n  if [ -n \"$ref\" ]; then\n    git clone --branch \"$ref\" -- \"$url\" \"/tmp/clone-$n\" 2\u003e/tmp/clone-err || { cat /tmp/clone-err \u003e\u00262; fail \"$n\" /tmp/clone-err; }\n  else\n    git clone -- \"$url\" \"/tmp/clone-$n\" 2\u003e/tmp/clone-err || { cat /tmp/clone-err \u003e\u00262; fail \"$n\" /tmp/clone-err; }\n  fi\n  cat /tmp/clone-err \u003e\u00262\n  mkdir -p \"$target\"\n  cp -a \"/tmp/clone-$n/.\" \"$target/\" 2\u003e/tmp/clone-err || { cat /tmp/clone-err \u003e\u00262; fail \"$n\" /tmp/clone-err; }\n  rm -rf \"/tmp/clone-$n\"\n  report \"$n ok\"\n  n=$((n + 1))\ndone\n"
+              ],
+              "command": [
+                "sh",
+                "-c"
+              ],
+              "env": [
+                {
+                  "name": "REPO_COUNT",
+                  "value": "2"
+                },
+                {
+                  "name": "REPO_0_URL",
+                  "value": "https://example.com/a.git"
+                },
+                {
+                  "name": "REPO_0_REF",
+                  "value": "main"
+                },
+                {
+                  "name": "REPO_0_DIR",
+                  "value": "a"
+                },
+                {
+                  "name": "REPO_1_URL",
+                  "value": "https://example.com/b.git"
+                },
+                {
+                  "name": "REPO_1_REF",
+                  "value": ""
+                },
+                {
+                  "name": "REPO_1_DIR",
+                  "value": "b"
+                },
+                {
+                  "name": "PATH",
+                  "value": "/opt/agent-tools/bin:/opt/agent-tools/root/usr/local/sbin:/opt/agent-tools/root/usr/local/bin:/opt/agent-tools/root/usr/sbin:/opt/agent-tools/root/usr/bin:/opt/agent-tools/root/sbin:/opt/agent-tools/root/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+                },
+                {
+                  "name": "LD_LIBRARY_PATH",
+                  "value": "/opt/agent-tools/root/lib:/opt/agent-tools/root/usr/lib"
+                },
+                {
+                  "name": "C_INCLUDE_PATH",
+                  "value": "/opt/agent-tools/root/usr/include"
+                },
+                {
+                  "name": "CPLUS_INCLUDE_PATH",
+                  "value": "/opt/agent-tools/root/usr/include"
+                },
+                {
+                  "name": "LIBRARY_PATH",
+                  "value": "/opt/agent-tools/root/usr/lib:/opt/agent-tools/root/lib"
+                },
+                {
+                  "name": "GIT_EXEC_PATH",
+                  "value": "/opt/agent-tools/root/usr/libexec/git-core"
+                }
+              ],
+              "image": ":",
+              "name": "clone",
+              "securityContext": {
+                "allowPrivilegeEscalation": false,
+                "capabilities": {
+                  "drop": [
+                    "ALL"
+                  ]
+                },
+                "runAsNonRoot": true
+              },
+              "volumeMounts": [
+                {
+                  "mountPath": "/workspace",
+                  "name": "workspace"
+                },
+                {
+                  "mountPath": "/opt/agent-tools",
+                  "name": "agent-tools",
+                  "readOnly": true
+                },
+                {
+                  "mountPath": "/etc/passwd",
+                  "name": "passwd-overlay",
+                  "readOnly": true,
+                  "subPath": "passwd"
+                },
+                {
+                  "mountPath": "/etc/group",
+                  "name": "passwd-overlay",
+                  "readOnly": true,
+                  "subPath": "group"
+                },
+                {
+                  "mountPath": "/etc/opencode-secrets/ssh",
+                  "name": "ssh-secret",
+                  "readOnly": true
+                }
+              ]
+            }
+          ],
+          "initContainers": [
+            {
+              "command": [
+                "sh",
+                "-c",
+                "set -eu\nAGENT_USER=opencode\nHOME_DIR=/home/opencode\n# Copy image's /etc/passwd, drop any UID 1000 line, then append\n# the correct agent user entry.\nawk -F: '$3 != 1000' /etc/passwd \u003e /tmp/passwd-overlay/passwd\necho \"${AGENT_USER}:x:1000:1000::${HOME_DIR}:/bin/sh\" \u003e\u003e /tmp/passwd-overlay/passwd\n# Copy image's /etc/group, drop any GID 1000 line, then append\n# the correct agent group entry.\nawk -F: '$3 != 1000' /etc/group \u003e /tmp/passwd-overlay/group\necho \"${AGENT_USER}:x:1000:\" \u003e\u003e /tmp/passwd-overlay/group\n"
+              ],
+              "image": ":",
+              "name": "passwd-init",
+              "securityContext": {
+                "allowPrivilegeEscalation": false,
+                "capabilities": {
+                  "drop": [
+                    "ALL"
+                  ]
+                },
+                "runAsGroup": 1000,
+                "runAsNonRoot": true,
+                "runAsUser": 1000
+              },
+              "volumeMounts": [
+                {
+                  "mountPath": "/tmp/passwd-overlay",
+                  "name": "passwd-overlay"
+                }
+              ]
+            },
+            {
+              "command": [
+                "sh",
+                "-c",
+                "set -euo pipefail\ntar -C /opt/agent-tools -cf - . | tar -C /mnt/agent-tools -xf -\nmkdir -p /mnt/agent-tools/root\ntar -C /opt/agent-tools-root --exclude=./lib/apk/exec -cf - . | tar -C /mnt/agent-tools/root -xf -\n"
+              ],
+              "image": "repo/tools:v2",
+              "name": "agent-tools-copy",
+              "securityContext": {
+                "allowPrivilegeEscalation": false,
+                "capabilities": {
+                  "drop": [
+                    "ALL"
+                  ]
+                },
+                "runAsGroup": 1000,
+                "runAsNonRoot": true,
+                "runAsUser": 1000
+              },
+              "volumeMounts": [
+                {
+                  "mountPath": "/mnt/agent-tools",
+                  "name": "agent-tools"
+                }
+              ]
+            }
+          ],
+          "restartPolicy": "Never",
+          "securityContext": {
+            "fsGroup": 1000,
+            "runAsGroup": 1000,
+            "runAsNonRoot": true,
+            "runAsUser": 1000,
+            "seccompProfile": {
+              "type": "RuntimeDefault"
+            }
+          },
+          "volumes": [
+            {
+              "name": "workspace",
+              "persistentVolumeClaim": {
+                "claimName": "wsp"
+              }
+            },
+            {
+              "emptyDir": {},
+              "name": "agent-tools"
+            },
+            {
+              "emptyDir": {},
+              "name": "passwd-overlay"
+            },
+            {
+              "name": "ssh-secret",
+              "secret": {
+                "secretName": "hive-bcdfghjklmnp-ssh"
+              }
+            }
+          ]
+        }
+      }
     }
   },
   {
@@ -332,20 +565,20 @@
         "nginx.ingress.kubernetes.io/proxy-read-timeout": "3600",
         "nginx.ingress.kubernetes.io/proxy-send-timeout": "3600"
       },
-      "name": "opencode-01",
+      "name": "opencode-dev",
       "namespace": "default"
     },
     "spec": {
       "ingressClassName": "nginx",
       "rules": [
         {
-          "host": "opencode.example.com",
+          "host": "ui.example.com",
           "http": {
             "paths": [
               {
                 "backend": {
                   "service": {
-                    "name": "opencode-01",
+                    "name": "opencode-dev",
                     "port": {
                       "name": "http"
                     }
@@ -361,11 +594,42 @@
       "tls": [
         {
           "hosts": [
-            "opencode.example.com"
+            "ui.example.com"
           ],
           "secretName": "opencode-tls"
         }
       ]
+    }
+  },
+  {
+    "apiVersion": "v1",
+    "data": {
+      "opencode.json": "{\n  \"a\": 1,\n  \"model\": \"llm/m1\",\n  \"provider\": {\n    \"llm\": {\n      \"models\": {\n        \"m1\": {},\n        \"m2\": {}\n      },\n      \"name\": \"LLM gateway\",\n      \"npm\": \"@ai-sdk/openai-compatible\",\n      \"options\": {\n        \"apiKey\": \"{env:LLM_API_KEY}\",\n        \"baseURL\": \"http://llm\"\n      }\n    }\n  }\n}\n"
+    },
+    "kind": "ConfigMap",
+    "metadata": {
+      "name": "test-opencode-config",
+      "namespace": "default"
+    }
+  },
+  {
+    "apiVersion": "v1",
+    "kind": "Service",
+    "metadata": {
+      "name": "opencode-dev-terminal",
+      "namespace": "default"
+    },
+    "spec": {
+      "ports": [
+        {
+          "name": "http",
+          "port": 80,
+          "targetPort": "terminal"
+        }
+      ],
+      "selector": {
+        "app": "opencode-dev"
+      }
     }
   },
   {
@@ -375,7 +639,7 @@
       "annotations": {
         "helm.sh/resource-policy": "keep"
       },
-      "name": "test-config",
+      "name": "cfg",
       "namespace": "default"
     },
     "spec": {
@@ -386,7 +650,8 @@
         "requests": {
           "storage": "1Gi"
         }
-      }
+      },
+      "storageClassName": "fast"
     }
   },
   {
@@ -396,7 +661,7 @@
       "annotations": {
         "helm.sh/resource-policy": "keep"
       },
-      "name": "test-data",
+      "name": "dat",
       "namespace": "default"
     },
     "spec": {
@@ -405,9 +670,10 @@
       ],
       "resources": {
         "requests": {
-          "storage": "5Gi"
+          "storage": "2Gi"
         }
-      }
+      },
+      "storageClassName": "fast"
     }
   },
   {
@@ -417,7 +683,7 @@
       "annotations": {
         "helm.sh/resource-policy": "keep"
       },
-      "name": "test-workspace",
+      "name": "wsp",
       "namespace": "default"
     },
     "spec": {
@@ -426,22 +692,23 @@
       ],
       "resources": {
         "requests": {
-          "storage": "20Gi"
+          "storage": "3Gi"
         }
-      }
+      },
+      "storageClassName": "fast"
     }
   },
   {
     "apiVersion": "v1",
     "kind": "Secret",
     "metadata": {
-      "name": "opencode-01-server-auth",
+      "name": "opencode-dev-server-auth",
       "namespace": "default"
     },
     "stringData": {
-      "OPENCODE_SERVER_PASSWORD": "changeme",
+      "OPENCODE_SERVER_PASSWORD": "server-password",
       "OPENCODE_SERVER_USERNAME": "opencode",
-      "TTYD_CREDENTIAL": "admin:changeme"
+      "TTYD_CREDENTIAL": "admin:server-password"
     },
     "type": "Opaque"
   },
@@ -449,7 +716,7 @@
     "apiVersion": "v1",
     "kind": "Service",
     "metadata": {
-      "name": "opencode-01",
+      "name": "opencode-dev",
       "namespace": "default"
     },
     "spec": {
@@ -461,14 +728,14 @@
         }
       ],
       "selector": {
-        "app": "opencode-01"
+        "app": "opencode-dev"
       }
     }
   },
   {
     "apiVersion": "v1",
     "data": {
-      "SKILL.md": "---\nname: Building images with the bundled buildkitd\ndescription: How to build and push container images in this environment, which has no docker/buildah/podman -- use this whenever asked to build, tag, or push a container image, or to check whether an image exists in a registry.\n---\n\nThis environment has no `docker`/`buildah`/`podman` and no privileged\naccess to run a local build daemon. Every build goes through `buildctl`\n(BuildKit's client CLI, already installed) against a `buildkitd` reached\nover the network — never locally, and there's no local image store to\n\"load\" a result into. The only way a build produces anything usable is\npushing it straight to a registry.\n\nThe `buildctl` on PATH is a wrapper that handles TLS automatically:\nwhen `BUILDKIT_TLS_DIR` is set and you pass no `--tls*` flag, it\ninjects `--tlsdir` for you. You can use `buildctl` with no flags at\nall — it reads `BUILDKIT_HOST` and the TLS directory automatically.\n\n## 1. Check connectivity before attempting a real build\n\n```\nbuildctl debug workers\n```\n\nConfirm at least one worker is listed. If this fails, that's a\nconnectivity/configuration problem — report it, don't retry with\ndifferent flags or try to work around it.\n\n## 2. Determine context, Dockerfile, and image ref — don't invent these\n\n- Find the `Dockerfile` (usually the repo root, but check — don't assume)\n  and the build context directory (usually the same directory, but a\n  monorepo may build a subdirectory against a Dockerfile elsewhere).\n- For the target image ref (registry + repo name), check the repo's\n  existing convention first — an existing `.github/workflows/*.yml` build\n  step, a `Makefile`, comments in the `Dockerfile` itself. Copy the\n  existing name character-for-character, don't reconstruct it from\n  memory. If nothing established exists yet, ask what registry/repo to\n  use rather than inventing one.\n- For the tag, default to something traceable to a specific commit (a git\n  short SHA, or a version explicitly given). Never push a tag that looks\n  like a floating/production tag (`latest`, `stable`, `prod`, ...) unless\n  explicitly asked for that exact tag.\n\n## 3. Build\n\n```\nbuildctl build \\\n  --frontend dockerfile.v0 \\\n  --local context=\u003ccontext-dir\u003e \\\n  --local dockerfile=\u003cdockerfile-dir\u003e \\\n  --output type=image,name=\u003cregistry\u003e/\u003crepo\u003e:\u003ctag\u003e,push=true\n```\n\nSubstitute real, confirmed values — no placeholders left in. If the\nDockerfile isn't literally named `Dockerfile`, add\n`--opt filename=\u003cname\u003e`. For multi-platform builds, add `--opt\nplatform=linux/amd64,linux/arm64` (comma-separated, in one `buildctl\nbuild` call — this produces a single multi-arch manifest list on push,\nnot two separate builds) — but only if the buildkitd you're actually\ntalking to is known to support it (check `buildctl debug workers` lists\nthe platform you need, e.g. `arm64` via QEMU emulation, not just the\nnative architecture). Emulated platforms are noticeably slower than\nnative, which is normal, not a sign something's wrong.\n\n## 4. Auth is not something to invent\n\nThere's no `docker login` in this environment. `buildctl` forwards\nwhatever's in `$DOCKER_CONFIG/config.json` (a mounted file — a Compose\nvolume or a k8s Secret, provisioned outside opencode entirely; see this\nrepo's README \"Registry credentials for image pushes\" section) to the\nremote buildkitd as part of the build session automatically — if that\nfile already has credentials for the target registry, push just works. If\na push fails with an auth error, don't try to work around it (no guessing\nflags, no retrying with different credentials) — report the exact error\n(it may be a scope problem, e.g. GHCR needs package-write permission\nspecifically). Note that many self-hosted buildkitd deployments are\nconfigured with registry push credentials on the daemon side instead, in\nwhich case there's nothing to configure client-side at all — there's no\nway to tell which situation applies until a push actually succeeds or\nfails on auth.\n\n## 5. Verify, then report\n\nAfter a push believed to have succeeded, confirm it actually landed:\n\n```\ncrane digest \u003cthe exact ref just pushed\u003e\n```\n\n(or `crane ls \u003crepo\u003e` to see it among other tags). Don't report success\non `buildctl build`'s exit code alone. Report the exact image ref+tag\npushed, its digest, and the exact commands run.\n\n## Working principles\n\n1. **Never guess `BUILDKIT_HOST`.** Read it, or ask — there's no default\n   that's safe to assume.\n2. **Never push a floating/production-looking tag unless explicitly\n   asked.** Default to something traceable to a specific commit.\n3. **Copy registry/repo names from the repo's existing convention, don't\n   reconstruct them from memory.**\n"
+      "SKILL.md": ""
     },
     "kind": "ConfigMap",
     "metadata": {
@@ -479,7 +746,29 @@
   {
     "apiVersion": "v1",
     "data": {
-      "SKILL.md": "---\nname: AgentHive uploads\ndescription: Use this when the user refers to an uploaded, attached, dropped, or pasted file or screenshot.\n---\n\nUploaded files are available under `$AGENTHIVE_UPLOADS_DIR`. Names are\nprefixed with a timestamp and random suffix, so inspect the directory\nwith `ls -t \"$AGENTHIVE_UPLOADS_DIR\" | head` to find the newest.\nRead the referenced file or screenshot from that directory. Do not\ncommit uploaded files unless the user asks you to.\n"
+      "SKILL.md": ""
+    },
+    "kind": "ConfigMap",
+    "metadata": {
+      "name": "test-skill-opencode-config",
+      "namespace": "default"
+    }
+  },
+  {
+    "apiVersion": "v1",
+    "data": {
+      "SKILL.md": "custom skill\n"
+    },
+    "kind": "ConfigMap",
+    "metadata": {
+      "name": "test-skill-s1",
+      "namespace": "default"
+    }
+  },
+  {
+    "apiVersion": "v1",
+    "data": {
+      "SKILL.md": "uploads skill\n"
     },
     "kind": "ConfigMap",
     "metadata": {
@@ -492,19 +781,20 @@
     "kind": "StatefulSet",
     "metadata": {
       "labels": {
+        "agenthive.io/instance-id": "bcdfghjklmnp",
         "agenthive.io/role": "agent"
       },
-      "name": "opencode-01",
+      "name": "opencode-dev",
       "namespace": "default"
     },
     "spec": {
       "replicas": 1,
       "selector": {
         "matchLabels": {
-          "app": "opencode-01"
+          "app": "opencode-dev"
         }
       },
-      "serviceName": "opencode-01",
+      "serviceName": "opencode-dev",
       "template": {
         "metadata": {
           "annotations": {
@@ -512,7 +802,7 @@
           },
           "labels": {
             "agenthive.io/buildkit-client": "true",
-            "app": "opencode-01"
+            "app": "opencode-dev"
           }
         },
         "spec": {
@@ -563,19 +853,43 @@
                 },
                 {
                   "name": "PATH",
-                  "value": "/opt/agenthive/bin:/opt/agent-runtime/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+                  "value": "/opt/agenthive/bin:/opt/agent-runtime/bin:/opt/agent-tools/bin:/opt/agent-tools/root/usr/local/sbin:/opt/agent-tools/root/usr/local/bin:/opt/agent-tools/root/usr/sbin:/opt/agent-tools/root/usr/bin:/opt/agent-tools/root/sbin:/opt/agent-tools/root/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
                 },
                 {
                   "name": "AGENTHIVE_PATH",
-                  "value": "/opt/agenthive/bin:/opt/agent-runtime/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+                  "value": "/opt/agenthive/bin:/opt/agent-runtime/bin:/opt/agent-tools/bin:/opt/agent-tools/root/usr/local/sbin:/opt/agent-tools/root/usr/local/bin:/opt/agent-tools/root/usr/sbin:/opt/agent-tools/root/usr/bin:/opt/agent-tools/root/sbin:/opt/agent-tools/root/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
                 },
                 {
                   "name": "TERMINFO_DIRS",
-                  "value": "/opt/agent-runtime/root/etc/terminfo:/opt/agent-runtime/root/usr/share/terminfo"
+                  "value": "/opt/agent-runtime/root/etc/terminfo:/opt/agent-runtime/root/usr/share/terminfo:/opt/agent-tools/root/etc/terminfo:/opt/agent-tools/root/usr/share/terminfo"
+                },
+                {
+                  "name": "LD_LIBRARY_PATH",
+                  "value": "/opt/agent-tools/root/lib:/opt/agent-tools/root/usr/lib"
+                },
+                {
+                  "name": "C_INCLUDE_PATH",
+                  "value": "/opt/agent-tools/root/usr/include"
+                },
+                {
+                  "name": "CPLUS_INCLUDE_PATH",
+                  "value": "/opt/agent-tools/root/usr/include"
+                },
+                {
+                  "name": "LIBRARY_PATH",
+                  "value": "/opt/agent-tools/root/usr/lib:/opt/agent-tools/root/lib"
+                },
+                {
+                  "name": "GIT_EXEC_PATH",
+                  "value": "/opt/agent-tools/root/usr/libexec/git-core"
+                },
+                {
+                  "name": "ICU_DATA",
+                  "value": "/opt/agent-tools/root/usr/share/icu/current"
                 },
                 {
                   "name": "OPENCODE_ENABLE_TERMINAL",
-                  "value": "false"
+                  "value": "true"
                 },
                 {
                   "name": "GOPATH",
@@ -607,21 +921,30 @@
                 },
                 {
                   "name": "BUILDKIT_HOST",
-                  "value": "tcp://test-buildkitd.test-build.svc:1234"
+                  "value": "tcp://test-buildkitd.hive-bcdfghjklmnp-build.svc:1234"
                 },
                 {
                   "name": "BUILDKIT_TLS_DIR",
                   "value": "/etc/buildkit-tls"
+                },
+                {
+                  "name": "USER_FLAG",
+                  "value": "enabled"
                 }
               ],
               "envFrom": [
                 {
                   "secretRef": {
-                    "name": "opencode-01-server-auth"
+                    "name": "opencode-dev-server-auth"
+                  }
+                },
+                {
+                  "secretRef": {
+                    "name": "hive-bcdfghjklmnp-env"
                   }
                 }
               ],
-              "image": "ghcr.io/anomalyco/opencode:latest",
+              "image": ":",
               "livenessProbe": {
                 "initialDelaySeconds": 15,
                 "periodSeconds": 20,
@@ -634,6 +957,10 @@
                 {
                   "containerPort": 4096,
                   "name": "http"
+                },
+                {
+                  "containerPort": 7681,
+                  "name": "terminal"
                 }
               ],
               "readinessProbe": {
@@ -645,11 +972,11 @@
               },
               "resources": {
                 "limits": {
-                  "memory": "2Gi"
+                  "memory": "1Gi"
                 },
                 "requests": {
-                  "cpu": "250m",
-                  "memory": "512Mi"
+                  "cpu": "100m",
+                  "memory": "256Mi"
                 }
               },
               "securityContext": {
@@ -667,6 +994,11 @@
                 {
                   "mountPath": "/opt/agent-runtime",
                   "name": "agent-runtime",
+                  "readOnly": true
+                },
+                {
+                  "mountPath": "/opt/agent-tools",
+                  "name": "agent-tools",
                   "readOnly": true
                 },
                 {
@@ -724,14 +1056,40 @@
                   "subPath": "group"
                 },
                 {
+                  "mountPath": "/home/opencode/.docker",
+                  "name": "docker-config",
+                  "readOnly": true
+                },
+                {
                   "mountPath": "/home/opencode/.config/opencode/skills/buildkitd",
                   "name": "skill-buildkitd",
+                  "readOnly": true
+                },
+                {
+                  "mountPath": "/home/opencode/.config/opencode/skills/opencode-config",
+                  "name": "skill-opencode-config",
+                  "readOnly": true
+                },
+                {
+                  "mountPath": "/home/opencode/.config/opencode/skills/s1",
+                  "name": "skill-s1",
                   "readOnly": true
                 },
                 {
                   "mountPath": "/home/opencode/.config/opencode/skills/uploads",
                   "name": "skill-uploads",
                   "readOnly": true
+                },
+                {
+                  "mountPath": "/home/opencode/.config/opencode/opencode.json",
+                  "name": "opencode-config",
+                  "readOnly": true,
+                  "subPath": "opencode.json"
+                },
+                {
+                  "mountPath": "/home/opencode/.ssh",
+                  "name": "ssh-staging",
+                  "subPath": "ssh"
                 }
               ],
               "workingDir": "/workspace"
@@ -744,7 +1102,7 @@
                 "-c",
                 "set -eu\nAGENT_USER=opencode\nHOME_DIR=/home/opencode\n# Copy image's /etc/passwd, drop any UID 1000 line, then append\n# the correct agent user entry.\nawk -F: '$3 != 1000' /etc/passwd \u003e /tmp/passwd-overlay/passwd\necho \"${AGENT_USER}:x:1000:1000::${HOME_DIR}:/bin/sh\" \u003e\u003e /tmp/passwd-overlay/passwd\n# Copy image's /etc/group, drop any GID 1000 line, then append\n# the correct agent group entry.\nawk -F: '$3 != 1000' /etc/group \u003e /tmp/passwd-overlay/group\necho \"${AGENT_USER}:x:1000:\" \u003e\u003e /tmp/passwd-overlay/group\n# Pre-create parent directories of every nested mount under home\n# so they stay owned by UID 1000 (this init container runs as 1000).\n# Without this, the runtime creates them as root when the subPath\n# mount is applied, making ~/.local/bin, ~/.local/state, etc.\n# unwritable for the agent user.\nmkdir -p \"${HOME_DIR}/.local/share\" \"${HOME_DIR}/.local/state\" \"${HOME_DIR}/.local/bin\"\nmkdir -p \"${HOME_DIR}/.config\" \"${HOME_DIR}/.claude\" \"${HOME_DIR}/.codex\"\nmkdir -p \"${HOME_DIR}/.agents/skills\" \"${HOME_DIR}/.cache\" \"${HOME_DIR}/.ssh\"\n"
               ],
-              "image": "ghcr.io/anomalyco/opencode:latest",
+              "image": ":",
               "name": "passwd-init",
               "securityContext": {
                 "allowPrivilegeEscalation": false,
@@ -774,7 +1132,7 @@
                 "-c",
                 "set -euo pipefail\ntar -C /opt/agent-runtime --exclude=./root/lib/apk/exec -cf - . | tar -C /mnt/agent-runtime -xf -\n"
               ],
-              "image": "example/runtime:test",
+              "image": "example.com/agent-runtime:v1",
               "name": "agent-runtime-copy",
               "securityContext": {
                 "allowPrivilegeEscalation": false,
@@ -793,6 +1151,63 @@
                   "name": "agent-runtime"
                 }
               ]
+            },
+            {
+              "command": [
+                "sh",
+                "-c",
+                "set -euo pipefail\ntar -C /opt/agent-tools -cf - . | tar -C /mnt/agent-tools -xf -\nmkdir -p /mnt/agent-tools/root\ntar -C /opt/agent-tools-root --exclude=./lib/apk/exec -cf - . | tar -C /mnt/agent-tools/root -xf -\n"
+              ],
+              "image": "repo/tools:v2",
+              "name": "agent-tools-copy",
+              "securityContext": {
+                "allowPrivilegeEscalation": false,
+                "capabilities": {
+                  "drop": [
+                    "ALL"
+                  ]
+                },
+                "runAsGroup": 1000,
+                "runAsNonRoot": true,
+                "runAsUser": 1000
+              },
+              "volumeMounts": [
+                {
+                  "mountPath": "/mnt/agent-tools",
+                  "name": "agent-tools"
+                }
+              ]
+            },
+            {
+              "command": [
+                "sh",
+                "-c",
+                "set -eu\nmkdir -m 700 /tmp/ssh-staging/ssh\nfor f in /etc/agent-ssh/*; do\n  [ -f \"$f\" ] || [ -L \"$f\" ] || continue\n  cp -L \"$f\" /tmp/ssh-staging/ssh/\ndone\nchmod 600 /tmp/ssh-staging/ssh/*\n"
+              ],
+              "image": "example.com/agent-runtime:v1",
+              "name": "ssh-stage",
+              "securityContext": {
+                "allowPrivilegeEscalation": false,
+                "capabilities": {
+                  "drop": [
+                    "ALL"
+                  ]
+                },
+                "runAsGroup": 1000,
+                "runAsNonRoot": true,
+                "runAsUser": 1000
+              },
+              "volumeMounts": [
+                {
+                  "mountPath": "/etc/agent-ssh",
+                  "name": "ssh-secret",
+                  "readOnly": true
+                },
+                {
+                  "mountPath": "/tmp/ssh-staging",
+                  "name": "ssh-staging"
+                }
+              ]
             }
           ],
           "securityContext": {
@@ -806,19 +1221,19 @@
             {
               "name": "config",
               "persistentVolumeClaim": {
-                "claimName": "test-config"
+                "claimName": "cfg"
               }
             },
             {
               "name": "data",
               "persistentVolumeClaim": {
-                "claimName": "test-data"
+                "claimName": "dat"
               }
             },
             {
               "name": "workspace",
               "persistentVolumeClaim": {
-                "claimName": "test-workspace"
+                "claimName": "wsp"
               }
             },
             {
@@ -834,9 +1249,13 @@
               "name": "agent-runtime"
             },
             {
+              "emptyDir": {},
+              "name": "agent-tools"
+            },
+            {
               "name": "buildkit-client-tls",
               "secret": {
-                "secretName": null
+                "secretName": "hive-bcdfghjklmnp-buildkit-client-tls"
               }
             },
             {
@@ -871,6 +1290,18 @@
               "name": "passwd-overlay"
             },
             {
+              "name": "docker-config",
+              "secret": {
+                "items": [
+                  {
+                    "key": ".dockerconfigjson",
+                    "path": "config.json"
+                  }
+                ],
+                "secretName": "hive-bcdfghjklmnp-docker-config"
+              }
+            },
+            {
               "configMap": {
                 "name": "test-skill-buildkitd"
               },
@@ -878,9 +1309,37 @@
             },
             {
               "configMap": {
+                "name": "test-skill-opencode-config"
+              },
+              "name": "skill-opencode-config"
+            },
+            {
+              "configMap": {
+                "name": "test-skill-s1"
+              },
+              "name": "skill-s1"
+            },
+            {
+              "configMap": {
                 "name": "test-skill-uploads"
               },
               "name": "skill-uploads"
+            },
+            {
+              "name": "ssh-secret",
+              "secret": {
+                "secretName": "hive-bcdfghjklmnp-ssh"
+              }
+            },
+            {
+              "emptyDir": {},
+              "name": "ssh-staging"
+            },
+            {
+              "configMap": {
+                "name": "test-opencode-config"
+              },
+              "name": "opencode-config"
             }
           ]
         }

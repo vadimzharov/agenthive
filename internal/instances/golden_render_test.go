@@ -2,6 +2,7 @@ package instances
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -18,20 +19,20 @@ import (
 var updateGoldenBefore = flag.Bool("update-golden-before", false, "regenerate unchanged instance chart golden fixtures")
 
 // TestGoldenBeforeInstanceChart records the rendered Kubernetes objects before
-// the generic agent chart migration. Keep these fixtures immutable afterward.
+// the generic agent chart migration (#639). The values come from the
+// provisioner's real buildValues path for a representative agent (LLM
+// gateway, toolbox, skills incl. the multi-file browser skill, credentials,
+// custom env, buildkit, opencode's optional terminal), so the per-type parts
+// the migration rewrites are covered. Keep these fixtures immutable
+// afterwards; regenerate them only on an unchanged chart with
+// `go test ./internal/instances -run TestGoldenBeforeInstanceChart -update-golden-before`.
 func TestGoldenBeforeInstanceChart(t *testing.T) {
-	for _, agent := range []string{"opencode", "claude", "codex"} {
+	for _, agent := range []AgentType{AgentOpenCode, AgentClaude, AgentCodex} {
 		for _, mode := range []string{"persistent", "task"} {
 			for _, browser := range []bool{false, true} {
 				for _, readOnly := range []bool{false, true} {
 					name := fmt.Sprintf("%s-%s-browser_%t-readonly_%t", agent, mode, browser, readOnly)
-					values := baseValues()
-					values["agentType"], values["mode"] = agent, mode
-					values["browser"] = map[string]interface{}{"enabled": browser}
-					values["readOnlyRootFilesystem"] = readOnly
-					if mode == "task" {
-						values["task"] = map[string]interface{}{"instructions": "baseline instructions", "jobName": "baseline-task", "run": "once"}
-					}
+					values := goldenBeforeValues(t, agent, mode, browser, readOnly)
 					got := canonicalObjects(t, renderInstanceChart(t, values))
 					path := filepath.Join("testdata", "golden-before", name+".json")
 					if *updateGoldenBefore {
@@ -51,6 +52,45 @@ func TestGoldenBeforeInstanceChart(t *testing.T) {
 			}
 		}
 	}
+}
+
+func goldenBeforeValues(t *testing.T, agent AgentType, mode string, browser, readOnly bool) map[string]interface{} {
+	t.Helper()
+	p, _ := newTestProvisionerNP(t, "none", "open", "auto", false)
+	spec := fullSpec()
+	spec.AgentType = agent
+	spec.WorkloadName = string(agent) + "-dev"
+	spec.Mode = mode
+	spec.ReadOnlyRootFilesystem = readOnly
+	spec.RuntimeClassName = ""
+	spec.ImageRepository, spec.ImageTag = "", ""
+	spec.ToolboxDisabled = false
+	spec.ToolsDeliveryMode = "copy"
+	spec.BrowserEnabled = browser
+	spec.BrowserHeadlessEnabled = false
+	spec.OpencodeTerminalEnabled = agent == AgentOpenCode && mode == "persistent"
+	spec.RestoredConfigFrom, spec.RestoredConfigFromID = "", ""
+	if agent != AgentOpenCode {
+		spec.OpencodeConfigJSON = ""
+	}
+	if mode == "persistent" {
+		spec.TaskInstructions = ""
+		spec.TaskRecords = nil
+	}
+	spec.Capabilities = buildCapabilitiesMap(&spec)
+	inputs := renderInputs{
+		harness:      HarnessCapabilityImages{},
+		runtimeImage: RuntimeImage{Repository: "example.com/agent-runtime", Tag: "v1"},
+		builtinSkills: map[string]HarnessSkill{
+			uploadsSkill: {Content: "uploads skill"},
+			"browser":    {Content: "browser skill"},
+		},
+	}
+	values, err := p.buildValues(context.Background(), spec, inputs, "server-password", "browser-password", map[string]string{"s1": "custom skill"})
+	if err != nil {
+		t.Fatalf("buildValues %s/%s: %v", agent, mode, err)
+	}
+	return values
 }
 
 func canonicalObjects(t *testing.T, manifests map[string]string) []byte {

@@ -35,6 +35,49 @@
     }
   },
   {
+    "apiVersion": "networking.k8s.io/v1",
+    "kind": "Ingress",
+    "metadata": {
+      "annotations": {
+        "cert-manager.io/cluster-issuer": "letsencrypt"
+      },
+      "name": "browser",
+      "namespace": "default"
+    },
+    "spec": {
+      "ingressClassName": "nginx",
+      "rules": [
+        {
+          "host": "browser.example.com",
+          "http": {
+            "paths": [
+              {
+                "backend": {
+                  "service": {
+                    "name": "browser",
+                    "port": {
+                      "name": "http"
+                    }
+                  }
+                },
+                "path": "/",
+                "pathType": "Prefix"
+              }
+            ]
+          }
+        }
+      ],
+      "tls": [
+        {
+          "hosts": [
+            "browser.example.com"
+          ],
+          "secretName": "opencode-browser-tls"
+        }
+      ]
+    }
+  },
+  {
     "apiVersion": "v1",
     "kind": "Secret",
     "metadata": {
@@ -42,7 +85,7 @@
       "namespace": "default"
     },
     "stringData": {
-      "WEB_AUTHENTICATION_PASSWORD": "changeme",
+      "WEB_AUTHENTICATION_PASSWORD": "browser-password",
       "WEB_AUTHENTICATION_USERNAME": "admin"
     },
     "type": "Opaque"
@@ -63,7 +106,7 @@
         }
       ],
       "selector": {
-        "app": "claude-01"
+        "app": "claude-dev"
       }
     }
   },
@@ -82,7 +125,7 @@
     "kind": "PersistentVolumeClaim",
     "metadata": {
       "name": "test-buildkitd-cache",
-      "namespace": "test-build"
+      "namespace": "hive-bcdfghjklmnp-build"
     },
     "spec": {
       "accessModes": [
@@ -92,7 +135,8 @@
         "requests": {
           "storage": "20Gi"
         }
-      }
+      },
+      "storageClassName": "fast"
     }
   },
   {
@@ -103,7 +147,7 @@
         "agenthive.io/instance-id": "test"
       },
       "name": "test-buildkitd",
-      "namespace": "test-build"
+      "namespace": "hive-bcdfghjklmnp-build"
     },
     "spec": {
       "replicas": 1,
@@ -134,8 +178,13 @@
                 "--root=/var/lib/buildkit",
                 "--oci-worker-no-process-sandbox"
               ],
-              "env": null,
-              "image": "moby/buildkit:latest",
+              "env": [
+                {
+                  "name": "DOCKER_CONFIG",
+                  "value": "/etc/buildkit-docker"
+                }
+              ],
+              "image": "moby/buildkit:rootless",
               "livenessProbe": {
                 "exec": {
                   "command": [
@@ -171,12 +220,12 @@
               },
               "resources": {
                 "limits": {
-                  "cpu": "2",
-                  "memory": "4Gi"
+                  "cpu": "",
+                  "memory": ""
                 },
                 "requests": {
-                  "cpu": "500m",
-                  "memory": "1Gi"
+                  "cpu": "",
+                  "memory": ""
                 }
               },
               "securityContext": {
@@ -213,6 +262,11 @@
                   "name": "buildkit-probe"
                 },
                 {
+                  "mountPath": "/etc/buildkit-docker",
+                  "name": "docker-config",
+                  "readOnly": true
+                },
+                {
                   "mountPath": "/etc/subuid",
                   "name": "subuid",
                   "readOnly": true,
@@ -241,12 +295,24 @@
             {
               "name": "buildkit-tls",
               "secret": {
-                "secretName": null
+                "secretName": "hive-bcdfghjklmnp-buildkit-tls"
               }
             },
             {
               "emptyDir": {},
               "name": "buildkit-probe"
+            },
+            {
+              "name": "docker-config",
+              "secret": {
+                "items": [
+                  {
+                    "key": ".dockerconfigjson",
+                    "path": "config.json"
+                  }
+                ],
+                "secretName": "hive-bcdfghjklmnp-docker-config"
+              }
             },
             {
               "configMap": {
@@ -282,7 +348,7 @@
     "kind": "NetworkPolicy",
     "metadata": {
       "name": "test-buildkitd-network-policy",
-      "namespace": "test-build"
+      "namespace": "hive-bcdfghjklmnp-build"
     },
     "spec": {
       "egress": [
@@ -328,7 +394,7 @@
     "kind": "Service",
     "metadata": {
       "name": "test-buildkitd",
-      "namespace": "test-build"
+      "namespace": "hive-bcdfghjklmnp-build"
     },
     "spec": {
       "ports": [
@@ -352,7 +418,236 @@
     "kind": "ConfigMap",
     "metadata": {
       "name": "test-buildkitd-subuid",
-      "namespace": "test-build"
+      "namespace": "hive-bcdfghjklmnp-build"
+    }
+  },
+  {
+    "apiVersion": "batch/v1",
+    "kind": "Job",
+    "metadata": {
+      "annotations": {
+        "helm.sh/hook": "pre-install",
+        "helm.sh/hook-delete-policy": "hook-succeeded"
+      },
+      "name": "test-clone-repo",
+      "namespace": "default"
+    },
+    "spec": {
+      "backoffLimit": 0,
+      "template": {
+        "spec": {
+          "automountServiceAccountToken": false,
+          "containers": [
+            {
+              "args": [
+                "set -eu\nif [ -d /etc/opencode-secrets/ssh ]; then\n  mkdir -p /tmp/ssh\n  cp -rL /etc/opencode-secrets/ssh/. /tmp/ssh/\n  chmod 700 /tmp/ssh\n  find /tmp/ssh -type f -exec chmod 600 {} \\;\n  export GIT_SSH_COMMAND=\"ssh -i /tmp/ssh/id_ed25519 -o UserKnownHostsFile=/tmp/ssh/known_hosts\"\nfi\n# One iteration per entry of cloneRepo.repos (issue #22).\n# The list arrives as indexed env vars (REPO_COUNT,\n# REPO_\u003cn\u003e_URL/_REF/_DIR -- see env below), never\n# interpolated into this script, so a URL/ref can't inject\n# shell. eval only ever expands a fixed variable name built\n# from the integer counter; the values themselves are\n# assigned, not re-evaluated.\n#\n# DIR is computed by AgentHive: \"\" means the workspace root\n# itself (single repo, subdirectory option off -- the\n# original behavior), otherwise /workspace/\u003cDIR\u003e.\n#\n# Idempotency checks for \u003ctarget\u003e/.git specifically, NOT\n# \"any content at all\" (confirmed broken against a real\n# instance on a block/iSCSI-backed StorageClass: a\n# freshly-formatted ext2/ext3 volume already contains a\n# `lost+found` entry before anything is ever written to it,\n# which made an old \"ls -A non-empty\" check treat a\n# genuinely-empty-to-the-user volume as already-cloned and\n# silently skip the real git clone).\n#\n# Each repo is cloned into a fresh scratch directory and\n# then copied into its target, rather than cloned directly\n# into it -- git refuses to clone into a non-empty\n# directory, and /workspace is never truly empty on a\n# block/iSCSI-backed volume (lost+found again).\n#\n# set -e fails the Job on the first error (backoffLimit: 0\n# above), so a bad URL/ref/key surfaces immediately.\n#\n# Per-repo report (issue #42): one line per repo reached,\n# \"\u003cindex\u003e ok|skipped|failed[ \u003cerror\u003e]\", rewritten into the\n# container's termination message after every repo.\n# AgentHive reads it back when the Helm step fails, to show\n# which repo failed and git's own error under that step. The\n# error is the tail of git's stderr, newlines turned into\n# \\037 to keep it on one line, capped well under the 4 KiB\n# termination-message limit. AgentHive strips credentials\n# from URLs in it before storing it.\n: \u003e /tmp/clone-report\nreport() {\n  printf '%s\\n' \"$1\" \u003e\u003e /tmp/clone-report\n  cat /tmp/clone-report \u003e /dev/termination-log 2\u003e/dev/null || true\n}\nfail() {\n  report \"$1 failed $(grep -v '^Cloning into' \"$2\" | tail -n 6 | cut -c1-300 | tr '\\n' '\\037')\"\n  exit 1\n}\nn=0\nwhile [ \"$n\" -lt \"$REPO_COUNT\" ]; do\n  eval \"url=\\${REPO_${n}_URL}; ref=\\${REPO_${n}_REF}; dir=\\${REPO_${n}_DIR}\"\n  if [ -n \"$dir\" ]; then\n    target=\"/workspace/$dir\"\n  else\n    target=/workspace\n  fi\n  if [ -d \"$target/.git\" ]; then\n    echo \"$target already has a .git directory -- skipping $url (this should only ever run once, on initial install)\"\n    report \"$n skipped\"\n    n=$((n + 1))\n    continue\n  fi\n  echo \"Cloning $url${ref:+ (ref $ref)} into $target\"\n  rm -rf \"/tmp/clone-$n\"\n  # git's stderr goes to a file (for the report) and then\n  # to the log, so `kubectl logs` still shows it.\n  if [ -n \"$ref\" ]; then\n    git clone --branch \"$ref\" -- \"$url\" \"/tmp/clone-$n\" 2\u003e/tmp/clone-err || { cat /tmp/clone-err \u003e\u00262; fail \"$n\" /tmp/clone-err; }\n  else\n    git clone -- \"$url\" \"/tmp/clone-$n\" 2\u003e/tmp/clone-err || { cat /tmp/clone-err \u003e\u00262; fail \"$n\" /tmp/clone-err; }\n  fi\n  cat /tmp/clone-err \u003e\u00262\n  mkdir -p \"$target\"\n  cp -a \"/tmp/clone-$n/.\" \"$target/\" 2\u003e/tmp/clone-err || { cat /tmp/clone-err \u003e\u00262; fail \"$n\" /tmp/clone-err; }\n  rm -rf \"/tmp/clone-$n\"\n  report \"$n ok\"\n  n=$((n + 1))\ndone\n"
+              ],
+              "command": [
+                "sh",
+                "-c"
+              ],
+              "env": [
+                {
+                  "name": "REPO_COUNT",
+                  "value": "2"
+                },
+                {
+                  "name": "REPO_0_URL",
+                  "value": "https://example.com/a.git"
+                },
+                {
+                  "name": "REPO_0_REF",
+                  "value": "main"
+                },
+                {
+                  "name": "REPO_0_DIR",
+                  "value": "a"
+                },
+                {
+                  "name": "REPO_1_URL",
+                  "value": "https://example.com/b.git"
+                },
+                {
+                  "name": "REPO_1_REF",
+                  "value": ""
+                },
+                {
+                  "name": "REPO_1_DIR",
+                  "value": "b"
+                },
+                {
+                  "name": "PATH",
+                  "value": "/opt/agent-tools/bin:/opt/agent-tools/root/usr/local/sbin:/opt/agent-tools/root/usr/local/bin:/opt/agent-tools/root/usr/sbin:/opt/agent-tools/root/usr/bin:/opt/agent-tools/root/sbin:/opt/agent-tools/root/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+                },
+                {
+                  "name": "LD_LIBRARY_PATH",
+                  "value": "/opt/agent-tools/root/lib:/opt/agent-tools/root/usr/lib"
+                },
+                {
+                  "name": "C_INCLUDE_PATH",
+                  "value": "/opt/agent-tools/root/usr/include"
+                },
+                {
+                  "name": "CPLUS_INCLUDE_PATH",
+                  "value": "/opt/agent-tools/root/usr/include"
+                },
+                {
+                  "name": "LIBRARY_PATH",
+                  "value": "/opt/agent-tools/root/usr/lib:/opt/agent-tools/root/lib"
+                },
+                {
+                  "name": "GIT_EXEC_PATH",
+                  "value": "/opt/agent-tools/root/usr/libexec/git-core"
+                }
+              ],
+              "image": ":",
+              "name": "clone",
+              "securityContext": {
+                "allowPrivilegeEscalation": false,
+                "capabilities": {
+                  "drop": [
+                    "ALL"
+                  ]
+                },
+                "readOnlyRootFilesystem": true,
+                "runAsNonRoot": true
+              },
+              "volumeMounts": [
+                {
+                  "mountPath": "/tmp",
+                  "name": "tmp"
+                },
+                {
+                  "mountPath": "/workspace",
+                  "name": "workspace"
+                },
+                {
+                  "mountPath": "/opt/agent-tools",
+                  "name": "agent-tools",
+                  "readOnly": true
+                },
+                {
+                  "mountPath": "/etc/passwd",
+                  "name": "passwd-overlay",
+                  "readOnly": true,
+                  "subPath": "passwd"
+                },
+                {
+                  "mountPath": "/etc/group",
+                  "name": "passwd-overlay",
+                  "readOnly": true,
+                  "subPath": "group"
+                },
+                {
+                  "mountPath": "/etc/opencode-secrets/ssh",
+                  "name": "ssh-secret",
+                  "readOnly": true
+                }
+              ]
+            }
+          ],
+          "initContainers": [
+            {
+              "command": [
+                "sh",
+                "-c",
+                "set -eu\nAGENT_USER=claude\nHOME_DIR=/home/claude\n# Copy image's /etc/passwd, drop any UID 1000 line, then append\n# the correct agent user entry.\nawk -F: '$3 != 1000' /etc/passwd \u003e /tmp/passwd-overlay/passwd\necho \"${AGENT_USER}:x:1000:1000::${HOME_DIR}:/bin/sh\" \u003e\u003e /tmp/passwd-overlay/passwd\n# Copy image's /etc/group, drop any GID 1000 line, then append\n# the correct agent group entry.\nawk -F: '$3 != 1000' /etc/group \u003e /tmp/passwd-overlay/group\necho \"${AGENT_USER}:x:1000:\" \u003e\u003e /tmp/passwd-overlay/group\n"
+              ],
+              "image": ":",
+              "name": "passwd-init",
+              "securityContext": {
+                "allowPrivilegeEscalation": false,
+                "capabilities": {
+                  "drop": [
+                    "ALL"
+                  ]
+                },
+                "readOnlyRootFilesystem": true,
+                "runAsGroup": 1000,
+                "runAsNonRoot": true,
+                "runAsUser": 1000
+              },
+              "volumeMounts": [
+                {
+                  "mountPath": "/tmp",
+                  "name": "tmp"
+                },
+                {
+                  "mountPath": "/tmp/passwd-overlay",
+                  "name": "passwd-overlay"
+                }
+              ]
+            },
+            {
+              "command": [
+                "sh",
+                "-c",
+                "set -euo pipefail\ntar -C /opt/agent-tools -cf - . | tar -C /mnt/agent-tools -xf -\nmkdir -p /mnt/agent-tools/root\ntar -C /opt/agent-tools-root --exclude=./lib/apk/exec -cf - . | tar -C /mnt/agent-tools/root -xf -\n"
+              ],
+              "image": "repo/tools:v2",
+              "name": "agent-tools-copy",
+              "securityContext": {
+                "allowPrivilegeEscalation": false,
+                "capabilities": {
+                  "drop": [
+                    "ALL"
+                  ]
+                },
+                "readOnlyRootFilesystem": true,
+                "runAsGroup": 1000,
+                "runAsNonRoot": true,
+                "runAsUser": 1000
+              },
+              "volumeMounts": [
+                {
+                  "mountPath": "/tmp",
+                  "name": "tmp"
+                },
+                {
+                  "mountPath": "/mnt/agent-tools",
+                  "name": "agent-tools"
+                }
+              ]
+            }
+          ],
+          "restartPolicy": "Never",
+          "securityContext": {
+            "fsGroup": 1000,
+            "runAsGroup": 1000,
+            "runAsNonRoot": true,
+            "runAsUser": 1000,
+            "seccompProfile": {
+              "type": "RuntimeDefault"
+            }
+          },
+          "volumes": [
+            {
+              "emptyDir": {},
+              "name": "tmp"
+            },
+            {
+              "name": "workspace",
+              "persistentVolumeClaim": {
+                "claimName": "wsp"
+              }
+            },
+            {
+              "emptyDir": {},
+              "name": "agent-tools"
+            },
+            {
+              "emptyDir": {},
+              "name": "passwd-overlay"
+            },
+            {
+              "name": "ssh-secret",
+              "secret": {
+                "secretName": "hive-bcdfghjklmnp-ssh"
+              }
+            }
+          ]
+        }
+      }
     }
   },
   {
@@ -365,20 +660,20 @@
         "nginx.ingress.kubernetes.io/proxy-read-timeout": "3600",
         "nginx.ingress.kubernetes.io/proxy-send-timeout": "3600"
       },
-      "name": "claude-01",
+      "name": "claude-dev",
       "namespace": "default"
     },
     "spec": {
       "ingressClassName": "nginx",
       "rules": [
         {
-          "host": "opencode.example.com",
+          "host": "ui.example.com",
           "http": {
             "paths": [
               {
                 "backend": {
                   "service": {
-                    "name": "claude-01",
+                    "name": "claude-dev",
                     "port": {
                       "name": "http"
                     }
@@ -394,7 +689,7 @@
       "tls": [
         {
           "hosts": [
-            "opencode.example.com"
+            "ui.example.com"
           ],
           "secretName": "opencode-tls"
         }
@@ -408,7 +703,7 @@
       "annotations": {
         "helm.sh/resource-policy": "keep"
       },
-      "name": "test-config",
+      "name": "cfg",
       "namespace": "default"
     },
     "spec": {
@@ -419,7 +714,8 @@
         "requests": {
           "storage": "1Gi"
         }
-      }
+      },
+      "storageClassName": "fast"
     }
   },
   {
@@ -429,7 +725,7 @@
       "annotations": {
         "helm.sh/resource-policy": "keep"
       },
-      "name": "test-data",
+      "name": "dat",
       "namespace": "default"
     },
     "spec": {
@@ -438,9 +734,10 @@
       ],
       "resources": {
         "requests": {
-          "storage": "5Gi"
+          "storage": "2Gi"
         }
-      }
+      },
+      "storageClassName": "fast"
     }
   },
   {
@@ -450,7 +747,7 @@
       "annotations": {
         "helm.sh/resource-policy": "keep"
       },
-      "name": "test-workspace",
+      "name": "wsp",
       "namespace": "default"
     },
     "spec": {
@@ -459,22 +756,23 @@
       ],
       "resources": {
         "requests": {
-          "storage": "20Gi"
+          "storage": "3Gi"
         }
-      }
+      },
+      "storageClassName": "fast"
     }
   },
   {
     "apiVersion": "v1",
     "kind": "Secret",
     "metadata": {
-      "name": "claude-01-server-auth",
+      "name": "claude-dev-server-auth",
       "namespace": "default"
     },
     "stringData": {
-      "OPENCODE_SERVER_PASSWORD": "changeme",
+      "OPENCODE_SERVER_PASSWORD": "server-password",
       "OPENCODE_SERVER_USERNAME": "opencode",
-      "TTYD_CREDENTIAL": "admin:changeme"
+      "TTYD_CREDENTIAL": "admin:server-password"
     },
     "type": "Opaque"
   },
@@ -482,7 +780,7 @@
     "apiVersion": "v1",
     "kind": "Service",
     "metadata": {
-      "name": "claude-01",
+      "name": "claude-dev",
       "namespace": "default"
     },
     "spec": {
@@ -494,14 +792,26 @@
         }
       ],
       "selector": {
-        "app": "claude-01"
+        "app": "claude-dev"
       }
     }
   },
   {
     "apiVersion": "v1",
     "data": {
-      "SKILL.md": "---\nname: Building images with the bundled buildkitd\ndescription: How to build and push container images in this environment, which has no docker/buildah/podman -- use this whenever asked to build, tag, or push a container image, or to check whether an image exists in a registry.\n---\n\nThis environment has no `docker`/`buildah`/`podman` and no privileged\naccess to run a local build daemon. Every build goes through `buildctl`\n(BuildKit's client CLI, already installed) against a `buildkitd` reached\nover the network — never locally, and there's no local image store to\n\"load\" a result into. The only way a build produces anything usable is\npushing it straight to a registry.\n\nThe `buildctl` on PATH is a wrapper that handles TLS automatically:\nwhen `BUILDKIT_TLS_DIR` is set and you pass no `--tls*` flag, it\ninjects `--tlsdir` for you. You can use `buildctl` with no flags at\nall — it reads `BUILDKIT_HOST` and the TLS directory automatically.\n\n## 1. Check connectivity before attempting a real build\n\n```\nbuildctl debug workers\n```\n\nConfirm at least one worker is listed. If this fails, that's a\nconnectivity/configuration problem — report it, don't retry with\ndifferent flags or try to work around it.\n\n## 2. Determine context, Dockerfile, and image ref — don't invent these\n\n- Find the `Dockerfile` (usually the repo root, but check — don't assume)\n  and the build context directory (usually the same directory, but a\n  monorepo may build a subdirectory against a Dockerfile elsewhere).\n- For the target image ref (registry + repo name), check the repo's\n  existing convention first — an existing `.github/workflows/*.yml` build\n  step, a `Makefile`, comments in the `Dockerfile` itself. Copy the\n  existing name character-for-character, don't reconstruct it from\n  memory. If nothing established exists yet, ask what registry/repo to\n  use rather than inventing one.\n- For the tag, default to something traceable to a specific commit (a git\n  short SHA, or a version explicitly given). Never push a tag that looks\n  like a floating/production tag (`latest`, `stable`, `prod`, ...) unless\n  explicitly asked for that exact tag.\n\n## 3. Build\n\n```\nbuildctl build \\\n  --frontend dockerfile.v0 \\\n  --local context=\u003ccontext-dir\u003e \\\n  --local dockerfile=\u003cdockerfile-dir\u003e \\\n  --output type=image,name=\u003cregistry\u003e/\u003crepo\u003e:\u003ctag\u003e,push=true\n```\n\nSubstitute real, confirmed values — no placeholders left in. If the\nDockerfile isn't literally named `Dockerfile`, add\n`--opt filename=\u003cname\u003e`. For multi-platform builds, add `--opt\nplatform=linux/amd64,linux/arm64` (comma-separated, in one `buildctl\nbuild` call — this produces a single multi-arch manifest list on push,\nnot two separate builds) — but only if the buildkitd you're actually\ntalking to is known to support it (check `buildctl debug workers` lists\nthe platform you need, e.g. `arm64` via QEMU emulation, not just the\nnative architecture). Emulated platforms are noticeably slower than\nnative, which is normal, not a sign something's wrong.\n\n## 4. Auth is not something to invent\n\nThere's no `docker login` in this environment. `buildctl` forwards\nwhatever's in `$DOCKER_CONFIG/config.json` (a mounted file — a Compose\nvolume or a k8s Secret, provisioned outside opencode entirely; see this\nrepo's README \"Registry credentials for image pushes\" section) to the\nremote buildkitd as part of the build session automatically — if that\nfile already has credentials for the target registry, push just works. If\na push fails with an auth error, don't try to work around it (no guessing\nflags, no retrying with different credentials) — report the exact error\n(it may be a scope problem, e.g. GHCR needs package-write permission\nspecifically). Note that many self-hosted buildkitd deployments are\nconfigured with registry push credentials on the daemon side instead, in\nwhich case there's nothing to configure client-side at all — there's no\nway to tell which situation applies until a push actually succeeds or\nfails on auth.\n\n## 5. Verify, then report\n\nAfter a push believed to have succeeded, confirm it actually landed:\n\n```\ncrane digest \u003cthe exact ref just pushed\u003e\n```\n\n(or `crane ls \u003crepo\u003e` to see it among other tags). Don't report success\non `buildctl build`'s exit code alone. Report the exact image ref+tag\npushed, its digest, and the exact commands run.\n\n## Working principles\n\n1. **Never guess `BUILDKIT_HOST`.** Read it, or ask — there's no default\n   that's safe to assume.\n2. **Never push a floating/production-looking tag unless explicitly\n   asked.** Default to something traceable to a specific commit.\n3. **Copy registry/repo names from the repo's existing convention, don't\n   reconstruct them from memory.**\n"
+      "SKILL.md": "browser skill\n",
+      "cdpshot.mjs": "// cdpshot.mjs -- zero-dependency screenshot + console-error check against\n// the in-pod Chromium (issue #61). Needs only Node \u003e= 22 (built-in fetch\n// and WebSocket); no npm install.\n//\n// usage: node cdpshot.mjs \u003curl\u003e [out.png] [width] [height]\n//   e.g. node cdpshot.mjs http://localhost:8765/index.html desktop.png 1280 800\n//        node cdpshot.mjs http://localhost:8765/index.html mobile.png 390 844\n//\n// Opens its OWN tab, sets the viewport (width \u003c= 480 also turns on mobile\n// emulation), waits for load, collects console errors/warnings, uncaught\n// exceptions and failed resource loads, saves a full-page PNG, prints the\n// page title + start of its text, then closes only its own tab -- never\n// the browser, which a human may be watching. Exit code 1 if navigation\n// itself failed or the run timed out; console errors are reported but\n// don't change the exit code (judge them yourself).\nimport { writeFileSync } from \"node:fs\";\n\nconst [url, out = \"shot.png\", w = \"1280\", h = \"800\"] = process.argv.slice(2);\nconst base = (process.env.BROWSER_CDP_URL || \"\").replace(/\\/$/, \"\");\nif (!url) {\n  console.error(\"usage: node cdpshot.mjs \u003curl\u003e [out.png] [width] [height]\");\n  process.exit(2);\n}\nif (!base) {\n  console.error(\"BROWSER_CDP_URL is not set -- the browser capability isn't enabled here.\");\n  process.exit(2);\n}\nif (url.startsWith(\"file:\")) {\n  console.error(\"file:// can't work: the browser container doesn't share this filesystem.\\n\" +\n    \"Serve the directory instead, e.g. `python3 -m http.server 8765 --bind 127.0.0.1 \u0026`,\\n\" +\n    \"then pass http://localhost:8765/\u003cfile\u003e.\");\n  process.exit(2);\n}\nconst width = +w, height = +h, mobile = width \u003c= 480;\n\nconst sleep = (ms) =\u003e new Promise((r) =\u003e setTimeout(r, ms));\nconst target = await (await fetch(`${base}/json/new?about:blank`, { method: \"PUT\" })).json();\nconst ws = new WebSocket(target.webSocketDebuggerUrl);\nlet nextId = 0;\nconst pending = {};\nconst errs = [];\nlet loaded = null;\nconst loadFired = new Promise((r) =\u003e (loaded = r));\n\nws.onmessage = (m) =\u003e {\n  const d = JSON.parse(m.data);\n  if (d.id \u0026\u0026 pending[d.id]) { pending[d.id](d); delete pending[d.id]; }\n  const p = d.params;\n  if (d.method === \"Page.loadEventFired\") loaded();\n  if (d.method === \"Runtime.consoleAPICalled\" \u0026\u0026 [\"error\", \"warning\", \"assert\"].includes(p.type))\n    errs.push(`[console.${p.type}] ` + p.args.map((a) =\u003e a.value ?? a.description).join(\" \"));\n  if (d.method === \"Runtime.exceptionThrown\")\n    errs.push(\"[exception] \" + (p.exceptionDetails.exception?.description ?? p.exceptionDetails.text));\n  if (d.method === \"Log.entryAdded\" \u0026\u0026 p.entry.level === \"error\")\n    errs.push(\"[log] \" + p.entry.text + \" \" + (p.entry.url || \"\"));\n};\nconst send = (method, params = {}) =\u003e\n  new Promise((r) =\u003e { const i = ++nextId; pending[i] = r; ws.send(JSON.stringify({ id: i, method, params })); });\n\nlet code = 0;\nconst watchdog = setTimeout(async () =\u003e {\n  console.error(\"timed out after 45s\");\n  try { await fetch(`${base}/json/close/${target.id}`); } finally { process.exit(1); }\n}, 45000);\n\ntry {\n  await new Promise((r, j) =\u003e { ws.onopen = r; ws.onerror = () =\u003e j(new Error(\"CDP websocket failed\")); });\n  await send(\"Page.enable\"); await send(\"Runtime.enable\"); await send(\"Log.enable\");\n  await send(\"Emulation.setDeviceMetricsOverride\", { width, height, deviceScaleFactor: 1, mobile });\n  const nav = await send(\"Page.navigate\", { url });\n  if (nav.result?.errorText) { errs.push(\"[navigate] \" + nav.result.errorText); code = 1; }\n  else await Promise.race([loadFired, sleep(15000)]);\n  await sleep(800); // let late JS/layout/fonts settle\n  const txt = await send(\"Runtime.evaluate\", {\n    expression: \"document.title + ' | ' + (document.body?.innerText ?? '').replace(/\\\\s+/g, ' ').slice(0, 120)\",\n    returnByValue: true,\n  });\n  // Full page: clip to the content size, not just the viewport.\n  const m = (await send(\"Page.getLayoutMetrics\")).result;\n  const size = m.cssContentSize || m.contentSize;\n  if (Math.ceil(size.width) \u003e width + 1)\n    errs.push(`[layout] page is ${Math.ceil(size.width)}px wide in a ${width}px viewport -- horizontal overflow` +\n      (mobile ? ', or no \u003cmeta name=\"viewport\" content=\"width=device-width, initial-scale=1\"\u003e' : \"\"));\n  const shot = await send(\"Page.captureScreenshot\", {\n    format: \"png\",\n    captureBeyondViewport: true,\n    clip: { x: 0, y: 0, width: Math.max(width, Math.ceil(size.width)), height: Math.max(height, Math.ceil(size.height)), scale: 1 },\n  });\n  writeFileSync(out, Buffer.from(shot.result.data, \"base64\"));\n  console.log(\"text:\", txt.result?.result?.value);\n  console.log(errs.length ? errs.join(\"\\n\") : \"no console errors\");\n  console.log(`saved ${out} (${width}x${height}${mobile ? \", mobile\" : \"\"})`);\n} catch (e) {\n  console.error(\"error:\", e.message);\n  code = 1;\n} finally {\n  clearTimeout(watchdog);\n  try { ws.close(); } catch {}\n  await fetch(`${base}/json/close/${target.id}`).catch(() =\u003e {}); // only our tab, never the browser\n}\nprocess.exit(code);\n"
+    },
+    "kind": "ConfigMap",
+    "metadata": {
+      "name": "test-skill-browser",
+      "namespace": "default"
+    }
+  },
+  {
+    "apiVersion": "v1",
+    "data": {
+      "SKILL.md": ""
     },
     "kind": "ConfigMap",
     "metadata": {
@@ -512,7 +822,18 @@
   {
     "apiVersion": "v1",
     "data": {
-      "SKILL.md": "---\nname: AgentHive uploads\ndescription: Use this when the user refers to an uploaded, attached, dropped, or pasted file or screenshot.\n---\n\nUploaded files are available under `$AGENTHIVE_UPLOADS_DIR`. Names are\nprefixed with a timestamp and random suffix, so inspect the directory\nwith `ls -t \"$AGENTHIVE_UPLOADS_DIR\" | head` to find the newest.\nRead the referenced file or screenshot from that directory. Do not\ncommit uploaded files unless the user asks you to.\n"
+      "SKILL.md": "custom skill\n"
+    },
+    "kind": "ConfigMap",
+    "metadata": {
+      "name": "test-skill-s1",
+      "namespace": "default"
+    }
+  },
+  {
+    "apiVersion": "v1",
+    "data": {
+      "SKILL.md": "uploads skill\n"
     },
     "kind": "ConfigMap",
     "metadata": {
@@ -525,19 +846,20 @@
     "kind": "StatefulSet",
     "metadata": {
       "labels": {
+        "agenthive.io/instance-id": "bcdfghjklmnp",
         "agenthive.io/role": "agent"
       },
-      "name": "claude-01",
+      "name": "claude-dev",
       "namespace": "default"
     },
     "spec": {
       "replicas": 1,
       "selector": {
         "matchLabels": {
-          "app": "claude-01"
+          "app": "claude-dev"
         }
       },
-      "serviceName": "claude-01",
+      "serviceName": "claude-dev",
       "template": {
         "metadata": {
           "annotations": {
@@ -545,7 +867,7 @@
           },
           "labels": {
             "agenthive.io/buildkit-client": "true",
-            "app": "claude-01"
+            "app": "claude-dev"
           }
         },
         "spec": {
@@ -577,15 +899,39 @@
                 },
                 {
                   "name": "PATH",
-                  "value": "/opt/agenthive/bin:/opt/agent-runtime/bin:/opt/agent-runtime/claude-cli/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+                  "value": "/opt/agenthive/bin:/opt/agent-runtime/bin:/opt/agent-runtime/claude-cli/bin:/opt/agent-tools/bin:/opt/agent-tools/root/usr/local/sbin:/opt/agent-tools/root/usr/local/bin:/opt/agent-tools/root/usr/sbin:/opt/agent-tools/root/usr/bin:/opt/agent-tools/root/sbin:/opt/agent-tools/root/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
                 },
                 {
                   "name": "AGENTHIVE_PATH",
-                  "value": "/opt/agenthive/bin:/opt/agent-runtime/bin:/opt/agent-runtime/claude-cli/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+                  "value": "/opt/agenthive/bin:/opt/agent-runtime/bin:/opt/agent-runtime/claude-cli/bin:/opt/agent-tools/bin:/opt/agent-tools/root/usr/local/sbin:/opt/agent-tools/root/usr/local/bin:/opt/agent-tools/root/usr/sbin:/opt/agent-tools/root/usr/bin:/opt/agent-tools/root/sbin:/opt/agent-tools/root/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
                 },
                 {
                   "name": "TERMINFO_DIRS",
-                  "value": "/opt/agent-runtime/root/etc/terminfo:/opt/agent-runtime/root/usr/share/terminfo"
+                  "value": "/opt/agent-runtime/root/etc/terminfo:/opt/agent-runtime/root/usr/share/terminfo:/opt/agent-tools/root/etc/terminfo:/opt/agent-tools/root/usr/share/terminfo"
+                },
+                {
+                  "name": "LD_LIBRARY_PATH",
+                  "value": "/opt/agent-tools/root/lib:/opt/agent-tools/root/usr/lib"
+                },
+                {
+                  "name": "C_INCLUDE_PATH",
+                  "value": "/opt/agent-tools/root/usr/include"
+                },
+                {
+                  "name": "CPLUS_INCLUDE_PATH",
+                  "value": "/opt/agent-tools/root/usr/include"
+                },
+                {
+                  "name": "LIBRARY_PATH",
+                  "value": "/opt/agent-tools/root/usr/lib:/opt/agent-tools/root/lib"
+                },
+                {
+                  "name": "GIT_EXEC_PATH",
+                  "value": "/opt/agent-tools/root/usr/libexec/git-core"
+                },
+                {
+                  "name": "ICU_DATA",
+                  "value": "/opt/agent-tools/root/usr/share/icu/current"
                 },
                 {
                   "name": "TZ",
@@ -601,7 +947,7 @@
                 },
                 {
                   "name": "BUILDKIT_HOST",
-                  "value": "tcp://test-buildkitd.test-build.svc:1234"
+                  "value": "tcp://test-buildkitd.hive-bcdfghjklmnp-build.svc:1234"
                 },
                 {
                   "name": "BUILDKIT_TLS_DIR",
@@ -610,16 +956,33 @@
                 {
                   "name": "BROWSER_CDP_URL",
                   "value": "http://127.0.0.1:9222"
+                },
+                {
+                  "name": "ANTHROPIC_BASE_URL",
+                  "value": "http://llm"
+                },
+                {
+                  "name": "ANTHROPIC_MODEL",
+                  "value": "m1"
+                },
+                {
+                  "name": "USER_FLAG",
+                  "value": "enabled"
                 }
               ],
               "envFrom": [
                 {
                   "secretRef": {
-                    "name": "claude-01-server-auth"
+                    "name": "claude-dev-server-auth"
+                  }
+                },
+                {
+                  "secretRef": {
+                    "name": "hive-bcdfghjklmnp-env"
                   }
                 }
               ],
-              "image": "ghcr.io/anomalyco/opencode:latest",
+              "image": ":",
               "livenessProbe": {
                 "initialDelaySeconds": 15,
                 "periodSeconds": 20,
@@ -643,11 +1006,11 @@
               },
               "resources": {
                 "limits": {
-                  "memory": "2Gi"
+                  "memory": "1Gi"
                 },
                 "requests": {
-                  "cpu": "250m",
-                  "memory": "512Mi"
+                  "cpu": "100m",
+                  "memory": "256Mi"
                 }
               },
               "securityContext": {
@@ -670,6 +1033,11 @@
                 {
                   "mountPath": "/opt/agent-runtime",
                   "name": "agent-runtime",
+                  "readOnly": true
+                },
+                {
+                  "mountPath": "/opt/agent-tools",
+                  "name": "agent-tools",
                   "readOnly": true
                 },
                 {
@@ -727,8 +1095,28 @@
                   "subPath": "group"
                 },
                 {
+                  "mountPath": "/home/claude/.ssh",
+                  "name": "ssh-staging",
+                  "subPath": "ssh"
+                },
+                {
+                  "mountPath": "/home/claude/.docker",
+                  "name": "docker-config",
+                  "readOnly": true
+                },
+                {
+                  "mountPath": "/home/claude/.claude/skills/browser",
+                  "name": "skill-browser",
+                  "readOnly": true
+                },
+                {
                   "mountPath": "/home/claude/.claude/skills/buildkitd",
                   "name": "skill-buildkitd",
+                  "readOnly": true
+                },
+                {
+                  "mountPath": "/home/claude/.claude/skills/s1",
+                  "name": "skill-s1",
                   "readOnly": true
                 },
                 {
@@ -753,7 +1141,7 @@
                   }
                 }
               ],
-              "image": "jlesage/chromium:v26.10.1",
+              "image": ":",
               "livenessProbe": {
                 "initialDelaySeconds": 15,
                 "periodSeconds": 20,
@@ -781,11 +1169,11 @@
               },
               "resources": {
                 "limits": {
-                  "memory": "2Gi"
+                  "memory": ""
                 },
                 "requests": {
-                  "cpu": "200m",
-                  "memory": "512Mi"
+                  "cpu": "",
+                  "memory": ""
                 }
               },
               "securityContext": {
@@ -819,7 +1207,7 @@
                 "-c",
                 "set -eu\nAGENT_USER=claude\nHOME_DIR=/home/claude\n# Copy image's /etc/passwd, drop any UID 1000 line, then append\n# the correct agent user entry.\nawk -F: '$3 != 1000' /etc/passwd \u003e /tmp/passwd-overlay/passwd\necho \"${AGENT_USER}:x:1000:1000::${HOME_DIR}:/bin/sh\" \u003e\u003e /tmp/passwd-overlay/passwd\n# Copy image's /etc/group, drop any GID 1000 line, then append\n# the correct agent group entry.\nawk -F: '$3 != 1000' /etc/group \u003e /tmp/passwd-overlay/group\necho \"${AGENT_USER}:x:1000:\" \u003e\u003e /tmp/passwd-overlay/group\n# Pre-create parent directories of every nested mount under home\n# so they stay owned by UID 1000 (this init container runs as 1000).\n# Without this, the runtime creates them as root when the subPath\n# mount is applied, making ~/.local/bin, ~/.local/state, etc.\n# unwritable for the agent user.\nmkdir -p \"${HOME_DIR}/.local/share\" \"${HOME_DIR}/.local/state\" \"${HOME_DIR}/.local/bin\"\nmkdir -p \"${HOME_DIR}/.config\" \"${HOME_DIR}/.claude\" \"${HOME_DIR}/.codex\"\nmkdir -p \"${HOME_DIR}/.agents/skills\" \"${HOME_DIR}/.cache\" \"${HOME_DIR}/.ssh\"\n"
               ],
-              "image": "ghcr.io/anomalyco/opencode:latest",
+              "image": ":",
               "name": "passwd-init",
               "securityContext": {
                 "allowPrivilegeEscalation": false,
@@ -854,7 +1242,7 @@
                 "-c",
                 "set -euo pipefail\ntar -C /opt/agent-runtime --exclude=./root/lib/apk/exec -cf - . | tar -C /mnt/agent-runtime -xf -\n"
               ],
-              "image": "example/runtime:test",
+              "image": "example.com/agent-runtime:v1",
               "name": "agent-runtime-copy",
               "securityContext": {
                 "allowPrivilegeEscalation": false,
@@ -878,6 +1266,73 @@
                   "name": "agent-runtime"
                 }
               ]
+            },
+            {
+              "command": [
+                "sh",
+                "-c",
+                "set -euo pipefail\ntar -C /opt/agent-tools -cf - . | tar -C /mnt/agent-tools -xf -\nmkdir -p /mnt/agent-tools/root\ntar -C /opt/agent-tools-root --exclude=./lib/apk/exec -cf - . | tar -C /mnt/agent-tools/root -xf -\n"
+              ],
+              "image": "repo/tools:v2",
+              "name": "agent-tools-copy",
+              "securityContext": {
+                "allowPrivilegeEscalation": false,
+                "capabilities": {
+                  "drop": [
+                    "ALL"
+                  ]
+                },
+                "readOnlyRootFilesystem": true,
+                "runAsGroup": 1000,
+                "runAsNonRoot": true,
+                "runAsUser": 1000
+              },
+              "volumeMounts": [
+                {
+                  "mountPath": "/tmp",
+                  "name": "tmp"
+                },
+                {
+                  "mountPath": "/mnt/agent-tools",
+                  "name": "agent-tools"
+                }
+              ]
+            },
+            {
+              "command": [
+                "sh",
+                "-c",
+                "set -eu\nmkdir -m 700 /tmp/ssh-staging/ssh\nfor f in /etc/agent-ssh/*; do\n  [ -f \"$f\" ] || [ -L \"$f\" ] || continue\n  cp -L \"$f\" /tmp/ssh-staging/ssh/\ndone\nchmod 600 /tmp/ssh-staging/ssh/*\n"
+              ],
+              "image": "example.com/agent-runtime:v1",
+              "name": "ssh-stage",
+              "securityContext": {
+                "allowPrivilegeEscalation": false,
+                "capabilities": {
+                  "drop": [
+                    "ALL"
+                  ]
+                },
+                "readOnlyRootFilesystem": true,
+                "runAsGroup": 1000,
+                "runAsNonRoot": true,
+                "runAsUser": 1000
+              },
+              "volumeMounts": [
+                {
+                  "mountPath": "/tmp",
+                  "name": "tmp"
+                },
+                {
+                  "mountPath": "/etc/agent-ssh",
+                  "name": "ssh-secret",
+                  "readOnly": true
+                },
+                {
+                  "mountPath": "/tmp/ssh-staging",
+                  "name": "ssh-staging"
+                }
+              ]
             }
           ],
           "securityContext": {
@@ -891,19 +1346,19 @@
             {
               "name": "config",
               "persistentVolumeClaim": {
-                "claimName": "test-config"
+                "claimName": "cfg"
               }
             },
             {
               "name": "data",
               "persistentVolumeClaim": {
-                "claimName": "test-data"
+                "claimName": "dat"
               }
             },
             {
               "name": "workspace",
               "persistentVolumeClaim": {
-                "claimName": "test-workspace"
+                "claimName": "wsp"
               }
             },
             {
@@ -923,9 +1378,13 @@
               "name": "agent-runtime"
             },
             {
+              "emptyDir": {},
+              "name": "agent-tools"
+            },
+            {
               "name": "buildkit-client-tls",
               "secret": {
-                "secretName": null
+                "secretName": "hive-bcdfghjklmnp-buildkit-client-tls"
               }
             },
             {
@@ -971,6 +1430,24 @@
               "name": "browser-shm"
             },
             {
+              "name": "docker-config",
+              "secret": {
+                "items": [
+                  {
+                    "key": ".dockerconfigjson",
+                    "path": "config.json"
+                  }
+                ],
+                "secretName": "hive-bcdfghjklmnp-docker-config"
+              }
+            },
+            {
+              "configMap": {
+                "name": "test-skill-browser"
+              },
+              "name": "skill-browser"
+            },
+            {
               "configMap": {
                 "name": "test-skill-buildkitd"
               },
@@ -978,9 +1455,25 @@
             },
             {
               "configMap": {
+                "name": "test-skill-s1"
+              },
+              "name": "skill-s1"
+            },
+            {
+              "configMap": {
                 "name": "test-skill-uploads"
               },
               "name": "skill-uploads"
+            },
+            {
+              "name": "ssh-secret",
+              "secret": {
+                "secretName": "hive-bcdfghjklmnp-ssh"
+              }
+            },
+            {
+              "emptyDir": {},
+              "name": "ssh-staging"
             }
           ]
         }
