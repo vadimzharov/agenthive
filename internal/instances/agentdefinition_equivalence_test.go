@@ -7,8 +7,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/charts"
 	"github.com/vadimzharov/agenthive/internal/agentseeds"
+	"github.com/vadimzharov/agenthive/internal/capabilityrender"
 	"helm.sh/helm/v3/pkg/chart"
 	"helm.sh/helm/v3/pkg/chart/loader"
 	"helm.sh/helm/v3/pkg/chartutil"
@@ -67,7 +69,7 @@ func TestBuiltInDefinitionChartEquivalence(t *testing.T) {
 		hasCodexConfig := false
 		if files, ok := spec["files"].([]any); ok {
 			for _, rawFile := range files {
-				if file, ok := rawFile.(map[string]any); ok && file["path"] == "/etc/codex/config.toml" && file["fromAdapter"] == true {
+				if file, ok := rawFile.(map[string]any); ok && file["path"] == "/etc/codex/config.toml" && file["content"] != nil && file["content"] != "" {
 					hasCodexConfig = true
 				}
 			}
@@ -219,48 +221,54 @@ func assertSeedMatchesRenderedPod(t *testing.T, typ AgentType, mode string, spec
 	}
 }
 
-func TestCodexAdapterConfigBytes(t *testing.T) {
+// TestCodexSeedConfigTemplateBytes renders the Codex seed's config.toml
+// template and compares it byte for byte with buildCodexConfigTOML, which
+// it replaces in #639. Codex has no adapter: the file is plain template data.
+func TestCodexSeedConfigTemplateBytes(t *testing.T) {
+	var def v1alpha1.AgentDefinition
+	for _, seed := range agentseeds.Seeds() {
+		if seed.ID == "codex" {
+			if err := yaml.Unmarshal([]byte(seed.YAML), &def); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	var tmpl string
+	for _, f := range def.Spec.Files {
+		if f.Path == "/etc/codex/config.toml" {
+			tmpl = f.Content
+		}
+	}
+	if tmpl == "" {
+		t.Fatal("codex seed has no /etc/codex/config.toml content template")
+	}
 	for _, tc := range []struct {
 		name string
 		spec StoredSpec
-		want string
 	}{
-		{"gateway-off", StoredSpec{}, `check_for_update_on_startup = false
-sandbox_mode = "danger-full-access"
-
-[shell_environment_policy]
-ignore_default_excludes = true
-
-[tui]
-alternate_screen = "never"
-`},
-		{"gateway-on", StoredSpec{LLMBaseURL: `https://gateway.example/v1?x="quoted"`, LLMModels: []string{`model "one"`}}, `check_for_update_on_startup = false
-sandbox_mode = "danger-full-access"
-model = "model \"one\""
-model_provider = "llm"
-
-[shell_environment_policy]
-ignore_default_excludes = true
-
-[tui]
-alternate_screen = "never"
-
-[model_providers.llm]
-name = "LLM gateway"
-base_url = "https://gateway.example/v1?x=\"quoted\""
-env_key = "LLM_API_KEY"
-wire_api = "responses"
-stream_idle_timeout_ms = 300000
-stream_max_retries = 10
-`},
+		{"gateway-off", StoredSpec{}},
+		{"gateway-on", StoredSpec{LLMBaseURL: "https://gateway.example/v1", LLMModels: []string{"hybrid", "other"}}},
+		{"gateway-on-quoting", StoredSpec{LLMBaseURL: `https://gateway.example/v1?a=1&b="q"\\x`, LLMModels: []string{`model "one" ü`}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := buildCodexConfigTOML(tc.spec)
+			want, err := buildCodexConfigTOML(tc.spec)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got != tc.want {
-				t.Fatalf("generated TOML differs byte-for-byte\n got: %q\nwant: %q", got, tc.want)
+			got, err := capabilityrender.RenderTemplate(tmpl, map[string]interface{}{
+				"llm": map[string]interface{}{
+					"enabled":      tc.spec.LLMBaseURL != "",
+					"baseUrl":      tc.spec.LLMBaseURL,
+					"models":       tc.spec.LLMModels,
+					"defaultModel": firstOrEmpty(tc.spec.LLMModels),
+					"keyEnv":       def.Spec.LLM.KeyEnv,
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != want {
+				t.Fatalf("seed template differs from buildCodexConfigTOML\n got: %q\nwant: %q", got, want)
 			}
 		})
 	}
@@ -277,7 +285,9 @@ func toAnySlice(in []string) []any {
 func renderDefinitionFixture(t *testing.T, c *chart.Chart, typ, mode string, browser bool, repository, tag string) map[string]any {
 	t.Helper()
 	values, err := chartutil.ToRenderValues(c, map[string]interface{}{
-		"agentType": typ, "mode": mode, "task": map[string]interface{}{"instructions": "golden probe"},
+		// The provisioner always enables the Codex config overlay for Codex.
+		"codexConfig": map[string]interface{}{"enabled": typ == "codex", "content": "fixture"},
+		"agentType":   typ, "mode": mode, "task": map[string]interface{}{"instructions": "golden probe"},
 		"browser": map[string]interface{}{"enabled": browser}, "skills": map[string]interface{}{"browser": map[string]interface{}{"enabled": true, "content": "fixture"}}, "image": map[string]interface{}{"repository": repository, "tag": tag},
 		"runtimeImage": map[string]interface{}{"repository": "example/runtime", "tag": "test"}, "toolbox": map[string]interface{}{"enabled": false}, "buildkit": map[string]interface{}{"enabled": true, "namespace": "test-build"},
 	}, chartutil.ReleaseOptions{Name: "golden", Namespace: "default"}, nil)

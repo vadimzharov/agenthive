@@ -293,6 +293,12 @@ func validateSpec(s v1alpha1.AgentDefinitionSpec) []string {
 		if f.Mode != "overlay" && f.Mode != "seed" && f.Mode != "replace" {
 			errs = append(errs, "file mode must be overlay, seed, or replace")
 		}
+		if (f.Content == "") == !f.FromAdapter {
+			errs = append(errs, "each file needs exactly one of content or fromAdapter")
+		}
+		if f.FromAdapter && s.Adapter == "" {
+			errs = append(errs, "files.fromAdapter requires an adapter")
+		}
 		parseTemplate("files.content", f.Content)
 	}
 	for _, e := range append(append([]v1alpha1.AgentEnvSpec{}, s.Env...), func() []v1alpha1.AgentEnvSpec {

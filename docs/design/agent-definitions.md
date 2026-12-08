@@ -215,9 +215,20 @@ files:
     mode: overlay                 # overlay: read-only subPath mount of a ConfigMap
                                   # seed: written at each start if missing
                                   # replace: written at each start, always
-    fromAdapter: true             # the Codex adapter builds this file byte-for-byte
-                                  # with buildCodexConfigTOML; content is not static
+    content: |                    # a template (see Templating); Codex has no adapter
+      check_for_update_on_startup = false
+      sandbox_mode = "danger-full-access"
+      {{- if .llm.enabled }}
+      model = {{ .llm.defaultModel | quote }}
+      model_provider = "llm"
+      {{- end }}
+      ...
 ```
+
+Each file has either `content` (a template) or `fromAdapter: true`, which
+only a definition with an adapter may use (opencode's `opencode.json`,
+merged by the opencode adapter). The Codex seed's template reproduces
+today's `buildCodexConfigTOML` byte for byte; a test renders both.
 
 `overlay` is what opencode and Codex do today. `seed` and `replace` exist
 for agents whose config lives in a folder the user also edits (pi's

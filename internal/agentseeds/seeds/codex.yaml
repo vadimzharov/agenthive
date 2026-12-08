@@ -23,7 +23,31 @@ spec:
   files:
     - path: /etc/codex/config.toml
       mode: overlay
-      fromAdapter: true
+      # Reproduces buildCodexConfigTOML byte for byte (quote is Go's %q, as
+      # there). Top-level keys must come before the first [table] header.
+      content: |
+        check_for_update_on_startup = false
+        sandbox_mode = "danger-full-access"
+        {{- if .llm.enabled }}
+        model = {{ .llm.defaultModel | quote }}
+        model_provider = "llm"
+        {{- end }}
+
+        [shell_environment_policy]
+        ignore_default_excludes = true
+
+        [tui]
+        alternate_screen = "never"
+        {{- if .llm.enabled }}
+
+        [model_providers.llm]
+        name = "LLM gateway"
+        base_url = {{ .llm.baseUrl | quote }}
+        env_key = {{ .llm.keyEnv | quote }}
+        wire_api = "responses"
+        stream_idle_timeout_ms = 300000
+        stream_max_retries = 10
+        {{- end }}
   llm:
     keyEnv: LLM_API_KEY
     env: []
