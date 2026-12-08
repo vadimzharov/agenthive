@@ -2,10 +2,13 @@ package instances
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/capabilityseeds"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -14,6 +17,7 @@ import (
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/yaml"
 )
 
 // TestComputePersistentWorkloadsReady covers the table from the plan's
@@ -603,15 +607,15 @@ func TestControllerPersistentWorkloadsNotFoundNamespace(t *testing.T) {
 func TestControllerCapabilityWorkloadOwnership(t *testing.T) {
 	ctx := context.Background()
 	now := metav1.NewTime(time.Now().Add(-10 * time.Minute))
-	spec := StoredSpec{Name: "dev", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: AgentOpenCode, WorkloadName: "dev-01", RegistryEnabled: true}
-	registryNS := spec.Namespace + "-registry"
+	spec := StoredSpec{Name: "dev", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: AgentOpenCode, WorkloadName: "dev-01", Capabilities: map[string]json.RawMessage{"k8s-sandbox": json.RawMessage(`{}`)}}
+	sandboxNS := spec.sandboxNamespace()
 	replicas := int32(1)
 	readyAgent := &appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Name: spec.workloadName(), Namespace: spec.Namespace, Generation: 1}, Spec: appsv1.StatefulSetSpec{Replicas: &replicas, Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "agent"}}}, Status: appsv1.StatefulSetStatus{ObservedGeneration: 1, UpdatedReplicas: 1, ReadyReplicas: 1}}
 
 	newDeployment := func(name string, labels, annotations map[string]string) *appsv1.Deployment {
 		replicas := int32(1)
 		return &appsv1.Deployment{
-			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: registryNS, Labels: labels, Annotations: annotations, Generation: 1, CreationTimestamp: now},
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: sandboxNS, Labels: labels, Annotations: annotations, Generation: 1, CreationTimestamp: now},
 			Spec:       appsv1.DeploymentSpec{Replicas: &replicas, Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": name}}},
 			Status:     appsv1.DeploymentStatus{ObservedGeneration: 1, UpdatedReplicas: 1},
 		}
@@ -626,17 +630,26 @@ func TestControllerCapabilityWorkloadOwnership(t *testing.T) {
 	}{
 		{name: "agent-created with instance label", labels: map[string]string{instanceIDLabel: spec.ID}, wantPhase: PhaseRunning},
 		{name: "agent-created without instance label", wantPhase: PhaseRunning},
-		{name: "different Helm release", labels: map[string]string{instanceIDLabel: spec.ID}, annotations: map[string]string{"meta.helm.sh/release-name": "agent-release", "meta.helm.sh/release-namespace": registryNS}, wantPhase: PhaseRunning},
-		{name: "AgentHive capability Helm release", labels: map[string]string{instanceIDLabel: spec.ID}, annotations: map[string]string{"meta.helm.sh/release-name": registryNS, "meta.helm.sh/release-namespace": registryNS}, wantPhase: PhaseDegraded, wantReason: "registry-workload: 0/1 replicas ready"},
+		{name: "different Helm release", labels: map[string]string{instanceIDLabel: spec.ID}, annotations: map[string]string{"meta.helm.sh/release-name": "agent-release", "meta.helm.sh/release-namespace": sandboxNS}, wantPhase: PhaseRunning},
+		{name: "AgentHive capability Helm release", labels: map[string]string{instanceIDLabel: spec.ID}, annotations: map[string]string{"meta.helm.sh/release-name": sandboxNS, "meta.helm.sh/release-namespace": sandboxNS}, wantPhase: PhaseDegraded, wantReason: "sandbox-workload: 0/1 replicas ready"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			workload := newDeployment("registry-workload", tc.labels, tc.annotations)
-			ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: registryNS, Labels: map[string]string{instanceIDLabel: spec.ID}}}
+			workload := newDeployment("sandbox-workload", tc.labels, tc.annotations)
+			ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: sandboxNS, Labels: map[string]string{instanceIDLabel: spec.ID}}}
 			agentNS := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: spec.Namespace}}
 			k8s := fake.NewSimpleClientset(agentNS, ns, readyAgent, workload)
-			cached := newFakeClient(t, readyAgent, workload)
-			p := &Provisioner{k8s: k8s, workloadClient: cached}
+			var sandboxCapability v1alpha1.AgentCapability
+			for _, seed := range capabilityseeds.Seeds() {
+				if seed.ID == "k8s-sandbox" {
+					if err := yaml.Unmarshal([]byte(seed.YAML), &sandboxCapability); err != nil {
+						t.Fatal(err)
+					}
+					break
+				}
+			}
+			capabilityClient := newRendererClient(t, &sandboxCapability, readyAgent, workload)
+			p := &Provisioner{k8s: k8s, workloadClient: capabilityClient, extensionRenderer: NewExtensionRenderer(capabilityClient, "agenthive")}
 			phase, message := computePersistentWorkloadsReadyController(ctx, p, spec)
 			if phase != tc.wantPhase {
 				t.Fatalf("phase = %s, want %s (message: %s)", phase, tc.wantPhase, message)
@@ -644,7 +657,7 @@ func TestControllerCapabilityWorkloadOwnership(t *testing.T) {
 			if tc.wantReason != "" && !strings.Contains(message, tc.wantReason) {
 				t.Errorf("message %q does not contain %q", message, tc.wantReason)
 			}
-			got, err := k8s.AppsV1().Deployments(registryNS).Get(ctx, workload.Name, metav1.GetOptions{})
+			got, err := k8s.AppsV1().Deployments(sandboxNS).Get(ctx, workload.Name, metav1.GetOptions{})
 			if err != nil {
 				t.Fatal(err)
 			}
