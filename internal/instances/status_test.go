@@ -600,6 +600,60 @@ func TestControllerPersistentWorkloadsNotFoundNamespace(t *testing.T) {
 	}
 }
 
+func TestControllerCapabilityWorkloadOwnership(t *testing.T) {
+	ctx := context.Background()
+	now := metav1.NewTime(time.Now().Add(-10 * time.Minute))
+	spec := StoredSpec{Name: "dev", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: AgentOpenCode, WorkloadName: "dev-01", RegistryEnabled: true}
+	registryNS := spec.Namespace + "-registry"
+	replicas := int32(1)
+	readyAgent := &appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Name: spec.workloadName(), Namespace: spec.Namespace, Generation: 1}, Spec: appsv1.StatefulSetSpec{Replicas: &replicas, Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "agent"}}}, Status: appsv1.StatefulSetStatus{ObservedGeneration: 1, UpdatedReplicas: 1, ReadyReplicas: 1}}
+
+	newDeployment := func(name string, labels, annotations map[string]string) *appsv1.Deployment {
+		replicas := int32(1)
+		return &appsv1.Deployment{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: registryNS, Labels: labels, Annotations: annotations, Generation: 1, CreationTimestamp: now},
+			Spec:       appsv1.DeploymentSpec{Replicas: &replicas, Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": name}}},
+			Status:     appsv1.DeploymentStatus{ObservedGeneration: 1, UpdatedReplicas: 1},
+		}
+	}
+
+	cases := []struct {
+		name        string
+		labels      map[string]string
+		annotations map[string]string
+		wantPhase   Phase
+		wantReason  string
+	}{
+		{name: "agent-created with instance label", labels: map[string]string{instanceIDLabel: spec.ID}, wantPhase: PhaseRunning},
+		{name: "agent-created without instance label", wantPhase: PhaseRunning},
+		{name: "different Helm release", labels: map[string]string{instanceIDLabel: spec.ID}, annotations: map[string]string{"meta.helm.sh/release-name": "agent-release", "meta.helm.sh/release-namespace": registryNS}, wantPhase: PhaseRunning},
+		{name: "AgentHive capability Helm release", labels: map[string]string{instanceIDLabel: spec.ID}, annotations: map[string]string{"meta.helm.sh/release-name": registryNS, "meta.helm.sh/release-namespace": registryNS}, wantPhase: PhaseDegraded, wantReason: "registry-workload: 0/1 replicas ready"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			workload := newDeployment("registry-workload", tc.labels, tc.annotations)
+			ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: registryNS, Labels: map[string]string{instanceIDLabel: spec.ID}}}
+			k8s := fake.NewSimpleClientset(ns, readyAgent, workload)
+			cached := newFakeClient(t, readyAgent, workload)
+			p := &Provisioner{k8s: k8s, workloadClient: cached}
+			phase, message := computePersistentWorkloadsReadyController(ctx, p, spec)
+			if phase != tc.wantPhase {
+				t.Fatalf("phase = %s, want %s (message: %s)", phase, tc.wantPhase, message)
+			}
+			if tc.wantReason != "" && !strings.Contains(message, tc.wantReason) {
+				t.Errorf("message %q does not contain %q", message, tc.wantReason)
+			}
+			got, err := k8s.AppsV1().Deployments(registryNS).Get(ctx, workload.Name, metav1.GetOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Labels[instanceIDLabel] != tc.labels[instanceIDLabel] {
+				t.Errorf("instance label after status check = %q, want %q", got.Labels[instanceIDLabel], tc.labels[instanceIDLabel])
+			}
+		})
+	}
+}
+
 // TestPhaseForStopped covers the stop/start phase transitions in phaseFor.
 func TestPhaseForStopped(t *testing.T) {
 	now := time.Now()
