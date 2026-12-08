@@ -101,3 +101,21 @@ func TestBuildAgentValuesFromSeededDefinitions(t *testing.T) {
 		})
 	}
 }
+
+func TestBuildAgentValuesFallsBackToEmbeddedBuiltInSeed(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	c := fake.NewClientBuilder().WithScheme(scheme).Build()
+	p := &Provisioner{}
+	p.SetDefinitionClient(c, "agenthive")
+	for _, agent := range AllAgentTypes() {
+		if values, err := p.buildAgentValues(context.Background(), StoredSpec{AgentType: agent}); err != nil || values == nil {
+			t.Errorf("missing %s definition fallback = %#v, %v", agent, values, err)
+		}
+	}
+	if _, err := p.buildAgentValues(context.Background(), StoredSpec{AgentType: AgentType("custom")}); err == nil {
+		t.Fatal("non-built-in without a definition should fail")
+	}
+}

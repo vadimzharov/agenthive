@@ -6,10 +6,12 @@ import (
 	"strings"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/agentseeds"
 	"github.com/vadimzharov/agenthive/internal/capabilityrender"
 	apiMeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	k8syaml "sigs.k8s.io/yaml"
 )
 
 func shArg(arg string) string {
@@ -38,7 +40,21 @@ func renderDefinitionString(raw string, llm map[string]interface{}) (string, err
 func (p *Provisioner) buildAgentValues(ctx context.Context, spec StoredSpec) (map[string]interface{}, error) {
 	d, ok := p.validAgentDefinition(ctx, spec.AgentType)
 	if !ok {
-		return nil, nil
+		var seed string
+		for _, candidate := range agentseeds.Seeds() {
+			if candidate.ID == string(spec.AgentType) {
+				seed = candidate.YAML
+				break
+			}
+		}
+		if seed == "" {
+			return nil, fmt.Errorf("no valid agent definition for non-built-in type %q", spec.AgentType)
+		}
+		var fallback v1alpha1.AgentDefinition
+		if err := k8syaml.Unmarshal([]byte(seed), &fallback); err != nil {
+			return nil, fmt.Errorf("decode embedded agent definition %q: %w", spec.AgentType, err)
+		}
+		d = &fallback
 	}
 	s := d.Spec
 	repo, tag := "", ""
