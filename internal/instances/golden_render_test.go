@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 	"testing"
@@ -48,13 +49,70 @@ func TestGoldenBeforeInstanceChart(t *testing.T) {
 					if string(got) != string(want) {
 						gotAllowed, wantAllowed := allowR2GoldenDifferences(t, got), allowR2GoldenDifferences(t, want)
 						if string(gotAllowed) != string(wantAllowed) {
-							t.Errorf("render differs from baseline %s outside the R2 allow-list", path)
+							diffs := firstJSONDiffs(t, gotAllowed, wantAllowed, 20)
+							t.Errorf("render differs from baseline %s outside the R2 allow-list:\n%s", path, strings.Join(diffs, "\n"))
 						}
 					}
 				}
 			}
 		}
 	}
+}
+
+func firstJSONDiffs(t *testing.T, got, want []byte, limit int) []string {
+	t.Helper()
+	var a, b interface{}
+	if err := json.Unmarshal(got, &a); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(want, &b); err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	var walk func(string, interface{}, interface{})
+	walk = func(path string, x, y interface{}) {
+		if len(out) >= limit || reflect.DeepEqual(x, y) {
+			return
+		}
+		xm, xok := x.(map[string]interface{})
+		ym, yok := y.(map[string]interface{})
+		if xok && yok {
+			keys := map[string]bool{}
+			for k := range xm {
+				keys[k] = true
+			}
+			for k := range ym {
+				keys[k] = true
+			}
+			ordered := make([]string, 0, len(keys))
+			for k := range keys {
+				ordered = append(ordered, k)
+			}
+			sort.Strings(ordered)
+			for _, k := range ordered {
+				walk(path+"."+k, xm[k], ym[k])
+			}
+			return
+		}
+		if xa, xok := x.([]interface{}); xok {
+			if ya, yok := y.([]interface{}); yok {
+				for i := 0; i < len(xa) || i < len(ya); i++ {
+					var xv, yv interface{}
+					if i < len(xa) {
+						xv = xa[i]
+					}
+					if i < len(ya) {
+						yv = ya[i]
+					}
+					walk(fmt.Sprintf("%s[%d]", path, i), xv, yv)
+				}
+				return
+			}
+		}
+		out = append(out, fmt.Sprintf("%s: got=%v want=%v", path, x, y))
+	}
+	walk("$", a, b)
+	return out
 }
 
 // allowR2GoldenDifferences removes only the reviewed entrypoint ConfigMap
