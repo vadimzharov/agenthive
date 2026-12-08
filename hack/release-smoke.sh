@@ -699,6 +699,11 @@ create_headless_row() {
         return 0
     fi
     id=$(jq -r '.spec.id' <<<"$instance")
+    if ! check_health "$id"; then
+        fail_row "$row" "$((SECONDS-start))s" "initial health check failed: $(check_health "$id" 2>&1 || true)"
+        cleanup_row_ids "$row"
+        return 0
+    fi
     if ! check_psa "$id" "$psa"; then
         fail_row "$row" "$((SECONDS-start))s" "PSA mismatch: expected $psa"
         cleanup_row_ids "$row"
@@ -735,6 +740,11 @@ create_headless_row() {
         cleanup_row_ids "$row"
         return 0
     fi
+    if ! check_health "$id"; then
+        fail_row "$row" "$((SECONDS-start))s" "pre-cleanup health check failed: $(check_health "$id" 2>&1 || true)"
+        cleanup_row_ids "$row"
+        return 0
+    fi
     pass_row "$row" "$((SECONDS-start))s" "phase=Running, PSA=$psa, no browser service, clone clean, skill OK (pod: $(jq -r '.spec.workloadName // "unknown"' <<<"$instance")-0)"
     cleanup_row_ids "$row"
 }
@@ -756,6 +766,11 @@ create_repo_row() {
         return 0
     fi
     id=$(jq -r '.spec.id' <<<"$instance")
+    if ! check_health "$id"; then
+        fail_row "$row" "$((SECONDS-start))s" "initial health check failed: $(check_health "$id" 2>&1 || true)"
+        cleanup_row_ids "$row"
+        return 0
+    fi
     if ! check_psa "$id" "$psa"; then
         fail_row "$row" "$((SECONDS-start))s" "PSA mismatch: expected $psa"
         cleanup_row_ids "$row"
@@ -763,6 +778,11 @@ create_repo_row() {
     fi
     if ! check_clone "$id"; then
         fail_row "$row" "$((SECONDS-start))s" 'clone API or container check failed'
+        cleanup_row_ids "$row"
+        return 0
+    fi
+    if ! check_health "$id"; then
+        fail_row "$row" "$((SECONDS-start))s" "pre-cleanup health check failed: $(check_health "$id" 2>&1 || true)"
         cleanup_row_ids "$row"
         return 0
     fi
@@ -791,6 +811,11 @@ run_capability_row() {
         return 0
     fi
     id=$(jq -r '.spec.id' <<<"$instance")
+    if ! check_health "$id"; then
+        fail_row "$row" "$((SECONDS-start))s" "initial health check failed: $(check_health "$id" 2>&1 || true)"
+        cleanup_row_ids "$row"
+        return 0
+    fi
     case "$field" in
         buildkit)
             if ! kubectl get namespace "hive-$id-build" >/dev/null 2>&1; then
@@ -871,6 +896,11 @@ run_capability_row() {
             # No special per-capability check beyond phase=Running and health.
             ;;
     esac
+    if ! check_health "$id"; then
+        fail_row "$row" "$((SECONDS-start))s" "pre-cleanup health check failed: $(check_health "$id" 2>&1 || true)"
+        cleanup_row_ids "$row"
+        return 0
+    fi
     pass_row "$row" "$((SECONDS-start))s" "$field enabled"
     cleanup_row_ids "$row"
 }
@@ -1058,6 +1088,14 @@ pod_has_running_container() {
 # instance namespace is healthy: ready/completed, restartCount == 0, no
 # CrashLoopBackOff.  Prints a detail string on failure.  Returns 0 on success.
 # Optional $2 is a kubectl replacement function name (for self-tests).
+#
+# check_health is a thin wrapper that calls check_pod_stable_health and is
+# used by every create row to verify pod health twice: once when phase=Running
+# is first seen, and again just before cleanup.
+check_health() {
+    check_pod_stable_health "$1"
+}
+
 check_pod_stable_health() {
     local id=$1 _kubectl_fn=${2:-kubectl} namespace="hive-$id" pods_json
     pods_json=$($_kubectl_fn get pods -n "$namespace" -o json 2>/dev/null) || {
@@ -1120,6 +1158,11 @@ run_codeserver_row() {
         return 0
     fi
     id=$(jq -r '.spec.id' <<<"$instance")
+    if ! check_health "$id"; then
+        fail_row "$row" "$((SECONDS-start))s" "initial health check failed: $(check_health "$id" 2>&1 || true)"
+        cleanup_row_ids "$row"
+        return 0
+    fi
     host=$(jq -r '.codeServerUrl // empty' <<<"$instance" | sed -E 's#^https?://([^/:]+).*#\1#')
     if [[ -z "$host" || "$host" != *."$domain" ]]; then
         fail_row "$row" "$((SECONDS-start))s" 'code-server public hostname missing or outside configured domain'
@@ -1152,6 +1195,11 @@ run_codeserver_row() {
     fi
     if ! jq -e --arg host "$host" '.codeServerUrl | contains($host)' <<<"$instance" >/dev/null; then
         fail_row "$row" "$((SECONDS-start))s" 'API codeServerUrl does not contain configured host'
+        cleanup_row_ids "$row"
+        return 0
+    fi
+    if ! check_health "$id"; then
+        fail_row "$row" "$((SECONDS-start))s" "pre-cleanup health check failed: $(check_health "$id" 2>&1 || true)"
         cleanup_row_ids "$row"
         return 0
     fi
@@ -1234,6 +1282,11 @@ run_task_row() {
     fi
     local id
     id=$(jq -r '.spec.id' <<<"$instance")
+    if ! check_health "$id"; then
+        fail_row "$row" "$((SECONDS-start))s" "initial health check failed: $(check_health "$id" 2>&1 || true)"
+        cleanup_row_ids "$row"
+        return 0
+    fi
     # For task mode, poll until Succeeded (create_instance may return on Running).
     local elapsed=0
     while ((elapsed < 300)); do
@@ -1276,6 +1329,11 @@ run_edit_restart() {
         return 0
     fi
     id=$(jq -r '.spec.id' <<<"$instance")
+    if ! check_health "$id"; then
+        fail_row "$row" "$((SECONDS-start))s" "initial health check failed: $(check_health "$id" 2>&1 || true)"
+        cleanup_row_ids "$row"
+        return 0
+    fi
 
     # Record the pod UID before edit.
     local workload
@@ -1346,6 +1404,11 @@ run_edit_restart() {
         return 0
     fi
 
+    if ! check_health "$id"; then
+        fail_row "$row" "$((SECONDS-start))s" "pre-cleanup health check failed: $(check_health "$id" 2>&1 || true)"
+        cleanup_row_ids "$row"
+        return 0
+    fi
     pass_row "$row" "$((SECONDS-start))s" 'edit applied (3Gi), restart done, pod UID changed'
     cleanup_row_ids "$row"
 }
@@ -1360,6 +1423,11 @@ run_stop_start() {
         return 0
     fi
     id=$(jq -r '.spec.id' <<<"$instance")
+    if ! check_health "$id"; then
+        fail_row "$row" "$((SECONDS-start))s" "initial health check failed: $(check_health "$id" 2>&1 || true)"
+        cleanup_row_ids "$row"
+        return 0
+    fi
     sandbox_ns="hive-$id-sandbox"
 
     # Put a Deployment (replicas 2) and a bare Pod into the sandbox. The
@@ -1476,6 +1544,11 @@ run_stop_start() {
         return 0
     fi
 
+    if ! check_health "$id"; then
+        fail_row "$row" "$((SECONDS-start))s" "pre-cleanup health check failed: $(check_health "$id" 2>&1 || true)"
+        cleanup_row_ids "$row"
+        return 0
+    fi
     pass_row "$row" "$((SECONDS-start))s" 'stop-preview OK; Stopped with agent, buildkitd and sandbox Deployment at 0, bare Pod kept; Started with all restored (sandbox 2)'
     cleanup_row_ids "$row"
 }
@@ -1565,6 +1638,15 @@ run_upgrade_rerender() {
             return 0
         fi
         ids+=("$(jq -r '.spec.id' <<<"$instance")")
+    done
+
+    # Health check on all created agents
+    for id in "${ids[@]}"; do
+        if ! check_health "$id"; then
+            fail_row "$row" "$((SECONDS-start))s" "initial health check failed for $id: $(check_health "$id" 2>&1 || true)"
+            git -C "$(dirname "$0")/.." worktree remove "$tree" --force >/dev/null 2>&1 || true
+            return 0
+        fi
     done
 
     local helm_args=()
@@ -1771,6 +1853,14 @@ run_upgrade_rerender() {
 
     local note=""
     ((identical_count == 3)) && note="; no rendered difference between $prev and current for these agents"
+    # Pre-cleanup health check on all agents
+    for id in "${ids[@]}"; do
+        if ! check_health "$id"; then
+            fail_row "$row" "$((SECONDS-start))s" "pre-cleanup health check failed for $id: $(check_health "$id" 2>&1 || true)"
+            git -C "$(dirname "$0")/.." worktree remove "$tree" --force >/dev/null 2>&1 || true
+            return 0
+        fi
+    done
     pass_row "$row" "$((SECONDS-start))s" "3 agents re-rendered ($prev -> current, 2 new revisions each); $prev_only_count previous-only objects, all gone$note"
 }
 
@@ -1983,6 +2073,14 @@ run_empty_settings_row() {
         return 0
     fi
     sandbox_id=$(jq -r '.spec.id' <<<"$sandbox_instance")
+    if ! check_health "$sandbox_id"; then
+        fail_row "$row" "$((SECONDS-start))s" "sandbox initial health check failed: $(check_health "$sandbox_id" 2>&1 || true)"
+        cleanup_row_ids "$row"
+        _finish_settings_restore || true
+        SETTINGS_BACKUP_FILE=""
+        SETTINGS_REMOVED_KEYS_FILE=""
+        return 0
+    fi
 
     # Check sandbox namespace PSA label
     local sandbox_psa
@@ -2021,6 +2119,14 @@ run_empty_settings_row() {
         return 0
     fi
     registry_id=$(jq -r '.spec.id' <<<"$registry_instance")
+    if ! check_health "$registry_id"; then
+        fail_row "$row" "$((SECONDS-start))s" "registry initial health check failed: $(check_health "$registry_id" 2>&1 || true)"
+        cleanup_row_ids "$row"
+        _finish_settings_restore || true
+        SETTINGS_BACKUP_FILE=""
+        SETTINGS_REMOVED_KEYS_FILE=""
+        return 0
+    fi
 
     # Check registry namespace exists
     if ! kubectl get namespace "hive-$registry_id-registry" >/dev/null 2>&1; then
@@ -2078,6 +2184,22 @@ run_empty_settings_row() {
         return 0
     fi
 
+    if ! check_health "$sandbox_id"; then
+        fail_row "$row" "$((SECONDS-start))s" "sandbox pre-cleanup health check failed: $(check_health "$sandbox_id" 2>&1 || true)"
+        cleanup_row_ids "$row"
+        _finish_settings_restore || true
+        SETTINGS_BACKUP_FILE=""
+        SETTINGS_REMOVED_KEYS_FILE=""
+        return 0
+    fi
+    if ! check_health "$registry_id"; then
+        fail_row "$row" "$((SECONDS-start))s" "registry pre-cleanup health check failed: $(check_health "$registry_id" 2>&1 || true)"
+        cleanup_row_ids "$row"
+        _finish_settings_restore || true
+        SETTINGS_BACKUP_FILE=""
+        SETTINGS_REMOVED_KEYS_FILE=""
+        return 0
+    fi
     pass_row "$row" "$((SECONDS-start))s" 'sandbox PSA=restricted, quota pods=10, registry OK, update+restart OK, settings restored (removed keys back, checksum match)'
     rm -f "$SETTINGS_BACKUP_FILE" "$SETTINGS_REMOVED_KEYS_FILE"
     SETTINGS_BACKUP_FILE=""
