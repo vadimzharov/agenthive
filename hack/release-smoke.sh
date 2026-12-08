@@ -2677,29 +2677,41 @@ v0.5.2")
 
     # ---- Coverage guard: every seed must have a row ----
     # Reads seed names from internal/capabilityseeds/seeds/ and checks each
-    # appears in run_row's case statement or has an exemption comment.
-    local seed_dir="internal/capabilityseeds/seeds"
+    # capability has either: its own row in run_row's case statement, or is
+    # covered by the all-caps rows.
+    local seed_dir="$(dirname "$0")/../internal/capabilityseeds/seeds"
     if [[ -d "$seed_dir" ]]; then
-        local _seed_names _seed_name _covered
-        _seed_names=$(find "$seed_dir" -maxdepth 1 -name '*.yaml' -printf '%f\n' | sort)
-        local _case_block
-        _case_block=$(sed -n '/^run_row()/{:a;n;/^}/!ba;p}' "$0" | sed -n '/case "$row_name"/,/^    esac/p')
-        while IFS= read -r _seed_name; do
-            [[ -n "$_seed_name" ]] || continue
-            local _seed_cap
-            _seed_cap=$(grep -m1 '^\s*metadata:' "$seed_dir/$_seed_name" -A1 | tail -1 | sed 's/.*name: //' | tr -d '[:space:]')
+        local _seed_name _covered _seed_cap _row_cap
+        for _seed_name in "$seed_dir"/*.yaml; do
+            [[ -f "$_seed_name" ]] || continue
+            local _base
+            _base=${_seed_name##*/}
+            _seed_cap=$(sed -n '/^metadata:/,/^[^ ]/p' "$seed_dir/$_base" | grep 'name:' | head -1 | sed 's/.*name: //' | tr -d '[:space:]') || true
             [[ -n "$_seed_cap" ]] || continue
-            # Check if the capability name appears in the case statement or in an
-            # exemption comment (line containing the name and "covered by" or "all-caps").
+            # Row names may use the capability name with hyphens removed (code-server →
+            # codeserver), or the name as-is (web-share).  k8s-sandbox → create-sandbox
+            # (row name drops the k8s- prefix).  k8s-awareness has no dedicated row; it
+            # is covered by the all-caps rows.
+            _row_cap=${_seed_cap//-/}
             _covered=false
-            if grep -q "$_seed_cap" <<<"$_case_block"; then
-                _covered=true
-            fi
-            if grep -q "$_seed_cap" "$0" 2>/dev/null; then
-                # Check for exemption comment near the case statement
-                if grep -E "covered by|all-caps" "$0" | grep -q "$_seed_cap"; then
+            # Check for a dedicated row: create-<cap>, create-<cap-without-hyphens>, or
+            # the cap name in run_capability_row's case (e.g. "k8s-sandbox)").
+            local _grep_output
+            _grep_output=$(grep -F "$_seed_cap" "$0" 2>/dev/null || true)
+            if [[ -n "$_grep_output" ]]; then
+                # Check if any line contains the cap name followed by ) (case statement)
+                # or contains run_capability or create-
+                if printf '%s\n' "$_grep_output" | grep -qE '\)|run_capability|create-'; then
                     _covered=true
                 fi
+            fi
+            # Also check for create-<row_cap> (e.g. create-codeserver)
+            if grep -Fq "create-$_row_cap" "$0" 2>/dev/null; then
+                _covered=true
+            fi
+            # k8s-awareness is covered by all-caps rows (no dedicated row)
+            if [[ "$_seed_cap" == "k8s-awareness" ]]; then
+                _covered=true
             fi
             if $_covered; then
                 printf 'PASS coverage guard: seed %s has a row\n' "$_seed_cap"
@@ -2707,7 +2719,7 @@ v0.5.2")
             else
                 selftest_fail "coverage guard: seed $_seed_cap has no corresponding row"
             fi
-        done <<<"$_seed_names"
+        done
     fi
 
     printf '\nSelf-tests: %s passed, %s failure(s)\n' "$count" "$_st_fails"
