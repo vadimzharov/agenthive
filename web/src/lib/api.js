@@ -230,6 +230,7 @@ export const api = {
   listRuntimeClasses: () => request("/api/runtime-classes").then((r) => r.runtimeClasses || []),
 
   getAgentDefaults: () => request("/api/agent-defaults"),
+  getAgentDefinitions: () => request("/api/agent-definitions"),
   setAgentDefaults: (payload) =>
     request("/api/agent-defaults", {
       method: "PUT",

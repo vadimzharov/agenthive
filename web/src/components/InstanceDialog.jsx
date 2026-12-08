@@ -36,6 +36,7 @@ import { OpencodeJsonEditor, validateOpencodeJson, regeneratedOpencodeKeys } fro
 import { cn, describeUpdate } from "../lib/utils";
 import { isKubernetesQuantity, compareKubernetesQuantities } from "../lib/kubernetesQuantity.js";
 import { storageCurrentText, storageShrinkError } from "./instance-dialog/storageFields.js";
+import { loadAgentDefinitions, definitionFor, compatibleSavedConfigs } from "../lib/agentDefinitions.js";
 
 const NONE = "__none__";
 const CONFIG_SAVEABLE_AGENT_TYPES = new Set(["opencode", "claude", "codex"]);
@@ -149,11 +150,6 @@ function HostField({ label, value, onChange, touched, onReset, editing, domain, 
 }
 
 // Agent and mode tiles (mockup 01-agent.png): a name and one sub-line.
-const AGENT_TILES = [
-  { value: "opencode", label: "opencode", sub: "Web UI + terminal" },
-  { value: "claude", label: "Claude Code", sub: "Terminal UI" },
-  { value: "codex", label: "Codex CLI", sub: "Terminal UI" },
-];
 const MODE_TILES = [
   { value: "persistent", label: "Persistent", sub: "Runs until deleted" },
   { value: "task", label: "Task", sub: "Runs once, then exits" },
@@ -178,7 +174,10 @@ function ChoiceTiles({ options, value, onChange, disabled, className }) {
               disabled && "cursor-default"
             )}
           >
-            <span className="block text-[13px] font-semibold text-foreground">{opt.label}</span>
+            <span className="mb-1 flex items-center gap-2 text-[13px] font-semibold text-foreground">
+              {opt.icon ? <img alt="" className="h-6 w-6" src={`data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(opt.icon)))}`} /> : opt.monogram && <span aria-hidden="true" className="grid h-6 w-6 place-items-center rounded bg-muted text-[10px]">{opt.monogram}</span>}
+              {opt.label}
+            </span>
             <span className="block text-[11.5px] text-muted-foreground">{opt.sub}</span>
           </button>
         );
@@ -312,12 +311,14 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   // warning in the dialog even when the instance hasn't been saved yet.
   const [buildkitIsolationSetting, setBuildkitIsolationSetting] = useState("");
   const [catalog, setCatalog] = useState([]);
+  const [agentDefinitions, setAgentDefinitions] = useState([]);
   const [resourceDefaults, setResourceDefaults] = useState([]);
   const [capabilities, setCapabilities] = useState({});
   const [capabilitiesBaseline, setCapabilitiesBaseline] = useState({});
   const waitAbort = useRef(null);
   useEffect(() => {
     if (!open) waitAbort.current?.abort();
+    if (open) loadAgentDefinitions().then(setAgentDefinitions).catch(() => setAgentDefinitions([]));
   }, [open]);
   // The opencode.json the editor was prefilled with -- the instance's
   // effective, rendered file (issue #65), not just spec.opencodeConfigJson,
@@ -363,6 +364,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   }, [isAdmin, gatingSettings, runtimeClasses]);
 
   const sshCreds = useMemo(() => creds.filter((c) => c.kind === "ssh"), [creds]);
+  const activeDefinition = definitionFor(agentDefinitions, form.agentType);
+  const agentTiles = agentDefinitions.filter((d) => d.valid).map((d) => ({ value: d.agentType, label: d.displayName, sub: d.summary, icon: d.icon, monogram: d.hiveLabel }));
   const envCreds = useMemo(() => creds.filter((c) => c.kind === "env"), [creds]);
   const registryCreds = useMemo(() => creds.filter((c) => c.kind === "registry"), [creds]);
   const fileCreds = useMemo(() => creds.filter((c) => c.kind === "file"), [creds]);
@@ -681,9 +684,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   }
 
   function buildPayload(forCreate) {
-    // For claude/codex, ingressHost is controlled through terminal.tty
-    // capability — never send the flat field so the API uses the map only.
-    const terminalOnly = form.agentType === "claude" || form.agentType === "codex";
+    // Terminal-only definitions expose ingress through their terminal surface.
+    const terminalOnly = activeDefinition?.interactive?.web !== true;
     const payload = {
       tags: form.tags,
       deletionProtection: form.deletionProtection,
@@ -860,7 +862,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     }
   }
 
-  const showOpencodeOnly = form.agentType === "opencode";
+  const showOpencodeOnly = activeDefinition?.adapter === "opencode";
   const llmChoice = selectedEndpoint !== CUSTOM_ENDPOINT
     ? selectedEndpoint
     : (llmCustomOpen || form.llmBaseUrl.trim() || form.llmModels.trim()) ? CUSTOM_ENDPOINT : "none";
@@ -904,7 +906,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   // "visible" mirrors exactly the conditions those elements used to be
   // shown/hidden under; a hidden section simply doesn't appear in the nav.
   const opencodeJsonError =
-    form.agentType === "opencode" ? validateOpencodeJson(form.opencodeConfigJson) : null;
+    activeDefinition?.adapter === "opencode" ? validateOpencodeJson(form.opencodeConfigJson) : null;
   const opencodeManagedKeys = [];
   if (form.llmBaseUrl.trim()) {
     opencodeManagedKeys.push({
@@ -917,7 +919,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   }
 
   const opencodeRegenerated =
-    form.agentType === "opencode" && !opencodeJsonError && form.opencodeConfigJson !== originalOpencodeJson
+    activeDefinition?.adapter === "opencode" && !opencodeJsonError && form.opencodeConfigJson !== originalOpencodeJson
       ? regeneratedOpencodeKeys(
           form.opencodeConfigJson,
           originalOpencodeJson,
@@ -1371,7 +1373,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                   <>
                     <div className="mb-4">
                       <FieldLabel tip="agent" locked={!!editingName}>Agent</FieldLabel>
-                      <ChoiceTiles options={AGENT_TILES} value={form.agentType} onChange={handleAgentTypeChange} disabled={!!editingName} />
+                      <ChoiceTiles options={agentTiles} value={form.agentType} onChange={handleAgentTypeChange} disabled={!!editingName} />
                     </div>
 
                     <div className="mb-4">
@@ -1394,7 +1396,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         </span>
                       </p>
                     )}
-                   {!editingName && CONFIG_SAVEABLE_AGENT_TYPES.has(form.agentType) && (
+                   {!editingName && activeDefinition?.saveConfig?.enabled && (
                        <div className="mb-4 max-w-[348px]">
                          <FieldLabel tip="restore" optional>Start from a saved config</FieldLabel>
                          <select
@@ -1404,8 +1406,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                            onChange={(e) => setForm((f) => ({ ...f, restoreConfigFrom: e.target.value }))}
                          >
                            <option value={NONE}>— start empty —</option>
-                           {savedConfigs
-                             .filter((c) => c.agentType === form.agentType)
+                           {compatibleSavedConfigs(savedConfigs, activeDefinition)
                              .map((c) => (
                                <option key={c.id || c.name} value={c.id}>
                                  {c.name} (from {c.sourceInstance}){isAdmin && c.owner && c.owner !== user?.subject ? ` — ${c.owner}` : ""}
@@ -1684,8 +1685,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
 
                     {showPersistentOnly && (
                       <>
-                        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mt-5 mb-2">Exposure</p>
-                        {form.agentType !== "claude" && form.agentType !== "codex" && (
+                        {(activeDefinition?.interactive?.web || willExposeServer) && <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mt-5 mb-2">Exposure</p>}
+                        {activeDefinition?.interactive?.web && (
                           <>
                             {allowHostnames ? (
                               <HostField
@@ -1698,7 +1699,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                                 <Input disabled value={form.ingressHost || "(auto-assigned)"} />
                               </Field>
                             )}
-                            {form.agentType === "opencode" && !willExposeHost("ingressHost", "ingress") && (
+                            {activeDefinition.adapter === "opencode" && !willExposeHost("ingressHost", "ingress") && (
                               <p className="text-xs text-muted-foreground -mt-2 mb-2">
                                 The opencode web UI has no embedded tab. Without an external URL, use the Terminal tab.
                               </p>
