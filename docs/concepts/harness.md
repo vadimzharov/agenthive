@@ -158,6 +158,35 @@ definition (registry, k8s-sandbox, …) run in a dedicated namespace
 ResourceQuota and LimitRange, a default-deny ingress NetworkPolicy, and
 per-peer allow policies from the definition's `access` entries.
 
+### Skills
+
+Skills are `SKILL.md` files that give the agent instructions. Each agent
+type reads them from a different location:
+
+| Agent | Skill directory |
+|---|---|
+| Claude Code | `~/.claude/skills/<name>/SKILL.md` |
+| Codex CLI | `~/.agents/skills/<name>/SKILL.md` |
+| opencode | `~/.config/opencode/skills/<name>/SKILL.md` |
+
+Each AgentHive skill comes from a Kubernetes ConfigMap. For Claude Code and
+opencode, the skill's folder is mounted as a whole. For Codex, every file
+in a skill (`SKILL.md` plus helper files such as the browser skill's
+`cdpshot.mjs`) is mounted on its own as a regular file, because Codex
+skips skill files that are symbolic links. Skills you add yourself in these
+folders stay on the agent's config volume, next to AgentHive's.
+
+**Skill content changes.** When a skill's content changes (an override on
+the Harness page, a custom skill's content, or a capability's skill),
+Claude Code and opencode agents get the new content without a restart.
+**A Codex agent sees the change only after a restart**: Kubernetes doesn't
+update a file mounted on its own. Adding or removing a skill from an agent
+needs a restart for every agent type.
+
+**Removed skills.** When a skill is removed, AgentHive cleans up its
+leftover empty `SKILL.md` stubs on the next agent start. An empty skill
+directory may remain and is harmless.
+
 ## Example harnesses
 
 The same platform can produce very different blast radii:
