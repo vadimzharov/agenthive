@@ -780,6 +780,7 @@ run_capability_row() {
         code-server) capability=code-server ;;
         registry) capability=registry ;;
         terminal) capability=terminal ;;
+        web-share) capability=web-share ;;
         *) fail_row "$row" "$((SECONDS-start))s" "unknown capability selector $field"; return 0 ;;
     esac
     payload=$(jq -n --arg name "$PREFIX-$row" --arg agent "$agent" --arg capability "$capability" \
@@ -866,8 +867,131 @@ run_capability_row() {
                 fi
             fi
             ;;
+        web-share)
+            # No special per-capability check beyond phase=Running and health.
+            ;;
     esac
     pass_row "$row" "$((SECONDS-start))s" "$field enabled"
+    cleanup_row_ids "$row"
+}
+
+# run_all_caps_row creates an agent with every compatible built-in capability
+# from the catalog, asserts phase=Running, waits 30 s, then checks stable health.
+run_all_caps_row() {
+    local row=$1 agent=$2 start=$SECONDS
+    local caps_json cap_ids skipped payload instance id detail
+
+    caps_json=$(ah_curl_short "$AH/api/capabilities" 2>/dev/null) || {
+        fail_row "$row" "$((SECONDS-start))s" 'could not list capabilities'
+        cleanup_row_ids "$row"
+        return 0
+    }
+
+    # Build the set of capability IDs to include.
+    # Filter: compatible with agent type, persistent mode, skip browser (use full
+    # browser, not headless — headless keeps its own row), skip agenthive-access
+    # when auth.mode is none, skip conflicts.
+    local auth_mode
+    auth_mode=$(ah_curl_short "$AH/api/auth/config" 2>/dev/null | jq -r '.mode // "local"' 2>/dev/null || echo "local")
+
+    # Collect IDs and reasons for skipped capabilities.
+    cap_ids="[]"
+    skipped=""
+    while IFS= read -r line; do
+        local cap_id cap_agent_types cap_modes cap_admin_only cap_conflicts
+        cap_id=$(printf '%s' "$line" | jq -r '.id // empty')
+        [[ -n "$cap_id" ]] || continue
+        cap_agent_types=$(printf '%s' "$line" | jq -c '.compatibility.agentTypes // []')
+        cap_modes=$(printf '%s' "$line" | jq -c '.compatibility.modes // []')
+        cap_admin_only=$(printf '%s' "$line" | jq -r '.requires.adminOnly // false')
+        cap_conflicts=$(printf '%s' "$line" | jq -c '.conflictsWith // []')
+
+        # Check agent type compatibility
+        if ! jq -e --arg agent "$agent" 'index($agent) != null or index("*") != null' <<<"$cap_agent_types" >/dev/null 2>&1; then
+            skipped+="; skipped $cap_id (agent type mismatch)"
+            continue
+        fi
+
+        # Must support persistent mode
+        if ! jq -e 'index("persistent") != null' <<<"$cap_modes" >/dev/null 2>&1; then
+            skipped+="; skipped $cap_id (not persistent)"
+            continue
+        fi
+
+        # Skip agenthive-access when auth.mode is none
+        if [[ "$cap_id" == "agenthive-access" && "$auth_mode" == "none" ]]; then
+            skipped+="; skipped $cap_id (auth.mode=none)"
+            continue
+        fi
+
+        # Skip if adminOnly is true and auth.mode is none (no admin user)
+        if [[ "$cap_admin_only" == "true" && "$auth_mode" == "none" ]]; then
+            skipped+="; skipped $cap_id (adminOnly)"
+            continue
+        fi
+
+        # Skip browser-headless (we use full browser for all-caps)
+        if [[ "$cap_id" == "browser-headless" ]]; then
+            skipped+="; skipped $cap_id (use browser instead)"
+            continue
+        fi
+
+        # Skip if conflicts with an already-selected capability
+        local has_conflict=false
+        while IFS= read -r conflict_id; do
+            [[ -n "$conflict_id" ]] || continue
+            if jq -e --arg cid "$conflict_id" 'index($cid) != null' <<<"$cap_ids" >/dev/null 2>&1; then
+                has_conflict=true
+                break
+            fi
+        done < <(jq -r '.[]?' <<<"$cap_conflicts")
+        if $has_conflict; then
+            skipped+="; skipped $cap_id (conflicts with selected)"
+            continue
+        fi
+
+        cap_ids=$(jq -c --arg id "$cap_id" '. + [$id]' <<<"$cap_ids")
+    done < <(jq -c '.[]?' <<<"$caps_json")
+
+    # Build payload with all selected capabilities
+    local caps_obj="{}"
+    while IFS= read -r cid; do
+        [[ -n "$cid" ]] || continue
+        caps_obj=$(jq -c --arg id "$cid" '. + {($id): {}}' <<<"$caps_obj")
+    done < <(jq -r '.[]?' <<<"$cap_ids")
+
+    payload=$(jq -n --arg name "$PREFIX-$row" --arg agent "$agent" --argjson caps "$caps_obj" \
+        '{name:$name, agentType:$agent, capabilities:$caps}')
+
+    if ! instance=$(create_instance "$payload"); then
+        fail_row "$row" "$((SECONDS-start))s" "$(create_failure_detail 'create, wait, or spec check failed')"
+        cleanup_row_ids "$row"
+        return 0
+    fi
+
+    id=$(jq -r '.spec.id' <<<"$instance")
+
+    # First health check (immediately after Running)
+    local health_detail
+    if ! health_detail=$(check_pod_stable_health "$id"); then
+        fail_row "$row" "$((SECONDS-start))s" "initial health check failed: $health_detail"
+        cleanup_row_ids "$row"
+        return 0
+    fi
+
+    # Settle period for all-caps rows
+    sleep 30
+
+    # Final health check after settle
+    if ! health_detail=$(check_pod_stable_health "$id"); then
+        fail_row "$row" "$((SECONDS-start))s" "post-settle health check failed: $health_detail"
+        cleanup_row_ids "$row"
+        return 0
+    fi
+
+    detail="caps: $(jq -r 'join(",")' <<<"$cap_ids")"
+    [[ -n "$skipped" ]] && detail+="$skipped"
+    pass_row "$row" "$((SECONDS-start))s" "phase=Running, health OK, $detail"
     cleanup_row_ids "$row"
 }
 
@@ -928,6 +1052,45 @@ pod_has_running_container() {
             any(.status.containerStatuses[]?;
                 .name==$container and (.ready == true or .state.running != null)))
     ' <<<"$pods_json" >/dev/null 2>&1
+}
+
+# check_pod_stable_health asserts every container and init container in the
+# instance namespace is healthy: ready/completed, restartCount == 0, no
+# CrashLoopBackOff.  Prints a detail string on failure.  Returns 0 on success.
+# Optional $2 is a kubectl replacement function name (for self-tests).
+check_pod_stable_health() {
+    local id=$1 _kubectl_fn=${2:-kubectl} namespace="hive-$id" pods_json
+    pods_json=$($_kubectl_fn get pods -n "$namespace" -o json 2>/dev/null) || {
+        printf 'could not list pods in %s' "$namespace"
+        return 1
+    }
+    local violations
+    violations=$(jq -r '
+        [
+            .items[]? |
+            (.metadata.name) as $pod |
+            # Init containers: must be terminated with reason Completed, restartCount 0
+            ((.status.initContainerStatuses // []) | .[] |
+                select(
+                    (.state.terminated.reason // "") != "Completed" or
+                    (.restartCount // 0) > 0
+                ) |
+                "init \(.name) in \($pod): reason=\(.state.terminated.reason // "unknown"), restarts=\(.restartCount // 0)") ,
+            # Regular containers: must be ready, restartCount 0, no CrashLoopBackOff
+            ((.status.containerStatuses // []) | .[] |
+                select(
+                    .ready != true or
+                    (.restartCount // 0) > 0 or
+                    (.state.waiting.reason // "") == "CrashLoopBackOff"
+                ) |
+                "container \(.name) in \($pod): ready=\(.ready // "false"), restarts=\(.restartCount // 0), waiting=\(.state.waiting.reason // "none")")
+        ] | join("; ")
+    ' <<<"$pods_json" 2>/dev/null || true)
+    if [[ -n "$violations" ]]; then
+        printf '%s' "$violations"
+        return 1
+    fi
+    return 0
 }
 
 run_codeserver_row() {
@@ -1939,6 +2102,10 @@ run_row() {
         create-codeserver) run_codeserver_row "$row_name" ;;
          create-terminal) run_capability_row "$row_name" terminal ;;
          create-registry) run_capability_row "$row_name" registry ;;
+         create-web-share) run_capability_row "$row_name" web-share ;;
+         create-opencode-all-caps) run_all_caps_row "$row_name" opencode ;;
+         create-claude-all-caps) run_all_caps_row "$row_name" claude ;;
+         create-codex-all-caps) run_all_caps_row "$row_name" codex ;;
         create-task) run_task_row ;;
         edit-restart) run_edit_restart ;;
         stop-start) run_stop_start ;;
@@ -2446,6 +2613,102 @@ v0.5.2")
         selftest_fail 'delete row should fail when check instance creation fails'
     }
     unset -f create_instance
+
+    # ---- check_pod_stable_health self-tests ----
+    # Override kubectl to return canned pod JSON for health checks.
+    local _canned_pod_json=""
+    kubectl_health() {
+        if [[ "$1" == "get" && "$2" == "pods" ]]; then
+            printf '%s' "$_canned_pod_json"
+            return 0
+        fi
+        return 1
+    }
+
+    # Test 1: healthy pod (all containers ready, init containers completed)
+    _canned_pod_json='{"items":[{"metadata":{"name":"agent-0"},"spec":{"containers":[{"name":"agent"},{"name":"toolbox"}]},"status":{"initContainerStatuses":[{"name":"init","ready":true,"restartCount":0,"state":{"terminated":{"reason":"Completed"}}}],"containerStatuses":[{"name":"agent","ready":true,"restartCount":0},{"name":"toolbox","ready":true,"restartCount":0}]}}]}'
+    if check_pod_stable_health _test_health kubectl_health >/dev/null 2>&1; then
+        printf 'PASS check_pod_stable_health: healthy pod passes\n'
+        count=$((count + 1))
+    else
+        selftest_fail 'check_pod_stable_health: healthy pod should pass'
+    fi
+
+    # Test 2: sidecar restarted once (restartCount > 0)
+    _canned_pod_json='{"items":[{"metadata":{"name":"agent-0"},"spec":{"containers":[{"name":"agent"},{"name":"code-server"}]},"status":{"containerStatuses":[{"name":"agent","ready":true,"restartCount":0},{"name":"code-server","ready":true,"restartCount":1}]}}]}'
+    local _health_detail
+    if _health_detail=$(check_pod_stable_health _test_health kubectl_health 2>/dev/null); then
+        selftest_fail 'check_pod_stable_health: restarted sidecar should fail'
+    else
+        [[ "$_health_detail" == *code-server* ]] && {
+            printf 'PASS check_pod_stable_health: restarted sidecar detected\n'
+            count=$((count + 1))
+        } || {
+            selftest_fail 'check_pod_stable_health: restart detail should name container'
+        }
+    fi
+
+    # Test 3: CrashLoopBackOff
+    _canned_pod_json='{"items":[{"metadata":{"name":"agent-0"},"spec":{"containers":[{"name":"agent"},{"name":"web-share"}]},"status":{"containerStatuses":[{"name":"agent","ready":true,"restartCount":0},{"name":"web-share","ready":false,"restartCount":3,"state":{"waiting":{"reason":"CrashLoopBackOff"}}}]}}]}'
+    if _health_detail=$(check_pod_stable_health _test_health kubectl_health 2>/dev/null); then
+        selftest_fail 'check_pod_stable_health: CrashLoopBackOff should fail'
+    else
+        [[ "$_health_detail" == *CrashLoopBackOff* ]] && {
+            printf 'PASS check_pod_stable_health: CrashLoopBackOff detected\n'
+            count=$((count + 1))
+        } || {
+            selftest_fail 'check_pod_stable_health: CrashLoopBackOff detail should name reason'
+        }
+    fi
+
+    # Test 4: init container failed (terminated reason != Completed)
+    _canned_pod_json='{"items":[{"metadata":{"name":"agent-0"},"spec":{"containers":[{"name":"agent"}]},"status":{"initContainerStatuses":[{"name":"clone","ready":false,"restartCount":0,"state":{"terminated":{"reason":"Error","exitCode":1}}}],"containerStatuses":[{"name":"agent","ready":true,"restartCount":0}]}}]}'
+    if _health_detail=$(check_pod_stable_health _test_health kubectl_health 2>/dev/null); then
+        selftest_fail 'check_pod_stable_health: failed init container should fail'
+    else
+        [[ "$_health_detail" == *clone* ]] && {
+            printf 'PASS check_pod_stable_health: failed init container detected\n'
+            count=$((count + 1))
+        } || {
+            selftest_fail 'check_pod_stable_health: init failure detail should name container'
+        }
+    fi
+    unset -f kubectl_health
+
+    # ---- Coverage guard: every seed must have a row ----
+    # Reads seed names from internal/capabilityseeds/seeds/ and checks each
+    # appears in run_row's case statement or has an exemption comment.
+    local seed_dir="internal/capabilityseeds/seeds"
+    if [[ -d "$seed_dir" ]]; then
+        local _seed_names _seed_name _covered
+        _seed_names=$(find "$seed_dir" -maxdepth 1 -name '*.yaml' -printf '%f\n' | sort)
+        local _case_block
+        _case_block=$(sed -n '/^run_row()/{:a;n;/^}/!ba;p}' "$0" | sed -n '/case "$row_name"/,/^    esac/p')
+        while IFS= read -r _seed_name; do
+            [[ -n "$_seed_name" ]] || continue
+            local _seed_cap
+            _seed_cap=$(grep -m1 '^\s*metadata:' "$seed_dir/$_seed_name" -A1 | tail -1 | sed 's/.*name: //' | tr -d '[:space:]')
+            [[ -n "$_seed_cap" ]] || continue
+            # Check if the capability name appears in the case statement or in an
+            # exemption comment (line containing the name and "covered by" or "all-caps").
+            _covered=false
+            if grep -q "$_seed_cap" <<<"$_case_block"; then
+                _covered=true
+            fi
+            if grep -q "$_seed_cap" "$0" 2>/dev/null; then
+                # Check for exemption comment near the case statement
+                if grep -E "covered by|all-caps" "$0" | grep -q "$_seed_cap"; then
+                    _covered=true
+                fi
+            fi
+            if $_covered; then
+                printf 'PASS coverage guard: seed %s has a row\n' "$_seed_cap"
+                count=$((count + 1))
+            else
+                selftest_fail "coverage guard: seed $_seed_cap has no corresponding row"
+            fi
+        done <<<"$_seed_names"
+    fi
 
     printf '\nSelf-tests: %s passed, %s failure(s)\n' "$count" "$_st_fails"
     (( _st_fails == 0 )) || return 1

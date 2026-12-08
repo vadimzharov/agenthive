@@ -82,6 +82,10 @@ unless `--rows` selects a subset.
 | `create-sandbox` | POST with `capabilities.k8s-sandbox:{}`. | `phase=Running`, `hive-<id>-sandbox` namespace exists, agent container has SA token, browser sidecar does not | — | ~2 min |
 | `create-codeserver` | POST with `code-server.ide.external:true` and an explicit host under the configured domain. SKIP if no public domain/routing is configured. | `phase=Running`, an agent pod has the code-server sidecar container, route (HTTPRoute with matching configured parentRefs or Ingress) exists for the host, and the API's `codeServerUrl` contains that host | Public domain and routing settings | ~2 min |
 | `create-terminal` | POST with `capabilities.terminal:{}`. | `phase=Running`, `spec.capabilities.terminal` is present | — | ~2 min |
+| `create-web-share` | POST with `capabilities.web-share:{}`. | `phase=Running` | — | ~2 min |
+| `create-opencode-all-caps` | POST with every compatible built-in capability from `GET /api/capabilities`. Settle 30 s. Check all containers. | `phase=Running`, all containers ready with 0 restarts after settle | — | ~3 min |
+| `create-claude-all-caps` | Same for claude. | Same | — | ~3 min |
+| `create-codex-all-caps` | Same for codex. | Same | — | ~3 min |
 | `create-task` | POST with `mode:task`, LLM settings from `/api/settings/llm-endpoints`. Poll to Succeeded. | `phase=Succeeded`, `taskStatus=Succeeded`, `taskOutput` non-empty | LLM endpoint + env credential | ~3 min |
 | `edit-restart` | Create opencode, PUT `resourceLimitsMemory:3Gi`, POST restart. | `phase=Running`, `restartPending:false`, spec reflects change, pod UID changed | — | ~2 min |
 | `stop-start` | Create opencode with buildkit + sandbox, put a Deployment (replicas 2) and a bare Pod into the sandbox, GET stop-preview, POST stop, assert `Stopped`, all sandbox Deployment/StatefulSet replicas 0, bare Pod still running; POST start, assert `Running`, replicas restored to 2. | `phase=Stopped` after stop, sandbox Deployments at 0, bare Pod alive, `phase=Running` after start, replicas restored | — | ~3 min |
