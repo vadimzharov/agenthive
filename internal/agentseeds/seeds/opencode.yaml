@@ -19,11 +19,20 @@ spec:
   saveConfig:
     enabled: true
     excludes: [./node_modules, ./lost+found]
-  env: []
+  env:
+    - {name: XDG_CONFIG_HOME, value: /home/opencode/.config}
+    - {name: XDG_DATA_HOME, value: /home/opencode/.local/share}
+    - {name: XDG_STATE_HOME, value: /home/opencode/.local/state}
+    - {name: GOPATH, value: /home/opencode/.local/share/opencode/go}
+    - {name: GOMODCACHE, value: /home/opencode/.local/share/opencode/go/pkg/mod}
+    - {name: GOCACHE, value: /home/opencode/.local/share/opencode/go/build-cache}
+    - {name: NPM_CONFIG_CACHE, value: /home/opencode/.local/share/opencode/npm-cache}
+    - {name: DOCKER_CONFIG, value: /home/opencode/.docker}
+    - {name: GIT_CONFIG_GLOBAL, value: /home/opencode/.config/opencode/.gitconfig}
   files:
     - path: /home/opencode/.config/opencode/opencode.json
       mode: overlay
-      content: "{}"
+      fromAdapter: true
   llm:
     keyEnv: LLM_API_KEY
   setup: |
@@ -33,7 +42,7 @@ spec:
       command: [opencode, web, --hostname, 0.0.0.0, --port, "4096"]
       port: 4096
       passwordEnv: OPENCODE_SERVER_PASSWORD
-      terminal: {command: [opencode]}
+      terminal: {command: [opencode, attach, http://127.0.0.1:4096]}
   task:
     command: [opencode, run, --auto, --format, json]
     session:

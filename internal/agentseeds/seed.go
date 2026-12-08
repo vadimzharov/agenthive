@@ -89,6 +89,7 @@ func seedOne(ctx context.Context, c client.Client, namespace string, seed Seed) 
 	if err := crdseed.SeedOne(ctx, c, &desired, hash(seed.YAML), crdseed.Accessors[*v1alpha1.AgentDefinition]{
 		SpecHash:                   func(d *v1alpha1.AgentDefinition) (string, error) { return SpecHash(d.Spec) },
 		SpecWriteHash:              func(d *v1alpha1.AgentDefinition) (string, error) { return FullSpecHash(d.Spec) },
+		NewerOnSeedDrift:           true,
 		SpecValue:                  func(d *v1alpha1.AgentDefinition) any { return d.Spec },
 		SetSpec:                    func(d, src *v1alpha1.AgentDefinition) { d.Spec = src.Spec },
 		SeedHash:                   func(d *v1alpha1.AgentDefinition) string { return d.Status.SeededHash },

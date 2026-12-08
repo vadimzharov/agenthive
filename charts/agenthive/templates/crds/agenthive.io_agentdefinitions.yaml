@@ -79,13 +79,14 @@ spec:
                   properties:
                     content:
                       type: string
+                    fromAdapter:
+                      type: boolean
                     mode:
                       enum: [overlay, seed, replace]
                       type: string
                     path:
                       type: string
                   required:
-                  - content
                   - mode
                   - path
                   type: object

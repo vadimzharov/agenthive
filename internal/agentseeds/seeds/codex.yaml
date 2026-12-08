@@ -13,23 +13,17 @@ spec:
     config: /home/codex/.codex
     data: /home/codex/.cache
     uploads: /home/codex/.cache/agenthive-uploads
-    skills: /home/codex/.codex/skills
+    skills: /home/codex/.agents/skills
     skillsMount: files
   saveConfig:
     enabled: true
     excludes: [./lost+found, ./app-server-control, ./app-server-daemon]
   env:
-    - {name: CODEX_HOME, value: /home/codex/.codex}
     - {name: GIT_CONFIG_GLOBAL, value: /home/codex/.codex/.gitconfig}
   files:
-    - path: /home/codex/.codex/config.toml
+    - path: /etc/codex/config.toml
       mode: overlay
-      content: |
-        check_for_update_on_startup = false
-        sandbox_mode = "danger-full-access"
-        {{- if .llm.enabled }}
-        model_provider = "llm"
-        {{- end }}
+      fromAdapter: true
   llm:
     keyEnv: LLM_API_KEY
     env: []

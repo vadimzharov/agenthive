@@ -82,9 +82,10 @@ type AgentEnvSpec struct {
 	OmitEmpty bool   `json:"omitEmpty,omitempty"`
 }
 type AgentFileSpec struct {
-	Path    string `json:"path"`
-	Mode    string `json:"mode"`
-	Content string `json:"content"`
+	Path        string `json:"path"`
+	Mode        string `json:"mode"`
+	Content     string `json:"content,omitempty"`
+	FromAdapter bool   `json:"fromAdapter,omitempty"`
 }
 type AgentLLMSpec struct {
 	KeyEnv string         `json:"keyEnv,omitempty"`

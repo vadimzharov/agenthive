@@ -52,6 +52,9 @@ func TestBuiltInDefinitionChartEquivalence(t *testing.T) {
 		if paths["config"] != profile.ConfigHomePath || user["name"] != profile.ConfigOwner || !reflect.DeepEqual(save["excludes"], toAnySlice(profile.ConfigSaveExcludes)) {
 			t.Fatalf("%s seed does not reproduce profile paths/owner/excludes", typ)
 		}
+		if got := paths["skills"]; got == nil {
+			t.Fatalf("%s seed is missing skills path", typ)
+		}
 		interactive := spec["interactive"].(map[string]any)
 		_, hasTerminal := interactive["terminal"]
 		if hasTerminal != profile.TerminalAlwaysOn {
@@ -64,7 +67,7 @@ func TestBuiltInDefinitionChartEquivalence(t *testing.T) {
 		hasCodexConfig := false
 		if files, ok := spec["files"].([]any); ok {
 			for _, rawFile := range files {
-				if file, ok := rawFile.(map[string]any); ok && file["path"] == "/home/codex/.codex/config.toml" {
+				if file, ok := rawFile.(map[string]any); ok && file["path"] == "/etc/codex/config.toml" && file["fromAdapter"] == true {
 					hasCodexConfig = true
 				}
 			}
@@ -81,9 +84,185 @@ func TestBuiltInDefinitionChartEquivalence(t *testing.T) {
 					if !reflect.DeepEqual(legacy, fromSeed) {
 						t.Fatal("seed-derived chart objects differ from legacy profile chart objects")
 					}
+					assertSeedMatchesRenderedPod(t, typ, mode, spec, fromSeed)
 				})
 			}
 		}
+	}
+}
+
+func assertSeedMatchesRenderedPod(t *testing.T, typ AgentType, mode string, spec map[string]any, objects map[string]any) {
+	t.Helper()
+	envs := map[string]string{}
+	mounts := map[string]bool{}
+	ports := map[int]bool{}
+	var renderedResources any
+	var visit func(any)
+	visit = func(v any) {
+		switch x := v.(type) {
+		case map[string]any:
+			if containerPorts, ok := x["ports"].([]any); ok {
+				for _, raw := range containerPorts {
+					if p, ok := raw.(map[string]any); ok {
+						if n, ok := p["containerPort"].(float64); ok {
+							ports[int(n)] = true
+						}
+					}
+				}
+			}
+			if x["name"] == "agent" {
+				if r, ok := x["resources"].(map[string]any); ok && r["requests"] != nil {
+					renderedResources = r
+				}
+			}
+			if rows, ok := x["env"].([]any); ok {
+				for _, row := range rows {
+					if e, ok := row.(map[string]any); ok {
+						if name, ok := e["name"].(string); ok {
+							if value, ok := e["value"].(string); ok {
+								envs[name] = value
+							}
+						}
+					}
+				}
+			}
+			if rows, ok := x["volumeMounts"].([]any); ok {
+				for _, row := range rows {
+					if m, ok := row.(map[string]any); ok {
+						if path, ok := m["mountPath"].(string); ok {
+							mounts[path] = true
+						}
+					}
+				}
+			}
+			for _, value := range x {
+				visit(value)
+			}
+		case []any:
+			for _, value := range x {
+				visit(value)
+			}
+		}
+	}
+	for _, object := range objects {
+		visit(object)
+	}
+	for _, raw := range spec["env"].([]any) {
+		e := raw.(map[string]any)
+		if envs[e["name"].(string)] != e["value"].(string) {
+			t.Errorf("%s rendered env %s=%q, seed specifies %q", typ, e["name"], envs[e["name"].(string)], e["value"])
+		}
+	}
+	paths := spec["paths"].(map[string]any)
+	for _, key := range []string{"config", "data"} {
+		if !mounts[paths[key].(string)] {
+			t.Errorf("%s rendered pod does not mount seed %s path %q", typ, key, paths[key])
+		}
+	}
+	if envs["HOME"] != spec["user"].(map[string]any)["home"] {
+		t.Errorf("%s rendered HOME=%q, seed user.home=%q", typ, envs["HOME"], spec["user"].(map[string]any)["home"])
+	}
+	if mode == "persistent" && envs["AGENTHIVE_UPLOADS_DIR"] != paths["uploads"] {
+		t.Errorf("%s rendered uploads path=%q, seed=%q", typ, envs["AGENTHIVE_UPLOADS_DIR"], paths["uploads"])
+	}
+	skills := paths["skills"].(string)
+	mountedSkills := mounts[skills]
+	for path := range mounts {
+		if strings.HasPrefix(path, strings.TrimSuffix(skills, "/")+"/") {
+			mountedSkills = true
+		}
+	}
+	if !mountedSkills {
+		t.Errorf("%s rendered pod does not mount skills at seed path %q", typ, skills)
+	}
+	if files, ok := spec["files"].([]any); ok {
+		for _, raw := range files {
+			file := raw.(map[string]any)
+			if file["fromAdapter"] == true {
+				continue
+			}
+			if !mounts[file["path"].(string)] {
+				t.Errorf("%s rendered pod does not mount seed file %q", typ, file["path"])
+			}
+		}
+	}
+	if task, ok := spec["task"].(map[string]any); ok {
+		want := task["command"].([]any)
+		got, err := taskCLIFor(typ, "", false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) < len(want) {
+			t.Fatalf("%s task CLI shorter than seed command", typ)
+		}
+		for i := range want {
+			if got[i] != want[i] {
+				t.Errorf("%s task command[%d]=%q, seed=%q", typ, i, got[i], want[i])
+			}
+		}
+	}
+	if mode == "persistent" {
+		if resources, ok := spec["resources"].(map[string]any); ok && !reflect.DeepEqual(renderedResources, resources) {
+			t.Errorf("%s rendered resources %v differ from seed %v", typ, renderedResources, resources)
+		}
+	}
+	if interactive, ok := spec["interactive"].(map[string]any); ok {
+		if web, ok := interactive["web"].(map[string]any); ok && mode == "persistent" {
+			port := int(web["port"].(float64))
+			if !ports[port] {
+				t.Errorf("%s rendered pod lacks web port %d from seed", typ, port)
+			}
+			if _, ok := web["terminal"]; !ok {
+				t.Errorf("%s seed web surface lacks its current terminal attach command", typ)
+			}
+		}
+	}
+}
+
+func TestCodexAdapterConfigBytes(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		spec StoredSpec
+		want string
+	}{
+		{"gateway-off", StoredSpec{}, `check_for_update_on_startup = false
+sandbox_mode = "danger-full-access"
+
+[shell_environment_policy]
+ignore_default_excludes = true
+
+[tui]
+alternate_screen = "never"
+`},
+		{"gateway-on", StoredSpec{LLMBaseURL: `https://gateway.example/v1?x="quoted"`, LLMModels: []string{`model "one"`}}, `check_for_update_on_startup = false
+sandbox_mode = "danger-full-access"
+model = "model \"one\""
+model_provider = "llm"
+
+[shell_environment_policy]
+ignore_default_excludes = true
+
+[tui]
+alternate_screen = "never"
+
+[model_providers.llm]
+name = "LLM gateway"
+base_url = "https://gateway.example/v1?x=\"quoted\""
+env_key = "LLM_API_KEY"
+wire_api = "responses"
+stream_idle_timeout_ms = 300000
+stream_max_retries = 10
+`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := buildCodexConfigTOML(tc.spec)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != tc.want {
+				t.Fatalf("generated TOML differs byte-for-byte\n got: %q\nwant: %q", got, tc.want)
+			}
+		})
 	}
 }
 
@@ -99,7 +278,7 @@ func renderDefinitionFixture(t *testing.T, c *chart.Chart, typ, mode string, bro
 	t.Helper()
 	values, err := chartutil.ToRenderValues(c, map[string]interface{}{
 		"agentType": typ, "mode": mode, "task": map[string]interface{}{"instructions": "golden probe"},
-		"browser": map[string]interface{}{"enabled": browser}, "image": map[string]interface{}{"repository": repository, "tag": tag},
+		"browser": map[string]interface{}{"enabled": browser}, "skills": map[string]interface{}{"browser": map[string]interface{}{"enabled": true, "content": "fixture"}}, "image": map[string]interface{}{"repository": repository, "tag": tag},
 		"runtimeImage": map[string]interface{}{"repository": "example/runtime", "tag": "test"}, "toolbox": map[string]interface{}{"enabled": false}, "buildkit": map[string]interface{}{"enabled": true, "namespace": "test-build"},
 	}, chartutil.ReleaseOptions{Name: "golden", Namespace: "default"}, nil)
 	if err != nil {

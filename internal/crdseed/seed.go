@@ -22,7 +22,10 @@ type Accessors[T client.Object] struct {
 	SpecHash func(T) (string, error)
 	// SpecWriteHash detects actual spec writes even when SpecHash intentionally
 	// omits user-overridable fields from the seeded/edit baseline.
-	SpecWriteHash              func(T) (string, error)
+	SpecWriteHash func(T) (string, error)
+	// NewerOnSeedDrift opts a kind into comparing the live spec projection
+	// when only seed content changes. Existing kinds retain baseline behavior.
+	NewerOnSeedDrift           bool
 	SpecValue                  func(T) any
 	SetSpec                    func(object, desired T)
 	SeedHash                   func(T) string
@@ -101,7 +104,11 @@ func SeedOne[T client.Object](ctx context.Context, c client.Client, desired T, s
 	// seed differs from the recorded seed and the live spec differs from the
 	// current seed projection. This also covers fields excluded from the edit
 	// hash (for example a version pin) without confusing them with a pin.
-	return setNewerStatus(ctx, c, existing, a, baseline != baselineSpecHash || (a.SeedHash(existing) != seedHash && liveHash != projectedHash))
+	newer := baseline != baselineSpecHash
+	if a.NewerOnSeedDrift {
+		newer = newer || (a.SeedHash(existing) != seedHash && liveHash != projectedHash)
+	}
+	return setNewerStatus(ctx, c, existing, a, newer)
 }
 
 func isPureSubset[T client.Object](live, desired T, a Accessors[T]) bool {
