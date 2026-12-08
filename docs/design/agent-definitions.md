@@ -50,12 +50,14 @@ An agent type is hardcoded in four layers:
 - **Go.** `AgentType` constants and the `agentProfiles` registry in
   `internal/instances/agents.go` (default image, config home, config
   owner, save excludes, `TerminalAlwaysOn`). On top of that, `switch` or
-  `if` on the type in about 13 files: `taskrunner.go` (task CLI, session
+  `if` on the type across the runtime and UI: `taskrunner.go` (task CLI, session
   IDs, opencode's awk output projector), `secrets.go` and
   `provisioner.go` (which Service has the terminal), `upload.go` (uploads
   folder), `identity.go` (`ui` vs `tty` host suffix),
   `capabilities_normalize.go`/`capabilities_api.go` (terminal built in
-  for Claude/Codex, opencode-only terminal), `hostconflict.go`.
+  for Claude/Codex, opencode-only terminal), `hostconflict.go`. Codex
+  skills mount as individual files; Claude and opencode use a folder mount
+  (#741).
 - **LLM gateway wiring**, three mechanisms: a generated `opencode.json`
   merged with the admin's own JSON (`opencode_config.go`, #128), a
   generated Codex `config.toml` (`codex_config.go`), and
@@ -121,6 +123,7 @@ spec:
       version: "2.3.1"            # exact version, required (no ranges, no "latest")
       integrity: "sha512-…"       # optional: tarball integrity, verified
       ignoreScripts: false        # some CLIs need postinstall (native binaries)
+      bin: claude                 # optional; defaults to the package's single bin
     baseImage: node:22-alpine     # the pod's main image; also runs the install
   # install:
   #   image: ghcr.io/anomalyco/opencode:1.19.6   # the CLI is already in it
@@ -134,6 +137,7 @@ spec:
     data: /home/claude/.cache     # the `data` volume (caches, uploads)
     uploads: /home/claude/.cache/agenthive-uploads
     skills: /home/claude/.claude/skills   # optional; unset = agent has no skills
+    skillsMount: folder            # folder (default) or files (Codex)
   saveConfig:
     enabled: true                 # false = no Save config / restore for this agent
     excludes: ["./lost+found", "./backups"]
@@ -374,8 +378,11 @@ The task runner (`taskrunner.go`) builds its script from `task`:
 | `output` | text | text | adapter | text |
 
 A definition with no `session` block can't **Continue** a task; the UI
-hides the button, the API returns 409. Codex's `resume` goes after `exec`,
-so `resumeArgs` has an optional `position: afterFirst`.
+hides the button, the API returns 409. A session has exactly one capture
+method: `generate: uuid`, `fromOutput` (a regex with one capture group), or
+`fromAdapter: true` (only for an adapter with task-output support).
+`startArgs` and `resumeArgs` use `{position: end | afterFirst, args: [...]}`;
+the position defaults to `end`, while Codex uses `afterFirst`.
 
 ## The built-ins as definitions
 

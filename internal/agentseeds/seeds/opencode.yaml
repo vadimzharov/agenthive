@@ -1,0 +1,46 @@
+apiVersion: agenthive.io/v1alpha1
+kind: AgentDefinition
+metadata:
+  name: opencode
+spec:
+  displayName: opencode
+  hiveLabel: OC
+  summary: OpenCode coding agent.
+  adapter: opencode
+  install:
+    image: ghcr.io/anomalyco/opencode:latest
+  user: {name: opencode, home: /home/opencode}
+  paths:
+    config: /home/opencode/.config/opencode
+    data: /home/opencode/.local/share/opencode
+    uploads: /home/opencode/.local/share/opencode/agenthive-uploads
+    skills: /home/opencode/.config/opencode/skills
+    skillsMount: folder
+  saveConfig:
+    enabled: true
+    excludes: [./node_modules, ./lost+found]
+  env: []
+  files:
+    - path: /home/opencode/.config/opencode/opencode.json
+      mode: overlay
+      content: "{}"
+  llm:
+    keyEnv: LLM_API_KEY
+  setup: |
+    mkdir -p "$HOME/.config/opencode"
+  interactive:
+    web:
+      command: [opencode, web, --hostname, 0.0.0.0, --port, "4096"]
+      port: 4096
+      passwordEnv: OPENCODE_SERVER_PASSWORD
+      terminal: {command: [opencode]}
+  task:
+    command: [opencode, run, --auto, --format, json]
+    session:
+      fromAdapter: true
+      resumeArgs: {position: end, args: [--session, "{{ .sessionId }}"]}
+    output: adapter
+  resources:
+    requests: {cpu: 250m, memory: 512Mi}
+    limits: {memory: 2Gi}
+  modes: [persistent, task]

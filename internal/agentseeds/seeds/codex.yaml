@@ -1,0 +1,49 @@
+apiVersion: agenthive.io/v1alpha1
+kind: AgentDefinition
+metadata:
+  name: codex
+spec:
+  displayName: Codex CLI
+  hiveLabel: CX
+  summary: OpenAI Codex command-line coding agent.
+  install:
+    image: node:22-alpine
+  user: {name: codex, home: /home/codex}
+  paths:
+    config: /home/codex/.codex
+    data: /home/codex/.cache
+    uploads: /home/codex/.cache/agenthive-uploads
+    skills: /home/codex/.codex/skills
+    skillsMount: files
+  saveConfig:
+    enabled: true
+    excludes: [./lost+found, ./app-server-control, ./app-server-daemon]
+  env:
+    - {name: CODEX_HOME, value: /home/codex/.codex}
+    - {name: GIT_CONFIG_GLOBAL, value: /home/codex/.codex/.gitconfig}
+  files:
+    - path: /home/codex/.codex/config.toml
+      mode: overlay
+      content: |
+        check_for_update_on_startup = false
+        sandbox_mode = "danger-full-access"
+        {{- if .llm.enabled }}
+        model_provider = "llm"
+        {{- end }}
+  llm:
+    keyEnv: LLM_API_KEY
+    env: []
+  setup: |
+    mkdir -p "$HOME/.codex"
+  interactive:
+    terminal: {command: [codex]}
+  task:
+    command: [codex, exec, --dangerously-bypass-approvals-and-sandbox]
+    session:
+      fromOutput: 'session id: ([0-9a-f-]+)'
+      resumeArgs: {position: afterFirst, args: [resume, "{{ .sessionId }}"]}
+    output: text
+  resources:
+    requests: {cpu: 250m, memory: 512Mi}
+    limits: {memory: 2Gi}
+  modes: [persistent, task]

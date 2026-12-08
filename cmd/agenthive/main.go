@@ -36,6 +36,7 @@ import (
 	crtlClient "sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/vadimzharov/agenthive/internal/agenthivetls"
+	"github.com/vadimzharov/agenthive/internal/agentseeds"
 	"github.com/vadimzharov/agenthive/internal/apikeys"
 	"github.com/vadimzharov/agenthive/internal/apiserver"
 	"github.com/vadimzharov/agenthive/internal/capabilityseeds"
@@ -245,6 +246,12 @@ func run() error {
 	}
 	if err := capabilityseeds.SeedCapabilities(context.Background(), seedClient, storeNamespace); err != nil {
 		return fmt.Errorf("seeding capabilities: %w", err)
+	}
+	if err := agentseeds.SeedDefinitions(context.Background(), seedClient, storeNamespace); err != nil {
+		return fmt.Errorf("seeding agent definitions: %w", err)
+	}
+	if err := agentseeds.SetupValidator(mgr); err != nil {
+		return fmt.Errorf("setting up the AgentDefinition validator: %w", err)
 	}
 	// Migrate any saved Harness skill overrides into the AgentCapability CRs.
 	if err := capabilityseeds.MigrateHarnessSkillOverrides(context.Background(), seedClient, storeNamespace, agentSettings); err != nil {

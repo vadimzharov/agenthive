@@ -1,0 +1,43 @@
+apiVersion: agenthive.io/v1alpha1
+kind: AgentDefinition
+metadata:
+  name: claude
+spec:
+  displayName: Claude Code
+  hiveLabel: CC
+  summary: Anthropic's terminal coding agent.
+  install:
+    image: node:22-alpine
+  user: {name: claude, home: /home/claude}
+  paths:
+    config: /home/claude/.claude
+    data: /home/claude/.cache
+    uploads: /home/claude/.cache/agenthive-uploads
+    skills: /home/claude/.claude/skills
+    skillsMount: folder
+  saveConfig:
+    enabled: true
+    excludes: [./lost+found, ./backups]
+  env:
+    - {name: CLAUDE_CONFIG_DIR, value: /home/claude/.claude}
+    - {name: GIT_CONFIG_GLOBAL, value: /home/claude/.claude/.gitconfig}
+  llm:
+    keyEnv: ANTHROPIC_API_KEY
+    env:
+      - {name: ANTHROPIC_BASE_URL, value: "{{ .llm.baseUrl }}"}
+      - {name: ANTHROPIC_MODEL, value: "{{ .llm.defaultModel }}", omitEmpty: true}
+  setup: |
+    mkdir -p "$HOME/.claude"
+  interactive:
+    terminal: {command: [claude, --add-dir, "$AGENTHIVE_UPLOADS_DIR"]}
+  task:
+    command: [claude, -p, --dangerously-skip-permissions]
+    session:
+      generate: uuid
+      startArgs: {position: end, args: [--session-id, "{{ .sessionId }}"]}
+      resumeArgs: {position: end, args: [--resume, "{{ .sessionId }}"]}
+    output: text
+  resources:
+    requests: {cpu: 250m, memory: 512Mi}
+    limits: {memory: 2Gi}
+  modes: [persistent, task]
