@@ -1,13 +1,160 @@
 package apiserver
 
 import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/agentseeds"
 	"github.com/vadimzharov/agenthive/internal/crdseed"
+	apiMeta "k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
+
+type definitionTestAuth struct{ role string }
+
+func (a definitionTestAuth) Auth(*http.Request) (Identity, error) {
+	return Identity{Subject: "test:" + a.role, Role: a.role}, nil
+}
+
+func TestAgentDefinitionRoutesIntegration(t *testing.T) {
+	s := newCatalogTestServer(t)
+	scheme := runtime.NewScheme()
+	_ = clientgoscheme.AddToScheme(scheme)
+	_ = v1alpha1.AddToScheme(scheme)
+	c := fakeclient.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(&v1alpha1.AgentDefinition{}).Build()
+	ctx := context.Background()
+	if err := agentseeds.SeedDefinitions(ctx, c, "agenthive"); err != nil {
+		t.Fatal(err)
+	}
+	var seeded v1alpha1.AgentDefinitionList
+	if err := c.List(ctx, &seeded); err != nil {
+		t.Fatal(err)
+	}
+	for i := range seeded.Items {
+		d := &seeded.Items[i]
+		apiMeta.SetStatusCondition(&d.Status.Conditions, agentseeds.ValidateDefinition(d))
+		if err := c.Status().Update(ctx, d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.SetDefinitionClient(c)
+	s.provisioner.SetDefinitionClient(c, "agenthive")
+	s.authMode = AuthModeProxy
+	s.authenticator = definitionTestAuth{role: "admin"}
+
+	request := func(method, path string, body any) *httptest.ResponseRecorder {
+		var r *http.Request
+		if body == nil {
+			r = httptest.NewRequest(method, path, nil)
+		} else {
+			b, err := json.Marshal(body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			r = httptest.NewRequest(method, path, strings.NewReader(string(b)))
+			r.Header.Set("Content-Type", "application/json")
+		}
+		rec := httptest.NewRecorder()
+		s.mux.ServeHTTP(rec, r)
+		return rec
+	}
+	writeRequests := []struct{ method, path string }{
+		{http.MethodPost, "/api/agent-definitions"}, {http.MethodPut, "/api/agent-definitions/i642-custom"},
+		{http.MethodDelete, "/api/agent-definitions/i642-custom"}, {http.MethodPost, "/api/agent-definitions/validate"},
+	}
+	s.authenticator = definitionTestAuth{role: "user"}
+	for _, tc := range writeRequests {
+		if got := request(tc.method, tc.path, map[string]any{}).Code; got != http.StatusForbidden {
+			t.Errorf("non-admin %s %s = %d, want 403", tc.method, tc.path, got)
+		}
+	}
+	s.authenticator = definitionTestAuth{role: "admin"}
+
+	claude, err := s.getDefinition(ctx, "claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	custom := claude.DeepCopy()
+	custom.Name = "i642-custom"
+	custom.ResourceVersion = ""
+	custom.UID = ""
+	custom.CreationTimestamp = metav1.Time{}
+	custom.Finalizers = nil
+	if rec := request(http.MethodPost, "/api/agent-definitions", custom); rec.Code != http.StatusCreated {
+		t.Fatalf("create = %d: %s", rec.Code, rec.Body)
+	}
+	var created v1alpha1.AgentDefinition
+	if err := c.Get(ctx, client.ObjectKey{Namespace: "agenthive", Name: "i642-custom"}, &created); err != nil {
+		t.Fatal(err)
+	}
+	apiMeta.SetStatusCondition(&created.Status.Conditions, agentseeds.ValidateDefinition(&created))
+	if err := c.Status().Update(ctx, &created); err != nil {
+		t.Fatal(err)
+	}
+	if got := request(http.MethodPost, "/api/agent-definitions", custom).Code; got != http.StatusConflict {
+		t.Fatalf("duplicate create = %d", got)
+	}
+	if got := request(http.MethodGet, "/api/agent-definitions/i642-custom", nil).Code; got != http.StatusOK {
+		t.Fatalf("get = %d", got)
+	}
+	if got := request(http.MethodGet, "/api/agent-definitions", nil).Code; got != http.StatusOK {
+		t.Fatalf("list = %d", got)
+	}
+
+	bad := custom.Spec
+	bad.Paths.Config = "relative"
+	rec := request(http.MethodPut, "/api/agent-definitions/i642-custom", bad)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"errors":[{"path":"spec`) || !strings.Contains(rec.Body.String(), "normalized absolute path") {
+		t.Fatalf("invalid spec response = %d %s", rec.Code, rec.Body)
+	}
+	bad = custom.Spec
+	bad.Icon = `<svg><script>alert(1)</script></svg>`
+	if rec = request(http.MethodPut, "/api/agent-definitions/i642-custom", bad); rec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid SVG = %d %s", rec.Code, rec.Body)
+	}
+	updated := custom.Spec
+	updated.Summary = "i642 updated summary"
+	if rec = request(http.MethodPut, "/api/agent-definitions/i642-custom", updated); rec.Code != http.StatusOK {
+		t.Fatalf("update = %d %s", rec.Code, rec.Body)
+	}
+
+	inst := &v1alpha1.AgentInstance{ObjectMeta: metav1.ObjectMeta{Name: "i642-agent", Namespace: "agenthive"}, Spec: v1alpha1.AgentInstanceSpec{ID: "i642-agent", Name: "i642-agent", Namespace: "hive-i642-agent", AgentType: "i642-custom"}}
+	if err := c.Create(ctx, inst); err != nil {
+		t.Fatal(err)
+	}
+	rec = request(http.MethodDelete, "/api/agent-definitions/i642-custom", nil)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "i642-agent") {
+		t.Fatalf("in-use delete = %d %s", rec.Code, rec.Body)
+	}
+	var stored v1alpha1.AgentDefinition
+	if err := c.Get(ctx, client.ObjectKey{Namespace: "agenthive", Name: "i642-custom"}, &stored); err != nil {
+		t.Fatal(err)
+	}
+	if !containsFinalizer(stored.Finalizers, definitionInUseFinalizer) {
+		t.Fatalf("missing in-use finalizer: %v", stored.Finalizers)
+	}
+	if rec = request(http.MethodPost, "/api/instances", map[string]any{"name": "i642-custom-agent", "agentType": "i642-custom"}); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "generic agent pod (#639)") {
+		t.Fatalf("custom agent guard = %d %s", rec.Code, rec.Body)
+	}
+	if err := c.Delete(ctx, inst); err != nil {
+		t.Fatal(err)
+	}
+	if rec = request(http.MethodDelete, "/api/agent-definitions/i642-custom", nil); rec.Code != http.StatusNoContent {
+		t.Fatalf("delete after ref gone = %d %s", rec.Code, rec.Body)
+	}
+	if got := request(http.MethodGet, "/api/agent-definitions/i642-custom", nil).Code; got != http.StatusNotFound {
+		t.Fatalf("deleted definition GET = %d", got)
+	}
+}
 
 func TestAdminDefinitionStatus(t *testing.T) {
 	var d v1alpha1.AgentDefinition
