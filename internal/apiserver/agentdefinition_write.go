@@ -1,0 +1,313 @@
+package apiserver
+
+import (
+	"bytes"
+	"context"
+	"encoding/xml"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"sort"
+	"strings"
+
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/agentseeds"
+	"github.com/vadimzharov/agenthive/internal/crdseed"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+)
+
+const definitionInUseFinalizer = "agenthive.io/in-use"
+
+var svgElements = map[string]bool{"svg": true, "g": true, "path": true, "circle": true, "ellipse": true, "rect": true, "line": true, "polyline": true, "polygon": true, "title": true}
+var svgAttributes = map[string]bool{"xmlns": true, "viewBox": true, "width": true, "height": true, "fill": true, "fill-rule": true, "clip-rule": true, "stroke": true, "stroke-width": true, "stroke-linecap": true, "stroke-linejoin": true, "stroke-dasharray": true, "stroke-dashoffset": true, "opacity": true, "fill-opacity": true, "stroke-opacity": true, "transform": true, "d": true, "cx": true, "cy": true, "r": true, "rx": true, "ry": true, "x": true, "y": true, "x1": true, "y1": true, "x2": true, "y2": true, "points": true}
+
+func sanitizeDefinitionSVG(src string) (string, error) {
+	if len(src) > 16*1024 {
+		return "", errors.New("icon exceeds 16 KiB")
+	}
+	if strings.Contains(src, "<!DOCTYPE") || strings.Contains(src, "<!doctype") || strings.Contains(src, "<!ENTITY") || strings.Contains(src, "<!entity") {
+		return "", errors.New("DOCTYPE and entities are not allowed")
+	}
+	dec := xml.NewDecoder(strings.NewReader(src))
+	dec.Strict = true
+	var out bytes.Buffer
+	enc := xml.NewEncoder(&out)
+	depth, roots := 0, 0
+	for {
+		tok, err := dec.Token()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return "", fmt.Errorf("invalid SVG XML: %w", err)
+		}
+		switch t := tok.(type) {
+		case xml.StartElement:
+			if (t.Name.Space != "" && t.Name.Space != "http://www.w3.org/2000/svg") || !svgElements[t.Name.Local] {
+				return "", fmt.Errorf("SVG element %q is not allowed", t.Name.Local)
+			}
+			if depth == 0 {
+				roots++
+				if t.Name.Local != "svg" {
+					return "", errors.New("SVG root element must be svg")
+				}
+			}
+			for _, a := range t.Attr {
+				namespaceDecl := a.Name.Space == "xmlns"
+				if (!namespaceDecl && a.Name.Space != "") || (!namespaceDecl && !svgAttributes[a.Name.Local]) || strings.HasPrefix(strings.ToLower(a.Name.Local), "on") {
+					return "", fmt.Errorf("SVG attribute %q is not allowed", a.Name.Local)
+				}
+				v := strings.ToLower(strings.TrimSpace(a.Value))
+				if strings.Contains(v, "url(") || strings.Contains(v, "javascript:") {
+					return "", fmt.Errorf("SVG attribute %q contains a reference", a.Name.Local)
+				}
+			}
+			if err := enc.EncodeToken(t); err != nil {
+				return "", err
+			}
+			depth++
+		case xml.EndElement:
+			depth--
+			if err := enc.EncodeToken(t); err != nil {
+				return "", err
+			}
+		case xml.CharData:
+			if err := enc.EncodeToken(t); err != nil {
+				return "", err
+			}
+		case xml.Comment, xml.Directive, xml.ProcInst:
+			return "", errors.New("SVG comments, directives, and processing instructions are not allowed")
+		}
+	}
+	if roots != 1 || depth != 0 {
+		return "", errors.New("icon must contain one complete SVG root")
+	}
+	if err := enc.Flush(); err != nil {
+		return "", err
+	}
+	return out.String(), nil
+}
+
+type definitionAdminResponse struct {
+	Definition            *v1alpha1.AgentDefinition `json:"definition"`
+	Origin                string                    `json:"origin"`
+	Edited                bool                      `json:"edited"`
+	VersionPinned         bool                      `json:"versionPinned"`
+	NewerBuiltInAvailable bool                      `json:"newerBuiltInAvailable"`
+}
+
+func adminDefinition(d *v1alpha1.AgentDefinition) definitionAdminResponse {
+	edited := false
+	if agentseeds.IsSeed(d.Name) && d.Annotations[crdseed.SeededSpecHashAnnotation] != "" {
+		if current, err := agentseeds.SpecHash(d.Spec); err == nil {
+			edited = current != d.Annotations[crdseed.SeededSpecHashAnnotation]
+		}
+	}
+	return definitionAdminResponse{d, map[bool]string{true: "built-in", false: "custom"}[agentseeds.IsSeed(d.Name)], edited, d.Status.VersionPinnedByAdmin, d.Status.NewerBuiltInAvailable}
+}
+func (s *Server) definitionNamespace() string {
+	if s.definitionNS != "" {
+		return s.definitionNS
+	}
+	return "agenthive"
+}
+func (s *Server) getDefinition(ctx context.Context, id string) (*v1alpha1.AgentDefinition, error) {
+	var d v1alpha1.AgentDefinition
+	err := s.definitionClient.Get(ctx, types.NamespacedName{Namespace: s.definitionNamespace(), Name: id}, &d)
+	return &d, err
+}
+func (s *Server) handleGetAgentDefinition(w http.ResponseWriter, r *http.Request) {
+	d, e := s.getDefinition(r.Context(), r.PathValue("id"))
+	if apierrors.IsNotFound(e) {
+		writeError(w, 404, e)
+		return
+	}
+	if e != nil {
+		writeError(w, 500, e)
+		return
+	}
+	writeJSON(w, 200, adminDefinition(d))
+}
+func (s *Server) handlePutAgentDefinition(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var in v1alpha1.AgentDefinitionSpec
+	if e := decodeJSON(r, &in); e != nil {
+		writeError(w, 400, e)
+		return
+	}
+	d := &v1alpha1.AgentDefinition{ObjectMeta: metav1.ObjectMeta{Name: id, Namespace: s.definitionNamespace()}, Spec: in}
+	result := validateDefinitionDraft(d)
+	if !result.Valid {
+		writeJSON(w, 400, result)
+		return
+	}
+	var old v1alpha1.AgentDefinition
+	e := s.definitionClient.Get(r.Context(), client.ObjectKeyFromObject(d), &old)
+	if e != nil {
+		writeError(w, 404, e)
+		return
+	}
+	d.ResourceVersion = old.ResourceVersion
+	d.Status = old.Status
+	d.Finalizers = appendFinalizer(d.Finalizers, definitionInUseFinalizer)
+	if e = s.definitionClient.Update(r.Context(), d); e != nil {
+		writeError(w, 400, e)
+		return
+	}
+	writeJSON(w, 200, adminDefinition(d))
+}
+func (s *Server) handlePostAgentDefinition(w http.ResponseWriter, r *http.Request) {
+	var in v1alpha1.AgentDefinition
+	if e := decodeJSON(r, &in); e != nil {
+		writeError(w, 400, e)
+		return
+	}
+	id := in.Name
+	if id == "" {
+		writeError(w, 400, errors.New("metadata.name is required"))
+		return
+	}
+	in.Namespace = s.definitionNamespace()
+	in.Finalizers = append(in.Finalizers, definitionInUseFinalizer)
+	result := validateDefinitionDraft(&in)
+	if !result.Valid {
+		writeJSON(w, 400, result)
+		return
+	}
+	if e := s.definitionClient.Create(r.Context(), &in); e != nil {
+		writeError(w, 409, e)
+		return
+	}
+	writeJSON(w, 201, adminDefinition(&in))
+}
+func (s *Server) handleDeleteAgentDefinition(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var d v1alpha1.AgentDefinition
+	if e := s.definitionClient.Get(r.Context(), types.NamespacedName{Namespace: s.definitionNamespace(), Name: id}, &d); e != nil {
+		writeError(w, 404, e)
+		return
+	}
+	if !containsFinalizer(d.Finalizers, definitionInUseFinalizer) {
+		d.Finalizers = appendFinalizer(d.Finalizers, definitionInUseFinalizer)
+		if e := s.definitionClient.Update(r.Context(), &d); e != nil {
+			writeError(w, 500, e)
+			return
+		}
+	}
+	var refs v1alpha1.AgentInstanceList
+	if e := s.definitionClient.List(r.Context(), &refs); e != nil {
+		writeError(w, 500, e)
+		return
+	}
+	agents := []map[string]string{}
+	for _, a := range refs.Items {
+		if a.Spec.AgentType == id {
+			agents = append(agents, map[string]string{"id": a.Spec.ID, "name": a.Spec.Name, "namespace": a.Spec.Namespace})
+		}
+	}
+	sort.Slice(agents, func(i, j int) bool { return agents[i]["id"] < agents[j]["id"] })
+	if len(agents) > 0 {
+		writeJSON(w, 409, map[string]any{"error": "agent definition is in use", "definition": id, "agents": agents})
+		return
+	}
+	d.Finalizers = removeString(d.Finalizers, definitionInUseFinalizer)
+	if e := s.definitionClient.Update(r.Context(), &d); e != nil {
+		writeError(w, 500, e)
+		return
+	}
+	if e := s.definitionClient.Delete(r.Context(), &d); e != nil {
+		writeError(w, 500, e)
+		return
+	}
+	w.WriteHeader(204)
+}
+func removeString(in []string, val string) []string {
+	out := in[:0]
+	for _, s := range in {
+		if s != val {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func containsFinalizer(in []string, value string) bool {
+	for _, item := range in {
+		if item == value {
+			return true
+		}
+	}
+	return false
+}
+func appendFinalizer(in []string, value string) []string {
+	if containsFinalizer(in, value) {
+		return in
+	}
+	return append(in, value)
+}
+func (s *Server) handleValidateAgentDefinition(w http.ResponseWriter, r *http.Request) {
+	var in v1alpha1.AgentDefinition
+	if e := decodeJSON(r, &in); e != nil {
+		writeError(w, 400, e)
+		return
+	}
+	result := validateDefinitionDraft(&in)
+	writeJSON(w, 200, result)
+}
+
+type definitionDiagnostic struct {
+	Path    string `json:"path"`
+	Message string `json:"message"`
+}
+type definitionValidation struct {
+	Valid    bool                   `json:"valid"`
+	Errors   []definitionDiagnostic `json:"errors"`
+	Warnings []definitionDiagnostic `json:"warnings"`
+}
+
+func validateDefinitionDraft(d *v1alpha1.AgentDefinition) definitionValidation {
+	if err := sanitizeAndValidateDefinition(d); err == nil {
+		return definitionValidation{Valid: true, Errors: []definitionDiagnostic{}, Warnings: []definitionDiagnostic{}}
+	} else {
+		path := "spec"
+		msg := err.Error()
+		for field, prefix := range map[string]string{"displayName": "displayName", "summary": "summary", "icon": "icon", "install": "install", "paths.config": "config path", "files": "file", "task": "task", "adapter": "adapter"} {
+			if strings.Contains(strings.ToLower(msg), strings.ToLower(prefix)) {
+				path = "spec." + field
+				break
+			}
+		}
+		return definitionValidation{Valid: false, Errors: []definitionDiagnostic{{Path: path, Message: msg}}, Warnings: []definitionDiagnostic{}}
+	}
+}
+func sanitizeAndValidateDefinition(d *v1alpha1.AgentDefinition) error {
+	if !validDefinitionID(d.Name) {
+		return errors.New("metadata.name must be a DNS-1123 label")
+	}
+	if d.Spec.Icon != "" {
+		icon, e := sanitizeDefinitionSVG(d.Spec.Icon)
+		if e != nil {
+			return e
+		}
+		d.Spec.Icon = icon
+	}
+	if c := agentseeds.ValidateDefinition(d); c.Status != metav1.ConditionTrue {
+		return errors.New(c.Message)
+	}
+	return nil
+}
+func validDefinitionID(id string) bool {
+	if len(id) == 0 || len(id) > 63 {
+		return false
+	}
+	for i, c := range id {
+		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' && i > 0 && i < len(id)-1) {
+			return false
+		}
+	}
+	return true
+}

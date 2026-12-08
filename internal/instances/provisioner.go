@@ -32,6 +32,7 @@ import (
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/actor"
 	"github.com/vadimzharov/agenthive/internal/agenthivetls"
+	"github.com/vadimzharov/agenthive/internal/agentseeds"
 	"github.com/vadimzharov/agenthive/internal/apikeys"
 	"github.com/vadimzharov/agenthive/internal/helmutil"
 	"github.com/vadimzharov/agenthive/internal/podadditions"
@@ -180,6 +181,10 @@ func (p *Provisioner) validateAgentDefinition(ctx context.Context, agentType Age
 			reason = c.Reason + ": " + c.Message
 		}
 		return fmt.Errorf("agent definition %q is invalid: %s", d.Name, reason)
+	}
+	// TODO(#639): remove this guard when the generic agent pod can render custom types.
+	if !agentseeds.IsSeed(d.Name) {
+		return fmt.Errorf("agent definition %q can't be used yet: custom agent types need the generic agent pod (#639)", d.Name)
 	}
 	return nil
 }
