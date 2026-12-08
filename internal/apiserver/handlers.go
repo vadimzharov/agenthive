@@ -2309,8 +2309,17 @@ type agentDefinitionCatalogEntry struct {
 	Summary     string                      `json:"summary"`
 	Icon        *string                     `json:"icon"`
 	Modes       []string                    `json:"modes"`
-	Install     v1alpha1.AgentInstallSpec   `json:"install"`
+	Install     agentDefinitionInstall      `json:"install"`
 	Resources   corev1.ResourceRequirements `json:"resources"`
+}
+
+type agentDefinitionInstall struct {
+	Image string                     `json:"image,omitempty"`
+	NPM   *agentDefinitionNPMInstall `json:"npm,omitempty"`
+}
+type agentDefinitionNPMInstall struct {
+	Package string `json:"package"`
+	Version string `json:"version"`
 }
 
 func (s *Server) handleListAgentDefinitions(w http.ResponseWriter, r *http.Request) {
@@ -2334,7 +2343,11 @@ func (s *Server) handleListAgentDefinitions(w http.ResponseWriter, r *http.Reque
 			value := d.Spec.Icon
 			icon = &value
 		}
-		entries = append(entries, agentDefinitionCatalogEntry{Name: d.Name, AgentType: d.Name, DisplayName: d.Spec.DisplayName, HiveLabel: d.Spec.HiveLabel, Summary: d.Spec.Summary, Icon: icon, Modes: append([]string(nil), d.Spec.Modes...), Install: d.Spec.Install, Resources: d.Spec.Resources})
+		install := agentDefinitionInstall{Image: d.Spec.Install.Image}
+		if d.Spec.Install.NPM != nil {
+			install.NPM = &agentDefinitionNPMInstall{Package: d.Spec.Install.NPM.Package, Version: d.Spec.Install.NPM.Version}
+		}
+		entries = append(entries, agentDefinitionCatalogEntry{Name: d.Name, AgentType: d.Name, DisplayName: d.Spec.DisplayName, HiveLabel: d.Spec.HiveLabel, Summary: d.Spec.Summary, Icon: icon, Modes: append([]string(nil), d.Spec.Modes...), Install: install, Resources: d.Spec.Resources})
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Name < entries[j].Name })
 	writeJSON(w, http.StatusOK, entries)

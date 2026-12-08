@@ -5260,10 +5260,6 @@ components:
               properties:
                 package: {type: string}
                 version: {type: string}
-                integrity: {type: string}
-                ignoreScripts: {type: boolean}
-                bin: {type: string}
-            baseImage: {type: string}
         resources:
           type: object
           additionalProperties: true
