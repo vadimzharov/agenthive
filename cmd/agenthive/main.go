@@ -247,9 +247,10 @@ func run() error {
 	if err := capabilityseeds.SeedCapabilities(context.Background(), seedClient, storeNamespace); err != nil {
 		return fmt.Errorf("seeding capabilities: %w", err)
 	}
-	if err := agentseeds.SeedDefinitions(context.Background(), seedClient, storeNamespace); err != nil {
-		return fmt.Errorf("seeding agent definitions: %w", err)
+	if err := seedDefinitionsUntilAvailable(context.Background(), seedClient, storeNamespace); err != nil {
+		return err
 	}
+	provisioner.SetDefinitionClient(seedClient, storeNamespace)
 	if err := agentseeds.SetupValidator(mgr); err != nil {
 		return fmt.Errorf("setting up the AgentDefinition validator: %w", err)
 	}
@@ -278,6 +279,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	srv.SetDefinitionClient(seedClient)
 	provisioner.SetInstanceKeyAudit(func(ctx context.Context, action string, spec instances.StoredSpec, keyID, actor string, auditErr error) {
 		status := http.StatusAccepted
 		if auditErr != nil {
@@ -465,6 +467,37 @@ func run() error {
 		return httpErr
 	}
 	return nil
+}
+
+// seedDefinitionsUntilAvailable retries API discovery failures such as a CRD
+// that has not been served yet. Five minutes is a log threshold, not a stop.
+func seedDefinitionsUntilAvailable(ctx context.Context, c crtlClient.Client, namespace string) error {
+	started := time.Now()
+	delay := time.Second
+	for {
+		err := agentseeds.SeedDefinitions(ctx, c, namespace)
+		if err == nil {
+			return nil
+		}
+		if time.Since(started) >= 5*time.Minute {
+			log.Printf("agent definition seeding has not succeeded after five minutes; continuing retries: %v", err)
+		} else {
+			log.Printf("agent definition seeding will retry: %v", err)
+		}
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return fmt.Errorf("seeding agent definitions: %w", ctx.Err())
+		case <-timer.C:
+		}
+		if delay < 30*time.Second {
+			delay *= 2
+			if delay > 30*time.Second {
+				delay = 30 * time.Second
+			}
+		}
+	}
 }
 
 // requireCapabilityMigrationMarker prevents schema-pruned records from starting without the v0.6.8 migration marker.

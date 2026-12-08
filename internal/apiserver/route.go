@@ -121,6 +121,10 @@ func shouldAudit(r *http.Request, sensitiveRead bool, status int) bool {
 // makeMiddleware builds the middleware chain for a route.
 func (s *Server) makeMiddleware(pattern string, level AccessLevel, sensitiveRead, readOnlyAllowed, instanceAllowed bool, handler http.HandlerFunc, rawBody ...bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/") && s.definitionsReadySet.Load() && !s.definitionsReady.Load() {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "starting: agent definitions not loaded yet"})
+			return
+		}
 		// 0. CSRF Content-Type check for mutating methods.
 		// Every POST/PUT/PATCH/DELETE that has a body OR any Content-Type
 		// header must have Content-Type: application/json, else 415.

@@ -20,6 +20,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	apiMeta "k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -73,6 +74,8 @@ type Provisioner struct {
 	// from AgentCapability CRs (issue #325). Nil if not set.
 	extensionRenderer *ExtensionRenderer
 	workloadClient    client.Client
+	definitionClient  client.Client
+	definitionNS      string
 	capabilityCharts  capabilityChartInstaller
 	internalTLS       *agenthivetls.Controller
 	taskExecutor      TaskExec
@@ -155,6 +158,30 @@ func (p *Provisioner) SetCapabilityClient(c client.Client, namespace string) {
 // Deployments and StatefulSets for workload readiness checks (#395).
 func (p *Provisioner) SetWorkloadClient(c client.Client) {
 	p.workloadClient = c
+}
+
+// SetDefinitionClient injects the single source used for built-in definition lookups.
+func (p *Provisioner) SetDefinitionClient(c client.Client, namespace string) {
+	p.definitionClient, p.definitionNS = c, namespace
+}
+
+func (p *Provisioner) validateAgentDefinition(ctx context.Context, agentType AgentType) error {
+	if p.definitionClient == nil {
+		return nil
+	}
+	var d v1alpha1.AgentDefinition
+	if err := p.definitionClient.Get(ctx, types.NamespacedName{Namespace: p.definitionNS, Name: string(agentType)}, &d); err != nil {
+		return fmt.Errorf("agent definition %q is unavailable: %w", agentType, err)
+	}
+	c := apiMeta.FindStatusCondition(d.Status.Conditions, "Valid")
+	if c == nil || c.Status != metav1.ConditionTrue {
+		reason := "definition has not been validated"
+		if c != nil {
+			reason = c.Reason + ": " + c.Message
+		}
+		return fmt.Errorf("agent definition %q is invalid: %s", d.Name, reason)
+	}
+	return nil
 }
 
 // SetInternalTLSController enables CA publication before an agent release is installed.
@@ -303,6 +330,9 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 
 	agentType, err := resolveAgentType(req.AgentType)
 	if err != nil {
+		return nil, err
+	}
+	if err := p.validateAgentDefinition(ctx, agentType); err != nil {
 		return nil, err
 	}
 	if _, err := syncTerminalTTYIngressHost(agentType, nil, req.Capabilities, req.IngressHost); err != nil {
@@ -1020,6 +1050,9 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 	if err != nil {
 		return checkCreateWarnings{}, err
 	}
+	if err := p.validateAgentDefinition(ctx, checkAgentType); err != nil {
+		return checkCreateWarnings{}, err
+	}
 	defaultCPU, defaultMemory, defaultLimit, err := p.agentSettings.GetResourceDefaults(ctx, checkAgentType)
 	if err != nil {
 		return checkCreateWarnings{}, fmt.Errorf("resolving default resources for agentType %q: %w", checkAgentType, err)
@@ -1462,6 +1495,9 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	}
 	if existing.Deleting {
 		return nil, ErrNotFound
+	}
+	if err := p.validateAgentDefinition(ctx, existing.AgentType); err != nil {
+		return nil, err
 	}
 	if err := p.validateUpdateGating(ctx, req, existing); err != nil {
 		return nil, err

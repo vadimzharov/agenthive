@@ -40,6 +40,45 @@ info:
     excluded.
 
 paths:
+  /readyz:
+    get:
+      operationId: readiness
+      x-agenthive-access-level: public
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Check readiness
+      description: Returns 503 until the initial agent definition seed pass completes.
+      tags: [Health]
+      responses:
+        "200": {description: Ready}
+        "503":
+          description: Agent definitions are still loading.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+  /api/agent-definitions:
+    get:
+      operationId: listAgentDefinitions
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: true
+      summary: List valid agent definitions
+      description: Returns safe catalog metadata for valid agent definitions. Templates, scripts, and file contents are omitted.
+      tags: [Agents]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "200":
+          description: Valid agent definitions.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AgentDefinitionCatalogEntry'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "500":
+          $ref: '#/components/responses/InternalError'
   /healthz:
     get:
       operationId: healthCheck
@@ -5200,6 +5239,34 @@ components:
       description: API key for `auth.mode=local` or `auth.mode=proxy`.
 
   schemas:
+    AgentDefinitionCatalogEntry:
+      type: object
+      required: [name, agentType, displayName, hiveLabel, summary, icon, modes, install, resources]
+      properties:
+        name: {type: string}
+        agentType: {type: string, enum: [opencode, claude, codex]}
+        displayName: {type: string}
+        hiveLabel: {type: string}
+        summary: {type: string}
+        icon: {type: string, nullable: true}
+        modes: {type: array, items: {type: string, enum: [persistent, task]}}
+        install:
+          type: object
+          description: Safe install summary; excludes scripts and commands.
+          properties:
+            image: {type: string}
+            npm:
+              type: object
+              properties:
+                package: {type: string}
+                version: {type: string}
+                integrity: {type: string}
+                ignoreScripts: {type: boolean}
+                bin: {type: string}
+            baseImage: {type: string}
+        resources:
+          type: object
+          additionalProperties: true
     Error:
       type: object
       properties:

@@ -1,5 +1,14 @@
 # Architecture
 
+## Agent definition catalog
+
+Built-in agent definitions are stored as validated Kubernetes custom
+resources. The signed-in `GET /api/agent-definitions` catalog exposes only
+valid entries and safe metadata; it never returns templates, setup scripts,
+or file contents. Instance type validation remains limited to opencode,
+Claude Code, and Codex during this phase. The chart readiness probe uses
+`/readyz`; `/healthz` remains the liveness endpoint.
+
 How AgentHive works inside, and why it is built the way it is. Most sections
 also record how a feature was verified and which bugs live testing caught,
 because those notes explain constraints that are easy to break again.

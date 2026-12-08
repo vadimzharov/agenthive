@@ -1,5 +1,9 @@
 # Administration API
 
+## Agent definitions
+
+`GET /api/agent-definitions` returns a bare JSON array of valid agent definitions for any signed-in user. Each item contains only catalog metadata (`name`, `agentType`, `displayName`, `hiveLabel`, `summary`, `icon`, and `modes`), a safe install summary, and resource defaults. Invalid definitions are omitted. The response never includes templates, setup scripts, or file contents.
+
 This guide explains the purpose and scope of fleet administration settings. The
 [API reference](../index.md) remains authoritative for exact fields,
 request bodies, response schemas, status codes, and access requirements.

@@ -45,6 +45,14 @@ restricted pod (see [Security model](#security-model)).
 
 ## Where things stand today
 
+Phase 1 adds the `AgentDefinition` CRD and seeds complete definitions for
+opencode, Claude Code, and Codex. The signed-in catalog returns only valid
+definitions and omits templates, setup scripts, and file contents. Instance
+types remain restricted to those three built-ins while generic runtime and
+editor work continues in later phases. Create preflight and create/update
+reject a missing or invalid built-in definition with its name and validation
+reason. Invalid definitions are not included in the catalog.
+
 An agent type is hardcoded in four layers:
 
 - **Go.** `AgentType` constants and the `agentProfiles` registry in
