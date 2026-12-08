@@ -633,7 +633,8 @@ func TestControllerCapabilityWorkloadOwnership(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			workload := newDeployment("registry-workload", tc.labels, tc.annotations)
 			ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: registryNS, Labels: map[string]string{instanceIDLabel: spec.ID}}}
-			k8s := fake.NewSimpleClientset(ns, readyAgent, workload)
+			agentNS := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: spec.Namespace}}
+			k8s := fake.NewSimpleClientset(agentNS, ns, readyAgent, workload)
 			cached := newFakeClient(t, readyAgent, workload)
 			p := &Provisioner{k8s: k8s, workloadClient: cached}
 			phase, message := computePersistentWorkloadsReadyController(ctx, p, spec)
