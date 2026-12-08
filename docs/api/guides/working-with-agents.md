@@ -144,6 +144,30 @@ are ready: check `phase` separately for `Running`. Validation errors return
 `400`; an existing name returns `409`. An accepted create may later fail:
 inspect `applyError` after the request is observed.
 
+**Waited create can return 504 or 500 with the instance.** When the instance
+record was created but provisioning failed afterward (for example, a Helm
+pre-install hook such as the `clone-repo` Job didn't finish within Helm's
+timeout, or a container failed to start), the response is `504 Gateway
+Timeout` (for timeouts) or `500 Internal Server Error` (for other failures).
+The body is `CreatePendingError`:
+
+```json
+{
+  "error": "instance was created and the controller is retrying; stuck: hook clone-repo: pod Pending (0/3 nodes are available: 3 Insufficient cpu)",
+  "instanceExists": true,
+  "retrying": true,
+  "instance": { /* full Instance object */ }
+}
+```
+
+The `error` field names what is stuck. Read `instance.spec.id` to identify
+the instance, then fix the problem or delete it, or wait (the controller
+keeps retrying). The instance's status message (visible with
+`GET /api/instances/{id}`) carries the same "what is stuck" information
+while the controller retries. Errors raised before the record exists keep
+their original codes: `400` for validation, `403` for field gating, `409`
+for conflicts.
+
 ### Environment variables and file credentials
 
 Create, check and edit accept `env`, an ordered list of `{ "name": "...",
