@@ -707,18 +707,19 @@ check_loaded_skills() {
     [[ -z "$container" ]] || exec_args+=(-c "$container")
     case "$agent" in
         claude)
-            while IFS= read -r name; do
-                [[ -n "$name" ]] || continue
-                output=$(kubectl "${exec_args[@]}" -- sh -c 'p="$HOME/.claude/skills/$1/SKILL.md"; test -s "$p" && cat "$p"' sh "$name" 2>/dev/null) || {
-                    printf 'claude: missing/empty skill file %s' "$name"; return 1;
+            local prefix="hive-$id-skill-" skill_dir skill_name
+            while IFS=$'\t' read -r skill_dir skill_name; do
+                [[ -n "$skill_name" ]] || continue
+                output=$(kubectl "${exec_args[@]}" -- sh -c 'p="$HOME/.claude/skills/$1/SKILL.md"; test -s "$p" && cat "$p"' sh "$skill_dir" 2>/dev/null) || {
+                    printf 'claude: missing/empty skill file %s' "$skill_name"; return 1;
                 }
-                check_claude_skill_content "$name" "$output" || { printf 'claude: frontmatter mismatch for %s' "$name"; return 1; }
-            done <<<"$expected"
+                check_claude_skill_content "$skill_name" "$output" || { printf 'claude: frontmatter mismatch for %s' "$skill_name"; return 1; }
+            done < <(jq -r --arg prefix "$prefix" '.items[]? | select(.metadata.name | startswith($prefix)) | [(.metadata.name | sub("^" + $prefix; "")), ((.data["SKILL.md"] // "") | split("\n") | map(select(startswith("name:"))) | .[0] // "" | sub("^name:[[:space:]]*"; "") | gsub("[\\\"\\047]"; ""))] | @tsv' <<<"$cm_json")
             printf 'claude: files present (loader not checked)'
             ;;
         codex)
             output=$(kubectl "${exec_args[@]}" -- codex debug prompt-input hi 2>&1) || { printf 'codex debug prompt-input failed'; return 1; }
-            actual=$(parse_codex_skills "$output")
+            actual=$(filter_expected_skills "$expected" "$(parse_codex_skills "$output")")
             ;;
         opencode)
             output=$(kubectl "${exec_args[@]}" -- opencode debug skill 2>&1) || { printf 'opencode debug skill failed'; return 1; }
@@ -738,8 +739,13 @@ check_loaded_skills() {
 }
 
 parse_codex_skills() {
-    # prompt-input renders skill names as Markdown headings in its Skills section.
-    awk '/^## Skills[[:space:]]*$/ { in_skills=1; next } /^## / { if (in_skills) exit } in_skills && /^### / { sub(/^### /, ""); print }' <<<"$1" | sort -u
+    # prompt-input serializes the rendered developer skill inventory as JSON.
+    jq -r '.. | objects | select(.type? == "input_text") | .text? // empty' <<<"$1" |
+        awk '/^### Available skills[[:space:]]*$/ { in_skills=1; next } /^### / { if (in_skills) in_skills=0 } in_skills && /^- [^:]+:/ { sub(/^- /, ""); sub(/:.*/, ""); print }' | sort -u
+}
+
+filter_expected_skills() {
+    comm -12 <(printf '%s\n' "$1" | sort -u) <(printf '%s\n' "$2" | sort -u)
 }
 
 parse_skill_configmaps() {
@@ -756,7 +762,7 @@ check_claude_skill_content() {
 
 parse_opencode_skills() {
     local names
-    names=$(jq -r '.. | objects | .name? // empty' <<<"$1" 2>/dev/null || true)
+    names=$(jq -r '.. | objects | select(.name? != null) | select((.location // .path // "") | contains("/skills/")) | .name' <<<"$1" 2>/dev/null || true)
     sort -u <<<"$names"
 }
 
@@ -2520,20 +2526,21 @@ run_self_test() {
     assert_eq 'prune set difference' 'ServiceAccount/b' "$pruned"
 
     local skill_cms skill_expected codex_capture codex_actual skill_missing opencode_capture opencode_actual
-    skill_cms='{"items":[{"metadata":{"name":"hive-id-skill-agenthive"},"data":{"SKILL.md":"---\nname:   agenthive  \ndescription: built in\n---"}},{"metadata":{"name":"hive-id-skill-agenthive-copy"},"data":{"SKILL.md":"---\nname: agenthive\ndescription: duplicate\n---"}},{"metadata":{"name":"hive-id-skill-smoke-custom"},"data":{"SKILL.md":"---\nname: smoke-custom\ndescription: custom\n---"}},{"metadata":{"name":"unrelated"},"data":{"SKILL.md":"name: ignored"}}]}'
+    skill_cms='{"items":[{"metadata":{"name":"hive-id-skill-uploads"},"data":{"SKILL.md":"---\nname:   AgentHive uploads  \ndescription: built in\n---"}},{"metadata":{"name":"hive-id-skill-uploads-copy"},"data":{"SKILL.md":"---\nname: AgentHive uploads\ndescription: duplicate\n---"}},{"metadata":{"name":"hive-id-skill-smoke-custom"},"data":{"SKILL.md":"---\nname: smoke-custom\ndescription: custom\n---"}},{"metadata":{"name":"unrelated"},"data":{"SKILL.md":"name: ignored"}}]}'
     skill_expected=$(jq -c '{items:[.items[] | select(.metadata.name | startswith("hive-id-skill-"))]}' <<<"$skill_cms" | parse_skill_configmaps)
-    assert_eq 'ConfigMap skill names are derived from mounted skill definitions' $'agenthive\nsmoke-custom' "$skill_expected"
-    codex_capture=$'## Skills\n\n### agenthive\n/home/codex/.agents/skills/agenthive/SKILL.md\n\n### smoke-custom\n/home/codex/.agents/skills/smoke-custom/SKILL.md\n\n## User'
+    assert_eq 'ConfigMap skill names are derived from mounted skill definitions' $'AgentHive uploads\nsmoke-custom' "$skill_expected"
+    codex_capture='[{"type":"message","content":[{"type":"input_text","text":"### Available skills\n- AgentHive uploads: mounted skill (file: r0/uploads/SKILL.md)\n- codex-config: built-in skill (file: r0/codex-config/SKILL.md)\n- smoke-custom: mounted skill (file: r0/smoke-custom/SKILL.md)\n\nOther prompt text"}]}]'
     codex_actual=$(parse_codex_skills "$codex_capture")
-    assert_eq 'Codex prompt-input parser extracts skill headings' $'agenthive\nsmoke-custom' "$codex_actual"
-    codex_capture=$'## Skills\n\n## User'
+    assert_eq 'Codex prompt-input parser extracts rendered skill names' $'AgentHive uploads\ncodex-config\nsmoke-custom' "$codex_actual"
+    assert_eq 'Codex mounted-skill comparison ignores unrelated installed skills' $'AgentHive uploads\nsmoke-custom' "$(filter_expected_skills "$skill_expected" "$codex_actual")"
+    codex_capture='[{"type":"message","content":[{"type":"input_text","text":"### Available skills\n- bundled: built-in skill (file: r1/bundled/SKILL.md)\n\nOther prompt text"}]}]'
     codex_actual=$(parse_codex_skills "$codex_capture")
     skill_missing=$(prune_difference "$skill_expected" "$codex_actual")
-    assert_eq 'captured Codex prompt-input without mounted skills fails expected-set comparison' $'agenthive\nsmoke-custom' "$skill_missing"
-    opencode_capture='[{"name":"agenthive","location":"/home/opencode/.config/opencode/skills/agenthive/SKILL.md"},{"name":"smoke-custom","location":"/home/opencode/.config/opencode/skills/smoke-custom/SKILL.md"},{"name":"smoke-custom","location":"duplicate"}]'
+    assert_eq 'captured Codex prompt-input without mounted skills fails expected-set comparison' $'AgentHive uploads\nsmoke-custom' "$skill_missing"
+    opencode_capture='[{"name":"AgentHive uploads","location":"/home/opencode/.config/opencode/skills/uploads/SKILL.md"},{"name":"smoke-custom","location":"/home/opencode/.config/opencode/skills/smoke-custom/SKILL.md"},{"name":"customize-opencode","location":"<built-in>"}]'
     opencode_actual=$(parse_opencode_skills "$opencode_capture")
-    assert_eq 'opencode debug skill JSON parser extracts registered names' $'agenthive\nsmoke-custom' "$opencode_actual"
-    skill_missing=$(prune_difference $'agenthive\nsmoke-custom\nunexpected' "$opencode_actual")
+    assert_eq 'opencode debug skill JSON parser extracts registered names' $'AgentHive uploads\nsmoke-custom' "$opencode_actual"
+    skill_missing=$(prune_difference $'AgentHive uploads\nsmoke-custom\nunexpected' "$opencode_actual")
     assert_eq 'expected-vs-actual comparison detects unexpected CLI names' unexpected "$skill_missing"
     opencode_actual=$(parse_opencode_skills 'not-json')
     assert_eq 'invalid opencode debug output produces no names' '' "$opencode_actual"
@@ -3065,7 +3072,7 @@ main() {
     start_port_forward
     check_prefix_unused
 
-    if [[ "$PHASE" == all && ( ",$ROWS," == *,all,* || "$ROWS" == all || "$ROWS" == *create-opencode-browser-* || "$ROWS" == *create-claude-browser-* || "$ROWS" == *create-codex-browser-* || "$ROWS" == *upgrade-rerender* ) ]]; then
+    if [[ "$PHASE" == all && ( ",$ROWS," == *,all,* || "$ROWS" == all || "$ROWS" == *create-opencode-browser-* || "$ROWS" == *create-claude-browser-* || "$ROWS" == *create-codex-browser-* || "$ROWS" == *create-task* || "$ROWS" == *upgrade-rerender* ) ]]; then
         if ! prepare_smoke_custom_skill; then
             die 'could not prepare temporary smoke-custom Harness skill'
         fi
