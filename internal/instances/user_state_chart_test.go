@@ -95,7 +95,7 @@ func renderAgentPodSpecWithSkills(t *testing.T, agentType, mode string, skills m
 		"skills":       skills,
 		"buildkit":     map[string]interface{}{"enabled": true, "namespace": "test-build"},
 	}
-	values, err := chartutil.ToRenderValues(chart, raw, chartutil.ReleaseOptions{Name: "test", Namespace: "default"}, nil)
+	values, err := chartutil.ToRenderValues(chart, withAgentValues(raw), chartutil.ReleaseOptions{Name: "test", Namespace: "default"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

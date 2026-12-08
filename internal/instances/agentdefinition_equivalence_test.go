@@ -1,6 +1,7 @@
 package instances
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"reflect"
@@ -284,7 +285,15 @@ func toAnySlice(in []string) []any {
 
 func renderDefinitionFixture(t *testing.T, c *chart.Chart, typ, mode string, browser bool, repository, tag string) map[string]any {
 	t.Helper()
+	// The chart reads the per-type parts from the agent: block (#639),
+	// which the provisioner builds from the definition.
+	p, _ := newTestProvisionerNP(t, "none", "open", "auto", false)
+	agentValues, err := p.buildAgentValues(context.Background(), StoredSpec{AgentType: AgentType(typ), Mode: mode, Name: "golden", ID: "bcdfghjklmnp"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	values, err := chartutil.ToRenderValues(c, map[string]interface{}{
+		"agent": agentValues,
 		// The provisioner always enables the Codex config overlay for Codex.
 		"codexConfig": map[string]interface{}{"enabled": typ == "codex", "content": "fixture"},
 		"agentType":   typ, "mode": mode, "task": map[string]interface{}{"instructions": "golden probe"},

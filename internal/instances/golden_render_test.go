@@ -130,6 +130,7 @@ func allowR2GoldenDifferences(t *testing.T, raw []byte) []byte {
 		"agent-commands.sh": true, "setup.sh": true, "agenthive-session": true,
 	}
 	for _, object := range objects {
+		normalizeAgentContainerOrder(object)
 		metadata, _ := object["metadata"].(map[string]interface{})
 		name, _ := metadata["name"].(string)
 		if !strings.HasSuffix(name, "-agent-entrypoint") {
@@ -235,4 +236,46 @@ func canonicalObjects(t *testing.T, manifests map[string]string) []byte {
 		t.Fatal(err)
 	}
 	return append(b, '\n')
+}
+
+// normalizeAgentContainerOrder sorts the "agent" container's env (by name)
+// and volumeMounts (by mountPath, then subPath) in StatefulSets and Jobs.
+// The generic container (#639) emits the per-type env vars and mounts in one
+// fixed order instead of each old branch's own order. Order carries no
+// meaning for either: no env value uses a $(VAR) reference (custom env
+// escapes "$(", #556), and the container runtime sorts mounts by path depth.
+// Values, names and the set of entries are still compared exactly.
+func normalizeAgentContainerOrder(object map[string]interface{}) {
+	kind, _ := object["kind"].(string)
+	var podSpec map[string]interface{}
+	spec, _ := object["spec"].(map[string]interface{})
+	switch kind {
+	case "StatefulSet":
+		template, _ := spec["template"].(map[string]interface{})
+		podSpec, _ = template["spec"].(map[string]interface{})
+	case "Job":
+		template, _ := spec["template"].(map[string]interface{})
+		podSpec, _ = template["spec"].(map[string]interface{})
+	default:
+		return
+	}
+	containers, _ := podSpec["containers"].([]interface{})
+	for _, raw := range containers {
+		container, _ := raw.(map[string]interface{})
+		if container["name"] != "agent" {
+			continue
+		}
+		if env, ok := container["env"].([]interface{}); ok {
+			sort.SliceStable(env, func(i, j int) bool {
+				return fmt.Sprint(env[i].(map[string]interface{})["name"]) < fmt.Sprint(env[j].(map[string]interface{})["name"])
+			})
+		}
+		if mounts, ok := container["volumeMounts"].([]interface{}); ok {
+			key := func(m interface{}) string {
+				mm := m.(map[string]interface{})
+				return fmt.Sprint(mm["mountPath"]) + "\x00" + fmt.Sprint(mm["subPath"]) + "\x00" + fmt.Sprint(mm["name"])
+			}
+			sort.SliceStable(mounts, func(i, j int) bool { return key(mounts[i]) < key(mounts[j]) })
+		}
+	}
 }

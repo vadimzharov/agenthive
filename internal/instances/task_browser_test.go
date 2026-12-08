@@ -296,7 +296,7 @@ func TestTaskJobBrowserSidecar(t *testing.T) {
 		"buildkit": map[string]interface{}{"enabled": true, "namespace": "test-build"},
 	}
 
-	values, err := chartutil.ToRenderValues(chart, rawValues, chartutil.ReleaseOptions{Name: "test", Namespace: "default"}, nil)
+	values, err := chartutil.ToRenderValues(chart, withAgentValues(rawValues), chartutil.ReleaseOptions{Name: "test", Namespace: "default"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -402,7 +402,7 @@ func TestTaskJobNoEmptyInitContainers(t *testing.T) {
 		"buildkit":          map[string]interface{}{"enabled": true, "namespace": "test-build"},
 	}
 
-	values, err := chartutil.ToRenderValues(chart, rawValues, chartutil.ReleaseOptions{Name: "test", Namespace: "default"}, nil)
+	values, err := chartutil.ToRenderValues(chart, withAgentValues(rawValues), chartutil.ReleaseOptions{Name: "test", Namespace: "default"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -458,7 +458,7 @@ func TestBrowserServiceNotRenderedForTaskMode(t *testing.T) {
 		"buildkit": map[string]interface{}{"enabled": true, "namespace": "test-build"},
 	}
 
-	values, err := chartutil.ToRenderValues(chart, rawValues, chartutil.ReleaseOptions{Name: "test", Namespace: "default"}, nil)
+	values, err := chartutil.ToRenderValues(chart, withAgentValues(rawValues), chartutil.ReleaseOptions{Name: "test", Namespace: "default"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -507,7 +507,7 @@ func TestBrowserSkillContainsTaskModeNote(t *testing.T) {
 		"buildkit": map[string]interface{}{"enabled": true, "namespace": "test-build"},
 	}
 
-	values, err := chartutil.ToRenderValues(chart, rawValues, chartutil.ReleaseOptions{Name: "test", Namespace: "default"}, nil)
+	values, err := chartutil.ToRenderValues(chart, withAgentValues(rawValues), chartutil.ReleaseOptions{Name: "test", Namespace: "default"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -561,7 +561,7 @@ func TestHeadlessSkillConfigMapNonEmpty(t *testing.T) {
 		"buildkit": map[string]interface{}{"enabled": true, "namespace": "test-build"},
 	}
 
-	values, err := chartutil.ToRenderValues(chart, rawValues, chartutil.ReleaseOptions{Name: "test", Namespace: "default"}, nil)
+	values, err := chartutil.ToRenderValues(chart, withAgentValues(rawValues), chartutil.ReleaseOptions{Name: "test", Namespace: "default"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

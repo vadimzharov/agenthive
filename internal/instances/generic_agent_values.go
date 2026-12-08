@@ -55,6 +55,11 @@ func renderDefinitionString(raw string, context map[string]interface{}) (string,
 }
 
 func (p *Provisioner) buildAgentValues(ctx context.Context, spec StoredSpec) (map[string]interface{}, error) {
+	if spec.AgentType == "" {
+		// Records from before agentType existed are opencode agents
+		// (resolveAgentType's default).
+		spec.AgentType = AgentOpenCode
+	}
 	d, ok := p.validAgentDefinition(ctx, spec.AgentType)
 	if !ok {
 		var seed string
@@ -91,7 +96,11 @@ func (p *Provisioner) buildAgentValues(ctx context.Context, spec StoredSpec) (ma
 	llmEnv := []v1alpha1.AgentEnvSpec(nil)
 	if s.LLM != nil {
 		llm["keyEnv"] = s.LLM.KeyEnv
-		llmEnv = s.LLM.Env
+		// The gateway env only exists while a gateway is configured, as
+		// the chart rendered it before #639.
+		if llmEnabled {
+			llmEnv = s.LLM.Env
+		}
 	}
 	templateContext := definitionTemplateContext(spec, s, llm)
 	env := make([]map[string]string, 0, len(s.Env)+len(llmEnv))
@@ -124,7 +133,7 @@ func (p *Provisioner) buildAgentValues(ctx context.Context, spec StoredSpec) (ma
 			if w.Terminal != nil {
 				terminal = map[string]interface{}{"command": shellCommand(w.Terminal.Command)}
 			}
-			interactive = map[string]interface{}{"kind": "web", "command": shellCommand(w.Command), "port": w.Port, "passwordEnv": w.PasswordEnv, "terminal": terminal}
+			interactive = map[string]interface{}{"kind": "web", "command": shellCommand(w.Command), "argv": stringsToInterfaces(w.Command), "port": w.Port, "passwordEnv": w.PasswordEnv, "terminal": terminal}
 		} else if x := s.Interactive.Terminal; x != nil {
 			interactive = map[string]interface{}{"kind": "terminal", "command": shellCommand(x.Command), "terminal": nil}
 		}
@@ -135,5 +144,19 @@ func (p *Provisioner) buildAgentValues(ctx context.Context, spec StoredSpec) (ma
 		"paths": map[string]interface{}{"config": s.Paths.Config, "data": s.Paths.Data, "uploads": s.Paths.Uploads, "skills": s.Paths.Skills, "skillsMount": s.Paths.SkillsMount},
 		"env":   env, "llm": llm, "files": files, "interactive": interactive,
 		"task": map[string]interface{}{"command": shellCommand(s.Task.Command)}, "setupScript": s.Setup, "resources": s.Resources,
+		"toolchainCli": legacyRuntimeCLI[d.Name],
 	}, nil
+}
+
+// legacyRuntimeCLI names the agent-runtime folder whose bin/ the chart puts
+// on PATH for the built-ins whose CLI still ships in agent-runtime.
+// TODO(#640): removed when Claude Code and Codex install from npm.
+var legacyRuntimeCLI = map[string]string{"claude": "claude-cli", "codex": "codex-cli"}
+
+func stringsToInterfaces(in []string) []interface{} {
+	out := make([]interface{}, len(in))
+	for i, v := range in {
+		out[i] = v
+	}
+	return out
 }

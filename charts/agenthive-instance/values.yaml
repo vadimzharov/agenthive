@@ -1349,6 +1349,7 @@ agent:
   interactive:
     kind: web
     command: opencode web --hostname 0.0.0.0 --port 4096
+    argv: [opencode, web, --hostname, 0.0.0.0, --port, "4096"]
     port: 4096
     terminal: null
   task: { command: opencode run --auto --format json }
