@@ -247,9 +247,6 @@ func run() error {
 	if err := capabilityseeds.SeedCapabilities(context.Background(), seedClient, storeNamespace); err != nil {
 		return fmt.Errorf("seeding capabilities: %w", err)
 	}
-	if err := seedDefinitionsUntilAvailable(context.Background(), seedClient, storeNamespace); err != nil {
-		return err
-	}
 	provisioner.SetDefinitionClient(seedClient, storeNamespace)
 	if err := agentseeds.SetupValidator(mgr); err != nil {
 		return fmt.Errorf("setting up the AgentDefinition validator: %w", err)
@@ -280,6 +277,7 @@ func run() error {
 		return err
 	}
 	srv.SetDefinitionClient(seedClient)
+	srv.SetAgentDefinitionsReady(false)
 	provisioner.SetInstanceKeyAudit(func(ctx context.Context, action string, spec instances.StoredSpec, keyID, actor string, auditErr error) {
 		status := http.StatusAccepted
 		if auditErr != nil {
@@ -425,6 +423,13 @@ func run() error {
 		log.Printf("AgentHive %s listening on %s (web dir: %s, store namespace: %s, saved configs: %s)", version.Version, addr, webDir, storeNamespace, savedConfigsDir)
 		errCh <- httpServer.ListenAndServe()
 	}()
+	go func() {
+		if err := seedDefinitionsUntilAvailable(ctx, seedClient, storeNamespace); err != nil {
+			log.Printf("agent definition seeding stopped: %v", err)
+			return
+		}
+		srv.SetAgentDefinitionsReady(true)
+	}()
 	if tlsServer != nil {
 		go func() {
 			log.Printf("AgentHive internal HTTPS listening on :8443")
@@ -474,13 +479,15 @@ func run() error {
 func seedDefinitionsUntilAvailable(ctx context.Context, c crtlClient.Client, namespace string) error {
 	started := time.Now()
 	delay := time.Second
+	loggedThreshold := false
 	for {
 		err := agentseeds.SeedDefinitions(ctx, c, namespace)
 		if err == nil {
 			return nil
 		}
-		if time.Since(started) >= 5*time.Minute {
+		if time.Since(started) >= 5*time.Minute && !loggedThreshold {
 			log.Printf("agent definition seeding has not succeeded after five minutes; continuing retries: %v", err)
+			loggedThreshold = true
 		} else {
 			log.Printf("agent definition seeding will retry: %v", err)
 		}
