@@ -247,7 +247,9 @@ func run() error {
 	if err := capabilityseeds.SeedCapabilities(context.Background(), seedClient, storeNamespace); err != nil {
 		return fmt.Errorf("seeding capabilities: %w", err)
 	}
-	provisioner.SetDefinitionClient(seedClient, storeNamespace)
+	// Runtime reads use the manager cache; the direct client above remains
+	// dedicated to seed writes before the cache starts.
+	provisioner.SetDefinitionClient(mgr.GetClient(), storeNamespace)
 	if err := agentseeds.SetupValidator(mgr); err != nil {
 		return fmt.Errorf("setting up the AgentDefinition validator: %w", err)
 	}
@@ -276,7 +278,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	srv.SetDefinitionClient(seedClient)
+	srv.SetDefinitionClient(mgr.GetClient())
 	srv.SetAgentDefinitionsReady(false)
 	provisioner.SetInstanceKeyAudit(func(ctx context.Context, action string, spec instances.StoredSpec, keyID, actor string, auditErr error) {
 		status := http.StatusAccepted
@@ -426,6 +428,10 @@ func run() error {
 	go func() {
 		if err := seedDefinitionsUntilAvailable(ctx, seedClient, storeNamespace); err != nil {
 			log.Printf("agent definition seeding stopped: %v", err)
+			return
+		}
+		if !mgr.GetCache().WaitForCacheSync(ctx) {
+			log.Printf("agent definition cache did not sync; readiness remains false")
 			return
 		}
 		srv.SetAgentDefinitionsReady(true)

@@ -195,6 +195,10 @@ func (p *Provisioner) agentProfile(ctx context.Context, agentType AgentType) Age
 	if err := p.definitionClient.Get(ctx, types.NamespacedName{Namespace: p.definitionNS, Name: string(agentType)}, &d); err != nil {
 		return agentProfiles[agentType]
 	}
+	c := apiMeta.FindStatusCondition(d.Status.Conditions, "Valid")
+	if c == nil || c.Status != metav1.ConditionTrue {
+		return agentProfiles[agentType]
+	}
 	profile := AgentProfile{DisplayName: d.Spec.DisplayName, ConfigHomePath: d.Spec.Paths.Config, ConfigOwner: d.Spec.User.Name, ConfigSaveExcludes: append([]string(nil), d.Spec.SaveConfig.Excludes...), TerminalAlwaysOn: d.Spec.Interactive != nil && d.Spec.Interactive.Terminal != nil}
 	if d.Spec.Adapter == "opencode" {
 		profile.SupportsOpencodeConfig = true
