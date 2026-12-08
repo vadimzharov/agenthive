@@ -2,6 +2,7 @@ package instances
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"

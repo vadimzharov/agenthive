@@ -1013,8 +1013,8 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 	if err := p.validateCreateCapabilities(ctx, req); err != nil {
 		return checkCreateWarnings{}, err
 	}
-	checkSpec := StoredSpec{Capabilities: req.Capabilities}
-	if err := p.validateCapabilityContainerPorts(ctx, &checkSpec); err != nil {
+	portCheckSpec := StoredSpec{Capabilities: req.Capabilities}
+	if err := p.validateCapabilityContainerPorts(ctx, &portCheckSpec); err != nil {
 		return checkCreateWarnings{}, err
 	}
 	if err := p.validateAgentHiveAccessSettings(ctx, req.Capabilities); err != nil {
