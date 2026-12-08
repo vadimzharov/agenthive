@@ -1,0 +1,11 @@
+[
+  {
+    "type": "message",
+    "content": [
+      {
+        "type": "input_text",
+        "text": "### Available skills\n- Command separators: captured built-in skill (description omitted)\n- Logical operators: captured built-in skill (description omitted)\n- Pipes: captured built-in skill (description omitted)\n- Subshell boundaries: captured built-in skill (description omitted)\n- imagegen: captured built-in skill (description omitted)\n- openai-docs: captured built-in skill (description omitted)\n- skill-creator: captured built-in skill (description omitted)\n- skill-installer: captured built-in skill (description omitted)\n\nOther prompt text omitted"
+      }
+    ]
+  }
+]

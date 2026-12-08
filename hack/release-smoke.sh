@@ -2525,7 +2525,7 @@ run_self_test() {
     pruned=$(prune_difference $'Deployment/a\nServiceAccount/b' $'Deployment/a')
     assert_eq 'prune set difference' 'ServiceAccount/b' "$pruned"
 
-    local skill_cms skill_expected codex_capture codex_actual skill_missing opencode_capture opencode_actual
+    local skill_cms skill_expected codex_capture codex_actual skill_missing opencode_capture opencode_actual script_dir
     skill_cms='{"items":[{"metadata":{"name":"hive-id-skill-uploads"},"data":{"SKILL.md":"---\nname:   AgentHive uploads  \ndescription: built in\n---"}},{"metadata":{"name":"hive-id-skill-uploads-copy"},"data":{"SKILL.md":"---\nname: AgentHive uploads\ndescription: duplicate\n---"}},{"metadata":{"name":"hive-id-skill-smoke-custom"},"data":{"SKILL.md":"---\nname: smoke-custom\ndescription: custom\n---"}},{"metadata":{"name":"unrelated"},"data":{"SKILL.md":"name: ignored"}}]}'
     skill_expected=$(jq -c '{items:[.items[] | select(.metadata.name | startswith("hive-id-skill-"))]}' <<<"$skill_cms" | parse_skill_configmaps)
     assert_eq 'ConfigMap skill names are derived from mounted skill definitions' $'AgentHive uploads\nsmoke-custom' "$skill_expected"
@@ -2533,7 +2533,8 @@ run_self_test() {
     codex_actual=$(parse_codex_skills "$codex_capture")
     assert_eq 'Codex prompt-input parser extracts rendered skill names' $'AgentHive uploads\ncodex-config\nsmoke-custom' "$codex_actual"
     assert_eq 'Codex mounted-skill comparison ignores unrelated installed skills' $'AgentHive uploads\nsmoke-custom' "$(filter_expected_skills "$skill_expected" "$codex_actual")"
-    codex_capture='[{"type":"message","content":[{"type":"input_text","text":"### Available skills\n- bundled: built-in skill (file: r1/bundled/SKILL.md)\n\nOther prompt text"}]}]'
+    script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+    codex_capture=$(cat "$script_dir/fixtures/release-smoke/codex-prompt-input-no-mounted-skills.json")
     codex_actual=$(parse_codex_skills "$codex_capture")
     skill_missing=$(prune_difference "$skill_expected" "$codex_actual")
     assert_eq 'captured Codex prompt-input without mounted skills fails expected-set comparison' $'AgentHive uploads\nsmoke-custom' "$skill_missing"
