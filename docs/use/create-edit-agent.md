@@ -527,7 +527,8 @@ Adding one removes the other. In task mode both are for the agent only; see
 ### Build and sandbox notes {#build-and-sandbox-notes}
 
 Docker build and K8s Sandbox use separate namespaces; their Pod Security
-levels, quotas, and network policies depend on their configuration.
+levels, quotas, and network policies depend on their configuration. Workloads
+you deploy in the K8s Sandbox do not affect the agent's status.
 BuildKit isolation is set fleet-wide as rootless, Kata or privileged (see
 [Docker build isolation](../admin/harness-page.md#buildkit-isolation)); the
 build namespace's security context varies accordingly. K8s Sandbox defaults
