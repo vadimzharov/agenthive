@@ -105,7 +105,7 @@ A saved config is a snapshot of an agent's configuration that can be used to sta
 A Kubernetes Secret stores sensitive data for use by workloads or cluster services. AgentHive uses these for credentials and other protected values; access to them should be restricted. See [Security reference](security.md#data-deletion-and-retention).
 
 ### Skills outdated {#skills-outdated}
-**Skills outdated** is a purple badge on an agent that uses a custom skill someone has since edited. Click it to see what changed and apply the new version; no restart is needed. See [Agents and the Hive view](../use/agents.md#skills-outdated).
+**Skills outdated** is a purple badge on an agent that uses a custom skill someone has since edited. Click it to see what changed and apply the new version; no restart is needed for Claude Code and opencode. Codex requires a restart to pick up skill content changes. See [Agents and the Hive view](../use/agents.md#skills-outdated).
 
 ### SSH deploy key {#ssh-deploy-key}
 An SSH deploy key is a private key used to authenticate when cloning or pushing a repository. Attach one to an agent that needs access to a private repository. See [Credentials, repositories and saved configs](../use/credentials.md#credentials).

@@ -161,8 +161,10 @@ doesn't restart any agent.
 Editing a custom skill marks agents that use it with a **Skills outdated**
 badge. The badge links to the update dialog, where you can review the
 skill-content diff and apply the library version. Editing skill content does
-not set **Restart pending**; adding or removing a skill from an agent still
-requires a restart.
+not set **Restart pending** for Claude Code and opencode, which reload skill
+files automatically. **Codex requires a restart** to pick up skill content
+changes. Adding or removing a skill from an agent still requires a restart
+for all agent types.
 
 The built-in skills that come with a capability aren't on this tab: edit one
 on that capability's **Skill** tab.
