@@ -228,8 +228,10 @@ cleanup() {
     cleanup_ids
     if [[ -n "$CUSTOM_SKILL_BACKUP_FILE" && -f "$CUSTOM_SKILL_BACKUP_FILE" && "$CUSTOM_SKILL_EXISTED" != unknown ]]; then
         if [[ "$CUSTOM_SKILL_EXISTED" == true ]]; then
-            ah_curl_wait -X PUT "$AH/api/custom-skills/smoke-custom" -H 'Content-Type: application/json' \
-                --data-binary "@$CUSTOM_SKILL_BACKUP_FILE" >/dev/null 2>&1 || status=1
+            local skill_code
+            skill_code=$(ah_curl_wait -o /dev/null -w '%{http_code}' -X PUT "$AH/api/custom-skills/smoke-custom" \
+                -H 'Content-Type: application/json' --data-binary "@$CUSTOM_SKILL_BACKUP_FILE" 2>/dev/null || true)
+            [[ "$skill_code" == 200 ]] || status=1
         else
             local skill_code
             skill_code=$(ah_curl_wait -o /dev/null -w '%{http_code}' -X DELETE "$AH/api/custom-skills/smoke-custom" 2>/dev/null || true)
