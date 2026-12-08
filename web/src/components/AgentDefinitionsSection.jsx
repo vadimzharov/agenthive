@@ -40,7 +40,13 @@ export function AgentDefinitionsSection({ instances = [] }) {
     try {
       const response = await api.getAgentDefinition(id);
       const item = (knownItems || []).find((entry) => entry.definition?.metadata?.name === id);
-      const text = yamlFor(response.definition);
+      const value = response.definition;
+      const text = yamlFor({
+        apiVersion: value.apiVersion,
+        kind: value.kind,
+        metadata: { name: value.metadata.name },
+        spec: value.spec,
+      });
       setSelectedId(id); setDocument(text); setBaseline(text); setIsNew(false);
       setNotice(item?.reason || "");
     } catch (error) { setNotice(error.message); }
