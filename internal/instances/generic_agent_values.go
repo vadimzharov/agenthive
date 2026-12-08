@@ -33,8 +33,17 @@ func (p *Provisioner) validAgentDefinition(ctx context.Context, agentType AgentT
 	return &d, true
 }
 
-func renderDefinitionString(raw string, llm map[string]interface{}) (string, error) {
-	return capabilityrender.RenderTemplate(raw, map[string]interface{}{"llm": llm})
+func definitionTemplateContext(spec StoredSpec, s v1alpha1.AgentDefinitionSpec, llm map[string]interface{}) map[string]interface{} {
+	return map[string]interface{}{
+		"instance": map[string]interface{}{"id": spec.ID, "name": spec.Name, "mode": spec.Mode, "timezone": "UTC"},
+		"paths":    map[string]interface{}{"config": s.Paths.Config, "data": s.Paths.Data, "uploads": s.Paths.Uploads, "skills": s.Paths.Skills, "skillsMount": s.Paths.SkillsMount},
+		"user":     map[string]interface{}{"name": s.User.Name, "home": s.User.Home},
+		"llm":      llm,
+	}
+}
+
+func renderDefinitionString(raw string, context map[string]interface{}) (string, error) {
+	return capabilityrender.RenderTemplate(raw, context)
 }
 
 func (p *Provisioner) buildAgentValues(ctx context.Context, spec StoredSpec) (map[string]interface{}, error) {
@@ -65,18 +74,21 @@ func (p *Provisioner) buildAgentValues(ctx context.Context, spec StoredSpec) (ma
 	}
 	llmEnabled := spec.LLMBaseURL != ""
 	model := firstOrEmpty(spec.LLMModels)
-	if llmEnabled && model == "" {
+	if llmEnabled && model == "" && s.LLM != nil && s.LLM.RequiresModel {
 		return nil, fmt.Errorf("llmModels must have at least one entry to configure Codex's default model")
 	}
 	llm := map[string]interface{}{"enabled": llmEnabled, "baseUrl": spec.LLMBaseURL, "defaultModel": model, "keyEnv": ""}
+	models := append([]string(nil), spec.LLMModels...)
+	llm["models"] = models
 	llmEnv := []v1alpha1.AgentEnvSpec(nil)
 	if s.LLM != nil {
 		llm["keyEnv"] = s.LLM.KeyEnv
 		llmEnv = s.LLM.Env
 	}
+	templateContext := definitionTemplateContext(spec, s, llm)
 	env := make([]map[string]string, 0, len(s.Env)+len(llmEnv))
 	for _, e := range append(append([]v1alpha1.AgentEnvSpec{}, s.Env...), llmEnv...) {
-		value, err := renderDefinitionString(e.Value, llm)
+		value, err := renderDefinitionString(e.Value, templateContext)
 		if err != nil {
 			return nil, fmt.Errorf("render agent env %s: %w", e.Name, err)
 		}
@@ -90,7 +102,7 @@ func (p *Provisioner) buildAgentValues(ctx context.Context, spec StoredSpec) (ma
 		content := f.Content
 		if !f.FromAdapter && content != "" {
 			var err error
-			content, err = renderDefinitionString(content, llm)
+			content, err = renderDefinitionString(content, templateContext)
 			if err != nil {
 				return nil, fmt.Errorf("render agent file %s: %w", f.Path, err)
 			}

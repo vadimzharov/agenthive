@@ -182,6 +182,8 @@ spec:
                     type: array
                   keyEnv:
                     type: string
+                  requiresModel:
+                    type: boolean
                 type: object
               modes:
                 items:

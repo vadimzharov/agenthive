@@ -50,6 +50,7 @@ spec:
         {{- end }}
   llm:
     keyEnv: LLM_API_KEY
+    requiresModel: true
     env: []
   setup: |
     mkdir -p "$HOME/.codex"

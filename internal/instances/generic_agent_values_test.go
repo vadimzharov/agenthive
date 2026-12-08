@@ -2,6 +2,7 @@ package instances
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
@@ -22,6 +23,24 @@ func TestShArg(t *testing.T) {
 	} {
 		if got := shArg(tc.in); got != tc.want {
 			t.Errorf("shArg(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestDefinitionTemplateContext(t *testing.T) {
+	def := v1alpha1.AgentDefinitionSpec{
+		User:  v1alpha1.AgentUserSpec{Name: "agent", Home: "/home/agent"},
+		Paths: v1alpha1.AgentPathsSpec{Config: "/cfg", Data: "/data", Uploads: "/uploads"},
+	}
+	ctx := definitionTemplateContext(StoredSpec{ID: "abc", Name: "demo", Mode: "task"}, def,
+		map[string]interface{}{"enabled": true, "baseUrl": "https://gateway.example/v1", "models": []string{"one", "two"}, "defaultModel": "one", "keyEnv": "LLM_API_KEY"})
+	got, err := renderDefinitionString("{{ .instance.id }}|{{ .instance.name }}|{{ .instance.mode }}|{{ .instance.timezone }}|{{ .paths.config }}|{{ .user.home }}|{{ .llm.models }}", ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, expected := range []string{"abc", "demo", "task", "UTC", "/cfg", "/home/agent", "one", "two"} {
+		if !strings.Contains(got, expected) {
+			t.Errorf("template output %q missing %q", got, expected)
 		}
 	}
 }
@@ -99,6 +118,18 @@ func TestBuildAgentValuesFromSeededDefinitions(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestOnlyCodexRequiresGatewayModel(t *testing.T) {
+	p := seededDefinitions(t)
+	for _, agent := range []AgentType{AgentClaude, AgentOpenCode} {
+		if _, err := p.buildAgentValues(context.Background(), StoredSpec{AgentType: agent, LLMBaseURL: "https://gateway.example/v1"}); err != nil {
+			t.Errorf("%s rejected a gateway without configured models: %v", agent, err)
+		}
+	}
+	if _, err := p.buildAgentValues(context.Background(), StoredSpec{AgentType: AgentCodex, LLMBaseURL: "https://gateway.example/v1"}); err == nil {
+		t.Fatal("Codex accepted a gateway without a default model")
 	}
 }
 
