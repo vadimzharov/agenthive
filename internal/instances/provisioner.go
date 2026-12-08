@@ -501,6 +501,9 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 
 	// Translate flat capability fields into the capabilities map and
 	// validate the map against the catalog (#324).
+	if err := p.validateCapabilityContainerPorts(ctx, &StoredSpec{Capabilities: req.Capabilities}); err != nil {
+		return nil, err
+	}
 	extensions := p.loadExtensionEntries(ctx)
 	_, extPasswords, err := translateCreateFlatToCapabilities(&req, &spec, extensions)
 	if err != nil {
@@ -1009,12 +1012,12 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 		return checkCreateWarnings{}, err
 	}
 
-	// Validate capabilities map against catalog (#324).
-	if err := p.validateCreateCapabilities(ctx, req); err != nil {
-		return checkCreateWarnings{}, err
-	}
 	portCheckSpec := StoredSpec{Capabilities: req.Capabilities}
 	if err := p.validateCapabilityContainerPorts(ctx, &portCheckSpec); err != nil {
+		return checkCreateWarnings{}, err
+	}
+	// Validate capabilities map against catalog (#324).
+	if err := p.validateCreateCapabilities(ctx, req); err != nil {
 		return checkCreateWarnings{}, err
 	}
 	if err := p.validateAgentHiveAccessSettings(ctx, req.Capabilities); err != nil {
@@ -1709,6 +1712,21 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 
 	// Translate flat capability fields into the capabilities map and
 	// validate the map against the catalog (#324).
+	portSpec := spec
+	portSpec.Capabilities = maps.Clone(spec.Capabilities)
+	if portSpec.Capabilities == nil {
+		portSpec.Capabilities = make(map[string]json.RawMessage)
+	}
+	for id, raw := range req.Capabilities {
+		if len(raw) == 0 || string(raw) == "null" {
+			delete(portSpec.Capabilities, id)
+		} else {
+			portSpec.Capabilities[id] = raw
+		}
+	}
+	if err := p.validateCapabilityContainerPorts(ctx, &portSpec); err != nil {
+		return nil, err
+	}
 	extensions := p.loadExtensionEntries(ctx)
 	_, wantDefaultTTY, extUpdatePasswords, err := translateUpdateFlatToCapabilities(&req, &spec, extensions)
 	if err != nil {
@@ -2523,6 +2541,21 @@ func (p *Provisioner) validateCreateCapabilities(ctx context.Context, req Create
 func (p *Provisioner) validateUpdateCapabilities(ctx context.Context, existing *StoredSpec, req UpdateRequest) error {
 	if req.Capabilities == nil {
 		return p.validateCapabilityContainerPorts(ctx, existing)
+	}
+	portProposed := *existing
+	portProposed.Capabilities = maps.Clone(existing.Capabilities)
+	if portProposed.Capabilities == nil {
+		portProposed.Capabilities = make(map[string]json.RawMessage)
+	}
+	for id, raw := range req.Capabilities {
+		if len(raw) == 0 || string(raw) == "null" {
+			delete(portProposed.Capabilities, id)
+		} else {
+			portProposed.Capabilities[id] = raw
+		}
+	}
+	if err := p.validateCapabilityContainerPorts(ctx, &portProposed); err != nil {
+		return err
 	}
 	proposed := *existing
 	proposed.Capabilities = maps.Clone(existing.Capabilities)
