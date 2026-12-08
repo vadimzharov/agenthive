@@ -281,7 +281,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	srv.SetDefinitionClient(mgr.GetClient())
+	srv.SetDefinitionClient(mgr.GetClient(), storeNamespace)
 	srv.SetAgentDefinitionsReady(false)
 	provisioner.SetInstanceKeyAudit(func(ctx context.Context, action string, spec instances.StoredSpec, keyID, actor string, auditErr error) {
 		status := http.StatusAccepted
