@@ -36,6 +36,7 @@ import (
 	crtlClient "sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/vadimzharov/agenthive/internal/agenthivetls"
+	"github.com/vadimzharov/agenthive/internal/agentseeds"
 	"github.com/vadimzharov/agenthive/internal/apikeys"
 	"github.com/vadimzharov/agenthive/internal/apiserver"
 	"github.com/vadimzharov/agenthive/internal/capabilityseeds"
@@ -246,6 +247,12 @@ func run() error {
 	if err := capabilityseeds.SeedCapabilities(context.Background(), seedClient, storeNamespace); err != nil {
 		return fmt.Errorf("seeding capabilities: %w", err)
 	}
+	// Runtime reads use the manager cache; the direct client above remains
+	// dedicated to seed writes before the cache starts.
+	provisioner.SetDefinitionClient(mgr.GetClient(), storeNamespace)
+	if err := agentseeds.SetupValidator(mgr); err != nil {
+		return fmt.Errorf("setting up the AgentDefinition validator: %w", err)
+	}
 	// Migrate any saved Harness skill overrides into the AgentCapability CRs.
 	if err := capabilityseeds.MigrateHarnessSkillOverrides(context.Background(), seedClient, storeNamespace, agentSettings); err != nil {
 		return fmt.Errorf("migrating harness skill overrides: %w", err)
@@ -271,6 +278,8 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	srv.SetDefinitionClient(mgr.GetClient())
+	srv.SetAgentDefinitionsReady(false)
 	provisioner.SetInstanceKeyAudit(func(ctx context.Context, action string, spec instances.StoredSpec, keyID, actor string, auditErr error) {
 		status := http.StatusAccepted
 		if auditErr != nil {
@@ -416,6 +425,17 @@ func run() error {
 		log.Printf("AgentHive %s listening on %s (web dir: %s, store namespace: %s, saved configs: %s)", version.Version, addr, webDir, storeNamespace, savedConfigsDir)
 		errCh <- httpServer.ListenAndServe()
 	}()
+	go func() {
+		if err := seedDefinitionsUntilAvailable(ctx, seedClient, storeNamespace); err != nil {
+			log.Printf("agent definition seeding stopped: %v", err)
+			return
+		}
+		if !mgr.GetCache().WaitForCacheSync(ctx) {
+			log.Printf("agent definition cache did not sync; readiness remains false")
+			return
+		}
+		srv.SetAgentDefinitionsReady(true)
+	}()
 	if tlsServer != nil {
 		go func() {
 			log.Printf("AgentHive internal HTTPS listening on :8443")
@@ -458,6 +478,39 @@ func run() error {
 		return httpErr
 	}
 	return nil
+}
+
+// seedDefinitionsUntilAvailable retries API discovery failures such as a CRD
+// that has not been served yet. Five minutes is a log threshold, not a stop.
+func seedDefinitionsUntilAvailable(ctx context.Context, c crtlClient.Client, namespace string) error {
+	started := time.Now()
+	delay := time.Second
+	loggedThreshold := false
+	for {
+		err := agentseeds.SeedDefinitions(ctx, c, namespace)
+		if err == nil {
+			return nil
+		}
+		if time.Since(started) >= 5*time.Minute && !loggedThreshold {
+			log.Printf("agent definition seeding has not succeeded after five minutes; continuing retries: %v", err)
+			loggedThreshold = true
+		} else {
+			log.Printf("agent definition seeding will retry: %v", err)
+		}
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return fmt.Errorf("seeding agent definitions: %w", ctx.Err())
+		case <-timer.C:
+		}
+		if delay < 30*time.Second {
+			delay *= 2
+			if delay > 30*time.Second {
+				delay = 30 * time.Second
+			}
+		}
+	}
 }
 
 // requireCapabilityMigrationMarker prevents schema-pruned records from starting without the v0.6.8 migration marker.

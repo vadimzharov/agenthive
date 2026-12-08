@@ -20,6 +20,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	apiMeta "k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -73,6 +74,8 @@ type Provisioner struct {
 	// from AgentCapability CRs (issue #325). Nil if not set.
 	extensionRenderer *ExtensionRenderer
 	workloadClient    client.Client
+	definitionClient  client.Client
+	definitionNS      string
 	capabilityCharts  capabilityChartInstaller
 	internalTLS       *agenthivetls.Controller
 	taskExecutor      TaskExec
@@ -155,6 +158,57 @@ func (p *Provisioner) SetCapabilityClient(c client.Client, namespace string) {
 // Deployments and StatefulSets for workload readiness checks (#395).
 func (p *Provisioner) SetWorkloadClient(c client.Client) {
 	p.workloadClient = c
+}
+
+// SetDefinitionClient injects the single source used for built-in definition lookups.
+func (p *Provisioner) SetDefinitionClient(c client.Client, namespace string) {
+	p.definitionClient, p.definitionNS = c, namespace
+}
+
+func (p *Provisioner) validateAgentDefinition(ctx context.Context, agentType AgentType) error {
+	if p.definitionClient == nil {
+		return nil
+	}
+	var d v1alpha1.AgentDefinition
+	if err := p.definitionClient.Get(ctx, types.NamespacedName{Namespace: p.definitionNS, Name: string(agentType)}, &d); err != nil {
+		return fmt.Errorf("agent definition %q is unavailable: %w", agentType, err)
+	}
+	c := apiMeta.FindStatusCondition(d.Status.Conditions, "Valid")
+	if c == nil || c.Status != metav1.ConditionTrue {
+		reason := "definition has not been validated"
+		if c != nil {
+			reason = c.Reason + ": " + c.Message
+		}
+		return fmt.Errorf("agent definition %q is invalid: %s", d.Name, reason)
+	}
+	return nil
+}
+
+// agentProfile reads the validated definition at the runtime boundary. The
+// legacy registry remains the fallback for isolated unit fixtures that do
+// not inject a Kubernetes definition client.
+func (p *Provisioner) agentProfile(ctx context.Context, agentType AgentType) AgentProfile {
+	if p.definitionClient == nil {
+		return agentProfiles[agentType]
+	}
+	var d v1alpha1.AgentDefinition
+	if err := p.definitionClient.Get(ctx, types.NamespacedName{Namespace: p.definitionNS, Name: string(agentType)}, &d); err != nil {
+		return agentProfiles[agentType]
+	}
+	c := apiMeta.FindStatusCondition(d.Status.Conditions, "Valid")
+	if c == nil || c.Status != metav1.ConditionTrue {
+		return agentProfiles[agentType]
+	}
+	profile := AgentProfile{DisplayName: d.Spec.DisplayName, ConfigHomePath: d.Spec.Paths.Config, ConfigOwner: d.Spec.User.Name, ConfigSaveExcludes: append([]string(nil), d.Spec.SaveConfig.Excludes...), TerminalAlwaysOn: d.Spec.Interactive != nil && d.Spec.Interactive.Terminal != nil}
+	if d.Spec.Adapter == "opencode" {
+		profile.SupportsOpencodeConfig = true
+	}
+	for _, f := range d.Spec.Files {
+		if f.Path == "/etc/codex/config.toml" {
+			profile.SupportsCodexConfig = true
+		}
+	}
+	return profile
 }
 
 // SetInternalTLSController enables CA publication before an agent release is installed.
@@ -305,6 +359,9 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	if err != nil {
 		return nil, err
 	}
+	if err := p.validateAgentDefinition(ctx, agentType); err != nil {
+		return nil, err
+	}
 	if _, err := syncTerminalTTYIngressHost(agentType, nil, req.Capabilities, req.IngressHost); err != nil {
 		return nil, err
 	}
@@ -365,7 +422,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		}
 
 	}
-	if (req.RestoreConfigFrom != "" || req.RestoreConfigFromID != "") && agentProfiles[agentType].ConfigHomePath == "" {
+	if (req.RestoreConfigFrom != "" || req.RestoreConfigFromID != "") && p.agentProfile(ctx, agentType).ConfigHomePath == "" {
 		return nil, fmt.Errorf("restoreConfigFrom is not supported for %q instances", agentType)
 	}
 	// Admin-overridable (Settings panel / AgentSettingsStore), falling
@@ -584,7 +641,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	// failure leaves it listed as Failed with the reason, to fix or delete
 	// -- no rollback.
 	inst, err := p.finishRequest(ctx, spec, reqID, wait)
-	if err == nil && req.OpencodeConfigJSON != "" && agentProfiles[spec.AgentType].SupportsOpencodeConfig {
+	if err == nil && req.OpencodeConfigJSON != "" && p.agentProfile(ctx, spec.AgentType).SupportsOpencodeConfig {
 		inst.OpencodeConfigRegenerated = opencodeConfigRegenerated(spec, "")
 	}
 	return inst, err
@@ -1021,6 +1078,9 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 	}
 	checkAgentType, err := resolveAgentType(req.AgentType)
 	if err != nil {
+		return checkCreateWarnings{}, err
+	}
+	if err := p.validateAgentDefinition(ctx, checkAgentType); err != nil {
 		return checkCreateWarnings{}, err
 	}
 	defaultCPU, defaultMemory, defaultLimit, err := p.agentSettings.GetResourceDefaults(ctx, checkAgentType)
@@ -1466,6 +1526,9 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	if existing.Deleting {
 		return nil, ErrNotFound
 	}
+	if err := p.validateAgentDefinition(ctx, existing.AgentType); err != nil {
+		return nil, err
+	}
 	if err := p.validateUpdateGating(ctx, req, existing); err != nil {
 		return nil, err
 	}
@@ -1838,7 +1901,7 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 		}
 	}
 	inst, err := p.finishRequest(ctx, spec, reqID, wait)
-	if err == nil && req.OpencodeConfigJSON != nil && agentProfiles[spec.AgentType].SupportsOpencodeConfig {
+	if err == nil && req.OpencodeConfigJSON != nil && p.agentProfile(ctx, spec.AgentType).SupportsOpencodeConfig {
 		previous, _ := buildOpencodeConfigJSON(*existing)
 		inst.OpencodeConfigRegenerated = opencodeConfigRegenerated(spec, previous)
 	}
@@ -2647,7 +2710,8 @@ func (p *Provisioner) toInstanceWithLibraryAndFingerprint(ctx context.Context, s
 		inst.OpencodeTerminalURL = "https://" + spec.OpencodeTerminalHost
 	}
 	inst.SurfaceURLs = p.extensionSurfaceURLs(ctx, spec)
-	inst.TerminalEnabled = agentProfiles[spec.AgentType].TerminalAlwaysOn || spec.OpencodeTerminalEnabled
+	profile := p.agentProfile(ctx, spec.AgentType)
+	inst.TerminalEnabled = profile.TerminalAlwaysOn || spec.OpencodeTerminalEnabled
 	inst.ToolboxEnabled = !spec.ToolboxDisabled
 	inst.CloneTargets = planClone(spec.cloneRepos(), spec.CloneIntoSubdir)
 	inst.TaskStatus = spec.TaskStatus
@@ -2663,13 +2727,18 @@ func (p *Provisioner) toInstanceWithLibraryAndFingerprint(ctx context.Context, s
 	inst.RequestID = spec.RequestID
 	inst.ObservedRequestID = spec.ObservedRequest
 	inst.ApplyError = spec.ReconcileError
+	if inst.ApplyError == "" {
+		if definitionErr := p.validateAgentDefinition(ctx, spec.AgentType); definitionErr != nil {
+			inst.ApplyError = definitionErr.Error()
+		}
+	}
 	inst.Steps = spec.Steps
 	inst.StepsRequestID = spec.StepsRequest
 	inst.Conditions = spec.Conditions
 	if spec.RequestID == spec.ObservedRequest && spec.ReconcileError == "" {
 		inst.ReplacedStuckPods = spec.ReplacedStuckPods
 	}
-	if agentProfiles[spec.AgentType].SupportsOpencodeConfig {
+	if profile.SupportsOpencodeConfig {
 		// Can only fail on invalid stored JSON, which Create/Update now
 		// reject up front; an empty effective file is the safe fallback.
 		inst.OpencodeConfigEffective, _ = buildOpencodeConfigJSON(spec)
@@ -3122,7 +3191,8 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 	// ANTHROPIC_API_KEY; skip the whole mechanism for agent types that
 	// don't support it rather than mount a ConfigMap nothing reads.
 	var opencodeConfigJSON string
-	if agentProfiles[spec.AgentType].SupportsOpencodeConfig {
+	profile := p.agentProfile(ctx, spec.AgentType)
+	if profile.SupportsOpencodeConfig {
 		var err error
 		opencodeConfigJSON, err = buildOpencodeConfigJSON(spec)
 		if err != nil {
@@ -3133,7 +3203,7 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 	// AgentProfile.SupportsCodexConfig's doc comment for why this isn't
 	// the same code path as opencodeConfigJSON above.
 	var codexConfigTOML string
-	if agentProfiles[spec.AgentType].SupportsCodexConfig {
+	if profile.SupportsCodexConfig {
 		var err error
 		codexConfigTOML, err = buildCodexConfigTOML(spec)
 		if err != nil {

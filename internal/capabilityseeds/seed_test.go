@@ -55,6 +55,37 @@ func TestSeedIdempotent(t *testing.T) {
 	}
 }
 
+func TestMetadataOnlySeedChangeDoesNotFlagEditedCapability(t *testing.T) {
+	c := newTestClient()
+	ctx := context.Background()
+	seed := Seeds()[0]
+	if err := seedOne(ctx, c, "agenthive", seed); err != nil {
+		t.Fatal(err)
+	}
+	var live v1alpha1.AgentCapability
+	if err := c.Get(ctx, types.NamespacedName{Namespace: "agenthive", Name: seed.ID}, &live); err != nil {
+		t.Fatal(err)
+	}
+	live.Spec.Summary = "edited by admin"
+	if err := c.Update(ctx, &live); err != nil {
+		t.Fatal(err)
+	}
+	changed := seed
+	changed.YAML = strings.Replace(seed.YAML, "name: "+seed.ID, "name: "+seed.ID+"\n  annotations:\n    seed-note: metadata-only", 1)
+	if err := seedOne(ctx, c, "agenthive", changed); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Get(ctx, types.NamespacedName{Namespace: "agenthive", Name: seed.ID}, &live); err != nil {
+		t.Fatal(err)
+	}
+	if live.Spec.Summary != "edited by admin" {
+		t.Fatalf("admin edit overwritten: %q", live.Spec.Summary)
+	}
+	if live.Status.NewerBuiltInAvailable {
+		t.Fatal("metadata-only seed change flagged a newer capability")
+	}
+}
+
 func TestSeedPreservesEdited(t *testing.T) {
 	// The validation function must NOT mark an edited seeded object as
 	// valid when the spec has been changed. We test this by calling

@@ -19,7 +19,13 @@ const SeededSpecHashSourceAnnotation = "agenthive.io/seeded-spec-hash-source"
 
 // Accessors describes the kind-specific spec and status fields used by SeedOne.
 type Accessors[T client.Object] struct {
-	SpecHash                   func(T) (string, error)
+	SpecHash func(T) (string, error)
+	// SpecWriteHash detects actual spec writes even when SpecHash intentionally
+	// omits user-overridable fields from the seeded/edit baseline.
+	SpecWriteHash func(T) (string, error)
+	// NewerOnSeedDrift opts a kind into comparing the live spec projection
+	// when only seed content changes. Existing kinds retain baseline behavior.
+	NewerOnSeedDrift           bool
 	SpecValue                  func(T) any
 	SetSpec                    func(object, desired T)
 	SeedHash                   func(T) string
@@ -94,10 +100,15 @@ func SeedOne[T client.Object](ctx context.Context, c client.Client, desired T, s
 	if !markedLive && baseline == baselineSpecHash && isPureSubset(existing, desired, a) {
 		return updateToDesired(ctx, c, existing, desired, key, seedHash, baselineSpecHash, a)
 	}
-	// An admin edit: keep it. A newer built-in exists only when the seed
-	// changed since the baseline was stored. Legacy objects that were merely
-	// pruned were repaired above; anything else is a genuine edit.
-	return setNewerStatus(ctx, c, existing, a, baseline != baselineSpecHash)
+	// An admin edit: keep it. A newer built-in is available when the current
+	// seed differs from the recorded seed and the live spec differs from the
+	// current seed projection. This also covers fields excluded from the edit
+	// hash (for example a version pin) without confusing them with a pin.
+	newer := baseline != baselineSpecHash
+	if a.NewerOnSeedDrift {
+		newer = newer || (a.SeedHash(existing) != seedHash && liveHash != projectedHash)
+	}
+	return setNewerStatus(ctx, c, existing, a, newer)
 }
 
 func isPureSubset[T client.Object](live, desired T, a Accessors[T]) bool {
@@ -137,7 +148,7 @@ func subset(live, desired any) bool {
 }
 
 func updateToDesired[T client.Object](ctx context.Context, c client.Client, existing, desired T, key types.NamespacedName, seedHash, baseline string, a Accessors[T]) error {
-	oldHash, err := a.SpecHash(existing)
+	oldHash, err := writeHash(existing, a)
 	if err != nil {
 		return err
 	}
@@ -150,7 +161,7 @@ func updateToDesired[T client.Object](ctx context.Context, c client.Client, exis
 	annotations[SeededSpecHashAnnotation] = baseline
 	annotations[SeededSpecHashSourceAnnotation] = "live"
 	existing.SetAnnotations(annotations)
-	newHash, err := a.SpecHash(existing)
+	newHash, err := writeHash(existing, a)
 	if err != nil {
 		return err
 	}
@@ -181,7 +192,11 @@ func updateStoredState[T client.Object](ctx context.Context, c client.Client, pr
 	annotations[SeededSpecHashAnnotation] = liveHash
 	annotations[SeededSpecHashSourceAnnotation] = "live"
 	obj.SetAnnotations(annotations)
-	specChanged = oldHash != liveHash
+	writeLiveHash, err := writeHash(obj, a)
+	if err != nil {
+		return err
+	}
+	specChanged = oldHash != writeLiveHash
 	statusChanged := a.SeedHash(obj) != seedHash || a.Newer(obj) || specChanged
 	if oldLiveHash != liveHash || oldSource != "live" {
 		if err := c.Update(ctx, obj); err != nil {
@@ -200,6 +215,13 @@ func updateStoredState[T client.Object](ctx context.Context, c client.Client, pr
 		return c.Status().Update(ctx, obj)
 	}
 	return nil
+}
+
+func writeHash[T client.Object](obj T, a Accessors[T]) (string, error) {
+	if a.SpecWriteHash != nil {
+		return a.SpecWriteHash(obj)
+	}
+	return a.SpecHash(obj)
 }
 
 func setNewerStatus[T client.Object](ctx context.Context, c client.Client, obj T, a Accessors[T], newer bool) error {

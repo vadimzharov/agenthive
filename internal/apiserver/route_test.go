@@ -236,6 +236,7 @@ var goldenRoutes = []struct {
 	sensitive bool
 }{
 	{"GET /healthz", public, false},
+	{"GET /readyz", public, false},
 	{"GET /docs", public, false},
 	{"GET /docs/{path...}", public, false},
 	{"GET /api/version", public, false},
@@ -342,6 +343,7 @@ var goldenRoutes = []struct {
 	{"GET /api/settings/user-field-gating", user, false},
 	{"PUT /api/settings/user-field-gating", admin, false},
 	{"GET /api/capabilities", user, false},
+	{"GET /api/agent-definitions", user, false},
 	{"GET /api/capabilities/{id}", user, false},
 	{"PUT /api/capabilities/{id}", admin, false},
 	{"POST /api/capabilities/{id}/validate", admin, false},

@@ -8,6 +8,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -16,7 +17,9 @@ import (
 	"github.com/vadimzharov/agenthive/internal/capabilityseeds"
 	"github.com/vadimzharov/agenthive/internal/credentials"
 	"github.com/vadimzharov/agenthive/internal/instances"
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	apiMeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
@@ -2295,6 +2298,58 @@ func (s *Server) handleListCapabilities(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 
+	writeJSON(w, http.StatusOK, entries)
+}
+
+type agentDefinitionCatalogEntry struct {
+	Name        string                      `json:"name"`
+	AgentType   string                      `json:"agentType"`
+	DisplayName string                      `json:"displayName"`
+	HiveLabel   string                      `json:"hiveLabel"`
+	Summary     string                      `json:"summary"`
+	Icon        *string                     `json:"icon"`
+	Modes       []string                    `json:"modes"`
+	Install     agentDefinitionInstall      `json:"install"`
+	Resources   corev1.ResourceRequirements `json:"resources"`
+}
+
+type agentDefinitionInstall struct {
+	Image string                     `json:"image,omitempty"`
+	NPM   *agentDefinitionNPMInstall `json:"npm,omitempty"`
+}
+type agentDefinitionNPMInstall struct {
+	Package string `json:"package"`
+	Version string `json:"version"`
+}
+
+func (s *Server) handleListAgentDefinitions(w http.ResponseWriter, r *http.Request) {
+	if s.definitionClient == nil {
+		writeJSON(w, http.StatusOK, []agentDefinitionCatalogEntry{})
+		return
+	}
+	var defs v1alpha1.AgentDefinitionList
+	if err := s.definitionClient.List(r.Context(), &defs); err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	entries := make([]agentDefinitionCatalogEntry, 0, len(defs.Items))
+	for _, d := range defs.Items {
+		condition := apiMeta.FindStatusCondition(d.Status.Conditions, "Valid")
+		if condition == nil || condition.Status != metav1.ConditionTrue {
+			continue
+		}
+		var icon *string
+		if d.Spec.Icon != "" {
+			value := d.Spec.Icon
+			icon = &value
+		}
+		install := agentDefinitionInstall{Image: d.Spec.Install.Image}
+		if d.Spec.Install.NPM != nil {
+			install.NPM = &agentDefinitionNPMInstall{Package: d.Spec.Install.NPM.Package, Version: d.Spec.Install.NPM.Version}
+		}
+		entries = append(entries, agentDefinitionCatalogEntry{Name: d.Name, AgentType: d.Name, DisplayName: d.Spec.DisplayName, HiveLabel: d.Spec.HiveLabel, Summary: d.Spec.Summary, Icon: icon, Modes: append([]string(nil), d.Spec.Modes...), Install: install, Resources: d.Spec.Resources})
+	}
+	sort.Slice(entries, func(i, j int) bool { return entries[i].Name < entries[j].Name })
 	writeJSON(w, http.StatusOK, entries)
 }
 

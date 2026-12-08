@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
@@ -12,6 +14,7 @@ import (
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/agentseeds"
 	"github.com/vadimzharov/agenthive/internal/capabilityseeds"
 	"github.com/vadimzharov/agenthive/internal/instances"
 )
@@ -44,6 +47,51 @@ func newSeededCatalogServer(t *testing.T) *catalogTestServer {
 	}
 	s.SetCapabilityClient(c)
 	return s
+}
+
+func TestAgentDefinitionCatalogUsesRealSeedFields(t *testing.T) {
+	s := newCatalogTestServer(t)
+	scheme := runtime.NewScheme()
+	_ = v1alpha1.AddToScheme(scheme)
+	c := fakeclient.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(&v1alpha1.AgentDefinition{}).Build()
+	if err := agentseeds.SeedDefinitions(context.Background(), c, "agenthive"); err != nil {
+		t.Fatal(err)
+	}
+	var defs v1alpha1.AgentDefinitionList
+	if err := c.List(context.Background(), &defs); err != nil {
+		t.Fatal(err)
+	}
+	for i := range defs.Items {
+		d := &defs.Items[i]
+		apimeta.SetStatusCondition(&d.Status.Conditions, agentseeds.ValidateDefinition(d))
+		if err := c.Status().Update(context.Background(), d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.SetDefinitionClient(c)
+	rec := doCatalogRequest(s, http.MethodGet, "/api/agent-definitions", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
+	}
+	var got []map[string]json.RawMessage
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 3 {
+		t.Fatalf("entries=%d, want three real seeds", len(got))
+	}
+	for _, entry := range got {
+		for _, key := range []string{"name", "agentType", "displayName", "hiveLabel", "summary", "icon", "modes", "install", "resources"} {
+			if _, ok := entry[key]; !ok {
+				t.Errorf("%s lacks %s", entry["name"], key)
+			}
+		}
+		for _, key := range []string{"valid", "setup", "files", "task", "env", "llm"} {
+			if _, ok := entry[key]; ok {
+				t.Errorf("%s exposes %s", entry["name"], key)
+			}
+		}
+	}
 }
 
 func listCatalog(t *testing.T, s *catalogTestServer) map[string]instances.CapabilityInfo {
@@ -92,6 +140,18 @@ func TestCatalogListDefinitionStatusHiddenFromNonAdmins(t *testing.T) {
 	for id, e := range listCatalog(t, s) {
 		if e.DefinitionStatus != nil {
 			t.Errorf("%s: definitionStatus visible to a non-admin", id)
+		}
+	}
+}
+
+func TestDefinitionReadinessGatesAPI(t *testing.T) {
+	s := newCatalogTestServer(t)
+	s.SetAgentDefinitionsReady(false)
+	for _, path := range []string{"/readyz", "/api/agent-definitions"} {
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "starting: agent definitions not loaded yet") {
+			t.Fatalf("GET %s = %d %s", path, rec.Code, rec.Body.String())
 		}
 	}
 }

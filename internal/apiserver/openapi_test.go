@@ -230,6 +230,7 @@ func TestOpenAPIDocumentedResponsePoliciesMatchHandlers(t *testing.T) {
 		"GET /api/saved-configs/{id}/edit-session/shell": {"101", "401", "403", "404"},
 		// Health
 		"GET /healthz":     {"200"},
+		"GET /readyz":      {"200", "503"},
 		"GET /api/version": {"200"},
 		// Auth
 		"GET /api/auth/me":                     {"200", "401"},
@@ -296,6 +297,7 @@ func TestOpenAPIDocumentedResponsePoliciesMatchHandlers(t *testing.T) {
 		"GET /api/settings/harness-runtime-image":  {"200", "401", "403", "500"},
 		"PUT /api/settings/harness-runtime-image":  {"200", "400", "401", "403", "415"},
 		"GET /api/capabilities":                    {"200", "401", "500"},
+		"GET /api/agent-definitions":               {"200", "401", "500"},
 		"GET /api/capabilities/{id}":               {"200", "400", "401", "404", "500"},
 		"PUT /api/capabilities/{id}":               {"200", "400", "401", "403", "404", "415", "500"},
 		"POST /api/capabilities/{id}/validate":     {"200", "400", "401", "403", "404", "415", "500"},
