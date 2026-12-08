@@ -566,6 +566,17 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   }, [open, instance]);
 
   async function autoFillImage(agentType) {
+    const definitionImage = definitionFor(agentDefinitions, agentType)?.install?.image || "";
+    if (definitionImage) {
+      const digest = definitionImage.includes("@");
+      const separator = definitionImage.lastIndexOf(":");
+      const hasTag = !digest && separator > definitionImage.lastIndexOf("/");
+      setForm((f) => ({
+        ...f,
+        imageRepository: hasTag ? definitionImage.slice(0, separator) : definitionImage,
+        imageTag: hasTag ? definitionImage.slice(separator + 1) : "",
+      }));
+    }
     try {
       const defaults = await api.getAgentDefaults();
       const match = defaults.find((d) => d.agentType === agentType);
