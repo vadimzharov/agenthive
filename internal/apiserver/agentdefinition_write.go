@@ -13,6 +13,7 @@ import (
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/agentseeds"
+	"github.com/vadimzharov/agenthive/internal/crdseed"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -92,14 +93,21 @@ func sanitizeDefinitionSVG(src string) (string, error) {
 }
 
 type definitionAdminResponse struct {
-	Definition    *v1alpha1.AgentDefinition `json:"definition"`
-	Origin        string                    `json:"origin"`
-	Edited        bool                      `json:"edited"`
-	VersionPinned bool                      `json:"versionPinned"`
+	Definition            *v1alpha1.AgentDefinition `json:"definition"`
+	Origin                string                    `json:"origin"`
+	Edited                bool                      `json:"edited"`
+	VersionPinned         bool                      `json:"versionPinned"`
+	NewerBuiltInAvailable bool                      `json:"newerBuiltInAvailable"`
 }
 
 func adminDefinition(d *v1alpha1.AgentDefinition) definitionAdminResponse {
-	return definitionAdminResponse{d, map[bool]string{true: "built-in", false: "custom"}[agentseeds.IsSeed(d.Name)], false, d.Status.VersionPinnedByAdmin}
+	edited := false
+	if agentseeds.IsSeed(d.Name) && d.Annotations[crdseed.SeededSpecHashAnnotation] != "" {
+		if current, err := agentseeds.SpecHash(d.Spec); err == nil {
+			edited = current != d.Annotations[crdseed.SeededSpecHashAnnotation]
+		}
+	}
+	return definitionAdminResponse{d, map[bool]string{true: "built-in", false: "custom"}[agentseeds.IsSeed(d.Name)], edited, d.Status.VersionPinnedByAdmin, d.Status.NewerBuiltInAvailable}
 }
 func (s *Server) definitionNamespace() string {
 	if s.definitionNS != "" {
@@ -132,8 +140,9 @@ func (s *Server) handlePutAgentDefinition(w http.ResponseWriter, r *http.Request
 		return
 	}
 	d := &v1alpha1.AgentDefinition{ObjectMeta: metav1.ObjectMeta{Name: id, Namespace: s.definitionNamespace()}, Spec: in}
-	if e := sanitizeAndValidateDefinition(d); e != nil {
-		writeError(w, 400, e)
+	result := validateDefinitionDraft(d)
+	if !result.Valid {
+		writeJSON(w, 400, result)
 		return
 	}
 	var old v1alpha1.AgentDefinition
@@ -164,8 +173,9 @@ func (s *Server) handlePostAgentDefinition(w http.ResponseWriter, r *http.Reques
 	}
 	in.Namespace = s.definitionNamespace()
 	in.Finalizers = append(in.Finalizers, definitionInUseFinalizer)
-	if e := sanitizeAndValidateDefinition(&in); e != nil {
-		writeError(w, 400, e)
+	result := validateDefinitionDraft(&in)
+	if !result.Valid {
+		writeJSON(w, 400, result)
 		return
 	}
 	if e := s.definitionClient.Create(r.Context(), &in); e != nil {
@@ -245,11 +255,34 @@ func (s *Server) handleValidateAgentDefinition(w http.ResponseWriter, r *http.Re
 		writeError(w, 400, e)
 		return
 	}
-	if e := sanitizeAndValidateDefinition(&in); e != nil {
-		writeJSON(w, 200, map[string]any{"valid": false, "errors": []map[string]string{{"path": "spec", "message": e.Error()}}})
-		return
+	result := validateDefinitionDraft(&in)
+	writeJSON(w, 200, result)
+}
+
+type definitionDiagnostic struct {
+	Path    string `json:"path"`
+	Message string `json:"message"`
+}
+type definitionValidation struct {
+	Valid    bool                   `json:"valid"`
+	Errors   []definitionDiagnostic `json:"errors"`
+	Warnings []definitionDiagnostic `json:"warnings"`
+}
+
+func validateDefinitionDraft(d *v1alpha1.AgentDefinition) definitionValidation {
+	if err := sanitizeAndValidateDefinition(d); err == nil {
+		return definitionValidation{Valid: true, Errors: []definitionDiagnostic{}, Warnings: []definitionDiagnostic{}}
+	} else {
+		path := "spec"
+		msg := err.Error()
+		for field, prefix := range map[string]string{"displayName": "displayName", "summary": "summary", "icon": "icon", "install": "install", "paths.config": "config path", "files": "file", "task": "task", "adapter": "adapter"} {
+			if strings.Contains(strings.ToLower(msg), strings.ToLower(prefix)) {
+				path = "spec." + field
+				break
+			}
+		}
+		return definitionValidation{Valid: false, Errors: []definitionDiagnostic{{Path: path, Message: msg}}, Warnings: []definitionDiagnostic{}}
 	}
-	writeJSON(w, 200, map[string]any{"valid": true, "errors": []any{}})
 }
 func sanitizeAndValidateDefinition(d *v1alpha1.AgentDefinition) error {
 	if !validDefinitionID(d.Name) {

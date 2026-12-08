@@ -3,7 +3,43 @@ package apiserver
 import (
 	"strings"
 	"testing"
+
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/agentseeds"
+	"github.com/vadimzharov/agenthive/internal/crdseed"
 )
+
+func TestAdminDefinitionStatus(t *testing.T) {
+	var d v1alpha1.AgentDefinition
+	d.Name = "opencode"
+	d.Spec.DisplayName = "OpenCode"
+	h, err := agentseeds.SpecHash(d.Spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.Annotations = map[string]string{crdseed.SeededSpecHashAnnotation: h}
+	cases := []struct {
+		name       string
+		edit, pin  bool
+		wantEdited bool
+	}{
+		{"unedited", false, false, false}, {"pinned only", false, true, false},
+		{"edited", true, false, true}, {"edited and pinned", true, true, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			copy := *d.DeepCopy()
+			if tc.edit {
+				copy.Spec.Summary = "edited"
+			}
+			copy.Status.VersionPinnedByAdmin = tc.pin
+			got := adminDefinition(&copy)
+			if got.Origin != "built-in" || got.Edited != tc.wantEdited || got.VersionPinned != tc.pin {
+				t.Fatalf("status = %+v", got)
+			}
+		})
+	}
+}
 
 func TestSanitizeDefinitionSVG(t *testing.T) {
 	tests := []struct {

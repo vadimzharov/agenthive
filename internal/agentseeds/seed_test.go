@@ -3,13 +3,16 @@ package agentseeds
 import (
 	"context"
 	"encoding/base64"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	"sigs.k8s.io/yaml"
 )
 
@@ -45,6 +48,46 @@ func TestSeedsValidateAndMatchProfiles(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestDefinitionFinalizerTracksSeedReferences(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	c := fake.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(&v1alpha1.AgentDefinition{}).Build()
+	ctx := context.Background()
+	if err := SeedDefinitions(ctx, c, "agenthive"); err != nil {
+		t.Fatal(err)
+	}
+	inst := &v1alpha1.AgentInstance{ObjectMeta: metav1.ObjectMeta{Name: "agent-1", Namespace: "agenthive"}, Spec: v1alpha1.AgentInstanceSpec{AgentType: "opencode"}}
+	if err := c.Create(ctx, inst); err != nil {
+		t.Fatal(err)
+	}
+	r := &definitionFinalizer{Client: c, Namespace: "agenthive"}
+	key := reconcile.Request{NamespacedName: types.NamespacedName{Namespace: "agenthive", Name: "opencode"}}
+	if _, err := r.Reconcile(ctx, key); err != nil {
+		t.Fatal(err)
+	}
+	var d v1alpha1.AgentDefinition
+	if err := c.Get(ctx, key.NamespacedName, &d); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(d.Finalizers, inUseFinalizer) {
+		t.Fatalf("referenced seed missing finalizer: %v", d.Finalizers)
+	}
+	if err := c.Delete(ctx, inst); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Reconcile(ctx, key); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Get(ctx, key.NamespacedName, &d); err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(d.Finalizers, inUseFinalizer) {
+		t.Fatalf("unused seed retained finalizer: %v", d.Finalizers)
 	}
 }
 

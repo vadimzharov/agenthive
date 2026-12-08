@@ -40,6 +40,17 @@ func TestProvisionerDefinitionValidationUsesSeededDefinitions(t *testing.T) {
 	if err := p.validateAgentDefinition(context.Background(), AgentOpenCode); err != nil {
 		t.Fatalf("valid seed rejected: %v", err)
 	}
+	custom := d.DeepCopy()
+	custom.Name = "custom-agent"
+	custom.ResourceVersion = ""
+	custom.UID = ""
+	custom.Status.Conditions[0].Status = metav1.ConditionTrue
+	if err := c.Create(context.Background(), custom); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.validateAgentDefinition(context.Background(), AgentType("custom-agent")); err == nil || err.Error() != `agent definition "custom-agent" can't be used yet: custom agent types need the generic agent pod (#639)` {
+		t.Fatalf("custom definition guard error = %v", err)
+	}
 	if got := p.agentProfile(context.Background(), AgentOpenCode); got.DisplayName != "opencode" || !got.SupportsOpencodeConfig {
 		t.Fatalf("valid definition profile = %#v", got)
 	}

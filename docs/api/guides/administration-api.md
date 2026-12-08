@@ -17,6 +17,12 @@ presentation attributes; scripts, styles, event handlers, references, entities,
 and unknown SVG content are rejected. A definition used by an AgentInstance
 cannot be deleted; the API returns `409` with the referencing agents.
 
+The administration read and catalog responses include `origin` (`built-in` or
+`custom`), `edited`, `versionPinned`, and `newerBuiltInAvailable` status fields.
+Validation returns `valid`, field-path `errors`, and `warnings`; create and
+update return the same structured diagnostics with status `400` when validation
+fails.
+
 `/api/agent-defaults` remains available for compatibility and is deprecated.
 Its image values remain the computed defaults view while definition management
 moves to the agent definitions API. Resource defaults remain on
