@@ -169,18 +169,19 @@ type reads them from a different location:
 | Codex CLI | `~/.agents/skills/<name>/SKILL.md` |
 | opencode | `~/.config/opencode/skills/<name>/SKILL.md` |
 
-AgentHive mounts each skill file individually from a Kubernetes ConfigMap.
-For Codex, every file in a skill (SKILL.md plus helper files such as the
-browser skill's `cdpshot.mjs`) is mounted as a separate regular file, not
-a directory. The agent's own custom skills live on the agent's config
-volume, alongside the AgentHive-managed ones.
+Each AgentHive skill comes from a Kubernetes ConfigMap. For Claude Code and
+opencode, the skill's folder is mounted as a whole. For Codex, every file
+in a skill (`SKILL.md` plus helper files such as the browser skill's
+`cdpshot.mjs`) is mounted on its own as a regular file, because Codex
+skips skill files that are symbolic links. Skills you add yourself in these
+folders stay on the agent's config volume, next to AgentHive's.
 
-**Skill content changes.** When a skill's content is edited (on the
-Harness page or through the API), the new content reaches the agent's
-pod through the ConfigMap mount. Claude Code and opencode reload skill
-files automatically. **Codex requires a restart** to pick up skill content
-changes. Adding or removing a skill from an agent always requires a
-restart regardless of agent type.
+**Skill content changes.** When a skill's content changes (an override on
+the Harness page, a custom skill's content, or a capability's skill),
+Claude Code and opencode agents get the new content without a restart.
+**A Codex agent sees the change only after a restart**: Kubernetes doesn't
+update a file mounted on its own. Adding or removing a skill from an agent
+needs a restart for every agent type.
 
 **Removed skills.** When a skill is removed, AgentHive cleans up its
 leftover empty `SKILL.md` stubs on the next agent start. An empty skill

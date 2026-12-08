@@ -156,7 +156,7 @@ The body is `CreatePendingError`:
   "error": "instance was created and the controller is retrying; stuck: hook clone-repo: pod Pending (0/3 nodes are available: 3 Insufficient cpu)",
   "instanceExists": true,
   "retrying": true,
-  "instance": { /* full Instance object */ }
+  "instance": { "spec": { "id": "...", "name": "..." }, "phase": "Failed" }
 }
 ```
 
