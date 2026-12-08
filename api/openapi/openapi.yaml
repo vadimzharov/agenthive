@@ -5249,7 +5249,7 @@ components:
       required: [name, agentType, displayName, hiveLabel, summary, icon, modes, install, resources]
       properties:
         name: {type: string}
-        agentType: {type: string, enum: [opencode, claude, codex]}
+        agentType: {type: string, description: "Agent definition id; see GET /api/agent-definitions."}
         displayName: {type: string}
         hiveLabel: {type: string}
         summary: {type: string}
@@ -6122,9 +6122,9 @@ components:
             are type, mode, owner, cap, parent and toolbox.
         agentType:
           type: string
-          enum: [opencode, claude, codex]
           description: >
-            Create-only. Agent type. Defaults to `opencode`.
+            Create-only. Agent definition id; see GET /api/agent-definitions.
+            Defaults to `opencode`.
         mode:
           type: string
           enum: [persistent, task]
@@ -8451,8 +8451,7 @@ components:
           description: Subject who saved this config.
         agentType:
           type: string
-          enum: [opencode, claude, codex]
-          description: Agent type the config is for.
+          description: Agent definition id; see GET /api/agent-definitions.
         sourceInstance:
           type: string
           description: Instance name the config was saved from.
@@ -8486,8 +8485,7 @@ components:
           description: Stable ID of the saved config being edited.
         agentType:
           type: string
-          enum: [opencode, claude, codex]
-          description: Agent type for the editor.
+          description: Agent definition id; see GET /api/agent-definitions.
         startedAt:
           type: string
           format: date-time
@@ -8527,11 +8525,7 @@ components:
       properties:
         agentType:
           type: string
-          enum:
-            - opencode
-            - claude
-            - codex
-          description: Agent type identifier.
+          description: Agent definition id; see GET /api/agent-definitions.
         displayName:
           type: string
           description: Human-readable name for the agent type.
@@ -8558,11 +8552,7 @@ components:
       properties:
         agentType:
           type: string
-          enum:
-            - opencode
-            - claude
-            - codex
-          description: Agent type identifier.
+          description: Agent definition id; see GET /api/agent-definitions.
         displayName:
           type: string
           description: Human-readable name for the agent type.
@@ -8642,8 +8632,7 @@ components:
       properties:
         agentType:
           type: string
-          enum: [opencode, claude, codex]
-          description: Agent type identifier.
+          description: Agent definition id; see GET /api/agent-definitions.
         displayName:
           type: string
           description: Optional and ignored; not needed when updating defaults.
@@ -8671,8 +8660,7 @@ components:
       properties:
         agentType:
           type: string
-          enum: [opencode, claude, codex]
-          description: Agent type identifier.
+          description: Agent definition id; see GET /api/agent-definitions.
         displayName:
           type: string
           description: Optional and ignored; not needed when updating defaults.
