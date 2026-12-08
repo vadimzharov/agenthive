@@ -39,7 +39,9 @@ administrator-configured identity path instead.
 
 Preflight uses the same body as create, runs fast validation, and makes no
 changes. A full API key is required. Success is `200 OK`; validation errors
-are `400`, and name conflicts are `409`.
+are `400`, and name conflicts are `409`. Enabled capability sidecars cannot
+share a container port with another enabled sidecar or an AgentHive pod
+container; preflight and create both return `400` for a collision.
 
 ```sh
 curl -sS -X POST "$AH/api/instances/check" \
