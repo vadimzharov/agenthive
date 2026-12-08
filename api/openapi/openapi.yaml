@@ -585,6 +585,9 @@ paths:
         (409), and receive 409 when the parent's concurrent-child limit is
         full. An instance key cannot enable `agenthive-access` on a child
         (400), so lineage is limited to one child level.
+        Enabled capability sidecars cannot declare a container port already
+        used by another enabled capability sidecar or an AgentHive pod
+        container; such collisions return 400.
       tags:
         - Instances
       security:
@@ -846,7 +849,9 @@ paths:
         endpoint uses the same CreateRequest as the create operation. For an
         instance-scoped key, a full child limit or deleting parent returns
         409; requesting retained volumes or enabling `agenthive-access` on
-        the child returns 400.
+        the child returns 400. Enabled capability sidecars cannot declare a
+        container port already used by another enabled capability sidecar
+        or an AgentHive pod container; such collisions return 400.
       tags: [Instances]
       security:
         - cookieAuth: []

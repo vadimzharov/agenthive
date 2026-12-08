@@ -537,7 +537,7 @@ kubectl label ns agenthive \
 
 - **Isolation between instance namespaces (`networkPolicy.mode`).**
   Every instance namespace gets a `default-deny-ingress` policy plus allow
-  rules for the agent's UI ports (4096, 7681, 8080, 5800) through
+  rules for the agent's UI ports (4096, 7681, 8080, 8081, 5800) through
   `allow-exposed-ports`. What `allow-exposed-ports` admits depends on the live
   network policy mode:
   - **`open` (the default):** the UI ports from any source, as before #229.
@@ -704,7 +704,7 @@ summarizes the security posture of each container.
 | clone (Kubernetes Job) | UID 1000, non-root | drop ALL | RuntimeDefault | `hive-<id>` (restricted/baseline) | off | no dedicated NP |
 | browser (sidecar, full or headless) | UID/GID 1000, non-root, readOnlyRootFS | drop ALL | RuntimeDefault | `hive-<id>` (**restricted**) | no token | port 5800 via `allow-exposed-ports` (full only); `:9222` (CDP) localhost-only |
 | code-server (sidecar) | non-root | drop ALL | RuntimeDefault | `hive-<id>` (restricted/baseline) | no token | port 8080 via `allow-exposed-ports` |
-| web-share (sidecar + init) | UID/GID 1000, non-root, readOnlyRootFS | drop ALL | RuntimeDefault | `hive-<id>` (**restricted**) | no token | port 8080 via `allow-exposed-ports` |
+| web-share (sidecar + init) | UID/GID 1000, non-root, readOnlyRootFS | drop ALL | RuntimeDefault | `hive-<id>` (**restricted**) | no token | port 8081 via `allow-exposed-ports` |
 | registry | UID/GID 1000, non-root, readOnlyRootFS | drop ALL | RuntimeDefault | `hive-<id>-registry` (**restricted**) | off | `allow-registry-from-agent` and `allow-registry-from-buildkit` on TCP 5000 (this agent and its buildkitd only) |
 | buildkitd (rootless, default) | UID/GID 1000 | drop ALL + SETUID, SETGID | **Unconfined** (both) | `hive-<id>-build` (**privileged**) | off | ingress `:1234` from agent ns with `agenthive.io/buildkit-client: "true"` |
 | buildkitd (rootless, no userNS) | UID/GID 1000 | drop ALL + SETUID, SETGID | **Unconfined** (both) | `hive-<id>-build` (**privileged**) | off | same NP |

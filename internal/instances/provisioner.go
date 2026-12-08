@@ -533,6 +533,9 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		}
 	}
 	normalizeCapabilities(&spec)
+	if err := p.validateCapabilityContainerPorts(ctx, &spec); err != nil {
+		return nil, err
+	}
 	if err := p.validateAgentEnvNames(ctx, spec); err != nil {
 		return nil, err
 	}
@@ -1744,6 +1747,9 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 		return nil, err
 	}
 	normalizeCapabilities(&spec)
+	if err := p.validateCapabilityContainerPorts(ctx, &spec); err != nil {
+		return nil, err
+	}
 	if err := p.validateAgentEnvNames(ctx, spec); err != nil {
 		return nil, err
 	}
@@ -2501,6 +2507,9 @@ func (p *Provisioner) validateCreateCapabilities(ctx context.Context, req Create
 		return err
 	}
 	normalizeCapabilities(&spec)
+	if err := p.validateCapabilityContainerPorts(ctx, &spec); err != nil {
+		return err
+	}
 	return validateCapabilitiesMap(&spec, agentType, mode, extensions)
 }
 
@@ -2509,7 +2518,7 @@ func (p *Provisioner) validateCreateCapabilities(ctx context.Context, req Create
 // validates the result.
 func (p *Provisioner) validateUpdateCapabilities(ctx context.Context, existing *StoredSpec, req UpdateRequest) error {
 	if req.Capabilities == nil {
-		return nil
+		return p.validateCapabilityContainerPorts(ctx, existing)
 	}
 	proposed := *existing
 	proposed.Capabilities = maps.Clone(existing.Capabilities)
@@ -2522,6 +2531,9 @@ func (p *Provisioner) validateUpdateCapabilities(ctx context.Context, existing *
 		return err
 	}
 	normalizeCapabilities(&proposed)
+	if err := p.validateCapabilityContainerPorts(ctx, &proposed); err != nil {
+		return err
+	}
 	return validateCapabilitiesMap(&proposed, existing.AgentType, existing.Mode, extensions)
 }
 
