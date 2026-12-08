@@ -928,12 +928,11 @@ run_all_caps_row() {
     cap_ids="[]"
     skipped=""
     while IFS= read -r line; do
-        local cap_id cap_agent_types cap_modes cap_admin_only cap_conflicts
+        local cap_id cap_agent_types cap_modes cap_conflicts
         cap_id=$(printf '%s' "$line" | jq -r '.id // empty')
         [[ -n "$cap_id" ]] || continue
         cap_agent_types=$(printf '%s' "$line" | jq -c '.compatibility.agentTypes // []')
         cap_modes=$(printf '%s' "$line" | jq -c '.compatibility.modes // []')
-        cap_admin_only=$(printf '%s' "$line" | jq -r '.requires.adminOnly // false')
         cap_conflicts=$(printf '%s' "$line" | jq -c '.conflictsWith // []')
 
         # Check agent type compatibility
@@ -954,11 +953,8 @@ run_all_caps_row() {
             continue
         fi
 
-        # Skip if adminOnly is true and auth.mode is none (no admin user)
-        if [[ "$cap_admin_only" == "true" && "$auth_mode" == "none" ]]; then
-            skipped+="; skipped $cap_id (adminOnly)"
-            continue
-        fi
+        # adminOnly capabilities (buildkit, k8s-sandbox) stay in: the smoke
+        # run is always an admin (auth.mode none treats every caller as one).
 
         # Skip browser-headless (we use full browser for all-caps)
         if [[ "$cap_id" == "browser-headless" ]]; then
