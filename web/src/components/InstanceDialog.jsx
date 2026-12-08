@@ -588,7 +588,13 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       restoreConfigFrom: NONE,
     }));
     setCapabilities((prev) => pruneCapabilities(prev, catalog, value, form.mode));
-    if (!editingName) autoFillImage(value);
+    if (!editingName) {
+      if (definitionFor(agentDefinitions, value)?.install?.npm) {
+        setForm((f) => ({ ...f, imageRepository: "", imageTag: "" }));
+      } else {
+        autoFillImage(value);
+      }
+    }
   }
 
   function handleModeChange(value) {
