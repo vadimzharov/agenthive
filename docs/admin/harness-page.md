@@ -6,7 +6,23 @@ given: the capability catalog, the toolbox images, and the custom skills.
 
 ![Harness — Capabilities catalog](../images/harness.png)
 
-The page has three tabs: **Capabilities**, **Toolbox**, and **Skills**.
+The page has four tabs: **Agents**, **Capabilities**, **Toolbox**, and **Skills**.
+
+## Agent definitions
+
+The **Agents** tab lists the built-in and custom agent definitions, their
+validation status, edit or version-pin status, and the number of agents using
+each definition. Select a definition to edit its YAML. Use **Validate** to
+check its fields before **Save**. Unsaved edits are protected when you select
+another definition, and the editor reports YAML syntax errors and server-side
+field errors below the text area.
+
+Definitions can include images, packages, and commands. Those run in every
+agent pod that uses the definition, so review the YAML before saving it.
+Custom definitions can be removed when no agents use them; if agents still
+refer to one, the page lists those agents in the delete error. Built-in
+definitions show their baseline for comparison and can be reset. A version-only
+pin can be cleared with **Use built-in version**.
 
 ## Capabilities catalog
 

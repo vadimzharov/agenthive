@@ -18,10 +18,12 @@ import { FleetSettings } from "./capabilities/FleetSettings";
 import { SkillEditor } from "./capabilities/SkillEditor";
 import { DefinitionTab } from "./capabilities/DefinitionTab";
 import { ToolboxImagesTable } from "./capabilities/ToolboxImagesTable";
+import { AgentDefinitionsSection } from "./AgentDefinitionsSection";
 
 const MAX_HEX_LABEL_LEN = 6;
 
 const TABS = [
+  { id: "agents", label: "Agents" },
   { id: "catalog", label: "Capabilities" },
   { id: "toolbox", label: "Toolbox" },
   { id: "skills", label: "Skills" },
@@ -124,6 +126,7 @@ export function HarnessPage({ instances = [] }) {
           </CapabilityDetail>
         ) : <CatalogList instances={instances} onSelect={handleCatalogSelect} isAdmin />
       )}
+      {tab === "agents" && <AgentDefinitionsSection instances={instances} />}
       {tab === "toolbox" && (
         <>
           <ToolboxImagesTable instances={instances} />
