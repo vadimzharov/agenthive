@@ -952,3 +952,65 @@ func TestValidateRealSeedsStayValid(t *testing.T) {
 		}
 	}
 }
+
+func TestSeedKeepsLegacyAdminEditWithoutNewerFlag(t *testing.T) {
+	ctx := context.Background()
+	seed := Seeds()[0]
+	var live v1alpha1.AgentCapability
+	if err := yaml.Unmarshal([]byte(seed.YAML), &live); err != nil {
+		t.Fatal(err)
+	}
+	live.Namespace = "agenthive"
+	baseline := mustSpecHash(t, live.Spec) // legacy code hashed the embedded spec
+	live.Spec.DisplayName = "admin edit"   // a changed value, not a pruned field
+	live.Annotations = map[string]string{crdseed.SeededSpecHashAnnotation: baseline}
+	live.Status.SeededHash = hash(seed.YAML)
+	c := pruningSeedClient(t, false, &live)
+	if err := seedOne(ctx, c, live.Namespace, seed); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Get(ctx, types.NamespacedName{Namespace: live.Namespace, Name: seed.ID}, &live); err != nil {
+		t.Fatal(err)
+	}
+	if live.Spec.DisplayName != "admin edit" {
+		t.Fatal("legacy admin edit was overwritten")
+	}
+	if live.Status.NewerBuiltInAvailable {
+		t.Fatal("unchanged built-in marked as newer for a legacy admin edit")
+	}
+}
+
+func TestSeedKeepsMarkedObjectWithDeletedField(t *testing.T) {
+	ctx := context.Background()
+	seed := Seeds()[0]
+	var desired v1alpha1.AgentCapability
+	if err := yaml.Unmarshal([]byte(seed.YAML), &desired); err != nil {
+		t.Fatal(err)
+	}
+	desired.Namespace = "agenthive"
+	c := pruningSeedClient(t, false)
+	if err := seedOne(ctx, c, desired.Namespace, seed); err != nil {
+		t.Fatal(err)
+	}
+	key := types.NamespacedName{Namespace: desired.Namespace, Name: seed.ID}
+	var live v1alpha1.AgentCapability
+	if err := c.Get(ctx, key, &live); err != nil {
+		t.Fatal(err)
+	}
+	if live.Annotations[crdseed.SeededSpecHashSourceAnnotation] != "live" {
+		t.Fatal("test setup: live hash source marker missing")
+	}
+	live.Spec.Description = "" // the admin removes an optional field on purpose
+	if err := c.Update(ctx, &live); err != nil {
+		t.Fatal(err)
+	}
+	if err := seedOne(ctx, c, desired.Namespace, seed); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Get(ctx, key, &live); err != nil {
+		t.Fatal(err)
+	}
+	if live.Spec.Description != "" {
+		t.Fatal("admin's deleted field on a marked object was restored")
+	}
+}

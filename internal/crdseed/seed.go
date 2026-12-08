@@ -94,7 +94,10 @@ func SeedOne[T client.Object](ctx context.Context, c client.Client, desired T, s
 	if !markedLive && baseline == baselineSpecHash && isPureSubset(existing, desired, a) {
 		return updateToDesired(ctx, c, existing, desired, key, seedHash, baselineSpecHash, a)
 	}
-	return setNewerStatus(ctx, c, existing, a, (baseline != baselineSpecHash || !markedLive) && liveHash != projectedHash)
+	// An admin edit: keep it. A newer built-in exists only when the seed
+	// changed since the baseline was stored. Legacy objects that were merely
+	// pruned were repaired above; anything else is a genuine edit.
+	return setNewerStatus(ctx, c, existing, a, baseline != baselineSpecHash)
 }
 
 func isPureSubset[T client.Object](live, desired T, a Accessors[T]) bool {
