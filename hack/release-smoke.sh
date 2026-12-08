@@ -30,6 +30,8 @@ PF_PID_FILE=""
 STATE_PATH=""
 SETTINGS_BACKUP_FILE=""
 SETTINGS_REMOVED_KEYS_FILE=""
+CUSTOM_SKILL_BACKUP_FILE=""
+CUSTOM_SKILL_EXISTED=false
 FAILURES=0
 RESULTS=()
 CREATE_FAILURE_DETAIL=""
@@ -224,6 +226,18 @@ stop_port_forward() {
 cleanup() {
     local status=$?
     cleanup_ids
+    if [[ -n "$CUSTOM_SKILL_BACKUP_FILE" && -f "$CUSTOM_SKILL_BACKUP_FILE" ]]; then
+        if [[ "$CUSTOM_SKILL_EXISTED" == true ]]; then
+            ah_curl_wait -X PUT "$AH/api/custom-skills/smoke-custom" -H 'Content-Type: application/json' \
+                --data-binary "@$CUSTOM_SKILL_BACKUP_FILE" >/dev/null 2>&1 || status=1
+        else
+            local skill_code
+            skill_code=$(ah_curl_wait -o /dev/null -w '%{http_code}' -X DELETE "$AH/api/custom-skills/smoke-custom" 2>/dev/null || true)
+            [[ "$skill_code" == 204 || "$skill_code" == 404 ]] || status=1
+        fi
+        rm -f "$CUSTOM_SKILL_BACKUP_FILE"
+        CUSTOM_SKILL_BACKUP_FILE=""
+    fi
     stop_port_forward
     [[ -z "$CREATE_FAILURE_FILE" ]] || rm -f "$CREATE_FAILURE_FILE"
     # Restore settings if a backup exists (from a partially-run empty-settings row).
@@ -680,6 +694,85 @@ check_clone() {
     [[ -z "$output" ]]
 }
 
+# Parse names from ConfigMap-backed skill files and compare them to the
+# agent CLI's loaded list. Claude Code has no stable machine-readable loader
+# diagnostic, so its explicitly labelled file check is the supported fallback.
+check_loaded_skills() {
+    local id=$1 agent=$2 workload=$3 pod="${3}-0" cm_json expected actual output container path name missing extra
+    cm_json=$(kubectl get cm -n "hive-$id" -o json 2>/dev/null) || return 1
+    expected=$(jq -r --arg prefix "hive-$id-skill-" '.items[] | select(.metadata.name | startswith($prefix)) | .data["SKILL.md"] // empty' <<<"$cm_json" |
+        awk '/^name:[[:space:]]*/ { sub(/^name:[[:space:]]*/, ""); gsub(/["\047]/, ""); if ($0 != "") print $0 }' | sort -u)
+    [[ -n "$expected" ]] || { printf 'no skill ConfigMaps found'; return 1; }
+    container=$(kubectl get pod -n "hive-$id" "$pod" -o jsonpath='{.metadata.annotations.kubectl\.kubernetes\.io/default-container}' 2>/dev/null || true)
+    local -a exec_args=(exec -n "hive-$id" "$pod")
+    [[ -z "$container" ]] || exec_args+=(-c "$container")
+    case "$agent" in
+        claude)
+            while IFS= read -r name; do
+                [[ -n "$name" ]] || continue
+                output=$(kubectl "${exec_args[@]}" -- sh -c 'p="$HOME/.claude/skills/$1/SKILL.md"; test -s "$p" && sed -n "s/^name:[[:space:]]*//p" "$p" | head -1' sh "$name" 2>/dev/null) || {
+                    printf 'claude: missing/empty skill file %s' "$name"; return 1;
+                }
+                [[ "${output%$'\r'}" == "$name" ]] || { printf 'claude: frontmatter mismatch for %s' "$name"; return 1; }
+            done <<<"$expected"
+            printf 'claude: files present (loader not checked)'
+            ;;
+        codex)
+            output=$(kubectl "${exec_args[@]}" -- codex debug prompt-input hi 2>&1) || { printf 'codex debug prompt-input failed'; return 1; }
+            actual=$(parse_codex_skills "$output")
+            ;;
+        opencode)
+            output=$(kubectl "${exec_args[@]}" -- opencode debug skill 2>&1) || { printf 'opencode debug skill failed'; return 1; }
+            actual=$(parse_opencode_skills "$output")
+            ;;
+        *) printf 'unsupported agent %s' "$agent"; return 1 ;;
+    esac
+    if [[ "$agent" != claude ]]; then
+        missing=$(prune_difference "$expected" "$actual")
+        extra=$(prune_difference "$actual" "$expected")
+        if [[ -n "$missing" || -n "$extra" ]]; then
+            printf '%s missing=[%s] unexpected=[%s]' "$agent" "${missing//$'\n'/,}" "${extra//$'\n'/,}"
+            return 1
+        fi
+        printf '%s: loaded %s' "$agent" "${actual//$'\n'/,}"
+    fi
+}
+
+parse_codex_skills() {
+    # prompt-input renders skill names as Markdown headings in its Skills section.
+    sed -n '/^## Skills[[:space:]]*$/,/^## /p' <<<"$1" | sed -nE 's/^### ([[:alnum:]_.-]+).*$/\1/p' | sort -u
+}
+
+parse_opencode_skills() {
+    jq -r '.. | objects | .name? // empty' <<<"$1" 2>/dev/null | sort -u
+}
+
+prepare_smoke_custom_skill() {
+    local existing code payload
+    CUSTOM_SKILL_BACKUP_FILE=$(mktemp "${TMPDIR:-/tmp}/release-smoke-skill.XXXXXX")
+    chmod 600 "$CUSTOM_SKILL_BACKUP_FILE"
+    code=$(ah_curl_short -o "$CUSTOM_SKILL_BACKUP_FILE" -w '%{http_code}' "$AH/api/custom-skills/smoke-custom" 2>/dev/null || true)
+    if [[ "$code" == 200 ]]; then
+        CUSTOM_SKILL_EXISTED=true
+        jq '{description,body,showOnHive,hiveLabel}' "$CUSTOM_SKILL_BACKUP_FILE" >"$CUSTOM_SKILL_BACKUP_FILE.tmp"
+        mv "$CUSTOM_SKILL_BACKUP_FILE.tmp" "$CUSTOM_SKILL_BACKUP_FILE"
+    elif [[ "$code" == 404 ]]; then
+        CUSTOM_SKILL_EXISTED=false
+        rm -f "$CUSTOM_SKILL_BACKUP_FILE"
+        printf '{}' >"$CUSTOM_SKILL_BACKUP_FILE"
+    else
+        return 1
+    fi
+    payload=$(jq -n '{name:"smoke-custom",description:"Temporary release smoke skill",body:"---\nname: smoke-custom\ndescription: Temporary release smoke skill\n---\n\nConfirm this mounted smoke skill is available."}')
+    if [[ "$CUSTOM_SKILL_EXISTED" == true ]]; then
+        code=$(ah_curl_wait -o /dev/null -w '%{http_code}' -X PUT "$AH/api/custom-skills/smoke-custom" -H 'Content-Type: application/json' \
+            --data-binary "$(jq -c '. + {description:"Temporary release smoke skill",body:"---\nname: smoke-custom\ndescription: Temporary release smoke skill\n---\n\nConfirm this mounted smoke skill is available."}' "$CUSTOM_SKILL_BACKUP_FILE")" 2>/dev/null || true)
+    else
+        code=$(ah_curl_wait -o /dev/null -w '%{http_code}' -X POST "$AH/api/custom-skills" -H 'Content-Type: application/json' --data-binary "$payload" 2>/dev/null || true)
+    fi
+    [[ "$code" == 200 || "$code" == 201 ]]
+}
+
 # ---- Rows ----
 
 create_headless_row() {
@@ -759,7 +852,7 @@ create_repo_row() {
     fi
     psa=restricted
     payload=$(jq -n --arg name "$PREFIX-$row" --arg agent "$agent" --arg ssh "$ssh_id" --argjson browser "$browser" \
-        '{name:$name, agentType:$agent, repos:[{url:"git@github.com:vadimzharov/agenthive.git"}], sshCredentialId:$ssh} + (if $browser then {capabilities:{toolbox:{},browser:{web:{external:true}}}} else {} end)')
+        '{name:$name, agentType:$agent, repos:[{url:"git@github.com:vadimzharov/agenthive.git"}], sshCredentialId:$ssh,customSkills:["smoke-custom"]} + (if $browser then {capabilities:{toolbox:{},browser:{web:{external:true}}}} else {} end)')
     if ! instance=$(create_instance "$payload"); then
         fail_row "$row" "$((SECONDS-start))s" "$(create_failure_detail 'create, wait, or spec check failed')"
         cleanup_row_ids "$row"
@@ -781,12 +874,18 @@ create_repo_row() {
         cleanup_row_ids "$row"
         return 0
     fi
+    local skill_detail
+    if ! skill_detail=$(check_loaded_skills "$id" "$agent" "$(jq -r '.spec.workloadName // empty' <<<"$instance")"); then
+        fail_row "$row" "$((SECONDS-start))s" "skill load check failed: $skill_detail"
+        cleanup_row_ids "$row"
+        return 0
+    fi
     if ! check_health "$id"; then
         fail_row "$row" "$((SECONDS-start))s" "pre-cleanup health check failed: $(check_health "$id" 2>&1 || true)"
         cleanup_row_ids "$row"
         return 0
     fi
-    pass_row "$row" "$((SECONDS-start))s" "phase=Running, PSA=$psa, clone clean (pod: $(jq -r '.spec.workloadName // "unknown"' <<<"$instance")-0)"
+    pass_row "$row" "$((SECONDS-start))s" "phase=Running, PSA=$psa, clone clean, $skill_detail (pod: $(jq -r '.spec.workloadName // "unknown"' <<<"$instance")-0)"
     cleanup_row_ids "$row"
 }
 
