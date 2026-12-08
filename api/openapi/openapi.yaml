@@ -55,6 +55,67 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
+  /api/agent-definitions/validate:
+    post:
+      operationId: validateAgentDefinition
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Validate an agent definition
+      tags: [Agents]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        "200": {description: Validation result with field errors and render diagnostics}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+  /api/agent-definitions/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string}
+    get:
+      operationId: getAgentDefinition
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Get an agent definition for administration
+      tags: [Agents]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      responses:
+        "200": {description: Definition plus origin and pin metadata}
+        "404": {$ref: "#/components/responses/NotFound"}
+    put:
+      operationId: updateAgentDefinition
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Replace an agent definition
+      tags: [Agents]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/AgentDefinitionSpec"}
+      responses:
+        "200": {description: Updated normalized definition}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "404": {$ref: "#/components/responses/NotFound"}
+    delete:
+      operationId: deleteAgentDefinition
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Delete an unused agent definition
+      tags: [Agents]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      responses:
+        "204": {description: Definition deleted}
+        "409": {description: Definition is used by agents}
+        "404": {$ref: "#/components/responses/NotFound"}
   /api/agent-definitions:
     get:
       operationId: listAgentDefinitions
@@ -79,6 +140,22 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         "500":
           $ref: '#/components/responses/InternalError'
+    post:
+      operationId: createAgentDefinition
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Create an agent definition
+      tags: [Agents]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        "201": {description: Created normalized definition}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "409": {description: Definition id already exists}
   /healthz:
     get:
       operationId: healthCheck
@@ -4088,6 +4165,7 @@ paths:
 
   /api/agent-defaults:
     get:
+      deprecated: true
       operationId: getAgentDefaults
       x-agenthive-access-level: user
       x-agenthive-read-only-api-key-allowed: true
@@ -4126,6 +4204,7 @@ paths:
           $ref: "#/components/responses/InternalError"
 
     put:
+      deprecated: true
       operationId: setAgentDefaults
       x-agenthive-access-level: admin
       x-agenthive-read-only-api-key-allowed: false
@@ -5244,6 +5323,10 @@ components:
       description: API key for `auth.mode=local` or `auth.mode=proxy`.
 
   schemas:
+    AgentDefinitionSpec:
+      type: object
+      description: Declarative AgentDefinition spec.
+      additionalProperties: true
     AgentDefinitionCatalogEntry:
       type: object
       required: [name, agentType, displayName, hiveLabel, summary, icon, modes, install, resources]

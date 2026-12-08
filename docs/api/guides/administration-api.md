@@ -8,6 +8,20 @@ This guide explains the purpose and scope of fleet administration settings. The
 [API reference](../index.md) remains authoritative for exact fields,
 request bodies, response schemas, status codes, and access requirements.
 
+Administrators can create and manage definitions with `POST /api/agent-definitions`,
+`GET`/`PUT`/`DELETE /api/agent-definitions/{id}`, and validate drafts with
+`POST /api/agent-definitions/validate`. These routes expose the full declarative
+definition, including setup and file templates, so they require administrator
+access. An SVG icon is limited to 16 KiB and must use the supported shape and
+presentation attributes; scripts, styles, event handlers, references, entities,
+and unknown SVG content are rejected. A definition used by an AgentInstance
+cannot be deleted; the API returns `409` with the referencing agents.
+
+`/api/agent-defaults` remains available for compatibility and is deprecated.
+Its image values remain the computed defaults view while definition management
+moves to the agent definitions API. Resource defaults remain on
+`/api/agent-resource-defaults`.
+
 ## Instance defaults
 
 Agent defaults seed new instances. Updating them does not rewrite existing
