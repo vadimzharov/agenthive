@@ -1,0 +1,99 @@
+package instances
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/capabilityrender"
+	apiMeta "k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+)
+
+func shArg(arg string) string {
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "`", "\\`").Replace(arg) + `"`
+}
+
+func (p *Provisioner) validAgentDefinition(ctx context.Context, agentType AgentType) (*v1alpha1.AgentDefinition, bool) {
+	if p.definitionClient == nil {
+		return nil, false
+	}
+	var d v1alpha1.AgentDefinition
+	if err := p.definitionClient.Get(ctx, types.NamespacedName{Namespace: p.definitionNS, Name: string(agentType)}, &d); err != nil {
+		return nil, false
+	}
+	c := apiMeta.FindStatusCondition(d.Status.Conditions, "Valid")
+	if c == nil || c.Status != metav1.ConditionTrue {
+		return nil, false
+	}
+	return &d, true
+}
+
+func renderDefinitionString(raw string, llm map[string]interface{}) (string, error) {
+	return capabilityrender.RenderTemplate(raw, map[string]interface{}{"llm": llm})
+}
+
+func (p *Provisioner) buildAgentValues(ctx context.Context, spec StoredSpec) (map[string]interface{}, error) {
+	d, ok := p.validAgentDefinition(ctx, spec.AgentType)
+	if !ok {
+		return nil, nil
+	}
+	s := d.Spec
+	repo, tag := "", ""
+	if parts := strings.SplitN(s.Install.Image, ":", 2); len(parts) == 2 {
+		repo, tag = parts[0], parts[1]
+	} else {
+		repo = s.Install.Image
+	}
+	llmEnabled := spec.LLMBaseURL != ""
+	model := firstOrEmpty(spec.LLMModels)
+	if llmEnabled && model == "" {
+		return nil, fmt.Errorf("llmModels must have at least one entry to configure Codex's default model")
+	}
+	llm := map[string]interface{}{"enabled": llmEnabled, "baseUrl": spec.LLMBaseURL, "defaultModel": model, "keyEnv": ""}
+	llmEnv := []v1alpha1.AgentEnvSpec(nil)
+	if s.LLM != nil {
+		llm["keyEnv"] = s.LLM.KeyEnv
+		llmEnv = s.LLM.Env
+	}
+	env := make([]map[string]string, 0, len(s.Env)+len(llmEnv))
+	for _, e := range append(append([]v1alpha1.AgentEnvSpec{}, s.Env...), llmEnv...) {
+		value, err := renderDefinitionString(e.Value, llm)
+		if err != nil {
+			return nil, fmt.Errorf("render agent env %s: %w", e.Name, err)
+		}
+		if e.OmitEmpty && value == "" {
+			continue
+		}
+		env = append(env, map[string]string{"name": e.Name, "value": value})
+	}
+	files := make([]map[string]interface{}, 0, len(s.Files))
+	for _, f := range s.Files {
+		content := f.Content
+		if !f.FromAdapter && content != "" {
+			var err error
+			content, err = renderDefinitionString(content, llm)
+			if err != nil {
+				return nil, fmt.Errorf("render agent file %s: %w", f.Path, err)
+			}
+		}
+		files = append(files, map[string]interface{}{"path": f.Path, "mode": f.Mode, "content": content, "fromAdapter": f.FromAdapter})
+	}
+	interactive := map[string]interface{}{}
+	if s.Interactive != nil {
+		if w := s.Interactive.Web; w != nil {
+			interactive = map[string]interface{}{"kind": "web", "command": w.Command, "port": w.Port, "passwordEnv": w.PasswordEnv, "terminal": w.Terminal}
+		} else if x := s.Interactive.Terminal; x != nil {
+			interactive = map[string]interface{}{"kind": "terminal", "command": x.Command}
+		}
+	}
+	return map[string]interface{}{
+		"image": map[string]interface{}{"repository": repo, "tag": tag},
+		"user":  map[string]interface{}{"name": s.User.Name, "home": s.User.Home},
+		"paths": map[string]interface{}{"config": s.Paths.Config, "data": s.Paths.Data, "uploads": s.Paths.Uploads, "skills": s.Paths.Skills, "skillsMount": s.Paths.SkillsMount},
+		"env":   env, "llm": llm, "files": files, "interactive": interactive,
+		"task": s.Task, "setupScript": s.Setup, "resources": s.Resources,
+	}, nil
+}

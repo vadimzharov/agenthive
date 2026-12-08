@@ -3192,6 +3192,10 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 	// don't support it rather than mount a ConfigMap nothing reads.
 	var opencodeConfigJSON string
 	profile := p.agentProfile(ctx, spec.AgentType)
+	agentValues, agentValuesErr := p.buildAgentValues(ctx, spec)
+	if agentValuesErr != nil {
+		return nil, agentValuesErr
+	}
 	if profile.SupportsOpencodeConfig {
 		var err error
 		opencodeConfigJSON, err = buildOpencodeConfigJSON(spec)
@@ -3204,10 +3208,19 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 	// the same code path as opencodeConfigJSON above.
 	var codexConfigTOML string
 	if profile.SupportsCodexConfig {
-		var err error
-		codexConfigTOML, err = buildCodexConfigTOML(spec)
-		if err != nil {
-			return nil, fmt.Errorf("building codex config.toml: %w", err)
+		if agentValues != nil {
+			files := agentValues["files"].([]map[string]interface{})
+			for _, file := range files {
+				if file["path"] == "/etc/codex/config.toml" {
+					codexConfigTOML, _ = file["content"].(string)
+				}
+			}
+		} else {
+			var err error
+			codexConfigTOML, err = buildCodexConfigTOML(spec)
+			if err != nil {
+				return nil, fmt.Errorf("building codex config.toml: %w", err)
+			}
 		}
 	}
 
@@ -3307,6 +3320,9 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 		"restoreConfig": map[string]interface{}{
 			"enabled": spec.RestoredConfigFrom != "",
 		},
+	}
+	if agentValues != nil {
+		values["agent"] = agentValues
 	}
 
 	if opencodeConfigJSON != "" {
