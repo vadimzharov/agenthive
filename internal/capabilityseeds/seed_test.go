@@ -751,7 +751,7 @@ func TestSeedKeepsAdminEditWhenSeedUnchanged(t *testing.T) {
 	}
 	live.Namespace = "agenthive"
 	live.Status.SeededHash = hash(seed.YAML)
-	live.Annotations = map[string]string{crdseed.SeededSpecHashAnnotation: mustSpecHash(t, live.Spec)}
+	live.Annotations = map[string]string{crdseed.SeededSpecHashAnnotation: mustSpecHash(t, live.Spec), crdseed.SeededSpecHashSourceAnnotation: "live"}
 	live.Spec.DisplayName = "Admin edit"
 	c := newFakeSeedClient(t, &live)
 	if err := seedOne(ctx, c, live.Namespace, seed); err != nil {
@@ -777,7 +777,7 @@ func TestSeedUpdatesUneditedOlderSeed(t *testing.T) {
 	}
 	live.Namespace = "agenthive"
 	live.Spec.DisplayName = "Old built-in"
-	live.Annotations = map[string]string{crdseed.SeededSpecHashAnnotation: mustSpecHash(t, live.Spec)}
+	live.Annotations = map[string]string{crdseed.SeededSpecHashAnnotation: mustSpecHash(t, live.Spec), crdseed.SeededSpecHashSourceAnnotation: "live"}
 	c := newFakeSeedClient(t, &live)
 	if err := seedOne(ctx, c, live.Namespace, seed); err != nil {
 		t.Fatal(err)
@@ -819,7 +819,7 @@ func TestSeedOneNewerBuiltInAvailable(t *testing.T) {
 	seedHash := hash(seed.YAML)
 	baselineSpecHash, _ := SpecHash(desired.Spec)
 	desired.Status.SeededHash = seedHash
-	desired.Annotations = map[string]string{seededSpecHashAnnotation: baselineSpecHash}
+	desired.Annotations = map[string]string{seededSpecHashAnnotation: baselineSpecHash, crdseed.SeededSpecHashSourceAnnotation: "live"}
 
 	// Pre-create with seeded status so status subresource is registered.
 	c := newFakeSeedClient(t, &desired)

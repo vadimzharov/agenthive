@@ -81,6 +81,7 @@ func seedOne(ctx context.Context, c client.Client, namespace string, seed Seed) 
 	desired.Namespace = namespace
 	return crdseed.SeedOne(ctx, c, &desired, hash(seed.YAML), crdseed.Accessors[*v1alpha1.AgentCapability]{
 		SpecHash:                   func(cap *v1alpha1.AgentCapability) (string, error) { return SpecHash(cap.Spec) },
+		SpecValue:                  func(cap *v1alpha1.AgentCapability) any { return cap.Spec },
 		SetSpec:                    func(cap, source *v1alpha1.AgentCapability) { cap.Spec = source.Spec },
 		SeedHash:                   func(cap *v1alpha1.AgentCapability) string { return cap.Status.SeededHash },
 		SetSeedHash:                func(cap *v1alpha1.AgentCapability, value string) { cap.Status.SeededHash = value },

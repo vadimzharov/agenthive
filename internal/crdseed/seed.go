@@ -4,6 +4,7 @@ package crdseed
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -14,10 +15,12 @@ import (
 )
 
 const SeededSpecHashAnnotation = "agenthive.io/seeded-spec-hash"
+const SeededSpecHashSourceAnnotation = "agenthive.io/seeded-spec-hash-source"
 
 // Accessors describes the kind-specific spec and status fields used by SeedOne.
 type Accessors[T client.Object] struct {
 	SpecHash                   func(T) (string, error)
+	SpecValue                  func(T) any
 	SetSpec                    func(object, desired T)
 	SeedHash                   func(T) string
 	SetSeedHash                func(T, string)
@@ -43,11 +46,12 @@ func SeedOne[T client.Object](ctx context.Context, c client.Client, desired T, s
 			annotations = map[string]string{}
 		}
 		annotations[SeededSpecHashAnnotation] = baselineSpecHash
+		annotations[SeededSpecHashSourceAnnotation] = "live"
 		desired.SetAnnotations(annotations)
 		if err := c.Create(ctx, desired); err != nil {
 			return err
 		}
-		return updateStoredState(ctx, c, desired, key, seedHash, baselineSpecHash, a, true)
+		return updateStoredState(ctx, c, desired, key, seedHash, baselineSpecHash, a, "", true)
 	}
 	if err != nil {
 		return err
@@ -62,6 +66,7 @@ func SeedOne[T client.Object](ctx context.Context, c client.Client, desired T, s
 	}
 	annotations := existing.GetAnnotations()
 	baseline := annotations[SeededSpecHashAnnotation]
+	markedLive := annotations[SeededSpecHashSourceAnnotation] == "live"
 	if baseline == "" && a.SeedHash(existing) == seedHash {
 		baseline = baselineSpecHash
 	}
@@ -86,7 +91,46 @@ func SeedOne[T client.Object](ctx context.Context, c client.Client, desired T, s
 	if liveHash == projectedHash {
 		return updateToDesired(ctx, c, existing, desired, key, seedHash, baselineSpecHash, a)
 	}
-	return setNewerStatus(ctx, c, existing, a, baseline != baselineSpecHash && liveHash != projectedHash)
+	if !markedLive && baseline == baselineSpecHash && isPureSubset(existing, desired, a) {
+		return updateToDesired(ctx, c, existing, desired, key, seedHash, baselineSpecHash, a)
+	}
+	return setNewerStatus(ctx, c, existing, a, (baseline != baselineSpecHash || !markedLive) && liveHash != projectedHash)
+}
+
+func isPureSubset[T client.Object](live, desired T, a Accessors[T]) bool {
+	var ls, ds any
+	if json.Unmarshal(mustJSON(a.SpecValue(live)), &ls) != nil || json.Unmarshal(mustJSON(a.SpecValue(desired)), &ds) != nil {
+		return false
+	}
+	return subset(ls, ds)
+}
+func mustJSON(v any) []byte { b, _ := json.Marshal(v); return b }
+func subset(live, desired any) bool {
+	lm, lok := live.(map[string]any)
+	dm, dok := desired.(map[string]any)
+	if lok && dok {
+		for k, v := range lm {
+			dv, ok := dm[k]
+			if !ok || !subset(v, dv) {
+				return false
+			}
+		}
+		return true
+	}
+	la, lok := live.([]any)
+	da, dok := desired.([]any)
+	if lok && dok {
+		if len(la) != len(da) {
+			return false
+		}
+		for i := range la {
+			if !subset(la[i], da[i]) {
+				return false
+			}
+		}
+		return true
+	}
+	return fmt.Sprint(live) == fmt.Sprint(desired)
 }
 
 func updateToDesired[T client.Object](ctx context.Context, c client.Client, existing, desired T, key types.NamespacedName, seedHash, baseline string, a Accessors[T]) error {
@@ -101,6 +145,7 @@ func updateToDesired[T client.Object](ctx context.Context, c client.Client, exis
 		annotations = map[string]string{}
 	}
 	annotations[SeededSpecHashAnnotation] = baseline
+	annotations[SeededSpecHashSourceAnnotation] = "live"
 	existing.SetAnnotations(annotations)
 	newHash, err := a.SpecHash(existing)
 	if err != nil {
@@ -112,10 +157,10 @@ func updateToDesired[T client.Object](ctx context.Context, c client.Client, exis
 			return err
 		}
 	}
-	return updateStoredState(ctx, c, existing, key, seedHash, baseline, a, specChanged)
+	return updateStoredState(ctx, c, existing, key, seedHash, baseline, a, oldHash, specChanged)
 }
 
-func updateStoredState[T client.Object](ctx context.Context, c client.Client, prototype T, key types.NamespacedName, seedHash, baseline string, a Accessors[T], specChanged bool) error {
+func updateStoredState[T client.Object](ctx context.Context, c client.Client, prototype T, key types.NamespacedName, seedHash, baseline string, a Accessors[T], oldHash string, specChanged bool) error {
 	obj := prototype.DeepCopyObject().(T)
 	if err := c.Get(ctx, key, obj); err != nil {
 		return fmt.Errorf("reading seeded object %s/%s after write: %w", key.Namespace, key.Name, err)
@@ -129,10 +174,13 @@ func updateStoredState[T client.Object](ctx context.Context, c client.Client, pr
 		annotations = map[string]string{}
 	}
 	oldLiveHash := annotations[SeededSpecHashAnnotation]
+	oldSource := annotations[SeededSpecHashSourceAnnotation]
 	annotations[SeededSpecHashAnnotation] = liveHash
+	annotations[SeededSpecHashSourceAnnotation] = "live"
 	obj.SetAnnotations(annotations)
+	specChanged = oldHash != liveHash
 	statusChanged := a.SeedHash(obj) != seedHash || a.Newer(obj) || specChanged
-	if oldLiveHash != liveHash {
+	if oldLiveHash != liveHash || oldSource != "live" {
 		if err := c.Update(ctx, obj); err != nil {
 			return err
 		}
