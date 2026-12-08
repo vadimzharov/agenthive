@@ -9,8 +9,8 @@ const freshDefinition = (id) => ({
   kind: "AgentDefinition",
   metadata: { name: id },
   spec: {
-    displayName: "New agent", summary: "", install: { image: "node:22-alpine" },
-    user: { name: "agent", home: "/home/agent" }, paths: { config: "/home/agent/.config" },
+    displayName: "New agent", summary: "Custom coding agent definition.", install: { image: "node:22-alpine" },
+    user: { name: "agent", home: "/home/agent" }, paths: { config: "/home/agent/.config", data: "/home/agent/.local/share", uploads: "/home/agent/.cache/agenthive-uploads" },
     interactive: { terminal: { command: ["agent"] } }, modes: ["persistent"],
   },
 });
