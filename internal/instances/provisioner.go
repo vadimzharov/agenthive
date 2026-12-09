@@ -3321,20 +3321,6 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 		values["agent"] = agentValues
 	}
 
-	if opencodeConfigJSON != "" {
-		values["opencodeConfig"] = map[string]interface{}{
-			"enabled": true,
-			"content": opencodeConfigJSON,
-		}
-	}
-
-	if codexConfigTOML != "" {
-		values["codexConfig"] = map[string]interface{}{
-			"enabled": true,
-			"content": codexConfigTOML,
-		}
-	}
-
 	if spec.Mode == "task" {
 		values["task"] = map[string]interface{}{
 			"instructions": spec.TaskInstructions,

@@ -16,3 +16,9 @@ data:
     {{- .Values.agent.setupScript | default "# no agent-specific setup" | nindent 4 }}
   task-wait.sh: |
     {{- .Files.Get "files/task-wait.sh" | nindent 4 }}
+  agent-files.tsv: |
+    {{- range .Values.agent.files }}
+    {{- if or (eq .mode "seed") (eq .mode "replace") }}
+    {{ .key }}\t{{ .path }}\t{{ .mode }}
+    {{- end }}
+    {{- end }}

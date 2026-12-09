@@ -144,24 +144,6 @@ serverPassword: changeme
 
 timezone: UTC
 
-# Admin-authored opencode.json, delivered as a ConfigMap and overlaid
-# read-only onto the `config` PVC (see
-# templates/opencode-config-configmap.yaml and the matching volumeMount in
-# templates/statefulset.yaml). This is the field AgentHive's "opencode
-# config" textarea maps to. Leave content empty / enabled: false to let
-# opencode fall back to its own defaults (or whatever already exists on the
-# PVC from a previous manual edit).
-opencodeConfig:
-  enabled: false
-  content: ""
-
-# Codex CLI's own generated config.toml -- see templates/
-# codex-config-configmap.yaml and internal/instances/codex_config.go's
-# buildCodexConfigTOML. Set by AgentHive, not something to hand-edit.
-codexConfig:
-  enabled: false
-  content: ""
-
 resources:
   requests:
     cpu: 250m
