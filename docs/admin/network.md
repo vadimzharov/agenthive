@@ -17,8 +17,11 @@ capabilities there.
 
 Every agent's namespace gets a default-deny **ingress** policy: nothing can
 connect to the agent's pod except what an allow rule lets in. The allow
-rule `allow-exposed-ports` admits the agent's UI ports (4096, 7681, 8080,
-8081, 5800); who it admits them from depends on the setting below.
+rule `allow-exposed-ports` admits ports derived from the agent definition
+and enabled capability surfaces. When a capability's surface port changes,
+agents using it receive the new policy port the next time they are updated or
+restarted, and when AgentHive next starts. Who can reach those ports depends
+on the setting below.
 
 The Docker build and Container registry capabilities run in their own
 namespaces (`hive-<id>-build`, `hive-<id>-registry`), and their policies
