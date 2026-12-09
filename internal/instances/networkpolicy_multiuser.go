@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"sort"
 	"strings"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -13,7 +14,9 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/client-go/discovery"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	networkingv1 "k8s.io/api/networking/v1"
 )
 
@@ -60,6 +63,134 @@ func (p *Provisioner) ensureNetworkPoliciesUnlocked(ctx context.Context, namespa
 
 	// Open mode: current unrestricted behavior.
 	return p.ensureNetworkPoliciesOpen(ctx, namespace, workloadName)
+}
+
+// exposedPortsForSpec resolves the ports served by this workload. Custom
+// capability surfaces are read from their definitions, while browser's
+// noVNC endpoint and the built-in terminal use fixed ports.
+func (p *Provisioner) exposedPortsForSpec(ctx context.Context, spec StoredSpec) ([]int32, error) {
+	if spec.Mode == "task" {
+		return nil, nil
+	}
+	enabled := map[string]v1alpha1.AgentCapability{}
+	typ := spec.AgentType
+	if typ == "" {
+		typ = AgentOpenCode
+	}
+	definition, err := p.agentDefinition(ctx, typ)
+	if err != nil {
+		return nil, err
+	}
+	for id, raw := range spec.Capabilities {
+		var settings map[string]interface{}
+		if len(raw) == 0 || string(raw) == "null" {
+			continue
+		}
+		if err := json.Unmarshal(raw, &settings); err != nil {
+			continue
+		}
+		if enabled, ok := settings["enabled"].(bool); ok && !enabled {
+			continue
+		}
+		if id == "browser" {
+			enabled[id] = v1alpha1.AgentCapability{}
+			continue
+		}
+		if p.extensionRenderer == nil || p.extensionRenderer.capClient == nil {
+			continue
+		}
+		var cap v1alpha1.AgentCapability
+		if err := p.extensionRenderer.capClient.Get(ctx, client.ObjectKey{Namespace: p.extensionRenderer.capNamespace, Name: id}, &cap); err != nil {
+			if apierrors.IsNotFound(err) {
+				continue
+			}
+			return nil, err
+		}
+		enabled[id] = cap
+	}
+	return computeExposedPorts(spec, definition, enabled), nil
+}
+
+// computeExposedPorts is pure so policy port selection can be tested without
+// Kubernetes clients. Capability entries are only those enabled on the spec.
+func computeExposedPorts(spec StoredSpec, definition *v1alpha1.AgentDefinition, enabledCapabilities map[string]v1alpha1.AgentCapability) []int32 {
+	if spec.Mode == "task" {
+		return nil
+	}
+	ports := []int32{}
+	// Mirror the chart's agent container (statefulset.yaml): a definition
+	// with a web UI serves it on its own port, plus ttyd on 7681 when the
+	// optional terminal is on; any other definition serves ttyd on 7681.
+	if definition != nil {
+		if web := definitionWeb(definition); web != nil {
+			ports = append(ports, web.Port)
+			if spec.OpencodeTerminalEnabled {
+				ports = append(ports, 7681)
+			}
+		} else {
+			ports = append(ports, 7681)
+		}
+	} else {
+		typ := spec.AgentType
+		if typ == "" {
+			typ = AgentOpenCode
+		}
+		if agentProfiles[typ].TerminalAlwaysOn || spec.OpencodeTerminalEnabled {
+			ports = append(ports, 7681)
+		}
+	}
+	for id, capability := range enabledCapabilities {
+		if id == "browser" {
+			ports = append(ports, 5800)
+			continue
+		}
+		for _, surface := range capability.Spec.Agent.Surfaces {
+			ports = append(ports, surface.Port)
+		}
+	}
+	return normalizeExposedPorts(ports)
+}
+
+func definitionWeb(definition *v1alpha1.AgentDefinition) *v1alpha1.AgentInteractiveWebSpec {
+	if definition.Spec.Interactive == nil {
+		return nil
+	}
+	return definition.Spec.Interactive.Web
+}
+
+func normalizeExposedPorts(ports []int32) []int32 {
+	seen := map[int32]bool{}
+	out := make([]int32, 0, len(ports))
+	for _, port := range ports {
+		if port > 0 && !seen[port] {
+			seen[port] = true
+			out = append(out, port)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
+	return out
+}
+
+func (p *Provisioner) ensureNetworkPoliciesForSpec(ctx context.Context, spec StoredSpec) error {
+	p.networkPolicyMu.Lock()
+	defer p.networkPolicyMu.Unlock()
+	return p.ensureNetworkPoliciesForSpecUnlocked(ctx, spec)
+}
+
+func (p *Provisioner) ensureNetworkPoliciesForSpecUnlocked(ctx context.Context, spec StoredSpec) error {
+	ports, err := p.exposedPortsForSpec(ctx, spec)
+	if err != nil {
+		return err
+	}
+	setting := p.networkPolicySetting.Load()
+	configured := "open"
+	if setting != nil {
+		configured = setting.Mode
+	}
+	if exposedPortsMode(p.cfg.AuthMode, configured) == "restricted" || exposedPortsMode(p.cfg.AuthMode, configured) == "restricted-cilium" {
+		return p.ensureNetworkPoliciesRestrictedPorts(ctx, spec.Namespace, spec.workloadName(), ports)
+	}
+	return p.ensureNetworkPoliciesOpenPorts(ctx, spec.Namespace, spec.workloadName(), ports)
 }
 
 // NetworkPolicySettings initializes the persisted policy from chart defaults
@@ -199,6 +330,9 @@ func buildkitdPeer(namespace string) networkingv1.NetworkPolicyPeer {
 
 // ensureNetworkPoliciesOpen is the current unrestricted behavior (auth.mode=none).
 func (p *Provisioner) ensureNetworkPoliciesOpen(ctx context.Context, namespace, workloadName string) error {
+	return p.ensureNetworkPoliciesOpenPorts(ctx, namespace, workloadName, []int32{4096, 7681, 8080, 8081, 5800})
+}
+func (p *Provisioner) ensureNetworkPoliciesOpenPorts(ctx context.Context, namespace, workloadName string, exposed []int32) error {
 	// Delete stale policy from before the registry moved to a capability
 	// namespace (allow-registry-from-same-namespace was created by Go code
 	// in the agent namespace, not Helm, so Helm won't remove it).
@@ -225,15 +359,7 @@ func (p *Provisioner) ensureNetworkPoliciesOpen(ctx context.Context, namespace, 
 		Spec: networkingv1.NetworkPolicySpec{
 			PodSelector: metav1.LabelSelector{MatchLabels: map[string]string{"app": workloadName}},
 			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress},
-			Ingress: []networkingv1.NetworkPolicyIngressRule{{
-				Ports: []networkingv1.NetworkPolicyPort{
-					{Port: ptrIntOrString(intstr.FromInt32(4096))},
-					{Port: ptrIntOrString(intstr.FromInt32(7681))},
-					{Port: ptrIntOrString(intstr.FromInt32(8080))},
-					{Port: ptrIntOrString(intstr.FromInt32(8081))},
-					{Port: ptrIntOrString(intstr.FromInt32(5800))},
-				},
-			}},
+			Ingress:     exposedIngressRules(exposed),
 		},
 	}
 
@@ -261,6 +387,9 @@ func (p *Provisioner) ensureNetworkPoliciesOpen(ctx context.Context, namespace, 
 //
 // Buildkitd/registry policies are extended with the sandbox namespace selector.
 func (p *Provisioner) ensureNetworkPoliciesRestricted(ctx context.Context, namespace, workloadName string) error {
+	return p.ensureNetworkPoliciesRestrictedPorts(ctx, namespace, workloadName, []int32{4096, 7681, 8080, 8081, 5800})
+}
+func (p *Provisioner) ensureNetworkPoliciesRestrictedPorts(ctx context.Context, namespace, workloadName string, ports []int32) error {
 	// Delete stale policy from before the registry moved to a capability
 	// namespace.
 	_ = p.deleteAgentHivePolicy(ctx, namespace, "allow-registry-from-same-namespace")
@@ -279,13 +408,7 @@ func (p *Provisioner) ensureNetworkPoliciesRestricted(ctx context.Context, names
 	}
 
 	// Restricted allow-exposed-ports: scoped to specific sources.
-	exposedPorts := []networkingv1.NetworkPolicyPort{
-		{Port: ptrIntOrString(intstr.FromInt32(4096))},
-		{Port: ptrIntOrString(intstr.FromInt32(7681))},
-		{Port: ptrIntOrString(intstr.FromInt32(8080))},
-		{Port: ptrIntOrString(intstr.FromInt32(8081))},
-		{Port: ptrIntOrString(intstr.FromInt32(5800))},
-	}
+	exposedPorts := networkPolicyPorts(ports)
 
 	ingressRules := []networkingv1.NetworkPolicyIngressRule{
 		// AgentHive's namespace (terminal, browser, shell proxies).
@@ -303,17 +426,22 @@ func (p *Provisioner) ensureNetworkPoliciesRestricted(ctx context.Context, names
 			Ports: exposedPorts,
 		},
 	}
+	if len(exposedPorts) == 0 {
+		ingressRules = nil
+	}
 
 	// Sandbox namespace (sandbox pods → agent services).
 	sandboxNS := namespace + "-sandbox"
-	ingressRules = append(ingressRules, networkingv1.NetworkPolicyIngressRule{
-		From: []networkingv1.NetworkPolicyPeer{{
-			NamespaceSelector: &metav1.LabelSelector{
-				MatchLabels: map[string]string{"kubernetes.io/metadata.name": sandboxNS},
-			},
-		}},
-		Ports: exposedPorts,
-	})
+	if len(exposedPorts) > 0 {
+		ingressRules = append(ingressRules, networkingv1.NetworkPolicyIngressRule{
+			From: []networkingv1.NetworkPolicyPeer{{
+				NamespaceSelector: &metav1.LabelSelector{
+					MatchLabels: map[string]string{"kubernetes.io/metadata.name": sandboxNS},
+				},
+			}},
+			Ports: exposedPorts,
+		})
+	}
 
 	// Configured ingressFrom peers.
 	setting := p.networkPolicySetting.Load()
@@ -322,6 +450,9 @@ func (p *Provisioner) ensureNetworkPoliciesRestricted(ctx context.Context, names
 		peers = setting.IngressFrom
 	}
 	for _, peer := range peers {
+		if len(exposedPorts) == 0 {
+			break
+		}
 		ingressRules = append(ingressRules, networkingv1.NetworkPolicyIngressRule{
 			From:  []networkingv1.NetworkPolicyPeer{peer.toPeer()},
 			Ports: exposedPorts,
@@ -364,6 +495,20 @@ func (p *Provisioner) ensureNetworkPoliciesRestricted(ctx context.Context, names
 	return nil
 }
 
+func networkPolicyPorts(ports []int32) []networkingv1.NetworkPolicyPort {
+	out := make([]networkingv1.NetworkPolicyPort, 0, len(ports))
+	for _, p := range ports {
+		out = append(out, networkingv1.NetworkPolicyPort{Port: ptrIntOrString(intstr.FromInt32(p))})
+	}
+	return out
+}
+func exposedIngressRules(ports []int32) []networkingv1.NetworkPolicyIngressRule {
+	if len(ports) == 0 {
+		return nil
+	}
+	return []networkingv1.NetworkPolicyIngressRule{{Ports: networkPolicyPorts(ports)}}
+}
+
 // ensureCiliumGatewayPolicy creates a CiliumNetworkPolicy with fromEntities:[ingress]
 // to allow Gateway traffic in restricted mode. Standard NetworkPolicy cannot match
 // Cilium Gateway traffic (the envoy runs hostNetwork). It's skipped when
@@ -376,6 +521,9 @@ func (p *Provisioner) ensureCiliumGatewayPolicy(ctx context.Context, namespace s
 	}
 	if !p.ciliumCRDExists.Load() {
 		return nil
+	}
+	if exposedPorts != nil && len(exposedPorts) == 0 {
+		return p.deleteCiliumGatewayPolicy(ctx, namespace)
 	}
 	rule := map[string]interface{}{"fromEntities": []interface{}{"ingress"}}
 	if len(exposedPorts) > 0 {
@@ -487,7 +635,7 @@ func (p *Provisioner) reconcileNetworkPolicies(ctx context.Context) (int, []Netw
 	}
 	failed := []NetworkPolicyFailure{}
 	for _, spec := range instances {
-		if err := p.ensureNetworkPoliciesUnlocked(ctx, spec.Namespace, spec.workloadName()); err != nil {
+		if err := p.ensureNetworkPoliciesForSpecUnlocked(ctx, spec); err != nil {
 			log.Printf("network policy reconcile: instance %q: %v", spec.Name, err)
 			failed = append(failed, NetworkPolicyFailure{Namespace: spec.Namespace, Error: err.Error()})
 			continue

@@ -283,11 +283,9 @@ func (s *Server) handlePostAgentDefinition(w http.ResponseWriter, r *http.Reques
 		writeError(w, 409, e)
 		return
 	}
+	// Create fills in the stored object. Don't read it back: the definition
+	// client reads from an informer cache that may not have seen it yet.
 	if e := updateDefinitionStatus(r.Context(), s.definitionClient, &in); e != nil {
-		writeError(w, 500, e)
-		return
-	}
-	if e := s.definitionClient.Get(r.Context(), types.NamespacedName{Namespace: in.Namespace, Name: in.Name}, &in); e != nil {
 		writeError(w, 500, e)
 		return
 	}

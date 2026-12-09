@@ -441,7 +441,7 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 		if err := p.ensureQuota(ctx, spec); err != nil {
 			return err
 		}
-		return p.ensureNetworkPolicies(ctx, spec.Namespace, spec.workloadName())
+		return p.ensureNetworkPoliciesForSpec(ctx, spec)
 	}); err != nil {
 		return applyResult{}, err
 	}
@@ -665,7 +665,7 @@ func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstanc
 		if err := p.ensureQuota(ctx, spec); err != nil {
 			return err
 		}
-		return p.ensureNetworkPolicies(ctx, spec.Namespace, spec.workloadName())
+		return p.ensureNetworkPoliciesForSpec(ctx, spec)
 	}); err != nil {
 		return applyResult{}, err
 	}

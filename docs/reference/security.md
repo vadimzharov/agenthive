@@ -546,7 +546,8 @@ kubectl label ns agenthive \
 
 - **Isolation between instance namespaces (`networkPolicy.mode`).**
   Every instance namespace gets a `default-deny-ingress` policy plus allow
-  rules for the agent's UI ports (4096, 7681, 8080, 8081, 5800) through
+  rules for the agent's UI ports, derived from its agent definition and
+  enabled capability surfaces, through
   `allow-exposed-ports`. What `allow-exposed-ports` admits depends on the live
   network policy mode:
   - **`open` (the default):** the UI ports from any source, as before #229.

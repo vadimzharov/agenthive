@@ -26,10 +26,19 @@ Validation returns `valid`, field-path `errors`, and `warnings`; create and
 update return the same structured diagnostics with status `400` when validation
 fails.
 
-`/api/agent-defaults` remains available for compatibility and is deprecated.
-Its image values remain the computed defaults view while definition management
-moves to the agent definitions API. Resource defaults remain on
-`/api/agent-resource-defaults`.
+`/api/agent-defaults` and `/api/agent-resource-defaults` remain available for
+compatibility and are deprecated. Their GET responses show the image and
+resource values stored on the valid built-in agent definitions; PUT updates
+those definitions. For npm based definitions, the image repository and tag
+refer to `install.baseImage`, while the npm package and version remain intact.
+Sending an empty image repository or tag resets that field to the built-in
+value. Sending an empty resource field resets it to the built-in resource
+value. Use `/api/agent-definitions` for new integrations; these compatibility
+endpoints remain deprecated.
+On startup, legacy image and resource overrides in `agent-settings` are
+migrated to built-in definitions and then removed from that ConfigMap. A
+migrated image appears as a version pin in definition status. Existing agent
+instances keep their saved values.
 
 ## Instance defaults
 

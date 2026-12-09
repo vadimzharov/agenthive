@@ -21,6 +21,7 @@ import (
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/charts"
+	"github.com/vadimzharov/agenthive/internal/agentseeds"
 	apiMeta "k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -234,15 +235,17 @@ func (s *AgentSettingsStore) rawOverrides(ctx context.Context) (map[string]strin
 // type, not just in what the UI displays.
 func (s *AgentSettingsStore) Get(ctx context.Context, agentType AgentType) (repository, tag string, err error) {
 	repository, tag, _, _, _, _ = s.definitionDefaults(ctx, agentType)
-	data, err := s.rawOverrides(ctx)
-	if err != nil {
-		return "", "", err
-	}
-	if v, ok := data[string(agentType)+".repository"]; ok && v != "" {
-		repository = v
-	}
-	if v, ok := data[string(agentType)+".tag"]; ok && v != "" {
-		tag = v
+	if s.definitions == nil {
+		data, err := s.rawOverrides(ctx)
+		if err != nil {
+			return "", "", err
+		}
+		if data[string(agentType)+".repository"] != "" {
+			repository = data[string(agentType)+".repository"]
+		}
+		if data[string(agentType)+".tag"] != "" {
+			tag = data[string(agentType)+".tag"]
+		}
 	}
 	return repository, tag, nil
 }
@@ -251,18 +254,24 @@ func (s *AgentSettingsStore) Get(ctx context.Context, agentType AgentType) (repo
 // AllAgentTypes' stable order -- what the Settings panel and the
 // create-form's agent-select auto-fill both fetch in one call.
 func (s *AgentSettingsStore) GetAll(ctx context.Context) ([]AgentImageDefault, error) {
-	data, err := s.rawOverrides(ctx)
-	if err != nil {
-		return nil, err
-	}
 	out := make([]AgentImageDefault, 0, len(agentProfiles))
+	var legacy map[string]string
+	if s.definitions == nil {
+		var err error
+		legacy, err = s.rawOverrides(ctx)
+		if err != nil {
+			return nil, err
+		}
+	}
 	for _, t := range AllAgentTypes() {
 		repository, tag, _, _, _, display := s.definitionDefaults(ctx, t)
-		if v, ok := data[string(t)+".repository"]; ok && v != "" {
-			repository = v
-		}
-		if v, ok := data[string(t)+".tag"]; ok && v != "" {
-			tag = v
+		if legacy != nil {
+			if legacy[string(t)+".repository"] != "" {
+				repository = legacy[string(t)+".repository"]
+			}
+			if legacy[string(t)+".tag"] != "" {
+				tag = legacy[string(t)+".tag"]
+			}
 		}
 		out = append(out, AgentImageDefault{
 			AgentType:   t,
@@ -282,10 +291,35 @@ func (s *AgentSettingsStore) Set(ctx context.Context, agentType AgentType, repos
 	if _, ok := agentProfiles[agentType]; !ok {
 		return fmt.Errorf("unknown agentType %q", agentType)
 	}
-
-	return s.updateConfigMapData(ctx, func(data map[string]string) {
-		data[string(agentType)+".repository"] = repository
-		data[string(agentType)+".tag"] = tag
+	if s.definitions == nil {
+		return s.updateConfigMapData(ctx, func(data map[string]string) {
+			data[string(agentType)+".repository"] = repository
+			data[string(agentType)+".tag"] = tag
+		})
+	}
+	return s.updateBuiltInDefinition(ctx, agentType, func(d *v1alpha1.AgentDefinition) {
+		canonical, _ := agentseeds.CanonicalSeed(string(agentType))
+		seedImage := canonical.Spec.Install.Image
+		if canonical.Spec.Install.NPM != nil {
+			seedImage = canonical.Spec.Install.BaseImage
+		}
+		seedRepo, seedTag := splitImageTag(seedImage)
+		newRepo, newTag := strings.TrimSpace(repository), strings.TrimSpace(tag)
+		if newRepo == "" {
+			newRepo = seedRepo
+		}
+		if newTag == "" {
+			newTag = seedTag
+		}
+		image := newRepo
+		if newTag != "" {
+			image += ":" + newTag
+		}
+		if d.Spec.Install.NPM != nil {
+			d.Spec.Install.BaseImage = image
+		} else {
+			d.Spec.Install.Image = image
+		}
 	})
 }
 
@@ -319,19 +353,21 @@ const (
 // Provisioner.Create so a saved override actually takes effect on every
 // new instance of that type, not just in what Settings displays.
 func (s *AgentSettingsStore) GetResourceDefaults(ctx context.Context, agentType AgentType) (requestsCPU, requestsMemory, limitsMemory string, err error) {
-	data, err := s.rawOverrides(ctx)
-	if err != nil {
-		return "", "", "", err
-	}
 	_, _, requestsCPU, requestsMemory, limitsMemory, _ = s.definitionDefaults(ctx, agentType)
-	if v, ok := data[string(agentType)+".resources.requestsCpu"]; ok && v != "" {
-		requestsCPU = v
-	}
-	if v, ok := data[string(agentType)+".resources.requestsMemory"]; ok && v != "" {
-		requestsMemory = v
-	}
-	if v, ok := data[string(agentType)+".resources.limitsMemory"]; ok && v != "" {
-		limitsMemory = v
+	if s.definitions == nil {
+		data, err := s.rawOverrides(ctx)
+		if err != nil {
+			return "", "", "", err
+		}
+		if data[string(agentType)+".resources.requestsCpu"] != "" {
+			requestsCPU = data[string(agentType)+".resources.requestsCpu"]
+		}
+		if data[string(agentType)+".resources.requestsMemory"] != "" {
+			requestsMemory = data[string(agentType)+".resources.requestsMemory"]
+		}
+		if data[string(agentType)+".resources.limitsMemory"] != "" {
+			limitsMemory = data[string(agentType)+".resources.limitsMemory"]
+		}
 	}
 	return requestsCPU, requestsMemory, limitsMemory, nil
 }
@@ -340,21 +376,27 @@ func (s *AgentSettingsStore) GetResourceDefaults(ctx context.Context, agentType 
 // resource defaults, in AllAgentTypes' stable order -- what the Settings
 // panel's Agent resources tile fetches in one call.
 func (s *AgentSettingsStore) GetAllResourceDefaults(ctx context.Context) ([]AgentResourceDefault, error) {
-	data, err := s.rawOverrides(ctx)
-	if err != nil {
-		return nil, err
-	}
 	out := make([]AgentResourceDefault, 0, len(agentProfiles))
+	var legacy map[string]string
+	if s.definitions == nil {
+		var err error
+		legacy, err = s.rawOverrides(ctx)
+		if err != nil {
+			return nil, err
+		}
+	}
 	for _, t := range AllAgentTypes() {
 		_, _, requestsCPU, requestsMemory, limitsMemory, display := s.definitionDefaults(ctx, t)
-		if v, ok := data[string(t)+".resources.requestsCpu"]; ok && v != "" {
-			requestsCPU = v
-		}
-		if v, ok := data[string(t)+".resources.requestsMemory"]; ok && v != "" {
-			requestsMemory = v
-		}
-		if v, ok := data[string(t)+".resources.limitsMemory"]; ok && v != "" {
-			limitsMemory = v
+		if legacy != nil {
+			if legacy[string(t)+".resources.requestsCpu"] != "" {
+				requestsCPU = legacy[string(t)+".resources.requestsCpu"]
+			}
+			if legacy[string(t)+".resources.requestsMemory"] != "" {
+				requestsMemory = legacy[string(t)+".resources.requestsMemory"]
+			}
+			if legacy[string(t)+".resources.limitsMemory"] != "" {
+				limitsMemory = legacy[string(t)+".resources.limitsMemory"]
+			}
 		}
 		out = append(out, AgentResourceDefault{
 			AgentType:      t,
@@ -373,11 +415,44 @@ func (s *AgentSettingsStore) SetResourceDefaults(ctx context.Context, agentType 
 	if _, ok := agentProfiles[agentType]; !ok {
 		return fmt.Errorf("unknown agentType %q", agentType)
 	}
+	if s.definitions == nil {
+		return s.updateConfigMapData(ctx, func(data map[string]string) {
+			data[string(agentType)+".resources.requestsCpu"] = requestsCPU
+			data[string(agentType)+".resources.requestsMemory"] = requestsMemory
+			data[string(agentType)+".resources.limitsMemory"] = limitsMemory
+		})
+	}
+	for field, value := range map[string]string{"requestsCpu": requestsCPU, "requestsMemory": requestsMemory, "limitsMemory": limitsMemory} {
+		if value != "" {
+			if _, err := resource.ParseQuantity(value); err != nil {
+				return fmt.Errorf("invalid %s: %w", field, err)
+			}
+		}
+	}
 
-	return s.updateConfigMapData(ctx, func(data map[string]string) {
-		data[string(agentType)+".resources.requestsCpu"] = requestsCPU
-		data[string(agentType)+".resources.requestsMemory"] = requestsMemory
-		data[string(agentType)+".resources.limitsMemory"] = limitsMemory
+	return s.updateBuiltInDefinition(ctx, agentType, func(d *v1alpha1.AgentDefinition) {
+		canonical, _ := agentseeds.CanonicalSeed(string(agentType))
+		if d.Spec.Resources.Requests == nil {
+			d.Spec.Resources.Requests = corev1.ResourceList{}
+		}
+		if d.Spec.Resources.Limits == nil {
+			d.Spec.Resources.Limits = corev1.ResourceList{}
+		}
+		set := func(list, seed corev1.ResourceList, name corev1.ResourceName, value string) {
+			if value == "" {
+				if q, ok := seed[name]; ok {
+					list[name] = q
+				} else {
+					delete(list, name)
+				}
+				return
+			}
+			q, _ := resource.ParseQuantity(value)
+			list[name] = q
+		}
+		set(d.Spec.Resources.Requests, canonical.Spec.Resources.Requests, corev1.ResourceCPU, requestsCPU)
+		set(d.Spec.Resources.Requests, canonical.Spec.Resources.Requests, corev1.ResourceMemory, requestsMemory)
+		set(d.Spec.Resources.Limits, canonical.Spec.Resources.Limits, corev1.ResourceMemory, limitsMemory)
 	})
 }
 
