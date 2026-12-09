@@ -28,7 +28,7 @@ export function RunTaskDialog({ open, onOpenChange, instance, onTaskStarted, rep
     if (!open) return;
     setError("");
     if (prefillTask) {
-      setInstructions(prefillTask.preview || "");
+      setInstructions(prefillTask.continueTask ? "" : (prefillTask.preview || ""));
       setWorkdir(prefillTask.workdir || "");
       setTimeoutSeconds(prefillTask.timeoutSeconds || DEFAULT_TIMEOUT);
     } else {
@@ -85,6 +85,7 @@ export function RunTaskDialog({ open, onOpenChange, instance, onTaskStarted, rep
         instructions: instructions.trim(),
         timeoutSeconds,
       };
+      if (prefillTask?.continueTask) payload.continueTask = prefillTask.id;
 
       // Add repos if selected.
       const selectedRepos = repos.filter((r) => selectedRepoIds.includes(r.id));
@@ -120,9 +121,10 @@ export function RunTaskDialog({ open, onOpenChange, instance, onTaskStarted, rep
   return (
     <Dialog open={open} onOpenChange={(v) => !pending && onOpenChange(v)}>
       <DialogContent size="lg">
-        <DialogHeader title={`Run task on "${instance.spec.name}"`} description="Submit a detached task that runs alongside the agent's interactive session." />
+        <DialogHeader title={prefillTask?.continueTask ? `Continue task on "${instance.spec.name}"` : `Run task on "${instance.spec.name}"`} description="Submit a detached task that runs alongside the agent's interactive session." />
         <form onSubmit={handleSubmit}>
           <DialogBody>
+            {prefillTask?.continueTask && <p className="text-xs text-muted-foreground mb-3">Continuing {prefillTask.id} {prefillTask.createdAt ? `(${new Date(prefillTask.createdAt).toLocaleString()})` : ""}: {(prefillTask.preview || "").split("\n")[0]}</p>}
             {prefillTruncated && (
               <p className="text-xs text-amber-400 mb-1">Only the first 2 KiB of the original instructions were kept; paste the rest.</p>
             )}
@@ -130,7 +132,7 @@ export function RunTaskDialog({ open, onOpenChange, instance, onTaskStarted, rep
               <Textarea
                 value={instructions}
                 onChange={handleInstructionsChange}
-                placeholder="What should the agent do?"
+                placeholder={prefillTask?.continueTask ? "What should the agent do next?" : "What should the agent do?"}
                 rows={6}
                 maxLength={MAX_INSTRUCTIONS + 1024}
                 className="font-mono text-sm resize-y"
@@ -206,7 +208,7 @@ export function RunTaskDialog({ open, onOpenChange, instance, onTaskStarted, rep
               Cancel
             </Button>
             <Button type="submit" disabled={pending}>
-              {pending ? <><Loader2 className="h-3.5 w-3.5 animate-spin" /> Starting…</> : "Start task"}
+              {pending ? <><Loader2 className="h-3.5 w-3.5 animate-spin" /> Starting…</> : (prefillTask?.continueTask ? "Continue task" : "Start task")}
             </Button>
           </DialogFooter>
         </form>

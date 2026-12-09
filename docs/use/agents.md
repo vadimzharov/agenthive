@@ -17,22 +17,36 @@ live [phase](#phase-badge), the public URLs and actions.
 
 ### Tags and filters
 
-The filter bar searches agent names and lists tags used by the agents you can
-see, with a count for each tag. Choose a tag to filter the table; choose more
-than one to show agents that have **any** of the selected tags. Choose a
-selected tag again, or **Clear tags**, to remove it. The filter also applies
-to the Hive view, which hides agents that do not match.
+The **Filter agents** panel sits above the agent list and has a **Search**
+field for agent names, plus multi-select lists for **Capabilities**,
+**Agent type**, **Owner** (admins only) and **Other tags**. Each list shows
+the available values from the agents you can see, with a count per value.
+Click a list to open its options; check one or more to filter. The trigger
+shows "All …" when nothing is selected, the single label when one is chosen,
+or "N selected" for multiple.
 
-User tags appear as chips on table rows. Choose a chip to add that tag to the
-filter. In the Hive view, hover an agent's center to see its user tags in the
-tooltip; the map does not show tag chips. System tags are available in the
-filter list too. The list and counts include only agents visible to you.
+**Matching rule:** within one list, values are combined with **OR** (an agent
+matching any of them passes); across different lists, values are combined
+with **AND** (an agent must match every list that has selections). For
+example, selecting "Browser" under Capabilities and "opencode" under Agent
+type shows only opencode agents that have the Browser capability.
 
-The selected tags and name search are reflected in the page URL and saved in
-the browser, so you can return to a filtered view or share its URL. The
-**Running** switch, **Show finished tasks** control and (for admins) owner
-filter remain separate filters; they narrow the results after tag filtering.
-To add or edit user tags, open the agent's edit dialog. See
+The **Active filters** row shows chips for every active selection (search
+query, tag choices, owner). Click the × on a chip to remove it, or
+**Clear filters** to reset everything.
+
+User tags appear as chips on table rows. Click a chip to add that tag to the
+filter; it will appear in the **Other tags** list and in **Active filters**.
+In the Hive view, hover an agent's center to see its user tags in the
+tooltip; the map does not show tag chips. System tags (capabilities, agent
+type, mode, parent) are available in their respective lists. The lists and
+counts include only agents visible to you.
+
+The selected tags and name search are reflected in the page URL
+(`?tag=cap:browser&tag=team:a&q=name`) and saved in the browser, so you can
+return to a filtered view or share its URL. The **Running** switch and
+**Show finished tasks** control remain separate filters that narrow the
+results further. To add or edit user tags, open the agent's edit dialog. See
 [Tags](create-edit-agent.md#tags).
 
 ![The Agents table filtered by the tag team:payments: two agents match, each showing its tag chips](../images/agents-tag-filter.png)

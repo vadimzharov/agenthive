@@ -560,6 +560,7 @@ type TaskRecord struct {
 	Reason         string     `json:"reason,omitempty"`
 	QueuedCount    int        `json:"queuedCount,omitempty"`
 	SessionID      string     `json:"sessionId,omitempty"`
+	Continuable    bool       `json:"continuable,omitempty"`
 	ContinuedFrom  string     `json:"continuedFrom,omitempty"`
 }
 

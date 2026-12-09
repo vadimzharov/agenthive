@@ -7675,6 +7675,9 @@ components:
         sessionId:
           type: string
           description: Captured CLI session identifier, when available.
+        continuable:
+          type: boolean
+          description: Whether the task captured a CLI session, so it can be continued with `continueTask`.
         continuedFrom:
           type: string
           pattern: "^[0-9a-f]{16}$"
