@@ -1,0 +1,106 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { connectionItems, connectionsDisabledReason } from "./connections.js";
+import { setAgentDefinitionsForTests } from "./agentDefinitions.js";
+
+setAgentDefinitionsForTests([
+  { agentType: "opencode", adapter: "opencode", interactive: { web: true, terminal: true } },
+  { agentType: "claude", interactive: { terminal: true } },
+  { agentType: "codex", interactive: { terminal: true } },
+]);
+
+const instance = (spec, extra = {}) => ({ spec, ...extra });
+
+test("opencode with terminal and browser: Terminal, Web UI, Browser", () => {
+  const items = connectionItems(instance(
+    { agentType: "opencode", opencodeTerminalEnabled: true },
+    { opencodeTerminalUrl: "https://tty", url: "https://ui", browserUrl: "https://browser" },
+  ));
+  assert.deepEqual(items.map((i) => i.name), ["Terminal", "Web UI", "Browser"]);
+  assert.equal(items[0].url, "https://tty");
+  assert.equal(items[0].username, "admin");
+  assert.equal(items[0].passwordKey, "serverPassword");
+  assert.equal(items[1].username, "opencode");
+  assert.equal(items[1].passwordKey, "serverPassword");
+  assert.equal(items[2].passwordKey, "browserPassword");
+});
+
+test("opencode without terminal: Web UI, Browser", () => {
+  const items = connectionItems(instance(
+    { agentType: "opencode" },
+    { url: "https://ui", browserUrl: "https://browser" },
+  ));
+  assert.deepEqual(items.map((i) => i.name), ["Web UI", "Browser"]);
+});
+
+test("claude without browser: Terminal only", () => {
+  const items = connectionItems(instance(
+    { agentType: "claude" },
+    { url: "https://tty" },
+  ));
+  assert.deepEqual(items.map((i) => i.name), ["Terminal"]);
+  assert.equal(items[0].passwordKey, "serverPassword");
+});
+
+test("extension surfaces are included", () => {
+  const ide = { capability: "code-server", key: "ide", label: "code-server IDE", url: "https://ide", password: true };
+  const share = { capability: "web-share", key: "share", label: "Web share", url: "https://share", username: "share", password: true };
+  const items = connectionItems(instance(
+    { agentType: "codex" },
+    { url: "https://tty", surfaceUrls: [ide, share] },
+  ));
+  assert.deepEqual(items.map((i) => i.name), ["Terminal", "code-server IDE", "Web share"]);
+  assert.equal(items[1].passwordKey, "surfaces.code-server.ide");
+  assert.equal(items[2].username, "share");
+  assert.equal(items[2].passwordKey, "surfaces.web-share.share");
+});
+
+test("extension surface without password has no passwordKey", () => {
+  const items = connectionItems(instance(
+    { agentType: "codex" },
+    { url: "https://tty", surfaceUrls: [{ capability: "web-share", key: "share", label: "Web share", url: "https://share", password: false }] },
+  ));
+  assert.equal(items[1].passwordKey, null);
+});
+
+test("no URLs returns empty items", () => {
+  assert.deepEqual(connectionItems(instance({ agentType: "opencode" })), []);
+});
+
+test("connectionsDisabledReason: empty when items exist", () => {
+  assert.equal(
+    connectionsDisabledReason(instance(
+      { agentType: "claude" },
+      { phase: "Running", url: "https://tty" },
+    )),
+    "",
+  );
+});
+
+test("connectionsDisabledReason: provisioning", () => {
+  assert.equal(
+    connectionsDisabledReason(instance({ agentType: "opencode" }, { phase: "Provisioning" })),
+    "No connections yet: the agent is still starting",
+  );
+});
+
+test("connectionsDisabledReason: updating", () => {
+  assert.equal(
+    connectionsDisabledReason(instance({ agentType: "opencode" }, { phase: "Updating" })),
+    "No connections yet: the agent is still starting",
+  );
+});
+
+test("connectionsDisabledReason: stopped", () => {
+  assert.equal(
+    connectionsDisabledReason(instance({ agentType: "opencode", stopped: true }, { phase: "Stopped" })),
+    "No connections: start the agent",
+  );
+});
+
+test("connectionsDisabledReason: no URLs, running", () => {
+  assert.equal(
+    connectionsDisabledReason(instance({ agentType: "opencode" }, { phase: "Running" })),
+    "No connections: the agent has no URLs yet",
+  );
+});

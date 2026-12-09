@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { passwordButtons, passwordFor, SURFACE_AUTH, surfaceUrls } from "./surfaceAuth.js";
-import { setAgentDefinitionsForTests } from "./agentDefinitions.js";
+import { resetAgentDefinitionsForTests, setAgentDefinitionsForTests } from "./agentDefinitions.js";
 
 setAgentDefinitionsForTests([
   { agentType: "opencode", adapter: "opencode", interactive: { web: true, terminal: true } },
@@ -70,4 +70,31 @@ test("button labels are unique for an instance", () => {
     { terminalEnabled: true, opencodeTerminalUrl: "https://tty", url: "https://ui", browserUrl: "https://browser", surfaceUrls: [ide, share] },
   ));
   assert.equal(new Set(buttons.map(({ label }) => label)).size, buttons.length);
+});
+
+test("a web agent with the terminal capability keeps its main URL as the web UI", () => {
+  setAgentDefinitionsForTests([
+    { agentType: "opencode", adapter: "opencode", interactive: { web: true, terminal: false } },
+    { agentType: "claude", interactive: { terminal: true, web: false } },
+  ]);
+  try {
+    assert.deepEqual(surfaceUrls(instance(
+      { agentType: "opencode", capabilities: { terminal: {} } },
+      { url: "https://ui", opencodeTerminalUrl: "https://tty" },
+    )), {
+      terminal: { href: "https://tty", surface: "tty" },
+      webUi: { href: "https://ui", surface: "ui" },
+      browser: { href: undefined, surface: "browser" },
+    });
+    assert.equal(surfaceUrls(instance({ agentType: "claude", capabilities: { terminal: {} } }, { url: "https://tty" })).terminal.href, "https://tty");
+    // Before the definitions load, the terminal capability marks a TTY agent.
+    resetAgentDefinitionsForTests();
+    assert.equal(surfaceUrls(instance({ agentType: "claude", capabilities: { terminal: {} } }, { url: "https://tty" })).terminal.href, "https://tty");
+  } finally {
+    setAgentDefinitionsForTests([
+      { agentType: "opencode", adapter: "opencode", interactive: { web: true, terminal: true } },
+      { agentType: "claude", interactive: { terminal: true } },
+      { agentType: "codex", interactive: { terminal: true } },
+    ]);
+  }
 });

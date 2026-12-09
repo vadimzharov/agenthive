@@ -28,7 +28,13 @@ export function passwordFor(passwords, passwordKey) {
 
 export function surfaceUrls(instance) {
   const definition = cachedDefinition(instance.spec.agentType);
-  const mainIsTTY = (definition?.interactive?.terminal && !definition?.interactive?.web) || instance.spec.capabilities?.terminal != null;
+  // The definition decides what the main URL serves: a terminal-only agent's
+  // is its TTY, a web agent's is its web UI (its optional terminal has its
+  // own URL). Before the definitions have loaded, fall back to the terminal
+  // capability, which terminal agents always carry.
+  const mainIsTTY = definition
+    ? Boolean(definition.interactive?.terminal && !definition.interactive?.web)
+    : instance.spec.capabilities?.terminal != null;
   return {
     terminal: { href: mainIsTTY ? instance.url : instance.opencodeTerminalUrl, surface: "tty" },
     webUi: { href: mainIsTTY ? "" : instance.url, surface: "ui" },

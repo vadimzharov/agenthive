@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Pencil, Trash2, ExternalLink, KeyRound, Check, Copy, Archive, PencilRuler, UserPen, ArrowDownCircle, Lock, Power, Play, Loader2, ListChecks, CornerDownRight } from "lucide-react";
+import { Pencil, Trash2, ExternalLink, KeyRound, Check, Copy, Archive, PencilRuler, UserPen, ArrowDownCircle, Lock, Power, Play, Loader2, ListChecks, CornerDownRight, MoreVertical } from "lucide-react";
 import { Table, Thead, Th, Tbody, Tr, Td } from "./ui/table";
 import { Button } from "./ui/button";
 import { PhaseBadge } from "./ui/badge";
@@ -16,16 +16,15 @@ import { api } from "../lib/api";
 import { cachedDefinition } from "../lib/agentDefinitions.js";
 import { cn, describeUpdate } from "../lib/utils";
 import { effectiveOwner, ownerLabel } from "../lib/owner";
-import { extensionSurfaces, passwordButtons, passwordFor, SURFACE_AUTH, surfaceUrls } from "../lib/surfaceAuth";
+import { ConnectionsButton } from "./ConnectionsPanel";
+import { dropdownMenuItems, primaryAction } from "../lib/rowActions.js";
 import { instanceActions } from "../lib/instanceActions";
 import { groupInstances } from "../lib/agenthiveAccess.js";
 import { normalizeUserTags } from "./instance-dialog/tags.js";
 import { TagChips } from "./TagChips";
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from "./ui/dropdown-menu";
 
-// All agent types with AgentProfile.ConfigHomePath set -- see agents.go.
-// Only offered for persistent-mode instances (task-mode has emptyDir).
-
-export function InstanceTable({ instances, loading, error, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart, canEdit, onRunTask, onOpenAgentTab, onTagsSaved, onTagClick }) {
+export function InstanceTable({ instances, loading, error, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart, canEdit, onRunTask, onOpenAgentTab, onTagsSaved, onTagClick, filtersActive, onClearFilters }) {
   const canEditFn = typeof canEdit === "function" ? canEdit : null;
   const groupedRows = groupInstances(instances);
   if (error) {
@@ -35,7 +34,14 @@ export function InstanceTable({ instances, loading, error, onEdit, onDelete, onR
     return <p className="text-sm text-muted-foreground px-4 py-6">Loading…</p>;
   }
   if (instances.length === 0) {
-    return <p className="text-sm text-muted-foreground px-4 py-6">No instances yet.</p>;
+    return (
+      <p className="text-sm text-muted-foreground px-4 py-6">
+        {filtersActive
+          ? <>No agents match these filters. {onClearFilters && <button type="button" onClick={onClearFilters} className="text-foreground hover:underline">Clear filters</button>}.</>
+          : "No instances yet."
+        }
+      </p>
+    );
   }
 
   return (
@@ -45,9 +51,7 @@ export function InstanceTable({ instances, loading, error, onEdit, onDelete, onR
           <Th>Name</Th>
           <Th>Agent</Th>
           <Th>Phase</Th>
-          <Th>Terminal</Th>
-          <Th>WEB UI</Th>
-          <Th>Other URLs</Th>
+          <Th>Connections</Th>
           <Th></Th>
         </Tr>
       </Thead>
@@ -80,45 +84,11 @@ export function InstanceTable({ instances, loading, error, onEdit, onDelete, onR
   );
 }
 
-// Which URL is the terminal and which is the agent's own web UI (issue
-// #45). For agent types whose only UI is the ttyd terminal (Claude Code,
-// Codex CLI -- AgentProfile.TerminalAlwaysOn), inst.url *is* that
-// terminal and there's no web UI. The server reports that through
-// TerminalAlwaysOn, or the `terminal` capability on opencode (only
-// opencode may opt in; capabilities.go). surfaceUrls() picks the URL.
-function rowUrls(inst) {
-  const urls = surfaceUrls(inst);
-  return { terminal: urls.terminal.href, webUi: urls.webUi.href };
-}
-
-// ExtensionUrls lists external extension capability URLs from generic surfaceUrls.
-function ExtensionUrls({ inst }) {
-  const surfaces = extensionSurfaces(inst);
-  if (surfaces.length === 0) return <UrlActions href="" username={null} />;
-  return (
-    <div className="flex flex-col gap-1">
-      {surfaces.map((surface) => (
-        <div key={`${surface.capability}.${surface.key}`} className="flex flex-col">
-          <span className="text-[11px] text-foreground/80">{surface.label}</span>
-          <UrlActions href={surface.url} username={surface.username || "password only"} />
-        </div>
-      ))}
-    </div>
-  );
-}
-
 function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart, onRunTask, onOpenAgentTab, canEdit, onTagsSaved, onTagClick }) {
-  const urls = rowUrls(inst);
-  const authButtons = passwordButtons(inst);
   const actions = instanceActions(inst);
-  // Only ever fetched on click, never as part of loading this row/table --
-  // see Provisioner.GetPasswords's doc comment on why this is the one
-  // deliberate exception to "a password never round-trips back out of
-  // this dashboard". "copied"/"copyError" are transient, local to this
-  // row, and reset on the next click rather than lingering.
-  const [copying, setCopying] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const [copyError, setCopyError] = useState("");
+  const menuItems = dropdownMenuItems(inst, canEdit, showOwners);
+  const pAction = primaryAction(inst);
+
   const [saveConfigOpen, setSaveConfigOpen] = useState(false);
   const [saveConfigName, setSaveConfigName] = useState("");
   const [savingConfig, setSavingConfig] = useState(false);
@@ -131,6 +101,7 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
   const [tagText, setTagText] = useState((inst.spec.tags || []).join(", "));
   const [tagError, setTagError] = useState("");
   const [savingTags, setSavingTags] = useState(false);
+
   async function saveTags(event) {
     event.preventDefault();
     const parsed = normalizeUserTags(tagText);
@@ -171,23 +142,6 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
     }
   }
 
-  async function handleCopyPassword(passwordKey) {
-    setCopyError("");
-    setCopying(passwordKey);
-    try {
-      const pw = await api.getInstancePasswords(inst.spec.id);
-      await navigator.clipboard.writeText(passwordFor(pw, passwordKey));
-      setCopied(passwordKey);
-      setTimeout(() => setCopied(false), 2000);
-    } catch (err) {
-      setCopyError(err.message);
-    } finally {
-      setCopying(false);
-    }
-  }
-
-  const ownerDisplay = ownerLabel(inst.spec.owner);
-
   async function handleTransfer(ev) {
     ev.preventDefault();
     setTransferError("");
@@ -202,21 +156,35 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
     }
   }
 
+  function handleMenuAction(action) {
+    switch (action) {
+      case "runTask": onRunTask?.(inst); break;
+      case "saveConfig": openSaveConfig(); break;
+      case "changeOwner": setTransferOwner(effectiveOwner(inst.spec.owner)); setTransferError(""); setTransferOpen(true); break;
+      case "delete": onDelete?.(inst.spec.id); break;
+    }
+  }
+
+  const ownerDisplay = ownerLabel(inst.spec.owner);
+
   return (
     <Tr>
-      <Td className="font-medium">
+      <Td className="font-medium max-w-[16rem]">
         <div className="flex items-center gap-1.5">
           <ModeIcon instance={inst} />
           <button
             type="button"
-            className="rounded-sm text-left text-foreground hover:text-accent hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
+            className="rounded-sm text-left text-foreground hover:text-accent hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 overflow-hidden text-ellipsis whitespace-nowrap"
             title={`Open ${inst.spec.name}'s page`}
+            aria-label={`Open ${inst.spec.name}'s page`}
             onClick={() => onOpenAgent?.(inst)}
           >
-            {inst._lineage?.child && <CornerDownRight className="mr-1 inline h-3.5 w-3.5 text-muted-foreground" aria-label="Child agent" />}
-            {inst.spec.name}{inst._lineage?.orphan && <span className="ml-2 text-[10px] text-muted-foreground">parent deleted</span>}{inst.spec.deletionProtection && <span className="ml-1 inline-block" aria-label="Deletion protection enabled" title="Deletion protection is on"><Lock className="inline h-3 w-3 text-amber-400" /></span>}
-            {inst._lineage?.child && <div className="text-[10px] text-muted-foreground">created by {inst._lineage.parent.spec.name}</div>}
+            {inst._lineage?.child && <CornerDownRight className="mr-1 inline h-3.5 w-3.5 text-muted-foreground shrink-0" aria-label="Child agent" />}
+            <span className="inline-block max-w-[12rem] truncate" title={inst.spec.name}>{inst.spec.name}</span>
+            {inst._lineage?.orphan && <span className="ml-2 text-[10px] text-muted-foreground">parent deleted</span>}
+            {inst.spec.deletionProtection && <span className="ml-1 inline-block shrink-0" aria-label="Deletion protection enabled" title="Deletion protection is on"><Lock className="inline h-3 w-3 text-amber-400" /></span>}
           </button>
+          {inst._lineage?.child && <div className="text-[10px] text-muted-foreground">created by {inst._lineage.parent.spec.name}</div>}
         </div>
         {showOwners && (
           <div className="whitespace-nowrap text-xs text-muted-foreground" title={effectiveOwner(inst.spec.owner)}>{effectiveOwner(inst.spec.owner) === "none:" ? ownerDisplay : `by ${ownerDisplay}`}</div>
@@ -259,114 +227,69 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
         {inst.spec.mode === "task" && <TaskTimeLine inst={inst} />}
       </Td>
       <Td>
-        <UrlActions href={urls.terminal} username={urls.terminal ? SURFACE_AUTH.tty.username : null} />
-      </Td>
-      <Td>
-        <UrlActions href={urls.webUi} username={urls.webUi ? SURFACE_AUTH.ui.username : null} />
-      </Td>
-      <Td>
-        <ExtensionUrls inst={inst} />
+        <ConnectionsButton inst={inst} />
       </Td>
       <Td className="text-right">
-        {/* Wraps instead of overflowing when the admin-only "Change owner" button
-            makes the row too wide for the window (issue #230). */}
         <div className="flex flex-wrap items-center justify-end gap-2">
-          {copyError && <span className="text-xs text-destructive">{copyError}</span>}
-          {inst.spec.mode === "task" ? (
+          {/* Primary action */}
+          {pAction === "stop" && onStopOrStart && (
+            <Button variant="secondary" size="sm" onClick={() => onStopOrStart("stop", inst)}>
+              <Power className="h-3.5 w-3.5" /> Stop
+            </Button>
+          )}
+          {pAction === "start" && onStopOrStart && (
+            <Button variant="secondary" size="sm" onClick={() => onStopOrStart("start", inst)}>
+              <Play className="h-3.5 w-3.5" /> Start
+            </Button>
+          )}
+          {pAction === "viewOutput" && (
             <Button variant="secondary" size="sm" onClick={() => onOpenAgent?.(inst)}>
               View output
             </Button>
-          ) : authButtons.map(({ label, passwordKey, usernames }) => {
-            const buttonCopied = copied === passwordKey;
-            const buttonCopying = copying === passwordKey;
-            const visibleUsernames = [...new Set(usernames)];
-            const usernameLabel = visibleUsernames.includes(null)
-              ? "password only"
-              : `user${visibleUsernames.length > 1 ? "s" : ""}: ${visibleUsernames.join(", ")}`;
-            return (
-              <span key={passwordKey} className="inline-flex items-center gap-1.5">
-                {passwordKey === "browserPassword" && <span className="text-[10px] text-muted-foreground">user: admin</span>}
-                <Button
-                variant="secondary"
-                size="sm"
-                title={`${label}. ${usernameLabel}`}
-                onClick={() => handleCopyPassword(passwordKey)}
-                disabled={!!copying}
-              >
-                {buttonCopied ? <Check className="h-3.5 w-3.5" /> : <KeyRound className="h-3.5 w-3.5" />}
-                {buttonCopied ? "Copied" : buttonCopying ? "Copying…" : label}
-                </Button>
-              </span>
-            );
-          })}
-          {cachedDefinition(inst.spec.agentType)?.saveConfig?.enabled && inst.spec.mode !== "task" && (
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={!actions.saveConfigEnabled}
-              title={!actions.saveConfigEnabled
-                ? "Start the agent to save its config"
-                : cachedDefinition(inst.spec.agentType)?.adapter === "opencode"
-                  ? "Save this instance's config (agents, commands, plugins, themes) so a future instance can restore it -- does not include login or session history"
-                  : "Save this instance's login + session history so a future instance can restore it"}
-              onClick={openSaveConfig}
-            >
-              <Archive className="h-3.5 w-3.5" /> Save config
-            </Button>
           )}
-          {showOwners && (
-            <Button variant="secondary" size="sm" onClick={() => { setTransferOwner(effectiveOwner(inst.spec.owner)); setTransferError(""); setTransferOpen(true); }}>
-              <UserPen className="h-3.5 w-3.5" /> Change owner
-            </Button>
-          )}
-          {inst.spec.mode !== "task" && onRunTask && (
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={!actions.podTabsEnabled}
-              title={!actions.podTabsEnabled ? "Start the agent to run tasks" : "Run a detached task"}
-              onClick={() => onRunTask(inst)}
-            >
-              <ListChecks className="h-3.5 w-3.5" /> Run task…
-            </Button>
-          )}
-          {onStopOrStart && actions.stopStartAction ? (
-            <Button variant="secondary" size="sm" onClick={() => onStopOrStart(actions.stopStartAction, inst)}>
-              {actions.stopStartAction === "start"
-                ? <><Play className="h-3.5 w-3.5" /> Start</>
-                : <><Power className="h-3.5 w-3.5" /> Stop</>
-              }
-            </Button>
-          ) : ["Stopping", "Starting"].includes(inst.phase) ? (
+          {/* Stopping / Starting transitions */}
+          {!pAction && ["Stopping", "Starting"].includes(inst.phase) ? (
             <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
               {inst.phase === "Stopping" ? "Stopping…" : "Starting…"}
             </span>
           ) : null}
-          {canEdit && (
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={`Edit tags for ${inst.spec.name}`}
-              title={tagEditorOpen ? "Close tag editor" : "Edit tags"}
-              onClick={(event) => {
-                event.stopPropagation();
-                setTagText((inst.spec.tags || []).join(", "));
-                setTagError("");
-                setTagEditorOpen((open) => !open);
-              }}
-            >
-              <Pencil className="h-3.5 w-3.5" />
-            </Button>
-          )}
-          <Button variant="secondary" size="sm" onClick={() => onEdit(inst)}>
-            <Pencil className="h-3.5 w-3.5" /> Edit
+          {/* Icon-only Edit — shown on every row; API enforces permissions */}
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Edit"
+            title="Edit"
+            onClick={() => onEdit(inst)}
+          >
+            <Pencil className="h-3.5 w-3.5" />
           </Button>
-          <span title={inst.spec.deletionProtection ? "Turn off deletion protection before deleting this agent" : undefined}>
-            <Button variant="danger" size="sm" disabled={inst.spec.deletionProtection === true} onClick={() => onDelete(inst.spec.id)}>
-              <Trash2 className="h-3.5 w-3.5" /> Delete
-            </Button>
-          </span>
+          {/* More menu */}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon" aria-label="More actions" title="More actions">
+                <MoreVertical className="h-4 w-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              {menuItems.map((item, idx) => {
+                if (item.separator) {
+                  return <DropdownMenuSeparator key={idx} />;
+                }
+                return (
+                  <DropdownMenuItem
+                    key={idx}
+                    destructive={item.destructive}
+                    disabled={item.disabled}
+                    disabledReason={item.disabledReason}
+                    onSelect={() => handleMenuAction(item.action)}
+                  >
+                    {item.label}
+                  </DropdownMenuItem>
+                );
+              })}
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </Td>
 
@@ -485,57 +408,6 @@ function PhaseDetail({ inst, onOpenStatus }) {
           {reason.text}
         </button>
       )}
-    </div>
-  );
-}
-
-// Copy + Open icon buttons in place of the printed URL (issue #45), so
-// long hostnames don't widen every row. The full URL stays in each
-// button's tooltip and aria-label.
-const ICON_BUTTON =
-  "inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50";
-// Same footprint as the Copy+Open pair below: two ICON_BUTTONs (w-7)
-// plus the flex row's gap-0.5 (2 x 1.75rem + 0.125rem = 3.625rem, in rem so it
-// tracks the root font size like they do), so a missing URL's dash sits centered
-// under the icons in a mixed column (#247).
-const ICON_PAIR = "inline-flex h-7 w-[3.625rem] items-center justify-center";
-
-function UrlActions({ href, username }) {
-  const [copied, setCopied] = useState(false);
-  const [copyFailed, setCopyFailed] = useState(false);
-  if (!href) {
-    return (
-      <span className={cn(ICON_PAIR, "text-muted-foreground")}>
-        <span aria-hidden="true">—</span>
-        <span className="sr-only">No URL</span>
-      </span>
-    );
-  }
-
-  async function handleCopy() {
-    setCopyFailed(false);
-    try {
-      await navigator.clipboard.writeText(href);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      setCopyFailed(true);
-      setTimeout(() => setCopyFailed(false), 2000);
-    }
-  }
-
-  const copyLabel = copyFailed ? `Couldn't copy ${href}` : copied ? `Copied ${href}` : `Copy ${href}`;
-  return (
-    <div className="flex flex-wrap items-center gap-1">
-      <span className="text-[10px] text-muted-foreground">{username === "password only" ? username : `user: ${username}`}</span>
-      <div className="flex items-center gap-0.5">
-        <button type="button" className={cn(ICON_BUTTON, copyFailed && "text-destructive")} title={copyLabel} aria-label={copyLabel} onClick={handleCopy}>
-          {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
-        </button>
-        <a href={href} target="_blank" rel="noopener" className={ICON_BUTTON} title={`Open ${href}`} aria-label={`Open ${href}`}>
-          <ExternalLink className="h-3.5 w-3.5" />
-        </a>
-      </div>
     </div>
   );
 }
