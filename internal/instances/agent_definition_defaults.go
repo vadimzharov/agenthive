@@ -81,12 +81,20 @@ func (s *AgentSettingsStore) MigrateLegacyAgentDefaults(ctx context.Context) err
 			if live.Spec.Install.NPM != nil {
 				current = live.Spec.Install.BaseImage
 			}
-			newImage := current
+			currentRepo, currentTag := current, ""
+			if i := strings.LastIndex(current, ":"); i >= 0 {
+				currentRepo, currentTag = current[:i], current[i+1:]
+			}
+			newRepo, newTag := currentRepo, currentTag
 			if rok && repo != "" {
-				newImage = repo
+				newRepo = repo
 			}
 			if tok && tag != "" {
-				newImage = strings.SplitN(newImage, ":", 2)[0] + ":" + tag
+				newTag = tag
+			}
+			newImage := newRepo
+			if newTag != "" {
+				newImage += ":" + newTag
 			}
 			if newImage != current {
 				if err := s.updateBuiltInDefinition(ctx, t, func(d *v1alpha1.AgentDefinition) {

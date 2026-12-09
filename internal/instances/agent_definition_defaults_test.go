@@ -2,6 +2,7 @@ package instances
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
@@ -24,6 +25,7 @@ func TestMigrateLegacyAgentDefaults(t *testing.T) {
 	}
 	kube := fake.NewSimpleClientset(&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: agentSettingsConfigMapName, Namespace: storeTestNS}, Data: map[string]string{
 		"opencode.repository": "example/agent", "opencode.tag": "v9", "opencode.resources.requestsCpu": "1",
+		"claude.repository":       "example/claude",
 		"global.storageClassName": "keep",
 	}})
 	settings := NewAgentSettingsStore(kube, storeTestNS)
@@ -40,6 +42,23 @@ func TestMigrateLegacyAgentDefaults(t *testing.T) {
 	}
 	if !d.Status.VersionPinnedByAdmin {
 		t.Fatal("migrated image should be marked pinned")
+	}
+	var claude v1alpha1.AgentDefinition
+	if err := defs.Get(ctx, types.NamespacedName{Namespace: storeTestNS, Name: "claude"}, &claude); err != nil {
+		t.Fatal(err)
+	}
+	canonical, _ := agentseeds.CanonicalSeed("claude")
+	seedImage := canonical.Spec.Install.Image
+	if canonical.Spec.Install.NPM != nil {
+		seedImage = canonical.Spec.Install.BaseImage
+	}
+	seedTag := seedImage[strings.LastIndex(seedImage, ":")+1:]
+	actual := claude.Spec.Install.Image
+	if claude.Spec.Install.NPM != nil {
+		actual = claude.Spec.Install.BaseImage
+	}
+	if actual != "example/claude:"+seedTag {
+		t.Fatalf("repository migration did not preserve tag: %q", actual)
 	}
 	gotCPU := d.Spec.Resources.Requests[corev1.ResourceCPU]
 	if got := gotCPU.String(); got != "1" {
