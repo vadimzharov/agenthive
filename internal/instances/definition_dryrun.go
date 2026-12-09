@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/capabilityrender"
 	"helm.sh/helm/v3/pkg/chartutil"
 	"helm.sh/helm/v3/pkg/engine"
 )
@@ -39,6 +40,10 @@ func (p *Provisioner) ValidateDefinitionRender(ctx context.Context, d *v1alpha1.
 		// needs credentials/cluster integration; opencodeTerminal is tied to
 		// the opencode agentType and cannot be used with this synthetic type.
 		spec := StoredSpec{ID: "dryrun", Name: "dryrun", Namespace: "dryrun", AgentType: typ, WorkloadName: "dryrun", Mode: sample.mode, TaskInstructions: sample.instructions, StorageConfigSize: "1Gi", StorageDataSize: "1Gi", StorageWorkspaceSize: "1Gi", BuildkitEnabled: true, BrowserHeadlessEnabled: true}
+		if e := validateDefinitionTemplates(ctx, p, spec, sample.name); e != nil {
+			errs = append(errs, e)
+			continue
+		}
 		values, e := p.buildValues(ctx, spec, inputs, "", "", nil)
 		if e == nil {
 			var rendered chartutil.Values
@@ -55,4 +60,32 @@ func (p *Provisioner) ValidateDefinitionRender(ctx context.Context, d *v1alpha1.
 		log.Printf("agent definition dry-run took %s", elapsed)
 	}
 	return errs
+}
+
+// validateDefinitionTemplates checks definition-owned env and file templates
+// strictly using the same context assembled by buildAgentValues.
+func validateDefinitionTemplates(ctx context.Context, p *Provisioner, spec StoredSpec, mode string) error {
+	d, err := p.agentDefinition(ctx, spec.AgentType)
+	if err != nil {
+		return fmt.Errorf("render.%s: load definition: %w", mode, err)
+	}
+	llm, llmEnv, err := agentLLMValues(spec, d.Spec)
+	if err != nil {
+		return fmt.Errorf("render.%s: build template context: %w", mode, err)
+	}
+	data := definitionTemplateContext(spec, d.Spec, llm)
+	for _, env := range append(append([]v1alpha1.AgentEnvSpec{}, d.Spec.Env...), llmEnv...) {
+		if _, err := capabilityrender.RenderTemplateStrict(env.Value, data); err != nil {
+			return fmt.Errorf("render.%s: env %s: %w", mode, env.Name, err)
+		}
+	}
+	for _, file := range d.Spec.Files {
+		if file.FromAdapter {
+			continue
+		}
+		if _, err := capabilityrender.RenderTemplateStrict(file.Content, data); err != nil {
+			return fmt.Errorf("render.%s: file %s: %w", mode, file.Path, err)
+		}
+	}
+	return nil
 }

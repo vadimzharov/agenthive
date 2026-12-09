@@ -50,6 +50,15 @@ func TestValidateDefinitionRenderReportsTemplateErrorAndCleansOverlay(t *testing
 	}
 }
 
+func TestValidateDefinitionRenderReportsMissingKeyInEnv(t *testing.T) {
+	p, d := dryRunDefinition(t)
+	d.Spec.Env = append(d.Spec.Env, v1alpha1.AgentEnvSpec{Name: "OPTIONAL", Value: "{{ .missing.value }}"})
+	errs := p.ValidateDefinitionRender(context.Background(), d)
+	if len(errs) == 0 || !strings.Contains(errs[0].Error(), "env OPTIONAL") || !strings.Contains(errs[0].Error(), "render.persistent") {
+		t.Fatalf("errors = %v", errs)
+	}
+}
+
 func TestValidateDefinitionRenderValidDefinition(t *testing.T) {
 	p, d := dryRunDefinition(t)
 	if errs := p.ValidateDefinitionRender(context.Background(), d); len(errs) != 0 {

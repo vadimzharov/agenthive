@@ -29,7 +29,21 @@ import (
 // templated with the provided context (lowercase map per design), then
 // decoded into typed structs.
 func RenderTemplate(raw string, data map[string]interface{}) (string, error) {
-	tmpl, err := template.New("capability").Option("missingkey=error").Funcs(templateFunctions()).Parse(raw)
+	return renderTemplate(raw, data, false)
+}
+
+// RenderTemplateStrict rejects missing map keys. Use it for draft validation;
+// production rendering intentionally retains text/template's default behavior.
+func RenderTemplateStrict(raw string, data map[string]interface{}) (string, error) {
+	return renderTemplate(raw, data, true)
+}
+
+func renderTemplate(raw string, data map[string]interface{}, strict bool) (string, error) {
+	builder := template.New("capability").Funcs(templateFunctions())
+	if strict {
+		builder = builder.Option("missingkey=error")
+	}
+	tmpl, err := builder.Parse(raw)
 	if err != nil {
 		return "", err
 	}
