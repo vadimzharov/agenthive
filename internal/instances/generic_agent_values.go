@@ -41,6 +41,25 @@ func (p *Provisioner) validAgentDefinition(ctx context.Context, agentType AgentT
 	return &d, true
 }
 
+// agentDefinition resolves a validated definition, falling back to embedded
+// built-in seeds when no API definition is available (the same policy used by
+// agent values rendering).
+func (p *Provisioner) agentDefinition(ctx context.Context, agentType AgentType) (*v1alpha1.AgentDefinition, error) {
+	if d, ok := p.validAgentDefinition(ctx, agentType); ok {
+		return d, nil
+	}
+	for _, candidate := range agentseeds.Seeds() {
+		if candidate.ID == string(agentType) {
+			var d v1alpha1.AgentDefinition
+			if err := k8syaml.Unmarshal([]byte(candidate.YAML), &d); err != nil {
+				return nil, fmt.Errorf("decode embedded agent definition %q: %w", agentType, err)
+			}
+			return &d, nil
+		}
+	}
+	return nil, fmt.Errorf("no valid agent definition for type %q", agentType)
+}
+
 func definitionTemplateContext(spec StoredSpec, s v1alpha1.AgentDefinitionSpec, llm map[string]interface{}) map[string]interface{} {
 	return map[string]interface{}{
 		"instance": map[string]interface{}{"id": spec.ID, "name": spec.Name, "mode": spec.Mode, "timezone": instanceTimezone},
@@ -60,23 +79,9 @@ func (p *Provisioner) buildAgentValues(ctx context.Context, spec StoredSpec) (ma
 		// (resolveAgentType's default).
 		spec.AgentType = AgentOpenCode
 	}
-	d, ok := p.validAgentDefinition(ctx, spec.AgentType)
-	if !ok {
-		var seed string
-		for _, candidate := range agentseeds.Seeds() {
-			if candidate.ID == string(spec.AgentType) {
-				seed = candidate.YAML
-				break
-			}
-		}
-		if seed == "" {
-			return nil, fmt.Errorf("no valid agent definition for non-built-in type %q", spec.AgentType)
-		}
-		var fallback v1alpha1.AgentDefinition
-		if err := k8syaml.Unmarshal([]byte(seed), &fallback); err != nil {
-			return nil, fmt.Errorf("decode embedded agent definition %q: %w", spec.AgentType, err)
-		}
-		d = &fallback
+	d, err := p.agentDefinition(ctx, spec.AgentType)
+	if err != nil {
+		return nil, err
 	}
 	s := d.Spec
 	repo, tag := "", ""
