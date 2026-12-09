@@ -2,6 +2,9 @@ package instances
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"sync"
 	"sync/atomic"
 
@@ -72,4 +75,32 @@ func installDefinitionLookup(p *Provisioner) {
 		return nil
 	}
 	definitionLookup.Store(&lookup)
+}
+
+// agentDefinitionHash hashes the parts of an agent's definition that reach
+// its pod (not its name, summary, icon or catalog fields), so editing what
+// the Create dialog shows doesn't mark agents behind. "" for unknown types.
+func agentDefinitionHash(t AgentType) string {
+	spec := agentSpecFor(t)
+	if spec == nil {
+		return ""
+	}
+	rendered := struct {
+		Install     v1alpha1.AgentInstallSpec      `json:"install"`
+		User        v1alpha1.AgentUserSpec         `json:"user"`
+		Paths       v1alpha1.AgentPathsSpec        `json:"paths"`
+		Env         []v1alpha1.AgentEnvSpec        `json:"env"`
+		Files       []v1alpha1.AgentFileSpec       `json:"files"`
+		LLM         *v1alpha1.AgentLLMSpec         `json:"llm"`
+		Setup       string                         `json:"setup"`
+		Interactive *v1alpha1.AgentInteractiveSpec `json:"interactive"`
+		Task        *v1alpha1.AgentTaskSpec        `json:"task"`
+		Adapter     string                         `json:"adapter"`
+	}{spec.Install, spec.User, spec.Paths, spec.Env, spec.Files, spec.LLM, spec.Setup, spec.Interactive, spec.Task, spec.Adapter}
+	data, err := json.Marshal(rendered)
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:8])
 }
