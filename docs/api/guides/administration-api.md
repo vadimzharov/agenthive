@@ -30,8 +30,16 @@ moves to the agent definitions API. Resource defaults remain on
 
 ## Instance defaults
 
-Agent defaults seed new instances. Updating them does not rewrite existing
-instance specifications. Runtime classes describe available cluster execution
+Agent defaults set the image and resources new instances use. An instance
+that has no image of its own follows its agent definition's image, so a
+changed default reaches it on its next **Update**; an image set on the
+instance is kept.
+
+`GET /api/settings/npm-registry` and `PUT /api/settings/npm-registry`
+(`{"registry": "https://..."}`, admin only) set the npm registry the
+`agent-cli-install` init container uses to install Claude Code and Codex
+from their pinned npm packages, for example an internal mirror. `""` means
+npm's default registry. Agents use it the next time they install their CLI. Runtime classes describe available cluster execution
 environments; the user field gating settings control which optional instance
 fields non-admin callers may set.
 

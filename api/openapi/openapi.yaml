@@ -583,6 +583,66 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
+  /api/settings/npm-registry:
+    get:
+      operationId: getNPMRegistrySettings
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Get the npm registry for agent CLI installs
+      description: >
+        Returns the fleet-wide npm registry the agent-cli-install init
+        container uses to install agent CLIs from their pinned npm packages
+        (Claude Code, Codex). An empty `registry` means npm's default
+        (registry.npmjs.org).
+      tags: [Settings]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "200":
+          description: The npm registry setting.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NPMRegistrySettings"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    put:
+      operationId: setNPMRegistrySettings
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Set the npm registry for agent CLI installs
+      description: >
+        Saves the fleet-wide npm registry (an `http(s)` URL, e.g. an internal
+        mirror) or clears it with an empty string. Agents use it the next
+        time their CLI is installed: a new agent, a restart after a version
+        change, and every task agent run. `http` sends packages unencrypted.
+      tags: [Settings]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NPMRegistrySettings"
+      responses:
+        "200":
+          description: The saved setting.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NPMRegistrySettings"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /api/settings/api-key-expiry:
     get:
       operationId: getAPIKeyExpirySettings
@@ -6287,6 +6347,14 @@ components:
         retireAt: {type: string}
       required: [mode, ready, reason, phase, activeSource, activeSecret, activeCAFingerprint, oldCAFingerprint, newCAFingerprint, startedAt, publishedAt, retireAt]
 
+    NPMRegistrySettings:
+      type: object
+      required: [registry]
+      properties:
+        registry:
+          type: string
+          description: The npm registry URL, or "" for npm's default.
+          example: https://registry.npmjs.org/
     APIKeyExpirySettings:
       type: object
       description: >
@@ -9966,7 +10034,7 @@ components:
         - agentType: opencode
           displayName: opencode
           repository: ghcr.io/anomalyco/opencode
-          tag: latest
+          tag: "1.19.6"
         - agentType: claude
           displayName: Claude Code
           repository: node
@@ -9995,7 +10063,7 @@ components:
         - agentType: opencode
           displayName: opencode
           repository: ghcr.io/anomalyco/opencode
-          tag: latest
+          tag: "1.19.6"
         - agentType: claude
           displayName: Claude Code
           repository: node
@@ -10073,7 +10141,7 @@ components:
         - agentType: opencode
           displayName: opencode
           repository: your-registry/opencode
-          tag: latest
+          tag: "1.19.6"
         - agentType: claude
           displayName: Claude Code
           repository: node

@@ -328,6 +328,8 @@ var goldenRoutes = []struct {
 	{"PUT /api/settings/harness-runtime-image", admin, false},
 	{"GET /api/settings/storage-class", admin, false},
 	{"PUT /api/settings/storage-class", admin, false},
+	{"GET /api/settings/npm-registry", admin, false},
+	{"PUT /api/settings/npm-registry", admin, false},
 	{"GET /api/settings/domain", user, false},
 	{"PUT /api/settings/domain", admin, false},
 	{"GET /api/settings/routing", admin, false},

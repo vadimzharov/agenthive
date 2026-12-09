@@ -425,6 +425,8 @@ type renderInputs struct {
 	// definition spec plus fleet values, used for update detection (#325).
 	capabilityHashes map[string]string
 	credentialStamps map[string]string
+	// npmRegistry is the fleet-wide npm registry for agent CLI installs (#640).
+	npmRegistry string
 }
 
 func (p *Provisioner) loadRenderInputs(ctx context.Context) (renderInputs, error) {
@@ -451,6 +453,7 @@ func (p *Provisioner) loadRenderInputs(ctx context.Context) (renderInputs, error
 	if p.agentSettings != nil {
 		inputs.buildkitIsolation, _ = p.agentSettings.GetBuildkitIsolationSettings(ctx)
 	}
+	inputs.npmRegistry, _ = p.agentSettings.GetNPMRegistry(ctx)
 	return inputs, nil
 }
 

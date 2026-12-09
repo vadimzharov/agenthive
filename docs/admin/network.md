@@ -129,6 +129,14 @@ metadata service. That's deliberate: agents need git remotes, package
 registries and LLM APIs, and a safe allowlist for those depends on your
 cluster and providers.
 
+Claude Code and Codex agents also download their CLI from the npm registry
+when they start for the first time after an upgrade (and task agents on
+every run), from `registry.npmjs.org` by default. If agents can't reach it,
+set an internal mirror with the **npm registry** setting
+(`PUT /api/settings/npm-registry`), or point the agent definition at an
+image that already contains the CLI. Without registry access the pod stays
+in `Init:Error` and the agent's status shows npm's error.
+
 Consider adding your own egress NetworkPolicy, at least to block the cloud
 metadata address (`169.254.169.254`) and the Kubernetes API server, so a
 compromised agent can't easily reach cluster or cloud credentials. Any

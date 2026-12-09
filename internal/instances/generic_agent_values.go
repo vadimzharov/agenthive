@@ -161,20 +161,40 @@ func (p *Provisioner) buildAgentValues(ctx context.Context, spec StoredSpec) (ma
 			interactive = map[string]interface{}{"kind": "terminal", "command": shellCommand(x.Command), "terminal": nil}
 		}
 	}
+	// npm definitions (#640): an init container installs the pinned CLI onto
+	// the data volume; its bin/ goes on PATH. The pod runs the base image.
+	var cli map[string]interface{}
+	cliBin := ""
+	if n := s.Install.NPM; n != nil {
+		if parts := strings.SplitN(s.Install.BaseImage, ":", 2); len(parts) == 2 {
+			repo, tag = parts[0], parts[1]
+		} else {
+			repo, tag = s.Install.BaseImage, ""
+		}
+		bin := n.Bin
+		if bin == "" && s.Interactive != nil {
+			if t := s.Interactive.Terminal; t != nil && len(t.Command) > 0 {
+				bin = t.Command[0]
+			} else if w := s.Interactive.Web; w != nil && len(w.Command) > 0 {
+				bin = w.Command[0]
+			}
+		}
+		cli = map[string]interface{}{
+			"package": n.Package, "version": n.Version, "integrity": n.Integrity,
+			"ignoreScripts": n.IgnoreScripts, "bin": bin, "baseImage": s.Install.BaseImage,
+		}
+		cliBin = s.Paths.Data + "/agent-cli/" + n.Package + "@" + n.Version + "/bin"
+	}
 	return map[string]interface{}{
 		"image": map[string]interface{}{"repository": repo, "tag": tag},
 		"user":  map[string]interface{}{"name": s.User.Name, "home": s.User.Home},
 		"paths": map[string]interface{}{"config": s.Paths.Config, "data": s.Paths.Data, "uploads": s.Paths.Uploads, "skills": s.Paths.Skills, "skillsMount": s.Paths.SkillsMount},
 		"env":   env, "llm": llm, "files": files, "interactive": interactive,
 		"task": map[string]interface{}{"command": shellCommand(s.Task.Command)}, "setupScript": s.Setup, "resources": s.Resources,
-		"toolchainCli": legacyRuntimeCLI[d.Name],
+		"cli":    cli,
+		"cliBin": cliBin,
 	}, nil
 }
-
-// legacyRuntimeCLI names the agent-runtime folder whose bin/ the chart puts
-// on PATH for the built-ins whose CLI still ships in agent-runtime.
-// TODO(#640): removed when Claude Code and Codex install from npm.
-var legacyRuntimeCLI = map[string]string{"claude": "claude-cli", "codex": "codex-cli"}
 
 func stringsToInterfaces(in []string) []interface{} {
 	out := make([]interface{}, len(in))

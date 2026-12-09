@@ -44,7 +44,10 @@ func TestBuiltInDefinitionChartEquivalence(t *testing.T) {
 		seed := seedByID[string(typ)]
 		spec := seed["spec"].(map[string]any)
 		install := spec["install"].(map[string]any)
-		image := install["image"].(string)
+		image, _ := install["image"].(string)
+		if _, npm := install["npm"]; npm {
+			image, _ = install["baseImage"].(string) // npm installs run on the base image (#640)
+		}
 		wantImage := profile.DefaultImageRepository + ":" + profile.DefaultImageTag
 		if image != wantImage {
 			t.Fatalf("%s seed image %q != legacy profile %q", typ, image, wantImage)
@@ -118,7 +121,9 @@ func assertSeedMatchesRenderedPod(t *testing.T, typ AgentType, mode string, spec
 					renderedResources = r
 				}
 			}
-			if rows, ok := x["env"].([]any); ok {
+			// Only the agent container's env (the CLI install init container
+			// has its own HOME, #640).
+			if rows, ok := x["env"].([]any); ok && x["name"] != "agent-cli-install" {
 				for _, row := range rows {
 					if e, ok := row.(map[string]any); ok {
 						if name, ok := e["name"].(string); ok {

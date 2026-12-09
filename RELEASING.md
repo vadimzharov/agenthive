@@ -141,6 +141,25 @@ prerelease tags do not.
    - sets `charts/agenthive-instance/Chart.yaml`'s `version` and
        `appVersion` to the app version without the leading `v`
        (version always equals appVersion which always equals the app version);
+   - bumps the **pinned agent CLI versions** of the built-in agent
+     definitions in `internal/agentseeds/seeds/` to the latest stable
+     releases (#640), so new agents don't fall behind (Claude Code and Codex
+     release about weekly):
+     ```sh
+     npm view @anthropic-ai/claude-code version   # then:
+     npm view @anthropic-ai/claude-code@<ver> dist.integrity
+     npm view @openai/codex version
+     npm view @openai/codex@<ver> dist.integrity
+     ```
+     Set `install.npm.version` and `install.npm.integrity` in `claude.yaml`
+     and `codex.yaml`. For opencode, pin `install.image` in `opencode.yaml`
+     to the tag whose digest equals `latest`'s (compare
+     `crane digest ghcr.io/anomalyco/opencode:latest` with the candidate
+     tag's digest), and set the same tag in `agentProfiles`
+     (`internal/instances/agents.go`), the legacy fallback. A version that
+     didn't change stays as is. Admins can still pin other versions on the
+     Harness page; unedited built-ins follow these pins on upgrade, and
+     agents show **Update available**;
    - optionally adds `release-notes/vX.Y.Z.md` with highlights or upgrade
      steps that no single PR's "Upgrade notes" covers. Check the milestone's
      PRs: anything breaking or that renames chart values should already have

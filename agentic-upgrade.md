@@ -473,6 +473,16 @@ on the next Update of each affected instance:
   available**; the built-in values match what these namespaces got
   before.
 
+### Agent CLIs from npm (v0.7.5)
+
+From v0.7.5, Claude Code and Codex agents install their CLI from pinned npm
+packages in an `agent-cli-install` init container when they start after the
+upgrade (task agents on every run), instead of taking it from the
+agent-runtime image. Before upgrading, check that agent pods can reach the
+npm registry (`registry.npmjs.org`), or ask the user for a mirror and set it
+afterwards with `PUT /api/settings/npm-registry`. Without registry access,
+those agents stay in `Init:Error` with npm's error in their status.
+
 ### Multi-user upgrade
 
 If the release notes mention multi-user changes, the impact depends on your

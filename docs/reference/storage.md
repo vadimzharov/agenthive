@@ -88,7 +88,9 @@ hand, AgentHive never shrinks it back: the next time the agent is saved in
 claim's live size. Until then, the instance response shows the live capacity
 next to the stored size.
 
-The instance Data volume is shared by agent caches, state and terminal uploads.
+The instance Data volume is shared by agent caches, state, terminal uploads
+and, for Claude Code and Codex, the installed agent CLI: `agent-cli/<package>@<version>`
+(about 400 MB per version). Only the current version is kept.
 Uploads live under `$AGENTHIVE_UPLOADS_DIR` and the directory is created when a
 file is first uploaded, so a full Data volume does not prevent the agent from
 starting. Builds can grow Go's cache substantially. Check usage with
