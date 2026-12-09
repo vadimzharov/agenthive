@@ -2,6 +2,7 @@ package instances
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -35,7 +36,7 @@ func TestAgentFilesRenderForPersistentAndTaskWorkloads(t *testing.T) {
 			var config corev1.ConfigMap
 			foundConfig := false
 			for name, manifest := range rendered {
-				if name == "agenthive-instance/templates/agent-files-configmap.yaml" {
+				if name == "agenthive-instance/templates/agent-files-configmap.yaml" && strings.TrimSpace(manifest) != "" {
 					if err := yaml.Unmarshal([]byte(manifest), &config); err != nil {
 						t.Fatal(err)
 					}
@@ -101,6 +102,40 @@ func TestOpenCodeAdapterFilesAreSkippedWhenEmpty(t *testing.T) {
 			}
 			if tc.want && (files[0]["path"] != "/home/opencode/.config/opencode/opencode.json" || files[0]["key"] == "") {
 				t.Fatalf("unexpected adapter file: %+v", files[0])
+			}
+			rendered := renderInstanceChart(t, map[string]interface{}{
+				"agentType": "opencode", "mode": "persistent", "agent": agent,
+				"runtimeImage": map[string]interface{}{"repository": "example/runtime", "tag": "test"},
+				"toolbox":      map[string]interface{}{"enabled": false}, "buildkit": map[string]interface{}{"enabled": false},
+				"opencodeTerminal": map[string]interface{}{"enabled": false},
+			})
+			var config corev1.ConfigMap
+			foundConfig := false
+			var workload appsv1.StatefulSet
+			for name, manifest := range rendered {
+				if name == "agenthive-instance/templates/agent-files-configmap.yaml" && strings.TrimSpace(manifest) != "" {
+					if err := yaml.Unmarshal([]byte(manifest), &config); err != nil {
+						t.Fatal(err)
+					}
+					foundConfig = true
+				}
+				if name == "agenthive-instance/templates/statefulset.yaml" {
+					if err := yaml.Unmarshal([]byte(manifest), &workload); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			if foundConfig != tc.want {
+				t.Fatalf("ConfigMap found=%v, want=%v; rendered=%q", foundConfig, tc.want, rendered["agenthive-instance/templates/agent-files-configmap.yaml"])
+			}
+			mounted := false
+			for _, mount := range agentContainerMounts(workload.Spec.Template.Spec.Containers) {
+				if mount.MountPath == "/home/opencode/.config/opencode/opencode.json" && mount.ReadOnly && mount.SubPath != "" {
+					mounted = true
+				}
+			}
+			if mounted != tc.want {
+				t.Fatalf("opencode file mounted=%v, want=%v", mounted, tc.want)
 			}
 		})
 	}
