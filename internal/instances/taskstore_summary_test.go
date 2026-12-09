@@ -48,7 +48,7 @@ func TestTaskRecordSessionLineageSurvivesCRRoundTrip(t *testing.T) {
 	ids := []string{"0123456789abcdef", "fedcba9876543210", "0011223344556677"}
 	for i := range ids {
 		got := taskRecordFromCR(v1alpha1.AgentTaskRecord{ID: ids[i], Status: status[i], SessionID: sessionID, ContinuedFrom: parents[i]})
-		if got.Continuable != (sessionID != "") || got.ContinuedFrom != parents[i] {
+		if got.SessionID != sessionID || got.Continuable != (sessionID != "") || got.ContinuedFrom != parents[i] {
 			t.Fatalf("task %s lineage = (%t, %q), want (%t, %q)", ids[i], got.Continuable, got.ContinuedFrom, sessionID != "", parents[i])
 		}
 	}
