@@ -171,7 +171,7 @@ export function AgentDefinitionsSection({ instances = [], onDirtyChange }) {
             <Button type="button" onClick={save} disabled={busy || !dirty}>Save</Button>
             {current?.origin === "built-in" && <>
               {(current.edited || current.versionPinned) && <Button type="button" variant="outline" onClick={reset} disabled={busy}>Reset to built-in</Button>}
-              {current.versionPinned && <Button type="button" variant="outline" onClick={useBuiltInVersion} disabled={busy}>Use built-in version</Button>}
+              {current.versionPinned && !current.edited && <Button type="button" variant="outline" onClick={useBuiltInVersion} disabled={busy}>Use built-in version</Button>}
             </>}
             {(!current || current.origin === "custom") && !isNew && <Button type="button" variant="destructive" onClick={remove} disabled={busy}>Delete</Button>}
           </div>
