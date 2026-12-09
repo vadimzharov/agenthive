@@ -13,9 +13,13 @@ The page has four tabs: **Agents**, **Capabilities**, **Toolbox**, and **Skills*
 The **Agents** tab lists the built-in and custom agent definitions, their
 validation status, edit or version-pin status, and the number of agents using
 each definition. Select a definition to edit its YAML. Use **Validate** to
-check its fields before **Save**. Unsaved edits are protected when you select
-another definition, and the editor reports YAML syntax errors and server-side
-field errors below the text area.
+check its fields before **Save**. **Validate** also test-renders a persistent
+and a task agent from the draft definition, catching template errors (such as
+a reference to a missing value) before they reach a real pod. Render errors
+appear as `render.persistent` or `render.task` diagnostics naming the file
+path or environment variable; **Save** is refused until they are fixed.
+Unsaved edits are protected when you select another definition, and the editor
+reports YAML syntax errors and server-side field errors below the text area.
 
 Definitions can include images, packages, and commands. Those run in every
 agent pod that uses the definition, so review the YAML before saving it.
@@ -30,7 +34,9 @@ pin can be cleared with **Use built-in version**.
 
 Edited and version-pin status refreshes when a definition is saved or reset.
 Changes made directly to the AgentDefinition resource are reflected after its
-controller reconciles.
+controller reconciles. Image and resource defaults saved on the **Settings**
+page appear here as **Version pinned** or **Edited** respectively; **Reset to
+built-in** reverts them to the shipped values.
 
 ## Capabilities catalog
 
