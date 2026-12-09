@@ -117,7 +117,8 @@ emptyDir by an initContainer, or mounted as image volumes.
 
 {{/*
 agenthive-instance.toolchainEnv: the env entries every agent container
-shares. Called with (dict "ctx" $ "cli" "claude-cli"|"codex-cli"|"").
+shares. Called with (dict "ctx" $ "cliBin" <path>|""): cliBin is the bin/
+of the agent CLI installed from npm (#640), if any.
 */}}
 {{- define "agenthive-instance.toolchainEnv" -}}
 {{- $ := .ctx -}}
@@ -126,7 +127,8 @@ shares. Called with (dict "ctx" $ "cli" "claude-cli"|"codex-cli"|"").
 {{- $bin := include "agenthive-instance.toolsBin" $ -}}
 {{- $root := include "agenthive-instance.toolsRoot" $ -}}
 {{- $path := list "/opt/agenthive/bin" (printf "%s/bin" $rt) -}}
-{{- if .cli }}{{ $path = append $path (printf "%s/%s/bin" $rt .cli) }}{{ end -}}
+{{- /* The agent CLI installed from npm (#640), ahead of the toolbox. */ -}}
+{{- if .cliBin }}{{ $path = append $path .cliBin }}{{ end -}}
 {{- if $tb -}}
 {{- $path = append $path (printf "%s/bin" $bin) -}}
 {{- range list "usr/local/sbin" "usr/local/bin" "usr/sbin" "usr/bin" "sbin" "bin" }}{{ $path = append $path (printf "%s/%s" $root .) }}{{ end -}}
@@ -482,3 +484,63 @@ agent_task() {
     exec {{ .Values.agent.task.command }} -- "$AGENT_TASK_INSTRUCTIONS"
 }
 {{- end }}
+
+{{/*
+agenthive-instance.cliInstallInitContainer installs the agent CLI from its
+definition's pinned npm package (#640) onto the data volume, once per
+version (files/agent-cli-install.sh). Rendered only for npm definitions
+(.Values.agent.cli set). Runs on the definition's base image (node + npm).
+*/}}
+{{- define "agenthive-instance.cliInstallInitContainer" -}}
+{{- $cli := .Values.agent.cli -}}
+{{- if $cli }}
+- name: agent-cli-install
+  image: {{ $cli.baseImage | quote }}
+  command: ["/bin/sh", "/etc/agent-entrypoint/agent-cli-install.sh"]
+  # npm's error output reaches the instance's status message on failure.
+  terminationMessagePolicy: FallbackToLogsOnError
+  env:
+    - name: CLI_PACKAGE
+      value: {{ $cli.package | quote }}
+    - name: CLI_VERSION
+      value: {{ $cli.version | quote }}
+    - name: CLI_INTEGRITY
+      value: {{ $cli.integrity | default "" | quote }}
+    - name: CLI_IGNORE_SCRIPTS
+      value: {{ $cli.ignoreScripts | default false | quote }}
+    - name: CLI_BIN
+      value: {{ $cli.bin | default "" | quote }}
+    - name: AGENT_CLI_DIR
+      value: {{ printf "%s/agent-cli" .Values.agent.paths.data | quote }}
+    - name: HOME
+      value: /tmp/cli-install
+    - name: TMPDIR
+      value: /tmp/cli-install
+    - name: NPM_CONFIG_CACHE
+      value: /tmp/cli-install/npm-cache
+    {{- if .Values.npmRegistry }}
+    - name: NPM_CONFIG_REGISTRY
+      value: {{ .Values.npmRegistry | quote }}
+    {{- end }}
+  securityContext:
+    {{- if .Values.readOnlyRootFilesystem }}
+    readOnlyRootFilesystem: true
+    {{- end }}
+    runAsUser: 1000
+    runAsGroup: 1000
+    runAsNonRoot: true
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop: ["ALL"]
+  volumeMounts:
+    - name: cli-install-tmp
+      mountPath: /tmp/cli-install
+    - name: data
+      mountPath: {{ .Values.agent.paths.data }}
+    - name: agent-entrypoint
+      mountPath: /etc/agent-entrypoint
+      readOnly: true
+  resources:
+    {{- toYaml .Values.resources | nindent 4 }}
+{{- end }}
+{{- end -}}

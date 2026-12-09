@@ -1340,6 +1340,10 @@ agenthiveAccess:
 # Make supported agent and init containers use a read-only root filesystem.
 readOnlyRootFilesystem: false
 
+# npm registry for agent CLI installs (#640), e.g. an internal mirror.
+# Empty: npm's default (registry.npmjs.org). Set from the fleet setting.
+npmRegistry: ""
+
 # Definition-backed values used by the generic agent workload.
 agent:
   image: { repository: opencode, tag: latest }

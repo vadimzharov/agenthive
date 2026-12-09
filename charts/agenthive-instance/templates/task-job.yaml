@@ -80,6 +80,7 @@ spec:
         {{- if ne .Values.toolsDeliveryMode "image-volume" }}
         {{- include "agenthive-instance.toolchainInitContainerItems" . | nindent 6 }}
         {{- end }}
+        {{- include "agenthive-instance.cliInstallInitContainer" . | nindent 8 }}
         {{- if .Values.sshSecretName }}
         - name: ssh-stage
           image: {{ include "agenthive-instance.runtimeImageRef" . | quote }}
@@ -214,7 +215,7 @@ spec:
               value: {{ include "agenthive-instance.agentWorkdir" . | quote }}
             - name: HOME
               value: {{ $home | quote }}
-            {{- include "agenthive-instance.toolchainEnv" (dict "ctx" . "cli" ($agent.toolchainCli | default "")) | nindent 12 }}
+            {{- include "agenthive-instance.toolchainEnv" (dict "ctx" . "cliBin" ($agent.cliBin | default "")) | nindent 12 }}
             - name: TZ
               value: {{ .Values.timezone | quote }}
             # The definition's own env and, with a gateway, its llm.env.
@@ -331,6 +332,11 @@ spec:
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
       volumes:
+        {{- if .Values.agent.cli }}
+        # Scratch space for the agent-cli-install init container (#640).
+        - name: cli-install-tmp
+          emptyDir: {}
+        {{- end }}
         {{- if .Values.readOnlyRootFilesystem }}
         - name: tmp
           emptyDir: {}

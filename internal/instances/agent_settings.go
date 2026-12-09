@@ -170,8 +170,13 @@ func (s *AgentSettingsStore) definitionDefaults(ctx context.Context, t AgentType
 	if c == nil || c.Status != metav1.ConditionTrue {
 		return
 	}
-	if d.Spec.Install.Image != "" {
-		parts := strings.SplitN(d.Spec.Install.Image, ":", 2)
+	installImage := d.Spec.Install.Image
+	if d.Spec.Install.NPM != nil {
+		// npm definitions run their CLI on the base image (#640).
+		installImage = d.Spec.Install.BaseImage
+	}
+	if installImage != "" {
+		parts := strings.SplitN(installImage, ":", 2)
 		image = parts[0]
 		if len(parts) == 2 {
 			tag = parts[1]

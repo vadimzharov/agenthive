@@ -99,6 +99,7 @@ spec:
         {{- if ne .Values.toolsDeliveryMode "image-volume" }}
         {{- include "agenthive-instance.toolchainInitContainerItems" . | nindent 6 }}
         {{- end }}
+        {{- include "agenthive-instance.cliInstallInitContainer" . | nindent 8 }}
         {{- if .Values.sshSecretName }}
         # SSH staging init container: copies the Secret (mounted read-only,
         # group-readable via fsGroup) into an emptyDir at ~/.ssh with correct
@@ -193,7 +194,7 @@ spec:
               value: {{ include "agenthive-instance.agentWorkdir" . | quote }}
             - name: HOME
               value: {{ $home | quote }}
-            {{- include "agenthive-instance.toolchainEnv" (dict "ctx" . "cli" ($agent.toolchainCli | default "")) | nindent 12 }}
+            {{- include "agenthive-instance.toolchainEnv" (dict "ctx" . "cliBin" ($agent.cliBin | default "")) | nindent 12 }}
             {{- if $web }}
             # Read by the entrypoint to decide whether to also start the
             # optional ttyd+tmux terminal -- see values.yaml's opencodeTerminal.
@@ -429,6 +430,11 @@ spec:
       # Always rendered: the toolchain volumes and agent-entrypoint are
       # needed regardless of which optional features below are on.
       volumes:
+        {{- if .Values.agent.cli }}
+        # Scratch space for the agent-cli-install init container (#640).
+        - name: cli-install-tmp
+          emptyDir: {}
+        {{- end }}
         {{- if not .Values.restoreConfig.enabled }}
         - name: config
           persistentVolumeClaim:
