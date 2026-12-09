@@ -2643,6 +2643,7 @@ func (p *Provisioner) specRenderInputs(ctx context.Context, spec StoredSpec, sha
 	in := shared
 	in.capabilityHashes = p.computeCapabilityHashes(ctx, spec)
 	if _, ok := p.creds.(CredentialMetadataReader); ok {
+		in.credentialStamps = maps.Clone(shared.credentialStamps)
 		ids := append([]string{}, credentialRefs(spec.EnvCredentialIDs, spec.EnvCredentialNames)...)
 		ids = append(ids, credentialRefs(spec.DockerConfigCredentialIDs, spec.DockerConfigCredentialNames)...)
 		if id := firstNonEmpty(spec.SSHCredentialID, spec.SSHCredentialName); id != "" {
