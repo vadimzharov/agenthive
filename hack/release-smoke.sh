@@ -872,8 +872,12 @@ create_repo_row() {
         return 0
     fi
     psa=restricted
-    payload=$(jq -n --arg name "$PREFIX-$row" --arg agent "$agent" --arg ssh "$ssh_id" --argjson browser "$browser" \
-        '{name:$name, agentType:$agent, repos:[{url:"git@github.com:vadimzharov/agenthive.git"}], sshCredentialId:$ssh,customSkills:["smoke-custom"]} + (if $browser then {capabilities:{toolbox:{},browser:{web:{external:true}}}} else {} end)')
+    # The temporary smoke-custom skill exists only when this run prepared it
+    # (--phase all): the two-phase release-lab run creates agents without it.
+    local skill=false
+    [[ "$CUSTOM_SKILL_EXISTED" == unknown ]] || skill=true
+    payload=$(jq -n --arg name "$PREFIX-$row" --arg agent "$agent" --arg ssh "$ssh_id" --argjson browser "$browser" --argjson skill "$skill" \
+        '{name:$name, agentType:$agent, repos:[{url:"git@github.com:vadimzharov/agenthive.git"}], sshCredentialId:$ssh} + (if $skill then {customSkills:["smoke-custom"]} else {} end) + (if $browser then {capabilities:{toolbox:{},browser:{web:{external:true}}}} else {} end)')
     if ! instance=$(create_instance "$payload"); then
         fail_row "$row" "$((SECONDS-start))s" "$(create_failure_detail 'create, wait, or spec check failed')"
         cleanup_row_ids "$row"
