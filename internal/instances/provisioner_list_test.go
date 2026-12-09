@@ -2,14 +2,20 @@ package instances
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"reflect"
+	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/vadimzharov/agenthive/internal/role"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes/fake"
+	ktesting "k8s.io/client-go/testing"
 )
 
 type listMetadataReaderStub struct{ CredentialReader }
@@ -195,4 +201,49 @@ func TestListCacheSeparatesAdminSystemTags(t *testing.T) {
 	if err != nil || len(user[0].SystemTags) != 2 {
 		t.Fatalf("user list tags = %#v, err %v", user, err)
 	}
+}
+
+func TestInstanceListKubernetesCallCounts(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		spec StoredSpec
+	}{
+		{name: "persistent", spec: StoredSpec{Name: "plain", ID: "plain", Namespace: "hive-plain", AgentType: AgentOpenCode, Mode: "persistent"}},
+		{name: "browser-and-buildkit", spec: StoredSpec{Name: "full", ID: "full", Namespace: "hive-full", AgentType: AgentOpenCode, Mode: "persistent", BrowserEnabled: true, BuildkitEnabled: true, Capabilities: map[string]json.RawMessage{"browser": json.RawMessage(`{}`), "buildkit": json.RawMessage(`{}`)}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := fake.NewSimpleClientset()
+			calls := map[string]int{}
+			client.PrependReactor("*", "*", func(action ktesting.Action) (bool, runtime.Object, error) {
+				calls[fmt.Sprintf("%s/%s", action.GetVerb(), action.GetResource().Resource)]++
+				return false, nil, nil
+			})
+			p := &Provisioner{k8s: client}
+			if tc.spec.BuildkitEnabled {
+				p.agentSettings = NewAgentSettingsStore(client, "agenthive")
+			}
+			p.toInstanceWithLibraryAndFingerprint(context.Background(), tc.spec, nil, renderInputs{}, nil, "chart")
+			total := 0
+			for _, count := range calls {
+				total += count
+			}
+			if total == 0 {
+				t.Fatal("instance formatting made no Kubernetes API calls")
+			}
+			t.Logf("calls per agent: total=%d breakdown=%s", total, formatCallCounts(calls))
+		})
+	}
+}
+
+func formatCallCounts(calls map[string]int) string {
+	keys := make([]string, 0, len(calls))
+	for key := range calls {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	parts := make([]string, 0, len(keys))
+	for _, key := range keys {
+		parts = append(parts, fmt.Sprintf("%s=%d", key, calls[key]))
+	}
+	return strings.Join(parts, ", ")
 }
