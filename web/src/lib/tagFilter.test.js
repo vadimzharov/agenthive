@@ -9,15 +9,16 @@ const agent = (id, { parentId, tags = [], systemTags = [], phase = "Running", na
   phase,
 });
 
-test("filters OR tags while query and Running narrow the results", () => {
+test("filters AND across tag groups while query and Running narrow results", () => {
   const agents = [
-    agent("one", { tags: ["team:one"], name: "Payments API" }),
+    agent("one", { tags: ["team:one", "cap:browser"], name: "Payments API" }),
     agent("two", { systemTags: ["cap:browser"], name: "Payments UI" }),
     agent("three", { tags: ["team:one"], name: "Payments old", phase: "Succeeded" }),
   ];
+  // team:one (other group) AND cap:browser (cap group) => only "one"
   assert.deepEqual(
     filterAgents(agents, { tags: ["team:one", "cap:browser"], query: "payments", runningOnly: true }).map((item) => item.spec.id),
-    ["one", "two"],
+    ["one"],
   );
 });
 
