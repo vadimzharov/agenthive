@@ -3,10 +3,12 @@ package instances
 import (
 	"context"
 	"reflect"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/vadimzharov/agenthive/internal/role"
 	"k8s.io/client-go/kubernetes/fake"
 )
 
@@ -109,5 +111,68 @@ func TestListFormatterMatchesSerialMixedInstanceResults(t *testing.T) {
 	}
 	if !reflect.DeepEqual(inputs.credentialStamps, map[string]string{"shared": "stamp"}) {
 		t.Fatal("per-instance formatting modified shared credential stamps")
+	}
+}
+
+func TestListCacheCoalescesAndInvalidates(t *testing.T) {
+	p := &Provisioner{}
+	var computes atomic.Int32
+	started := make(chan struct{})
+	release := make(chan struct{})
+	compute := func(context.Context) ([]*Instance, error) {
+		computes.Add(1)
+		close(started)
+		<-release
+		return []*Instance{{Spec: StoredSpec{Name: "shared"}}}, nil
+	}
+	ctx, cancel := context.WithCancel(role.With(context.Background(), "user"))
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			got, err := p.listCached(ctx, compute)
+			if err != nil || len(got) != 1 || got[0].Spec.Name != "shared" {
+				t.Errorf("list result = %#v, err %v", got, err)
+			}
+		}()
+	}
+	<-started
+	cancel()
+	close(release)
+	wg.Wait()
+	if got := computes.Load(); got != 1 {
+		t.Fatalf("concurrent list computations = %d, want 1", got)
+	}
+
+	_, err := p.listCached(role.With(context.Background(), "user"), func(context.Context) ([]*Instance, error) {
+		computes.Add(1)
+		return []*Instance{{Spec: StoredSpec{Name: "cached"}}}, nil
+	})
+	if err != nil || computes.Load() != 1 {
+		t.Fatalf("cached read recomputed: count=%d err=%v", computes.Load(), err)
+	}
+	p.invalidateInstanceList()
+	_, err = p.listCached(context.Background(), func(context.Context) ([]*Instance, error) {
+		computes.Add(1)
+		return []*Instance{{Spec: StoredSpec{Name: "fresh"}}}, nil
+	})
+	if err != nil || computes.Load() != 2 {
+		t.Fatalf("invalidated list count=%d err=%v, want 2", computes.Load(), err)
+	}
+}
+
+func TestListCacheSeparatesAdminSystemTags(t *testing.T) {
+	p := &Provisioner{}
+	compute := func(ctx context.Context) ([]*Instance, error) {
+		return []*Instance{{SystemTags: systemTags(StoredSpec{Owner: "local:alice"}, ctx)}}, nil
+	}
+	admin, err := p.listCached(role.With(context.Background(), "admin"), compute)
+	if err != nil || len(admin[0].SystemTags) != 3 {
+		t.Fatalf("admin list tags = %#v, err %v", admin, err)
+	}
+	user, err := p.listCached(role.With(context.Background(), "user"), compute)
+	if err != nil || len(user[0].SystemTags) != 2 {
+		t.Fatalf("user list tags = %#v, err %v", user, err)
 	}
 }

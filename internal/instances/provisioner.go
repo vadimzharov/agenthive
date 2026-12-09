@@ -2391,6 +2391,10 @@ func (p *Provisioner) GetByOwnerAndName(ctx context.Context, owner, name string)
 }
 
 func (p *Provisioner) List(ctx context.Context) ([]*Instance, error) {
+	return p.listCached(ctx, p.listUncached)
+}
+
+func (p *Provisioner) listCached(ctx context.Context, compute func(context.Context) ([]*Instance, error)) ([]*Instance, error) {
 	requestRole := "user"
 	if role.IsAdmin(ctx) {
 		requestRole = "admin"
@@ -2415,7 +2419,7 @@ func (p *Provisioner) List(ctx context.Context) ([]*Instance, error) {
 		p.instanceListMu.Unlock()
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 		defer cancel()
-		list, err := p.listUncached(ctx)
+		list, err := compute(ctx)
 		if err != nil {
 			return nil, err
 		}
