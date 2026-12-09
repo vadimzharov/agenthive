@@ -36,7 +36,30 @@ spec:
   llm:
     keyEnv: LLM_API_KEY
   setup: |
-    mkdir -p "$HOME/.config/opencode"
+    # Startup steps specific to opencode, sourced by the generic agent-entrypoint.sh
+    # (#639) before the agent starts. Moved unchanged from the old per-agent
+    # entrypoint script; the Go tests extract the marked functions from here.
+
+    # Ensure XDG/config, XDG/data, and XDG/state directories exist. These are
+    # on PVCs mounted under /home/opencode and are group-writable from fsGroup:1000.
+    # The passwd-init init container pre-creates ~/.local/share, ~/.local/state
+    # and ~/.local/bin as UID 1000, so these mkdir calls succeed without the
+    # fallback.
+    mkdir -p "$XDG_CONFIG_HOME/opencode" "$XDG_DATA_HOME/opencode" "$XDG_STATE_HOME/opencode"
+
+    # OPENCODE_TUI_CONFIG (only with the optional terminal): opencode's default app_exit keybind is
+    #   "ctrl+c,ctrl+d,<leader>q", and quitting the TUI ends the tmux session
+    #   (it's the session's only process) -- so Ctrl+C meant as "copy" killed
+    #   the whole terminal. Exit on <leader>q (ctrl+x q) only. opencode merges
+    #   this file over the global tui.json, but under project-level ones; set
+    #   OPENCODE_TUI_CONFIG yourself (an env credential) to replace it.
+    if [ "${OPENCODE_ENABLE_TERMINAL:-false}" = "true" ]; then
+        if [ -z "${OPENCODE_TUI_CONFIG:-}" ]; then
+            OPENCODE_TUI_CONFIG="$XDG_STATE_HOME/opencode/agenthive-tui.json"
+            printf '%s\n' '{"$schema":"https://opencode.ai/tui.json","keybinds":{"app_exit":"<leader>q"}}' >"$OPENCODE_TUI_CONFIG"
+            export OPENCODE_TUI_CONFIG
+        fi
+    fi
   interactive:
     web:
       command: [opencode, web, --hostname, 0.0.0.0, --port, "4096"]
@@ -44,7 +67,9 @@ spec:
       passwordEnv: OPENCODE_SERVER_PASSWORD
       terminal: {command: [opencode, attach, http://127.0.0.1:4096]}
   task:
-    command: [opencode, run, --auto, --format, json]
+    # Task agents print plain text; tasks on persistent agents add
+    # --format json through the opencode adapter (#641).
+    command: [opencode, run, --auto]
     session:
       fromAdapter: true
       resumeArgs: {position: end, args: [--session, "{{ .sessionId }}"]}

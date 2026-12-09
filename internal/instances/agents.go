@@ -19,7 +19,7 @@ const (
 // default to, and which (if any) of this package's generated-config-file
 // mechanisms applies. SupportsOpencodeConfig/SupportsCodexConfig are each
 // specific to their own agent (see buildOpencodeConfigJSON/
-// buildCodexConfigTOML) -- neither is a gate on LLM gateway support itself,
+// the Codex definition's config.toml template) -- neither is a gate on LLM gateway support itself,
 // which every agent type gets (see buildValues' "llm" values block
 // and StoredSpec's LLM* fields), just via three genuinely different
 // mechanisms: opencode gets a generated opencode.json, Codex a generated

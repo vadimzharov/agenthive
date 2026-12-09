@@ -450,7 +450,7 @@ func (p *Provisioner) ResolveTerminalTarget(ctx context.Context, id string) (Ter
 	// opencode's own web UI instead).
 	var serviceName string
 	switch {
-	case spec.AgentType == AgentClaude, spec.AgentType == AgentCodex:
+	case isTerminalAgent(spec.AgentType):
 		serviceName = spec.workloadName()
 	case spec.OpencodeTerminalEnabled:
 		serviceName = spec.terminalServiceName()
@@ -485,7 +485,7 @@ func (p *Provisioner) ResolveTerminalTargetByID(ctx context.Context, id string) 
 
 	var serviceName string
 	switch {
-	case spec.AgentType == AgentClaude, spec.AgentType == AgentCodex:
+	case isTerminalAgent(spec.AgentType):
 		serviceName = spec.workloadName()
 	case spec.OpencodeTerminalEnabled:
 		serviceName = spec.terminalServiceName()

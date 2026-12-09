@@ -86,17 +86,12 @@ func classifyUploadExecError(err error) error {
 	return err
 }
 
+// uploadsDirectory is the definition's paths.uploads ("" for an unknown type).
 func uploadsDirectory(agentType AgentType) string {
-	switch agentType {
-	case AgentClaude:
-		return "/home/claude/.cache/agenthive-uploads"
-	case AgentCodex:
-		return "/home/codex/.cache/agenthive-uploads"
-	case AgentOpenCode:
-		return "/home/opencode/.local/share/opencode/agenthive-uploads"
-	default:
-		return ""
+	if spec := agentSpecFor(agentType); spec != nil {
+		return spec.Paths.Uploads
 	}
+	return ""
 }
 
 // UploadFileTo writes a file beneath a resolved instance volume path. Callers

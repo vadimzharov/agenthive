@@ -1,4 +1,4 @@
-{{- if and .Values.opencodeTerminal.enabled (or (eq .Values.agentType "claude") (eq .Values.agentType "codex")) }}
+{{- if and .Values.opencodeTerminal.enabled (ne .Values.agent.interactive.kind "web") }}
 {{- fail (printf "opencodeTerminal.enabled has no effect for agentType: %s, which already runs its own terminal as the pod's only UI -- leave this false for that agent type." .Values.agentType) }}
 {{- end }}
 {{- if ne .Values.mode "task" }}
@@ -105,7 +105,7 @@ spec:
         # permissions (dir 0700, files 0600). Runs as UID 1000, no DAC_OVERRIDE
         # needed -- the init container owns the destination and writes directly
         # as the agent user. This replaces the root-phase entrypoint SSH block
-        # (see files/opencode-entrypoint.sh, claude-entrypoint.sh, codex-entrypoint.sh).
+        # that the per-agent entrypoints used to have.
         - name: ssh-stage
           image: {{ include "agenthive-instance.runtimeImageRef" . | quote }}
           securityContext:
@@ -141,80 +141,75 @@ spec:
               mountPath: /tmp/ssh-staging
         {{- end }}
       containers:
-        {{- if eq .Values.agentType "claude" }}
-        # Claude Code has no bundled web server the way opencode does --
-        # the image's own entrypoint runs ttyd+tmux instead, so this
-        # container's "native" port is a terminal, not a REST API/web
-        # app. Named "http" like the opencode branch below anyway:
-        # templates/service.yaml references the port by that name, not
-        # number, so it doesn't need to know which agent type it's
-        # fronting.
+        {{- $agent := .Values.agent }}
+        {{- $home := $agent.user.home }}
+        {{- $web := eq $agent.interactive.kind "web" }}
+        # ONE agent container for every agent definition (#639). Everything
+        # that used to differ per agent type comes from .Values.agent, which
+        # AgentHive computes from the AgentDefinition (internal/instances,
+        # buildAgentValues). A "terminal" agent's CLI is a TUI served by
+        # ttyd+tmux on 7681; a "web" agent serves its own UI (opencode) and
+        # can run the same terminal alongside it. The port is named "http"
+        # either way: templates/service.yaml references it by name.
         - name: agent
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
-          # The vendor node:22-alpine image's own ENTRYPOINT/CMD knows
-          # nothing about ttyd/tmux/claude -- run the injected entrypoint
-          # script instead (see files/claude-entrypoint.sh), with the
-          # injected tini as PID 1 so it still reaps zombie processes the
-          # way the old custom image's own ENTRYPOINT did.
+          # The vendor image's own ENTRYPOINT/CMD knows nothing about
+          # ttyd/tmux or AgentHive -- run the injected entrypoint script,
+          # with the injected tini as PID 1 so it reaps zombie processes.
           command:
             - {{ include "agenthive-instance.tini" . }}
             - "--"
             - /bin/sh
-            - /etc/agent-entrypoint/claude-entrypoint.sh
-          # The vendor image has no WORKDIR (the old custom image's
-          # `WORKDIR /workspace` went away with it) -- issue #46. The
-          # entrypoint then cd's into AGENT_WORKDIR (a cloned repo's own
-          # subdirectory, when there's exactly one) before starting tmux.
+            - /etc/agent-entrypoint/agent-entrypoint.sh
+          # The vendor image has no WORKDIR -- issue #46. The entrypoint
+          # then cd's into AGENT_WORKDIR (a cloned repo's own subdirectory,
+          # when there's exactly one) before starting the agent.
           workingDir: /workspace
           ports:
             - name: http
+              containerPort: {{ if $web }}{{ $agent.interactive.port }}{{ else }}7681{{ end }}
+            {{- if and $web .Values.opencodeTerminal.enabled }}
+            # ttyd, started by the entrypoint in the background alongside
+            # the web server -- see values.yaml's opencodeTerminal and
+            # templates/opencode-terminal-service.yaml.
+            - name: terminal
               containerPort: 7681
+            {{- end }}
           envFrom:
-            # TTYD_CREDENTIAL (see templates/secret.yaml and
-            # agents/claude/entrypoint.sh's `-c "$TTYD_CREDENTIAL"`) --
-            # ttyd is a real terminal, not a constrained web app like
-            # opencode's own UI, so basic auth here matters at least as
-            # much as it does there. Same thin-guard caveat applies: put a
-            # real authenticating proxy in front if this is reachable
-            # outside a private network.
+            # TTYD_CREDENTIAL / the web UI's password (templates/secret.yaml).
             - secretRef:
                 name: {{ include "agenthive-instance.agentName" . }}-server-auth
             {{- if .Values.envSecretName }}
-            # ANTHROPIC_API_KEY reaches the container this way -- an env
-            # credential named exactly that (see internal/credentials),
-            # not a dedicated secret/values field, same reasoning as
-            # the LLM gateway's API key for opencode.
+            # Env credentials, e.g. the LLM gateway key named by the
+            # definition's llm.keyEnv (ANTHROPIC_API_KEY, LLM_API_KEY).
             - secretRef:
                 name: {{ .Values.envSecretName }}
             {{- end }}
           env:
             {{- include "agenthive-instance.caEnv" . | nindent 12 }}
-            - name: AGENTHIVE_SESSION_AGENT
-              value: claude
             - name: AGENTHIVE_UPLOADS_DIR
-              value: /home/claude/.cache/agenthive-uploads
+              value: {{ $agent.paths.uploads | quote }}
             - name: AGENT_WORKDIR
               value: {{ include "agenthive-instance.agentWorkdir" . | quote }}
-            # Everything from here down through GIT_EXEC_PATH is what
-            # used to be baked into agents/claude/Dockerfile's own ENV
-            # lines -- moved to pod env since none of it needs a rebuild
-            # to change, now that the image itself is just node:22-alpine.
             - name: HOME
-              value: /home/claude
-            {{- include "agenthive-instance.toolchainEnv" (dict "ctx" . "cli" "claude-cli") | nindent 12 }}
+              value: {{ $home | quote }}
+            {{- include "agenthive-instance.toolchainEnv" (dict "ctx" . "cli" ($agent.toolchainCli | default "")) | nindent 12 }}
+            {{- if $web }}
+            # Read by the entrypoint to decide whether to also start the
+            # optional ttyd+tmux terminal -- see values.yaml's opencodeTerminal.
+            - name: OPENCODE_ENABLE_TERMINAL
+              value: {{ .Values.opencodeTerminal.enabled | quote }}
+            {{- end }}
             - name: TZ
               value: {{ .Values.timezone | quote }}
-            # Redirect Claude Code's entire config tree (.claude.json,
-            # sessions/, projects/, plugins/, backups/) into the PVC
-            # mount at /home/claude/.claude so it survives pod restarts.
-            # Without this, .claude.json lands in the ephemeral $HOME
-            # overlay and is lost on every restart (issue #51).
-            - name: CLAUDE_CONFIG_DIR
-              value: /home/claude/.claude
-            # Persist .gitconfig on the PVC so user git settings (aliases,
-            # identity) survive pod restarts -- issue #179.
-            - name: GIT_CONFIG_GLOBAL
-              value: /home/claude/.claude/.gitconfig
+            # The definition's own env (config dirs, caches, GIT_CONFIG_GLOBAL
+            # on the config PVC -- issue #179) and, with a gateway, its
+            # rendered llm.env (e.g. ANTHROPIC_BASE_URL/ANTHROPIC_MODEL).
+            {{- range $agent.env }}
+            - name: {{ .name }}
+              value: {{ .value | quote }}
+            {{- end }}
+            # Remote buildkitd endpoint for buildctl (skills/buildkitd).
             - name: BUILDKIT_HOST
               value: {{ if .Values.buildkit.enabled -}}
                 "tcp://{{ .Release.Name }}-buildkitd.{{ .Values.buildkit.namespace }}.svc:1234"
@@ -224,25 +219,9 @@ spec:
 {{- include "agenthive-instance.buildkitEnv" . | nindent 12 }}
             {{- if or .Values.browser.enabled .Values.browserHeadless.enabled }}
             # See the skills/browser skill -- the in-pod Chromium's CDP
-            # endpoint, reachable over localhost because the browser is
-            # another container in this same pod.
+            # endpoint, reachable over localhost (same pod).
             - name: BROWSER_CDP_URL
               value: "http://127.0.0.1:9222"
-            {{- end }}
-            {{- if .Values.llm.enabled }}
-            # Claude Code itself reads ANTHROPIC_BASE_URL -- no config
-            # file/CLI flag involved, nothing in this repo parses it. The
-            # key still reaches the container as ANTHROPIC_API_KEY
-            # (envSecretName above), now the proxy's own virtual key
-            # instead of a real Anthropic one; same env var name either
-            # way, so switching this on/off never touches which
-            # credential is attached.
-            - name: ANTHROPIC_BASE_URL
-              value: {{ .Values.llm.baseUrl | quote }}
-            {{- if .Values.llm.model }}
-            - name: ANTHROPIC_MODEL
-              value: {{ .Values.llm.model | quote }}
-            {{- end }}
             {{- end }}
           {{- include "agenthive-instance.customEnv" . | nindent 12 }}
           securityContext:
@@ -271,11 +250,11 @@ spec:
               subPath: agenthive-path.sh
               readOnly: true
             - name: home
-              mountPath: /home/claude
+              mountPath: {{ $home }}
             - name: config
-              mountPath: /home/claude/.claude
+              mountPath: {{ $agent.paths.config }}
             - name: data
-              mountPath: /home/claude/.cache
+              mountPath: {{ $agent.paths.data }}
             - name: workspace
               mountPath: /workspace
             - name: file-credentials
@@ -290,188 +269,48 @@ spec:
               subPath: group
               readOnly: true
             {{- if .Values.sshSecretName }}
+            # Staged by the ssh-stage init container (subPath ssh: the
+            # pre-created 0700 directory owned by UID 1000).
             - name: ssh-staging
-              mountPath: /home/claude/.ssh
+              mountPath: {{ $home }}/.ssh
               subPath: ssh
             {{- end }}
             {{- if .Values.dockerConfigSecretName }}
-            # See README's "Registry credentials for image pushes" --
-            # buildctl reads $DOCKER_CONFIG/config.json, same as the
-            # opencode branch above, so a build+push from Claude picks up
-            # the same registry credentials.
+            # buildctl/crane read $HOME/.docker/config.json (README,
+            # "Registry credentials for image pushes").
             - name: docker-config
-              mountPath: /home/claude/.docker
+              mountPath: {{ $home }}/.docker
               readOnly: true
             {{- end }}
-            # Claude Code's own skill-discovery convention
-            # (~/.claude/skills/<name>/SKILL.md) -- nested inside the
-            # `config` PVC's own mount path above, same as the opencode
-            # branch's equivalent mount, and the same SKILL.md content
-            # (it's already written in Claude Code's own frontmatter
-            # format, not opencode-specific) is what makes this a service
-            # available to every supported agent type, not just opencode.
-            # One mount per enabled entry in .Values.skills -- see
-            # skill-configmaps.yaml's matching ConfigMap range and this
-            # file's own `volumes:` range below.
-            {{- range $name, $skill := $.Values.skills }}
-            {{- if $skill.enabled }}
-            - name: skill-{{ $name }}
-              mountPath: /home/claude/.claude/skills/{{ $name }}
-              readOnly: true
-            {{- end }}
-            {{- end }}
-          resources:
-            {{- toYaml .Values.resources | nindent 12 }}
-          readinessProbe:
-            tcpSocket:
-              port: http
-            initialDelaySeconds: 5
-            periodSeconds: 10
-          livenessProbe:
-            tcpSocket:
-              port: http
-            initialDelaySeconds: 15
-            periodSeconds: 20
-        {{- else if eq .Values.agentType "codex" }}
-        # Codex CLI has no bundled web server either -- same shape as the
-        # claude branch above (ttyd+tmux wraps its TUI instead), not
-        # opencode's native web UI.
-        - name: agent
-          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
-          command:
-            - {{ include "agenthive-instance.tini" . }}
-            - "--"
-            - /bin/sh
-            - /etc/agent-entrypoint/codex-entrypoint.sh
-          # The vendor image has no WORKDIR (the old custom image's
-          # `WORKDIR /workspace` went away with it) -- issue #46. The
-          # entrypoint then cd's into AGENT_WORKDIR (a cloned repo's own
-          # subdirectory, when there's exactly one) before starting tmux.
-          workingDir: /workspace
-          ports:
-            - name: http
-              containerPort: 7681
-          envFrom:
-            - secretRef:
-                name: {{ include "agenthive-instance.agentName" . }}-server-auth
-            {{- if .Values.envSecretName }}
-            # CODEX_API_KEY reaches the container this way -- an env
-            # credential named exactly that (see internal/credentials),
-            # same reasoning as ANTHROPIC_API_KEY for Claude/LLM_API_KEY
-            # for opencode.
-            - secretRef:
-                name: {{ .Values.envSecretName }}
-            {{- end }}
-          env:
-            {{- include "agenthive-instance.caEnv" . | nindent 12 }}
-            - name: AGENTHIVE_SESSION_AGENT
-              value: codex
-            - name: AGENTHIVE_UPLOADS_DIR
-              value: /home/codex/.cache/agenthive-uploads
-            - name: AGENT_WORKDIR
-              value: {{ include "agenthive-instance.agentWorkdir" . | quote }}
-            - name: HOME
-              value: /home/codex
-            {{- include "agenthive-instance.toolchainEnv" (dict "ctx" . "cli" "codex-cli") | nindent 12 }}
-            - name: TZ
-              value: {{ .Values.timezone | quote }}
-            # Persist .gitconfig on the PVC so user git settings (aliases,
-            # identity) survive pod restarts -- issue #179.
-            - name: GIT_CONFIG_GLOBAL
-              value: /home/codex/.codex/.gitconfig
-            - name: BUILDKIT_HOST
-              value: {{ if .Values.buildkit.enabled -}}
-                "tcp://{{ .Release.Name }}-buildkitd.{{ .Values.buildkit.namespace }}.svc:1234"
-              {{- else -}}
-                {{ .Values.buildkit.externalHost | quote }}
-              {{- end }}
-{{- include "agenthive-instance.buildkitEnv" . | nindent 12 }}
-            {{- if or .Values.browser.enabled .Values.browserHeadless.enabled }}
-            # See the skills/browser skill -- the in-pod Chromium's CDP
-            # endpoint, reachable over localhost because the browser is
-            # another container in this same pod.
-            - name: BROWSER_CDP_URL
-              value: "http://127.0.0.1:9222"
-            {{- end }}
-            # No ANTHROPIC_BASE_URL-style env block here, unlike the claude
-            # branch above: Codex has no plain-env-var way to point at a
-            # custom provider -- its LLM gateway wiring goes through the
-            # generated config.toml instead (see codexConfig below and
-            # AgentProfile.SupportsCodexConfig's doc comment for why).
-          {{- include "agenthive-instance.customEnv" . | nindent 12 }}
-          securityContext:
-            {{- if .Values.readOnlyRootFilesystem }}
-            readOnlyRootFilesystem: true
-            {{- end }}
-            runAsUser: 1000
-            runAsGroup: 1000
-            runAsNonRoot: true
-            allowPrivilegeEscalation: false
-            capabilities:
-              drop: ["ALL"]
-          volumeMounts:
-            {{- if .Values.readOnlyRootFilesystem }}
-            - name: tmp
-              mountPath: /tmp
-            {{- end }}
-            {{- include "agenthive-instance.caMount" . | nindent 12 }}
-            {{- include "agenthive-instance.toolchainMounts" . | nindent 12 }}
-            {{- include "agenthive-instance.buildkitMounts" . | nindent 12 }}
-            - name: agent-entrypoint
-              mountPath: /etc/agent-entrypoint
-              readOnly: true
-            - name: agenthive-path
-              mountPath: /etc/profile.d/agenthive-path.sh
-              subPath: agenthive-path.sh
-              readOnly: true
-            - name: home
-              mountPath: /home/codex
-            # $CODEX_HOME -- config.toml, auth.json, session state.
+            {{- if $agent.paths.skills }}
+            {{- if eq $agent.paths.skillsMount "files" }}
+            # Skills outside the config PVC (Codex: ~/.agents/skills): the
+            # folder itself lives on the config PVC (subPath) so the user's
+            # own skills persist (issue #179), and each AgentHive skill file
+            # is mounted on its own as a regular file -- Codex skips
+            # symlinked skill files (issue #733).
             - name: config
-              mountPath: /home/codex/.codex
-            - name: data
-              mountPath: /home/codex/.cache
-            - name: workspace
-              mountPath: /workspace
-            - name: file-credentials
-              mountPath: /etc/agenthive/files
-              readOnly: true
-            - name: passwd-overlay
-              mountPath: /etc/passwd
-              subPath: passwd
-              readOnly: true
-            - name: passwd-overlay
-              mountPath: /etc/group
-              subPath: group
-              readOnly: true
-            {{- if .Values.sshSecretName }}
-            - name: ssh-staging
-              mountPath: /home/codex/.ssh
-              subPath: ssh
-            {{- end }}
-            {{- if .Values.dockerConfigSecretName }}
-            - name: docker-config
-              mountPath: /home/codex/.docker
-              readOnly: true
-            {{- end }}
-            # Codex's own skill-discovery convention
-            # ($HOME/.agents/skills/<name>/SKILL.md) -- genuinely different
-            # from both opencode's and Claude's own paths, confirmed against
-            # Codex's own docs, not assumed from the other two branches'
-            # shape. Second mount of the `config` PVC with subPath so user
-            # skills persist across restarts (issue #179). AgentHive skill
-            # files are mounted individually (one subPath per file) so Codex
-            # sees regular files, not symlinks (issue #733).
-            - name: config
-              mountPath: /home/codex/.agents/skills
+              mountPath: {{ $agent.paths.skills }}
               subPath: agents-skills
             {{- range $name, $skill := $.Values.skills }}
             {{- if $skill.enabled }}
             {{- range $file := splitList "\n" (include "agenthive-instance.skillFiles" (dict "ctx" $ "name" $name)) }}
             {{- if $file }}
             - name: skill-{{ $name }}
-              mountPath: /home/codex/.agents/skills/{{ $name }}/{{ $file }}
+              mountPath: {{ $agent.paths.skills }}/{{ $name }}/{{ $file }}
               subPath: {{ $file }}
+              readOnly: true
+            {{- end }}
+            {{- end }}
+            {{- end }}
+            {{- end }}
+            {{- else }}
+            # One folder mount per enabled skill (skill-configmaps.yaml),
+            # nested inside the config PVC's mount.
+            {{- range $name, $skill := $.Values.skills }}
+            {{- if $skill.enabled }}
+            - name: skill-{{ $name }}
+              mountPath: {{ $agent.paths.skills }}/{{ $name }}
               readOnly: true
             {{- end }}
             {{- end }}
@@ -483,219 +322,18 @@ spec:
               subPath: config.toml
               readOnly: true
             {{- end }}
-          resources:
-            {{- toYaml .Values.resources | nindent 12 }}
-          readinessProbe:
-            tcpSocket:
-              port: http
-            initialDelaySeconds: 5
-            periodSeconds: 10
-          livenessProbe:
-            tcpSocket:
-              port: http
-            initialDelaySeconds: 15
-            periodSeconds: 20
-        {{- else }}
-        - name: agent
-          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
-          # The vendor image's own ENTRYPOINT is just `["opencode"]`, with
-          # no chown-then-drop-privileges dance -- run the injected
-          # entrypoint script instead (see files/opencode-entrypoint.sh),
-          # which `exec`s `opencode "$@"` itself once it's done; `args`
-          # below is what fills in that "$@".
-          command:
-            - {{ include "agenthive-instance.tini" . }}
-            - "--"
-            - /bin/sh
-            - /etc/agent-entrypoint/opencode-entrypoint.sh
-          args: ["web", "--hostname", "0.0.0.0", "--port", "4096"]
-          # The vendor image has no WORKDIR -- issue #46. The entrypoint
-          # then cd's into AGENT_WORKDIR (a cloned repo's own
-          # subdirectory, when there is one) before starting the server.
-          # Persistent opencode agents now start in the workspace, like
-          # Claude Code and Codex (issue #623).
-          workingDir: /workspace
-          ports:
-            - name: http
-              containerPort: 4096
-            {{- if .Values.opencodeTerminal.enabled }}
-            # ttyd, started by opencode-entrypoint.sh as a background
-            # process alongside the web server above -- see
-            # values.yaml's opencodeTerminal and
-            # templates/opencode-terminal-service.yaml for how this gets
-            # exposed.
-            - name: terminal
-              containerPort: 7681
-            {{- end }}
-          envFrom:
-            - secretRef:
-                name: {{ include "agenthive-instance.agentName" . }}-server-auth
-            {{- if .Values.envSecretName }}
-            - secretRef:
-                name: {{ .Values.envSecretName }}
-            {{- end }}
-          env:
-            {{- include "agenthive-instance.caEnv" . | nindent 12 }}
-            - name: AGENTHIVE_SESSION_AGENT
-              value: opencode
-            - name: AGENTHIVE_UPLOADS_DIR
-              value: /home/opencode/.local/share/opencode/agenthive-uploads
-            # Persistent opencode agents start in the workspace, like
-            # Claude Code and Codex (issue #623).
-            - name: AGENT_WORKDIR
-              value: {{ include "agenthive-instance.agentWorkdir" . | quote }}
-            # Everything from here down through GIT_EXEC_PATH is what
-            # used to be baked into opencode-docker's own ENV lines --
-            # moved to pod env since none of it needs a rebuild to
-            # change, now that the image itself is the untouched vendor
-            # one.
-            - name: HOME
-              value: /home/opencode
-            - name: XDG_CONFIG_HOME
-              value: /home/opencode/.config
-            - name: XDG_DATA_HOME
-              value: /home/opencode/.local/share
-            - name: XDG_STATE_HOME
-              value: /home/opencode/.local/state
-            {{- include "agenthive-instance.toolchainEnv" (dict "ctx" . "cli" "") | nindent 12 }}
-            # Read by opencode-entrypoint.sh to decide whether to also
-            # start the optional ttyd+tmux terminal in the background --
-            # see values.yaml's opencodeTerminal.
-            - name: OPENCODE_ENABLE_TERMINAL
-              value: {{ .Values.opencodeTerminal.enabled | quote }}
-            # Go/npm caches default under $HOME, which isn't a mounted
-            # volume -- redirect them into the already-persisted `data`
-            # PVC instead of losing them (or re-downloading everything)
-            # on every pod restart.
-            - name: GOPATH
-              value: /home/opencode/.local/share/opencode/go
-            - name: GOMODCACHE
-              value: /home/opencode/.local/share/opencode/go/pkg/mod
-            - name: GOCACHE
-              value: /home/opencode/.local/share/opencode/go/build-cache
-            - name: NPM_CONFIG_CACHE
-              value: /home/opencode/.local/share/opencode/npm-cache
-            - name: DOCKER_CONFIG
-              value: /home/opencode/.docker
-            - name: TZ
-              value: {{ .Values.timezone | quote }}
-            # Persist .gitconfig on the PVC so user git settings (aliases,
-            # identity) survive pod restarts -- issue #179.
-            - name: GIT_CONFIG_GLOBAL
-              value: /home/opencode/.config/opencode/.gitconfig
-            # Remote buildkitd endpoint for buildctl (see the
-            # skills/buildkitd skill) -- this image has no
-            # docker/buildah/podman, so builds always go to a daemon
-            # reached over the network.
-            - name: BUILDKIT_HOST
-              value: {{ if .Values.buildkit.enabled -}}
-                "tcp://{{ .Release.Name }}-buildkitd.{{ .Values.buildkit.namespace }}.svc:1234"
-              {{- else -}}
-                {{ .Values.buildkit.externalHost | quote }}
-              {{- end }}
-{{- include "agenthive-instance.buildkitEnv" . | nindent 12 }}
-            {{- if or .Values.browser.enabled .Values.browserHeadless.enabled }}
-            # See the skills/browser skill -- the in-pod Chromium's CDP
-            # endpoint, reachable over localhost because the browser is
-            # another container in this same pod.
-            - name: BROWSER_CDP_URL
-              value: "http://127.0.0.1:9222"
-            {{- end }}
-          {{- include "agenthive-instance.customEnv" . | nindent 12 }}
-          securityContext:
-            {{- if .Values.readOnlyRootFilesystem }}
-            readOnlyRootFilesystem: true
-            {{- end }}
-            runAsUser: 1000
-            runAsGroup: 1000
-            runAsNonRoot: true
-            allowPrivilegeEscalation: false
-            capabilities:
-              drop: ["ALL"]
-          volumeMounts:
-            {{- if .Values.readOnlyRootFilesystem }}
-            - name: tmp
-              mountPath: /tmp
-            {{- end }}
-            {{- include "agenthive-instance.caMount" . | nindent 12 }}
-            {{- include "agenthive-instance.toolchainMounts" . | nindent 12 }}
-            {{- include "agenthive-instance.buildkitMounts" . | nindent 12 }}
-            - name: agent-entrypoint
-              mountPath: /etc/agent-entrypoint
-              readOnly: true
-            - name: agenthive-path
-              mountPath: /etc/profile.d/agenthive-path.sh
-              subPath: agenthive-path.sh
-              readOnly: true
-            - name: home
-              mountPath: /home/opencode
-            - name: config
-              mountPath: /home/opencode/.config/opencode
-            - name: data
-              mountPath: /home/opencode/.local/share/opencode
-            - name: workspace
-              mountPath: /workspace
-            - name: file-credentials
-              mountPath: /etc/agenthive/files
-              readOnly: true
-            - name: passwd-overlay
-              mountPath: /etc/passwd
-              subPath: passwd
-              readOnly: true
-            - name: passwd-overlay
-              mountPath: /etc/group
-              subPath: group
-              readOnly: true
-            {{- if .Values.dockerConfigSecretName }}
-            # See README's "Registry credentials for image pushes" section.
-            # A plain sibling path (buildctl/crane read the standard
-            # $HOME/.docker default), not nested under the `data` PVC's own
-            # mount path -- see entrypoint.sh for why that would've been
-            # fine anyway, but this was fixed before that general fix
-            # existed, and there's no reason to move it now.
-            - name: docker-config
-              mountPath: /home/opencode/.docker
-              readOnly: true
-            {{- end }}
-            # See README's "Building images" section. Nested inside the
-            # `config` PVC's own mount path -- fine despite being
-            # read-only, since entrypoint.sh's chown step tolerates a
-            # read-only nested mount (see the comment there). One mount
-            # per enabled entry in .Values.skills -- see
-            # skill-configmaps.yaml's matching ConfigMap range and this
-            # file's own `volumes:` range below.
-            {{- range $name, $skill := $.Values.skills }}
-            {{- if $skill.enabled }}
-            - name: skill-{{ $name }}
-              mountPath: /home/opencode/.config/opencode/skills/{{ $name }}
-              readOnly: true
-            {{- end }}
-            {{- end }}
             {{- if .Values.opencodeConfig.enabled }}
-            # Single-file overlay onto the `config` PVC -- see
-            # templates/opencode-config-configmap.yaml. subPath mounts just
-            # this one file, leaving the rest of the PVC writable.
+            # Single-file overlay onto the config PVC
+            # (templates/opencode-config-configmap.yaml).
             - name: opencode-config
-              mountPath: /home/opencode/.config/opencode/opencode.json
+              mountPath: {{ $agent.paths.config }}/opencode.json
               subPath: opencode.json
               readOnly: true
             {{- end }}
-            {{- if .Values.sshSecretName }}
-            # SSH keys staged by the ssh-stage init container into an
-            # emptyDir/subPath at ~/.ssh -- no entrypoint staging needed.
-            # subPath:ssh means the mount point is the pre-created ssh/
-            # directory (0700, owned by UID 1000), not the emptyDir root
-            # (owned by root). ssh can also write known_hosts here.
-            - name: ssh-staging
-              mountPath: /home/opencode/.ssh
-              subPath: ssh
-            {{- end }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
-          # TCP-only probes: with OPENCODE_SERVER_PASSWORD set, every HTTP
-          # path (including /doc) requires basic auth, and kubelet's
-          # httpGet probe can't send credentials -- an httpGet probe here
-          # would just permanently fail readiness with 401s.
+          # TCP-only probes: the web UI's password makes every HTTP path
+          # require basic auth, which kubelet's httpGet probe can't send.
           readinessProbe:
             tcpSocket:
               port: http
@@ -706,7 +344,6 @@ spec:
               port: http
             initialDelaySeconds: 15
             periodSeconds: 20
-        {{- end }}
         {{- if .Values.browser.enabled }}
         # Full browser (agenthive-browser image): noVNC on port 5800, CDP
         # on 127.0.0.1:9222. Runs as uid/gid 1000 with read-only root

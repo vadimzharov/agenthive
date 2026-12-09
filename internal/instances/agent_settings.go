@@ -18,7 +18,11 @@ import (
 	"k8s.io/client-go/util/retry"
 	k8syaml "sigs.k8s.io/yaml"
 
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/charts"
+	apiMeta "k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 // agentSettingsConfigMapName is a single ConfigMap in AgentHive's own
@@ -133,8 +137,9 @@ type AgentImageDefault struct {
 // usable value (falling back to agentProfiles) -- callers never need a
 // separate "is there an override" branch.
 type AgentSettingsStore struct {
-	client    kubernetes.Interface
-	namespace string
+	client      kubernetes.Interface
+	namespace   string
+	definitions client.Client
 
 	// defaultToolsRepository/defaultToolsTag seed the Harness catalog the
 	// first time it's read with nothing saved -- see SetDefaultToolsImage.
@@ -145,6 +150,46 @@ type AgentSettingsStore struct {
 	// instanceDefaults.runtimeImage -- see SetDefaultRuntimeImage.
 	defaultRuntimeRepository string
 	defaultRuntimeTag        string
+}
+
+// SetDefinitionClient makes seeded, validated definitions the default source
+// for built-in agent images and resource requests.
+func (s *AgentSettingsStore) SetDefinitionClient(c client.Client) { s.definitions = c }
+
+func (s *AgentSettingsStore) definitionDefaults(ctx context.Context, t AgentType) (image, tag, cpu, memory, limit string, display string) {
+	profile := agentProfiles[t]
+	image, tag, cpu, memory, limit, display = profile.DefaultImageRepository, profile.DefaultImageTag, defaultAgentRequestsCPU, defaultAgentRequestsMemory, defaultAgentLimitsMemory, profile.DisplayName
+	if s.definitions == nil {
+		return
+	}
+	var d v1alpha1.AgentDefinition
+	if err := s.definitions.Get(ctx, types.NamespacedName{Namespace: s.namespace, Name: string(t)}, &d); err != nil {
+		return
+	}
+	c := apiMeta.FindStatusCondition(d.Status.Conditions, "Valid")
+	if c == nil || c.Status != metav1.ConditionTrue {
+		return
+	}
+	if d.Spec.Install.Image != "" {
+		parts := strings.SplitN(d.Spec.Install.Image, ":", 2)
+		image = parts[0]
+		if len(parts) == 2 {
+			tag = parts[1]
+		}
+	}
+	if q := d.Spec.Resources.Requests[corev1.ResourceCPU]; !q.IsZero() {
+		cpu = q.String()
+	}
+	if q := d.Spec.Resources.Requests[corev1.ResourceMemory]; !q.IsZero() {
+		memory = q.String()
+	}
+	if q := d.Spec.Resources.Limits[corev1.ResourceMemory]; !q.IsZero() {
+		limit = q.String()
+	}
+	if d.Spec.DisplayName != "" {
+		display = d.Spec.DisplayName
+	}
+	return
 }
 
 func NewAgentSettingsStore(client kubernetes.Interface, namespace string) *AgentSettingsStore {
@@ -182,13 +227,11 @@ func (s *AgentSettingsStore) rawOverrides(ctx context.Context) (map[string]strin
 // so a saved override actually takes effect on every new instance of that
 // type, not just in what the UI displays.
 func (s *AgentSettingsStore) Get(ctx context.Context, agentType AgentType) (repository, tag string, err error) {
-	profile := agentProfiles[agentType]
+	repository, tag, _, _, _, _ = s.definitionDefaults(ctx, agentType)
 	data, err := s.rawOverrides(ctx)
 	if err != nil {
 		return "", "", err
 	}
-	repository = profile.DefaultImageRepository
-	tag = profile.DefaultImageTag
 	if v, ok := data[string(agentType)+".repository"]; ok && v != "" {
 		repository = v
 	}
@@ -208,8 +251,7 @@ func (s *AgentSettingsStore) GetAll(ctx context.Context) ([]AgentImageDefault, e
 	}
 	out := make([]AgentImageDefault, 0, len(agentProfiles))
 	for _, t := range AllAgentTypes() {
-		profile := agentProfiles[t]
-		repository, tag := profile.DefaultImageRepository, profile.DefaultImageTag
+		repository, tag, _, _, _, display := s.definitionDefaults(ctx, t)
 		if v, ok := data[string(t)+".repository"]; ok && v != "" {
 			repository = v
 		}
@@ -218,7 +260,7 @@ func (s *AgentSettingsStore) GetAll(ctx context.Context) ([]AgentImageDefault, e
 		}
 		out = append(out, AgentImageDefault{
 			AgentType:   t,
-			DisplayName: profile.DisplayName,
+			DisplayName: display,
 			Repository:  repository,
 			Tag:         tag,
 		})
@@ -275,7 +317,7 @@ func (s *AgentSettingsStore) GetResourceDefaults(ctx context.Context, agentType 
 	if err != nil {
 		return "", "", "", err
 	}
-	requestsCPU, requestsMemory, limitsMemory = defaultAgentRequestsCPU, defaultAgentRequestsMemory, defaultAgentLimitsMemory
+	_, _, requestsCPU, requestsMemory, limitsMemory, _ = s.definitionDefaults(ctx, agentType)
 	if v, ok := data[string(agentType)+".resources.requestsCpu"]; ok && v != "" {
 		requestsCPU = v
 	}
@@ -298,8 +340,7 @@ func (s *AgentSettingsStore) GetAllResourceDefaults(ctx context.Context) ([]Agen
 	}
 	out := make([]AgentResourceDefault, 0, len(agentProfiles))
 	for _, t := range AllAgentTypes() {
-		profile := agentProfiles[t]
-		requestsCPU, requestsMemory, limitsMemory := defaultAgentRequestsCPU, defaultAgentRequestsMemory, defaultAgentLimitsMemory
+		_, _, requestsCPU, requestsMemory, limitsMemory, display := s.definitionDefaults(ctx, t)
 		if v, ok := data[string(t)+".resources.requestsCpu"]; ok && v != "" {
 			requestsCPU = v
 		}
@@ -311,7 +352,7 @@ func (s *AgentSettingsStore) GetAllResourceDefaults(ctx context.Context) ([]Agen
 		}
 		out = append(out, AgentResourceDefault{
 			AgentType:      t,
-			DisplayName:    profile.DisplayName,
+			DisplayName:    display,
 			RequestsCPU:    requestsCPU,
 			RequestsMemory: requestsMemory,
 			LimitsMemory:   limitsMemory,

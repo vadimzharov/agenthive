@@ -450,7 +450,7 @@ func TestSkillConfigMapRender(t *testing.T) {
 	}
 
 	values := codexSkillValues(map[string]bool{"browser": true})
-	rv, err := chartutil.ToRenderValues(chart, values, chartutil.ReleaseOptions{Name: "test", Namespace: "default"}, nil)
+	rv, err := chartutil.ToRenderValues(chart, withAgentValues(values), chartutil.ReleaseOptions{Name: "test", Namespace: "default"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

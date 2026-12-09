@@ -50,9 +50,77 @@ spec:
         {{- end }}
   llm:
     keyEnv: LLM_API_KEY
+    requiresModel: true
     env: []
   setup: |
-    mkdir -p "$HOME/.codex"
+    # Startup steps specific to Codex, sourced by the generic agent-entrypoint.sh
+    # (#639) before the agent starts. Moved unchanged from the old per-agent
+    # entrypoint script; the Go tests extract the marked functions from here.
+
+    # Ensure XDG/config directories exist under the home emptyDir.
+    mkdir -p /home/codex/.codex /home/codex/.cache/codex/packages /home/codex/.cache/codex/tmp /home/codex/.codex/app-server-daemon
+
+    # Remove stale empty SKILL.md stubs left by the kubelet when a skill's
+    # subPath mount is removed (issue #733). AgentHive skill files come from
+    # ConfigMaps and are never empty; user-written skills are not empty either.
+    # The only empty SKILL.md files are leftover mount-point stubs on the PVC.
+    for _skill_dir in /home/codex/.agents/skills/*/; do
+        [ -d "$_skill_dir" ] || continue
+        _skill_md="$_skill_dir/SKILL.md"
+        if [ -f "$_skill_md" ] && [ ! -s "$_skill_md" ]; then
+            rm -f "$_skill_md"
+        fi
+    done
+
+    # --- AGENTHIVE_CODEX_DAEMON_RESET_START ---
+    # Clear stale Codex daemon state from a restored saved config. The daemon
+    # binary lives in ~/.cache/codex/packages (not saved), while per-pod
+    # runtime state (daemon.lock, pid files, stale socket symlinks) lives in
+    # ~/.codex/app-server-daemon/ and ~/.codex/app-server-control/ (which IS
+    # saved). After a restore, Codex sees the old state, treats the daemon as
+    # "installed but broken", and refuses to reinstall it (#392). Nothing can
+    # be running at container start (/tmp is fresh), so clearing is always safe.
+    #
+    # Test harness: the Go test in internal/instances/codex_daemon_reset_test.go
+    # extracts this function between the markers and runs it against a temp dir.
+    _reset_codex_daemon_state() {
+        _codex_home="${1:-/home/codex/.codex}"
+
+        # Remove app-server-control entirely (dir, file, or symlink).
+        _control="$_codex_home/app-server-control"
+        if [ -e "$_control" ] || [ -L "$_control" ]; then
+            rm -rf "$_control"
+        fi
+
+        # Remove everything in app-server-daemon except settings.json.
+        _daemon="$_codex_home/app-server-daemon"
+        if [ -d "$_daemon" ]; then
+            for _f in "$_daemon"/* "$_daemon"/.[!.]* "$_daemon"/..?*; do
+                [ -e "$_f" ] || [ -L "$_f" ] || continue
+                _base="${_f##*/}"
+                [ "$_base" = "settings.json" ] && continue
+                rm -rf "$_f"
+            done
+        fi
+    }
+    _reset_codex_daemon_state
+    # --- AGENTHIVE_CODEX_DAEMON_RESET_END ---
+
+    if ! node -e 'const fs = require("fs"); const path = "/home/codex/.codex/app-server-daemon/settings.json"; let settings = {}; try { const parsed = JSON.parse(fs.readFileSync(path, "utf8")); if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("expected a JSON object"); settings = parsed; } catch (error) { if (error.code !== "ENOENT") console.error(`Ignoring invalid Codex daemon settings: ${error.message}`); } const updater = settings.updater && typeof settings.updater === "object" && !Array.isArray(settings.updater) ? settings.updater : {}; settings.updater = { ...updater, autoUpdateEnabled: false }; const temporary = `${path}.${process.pid}.tmp`; fs.writeFileSync(temporary, JSON.stringify(settings)); fs.renameSync(temporary, path);'; then
+        printf '%s\n' 'Unable to disable Codex daemon updates; continuing startup.' >&2
+    fi
+
+    for path in /home/codex/.codex/packages /home/codex/.codex/.tmp; do
+        if [ -L "$path" ] || [ -e "$path" ]; then
+            if [ -d "$path" ] && [ ! -L "$path" ]; then
+                rm -rf "$path"
+            else
+                rm -f "$path"
+            fi
+        fi
+    done
+    ln -s /home/codex/.cache/codex/packages /home/codex/.codex/packages
+    ln -s /home/codex/.cache/codex/tmp /home/codex/.codex/.tmp
   interactive:
     terminal: {command: [codex]}
   task:

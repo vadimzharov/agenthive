@@ -113,12 +113,12 @@ func TestWorkspaceSSHAndGitEnvironmentMatchesTaskJob(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := string(chart)
-	for _, want := range []string{"/home/opencode/.ssh", "GIT_CONFIG_GLOBAL"} {
+	for _, want := range []string{"{{ $home }}/.ssh", "ssh-staging"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("task Job no longer has expected SSH/git setup %q", want)
 		}
 	}
-	entrypoint, err := os.ReadFile("../../charts/agenthive-instance/files/opencode-entrypoint.sh")
+	entrypoint, err := os.ReadFile("../../charts/agenthive-instance/files/agent-entrypoint.sh")
 	if err != nil {
 		t.Fatal(err)
 	}

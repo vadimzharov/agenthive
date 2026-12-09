@@ -275,7 +275,7 @@ func exposedHosts(spec StoredSpec) []exposedHostEntry {
 		hosts = append(hosts, exposedHostEntry{spec.BrowserHost, "browserHost"})
 	}
 	// opencodeTerminalHost iff agentType == opencode AND OpencodeTerminalEnabled AND persistent
-	if spec.AgentType == "opencode" && spec.OpencodeTerminalEnabled && spec.Mode != "task" && spec.OpencodeTerminalHost != "" {
+	if agentHasOptionalTerminal(spec.AgentType) && spec.OpencodeTerminalEnabled && spec.Mode != "task" && spec.OpencodeTerminalHost != "" {
 		hosts = append(hosts, exposedHostEntry{spec.OpencodeTerminalHost, "opencodeTerminalHost"})
 	}
 	// Extension surface hosts from spec.Capabilities.

@@ -42,8 +42,8 @@ agentInstance:
 mode: persistent
 
 # Only meaningful when mode: task -- the prompt handed to the agent's
-# one-shot invocation (see files/opencode-entrypoint.sh's and
-# files/claude-entrypoint.sh's AGENT_TASK_INSTRUCTIONS branch, and
+# one-shot invocation (see files/agent-entrypoint.sh's
+# AGENT_TASK_INSTRUCTIONS branch, and
 # templates/task-job.yaml). Ignored entirely when mode: persistent.
 task:
   instructions: ""
@@ -1339,3 +1339,19 @@ agenthiveAccess:
 
 # Make supported agent and init containers use a read-only root filesystem.
 readOnlyRootFilesystem: false
+
+# Definition-backed values used by the generic agent workload.
+agent:
+  image: { repository: opencode, tag: latest }
+  user: { name: opencode, home: /home/opencode }
+  paths: { config: /home/opencode/.config/opencode, data: /home/opencode/.local/share/opencode, uploads: /home/opencode/.local/share/opencode/agenthive-uploads, skills: /home/opencode/.config/opencode/skills, skillsMount: folder }
+  env: []
+  interactive:
+    kind: web
+    command: opencode web --hostname 0.0.0.0 --port 4096
+    argv: [opencode, web, --hostname, 0.0.0.0, --port, "4096"]
+    port: 4096
+    terminal: null
+  task: { command: opencode run --auto --format json }
+  setupScript: ""
+  files: []

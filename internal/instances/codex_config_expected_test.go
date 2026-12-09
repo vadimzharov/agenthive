@@ -5,7 +5,9 @@ import (
 	"strings"
 )
 
-// buildCodexConfigTOML produces the config.toml content that reaches the
+// expectedCodexConfigTOML is the pre-#639 buildCodexConfigTOML, kept frozen
+// as the reference the Codex seed template is compared against byte for byte.
+// It produces the config.toml content that reaches the
 // chart (charts/agenthive-instance/templates/codex-config-configmap.yaml)
 // for a Codex instance -- Codex's own equivalent of
 // buildOpencodeConfigJSON, but deliberately NOT the same mechanism: Codex
@@ -31,7 +33,7 @@ import (
 // config PVC, and its daemon package updater is disabled by the entrypoint.
 // When a gateway is configured, it also includes the default model and
 // `[model_providers.llm]` table.
-func buildCodexConfigTOML(spec StoredSpec) (string, error) {
+func expectedCodexConfigTOML(spec StoredSpec) (string, error) {
 	// ALL top-level keys MUST appear before any [table] header -- TOML
 	// places bare keys after a table header into that table, not at the
 	// top level. So check_for_update_on_startup, sandbox_mode, model,

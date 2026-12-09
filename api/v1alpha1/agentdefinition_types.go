@@ -88,8 +88,9 @@ type AgentFileSpec struct {
 	FromAdapter bool   `json:"fromAdapter,omitempty"`
 }
 type AgentLLMSpec struct {
-	KeyEnv string         `json:"keyEnv,omitempty"`
-	Env    []AgentEnvSpec `json:"env,omitempty"`
+	KeyEnv        string         `json:"keyEnv,omitempty"`
+	RequiresModel bool           `json:"requiresModel,omitempty"`
+	Env           []AgentEnvSpec `json:"env,omitempty"`
 }
 type AgentInteractiveSpec struct {
 	Terminal *AgentInteractiveSurfaceSpec `json:"terminal,omitempty"`

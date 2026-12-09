@@ -250,6 +250,7 @@ func run() error {
 	// Runtime reads use the manager cache; the direct client above remains
 	// dedicated to seed writes before the cache starts.
 	provisioner.SetDefinitionClient(mgr.GetClient(), storeNamespace)
+	agentSettings.SetDefinitionClient(mgr.GetClient())
 	if err := agentseeds.SetupValidator(mgr); err != nil {
 		return fmt.Errorf("setting up the AgentDefinition validator: %w", err)
 	}

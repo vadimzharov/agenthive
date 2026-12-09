@@ -13,12 +13,12 @@ printf '%s' "$name" | grep -Eq '^[a-z0-9][a-z0-9-]{0,31}$' || usage
 export LANG=C.UTF-8 LC_ALL=C.UTF-8
 cd "${AGENT_WORKDIR:-/workspace}" 2>/dev/null || cd /workspace
 
-case "${AGENTHIVE_SESSION_AGENT:-}" in
-  claude) set -- claude --add-dir "${AGENTHIVE_UPLOADS_DIR:-/workspace/.agenthive-uploads}" ;;
-  codex) set -- codex ;;
-  opencode) set -- opencode attach http://127.0.0.1:4096 ;;
-  *) echo 'unsupported session agent' >&2; exit 1 ;;
-esac
+# The tab runs the definition's terminal command (agent_terminal in
+# agent-commands.sh, rendered per release). A new shell sources it, so the
+# command's $VARs (e.g. $AGENTHIVE_UPLOADS_DIR) expand at runtime.
+# AGENTHIVE_ENTRYPOINT_DIR exists for tests; the pod mounts /etc/agent-entrypoint.
+export AGENTHIVE_ENTRYPOINT_DIR="${AGENTHIVE_ENTRYPOINT_DIR:-/etc/agent-entrypoint}"
+set -- /bin/sh -c '. "$AGENTHIVE_ENTRYPOINT_DIR/agent-commands.sh" && agent_terminal'
 
 if [ "$detach" = 1 ]; then
   tmux has-session -t "=$name" 2>/dev/null && { echo 'session already exists' >&2; exit 1; }

@@ -1,0 +1,299 @@
+package instances
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"sort"
+	"strings"
+	"testing"
+
+	utilyaml "k8s.io/apimachinery/pkg/util/yaml"
+	"sigs.k8s.io/yaml"
+)
+
+var updateGoldenBefore = flag.Bool("update-golden-before", false, "regenerate unchanged instance chart golden fixtures")
+
+// TestGoldenBeforeInstanceChart records the rendered Kubernetes objects before
+// the generic agent chart migration (#639). The values come from the
+// provisioner's real buildValues path for a representative agent (LLM
+// gateway, toolbox, skills incl. the multi-file browser skill, credentials,
+// custom env, buildkit, opencode's optional terminal), so the per-type parts
+// the migration rewrites are covered. Keep these fixtures immutable
+// afterwards; regenerate them only on an unchanged chart with
+// `go test ./internal/instances -run TestGoldenBeforeInstanceChart -update-golden-before`.
+func TestGoldenBeforeInstanceChart(t *testing.T) {
+	for _, agent := range []AgentType{AgentOpenCode, AgentClaude, AgentCodex} {
+		for _, mode := range []string{"persistent", "task"} {
+			for _, browser := range []bool{false, true} {
+				for _, readOnly := range []bool{false, true} {
+					name := fmt.Sprintf("%s-%s-browser_%t-readonly_%t", agent, mode, browser, readOnly)
+					values := goldenBeforeValues(t, agent, mode, browser, readOnly)
+					got := canonicalObjects(t, renderInstanceChart(t, values))
+					path := filepath.Join("testdata", "golden-before", name+".json")
+					if *updateGoldenBefore {
+						if err := os.WriteFile(path, got, 0o644); err != nil {
+							t.Fatal(err)
+						}
+						continue
+					}
+					want, err := os.ReadFile(path)
+					if err != nil {
+						t.Fatalf("read %s: %v (run with -update-golden-before to create baselines)", path, err)
+					}
+					if string(got) != string(want) {
+						gotAllowed, wantAllowed := allowR2GoldenDifferences(t, got), allowR2GoldenDifferences(t, want)
+						if string(gotAllowed) != string(wantAllowed) {
+							diffs := firstJSONDiffs(t, gotAllowed, wantAllowed, 20)
+							t.Errorf("render differs from baseline %s outside the R2 allow-list:\n%s", path, strings.Join(diffs, "\n"))
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+func firstJSONDiffs(t *testing.T, got, want []byte, limit int) []string {
+	t.Helper()
+	var a, b interface{}
+	if err := json.Unmarshal(got, &a); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(want, &b); err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	var walk func(string, interface{}, interface{})
+	walk = func(path string, x, y interface{}) {
+		if len(out) >= limit || reflect.DeepEqual(x, y) {
+			return
+		}
+		xm, xok := x.(map[string]interface{})
+		ym, yok := y.(map[string]interface{})
+		if xok && yok {
+			keys := map[string]bool{}
+			for k := range xm {
+				keys[k] = true
+			}
+			for k := range ym {
+				keys[k] = true
+			}
+			ordered := make([]string, 0, len(keys))
+			for k := range keys {
+				ordered = append(ordered, k)
+			}
+			sort.Strings(ordered)
+			for _, k := range ordered {
+				walk(path+"."+k, xm[k], ym[k])
+			}
+			return
+		}
+		if xa, xok := x.([]interface{}); xok {
+			if ya, yok := y.([]interface{}); yok {
+				for i := 0; i < len(xa) || i < len(ya); i++ {
+					var xv, yv interface{}
+					if i < len(xa) {
+						xv = xa[i]
+					}
+					if i < len(ya) {
+						yv = ya[i]
+					}
+					walk(fmt.Sprintf("%s[%d]", path, i), xv, yv)
+				}
+				return
+			}
+		}
+		out = append(out, fmt.Sprintf("%s: got=%v want=%v", path, x, y))
+	}
+	walk("$", a, b)
+	return out
+}
+
+// allowR2GoldenDifferences removes only the reviewed entrypoint ConfigMap
+// data fields. R2 replaces the three per-agent script keys and adds generated
+// command/setup scripts; all other objects and fields remain byte-compared.
+func allowR2GoldenDifferences(t *testing.T, raw []byte) []byte {
+	t.Helper()
+	var objects []map[string]interface{}
+	if err := json.Unmarshal(raw, &objects); err != nil {
+		t.Fatalf("decode golden objects: %v", err)
+	}
+	allowedKeys := map[string]bool{
+		"claude-entrypoint.sh": true, "codex-entrypoint.sh": true,
+		"opencode-entrypoint.sh": true, "agent-entrypoint.sh": true,
+		"agent-commands.sh": true, "setup.sh": true, "agenthive-session": true,
+	}
+	for _, object := range objects {
+		normalizeAgentContainerOrder(object)
+		metadata, _ := object["metadata"].(map[string]interface{})
+		name, _ := metadata["name"].(string)
+		if !strings.HasSuffix(name, "-agent-entrypoint") {
+			continue
+		}
+		data, _ := object["data"].(map[string]interface{})
+		for key := range allowedKeys {
+			delete(data, key)
+		}
+	}
+	encoded, err := json.MarshalIndent(objects, "", "  ")
+	if err != nil {
+		t.Fatalf("encode normalized golden objects: %v", err)
+	}
+	return encoded
+}
+
+func goldenBeforeValues(t *testing.T, agent AgentType, mode string, browser, readOnly bool) map[string]interface{} {
+	t.Helper()
+	p, _ := newTestProvisionerNP(t, "none", "open", "auto", false)
+	spec := fullSpec()
+	spec.AgentType = agent
+	spec.WorkloadName = string(agent) + "-dev"
+	spec.Mode = mode
+	spec.ReadOnlyRootFilesystem = readOnly
+	spec.RuntimeClassName = ""
+	spec.ImageRepository, spec.ImageTag = "", ""
+	spec.ToolboxDisabled = false
+	spec.ToolsDeliveryMode = "copy"
+	spec.BrowserEnabled = browser
+	spec.BrowserHeadlessEnabled = false
+	spec.OpencodeTerminalEnabled = agent == AgentOpenCode && mode == "persistent"
+	spec.RestoredConfigFrom, spec.RestoredConfigFromID = "", ""
+	if agent != AgentOpenCode {
+		spec.OpencodeConfigJSON = ""
+	}
+	if mode == "persistent" {
+		spec.TaskInstructions = ""
+		spec.TaskRecords = nil
+	}
+	spec.Capabilities = buildCapabilitiesMap(&spec)
+	inputs := renderInputs{
+		harness:      HarnessCapabilityImages{},
+		runtimeImage: RuntimeImage{Repository: "example.com/agent-runtime", Tag: "v1"},
+		builtinSkills: map[string]HarnessSkill{
+			uploadsSkill: {Content: "uploads skill"},
+			"browser":    {Content: "browser skill"},
+		},
+	}
+	values, err := p.buildValues(context.Background(), spec, inputs, "server-password", "browser-password", map[string]string{"s1": "custom skill"})
+	if err != nil {
+		t.Fatalf("buildValues %s/%s: %v", agent, mode, err)
+	}
+	return values
+}
+
+func canonicalObjects(t *testing.T, manifests map[string]string) []byte {
+	t.Helper()
+	keys := make([]string, 0, len(manifests))
+	for k := range manifests {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	objects := make([]map[string]interface{}, 0)
+	for _, key := range keys {
+		if strings.HasSuffix(key, "NOTES.txt") {
+			continue
+		}
+		reader := utilyaml.NewYAMLReader(bufio.NewReader(strings.NewReader(manifests[key])))
+		for {
+			doc, readErr := reader.Read()
+			if readErr != nil && len(doc) == 0 {
+				break
+			}
+			docText := string(doc)
+			if strings.TrimSpace(docText) == "" {
+				if readErr != nil {
+					break
+				}
+				continue
+			}
+			var obj map[string]interface{}
+			b, err := yaml.YAMLToJSON(doc)
+			if err != nil {
+				t.Fatalf("parse %s: %v", key, err)
+			}
+			if err := json.Unmarshal(b, &obj); err != nil {
+				t.Fatalf("decode %s document %q: %v", key, strings.TrimSpace(docText)[:min(80, len(strings.TrimSpace(docText)))], err)
+			}
+			if meta, ok := obj["metadata"].(map[string]interface{}); ok {
+				for _, field := range []string{"resourceVersion", "uid", "selfLink", "managedFields", "creationTimestamp"} {
+					delete(meta, field)
+				}
+			}
+			objects = append(objects, obj)
+			if readErr != nil {
+				break
+			}
+		}
+	}
+	b, err := json.MarshalIndent(objects, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return append(b, '\n')
+}
+
+// normalizeAgentContainerOrder sorts the "agent" container's env (by name)
+// and volumeMounts (by mountPath, then subPath) in StatefulSets and Jobs.
+// The generic container (#639) emits the per-type env vars and mounts in one
+// fixed order instead of each old branch's own order. Order carries no
+// meaning for either: no env value uses a $(VAR) reference (custom env
+// escapes "$(", #556), and the container runtime sorts mounts by path depth.
+// Values, names and the set of entries are still compared exactly.
+func normalizeAgentContainerOrder(object map[string]interface{}) {
+	kind, _ := object["kind"].(string)
+	var podSpec map[string]interface{}
+	spec, _ := object["spec"].(map[string]interface{})
+	switch kind {
+	case "StatefulSet":
+		template, _ := spec["template"].(map[string]interface{})
+		podSpec, _ = template["spec"].(map[string]interface{})
+	case "Job":
+		template, _ := spec["template"].(map[string]interface{})
+		podSpec, _ = template["spec"].(map[string]interface{})
+	default:
+		return
+	}
+	containers, _ := podSpec["containers"].([]interface{})
+	for _, raw := range containers {
+		container, _ := raw.(map[string]interface{})
+		if container["name"] != "agent" {
+			continue
+		}
+		// #639: every agent runs the generic entrypoint (the per-type
+		// script path is the last command element), a web agent's command
+		// comes from agent-commands.sh instead of container args, and
+		// AGENTHIVE_SESSION_AGENT is gone (agenthive-session runs
+		// agent_terminal instead of switching on the agent type).
+		if command, ok := container["command"].([]interface{}); ok && len(command) > 0 {
+			command[len(command)-1] = "/etc/agent-entrypoint/<entrypoint>"
+		}
+		delete(container, "args")
+		if env, ok := container["env"].([]interface{}); ok {
+			kept := env[:0]
+			for _, e := range env {
+				if e.(map[string]interface{})["name"] != "AGENTHIVE_SESSION_AGENT" {
+					kept = append(kept, e)
+				}
+			}
+			container["env"] = kept
+		}
+		if env, ok := container["env"].([]interface{}); ok {
+			sort.SliceStable(env, func(i, j int) bool {
+				return fmt.Sprint(env[i].(map[string]interface{})["name"]) < fmt.Sprint(env[j].(map[string]interface{})["name"])
+			})
+		}
+		if mounts, ok := container["volumeMounts"].([]interface{}); ok {
+			key := func(m interface{}) string {
+				mm := m.(map[string]interface{})
+				return fmt.Sprint(mm["mountPath"]) + "\x00" + fmt.Sprint(mm["subPath"]) + "\x00" + fmt.Sprint(mm["name"])
+			}
+			sort.SliceStable(mounts, func(i, j int) bool { return key(mounts[i]) < key(mounts[j]) })
+		}
+	}
+}
