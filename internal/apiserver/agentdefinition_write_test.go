@@ -150,8 +150,9 @@ func TestAgentDefinitionRoutesIntegration(t *testing.T) {
 	if !containsFinalizer(stored.Finalizers, definitionInUseFinalizer) {
 		t.Fatalf("missing in-use finalizer: %v", stored.Finalizers)
 	}
-	if rec = request(http.MethodPost, "/api/instances", map[string]any{"name": "i642-custom-agent", "agentType": "i642-custom"}); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "generic agent pod (#639)") {
-		t.Fatalf("custom agent guard = %d %s", rec.Code, rec.Body)
+	// Since #639 agents can run from a valid custom definition.
+	if rec = request(http.MethodPost, "/api/instances", map[string]any{"name": "i642-custom-agent", "agentType": "i642-custom"}); rec.Code != http.StatusAccepted || !strings.Contains(rec.Body.String(), `"agentType":"i642-custom"`) {
+		t.Fatalf("create from custom definition = %d %s", rec.Code, rec.Body)
 	}
 	if err := c.Delete(ctx, inst); err != nil {
 		t.Fatal(err)
