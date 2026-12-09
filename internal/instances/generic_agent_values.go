@@ -45,6 +45,9 @@ func agentFileConfigMapKey(filePath string) string {
 }
 
 func (p *Provisioner) validAgentDefinition(ctx context.Context, agentType AgentType) (*v1alpha1.AgentDefinition, bool) {
+	if d := draftDefinition(agentType); d != nil {
+		return d, true
+	}
 	if p.definitionClient == nil {
 		return nil, false
 	}

@@ -29,7 +29,7 @@ import (
 // templated with the provided context (lowercase map per design), then
 // decoded into typed structs.
 func RenderTemplate(raw string, data map[string]interface{}) (string, error) {
-	tmpl, err := template.New("capability").Funcs(templateFunctions()).Parse(raw)
+	tmpl, err := template.New("capability").Option("missingkey=error").Funcs(templateFunctions()).Parse(raw)
 	if err != nil {
 		return "", err
 	}

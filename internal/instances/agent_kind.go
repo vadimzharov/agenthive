@@ -2,6 +2,7 @@ package instances
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/agentseeds"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	k8syaml "sigs.k8s.io/yaml"
 )
 
@@ -23,6 +25,39 @@ var (
 	seedSpecsOnce sync.Once
 	seedSpecs     map[AgentType]*v1alpha1.AgentDefinitionSpec
 )
+
+var draftDefinitions = struct {
+	sync.RWMutex
+	items map[AgentType]*v1alpha1.AgentDefinition
+}{items: map[AgentType]*v1alpha1.AgentDefinition{}}
+
+func registerDraftDefinition(d *v1alpha1.AgentDefinition) (AgentType, func(), error) {
+	copy := d.DeepCopy()
+	copy.Status.Conditions = append(copy.Status.Conditions, metav1.Condition{Type: "Valid", Status: metav1.ConditionTrue, Reason: "DraftValidation", Message: "render validation"})
+	for {
+		var token [12]byte
+		if _, err := rand.Read(token[:]); err != nil {
+			return "", nil, err
+		}
+		t := AgentType("dryrun-" + hex.EncodeToString(token[:]))
+		draftDefinitions.Lock()
+		if _, exists := draftDefinitions.items[t]; !exists {
+			draftDefinitions.items[t] = copy
+			draftDefinitions.Unlock()
+			return t, func() { draftDefinitions.Lock(); delete(draftDefinitions.items, t); draftDefinitions.Unlock() }, nil
+		}
+		draftDefinitions.Unlock()
+	}
+}
+
+func draftDefinition(t AgentType) *v1alpha1.AgentDefinition {
+	draftDefinitions.RLock()
+	defer draftDefinitions.RUnlock()
+	if d := draftDefinitions.items[t]; d != nil {
+		return d.DeepCopy()
+	}
+	return nil
+}
 
 func builtInSeedSpec(t AgentType) *v1alpha1.AgentDefinitionSpec {
 	seedSpecsOnce.Do(func() {
@@ -43,6 +78,9 @@ func builtInSeedSpec(t AgentType) *v1alpha1.AgentDefinitionSpec {
 func agentSpecFor(t AgentType) *v1alpha1.AgentDefinitionSpec {
 	if t == "" {
 		t = AgentOpenCode
+	}
+	if d := draftDefinition(t); d != nil {
+		return &d.Spec
 	}
 	if f := definitionLookup.Load(); f != nil {
 		if spec := (*f)(t); spec != nil {

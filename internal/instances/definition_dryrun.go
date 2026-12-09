@@ -1,0 +1,54 @@
+package instances
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"time"
+
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"helm.sh/helm/v3/pkg/chartutil"
+	"helm.sh/helm/v3/pkg/engine"
+)
+
+// ValidateDefinitionRender checks both supported workload shapes through the
+// values builder and embedded chart renderer used by provisioning.
+func (p *Provisioner) ValidateDefinitionRender(ctx context.Context, d *v1alpha1.AgentDefinition) []error {
+	typ, cleanup, err := registerDraftDefinition(d)
+	if err != nil {
+		return []error{fmt.Errorf("registering validation draft: %w", err)}
+	}
+	defer cleanup()
+	inputs, err := p.loadRenderInputs(ctx)
+	if err != nil {
+		return []error{fmt.Errorf("loading render settings: %w", err)}
+	}
+	// Use the embedded chart and Helm engine without an action or Kubernetes call.
+	ch, err := cachedInstanceChart()
+	if err != nil {
+		return []error{err}
+	}
+	started := time.Now()
+	var errs []error
+	for _, sample := range []struct{ name, mode, instructions string }{
+		{"persistent", "persistent", ""},
+		{"task", "task", "Validate this task render."},
+	} {
+		spec := StoredSpec{ID: "dryrun", Name: "dryrun", Namespace: "dryrun", AgentType: typ, WorkloadName: "dryrun", Mode: sample.mode, TaskInstructions: sample.instructions, StorageConfigSize: "1Gi", StorageDataSize: "1Gi", StorageWorkspaceSize: "1Gi"}
+		values, e := p.buildValues(ctx, spec, inputs, "", "", nil)
+		if e == nil {
+			var rendered chartutil.Values
+			rendered, e = chartutil.ToRenderValues(ch, values, chartutil.ReleaseOptions{Name: "dryrun", Namespace: "dryrun"}, nil)
+			if e == nil {
+				_, e = engine.Render(ch, rendered)
+			}
+		}
+		if e != nil {
+			errs = append(errs, fmt.Errorf("render.%s: %w", sample.name, e))
+		}
+	}
+	if elapsed := time.Since(started); elapsed > 2*time.Second {
+		log.Printf("agent definition dry-run took %s", elapsed)
+	}
+	return errs
+}
