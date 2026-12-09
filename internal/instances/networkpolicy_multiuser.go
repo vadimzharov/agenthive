@@ -415,14 +415,16 @@ func (p *Provisioner) ensureNetworkPoliciesRestrictedPorts(ctx context.Context, 
 
 	// Sandbox namespace (sandbox pods → agent services).
 	sandboxNS := namespace + "-sandbox"
-	ingressRules = append(ingressRules, networkingv1.NetworkPolicyIngressRule{
-		From: []networkingv1.NetworkPolicyPeer{{
-			NamespaceSelector: &metav1.LabelSelector{
-				MatchLabels: map[string]string{"kubernetes.io/metadata.name": sandboxNS},
-			},
-		}},
-		Ports: exposedPorts,
-	})
+	if len(exposedPorts) > 0 {
+		ingressRules = append(ingressRules, networkingv1.NetworkPolicyIngressRule{
+			From: []networkingv1.NetworkPolicyPeer{{
+				NamespaceSelector: &metav1.LabelSelector{
+					MatchLabels: map[string]string{"kubernetes.io/metadata.name": sandboxNS},
+				},
+			}},
+			Ports: exposedPorts,
+		})
+	}
 
 	// Configured ingressFrom peers.
 	setting := p.networkPolicySetting.Load()
@@ -503,7 +505,7 @@ func (p *Provisioner) ensureCiliumGatewayPolicy(ctx context.Context, namespace s
 	if !p.ciliumCRDExists.Load() {
 		return nil
 	}
-	if len(exposedPorts) == 0 {
+	if exposedPorts != nil && len(exposedPorts) == 0 {
 		return p.deleteCiliumGatewayPolicy(ctx, namespace)
 	}
 	rule := map[string]interface{}{"fromEntities": []interface{}{"ingress"}}

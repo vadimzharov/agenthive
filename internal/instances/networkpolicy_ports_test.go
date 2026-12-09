@@ -9,6 +9,7 @@ import (
 	"github.com/vadimzharov/agenthive/internal/agentseeds"
 	"github.com/vadimzharov/agenthive/internal/capabilityseeds"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/yaml"
 )
 
@@ -115,11 +116,55 @@ func TestOpenPolicyUsesComputedPortsAndEmptyTaskPolicy(t *testing.T) {
 			if len(got) != len(tc.want) {
 				t.Fatalf("policy ports %v, want %v", got, tc.want)
 			}
+			if tc.spec.Mode == "task" && len(policy.Spec.Ingress) != 0 {
+				t.Fatalf("task policy unexpectedly has ingress rules: %+v", policy.Spec.Ingress)
+			}
 			for i := range got {
 				if got[i] != tc.want[i] {
 					t.Fatalf("policy ports %v, want %v", got, tc.want)
 				}
 			}
 		})
+	}
+}
+
+func TestRestrictedAndCiliumPoliciesUseComputedPorts(t *testing.T) {
+	p, client := newTestProvisionerNP(t, "local", "restricted-cilium", "true", true)
+	ctx := context.Background()
+	p.networkPolicySetting.Store(&NetworkPolicySetting{Mode: "restricted-cilium"})
+	if err := p.ensureNetworkPoliciesRestrictedPorts(ctx, "hive-custom", "agent", []int32{7681, 9999}); err != nil {
+		t.Fatal(err)
+	}
+	np, err := client.NetworkingV1().NetworkPolicies("hive-custom").Get(ctx, "allow-exposed-ports", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, rule := range np.Spec.Ingress {
+		if len(rule.Ports) != 2 || rule.Ports[0].Port.IntVal != 7681 || rule.Ports[1].Port.IntVal != 9999 {
+			t.Fatalf("restricted ingress ports: %+v", rule.Ports)
+		}
+	}
+	obj, err := p.dyn.Resource(ciliumNetworkPolicyGVR).Namespace("hive-custom").Get(ctx, "allow-gateway-ingress", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ingress, found, err := unstructured.NestedSlice(obj.Object, "spec", "ingress")
+	if err != nil || !found || len(ingress) != 1 {
+		t.Fatalf("Cilium ingress = %v, found %v, err %v", ingress, found, err)
+	}
+	rule := ingress[0].(map[string]interface{})
+	toPorts, found, err := unstructured.NestedSlice(rule, "toPorts")
+	if err != nil || !found || len(toPorts) != 1 {
+		t.Fatalf("Cilium toPorts = %v, found %v, err %v", toPorts, found, err)
+	}
+	ciliumPorts, found, err := unstructured.NestedSlice(toPorts[0].(map[string]interface{}), "ports")
+	if err != nil || !found || len(ciliumPorts) != 2 {
+		t.Fatalf("Cilium ports = %v, found %v, err %v", ciliumPorts, found, err)
+	}
+	for i, want := range []string{"7681", "9999"} {
+		port, _, _ := unstructured.NestedString(ciliumPorts[i].(map[string]interface{}), "port")
+		if port != want {
+			t.Fatalf("Cilium port[%d] = %q, want %q", i, port, want)
+		}
 	}
 }
