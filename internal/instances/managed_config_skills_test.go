@@ -61,6 +61,15 @@ func TestIsBuiltinSkillName(t *testing.T) {
 
 func TestAgentFilesAreFingerprintInput(t *testing.T) {
 	base := StoredSpec{AgentType: AgentOpenCode, Mode: "persistent"}
+	if first, second := hashBuiltinSkills(base, nil), hashBuiltinSkills(base, nil); first != second {
+		t.Fatal("built-in opencode files are not stable across identical renders")
+	}
+	withGateway := base
+	withGateway.LLMBaseURL = "https://gateway.example/v1"
+	withGateway.LLMModels = []string{"test-model"}
+	if hashBuiltinSkills(base, nil) == hashBuiltinSkills(withGateway, nil) {
+		t.Fatal("opencode gateway change did not change the rendered agent file hash")
+	}
 	changed := base
 	changed.OpencodeConfigJSON = `{"theme":"dark"}`
 	if hashBuiltinSkills(base, nil) == hashBuiltinSkills(changed, nil) {
