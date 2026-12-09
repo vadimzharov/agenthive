@@ -26,14 +26,24 @@ work="$AGENT_CLI_DIR/.work"
 rm -rf "$work" "$dir.tmp" "$dir"
 mkdir -p "$work" "$(dirname "$dir")"
 
+# On failure, the last line is a one-line summary: the instance's status
+# shows it (terminationMessagePolicy: FallbackToLogsOnError).
+fail() {
+    [ -f "$work/npm.log" ] && cat "$work/npm.log" >&2
+    detail=$(grep -m1 -E 'npm (error|ERR!)' "$work/npm.log" 2>/dev/null | sed -E 's/^npm (error|ERR!) *//')
+    echo "agent-cli-install: $1${NPM_CONFIG_REGISTRY:+ (registry $NPM_CONFIG_REGISTRY)}${detail:+: $detail}" >&2
+    exit 1
+}
+
 echo "installing $CLI_PACKAGE@$CLI_VERSION"
-tarball=$(cd "$work" && npm pack --json --pack-destination "$work" "$CLI_PACKAGE@$CLI_VERSION" |
-    node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s)[0].filename))')
+(cd "$work" && npm pack --json --pack-destination "$work" "$CLI_PACKAGE@$CLI_VERSION" >"$work/pack.json" 2>"$work/npm.log") ||
+    fail "npm could not download $CLI_PACKAGE@$CLI_VERSION"
+tarball=$(node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"))[0].filename)' "$work/pack.json")
 
 if [ -n "${CLI_INTEGRITY:-}" ]; then
     actual=$(node -e 'const c=require("crypto"),f=require("fs");process.stdout.write("sha512-"+c.createHash("sha512").update(f.readFileSync(process.argv[1])).digest("base64"))' "$work/$tarball")
     if [ "$actual" != "$CLI_INTEGRITY" ]; then
-        echo "integrity mismatch for $CLI_PACKAGE@$CLI_VERSION: the definition pins $CLI_INTEGRITY, the registry served $actual" >&2
+        echo "agent-cli-install: integrity mismatch for $CLI_PACKAGE@$CLI_VERSION: the definition pins $CLI_INTEGRITY, the registry served $actual" >&2
         exit 1
     fi
 fi
@@ -42,7 +52,8 @@ set -- install -g --prefix "$dir.tmp" --omit=dev --no-audit --no-fund
 if [ "${CLI_IGNORE_SCRIPTS:-false}" = "true" ]; then
     set -- "$@" --ignore-scripts
 fi
-npm "$@" "$work/$tarball"
+npm "$@" "$work/$tarball" >"$work/npm.log" 2>&1 || fail "npm could not install $CLI_PACKAGE@$CLI_VERSION"
+cat "$work/npm.log"
 mv "$dir.tmp" "$dir"
 
 if [ -n "${CLI_BIN:-}" ]; then

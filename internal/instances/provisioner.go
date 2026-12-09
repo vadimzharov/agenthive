@@ -493,18 +493,18 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	}
 
 	spec := StoredSpec{
-		Tags:                        req.Tags,
-		ParentID:                    req.ParentID,
-		DeletionProtection:          req.DeletionProtection,
-		Name:                        req.Name,
-		ID:                          id,
-		Namespace:                   instanceNamespace(id),
-		Provisioning:                true,
-		AgentType:                   agentType,
-		Owner:                       ActorFrom(ctx),
-		WorkloadName:                agentWorkloadName(agentType, firstAgentIndex),
-		RuntimeClassName:            firstNonEmpty(req.RuntimeClassName, gatingSettings.DefaultRuntimeClass),
-		ReadOnlyRootFilesystem:      req.ReadOnlyRootFilesystem,
+		Tags:                   req.Tags,
+		ParentID:               req.ParentID,
+		DeletionProtection:     req.DeletionProtection,
+		Name:                   req.Name,
+		ID:                     id,
+		Namespace:              instanceNamespace(id),
+		Provisioning:           true,
+		AgentType:              agentType,
+		Owner:                  ActorFrom(ctx),
+		WorkloadName:           agentWorkloadName(agentType, firstAgentIndex),
+		RuntimeClassName:       firstNonEmpty(req.RuntimeClassName, gatingSettings.DefaultRuntimeClass),
+		ReadOnlyRootFilesystem: req.ReadOnlyRootFilesystem,
 		// Only an explicitly requested image is stored (an override);
 		// otherwise the agent follows its definition's image (#640), resolved
 		// at render time by effectiveAgentImage.
