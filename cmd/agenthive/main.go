@@ -438,6 +438,10 @@ func run() error {
 			log.Printf("agent definition cache did not sync; readiness remains false")
 			return
 		}
+		if err := agentSettings.MigrateLegacyAgentDefaults(ctx); err != nil {
+			log.Printf("agent defaults migration failed; readiness remains false: %v", err)
+			return
+		}
 		srv.SetAgentDefinitionsReady(true)
 	}()
 	if tlsServer != nil {

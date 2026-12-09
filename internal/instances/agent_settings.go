@@ -234,16 +234,6 @@ func (s *AgentSettingsStore) rawOverrides(ctx context.Context) (map[string]strin
 // type, not just in what the UI displays.
 func (s *AgentSettingsStore) Get(ctx context.Context, agentType AgentType) (repository, tag string, err error) {
 	repository, tag, _, _, _, _ = s.definitionDefaults(ctx, agentType)
-	data, err := s.rawOverrides(ctx)
-	if err != nil {
-		return "", "", err
-	}
-	if v, ok := data[string(agentType)+".repository"]; ok && v != "" {
-		repository = v
-	}
-	if v, ok := data[string(agentType)+".tag"]; ok && v != "" {
-		tag = v
-	}
 	return repository, tag, nil
 }
 
@@ -251,19 +241,9 @@ func (s *AgentSettingsStore) Get(ctx context.Context, agentType AgentType) (repo
 // AllAgentTypes' stable order -- what the Settings panel and the
 // create-form's agent-select auto-fill both fetch in one call.
 func (s *AgentSettingsStore) GetAll(ctx context.Context) ([]AgentImageDefault, error) {
-	data, err := s.rawOverrides(ctx)
-	if err != nil {
-		return nil, err
-	}
 	out := make([]AgentImageDefault, 0, len(agentProfiles))
 	for _, t := range AllAgentTypes() {
 		repository, tag, _, _, _, display := s.definitionDefaults(ctx, t)
-		if v, ok := data[string(t)+".repository"]; ok && v != "" {
-			repository = v
-		}
-		if v, ok := data[string(t)+".tag"]; ok && v != "" {
-			tag = v
-		}
 		out = append(out, AgentImageDefault{
 			AgentType:   t,
 			DisplayName: display,
@@ -282,10 +262,16 @@ func (s *AgentSettingsStore) Set(ctx context.Context, agentType AgentType, repos
 	if _, ok := agentProfiles[agentType]; !ok {
 		return fmt.Errorf("unknown agentType %q", agentType)
 	}
-
-	return s.updateConfigMapData(ctx, func(data map[string]string) {
-		data[string(agentType)+".repository"] = repository
-		data[string(agentType)+".tag"] = tag
+	return s.updateBuiltInDefinition(ctx, agentType, func(d *v1alpha1.AgentDefinition) {
+		image := strings.TrimSpace(repository)
+		if tag != "" {
+			image += ":" + strings.TrimSpace(tag)
+		}
+		if d.Spec.Install.NPM != nil {
+			d.Spec.Install.BaseImage = image
+		} else {
+			d.Spec.Install.Image = image
+		}
 	})
 }
 
@@ -319,20 +305,7 @@ const (
 // Provisioner.Create so a saved override actually takes effect on every
 // new instance of that type, not just in what Settings displays.
 func (s *AgentSettingsStore) GetResourceDefaults(ctx context.Context, agentType AgentType) (requestsCPU, requestsMemory, limitsMemory string, err error) {
-	data, err := s.rawOverrides(ctx)
-	if err != nil {
-		return "", "", "", err
-	}
 	_, _, requestsCPU, requestsMemory, limitsMemory, _ = s.definitionDefaults(ctx, agentType)
-	if v, ok := data[string(agentType)+".resources.requestsCpu"]; ok && v != "" {
-		requestsCPU = v
-	}
-	if v, ok := data[string(agentType)+".resources.requestsMemory"]; ok && v != "" {
-		requestsMemory = v
-	}
-	if v, ok := data[string(agentType)+".resources.limitsMemory"]; ok && v != "" {
-		limitsMemory = v
-	}
 	return requestsCPU, requestsMemory, limitsMemory, nil
 }
 
@@ -340,22 +313,9 @@ func (s *AgentSettingsStore) GetResourceDefaults(ctx context.Context, agentType 
 // resource defaults, in AllAgentTypes' stable order -- what the Settings
 // panel's Agent resources tile fetches in one call.
 func (s *AgentSettingsStore) GetAllResourceDefaults(ctx context.Context) ([]AgentResourceDefault, error) {
-	data, err := s.rawOverrides(ctx)
-	if err != nil {
-		return nil, err
-	}
 	out := make([]AgentResourceDefault, 0, len(agentProfiles))
 	for _, t := range AllAgentTypes() {
 		_, _, requestsCPU, requestsMemory, limitsMemory, display := s.definitionDefaults(ctx, t)
-		if v, ok := data[string(t)+".resources.requestsCpu"]; ok && v != "" {
-			requestsCPU = v
-		}
-		if v, ok := data[string(t)+".resources.requestsMemory"]; ok && v != "" {
-			requestsMemory = v
-		}
-		if v, ok := data[string(t)+".resources.limitsMemory"]; ok && v != "" {
-			limitsMemory = v
-		}
 		out = append(out, AgentResourceDefault{
 			AgentType:      t,
 			DisplayName:    display,
@@ -374,10 +334,22 @@ func (s *AgentSettingsStore) SetResourceDefaults(ctx context.Context, agentType 
 		return fmt.Errorf("unknown agentType %q", agentType)
 	}
 
-	return s.updateConfigMapData(ctx, func(data map[string]string) {
-		data[string(agentType)+".resources.requestsCpu"] = requestsCPU
-		data[string(agentType)+".resources.requestsMemory"] = requestsMemory
-		data[string(agentType)+".resources.limitsMemory"] = limitsMemory
+	return s.updateBuiltInDefinition(ctx, agentType, func(d *v1alpha1.AgentDefinition) {
+		if d.Spec.Resources.Requests == nil {
+			d.Spec.Resources.Requests = corev1.ResourceList{}
+		}
+		if d.Spec.Resources.Limits == nil {
+			d.Spec.Resources.Limits = corev1.ResourceList{}
+		}
+		if q, e := resource.ParseQuantity(requestsCPU); e == nil {
+			d.Spec.Resources.Requests[corev1.ResourceCPU] = q
+		}
+		if q, e := resource.ParseQuantity(requestsMemory); e == nil {
+			d.Spec.Resources.Requests[corev1.ResourceMemory] = q
+		}
+		if q, e := resource.ParseQuantity(limitsMemory); e == nil {
+			d.Spec.Resources.Limits[corev1.ResourceMemory] = q
+		}
 	})
 }
 
