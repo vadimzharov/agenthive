@@ -15,9 +15,11 @@ import (
 	"github.com/vadimzharov/agenthive/internal/agentseeds"
 	"github.com/vadimzharov/agenthive/internal/crdseed"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	apiMeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/yaml"
 )
 
 const definitionInUseFinalizer = "agenthive.io/in-use"
@@ -108,6 +110,88 @@ func adminDefinition(d *v1alpha1.AgentDefinition) definitionAdminResponse {
 		}
 	}
 	return definitionAdminResponse{d, map[bool]string{true: "built-in", false: "custom"}[agentseeds.IsSeed(d.Name)], edited, d.Status.VersionPinnedByAdmin, d.Status.NewerBuiltInAvailable}
+}
+
+type adminDefinitionListEntry struct {
+	Definition            *v1alpha1.AgentDefinition     `json:"definition"`
+	BuiltIn               *v1alpha1.AgentDefinitionSpec `json:"builtIn,omitempty"`
+	Origin                string                        `json:"origin"`
+	Edited                bool                          `json:"edited"`
+	VersionPinned         bool                          `json:"versionPinned"`
+	NewerBuiltInAvailable bool                          `json:"newerBuiltInAvailable"`
+	Valid                 bool                          `json:"valid"`
+	Reason                string                        `json:"reason,omitempty"`
+}
+
+func (s *Server) handleListAdminAgentDefinitions(w http.ResponseWriter, r *http.Request) {
+	var defs v1alpha1.AgentDefinitionList
+	if err := s.definitionClient.List(r.Context(), &defs); err != nil {
+		writeError(w, 500, err)
+		return
+	}
+	items := make([]adminDefinitionListEntry, 0, len(defs.Items))
+	for i := range defs.Items {
+		d := &defs.Items[i]
+		condition := apiMeta.FindStatusCondition(d.Status.Conditions, "Valid")
+		entry := adminDefinitionListEntry{Definition: d, Origin: adminDefinition(d).Origin, Edited: adminDefinition(d).Edited, VersionPinned: d.Status.VersionPinnedByAdmin, NewerBuiltInAvailable: d.Status.NewerBuiltInAvailable}
+		if condition != nil {
+			entry.Valid = condition.Status == metav1.ConditionTrue
+			if !entry.Valid {
+				entry.Reason = condition.Message
+				if entry.Reason == "" {
+					entry.Reason = condition.Reason
+				}
+			}
+		}
+		if agentseeds.IsSeed(d.Name) {
+			for _, seed := range agentseeds.Seeds() {
+				if seed.ID == d.Name {
+					var builtIn v1alpha1.AgentDefinition
+					if yaml.Unmarshal([]byte(seed.YAML), &builtIn) == nil {
+						entry.BuiltIn = &builtIn.Spec
+					}
+					break
+				}
+			}
+		}
+		items = append(items, entry)
+	}
+	sort.Slice(items, func(i, j int) bool { return items[i].Definition.Name < items[j].Definition.Name })
+	writeJSON(w, 200, items)
+}
+
+func (s *Server) handleResetAgentDefinition(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !agentseeds.IsSeed(id) {
+		writeError(w, 404, errors.New("definition is not a built-in"))
+		return
+	}
+	var d v1alpha1.AgentDefinition
+	if err := s.definitionClient.Get(r.Context(), types.NamespacedName{Namespace: s.definitionNamespace(), Name: id}, &d); err != nil {
+		writeError(w, 404, err)
+		return
+	}
+	for _, seed := range agentseeds.Seeds() {
+		if seed.ID == id {
+			var baseline v1alpha1.AgentDefinition
+			if err := yaml.Unmarshal([]byte(seed.YAML), &baseline); err != nil {
+				writeError(w, 500, err)
+				return
+			}
+			d.Spec = baseline.Spec
+			d.Status.VersionPinnedByAdmin = false
+			if err := s.definitionClient.Update(r.Context(), &d); err != nil {
+				writeError(w, 500, err)
+				return
+			}
+			if err := s.definitionClient.Status().Update(r.Context(), &d); err != nil {
+				writeError(w, 500, err)
+				return
+			}
+			writeJSON(w, 200, adminDefinition(&d))
+			return
+		}
+	}
 }
 func (s *Server) definitionNamespace() string {
 	if s.definitionNS != "" {
@@ -288,6 +372,9 @@ func sanitizeAndValidateDefinition(d *v1alpha1.AgentDefinition) error {
 	if !validDefinitionID(d.Name) {
 		return errors.New("metadata.name must be a DNS-1123 label")
 	}
+	if reservedDefinitionIDs[d.Name] {
+		return errors.New("metadata.name is reserved for an API route")
+	}
 	if d.Spec.Icon != "" {
 		icon, e := sanitizeDefinitionSVG(d.Spec.Icon)
 		if e != nil {
@@ -300,6 +387,10 @@ func sanitizeAndValidateDefinition(d *v1alpha1.AgentDefinition) error {
 	}
 	return nil
 }
+
+// Keep IDs clear of fixed route segments so they cannot shadow collection routes.
+var reservedDefinitionIDs = map[string]bool{"admin": true}
+
 func validDefinitionID(id string) bool {
 	if len(id) == 0 || len(id) > 63 {
 		return false

@@ -14,9 +14,11 @@ async function requestResponse(url, options) {
     const body = await res.json().catch(() => ({}));
     const err = new Error(body.error || `${res.status} ${res.statusText}`);
     err.status = res.status;
+    err.body = body;
     if (res.status === 403 && body.fields) {
       err.fields = body.fields;
     }
+    if (Array.isArray(body.errors)) err.fields = body.errors;
     throw err;
   }
   return res;
@@ -311,6 +313,13 @@ export const api = {
   getBuildkitIsolation: () => request("/api/capabilities/buildkit/isolation"),
 
   getCapabilities: () => request("/api/capabilities"),
+  getAdminAgentDefinitions: () => request("/api/agent-definitions/admin"),
+  getAgentDefinition: (id) => request(`/api/agent-definitions/${encodeURIComponent(id)}`),
+  createAgentDefinition: (definition) => request("/api/agent-definitions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(definition) }),
+  updateAgentDefinition: (id, spec) => request(`/api/agent-definitions/${encodeURIComponent(id)}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(spec) }),
+  deleteAgentDefinition: (id) => request(`/api/agent-definitions/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  validateAgentDefinition: (definition) => request("/api/agent-definitions/validate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(definition) }),
+  resetAgentDefinition: (id) => request(`/api/agent-definitions/${encodeURIComponent(id)}/reset`, { method: "POST" }),
   getCapability: (id) => request(`/api/capabilities/${encodeURIComponent(id)}`),
   putCapabilityDefinition: (id, payload) =>
     request(`/api/capabilities/${encodeURIComponent(id)}`, {

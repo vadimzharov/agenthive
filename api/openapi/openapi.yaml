@@ -132,6 +132,41 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/AgentDefinitionInUse'}
         "404": {$ref: "#/components/responses/NotFound"}
+  /api/agent-definitions/{id}/reset:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string}
+    post:
+      operationId: resetAgentDefinition
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Reset a built-in agent definition
+      tags: [Agents]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      responses:
+        "200":
+          description: Restored the embedded built-in definition.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AgentDefinitionAdminResponse'}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /api/agent-definitions/admin:
+    get:
+      operationId: listAdminAgentDefinitions
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: List agent definitions for administration
+      description: Includes invalid definitions and built-in baselines. Definition contents are admin-only.
+      tags: [Agents]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      responses:
+        "200":
+          description: Agent definitions and validation status.
+          content:
+            application/json:
+              schema: {type: array, items: {type: object}}
   /api/agent-definitions:
     get:
       operationId: listAgentDefinitions

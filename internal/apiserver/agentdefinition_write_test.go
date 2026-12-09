@@ -70,6 +70,7 @@ func TestAgentDefinitionRoutesIntegration(t *testing.T) {
 	writeRequests := []struct{ method, path string }{
 		{http.MethodPost, "/api/agent-definitions"}, {http.MethodPut, "/api/agent-definitions/i642-custom"},
 		{http.MethodDelete, "/api/agent-definitions/i642-custom"}, {http.MethodPost, "/api/agent-definitions/validate"},
+		{http.MethodGet, "/api/agent-definitions/admin"}, {http.MethodPost, "/api/agent-definitions/claude/reset"},
 	}
 	s.authenticator = definitionTestAuth{role: "user"}
 	for _, tc := range writeRequests {
@@ -78,6 +79,13 @@ func TestAgentDefinitionRoutesIntegration(t *testing.T) {
 		}
 	}
 	s.authenticator = definitionTestAuth{role: "admin"}
+	if rec := request(http.MethodGet, "/api/agent-definitions/admin", nil); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"builtIn"`) {
+		t.Fatalf("admin list status/body = %d %s", rec.Code, rec.Body.String())
+	}
+	adminName := &v1alpha1.AgentDefinition{ObjectMeta: metav1.ObjectMeta{Name: "admin"}, Spec: v1alpha1.AgentDefinitionSpec{}}
+	if rec := request(http.MethodPost, "/api/agent-definitions", adminName); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "reserved for an API route") {
+		t.Fatalf("reserved definition name = %d %s", rec.Code, rec.Body.String())
+	}
 
 	claude, err := s.getDefinition(ctx, "claude")
 	if err != nil {
