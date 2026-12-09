@@ -17,6 +17,9 @@ set -eu
 export LANG=C.UTF-8
 export LC_ALL=C.UTF-8
 
+. /etc/agent-entrypoint/agent-files.sh
+agenthive_copy_files
+
 . /etc/agent-entrypoint/setup.sh
 
 # Mounted repos trip git's dubious-ownership check. Guarded: with the

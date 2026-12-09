@@ -456,6 +456,9 @@ func TestPendingReasonWorkloadSuffix(t *testing.T) {
 	if got := pendingReason(objectRef{"ConfigMap", "ah-x-skill-registry"}, spec, "claude-01"); got != "Skill registry changed" {
 		t.Fatalf("got %q", got)
 	}
+	if got := pendingReason(objectRef{"ConfigMap", "ah-x-agent-files"}, spec, "claude-01"); got != "agent files changed" {
+		t.Fatalf("got %q", got)
+	}
 }
 
 func TestSecretDataEqual(t *testing.T) {

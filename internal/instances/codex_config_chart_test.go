@@ -85,10 +85,6 @@ func TestCodexConfigUsesSystemLayer(t *testing.T) {
 			"toolbox":          map[string]interface{}{"enabled": false},
 			"opencodeTerminal": map[string]interface{}{"enabled": false},
 			"buildkit":         map[string]interface{}{"enabled": true, "namespace": "test-build"},
-			"codexConfig": map[string]interface{}{
-				"enabled": true,
-				"content": "model = \"gateway-default\"\n",
-			},
 		}
 		if mode == "task" {
 			rawValues["task"] = map[string]interface{}{"instructions": "probe"}
@@ -152,7 +148,7 @@ func assertCodexConfigMount(t *testing.T, mode string, mounts []corev1.VolumeMou
 	t.Helper()
 	foundSystemMount := false
 	for _, mount := range mounts {
-		if mount.Name == "codex-config" && mount.MountPath == "/etc/codex/config.toml" && mount.ReadOnly {
+		if mount.Name == "agent-files" && mount.MountPath == "/etc/codex/config.toml" && mount.SubPath != "" && mount.ReadOnly {
 			foundSystemMount = true
 		}
 		if strings.HasPrefix(mount.MountPath, "/home/codex/.codex/config.toml") {

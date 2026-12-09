@@ -2,7 +2,10 @@ package instances
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
+	"path"
+	"regexp"
 	"strings"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
@@ -24,6 +27,21 @@ func shellCommand(args []string) string {
 		parts[i] = shArg(arg)
 	}
 	return strings.Join(parts, " ")
+}
+
+var agentFileKeySafe = regexp.MustCompile(`[^-._a-zA-Z0-9]+`)
+
+func agentFileConfigMapKey(filePath string) string {
+	base := agentFileKeySafe.ReplaceAllString(path.Base(filePath), "-")
+	base = strings.Trim(base, "-._")
+	if base == "" {
+		base = "file"
+	}
+	if len(base) > 40 {
+		base = base[:40]
+	}
+	sum := sha256.Sum256([]byte(filePath))
+	return fmt.Sprintf("%s-%x", base, sum[:5])
 }
 
 func (p *Provisioner) validAgentDefinition(ctx context.Context, agentType AgentType) (*v1alpha1.AgentDefinition, bool) {
@@ -90,40 +108,11 @@ func (p *Provisioner) buildAgentValues(ctx context.Context, spec StoredSpec) (ma
 	} else {
 		repo = s.Install.Image
 	}
-	llmEnabled := spec.LLMBaseURL != ""
-	model := firstOrEmpty(spec.LLMModels)
-	if llmEnabled && model == "" && s.LLM != nil && s.LLM.RequiresModel {
-		return nil, fmt.Errorf("llmModels must have at least one entry to configure Codex's default model")
-	}
-	llm := map[string]interface{}{"enabled": llmEnabled, "baseUrl": spec.LLMBaseURL, "defaultModel": model, "keyEnv": ""}
-	models := append([]string(nil), spec.LLMModels...)
-	llm["models"] = models
-	llmEnv := []v1alpha1.AgentEnvSpec(nil)
-	if s.LLM != nil {
-		llm["keyEnv"] = s.LLM.KeyEnv
-		// The gateway env only exists while a gateway is configured, as
-		// the chart rendered it before #639.
-		if llmEnabled {
-			llmEnv = s.LLM.Env
-		}
+	llm, llmEnv, err := agentLLMValues(spec, s)
+	if err != nil {
+		return nil, err
 	}
 	templateContext := definitionTemplateContext(spec, s, llm)
-	adapterFiles := map[string]string{}
-	for _, file := range s.Files {
-		if !file.FromAdapter {
-			continue
-		}
-		adapter := adapterFor(s.Adapter)
-		if adapter == nil {
-			return nil, fmt.Errorf("agent definition %q marks file %q for an unsupported adapter %q", d.Name, file.Path, s.Adapter)
-		}
-		var err error
-		adapterFiles, err = adapter.RenderFiles(spec, s.Files)
-		if err != nil {
-			return nil, err
-		}
-		break
-	}
 	env := make([]map[string]string, 0, len(s.Env)+len(llmEnv))
 	for _, e := range append(append([]v1alpha1.AgentEnvSpec{}, s.Env...), llmEnv...) {
 		value, err := renderDefinitionString(e.Value, templateContext)
@@ -135,19 +124,9 @@ func (p *Provisioner) buildAgentValues(ctx context.Context, spec StoredSpec) (ma
 		}
 		env = append(env, map[string]string{"name": e.Name, "value": value})
 	}
-	files := make([]map[string]interface{}, 0, len(s.Files))
-	for _, f := range s.Files {
-		content := f.Content
-		if f.FromAdapter {
-			content = adapterFiles[f.Path]
-		} else if content != "" {
-			var err error
-			content, err = renderDefinitionString(content, templateContext)
-			if err != nil {
-				return nil, fmt.Errorf("render agent file %s: %w", f.Path, err)
-			}
-		}
-		files = append(files, map[string]interface{}{"path": f.Path, "mode": f.Mode, "content": content, "fromAdapter": f.FromAdapter})
+	files, err := renderAgentFiles(d.Name, spec, s, templateContext)
+	if err != nil {
+		return nil, err
 	}
 	interactive := map[string]interface{}{}
 	if s.Interactive != nil {
@@ -202,4 +181,73 @@ func stringsToInterfaces(in []string) []interface{} {
 		out[i] = v
 	}
 	return out
+}
+
+// agentLLMValues builds the `llm` template value and the gateway env of a
+// definition for one agent. Shared by buildAgentValues and the harness
+// fingerprint, so both see the same inputs.
+func agentLLMValues(spec StoredSpec, s v1alpha1.AgentDefinitionSpec) (map[string]interface{}, []v1alpha1.AgentEnvSpec, error) {
+	llmEnabled := spec.LLMBaseURL != ""
+	model := firstOrEmpty(spec.LLMModels)
+	if llmEnabled && model == "" && s.LLM != nil && s.LLM.RequiresModel {
+		return nil, nil, fmt.Errorf("llmModels must have at least one entry to configure Codex's default model")
+	}
+	llm := map[string]interface{}{"enabled": llmEnabled, "baseUrl": spec.LLMBaseURL, "defaultModel": model, "keyEnv": ""}
+	models := append([]string(nil), spec.LLMModels...)
+	llm["models"] = models
+	llmEnv := []v1alpha1.AgentEnvSpec(nil)
+	if s.LLM != nil {
+		llm["keyEnv"] = s.LLM.KeyEnv
+		// The gateway env only exists while a gateway is configured, as
+		// the chart rendered it before #639.
+		if llmEnabled {
+			llmEnv = s.LLM.Env
+		}
+	}
+	return llm, llmEnv, nil
+}
+
+// renderAgentFiles renders a definition's files (templates and adapter
+// output) as the chart's `agent.files` value. Shared by buildAgentValues and
+// the harness fingerprint, so a file change always flags the agent.
+func renderAgentFiles(name string, spec StoredSpec, s v1alpha1.AgentDefinitionSpec, templateContext map[string]interface{}) ([]map[string]interface{}, error) {
+	adapterFiles := map[string]string{}
+	for _, file := range s.Files {
+		if !file.FromAdapter {
+			continue
+		}
+		adapter := adapterFor(s.Adapter)
+		if adapter == nil {
+			return nil, fmt.Errorf("agent definition %q marks file %q for an unsupported adapter %q", name, file.Path, s.Adapter)
+		}
+		var err error
+		adapterFiles, err = adapter.RenderFiles(spec, s.Files)
+		if err != nil {
+			return nil, err
+		}
+		break
+	}
+	files := make([]map[string]interface{}, 0, len(s.Files))
+	fileBytes := 0
+	for _, f := range s.Files {
+		content := f.Content
+		if f.FromAdapter {
+			content = adapterFiles[f.Path]
+		} else if content != "" {
+			var err error
+			content, err = renderDefinitionString(content, templateContext)
+			if err != nil {
+				return nil, fmt.Errorf("render agent file %s: %w", f.Path, err)
+			}
+		}
+		if f.FromAdapter && content == "" {
+			continue
+		}
+		fileBytes += len(content)
+		if fileBytes > 900*1024 {
+			return nil, fmt.Errorf("agent definition %q rendered file content exceeds 900 KiB", name)
+		}
+		files = append(files, map[string]interface{}{"key": agentFileConfigMapKey(f.Path), "path": f.Path, "mode": f.Mode, "content": content, "fromAdapter": f.FromAdapter})
+	}
+	return files, nil
 }

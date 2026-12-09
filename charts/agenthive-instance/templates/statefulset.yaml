@@ -317,18 +317,17 @@ spec:
             {{- end }}
             {{- end }}
             {{- end }}
-            {{- if .Values.codexConfig.enabled }}
-            - name: codex-config
-              mountPath: /etc/codex/config.toml
-              subPath: config.toml
+            {{- range $agent.files }}
+            {{- if eq .mode "overlay" }}
+            - name: agent-files
+              mountPath: {{ .path }}
+              subPath: {{ .key }}
               readOnly: true
             {{- end }}
-            {{- if .Values.opencodeConfig.enabled }}
-            # Single-file overlay onto the config PVC
-            # (templates/opencode-config-configmap.yaml).
-            - name: opencode-config
-              mountPath: {{ $agent.paths.config }}/opencode.json
-              subPath: opencode.json
+            {{- end }}
+            {{- if eq (include "agenthive-instance.hasStagedAgentFiles" .) "true" }}
+            - name: agent-files-stage
+              mountPath: /etc/agenthive/agent-files
               readOnly: true
             {{- end }}
           resources:
@@ -524,14 +523,21 @@ spec:
         - name: ssh-staging
           emptyDir: {}
         {{- end }}
-        {{- if .Values.opencodeConfig.enabled }}
-        - name: opencode-config
+        {{- if .Values.agent.files }}
+        - name: agent-files
           configMap:
-            name: {{ .Release.Name }}-opencode-config
+            name: {{ .Release.Name }}-agent-files
+        {{- if eq (include "agenthive-instance.hasStagedAgentFiles" .) "true" }}
+        - name: agent-files-stage
+          configMap:
+            name: {{ .Release.Name }}-agent-files
+            items:
+              {{- range .Values.agent.files }}
+              {{- if or (eq .mode "seed") (eq .mode "replace") }}
+              - key: {{ .key }}
+                path: {{ .key }}
+              {{- end }}
+              {{- end }}
         {{- end }}
-        {{- if .Values.codexConfig.enabled }}
-        - name: codex-config
-          configMap:
-            name: {{ .Release.Name }}-codex-config
         {{- end }}
 {{- end }}

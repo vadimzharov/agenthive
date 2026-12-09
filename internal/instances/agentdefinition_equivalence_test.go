@@ -298,10 +298,8 @@ func renderDefinitionFixture(t *testing.T, c *chart.Chart, typ, mode string, bro
 		t.Fatal(err)
 	}
 	values, err := chartutil.ToRenderValues(c, map[string]interface{}{
-		"agent": agentValues,
-		// The provisioner always enables the Codex config overlay for Codex.
-		"codexConfig": map[string]interface{}{"enabled": typ == "codex", "content": "fixture"},
-		"agentType":   typ, "mode": mode, "task": map[string]interface{}{"instructions": "golden probe"},
+		"agent":     agentValues,
+		"agentType": typ, "mode": mode, "task": map[string]interface{}{"instructions": "golden probe"},
 		"browser": map[string]interface{}{"enabled": browser}, "skills": map[string]interface{}{"browser": map[string]interface{}{"enabled": true, "content": "fixture"}}, "image": map[string]interface{}{"repository": repository, "tag": tag},
 		"runtimeImage": map[string]interface{}{"repository": "example/runtime", "tag": "test"}, "toolbox": map[string]interface{}{"enabled": false}, "buildkit": map[string]interface{}{"enabled": true, "namespace": "test-build"},
 	}, chartutil.ReleaseOptions{Name: "golden", Namespace: "default"}, nil)

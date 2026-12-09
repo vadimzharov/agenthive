@@ -1,0 +1,12 @@
+{{- if .Values.agent.files }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-agent-files
+  namespace: {{ .Release.Namespace }}
+data:
+  {{- range .Values.agent.files }}
+  {{ .key }}: |
+    {{- .content | nindent 4 }}
+  {{- end }}
+{{- end }}

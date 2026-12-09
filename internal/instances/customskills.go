@@ -269,13 +269,14 @@ func decodeCustomSkill(cm *corev1.ConfigMap) (*CustomSkill, error) {
 const (
 	opencodeConfigSkill = "opencode-config"
 	codexConfigSkill    = "codex-config"
+	agentFilesSkill     = "agent-files"
 	uploadsSkill        = "uploads"
 )
 
 // isBuiltinSkillName reports whether a custom skill would collide with a
 // skill AgentHive ships itself -- same mount directory, same ConfigMap.
 func isBuiltinSkillName(name string) bool {
-	if name == opencodeConfigSkill || name == codexConfigSkill || name == uploadsSkill {
+	if name == opencodeConfigSkill || name == codexConfigSkill || name == agentFilesSkill || name == uploadsSkill {
 		return true
 	}
 	for _, cap := range capabilityRegistry {

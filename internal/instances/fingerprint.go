@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"log"
 	"regexp"
 	"sort"
 	"strings"
@@ -181,8 +182,8 @@ func HarnessHashesFromSpec(spec StoredSpec, harness HarnessCapabilityImages, cap
 		hashes["routing"] = hashRouting(routing)
 	}
 
-	// Built-in skills — only for skills that render (SkillProvider caps
-	// that are enabled, plus managed-config skills).
+	// Built-in skills — only for skills that render, plus the files mounted
+	// from the unified agent-files ConfigMap.
 	skillHashes := hashBuiltinSkills(spec, builtinSkills)
 	if skillHashes != "" {
 		hashes["skills.builtin"] = skillHashes
@@ -259,13 +260,11 @@ func hashBuiltinSkills(spec StoredSpec, skills map[string]HarnessSkill) string {
 		}
 	}
 
-	// Managed-config skills.
-	agentProf := agentProfiles[spec.AgentType]
-	if agentProf.SupportsOpencodeConfig && skills[opencodeConfigSkill].Content != "" {
-		entries = append(entries, skillEntry{Name: opencodeConfigSkill, Content: skills[opencodeConfigSkill].Content})
-	}
-	if agentProf.SupportsCodexConfig && skills[codexConfigSkill].Content != "" {
-		entries = append(entries, skillEntry{Name: codexConfigSkill, Content: skills[codexConfigSkill].Content})
+	if rendered, err := renderedAgentFilesForFingerprint(spec); err != nil {
+		log.Printf("hashing agent files for %q: %v", spec.AgentType, err)
+	} else if len(rendered) > 0 {
+		data, _ := json.Marshal(rendered)
+		entries = append(entries, skillEntry{Name: agentFilesSkill, Content: string(data)})
 	}
 	if spec.Mode != "task" && skills[uploadsSkill].Content != "" {
 		entries = append(entries, skillEntry{Name: uploadsSkill, Content: skills[uploadsSkill].Content})
@@ -281,6 +280,25 @@ func hashBuiltinSkills(spec StoredSpec, skills map[string]HarnessSkill) string {
 
 	data, _ := json.Marshal(entries)
 	return harnessHashOf(data)
+}
+
+// renderedAgentFilesForFingerprint renders the agent's files exactly as
+// buildAgentValues does (same definition lookup, LLM inputs and renderer)
+// without requiring a Provisioner instance.
+func renderedAgentFilesForFingerprint(spec StoredSpec) ([]map[string]interface{}, error) {
+	typ := spec.AgentType
+	if typ == "" {
+		typ = AgentOpenCode
+	}
+	d := agentSpecFor(typ)
+	if d == nil || len(d.Files) == 0 {
+		return nil, nil
+	}
+	llm, _, err := agentLLMValues(spec, *d)
+	if err != nil {
+		return nil, err
+	}
+	return renderAgentFiles(string(typ), spec, *d, definitionTemplateContext(spec, *d, llm))
 }
 
 func hasAnyHost(spec StoredSpec) bool {

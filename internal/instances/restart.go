@@ -477,10 +477,8 @@ func pendingReason(ref objectRef, spec StoredSpec, workload string) string {
 		what = "Browser password"
 	case ref.kind == "ConfigMap" && ref.name == release+"-agent-entrypoint":
 		what = "Agent entrypoint scripts"
-	case ref.kind == "ConfigMap" && ref.name == release+"-opencode-config":
-		what = "opencode config"
-	case ref.kind == "ConfigMap" && ref.name == release+"-codex-config":
-		what = "Codex config"
+	case ref.kind == "ConfigMap" && ref.name == release+"-agent-files":
+		what = "agent files"
 	case ref.kind == "ConfigMap" && strings.HasPrefix(ref.name, release+"-skill-"):
 		what = "Skill " + strings.TrimPrefix(ref.name, release+"-skill-")
 	default:

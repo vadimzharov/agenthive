@@ -16,6 +16,17 @@ that instance's existing PVCs.
 {{- else -}}
 {{- printf "%s-%02d" .Values.agentType (int .Values.agentInstance.index) -}}
 {{- end -}}
+
+{{- end -}}
+
+{{- define "agenthive-instance.hasStagedAgentFiles" -}}
+{{- $has := false -}}
+{{- range .Values.agent.files -}}
+{{- if or (eq .mode "seed") (eq .mode "replace") -}}
+{{- $has = true -}}
+{{- end -}}
+{{- end -}}
+{{- if $has -}}true{{- end -}}
 {{- end -}}
 
 {{/*

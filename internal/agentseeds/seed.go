@@ -347,9 +347,24 @@ func validateSpec(s v1alpha1.AgentDefinitionSpec) []string {
 			errs = append(errs, label+" template: "+err.Error())
 		}
 	}
-	for _, f := range s.Files {
+	filePaths := make(map[string]struct{}, len(s.Files))
+	staticFileBytes := 0
+	for i, f := range s.Files {
 		if !path.IsAbs(f.Path) || path.Clean(f.Path) != f.Path {
 			errs = append(errs, "file paths must be normalized absolute paths")
+		}
+		if strings.ContainsAny(f.Path, "\t\r\n") {
+			errs = append(errs, fmt.Sprintf("files[%d].path must not contain tabs or newlines", i))
+		}
+		if strings.HasPrefix(f.Path, "/etc/agenthive/") || f.Path == "/etc/agenthive" {
+			errs = append(errs, fmt.Sprintf("files[%d].path must not be under /etc/agenthive", i))
+		}
+		if _, exists := filePaths[f.Path]; exists {
+			errs = append(errs, fmt.Sprintf("duplicate file path: %s", f.Path))
+		}
+		filePaths[f.Path] = struct{}{}
+		if !f.FromAdapter {
+			staticFileBytes += len(f.Content)
 		}
 		if f.Mode != "overlay" && f.Mode != "seed" && f.Mode != "replace" {
 			errs = append(errs, "file mode must be overlay, seed, or replace")
@@ -360,7 +375,10 @@ func validateSpec(s v1alpha1.AgentDefinitionSpec) []string {
 		if f.FromAdapter && s.Adapter == "" {
 			errs = append(errs, "files.fromAdapter requires an adapter")
 		}
-		parseTemplate("files.content", f.Content)
+		parseTemplate(fmt.Sprintf("files[%d].content", i), f.Content)
+	}
+	if staticFileBytes > 900*1024 {
+		errs = append(errs, "static file content total must not exceed 900 KiB")
 	}
 	for _, e := range append(append([]v1alpha1.AgentEnvSpec{}, s.Env...), func() []v1alpha1.AgentEnvSpec {
 		if s.LLM != nil {

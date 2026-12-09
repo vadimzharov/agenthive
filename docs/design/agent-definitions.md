@@ -237,13 +237,20 @@ files:
 Each file has either `content` (a template) or `fromAdapter: true`, which
 only a definition with an adapter may use (opencode's `opencode.json`,
 merged by the opencode adapter). The Codex seed's template reproduces
-today's `buildCodexConfigTOML` byte for byte; a test renders both.
+today's `buildCodexConfigTOML` byte for byte; a test renders both. Files
+are delivered from the instance's `<release>-agent-files` ConfigMap. Each
+ConfigMap key combines a sanitized basename with a short hash of the full
+path, so files with similar names in different directories remain distinct.
 
-`overlay` is what opencode and Codex do today. `seed` and `replace` exist
-for agents whose config lives in a folder the user also edits (pi's
-`~/.pi/agent/models.json`, where an overlay would make the whole file
-read-only): `replace` keeps AgentHive's view authoritative, `seed` lets the
-user's edits win after the first start.
+`overlay` mounts the file read-only at its target path; a changed overlay
+is picked up when the agent restarts. `seed` copies the file only when the
+target does not exist, and `replace` copies it on every start. These modes
+also work for files in paths the user edits, such as pi's
+`~/.pi/agent/models.json`. A seed file preserves user edits across restarts
+only when its target is on persistent storage (`paths.config`, `paths.data`,
+or `/workspace`); elsewhere it behaves like replace. Seed and replace files
+are staged read-only under `/etc/agenthive/agent-files` before definition
+setup runs. Static and rendered file content is limited to 900 KiB total.
 
 ## Adapters
 
@@ -364,7 +371,7 @@ What the definition drives, and what stays as it is:
 | `user`, `paths` → `HOME`, mounts of `home`/`config`/`data`/skills, passwd-init | three copies of the mounts and env in each workload |
 | `paths.uploads` | `uploadsDirectory()` |
 | `interactive.terminal` vs `.web` → port 7681 or `web.port`, host suffix `tty` or `ui`, which Service has the terminal, whether the terminal capability is built in | `TerminalAlwaysOn`, `mainHostSuffix`, the terminal `switch` in `secrets.go`/`provisioner.go`, the opencode-only terminal checks |
-| `env`, `llm.env`, `files` | the Claude env block, `opencode-config`/`codex-config` ConfigMaps |
+| `env`, `llm.env`, `files` | the Claude env block and the generic agent-files ConfigMap |
 | `saveConfig` | `ConfigHomePath`, `ConfigOwner`, `ConfigSaveExcludes` |
 | `resources` | per-type resource defaults in the settings store |
 

@@ -144,24 +144,6 @@ serverPassword: changeme
 
 timezone: UTC
 
-# Admin-authored opencode.json, delivered as a ConfigMap and overlaid
-# read-only onto the `config` PVC (see
-# templates/opencode-config-configmap.yaml and the matching volumeMount in
-# templates/statefulset.yaml). This is the field AgentHive's "opencode
-# config" textarea maps to. Leave content empty / enabled: false to let
-# opencode fall back to its own defaults (or whatever already exists on the
-# PVC from a previous manual edit).
-opencodeConfig:
-  enabled: false
-  content: ""
-
-# Codex CLI's own generated config.toml -- see templates/
-# codex-config-configmap.yaml and internal/instances/codex_config.go's
-# buildCodexConfigTOML. Set by AgentHive, not something to hand-edit.
-codexConfig:
-  enabled: false
-  content: ""
-
 resources:
   requests:
     cpu: 250m
@@ -1108,7 +1090,7 @@ skills:
   # Issue #67. Not a capability toggle: buildValues enables this only for
   # opencode instances that actually have a managed opencode.json (custom
   # JSON from the Edit dialog and/or LLM provider settings) -- that file
-  # is a read-only subPath mount (see opencode-config-configmap.yaml), and
+  # is a read-only subPath mount from the generic agent-files ConfigMap, and
   # without this the agent just sees a failed write with no explanation.
   opencode-config:
     enabled: false
@@ -1311,8 +1293,8 @@ k8sSandbox:
 
 # An LLM gateway (LiteLLM, or any OpenAI-/Anthropic-API-compatible proxy) to route this
 # instance's LLM calls through. opencode's branch doesn't read this block
-# directly -- it goes through opencode-config-configmap.yaml's generated
-# provider.llm entry instead (see internal/instances/
+# directly -- it goes through the opencode adapter's generated
+# provider.llm file instead (see internal/instances/
 # opencode_config.go), which needs the full model list, not just one.
 # Claude's branch (statefulset.yaml) reads baseUrl/model directly, as
 # ANTHROPIC_BASE_URL/ANTHROPIC_MODEL env vars -- Claude Code has no

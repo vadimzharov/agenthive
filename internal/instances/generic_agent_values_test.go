@@ -2,6 +2,7 @@ package instances
 
 import (
 	"context"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -24,6 +25,17 @@ func TestShArg(t *testing.T) {
 		if got := shArg(tc.in); got != tc.want {
 			t.Errorf("shArg(%q) = %q, want %q", tc.in, got, tc.want)
 		}
+	}
+}
+
+func TestAgentFileConfigMapKey(t *testing.T) {
+	a := agentFileConfigMapKey("/home/agent/.config/a file.toml")
+	b := agentFileConfigMapKey("/home/agent/.config/sub/a file.toml")
+	if a == b || len(a) > 253 || !regexp.MustCompile(`^[-._a-zA-Z0-9]+$`).MatchString(a) {
+		t.Fatalf("invalid or colliding ConfigMap keys: %q, %q", a, b)
+	}
+	if a != agentFileConfigMapKey("/home/agent/.config/a file.toml") {
+		t.Fatal("key is not stable")
 	}
 }
 

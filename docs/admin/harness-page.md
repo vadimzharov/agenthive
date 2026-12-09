@@ -19,6 +19,10 @@ field errors below the text area.
 
 Definitions can include images, packages, and commands. Those run in every
 agent pod that uses the definition, so review the YAML before saving it.
+Definitions can also deliver files: `overlay` mounts a read-only file,
+`seed` copies it only when the target is missing, and `replace` copies it
+on every start. Seeded edits persist only when the target is on persistent
+storage, such as the definition's config or data path or `/workspace`.
 Custom definitions can be removed when no agents use them; if agents still
 refer to one, the page lists those agents in the delete error. Built-in
 definitions show their baseline for comparison and can be reset. A version-only
