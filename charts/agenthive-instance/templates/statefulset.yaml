@@ -325,7 +325,7 @@ spec:
               readOnly: true
             {{- end }}
             {{- end }}
-            {{- if .Values.agent.files }}
+            {{- if eq (include "agenthive-instance.hasStagedAgentFiles" .) "true" }}
             - name: agent-files-stage
               mountPath: /etc/agenthive/agent-files
               readOnly: true
@@ -527,13 +527,17 @@ spec:
         - name: agent-files
           configMap:
             name: {{ .Release.Name }}-agent-files
+        {{- if eq (include "agenthive-instance.hasStagedAgentFiles" .) "true" }}
         - name: agent-files-stage
           configMap:
             name: {{ .Release.Name }}-agent-files
             items:
               {{- range .Values.agent.files }}
+              {{- if or (eq .mode "seed") (eq .mode "replace") }}
               - key: {{ .key }}
                 path: {{ .key }}
               {{- end }}
+              {{- end }}
+        {{- end }}
         {{- end }}
 {{- end }}

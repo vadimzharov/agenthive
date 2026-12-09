@@ -47,10 +47,10 @@ func TestGoldenBeforeInstanceChart(t *testing.T) {
 						t.Fatalf("read %s: %v (run with -update-golden-before to create baselines)", path, err)
 					}
 					if string(got) != string(want) {
-						gotAllowed, wantAllowed := allowR2GoldenDifferences(t, got), allowR2GoldenDifferences(t, want)
+						gotAllowed, wantAllowed := allowReviewedAgentFileDifferences(t, got), allowReviewedAgentFileDifferences(t, want)
 						if string(gotAllowed) != string(wantAllowed) {
 							diffs := firstJSONDiffs(t, gotAllowed, wantAllowed, 20)
-							t.Errorf("render differs from baseline %s outside the R2 allow-list:\n%s", path, strings.Join(diffs, "\n"))
+							t.Errorf("render differs from baseline %s outside the agent-file allow-list:\n%s", path, strings.Join(diffs, "\n"))
 						}
 					}
 				}
@@ -115,10 +115,10 @@ func firstJSONDiffs(t *testing.T, got, want []byte, limit int) []string {
 	return out
 }
 
-// allowR2GoldenDifferences removes only the reviewed entrypoint ConfigMap
-// data fields. R2 replaces the three per-agent script keys and adds generated
-// command/setup scripts; all other objects and fields remain byte-compared.
-func allowR2GoldenDifferences(t *testing.T, raw []byte) []byte {
+// allowReviewedAgentFileDifferences removes only the reviewed delivery changes:
+// the unified ConfigMap and its mounts replace the two old managed-config maps.
+// Everything else remains byte-compared against the baseline.
+func allowReviewedAgentFileDifferences(t *testing.T, raw []byte) []byte {
 	t.Helper()
 	var objects []map[string]interface{}
 	if err := json.Unmarshal(raw, &objects); err != nil {
@@ -127,6 +127,7 @@ func allowR2GoldenDifferences(t *testing.T, raw []byte) []byte {
 	allowedKeys := map[string]bool{
 		"claude-entrypoint.sh": true, "codex-entrypoint.sh": true,
 		"opencode-entrypoint.sh": true, "agent-entrypoint.sh": true,
+		"agent-files.sh":    true,
 		"agent-commands.sh": true, "setup.sh": true, "agenthive-session": true,
 		"agent-cli-install.sh": true, // #640
 	}
@@ -134,19 +135,71 @@ func allowR2GoldenDifferences(t *testing.T, raw []byte) []byte {
 		normalizeAgentContainerOrder(object)
 		metadata, _ := object["metadata"].(map[string]interface{})
 		name, _ := metadata["name"].(string)
+		if strings.HasSuffix(name, "-agent-files") || strings.HasSuffix(name, "-opencode-config") || strings.HasSuffix(name, "-codex-config") {
+			object["kind"] = "ReviewedAgentFileObject"
+			object["metadata"] = map[string]interface{}{"name": "reviewed-agent-file-object"}
+			delete(object, "data")
+		}
 		if !strings.HasSuffix(name, "-agent-entrypoint") {
+			stripAgentFileMounts(object)
 			continue
 		}
 		data, _ := object["data"].(map[string]interface{})
+		delete(data, "agent-files.tsv")
 		for key := range allowedKeys {
 			delete(data, key)
 		}
+		stripAgentFileMounts(object)
 	}
-	encoded, err := json.MarshalIndent(objects, "", "  ")
+	filtered := objects[:0]
+	for _, object := range objects {
+		metadata, _ := object["metadata"].(map[string]interface{})
+		if metadata["name"] == "reviewed-agent-file-object" {
+			continue
+		}
+		filtered = append(filtered, object)
+	}
+	encoded, err := json.MarshalIndent(filtered, "", "  ")
 	if err != nil {
 		t.Fatalf("encode normalized golden objects: %v", err)
 	}
 	return encoded
+}
+
+func stripAgentFileMounts(object map[string]interface{}) {
+	spec, _ := object["spec"].(map[string]interface{})
+	if spec == nil {
+		return
+	}
+	template, _ := spec["template"].(map[string]interface{})
+	podSpec, _ := template["spec"].(map[string]interface{})
+	if podSpec == nil {
+		return
+	}
+	for _, key := range []string{"volumes"} {
+		items, _ := podSpec[key].([]interface{})
+		kept := items[:0]
+		for _, item := range items {
+			volume, _ := item.(map[string]interface{})
+			if volume["name"] != "agent-files" && volume["name"] != "agent-files-stage" && volume["name"] != "opencode-config" && volume["name"] != "codex-config" {
+				kept = append(kept, item)
+			}
+		}
+		podSpec[key] = kept
+	}
+	containers, _ := podSpec["containers"].([]interface{})
+	for _, item := range containers {
+		container, _ := item.(map[string]interface{})
+		mounts, _ := container["volumeMounts"].([]interface{})
+		kept := mounts[:0]
+		for _, item := range mounts {
+			mount, _ := item.(map[string]interface{})
+			if mount["name"] != "agent-files" && mount["name"] != "agent-files-stage" && mount["name"] != "opencode-config" && mount["name"] != "codex-config" {
+				kept = append(kept, item)
+			}
+		}
+		container["volumeMounts"] = kept
+	}
 }
 
 func goldenBeforeValues(t *testing.T, agent AgentType, mode string, browser, readOnly bool) map[string]interface{} {

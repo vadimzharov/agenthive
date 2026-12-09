@@ -37,6 +37,7 @@ func TestIsBuiltinSkillName(t *testing.T) {
 	for name, want := range map[string]bool{
 		opencodeConfigSkill: true,
 		codexConfigSkill:    true,
+		agentFilesSkill:     true,
 		uploadsSkill:        true,
 		"buildkitd":         true,
 		"my-skill":          false,
@@ -50,6 +51,18 @@ func TestIsBuiltinSkillName(t *testing.T) {
 	}
 	if err := validateCustomSkill(uploadsSkill, "d", "b"); err == nil {
 		t.Errorf("custom skill named %q was accepted", uploadsSkill)
+	}
+	if err := validateCustomSkill(agentFilesSkill, "d", "b"); err == nil {
+		t.Errorf("custom skill named %q was accepted", agentFilesSkill)
+	}
+}
+
+func TestAgentFilesAreFingerprintInput(t *testing.T) {
+	base := StoredSpec{AgentType: AgentOpenCode, Mode: "persistent"}
+	changed := base
+	changed.OpencodeConfigJSON = `{"theme":"dark"}`
+	if hashBuiltinSkills(base, nil) == hashBuiltinSkills(changed, nil) {
+		t.Fatal("agent file content change did not change the built-in file hash")
 	}
 }
 

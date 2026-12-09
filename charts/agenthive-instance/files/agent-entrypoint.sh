@@ -17,28 +17,8 @@ set -eu
 export LANG=C.UTF-8
 export LC_ALL=C.UTF-8
 
-# Seed and replace files are staged from the read-only ConfigMap before the
-# definition setup runs. The tab-separated manifest is rendered as data by
-# the chart; paths and keys are never expanded into generated shell code.
-while IFS="$(printf '\t')" read -r key dest mode; do
-    [ -n "$key" ] || continue
-    mkdir -p "$(dirname "$dest")" || { echo "agent file copy failed for $key at $dest" >&2; exit 1; }
-    source="/etc/agenthive/agent-files/$key"
-    if [ "$mode" = seed ] && [ -e "$dest" ]; then
-        continue
-    fi
-    if [ "$mode" = replace ]; then
-        tmp="${dest}.agenthive-tmp-$$"
-        if ! cp "$source" "$tmp" || ! chmod 0644 "$tmp" || ! mv "$tmp" "$dest"; then
-            rm -f "$tmp"
-            echo "agent file copy failed for $key at $dest" >&2
-            exit 1
-        fi
-    elif ! cp "$source" "$dest" || ! chmod 0644 "$dest"; then
-        echo "agent file copy failed for $key at $dest" >&2
-        exit 1
-    fi
-done < /etc/agent-entrypoint/agent-files.tsv
+. /etc/agent-entrypoint/agent-files.sh
+agenthive_copy_files
 
 . /etc/agent-entrypoint/setup.sh
 

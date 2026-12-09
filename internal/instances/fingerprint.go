@@ -181,8 +181,8 @@ func HarnessHashesFromSpec(spec StoredSpec, harness HarnessCapabilityImages, cap
 		hashes["routing"] = hashRouting(routing)
 	}
 
-	// Built-in skills — only for skills that render (SkillProvider caps
-	// that are enabled, plus managed-config skills).
+	// Built-in skills — only for skills that render, plus the files mounted
+	// from the unified agent-files ConfigMap.
 	skillHashes := hashBuiltinSkills(spec, builtinSkills)
 	if skillHashes != "" {
 		hashes["skills.builtin"] = skillHashes
@@ -259,13 +259,11 @@ func hashBuiltinSkills(spec StoredSpec, skills map[string]HarnessSkill) string {
 		}
 	}
 
-	// Managed-config skills.
-	agentProf := agentProfiles[spec.AgentType]
-	if agentProf.SupportsOpencodeConfig && skills[opencodeConfigSkill].Content != "" {
-		entries = append(entries, skillEntry{Name: opencodeConfigSkill, Content: skills[opencodeConfigSkill].Content})
-	}
-	if agentProf.SupportsCodexConfig && skills[codexConfigSkill].Content != "" {
-		entries = append(entries, skillEntry{Name: codexConfigSkill, Content: skills[codexConfigSkill].Content})
+	if files, err := (&Provisioner{}).buildAgentValues(context.Background(), spec); err == nil {
+		if rendered, ok := files["files"].([]map[string]interface{}); ok && len(rendered) > 0 {
+			data, _ := json.Marshal(rendered)
+			entries = append(entries, skillEntry{Name: agentFilesSkill, Content: string(data)})
+		}
 	}
 	if spec.Mode != "task" && skills[uploadsSkill].Content != "" {
 		entries = append(entries, skillEntry{Name: uploadsSkill, Content: skills[uploadsSkill].Content})
