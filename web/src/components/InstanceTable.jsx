@@ -24,7 +24,7 @@ import { normalizeUserTags } from "./instance-dialog/tags.js";
 import { TagChips } from "./TagChips";
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from "./ui/dropdown-menu";
 
-export function InstanceTable({ instances, loading, error, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart, canEdit, onRunTask, onOpenAgentTab, onTagsSaved, onTagClick, filtersActive }) {
+export function InstanceTable({ instances, loading, error, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart, canEdit, onRunTask, onOpenAgentTab, onTagsSaved, onTagClick, filtersActive, onClearFilters }) {
   const canEditFn = typeof canEdit === "function" ? canEdit : null;
   const groupedRows = groupInstances(instances);
   if (error) {
@@ -34,7 +34,14 @@ export function InstanceTable({ instances, loading, error, onEdit, onDelete, onR
     return <p className="text-sm text-muted-foreground px-4 py-6">Loading…</p>;
   }
   if (instances.length === 0) {
-    return <p className="text-sm text-muted-foreground px-4 py-6">{filtersActive ? "No agents match these filters." : "No instances yet."}</p>;
+    return (
+      <p className="text-sm text-muted-foreground px-4 py-6">
+        {filtersActive
+          ? <>No agents match these filters. {onClearFilters && <button type="button" onClick={onClearFilters} className="text-foreground hover:underline">Clear filters</button>}.</>
+          : "No instances yet."
+        }
+      </p>
+    );
   }
 
   return (

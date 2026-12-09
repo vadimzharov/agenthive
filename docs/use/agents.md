@@ -67,57 +67,55 @@ separately.
 
 ![Deleting a parent: the dialog lists its children, names the protected one, and Delete is disabled](../images/access-delete-parent.png)
 
-### URL columns
+### Connections panel
 
-The URL columns are **Terminal**, **WEB UI** and **Other URLs**. Each cell has two
-icon buttons instead of the printed URL: **Copy** copies the URL (the icon
-turns into a check for a moment) and **Open** opens it in a new tab. Hover
-either one to see the full URL. A cell shows `—` when the agent has no
-such URL.
+Each row has a **Connections** button (plug icon) that opens a panel
+listing only that agent's available surfaces: **Terminal**, **Web UI**
+(opencode), **Browser**, **code-server IDE**, **Web share**, and any other
+URL-bearing capability. Each line has three actions: **Open** (opens the
+URL in a new tab), **Copy URL** (copies the URL to the clipboard), and
+**Copy password** (copies the password; only shown when the surface uses
+password authentication). The username is available in the button's
+accessible label and tooltip (e.g., "Copy terminal password (user:
+admin)"). A surface without password authentication omits that action.
 
-- **Claude Code and Codex**: the agent's URL is its terminal, so it's under
-  **Terminal**, and **WEB UI** is `—`.
-- **opencode**: **WEB UI** is opencode's web UI. **Terminal** is the
-  optional extra terminal, `—` when it's off.
-- **Other URLs** lists the external URLs of the agent's other capabilities,
-  each under its name: **code-server IDE**, **Web share**.
+If the agent has no URLs yet (still provisioning, stopped, or simply has
+no exposed surfaces), the button is disabled with a reason: "No
+connections yet: the agent is still starting", "No connections: start the
+agent", or "No connections: the agent has no URLs yet".
 
-The image isn't in the table; see it in the edit dialog. The browser URL is
-on the agent page's **Browser** tab. [External URLs](external-urls.md)
-explains where these URLs come from.
+The image isn't in the table; see it in the edit dialog. [External
+URLs](external-urls.md) explains where these URLs come from.
 
 ### Row actions
 
-- **Copy … password** buttons fetch only the selected password when
-  clicked: **Copy TTY password** (username `admin`), **Copy UI password**
-  (username `opencode`), or **Copy UI/TTY password** when opencode's web UI
-  and terminal share the same password; **Copy browser password** (username
-  `admin`) is separate, and so is each capability under **Other URLs**:
-  **Copy code-server IDE password** (password only, no username) and
-  **Copy Web share password** (username `share`). The URL columns show the
-  matching username beside each link. Task rows have no password buttons, and embedded tabs in the
-  dashboard need no password. These passwords are not the values of your
-  [credentials](credentials.md), which are never shown.
+Each row has a primary action (**Stop** / **Start** for persistent agents,
+**View output** for task agents), an icon-only **Edit** button, and a **⋯**
+menu with additional actions:
+
+- **Run task…** (persistent agents) queues a task on the agent. See
+  [Tasks on persistent agents](tasks.md#tasks-on-persistent-agents).
+  Disabled while the agent is stopped.
 - **Save config** saves a snapshot of the agent's config to start future
   agents from. Claude Code and Codex snapshots include login and session
   history; opencode snapshots include config files only. See
-  [Saved configs](credentials.md#saved-configs).
-- **Edit** opens the same dialog as create, with create-only fields locked.
-  See [Edit mode](create-edit-agent.md#edit-mode).
-- **Run task…** (persistent agents) queues a task on the agent. See
-  [Tasks on persistent agents](tasks.md#tasks-on-persistent-agents).
-- **View output** (task agents) opens the task's **Output** tab. See
-  [Tasks](tasks.md#output-tab).
-- **Stop** shuts a persistent agent down; see
-  [Stopping and starting agents](#stopping-and-starting-agents).
+  [Saved configs](credentials.md#saved-configs). Disabled while the agent
+  is stopped.
+- **Change owner** (admins only) transfers the agent to another user.
 - **Delete** removes the agent **and its namespace, including all
   volumes**, unless the agent's
   [volume retention](create-edit-agent.md#volume-retention) is **Retain**.
   You have to confirm; the confirmation says which of the two will happen.
-- **Deletion protection**, on the agent page or in **Edit**, blocks
-  deleting the agent from the UI or the API until you turn it off.
-  Protected agents show a lock in the table, and their Delete buttons are
-  disabled with an explanation.
+  Disabled when deletion protection is on.
+
+The **Connections** panel's password actions fetch only the selected
+password on click. Passwords are not the values of your
+[credentials](credentials.md), which are never shown.
+
+**Deletion protection**, on the agent page or in **Edit**, blocks
+deleting the agent from the UI or the API until you turn it off.
+Protected agents show a lock in the table, and their Delete is disabled
+with an explanation.
 
 In a multi-user install you see only your own agents. Admins see everyone's,
 with the owner under each name and an owner filter; see
