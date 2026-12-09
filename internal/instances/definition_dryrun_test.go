@@ -8,6 +8,8 @@ import (
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/agentseeds"
+	"github.com/vadimzharov/agenthive/internal/capabilityrender"
+	"github.com/vadimzharov/agenthive/internal/capabilityseeds"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -63,6 +65,29 @@ func TestValidateDefinitionRenderValidDefinition(t *testing.T) {
 	p, d := dryRunDefinition(t)
 	if errs := p.ValidateDefinitionRender(context.Background(), d); len(errs) != 0 {
 		t.Fatalf("valid definition errors: %v", errs)
+	}
+}
+
+func TestBuiltInTemplatesRenderWithUnsetOptionalValues(t *testing.T) {
+	p, _ := newTestProvisionerNP(t, "none", "open", "auto", false)
+	for _, seed := range agentseeds.Seeds() {
+		var d v1alpha1.AgentDefinition
+		if err := yaml.Unmarshal([]byte(seed.YAML), &d); err != nil {
+			t.Fatalf("agent seed %s: %v", seed.ID, err)
+		}
+		spec := StoredSpec{ID: "test", Name: "test", AgentType: AgentType(seed.ID), Mode: "persistent"}
+		if _, err := p.buildAgentValues(context.Background(), spec); err != nil {
+			t.Errorf("agent seed %s: %v", seed.ID, err)
+		}
+	}
+	for _, seed := range capabilityseeds.Seeds() {
+		var cap v1alpha1.AgentCapability
+		if err := yaml.Unmarshal([]byte(seed.YAML), &cap); err != nil {
+			t.Fatalf("capability seed %s: %v", seed.ID, err)
+		}
+		if _, err := capabilityrender.RenderAgentBlock(&cap, "id", "agent-ns", "name", "opencode", "persistent", "UTC", map[string]interface{}{}, map[string]interface{}{}, nil, nil, ""); err != nil {
+			t.Errorf("capability seed %s: %v", seed.ID, err)
+		}
 	}
 }
 
