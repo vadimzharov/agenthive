@@ -231,8 +231,9 @@ tasks may wait in FIFO order and one may run.
 
 `GET /api/instances/{id}/tasks` returns up to 20 newest records. A record has
 `id`, `status`, `createdAt`, `requestedBy`, and a short `preview`, and may
-include `startedAt`, `completedAt`, `exitCode`, `reason`, `sessionId`, and
-`continuedFrom`. Status is
+include `startedAt`, `completedAt`, `exitCode`, `reason`, `sessionId`,
+`continuable`, and `continuedFrom`. `continuable` is `true` when the task
+captured a CLI session, so it can be continued. Status is
 `Queued`, `Running`, `Succeeded`, `Failed`, or `Cancelled`. A read-only key
 can list and inspect these records, but cannot submit, cancel, or access
 output/logs. The following example saves the task ID from your own accepted

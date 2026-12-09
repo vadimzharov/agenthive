@@ -420,7 +420,8 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         {activeTab === "tasks" && instance.spec.mode !== "task" && (
           <TasksTab
             instance={instance}
-            onRunTask={(task) => { setRunTaskPrefill(task); setRunTaskOpen(true); }}
+            definition={cachedDefinition(instance.spec.agentType)}
+            onRunTask={(task, continueTask = false) => { setRunTaskPrefill(task ? { ...task, continueTask } : null); setRunTaskOpen(true); }}
             onRefresh={onRefresh}
           />
         )}
