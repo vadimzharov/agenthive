@@ -39,7 +39,9 @@ administrator-configured identity path instead.
 
 Preflight uses the same body as create, runs fast validation, and makes no
 changes. A full API key is required. Success is `200 OK`; validation errors
-are `400`, and name conflicts are `409`.
+are `400`, and name conflicts are `409`. Enabled capability sidecars cannot
+share a container port with another enabled sidecar or an AgentHive pod
+container; preflight and create both return `400` for a collision.
 
 ```sh
 curl -sS -X POST "$AH/api/instances/check" \
@@ -143,6 +145,30 @@ returns `201 Created` on success. This does not necessarily mean all workloads
 are ready: check `phase` separately for `Running`. Validation errors return
 `400`; an existing name returns `409`. An accepted create may later fail:
 inspect `applyError` after the request is observed.
+
+**Waited create can return 504 or 500 with the instance.** When the instance
+record was created but provisioning failed afterward (for example, a Helm
+pre-install hook such as the `clone-repo` Job didn't finish within Helm's
+timeout, or a container failed to start), the response is `504 Gateway
+Timeout` (for timeouts) or `500 Internal Server Error` (for other failures).
+The body is `CreatePendingError`:
+
+```json
+{
+  "error": "instance was created and the controller is retrying; stuck: hook clone-repo: pod Pending (0/3 nodes are available: 3 Insufficient cpu)",
+  "instanceExists": true,
+  "retrying": true,
+  "instance": { "spec": { "id": "...", "name": "..." }, "phase": "Failed" }
+}
+```
+
+The `error` field names what is stuck. Read `instance.spec.id` to identify
+the instance, then fix the problem or delete it, or wait (the controller
+keeps retrying). The instance's status message (visible with
+`GET /api/instances/{id}`) carries the same "what is stuck" information
+while the controller retries. Errors raised before the record exists keep
+their original codes: `400` for validation, `403` for field gating, `409`
+for conflicts.
 
 ### Environment variables and file credentials
 
@@ -298,6 +324,32 @@ to the agent's owner or an admin and to read-only API keys with access to
 the agent. Use the returned content to show or inspect a diff, then call
 `POST /api/instances/{id}/update` to apply the current custom skills. Add
 `?restart=true` only when the update should also restart the agent.
+
+### External URLs of extension capabilities
+
+Extension capabilities with a web interface, such as `code-server` and
+`web-share`, are configured through their surface setting in the
+capabilities map. `{"external": true}` with no `host` gets the default
+`hive-<id>-<hostSuffix>.<domain>` (the suffix comes from the capability
+definition); without a configured domain the request returns `400`. A
+`host` you supply is used as-is. This example turns on the web share's
+external URL:
+
+```sh
+curl -sS -X PUT "$AH/api/instances/$INSTANCE_ID" \
+  -H "Authorization: Bearer $AH_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"capabilities":{"web-share":{"share":{"external":true}}}}'
+```
+
+The instance then lists each exposed surface in `surfaceUrls`
+(`capability`, `key`, `label`, `url`, optional `username`, `password`).
+For entries with `"password": true`, `GET /api/instances/{id}/password`
+returns the value under `surfaces.<capability>.<key>`, for example
+`surfaces["web-share"]["share"]`. Like the other passwords there, it's
+fetched only on request and only for surfaces that have an external URL.
+The agent sees the URL as `AGENTHIVE_SHARE_URL` after its next restart
+(`restartPending` is set).
 
 ## Stop and start a persistent agent
 

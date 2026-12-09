@@ -6,7 +6,23 @@ given: the capability catalog, the toolbox images, and the custom skills.
 
 ![Harness — Capabilities catalog](../images/harness.png)
 
-The page has three tabs: **Capabilities**, **Toolbox**, and **Skills**.
+The page has four tabs: **Agents**, **Capabilities**, **Toolbox**, and **Skills**.
+
+## Agent definitions
+
+The **Agents** tab lists the built-in and custom agent definitions, their
+validation status, edit or version-pin status, and the number of agents using
+each definition. Select a definition to edit its YAML. Use **Validate** to
+check its fields before **Save**. Unsaved edits are protected when you select
+another definition, and the editor reports YAML syntax errors and server-side
+field errors below the text area.
+
+Definitions can include images, packages, and commands. Those run in every
+agent pod that uses the definition, so review the YAML before saving it.
+Custom definitions can be removed when no agents use them; if agents still
+refer to one, the page lists those agents in the delete error. Built-in
+definitions show their baseline for comparison and can be reset. A version-only
+pin can be cleared with **Use built-in version**.
 
 ## Capabilities catalog
 
@@ -161,8 +177,10 @@ doesn't restart any agent.
 Editing a custom skill marks agents that use it with a **Skills outdated**
 badge. The badge links to the update dialog, where you can review the
 skill-content diff and apply the library version. Editing skill content does
-not set **Restart pending**; adding or removing a skill from an agent still
-requires a restart.
+not set **Restart pending** for Claude Code and opencode, which reload skill
+files automatically. **Codex requires a restart** to pick up skill content
+changes. Adding or removing a skill from an agent still requires a restart
+for all agent types.
 
 The built-in skills that come with a capability aren't on this tab: edit one
 on that capability's **Skill** tab.

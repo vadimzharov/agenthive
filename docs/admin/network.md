@@ -18,7 +18,7 @@ capabilities there.
 Every agent's namespace gets a default-deny **ingress** policy: nothing can
 connect to the agent's pod except what an allow rule lets in. The allow
 rule `allow-exposed-ports` admits the agent's UI ports (4096, 7681, 8080,
-5800); who it admits them from depends on the setting below.
+8081, 5800); who it admits them from depends on the setting below.
 
 The Docker build and Container registry capabilities run in their own
 namespaces (`hive-<id>-build`, `hive-<id>-registry`), and their policies
@@ -128,6 +128,14 @@ other services in the cluster, the Kubernetes API server, your cloud's
 metadata service. That's deliberate: agents need git remotes, package
 registries and LLM APIs, and a safe allowlist for those depends on your
 cluster and providers.
+
+Claude Code and Codex agents also download their CLI from the npm registry
+when they start for the first time after an upgrade (and task agents on
+every run), from `registry.npmjs.org` by default. If agents can't reach it,
+set an internal mirror with the **npm registry** setting
+(`PUT /api/settings/npm-registry`), or point the agent definition at an
+image that already contains the CLI. Without registry access the pod stays
+in `Init:Error` and the agent's status shows npm's error.
 
 Consider adding your own egress NetworkPolicy, at least to block the cloud
 metadata address (`169.254.169.254`) and the Kubernetes API server, so a

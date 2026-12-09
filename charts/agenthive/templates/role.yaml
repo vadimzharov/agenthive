@@ -21,6 +21,12 @@ rules:
   - apiGroups: ["agenthive.io"]
     resources: ["agentcapabilities/status"]
     verbs: ["get", "update", "patch"]
+  - apiGroups: ["agenthive.io"]
+    resources: ["agentdefinitions"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["agenthive.io"]
+    resources: ["agentdefinitions/status"]
+    verbs: ["get", "update", "patch"]
   # Leader election for the AgentInstance controller (#140): one Lease in
   # this namespace, so only one AgentHive process applies changes.
   - apiGroups: ["coordination.k8s.io"]

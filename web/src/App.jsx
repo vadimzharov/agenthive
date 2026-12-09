@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { loadAgentDefinitions } from "./lib/agentDefinitions.js";
 import { Sidebar, MobileDrawer, MobileHeader } from "./components/Sidebar";
 import { AgentsPage } from "./components/AgentsPage";
 import { AgentPage } from "./components/AgentPage";
@@ -67,6 +68,10 @@ export default function App() {
   const [authMode, setAuthMode] = useState(null);
 
   // Check auth on mount (issues #224, #225).
+  useEffect(() => {
+    loadAgentDefinitions().catch(() => {});
+  }, []);
+
   useEffect(() => {
     api.getAuthConfig()
       .then((c) => setAuthMode(c.mode))
@@ -343,6 +348,7 @@ export default function App() {
     const resolved = resolveTab(activeView, availableTabs, instance?.spec.mode === "task", instance?.taskStatus === "Succeeded" || instance?.taskStatus === "Failed");
     page = (
       <AgentPage
+        key={instance?.spec?.id || activeView.id}
         instance={instance}
         instances={instances}
         onTagClick={(tag) => {

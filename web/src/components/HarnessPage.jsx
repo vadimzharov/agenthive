@@ -18,10 +18,12 @@ import { FleetSettings } from "./capabilities/FleetSettings";
 import { SkillEditor } from "./capabilities/SkillEditor";
 import { DefinitionTab } from "./capabilities/DefinitionTab";
 import { ToolboxImagesTable } from "./capabilities/ToolboxImagesTable";
+import { AgentDefinitionsSection } from "./AgentDefinitionsSection";
 
 const MAX_HEX_LABEL_LEN = 6;
 
 const TABS = [
+  { id: "agents", label: "Agents" },
   { id: "catalog", label: "Capabilities" },
   { id: "toolbox", label: "Toolbox" },
   { id: "skills", label: "Skills" },
@@ -37,6 +39,7 @@ export function HarnessPage({ instances = [] }) {
   // the banners. definitionRevision remounts the Definition tab after a reset.
   const [definition, setDefinition] = useState(null);
   const [definitionRevision, setDefinitionRevision] = useState(0);
+  const [agentDefinitionsDirty, setAgentDefinitionsDirty] = useState(false);
 
   const harnessOutdatedCount = useMemo(() => instances.filter((inst) => {
     if (!inst.updateAvailable || !inst.updateAvailable.reasons) return false;
@@ -100,7 +103,7 @@ export function HarnessPage({ instances = [] }) {
           <button
             key={t.id}
             type="button"
-            onClick={() => { setTab(t.id); if (t.id !== "catalog") setDetailId(null); }}
+            onClick={() => { if (tab === "agents" && agentDefinitionsDirty && !window.confirm("Discard your unsaved agent definition changes?")) return; setTab(t.id); if (t.id !== "catalog") setDetailId(null); }}
             className={cn(
               "pb-2.5 text-sm transition-colors border-b-2 -mb-px",
               tab === t.id
@@ -124,6 +127,7 @@ export function HarnessPage({ instances = [] }) {
           </CapabilityDetail>
         ) : <CatalogList instances={instances} onSelect={handleCatalogSelect} isAdmin />
       )}
+      {tab === "agents" && <AgentDefinitionsSection instances={instances} onDirtyChange={setAgentDefinitionsDirty} />}
       {tab === "toolbox" && (
         <>
           <ToolboxImagesTable instances={instances} />

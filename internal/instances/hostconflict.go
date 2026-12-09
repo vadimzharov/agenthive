@@ -275,7 +275,7 @@ func exposedHosts(spec StoredSpec) []exposedHostEntry {
 		hosts = append(hosts, exposedHostEntry{spec.BrowserHost, "browserHost"})
 	}
 	// opencodeTerminalHost iff agentType == opencode AND OpencodeTerminalEnabled AND persistent
-	if spec.AgentType == "opencode" && spec.OpencodeTerminalEnabled && spec.Mode != "task" && spec.OpencodeTerminalHost != "" {
+	if agentHasOptionalTerminal(spec.AgentType) && spec.OpencodeTerminalEnabled && spec.Mode != "task" && spec.OpencodeTerminalHost != "" {
 		hosts = append(hosts, exposedHostEntry{spec.OpencodeTerminalHost, "opencodeTerminalHost"})
 	}
 	// Extension surface hosts from spec.Capabilities.
@@ -352,9 +352,9 @@ func extractSurfaceHostsFromSettings(capID string, settings map[string]interface
 		if host == "" {
 			continue
 		}
-		// Only add if the surface is enabled (has a host or external flag).
-		external, _ := sm["external"].(bool)
-		if host == "" && !external {
+		// An explicit external:false means no route, even with a
+		// leftover host (same rule as getSurfaceHost).
+		if external, ok := sm["external"].(bool); ok && !external {
 			continue
 		}
 		*hosts = append(*hosts, exposedHostEntry{

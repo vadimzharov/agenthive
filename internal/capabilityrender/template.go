@@ -389,6 +389,7 @@ type ContainerPort struct {
 type VolumeMount struct {
 	Name      string `json:"name"`
 	MountPath string `json:"mountPath"`
+	ReadOnly  bool   `json:"readOnly,omitempty"`
 }
 
 // RawJSON is a raw JSON field.
@@ -600,6 +601,7 @@ func buildVolumeMounts(mounts []VolumeMount, capID string) []corev1.VolumeMount 
 		result = append(result, corev1.VolumeMount{
 			Name:      name,
 			MountPath: m.MountPath,
+			ReadOnly:  m.ReadOnly,
 		})
 	}
 	return result

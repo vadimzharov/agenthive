@@ -66,19 +66,40 @@ func firstContainerReason(statuses []corev1.ContainerStatus, init bool) string {
 		}
 		switch {
 		case cs.State.Waiting != nil && cs.State.Waiting.Reason != "" && !benignWaiting[cs.State.Waiting.Reason]:
-			return name + ": " + cs.State.Waiting.Reason + containerSuffix(cs)
+			msg := name + ": " + cs.State.Waiting.Reason + containerSuffix(cs)
+			// A crash-looping init container's last words (agent-cli-install's
+			// npm summary, #640) say why; the main container's are in its logs.
+			if t := cs.LastTerminationState.Terminated; init && t != nil && t.ExitCode != 0 {
+				msg += lastMessageLine(t.Message)
+			}
+			return msg
 		case cs.State.Terminated != nil && cs.State.Terminated.ExitCode != 0:
 			t := cs.State.Terminated
 			reason := t.Reason
 			if reason == "" {
 				reason = "Error"
 			}
-			return fmt.Sprintf("%s: %s (exit %d)", name, reason, t.ExitCode)
+			return fmt.Sprintf("%s: %s (exit %d)%s", name, reason, t.ExitCode, lastMessageLine(t.Message))
 		case !init && cs.State.Running != nil && !cs.Ready:
 			return name + ": running, not ready yet" + containerSuffix(cs)
 		}
 	}
 	return ""
+}
+
+// lastMessageLine is ": <the last non-empty line>" of a container's
+// termination message (e.g. agent-cli-install's one-line npm summary, #640),
+// capped at 300 characters, or "".
+func lastMessageLine(message string) string {
+	lines := strings.Split(strings.TrimSpace(message), "\n")
+	last := strings.TrimSpace(lines[len(lines)-1])
+	if last == "" {
+		return ""
+	}
+	if len(last) > 300 {
+		last = last[:300] + "…"
+	}
+	return ": " + last
 }
 
 func hasDataFullMessage(waiting *corev1.ContainerStateWaiting, terminated *corev1.ContainerStateTerminated) bool {

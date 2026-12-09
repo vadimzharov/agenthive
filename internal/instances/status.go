@@ -375,7 +375,7 @@ func controllerPersistentWorkloads(ctx context.Context, p *Provisioner, spec Sto
 		if capability != "" {
 			for i := range deployments.Items {
 				dep := &deployments.Items[i]
-				if dep.Labels[instanceIDLabel] != spec.ID {
+				if dep.Labels[instanceIDLabel] != spec.ID || !isAgentInstalledCapabilityWorkload(namespace, dep.Annotations) {
 					continue
 				}
 				replicas := int32(1)
@@ -399,7 +399,7 @@ func controllerPersistentWorkloads(ctx context.Context, p *Provisioner, spec Sto
 			}
 			for i := range statefulSets.Items {
 				sts := &statefulSets.Items[i]
-				if sts.Labels[instanceIDLabel] != spec.ID {
+				if sts.Labels[instanceIDLabel] != spec.ID || !isAgentInstalledCapabilityWorkload(namespace, sts.Annotations) {
 					continue
 				}
 				replicas := int32(1)
@@ -426,6 +426,15 @@ func controllerPersistentWorkloads(ctx context.Context, p *Provisioner, spec Sto
 	}
 
 	return states, "", nil
+}
+
+// isAgentInstalledCapabilityWorkload accepts only objects in the Helm
+// release AgentHive installs for this capability namespace. Capability
+// namespaces are also writable by the agent, so the instance label alone
+// does not establish ownership.
+func isAgentInstalledCapabilityWorkload(namespace string, annotations map[string]string) bool {
+	return annotations["meta.helm.sh/release-name"] == namespace &&
+		annotations["meta.helm.sh/release-namespace"] == namespace
 }
 
 func findWorkloadState(w workloadKind, deployments *appsv1.DeploymentList, statefulSets *appsv1.StatefulSetList) (workloadState, bool) {
@@ -494,7 +503,7 @@ func (p *Provisioner) labelCapabilityWorkloads(ctx context.Context, spec StoredS
 	patch := []byte(fmt.Sprintf(`{"metadata":{"labels":{%q:%q}}}`, instanceIDLabel, spec.ID))
 	for i := range deployments {
 		dep := &deployments[i]
-		if dep.Labels[instanceIDLabel] == spec.ID {
+		if dep.Labels[instanceIDLabel] == spec.ID || !isAgentInstalledCapabilityWorkload(namespace, dep.Annotations) {
 			continue
 		}
 		if _, err := p.k8s.AppsV1().Deployments(namespace).Patch(ctx, dep.Name, types.MergePatchType, patch, metav1.PatchOptions{}); err != nil {
@@ -503,7 +512,7 @@ func (p *Provisioner) labelCapabilityWorkloads(ctx context.Context, spec StoredS
 	}
 	for i := range statefulSets {
 		sts := &statefulSets[i]
-		if sts.Labels[instanceIDLabel] == spec.ID {
+		if sts.Labels[instanceIDLabel] == spec.ID || !isAgentInstalledCapabilityWorkload(namespace, sts.Annotations) {
 			continue
 		}
 		if _, err := p.k8s.AppsV1().StatefulSets(namespace).Patch(ctx, sts.Name, types.MergePatchType, patch, metav1.PatchOptions{}); err != nil {

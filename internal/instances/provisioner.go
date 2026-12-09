@@ -20,6 +20,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	apiMeta "k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -73,6 +74,8 @@ type Provisioner struct {
 	// from AgentCapability CRs (issue #325). Nil if not set.
 	extensionRenderer *ExtensionRenderer
 	workloadClient    client.Client
+	definitionClient  client.Client
+	definitionNS      string
 	capabilityCharts  capabilityChartInstaller
 	internalTLS       *agenthivetls.Controller
 	taskExecutor      TaskExec
@@ -155,6 +158,58 @@ func (p *Provisioner) SetCapabilityClient(c client.Client, namespace string) {
 // Deployments and StatefulSets for workload readiness checks (#395).
 func (p *Provisioner) SetWorkloadClient(c client.Client) {
 	p.workloadClient = c
+}
+
+// SetDefinitionClient injects the single source used for built-in definition lookups.
+func (p *Provisioner) SetDefinitionClient(c client.Client, namespace string) {
+	p.definitionClient, p.definitionNS = c, namespace
+	installDefinitionLookup(p)
+}
+
+func (p *Provisioner) validateAgentDefinition(ctx context.Context, agentType AgentType) error {
+	if p.definitionClient == nil {
+		return nil
+	}
+	var d v1alpha1.AgentDefinition
+	if err := p.definitionClient.Get(ctx, types.NamespacedName{Namespace: p.definitionNS, Name: string(agentType)}, &d); err != nil {
+		return fmt.Errorf("agent definition %q is unavailable: %w", agentType, err)
+	}
+	c := apiMeta.FindStatusCondition(d.Status.Conditions, "Valid")
+	if c == nil || c.Status != metav1.ConditionTrue {
+		reason := "definition has not been validated"
+		if c != nil {
+			reason = c.Reason + ": " + c.Message
+		}
+		return fmt.Errorf("agent definition %q is invalid: %s", d.Name, reason)
+	}
+	return nil
+}
+
+// agentProfile reads the validated definition at the runtime boundary. The
+// legacy registry remains the fallback for isolated unit fixtures that do
+// not inject a Kubernetes definition client.
+func (p *Provisioner) agentProfile(ctx context.Context, agentType AgentType) AgentProfile {
+	if p.definitionClient == nil {
+		return agentProfiles[agentType]
+	}
+	var d v1alpha1.AgentDefinition
+	if err := p.definitionClient.Get(ctx, types.NamespacedName{Namespace: p.definitionNS, Name: string(agentType)}, &d); err != nil {
+		return agentProfiles[agentType]
+	}
+	c := apiMeta.FindStatusCondition(d.Status.Conditions, "Valid")
+	if c == nil || c.Status != metav1.ConditionTrue {
+		return agentProfiles[agentType]
+	}
+	profile := AgentProfile{DisplayName: d.Spec.DisplayName, ConfigHomePath: d.Spec.Paths.Config, ConfigOwner: d.Spec.User.Name, ConfigSaveExcludes: append([]string(nil), d.Spec.SaveConfig.Excludes...), TerminalAlwaysOn: d.Spec.Interactive != nil && d.Spec.Interactive.Terminal != nil}
+	if d.Spec.Adapter == "opencode" {
+		profile.SupportsOpencodeConfig = true
+	}
+	for _, f := range d.Spec.Files {
+		if f.Path == "/etc/codex/config.toml" {
+			profile.SupportsCodexConfig = true
+		}
+	}
+	return profile
 }
 
 // SetInternalTLSController enables CA publication before an agent release is installed.
@@ -305,6 +360,9 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	if err != nil {
 		return nil, err
 	}
+	if err := p.validateAgentDefinition(ctx, agentType); err != nil {
+		return nil, err
+	}
 	if _, err := syncTerminalTTYIngressHost(agentType, nil, req.Capabilities, req.IngressHost); err != nil {
 		return nil, err
 	}
@@ -365,16 +423,8 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		}
 
 	}
-	if (req.RestoreConfigFrom != "" || req.RestoreConfigFromID != "") && agentProfiles[agentType].ConfigHomePath == "" {
+	if (req.RestoreConfigFrom != "" || req.RestoreConfigFromID != "") && p.agentProfile(ctx, agentType).ConfigHomePath == "" {
 		return nil, fmt.Errorf("restoreConfigFrom is not supported for %q instances", agentType)
-	}
-	// Admin-overridable (Settings panel / AgentSettingsStore), falling
-	// back to agentProfiles' own hardcoded default -- not profile's
-	// fields directly, so a saved override actually takes effect on
-	// every new instance of that type, not just in what the UI shows.
-	defaultRepository, defaultTag, err := p.agentSettings.Get(ctx, agentType)
-	if err != nil {
-		return nil, fmt.Errorf("resolving default image for agentType %q: %w", agentType, err)
 	}
 	// Snapshotted now, not re-resolved on every Update -- see
 	// StoredSpec.StorageClassName's doc comment.
@@ -443,20 +493,23 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	}
 
 	spec := StoredSpec{
-		Tags:                        req.Tags,
-		ParentID:                    req.ParentID,
-		DeletionProtection:          req.DeletionProtection,
-		Name:                        req.Name,
-		ID:                          id,
-		Namespace:                   instanceNamespace(id),
-		Provisioning:                true,
-		AgentType:                   agentType,
-		Owner:                       ActorFrom(ctx),
-		WorkloadName:                agentWorkloadName(agentType, firstAgentIndex),
-		RuntimeClassName:            firstNonEmpty(req.RuntimeClassName, gatingSettings.DefaultRuntimeClass),
-		ReadOnlyRootFilesystem:      req.ReadOnlyRootFilesystem,
-		ImageRepository:             firstNonEmpty(req.ImageRepository, defaultRepository),
-		ImageTag:                    firstNonEmpty(req.ImageTag, defaultTag),
+		Tags:                   req.Tags,
+		ParentID:               req.ParentID,
+		DeletionProtection:     req.DeletionProtection,
+		Name:                   req.Name,
+		ID:                     id,
+		Namespace:              instanceNamespace(id),
+		Provisioning:           true,
+		AgentType:              agentType,
+		Owner:                  ActorFrom(ctx),
+		WorkloadName:           agentWorkloadName(agentType, firstAgentIndex),
+		RuntimeClassName:       firstNonEmpty(req.RuntimeClassName, gatingSettings.DefaultRuntimeClass),
+		ReadOnlyRootFilesystem: req.ReadOnlyRootFilesystem,
+		// Only an explicitly requested image is stored (an override);
+		// otherwise the agent follows its definition's image (#640), resolved
+		// at render time by effectiveAgentImage.
+		ImageRepository:             req.ImageRepository,
+		ImageTag:                    req.ImageTag,
 		ToolsImageRepository:        firstNonEmpty(req.ToolsImageRepository, defaultToolsRepository),
 		ToolsImageTag:               firstNonEmpty(req.ToolsImageTag, defaultToolsTag),
 		ToolsDeliveryMode:           toolsDeliveryMode,
@@ -512,6 +565,9 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	if req.IngressHost != nil {
 		spec.IngressHost = *req.IngressHost
 	}
+	if err := fillExtensionSurfaceDefaultHosts(&spec, nil, extensions, domain); err != nil {
+		return nil, err
+	}
 	normalizeCapabilities(&spec)
 	applyCreateHosts(&spec, req, domain, exposeByDefault)
 	if wantDefaultTerminal {
@@ -530,6 +586,9 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		}
 	}
 	normalizeCapabilities(&spec)
+	if err := p.validateCapabilityContainerPorts(ctx, &spec); err != nil {
+		return nil, err
+	}
 	if err := p.validateAgentEnvNames(ctx, spec); err != nil {
 		return nil, err
 	}
@@ -578,7 +637,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	// failure leaves it listed as Failed with the reason, to fix or delete
 	// -- no rollback.
 	inst, err := p.finishRequest(ctx, spec, reqID, wait)
-	if err == nil && req.OpencodeConfigJSON != "" && agentProfiles[spec.AgentType].SupportsOpencodeConfig {
+	if err == nil && req.OpencodeConfigJSON != "" && p.agentProfile(ctx, spec.AgentType).SupportsOpencodeConfig {
 		inst.OpencodeConfigRegenerated = opencodeConfigRegenerated(spec, "")
 	}
 	return inst, err
@@ -681,7 +740,7 @@ func defaultOpencodeTerminalEnabled(agentType AgentType, mode string, requested 
 	if requested != nil {
 		return *requested
 	}
-	return agentType == AgentOpenCode && mode != "task"
+	return agentHasOptionalTerminal(agentType) && mode != "task"
 }
 
 func applyCreateHosts(spec *StoredSpec, req CreateRequest, domain string, exposeByDefault bool) {
@@ -1017,6 +1076,9 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 	if err != nil {
 		return checkCreateWarnings{}, err
 	}
+	if err := p.validateAgentDefinition(ctx, checkAgentType); err != nil {
+		return checkCreateWarnings{}, err
+	}
 	defaultCPU, defaultMemory, defaultLimit, err := p.agentSettings.GetResourceDefaults(ctx, checkAgentType)
 	if err != nil {
 		return checkCreateWarnings{}, fmt.Errorf("resolving default resources for agentType %q: %w", checkAgentType, err)
@@ -1152,7 +1214,7 @@ func (p *Provisioner) effectiveDefaultMemoryLimit(ctx context.Context, agentType
 func applyUpdateHosts(spec *StoredSpec, req UpdateRequest) {
 	if req.IngressHost != nil {
 		spec.IngressHost = *req.IngressHost
-		if spec.AgentType == AgentClaude || spec.AgentType == AgentCodex {
+		if isTerminalAgent(spec.AgentType) {
 			if raw := spec.Capabilities["terminal"]; len(raw) > 0 {
 				var terminal map[string]json.RawMessage
 				var tty map[string]json.RawMessage
@@ -1460,6 +1522,9 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	if existing.Deleting {
 		return nil, ErrNotFound
 	}
+	if err := p.validateAgentDefinition(ctx, existing.AgentType); err != nil {
+		return nil, err
+	}
 	if err := p.validateUpdateGating(ctx, req, existing); err != nil {
 		return nil, err
 	}
@@ -1534,6 +1599,8 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	if req.Tags != nil {
 		spec.Tags = req.Tags
 	}
+	// Keep the stored map to compare after capability updates.
+	storedCapabilities := maps.Clone(existing.Capabilities)
 	if req.DeletionProtection != nil {
 		spec.DeletionProtection = *req.DeletionProtection
 	}
@@ -1705,7 +1772,7 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	// Apply default host for claude/codex TTY when the user requested
 	// external:true without an explicit host — same pattern as opencode's
 	// terminal in applyUpdateDefaultHosts.
-	if wantDefaultTTY && (spec.AgentType == AgentClaude || spec.AgentType == AgentCodex) {
+	if wantDefaultTTY && isTerminalAgent(spec.AgentType) {
 		domain, err := p.agentSettings.GetDomain(ctx)
 		if err != nil {
 			return nil, fmt.Errorf("resolving default domain: %w", err)
@@ -1720,7 +1787,7 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 		}
 		spec.Capabilities["terminal"] = marshalSurfaceCapability("tty", host)
 	}
-	if spec.AgentType == AgentClaude || spec.AgentType == AgentCodex {
+	if isTerminalAgent(spec.AgentType) {
 		if req.IngressHost != nil {
 			if spec.Capabilities == nil {
 				spec.Capabilities = make(map[string]json.RawMessage)
@@ -1735,7 +1802,13 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 			}
 		}
 	}
+	if err := p.fillSurfaceDefaultHosts(ctx, &spec, storedCapabilities, extensions); err != nil {
+		return nil, err
+	}
 	normalizeCapabilities(&spec)
+	if err := p.validateCapabilityContainerPorts(ctx, &spec); err != nil {
+		return nil, err
+	}
 	if err := p.validateAgentEnvNames(ctx, spec); err != nil {
 		return nil, err
 	}
@@ -1824,7 +1897,7 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 		}
 	}
 	inst, err := p.finishRequest(ctx, spec, reqID, wait)
-	if err == nil && req.OpencodeConfigJSON != nil && agentProfiles[spec.AgentType].SupportsOpencodeConfig {
+	if err == nil && req.OpencodeConfigJSON != nil && p.agentProfile(ctx, spec.AgentType).SupportsOpencodeConfig {
 		previous, _ := buildOpencodeConfigJSON(*existing)
 		inst.OpencodeConfigRegenerated = opencodeConfigRegenerated(spec, previous)
 	}
@@ -1912,6 +1985,11 @@ func (p *Provisioner) UpdateInstance(ctx context.Context, id string, restart boo
 func (p *Provisioner) finishRequest(ctx context.Context, spec StoredSpec, requestID string, wait bool) (*Instance, error) {
 	if wait {
 		if _, err := p.store.WaitForRequest(ctx, spec.ID, requestID); err != nil {
+			latest, getErr := p.store.GetByID(context.WithoutCancel(ctx), spec.ID)
+			if getErr == nil {
+				inst := p.toInstance(context.WithoutCancel(ctx), *latest)
+				return inst, &CreatePendingError{Instance: inst, Cause: err, Stuck: p.cloneHookStatus(context.WithoutCancel(ctx), spec), Timeout: errors.Is(err, errStillApplying) || errors.Is(err, context.DeadlineExceeded) || strings.Contains(strings.ToLower(err.Error()), "timed out")}
+			}
 			return nil, err
 		}
 	}
@@ -1921,6 +1999,18 @@ func (p *Provisioner) finishRequest(ctx context.Context, spec StoredSpec, reques
 	}
 	return p.toInstance(ctx, *latest), nil
 }
+
+// CreatePendingError means Create persisted an instance, but its first
+// reconciliation failed while the controller continues retrying.
+type CreatePendingError struct {
+	Instance *Instance
+	Cause    error
+	Stuck    string
+	Timeout  bool
+}
+
+func (e *CreatePendingError) Error() string { return e.Cause.Error() }
+func (e *CreatePendingError) Unwrap() error { return e.Cause }
 
 // Delete uninstalls the Helm release and deletes the whole namespace --
 // which takes every Secret/ConfigMap/PVC in it down too. PVC deletion
@@ -2472,7 +2562,13 @@ func (p *Provisioner) validateCreateCapabilities(ctx context.Context, req Create
 	if _, _, err := translateCreateFlatToCapabilities(&req, &spec, extensions); err != nil {
 		return err
 	}
+	if err := p.fillSurfaceDefaultHosts(ctx, &spec, nil, extensions); err != nil {
+		return err
+	}
 	normalizeCapabilities(&spec)
+	if err := p.validateCapabilityContainerPorts(ctx, &spec); err != nil {
+		return err
+	}
 	return validateCapabilitiesMap(&spec, agentType, mode, extensions)
 }
 
@@ -2481,7 +2577,7 @@ func (p *Provisioner) validateCreateCapabilities(ctx context.Context, req Create
 // validates the result.
 func (p *Provisioner) validateUpdateCapabilities(ctx context.Context, existing *StoredSpec, req UpdateRequest) error {
 	if req.Capabilities == nil {
-		return nil
+		return p.validateCapabilityContainerPorts(ctx, existing)
 	}
 	proposed := *existing
 	proposed.Capabilities = maps.Clone(existing.Capabilities)
@@ -2490,7 +2586,13 @@ func (p *Provisioner) validateUpdateCapabilities(ctx context.Context, existing *
 	if _, _, _, err := translateUpdateFlatToCapabilities(&req, &proposed, extensions); err != nil {
 		return err
 	}
+	if err := p.fillSurfaceDefaultHosts(ctx, &proposed, existing.Capabilities, extensions); err != nil {
+		return err
+	}
 	normalizeCapabilities(&proposed)
+	if err := p.validateCapabilityContainerPorts(ctx, &proposed); err != nil {
+		return err
+	}
 	return validateCapabilitiesMap(&proposed, existing.AgentType, existing.Mode, extensions)
 }
 
@@ -2603,7 +2705,9 @@ func (p *Provisioner) toInstanceWithLibraryAndFingerprint(ctx context.Context, s
 	if spec.OpencodeTerminalHost != "" {
 		inst.OpencodeTerminalURL = "https://" + spec.OpencodeTerminalHost
 	}
-	inst.TerminalEnabled = agentProfiles[spec.AgentType].TerminalAlwaysOn || spec.OpencodeTerminalEnabled
+	inst.SurfaceURLs = p.extensionSurfaceURLs(ctx, spec)
+	profile := p.agentProfile(ctx, spec.AgentType)
+	inst.TerminalEnabled = profile.TerminalAlwaysOn || spec.OpencodeTerminalEnabled
 	inst.ToolboxEnabled = !spec.ToolboxDisabled
 	inst.CloneTargets = planClone(spec.cloneRepos(), spec.CloneIntoSubdir)
 	inst.TaskStatus = spec.TaskStatus
@@ -2619,13 +2723,18 @@ func (p *Provisioner) toInstanceWithLibraryAndFingerprint(ctx context.Context, s
 	inst.RequestID = spec.RequestID
 	inst.ObservedRequestID = spec.ObservedRequest
 	inst.ApplyError = spec.ReconcileError
+	if inst.ApplyError == "" {
+		if definitionErr := p.validateAgentDefinition(ctx, spec.AgentType); definitionErr != nil {
+			inst.ApplyError = definitionErr.Error()
+		}
+	}
 	inst.Steps = spec.Steps
 	inst.StepsRequestID = spec.StepsRequest
 	inst.Conditions = spec.Conditions
 	if spec.RequestID == spec.ObservedRequest && spec.ReconcileError == "" {
 		inst.ReplacedStuckPods = spec.ReplacedStuckPods
 	}
-	if agentProfiles[spec.AgentType].SupportsOpencodeConfig {
+	if profile.SupportsOpencodeConfig {
 		// Can only fail on invalid stored JSON, which Create/Update now
 		// reject up front; an empty effective file is the safe fallback.
 		inst.OpencodeConfigEffective, _ = buildOpencodeConfigJSON(spec)
@@ -3078,7 +3187,12 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 	// ANTHROPIC_API_KEY; skip the whole mechanism for agent types that
 	// don't support it rather than mount a ConfigMap nothing reads.
 	var opencodeConfigJSON string
-	if agentProfiles[spec.AgentType].SupportsOpencodeConfig {
+	profile := p.agentProfile(ctx, spec.AgentType)
+	agentValues, agentValuesErr := p.buildAgentValues(ctx, spec)
+	if agentValuesErr != nil {
+		return nil, agentValuesErr
+	}
+	if profile.SupportsOpencodeConfig {
 		var err error
 		opencodeConfigJSON, err = buildOpencodeConfigJSON(spec)
 		if err != nil {
@@ -3089,14 +3203,21 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 	// AgentProfile.SupportsCodexConfig's doc comment for why this isn't
 	// the same code path as opencodeConfigJSON above.
 	var codexConfigTOML string
-	if agentProfiles[spec.AgentType].SupportsCodexConfig {
-		var err error
-		codexConfigTOML, err = buildCodexConfigTOML(spec)
-		if err != nil {
-			return nil, fmt.Errorf("building codex config.toml: %w", err)
+	if profile.SupportsCodexConfig {
+		// Rendered from the Codex definition's config.toml template
+		// (buildAgentValues), byte-identical to the old Go builder.
+		files := agentValues["files"].([]map[string]interface{})
+		for _, file := range files {
+			if file["path"] == "/etc/codex/config.toml" {
+				codexConfigTOML, _ = file["content"].(string)
+			}
 		}
 	}
 
+	imageRepository, imageTag, err := p.effectiveAgentImage(ctx, spec)
+	if err != nil {
+		return nil, err
+	}
 	customEnv := escapedEnvValues(spec.Env)
 	metadata := p.credentialMetadata(ctx)
 	for _, id := range credentialRefs(spec.FileCredentialIDs, spec.FileCredentialNames) {
@@ -3109,6 +3230,8 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 		"instanceId":  spec.ID,
 		"agenthiveCA": map[string]interface{}{"enabled": p.internalTLS != nil},
 		"agentType":   string(spec.AgentType),
+		// The npm registry agent-cli-install uses (#640); "" = npm's default.
+		"npmRegistry": inputs.npmRegistry,
 		// Always the resolved name, never left to the chart's own
 		// <agentType>-<NN> derivation -- see workload.go. Pre-#38
 		// instances resolve to "opencode" here, which keeps their
@@ -3123,8 +3246,8 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 		"mode":    firstNonEmpty(spec.Mode, "persistent"),
 		"stopped": spec.Stopped,
 		"image": map[string]interface{}{
-			"repository": spec.ImageRepository,
-			"tag":        spec.ImageTag,
+			"repository": imageRepository,
+			"tag":        imageTag,
 		},
 		"toolsImage": map[string]interface{}{
 			"repository": spec.ToolsImageRepository,
@@ -3193,6 +3316,9 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 		"restoreConfig": map[string]interface{}{
 			"enabled": spec.RestoredConfigFrom != "",
 		},
+	}
+	if agentValues != nil {
+		values["agent"] = agentValues
 	}
 
 	if opencodeConfigJSON != "" {
@@ -4019,4 +4145,32 @@ func (p *Provisioner) teardownOrphanCapabilityNamespaces(ctx context.Context, sp
 		}
 	}
 	return deleted, nil
+}
+
+// legacyDefaultImages are the built-in default images before #640. Agents
+// created before then stored the default as if it were an override (the
+// create path and the Create dialog both filled it in), so these values are
+// treated as "no override" and follow the definition again.
+var legacyDefaultImages = map[AgentType]string{
+	AgentOpenCode: "ghcr.io/anomalyco/opencode:latest",
+	AgentClaude:   "node:22-alpine",
+	AgentCodex:    "node:22-alpine",
+}
+
+// effectiveAgentImage is the image the agent container runs: the instance's
+// own override, else the definition's image (an npm definition's base image)
+// with any admin default override (Settings, AgentSettingsStore.Get).
+func (p *Provisioner) effectiveAgentImage(ctx context.Context, spec StoredSpec) (string, string, error) {
+	repo, tag := spec.ImageRepository, spec.ImageTag
+	if repo != "" && repo+":"+tag != legacyDefaultImages[spec.AgentType] {
+		return repo, tag, nil
+	}
+	if p.agentSettings == nil {
+		return repo, tag, nil
+	}
+	defaultRepo, defaultTag, err := p.agentSettings.Get(ctx, spec.AgentType)
+	if err != nil {
+		return "", "", fmt.Errorf("resolving default image for agentType %q: %w", spec.AgentType, err)
+	}
+	return defaultRepo, defaultTag, nil
 }

@@ -97,9 +97,8 @@ type AgentInstanceSpec struct {
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="namespace is immutable"
 	Namespace string `json:"namespace"`
 
-	// AgentType is the coding agent this instance runs.
+	// AgentType is the id of a valid AgentDefinition.
 	// +required
-	// +kubebuilder:validation:Enum=opencode;claude;codex
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="agentType is immutable"
 	AgentType string `json:"agentType"`
 

@@ -1,5 +1,5 @@
 {{- if eq .Values.mode "task" }}
-{{- if and .Values.opencodeTerminal.enabled (or (eq .Values.agentType "claude") (eq .Values.agentType "codex")) }}
+{{- if and .Values.opencodeTerminal.enabled (ne .Values.agent.interactive.kind "web") }}
 {{- fail (printf "opencodeTerminal.enabled has no effect for agentType: %s, which already runs its own terminal as the pod's only UI -- leave this false for that agent type." .Values.agentType) }}
 {{- end }}
 # A one-shot Job, not the StatefulSet templates/statefulset.yaml renders
@@ -12,8 +12,7 @@
 # entrypoint with its own inline script; this Job does NOT repeat that
 # pattern, since it genuinely needs the same setup dance the StatefulSet
 # already gets, just with a different final exec line (see
-# files/opencode-entrypoint.sh's and files/claude-entrypoint.sh's
-# AGENT_TASK_INSTRUCTIONS branch).
+# files/agent-entrypoint.sh's AGENT_TASK_INSTRUCTIONS branch).
 #
 # backoffLimit: 0, same reasoning as clone-job.yaml: a task failing is
 # either a real, deterministic failure (bad instructions, a tool the
@@ -81,6 +80,7 @@ spec:
         {{- if ne .Values.toolsDeliveryMode "image-volume" }}
         {{- include "agenthive-instance.toolchainInitContainerItems" . | nindent 6 }}
         {{- end }}
+        {{- include "agenthive-instance.cliInstallInitContainer" . | nindent 8 }}
         {{- if .Values.sshSecretName }}
         - name: ssh-stage
           image: {{ include "agenthive-instance.runtimeImageRef" . | quote }}
@@ -187,18 +187,20 @@ spec:
             {{- toYaml .Values.browserHeadless.resources | nindent 12 }}
         {{- end }}
       containers:
-        {{- if eq .Values.agentType "claude" }}
+        {{- $agent := .Values.agent }}
+        {{- $home := $agent.user.home }}
+        # ONE agent container for every agent definition (#639); see the
+        # matching comment in statefulset.yaml. In task mode the entrypoint
+        # runs the definition's task command once and exits.
         - name: agent
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
           command:
             - {{ include "agenthive-instance.tini" . }}
             - "--"
             - /bin/sh
-            - /etc/agent-entrypoint/claude-entrypoint.sh
-          # The vendor image has no WORKDIR (the old custom image's
-          # `WORKDIR /workspace` went away with it) -- issue #46. The
-          # entrypoint then cd's into AGENT_WORKDIR (a cloned repo's own
-          # subdirectory, when there's exactly one) before starting tmux.
+            - /etc/agent-entrypoint/agent-entrypoint.sh
+          # The vendor image has no WORKDIR, so the task would run in / and
+          # never see the cloned repo (issues #46, #603).
           workingDir: /workspace
           envFrom:
             - secretRef:
@@ -212,140 +214,15 @@ spec:
             - name: AGENT_WORKDIR
               value: {{ include "agenthive-instance.agentWorkdir" . | quote }}
             - name: HOME
-              value: /home/claude
-            {{- include "agenthive-instance.toolchainEnv" (dict "ctx" . "cli" "claude-cli") | nindent 12 }}
+              value: {{ $home | quote }}
+            {{- include "agenthive-instance.toolchainEnv" (dict "ctx" . "cliBin" ($agent.cliBin | default "")) | nindent 12 }}
             - name: TZ
               value: {{ .Values.timezone | quote }}
-            # Same as statefulset.yaml -- for consistency. Task mode uses
-            # an emptyDir for config so nothing persists, making this a
-            # no-op, but it prevents confusion if the env var is missing.
-            - name: CLAUDE_CONFIG_DIR
-              value: /home/claude/.claude
-            # Persist .gitconfig on the PVC so user git settings (aliases,
-            # identity) survive pod restarts -- issue #179.
-            - name: GIT_CONFIG_GLOBAL
-              value: /home/claude/.claude/.gitconfig
-            - name: AGENT_TASK_INSTRUCTIONS
-              value: {{ .Values.task.instructions | quote }}
-            - name: AGENTHIVE_BUILDKIT_ENABLED
-              value: {{ .Values.buildkit.enabled | quote }}
-            - name: AGENTHIVE_TASK_READINESS_TIMEOUT_SECONDS
-              value: {{ .Values.task.readiness.timeoutSeconds | quote }}
-            - name: BUILDKIT_HOST
-              value: {{ if .Values.buildkit.enabled -}}
-                "tcp://{{ .Release.Name }}-buildkitd.{{ .Values.buildkit.namespace }}.svc:1234"
-              {{- else -}}
-                {{ .Values.buildkit.externalHost | quote }}
-              {{- end }}
-{{- include "agenthive-instance.buildkitEnv" . | nindent 12 }}
-            {{- if .Values.llm.enabled }}
-            - name: ANTHROPIC_BASE_URL
-              value: {{ .Values.llm.baseUrl | quote }}
-            {{- if .Values.llm.model }}
-            - name: ANTHROPIC_MODEL
-              value: {{ .Values.llm.model | quote }}
+            # The definition's own env and, with a gateway, its llm.env.
+            {{- range $agent.env }}
+            - name: {{ .name }}
+              value: {{ .value | quote }}
             {{- end }}
-            {{- end }}
-            {{- if or .Values.browser.enabled .Values.browserHeadless.enabled }}
-            - name: BROWSER_CDP_URL
-              value: "http://127.0.0.1:9222"
-            {{- end }}
-          {{- include "agenthive-instance.customEnv" . | nindent 12 }}
-          securityContext:
-            {{- if .Values.readOnlyRootFilesystem }}
-            readOnlyRootFilesystem: true
-            {{- end }}
-            runAsUser: 1000
-            runAsGroup: 1000
-            runAsNonRoot: true
-            allowPrivilegeEscalation: false
-            capabilities:
-              drop: ["ALL"]
-          volumeMounts:
-            {{- if .Values.readOnlyRootFilesystem }}
-            - name: tmp
-              mountPath: /tmp
-            {{- end }}
-            {{- include "agenthive-instance.caMount" . | nindent 12 }}
-            {{- include "agenthive-instance.toolchainMounts" . | nindent 12 }}
-            {{- include "agenthive-instance.buildkitMounts" . | nindent 12 }}
-            - name: agent-entrypoint
-              mountPath: /etc/agent-entrypoint
-              readOnly: true
-            - name: agenthive-path
-              mountPath: /etc/profile.d/agenthive-path.sh
-              subPath: agenthive-path.sh
-              readOnly: true
-            - name: home
-              mountPath: /home/claude
-            - name: config
-              mountPath: /home/claude/.claude
-            - name: data
-              mountPath: /home/claude/.cache
-            - name: workspace
-              mountPath: /workspace
-            - name: file-credentials
-              mountPath: /etc/agenthive/files
-              readOnly: true
-            - name: passwd-overlay
-              mountPath: /etc/passwd
-              subPath: passwd
-              readOnly: true
-            - name: passwd-overlay
-              mountPath: /etc/group
-              subPath: group
-              readOnly: true
-            {{- if .Values.sshSecretName }}
-            - name: ssh-staging
-              mountPath: /home/claude/.ssh
-              subPath: ssh
-            {{- end }}
-            {{- if .Values.dockerConfigSecretName }}
-            - name: docker-config
-              mountPath: /home/claude/.docker
-              readOnly: true
-            {{- end }}
-            {{- range $name, $skill := $.Values.skills }}
-            {{- if $skill.enabled }}
-            - name: skill-{{ $name }}
-              mountPath: /home/claude/.claude/skills/{{ $name }}
-              readOnly: true
-            {{- end }}
-            {{- end }}
-          resources:
-            {{- toYaml .Values.resources | nindent 12 }}
-        {{- else if eq .Values.agentType "codex" }}
-        - name: agent
-          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
-          command:
-            - {{ include "agenthive-instance.tini" . }}
-            - "--"
-            - /bin/sh
-            - /etc/agent-entrypoint/codex-entrypoint.sh
-          # The vendor image has no WORKDIR (the old custom image's
-          # `WORKDIR /workspace` went away with it) -- issue #46. The
-          # entrypoint then cd's into AGENT_WORKDIR (a cloned repo's own
-          # subdirectory, when there's exactly one) before starting tmux.
-          workingDir: /workspace
-          envFrom:
-            - secretRef:
-                name: {{ include "agenthive-instance.agentName" . }}-server-auth
-            {{- if .Values.envSecretName }}
-            - secretRef:
-                name: {{ .Values.envSecretName }}
-            {{- end }}
-          env:
-            {{- include "agenthive-instance.caEnv" . | nindent 12 }}
-            - name: AGENT_WORKDIR
-              value: {{ include "agenthive-instance.agentWorkdir" . | quote }}
-            - name: HOME
-              value: /home/codex
-            {{- include "agenthive-instance.toolchainEnv" (dict "ctx" . "cli" "codex-cli") | nindent 12 }}
-            - name: TZ
-              value: {{ .Values.timezone | quote }}
-            # Persist .gitconfig on the emptyDir so git works during the task.
-            - name: GIT_CONFIG_GLOBAL
-              value: /home/codex/.codex/.gitconfig
             - name: AGENT_TASK_INSTRUCTIONS
               value: {{ .Values.task.instructions | quote }}
             - name: AGENTHIVE_BUILDKIT_ENABLED
@@ -390,11 +267,11 @@ spec:
               subPath: agenthive-path.sh
               readOnly: true
             - name: home
-              mountPath: /home/codex
+              mountPath: {{ $home }}
             - name: config
-              mountPath: /home/codex/.codex
+              mountPath: {{ $agent.paths.config }}
             - name: data
-              mountPath: /home/codex/.cache
+              mountPath: {{ $agent.paths.data }}
             - name: workspace
               mountPath: /workspace
             - name: file-credentials
@@ -410,19 +287,34 @@ spec:
               readOnly: true
             {{- if .Values.sshSecretName }}
             - name: ssh-staging
-              mountPath: /home/codex/.ssh
+              mountPath: {{ $home }}/.ssh
               subPath: ssh
             {{- end }}
             {{- if .Values.dockerConfigSecretName }}
             - name: docker-config
-              mountPath: /home/codex/.docker
+              mountPath: {{ $home }}/.docker
               readOnly: true
             {{- end }}
+            {{- if $agent.paths.skills }}
             {{- range $name, $skill := $.Values.skills }}
             {{- if $skill.enabled }}
+            {{- if eq $agent.paths.skillsMount "files" }}
+            {{- /* One regular file per skill file (Codex, issue #733). Task
+                   pods have no persistent user skills, so no base mount. */}}
+            {{- range $file := splitList "\n" (include "agenthive-instance.skillFiles" (dict "ctx" $ "name" $name)) }}
+            {{- if $file }}
             - name: skill-{{ $name }}
-              mountPath: /home/codex/.agents/skills/{{ $name }}
+              mountPath: {{ $agent.paths.skills }}/{{ $name }}/{{ $file }}
+              subPath: {{ $file }}
               readOnly: true
+            {{- end }}
+            {{- end }}
+            {{- else }}
+            - name: skill-{{ $name }}
+              mountPath: {{ $agent.paths.skills }}/{{ $name }}
+              readOnly: true
+            {{- end }}
+            {{- end }}
             {{- end }}
             {{- end }}
             {{- if .Values.codexConfig.enabled }}
@@ -431,143 +323,20 @@ spec:
               subPath: config.toml
               readOnly: true
             {{- end }}
-          resources:
-            {{- toYaml .Values.resources | nindent 12 }}
-        {{- else }}
-        - name: agent
-          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
-          command:
-            - {{ include "agenthive-instance.tini" . }}
-            - "--"
-            - /bin/sh
-            - /etc/agent-entrypoint/opencode-entrypoint.sh
-          # Same as Claude/Codex: the vendor image has no WORKDIR, so the
-          # task would run in / and never see the cloned repo (issue #603).
-          workingDir: /workspace
-          envFrom:
-            - secretRef:
-                name: {{ include "agenthive-instance.agentName" . }}-server-auth
-            {{- if .Values.envSecretName }}
-            - secretRef:
-                name: {{ .Values.envSecretName }}
-            {{- end }}
-          env:
-            {{- include "agenthive-instance.caEnv" . | nindent 12 }}
-            - name: AGENT_WORKDIR
-              value: {{ include "agenthive-instance.agentWorkdir" . | quote }}
-            - name: HOME
-              value: /home/opencode
-            - name: XDG_CONFIG_HOME
-              value: /home/opencode/.config
-            - name: XDG_DATA_HOME
-              value: /home/opencode/.local/share
-            - name: XDG_STATE_HOME
-              value: /home/opencode/.local/state
-            {{- include "agenthive-instance.toolchainEnv" (dict "ctx" . "cli" "") | nindent 12 }}
-            - name: AGENT_TASK_INSTRUCTIONS
-              value: {{ .Values.task.instructions | quote }}
-            - name: GOPATH
-              value: /home/opencode/.local/share/opencode/go
-            - name: GOMODCACHE
-              value: /home/opencode/.local/share/opencode/go/pkg/mod
-            - name: GOCACHE
-              value: /home/opencode/.local/share/opencode/go/build-cache
-            - name: NPM_CONFIG_CACHE
-              value: /home/opencode/.local/share/opencode/npm-cache
-            - name: DOCKER_CONFIG
-              value: /home/opencode/.docker
-            - name: TZ
-              value: {{ .Values.timezone | quote }}
-            # Persist .gitconfig on the emptyDir so git works during the task.
-            - name: GIT_CONFIG_GLOBAL
-              value: /home/opencode/.config/opencode/.gitconfig
-            - name: AGENTHIVE_BUILDKIT_ENABLED
-              value: {{ .Values.buildkit.enabled | quote }}
-            - name: AGENTHIVE_TASK_READINESS_TIMEOUT_SECONDS
-              value: {{ .Values.task.readiness.timeoutSeconds | quote }}
-            - name: BUILDKIT_HOST
-              value: {{ if .Values.buildkit.enabled -}}
-                "tcp://{{ .Release.Name }}-buildkitd.{{ .Values.buildkit.namespace }}.svc:1234"
-              {{- else -}}
-                {{ .Values.buildkit.externalHost | quote }}
-              {{- end }}
-{{- include "agenthive-instance.buildkitEnv" . | nindent 12 }}
-            {{- if or .Values.browser.enabled .Values.browserHeadless.enabled }}
-            - name: BROWSER_CDP_URL
-              value: "http://127.0.0.1:9222"
-            {{- end }}
-          {{- include "agenthive-instance.customEnv" . | nindent 12 }}
-          securityContext:
-            {{- if .Values.readOnlyRootFilesystem }}
-            readOnlyRootFilesystem: true
-            {{- end }}
-            runAsUser: 1000
-            runAsGroup: 1000
-            runAsNonRoot: true
-            allowPrivilegeEscalation: false
-            capabilities:
-              drop: ["ALL"]
-          volumeMounts:
-            {{- if .Values.readOnlyRootFilesystem }}
-            - name: tmp
-              mountPath: /tmp
-            {{- end }}
-            {{- include "agenthive-instance.caMount" . | nindent 12 }}
-            {{- include "agenthive-instance.toolchainMounts" . | nindent 12 }}
-            {{- include "agenthive-instance.buildkitMounts" . | nindent 12 }}
-            - name: agent-entrypoint
-              mountPath: /etc/agent-entrypoint
-              readOnly: true
-            - name: agenthive-path
-              mountPath: /etc/profile.d/agenthive-path.sh
-              subPath: agenthive-path.sh
-              readOnly: true
-            - name: home
-              mountPath: /home/opencode
-            - name: config
-              mountPath: /home/opencode/.config/opencode
-            - name: data
-              mountPath: /home/opencode/.local/share/opencode
-            - name: workspace
-              mountPath: /workspace
-            - name: file-credentials
-              mountPath: /etc/agenthive/files
-              readOnly: true
-            - name: passwd-overlay
-              mountPath: /etc/passwd
-              subPath: passwd
-              readOnly: true
-            - name: passwd-overlay
-              mountPath: /etc/group
-              subPath: group
-              readOnly: true
-            {{- if .Values.dockerConfigSecretName }}
-            - name: docker-config
-              mountPath: /home/opencode/.docker
-              readOnly: true
-            {{- end }}
-            {{- range $name, $skill := $.Values.skills }}
-            {{- if $skill.enabled }}
-            - name: skill-{{ $name }}
-              mountPath: /home/opencode/.config/opencode/skills/{{ $name }}
-              readOnly: true
-            {{- end }}
-            {{- end }}
             {{- if .Values.opencodeConfig.enabled }}
             - name: opencode-config
-              mountPath: /home/opencode/.config/opencode/opencode.json
+              mountPath: {{ $agent.paths.config }}/opencode.json
               subPath: opencode.json
               readOnly: true
             {{- end }}
-            {{- if .Values.sshSecretName }}
-            - name: ssh-staging
-              mountPath: /home/opencode/.ssh
-              subPath: ssh
-            {{- end }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
-        {{- end }}
       volumes:
+        {{- if .Values.agent.cli }}
+        # Scratch space for the agent-cli-install init container (#640).
+        - name: cli-install-tmp
+          emptyDir: {}
+        {{- end }}
         {{- if .Values.readOnlyRootFilesystem }}
         - name: tmp
           emptyDir: {}

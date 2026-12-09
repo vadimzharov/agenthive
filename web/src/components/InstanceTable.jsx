@@ -13,9 +13,10 @@ import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from ".
 import { Input } from "./ui/input";
 import { Field } from "./ui/label";
 import { api } from "../lib/api";
+import { cachedDefinition } from "../lib/agentDefinitions.js";
 import { cn, describeUpdate } from "../lib/utils";
 import { effectiveOwner, ownerLabel } from "../lib/owner";
-import { passwordButtons, SURFACE_AUTH, surfaceUrls } from "../lib/surfaceAuth";
+import { extensionSurfaces, passwordButtons, passwordFor, SURFACE_AUTH, surfaceUrls } from "../lib/surfaceAuth";
 import { instanceActions } from "../lib/instanceActions";
 import { groupInstances } from "../lib/agenthiveAccess.js";
 import { normalizeUserTags } from "./instance-dialog/tags.js";
@@ -23,7 +24,6 @@ import { TagChips } from "./TagChips";
 
 // All agent types with AgentProfile.ConfigHomePath set -- see agents.go.
 // Only offered for persistent-mode instances (task-mode has emptyDir).
-const CONFIG_SAVEABLE_AGENT_TYPES = new Set(["opencode", "claude", "codex"]);
 
 export function InstanceTable({ instances, loading, error, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart, canEdit, onRunTask, onOpenAgentTab, onTagsSaved, onTagClick }) {
   const canEditFn = typeof canEdit === "function" ? canEdit : null;
@@ -47,7 +47,7 @@ export function InstanceTable({ instances, loading, error, onEdit, onDelete, onR
           <Th>Phase</Th>
           <Th>Terminal</Th>
           <Th>WEB UI</Th>
-          <Th>IDE</Th>
+          <Th>Other URLs</Th>
           <Th></Th>
         </Tr>
       </Thead>
@@ -89,6 +89,22 @@ export function InstanceTable({ instances, loading, error, onEdit, onDelete, onR
 function rowUrls(inst) {
   const urls = surfaceUrls(inst);
   return { terminal: urls.terminal.href, webUi: urls.webUi.href };
+}
+
+// ExtensionUrls lists external extension capability URLs from generic surfaceUrls.
+function ExtensionUrls({ inst }) {
+  const surfaces = extensionSurfaces(inst);
+  if (surfaces.length === 0) return <UrlActions href="" username={null} />;
+  return (
+    <div className="flex flex-col gap-1">
+      {surfaces.map((surface) => (
+        <div key={`${surface.capability}.${surface.key}`} className="flex flex-col">
+          <span className="text-[11px] text-foreground/80">{surface.label}</span>
+          <UrlActions href={surface.url} username={surface.username || "password only"} />
+        </div>
+      ))}
+    </div>
+  );
 }
 
 function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart, onRunTask, onOpenAgentTab, canEdit, onTagsSaved, onTagClick }) {
@@ -160,7 +176,7 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
     setCopying(passwordKey);
     try {
       const pw = await api.getInstancePasswords(inst.spec.id);
-      await navigator.clipboard.writeText(pw[passwordKey] || "");
+      await navigator.clipboard.writeText(passwordFor(pw, passwordKey));
       setCopied(passwordKey);
       setTimeout(() => setCopied(false), 2000);
     } catch (err) {
@@ -249,7 +265,7 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
         <UrlActions href={urls.webUi} username={urls.webUi ? SURFACE_AUTH.ui.username : null} />
       </Td>
       <Td>
-        <UrlActions href={inst.codeServerUrl} username={inst.codeServerUrl ? "password only" : null} />
+        <ExtensionUrls inst={inst} />
       </Td>
       <Td className="text-right">
         {/* Wraps instead of overflowing when the admin-only "Change owner" button
@@ -283,14 +299,14 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
               </span>
             );
           })}
-          {CONFIG_SAVEABLE_AGENT_TYPES.has(inst.spec.agentType) && inst.spec.mode !== "task" && (
+          {cachedDefinition(inst.spec.agentType)?.saveConfig?.enabled && inst.spec.mode !== "task" && (
             <Button
               variant="secondary"
               size="sm"
               disabled={!actions.saveConfigEnabled}
               title={!actions.saveConfigEnabled
                 ? "Start the agent to save its config"
-                : inst.spec.agentType === "opencode"
+                : cachedDefinition(inst.spec.agentType)?.adapter === "opencode"
                   ? "Save this instance's config (agents, commands, plugins, themes) so a future instance can restore it -- does not include login or session history"
                   : "Save this instance's login + session history so a future instance can restore it"}
               onClick={openSaveConfig}

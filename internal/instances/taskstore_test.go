@@ -61,6 +61,26 @@ func TestContinuationRequestValidationAndInstanceScopedLookup(t *testing.T) {
 	}
 }
 
+func TestStartTaskRejectsContinuationWithoutDefinitionSession(t *testing.T) {
+	ctx := context.Background()
+	store, _ := newCRTestStore()
+	spec := StoredSpec{Name: "custom-agent", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: AgentType("custom-without-session"), Owner: "local:alice"}
+	if err := store.Reserve(ctx, spec, "create"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.UpdateStatus(ctx, spec.ID, func(st *v1alpha1.AgentInstanceStatus) {
+		st.Phase = string(PhaseRunning)
+		st.WorkloadPhase = string(PhaseRunning)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	p := &Provisioner{store: store}
+	_, err := p.StartTask(ctx, spec.ID, TaskRequest{Instructions: "continue", ContinueTask: "parent"})
+	if !errors.Is(err, ErrTaskConflict) {
+		t.Fatalf("StartTask error=%v, want ErrTaskConflict", err)
+	}
+}
+
 func TestCreateTaskRequestQueueCapAndSecretBoundary(t *testing.T) {
 	store, ctx, id := runningTaskStore(t)
 	first, err := store.CreateTaskRequest(ctx, id, TaskRequest{Instructions: "make a file"}, "local:alice")

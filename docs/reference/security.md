@@ -439,6 +439,15 @@ contents are stored in AgentHive's credential Kubernetes Secrets and copied to a
 `<release>-files` Kubernetes Secret in the agent namespace, mounted read-only
 in agent containers. Saved configs do not include file credentials.
 
+- **Agent CLIs from npm are verified against a pinned hash.** The
+  `agent-cli-install` init container checks the npm package of Claude Code
+  or Codex against the `sha512` integrity in the agent definition,
+  independently of the registry. The package's own dependencies (the
+  platform-specific CLI binary, about 400 MB) are resolved by npm at the
+  exact versions the package names and verified against the registry's
+  metadata, so they are trusted to the registry (or the mirror set as the
+  npm registry). Agent definitions are admin-only.
+
 - **Turning the toolbox off limits tools, it doesn't sandbox the agent.**
   Without the toolbox there's no git, ssh, curl, compilers or kubectl in
   the agent container, and AgentHive refuses repositories, SSH keys and the
@@ -537,7 +546,7 @@ kubectl label ns agenthive \
 
 - **Isolation between instance namespaces (`networkPolicy.mode`).**
   Every instance namespace gets a `default-deny-ingress` policy plus allow
-  rules for the agent's UI ports (4096, 7681, 8080, 5800) through
+  rules for the agent's UI ports (4096, 7681, 8080, 8081, 5800) through
   `allow-exposed-ports`. What `allow-exposed-ports` admits depends on the live
   network policy mode:
   - **`open` (the default):** the UI ports from any source, as before #229.
@@ -704,6 +713,7 @@ summarizes the security posture of each container.
 | clone (Kubernetes Job) | UID 1000, non-root | drop ALL | RuntimeDefault | `hive-<id>` (restricted/baseline) | off | no dedicated NP |
 | browser (sidecar, full or headless) | UID/GID 1000, non-root, readOnlyRootFS | drop ALL | RuntimeDefault | `hive-<id>` (**restricted**) | no token | port 5800 via `allow-exposed-ports` (full only); `:9222` (CDP) localhost-only |
 | code-server (sidecar) | non-root | drop ALL | RuntimeDefault | `hive-<id>` (restricted/baseline) | no token | port 8080 via `allow-exposed-ports` |
+| web-share (sidecar + init) | UID/GID 1000, non-root, readOnlyRootFS | drop ALL | RuntimeDefault | `hive-<id>` (**restricted**) | no token | port 8081 via `allow-exposed-ports` |
 | registry | UID/GID 1000, non-root, readOnlyRootFS | drop ALL | RuntimeDefault | `hive-<id>-registry` (**restricted**) | off | `allow-registry-from-agent` and `allow-registry-from-buildkit` on TCP 5000 (this agent and its buildkitd only) |
 | buildkitd (rootless, default) | UID/GID 1000 | drop ALL + SETUID, SETGID | **Unconfined** (both) | `hive-<id>-build` (**privileged**) | off | ingress `:1234` from agent ns with `agenthive.io/buildkit-client: "true"` |
 | buildkitd (rootless, no userNS) | UID/GID 1000 | drop ALL + SETUID, SETGID | **Unconfined** (both) | `hive-<id>-build` (**privileged**) | off | same NP |
@@ -758,6 +768,13 @@ BuildKit are not changed by the option. The setting is off by default; see
   namespace down from `restricted` to `baseline`.
 - **code-server** runs non-root with all capabilities dropped. It only
   serves the VS Code web UI.
+- **Web share** runs rclone's static file server as UID 1000 with a
+  read-only root filesystem and all capabilities dropped. It mounts the
+  workspace **read-only** and serves only `/workspace/public` (created by
+  its init container), behind HTTP Basic auth with the surface password.
+  The content is agent-written and may include HTML and JavaScript, so it
+  is served from the share's own host, never from AgentHive's origin: a
+  page there can't call the AgentHive API with the viewer's session.
 - **Registry** runs non-root with a read-only root filesystem. It lives
   in a dedicated namespace `hive-<id>-registry` (PSA `restricted`) with
   its own NetworkPolicies: `allow-registry-from-agent` and

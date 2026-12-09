@@ -106,7 +106,7 @@ func renderInstanceChartKinds(t *testing.T, values map[string]interface{}) map[s
 	if err != nil {
 		t.Fatal(err)
 	}
-	renderedValues, err := chartutil.ToRenderValues(chart, values, chartutil.ReleaseOptions{Name: "test", Namespace: "default"}, nil)
+	renderedValues, err := chartutil.ToRenderValues(chart, withAgentValues(values), chartutil.ReleaseOptions{Name: "test", Namespace: "default"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -82,6 +82,9 @@ is `200 OK`; it does not create the instance. A create at
 `POST /api/instances` normally returns `202 Accepted` with a request ID while
 the controller applies it. Poll the instance until that request is observed.
 Adding `?wait=true` waits for the apply and returns `201 Created` on success.
+If the instance record was created but provisioning failed afterward, it
+returns `504 Gateway Timeout` (for timeouts) or `500 Internal Server Error`
+with a `CreatePendingError` body that includes the instance object.
 See instance create operation in the [API reference](../index.md).
 
 ## Instance identifiers

@@ -77,13 +77,22 @@ filter agents](agents.md#tags-and-filters).
 
 ### Agent type
 
-One of three options, chosen at creation:
+Choose one of the valid agent definitions shown in the picker. Each option
+shows its definition icon (or short label), display name and summary. The
+available options can change as an administrator adds or disables agent
+definitions.
 
-| Type | UI | Config file | Default image |
+The built-in definitions are:
+
+| Type | UI | Config file | Installation |
 |---|---|---|---|
-| **opencode** | Web UI + optional terminal | `opencode.json` | `ghcr.io/anomalyco/opencode:latest` |
-| **Claude Code** | Terminal only | `.claude/commands` / settings | `node:22-alpine` |
-| **Codex CLI** | Terminal only | `.codex/config.toml` | `node:22-alpine` |
+| **opencode** | Web UI + optional terminal | `opencode.json` | Container image |
+| **Claude Code** | Terminal only | `.claude/commands` / settings | Pinned npm package |
+| **Codex CLI** | Terminal only | `.codex/config.toml` | Pinned npm package |
+
+Under **Advanced → Agent image**, image-based definitions allow an admin to
+override the repository and tag. npm-based definitions show their pinned
+package and version as read-only; the version is managed in the definition.
 
 The agent type **can't be changed after creation**; the edit dialog shows
 it locked, "set at creation".
@@ -128,11 +137,10 @@ hidden when **LLM gateway** is **None**. If you set a `model` in
 
 ### Restore from saved config
 
-**Start from a saved config** starts the new agent from a
-[saved config](credentials.md#saved-configs) of the same agent type. It's
-available for opencode, Claude Code and Codex, in persistent and task mode,
-and only at creation. Admins see the owner beside configs that belong to
-other users. The snapshot is copied once, into the new agent's config volume; it
+**Start from a saved config** starts the new agent from a compatible
+[saved config](credentials.md#saved-configs), as declared by the selected
+agent definition. Admins see the owner beside configs that belong to other
+users. The snapshot is copied once, into the new agent's config volume; it
 doesn't stay linked to the saved config. Task re-runs reuse that volume
 rather than restoring again.
 
@@ -446,6 +454,7 @@ with **Edit**.
 | **Browser** | persistent, task | Yes | Yes | A Chromium browser the agent controls from code; in persistent mode also a desktop on the agent's Browser tab and an optional external URL. Chromium's own sandbox is disabled; see the [security model](../concepts/security-model.md). |
 | **Browser (headless)** | persistent, task | Yes | Yes | A Chromium browser for the agent only, with no desktop. Can't be combined with Browser. |
 | **code-server IDE** | persistent only | No | Yes, but turning it on or off may fail | VS Code in the browser, sharing the workspace, with its own persistent volume. Direct external access needs a host; turning it on or off can hit immutable Kubernetes StatefulSet volume-claim changes. |
+| **Web share** | persistent only | No | Yes | A small read-only web server next to the agent that serves the agent's `/workspace/public` folder, so it can share pages it builds and files for you to download. Tick **Share web server** for an external URL (username `share`, with its own password); see [Share pages and files](external-urls.md#share-pages-and-files). |
 | **Docker build (BuildKit)** | persistent, task | Yes | Yes | buildkitd in a separate `hive-<id>-build` namespace, with a build cache. That namespace has the `privileged` Pod Security level whatever the isolation mode; BuildKit's own isolation (rootless, Kata or privileged) is a fleet setting. Registry logins for pushes are set in its **Configure**. See the [security model](../concepts/security-model.md). |
 | **Container registry** | persistent, task | Yes | Yes | An in-cluster registry in `hive-<id>-registry`. It's unauthenticated and meant as an internal push/pull target. NetworkPolicy limits rely on the cluster's CNI enforcing them. |
 | **K8s Sandbox** | persistent, task | Yes | Yes | A `hive-<id>-sandbox` namespace the agent has admin access to, subject to role gating and fleet settings. It's kept or deleted with the agent according to its own fleet setting. Not an absolute escape boundary. |
@@ -526,7 +535,8 @@ Adding one removes the other. In task mode both are for the agent only; see
 ### Build and sandbox notes {#build-and-sandbox-notes}
 
 Docker build and K8s Sandbox use separate namespaces; their Pod Security
-levels, quotas, and network policies depend on their configuration.
+levels, quotas, and network policies depend on their configuration. Workloads
+you deploy in the K8s Sandbox do not affect the agent's status.
 BuildKit isolation is set fleet-wide as rootless, Kata or privileged (see
 [Docker build isolation](../admin/harness-page.md#buildkit-isolation)); the
 build namespace's security context varies accordingly. K8s Sandbox defaults

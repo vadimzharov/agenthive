@@ -65,6 +65,11 @@ agent in the same workspace; **+** is disabled at four tabs. Closing a tab
 opencode, every tab runs `opencode attach` against the agent's own opencode
 server, so the tabs share its sessions with the web UI.
 
+The agent page remembers which terminal tab was open **per agent**. When you
+return to an agent, it opens the tab you left on. If that tab no longer
+exists (it was closed, or the pod restarted), the **agent** tab opens
+instead.
+
 ![The TTY tab strip: the default agent tab, a second tab named review, and +](../images/terminal-tabs.png)
 
 All tabs share the agent's container, including its memory limit. If the
@@ -90,6 +95,13 @@ On a persistent agent, drop files onto the TTY or Bash terminal, or paste
 an image from the clipboard, to upload it to the agent. When the whole
 batch has uploaded, AgentHive types the uploaded paths at the prompt. An
 upload strip shows progress and errors.
+
+**Leaving the page cancels in-progress uploads.** When you navigate to
+another agent or another page, any upload still running is cancelled: files
+that finished uploading before you left stay on the agent's Data volume,
+and files still in progress or queued are not uploaded. The upload
+progress banner is local to that agent's page and won't appear on other
+agents' pages or when you return later.
 
 Uploaded files go to a fixed folder, the same for every agent of a type:
 
