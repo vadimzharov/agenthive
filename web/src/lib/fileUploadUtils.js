@@ -1,3 +1,5 @@
+import { cachedDefinition } from "./agentDefinitions.js";
+
 export function cleanSubpath(value) {
   const raw = String(value || "").trim();
   if (!raw) return "";
@@ -8,11 +10,7 @@ export function cleanSubpath(value) {
 }
 
 export function uploadsDirectory(agentType) {
-  return ({
-    claude: "/home/claude/.cache/agenthive-uploads",
-    codex: "/home/codex/.cache/agenthive-uploads",
-    opencode: "/home/opencode/.local/share/opencode/agenthive-uploads",
-  })[agentType] || "agent uploads directory";
+  return cachedDefinition(agentType)?.paths?.uploads || "agent uploads directory";
 }
 
 export function previewUploadPath(dest, subpath, name = "<file>", configPath = "", uploadsPath = "agent uploads directory") {

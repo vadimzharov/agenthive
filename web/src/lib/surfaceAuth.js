@@ -27,7 +27,8 @@ export function passwordFor(passwords, passwordKey) {
 }
 
 export function surfaceUrls(instance) {
-  const mainIsTTY = ["claude", "codex"].includes(instance.spec.agentType) || instance.spec.capabilities?.terminal != null;
+  const definition = cachedDefinition(instance.spec.agentType);
+  const mainIsTTY = (definition?.interactive?.terminal && !definition?.interactive?.web) || instance.spec.capabilities?.terminal != null;
   return {
     terminal: { href: mainIsTTY ? instance.url : instance.opencodeTerminalUrl, surface: "tty" },
     webUi: { href: mainIsTTY ? "" : instance.url, surface: "ui" },
@@ -47,7 +48,7 @@ export function passwordButtons(instance) {
   const grouped = new Map();
   for (const surface of surfaces) {
     const auth = SURFACE_AUTH[surface];
-    if (surface === "ui" && agentType !== "opencode") continue;
+    if (surface === "ui" && cachedDefinition(agentType)?.adapter !== "opencode") continue;
     const group = grouped.get(auth.passwordKey) || { passwordKey: auth.passwordKey, surfaces: [] };
     group.surfaces.push(surface);
     grouped.set(auth.passwordKey, group);
@@ -72,3 +73,4 @@ export function passwordButtons(instance) {
     usernames: [surface.username || null],
   })));
 }
+import { cachedDefinition } from "./agentDefinitions.js";

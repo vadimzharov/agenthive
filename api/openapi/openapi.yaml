@@ -132,6 +132,41 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/AgentDefinitionInUse'}
         "404": {$ref: "#/components/responses/NotFound"}
+  /api/agent-definitions/{id}/reset:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string}
+    post:
+      operationId: resetAgentDefinition
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Reset a built-in agent definition
+      tags: [Agents]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      responses:
+        "200":
+          description: Restored the embedded built-in definition.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AgentDefinitionAdminResponse'}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /api/agent-definitions/admin:
+    get:
+      operationId: listAdminAgentDefinitions
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: List agent definitions for administration
+      description: Includes invalid definitions and built-in baselines. Definition contents are admin-only.
+      tags: [Agents]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      responses:
+        "200":
+          description: Agent definitions and validation status.
+          content:
+            application/json:
+              schema: {type: array, items: {type: object}}
   /api/agent-definitions:
     get:
       operationId: listAgentDefinitions
@@ -5396,7 +5431,7 @@ components:
       additionalProperties: true
     AgentDefinitionCatalogEntry:
       type: object
-      required: [name, agentType, displayName, hiveLabel, summary, icon, modes, install, resources, origin, edited, versionPinned, newerBuiltInAvailable]
+      required: [name, agentType, displayName, hiveLabel, summary, icon, modes, install, resources, adapter, interactive, saveConfig, paths, llm, valid, origin, edited, versionPinned, newerBuiltInAvailable]
       properties:
         name: {type: string}
         agentType: {type: string, description: "Agent definition id; see GET /api/agent-definitions."}
@@ -5418,6 +5453,27 @@ components:
         resources:
           type: object
           additionalProperties: true
+        adapter: {type: string}
+        interactive:
+          type: object
+          properties:
+            terminal: {type: boolean}
+            web: {type: boolean}
+        saveConfig:
+          type: object
+          properties:
+            enabled: {type: boolean}
+            compatibleWith: {type: array, items: {type: string}}
+        paths:
+          type: object
+          properties:
+            config: {type: string}
+            uploads: {type: string}
+        llm:
+          type: object
+          properties:
+            keyEnv: {type: string}
+        valid: {type: boolean}
         origin: {type: string, enum: [built-in, custom]}
         edited: {type: boolean}
         versionPinned: {type: boolean}

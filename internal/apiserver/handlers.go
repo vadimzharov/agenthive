@@ -2302,19 +2302,33 @@ func (s *Server) handleListCapabilities(w http.ResponseWriter, r *http.Request) 
 }
 
 type agentDefinitionCatalogEntry struct {
-	Name                  string                      `json:"name"`
-	AgentType             string                      `json:"agentType"`
-	DisplayName           string                      `json:"displayName"`
-	HiveLabel             string                      `json:"hiveLabel"`
-	Summary               string                      `json:"summary"`
-	Icon                  *string                     `json:"icon"`
-	Modes                 []string                    `json:"modes"`
-	Install               agentDefinitionInstall      `json:"install"`
-	Resources             corev1.ResourceRequirements `json:"resources"`
-	Origin                string                      `json:"origin"`
-	Edited                bool                        `json:"edited"`
-	VersionPinned         bool                        `json:"versionPinned"`
-	NewerBuiltInAvailable bool                        `json:"newerBuiltInAvailable"`
+	Name                  string                       `json:"name"`
+	AgentType             string                       `json:"agentType"`
+	DisplayName           string                       `json:"displayName"`
+	HiveLabel             string                       `json:"hiveLabel"`
+	Summary               string                       `json:"summary"`
+	Icon                  *string                      `json:"icon"`
+	Modes                 []string                     `json:"modes"`
+	Install               agentDefinitionInstall       `json:"install"`
+	Resources             corev1.ResourceRequirements  `json:"resources"`
+	Adapter               string                       `json:"adapter"`
+	Interactive           agentDefinitionInteractive   `json:"interactive"`
+	SaveConfig            v1alpha1.AgentSaveConfigSpec `json:"saveConfig"`
+	Paths                 v1alpha1.AgentPathsSpec      `json:"paths"`
+	LLM                   agentDefinitionLLM           `json:"llm"`
+	Valid                 bool                         `json:"valid"`
+	Origin                string                       `json:"origin"`
+	Edited                bool                         `json:"edited"`
+	VersionPinned         bool                         `json:"versionPinned"`
+	NewerBuiltInAvailable bool                         `json:"newerBuiltInAvailable"`
+}
+
+type agentDefinitionInteractive struct {
+	Terminal bool `json:"terminal"`
+	Web      bool `json:"web"`
+}
+type agentDefinitionLLM struct {
+	KeyEnv string `json:"keyEnv,omitempty"`
 }
 
 type agentDefinitionInstall struct {
@@ -2352,7 +2366,16 @@ func (s *Server) handleListAgentDefinitions(w http.ResponseWriter, r *http.Reque
 			install.NPM = &agentDefinitionNPMInstall{Package: d.Spec.Install.NPM.Package, Version: d.Spec.Install.NPM.Version}
 		}
 		status := adminDefinition(&d)
-		entries = append(entries, agentDefinitionCatalogEntry{Name: d.Name, AgentType: d.Name, DisplayName: d.Spec.DisplayName, HiveLabel: d.Spec.HiveLabel, Summary: d.Spec.Summary, Icon: icon, Modes: append([]string(nil), d.Spec.Modes...), Install: install, Resources: d.Spec.Resources, Origin: status.Origin, Edited: status.Edited, VersionPinned: status.VersionPinned, NewerBuiltInAvailable: status.NewerBuiltInAvailable})
+		interactive := agentDefinitionInteractive{}
+		if d.Spec.Interactive != nil {
+			interactive.Terminal = d.Spec.Interactive.Terminal != nil
+			interactive.Web = d.Spec.Interactive.Web != nil
+		}
+		llm := agentDefinitionLLM{}
+		if d.Spec.LLM != nil {
+			llm.KeyEnv = d.Spec.LLM.KeyEnv
+		}
+		entries = append(entries, agentDefinitionCatalogEntry{Name: d.Name, AgentType: d.Name, DisplayName: d.Spec.DisplayName, HiveLabel: d.Spec.HiveLabel, Summary: d.Spec.Summary, Icon: icon, Modes: append([]string(nil), d.Spec.Modes...), Install: install, Resources: d.Spec.Resources, Adapter: d.Spec.Adapter, Interactive: interactive, SaveConfig: d.Spec.SaveConfig, Paths: d.Spec.Paths, LLM: llm, Valid: true, Origin: status.Origin, Edited: status.Edited, VersionPinned: status.VersionPinned, NewerBuiltInAvailable: status.NewerBuiltInAvailable})
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Name < entries[j].Name })
 	writeJSON(w, http.StatusOK, entries)

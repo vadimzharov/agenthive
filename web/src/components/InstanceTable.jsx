@@ -13,6 +13,7 @@ import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from ".
 import { Input } from "./ui/input";
 import { Field } from "./ui/label";
 import { api } from "../lib/api";
+import { cachedDefinition } from "../lib/agentDefinitions.js";
 import { cn, describeUpdate } from "../lib/utils";
 import { effectiveOwner, ownerLabel } from "../lib/owner";
 import { extensionSurfaces, passwordButtons, passwordFor, SURFACE_AUTH, surfaceUrls } from "../lib/surfaceAuth";
@@ -23,7 +24,6 @@ import { TagChips } from "./TagChips";
 
 // All agent types with AgentProfile.ConfigHomePath set -- see agents.go.
 // Only offered for persistent-mode instances (task-mode has emptyDir).
-const CONFIG_SAVEABLE_AGENT_TYPES = new Set(["opencode", "claude", "codex"]);
 
 export function InstanceTable({ instances, loading, error, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart, canEdit, onRunTask, onOpenAgentTab, onTagsSaved, onTagClick }) {
   const canEditFn = typeof canEdit === "function" ? canEdit : null;
@@ -299,14 +299,14 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
               </span>
             );
           })}
-          {CONFIG_SAVEABLE_AGENT_TYPES.has(inst.spec.agentType) && inst.spec.mode !== "task" && (
+          {cachedDefinition(inst.spec.agentType)?.saveConfig?.enabled && inst.spec.mode !== "task" && (
             <Button
               variant="secondary"
               size="sm"
               disabled={!actions.saveConfigEnabled}
               title={!actions.saveConfigEnabled
                 ? "Start the agent to save its config"
-                : inst.spec.agentType === "opencode"
+                : cachedDefinition(inst.spec.agentType)?.adapter === "opencode"
                   ? "Save this instance's config (agents, commands, plugins, themes) so a future instance can restore it -- does not include login or session history"
                   : "Save this instance's login + session history so a future instance can restore it"}
               onClick={openSaveConfig}
