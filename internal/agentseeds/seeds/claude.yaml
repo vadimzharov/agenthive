@@ -7,7 +7,14 @@ spec:
   hiveLabel: CC
   summary: Anthropic's terminal coding agent.
   install:
-    image: node:22-alpine
+    # Pinned per release (RELEASING.md); admins can pin another version.
+    # postinstall (install.cjs) places the native binary: keep scripts on.
+    npm:
+      package: "@anthropic-ai/claude-code"
+      version: "2.1.337"
+      integrity: "sha512-JuH7xI6IzMtpOGblBFQMN9kAWw9WHT5HV8qkg2ITNAjV/57NdLyGASQAfm01lNDl5tnRcP1DHnB+m+sVmQ4GCw=="
+      bin: claude
+    baseImage: node:22-alpine
   user: {name: claude, home: /home/claude}
   paths:
     config: /home/claude/.claude

@@ -8,7 +8,8 @@ spec:
   summary: OpenCode coding agent.
   adapter: opencode
   install:
-    image: ghcr.io/anomalyco/opencode:latest
+    # Pinned per release (RELEASING.md): the tag whose digest is latest's.
+    image: ghcr.io/anomalyco/opencode:1.19.6
   user: {name: opencode, home: /home/opencode}
   paths:
     config: /home/opencode/.config/opencode

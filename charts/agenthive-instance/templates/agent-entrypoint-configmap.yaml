@@ -8,6 +8,8 @@ data:
     {{- .Files.Get "files/agenthive-session" | nindent 4 }}
   agent-entrypoint.sh: |
     {{- .Files.Get "files/agent-entrypoint.sh" | nindent 4 }}
+  agent-cli-install.sh: |
+    {{- .Files.Get "files/agent-cli-install.sh" | nindent 4 }}
   agent-commands.sh: |
     {{- include "agenthive-instance.agentCommands" . | nindent 4 }}
   setup.sh: |

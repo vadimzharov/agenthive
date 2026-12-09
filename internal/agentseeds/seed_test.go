@@ -22,7 +22,7 @@ func TestSeedsValidateAndMatchProfiles(t *testing.T) {
 		excludes                      []string
 		terminal                      bool
 	}{
-		"opencode": {"opencode", "ghcr.io/anomalyco/opencode", "latest", "/home/opencode/.config/opencode", "opencode", []string{"./node_modules", "./lost+found"}, false},
+		"opencode": {"opencode", "ghcr.io/anomalyco/opencode", "1.19.6", "/home/opencode/.config/opencode", "opencode", []string{"./node_modules", "./lost+found"}, false},
 		"claude":   {"Claude Code", "node", "22-alpine", "/home/claude/.claude", "claude", []string{"./lost+found", "./backups"}, true},
 		"codex":    {"Codex CLI", "node", "22-alpine", "/home/codex/.codex", "codex", []string{"./lost+found", "./app-server-control", "./app-server-daemon"}, true},
 	}
@@ -36,7 +36,11 @@ func TestSeedsValidateAndMatchProfiles(t *testing.T) {
 				t.Fatalf("seed invalid: %s", c.Message)
 			}
 			w := want[seed.ID]
-			if d.Spec.DisplayName != w.name || d.Spec.Install.Image != w.image+":"+w.tag || d.Spec.Paths.Config != w.home || d.Spec.User.Name != w.owner || (d.Spec.Interactive.Terminal != nil) != w.terminal {
+			image := d.Spec.Install.Image
+			if d.Spec.Install.NPM != nil {
+				image = d.Spec.Install.BaseImage // npm installs run on the base image (#640)
+			}
+			if d.Spec.DisplayName != w.name || image != w.image+":"+w.tag || d.Spec.Paths.Config != w.home || d.Spec.User.Name != w.owner || (d.Spec.Interactive.Terminal != nil) != w.terminal {
 				t.Fatalf("seed profile fields mismatch: %+v", d.Spec)
 			}
 			if len(d.Spec.SaveConfig.Excludes) != len(w.excludes) {
@@ -143,7 +147,7 @@ func TestInstallOverrideReconciliationCases(t *testing.T) {
 			ctx := context.Background()
 			old := Seed{}
 			for _, s := range Seeds() {
-				if s.ID == "claude" {
+				if s.ID == "opencode" { // an image install: the pin bookkeeping under test
 					old = s
 				}
 			}
@@ -151,7 +155,7 @@ func TestInstallOverrideReconciliationCases(t *testing.T) {
 				t.Fatal(err)
 			}
 			var live v1alpha1.AgentDefinition
-			if err := c.Get(ctx, types.NamespacedName{Namespace: "agenthive", Name: "claude"}, &live); err != nil {
+			if err := c.Get(ctx, types.NamespacedName{Namespace: "agenthive", Name: "opencode"}, &live); err != nil {
 				t.Fatal(err)
 			}
 			if tc.edit {
@@ -165,18 +169,18 @@ func TestInstallOverrideReconciliationCases(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			next := Seed{ID: old.ID, YAML: strings.Replace(old.YAML, "node:22-alpine", "node:24-alpine", 1)}
+			next := Seed{ID: old.ID, YAML: strings.Replace(old.YAML, "ghcr.io/anomalyco/opencode:1.19.6", "ghcr.io/anomalyco/opencode:1.20.0", 1)}
 			if err := seedOne(ctx, c, "agenthive", next); err != nil {
 				t.Fatal(err)
 			}
-			if err := c.Get(ctx, types.NamespacedName{Namespace: "agenthive", Name: "claude"}, &live); err != nil {
+			if err := c.Get(ctx, types.NamespacedName{Namespace: "agenthive", Name: "opencode"}, &live); err != nil {
 				t.Fatal(err)
 			}
-			wantImage := "node:24-alpine"
+			wantImage := "ghcr.io/anomalyco/opencode:1.20.0"
 			if tc.pin || tc.edit {
 				wantImage = "admin/image:pinned"
 				if tc.edit && !tc.pin {
-					wantImage = "node:22-alpine"
+					wantImage = "ghcr.io/anomalyco/opencode:1.19.6"
 				}
 			}
 			if live.Spec.Install.Image != wantImage || live.Status.NewerBuiltInAvailable != tc.wantNewer || live.Status.VersionPinnedByAdmin != tc.wantPinned {
@@ -218,6 +222,7 @@ func TestValidateDefinitionRejectsInvalidFields(t *testing.T) {
 		edit func(*v1alpha1.AgentDefinition)
 	}{
 		{"install-union", func(d *v1alpha1.AgentDefinition) {
+			d.Spec.Install.Image = "example/cli:1" // both an image and npm
 			d.Spec.Install.NPM = &v1alpha1.AgentNPMSpec{Package: "@scope/cli", Version: "1.2.3", Integrity: "sha512-" + base64.StdEncoding.EncodeToString(make([]byte, 64))}
 			d.Spec.Install.BaseImage = "node:22-alpine"
 		}},

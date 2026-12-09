@@ -7,7 +7,13 @@ spec:
   hiveLabel: CX
   summary: OpenAI Codex command-line coding agent.
   install:
-    image: node:22-alpine
+    # Pinned per release (RELEASING.md); admins can pin another version.
+    npm:
+      package: "@openai/codex"
+      version: "0.175.0"
+      integrity: "sha512-sKjmKQxqx9+m5pQGuh1jfEQpr9J2e5mDd12tIeppLpQmNMVOeNBaX/fjUxzMEw5IXtIBod/HMCQxezB2nNn7pw=="
+      bin: codex
+    baseImage: node:22-alpine
   user: {name: codex, home: /home/codex}
   paths:
     config: /home/codex/.codex

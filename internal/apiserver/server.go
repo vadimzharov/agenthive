@@ -393,6 +393,8 @@ func (s *Server) routes() {
 	s.route("GET /api/settings/storage-class", admin, s.handleGetStorageClassSettings)
 	s.route("PUT /api/settings/storage-class", admin, s.handleSetStorageClassSettings)
 
+	s.route("GET /api/settings/npm-registry", admin, s.handleGetNPMRegistry)
+	s.route("PUT /api/settings/npm-registry", admin, s.handleSetNPMRegistry)
 	s.route("GET /api/settings/domain", user, s.handleGetDomainSettings)
 	s.route("PUT /api/settings/domain", admin, s.handleSetDomainSettings)
 

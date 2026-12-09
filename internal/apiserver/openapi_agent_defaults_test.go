@@ -286,7 +286,7 @@ func TestAgentDefaultPUTPartialFieldsResetOmittedValues(t *testing.T) {
 	imagePut := doCatalogRequest(server, http.MethodPut, "/api/agent-defaults", json.RawMessage(`[{"agentType":"opencode","repository":"new-repo"}]`))
 	var updatedImages []instances.AgentImageDefault
 	decodeCatalogResponse(t, imagePut, &updatedImages)
-	if updatedImages[0].Repository != "new-repo" || updatedImages[0].Tag != "latest" {
+	if updatedImages[0].Repository != "new-repo" || updatedImages[0].Tag != "1.19.6" {
 		t.Errorf("partial image update = %#v, want new-repo/latest with omitted tag reset", updatedImages[0])
 	}
 

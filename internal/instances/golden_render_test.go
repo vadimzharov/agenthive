@@ -128,6 +128,7 @@ func allowR2GoldenDifferences(t *testing.T, raw []byte) []byte {
 		"claude-entrypoint.sh": true, "codex-entrypoint.sh": true,
 		"opencode-entrypoint.sh": true, "agent-entrypoint.sh": true,
 		"agent-commands.sh": true, "setup.sh": true, "agenthive-session": true,
+		"agent-cli-install.sh": true, // #640
 	}
 	for _, object := range objects {
 		normalizeAgentContainerOrder(object)
@@ -259,11 +260,67 @@ func normalizeAgentContainerOrder(object map[string]interface{}) {
 	default:
 		return
 	}
+	// #640: the agent-cli-install init container and its scratch volume are
+	// new for npm definitions; TestCLIInstallInitContainer covers them.
+	if inits, ok := podSpec["initContainers"].([]interface{}); ok {
+		kept := inits[:0]
+		for _, c := range inits {
+			if c.(map[string]interface{})["name"] != "agent-cli-install" {
+				kept = append(kept, c)
+			}
+		}
+		podSpec["initContainers"] = kept
+	}
+	if volumes, ok := podSpec["volumes"].([]interface{}); ok {
+		kept := volumes[:0]
+		for _, v := range volumes {
+			if v.(map[string]interface{})["name"] != "cli-install-tmp" {
+				kept = append(kept, v)
+			}
+		}
+		podSpec["volumes"] = kept
+	}
+	// #640: the agent image is resolved from the definition when the
+	// instance has no override; the baselines recorded an empty ":" (the
+	// fixture spec had none). Every container that runs the agent image
+	// (the agent, passwd-init, the clone Job) gets a placeholder on both
+	// sides. The values themselves are covered by TestCLIInstallInitContainer
+	// and TestBuiltInDefinitionChartEquivalence.
+	for _, key := range []string{"containers", "initContainers"} {
+		if cs, ok := podSpec[key].([]interface{}); ok {
+			for _, c := range cs {
+				cm := c.(map[string]interface{})
+				switch cm["image"] {
+				case ":", "node:22-alpine", "ghcr.io/anomalyco/opencode:1.19.6":
+					cm["image"] = "<agent-image>"
+				}
+			}
+		}
+	}
 	containers, _ := podSpec["containers"].([]interface{})
 	for _, raw := range containers {
 		container, _ := raw.(map[string]interface{})
 		if container["name"] != "agent" {
 			continue
+		}
+		// #640: the agent CLI comes from the npm install's bin/ instead of
+		// agent-runtime's claude-cli/codex-cli folders. Compare PATH and
+		// AGENTHIVE_PATH without either entry (the rest must still match).
+		if env, ok := container["env"].([]interface{}); ok {
+			for _, e := range env {
+				ev := e.(map[string]interface{})
+				if ev["name"] != "PATH" && ev["name"] != "AGENTHIVE_PATH" {
+					continue
+				}
+				var kept []string
+				for _, dir := range strings.Split(fmt.Sprint(ev["value"]), ":") {
+					if strings.HasSuffix(dir, "-cli/bin") || strings.Contains(dir, "/agent-cli/") {
+						continue
+					}
+					kept = append(kept, dir)
+				}
+				ev["value"] = strings.Join(kept, ":")
+			}
 		}
 		// #639: every agent runs the generic entrypoint (the per-type
 		// script path is the last command element), a web agent's command
