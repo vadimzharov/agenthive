@@ -108,6 +108,22 @@ func (p *Provisioner) buildAgentValues(ctx context.Context, spec StoredSpec) (ma
 		}
 	}
 	templateContext := definitionTemplateContext(spec, s, llm)
+	adapterFiles := map[string]string{}
+	for _, file := range s.Files {
+		if !file.FromAdapter {
+			continue
+		}
+		adapter := adapterFor(s.Adapter)
+		if adapter == nil {
+			return nil, fmt.Errorf("agent definition %q marks file %q for an unsupported adapter %q", d.Name, file.Path, s.Adapter)
+		}
+		var err error
+		adapterFiles, err = adapter.RenderFiles(spec, s.Files)
+		if err != nil {
+			return nil, err
+		}
+		break
+	}
 	env := make([]map[string]string, 0, len(s.Env)+len(llmEnv))
 	for _, e := range append(append([]v1alpha1.AgentEnvSpec{}, s.Env...), llmEnv...) {
 		value, err := renderDefinitionString(e.Value, templateContext)
@@ -122,7 +138,9 @@ func (p *Provisioner) buildAgentValues(ctx context.Context, spec StoredSpec) (ma
 	files := make([]map[string]interface{}, 0, len(s.Files))
 	for _, f := range s.Files {
 		content := f.Content
-		if !f.FromAdapter && content != "" {
+		if f.FromAdapter {
+			content = adapterFiles[f.Path]
+		} else if content != "" {
 			var err error
 			content, err = renderDefinitionString(content, templateContext)
 			if err != nil {
