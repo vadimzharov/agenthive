@@ -234,6 +234,18 @@ func (s *AgentSettingsStore) rawOverrides(ctx context.Context) (map[string]strin
 // type, not just in what the UI displays.
 func (s *AgentSettingsStore) Get(ctx context.Context, agentType AgentType) (repository, tag string, err error) {
 	repository, tag, _, _, _, _ = s.definitionDefaults(ctx, agentType)
+	if s.definitions == nil {
+		data, err := s.rawOverrides(ctx)
+		if err != nil {
+			return "", "", err
+		}
+		if data[string(agentType)+".repository"] != "" {
+			repository = data[string(agentType)+".repository"]
+		}
+		if data[string(agentType)+".tag"] != "" {
+			tag = data[string(agentType)+".tag"]
+		}
+	}
 	return repository, tag, nil
 }
 
@@ -242,8 +254,24 @@ func (s *AgentSettingsStore) Get(ctx context.Context, agentType AgentType) (repo
 // create-form's agent-select auto-fill both fetch in one call.
 func (s *AgentSettingsStore) GetAll(ctx context.Context) ([]AgentImageDefault, error) {
 	out := make([]AgentImageDefault, 0, len(agentProfiles))
+	var legacy map[string]string
+	if s.definitions == nil {
+		var err error
+		legacy, err = s.rawOverrides(ctx)
+		if err != nil {
+			return nil, err
+		}
+	}
 	for _, t := range AllAgentTypes() {
 		repository, tag, _, _, _, display := s.definitionDefaults(ctx, t)
+		if legacy != nil {
+			if legacy[string(t)+".repository"] != "" {
+				repository = legacy[string(t)+".repository"]
+			}
+			if legacy[string(t)+".tag"] != "" {
+				tag = legacy[string(t)+".tag"]
+			}
+		}
 		out = append(out, AgentImageDefault{
 			AgentType:   t,
 			DisplayName: display,
@@ -261,6 +289,12 @@ func (s *AgentSettingsStore) GetAll(ctx context.Context) ([]AgentImageDefault, e
 func (s *AgentSettingsStore) Set(ctx context.Context, agentType AgentType, repository, tag string) error {
 	if _, ok := agentProfiles[agentType]; !ok {
 		return fmt.Errorf("unknown agentType %q", agentType)
+	}
+	if s.definitions == nil {
+		return s.updateConfigMapData(ctx, func(data map[string]string) {
+			data[string(agentType)+".repository"] = repository
+			data[string(agentType)+".tag"] = tag
+		})
 	}
 	return s.updateBuiltInDefinition(ctx, agentType, func(d *v1alpha1.AgentDefinition) {
 		image := strings.TrimSpace(repository)
@@ -306,6 +340,21 @@ const (
 // new instance of that type, not just in what Settings displays.
 func (s *AgentSettingsStore) GetResourceDefaults(ctx context.Context, agentType AgentType) (requestsCPU, requestsMemory, limitsMemory string, err error) {
 	_, _, requestsCPU, requestsMemory, limitsMemory, _ = s.definitionDefaults(ctx, agentType)
+	if s.definitions == nil {
+		data, err := s.rawOverrides(ctx)
+		if err != nil {
+			return "", "", "", err
+		}
+		if data[string(agentType)+".resources.requestsCpu"] != "" {
+			requestsCPU = data[string(agentType)+".resources.requestsCpu"]
+		}
+		if data[string(agentType)+".resources.requestsMemory"] != "" {
+			requestsMemory = data[string(agentType)+".resources.requestsMemory"]
+		}
+		if data[string(agentType)+".resources.limitsMemory"] != "" {
+			limitsMemory = data[string(agentType)+".resources.limitsMemory"]
+		}
+	}
 	return requestsCPU, requestsMemory, limitsMemory, nil
 }
 
@@ -314,8 +363,27 @@ func (s *AgentSettingsStore) GetResourceDefaults(ctx context.Context, agentType 
 // panel's Agent resources tile fetches in one call.
 func (s *AgentSettingsStore) GetAllResourceDefaults(ctx context.Context) ([]AgentResourceDefault, error) {
 	out := make([]AgentResourceDefault, 0, len(agentProfiles))
+	var legacy map[string]string
+	if s.definitions == nil {
+		var err error
+		legacy, err = s.rawOverrides(ctx)
+		if err != nil {
+			return nil, err
+		}
+	}
 	for _, t := range AllAgentTypes() {
 		_, _, requestsCPU, requestsMemory, limitsMemory, display := s.definitionDefaults(ctx, t)
+		if legacy != nil {
+			if legacy[string(t)+".resources.requestsCpu"] != "" {
+				requestsCPU = legacy[string(t)+".resources.requestsCpu"]
+			}
+			if legacy[string(t)+".resources.requestsMemory"] != "" {
+				requestsMemory = legacy[string(t)+".resources.requestsMemory"]
+			}
+			if legacy[string(t)+".resources.limitsMemory"] != "" {
+				limitsMemory = legacy[string(t)+".resources.limitsMemory"]
+			}
+		}
 		out = append(out, AgentResourceDefault{
 			AgentType:      t,
 			DisplayName:    display,
@@ -332,6 +400,13 @@ func (s *AgentSettingsStore) GetAllResourceDefaults(ctx context.Context) ([]Agen
 func (s *AgentSettingsStore) SetResourceDefaults(ctx context.Context, agentType AgentType, requestsCPU, requestsMemory, limitsMemory string) error {
 	if _, ok := agentProfiles[agentType]; !ok {
 		return fmt.Errorf("unknown agentType %q", agentType)
+	}
+	if s.definitions == nil {
+		return s.updateConfigMapData(ctx, func(data map[string]string) {
+			data[string(agentType)+".resources.requestsCpu"] = requestsCPU
+			data[string(agentType)+".resources.requestsMemory"] = requestsMemory
+			data[string(agentType)+".resources.limitsMemory"] = limitsMemory
+		})
 	}
 
 	return s.updateBuiltInDefinition(ctx, agentType, func(d *v1alpha1.AgentDefinition) {

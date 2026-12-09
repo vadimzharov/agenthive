@@ -41,7 +41,8 @@ func TestMigrateLegacyAgentDefaults(t *testing.T) {
 	if !d.Status.VersionPinnedByAdmin {
 		t.Fatal("migrated image should be marked pinned")
 	}
-	if got := d.Spec.Resources.Requests[corev1.ResourceCPU].String(); got != "1" {
+	gotCPU := d.Spec.Resources.Requests[corev1.ResourceCPU]
+	if got := gotCPU.String(); got != "1" {
 		t.Fatalf("cpu = %q", got)
 	}
 	cm, err := kube.CoreV1().ConfigMaps(storeTestNS).Get(ctx, agentSettingsConfigMapName, metav1.GetOptions{})
