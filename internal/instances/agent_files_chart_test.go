@@ -80,6 +80,32 @@ func TestAgentFilesRenderForPersistentAndTaskWorkloads(t *testing.T) {
 	}
 }
 
+func TestOpenCodeAdapterFilesAreSkippedWhenEmpty(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		spec StoredSpec
+		want bool
+	}{
+		{name: "empty adapter output", spec: StoredSpec{AgentType: AgentOpenCode}, want: false},
+		{name: "gateway config", spec: StoredSpec{AgentType: AgentOpenCode, LLMBaseURL: "https://gateway.example/v1", LLMModels: []string{"model"}}, want: true},
+		{name: "custom config", spec: StoredSpec{AgentType: AgentOpenCode, OpencodeConfigJSON: `{"theme":"dark"}`}, want: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			agent, err := (&Provisioner{}).buildAgentValues(context.Background(), tc.spec)
+			if err != nil {
+				t.Fatal(err)
+			}
+			files := agent["files"].([]map[string]interface{})
+			if (len(files) != 0) != tc.want {
+				t.Fatalf("files=%v, want file=%v", files, tc.want)
+			}
+			if tc.want && (files[0]["path"] != "/home/opencode/.config/opencode/opencode.json" || files[0]["key"] == "") {
+				t.Fatalf("unexpected adapter file: %+v", files[0])
+			}
+		})
+	}
+}
+
 func agentContainerMounts(containers []corev1.Container) []corev1.VolumeMount {
 	for _, container := range containers {
 		if container.Name == "agent" {
