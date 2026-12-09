@@ -268,21 +268,7 @@ export function AgentsPage({
             <input type="checkbox" aria-label="Running only" checked={runningOnly} onChange={(e) => setRunningOnly(e.target.checked)} className="rounded border-border" />
             Running
           </label>
-          {ownerFilteringEnabled && (
-            <select
-              value={effectiveOwnerFilter}
-              onChange={(e) => setOwnerFilter(e.target.value)}
-              className="text-xs rounded-md border border-border bg-background px-2 py-1.5 text-muted-foreground focus:outline-none focus:ring-1 focus:ring-accent"
-              aria-label="Filter by owner"
-            >
-              <option value="all">All owners</option>
-              <option value="mine">Mine</option>
-              <option value="unowned">Unowned</option>
-              {uniqueOwners.map((o) => (
-                <option key={o} value={o}>{ownerLabel(o)}</option>
-              ))}
-            </select>
-          )}
+ 
           <div className="flex rounded-md border border-border overflow-hidden">
             <button
               type="button"
@@ -320,7 +306,7 @@ export function AgentsPage({
         </div>
       )}
 
-      <TagFilterBar instances={displayedInstances} allInstances={instances} selected={tagState.tags} onChange={(tags) => setTagState((state) => ({ ...state, tags }))} query={tagState.query} onQueryChange={(query) => setTagState((state) => ({ ...state, query }))} />
+      <TagFilterBar instances={displayedInstances} allInstances={instances} selected={tagState.tags} onChange={(tags) => setTagState((state) => ({ ...state, tags }))} query={tagState.query} onQueryChange={(query) => setTagState((state) => ({ ...state, query }))} ownerFilter={effectiveOwnerFilter} onOwnerFilterChange={setOwnerFilter} ownerFilteringEnabled={ownerFilteringEnabled} uniqueOwners={uniqueOwners} />
 
       {agentNotFound && (
         <div className="mb-4 flex items-start justify-between gap-3 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-300">

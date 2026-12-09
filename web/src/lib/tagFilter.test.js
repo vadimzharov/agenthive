@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { filterAgents, readTagState, tagCounts, writeTagState } from "./tagFilter.js";
+import { filterAgents, readTagState, tagCounts, writeTagState, tagGroups } from "./tagFilter.js";
 import { groupInstances } from "./agenthiveAccess.js";
 
 const agent = (id, { parentId, tags = [], systemTags = [], phase = "Running", name = id } = {}) => ({
@@ -45,4 +45,87 @@ test("URL tags and query take precedence over local storage", () => {
 
 test("writeTagState preserves unrelated query parameters while replacing tag state", () => {
   assert.equal(writeTagState("?view=hive&tag=old", { tags: ["parent:abc", "team:one"], query: "pay" }), "view=hive&tag=parent%3Aabc&tag=team%3Aone&q=pay");
+});
+
+// --- New tests for grouped matching ---
+
+test("single tag matches agents with that tag", () => {
+  const agents = [
+    agent("a", { systemTags: ["cap:browser", "type:opencode"] }),
+    agent("b", { systemTags: ["type:claude"] }),
+  ];
+  assert.deepEqual(
+    filterAgents(agents, { tags: ["cap:browser"] }).map((i) => i.spec.id),
+    ["a"],
+  );
+});
+
+test("two tags in same group match ANY (OR)", () => {
+  const agents = [
+    agent("a", { systemTags: ["cap:browser", "type:opencode"] }),
+    agent("b", { systemTags: ["cap:terminal", "type:opencode"] }),
+    agent("c", { systemTags: ["type:claude"] }),
+  ];
+  assert.deepEqual(
+    filterAgents(agents, { tags: ["cap:browser", "cap:terminal"] }).map((i) => i.spec.id),
+    ["a", "b"],
+  );
+});
+
+test("tags in different groups match ALL (AND)", () => {
+  const agents = [
+    agent("a", { systemTags: ["cap:browser", "type:opencode"] }),
+    agent("b", { systemTags: ["cap:browser", "type:claude"] }),
+    agent("c", { systemTags: ["cap:terminal", "type:opencode"] }),
+    agent("d", { systemTags: ["type:claude"] }),
+  ];
+  // cap:browser AND type:opencode => only agent "a"
+  assert.deepEqual(
+    filterAgents(agents, { tags: ["cap:browser", "type:opencode"] }).map((i) => i.spec.id),
+    ["a"],
+  );
+});
+
+test("owner tags and query combine with tag groups", () => {
+  const agents = [
+    agent("a", { tags: ["team:a"], systemTags: ["cap:browser", "type:opencode", "owner:user1"] }),
+    agent("b", { tags: ["team:b"], systemTags: ["cap:browser", "type:opencode", "owner:user2"] }),
+  ];
+  assert.deepEqual(
+    filterAgents(agents, { tags: ["cap:browser", "team:a"], query: "a" }).map((i) => i.spec.id),
+    ["a"],
+  );
+});
+
+test("query + runningOnly + tags all narrow", () => {
+  const agents = [
+    agent("a", { tags: ["team:a"], systemTags: ["cap:browser", "type:opencode"], name: "Alpha", phase: "Running" }),
+    agent("b", { tags: ["team:a"], systemTags: ["cap:browser", "type:opencode"], name: "Alpha", phase: "Stopped" }),
+    agent("c", { tags: ["team:b"], systemTags: ["cap:browser", "type:opencode"], name: "Beta", phase: "Running" }),
+  ];
+  assert.deepEqual(
+    filterAgents(agents, { tags: ["cap:browser"], query: "alpha", runningOnly: true }).map((i) => i.spec.id),
+    ["a"],
+  );
+});
+
+test("parent: and mode: tags go in other group", () => {
+  const agents = [
+    agent("a", { systemTags: ["parent:parent1", "mode:task", "type:opencode"] }),
+    agent("b", { systemTags: ["parent:parent2", "mode:persistent", "type:opencode"] }),
+  ];
+  // parent:parent1 (other) AND type:opencode (type) => both match
+  assert.deepEqual(
+    filterAgents(agents, { tags: ["parent:parent1", "type:opencode"] }).map((i) => i.spec.id),
+    ["a"],
+  );
+});
+
+test("tagGroups groups by prefix", () => {
+  assert.deepEqual(
+    tagGroups(["cap:browser", "cap:terminal", "type:opencode", "team:a", "mode:task"]),
+    [["cap:browser", "cap:terminal"], ["type:opencode"], ["team:a", "mode:task"]],
+  );
+  assert.deepEqual(tagGroups([]), []);
+  assert.deepEqual(tagGroups(["team:a"]), [["team:a"]]);
 });
