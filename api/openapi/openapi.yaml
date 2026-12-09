@@ -4291,10 +4291,10 @@ paths:
         Returns the effective default image for every known agent type
         (opencode, claude, codex). Each entry includes the agent type,
         display name, and the container image repository and tag. The
-        values reflect any admin overrides saved via `PUT /api/agent-defaults`;
-        if no override exists for an agent type, the hardcoded fallback
-        from the agent profile is used. Read-only API keys can call this
-        endpoint.
+        values are read from the valid built-in AgentDefinitions. Read-only
+        API keys can call this endpoint. Existing ConfigMap overrides are
+        migrated into definitions on startup and then removed. npm based
+        definitions use `install.baseImage` for the reported image.
 
       tags:
         - Settings
@@ -4327,16 +4327,16 @@ paths:
       x-agenthive-read-only-api-key-allowed: false
       summary: Update agent image defaults
       description: >
-        Saves image-repository/tag overrides for one or more agent types in a
+        Updates the built-in AgentDefinition image for one or more agent types in a
         single call. Entries are processed sequentially and independently; the
         request is not transactional. If a later entry is invalid, earlier
         entries may already have been persisted when the handler returns `400`,
         and later entries are not processed. After an error, GET this endpoint
         to inspect the effective values before retrying. An unknown `agentType`
         returns `400`. `displayName` is accepted but ignored and may be omitted;
-        only `repository` and `tag` are persisted. **Omitting a string field
-        (repository or tag) resets it**: the empty value is saved, and the
-        getter falls back to the hardcoded profile default for that field.
+        only `repository` and `tag` are persisted. npm definitions update
+        `install.baseImage`, preserving their package and version; other
+        definitions update `install.image`.
         Returns all effective agent defaults on success.
 
       tags:
@@ -4454,6 +4454,7 @@ paths:
 
   /api/agent-resource-defaults:
     get:
+      deprecated: true
       operationId: getAgentResourceDefaults
       x-agenthive-access-level: user
       x-agenthive-read-only-api-key-allowed: true
@@ -4462,9 +4463,9 @@ paths:
         Returns the effective default CPU and memory settings for every known
         agent type. Each entry includes the agent type, display name, and the
         requests and limits for CPU and memory. The values reflect any admin
-        overrides saved via `PUT /api/agent-resource-defaults`; if no override
-        exists, the hardcoded fallbacks are used (250m CPU, 512Mi request
-        memory, 2Gi limit memory). Read-only API keys can call this endpoint.
+        resource values stored on valid built-in AgentDefinitions. Read-only
+        API keys can call this endpoint. Legacy ConfigMap overrides are
+        migrated to definitions on startup.
 
       tags:
         - Settings
@@ -4491,12 +4492,13 @@ paths:
           $ref: "#/components/responses/InternalError"
 
     put:
+      deprecated: true
       operationId: setAgentResourceDefaults
       x-agenthive-access-level: admin
       x-agenthive-read-only-api-key-allowed: false
       summary: Update agent resource defaults
       description: >
-        Saves CPU/memory overrides for one or more agent types in a single
+        Updates resources on built-in AgentDefinitions for one or more agent types in a single
         call. Entries are processed sequentially and independently; the
         request is not transactional. If a later entry is invalid, earlier
         entries may already have been persisted when the handler returns `400`,
@@ -4504,8 +4506,6 @@ paths:
         to inspect the effective values before retrying. An unknown `agentType`
         returns `400`. `displayName` is accepted but ignored and may be omitted;
         only `requestsCpu`, `requestsMemory`, and `limitsMemory` are persisted.
-        **Omitting a string field resets it**: the empty value is saved, and
-        the getter falls back to the hardcoded fallback for that field.
         Returns all effective resource defaults on success.
 
       tags:
