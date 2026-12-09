@@ -1072,15 +1072,15 @@ func (s *Server) handleListCredentials(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	visibleInstances, err := s.provisioner.List(r.Context())
+	visibleInstances, err := s.provisioner.ListStoredSpecs(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
 	visibleNames := map[string]bool{}
 	for _, inst := range visibleInstances {
-		if role == "admin" || instances.EffectiveOwner(inst.Spec.Owner) == instances.EffectiveOwner(id.Subject) {
-			visibleNames[inst.Spec.Name] = true
+		if role == "admin" || instances.EffectiveOwner(inst.Owner) == instances.EffectiveOwner(id.Subject) {
+			visibleNames[inst.Name] = true
 		}
 	}
 	out := make([]credentialResponse, 0, len(list))
@@ -2136,7 +2136,7 @@ func (s *Server) handleListRepositories(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	visibleInstances, err := s.provisioner.List(r.Context())
+	visibleInstances, err := s.provisioner.ListStoredSpecs(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
@@ -2145,10 +2145,10 @@ func (s *Server) handleListRepositories(w http.ResponseWriter, r *http.Request) 
 	visibleIDs := map[string]bool{}
 	visibleNamesForID := map[string]string{}
 	for _, inst := range visibleInstances {
-		if role == "admin" || instances.EffectiveOwner(inst.Spec.Owner) == instances.EffectiveOwner(id.Subject) {
-			visibleNames[inst.Spec.Name] = true
-			visibleIDs[inst.Spec.ID] = true
-			visibleNamesForID[inst.Spec.ID] = inst.Spec.Name
+		if role == "admin" || instances.EffectiveOwner(inst.Owner) == instances.EffectiveOwner(id.Subject) {
+			visibleNames[inst.Name] = true
+			visibleIDs[inst.ID] = true
+			visibleNamesForID[inst.ID] = inst.Name
 		}
 	}
 	out := make([]repositoryResponse, 0, len(repos))

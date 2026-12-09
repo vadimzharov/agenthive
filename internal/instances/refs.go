@@ -313,7 +313,7 @@ type ReferenceUsage struct {
 // ReferenceUsage returns which instances refer to which credentials and
 // repo URLs, each list sorted.
 func (p *Provisioner) ReferenceUsage(ctx context.Context) (ReferenceUsage, error) {
-	specs, err := p.store.List(ctx)
+	specs, err := p.store.ListSpecs(ctx)
 	if err != nil {
 		return ReferenceUsage{}, err
 	}

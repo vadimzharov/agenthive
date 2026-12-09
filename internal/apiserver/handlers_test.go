@@ -198,6 +198,78 @@ func TestCredentialHandlersNeverReturnSecretValues(t *testing.T) {
 	check("update", updated.Body.String())
 }
 
+func TestUsedByHandlersUseStoredSpecsAndPreserveVisibility(t *testing.T) {
+	ts := newTestServer(t)
+	ts.creds = credentials.NewManager(ts.k8s, testNS)
+	ts.agentSettings = instances.NewAgentSettingsStore(ts.k8s, testNS)
+	adminCtx := actor.WithRole(actor.With(context.Background(), "local:admin"), "admin")
+	cred, err := ts.creds.Create(adminCtx, credentials.CreateRequest{Name: "shared-env", Kind: credentials.KindEnv, Shared: true, EnvValues: map[string]string{"TOKEN": "value"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo, err := ts.agentSettings.CreateRepository(actor.With(context.Background(), "local:alice"), instances.SavedRepository{URL: "git@github.com:org/alice.git"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, spec := range []instances.StoredSpec{
+		{Name: "alice-agent", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", Owner: "local:alice", AgentType: instances.AgentClaude, RepoURL: repo.URL, SSHCredentialID: cred.ID},
+		{Name: "bob-agent", ID: "qrstvwxz2456", Namespace: "hive-qrstvwxz2456", Owner: "local:bob", AgentType: instances.AgentCodex, RepoURL: repo.URL, SSHCredentialID: cred.ID},
+	} {
+		if err := ts.store.Reserve(context.Background(), spec, fmt.Sprintf("usedby-%d", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	call := func(endpoint string, identity Identity, role string) []map[string]any {
+		t.Helper()
+		ctx := withIdentity(actor.WithRole(actor.With(context.Background(), identity.Subject), role), identity, role)
+		req := httptest.NewRequest(http.MethodGet, endpoint, nil).WithContext(ctx)
+		w := httptest.NewRecorder()
+		if endpoint == "/api/credentials" {
+			ts.handleListCredentials(w, req)
+		} else {
+			ts.handleListRepositories(w, req)
+		}
+		if w.Code != http.StatusOK {
+			t.Fatalf("GET %s status %d: %s", endpoint, w.Code, w.Body.String())
+		}
+		var rows []map[string]any
+		if err := json.Unmarshal(w.Body.Bytes(), &rows); err != nil {
+			t.Fatal(err)
+		}
+		return rows
+	}
+	check := func(endpoint string, identity Identity, role string, want []string) {
+		t.Helper()
+		rows := call(endpoint, identity, role)
+		if len(rows) != 1 {
+			t.Fatalf("GET %s returned %d rows, want 1", endpoint, len(rows))
+		}
+		got, ok := rows[0]["usedBy"].([]any)
+		if !ok || len(got) != len(want) {
+			t.Fatalf("GET %s usedBy = %#v, want %#v", endpoint, rows[0]["usedBy"], want)
+		}
+		for i, name := range want {
+			if got[i] != name {
+				t.Fatalf("GET %s usedBy = %#v, want %#v", endpoint, got, want)
+			}
+		}
+	}
+	for _, endpoint := range []string{"/api/credentials", "/api/repositories"} {
+		check(endpoint, Identity{Subject: "local:admin"}, "admin", []string{"alice-agent", "bob-agent"})
+		check(endpoint, Identity{Subject: "local:alice"}, "user", []string{"alice-agent"})
+		check(endpoint, Identity{Subject: "local:alice", Via: "api-key", APIKeyScope: "instance", Instance: "bcdfghjklmnp"}, "user", []string{"alice-agent"})
+	}
+	for _, action := range ts.k8s.Actions() {
+		if action.GetVerb() == "get" || action.GetVerb() == "list" {
+			switch action.GetResource().Resource {
+			case "statefulsets", "pods", "persistentvolumeclaims", "namespaces":
+				t.Errorf("Used by endpoint made per-agent Kubernetes %s on %s", action.GetVerb(), action.GetResource().Resource)
+			}
+		}
+	}
+}
+
 func TestHandleRerunEmptyAndMalformedBody(t *testing.T) {
 	s := newTestServer(t)
 	spec := instances.StoredSpec{
