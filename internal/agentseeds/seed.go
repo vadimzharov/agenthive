@@ -353,6 +353,9 @@ func validateSpec(s v1alpha1.AgentDefinitionSpec) []string {
 		if !path.IsAbs(f.Path) || path.Clean(f.Path) != f.Path {
 			errs = append(errs, "file paths must be normalized absolute paths")
 		}
+		if strings.ContainsAny(f.Path, "\t\r\n") {
+			errs = append(errs, fmt.Sprintf("files[%d].path must not contain tabs or newlines", i))
+		}
 		if strings.HasPrefix(f.Path, "/etc/agenthive/") || f.Path == "/etc/agenthive" {
 			errs = append(errs, fmt.Sprintf("files[%d].path must not be under /etc/agenthive", i))
 		}

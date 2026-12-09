@@ -3199,21 +3199,6 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 			return nil, fmt.Errorf("building opencode.json: %w", err)
 		}
 	}
-	// Codex's own, separate generated-config mechanism -- see
-	// AgentProfile.SupportsCodexConfig's doc comment for why this isn't
-	// the same code path as opencodeConfigJSON above.
-	var codexConfigTOML string
-	if profile.SupportsCodexConfig {
-		// Rendered from the Codex definition's config.toml template
-		// (buildAgentValues), byte-identical to the old Go builder.
-		files := agentValues["files"].([]map[string]interface{})
-		for _, file := range files {
-			if file["path"] == "/etc/codex/config.toml" {
-				codexConfigTOML, _ = file["content"].(string)
-			}
-		}
-	}
-
 	imageRepository, imageTag, err := p.effectiveAgentImage(ctx, spec)
 	if err != nil {
 		return nil, err
@@ -3381,7 +3366,7 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 		"content": skillContent[opencodeConfigSkill].Content,
 	}
 	skills[codexConfigSkill] = map[string]interface{}{
-		"enabled": codexConfigTOML != "",
+		"enabled": profile.SupportsCodexConfig,
 		"content": skillContent[codexConfigSkill].Content,
 	}
 	skills[uploadsSkill] = map[string]interface{}{

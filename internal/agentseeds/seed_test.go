@@ -283,6 +283,9 @@ func TestValidateDefinitionRejectsInvalidFields(t *testing.T) {
 		{"staging-path", func(d *v1alpha1.AgentDefinition) {
 			d.Spec.Files = []v1alpha1.AgentFileSpec{{Path: "/etc/agenthive/agent-files/x", Mode: "overlay", Content: "x"}}
 		}},
+		{"tab-path", func(d *v1alpha1.AgentDefinition) {
+			d.Spec.Files = []v1alpha1.AgentFileSpec{{Path: "/tmp/a\tb", Mode: "seed", Content: "x"}}
+		}},
 		{"file-content-size", func(d *v1alpha1.AgentDefinition) {
 			d.Spec.Files = []v1alpha1.AgentFileSpec{{Path: "/tmp/x", Mode: "seed", Content: strings.Repeat("x", 900*1024+1)}}
 		}},
