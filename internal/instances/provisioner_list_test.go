@@ -125,20 +125,40 @@ func TestListCacheCoalescesAndInvalidates(t *testing.T) {
 		<-release
 		return []*Instance{{Spec: StoredSpec{Name: "shared"}}}, nil
 	}
-	ctx, cancel := context.WithCancel(role.With(context.Background(), "user"))
 	var wg sync.WaitGroup
+	ready := make(chan struct{}, 8)
+	cancelledDone := make(chan error, 1)
+	var cancel context.CancelFunc
+	var cancelled context.Context
+	cancelled, cancel = context.WithCancel(role.With(context.Background(), "user"))
 	for i := 0; i < 8; i++ {
 		wg.Add(1)
-		go func() {
+		go func(i int) {
 			defer wg.Done()
+			ctx := role.With(context.Background(), "user")
+			if i == 0 {
+				ctx = cancelled
+			}
+			ready <- struct{}{}
 			got, err := p.listCached(ctx, compute)
+			if i == 0 {
+				cancelledDone <- err
+				return
+			}
 			if err != nil || len(got) != 1 || got[0].Spec.Name != "shared" {
 				t.Errorf("list result = %#v, err %v", got, err)
 			}
-		}()
+		}(i)
 	}
 	<-started
+	for i := 0; i < 8; i++ {
+		<-ready
+	}
 	cancel()
+	if err := <-cancelledDone; err != context.Canceled {
+		t.Fatalf("cancelled request error = %v, want context.Canceled", err)
+	}
+	time.Sleep(20 * time.Millisecond)
 	close(release)
 	wg.Wait()
 	if got := computes.Load(); got != 1 {

@@ -2409,7 +2409,7 @@ func (p *Provisioner) listCached(ctx context.Context, compute func(context.Conte
 	p.instanceListMu.Unlock()
 
 	key := strconv.FormatUint(generation, 10) + ":" + requestRole
-	result, err, _ := p.instanceListFlight.Do(key, func() (any, error) {
+	resultCh := p.instanceListFlight.DoChan(key, func() (any, error) {
 		p.instanceListMu.Lock()
 		if p.instanceListCacheRole == requestRole && time.Now().Before(p.instanceListCacheUntil) {
 			cached := cloneInstances(p.instanceListCache)
@@ -2432,10 +2432,16 @@ func (p *Provisioner) listCached(ctx context.Context, compute func(context.Conte
 		p.instanceListMu.Unlock()
 		return list, nil
 	})
-	if err != nil {
-		return nil, err
+	var result singleflight.Result
+	select {
+	case result = <-resultCh:
+	case <-ctx.Done():
+		return nil, ctx.Err()
 	}
-	return cloneInstances(result.([]*Instance)), nil
+	if result.Err != nil {
+		return nil, result.Err
+	}
+	return cloneInstances(result.Val.([]*Instance)), nil
 }
 
 func cloneInstances(in []*Instance) []*Instance {
