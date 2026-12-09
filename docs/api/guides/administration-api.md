@@ -19,6 +19,9 @@ cannot be deleted; the API returns `409` with the referencing agents.
 
 The administration read and catalog responses include `origin` (`built-in` or
 `custom`), `edited`, `versionPinned`, and `newerBuiltInAvailable` status fields.
+Writes and resets refresh these fields before responding. Direct changes to an
+AgentDefinition resource are reflected after the definition controller
+reconciles it.
 Validation returns `valid`, field-path `errors`, and `warnings`; create and
 update return the same structured diagnostics with status `400` when validation
 fails.

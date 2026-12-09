@@ -73,7 +73,8 @@ func ComputeStatus(live, canonicalSeed *v1alpha1.AgentDefinition) (edited, pinne
 	}
 	seedSpecHash, seedErr := SpecHash(canonicalSeed.Spec)
 	liveSpecHash, liveErr := SpecHash(live.Spec)
-	newer = seedErr == nil && liveErr == nil && live.Status.SeededHash != hashSeed(canonicalSeed) && liveSpecHash != seedSpecHash
+	baseline := live.Annotations[crdseed.SeededSpecHashAnnotation]
+	newer = seedErr == nil && liveErr == nil && liveSpecHash != seedSpecHash && (live.Status.NewerBuiltInAvailable || (baseline != "" && baseline != seedSpecHash) || live.Status.SeededHash != hashSeed(canonicalSeed))
 	return edited, pinned, newer
 }
 
@@ -164,8 +165,11 @@ func seedOne(ctx context.Context, c client.Client, namespace string, seed Seed) 
 			return err
 		}
 	}
-	if live.Status.VersionPinnedByAdmin != pinned {
+	edited, _, newer := ComputeStatus(&live, &canonical)
+	if live.Status.Edited != edited || live.Status.VersionPinnedByAdmin != pinned || live.Status.NewerBuiltInAvailable != newer {
+		live.Status.Edited = edited
 		live.Status.VersionPinnedByAdmin = pinned
+		live.Status.NewerBuiltInAvailable = newer
 		return c.Status().Update(ctx, &live)
 	}
 	return nil
@@ -227,7 +231,7 @@ func (v *Validator) Reconcile(ctx context.Context, req reconcile.Request) (recon
 	}
 	canonical, isBuiltIn := CanonicalSeed(d.Name)
 	edited, pinned, newer := ComputeStatus(&d, canonical)
-	statusChanged := isBuiltIn && (d.Status.VersionPinnedByAdmin != pinned || d.Status.NewerBuiltInAvailable != newer)
+	statusChanged := isBuiltIn && (d.Status.Edited != edited || d.Status.VersionPinnedByAdmin != pinned || d.Status.NewerBuiltInAvailable != newer)
 	if !conditionChanged && !statusChanged {
 		return reconcile.Result{}, nil
 	}
@@ -235,10 +239,10 @@ func (v *Validator) Reconcile(ctx context.Context, req reconcile.Request) (recon
 		apiMeta.SetStatusCondition(&d.Status.Conditions, c)
 	}
 	if isBuiltIn {
+		d.Status.Edited = edited
 		d.Status.VersionPinnedByAdmin = pinned
 		d.Status.NewerBuiltInAvailable = newer
 	}
-	_ = edited
 	return reconcile.Result{}, v.Status().Update(ctx, &d)
 }
 func SetupValidator(mgr ctrl.Manager) error {

@@ -103,8 +103,8 @@ type definitionAdminResponse struct {
 
 func adminDefinition(d *v1alpha1.AgentDefinition) definitionAdminResponse {
 	canonical, _ := agentseeds.CanonicalSeed(d.Name)
-	edited, pinned, newer := agentseeds.ComputeStatus(d, canonical)
-	return definitionAdminResponse{d, map[bool]string{true: "built-in", false: "custom"}[agentseeds.IsSeed(d.Name)], edited, pinned, newer}
+	edited, _, _ := agentseeds.ComputeStatus(d, canonical)
+	return definitionAdminResponse{d, map[bool]string{true: "built-in", false: "custom"}[agentseeds.IsSeed(d.Name)], edited, d.Status.VersionPinnedByAdmin, d.Status.NewerBuiltInAvailable}
 }
 
 func updateDefinitionStatus(ctx context.Context, c client.Client, d *v1alpha1.AgentDefinition) error {
@@ -112,10 +112,11 @@ func updateDefinitionStatus(ctx context.Context, c client.Client, d *v1alpha1.Ag
 	if !ok {
 		return nil
 	}
-	_, pinned, newer := agentseeds.ComputeStatus(d, canonical)
-	if d.Status.VersionPinnedByAdmin == pinned && d.Status.NewerBuiltInAvailable == newer {
+	edited, pinned, newer := agentseeds.ComputeStatus(d, canonical)
+	if d.Status.Edited == edited && d.Status.VersionPinnedByAdmin == pinned && d.Status.NewerBuiltInAvailable == newer {
 		return nil
 	}
+	d.Status.Edited = edited
 	d.Status.VersionPinnedByAdmin = pinned
 	d.Status.NewerBuiltInAvailable = newer
 	return c.Status().Update(ctx, d)
@@ -249,6 +250,7 @@ func (s *Server) handlePutAgentDefinition(w http.ResponseWriter, r *http.Request
 	}
 	d.ResourceVersion = old.ResourceVersion
 	d.Status = old.Status
+	d.Annotations = old.Annotations
 	d.Finalizers = appendFinalizer(d.Finalizers, definitionInUseFinalizer)
 	if e = s.definitionClient.Update(r.Context(), d); e != nil {
 		writeError(w, 400, e)

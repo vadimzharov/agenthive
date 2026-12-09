@@ -91,6 +91,26 @@ func TestAgentDefinitionRoutesIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	pinnedSpec := claude.Spec
+	pinnedSpec.Install.NPM.Version = "2.1.336"
+	rec := request(http.MethodPut, "/api/agent-definitions/claude", pinnedSpec)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"versionPinned":true`) || !strings.Contains(rec.Body.String(), `"edited":false`) {
+		t.Fatalf("version-only update status = %d %s", rec.Code, rec.Body.String())
+	}
+	if rec = request(http.MethodGet, "/api/agent-definitions/claude", nil); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"versionPinned":true`) || !strings.Contains(rec.Body.String(), `"edited":false`) {
+		t.Fatalf("version-only GET status = %d %s", rec.Code, rec.Body.String())
+	}
+	pinnedSpec.Summary = "edited summary"
+	if rec = request(http.MethodPut, "/api/agent-definitions/claude", pinnedSpec); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"edited":true`) {
+		t.Fatalf("summary edit status = %d %s", rec.Code, rec.Body.String())
+	}
+	if rec = request(http.MethodPost, "/api/agent-definitions/claude/reset", nil); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"versionPinned":false`) || !strings.Contains(rec.Body.String(), `"edited":false`) {
+		t.Fatalf("reset status = %d %s", rec.Code, rec.Body.String())
+	}
+	claude, err = s.getDefinition(ctx, "claude")
+	if err != nil {
+		t.Fatal(err)
+	}
 	custom := claude.DeepCopy()
 	custom.Name = "i642-custom"
 	custom.ResourceVersion = ""
@@ -120,7 +140,7 @@ func TestAgentDefinitionRoutesIntegration(t *testing.T) {
 
 	bad := custom.Spec
 	bad.Paths.Config = "relative"
-	rec := request(http.MethodPut, "/api/agent-definitions/i642-custom", bad)
+	rec = request(http.MethodPut, "/api/agent-definitions/i642-custom", bad)
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"errors":[{"path":"spec`) || !strings.Contains(rec.Body.String(), "normalized absolute path") {
 		t.Fatalf("invalid spec response = %d %s", rec.Code, rec.Body)
 	}
