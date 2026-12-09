@@ -388,6 +388,7 @@ export function AgentsPage({
             onUpdate={setSingleUpdateTarget}
             onStopOrStart={handleStopOrStart}
             canEdit={(inst) => canEditInstance(inst, user, showOwners)}
+            filtersActive={tagState.tags.length > 0 || tagState.query || runningOnly || showUpdateFilter || (ownerFilteringEnabled && effectiveOwnerFilter !== "all") || !showFinishedTasks}
           />
         </Card>
       ) : (

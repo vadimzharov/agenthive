@@ -13,23 +13,28 @@ const instance = (spec, phase = "Running", extra = {}) => ({ spec, phase, ...ext
 
 test("persistent Running agent: runTask, saveConfig, delete", () => {
   const items = dropdownMenuItems(instance({ agentType: "opencode" }), true, false);
-  assert.deepEqual(items.map((i) => i.label), ["Run task…", "Save config", "Delete"]);
-  assert.equal(items[0].disabled, false);
-  assert.equal(items[1].disabled, false);
-  assert.equal(items[2].disabled, false);
+  const labels = items.filter((i) => !i.separator).map((i) => i.label);
+  assert.deepEqual(labels, ["Run task…", "Save config", "Delete"]);
+  const nonSep = items.filter((i) => !i.separator);
+  assert.equal(nonSep[0].disabled, false);
+  assert.equal(nonSep[1].disabled, false);
+  assert.equal(nonSep[2].disabled, false);
 });
 
 test("task agent: no runTask, no saveConfig", () => {
   const items = dropdownMenuItems({ spec: { agentType: "opencode", mode: "task" }, phase: "Running" }, true, false);
-  assert.deepEqual(items.map((i) => i.label), ["Delete"]);
+  const labels = items.filter((i) => !i.separator).map((i) => i.label);
+  assert.deepEqual(labels, ["Delete"]);
 });
 
 test("stopped agent: runTask and saveConfig disabled with reasons", () => {
   const items = dropdownMenuItems(instance({ agentType: "opencode", stopped: true }, "Stopped"), true, false);
-  assert.equal(items[0].disabled, true);
-  assert.equal(items[0].disabledReason, "Start the agent to run tasks");
-  assert.equal(items[1].disabled, true);
-  assert.equal(items[1].disabledReason, "Start the agent to save its config");
+  const runTask = items.find((i) => i.action === "runTask");
+  const saveConfig = items.find((i) => i.action === "saveConfig");
+  assert.equal(runTask.disabled, true);
+  assert.equal(runTask.disabledReason, "Start the agent to run tasks");
+  assert.equal(saveConfig.disabled, true);
+  assert.equal(saveConfig.disabledReason, "Start the agent to save its config");
 });
 
 test("deletion protection: Delete disabled", () => {
