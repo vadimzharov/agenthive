@@ -45,13 +45,17 @@ restricted pod (see [Security model](#security-model)).
 
 ## Where things stand today
 
-Phase 1 adds the `AgentDefinition` CRD and seeds complete definitions for
-opencode, Claude Code, and Codex. The signed-in catalog returns only valid
-definitions and omits templates, setup scripts, and file contents. Instance
-types remain restricted to those three built-ins while generic runtime and
-editor work continues in later phases. Create preflight and create/update
-reject a missing or invalid built-in definition with its name and validation
-reason. Invalid definitions are not included in the catalog.
+The `AgentDefinition` CRD seeds complete definitions for opencode, Claude
+Code, and Codex. The signed-in catalog returns only valid definitions and
+omits templates, setup scripts, and file contents. The chart now renders a
+single generic agent container and entrypoint from definition fields,
+including `setup`, `interactive`, `task`, paths, environment, resources and
+overlay files. The entrypoint calls the generated `agent-commands.sh`.
+Create preflight and create/update reject a missing or invalid definition
+with its name and validation reason. Invalid definitions are not included in
+the catalog. Several Go behavior branches and the opencode adapter migration
+are still being completed in #639; task execution remains in `taskrunner.go`
+for #641.
 
 An agent type is hardcoded in four layers:
 
@@ -72,13 +76,10 @@ An agent type is hardcoded in four layers:
   `ANTHROPIC_BASE_URL`/`ANTHROPIC_MODEL` env vars for Claude in the chart.
   The gateway key is `ANTHROPIC_API_KEY` for Claude and `LLM_API_KEY` for
   the others.
-- **Chart.** Three `agentType` branches of the `agent` container in
-  `statefulset.yaml` and `task-job.yaml` (about 180 lines each, mostly the
-  same), three startup scripts in `files/` that share a skeleton (locale,
-  `mkdir`, `git safe.directory`, `cd $AGENT_WORKDIR`, task branch, ttyd +
-  tmux) plus a few agent-specific steps, per-agent ConfigMaps
-  (`opencode-config-configmap.yaml`, `codex-config-configmap.yaml`) and
-  opencode-only terminal Service/routes.
+- **Chart.** The StatefulSet and task Job use one agent container driven by
+  definition fields. A generic entrypoint sources per-agent setup from
+  `setup.sh` and dispatches commands through `agent-commands.sh`. The chart
+  still has opencode-specific terminal Service/routes.
 - **agent-runtime image.** Unpinned `npm install` of the Claude Code and
   Codex CLIs, shared by every pod (#250).
 - **UI.** About 19 checks of `agentType === "claude"` and similar in

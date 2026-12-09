@@ -716,8 +716,8 @@ that used to be a Dockerfile `ENV` line, moved to values that don't need
 a rebuild to change). The vendor images' own ENTRYPOINT knows nothing
 about the chown-then-drop-privileges dance the old custom images baked
 in, so `command` now points at an injected `tini` running an entrypoint
-script delivered via a ConfigMap (`files/opencode-entrypoint.sh`,
-`files/claude-entrypoint.sh`) instead of something `COPY`'d into an
+script delivered via a ConfigMap (`files/agent-entrypoint.sh` with per-agent startup logic in each
+definition’s `setup` field) instead of something `COPY`'d into an
 image -- same root-then-`su-exec` shape as before, except the user/group
 now gets *created* fresh every boot (`addgroup`/`adduser`) rather than
 renumbered, since the vendor image's filesystem is pristine on every
@@ -945,7 +945,7 @@ when a saved config is restored into an instance whose repository layout
 gives a different workdir (the record file travels with the saved config,
 so the next start migrates from the source instance's workdir).
 
-The `claude-entrypoint.sh` now runs a migration in the root phase
+The Claude definition’s `setup` script now runs a migration in the root phase
 (before `su-exec`): it records the resolved `AGENT_WORKDIR` in
 `~/.claude/.agenthive-last-workdir` on each start. On the next start, if
 the current workdir differs from the recorded one, it moves session files
@@ -1431,7 +1431,7 @@ same ttyd/tmux binaries are sitting in the `agent-tools` toolbox either
 way (both agent types get the identical init-container copy) -- so
 adding a terminal for opencode too needed no new image, no second
 container, nothing beyond wiring up a background process. When
-`opencodeTerminal.enabled` is set, `opencode-entrypoint.sh` backgrounds
+`opencodeTerminal.enabled` is set, the generic entrypoint starts
 `ttyd --writable -p 7681 ... tmux new-session -A -s agent opencode`
 (the bare TUI, not `opencode web`) before `exec`ing into the actual web
 server -- backgrounded, not another `exec`, specifically so the web
@@ -1947,8 +1947,7 @@ public ttyd URL, since that page doesn't handle OSC 52. Verified on k8s03:
 the wheel scrolls tmux's history for normal-screen output in Claude and
 Codex instances and reaches the opencode TUI, and both copy paths reach
 the clipboard. Not verified: a logged-in Claude or Codex session (no API
-key in the test environment). See the comment
-in `charts/agenthive-instance/files/opencode-entrypoint.sh`.
+key in the test environment). The behavior is configured by the opencode definition’s `interactive` fields.
 
 ### Raw container shell
 
@@ -1985,8 +1984,7 @@ task) returning the clean error instead of a raw 500 or a hung socket.
 runs as the container's own default (root) user, not the non-root user
 the agent itself runs as. `kubectl exec`-style access bypasses the
 image's `ENTRYPOINT` entirely -- it starts a brand-new process directly
-in the container, so none of `opencode-entrypoint.sh`'s/
-`claude-entrypoint.sh`'s/`codex-entrypoint.sh`'s own chown-then-`su-exec`-
+in the container, so none of the generic entrypoint’s own chown-then-`su-exec`-
 down dance runs for it. This is standard Kubernetes behavior for any pod
 shaped this way, not specific to this feature, but it's a materially
 wider blast radius than the agent process itself ever gets, so the
