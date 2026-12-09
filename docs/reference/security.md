@@ -439,6 +439,15 @@ contents are stored in AgentHive's credential Kubernetes Secrets and copied to a
 `<release>-files` Kubernetes Secret in the agent namespace, mounted read-only
 in agent containers. Saved configs do not include file credentials.
 
+- **Agent CLIs from npm are verified against a pinned hash.** The
+  `agent-cli-install` init container checks the npm package of Claude Code
+  or Codex against the `sha512` integrity in the agent definition,
+  independently of the registry. The package's own dependencies (the
+  platform-specific CLI binary, about 400 MB) are resolved by npm at the
+  exact versions the package names and verified against the registry's
+  metadata, so they are trusted to the registry (or the mirror set as the
+  npm registry). Agent definitions are admin-only.
+
 - **Turning the toolbox off limits tools, it doesn't sandbox the agent.**
   Without the toolbox there's no git, ssh, curl, compilers or kubectl in
   the agent container, and AgentHive refuses repositories, SSH keys and the
