@@ -1,6 +1,7 @@
 package instances
 
 import (
+	"context"
 	"os"
 	"slices"
 	"strings"
@@ -33,7 +34,7 @@ func renderInstanceChart(t *testing.T, values map[string]interface{}) map[string
 	if err != nil {
 		t.Fatal(err)
 	}
-	renderedValues, err := chartutil.ToRenderValues(chart, values, chartutil.ReleaseOptions{Name: "test", Namespace: "default"}, nil)
+	renderedValues, err := chartutil.ToRenderValues(chart, withAgentValues(values), chartutil.ReleaseOptions{Name: "test", Namespace: "default"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1272,4 +1273,25 @@ func TestSecurityRegistryNonRoot(t *testing.T) {
 	if !dropsAllCapabilities(container) {
 		t.Error("registry container must drop ALL capabilities")
 	}
+}
+
+// withAgentValues fills in the agent: block the provisioner computes from the
+// agent definition (#639) when a chart test only sets agentType/mode, so
+// hand-written test values render the same pod the provisioner would.
+func withAgentValues(values map[string]interface{}) map[string]interface{} {
+	if _, ok := values["agent"]; ok {
+		return values
+	}
+	typ, _ := values["agentType"].(string)
+	mode, _ := values["mode"].(string)
+	agent, err := (&Provisioner{}).buildAgentValues(context.Background(), StoredSpec{AgentType: AgentType(typ), Mode: mode})
+	if err != nil {
+		return values
+	}
+	out := make(map[string]interface{}, len(values)+1)
+	for k, v := range values {
+		out[k] = v
+	}
+	out["agent"] = agent
+	return out
 }

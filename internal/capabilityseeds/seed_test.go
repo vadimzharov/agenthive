@@ -7,12 +7,14 @@ import (
 	"testing"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/crdseed"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/yaml"
 )
 
@@ -50,6 +52,37 @@ func TestSeedIdempotent(t *testing.T) {
 	}
 	if err := SeedCapabilities(context.Background(), c, "agenthive"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestMetadataOnlySeedChangeDoesNotFlagEditedCapability(t *testing.T) {
+	c := newTestClient()
+	ctx := context.Background()
+	seed := Seeds()[0]
+	if err := seedOne(ctx, c, "agenthive", seed); err != nil {
+		t.Fatal(err)
+	}
+	var live v1alpha1.AgentCapability
+	if err := c.Get(ctx, types.NamespacedName{Namespace: "agenthive", Name: seed.ID}, &live); err != nil {
+		t.Fatal(err)
+	}
+	live.Spec.Summary = "edited by admin"
+	if err := c.Update(ctx, &live); err != nil {
+		t.Fatal(err)
+	}
+	changed := seed
+	changed.YAML = strings.Replace(seed.YAML, "name: "+seed.ID, "name: "+seed.ID+"\n  annotations:\n    seed-note: metadata-only", 1)
+	if err := seedOne(ctx, c, "agenthive", changed); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Get(ctx, types.NamespacedName{Namespace: "agenthive", Name: seed.ID}, &live); err != nil {
+		t.Fatal(err)
+	}
+	if live.Spec.Summary != "edited by admin" {
+		t.Fatalf("admin edit overwritten: %q", live.Spec.Summary)
+	}
+	if live.Status.NewerBuiltInAvailable {
+		t.Fatal("metadata-only seed change flagged a newer capability")
 	}
 }
 
@@ -607,18 +640,228 @@ func TestValidateSecretRefInNonEnvField(t *testing.T) {
 	}
 }
 
-func newFakeSeedClient(t *testing.T, objs ...runtime.Object) client.Client {
+func newFakeSeedClient(t *testing.T, objs ...runtime.Object) client.WithWatch {
 	t.Helper()
 	scheme := runtime.NewScheme()
 	_ = clientgoscheme.AddToScheme(scheme)
 	_ = v1alpha1.AddToScheme(scheme)
-	b := fakeclient.NewClientBuilder().WithScheme(scheme).WithRuntimeObjects(objs...)
+	b := fakeclient.NewClientBuilder().WithScheme(scheme).WithRuntimeObjects(objs...).WithStatusSubresource(&v1alpha1.AgentCapability{})
 	for _, o := range objs {
 		if cap, ok := o.(*v1alpha1.AgentCapability); ok {
 			_ = b.WithStatusSubresource(cap)
 		}
 	}
 	return b.Build()
+}
+
+// pruningSeedClient models CRD structural-schema pruning. The fake client does
+// not prune fields or implement API-server dry-run, so the interceptor removes
+// a real seeded field on writes and returns a pruned copy for dry-run updates.
+func pruningSeedClient(t *testing.T, prune bool, objs ...runtime.Object) client.WithWatch {
+	t.Helper()
+	base := newFakeSeedClient(t, objs...)
+	dropDescription := func(obj client.Object) {
+		if cap, ok := obj.(*v1alpha1.AgentCapability); ok && prune {
+			cap.Spec.Description = ""
+		}
+	}
+	return interceptor.NewClient(base, interceptor.Funcs{
+		Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+			dropDescription(obj)
+			return c.Create(ctx, obj, opts...)
+		},
+		Update: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.UpdateOption) error {
+			updateOpts := client.UpdateOptions{}
+			for _, opt := range opts {
+				opt.ApplyToUpdate(&updateOpts)
+			}
+			if len(updateOpts.DryRun) > 0 {
+				dropDescription(obj)
+				return nil // API-server dry run returns the projected object, without persisting it.
+			}
+			dropDescription(obj)
+			return c.Update(ctx, obj, opts...)
+		},
+	})
+}
+
+func TestSeedRestoresFieldPrunedAtCreate(t *testing.T) {
+	ctx := context.Background()
+	seed := Seeds()[0]
+	var desired v1alpha1.AgentCapability
+	if err := yaml.Unmarshal([]byte(seed.YAML), &desired); err != nil {
+		t.Fatal(err)
+	}
+	desired.Namespace = "agenthive"
+	c := pruningSeedClient(t, true)
+	if err := seedOne(ctx, c, desired.Namespace, seed); err != nil {
+		t.Fatal(err)
+	}
+	var live v1alpha1.AgentCapability
+	key := types.NamespacedName{Namespace: desired.Namespace, Name: seed.ID}
+	if err := c.Get(ctx, key, &live); err != nil {
+		t.Fatal(err)
+	}
+	if live.Spec.Description != "" {
+		t.Fatal("test setup: description was not pruned")
+	}
+	storedHash, err := SpecHash(live.Spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if live.Annotations[crdseed.SeededSpecHashAnnotation] != storedHash {
+		t.Fatalf("stored baseline %q does not match API-stored spec hash %q", live.Annotations[crdseed.SeededSpecHashAnnotation], storedHash)
+	}
+
+	// Model a schema that now retains the field, then reconcile again.
+	c = pruningSeedClient(t, false, &live)
+	if err := seedOne(ctx, c, desired.Namespace, seed); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Get(ctx, key, &live); err != nil {
+		t.Fatal(err)
+	}
+	if live.Spec.Description == "" {
+		t.Fatal("pruned description was not restored")
+	}
+	storedHash, err = SpecHash(live.Spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if live.Annotations[crdseed.SeededSpecHashAnnotation] != storedHash {
+		t.Fatalf("stored baseline %q does not match restored live spec hash %q", live.Annotations[crdseed.SeededSpecHashAnnotation], storedHash)
+	}
+}
+
+func TestSeedRepairsLegacyPrunedField(t *testing.T) {
+	ctx := context.Background()
+	seed := Seeds()[0]
+	var live v1alpha1.AgentCapability
+	if err := yaml.Unmarshal([]byte(seed.YAML), &live); err != nil {
+		t.Fatal(err)
+	}
+	live.Namespace = "agenthive"
+	baseline := mustSpecHash(t, live.Spec) // legacy code hashed the embedded spec
+	live.Spec.Description = ""             // API server pruned this field
+	live.Annotations = map[string]string{crdseed.SeededSpecHashAnnotation: baseline}
+	live.Status.SeededHash = hash(seed.YAML)
+	c := newFakeSeedClient(t, &live)
+	if err := seedOne(ctx, c, live.Namespace, seed); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Get(ctx, types.NamespacedName{Namespace: live.Namespace, Name: seed.ID}, &live); err != nil {
+		t.Fatal(err)
+	}
+	if live.Spec.Description == "" {
+		t.Fatal("legacy pruned field was not repaired")
+	}
+	if live.Annotations[crdseed.SeededSpecHashSourceAnnotation] != "live" {
+		t.Fatal("live hash source marker was not stored")
+	}
+}
+
+func TestSeedKeepsPrunedAndAdminEditedObject(t *testing.T) {
+	ctx := context.Background()
+	seed := Seeds()[0]
+	var desired v1alpha1.AgentCapability
+	if err := yaml.Unmarshal([]byte(seed.YAML), &desired); err != nil {
+		t.Fatal(err)
+	}
+	desired.Namespace = "agenthive"
+	c := pruningSeedClient(t, true)
+	if err := seedOne(ctx, c, desired.Namespace, seed); err != nil {
+		t.Fatal(err)
+	}
+	key := types.NamespacedName{Namespace: desired.Namespace, Name: seed.ID}
+	var live v1alpha1.AgentCapability
+	if err := c.Get(ctx, key, &live); err != nil {
+		t.Fatal(err)
+	}
+	adminDisplayName := "admin edit"
+	live.Spec.DisplayName = adminDisplayName
+	live.Annotations[crdseed.SeededSpecHashAnnotation] = "older-seed-hash"
+	if err := c.Update(ctx, &live); err != nil {
+		t.Fatal(err)
+	}
+	// API schema now retains description. The dry-run projection matches the
+	// full current seed, while live also contains the admin's change.
+	c = pruningSeedClient(t, false, &live)
+	if err := seedOne(ctx, c, desired.Namespace, seed); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Get(ctx, key, &live); err != nil {
+		t.Fatal(err)
+	}
+	if live.Spec.DisplayName != adminDisplayName {
+		t.Fatalf("admin edit was overwritten: got %q", live.Spec.DisplayName)
+	}
+	if !live.Status.NewerBuiltInAvailable {
+		t.Fatal("newerBuiltInAvailable was not set for an edited older seed")
+	}
+}
+
+func TestSeedKeepsAdminEditWhenSeedUnchanged(t *testing.T) {
+	ctx := context.Background()
+	seed := Seeds()[0]
+	var live v1alpha1.AgentCapability
+	if err := yaml.Unmarshal([]byte(seed.YAML), &live); err != nil {
+		t.Fatal(err)
+	}
+	live.Namespace = "agenthive"
+	live.Status.SeededHash = hash(seed.YAML)
+	live.Annotations = map[string]string{crdseed.SeededSpecHashAnnotation: mustSpecHash(t, live.Spec), crdseed.SeededSpecHashSourceAnnotation: "live"}
+	live.Spec.DisplayName = "Admin edit"
+	c := newFakeSeedClient(t, &live)
+	if err := seedOne(ctx, c, live.Namespace, seed); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Get(ctx, types.NamespacedName{Namespace: live.Namespace, Name: seed.ID}, &live); err != nil {
+		t.Fatal(err)
+	}
+	if live.Spec.DisplayName != "Admin edit" {
+		t.Fatal("admin edit was overwritten")
+	}
+	if live.Status.NewerBuiltInAvailable {
+		t.Fatal("unchanged built-in incorrectly marked as newer")
+	}
+}
+
+func TestSeedUpdatesUneditedOlderSeed(t *testing.T) {
+	ctx := context.Background()
+	seed := Seeds()[0]
+	var live v1alpha1.AgentCapability
+	if err := yaml.Unmarshal([]byte(seed.YAML), &live); err != nil {
+		t.Fatal(err)
+	}
+	live.Namespace = "agenthive"
+	live.Spec.DisplayName = "Old built-in"
+	live.Annotations = map[string]string{crdseed.SeededSpecHashAnnotation: mustSpecHash(t, live.Spec), crdseed.SeededSpecHashSourceAnnotation: "live"}
+	c := newFakeSeedClient(t, &live)
+	if err := seedOne(ctx, c, live.Namespace, seed); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Get(ctx, types.NamespacedName{Namespace: live.Namespace, Name: seed.ID}, &live); err != nil {
+		t.Fatal(err)
+	}
+	var current v1alpha1.AgentCapability
+	if err := yaml.Unmarshal([]byte(seed.YAML), &current); err != nil {
+		t.Fatal(err)
+	}
+	if live.Spec.DisplayName != current.Spec.DisplayName {
+		t.Fatalf("old seed was not updated: got %q, want %q", live.Spec.DisplayName, current.Spec.DisplayName)
+	}
+	if live.Annotations[crdseed.SeededSpecHashAnnotation] != mustSpecHash(t, live.Spec) {
+		t.Fatal("baseline does not match live spec after seed update")
+	}
+}
+
+func mustSpecHash(t *testing.T, spec v1alpha1.AgentCapabilitySpec) string {
+	t.Helper()
+	h, err := SpecHash(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return h
 }
 
 func TestSeedOneNewerBuiltInAvailable(t *testing.T) {
@@ -634,7 +877,7 @@ func TestSeedOneNewerBuiltInAvailable(t *testing.T) {
 	seedHash := hash(seed.YAML)
 	baselineSpecHash, _ := SpecHash(desired.Spec)
 	desired.Status.SeededHash = seedHash
-	desired.Annotations = map[string]string{seededSpecHashAnnotation: baselineSpecHash}
+	desired.Annotations = map[string]string{seededSpecHashAnnotation: baselineSpecHash, crdseed.SeededSpecHashSourceAnnotation: "live"}
 
 	// Pre-create with seeded status so status subresource is registered.
 	c := newFakeSeedClient(t, &desired)
@@ -738,5 +981,67 @@ func TestValidateRealSeedsStayValid(t *testing.T) {
 		if cond.Status != metav1.ConditionTrue {
 			t.Errorf("%s is Invalid: %s", seed.ID, cond.Message)
 		}
+	}
+}
+
+func TestSeedKeepsLegacyAdminEditWithoutNewerFlag(t *testing.T) {
+	ctx := context.Background()
+	seed := Seeds()[0]
+	var live v1alpha1.AgentCapability
+	if err := yaml.Unmarshal([]byte(seed.YAML), &live); err != nil {
+		t.Fatal(err)
+	}
+	live.Namespace = "agenthive"
+	baseline := mustSpecHash(t, live.Spec) // legacy code hashed the embedded spec
+	live.Spec.DisplayName = "admin edit"   // a changed value, not a pruned field
+	live.Annotations = map[string]string{crdseed.SeededSpecHashAnnotation: baseline}
+	live.Status.SeededHash = hash(seed.YAML)
+	c := pruningSeedClient(t, false, &live)
+	if err := seedOne(ctx, c, live.Namespace, seed); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Get(ctx, types.NamespacedName{Namespace: live.Namespace, Name: seed.ID}, &live); err != nil {
+		t.Fatal(err)
+	}
+	if live.Spec.DisplayName != "admin edit" {
+		t.Fatal("legacy admin edit was overwritten")
+	}
+	if live.Status.NewerBuiltInAvailable {
+		t.Fatal("unchanged built-in marked as newer for a legacy admin edit")
+	}
+}
+
+func TestSeedKeepsMarkedObjectWithDeletedField(t *testing.T) {
+	ctx := context.Background()
+	seed := Seeds()[0]
+	var desired v1alpha1.AgentCapability
+	if err := yaml.Unmarshal([]byte(seed.YAML), &desired); err != nil {
+		t.Fatal(err)
+	}
+	desired.Namespace = "agenthive"
+	c := pruningSeedClient(t, false)
+	if err := seedOne(ctx, c, desired.Namespace, seed); err != nil {
+		t.Fatal(err)
+	}
+	key := types.NamespacedName{Namespace: desired.Namespace, Name: seed.ID}
+	var live v1alpha1.AgentCapability
+	if err := c.Get(ctx, key, &live); err != nil {
+		t.Fatal(err)
+	}
+	if live.Annotations[crdseed.SeededSpecHashSourceAnnotation] != "live" {
+		t.Fatal("test setup: live hash source marker missing")
+	}
+	live.Spec.Description = "" // the admin removes an optional field on purpose
+	if err := c.Update(ctx, &live); err != nil {
+		t.Fatal(err)
+	}
+	if err := seedOne(ctx, c, desired.Namespace, seed); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Get(ctx, key, &live); err != nil {
+		t.Fatal(err)
+	}
+	if live.Spec.Description != "" {
+		t.Fatal("admin's deleted field on a marked object was restored")
 	}
 }

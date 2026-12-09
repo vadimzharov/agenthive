@@ -246,7 +246,7 @@ function SectionTitle({ children, right }) {
 }
 
 // Full status view: the agent page's Status tab.
-export function InstanceStatusPanel({ instance, onEdit, onDelete, onProtectionChange, onStopOrStart }) {
+export function InstanceStatusPanel({ instance, onEdit, editDisabledReason, onDelete, onProtectionChange, onStopOrStart }) {
   const [protectionBusy, setProtectionBusy] = useState(false);
   const [protectionError, setProtectionError] = useState("");
   const conditions = instance.conditions || [];
@@ -342,8 +342,8 @@ export function InstanceStatusPanel({ instance, onEdit, onDelete, onProtectionCh
                 )}
               </div>
               <div className="flex shrink-0 gap-2">
-                {onEdit && (
-                  <Button size="sm" onClick={() => onEdit(instance)}>
+                {(onEdit || editDisabledReason) && (
+                  <Button size="sm" disabled={!onEdit} title={!onEdit ? editDisabledReason : undefined} onClick={() => onEdit?.(instance)}>
                     <Pencil className="h-3.5 w-3.5" /> Edit &amp; retry
                   </Button>
                 )}

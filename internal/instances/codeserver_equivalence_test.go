@@ -329,7 +329,7 @@ func TestCodeServerEquivalencePostRenderer(t *testing.T) {
 		"toolbox":      map[string]interface{}{"enabled": false},
 		"buildkit":     map[string]interface{}{"enabled": false, "namespace": "hive-build"},
 	}
-	renderedValues, err := chartutil.ToRenderValues(chart, baseValues, chartutil.ReleaseOptions{Name: ns, Namespace: ns} /* an agent's release name is its namespace */, nil)
+	renderedValues, err := chartutil.ToRenderValues(chart, withAgentValues(baseValues), chartutil.ReleaseOptions{Name: ns, Namespace: ns} /* an agent's release name is its namespace */, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

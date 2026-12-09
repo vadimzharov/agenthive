@@ -3,6 +3,7 @@ import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { getMaxUploadBytes, uploadFiles } from "../lib/upload";
 import { cleanSubpath, previewUploadPath, quoteTerminalPath, uploadsDirectory } from "../lib/fileUploadUtils";
+import { cachedDefinition } from "../lib/agentDefinitions.js";
 
 const destinations = [
   ["uploads", "Uploads", "", "Fast terminal drop folder"],
@@ -14,7 +15,7 @@ const destinations = [
 export function FilesPage({ instance, onInsert }) {
   const id = instance.spec.id;
   const uploadsPath = uploadsDirectory(instance.spec.agentType);
-  const configPath = ({ claude: "/home/claude/.claude", codex: "/home/codex/.codex", opencode: "/home/opencode/.config/opencode" })[instance.spec.agentType] || "";
+  const configPath = cachedDefinition(instance.spec.agentType)?.paths?.config || "";
   const [dest, setDest] = useState(() => localStorage.getItem(`agenthive-files:${id}:dest`) || "uploads");
   // The subfolder is remembered per destination: a repo folder typed for
   // Workspace must not silently carry over to Config or Temp.

@@ -551,6 +551,11 @@ type VolumeMountSpec struct {
 	// +required
 	// +kubebuilder:validation:MinLength=1
 	MountPath string `json:"mountPath"`
+
+	// ReadOnly mounts the volume read-only (for example, the workspace
+	// for a sidecar that only serves or inspects files).
+	// +optional
+	ReadOnly bool `json:"readOnly,omitempty"`
 }
 
 // VolumeSpec describes a volume for the agent pod.
@@ -604,6 +609,12 @@ type SurfaceSpec struct {
 	// targetPort instead.
 	// +optional
 	PortName string `json:"portName,omitempty"`
+
+	// Username is the HTTP Basic username the surface's own login asks
+	// for, shown next to its URL and password in the UI. Empty when the
+	// login only asks for a password (code-server).
+	// +optional
+	Username string `json:"username,omitempty"`
 }
 
 // SkillSpec describes the skill for the agent.

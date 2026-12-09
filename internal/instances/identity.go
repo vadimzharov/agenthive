@@ -86,7 +86,7 @@ const (
 // mainHostSuffix is the suffix of IngressHost's default: opencode's main
 // UI is its web app, Claude's and Codex's is their ttyd terminal.
 func mainHostSuffix(agentType AgentType) string {
-	if agentType == AgentOpenCode {
+	if !isTerminalAgent(agentType) {
 		return hostSuffixUI
 	}
 	return hostSuffixTerminal

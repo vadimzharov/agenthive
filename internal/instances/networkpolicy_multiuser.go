@@ -230,6 +230,7 @@ func (p *Provisioner) ensureNetworkPoliciesOpen(ctx context.Context, namespace, 
 					{Port: ptrIntOrString(intstr.FromInt32(4096))},
 					{Port: ptrIntOrString(intstr.FromInt32(7681))},
 					{Port: ptrIntOrString(intstr.FromInt32(8080))},
+					{Port: ptrIntOrString(intstr.FromInt32(8081))},
 					{Port: ptrIntOrString(intstr.FromInt32(5800))},
 				},
 			}},
@@ -282,6 +283,7 @@ func (p *Provisioner) ensureNetworkPoliciesRestricted(ctx context.Context, names
 		{Port: ptrIntOrString(intstr.FromInt32(4096))},
 		{Port: ptrIntOrString(intstr.FromInt32(7681))},
 		{Port: ptrIntOrString(intstr.FromInt32(8080))},
+		{Port: ptrIntOrString(intstr.FromInt32(8081))},
 		{Port: ptrIntOrString(intstr.FromInt32(5800))},
 	}
 

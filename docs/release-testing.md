@@ -71,22 +71,26 @@ unless `--rows` selects a subset.
 
 | Row ID | Steps | Pass condition | Prerequisites | Time |
 |---|---|---|---|---|
-| `create-opencode-browser-off` | POST with `agentType:opencode`, no `browser` entry, SSH repo. Poll to Running. Check spec, PSA, clone. | `phase=Running`, spec matches request, namespace PSA=`restricted`, clone clean in agent container | SSH credential | ~2 min |
-| `create-opencode-browser-on` | Same, with `capabilities.browser.web.external:true`. | `phase=Running`, namespace PSA=`restricted`, clone clean | SSH credential | ~2 min |
-| `create-claude-browser-off` | POST with `agentType:claude`, no `browser` entry, SSH repo. | Same as opencode-browser-off | SSH credential | ~2 min |
-| `create-claude-browser-on` | Same, with `capabilities.browser.web.external:true`. | `phase=Running`, namespace PSA=`restricted`, clone clean | SSH credential | ~2 min |
-| `create-codex-browser-off` | POST with `agentType:codex`, no `browser` entry, SSH repo. | Same as opencode-browser-off | SSH credential | ~2 min |
-| `create-codex-browser-on` | Same, with `capabilities.browser.web.external:true`. | `phase=Running`, namespace PSA=`restricted`, clone clean | SSH credential | ~2 min |
+| `create-opencode-browser-off` | POST with `agentType:opencode`, no `browser` entry, SSH repo and temporary `smoke-custom` skill. Poll to Running. Check spec, PSA, clone, and skills listed by `opencode debug skill` against mounted skill ConfigMaps. | `phase=Running`, spec matches request, namespace PSA=`restricted`, clone clean, every mounted skill is listed | SSH credential | ~2 min |
+| `create-opencode-browser-on` | Same, with `capabilities.browser.web.external:true`. | `phase=Running`, namespace PSA=`restricted`, clone clean, every mounted skill is listed | SSH credential | ~2 min |
+| `create-claude-browser-off` | POST with `agentType:claude`, no `browser` entry, SSH repo and temporary `smoke-custom` skill. | Same as opencode-browser-off; detail must say `claude: files present (loader not checked)` | SSH credential | ~2 min |
+| `create-claude-browser-on` | Same, with `capabilities.browser.web.external:true`. | `phase=Running`, namespace PSA=`restricted`, clone clean, all mounted skill files present; Claude loader is not checked | SSH credential | ~2 min |
+| `create-codex-browser-off` | POST with `agentType:codex`, no `browser` entry, SSH repo and temporary `smoke-custom` skill. | Same as opencode-browser-off, using `codex debug prompt-input` | SSH credential | ~2 min |
+| `create-codex-browser-on` | Same, with `capabilities.browser.web.external:true`. | `phase=Running`, namespace PSA=`restricted`, clone clean, every mounted skill is listed | SSH credential | ~2 min |
 | `create-buildkit` | POST with `capabilities.buildkit:{}`. | `phase=Running`, `hive-<id>-build` namespace exists, PSA=`privileged` | — | ~2 min |
 | `create-registry` | POST with `capabilities.registry:{}`. | `phase=Running`, `hive-<id>-registry` namespace exists, `REGISTRY_HOST` set in agent. The built-in registry has no public surface in the capability catalog, so no route is expected. | — | ~2 min |
 | `create-sandbox` | POST with `capabilities.k8s-sandbox:{}`. | `phase=Running`, `hive-<id>-sandbox` namespace exists, agent container has SA token, browser sidecar does not | — | ~2 min |
 | `create-codeserver` | POST with `code-server.ide.external:true` and an explicit host under the configured domain. SKIP if no public domain/routing is configured. | `phase=Running`, an agent pod has the code-server sidecar container, route (HTTPRoute with matching configured parentRefs or Ingress) exists for the host, and the API's `codeServerUrl` contains that host | Public domain and routing settings | ~2 min |
 | `create-terminal` | POST with `capabilities.terminal:{}`. | `phase=Running`, `spec.capabilities.terminal` is present | — | ~2 min |
-| `create-task` | POST with `mode:task`, LLM settings from `/api/settings/llm-endpoints`. Poll to Succeeded. | `phase=Succeeded`, `taskStatus=Succeeded`, `taskOutput` non-empty | LLM endpoint + env credential | ~3 min |
+| `create-web-share` | POST with `capabilities.web-share:{}`. | `phase=Running` | — | ~2 min |
+| `create-opencode-all-caps` | POST with every compatible built-in capability from `GET /api/capabilities`. Settle 30 s. Check all containers. | `phase=Running`, all containers ready with 0 restarts after settle | — | ~3 min |
+| `create-claude-all-caps` | Same for claude. | Same | — | ~3 min |
+| `create-codex-all-caps` | Same for codex. | Same | — | ~3 min |
+| `create-task` | POST with `mode:task`, LLM settings from `/api/settings/llm-endpoints`, and temporary `smoke-custom` skill. Poll to Succeeded; check the task pod's `opencode debug skill` output against its mounted skill ConfigMaps. | `phase=Succeeded`, `taskStatus=Succeeded`, `taskOutput` non-empty, every mounted skill is listed | LLM endpoint + env credential | ~3 min |
 | `edit-restart` | Create opencode, PUT `resourceLimitsMemory:3Gi`, POST restart. | `phase=Running`, `restartPending:false`, spec reflects change, pod UID changed | — | ~2 min |
 | `stop-start` | Create opencode with buildkit + sandbox, put a Deployment (replicas 2) and a bare Pod into the sandbox, GET stop-preview, POST stop, assert `Stopped`, all sandbox Deployment/StatefulSet replicas 0, bare Pod still running; POST start, assert `Running`, replicas restored to 2. | `phase=Stopped` after stop, sandbox Deployments at 0, bare Pod alive, `phase=Running` after start, replicas restored | — | ~3 min |
 | `create-empty-settings` | **Serial row — must run after other create rows, before `delete`, never alongside other sandbox/capability creates.** Back up `agent-settings`, remove all `k8sSandbox.*` and `capability.*` fleet keys, create sandbox (assert PSA=`restricted`, ResourceQuota defaults), create registry (assert Running), update sandbox with restart (label unchanged), restore settings, verify key names and checksum. | sandbox PSA=`restricted`, quota `pods=10`, registry `Running`, update OK, settings restored (keys+checksum match) | — | ~5 min |
-| `upgrade-rerender` | Create 3 agents (opencode/claude/codex), re-render Helm with previous release chart, POST update each. | Each `deployed`, `phase=Running`, no `applyError`, pruned resources gone | SSH credential, previous release tag | ~10 min |
+| `upgrade-rerender` | Create 3 agents (opencode/claude/codex) with temporary `smoke-custom`, re-render Helm with previous release chart, POST update each, and recheck each agent's mounted skills. | Each `deployed`, `phase=Running`, no `applyError`, pruned resources gone, mounted skills pass the corresponding CLI check (Claude file fallback is labelled) | SSH credential, previous release tag | ~10 min |
 | `update-all` | POST `/api/instances/update-all`. | `errors:0` if all outdated instances belong to this run; SKIP with reason otherwise | 2+ instances | ~1 min |
 | `auth-none` | GET `/api/auth/config`, verify `mode:none`, GET `/api/auth/me`. | `role:admin` | `auth.mode:none` | ~1 min |
 | `auth-local` | POST `/api/auth/login`, create with session cookie, verify non-admin isolation. | Login returns session, non-admin gets 404 on admin's instance | `auth.mode:local` | ~2 min |
@@ -117,10 +121,19 @@ separate cluster. It:
    manifest must no longer exist on the cluster. This catches leftover
    resources, e.g. the privileged buildkitd Deployment in `hive-<id>` that
    v0.5.4 moved to `hive-<id>-build` (#305).
+7. Checks the mounted skill names after each update. Codex and opencode must
+   report every ConfigMap-backed skill through their CLI diagnostics. Claude
+   Code has no stable machine-readable listing, so its result is explicitly
+   `claude: files present (loader not checked)` and only verifies readable,
+   non-empty skill files with matching frontmatter names.
 
 Evidence recorded: the previous tag, the new revisions, how many
 previous-only objects there were (all must be gone), and a note when the two
 charts render identically for these agents.
+
+Rows that check skills create the temporary Harness custom skill
+`smoke-custom` before creating agents and remove it afterward. If that name
+already exists, the script restores its prior definition during cleanup.
 
 ## Two-phase mode (release lab)
 

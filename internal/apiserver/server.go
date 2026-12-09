@@ -22,6 +22,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/vadimzharov/agenthive/api/openapi"
@@ -46,7 +47,11 @@ type Server struct {
 	mux                    *http.ServeMux
 	// capabilityClient is the controller-runtime client used to list
 	// AgentCapability CRs for the catalog. Nil if not set (pre-#325).
-	capabilityClient capabilityClient
+	capabilityClient    capabilityClient
+	definitionClient    client.Client
+	definitionNS        string
+	definitionsReady    atomic.Bool
+	definitionsReadySet atomic.Bool
 
 	// Auth layer
 	authMode      AuthMode
@@ -117,6 +122,7 @@ func New(p *instances.Provisioner, creds *credentials.Manager, agentSettings *in
 		browserAuth:     map[string]browserAuthEntry{},
 	}
 	s.routes()
+	s.definitionsReady.Store(true)
 	return s, nil
 }
 
@@ -147,6 +153,14 @@ func (s *Server) AuditLogger() *AuditLogger {
 // from AgentCapability objects (#325).
 func (s *Server) SetCapabilityClient(cc capabilityClient) {
 	s.capabilityClient = cc
+}
+
+// SetDefinitionClient sets the reader used by the signed-in agent catalog.
+func (s *Server) SetDefinitionClient(c client.Client, namespace ...string) {
+	s.definitionClient = c
+	if len(namespace) > 0 {
+		s.definitionNS = namespace[0]
+	}
 }
 
 // capabilityClient is the subset of controller-runtime client.Client needed
@@ -210,8 +224,22 @@ func (s *Server) Handler() http.Handler {
 	return withLogging(s.mux)
 }
 
+// SetAgentDefinitionsReady gates API traffic until the initial built-in seed pass completes.
+func (s *Server) SetAgentDefinitionsReady(ready bool) {
+	s.definitionsReady.Store(ready)
+	s.definitionsReadySet.Store(true)
+}
+
 func (s *Server) routes() {
 	s.route("GET /healthz", public, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok"))
+	})
+	s.route("GET /readyz", public, func(w http.ResponseWriter, r *http.Request) {
+		if s.definitionsReadySet.Load() && !s.definitionsReady.Load() {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "starting: agent definitions not loaded yet"})
+			return
+		}
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok"))
 	})
@@ -365,6 +393,8 @@ func (s *Server) routes() {
 	s.route("GET /api/settings/storage-class", admin, s.handleGetStorageClassSettings)
 	s.route("PUT /api/settings/storage-class", admin, s.handleSetStorageClassSettings)
 
+	s.route("GET /api/settings/npm-registry", admin, s.handleGetNPMRegistry)
+	s.route("PUT /api/settings/npm-registry", admin, s.handleSetNPMRegistry)
 	s.route("GET /api/settings/domain", user, s.handleGetDomainSettings)
 	s.route("PUT /api/settings/domain", admin, s.handleSetDomainSettings)
 
@@ -384,6 +414,14 @@ func (s *Server) routes() {
 
 	// Capability catalog API (issue #323)
 	s.route("GET /api/capabilities", user, s.handleListCapabilities)
+	s.route("GET /api/agent-definitions", user, s.handleListAgentDefinitions)
+	s.route("GET /api/agent-definitions/admin", admin, s.handleListAdminAgentDefinitions)
+	s.route("POST /api/agent-definitions", admin, s.handlePostAgentDefinition)
+	s.route("GET /api/agent-definitions/{id}", admin, s.handleGetAgentDefinition)
+	s.route("PUT /api/agent-definitions/{id}", admin, s.handlePutAgentDefinition)
+	s.route("DELETE /api/agent-definitions/{id}", admin, s.handleDeleteAgentDefinition)
+	s.route("POST /api/agent-definitions/{id}/reset", admin, s.handleResetAgentDefinition)
+	s.route("POST /api/agent-definitions/validate", admin, s.handleValidateAgentDefinition)
 	s.route("GET /api/capabilities/{id}", user, s.handleGetCapability)
 	s.route("PUT /api/capabilities/{id}", admin, s.handleUpdateCapability)
 	s.route("POST /api/capabilities/{id}/validate", admin, s.handleValidateCapability)

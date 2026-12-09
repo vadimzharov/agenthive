@@ -27,19 +27,18 @@ func TestClaudeCodexSessionLauncherChartWiring(t *testing.T) {
 			if container == nil {
 				t.Fatal("agent container missing")
 			}
-			foundAgentEnv, foundLauncherMount := false, false
-			for _, env := range container.Env {
-				if env.Name == "AGENTHIVE_SESSION_AGENT" && env.Value == agent {
-					foundAgentEnv = true
-				}
-			}
+			foundLauncherMount := false
 			for _, mount := range container.VolumeMounts {
 				if mount.Name == "agent-entrypoint" && mount.MountPath == "/etc/agent-entrypoint" {
 					foundLauncherMount = true
 				}
 			}
+			// Each tab runs the definition's terminal command (#639).
+			commands := renderedEntrypointFiles(t, AgentType(agent), "persistent")["agent-commands.sh"]
+			want := map[string]string{"claude": `exec "claude" "--add-dir" "$AGENTHIVE_UPLOADS_DIR"`, "codex": `exec "codex"`, "opencode": `exec "opencode" "attach" "http://127.0.0.1:4096"`}[agent]
+			foundAgentEnv := strings.Contains(commands, "agent_terminal() {") && strings.Contains(commands, want)
 			if !foundAgentEnv || !foundLauncherMount {
-				t.Fatalf("session env/mount missing: env=%v mount=%v", foundAgentEnv, foundLauncherMount)
+				t.Fatalf("session command/mount missing: command=%v mount=%v\n%s", foundAgentEnv, foundLauncherMount, commands)
 			}
 			var config corev1.ConfigMap
 			for name, doc := range rendered {
@@ -53,10 +52,8 @@ func TestClaudeCodexSessionLauncherChartWiring(t *testing.T) {
 			if !strings.Contains(launcher, "AGENTHIVE_SESSION_DETACH") || !strings.Contains(launcher, "new-session -d") || !strings.Contains(launcher, "terminal-features") {
 				t.Fatal("shared launcher is missing exec-only detached-session mode or tmux setup")
 			}
-			if agent == "opencode" {
-				if !strings.Contains(launcher, "opencode attach") {
-					t.Fatal("shared launcher is missing opencode attach case")
-				}
+			if !strings.Contains(launcher, "agent_terminal") {
+				t.Fatal("shared launcher does not call agent_terminal")
 			}
 		})
 	}

@@ -1,13 +1,45 @@
 # Administration API
 
+## Agent definitions
+
+`GET /api/agent-definitions` returns a bare JSON array of valid agent definitions for any signed-in user. Each item contains only catalog metadata (`name`, `agentType`, `displayName`, `hiveLabel`, `summary`, `icon`, and `modes`), a safe install summary, and resource defaults. Invalid definitions are omitted. The response never includes templates, setup scripts, or file contents. `AgentInstance.spec.agentType` is the definition id and may be any id with a `Valid=True` definition. Existing AgentInstance resources need no migration when upgrading.
+
 This guide explains the purpose and scope of fleet administration settings. The
 [API reference](../index.md) remains authoritative for exact fields,
 request bodies, response schemas, status codes, and access requirements.
 
+Administrators can create and manage definitions with `POST /api/agent-definitions`,
+`GET`/`PUT`/`DELETE /api/agent-definitions/{id}`, and validate drafts with
+`POST /api/agent-definitions/validate`. These routes expose the full declarative
+definition, including setup and file templates, so they require administrator
+access. An SVG icon is limited to 16 KiB and must use the supported shape and
+presentation attributes; scripts, styles, event handlers, references, entities,
+and unknown SVG content are rejected. A definition used by an AgentInstance
+cannot be deleted; the API returns `409` with the referencing agents.
+
+The administration read and catalog responses include `origin` (`built-in` or
+`custom`), `edited`, `versionPinned`, and `newerBuiltInAvailable` status fields.
+Validation returns `valid`, field-path `errors`, and `warnings`; create and
+update return the same structured diagnostics with status `400` when validation
+fails.
+
+`/api/agent-defaults` remains available for compatibility and is deprecated.
+Its image values remain the computed defaults view while definition management
+moves to the agent definitions API. Resource defaults remain on
+`/api/agent-resource-defaults`.
+
 ## Instance defaults
 
-Agent defaults seed new instances. Updating them does not rewrite existing
-instance specifications. Runtime classes describe available cluster execution
+Agent defaults set the image and resources new instances use. An instance
+that has no image of its own follows its agent definition's image, so a
+changed default reaches it on its next **Update**; an image set on the
+instance is kept.
+
+`GET /api/settings/npm-registry` and `PUT /api/settings/npm-registry`
+(`{"registry": "https://..."}`, admin only) set the npm registry the
+`agent-cli-install` init container uses to install Claude Code and Codex
+from their pinned npm packages, for example an internal mirror. `""` means
+npm's default registry. Agents use it the next time they install their CLI. Runtime classes describe available cluster execution
 environments; the user field gating settings control which optional instance
 fields non-admin callers may set.
 

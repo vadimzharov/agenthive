@@ -9,7 +9,7 @@ import (
 )
 
 // TestCodexDaemonReset runs the real _reset_codex_daemon_state shell
-// function extracted from codex-entrypoint.sh between the marker comments,
+// function extracted from the codex seed definition's setup between the marker comments,
 // against a temp directory with the stale daemon state from a restored
 // saved config.
 
@@ -90,11 +90,12 @@ func TestCodexDaemonReset(t *testing.T) {
 }
 
 func extractDaemonResetScript() (string, error) {
-	const entrypointPath = "../../charts/agenthive-instance/files/codex-entrypoint.sh"
-	data, err := os.ReadFile(entrypointPath)
+	// The startup steps live in the built-in definition's setup since #639.
+	setup, err := seedSetup(AgentCodex)
 	if err != nil {
 		return "", err
 	}
+	data := []byte(setup)
 
 	lines := strings.Split(string(data), "\n")
 	var buf strings.Builder

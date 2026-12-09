@@ -45,30 +45,41 @@ restricted pod (see [Security model](#security-model)).
 
 ## Where things stand today
 
+The `AgentDefinition` CRD seeds complete definitions for opencode, Claude
+Code, and Codex. The signed-in catalog returns only valid definitions and
+omits templates, setup scripts, and file contents. The chart now renders a
+single generic agent container and entrypoint from definition fields,
+including `setup`, `interactive`, `task`, paths, environment, resources and
+overlay files. The entrypoint calls the generated `agent-commands.sh`.
+Create preflight and create/update reject a missing or invalid definition
+with its name and validation reason. Invalid definitions are not included in
+the catalog. Several Go behavior branches and the opencode adapter migration
+are still being completed in #639; task execution remains in `taskrunner.go`
+for #641.
+
 An agent type is hardcoded in four layers:
 
 - **Go.** `AgentType` constants and the `agentProfiles` registry in
   `internal/instances/agents.go` (default image, config home, config
   owner, save excludes, `TerminalAlwaysOn`). On top of that, `switch` or
-  `if` on the type in about 13 files: `taskrunner.go` (task CLI, session
+  `if` on the type across the runtime and UI: `taskrunner.go` (task CLI, session
   IDs, opencode's awk output projector), `secrets.go` and
   `provisioner.go` (which Service has the terminal), `upload.go` (uploads
   folder), `identity.go` (`ui` vs `tty` host suffix),
   `capabilities_normalize.go`/`capabilities_api.go` (terminal built in
-  for Claude/Codex, opencode-only terminal), `hostconflict.go`.
+  for Claude/Codex, opencode-only terminal), `hostconflict.go`. Codex
+  skills mount as individual files; Claude and opencode use a folder mount
+  (#741).
 - **LLM gateway wiring**, three mechanisms: a generated `opencode.json`
   merged with the admin's own JSON (`opencode_config.go`, #128), a
   generated Codex `config.toml` (`codex_config.go`), and
   `ANTHROPIC_BASE_URL`/`ANTHROPIC_MODEL` env vars for Claude in the chart.
   The gateway key is `ANTHROPIC_API_KEY` for Claude and `LLM_API_KEY` for
   the others.
-- **Chart.** Three `agentType` branches of the `agent` container in
-  `statefulset.yaml` and `task-job.yaml` (about 180 lines each, mostly the
-  same), three startup scripts in `files/` that share a skeleton (locale,
-  `mkdir`, `git safe.directory`, `cd $AGENT_WORKDIR`, task branch, ttyd +
-  tmux) plus a few agent-specific steps, per-agent ConfigMaps
-  (`opencode-config-configmap.yaml`, `codex-config-configmap.yaml`) and
-  opencode-only terminal Service/routes.
+- **Chart.** The StatefulSet and task Job use one agent container driven by
+  definition fields. A generic entrypoint sources per-agent setup from
+  `setup.sh` and dispatches commands through `agent-commands.sh`. The chart
+  still has opencode-specific terminal Service/routes.
 - **agent-runtime image.** Unpinned `npm install` of the Claude Code and
   Codex CLIs, shared by every pod (#250).
 - **UI.** About 19 checks of `agentType === "claude"` and similar in
@@ -121,6 +132,7 @@ spec:
       version: "2.3.1"            # exact version, required (no ranges, no "latest")
       integrity: "sha512-…"       # optional: tarball integrity, verified
       ignoreScripts: false        # some CLIs need postinstall (native binaries)
+      bin: claude                 # optional; defaults to the package's single bin
     baseImage: node:22-alpine     # the pod's main image; also runs the install
   # install:
   #   image: ghcr.io/anomalyco/opencode:1.19.6   # the CLI is already in it
@@ -134,6 +146,7 @@ spec:
     data: /home/claude/.cache     # the `data` volume (caches, uploads)
     uploads: /home/claude/.cache/agenthive-uploads
     skills: /home/claude/.claude/skills   # optional; unset = agent has no skills
+    skillsMount: folder            # folder (default) or files (Codex)
   saveConfig:
     enabled: true                 # false = no Save config / restore for this agent
     excludes: ["./lost+found", "./backups"]
@@ -185,8 +198,8 @@ spec:
 
 ### Templating
 
-`env[].value`, `llm.env[].value`, `files[].content`, `task.*Args` and
-`interactive.*.command` are Go templates with a fixed context and the same
+`env[].value`, `llm.env[].value`, `files[].content` (unless `fromAdapter`),
+`task.*Args` and `interactive.*.command` are Go templates with a fixed context and the same
 small function set as capabilities (`quote`, `default`, `toJson`,
 `toYaml`, `lower`, `upper`, `trunc`):
 
@@ -211,15 +224,20 @@ files:
     mode: overlay                 # overlay: read-only subPath mount of a ConfigMap
                                   # seed: written at each start if missing
                                   # replace: written at each start, always
-    content: |
+    content: |                    # a template (see Templating); Codex has no adapter
       check_for_update_on_startup = false
       sandbox_mode = "danger-full-access"
       {{- if .llm.enabled }}
       model = {{ .llm.defaultModel | quote }}
       model_provider = "llm"
       {{- end }}
-      …
+      ...
 ```
+
+Each file has either `content` (a template) or `fromAdapter: true`, which
+only a definition with an adapter may use (opencode's `opencode.json`,
+merged by the opencode adapter). The Codex seed's template reproduces
+today's `buildCodexConfigTOML` byte for byte; a test renders both.
 
 `overlay` is what opencode and Codex do today. `seed` and `replace` exist
 for agents whose config lives in a folder the user also edits (pi's
@@ -374,8 +392,11 @@ The task runner (`taskrunner.go`) builds its script from `task`:
 | `output` | text | text | adapter | text |
 
 A definition with no `session` block can't **Continue** a task; the UI
-hides the button, the API returns 409. Codex's `resume` goes after `exec`,
-so `resumeArgs` has an optional `position: afterFirst`.
+hides the button, the API returns 409. A session has exactly one capture
+method: `generate: uuid`, `fromOutput` (a regex with one capture group), or
+`fromAdapter: true` (only for an adapter with task-output support).
+`startArgs` and `resumeArgs` use `{position: end | afterFirst, args: [...]}`;
+the position defaults to `end`, while Codex uses `afterFirst`.
 
 ## The built-ins as definitions
 
@@ -385,12 +406,17 @@ so `resumeArgs` has an optional `position: afterFirst`.
 | `install` | `image: ghcr.io/anomalyco/opencode:<pinned>` | `npm: @anthropic-ai/claude-code@<pinned>` on `node:22-alpine` | `npm: @openai/codex@<pinned>` on `node:22-alpine` |
 | `interactive` | `web` (4096, `OPENCODE_SERVER_PASSWORD`), optional terminal | `terminal` | `terminal` |
 | `setup` | TUI keybinding file for the optional terminal | session + `.claude.json` migration | daemon-state reset, disable self-update, `packages` symlinks |
-| `files` | `opencode.json` (overlay, via adapter) | — | `/etc/codex/config.toml` (overlay) |
+| `files` | `opencode.json` (overlay, via adapter) | — | `/etc/codex/config.toml` (overlay, generated by the Codex adapter) |
 | `llm.keyEnv` | `LLM_API_KEY` | `ANTHROPIC_API_KEY` | `LLM_API_KEY` |
 
 The opencode instance field `opencodeConfigJson` stays as it is in v0.7.5:
-the adapter reads it. A generic "agent config text" field is a later
-change, if a second adapter needs one.
+the adapter reads it. Its interactive terminal runs `opencode attach
+http://127.0.0.1:4096`, matching the shared session launcher. Codex skills
+are discovered under `/home/codex/.agents/skills`; `CODEX_HOME` is not set
+by the chart. Opencode's seed lists the cache and XDG variables set by the
+chart, while Claude and Codex seed only their type-specific variables. A
+generic "agent config text" field is a later change, if a second adapter
+needs one.
 
 opencode moves from `latest` to a pinned tag, so its version stops
 changing silently on restarts (the opencode half of #250).

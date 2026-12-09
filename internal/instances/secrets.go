@@ -293,6 +293,11 @@ type InstancePasswords struct {
 	// BrowserPassword follows CodeServerPassword's convention exactly:
 	// only populated when BrowserEnabled, omitted otherwise.
 	BrowserPassword string `json:"browserPassword,omitempty"`
+	// Surfaces holds the passwords of exposed extension surfaces, keyed
+	// capability ID -> surface key (e.g. surfaces["web-share"]["share"]);
+	// see Instance.SurfaceURLs. code-server's is here too, besides the
+	// older codeServerPassword field.
+	Surfaces map[string]map[string]string `json:"surfaces,omitempty"`
 }
 
 // GetPasswords reads back name's actual Basic-auth passwords straight from
@@ -336,6 +341,7 @@ func (p *Provisioner) GetPasswords(ctx context.Context, id string) (InstancePass
 			out.BrowserPassword = pw
 		}
 	}
+	out.Surfaces = p.extensionSurfacePasswords(ctx, *spec)
 	return out, nil
 }
 
@@ -444,7 +450,7 @@ func (p *Provisioner) ResolveTerminalTarget(ctx context.Context, id string) (Ter
 	// opencode's own web UI instead).
 	var serviceName string
 	switch {
-	case spec.AgentType == AgentClaude, spec.AgentType == AgentCodex:
+	case isTerminalAgent(spec.AgentType):
 		serviceName = spec.workloadName()
 	case spec.OpencodeTerminalEnabled:
 		serviceName = spec.terminalServiceName()
@@ -479,7 +485,7 @@ func (p *Provisioner) ResolveTerminalTargetByID(ctx context.Context, id string) 
 
 	var serviceName string
 	switch {
-	case spec.AgentType == AgentClaude, spec.AgentType == AgentCodex:
+	case isTerminalAgent(spec.AgentType):
 		serviceName = spec.workloadName()
 	case spec.OpencodeTerminalEnabled:
 		serviceName = spec.terminalServiceName()

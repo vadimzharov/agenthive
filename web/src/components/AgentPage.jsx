@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { cachedDefinition } from "../lib/agentDefinitions.js";
 import { ArrowLeft, ExternalLink, KeyRound, Check, ShieldAlert, Shield, TriangleAlert, Play } from "lucide-react";
 import { Button } from "./ui/button";
 import { PhaseBadge } from "./ui/badge";
@@ -45,6 +46,10 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
   const [uploadState, setUploadState] = useState(null);
   const [pendingInsert, setPendingInsert] = useState("");
   const uploadAbortRef = useRef(null);
+  useEffect(() => () => {
+    uploadAbortRef.current?.abort();
+    uploadAbortRef.current = null;
+  }, []);
   // The Status tab's "Edit & retry" and "Delete" for a failed create
   // (issue #42), same dialogs as the Agents table's.
   const [editOpen, setEditOpen] = useState(false);
@@ -120,6 +125,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
   const isStopped = instance.spec.stopped === true;
   const actions = instanceActions(instance);
   const canEdit = authMode === "none" || user?.role === "admin" || effectiveOwner(instance.spec.owner) === effectiveOwner(user?.subject);
+  const unknownDefinition = !cachedDefinition(instance.spec.agentType);
   // Ownership banner: show when admin viewing another user's instance.
   const showOwnerBanner =
     authMode !== "none" && user?.role === "admin" && effectiveOwner(instance.spec.owner) !== user.subject;
@@ -170,12 +176,13 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
     setUploadState({ status: "uploading", done: 0, count: files.length, file: "", fraction: 0 });
     try {
       const result = await uploadFiles(instance.spec.id, files, (progress) => {
-        setUploadState((current) => ({ ...current, done: progress.index, count: progress.count, file: progress.file.name, fraction: progress.fraction }));
+        if (!controller.signal.aborted) setUploadState((current) => ({ ...current, done: progress.index, count: progress.count, file: progress.file.name, fraction: progress.fraction }));
       }, { signal: controller.signal });
+      if (controller.signal.aborted) return [];
       setUploadState({ status: "done", paths: result.map((item) => item.path), count: result.length });
       return result;
     } catch (err) {
-      setUploadState(err.name === "AbortError" ? null : { status: "error", error: err.message });
+      if (!controller.signal.aborted) setUploadState(err.name === "AbortError" ? null : { status: "error", error: err.message });
       throw err;
     } finally {
       if (uploadAbortRef.current === controller) uploadAbortRef.current = null;
@@ -392,7 +399,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         {activeTab === "output" && isTask && <TaskOutputPage instance={instance} onRefresh={onRefresh} onControlsChange={setOutputControls} onRerun={isFinishedTask && canEdit ? openRerun : null} />}
         {activeTab === "workspace" && isFinishedTask && <WorkspacePage instance={instance} />}
         {activeTab === "status" && (
-          <InstanceStatusPanel instance={instance} onEdit={() => setEditOpen(true)} onDelete={() => setDeleteOpen(true)} onProtectionChange={canEdit ? async (enabled) => { await api.setDeletionProtection(instance.spec.id, enabled); onRefresh?.(); } : null} onStopOrStart={canEdit ? handleStopOrStart : null} />
+          <InstanceStatusPanel instance={instance} onEdit={canEdit ? () => setEditOpen(true) : null} editDisabledReason={unknownDefinition ? `agent definition '${instance.spec.agentType}' is missing/invalid` : "You do not have permission to edit this agent"} onDelete={() => setDeleteOpen(true)} onProtectionChange={canEdit ? async (enabled) => { await api.setDeletionProtection(instance.spec.id, enabled); onRefresh?.(); } : null} onStopOrStart={canEdit ? handleStopOrStart : null} />
         )}
         {isStopped && activeTab !== "output" && activeTab !== "status" && (
           <div className="flex h-full items-center justify-center">
@@ -408,7 +415,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         )}
         {!isStopped && activeTab === "terminal" && <AgentTerminalPage instance={instance} onUploadFiles={handleUploadFiles} pendingInsert={pendingInsert} onInsertSent={() => setPendingInsert("")} />}
         {!isStopped && activeTab === "shell" && <ShellPage instance={instance} onUploadFiles={handleUploadFiles} pendingInsert={pendingInsert} onInsertSent={() => setPendingInsert("")} />}
-        {!isStopped && activeTab === "files" && <FilesPage instance={instance} onInsert={(value) => { setPendingInsert(value); const hasTTY = ["claude", "codex"].includes(instance.spec.agentType) || instance.spec.capabilities?.terminal != null; onTabChange(hasTTY ? "terminal" : "shell"); }} />}
+        {!isStopped && activeTab === "files" && <FilesPage instance={instance} onInsert={(value) => { setPendingInsert(value); const hasTTY = cachedDefinition(instance.spec.agentType)?.interactive?.terminal || instance.spec.capabilities?.terminal != null; onTabChange(hasTTY ? "terminal" : "shell"); }} />}
         {!isStopped && activeTab === "browser" && <AgentBrowserPage instance={instance} />}
         {activeTab === "tasks" && instance.spec.mode !== "task" && (
           <TasksTab

@@ -151,6 +151,12 @@ func HarnessHashesFromSpec(spec StoredSpec, harness HarnessCapabilityImages, cap
 	// Runtime image — always rendered.
 	hashes["runtimeImage"] = hashRuntimeImage(runtime)
 
+	// The agent definition the pod is rendered from (#642): a change to any
+	// field that reaches the pod marks the agent behind (Update available).
+	if h := agentDefinitionHash(spec.AgentType); h != "" {
+		hashes["agentDefinition"] = h
+	}
+
 	// Capability images/resources — only for enabled capabilities.
 	if spec.BuildkitEnabled {
 		hashes["capability.buildkit.image"] = hashCapabilityImage(harness.BuildkitRepository, harness.BuildkitTag)
@@ -370,6 +376,8 @@ func hashKeyToReason(key string) string {
 		return "built-in skills"
 	case key == "buildkit.isolation":
 		return "buildkit isolation"
+	case key == "agentDefinition":
+		return "agent definition changed"
 	case strings.HasPrefix(key, "capability."):
 		parts := strings.SplitN(key, ".", 3)
 		if len(parts) == 3 {
@@ -417,6 +425,8 @@ type renderInputs struct {
 	// definition spec plus fleet values, used for update detection (#325).
 	capabilityHashes map[string]string
 	credentialStamps map[string]string
+	// npmRegistry is the fleet-wide npm registry for agent CLI installs (#640).
+	npmRegistry string
 }
 
 func (p *Provisioner) loadRenderInputs(ctx context.Context) (renderInputs, error) {
@@ -443,6 +453,7 @@ func (p *Provisioner) loadRenderInputs(ctx context.Context) (renderInputs, error
 	if p.agentSettings != nil {
 		inputs.buildkitIsolation, _ = p.agentSettings.GetBuildkitIsolationSettings(ctx)
 	}
+	inputs.npmRegistry, _ = p.agentSettings.GetNPMRegistry(ctx)
 	return inputs, nil
 }
 

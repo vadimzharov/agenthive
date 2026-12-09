@@ -11,12 +11,15 @@
 #   1. gitleaks (pinned version, repo .gitleaks.toml) over the commits or the text.
 #   2. Forbidden patterns: internal domains and hostnames that must never be
 #      published. They are NOT in this repo (committing them would publish
-#      them). They come from $AGENTHIVE_FORBIDDEN_PATTERNS (newline-separated)
-#      and/or the file ${XDG_CONFIG_HOME:-$HOME/.config}/agenthive/forbidden-patterns
-#      (one per line, # comments allowed). Matching is fixed-string and
-#      case-insensitive. In commit mode, commit messages, author/committer
-#      names and added lines are checked. Matches are reported by pattern
-#      number and location, never by value.
+#      them). They come from $CHECK_SECRETS_FORBIDDEN_PATTERNS and/or
+#      $AGENTHIVE_FORBIDDEN_PATTERNS (newline-separated) and/or the file
+#      ${XDG_CONFIG_HOME:-$HOME/.config}/agenthive/forbidden-patterns (one per
+#      line, # comments allowed). Agents running in AgentHive use
+#      CHECK_SECRETS_FORBIDDEN_PATTERNS: AgentHive reserves env names that
+#      start with AGENTHIVE_, so an env credential can't set the other one.
+#      Matching is fixed-string and case-insensitive. In commit mode, commit
+#      messages, author/committer names and added lines are checked. Matches
+#      are reported by pattern number and location, never by value.
 #   3. Commit mode only: author and committer emails must be GitHub noreply
 #      addresses (...@users.noreply.github.com, or noreply@github.com, the
 #      committer of merges made on github.com), so no personal address goes
@@ -89,6 +92,7 @@ find_gitleaks() {
 # --- forbidden patterns --------------------------------------------------------
 PATTERNS=$TMP/patterns
 {
+  printf '%s\n' "${CHECK_SECRETS_FORBIDDEN_PATTERNS:-}"
   printf '%s\n' "${AGENTHIVE_FORBIDDEN_PATTERNS:-}"
   f=${XDG_CONFIG_HOME:-$HOME/.config}/agenthive/forbidden-patterns
   [[ -r $f ]] && cat "$f" || true
@@ -96,7 +100,7 @@ PATTERNS=$TMP/patterns
 NPAT=$(wc -l < "$PATTERNS")
 if ((NPAT == 0)); then
   echo "check-secrets: WARNING: no forbidden patterns configured, internal-hostname check skipped" >&2
-  echo "check-secrets:   (set AGENTHIVE_FORBIDDEN_PATTERNS or create ~/.config/agenthive/forbidden-patterns)" >&2
+  echo "check-secrets:   (set CHECK_SECRETS_FORBIDDEN_PATTERNS or create ~/.config/agenthive/forbidden-patterns)" >&2
 fi
 
 # forbidden_hits <file>: prints the numbers of the patterns found in <file>.

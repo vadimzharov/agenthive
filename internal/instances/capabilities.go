@@ -150,7 +150,7 @@ func validateCapabilities(spec StoredSpec, agentType AgentType) error {
 	return validateToolbox(spec)
 }
 
-const errOpencodeTerminalUnsupported = "opencodeTerminalEnabled is only supported for agentType %q, which already runs its own terminal as the pod's only UI"
+const errOpencodeTerminalUnsupported = "opencodeTerminalEnabled isn't supported for agentType %q: its definition has no optional terminal (a terminal agent already runs its terminal as the pod's only UI)"
 
 // buildkitCapability: a buildkitd sidecar Deployment the agent can point
 // docker/buildctl-compatible tooling at to build and push images -- see
@@ -355,8 +355,8 @@ func (opencodeTerminalCapability) Enabled(spec StoredSpec) bool {
 	return spec.OpencodeTerminalEnabled
 }
 func (opencodeTerminalCapability) Validate(spec StoredSpec, agentType AgentType) error {
-	if spec.OpencodeTerminalEnabled && agentType != AgentOpenCode {
-		return fmt.Errorf(errOpencodeTerminalUnsupported, AgentOpenCode)
+	if spec.OpencodeTerminalEnabled && !agentHasOptionalTerminal(agentType) {
+		return fmt.Errorf(errOpencodeTerminalUnsupported, agentType)
 	}
 	return nil
 }

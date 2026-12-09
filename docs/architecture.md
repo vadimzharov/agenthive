@@ -1,5 +1,14 @@
 # Architecture
 
+## Agent definition catalog
+
+Built-in agent definitions are stored as validated Kubernetes custom
+resources. The signed-in `GET /api/agent-definitions` catalog exposes only
+valid entries and safe metadata; it never returns templates, setup scripts,
+or file contents. Instance type validation remains limited to opencode,
+Claude Code, and Codex during this phase. The chart readiness probe uses
+`/readyz`; `/healthz` remains the liveness endpoint.
+
 How AgentHive works inside, and why it is built the way it is. Most sections
 also record how a feature was verified and which bugs live testing caught,
 because those notes explain constraints that are easy to break again.
@@ -707,8 +716,8 @@ that used to be a Dockerfile `ENV` line, moved to values that don't need
 a rebuild to change). The vendor images' own ENTRYPOINT knows nothing
 about the chown-then-drop-privileges dance the old custom images baked
 in, so `command` now points at an injected `tini` running an entrypoint
-script delivered via a ConfigMap (`files/opencode-entrypoint.sh`,
-`files/claude-entrypoint.sh`) instead of something `COPY`'d into an
+script delivered via a ConfigMap (`files/agent-entrypoint.sh` with per-agent startup logic in each
+definition’s `setup` field) instead of something `COPY`'d into an
 image -- same root-then-`su-exec` shape as before, except the user/group
 now gets *created* fresh every boot (`addgroup`/`adduser`) rather than
 renumbered, since the vendor image's filesystem is pristine on every
@@ -936,7 +945,7 @@ when a saved config is restored into an instance whose repository layout
 gives a different workdir (the record file travels with the saved config,
 so the next start migrates from the source instance's workdir).
 
-The `claude-entrypoint.sh` now runs a migration in the root phase
+The Claude definition’s `setup` script now runs a migration in the root phase
 (before `su-exec`): it records the resolved `AGENT_WORKDIR` in
 `~/.claude/.agenthive-last-workdir` on each start. On the next start, if
 the current workdir differs from the recorded one, it moves session files
@@ -1181,6 +1190,35 @@ first (namespaced kinds only, no DaemonSets, Ingress or HTTPRoutes, no
 LoadBalancer/NodePort Services, everything in the capability namespace).
 User-supplied OCI charts arrive with #192.
 
+### web-share extension (#685)
+
+**web-share** is a seeded extension (`internal/capabilityseeds/seeds/web-share.yaml`)
+that needs no capability-specific Go: an rclone `serve http` sidecar mounts
+the workspace read-only (`volumeMounts[].readOnly`, added to the extension
+format for it) and serves `/workspace/public`, which an init container
+creates. Its surface uses the generic extension-surface path: Service and
+Ingress/HTTPRoute from `BuildSurfaceObjects`, the password from the
+extension Secret (`surface-share-password`), and HTTP Basic auth with the
+surface's `username`. The agent learns the URL from `{{ .surfaces.share.url }}`
+(`AGENTHIVE_SHARE_URL`) and the skill.
+
+Exposure was a choice between this direct host and proxying through
+AgentHive (`/api/instances/<name>/...`, like the browser). Direct came
+first: the content is agent-written HTML/JS, and serving it from
+AgentHive's origin would let a page call the API with the viewer's
+session. A generic proxied-surface flag (with `Content-Security-Policy:
+sandbox`) for installs without a domain is the planned follow-up.
+
+The same change made extension surfaces generic end to end, where they
+had been code-server-only outside rendering: `external: true` without a
+host gets `hive-<id>-<hostSuffix>.<domain>` on Create and when a surface
+changes on Update (`fillExtensionSurfaceDefaultHosts`); the catalog keeps
+every setting field (`password`, `hostSuffix` were dropped);
+hostname gating covers every surface; `Instance.surfaceUrls` and
+`InstancePasswords.surfaces` replace per-capability fields
+(`codeServerUrl`/`codeServerPassword` stay for compatibility); and an
+explicit `external: false` wins over a leftover host.
+
 ### code-server sidecar
 
 **code-server sidecar (optional, opt-in).** A second container in the
@@ -1393,7 +1431,7 @@ same ttyd/tmux binaries are sitting in the `agent-tools` toolbox either
 way (both agent types get the identical init-container copy) -- so
 adding a terminal for opencode too needed no new image, no second
 container, nothing beyond wiring up a background process. When
-`opencodeTerminal.enabled` is set, `opencode-entrypoint.sh` backgrounds
+`opencodeTerminal.enabled` is set, the generic entrypoint starts
 `ttyd --writable -p 7681 ... tmux new-session -A -s agent opencode`
 (the bare TUI, not `opencode web`) before `exec`ing into the actual web
 server -- backgrounded, not another `exec`, specifically so the web
@@ -1909,8 +1947,7 @@ public ttyd URL, since that page doesn't handle OSC 52. Verified on k8s03:
 the wheel scrolls tmux's history for normal-screen output in Claude and
 Codex instances and reaches the opencode TUI, and both copy paths reach
 the clipboard. Not verified: a logged-in Claude or Codex session (no API
-key in the test environment). See the comment
-in `charts/agenthive-instance/files/opencode-entrypoint.sh`.
+key in the test environment). The behavior is configured by the opencode definition’s `interactive` fields.
 
 ### Raw container shell
 
@@ -1947,8 +1984,7 @@ task) returning the clean error instead of a raw 500 or a hung socket.
 runs as the container's own default (root) user, not the non-root user
 the agent itself runs as. `kubectl exec`-style access bypasses the
 image's `ENTRYPOINT` entirely -- it starts a brand-new process directly
-in the container, so none of `opencode-entrypoint.sh`'s/
-`claude-entrypoint.sh`'s/`codex-entrypoint.sh`'s own chown-then-`su-exec`-
+in the container, so none of the generic entrypoint’s own chown-then-`su-exec`-
 down dance runs for it. This is standard Kubernetes behavior for any pod
 shaped this way, not specific to this feature, but it's a materially
 wider blast radius than the agent process itself ever gets, so the

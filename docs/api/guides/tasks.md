@@ -219,7 +219,10 @@ the same instance. The parent must have a captured CLI session (`sessionId`);
 otherwise the request returns `409`. Unknown or cross-instance task IDs return
 `404`. The continuation inherits the parent's workdir unless you supply
 `workdir`, and records `continuedFrom` for lineage. Older records have no
-session ID and cannot be continued. Avoid using the same session in the
+session ID and cannot be continued. Continuation is available only when the
+agent definition has a task session configuration; `GET /api/agent-definitions`
+reports this as `canContinue`. A request to continue on a definition without
+session support returns `409`. Avoid using the same session in the
 interactive terminal while a continuation task is running.
 The create call returns `202` and a task record with its task ID. Invalid
 requests return `400`, missing or inaccessible instances return `404`, and

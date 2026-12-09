@@ -1,5 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { setAgentDefinitionsForTests } from "../../lib/agentDefinitions.js";
+setAgentDefinitionsForTests([
+  { agentType: "claude", interactive: { terminal: true } },
+  { agentType: "codex", interactive: { terminal: true } },
+  { agentType: "opencode", interactive: { web: true } },
+]);
 import {
   capabilitiesFromInstance,
   capabilityIdsForDisplay,

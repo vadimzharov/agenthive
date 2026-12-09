@@ -40,6 +40,177 @@ info:
     excluded.
 
 paths:
+  /readyz:
+    get:
+      operationId: readiness
+      x-agenthive-access-level: public
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Check readiness
+      description: Returns 503 until the initial agent definition seed pass completes.
+      tags: [Health]
+      responses:
+        "200": {description: Ready}
+        "503":
+          description: Agent definitions are still loading.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+  /api/agent-definitions/validate:
+    post:
+      operationId: validateAgentDefinition
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Validate an agent definition
+      tags: [Agents]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AgentDefinition'}
+      responses:
+        "200":
+          description: Validation result with field errors and render diagnostics.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AgentDefinitionValidation'}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+  /api/agent-definitions/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string}
+    get:
+      operationId: getAgentDefinition
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Get an agent definition for administration
+      tags: [Agents]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      responses:
+        "200":
+          description: Definition plus origin and pin metadata.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AgentDefinitionAdminResponse'}
+        "404": {$ref: "#/components/responses/NotFound"}
+    put:
+      operationId: updateAgentDefinition
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Replace an agent definition
+      tags: [Agents]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/AgentDefinitionSpec"}
+      responses:
+        "200":
+          description: Updated normalized definition.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AgentDefinitionAdminResponse'}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "404": {$ref: "#/components/responses/NotFound"}
+    delete:
+      operationId: deleteAgentDefinition
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Delete an unused agent definition
+      tags: [Agents]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      responses:
+        "204": {description: Definition deleted}
+        "409":
+          description: Definition is used by agents.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AgentDefinitionInUse'}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /api/agent-definitions/{id}/reset:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string}
+    post:
+      operationId: resetAgentDefinition
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Reset a built-in agent definition
+      tags: [Agents]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      responses:
+        "200":
+          description: Restored the embedded built-in definition.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AgentDefinitionAdminResponse'}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /api/agent-definitions/admin:
+    get:
+      operationId: listAdminAgentDefinitions
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: List agent definitions for administration
+      description: Includes invalid definitions and built-in baselines. Definition contents are admin-only.
+      tags: [Agents]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      responses:
+        "200":
+          description: Agent definitions and validation status.
+          content:
+            application/json:
+              schema: {type: array, items: {type: object}}
+  /api/agent-definitions:
+    get:
+      operationId: listAgentDefinitions
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: true
+      summary: List valid agent definitions
+      description: Returns safe catalog metadata for valid agent definitions. Templates, scripts, and file contents are omitted. `canContinue` is true when the definition supports persistent task sessions.
+      tags: [Agents]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "200":
+          description: Valid agent definitions.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AgentDefinitionCatalogEntry'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "500":
+          $ref: '#/components/responses/InternalError'
+    post:
+      operationId: createAgentDefinition
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Create an agent definition
+      tags: [Agents]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AgentDefinition'}
+      responses:
+        "201":
+          description: Created normalized definition.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AgentDefinitionAdminResponse'}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "409": {description: Definition id already exists}
   /healthz:
     get:
       operationId: healthCheck
@@ -412,6 +583,66 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
+  /api/settings/npm-registry:
+    get:
+      operationId: getNPMRegistrySettings
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Get the npm registry for agent CLI installs
+      description: >
+        Returns the fleet-wide npm registry the agent-cli-install init
+        container uses to install agent CLIs from their pinned npm packages
+        (Claude Code, Codex). An empty `registry` means npm's default
+        (registry.npmjs.org).
+      tags: [Settings]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "200":
+          description: The npm registry setting.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NPMRegistrySettings"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    put:
+      operationId: setNPMRegistrySettings
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Set the npm registry for agent CLI installs
+      description: >
+        Saves the fleet-wide npm registry (an `http(s)` URL, e.g. an internal
+        mirror) or clears it with an empty string. Agents use it the next
+        time their CLI is installed: a new agent, a restart after a version
+        change, and every task agent run. `http` sends packages unencrypted.
+      tags: [Settings]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NPMRegistrySettings"
+      responses:
+        "200":
+          description: The saved setting.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NPMRegistrySettings"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /api/settings/api-key-expiry:
     get:
       operationId: getAPIKeyExpirySettings
@@ -585,6 +816,9 @@ paths:
         (409), and receive 409 when the parent's concurrent-child limit is
         full. An instance key cannot enable `agenthive-access` on a child
         (400), so lineage is limited to one child level.
+        Enabled capability sidecars cannot declare a container port already
+        used by another enabled capability sidecar or an AgentHive pod
+        container; such collisions return 400.
       tags:
         - Instances
       security:
@@ -623,6 +857,18 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "500":
+          description: The instance was recorded but the first provisioning attempt failed; the controller is retrying.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreatePendingError"
+        "504":
+          description: The instance was recorded but waited provisioning timed out; the controller is retrying.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreatePendingError"
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
 
@@ -834,7 +1080,9 @@ paths:
         endpoint uses the same CreateRequest as the create operation. For an
         instance-scoped key, a full child limit or deleting parent returns
         409; requesting retained volumes or enabling `agenthive-access` on
-        the child returns 400.
+        the child returns 400. Enabled capability sidecars cannot declare a
+        container port already used by another enabled capability sidecar
+        or an AgentHive pod container; such collisions return 400.
       tags: [Instances]
       security:
         - cookieAuth: []
@@ -1717,7 +1965,9 @@ paths:
         `timeoutSeconds` defaults to 3600 (1-86400).
         `continueTask` resumes a terminal task's captured session on this same instance;
         its workdir is inherited unless `workdir` is supplied. Unknown tasks return 404;
-        tasks without a captured session, including older records, return 409.
+        tasks without a captured session, including older records, return 409. Definitions
+        without task session support also return 409; see `canContinue` in
+        `GET /api/agent-definitions`.
         Unknown fields are rejected. At most 10 tasks may wait in the
         FIFO queue; one additional task may be running.
         Returns 202 with a task record. A read-only key cannot call this route.
@@ -4032,6 +4282,7 @@ paths:
 
   /api/agent-defaults:
     get:
+      deprecated: true
       operationId: getAgentDefaults
       x-agenthive-access-level: user
       x-agenthive-read-only-api-key-allowed: true
@@ -4070,6 +4321,7 @@ paths:
           $ref: "#/components/responses/InternalError"
 
     put:
+      deprecated: true
       operationId: setAgentDefaults
       x-agenthive-access-level: admin
       x-agenthive-read-only-api-key-allowed: false
@@ -5188,6 +5440,107 @@ components:
       description: API key for `auth.mode=local` or `auth.mode=proxy`.
 
   schemas:
+    AgentDefinition:
+      type: object
+      required: [metadata, spec]
+      properties:
+        metadata:
+          type: object
+          required: [name]
+          properties:
+            name: {type: string, pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'}
+        spec: {$ref: '#/components/schemas/AgentDefinitionSpec'}
+    AgentDefinitionAdminResponse:
+      type: object
+      required: [definition, origin, edited, versionPinned, newerBuiltInAvailable]
+      properties:
+        definition: {$ref: '#/components/schemas/AgentDefinition'}
+        origin: {type: string, enum: [built-in, custom]}
+        edited: {type: boolean}
+        versionPinned: {type: boolean}
+        newerBuiltInAvailable: {type: boolean}
+    AgentDefinitionDiagnostic:
+      type: object
+      required: [path, message]
+      properties:
+        path: {type: string}
+        message: {type: string}
+    AgentDefinitionValidation:
+      type: object
+      required: [valid, errors, warnings]
+      properties:
+        valid: {type: boolean}
+        errors: {type: array, items: {$ref: '#/components/schemas/AgentDefinitionDiagnostic'}}
+        warnings: {type: array, items: {$ref: '#/components/schemas/AgentDefinitionDiagnostic'}}
+    AgentDefinitionInUse:
+      type: object
+      required: [error, definition, agents]
+      properties:
+        error: {type: string}
+        definition: {type: string}
+        agents:
+          type: array
+          items:
+            type: object
+            required: [id, name, namespace]
+            properties:
+              id: {type: string}
+              name: {type: string}
+              namespace: {type: string}
+    AgentDefinitionSpec:
+      type: object
+      description: Declarative AgentDefinition spec.
+      additionalProperties: true
+    AgentDefinitionCatalogEntry:
+      type: object
+      required: [name, agentType, displayName, hiveLabel, summary, icon, modes, install, resources, adapter, interactive, saveConfig, paths, llm, valid, origin, edited, versionPinned, newerBuiltInAvailable, canContinue]
+      properties:
+        name: {type: string}
+        agentType: {type: string, description: "Agent definition id; see GET /api/agent-definitions."}
+        displayName: {type: string}
+        hiveLabel: {type: string}
+        summary: {type: string}
+        icon: {type: string, nullable: true}
+        modes: {type: array, items: {type: string, enum: [persistent, task]}}
+        install:
+          type: object
+          description: Safe install summary; excludes scripts and commands.
+          properties:
+            image: {type: string}
+            npm:
+              type: object
+              properties:
+                package: {type: string}
+                version: {type: string}
+        resources:
+          type: object
+          additionalProperties: true
+        adapter: {type: string}
+        interactive:
+          type: object
+          properties:
+            terminal: {type: boolean}
+            web: {type: boolean}
+        saveConfig:
+          type: object
+          properties:
+            enabled: {type: boolean}
+            compatibleWith: {type: array, items: {type: string}}
+        paths:
+          type: object
+          properties:
+            config: {type: string}
+            uploads: {type: string}
+        llm:
+          type: object
+          properties:
+            keyEnv: {type: string}
+        valid: {type: boolean}
+        origin: {type: string, enum: [built-in, custom]}
+        edited: {type: boolean}
+        versionPinned: {type: boolean}
+        newerBuiltInAvailable: {type: boolean}
+        canContinue: {type: boolean, description: "Whether persistent tasks on this agent definition can resume a captured session."}
     Error:
       type: object
       properties:
@@ -5730,6 +6083,9 @@ components:
       properties:
         name: {type: string}
         mountPath: {type: string}
+        readOnly:
+          type: boolean
+          description: Mounts the volume read-only.
       required: [name, mountPath]
 
     VolumeSpec:
@@ -5758,6 +6114,11 @@ components:
         key: {type: string}
         port: {type: integer}
         portName: {type: string}
+        username:
+          type: string
+          description: >
+            The HTTP Basic username the surface's own login asks for.
+            Empty when it only asks for a password.
       required: [key, port]
 
     SkillSpec:
@@ -5986,6 +6347,14 @@ components:
         retireAt: {type: string}
       required: [mode, ready, reason, phase, activeSource, activeSecret, activeCAFingerprint, oldCAFingerprint, newCAFingerprint, startedAt, publishedAt, retireAt]
 
+    NPMRegistrySettings:
+      type: object
+      required: [registry]
+      properties:
+        registry:
+          type: string
+          description: The npm registry URL, or "" for npm's default.
+          example: https://registry.npmjs.org/
     APIKeyExpirySettings:
       type: object
       description: >
@@ -6034,9 +6403,9 @@ components:
             are type, mode, owner, cap, parent and toolbox.
         agentType:
           type: string
-          enum: [opencode, claude, codex]
           description: >
-            Create-only. Agent type. Defaults to `opencode`.
+            Create-only. Agent definition id; see GET /api/agent-definitions.
+            Defaults to `opencode`.
         mode:
           type: string
           enum: [persistent, task]
@@ -6773,6 +7142,16 @@ components:
         resizePending:
           type: boolean
 
+    CreatePendingError:
+      type: object
+      required: [error, instanceExists, retrying, instance]
+      properties:
+        error: {type: string, description: Explains that the instance was created and names the stuck provisioning step.}
+        instanceExists: {type: boolean, const: true}
+        retrying: {type: boolean, const: true}
+        instance:
+          $ref: "#/components/schemas/Instance"
+
     InstanceCredentialReference:
       type: object
       description: Caller-specific access state for a credential attached to an instance. Never includes credential values or env keys.
@@ -6835,6 +7214,14 @@ components:
         opencodeTerminalUrl:
           type: string
           description: Public URL for the opencode terminal.
+        surfaceUrls:
+          type: array
+          items:
+            $ref: "#/components/schemas/SurfaceURL"
+          description: >
+            The external URLs of the agent's extension capabilities
+            (for example code-server's IDE and the web share), one entry
+            per surface that has a host. Omitted when there are none.
         cloneTargets:
           type: array
           items:
@@ -7560,6 +7947,48 @@ components:
           description: >
             Only present when the browser sidecar is enabled and has a
             public host; omitted otherwise.
+        surfaces:
+          type: object
+          additionalProperties:
+            type: object
+            additionalProperties:
+              type: string
+          description: >
+            Passwords of the extension surfaces listed in the instance's
+            `surfaceUrls` that ask for one, keyed by capability ID and
+            then surface key, e.g. `{"web-share": {"share": "..."}}`.
+            Omitted when there are none.
+          example:
+            web-share:
+              share: "<password>"
+
+    SurfaceURL:
+      type: object
+      description: One exposed surface of an extension capability.
+      properties:
+        capability:
+          type: string
+          description: Capability ID, e.g. `web-share`.
+        key:
+          type: string
+          description: The surface's settings key, e.g. `share`.
+        label:
+          type: string
+          description: The capability's display name.
+        url:
+          type: string
+          description: The surface's external URL (`https://<host>`).
+        username:
+          type: string
+          description: >
+            The username the URL's login asks for. Omitted when it asks
+            only for a password.
+        password:
+          type: boolean
+          description: >
+            True when `GET /api/instances/{id}/password` returns this
+            surface's password under `surfaces.<capability>.<key>`.
+      required: [capability, key, label, url, password]
 
     Credential:
       type: object
@@ -8303,8 +8732,7 @@ components:
           description: Subject who saved this config.
         agentType:
           type: string
-          enum: [opencode, claude, codex]
-          description: Agent type the config is for.
+          description: Agent definition id; see GET /api/agent-definitions.
         sourceInstance:
           type: string
           description: Instance name the config was saved from.
@@ -8338,8 +8766,7 @@ components:
           description: Stable ID of the saved config being edited.
         agentType:
           type: string
-          enum: [opencode, claude, codex]
-          description: Agent type for the editor.
+          description: Agent definition id; see GET /api/agent-definitions.
         startedAt:
           type: string
           format: date-time
@@ -8379,11 +8806,7 @@ components:
       properties:
         agentType:
           type: string
-          enum:
-            - opencode
-            - claude
-            - codex
-          description: Agent type identifier.
+          description: Agent definition id; see GET /api/agent-definitions.
         displayName:
           type: string
           description: Human-readable name for the agent type.
@@ -8410,11 +8833,7 @@ components:
       properties:
         agentType:
           type: string
-          enum:
-            - opencode
-            - claude
-            - codex
-          description: Agent type identifier.
+          description: Agent definition id; see GET /api/agent-definitions.
         displayName:
           type: string
           description: Human-readable name for the agent type.
@@ -8494,8 +8913,7 @@ components:
       properties:
         agentType:
           type: string
-          enum: [opencode, claude, codex]
-          description: Agent type identifier.
+          description: Agent definition id; see GET /api/agent-definitions.
         displayName:
           type: string
           description: Optional and ignored; not needed when updating defaults.
@@ -8523,8 +8941,7 @@ components:
       properties:
         agentType:
           type: string
-          enum: [opencode, claude, codex]
-          description: Agent type identifier.
+          description: Agent definition id; see GET /api/agent-definitions.
         displayName:
           type: string
           description: Optional and ignored; not needed when updating defaults.
@@ -9617,7 +10034,7 @@ components:
         - agentType: opencode
           displayName: opencode
           repository: ghcr.io/anomalyco/opencode
-          tag: latest
+          tag: "1.19.6"
         - agentType: claude
           displayName: Claude Code
           repository: node
@@ -9646,7 +10063,7 @@ components:
         - agentType: opencode
           displayName: opencode
           repository: ghcr.io/anomalyco/opencode
-          tag: latest
+          tag: "1.19.6"
         - agentType: claude
           displayName: Claude Code
           repository: node
@@ -9724,7 +10141,7 @@ components:
         - agentType: opencode
           displayName: opencode
           repository: your-registry/opencode
-          tag: latest
+          tag: "1.19.6"
         - agentType: claude
           displayName: Claude Code
           repository: node
