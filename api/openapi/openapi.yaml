@@ -7665,9 +7665,9 @@ components:
         queuedCount:
           type: integer
           description: Number of tasks waiting in queue at submission time.
-        sessionId:
-          type: string
-          description: Captured CLI session identifier, when available.
+        continuable:
+          type: boolean
+          description: Whether the task captured a CLI session that can be continued.
         continuedFrom:
           type: string
           pattern: "^[0-9a-f]{16}$"

@@ -1,13 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Play, Loader2, Square, Clock, XCircle, CheckCircle, RotateCw, Trash2 } from "lucide-react";
+import { Play, Loader2, Square, Clock, XCircle, CheckCircle, RotateCw, Trash2, GitBranch } from "lucide-react";
 import { Button } from "./ui/button";
 import { api } from "../lib/api";
 import { formatDuration, formatShortTime, formatLocalTime } from "../lib/taskTimes";
 import { DOCS } from "../lib/docsLinks";
 import { STATUS_STYLES, formatTaskDuration, stripAnsi } from "../lib/taskHelpers";
+import { canContinueTask } from "../lib/taskActions";
 
 // TasksTab: shows running task with live log, queue, and history.
-export function TasksTab({ instance, onRunTask, onRefresh }) {
+export function TasksTab({ instance, onRunTask, onRefresh, definition }) {
   const [tasks, setTasks] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selectedTask, setSelectedTask] = useState(null);
@@ -262,12 +263,14 @@ export function TasksTab({ instance, onRunTask, onRefresh }) {
                     {statusIcon}
                     <span className="text-xs font-medium truncate">{task.preview || task.id.slice(0, 8)}</span>
                   </div>
+                  {task.continuedFrom && <button type="button" className="ml-5 block text-[10px] text-accent hover:underline" onClick={(e) => { e.stopPropagation(); const parent = tasks.find((item) => item.id === task.continuedFrom); if (parent) handleSelectTask(parent); }}>Continued from {task.continuedFrom.slice(0, 8)}</button>}
                   <div className="flex items-center justify-between mt-1">
                     <span className="text-[10px] text-muted-foreground">
                       {task.completedAt ? formatShortTime(new Date(task.completedAt)) : task.status}
                       {task.exitCode != null && ` · exit ${task.exitCode}`}
                     </span>
                     <div className="flex items-center gap-0.5">
+                      {canContinueTask(task, definition) && <Button variant="ghost" size="sm" className="h-5 px-1.5 text-[10px]" title="Continue this task" aria-label="Continue this task" onClick={(e) => { e.stopPropagation(); onRunTask(task, true); }}><GitBranch className="h-2.5 w-2.5" /></Button>}
                       <Button
                         variant="ghost"
                         size="sm"
@@ -328,6 +331,12 @@ export function TasksTab({ instance, onRunTask, onRefresh }) {
                 )}
                 {selectedTask.status === "Running" && selectedTask.startedAt && (
                   <span>· {formatDuration(Date.now() - new Date(selectedTask.startedAt).getTime())} elapsed</span>
+                )}
+                {selectedTask.continuedFrom && (
+                  <button type="button" className="text-accent hover:underline" onClick={() => { const parent = tasks.find((task) => task.id === selectedTask.continuedFrom); if (parent) handleSelectTask(parent); }}>Continued from {tasks.some((task) => task.id === selectedTask.continuedFrom) ? selectedTask.continuedFrom : selectedTask.continuedFrom.slice(0, 8)}</button>
+                )}
+                {canContinueTask(selectedTask, definition) && (
+                  <Button variant="secondary" size="sm" onClick={() => onRunTask(selectedTask, true)} className="text-xs" title="Continue this task" aria-label="Continue this task"><GitBranch className="h-3 w-3" /> Continue</Button>
                 )}
                 {selectedTask.exitCode != null && <span>· exit {selectedTask.exitCode}</span>}
                 {selectedTask.reason && <span className="text-destructive">· {selectedTask.reason}</span>}

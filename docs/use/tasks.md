@@ -134,6 +134,12 @@ dialog filled in from a succeeded or failed task; only the first 2 KiB of
 its instructions are kept, with a note when they were cut. **Purge**
 removes a finished task and its saved output.
 
+**Continue** appears for a succeeded or failed task when it captured a CLI
+session and the agent definition supports continuation. It opens a dialog
+with the original task and its first instruction line; enter the next
+instructions to resume that session. Continued tasks show their parent task
+in the history and details; select the parent link to return to its record.
+
 ![Tasks tab showing a running task, live log, queue, and cancelled task in history](../images/tasks-03b-queued-cancelled.png)
 
 A running or queued task shows as a chip on the agent's table row and its

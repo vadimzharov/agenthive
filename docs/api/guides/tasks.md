@@ -215,7 +215,7 @@ need toolbox and an attached SSH credential; optional `workdir` must resolve
 under `/workspace` (default `/workspace/tasks/<task-id>`); `timeoutSeconds`
 defaults to 3600 and ranges from 1 to 86400. Unknown fields are rejected.
 A later request can include `continueTask` with the ID of a completed task on
-the same instance. The parent must have a captured CLI session (`sessionId`);
+the same instance. The parent must have a captured CLI session;
 otherwise the request returns `409`. Unknown or cross-instance task IDs return
 `404`. The continuation inherits the parent's workdir unless you supply
 `workdir`, and records `continuedFrom` for lineage. Older records have no
@@ -231,8 +231,9 @@ tasks may wait in FIFO order and one may run.
 
 `GET /api/instances/{id}/tasks` returns up to 20 newest records. A record has
 `id`, `status`, `createdAt`, `requestedBy`, and a short `preview`, and may
-include `startedAt`, `completedAt`, `exitCode`, `reason`, `sessionId`, and
-`continuedFrom`. Status is
+include `startedAt`, `completedAt`, `exitCode`, `reason`, `continuable`, and
+`continuedFrom`. `continuable` indicates that a session was captured without
+exposing its identifier. Status is
 `Queued`, `Running`, `Succeeded`, `Failed`, or `Cancelled`. A read-only key
 can list and inspect these records, but cannot submit, cancel, or access
 output/logs. The following example saves the task ID from your own accepted
@@ -271,7 +272,7 @@ code=$(curl -sS -o "$tmp" -w '%{http_code}' -X POST \
   -H "Authorization: Bearer $AH_TOKEN" -H 'Content-Type: application/json' \
   -d "$(jq -n --arg parent "$TASK_ID" '{instructions:"Continue with the earlier task context",continueTask:$parent}')") || exit 1
 if [ "$code" != 202 ]; then printf 'continuation failed: HTTP %s\n' "$code" >&2; exit 1; fi
-jq '{id,continuedFrom,sessionId,workdir}' "$tmp"
+jq '{id,continuedFrom,continuable,workdir}' "$tmp"
 ```
 
 After it finishes, `GET /api/instances/{id}/tasks/{taskId}/output` returns

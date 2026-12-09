@@ -553,7 +553,7 @@ func TestFinishTaskPersistsSessionSidecarIntoStatus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.SessionID != "11111111-2222-4333-8444-555555555555" || got.Status != "Succeeded" {
+	if !got.Continuable || got.Status != "Succeeded" {
 		t.Fatalf("finished task = %#v", got)
 	}
 	output, err := store.TaskOutput(ctx, id, record.ID)
