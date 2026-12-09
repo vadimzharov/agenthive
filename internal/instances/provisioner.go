@@ -95,6 +95,7 @@ type Provisioner struct {
 	instanceListMu         sync.Mutex
 	instanceListCache      []*Instance
 	instanceListCacheUntil time.Time
+	instanceListCacheRole  string
 	instanceListGeneration uint64
 	instanceListFlight     singleflight.Group
 }
@@ -106,6 +107,7 @@ func (p *Provisioner) invalidateInstanceList() {
 	p.instanceListGeneration++
 	p.instanceListCache = nil
 	p.instanceListCacheUntil = time.Time{}
+	p.instanceListCacheRole = ""
 	p.instanceListMu.Unlock()
 }
 
@@ -2389,8 +2391,12 @@ func (p *Provisioner) GetByOwnerAndName(ctx context.Context, owner, name string)
 }
 
 func (p *Provisioner) List(ctx context.Context) ([]*Instance, error) {
+	requestRole := "user"
+	if role.IsAdmin(ctx) {
+		requestRole = "admin"
+	}
 	p.instanceListMu.Lock()
-	if time.Now().Before(p.instanceListCacheUntil) {
+	if p.instanceListCacheRole == requestRole && time.Now().Before(p.instanceListCacheUntil) {
 		cached := p.instanceListCache
 		p.instanceListMu.Unlock()
 		return cloneInstances(cached), nil
@@ -2398,10 +2404,10 @@ func (p *Provisioner) List(ctx context.Context) ([]*Instance, error) {
 	generation := p.instanceListGeneration
 	p.instanceListMu.Unlock()
 
-	key := strconv.FormatUint(generation, 10)
+	key := strconv.FormatUint(generation, 10) + ":" + requestRole
 	result, err, _ := p.instanceListFlight.Do(key, func() (any, error) {
 		p.instanceListMu.Lock()
-		if time.Now().Before(p.instanceListCacheUntil) {
+		if p.instanceListCacheRole == requestRole && time.Now().Before(p.instanceListCacheUntil) {
 			cached := cloneInstances(p.instanceListCache)
 			p.instanceListMu.Unlock()
 			return cached, nil
@@ -2417,6 +2423,7 @@ func (p *Provisioner) List(ctx context.Context) ([]*Instance, error) {
 		if p.instanceListGeneration == generation {
 			p.instanceListCache = cloneInstances(list)
 			p.instanceListCacheUntil = time.Now().Add(instanceListCacheTTL)
+			p.instanceListCacheRole = requestRole
 		}
 		p.instanceListMu.Unlock()
 		return list, nil
