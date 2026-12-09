@@ -173,7 +173,7 @@ paths:
       x-agenthive-access-level: user
       x-agenthive-read-only-api-key-allowed: true
       summary: List valid agent definitions
-      description: Returns safe catalog metadata for valid agent definitions. Templates, scripts, and file contents are omitted.
+      description: Returns safe catalog metadata for valid agent definitions. Templates, scripts, and file contents are omitted. `canContinue` is true when the definition supports persistent task sessions.
       tags: [Agents]
       security:
         - cookieAuth: []
@@ -1905,7 +1905,9 @@ paths:
         `timeoutSeconds` defaults to 3600 (1-86400).
         `continueTask` resumes a terminal task's captured session on this same instance;
         its workdir is inherited unless `workdir` is supplied. Unknown tasks return 404;
-        tasks without a captured session, including older records, return 409.
+        tasks without a captured session, including older records, return 409. Definitions
+        without task session support also return 409; see `canContinue` in
+        `GET /api/agent-definitions`.
         Unknown fields are rejected. At most 10 tasks may wait in the
         FIFO queue; one additional task may be running.
         Returns 202 with a task record. A read-only key cannot call this route.
@@ -5431,7 +5433,7 @@ components:
       additionalProperties: true
     AgentDefinitionCatalogEntry:
       type: object
-      required: [name, agentType, displayName, hiveLabel, summary, icon, modes, install, resources, adapter, interactive, saveConfig, paths, llm, valid, origin, edited, versionPinned, newerBuiltInAvailable]
+      required: [name, agentType, displayName, hiveLabel, summary, icon, modes, install, resources, adapter, interactive, saveConfig, paths, llm, valid, origin, edited, versionPinned, newerBuiltInAvailable, canContinue]
       properties:
         name: {type: string}
         agentType: {type: string, description: "Agent definition id; see GET /api/agent-definitions."}
@@ -5478,6 +5480,7 @@ components:
         edited: {type: boolean}
         versionPinned: {type: boolean}
         newerBuiltInAvailable: {type: boolean}
+        canContinue: {type: boolean, description: "Whether persistent tasks on this agent definition can resume a captured session."}
     Error:
       type: object
       properties:

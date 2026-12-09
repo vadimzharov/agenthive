@@ -191,7 +191,7 @@ func assertSeedMatchesRenderedPod(t *testing.T, typ AgentType, mode string, spec
 	}
 	if task, ok := spec["task"].(map[string]any); ok {
 		want := task["command"].([]any)
-		got, err := taskCLIFor(typ, "", false)
+		got, err := taskCommand(agentSpecFor(typ), "", false)
 		if err != nil {
 			t.Fatal(err)
 		}

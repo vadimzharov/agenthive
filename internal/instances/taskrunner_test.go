@@ -484,10 +484,8 @@ func TestTaskEntrypointEnvironmentAndFlagsMatchRunner(t *testing.T) {
 				}
 			}
 		}
-		cli, err := taskCLI(agent)
-		if err != nil {
-			t.Fatal(err)
-		}
+		definition := agentSpecFor(agent)
+		cli := append(append([]string(nil), definition.Task.Command...), "--", `"$AGENTHIVE_INSTRUCTIONS"`)
 		args := make([]string, len(cli)-1)
 		for i, arg := range cli[1:] {
 			args[i] = strings.ReplaceAll(arg, `"$AGENTHIVE_INSTRUCTIONS"`, `"$AGENT_TASK_INSTRUCTIONS"`)
@@ -771,26 +769,6 @@ func TestOpenCodeContinuationChain(t *testing.T) {
 	}
 }
 
-func TestOpenCodeTaskCLIFor(t *testing.T) {
-	// New session
-	cli, err := taskCLIFor(AgentOpenCode, "", false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(strings.Join(cli, " "), "opencode run --auto --format json --") {
-		t.Errorf("new opencode CLI = %v", cli)
-	}
-	// Continuation
-	cli, err = taskCLIFor(AgentOpenCode, "ses_test123", true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := strings.Join(cli, " ")
-	if !strings.Contains(got, "--session 'ses_test123'") {
-		t.Errorf("continue opencode CLI = %v", cli)
-	}
-}
-
 func TestTaskRunnerGoldenScripts(t *testing.T) {
 	id := "01234567-89ab-4cde-8fab-0123456789ab"
 	for _, agent := range []AgentType{AgentOpenCode, AgentClaude, AgentCodex} {
@@ -819,5 +797,26 @@ func TestTaskRunnerGoldenScripts(t *testing.T) {
 				t.Errorf("%s differs from golden fixture", name)
 			}
 		}
+	}
+}
+
+func TestTaskCommandUsesDefinitionSessionContract(t *testing.T) {
+	claude := agentSpecFor(AgentClaude)
+	if got, err := taskCommand(claude, "01234567-89ab-4cde-8fab-0123456789ab", false); err != nil || !strings.Contains(strings.Join(got, " "), "--session-id 01234567-89ab-4cde-8fab-0123456789ab") {
+		t.Fatalf("Claude start command=%v err=%v", got, err)
+	}
+	codex, err := taskCommand(agentSpecFor(AgentCodex), "01234567-89ab-4cde-8fab-0123456789ab", true)
+	if err != nil || strings.Join(codex[:4], " ") != "codex exec resume 01234567-89ab-4cde-8fab-0123456789ab" {
+		t.Fatalf("Codex resume placement=%v err=%v", codex, err)
+	}
+	for _, sessionID := range []string{"", "../bad", "has spaces", strings.Repeat("x", 129)} {
+		if _, err := taskCommand(claude, sessionID, true); err == nil {
+			t.Errorf("accepted invalid session id %q", sessionID)
+		}
+	}
+	withoutSession := *agentSpecFor(AgentOpenCode)
+	withoutSession.Task = &v1alpha1.AgentTaskSpec{Command: []string{"agent", "run"}}
+	if _, err := taskCommand(&withoutSession, "", true); err == nil {
+		t.Fatal("continuation accepted for definition without a session")
 	}
 }

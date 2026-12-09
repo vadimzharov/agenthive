@@ -91,10 +91,13 @@ func TestAgentDefinitionCatalogUsesRealSeedFields(t *testing.T) {
 				t.Errorf("%s exposes %s", entry["name"], key)
 			}
 		}
-		for _, key := range []string{"adapter", "interactive", "saveConfig", "paths", "llm", "valid"} {
+		for _, key := range []string{"adapter", "interactive", "saveConfig", "paths", "llm", "valid", "canContinue"} {
 			if _, ok := entry[key]; !ok {
 				t.Errorf("%s lacks %s", entry["name"], key)
 			}
+		}
+		if string(entry["canContinue"]) != "true" {
+			t.Errorf("%s canContinue=%s, want true for seeded session task", entry["name"], entry["canContinue"])
 		}
 		var llm map[string]json.RawMessage
 		if err := json.Unmarshal(entry["llm"], &llm); err != nil {

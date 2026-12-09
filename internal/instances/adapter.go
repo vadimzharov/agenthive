@@ -12,7 +12,13 @@ type Adapter interface {
 	RenderFiles(spec StoredSpec, files []v1alpha1.AgentFileSpec) (map[string]string, error)
 }
 
+type taskOutputAdapter interface {
+	TaskOutput() string
+}
+
 type opencodeAdapter struct{}
+
+func (opencodeAdapter) TaskOutput() string { return openCodeProjectAwk }
 
 func (opencodeAdapter) RenderFiles(spec StoredSpec, files []v1alpha1.AgentFileSpec) (map[string]string, error) {
 	content, _, err := mergeOpencodeConfig(spec)
