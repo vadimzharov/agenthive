@@ -646,28 +646,20 @@ environment variables to shell commands, and sets `tui.alternate_screen = "never
 
 ### Per-agent-type default image
 
-**Settings panel: admin-overridable per-agent-type default image.**
-Picking an agent type in the create form used to leave the Image
-fields blank, forcing you to type the right repository/tag by hand
-every time -- especially inconvenient for Claude, whose image isn't
-something you'd remember off-hand. `internal/instances/
-agent_settings.go`'s `AgentSettingsStore` persists an optional
-repository/tag override per agent type as a ConfigMap
-(`agent-settings`, same "cluster is the database" pattern as
-everything else here -- no new persistence mechanism introduced),
-falling back to `agentProfiles`' own hardcoded defaults for any type
-that's never been customized. The "Settings" button opens a small
-table (one row per known agent type, from `GET /api/agent-defaults`)
-to edit and save overrides; the create form now also fetches that same
-endpoint and auto-fills Repository/Tag the moment you pick an agent
-type (only on create -- an existing instance's fields reflect what
-it's actually running, never silently overwritten just because its
-agentType matches a default). Verified live: saved an override for
-Claude's tag, confirmed `GET /api/agent-defaults` and the underlying
-ConfigMap both reflected it immediately, then created a Claude instance
-with no image specified and confirmed it actually resolved to the
-overridden tag, not the hardcoded one -- not just that the Settings
-panel displayed the right thing.
+**Settings panel: admin-overridable per-agent-type default image,
+stored on the built-in definitions.** Picking an agent type in the
+create form used to leave the Image fields blank, forcing you to type
+the right repository/tag by hand every time. The **Settings** page's
+**Agent images** and **Agent resources** tiles now read and write the
+built-in agent definitions (AgentDefinition custom resources) instead
+of flat keys in a ConfigMap. `internal/instances/agent_definition_defaults.go`
+handles the one-time migration: on first start after the change, any
+legacy image or resource overrides move onto the corresponding
+definitions, and the old ConfigMap keys are removed. Saving a different
+image marks the definition **Version pinned**; saving different
+resources marks it **Edited**. Leaving a field empty resets that value
+to the built-in one. The create form auto-fills Repository/Tag from
+these defaults when an agent type is picked.
 
 ### Vendor images plus the agent-tools toolbox
 
@@ -762,8 +754,8 @@ and this chart's own `values.yaml` default now point at the vendor
 images (`ghcr.io/anomalyco/opencode`, `node:22-alpine`) -- confirmed live
 with a zero-override instance creation after clearing a pre-existing
 Settings override that was shadowing the new Go defaults (the
-`agent-settings` ConfigMap's saved values always win over the hardcoded
-ones, by design -- see `AgentSettingsStore.Get`).
+definition-backed values always win over the hardcoded ones, by
+design -- see `AgentSettingsStore.Get`).
 
 > **Note (current behavior):** the fleet-wide agent-tools image is no longer a single
 > Settings value. It is now a catalog on the **Harness** page
