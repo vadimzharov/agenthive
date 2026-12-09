@@ -696,6 +696,31 @@ check_clone() {
     [[ -z "$output" ]]
 }
 
+# A task pod has completed by the time its task Succeeded, so nothing can be
+# exec'd in it: check instead that every skill ConfigMap is mounted into the
+# agent container under a skills directory. The loader itself (opencode debug
+# skill) is checked on the persistent create-opencode rows, same CLI.
+check_task_skill_mounts() {
+    local id=$1 pod=$2 cm_json pod_json missing
+    cm_json=$(kubectl get cm -n "hive-$id" -o json 2>/dev/null) || { printf 'could not list ConfigMaps'; return 1; }
+    pod_json=$(kubectl get pod -n "hive-$id" "$pod" -o json 2>/dev/null) || { printf 'could not read task pod'; return 1; }
+    missing=$(jq -r --arg prefix "hive-$id-skill-" --argjson pod "$pod_json" '
+        [.items[].metadata.name | select(startswith($prefix))] as $cms |
+        ($pod.spec.containers[0]) as $c |
+        $cms[] | . as $cm |
+        ([$pod.spec.volumes[] | select(.configMap.name == $cm) | .name]) as $vols |
+        select(($vols | length) == 0 or
+               ([$c.volumeMounts[] | select(.name as $n | $vols | index($n)) | select(.mountPath | test("/skills/"))] | length) == 0) |
+        $cm' <<<"$cm_json")
+    if [[ -z "$(jq -r --arg prefix "hive-$id-skill-" '.items[].metadata.name | select(startswith($prefix))' <<<"$cm_json")" ]]; then
+        printf 'no skill ConfigMaps found'; return 1
+    fi
+    if [[ -n "$missing" ]]; then
+        printf 'skill ConfigMaps not mounted in the task pod: %s' "$(paste -sd, <<<"$missing")"; return 1
+    fi
+    printf 'task pod mounts every skill ConfigMap (loader checked on create-opencode rows)'
+}
+
 # Parse names from ConfigMap-backed skill files and compare them to the
 # agent CLI's loaded list. Claude Code has no stable machine-readable loader
 # diagnostic, so its explicitly labelled file check is the supported fallback.
@@ -724,7 +749,7 @@ check_loaded_skills() {
             actual=$(filter_expected_skills "$expected" "$(parse_codex_skills "$output")")
             ;;
         opencode)
-            output=$(kubectl "${exec_args[@]}" -- opencode debug skill 2>&1) || { printf 'opencode debug skill failed'; return 1; }
+            output=$(kubectl "${exec_args[@]}" -- opencode debug skill 2>&1) || { printf 'opencode debug skill failed: %s' "$(tail -n 3 <<<"$output" | tr '\n' ' ' | cut -c1-300)"; return 1; }
             actual=$(parse_opencode_skills "$output")
             ;;
         *) printf 'unsupported agent %s' "$agent"; return 1 ;;
@@ -1447,8 +1472,8 @@ run_task_row() {
         cleanup_row_ids "$row"
         return 0
     fi
-    if ! task_skill_detail=$(check_loaded_skills "$id" opencode "$task_workload" "$task_pod"); then
-        fail_row "$row" "$((SECONDS-start))s" "task skill load check failed: $task_skill_detail"
+    if ! task_skill_detail=$(check_task_skill_mounts "$id" "$task_pod"); then
+        fail_row "$row" "$((SECONDS-start))s" "task skill mount check failed: $task_skill_detail"
         cleanup_row_ids "$row"
         return 0
     fi
@@ -3014,6 +3039,19 @@ v0.5.2")
             fi
         done
     fi
+
+    # check_task_skill_mounts: passes when every skill ConfigMap is mounted
+    # under a skills directory, fails and names the unmounted one otherwise.
+    _tsm_cms='{"items":[{"metadata":{"name":"hive-t1-skill-uploads"}},{"metadata":{"name":"hive-t1-skill-smoke-custom"}},{"metadata":{"name":"other"}}]}'
+    _tsm_pod_ok='{"spec":{"volumes":[{"name":"skill-uploads","configMap":{"name":"hive-t1-skill-uploads"}},{"name":"skill-smoke-custom","configMap":{"name":"hive-t1-skill-smoke-custom"}}],"containers":[{"name":"task","volumeMounts":[{"name":"skill-uploads","mountPath":"/home/opencode/.config/opencode/skills/uploads"},{"name":"skill-smoke-custom","mountPath":"/home/opencode/.config/opencode/skills/smoke-custom"}]}]}}'
+    _tsm_pod_bad='{"spec":{"volumes":[{"name":"skill-uploads","configMap":{"name":"hive-t1-skill-uploads"}}],"containers":[{"name":"task","volumeMounts":[{"name":"skill-uploads","mountPath":"/home/opencode/.config/opencode/skills/uploads"}]}]}}'
+    _tsm_pod=$_tsm_pod_ok
+    kubectl() { case "$2" in cm) printf '%s' "$_tsm_cms" ;; pod) printf '%s' "$_tsm_pod" ;; *) return 1 ;; esac; }
+    check_task_skill_mounts t1 task-pod >/dev/null && _tsm=pass || _tsm=fail
+    assert_eq 'task skill mount check passes when every skill ConfigMap is mounted' pass "$_tsm"
+    _tsm_pod=$_tsm_pod_bad
+    _tsm=$(check_task_skill_mounts t1 task-pod) && _tsm_rc=0 || _tsm_rc=1
+    assert_eq 'task skill mount check fails and names the unmounted ConfigMap' '1:skill ConfigMaps not mounted in the task pod: hive-t1-skill-smoke-custom' "$_tsm_rc:$_tsm"
 
     printf '\nSelf-tests: %s passed, %s failure(s)\n' "$count" "$_st_fails"
     (( _st_fails == 0 )) || return 1
