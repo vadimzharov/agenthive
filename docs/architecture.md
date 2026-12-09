@@ -309,7 +309,11 @@ conditions, plus a live view of the instance's namespace from `GET
 /api/instances/{name}/details`: its pods and containers (with the log tail
 of a crash-looping or failed container), PVCs and recent events. That view
 is read from the cluster on each call, every 4 seconds while the tab is
-open, and is never part of the instance list, which stays cheap.
+open, and is never part of the instance list. Instance-list formatting
+reads current instance state concurrently, shares overlapping list work,
+and briefly caches the result (2 seconds). Provisioner writes invalidate
+that cache so user initiated changes appear on the next list request;
+controller status changes appear when the short cache expires.
 
 ### Edits don't restart a working pod, except a stuck one
 
