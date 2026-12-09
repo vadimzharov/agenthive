@@ -34,7 +34,11 @@ func (p *Provisioner) ValidateDefinitionRender(ctx context.Context, d *v1alpha1.
 		{"persistent", "persistent", ""},
 		{"task", "task", "Validate this task render."},
 	} {
-		spec := StoredSpec{ID: "dryrun", Name: "dryrun", Namespace: "dryrun", AgentType: typ, WorkloadName: "dryrun", Mode: sample.mode, TaskInstructions: sample.instructions, StorageConfigSize: "1Gi", StorageDataSize: "1Gi", StorageWorkspaceSize: "1Gi"}
+		// Exercise credential-free buildkit and headless-browser branches.
+		// The interactive browser needs a generated password; agenthive-access
+		// needs credentials/cluster integration; opencodeTerminal is tied to
+		// the opencode agentType and cannot be used with this synthetic type.
+		spec := StoredSpec{ID: "dryrun", Name: "dryrun", Namespace: "dryrun", AgentType: typ, WorkloadName: "dryrun", Mode: sample.mode, TaskInstructions: sample.instructions, StorageConfigSize: "1Gi", StorageDataSize: "1Gi", StorageWorkspaceSize: "1Gi", BuildkitEnabled: true, BrowserHeadlessEnabled: true}
 		values, e := p.buildValues(ctx, spec, inputs, "", "", nil)
 		if e == nil {
 			var rendered chartutil.Values

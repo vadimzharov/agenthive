@@ -11,6 +11,7 @@ import (
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/agentseeds"
+	apiMeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	k8syaml "sigs.k8s.io/yaml"
 )
@@ -33,7 +34,7 @@ var draftDefinitions = struct {
 
 func registerDraftDefinition(d *v1alpha1.AgentDefinition) (AgentType, func(), error) {
 	copy := d.DeepCopy()
-	copy.Status.Conditions = append(copy.Status.Conditions, metav1.Condition{Type: "Valid", Status: metav1.ConditionTrue, Reason: "DraftValidation", Message: "render validation"})
+	apiMeta.SetStatusCondition(&copy.Status.Conditions, metav1.Condition{Type: "Valid", Status: metav1.ConditionTrue, Reason: "DraftValidation", Message: "render validation"})
 	for {
 		var token [12]byte
 		if _, err := rand.Read(token[:]); err != nil {

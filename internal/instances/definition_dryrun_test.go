@@ -2,6 +2,7 @@ package instances
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -53,6 +54,44 @@ func TestValidateDefinitionRenderValidDefinition(t *testing.T) {
 	p, d := dryRunDefinition(t)
 	if errs := p.ValidateDefinitionRender(context.Background(), d); len(errs) != 0 {
 		t.Fatalf("valid definition errors: %v", errs)
+	}
+}
+
+func TestDraftDefinitionOverlayIsRequestScoped(t *testing.T) {
+	one := &v1alpha1.AgentDefinition{ObjectMeta: metav1.ObjectMeta{Name: "one"}, Spec: v1alpha1.AgentDefinitionSpec{Summary: "one"}}
+	two := &v1alpha1.AgentDefinition{ObjectMeta: metav1.ObjectMeta{Name: "two"}, Spec: v1alpha1.AgentDefinitionSpec{Summary: "two"}}
+	start := make(chan struct{})
+	done := make(chan error, 2)
+	for _, draft := range []*v1alpha1.AgentDefinition{one, two} {
+		draft := draft
+		go func() {
+			<-start
+			typ, cleanup, err := registerDraftDefinition(draft)
+			if err != nil {
+				done <- err
+				return
+			}
+			defer cleanup()
+			got := agentSpecFor(typ)
+			if got == nil || got.Summary != draft.Spec.Summary {
+				done <- fmt.Errorf("overlay for %s returned %#v", draft.Name, got)
+				return
+			}
+			done <- nil
+		}()
+	}
+	close(start)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	draftDefinitions.RLock()
+	remaining := len(draftDefinitions.items)
+	draftDefinitions.RUnlock()
+	if remaining != 0 {
+		t.Fatalf("draft overlay leaked %d entries", remaining)
 	}
 }
 
