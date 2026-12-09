@@ -2,7 +2,10 @@ package instances
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
+	"path"
+	"regexp"
 	"strings"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
@@ -24,6 +27,21 @@ func shellCommand(args []string) string {
 		parts[i] = shArg(arg)
 	}
 	return strings.Join(parts, " ")
+}
+
+var agentFileKeySafe = regexp.MustCompile(`[^-._a-zA-Z0-9]+`)
+
+func agentFileConfigMapKey(filePath string) string {
+	base := agentFileKeySafe.ReplaceAllString(path.Base(filePath), "-")
+	base = strings.Trim(base, "-._")
+	if base == "" {
+		base = "file"
+	}
+	if len(base) > 40 {
+		base = base[:40]
+	}
+	sum := sha256.Sum256([]byte(filePath))
+	return fmt.Sprintf("%s-%x", base, sum[:5])
 }
 
 func (p *Provisioner) validAgentDefinition(ctx context.Context, agentType AgentType) (*v1alpha1.AgentDefinition, bool) {
@@ -136,6 +154,7 @@ func (p *Provisioner) buildAgentValues(ctx context.Context, spec StoredSpec) (ma
 		env = append(env, map[string]string{"name": e.Name, "value": value})
 	}
 	files := make([]map[string]interface{}, 0, len(s.Files))
+	fileBytes := 0
 	for _, f := range s.Files {
 		content := f.Content
 		if f.FromAdapter {
@@ -147,7 +166,14 @@ func (p *Provisioner) buildAgentValues(ctx context.Context, spec StoredSpec) (ma
 				return nil, fmt.Errorf("render agent file %s: %w", f.Path, err)
 			}
 		}
-		files = append(files, map[string]interface{}{"path": f.Path, "mode": f.Mode, "content": content, "fromAdapter": f.FromAdapter})
+		if f.FromAdapter && content == "" {
+			continue
+		}
+		fileBytes += len(content)
+		if fileBytes > 900*1024 {
+			return nil, fmt.Errorf("agent definition %q rendered file content exceeds 900 KiB", d.Name)
+		}
+		files = append(files, map[string]interface{}{"key": agentFileConfigMapKey(f.Path), "path": f.Path, "mode": f.Mode, "content": content, "fromAdapter": f.FromAdapter})
 	}
 	interactive := map[string]interface{}{}
 	if s.Interactive != nil {
