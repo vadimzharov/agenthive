@@ -5,6 +5,7 @@ import { releaseEdge, sgrMouseRelease, terminalClipboardAction } from "../lib/te
 import { validateOpenUrl } from "../lib/openUrl";
 import { ConfirmDialog } from "./ui/confirm-dialog";
 import { readTerminalSession, rememberTerminalSession, resolveTerminalSession } from "../lib/terminalSessionState";
+import { cachedDefinition } from "../lib/agentDefinitions.js";
 
 // Embeds an instance's own ttyd terminal directly in the dashboard,
 // reverse-proxied by AgentHive's backend (see internal/apiserver/
@@ -162,7 +163,8 @@ export function AgentTerminalPage({ instance, onUploadFiles, pendingInsert = "",
   // (no native web UI either way) -- opencode only has one when its
   // `terminal` capability is on. Read the capabilities map: the flat
   // opencodeTerminalEnabled field left the API in #468 (issue #538).
-  const alwaysHasTerminal = instance.spec.agentType === "claude" || instance.spec.agentType === "codex";
+  const def = cachedDefinition(instance.spec.agentType);
+  const alwaysHasTerminal = def?.interactive?.terminal === true && def?.interactive?.web !== true;
   const hasTerminal = alwaysHasTerminal || instance.spec.capabilities?.terminal != null;
   const isRunning = instance.phase === "Running";
 

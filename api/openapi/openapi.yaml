@@ -5396,7 +5396,7 @@ components:
       additionalProperties: true
     AgentDefinitionCatalogEntry:
       type: object
-      required: [name, agentType, displayName, hiveLabel, summary, icon, modes, install, resources, origin, edited, versionPinned, newerBuiltInAvailable]
+      required: [name, agentType, displayName, hiveLabel, summary, icon, modes, install, resources, adapter, interactive, saveConfig, paths, llm, valid, origin, edited, versionPinned, newerBuiltInAvailable]
       properties:
         name: {type: string}
         agentType: {type: string, description: "Agent definition id; see GET /api/agent-definitions."}
@@ -5418,6 +5418,27 @@ components:
         resources:
           type: object
           additionalProperties: true
+        adapter: {type: string}
+        interactive:
+          type: object
+          properties:
+            terminal: {type: boolean}
+            web: {type: boolean}
+        saveConfig:
+          type: object
+          properties:
+            enabled: {type: boolean}
+            compatibleWith: {type: array, items: {type: string}}
+        paths:
+          type: object
+          properties:
+            config: {type: string}
+            uploads: {type: string}
+        llm:
+          type: object
+          properties:
+            keyEnv: {type: string}
+        valid: {type: boolean}
         origin: {type: string, enum: [built-in, custom]}
         edited: {type: boolean}
         versionPinned: {type: boolean}

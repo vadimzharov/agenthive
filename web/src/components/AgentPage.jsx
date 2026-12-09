@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { cachedDefinition } from "../lib/agentDefinitions.js";
 import { ArrowLeft, ExternalLink, KeyRound, Check, ShieldAlert, Shield, TriangleAlert, Play } from "lucide-react";
 import { Button } from "./ui/button";
 import { PhaseBadge } from "./ui/badge";
@@ -124,6 +125,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
   const isStopped = instance.spec.stopped === true;
   const actions = instanceActions(instance);
   const canEdit = authMode === "none" || user?.role === "admin" || effectiveOwner(instance.spec.owner) === effectiveOwner(user?.subject);
+  const unknownDefinition = !cachedDefinition(instance.spec.agentType);
   // Ownership banner: show when admin viewing another user's instance.
   const showOwnerBanner =
     authMode !== "none" && user?.role === "admin" && effectiveOwner(instance.spec.owner) !== user.subject;
@@ -397,7 +399,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         {activeTab === "output" && isTask && <TaskOutputPage instance={instance} onRefresh={onRefresh} onControlsChange={setOutputControls} onRerun={isFinishedTask && canEdit ? openRerun : null} />}
         {activeTab === "workspace" && isFinishedTask && <WorkspacePage instance={instance} />}
         {activeTab === "status" && (
-          <InstanceStatusPanel instance={instance} onEdit={() => setEditOpen(true)} onDelete={() => setDeleteOpen(true)} onProtectionChange={canEdit ? async (enabled) => { await api.setDeletionProtection(instance.spec.id, enabled); onRefresh?.(); } : null} onStopOrStart={canEdit ? handleStopOrStart : null} />
+          <InstanceStatusPanel instance={instance} onEdit={canEdit ? () => setEditOpen(true) : null} editDisabledReason={unknownDefinition ? `agent definition '${instance.spec.agentType}' is missing/invalid` : "You do not have permission to edit this agent"} onDelete={() => setDeleteOpen(true)} onProtectionChange={canEdit ? async (enabled) => { await api.setDeletionProtection(instance.spec.id, enabled); onRefresh?.(); } : null} onStopOrStart={canEdit ? handleStopOrStart : null} />
         )}
         {isStopped && activeTab !== "output" && activeTab !== "status" && (
           <div className="flex h-full items-center justify-center">
@@ -413,7 +415,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         )}
         {!isStopped && activeTab === "terminal" && <AgentTerminalPage instance={instance} onUploadFiles={handleUploadFiles} pendingInsert={pendingInsert} onInsertSent={() => setPendingInsert("")} />}
         {!isStopped && activeTab === "shell" && <ShellPage instance={instance} onUploadFiles={handleUploadFiles} pendingInsert={pendingInsert} onInsertSent={() => setPendingInsert("")} />}
-        {!isStopped && activeTab === "files" && <FilesPage instance={instance} onInsert={(value) => { setPendingInsert(value); const hasTTY = ["claude", "codex"].includes(instance.spec.agentType) || instance.spec.capabilities?.terminal != null; onTabChange(hasTTY ? "terminal" : "shell"); }} />}
+        {!isStopped && activeTab === "files" && <FilesPage instance={instance} onInsert={(value) => { setPendingInsert(value); const hasTTY = cachedDefinition(instance.spec.agentType)?.interactive?.terminal || instance.spec.capabilities?.terminal != null; onTabChange(hasTTY ? "terminal" : "shell"); }} />}
         {!isStopped && activeTab === "browser" && <AgentBrowserPage instance={instance} />}
         {activeTab === "tasks" && instance.spec.mode !== "task" && (
           <TasksTab

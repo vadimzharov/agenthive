@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { CAPABILITIES, isCapabilityOn } from "./hiveCapabilities.js";
+import { setAgentDefinitionsForTests } from "../lib/agentDefinitions.js";
+
+setAgentDefinitionsForTests([
+  { agentType: "opencode", interactive: { web: true } },
+  { agentType: "claude", interactive: { terminal: true } },
+  { agentType: "codex", interactive: { terminal: true } },
+]);
 
 const agentTypes = ["opencode", "claude", "codex"];
 const nonTerminalCapabilities = CAPABILITIES.filter(({ key }) => key !== "terminal");

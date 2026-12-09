@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { cachedDefinition } from "../lib/agentDefinitions.js";
 import { Bot, ListChecks, Maximize2, Power, ZoomIn, ZoomOut } from "lucide-react";
 import { cn } from "../lib/utils";
 import { api } from "../lib/api";
@@ -192,11 +193,6 @@ function useElementSize() {
 
 // Display label for each agentType value stored in StoredSpec.agentType --
 // shown as a pill in the hub, under the instance name.
-const AGENT_TYPE_LABEL = {
-  opencode: "OpenCode",
-  claude: "Claude",
-  codex: "Codex",
-};
 
 // `labelKey` is the matching field in HarnessCapabilityLabels
 // (see internal/instances/agent_settings.go) -- an admin override of
@@ -429,7 +425,7 @@ export function hubTip(instance, agentLabel, tipMode) {
 
 function HubHex({ instance, pos, w, h, onRestart, onUpdate, onOpenAgentTab, parentName }) {
   const phase = instance.phase;
-  const agentLabel = AGENT_TYPE_LABEL[instance.spec.agentType] || instance.spec.agentType;
+  const agentLabel = cachedDefinition(instance.spec.agentType)?.displayName || instance.spec.agentType;
   const isTask = instance.spec.mode === "task";
   const isStopped = phase === "Stopped";
   const tipMode = "";
