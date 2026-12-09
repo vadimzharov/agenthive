@@ -2381,11 +2381,42 @@ func (p *Provisioner) List(ctx context.Context) ([]*Instance, error) {
 	}
 	currentChartHash := ChartHash()
 	credentialMetadata := p.credentialMetadata(ctx)
-	out := make([]*Instance, 0, len(specs))
-	for _, spec := range specs {
-		out = append(out, p.toInstanceWithLibraryAndFingerprint(ctx, spec, library, p.specRenderInputs(ctx, spec, inputs, credentialMetadata), settingsErr, currentChartHash))
+	return formatInstances(ctx, specs, func(ctx context.Context, spec StoredSpec) *Instance {
+		return p.toInstanceWithLibraryAndFingerprint(ctx, spec, library, p.specRenderInputs(ctx, spec, inputs, credentialMetadata), settingsErr, currentChartHash)
+	}), nil
+}
+
+const instanceListFormatConcurrency = 8
+
+// formatInstances keeps each formatted instance at its source index while
+// bounding the live Kubernetes reads performed by the formatter. Cancellation
+// stops scheduling additional specs; in-flight formatters receive the request
+// context and the partial list matches the existing best-effort behavior.
+func formatInstances(ctx context.Context, specs []StoredSpec, format func(context.Context, StoredSpec) *Instance) []*Instance {
+	out := make([]*Instance, len(specs))
+	sem := make(chan struct{}, instanceListFormatConcurrency)
+	var wg sync.WaitGroup
+	for i, spec := range specs {
+		select {
+		case <-ctx.Done():
+			wg.Wait()
+			return out[:i]
+		case sem <- struct{}{}:
+		}
+		if ctx.Err() != nil {
+			<-sem
+			wg.Wait()
+			return out[:i]
+		}
+		wg.Add(1)
+		go func(index int, item StoredSpec) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			out[index] = format(ctx, item)
+		}(i, spec)
 	}
-	return out, nil
+	wg.Wait()
+	return out
 }
 
 func (p *Provisioner) toInstance(ctx context.Context, spec StoredSpec) *Instance {
