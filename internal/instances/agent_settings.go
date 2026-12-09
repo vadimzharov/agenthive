@@ -408,6 +408,13 @@ func (s *AgentSettingsStore) SetResourceDefaults(ctx context.Context, agentType 
 			data[string(agentType)+".resources.limitsMemory"] = limitsMemory
 		})
 	}
+	for field, value := range map[string]string{"requestsCpu": requestsCPU, "requestsMemory": requestsMemory, "limitsMemory": limitsMemory} {
+		if value != "" {
+			if _, err := resource.ParseQuantity(value); err != nil {
+				return fmt.Errorf("invalid %s: %w", field, err)
+			}
+		}
+	}
 
 	return s.updateBuiltInDefinition(ctx, agentType, func(d *v1alpha1.AgentDefinition) {
 		if d.Spec.Resources.Requests == nil {
@@ -416,15 +423,17 @@ func (s *AgentSettingsStore) SetResourceDefaults(ctx context.Context, agentType 
 		if d.Spec.Resources.Limits == nil {
 			d.Spec.Resources.Limits = corev1.ResourceList{}
 		}
-		if q, e := resource.ParseQuantity(requestsCPU); e == nil {
-			d.Spec.Resources.Requests[corev1.ResourceCPU] = q
+		set := func(list corev1.ResourceList, name corev1.ResourceName, value string) {
+			if value == "" {
+				delete(list, name)
+				return
+			}
+			q, _ := resource.ParseQuantity(value)
+			list[name] = q
 		}
-		if q, e := resource.ParseQuantity(requestsMemory); e == nil {
-			d.Spec.Resources.Requests[corev1.ResourceMemory] = q
-		}
-		if q, e := resource.ParseQuantity(limitsMemory); e == nil {
-			d.Spec.Resources.Limits[corev1.ResourceMemory] = q
-		}
+		set(d.Spec.Resources.Requests, corev1.ResourceCPU, requestsCPU)
+		set(d.Spec.Resources.Requests, corev1.ResourceMemory, requestsMemory)
+		set(d.Spec.Resources.Limits, corev1.ResourceMemory, limitsMemory)
 	})
 }
 
