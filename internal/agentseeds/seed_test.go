@@ -277,6 +277,15 @@ func TestValidateDefinitionRejectsInvalidFields(t *testing.T) {
 		{"invalid-file-mode", func(d *v1alpha1.AgentDefinition) {
 			d.Spec.Files = []v1alpha1.AgentFileSpec{{Path: "/tmp/x", Mode: "append", Content: "x"}}
 		}},
+		{"duplicate-file-path", func(d *v1alpha1.AgentDefinition) {
+			d.Spec.Files = []v1alpha1.AgentFileSpec{{Path: "/tmp/x", Mode: "seed", Content: "x"}, {Path: "/tmp/x", Mode: "replace", Content: "y"}}
+		}},
+		{"staging-path", func(d *v1alpha1.AgentDefinition) {
+			d.Spec.Files = []v1alpha1.AgentFileSpec{{Path: "/etc/agenthive/agent-files/x", Mode: "overlay", Content: "x"}}
+		}},
+		{"file-content-size", func(d *v1alpha1.AgentDefinition) {
+			d.Spec.Files = []v1alpha1.AgentFileSpec{{Path: "/tmp/x", Mode: "seed", Content: strings.Repeat("x", 900*1024+1)}}
+		}},
 		{"bad-session-regex", func(d *v1alpha1.AgentDefinition) {
 			d.Spec.Task.Session = &v1alpha1.AgentTaskSessionSpec{FromOutput: "no capture group"}
 		}},
