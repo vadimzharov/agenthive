@@ -104,6 +104,9 @@ type definitionAdminResponse struct {
 func adminDefinition(d *v1alpha1.AgentDefinition) definitionAdminResponse {
 	canonical, _ := agentseeds.CanonicalSeed(d.Name)
 	edited, _, _ := agentseeds.ComputeStatus(d, canonical)
+	if !agentseeds.IsSeed(d.Name) {
+		return definitionAdminResponse{d, "custom", false, false, false}
+	}
 	return definitionAdminResponse{d, map[bool]string{true: "built-in", false: "custom"}[agentseeds.IsSeed(d.Name)], edited, d.Status.VersionPinnedByAdmin, d.Status.NewerBuiltInAvailable}
 }
 
@@ -197,10 +200,6 @@ func (s *Server) handleResetAgentDefinition(w http.ResponseWriter, r *http.Reque
 				writeError(w, 500, err)
 				return
 			}
-			if err := s.definitionClient.Get(r.Context(), types.NamespacedName{Namespace: d.Namespace, Name: d.Name}, &d); err != nil {
-				writeError(w, 500, err)
-				return
-			}
 			writeJSON(w, 200, adminDefinition(&d))
 			return
 		}
@@ -257,10 +256,6 @@ func (s *Server) handlePutAgentDefinition(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if e = updateDefinitionStatus(r.Context(), s.definitionClient, d); e != nil {
-		writeError(w, 500, e)
-		return
-	}
-	if e = s.definitionClient.Get(r.Context(), client.ObjectKeyFromObject(d), d); e != nil {
 		writeError(w, 500, e)
 		return
 	}
