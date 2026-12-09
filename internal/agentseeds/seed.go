@@ -55,6 +55,51 @@ func IsSeed(name string) bool {
 	return false
 }
 
+// ComputeStatus derives the admin-facing status of a built-in definition from
+// its current spec, the recorded seed baseline, and the canonical seed.
+func ComputeStatus(live, canonicalSeed *v1alpha1.AgentDefinition) (edited, pinned, newer bool) {
+	if live == nil || canonicalSeed == nil || !IsSeed(live.Name) {
+		return false, false, false
+	}
+	if baseline := live.Annotations[crdseed.SeededSpecHashAnnotation]; baseline != "" {
+		if current, err := SpecHash(live.Spec); err == nil {
+			edited = current != baseline
+		}
+	}
+	if baseline := live.Annotations[installHashAnnotation]; baseline != "" {
+		if current, err := installHash(live.Spec.Install); err == nil {
+			pinned = current != baseline
+		}
+	}
+	seedSpecHash, seedErr := SpecHash(canonicalSeed.Spec)
+	liveSpecHash, liveErr := SpecHash(live.Spec)
+	baseline := live.Annotations[crdseed.SeededSpecHashAnnotation]
+	newer = seedErr == nil && liveErr == nil && liveSpecHash != seedSpecHash && (live.Status.NewerBuiltInAvailable || (baseline != "" && baseline != seedSpecHash) || live.Status.SeededHash != hashSeed(canonicalSeed))
+	return edited, pinned, newer
+}
+
+func hashSeed(seed *v1alpha1.AgentDefinition) string {
+	for _, s := range Seeds() {
+		if s.ID == seed.Name {
+			return hash(s.YAML)
+		}
+	}
+	return ""
+}
+
+func CanonicalSeed(name string) (*v1alpha1.AgentDefinition, bool) {
+	for _, seed := range Seeds() {
+		if seed.ID == name {
+			var d v1alpha1.AgentDefinition
+			if yaml.Unmarshal([]byte(seed.YAML), &d) != nil {
+				return nil, false
+			}
+			return &d, true
+		}
+	}
+	return nil, false
+}
+
 func SeedDefinitions(ctx context.Context, c client.Client, namespace string) error {
 	for _, seed := range Seeds() {
 		if err := seedOne(ctx, c, namespace, seed); err != nil {
@@ -76,8 +121,7 @@ func seedOne(ctx context.Context, c client.Client, namespace string, seed Seed) 
 	pinned := false
 	if err == nil {
 		if previous := live.Annotations[installHashAnnotation]; previous != "" {
-			current, _ := installHash(live.Spec.Install)
-			pinned = current != previous
+			_, pinned, _ = ComputeStatus(&live, &desired)
 			if pinned {
 				preserveInstallPin(&desired.Spec.Install, live.Spec.Install)
 			}
@@ -110,9 +154,9 @@ func seedOne(ctx context.Context, c client.Client, namespace string, seed Seed) 
 	if err := yaml.Unmarshal([]byte(seed.YAML), &canonical); err != nil {
 		return err
 	}
-	installHash, _ := installHash(canonical.Spec.Install)
-	annotationChanged := live.Annotations[installHashAnnotation] != installHash
-	live.Annotations[installHashAnnotation] = installHash
+	canonicalInstallHash, _ := installHash(canonical.Spec.Install)
+	annotationChanged := live.Annotations[installHashAnnotation] != canonicalInstallHash
+	live.Annotations[installHashAnnotation] = canonicalInstallHash
 	if annotationChanged {
 		if err := c.Update(ctx, &live); err != nil {
 			return err
@@ -121,8 +165,11 @@ func seedOne(ctx context.Context, c client.Client, namespace string, seed Seed) 
 			return err
 		}
 	}
-	if live.Status.VersionPinnedByAdmin != pinned {
+	edited, _, newer := ComputeStatus(&live, &canonical)
+	if live.Status.Edited != edited || live.Status.VersionPinnedByAdmin != pinned || live.Status.NewerBuiltInAvailable != newer {
+		live.Status.Edited = edited
 		live.Status.VersionPinnedByAdmin = pinned
+		live.Status.NewerBuiltInAvailable = newer
 		return c.Status().Update(ctx, &live)
 	}
 	return nil
@@ -178,10 +225,24 @@ func (v *Validator) Reconcile(ctx context.Context, req reconcile.Request) (recon
 	}
 	c := ValidateDefinition(&d)
 	c.ObservedGeneration = d.Generation
+	conditionChanged := true
 	if old := apiMeta.FindStatusCondition(d.Status.Conditions, "Valid"); old != nil && old.Status == c.Status && old.Reason == c.Reason && old.Message == c.Message && old.ObservedGeneration == c.ObservedGeneration {
+		conditionChanged = false
+	}
+	canonical, isBuiltIn := CanonicalSeed(d.Name)
+	edited, pinned, newer := ComputeStatus(&d, canonical)
+	statusChanged := isBuiltIn && (d.Status.Edited != edited || d.Status.VersionPinnedByAdmin != pinned || d.Status.NewerBuiltInAvailable != newer)
+	if !conditionChanged && !statusChanged {
 		return reconcile.Result{}, nil
 	}
-	apiMeta.SetStatusCondition(&d.Status.Conditions, c)
+	if conditionChanged {
+		apiMeta.SetStatusCondition(&d.Status.Conditions, c)
+	}
+	if isBuiltIn {
+		d.Status.Edited = edited
+		d.Status.VersionPinnedByAdmin = pinned
+		d.Status.NewerBuiltInAvailable = newer
+	}
 	return reconcile.Result{}, v.Status().Update(ctx, &d)
 }
 func SetupValidator(mgr ctrl.Manager) error {

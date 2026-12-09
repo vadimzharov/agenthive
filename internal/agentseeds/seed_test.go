@@ -95,6 +95,52 @@ func TestDefinitionFinalizerTracksSeedReferences(t *testing.T) {
 	}
 }
 
+func TestValidatorReconcilesBuiltInStatus(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	c := fake.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(&v1alpha1.AgentDefinition{}).Build()
+	ctx := context.Background()
+	if err := SeedDefinitions(ctx, c, "agenthive"); err != nil {
+		t.Fatal(err)
+	}
+	key := types.NamespacedName{Namespace: "agenthive", Name: "claude"}
+	var d v1alpha1.AgentDefinition
+	if err := c.Get(ctx, key, &d); err != nil {
+		t.Fatal(err)
+	}
+	d.Spec.Summary = "changed outside the API"
+	if err := c.Update(ctx, &d); err != nil {
+		t.Fatal(err)
+	}
+	r := &Validator{Client: c}
+	request := reconcile.Request{NamespacedName: key}
+	if _, err := r.Reconcile(ctx, request); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Get(ctx, key, &d); err != nil {
+		t.Fatal(err)
+	}
+	if !d.Status.Edited || d.Status.VersionPinnedByAdmin {
+		t.Fatalf("reconciled status = edited %v pinned %v", d.Status.Edited, d.Status.VersionPinnedByAdmin)
+	}
+	d.Spec.Summary = "Anthropic's terminal coding agent."
+	d.Spec.Install.NPM.Version = "2.1.336"
+	if err := c.Update(ctx, &d); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Reconcile(ctx, request); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Get(ctx, key, &d); err != nil {
+		t.Fatal(err)
+	}
+	if d.Status.Edited || !d.Status.VersionPinnedByAdmin {
+		t.Fatalf("reconciled pin status = edited %v pinned %v", d.Status.Edited, d.Status.VersionPinnedByAdmin)
+	}
+}
+
 func TestSeedDefinitionsAndInstallPinBookkeeping(t *testing.T) {
 	scheme := runtime.NewScheme()
 	if err := v1alpha1.AddToScheme(scheme); err != nil {

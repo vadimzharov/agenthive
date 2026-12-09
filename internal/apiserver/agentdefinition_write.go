@@ -13,7 +13,6 @@ import (
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/agentseeds"
-	"github.com/vadimzharov/agenthive/internal/crdseed"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	apiMeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -103,13 +102,27 @@ type definitionAdminResponse struct {
 }
 
 func adminDefinition(d *v1alpha1.AgentDefinition) definitionAdminResponse {
-	edited := false
-	if agentseeds.IsSeed(d.Name) && d.Annotations[crdseed.SeededSpecHashAnnotation] != "" {
-		if current, err := agentseeds.SpecHash(d.Spec); err == nil {
-			edited = current != d.Annotations[crdseed.SeededSpecHashAnnotation]
-		}
+	canonical, _ := agentseeds.CanonicalSeed(d.Name)
+	edited, _, _ := agentseeds.ComputeStatus(d, canonical)
+	if !agentseeds.IsSeed(d.Name) {
+		return definitionAdminResponse{d, "custom", false, false, false}
 	}
 	return definitionAdminResponse{d, map[bool]string{true: "built-in", false: "custom"}[agentseeds.IsSeed(d.Name)], edited, d.Status.VersionPinnedByAdmin, d.Status.NewerBuiltInAvailable}
+}
+
+func updateDefinitionStatus(ctx context.Context, c client.Client, d *v1alpha1.AgentDefinition) error {
+	canonical, ok := agentseeds.CanonicalSeed(d.Name)
+	if !ok {
+		return nil
+	}
+	edited, pinned, newer := agentseeds.ComputeStatus(d, canonical)
+	if d.Status.Edited == edited && d.Status.VersionPinnedByAdmin == pinned && d.Status.NewerBuiltInAvailable == newer {
+		return nil
+	}
+	d.Status.Edited = edited
+	d.Status.VersionPinnedByAdmin = pinned
+	d.Status.NewerBuiltInAvailable = newer
+	return c.Status().Update(ctx, d)
 }
 
 type adminDefinitionListEntry struct {
@@ -179,12 +192,11 @@ func (s *Server) handleResetAgentDefinition(w http.ResponseWriter, r *http.Reque
 				return
 			}
 			d.Spec = baseline.Spec
-			d.Status.VersionPinnedByAdmin = false
 			if err := s.definitionClient.Update(r.Context(), &d); err != nil {
 				writeError(w, 500, err)
 				return
 			}
-			if err := s.definitionClient.Status().Update(r.Context(), &d); err != nil {
+			if err := updateDefinitionStatus(r.Context(), s.definitionClient, &d); err != nil {
 				writeError(w, 500, err)
 				return
 			}
@@ -237,9 +249,14 @@ func (s *Server) handlePutAgentDefinition(w http.ResponseWriter, r *http.Request
 	}
 	d.ResourceVersion = old.ResourceVersion
 	d.Status = old.Status
+	d.Annotations = old.Annotations
 	d.Finalizers = appendFinalizer(d.Finalizers, definitionInUseFinalizer)
 	if e = s.definitionClient.Update(r.Context(), d); e != nil {
 		writeError(w, 400, e)
+		return
+	}
+	if e = updateDefinitionStatus(r.Context(), s.definitionClient, d); e != nil {
+		writeError(w, 500, e)
 		return
 	}
 	writeJSON(w, 200, adminDefinition(d))
@@ -264,6 +281,14 @@ func (s *Server) handlePostAgentDefinition(w http.ResponseWriter, r *http.Reques
 	}
 	if e := s.definitionClient.Create(r.Context(), &in); e != nil {
 		writeError(w, 409, e)
+		return
+	}
+	if e := updateDefinitionStatus(r.Context(), s.definitionClient, &in); e != nil {
+		writeError(w, 500, e)
+		return
+	}
+	if e := s.definitionClient.Get(r.Context(), types.NamespacedName{Namespace: in.Namespace, Name: in.Name}, &in); e != nil {
+		writeError(w, 500, e)
 		return
 	}
 	writeJSON(w, 201, adminDefinition(&in))

@@ -24,6 +24,10 @@ refer to one, the page lists those agents in the delete error. Built-in
 definitions show their baseline for comparison and can be reset. A version-only
 pin can be cleared with **Use built-in version**.
 
+Edited and version-pin status refreshes when a definition is saved or reset.
+Changes made directly to the AgentDefinition resource are reflected after its
+controller reconciles.
+
 ## Capabilities catalog
 
 The core **AgentHive access** capability lets an agent create task or

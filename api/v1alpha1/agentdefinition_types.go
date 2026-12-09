@@ -125,6 +125,7 @@ type AgentDefinitionStatus struct {
 	Conditions            []metav1.Condition `json:"conditions,omitempty"`
 	SeededHash            string             `json:"seededHash,omitempty"`
 	BuiltInGeneration     int64              `json:"builtInGeneration,omitempty"`
+	Edited                bool               `json:"edited,omitempty"`
 	NewerBuiltInAvailable bool               `json:"newerBuiltInAvailable,omitempty"`
 	VersionPinnedByAdmin  bool               `json:"versionPinnedByAdmin,omitempty"`
 }

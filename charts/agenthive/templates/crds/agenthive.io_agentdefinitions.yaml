@@ -416,6 +416,8 @@ spec:
                 type: array
               newerBuiltInAvailable:
                 type: boolean
+              edited:
+                type: boolean
               seededHash:
                 type: string
               versionPinnedByAdmin:
