@@ -1,10 +1,23 @@
-import React, { useState, useMemo } from "react";
+import React, { useEffect, useState, useMemo } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import { ChevronDown, X, Search, Check } from "lucide-react";
 import { cn } from "../lib/utils";
 import { tagCounts, tagCategory } from "../lib/tagFilter.js";
 import { cachedDefinition } from "../lib/agentDefinitions.js";
 import { effectiveOwner } from "../lib/owner.js";
+import { api } from "../lib/api";
+
+// Capability display names (`cap:<id>` tags), loaded once per page load.
+let capabilityNames = null;
+let capabilityNamesPromise = null;
+function loadCapabilityNames() {
+  if (!capabilityNamesPromise) {
+    capabilityNamesPromise = api.getCapabilities()
+      .then((list) => { capabilityNames = new Map((list || []).map((c) => [c.id, c.displayName || c.id])); return capabilityNames; })
+      .catch(() => { capabilityNamesPromise = null; return null; });
+  }
+  return capabilityNamesPromise;
+}
 
 function triggerLabel(name, selectedLabels, count) {
   if (count === 0) return "All " + name;
@@ -96,14 +109,20 @@ function MultiSelectList({ name, options, selected, onChange, disabled }) {
 }
 
 export function TagFilterBar({ instances, allInstances = instances, selected, onChange, query, onQueryChange, ownerFilter, onOwnerFilterChange, ownerFilteringEnabled, uniqueOwners, user }) {
+  const [capNames, setCapNames] = useState(capabilityNames);
+  useEffect(() => {
+    if (capNames) return undefined;
+    let cancelled = false;
+    loadCapabilityNames().then((names) => { if (!cancelled && names) setCapNames(names); });
+    return () => { cancelled = true; };
+  }, [capNames]);
   const counts = tagCounts(instances);
   const namesById = new Map(allInstances.map((instance) => [instance.spec.id, instance.spec.name]));
 
   const chipLabel = (tag) => {
     if (tag.startsWith("cap:")) {
       const id = tag.slice("cap:".length);
-      const def = cachedDefinition(id);
-      return def?.displayName || id;
+      return capNames?.get(id) || id;
     }
     if (tag.startsWith("type:")) {
       const agentType = tag.slice("type:".length);
@@ -131,10 +150,9 @@ export function TagFilterBar({ instances, allInstances = instances, selected, on
   const enrichedCapOptions = useMemo(() => {
     return capOptions.map((opt) => {
       const id = opt.value.slice("cap:".length);
-      const def = cachedDefinition(id);
-      return { ...opt, label: def?.displayName || id };
+      return { ...opt, label: capNames?.get(id) || id };
     });
-  }, [capOptions]);
+  }, [capOptions, capNames]);
 
   const typeOptions = useMemo(() => {
     return counts.filter(([t]) => t.startsWith("type:"))
