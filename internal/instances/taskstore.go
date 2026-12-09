@@ -298,5 +298,5 @@ func setActiveTaskSummary(st *v1alpha1.AgentInstanceStatus) {
 }
 
 func taskRecordFromCR(r v1alpha1.AgentTaskRecord) TaskRecord {
-	return TaskRecord{ID: r.ID, Status: r.Status, CreatedAt: timePtr(r.CreatedAt), StartedAt: timePtr(r.StartedAt), CompletedAt: timePtr(r.CompletedAt), RequestedBy: r.RequestedBy, Preview: r.Preview, Workdir: r.Workdir, TimeoutSeconds: r.TimeoutSeconds, ExitCode: r.ExitCode, PodUID: r.PodUID, Reason: r.Reason, QueuedCount: r.QueuedCount, Continuable: r.SessionID != "", ContinuedFrom: r.ContinuedFrom}
+	return TaskRecord{ID: r.ID, Status: r.Status, CreatedAt: timePtr(r.CreatedAt), StartedAt: timePtr(r.StartedAt), CompletedAt: timePtr(r.CompletedAt), RequestedBy: r.RequestedBy, Preview: r.Preview, Workdir: r.Workdir, TimeoutSeconds: r.TimeoutSeconds, ExitCode: r.ExitCode, PodUID: r.PodUID, Reason: r.Reason, QueuedCount: r.QueuedCount, SessionID: r.SessionID, Continuable: r.SessionID != "", ContinuedFrom: r.ContinuedFrom}
 }
