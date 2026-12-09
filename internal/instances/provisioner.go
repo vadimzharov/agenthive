@@ -2388,6 +2388,12 @@ func (p *Provisioner) List(ctx context.Context) ([]*Instance, error) {
 	return out, nil
 }
 
+// ListStoredSpecs returns the desired-state records without rendering agents
+// or reading task outputs. It is for metadata-only callers such as Used by.
+func (p *Provisioner) ListStoredSpecs(ctx context.Context) ([]StoredSpec, error) {
+	return p.store.ListSpecs(ctx)
+}
+
 func (p *Provisioner) toInstance(ctx context.Context, spec StoredSpec) *Instance {
 	library, err := p.customSkillLibrary(ctx)
 	if err != nil {

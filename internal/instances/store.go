@@ -451,17 +451,29 @@ func (s *Store) FinalizeRecord(ctx context.Context, cr *v1alpha1.AgentInstance) 
 
 // List returns every current record, sorted by name.
 func (s *Store) List(ctx context.Context) ([]StoredSpec, error) {
+	return s.list(ctx, true)
+}
+
+// ListSpecs returns current records without reading task-output ConfigMaps.
+// Callers that only need desired-state metadata should use this lightweight path.
+func (s *Store) ListSpecs(ctx context.Context) ([]StoredSpec, error) {
+	return s.list(ctx, false)
+}
+
+func (s *Store) list(ctx context.Context, includeTaskOutputs bool) ([]StoredSpec, error) {
 	list, err := s.crs().List(ctx, metav1.ListOptions{})
 	if err != nil {
 		return nil, err
 	}
-	outputs, err := s.client.CoreV1().ConfigMaps(s.namespace).List(ctx, metav1.ListOptions{LabelSelector: taskOutputLabel + "=true"})
-	if err != nil {
-		return nil, fmt.Errorf("listing task outputs: %w", err)
-	}
-	outputByID := make(map[string]string, len(outputs.Items))
-	for _, cm := range outputs.Items {
-		outputByID[cm.Labels[instanceIDLabel]] = cm.Data[taskOutputKey]
+	outputByID := map[string]string{}
+	if includeTaskOutputs {
+		outputs, err := s.client.CoreV1().ConfigMaps(s.namespace).List(ctx, metav1.ListOptions{LabelSelector: taskOutputLabel + "=true"})
+		if err != nil {
+			return nil, fmt.Errorf("listing task outputs: %w", err)
+		}
+		for _, cm := range outputs.Items {
+			outputByID[cm.Labels[instanceIDLabel]] = cm.Data[taskOutputKey]
+		}
 	}
 
 	specs := make([]StoredSpec, 0, len(list.Items))
