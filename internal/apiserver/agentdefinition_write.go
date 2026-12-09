@@ -372,6 +372,9 @@ func sanitizeAndValidateDefinition(d *v1alpha1.AgentDefinition) error {
 	if !validDefinitionID(d.Name) {
 		return errors.New("metadata.name must be a DNS-1123 label")
 	}
+	if reservedDefinitionIDs[d.Name] {
+		return errors.New("metadata.name is reserved for an API route")
+	}
 	if d.Spec.Icon != "" {
 		icon, e := sanitizeDefinitionSVG(d.Spec.Icon)
 		if e != nil {
@@ -384,6 +387,10 @@ func sanitizeAndValidateDefinition(d *v1alpha1.AgentDefinition) error {
 	}
 	return nil
 }
+
+// Keep IDs clear of fixed route segments so they cannot shadow collection routes.
+var reservedDefinitionIDs = map[string]bool{"admin": true}
+
 func validDefinitionID(id string) bool {
 	if len(id) == 0 || len(id) > 63 {
 		return false

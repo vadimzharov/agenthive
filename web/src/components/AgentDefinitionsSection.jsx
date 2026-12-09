@@ -17,7 +17,7 @@ const freshDefinition = (id) => ({
 
 function yamlFor(value) { return stringify(value, { lineWidth: 0 }); }
 
-export function AgentDefinitionsSection({ instances = [] }) {
+export function AgentDefinitionsSection({ instances = [], onDirtyChange }) {
   const [definitions, setDefinitions] = useState([]);
   const [selectedId, setSelectedId] = useState("");
   const [document, setDocument] = useState("");
@@ -126,12 +126,14 @@ export function AgentDefinitionsSection({ instances = [] }) {
     try { await api.deleteAgentDefinition(selectedId); setSelectedId(""); setDocument(""); setBaseline(""); await reload(""); }
     catch (error) {
       const agents = error.body?.agents || [];
-      setNotice(agents.length ? `This definition is used by: ${agents.map((agent) => `${agent.name} (${agent.id}, ${agent.namespace})`).join(", ")}` : error.message);
+      if (agents.length) window.alert(`This definition is used by:\n${agents.map((agent) => `${agent.name} (${agent.id}, ${agent.namespace})`).join("\n")}`);
+      else setNotice(error.message);
     }
   }
 
   const current = definitions.find((item) => item.definition?.metadata?.name === selectedId);
   const dirty = document !== baseline;
+  useEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
   const parsed = parseEditor();
   const editorSpec = parsed.value?.spec;
   const specText = editorSpec ? yamlFor(editorSpec) : "";
@@ -150,7 +152,7 @@ export function AgentDefinitionsSection({ instances = [] }) {
             const valid = item.valid !== false;
             return <li key={id}><button type="button" onClick={() => openDefinition(id)} className={`w-full rounded-md border p-3 text-left hover:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${selectedId === id ? "border-accent bg-muted/40" : "border-border"}`} aria-current={selectedId === id ? "page" : undefined}>
               <span className="flex items-center justify-between gap-2 text-sm font-medium"><span>{item.definition?.spec?.displayName || id}</span><span className="text-xs text-muted-foreground">{agentCounts[id] || 0} agents</span></span>
-              <span className="mt-1 flex flex-wrap gap-1 text-[11px] text-muted-foreground">
+              <span className={`mt-1 flex flex-wrap gap-1 text-[11px] ${valid ? "text-muted-foreground" : "text-destructive"}`}>
                 <span>{valid ? "Valid" : `Invalid: ${item.reason || "validation failed"}`}</span><span>· {item.origin || "custom"}</span>
                 {item.edited && <span>· Edited</span>}{item.versionPinned && <span>· Version pinned</span>}{item.newerBuiltInAvailable && <span>· Newer built-in available</span>}
               </span>
@@ -168,7 +170,7 @@ export function AgentDefinitionsSection({ instances = [] }) {
             <Button type="button" variant="outline" onClick={validate} disabled={busy}>Validate</Button>
             <Button type="button" onClick={save} disabled={busy || !dirty}>Save</Button>
             {current?.origin === "built-in" && <>
-              <Button type="button" variant="outline" onClick={reset} disabled={busy}>Reset to built-in</Button>
+              {(current.edited || current.versionPinned) && <Button type="button" variant="outline" onClick={reset} disabled={busy}>Reset to built-in</Button>}
               {current.versionPinned && <Button type="button" variant="outline" onClick={useBuiltInVersion} disabled={busy}>Use built-in version</Button>}
             </>}
             {(!current || current.origin === "custom") && !isNew && <Button type="button" variant="destructive" onClick={remove} disabled={busy}>Delete</Button>}

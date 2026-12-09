@@ -82,6 +82,10 @@ func TestAgentDefinitionRoutesIntegration(t *testing.T) {
 	if rec := request(http.MethodGet, "/api/agent-definitions/admin", nil); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"builtIn"`) {
 		t.Fatalf("admin list status/body = %d %s", rec.Code, rec.Body.String())
 	}
+	adminName := &v1alpha1.AgentDefinition{ObjectMeta: metav1.ObjectMeta{Name: "admin"}, Spec: v1alpha1.AgentDefinitionSpec{}}
+	if rec := request(http.MethodPost, "/api/agent-definitions", adminName); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "reserved for an API route") {
+		t.Fatalf("reserved definition name = %d %s", rec.Code, rec.Body.String())
+	}
 
 	claude, err := s.getDefinition(ctx, "claude")
 	if err != nil {
