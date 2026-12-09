@@ -118,16 +118,26 @@ func computeExposedPorts(spec StoredSpec, definition *v1alpha1.AgentDefinition, 
 		return nil
 	}
 	ports := []int32{}
-	if definition != nil && definition.Spec.Interactive != nil && definition.Spec.Interactive.Web != nil {
-		ports = append(ports, definition.Spec.Interactive.Web.Port)
-	}
-	typ := spec.AgentType
-	if typ == "" {
-		typ = AgentOpenCode
-	}
-	profile := agentProfiles[typ]
-	if profile.TerminalAlwaysOn || (typ == AgentOpenCode && spec.OpencodeTerminalEnabled) {
-		ports = append(ports, 7681)
+	// Mirror the chart's agent container (statefulset.yaml): a definition
+	// with a web UI serves it on its own port, plus ttyd on 7681 when the
+	// optional terminal is on; any other definition serves ttyd on 7681.
+	if definition != nil {
+		if web := definitionWeb(definition); web != nil {
+			ports = append(ports, web.Port)
+			if spec.OpencodeTerminalEnabled {
+				ports = append(ports, 7681)
+			}
+		} else {
+			ports = append(ports, 7681)
+		}
+	} else {
+		typ := spec.AgentType
+		if typ == "" {
+			typ = AgentOpenCode
+		}
+		if agentProfiles[typ].TerminalAlwaysOn || spec.OpencodeTerminalEnabled {
+			ports = append(ports, 7681)
+		}
 	}
 	for id, capability := range enabledCapabilities {
 		if id == "browser" {
@@ -139,6 +149,13 @@ func computeExposedPorts(spec StoredSpec, definition *v1alpha1.AgentDefinition, 
 		}
 	}
 	return normalizeExposedPorts(ports)
+}
+
+func definitionWeb(definition *v1alpha1.AgentDefinition) *v1alpha1.AgentInteractiveWebSpec {
+	if definition.Spec.Interactive == nil {
+		return nil
+	}
+	return definition.Spec.Interactive.Web
 }
 
 func normalizeExposedPorts(ports []int32) []int32 {

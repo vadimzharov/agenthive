@@ -168,3 +168,38 @@ func TestRestrictedAndCiliumPoliciesUseComputedPorts(t *testing.T) {
 		}
 	}
 }
+
+// Custom definitions aren't in the static agentProfiles registry; their
+// terminal port follows the definition, as the chart's agent container does.
+func TestComputeExposedPortsCustomDefinitions(t *testing.T) {
+	terminalOnly := seededAgentDefinition(t, "claude").DeepCopy()
+	terminalOnly.Name = "custom-tui"
+	spec := StoredSpec{AgentType: "custom-tui", Mode: "persistent"}
+	if got := computeExposedPorts(spec, terminalOnly, nil); !equalPorts(got, []int32{7681}) {
+		t.Fatalf("custom terminal-only ports = %v, want [7681]", got)
+	}
+
+	web := seededAgentDefinition(t, "opencode").DeepCopy()
+	web.Name = "custom-web"
+	web.Spec.Interactive.Web.Port = 9999
+	spec = StoredSpec{AgentType: "custom-web", Mode: "persistent"}
+	if got := computeExposedPorts(spec, web, nil); !equalPorts(got, []int32{9999}) {
+		t.Fatalf("custom web ports = %v, want [9999]", got)
+	}
+	spec.OpencodeTerminalEnabled = true
+	if got := computeExposedPorts(spec, web, nil); !equalPorts(got, []int32{7681, 9999}) {
+		t.Fatalf("custom web + terminal ports = %v, want [7681 9999]", got)
+	}
+}
+
+func equalPorts(a, b []int32) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
