@@ -42,8 +42,8 @@ agentInstance:
 mode: persistent
 
 # Only meaningful when mode: task -- the prompt handed to the agent's
-# one-shot invocation (see files/opencode-entrypoint.sh's and
-# files/claude-entrypoint.sh's AGENT_TASK_INSTRUCTIONS branch, and
+# one-shot invocation (see files/agent-entrypoint.sh's
+# AGENT_TASK_INSTRUCTIONS branch, and
 # templates/task-job.yaml). Ignored entirely when mode: persistent.
 task:
   instructions: ""

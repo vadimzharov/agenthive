@@ -6,14 +6,6 @@ metadata:
 data:
   agenthive-session: |
     {{- .Files.Get "files/agenthive-session" | nindent 4 }}
-  # Retained for the existing per-type workload branches until both chart
-  # workload templates consume the definition-backed agent values.
-  opencode-entrypoint.sh: |
-    {{- .Files.Get "files/opencode-entrypoint.sh" | nindent 4 }}
-  claude-entrypoint.sh: |
-    {{- .Files.Get "files/claude-entrypoint.sh" | nindent 4 }}
-  codex-entrypoint.sh: |
-    {{- .Files.Get "files/codex-entrypoint.sh" | nindent 4 }}
   agent-entrypoint.sh: |
     {{- .Files.Get "files/agent-entrypoint.sh" | nindent 4 }}
   agent-commands.sh: |

@@ -105,7 +105,7 @@ spec:
         # permissions (dir 0700, files 0600). Runs as UID 1000, no DAC_OVERRIDE
         # needed -- the init container owns the destination and writes directly
         # as the agent user. This replaces the root-phase entrypoint SSH block
-        # (see files/opencode-entrypoint.sh, claude-entrypoint.sh, codex-entrypoint.sh).
+        # that the per-agent entrypoints used to have.
         - name: ssh-stage
           image: {{ include "agenthive-instance.runtimeImageRef" . | quote }}
           securityContext:
@@ -160,10 +160,7 @@ spec:
             - {{ include "agenthive-instance.tini" . }}
             - "--"
             - /bin/sh
-            - /etc/agent-entrypoint/{{ .Values.agentType }}-entrypoint.sh
-          {{- if $web }}
-          args: {{ rest $agent.interactive.argv | toJson }}
-          {{- end }}
+            - /etc/agent-entrypoint/agent-entrypoint.sh
           # The vendor image has no WORKDIR -- issue #46. The entrypoint
           # then cd's into AGENT_WORKDIR (a cloned repo's own subdirectory,
           # when there's exactly one) before starting the agent.
@@ -190,8 +187,6 @@ spec:
             {{- end }}
           env:
             {{- include "agenthive-instance.caEnv" . | nindent 12 }}
-            - name: AGENTHIVE_SESSION_AGENT
-              value: {{ .Values.agentType | quote }}
             - name: AGENTHIVE_UPLOADS_DIR
               value: {{ $agent.paths.uploads | quote }}
             - name: AGENT_WORKDIR

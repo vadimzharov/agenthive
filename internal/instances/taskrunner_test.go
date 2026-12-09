@@ -468,20 +468,20 @@ func TestRunTaskDoesNotLaunchAfterRepeatedShortTransfer(t *testing.T) {
 }
 
 func TestTaskEntrypointEnvironmentAndFlagsMatchRunner(t *testing.T) {
-	files := map[AgentType]string{AgentOpenCode: "opencode-entrypoint.sh", AgentClaude: "claude-entrypoint.sh", AgentCodex: "codex-entrypoint.sh"}
-	for agent, file := range files {
-		data, err := os.ReadFile(filepath.Join("..", "..", "charts", "agenthive-instance", "files", file))
-		if err != nil {
-			t.Fatal(err)
-		}
-		script := string(data)
-		for _, line := range strings.Split(script, "\n") {
-			if !strings.HasPrefix(line, "export ") {
-				continue
-			}
-			name := strings.SplitN(strings.TrimPrefix(line, "export "), "=", 2)[0]
-			if name != "LANG" && name != "LC_ALL" {
-				t.Errorf("%s exports %s missing from task runner environment table", agent, name)
+	unquote := func(s string) string { return strings.ReplaceAll(s, `"`, "") }
+	for _, agent := range []AgentType{AgentOpenCode, AgentClaude, AgentCodex} {
+		files := renderedEntrypointFiles(t, agent, "task")
+		// Exports in the shared entrypoint and the definition's setup must be
+		// in the task runner's environment table too.
+		for _, script := range []string{files["agent-entrypoint.sh"], files["setup.sh"]} {
+			for _, line := range strings.Split(script, "\n") {
+				if !strings.HasPrefix(line, "export ") {
+					continue
+				}
+				name := strings.SplitN(strings.TrimPrefix(line, "export "), "=", 2)[0]
+				if name != "LANG" && name != "LC_ALL" && name != "AGENTHIVE_ENTRYPOINT_DIR" {
+					t.Errorf("%s exports %s missing from task runner environment table", agent, name)
+				}
 			}
 		}
 		cli, err := taskCLI(agent)
@@ -492,16 +492,16 @@ func TestTaskEntrypointEnvironmentAndFlagsMatchRunner(t *testing.T) {
 		for i, arg := range cli[1:] {
 			args[i] = strings.ReplaceAll(arg, `"$AGENTHIVE_INSTRUCTIONS"`, `"$AGENT_TASK_INSTRUCTIONS"`)
 		}
-		want := "exec " + strings.Join(append([]string{cli[0]}, args...), " ")
+		want := unquote("exec " + strings.Join(append([]string{cli[0]}, args...), " "))
 		found := false
-		for _, line := range strings.Split(script, "\n") {
-			if strings.TrimSpace(line) == want {
+		for _, line := range strings.Split(files["agent-commands.sh"], "\n") {
+			if unquote(strings.TrimSpace(line)) == want {
 				found = true
 				break
 			}
 		}
 		if !found {
-			t.Errorf("%s task entrypoint command missing %q", agent, want)
+			t.Errorf("%s agent_task command differs from the task runner's %q:\n%s", agent, want, files["agent-commands.sh"])
 		}
 	}
 }

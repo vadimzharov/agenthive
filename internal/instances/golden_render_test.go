@@ -265,6 +265,24 @@ func normalizeAgentContainerOrder(object map[string]interface{}) {
 		if container["name"] != "agent" {
 			continue
 		}
+		// #639: every agent runs the generic entrypoint (the per-type
+		// script path is the last command element), a web agent's command
+		// comes from agent-commands.sh instead of container args, and
+		// AGENTHIVE_SESSION_AGENT is gone (agenthive-session runs
+		// agent_terminal instead of switching on the agent type).
+		if command, ok := container["command"].([]interface{}); ok && len(command) > 0 {
+			command[len(command)-1] = "/etc/agent-entrypoint/<entrypoint>"
+		}
+		delete(container, "args")
+		if env, ok := container["env"].([]interface{}); ok {
+			kept := env[:0]
+			for _, e := range env {
+				if e.(map[string]interface{})["name"] != "AGENTHIVE_SESSION_AGENT" {
+					kept = append(kept, e)
+				}
+			}
+			container["env"] = kept
+		}
 		if env, ok := container["env"].([]interface{}); ok {
 			sort.SliceStable(env, func(i, j int) bool {
 				return fmt.Sprint(env[i].(map[string]interface{})["name"]) < fmt.Sprint(env[j].(map[string]interface{})["name"])

@@ -50,7 +50,7 @@ func TestSessionLauncherStartsFreshTmuxServer(t *testing.T) {
 		cmd.Env = []string{
 			"PATH=" + bin + ":" + filepath.Dir(tmux) + ":/usr/bin:/bin",
 			"TMUX_TMPDIR=" + tmpdir,
-			"AGENTHIVE_SESSION_AGENT=codex",
+			"AGENTHIVE_ENTRYPOINT_DIR=" + writeEntrypointDir(t, AgentCodex),
 			"AGENT_WORKDIR=" + root,
 			"HOME=" + root,
 			"TERM=xterm-256color",
@@ -120,7 +120,7 @@ func TestSessionLauncherOpencodeCase(t *testing.T) {
 	cmd.Env = []string{
 		"PATH=" + bin + ":" + filepath.Dir(tmux) + ":/usr/bin:/bin",
 		"TMUX_TMPDIR=" + tmpdir,
-		"AGENTHIVE_SESSION_AGENT=opencode",
+		"AGENTHIVE_ENTRYPOINT_DIR=" + writeEntrypointDir(t, AgentOpenCode),
 		"AGENT_WORKDIR=" + root,
 		"HOME=" + root,
 		"AGENTHIVE_SESSION_DETACH=1",

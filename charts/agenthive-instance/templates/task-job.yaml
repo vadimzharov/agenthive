@@ -12,8 +12,7 @@
 # entrypoint with its own inline script; this Job does NOT repeat that
 # pattern, since it genuinely needs the same setup dance the StatefulSet
 # already gets, just with a different final exec line (see
-# files/opencode-entrypoint.sh's and files/claude-entrypoint.sh's
-# AGENT_TASK_INSTRUCTIONS branch).
+# files/agent-entrypoint.sh's AGENT_TASK_INSTRUCTIONS branch).
 #
 # backoffLimit: 0, same reasoning as clone-job.yaml: a task failing is
 # either a real, deterministic failure (bad instructions, a tool the
@@ -198,7 +197,7 @@ spec:
             - {{ include "agenthive-instance.tini" . }}
             - "--"
             - /bin/sh
-            - /etc/agent-entrypoint/{{ .Values.agentType }}-entrypoint.sh
+            - /etc/agent-entrypoint/agent-entrypoint.sh
           # The vendor image has no WORKDIR, so the task would run in / and
           # never see the cloned repo (issues #46, #603).
           workingDir: /workspace

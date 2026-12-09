@@ -9,7 +9,7 @@ import (
 )
 
 // TestSessionMigration runs the real _migrate_claude_sessions shell function
-// extracted from claude-entrypoint.sh between the marker comments, against a
+// extracted from the claude seed definition's setup between the marker comments, against a
 // temp directory with HOME/CLAUDE_CONFIG_DIR pointed there.  It covers:
 //
 //  1. No record, sessions in "-" → moved to "-workspace" (pre-v0.2.0 case)
@@ -228,11 +228,12 @@ func TestClaudeJSONMigration(t *testing.T) {
 }
 
 func extractClaudeJSONMigrationScript() (string, error) {
-	const entrypointPath = "../../charts/agenthive-instance/files/claude-entrypoint.sh"
-	data, err := os.ReadFile(entrypointPath)
+	// The startup steps live in the built-in definition's setup since #639.
+	setup, err := seedSetup(AgentClaude)
 	if err != nil {
 		return "", err
 	}
+	data := []byte(setup)
 
 	return extractMarkedScript(string(data), "AGENTHIVE_CLAUDE_JSON_MIGRATION_START", "AGENTHIVE_CLAUDE_JSON_MIGRATION_END"), nil
 }
@@ -272,11 +273,12 @@ func runClaudeJSONMigration(t *testing.T, configDir, taskInstructions, script st
 
 func extractMigrationScript() (string, error) {
 	// Read the entrypoint from the chart files directory.
-	const entrypointPath = "../../charts/agenthive-instance/files/claude-entrypoint.sh"
-	data, err := os.ReadFile(entrypointPath)
+	// The startup steps live in the built-in definition's setup since #639.
+	setup, err := seedSetup(AgentClaude)
 	if err != nil {
 		return "", err
 	}
+	data := []byte(setup)
 
 	lines := strings.Split(string(data), "\n")
 	var buf strings.Builder

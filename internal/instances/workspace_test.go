@@ -118,7 +118,7 @@ func TestWorkspaceSSHAndGitEnvironmentMatchesTaskJob(t *testing.T) {
 			t.Fatalf("task Job no longer has expected SSH/git setup %q", want)
 		}
 	}
-	entrypoint, err := os.ReadFile("../../charts/agenthive-instance/files/opencode-entrypoint.sh")
+	entrypoint, err := os.ReadFile("../../charts/agenthive-instance/files/agent-entrypoint.sh")
 	if err != nil {
 		t.Fatal(err)
 	}
