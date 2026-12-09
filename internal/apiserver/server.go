@@ -49,6 +49,7 @@ type Server struct {
 	// AgentCapability CRs for the catalog. Nil if not set (pre-#325).
 	capabilityClient    capabilityClient
 	definitionClient    client.Client
+	definitionNS        string
 	definitionsReady    atomic.Bool
 	definitionsReadySet atomic.Bool
 
@@ -155,7 +156,12 @@ func (s *Server) SetCapabilityClient(cc capabilityClient) {
 }
 
 // SetDefinitionClient sets the reader used by the signed-in agent catalog.
-func (s *Server) SetDefinitionClient(c client.Client) { s.definitionClient = c }
+func (s *Server) SetDefinitionClient(c client.Client, namespace ...string) {
+	s.definitionClient = c
+	if len(namespace) > 0 {
+		s.definitionNS = namespace[0]
+	}
+}
 
 // capabilityClient is the subset of controller-runtime client.Client needed
 // for listing AgentCapability objects.
@@ -407,6 +413,11 @@ func (s *Server) routes() {
 	// Capability catalog API (issue #323)
 	s.route("GET /api/capabilities", user, s.handleListCapabilities)
 	s.route("GET /api/agent-definitions", user, s.handleListAgentDefinitions)
+	s.route("POST /api/agent-definitions", admin, s.handlePostAgentDefinition)
+	s.route("GET /api/agent-definitions/{id}", admin, s.handleGetAgentDefinition)
+	s.route("PUT /api/agent-definitions/{id}", admin, s.handlePutAgentDefinition)
+	s.route("DELETE /api/agent-definitions/{id}", admin, s.handleDeleteAgentDefinition)
+	s.route("POST /api/agent-definitions/validate", admin, s.handleValidateAgentDefinition)
 	s.route("GET /api/capabilities/{id}", user, s.handleGetCapability)
 	s.route("PUT /api/capabilities/{id}", admin, s.handleUpdateCapability)
 	s.route("POST /api/capabilities/{id}/validate", admin, s.handleValidateCapability)

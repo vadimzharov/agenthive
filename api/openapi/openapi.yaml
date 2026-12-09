@@ -55,6 +55,83 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
+  /api/agent-definitions/validate:
+    post:
+      operationId: validateAgentDefinition
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Validate an agent definition
+      tags: [Agents]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AgentDefinition'}
+      responses:
+        "200":
+          description: Validation result with field errors and render diagnostics.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AgentDefinitionValidation'}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+  /api/agent-definitions/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string}
+    get:
+      operationId: getAgentDefinition
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Get an agent definition for administration
+      tags: [Agents]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      responses:
+        "200":
+          description: Definition plus origin and pin metadata.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AgentDefinitionAdminResponse'}
+        "404": {$ref: "#/components/responses/NotFound"}
+    put:
+      operationId: updateAgentDefinition
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Replace an agent definition
+      tags: [Agents]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/AgentDefinitionSpec"}
+      responses:
+        "200":
+          description: Updated normalized definition.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AgentDefinitionAdminResponse'}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "404": {$ref: "#/components/responses/NotFound"}
+    delete:
+      operationId: deleteAgentDefinition
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Delete an unused agent definition
+      tags: [Agents]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      responses:
+        "204": {description: Definition deleted}
+        "409":
+          description: Definition is used by agents.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AgentDefinitionInUse'}
+        "404": {$ref: "#/components/responses/NotFound"}
   /api/agent-definitions:
     get:
       operationId: listAgentDefinitions
@@ -79,6 +156,26 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         "500":
           $ref: '#/components/responses/InternalError'
+    post:
+      operationId: createAgentDefinition
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Create an agent definition
+      tags: [Agents]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AgentDefinition'}
+      responses:
+        "201":
+          description: Created normalized definition.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AgentDefinitionAdminResponse'}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "409": {description: Definition id already exists}
   /healthz:
     get:
       operationId: healthCheck
@@ -4088,6 +4185,7 @@ paths:
 
   /api/agent-defaults:
     get:
+      deprecated: true
       operationId: getAgentDefaults
       x-agenthive-access-level: user
       x-agenthive-read-only-api-key-allowed: true
@@ -4126,6 +4224,7 @@ paths:
           $ref: "#/components/responses/InternalError"
 
     put:
+      deprecated: true
       operationId: setAgentDefaults
       x-agenthive-access-level: admin
       x-agenthive-read-only-api-key-allowed: false
@@ -5244,12 +5343,63 @@ components:
       description: API key for `auth.mode=local` or `auth.mode=proxy`.
 
   schemas:
+    AgentDefinition:
+      type: object
+      required: [metadata, spec]
+      properties:
+        metadata:
+          type: object
+          required: [name]
+          properties:
+            name: {type: string, pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'}
+        spec: {$ref: '#/components/schemas/AgentDefinitionSpec'}
+    AgentDefinitionAdminResponse:
+      type: object
+      required: [definition, origin, edited, versionPinned, newerBuiltInAvailable]
+      properties:
+        definition: {$ref: '#/components/schemas/AgentDefinition'}
+        origin: {type: string, enum: [built-in, custom]}
+        edited: {type: boolean}
+        versionPinned: {type: boolean}
+        newerBuiltInAvailable: {type: boolean}
+    AgentDefinitionDiagnostic:
+      type: object
+      required: [path, message]
+      properties:
+        path: {type: string}
+        message: {type: string}
+    AgentDefinitionValidation:
+      type: object
+      required: [valid, errors, warnings]
+      properties:
+        valid: {type: boolean}
+        errors: {type: array, items: {$ref: '#/components/schemas/AgentDefinitionDiagnostic'}}
+        warnings: {type: array, items: {$ref: '#/components/schemas/AgentDefinitionDiagnostic'}}
+    AgentDefinitionInUse:
+      type: object
+      required: [error, definition, agents]
+      properties:
+        error: {type: string}
+        definition: {type: string}
+        agents:
+          type: array
+          items:
+            type: object
+            required: [id, name, namespace]
+            properties:
+              id: {type: string}
+              name: {type: string}
+              namespace: {type: string}
+    AgentDefinitionSpec:
+      type: object
+      description: Declarative AgentDefinition spec.
+      additionalProperties: true
     AgentDefinitionCatalogEntry:
       type: object
-      required: [name, agentType, displayName, hiveLabel, summary, icon, modes, install, resources]
+      required: [name, agentType, displayName, hiveLabel, summary, icon, modes, install, resources, origin, edited, versionPinned, newerBuiltInAvailable]
       properties:
         name: {type: string}
-        agentType: {type: string, enum: [opencode, claude, codex]}
+        agentType: {type: string, description: "Agent definition id; see GET /api/agent-definitions."}
         displayName: {type: string}
         hiveLabel: {type: string}
         summary: {type: string}
@@ -5268,6 +5418,10 @@ components:
         resources:
           type: object
           additionalProperties: true
+        origin: {type: string, enum: [built-in, custom]}
+        edited: {type: boolean}
+        versionPinned: {type: boolean}
+        newerBuiltInAvailable: {type: boolean}
     Error:
       type: object
       properties:
@@ -6122,9 +6276,9 @@ components:
             are type, mode, owner, cap, parent and toolbox.
         agentType:
           type: string
-          enum: [opencode, claude, codex]
           description: >
-            Create-only. Agent type. Defaults to `opencode`.
+            Create-only. Agent definition id; see GET /api/agent-definitions.
+            Defaults to `opencode`.
         mode:
           type: string
           enum: [persistent, task]
@@ -8451,8 +8605,7 @@ components:
           description: Subject who saved this config.
         agentType:
           type: string
-          enum: [opencode, claude, codex]
-          description: Agent type the config is for.
+          description: Agent definition id; see GET /api/agent-definitions.
         sourceInstance:
           type: string
           description: Instance name the config was saved from.
@@ -8486,8 +8639,7 @@ components:
           description: Stable ID of the saved config being edited.
         agentType:
           type: string
-          enum: [opencode, claude, codex]
-          description: Agent type for the editor.
+          description: Agent definition id; see GET /api/agent-definitions.
         startedAt:
           type: string
           format: date-time
@@ -8527,11 +8679,7 @@ components:
       properties:
         agentType:
           type: string
-          enum:
-            - opencode
-            - claude
-            - codex
-          description: Agent type identifier.
+          description: Agent definition id; see GET /api/agent-definitions.
         displayName:
           type: string
           description: Human-readable name for the agent type.
@@ -8558,11 +8706,7 @@ components:
       properties:
         agentType:
           type: string
-          enum:
-            - opencode
-            - claude
-            - codex
-          description: Agent type identifier.
+          description: Agent definition id; see GET /api/agent-definitions.
         displayName:
           type: string
           description: Human-readable name for the agent type.
@@ -8642,8 +8786,7 @@ components:
       properties:
         agentType:
           type: string
-          enum: [opencode, claude, codex]
-          description: Agent type identifier.
+          description: Agent definition id; see GET /api/agent-definitions.
         displayName:
           type: string
           description: Optional and ignored; not needed when updating defaults.
@@ -8671,8 +8814,7 @@ components:
       properties:
         agentType:
           type: string
-          enum: [opencode, claude, codex]
-          description: Agent type identifier.
+          description: Agent definition id; see GET /api/agent-definitions.
         displayName:
           type: string
           description: Optional and ignored; not needed when updating defaults.

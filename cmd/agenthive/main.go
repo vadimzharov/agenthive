@@ -254,6 +254,9 @@ func run() error {
 	if err := agentseeds.SetupValidator(mgr); err != nil {
 		return fmt.Errorf("setting up the AgentDefinition validator: %w", err)
 	}
+	if err := agentseeds.SetupFinalizer(mgr, storeNamespace); err != nil {
+		return fmt.Errorf("setting up the AgentDefinition finalizer: %w", err)
+	}
 	// Migrate any saved Harness skill overrides into the AgentCapability CRs.
 	if err := capabilityseeds.MigrateHarnessSkillOverrides(context.Background(), seedClient, storeNamespace, agentSettings); err != nil {
 		return fmt.Errorf("migrating harness skill overrides: %w", err)

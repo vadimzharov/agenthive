@@ -140,16 +140,20 @@ func ConfigHomePathFor(agentType AgentType) string {
 	return agentProfiles[agentType].ConfigHomePath
 }
 
-// resolveAgentType validates a possibly-empty agentType string from a
-// request, defaulting "" to AgentOpenCode so existing API callers/UI code
-// that predates this field keep working unchanged.
+// resolveAgentType validates the shape of a possibly-empty agentType string
+// from a request, defaulting "" to AgentOpenCode for existing clients. The
+// configured definition client checks that the id exists and is valid.
 func resolveAgentType(s string) (AgentType, error) {
 	if s == "" {
 		return AgentOpenCode, nil
 	}
-	t := AgentType(s)
-	if _, ok := agentProfiles[t]; !ok {
-		return "", fmt.Errorf("unknown agentType %q", s)
+	if len(s) > 63 {
+		return "", fmt.Errorf("agentType %q is longer than 63 characters", s)
 	}
-	return t, nil
+	for i, c := range s {
+		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' && i > 0 && i < len(s)-1) {
+			return "", fmt.Errorf("agentType %q must be a DNS-1123 label", s)
+		}
+	}
+	return AgentType(s), nil
 }
