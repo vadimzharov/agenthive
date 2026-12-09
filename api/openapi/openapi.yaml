@@ -5469,6 +5469,7 @@ components:
     AgentDefinitionDiagnostic:
       type: object
       required: [path, message]
+      description: Validation or render diagnostic. Render paths are render.persistent and render.task.
       properties:
         path: {type: string}
         message: {type: string}

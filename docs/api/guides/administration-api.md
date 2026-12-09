@@ -24,7 +24,11 @@ AgentDefinition resource are reflected after the definition controller
 reconciles it.
 Validation returns `valid`, field-path `errors`, and `warnings`; create and
 update return the same structured diagnostics with status `400` when validation
-fails.
+fails. Validation also performs CPU-only Helm chart render checks for both
+persistent and task workloads. Render failures use the `render.persistent` or
+`render.task` path, and invalid drafts are rejected before create or update
+writes them. Template references to missing map keys are reported as render
+errors.
 
 `/api/agent-defaults` and `/api/agent-resource-defaults` remain available for
 compatibility and are deprecated. Their GET responses show the image and

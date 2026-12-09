@@ -236,7 +236,7 @@ func (s *Server) handlePutAgentDefinition(w http.ResponseWriter, r *http.Request
 		return
 	}
 	d := &v1alpha1.AgentDefinition{ObjectMeta: metav1.ObjectMeta{Name: id, Namespace: s.definitionNamespace()}, Spec: in}
-	result := validateDefinitionDraft(d)
+	result := s.validateDefinitionDraft(r.Context(), d)
 	if !result.Valid {
 		writeJSON(w, 400, result)
 		return
@@ -274,7 +274,7 @@ func (s *Server) handlePostAgentDefinition(w http.ResponseWriter, r *http.Reques
 	}
 	in.Namespace = s.definitionNamespace()
 	in.Finalizers = append(in.Finalizers, definitionInUseFinalizer)
-	result := validateDefinitionDraft(&in)
+	result := s.validateDefinitionDraft(r.Context(), &in)
 	if !result.Valid {
 		writeJSON(w, 400, result)
 		return
@@ -362,7 +362,7 @@ func (s *Server) handleValidateAgentDefinition(w http.ResponseWriter, r *http.Re
 		writeError(w, 400, e)
 		return
 	}
-	result := validateDefinitionDraft(&in)
+	result := s.validateDefinitionDraft(r.Context(), &in)
 	writeJSON(w, 200, result)
 }
 
@@ -390,6 +390,23 @@ func validateDefinitionDraft(d *v1alpha1.AgentDefinition) definitionValidation {
 		}
 		return definitionValidation{Valid: false, Errors: []definitionDiagnostic{{Path: path, Message: msg}}, Warnings: []definitionDiagnostic{}}
 	}
+}
+
+func (s *Server) validateDefinitionDraft(ctx context.Context, d *v1alpha1.AgentDefinition) definitionValidation {
+	result := validateDefinitionDraft(d)
+	if !result.Valid || s.provisioner == nil {
+		return result
+	}
+	for _, err := range s.provisioner.ValidateDefinitionRender(ctx, d) {
+		message := err.Error()
+		path := "render.persistent"
+		if strings.HasPrefix(message, "render.task:") {
+			path = "render.task"
+		}
+		result.Errors = append(result.Errors, definitionDiagnostic{Path: path, Message: strings.TrimPrefix(message, path+": ")})
+	}
+	result.Valid = len(result.Errors) == 0
+	return result
 }
 func sanitizeAndValidateDefinition(d *v1alpha1.AgentDefinition) error {
 	if !validDefinitionID(d.Name) {

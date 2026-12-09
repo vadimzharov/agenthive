@@ -22,7 +22,7 @@ import (
 	k8stesting "k8s.io/client-go/testing"
 )
 
-func newTestProvisionerNP(t *testing.T, authMode, exposedPorts, ciliumGatewayIngress string, ciliumCRD bool) (*Provisioner, *fake.Clientset) {
+func newTestProvisionerNP(t testing.TB, authMode, exposedPorts, ciliumGatewayIngress string, ciliumCRD bool) (*Provisioner, *fake.Clientset) {
 	t.Helper()
 	client := fake.NewSimpleClientset()
 

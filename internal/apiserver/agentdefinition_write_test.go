@@ -11,6 +11,7 @@ import (
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/agentseeds"
 	"github.com/vadimzharov/agenthive/internal/crdseed"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	apiMeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -117,6 +118,26 @@ func TestAgentDefinitionRoutesIntegration(t *testing.T) {
 	custom.UID = ""
 	custom.CreationTimestamp = metav1.Time{}
 	custom.Finalizers = nil
+	badRender := custom.DeepCopy()
+	badRender.Name = "i642-bad-render"
+	badRender.Spec.Files = append(badRender.Spec.Files, v1alpha1.AgentFileSpec{Path: "/home/claude/bad", Mode: "replace", Content: "{{ .missing.value }}"})
+	if rec := request(http.MethodPost, "/api/agent-definitions/validate", badRender); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"path":"render.persistent"`) {
+		t.Fatalf("bad render validation = %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := request(http.MethodPost, "/api/agent-definitions", badRender); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"path":"render.persistent"`) {
+		t.Fatalf("bad render create = %d %s", rec.Code, rec.Body.String())
+	}
+	var absent v1alpha1.AgentDefinition
+	if err := c.Get(ctx, client.ObjectKey{Namespace: "agenthive", Name: badRender.Name}, &absent); !apierrors.IsNotFound(err) {
+		t.Fatalf("bad definition persisted: %v", err)
+	}
+	if rec := request(http.MethodPut, "/api/agent-definitions/claude", badRender.Spec); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"path":"render.persistent"`) {
+		t.Fatalf("bad render PUT = %d %s", rec.Code, rec.Body.String())
+	}
+	unchanged, err := s.getDefinition(ctx, "claude")
+	if err != nil || len(unchanged.Spec.Files) != len(claude.Spec.Files) {
+		t.Fatalf("bad PUT changed existing definition: err=%v files=%d", err, len(unchanged.Spec.Files))
+	}
 	if rec := request(http.MethodPost, "/api/agent-definitions", custom); rec.Code != http.StatusCreated {
 		t.Fatalf("create = %d: %s", rec.Code, rec.Body)
 	}
