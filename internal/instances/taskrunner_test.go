@@ -67,7 +67,7 @@ func TestTaskContinuationCLIAndSessionCapture(t *testing.T) {
 		want      []string
 	}{{AgentClaude, false, []string{"claude -p --dangerously-skip-permissions --session-id '" + id + "' -- \"$AGENTHIVE_INSTRUCTIONS\"", "session.id"}},
 		{AgentClaude, true, []string{"claude -p --dangerously-skip-permissions --resume '" + id + "' -- \"$AGENTHIVE_INSTRUCTIONS\"", "session.id"}},
-		{AgentCodex, false, []string{"codex exec --dangerously-bypass-approvals-and-sandbox -- \"$AGENTHIVE_INSTRUCTIONS\"", "session id: \\([0-9a-f-]"}},
+		{AgentCodex, false, []string{"codex exec --dangerously-bypass-approvals-and-sandbox -- \"$AGENTHIVE_INSTRUCTIONS\"", "session id: ([0-9a-f-]+)"}},
 		{AgentCodex, true, []string{"codex exec resume '" + id + "' --dangerously-bypass-approvals-and-sandbox -- \"$AGENTHIVE_INSTRUCTIONS\"", "session.id"}},
 		{AgentOpenCode, false, []string{"opencode run --auto --format json -- \"$AGENTHIVE_INSTRUCTIONS\"", "| awk -v sidfile=", "events.jsonl"}},
 		{AgentOpenCode, true, []string{"opencode run --auto --format json --session '" + id + "' -- \"$AGENTHIVE_INSTRUCTIONS\"", "session.id", "events.jsonl"}}} {

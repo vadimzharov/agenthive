@@ -130,7 +130,9 @@ func taskCommand(spec *v1alpha1.AgentDefinitionSpec, sessionID string, continuin
 		args[i] = rendered
 	}
 	if spec.Task.Output == "adapter" {
-		args = append(args, "--format", "json")
+		if a, ok := adapterFor(spec.Adapter).(taskOutputAdapter); ok {
+			args = append(args, a.TaskArgs()...)
+		}
 	}
 	var additions []string
 	if spec.Task.Session != nil {
@@ -264,9 +266,12 @@ func taskRunnerScript(agent AgentType, id, workdir string, req TaskRequest) (str
 		}
 		if spec.Task.Session.FromOutput != "" && !continuingRequest(req) {
 			b.WriteString("timeout -k 10s " + fmt.Sprintf("%ds", req.TimeoutSeconds) + " " + taskCommandShell(cli) + "\n")
-			pattern := strings.ReplaceAll(spec.Task.Session.FromOutput, "([0-9a-f-]+)", `\([0-9a-f-][0-9a-f-]*\)`)
-			pattern = strings.ReplaceAll(pattern, "'", "'\\''")
-			b.WriteString("rc=$?; sed -n 's/.*" + pattern + ".*/\\1/p' \"$TASK_DIR/out.log\" | head -n 1 > \"$TASK_DIR/session.id\"\nfinish \"$rc\"\n")
+			// The definition's regex (an extended regex with one capture
+			// group, validated with the definition) is used as is with sed -E;
+			// "/" and the shell quote are escaped for the s/// command.
+			pattern := strings.ReplaceAll(spec.Task.Session.FromOutput, "/", `\/`)
+			pattern = strings.ReplaceAll(pattern, "'", `'\''`)
+			b.WriteString("rc=$?; sed -n -E 's/.*" + pattern + ".*/\\1/p' \"$TASK_DIR/out.log\" | head -n 1 > \"$TASK_DIR/session.id\"\nfinish \"$rc\"\n")
 			return b.String(), nil
 		}
 		if spec.Task.Output == "adapter" {
