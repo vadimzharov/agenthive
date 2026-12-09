@@ -1213,7 +1213,10 @@ check_health() {
 }
 
 check_pod_stable_health() {
-    local id=$1 _kubectl_fn=${2:-kubectl} namespace="hive-$id" pods_json
+    # Two statements: bash expands every word of one `local` before it
+    # assigns any, so "hive-$id" would read the caller's (unset) id.
+    local id=$1 _kubectl_fn=${2:-kubectl} pods_json
+    local namespace="hive-$id"
     pods_json=$($_kubectl_fn get pods -n "$namespace" -o json 2>/dev/null) || {
         printf 'could not list pods in %s' "$namespace"
         return 1
