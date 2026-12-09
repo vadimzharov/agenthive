@@ -280,6 +280,23 @@ func normalizeAgentContainerOrder(object map[string]interface{}) {
 		}
 		podSpec["volumes"] = kept
 	}
+	// #640: the agent image is resolved from the definition when the
+	// instance has no override; the baselines recorded an empty ":" (the
+	// fixture spec had none). Every container that runs the agent image
+	// (the agent, passwd-init, the clone Job) gets a placeholder on both
+	// sides. The values themselves are covered by TestCLIInstallInitContainer
+	// and TestBuiltInDefinitionChartEquivalence.
+	for _, key := range []string{"containers", "initContainers"} {
+		if cs, ok := podSpec[key].([]interface{}); ok {
+			for _, c := range cs {
+				cm := c.(map[string]interface{})
+				switch cm["image"] {
+				case ":", "node:22-alpine", "ghcr.io/anomalyco/opencode:1.19.6":
+					cm["image"] = "<agent-image>"
+				}
+			}
+		}
+	}
 	containers, _ := podSpec["containers"].([]interface{})
 	for _, raw := range containers {
 		container, _ := raw.(map[string]interface{})

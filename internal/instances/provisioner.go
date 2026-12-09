@@ -426,14 +426,6 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	if (req.RestoreConfigFrom != "" || req.RestoreConfigFromID != "") && p.agentProfile(ctx, agentType).ConfigHomePath == "" {
 		return nil, fmt.Errorf("restoreConfigFrom is not supported for %q instances", agentType)
 	}
-	// Admin-overridable (Settings panel / AgentSettingsStore), falling
-	// back to agentProfiles' own hardcoded default -- not profile's
-	// fields directly, so a saved override actually takes effect on
-	// every new instance of that type, not just in what the UI shows.
-	defaultRepository, defaultTag, err := p.agentSettings.Get(ctx, agentType)
-	if err != nil {
-		return nil, fmt.Errorf("resolving default image for agentType %q: %w", agentType, err)
-	}
 	// Snapshotted now, not re-resolved on every Update -- see
 	// StoredSpec.StorageClassName's doc comment.
 	storageClassName, err := p.agentSettings.GetStorageClassName(ctx)
@@ -513,8 +505,11 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		WorkloadName:                agentWorkloadName(agentType, firstAgentIndex),
 		RuntimeClassName:            firstNonEmpty(req.RuntimeClassName, gatingSettings.DefaultRuntimeClass),
 		ReadOnlyRootFilesystem:      req.ReadOnlyRootFilesystem,
-		ImageRepository:             firstNonEmpty(req.ImageRepository, defaultRepository),
-		ImageTag:                    firstNonEmpty(req.ImageTag, defaultTag),
+		// Only an explicitly requested image is stored (an override);
+		// otherwise the agent follows its definition's image (#640), resolved
+		// at render time by effectiveAgentImage.
+		ImageRepository:             req.ImageRepository,
+		ImageTag:                    req.ImageTag,
 		ToolsImageRepository:        firstNonEmpty(req.ToolsImageRepository, defaultToolsRepository),
 		ToolsImageTag:               firstNonEmpty(req.ToolsImageTag, defaultToolsTag),
 		ToolsDeliveryMode:           toolsDeliveryMode,
@@ -3219,6 +3214,10 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 		}
 	}
 
+	imageRepository, imageTag, err := p.effectiveAgentImage(ctx, spec)
+	if err != nil {
+		return nil, err
+	}
 	customEnv := escapedEnvValues(spec.Env)
 	metadata := p.credentialMetadata(ctx)
 	for _, id := range credentialRefs(spec.FileCredentialIDs, spec.FileCredentialNames) {
@@ -3247,8 +3246,8 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 		"mode":    firstNonEmpty(spec.Mode, "persistent"),
 		"stopped": spec.Stopped,
 		"image": map[string]interface{}{
-			"repository": spec.ImageRepository,
-			"tag":        spec.ImageTag,
+			"repository": imageRepository,
+			"tag":        imageTag,
 		},
 		"toolsImage": map[string]interface{}{
 			"repository": spec.ToolsImageRepository,
@@ -4146,4 +4145,32 @@ func (p *Provisioner) teardownOrphanCapabilityNamespaces(ctx context.Context, sp
 		}
 	}
 	return deleted, nil
+}
+
+// legacyDefaultImages are the built-in default images before #640. Agents
+// created before then stored the default as if it were an override (the
+// create path and the Create dialog both filled it in), so these values are
+// treated as "no override" and follow the definition again.
+var legacyDefaultImages = map[AgentType]string{
+	AgentOpenCode: "ghcr.io/anomalyco/opencode:latest",
+	AgentClaude:   "node:22-alpine",
+	AgentCodex:    "node:22-alpine",
+}
+
+// effectiveAgentImage is the image the agent container runs: the instance's
+// own override, else the definition's image (an npm definition's base image)
+// with any admin default override (Settings, AgentSettingsStore.Get).
+func (p *Provisioner) effectiveAgentImage(ctx context.Context, spec StoredSpec) (string, string, error) {
+	repo, tag := spec.ImageRepository, spec.ImageTag
+	if repo != "" && repo+":"+tag != legacyDefaultImages[spec.AgentType] {
+		return repo, tag, nil
+	}
+	if p.agentSettings == nil {
+		return repo, tag, nil
+	}
+	defaultRepo, defaultTag, err := p.agentSettings.Get(ctx, spec.AgentType)
+	if err != nil {
+		return "", "", fmt.Errorf("resolving default image for agentType %q: %w", spec.AgentType, err)
+	}
+	return defaultRepo, defaultTag, nil
 }

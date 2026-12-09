@@ -565,22 +565,29 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, instance]);
 
+  // The image the dialog filled in from the definition/defaults. Sent on
+  // create only if the user changed it: an unchanged default isn't an
+  // override, so the agent keeps following its definition (#640).
+  const autoFilledImage = useRef({ repository: "", tag: "" });
+
   async function autoFillImage(agentType) {
     const definitionImage = definitionFor(agentDefinitions, agentType)?.install?.image || "";
     if (definitionImage) {
       const digest = definitionImage.includes("@");
       const separator = definitionImage.lastIndexOf(":");
       const hasTag = !digest && separator > definitionImage.lastIndexOf("/");
-      setForm((f) => ({
-        ...f,
-        imageRepository: hasTag ? definitionImage.slice(0, separator) : definitionImage,
-        imageTag: hasTag ? definitionImage.slice(separator + 1) : "",
-      }));
+      const filled = {
+        repository: hasTag ? definitionImage.slice(0, separator) : definitionImage,
+        tag: hasTag ? definitionImage.slice(separator + 1) : "",
+      };
+      autoFilledImage.current = filled;
+      setForm((f) => ({ ...f, imageRepository: filled.repository, imageTag: filled.tag }));
     }
     try {
       const defaults = await api.getAgentDefaults();
       const match = defaults.find((d) => d.agentType === agentType);
       if (match) {
+        autoFilledImage.current = { repository: match.repository, tag: match.tag };
         setForm((f) => ({ ...f, imageRepository: match.repository, imageTag: match.tag }));
       }
     } catch {
@@ -702,13 +709,14 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   function buildPayload(forCreate) {
     // Terminal-only definitions expose ingress through their terminal surface.
     const terminalOnly = activeDefinition?.interactive?.web !== true;
+    const imageUnchanged = forCreate && form.imageRepository === autoFilledImage.current.repository && form.imageTag === autoFilledImage.current.tag;
     const payload = {
       tags: form.tags,
       deletionProtection: form.deletionProtection,
       runtimeClassName: form.runtimeClassName === NONE ? "" : form.runtimeClassName,
       readOnlyRootFilesystem: form.readOnlyRootFilesystem,
-      imageRepository: form.imageRepository,
-      imageTag: form.imageTag,
+      imageRepository: imageUnchanged ? "" : form.imageRepository,
+      imageTag: imageUnchanged ? "" : form.imageTag,
       toolsImageRepository: form.toolsImageRepository,
       toolsImageTag: form.toolsImageTag,
       storageConfigSize: form.storageConfigSize,
