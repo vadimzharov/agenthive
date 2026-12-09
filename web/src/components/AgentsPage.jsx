@@ -306,7 +306,7 @@ export function AgentsPage({
         </div>
       )}
 
-      <TagFilterBar instances={displayedInstances} allInstances={instances} selected={tagState.tags} onChange={(tags) => setTagState((state) => ({ ...state, tags }))} query={tagState.query} onQueryChange={(query) => setTagState((state) => ({ ...state, query }))} ownerFilter={effectiveOwnerFilter} onOwnerFilterChange={setOwnerFilter} ownerFilteringEnabled={ownerFilteringEnabled} uniqueOwners={uniqueOwners} />
+      <TagFilterBar instances={displayedInstances} allInstances={instances} selected={tagState.tags} onChange={(tags) => setTagState((state) => ({ ...state, tags }))} query={tagState.query} onQueryChange={(query) => setTagState((state) => ({ ...state, query }))} ownerFilter={effectiveOwnerFilter} onOwnerFilterChange={setOwnerFilter} ownerFilteringEnabled={ownerFilteringEnabled} uniqueOwners={uniqueOwners} user={user} />
 
       {agentNotFound && (
         <div className="mb-4 flex items-start justify-between gap-3 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-300">

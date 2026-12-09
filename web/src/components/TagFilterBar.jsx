@@ -4,13 +4,14 @@ import { ChevronDown, X, Search, Check } from "lucide-react";
 import { cn } from "../lib/utils";
 import { tagCounts, tagCategory } from "../lib/tagFilter.js";
 import { cachedDefinition } from "../lib/agentDefinitions.js";
+import { effectiveOwner } from "../lib/owner.js";
 
-function triggerLabel(name, label, count) {
+function triggerLabel(name, selectedLabels, count) {
   if (count === 0) return "All " + name;
-  return count === 1 ? label : count + " selected";
+  return count === 1 ? selectedLabels[0] : count + " selected";
 }
 
-function MultiSelectList({ name, label, options, selected, onChange, disabled }) {
+function MultiSelectList({ name, options, selected, onChange, disabled }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const filtered = useMemo(
@@ -22,6 +23,10 @@ function MultiSelectList({ name, label, options, selected, onChange, disabled })
     else onChange([...selected, value]);
   };
   const count = selected.length;
+  const selectedLabels = useMemo(
+    () => selected.map((v) => options.find((o) => o.value === v)?.label ?? v),
+    [selected, options],
+  );
 
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
@@ -32,15 +37,15 @@ function MultiSelectList({ name, label, options, selected, onChange, disabled })
           aria-expanded={open}
           aria-haspopup="listbox"
           className={cn(
-            "inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs transition-colors",
+            "w-full flex items-center justify-between gap-1 rounded-md border px-2 py-1.5 text-xs transition-colors",
             disabled ? "border-border text-muted-foreground cursor-not-allowed opacity-50"
               : count > 0
                 ? "border-primary bg-primary/10 text-primary"
                 : "border-border text-muted-foreground hover:bg-muted",
           )}
         >
-          {triggerLabel(name, label, count)}
-          <ChevronDown className="h-3 w-3 opacity-50" />
+          {triggerLabel(name, selectedLabels, count)}
+          <ChevronDown className="h-3 w-3 opacity-50 shrink-0" />
         </button>
       </Popover.Trigger>
       <Popover.Portal>
@@ -90,11 +95,21 @@ function MultiSelectList({ name, label, options, selected, onChange, disabled })
   );
 }
 
-export function TagFilterBar({ instances, allInstances = instances, selected, onChange, query, onQueryChange, ownerFilter, onOwnerFilterChange, ownerFilteringEnabled, uniqueOwners }) {
+export function TagFilterBar({ instances, allInstances = instances, selected, onChange, query, onQueryChange, ownerFilter, onOwnerFilterChange, ownerFilteringEnabled, uniqueOwners, user }) {
   const counts = tagCounts(instances);
   const namesById = new Map(allInstances.map((instance) => [instance.spec.id, instance.spec.name]));
 
-  const label = (tag) => {
+  const chipLabel = (tag) => {
+    if (tag.startsWith("cap:")) {
+      const id = tag.slice("cap:".length);
+      const def = cachedDefinition(id);
+      return def?.displayName || id;
+    }
+    if (tag.startsWith("type:")) {
+      const agentType = tag.slice("type:".length);
+      const def = cachedDefinition(agentType);
+      return "Type: " + (def?.displayName || agentType);
+    }
     if (tag.startsWith("parent:")) {
       const id = tag.slice("parent:".length);
       return "parent:" + (namesById.get(id) || id);
@@ -136,22 +151,23 @@ export function TagFilterBar({ instances, allInstances = instances, selected, on
       if (t.startsWith("type:")) return false;
       if (t.startsWith("owner:")) return false;
       return true;
-    }).map(([tag, count]) => ({ value: tag, label: label(tag), count }));
+    }).map(([tag, count]) => ({ value: tag, label: chipLabel(tag), count }));
   }, [counts]);
 
-  // Owner options
+  // Owner options with counts
   const ownerOptions = useMemo(() => {
     const opts = [];
     if (ownerFilteringEnabled) {
+      const mySubject = effectiveOwner(user?.subject);
       opts.push({ value: "all", label: "All owners", count: instances.length });
-      opts.push({ value: "mine", label: "Mine", count: 0 });
-      opts.push({ value: "unowned", label: "Unowned", count: 0 });
+      opts.push({ value: "mine", label: "Mine", count: instances.filter((i) => effectiveOwner(i.spec.owner) === mySubject).length });
+      opts.push({ value: "unowned", label: "Unowned", count: instances.filter((i) => effectiveOwner(i.spec.owner) === "none:").length });
       uniqueOwners.forEach((o) => {
-        opts.push({ value: o, label: o, count: 0 });
+        opts.push({ value: o, label: o, count: instances.filter((i) => effectiveOwner(i.spec.owner) === o).length });
       });
     }
     return opts;
-  }, [ownerFilteringEnabled, instances.length, uniqueOwners]);
+  }, [ownerFilteringEnabled, instances, uniqueOwners, user]);
 
   const capSelected = selected.filter((t) => t.startsWith("cap:"));
   const typeSelected = selected.filter((t) => t.startsWith("type:"));
@@ -183,8 +199,7 @@ export function TagFilterBar({ instances, allInstances = instances, selected, on
           <div>
             <label className="text-[11px] text-muted-foreground block mb-1">Capabilities</label>
             <MultiSelectList
-              name="Capabilities"
-              label="capability"
+              name="capabilities"
               options={enrichedCapOptions}
               selected={capSelected}
               onChange={(next) => onChange([...next, ...typeSelected, ...otherSelected])}
@@ -196,8 +211,7 @@ export function TagFilterBar({ instances, allInstances = instances, selected, on
           <div>
             <label className="text-[11px] text-muted-foreground block mb-1">Agent type</label>
             <MultiSelectList
-              name="Agent type"
-              label="type"
+              name="agent types"
               options={typeOptions}
               selected={typeSelected}
               onChange={(next) => onChange([...capSelected, ...next, ...otherSelected])}
@@ -229,8 +243,7 @@ export function TagFilterBar({ instances, allInstances = instances, selected, on
           <div>
             <label className="text-[11px] text-muted-foreground block mb-1">Other tags</label>
             <MultiSelectList
-              name="Other tags"
-              label="tag"
+              name="tags"
               options={otherTags}
               selected={otherSelected}
               onChange={(next) => onChange([...capSelected, ...typeSelected, ...next])}
@@ -259,7 +272,7 @@ export function TagFilterBar({ instances, allInstances = instances, selected, on
                 onClick={() => removeTag(tag)}
                 className="rounded-full bg-primary/20 px-2 py-0.5 text-xs"
               >
-                {label(tag)} <X className="h-3 w-3 inline" />
+                {chipLabel(tag)} <X className="h-3 w-3 inline" />
               </button>
             ))}
             {ownerFilteringEnabled && ownerFilter !== "all" && (
