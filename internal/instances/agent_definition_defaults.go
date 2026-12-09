@@ -3,6 +3,7 @@ package instances
 import (
 	"context"
 	"fmt"
+	"log"
 	"strings"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
@@ -17,6 +18,14 @@ import (
 )
 
 const agentDefaultsMigratedKey = "agentDefaults.migratedToDefinitions"
+
+func splitImageTag(image string) (string, string) {
+	colon := strings.LastIndex(image, ":")
+	if colon <= strings.LastIndex(image, "/") {
+		return image, ""
+	}
+	return image[:colon], image[colon+1:]
+}
 
 func (s *AgentSettingsStore) updateBuiltInDefinition(ctx context.Context, t AgentType, mutate func(*v1alpha1.AgentDefinition)) error {
 	if s.definitions == nil {
@@ -81,10 +90,7 @@ func (s *AgentSettingsStore) MigrateLegacyAgentDefaults(ctx context.Context) err
 			if live.Spec.Install.NPM != nil {
 				current = live.Spec.Install.BaseImage
 			}
-			currentRepo, currentTag := current, ""
-			if i := strings.LastIndex(current, ":"); i >= 0 {
-				currentRepo, currentTag = current[:i], current[i+1:]
-			}
+			currentRepo, currentTag := splitImageTag(current)
 			newRepo, newTag := currentRepo, currentTag
 			if rok && repo != "" {
 				newRepo = repo
@@ -129,7 +135,8 @@ func (s *AgentSettingsStore) MigrateLegacyAgentDefaults(ctx context.Context) err
 			}
 			q, e := resource.ParseQuantity(v)
 			if e != nil {
-				return fmt.Errorf("invalid legacy default %s: %w", field.key, e)
+				log.Printf("agent defaults migration: ignoring invalid legacy value for %s: %v", field.key, e)
+				continue
 			}
 			if q.Cmp(old) == 0 {
 				continue

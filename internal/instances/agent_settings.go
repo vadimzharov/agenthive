@@ -21,6 +21,7 @@ import (
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/charts"
+	"github.com/vadimzharov/agenthive/internal/agentseeds"
 	apiMeta "k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -297,9 +298,22 @@ func (s *AgentSettingsStore) Set(ctx context.Context, agentType AgentType, repos
 		})
 	}
 	return s.updateBuiltInDefinition(ctx, agentType, func(d *v1alpha1.AgentDefinition) {
-		image := strings.TrimSpace(repository)
-		if tag != "" {
-			image += ":" + strings.TrimSpace(tag)
+		canonical, _ := agentseeds.CanonicalSeed(string(agentType))
+		seedImage := canonical.Spec.Install.Image
+		if canonical.Spec.Install.NPM != nil {
+			seedImage = canonical.Spec.Install.BaseImage
+		}
+		seedRepo, seedTag := splitImageTag(seedImage)
+		newRepo, newTag := strings.TrimSpace(repository), strings.TrimSpace(tag)
+		if newRepo == "" {
+			newRepo = seedRepo
+		}
+		if newTag == "" {
+			newTag = seedTag
+		}
+		image := newRepo
+		if newTag != "" {
+			image += ":" + newTag
 		}
 		if d.Spec.Install.NPM != nil {
 			d.Spec.Install.BaseImage = image
@@ -417,23 +431,28 @@ func (s *AgentSettingsStore) SetResourceDefaults(ctx context.Context, agentType 
 	}
 
 	return s.updateBuiltInDefinition(ctx, agentType, func(d *v1alpha1.AgentDefinition) {
+		canonical, _ := agentseeds.CanonicalSeed(string(agentType))
 		if d.Spec.Resources.Requests == nil {
 			d.Spec.Resources.Requests = corev1.ResourceList{}
 		}
 		if d.Spec.Resources.Limits == nil {
 			d.Spec.Resources.Limits = corev1.ResourceList{}
 		}
-		set := func(list corev1.ResourceList, name corev1.ResourceName, value string) {
+		set := func(list, seed corev1.ResourceList, name corev1.ResourceName, value string) {
 			if value == "" {
-				delete(list, name)
+				if q, ok := seed[name]; ok {
+					list[name] = q
+				} else {
+					delete(list, name)
+				}
 				return
 			}
 			q, _ := resource.ParseQuantity(value)
 			list[name] = q
 		}
-		set(d.Spec.Resources.Requests, corev1.ResourceCPU, requestsCPU)
-		set(d.Spec.Resources.Requests, corev1.ResourceMemory, requestsMemory)
-		set(d.Spec.Resources.Limits, corev1.ResourceMemory, limitsMemory)
+		set(d.Spec.Resources.Requests, canonical.Spec.Resources.Requests, corev1.ResourceCPU, requestsCPU)
+		set(d.Spec.Resources.Requests, canonical.Spec.Resources.Requests, corev1.ResourceMemory, requestsMemory)
+		set(d.Spec.Resources.Limits, canonical.Spec.Resources.Limits, corev1.ResourceMemory, limitsMemory)
 	})
 }
 

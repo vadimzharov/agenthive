@@ -4337,6 +4337,9 @@ paths:
         only `repository` and `tag` are persisted. npm definitions update
         `install.baseImage`, preserving their package and version; other
         definitions update `install.image`.
+        Empty repository or tag values reset that value to the built-in
+        definition value. This endpoint remains deprecated in favor of
+        `/api/agent-definitions`.
         Returns all effective agent defaults on success.
 
       tags:
@@ -4465,7 +4468,9 @@ paths:
         requests and limits for CPU and memory. The values reflect any admin
         resource values stored on valid built-in AgentDefinitions. Read-only
         API keys can call this endpoint. Legacy ConfigMap overrides are
-        migrated to definitions on startup.
+        migrated to definitions on startup. Empty resource fields reset to
+        the built-in definition value. This endpoint remains deprecated in
+        favor of `/api/agent-definitions`.
 
       tags:
         - Settings
@@ -4506,6 +4511,8 @@ paths:
         to inspect the effective values before retrying. An unknown `agentType`
         returns `400`. `displayName` is accepted but ignored and may be omitted;
         only `requestsCpu`, `requestsMemory`, and `limitsMemory` are persisted.
+        Empty resource values reset to the built-in definition value. This
+        endpoint remains deprecated in favor of `/api/agent-definitions`.
         Returns all effective resource defaults on success.
 
       tags:
