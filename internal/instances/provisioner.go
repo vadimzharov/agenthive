@@ -163,6 +163,7 @@ func (p *Provisioner) SetWorkloadClient(c client.Client) {
 // SetDefinitionClient injects the single source used for built-in definition lookups.
 func (p *Provisioner) SetDefinitionClient(c client.Client, namespace string) {
 	p.definitionClient, p.definitionNS = c, namespace
+	installDefinitionLookup(p)
 }
 
 func (p *Provisioner) validateAgentDefinition(ctx context.Context, agentType AgentType) error {
@@ -744,7 +745,7 @@ func defaultOpencodeTerminalEnabled(agentType AgentType, mode string, requested 
 	if requested != nil {
 		return *requested
 	}
-	return agentType == AgentOpenCode && mode != "task"
+	return agentHasOptionalTerminal(agentType) && mode != "task"
 }
 
 func applyCreateHosts(spec *StoredSpec, req CreateRequest, domain string, exposeByDefault bool) {
@@ -1218,7 +1219,7 @@ func (p *Provisioner) effectiveDefaultMemoryLimit(ctx context.Context, agentType
 func applyUpdateHosts(spec *StoredSpec, req UpdateRequest) {
 	if req.IngressHost != nil {
 		spec.IngressHost = *req.IngressHost
-		if spec.AgentType == AgentClaude || spec.AgentType == AgentCodex {
+		if isTerminalAgent(spec.AgentType) {
 			if raw := spec.Capabilities["terminal"]; len(raw) > 0 {
 				var terminal map[string]json.RawMessage
 				var tty map[string]json.RawMessage
@@ -1776,7 +1777,7 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	// Apply default host for claude/codex TTY when the user requested
 	// external:true without an explicit host — same pattern as opencode's
 	// terminal in applyUpdateDefaultHosts.
-	if wantDefaultTTY && (spec.AgentType == AgentClaude || spec.AgentType == AgentCodex) {
+	if wantDefaultTTY && isTerminalAgent(spec.AgentType) {
 		domain, err := p.agentSettings.GetDomain(ctx)
 		if err != nil {
 			return nil, fmt.Errorf("resolving default domain: %w", err)
@@ -1791,7 +1792,7 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 		}
 		spec.Capabilities["terminal"] = marshalSurfaceCapability("tty", host)
 	}
-	if spec.AgentType == AgentClaude || spec.AgentType == AgentCodex {
+	if isTerminalAgent(spec.AgentType) {
 		if req.IngressHost != nil {
 			if spec.Capabilities == nil {
 				spec.Capabilities = make(map[string]json.RawMessage)
@@ -3208,18 +3209,12 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 	// the same code path as opencodeConfigJSON above.
 	var codexConfigTOML string
 	if profile.SupportsCodexConfig {
-		if agentValues != nil {
-			files := agentValues["files"].([]map[string]interface{})
-			for _, file := range files {
-				if file["path"] == "/etc/codex/config.toml" {
-					codexConfigTOML, _ = file["content"].(string)
-				}
-			}
-		} else {
-			var err error
-			codexConfigTOML, err = buildCodexConfigTOML(spec)
-			if err != nil {
-				return nil, fmt.Errorf("building codex config.toml: %w", err)
+		// Rendered from the Codex definition's config.toml template
+		// (buildAgentValues), byte-identical to the old Go builder.
+		files := agentValues["files"].([]map[string]interface{})
+		for _, file := range files {
+			if file["path"] == "/etc/codex/config.toml" {
+				codexConfigTOML, _ = file["content"].(string)
 			}
 		}
 	}

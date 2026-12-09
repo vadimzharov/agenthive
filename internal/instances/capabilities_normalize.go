@@ -72,7 +72,7 @@ func normalizeCapabilities(spec *StoredSpec) {
 	specFromMap(spec)
 	// Claude/Codex: terminal is always-on and synthesized from ingressHost.
 	// Ensure the map always contains a terminal entry derived from IngressHost.
-	if (spec.AgentType == AgentClaude || spec.AgentType == AgentCodex) && spec.Capabilities["terminal"] == nil {
+	if isTerminalAgent(spec.AgentType) && spec.Capabilities["terminal"] == nil {
 		spec.Capabilities["terminal"] = marshalSurfaceCapability("tty", spec.IngressHost)
 	}
 }
@@ -90,12 +90,12 @@ func buildCapabilitiesMap(spec *StoredSpec) map[string]json.RawMessage {
 		m["toolbox"] = v
 	}
 
-	if spec.OpencodeTerminalEnabled && spec.AgentType != AgentClaude && spec.AgentType != AgentCodex {
+	if spec.OpencodeTerminalEnabled && !isTerminalAgent(spec.AgentType) {
 		m["terminal"] = marshalSurfaceCapability("tty", spec.OpencodeTerminalHost)
 	}
 
 	// Claude/Codex: terminal is always-on; emit it from ingressHost.
-	if spec.AgentType == AgentClaude || spec.AgentType == AgentCodex {
+	if isTerminalAgent(spec.AgentType) {
 		m["terminal"] = marshalSurfaceCapability("tty", spec.IngressHost)
 	}
 
@@ -175,7 +175,7 @@ func specFromMap(spec *StoredSpec) {
 				}
 			}
 		case "terminal":
-			if spec.AgentType == AgentClaude || spec.AgentType == AgentCodex {
+			if isTerminalAgent(spec.AgentType) {
 				// Explicitly reset opencode-only fields so a stale value
 				// can never reach opencodeTerminalCapability.Validate.
 				spec.OpencodeTerminalEnabled = false

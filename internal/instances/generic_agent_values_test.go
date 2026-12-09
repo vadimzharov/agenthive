@@ -108,12 +108,12 @@ func TestBuildAgentValuesFromSeededDefinitions(t *testing.T) {
 							content, _ = f["content"].(string)
 						}
 					}
-					want, err := buildCodexConfigTOML(spec)
+					want, err := expectedCodexConfigTOML(spec)
 					if err != nil {
 						t.Fatal(err)
 					}
 					if content != want {
-						t.Errorf("Codex seed template differs from buildCodexConfigTOML\n got: %q\nwant: %q", content, want)
+						t.Errorf("Codex seed template differs from the pre-#639 buildCodexConfigTOML\n got: %q\nwant: %q", content, want)
 					}
 				}
 			}

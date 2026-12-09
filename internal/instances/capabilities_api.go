@@ -12,7 +12,7 @@ import (
 // setting to ingressHost for Claude and Codex, whose terminal is built in.
 // It also reports when external:true needs a generated default host.
 func syncTerminalTTYIngressHost(agentType AgentType, ingressHost **string, capabilities map[string]json.RawMessage, requestedIngressHost *string) (bool, error) {
-	if agentType != AgentClaude && agentType != AgentCodex {
+	if !isTerminalAgent(agentType) {
 		return false, nil
 	}
 	raw, ok := capabilities["terminal"]
@@ -110,7 +110,7 @@ func translateUpdateFlatToCapabilities(req *UpdateRequest, spec *StoredSpec, ext
 			return false, false, nil, fmt.Errorf("capabilities.%s: invalid JSON", id)
 		}
 		if v == nil {
-			if id == "terminal" && (spec.AgentType == AgentClaude || spec.AgentType == AgentCodex) {
+			if id == "terminal" && isTerminalAgent(spec.AgentType) {
 				return false, false, nil, fmt.Errorf("capabilities.terminal: the terminal is built in for %s and can't be removed", spec.AgentType)
 			}
 			delete(spec.Capabilities, id)
