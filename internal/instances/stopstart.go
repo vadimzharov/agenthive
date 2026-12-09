@@ -24,6 +24,7 @@ var ErrAlreadyRunning = fmt.Errorf("instance is already running")
 // which scales the agent StatefulSet, buildkitd and capability workloads
 // to zero via the chart's `stopped` value and the post-renderer.
 func (p *Provisioner) Stop(ctx context.Context, id string) (*Instance, error) {
+	defer p.invalidateInstanceList()
 	spec, err := p.store.GetByID(ctx, id)
 	if apierrors.IsNotFound(err) {
 		return nil, ErrNotFound
@@ -64,6 +65,7 @@ func (p *Provisioner) Stop(ctx context.Context, id string) (*Instance, error) {
 // sandbox workloads, then triggers a Helm re-render which scales the agent
 // StatefulSet, buildkitd and capability workloads back to 1.
 func (p *Provisioner) Start(ctx context.Context, id string) (*Instance, error) {
+	defer p.invalidateInstanceList()
 	spec, err := p.store.GetByID(ctx, id)
 	if apierrors.IsNotFound(err) {
 		return nil, ErrNotFound

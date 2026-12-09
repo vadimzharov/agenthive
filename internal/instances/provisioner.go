@@ -37,6 +37,7 @@ import (
 	"github.com/vadimzharov/agenthive/internal/podadditions"
 	"github.com/vadimzharov/agenthive/internal/role"
 	ahversion "github.com/vadimzharov/agenthive/internal/version"
+	"golang.org/x/sync/singleflight"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -90,7 +91,24 @@ type Provisioner struct {
 	hostCache *hostnameCache
 	// ciliumCRDExists is set once at startup by CheckCiliumCRD, which runs
 	// concurrently with the controller's applyCreate/applyUpdate, hence atomic.
-	ciliumCRDExists atomic.Bool
+	ciliumCRDExists        atomic.Bool
+	instanceListMu         sync.Mutex
+	instanceListCache      []*Instance
+	instanceListCacheUntil time.Time
+	instanceListCacheRole  string
+	instanceListGeneration uint64
+	instanceListFlight     singleflight.Group
+}
+
+const instanceListCacheTTL = 2 * time.Second
+
+func (p *Provisioner) invalidateInstanceList() {
+	p.instanceListMu.Lock()
+	p.instanceListGeneration++
+	p.instanceListCache = nil
+	p.instanceListCacheUntil = time.Time{}
+	p.instanceListCacheRole = ""
+	p.instanceListMu.Unlock()
 }
 
 var ErrChildLimit = errors.New("concurrent child limit reached")
@@ -135,6 +153,9 @@ func (p *Provisioner) AuditInstanceKey(ctx context.Context, action string, spec 
 
 func NewProvisioner(k8s kubernetes.Interface, dyn dynamic.Interface, restConfig *rest.Config, helm *helmutil.Installer, store *Store, creds CredentialReader, agentSettings *AgentSettingsStore, savedConfigs *SavedConfigStore, cfg ProvisionerConfig, customSkills *CustomSkillManager) *Provisioner {
 	p := &Provisioner{k8s: k8s, dyn: dyn, restConfig: restConfig, helm: helm, store: store, creds: creds, agentSettings: agentSettings, savedConfigs: savedConfigs, cfg: cfg, customSkills: customSkills}
+	if store != nil {
+		store.setOnChange(p.invalidateInstanceList)
+	}
 	p.networkPolicySetting.Store(&NetworkPolicySetting{Mode: cfg.ExposedPorts, IngressFrom: append([]NetworkPolicyPeer(nil), cfg.IngressFrom...)})
 	p.workspaceSessions.started = time.Now()
 	// Assign only a non-nil installer: a nil *helmutil.Installer stored in
@@ -271,6 +292,7 @@ var ErrProvisioning = fmt.Errorf("this instance is still being created -- wait f
 // create when it's back. A cluster-side failure leaves the instance
 // listed as Failed (no rollback); the controller keeps retrying.
 func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) (*Instance, error) {
+	defer p.invalidateInstanceList()
 	tags, err := ValidateTags(req.Tags)
 	if err != nil {
 		return nil, err
@@ -1490,6 +1512,7 @@ func storedSpecsEqual(left, right StoredSpec) bool {
 }
 
 func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, wait bool) (*Instance, error) {
+	defer p.invalidateInstanceList()
 	if req.Tags != nil {
 		tags, err := ValidateTags(req.Tags)
 		if err != nil {
@@ -1937,6 +1960,7 @@ func (p *Provisioner) preserveLiveVolumeRequests(ctx context.Context, spec *Stor
 // stored spec with the current chart and global settings. If restart is
 // true, it also runs the normal Restart after a successful apply.
 func (p *Provisioner) UpdateInstance(ctx context.Context, id string, restart bool) (*Instance, error) {
+	defer p.invalidateInstanceList()
 	spec, err := p.store.GetByID(ctx, id)
 	if apierrors.IsNotFound(err) {
 		return nil, ErrNotFound
@@ -2025,6 +2049,7 @@ func (e *CreatePendingError) Unwrap() error { return e.Cause }
 // cluster, so there's always a record to find the namespace from -- the
 // name alone no longer identifies a namespace (issue #110).
 func (p *Provisioner) Delete(ctx context.Context, spec StoredSpec, wait bool) (*Instance, error) {
+	defer p.invalidateInstanceList()
 	cr, err := p.store.GetCR(ctx, spec.ID)
 	if errors.Is(err, ErrNotFound) {
 		return nil, nil
@@ -2147,6 +2172,7 @@ func cascadeParentDelete(parent StoredSpec, listChildren func() ([]StoredSpec, e
 }
 
 func (p *Provisioner) SetDeletionProtection(ctx context.Context, id string, enabled bool, actor string) error {
+	defer p.invalidateInstanceList()
 	return p.store.SetDeletionProtection(ctx, id, enabled, actor)
 }
 
@@ -2155,6 +2181,7 @@ func (p *Provisioner) SetDeletionProtection(ctx context.Context, id string, enab
 // then updates spec.owner and the record's owner label, then deletes the
 // previous owner's claim. Rolls back the new claim if the CR update fails.
 func (p *Provisioner) TransferOwner(ctx context.Context, id, newOwner string) (*Instance, error) {
+	defer p.invalidateInstanceList()
 	spec, err := p.GetStoredSpecByID(ctx, id)
 	if err != nil {
 		return nil, err
@@ -2367,6 +2394,71 @@ func (p *Provisioner) GetByOwnerAndName(ctx context.Context, owner, name string)
 }
 
 func (p *Provisioner) List(ctx context.Context) ([]*Instance, error) {
+	return p.listCached(ctx, p.listUncached)
+}
+
+func (p *Provisioner) listCached(ctx context.Context, compute func(context.Context) ([]*Instance, error)) ([]*Instance, error) {
+	requestRole := "user"
+	if role.IsAdmin(ctx) {
+		requestRole = "admin"
+	}
+	p.instanceListMu.Lock()
+	if p.instanceListCacheRole == requestRole && time.Now().Before(p.instanceListCacheUntil) {
+		cached := p.instanceListCache
+		p.instanceListMu.Unlock()
+		return cloneInstances(cached), nil
+	}
+	generation := p.instanceListGeneration
+	p.instanceListMu.Unlock()
+
+	key := strconv.FormatUint(generation, 10) + ":" + requestRole
+	resultCh := p.instanceListFlight.DoChan(key, func() (any, error) {
+		p.instanceListMu.Lock()
+		if p.instanceListCacheRole == requestRole && time.Now().Before(p.instanceListCacheUntil) {
+			cached := cloneInstances(p.instanceListCache)
+			p.instanceListMu.Unlock()
+			return cached, nil
+		}
+		p.instanceListMu.Unlock()
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
+		list, err := compute(ctx)
+		if err != nil {
+			return nil, err
+		}
+		p.instanceListMu.Lock()
+		if p.instanceListGeneration == generation {
+			p.instanceListCache = cloneInstances(list)
+			p.instanceListCacheUntil = time.Now().Add(instanceListCacheTTL)
+			p.instanceListCacheRole = requestRole
+		}
+		p.instanceListMu.Unlock()
+		return list, nil
+	})
+	var result singleflight.Result
+	select {
+	case result = <-resultCh:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	if result.Err != nil {
+		return nil, result.Err
+	}
+	return cloneInstances(result.Val.([]*Instance)), nil
+}
+
+func cloneInstances(in []*Instance) []*Instance {
+	out := make([]*Instance, len(in))
+	for i, inst := range in {
+		if inst != nil {
+			clone := *inst
+			out[i] = &clone
+		}
+	}
+	return out
+}
+
+func (p *Provisioner) listUncached(ctx context.Context) ([]*Instance, error) {
 	specs, err := p.store.List(ctx)
 	if err != nil {
 		return nil, err
@@ -2381,11 +2473,42 @@ func (p *Provisioner) List(ctx context.Context) ([]*Instance, error) {
 	}
 	currentChartHash := ChartHash()
 	credentialMetadata := p.credentialMetadata(ctx)
-	out := make([]*Instance, 0, len(specs))
-	for _, spec := range specs {
-		out = append(out, p.toInstanceWithLibraryAndFingerprint(ctx, spec, library, p.specRenderInputs(ctx, spec, inputs, credentialMetadata), settingsErr, currentChartHash))
+	return formatInstances(ctx, specs, func(ctx context.Context, spec StoredSpec) *Instance {
+		return p.toInstanceWithLibraryAndFingerprint(ctx, spec, library, p.specRenderInputs(ctx, spec, inputs, credentialMetadata), settingsErr, currentChartHash)
+	}), nil
+}
+
+const instanceListFormatConcurrency = 8
+
+// formatInstances keeps each formatted instance at its source index while
+// bounding the live Kubernetes reads performed by the formatter. Cancellation
+// stops scheduling additional specs; in-flight formatters receive the request
+// context and the partial list matches the existing best-effort behavior.
+func formatInstances(ctx context.Context, specs []StoredSpec, format func(context.Context, StoredSpec) *Instance) []*Instance {
+	out := make([]*Instance, len(specs))
+	sem := make(chan struct{}, instanceListFormatConcurrency)
+	var wg sync.WaitGroup
+	for i, spec := range specs {
+		select {
+		case <-ctx.Done():
+			wg.Wait()
+			return out[:i]
+		case sem <- struct{}{}:
+		}
+		if ctx.Err() != nil {
+			<-sem
+			wg.Wait()
+			return out[:i]
+		}
+		wg.Add(1)
+		go func(index int, item StoredSpec) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			out[index] = format(ctx, item)
+		}(i, spec)
 	}
-	return out, nil
+	wg.Wait()
+	return out
 }
 
 // ListStoredSpecs returns the desired-state records without rendering agents
@@ -2618,6 +2741,7 @@ func (p *Provisioner) specRenderInputs(ctx context.Context, spec StoredSpec, sha
 	in := shared
 	in.capabilityHashes = p.computeCapabilityHashes(ctx, spec)
 	if _, ok := p.creds.(CredentialMetadataReader); ok {
+		in.credentialStamps = maps.Clone(shared.credentialStamps)
 		ids := append([]string{}, credentialRefs(spec.EnvCredentialIDs, spec.EnvCredentialNames)...)
 		ids = append(ids, credentialRefs(spec.DockerConfigCredentialIDs, spec.DockerConfigCredentialNames)...)
 		if id := firstNonEmpty(spec.SSHCredentialID, spec.SSHCredentialName); id != "" {

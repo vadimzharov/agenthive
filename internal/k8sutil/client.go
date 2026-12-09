@@ -43,13 +43,16 @@ func NewConfig() (*rest.Config, error) {
 // controller-ish defaults from a different era that AgentHive actually
 // hit in practice: the dashboard's polling plus any bursty handler
 // (the browser proxy's cold start, a list of many instances) queued
-// behind "client-side throttling" waits of a second and more. These
+// behind "client-side throttling" waits of a second and more. A measured
+// 60-request instance list reached about 1.18 seconds at QPS 50; QPS 100
+// and burst 300 cover a roughly 10-agent fleet with several polling tabs.
+// Larger fleets still need list-result caching. These
 // values are the common modern choice for a single control-plane
 // client and still nowhere near what API Priority and Fairness would
 // care about server-side.
 func tuned(cfg *rest.Config) *rest.Config {
-	cfg.QPS = 50
-	cfg.Burst = 100
+	cfg.QPS = 100
+	cfg.Burst = 300
 	return cfg
 }
 

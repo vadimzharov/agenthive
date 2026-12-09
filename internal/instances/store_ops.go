@@ -122,6 +122,9 @@ func (s *Store) UpdateStatus(ctx context.Context, id string, mutate func(*v1alph
 			return nil // nothing changed; skip the write
 		}
 		_, err = s.updateStatus(ctx, cr)
+		if err == nil {
+			s.notifyChange()
+		}
 		return err
 	})
 }

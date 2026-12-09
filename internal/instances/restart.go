@@ -542,6 +542,7 @@ var ErrInstanceStopped = fmt.Errorf("instance is stopped; start it first")
 // For Deployments (buildkitd, registry): patches the restartedAt
 // annotation as before, triggering a normal rolling replacement.
 func (p *Provisioner) Restart(ctx context.Context, id string) (*Instance, error) {
+	defer p.invalidateInstanceList()
 	spec, err := p.store.GetByID(ctx, id)
 	if apierrors.IsNotFound(err) {
 		return nil, ErrNotFound

@@ -9,6 +9,7 @@ import (
 	"math/rand"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -104,6 +105,23 @@ type Store struct {
 	client    kubernetes.Interface
 	dyn       dynamic.Interface
 	namespace string
+	changeMu  sync.RWMutex
+	onChange  func()
+}
+
+func (s *Store) setOnChange(fn func()) {
+	s.changeMu.Lock()
+	s.onChange = fn
+	s.changeMu.Unlock()
+}
+
+func (s *Store) notifyChange() {
+	s.changeMu.RLock()
+	fn := s.onChange
+	s.changeMu.RUnlock()
+	if fn != nil {
+		fn()
+	}
 }
 
 func NewStore(client kubernetes.Interface, dyn dynamic.Interface, namespace string) *Store {
