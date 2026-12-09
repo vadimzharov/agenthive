@@ -790,3 +790,34 @@ func TestOpenCodeTaskCLIFor(t *testing.T) {
 		t.Errorf("continue opencode CLI = %v", cli)
 	}
 }
+
+func TestTaskRunnerGoldenScripts(t *testing.T) {
+	id := "01234567-89ab-4cde-8fab-0123456789ab"
+	for _, agent := range []AgentType{AgentOpenCode, AgentClaude, AgentCodex} {
+		for _, continuing := range []bool{false, true} {
+			name := string(agent) + "-start.sh"
+			req := TaskRequest{Instructions: "golden prompt remains private", TimeoutSeconds: 3600, sessionID: id}
+			if continuing {
+				name = string(agent) + "-continue.sh"
+				req.ContinueTask = "fedcba9876543210"
+			}
+			script, err := taskRunnerScript(agent, "fedcba9876543210", "/workspace/tasks/fedcba9876543210", req)
+			if err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			fixture := filepath.Join("testdata", "taskrunner", name)
+			if os.Getenv("UPDATE_TASKRUNNER_GOLDENS") == "1" {
+				if err := os.WriteFile(fixture, []byte(script), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			want, err := os.ReadFile(fixture)
+			if err != nil {
+				t.Fatalf("read %s: %v", fixture, err)
+			}
+			if script != string(want) {
+				t.Errorf("%s differs from golden fixture", name)
+			}
+		}
+	}
+}
