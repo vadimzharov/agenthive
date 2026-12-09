@@ -6,6 +6,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"k8s.io/client-go/kubernetes/fake"
 )
 
 type listMetadataReaderStub struct{ CredentialReader }
@@ -89,7 +91,7 @@ func TestListFormatterMatchesSerialMixedInstanceResults(t *testing.T) {
 		{Name: "stopped", AgentType: AgentCodex, Mode: "persistent", Stopped: true},
 		{Name: "provisioning", AgentType: AgentOpenCode, Mode: "persistent", RequestID: "req-4", ObservedRequest: "req-3"},
 	}
-	p := &Provisioner{creds: listMetadataReaderStub{}}
+	p := &Provisioner{creds: listMetadataReaderStub{}, k8s: fake.NewSimpleClientset()}
 	library := map[string]string{"skill": "content"}
 	inputs := renderInputs{builtinSkills: map[string]HarnessSkill{}, credentialStamps: map[string]string{"shared": "stamp"}}
 	credentials := map[string]CredentialMetadata{}
