@@ -72,7 +72,7 @@ func (p *Provisioner) exposedPortsForSpec(ctx context.Context, spec StoredSpec) 
 	if spec.Mode == "task" {
 		return nil, nil
 	}
-	ports := []int32{}
+	enabled := map[string]v1alpha1.AgentCapability{}
 	typ := spec.AgentType
 	if typ == "" {
 		typ = AgentOpenCode
@@ -80,15 +80,6 @@ func (p *Provisioner) exposedPortsForSpec(ctx context.Context, spec StoredSpec) 
 	definition, err := p.agentDefinition(ctx, typ)
 	if err != nil {
 		return nil, err
-	}
-	if definition.Spec.Interactive != nil {
-		if web := definition.Spec.Interactive.Web; web != nil && web.Port > 0 {
-			ports = append(ports, web.Port)
-		}
-	}
-	profile := agentProfiles[typ]
-	if profile.TerminalAlwaysOn || (typ == AgentOpenCode && spec.OpencodeTerminalEnabled) {
-		ports = append(ports, 7681)
 	}
 	for id, raw := range spec.Capabilities {
 		var settings map[string]interface{}
@@ -102,7 +93,7 @@ func (p *Provisioner) exposedPortsForSpec(ctx context.Context, spec StoredSpec) 
 			continue
 		}
 		if id == "browser" {
-			ports = append(ports, 5800)
+			enabled[id] = v1alpha1.AgentCapability{}
 			continue
 		}
 		if p.extensionRenderer == nil || p.extensionRenderer.capClient == nil {
@@ -115,13 +106,39 @@ func (p *Provisioner) exposedPortsForSpec(ctx context.Context, spec StoredSpec) 
 			}
 			return nil, err
 		}
-		for _, surface := range cap.Spec.Agent.Surfaces {
-			if surface.Port > 0 {
-				ports = append(ports, surface.Port)
-			}
+		enabled[id] = cap
+	}
+	return computeExposedPorts(spec, definition, enabled), nil
+}
+
+// computeExposedPorts is pure so policy port selection can be tested without
+// Kubernetes clients. Capability entries are only those enabled on the spec.
+func computeExposedPorts(spec StoredSpec, definition *v1alpha1.AgentDefinition, enabledCapabilities map[string]v1alpha1.AgentCapability) []int32 {
+	if spec.Mode == "task" {
+		return nil
+	}
+	ports := []int32{}
+	if definition != nil && definition.Spec.Interactive != nil && definition.Spec.Interactive.Web != nil {
+		ports = append(ports, definition.Spec.Interactive.Web.Port)
+	}
+	typ := spec.AgentType
+	if typ == "" {
+		typ = AgentOpenCode
+	}
+	profile := agentProfiles[typ]
+	if profile.TerminalAlwaysOn || (typ == AgentOpenCode && spec.OpencodeTerminalEnabled) {
+		ports = append(ports, 7681)
+	}
+	for id, capability := range enabledCapabilities {
+		if id == "browser" {
+			ports = append(ports, 5800)
+			continue
+		}
+		for _, surface := range capability.Spec.Agent.Surfaces {
+			ports = append(ports, surface.Port)
 		}
 	}
-	return normalizeExposedPorts(ports), nil
+	return normalizeExposedPorts(ports)
 }
 
 func normalizeExposedPorts(ports []int32) []int32 {
@@ -138,6 +155,12 @@ func normalizeExposedPorts(ports []int32) []int32 {
 }
 
 func (p *Provisioner) ensureNetworkPoliciesForSpec(ctx context.Context, spec StoredSpec) error {
+	p.networkPolicyMu.Lock()
+	defer p.networkPolicyMu.Unlock()
+	return p.ensureNetworkPoliciesForSpecUnlocked(ctx, spec)
+}
+
+func (p *Provisioner) ensureNetworkPoliciesForSpecUnlocked(ctx context.Context, spec StoredSpec) error {
 	ports, err := p.exposedPortsForSpec(ctx, spec)
 	if err != nil {
 		return err
@@ -593,7 +616,7 @@ func (p *Provisioner) reconcileNetworkPolicies(ctx context.Context) (int, []Netw
 	}
 	failed := []NetworkPolicyFailure{}
 	for _, spec := range instances {
-		if err := p.ensureNetworkPoliciesForSpec(ctx, spec); err != nil {
+		if err := p.ensureNetworkPoliciesForSpecUnlocked(ctx, spec); err != nil {
 			log.Printf("network policy reconcile: instance %q: %v", spec.Name, err)
 			failed = append(failed, NetworkPolicyFailure{Namespace: spec.Namespace, Error: err.Error()})
 			continue
