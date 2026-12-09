@@ -3,6 +3,8 @@ package instances
 import (
 	"strings"
 	"testing"
+
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
 )
 
 // The managed-config skills (issue #67) are looked up by these constants
@@ -63,6 +65,24 @@ func TestAgentFilesAreFingerprintInput(t *testing.T) {
 	changed.OpencodeConfigJSON = `{"theme":"dark"}`
 	if hashBuiltinSkills(base, nil) == hashBuiltinSkills(changed, nil) {
 		t.Fatal("agent file content change did not change the built-in file hash")
+	}
+}
+
+func TestCustomDefinitionFilesAreFingerprintInput(t *testing.T) {
+	definitionLookup.Store(nil)
+	t.Cleanup(func() { definitionLookup.Store(nil) })
+	file := v1alpha1.AgentFileSpec{Path: "/home/agent/.config/custom", Mode: "seed", Content: "first"}
+	definition := &v1alpha1.AgentDefinitionSpec{User: v1alpha1.AgentUserSpec{Name: "agent", Home: "/home/agent"}, Paths: v1alpha1.AgentPathsSpec{Config: "/home/agent/.config", Data: "/home/agent/.local/share"}, Files: []v1alpha1.AgentFileSpec{file}}
+	lookup := func(AgentType) *v1alpha1.AgentDefinitionSpec { return definition }
+	definitionLookup.Store(&lookup)
+	spec := StoredSpec{AgentType: "custom", Mode: "persistent"}
+	first := hashBuiltinSkills(spec, nil)
+	changed := *definition
+	changed.Files = []v1alpha1.AgentFileSpec{{Path: file.Path, Mode: file.Mode, Content: "second"}}
+	lookup = func(AgentType) *v1alpha1.AgentDefinitionSpec { return &changed }
+	definitionLookup.Store(&lookup)
+	if got := hashBuiltinSkills(spec, nil); got == first {
+		t.Fatal("custom definition file content change did not change the agent file hash")
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"log"
 	"regexp"
 	"sort"
 	"strings"
@@ -259,11 +260,11 @@ func hashBuiltinSkills(spec StoredSpec, skills map[string]HarnessSkill) string {
 		}
 	}
 
-	if files, err := (&Provisioner{}).buildAgentValues(context.Background(), spec); err == nil {
-		if rendered, ok := files["files"].([]map[string]interface{}); ok && len(rendered) > 0 {
-			data, _ := json.Marshal(rendered)
-			entries = append(entries, skillEntry{Name: agentFilesSkill, Content: string(data)})
-		}
+	if rendered, err := renderedAgentFilesForFingerprint(spec); err != nil {
+		log.Printf("hashing agent files for %q: %v", spec.AgentType, err)
+	} else if len(rendered) > 0 {
+		data, _ := json.Marshal(rendered)
+		entries = append(entries, skillEntry{Name: agentFilesSkill, Content: string(data)})
 	}
 	if spec.Mode != "task" && skills[uploadsSkill].Content != "" {
 		entries = append(entries, skillEntry{Name: uploadsSkill, Content: skills[uploadsSkill].Content})
@@ -279,6 +280,55 @@ func hashBuiltinSkills(spec StoredSpec, skills map[string]HarnessSkill) string {
 
 	data, _ := json.Marshal(entries)
 	return harnessHashOf(data)
+}
+
+// renderedAgentFilesForFingerprint follows buildAgentValues' definition lookup
+// and template/adapter inputs without requiring a Provisioner instance.
+func renderedAgentFilesForFingerprint(spec StoredSpec) ([]map[string]interface{}, error) {
+	d := agentSpecFor(spec.AgentType)
+	if d == nil || len(d.Files) == 0 {
+		return nil, nil
+	}
+	llmEnabled := spec.LLMBaseURL != ""
+	model := firstOrEmpty(spec.LLMModels)
+	llm := map[string]interface{}{"enabled": llmEnabled, "baseUrl": spec.LLMBaseURL, "defaultModel": model, "keyEnv": "", "models": append([]string(nil), spec.LLMModels...)}
+	if d.LLM != nil {
+		llm["keyEnv"] = d.LLM.KeyEnv
+	}
+	templateContext := definitionTemplateContext(spec, *d, llm)
+	adapterFiles := map[string]string{}
+	for _, file := range d.Files {
+		if file.FromAdapter {
+			adapter := adapterFor(d.Adapter)
+			if adapter == nil {
+				return nil, fmt.Errorf("unsupported adapter %q", d.Adapter)
+			}
+			var err error
+			adapterFiles, err = adapter.RenderFiles(spec, d.Files)
+			if err != nil {
+				return nil, err
+			}
+			break
+		}
+	}
+	files := make([]map[string]interface{}, 0, len(d.Files))
+	for _, file := range d.Files {
+		content := file.Content
+		if file.FromAdapter {
+			content = adapterFiles[file.Path]
+		} else if content != "" {
+			var err error
+			content, err = renderDefinitionString(content, templateContext)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if file.FromAdapter && content == "" {
+			continue
+		}
+		files = append(files, map[string]interface{}{"key": agentFileConfigMapKey(file.Path), "path": file.Path, "mode": file.Mode, "content": content})
+	}
+	return files, nil
 }
 
 func hasAnyHost(spec StoredSpec) bool {
