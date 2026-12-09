@@ -116,7 +116,7 @@ func TestLLMEndpointsLegacyKeyMigration(t *testing.T) {
 }
 
 func TestBuildCodexConfigTOMLUsesGenericNames(t *testing.T) {
-	out, err := buildCodexConfigTOML(StoredSpec{LLMBaseURL: "https://gw", LLMModels: []string{"m"}})
+	out, err := renderedCodexConfigTOML(StoredSpec{LLMBaseURL: "https://gw", LLMModels: []string{"m"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +152,7 @@ func TestBuildCodexConfigTOMLUsesGenericNames(t *testing.T) {
 }
 
 func TestBuildCodexConfigTOMLNoGateway(t *testing.T) {
-	out, err := buildCodexConfigTOML(StoredSpec{})
+	out, err := renderedCodexConfigTOML(StoredSpec{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +191,7 @@ func TestBuildCodexConfigTOMLSandboxAndTUI(t *testing.T) {
 		{"gateway", StoredSpec{LLMBaseURL: "https://gw", LLMModels: []string{"m"}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			out, err := buildCodexConfigTOML(tc.spec)
+			out, err := renderedCodexConfigTOML(tc.spec)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -232,7 +232,7 @@ func TestBuildCodexConfigTOMLGatewayTopLevelKeys(t *testing.T) {
 	// written BEFORE the gateway's bare keys (model, model_provider),
 	// causing TOML to place them inside [tui] instead of at the top
 	// level. This broke the gateway for both interactive and task mode.
-	out, err := buildCodexConfigTOML(StoredSpec{LLMBaseURL: "https://gw", LLMModels: []string{"m"}})
+	out, err := renderedCodexConfigTOML(StoredSpec{LLMBaseURL: "https://gw", LLMModels: []string{"m"}})
 	if err != nil {
 		t.Fatal(err)
 	}

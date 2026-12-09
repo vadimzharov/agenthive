@@ -13,6 +13,7 @@ import (
 	"text/template/parse"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/crdseed"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	apiMeta "k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -29,7 +30,7 @@ import (
 )
 
 const (
-	seededSpecHashAnnotation = "agenthive.io/seeded-spec-hash"
+	seededSpecHashAnnotation = crdseed.SeededSpecHashAnnotation
 	validConditionType       = "Valid"
 )
 
@@ -45,12 +46,16 @@ var k8sSandboxSeed string
 //go:embed seeds/registry.yaml
 var registrySeed string
 
+//go:embed seeds/web-share.yaml
+var webShareSeed string
+
 func Seeds() []Seed {
 	return []Seed{
 		{ID: "k8s-awareness", YAML: k8sAwarenessSeed},
 		{ID: "code-server", YAML: codeServerSeed},
 		{ID: "k8s-sandbox", YAML: k8sSandboxSeed},
 		{ID: "registry", YAML: registrySeed},
+		{ID: "web-share", YAML: webShareSeed},
 	}
 }
 
@@ -74,74 +79,16 @@ func seedOne(ctx context.Context, c client.Client, namespace string, seed Seed) 
 		return fmt.Errorf("parsing embedded YAML: %w", err)
 	}
 	desired.Namespace = namespace
-	seedHash := hash(seed.YAML)
-	baselineSpecHash, err := SpecHash(desired.Spec)
-	if err != nil {
-		return fmt.Errorf("hashing embedded spec: %w", err)
-	}
-
-	key := types.NamespacedName{Namespace: namespace, Name: seed.ID}
-	var existing v1alpha1.AgentCapability
-	err = c.Get(ctx, key, &existing)
-	if apierrors.IsNotFound(err) {
-		desired.Annotations = map[string]string{seededSpecHashAnnotation: baselineSpecHash}
-		if err := c.Create(ctx, &desired); err != nil {
-			return err
-		}
-		// Status is a subresource: Create ignores it, so write it separately.
-		desired.Status.SeededHash = seedHash
-		return c.Status().Update(ctx, &desired)
-	}
-	if err != nil {
-		return err
-	}
-
-	// Skip CRs that are being deleted — they will be re-created after
-	// the deletion completes on the next startup.
-	if !existing.DeletionTimestamp.IsZero() {
-		return nil
-	}
-
-	liveSpecHash, err := SpecHash(existing.Spec)
-	if err != nil {
-		return fmt.Errorf("hashing existing spec: %w", err)
-	}
-	baseline := existing.Annotations[seededSpecHashAnnotation]
-	if baseline == "" && existing.Status.SeededHash == seedHash {
-		baseline = baselineSpecHash
-	}
-	if baseline != "" && liveSpecHash == baseline {
-		// Unmodified by the admin: follow the built-in.
-		specChanged := liveSpecHash != baselineSpecHash
-		if specChanged || existing.Annotations[seededSpecHashAnnotation] != baselineSpecHash {
-			existing.Spec = desired.Spec
-			if existing.Annotations == nil {
-				existing.Annotations = map[string]string{}
-			}
-			existing.Annotations[seededSpecHashAnnotation] = baselineSpecHash
-			if err := c.Update(ctx, &existing); err != nil {
-				return err
-			}
-		}
-		// Status is a subresource: Update ignores it, so write it separately
-		// (after Update, which refreshes existing from the server).
-		if specChanged || existing.Status.SeededHash != seedHash || existing.Status.NewerBuiltInAvailable {
-			if specChanged {
-				existing.Status.BuiltInGeneration++
-			}
-			existing.Status.SeededHash = seedHash
-			existing.Status.NewerBuiltInAvailable = false
-			return c.Status().Update(ctx, &existing)
-		}
-		return nil
-	}
-
-	newerBuiltInAvailable := baseline != baselineSpecHash
-	if existing.Status.NewerBuiltInAvailable != newerBuiltInAvailable {
-		existing.Status.NewerBuiltInAvailable = newerBuiltInAvailable
-		return c.Status().Update(ctx, &existing)
-	}
-	return nil
+	return crdseed.SeedOne(ctx, c, &desired, hash(seed.YAML), crdseed.Accessors[*v1alpha1.AgentCapability]{
+		SpecHash:                   func(cap *v1alpha1.AgentCapability) (string, error) { return SpecHash(cap.Spec) },
+		SpecValue:                  func(cap *v1alpha1.AgentCapability) any { return cap.Spec },
+		SetSpec:                    func(cap, source *v1alpha1.AgentCapability) { cap.Spec = source.Spec },
+		SeedHash:                   func(cap *v1alpha1.AgentCapability) string { return cap.Status.SeededHash },
+		SetSeedHash:                func(cap *v1alpha1.AgentCapability, value string) { cap.Status.SeededHash = value },
+		Newer:                      func(cap *v1alpha1.AgentCapability) bool { return cap.Status.NewerBuiltInAvailable },
+		SetNewer:                   func(cap *v1alpha1.AgentCapability, value bool) { cap.Status.NewerBuiltInAvailable = value },
+		IncrementBuiltInGeneration: func(cap *v1alpha1.AgentCapability) { cap.Status.BuiltInGeneration++ },
+	})
 }
 
 func hash(value string) string {

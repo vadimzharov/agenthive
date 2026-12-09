@@ -39,7 +39,7 @@ func TestNonCodexAgentsDoNotRenderCodexConfig(t *testing.T) {
 			"opencodeTerminal": map[string]interface{}{"enabled": false},
 			"buildkit":         map[string]interface{}{"enabled": true, "namespace": "test-build"},
 		}
-		values, err := chartutil.ToRenderValues(chart, rawValues, chartutil.ReleaseOptions{Name: "test", Namespace: "default"}, nil)
+		values, err := chartutil.ToRenderValues(chart, withAgentValues(rawValues), chartutil.ReleaseOptions{Name: "test", Namespace: "default"}, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -93,7 +93,7 @@ func TestCodexConfigUsesSystemLayer(t *testing.T) {
 		if mode == "task" {
 			rawValues["task"] = map[string]interface{}{"instructions": "probe"}
 		}
-		values, err := chartutil.ToRenderValues(chart, rawValues, chartutil.ReleaseOptions{Name: "codex-system", Namespace: "default"}, nil)
+		values, err := chartutil.ToRenderValues(chart, withAgentValues(rawValues), chartutil.ReleaseOptions{Name: "codex-system", Namespace: "default"}, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -3738,26 +3738,14 @@ func TestSchemaDrift_AgentImageDefault(t *testing.T) {
 
 	checkSchemaBidirectional(t, doc, reflect.TypeOf(instances.AgentImageDefault{}), "AgentImageDefault", wantRequired, nil, nil, nil)
 
-	// agentType must be an enum with the three known agent types.
+	// agentType is extensible through the agent-definition catalog.
 	spec := specSchema(t, doc, "AgentImageDefault")
 	agentTypeProp := spec.Properties["agentType"]
 	if agentTypeProp == nil || agentTypeProp.Value == nil {
 		t.Fatal("AgentImageDefault.agentType not found")
 	}
-	if len(agentTypeProp.Value.Enum) != 3 {
-		t.Fatalf("agentType enum has %d values, want 3", len(agentTypeProp.Value.Enum))
-	}
-	for _, want := range []string{"opencode", "claude", "codex"} {
-		found := false
-		for _, v := range agentTypeProp.Value.Enum {
-			if v == want {
-				found = true
-				break
-			}
-		}
-		if !found {
-			t.Errorf("agentType enum missing %q", want)
-		}
+	if len(agentTypeProp.Value.Enum) != 0 {
+		t.Errorf("agentType must not be a closed enum, got %v", agentTypeProp.Value.Enum)
 	}
 }
 
@@ -3771,23 +3759,14 @@ func TestSchemaDrift_AgentResourceDefault(t *testing.T) {
 
 	checkSchemaBidirectional(t, doc, reflect.TypeOf(instances.AgentResourceDefault{}), "AgentResourceDefault", wantRequired, nil, nil, nil)
 
-	// agentType must be an enum.
+	// Resource defaults also apply to custom definition ids.
 	spec := specSchema(t, doc, "AgentResourceDefault")
 	agentTypeProp := spec.Properties["agentType"]
 	if agentTypeProp == nil || agentTypeProp.Value == nil {
 		t.Fatal("AgentResourceDefault.agentType not found")
 	}
-	for _, want := range []string{"opencode", "claude", "codex"} {
-		found := false
-		for _, v := range agentTypeProp.Value.Enum {
-			if v == want {
-				found = true
-				break
-			}
-		}
-		if !found {
-			t.Errorf("AgentResourceDefault.agentType enum missing %q", want)
-		}
+	if len(agentTypeProp.Value.Enum) != 0 {
+		t.Errorf("AgentResourceDefault.agentType must not be a closed enum, got %v", agentTypeProp.Value.Enum)
 	}
 }
 

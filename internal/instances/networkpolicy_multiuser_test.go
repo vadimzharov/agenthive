@@ -268,8 +268,8 @@ func TestNetworkPolicyOpen(t *testing.T) {
 		t.Errorf("from rules = %d, want 0 (unrestricted)", len(allow.Spec.Ingress[0].From))
 	}
 	ports := portNumbers(allow.Spec.Ingress[0].Ports)
-	if !portsEqual(ports, []int32{4096, 7681, 8080, 5800}) {
-		t.Errorf("ports = %v, want [4096 7681 8080 5800]", ports)
+	if !portsEqual(ports, []int32{4096, 7681, 8080, 8081, 5800}) {
+		t.Errorf("ports = %v, want [4096 7681 8080 8081 5800]", ports)
 	}
 
 	// buildkitd NetworkPolicy is now a chart template (buildkitd-networkpolicy.yaml),
@@ -409,6 +409,7 @@ func TestNetworkPolicyRestrictedCiliumAuto(t *testing.T) {
 		{Port: ptrIntOrString(intstr.FromInt32(4096))},
 		{Port: ptrIntOrString(intstr.FromInt32(7681))},
 		{Port: ptrIntOrString(intstr.FromInt32(8080))},
+		{Port: ptrIntOrString(intstr.FromInt32(8081))},
 		{Port: ptrIntOrString(intstr.FromInt32(5800))},
 	}
 

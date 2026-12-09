@@ -1,0 +1,184 @@
+apiVersion: agenthive.io/v1alpha1
+kind: AgentDefinition
+metadata:
+  name: claude
+spec:
+  displayName: Claude Code
+  hiveLabel: CC
+  summary: Anthropic's terminal coding agent.
+  install:
+    # Pinned per release (RELEASING.md); admins can pin another version.
+    # postinstall (install.cjs) places the native binary: keep scripts on.
+    npm:
+      package: "@anthropic-ai/claude-code"
+      version: "2.1.337"
+      integrity: "sha512-JuH7xI6IzMtpOGblBFQMN9kAWw9WHT5HV8qkg2ITNAjV/57NdLyGASQAfm01lNDl5tnRcP1DHnB+m+sVmQ4GCw=="
+      bin: claude
+    baseImage: node:22-alpine
+  user: {name: claude, home: /home/claude}
+  paths:
+    config: /home/claude/.claude
+    data: /home/claude/.cache
+    uploads: /home/claude/.cache/agenthive-uploads
+    skills: /home/claude/.claude/skills
+    skillsMount: folder
+  saveConfig:
+    enabled: true
+    excludes: [./lost+found, ./backups]
+  env:
+    - {name: CLAUDE_CONFIG_DIR, value: /home/claude/.claude}
+    - {name: GIT_CONFIG_GLOBAL, value: /home/claude/.claude/.gitconfig}
+  llm:
+    keyEnv: ANTHROPIC_API_KEY
+    env:
+      - {name: ANTHROPIC_BASE_URL, value: "{{ .llm.baseUrl }}"}
+      - {name: ANTHROPIC_MODEL, value: "{{ .llm.defaultModel }}", omitEmpty: true}
+  setup: |
+    # Startup steps specific to Claude Code, sourced by the generic agent-entrypoint.sh
+    # (#639) before the agent starts. Moved unchanged from the old per-agent
+    # entrypoint script; the Go tests extract the marked functions from here.
+
+    # Ensure XDG/config directories exist under the home emptyDir.
+    # These writes are all under /home/claude which is a writable emptyDir.
+    mkdir -p /home/claude/.claude /home/claude/.cache
+
+    # --- AGENTHIVE_SESSION_MIGRATION_START ---
+    # Migrate Claude sessions from the previous AGENT_WORKDIR to the current one
+    # when the working directory changes (issue #99). Claude Code scopes sessions
+    # by cwd: ~/.claude/projects/<sanitized-cwd>/. When AGENT_WORKDIR changes
+    # (e.g., upgrade from pre-v0.2.0 `/`, or a saved config restored into
+    # an instance with a different repo layout), the new cwd's project folder is empty and /resume
+    # shows nothing. This migration moves sessions to keep them visible.
+    #
+    # Test harness: the Go test in internal/instances/session_migration_test.go
+    # extracts this function between the markers and runs it against a temp dir.
+    _migrate_claude_sessions() {
+        local projects_dir="${CLAUDE_CONFIG_DIR:-/home/claude/.claude}/projects"
+        local last_workdir_file="${CLAUDE_CONFIG_DIR:-/home/claude/.claude}/.agenthive-last-workdir"
+        local current_workdir="${AGENT_WORKDIR:-/workspace}"
+
+        # Sanitize: replace all non-alphanumeric chars with -
+        local current_slug
+        current_slug=$(printf '%s' "$current_workdir" | tr -c 'a-zA-Z0-9' '-')
+
+        # Skip if slug exceeds 200 chars (Claude Code hashes longer slugs upstream)
+        if [ "${#current_slug}" -gt 200 ]; then
+            echo "[agenthive-session-migration] slug exceeds 200 chars, skipping migration"
+            printf '%s' "$current_workdir" > "$last_workdir_file"
+            return 0
+        fi
+
+        local current_folder="$projects_dir/$current_slug"
+
+        # Determine previous slug
+        local prev_slug=""
+        if [ -f "$last_workdir_file" ]; then
+            prev_slug=$(printf '%s' "$(cat "$last_workdir_file")" | tr -c 'a-zA-Z0-9' '-')
+        elif [ ! -f "$last_workdir_file" ]; then
+            # First run after fix: previous workdir was "/" for pre-v0.2.0 instances
+            prev_slug="-"
+        fi
+
+        # Only migrate if workdir actually changed
+        if [ -n "$prev_slug" ] && [ "$prev_slug" != "$current_slug" ]; then
+            local prev_folder="$projects_dir/$prev_slug"
+            mkdir -p "$current_folder"
+
+            if [ -d "$prev_folder" ]; then
+                echo "[agenthive-session-migration] migrating sessions from $prev_slug to $current_slug"
+
+                # Move transcript files (.jsonl) that don't already exist in target
+                for f in "$prev_folder"/*.jsonl; do
+                    [ -f "$f" ] || continue
+                    local base
+                    base=$(basename "$f")
+                    if [ ! -f "$current_folder/$base" ]; then
+                        mv "$f" "$current_folder/$base"
+                        echo "[agenthive-session-migration] moved $base"
+                    else
+                        echo "[agenthive-session-migration] $base exists in both folders, keeping both"
+                    fi
+                done
+
+                # Move session subdirectories (<id>/) with subagent transcripts
+                for d in "$prev_folder"/*/; do
+                    [ -d "$d" ] || continue
+                    local dname
+                    dname=$(basename "$d")
+                    if [ ! -e "$current_folder/$dname" ]; then
+                        mv "$d" "$current_folder/$dname"
+                        echo "[agenthive-session-migration] moved dir $dname"
+                    else
+                        echo "[agenthive-session-migration] dir $dname exists in both folders, keeping both"
+                    fi
+                done
+
+                # Move memory/ if target doesn't have one
+                if [ -d "$prev_folder/memory" ] && [ ! -e "$current_folder/memory" ]; then
+                    mv "$prev_folder/memory" "$current_folder/memory"
+                    echo "[agenthive-session-migration] moved memory/"
+                elif [ -d "$prev_folder/memory" ] && [ -e "$current_folder/memory" ]; then
+                    echo "[agenthive-session-migration] memory/ exists in both folders, keeping both"
+                fi
+            fi
+        fi
+
+        # Record current workdir for next time
+        printf '%s' "$current_workdir" > "$last_workdir_file"
+    }
+    _migrate_claude_sessions
+    # --- AGENTHIVE_SESSION_MIGRATION_END ---
+
+    # --- AGENTHIVE_CLAUDE_JSON_MIGRATION_START ---
+    # One-time migration of .claude.json into the config PVC (#51, #54).
+    # With CLAUDE_CONFIG_DIR=/home/claude/.claude set, Claude Code keeps
+    # .claude.json inside the PVC. An instance from before that fix may not
+    # have it there yet, so restore it once from the newest backup over 1 KB
+    # (smaller ones are post-restart stubs). The marker makes this run only
+    # once: a user who later deletes .claude.json on purpose (to reset
+    # onboarding or the account) must not get it silently restored. Skipped in
+    # task mode, where the config dir is an emptyDir.
+    _migrate_claude_json() {
+        local config_dir="${1:-/home/claude/.claude}"
+        local marker="$config_dir/.agenthive-claude-json-migrated"
+
+        if [ ! -f "$marker" ]; then
+            if [ ! -f "$config_dir/.claude.json" ]; then
+                local best=""
+                local best_suffix=""
+                for f in "$config_dir"/backups/.claude.json.backup.*; do
+                    [ -f "$f" ] || continue
+                    local size
+                    size=$(wc -c < "$f")
+                    [ "$size" -gt 1024 ] || continue
+                    local suffix="${f##*.}"
+                    if [ -z "$best" ] || [ "$suffix" -gt "$best_suffix" ] 2>/dev/null; then
+                        best="$f"
+                        best_suffix="$suffix"
+                    fi
+                done
+                if [ -n "$best" ]; then
+                    cp "$best" "$config_dir/.claude.json"
+                fi
+            fi
+            : > "$marker"
+        fi
+    }
+
+    if [ -z "${AGENT_TASK_INSTRUCTIONS:-}" ]; then
+        _migrate_claude_json "${CLAUDE_CONFIG_DIR:-/home/claude/.claude}"
+    fi
+    # --- AGENTHIVE_CLAUDE_JSON_MIGRATION_END ---
+  interactive:
+    terminal: {command: [claude, --add-dir, "$AGENTHIVE_UPLOADS_DIR"]}
+  task:
+    command: [claude, -p, --dangerously-skip-permissions]
+    session:
+      generate: uuid
+      startArgs: {position: end, args: [--session-id, "{{ .sessionId }}"]}
+      resumeArgs: {position: end, args: [--resume, "{{ .sessionId }}"]}
+    output: text
+  resources:
+    requests: {cpu: 250m, memory: 512Mi}
+    limits: {memory: 2Gi}
+  modes: [persistent, task]

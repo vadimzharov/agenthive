@@ -45,24 +45,34 @@ the runtime and toolbox layers. The vendor images may also contain their own
 binaries (e.g. `node`, `npm`, `curl` in `node:22-alpine`) that remain
 available even when the toolbox is off.
 
-**How the CLI tools arrive.** Claude Code and Codex are installed into the
-AgentHive runtime image from their npm packages. The runtime image is separate
-from the vendor agent image and is attached to every agent pod. By default,
-an init container copies its files into a shared volume before the agent
-starts. If **Image volume** delivery is selected, Kubernetes mounts the
-runtime image directly instead; this requires cluster support for image
-volumes. The optional toolbox uses the same delivery choice. The diagram
-shows both paths:
+**How the CLI tools arrive.** Each agent's definition says how its CLI is
+installed. opencode's comes in its own image. Claude Code and Codex are
+installed from **pinned npm packages**: an `agent-cli-install` init container
+on the definition's base image (`node:22-alpine`) downloads the exact
+version, checks the package against the definition's `sha512` integrity,
+installs it on the agent's Data volume under `agent-cli/` and runs the CLI's
+`--version` before the agent starts. A persistent agent installs a version
+once and reuses it after restarts; a task agent installs it on every run.
+The install needs the npm registry; see
+[Outbound traffic](../admin/network.md#outbound-traffic-is-open).
+
+The AgentHive runtime image (tini, ttyd, tmux, su-exec) is separate from the
+agent image and attached to every agent pod. By default, an init container
+copies its files into a shared volume before the agent starts. If **Image
+volume** delivery is selected, Kubernetes mounts the runtime image directly
+instead; this requires cluster support for image volumes. The optional
+toolbox uses the same delivery choice. The diagram shows both paths:
 
 ![AgentHive runtime image delivery to an agent pod](../images/agent-cli-delivery.svg)
 
-The CLI installs in `agents/agent-runtime/Dockerfile` use unpinned npm
-versions, so the source does not promise a particular Claude Code or Codex
-version for a runtime release. To see the version in a running agent, open
-its **Bash** tab and run `claude --version` or `codex --version`. opencode
-uses the upstream `latest` image tag by default, so its version can change
-when that image is pulled. Administrators can provide their own images; see
-[Your own images](../admin/install.md#your-own-images).
+Each AgentHive release pins the CLI versions of the built-in definitions
+(the Claude Code and Codex npm versions, the opencode image tag). Agents
+show **Update available** when an upgrade brings a newer pin, and use it
+after **Update**. Administrators can pin another version on the Harness
+page (**Agents**), or point a definition at their own image; see
+[Your own images](../admin/install.md#your-own-images). To see the version
+in a running agent, open its **Bash** tab and run `claude --version`,
+`codex --version` or `opencode --version`.
 
 **Entrypoint behavior.** All three entrypoints (opencode, Claude, Codex)
 run directly as UID 1000 (non-root). None of them has a root phase — no
@@ -88,7 +98,7 @@ state, `/tmp`, and other `emptyDir` volumes) is ephemeral in both modes.
 |---|---|
 | **Own namespace** | `hive-<id>` with Pod Security Admission enforced at `restricted` (`internal/instances/namespace.go:24`) |
 | **ResourceQuota + LimitRange** | Fleet-wide defaults applied per namespace (`namespace.go:103-160`) |
-| **Default-deny ingress + allow rules** | `NetworkPolicy` denies all inbound traffic by default, then allows specific ports (4096, 7681, 8080, 5800) from configured sources. In `open` mode (default) any pod can reach those ports; in `restricted` mode only the agent's own namespace, its sandbox, the AgentHive namespace, and configured peers are allowed (`networkpolicy_multiuser.go:67-224`) |
+| **Default-deny ingress + allow rules** | `NetworkPolicy` denies all inbound traffic by default, then allows specific ports (4096, 7681, 8080, 8081, 5800) from configured sources. In `open` mode (default) any pod can reach those ports; in `restricted` mode only the agent's own namespace, its sandbox, the AgentHive namespace, and configured peers are allowed (`networkpolicy_multiuser.go:67-224`) |
 | **No Kubernetes API access** | `automountServiceAccountToken: false` at the pod level; SA token is mounted on the agent container only when an extension that needs cluster API access is enabled (e.g. k8s-sandbox) (`charts/agenthive-instance/templates/statefulset.yaml:83`) |
 | **Service credentials** | opencode HTTP auth and ttyd share the instance's server password; ttyd is present for Claude/Codex and optional for opencode. Enabled code-server and browser surfaces use separate capability passwords. AgentHive generates a value when one is not supplied, but supplied values may be reused, so passwords are not guaranteed to be distinct. |
 
@@ -144,6 +154,7 @@ from the CRD in v0.7.0.
 | **browser** | Chromium sidecar with noVNC web UI | Yes (CDP helper runs on toolbox `node`) | Same pod | Web UI exposed on port 5800. CDP port (9222) stays inside the pod. Runs as UID 1000, read-only root filesystem, all capabilities dropped. Chromium's own sandbox is disabled (`--no-sandbox`) under restricted PSA. |
 | **browser-headless** | Headless Chromium, CDP only | Yes (CDP helper runs on toolbox `node`) | Same pod | CDP port (9222) stays inside the pod. No web UI. Mutually exclusive with `browser`. |
 | **code-server** | VS Code web IDE sharing workspace PVC | No | Same pod (sidecar) | Browser IDE on port 8080, password-protected. Runs non-root, all capabilities dropped. |
+| **web-share** | Read-only static web server for `/workspace/public` | No | Same pod (sidecar) | rclone `serve http` on port 8081, HTTP Basic auth (user `share`, generated password). Mounts the workspace read-only, read-only root filesystem, UID 1000, all capabilities dropped. Serves files only; nothing outside `/workspace/public`. |
 | **opencodeTerminal** | ttyd terminal for opencode | No | Same pod | Terminal on port 7681 (`opencode web` uses port 4096). opencode only (rejected for Claude/Codex). |
 | **Skills** | Agent instructions (SKILL.md files) | Depends on capability | N/A | Instructions only, no extra privileges. Skill instructions can influence actions taken with existing permissions. |
 | **Credentials** | SSH keys, env secrets, docker config | Depends on use | N/A | Attached per instance, write-only from the admin's view (never shown back), and blocked from deletion while attached. Credential values are copied into the instance's namespace Secret at apply time. |
@@ -156,6 +167,35 @@ definition (registry, k8s-sandbox, …) run in a dedicated namespace
 (`hive-<id>-<shortName>`). Each gets Pod Security Admission, a
 ResourceQuota and LimitRange, a default-deny ingress NetworkPolicy, and
 per-peer allow policies from the definition's `access` entries.
+
+### Skills
+
+Skills are `SKILL.md` files that give the agent instructions. Each agent
+type reads them from a different location:
+
+| Agent | Skill directory |
+|---|---|
+| Claude Code | `~/.claude/skills/<name>/SKILL.md` |
+| Codex CLI | `~/.agents/skills/<name>/SKILL.md` |
+| opencode | `~/.config/opencode/skills/<name>/SKILL.md` |
+
+Each AgentHive skill comes from a Kubernetes ConfigMap. For Claude Code and
+opencode, the skill's folder is mounted as a whole. For Codex, every file
+in a skill (`SKILL.md` plus helper files such as the browser skill's
+`cdpshot.mjs`) is mounted on its own as a regular file, because Codex
+skips skill files that are symbolic links. Skills you add yourself in these
+folders stay on the agent's config volume, next to AgentHive's.
+
+**Skill content changes.** When a skill's content changes (an override on
+the Harness page, a custom skill's content, or a capability's skill),
+Claude Code and opencode agents get the new content without a restart.
+**A Codex agent sees the change only after a restart**: Kubernetes doesn't
+update a file mounted on its own. Adding or removing a skill from an agent
+needs a restart for every agent type.
+
+**Removed skills.** When a skill is removed, AgentHive cleans up its
+leftover empty `SKILL.md` stubs on the next agent start. An empty skill
+directory may remain and is harmless.
 
 ## Example harnesses
 

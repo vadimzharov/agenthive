@@ -198,7 +198,7 @@ func TestOpenAPIDocumentedRoutePoliciesMatchImplementation(t *testing.T) {
 func TestOpenAPIDocumentedResponsePoliciesMatchHandlers(t *testing.T) {
 	doc := loadOpenAPISpec(t)
 	requirements := map[string][]string{
-		"POST /api/instances":                            {"201", "202", "400", "403", "409", "415"},
+		"POST /api/instances":                            {"201", "202", "400", "403", "409", "415", "500", "504"},
 		"POST /api/instances/check":                      {"200", "400", "403", "409", "415"},
 		"POST /api/instances/{id}/files":                 {"201", "400", "401", "403", "404", "409", "411", "413", "415", "500", "507"},
 		"PUT /api/instances/{id}":                        {"200", "202", "400", "403", "404", "409", "415"},
@@ -230,6 +230,7 @@ func TestOpenAPIDocumentedResponsePoliciesMatchHandlers(t *testing.T) {
 		"GET /api/saved-configs/{id}/edit-session/shell": {"101", "401", "403", "404"},
 		// Health
 		"GET /healthz":     {"200"},
+		"GET /readyz":      {"200", "503"},
 		"GET /api/version": {"200"},
 		// Auth
 		"GET /api/auth/me":                     {"200", "401"},
@@ -296,6 +297,7 @@ func TestOpenAPIDocumentedResponsePoliciesMatchHandlers(t *testing.T) {
 		"GET /api/settings/harness-runtime-image":  {"200", "401", "403", "500"},
 		"PUT /api/settings/harness-runtime-image":  {"200", "400", "401", "403", "415"},
 		"GET /api/capabilities":                    {"200", "401", "500"},
+		"GET /api/agent-definitions":               {"200", "401", "500"},
 		"GET /api/capabilities/{id}":               {"200", "400", "401", "404", "500"},
 		"PUT /api/capabilities/{id}":               {"200", "400", "401", "403", "404", "415", "500"},
 		"POST /api/capabilities/{id}/validate":     {"200", "400", "401", "403", "404", "415", "500"},

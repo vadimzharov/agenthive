@@ -15,6 +15,7 @@ import (
 // groupversion_info.go). The chart installs it from there.
 const crdPath = "../../charts/agenthive/templates/crds/agenthive.io_agentinstances.yaml"
 const capCRDPath = "../../charts/agenthive/templates/crds/agenthive.io_agentcapabilities.yaml"
+const definitionCRDPath = "../../charts/agenthive/templates/crds/agenthive.io_agentdefinitions.yaml"
 
 type schemaNode struct {
 	Properties map[string]schemaNode `json:"properties"`
@@ -149,6 +150,35 @@ func TestAgentCapabilityCRDMatchesTypes(t *testing.T) {
 		want, got := jsonFields(c.goType), keys(c.node.Properties)
 		if !reflect.DeepEqual(want, got) {
 			t.Errorf("%s: CRD fields %v, Go fields %v -- run `go generate ./api/...`", c.what, got, want)
+		}
+	}
+}
+
+func TestAgentDefinitionCRDMatchesTypes(t *testing.T) {
+	raw, err := os.ReadFile(definitionCRDPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var crd crdDoc
+	if err := yaml.Unmarshal(raw, &crd); err != nil {
+		t.Fatal(err)
+	}
+	if len(crd.Spec.Versions) != 1 || crd.Spec.Versions[0].Name != GroupVersion.Version {
+		t.Fatalf("CRD versions = %+v, want only %s", crd.Spec.Versions, GroupVersion.Version)
+	}
+	root := crd.Spec.Versions[0].Schema.OpenAPIV3Schema
+	for _, c := range []struct {
+		name string
+		typ  reflect.Type
+		node schemaNode
+	}{
+		{"spec", reflect.TypeOf(AgentDefinitionSpec{}), root.Properties["spec"]},
+		{"status", reflect.TypeOf(AgentDefinitionStatus{}), root.Properties["status"]},
+		{"spec.install", reflect.TypeOf(AgentInstallSpec{}), root.Properties["spec"].Properties["install"]},
+		{"spec.task", reflect.TypeOf(AgentTaskSpec{}), root.Properties["spec"].Properties["task"]},
+	} {
+		if got, want := keys(c.node.Properties), jsonFields(c.typ); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s CRD fields %v, Go fields %v", c.name, got, want)
 		}
 	}
 }

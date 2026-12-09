@@ -82,11 +82,7 @@ spec:
               Fields that only Create can set are immutable here too.
             properties:
               agentType:
-                description: AgentType is the coding agent this instance runs.
-                enum:
-                - opencode
-                - claude
-                - codex
+                description: AgentType is the id of a valid AgentDefinition.
                 type: string
                 x-kubernetes-validations:
                 - message: agentType is immutable

@@ -130,9 +130,7 @@ export function UpdateDialog({ open, onOpenChange, instance, onUpdated }) {
                 ))
               )}
               <p className="text-xs text-muted-foreground mt-1">
-                {instance?.spec?.agentType === "codex"
-                  ? "Codex usually picks up the new version within a minute. If it doesn't, restart the agent."
-                  : "The running agent picks up the new version automatically, usually within a minute."}
+                The running agent picks up the new version automatically, usually within a minute.
               </p>
             </div>
           )}

@@ -19,11 +19,15 @@ metadata:
   name: {{ $.Release.Name }}-skill-{{ $name }}
   namespace: {{ $.Release.Namespace }}
 data:
-  SKILL.md: |
+  {{- range $file := splitList "\n" (include "agenthive-instance.skillFiles" (dict "ctx" $ "name" $name)) }}
+  {{- if $file }}
+  {{ $file }}: |
+    {{- if eq $file "SKILL.md" }}
     {{- $skill.content | nindent 4 }}
-  {{- range $path, $_ := $.Files.Glob (printf "files/skills/%s/*" $name) }}
-  {{ base $path }}: |
-    {{- $.Files.Get $path | nindent 4 }}
+    {{- else }}
+    {{- $.Files.Get (printf "files/skills/%s/%s" $name $file) | nindent 4 }}
+    {{- end }}
+  {{- end }}
   {{- end }}
 ---
 {{- end }}

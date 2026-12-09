@@ -67,7 +67,7 @@ func TestTaskContinuationCLIAndSessionCapture(t *testing.T) {
 		want      []string
 	}{{AgentClaude, false, []string{"claude -p --dangerously-skip-permissions --session-id '" + id + "' -- \"$AGENTHIVE_INSTRUCTIONS\"", "session.id"}},
 		{AgentClaude, true, []string{"claude -p --dangerously-skip-permissions --resume '" + id + "' -- \"$AGENTHIVE_INSTRUCTIONS\"", "session.id"}},
-		{AgentCodex, false, []string{"codex exec --dangerously-bypass-approvals-and-sandbox -- \"$AGENTHIVE_INSTRUCTIONS\"", "session id: \\([0-9a-f-]"}},
+		{AgentCodex, false, []string{"codex exec --dangerously-bypass-approvals-and-sandbox -- \"$AGENTHIVE_INSTRUCTIONS\"", "session id: ([0-9a-f-]+)"}},
 		{AgentCodex, true, []string{"codex exec resume '" + id + "' --dangerously-bypass-approvals-and-sandbox -- \"$AGENTHIVE_INSTRUCTIONS\"", "session.id"}},
 		{AgentOpenCode, false, []string{"opencode run --auto --format json -- \"$AGENTHIVE_INSTRUCTIONS\"", "| awk -v sidfile=", "events.jsonl"}},
 		{AgentOpenCode, true, []string{"opencode run --auto --format json --session '" + id + "' -- \"$AGENTHIVE_INSTRUCTIONS\"", "session.id", "events.jsonl"}}} {
@@ -468,40 +468,38 @@ func TestRunTaskDoesNotLaunchAfterRepeatedShortTransfer(t *testing.T) {
 }
 
 func TestTaskEntrypointEnvironmentAndFlagsMatchRunner(t *testing.T) {
-	files := map[AgentType]string{AgentOpenCode: "opencode-entrypoint.sh", AgentClaude: "claude-entrypoint.sh", AgentCodex: "codex-entrypoint.sh"}
-	for agent, file := range files {
-		data, err := os.ReadFile(filepath.Join("..", "..", "charts", "agenthive-instance", "files", file))
-		if err != nil {
-			t.Fatal(err)
-		}
-		script := string(data)
-		for _, line := range strings.Split(script, "\n") {
-			if !strings.HasPrefix(line, "export ") {
-				continue
+	unquote := func(s string) string { return strings.ReplaceAll(s, `"`, "") }
+	for _, agent := range []AgentType{AgentOpenCode, AgentClaude, AgentCodex} {
+		files := renderedEntrypointFiles(t, agent, "task")
+		// Exports in the shared entrypoint and the definition's setup must be
+		// in the task runner's environment table too.
+		for _, script := range []string{files["agent-entrypoint.sh"], files["setup.sh"]} {
+			for _, line := range strings.Split(script, "\n") {
+				if !strings.HasPrefix(line, "export ") {
+					continue
+				}
+				name := strings.SplitN(strings.TrimPrefix(line, "export "), "=", 2)[0]
+				if name != "LANG" && name != "LC_ALL" && name != "AGENTHIVE_ENTRYPOINT_DIR" {
+					t.Errorf("%s exports %s missing from task runner environment table", agent, name)
+				}
 			}
-			name := strings.SplitN(strings.TrimPrefix(line, "export "), "=", 2)[0]
-			if name != "LANG" && name != "LC_ALL" {
-				t.Errorf("%s exports %s missing from task runner environment table", agent, name)
-			}
 		}
-		cli, err := taskCLI(agent)
-		if err != nil {
-			t.Fatal(err)
-		}
+		definition := agentSpecFor(agent)
+		cli := append(append([]string(nil), definition.Task.Command...), "--", `"$AGENTHIVE_INSTRUCTIONS"`)
 		args := make([]string, len(cli)-1)
 		for i, arg := range cli[1:] {
 			args[i] = strings.ReplaceAll(arg, `"$AGENTHIVE_INSTRUCTIONS"`, `"$AGENT_TASK_INSTRUCTIONS"`)
 		}
-		want := "exec " + strings.Join(append([]string{cli[0]}, args...), " ")
+		want := unquote("exec " + strings.Join(append([]string{cli[0]}, args...), " "))
 		found := false
-		for _, line := range strings.Split(script, "\n") {
-			if strings.TrimSpace(line) == want {
+		for _, line := range strings.Split(files["agent-commands.sh"], "\n") {
+			if unquote(strings.TrimSpace(line)) == want {
 				found = true
 				break
 			}
 		}
 		if !found {
-			t.Errorf("%s task entrypoint command missing %q", agent, want)
+			t.Errorf("%s agent_task command differs from the task runner's %q:\n%s", agent, want, files["agent-commands.sh"])
 		}
 	}
 }
@@ -771,22 +769,54 @@ func TestOpenCodeContinuationChain(t *testing.T) {
 	}
 }
 
-func TestOpenCodeTaskCLIFor(t *testing.T) {
-	// New session
-	cli, err := taskCLIFor(AgentOpenCode, "", false)
-	if err != nil {
-		t.Fatal(err)
+func TestTaskRunnerGoldenScripts(t *testing.T) {
+	id := "01234567-89ab-4cde-8fab-0123456789ab"
+	for _, agent := range []AgentType{AgentOpenCode, AgentClaude, AgentCodex} {
+		for _, continuing := range []bool{false, true} {
+			name := string(agent) + "-start.sh"
+			req := TaskRequest{Instructions: "golden prompt remains private", TimeoutSeconds: 3600, sessionID: id}
+			if continuing {
+				name = string(agent) + "-continue.sh"
+				req.ContinueTask = "fedcba9876543210"
+			}
+			script, err := taskRunnerScript(agent, "fedcba9876543210", "/workspace/tasks/fedcba9876543210", req)
+			if err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			fixture := filepath.Join("testdata", "taskrunner", name)
+			if os.Getenv("UPDATE_TASKRUNNER_GOLDENS") == "1" {
+				if err := os.WriteFile(fixture, []byte(script), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			want, err := os.ReadFile(fixture)
+			if err != nil {
+				t.Fatalf("read %s: %v", fixture, err)
+			}
+			if script != string(want) {
+				t.Errorf("%s differs from golden fixture", name)
+			}
+		}
 	}
-	if !strings.Contains(strings.Join(cli, " "), "opencode run --auto --format json --") {
-		t.Errorf("new opencode CLI = %v", cli)
+}
+
+func TestTaskCommandUsesDefinitionSessionContract(t *testing.T) {
+	claude := agentSpecFor(AgentClaude)
+	if got, err := taskCommand(claude, "01234567-89ab-4cde-8fab-0123456789ab", false); err != nil || !strings.Contains(strings.Join(got, " "), "--session-id 01234567-89ab-4cde-8fab-0123456789ab") {
+		t.Fatalf("Claude start command=%v err=%v", got, err)
 	}
-	// Continuation
-	cli, err = taskCLIFor(AgentOpenCode, "ses_test123", true)
-	if err != nil {
-		t.Fatal(err)
+	codex, err := taskCommand(agentSpecFor(AgentCodex), "01234567-89ab-4cde-8fab-0123456789ab", true)
+	if err != nil || strings.Join(codex[:4], " ") != "codex exec resume 01234567-89ab-4cde-8fab-0123456789ab" {
+		t.Fatalf("Codex resume placement=%v err=%v", codex, err)
 	}
-	got := strings.Join(cli, " ")
-	if !strings.Contains(got, "--session 'ses_test123'") {
-		t.Errorf("continue opencode CLI = %v", cli)
+	for _, sessionID := range []string{"", "../bad", "has spaces", strings.Repeat("x", 129)} {
+		if _, err := taskCommand(claude, sessionID, true); err == nil {
+			t.Errorf("accepted invalid session id %q", sessionID)
+		}
+	}
+	withoutSession := *agentSpecFor(AgentOpenCode)
+	withoutSession.Task = &v1alpha1.AgentTaskSpec{Command: []string{"agent", "run"}}
+	if _, err := taskCommand(&withoutSession, "", true); err == nil {
+		t.Fatal("continuation accepted for definition without a session")
 	}
 }

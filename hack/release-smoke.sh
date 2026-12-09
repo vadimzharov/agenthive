@@ -16,6 +16,8 @@ SSH_CREDENTIAL=github-deploy-key
 LLM_CREDENTIAL=homelab-creds
 LLM_KEY_ENV=LLM_API_KEY
 TEST_FORCE_DEGRADED=false
+TEST_CREATE_PENDING_ERROR=false
+TEST_HTTP_ERROR_HOST=${TEST_HTTP_ERROR_HOST:-}
 LOCAL_PORT=0
 RECOVER_TIMEOUT=600
 DELETE_RECORD_TIMEOUT=180
@@ -28,6 +30,8 @@ PF_PID_FILE=""
 STATE_PATH=""
 SETTINGS_BACKUP_FILE=""
 SETTINGS_REMOVED_KEYS_FILE=""
+CUSTOM_SKILL_BACKUP_FILE=""
+CUSTOM_SKILL_EXISTED=unknown
 FAILURES=0
 RESULTS=()
 CREATE_FAILURE_DETAIL=""
@@ -55,6 +59,7 @@ usage() {
         '  --request-timeout SECS  Timeout for waiting API calls (default: 900)' \
         '  --self-test             Run offline unit tests' \
         '  --test-force-degraded   Test-only: use a malformed OpenCode model limit to exercise failure diagnostics' \
+        '  --test-create-pending-error Test-only: use TEST_HTTP_ERROR_HOST and SSH credentials to hit post-record create errors' \
         '  --help                  Show this help'
 }
 
@@ -221,6 +226,20 @@ stop_port_forward() {
 cleanup() {
     local status=$?
     cleanup_ids
+    if [[ -n "$CUSTOM_SKILL_BACKUP_FILE" && -f "$CUSTOM_SKILL_BACKUP_FILE" && "$CUSTOM_SKILL_EXISTED" != unknown ]]; then
+        if [[ "$CUSTOM_SKILL_EXISTED" == true ]]; then
+            local skill_code
+            skill_code=$(ah_curl_wait -o /dev/null -w '%{http_code}' -X PUT "$AH/api/custom-skills/smoke-custom" \
+                -H 'Content-Type: application/json' --data-binary "@$CUSTOM_SKILL_BACKUP_FILE" 2>/dev/null || true)
+            [[ "$skill_code" == 200 ]] || status=1
+        else
+            local skill_code
+            skill_code=$(ah_curl_wait -o /dev/null -w '%{http_code}' -X DELETE "$AH/api/custom-skills/smoke-custom" 2>/dev/null || true)
+            [[ "$skill_code" == 204 || "$skill_code" == 404 ]] || status=1
+        fi
+        rm -f "$CUSTOM_SKILL_BACKUP_FILE"
+        CUSTOM_SKILL_BACKUP_FILE=""
+    fi
     stop_port_forward
     [[ -z "$CREATE_FAILURE_FILE" ]] || rm -f "$CREATE_FAILURE_FILE"
     # Restore settings if a backup exists (from a partially-run empty-settings row).
@@ -464,6 +483,13 @@ create_instance() {
     if [[ "$TEST_FORCE_DEGRADED" == true ]]; then
         payload=$(jq -c '. + {opencodeConfigJson:"{\"model\":\"llm/diagnostic-model\",\"provider\":{\"llm\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"diagnostic\",\"options\":{\"baseURL\":\"http://127.0.0.1:1\",\"apiKey\":\"unused\"},\"models\":{\"diagnostic-model\":{\"name\":\"diagnostic\",\"limit\":{\"context\":180000}}}}}}"} | del(.repos,.sshCredentialId)' <<<"$payload")
     fi
+    if [[ "$TEST_CREATE_PENDING_ERROR" == true ]]; then
+        [[ -n "$TEST_HTTP_ERROR_HOST" ]] || die '--test-create-pending-error requires TEST_HTTP_ERROR_HOST'
+        local test_ssh_id
+        test_ssh_id=$(credential_id "$SSH_CREDENTIAL" ssh) || test_ssh_id=""
+        [[ -n "$test_ssh_id" ]] || die "--test-create-pending-error requires SSH credential '$SSH_CREDENTIAL'"
+        payload=$(jq -c --arg ssh "$test_ssh_id" --arg host "$TEST_HTTP_ERROR_HOST" '. + {repos:[{url:("ssh://git@" + $host + "/x.git")}],sshCredentialId:$ssh}' <<<"$payload")
+    fi
     CREATE_FAILURE_DETAIL=""
     [[ -z "$CREATE_FAILURE_FILE" ]] || : >"$CREATE_FAILURE_FILE"
     response_file=$(mktemp "${TMPDIR:-/tmp}/ah-response.XXXXXX")
@@ -478,15 +504,24 @@ create_instance() {
     rm -f "$response_file"
 
     # Register the ID immediately, even on failure/timeout, so the trap can clean up.
-    id=$(jq -r '.spec.id // empty' <<<"$response")
+    id=$(jq -r '.spec.id // .instance.spec.id // empty' <<<"$response")
     if [[ -n "$id" ]]; then
         register_id "$id"
     fi
 
     if [[ "$http_code" != 201 ]]; then
-        # Keep diagnostics safe for task logs and PR comments: API error bodies
-        # can contain submitted values, so report only the HTTP status.
+        # Keep the actionable API error while excluding spec fields and
+        # credential-bearing request data. The controller message is bounded.
+        local safe_body
+        safe_body=$(jq -c '{error:(.error // ""),instanceExists:(.instanceExists // false),retrying:(.retrying // false),instance:(if .instance then {spec:{id:.instance.spec.id,name:.instance.spec.name},phase:.instance.phase,message:.instance.message} else null end)}' <<<"$response" 2>/dev/null || printf '%s' '{}')
+        safe_body=$(format_diagnostic_summary "$safe_body")
+        printf 'create HTTP error body: %s\n' "$safe_body" >&2
         CREATE_FAILURE_DETAIL="create HTTP status=$([[ -n "$http_code" ]] && printf '%s' "$http_code" || printf 'unknown')"
+        if [[ -n "$id" ]]; then
+            local diagnostic_summary
+            diagnostic_summary=$(capture_failure_diagnostics "$id") || diagnostic_summary='diagnostics unavailable'
+            CREATE_FAILURE_DETAIL+="; $diagnostic_summary"
+        fi
         write_create_failure_detail
         return 1
     fi
@@ -661,6 +696,104 @@ check_clone() {
     [[ -z "$output" ]]
 }
 
+# Parse names from ConfigMap-backed skill files and compare them to the
+# agent CLI's loaded list. Claude Code has no stable machine-readable loader
+# diagnostic, so its explicitly labelled file check is the supported fallback.
+check_loaded_skills() {
+    local id=$1 agent=$2 workload=$3 pod=${4:-${3}-0} cm_json expected actual output container path name missing extra
+    cm_json=$(kubectl get cm -n "hive-$id" -o json 2>/dev/null) || return 1
+    expected=$(jq --arg prefix "hive-$id-skill-" '{items:[.items[] | select(.metadata.name | startswith($prefix))]}' <<<"$cm_json" | parse_skill_configmaps)
+    [[ -n "$expected" ]] || { printf 'no skill ConfigMaps found'; return 1; }
+    container=$(kubectl get pod -n "hive-$id" "$pod" -o jsonpath='{.metadata.annotations.kubectl\.kubernetes\.io/default-container}' 2>/dev/null || true)
+    local -a exec_args=(exec -n "hive-$id" "$pod")
+    [[ -z "$container" ]] || exec_args+=(-c "$container")
+    case "$agent" in
+        claude)
+            local prefix="hive-$id-skill-" skill_dir skill_name
+            while IFS=$'\t' read -r skill_dir skill_name; do
+                [[ -n "$skill_name" ]] || continue
+                output=$(kubectl "${exec_args[@]}" -- sh -c 'p="$HOME/.claude/skills/$1/SKILL.md"; test -s "$p" && cat "$p"' sh "$skill_dir" 2>/dev/null) || {
+                    printf 'claude: missing/empty skill file %s' "$skill_name"; return 1;
+                }
+                check_claude_skill_content "$skill_name" "$output" || { printf 'claude: frontmatter mismatch for %s' "$skill_name"; return 1; }
+            done < <(jq -r --arg prefix "$prefix" '.items[]? | select(.metadata.name | startswith($prefix)) | [(.metadata.name | sub("^" + $prefix; "")), ((.data["SKILL.md"] // "") | split("\n") | map(select(startswith("name:"))) | .[0] // "" | sub("^name:[[:space:]]*"; "") | gsub("[\\\"\\047]"; ""))] | @tsv' <<<"$cm_json")
+            printf 'claude: files present (loader not checked)'
+            ;;
+        codex)
+            output=$(kubectl "${exec_args[@]}" -- codex debug prompt-input hi 2>&1) || { printf 'codex debug prompt-input failed'; return 1; }
+            actual=$(filter_expected_skills "$expected" "$(parse_codex_skills "$output")")
+            ;;
+        opencode)
+            output=$(kubectl "${exec_args[@]}" -- opencode debug skill 2>&1) || { printf 'opencode debug skill failed'; return 1; }
+            actual=$(parse_opencode_skills "$output")
+            ;;
+        *) printf 'unsupported agent %s' "$agent"; return 1 ;;
+    esac
+    if [[ "$agent" != claude ]]; then
+        missing=$(prune_difference "$expected" "$actual")
+        extra=$(prune_difference "$actual" "$expected")
+        if [[ -n "$missing" || -n "$extra" ]]; then
+            printf '%s missing=[%s] unexpected=[%s]' "$agent" "${missing//$'\n'/,}" "${extra//$'\n'/,}"
+            return 1
+        fi
+        printf '%s: loaded %s' "$agent" "${actual//$'\n'/,}"
+    fi
+}
+
+parse_codex_skills() {
+    # prompt-input serializes the rendered developer skill inventory as JSON.
+    jq -r '.. | objects | select(.type? == "input_text") | .text? // empty' <<<"$1" |
+        awk '/^### Available skills[[:space:]]*$/ { in_skills=1; next } /^### / { if (in_skills) in_skills=0 } in_skills && /^- [^:]+:/ { sub(/^- /, ""); sub(/:.*/, ""); print }' | sort -u
+}
+
+filter_expected_skills() {
+    comm -12 <(printf '%s\n' "$1" | sort -u) <(printf '%s\n' "$2" | sort -u)
+}
+
+parse_skill_configmaps() {
+    jq -r '.items[]?.data["SKILL.md"] // empty' |
+        awk '/^name:[[:space:]]*/ { sub(/^name:[[:space:]]*/, ""); gsub(/["\047]/, ""); sub(/^[[:space:]]+/, ""); sub(/[[:space:]]+$/, ""); if ($0 != "") print $0 }' | sort -u
+}
+
+check_claude_skill_content() {
+    local expected=$1 content=$2 found
+    [[ -n "$content" ]] || return 1
+    found=$(sed -nE 's/^name:[[:space:]]*["\047]?([^"\047]+)["\047]?[[:space:]]*$/\1/p' <<<"$content" | head -1)
+    [[ "$found" == "$expected" ]]
+}
+
+parse_opencode_skills() {
+    local names
+    names=$(jq -r '.. | objects | select(.name? != null) | select((.location // .path // "") | contains("/skills/")) | .name' <<<"$1" 2>/dev/null || true)
+    sort -u <<<"$names"
+}
+
+prepare_smoke_custom_skill() {
+    local existing code payload
+    CUSTOM_SKILL_BACKUP_FILE=$(mktemp "${TMPDIR:-/tmp}/release-smoke-skill.XXXXXX")
+    chmod 600 "$CUSTOM_SKILL_BACKUP_FILE"
+    code=$(ah_curl_short -o "$CUSTOM_SKILL_BACKUP_FILE" -w '%{http_code}' "$AH/api/custom-skills/smoke-custom" 2>/dev/null || true)
+    if [[ "$code" == 200 ]]; then
+        CUSTOM_SKILL_EXISTED=true
+        jq '{description,body,showOnHive,hiveLabel}' "$CUSTOM_SKILL_BACKUP_FILE" >"$CUSTOM_SKILL_BACKUP_FILE.tmp"
+        mv "$CUSTOM_SKILL_BACKUP_FILE.tmp" "$CUSTOM_SKILL_BACKUP_FILE"
+    elif [[ "$code" == 404 ]]; then
+        CUSTOM_SKILL_EXISTED=false
+        rm -f "$CUSTOM_SKILL_BACKUP_FILE"
+        printf '{}' >"$CUSTOM_SKILL_BACKUP_FILE"
+    else
+        return 1
+    fi
+    payload=$(jq -n '{name:"smoke-custom",description:"Temporary release smoke skill",body:"---\nname: smoke-custom\ndescription: Temporary release smoke skill\n---\n\nConfirm this mounted smoke skill is available."}')
+    if [[ "$CUSTOM_SKILL_EXISTED" == true ]]; then
+        code=$(ah_curl_wait -o /dev/null -w '%{http_code}' -X PUT "$AH/api/custom-skills/smoke-custom" -H 'Content-Type: application/json' \
+            --data-binary "$(jq -c '. + {description:"Temporary release smoke skill",body:"---\nname: smoke-custom\ndescription: Temporary release smoke skill\n---\n\nConfirm this mounted smoke skill is available."}' "$CUSTOM_SKILL_BACKUP_FILE")" 2>/dev/null || true)
+    else
+        code=$(ah_curl_wait -o /dev/null -w '%{http_code}' -X POST "$AH/api/custom-skills" -H 'Content-Type: application/json' --data-binary "$payload" 2>/dev/null || true)
+    fi
+    [[ "$code" == 200 || "$code" == 201 ]]
+}
+
 # ---- Rows ----
 
 create_headless_row() {
@@ -680,6 +813,11 @@ create_headless_row() {
         return 0
     fi
     id=$(jq -r '.spec.id' <<<"$instance")
+    if ! check_health "$id"; then
+        fail_row "$row" "$((SECONDS-start))s" "initial health check failed: $(check_health "$id" 2>&1 || true)"
+        cleanup_row_ids "$row"
+        return 0
+    fi
     if ! check_psa "$id" "$psa"; then
         fail_row "$row" "$((SECONDS-start))s" "PSA mismatch: expected $psa"
         cleanup_row_ids "$row"
@@ -716,6 +854,11 @@ create_headless_row() {
         cleanup_row_ids "$row"
         return 0
     fi
+    if ! check_health "$id"; then
+        fail_row "$row" "$((SECONDS-start))s" "pre-cleanup health check failed: $(check_health "$id" 2>&1 || true)"
+        cleanup_row_ids "$row"
+        return 0
+    fi
     pass_row "$row" "$((SECONDS-start))s" "phase=Running, PSA=$psa, no browser service, clone clean, skill OK (pod: $(jq -r '.spec.workloadName // "unknown"' <<<"$instance")-0)"
     cleanup_row_ids "$row"
 }
@@ -730,13 +873,18 @@ create_repo_row() {
     fi
     psa=restricted
     payload=$(jq -n --arg name "$PREFIX-$row" --arg agent "$agent" --arg ssh "$ssh_id" --argjson browser "$browser" \
-        '{name:$name, agentType:$agent, repos:[{url:"git@github.com:vadimzharov/agenthive.git"}], sshCredentialId:$ssh} + (if $browser then {capabilities:{toolbox:{},browser:{web:{external:true}}}} else {} end)')
+        '{name:$name, agentType:$agent, repos:[{url:"git@github.com:vadimzharov/agenthive.git"}], sshCredentialId:$ssh,customSkills:["smoke-custom"]} + (if $browser then {capabilities:{toolbox:{},browser:{web:{external:true}}}} else {} end)')
     if ! instance=$(create_instance "$payload"); then
         fail_row "$row" "$((SECONDS-start))s" "$(create_failure_detail 'create, wait, or spec check failed')"
         cleanup_row_ids "$row"
         return 0
     fi
     id=$(jq -r '.spec.id' <<<"$instance")
+    if ! check_health "$id"; then
+        fail_row "$row" "$((SECONDS-start))s" "initial health check failed: $(check_health "$id" 2>&1 || true)"
+        cleanup_row_ids "$row"
+        return 0
+    fi
     if ! check_psa "$id" "$psa"; then
         fail_row "$row" "$((SECONDS-start))s" "PSA mismatch: expected $psa"
         cleanup_row_ids "$row"
@@ -747,7 +895,18 @@ create_repo_row() {
         cleanup_row_ids "$row"
         return 0
     fi
-    pass_row "$row" "$((SECONDS-start))s" "phase=Running, PSA=$psa, clone clean (pod: $(jq -r '.spec.workloadName // "unknown"' <<<"$instance")-0)"
+    local skill_detail
+    if ! skill_detail=$(check_loaded_skills "$id" "$agent" "$(jq -r '.spec.workloadName // empty' <<<"$instance")"); then
+        fail_row "$row" "$((SECONDS-start))s" "skill load check failed: $skill_detail"
+        cleanup_row_ids "$row"
+        return 0
+    fi
+    if ! check_health "$id"; then
+        fail_row "$row" "$((SECONDS-start))s" "pre-cleanup health check failed: $(check_health "$id" 2>&1 || true)"
+        cleanup_row_ids "$row"
+        return 0
+    fi
+    pass_row "$row" "$((SECONDS-start))s" "phase=Running, PSA=$psa, clone clean, $skill_detail (pod: $(jq -r '.spec.workloadName // "unknown"' <<<"$instance")-0)"
     cleanup_row_ids "$row"
 }
 
@@ -761,6 +920,7 @@ run_capability_row() {
         code-server) capability=code-server ;;
         registry) capability=registry ;;
         terminal) capability=terminal ;;
+        web-share) capability=web-share ;;
         *) fail_row "$row" "$((SECONDS-start))s" "unknown capability selector $field"; return 0 ;;
     esac
     payload=$(jq -n --arg name "$PREFIX-$row" --arg agent "$agent" --arg capability "$capability" \
@@ -771,6 +931,11 @@ run_capability_row() {
         return 0
     fi
     id=$(jq -r '.spec.id' <<<"$instance")
+    if ! check_health "$id"; then
+        fail_row "$row" "$((SECONDS-start))s" "initial health check failed: $(check_health "$id" 2>&1 || true)"
+        cleanup_row_ids "$row"
+        return 0
+    fi
     case "$field" in
         buildkit)
             if ! kubectl get namespace "hive-$id-build" >/dev/null 2>&1; then
@@ -847,8 +1012,132 @@ run_capability_row() {
                 fi
             fi
             ;;
+        web-share)
+            # No special per-capability check beyond phase=Running and health.
+            ;;
     esac
+    if ! check_health "$id"; then
+        fail_row "$row" "$((SECONDS-start))s" "pre-cleanup health check failed: $(check_health "$id" 2>&1 || true)"
+        cleanup_row_ids "$row"
+        return 0
+    fi
     pass_row "$row" "$((SECONDS-start))s" "$field enabled"
+    cleanup_row_ids "$row"
+}
+
+# run_all_caps_row creates an agent with every compatible built-in capability
+# from the catalog, asserts phase=Running, waits 30 s, then checks stable health.
+run_all_caps_row() {
+    local row=$1 agent=$2 start=$SECONDS
+    local caps_json cap_ids skipped payload instance id detail
+
+    caps_json=$(ah_curl_short "$AH/api/capabilities" 2>/dev/null) || {
+        fail_row "$row" "$((SECONDS-start))s" 'could not list capabilities'
+        cleanup_row_ids "$row"
+        return 0
+    }
+
+    # Build the set of capability IDs to include.
+    # Filter: compatible with agent type, persistent mode, skip browser (use full
+    # browser, not headless — headless keeps its own row), skip agenthive-access
+    # when auth.mode is none, skip conflicts.
+    local auth_mode
+    auth_mode=$(ah_curl_short "$AH/api/auth/config" 2>/dev/null | jq -r '.mode // "local"' 2>/dev/null || echo "local")
+
+    # Collect IDs and reasons for skipped capabilities.
+    cap_ids="[]"
+    skipped=""
+    while IFS= read -r line; do
+        local cap_id cap_agent_types cap_modes cap_conflicts
+        cap_id=$(printf '%s' "$line" | jq -r '.id // empty')
+        [[ -n "$cap_id" ]] || continue
+        cap_agent_types=$(printf '%s' "$line" | jq -c '.compatibility.agentTypes // []')
+        cap_modes=$(printf '%s' "$line" | jq -c '.compatibility.modes // []')
+        cap_conflicts=$(printf '%s' "$line" | jq -c '.conflictsWith // []')
+
+        # Check agent type compatibility
+        if ! jq -e --arg agent "$agent" 'index($agent) != null or index("*") != null' <<<"$cap_agent_types" >/dev/null 2>&1; then
+            skipped+="; skipped $cap_id (agent type mismatch)"
+            continue
+        fi
+
+        # Must support persistent mode
+        if ! jq -e 'index("persistent") != null' <<<"$cap_modes" >/dev/null 2>&1; then
+            skipped+="; skipped $cap_id (not persistent)"
+            continue
+        fi
+
+        # Skip agenthive-access when auth.mode is none
+        if [[ "$cap_id" == "agenthive-access" && "$auth_mode" == "none" ]]; then
+            skipped+="; skipped $cap_id (auth.mode=none)"
+            continue
+        fi
+
+        # adminOnly capabilities (buildkit, k8s-sandbox) stay in: the smoke
+        # run is always an admin (auth.mode none treats every caller as one).
+
+        # Skip browser-headless (we use full browser for all-caps)
+        if [[ "$cap_id" == "browser-headless" ]]; then
+            skipped+="; skipped $cap_id (use browser instead)"
+            continue
+        fi
+
+        # Skip if conflicts with an already-selected capability
+        local has_conflict=false
+        while IFS= read -r conflict_id; do
+            [[ -n "$conflict_id" ]] || continue
+            if jq -e --arg cid "$conflict_id" 'index($cid) != null' <<<"$cap_ids" >/dev/null 2>&1; then
+                has_conflict=true
+                break
+            fi
+        done < <(jq -r '.[]?' <<<"$cap_conflicts")
+        if $has_conflict; then
+            skipped+="; skipped $cap_id (conflicts with selected)"
+            continue
+        fi
+
+        cap_ids=$(jq -c --arg id "$cap_id" '. + [$id]' <<<"$cap_ids")
+    done < <(jq -c '.[]?' <<<"$caps_json")
+
+    # Build payload with all selected capabilities
+    local caps_obj="{}"
+    while IFS= read -r cid; do
+        [[ -n "$cid" ]] || continue
+        caps_obj=$(jq -c --arg id "$cid" '. + {($id): {}}' <<<"$caps_obj")
+    done < <(jq -r '.[]?' <<<"$cap_ids")
+
+    payload=$(jq -n --arg name "$PREFIX-$row" --arg agent "$agent" --argjson caps "$caps_obj" \
+        '{name:$name, agentType:$agent, capabilities:$caps}')
+
+    if ! instance=$(create_instance "$payload"); then
+        fail_row "$row" "$((SECONDS-start))s" "$(create_failure_detail 'create, wait, or spec check failed')"
+        cleanup_row_ids "$row"
+        return 0
+    fi
+
+    id=$(jq -r '.spec.id' <<<"$instance")
+
+    # First health check (immediately after Running)
+    local health_detail
+    if ! health_detail=$(check_pod_stable_health "$id"); then
+        fail_row "$row" "$((SECONDS-start))s" "initial health check failed: $health_detail"
+        cleanup_row_ids "$row"
+        return 0
+    fi
+
+    # Settle period for all-caps rows
+    sleep 30
+
+    # Final health check after settle
+    if ! health_detail=$(check_pod_stable_health "$id"); then
+        fail_row "$row" "$((SECONDS-start))s" "post-settle health check failed: $health_detail"
+        cleanup_row_ids "$row"
+        return 0
+    fi
+
+    detail="caps: $(jq -r 'join(",")' <<<"$cap_ids")"
+    [[ -n "$skipped" ]] && detail+="$skipped"
+    pass_row "$row" "$((SECONDS-start))s" "phase=Running, health OK, $detail"
     cleanup_row_ids "$row"
 }
 
@@ -911,6 +1200,56 @@ pod_has_running_container() {
     ' <<<"$pods_json" >/dev/null 2>&1
 }
 
+# check_pod_stable_health asserts every container and init container in the
+# instance namespace is healthy: ready/completed, restartCount == 0, no
+# CrashLoopBackOff.  Prints a detail string on failure.  Returns 0 on success.
+# Optional $2 is a kubectl replacement function name (for self-tests).
+#
+# check_health is a thin wrapper that calls check_pod_stable_health and is
+# used by every create row to verify pod health twice: once when phase=Running
+# is first seen, and again just before cleanup.
+check_health() {
+    check_pod_stable_health "$1"
+}
+
+check_pod_stable_health() {
+    # Two statements: bash expands every word of one `local` before it
+    # assigns any, so "hive-$id" would read the caller's (unset) id.
+    local id=$1 _kubectl_fn=${2:-kubectl} pods_json
+    local namespace="hive-$id"
+    pods_json=$($_kubectl_fn get pods -n "$namespace" -o json 2>/dev/null) || {
+        printf 'could not list pods in %s' "$namespace"
+        return 1
+    }
+    local violations
+    violations=$(jq -r '
+        [
+            .items[]? |
+            (.metadata.name) as $pod |
+            # Init containers: must be terminated with reason Completed, restartCount 0
+            ((.status.initContainerStatuses // []) | .[] |
+                select(
+                    (.state.terminated.reason // "") != "Completed" or
+                    (.restartCount // 0) > 0
+                ) |
+                "init \(.name) in \($pod): reason=\(.state.terminated.reason // "unknown"), restarts=\(.restartCount // 0)") ,
+            # Regular containers: must be ready, restartCount 0, no CrashLoopBackOff
+            ((.status.containerStatuses // []) | .[] |
+                select(
+                    .ready != true or
+                    (.restartCount // 0) > 0 or
+                    (.state.waiting.reason // "") == "CrashLoopBackOff"
+                ) |
+                "container \(.name) in \($pod): ready=\(.ready // "false"), restarts=\(.restartCount // 0), waiting=\(.state.waiting.reason // "none")")
+        ] | join("; ")
+    ' <<<"$pods_json" 2>/dev/null || true)
+    if [[ -n "$violations" ]]; then
+        printf '%s' "$violations"
+        return 1
+    fi
+    return 0
+}
+
 run_codeserver_row() {
     local row=$1 start=$SECONDS domain routing parent_refs payload instance id host route_type
     domain=$(ah_curl_short "$AH/api/settings/domain" | jq -r '.domain // empty' 2>/dev/null || true)
@@ -938,6 +1277,11 @@ run_codeserver_row() {
         return 0
     fi
     id=$(jq -r '.spec.id' <<<"$instance")
+    if ! check_health "$id"; then
+        fail_row "$row" "$((SECONDS-start))s" "initial health check failed: $(check_health "$id" 2>&1 || true)"
+        cleanup_row_ids "$row"
+        return 0
+    fi
     host=$(jq -r '.codeServerUrl // empty' <<<"$instance" | sed -E 's#^https?://([^/:]+).*#\1#')
     if [[ -z "$host" || "$host" != *."$domain" ]]; then
         fail_row "$row" "$((SECONDS-start))s" 'code-server public hostname missing or outside configured domain'
@@ -970,6 +1314,11 @@ run_codeserver_row() {
     fi
     if ! jq -e --arg host "$host" '.codeServerUrl | contains($host)' <<<"$instance" >/dev/null; then
         fail_row "$row" "$((SECONDS-start))s" 'API codeServerUrl does not contain configured host'
+        cleanup_row_ids "$row"
+        return 0
+    fi
+    if ! check_health "$id"; then
+        fail_row "$row" "$((SECONDS-start))s" "pre-cleanup health check failed: $(check_health "$id" 2>&1 || true)"
         cleanup_row_ids "$row"
         return 0
     fi
@@ -1019,7 +1368,7 @@ run_task_row() {
     local payload=""
     if [[ "$LLM_KEY_ENV" == "LLM_API_KEY" ]]; then
         payload=$(jq -n --arg name "$PREFIX-task" --arg llm "$llm_id" --arg base "$llm_base_url" --argjson models "$llm_models" \
-            '{name:$name,agentType:"opencode",mode:"task",taskInstructions:"List files in /workspace",envCredentialIds:[$llm],llmBaseUrl:$base,llmModels:$models,llmSetDefault:true}')
+            '{name:$name,agentType:"opencode",mode:"task",taskInstructions:"List files in /workspace",envCredentialIds:[$llm],llmBaseUrl:$base,llmModels:$models,llmSetDefault:true,customSkills:["smoke-custom"]}')
     else
         local models_obj
         models_obj=$(printf '%s' "$llm_models" | jq -c 'reduce .[] as $m ({}; . + {($m):{}})')
@@ -1027,7 +1376,7 @@ run_task_row() {
         config_json=$(jq -cn --arg base "$llm_base_url" --argjson models "$models_obj" --arg key_env "$LLM_KEY_ENV" \
             '{provider:{"llm":{"npm":"@ai-sdk/openai-compatible","name":"LLM gateway","options":{"baseURL":$base,"apiKey":"{env:\($key_env)}"},"models":$models}}}')
         payload=$(jq -n --arg name "$PREFIX-task" --arg llm "$llm_id" --arg cfg "$config_json" \
-            '{name:$name,agentType:"opencode",mode:"task",taskInstructions:"List files in /workspace",envCredentialIds:[$llm],opencodeConfigJson:$cfg}')
+            '{name:$name,agentType:"opencode",mode:"task",taskInstructions:"List files in /workspace",envCredentialIds:[$llm],opencodeConfigJson:$cfg,customSkills:["smoke-custom"]}')
     fi
     if ! instance=$(create_instance "$payload" 360); then
         local phase inst_id
@@ -1052,6 +1401,11 @@ run_task_row() {
     fi
     local id
     id=$(jq -r '.spec.id' <<<"$instance")
+    if ! check_health "$id"; then
+        fail_row "$row" "$((SECONDS-start))s" "initial health check failed: $(check_health "$id" 2>&1 || true)"
+        cleanup_row_ids "$row"
+        return 0
+    fi
     # For task mode, poll until Succeeded (create_instance may return on Running).
     local elapsed=0
     while ((elapsed < 300)); do
@@ -1081,7 +1435,20 @@ run_task_row() {
         cleanup_row_ids "$row"
         return 0
     fi
-    pass_row "$row" "$((SECONDS-start))s" 'task succeeded with output'
+    local task_pod task_skill_detail task_workload
+    task_workload=$(jq -r '.spec.workloadName // empty' <<<"$instance")
+    task_pod=$(kubectl get pods -n "hive-$id" -l "app=${task_workload}-task" -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
+    if [[ -z "$task_pod" ]]; then
+        fail_row "$row" "$((SECONDS-start))s" 'task succeeded but task pod was unavailable for skill check'
+        cleanup_row_ids "$row"
+        return 0
+    fi
+    if ! task_skill_detail=$(check_loaded_skills "$id" opencode "$task_workload" "$task_pod"); then
+        fail_row "$row" "$((SECONDS-start))s" "task skill load check failed: $task_skill_detail"
+        cleanup_row_ids "$row"
+        return 0
+    fi
+    pass_row "$row" "$((SECONDS-start))s" "task succeeded with output, $task_skill_detail"
     cleanup_row_ids "$row"
 }
 
@@ -1094,6 +1461,11 @@ run_edit_restart() {
         return 0
     fi
     id=$(jq -r '.spec.id' <<<"$instance")
+    if ! check_health "$id"; then
+        fail_row "$row" "$((SECONDS-start))s" "initial health check failed: $(check_health "$id" 2>&1 || true)"
+        cleanup_row_ids "$row"
+        return 0
+    fi
 
     # Record the pod UID before edit.
     local workload
@@ -1164,6 +1536,11 @@ run_edit_restart() {
         return 0
     fi
 
+    if ! check_health "$id"; then
+        fail_row "$row" "$((SECONDS-start))s" "pre-cleanup health check failed: $(check_health "$id" 2>&1 || true)"
+        cleanup_row_ids "$row"
+        return 0
+    fi
     pass_row "$row" "$((SECONDS-start))s" 'edit applied (3Gi), restart done, pod UID changed'
     cleanup_row_ids "$row"
 }
@@ -1178,6 +1555,11 @@ run_stop_start() {
         return 0
     fi
     id=$(jq -r '.spec.id' <<<"$instance")
+    if ! check_health "$id"; then
+        fail_row "$row" "$((SECONDS-start))s" "initial health check failed: $(check_health "$id" 2>&1 || true)"
+        cleanup_row_ids "$row"
+        return 0
+    fi
     sandbox_ns="hive-$id-sandbox"
 
     # Put a Deployment (replicas 2) and a bare Pod into the sandbox. The
@@ -1294,6 +1676,11 @@ run_stop_start() {
         return 0
     fi
 
+    if ! check_health "$id"; then
+        fail_row "$row" "$((SECONDS-start))s" "pre-cleanup health check failed: $(check_health "$id" 2>&1 || true)"
+        cleanup_row_ids "$row"
+        return 0
+    fi
     pass_row "$row" "$((SECONDS-start))s" 'stop-preview OK; Stopped with agent, buildkitd and sandbox Deployment at 0, bare Pod kept; Started with all restored (sandbox 2)'
     cleanup_row_ids "$row"
 }
@@ -1342,6 +1729,7 @@ select_prev_tag() {
 run_upgrade_rerender() {
     local start=$SECONDS row=upgrade-rerender prev=${PREV_TAG:-} tree ids=()
     local agent payload instance id release ns status
+    local -a agent_order=(opencode claude codex)
     local old_manifest old_values new_manifest
     local pruned_count=0 pruned_kinds="" identical_count=0 prev_only_count=0
 
@@ -1373,7 +1761,7 @@ run_upgrade_rerender() {
 
     for agent in opencode claude codex; do
         payload=$(jq -n --arg name "$PREFIX-upgrade-$agent" --arg agent "$agent" --arg ssh "$ssh_id" \
-            '{name:$name,agentType:$agent,repos:[{url:"git@github.com:vadimzharov/agenthive.git"}],sshCredentialId:$ssh,capabilities:{toolbox:{}}}')
+            '{name:$name,agentType:$agent,repos:[{url:"git@github.com:vadimzharov/agenthive.git"}],sshCredentialId:$ssh,customSkills:["smoke-custom"],capabilities:{toolbox:{}}}')
         if [[ "$agent" == opencode ]]; then
             payload=$(jq '.capabilities.buildkit = {}' <<<"$payload")
         fi
@@ -1383,6 +1771,15 @@ run_upgrade_rerender() {
             return 0
         fi
         ids+=("$(jq -r '.spec.id' <<<"$instance")")
+    done
+
+    # Health check on all created agents
+    for id in "${ids[@]}"; do
+        if ! check_health "$id"; then
+            fail_row "$row" "$((SECONDS-start))s" "initial health check failed for $id: $(check_health "$id" 2>&1 || true)"
+            git -C "$(dirname "$0")/.." worktree remove "$tree" --force >/dev/null 2>&1 || true
+            return 0
+        fi
     done
 
     local helm_args=()
@@ -1589,6 +1986,21 @@ run_upgrade_rerender() {
 
     local note=""
     ((identical_count == 3)) && note="; no rendered difference between $prev and current for these agents"
+    # Pre-cleanup health check on all agents
+    local idx=0 skill_detail
+    for id in "${ids[@]}"; do
+        if ! check_health "$id"; then
+            fail_row "$row" "$((SECONDS-start))s" "pre-cleanup health check failed for $id: $(check_health "$id" 2>&1 || true)"
+            git -C "$(dirname "$0")/.." worktree remove "$tree" --force >/dev/null 2>&1 || true
+            return 0
+        fi
+        if ! skill_detail=$(check_loaded_skills "$id" "${agent_order[$idx]}" "$(ah_curl_short "$AH/api/instances/$id" | jq -r '.spec.workloadName // empty')"); then
+            fail_row "$row" "$((SECONDS-start))s" "skill load check failed for ${agent_order[$idx]}: $skill_detail"
+            git -C "$(dirname "$0")/.." worktree remove "$tree" --force >/dev/null 2>&1 || true
+            return 0
+        fi
+        idx=$((idx + 1))
+    done
     pass_row "$row" "$((SECONDS-start))s" "3 agents re-rendered ($prev -> current, 2 new revisions each); $prev_only_count previous-only objects, all gone$note"
 }
 
@@ -1801,6 +2213,14 @@ run_empty_settings_row() {
         return 0
     fi
     sandbox_id=$(jq -r '.spec.id' <<<"$sandbox_instance")
+    if ! check_health "$sandbox_id"; then
+        fail_row "$row" "$((SECONDS-start))s" "sandbox initial health check failed: $(check_health "$sandbox_id" 2>&1 || true)"
+        cleanup_row_ids "$row"
+        _finish_settings_restore || true
+        SETTINGS_BACKUP_FILE=""
+        SETTINGS_REMOVED_KEYS_FILE=""
+        return 0
+    fi
 
     # Check sandbox namespace PSA label
     local sandbox_psa
@@ -1839,6 +2259,14 @@ run_empty_settings_row() {
         return 0
     fi
     registry_id=$(jq -r '.spec.id' <<<"$registry_instance")
+    if ! check_health "$registry_id"; then
+        fail_row "$row" "$((SECONDS-start))s" "registry initial health check failed: $(check_health "$registry_id" 2>&1 || true)"
+        cleanup_row_ids "$row"
+        _finish_settings_restore || true
+        SETTINGS_BACKUP_FILE=""
+        SETTINGS_REMOVED_KEYS_FILE=""
+        return 0
+    fi
 
     # Check registry namespace exists
     if ! kubectl get namespace "hive-$registry_id-registry" >/dev/null 2>&1; then
@@ -1896,6 +2324,22 @@ run_empty_settings_row() {
         return 0
     fi
 
+    if ! check_health "$sandbox_id"; then
+        fail_row "$row" "$((SECONDS-start))s" "sandbox pre-cleanup health check failed: $(check_health "$sandbox_id" 2>&1 || true)"
+        cleanup_row_ids "$row"
+        _finish_settings_restore || true
+        SETTINGS_BACKUP_FILE=""
+        SETTINGS_REMOVED_KEYS_FILE=""
+        return 0
+    fi
+    if ! check_health "$registry_id"; then
+        fail_row "$row" "$((SECONDS-start))s" "registry pre-cleanup health check failed: $(check_health "$registry_id" 2>&1 || true)"
+        cleanup_row_ids "$row"
+        _finish_settings_restore || true
+        SETTINGS_BACKUP_FILE=""
+        SETTINGS_REMOVED_KEYS_FILE=""
+        return 0
+    fi
     pass_row "$row" "$((SECONDS-start))s" 'sandbox PSA=restricted, quota pods=10, registry OK, update+restart OK, settings restored (removed keys back, checksum match)'
     rm -f "$SETTINGS_BACKUP_FILE" "$SETTINGS_REMOVED_KEYS_FILE"
     SETTINGS_BACKUP_FILE=""
@@ -1920,6 +2364,10 @@ run_row() {
         create-codeserver) run_codeserver_row "$row_name" ;;
          create-terminal) run_capability_row "$row_name" terminal ;;
          create-registry) run_capability_row "$row_name" registry ;;
+         create-web-share) run_capability_row "$row_name" web-share ;;
+         create-opencode-all-caps) run_all_caps_row "$row_name" opencode ;;
+         create-claude-all-caps) run_all_caps_row "$row_name" claude ;;
+         create-codex-all-caps) run_all_caps_row "$row_name" codex ;;
         create-task) run_task_row ;;
         edit-restart) run_edit_restart ;;
         stop-start) run_stop_start ;;
@@ -2082,6 +2530,33 @@ run_self_test() {
     pruned=$(prune_difference $'Deployment/a\nServiceAccount/b' $'Deployment/a')
     assert_eq 'prune set difference' 'ServiceAccount/b' "$pruned"
 
+    local skill_cms skill_expected codex_capture codex_actual skill_missing opencode_capture opencode_actual script_dir
+    skill_cms='{"items":[{"metadata":{"name":"hive-id-skill-uploads"},"data":{"SKILL.md":"---\nname:   AgentHive uploads  \ndescription: built in\n---"}},{"metadata":{"name":"hive-id-skill-uploads-copy"},"data":{"SKILL.md":"---\nname: AgentHive uploads\ndescription: duplicate\n---"}},{"metadata":{"name":"hive-id-skill-smoke-custom"},"data":{"SKILL.md":"---\nname: smoke-custom\ndescription: custom\n---"}},{"metadata":{"name":"unrelated"},"data":{"SKILL.md":"name: ignored"}}]}'
+    skill_expected=$(jq -c '{items:[.items[] | select(.metadata.name | startswith("hive-id-skill-"))]}' <<<"$skill_cms" | parse_skill_configmaps)
+    assert_eq 'ConfigMap skill names are derived from mounted skill definitions' $'AgentHive uploads\nsmoke-custom' "$skill_expected"
+    codex_capture='[{"type":"message","content":[{"type":"input_text","text":"### Available skills\n- AgentHive uploads: mounted skill (file: r0/uploads/SKILL.md)\n- codex-config: built-in skill (file: r0/codex-config/SKILL.md)\n- smoke-custom: mounted skill (file: r0/smoke-custom/SKILL.md)\n\nOther prompt text"}]}]'
+    codex_actual=$(parse_codex_skills "$codex_capture")
+    assert_eq 'Codex prompt-input parser extracts rendered skill names' $'AgentHive uploads\ncodex-config\nsmoke-custom' "$codex_actual"
+    assert_eq 'Codex mounted-skill comparison ignores unrelated installed skills' $'AgentHive uploads\nsmoke-custom' "$(filter_expected_skills "$skill_expected" "$codex_actual")"
+    script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+    codex_capture=$(cat "$script_dir/fixtures/release-smoke/codex-prompt-input-no-mounted-skills.json")
+    codex_actual=$(parse_codex_skills "$codex_capture")
+    skill_missing=$(prune_difference "$skill_expected" "$codex_actual")
+    assert_eq 'captured Codex prompt-input without mounted skills fails expected-set comparison' $'AgentHive uploads\nsmoke-custom' "$skill_missing"
+    opencode_capture='[{"name":"AgentHive uploads","location":"/home/opencode/.config/opencode/skills/uploads/SKILL.md"},{"name":"smoke-custom","location":"/home/opencode/.config/opencode/skills/smoke-custom/SKILL.md"},{"name":"customize-opencode","location":"<built-in>"}]'
+    opencode_actual=$(parse_opencode_skills "$opencode_capture")
+    assert_eq 'opencode debug skill JSON parser extracts registered names' $'AgentHive uploads\nsmoke-custom' "$opencode_actual"
+    skill_missing=$(prune_difference $'AgentHive uploads\nsmoke-custom\nunexpected' "$opencode_actual")
+    assert_eq 'expected-vs-actual comparison detects unexpected CLI names' unexpected "$skill_missing"
+    opencode_actual=$(parse_opencode_skills 'not-json')
+    assert_eq 'invalid opencode debug output produces no names' '' "$opencode_actual"
+    check_claude_skill_content smoke-custom $'---\nname: smoke-custom\ndescription: test\n---' && owned=yes || owned=no
+    assert_eq 'Claude file fallback accepts readable non-empty matching frontmatter' yes "$owned"
+    check_claude_skill_content smoke-custom $'---\nname: other\n---' && owned=yes || owned=no
+    assert_eq 'Claude file fallback rejects mismatched frontmatter' no "$owned"
+    check_claude_skill_content smoke-custom '' && owned=yes || owned=no
+    assert_eq 'Claude file fallback rejects empty skill content' no "$owned"
+
     # Test result table renderer.
     RESULTS=()
     pass_row sample 2s clean
@@ -2130,13 +2605,14 @@ run_self_test() {
     fi
 
     # Exercise the same command-substitution boundary used by matrix rows.
-    local _create_mode _create_stdout _create_detail
+    local _create_mode _create_stdout _create_detail _diagnostic_called
     AH=http://self-test.invalid
     local _create_state
     _create_state=$(mktemp "${TMPDIR:-/tmp}/release-smoke-create-state.XXXXXX")
     printf '{"prefix":"test","ids":[]}\n' >"$_create_state"
     STATE_PATH=$_create_state
     CURRENT_ROW=create-test
+    CREATE_FAILURE_FILE=$(mktemp "${TMPDIR:-/tmp}/release-smoke-create-failure-test.XXXXXX")
     _create_mode=http-error
     ah_curl_wait() {
         local _out=""
@@ -2144,19 +2620,21 @@ run_self_test() {
             if [[ "$1" == -o ]]; then _out=$2; shift 2; else shift; fi
         done
         if [[ "$_create_mode" == http-error ]]; then
-            printf '{"error":"sensitive request value"}' >"$_out"
+            printf '{"error":"created and retrying: hook clone-repo","instanceExists":true,"retrying":true,"instance":{"spec":{"id":"self-test-id","name":"test"},"phase":"Failed","message":"hook clone-repo: pod Pending"},"secret":"sensitive request value"}' >"$_out"
             printf '422'
         else
             printf '{"spec":{"id":"self-test-id","name":"test","capabilities":{"browser":{"web":{"external":false}}}}}' >"$_out"
             printf '201'
         fi
     }
+    capture_failure_diagnostics() { _diagnostic_called=$1; printf 'diagnostics captured'; }
+    _diagnostic_called=''
     if _create_stdout=$(create_instance '{"name":"test"}'); then
         selftest_fail 'command-substitution create unexpectedly succeeded for HTTP error'
     else
         _create_detail=$(create_failure_detail fallback)
-        assert_eq 'create HTTP failure detail survives command substitution' 'create HTTP status=422' "$_create_detail"
-        [[ "$_create_detail" != *sensitive* ]] && { printf 'PASS create HTTP detail excludes response body\n'; count=$((count + 1)); } || selftest_fail 'create HTTP detail should exclude response body'
+        assert_eq 'create HTTP failure detail and diagnostics survive command substitution' 'create HTTP status=422; diagnostics captured' "$_create_detail"
+        [[ "$_create_detail" != *sensitive* ]] && { printf 'PASS create HTTP detail excludes secret fields\n'; count=$((count + 1)); } || selftest_fail 'create HTTP detail should exclude secret fields'
     fi
     _create_mode=subset-mismatch
     if _create_stdout=$(create_instance '{"name":"test","capabilities":{"browser":{"web":{"external":true}}}}'); then
@@ -2425,6 +2903,114 @@ v0.5.2")
     }
     unset -f create_instance
 
+    # ---- check_pod_stable_health self-tests ----
+    # Override kubectl to return canned pod JSON for health checks.
+    local _canned_pod_json=""
+    kubectl_health() {
+        if [[ "$1" == "get" && "$2" == "pods" ]]; then
+            printf '%s' "$_canned_pod_json"
+            return 0
+        fi
+        return 1
+    }
+
+    # Test 1: healthy pod (all containers ready, init containers completed)
+    _canned_pod_json='{"items":[{"metadata":{"name":"agent-0"},"spec":{"containers":[{"name":"agent"},{"name":"toolbox"}]},"status":{"initContainerStatuses":[{"name":"init","ready":true,"restartCount":0,"state":{"terminated":{"reason":"Completed"}}}],"containerStatuses":[{"name":"agent","ready":true,"restartCount":0},{"name":"toolbox","ready":true,"restartCount":0}]}}]}'
+    if check_pod_stable_health _test_health kubectl_health >/dev/null 2>&1; then
+        printf 'PASS check_pod_stable_health: healthy pod passes\n'
+        count=$((count + 1))
+    else
+        selftest_fail 'check_pod_stable_health: healthy pod should pass'
+    fi
+
+    # Test 2: sidecar restarted once (restartCount > 0)
+    _canned_pod_json='{"items":[{"metadata":{"name":"agent-0"},"spec":{"containers":[{"name":"agent"},{"name":"code-server"}]},"status":{"containerStatuses":[{"name":"agent","ready":true,"restartCount":0},{"name":"code-server","ready":true,"restartCount":1}]}}]}'
+    local _health_detail
+    if _health_detail=$(check_pod_stable_health _test_health kubectl_health 2>/dev/null); then
+        selftest_fail 'check_pod_stable_health: restarted sidecar should fail'
+    else
+        [[ "$_health_detail" == *code-server* ]] && {
+            printf 'PASS check_pod_stable_health: restarted sidecar detected\n'
+            count=$((count + 1))
+        } || {
+            selftest_fail 'check_pod_stable_health: restart detail should name container'
+        }
+    fi
+
+    # Test 3: CrashLoopBackOff
+    _canned_pod_json='{"items":[{"metadata":{"name":"agent-0"},"spec":{"containers":[{"name":"agent"},{"name":"web-share"}]},"status":{"containerStatuses":[{"name":"agent","ready":true,"restartCount":0},{"name":"web-share","ready":false,"restartCount":3,"state":{"waiting":{"reason":"CrashLoopBackOff"}}}]}}]}'
+    if _health_detail=$(check_pod_stable_health _test_health kubectl_health 2>/dev/null); then
+        selftest_fail 'check_pod_stable_health: CrashLoopBackOff should fail'
+    else
+        [[ "$_health_detail" == *CrashLoopBackOff* ]] && {
+            printf 'PASS check_pod_stable_health: CrashLoopBackOff detected\n'
+            count=$((count + 1))
+        } || {
+            selftest_fail 'check_pod_stable_health: CrashLoopBackOff detail should name reason'
+        }
+    fi
+
+    # Test 4: init container failed (terminated reason != Completed)
+    _canned_pod_json='{"items":[{"metadata":{"name":"agent-0"},"spec":{"containers":[{"name":"agent"}]},"status":{"initContainerStatuses":[{"name":"clone","ready":false,"restartCount":0,"state":{"terminated":{"reason":"Error","exitCode":1}}}],"containerStatuses":[{"name":"agent","ready":true,"restartCount":0}]}}]}'
+    if _health_detail=$(check_pod_stable_health _test_health kubectl_health 2>/dev/null); then
+        selftest_fail 'check_pod_stable_health: failed init container should fail'
+    else
+        [[ "$_health_detail" == *clone* ]] && {
+            printf 'PASS check_pod_stable_health: failed init container detected\n'
+            count=$((count + 1))
+        } || {
+            selftest_fail 'check_pod_stable_health: init failure detail should name container'
+        }
+    fi
+    unset -f kubectl_health
+
+    # ---- Coverage guard: every seed must have a row ----
+    # Reads seed names from internal/capabilityseeds/seeds/ and checks each
+    # capability has either: its own row in run_row's case statement, or is
+    # covered by the all-caps rows.
+    local seed_dir="$(dirname "$0")/../internal/capabilityseeds/seeds"
+    if [[ -d "$seed_dir" ]]; then
+        local _seed_name _covered _seed_cap _row_cap
+        for _seed_name in "$seed_dir"/*.yaml; do
+            [[ -f "$_seed_name" ]] || continue
+            local _base
+            _base=${_seed_name##*/}
+            _seed_cap=$(sed -n '/^metadata:/,/^[^ ]/p' "$seed_dir/$_base" | grep 'name:' | head -1 | sed 's/.*name: //' | tr -d '[:space:]') || true
+            [[ -n "$_seed_cap" ]] || continue
+            # Row names may use the capability name with hyphens removed (code-server →
+            # codeserver), or the name as-is (web-share).  k8s-sandbox → create-sandbox
+            # (row name drops the k8s- prefix).  k8s-awareness has no dedicated row; it
+            # is covered by the all-caps rows.
+            _row_cap=${_seed_cap//-/}
+            _covered=false
+            # Check for a dedicated row: create-<cap>, create-<cap-without-hyphens>, or
+            # the cap name in run_capability_row's case (e.g. "k8s-sandbox)").
+            local _grep_output
+            _grep_output=$(grep -F "$_seed_cap" "$0" 2>/dev/null || true)
+            if [[ -n "$_grep_output" ]]; then
+                # Check if any line contains the cap name followed by ) (case statement)
+                # or contains run_capability or create-
+                if printf '%s\n' "$_grep_output" | grep -qE '\)|run_capability|create-'; then
+                    _covered=true
+                fi
+            fi
+            # Also check for create-<row_cap> (e.g. create-codeserver)
+            if grep -Fq "create-$_row_cap" "$0" 2>/dev/null; then
+                _covered=true
+            fi
+            # k8s-awareness is covered by all-caps rows (no dedicated row)
+            if [[ "$_seed_cap" == "k8s-awareness" ]]; then
+                _covered=true
+            fi
+            if $_covered; then
+                printf 'PASS coverage guard: seed %s has a row\n' "$_seed_cap"
+                count=$((count + 1))
+            else
+                selftest_fail "coverage guard: seed $_seed_cap has no corresponding row"
+            fi
+        done
+    fi
+
     printf '\nSelf-tests: %s passed, %s failure(s)\n' "$count" "$_st_fails"
     (( _st_fails == 0 )) || return 1
 }
@@ -2469,6 +3055,7 @@ parse_args() {
             --request-timeout) (($# >= 2)) || die 'missing --request-timeout value'; REQUEST_TIMEOUT=$2; shift 2 ;;
             --self-test) run_self_test; exit $? ;;
             --test-force-degraded) TEST_FORCE_DEGRADED=true; shift ;;
+            --test-create-pending-error) TEST_CREATE_PENDING_ERROR=true; shift ;;
             --help) usage; exit 0 ;;
             *) die "unknown argument: $1" ;;
         esac
@@ -2490,6 +3077,12 @@ main() {
     trap cleanup EXIT INT TERM
     start_port_forward
     check_prefix_unused
+
+    if [[ "$PHASE" == all && ( ",$ROWS," == *,all,* || "$ROWS" == all || "$ROWS" == *create-opencode-browser-* || "$ROWS" == *create-claude-browser-* || "$ROWS" == *create-codex-browser-* || "$ROWS" == *create-task* || "$ROWS" == *upgrade-rerender* ) ]]; then
+        if ! prepare_smoke_custom_skill; then
+            die 'could not prepare temporary smoke-custom Harness skill'
+        fi
+    fi
 
     if [[ "$PHASE" == pre-upgrade ]]; then
         # Pre-upgrade creates agents, saves manifests, and exits.

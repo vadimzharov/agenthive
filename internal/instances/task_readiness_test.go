@@ -117,23 +117,13 @@ func TestTaskReadinessBuildkitDisabled(t *testing.T) {
 // TestEntrypointsSourceTaskWait verifies that each entrypoint's task-mode
 // branch sources /etc/agent-entrypoint/task-wait.sh before exec'ing the CLI.
 func TestEntrypointsSourceTaskWait(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.CopyFS(dir, charts.AgentHiveInstanceFS); err != nil {
-		t.Fatal(err)
+	// One generic entrypoint for every agent definition (#639).
+	content := renderedEntrypointFiles(t, AgentClaude, "task")["agent-entrypoint.sh"]
+	if !strings.Contains(content, "AGENT_TASK_INSTRUCTIONS") {
+		t.Fatal("agent-entrypoint.sh: no AGENT_TASK_INSTRUCTIONS guard found")
 	}
-	for _, name := range []string{"opencode-entrypoint.sh", "claude-entrypoint.sh", "codex-entrypoint.sh"} {
-		data, err := os.ReadFile(dir + "/agenthive-instance/files/" + name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		content := string(data)
-		if !strings.Contains(content, "AGENT_TASK_INSTRUCTIONS") {
-			t.Fatalf("%s: no AGENT_TASK_INSTRUCTIONS guard found", name)
-		}
-		// The task guard must contain the source of task-wait.sh.
-		if !strings.Contains(content, "task-wait.sh") {
-			t.Errorf("%s: task-mode branch does not source task-wait.sh", name)
-		}
+	if !strings.Contains(content, "task-wait.sh") {
+		t.Error("agent-entrypoint.sh: task-mode branch does not source task-wait.sh")
 	}
 }
 
@@ -154,8 +144,8 @@ func TestTaskWaitConfigMap(t *testing.T) {
 		if _, ok := cm.Data["task-wait.sh"]; !ok {
 			t.Error("agent-entrypoint ConfigMap missing task-wait.sh key")
 		}
-		if _, ok := cm.Data["opencode-entrypoint.sh"]; !ok {
-			t.Error("agent-entrypoint ConfigMap missing opencode-entrypoint.sh key")
+		if _, ok := cm.Data["agent-entrypoint.sh"]; !ok {
+			t.Error("agent-entrypoint ConfigMap missing agent-entrypoint.sh key")
 		}
 	}
 }

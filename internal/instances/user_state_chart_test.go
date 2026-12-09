@@ -95,7 +95,7 @@ func renderAgentPodSpecWithSkills(t *testing.T, agentType, mode string, skills m
 		"skills":       skills,
 		"buildkit":     map[string]interface{}{"enabled": true, "namespace": "test-build"},
 	}
-	values, err := chartutil.ToRenderValues(chart, raw, chartutil.ReleaseOptions{Name: "test", Namespace: "default"}, nil)
+	values, err := chartutil.ToRenderValues(chart, withAgentValues(raw), chartutil.ReleaseOptions{Name: "test", Namespace: "default"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,7 +190,9 @@ func TestCodexAgentsSkillsPersisted(t *testing.T) {
 		if vm.MountPath == skillsDir {
 			parent = &spec.Containers[0].VolumeMounts[i]
 		}
-		if vm.Name == "skill-k8s-awareness" && strings.HasSuffix(vm.MountPath, "k8s-awareness") {
+		// Codex uses per-file subPath mounts (#733): the mount path is
+		// ~/.agents/skills/<name>/<file>, not the directory itself.
+		if vm.Name == "skill-k8s-awareness" && strings.Contains(vm.MountPath, "/k8s-awareness/") {
 			nestedSkillMount = &spec.Containers[0].VolumeMounts[i]
 		}
 	}

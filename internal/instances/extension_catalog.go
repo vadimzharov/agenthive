@@ -78,13 +78,12 @@ func capabilityToInfo(cap *v1alpha1.AgentCapability, isAdmin bool, gating UserFi
 
 	// Map settings from the CR spec.
 	for _, s := range cap.Spec.Settings {
-		info.Settings = append(info.Settings, SettingSchema{
-			Key:     s.Key,
-			Type:    s.Type,
-			Default: s.Default.Raw,
-			Label:   s.Label,
-			Help:    s.Help,
-		})
+		setting := extensionSettingSchema(s)
+		// Hostname gating (validateCreateGating): admins are exempt.
+		if setting.Type == "surface" && !isAdmin && !gating.AllowHostnameOverrides {
+			setting.HostAdminOnly = true
+		}
+		info.Settings = append(info.Settings, setting)
 	}
 	info.FleetSettings = ExtensionFleetSchema(cap)
 
@@ -122,6 +121,35 @@ func capabilityToInfo(cap *v1alpha1.AgentCapability, isAdmin bool, gating UserFi
 
 	// For list endpoint, description and skill content are stripped by caller.
 	return info
+}
+
+// extensionSettingSchema converts one per-instance setting of an
+// AgentCapability to its catalog schema, every field included: dropping
+// password/hostSuffix here once hid code-server's surface password field
+// from the dialog and left extension surfaces with no default hostname.
+func extensionSettingSchema(s v1alpha1.SettingSpec) SettingSchema {
+	schema := SettingSchema{
+		Key:            s.Key,
+		Type:           s.Type,
+		Default:        s.Default.Raw,
+		Label:          s.Label,
+		Help:           s.Help,
+		AdminOnly:      s.AdminOnly,
+		CreateOnly:     s.CreateOnly,
+		Required:       s.Required,
+		Values:         s.Values,
+		Min:            s.Min,
+		Max:            s.Max,
+		Pattern:        s.Pattern,
+		CredentialType: s.CredentialType,
+		Password:       s.Password,
+		HostSuffix:     s.HostSuffix,
+		HostAdminOnly:  s.HostAdminOnly,
+	}
+	if s.UI != nil {
+		schema.UI = &UIComponent{Component: s.UI.Component}
+	}
+	return schema
 }
 
 // CapabilitySeeds returns the embedded seeds (for tests).
