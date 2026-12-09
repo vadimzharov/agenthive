@@ -1,0 +1,71 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { dropdownMenuItems, primaryAction } from "./rowActions.js";
+import { setAgentDefinitionsForTests } from "./agentDefinitions.js";
+
+setAgentDefinitionsForTests([
+  { agentType: "opencode", adapter: "opencode", interactive: { web: true, terminal: true }, saveConfig: { enabled: true } },
+  { agentType: "claude", interactive: { terminal: true }, saveConfig: { enabled: true } },
+  { agentType: "codex", interactive: { terminal: true }, saveConfig: { enabled: true } },
+]);
+
+const instance = (spec, phase = "Running", extra = {}) => ({ spec, phase, ...extra });
+
+test("persistent Running agent: runTask, saveConfig, delete", () => {
+  const items = dropdownMenuItems(instance({ agentType: "opencode" }), true, false);
+  assert.deepEqual(items.map((i) => i.label), ["Run task…", "Save config", "Delete"]);
+  assert.equal(items[0].disabled, false);
+  assert.equal(items[1].disabled, false);
+  assert.equal(items[2].disabled, false);
+});
+
+test("task agent: no runTask, no saveConfig", () => {
+  const items = dropdownMenuItems({ spec: { agentType: "opencode", mode: "task" }, phase: "Running" }, true, false);
+  assert.deepEqual(items.map((i) => i.label), ["Delete"]);
+});
+
+test("stopped agent: runTask and saveConfig disabled with reasons", () => {
+  const items = dropdownMenuItems(instance({ agentType: "opencode", stopped: true }, "Stopped"), true, false);
+  assert.equal(items[0].disabled, true);
+  assert.equal(items[0].disabledReason, "Start the agent to run tasks");
+  assert.equal(items[1].disabled, true);
+  assert.equal(items[1].disabledReason, "Start the agent to save its config");
+});
+
+test("deletion protection: Delete disabled", () => {
+  const items = dropdownMenuItems(instance({ agentType: "opencode", deletionProtection: true }), true, false);
+  const deleteItem = items.find((i) => i.action === "delete");
+  assert.equal(deleteItem.disabled, true);
+  assert.ok(deleteItem.disabledReason);
+  assert.ok(deleteItem.destructive);
+});
+
+test("showOwners adds Change owner", () => {
+  const items = dropdownMenuItems(instance({ agentType: "opencode" }), true, true);
+  assert.ok(items.find((i) => i.action === "changeOwner"));
+});
+
+test("no showOwners: no Change owner", () => {
+  const items = dropdownMenuItems(instance({ agentType: "opencode" }), true, false);
+  assert.equal(items.find((i) => i.action === "changeOwner"), undefined);
+});
+
+test("primaryAction: persistent Running → stop", () => {
+  assert.equal(primaryAction(instance({ agentType: "opencode" })), "stop");
+});
+
+test("primaryAction: persistent Stopped → start", () => {
+  assert.equal(primaryAction(instance({ agentType: "opencode", stopped: true }, "Stopped")), "start");
+});
+
+test("primaryAction: task → viewOutput", () => {
+  assert.equal(primaryAction({ spec: { agentType: "opencode", mode: "task" }, phase: "Running" }), "viewOutput");
+});
+
+test("primaryAction: Stopping → null", () => {
+  assert.equal(primaryAction(instance({ agentType: "opencode" }, "Stopping")), null);
+});
+
+test("primaryAction: Starting → null", () => {
+  assert.equal(primaryAction(instance({ agentType: "opencode" }, "Starting")), null);
+});

@@ -1,0 +1,65 @@
+import { instanceActions } from "./instanceActions.js";
+import { cachedDefinition } from "./agentDefinitions.js";
+
+// Returns the menu items for the "..." dropdown menu on an instance row.
+// Each item: { label, action, disabled, disabledReason, separatorAfter }
+export function dropdownMenuItems(inst, canEdit, showOwners) {
+  const actions = instanceActions(inst);
+  const def = cachedDefinition(inst.spec.agentType);
+  const items = [];
+
+  // Run task (persistent agents only)
+  if (inst.spec.mode !== "task") {
+    items.push({
+      label: "Run task…",
+      action: "runTask",
+      disabled: !actions.podTabsEnabled,
+      disabledReason: !actions.podTabsEnabled ? "Start the agent to run tasks" : "",
+    });
+  }
+
+  // Save config
+  if (def?.saveConfig?.enabled && inst.spec.mode !== "task") {
+    items.push({
+      label: "Save config",
+      action: "saveConfig",
+      disabled: !actions.saveConfigEnabled,
+      disabledReason: !actions.saveConfigEnabled ? "Start the agent to save its config" : "",
+    });
+  }
+
+  // Change owner (admins only)
+  if (showOwners) {
+    items.push({
+      label: "Change owner",
+      action: "changeOwner",
+      disabled: false,
+    });
+  }
+
+  // Separator before Delete
+  items.push({ separator: true });
+
+  // Delete
+  items.push({
+    label: "Delete",
+    action: "delete",
+    disabled: inst.spec.deletionProtection === true,
+    disabledReason: inst.spec.deletionProtection
+      ? "Turn off deletion protection before deleting this agent"
+      : "",
+    destructive: true,
+  });
+
+  return items;
+}
+
+// Returns the primary action for the row: "stop", "start", "viewOutput",
+// or null (for task agents that aren't running, or during transitions).
+export function primaryAction(inst) {
+  const actions = instanceActions(inst);
+  if (inst.spec.mode === "task") {
+    return "viewOutput";
+  }
+  return actions.stopStartAction || null;
+}
