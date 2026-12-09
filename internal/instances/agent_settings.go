@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -407,6 +408,45 @@ func (s *AgentSettingsStore) SetStorageClassName(ctx context.Context, name strin
 // leaves ingressHost/opencodeTerminalHost blank for the admin to fill in
 // by hand, same as before this setting existed.
 const domainKey = "global.domain"
+
+// npmRegistryKey holds the fleet-wide npm registry the agent-cli-install
+// init container uses (#640), e.g. an internal mirror. Empty: npm's default.
+const npmRegistryKey = "global.npmRegistry"
+
+// GetNPMRegistry returns the fleet-wide npm registry ("" = npm's default).
+func (s *AgentSettingsStore) GetNPMRegistry(ctx context.Context) (string, error) {
+	data, err := s.rawOverrides(ctx)
+	if err != nil {
+		return "", err
+	}
+	return data[npmRegistryKey], nil
+}
+
+// ValidateNPMRegistry accepts "" or an absolute http(s) URL with a host.
+func ValidateNPMRegistry(registry string) error {
+	if registry == "" {
+		return nil
+	}
+	u, err := url.Parse(registry)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+		return fmt.Errorf("npm registry must be an http(s) URL, e.g. https://registry.npmjs.org/")
+	}
+	return nil
+}
+
+// SetNPMRegistry saves (or, with "", clears) the fleet-wide npm registry.
+func (s *AgentSettingsStore) SetNPMRegistry(ctx context.Context, registry string) error {
+	if err := ValidateNPMRegistry(registry); err != nil {
+		return err
+	}
+	return s.updateConfigMapData(ctx, func(data map[string]string) {
+		if registry == "" {
+			delete(data, npmRegistryKey)
+		} else {
+			data[npmRegistryKey] = registry
+		}
+	})
+}
 
 // domainExposeByDefaultKey controls whether new instances get a default
 // hostname automatically when a host field is omitted on create. When

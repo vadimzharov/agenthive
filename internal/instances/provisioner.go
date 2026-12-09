@@ -3231,6 +3231,8 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 		"instanceId":  spec.ID,
 		"agenthiveCA": map[string]interface{}{"enabled": p.internalTLS != nil},
 		"agentType":   string(spec.AgentType),
+		// The npm registry agent-cli-install uses (#640); "" = npm's default.
+		"npmRegistry": inputs.npmRegistry,
 		// Always the resolved name, never left to the chart's own
 		// <agentType>-<NN> derivation -- see workload.go. Pre-#38
 		// instances resolve to "opencode" here, which keeps their

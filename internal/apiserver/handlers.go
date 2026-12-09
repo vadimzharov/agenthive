@@ -1756,6 +1756,41 @@ func (s *Server) handleListRuntimeClasses(w http.ResponseWriter, r *http.Request
 // domainSettings is the Settings panel's GET response for the fleet-wide
 // default domain and exposeByDefault flag -- possibly "", meaning no
 // suggestion is made.
+type npmRegistrySettings struct {
+	Registry string `json:"registry"`
+}
+
+// handleGetNPMRegistry returns the fleet-wide npm registry used to install
+// agent CLIs (#640); "" means npm's default registry.
+func (s *Server) handleGetNPMRegistry(w http.ResponseWriter, r *http.Request) {
+	registry, err := s.agentSettings.GetNPMRegistry(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, npmRegistrySettings{Registry: registry})
+}
+
+// handleSetNPMRegistry saves the fleet-wide npm registry. Agents use it the
+// next time their CLI is installed (a new agent, a restart after a version
+// change, every task agent run).
+func (s *Server) handleSetNPMRegistry(w http.ResponseWriter, r *http.Request) {
+	var req npmRegistrySettings
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := instances.ValidateNPMRegistry(req.Registry); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := s.agentSettings.SetNPMRegistry(r.Context(), req.Registry); err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	s.handleGetNPMRegistry(w, r)
+}
+
 type domainSettings struct {
 	Domain          string `json:"domain"`
 	ExposeByDefault bool   `json:"exposeByDefault"`
