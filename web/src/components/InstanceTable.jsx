@@ -254,18 +254,16 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
               {inst.phase === "Stopping" ? "Stopping…" : "Starting…"}
             </span>
           ) : null}
-          {/* Icon-only Edit */}
-          {canEdit && (
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Edit"
-              title="Edit"
-              onClick={() => onEdit(inst)}
-            >
-              <Pencil className="h-3.5 w-3.5" />
-            </Button>
-          )}
+          {/* Icon-only Edit — shown on every row; API enforces permissions */}
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Edit"
+            title="Edit"
+            onClick={() => onEdit(inst)}
+          >
+            <Pencil className="h-3.5 w-3.5" />
+          </Button>
           {/* More menu */}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -283,8 +281,8 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
                     key={idx}
                     destructive={item.destructive}
                     disabled={item.disabled}
+                    disabledReason={item.disabledReason}
                     onSelect={() => handleMenuAction(item.action)}
-                    title={item.disabled ? item.disabledReason : undefined}
                   >
                     {item.label}
                   </DropdownMenuItem>

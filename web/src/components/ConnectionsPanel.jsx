@@ -14,12 +14,13 @@ export function ConnectionsButton({ inst }) {
     return (
       <Button
         variant="ghost"
-        size="icon"
+        size="sm"
         disabled
         title={disabled}
         aria-label={`Connections: ${disabled}`}
+        className="whitespace-nowrap"
       >
-        <PlugZap className="h-4 w-4" />
+        <PlugZap className="h-3.5 w-3.5 shrink-0" /> Connections
       </Button>
     );
   }
@@ -29,11 +30,12 @@ export function ConnectionsButton({ inst }) {
       <Popover.Trigger asChild>
         <Button
           variant="ghost"
-          size="icon"
+          size="sm"
           title="Connections"
           aria-label="Connections"
+          className="whitespace-nowrap"
         >
-          <Plug className="h-4 w-4" />
+          <Plug className="h-3.5 w-3.5 shrink-0" /> Connections
         </Button>
       </Popover.Trigger>
       <Popover.Portal>
@@ -55,23 +57,36 @@ export function ConnectionsButton({ inst }) {
 }
 
 function ConnectionRow({ item, inst }) {
-  const [copied, setCopied] = useState(false);
-  const [copying, setCopying] = useState(false);
-  const [copyError, setCopyError] = useState("");
+  const [urlCopied, setUrlCopied] = useState(false);
+  const [urlError, setUrlError] = useState("");
+  const [pwCopied, setPwCopied] = useState(false);
+  const [pwCopying, setPwCopying] = useState(false);
+  const [pwError, setPwError] = useState("");
+
+  async function handleCopyUrl() {
+    setUrlError("");
+    try {
+      await navigator.clipboard.writeText(item.url);
+      setUrlCopied(true);
+      setTimeout(() => setUrlCopied(false), 2000);
+    } catch {
+      setUrlError("Copy failed");
+    }
+  }
 
   async function handleCopyPassword() {
     if (!item.passwordKey) return;
-    setCopyError("");
-    setCopying(true);
+    setPwError("");
+    setPwCopying(true);
     try {
       const pw = await api.getInstancePasswords(inst.spec.id);
       await navigator.clipboard.writeText(passwordFor(pw, item.passwordKey));
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      setPwCopied(true);
+      setTimeout(() => setPwCopied(false), 2000);
     } catch (err) {
-      setCopyError(err.message);
+      setPwError(err.message);
     } finally {
-      setCopying(false);
+      setPwCopying(false);
     }
   }
 
@@ -86,55 +101,55 @@ function ConnectionRow({ item, inst }) {
           target="_blank"
           rel="noopener"
           className={cn(
-            "inline-flex h-6 w-6 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground",
+            "inline-flex items-center gap-0.5 rounded px-1 py-0.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground",
             "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
           )}
           title={`Open ${item.name}${usernameHint}`}
           aria-label={`Open ${item.name}${usernameHint}`}
         >
-          <ExternalLink className="h-3 w-3" />
+          <ExternalLink className="h-3 w-3" /> Open
         </a>
         <button
           type="button"
           className={cn(
-            "inline-flex h-6 w-6 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground",
+            "inline-flex items-center gap-0.5 rounded px-1 py-0.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground",
             "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50",
-            copyError && "text-destructive"
+            urlError && "text-destructive"
           )}
           title={`Copy ${item.name} URL`}
           aria-label={`Copy ${item.name} URL`}
-          onClick={async () => {
-            try {
-              await navigator.clipboard.writeText(item.url);
-              // Brief visual feedback on the copy URL button
-            } catch { /* noop */ }
-          }}
+          onClick={handleCopyUrl}
         >
-          <Copy className="h-3 w-3" />
+          {urlCopied
+            ? <Check className="h-3 w-3 text-emerald-400" />
+            : <Copy className="h-3 w-3" />
+          }
+          URL
         </button>
         {item.passwordKey && (
           <button
             type="button"
             className={cn(
-              "inline-flex h-6 w-6 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground",
+              "inline-flex items-center gap-0.5 rounded px-1 py-0.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50",
-              copyError && "text-destructive"
+              pwError && "text-destructive"
             )}
             title={`Copy ${item.name} password${usernameHint}`}
             aria-label={`Copy ${item.name} password${usernameHint}`}
             onClick={handleCopyPassword}
-            disabled={!!copying}
+            disabled={!!pwCopying}
           >
-            {copied
+            {pwCopied
               ? <Check className="h-3 w-3 text-emerald-400" />
-              : copying
+              : pwCopying
                 ? <span className="text-[9px]">…</span>
                 : <KeyRound className="h-3 w-3" />
             }
+            Password
           </button>
         )}
       </div>
-      {copyError && <span className="text-[10px] text-destructive">{copyError}</span>}
+      {(urlError || pwError) && <span className="text-[10px] text-destructive">{urlError || pwError}</span>}
     </div>
   );
 }

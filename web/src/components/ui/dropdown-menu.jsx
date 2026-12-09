@@ -22,17 +22,18 @@ export function DropdownMenuContent({ className, children, ...props }) {
   );
 }
 
-export function DropdownMenuItem({ className, children, destructive, ...props }) {
+export function DropdownMenuItem({ className, children, destructive, disabled, disabledReason, ...props }) {
   return (
     <DropdownMenuPrimitive.Item
       className={cn(
-        "relative flex w-full cursor-pointer select-none items-center rounded-sm px-2 py-1.5 text-sm outline-none hover:bg-muted focus:bg-muted data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
+        "relative flex w-full cursor-pointer select-none flex-col rounded-sm px-2 py-1.5 outline-none hover:bg-muted focus:bg-muted data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
         destructive && "text-destructive",
         className
       )}
       {...props}
     >
-      {children}
+      <span className="text-sm">{children}</span>
+      {disabled && disabledReason && <span className="text-[11px] text-muted-foreground">{disabledReason}</span>}
     </DropdownMenuPrimitive.Item>
   );
 }
