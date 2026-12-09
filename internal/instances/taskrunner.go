@@ -9,6 +9,7 @@ import (
 	"io"
 	"log"
 	"path"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -73,17 +74,17 @@ func taskMonitorScript(id string) string {
 
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\"'\"'") + "'" }
 
-func taskCLI(agent AgentType) ([]string, error) {
-	switch agent {
-	case AgentOpenCode:
-		return []string{"opencode", "run", "--auto", "--", `"$AGENTHIVE_INSTRUCTIONS"`}, nil
-	case AgentClaude:
-		return []string{"claude", "-p", "--dangerously-skip-permissions", "--", `"$AGENTHIVE_INSTRUCTIONS"`}, nil
-	case AgentCodex:
-		return []string{"codex", "exec", "--dangerously-bypass-approvals-and-sandbox", "--", `"$AGENTHIVE_INSTRUCTIONS"`}, nil
-	default:
-		return nil, fmt.Errorf("unsupported agent type")
+func taskArgShell(arg string) string {
+	if arg == `"$AGENTHIVE_INSTRUCTIONS"` {
+		return arg
 	}
+	if validTaskSessionID.MatchString(arg) && (strings.HasPrefix(arg, "ses_") || regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`).MatchString(arg)) {
+		return shellQuote(arg)
+	}
+	if regexp.MustCompile(`^[-A-Za-z0-9_./:]+$`).MatchString(arg) {
+		return arg
+	}
+	return shArg(arg)
 }
 
 func newTaskSessionID() (string, error) {
@@ -97,30 +98,69 @@ func newTaskSessionID() (string, error) {
 	return h[:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:], nil
 }
 
-func taskCLIFor(agent AgentType, sessionID string, continuing bool) ([]string, error) {
-	switch agent {
-	case AgentClaude:
-		args := []string{"claude", "-p", "--dangerously-skip-permissions"}
-		if continuing {
-			args = append(args, "--resume", shellQuote(sessionID))
-		} else {
-			args = append(args, "--session-id", shellQuote(sessionID))
-		}
-		return append(args, "--", `"$AGENTHIVE_INSTRUCTIONS"`), nil
-	case AgentCodex:
-		if continuing {
-			return []string{"codex", "exec", "resume", shellQuote(sessionID), "--dangerously-bypass-approvals-and-sandbox", "--", `"$AGENTHIVE_INSTRUCTIONS"`}, nil
-		}
-		return []string{"codex", "exec", "--dangerously-bypass-approvals-and-sandbox", "--", `"$AGENTHIVE_INSTRUCTIONS"`}, nil
-	case AgentOpenCode:
-		args := []string{"opencode", "run", "--auto", "--format", "json"}
-		if continuing && sessionID != "" {
-			args = append(args, "--session", shellQuote(sessionID))
-		}
-		return append(args, "--", `"$AGENTHIVE_INSTRUCTIONS"`), nil
-	default:
-		return taskCLI(agent)
+var validTaskSessionID = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
+
+func taskCommandShell(args []string) string {
+	parts := make([]string, len(args))
+	for i, arg := range args {
+		parts[i] = taskArgShell(arg)
 	}
+	return strings.Join(parts, " ")
+}
+
+func continuingRequest(req TaskRequest) bool { return req.ContinueTask != "" }
+
+func taskCommand(spec *v1alpha1.AgentDefinitionSpec, sessionID string, continuing bool) ([]string, error) {
+	if spec == nil || spec.Task == nil || len(spec.Task.Command) == 0 {
+		return nil, fmt.Errorf("agent definition has no task command")
+	}
+	if continuing && (spec.Task.Session == nil || sessionID == "") {
+		return nil, fmt.Errorf("agent definition does not support task continuation")
+	}
+	if sessionID != "" && !validTaskSessionID.MatchString(sessionID) {
+		return nil, fmt.Errorf("invalid task session id")
+	}
+	ctx := map[string]interface{}{"sessionId": sessionID}
+	args := make([]string, len(spec.Task.Command))
+	for i, raw := range spec.Task.Command {
+		rendered, err := renderDefinitionString(raw, ctx)
+		if err != nil {
+			return nil, err
+		}
+		args[i] = rendered
+	}
+	if spec.Task.Output == "adapter" {
+		if a, ok := adapterFor(spec.Adapter).(taskOutputAdapter); ok {
+			args = append(args, a.TaskArgs()...)
+		}
+	}
+	var additions []string
+	if spec.Task.Session != nil {
+		configured := spec.Task.Session.StartArgs
+		if continuing {
+			configured = spec.Task.Session.ResumeArgs
+		}
+		if configured != nil {
+			for _, raw := range configured.Args {
+				rendered, err := renderDefinitionString(raw, ctx)
+				if err != nil {
+					return nil, err
+				}
+				additions = append(additions, rendered)
+			}
+			if configured.Position == "afterFirst" && len(args) > 0 {
+				position := 1
+				if len(args) > 1 {
+					position = 2
+				}
+				args = append(append(append([]string{}, args[:position]...), additions...), args[position:]...)
+				additions = nil
+			}
+		}
+	}
+	args = append(args, additions...)
+	args = append(args, "--", `"$AGENTHIVE_INSTRUCTIONS"`)
+	return args, nil
 }
 
 // openCodeProjectAwk turns `opencode run --format json` events into the
@@ -191,7 +231,8 @@ substr($0, 1, 1) != "{" { print; fflush(); next }
 `
 
 func taskRunnerScript(agent AgentType, id, workdir string, req TaskRequest) (string, error) {
-	cli, err := taskCLI(agent)
+	spec := agentSpecFor(agent)
+	cli, err := taskCommand(spec, req.sessionID, req.ContinueTask != "")
 	if err != nil {
 		return "", err
 	}
@@ -218,37 +259,36 @@ func taskRunnerScript(agent AgentType, id, workdir string, req TaskRequest) (str
 	}
 	b.WriteString("AGENTHIVE_INSTRUCTIONS=$(cat \"$TASK_DIR/instructions\")\nexport AGENTHIVE_INSTRUCTIONS\n")
 	b.WriteString("if [ ! -s \"$TASK_DIR/instructions\" ]; then echo 'task setup: instructions file is empty'; finish 125; fi\n")
-	if agent == AgentClaude || agent == AgentCodex || agent == AgentOpenCode {
+	if spec.Task.Session != nil {
 		sessionID := req.sessionID
-		if sessionID == "" && agent == AgentClaude {
-			sessionID, err = newTaskSessionID()
-			if err != nil {
-				return "", err
-			}
-		}
 		if sessionID != "" {
 			b.WriteString("printf '%s\\n' " + shellQuote(sessionID) + " > \"$TASK_DIR/session.id\"\n")
 		}
-		cli, err = taskCLIFor(agent, sessionID, req.ContinueTask != "")
-		if err != nil {
-			return "", err
-		}
-		if agent == AgentCodex && req.ContinueTask == "" {
-			b.WriteString("timeout -k 10s " + fmt.Sprintf("%ds", req.TimeoutSeconds) + " " + strings.Join(cli, " ") + "\n")
-			b.WriteString("rc=$?; sed -n 's/.*session id: \\([0-9a-f-][0-9a-f-]*\\).*/\\1/p' \"$TASK_DIR/out.log\" | head -n 1 > \"$TASK_DIR/session.id\"\nfinish \"$rc\"\n")
+		if spec.Task.Session.FromOutput != "" && !continuingRequest(req) {
+			b.WriteString("timeout -k 10s " + fmt.Sprintf("%ds", req.TimeoutSeconds) + " " + taskCommandShell(cli) + "\n")
+			// The definition's regex (an extended regex with one capture
+			// group, validated with the definition) is used as is with sed -E;
+			// "/" and the shell quote are escaped for the s/// command.
+			pattern := strings.ReplaceAll(spec.Task.Session.FromOutput, "/", `\/`)
+			pattern = strings.ReplaceAll(pattern, "'", `'\''`)
+			b.WriteString("rc=$?; sed -n -E 's/.*" + pattern + ".*/\\1/p' \"$TASK_DIR/out.log\" | head -n 1 > \"$TASK_DIR/session.id\"\nfinish \"$rc\"\n")
 			return b.String(), nil
 		}
-		if agent == AgentOpenCode {
+		if spec.Task.Output == "adapter" {
 			// Stream opencode's JSON events through the projector so the
 			// live log shows readable text as it arrives (not after the
 			// CLI exits), keep the raw events private, and keep the CLI's
 			// exit code (a pipeline would report the projector's).
-			b.WriteString("{ timeout -k 10s " + fmt.Sprintf("%ds", req.TimeoutSeconds) + " " + strings.Join(cli, " ") + " 2>&1; echo $? > \"$TASK_DIR/cli.rc\"; } | tee \"$TASK_DIR/events.jsonl\" | awk -v sidfile=\"$TASK_DIR/session.id\" " + shellQuote(openCodeProjectAwk) + "\n")
+			adapter, ok := adapterFor(spec.Adapter).(taskOutputAdapter)
+			if !ok {
+				return "", fmt.Errorf("agent definition %q requests adapter task output without a task output adapter", agent)
+			}
+			b.WriteString("{ timeout -k 10s " + fmt.Sprintf("%ds", req.TimeoutSeconds) + " " + taskCommandShell(cli) + " 2>&1; echo $? > \"$TASK_DIR/cli.rc\"; } | tee \"$TASK_DIR/events.jsonl\" | awk -v sidfile=\"$TASK_DIR/session.id\" " + shellQuote(adapter.TaskOutput()) + "\n")
 			b.WriteString("rc=$(cat \"$TASK_DIR/cli.rc\" 2>/dev/null); finish \"${rc:-1}\"\n")
 			return b.String(), nil
 		}
 	}
-	b.WriteString("timeout -k 10s " + fmt.Sprintf("%ds", req.TimeoutSeconds) + " " + strings.Join(cli, " ") + "\n")
+	b.WriteString("timeout -k 10s " + fmt.Sprintf("%ds", req.TimeoutSeconds) + " " + taskCommandShell(cli) + "\n")
 	b.WriteString("rc=$?\nfinish \"$rc\"\n")
 	return b.String(), nil
 }
@@ -291,6 +331,10 @@ func (p *Provisioner) StartTask(ctx context.Context, instanceID string, req Task
 		return TaskRecord{}, fmt.Errorf("%w: agent is not Running", ErrTaskConflict)
 	}
 	if req.ContinueTask != "" {
+		definition := agentSpecFor(AgentType(cr.Spec.AgentType))
+		if definition == nil || definition.Task == nil || definition.Task.Session == nil {
+			return TaskRecord{}, fmt.Errorf("%w: agent definition does not support task continuation", ErrTaskConflict)
+		}
 		parent, lookupErr := p.TaskRecord(ctx, instanceID, req.ContinueTask)
 		if lookupErr != nil {
 			return TaskRecord{}, lookupErr
@@ -299,7 +343,7 @@ func (p *Provisioner) StartTask(ctx context.Context, instanceID string, req Task
 		if err != nil {
 			return TaskRecord{}, err
 		}
-	} else if AgentType(cr.Spec.AgentType) == AgentClaude {
+	} else if definition := agentSpecFor(AgentType(cr.Spec.AgentType)); definition != nil && definition.Task != nil && definition.Task.Session != nil && definition.Task.Session.Generate == "uuid" {
 		req.sessionID, err = newTaskSessionID()
 		if err != nil {
 			return TaskRecord{}, err
