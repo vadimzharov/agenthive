@@ -4,7 +4,13 @@ The **Settings** page (admins only) holds fleet-wide settings.
 
 ![Settings page](../images/settings.png)
 
-- **Agent images** and **Agent resources**: defaults per agent type.
+- **Agent images** and **Agent resources**: defaults per agent type,
+  stored on the built-in agent definitions. Saving a different image
+  marks the definition **Version pinned**; saving different resources
+  marks it **Edited** on the **Harness** page's **Agents** tab. Leaving
+  a field empty resets that value to the built-in one. **Reset to
+  built-in** on the **Agents** tab undoes both. Existing overrides
+  migrate to the definitions automatically on upgrade.
 - **Storage**: the StorageClass for new agents' volumes.
 - **Default PVC sizes**: the config, data and workspace volume sizes new
   agents get when the create dialog leaves them empty (10Gi, 40Gi and 40Gi
