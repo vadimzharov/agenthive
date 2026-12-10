@@ -428,10 +428,12 @@ func run() error {
 		}
 		source := &metrics.KubernetesSource{Discovery: discoveryClient, Dynamic: dyn, Cache: liveStateCache}
 		go func() {
-			if !mgr.GetCache().WaitForCacheSync(ctx) {
+			if !mgr.GetCache().WaitForCacheSync(ctx) || !liveStateCache.WaitForCacheSync(ctx) {
 				return
 			}
-			metricsService.Run(ctx, source, func() bool { return true }, func(ctx context.Context) (map[string]bool, error) {
+			metricsService.Run(ctx, source, liveStateCache.WaitForCacheSync, func(ctx context.Context) (map[string]bool, error) {
+				// Store.List returns an error on failed reads; cleanup treats that
+				// error as unsafe and never interprets an empty failed result as authoritative.
 				specs, err := store.List(ctx)
 				if err != nil {
 					return nil, err
