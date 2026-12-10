@@ -27,7 +27,10 @@ func readWaitRequest(method, path string, key bool) *http.Request {
 
 func addRunningReadWaitTask(t *testing.T, s *testServer) string {
 	t.Helper()
-	spec := s.addTaskInstance(t)
+	spec := instances.StoredSpec{Name: "wait-task-record", ID: "abc123def456", Namespace: "hive-abc123def456", Mode: "task", WorkloadName: "opencode-01", TaskStatus: "Running", Owner: "local:alice"}
+	if err := s.store.Reserve(context.Background(), spec, "wait-task-record"); err != nil {
+		t.Fatal(err)
+	}
 	record := instances.TaskRecord{ID: readWaitTaskID, Status: "Running", CreatedAt: readWaitTimePtr(time.Now().UTC()), RequestedBy: "local:alice"}
 	if err := s.store.SaveTaskRecord(context.Background(), spec.ID, record, ""); err != nil {
 		t.Fatal(err)
