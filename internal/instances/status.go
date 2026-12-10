@@ -33,7 +33,14 @@ import (
 // from the cluster directly only until it has observed the instance once.
 func computeStatus(ctx context.Context, client kubernetes.Interface, spec StoredSpec) (Phase, string) {
 	if spec.WorkloadPhase != "" || spec.Provisioning || spec.Deleting {
-		return phaseFor(spec, Phase(spec.WorkloadPhase), spec.WorkloadMessage)
+		phase, msg := phaseFor(spec, Phase(spec.WorkloadPhase), spec.WorkloadMessage)
+		// While provisioning, show the clone hook's live progress if it exists.
+		if phase == PhaseProvisioning {
+			if progress := cloneHookProgress(ctx, client, spec); progress != "" {
+				msg = "creating: " + progress
+			}
+		}
+		return phase, msg
 	}
 	live, msg := computeLiveStatus(ctx, client, spec)
 	return phaseFor(spec, live, msg)

@@ -540,50 +540,55 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 	return applyResult{appliedSkills: customSkillContentHashes(skills), steps: steps.steps, renderedWith: renderedWith, buildkitCertExpires: ptrTime(buildkitCertExpires), buildkitIsolation: appliedIsolation}, nil
 }
 
-// cloneHookStatus summarizes the pre-install clone Job for create failures.
-// It intentionally reads pod status only; it never reads logs or Secrets.
-func (p *Provisioner) cloneHookStatus(ctx context.Context, spec StoredSpec) string {
-	pods, err := p.k8s.CoreV1().Pods(spec.Namespace).List(ctx, metav1.ListOptions{LabelSelector: "job-name=" + spec.releaseName() + "-clone-repo"})
+// cloneHookProgress returns a human-readable progress message for the
+// pre-install clone Job, or "" when the clone pod does not exist. It
+// reads pod status only (no logs, no Secrets). Used both for the live
+// status message while an agent is being created, and for the failure
+// message when Helm gives up.
+func cloneHookProgress(ctx context.Context, client kubernetes.Interface, spec StoredSpec) string {
+	pods, err := client.CoreV1().Pods(spec.Namespace).List(ctx, metav1.ListOptions{LabelSelector: "job-name=" + spec.releaseName() + "-clone-repo"})
 	if err != nil || len(pods.Items) == 0 {
 		return ""
 	}
-	pod := &pods.Items[0]
-	podData := p.podDetails(ctx, spec, pod)
-	detail := podData.Phase
-	for _, condition := range podData.Conditions {
-		if condition.Type == string(corev1.PodScheduled) && condition.Status == string(corev1.ConditionFalse) && condition.Message != "" {
-			if podData.Phase == string(corev1.PodPending) && strings.Contains(strings.ToLower(condition.Message), "unbound immediate persistentvolumeclaims") {
+	return clonePodDetail(&pods.Items[0])
+}
+
+// clonePodDetail extracts a progress or failure summary from a clone pod's
+// status. It works directly from *corev1.Pod (no Provisioner needed), so
+// it can be called from computeStatus as well as from the reconcile path.
+func clonePodDetail(pod *corev1.Pod) string {
+	detail := string(pod.Status.Phase)
+	for _, c := range pod.Status.Conditions {
+		if c.Type == corev1.PodScheduled && c.Status == corev1.ConditionFalse && c.Message != "" {
+			if pod.Status.Phase == corev1.PodPending && strings.Contains(strings.ToLower(c.Message), "unbound immediate persistentvolumeclaims") {
 				detail = "pending: waiting for volumes (unbound PersistentVolumeClaims)"
 			} else {
-				detail += " (" + condition.Message + ")"
+				detail += " (" + c.Message + ")"
 			}
 			break
 		}
 	}
-	for _, container := range podData.Containers {
-		if container.State == "waiting" && container.Reason != "" {
-			detail = container.Reason
-			if container.Reason == "ImagePullBackOff" || container.Reason == "ErrImagePull" {
-				detail += " (" + container.Image + ")"
+	for _, cs := range pod.Status.ContainerStatuses {
+		if cs.State.Waiting != nil && cs.State.Waiting.Reason != "" {
+			detail = cs.State.Waiting.Reason
+			if cs.State.Waiting.Reason == "ImagePullBackOff" || cs.State.Waiting.Reason == "ErrImagePull" {
+				detail += " (" + cs.Image + ")"
 			}
 			break
 		}
-		if container.State == "terminated" && (container.Name == "clone" || (container.ExitCode != nil && *container.ExitCode != 0)) {
-			code := 0
-			if container.ExitCode != nil {
-				code = int(*container.ExitCode)
-			}
-			if strings.Contains(container.Message, "git clone timed out after") {
-				detail = strings.ReplaceAll(container.Message, "\037", " ")
+		if cs.State.Terminated != nil && (cs.Name == "clone" || cs.State.Terminated.ExitCode != 0) {
+			code := cs.State.Terminated.ExitCode
+			if strings.Contains(cs.State.Terminated.Message, "git clone timed out after") {
+				detail = strings.ReplaceAll(cs.State.Terminated.Message, "\037", " ")
 			} else {
 				detail = fmt.Sprintf("failed (exit %d)", code)
 			}
 			break
 		}
-		if container.State == "running" && container.Name == "clone" {
-			startedAt := container.StartedAt
+		if cs.State.Running != nil && cs.Name == "clone" {
+			startedAt := cs.State.Running.StartedAt
 			if startedAt == nil {
-				startedAt = podData.StartedAt
+				startedAt = pod.Status.StartTime
 			}
 			if startedAt != nil {
 				detail = "running for " + time.Since(startedAt.Time).Round(time.Second).String() + " (git clone still running)"
@@ -591,6 +596,16 @@ func (p *Provisioner) cloneHookStatus(ctx context.Context, spec StoredSpec) stri
 				detail = "running (git clone still running)"
 			}
 		}
+	}
+	return detail
+}
+
+// cloneHookStatus summarizes the pre-install clone Job for create failures.
+// It intentionally reads pod status only; it never reads logs or Secrets.
+func (p *Provisioner) cloneHookStatus(ctx context.Context, spec StoredSpec) string {
+	detail := cloneHookProgress(ctx, p.k8s, spec)
+	if detail == "" {
+		return ""
 	}
 	return truncate("hook clone-repo: pod "+detail, 240)
 }
