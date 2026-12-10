@@ -42,12 +42,13 @@ Persistent agents can use these interactive surfaces.
 command. Use it for agent-specific directory setup or migration. Keep it
 repeatable: it runs again when the pod starts.
 
-For task mode, provide `task.command` as an argument array. The task prompt is
-available in `AGENT_TASK_INSTRUCTIONS`; include it in the CLI's prompt input
-using the command syntax your agent supports. If the CLI supports continuing
+For task mode, provide `task.command` as an argument array. AgentHive appends
+the task instructions to this command as `-- "$AGENT_TASK_INSTRUCTIONS"`, so
+the CLI must accept its prompt after `--`. If the CLI supports continuing
 sessions, configure `task.session` to generate or capture a session ID and
-set the start and resume arguments. Set `task.output` to `text` for captured
-text output, or `adapter` when an adapter extracts it.
+set the start and resume arguments. A `task.session` block marks the
+definition as able to continue tasks (`canContinue`). Set `task.output` to
+`text` for captured text output, or `adapter` when an adapter extracts it.
 
 ## Choose paths, saved config and files
 
