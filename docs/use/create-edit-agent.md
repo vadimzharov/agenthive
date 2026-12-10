@@ -82,7 +82,9 @@ shows its definition icon (or short label), display name and summary. The
 available options can change as an administrator adds or disables agent
 definitions.
 
-The built-in definitions are:
+The built-in definitions are listed below. Administrators can add more; see
+[Create your own agent](../admin/create-your-own-agent.md). Each definition
+sets its own interface, config files and installation method.
 
 | Type | UI | Config file | Installation |
 |---|---|---|---|
@@ -96,6 +98,11 @@ package and version as read-only; the version is managed in the definition.
 
 The agent type **can't be changed after creation**; the edit dialog shows
 it locked, "set at creation".
+
+The built-in definitions above describe their own interface and saved config
+format. For custom definitions, those behaviors come from the definition's
+commands, paths and `saveConfig` settings; see the
+[AgentDefinition field reference](../reference/agent-definition.md).
 
 ### Mode {#mode}
 
