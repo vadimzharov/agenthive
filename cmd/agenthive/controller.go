@@ -129,6 +129,53 @@ func newControllerManager(restConfig *rest.Config, namespace string) (ctrl.Manag
 	return mgr, nil
 }
 
+type liveStateCacheRunnable struct {
+	c      cache.Cache
+	reader *instances.CachedLiveStateReader
+}
+
+func (r liveStateCacheRunnable) Start(ctx context.Context) error {
+	started := make(chan error, 1)
+	go func() {
+		started <- r.c.Start(ctx)
+	}()
+	go func() {
+		if !r.c.WaitForCacheSync(ctx) {
+			r.reader.MarkSynced(false)
+			return
+		}
+		select {
+		case <-started:
+			r.reader.MarkSynced(false)
+		case <-ctx.Done():
+			r.reader.MarkSynced(false)
+		default:
+			r.reader.MarkSynced(true)
+			select {
+			case <-started:
+				r.reader.MarkSynced(false)
+			case <-ctx.Done():
+				r.reader.MarkSynced(false)
+			}
+		}
+	}()
+	return nil
+}
+func (r liveStateCacheRunnable) NeedLeaderElection() bool { return false }
+
+func addLiveStateCache(mgr ctrl.Manager, provisioner *instances.Provisioner) error {
+	c, err := instances.NewLiveStateCache(mgr.GetConfig())
+	if err != nil {
+		return fmt.Errorf("creating live-state cache: %w", err)
+	}
+	r := instances.NewCachedLiveStateReader(provisioner.KubernetesClient(), c)
+	provisioner.SetLiveStateReader(r)
+	if err := mgr.Add(liveStateCacheRunnable{c: c, reader: r}); err != nil {
+		return fmt.Errorf("adding live-state cache: %w", err)
+	}
+	return nil
+}
+
 type internalTLSRunnable struct{ controller agenthivetls.Controller }
 
 func (r internalTLSRunnable) Start(ctx context.Context) error { r.controller.Start(ctx); return nil }

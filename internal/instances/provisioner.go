@@ -53,6 +53,7 @@ import (
 // directly, not the typed clientset k8s already is.
 type Provisioner struct {
 	k8s                      kubernetes.Interface
+	liveStateReader          LiveStateReader
 	dyn                      dynamic.Interface
 	helm                     *helmutil.Installer
 	store                    *Store
@@ -153,7 +154,7 @@ func (p *Provisioner) AuditInstanceKey(ctx context.Context, action string, spec 
 }
 
 func NewProvisioner(k8s kubernetes.Interface, dyn dynamic.Interface, restConfig *rest.Config, helm *helmutil.Installer, store *Store, creds CredentialReader, agentSettings *AgentSettingsStore, savedConfigs *SavedConfigStore, cfg ProvisionerConfig, customSkills *CustomSkillManager) *Provisioner {
-	p := &Provisioner{k8s: k8s, dyn: dyn, restConfig: restConfig, helm: helm, store: store, creds: creds, agentSettings: agentSettings, savedConfigs: savedConfigs, cfg: cfg, customSkills: customSkills}
+	p := &Provisioner{k8s: k8s, liveStateReader: directLiveStateReader{client: k8s}, dyn: dyn, restConfig: restConfig, helm: helm, store: store, creds: creds, agentSettings: agentSettings, savedConfigs: savedConfigs, cfg: cfg, customSkills: customSkills}
 	if store != nil {
 		store.setOnChange(p.invalidateInstanceList)
 	}
@@ -172,6 +173,18 @@ func NewProvisioner(k8s kubernetes.Interface, dyn dynamic.Interface, restConfig 
 	p.hostCache = newHostnameCache(p.buildHostIndex)
 	return p
 }
+
+// SetLiveStateReader changes only the read path used by list response
+// assembly. Reconciliation and mutation paths continue to use p.k8s.
+func (p *Provisioner) SetLiveStateReader(reader LiveStateReader) {
+	if reader != nil {
+		p.liveStateReader = reader
+	}
+}
+
+// KubernetesClient returns the direct client for wiring read overlays. Callers
+// must not use it for list-response reads after installing a LiveStateReader.
+func (p *Provisioner) KubernetesClient() kubernetes.Interface { return p.k8s }
 
 // SetCapabilityClient sets the controller-runtime client used to read
 // AgentCapability CRs for extension rendering. Only needed for extension
@@ -2793,12 +2806,17 @@ func (p *Provisioner) credentialMetadata(ctx context.Context) map[string]Credent
 }
 
 func (p *Provisioner) toInstanceWithLibraryAndFingerprint(ctx context.Context, spec StoredSpec, library map[string]string, inputs renderInputs, settingsErr error, chartHash string) *Instance {
-	phase, msg := computeStatus(ctx, p.k8s, spec)
+	reader := p.liveStateReader
+	if reader == nil {
+		reader = directLiveStateReader{client: p.k8s}
+	}
+	readClient := reader.Client()
+	phase, msg := computeStatus(ctx, readClient, spec)
 	inst := &Instance{Spec: spec, SystemTags: systemTags(spec, ctx), Phase: phase, Message: msg}
 	var instancePVCs *corev1.PersistentVolumeClaimList
 	if firstNonEmpty(spec.Mode, "persistent") == "persistent" && p.k8s != nil {
 		inst.Volumes = map[string]InstanceVolume{}
-		instancePVCs, _ = p.k8s.CoreV1().PersistentVolumeClaims(spec.Namespace).List(ctx, metav1.ListOptions{})
+		instancePVCs, _ = readClient.CoreV1().PersistentVolumeClaims(spec.Namespace).List(ctx, metav1.ListOptions{})
 		pvcByName := map[string]*corev1.PersistentVolumeClaim{}
 		if instancePVCs != nil {
 			for i := range instancePVCs.Items {
@@ -2854,9 +2872,9 @@ func (p *Provisioner) toInstanceWithLibraryAndFingerprint(ctx context.Context, s
 	inst.TaskStartedAt = spec.TaskStartedAt
 	inst.TaskCompletedAt = spec.TaskCompletedAt
 	if firstNonEmpty(spec.Mode, "persistent") == "persistent" && p.k8s != nil {
-		inst.RestartState = p.computeRestartStateWithPVCs(ctx, spec, instancePVCs)
+		inst.RestartState = p.computeRestartStateWithPVCsUsing(ctx, spec, instancePVCs, readClient)
 	} else {
-		inst.RestartState = p.computeRestartState(ctx, spec)
+		inst.RestartState = p.computeRestartStateUsing(ctx, spec, readClient)
 	}
 	inst.SkillsOutdated = computeSkillsOutdated(spec, library)
 	inst.RequestID = spec.RequestID
@@ -2882,7 +2900,7 @@ func (p *Provisioner) toInstanceWithLibraryAndFingerprint(ctx context.Context, s
 		inst.UpdateAvailable = ua
 	}
 	if spec.Mode != "task" && p.k8s != nil {
-		if sts, err := p.k8s.AppsV1().StatefulSets(spec.Namespace).Get(ctx, spec.workloadName(), metav1.GetOptions{}); err == nil && len(sts.Spec.VolumeClaimTemplates) > 0 {
+		if sts, err := readClient.AppsV1().StatefulSets(spec.Namespace).Get(ctx, spec.workloadName(), metav1.GetOptions{}); err == nil && len(sts.Spec.VolumeClaimTemplates) > 0 {
 			if inst.UpdateAvailable == nil {
 				renderedBy := "unknown"
 				if spec.RenderedWithCR != nil {

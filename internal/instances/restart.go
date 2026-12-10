@@ -13,6 +13,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/kubernetes"
 )
 
 // "Restart pending" (issue #48, extended by #56). Editing an instance
@@ -89,19 +90,27 @@ type objectRef struct {
 // listing things just mean "can't tell" -- returned as not pending, so a
 // transient API error never shows a false badge.
 func (p *Provisioner) computeRestartState(ctx context.Context, spec StoredSpec) RestartState {
+	return p.computeRestartStateUsing(ctx, spec, p.k8s)
+}
+
+func (p *Provisioner) computeRestartStateUsing(ctx context.Context, spec StoredSpec, k8s kubernetes.Interface) RestartState {
 	var pvcs *corev1.PersistentVolumeClaimList
 	if spec.Mode != "task" {
-		pvcs, _ = p.k8s.CoreV1().PersistentVolumeClaims(spec.Namespace).List(ctx, metav1.ListOptions{})
+		pvcs, _ = k8s.CoreV1().PersistentVolumeClaims(spec.Namespace).List(ctx, metav1.ListOptions{})
 	}
-	return p.computeRestartStateWithPVCs(ctx, spec, pvcs)
+	return p.computeRestartStateWithPVCsUsing(ctx, spec, pvcs, k8s)
 }
 
 func (p *Provisioner) computeRestartStateWithPVCs(ctx context.Context, spec StoredSpec, pvcs *corev1.PersistentVolumeClaimList) RestartState {
+	return p.computeRestartStateWithPVCsUsing(ctx, spec, pvcs, p.k8s)
+}
+
+func (p *Provisioner) computeRestartStateWithPVCsUsing(ctx context.Context, spec StoredSpec, pvcs *corev1.PersistentVolumeClaimList, k8s kubernetes.Interface) RestartState {
 	var state RestartState
 	if spec.Mode == "task" {
 		return state
 	}
-	workloads, err := p.workloadRestartStates(ctx, spec)
+	workloads, err := p.workloadRestartStatesUsing(ctx, spec, k8s)
 	if err != nil {
 		return state
 	}
@@ -149,43 +158,47 @@ func (p *Provisioner) computeRestartStateWithPVCs(ctx context.Context, spec Stor
 // instance, so listing it is the full set without a per-capability list
 // to keep in sync.
 func (p *Provisioner) workloadRestartStates(ctx context.Context, spec StoredSpec) ([]workloadRestartState, error) {
+	return p.workloadRestartStatesUsing(ctx, spec, p.k8s)
+}
+
+func (p *Provisioner) workloadRestartStatesUsing(ctx context.Context, spec StoredSpec, k8s kubernetes.Interface) ([]workloadRestartState, error) {
 	ns := spec.Namespace
 	changed := map[objectRef]time.Time{}
 	var out []workloadRestartState
 
 	// Process the instance namespace.
-	stsList, err := p.k8s.AppsV1().StatefulSets(ns).List(ctx, metav1.ListOptions{})
+	stsList, err := k8s.AppsV1().StatefulSets(ns).List(ctx, metav1.ListOptions{})
 	if err != nil {
 		return nil, fmt.Errorf("listing StatefulSets: %w", err)
 	}
-	deployList, err := p.k8s.AppsV1().Deployments(ns).List(ctx, metav1.ListOptions{})
+	deployList, err := k8s.AppsV1().Deployments(ns).List(ctx, metav1.ListOptions{})
 	if err != nil {
 		return nil, fmt.Errorf("listing Deployments: %w", err)
 	}
-	pods, err := p.k8s.CoreV1().Pods(ns).List(ctx, metav1.ListOptions{})
+	pods, err := k8s.CoreV1().Pods(ns).List(ctx, metav1.ListOptions{})
 	if err != nil {
 		return nil, fmt.Errorf("listing pods: %w", err)
 	}
-	lastChanged := p.lastChangedForNS(ctx, ns, changed)
+	lastChanged := lastChangedForNS(ctx, k8s, ns, changed)
 	out = appendWorkloads(out, stsList.Items, deployList.Items, pods.Items, spec, lastChanged)
 
 	// Also process the build namespace when buildkit is enabled, so
 	// buildkitd's consumed Secrets (e.g. docker-config) are tracked.
 	if spec.BuildkitEnabled {
 		buildNS := spec.buildNamespace()
-		buildSTS, err := p.k8s.AppsV1().StatefulSets(buildNS).List(ctx, metav1.ListOptions{})
+		buildSTS, err := k8s.AppsV1().StatefulSets(buildNS).List(ctx, metav1.ListOptions{})
 		if err != nil {
 			return nil, fmt.Errorf("listing StatefulSets in build namespace: %w", err)
 		}
-		buildDeploys, err := p.k8s.AppsV1().Deployments(buildNS).List(ctx, metav1.ListOptions{})
+		buildDeploys, err := k8s.AppsV1().Deployments(buildNS).List(ctx, metav1.ListOptions{})
 		if err != nil {
 			return nil, fmt.Errorf("listing Deployments in build namespace: %w", err)
 		}
-		buildPods, err := p.k8s.CoreV1().Pods(buildNS).List(ctx, metav1.ListOptions{})
+		buildPods, err := k8s.CoreV1().Pods(buildNS).List(ctx, metav1.ListOptions{})
 		if err != nil {
 			return nil, fmt.Errorf("listing pods in build namespace: %w", err)
 		}
-		buildLastChanged := p.lastChangedForNS(ctx, buildNS, changed)
+		buildLastChanged := lastChangedForNS(ctx, k8s, buildNS, changed)
 		out = appendWorkloads(out, buildSTS.Items, buildDeploys.Items, buildPods.Items, spec, buildLastChanged)
 	}
 
@@ -196,6 +209,10 @@ func (p *Provisioner) workloadRestartStates(ctx context.Context, spec StoredSpec
 // time of a Secret or ConfigMap in the given namespace, caching results
 // in the shared `changed` map.
 func (p *Provisioner) lastChangedForNS(ctx context.Context, ns string, changed map[objectRef]time.Time) func(objectRef) (time.Time, bool) {
+	return lastChangedForNS(ctx, p.k8s, ns, changed)
+}
+
+func lastChangedForNS(ctx context.Context, k8s kubernetes.Interface, ns string, changed map[objectRef]time.Time) func(objectRef) (time.Time, bool) {
 	return func(ref objectRef) (time.Time, bool) {
 		if t, ok := changed[ref]; ok {
 			return t, !t.IsZero()
@@ -204,12 +221,12 @@ func (p *Provisioner) lastChangedForNS(ctx context.Context, ns string, changed m
 		var err error
 		if ref.kind == "Secret" {
 			var s *corev1.Secret
-			if s, err = p.k8s.CoreV1().Secrets(ns).Get(ctx, ref.name, metav1.GetOptions{}); err == nil {
+			if s, err = k8s.CoreV1().Secrets(ns).Get(ctx, ref.name, metav1.GetOptions{}); err == nil {
 				meta = s.ObjectMeta
 			}
 		} else {
 			var c *corev1.ConfigMap
-			if c, err = p.k8s.CoreV1().ConfigMaps(ns).Get(ctx, ref.name, metav1.GetOptions{}); err == nil {
+			if c, err = k8s.CoreV1().ConfigMaps(ns).Get(ctx, ref.name, metav1.GetOptions{}); err == nil {
 				meta = c.ObjectMeta
 			}
 		}

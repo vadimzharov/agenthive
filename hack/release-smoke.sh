@@ -1760,7 +1760,7 @@ run_upgrade_rerender() {
     local agent payload instance id release ns status
     local -a agent_order=(opencode claude codex)
     local old_manifest old_values new_manifest
-    local pruned_count=0 pruned_kinds="" identical_count=0 prev_only_count=0
+    local pruned_count=0 pruned_kinds="" identical_count=0 prev_only_count=0 buildkit_wait=0
 
     if [[ -z "$prev" ]]; then
         # Review point 6: select highest stable v* below running version.
@@ -1965,6 +1965,23 @@ run_upgrade_rerender() {
             git -C "$(dirname "$0")/.." worktree remove "$tree" --force >/dev/null 2>&1 || true
             return 0
         }
+        # BuildKit restarts asynchronously after the Helm re-render. During
+        # that short window the API reports Degraded with "running, not ready
+        # yet" even though Helm is deployed; wait for that specific transient
+        # readiness state before asserting the final phase below.
+        buildkit_wait=0
+        while [[ $(jq -r '.phase' <<<"$instance") == Degraded &&
+                 $(jq -r '.message // empty' <<<"$instance") == *"buildkitd: "*"not ready yet"* &&
+                 $buildkit_wait -lt 120 ]]; do
+            sleep 5
+            buildkit_wait=$((buildkit_wait + 5))
+            instance=$(ah_curl_short "$AH/api/instances/$id") || {
+                fail_row "$row" "$((SECONDS-start))s" "could not GET instance while BuildKit became ready"
+                rm -f "$old_manifest" "$old_values" "$new_manifest"
+                git -C "$(dirname "$0")/.." worktree remove "$tree" --force >/dev/null 2>&1 || true
+                return 0
+            }
+        done
         if [[ "$status" != deployed || $(jq -r '.phase' <<<"$instance") != Running || -n $(jq -r '.applyError // empty' <<<"$instance") ]]; then
             fail_row "$row" "$((SECONDS-start))s" "$release status=$status phase=$(jq -r '.phase' <<<"$instance")"
             rm -f "$old_manifest" "$old_values" "$new_manifest"

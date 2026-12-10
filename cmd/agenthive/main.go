@@ -229,6 +229,9 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	if err := addLiveStateCache(mgr, provisioner); err != nil {
+		return err
+	}
 	// Seed built-in AgentCapability objects before the controller starts.
 	// Seed built-in capabilities before the controller starts. Uses a non-caching client
 	// since the manager's cache hasn't started yet.
