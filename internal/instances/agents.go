@@ -3,8 +3,6 @@ package instances
 import (
 	"context"
 	"fmt"
-
-	"github.com/vadimzharov/agenthive/internal/agentseeds"
 )
 
 // AgentType selects which coding agent an instance runs -- see
@@ -137,12 +135,7 @@ var agentProfiles = map[AgentType]AgentProfile{
 // callers that need to enumerate them all (the /api/agent-defaults
 // handler, the Settings panel) shouldn't get map-iteration-order jitter.
 func AllAgentTypes() []AgentType {
-	seeds := agentseeds.Seeds()
-	types := make([]AgentType, 0, len(seeds))
-	for _, seed := range seeds {
-		types = append(types, AgentType(seed.ID))
-	}
-	return types
+	return []AgentType{AgentOpenCode, AgentClaude, AgentCodex}
 }
 
 // ConfigHomePathFor returns the agent's configured home used for config saves.
