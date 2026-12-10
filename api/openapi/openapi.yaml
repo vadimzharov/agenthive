@@ -6615,7 +6615,9 @@ components:
           description: >
             Create-only. Required when `mode` is `task`.
         taskHandoff:
-          $ref: "#/components/schemas/TaskHandoffRequest"
+          anyOf:
+            - $ref: "#/components/schemas/TaskHandoffRequest"
+            - type: 'null'
         imageRepository:
           type: string
           description: Agent image repository. Defaults to fleet setting.
@@ -6846,7 +6848,9 @@ components:
         replace entire set. No fields are strictly required.
       properties:
         taskHandoff:
-          $ref: "#/components/schemas/TaskHandoffRequest"
+          anyOf:
+            - $ref: "#/components/schemas/TaskHandoffRequest"
+            - type: 'null'
         runtimeClassName:
           type: string
           description: >
@@ -7075,7 +7079,9 @@ components:
       type: object
       properties:
         taskHandoff:
-          $ref: "#/components/schemas/TaskHandoffRequest"
+          anyOf:
+            - $ref: "#/components/schemas/TaskHandoffRequest"
+            - type: 'null'
         taskInstructions:
           type: [string, 'null']
           description: Optional replacement task prompt for the new run.
@@ -7438,7 +7444,9 @@ components:
         activeTask:
           $ref: "#/components/schemas/TaskSummary"
         taskHandoff:
-          $ref: "#/components/schemas/TaskModeHandoffSummary"
+          anyOf:
+            - $ref: "#/components/schemas/TaskModeHandoffSummary"
+            - type: 'null'
         phase:
           type: string
           enum:
@@ -7782,7 +7790,9 @@ components:
           type: string
           description: Task-mode prompt.
         taskHandoff:
-          $ref: "#/components/schemas/TaskHandoffRequest"
+          anyOf:
+            - $ref: "#/components/schemas/TaskHandoffRequest"
+            - type: 'null'
         taskRun:
           type: integer
           description: Monotonically increasing task run counter.
