@@ -153,7 +153,7 @@ prerelease tags do not.
      npm view @earendil-works/pi-coding-agent version
      npm view @earendil-works/pi-coding-agent@<ver> dist.integrity
      ```
-     Set `install.npm.version` and `install.npm.integrity` in `claude.yaml`
+     Set `install.npm.version` and `install.npm.integrity` in `claude.yaml`,
      `codex.yaml` and `pi.yaml`. For opencode, pin `install.image` in `opencode.yaml`
      to the tag whose digest equals `latest`'s (compare
      `crane digest ghcr.io/anomalyco/opencode:latest` with the candidate

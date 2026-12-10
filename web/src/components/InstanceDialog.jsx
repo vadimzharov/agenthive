@@ -38,7 +38,7 @@ import { cn, describeUpdate } from "../lib/utils";
 import { isKubernetesQuantity, compareKubernetesQuantities } from "../lib/kubernetesQuantity.js";
 import { storageCurrentText, storageShrinkError } from "./instance-dialog/storageFields.js";
 import { loadAgentDefinitions, definitionFor, compatibleSavedConfigs } from "../lib/agentDefinitions.js";
-import { AGENT_TYPE_ICON } from "../lib/agentTypes.js";
+import { AGENT_TYPE_ICON, AGENT_TYPE_INFO } from "../lib/agentTypes.js";
 
 const NONE = "__none__";
 // Sentinel for the LLM gateway endpoint picker's "type it myself" choice --
@@ -180,6 +180,7 @@ function ChoiceTiles({ options, value, onChange, disabled, className }) {
               {opt.label}
             </span>
             <span className="block text-[11.5px] text-muted-foreground">{opt.sub}</span>
+            {opt.hint && <span className="mt-1 block text-[11px] text-muted-foreground">{opt.hint}</span>}
           </button>
         );
       })}
@@ -362,7 +363,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
 
   const sshCreds = useMemo(() => creds.filter((c) => c.kind === "ssh"), [creds]);
   const activeDefinition = definitionFor(agentDefinitions, form.agentType);
-  const agentTiles = agentDefinitions.filter((d) => d.valid).map((d) => ({ value: d.agentType, label: d.displayName, sub: d.summary, icon: d.icon || AGENT_TYPE_ICON[d.agentType], monogram: d.hiveLabel }));
+  const agentTiles = agentDefinitions.filter((d) => d.valid).map((d) => ({ value: d.agentType, label: d.displayName, sub: d.summary, hint: AGENT_TYPE_INFO[d.agentType], icon: d.icon || AGENT_TYPE_ICON[d.agentType], monogram: d.hiveLabel }));
   const envCreds = useMemo(() => creds.filter((c) => c.kind === "env"), [creds]);
   const registryCreds = useMemo(() => creds.filter((c) => c.kind === "registry"), [creds]);
   const fileCreds = useMemo(() => creds.filter((c) => c.kind === "file"), [creds]);
