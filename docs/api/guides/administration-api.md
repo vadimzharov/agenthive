@@ -145,3 +145,7 @@ Omitting content during an update keeps the existing file. The returned
 metadata includes its size and file name. File credentials follow the same
 ownership and sharing rules as other credentials; they cannot be deleted
 while attached to an agent.
+
+## Agent metrics status
+
+`GET /api/metrics/status` reports whether metrics are enabled, the source, availability, reason, interval and retention. `available` is omitted until the first collection attempt completes; `collecting` is true during that initial attempt. Admin responses also include `lastCollection`, `lastCleanup` and `storage`; those fleet-wide fields are omitted for other signed-in users. With metrics disabled, only `enabled` and `source` are meaningful. Read-only API keys may call this route. See [Agent metrics](working-with-agents.md#agent-metrics) for per-agent history.
