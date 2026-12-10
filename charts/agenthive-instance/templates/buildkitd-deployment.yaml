@@ -37,6 +37,7 @@ spec:
     metadata:
       labels:
         app: {{ .Release.Name }}-buildkitd
+        agenthive.io/instance-id: {{ .Release.Name | quote }}
     spec:
       automountServiceAccountToken: false
       {{- if eq .Values.buildkit.isolation "kata" }}

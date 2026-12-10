@@ -42,6 +42,9 @@ spec:
         kubectl.kubernetes.io/default-container: agent
       labels:
         app: {{ include "agenthive-instance.taskJobName" . }}
+        {{- with .Values.instanceId }}
+        agenthive.io/instance-id: {{ . | quote }}
+        {{- end }}
         {{- if .Values.buildkit.enabled }}
         agenthive.io/buildkit-client: "true"
         {{- end }}
