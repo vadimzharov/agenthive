@@ -34,6 +34,7 @@ export function SettingsPage() {
         <StorageClassTile />
         <StorageDefaultsTile />
         <LLMEndpointsTile />
+        <NodeSchedulingTile />
         <UserFieldGatingTile />
         <APIKeyExpiryTile />
         <InternalTLSTile />
@@ -824,6 +825,57 @@ function LLMEndpointsTile() {
           <Button variant="secondary" onClick={addRow}>
             <Plus className="h-4 w-4" /> Add endpoint
           </Button>
+        </div>
+      )}
+    </SettingsTile>
+  );
+}
+
+function NodeSchedulingTile() {
+  const [allowed, setAllowed] = useState(false);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [justSaved, setJustSaved] = useState(false);
+
+  useEffect(() => {
+    api.getNodeSchedulingSettings()
+      .then((settings) => setAllowed(settings.allowNodeScheduling === true))
+      .catch((err) => setError(err.message))
+      .finally(() => setLoading(false));
+  }, []);
+
+  async function handleSave() {
+    setError("");
+    setSaving(true);
+    try {
+      const saved = await api.setNodeSchedulingSettings(allowed);
+      setAllowed(saved.allowNodeScheduling === true);
+      setJustSaved(true);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <SettingsTile
+      title="Node scheduling"
+      description="Control whether agents can be assigned to selected Kubernetes nodes or allowed onto tainted nodes."
+      footer={<>
+        <Button onClick={handleSave} disabled={saving || loading}>{saving ? "Saving…" : "Save"}</Button>
+        {justSaved && !error && <span className="text-sm text-muted-foreground">Saved.</span>}
+        {error && <span className="text-sm text-destructive">{error}</span>}
+      </>}
+    >
+      {loading ? <p className="py-4 text-sm text-muted-foreground">Loading…</p> : (
+        <div className="max-w-lg space-y-3">
+          <label className="flex items-center gap-2 text-sm">
+            <Checkbox checked={allowed} onCheckedChange={(checked) => { setJustSaved(false); setAllowed(checked === true); }} />
+            Allow node selectors and tolerations on agents
+          </label>
+          <p className="text-xs text-muted-foreground">Turning this off makes agents with these settings show Update available. Updating an agent removes its node selector and tolerations.</p>
         </div>
       )}
     </SettingsTile>
