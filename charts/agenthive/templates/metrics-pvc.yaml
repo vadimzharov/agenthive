@@ -1,15 +1,16 @@
 {{- if .Values.metrics.enabled }}
+{{- $storage := .Values.metrics.storage | default dict }}
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: agenthive-metrics
   namespace: {{ .Release.Namespace }}
 spec:
-  {{- if .Values.metrics.storage.storageClassName }}
-  storageClassName: {{ .Values.metrics.storage.storageClassName | quote }}
+  {{- if $storage.storageClassName }}
+  storageClassName: {{ $storage.storageClassName | quote }}
   {{- end }}
   accessModes: ["ReadWriteOnce"]
   resources:
     requests:
-      storage: {{ .Values.metrics.storage.size }}
+      storage: {{ $storage.size | default "10Gi" }}
 {{- end }}
