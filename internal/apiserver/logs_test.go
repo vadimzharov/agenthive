@@ -33,8 +33,10 @@ func newTestServer(t *testing.T) *testServer {
 		map[schema.GroupVersionResource]string{agentInstanceGVRForTest: "AgentInstanceList"})
 	store := instances.NewStore(k8s, dyn, testNS)
 	prov := instances.NewProvisioner(k8s, nil, nil, nil, store, nil, nil, nil, instances.ProvisionerConfig{}, nil)
+	server := &Server{provisioner: prov, mux: http.NewServeMux()}
+	prov.SetInstanceChangeNotifier(server.instanceWaitHub.notify)
 	return &testServer{
-		Server: &Server{provisioner: prov, mux: http.NewServeMux()},
+		Server: server,
 		k8s:    k8s,
 		store:  store,
 		dyn:    dyn,
