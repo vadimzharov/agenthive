@@ -10,7 +10,7 @@ import { UpdateBadge } from "./InstanceTable";
 import { stepProgress, statusReason } from "./InstanceStatus";
 import { taskCompactLine } from "../lib/taskTimes";
 import { harnessHexItems, RING1_AXIAL, RING2_AXIAL, MAX_HARNESS_HEXES } from "./hiveItems.js";
-import { MIN_ZOOM, MAX_ZOOM, DRAG_THRESHOLD, zoomDeltaFromWheel, exponentialZoom, zoomTowardCursor, clampPan } from "../lib/hiveZoomPan";
+import { MIN_ZOOM, MAX_ZOOM, DRAG_THRESHOLD, classifyWheelEvent, wheelZoomTarget, wheelPanTarget, zoomTowardCursor, clampPan } from "../lib/hiveZoomPan";
 
 // Same hex-grid tessellation as the fleet table, just drawn instead of
 // listed: one hub hex per instance (name + phase) with its capability
@@ -558,15 +558,24 @@ export function HiveMap({ instances, loading, error, onSelect, onOpenAgentTab, o
     if (!container) return;
 
     const onWheel = (e) => {
-      const r = zoomDeltaFromWheel(e, mapSize.height);
-      if (!r.isZoom) return;
-
-      e.preventDefault();
+      const r = classifyWheelEvent(e, mapSize.height);
+      if (r.kind === "none") return;
       const { zoom: currentZoom, x, y } = viewRef.current;
-      const newZoom = clamp(exponentialZoom(currentZoom, r.delta), MIN_ZOOM, MAX_ZOOM);
-      if (newZoom === currentZoom) return;
-
       const rect = container.getBoundingClientRect();
+      if (r.kind === "pan") {
+        const pan = wheelPanTarget({ x, y, zoom: currentZoom }, r, {
+          contentW: mapSize.width, contentH: mapSize.height,
+          containerW: rect.width, containerH: rect.height,
+        });
+        if (pan.x === x && pan.y === y) return;
+        e.preventDefault();
+        setView({ zoom: currentZoom, x: pan.x, y: pan.y });
+        return;
+      }
+
+      const newZoom = wheelZoomTarget(currentZoom, r.delta);
+      if (newZoom === currentZoom) return;
+      e.preventDefault();
       const pan = zoomTowardCursor({
         currentZoom, newZoom, x, y,
         cursorX: e.clientX - rect.left,

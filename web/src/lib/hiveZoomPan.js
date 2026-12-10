@@ -11,24 +11,28 @@ export const DRAG_THRESHOLD = 5;
 const ZOOM_K = 0.0006;
 
 /**
- * Normalize `deltaY` and `deltaMode` from a WheelEvent into a single
- * pixel-equivalent value, then return the zoom result.
+ * Classify a WheelEvent as zoom, pan, or unhandled.
  *
  * deltaMode 0 = pixels  (rare, used as-is)
  * deltaMode 1 = lines   (×16, the browser convention)
  * deltaMode 2 = pages   (×containerHeight)
  *
- * Returns `{ isZoom: true, delta }` when `ctrlKey`/`metaKey` is set,
- * or `{ isZoom: false }` otherwise (plain scroll, let the page handle it).
+ * Pixel-mode integer deltas of at least 40 are treated as mouse-wheel
+ * notches (common values include 40, 53, 100, and 120); high-resolution
+ * mice may be indistinguishable from trackpads and pan instead. No wheel
+ * heuristic is perfect.
  */
-export function zoomDeltaFromWheel({ deltaY, deltaMode, ctrlKey, metaKey }, containerHeight = 600) {
-  if (!ctrlKey && !metaKey) return { isZoom: false };
+export function classifyWheelEvent({ deltaX = 0, deltaY, deltaMode, ctrlKey, metaKey }, containerHeight = 600) {
+  const pixelMouseNotch = deltaMode === 0 && deltaX === 0 && Math.abs(deltaY) >= 40 && Number.isInteger(deltaY);
+  if (ctrlKey || metaKey || deltaMode === 1 || deltaMode === 2 || pixelMouseNotch) {
+    let normalized = deltaY;
+    if (deltaMode === 1) normalized *= 16;
+    else if (deltaMode === 2) normalized *= containerHeight;
+    return { kind: "zoom", delta: -normalized * ZOOM_K };
+  }
 
-  let normalized = deltaY;
-  if (deltaMode === 1) normalized *= 16;
-  else if (deltaMode === 2) normalized *= containerHeight;
-
-  return { isZoom: true, delta: -normalized * ZOOM_K };
+  if (deltaMode === 0) return { kind: "pan", dx: -deltaX, dy: -deltaY };
+  return { kind: "none" };
 }
 
 /**
@@ -38,6 +42,16 @@ export function zoomDeltaFromWheel({ deltaY, deltaMode, ctrlKey, metaKey }, cont
  */
 export function exponentialZoom(currentZoom, delta) {
   return currentZoom * Math.exp(delta);
+}
+
+/** Return the bounded zoom target for a wheel zoom event. */
+export function wheelZoomTarget(currentZoom, delta) {
+  return clamp(exponentialZoom(currentZoom, delta), MIN_ZOOM, MAX_ZOOM);
+}
+
+/** Return the bounded pan target for a wheel pan event. */
+export function wheelPanTarget(view, { dx, dy }, dimensions) {
+  return clampPan({ ...view, x: view.x + dx, y: view.y + dy, ...dimensions });
 }
 
 /**
