@@ -31,7 +31,7 @@ test("removed capability stays at catalog index and added item uses catalog inde
   assert.deepEqual(items.map(({ id, added, removed }) => [id, added, removed]), [
     ["agenthive-access", false, true], ["browser", false, false],
   ]);
-  const withAdded = harnessHexItems({ capabilities: { "web-share": {} }, editing: true, catalog });
+  const withAdded = harnessHexItems({ capabilities: { "web-share": {}, browser: {}, "agenthive-access": {} }, editing: true, catalog });
   assert.equal(withAdded[2].id, "web-share");
   assert.equal(withAdded[2].added, true);
 });
