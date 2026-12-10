@@ -67,7 +67,7 @@ function AgentMetricsTile() {
         {unavailable && <><dt className="text-muted-foreground">Reason</dt><dd className="break-all font-mono text-[11px]">{status.reason}</dd></>}
         <dt className="text-muted-foreground">Last collection</dt><dd>{status.lastCollection ? `${time(status.lastCollection.at)} · ${status.lastCollection.agents} agents, ${status.lastCollection.containers} containers · took ${(status.lastCollection.durationMs / 1000).toFixed(1)} s` : "Waiting for first collection"}</dd>
         <dt className="text-muted-foreground">Last cleanup</dt><dd>{status.lastCleanup ? `${time(status.lastCleanup.at)} · removed history of ${status.lastCleanup.removedAgents} deleted agent${status.lastCleanup.removedAgents === 1 ? "" : "s"}` : "—"}</dd>
-        <dt className="text-muted-foreground">Volume</dt><dd><div className="flex max-w-md items-center gap-3"><div className="h-2 flex-1 overflow-hidden rounded bg-muted"><div className={`h-full ${pct > 80 ? "bg-amber-400" : "bg-purple-400"}`} style={{ width: `${pct}%` }}/></div><span className="whitespace-nowrap">{fmtBytes(used)} of {fmtBytes(size)} used</span></div></dd>
+        <dt className="text-muted-foreground">Backing filesystem</dt><dd><div className="flex max-w-md items-center gap-3"><div className="h-2 flex-1 overflow-hidden rounded bg-muted"><div className={`h-full ${pct > 80 ? "bg-amber-400" : "bg-purple-400"}`} style={{ width: `${pct}%` }}/></div><span className="whitespace-nowrap">{fmtBytes(used)} of {fmtBytes(size)} used</span></div></dd>
       </>}
     </dl>}
   </SettingsTile>;
