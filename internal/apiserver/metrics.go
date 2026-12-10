@@ -69,8 +69,14 @@ func (s *Server) handleInstanceMetrics(w http.ResponseWriter, r *http.Request) {
 		k := key{sample.Component, sample.Pod, sample.Container}
 		g := groups[k]
 		if g == nil {
-			g = &series{key: k, Requests: map[string]int64{"cpuMillicores": sample.CPURequest, "memoryBytes": sample.MemoryRequest}, Limits: map[string]int64{"cpuMillicores": sample.CPULimit, "memoryBytes": sample.MemoryLimit}}
+			g = &series{key: k}
 			groups[k] = g
+		}
+		// Resource configuration can change while history is retained. Report
+		// the latest observed requests and limits for this series.
+		if len(g.Points) == 0 || !sample.Time.Before(g.Points[len(g.Points)-1].T) {
+			g.Requests = map[string]int64{"cpuMillicores": sample.CPURequest, "memoryBytes": sample.MemoryRequest}
+			g.Limits = map[string]int64{"cpuMillicores": sample.CPULimit, "memoryBytes": sample.MemoryLimit}
 		}
 		g.Points = append(g.Points, point{sample.Time, sample.CPUMillicores, sample.MemoryBytes})
 	}
