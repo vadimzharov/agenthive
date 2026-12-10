@@ -20,7 +20,7 @@ For a guided example, see [Create your own agent](../admin/create-your-own-agent
 | `spec.icon` | No | SVG text, valid UTF-8, at most 8 KiB. Script, foreignObject, event-handler attributes and HTTP(S) references are rejected. |
 | `spec.adapter` | No | Empty or `opencode`. Other values are rejected. The adapter enables adapter-specific file and session handling. |
 | `spec.modes` | Yes | One or both of `persistent`, `task`; at least one is required. |
-| `spec.resources` | No | Kubernetes resource requests and limits for the agent container. Defaults come from the definition when omitted. |
+| `spec.resources` | No | Default Kubernetes resource requests and limits for agents created from this definition. Resource settings on an individual agent take precedence. |
 
 ## Install and identity
 
