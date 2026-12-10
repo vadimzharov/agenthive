@@ -88,10 +88,18 @@ func (k *KubernetesSource) ListPods(ctx context.Context, now time.Time) ([]PodUs
 			}
 			for _, spec := range pod.Spec.Containers {
 				if spec.Name == cn {
-					c.CPURequest = spec.Resources.Requests.Cpu().MilliValue()
-					c.CPULimit = spec.Resources.Limits.Cpu().MilliValue()
-					c.MemoryRequest = spec.Resources.Requests.Memory().Value()
-					c.MemoryLimit = spec.Resources.Limits.Memory().Value()
+					if q, ok := spec.Resources.Requests[corev1.ResourceCPU]; ok {
+						c.CPURequest = q.MilliValue()
+					}
+					if q, ok := spec.Resources.Limits[corev1.ResourceCPU]; ok {
+						c.CPULimit = q.MilliValue()
+					}
+					if q, ok := spec.Resources.Requests[corev1.ResourceMemory]; ok {
+						c.MemoryRequest = q.Value()
+					}
+					if q, ok := spec.Resources.Limits[corev1.ResourceMemory]; ok {
+						c.MemoryLimit = q.Value()
+					}
 				}
 			}
 			usage.Containers = append(usage.Containers, c)

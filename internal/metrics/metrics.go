@@ -3,6 +3,7 @@ package metrics
 import (
 	"context"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"sort"
@@ -148,6 +149,7 @@ func (s Store) Cleanup(cacheSynced, listSucceeded bool, existing map[string]bool
 			if err := os.RemoveAll(path); err != nil {
 				return removed, err
 			}
+			log.Printf("metrics: removed history of deleted agent %s", entry.Name())
 			removed++
 			continue
 		}
@@ -164,6 +166,7 @@ func (s Store) Cleanup(cacheSynced, listSucceeded bool, existing map[string]bool
 				if err := os.Remove(filepath.Join(path, file.Name())); err != nil {
 					return removed, err
 				}
+				log.Printf("metrics: removed expired day file for agent %s: %s", entry.Name(), file.Name())
 			}
 		}
 	}
