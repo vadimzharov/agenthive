@@ -6687,17 +6687,21 @@ components:
           type: [string, 'null']
           description: >
             Go type is `*string`; nil = leave as-is; non-nil empty string
-            clears the custom config.
+            clears the custom config. For OpenCode this value is set at
+            create; on Update it must be unchanged from the stored seed.
         llmBaseUrl:
           type: string
-          description: LLM gateway URL.
+          description: >
+            LLM gateway URL. For OpenCode this value is set at create and
+            must be unchanged on Update.
         llmModels:
           type: array
           items:
             type: string
           description: >
             Go type is `[]string` (no omitempty). Present (including `[]`)
-            replaces the full set; absent keeps existing.
+            replaces the full set; absent keeps existing. For OpenCode the
+            value is set at create and must be unchanged on Update.
         litellmBaseUrl:
           type: string
           description: >
@@ -7431,6 +7435,7 @@ components:
           type: boolean
         opencodeConfigJson:
           type: string
+          description: Stored create-time opencode.json seed.
         llmBaseUrl:
           type: string
           description: >

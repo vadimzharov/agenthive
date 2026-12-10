@@ -159,10 +159,11 @@ What carries over depends on the agent type:
 
 opencode details:
 
-- AgentHive's managed `opencode.json` is mounted over the restored
-  `opencode.json` in the config volume, replacing only that one file.
+- A saved config that contains `opencode.json` replaces the seed file in
+  the new agent's config volume. Saved configs created before this change
+  may not include that file.
 - In the tested opencode 1.19.6 configuration, a restored or user-created
-  `opencode.jsonc` in the same directory overrides the mounted global
+  `opencode.jsonc` in the same directory overrides the seeded global
   `opencode.json`. Other configuration sources may also affect the
   effective values, and precedence can vary with the opencode version.
 - To look for conflicts, open a terminal in the opencode container and run
@@ -380,25 +381,17 @@ put a real authenticating proxy in front of anything on a public URL. See
 
 ### opencode.json (opencode only) {#opencode-json}
 
-![Warning under the opencode.json editor listing managed keys](../images/opencode-json-managed-keys.png)
+Under **Advanced**, on create and edit. On **Create**, set the file and
+optional LLM gateway values that AgentHive uses to seed it. On **Edit**,
+the file and LLM endpoint/model values are read-only: they were set at
+creation, and the agent owns the file now. The editor shows the stored
+seed. To change the live file, open the agent's TTY and edit
+`~/.config/opencode/opencode.json`; those edits survive restarts. The
+create-time LLM endpoint and model values are also shown read-only.
 
-Under **Advanced**, on create and edit. On **Edit**, the editor shows the
-whole file the agent gets, including the `provider.llm` block generated
-from the **LLM gateway**. You can change settings inside that block, such
-as a model's `name` or `limit`, or add an option like `timeout`, and
-they're kept.
-
-The LLM gateway owns `npm`, `name`, `options.baseURL`, `options.apiKey`
-(which references `{env:LLM_API_KEY}`), and which models exist. If you
-change one of these in the editor, or add a model that isn't in the
-gateway's model list, a warning under the editor lists each such key and
-what it becomes on save. Change those in the **LLM gateway** instead. The
-full merge rules are in the [API reference](../api/index.md).
-
-Saving opencode.json doesn't restart the agent: it shows **Restart
-pending**, and opencode reads the new file when it starts. If the file is
-invalid for opencode, for example a model `limit` without `output`, the pod
-crash-loops and its log names the bad key.
+If you create a file that OpenCode cannot use, for example a model
+`limit` without `output`, the agent may fail to start and its log names
+the bad key.
 
 ## Step 2: Repositories {#step-2-repositories}
 

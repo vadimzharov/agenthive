@@ -1591,10 +1591,11 @@ reruns and the snapshot is restored only when that PVC is first created.
 Restore precedence follows each agent's config layering: Codex's restored
 `~/.codex/config.toml` overrides the instance's generated model/provider
 settings; Claude's attached `ANTHROPIC_API_KEY` overrides the restored login.
-For OpenCode, the fleet-managed `opencode.json` subPath overlay replaces the
-restored `opencode.json` on the PVC at mount time, covering only that single
-file. In a tested OpenCode 1.19.6 configuration, a synthetic same-field value
-in global `opencode.jsonc` overrides the mounted global `opencode.json`.
+For OpenCode, a saved `opencode.json` on the config PVC takes precedence over
+the seed staged at startup; when the file is absent or empty, the seed is
+copied into place. In a tested OpenCode 1.19.6 configuration, a
+synthetic same-field value in global `opencode.jsonc` overrides the staged
+global `opencode.json`.
 Other configuration sources may affect effective values; precedence can vary
 with OpenCode version and configuration.
 Claude Code and Codex saved login state can be stale if it expires or is rotated
@@ -1614,7 +1615,7 @@ so fleet-managed skill ConfigMaps and any active subPath overlays are not
 copied into the snapshot. Reading the live mounts means an overlay is excluded
 only when it is actually present in that pod. The `opencode.jsonc` file is
 not excluded from saves, so existing saved archives and restored configs may
-contain `opencode.jsonc` that overrides the fleet overlay at runtime.
+contain `opencode.jsonc` that overrides the staged seed at runtime.
 Operators who need to inspect for overrides can run `opencode debug config`
 from a terminal in the opencode container in versions that support it — treat
 its output as sensitive, since it may contain credentials or API keys — to see
@@ -1653,9 +1654,9 @@ only way in, since these tarballs hold login tokens.
 ### An LLM gateway as a pre-configured provider
 
 **An LLM gateway (LiteLLM, or any OpenAI-compatible proxy) as a
-pre-configured provider.** `llmBaseUrl`/`llmModels` on `CreateRequest`/
-`UpdateRequest` generate the actual `provider.llm` block of
-opencode.json server-side (`buildOpencodeConfigJSON` in
+pre-configured provider.** `llmBaseUrl`/`llmModels` on `CreateRequest`
+generate the initial `provider.llm` block of opencode.json server-side
+(`seedOpencodeConfig` in
 `internal/instances/opencode_config.go`) -- the
 `@ai-sdk/openai-compatible` shape documented at
 <https://opencode.ai/docs/providers/> and in LiteLLM's own opencode
@@ -1663,22 +1664,18 @@ integration guide, cross-checked against both rather than
 reconstructed from memory, since getting this schema wrong would mean
 shipping an instance that *looks* configured but silently can't reach
 its model. This is injected into (not a replacement for) whatever the
-admin also wrote in the free-form `opencode.json` textarea: AgentHive
+admin also wrote in the free-form `opencode.json` editor: AgentHive
 parses that as JSON, merges the generated block into the admin's own
-`provider.llm`, and re-serializes -- every other top-level key (agents,
+`provider.llm`, and stores the resulting seed -- every other top-level key (agents,
 instructions, other providers) the admin wrote survives untouched.
-Inside the block AgentHive owns only `npm`, `name`, `options.baseURL`,
+During that merge, AgentHive sets `npm`, `name`, `options.baseURL`,
 `options.apiKey` and the set of model IDs (exactly `llmModels`); per-model
 settings under `models.<id>` and any other keys the admin adds there
-survive too (issue #128: the block used to be replaced wholesale, so such
-edits were stored, never rendered, and no restart was offered). A model
-not in `llmModels` is dropped rather than kept: the Edit dialog saves back
-a copy of the effective file, so keeping unknown models would mean one
-removed in the LLM provider section never actually goes away. Create/
-Update report every overwritten or removed key the admin actually changed
-(compared against the previous effective file) as
-`opencodeConfigRegenerated`, and the editor computes the same list live,
-so an edit is never dropped silently.
+survive too. A model not in `llmModels` is dropped rather than kept.
+The merge runs once at creation; OpenCode's seed and LLM values are
+immutable through Update. Owners edit the live file in the agent's TTY.
+The API returns the stored seed as `opencodeConfigJson`; it no longer
+returns separate effective-config or regenerated-key fields.
 The generated config always references the API key as
 `{env:LLM_API_KEY}` (opencode's own env-var-substitution syntax);
 there's deliberately no dedicated `LLMAPIKey` field or secret path
@@ -1699,8 +1696,8 @@ sufficient.
 
 ### Platform-level LLM endpoints
 
-**Platform-level LLM gateway endpoints (Settings), selectable in the create/
-edit-instance form, available to both agent types.** Previously
+**Platform-level LLM gateway endpoints (Settings), selectable in the agent
+form, available to OpenCode, Claude Code, and Codex.** Previously
 `llmBaseUrl`/`llmModels` were the *only* way to configure this --
 typed by hand, per instance, every time. `AgentSettingsStore.
 GetLLMEndpoints`/`SetLLMEndpoints` now let an admin pre-register
@@ -1715,7 +1712,7 @@ as the k8s-sandbox settings) and validates each entry (name and base URL
 required, no duplicate names) before writing anything -- a bad entry
 4xxs the whole call rather than partially saving.
 
-The create/edit-instance form's "LLM provider" section gets an
+The agent form's "LLM provider" section gets an
 "Endpoint" dropdown (only shown once at least one is configured) that
 auto-fills the existing Base URL/Models fields -- same auto-fill-then-
 stays-editable convention the Image fields already use for agent
@@ -1725,7 +1722,9 @@ complete, standalone result once copied, so editing or deleting a saved
 endpoint later never retroactively changes an instance that already
 copied its values.
 
-This also extended the feature to Claude Code for the first time
+For OpenCode, endpoint and model values are create-time settings; its Edit
+dialog shows them read-only. Claude Code and Codex retain their existing
+editable LLM settings. This also extended the feature to Claude Code for the first time
 (previously opencode-only, gated by `SupportsOpencodeConfig`/
 `showOpencodeOnly` in the UI) -- following the same "every service
 should reach every agent type" principle as buildkitd/registry/
@@ -1756,7 +1755,7 @@ opencode.json, but a brand-new session still started on whatever
 opencode's own default was -- the admin had to pick the gateway model
 by hand at least once. The checkbox sets opencode.json's top-level
 `model` key to `llm/<first configured model>` in
-`buildOpencodeConfigJSON`, opencode's own mechanism for which
+`seedOpencodeConfig`, opencode's own mechanism for which
 provider/model a session actually starts with. Create-only by product
 decision (there's no `UpdateRequest` field for it at all, unlike most
 other toggles here) -- same reasoning as `agentType`/`cloneRepo`: once
@@ -1784,11 +1783,10 @@ if both are present) and store records switch to the new names on their
 next save; `GetLLMEndpoints` adopts `litellm.endpoints` once if
 `llm.endpoints` is unset, leaving the old key in place so a rollback
 still finds its data; and the old route stays registered as an alias.
-`buildOpencodeConfigJSON` also drops a stale `provider.litellm` (and
-repoints a `litellm/<model>` default) when a gateway is configured,
-since an editor-saved opencode.json usually carries a copy of the old
-generated block -- that block was always AgentHive's, overwritten on
-every render. The one change that can't be migrated automatically is
+The one-time OpenCode seed migration applies the legacy merge to existing
+stored configs, including dropping a stale `provider.litellm` and
+repointing a `litellm/<model>` default when a gateway is configured. The
+one change that can't be migrated automatically is
 the env var: an admin's `LITELLM_API_KEY` credential has to be renamed
 to `LLM_API_KEY`, which the release's upgrade notes say.
 

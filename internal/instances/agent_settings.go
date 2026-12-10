@@ -2112,9 +2112,9 @@ func (s *AgentSettingsStore) SetExtensionFleetSettings(ctx context.Context, id s
 // LLMBaseURL/LLMModels fields (same convention as the Image
 // fields auto-filling from GetAll's agent defaults) -- there is
 // deliberately no separate "which endpoint is this instance using" field
-// stored on the instance itself, since once copied, those two fields are
-// the complete, agent-type-agnostic truth: buildOpencodeConfigJSON reads
-// them for opencode, buildValues' llm values block reads them for
+	// stored on the instance itself, since once copied, those two fields are
+	// the complete, agent-type-agnostic truth: seedOpencodeConfig reads
+	// them once at create, buildValues' llm values block reads them for
 // Claude's ANTHROPIC_BASE_URL/ANTHROPIC_MODEL. An admin editing or
 // deleting a saved endpoint afterward never retroactively changes an
 // instance that already copied its values.

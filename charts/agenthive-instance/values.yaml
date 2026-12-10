@@ -1135,15 +1135,14 @@ skills:
          whole environment, ending the current session -- say so, so the
          user can pick a good moment.
 
-      Two keys are owned by AgentHive's **LLM provider** section, not the
-      opencode.json editor:
+      On Create, AgentHive seeds these keys from the **LLM provider**
+      section. After creation, the agent owns its opencode.json:
 
-      - `provider.llm` is regenerated from the LLM provider settings
-        on every save; edits to it in the editor are replaced. Changing the
-        LLM gateway base URL or model list happens in that section.
-      - `model` may be filled in from the LLM provider section's default
-        model, but only when opencode.json doesn't set `"model"` itself --
-        setting it in the editor wins.
+      - `provider.llm` is initially built from the LLM provider settings.
+        Update requests cannot change those values; edit the file from the
+        agent's TTY to change the live configuration.
+      - `model` may be filled in from the selected default model, but only
+        when opencode.json doesn't set `"model"` itself.
 
       API keys never go in this file. They're env credentials attached to
       the instance (for the LLM gateway, one named exactly `LLM_API_KEY`,
