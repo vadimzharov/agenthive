@@ -27,8 +27,9 @@ dialog; the chips themselves are not an editor. See
 
 ## TTY
 
-**TTY** is the agent's own terminal: Claude Code and Codex in persistent
-mode, and opencode when its optional Terminal capability is on. The session
+**TTY** is the agent's own terminal: Claude Code, Codex and pi in
+persistent mode, and opencode when its optional Terminal capability is on.
+The session
 keeps running when you close the tab, and everyone who opens it shares the
 same session.
 
@@ -49,7 +50,7 @@ the Agents table.
 
 Persistent opencode agents start in `/workspace`, or in the cloned
 repository's subdirectory when the agent has exactly one repository, the same
-as Claude Code and Codex. Agents created before v0.7.1 switch on their next
+as Claude Code, Codex and pi. Agents created before v0.7.1 switch on their next
 Update and restart. If such an agent has a repository, opencode opens a new
 project for that directory, and sessions from before the update stay in the
 `/` project: pick `/` in opencode's project switcher to find them. Agents

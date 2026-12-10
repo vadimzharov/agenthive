@@ -132,7 +132,7 @@ metadata service. That's deliberate: agents need git remotes, package
 registries and LLM APIs, and a safe allowlist for those depends on your
 cluster and providers.
 
-Claude Code and Codex agents also download their CLI from the npm registry
+Claude Code, Codex and pi agents also download their CLI from the npm registry
 when they start for the first time after an upgrade (and task agents on
 every run), from `registry.npmjs.org` by default. If agents can't reach it,
 set an internal mirror with the **npm registry** setting

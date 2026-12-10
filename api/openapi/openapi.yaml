@@ -598,7 +598,7 @@ paths:
       description: >
         Returns the fleet-wide npm registry the agent-cli-install init
         container uses to install agent CLIs from their pinned npm packages
-        (Claude Code, Codex). An empty `registry` means npm's default
+        (Claude Code, Codex, pi). An empty `registry` means npm's default
         (registry.npmjs.org).
       tags: [Settings]
       security:
@@ -2674,7 +2674,7 @@ paths:
       summary: Save instance config to a saved-config tarball
       description: >
         Executes into a running persistent-mode agent with a configured
-        definition (including built-in OpenCode, Claude, or Codex definitions)
+        definition (including built-in OpenCode, Claude, Codex, or pi definitions)
         and saves its config
         (including login data and session history where applicable) onto
         AgentHive's saved-configs PVC. Task-mode instances are not supported:
@@ -4359,7 +4359,7 @@ paths:
       summary: List agent image defaults
       description: >
         Returns the effective default image for every built-in agent type
-        (opencode, claude, codex). Each entry includes the agent type,
+        (opencode, claude, codex, pi). Each entry includes the agent type,
         display name, and the container image repository and tag. The
         values are read from the valid built-in AgentDefinitions. Read-only
         API keys can call this endpoint. Existing ConfigMap overrides are

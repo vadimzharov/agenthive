@@ -1622,9 +1622,9 @@ config therefore brings its user-created skills back too.
 ### Saving and restoring agent config
 
 The **Save config** action snapshots a running persistent instance's config
-directory into AgentHive's saved-configs PVC. Claude Code and Codex snapshots
-include login and session history. OpenCode snapshots contain config files
-only; OpenCode login and session history are not included. Restoring is
+directory into AgentHive's saved-configs PVC. Claude Code, Codex and pi
+snapshots include login and session history. OpenCode snapshots contain
+config files only; OpenCode login and session history are not included. Restoring is
 available at creation for persistent and task-mode instances of the same
 agent type. The create request identifies a snapshot with
 `restoreConfigFromId`. For task mode, the config PVC is retained across
@@ -1640,8 +1640,8 @@ synthetic same-field value in global `opencode.jsonc` overrides the staged
 global `opencode.json`.
 Other configuration sources may affect effective values; precedence can vary
 with OpenCode version and configuration.
-Claude Code and Codex saved login state can be stale if it expires or is rotated
-after the snapshot. OpenCode snapshots restore provider configuration only;
+Claude Code, Codex and pi saved login state can be stale if it expires or is
+rotated after the snapshot. OpenCode snapshots restore provider configuration only;
 tasks still need the provider's required environment credential or another
 supported noninteractive authentication method.
 Admins can restore any user's snapshot by ID. Deprecated name lookup remains
@@ -1765,7 +1765,7 @@ endpoint later never retroactively changes an instance that already
 copied its values.
 
 For OpenCode, endpoint and model values are create-time settings; its Edit
-dialog shows them read-only. Claude Code and Codex retain their existing
+dialog shows them read-only. Claude Code, Codex and pi retain their existing
 editable LLM settings. This also extended the feature to Claude Code for the first time
 (previously opencode-only, gated by `SupportsOpencodeConfig`/
 `showOpencodeOnly` in the UI) -- following the same "every service

@@ -161,7 +161,7 @@ rather than restoring again.
 
 What carries over depends on the agent type:
 
-- **Claude Code** and **Codex** snapshots include the login and session
+- **Claude Code, Codex and pi** snapshots include the login and session
   history. A saved login can be stale if it expired or was rotated after
   the snapshot; save a fresh config when needed. For Claude, an attached
   `ANTHROPIC_API_KEY` takes precedence over the restored subscription
@@ -265,13 +265,14 @@ base image can be changed.
 
 - **opencode**: the image pinned in the definition, which includes the
   `opencode` program.
-- **Claude Code and Codex**: their CLIs are installed from npm packages
+- **Claude Code, Codex and pi**: their CLIs are installed from npm packages
   pinned in the definition (including package integrity) by an init
   container. They are stored in `agent-cli/` on the agent's data volume.
   Administrators can pin a different CLI version on Harness → **Agents**.
 
-The npm definitions use `node:22-alpine` as their install base image. If
-you change that base image, choose one that includes Node.js and npm.
+The built-in npm definitions use a Node.js Alpine image as their install
+base image. If you change that base image, choose one that includes Node.js
+and npm.
 
 You can change the image after creation. Non-admin users may have to use
 the default; see
@@ -362,8 +363,8 @@ for recovering and deleting them.
 ![Generate default hostname ticked in the Exposure part of Advanced](../images/create-hostname.png)
 
 A persistent agent's main UI can have its own public hostname: opencode's
-web UI, or Claude Code's and Codex's terminal. opencode's web UI hostname is
-under **Advanced → Exposure**; for Claude Code and Codex it's the TTY
+web UI, or a terminal agent's terminal (Claude Code, Codex or pi). opencode's web UI hostname is
+under **Advanced → Exposure**; for terminal agents it's the TTY
 option in the Terminal capability's **Configure**. Browser, code-server and opencode's
 optional terminal set theirs in the capability's **Configure** on the
 Capabilities step: tick its option (e.g. **Web UI** on the Browser), then
@@ -400,7 +401,7 @@ with the same hostname. After deployment, conflicting agents show
 ### Passwords
 
 The server password protects opencode's web UI and its optional terminal;
-for Claude Code and Codex it protects their terminal. If you leave it
+for terminal agents it protects their terminal. If you leave it
 blank, AgentHive generates one. Browser and code-server have their own
 passwords. These passwords are separate from your
 [credentials](credentials.md), and can be changed after creation.
@@ -467,8 +468,8 @@ Builtin chips and an **Add** button.
 Each added capability has **View**, **Configure** and **Remove** buttons,
 image information, and chips such as **NEEDS TOOLBOX** and **+ SKILL**. The
 toolbox is on by default. opencode's optional Terminal is pre-added for
-persistent agents; Claude Code and Codex have their terminal built in, so
-it shows a "built in" chip and can't be removed, and its **Configure** sets
+persistent agents; definitions with a built-in terminal (Claude Code, Codex
+and pi) show a "built in" chip and can't be removed, and its **Configure** sets
 the terminal's external URL. Everything else starts off until you add it.
 On a persistent agent you can add, configure and remove capabilities later
 with **Edit**.
@@ -531,7 +532,7 @@ You can turn the toolbox on or off later with **Edit**. The agent shows
 - **opencode**: the Terminal capability is optional and
   pre-added for persistent agents, and can be removed. Task agents have no
   terminal.
-- **Claude Code / Codex CLI**: the terminal is built in as their main UI in
+- **Claude Code, Codex CLI and pi**: the terminal is built in as their main UI in
   persistent mode. Task agents run non-interactively with no terminal,
   though the page may list a TTY tab while the task runs. The Terminal
   catalog entry isn't offered for these agent types.

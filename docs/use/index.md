@@ -39,7 +39,7 @@ agent should push).
 ### 3. A way for the agent to reach its model
 
 The simplest way is to sign in just as you would on your own machine:
-create the agent, open its terminal, and log in to Claude Code or Codex
+create the agent, open its terminal, and log in to Claude Code, Codex or pi
 with your subscription. To avoid logging in again for every new agent, save that
 login as a saved config (see below). Nothing needs to be set up
 beforehand for this.
@@ -65,7 +65,7 @@ variable names.
 ### 4. Optional extras
 
 - **Saved configs**: once an agent is set up the way you like it (and, for
-  Claude Code and Codex, signed in), click **Save config** on that running
+  Claude Code, Codex and pi, signed in), click **Save config** on that running
   agent. New agents of the same type can then start from it, with **Start
   from a saved config** in the create dialog. The **Saved configs** page
   lists them. For opencode, only the config files are saved, not the
