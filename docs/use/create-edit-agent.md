@@ -252,6 +252,8 @@ Changes apply on the agent's next edit or update. Turning the setting off
 doesn't stop running agents; agents with these values show **Update
 available** until updated. The update clears both fields from the agent.
 
+![The create dialog with a node selector and NoSchedule toleration filled in](../images/create-node-scheduling.png)
+
 ### Agent image {#agent-image}
 
 Under **Advanced**: the container image the agent's main container runs.

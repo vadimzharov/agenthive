@@ -58,3 +58,5 @@ Changes to defaults affect new agents. Routing, sandbox quota, capability images
 ### Node scheduling {#node-scheduling}
 
 The **Node scheduling** tile controls whether users can choose node labels and tolerations in the agent dialog. The toggle is off by default. Turning it off does not restart agents. Agents that still have these values show **Update available** and keep running until someone edits or updates them; that operation removes the values.
+
+![The Node scheduling setting enabled](../images/settings-node-scheduling.png)
