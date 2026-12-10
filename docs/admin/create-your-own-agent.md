@@ -8,27 +8,69 @@ agent creation dialog.
 
 ## Start from a built-in definition
 
-Copy a built-in definition from `internal/agentseeds/seeds/` (for example,
-`claude.yaml`) and change its `metadata.name`, display text, installation,
-home paths and commands. A definition name is a lowercase Kubernetes
-resource name; the name becomes the agent type ID. For a from-scratch
-definition, use the [AgentDefinition field reference](../reference/agent-definition.md)
-and keep only the fields your CLI needs.
+Open the Harness page and choose **Agents**. Select a built-in definition to
+copy its YAML, then choose **New agent** and paste it into the editor. Change
+`metadata.name` to a unique lowercase name and update the display text and
+all user and home paths. The example below is a complete Claude Code
+`AgentDefinition` based on the built-in `claude` definition, changed to use
+`my-claude` and `/home/my-claude`:
 
-Choose exactly one installation method:
+```yaml
+apiVersion: agenthive.io/v1alpha1
+kind: AgentDefinition
+metadata:
+  name: my-claude
+spec:
+  displayName: My Claude Code
+  hiveLabel: MC
+  summary: Anthropic's terminal coding agent.
+  install:
+    npm:
+      package: "@anthropic-ai/claude-code"
+      version: "2.1.337"
+      integrity: "sha512-JuH7xI6IzMtpOGblBFQMN9kAWw9WHT5HV8qkg2ITNAjV/57NdLyGASQAfm01lNDl5tnRcP1DHnB+m+sVmQ4GCw=="
+      bin: claude
+    baseImage: node:22-alpine
+  user: {name: my-claude, home: /home/my-claude}
+  paths:
+    config: /home/my-claude/.claude
+    data: /home/my-claude/.cache
+    uploads: /home/my-claude/.cache/agenthive-uploads
+    skills: /home/my-claude/.claude/skills
+    skillsMount: folder
+  saveConfig:
+    enabled: true
+    excludes: [./lost+found, ./backups]
+  env:
+    - {name: CLAUDE_CONFIG_DIR, value: /home/my-claude/.claude}
+    - {name: GIT_CONFIG_GLOBAL, value: /home/my-claude/.claude/.gitconfig}
+  llm:
+    keyEnv: ANTHROPIC_API_KEY
+    env:
+      - {name: ANTHROPIC_BASE_URL, value: "{{ .llm.baseUrl }}"}
+      - {name: ANTHROPIC_MODEL, value: "{{ .llm.defaultModel }}", omitEmpty: true}
+  setup: |
+    mkdir -p /home/my-claude/.claude /home/my-claude/.cache
+  interactive:
+    terminal: {command: [claude, --add-dir, "$AGENTHIVE_UPLOADS_DIR"]}
+  task:
+    command: [claude, -p, --dangerously-skip-permissions]
+    session:
+      generate: uuid
+      startArgs: {position: end, args: [--session-id, "{{ .sessionId }}"]}
+      resumeArgs: {position: end, args: [--resume, "{{ .sessionId }}"]}
+    output: text
+  resources:
+    requests: {cpu: 250m, memory: 512Mi}
+    limits: {memory: 2Gi}
+  modes: [persistent, task]
+```
 
-- `install.image`: run the CLI from a container image that already includes
-  it. Set `user.name` and `user.home` to the image's non-root user and home.
-- `install.npm` with `install.baseImage`: AgentHive installs an npm package
-  into the agent's data volume. Pin an exact `version` and its `sha512-...`
-  integrity string. `bin` selects the command when the package exposes more
-  than one. `ignoreScripts` controls npm lifecycle scripts; leave scripts
-  enabled when the package needs them to install its executable.
-
-The npm registry is configured in fleet settings. The agent pod needs network
-access to that registry during installation. AgentHive runs the package and
-commands from your definition inside each agent pod, so review and pin these
-inputs carefully (see the [security reference](../reference/security.md)).
+The npm package and version are pinned to the built-in definition; use
+**Validate** after editing to catch invalid values or template errors. To
+create the same definition through the API, send the equivalent JSON object
+as the request body to `POST /api/agent-definitions`; the endpoint is
+admin-only. See the [API reference](../api/index.md).
 
 ## Define the agent's behavior
 
@@ -96,16 +138,17 @@ definitions show working examples of gateway configuration for their CLIs.
 
 ## Validate and use the definition
 
-Open the Harness page, choose **Agents**, select a custom definition or add
-one, and edit its YAML. **Validate** checks the fields and renders example
-persistent and task agent configuration to catch template errors. Fix every
-reported diagnostic, then choose **Save**. The definition appears in the
-Create dialog when it is valid and supports the selected mode.
+On the Harness page, choose **Agents**, then **New agent**. Paste the
+complete definition, choose **Validate**, fix any reported diagnostics, and
+choose **Save**. Then open the Create dialog and create an agent from the new
+definition. **Validate** checks the fields and renders example persistent
+and task agent configuration to catch template errors. The definition appears
+in the Create dialog when it is valid and supports the selected mode.
 
 After changing a definition, existing agents may show **Update available**.
 Use Update on those agents to apply the new definition. A custom definition
 cannot be deleted while agents use it; the delete response identifies the
-agents still using it. Delete or change those agents first.
+agents still using it. Delete those agents first.
 
 The built-in definitions are good complete examples: Claude Code demonstrates
 an npm-installed CLI, gateway environment, setup script and task sessions.
