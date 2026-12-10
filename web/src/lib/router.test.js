@@ -270,38 +270,51 @@ test("resolveTab: workspace tab falls back while a task runs or for a persistent
 });
 
 // --- createRouter: login redirect tests ---
+// These tests need a mock window/globalThis for the browser-only router.
+
+function mockWindow(location) {
+  const global = globalThis;
+  const prevWindow = global.window;
+  const prevHistory = global.history;
+  const mockHistory = { replaceState: () => {}, pushState: () => {} };
+  global.window = { location, history: mockHistory };
+  global.history = mockHistory;
+  return () => {
+    if (prevWindow !== undefined) global.window = prevWindow; else delete global.window;
+    if (prevHistory !== undefined) global.history = prevHistory; else delete global.history;
+  };
+}
 
 test("createRouter: setLoginRedirect stores a deep link", () => {
-  const router = createRouter({ setView: () => {}, getLeaveGuard: () => null, getCurrentView: () => null });
-  // Simulate being on /agents/my-agent/terminal
-  Object.defineProperty(window, "location", {
-    value: { pathname: "/agents/my-agent/terminal", search: "" },
-    writable: true,
-    configurable: true,
-  });
-  router.setLoginRedirect();
-  assert.equal(router.getLoginRedirect(), "/agents/my-agent/terminal");
+  const cleanup = mockWindow({ pathname: "/agents/my-agent/terminal", search: "" });
+  try {
+    const router = createRouter({ setView: () => {}, getLeaveGuard: () => null, getCurrentView: () => null });
+    router.setLoginRedirect();
+    assert.equal(router.getLoginRedirect(), "/agents/my-agent/terminal");
+  } finally {
+    cleanup();
+  }
 });
 
 test("createRouter: setLoginRedirect does NOT store /login (#729)", () => {
-  const router = createRouter({ setView: () => {}, getLeaveGuard: () => null, getCurrentView: () => null });
-  Object.defineProperty(window, "location", {
-    value: { pathname: "/login", search: "" },
-    writable: true,
-    configurable: true,
-  });
-  router.setLoginRedirect();
-  assert.equal(router.getLoginRedirect(), null);
+  const cleanup = mockWindow({ pathname: "/login", search: "" });
+  try {
+    const router = createRouter({ setView: () => {}, getLeaveGuard: () => null, getCurrentView: () => null });
+    router.setLoginRedirect();
+    assert.equal(router.getLoginRedirect(), null);
+  } finally {
+    cleanup();
+  }
 });
 
 test("createRouter: getLoginRedirect returns and clears (#729)", () => {
-  const router = createRouter({ setView: () => {}, getLeaveGuard: () => null, getCurrentView: () => null });
-  Object.defineProperty(window, "location", {
-    value: { pathname: "/settings", search: "" },
-    writable: true,
-    configurable: true,
-  });
-  router.setLoginRedirect();
-  assert.equal(router.getLoginRedirect(), "/settings");
-  assert.equal(router.getLoginRedirect(), null);
+  const cleanup = mockWindow({ pathname: "/settings", search: "" });
+  try {
+    const router = createRouter({ setView: () => {}, getLeaveGuard: () => null, getCurrentView: () => null });
+    router.setLoginRedirect();
+    assert.equal(router.getLoginRedirect(), "/settings");
+    assert.equal(router.getLoginRedirect(), null);
+  } finally {
+    cleanup();
+  }
 });
