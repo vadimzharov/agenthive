@@ -225,6 +225,10 @@ spec:
               value: "http://127.0.0.1:9222"
             {{- end }}
           {{- include "agenthive-instance.customEnv" . | nindent 12 }}
+            - name: AGENTHIVE_AGENT_NAME
+              value: {{ .Values.agentName | quote }}
+            - name: AGENTHIVE_AGENT_TYPE
+              value: {{ .Values.agentType | quote }}
           securityContext:
             {{- if .Values.readOnlyRootFilesystem }}
             readOnlyRootFilesystem: true

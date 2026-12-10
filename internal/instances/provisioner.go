@@ -34,6 +34,7 @@ import (
 	"github.com/vadimzharov/agenthive/internal/agenthivetls"
 	"github.com/vadimzharov/agenthive/internal/apikeys"
 	"github.com/vadimzharov/agenthive/internal/helmutil"
+	"github.com/vadimzharov/agenthive/internal/platformenv"
 	"github.com/vadimzharov/agenthive/internal/podadditions"
 	"github.com/vadimzharov/agenthive/internal/role"
 	ahversion "github.com/vadimzharov/agenthive/internal/version"
@@ -3344,6 +3345,7 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 	}
 	values := map[string]interface{}{
 		"customEnv":   customEnv,
+		"agentName":   spec.Name,
 		"instanceId":  spec.ID,
 		"agenthiveCA": map[string]interface{}{"enabled": p.internalTLS != nil},
 		"agentType":   string(spec.AgentType),
@@ -3745,6 +3747,13 @@ func (p *Provisioner) buildExtensionAdditions(ctx context.Context, spec StoredSp
 	}
 	routingSettings, _ := p.RoutingSettings(ctx)
 	additions, skills, errors := p.extensionRenderer.BuildAdditions(ctx, spec, fleetValues, secrets, routingSettings)
+	for _, addition := range additions {
+		for _, env := range addition.PodAdditions.Env {
+			if platformenv.IsManaged(env.Name) {
+				errors = append(errors, fmt.Sprintf("capability %q environment variable %q is managed by AgentHive", addition.Name, env.Name))
+			}
+		}
+	}
 	return additions, skills, fleetValues, errors
 }
 
