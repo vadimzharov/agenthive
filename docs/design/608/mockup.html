@@ -1,0 +1,676 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent metrics mockup (#608)</title>
+<meta name="claude:search" content="A clickable design mockup of a Metrics tab for an agent page in a Kubernetes control plane, showing per-container CPU and memory charts over 1 hour to 7 days with limit lines, peaks and hover tooltips. A screen menu steps through states: a finished task, no metrics-server, freshly enabled, and previews of a usage column, sandbox pods and a Prometheus source. Dark admin-console look, like a Grafana-style resource dashboard.">
+
+<style>
+:root{
+  --bg:240 4% 5%; --fg:240 5% 96%; --card:240 4% 9%; --border:240 5% 15%;
+  --muted:240 4% 12%; --mfg:240 5% 65%; --accent:43 96% 56%; --afg:0 0% 7%;
+  --red:0 72% 51%; --green:160 70% 45%; --sky:199 89% 60%; --amber:38 92% 55%;
+  --cpu:199 89% 60%; --mem:270 80% 72%;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:hsl(var(--bg));color:hsl(var(--fg));font:14px/1.45 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+button{font:inherit;color:inherit}
+a{color:hsl(var(--accent));text-decoration:none}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,"DejaVu Sans Mono","Liberation Mono",monospace;font-size:12px;background:hsl(var(--muted));padding:1px 4px;border-radius:4px}
+
+/* mockup chrome */
+.mock-bar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:9px 16px;border-bottom:1px dashed hsl(var(--border));background:hsl(240 4% 7%)}
+.mock-bar .title{font-weight:700;margin-right:auto}
+.mock-bar .title small{font-weight:500;color:hsl(var(--mfg));margin-left:6px}
+.mock-bar select{background:hsl(var(--bg));color:hsl(var(--fg));border:1px solid hsl(var(--border));border-radius:7px;padding:4px 8px;font-size:12px}
+.seg-label{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:hsl(var(--mfg));margin-right:4px}
+.notes{border:1px dashed hsl(var(--accent)/.4);border-radius:10px;padding:12px 16px;background:hsl(var(--accent)/.04);margin-top:24px}
+.notes h4{margin:0 0 6px;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:hsl(var(--accent))}
+.notes ul{margin:0;padding-left:18px;color:hsl(var(--mfg));font-size:13px}
+.notes li{margin:3px 0}
+.notes b,.notes strong{color:hsl(var(--fg))}
+.notes .q{color:hsl(38 92% 70%)}
+.followup{display:flex;gap:10px;align-items:center;border:1px solid hsl(var(--sky)/.45);background:hsl(var(--sky)/.07);color:hsl(199 89% 78%);border-radius:9px;padding:8px 12px;font-size:12.5px;margin-bottom:14px}
+
+/* app shell */
+.app{display:flex;min-height:calc(100vh - 46px)}
+.side{width:212px;flex:none;border-right:1px solid hsl(var(--border));background:hsl(240 4% 6.5%);padding:14px 10px}
+.side .logo{display:flex;gap:8px;align-items:center;font-weight:700;padding:2px 8px 14px;font-size:15px}
+.side .logo i{width:20px;height:22px;background:hsl(var(--accent));clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%)}
+.side .grp{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:hsl(var(--mfg));padding:10px 8px 4px}
+.side .it{display:flex;gap:8px;align-items:center;padding:6px 8px;border-radius:7px;font-size:13px;color:hsl(var(--mfg))}
+.side .it.sub{padding-left:20px;font-size:12.5px}
+.side .it.sub::before{content:"";width:6px;height:6px;border-radius:50%;background:hsl(var(--green))}
+.side .it.sub.off::before{background:hsl(var(--mfg))}
+.side .it.on{background:hsl(var(--muted));color:hsl(var(--fg));font-weight:600}
+.main{flex:1;min-width:0;display:flex;flex-direction:column}
+.page{padding:18px 24px 40px}
+.wrap{max-width:1220px}
+.main h2{margin:0;font-size:18px}
+.main .lead{margin:2px 0 14px;color:hsl(var(--mfg));font-size:13px}
+
+/* agent page header (mirrors AgentPage.jsx) */
+.ahead{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:16px;align-items:center;border-bottom:1px solid hsl(var(--border));padding:10px 24px}
+.ahead .l{display:flex;gap:10px;align-items:center;min-width:0;overflow:hidden;font-size:13px}
+.ahead .back{color:hsl(var(--mfg));font-size:12.5px;display:inline-flex;gap:5px;align-items:center}
+.ahead .nm{font-weight:600;white-space:nowrap}
+.ahead .ns{font:12px ui-monospace,monospace;color:hsl(var(--mfg));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tabs{display:flex;background:hsl(var(--muted));border-radius:7px;padding:2px}
+.tabs button{border:0;background:none;border-radius:5px;padding:4px 12px;font-size:12px;font-weight:500;color:hsl(var(--mfg));cursor:pointer;display:inline-flex;gap:5px;align-items:center}
+.tabs button.on{background:hsl(var(--bg));color:hsl(var(--fg));box-shadow:0 1px 2px #0008}
+.tabs button.dis{opacity:.45;cursor:not-allowed}
+.tabs .new{width:6px;height:6px;border-radius:50%;background:hsl(var(--accent))}
+.phase{display:inline-flex;gap:5px;align-items:center;border:1px solid hsl(var(--green)/.45);color:hsl(160 70% 62%);border-radius:999px;padding:1px 8px;font-size:11px;font-weight:600}
+.phase.done{border-color:hsl(var(--sky)/.45);color:hsl(199 89% 72%)}
+.phase.stop{border-color:hsl(var(--border));color:hsl(var(--mfg))}
+.psa{display:inline-flex;gap:4px;align-items:center;border:1px solid hsl(var(--border));border-radius:999px;padding:1px 8px;font-size:11px;color:hsl(var(--mfg))}
+
+/* atoms */
+.pill{display:inline-flex;align-items:center;gap:4px;font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;border:1px solid hsl(var(--border));border-radius:5px;padding:1px 6px;color:hsl(var(--mfg));white-space:nowrap}
+.pill.accent{border-color:hsl(var(--accent)/.5);color:hsl(var(--accent))}
+.pill.red{border-color:hsl(var(--red)/.6);color:hsl(0 84% 70%)}
+.pill.green{border-color:hsl(var(--green)/.5);color:hsl(160 70% 60%)}
+.pill.sky{border-color:hsl(var(--sky)/.5);color:hsl(var(--sky))}
+.pill.amber{border-color:hsl(var(--amber)/.55);color:hsl(38 92% 65%)}
+.btn{border:1px solid hsl(var(--border));background:hsl(var(--muted));border-radius:8px;padding:6px 13px;font-size:13px;font-weight:500;cursor:pointer;display:inline-flex;gap:6px;align-items:center;white-space:nowrap}
+.btn.sm{padding:3px 9px;font-size:12px}
+.callout{display:flex;gap:9px;font-size:12.5px;border:1px solid hsl(var(--border));border-radius:9px;padding:9px 12px;background:hsl(var(--muted)/.6);color:hsl(var(--mfg));margin:0 0 14px;align-items:flex-start}
+.callout .grow{flex:1}
+.callout.warn{border-color:hsl(var(--amber)/.5);background:hsl(var(--amber)/.08);color:hsl(38 92% 72%)}
+.callout.info{border-color:hsl(var(--sky)/.4);background:hsl(var(--sky)/.06);color:hsl(199 89% 76%)}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,"DejaVu Sans Mono","Liberation Mono",monospace;font-size:12px}
+.muted{color:hsl(var(--mfg))}
+.ok{color:hsl(160 70% 60%)} .bad{color:hsl(0 84% 70%)} .warn{color:hsl(38 92% 65%)}
+.seg{display:inline-flex;border:1px solid hsl(var(--border));border-radius:8px;overflow:hidden}
+.seg button{background:none;border:0;border-left:1px solid hsl(var(--border));padding:4px 11px;font-size:12px;color:hsl(var(--mfg));cursor:pointer}
+.seg button:first-child{border-left:0}
+.seg button.on{background:hsl(var(--accent)/.14);color:hsl(var(--accent));font-weight:600}
+.seg button.dis{opacity:.4;cursor:not-allowed}
+.dot{width:7px;height:7px;border-radius:50%;background:hsl(var(--green));display:inline-block}
+.dot.m{background:hsl(var(--mfg))}.dot.a{background:hsl(var(--amber))}
+
+/* metrics tab */
+.mbar{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
+.mbar .src{font-size:12px;color:hsl(var(--mfg));display:flex;gap:6px;align-items:center}
+.mbar .sp{flex:1}
+.runs{display:flex;gap:6px;flex-wrap:wrap}
+.run{border:1px solid hsl(var(--border));border-radius:8px;padding:4px 10px;font-size:12px;color:hsl(var(--mfg));background:none;cursor:pointer;text-align:left}
+.run b{color:hsl(var(--fg));font-weight:600}
+.run.on{border-color:hsl(var(--accent)/.6);background:hsl(var(--accent)/.08);color:hsl(var(--accent))}
+.run.on b{color:hsl(var(--accent))}
+.comp{border:1px solid hsl(var(--border));border-radius:10px;background:hsl(var(--card));margin-bottom:14px}
+.comp-h{display:flex;gap:10px;align-items:center;padding:10px 14px;border-bottom:1px solid hsl(var(--border));flex-wrap:wrap}
+.comp-h b{font-size:13.5px}
+.comp-h .pod{font:11.5px ui-monospace,monospace;color:hsl(var(--mfg))}
+.comp-h .r{margin-left:auto;font-size:12px;color:hsl(var(--mfg))}
+.crow{display:grid;grid-template-columns:150px minmax(0,1fr) minmax(0,1fr);gap:18px;padding:12px 14px;border-top:1px solid hsl(var(--border))}
+.crow:first-of-type{border-top:0}
+.cname b{font-size:13px;font:600 12.5px ui-monospace,monospace}
+.cname .rl{font-size:11.5px;color:hsl(var(--mfg));margin-top:4px;line-height:1.55}
+.cname .rl span{display:block}
+.ch{position:relative}
+.ch-h{display:flex;gap:10px;align-items:baseline;font-size:12px;margin-bottom:3px}
+.ch-h .t{font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:hsl(var(--mfg))}
+.ch-h .now b{font-size:13px}
+.ch-h .pk{color:hsl(var(--mfg))}
+.ch-h .pk.hot{color:hsl(38 92% 65%)}
+.ch svg.plot{width:100%;height:auto;display:block;cursor:crosshair}
+.ch svg text{font:9.5px Inter,sans-serif;fill:hsl(var(--mfg))}
+.ch .grid{stroke:hsl(var(--border));stroke-width:1}
+.ch .lim{stroke:hsl(0 84% 66%);stroke-width:1.2;stroke-dasharray:5 4}
+.ch .req{stroke:hsl(var(--mfg)/.55);stroke-width:1;stroke-dasharray:1.5 3}
+.ch text.liml{fill:hsl(0 84% 70%)}
+.ch .band{fill:hsl(var(--accent)/.13)}
+.ch text.bandl{fill:hsl(var(--accent)/.85);font-weight:600}
+.ch .gap{fill:url(#hatch)}
+.ch .xh{stroke:hsl(var(--fg)/.55);stroke-width:1}
+.tip{position:absolute;pointer-events:none;background:hsl(240 5% 13%);border:1px solid hsl(var(--border));border-radius:7px;padding:5px 8px;font-size:11.5px;white-space:nowrap;box-shadow:0 10px 30px -10px #000;transform:translate(-50%,-100%);z-index:5}
+.tip .tt{color:hsl(var(--mfg));font-size:10.5px}
+.empty{border:1px dashed hsl(var(--border));border-radius:12px;padding:34px 24px;text-align:center;color:hsl(var(--mfg));background:hsl(var(--card)/.5)}
+.empty h3{margin:10px 0 6px;color:hsl(var(--fg));font-size:15px}
+.empty p{margin:4px auto;max-width:560px;font-size:13px}
+.legend{display:flex;gap:14px;font-size:11.5px;color:hsl(var(--mfg));align-items:center;flex-wrap:wrap}
+.legend i{display:inline-block;width:18px;height:0;border-top:1.5px dashed hsl(0 84% 66%);vertical-align:middle;margin-right:5px}
+.legend i.rq{border-top:1.5px dotted hsl(var(--mfg))}
+.legend i.hz{width:14px;height:10px;border:0;background:repeating-linear-gradient(135deg,hsl(var(--mfg)/.35) 0 2px,transparent 2px 5px);vertical-align:-1px}
+.legend i.bd{width:14px;height:10px;border:0;background:hsl(var(--accent)/.25);vertical-align:-1px}
+
+/* agents table (#836) */
+.tbl{width:100%;border-collapse:collapse;font-size:12.5px;border:1px solid hsl(var(--border));border-radius:10px;overflow:hidden;background:hsl(var(--card))}
+.tbl th{text-align:left;font-size:10.5px;text-transform:uppercase;letter-spacing:.05em;color:hsl(var(--mfg));font-weight:600;padding:8px 12px;border-bottom:1px solid hsl(var(--border));background:hsl(var(--muted)/.5)}
+.tbl td{padding:9px 12px;border-bottom:1px solid hsl(var(--border));vertical-align:middle}
+.tbl tr:last-child td{border-bottom:0}
+.tbl th.new{color:hsl(var(--accent))}
+.bar{height:7px;border-radius:99px;background:hsl(var(--muted));overflow:hidden;width:110px;display:inline-block;vertical-align:middle;margin-right:7px}
+.bar i{display:block;height:100%;background:hsl(var(--mem))}
+.bar i.hot{background:hsl(var(--amber))}
+.spark{vertical-align:middle;margin-right:7px}
+.opts{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.opt{border:1px solid hsl(var(--border));border-radius:10px;padding:12px 14px;background:hsl(var(--card))}
+.opt h5{margin:0 0 4px;font-size:13px;display:flex;gap:8px;align-items:center}
+.opt p{margin:0 0 10px;font-size:12px;color:hsl(var(--mfg))}
+.mini{width:100%;border-collapse:collapse;font-size:12px}
+.mini td,.mini th{padding:4px 6px;border-bottom:1px solid hsl(var(--border));text-align:left}
+.mini th{font-size:10.5px;text-transform:uppercase;letter-spacing:.05em;color:hsl(var(--mfg));font-weight:600}
+.kv{display:grid;grid-template-columns:150px minmax(0,1fr);gap:7px 12px;font-size:12.5px}
+.kv>span:nth-child(odd){color:hsl(var(--mfg))}
+.panel{border:1px solid hsl(var(--border));border-radius:10px;background:hsl(var(--card));padding:16px 18px;margin-bottom:16px}
+.opts .panel{margin-bottom:0}
+</style>
+</head>
+<body>
+<div class="mock-bar">
+  <div class="title">AgentHive <small>mockup for #608: the agent Metrics tab (not the real app)</small></div>
+  <span><span class="seg-label">Screen</span><select id="screenSel" onchange="go({screen:this.value, hoverT:null})"></select></span>
+</div>
+<div class="app">
+  <nav class="side" id="side"></nav>
+  <main class="main" id="main"></main>
+</div>
+<svg width="0" height="0" style="position:absolute"><defs>
+  <pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="transparent"/><line x1="0" y1="0" x2="0" y2="6" stroke="hsl(240 5% 65% / .18)" stroke-width="2"/></pattern>
+</defs></svg>
+
+<script>
+const IC = {
+  back: '<path d="M10 3.5L5.5 8 10 12.5"/>',
+  shield: '<path d="M8 1.8l5 2v4c0 3-2.2 5.2-5 6.4C5.2 13 3 10.8 3 7.8v-4z"/>',
+  warn: '<path d="M8 2.5l6 10.5H2z"/><path d="M8 6.5v3M8 11.2v.3"/>',
+  info: '<circle cx="8" cy="8" r="6"/><path d="M8 7.5v3.5M8 5v.3"/>',
+  chart: '<path d="M2.5 13.5h11"/><path d="M3.5 11l3-4 3 2 4-5.5"/>',
+  wrench: '<path d="M10 2.5a3 3 0 00-3.5 4L2.5 10.5l3 3 4-4a3 3 0 004-3.5L11.5 8 8 4.5z"/>',
+  key: '<circle cx="5.5" cy="10.5" r="3"/><path d="M7.7 8.3L13.5 2.5M11 5l2 2"/>',
+  repo: '<circle cx="4.5" cy="3.5" r="1.5"/><circle cx="4.5" cy="12.5" r="1.5"/><circle cx="11.5" cy="6" r="1.5"/><path d="M4.5 5v6M11.5 7.5c0 2.5-7 1.5-7 3.5"/>',
+  gear: '<circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2M3.6 3.6l1.4 1.4M11 11l1.4 1.4M3.6 12.4L5 11M11 5l1.4-1.4"/>',
+  box: '<path d="M2.5 5L8 2l5.5 3v6L8 14l-5.5-3z"/><path d="M2.5 5L8 8l5.5-3M8 8v6"/>',
+  play: '<path d="M5 3.5l7 4.5-7 4.5z"/>',
+  hex: '<path d="M8 1.5l5.5 3.2v6.6L8 14.5l-5.5-3.2V4.7z"/>',
+  task: '<path d="M3 4h10M3 8h10M3 12h6"/>',
+  off: '<circle cx="8" cy="8" r="6"/><path d="M4 12L12 4"/>',
+};
+const ic = (n, sz = 13) => `<svg width="${sz}" height="${sz}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;flex:none">${IC[n]}</svg>`;
+
+// ------------------------------------------------------------------ time + data (synthetic, deterministic)
+const MIN = 60e3, HOUR = 60 * MIN, DAY = 24 * HOUR;
+const NOW = Date.UTC(2026, 11, 10, 14, 32);           // Thu Dec 10 2026, 14:32
+const START = NOW - 30 * DAY;                          // generate 30 days (the #835 screen needs them)
+const N = (NOW - START) / MIN + 1;
+const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const p2 = (n) => String(n).padStart(2, "0");
+const hm = (t) => { const d = new Date(t); return `${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}`; };
+const dayl = (t) => { const d = new Date(t); return `${DOW[d.getUTCDay()]} ${d.getUTCDate()}`; };
+const full = (t) => { const d = new Date(t); return `${MON[d.getUTCMonth()]} ${d.getUTCDate()}, ${hm(t)}`; };
+function rng(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+// Persistent agent "data-pipeline": stopped every weekend (Fri 19:00 -> Mon 08:30), work sessions on weekdays.
+const R = rng(608);
+const sessions = [], builds = [], browse = [];
+for (let d = 0; d <= 30; d++) {
+  const day0 = START - (START % DAY) + d * DAY, dow = new Date(day0).getUTCDay();
+  if (dow === 0 || dow === 6) continue;
+  let t = day0 + (8.6 + R() * 0.8) * HOUR;
+  while (t < day0 + 18.5 * HOUR) {
+    const len = (0.6 + R() * 1.9) * HOUR, k = 0.45 + R() * 0.55;
+    sessions.push([t, t + len, k]);
+    if (R() < 0.55) builds.push([t + R() * len * 0.8, (3 + R() * 6) * MIN]);
+    if (R() < 0.5) browse.push([t + R() * len * 0.5, (10 + R() * 35) * MIN]);
+    t += len + (0.3 + R() * 1.4) * HOUR;
+  }
+}
+// today's scripted events: the memory spike at ~09:41, three builds, one long browser session
+const today0 = NOW - (NOW % DAY);
+const SPIKE = today0 + 9 * HOUR + 41 * MIN;
+builds.push([today0 + 10 * HOUR + 12 * MIN, 6 * MIN], [today0 + 11 * HOUR + 40 * MIN, 4 * MIN], [today0 + 13 * HOUR + 55 * MIN, 8 * MIN]);
+browse.push([today0 + 12 * HOUR + 5 * MIN, 50 * MIN]);
+function stopped(t) {
+  const d = new Date(t), dow = d.getUTCDay(), h = d.getUTCHours() + d.getUTCMinutes() / 60;
+  return dow === 6 || dow === 0 || (dow === 5 && h >= 19) || (dow === 1 && h < 8.5);
+}
+const inWin = (list, t) => list.find(([s, e]) => t >= s && t < (e > s ? e : s + e));
+const series = { agentCpu: [], agentMem: [], brCpu: [], brMem: [], bkCpu: [], bkMem: [] };
+{
+  const r = rng(7);
+  let mem = 0.8, bmem = 0.33, kmem = 0.09;
+  for (let i = 0; i < N; i++) {
+    const t = START + i * MIN;
+    if (stopped(t)) { for (const k in series) series[k].push(null); mem = 0.8; bmem = 0.33; kmem = 0.09; continue; }
+    const s = sessions.find(([a, b]) => t >= a && t < b);
+    // agent
+    let cpu = 0.02 + r() * 0.02;
+    if (s) cpu = 0.15 + s[2] * (r() < 0.25 ? 0.9 + r() * 0.75 : 0.15 + r() * 0.35);
+    const target = s ? 1.2 + s[2] * 1.3 : 0.95;
+    mem += (target - mem) * (s ? 0.03 : 0.006) + (r() - 0.5) * 0.02;
+    let m = mem;
+    const ds = (t - SPIKE) / MIN;
+    if (ds >= -6 && ds <= 9) { m = Math.max(m, 3.82 - Math.abs(ds) * (ds < 0 ? 0.18 : 0.12)); cpu = Math.max(cpu, 1.4 + r() * 0.3); }
+    series.agentCpu.push(+Math.max(0.01, cpu).toFixed(3)); series.agentMem.push(+m.toFixed(3));
+    // browser
+    const b = inWin(browse, t);
+    series.brCpu.push(+(b ? 0.12 + r() * 0.45 : 0.004 + r() * 0.004).toFixed(3));
+    bmem += ((b ? 0.92 : 0.36) - bmem) * (b ? 0.08 : 0.02);
+    series.brMem.push(+(bmem + (r() - 0.5) * 0.01).toFixed(3));
+    // buildkitd
+    const k = inWin(builds, t);
+    series.bkCpu.push(+(k ? 1.1 + r() * 0.88 : 0.002 + r() * 0.003).toFixed(3));
+    kmem += ((k ? 1.6 + r() * 0.5 : 0.34) - kmem) * (k ? 0.35 : 0.01);
+    series.bkMem.push(+kmem.toFixed(3));
+  }
+}
+
+// Task agent "dep-audit": three runs.
+const RUNS = [
+  { n: 1, start: Date.UTC(2026, 11, 7, 10, 5), len: 95 },
+  { n: 2, start: Date.UTC(2026, 11, 8, 16, 40), len: 140 },
+  { n: 3, start: Date.UTC(2026, 11, 10, 2, 0), len: 70 },
+];
+const tseries = { cpu: [], mem: [], ccpu: [], cmem: [] };
+{
+  const r = rng(99);
+  for (let i = 0; i < N; i++) {
+    const t = START + i * MIN;
+    const run = RUNS.find((x) => t >= x.start && t < x.start + x.len * MIN);
+    if (run) {
+      const f = (t - run.start) / (run.len * MIN);
+      tseries.cpu.push(+(0.35 + r() * (f < 0.15 ? 0.4 : 1.15)).toFixed(3));
+      tseries.mem.push(+(0.45 + 1.45 * Math.min(1, f * 1.6) + (r() - 0.5) * 0.08).toFixed(3));
+    } else { tseries.cpu.push(null); tseries.mem.push(null); }
+    // the clone Job pod lives ~40 s before each run: sampled once (runs 1 and 3) or missed (run 2)
+    const c = RUNS.find((x) => x.n !== 2 && t === x.start - MIN);
+    tseries.ccpu.push(c ? 0.14 : null); tseries.cmem.push(c ? 0.061 : null);
+  }
+}
+// #837 sandbox: summed pods in the agent's sandbox namespace
+const sbx = { cpu: [], mem: [] };
+{
+  const r = rng(837);
+  for (let i = 0; i < N; i++) {
+    const t = START + i * MIN, s = sessions.find(([a, b]) => t >= a && t < b);
+    if (stopped(t)) { sbx.cpu.push(null); sbx.mem.push(null); continue; }
+    sbx.cpu.push(+(s ? 0.3 + r() * 1.6 * s[2] : 0.05 + r() * 0.02).toFixed(3));
+    sbx.mem.push(+(s ? 1.1 + s[2] * 2.4 + r() * 0.3 : 0.62).toFixed(3));
+  }
+}
+
+// Bucket raw 1-minute samples to ~points: keep the MAX of each bucket (spec: memory spikes stay visible).
+const RANGES = { "1h": HOUR, "6h": 6 * HOUR, "24h": DAY, "7d": 7 * DAY, "30d": 30 * DAY };
+function slice(arr, t0, t1, cut) {
+  const span = t1 - t0, step = Math.max(MIN, Math.ceil(span / 500 / MIN) * MIN), out = [];
+  for (let b = t0; b < t1; b += step) {
+    let mx = null;
+    for (let t = b; t < b + step && t <= t1; t += MIN) {
+      const i = (t - START) / MIN; if (i < 0 || i >= N) continue;
+      if (cut && (t < cut[0] || t > cut[1])) continue;
+      const v = arr[i]; if (v != null && (mx == null || v > mx)) mx = v;
+    }
+    out.push({ t: b, v: mx });
+  }
+  return { pts: out, step };
+}
+
+// ------------------------------------------------------------------ chart (plain SVG, as the spec asks)
+const CH = [];
+const W = 560, H = 132, X0 = 40, X1 = 552, Y0 = 8, Y1 = 108;
+const fmtCpu = (v) => v == null ? "–" : v < 0.1 ? `${Math.max(1, Math.round(v * 1000))}m` : v.toFixed(2);
+const limFmt = (k, v) => k === "cpu" ? `${+v.toFixed(2)} CPU` : v < 1 ? `${Math.round(v * 1024)} MiB` : `${+v.toFixed(2)} GiB`;
+const fmtMem = (v) => v == null ? "–" : v < 1 ? `${Math.round(v * 1024)} MiB` : `${v.toFixed(2)} GiB`;
+function niceMax(v) { const s = [0.1, 0.25, 0.5, 1, 2, 2.5, 4, 5, 8, 10, 16]; return s.find((x) => x >= v) || Math.ceil(v); }
+function ticks(t0, t1) {
+  const span = t1 - t0, out = [];
+  const step = span <= HOUR ? 10 * MIN : span <= 3 * HOUR ? 30 * MIN : span <= 6 * HOUR ? HOUR : span <= DAY ? 3 * HOUR : span <= 7 * DAY ? DAY : 5 * DAY;
+  for (let t = Math.ceil(t0 / step) * step; t <= t1; t += step) out.push([t, span > DAY ? dayl(t) : hm(t)]);
+  return out;
+}
+function chart(o) {
+  // o: {kind:'cpu'|'mem', pts, step, t0, t1, limit, request, bands, gaps, note}
+  const id = CH.length, fmt = o.kind === "cpu" ? fmtCpu : fmtMem, unit = o.kind === "cpu" ? " CPU" : "";
+  const vals = o.pts.map((p) => p.v).filter((v) => v != null);
+  const peak = vals.length ? Math.max(...vals) : null;
+  const last = [...o.pts].reverse().find((p) => p.v != null);
+  const live = last && NOW - last.t <= o.step + MIN && !o.ended;
+  const yMax = niceMax(Math.max(o.limit || 0, peak || 0) * 1.08 || (o.kind === "cpu" ? 1 : 1));
+  const x = (t) => X0 + (t - o.t0) / (o.t1 - o.t0) * (X1 - X0);
+  const y = (v) => Y1 - v / yMax * (Y1 - Y0);
+  CH.push({ id, pts: o.pts, step: o.step, t0: o.t0, t1: o.t1, x, y, fmt, limit: o.limit, unit, kind: o.kind });
+  // paths, broken at gaps; isolated samples become dots
+  let line = "", area = "", seg = [];
+  const dots = [];
+  const flush = () => {
+    if (seg.length === 1) dots.push(seg[0]);
+    else if (seg.length > 1) {
+      const d = seg.map((p, i) => `${i ? "L" : "M"}${x(p.t + o.step / 2).toFixed(1)},${y(p.v).toFixed(1)}`).join("");
+      line += d; area += `${d}L${x(seg[seg.length - 1].t + o.step / 2).toFixed(1)},${Y1}L${x(seg[0].t + o.step / 2).toFixed(1)},${Y1}Z`;
+    }
+    seg = [];
+  };
+  o.pts.forEach((p) => { if (p.v == null) flush(); else seg.push(p); }); flush();
+  const color = o.kind === "cpu" ? "var(--cpu)" : "var(--mem)";
+  const hot = o.limit && peak != null && peak / o.limit >= 0.9;
+  const g = [];
+  for (let i = 0; i <= 2; i++) { const v = yMax * i / 2; g.push(`<line class="grid" x1="${X0}" x2="${X1}" y1="${y(v)}" y2="${y(v)}" opacity="${i ? .55 : 1}"/><text x="${X0 - 5}" y="${y(v) + 3}" text-anchor="end">${o.kind === "cpu" ? (v ? +v.toFixed(2) : 0) : (v ? (v < 1 ? Math.round(v * 1024) + "Mi" : +v.toFixed(1) + "Gi") : 0)}</text>`); }
+  const tk = ticks(o.t0, o.t1).map(([t, l]) => `<text x="${x(t)}" y="${H - 8}" text-anchor="middle">${l}</text><line class="grid" x1="${x(t)}" x2="${x(t)}" y1="${Y1}" y2="${Y1 + 3}"/>`).join("");
+  const bands = (o.bands || []).map((b) => `<rect class="band" x="${x(b[0])}" y="${Y0}" width="${Math.max(2, x(b[1]) - x(b[0]))}" height="${Y1 - Y0}"/>${b[2] ? `<text class="bandl" x="${x(b[0]) + 3}" y="${Y0 + 9}">${b[2]}</text>` : ""}`).join("");
+  const gaps = (o.gaps || []).map((b) => `<rect class="gap" x="${x(Math.max(b[0], o.t0))}" y="${Y0}" width="${Math.max(0, x(Math.min(b[1], o.t1)) - x(Math.max(b[0], o.t0)))}" height="${Y1 - Y0}"/>${b[2] && x(Math.min(b[1], o.t1)) - x(Math.max(b[0], o.t0)) > 60 ? `<text x="${(x(Math.max(b[0], o.t0)) + x(Math.min(b[1], o.t1))) / 2}" y="${(Y0 + Y1) / 2 + 3}" text-anchor="middle">${b[2]}</text>` : ""}`).join("");
+  const lim = o.limit ? `<line class="lim" x1="${X0}" x2="${X1}" y1="${y(o.limit)}" y2="${y(o.limit)}"/><text class="liml" x="${X0 + 3}" y="${y(o.limit) - 4}">limit ${limFmt(o.kind, o.limit)}</text>` : "";
+  const req = o.request ? `<line class="req" x1="${X0}" x2="${X1}" y1="${y(o.request)}" y2="${y(o.request)}"/>` : "";
+  const nowTxt = live ? `<span class="now">now <b>${fmt(last.v)}</b>${unit}</span>` : last ? `<span class="now muted">last ${fmt(last.v)}${unit} · ${full(last.t)}</span>` : `<span class="now muted">no samples in this range</span>`;
+  const pk = peak != null ? `<span class="pk ${hot ? "hot" : ""}">peak ${fmt(peak)}${unit}${o.limit ? ` (${Math.round(peak / o.limit * 100)}% of limit)` : ""}${hot ? " " + ic("warn", 11) : ""}</span>` : "";
+  return `<div class="ch" data-ch="${id}">
+    <div class="ch-h"><span class="t">${o.kind === "cpu" ? "CPU" : "Memory"}</span>${nowTxt}${pk}</div>
+    <svg class="plot" viewBox="0 0 ${W} ${H}" onmousemove="hov(event,${id})" onmouseleave="hoverAt(null)">
+      ${g.join("")}${gaps}${bands}${tk}
+      <path d="${area}" fill="hsl(${color} / .14)"/>
+      <path d="${line}" fill="none" stroke="hsl(${color})" stroke-width="1.4" stroke-linejoin="round"/>
+      ${dots.map((p) => `<circle cx="${x(p.t + o.step / 2)}" cy="${y(p.v)}" r="3" fill="hsl(${color})"/>`).join("")}
+      ${req}${lim}
+      <g class="hv" style="display:none"><line class="xh" y1="${Y0}" y2="${Y1}"/><circle r="3.5" fill="hsl(${color})" stroke="hsl(var(--bg))" stroke-width="1.5"/></g>
+    </svg><div class="tip" style="display:none"></div></div>`;
+}
+function hov(ev, id) {
+  const svg = ev.currentTarget, r = svg.getBoundingClientRect(), c = CH[id];
+  const vx = (ev.clientX - r.left) / r.width * W;
+  if (vx < X0 || vx > X1) return hoverAt(null);
+  hoverAt(c.t0 + (vx - X0) / (X1 - X0) * (c.t1 - c.t0), id);
+}
+function hoverAt(t, src) {
+  document.querySelectorAll(".ch[data-ch]").forEach((el) => {
+    const c = CH[+el.dataset.ch], g = el.querySelector(".hv"), tip = el.querySelector(".tip");
+    if (t == null || !c) { g.style.display = "none"; tip.style.display = "none"; return; }
+    const mine = c.id === src;
+    let best = null;
+    for (const p of c.pts) if (t >= p.t && t < p.t + c.step) { best = p; break; }
+    const xx = c.x(t);
+    g.style.display = ""; g.querySelector("line").setAttribute("x1", xx); g.querySelector("line").setAttribute("x2", xx);
+    const dot = g.querySelector("circle");
+    const svgEl = el.querySelector("svg"), scale = svgEl.getBoundingClientRect().width / W, top = svgEl.offsetTop;
+    if (best && best.v != null) {
+      dot.style.display = ""; dot.setAttribute("cx", c.x(best.t + c.step / 2)); dot.setAttribute("cy", c.y(best.v));
+      const pct = c.limit ? ` <span class="muted">(${Math.round(best.v / c.limit * 100)}% of limit)</span>` : "";
+      tip.innerHTML = `<div class="tt">${full(best.t)}${c.step > MIN ? `–${hm(best.t + c.step)} · max` : ""}</div><b>${c.fmt(best.v)}</b>${c.unit}${pct}`;
+      tip.style.left = Math.min(Math.max(xx * scale, 100), svgEl.clientWidth - 100) + "px"; tip.style.top = (top + c.y(best.v) * scale - 8) + "px";
+    } else {
+      dot.style.display = "none";
+      tip.innerHTML = `<div class="tt">${full(t)}</div><span class="muted">no sample</span>`;
+      tip.style.left = Math.min(Math.max(xx * scale, 70), svgEl.clientWidth - 70) + "px"; tip.style.top = (top + 40 * scale) + "px";
+    }
+    tip.style.display = mine ? "" : "none";
+  });
+}
+
+// ------------------------------------------------------------------ page parts
+const SCREENS = [
+  ["01-overview", "Metrics tab: persistent agent, last 24 h"],
+  ["02-hover", "Hover: one time across every chart"],
+  ["03-7d", "Last 7 days: weekend stop, max-per-bucket"],
+  ["04-task", "Finished task: three runs"],
+  ["05-collecting", "Just turned on: collecting since 6 min"],
+  ["06-unavailable", "metrics-server not installed"],
+  ["07-paused", "metrics-server stopped answering"],
+  ["08-disabled", "Feature off: no tab"],
+  ["09-settings", "Settings: Agent metrics status (admins)"],
+  ["10-agents-usage", "Follow-up #836: usage column in Agents"],
+  ["11-sandbox", "Follow-up #837: k8s sandbox pods"],
+  ["12-prometheus", "Follow-up #835: Prometheus source"],
+];
+let S = { screen: new URLSearchParams(location.search).get("s") || "01-overview", range: null, hoverT: null };
+function go(p) { Object.assign(S, p); render(); }
+function notes(items) { return `<div class="notes"><h4>Design notes</h4><ul>${items.map((i) => `<li>${i}</li>`).join("")}</ul></div>`; }
+
+const AG = {
+  id: "k3x9q2m7tb4w", name: "data-pipeline", ns: "hive-k3x9q2m7tb4w",
+};
+const TK = { id: "p8d2w6n4hq1c", name: "dep-audit", ns: "hive-p8d2w6n4hq1c" };
+
+function renderSide(active) {
+  const item = (icon, label, on) => `<div class="it ${on ? "on" : ""}">${ic(icon, 14)} ${label}</div>`;
+  const ag = (n, off) => `<div class="it sub ${off ? "off" : ""} ${n === active ? "on" : ""}">${n}</div>`;
+  document.getElementById("side").innerHTML = `
+    <div class="logo"><i></i> AgentHive</div>
+    <div class="grp">Agents</div>
+    ${ag("data-pipeline")}${ag("web-frontend")}${ag("infra-review")}${ag("dep-audit", true)}${ag("docs-bot", true)}
+    <div class="grp">Manage</div>
+    ${item("hex", "Agents", active === "agents")}${item("wrench", "Harness")}${item("key", "Credentials")}${item("key", "API keys")}${item("repo", "Repositories")}${item("box", "Saved configs")}${item("gear", "Settings", active === "settings")}`;
+}
+function header(a, { task, finished, metrics = true, phase } = {}) {
+  const tabs = [
+    ...(task ? ["Output"] : []), ...(finished ? ["Workspace"] : []),
+    "TTY", "Bash", ...(!task ? ["Files", "Browser", "Tasks"] : []), "Status", ...(metrics ? ["Metrics"] : []),
+  ];
+  const pod = ["TTY", "Bash", "Files", "Browser"];
+  return `<div class="ahead">
+    <div class="l"><span class="back">${ic("back", 12)} Agents</span><span class="nm">${a.name}</span><span class="muted">${ic(task ? "task" : "hex", 13)}</span><span class="ns">${a.ns}</span>
+      ${phase === "done" ? `<span class="phase done">Succeeded</span>` : `<span class="phase"><span class="dot"></span>Running</span>`}<span class="psa">${ic("shield", 11)} restricted</span></div>
+    <div class="tabs">${tabs.map((t) => `<button class="${t === (metrics ? "Metrics" : "Status") ? "on" : ""} ${finished && pod.includes(t) ? "dis" : ""}" ${finished && pod.includes(t) ? 'title="Task finished: no running pod"' : ""}>${t}${t === "Metrics" ? ' <span class="new"></span>' : ""}</button>`).join("")}</div>
+    <div></div></div>`;
+}
+function mbar(range, { ranges = ["1h", "6h", "24h", "7d"], src = "metrics-server", extra = "", disabled = [] } = {}) {
+  return `<div class="mbar">
+    <div class="seg">${ranges.map((r) => `<button class="${r === range ? "on" : ""} ${disabled.includes(r) ? "dis" : ""}" onclick="go({range:'${r}',hoverT:null})">${r === "1h" ? "1 hour" : r === "6h" ? "6 hours" : r === "24h" ? "24 hours" : r === "7d" ? "7 days" : "30 days"}</button>`).join("")}</div>
+    ${extra}
+    <span class="sp"></span>
+    <span class="src">${ic("chart", 12)} from <b style="color:hsl(var(--fg));font-weight:500">${src}</b> · every 1 min · ${src === "Prometheus" ? "as long as Prometheus keeps it" : "kept 7 days"}</span>
+  </div>`;
+}
+function legend(extra = "") {
+  return `<div class="legend" style="margin:-4px 0 12px"><span><i></i>limit</span><span><i class="rq"></i>request</span>${extra}<span>Long ranges show the <b style="color:hsl(var(--fg));font-weight:500">highest</b> value of each time slot, so short spikes stay visible.</span></div>`;
+}
+function comp(title, pod, right, rows) {
+  return `<div class="comp"><div class="comp-h"><b>${title}</b><span class="pod">${pod}</span><span class="r">${right || ""}</span></div>${rows.join("")}</div>`;
+}
+function crow(name, rl, cpu, mem) {
+  return `<div class="crow"><div class="cname"><b>${name}</b><div class="rl">${rl.map((x) => `<span>${x}</span>`).join("")}</div></div>${cpu}${mem}</div>`;
+}
+function persistent(range, opts = {}) {
+  const t1 = opts.t1 || NOW, t0 = t1 - RANGES[range];
+  const cut = opts.cut;
+  const sl = (a) => slice(a, t0, t1, cut);
+  const gaps = [];
+  for (let t = t0 - (t0 % HOUR); t < t1; t += HOUR) if (stopped(t) || stopped(t + HOUR - MIN)) { const last = gaps[gaps.length - 1]; if (last && last[1] >= t) last[1] = t + HOUR; else gaps.push([t, t + HOUR, "agent stopped"]); }
+  if (opts.extraGap) gaps.push(opts.extraGap);
+  const mk = (kind, a, limit, request) => { const s = sl(a); return chart({ kind, pts: s.pts, step: s.step, t0, t1, limit, request, gaps, ended: opts.ended }); };
+  return comp("Agent pod", `${AG.name}-0 · ${AG.ns}`, "StatefulSet · 2 containers", [
+      crow("agent", ["requests 0.5 CPU, 1 GiB", "limits 2 CPU, 4 GiB"], mk("cpu", series.agentCpu, 2, 0.5), mk("mem", series.agentMem, 4, 1)),
+      crow("browser", ["requests 0.1 CPU, 512 MiB", "limits 1 CPU, 2 GiB"], mk("cpu", series.brCpu, 1, 0.1), mk("mem", series.brMem, 2, 0.5)),
+    ]) +
+    comp("BuildKit", `buildkitd-6c9f8d7b5-x2kqp · ${AG.ns}-build`, "Deployment · its own namespace", [
+      crow("buildkitd", ["requests 0.25 CPU, 512 MiB", "limits 2 CPU, 4 GiB"], mk("cpu", series.bkCpu, 2, 0.25), mk("mem", series.bkMem, 4, 0.5)),
+    ]) + (opts.after || "");
+}
+
+// ------------------------------------------------------------------ screens
+const V = {};
+V["01-overview"] = () => {
+  const r = S.range || "24h";
+  return header(AG) + `<div class="page"><div class="wrap">` + mbar(r) + legend() + persistent(r) + notes([
+    "<b>Metrics</b> is the last tab, after Status (spec: “next to Status”). It isn't a pod tab, so it stays enabled when the agent is stopped or the task has finished.",
+    "<b>One block per component</b> (Agent pod, BuildKit, the clone Job, anything else), <b>one row per container</b>, CPU and memory side by side. Per-container rows keep the limit line meaningful: a pod total would have to add up limits, and a container without a limit would break that.",
+    "Each chart shows what the spec asks for: the value <b>now</b>, the <b>peak</b> over the range (with % of the limit), the <b>limit</b> as a dashed red line, and a hover tooltip. The API also returns <b>requests</b>, drawn as a faint dotted line: cheap, and it shows whether the request is sized right.",
+    "A peak at <b>90% or more of the limit</b> turns amber with a warning icon. For memory that's the OOMKill risk (the agent container reached 3.82 GiB of 4 GiB at 09:41, the “close to its memory limit” case from the issue); for CPU it means throttling (buildkitd during builds).",
+    "BuildKit runs in <span class='mono'>hive-&lt;id&gt;-build</span>: the namespace is shown on its block, so nobody looks for it in the agent's namespace.",
+    "Units: CPU in cores (<span class='mono'>0.89 CPU</span>, or millicores under 0.1: <span class='mono'>7m CPU</span>), memory in MiB/GiB: the same units as the Resources fields in the Create dialog.",
+  ]) + `</div></div>`;
+};
+V["02-hover"] = () => V["01-overview"]().replace(/<div class="notes">[\s\S]*$/, "") + notes([
+  "Pointing at any chart moves a <b>crosshair to the same time on every chart</b> of the tab, so you can see what else happened at that moment: at 09:41 the agent container was at 3.82 GiB and 1.68 CPU while the browser and buildkitd were idle.",
+  "The tooltip shows on the chart under the pointer: the time (a time slot with “max” on long ranges), the value, and its share of the limit.",
+  "Times are in the browser's time zone, like the rest of the UI.",
+]) + `</div></div>`;
+V["03-7d"] = () => {
+  S.range = S.range || "7d";
+  return header(AG) + `<div class="page"><div class="wrap">` + mbar(S.range) + legend(`<span><i class="hz"></i>no samples (agent stopped)</span>`) + persistent(S.range) + notes([
+    "7 days is the longest range: retention is fixed at 7 days. At 7 days one point is a 20-minute slot (~500 points per series, reduced on the server).",
+    "Each slot keeps its <b>maximum</b>, so the 09:41 memory spike today still shows at full height instead of being averaged away. The tooltip says “max” and gives the slot's time span.",
+    "The agent was stopped over the weekend: no pod, no samples. The gap is <b>hatched and labelled</b> rather than drawn as a line to zero, which would read as “idle”.",
+    "Peak and % of limit are over the selected range, so the amber warning follows the range you look at.",
+  ]) + `</div></div>`;
+};
+function taskBody(t0, t1, withBands) {
+  const s1 = slice(tseries.cpu, t0, t1), s2 = slice(tseries.mem, t0, t1), c1 = slice(tseries.ccpu, t0, t1), c2 = slice(tseries.cmem, t0, t1);
+  const bands = withBands ? RUNS.map((r) => [r.start, r.start + r.len * MIN, `Run ${r.n}`]) : [];
+  const k = { t0, t1, bands, ended: true };
+  return comp("Task pod", `${TK.name}-run-{1,2,3}-… · ${TK.ns}`, "Job · one pod per run", [
+      crow("agent", ["requests 0.5 CPU, 1 GiB", "limits 2 CPU, 3 GiB"], chart({ kind: "cpu", pts: s1.pts, step: s1.step, limit: 2, request: 0.5, ...k }), chart({ kind: "mem", pts: s2.pts, step: s2.step, limit: 3, request: 1, ...k })),
+    ]) +
+    comp("Clone job", `${TK.name}-clone-repo-… · ${TK.ns}`, `<span class="warn">${ic("info", 11)} short-lived: sampled in runs 1 and 3 only</span>`, [
+      crow("clone", ["requests 50m CPU, 64 MiB", "limits 0.5 CPU, 256 MiB"], chart({ kind: "cpu", pts: c1.pts, step: c1.step, limit: 0.5, ...k }), chart({ kind: "mem", pts: c2.pts, step: c2.step, limit: 0.25, ...k })),
+    ]);
+}
+V["04-task"] = () => {
+  const t0 = NOW - 7 * DAY;
+  return header(TK, { task: true, finished: true, phase: "done" }) + `<div class="page"><div class="wrap">` +
+    mbar("7d") + legend(`<span><i class="bd"></i>a task run</span>`) + taskBody(t0, NOW, true) + notes([
+    "A finished task keeps its Metrics tab (TTY and Bash are disabled: no pod). It shows the samples collected while its pods ran.",
+    "<b>Re-run</b> reuses the same agent, so all runs are on one timeline, with gaps between them. Runs are <b>shaded and labelled</b>, because a 1–2 hour run is a narrow strip at 7 days.",
+    "The task's pod name changes on every run (<span class='mono'>dep-audit-run-2-…</span>): series are grouped by <b>component + container</b>, so runs continue one line. The tooltip can name the pod.",
+    "<b>Default range for a finished task:</b> 7 days (it covers every run still in retention), instead of 1 hour (likely empty).",
+    "The clone Job lives ~40 s, so a 1-minute tick catches it only sometimes: run 2 has no sample. Single samples are drawn as dots, and the block says it's short-lived (spec: “the UI and docs say so”).",
+    "Decided: <b>no zoom to a single run</b>. The four fixed ranges and the run bands are enough, and the metrics API keeps only <span class='mono'>range=</span>.",
+  ]) + `</div></div>`;
+};
+V["05-collecting"] = () => {
+  const since = NOW - 6 * MIN;
+  return header(AG) + `<div class="page"><div class="wrap">` +
+    `<div class="callout info">${ic("info")}<div class="grow"><b>Collecting since ${hm(since)} (6 minutes ago).</b> Metrics are kept from the moment the feature was turned on; there's no history from before it.</div></div>` +
+    mbar("1h") + legend() + persistent("1h", { cut: [since, NOW] }) + notes([
+    "Right after an admin turns the feature on (or for a newly created agent) there's little data. The tab opens on <b>1 hour</b> when less than an hour has been collected, so the data isn't a single pixel at the right edge.",
+    "The callout says why the rest is empty: metrics-server reports only current usage, so nothing from before the collector started exists (spec: Notes).",
+    "Gaps before the first sample are left empty, not hatched: hatching means “agent stopped”.",
+  ]) + `</div></div>`;
+};
+V["06-unavailable"] = () => header(AG) + `<div class="page"><div class="wrap">` +
+  `<div class="empty">${ic("off", 30)}<h3>Metrics are unavailable</h3>
+    <p>metrics-server is not installed or not reachable, so AgentHive can't collect CPU and memory use.</p>
+    <p class="mono" style="font-size:11.5px;opacity:.8">reason: the server could not find the requested resource (get pods.metrics.k8s.io)</p>
+    <p style="margin-top:12px"><a href="#">How to install metrics-server</a> · <a href="#">About agent metrics</a></p></div>` +
+  notes([
+    "Shown when <span class='mono'>GET /api/metrics/status</span> returns <span class='mono'>available: false</span> and this agent has no stored history: an explanation instead of an empty chart (spec: Detection).",
+    "The <span class='mono'>reason</span> string comes straight from the API. It's not sensitive (it names an API group), so owners see it too; it helps them tell their admin what's wrong.",
+    "Nothing else on the page changes: the other tabs work, and AgentHive logs the problem once, not every minute.",
+  ]) + `</div></div>`;
+V["07-paused"] = () => {
+  const since = today0 + 13 * HOUR + 5 * MIN;
+  return header(AG) + `<div class="page"><div class="wrap">` +
+    `<div class="callout warn">${ic("warn")}<div class="grow"><b>Not collecting since ${hm(since)}:</b> metrics-server is not reachable. The history below is kept, and collection resumes on its own when metrics-server answers again.</div></div>` +
+    mbar("24h") + legend() + persistent("24h", { cut: [0, since], ended: true }) + notes([
+    "Same <span class='mono'>available: false</span> state as the previous screen, but this agent already has history: the stored samples are still shown, with a banner instead of the empty state.",
+    "“now” becomes “last … · time” because there's no current value. The cleanup pass keeps running while collection is paused (spec), so deleted agents still lose their history on time.",
+  ]) + `</div></div>`;
+};
+V["08-disabled"] = () => header(AG, { metrics: false }) + `<div class="page"><div class="wrap">
+  <div class="empty" style="text-align:left;padding:20px 24px"><p style="margin:0;max-width:none">(The Status tab's usual content.)</p></div>` + notes([
+    "With <span class='mono'>metrics.enabled: false</span> (the default) the tab isn't rendered at all: <span class='mono'>GET /api/metrics/status</span> returns <span class='mono'>enabled: false</span> and the UI hides it. No teaser, no “ask your admin”.",
+    "So an upgrade changes nothing visible until an admin sets the chart value.",
+    "Admins can still see that the feature is off, and how to turn it on, in <b>Settings → Agent metrics</b> (screen 09).",
+  ]) + `</div></div>`;
+
+V["09-settings"] = () => {
+  const tile = (title, desc, body, dim) => `<div class="panel" style="${dim ? "opacity:.45" : ""}"><h3 style="margin:0 0 2px;font-size:15px">${title}</h3><p class="muted" style="margin:0 0 14px;font-size:13px">${desc}</p>${body}</div>`;
+  const desc = "CPU and memory history for every agent, collected from the cluster's metrics-server and shown on each agent's <b style='color:hsl(var(--fg));font-weight:500'>Metrics</b> tab. Set in the agenthive chart (<span class='mono'>metrics.*</span>); read-only here. <a href='#'>Learn more</a>";
+  const kv = (rows) => `<div class="kv" style="max-width:720px">${rows.map(([k, v]) => `<span>${k}</span><span>${v}</span>`).join("")}</div>`;
+  const vol = (used, size) => `<span class="bar" style="width:160px"><i style="width:${used / size * 100}%"></i></span>${used} GiB of ${size} GiB used`;
+  return `<div class="page"><div class="wrap">
+    <h2>Settings</h2><p class="lead">Fleet-wide configuration, grouped by concern. <a href="#">Learn more</a></p>
+    ${tile("Internal TLS", "Certificate source and trust transition status for AgentHive's in-cluster HTTPS endpoint.", `<div class="muted" style="font-size:12.5px">(existing tile)</div>`, true)}
+    ${tile("Agent metrics", desc, kv([
+      ["Status", `<span class="ok">${ic("chart", 12)} Collecting</span>`],
+      ["Source", "metrics-server"],
+      ["Interval", "every 1 min"],
+      ["Retention", "7 days"],
+      ["Last collection", "14:32 · 23 agents, 61 containers · took 0.4 s"],
+      ["Last cleanup", "14:30 · removed the history of 1 deleted agent"],
+      ["Volume", vol(1.2, 10)],
+    ]))}
+    <div class="sub-h" style="font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:hsl(var(--mfg));margin:22px 0 10px">The same tile in its other states</div>
+    <div class="opts">
+      ${tile("Agent metrics", "metrics-server unreachable", kv([
+        ["Status", `<span class="warn">${ic("warn", 12)} Not collecting since 13:05</span>`],
+        ["Reason", `<span class="mono" style="font-size:11.5px">the server could not find the requested resource (get pods.metrics.k8s.io)</span>`],
+        ["Last cleanup", "14:30 · nothing to remove"],
+        ["Volume", vol(1.2, 10)],
+      ]))}
+      ${tile("Agent metrics", "metrics.enabled: false (the default)", kv([
+        ["Status", `<span class="muted">${ic("off", 12)} Off</span>`],
+        ["To turn on", `Set <span class="mono">metrics.enabled: true</span> in the agenthive chart and upgrade. <a href="#">How</a>`],
+      ]))}
+    </div>` + notes([
+    "Decided: the status lives on <b>Settings</b>, as a read-only tile like <b>Internal TLS</b> (admins only, like the rest of Settings). The chart owns the values, so there's nothing to save here.",
+    "<b>Status, Source, Interval, Retention, Reason</b> come from <span class='mono'>GET /api/metrics/status</span> as specified.",
+    "<b>Last collection</b>, <b>Last cleanup</b> and <b>Volume</b> are <b>new fields</b> on that response (for example <span class='mono'>lastCollection {at, agents, containers, durationMs}</span>, <span class='mono'>lastCleanup {at, removedAgents}</span>, <span class='mono'>storage {usedBytes, sizeBytes}</span> from a statfs of the volume). They answer “is it working?” and “is the volume filling up?” without kubectl.",
+    "Volume turns amber above 80% used. With the 10 GiB minimum and 7-day retention that shouldn't happen below ~2,500 agents, so amber means something is wrong.",
+    "Owners never see this tile; on their agents they see only the Metrics tab and, when it applies, the “unavailable” message.",
+  ]) + `</div></div>`;
+};
+
+// ---- follow-ups
+function spark(arr, limit, w = 90, h = 22) {
+  const s = slice(arr, NOW - HOUR, NOW).pts.map((p) => p.v ?? 0), mx = Math.max(limit || 0, ...s) || 1;
+  const d = s.map((v, i) => `${i ? "L" : "M"}${(i / (s.length - 1) * w).toFixed(1)},${(h - 1 - v / mx * (h - 2)).toFixed(1)}`).join("");
+  return `<svg class="spark" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><path d="${d}" fill="none" stroke="hsl(var(--cpu))" stroke-width="1.3"/></svg>`;
+}
+V["10-agents-usage"] = () => {
+  const rows = [
+    ["data-pipeline", "Running", "opencode", "alice", series.agentCpu, 2, series.agentMem[N - 1], 4],
+    ["web-frontend", "Running", "Claude Code", "alice", series.brCpu, 1, 1.12, 4],
+    ["infra-review", "Running", "Codex CLI", "bob", series.bkCpu, 2, 3.71, 4],
+    ["dep-audit", "Succeeded", "opencode · task", "bob", null, 2, null, 3],
+    ["docs-bot", "Stopped", "opencode", "carol", null, 1, null, 2],
+  ];
+  return `<div class="page"><div class="wrap">
+    <div class="followup">${ic("info")}<div><b>Follow-up #836 (v0.7.9), not part of #608.</b> A preview so the Metrics tab and this column are designed together.</div></div>
+    <h2>Agents</h2><p class="lead">Your agents and tasks.</p>
+    <table class="tbl"><tr><th>Name</th><th>Status</th><th>Agent</th><th>Owner</th><th class="new">CPU · last hour</th><th class="new">Memory · now / limit</th></tr>
+    ${rows.map(([n, st, a, o, cpu, cl, mem, ml]) => `<tr><td><b>${n}</b></td><td><span class="dot ${st === "Running" ? "" : "m"}"></span> ${st}</td><td class="muted">${a}</td><td class="muted">${o}</td>
+      <td>${cpu ? spark(cpu, cl) + `<span class="mono">${fmtCpu(slice(cpu, NOW - MIN, NOW).pts.slice(-1)[0].v)}</span><span class="muted"> / ${cl}</span>` : '<span class="muted">–</span>'}</td>
+      <td>${mem != null ? `<span class="bar"><i class="${mem / ml >= 0.9 ? "hot" : ""}" style="width:${mem / ml * 100}%"></i></span><span class="mono">${fmtMem(mem)}</span><span class="muted"> / ${ml} GiB</span>${mem / ml >= 0.9 ? ` <span class="warn">${ic("warn", 11)}</span>` : ""}` : '<span class="muted">–</span>'}</td></tr>`).join("")}
+    </table>` + notes([
+    "Two compact cells per agent: a <b>CPU sparkline</b> of the last hour (served from the hour #608 keeps in memory, no file reads) and a <b>memory bar</b> against the limit. Amber at 90% and above, the same rule as the tab.",
+    "Values are the <b>agent container</b>; the Metrics tab has the full breakdown. Clicking a cell opens the agent's Metrics tab.",
+    "Stopped and finished agents show “–”: the column is about what's running now.",
+    "Hidden when metrics are off or unavailable, like the tab. Users see their own agents, admins all (same as the list).",
+  ]) + `</div></div>`;
+};
+V["11-sandbox"] = () => {
+  const t0 = NOW - DAY, a = slice(sbx.cpu, t0, NOW), b = slice(sbx.mem, t0, NOW);
+  return header(AG) + `<div class="page"><div class="wrap">
+    <div class="followup">${ic("info")}<div><b>Follow-up #837 (v0.7.9), not part of #608.</b> #608 leaves k8s sandbox namespaces out, and its docs say so. This shows the two ways #837 could add them.</div></div>` +
+    mbar("24h") +
+    comp("Kubernetes sandbox", `${AG.ns}-sandbox · 3 pods running, 14 seen in this range`, "<span class='pill accent'>option A: summed</span>", [
+      crow("all pods", ["ResourceQuota", "limits.cpu 4, limits.memory 8 GiB"], chart({ kind: "cpu", pts: a.pts, step: a.step, t0, t1: NOW, limit: 4 }), chart({ kind: "mem", pts: b.pts, step: b.step, t0, t1: NOW, limit: 8 })),
+    ]) +
+    `<div class="opts">
+      <div class="opt"><h5>A · one summed component <span class="pill green">suggested</span></h5><p>One CPU and one memory line for the whole sandbox namespace, against its <b>ResourceQuota</b> (the agent's real ceiling there). Fixed cost: 2 series per agent whatever the agent creates.</p>
+        <table class="mini"><tr><th>Top pods now</th><th>CPU</th><th>Memory</th></tr><tr><td class="mono">postgres-0</td><td>0.21</td><td>412 MiB</td></tr><tr><td class="mono">api-7d9f…</td><td>0.08</td><td>188 MiB</td></tr><tr><td class="mono">worker-5b2…</td><td>0.03</td><td>96 MiB</td></tr></table>
+        <p style="margin:8px 0 0">Under the chart, a small table lists the pods running now (from the hour kept in memory), without storing history per pod.</p></div>
+      <div class="opt"><h5>B · one row per pod</h5><p>Like the agent's own pods, a row per pod and container. Detailed, but the agent controls how many pods exist: 14 short-lived pods today would be 14 rows, and #837 would need a cap (for example top 5 + “others”).</p>
+        <table class="mini"><tr><th>Pod</th><th>Peak CPU</th><th>Peak memory</th></tr><tr><td class="mono">postgres-0</td><td>0.62</td><td>540 MiB</td></tr><tr><td class="mono">api-7d9f…</td><td>1.10</td><td>310 MiB</td></tr><tr><td class="mono">migrate-x7…</td><td>0.90</td><td>205 MiB</td></tr><tr><td class="muted">+ 11 others</td><td></td><td></td></tr></table></div>
+    </div>` + notes([
+    "Sandbox pods are created by the agent, so they don't carry AgentHive's pod labels; they're attributed through the namespace's <span class='mono'>agenthive.io/instance-id</span> label.",
+    "<span class='q'>#837 open questions</span> shown here: summed vs per pod, a cap on series, and the quota as the limit line.",
+  ]) + `</div></div>`;
+};
+V["12-prometheus"] = () => {
+  const r = S.range && RANGES[S.range] ? S.range : "30d";
+  return header(AG) + `<div class="page"><div class="wrap">
+    <div class="followup">${ic("info")}<div><b>Follow-up #835 (v0.9.5), not part of #608.</b> Same tab, a different source: <span class="mono">metrics.source: prometheus</span>.</div></div>` +
+    mbar(r, { ranges: ["1h", "6h", "24h", "7d", "30d"], src: "Prometheus" }) + legend(`<span><i class="hz"></i>no samples (agent stopped)</span>`) + persistent(r) + notes([
+    "The page is unchanged apart from the source line and, if #835 decides so, <b>longer ranges</b> (30 days here): the 7-day limit belongs to the file source.",
+    "With Prometheus there's no collector, no metrics volume and no <span class='mono'>metrics.k8s.io</span> RBAC; the API response shape stays the same, so this tab needs no change beyond the range list.",
+    "<span class='q'>#835 open question:</span> whether to offer ranges beyond 7 days at all.",
+  ]) + `</div></div>`;
+};
+
+function render() {
+  CH.length = 0;
+  const sel = document.getElementById("screenSel");
+  sel.innerHTML = SCREENS.map(([k, l]) => `<option value="${k}" ${k === S.screen ? "selected" : ""}>${k.slice(0, 2)} · ${l}</option>`).join("");
+  if (S._last !== S.screen) { S.range = null; S._last = S.screen; }
+  renderSide(S.screen === "10-agents-usage" ? "agents" : S.screen === "09-settings" ? "settings" : S.screen.startsWith("04") ? "dep-audit" : "data-pipeline");
+  document.getElementById("main").innerHTML = (V[S.screen] || V["01-overview"])();
+  if (S.screen === "02-hover") hoverAt(SPIKE + 1, 1);
+  try { history.replaceState(null, "", "?s=" + S.screen); } catch (e) { /* sandboxed viewers */ }
+}
+render();
+</script>
+</body>
+</html>

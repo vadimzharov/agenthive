@@ -493,10 +493,11 @@ func (p *Provisioner) loadRenderInputs(ctx context.Context) (renderInputs, error
 
 // computeRenderedWith records the exact global inputs used to build the
 // values passed to Helm. Callers load inputs once and share them with rendering.
-func computeRenderedWith(spec StoredSpec, inputs renderInputs) *RenderedWith {
-	if spec.Mode == "task" {
-		return nil
-	}
+// renderHashes returns every hash a render of spec depends on. Both the
+// fingerprint stored at apply time (computeRenderedWith) and the current
+// one compared against it (computeUpdateAvailable) use it, so a key added
+// for one side can't be missing from the other.
+func renderHashes(spec StoredSpec, inputs renderInputs) map[string]string {
 	hashes := HarnessHashesFromSpec(spec, inputs.harness, inputs.capResources, inputs.runtimeImage, inputs.routing, inputs.builtinSkills, inputs.buildkitIsolation)
 	// Add capability definition hashes for extension capabilities (#325).
 	if inputs.capabilityHashes != nil {
@@ -511,6 +512,14 @@ func computeRenderedWith(spec StoredSpec, inputs renderInputs) *RenderedWith {
 	if inputs.allowNodeScheduling && (len(spec.NodeSelector) > 0 || len(spec.Tolerations) > 0) {
 		hashes["nodeScheduling"] = hashNodeScheduling(spec.NodeSelector, spec.Tolerations)
 	}
+	return hashes
+}
+
+func computeRenderedWith(spec StoredSpec, inputs renderInputs) *RenderedWith {
+	if spec.Mode == "task" {
+		return nil
+	}
+	hashes := renderHashes(spec, inputs)
 	return &RenderedWith{
 		AgentHiveVersion: version.Version,
 		ChartHash:        ChartHash(),

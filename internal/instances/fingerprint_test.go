@@ -395,3 +395,26 @@ func TestNodeSchedulingFingerprintTracksEffectiveValues(t *testing.T) {
 		t.Fatalf("agent without scheduling values reported update: %v", got)
 	}
 }
+
+// TestNodeSchedulingUpdateAvailableRoundTrip checks the status path: an agent
+// rendered with scheduling values while the setting is on reports nothing
+// while it stays on, "node scheduling" once it's off, and nothing again
+// after it's turned back on. The rendered and current fingerprints must be
+// built the same way for this to hold.
+func TestNodeSchedulingUpdateAvailableRoundTrip(t *testing.T) {
+	spec := StoredSpec{AgentType: AgentOpenCode, Mode: "persistent", NodeSelector: map[string]string{"pool.example.com/type": "agents"}, Tolerations: []Toleration{{Key: "dedicated", Operator: "Equal", Value: "agents", Effect: "NoSchedule"}}}
+	on := renderInputs{allowNodeScheduling: true}
+	rendered := computeRenderedWith(spec, on)
+	spec.RenderedWithCR = &v1alpha1.RenderedWithStatus{AgentHiveVersion: rendered.AgentHiveVersion, ChartHash: rendered.ChartHash, HarnessHashes: rendered.HarnessHashes}
+
+	if ua := computeUpdateAvailable(spec, on, nil, rendered.ChartHash); ua != nil {
+		t.Fatalf("setting on, values unchanged: update available %v, want none", ua.Reasons)
+	}
+	ua := computeUpdateAvailable(spec, renderInputs{allowNodeScheduling: false}, nil, rendered.ChartHash)
+	if ua == nil || !contains(ua.Reasons, "node scheduling") {
+		t.Fatalf("setting off: update available = %+v, want reason node scheduling", ua)
+	}
+	if ua := computeUpdateAvailable(spec, on, nil, rendered.ChartHash); ua != nil {
+		t.Fatalf("setting back on: update available %v, want none", ua.Reasons)
+	}
+}

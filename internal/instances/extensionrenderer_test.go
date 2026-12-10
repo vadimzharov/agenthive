@@ -338,6 +338,21 @@ func TestBuildAdditionsRegistry(t *testing.T) {
 	}
 }
 
+func TestCapabilityTemplateDataWithSchedulingUsesJSONTolerationShape(t *testing.T) {
+	data := capabilityTemplateDataWithScheduling(
+		StoredSpec{}, "registry", "hive-registry", nil, nil,
+		map[string]string{"agenthive.test/pool": "i793"},
+		[]Toleration{{Key: "agenthive.test/dedicated", Operator: "Equal", Value: "i793", Effect: "NoSchedule"}},
+	)
+	tolerations, ok := data["tolerations"].([]map[string]interface{})
+	if !ok || len(tolerations) != 1 {
+		t.Fatalf("tolerations = %#v, want one map", data["tolerations"])
+	}
+	if tolerations[0]["key"] != "agenthive.test/dedicated" || tolerations[0]["value"] != "i793" || tolerations[0]["effect"] != "NoSchedule" {
+		t.Fatalf("toleration fields = %#v, want lower-camel-case JSON fields", tolerations[0])
+	}
+}
+
 func seededRegistryCR(t *testing.T, namespace string, valid bool) *v1alpha1.AgentCapability {
 	t.Helper()
 	seeds := capabilityseeds.Seeds()
