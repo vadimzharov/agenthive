@@ -16,8 +16,9 @@ the authenticating proxy.
 policy setting the first time AgentHive starts without one; after that the
 stored setting wins and changes to these values are ignored.
 The removed values `networkPolicy.exposedPorts` and
-`networkPolicy.ciliumGatewayIngress` make Helm rendering fail if they are
-present in an existing values file. Remove them before upgrading. See
+`networkPolicy.ciliumGatewayIngress` are ignored at their old defaults
+(`open`, `auto`) and make Helm rendering fail with any other value. Delete
+them from your values before upgrading. See
 [Network isolation](../admin/network.md) and [Upgrade AgentHive](../admin/upgrade.md).
 
 `tls.internal.certManager.issuerRef` enables the optional cert-manager

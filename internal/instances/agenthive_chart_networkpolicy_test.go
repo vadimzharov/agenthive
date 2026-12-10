@@ -118,9 +118,7 @@ func TestAgentHiveChartNetworkPolicyFails(t *testing.T) {
 		np   map[string]any
 		want string
 	}{
-		{map[string]any{"exposedPorts": "open"}, `networkPolicy.exposedPorts was removed in v0.7.7`},
 		{map[string]any{"exposedPorts": "restricted"}, `networkPolicy.exposedPorts was removed in v0.7.7`},
-		{map[string]any{"ciliumGatewayIngress": "auto"}, `networkPolicy.ciliumGatewayIngress was removed in v0.7.7`},
 		{map[string]any{"ciliumGatewayIngress": false}, `networkPolicy.ciliumGatewayIngress was removed in v0.7.7`},
 		{map[string]any{"mode": "bogus"}, `networkPolicy.mode must be empty, open, restricted, or restricted-cilium`},
 	}
@@ -128,6 +126,22 @@ func TestAgentHiveChartNetworkPolicyFails(t *testing.T) {
 		_, err := renderAgentHiveChartNP(t, tc.np)
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("values %v: err = %v, want it to contain %q", tc.np, err, tc.want)
+		}
+	}
+}
+
+// The removed keys' old defaults must keep rendering: `helm upgrade
+// --reuse-values` renders with the previous chart's values.yaml, which still
+// has exposedPorts: open and ciliumGatewayIngress: auto (#683).
+func TestAgentHiveChartAcceptsRemovedNetworkPolicyDefaults(t *testing.T) {
+	for _, np := range []map[string]any{
+		{"exposedPorts": "open"},
+		{"ciliumGatewayIngress": "auto"},
+		{"mode": "", "exposedPorts": "open", "ingressFrom": []any{}, "ciliumGatewayIngress": "auto"},
+		{"exposedPorts": nil, "ciliumGatewayIngress": nil},
+	} {
+		if _, err := renderAgentHiveChartNP(t, np); err != nil {
+			t.Errorf("values %v: %v", np, err)
 		}
 	}
 }

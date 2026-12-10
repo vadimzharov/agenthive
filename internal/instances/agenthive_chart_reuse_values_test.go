@@ -120,3 +120,29 @@ func TestAgentHiveChartReuseValuesFromPreV052(t *testing.T) {
 }
 
 // The `default "auto"` idiom turns `false` into "auto"; the helper must not.
+
+// TestAgentHiveChartReuseValuesFromV076 renders the way `helm upgrade
+// --reuse-values` does from v0.7.6 or earlier (v0.5.2+): the previous chart's
+// values.yaml, with the removed networkPolicy keys at their defaults,
+// replaces this chart's. The upgrade must not fail on them (#683).
+func TestAgentHiveChartReuseValuesFromV076(t *testing.T) {
+	chart, err := loader.LoadDir("../../charts/agenthive")
+	if err != nil {
+		t.Fatal(err)
+	}
+	chart.Values["networkPolicy"] = map[string]any{"mode": "", "exposedPorts": "open", "ingressFrom": []any{}, "ciliumGatewayIngress": "auto"}
+	values, err := chartutil.ToRenderValues(chart, map[string]any{"auth": map[string]any{"mode": "none"}}, chartutil.ReleaseOptions{Name: "agenthive", Namespace: "agenthive"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := engine.Render(chart, values)
+	if err != nil {
+		t.Fatalf("render with v0.7.6 defaults: %v", err)
+	}
+	env := renderedDeploymentEnv(t, out)
+	for _, name := range []string{"AGENTHIVE_NETWORK_POLICY_EXPOSED_PORTS", "AGENTHIVE_NETWORK_POLICY_CILIUM_GATEWAY_INGRESS"} {
+		if _, ok := env[name]; ok {
+			t.Errorf("removed env var %s is rendered", name)
+		}
+	}
+}

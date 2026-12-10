@@ -73,12 +73,20 @@ true
 {{- end -}}
 {{- end -}}
 
+{{/*
+networkPolicy.exposedPorts and networkPolicy.ciliumGatewayIngress were
+removed in v0.7.7 (#683). Their old defaults ("open", "auto") are accepted
+and ignored: `helm upgrade --reuse-values` renders with the *previous*
+chart's values.yaml, which still contains them, so failing on the keys alone
+would break every --reuse-values upgrade. Any other value was a real choice
+that no longer has an effect, so it fails with upgrade guidance.
+*/}}
 {{- define "agenthive.validateNetworkPolicy" -}}
 {{- $np := .Values.networkPolicy | default dict -}}
-{{- if hasKey $np "exposedPorts" -}}
-{{- fail "networkPolicy.exposedPorts was removed in v0.7.7; delete it from your values (the network isolation mode is stored by AgentHive; set networkPolicy.mode only for a new install)" -}}
+{{- if and (hasKey $np "exposedPorts") (not (kindIs "invalid" $np.exposedPorts)) (ne (toString $np.exposedPorts) "open") -}}
+{{- fail "networkPolicy.exposedPorts was removed in v0.7.7; delete it from your values and set the network isolation mode on the Settings page (AgentHive stores it; networkPolicy.mode only seeds a new install)" -}}
 {{- end -}}
-{{- if hasKey $np "ciliumGatewayIngress" -}}
-{{- fail "networkPolicy.ciliumGatewayIngress was removed in v0.7.7; delete it from your values (the network isolation mode is stored by AgentHive; set networkPolicy.mode only for a new install)" -}}
+{{- if and (hasKey $np "ciliumGatewayIngress") (not (kindIs "invalid" $np.ciliumGatewayIngress)) (ne (toString $np.ciliumGatewayIngress) "auto") -}}
+{{- fail "networkPolicy.ciliumGatewayIngress was removed in v0.7.7; delete it from your values and set the network isolation mode on the Settings page (AgentHive stores it; networkPolicy.mode only seeds a new install)" -}}
 {{- end -}}
 {{- end -}}

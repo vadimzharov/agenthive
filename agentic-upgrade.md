@@ -545,16 +545,18 @@ land:
   the mode on the Settings page or with `PUT /api/settings/network-policy`.
   With `auth.mode: none`, restricted modes stay saved but the effective mode
   is open. Leaving **Restricted with Cilium** removes AgentHive's own
-  `CiliumNetworkPolicy` objects and leaves foreign ones alone. Before
-  upgrading, run `helm get values agenthive -n <ns>` and remove
-  `networkPolicy.exposedPorts` and `networkPolicy.ciliumGatewayIngress` if
-  present; Helm fails the upgrade and leaves the release unchanged while
-  either key remains. Use the current values file instead of `--reuse-values`:
-  older chart defaults can carry the removed keys forward even when
-  `helm get values` shows no user override. Installs that ran v0.7.2 or later need no replacement
-  value. When upgrading from before v0.7.2, set `networkPolicy.mode`
-  explicitly to `open`, `restricted` or `restricted-cilium`; the removed
-  values are no longer translated.
+  `CiliumNetworkPolicy` objects and leaves foreign ones alone. **v0.7.7
+  removed `networkPolicy.exposedPorts` and
+  `networkPolicy.ciliumGatewayIngress`.** Their old defaults (`open`, `auto`)
+  are ignored, so `--reuse-values` keeps working. Any other value (for
+  example `exposedPorts: restricted` or `ciliumGatewayIngress: false`) makes
+  Helm fail the upgrade and leave the release unchanged: check
+  `helm get values "$REL" -n "$NS"` in step 2 and delete those keys from the
+  values file before upgrading. An install that has run v0.7.2 or later
+  already has its mode stored and needs no replacement value. When
+  upgrading from before v0.7.2, set `networkPolicy.mode` explicitly to
+  `open`, `restricted` or `restricted-cilium`; the removed values are no
+  longer translated.
 - **Internal TLS certificate source.** The built-in certificate remains
   active unless `tls.internal.certManager.issuerRef` is configured. Enabling
   cert-manager requires its CRDs to exist before Helm renders the chart. If
