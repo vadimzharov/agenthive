@@ -42,10 +42,13 @@ var claudeSeed string
 //go:embed seeds/codex.yaml
 var codexSeed string
 
+//go:embed seeds/pi.yaml
+var piSeed string
+
 type Seed struct{ ID, YAML string }
 
 func Seeds() []Seed {
-	return []Seed{{"opencode", opencodeSeed}, {"claude", claudeSeed}, {"codex", codexSeed}}
+	return []Seed{{"opencode", opencodeSeed}, {"claude", claudeSeed}, {"codex", codexSeed}, {"pi", piSeed}}
 }
 func IsSeed(name string) bool {
 	for _, s := range Seeds() {
