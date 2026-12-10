@@ -350,17 +350,27 @@ ah_curl_wait() {
     curl -sS --max-time "$REQUEST_TIMEOUT" "$@"
 }
 
+# buildkit_transient INSTANCE_JSON — true while the agent only waits for a
+# buildkitd rollout: Updating with "starting: buildkitd 0/1 ready" while the
+# new pod starts, or Degraded with "buildkitd: ... not ready yet" while the old
+# pod still counts.
+buildkit_transient() {
+    local phase message
+    phase=$(jq -r '.phase' <<<"$1")
+    message=$(jq -r '.message // empty' <<<"$1")
+    [[ ( "$phase" == Updating && "$message" == "starting: buildkitd "* ) ||
+       ( "$phase" == Degraded && "$message" == *"buildkitd: "*"not ready yet"* ) ]]
+}
+
 # wait_buildkit_ready ID INSTANCE_JSON — print the agent's JSON once it has
 # left the transient state BuildKit goes through after a re-render: Update
-# rolls out a changed buildkitd pod template, and while the new pod starts the
-# API reports Degraded with "buildkitd: ... not ready yet" although Helm is
-# deployed. Re-fetches every 5 s for up to 120 s, then prints whatever it has,
-# so the caller still asserts the final phase. Returns 1 if a GET fails.
+# rolls out a changed buildkitd pod template (Helm is already deployed), see
+# buildkit_transient. Re-fetches every 5 s for up to 120 s, then prints
+# whatever it has, so the caller still asserts the final phase. Returns 1 if a
+# GET fails.
 wait_buildkit_ready() {
     local id=$1 instance=$2 waited=0
-    while [[ $(jq -r '.phase' <<<"$instance") == Degraded &&
-             $(jq -r '.message // empty' <<<"$instance") == *"buildkitd: "*"not ready yet"* &&
-             $waited -lt 120 ]]; do
+    while buildkit_transient "$instance" && [[ $waited -lt 120 ]]; do
         sleep 5
         waited=$((waited + 5))
         instance=$(ah_curl_short "$AH/api/instances/$id") || return 1
@@ -3088,6 +3098,10 @@ v0.5.2")
     ah_curl_short() { _wbr_calls=$((_wbr_calls + 1)); printf '{"phase":"Running"}'; }
     _wbr=$(wait_buildkit_ready b1 '{"phase":"Degraded","message":"buildkitd: running, not ready yet"}')
     assert_eq 'BuildKit wait re-fetches a transient Degraded agent until Running' Running "$(jq -r .phase <<<"$_wbr")"
+    _wbr=$(wait_buildkit_ready b1 '{"phase":"Updating","message":"starting: buildkitd 0/1 ready"}')
+    assert_eq 'BuildKit wait re-fetches an agent whose buildkitd is starting' Running "$(jq -r .phase <<<"$_wbr")"
+    _wbr=$(wait_buildkit_ready b1 '{"phase":"Updating","message":"applying the latest change"}')
+    assert_eq 'BuildKit wait leaves an unrelated Updating agent to the caller' Updating "$(jq -r .phase <<<"$_wbr")"
     _wbr=$(wait_buildkit_ready b1 '{"phase":"Degraded","message":"agent: CrashLoopBackOff"}')
     assert_eq 'BuildKit wait leaves another Degraded agent to the caller' Degraded "$(jq -r .phase <<<"$_wbr")"
     ah_curl_short() { return 1; }
