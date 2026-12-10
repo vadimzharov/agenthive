@@ -30,13 +30,16 @@ func TestNodeSchedulingRenderedWorkloads(t *testing.T) {
 			return &x.Spec.Template.Spec, e
 		}},
 		{"buildkitd", func() map[string]interface{} {
-			v := baseValues()
+			v := buildkitValues("rootless", true)
 			v["nodeSelector"] = selector
 			v["tolerations"] = tolerations
 			return v
 		}(), func(n string) bool { return strings.HasSuffix(n, "buildkitd-deployment.yaml") }, func(doc string) (*corev1.PodSpec, error) {
 			var x appsv1.Deployment
 			e := yaml.Unmarshal([]byte(doc), &x)
+			if x.Kind != "Deployment" {
+				return nil, e
+			}
 			return &x.Spec.Template.Spec, e
 		}},
 	} {
@@ -47,16 +50,22 @@ func TestNodeSchedulingRenderedWorkloads(t *testing.T) {
 				if !tc.find(name) || strings.TrimSpace(doc) == "" {
 					continue
 				}
-				var pod *corev1.PodSpec
-				var err error
-				pod, err = tc.pod(doc)
-				if err != nil {
-					t.Fatal(err)
+				for _, piece := range strings.Split(doc, "---") {
+					if strings.TrimSpace(piece) == "" {
+						continue
+					}
+					pod, err := tc.pod(piece)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if pod == nil {
+						continue
+					}
+					if pod.NodeSelector["pool.example.com/type"] != "agents" || len(pod.Tolerations) != 1 || pod.Tolerations[0].Key != "dedicated" {
+						t.Fatalf("unexpected scheduling fields: %#v", pod)
+					}
+					found = true
 				}
-				if pod.NodeSelector["pool.example.com/type"] != "agents" || len(pod.Tolerations) != 1 || pod.Tolerations[0].Key != "dedicated" {
-					t.Fatalf("unexpected scheduling fields: %#v", pod)
-				}
-				found = true
 			}
 			if !found {
 				t.Fatal("workload not rendered")
