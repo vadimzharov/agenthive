@@ -149,7 +149,7 @@ func BenchmarkMetrics500Agents(b *testing.B) {
 				b.Fatal(err)
 			}
 		}
-		if _, err := store.Read("bcdfghjklm00", now.Add(-7*24*time.Hour), 32<<20); err != nil {
+		if _, err := store.Read("bcdfghjklmbb", now.Add(-7*24*time.Hour), 32<<20); err != nil {
 			b.Fatal(err)
 		}
 	}
