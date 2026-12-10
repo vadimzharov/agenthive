@@ -6614,6 +6614,8 @@ components:
           type: string
           description: >
             Create-only. Required when `mode` is `task`.
+        taskHandoff:
+          $ref: "#/components/schemas/TaskHandoffRequest"
         imageRepository:
           type: string
           description: Agent image repository. Defaults to fleet setting.
@@ -6843,6 +6845,8 @@ components:
         Slice fields: nil (omitted) = keep, non-nil (including `[]`) =
         replace entire set. No fields are strictly required.
       properties:
+        taskHandoff:
+          $ref: "#/components/schemas/TaskHandoffRequest"
         runtimeClassName:
           type: string
           description: >
@@ -7070,6 +7074,8 @@ components:
     RerunRequest:
       type: object
       properties:
+        taskHandoff:
+          $ref: "#/components/schemas/TaskHandoffRequest"
         taskInstructions:
           type: [string, 'null']
           description: Optional replacement task prompt for the new run.
@@ -7431,6 +7437,8 @@ components:
             $ref: "#/components/schemas/InstanceCredentialReference"
         activeTask:
           $ref: "#/components/schemas/TaskSummary"
+        taskHandoff:
+          $ref: "#/components/schemas/TaskModeHandoffSummary"
         phase:
           type: string
           enum:
@@ -7773,6 +7781,8 @@ components:
         taskInstructions:
           type: string
           description: Task-mode prompt.
+        taskHandoff:
+          $ref: "#/components/schemas/TaskHandoffRequest"
         taskRun:
           type: integer
           description: Monotonically increasing task run counter.
@@ -7853,6 +7863,13 @@ components:
       properties:
         enabled: { type: boolean }
         request: { type: string, maxLength: 2048 }
+    TaskModeHandoffSummary:
+      type: object
+      properties:
+        run: { type: integer }
+        state: { type: string, enum: [pending, submitted, missing, invalid, disabled] }
+        outcome: { type: string, enum: [unspecified, completed, partial, blocked, failed] }
+      required: [run, state, outcome]
     TaskHandoff:
       type: object
       properties:

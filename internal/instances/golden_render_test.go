@@ -191,6 +191,9 @@ func allowReviewedAgentFileDifferences(t *testing.T, raw []byte) []byte {
 func stripTaskHandoffChartChanges(object map[string]interface{}) {
 	kind, _ := object["kind"].(string)
 	if kind == "Job" {
+		metadata, _ := object["metadata"].(map[string]interface{})
+		annotations, _ := metadata["annotations"].(map[string]interface{})
+		delete(annotations, "agenthive.io/task-handoff-max-bytes")
 		spec, _ := object["spec"].(map[string]interface{})
 		template, _ := spec["template"].(map[string]interface{})
 		podSpec, _ := template["spec"].(map[string]interface{})
