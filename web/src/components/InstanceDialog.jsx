@@ -40,7 +40,7 @@ import { cn, describeUpdate } from "../lib/utils";
 import { isKubernetesQuantity, compareKubernetesQuantities } from "../lib/kubernetesQuantity.js";
 import { storageCurrentText, storageShrinkError } from "./instance-dialog/storageFields.js";
 import { loadAgentDefinitions, definitionFor, compatibleSavedConfigs } from "../lib/agentDefinitions.js";
-import { AGENT_TYPE_ICON, AGENT_TYPE_INFO } from "../lib/agentTypes.js";
+import { AGENT_TYPE_ICON } from "../lib/agentTypes.js";
 
 const NONE = "__none__";
 // Sentinel for the LLM gateway endpoint picker's "type it myself" choice --
@@ -191,11 +191,11 @@ function ChoiceTiles({ options, value, onChange, disabled, className }) {
 }
 
 // A setting's label: name, hint, then "optional" or a lock (edit mode).
-function FieldLabel({ children, tip, optional, locked, extra, agentType }) {
+function FieldLabel({ children, tip, optional, locked, extra, agentType, agentDefinition }) {
   return (
     <div className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-foreground">
       {children}
-      {tip && <HintButton tip={tip} agentType={agentType} />}
+      {tip && <HintButton tip={tip} agentType={agentType} agentDefinition={agentDefinition} />}
       {extra}
       {optional && <span className="font-normal text-muted-foreground">optional</span>}
       {locked && <span className="flex items-center gap-1 font-normal text-muted-foreground"><Lock className="h-[11px] w-[11px]" /> set at creation</span>}
@@ -372,7 +372,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
 
   const sshCreds = useMemo(() => creds.filter((c) => c.kind === "ssh"), [creds]);
   const activeDefinition = definitionFor(agentDefinitions, form.agentType);
-  const agentTiles = agentDefinitions.filter((d) => d.valid).map((d) => ({ value: d.agentType, label: d.displayName, sub: d.summary, hint: AGENT_TYPE_INFO[d.agentType], icon: d.icon || AGENT_TYPE_ICON[d.agentType], monogram: d.hiveLabel }));
+  const agentTiles = agentDefinitions.filter((d) => d.valid).map((d) => ({ value: d.agentType, label: d.displayName, sub: d.summary, hint: d.hint, icon: d.icon || AGENT_TYPE_ICON[d.agentType], monogram: d.hiveLabel }));
   const envCreds = useMemo(() => creds.filter((c) => c.kind === "env"), [creds]);
   const registryCreds = useMemo(() => creds.filter((c) => c.kind === "registry"), [creds]);
   const fileCreds = useMemo(() => creds.filter((c) => c.kind === "file"), [creds]);
@@ -1402,7 +1402,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                 {sectionShown("basics") && (
                   <>
                     <div className="mb-4">
-                      <FieldLabel tip="agent" locked={!!editingName}>Agent</FieldLabel>
+                      <FieldLabel tip="agent" agentDefinition={activeDefinition} locked={!!editingName}>Agent</FieldLabel>
                       <ChoiceTiles options={agentTiles} value={form.agentType} onChange={handleAgentTypeChange} disabled={!!editingName} />
                     </div>
 
@@ -1428,7 +1428,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     )}
                    {!editingName && activeDefinition?.saveConfig?.enabled && (
                        <div className="mb-4 max-w-[348px]">
-                         <FieldLabel tip="restore" optional>Start from a saved config</FieldLabel>
+                         <FieldLabel tip="restore" agentDefinition={activeDefinition} optional>Start from a saved config</FieldLabel>
                          <select
                            aria-label="Start from a saved config"
                            className={NATIVE_SELECT}

@@ -14,6 +14,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	k8sfake "k8s.io/client-go/kubernetes/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/yaml"
 )
@@ -27,6 +28,9 @@ func TestCustomDefinitionRendersGenericPod(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := fake.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(&v1alpha1.AgentDefinition{}).Build()
+	if err := agentseeds.SeedDefinitions(context.Background(), c, "agenthive"); err != nil {
+		t.Fatal(err)
+	}
 	var claudeYAML string
 	for _, seed := range agentseeds.Seeds() {
 		if seed.ID == "claude" {
@@ -59,6 +63,30 @@ func TestCustomDefinitionRendersGenericPod(t *testing.T) {
 	}
 	if !isTerminalAgent("my-agent") || uploadsDirectory("my-agent") != "/home/agent/.cache/agenthive-uploads" {
 		t.Fatalf("definition fields not resolved: terminal=%v uploads=%q", isTerminalAgent("my-agent"), uploadsDirectory("my-agent"))
+	}
+	profile := p.agentProfile(context.Background(), "my-agent")
+	if got := buildConfigSaveCommand(profile, profile.ConfigSaveExcludes); !strings.Contains(strings.Join(got, " "), "-C /home/agent/.claude") {
+		t.Fatalf("custom config save command = %v", got)
+	}
+	if got := uploadDestinationCommand(profile.ConfigHomePath, "", "backup.tar.gz", false, 1); !strings.Contains(strings.Join(got, " "), "/home/agent/.claude") {
+		t.Fatalf("custom config upload command = %v", got)
+	}
+	settings := NewAgentSettingsStore(k8sfake.NewSimpleClientset(), "agenthive")
+	settings.SetDefinitionClient(c)
+	defaults, err := settings.GetAll(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(defaults) != len(agentseeds.Seeds()) {
+		t.Fatalf("Settings returned %d defaults, want %d seeded definitions", len(defaults), len(agentseeds.Seeds()))
+	}
+	definition, err := p.agentDefinition(context.Background(), "my-agent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ports := computeExposedPorts(StoredSpec{AgentType: "my-agent", Mode: "persistent"}, definition, nil)
+	if len(ports) != 1 || ports[0] != 7681 {
+		t.Fatalf("custom definition network policy ports = %v, want terminal port", ports)
 	}
 
 	spec := fullSpec()
