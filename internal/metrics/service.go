@@ -37,7 +37,9 @@ func (s *Service) Status(admin bool) map[string]interface{} {
 	if s.Enabled {
 		if s.availabilityKnown {
 			out["available"] = s.Available
-			if s.Reason != "" { out["reason"] = s.Reason }
+			if s.Reason != "" {
+				out["reason"] = s.Reason
+			}
 		} else {
 			out["collecting"] = true
 		}
