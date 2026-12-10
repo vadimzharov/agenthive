@@ -29,6 +29,7 @@ import (
 	"github.com/vadimzharov/agenthive/internal/apikeys"
 	"github.com/vadimzharov/agenthive/internal/credentials"
 	"github.com/vadimzharov/agenthive/internal/instances"
+	"github.com/vadimzharov/agenthive/internal/metrics"
 	"github.com/vadimzharov/agenthive/internal/version"
 	"gopkg.in/yaml.v3"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -41,6 +42,7 @@ type Server struct {
 	creds                  *credentials.Manager
 	agentSettings          *instances.AgentSettingsStore
 	customSkills           *instances.CustomSkillManager
+	metrics                *metrics.Service
 	webDir                 string
 	docsDir                string
 	docsDirWarn            sync.Once
@@ -131,6 +133,9 @@ func New(p *instances.Provisioner, creds *credentials.Manager, agentSettings *in
 func (s *Server) SetKnownUsers(k *KnownUsers) {
 	s.knownUsers = k
 }
+
+// SetMetricsService enables the optional metrics API.
+func (s *Server) SetMetricsService(m *metrics.Service) { s.metrics = m }
 
 func (s *Server) SetAuthMode(mode AuthMode) {
 	s.authMode = mode
@@ -272,6 +277,7 @@ func (s *Server) routes() {
 	s.route("GET /api/settings/api-key-expiry", admin, s.handleGetAPIKeyExpirySettings)
 	s.route("PUT /api/settings/api-key-expiry", admin, s.handleSetAPIKeyExpirySettings)
 	s.route("GET /api/settings/internal-tls-status", admin, s.handleGetInternalTLSStatus)
+	s.route("GET /api/metrics/status", user, s.handleMetricsStatus)
 
 	s.route("GET /api/instances", userFiltered, s.handleList)
 	s.route("POST /api/instances", user, s.handleCreate)
@@ -279,6 +285,7 @@ func (s *Server) routes() {
 	// closing itself -- see handleCheckCreate's own doc comment.
 	s.route("POST /api/instances/check", user, s.handleCheckCreate)
 	s.route("GET /api/instances/{id}", owner, s.handleGet)
+	s.route("GET /api/instances/{id}/metrics", owner, s.handleInstanceMetrics)
 	s.route("GET /api/instances/{id}/agenthive-access/key", owner, s.handleGetInstanceAccessKeyMetadata)
 	s.route("POST /api/instances/{id}/agenthive-access/rotate", owner, s.handleRotateInstanceAccessKey)
 	s.route("GET /api/instances/{id}/tasks", owner, s.handleListTasks)

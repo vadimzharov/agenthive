@@ -1,0 +1,80 @@
+package apiserver
+
+import (
+	"net/http"
+	"time"
+
+	"github.com/vadimzharov/agenthive/internal/metrics"
+)
+
+func (s *Server) handleMetricsStatus(w http.ResponseWriter, r *http.Request) {
+	m := s.metrics
+	if m == nil {
+		m = &metrics.Service{Source: "metrics-server", Interval: time.Minute}
+	}
+	writeJSON(w, http.StatusOK, m.Status(roleFromContext(r.Context()) == "admin"))
+}
+
+func (s *Server) handleInstanceMetrics(w http.ResponseWriter, r *http.Request) {
+	spec, _, _ := s.instanceFor(w, r)
+	if spec == nil {
+		return
+	}
+	m := s.metrics
+	if m == nil || !m.Enabled {
+		writeJSON(w, http.StatusOK, map[string]interface{}{"series": []interface{}{}, "available": false, "reason": "metrics are disabled"})
+		return
+	}
+	period, err := metrics.ValidateRange(r.URL.Query().Get("range"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	samples, err := m.Store.Read(spec.ID, time.Now().Add(-period), 32<<20)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	type key struct {
+		Component string `json:"component"`
+		Pod       string `json:"pod"`
+		Container string `json:"container"`
+	}
+	type point struct {
+		T      time.Time `json:"t"`
+		CPU    int64     `json:"cpuMillicores"`
+		Memory int64     `json:"memoryBytes"`
+	}
+	type series struct {
+		key
+		Points   []point          `json:"points"`
+		Requests map[string]int64 `json:"requests"`
+		Limits   map[string]int64 `json:"limits"`
+	}
+	groups := map[key]*series{}
+	for _, sample := range samples {
+		k := key{sample.Component, sample.Pod, sample.Container}
+		g := groups[k]
+		if g == nil {
+			g = &series{key: k, Requests: map[string]int64{"cpuMillicores": sample.CPURequest, "memoryBytes": sample.MemoryRequest}, Limits: map[string]int64{"cpuMillicores": sample.CPULimit, "memoryBytes": sample.MemoryLimit}}
+			groups[k] = g
+		}
+		g.Points = append(g.Points, point{sample.Time, sample.CPUMillicores, sample.MemoryBytes})
+	}
+	result := make([]*series, 0, len(groups))
+	for _, g := range groups {
+		if len(g.Points) > 500 {
+			raw := make([]metrics.Sample, len(g.Points))
+			for i, p := range g.Points {
+				raw[i] = metrics.Sample{Time: p.T, CPUMillicores: p.CPU, MemoryBytes: p.Memory}
+			}
+			bucketed := metrics.MaxBuckets(raw, 500)
+			g.Points = g.Points[:0]
+			for _, p := range bucketed {
+				g.Points = append(g.Points, point{p.Time, p.CPUMillicores, p.MemoryBytes})
+			}
+		}
+		result = append(result, g)
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{"series": result, "available": m.Available, "reason": m.Reason})
+}
