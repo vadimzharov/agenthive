@@ -895,7 +895,7 @@ func (p *Provisioner) finishTask(ctx context.Context, instanceID string, record 
 			if realSize > limit {
 				parsed = TaskHandoff{State: TaskHandoffInvalid, Outcome: TaskHandoffUnspecified, SizeBytes: realSize, Reason: fmt.Sprintf("handoff exceeds the %d byte limit", limit)}
 			} else if parsed.SizeBytes != realSize {
-				return fmt.Errorf("task handoff capture size mismatch")
+				parsed = TaskHandoff{State: TaskHandoffInvalid, Outcome: TaskHandoffUnspecified, SizeBytes: realSize, Reason: "handoff changed while it was being read"}
 			}
 			record.Handoff = &TaskHandoffSummary{State: parsed.State, Outcome: parsed.Outcome}
 			record.HandoffBody = parsed.Body

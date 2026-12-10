@@ -938,6 +938,28 @@ func TestFinishTaskUsesRunHandoffLimitAndReportsRealSize(t *testing.T) {
 	}
 }
 
+type changingHandoffCaptureExec struct{}
+
+func (changingHandoffCaptureExec) Run(_ context.Context, _ ShellTarget, command []string, _ io.Reader) (string, error) {
+	nonce := command[len(command)-2]
+	body := "captured bytes"
+	return "session\n\x1eSESSION\nlog\n\x1eHANDOFF:" + nonce + ":" + fmt.Sprint(len(body)+1) + "\n" + body, nil
+}
+
+func TestFinishTaskMarksHandoffChangedDuringReadInvalid(t *testing.T) {
+	store, ctx, id := runningTaskStore(t)
+	p := &Provisioner{store: store, taskExecutor: changingHandoffCaptureExec{}}
+	now := time.Now().UTC()
+	record := TaskRecord{ID: "0123456789abcdef", CreatedAt: &now, Handoff: &TaskHandoffSummary{State: TaskHandoffPending, Outcome: TaskHandoffUnspecified}}
+	if err := p.finishTask(ctx, id, record, "Cancelled", "cancelled", ShellTarget{}); err != nil {
+		t.Fatalf("finishTask() error = %v; cancellation must still finish", err)
+	}
+	got, err := p.TaskHandoff(ctx, id, record.ID)
+	if err != nil || got.State != TaskHandoffInvalid || got.Reason != "handoff changed while it was being read" {
+		t.Fatalf("handoff = %+v, err=%v", got, err)
+	}
+}
+
 type continuationTaskExec struct {
 	files map[string]string
 }
