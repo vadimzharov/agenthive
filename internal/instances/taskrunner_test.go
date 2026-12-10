@@ -272,7 +272,9 @@ func TestTaskOutputStoreTailCapAndHistoryRotation(t *testing.T) {
 	for i := 0; i < maxTaskHistory+1; i++ {
 		taskID := fmt.Sprintf("%016x", i+1)
 		now := time.Now().UTC()
-		rec := TaskRecord{ID: taskID, Status: "Succeeded", CreatedAt: &now, CompletedAt: &now}
+		rec := TaskRecord{ID: taskID, Status: "Succeeded", CreatedAt: &now, CompletedAt: &now,
+			Handoff:     &TaskHandoffSummary{State: TaskHandoffSubmitted, Outcome: TaskHandoffCompleted},
+			HandoffBody: "# result", HandoffDetail: &TaskHandoff{State: TaskHandoffSubmitted, Outcome: TaskHandoffCompleted, Artifacts: []string{}, SizeBytes: 8}}
 		if err := store.SaveTaskRecord(ctx, id, rec, strings.Repeat("x", maxTaskOutputBytes+10)); err != nil {
 			t.Fatal(err)
 		}
@@ -286,6 +288,9 @@ func TestTaskOutputStoreTailCapAndHistoryRotation(t *testing.T) {
 	}
 	if _, err := store.TaskOutput(ctx, id, "0000000000000001"); !errors.Is(err, ErrTaskOutputNotFound) {
 		t.Fatalf("rotated output remains: %v", err)
+	}
+	if _, err := store.client.CoreV1().ConfigMaps(store.namespace).Get(ctx, taskOutputRecordName(id, "0000000000000001"), metav1.GetOptions{}); !apierrors.IsNotFound(err) {
+		t.Fatalf("rotated handoff ConfigMap remains: %v", err)
 	}
 	output, err := store.TaskOutput(ctx, id, cr.Status.Tasks[0].ID)
 	if err != nil {
