@@ -11,6 +11,8 @@ The page has four tabs: **Agents**, **Capabilities**, **Toolbox**, and **Skills*
 
 ## Agent definitions
 
+![Harness — Agents tab with the Claude Code definition open](../images/harness-agents.png)
+
 The **Agents** tab lists the built-in and custom agent definitions, their
 validation status, edit or version-pin status, and the number of agents using
 each definition. Select a definition to edit its YAML. Use **Validate** to

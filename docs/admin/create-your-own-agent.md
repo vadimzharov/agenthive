@@ -72,6 +72,25 @@ create the same definition through the API, send the equivalent JSON object
 as the request body to `POST /api/agent-definitions`; the endpoint is
 admin-only. See the [API reference](../api/index.md).
 
+The example shortens the built-in `setup` script to the directory setup; the
+built-in one also migrates Claude sessions when the working directory
+changes.
+
+Choose exactly one installation method:
+
+- `install.image`: run the CLI from a container image that already includes
+  it. Set `user.name` and `user.home` to the image's non-root user and home.
+- `install.npm` with `install.baseImage`: AgentHive installs an npm package
+  into the agent's data volume. Pin an exact `version` and its `sha512-...`
+  integrity string. `bin` selects the command when the package exposes more
+  than one. `ignoreScripts` controls npm lifecycle scripts; leave scripts
+  enabled when the package needs them to install its executable.
+
+The npm registry is configured in fleet settings. The agent pod needs network
+access to that registry during installation. AgentHive runs the package and
+commands from your definition inside each agent pod, so review and pin these
+inputs carefully (see the [security reference](../reference/security.md)).
+
 ## Define the agent's behavior
 
 Set `modes` to `persistent`, `task`, or both. `interactive.terminal.command`
