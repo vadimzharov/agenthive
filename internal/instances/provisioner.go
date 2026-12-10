@@ -1591,6 +1591,10 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	if err := p.validateUpdateNodeScheduling(ctx, req); err != nil {
 		return nil, err
 	}
+	allowedNodeScheduling, err := p.agentSettings.GetAllowNodeScheduling(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("resolving node scheduling setting: %w", err)
+	}
 	metadataOnly := req
 	metadataOnly.Tags = nil
 	metadataOnly.DeletionProtection = nil
@@ -1680,8 +1684,7 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	}
 	// Node scheduling (issue #793): clear stored values when setting is off,
 	// apply request values when setting is on.
-	allowed, _ := p.agentSettings.GetAllowNodeScheduling(ctx)
-	if !allowed {
+	if !allowedNodeScheduling {
 		spec.NodeSelector = nil
 		spec.Tolerations = nil
 	} else {
@@ -2031,7 +2034,10 @@ func (p *Provisioner) UpdateInstance(ctx context.Context, id string, restart boo
 	}
 
 	// Node scheduling (issue #793): clear stored values when setting is off.
-	allowed, _ := p.agentSettings.GetAllowNodeScheduling(ctx)
+	allowed, err := p.agentSettings.GetAllowNodeScheduling(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("resolving node scheduling setting: %w", err)
+	}
 	if !allowed && (len(spec.NodeSelector) > 0 || len(spec.Tolerations) > 0) {
 		spec.NodeSelector = nil
 		spec.Tolerations = nil
@@ -3370,6 +3376,10 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 	harness := inputs.harness
 	capResources := inputs.capResources
 	runtimeImage := inputs.runtimeImage
+	nodeSelector, tolerations, err := p.effectiveNodeScheduling(ctx, spec)
+	if err != nil {
+		return nil, err
+	}
 
 	// opencode.json / LLM gateway provider generation is opencode-specific --
 	// see agents.go's SupportsOpencodeConfig. Claude Code's only
@@ -3441,8 +3451,8 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 		"readOnlyRootFilesystem": spec.ReadOnlyRootFilesystem,
 		// Node scheduling (issue #793): use effective values (empty when
 		// the admin setting is off) so the render and fingerprint agree.
-		"nodeSelector": p.effectiveNodeSelector(ctx, spec),
-		"tolerations":  p.effectiveTolerations(ctx, spec),
+		"nodeSelector": nodeSelector,
+		"tolerations":  tolerations,
 		"persistence": map[string]interface{}{
 			"config":    map[string]interface{}{"size": spec.StorageConfigSize, "claimName": volumeClaimName(spec, "config")},
 			"data":      map[string]interface{}{"size": spec.StorageDataSize, "claimName": volumeClaimName(spec, "data")},

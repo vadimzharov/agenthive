@@ -50,24 +50,16 @@ func (p *Provisioner) validateUpdateNodeScheduling(ctx context.Context, req Upda
 // effectiveNodeScheduling returns the node selector and tolerations that
 // should actually be rendered: stored values when the setting is on,
 // empty when it's off. Used by both buildValues and fingerprint.
-func (p *Provisioner) effectiveNodeScheduling(ctx context.Context, spec StoredSpec) (map[string]string, []Toleration) {
+func (p *Provisioner) effectiveNodeScheduling(ctx context.Context, spec StoredSpec) (map[string]string, []Toleration, error) {
 	allowed, err := p.agentSettings.GetAllowNodeScheduling(ctx)
-	if err != nil || !allowed {
-		return nil, nil
+	if err != nil {
+		return nil, nil, fmt.Errorf("resolving node scheduling setting: %w", err)
 	}
-	return spec.NodeSelector, spec.Tolerations
+	if !allowed {
+		return nil, nil, nil
+	}
+	return spec.NodeSelector, spec.Tolerations, nil
 }
 
 // effectiveNodeSelector returns the node selector for rendering: stored
 // values when the setting is on, nil when off.
-func (p *Provisioner) effectiveNodeSelector(ctx context.Context, spec StoredSpec) map[string]string {
-	ns, _ := p.effectiveNodeScheduling(ctx, spec)
-	return ns
-}
-
-// effectiveTolerations returns the tolerations for rendering: stored
-// values when the setting is on, nil when off.
-func (p *Provisioner) effectiveTolerations(ctx context.Context, spec StoredSpec) []Toleration {
-	_, ts := p.effectiveNodeScheduling(ctx, spec)
-	return ts
-}

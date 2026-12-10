@@ -485,7 +485,9 @@ func (p *Provisioner) loadRenderInputs(ctx context.Context) (renderInputs, error
 		inputs.buildkitIsolation, _ = p.agentSettings.GetBuildkitIsolationSettings(ctx)
 	}
 	inputs.npmRegistry, _ = p.agentSettings.GetNPMRegistry(ctx)
-	inputs.allowNodeScheduling, _ = p.agentSettings.GetAllowNodeScheduling(ctx)
+	if inputs.allowNodeScheduling, err = p.agentSettings.GetAllowNodeScheduling(ctx); err != nil {
+		return renderInputs{}, fmt.Errorf("resolving node scheduling setting: %w", err)
+	}
 	return inputs, nil
 }
 

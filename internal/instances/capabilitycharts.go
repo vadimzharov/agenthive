@@ -92,7 +92,10 @@ func (p *Provisioner) applyCapabilityCharts(ctx context.Context, spec StoredSpec
 	}
 	sort.Strings(ids)
 	// Node scheduling (issue #793): pass effective values to capability charts.
-	ns, ts := p.effectiveNodeScheduling(ctx, spec)
+	ns, ts, err := p.effectiveNodeScheduling(ctx, spec)
+	if err != nil {
+		return err
+	}
 	for _, id := range ids {
 		raw := spec.Capabilities[id]
 		cap, err := p.extensionRenderer.GetCapabilityCR(ctx, id)
