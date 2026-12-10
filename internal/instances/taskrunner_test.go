@@ -937,3 +937,78 @@ func TestFinishTaskUsesRunHandoffLimitAndReportsRealSize(t *testing.T) {
 		})
 	}
 }
+
+type continuationTaskExec struct {
+	files map[string]string
+}
+
+func (e *continuationTaskExec) Run(_ context.Context, _ ShellTarget, command []string, stdin io.Reader) (string, error) {
+	script := command[2]
+	if strings.Contains(script, "realpath") {
+		return command[4], nil
+	}
+	if strings.Contains(script, "cat >") {
+		data, err := io.ReadAll(stdin)
+		if err != nil {
+			return "", err
+		}
+		e.files[command[4]+"/"+command[5]] = string(data)
+		return fmt.Sprint(len(data)), nil
+	}
+	if strings.Contains(script, "HANDOFF:") {
+		nonce := command[len(command)-2]
+		const handoff = "continuation result"
+		return "session-id\n\x1eSESSION\nlog\n\x1eHANDOFF:" + nonce + ":" + fmt.Sprint(len(handoff)) + "\n" + handoff, nil
+	}
+	return "", nil
+}
+
+func TestContinuationGetsHandoffContractAndOwnCapture(t *testing.T) {
+	store, ctx, id := runningTaskStore(t)
+	const parentID = "fedcba9876543210"
+	if err := store.UpdateStatus(ctx, id, func(st *v1alpha1.AgentInstanceStatus) {
+		st.Tasks = []v1alpha1.AgentTaskRecord{{ID: parentID, Status: "Succeeded", SessionID: "11111111-2222-4333-8444-555555555555", Workdir: "/workspace/tasks/original"}}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	parent := TaskRecord{ID: parentID, Status: "Succeeded", SessionID: "11111111-2222-4333-8444-555555555555", Workdir: "/workspace/tasks/original"}
+	request, err := continuationRequest(TaskRequest{Instructions: "finish the change", Handoff: &TaskHandoffRequest{Request: "include validation"}, ContinueTask: parentID}, AgentOpenCode, parent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	queued, err := store.CreateTaskRequest(ctx, id, request, "local:alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if queued.Handoff == nil || queued.Handoff.State != TaskHandoffPending || queued.ContinuedFrom != parentID {
+		t.Fatalf("continuation record = %+v", queued)
+	}
+	requestCM, err := store.client.CoreV1().ConfigMaps(store.namespace).Get(ctx, taskRequestName(id, queued.ID), metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored, err := decodeTaskRequest(requestCM)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec := &continuationTaskExec{files: map[string]string{}}
+	p := &Provisioner{store: store, taskExecutor: exec}
+	running, err := p.runTask(ctx, id, ShellTarget{}, AgentOpenCode, stored, "pod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	instructions := exec.files[taskPrivateDir(queued.ID)+"/instructions"]
+	if !strings.Contains(instructions, "## Task handoff") || !strings.Contains(instructions, "Additional handoff request: include validation") {
+		t.Fatalf("continuation instructions omitted handoff contract: %q", instructions)
+	}
+	if running.Handoff == nil || running.Handoff.State != TaskHandoffPending || running.ContinuedFrom != parentID {
+		t.Fatalf("continuation runner record = %+v", running)
+	}
+	if err := p.finishTask(ctx, id, running, "Succeeded", "", ShellTarget{}); err != nil {
+		t.Fatal(err)
+	}
+	handoff, err := p.TaskHandoff(ctx, id, queued.ID)
+	if err != nil || handoff.State != TaskHandoffSubmitted || handoff.Body != "continuation result" {
+		t.Fatalf("continuation handoff = %+v, err=%v", handoff, err)
+	}
+}
