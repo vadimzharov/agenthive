@@ -540,18 +540,19 @@ land:
   user before switching; on an existing install, list the owners first
   (`GET /api/owners`) so you know which subjects need moving.
 - **Network policy setting (v0.7.2+).** The first start of v0.7.2 or later
-  stores the live setting from the chart values: `networkPolicy.mode`, or,
-  when it's empty, the deprecated `networkPolicy.exposedPorts` (`restricted`
-  becomes `restricted-cilium` when `ciliumGatewayIngress` is `auto` and the
-  CiliumNetworkPolicy CRD exists), plus `networkPolicy.ingressFrom`. The
-  current behavior is kept. From then on the stored setting wins and chart
-  changes are ignored (logged at startup): change the mode on the Settings
-  page or with `PUT /api/settings/network-policy`. With `auth.mode: none`,
-  restricted modes stay saved but the effective mode is open. Leaving
-  **Restricted with Cilium** removes AgentHive's own `CiliumNetworkPolicy`
-  objects and leaves foreign ones alone. `exposedPorts` and
-  `ciliumGatewayIngress` are deprecated: tell the user, and move the value
-  to `networkPolicy.mode` when you next edit their values.
+  stores the live setting from `networkPolicy.mode` and
+  `networkPolicy.ingressFrom`. From then on the stored setting wins: change
+  the mode on the Settings page or with `PUT /api/settings/network-policy`.
+  With `auth.mode: none`, restricted modes stay saved but the effective mode
+  is open. Leaving **Restricted with Cilium** removes AgentHive's own
+  `CiliumNetworkPolicy` objects and leaves foreign ones alone. Before
+  upgrading, run `helm get values agenthive -n <ns>` and remove
+  `networkPolicy.exposedPorts` and `networkPolicy.ciliumGatewayIngress` if
+  present; Helm fails the upgrade and leaves the release unchanged while
+  either key remains. Installs that ran v0.7.2 or later need no replacement
+  value. When upgrading from before v0.7.2, set `networkPolicy.mode`
+  explicitly to `open`, `restricted` or `restricted-cilium`; the removed
+  values are no longer translated.
 - **Internal TLS certificate source.** The built-in certificate remains
   active unless `tls.internal.certManager.issuerRef` is configured. Enabling
   cert-manager requires its CRDs to exist before Helm renders the chart. If

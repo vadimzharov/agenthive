@@ -223,10 +223,7 @@ func (p *Provisioner) initNetworkPolicySetting(ctx context.Context) error {
 	if setting == nil {
 		mode := p.cfg.NetworkPolicyMode
 		if mode == "" {
-			mode = p.cfg.ExposedPorts
-			if mode == "restricted" && p.cfg.CiliumGatewayIngress == "auto" && p.ciliumCRDExists.Load() {
-				mode = "restricted-cilium"
-			}
+			mode = "open"
 		}
 		setting = &NetworkPolicySetting{Mode: mode, IngressFrom: append([]NetworkPolicyPeer(nil), p.cfg.IngressFrom...)}
 		if err := p.agentSettings.SetNetworkPolicySetting(ctx, *setting); err != nil {
@@ -236,10 +233,7 @@ func (p *Provisioner) initNetworkPolicySetting(ctx context.Context) error {
 	} else {
 		chartMode := p.cfg.NetworkPolicyMode
 		if chartMode == "" {
-			chartMode = p.cfg.ExposedPorts
-			if chartMode == "restricted" && p.cfg.CiliumGatewayIngress == "auto" && p.ciliumCRDExists.Load() {
-				chartMode = "restricted-cilium"
-			}
+			chartMode = "open"
 		}
 		if setting.Mode != chartMode || !sameNetworkPolicyPeers(setting.IngressFrom, p.cfg.IngressFrom) {
 			if p.networkPolicyInitialized.CompareAndSwap(false, true) {

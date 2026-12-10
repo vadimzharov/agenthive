@@ -124,16 +124,18 @@ curl -fsS <agenthive-url>/api/version    # the new version
 ### Network policy setting
 
 Since v0.7.2 the network policy is a live setting on the Settings page.
-The first start of v0.7.2 or later stores it from your chart values:
-`networkPolicy.mode`, or, when that's empty, the deprecated
-`networkPolicy.exposedPorts` (with `restricted` becoming
-`restricted-cilium` when `networkPolicy.ciliumGatewayIngress` is `auto` and
-Cilium's CRD exists), plus `networkPolicy.ingressFrom` for the peers. So an
-upgrade keeps your current behavior. From then on the stored setting wins:
-change it on the Settings page, not in the chart values. AgentHive logs a
-line at startup when the chart values differ from the stored setting.
-`exposedPorts` and `ciliumGatewayIngress` will be removed in a later
-release; move to `networkPolicy.mode`.
+The first start of v0.7.2 or later stores it from `networkPolicy.mode` and
+`networkPolicy.ingressFrom`; from then on the stored setting wins. Change it
+on the Settings page, not in chart values.
+
+Before upgrading, check your release values with `helm get values agenthive
+-n <ns>` and remove `networkPolicy.exposedPorts` and
+`networkPolicy.ciliumGatewayIngress` if present. Helm fails the upgrade and
+keeps the current release unchanged while either removed key remains. An
+install that has run v0.7.2 or later already has its mode stored and needs
+no replacement value. When upgrading from before v0.7.2, set
+`networkPolicy.mode` to `open`, `restricted` or `restricted-cilium`; the
+removed values are no longer translated.
 
 ### Internal TLS certificate source
 
