@@ -68,7 +68,8 @@ func seededDefinitions(t *testing.T) *Provisioner {
 	if err := agentseeds.SeedDefinitions(context.Background(), c, "agenthive"); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"opencode", "claude", "codex"} {
+	for _, seed := range agentseeds.Seeds() {
+		name := seed.ID
 		var d v1alpha1.AgentDefinition
 		if err := c.Get(context.Background(), types.NamespacedName{Namespace: "agenthive", Name: name}, &d); err != nil {
 			t.Fatal(err)
