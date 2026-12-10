@@ -11,6 +11,7 @@ export function MetricsTab({ instance, status }) {
   const isTask = instance.spec.mode === "task";
   const finished = isTask && ["Succeeded", "Failed"].includes(instance.taskStatus);
   const [range, setRange] = useState(finished ? "7d" : "24h");
+  const [rangeTouched, setRangeTouched] = useState(false);
   const [liveStatus, setLiveStatus] = useState(status);
   const [payload, setPayload] = useState(null);
   const [error, setError] = useState("");
@@ -50,6 +51,9 @@ export function MetricsTab({ instance, status }) {
   }, [payload]);
   const samples = (payload?.series || []).flatMap((s) => s.points || []);
   const first = samples.length ? samples.reduce((a, p) => +new Date(a.t) < +new Date(p.t) ? a : p).t : null;
+  useEffect(() => {
+    if (!rangeTouched && !finished && first && Date.now() - +new Date(first) < RANGE_MS["1h"]) setRange("1h");
+  }, [first, finished, rangeTouched]);
   const hasHistory = samples.length > 0;
   const collecting = liveStatus?.collecting === true;
   const unavailable = liveStatus?.available === false || payload?.available === false;
@@ -64,7 +68,7 @@ export function MetricsTab({ instance, status }) {
       {currentUnavailable ? <div className="flex min-h-56 flex-col items-center justify-center rounded-xl border border-dashed border-border text-center"><div className="text-2xl text-muted-foreground">⊘</div><h2 className="mt-3 text-sm font-semibold">Metrics are unavailable</h2><p className="mt-2 text-xs text-muted-foreground">metrics-server is not installed or not reachable, so AgentHive can't collect CPU and memory use.</p><p className="mt-2 max-w-xl font-mono text-[11px] text-muted-foreground">reason: {reason || "metrics.k8s.io is unavailable"}</p><p className="mt-3 text-xs"><a className="text-amber-400 hover:underline" href="/docs/admin/install/">How to install metrics-server</a> · <a className="text-amber-400 hover:underline" href="/docs/use/agent-page/">About agent metrics</a></p></div>
       : <>
         {!collecting && first && Date.now() - +new Date(first) < RANGE_MS["1h"] && <div className="rounded-lg border border-sky-500/40 bg-sky-500/10 px-4 py-3 text-xs text-sky-300">Collecting since {dt(first)}. Metrics are kept from the moment the feature was turned on; there's no history from before it.</div>}
-        <div className="flex flex-wrap items-center justify-between gap-3"><div className="inline-flex overflow-hidden rounded-md border border-border">{RANGES.map((r) => <button key={r} className={`px-3 py-1.5 text-xs ${range === r ? "bg-amber-500/15 font-semibold text-amber-300" : "text-muted-foreground hover:text-foreground"}`} onClick={() => setRange(r)}>{r === "1h" ? "1 hour" : r === "6h" ? "6 hours" : r === "24h" ? "24 hours" : "7 days"}</button>)}</div><span className="text-[11px] text-muted-foreground">⌁ from {liveStatus?.source || "metrics-server"} · every {liveStatus?.interval || "1m"} · kept {liveStatus?.retention || "7d"}</span></div>
+        <div className="flex flex-wrap items-center justify-between gap-3"><div className="inline-flex overflow-hidden rounded-md border border-border">{RANGES.map((r) => <button key={r} className={`px-3 py-1.5 text-xs ${range === r ? "bg-amber-500/15 font-semibold text-amber-300" : "text-muted-foreground hover:text-foreground"}`} onClick={() => { setRangeTouched(true); setRange(r); }}>{r === "1h" ? "1 hour" : r === "6h" ? "6 hours" : r === "24h" ? "24 hours" : "7 days"}</button>)}</div><span className="text-[11px] text-muted-foreground">⌁ from {liveStatus?.source || "metrics-server"} · every {liveStatus?.interval || "1m"} · kept {liveStatus?.retention || "7d"}</span></div>
         <div className="flex gap-4 text-[10px] text-muted-foreground"><span><i className="mr-1 inline-block w-5 border-t border-dashed border-red-400"/>limit</span><span><i className="mr-1 inline-block w-5 border-t border-dotted"/>request</span>{range === "7d" && <span>//// no samples (agent stopped)</span>}{payload?.truncated && <span className="text-amber-400">History is truncated to the newest samples that fit.</span>}</div>
         {error && <div className="text-sm text-destructive">Failed to load metrics: {error}</div>}
         {!error && !groups.length && !collecting && <div className="rounded-lg border border-dashed border-border p-8 text-center text-sm text-muted-foreground">No metrics have been collected for this agent yet.</div>}
