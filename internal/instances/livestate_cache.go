@@ -2,7 +2,7 @@ package instances
 
 import (
 	"context"
-	"strings"
+	"fmt"
 	"sync/atomic"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -40,27 +40,6 @@ func (r *CachedLiveStateReader) Client() kubernetes.Interface {
 	return cachedClientset{Interface: r.direct, owner: r}
 }
 func (r *CachedLiveStateReader) MarkSynced(synced bool) { r.synced.Store(synced) }
-
-// CacheRunnable starts the informer cache and publishes synchronization
-// asynchronously so neither manager startup nor HTTP readiness waits for it.
-func (r *CachedLiveStateReader) CacheRunnable(c cache.Cache) func(context.Context) error {
-	return func(ctx context.Context) error {
-		go func() {
-			if c.Start(ctx) != nil {
-				r.synced.Store(false)
-				return
-			}
-			if !c.WaitForCacheSync(ctx) {
-				r.synced.Store(false)
-				return
-			}
-			r.synced.Store(true)
-			<-ctx.Done()
-			r.synced.Store(false)
-		}()
-		return nil
-	}
-}
 
 func (r *CachedLiveStateReader) authoritative(ctx context.Context, ns string) bool {
 	if !r.synced.Load() || r.reader == nil {
@@ -101,17 +80,27 @@ func (r *CachedLiveStateReader) authoritative(ctx context.Context, ns string) bo
 	return false
 }
 
-func cacheListOptions(opts metav1.ListOptions, ns string) []client.ListOption {
+func cacheListOptions(opts metav1.ListOptions, ns string) ([]client.ListOption, bool) {
 	var out []client.ListOption
 	if ns != "" {
 		out = append(out, client.InNamespace(ns))
 	}
-	if strings.TrimSpace(opts.LabelSelector) != "" {
-		if sel, err := labels.Parse(opts.LabelSelector); err == nil {
-			out = append(out, client.MatchingLabelsSelector{Selector: sel})
+	if opts.LabelSelector != "" {
+		sel, err := labels.Parse(opts.LabelSelector)
+		if err != nil {
+			return nil, false
 		}
+		out = append(out, client.MatchingLabelsSelector{Selector: sel})
 	}
-	return out
+	return out, true
+}
+
+func (r *CachedLiveStateReader) list(ctx context.Context, list client.ObjectList, opts metav1.ListOptions, ns string) error {
+	listOpts, valid := cacheListOptions(opts, ns)
+	if !valid {
+		return fmt.Errorf("invalid label selector %q", opts.LabelSelector)
+	}
+	return r.reader.List(ctx, list, listOpts...)
 }
 
 func cacheMiss(err error) bool { return apierrors.IsNotFound(err) }
@@ -175,7 +164,7 @@ func (c cachedPods) Get(ctx context.Context, name string, o metav1.GetOptions) (
 func (c cachedPods) List(ctx context.Context, o metav1.ListOptions) (*corev1.PodList, error) {
 	if c.owner.authoritative(ctx, c.ns) {
 		var x corev1.PodList
-		if e := c.owner.reader.List(ctx, &x, cacheListOptions(o, c.ns)...); e == nil {
+		if e := c.owner.list(ctx, &x, o, c.ns); e == nil {
 			if len(x.Items) == 0 && c.hasRunningWorkload(ctx) {
 				return c.PodInterface.List(ctx, o)
 			}
@@ -217,8 +206,8 @@ func (c cachedPVCs) Get(ctx context.Context, n string, o metav1.GetOptions) (*co
 func (c cachedPVCs) List(ctx context.Context, o metav1.ListOptions) (*corev1.PersistentVolumeClaimList, error) {
 	if c.owner.authoritative(ctx, c.ns) {
 		var x corev1.PersistentVolumeClaimList
-		if e := c.owner.reader.List(ctx, &x, cacheListOptions(o, c.ns)...); e == nil {
-			if len(x.Items) == 0 && c.hasClaimTemplates(ctx) {
+		if e := c.owner.list(ctx, &x, o, c.ns); e == nil {
+			if len(x.Items) == 0 && c.hasClaims(ctx) {
 				return c.PersistentVolumeClaimInterface.List(ctx, o)
 			}
 			return &x, nil
@@ -226,7 +215,7 @@ func (c cachedPVCs) List(ctx context.Context, o metav1.ListOptions) (*corev1.Per
 	}
 	return c.PersistentVolumeClaimInterface.List(ctx, o)
 }
-func (c cachedPVCs) hasClaimTemplates(ctx context.Context) bool {
+func (c cachedPVCs) hasClaims(ctx context.Context) bool {
 	var l appsv1.StatefulSetList
 	if c.owner.reader.List(ctx, &l, client.InNamespace(c.ns)) != nil {
 		return false
@@ -234,6 +223,11 @@ func (c cachedPVCs) hasClaimTemplates(ctx context.Context) bool {
 	for _, s := range l.Items {
 		if len(s.Spec.VolumeClaimTemplates) > 0 {
 			return true
+		}
+		for _, volume := range s.Spec.Template.Spec.Volumes {
+			if volume.PersistentVolumeClaim != nil {
+				return true
+			}
 		}
 	}
 	return false
@@ -258,7 +252,7 @@ func (c cachedNamespaces) Get(ctx context.Context, n string, o metav1.GetOptions
 func (c cachedNamespaces) List(ctx context.Context, o metav1.ListOptions) (*corev1.NamespaceList, error) {
 	if c.owner.synced.Load() {
 		var x corev1.NamespaceList
-		if e := c.owner.reader.List(ctx, &x, cacheListOptions(o, "")...); e == nil {
+		if e := c.owner.list(ctx, &x, o, ""); e == nil {
 			return &x, nil
 		}
 	}
@@ -335,7 +329,7 @@ func (c cachedStatefulSets) Get(ctx context.Context, n string, o metav1.GetOptio
 func (c cachedStatefulSets) List(ctx context.Context, o metav1.ListOptions) (*appsv1.StatefulSetList, error) {
 	if c.owner.authoritative(ctx, c.ns) {
 		var x appsv1.StatefulSetList
-		if e := c.owner.reader.List(ctx, &x, cacheListOptions(o, c.ns)...); e == nil {
+		if e := c.owner.list(ctx, &x, o, c.ns); e == nil {
 			return &x, nil
 		}
 	}
@@ -362,7 +356,7 @@ func (c cachedDeployments) Get(ctx context.Context, n string, o metav1.GetOption
 func (c cachedDeployments) List(ctx context.Context, o metav1.ListOptions) (*appsv1.DeploymentList, error) {
 	if c.owner.authoritative(ctx, c.ns) {
 		var x appsv1.DeploymentList
-		if e := c.owner.reader.List(ctx, &x, cacheListOptions(o, c.ns)...); e == nil {
+		if e := c.owner.list(ctx, &x, o, c.ns); e == nil {
 			return &x, nil
 		}
 	}
@@ -398,7 +392,7 @@ func (c cachedJobs) Get(ctx context.Context, n string, o metav1.GetOptions) (*ba
 func (c cachedJobs) List(ctx context.Context, o metav1.ListOptions) (*batchv1.JobList, error) {
 	if c.owner.authoritative(ctx, c.ns) {
 		var x batchv1.JobList
-		if e := c.owner.reader.List(ctx, &x, cacheListOptions(o, c.ns)...); e == nil {
+		if e := c.owner.list(ctx, &x, o, c.ns); e == nil {
 			return &x, nil
 		}
 	}

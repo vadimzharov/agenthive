@@ -142,7 +142,8 @@ agent has no authority marker, the list reads directly. During a watch relist
 it serves the last synchronized snapshot. If a persistent workload reports
 replicas but has no labeled pods in the cache, the reader checks pods directly
 for that rollout. It also checks PVCs directly when the authoritative
-StatefulSet has claim templates but no labeled PVC appears in the cache. The
+StatefulSet refers to persistent volume claims but no labeled PVC appears in
+the cache. The
 BuildKit namespace uses its agent namespace's marker to authorize cached
 Deployment and metadata results.
 

@@ -154,7 +154,7 @@ func TestCachedLiveStateReaderTaskJobIsAuthoritative(t *testing.T) {
 
 func TestCachedLiveStateReaderPVCFallbackOnlyForClaimTemplates(t *testing.T) {
 	objects := authorityObjects()
-	objects[1] = &appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Name: "agent", Namespace: "agent-ns", Labels: map[string]string{instanceIDLabel: "agent-id", liveLabelsKey: "1"}}, Spec: appsv1.StatefulSetSpec{VolumeClaimTemplates: []corev1.PersistentVolumeClaim{{ObjectMeta: metav1.ObjectMeta{Name: "data"}}}}}
+	objects[1] = &appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Name: "agent", Namespace: "agent-ns", Labels: map[string]string{instanceIDLabel: "agent-id", liveLabelsKey: "1"}}, Spec: appsv1.StatefulSetSpec{Template: corev1.PodTemplateSpec{Spec: corev1.PodSpec{Volumes: []corev1.Volume{{Name: "data", VolumeSource: corev1.VolumeSource{PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: "data"}}}}}}}}
 	direct := kfake.NewSimpleClientset(&corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: "data", Namespace: "agent-ns"}})
 	scheme := k8sruntime.NewScheme()
 	_ = corev1.AddToScheme(scheme)

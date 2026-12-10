@@ -135,17 +135,29 @@ type liveStateCacheRunnable struct {
 }
 
 func (r liveStateCacheRunnable) Start(ctx context.Context) error {
+	started := make(chan error, 1)
 	go func() {
-		if err := r.c.Start(ctx); err != nil {
-			r.reader.MarkSynced(false)
-		}
+		started <- r.c.Start(ctx)
 	}()
 	go func() {
-		if r.c.WaitForCacheSync(ctx) {
-			r.reader.MarkSynced(true)
+		if !r.c.WaitForCacheSync(ctx) {
+			r.reader.MarkSynced(false)
+			return
 		}
-		<-ctx.Done()
-		r.reader.MarkSynced(false)
+		select {
+		case <-started:
+			r.reader.MarkSynced(false)
+		case <-ctx.Done():
+			r.reader.MarkSynced(false)
+		default:
+			r.reader.MarkSynced(true)
+			select {
+			case <-started:
+				r.reader.MarkSynced(false)
+			case <-ctx.Done():
+				r.reader.MarkSynced(false)
+			}
+		}
 	}()
 	return nil
 }
