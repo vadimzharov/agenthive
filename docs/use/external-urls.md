@@ -16,7 +16,7 @@ Each part of an agent that has a web interface can get its own address:
 | Part of the agent | Default address | When it's available |
 |---|---|---|
 | opencode's web UI | `hive-<id>-ui.<domain>` | opencode, persistent agents |
-| The terminal (Claude Code's and Codex's main UI, opencode's extra terminal) | `hive-<id>-tty.<domain>` | Claude Code and Codex: persistent agents; opencode: with the Terminal capability |
+| The terminal (Claude Code, Codex and pi's main UI, opencode's extra terminal) | `hive-<id>-tty.<domain>` | Terminal agents: persistent agents; opencode: with the Terminal capability |
 | The browser's desktop | `hive-<id>-browser.<domain>` | Browser capability |
 | The code-server IDE | `hive-<id>-code.<domain>` | code-server capability |
 | The web share: pages and files the agent shares | `hive-<id>-share.<domain>` | Web share capability |
@@ -34,7 +34,7 @@ In the create or edit dialog:
 - **opencode's web UI**: under **Advanced → Exposure** on the Agent step.
 - **Everything else**: on the Capabilities step, open the capability's
   **Configure** and tick its option (for example **Web UI** on the
-  Browser). For Claude Code and Codex, the terminal is the Terminal row's
+  Browser). For terminal agents, the terminal is the Terminal row's
   **Configure**.
 
 Then choose one of:

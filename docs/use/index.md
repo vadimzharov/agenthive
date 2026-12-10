@@ -65,7 +65,7 @@ variable names.
 ### 4. Optional extras
 
 - **Saved configs**: once an agent is set up the way you like it (and, for
-  Claude Code and Codex, signed in), click **Save config** on that running
+  Claude Code, Codex and pi, signed in), click **Save config** on that running
   agent. New agents of the same type can then start from it, with **Start
   from a saved config** in the create dialog. The **Saved configs** page
   lists them. For opencode, only the config files are saved, not the
