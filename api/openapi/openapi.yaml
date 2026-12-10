@@ -649,6 +649,65 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
+  /api/settings/node-scheduling:
+    get:
+      operationId: getNodeSchedulingSettings
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Get node scheduling settings
+      description: >
+        Returns whether agents can set node selectors and tolerations on
+        their pods. When `allowNodeScheduling` is `true`, users can
+        configure scheduling constraints per agent. When `false` (the
+        default), the API rejects non-empty values and clears existing
+        values on any edit.
+      tags: [Settings]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "200":
+          description: The node scheduling setting.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NodeSchedulingSettings"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    put:
+      operationId: setNodeSchedulingSettings
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Set node scheduling settings
+      description: >
+        Enables or disables node selectors and tolerations on agents.
+        Omitting `allowNodeScheduling` leaves the setting unchanged.
+      tags: [Settings]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NodeSchedulingSettings"
+      responses:
+        "200":
+          description: The saved setting.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NodeSchedulingSettings"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /api/settings/api-key-expiry:
     get:
       operationId: getAPIKeyExpirySettings
@@ -6370,6 +6429,18 @@ components:
           type: string
           description: The npm registry URL, or "" for npm's default.
           example: https://registry.npmjs.org/
+    NodeSchedulingSettings:
+      type: object
+      description: >
+        Controls whether agents can set node selectors and tolerations.
+      required: [allowNodeScheduling]
+      properties:
+        allowNodeScheduling:
+          type: boolean
+          description: >
+            When true, agents can set nodeSelector and tolerations. When
+            false (default), non-empty values are rejected and existing
+            values are cleared on edit.
     APIKeyExpirySettings:
       type: object
       description: >

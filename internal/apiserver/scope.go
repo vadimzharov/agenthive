@@ -131,6 +131,8 @@ var readOnlyAllowedPatterns = map[string]bool{
 	"PUT /api/settings/storage-class":                  false,
 	"GET /api/settings/domain":                         true,
 	"PUT /api/settings/domain":                         false,
+	"GET /api/settings/node-scheduling":                true,
+	"PUT /api/settings/node-scheduling":                false,
 	"GET /api/settings/routing":                        false,
 	"PUT /api/settings/routing":                        false,
 	"GET /api/settings/network-policy":                 false,

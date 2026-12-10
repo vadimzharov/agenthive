@@ -1836,6 +1836,36 @@ func (s *Server) handleSetDomainSettings(w http.ResponseWriter, r *http.Request)
 	s.handleGetDomainSettings(w, r)
 }
 
+type nodeSchedulingSettings struct {
+	AllowNodeScheduling bool `json:"allowNodeScheduling"`
+}
+
+func (s *Server) handleGetNodeSchedulingSettings(w http.ResponseWriter, r *http.Request) {
+	enabled, err := s.agentSettings.GetAllowNodeScheduling(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, nodeSchedulingSettings{AllowNodeScheduling: enabled})
+}
+
+func (s *Server) handleSetNodeSchedulingSettings(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		AllowNodeScheduling *bool `json:"allowNodeScheduling"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if req.AllowNodeScheduling != nil {
+		if err := s.agentSettings.SetAllowNodeScheduling(r.Context(), *req.AllowNodeScheduling); err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+	}
+	s.handleGetNodeSchedulingSettings(w, r)
+}
+
 // handleGetRoutingSettings returns the fleet-wide Ingress-vs-HTTPRoute
 // choice (Settings -> Routing, issue #19) -- the saved one, or
 // ProvisionerConfig's defaults with isDefault set if none is saved yet.
