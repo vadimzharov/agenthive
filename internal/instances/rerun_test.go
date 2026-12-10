@@ -512,6 +512,41 @@ func TestTaskRestoreConfigValues(t *testing.T) {
 	}
 }
 
+func TestTaskHandoffContractIsRunTimeOnlyAndCanBeDisabled(t *testing.T) {
+	p, _ := newTestProvisionerNP(t, "none", "open", "auto", false)
+	inputs := renderInputs{harness: HarnessCapabilityImages{}, runtimeImage: RuntimeImage{Repository: "example.com/agent-runtime", Tag: "v1"}}
+	for _, tc := range []struct {
+		name         string
+		request      *TaskHandoffRequest
+		wantContract bool
+	}{
+		{name: "enabled", request: &TaskHandoffRequest{Request: "include test output"}, wantContract: true},
+		{name: "disabled", request: &TaskHandoffRequest{Enabled: func() *bool { v := false; return &v }()}, wantContract: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			spec := fullSpec()
+			spec.Mode = "task"
+			spec.TaskInstructions = "original stored instructions"
+			spec.TaskHandoff = tc.request
+			values, err := p.buildValues(context.Background(), spec, inputs, "", "", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			task := values["task"].(map[string]interface{})
+			instructions := task["instructions"].(string)
+			if !strings.HasPrefix(instructions, spec.TaskInstructions) {
+				t.Fatalf("runtime instructions lost stored prompt: %q", instructions)
+			}
+			if strings.Contains(instructions, "## Task handoff") != tc.wantContract {
+				t.Fatalf("contract presence=%v want %v", strings.Contains(instructions, "## Task handoff"), tc.wantContract)
+			}
+			if spec.TaskInstructions != "original stored instructions" {
+				t.Fatalf("stored taskInstructions changed: %q", spec.TaskInstructions)
+			}
+		})
+	}
+}
+
 // TestTaskRestoreConfigValuesDisabled verifies that buildValues sets
 // restoreConfig.enabled = false when RestoredConfigFrom is empty.
 func TestTaskRestoreConfigValuesDisabled(t *testing.T) {

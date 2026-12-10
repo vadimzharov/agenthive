@@ -3,6 +3,9 @@ package instances
 import (
 	"strings"
 	"testing"
+
+	batchv1 "k8s.io/api/batch/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 func TestParseTaskHandoffFrontMatter(t *testing.T) {
@@ -64,7 +67,25 @@ func TestTaskHandoffStateDefaultsAndOptOut(t *testing.T) {
 
 func TestTaskModeOptOutOmitsRuntimeContract(t *testing.T) {
 	disabled := false
-	if taskHandoffEnabled(&TaskHandoffRequest{Enabled: &disabled}) { t.Fatal("explicit opt-out is enabled") }
-	if got := TaskHandoffContract("", 8192); !strings.Contains(got, "AGENTHIVE_HANDOFF_FILE") { t.Fatal("enabled contract is missing") }
-	if got := TaskHandoffContract("", 8192); strings.Contains(got, "original instructions") { t.Fatalf("contract unexpectedly changed stored instructions: %q", got) }
+	if taskHandoffEnabled(&TaskHandoffRequest{Enabled: &disabled}) {
+		t.Fatal("explicit opt-out is enabled")
+	}
+	got := taskModeHandoffResult(false, TaskHandoff{State: TaskHandoffSubmitted, Outcome: TaskHandoffCompleted, Body: "ignored"})
+	if got.State != TaskHandoffDisabled || got.Body != "" {
+		t.Fatalf("disabled result = %+v", got)
+	}
+	if contract := TaskHandoffContract("include tests", 8192); !strings.Contains(contract, "AGENTHIVE_HANDOFF_FILE") || !strings.HasSuffix(contract, "include tests") {
+		t.Fatalf("unexpected enabled contract: %q", contract)
+	}
+}
+
+func TestTaskModeHandoffLimitComesFromRunAnnotation(t *testing.T) {
+	job := &batchv1.Job{ObjectMeta: metav1.ObjectMeta{Annotations: map[string]string{"agenthive.io/task-handoff-max-bytes": "16384"}}}
+	if got := taskModeHandoffLimitFromJob(job); got != 16384 {
+		t.Fatalf("recorded limit = %d, want 16384", got)
+	}
+	job.Annotations["agenthive.io/task-handoff-max-bytes"] = "invalid"
+	if got := taskModeHandoffLimitFromJob(job); got != DefaultTaskHandoffMaxBytes {
+		t.Fatalf("legacy limit = %d, want default %d", got, DefaultTaskHandoffMaxBytes)
+	}
 }

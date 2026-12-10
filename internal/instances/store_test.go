@@ -101,7 +101,14 @@ func TestTaskModeHandoffRetentionAndRunsAreImmutable(t *testing.T) {
 	if err != nil || first.Body != "first run" {
 		t.Fatalf("run 1 was replaced: %+v, %v", first, err)
 	}
-	for run := 2; run <= 21; run++ {
+	if err := store.SaveTaskModeHandoff(ctx, spec.ID, 2, TaskHandoff{State: TaskHandoffSubmitted, Outcome: TaskHandoffCompleted, Body: "second run"}); err != nil {
+		t.Fatal(err)
+	}
+	first, err = store.TaskModeHandoff(ctx, spec.ID, 1)
+	if err != nil || first.Body != "first run" {
+		t.Fatalf("rerun changed run 1: %+v, %v", first, err)
+	}
+	for run := 3; run <= 21; run++ {
 		if err := store.SaveTaskModeHandoff(ctx, spec.ID, run, TaskHandoff{State: TaskHandoffSubmitted, Outcome: TaskHandoffCompleted, Body: fmt.Sprintf("run %d", run)}); err != nil {
 			t.Fatal(err)
 		}

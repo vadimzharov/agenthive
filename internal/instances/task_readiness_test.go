@@ -88,6 +88,9 @@ func TestTaskReadinessEnvVars(t *testing.T) {
 			if envMap["AGENTHIVE_HANDOFF_FILE"] == "" || envMap["AGENTHIVE_HANDOFF_MAX_BYTES"] != "8192" {
 				t.Errorf("agent=%s: handoff env = %q / %q, want a file and default limit 8192", agentType, envMap["AGENTHIVE_HANDOFF_FILE"], envMap["AGENTHIVE_HANDOFF_MAX_BYTES"])
 			}
+			if job.Annotations["agenthive.io/task-handoff-max-bytes"] != "8192" {
+				t.Errorf("agent=%s: run handoff limit annotation = %q, want 8192", agentType, job.Annotations["agenthive.io/task-handoff-max-bytes"])
+			}
 			if strings.Contains(strings.Join(c.Command, " ")+" "+strings.Join(c.Args, " "), "exec claude") || strings.Contains(strings.Join(c.Command, " ")+" "+strings.Join(c.Args, " "), "exec codex") || strings.Contains(strings.Join(c.Command, " ")+" "+strings.Join(c.Args, " "), "exec opencode") {
 				t.Errorf("agent=%s: task Job wrapper must run the CLI without exec", agentType)
 			}

@@ -89,6 +89,26 @@ func jobRunFromAnnotation(job *batchv1.Job) int {
 	return parseTaskRun(job.Annotations["agenthive.io/task-run"])
 }
 
+func taskModeHandoffLimitFromJob(job *batchv1.Job) int {
+	if value, err := strconv.Atoi(job.Annotations["agenthive.io/task-handoff-max-bytes"]); err == nil && (value == 8192 || value == 16384) {
+		return value
+	}
+	return DefaultTaskHandoffMaxBytes
+}
+
+func taskModeHandoffResult(enabled bool, handoff TaskHandoff) TaskHandoff {
+	if enabled {
+		return handoff
+	}
+	handoff.State = TaskHandoffDisabled
+	handoff.Outcome = TaskHandoffUnspecified
+	handoff.Artifacts = []string{}
+	handoff.Body = ""
+	handoff.SizeBytes = 0
+	handoff.Reason = ""
+	return handoff
+}
+
 func parseTaskRun(s string) int {
 	var n int
 	_, _ = fmt.Sscanf(s, "%d", &n)
@@ -159,10 +179,7 @@ func (p *Provisioner) captureTaskResult(ctx context.Context, spec StoredSpec) (b
 	if err != nil {
 		log.Printf("controller: task %q: fetching its pod log: %v", spec.Name, err)
 	}
-	limit := DefaultTaskHandoffMaxBytes
-	if value, parseErr := strconv.Atoi(job.Annotations["agenthive.io/task-handoff-max-bytes"]); parseErr == nil && (value == 8192 || value == 16384) {
-		limit = value
-	}
+	limit := taskModeHandoffLimitFromJob(job)
 	output, handoff := stripTaskHandoffFrame(output, limit)
 	if len(output) > taskOutputCap {
 		output = output[len(output)-taskOutputCap:]
@@ -201,12 +218,11 @@ func (p *Provisioner) captureTaskResult(ctx context.Context, spec StoredSpec) (b
 	spec.TaskStatus = status
 	spec.TaskOutput = output
 	if spec.Mode == "task" {
-		if taskHandoffEnabled(spec.TaskHandoff) {
+		handoff = taskModeHandoffResult(taskHandoffEnabled(spec.TaskHandoff), handoff)
+		if handoff.State != TaskHandoffDisabled {
 			if err := p.store.SaveTaskModeHandoff(ctx, spec.ID, jobRun, handoff); err != nil {
 				return false, fmt.Errorf("saving task-mode handoff: %w", err)
 			}
-		} else {
-			handoff.State = TaskHandoffDisabled
 		}
 		if err := p.store.UpdateStatus(ctx, spec.ID, func(st *v1alpha1.AgentInstanceStatus) {
 			st.TaskHandoff = &v1alpha1.TaskHandoffSummary{Run: jobRun, State: string(handoff.State), Outcome: string(handoff.Outcome)}
