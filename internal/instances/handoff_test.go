@@ -61,3 +61,10 @@ func TestTaskHandoffStateDefaultsAndOptOut(t *testing.T) {
 		t.Fatalf("opt-out state = %+v", optedOut)
 	}
 }
+
+func TestTaskModeOptOutOmitsRuntimeContract(t *testing.T) {
+	disabled := false
+	if taskHandoffEnabled(&TaskHandoffRequest{Enabled: &disabled}) { t.Fatal("explicit opt-out is enabled") }
+	if got := TaskHandoffContract("", 8192); !strings.Contains(got, "AGENTHIVE_HANDOFF_FILE") { t.Fatal("enabled contract is missing") }
+	if got := TaskHandoffContract("", 8192); strings.Contains(got, "original instructions") { t.Fatalf("contract unexpectedly changed stored instructions: %q", got) }
+}
