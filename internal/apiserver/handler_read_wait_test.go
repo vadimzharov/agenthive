@@ -39,7 +39,11 @@ func addRunningReadWaitTask(t *testing.T, s *testServer) string {
 }
 
 func getTaskReadWait(s *testServer, id, query string, key bool) *httptest.ResponseRecorder {
-	r := readWaitRequest(http.MethodGet, "/api/instances/"+id+"/tasks/"+readWaitTaskID+query, key)
+	return getTaskReadWaitContext(s, id, query, key, context.Background())
+}
+
+func getTaskReadWaitContext(s *testServer, id, query string, key bool, ctx context.Context) *httptest.ResponseRecorder {
+	r := readWaitRequest(http.MethodGet, "/api/instances/"+id+"/tasks/"+readWaitTaskID+query, key).WithContext(readWaitIdentityContext(ctx, key))
 	r.SetPathValue("id", id)
 	r.SetPathValue("taskId", readWaitTaskID)
 	w := httptest.NewRecorder()
@@ -88,20 +92,34 @@ func TestHandleGetTaskWaitTimeoutReturnsRunningRecord(t *testing.T) {
 func TestHandleGetTaskWaitLimitAndValidation(t *testing.T) {
 	s := newTestServer(t)
 	id := addRunningReadWaitTask(t, s)
-	var wg sync.WaitGroup
-	for range 5 {
-		wg.Add(1)
-		go func() { defer wg.Done(); getTaskReadWait(s, id, "?wait=60", true) }()
+	type waiter struct {
+		cancel context.CancelFunc
+		done   chan *httptest.ResponseRecorder
 	}
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
+	waiters := make([]waiter, 5)
+	for i := range waiters {
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan *httptest.ResponseRecorder, 1)
+		waiters[i] = waiter{cancel: cancel, done: done}
+		go func() { done <- getTaskReadWaitContext(s, id, "?wait=60", true, ctx) }()
+	}
+	listenerCount := func() int {
 		s.instanceWaitHub.mu.Lock()
-		count := len(s.instanceWaitHub.listeners[id])
-		s.instanceWaitHub.mu.Unlock()
-		if count == 5 {
-			break
+		defer s.instanceWaitHub.mu.Unlock()
+		return len(s.instanceWaitHub.listeners[id])
+	}
+	waitForListeners := func(want int) bool {
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			if listenerCount() == want {
+				return true
+			}
+			time.Sleep(5 * time.Millisecond)
 		}
-		time.Sleep(5 * time.Millisecond)
+		return listenerCount() == want
+	}
+	if !waitForListeners(5) {
+		t.Fatalf("active handler wait listeners = %d, want 5", listenerCount())
 	}
 	if w := getTaskReadWait(s, id, "?wait=60", true); w.Code != http.StatusTooManyRequests {
 		t.Fatalf("sixth wait status=%d body=%s", w.Code, w.Body.String())
@@ -111,16 +129,29 @@ func TestHandleGetTaskWaitLimitAndValidation(t *testing.T) {
 			t.Errorf("query %s status=%d body=%s", query, w.Code, w.Body.String())
 		}
 	}
+
+	waiters[0].cancel()
+	<-waiters[0].done
+	if !waitForListeners(4) {
+		t.Fatalf("cancelled handler did not release its listener; count=%d", listenerCount())
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	replacementDone := make(chan *httptest.ResponseRecorder, 1)
+	go func() { replacementDone <- getTaskReadWaitContext(s, id, "?wait=60", true, ctx) }()
+	if !waitForListeners(5) {
+		cancel()
+		<-replacementDone
+		t.Fatal("new handler was not accepted after a wait slot was released")
+	}
+	cancel()
+	<-replacementDone
+
 	if err := s.store.SaveTaskRecord(context.Background(), id, instances.TaskRecord{ID: readWaitTaskID, Status: "Succeeded", RequestedBy: "local:alice"}, ""); err != nil {
 		t.Fatal(err)
 	}
-	wg.Wait()
-	// All five held requests have released their shared API-key slots.
-	release, ok := s.readWaits.acquire("key:read-wait-key")
-	if !ok {
-		t.Fatal("wait slot remained occupied after handlers returned")
+	for _, pending := range waiters[1:] {
+		<-pending.done
 	}
-	release()
 }
 
 func TestHandleGetInstanceWaitAndPersistentImmediate(t *testing.T) {
