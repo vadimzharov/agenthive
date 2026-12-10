@@ -474,19 +474,22 @@ the terminal's external URL. Everything else starts off until you add it.
 On a persistent agent you can add, configure and remove capabilities later
 with **Edit**.
 
-| Capability | Modes | Requires toolbox | Can edit later? | What it adds |
-|---|---|---|---|---|
-| **Toolbox** | persistent, task | — | Yes | `git`, `ssh`, compilers, `kubectl`, `helm`, `buildctl`, `crane` and more. See [below](#agent-tools-toolbox). |
-| **Terminal** | opencode: persistent; Claude/Codex: built in, persistent only | No | opencode: yes; Claude/Codex: built in | An optional terminal for opencode. See [Terminal behavior](#terminal-behavior). |
-| **Browser** | persistent, task | Yes | Yes | A Chromium browser the agent controls from code; in persistent mode also a desktop on the agent's Browser tab and an optional external URL. Chromium's own sandbox is disabled; see the [security model](../concepts/security-model.md). |
-| **Browser (headless)** | persistent, task | Yes | Yes | A Chromium browser for the agent only, with no desktop. Can't be combined with Browser. |
-| **code-server IDE** | persistent only | No | Yes, but turning it on or off may fail | VS Code in the browser, sharing the workspace, with its own persistent volume. Direct external access needs a host; turning it on or off can hit immutable Kubernetes StatefulSet volume-claim changes. |
-| **Web share** | persistent only | No | Yes | A small read-only web server next to the agent that serves the agent's `/workspace/public` folder, so it can share pages it builds and files for you to download. Tick **Share web server** for an external URL (username `share`, with its own password); see [Share pages and files](external-urls.md#share-pages-and-files). |
-| **Docker build (BuildKit)** | persistent, task | Yes | Yes | buildkitd in a separate `hive-<id>-build` namespace, with a build cache. That namespace has the `privileged` Pod Security level whatever the isolation mode; BuildKit's own isolation (rootless, Kata or privileged) is a fleet setting. Registry logins for pushes are set in its **Configure**. See the [security model](../concepts/security-model.md). |
-| **Container registry** | persistent, task | Yes | Yes | An in-cluster registry in `hive-<id>-registry`. It's unauthenticated and meant as an internal push/pull target. NetworkPolicy limits rely on the cluster's CNI enforcing them. |
-| **K8s Sandbox** | persistent, task | Yes | Yes | A `hive-<id>-sandbox` namespace the agent has admin access to, subject to role gating and fleet settings. It's kept or deleted with the agent according to its own fleet setting. Not an absolute escape boundary. |
-| **K8s Awareness** | persistent, task | No | Yes | An informational skill only; no sidecar and no Kubernetes API access. |
-| **AgentHive access** | persistent, task | Yes | Yes | Lets an agent create and manage its own child agents through AgentHive. It is unavailable when authentication is off and cannot be added to a child. Configure the maximum concurrent children. Children inherit the parent's owner, are removed with it, and finished task children are cleaned up after the configured fleet period (24 hours by default). See [Agents that create agents](../concepts/security-model.md#agents-that-create-agents). |
+| Capability | Modes | Requires toolbox | Can edit later? |
+|---|---|---|---|
+| **Toolbox** | persistent, task | — | Yes |
+| **Terminal** | opencode: persistent; Claude/Codex: built in, persistent only | No | opencode: yes; Claude/Codex: built in |
+| **Browser** | persistent, task | Yes | Yes |
+| **Browser (headless)** | persistent, task | Yes | Yes |
+| **code-server IDE** | persistent only | No | Yes |
+| **Web share** | persistent only | No | Yes |
+| **Docker build (BuildKit)** | persistent, task | Yes | Yes |
+| **Container registry** | persistent, task | Yes | Yes |
+| **Kubernetes sandbox** | persistent, task | Yes | Yes |
+| **Kubernetes awareness** | persistent, task | No | Yes |
+| **AgentHive access** | persistent, task | Yes | Yes |
+
+See the [Capabilities](capabilities/) section for what each one does, how
+to configure it, its prerequisites, and security implications.
 
 ![The capability picker with AgentHive access under Orchestration](../images/access-capability-picker.png)
 
