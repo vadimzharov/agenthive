@@ -1,6 +1,7 @@
 package metrics
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -141,6 +142,33 @@ func BenchmarkMetrics500Agents(b *testing.B) {
 		agent := i % 500
 		id := "bcdfghjklm" + string(alphabet[(agent/len(alphabet))%len(alphabet)]) + string(alphabet[agent%len(alphabet)])
 		usage[i] = PodUsage{InstanceID: id, Component: "agent", Namespace: "ns", Name: fmt.Sprintf("pod-%d", i), Containers: []ContainerUsage{{Name: "agent", Pod: fmt.Sprintf("pod-%d", i), CPUMillicores: int64(i), MemoryBytes: int64(i * 1024)}}}
+	}
+	// Seed a realistic seven-day history for one agent (four containers,
+	// one sample per minute) outside the timed section.
+	seedID := "bcdfghjklmbb"
+	seedDir := filepath.Join(dir, seedID)
+	if err := os.MkdirAll(seedDir, 0700); err != nil {
+		b.Fatal(err)
+	}
+	files := map[string]*bytes.Buffer{}
+	encoders := map[string]*json.Encoder{}
+	for minute := 0; minute < 7*24*60; minute++ {
+		ts := now.Add(-7*24*time.Hour + time.Duration(minute)*time.Minute)
+		day := ts.Format("2006-01-02")
+		if encoders[day] == nil {
+			files[day] = &bytes.Buffer{}
+			encoders[day] = json.NewEncoder(files[day])
+		}
+		for _, container := range []string{"agent", "browser", "ttyd", "proxy"} {
+			if err := encoders[day].Encode(Sample{Time: ts, Pod: "agent-0", Component: "agent", Container: container, CPUMillicores: 125, MemoryBytes: 128 << 20}); err != nil {
+				b.Fatal(err)
+			}
+		}
+	}
+	for day, data := range files {
+		if err := os.WriteFile(filepath.Join(seedDir, day+".jsonl"), data.Bytes(), 0600); err != nil {
+			b.Fatal(err)
+		}
 	}
 	b.ResetTimer()
 	for n := 0; n < b.N; n++ {
