@@ -822,3 +822,63 @@ func TestPhaseForZeroReplicasNotRunning(t *testing.T) {
 		t.Errorf("zero replicas, not stopped: phase = %s, want Starting (msg: %s)", phase, msg)
 	}
 }
+
+func TestComputeStatusCloneProgress(t *testing.T) {
+	ctx := context.Background()
+	ns := "hive-clone-progress"
+	spec := StoredSpec{
+		Name: "dev", ID: "bcdfghjklmnp", Namespace: ns,
+		AgentType: AgentOpenCode, WorkloadName: "dev-01",
+		Provisioning: true,
+	}
+
+	tests := []struct {
+		name      string
+		podStatus corev1.PodStatus
+		wantPhase Phase
+		wantMsg   string
+	}{
+		{
+			name: "waiting for volumes",
+			podStatus: corev1.PodStatus{Phase: corev1.PodPending, Conditions: []corev1.PodCondition{{
+				Type: corev1.PodScheduled, Status: corev1.ConditionFalse,
+				Message: "0/1 nodes are available: pod has unbound immediate PersistentVolumeClaims",
+			}}},
+			wantPhase: PhaseProvisioning,
+			wantMsg:   "creating: pending: waiting for volumes (unbound PersistentVolumeClaims)",
+		},
+		{
+			name: "image pull backoff",
+			podStatus: corev1.PodStatus{Phase: corev1.PodPending, ContainerStatuses: []corev1.ContainerStatus{{
+				Name: "clone", Image: "example/agent-tools:v1", State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "ImagePullBackOff"}},
+			}}},
+			wantPhase: PhaseProvisioning,
+			wantMsg:   "creating: ImagePullBackOff (example/agent-tools:v1)",
+		},
+		{
+			name: "no clone pod",
+			podStatus: corev1.PodStatus{},
+			wantPhase: PhaseProvisioning,
+			wantMsg:   "being created",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var objects []runtime.Object
+			if tt.podStatus.Phase != "" || len(tt.podStatus.ContainerStatuses) > 0 {
+				objects = append(objects, &corev1.Pod{ObjectMeta: metav1.ObjectMeta{
+					Name: "clone-pod", Namespace: ns,
+					Labels: map[string]string{"job-name": ns + "-clone-repo"},
+				}, Status: tt.podStatus})
+			}
+			client := fake.NewSimpleClientset(objects...)
+			phase, msg := computeStatus(ctx, client, spec)
+			if phase != tt.wantPhase {
+				t.Errorf("phase = %s, want %s", phase, tt.wantPhase)
+			}
+			if !strings.Contains(msg, tt.wantMsg) {
+				t.Errorf("message = %q, want it to contain %q", msg, tt.wantMsg)
+			}
+		})
+	}
+}

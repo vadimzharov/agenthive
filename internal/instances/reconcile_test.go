@@ -108,6 +108,80 @@ func TestCloneHookStatus(t *testing.T) {
 	}
 }
 
+func TestClonePodDetail(t *testing.T) {
+	now := time.Now()
+	started := metav1.NewTime(now.Add(-70 * time.Second))
+	tests := []struct {
+		name   string
+		status corev1.PodStatus
+		want   string
+	}{
+		{
+			name: "unbound volume",
+			status: corev1.PodStatus{Phase: corev1.PodPending, Conditions: []corev1.PodCondition{{
+				Type: corev1.PodScheduled, Status: corev1.ConditionFalse, Reason: corev1.PodReasonUnschedulable,
+				Message: "0/1 nodes are available: pod has unbound immediate PersistentVolumeClaims",
+			}}},
+			want: "pending: waiting for volumes (unbound PersistentVolumeClaims)",
+		},
+		{
+			name: "pulling images",
+			status: corev1.PodStatus{Phase: corev1.PodPending, ContainerStatuses: []corev1.ContainerStatus{{
+				Name: "clone", State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "ContainerCreating"}},
+			}}},
+			want: "ContainerCreating",
+		},
+		{
+			name: "image pull backoff",
+			status: corev1.PodStatus{Phase: corev1.PodPending, ContainerStatuses: []corev1.ContainerStatus{{
+				Name: "clone", Image: "example/agent-tools:v1", State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "ImagePullBackOff"}},
+			}}},
+			want: "ImagePullBackOff (example/agent-tools:v1)",
+		},
+		{
+			name: "running duration uses container start",
+			status: corev1.PodStatus{Phase: corev1.PodRunning, ContainerStatuses: []corev1.ContainerStatus{{
+				Name: "clone", State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{StartedAt: started}},
+			}}},
+			want: "running for 1m10s (git clone still running)",
+		},
+		{
+			name: "running duration falls back to pod start time",
+			status: corev1.PodStatus{Phase: corev1.PodRunning, StartTime: &started, ContainerStatuses: []corev1.ContainerStatus{{
+				Name: "clone", State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}},
+			}}},
+			want: "running for 1m10s (git clone still running)",
+		},
+		{
+			name: "clone timeout",
+			status: corev1.PodStatus{Phase: corev1.PodFailed, ContainerStatuses: []corev1.ContainerStatus{{
+				Name: "clone", State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{
+					ExitCode: 1, Message: "0 failed git clone timed out after 10m",
+				}},
+			}}},
+			want: "git clone timed out after 10m",
+		},
+		{
+			name: "clone generic failure",
+			status: corev1.PodStatus{Phase: corev1.PodFailed, ContainerStatuses: []corev1.ContainerStatus{{
+				Name: "clone", State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{
+					ExitCode: 128, Message: "fatal: repository not found",
+				}},
+			}}},
+			want: "failed (exit 128)",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			pod := &corev1.Pod{Status: tt.status}
+			got := clonePodDetail(pod)
+			if !strings.Contains(got, tt.want) {
+				t.Fatalf("clonePodDetail() = %q, want it to contain %q", got, tt.want)
+			}
+		})
+	}
+}
+
 func newReconcileTestProvisioner(t *testing.T) (*Provisioner, *fake.Clientset) {
 	t.Helper()
 	client := fake.NewSimpleClientset()

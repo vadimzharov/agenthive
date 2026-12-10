@@ -586,12 +586,12 @@ func clonePodDetail(pod *corev1.Pod) string {
 			break
 		}
 		if cs.State.Running != nil && cs.Name == "clone" {
-			startedAt := cs.State.Running.StartedAt
-			if startedAt == nil {
-				startedAt = pod.Status.StartTime
+			started := cs.State.Running.StartedAt.Time
+			if started.IsZero() && pod.Status.StartTime != nil {
+				started = pod.Status.StartTime.Time
 			}
-			if startedAt != nil {
-				detail = "running for " + time.Since(startedAt.Time).Round(time.Second).String() + " (git clone still running)"
+			if !started.IsZero() {
+				detail = "running for " + time.Since(started).Round(time.Second).String() + " (git clone still running)"
 			} else {
 				detail = "running (git clone still running)"
 			}
