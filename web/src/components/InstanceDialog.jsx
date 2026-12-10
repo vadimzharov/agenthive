@@ -1171,6 +1171,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     capabilities,
     catalog,
     customSkills: form.customSkills,
+    skillsLibrary: customSkills,
     editing: !!editingName,
     pending: !!editingName && hasChanges,
     capabilitiesBaseline,
@@ -1178,6 +1179,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     podSecurity,
     agentName: form.name,
     agentType: form.agentType,
+    definition: activeDefinition,
     mode: form.mode,
     credentialsCount:
       (form.sshCredentialId !== NONE ? 1 : 0) +

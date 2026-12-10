@@ -3,16 +3,7 @@ import { cn } from "../../lib/utils";
 import { getHiveHexBoundsIn, hiveLayoutFor } from "./hivePreviewLayout.js";
 import { HintButton } from "./HintButton";
 import { Pill } from "./DialogStepper";
-
-const RING1_AXIAL = [
-  { q: 1, r: -1 }, { q: 1, r: 0 }, { q: 0, r: 1 },
-  { q: -1, r: 1 }, { q: -1, r: 0 }, { q: 0, r: -1 },
-];
-const RING2_AXIAL = [
-  { q: 1, r: -2 }, { q: 2, r: -2 }, { q: 2, r: -1 }, { q: 2, r: 0 },
-  { q: 1, r: 1 }, { q: 0, r: 2 }, { q: -1, r: 2 }, { q: -2, r: 2 },
-  { q: -2, r: 1 }, { q: -2, r: 0 }, { q: -1, r: -1 }, { q: 0, r: -2 },
-];
+import { harnessHexItems, RING1_AXIAL, RING2_AXIAL } from "../hiveItems.js";
 const HEX_CLIP = "polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%)";
 
 function Hex({ label, kind, className, badge, title, style, added, removed, large, bad }) {
@@ -51,6 +42,7 @@ export function HivePreview({
   capabilities = {},
   catalog = [],
   customSkills = [],
+  skillsLibrary = [],
   editing = false,
   pending = false,
   capabilitiesBaseline = {},
@@ -58,69 +50,18 @@ export function HivePreview({
   podSecurity,
   agentName,
   agentType,
+  definition,
   mode,
   credentialsCount = 0,
   compact,
 }) {
-  const catalogById = useMemo(() => new Map(catalog.map((c) => [c.id, c])), [catalog]);
-
   const activeCapIds = useMemo(() => Object.keys(capabilities), [capabilities]);
-  const baselineCapIds = useMemo(() => Object.keys(capabilitiesBaseline), [capabilitiesBaseline]);
-
-  // Added/removed markers belong to edit mode only (mockup 11-edit-review).
-  const addedCapIds = useMemo(() => (editing ? activeCapIds.filter((id) => !baselineCapIds.includes(id)) : []), [editing, activeCapIds, baselineCapIds]);
-  const removedCapIds = useMemo(() => (editing ? baselineCapIds.filter((id) => !activeCapIds.includes(id)) : []), [editing, baselineCapIds, activeCapIds]);
-
   const activeSkillNames = useMemo(() => customSkills, [customSkills]);
-  const addedSkillNames = useMemo(() => (editing ? activeSkillNames.filter((n) => !skillsBaseline.includes(n)) : []), [editing, activeSkillNames, skillsBaseline]);
-  const removedSkillNames = useMemo(() => (editing ? skillsBaseline.filter((n) => !activeSkillNames.includes(n)) : []), [editing, skillsBaseline, activeSkillNames]);
-
-  const hiveItems = useMemo(() => {
-    const items = [];
-    for (const id of activeCapIds) {
-      const cap = catalogById.get(id);
-      items.push({
-        key: id,
-        kind: "cap",
-        label: cap?.hiveLabel || cap?.abbr || id.toUpperCase().slice(0, 4),
-        added: addedCapIds.includes(id),
-        removed: false,
-        // Needs the Toolbox, which isn't added (mockup 12-toolbox-removed).
-        bad: !!cap?.requires?.toolbox && !Object.hasOwn(capabilities, "toolbox"),
-      });
-    }
-    for (const id of removedCapIds) {
-      const cap = catalogById.get(id);
-      items.push({
-        key: "removed-" + id,
-        kind: "cap",
-        label: cap?.hiveLabel || cap?.abbr || id.toUpperCase().slice(0, 4),
-        added: false,
-        removed: true,
-      });
-    }
-    for (const name of activeSkillNames) {
-      const skill = catalogById.get(name);
-      items.push({
-        key: "skill-" + name,
-        kind: "skill",
-        label: skill?.hiveLabel || name.slice(0, 4).toUpperCase(),
-        added: addedSkillNames.includes(name),
-        removed: false,
-      });
-    }
-    for (const name of removedSkillNames) {
-      items.push({
-        key: "skill-removed-" + name,
-        kind: "skill",
-        label: name.slice(0, 4).toUpperCase(),
-        added: false,
-        removed: true,
-      });
-    }
-    return items;
-  }, [activeCapIds, removedCapIds, activeSkillNames, removedSkillNames, addedCapIds, addedSkillNames, catalogById]);
-
+  const hiveItems = useMemo(() => harnessHexItems({
+    capabilities, baselineCapabilities: capabilitiesBaseline, customSkills,
+    baselineSkills: skillsBaseline, editing, definition, catalog,
+    skillsByName: skillsLibrary,
+  }), [capabilities, capabilitiesBaseline, customSkills, skillsBaseline, editing, definition, catalog, skillsLibrary]);
   const slots = [...RING1_AXIAL, ...RING2_AXIAL.slice(0, Math.max(0, hiveItems.length - 6))];
   const layout = hiveLayoutFor(hiveItems.length);
   const large = layout.hex.width > 60;
@@ -134,7 +75,7 @@ export function HivePreview({
 
   const capCount = activeCapIds.length;
   const capLabel = capCount === 1 ? "1 capability" : `${capCount} capabilities`;
-  const skillCount = activeSkillNames.length + activeCapIds.filter((id) => catalogById.get(id)?.skill).length;
+  const skillCount = activeSkillNames.length + activeCapIds.filter((id) => catalog.find((cap) => cap.id === id)?.skill).length;
   const skillLabel = skillCount === 1 ? "1 skill" : `${skillCount} skills`;
   const credsLabel = credentialsCount === 1 ? "1 attached" : `${credentialsCount} attached`;
 
@@ -149,7 +90,7 @@ export function HivePreview({
               key={item?.key || `slot-${i}`}
               label={item?.label || ""}
               kind={item?.kind || "slot"}
-              title={item?.label}
+              title={item?.tip || item?.label}
               badge={item?.bad ? "!" : editing ? (item?.added ? "+" : item?.removed ? "−" : undefined) : undefined}
               bad={!!item?.bad}
               added={!!item?.added}
