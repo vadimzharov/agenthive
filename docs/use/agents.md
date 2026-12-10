@@ -222,6 +222,8 @@ what will change. Common reasons:
 
 - **rendered by an older AgentHive**: the agent was last rendered by a
   previous AgentHive version;
+- **agent definition changed**: its definition was edited or reset, or its
+  CLI version pin changed. Update applies the definition to the agent;
 - **buildkit isolation**: the fleet's buildkit isolation mode changed on
   the Harness page;
 - **buildkit certificate expires soon**: the mTLS certificate for buildkitd
@@ -230,6 +232,10 @@ what will change. Common reasons:
   volumes to the v0.7.0 layout. After the update, the agent shows
   **Restart pending**; its pod keeps running until you restart it.
 - capability image, resource, or routing changes.
+
+An npm-installed CLI version change is included in the definition update.
+The CLI package is installed at the next agent start; a task agent downloads
+it for each run.
 
 ### Skills outdated
 
