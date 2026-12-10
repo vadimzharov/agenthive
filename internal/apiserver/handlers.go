@@ -221,6 +221,11 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 	if spec == nil {
 		return
 	}
+	seconds, err := parseReadWait(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
 	inst, err := s.provisioner.GetByID(r.Context(), spec.ID)
 	if errors.Is(err, instances.ErrNotFound) {
 		writeError(w, http.StatusNotFound, err)
@@ -229,6 +234,39 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
+	}
+	if seconds > 0 && inst.Spec.Mode == "task" && inst.TaskStatus != "Succeeded" && inst.TaskStatus != "Failed" && inst.TaskStatus != "Cancelled" {
+		release, ok := s.waitIdentity(r)
+		if !ok {
+			writeError(w, http.StatusTooManyRequests, errWaitLimit)
+			return
+		}
+		defer release()
+		changes, unsubscribe := s.instanceWaitHub.subscribe(spec.ID)
+		defer unsubscribe()
+		waitErr := waitForRead(r.Context(), seconds, changes, func() (bool, error) {
+			latest, e := s.provisioner.GetByID(r.Context(), spec.ID)
+			if e != nil {
+				return false, e
+			}
+			inst = latest
+			return latest.TaskStatus == "Succeeded" || latest.TaskStatus == "Failed" || latest.TaskStatus == "Cancelled", nil
+		})
+		if waitErr != nil && r.Context().Err() == nil {
+			writeError(w, http.StatusInternalServerError, waitErr)
+			return
+		}
+		if r.Context().Err() != nil {
+			return
+		}
+		if inst.TaskStatus == "Running" || inst.TaskStatus == "Queued" {
+			latest, e := s.provisioner.GetByID(r.Context(), spec.ID)
+			if e != nil {
+				writeError(w, http.StatusInternalServerError, e)
+				return
+			}
+			inst = latest
+		}
 	}
 	s.addCredentialRefs(r.Context(), []*instances.Instance{inst})
 	writeJSON(w, http.StatusOK, inst)

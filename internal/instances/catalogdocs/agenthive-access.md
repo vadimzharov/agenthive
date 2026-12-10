@@ -8,6 +8,11 @@ owner, and delete children when finished. Child agents are deleted with you.
 Finished task children are cleaned up after 24 hours. A 409 on create means
 your concurrent child limit is full.
 
+To follow a task-mode child, request
+`/api/instances/{id}?wait=290`; for a task on a persistent child, request
+`/api/instances/{id}/tasks/{taskId}?wait=290`. Use `wait` instead of sleeping
+between polls. It is capped at 300 seconds.
+
 ```sh
 curl --cacert "$AGENTHIVE_CA_FILE" -H "Authorization: Bearer $AGENTHIVE_API_KEY" \
   "$AGENTHIVE_URL/api/instances?parent=$AGENTHIVE_INSTANCE_ID"

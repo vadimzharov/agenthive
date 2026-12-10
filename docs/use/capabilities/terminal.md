@@ -1,0 +1,42 @@
+# Terminal
+
+The Terminal capability gives opencode agents an optional terminal that
+runs the opencode TUI, accessible from the agent's page and, optionally,
+from a public hostname.
+
+For Claude Code, Codex and pi, the terminal is built in as their main UI
+in persistent mode. These agents show a "built in" chip on the Terminal
+row and can't remove it. The **Configure** option on that row sets the
+terminal's external URL.
+
+## How to enable and configure
+
+**opencode**: the Terminal capability is pre-added for persistent agents.
+You can remove it if you only want the web UI. Task agents have no terminal.
+
+**Claude Code, Codex, pi**: the terminal is built in and can't be removed.
+Open **Configure** on the Terminal row to set an external URL (hostname
+and password).
+
+**External URL**: in **Configure**, tick **Terminal** and either type a
+custom hostname or tick **Generate default hostname** for
+`hive-<id>-tty.<domain>`. Leave it empty for no external URL. The
+dashboard's embedded terminal works without one.
+
+## Prerequisites
+
+- **Agent type**: opencode (optional); Claude Code, Codex, pi (built in)
+- **Mode**: persistent only
+- **Toolbox**: no
+
+## Passwords
+
+The terminal uses the agent's server password. Copy it from the Agents
+table's **Copy TTY password** button. The embedded terminal on the agent's
+page doesn't require a password.
+
+## See also
+
+- [Create and edit an agent](../create-edit-agent.md#terminal-behavior):
+  terminal behavior per agent type
+- [External URLs](../external-urls.md): setting up the terminal's hostname
