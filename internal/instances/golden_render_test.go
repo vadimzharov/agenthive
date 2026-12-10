@@ -133,6 +133,7 @@ func allowReviewedAgentFileDifferences(t *testing.T, raw []byte) []byte {
 	}
 	for _, object := range objects {
 		normalizeAgentContainerOrder(object)
+		stripLiveStateLabels(object)
 		metadata, _ := object["metadata"].(map[string]interface{})
 		name, _ := metadata["name"].(string)
 		if strings.HasSuffix(name, "-agent-files") || strings.HasSuffix(name, "-opencode-config") || strings.HasSuffix(name, "-codex-config") {
@@ -164,6 +165,38 @@ func allowReviewedAgentFileDifferences(t *testing.T, raw []byte) []byte {
 		t.Fatalf("encode normalized golden objects: %v", err)
 	}
 	return encoded
+}
+
+// stripLiveStateLabels removes the reviewed #797 label additions (the
+// instance-ID label on every object the agent list reads, and the
+// live-labels authority marker) from every "labels" map, on both sides of
+// the comparison. Selectors live under "matchLabels" and stay compared.
+func stripLiveStateLabels(node interface{}) {
+	switch v := node.(type) {
+	case map[string]interface{}:
+		for key, child := range v {
+			if key == "labels" {
+				if labels, ok := child.(map[string]interface{}); ok {
+					delete(labels, "agenthive.io/instance-id")
+					delete(labels, "agenthive.io/live-labels")
+					if len(labels) == 0 {
+						delete(v, key)
+					}
+					continue
+				}
+			}
+			stripLiveStateLabels(child)
+			// A pod template that gained only these labels gained a
+			// metadata map; drop it once it's empty again.
+			if m, ok := child.(map[string]interface{}); ok && key == "metadata" && len(m) == 0 {
+				delete(v, key)
+			}
+		}
+	case []interface{}:
+		for _, child := range v {
+			stripLiveStateLabels(child)
+		}
+	}
 }
 
 func stripAgentFileMounts(object map[string]interface{}) {
