@@ -89,7 +89,7 @@ def("tags", null, "agent-page-tags", async (p) => {
 
 // ---------------------------------------------------------------- local
 const home = async (p) => { await p.goto("/"); await sleep(2500); };
-const ownerFilter = async (p, label) => { await p.getByLabel("Filter by owner").selectOption({ label }); await sleep(1500); };
+const ownerFilter = async (p, label) => { await p.getByLabel("Filter by owner").selectOption({ label: label === "bob" ? "local:bob" : label }); await sleep(1500); };
 const hiveView = async (p) => { await p.getByRole("button", { name: "Hive", exact: true }).click(); await sleep(2000); await p.getByRole("button", { name: "Fit to view" }).click(); await sleep(1500); };
 const nav = async (p, name) => { await p.goto("/"); await p.locator("aside, nav").getByText(name, { exact: true }).first().click(); await sleep(2500); };
 const SIDEBAR = 224;
@@ -164,7 +164,7 @@ def("local", "alice", "new-instance", async (p) => {
 def("local", "alice", "new-instance-advanced", async (p) => {
   await openNew(p); await advanced(p); await scrollTo(p, "RUNTIME"); await inDialog(p, "new-instance-advanced"); await closeDialogs(p);
 });
-def("local", "alice", "create-node-scheduling", async (p) => {
+def("local", "admin", "create-node-scheduling", async (p) => {
   await p.goto("/");
   const before = await api(p, "GET", "/api/settings/node-scheduling");
   await api(p, "PUT", "/api/settings/node-scheduling", { allowNodeScheduling: true });
