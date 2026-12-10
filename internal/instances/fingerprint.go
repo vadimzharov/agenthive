@@ -239,6 +239,14 @@ func hashRouting(r RoutingSettings) string {
 	return harnessHashOf(data)
 }
 
+func hashNodeScheduling(nodeSelector map[string]string, tolerations []Toleration) string {
+	data, _ := json.Marshal(map[string]interface{}{
+		"nodeSelector": nodeSelector,
+		"tolerations":  tolerations,
+	})
+	return harnessHashOf(data)
+}
+
 func hashBuiltinSkills(spec StoredSpec, skills map[string]HarnessSkill) string {
 	// Collect skill contents for all rendered built-in skills.
 	// SkillProvider capabilities that are enabled, plus managed-config
@@ -396,6 +404,8 @@ func hashKeyToReason(key string) string {
 		return "buildkit isolation"
 	case key == "agentDefinition":
 		return "agent definition changed"
+	case key == "nodeScheduling":
+		return "node scheduling"
 	case strings.HasPrefix(key, "capability."):
 		parts := strings.SplitN(key, ".", 3)
 		if len(parts) == 3 {
@@ -445,6 +455,9 @@ type renderInputs struct {
 	credentialStamps map[string]string
 	// npmRegistry is the fleet-wide npm registry for agent CLI installs (#640).
 	npmRegistry string
+	// allowNodeScheduling controls whether nodeSelector/tolerations are
+	// rendered (issue #793). When false, effective values are empty.
+	allowNodeScheduling bool
 }
 
 func (p *Provisioner) loadRenderInputs(ctx context.Context) (renderInputs, error) {
@@ -472,6 +485,7 @@ func (p *Provisioner) loadRenderInputs(ctx context.Context) (renderInputs, error
 		inputs.buildkitIsolation, _ = p.agentSettings.GetBuildkitIsolationSettings(ctx)
 	}
 	inputs.npmRegistry, _ = p.agentSettings.GetNPMRegistry(ctx)
+	inputs.allowNodeScheduling, _ = p.agentSettings.GetAllowNodeScheduling(ctx)
 	return inputs, nil
 }
 
@@ -490,6 +504,10 @@ func computeRenderedWith(spec StoredSpec, inputs renderInputs) *RenderedWith {
 	}
 	for name, stamp := range inputs.credentialStamps {
 		hashes["credentialStamp."+name] = stamp
+	}
+	// Node scheduling (issue #793): hash effective values (empty when setting is off).
+	if inputs.allowNodeScheduling && (len(spec.NodeSelector) > 0 || len(spec.Tolerations) > 0) {
+		hashes["nodeScheduling"] = hashNodeScheduling(spec.NodeSelector, spec.Tolerations)
 	}
 	return &RenderedWith{
 		AgentHiveVersion: version.Version,
