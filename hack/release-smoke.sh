@@ -350,6 +350,24 @@ ah_curl_wait() {
     curl -sS --max-time "$REQUEST_TIMEOUT" "$@"
 }
 
+# wait_buildkit_ready ID INSTANCE_JSON — print the agent's JSON once it has
+# left the transient state BuildKit goes through after a re-render: Update
+# rolls out a changed buildkitd pod template, and while the new pod starts the
+# API reports Degraded with "buildkitd: ... not ready yet" although Helm is
+# deployed. Re-fetches every 5 s for up to 120 s, then prints whatever it has,
+# so the caller still asserts the final phase. Returns 1 if a GET fails.
+wait_buildkit_ready() {
+    local id=$1 instance=$2 waited=0
+    while [[ $(jq -r '.phase' <<<"$instance") == Degraded &&
+             $(jq -r '.message // empty' <<<"$instance") == *"buildkitd: "*"not ready yet"* &&
+             $waited -lt 120 ]]; do
+        sleep 5
+        waited=$((waited + 5))
+        instance=$(ah_curl_short "$AH/api/instances/$id") || return 1
+    done
+    printf '%s' "$instance"
+}
+
 # classify_state_ids writes ids and recoverIds into the state file.
 # Args: <state-file> <healthy-fn>
 #   healthy-fn <id> returns 0 when the agent came up on the previous release
@@ -1760,7 +1778,7 @@ run_upgrade_rerender() {
     local agent payload instance id release ns status
     local -a agent_order=(opencode claude codex)
     local old_manifest old_values new_manifest
-    local pruned_count=0 pruned_kinds="" identical_count=0 prev_only_count=0 buildkit_wait=0
+    local pruned_count=0 pruned_kinds="" identical_count=0 prev_only_count=0
 
     if [[ -z "$prev" ]]; then
         # Review point 6: select highest stable v* below running version.
@@ -1969,19 +1987,12 @@ run_upgrade_rerender() {
         # that short window the API reports Degraded with "running, not ready
         # yet" even though Helm is deployed; wait for that specific transient
         # readiness state before asserting the final phase below.
-        buildkit_wait=0
-        while [[ $(jq -r '.phase' <<<"$instance") == Degraded &&
-                 $(jq -r '.message // empty' <<<"$instance") == *"buildkitd: "*"not ready yet"* &&
-                 $buildkit_wait -lt 120 ]]; do
-            sleep 5
-            buildkit_wait=$((buildkit_wait + 5))
-            instance=$(ah_curl_short "$AH/api/instances/$id") || {
-                fail_row "$row" "$((SECONDS-start))s" "could not GET instance while BuildKit became ready"
-                rm -f "$old_manifest" "$old_values" "$new_manifest"
-                git -C "$(dirname "$0")/.." worktree remove "$tree" --force >/dev/null 2>&1 || true
-                return 0
-            }
-        done
+        instance=$(wait_buildkit_ready "$id" "$instance") || {
+            fail_row "$row" "$((SECONDS-start))s" "could not GET instance while BuildKit became ready"
+            rm -f "$old_manifest" "$old_values" "$new_manifest"
+            git -C "$(dirname "$0")/.." worktree remove "$tree" --force >/dev/null 2>&1 || true
+            return 0
+        }
         if [[ "$status" != deployed || $(jq -r '.phase' <<<"$instance") != Running || -n $(jq -r '.applyError // empty' <<<"$instance") ]]; then
             fail_row "$row" "$((SECONDS-start))s" "$release status=$status phase=$(jq -r '.phase' <<<"$instance")"
             rm -f "$old_manifest" "$old_values" "$new_manifest"
@@ -3070,6 +3081,20 @@ v0.5.2")
     _tsm=$(check_task_skill_mounts t1 task-pod) && _tsm_rc=0 || _tsm_rc=1
     assert_eq 'task skill mount check fails and names the unmounted ConfigMap' '1:skill ConfigMaps not mounted in the task pod: hive-t1-skill-smoke-custom' "$_tsm_rc:$_tsm"
 
+    # wait_buildkit_ready: re-fetches only while BuildKit is in its transient
+    # "not ready yet" state, and leaves any other phase to the caller.
+    sleep() { :; }
+    _wbr_calls=0
+    ah_curl_short() { _wbr_calls=$((_wbr_calls + 1)); printf '{"phase":"Running"}'; }
+    _wbr=$(wait_buildkit_ready b1 '{"phase":"Degraded","message":"buildkitd: running, not ready yet"}')
+    assert_eq 'BuildKit wait re-fetches a transient Degraded agent until Running' Running "$(jq -r .phase <<<"$_wbr")"
+    _wbr=$(wait_buildkit_ready b1 '{"phase":"Degraded","message":"agent: CrashLoopBackOff"}')
+    assert_eq 'BuildKit wait leaves another Degraded agent to the caller' Degraded "$(jq -r .phase <<<"$_wbr")"
+    ah_curl_short() { return 1; }
+    wait_buildkit_ready b1 '{"phase":"Degraded","message":"buildkitd: running, not ready yet"}' >/dev/null && _wbr=ok || _wbr=fail
+    assert_eq 'BuildKit wait fails when the agent cannot be fetched' fail "$_wbr"
+    unset -f sleep
+
     printf '\nSelf-tests: %s passed, %s failure(s)\n' "$count" "$_st_fails"
     (( _st_fails == 0 )) || return 1
 }
@@ -3280,6 +3305,10 @@ main() {
             fi
             instance=$(cat "${TMPDIR:-/tmp}/ah-update-$$.json")
             rm -f "${TMPDIR:-/tmp}/ah-update-$$.json"
+            instance=$(wait_buildkit_ready "$id" "$instance") || {
+                fail_row "post-upgrade-update" "$((SECONDS-row_start))s" "could not GET instance while BuildKit became ready"
+                continue
+            }
             if [[ $(jq -r '.phase' <<<"$instance") != Running ]]; then
                 fail_row "post-upgrade-update" "$((SECONDS-row_start))s" "phase=$(jq -r '.phase' <<<"$instance") after Update"
                 continue
