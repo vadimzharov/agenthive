@@ -17,6 +17,7 @@ import (
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/crdseed"
+	"github.com/vadimzharov/agenthive/internal/platformenv"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	apiMeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -266,6 +267,16 @@ func ValidateDefinition(d *v1alpha1.AgentDefinition) metav1.Condition {
 }
 func validateSpec(s v1alpha1.AgentDefinitionSpec) []string {
 	var errs []string
+	for _, env := range append(append([]v1alpha1.AgentEnvSpec{}, s.Env...), func() []v1alpha1.AgentEnvSpec {
+		if s.LLM != nil {
+			return s.LLM.Env
+		}
+		return nil
+	}()...) {
+		if platformenv.IsManaged(env.Name) {
+			errs = append(errs, fmt.Sprintf("environment variable %q is managed by AgentHive", env.Name))
+		}
+	}
 	if strings.TrimSpace(s.DisplayName) == "" {
 		errs = append(errs, "displayName is required")
 	}

@@ -1,18 +1,42 @@
 # Agent environment variables
 
-AgentHive sets environment variables in agent containers to connect the
-selected coding agent to its configuration, uploads, and optional services.
-Some values are present only when the related feature is enabled.
+AgentHive sets environment variables in the main agent container to identify
+the configured agent and connect it to its configuration, uploads, and
+optional services. Some values are present only when the related feature is
+enabled.
 
-## Variables managed by AgentHive
+## Variables available to agent workflows
+
+These names are part of the agent environment contract. Values marked
+conditional appear only when the feature is enabled.
+
+| Variable | Meaning | Availability |
+|---|---|---|
+| `AGENTHIVE_AGENT_NAME` | The exact name shown for the agent in AgentHive. | Persistent and task agents. |
+| `AGENTHIVE_AGENT_TYPE` | The agent definition ID, including custom definition IDs. | Persistent and task agents. |
+| `AGENTHIVE_UPLOADS_DIR` | Directory where uploaded files are stored for the selected agent type. | Persistent agents. |
+| `AGENTHIVE_URL` | AgentHive URL used by integrations. | When AgentHive access is enabled. |
+| `AGENTHIVE_API_KEY` | API key for the current agent. | When AgentHive access is enabled. |
+| `AGENTHIVE_INSTANCE_ID` | Stable ID for the current agent, used with AgentHive access. | When AgentHive access is enabled. |
+| `AGENTHIVE_CA_FILE` | Path to AgentHive's CA certificate for HTTPS clients. | When the internal CA is enabled. |
+| `AGENTHIVE_SHARE_DIR` | Directory shared with the web-share capability. | When web-share is enabled. |
+| `AGENTHIVE_SHARE_URL` | URL for the web-share capability. | When web-share is enabled. |
+
+The identity values are added to new task runs automatically. Existing
+persistent agents receive them after an administrator applies **Update** and
+the agent pod restarts.
+
+## Other environment variables managed by AgentHive
+
+These remaining values support the container, task runner, and optional
+capabilities. They are implementation details and may change between
+releases.
 
 | Variable | Purpose |
 |---|---|
 | `HOME`, `PATH`, `TZ` | Set the agent's home directory, executable search path and time zone. |
 | `AGENT_WORKDIR` | Names the agent's working directory. |
 | `AGENTHIVE_PATH` | Copies the container's `PATH`, which `/etc/profile.d/agenthive-path.sh` restores for login shells. |
-| `AGENTHIVE_UPLOADS_DIR` | Points to the directory where uploaded files are stored for the selected agent type. |
-| `AGENTHIVE_CA_FILE` | Points to AgentHive's CA certificate when internal HTTPS is enabled. Tools that need to trust AgentHive can use this file. |
 | `AGENTHIVE_BUILDKIT_ENABLED` | Tells task agents whether BuildKit is enabled; used while waiting for task dependencies. |
 | `AGENTHIVE_TASK_READINESS_TIMEOUT_SECONDS` | Sets the task workload readiness wait limit. |
 | `AGENT_TASK_INSTRUCTIONS` | Supplies the written instructions to a task agent. |
@@ -44,12 +68,11 @@ credential is attached.
 Custom environment variables and environment credentials cannot use
 `HOME`, `PATH`, `TZ`, `AGENT_WORKDIR`, `GIT_CONFIG_GLOBAL`,
 `TERMINFO_DIRS`, or names beginning with `AGENTHIVE_`. A file credential
-cannot use those names either. AgentHive also validates names contributed by
-the selected agent type and enabled capabilities, so a variable managed by
-one of those features cannot be overridden.
+cannot use those names either. Agent definitions and capabilities cannot set
+these platform-managed names: `AGENTHIVE_AGENT_NAME`,
+`AGENTHIVE_AGENT_TYPE`, `AGENTHIVE_UPLOADS_DIR`, `AGENTHIVE_URL`,
+`AGENTHIVE_API_KEY`, `AGENTHIVE_INSTANCE_ID`, `AGENTHIVE_CA_FILE`,
+`AGENTHIVE_PATH`, `AGENTHIVE_BUILDKIT_ENABLED`, and
+`AGENTHIVE_TASK_READINESS_TIMEOUT_SECONDS`.
 
-The variables above cover the common chart-managed settings; optional
-capabilities and the selected agent type add others. The chart templates and
-environment validation determine the complete reserved-name set for a
-particular agent. Gateway credential names are user-supplied values, not
-reserved names.
+Gateway credential names are user-supplied values, not reserved names.

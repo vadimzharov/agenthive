@@ -7,7 +7,7 @@ spec:
   displayName: Web share
   shortName: share
   category: Collaboration
-  hiveLabel: WEB
+  hiveLabel: SHARE
   summary: "A web server the agent uses to share pages and downloadable files"
   description: |
     A small read-only web server next to the agent. Whatever the agent
@@ -36,7 +36,7 @@ spec:
       default: '{"requests":{"cpu":"10m","memory":"32Mi"},"limits":{"memory":"128Mi"}}'
     - key: label
       type: string
-      default: "WEB"
+      default: "SHARE"
       label: "Hive label"
       max: 6
   agent:

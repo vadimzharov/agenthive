@@ -17,6 +17,9 @@ failures.` The rest of the dialog works as for a persistent agent; see
 
 Task agents receive the environment variables configured for the agent,
 including custom variables and attached environment credentials.
+They also receive the agent's `AGENTHIVE_AGENT_NAME` and
+`AGENTHIVE_AGENT_TYPE`; see the [environment variable reference](../reference/agent-environment.md)
+for availability and other AgentHive-managed variables.
 
 Task agents show a neutral **Task** badge with a checklist icon to the left
 of the phase badge in the Agents table. Its tooltip shows the phase and,

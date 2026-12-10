@@ -67,10 +67,8 @@ func TestAgentHiveChartReuseValuesFromPreV052(t *testing.T) {
 			name: "none",
 			vals: map[string]any{"auth": map[string]any{"mode": "none"}},
 			wantEnv: map[string]string{
-				"AGENTHIVE_AUTH_MODE":                             "none",
-				"AGENTHIVE_NETWORK_POLICY_EXPOSED_PORTS":          "open",
-				"AGENTHIVE_NETWORK_POLICY_INGRESS_FROM":           "[]",
-				"AGENTHIVE_NETWORK_POLICY_CILIUM_GATEWAY_INGRESS": "auto",
+				"AGENTHIVE_AUTH_MODE":                   "none",
+				"AGENTHIVE_NETWORK_POLICY_INGRESS_FROM": "[]",
 			},
 			wantCilium: true,
 		},
@@ -78,10 +76,9 @@ func TestAgentHiveChartReuseValuesFromPreV052(t *testing.T) {
 			name: "local",
 			vals: map[string]any{"auth": map[string]any{"mode": "local"}},
 			wantEnv: map[string]string{
-				"AGENTHIVE_AUTH_MODE":                    "local",
-				"AGENTHIVE_LOCAL_USERS_SECRET":           "agenthive-local-users",
-				"AGENTHIVE_LOCAL_ADMIN_USERS":            "admin",
-				"AGENTHIVE_NETWORK_POLICY_EXPOSED_PORTS": "open",
+				"AGENTHIVE_AUTH_MODE":          "local",
+				"AGENTHIVE_LOCAL_USERS_SECRET": "agenthive-local-users",
+				"AGENTHIVE_LOCAL_ADMIN_USERS":  "admin",
 			},
 			wantCilium: true,
 		},
@@ -99,18 +96,6 @@ func TestAgentHiveChartReuseValuesFromPreV052(t *testing.T) {
 				"AGENTHIVE_PROXY_JWT_CLAIMS_SUBJECT": "sub",
 				"AGENTHIVE_PROXY_ADMIN_USERS":        "admin@example.com",
 				"AGENTHIVE_PROXY_ADMIN_GROUPS":       "",
-			},
-			wantCilium: true,
-		},
-		{
-			name: "cilium add-on off",
-			vals: map[string]any{
-				"auth":          map[string]any{"mode": "none"},
-				"networkPolicy": map[string]any{"ciliumGatewayIngress": false},
-			},
-			wantEnv: map[string]string{
-				"AGENTHIVE_NETWORK_POLICY_EXPOSED_PORTS":          "open",
-				"AGENTHIVE_NETWORK_POLICY_CILIUM_GATEWAY_INGRESS": "false",
 			},
 			wantCilium: true,
 		},
@@ -135,12 +120,29 @@ func TestAgentHiveChartReuseValuesFromPreV052(t *testing.T) {
 }
 
 // The `default "auto"` idiom turns `false` into "auto"; the helper must not.
-func TestAgentHiveChartCiliumGatewayIngressFalseEnv(t *testing.T) {
-	out, err := renderAgentHiveChartNP(t, map[string]any{"ciliumGatewayIngress": false})
+
+// TestAgentHiveChartReuseValuesFromV076 renders the way `helm upgrade
+// --reuse-values` does from v0.7.6 or earlier (v0.5.2+): the previous chart's
+// values.yaml, with the removed networkPolicy keys at their defaults,
+// replaces this chart's. The upgrade must not fail on them (#683).
+func TestAgentHiveChartReuseValuesFromV076(t *testing.T) {
+	chart, err := loader.LoadDir("../../charts/agenthive")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := renderedDeploymentEnv(t, out)["AGENTHIVE_NETWORK_POLICY_CILIUM_GATEWAY_INGRESS"]; got != "false" {
-		t.Fatalf("AGENTHIVE_NETWORK_POLICY_CILIUM_GATEWAY_INGRESS = %q, want \"false\"", got)
+	chart.Values["networkPolicy"] = map[string]any{"mode": "", "exposedPorts": "open", "ingressFrom": []any{}, "ciliumGatewayIngress": "auto"}
+	values, err := chartutil.ToRenderValues(chart, map[string]any{"auth": map[string]any{"mode": "none"}}, chartutil.ReleaseOptions{Name: "agenthive", Namespace: "agenthive"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := engine.Render(chart, values)
+	if err != nil {
+		t.Fatalf("render with v0.7.6 defaults: %v", err)
+	}
+	env := renderedDeploymentEnv(t, out)
+	for _, name := range []string{"AGENTHIVE_NETWORK_POLICY_EXPOSED_PORTS", "AGENTHIVE_NETWORK_POLICY_CILIUM_GATEWAY_INGRESS"} {
+		if _, ok := env[name]; ok {
+			t.Errorf("removed env var %s is rendered", name)
+		}
 	}
 }

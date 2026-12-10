@@ -18,7 +18,7 @@ capabilities there.
 Every agent's namespace gets a default-deny **ingress** policy: nothing can
 connect to the agent's pod except what an allow rule lets in. The allow
 rule `allow-exposed-ports` admits ports derived from the agent definition
-and enabled capability surfaces. When a capability's surface port changes,
+and enabled capabilities. When a capability's port changes,
 agents using it receive the new policy port the next time they are updated or
 restarted, and when AgentHive next starts. Who can reach those ports depends
 on the setting below.
@@ -65,11 +65,11 @@ version before v0.7.2). From then on the stored setting wins, and later
 changes to these chart values are ignored; AgentHive logs a line at startup
 when they differ. Change the mode and peers on the Settings page.
 
-`networkPolicy.exposedPorts` and `networkPolicy.ciliumGatewayIngress` are
-deprecated and only matter for that first seed, when `mode` is empty:
-`exposedPorts` supplies the mode, and `restricted` becomes
-`restricted-cilium` when `ciliumGatewayIngress` is `auto` (the default) and
-the CiliumNetworkPolicy CRD exists. Use `networkPolicy.mode` instead.
+v0.7.7 removed `networkPolicy.exposedPorts` and
+`networkPolicy.ciliumGatewayIngress`. Their old defaults are ignored; any
+other value stops the Helm upgrade, so delete both keys from your values
+before upgrading. The stored network policy remains in effect. For a new install, use
+`networkPolicy.mode` to seed the setting.
 
 Leaving **Restricted with Cilium** removes AgentHive-managed Cilium
 policies; policies that AgentHive does not manage are left alone. The chart

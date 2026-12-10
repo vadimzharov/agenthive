@@ -75,9 +75,7 @@ uploads:
 # Per-instance namespace ingress isolation (issue #229).
 networkPolicy:
   mode: ""
-  exposedPorts: open
   ingressFrom: []
-  ciliumGatewayIngress: auto
 
 # AgentHive control-plane image, built from this repo's Dockerfile.
 # Defaults to the public release image on GHCR; tag defaults to this

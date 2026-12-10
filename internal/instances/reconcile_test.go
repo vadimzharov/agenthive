@@ -92,6 +92,28 @@ func TestApplyCredentialsDeletesDetachedSecrets(t *testing.T) {
 	}
 }
 
+func TestApplyCredentialsDropsPlatformManagedEnv(t *testing.T) {
+	ctx := context.Background()
+	ns := "hive-bcdfghjklmnp"
+	client := fake.NewSimpleClientset()
+	reader := &testCredentialReader{env: map[string]string{"AGENTHIVE_AGENT_NAME": "must-not-win", "CUSTOM_TOKEN": "value"}}
+	p := &Provisioner{k8s: client, creds: reader}
+	spec := StoredSpec{Name: "agent", ID: "bcdfghjklmnp", Namespace: ns, WorkloadName: ns, EnvCredentialIDs: []string{"credential"}}
+	if err := p.applyCredentials(ctx, spec); err != nil {
+		t.Fatal(err)
+	}
+	secret, err := client.CoreV1().Secrets(ns).Get(ctx, envSecretName(ns), metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := secret.Data["AGENTHIVE_AGENT_NAME"]; ok {
+		t.Fatal("platform-managed credential key was written")
+	}
+	if string(secret.Data["CUSTOM_TOKEN"]) != "value" {
+		t.Fatal("ordinary credential key was not preserved")
+	}
+}
+
 func TestApplyCredentialsWritesEmptyFileSecretOnDetach(t *testing.T) {
 	ctx := context.Background()
 	ns := "hive-bcdfghjklmnp"
@@ -320,6 +342,7 @@ func TestApplyCredentialsDockerConfigBuildNamespace(t *testing.T) {
 type testCredentialReader struct {
 	dockerConfig string
 	files        []credentials.FileMaterial
+	env          map[string]string
 }
 
 func (r *testCredentialReader) SSHMaterial(context.Context, string) (map[string]string, error) {
@@ -327,7 +350,11 @@ func (r *testCredentialReader) SSHMaterial(context.Context, string) (map[string]
 }
 
 func (r *testCredentialReader) EnvMaterial(context.Context, []string) (map[string]string, error) {
-	return nil, nil
+	out := make(map[string]string, len(r.env))
+	for key, value := range r.env {
+		out[key] = value
+	}
+	return out, nil
 }
 
 func (r *testCredentialReader) MergedDockerConfigJSON(context.Context, []string) (string, error) {

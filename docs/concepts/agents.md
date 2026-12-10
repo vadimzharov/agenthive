@@ -9,15 +9,22 @@ covers the wider system.
 
 ## Choose an agent type
 
-| Type | Default image | How you use it | Sign-in and gateway access | Saved config |
+The table describes the three built-in definitions. Administrators can add
+more agent types by creating definitions; see
+[Create your own agent](../admin/create-your-own-agent.md).
+
+| Built-in definition | Default image | How you use it | Sign-in and gateway access | Saved config |
 |---|---|---|---|---|
-| **opencode** | Upstream image, using its `latest` tag by default | Web UI, with an optional terminal | Sign in with an opencode provider, or attach `LLM_API_KEY` for the configured gateway | Config files such as agents, commands, plugins and themes; no login or session history |
+| **opencode** | Image pinned in its definition | Web UI, with an optional terminal | Sign in with an opencode provider, or attach `LLM_API_KEY` for the configured gateway | Config files such as agents, commands, plugins and themes; no login or session history |
 | **Claude Code** | `node:22-alpine` | Terminal | Sign in with a Claude subscription, or attach `ANTHROPIC_API_KEY` for the configured gateway | Login and session history |
 | **Codex CLI** | `node:22-alpine` | Terminal | Sign in with a ChatGPT account, or attach `LLM_API_KEY` for the configured gateway | Login and session history |
 
 The gateway key names above apply to AgentHive's built-in gateway wiring.
 See [agent types](../use/create-edit-agent.md#agent-type), [LLM gateway](../use/create-edit-agent.md#llm-gateway),
 and [saved configs](../use/credentials.md#saved-configs) for setup details.
+Custom definition behavior, including its command, gateway environment and
+saved config compatibility, comes from its fields; see the
+[AgentDefinition field reference](../reference/agent-definition.md).
 
 ## Choose how the agent runs
 

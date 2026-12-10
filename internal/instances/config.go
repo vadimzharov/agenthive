@@ -61,10 +61,6 @@ type ProvisionerConfig struct {
 	// Network policy settings for instance namespace isolation (issue #229).
 	// AuthMode is the current auth mode (none/local/proxy).
 	AuthMode string
-	// ExposedPorts: "open" (default, unrestricted allow-exposed-ports) or
-	// "restricted" (from limited to AgentHive ns, same ns, sandbox ns, and
-	// ingressFrom peers). Only takes effect when auth.mode is local/proxy.
-	ExposedPorts string
 	// NetworkPolicyMode is an optional explicit initial mode (open, restricted,
 	// restricted-cilium); persisted settings take precedence after startup.
 	NetworkPolicyMode string
@@ -72,11 +68,6 @@ type ProvisionerConfig struct {
 	// (namespaceSelector/podSelector/ipBlock) used as additional ingress
 	// allow rules in restricted mode.
 	IngressFrom []NetworkPolicyPeer
-	// CiliumGatewayIngress: "auto" (default) or "false". When "auto" and
-	// the CiliumNetworkPolicy CRD exists, AgentHive creates a
-	// CiliumNetworkPolicy with fromEntities:[ingress] to allow Gateway
-	// traffic in restricted mode.
-	CiliumGatewayIngress string
 
 	// AgentHiveNamespace is the namespace AgentHive itself runs in, used
 	// as the source namespace for the terminal/browser proxies.
@@ -115,8 +106,5 @@ func DefaultConfig() ProvisionerConfig {
 		QuotaMemoryLimits:    "16Gi",
 		QuotaStorageRequests: "100Gi",
 		QuotaMaxPVCs:         "10",
-
-		ExposedPorts:         "open",
-		CiliumGatewayIngress: "auto",
 	}
 }

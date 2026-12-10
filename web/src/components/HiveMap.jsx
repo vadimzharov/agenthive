@@ -9,7 +9,7 @@ import { hubTagsLine } from "./hiveTags.js";
 import { UpdateBadge } from "./InstanceTable";
 import { stepProgress, statusReason } from "./InstanceStatus";
 import { taskCompactLine } from "../lib/taskTimes";
-import { CAPABILITIES, isCapabilityOn } from "./hiveCapabilities";
+import { harnessHexItems, RING1_AXIAL, RING2_AXIAL, MAX_HARNESS_HEXES } from "./hiveItems.js";
 import { MIN_ZOOM, MAX_ZOOM, DRAG_THRESHOLD, zoomDeltaFromWheel, exponentialZoom, zoomTowardCursor, clampPan } from "../lib/hiveZoomPan";
 
 // Same hex-grid tessellation as the fleet table, just drawn instead of
@@ -60,21 +60,10 @@ const HEX_BORDER_W = 2;
 // Ring-1 axial positions, clockwise from NE (NE, E, SE, SW, W, NW) --
 // the order enabled capabilities fill them in, so a 1-3 capability
 // instance fills the right-hand side first.
-const RING1_AXIAL = [
-  { q: 1, r: -1 }, { q: 1, r: 0 }, { q: 0, r: 1 },
-  { q: -1, r: 1 }, { q: -1, r: 0 }, { q: 0, r: -1 },
-];
-
 // The 12 ring-2 axial positions, continuing clockwise from where ring 1
 // ends: (1, -2) is the hex straight above the hub, touching both NW (the
 // last ring-1 hex filled) and NE (the first), so the first ring-2 hex
 // always sits against occupied ring-1 hexes instead of off a corner.
-const RING2_AXIAL = [
-  { q: 1, r: -2 }, { q: 2, r: -2 }, { q: 2, r: -1 }, { q: 2, r: 0 },
-  { q: 1, r: 1 }, { q: 0, r: 2 }, { q: -1, r: 2 }, { q: -2, r: 2 },
-  { q: -2, r: 1 }, { q: -2, r: 0 }, { q: -1, r: -1 }, { q: 0, r: -2 },
-];
-
 function axialToPixel(q, r, w, h) {
   return { x: w * (q + r / 2), y: 0.75 * h * r };
 }
@@ -229,7 +218,6 @@ const PHASE_DOT = {
 
 // Ring 1 + ring 2. Past this the map doesn't grow a third ring: the last
 // position becomes a "+N" hex instead (see computeClusterLayout).
-const MAX_HARNESS_HEXES = RING1_AXIAL.length + RING2_AXIAL.length;
 
 // Same purple as the "need update" badge in the Agents table and the
 // Harness → Skills list, for a skill hex whose copy on this agent is
@@ -248,26 +236,16 @@ function toPos(q, r, w, h, cx, cy) {
 // Neither kind has a reserved share of the positions. If there are more
 // than MAX_HARNESS_HEXES, the first MAX_HARNESS_HEXES-1 keep their hexes
 // and the last position becomes a "+N" item listing the rest.
-function harnessItems(instance, skillsByName) {
-  const items = CAPABILITIES.filter((cap) => isCapabilityOn(instance, cap)).map((cap) => ({
-    kind: "capability",
-    key: cap.key,
-    cap,
-  }));
-  for (const name of instance.spec.customSkills || []) {
-    const skill = skillsByName?.get(name);
-    if (!skill?.showOnHive) continue;
-    items.push({
-      kind: "skill",
-      key: `skill-${name}`,
-      skill,
-      outdated: !!instance.skillsOutdated?.includes(name),
-    });
-  }
-  if (items.length <= MAX_HARNESS_HEXES) return items;
-  const kept = items.slice(0, MAX_HARNESS_HEXES - 1);
-  const rest = items.slice(MAX_HARNESS_HEXES - 1);
-  return [...kept, { kind: "more", key: "more", rest }];
+function harnessItems(instance, skillsByName, catalog) {
+  return harnessHexItems({
+    capabilities: instance.spec.capabilities || {},
+    customSkills: instance.spec.customSkills || [],
+    definition: cachedDefinition(instance.spec.agentType),
+    catalog,
+    skillsByName,
+  }).map((item) => item.kind === "skill" ? {
+    ...item, outdated: !!instance.skillsOutdated?.includes(item.id),
+  } : item);
 }
 
 // Where every hex in a cluster goes, and how big the cluster box needs
@@ -276,8 +254,8 @@ function harnessItems(instance, skillsByName) {
 // an empty position -- while ring 2 only gets the hexes actually filled,
 // so the box only grows for those. Hexes are always HEX_W/HEX_H; a
 // ring-1-only box is the original CLUSTER_W/CLUSTER_H.
-function computeClusterLayout(instance, skillsByName) {
-  const items = harnessItems(instance, skillsByName);
+function computeClusterLayout(instance, skillsByName, catalog) {
+  const items = harnessItems(instance, skillsByName, catalog);
   const ring1 = RING1_AXIAL.map((axial, i) => ({ item: items[i] || null, axial }));
   const ring2 = items.slice(RING1_AXIAL.length).map((item, i) => ({
     item,
@@ -321,10 +299,7 @@ function Hex({ left, top, w = HEX_W, h = HEX_H, className, style, tip, border = 
   );
 }
 
-function itemName(item, labels) {
-  if (item.kind === "capability") return labels?.[item.cap.labelKey] ?? item.cap.abbr;
-  return item.skill.hiveLabel;
-}
+function itemName(item) { return item.label; }
 
 // A custom skill opted into the Hive view (issue #121). Outlined -- card
 // fill, accent border and text -- where a capability hex is solid accent:
@@ -346,7 +321,7 @@ function SkillHex({ item, pos, w, h }) {
       style={{ background: "hsl(var(--card))", color }}
       tip={tip}
     >
-      {skill.hiveLabel}
+      {item.label}
     </Hex>
   );
 }
@@ -354,7 +329,7 @@ function SkillHex({ item, pos, w, h }) {
 // The last position when there are more harness items than hexes: "+N",
 // with every hidden item named in the tooltip.
 function MoreHex({ item, pos, w, h }) {
-  const names = item.rest.map((r) => (r.kind === "skill" ? `skill ${r.skill.name}` : r.cap.label));
+  const names = item.rest.map((r) => (r.kind === "skill" ? `skill ${r.id}` : r.tip));
   return (
     <Hex
       left={pos.left}
@@ -369,13 +344,13 @@ function MoreHex({ item, pos, w, h }) {
   );
 }
 
-function HarnessHex({ item, labels, pos, w, h, instance }) {
+function HarnessHex({ item, pos, w, h, instance }) {
   if (item?.kind === "skill") return <SkillHex item={item} pos={pos} w={w} h={h} />;
   if (item?.kind === "more") return <MoreHex item={item} pos={pos} w={w} h={h} />;
-  return <CapabilityHex cap={item?.cap} abbr={item ? itemName(item, labels) : null} pos={pos} w={w} h={h} instance={instance} />;
+  return <CapabilityHex cap={item?.capability} abbr={item ? itemName(item) : null} pos={pos} w={w} h={h} instance={instance} tip={item?.tip} />;
 }
 
-function CapabilityHex({ cap, abbr, pos, w, h, instance }) {
+function CapabilityHex({ cap, abbr, pos, w, h, instance, tip }) {
   if (cap) {
     return (
       <Hex
@@ -384,7 +359,7 @@ function CapabilityHex({ cap, abbr, pos, w, h, instance }) {
         w={w}
         h={h}
         className="bg-accent text-accent-foreground font-bold text-[13px]"
-        tip={cap.tip ? cap.tip(instance) : `${cap.label}: on`}
+        tip={tip || `${cap.displayName || cap.id}: on`}
       >
         {abbr}
       </Hex>
@@ -472,8 +447,8 @@ function HubHex({ instance, pos, w, h, onRestart, onUpdate, onOpenAgentTab, pare
   );
 }
 
-function AgentCluster({ instance, index, pos, scale, onSelect, onOpenAgentTab, onRestart, onUpdate, onTagClick, labels, skillsByName, hovered, dimmed, onHoverChange, reducedMotion, parentName }) {
-  const layout = computeClusterLayout(instance, skillsByName);
+function AgentCluster({ instance, index, pos, scale, onSelect, onOpenAgentTab, onRestart, onUpdate, onTagClick, skillsByName, catalog, hovered, dimmed, onHoverChange, reducedMotion, parentName }) {
+  const layout = computeClusterLayout(instance, skillsByName, catalog);
   const variant = FLOAT_VARIANTS[index % FLOAT_VARIANTS.length];
   const lift = hovered && !reducedMotion ? -6 : 0;
   const hoverScale = hovered && !reducedMotion ? 1.045 : 1;
@@ -511,7 +486,6 @@ function AgentCluster({ instance, index, pos, scale, onSelect, onOpenAgentTab, o
           <HarnessHex
             key={item ? item.key : `empty-${i}`}
             item={item}
-            labels={labels}
             pos={pos}
             w={layout.w}
             h={layout.h}
@@ -526,12 +500,7 @@ function AgentCluster({ instance, index, pos, scale, onSelect, onOpenAgentTab, o
 
 export function HiveMap({ instances, loading, error, onSelect, onOpenAgentTab, onRestart, onUpdate, onTagClick }) {
 
-  // Admin-overridable hex labels (Harness > Capabilities > "Hive map
-  // labels") -- fetched once here rather than threaded in as a prop,
-  // same reasoning each Harness tile fetches its own settings. Falls
-  // back to each capability's own hardcoded `abbr` (via AgentCluster)
-  // until this resolves, so there's no flash of unlabeled hexes.
-  const [labels, setLabels] = useState(null);
+  const [catalog, setCatalog] = useState([]);
   const [hoveredName, setHoveredName] = useState(null);
   const [reducedMotion] = useState(
     () => typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
@@ -548,7 +517,7 @@ export function HiveMap({ instances, loading, error, onSelect, onOpenAgentTab, o
   // this resolves (or if it fails) the map just shows capabilities.
   const [skillsByName, setSkillsByName] = useState(null);
   useEffect(() => {
-    api.getHarnessCapabilityLabels().then(setLabels).catch(() => {});
+    api.getCapabilities().then((list) => setCatalog(list || [])).catch(() => {});
     api
       .listCustomSkills()
       .then((list) => setSkillsByName(new Map(list.map((sk) => [sk.name, sk]))))
@@ -705,10 +674,10 @@ export function HiveMap({ instances, loading, error, onSelect, onOpenAgentTab, o
   const baseR = useMemo(
     () =>
       instances.reduce((m, inst) => {
-        const { clusterW, clusterH } = computeClusterLayout(inst, skillsByName);
+        const { clusterW, clusterH } = computeClusterLayout(inst, skillsByName, catalog);
         return Math.max(m, Math.hypot(clusterW, clusterH) / 2);
       }, SCATTER_BASE_R),
-    [instances, skillsByName]
+    [instances, skillsByName, catalog]
   );
   const { posById, scale } = useMemo(() => {
     const { positions, scale: s } = computeScatter(sortedIds, mapSize.width, mapSize.height, baseR);
@@ -767,8 +736,8 @@ export function HiveMap({ instances, loading, error, onSelect, onOpenAgentTab, o
               onRestart={onRestart}
               onUpdate={onUpdate}
               onTagClick={onTagClick}
-              labels={labels}
               skillsByName={skillsByName}
+              catalog={catalog}
               hovered={hoveredName === inst.spec.id}
               dimmed={hoveredName !== null && hoveredName !== inst.spec.id}
               onHoverChange={(h) => setHoveredName(h === null ? null : inst.spec.id)}

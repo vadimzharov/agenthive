@@ -134,6 +134,7 @@ func allowReviewedAgentFileDifferences(t *testing.T, raw []byte) []byte {
 	for _, object := range objects {
 		normalizeAgentContainerOrder(object)
 		stripLiveStateLabels(object)
+		stripAgentIdentityEnv(object)
 		metadata, _ := object["metadata"].(map[string]interface{})
 		name, _ := metadata["name"].(string)
 		if strings.HasSuffix(name, "-agent-files") || strings.HasSuffix(name, "-opencode-config") || strings.HasSuffix(name, "-codex-config") {
@@ -196,6 +197,35 @@ func stripLiveStateLabels(node interface{}) {
 		for _, child := range v {
 			stripLiveStateLabels(child)
 		}
+	}
+}
+
+// stripAgentIdentityEnv keeps the immutable pre-migration chart baseline
+// focused on existing output. The new public identity values are asserted
+// against typed rendered workloads in dedicated tests.
+func stripAgentIdentityEnv(object map[string]interface{}) {
+	kind, _ := object["kind"].(string)
+	if kind != "StatefulSet" && kind != "Job" {
+		return
+	}
+	spec, _ := object["spec"].(map[string]interface{})
+	template, _ := spec["template"].(map[string]interface{})
+	podSpec, _ := template["spec"].(map[string]interface{})
+	containers, _ := podSpec["containers"].([]interface{})
+	for _, item := range containers {
+		container, _ := item.(map[string]interface{})
+		if container["name"] != "agent" {
+			continue
+		}
+		env, _ := container["env"].([]interface{})
+		kept := env[:0]
+		for _, entry := range env {
+			variable, _ := entry.(map[string]interface{})
+			if variable["name"] != "AGENTHIVE_AGENT_NAME" && variable["name"] != "AGENTHIVE_AGENT_TYPE" {
+				kept = append(kept, entry)
+			}
+		}
+		container["env"] = kept
 	}
 }
 

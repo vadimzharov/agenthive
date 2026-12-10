@@ -383,9 +383,9 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         </div>
       )}
 
-      <div className="flex-1 overflow-hidden">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         {accessEnabled && !instance.spec.parentId && (
-          <section className="mx-6 mt-3 rounded-lg border border-border p-3 text-sm">
+          <section className="mx-6 mt-3 shrink-0 rounded-lg border border-border p-3 text-sm">
             <div className="flex flex-wrap items-center gap-3">
               <span className="font-medium">AgentHive access</span>
               {accessKey && <span className="text-muted-foreground">Issued {new Date(accessKey.createdAt).toLocaleString()}{accessKey.lastUsed ? ` · last used ${new Date(accessKey.lastUsed).toLocaleString()}` : ""}</span>}
@@ -401,22 +401,6 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         {activeTab === "status" && (
           <InstanceStatusPanel instance={instance} onEdit={canEdit ? () => setEditOpen(true) : null} editDisabledReason={unknownDefinition ? `agent definition '${instance.spec.agentType}' is missing/invalid` : "You do not have permission to edit this agent"} onDelete={() => setDeleteOpen(true)} onProtectionChange={canEdit ? async (enabled) => { await api.setDeletionProtection(instance.spec.id, enabled); onRefresh?.(); } : null} onStopOrStart={canEdit ? handleStopOrStart : null} />
         )}
-        {isStopped && activeTab !== "output" && activeTab !== "status" && (
-          <div className="flex h-full items-center justify-center">
-            <div className="max-w-md text-center px-6">
-              <p className="text-base text-muted-foreground mb-4">This agent is shut down. Its workspace, config and credentials are kept.</p>
-              {canEdit && (
-                <Button variant="secondary" size="sm" onClick={() => handleStopOrStart("start", instance)}>
-                  <Play className="h-3.5 w-3.5" /> Start agent
-                </Button>
-              )}
-            </div>
-          </div>
-        )}
-        {!isStopped && activeTab === "terminal" && <AgentTerminalPage instance={instance} onUploadFiles={handleUploadFiles} pendingInsert={pendingInsert} onInsertSent={() => setPendingInsert("")} />}
-        {!isStopped && activeTab === "shell" && <ShellPage instance={instance} onUploadFiles={handleUploadFiles} pendingInsert={pendingInsert} onInsertSent={() => setPendingInsert("")} />}
-        {!isStopped && activeTab === "files" && <FilesPage instance={instance} onInsert={(value) => { setPendingInsert(value); const hasTTY = cachedDefinition(instance.spec.agentType)?.interactive?.terminal || instance.spec.capabilities?.terminal != null; onTabChange(hasTTY ? "terminal" : "shell"); }} />}
-        {!isStopped && activeTab === "browser" && <AgentBrowserPage instance={instance} />}
         {activeTab === "tasks" && instance.spec.mode !== "task" && (
           <TasksTab
             instance={instance}
@@ -425,6 +409,24 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
             onRefresh={onRefresh}
           />
         )}
+        <div className="min-h-0 flex-1">
+          {isStopped && activeTab !== "output" && activeTab !== "status" && (
+            <div className="flex h-full items-center justify-center">
+              <div className="max-w-md text-center px-6">
+                <p className="text-base text-muted-foreground mb-4">This agent is shut down. Its workspace, config and credentials are kept.</p>
+                {canEdit && (
+                  <Button variant="secondary" size="sm" onClick={() => handleStopOrStart("start", instance)}>
+                    <Play className="h-3.5 w-3.5" /> Start agent
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
+          {!isStopped && activeTab === "terminal" && <AgentTerminalPage instance={instance} onUploadFiles={handleUploadFiles} pendingInsert={pendingInsert} onInsertSent={() => setPendingInsert("")} />}
+          {!isStopped && activeTab === "shell" && <ShellPage instance={instance} onUploadFiles={handleUploadFiles} pendingInsert={pendingInsert} onInsertSent={() => setPendingInsert("")} />}
+          {!isStopped && activeTab === "files" && <FilesPage instance={instance} onInsert={(value) => { setPendingInsert(value); const hasTTY = cachedDefinition(instance.spec.agentType)?.interactive?.terminal || instance.spec.capabilities?.terminal != null; onTabChange(hasTTY ? "terminal" : "shell"); }} />}
+          {!isStopped && activeTab === "browser" && <AgentBrowserPage instance={instance} />}
+        </div>
       </div>
 
       <InstanceDialog

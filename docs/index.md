@@ -1,8 +1,9 @@
 # AgentHive
 
-AgentHive runs coding agents (Claude Code, Codex CLI and opencode) on your
-own Kubernetes cluster, each one in its own sandbox, and lets you manage
-and use all of them from one web UI.
+AgentHive runs coding agents on your own Kubernetes cluster, each one in its
+own sandbox, and lets you manage them from one web UI. It includes built-in
+definitions for Claude Code, Codex CLI and opencode; administrators can add
+other agent CLIs without changing AgentHive code.
 
 You create an agent in a few clicks: pick the agent, the repositories it
 works on, the credentials it may use and the tools it gets. AgentHive builds

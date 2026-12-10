@@ -60,16 +60,6 @@ Validate proxy mode configuration. Called from agenthive.authMode.
 {{- end -}}
 
 {{/*
-networkPolicy.* values, with their defaults applied in the template rather
-than only in values.yaml: `helm upgrade --reuse-values` renders with the
-*previous* chart's defaults, and charts before v0.5.2 have no networkPolicy
-section, so every read must survive a missing map.
-*/}}
-{{- define "agenthive.exposedPorts" -}}
-{{- (.Values.networkPolicy | default dict).exposedPorts | default "open" -}}
-{{- end -}}
-
-{{/*
 The TLS listener defaults on even when --reuse-values carries values from a
 release created before the tls block existed. Preserve an explicit false.
 */}}
@@ -84,24 +74,19 @@ true
 {{- end -}}
 
 {{/*
-"auto" unless set. Not `default "auto"`: that would turn `false` into "auto".
+networkPolicy.exposedPorts and networkPolicy.ciliumGatewayIngress were
+removed in v0.7.7 (#683). Their old defaults ("open", "auto") are accepted
+and ignored: `helm upgrade --reuse-values` renders with the *previous*
+chart's values.yaml, which still contains them, so failing on the keys alone
+would break every --reuse-values upgrade. Any other value was a real choice
+that no longer has an effect, so it fails with upgrade guidance.
 */}}
-{{- define "agenthive.ciliumGatewayIngress" -}}
-{{- $np := .Values.networkPolicy | default dict -}}
-{{- if and (hasKey $np "ciliumGatewayIngress") (not (kindIs "invalid" $np.ciliumGatewayIngress)) -}}
-{{- toString $np.ciliumGatewayIngress -}}
-{{- else -}}
-auto
-{{- end -}}
-{{- end -}}
-
 {{- define "agenthive.validateNetworkPolicy" -}}
-{{- $exposed := include "agenthive.exposedPorts" . -}}
-{{- if and (ne $exposed "open") (ne $exposed "restricted") -}}
-{{- fail "networkPolicy.exposedPorts must be \"open\" or \"restricted\"" -}}
+{{- $np := .Values.networkPolicy | default dict -}}
+{{- if and (hasKey $np "exposedPorts") (not (kindIs "invalid" $np.exposedPorts)) (ne (toString $np.exposedPorts) "open") -}}
+{{- fail "networkPolicy.exposedPorts was removed in v0.7.7; delete it from your values and set the network isolation mode on the Settings page (AgentHive stores it; networkPolicy.mode only seeds a new install)" -}}
 {{- end -}}
-{{- $cilium := include "agenthive.ciliumGatewayIngress" . -}}
-{{- if and (ne $cilium "auto") (ne $cilium "false") -}}
-{{- fail "networkPolicy.ciliumGatewayIngress must be \"auto\" or false" -}}
+{{- if and (hasKey $np "ciliumGatewayIngress") (not (kindIs "invalid" $np.ciliumGatewayIngress)) (ne (toString $np.ciliumGatewayIngress) "auto") -}}
+{{- fail "networkPolicy.ciliumGatewayIngress was removed in v0.7.7; delete it from your values and set the network isolation mode on the Settings page (AgentHive stores it; networkPolicy.mode only seeds a new install)" -}}
 {{- end -}}
 {{- end -}}

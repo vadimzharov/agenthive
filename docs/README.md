@@ -28,7 +28,8 @@ folder is for, the style and terminology rules, and how to check a change.
 | [Tasks](use/tasks.md) | Task agents and tasks queued on persistent agents. |
 | [Credentials, repositories and saved configs](use/credentials.md) | The library pages users attach to agents. |
 | [Users and access](admin/users-and-access.md) | Roles, owners, field gating, API keys. |
-| [The Harness page](admin/harness-page.md) | Capability catalog, toolbox images, custom skills. |
+| [The Harness page](admin/harness-page.md) | Agent definitions, capability catalog, toolbox images, custom skills. |
+| [Create your own agent](admin/create-your-own-agent.md) | Define, validate and use a custom coding agent. |
 | [Settings](admin/settings.md) | The fleet-wide Settings page. |
 | [Create and edit an agent](use/create-edit-agent.md) | Step-by-step guide to creating and editing agents, modes, capabilities, credentials and storage. |
 | [API reference](api/index.md) | Interactive route reference; API client guides are under `api/guides/`. |
@@ -41,6 +42,7 @@ folder is for, the style and terminology rules, and how to check a change.
 | [Design](concepts/design.md) | Public overview of AgentHive components, agent creation, state, capabilities and design decisions. |
 | [External URLs](use/external-urls.md) | Reaching an agent's terminal, web UI or browser from outside the dashboard. |
 | [Storage](reference/storage.md) | Where AgentHive stores records, credentials, task data and persistent volumes; retention and backup boundaries. |
+| [AgentDefinition](reference/agent-definition.md) | Fields, defaults, validation rules and template data for agent definitions. |
 | [Agent environment variables](reference/agent-environment.md) | Variables AgentHive sets in agent pods and names users cannot override. |
 | [Chart values](reference/chart-values.md) | Admin-set values for the AgentHive Helm chart and their defaults. |
 | [Troubleshooting](reference/troubleshooting.md) | Common agent, sign-in, network, upload and update problems, organized by symptom. |

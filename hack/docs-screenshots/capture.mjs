@@ -27,6 +27,15 @@ def("none", null, "10-none-mode", async (p) => {
   await shoot(p, img("10-none-mode"));
 });
 
+// The Harness Agents tab with the built-in definitions and the claude one open
+// (#800). Needs no seed data, so it runs in the none phase.
+def("none", null, "harness-agents", async (p) => {
+  await nav(p, "Harness");
+  await p.locator("main").getByRole("button", { name: "Agents", exact: true }).first().click(); await sleep(1500);
+  await p.locator("main").getByRole("button", { name: /Claude Code/ }).first().click(); await sleep(1500);
+  await shoot(p, img("harness-agents"));
+});
+
 // ---------------------------------------------------------------- tags (auth.mode=none, after `seed.sh tags`)
 const tile = (p, title) => p.locator("h3", { hasText: new RegExp(`^${title}$`) }).locator("xpath=ancestor::div[contains(@class,'overflow-hidden')][1]");
 const settingsPage = async (p) => { await p.goto("/"); await p.locator("aside, nav").getByText("Settings", { exact: true }).first().click(); await sleep(2500); };

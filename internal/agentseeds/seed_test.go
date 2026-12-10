@@ -35,6 +35,11 @@ func TestSeedsValidateAndMatchProfiles(t *testing.T) {
 			if c := ValidateDefinition(&d); c.Status != "True" {
 				t.Fatalf("seed invalid: %s", c.Message)
 			}
+			if seed.ID == "opencode" {
+				if len(d.Spec.Files) == 0 || d.Spec.Files[0].Mode != "seed" || !d.Spec.Files[0].FromAdapter {
+					t.Fatalf("opencode config file must be an adapter seed: %+v", d.Spec.Files)
+				}
+			}
 			w := want[seed.ID]
 			image := d.Spec.Install.Image
 			if d.Spec.Install.NPM != nil {
@@ -303,6 +308,17 @@ func TestValidateDefinitionRejectsInvalidFields(t *testing.T) {
 				t.Fatal("invalid definition was accepted")
 			}
 		})
+	}
+}
+
+func TestValidateDefinitionRejectsPlatformEnvironmentNames(t *testing.T) {
+	var d v1alpha1.AgentDefinition
+	if err := yaml.Unmarshal([]byte(Seeds()[1].YAML), &d); err != nil {
+		t.Fatal(err)
+	}
+	d.Spec.Env = append(d.Spec.Env, v1alpha1.AgentEnvSpec{Name: "AGENTHIVE_AGENT_NAME", Value: "override"})
+	if condition := ValidateDefinition(&d); condition.Status != "False" || !strings.Contains(condition.Message, "AGENTHIVE_AGENT_NAME") {
+		t.Fatalf("platform env accepted: %#v", condition)
 	}
 }
 

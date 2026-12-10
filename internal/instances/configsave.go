@@ -56,9 +56,8 @@ func (p *Provisioner) SaveConfig(ctx context.Context, instanceID, savedConfigNam
 	// 1. profile.ConfigSaveExcludes: static vendor caches (node_modules,
 	//    lost+found) that are never user config.
 	// 2. Mount-based excludes: the pod's volumeMounts that sit under
-	//    ConfigHomePath (skills ConfigMaps and subPath overlays such as
-	//    opencode.json). Those are fleet-managed, regenerated on every
-	//    install from Settings-panel state, not this instance's own config.
+	//    ConfigHomePath (for example, skill ConfigMaps). These are managed
+	//    outside the agent's config volume, not part of its own config.
 	//    Deriving them from the live pod avoids
 	//    hardcoded paths that drift when the chart changes.
 	pod, err := p.k8s.CoreV1().Pods(target.Namespace).Get(ctx, target.PodName, metav1.GetOptions{})
