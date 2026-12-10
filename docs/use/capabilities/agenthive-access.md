@@ -1,0 +1,61 @@
+# AgentHive access
+
+The AgentHive access capability lets an agent create and manage its own
+child agents through AgentHive. It is unavailable when authentication is
+off (`auth.mode=none`) and cannot be added to a child agent, so the
+hierarchy has only one level.
+
+## How to enable and configure
+
+Add **AgentHive access** on the **Capabilities** step. Open **Configure**
+to set the **Max concurrent children** (capped by the fleet's maximum
+children limit).
+
+Children inherit the parent's owner, are removed with the parent, and
+finished task children are cleaned up after the configured fleet TTL
+(24 hours by default).
+
+## How it works
+
+The agent receives an instance-scoped API key that can read the parent
+agent and manage only its direct children. The key has no expiry. The
+agent reaches AgentHive through the internal HTTPS listener
+(`AGENTHIVE_URL` and `AGENTHIVE_CA_FILE`).
+
+## Prerequisites
+
+- **Agent type**: all types
+- **Mode**: persistent and task
+- **Toolbox**: yes
+- **Authentication**: requires `auth.mode=local` or `auth.mode=proxy`
+- **Parent only**: cannot be enabled on a child agent
+
+## Security
+
+- The instance key is children-only: it can't read or change the parent,
+  siblings, or unrelated agents.
+- An orchestrator can attach credentials, repositories, custom skills, and
+  saved configs to children. A child can use what it receives and can
+  consume compute. Give the orchestrator only the permissions it needs,
+  set a modest child limit, and treat its output as sensitive.
+- Deleting the parent cascades to children. The delete preflight refuses
+  to cascade when any child has deletion protection enabled.
+
+## Fleet settings
+
+Admins configure the AgentHive access capability on the Harness page
+under **Capabilities → AgentHive access → Fleet settings**:
+
+- **Max children limit**: the hard cap on concurrent children per parent
+- **Default max children**: the default per-agent limit (must be between
+  1 and the max limit)
+- **Finished child TTL**: how long finished task children remain before
+  cleanup (24 hours by default)
+- **API URL**: the HTTPS API URL available to orchestrator agents
+
+## See also
+
+- [The security model](../../concepts/security-model.md#agents-that-create-agents):
+  orchestrator agents
+- [The security reference](../../reference/security.md#instance-api-keys):
+  instance-scoped API keys
