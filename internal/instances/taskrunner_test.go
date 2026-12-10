@@ -837,3 +837,53 @@ func TestTaskCommandUsesDefinitionSessionContract(t *testing.T) {
 		t.Fatal("continuation accepted for definition without a session")
 	}
 }
+
+type handoffCaptureTaskExec struct {
+	response string
+	command  []string
+}
+
+func (e *handoffCaptureTaskExec) Run(_ context.Context, _ ShellTarget, command []string, _ io.Reader) (string, error) {
+	e.command = append([]string(nil), command...)
+	return e.response, nil
+}
+
+func TestFinishTaskCapturesHandoffStates(t *testing.T) {
+	for _, tc := range []struct {
+		name, marker, state string
+		disabled            bool
+	}{
+		{"submitted", "\x1eHANDOFF\n---\noutcome: partial\nartifacts:\n  - result\n---\nDone", "submitted", false},
+		{"missing", "\x1eMISSING\n", "missing", false},
+		{"invalid", "\x1eHANDOFF\n" + strings.Repeat("x", 8193), "invalid", false},
+		{"disabled", "", "disabled", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store, ctx, id := runningTaskStore(t)
+			exec := &handoffCaptureTaskExec{response: "session\n\x1eSESSION\nlog\n" + tc.marker}
+			p := &Provisioner{store: store, taskExecutor: exec}
+			now := time.Now().UTC()
+			handoff := &TaskHandoffSummary{State: TaskHandoffPending, Outcome: TaskHandoffUnspecified}
+			if tc.disabled {
+				handoff.State = TaskHandoffDisabled
+			}
+			if err := p.finishTask(ctx, id, TaskRecord{ID: "0123456789abcdef", CreatedAt: &now, Handoff: handoff}, "Succeeded", "", ShellTarget{}); err != nil {
+				t.Fatal(err)
+			}
+			record, err := p.TaskRecord(ctx, id, "0123456789abcdef")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if record.Handoff == nil || string(record.Handoff.State) != tc.state {
+				t.Fatalf("handoff state = %+v response=%q command=%q", record.Handoff, exec.response, exec.command)
+			}
+			got, err := p.TaskHandoff(ctx, id, "0123456789abcdef")
+			if err != nil || string(got.State) != tc.state {
+				t.Fatalf("handoff result = %+v, %v", got, err)
+			}
+			if tc.disabled && strings.Contains(exec.command[2], "handoff.md") {
+				t.Fatal("opt-out exec read the handoff file")
+			}
+		})
+	}
+}

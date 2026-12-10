@@ -49,3 +49,15 @@ func TestTaskHandoffContractAndRequestLimit(t *testing.T) {
 		t.Fatalf("unexpected contract: %q", contract)
 	}
 }
+
+func TestTaskHandoffStateDefaultsAndOptOut(t *testing.T) {
+	pending := taskHandoffSummary(TaskRequest{})
+	if pending.State != TaskHandoffPending || pending.Outcome != TaskHandoffUnspecified {
+		t.Fatalf("default state = %+v", pending)
+	}
+	disabled := false
+	optedOut := taskHandoffSummary(TaskRequest{Handoff: &TaskHandoffRequest{Enabled: &disabled}})
+	if optedOut.State != TaskHandoffDisabled {
+		t.Fatalf("opt-out state = %+v", optedOut)
+	}
+}
