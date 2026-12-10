@@ -618,3 +618,85 @@ func TestSingleAuditForCreateRevoke(t *testing.T) {
 		t.Errorf("revoke produced %d audit records, want 1", revokeCount)
 	}
 }
+
+func TestTaskHandoffAuthorization(t *testing.T) {
+	ctx := context.Background()
+	k8s, dyn, keyStore := newAPIKeyE2EClients(t)
+	server := newAPIKeyE2EServer(t, k8s, dyn, keyStore, NewAuditLogger(&bytes.Buffer{}))
+	local := NewLocalAuthenticator(k8s, apiKeyE2ENamespace, "users", []string{"admin"}, []byte("test-session-key-must-be-32-bytes!!"), nil)
+	var users []string
+	for _, username := range []string{"alice", "admin", "bob"} {
+		hash, err := bcrypt.GenerateFromPassword([]byte("test-password"), bcrypt.MinCost)
+		if err != nil {
+			t.Fatal(err)
+		}
+		users = append(users, username+":"+string(hash))
+	}
+	local.parseAndStore(&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "users"}, Data: map[string][]byte{"htpasswd": []byte(strings.Join(users, "\n"))}})
+	server.SetLocalAuth(local)
+	server.SetAPIKeyAuth(keyStore, []string{"admin"})
+
+	const parentID = "bcdfghjklmnp"
+	const childID = "qrstvwz24567"
+	const otherID = "6789bcdfghjm"
+	const taskID = "0123456789abcdef"
+	instanceStore := instances.NewStore(k8s, dyn, apiKeyE2ENamespace)
+	for _, spec := range []instances.StoredSpec{
+		{ID: parentID, Name: "parent", Namespace: "hive-" + parentID, Owner: "local:alice"},
+		{ID: childID, Name: "child", Namespace: "hive-" + childID, Owner: "local:alice", ParentID: parentID},
+		{ID: otherID, Name: "other", Namespace: "hive-" + otherID, Owner: "local:alice"},
+	} {
+		if err := instanceStore.Reserve(ctx, spec, "test"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := instanceStore.UpdateStatus(ctx, childID, func(st *v1alpha1.AgentInstanceStatus) {
+		st.Tasks = []v1alpha1.AgentTaskRecord{{ID: taskID, Status: "Succeeded", Handoff: &v1alpha1.AgentTaskHandoffSummary{State: "submitted", Outcome: "completed"}}}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	resolver := mapInstanceKeyResolver{
+		parentID: {Owner: "local:alice", Enabled: true, Exists: true},
+		childID:  {Owner: "local:alice", ParentID: parentID, Enabled: true, Exists: true},
+		otherID:  {Owner: "local:alice", Enabled: true, Exists: true},
+	}
+	server.instanceKeyResolver = resolver
+	server.authenticator.(*AuthenticatorChain).authenticators[0].(*APIKeyAuthenticator).SetInstanceResolver(resolver)
+	for id := range resolver {
+		if _, err := keyStore.IssueInstanceKey(ctx, id, "hive-"+id, "test"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	readOnlyKey, err := keyStore.Create(ctx, "local:alice", "", "handoff-read-only", apikeys.ScopeReadOnly, time.Now().Add(time.Hour), "handoff-read-only")
+	if err != nil {
+		t.Fatal(err)
+	}
+	instanceKeyHeaders := func(id string) http.Header {
+		t.Helper()
+		sec, err := k8s.CoreV1().Secrets("hive-"+id).Get(ctx, "agenthive-access", metav1.GetOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return apiKeyE2EBearer(string(sec.Data["api-key"]))
+	}
+	path := "/api/instances/" + childID + "/tasks/" + taskID + "/handoff"
+	parentHeaders := instanceKeyHeaders(parentID)
+	apiKeyE2EAssertStatus(t, server, http.MethodGet, "/api/instances/"+childID, "", parentHeaders, http.StatusOK)
+	apiKeyE2EAssertStatus(t, server, http.MethodGet, path, "", parentHeaders, http.StatusOK)
+	apiKeyE2EAssertStatus(t, server, http.MethodGet, path, "", instanceKeyHeaders(otherID), http.StatusNotFound)
+	apiKeyE2EAssertStatus(t, server, http.MethodGet, path, "", apiKeyE2EBearer(readOnlyKey.Key), http.StatusForbidden)
+
+	login := func(username string) http.Header {
+		t.Helper()
+		rec := apiKeyE2ERequest(t, server, http.MethodPost, "/api/auth/login", `{"username":"`+username+`","password":"test-password"}`, withAPIKeyE2EJSON(make(http.Header)))
+		if rec.Code != http.StatusOK || len(rec.Result().Cookies()) == 0 {
+			t.Fatalf("login %s: status=%d body=%s", username, rec.Code, rec.Body.String())
+		}
+		h := make(http.Header)
+		h.Set("Cookie", rec.Result().Cookies()[0].Name+"="+rec.Result().Cookies()[0].Value)
+		return h
+	}
+	apiKeyE2EAssertStatus(t, server, http.MethodGet, path, "", login("alice"), http.StatusOK)
+	apiKeyE2EAssertStatus(t, server, http.MethodGet, path, "", login("admin"), http.StatusOK)
+	apiKeyE2EAssertStatus(t, server, http.MethodGet, path, "", login("bob"), http.StatusNotFound)
+}
