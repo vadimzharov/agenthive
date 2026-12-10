@@ -1,10 +1,6 @@
 package instances
 
-import (
-	"fmt"
-
-	"github.com/vadimzharov/agenthive/api/v1alpha1"
-)
+import "github.com/vadimzharov/agenthive/api/v1alpha1"
 
 // Adapter renders files whose content is maintained by agent-specific legacy
 // configuration logic.
@@ -29,13 +25,9 @@ func (opencodeAdapter) TaskOutput() string { return openCodeProjectAwk }
 func (opencodeAdapter) TaskArgs() []string { return []string{"--format", "json"} }
 
 func (opencodeAdapter) RenderFiles(spec StoredSpec, files []v1alpha1.AgentFileSpec) (map[string]string, error) {
-	content, _, err := mergeOpencodeConfig(spec)
-	if err != nil {
-		return nil, fmt.Errorf("building opencode.json: %w", err)
-	}
 	out := make(map[string]string, len(files))
 	for _, file := range files {
-		out[file.Path] = content
+		out[file.Path] = spec.OpencodeConfigJSON
 	}
 	return out, nil
 }

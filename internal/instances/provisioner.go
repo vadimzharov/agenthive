@@ -633,6 +633,13 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	if (agenthiveAccessCapability{}).Enabled(spec) && p.cfg.AuthMode != "local" && p.cfg.AuthMode != "proxy" {
 		return nil, fmt.Errorf("agenthive-access requires authentication (auth.mode local or proxy)")
 	}
+	if p.agentProfile(ctx, agentType).SupportsOpencodeConfig {
+		seed, err := seedOpencodeConfig(spec)
+		if err != nil {
+			return nil, fmt.Errorf("building initial opencode.json: %w", err)
+		}
+		spec.OpencodeConfigJSON = seed
+	}
 
 	reqID, err := newRequestID()
 	if err != nil {
@@ -662,11 +669,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	// From here on the controller provisions the instance (issue #140). A
 	// failure leaves it listed as Failed with the reason, to fix or delete
 	// -- no rollback.
-	inst, err := p.finishRequest(ctx, spec, reqID, wait)
-	if err == nil && req.OpencodeConfigJSON != "" && p.agentProfile(ctx, spec.AgentType).SupportsOpencodeConfig {
-		inst.OpencodeConfigRegenerated = opencodeConfigRegenerated(spec, "")
-	}
-	return inst, err
+	return p.finishRequest(ctx, spec, reqID, wait)
 }
 
 // Child create coordination is process-local; it relies on a single AgentHive API replica.
@@ -1549,6 +1552,11 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	if existing.Deleting {
 		return nil, ErrNotFound
 	}
+	if agentProfiles[AgentType(existing.AgentType)].SupportsOpencodeConfig {
+		if err := validateOpencodeSeedUpdate(*existing, req); err != nil {
+			return nil, err
+		}
+	}
 	if err := p.validateAgentDefinition(ctx, existing.AgentType); err != nil {
 		return nil, err
 	}
@@ -1924,10 +1932,6 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 		}
 	}
 	inst, err := p.finishRequest(ctx, spec, reqID, wait)
-	if err == nil && req.OpencodeConfigJSON != nil && p.agentProfile(ctx, spec.AgentType).SupportsOpencodeConfig {
-		previous, _ := buildOpencodeConfigJSON(*existing)
-		inst.OpencodeConfigRegenerated = opencodeConfigRegenerated(spec, previous)
-	}
 	return inst, err
 }
 
@@ -2869,9 +2873,7 @@ func (p *Provisioner) toInstanceWithLibraryAndFingerprint(ctx context.Context, s
 		inst.ReplacedStuckPods = spec.ReplacedStuckPods
 	}
 	if profile.SupportsOpencodeConfig {
-		// Can only fail on invalid stored JSON, which Create/Update now
-		// reject up front; an empty effective file is the safe fallback.
-		inst.OpencodeConfigEffective, _ = buildOpencodeConfigJSON(spec)
+		inst.OpencodeConfigEffective = spec.OpencodeConfigJSON
 	}
 	// Hostname conflicts from the CR status (set by the controller).
 	if len(spec.HostConflicts) > 0 {
@@ -3327,11 +3329,7 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 		return nil, agentValuesErr
 	}
 	if profile.SupportsOpencodeConfig {
-		var err error
-		opencodeConfigJSON, err = buildOpencodeConfigJSON(spec)
-		if err != nil {
-			return nil, fmt.Errorf("building opencode.json: %w", err)
-		}
+		opencodeConfigJSON = spec.OpencodeConfigJSON
 	}
 	imageRepository, imageTag, err := p.effectiveAgentImage(ctx, spec)
 	if err != nil {

@@ -67,6 +67,7 @@ func TestAgentFilesAreFingerprintInput(t *testing.T) {
 	withGateway := base
 	withGateway.LLMBaseURL = "https://gateway.example/v1"
 	withGateway.LLMModels = []string{"test-model"}
+	withGateway.OpencodeConfigJSON, _ = seedOpencodeConfig(withGateway)
 	if hashBuiltinSkills(base, nil) == hashBuiltinSkills(withGateway, nil) {
 		t.Fatal("opencode gateway change did not change the rendered agent file hash")
 	}

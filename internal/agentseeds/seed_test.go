@@ -35,6 +35,11 @@ func TestSeedsValidateAndMatchProfiles(t *testing.T) {
 			if c := ValidateDefinition(&d); c.Status != "True" {
 				t.Fatalf("seed invalid: %s", c.Message)
 			}
+			if seed.ID == "opencode" {
+				if len(d.Spec.Files) == 0 || d.Spec.Files[0].Mode != "seed" || !d.Spec.Files[0].FromAdapter {
+					t.Fatalf("opencode config file must be an adapter seed: %+v", d.Spec.Files)
+				}
+			}
 			w := want[seed.ID]
 			image := d.Spec.Install.Image
 			if d.Spec.Install.NPM != nil {
