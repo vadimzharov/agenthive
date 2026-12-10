@@ -169,6 +169,18 @@ func NewProvisioner(k8s kubernetes.Interface, dyn dynamic.Interface, restConfig 
 	return p
 }
 
+// SetLiveStateReader changes only the read path used by list response
+// assembly. Reconciliation and mutation paths continue to use p.k8s.
+func (p *Provisioner) SetLiveStateReader(reader LiveStateReader) {
+	if reader != nil {
+		p.liveStateReader = reader
+	}
+}
+
+// KubernetesClient returns the direct client for wiring read overlays. Callers
+// must not use it for list-response reads after installing a LiveStateReader.
+func (p *Provisioner) KubernetesClient() kubernetes.Interface { return p.k8s }
+
 // SetCapabilityClient sets the controller-runtime client used to read
 // AgentCapability CRs for extension rendering. Only needed for extension
 // capabilities from AgentCapability objects (#325).
