@@ -15,7 +15,7 @@ func TestAgentFileCopyModes(t *testing.T) {
 	if err := os.MkdirAll(source, 0755); err != nil {
 		t.Fatal(err)
 	}
-	for key, content := range map[string]string{"seed": "seed value", "replace": "replacement"} {
+	for key, content := range map[string]string{"seed": "seed value", "empty-seed": "seed value", "replace": "replacement"} {
 		if err := os.WriteFile(filepath.Join(source, key), []byte(content), 0644); err != nil {
 			t.Fatal(err)
 		}
