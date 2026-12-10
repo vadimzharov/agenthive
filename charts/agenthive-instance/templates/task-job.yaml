@@ -33,6 +33,7 @@ metadata:
     {{- with .Values.instanceId }}
     agenthive.io/instance-id: {{ . | quote }}
     {{- end }}
+    agenthive.io/live-labels: "1"
 spec:
   backoffLimit: 0
   template:

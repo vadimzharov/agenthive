@@ -18,6 +18,8 @@ kind: ConfigMap
 metadata:
   name: {{ $.Release.Name }}-skill-{{ $name }}
   namespace: {{ $.Release.Namespace }}
+  labels:
+    agenthive.io/instance-id: {{ $.Release.Name | quote }}
 data:
   {{- range $file := splitList "\n" (include "agenthive-instance.skillFiles" (dict "ctx" $ "name" $name)) }}
   {{- if $file }}

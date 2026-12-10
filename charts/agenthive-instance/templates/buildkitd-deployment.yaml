@@ -10,6 +10,8 @@ kind: PersistentVolumeClaim
 metadata:
   name: {{ .Release.Name }}-buildkitd-cache
   namespace: {{ .Values.buildkit.namespace }}
+  labels:
+    agenthive.io/instance-id: {{ .Release.Name | quote }}
 spec:
   {{- if .Values.storageClassName }}
   storageClassName: {{ .Values.storageClassName | quote }}

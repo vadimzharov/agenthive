@@ -18,6 +18,7 @@ metadata:
     {{- with .Values.instanceId }}
     agenthive.io/instance-id: {{ . | quote }}
     {{- end }}
+    agenthive.io/live-labels: "1"
 spec:
   serviceName: {{ include "agenthive-instance.agentName" . }}
   replicas: {{ if .Values.stopped }}0{{ else }}1{{ end }}

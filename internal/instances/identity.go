@@ -15,6 +15,7 @@ import (
 // name and two instances can never contend for the same namespace.
 
 const (
+	liveLabelsLabel = "agenthive.io/live-labels"
 	// instanceNamespacePrefix is the prefix of every instance namespace.
 	instanceNamespacePrefix = "hive-"
 	// sandboxNamespaceSuffix is appended to an instance's namespace to

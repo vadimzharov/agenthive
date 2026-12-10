@@ -298,6 +298,10 @@ func (r *PostRenderer) Run(input *bytes.Buffer) (*bytes.Buffer, error) {
 			claimCopy.Namespace = r.namespace
 			claimCopy.APIVersion = "v1"
 			claimCopy.Kind = "PersistentVolumeClaim"
+			if claimCopy.Labels == nil {
+				claimCopy.Labels = map[string]string{}
+			}
+			claimCopy.Labels["agenthive.io/instance-id"] = strings.TrimSuffix(strings.TrimPrefix(r.namespace, "hive-"), "-build")
 			key := claimCopy.Kind + "/" + claimCopy.Name
 			if previous, ok := objectNames[key]; ok {
 				return nil, fmt.Errorf("extension %q and %s both define object %s", owner, ownerName(previous), key)
