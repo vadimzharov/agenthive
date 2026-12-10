@@ -1,0 +1,15 @@
+{{- if .Values.metrics.enabled }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: agenthive-metrics
+  namespace: {{ .Release.Namespace }}
+spec:
+  {{- if .Values.metrics.storage.storageClassName }}
+  storageClassName: {{ .Values.metrics.storage.storageClassName | quote }}
+  {{- end }}
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: {{ .Values.metrics.storage.size }}
+{{- end }}

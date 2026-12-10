@@ -2,6 +2,18 @@
 {{- $internal := $tls.internal | default dict -}}
 {{- $certManager := $internal.certManager | default dict -}}
 {{- $certManagerEnabled := and (hasKey $certManager "issuerRef") (not (empty $certManager.issuerRef)) -}}
+{{- if ne .Values.metrics.source "metrics-server" -}}
+{{- fail "metrics.source must be metrics-server" -}}
+{{- end -}}
+{{- $interval := .Values.metrics.interval | toString -}}
+{{- if not (regexMatch "^[0-9]+(m|h)$" $interval) -}}
+{{- fail "metrics.interval must be a duration of at least 1m" -}}
+{{- end -}}
+{{- $unit := regexFind "(m|h)$" $interval -}}
+{{- $amount := trimSuffix $unit $interval | int -}}
+{{- if and (eq $unit "m") (lt $amount 1) -}}
+{{- fail "metrics.interval must be at least 1m" -}}
+{{- end -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -80,6 +92,16 @@ spec:
               containerPort: 8443
             {{- end }}
           env:
+            {{- if .Values.metrics.enabled }}
+            - name: AGENTHIVE_METRICS_ENABLED
+              value: "true"
+            - name: AGENTHIVE_METRICS_SOURCE
+              value: {{ .Values.metrics.source | quote }}
+            - name: AGENTHIVE_METRICS_INTERVAL
+              value: {{ .Values.metrics.interval | quote }}
+            - name: AGENTHIVE_METRICS_DIR
+              value: /var/lib/agenthive/metrics
+            {{- end }}
             # `helm upgrade --reuse-values` from a release without an
             # `uploads` block leaves .Values.uploads unset, so fall back to
             # the chart default instead of failing the render.
@@ -235,9 +257,18 @@ spec:
             # extraction, which is rebuilt fresh every start anyway.
             - name: saved-configs
               mountPath: /var/lib/agenthive/saved-configs
+            {{- if .Values.metrics.enabled }}
+            - name: metrics
+              mountPath: /var/lib/agenthive/metrics
+            {{- end }}
       volumes:
         - name: tmp
           emptyDir: {}
         - name: saved-configs
           persistentVolumeClaim:
             claimName: agenthive-saved-configs
+        {{- if .Values.metrics.enabled }}
+        - name: metrics
+          persistentVolumeClaim:
+            claimName: agenthive-metrics
+        {{- end }}
