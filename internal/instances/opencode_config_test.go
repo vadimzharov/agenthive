@@ -38,6 +38,35 @@ func TestValidateOpencodeConfigJSON(t *testing.T) {
 	}
 }
 
+func TestValidateOpencodeSeedUpdate(t *testing.T) {
+	base := StoredSpec{OpencodeConfigJSON: `{"theme":"dark","model":"llm/fast"}`, LLMBaseURL: "https://gateway.example", LLMModels: []string{"fast", "steady"}}
+	changedJSON := `{"theme":"light","model":"llm/fast"}`
+	changedURL := "https://other.example"
+	for _, tc := range []struct {
+		name string
+		req  UpdateRequest
+		want bool
+	}{
+		{"omitted", UpdateRequest{}, false},
+		{"same full payload", UpdateRequest{OpencodeConfigJSON: ptr(`{"theme": "dark", "model": "llm/fast"}`), LLMBaseURL: base.LLMBaseURL, LLMModels: []string{"fast", "steady"}}, false},
+		{"changed json", UpdateRequest{OpencodeConfigJSON: &changedJSON}, true},
+		{"changed endpoint", UpdateRequest{LLMBaseURL: changedURL}, true},
+		{"changed model", UpdateRequest{LLMModels: []string{"steady", "fast"}}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := validateOpencodeSeedUpdate(base, tc.req)
+			if (err != nil) != tc.want {
+				t.Fatalf("error=%v, want error %v", err, tc.want)
+			}
+			if err != nil && err.Error() != opencodeSeedImmutableMessage {
+				t.Fatalf("error=%q", err)
+			}
+		})
+	}
+}
+
+func ptr(value string) *string { return &value }
+
 func TestBuildOpencodeConfigJSONLLMOnly(t *testing.T) {
 	// The k8s03 shape from issue #65: nothing typed by hand, the whole file
 	// comes from the LLM provider fields.

@@ -1552,6 +1552,11 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	if existing.Deleting {
 		return nil, ErrNotFound
 	}
+	if agentProfiles[AgentType(existing.AgentType)].SupportsOpencodeConfig {
+		if err := validateOpencodeSeedUpdate(*existing, req); err != nil {
+			return nil, err
+		}
+	}
 	if err := p.validateAgentDefinition(ctx, existing.AgentType); err != nil {
 		return nil, err
 	}

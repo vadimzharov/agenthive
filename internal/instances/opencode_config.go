@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -22,6 +23,46 @@ func validateOpencodeConfigJSON(content string) error {
 		return fmt.Errorf("opencodeConfigJson is not a valid JSON object: %w", err)
 	}
 	return nil
+}
+
+const opencodeSeedImmutableMessage = "opencode.json and the LLM endpoint are set at create; edit the file in the agent's TTY"
+
+func validateOpencodeSeedUpdate(existing StoredSpec, req UpdateRequest) error {
+	if req.OpencodeConfigJSON != nil {
+		incoming, err := normalizeOpencodeConfigJSON(*req.OpencodeConfigJSON)
+		if err != nil {
+			return err
+		}
+		stored, err := normalizeOpencodeConfigJSON(existing.OpencodeConfigJSON)
+		if err != nil {
+			return fmt.Errorf("stored opencode.json is invalid")
+		}
+		if incoming != stored {
+			return fmt.Errorf("%s", opencodeSeedImmutableMessage)
+		}
+	}
+	if req.LLMBaseURL != "" && req.LLMBaseURL != existing.LLMBaseURL {
+		return fmt.Errorf("%s", opencodeSeedImmutableMessage)
+	}
+	if req.LLMModels != nil && !slices.Equal(req.LLMModels, existing.LLMModels) {
+		return fmt.Errorf("%s", opencodeSeedImmutableMessage)
+	}
+	return nil
+}
+
+func normalizeOpencodeConfigJSON(content string) (string, error) {
+	if strings.TrimSpace(content) == "" {
+		return "", nil
+	}
+	var value interface{}
+	if err := json.Unmarshal([]byte(content), &value); err != nil {
+		return "", fmt.Errorf("opencodeConfigJson is not a valid JSON object: %w", err)
+	}
+	normalized, err := json.Marshal(value)
+	if err != nil {
+		return "", fmt.Errorf("normalizing opencodeConfigJson: %w", err)
+	}
+	return string(normalized), nil
 }
 
 // buildOpencodeConfigJSON produces the actual opencode.json content that
