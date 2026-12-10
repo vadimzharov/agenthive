@@ -140,7 +140,8 @@ func TestCachedLiveStateReaderTaskJobIsAuthoritative(t *testing.T) {
 	_ = corev1.AddToScheme(scheme)
 	_ = batchv1.AddToScheme(scheme)
 	job := &batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: "task", Namespace: "agent-ns", Labels: map[string]string{instanceIDLabel: "agent-id", liveLabelsKey: "1"}}}
-	reader := crfake.NewClientBuilder().WithScheme(scheme).WithObjects(job).Build()
+	ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "agent-ns", Labels: map[string]string{instanceIDLabel: "agent-id"}}}
+	reader := crfake.NewClientBuilder().WithScheme(scheme).WithObjects(job, ns).Build()
 	direct := kfake.NewSimpleClientset()
 	live := NewCachedLiveStateReader(direct, reader)
 	live.MarkSynced(true)
@@ -235,4 +236,32 @@ func BenchmarkCachedLiveStateReader100Agents(b *testing.B) {
 		b.ReportMetric(float64(after.TotalAlloc-before.TotalAlloc)/100, "B/agent-fixture-alloc")
 	}
 	runtime.KeepAlive(reader)
+}
+
+// The namespace marker alone (set before Helm re-renders the agent) must not
+// make the cache authoritative: the agent's Secrets may still be unlabeled.
+func TestCachedLiveStateReaderNamespaceMarkerAloneIsNotAuthoritative(t *testing.T) {
+	r, direct := cacheTestReader(t,
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "agent-ns", Labels: map[string]string{instanceIDLabel: "agent-id", liveLabelsKey: "1"}}},
+		&appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Name: "agent", Namespace: "agent-ns", Labels: map[string]string{instanceIDLabel: "agent-id"}}},
+	)
+	_, _ = r.Client().CoreV1().Secrets("agent-ns").Get(context.Background(), "agent-env", metav1.GetOptions{})
+	if len(direct.Actions()) != 1 {
+		t.Fatalf("want one direct read for a namespace without a marked workload, got %#v", direct.Actions())
+	}
+}
+
+// The BuildKit namespace has no marked workload of its own; the agent's
+// marked StatefulSet in its main namespace makes it authoritative.
+func TestCachedLiveStateReaderBuildNamespaceFollowsAgent(t *testing.T) {
+	objects := append(authorityObjects(),
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "agent-ns-build", Labels: map[string]string{instanceIDLabel: "agent-id"}}},
+	)
+	r, direct := cacheTestReader(t, objects...)
+	if _, err := r.Client().AppsV1().Deployments("agent-ns-build").Get(context.Background(), "buildkitd", metav1.GetOptions{}); err == nil {
+		t.Fatal("expected an authoritative miss")
+	}
+	if len(direct.Actions()) != 0 {
+		t.Fatalf("build namespace read went direct: %#v", direct.Actions())
+	}
 }

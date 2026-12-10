@@ -135,17 +135,19 @@ triggers capturing its output. The API reads the phase from status.
 **The agent list reads a separate live-state cache.** It selects Kubernetes
 Namespaces, StatefulSets, Jobs, Deployments, Pods and persistent volume claims
 by `agenthive.io/instance-id`; Secrets and ConfigMaps are watched as
-metadata-only objects. The `agenthive.io/live-labels: "1"` marker on an agent
-namespace, StatefulSet or Job identifies when cached results are authoritative,
-including authoritative absence. Before the cache's first sync, or while an
+metadata-only objects. Cached results, including "not found", count for an
+agent once its StatefulSet or Job carries the `agenthive.io/live-labels: "1"`
+marker: Helm adds it in the same render that labels the agent's other
+objects. The marker on the agent's namespace alone is not enough, because
+AgentHive sets it before that render. Before the cache's first sync, or while an
 agent has no authority marker, the list reads directly. During a watch relist
 it serves the last synchronized snapshot. If a persistent workload reports
 replicas but has no labeled pods in the cache, the reader checks pods directly
 for that rollout. It also checks PVCs directly when the authoritative
 StatefulSet refers to persistent volume claims but no labeled PVC appears in
 the cache. The
-BuildKit namespace uses its agent namespace's marker to authorize cached
-Deployment and metadata results.
+BuildKit namespace follows its agent: the agent's marked StatefulSet makes
+cached results authoritative there too.
 
 **It says why a workload isn't ready** (issue #42). `status.workloadMessage`
 comes from the agent's pod rather than the StatefulSet's replica count: the

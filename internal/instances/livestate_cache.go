@@ -41,41 +41,35 @@ func (r *CachedLiveStateReader) Client() kubernetes.Interface {
 }
 func (r *CachedLiveStateReader) MarkSynced(synced bool) { r.synced.Store(synced) }
 
+// authoritative reports whether the cache may answer for namespace ns,
+// including "not found". It does once the cache has synced and a StatefulSet
+// or Job of the agent that owns ns carries the live-labels marker: Helm puts
+// the marker there in the same render that labels the agent's other objects
+// (#814). The namespace's own marker is not enough, because AgentHive sets it
+// before that render, so an agent whose Update is pending or failed would
+// otherwise read its still-unlabeled Secrets and ConfigMaps as missing. The
+// owning agent comes from the namespace's instance-ID label, which also
+// covers its BuildKit namespace (no workload of its own carries the marker).
 func (r *CachedLiveStateReader) authoritative(ctx context.Context, ns string) bool {
 	if !r.synced.Load() || r.reader == nil {
 		return false
 	}
+	id := ""
+	var own corev1.Namespace
+	if err := r.reader.Get(ctx, client.ObjectKey{Name: ns}, &own); err == nil {
+		id = own.Labels[instanceIDLabel]
+	}
+	if id == "" {
+		return false
+	}
+	marked := client.MatchingLabels{instanceIDLabel: id, liveLabelsKey: "1"}
 	var sts appsv1.StatefulSetList
-	if err := r.reader.List(ctx, &sts, client.InNamespace(ns)); err == nil {
-		for i := range sts.Items {
-			if sts.Items[i].Labels[liveLabelsKey] == "1" {
-				return true
-			}
-		}
+	if err := r.reader.List(ctx, &sts, marked); err == nil && len(sts.Items) > 0 {
+		return true
 	}
 	var jobs batchv1.JobList
-	if err := r.reader.List(ctx, &jobs, client.InNamespace(ns)); err == nil {
-		for i := range jobs.Items {
-			if jobs.Items[i].Labels[liveLabelsKey] == "1" {
-				return true
-			}
-		}
-	}
-	// The BuildKit namespace has no StatefulSet or Job. Its instance-ID label
-	// associates it with the authoritative main namespace.
-	var namespaces corev1.NamespaceList
-	if err := r.reader.List(ctx, &namespaces); err == nil {
-		own := &corev1.Namespace{}
-		if err := r.reader.Get(ctx, client.ObjectKey{Name: ns}, own); err == nil {
-			id := own.Labels[instanceIDLabel]
-			if id != "" {
-				for i := range namespaces.Items {
-					if namespaces.Items[i].Labels[instanceIDLabel] == id && namespaces.Items[i].Labels[liveLabelsKey] == "1" {
-						return true
-					}
-				}
-			}
-		}
+	if err := r.reader.List(ctx, &jobs, marked); err == nil && len(jobs.Items) > 0 {
+		return true
 	}
 	return false
 }
