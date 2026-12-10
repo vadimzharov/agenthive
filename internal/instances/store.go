@@ -106,23 +106,27 @@ type Store struct {
 	dyn       dynamic.Interface
 	namespace string
 	changeMu  sync.RWMutex
-	onChange  func()
+	onChange  func(string)
 }
 
-func (s *Store) setOnChange(fn func()) {
+func (s *Store) setOnChange(fn func(string)) {
 	s.changeMu.Lock()
 	s.onChange = fn
 	s.changeMu.Unlock()
 }
 
-func (s *Store) notifyChange() {
+func (s *Store) notifyChange(id string) {
 	s.changeMu.RLock()
 	fn := s.onChange
 	s.changeMu.RUnlock()
 	if fn != nil {
-		fn()
+		fn(id)
 	}
 }
+
+// SetChangeNotifier registers a best-effort callback for AgentInstance status
+// changes. Notifications may be coalesced; consumers should always re-read.
+func (s *Store) SetChangeNotifier(fn func(string)) { s.setOnChange(fn) }
 
 func NewStore(client kubernetes.Interface, dyn dynamic.Interface, namespace string) *Store {
 	return &Store{client: client, dyn: dyn, namespace: namespace}
@@ -589,7 +593,11 @@ func (s *Store) updateStatus(ctx context.Context, cr *v1alpha1.AgentInstance) (*
 	if err != nil {
 		return nil, fmt.Errorf("writing AgentInstance status: %w", err)
 	}
-	return fromUnstructured(updated)
+	result, err := fromUnstructured(updated)
+	if err == nil {
+		s.notifyChange(cr.Name)
+	}
+	return result, err
 }
 
 // claimName atomically reserves spec.Name for spec.ID using a per-owner

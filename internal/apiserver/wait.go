@@ -20,6 +20,42 @@ type waitLimiter struct {
 	active map[string]int
 }
 
+type instanceWaitHub struct {
+	mu        sync.Mutex
+	listeners map[string]map[chan struct{}]struct{}
+}
+
+func (h *instanceWaitHub) subscribe(id string) (<-chan struct{}, func()) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.listeners == nil {
+		h.listeners = make(map[string]map[chan struct{}]struct{})
+	}
+	ch := make(chan struct{}, 1)
+	if h.listeners[id] == nil {
+		h.listeners[id] = make(map[chan struct{}]struct{})
+	}
+	h.listeners[id][ch] = struct{}{}
+	return ch, func() {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		delete(h.listeners[id], ch)
+		if len(h.listeners[id]) == 0 {
+			delete(h.listeners, id)
+		}
+	}
+}
+func (h *instanceWaitHub) notify(id string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for ch := range h.listeners[id] {
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
+	}
+}
+
 func (s *Server) waitIdentity(r *http.Request) (func(), bool) {
 	id := identityFromContext(r.Context())
 	key := "user:" + id.Subject
@@ -31,7 +67,7 @@ func (s *Server) waitIdentity(r *http.Request) (func(), bool) {
 
 // waitForRead re-reads the resource at a coarse interval, so a client
 // disconnect cancels promptly and timeout responses contain the latest body.
-func waitForRead(ctx context.Context, seconds int, read func() (bool, error)) error {
+func waitForRead(ctx context.Context, seconds int, changes <-chan struct{}, read func() (bool, error)) error {
 	if seconds == 0 {
 		return nil
 	}
@@ -45,6 +81,14 @@ func waitForRead(ctx context.Context, seconds int, read func() (bool, error)) er
 			return ctx.Err()
 		case <-timer.C:
 			return nil
+		case <-changes:
+			terminal, err := read()
+			if err != nil {
+				return err
+			}
+			if terminal {
+				return nil
+			}
 		case <-ticker.C:
 			terminal, err := read()
 			if err != nil {

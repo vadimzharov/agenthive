@@ -102,6 +102,12 @@ type Provisioner struct {
 	instanceListFlight     singleflight.Group
 }
 
+// SetInstanceChangeNotifier installs a callback invoked after an instance
+// status write. Notifications are hints; readers must re-fetch the instance.
+func (p *Provisioner) SetInstanceChangeNotifier(fn func(string)) {
+	p.store.SetChangeNotifier(fn)
+}
+
 const instanceListCacheTTL = 2 * time.Second
 
 func (p *Provisioner) invalidateInstanceList() {

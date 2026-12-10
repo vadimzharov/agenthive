@@ -72,7 +72,9 @@ func (s *Server) handleGetTask(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer release()
-		_ = waitForRead(r.Context(), seconds, func() (bool, error) {
+		changes, unsubscribe := s.instanceWaitHub.subscribe(id)
+		defer unsubscribe()
+		waitErr := waitForRead(r.Context(), seconds, changes, func() (bool, error) {
 			latest, e := s.provisioner.TaskRecord(r.Context(), id, r.PathValue("taskId"))
 			if e != nil {
 				return false, e
@@ -80,6 +82,10 @@ func (s *Server) handleGetTask(w http.ResponseWriter, r *http.Request) {
 			record = latest
 			return latest.Status == "Succeeded" || latest.Status == "Failed" || latest.Status == "Cancelled", nil
 		})
+		if waitErr != nil && r.Context().Err() == nil {
+			writeTaskError(w, waitErr)
+			return
+		}
 		if r.Context().Err() != nil {
 			return
 		}

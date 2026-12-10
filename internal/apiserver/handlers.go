@@ -242,7 +242,9 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer release()
-		_ = waitForRead(r.Context(), seconds, func() (bool, error) {
+		changes, unsubscribe := s.instanceWaitHub.subscribe(spec.ID)
+		defer unsubscribe()
+		waitErr := waitForRead(r.Context(), seconds, changes, func() (bool, error) {
 			latest, e := s.provisioner.GetByID(r.Context(), spec.ID)
 			if e != nil {
 				return false, e
@@ -250,6 +252,10 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 			inst = latest
 			return latest.TaskStatus == "Succeeded" || latest.TaskStatus == "Failed" || latest.TaskStatus == "Cancelled", nil
 		})
+		if waitErr != nil && r.Context().Err() == nil {
+			writeError(w, http.StatusInternalServerError, waitErr)
+			return
+		}
 		if r.Context().Err() != nil {
 			return
 		}
