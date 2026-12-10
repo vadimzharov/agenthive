@@ -3888,6 +3888,7 @@ paths:
               schema: { $ref: "#/components/schemas/TaskHandoffSettings" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/InternalError" }
     put:
       operationId: setTaskHandoffSettings
       x-agenthive-access-level: admin
@@ -6799,9 +6800,6 @@ components:
             `k8s-sandbox` grants the scoped sandbox role; `k8s-awareness`
             adds a skill. Example:
             `{"toolbox": {}, "browser": {"web": {"external": true, "host": "b.example.com"}}, "buildkit": {"registryCredentialIds": ["<credential-id>"]}}`.
-        handoff:
-          $ref: "#/components/schemas/TaskHandoffRequest"
-          description: Optional handoff request or opt-out.
         repos:
           type: array
           items:
@@ -7943,8 +7941,12 @@ components:
           type: boolean
           description: Whether the task captured a CLI session, so it can be continued with `continueTask`.
         handoff:
-          $ref: "#/components/schemas/TaskHandoffSummary"
+          type: [object, 'null']
           description: Current handoff state and outcome.
+          properties:
+            state: { type: string, enum: [pending, submitted, missing, invalid, disabled] }
+            outcome: { type: string, enum: [unspecified, completed, partial, blocked, failed] }
+          required: [state, outcome]
         continuedFrom:
           type: string
           pattern: "^[0-9a-f]{16}$"
@@ -7968,6 +7970,13 @@ components:
           description: >
             Required. Task instructions (1 byte to 64 KiB, valid UTF-8).
             This is the agent's natural-language prompt, not a shell command.
+        handoff:
+          type: [object, 'null']
+          description: Optional handoff request or opt-out.
+          additionalProperties: false
+          properties:
+            enabled: { type: boolean }
+            request: { type: string, maxLength: 2048 }
         repos:
           type: array
           items:

@@ -933,11 +933,11 @@ func (p *Provisioner) cancelActiveTask(ctx context.Context, id, reason string) e
 				}
 			}
 		}
-		var output string
 		if target.PodName != "" {
-			output, _ = p.taskExec().Run(ctx, target, []string{"tail", "-c", fmt.Sprint(maxTaskOutputBytes), taskOutputPath(req.ID)}, nil)
-		}
-		if err := p.store.SaveTaskRecord(ctx, id, rec, output); err != nil {
+			if err := p.finishTask(ctx, id, rec, "Cancelled", rec.Reason, target); err != nil {
+				return err
+			}
+		} else if err := p.store.SaveTaskRecord(ctx, id, rec, ""); err != nil {
 			return err
 		}
 	}

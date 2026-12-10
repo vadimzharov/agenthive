@@ -285,9 +285,8 @@ func (s *Store) TaskHandoff(ctx context.Context, instanceID, taskID string, summ
 	}
 	cm, err := s.client.CoreV1().ConfigMaps(s.namespace).Get(ctx, taskOutputRecordName(instanceID, taskID), metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
-		return TaskHandoff{}, ErrTaskNotFound
-	}
-	if err != nil {
+		cm = &corev1.ConfigMap{}
+	} else if err != nil {
 		return TaskHandoff{}, err
 	}
 	result := TaskHandoff{TaskID: taskID, State: TaskHandoffMissing, Outcome: TaskHandoffUnspecified, Artifacts: []string{}}

@@ -48,8 +48,8 @@ type TaskHandoff struct {
 	Artifacts  []string           `json:"artifacts"`
 	Body       string             `json:"body"`
 	SizeBytes  int                `json:"sizeBytes"`
-	CapturedAt *time.Time         `json:"capturedAt,omitempty"`
-	Reason     string             `json:"reason,omitempty"`
+	CapturedAt *time.Time         `json:"capturedAt"`
+	Reason     string             `json:"reason"`
 }
 
 type TaskHandoffRequest struct {

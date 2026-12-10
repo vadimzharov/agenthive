@@ -221,6 +221,7 @@ func TestOpenAPIDocumentedResponsePoliciesMatchHandlers(t *testing.T) {
 		"GET /api/instances/{id}/tasks/{taskId}":         {"200", "401", "403", "404", "500"},
 		"DELETE /api/instances/{id}/tasks/{taskId}":      {"202", "204", "401", "403", "404"},
 		"GET /api/instances/{id}/tasks/{taskId}/output":  {"200", "401", "403", "404", "409", "500"},
+		"GET /api/instances/{id}/tasks/{taskId}/handoff": {"200", "401", "403", "404", "500"},
 		"GET /api/instances/{id}/tasks/{taskId}/logs":    {"200", "401", "403", "404", "409", "500"},
 		"GET /api/instances/{id}/terminal/":              {"200", "302", "400", "401", "403", "404", "500", "502"},
 		"GET /api/instances/{id}/browser/":               {"200", "302", "400", "401", "403", "404", "500", "502"},
@@ -274,6 +275,8 @@ func TestOpenAPIDocumentedResponsePoliciesMatchHandlers(t *testing.T) {
 		// Harness tool images
 		"GET /api/settings/harness-tool-images": {"200", "401", "403", "500"},
 		"PUT /api/settings/harness-tool-images": {"200", "400", "401", "403", "415"},
+		"GET /api/settings/task-handoff":        {"200", "401", "403", "500"},
+		"PUT /api/settings/task-handoff":        {"200", "400", "401", "403"},
 		// Capability fleet settings
 		"GET /api/capabilities/{id}/fleet-settings": {"200", "401", "403", "404", "500"},
 		"PUT /api/capabilities/{id}/fleet-settings": {"200", "400", "401", "403", "404", "415"},
@@ -407,6 +410,8 @@ func TestOpenAPILifecycleResponseContracts(t *testing.T) {
 		{"get", "/api/settings/harness-runtime-image", "200", "RuntimeImage"},
 		{"put", "/api/settings/harness-runtime-image", "200", "RuntimeImage"},
 		{"get", "/api/settings/harness-tool-images", "200", "array:HarnessToolImage"},
+		{"get", "/api/settings/task-handoff", "200", "TaskHandoffSettings"},
+		{"put", "/api/settings/task-handoff", "200", "TaskHandoffSettings"},
 		{"put", "/api/settings/harness-tool-images", "200", "array:HarnessToolImage"},
 		// Capability catalog
 		{"get", "/api/capabilities", "200", "array:CapabilityInfo"},
