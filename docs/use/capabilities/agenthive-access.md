@@ -17,8 +17,8 @@ finished task children are cleaned up after the configured fleet TTL
 
 ## How it works
 
-The agent receives an instance-scoped API key that can read the parent
-agent and manage only its direct children. The key has no expiry. The
+The agent receives an instance-scoped API key that can read its own agent
+record and manage only its direct children. The key has no expiry. The
 agent reaches AgentHive through the internal HTTPS listener
 (`AGENTHIVE_URL` and `AGENTHIVE_CA_FILE`).
 
@@ -32,8 +32,9 @@ agent reaches AgentHive through the internal HTTPS listener
 
 ## Security
 
-- The instance key is children-only: it can't read or change the parent,
-  siblings, or unrelated agents.
+- The instance key is children-only: apart from reading its own agent
+  record, it can't read or change any agent other than the orchestrator's
+  direct children.
 - An orchestrator can attach credentials, repositories, custom skills, and
   saved configs to children. A child can use what it receives and can
   consume compute. Give the orchestrator only the permissions it needs,
