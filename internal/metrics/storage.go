@@ -12,16 +12,55 @@ import (
 )
 
 type Sample struct {
-	Time          time.Time `json:"t"`
-	Pod           string    `json:"pod"`
-	Component     string    `json:"component"`
-	Container     string    `json:"container"`
-	CPUMillicores int64     `json:"cpuMillicores"`
-	MemoryBytes   int64     `json:"memoryBytes"`
-	CPURequest    int64     `json:"cpuRequest,omitempty"`
-	CPULimit      int64     `json:"cpuLimit,omitempty"`
-	MemoryRequest int64     `json:"memoryRequest,omitempty"`
-	MemoryLimit   int64     `json:"memoryLimit,omitempty"`
+	Time          time.Time
+	Pod           string
+	Component     string
+	Container     string
+	CPUMillicores int64
+	MemoryBytes   int64
+	CPURequest    int64
+	CPULimit      int64
+	MemoryRequest int64
+	MemoryLimit   int64
+}
+
+// MarshalJSON keeps the append-only history compact: unix seconds and short
+// keys avoid repeating verbose field names on every container sample.
+func (s Sample) MarshalJSON() ([]byte, error) {
+	type wire struct {
+		T int64  `json:"t"`
+		P string `json:"p,omitempty"`
+		O string `json:"o,omitempty"`
+		C string `json:"c,omitempty"`
+		U int64  `json:"u"`
+		M int64  `json:"m"`
+		R int64  `json:"r,omitempty"`
+		L int64  `json:"l,omitempty"`
+		Q int64  `json:"q,omitempty"`
+		X int64  `json:"x,omitempty"`
+	}
+	return json.Marshal(wire{s.Time.Unix(), s.Pod, s.Component, s.Container, s.CPUMillicores, s.MemoryBytes, s.CPURequest, s.CPULimit, s.MemoryRequest, s.MemoryLimit})
+}
+
+func (s *Sample) UnmarshalJSON(data []byte) error {
+	type wire struct {
+		T int64  `json:"t"`
+		P string `json:"p"`
+		O string `json:"o"`
+		C string `json:"c"`
+		U int64  `json:"u"`
+		M int64  `json:"m"`
+		R int64  `json:"r"`
+		L int64  `json:"l"`
+		Q int64  `json:"q"`
+		X int64  `json:"x"`
+	}
+	var w wire
+	if err := json.Unmarshal(data, &w); err != nil {
+		return err
+	}
+	*s = Sample{Time: time.Unix(w.T, 0), Pod: w.P, Component: w.O, Container: w.C, CPUMillicores: w.U, MemoryBytes: w.M, CPURequest: w.R, CPULimit: w.L, MemoryRequest: w.Q, MemoryLimit: w.X}
+	return nil
 }
 
 type Store struct{ Dir string }
