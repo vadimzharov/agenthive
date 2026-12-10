@@ -42,7 +42,7 @@ func TestRenderedLiveObjectsCarryInstanceLabels(t *testing.T) {
 							t.Fatal(err)
 						}
 						id := obj.Labels[instanceIDLabel]
-						if id == "" || obj.Labels[liveLabelsLabel] != "1" || obj.Spec.Template.Labels[instanceIDLabel] != id {
+						if id != "testid" || obj.Labels[liveLabelsLabel] != "1" || obj.Spec.Template.Labels[instanceIDLabel] != id {
 							t.Errorf("StatefulSet labels are incomplete: %#v template=%#v", obj.Labels, obj.Spec.Template.Labels)
 						}
 						seen["workload"] = true
@@ -52,11 +52,11 @@ func TestRenderedLiveObjectsCarryInstanceLabels(t *testing.T) {
 							t.Fatal(err)
 						}
 						if obj.Name == "test-clone-repo" || strings.HasSuffix(obj.Name, "-clone-repo") {
-							if obj.Labels[liveLabelsLabel] != "1" || obj.Spec.Template.Labels[instanceIDLabel] == "" {
+							if obj.Labels[instanceIDLabel] != "testid" || obj.Labels[liveLabelsLabel] != "1" || obj.Spec.Template.Labels[instanceIDLabel] != "testid" {
 								t.Errorf("clone Job labels are incomplete: %#v template=%#v", obj.Labels, obj.Spec.Template.Labels)
 							}
 							seen["clone"] = true
-						} else if obj.Spec.Template.Labels[instanceIDLabel] == "" || obj.Labels[liveLabelsLabel] != "1" {
+						} else if obj.Labels[instanceIDLabel] != "testid" || obj.Spec.Template.Labels[instanceIDLabel] != "testid" || obj.Labels[liveLabelsLabel] != "1" {
 							t.Errorf("task Job labels are incomplete: %#v template=%#v", obj.Labels, obj.Spec.Template.Labels)
 						} else {
 							seen["workload"] = true
@@ -66,18 +66,18 @@ func TestRenderedLiveObjectsCarryInstanceLabels(t *testing.T) {
 						if err := yaml.Unmarshal([]byte(doc), &obj); err != nil {
 							t.Fatal(err)
 						}
-						if obj.Spec.Template.Labels[instanceIDLabel] == "" {
+						if obj.Labels[instanceIDLabel] != "testid" || obj.Spec.Template.Labels[instanceIDLabel] != "testid" {
 							t.Errorf("Deployment pod template missing instance label: %#v", obj.Spec.Template.Labels)
 						}
 						seen["deployment"] = true
 					case "PersistentVolumeClaim":
-						if meta.Metadata.Labels[instanceIDLabel] == "" {
+						if meta.Metadata.Labels[instanceIDLabel] != "testid" {
 							t.Errorf("PVC %s missing instance label", metaName(doc))
 						}
 					case "Secret", "ConfigMap":
 						name := metaName(doc)
 						if strings.Contains(name, "server-auth") || strings.Contains(name, "agent-files") || strings.Contains(name, "agent-entrypoint") || strings.Contains(name, "skill-") || name == "browser-auth" {
-							if meta.Metadata.Labels[instanceIDLabel] == "" {
+							if meta.Metadata.Labels[instanceIDLabel] != "testid" {
 								t.Errorf("%s %s missing instance label", meta.Kind, name)
 							}
 						}
