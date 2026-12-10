@@ -4,7 +4,7 @@ import { downsampleTooltip, formatCPU, formatMemory, peakPercent } from "../../l
 const W = 600, H = 120, LEFT = 40, RIGHT = 590, TOP = 8, BOTTOM = 96;
 const niceMax = (n) => [0.1, 0.25, 0.5, 1, 2, 2.5, 4, 5, 8, 10, 16].find((v) => v >= n) || Math.ceil(n);
 
-export function MetricsChart({ kind, points, runs = [], limit, request, range, hover, onHover, collecting }) {
+export function MetricsChart({ kind, points, runs = [], limit, request, range, hover, onHover, collecting, stopped = false }) {
   const cpu = kind === "cpu";
   const value = (p) => cpu ? p.cpuMillicores / 1000 : p.memoryBytes / 1073741824;
   const fmt = cpu ? formatCPU : formatMemory;
@@ -43,9 +43,11 @@ export function MetricsChart({ kind, points, runs = [], limit, request, range, h
   const paths = plot.map((chunk) => chunk.map((p, i) => `${i ? "L" : "M"}${x(p.t)},${y(p.v)}`).join(" "));
   const allPts = plot.flat();
   const gaps = plot.slice(1).map((chunk, i) => [plot[i].at(-1).t + sampleMs, chunk[0].t]).filter(([a, b]) => b - a >= sampleMs * 2.5);
+  if (stopped && allPts.length) gaps.push([allPts.at(-1).t + sampleMs, now]);
+  const valueIsCurrent = !!last && collecting && now - +new Date(last.t) <= Math.max(90000, sampleMs * 1.5);
   return <div className="min-w-0">
     <div className="mb-1 flex items-center gap-2 text-[11px]"><b className="uppercase tracking-wide text-muted-foreground">{cpu ? "CPU" : "Memory"}</b>
-      <span> {last ? <><span className="text-muted-foreground">{collecting ? "now" : "last"}</span> <b>{fmt(value(last))}</b>{!collecting && <span className="text-muted-foreground"> · {new Date(last.t).toLocaleTimeString()}</span>}</> : <span className="text-muted-foreground">no samples in this range</span>}</span>
+      <span> {last ? <><span className="text-muted-foreground">{valueIsCurrent ? "now" : "last"}</span> <b>{fmt(value(last))}</b>{!valueIsCurrent && <span className="text-muted-foreground"> · {new Date(last.t).toLocaleTimeString()}</span>}</> : <span className="text-muted-foreground">no samples in this range</span>}</span>
       {peak > 0 && <span className={warning ? "text-amber-400" : "text-muted-foreground"}>peak <b>{fmt(cpu ? peak * 1000 : peak * 1073741824)}</b>{metricLimit ? ` (${Math.round(peak / metricLimit * 100)}% of limit)` : ""}{warning ? " ⚠" : ""}</span>}
     </div>
     <div className="relative">

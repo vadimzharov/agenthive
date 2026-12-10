@@ -81,8 +81,8 @@ export function MetricsTab({ instance, status }) {
             {(component === "clone" || component === "clone-job") && <div className="px-4 pt-3 text-[11px] text-amber-400">ⓘ short-lived; some runs may have no samples</div>}
             {series.map((s, index) => <div key={`${s.container}-${index}`} className="grid grid-cols-1 gap-4 border-b border-border/70 p-4 last:border-b-0 lg:grid-cols-[145px_minmax(0,1fr)_minmax(0,1fr)]">
               <div className="space-y-1 text-[11px]"><b className="font-mono text-xs">{s.container}</b><div className="pt-2 text-muted-foreground">requests {unit(s.requests?.cpuMillicores, formatCPU)}, {unit(s.requests?.memoryBytes, formatMemory)}</div><div className="text-muted-foreground">limits {unit(s.limits?.cpuMillicores, formatCPU)}, {unit(s.limits?.memoryBytes, formatMemory)}</div></div>
-              <MetricsChart kind="cpu" points={s.points || []} runs={s.runs} limit={s.limits} request={s.requests} range={range} hover={hover} onHover={setHover} collecting={!unavailable}/>
-              <MetricsChart kind="mem" points={s.points || []} runs={s.runs} limit={s.limits} request={s.requests} range={range} hover={hover} onHover={setHover} collecting={!unavailable}/>
+              <MetricsChart kind="cpu" points={s.points || []} runs={s.runs} limit={s.limits} request={s.requests} range={range} hover={hover} onHover={setHover} collecting={!unavailable} stopped={instance.spec.stopped && component !== "buildkit"}/>
+              <MetricsChart kind="mem" points={s.points || []} runs={s.runs} limit={s.limits} request={s.requests} range={range} hover={hover} onHover={setHover} collecting={!unavailable} stopped={instance.spec.stopped && component !== "buildkit"}/>
             </div>)}
           </section>;
         })}
