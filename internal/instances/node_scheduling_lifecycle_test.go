@@ -1,0 +1,92 @@
+package instances
+
+import (
+	"context"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+)
+
+// TestNodeSchedulingCreateUpdateLifecycle covers the stored values through
+// Create, Update (edit) and UpdateInstance (the Update action), with the
+// admin setting on and then off (issue #793).
+func TestNodeSchedulingCreateUpdateLifecycle(t *testing.T) {
+	p, _ := newReconcileTestProvisioner(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	go fakeController(ctx, p.store)
+
+	if err := p.agentSettings.SetAllowNodeScheduling(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	selector := map[string]string{"pool.example.com/type": "agents"}
+	tolerations := []Toleration{{Key: "dedicated", Operator: "Equal", Value: "agents", Effect: "NoSchedule"}}
+
+	// Setting on: Create stores the values.
+	inst, err := p.Create(ctx, CreateRequest{Name: "sched", AgentType: "claude", NodeSelector: selector, Tolerations: tolerations}, true)
+	if err != nil {
+		t.Fatalf("Create with node scheduling: %v", err)
+	}
+	if !reflect.DeepEqual(inst.Spec.NodeSelector, selector) || !reflect.DeepEqual(inst.Spec.Tolerations, tolerations) {
+		t.Fatalf("stored nodeSelector=%v tolerations=%v, want %v %v", inst.Spec.NodeSelector, inst.Spec.Tolerations, selector, tolerations)
+	}
+	id := inst.Spec.ID
+
+	// Setting on: invalid values are rejected on edit.
+	bad := map[string]string{"bad key!": "x"}
+	if _, err := p.Update(ctx, id, UpdateRequest{NodeSelector: &bad}, true); err == nil {
+		t.Fatal("Update with an invalid nodeSelector key succeeded")
+	}
+
+	// Setting on: an edit that omits the fields keeps them.
+	updated, err := p.Update(ctx, id, UpdateRequest{}, true)
+	if err != nil {
+		t.Fatalf("Update without scheduling fields: %v", err)
+	}
+	if !reflect.DeepEqual(updated.Spec.NodeSelector, selector) {
+		t.Fatalf("nodeSelector after omitted-field edit = %v, want %v", updated.Spec.NodeSelector, selector)
+	}
+
+	// Setting off: an edit that sets values is rejected.
+	if err := p.agentSettings.SetAllowNodeScheduling(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Update(ctx, id, UpdateRequest{NodeSelector: &selector}, true); err == nil || !strings.Contains(err.Error(), "not allowed") {
+		t.Fatalf("Update with values while disabled: err=%v, want not allowed", err)
+	}
+	if _, err := p.Update(ctx, id, UpdateRequest{Tolerations: tolerations}, true); err == nil || !strings.Contains(err.Error(), "not allowed") {
+		t.Fatalf("Update with tolerations while disabled: err=%v, want not allowed", err)
+	}
+
+	// Setting off: an edit without values succeeds and clears what was stored.
+	cleared, err := p.Update(ctx, id, UpdateRequest{}, true)
+	if err != nil {
+		t.Fatalf("Update without values while disabled: %v", err)
+	}
+	if len(cleared.Spec.NodeSelector) != 0 || len(cleared.Spec.Tolerations) != 0 {
+		t.Fatalf("after edit while disabled: nodeSelector=%v tolerations=%v, want both cleared", cleared.Spec.NodeSelector, cleared.Spec.Tolerations)
+	}
+
+	// The Update action (UpdateInstance) also clears stored values while off.
+	if err := p.agentSettings.SetAllowNodeScheduling(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	second, err := p.Create(ctx, CreateRequest{Name: "sched-action", AgentType: "claude", NodeSelector: selector, Tolerations: tolerations}, true)
+	if err != nil {
+		t.Fatalf("second Create: %v", err)
+	}
+	if err := p.agentSettings.SetAllowNodeScheduling(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpdateInstance(ctx, second.Spec.ID, false); err != nil {
+		t.Fatalf("UpdateInstance while disabled: %v", err)
+	}
+	stored, err := p.store.GetByID(ctx, second.Spec.ID)
+	if err != nil {
+		t.Fatalf("GetByID: %v", err)
+	}
+	if len(stored.NodeSelector) != 0 || len(stored.Tolerations) != 0 {
+		t.Fatalf("after Update action while disabled: nodeSelector=%v tolerations=%v, want both cleared", stored.NodeSelector, stored.Tolerations)
+	}
+}
