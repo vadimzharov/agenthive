@@ -100,13 +100,14 @@ type workloadKind struct {
 
 type workloadState struct {
 	workloadKind
-	replicas           int32
-	generation         int64
-	observedGeneration int64
-	updatedReplicas    int32
-	readyReplicas      int32
-	createdAt          metav1.Time
-	selector           map[string]string
+	replicas                int32
+	generation              int64
+	observedGeneration      int64
+	updatedReplicas         int32
+	readyReplicas           int32
+	progressDeadlineMessage string
+	createdAt               metav1.Time
+	selector                map[string]string
 }
 
 // computeLiveStatus is computeStatus's view of the cluster itself.
@@ -168,7 +169,7 @@ func getWorkloadState(ctx context.Context, clientset kubernetes.Interface, w wor
 		if dep.Spec.Selector != nil {
 			selector = dep.Spec.Selector.MatchLabels
 		}
-		return workloadState{workloadKind: w, replicas: replicas, generation: dep.Generation, observedGeneration: dep.Status.ObservedGeneration, updatedReplicas: dep.Status.UpdatedReplicas, readyReplicas: dep.Status.ReadyReplicas, createdAt: dep.CreationTimestamp, selector: selector}, nil
+		return workloadState{workloadKind: w, replicas: replicas, generation: dep.Generation, observedGeneration: dep.Status.ObservedGeneration, updatedReplicas: dep.Status.UpdatedReplicas, readyReplicas: dep.Status.ReadyReplicas, progressDeadlineMessage: deploymentProgressDeadlineMessage(dep.Status.Conditions), createdAt: dep.CreationTimestamp, selector: selector}, nil
 	case "StatefulSet":
 		sts, err := clientset.AppsV1().StatefulSets(w.namespace).Get(ctx, w.name, metav1.GetOptions{})
 		if err != nil {
@@ -227,6 +228,9 @@ func workloadStatePhase(ctx context.Context, clientset kubernetes.Interface, sta
 	if state.replicas == 0 {
 		return PhaseRunning, ""
 	}
+	if state.workloadKind.kind == "Deployment" && state.progressDeadlineMessage != "" {
+		return PhaseDegraded, fmt.Sprintf("%s: %s", name, state.progressDeadlineMessage)
+	}
 	if state.observedGeneration >= state.generation && state.updatedReplicas == state.replicas && state.readyReplicas == state.replicas {
 		return PhaseRunning, ""
 	}
@@ -237,6 +241,7 @@ func workloadStatePhase(ctx context.Context, clientset kubernetes.Interface, sta
 	var firstReason string
 	var podAge time.Duration
 	rollout := state.observedGeneration < state.generation || state.updatedReplicas < state.replicas
+	// StatefulSets have no ProgressDeadlineExceeded condition; they retain the pod age behavior below.
 	var newestPod *corev1.Pod
 	for i := range pods.Items {
 		pod := &pods.Items[i]
@@ -268,6 +273,12 @@ func workloadStatePhase(ctx context.Context, clientset kubernetes.Interface, sta
 				return PhaseDegraded, fmt.Sprintf("%s: %s", name, reason)
 			}
 		}
+		if newestPod.Status.Phase == corev1.PodRunning && podReady(newestPod) {
+			return PhaseProvisioning, fmt.Sprintf("starting: %s %d/%d ready", name, state.readyReplicas, state.replicas)
+		}
+		if podReason(newestPod) == "" && podAge <= podStartGrace {
+			return PhaseProvisioning, fmt.Sprintf("starting: %s %d/%d ready", name, state.readyReplicas, state.replicas)
+		}
 	}
 	if rollout && newestPod == nil {
 		return PhaseProvisioning, fmt.Sprintf("starting: %s %d/%d ready", name, state.readyReplicas, state.replicas)
@@ -286,6 +297,15 @@ func workloadStatePhase(ctx context.Context, clientset kubernetes.Interface, sta
 		return PhaseDegraded, fmt.Sprintf("%s: %d/%d replicas ready", name, state.readyReplicas, state.replicas)
 	}
 	return PhaseProvisioning, message
+}
+
+func deploymentProgressDeadlineMessage(conditions []appsv1.DeploymentCondition) string {
+	for _, condition := range conditions {
+		if condition.Type == appsv1.DeploymentProgressing && condition.Status == corev1.ConditionFalse && condition.Reason == "ProgressDeadlineExceeded" {
+			return condition.Message
+		}
+	}
+	return ""
 }
 
 func controllerPersistentWorkloads(ctx context.Context, p *Provisioner, spec StoredSpec) ([]workloadState, string, error) {
@@ -410,14 +430,15 @@ func controllerPersistentWorkloads(ctx context.Context, p *Provisioner, spec Sto
 					selector = dep.Spec.Selector.MatchLabels
 				}
 				states = append(states, workloadState{
-					workloadKind:       workloadKind{name: dep.Name, namespace: namespace, kind: "Deployment", capability: capability},
-					replicas:           replicas,
-					generation:         dep.Generation,
-					observedGeneration: dep.Status.ObservedGeneration,
-					updatedReplicas:    dep.Status.UpdatedReplicas,
-					readyReplicas:      dep.Status.ReadyReplicas,
-					createdAt:          dep.CreationTimestamp,
-					selector:           selector,
+					workloadKind:            workloadKind{name: dep.Name, namespace: namespace, kind: "Deployment", capability: capability},
+					replicas:                replicas,
+					generation:              dep.Generation,
+					observedGeneration:      dep.Status.ObservedGeneration,
+					updatedReplicas:         dep.Status.UpdatedReplicas,
+					readyReplicas:           dep.Status.ReadyReplicas,
+					progressDeadlineMessage: deploymentProgressDeadlineMessage(dep.Status.Conditions),
+					createdAt:               dep.CreationTimestamp,
+					selector:                selector,
 				})
 			}
 			for i := range statefulSets.Items {
@@ -475,14 +496,15 @@ func findWorkloadState(w workloadKind, deployments *appsv1.DeploymentList, state
 					selector = dep.Spec.Selector.MatchLabels
 				}
 				return workloadState{
-					workloadKind:       w,
-					replicas:           replicas,
-					generation:         dep.Generation,
-					observedGeneration: dep.Status.ObservedGeneration,
-					updatedReplicas:    dep.Status.UpdatedReplicas,
-					readyReplicas:      dep.Status.ReadyReplicas,
-					createdAt:          dep.CreationTimestamp,
-					selector:           selector,
+					workloadKind:            w,
+					replicas:                replicas,
+					generation:              dep.Generation,
+					observedGeneration:      dep.Status.ObservedGeneration,
+					updatedReplicas:         dep.Status.UpdatedReplicas,
+					readyReplicas:           dep.Status.ReadyReplicas,
+					progressDeadlineMessage: deploymentProgressDeadlineMessage(dep.Status.Conditions),
+					createdAt:               dep.CreationTimestamp,
+					selector:                selector,
 				}, true
 			}
 		}
