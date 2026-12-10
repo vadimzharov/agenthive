@@ -89,6 +89,15 @@ pod (and is distinct from the captured `taskOutput` field on the instance);
 HTTP status before inspecting a response; a missing/inaccessible instance is
 reported as `404`.
 
+Add `?wait=55` to wait for a task-mode run to finish; persistent instances
+return immediately from this instance route. Task record reads also accept
+`?wait=55` and wait for that task to reach `Succeeded`, `Failed`, or
+`Cancelled`. On timeout both reads return the current body with HTTP 200. The
+maximum is 300 seconds. Clients behind an ingress or Gateway should use
+`wait` no greater than 55 seconds, or raise the proxy read timeout. At most
+five waits may be active per API key or session user; an excess request gets
+HTTP 429.
+
 ```sh
 tmp=$(mktemp)
 trap 'rm -f "$tmp"' 0 HUP INT TERM
