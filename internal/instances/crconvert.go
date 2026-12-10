@@ -66,6 +66,8 @@ func specToCR(spec StoredSpec, namespace string) *v1alpha1.AgentInstance {
 			WorkloadName:                spec.WorkloadName,
 			RuntimeClassName:            spec.RuntimeClassName,
 			ReadOnlyRootFilesystem:      spec.ReadOnlyRootFilesystem,
+			NodeSelector:                cloneStringMap(spec.NodeSelector),
+			Tolerations:                 tolerationsToCR(spec.Tolerations),
 			ImageRepository:             spec.ImageRepository,
 			ImageTag:                    spec.ImageTag,
 			ToolsImageRepository:        spec.ToolsImageRepository,
@@ -166,6 +168,8 @@ func crToSpec(cr *v1alpha1.AgentInstance) StoredSpec {
 		WorkloadName:                s.WorkloadName,
 		RuntimeClassName:            s.RuntimeClassName,
 		ReadOnlyRootFilesystem:      s.ReadOnlyRootFilesystem,
+		NodeSelector:                cloneStringMap(s.NodeSelector),
+		Tolerations:                 tolerationsFromCR(s.Tolerations),
 		ImageRepository:             s.ImageRepository,
 		ImageTag:                    s.ImageTag,
 		ToolsImageRepository:        s.ToolsImageRepository,
@@ -374,6 +378,40 @@ func envVarsFromCR(in []v1alpha1.EnvVarSpec) []EnvVar {
 	out := make([]EnvVar, len(in))
 	for i, e := range in {
 		out[i] = EnvVar{Name: e.Name, Value: e.Value}
+	}
+	return out
+}
+
+func tolerationsToCR(in []Toleration) []v1alpha1.TolerationSpec {
+	if in == nil {
+		return nil
+	}
+	out := make([]v1alpha1.TolerationSpec, len(in))
+	for i, t := range in {
+		out[i] = v1alpha1.TolerationSpec{
+			Key:               t.Key,
+			Operator:          t.Operator,
+			Value:             t.Value,
+			Effect:            t.Effect,
+			TolerationSeconds: t.TolerationSeconds,
+		}
+	}
+	return out
+}
+
+func tolerationsFromCR(in []v1alpha1.TolerationSpec) []Toleration {
+	if in == nil {
+		return nil
+	}
+	out := make([]Toleration, len(in))
+	for i, t := range in {
+		out[i] = Toleration{
+			Key:               t.Key,
+			Operator:          t.Operator,
+			Value:             t.Value,
+			Effect:            t.Effect,
+			TolerationSeconds: t.TolerationSeconds,
+		}
 	}
 	return out
 }

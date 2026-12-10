@@ -653,7 +653,7 @@ paths:
     get:
       operationId: getNodeSchedulingSettings
       x-agenthive-access-level: user
-      x-agenthive-read-only-api-key-allowed: false
+      x-agenthive-read-only-api-key-allowed: true
       summary: Get node scheduling settings
       description: >
         Returns whether agents can set node selectors and tolerations on
@@ -707,6 +707,10 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/settings/api-key-expiry:
     get:
