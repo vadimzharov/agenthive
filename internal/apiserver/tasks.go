@@ -276,7 +276,12 @@ func (s *Server) handleTaskHandoff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	handoff.TaskID = taskID
-	handoff.State = record.Handoff.State
-	handoff.Outcome = record.Handoff.Outcome
+	if record.Handoff != nil {
+		handoff.State, handoff.Outcome = record.Handoff.State, record.Handoff.Outcome
+	} else if record.Status == "Queued" || record.Status == "Running" {
+		handoff.State, handoff.Outcome = instances.TaskHandoffPending, instances.TaskHandoffUnspecified
+	} else {
+		handoff.State, handoff.Outcome = instances.TaskHandoffMissing, instances.TaskHandoffUnspecified
+	}
 	writeJSON(w, http.StatusOK, handoff)
 }
