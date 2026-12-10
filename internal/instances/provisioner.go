@@ -2865,9 +2865,7 @@ func (p *Provisioner) toInstanceWithLibraryAndFingerprint(ctx context.Context, s
 		inst.ReplacedStuckPods = spec.ReplacedStuckPods
 	}
 	if profile.SupportsOpencodeConfig {
-		// Can only fail on invalid stored JSON, which Create/Update now
-		// reject up front; an empty effective file is the safe fallback.
-		inst.OpencodeConfigEffective, _ = buildOpencodeConfigJSON(spec)
+		inst.OpencodeConfigEffective = spec.OpencodeConfigJSON
 	}
 	// Hostname conflicts from the CR status (set by the controller).
 	if len(spec.HostConflicts) > 0 {
@@ -3324,10 +3322,7 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 	}
 	if profile.SupportsOpencodeConfig {
 		var err error
-		opencodeConfigJSON, err = buildOpencodeConfigJSON(spec)
-		if err != nil {
-			return nil, fmt.Errorf("building opencode.json: %w", err)
-		}
+		opencodeConfigJSON = spec.OpencodeConfigJSON
 	}
 	imageRepository, imageTag, err := p.effectiveAgentImage(ctx, spec)
 	if err != nil {
