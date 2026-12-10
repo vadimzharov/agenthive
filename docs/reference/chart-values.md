@@ -22,8 +22,8 @@ present in an existing values file. Remove them before upgrading. See
 
 `tls.internal.certManager.issuerRef` enables the optional cert-manager
 certificate. Its CRDs must be installed first. `caFrom` is needed only when
-the issued Secret does not include the CA in `ca.crt`; it selects a ConfigMap
-or Secret and key in the AgentHive namespace. See
+the issued Kubernetes Secret does not include the CA in `ca.crt`; it selects a Kubernetes ConfigMap
+or Kubernetes Secret and key in the AgentHive namespace. See
 [Install AgentHive](../admin/install.md#in-cluster-https).
 
 <!-- generated-values:start -->

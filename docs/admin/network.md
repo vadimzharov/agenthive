@@ -18,7 +18,7 @@ capabilities there.
 Every agent's namespace gets a default-deny **ingress** policy: nothing can
 connect to the agent's pod except what an allow rule lets in. The allow
 rule `allow-exposed-ports` admits ports derived from the agent definition
-and enabled capability surfaces. When a capability's surface port changes,
+and enabled capabilities. When a capability's port changes,
 agents using it receive the new policy port the next time they are updated or
 restarted, and when AgentHive next starts. Who can reach those ports depends
 on the setting below.

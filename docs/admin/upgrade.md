@@ -98,7 +98,7 @@ helm upgrade agenthive oci://ghcr.io/vadimzharov/charts/agenthive \
 >
 > Only chart **0.1.0** can hang on a multi-node cluster (the new pod waits
 > for the volume, the old pod never stops). If you're installing or
-> upgrading to 0.1.0 itself, switch the Deployment to `Recreate` first, or
+> upgrading to 0.1.0 itself, switch the Kubernetes Deployment to `Recreate` first, or
 > while it's stuck:
 >
 > ```sh
@@ -142,7 +142,7 @@ removed values are no longer translated.
 The built-in certificate remains the default. To enable cert-manager, install
 its CRDs first, then set `tls.internal.certManager.issuerRef` to an existing
 `Issuer` or `ClusterIssuer`. Set `caFrom` only when the issued Kubernetes Secret does not
-contain its CA bundle at `ca.crt`; point it to a Kubernetes ConfigMap or Secret and key
+contain its CA bundle at `ca.crt`; point it to a Kubernetes ConfigMap or Kubernetes Secret and key
 in the AgentHive namespace. See [Install AgentHive](install.md#in-cluster-https)
 for the values shape and [Security reference](../reference/security.md#optional-cert-manager-source)
 for the trust model.
@@ -181,7 +181,7 @@ Settings tile to follow readiness and transition status.
   the chart again. If you mirror images to your own registry, mirror the
   new agent-runtime tag too, and set `instanceDefaults.runtimeImage`.
 - **Instance records are `AgentInstance` resources.** v0.4.0 moved each
-  instance's record from its `instance-<name>` ConfigMap into an
+  instance's record from its `instance-<name>` Kubernetes ConfigMap into an
   `AgentInstance` on its first start (same ID and namespace; no pod
   restarts), logging `store: migrated instance ...` per instance, and kept
   the ConfigMaps as its rollback path. **Releases after v0.4.0 can't do

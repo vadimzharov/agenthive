@@ -26,7 +26,7 @@ existing install, follow [`agentic-install.md`](agentic-install.md) instead.
   and AgentHive's settings, and orphans the running instances. Always upgrade
   in place, with the same release name and namespace.
 - **Never handle secret values.** Don't ask for tokens, registry passwords or
-  keys in chat, and never write them into the values file. If a new Secret is
+  keys in chat, and never write them into the values file. If a new Kubernetes Secret is
   needed (e.g. image pull credentials), give the user the command to run
   themselves (in Claude Code they can prefix it with `!`), then check only
   that it exists, by name. Don't call
@@ -56,7 +56,7 @@ existing install, follow [`agentic-install.md`](agentic-install.md) instead.
   upgrades preserve old values while startup migration copies them into the
   map; this is a temporary compatibility exception, not support for writing
   the old shape. Installations older than v0.6.0 must first upgrade to
-  v0.6.0 or later and confirm the ConfigMap-to-AgentInstance migration has
+  v0.6.0 or later and confirm the Kubernetes ConfigMap-to-AgentInstance migration has
   completed before continuing to v0.6.5. A later release will remove the
   compatibility schema after the writer transition is safe.
 - **Crossing v0.7.0 needs v0.6.8 or later first** when any AgentInstances
@@ -271,7 +271,7 @@ Only ask what step 3 actually raised. A typical message:
 8. **Only if the target version is 0.1.0 and the cluster has more than one
    node** (issue #50, fixed in every later version): *"Upgrading to 0.1.0 can
    hang on multi-node clusters (the new pod can't attach the saved-configs
-   volume while the old pod still has it). I can switch the Deployment to
+   volume while the old pod still has it). I can switch the Kubernetes Deployment to
    the `Recreate` strategy first: a short UI outage instead of a possible
    hang. OK?"* For any later target, skip this: the new chart already
    stops the old pod first, starting with the upgrade that installs it.
@@ -332,7 +332,7 @@ helm upgrade "$REL" oci://ghcr.io/vadimzharov/charts/agenthive \
   --version <target> -n "$NS" -f agenthive-values.yaml --wait --timeout 5m
 ```
 
-**Add `--force-conflicts`** when both are true: step 2 showed the Deployment
+**Add `--force-conflicts`** when both are true: step 2 showed the Kubernetes Deployment
 strategy as `Recreate` (someone applied the old #50 workaround with `kubectl
 patch`), and `APPLY_METHOD` is `server-side apply`. Without it, Helm 4 fails
 with `conflict with "kubectl-patch" … .spec.strategy.type`. Mention this in
@@ -388,7 +388,7 @@ migrated, rollback below v0.7.0 is unsupported; restore a compatible CRD
 with the pre-upgrade AgentInstance backup, or roll forward.
 
 **Upgrading to v0.4.0 (the `AgentInstance` migration):** AgentHive moves
-every instance record from its `instance-<name>` ConfigMap into an
+every instance record from its `instance-<name>` Kubernetes ConfigMap into an
 `AgentInstance` on its first start and logs `store: migrated instance ...`
 per instance plus a summary. A `store: ERROR migrating` line means that
 instance is hidden until the cause is fixed and AgentHive restarted: show it
@@ -452,7 +452,7 @@ The capability catalog release introduces several changes that take effect
 on the next Update of each affected instance:
 
 - **Registry move.** If the agent has the registry capability, the next Update
-  moves the registry Deployment out of `hive-<id>` into
+  moves the registry Kubernetes Deployment out of `hive-<id>` into
   `hive-<id>-registry` (PSA `restricted`). Existing images in the registry
   are *not* carried over automatically, and the old registry PVC is deleted
   after the move. If you need to preserve images, copy them out with
@@ -510,7 +510,7 @@ land:
   admin-only.** Users don't see them until an admin shares a credential or
   repository. Saved configs can't be shared.
 - **Startup migration.** On first start, AgentHive adds IDs and owners to
-  existing credentials (metadata and labels only; Secret data is never
+  existing credentials (metadata and labels only; Kubernetes Secret data is never
   rewritten), repositories and saved configs (metadata only; files keep
   their names). It also fills credential IDs into instance specs that
   reference credentials by name. Errors on single objects are logged and
@@ -557,7 +557,7 @@ land:
   active unless `tls.internal.certManager.issuerRef` is configured. Enabling
   cert-manager requires its CRDs to exist before Helm renders the chart. If
   the issued Kubernetes Secret has no `ca.crt`, set `caFrom` to the CA
-  Kubernetes ConfigMap or Secret and key in the AgentHive namespace. On a source or CA change,
+  Kubernetes ConfigMap or Kubernetes Secret and key in the AgentHive namespace. On a source or CA change,
   AgentHive publishes old and new CAs to every managed agent namespace, waits
   five minutes after complete publication, switches the serving certificate,
   and retains both CAs for 24 hours before removing the old one. State resumes
@@ -617,7 +617,7 @@ Common problems:
 | Scripts get `202` instead of a result from `POST`/`PUT`/`DELETE /api/instances...` | Expected since the asynchronous API: add `?wait=true` for the old synchronous behaviour, or follow `requestId` ([API reference](docs/api/)). |
 | Instances missing from `/api/instances` | Crossing v0.3.0: instances created before it are expected to disappear until migrated (`agentic-migrate-v0.3.md`); AgentHive's log says "skipping legacy instance record". Otherwise: AgentHive is running in a different namespace than before (its store lives there). Check `-n`. |
 | Update / Update all fails with `cannot patch "agent-sa" with kind ServiceAccount … forbidden`, agent `Degraded` | ClusterRole up to v0.5.4 missing `patch` verb on `serviceaccounts` (#305). Upgrade to the fixed release; agents recover on the controller's next retry (5s–10m backoff). If the hotfix ClusterRole/Binding was applied, delete both afterwards. |
-| Creating an agent with a repository never finishes, clone Job `BackoffLimitExceeded` or clone pod `runAsNonRoot != true` / `No user exists for uid 1000` | v0.5.4 clone Job violates restricted PSA and has no passwd entry for uid 1000 (#306). Upgrade to the fixed release; stuck agents finish by themselves on the controller's next retry, or delete and recreate them. |
+| Creating an agent with a repository never finishes, clone Kubernetes Job `BackoffLimitExceeded` or clone pod `runAsNonRoot != true` / `No user exists for uid 1000` | v0.5.4 clone Kubernetes Job violates restricted PSA and has no passwd entry for uid 1000 (#306). Upgrade to the fixed release; stuck agents finish by themselves on the controller's next retry, or delete and recreate them. |
 
 ## Step 10: Report back
 
