@@ -5,6 +5,8 @@ kind: PersistentVolumeClaim
 metadata:
   name: {{ default (printf "%s-%s" $.Release.Name $role) (index $.Values.persistence $role "claimName") }}
   namespace: {{ $.Release.Namespace }}
+  labels:
+    agenthive.io/instance-id: {{ default $.Release.Name $.Values.instanceId | quote }}
   annotations:
     "helm.sh/resource-policy": keep
 spec:

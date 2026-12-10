@@ -71,8 +71,13 @@ func TestBuildkitSelectorMatchesRenderedDeployment(t *testing.T) {
 			if !labelsMatch(dep.Spec.Selector.MatchLabels, labels) {
 				t.Errorf("selector labels = %v, want %v", dep.Spec.Selector.MatchLabels, labels)
 			}
-			if !labelsMatch(dep.Spec.Template.Labels, labels) {
-				t.Errorf("pod labels = %v, want %v", dep.Spec.Template.Labels, labels)
+			wantPodLabels := map[string]string{}
+			for key, value := range labels {
+				wantPodLabels[key] = value
+			}
+			wantPodLabels[instanceIDLabel] = "test"
+			if !labelsMatch(dep.Spec.Template.Labels, wantPodLabels) {
+				t.Errorf("pod labels = %v, want %v", dep.Spec.Template.Labels, wantPodLabels)
 			}
 		}
 	}

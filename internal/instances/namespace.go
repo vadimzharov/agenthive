@@ -63,6 +63,7 @@ func (p *Provisioner) applyNamespace(ctx context.Context, spec StoredSpec, mustC
 		managedByLabel:                       managedByValue,
 		instanceNameLabel:                    spec.Name,
 		instanceIDLabel:                      spec.ID,
+		liveLabelsLabel:                      "1",
 		"pod-security.kubernetes.io/enforce": enforceLevel,
 		"pod-security.kubernetes.io/audit":   "restricted",
 		"pod-security.kubernetes.io/warn":    "restricted",

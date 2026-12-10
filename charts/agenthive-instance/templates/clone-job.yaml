@@ -26,6 +26,11 @@ metadata:
   annotations:
     "helm.sh/hook": pre-install
     "helm.sh/hook-delete-policy": hook-succeeded
+  labels:
+    {{- with .Values.instanceId }}
+    agenthive.io/instance-id: {{ . | quote }}
+    {{- end }}
+    agenthive.io/live-labels: "1"
 spec:
   # 0, not Kubernetes' own default (6) or some smaller nonzero number:
   # every failure mode this Job can hit (bad URL, unauthorized/unparseable
@@ -37,6 +42,11 @@ spec:
   # back in seconds instead.
   backoffLimit: 0
   template:
+    metadata:
+      labels:
+        {{- with .Values.instanceId }}
+        agenthive.io/instance-id: {{ . | quote }}
+        {{- end }}
     spec:
       restartPolicy: Never
       automountServiceAccountToken: false

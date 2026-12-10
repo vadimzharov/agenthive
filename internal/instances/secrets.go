@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sort"
+	"strings"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -206,7 +207,7 @@ func (p *Provisioner) replaceSecret(ctx context.Context, namespace, name string,
 			ObjectMeta: metav1.ObjectMeta{
 				Name:      name,
 				Namespace: namespace,
-				Labels:    map[string]string{managedByLabel: managedByValue},
+				Labels:    map[string]string{managedByLabel: managedByValue, instanceIDLabel: instanceIDFromNamespace(namespace)},
 			},
 			Type: secretType,
 			Data: secretBytes(data),
@@ -221,13 +222,22 @@ func (p *Provisioner) replaceSecret(ctx context.Context, namespace, name string,
 	// (restart.go) treats any write after a container started as a change
 	// that container hasn't picked up, and every Update re-applies
 	// credentials whether or not they changed.
-	if existing.Type == secretType && secretDataEqual(existing.Data, data) {
+	oldInstanceID := existing.Labels[instanceIDLabel]
+	if existing.Labels == nil {
+		existing.Labels = map[string]string{}
+	}
+	existing.Labels[instanceIDLabel] = instanceIDFromNamespace(namespace)
+	if existing.Type == secretType && secretDataEqual(existing.Data, data) && oldInstanceID == instanceIDFromNamespace(namespace) {
 		return nil
 	}
 	existing.Data = secretBytes(data)
 	existing.StringData = nil
 	_, err = p.k8s.CoreV1().Secrets(namespace).Update(ctx, existing, metav1.UpdateOptions{})
 	return err
+}
+
+func instanceIDFromNamespace(namespace string) string {
+	return strings.TrimSuffix(strings.TrimPrefix(namespace, instanceNamespacePrefix), buildNamespaceSuffix)
 }
 
 func secretBytes(data map[string]string) map[string][]byte {
@@ -600,7 +610,7 @@ func (p *Provisioner) GenerateExtensionSecrets(ctx context.Context, namespace, c
 				ObjectMeta: metav1.ObjectMeta{
 					Name:      secretName,
 					Namespace: namespace,
-					Labels:    map[string]string{managedByLabel: managedByValue},
+					Labels:    map[string]string{managedByLabel: managedByValue, instanceIDLabel: instanceIDFromNamespace(namespace)},
 				},
 				Type: corev1.SecretTypeOpaque,
 				Data: byteData,
@@ -691,7 +701,7 @@ func (p *Provisioner) GenerateExtensionSecretsWithPasswords(ctx context.Context,
 				ObjectMeta: metav1.ObjectMeta{
 					Name:      secretName,
 					Namespace: namespace,
-					Labels:    map[string]string{managedByLabel: managedByValue},
+					Labels:    map[string]string{managedByLabel: managedByValue, instanceIDLabel: instanceIDFromNamespace(namespace)},
 				},
 				Type: corev1.SecretTypeOpaque,
 				Data: byteData,

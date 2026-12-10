@@ -10,6 +10,8 @@ kind: PersistentVolumeClaim
 metadata:
   name: {{ .Release.Name }}-buildkitd-cache
   namespace: {{ .Values.buildkit.namespace }}
+  labels:
+    agenthive.io/instance-id: {{ default .Release.Name .Values.instanceId | quote }}
 spec:
   {{- if .Values.storageClassName }}
   storageClassName: {{ .Values.storageClassName | quote }}
@@ -25,7 +27,7 @@ metadata:
   name: {{ .Release.Name }}-buildkitd
   namespace: {{ .Values.buildkit.namespace }}
   labels:
-    agenthive.io/instance-id: {{ .Release.Name }}
+    agenthive.io/instance-id: {{ default .Release.Name .Values.instanceId | quote }}
 spec:
   replicas: {{ if .Values.stopped }}0{{ else }}1{{ end }}
   strategy:
@@ -37,6 +39,7 @@ spec:
     metadata:
       labels:
         app: {{ .Release.Name }}-buildkitd
+        agenthive.io/instance-id: {{ default .Release.Name .Values.instanceId | quote }}
     spec:
       automountServiceAccountToken: false
       {{- if eq .Values.buildkit.isolation "kata" }}

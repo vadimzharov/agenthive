@@ -33,6 +33,7 @@ metadata:
     {{- with .Values.instanceId }}
     agenthive.io/instance-id: {{ . | quote }}
     {{- end }}
+    agenthive.io/live-labels: "1"
 spec:
   backoffLimit: 0
   template:
@@ -42,6 +43,9 @@ spec:
         kubectl.kubernetes.io/default-container: agent
       labels:
         app: {{ include "agenthive-instance.taskJobName" . }}
+        {{- with .Values.instanceId }}
+        agenthive.io/instance-id: {{ . | quote }}
+        {{- end }}
         {{- if .Values.buildkit.enabled }}
         agenthive.io/buildkit-client: "true"
         {{- end }}
