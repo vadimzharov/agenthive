@@ -143,11 +143,12 @@ Disabling internal TLS removes the published CA Kubernetes ConfigMaps, certifica
 
 ## Capabilities (opt-in additions)
 
-Each capability is independently toggleable. The table below describes every
-capability that can be enabled on an instance, what it adds, and its scope.
-AgentHive stores the selected settings in the `capabilities` map on the
-AgentInstance resource; the older flat capability properties were removed
-from the CRD in v0.7.0.
+Each capability is independently toggleable. AgentHive stores the selected
+settings in the `capabilities` map on the AgentInstance resource.
+
+See the [Capabilities](../use/capabilities/index.md) section for what each one does,
+its prerequisites, configuration, and security implications. The table below
+summarizes their infrastructure impact.
 
 | Capability | What it adds | Requires toolbox | Namespace | Blast radius |
 |---|---|---|---|---|

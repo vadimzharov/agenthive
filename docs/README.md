@@ -41,6 +41,18 @@ folder is for, the style and terminology rules, and how to check a change.
 | [Agent lifecycle](concepts/agent-lifecycle.md) | How changes, updates and restarts reach a running agent. |
 | [Design](concepts/design.md) | Public overview of AgentHive components, agent creation, state, capabilities and design decisions. |
 | [External URLs](use/external-urls.md) | Reaching an agent's terminal, web UI or browser from outside the dashboard. |
+| [Capabilities](use/capabilities/index.md) | What capabilities are, the full list with links to detailed guides. |
+| [Toolbox](use/capabilities/toolbox.md) | The agent-tools image: git, ssh, kubectl, buildctl, compilers. |
+| [Terminal](use/capabilities/terminal.md) | The optional terminal for opencode; built in for terminal agents. |
+| [Browser](use/capabilities/browser.md) | Chromium with a noVNC desktop, driven by the agent via CDP. |
+| [Browser (headless)](use/capabilities/browser-headless.md) | Headless Chromium for the agent only, no desktop. |
+| [code-server IDE](use/capabilities/code-server.md) | VS Code in the browser sharing the workspace. |
+| [Web share](use/capabilities/web-share.md) | Read-only web server for `/workspace/public`. |
+| [Docker build (BuildKit)](use/capabilities/docker-build.md) | buildkitd for building and pushing container images. |
+| [Container registry](use/capabilities/container-registry.md) | In-cluster registry for push/pull. |
+| [Kubernetes sandbox](use/capabilities/k8s-sandbox.md) | A dedicated namespace for deploying workloads. |
+| [Kubernetes awareness](use/capabilities/k8s-awareness.md) | Informational skill about the K8s environment. |
+| [AgentHive access](use/capabilities/agenthive-access.md) | Lets an agent create and manage child agents. |
 | [Storage](reference/storage.md) | Where AgentHive stores records, credentials, task data and persistent volumes; retention and backup boundaries. |
 | [AgentDefinition](reference/agent-definition.md) | Fields, defaults, validation rules and template data for agent definitions. |
 | [Agent environment variables](reference/agent-environment.md) | Variables AgentHive sets in agent pods and names users cannot override. |
