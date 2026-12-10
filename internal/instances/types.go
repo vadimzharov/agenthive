@@ -948,23 +948,6 @@ type Instance struct {
 	// (task mode is one-shot, never reports outdated).
 	SkillsOutdated []string `json:"skillsOutdated,omitempty"`
 
-	// OpencodeConfigEffective is the opencode.json this instance's
-	// ConfigMap is rendered with -- Spec.OpencodeConfigJSON merged with
-	// what the LLM provider fields inject (see buildOpencodeConfigJSON).
-	// The Edit dialog prefills its editor with this, since Spec's field
-	// alone is empty whenever the whole file came from the LLM provider
-	// section (issue #65). Empty for agent types without opencode.json.
-	OpencodeConfigEffective string `json:"opencodeConfigEffective,omitempty"`
-
-	// OpencodeConfigRegenerated is only set on a Create/Update response
-	// that carried opencodeConfigJson: the keys in it (dot-joined paths,
-	// e.g. "provider.llm.options.baseURL", "provider.llm.models.extra")
-	// that the LLM provider section owns and that were overwritten or
-	// removed instead of saved as submitted (issue #128). Keys whose
-	// submitted value matches the previous effective file are left out:
-	// those are the editor's copy, not an edit.
-	OpencodeConfigRegenerated []string `json:"opencodeConfigRegenerated,omitempty"`
-
 	// ReplacedStuckPods is only set on an Update response: agent pods
 	// that were stuck in a failure state on the old template and were
 	// deleted so the StatefulSet recreates them from the new one (issue

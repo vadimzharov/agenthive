@@ -39,9 +39,6 @@ import (
 //     be caught.  On UpdateRequest, litellmSetDefault is accepted by the
 //     decoder (legacyLLMFields is embedded in the aux struct) but silently
 //     ignored — llmSetDefault is create-only and cannot be updated.
-//   - opencodeConfigEffective and opencodeConfigRegenerated are on
-//     Instance (not StoredSpec), and the drift test will fail if they
-//     are incorrectly placed on StoredSpec.
 //   - Deep $ref targets are verified for representative fields:
 //     Instance.spec → StoredSpec, Instance.activeTask → TaskSummary,
 //     CreateRequest.repos items → RepoSpec, Instance.cloneTargets items
@@ -548,8 +545,7 @@ func TestSchemaDrift_StoredSpec(t *testing.T) {
 		"capabilities":        true, // map[string]json.RawMessage → additionalProperties
 	}
 
-	// StoredSpec has no extra-in-spec exceptions. opencodeConfigEffective
-	// and opencodeConfigRegenerated belong on Instance, not StoredSpec.
+	// StoredSpec has no extra-in-spec exceptions.
 	checkSchemaBidirectional(t, doc, reflect.TypeOf(instances.StoredSpec{}), "StoredSpec", wantRequired, skipTypes, nil, nil)
 }
 
@@ -1117,48 +1113,6 @@ func TestSchemaDriftNegative_TypeTooNarrow(t *testing.T) {
 	}
 	if !hasIngressMismatch {
 		t.Error("expected type mismatch for ingressHost (spec too narrow)")
-	}
-}
-
-func TestSchemaDriftNegative_StoredSpec_ExtraPropertyFails(t *testing.T) {
-	// Prove that adding opencodeConfigEffective to StoredSpec would fail
-	// the bidirectional check (it belongs on Instance, not StoredSpec).
-	doc := loadSpec(t)
-	realSpec := specSchema(t, doc, "StoredSpec")
-
-	fixture := &fixtureSchema{
-		properties: make(map[string]*openapi3.Schema),
-		required: []string{"name", "id", "namespace", "agentType", "imageRepository",
-			"imageTag", "toolsImageRepository", "toolsImageTag", "storageConfigSize",
-			"storageDataSize", "storageWorkspaceSize", "storageClassName",
-			"opencodeConfigJson", "ingressHost", "resourceRequestsCpu",
-			"resourceRequestsMemory", "resourceLimitsMemory", "deletionProtection",
-			"createdAt", "updatedAt"},
-	}
-	for k, v := range realSpec.Properties {
-		fixture.properties[k] = v.Value
-	}
-	// Inject the incorrect field.
-	fixture.properties["opencodeConfigEffective"] = stringType()
-
-	fixtureSpec := fixture.toOpenAPI()
-	fields := goFields(reflect.TypeOf(instances.StoredSpec{}))
-	wantRequired := map[string]bool{
-		"name": true, "id": true, "namespace": true, "agentType": true,
-		"imageRepository": true, "imageTag": true, "toolsImageRepository": true,
-		"toolsImageTag": true, "storageConfigSize": true, "storageDataSize": true,
-		"storageWorkspaceSize": true, "storageClassName": true,
-		"opencodeConfigJson": true, "ingressHost": true, "resourceRequestsCpu": true,
-		"resourceRequestsMemory": true, "resourceLimitsMemory": true,
-		"deletionProtection": true, "createdAt": true, "updatedAt": true,
-	}
-	skipTypes := map[string]bool{
-		"repos": true, "appliedCustomSkills": true, "capabilities": true,
-	}
-	res := compareSchemaBidirectional(fixtureSpec, "StoredSpec", fields, wantRequired, skipTypes, nil, nil)
-
-	if !slices.Contains(res.extraInSpec, "opencodeConfigEffective") {
-		t.Error("expected 'opencodeConfigEffective' in extraInSpec — it belongs on Instance, not StoredSpec")
 	}
 }
 

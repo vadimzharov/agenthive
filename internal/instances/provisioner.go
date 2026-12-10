@@ -2868,9 +2868,6 @@ func (p *Provisioner) toInstanceWithLibraryAndFingerprint(ctx context.Context, s
 	if spec.RequestID == spec.ObservedRequest && spec.ReconcileError == "" {
 		inst.ReplacedStuckPods = spec.ReplacedStuckPods
 	}
-	if profile.SupportsOpencodeConfig {
-		inst.OpencodeConfigEffective = spec.OpencodeConfigJSON
-	}
 	// Hostname conflicts from the CR status (set by the controller).
 	if len(spec.HostConflicts) > 0 {
 		inst.HostConflicts = spec.HostConflicts

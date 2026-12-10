@@ -7267,16 +7267,6 @@ components:
           description: >
             Custom skill names whose library content hash differs from
             the last-applied hash.
-        opencodeConfigEffective:
-          type: string
-          description: >
-            The effective opencode.json after merging LLM gateway config.
-        opencodeConfigRegenerated:
-          type: array
-          items:
-            type: string
-          description: >
-            Keys overwritten or removed during LLM config regeneration.
         replacedStuckPods:
           type: array
           items:

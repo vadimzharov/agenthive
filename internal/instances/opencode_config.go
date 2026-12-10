@@ -89,14 +89,6 @@ func seedOpencodeConfig(spec StoredSpec) (string, error) {
 	return out, err
 }
 
-// mergeOpencodeConfig is buildOpencodeConfigJSON plus the paths of every
-// key in spec.OpencodeConfigJSON the merge overwrote or removed because
-// the LLM provider section owns it (issue #128). See
-// opencodeConfigRegenerated for how that's reported back to the admin.
-func mergeOpencodeConfig(spec StoredSpec) (string, [][]string, error) {
-	return mergeOpencodeConfigWithLegacy(spec, true)
-}
-
 func mergeOpencodeConfigWithLegacy(spec StoredSpec, legacy bool) (string, [][]string, error) {
 	// Deliberately no separate "enabled" flag: unlike codeServer/buildkit
 	// (which gate real infrastructure -- containers, PVCs, a namespace's
@@ -253,52 +245,6 @@ func mergeLLMProviderBlock(existing interface{}, spec StoredSpec, regenerated []
 	}
 	block["models"] = models
 	return block, regenerated
-}
-
-// opencodeConfigRegenerated lists, for a Create/Update response, the keys
-// of the submitted opencode.json that the LLM provider section overwrote
-// or removed (issue #128: "never silently drop an edit"). A key only
-// counts when the admin actually changed it: if the submitted value is
-// the same as in the instance's previous effective file (previous, ""
-// on Create), it's just the editor's stale copy of a value AgentHive
-// generated -- e.g. the old baseURL after the admin changed it in the
-// LLM provider section -- and not worth a warning.
-//
-// Paths are dot-joined for display ("provider.llm.models.gpt-4.1"); a
-// model ID can itself contain dots, which only matters to a reader.
-func opencodeConfigRegenerated(spec StoredSpec, previous string) []string {
-	_, paths, err := mergeOpencodeConfig(spec)
-	if err != nil || len(paths) == 0 {
-		return nil
-	}
-	var submitted, prev map[string]interface{}
-	_ = json.Unmarshal([]byte(spec.OpencodeConfigJSON), &submitted)
-	if strings.TrimSpace(previous) != "" {
-		_ = json.Unmarshal([]byte(previous), &prev)
-	}
-	var out []string
-	for _, p := range paths {
-		value, _ := lookupJSONPath(submitted, p)
-		if old, ok := lookupJSONPath(prev, p); ok && reflect.DeepEqual(old, value) {
-			continue
-		}
-		out = append(out, strings.Join(p, "."))
-	}
-	return out
-}
-
-func lookupJSONPath(m map[string]interface{}, path []string) (interface{}, bool) {
-	var cur interface{} = m
-	for _, key := range path {
-		obj, ok := cur.(map[string]interface{})
-		if !ok {
-			return nil, false
-		}
-		if cur, ok = obj[key]; !ok {
-			return nil, false
-		}
-	}
-	return cur, true
 }
 
 // llmProviderBlock is opencode's own documented shape for a custom
