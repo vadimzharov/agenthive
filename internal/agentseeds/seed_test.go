@@ -333,3 +333,37 @@ func TestValidateDefinitionRejectsPlatformEnvironmentNames(t *testing.T) {
 
 // Keep the API type import concrete so this test also ensures generated deep-copy support compiles.
 var _ = (*v1alpha1.AgentDefinition)(nil).DeepCopy
+
+func TestPiInstallPinBookkeeping(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	c := fake.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(&v1alpha1.AgentDefinition{}).Build()
+	ctx := context.Background()
+	if err := SeedDefinitions(ctx, c, "agenthive"); err != nil {
+		t.Fatal(err)
+	}
+	key := types.NamespacedName{Namespace: "agenthive", Name: "pi"}
+	var d v1alpha1.AgentDefinition
+	if err := c.Get(ctx, key, &d); err != nil {
+		t.Fatal(err)
+	}
+	if d.Annotations["agenthive.io/seeded-spec-hash"] == "" || d.Annotations[installHashAnnotation] == "" {
+		t.Fatalf("pi seed bookkeeping missing: %#v", d.Annotations)
+	}
+	d.Spec.Install.NPM.Version = "1.8.0"
+	d.Spec.Install.NPM.Integrity = "sha512-admin-pin"
+	if err := c.Update(ctx, &d); err != nil {
+		t.Fatal(err)
+	}
+	if err := SeedDefinitions(ctx, c, "agenthive"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Get(ctx, key, &d); err != nil {
+		t.Fatal(err)
+	}
+	if d.Spec.Install.NPM.Version != "1.8.0" || d.Spec.Install.NPM.Integrity != "sha512-admin-pin" || !d.Status.VersionPinnedByAdmin {
+		t.Fatalf("pi install pin not preserved or reported: version=%q pinned=%v", d.Spec.Install.NPM.Version, d.Status.VersionPinnedByAdmin)
+	}
+}
