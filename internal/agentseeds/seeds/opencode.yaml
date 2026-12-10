@@ -32,7 +32,7 @@ spec:
     - {name: GIT_CONFIG_GLOBAL, value: /home/opencode/.config/opencode/.gitconfig}
   files:
     - path: /home/opencode/.config/opencode/opencode.json
-      mode: overlay
+      mode: seed
       fromAdapter: true
   llm:
     keyEnv: LLM_API_KEY

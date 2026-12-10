@@ -21,9 +21,10 @@ func TestAgentFileCopyModes(t *testing.T) {
 		}
 	}
 	seedPath := filepath.Join(dest, "nested", "seed.conf")
+	emptySeedPath := filepath.Join(dest, "nested", "empty-seed.conf")
 	replacePath := filepath.Join(dest, "nested", "replace.conf")
 	manifest := filepath.Join(root, "manifest.tsv")
-	contents := "seed\t" + seedPath + "\tseed\nreplace\t" + replacePath + "\treplace\n"
+	contents := "seed\t" + seedPath + "\tseed\nempty-seed\t" + emptySeedPath + "\tseed\nreplace\t" + replacePath + "\treplace\n"
 	if err := os.WriteFile(manifest, []byte(contents), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -37,6 +38,9 @@ func TestAgentFileCopyModes(t *testing.T) {
 		}
 	}
 	run()
+	if err := os.WriteFile(emptySeedPath, nil, 0644); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(seedPath, []byte("user edit"), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -46,8 +50,9 @@ func TestAgentFileCopyModes(t *testing.T) {
 	run()
 	seed, _ := os.ReadFile(seedPath)
 	replace, _ := os.ReadFile(replacePath)
-	if string(seed) != "user edit" || string(replace) != "replacement" {
-		t.Fatalf("seed=%q replace=%q", seed, replace)
+	emptySeed, _ := os.ReadFile(emptySeedPath)
+	if string(seed) != "user edit" || string(emptySeed) != "seed value" || string(replace) != "replacement" {
+		t.Fatalf("seed=%q emptySeed=%q replace=%q", seed, emptySeed, replace)
 	}
 	if strings.Contains(string(replace), "user edit") {
 		t.Fatal("replace retained the user edit")
