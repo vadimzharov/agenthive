@@ -325,6 +325,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   useEffect(() => {
     if (!open) waitAbort.current?.abort();
     if (open) {
+      setAllowNodeScheduling(false);
       loadAgentDefinitions().then(setAgentDefinitions).catch(() => setAgentDefinitions([]));
       api.getNodeSchedulingSettings().then((settings) => setAllowNodeScheduling(settings.allowNodeScheduling === true)).catch(() => setAllowNodeScheduling(false));
     }
