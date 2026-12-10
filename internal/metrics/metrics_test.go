@@ -105,7 +105,7 @@ func TestStorageRoundTripSkipsPartialLine(t *testing.T) {
 	}
 	_, _ = f.WriteString(`{"t":`)
 	f.Close()
-	got, err := store.Read(id, now.Add(-time.Minute), 1<<20)
+	got, _, err := store.Read(id, now.Add(-time.Minute), 1<<20)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,7 +184,7 @@ func BenchmarkMetrics500Agents(b *testing.B) {
 				b.Fatal(err)
 			}
 		}
-		if _, err := store.Read("bcdfghjklmbb", now.Add(-7*24*time.Hour), 32<<20); err != nil {
+		if _, _, err := store.Read("bcdfghjklmbb", now.Add(-7*24*time.Hour), 32<<20); err != nil {
 			b.Fatal(err)
 		}
 	}
