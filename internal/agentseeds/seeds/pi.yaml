@@ -1,0 +1,61 @@
+apiVersion: agenthive.io/v1alpha1
+kind: AgentDefinition
+metadata:
+  name: pi
+spec:
+  displayName: pi
+  hiveLabel: PI
+  summary: Pi coding agent by Earendil.
+  install:
+    # Pinned per release (RELEASING.md); admins can pin another version.
+    npm:
+      package: "@earendil-works/pi-coding-agent"
+      version: "1.9.0"
+      integrity: "sha512-ktE3RzkYPjKoxJAOU6cthRjE9BtRmEvhEB9LCPCyQBjZfQgflcBLCHV6bf+d+Ng2Rxm5rg+bkYuRkmDcgBH4oA=="
+      bin: pi
+    baseImage: node:24-alpine
+  user: {name: pi, home: /home/pi}
+  paths:
+    config: /home/pi/.pi/agent
+    data: /home/pi/.cache
+    uploads: /home/pi/.cache/agenthive-uploads
+  saveConfig:
+    enabled: true
+    excludes: [./lost+found]
+  env:
+    - {name: PI_CODING_AGENT_DIR, value: /home/pi/.pi/agent}
+    - {name: GIT_CONFIG_GLOBAL, value: /home/pi/.pi/agent/.gitconfig}
+  llm:
+    keyEnv: LLM_API_KEY
+    requiresModel: true
+    env: []
+  files:
+    - path: /home/pi/.pi/agent/models.json
+      mode: replace
+      content: |
+        {{- if .llm.enabled }}
+        {"$schema":"https://pi.dev/schemas/models.schema.json","providers":{"llm":{"baseUrl":{{ .llm.baseUrl | quote }},"api":"openai-completions","apiKey":"${LLM_API_KEY}","models":[{{- range $i, $m := .llm.models }}{{ if $i }},{{ end }}{"id":{{ $m | quote }}}{{ end }}]}}}
+        {{- else }}
+        {"providers":{}}
+        {{- end }}
+    - path: /home/pi/.pi/agent/settings.json
+      mode: seed
+      content: |
+        {{- if .llm.enabled }}
+        {"defaultProvider":"llm","defaultModel":{{ .llm.defaultModel | quote }}}
+        {{- else }}
+        {}
+        {{- end }}
+  interactive:
+    terminal: {command: [pi]}
+  task:
+    command: [pi, -p, --approve]
+    session:
+      generate: uuid
+      startArgs: {position: end, args: [--session-id, "{{ .sessionId }}"]}
+      resumeArgs: {position: end, args: [--session-id, "{{ .sessionId }}"]}
+    output: text
+  resources:
+    requests: {cpu: 250m, memory: 512Mi}
+    limits: {memory: 2Gi}
+  modes: [persistent, task]
