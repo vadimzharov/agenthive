@@ -431,7 +431,7 @@ func run() error {
 			if !mgr.GetCache().WaitForCacheSync(ctx) || !liveStateCache.WaitForCacheSync(ctx) {
 				return
 			}
-			metricsService.Run(ctx, source, liveStateCache.WaitForCacheSync, func(ctx context.Context) (map[string]bool, error) {
+			metricsService.Run(ctx, source, func() bool { return liveStateCache.WaitForCacheSync(ctx) }, func(ctx context.Context) (map[string]bool, error) {
 				// Store.List returns an error on failed reads; cleanup treats that
 				// error as unsafe and never interprets an empty failed result as authoritative.
 				specs, err := store.List(ctx)
