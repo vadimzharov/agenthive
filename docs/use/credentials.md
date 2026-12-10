@@ -23,6 +23,10 @@ shows only metadata: names and environment keys for environment credentials,
 and file name, size, optional environment variable and description for file
 credentials.
 
+**Access filter:** the **Access** control above the table lets you narrow the
+list to **All**, **Shared**, or **Personal** credentials. The choice is
+remembered per user in this browser.
+
 **Edit** replaces credential material. Every field opens empty (stored
 values are never shown), and a field you leave blank keeps its stored
 value. SSH key fields show what you type as plain text, so you can check a
