@@ -652,7 +652,11 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	if (agenthiveAccessCapability{}).Enabled(spec) && p.cfg.AuthMode != "local" && p.cfg.AuthMode != "proxy" {
 		return nil, fmt.Errorf("agenthive-access requires authentication (auth.mode local or proxy)")
 	}
-	if p.agentProfile(ctx, agentType).SupportsOpencodeConfig {
+	definition, err := p.agentDefinition(ctx, agentType)
+	if err != nil {
+		return nil, err
+	}
+	if definition != nil && definition.Spec.Adapter == "opencode" {
 		seed, err := seedOpencodeConfig(spec)
 		if err != nil {
 			return nil, fmt.Errorf("building initial opencode.json: %w", err)
@@ -3379,12 +3383,15 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 	// ANTHROPIC_API_KEY; skip the whole mechanism for agent types that
 	// don't support it rather than mount a ConfigMap nothing reads.
 	var opencodeConfigJSON string
-	profile := p.agentProfile(ctx, spec.AgentType)
 	agentValues, agentValuesErr := p.buildAgentValues(ctx, spec)
 	if agentValuesErr != nil {
 		return nil, agentValuesErr
 	}
-	if profile.SupportsOpencodeConfig {
+	definition, definitionErr := p.agentDefinition(ctx, spec.AgentType)
+	if definitionErr != nil {
+		return nil, definitionErr
+	}
+	if (definition != nil && definition.Spec.Adapter == "opencode") || (definition == nil && spec.AgentType == AgentOpenCode) {
 		opencodeConfigJSON = spec.OpencodeConfigJSON
 	}
 	imageRepository, imageTag, err := p.effectiveAgentImage(ctx, spec)
