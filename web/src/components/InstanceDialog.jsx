@@ -16,6 +16,8 @@ import { capabilitiesFromInstance, createCapabilitiesPayload, updateCapabilities
 import { pruneCapabilities } from "./instance-dialog/capabilityCompat";
 import { buildEditDiffRows } from "./instance-dialog/editDiff";
 import { customEnvPayload, validateCustomEnvRows } from "./instance-dialog/customEnv.js";
+import { nodeSchedulingPayload, validateNodeSchedulingRows } from "./instance-dialog/nodeScheduling.js";
+import { NodeSchedulingFields } from "./instance-dialog/NodeSchedulingFields.jsx";
 import { CustomEnvStep } from "./instance-dialog/CustomEnvStep.jsx";
 import { computeBlockingState } from "./instance-dialog/blockingState.js";
 import { ToolboxImagePicker, ToolboxImageView } from "./instance-dialog/ToolboxImagePicker";
@@ -243,6 +245,8 @@ const EMPTY_FORM = {
   fileCredentialIds: [],
   fileCredentialNames: [],
   customEnv: [],
+  nodeSelectorRows: [],
+  tolerations: [],
   customSkills: [],
 };
 
@@ -320,7 +324,11 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const waitAbort = useRef(null);
   useEffect(() => {
     if (!open) waitAbort.current?.abort();
-    if (open) loadAgentDefinitions().then(setAgentDefinitions).catch(() => setAgentDefinitions([]));
+    if (open) {
+      setAllowNodeScheduling(false);
+      loadAgentDefinitions().then(setAgentDefinitions).catch(() => setAgentDefinitions([]));
+      api.getNodeSchedulingSettings().then((settings) => setAllowNodeScheduling(settings.allowNodeScheduling === true)).catch(() => setAllowNodeScheduling(false));
+    }
   }, [open]);
   // The opencode.json seed stored when this agent was created.
   const [originalOpencodeJson, setOriginalOpencodeJson] = useState("");
@@ -342,6 +350,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   // User-field-gating settings (issue #228) -- fetched on open so the
   // dialog can hide/disable controls for non-admin users.
   const [gatingSettings, setGatingSettings] = useState(null);
+  const [allowNodeScheduling, setAllowNodeScheduling] = useState(false);
   const isAdmin = user?.role === "admin";
   // Gating: compute derived values for the UI controls. When
   // gatingSettings hasn't loaded yet (null), defer to isAdmin so the
@@ -550,7 +559,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         fileCredentialIds: s.fileCredentialIds || s.fileCredentialNames || [],
         fileCredentialNames: s.fileCredentialNames || [],
         customEnv: (s.env || []).map(({ name, value }) => ({ name, value })),
-         customSkills: s.customSkills || [],
+        nodeSelectorRows: Object.entries(s.nodeSelector || {}).map(([key, value]) => ({ key, value })),
+        tolerations: (s.tolerations || []).map((t) => ({ key: t.key || "", operator: t.operator || "Equal", value: t.value || "", effect: t.effect || "", tolerationSeconds: t.tolerationSeconds == null ? "" : String(t.tolerationSeconds) })),
+        customSkills: s.customSkills || [],
       };
       setForm(initialForm);
       initialFormRef.current = initialForm;
@@ -736,6 +747,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       fileCredentialIds: form.fileCredentialIds,
       fileCredentialNames: form.fileCredentialNames,
       ...customEnvPayload(form.customEnv, initialFormRef.current.customEnv || [], forCreate),
+      ...nodeSchedulingPayload(allowNodeScheduling, form.nodeSelectorRows, form.tolerations),
       customSkills: form.customSkills,
     };
     if (!terminalOnly) {
@@ -795,6 +807,13 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
 
     if (blocked) {
       if (firstStep !== null) setActiveStep(firstStep);
+      return;
+    }
+
+    const nodeSchedulingError = allowNodeScheduling ? validateNodeSchedulingRows(form.nodeSelectorRows, form.tolerations) : "";
+    if (nodeSchedulingError) {
+      setActiveStep(0);
+      setError(nodeSchedulingError);
       return;
     }
 
@@ -979,7 +998,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const sectionShown = (id) => STEPS[activeStep].sections.includes(id) && visibleSections.some((s) => s.id === id);
   const stepHasError = (index) => {
     const step = STEPS[index];
-    if (step.id === "agent") return !!opencodeJsonError || resourceErrors.length > 0 || storageErrors.length > 0 || (form.mode === "task" && !form.taskInstructions.trim());
+    if (step.id === "agent") return !!opencodeJsonError || resourceErrors.length > 0 || storageErrors.length > 0 || (allowNodeScheduling && !!validateNodeSchedulingRows(form.nodeSelectorRows, form.tolerations)) || (form.mode === "task" && !form.taskInstructions.trim());
      if (step.id === "creds") return missingRefs.some((ref) => ref.includes("Secrets")) || missingFile.length > 0 || !!validateCustomEnvRows(form.customEnv);
      if (step.id === "skills") return missingSkills.length > 0;
      if (step.id === "repos") return !toolboxOff && form.repos.some((repo) => !repo.url.trim());
@@ -992,7 +1011,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const stepChanged = (index) => {
     if (!instance) return false;
     const spec = instance.spec;
-    if (index === 0) return tagsChanged(form.tags, spec.tags || []) || form.readOnlyRootFilesystem !== (spec.readOnlyRootFilesystem === true) || form.runtimeClassName !== (spec.runtimeClassName || NONE) || form.imageRepository !== (spec.imageRepository || "") || form.imageTag !== (spec.imageTag || "") || form.toolsImageRepository !== (spec.toolsImageRepository || "") || form.toolsImageTag !== (spec.toolsImageTag || "") || form.storageConfigSize !== (spec.storageConfigSize || "") || form.storageDataSize !== (spec.storageDataSize || "") || form.storageWorkspaceSize !== (spec.storageWorkspaceSize || "") || form.resourceRequestsCpu !== (spec.resourceRequestsCpu || "") || form.resourceRequestsMemory !== (spec.resourceRequestsMemory || "") || form.resourceLimitsMemory !== (spec.resourceLimitsMemory || "") || form.volumeRetentionPolicy !== (spec.volumeRetentionPolicy || "") || (!opencodeReadOnly && (form.llmBaseUrl !== (spec.llmBaseUrl || "") || form.llmModels !== (spec.llmModels || []).join("\n") || form.opencodeConfigJson !== (spec.opencodeConfigJson || "")));
+    if (index === 0) return (allowNodeScheduling ? JSON.stringify(nodeSchedulingPayload(true, form.nodeSelectorRows, form.tolerations)) !== JSON.stringify(nodeSchedulingPayload(true, Object.entries(spec.nodeSelector || {}).map(([key, value]) => ({ key, value })), spec.tolerations || [])) : Object.keys(spec.nodeSelector || {}).length > 0 || (spec.tolerations || []).length > 0) || tagsChanged(form.tags, spec.tags || []) || form.readOnlyRootFilesystem !== (spec.readOnlyRootFilesystem === true) || form.runtimeClassName !== (spec.runtimeClassName || NONE) || form.imageRepository !== (spec.imageRepository || "") || form.imageTag !== (spec.imageTag || "") || form.toolsImageRepository !== (spec.toolsImageRepository || "") || form.toolsImageTag !== (spec.toolsImageTag || "") || form.storageConfigSize !== (spec.storageConfigSize || "") || form.storageDataSize !== (spec.storageDataSize || "") || form.storageWorkspaceSize !== (spec.storageWorkspaceSize || "") || form.resourceRequestsCpu !== (spec.resourceRequestsCpu || "") || form.resourceRequestsMemory !== (spec.resourceRequestsMemory || "") || form.resourceLimitsMemory !== (spec.resourceLimitsMemory || "") || form.volumeRetentionPolicy !== (spec.volumeRetentionPolicy || "") || (!opencodeReadOnly && (form.llmBaseUrl !== (spec.llmBaseUrl || "") || form.llmModels !== (spec.llmModels || []).join("\n") || form.opencodeConfigJson !== (spec.opencodeConfigJson || "")));
     if (index === 1) return false;
     if (index === 2) return JSON.stringify(Object.keys(capabilities).sort()) !== JSON.stringify(Object.keys(capabilitiesBaseline).sort()) || JSON.stringify(updateCapabilitiesPayload(capabilitiesBaseline, capabilities, form.agentType)) !== JSON.stringify({});
     if (index === 3) return JSON.stringify([...form.customSkills].sort()) !== JSON.stringify([...(spec.customSkills || [])].sort());
@@ -1264,6 +1283,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                           step: 0,
                           advanced: true,
                         },
+                        ...(allowNodeScheduling ? [{ label: "Node selector", value: Object.keys(nodeSchedulingPayload(true, form.nodeSelectorRows, []).nodeSelector).length ? JSON.stringify(nodeSchedulingPayload(true, form.nodeSelectorRows, []).nodeSelector) : "None", step: 0, advanced: true }, { label: "Tolerations", value: form.tolerations.length ? `${form.tolerations.length} configured` : "None", step: 0, advanced: true }] : []),
                         { label: "Capabilities", chips: Object.keys(capabilities).map((id) => catalog.find((c) => c.id === id)?.displayName || id), step: 2 },
                         {
                           label: "Skills",
@@ -1311,6 +1331,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                             llmBaseUrl: instance.spec.llmBaseUrl || "",
                             llmModels: (instance.spec.llmModels || []).join("\n"),
                             serverPassword: "",
+                            nodeSelector: instance.spec.nodeSelector || {},
+                            tolerations: instance.spec.tolerations || [],
                           },
                           capabilities: capabilitiesBaseline,
                           skills: { customSkills: instance.spec.customSkills || [] },
@@ -1327,6 +1349,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                             llmBaseUrl: form.llmBaseUrl,
                             llmModels: form.llmModels,
                             serverPassword: form.serverPassword,
+                            ...(allowNodeScheduling ? nodeSchedulingPayload(true, form.nodeSelectorRows, form.tolerations) : { nodeSelector: {}, tolerations: [] }),
                           },
                           capabilities: capabilities,
                           skills: { customSkills: form.customSkills },
@@ -1338,7 +1361,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                           },
                         },
                         labels: {
-                          agent: { runtimeClassName: "Runtime class", llmBaseUrl: "LLM endpoint", llmModels: "Models", serverPassword: "Server password" },
+                          agent: { runtimeClassName: "Runtime class", llmBaseUrl: "LLM endpoint", llmModels: "Models", serverPassword: "Server password", nodeSelector: "Node selector", tolerations: "Tolerations" },
                           skills: { customSkills: "Custom skills" },
                           credentials: { sshCredentialId: "SSH key", envCredentialIds: "Env secrets", fileCredentialIds: "Files" },
                         },
@@ -1608,6 +1631,11 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         <p className="mt-1 text-xs text-muted-foreground">Saving changes marks Restart pending. Restart the agent to apply the setting.</p>
                       )}
                     </Field>
+                    {allowNodeScheduling && <NodeSchedulingFields
+                      nodeSelectorRows={form.nodeSelectorRows}
+                      tolerations={form.tolerations}
+                      onChange={(values) => setForm((current) => ({ ...current, ...values }))}
+                    />}
                   </div>
                 )}
 

@@ -258,6 +258,14 @@ export const api = {
       body: JSON.stringify({ storageClassName }),
     }),
 
+  getNodeSchedulingSettings: () => request("/api/settings/node-scheduling"),
+  setNodeSchedulingSettings: (allowNodeScheduling) =>
+    request("/api/settings/node-scheduling", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ allowNodeScheduling }),
+    }),
+
   getRoutingSettings: () => request("/api/settings/routing"),
   setRoutingSettings: (settings) =>
     request("/api/settings/routing", {

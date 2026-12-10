@@ -21,6 +21,9 @@ The **Settings** page (admins only) holds fleet-wide settings.
   Gateway) or Ingress, plus extra labels and annotations for every route.
 - **LLM gateway endpoints**: named LLM gateways (LiteLLM or any
   OpenAI/Anthropic-compatible proxy) the create dialog can fill in.
+- **Node scheduling**: controls whether users can set node selectors and
+  tolerations on agents. See [Node scheduling](#node-scheduling) for how
+  turning it off affects existing agents.
 - **User field gating**: controls which agent fields
   non-admin users may set. Toggles for hostname overrides, buildkit, and
   the k8s sandbox. A runtime-class allowlist with a default. All switches
@@ -50,5 +53,8 @@ The **Settings** page (admins only) holds fleet-wide settings.
   (preview first) -- the step after switching `auth.mode`, see
   [Switching auth.mode](sign-in.md#switching-authmode).
 
-Changes to defaults affect new agents. Routing, sandbox quota and
-capability images reach an existing agent on its next edit.
+Changes to defaults affect new agents. Routing, sandbox quota, capability images, and node scheduling reach an existing agent on its next edit or update.
+
+### Node scheduling {#node-scheduling}
+
+The **Node scheduling** tile controls whether users can choose node labels and tolerations in the agent dialog. The toggle is off by default. Turning it off does not restart agents. Agents that still have these values show **Update available** and keep running until someone edits or updates them; that operation removes the values.
