@@ -39,7 +39,7 @@ agent should push).
 ### 3. A way for the agent to reach its model
 
 The simplest way is to sign in just as you would on your own machine:
-create the agent, open its terminal, and log in to Claude Code or Codex
+create the agent, open its terminal, and log in to Claude Code, Codex or pi
 with your subscription. To avoid logging in again for every new agent, save that
 login as a saved config (see below). Nothing needs to be set up
 beforehand for this.

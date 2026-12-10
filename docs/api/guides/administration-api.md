@@ -55,7 +55,7 @@ instance is kept.
 
 `GET /api/settings/npm-registry` and `PUT /api/settings/npm-registry`
 (`{"registry": "https://..."}`, admin only) set the npm registry the
-`agent-cli-install` init container uses to install Claude Code and Codex
+`agent-cli-install` init container uses to install Claude Code, Codex and pi
 from their pinned npm packages, for example an internal mirror. `""` means
 npm's default registry. Agents use it the next time they install their CLI.
 

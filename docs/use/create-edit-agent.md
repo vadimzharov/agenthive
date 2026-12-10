@@ -161,7 +161,7 @@ rather than restoring again.
 
 What carries over depends on the agent type:
 
-- **Claude Code** and **Codex** snapshots include the login and session
+- **Claude Code, Codex and pi** snapshots include the login and session
   history. A saved login can be stale if it expired or was rotated after
   the snapshot; save a fresh config when needed. For Claude, an attached
   `ANTHROPIC_API_KEY` takes precedence over the restored subscription
@@ -532,7 +532,7 @@ You can turn the toolbox on or off later with **Edit**. The agent shows
 - **opencode**: the Terminal capability is optional and
   pre-added for persistent agents, and can be removed. Task agents have no
   terminal.
-- **Claude Code / Codex CLI**: the terminal is built in as their main UI in
+- **Claude Code, Codex CLI and pi**: the terminal is built in as their main UI in
   persistent mode. Task agents run non-interactively with no terminal,
   though the page may list a TTY tab while the task runs. The Terminal
   catalog entry isn't offered for these agent types.

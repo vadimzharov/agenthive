@@ -25,8 +25,9 @@ Every agent pod has two layers:
 **Agent runtime (always mounted).** The `agents/agent-runtime` image provides
 what the pod needs to boot and serve its terminal: `tini` (PID 1), `tmux`,
 `ttyd`, terminfo, `ps`, CA certificates, and CLI binaries for the built-in
-Claude Code and Codex definitions. Custom definitions provide their own CLI
-through their image or npm install settings.
+Claude Code and Codex definitions. Pi's CLI is installed from its pinned npm
+package. Custom definitions provide their own CLI through their image or npm
+install settings.
 Mounted into every pod at `/opt/agent-runtime`, regardless of toolbox state.
 
 **Toolbox (optional, enabled by default).** The `agents/agent-tools` image
@@ -41,16 +42,16 @@ validates these restrictions at create and update time (`validateToolbox` in
 `internal/instances/toolbox.go`).
 
 **Agent images.** opencode uses the upstream `ghcr.io/anomalyco/opencode`
-image. Claude and Codex use the vendor `node:22-alpine` image, unmodified.
-Neither image is custom-built by AgentHive; missing tools are supplied by
-the runtime and toolbox layers. The vendor images may also contain their own
-binaries (e.g. `node`, `npm`, `curl` in `node:22-alpine`) that remain
-available even when the toolbox is off.
+image. Claude Code and Codex use the vendor `node:22-alpine` image; pi uses
+`node:24-alpine`. These images are not custom-built by AgentHive; missing
+tools are supplied by the runtime and toolbox layers. The vendor images may
+also contain their own binaries (such as `node`, `npm` and `curl`) that
+remain available even when the toolbox is off.
 
 **How the CLI tools arrive.** Each agent's definition says how its CLI is
-installed. opencode's comes in its own image. Claude Code and Codex are
+installed. opencode's comes in its own image. Claude Code, Codex and pi are
 installed from **pinned npm packages**: an `agent-cli-install` init container
-on the definition's base image (`node:22-alpine`) downloads the exact
+on the definition's base image downloads the exact
 version, checks the package against the definition's `sha512` integrity,
 installs it on the agent's Data volume under `agent-cli/` and runs the CLI's
 `--version` before the agent starts. A persistent agent installs a version
@@ -68,8 +69,8 @@ toolbox uses the same delivery choice. The diagram shows both paths:
 ![AgentHive runtime image delivery to an agent pod](../images/agent-cli-delivery.svg)
 
 Each AgentHive release pins the CLI versions of the built-in definitions
-(the Claude Code and Codex npm versions, the opencode image tag). Agents
-show **Update available** when an upgrade brings a newer pin, and use it
+(the Claude Code, Codex and pi npm versions, and the opencode image tag).
+Agents show **Update available** when an upgrade brings a newer pin, and use it
 after **Update**. Administrators can pin another version on the Harness
 page (**Agents**), or point a definition at their own image; see
 [Your own images](../admin/install.md#your-own-images). To see the version
