@@ -60,7 +60,7 @@ export function MetricsTab({ instance, status }) {
   const reason = liveStatus?.reason || payload?.reason;
   const currentUnavailable = unavailable && !hasHistory;
   const since = status?.lastCollection?.at || first;
-  const unit = (n, fmt) => n == null || Number(n) <= 0 ? "—" : fmt(n);
+  const unit = (n, fmt) => n == null || Number(n) <= 0 ? "none" : fmt(n);
   return <div className="h-full overflow-y-auto px-6 py-5">
     <div className="mx-auto max-w-7xl space-y-4">
       {collecting && <div className="rounded-lg border border-sky-500/40 bg-sky-500/10 px-4 py-3 text-xs text-sky-300">Collecting since {dt(since)}. Metrics are kept from the moment the feature was turned on; there's no history from before it.</div>}
