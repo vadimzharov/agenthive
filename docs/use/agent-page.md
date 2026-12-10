@@ -24,6 +24,15 @@ dialog; the chips themselves are not an editor. See
 | **Status** | What's going on with the agent, from Kubernetes. |
 | **Tasks** | Persistent agents: tasks queued on this agent. See [Tasks on persistent agents](tasks.md#tasks-on-persistent-agents). |
 | **Files** | Upload files to a persistent agent's uploads folder, workspace, config, or temporary folder. |
+| **Metrics** | CPU and memory history when an administrator enables metrics. |
+
+## Metrics
+
+The **Metrics** tab appears when an administrator enables metrics. Choose 1 hour, 6 hours, 24 hours or 7 days. CPU and memory are shown separately for each component and container, with that container's requests and limits. The charts show the latest value (or the last value when collection is unavailable), the peak in the selected range, and request and limit lines. Peaks at 90% or more of a limit are highlighted as a warning. Hovering a chart shows the time and values; a crosshair follows the same time across all charts.
+
+A stopped agent has a labelled hatched gap rather than a line dropping to zero. Task agents keep history across runs and show a labelled band for each run. A finished task opens on seven days. Short-lived clone jobs may not be sampled. Before the first hour of data, the tab opens on one hour and says when collection began; there is no history from before metrics were enabled.
+
+History is kept for seven days. Deleting an agent deletes its metrics during cleanup; renaming an agent keeps them. Kubernetes sandbox namespace metrics are not included. For longer history or alerting, use Prometheus.
 
 ## TTY
 
