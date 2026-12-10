@@ -63,6 +63,22 @@ func (s *Sample) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+type storedContainer struct {
+	Name          string `json:"c"`
+	CPU           int64  `json:"u"`
+	Memory        int64  `json:"m"`
+	CPURequest    int64  `json:"r,omitempty"`
+	CPULimit      int64  `json:"l,omitempty"`
+	MemoryRequest int64  `json:"q,omitempty"`
+	MemoryLimit   int64  `json:"x,omitempty"`
+}
+type storedTick struct {
+	Time       int64             `json:"t"`
+	Pod        string            `json:"p,omitempty"`
+	Component  string            `json:"o,omitempty"`
+	Containers []storedContainer `json:"c"`
+}
+
 type Store struct{ Dir string }
 
 var idPattern = regexp.MustCompile(`^[bcdfghjklmnpqrstvwxz2456789]{12}$`)
@@ -86,8 +102,18 @@ func (s Store) Append(id string, samples []Sample) error {
 	}
 	defer f.Close()
 	enc := json.NewEncoder(f)
+	ticks := make(map[string]*storedTick)
 	for _, sample := range samples {
-		if err := enc.Encode(sample); err != nil {
+		key := fmt.Sprintf("%d/%s/%s", sample.Time.Unix(), sample.Pod, sample.Component)
+		tick := ticks[key]
+		if tick == nil {
+			tick = &storedTick{Time: sample.Time.Unix(), Pod: sample.Pod, Component: sample.Component}
+			ticks[key] = tick
+		}
+		tick.Containers = append(tick.Containers, storedContainer{sample.Container, sample.CPUMillicores, sample.MemoryBytes, sample.CPURequest, sample.CPULimit, sample.MemoryRequest, sample.MemoryLimit})
+	}
+	for _, tick := range ticks {
+		if err := enc.Encode(tick); err != nil {
 			return err
 		}
 	}
@@ -134,11 +160,19 @@ func (s Store) Read(id string, since time.Time, maxBytes int64) ([]Sample, bool,
 		sc := bufio.NewScanner(f)
 		sc.Buffer(make([]byte, 4096), 1<<20)
 		for sc.Scan() {
-			var v Sample
-			if json.Unmarshal(sc.Bytes(), &v) != nil {
+			var tick storedTick
+			if json.Unmarshal(sc.Bytes(), &tick) == nil && tick.Containers != nil {
+				ts := time.Unix(tick.Time, 0)
+				if !ts.Before(since) {
+					for _, c := range tick.Containers {
+						out = append(out, Sample{Time: ts, Pod: tick.Pod, Component: tick.Component, Container: c.Name, CPUMillicores: c.CPU, MemoryBytes: c.Memory, CPURequest: c.CPURequest, CPULimit: c.CPULimit, MemoryRequest: c.MemoryRequest, MemoryLimit: c.MemoryLimit})
+					}
+				}
 				continue
 			}
-			if !v.Time.Before(since) {
+			// Accept earlier compact per-container records during an in-place upgrade.
+			var v Sample
+			if json.Unmarshal(sc.Bytes(), &v) == nil && !v.Time.Before(since) {
 				out = append(out, v)
 			}
 		}
