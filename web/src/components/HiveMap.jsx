@@ -10,7 +10,7 @@ import { UpdateBadge } from "./InstanceTable";
 import { stepProgress, statusReason } from "./InstanceStatus";
 import { taskCompactLine } from "../lib/taskTimes";
 import { harnessHexItems, RING1_AXIAL, RING2_AXIAL, MAX_HARNESS_HEXES } from "./hiveItems.js";
-import { MIN_ZOOM, MAX_ZOOM, DRAG_THRESHOLD, classifyWheelEvent, wheelZoomTarget, wheelPanTarget, zoomTowardCursor, clampPan } from "../lib/hiveZoomPan";
+import { MIN_ZOOM, MAX_ZOOM, DRAG_THRESHOLD, classifyWheelEvent, wheelZoomTarget, wheelPanTarget, wheelPanConsumes, zoomTowardCursor, clampPan } from "../lib/hiveZoomPan";
 
 // Same hex-grid tessellation as the fleet table, just drawn instead of
 // listed: one hub hex per instance (name + phase) with its capability
@@ -568,7 +568,7 @@ export function HiveMap({ instances, loading, error, onSelect, onOpenAgentTab, o
           containerW: rect.width, containerH: rect.height,
         });
         if (pan.x === x && pan.y === y) return;
-        e.preventDefault();
+        if (wheelPanConsumes({ x, y }, pan, r)) e.preventDefault();
         setView({ zoom: currentZoom, x: pan.x, y: pan.y });
         return;
       }

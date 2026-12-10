@@ -54,6 +54,11 @@ export function wheelPanTarget(view, { dx, dy }, dimensions) {
   return clampPan({ ...view, x: view.x + dx, y: view.y + dy, ...dimensions });
 }
 
+/** A clamped wheel axis belongs to page scrolling, even if the other pans. */
+export function wheelPanConsumes(view, target, { dx, dy }) {
+  return (dx === 0 || target.x !== view.x) && (dy === 0 || target.y !== view.y);
+}
+
 /**
  * Given oldZoom, newZoom, the current pan, and the cursor position
  * (relative to the container), compute the pan that keeps the point

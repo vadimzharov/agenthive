@@ -8,6 +8,7 @@ import {
   exponentialZoom,
   wheelZoomTarget,
   wheelPanTarget,
+  wheelPanConsumes,
   zoomTowardCursor,
   clampPan,
 } from "./hiveZoomPan.js";
@@ -61,10 +62,19 @@ describe("classifyWheelEvent", () => {
 
   it("leaves a pan event to the page when the pan is clamped", () => {
     const view = { x: 0, y: 0, zoom: 1 };
-    const dimensions = { contentW: 800, contentH: 600, containerW: 800, containerH: 600 };
+    const dimensions = { contentW: 1600, contentH: 600, containerW: 800, containerH: 600 };
     const target = wheelPanTarget(view, { dx: 0, dy: 10 }, dimensions);
     assert.deepEqual(target, { x: 0, y: 0 });
     assert.deepEqual(wheelPanTarget(view, { dx: 0, dy: 10 }, dimensions), { x: 0, y: 0 });
+    assert.equal(wheelPanConsumes(view, target, { dx: 0, dy: 10 }), false);
+  });
+
+  it("lets a clamped axis scroll the page while panning on the other axis", () => {
+    const view = { x: 0, y: 0, zoom: 1 };
+    const dimensions = { contentW: 1600, contentH: 600, containerW: 800, containerH: 600 };
+    const target = wheelPanTarget(view, { dx: -5, dy: 10 }, dimensions);
+    assert.deepEqual(target, { x: -5, y: 0 });
+    assert.equal(wheelPanConsumes(view, target, { dx: -5, dy: 10 }), false);
   });
 });
 
