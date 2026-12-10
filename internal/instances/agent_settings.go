@@ -122,8 +122,8 @@ func (s *AgentSettingsStore) SetStorageDefaults(ctx context.Context, value Stora
 }
 
 // AgentImageDefault is one agent type's EFFECTIVE default image -- an
-// admin override if one's been saved, otherwise agentProfiles' own
-// hardcoded fallback. This is what both the create-instance form (to
+// admin override if one's been saved, otherwise built-in seed's own
+// default. This is what both the create-instance form (to
 // auto-fill the image fields when you pick an agent type) and the
 // Settings panel (to show what's currently in effect, not just raw
 // overrides) actually want; neither has to know or care whether a given
@@ -136,7 +136,7 @@ type AgentImageDefault struct {
 }
 
 // AgentSettingsStore persists the overrides. Get/GetAll always return a
-// usable value (falling back to agentProfiles) -- callers never need a
+// usable value (falling back to built-in seed values) -- callers never need a
 // separate "is there an override" branch.
 type AgentSettingsStore struct {
 	client      kubernetes.Interface
@@ -228,7 +228,7 @@ func (s *AgentSettingsStore) rawOverrides(ctx context.Context) (map[string]strin
 }
 
 // Get returns agentType's effective default image -- an override if
-// saved, else agentProfiles' hardcoded default. Used by Provisioner.Create
+// saved, else built-in seed default. Used by Provisioner.Create
 // so a saved override actually takes effect on every new instance of that
 // type, not just in what the UI displays.
 func (s *AgentSettingsStore) Get(ctx context.Context, agentType AgentType) (repository, tag string, err error) {

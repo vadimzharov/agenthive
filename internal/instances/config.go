@@ -28,7 +28,7 @@ func (p NetworkPolicyPeer) toPeer() networkingv1.NetworkPolicyPeer {
 // CreateRequest).
 type ProvisionerConfig struct {
 	// Default image repository/tag are now per-agent-type (see agents.go's
-	// agentProfiles), not a single fleet-wide default -- opencode and
+	// definitions), not a single fleet-wide default -- opencode and
 	// Claude Code aren't the same image, so there's no one sane global
 	// default to hold here anymore.
 

@@ -3,6 +3,8 @@ package instances
 import (
 	"context"
 	"fmt"
+
+	"github.com/vadimzharov/agenthive/internal/agentseeds"
 )
 
 // AgentType selects which coding agent an instance runs -- see
@@ -135,16 +137,24 @@ var agentProfiles = map[AgentType]AgentProfile{
 // callers that need to enumerate them all (the /api/agent-defaults
 // handler, the Settings panel) shouldn't get map-iteration-order jitter.
 func AllAgentTypes() []AgentType {
-	return []AgentType{AgentOpenCode, AgentClaude, AgentCodex}
+	seeds := agentseeds.Seeds()
+	types := make([]AgentType, 0, len(seeds))
+	for _, seed := range seeds {
+		types = append(types, AgentType(seed.ID))
+	}
+	return types
 }
 
 // ConfigHomePathFor returns the agent's configured home used for config saves.
+// ConfigHomePathFor returns the config directory from the current definition lookup.
 func ConfigHomePathFor(agentType AgentType) string {
-	return agentProfiles[agentType].ConfigHomePath
+	if spec := agentSpecFor(agentType); spec != nil {
+		return spec.Paths.Config
+	}
+	return ""
 }
 
-// ConfigHomePath resolves the config directory from the current definition,
-// falling back to the legacy profile registry for definition-less fixtures.
+// ConfigHomePath resolves the config directory from the current definition.
 func (p *Provisioner) ConfigHomePath(ctx context.Context, agentType AgentType) string {
 	return p.agentProfile(ctx, agentType).ConfigHomePath
 }

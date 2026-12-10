@@ -12,7 +12,7 @@ import (
 // (and, optionally, the interfaces below) plus one line in
 // capabilityRegistry -- not hand-editing Create/Update/buildValues the way
 // buildkit/registry/k8sSandbox/codeServer/opencodeTerminal used to be wired,
-// each by hand, in five different places. See agents.go's agentProfiles for
+// each by hand, in five different places. See the seeded AgentDefinitions for
 // the same idiom applied to agent types.
 type Capability interface {
 	// Name identifies this capability in errors/logs, and -- for a

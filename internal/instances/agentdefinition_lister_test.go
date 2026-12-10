@@ -33,9 +33,9 @@ func TestProvisionerDefinitionValidationUsesSeededDefinitions(t *testing.T) {
 	}
 	p := &Provisioner{}
 	p.SetDefinitionClient(c, "agenthive")
-	// A missing definition falls back to the last known legacy profile.
-	if got := p.agentProfile(context.Background(), AgentClaude); !reflect.DeepEqual(got, agentProfiles[AgentClaude]) {
-		t.Fatalf("missing definition profile = %#v, want legacy profile %#v", got, agentProfiles[AgentClaude])
+	// Missing and invalid definitions do not fall back to agent-specific legacy behavior.
+	if got := p.agentProfile(context.Background(), AgentClaude); !reflect.DeepEqual(got, AgentProfile{}) {
+		t.Fatalf("missing definition profile = %#v, want empty profile", got)
 	}
 	if err := p.validateAgentDefinition(context.Background(), AgentOpenCode); err != nil {
 		t.Fatalf("valid seed rejected: %v", err)
@@ -61,8 +61,8 @@ func TestProvisionerDefinitionValidationUsesSeededDefinitions(t *testing.T) {
 	if err := c.Status().Update(context.Background(), &d); err != nil {
 		t.Fatal(err)
 	}
-	if got := p.agentProfile(context.Background(), AgentOpenCode); !reflect.DeepEqual(got, agentProfiles[AgentOpenCode]) {
-		t.Fatalf("invalid definition profile = %#v, want legacy profile %#v", got, agentProfiles[AgentOpenCode])
+	if got := p.agentProfile(context.Background(), AgentOpenCode); !reflect.DeepEqual(got, AgentProfile{}) {
+		t.Fatalf("invalid definition profile = %#v, want empty profile", got)
 	}
 	if err := p.validateAgentDefinition(context.Background(), AgentOpenCode); err == nil || !strings.Contains(err.Error(), "opencode") || !strings.Contains(err.Error(), "bad template") {
 		t.Fatalf("invalid seed error = %v", err)
