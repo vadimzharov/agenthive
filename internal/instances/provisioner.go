@@ -3376,9 +3376,10 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 	harness := inputs.harness
 	capResources := inputs.capResources
 	runtimeImage := inputs.runtimeImage
-	nodeSelector, tolerations, err := p.effectiveNodeScheduling(ctx, spec)
-	if err != nil {
-		return nil, err
+	var nodeSelector map[string]string
+	var tolerations []Toleration
+	if inputs.allowNodeScheduling {
+		nodeSelector, tolerations = spec.NodeSelector, spec.Tolerations
 	}
 
 	// opencode.json / LLM gateway provider generation is opencode-specific --
