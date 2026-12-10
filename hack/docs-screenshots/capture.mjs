@@ -63,6 +63,18 @@ def("tags", null, "settings-internal-tls", async (p) => {
   const t = tile(p, "Internal TLS"); await t.scrollIntoViewIfNeeded(); await sleep(800);
   await shoot(p, img("settings-internal-tls"), { locator: t });
 });
+def("tags", null, "settings-node-scheduling", async (p) => {
+  await p.goto("/");
+  const before = await api(p, "GET", "/api/settings/node-scheduling");
+  await api(p, "PUT", "/api/settings/node-scheduling", { allowNodeScheduling: true });
+  try {
+    await settingsPage(p);
+    const t = tile(p, "Node scheduling"); await t.scrollIntoViewIfNeeded(); await sleep(800);
+    await shoot(p, img("settings-node-scheduling"), { locator: t });
+  } finally {
+    await api(p, "PUT", "/api/settings/node-scheduling", { allowNodeScheduling: before.allowNodeScheduling === true });
+  }
+});
 def("tags", null, "agents-tag-filter", async (p) => {
   await p.goto("/?"); await sleep(2500);
   const bar = p.getByRole("region", { name: "Tag filters" });
@@ -151,6 +163,18 @@ def("local", "alice", "new-instance", async (p) => {
 });
 def("local", "alice", "new-instance-advanced", async (p) => {
   await openNew(p); await advanced(p); await scrollTo(p, "RUNTIME"); await inDialog(p, "new-instance-advanced"); await closeDialogs(p);
+});
+def("local", "alice", "create-node-scheduling", async (p) => {
+  await openNew(p); await advanced(p); await scrollTo(p, "Node selector");
+  await D(p).getByRole("button", { name: "Add selector" }).click();
+  await D(p).getByLabel("Node selector 1 key").fill("workload.example.com/pool");
+  await D(p).getByLabel("Node selector 1 value").fill("agents");
+  await D(p).getByRole("button", { name: "Add toleration" }).click();
+  await D(p).getByLabel("Toleration 1 key").fill("workload.example.com/pool");
+  await D(p).getByLabel("Toleration 1 value").fill("agents");
+  await D(p).getByLabel("Toleration 1 effect").click();
+  await p.getByRole("option", { name: "NoSchedule", exact: true }).last().click();
+  await scrollTo(p, "Node selector"); await inDialog(p, "create-node-scheduling"); await closeDialogs(p);
 });
 def("local", "alice", "new-instance-resources", async (p) => {
   await openNew(p); await advanced(p);
