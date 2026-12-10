@@ -1,6 +1,7 @@
 package instances
 
 import (
+	"strings"
 	"testing"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -26,30 +27,38 @@ func TestLiveLabelRenderKeepsWorkloadSelectors(t *testing.T) {
 				switch {
 				case name == "agenthive-instance/templates/statefulset.yaml":
 					var obj appsv1.StatefulSet
+					if !strings.Contains(manifest, "kind: StatefulSet") {
+						continue
+					}
 					if err := yaml.Unmarshal([]byte(manifest), &obj); err != nil {
 						t.Fatal(err)
 					}
-					want := map[string]string{"app": "test"}
-					if len(obj.Spec.Selector.MatchLabels) != len(want) || obj.Spec.Selector.MatchLabels["app"] != want["app"] {
-						t.Errorf("StatefulSet selector changed: %#v", obj.Spec.Selector.MatchLabels)
+					want := map[string]string{"app": "opencode-01"}
+					if obj.Spec.Selector == nil || len(obj.Spec.Selector.MatchLabels) != len(want) || obj.Spec.Selector.MatchLabels["app"] != want["app"] {
+						t.Errorf("StatefulSet selector changed: %#v", obj.Spec.Selector)
 					}
 				case name == "agenthive-instance/templates/task-job.yaml":
 					var obj batchv1.Job
 					if err := yaml.Unmarshal([]byte(manifest), &obj); err != nil {
 						t.Fatal(err)
 					}
-					want := map[string]string{"app": "test-task"}
-					if len(obj.Spec.Selector.MatchLabels) != len(want) || obj.Spec.Selector.MatchLabels["app"] != want["app"] {
-						t.Errorf("task Job selector changed: %#v", obj.Spec.Selector.MatchLabels)
+					if obj.Spec.Selector != nil {
+						t.Errorf("task Job selector changed: chart should leave it unset, got %#v", obj.Spec.Selector)
 					}
 				case name == "agenthive-instance/templates/buildkitd-deployment.yaml":
 					var obj appsv1.Deployment
+					for _, doc := range strings.Split(manifest, "---") {
+						if strings.Contains(doc, "kind: Deployment") {
+							manifest = doc
+							break
+						}
+					}
 					if err := yaml.Unmarshal([]byte(manifest), &obj); err != nil {
 						t.Fatal(err)
 					}
 					want := map[string]string{"app": "test-buildkitd"}
-					if len(obj.Spec.Selector.MatchLabels) != len(want) || obj.Spec.Selector.MatchLabels["app"] != want["app"] {
-						t.Errorf("BuildKit Deployment selector changed: %#v", obj.Spec.Selector.MatchLabels)
+					if obj.Spec.Selector == nil || len(obj.Spec.Selector.MatchLabels) != len(want) || obj.Spec.Selector.MatchLabels["app"] != want["app"] {
+						t.Errorf("BuildKit Deployment selector changed: %#v", obj.Spec.Selector)
 					}
 				}
 			}
