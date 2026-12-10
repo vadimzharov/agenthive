@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -158,7 +159,11 @@ func (p *Provisioner) captureTaskResult(ctx context.Context, spec StoredSpec) (b
 	if err != nil {
 		log.Printf("controller: task %q: fetching its pod log: %v", spec.Name, err)
 	}
-	output, _ = stripTaskHandoffFrame(output, DefaultTaskHandoffMaxBytes)
+	limit := DefaultTaskHandoffMaxBytes
+	if value, parseErr := strconv.Atoi(job.Annotations["agenthive.io/task-handoff-max-bytes"]); parseErr == nil && (value == 8192 || value == 16384) {
+		limit = value
+	}
+	output, handoff := stripTaskHandoffFrame(output, limit)
 	if len(output) > taskOutputCap {
 		output = output[len(output)-taskOutputCap:]
 	}
@@ -195,6 +200,20 @@ func (p *Provisioner) captureTaskResult(ctx context.Context, spec StoredSpec) (b
 
 	spec.TaskStatus = status
 	spec.TaskOutput = output
+	if spec.Mode == "task" {
+		if taskHandoffEnabled(spec.TaskHandoff) {
+			if err := p.store.SaveTaskModeHandoff(ctx, spec.ID, jobRun, handoff); err != nil {
+				return false, fmt.Errorf("saving task-mode handoff: %w", err)
+			}
+		} else {
+			handoff.State = TaskHandoffDisabled
+		}
+		if err := p.store.UpdateStatus(ctx, spec.ID, func(st *v1alpha1.AgentInstanceStatus) {
+			st.TaskHandoff = &v1alpha1.TaskHandoffSummary{Run: jobRun, State: string(handoff.State), Outcome: string(handoff.Outcome)}
+		}); err != nil {
+			return false, err
+		}
+	}
 	spec.TaskStartedAt = startedAt
 	spec.TaskCompletedAt = completedAt
 	spec.UpdatedAt = time.Now()

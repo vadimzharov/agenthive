@@ -28,6 +28,7 @@ metadata:
   namespace: {{ .Release.Namespace }}
   annotations:
     agenthive.io/task-run: {{ .Values.task.run | default 1 | quote }}
+    agenthive.io/task-handoff-max-bytes: {{ .Values.task.handoffMaxBytes | default 8192 | quote }}
   labels:
     agenthive.io/role: agent
     {{- with .Values.instanceId }}

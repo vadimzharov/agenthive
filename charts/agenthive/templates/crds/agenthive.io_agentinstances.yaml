@@ -278,6 +278,15 @@ spec:
                   compatibility. Incremented by the rerun endpoint (issue #194). The controller uses it to distinguish
                   a new Job from the previous one and avoid stale-result races.
                 type: integer
+              taskHandoff:
+                description: Task-mode handoff contract settings.
+                type: object
+                properties:
+                  enabled:
+                    type: boolean
+                  request:
+                    type: string
+                    maxLength: 2048
               toolboxDisabled:
                 description: ToolboxDisabled runs the agent on the minimal runtime
                   only (#102).
@@ -730,6 +739,19 @@ spec:
                 - Succeeded
                 - Failed
                 type: string
+              taskHandoff:
+                description: Compact handoff summary for the current task run.
+                type: object
+                properties:
+                  run:
+                    type: integer
+                  state:
+                    type: string
+                    enum: [pending, submitted, missing, invalid, disabled]
+                  outcome:
+                    type: string
+                    enum: [unspecified, completed, partial, blocked, failed]
+                required: [run, state, outcome]
               tasks:
                 description: Tasks contains the newest task-mode records, newest first.
                 items:

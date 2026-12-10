@@ -41,6 +41,23 @@ type TaskHandoffSummary struct {
 	Outcome TaskHandoffOutcome `json:"outcome"`
 }
 
+type TaskModeHandoffSummary struct {
+	Run     int                `json:"run"`
+	State   TaskHandoffState   `json:"state"`
+	Outcome TaskHandoffOutcome `json:"outcome"`
+}
+
+type TaskModeHandoff struct {
+	Run        int                `json:"run"`
+	State      TaskHandoffState   `json:"state"`
+	Outcome    TaskHandoffOutcome `json:"outcome"`
+	Body       string             `json:"body,omitempty"`
+	SizeBytes  int                `json:"sizeBytes,omitempty"`
+	Reason     string             `json:"reason,omitempty"`
+	Artifacts  []string           `json:"artifacts,omitempty"`
+	CapturedAt *time.Time         `json:"capturedAt,omitempty"`
+}
+
 type TaskHandoff struct {
 	TaskID     string             `json:"taskId"`
 	State      TaskHandoffState   `json:"state"`
@@ -75,6 +92,10 @@ func ValidateTaskHandoffRequest(request string) error {
 		return fmt.Errorf("handoff request must be valid UTF-8, contain no NUL, and be at most %d bytes", MaxTaskHandoffRequestBytes)
 	}
 	return nil
+}
+
+func taskHandoffEnabled(request *TaskHandoffRequest) bool {
+	return request == nil || request.Enabled == nil || *request.Enabled
 }
 
 type taskHandoffFrontMatter struct {

@@ -431,6 +431,11 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		return nil, err
 	}
 	if mode == "task" {
+		if req.TaskHandoff != nil {
+			if err := ValidateTaskHandoffRequest(req.TaskHandoff.Request); err != nil {
+				return nil, err
+			}
+		}
 		if req.TaskInstructions == "" {
 			return nil, fmt.Errorf("taskInstructions is required when mode is \"task\"")
 		}
@@ -571,6 +576,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		Repos:                       repos,
 		CloneIntoSubdir:             req.CloneIntoSubdir && len(repos) > 0,
 		Mode:                        mode,
+		TaskHandoff:                 req.TaskHandoff,
 		ResourceRequestsCPU:         firstNonEmpty(req.ResourceRequestsCPU, defaultResourceRequestsCPU),
 		ResourceRequestsMemory:      firstNonEmpty(req.ResourceRequestsMemory, defaultResourceRequestsMemory),
 		ResourceLimitsMemory:        firstNonEmpty(req.ResourceLimitsMemory, defaultResourceLimitsMemory),
@@ -595,6 +601,11 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	if mode == "task" {
 		spec.TaskInstructions = req.TaskInstructions
 		spec.TaskStatus = "Running"
+		state := TaskHandoffPending
+		if !taskHandoffEnabled(spec.TaskHandoff) {
+			state = TaskHandoffDisabled
+		}
+		spec.TaskHandoffSummary = &TaskModeHandoffSummary{Run: 1, State: state, Outcome: TaskHandoffUnspecified}
 	}
 
 	// Translate flat capability fields into the capabilities map and
@@ -1580,6 +1591,14 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	if existing.Deleting {
 		return nil, ErrNotFound
 	}
+	if req.TaskHandoff != nil {
+		if existing.Mode != "task" {
+			return nil, fmt.Errorf("taskHandoff is only supported for task-mode instances")
+		}
+		if err := ValidateTaskHandoffRequest(req.TaskHandoff.Request); err != nil {
+			return nil, err
+		}
+	}
 	definition, err := p.agentDefinition(ctx, AgentType(existing.AgentType))
 	if err != nil {
 		return nil, err
@@ -1671,6 +1690,9 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	}
 
 	spec := *existing
+	if req.TaskHandoff != nil {
+		spec.TaskHandoff = req.TaskHandoff
+	}
 	if req.Tags != nil {
 		spec.Tags = req.Tags
 	}
@@ -2923,6 +2945,7 @@ func (p *Provisioner) toInstanceWithLibraryAndFingerprint(ctx context.Context, s
 	inst.TaskOutput = spec.TaskOutput
 	inst.TaskStartedAt = spec.TaskStartedAt
 	inst.TaskCompletedAt = spec.TaskCompletedAt
+	inst.TaskHandoff = spec.TaskHandoffSummary
 	if firstNonEmpty(spec.Mode, "persistent") == "persistent" && p.k8s != nil {
 		inst.RestartState = p.computeRestartStateWithPVCsUsing(ctx, spec, instancePVCs, readClient)
 	} else {
@@ -3518,8 +3541,16 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 				handoffLimit = configured
 			}
 		}
+		instructions := spec.TaskInstructions
+		if taskHandoffEnabled(spec.TaskHandoff) {
+			request := ""
+			if spec.TaskHandoff != nil {
+				request = spec.TaskHandoff.Request
+			}
+			instructions += TaskHandoffContract(request, handoffLimit)
+		}
 		values["task"] = map[string]interface{}{
-			"instructions":    spec.TaskInstructions + TaskHandoffContract("", handoffLimit),
+			"instructions":    instructions,
 			"handoffMaxBytes": handoffLimit,
 			"jobName":         spec.taskJobName(),
 			"run":             EffectiveTaskRun(spec.TaskRun),
