@@ -1,7 +1,7 @@
 # AgentHive
 
-**Run coding agents on your own Kubernetes cluster — each agent in its own
-sandbox, all managed from one web UI.**
+**Run Claude Code, Codex CLI, opencode or any other coding agent on your own
+Kubernetes cluster — each agent in its own sandbox, all from one web UI.**
 
 Spin up as many coding agents as you need. Each one starts from a minimal
 base with no cluster access and no secrets, and gets only the tools,
