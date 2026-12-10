@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/instances"
 )
 
@@ -23,13 +22,13 @@ func readWaitRequest(method, path string, key bool) *http.Request {
 		id.APIKeyID = "read-wait-key"
 		id.APIKeyScope = "full"
 	}
-	return ownerTaskRequest(r).WithContext(withIdentity(r.Context(), id, "user"))
+	return r.WithContext(withIdentity(r.Context(), id, "user"))
 }
 
 func addRunningReadWaitTask(t *testing.T, s *testServer) string {
 	t.Helper()
 	spec := s.addTaskInstance(t)
-	record := instances.TaskRecord{ID: readWaitTaskID, Status: "Running", CreatedAt: time.Now().UTC(), RequestedBy: "local:alice"}
+	record := instances.TaskRecord{ID: readWaitTaskID, Status: "Running", CreatedAt: readWaitTimePtr(time.Now().UTC()), RequestedBy: "local:alice"}
 	if err := s.store.SaveTaskRecord(context.Background(), spec.ID, record, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +51,7 @@ func TestHandleGetTaskWaitReturnsOnSavedTerminalRecord(t *testing.T) {
 	started := time.Now()
 	go func() { done <- getTaskReadWait(s, id, "?wait=5", false) }()
 	time.Sleep(50 * time.Millisecond)
-	record := instances.TaskRecord{ID: readWaitTaskID, Status: "Succeeded", CreatedAt: started, CompletedAt: time.Now().UTC(), RequestedBy: "local:alice"}
+	record := instances.TaskRecord{ID: readWaitTaskID, Status: "Succeeded", CreatedAt: readWaitTimePtr(started), CompletedAt: readWaitTimePtr(time.Now().UTC()), RequestedBy: "local:alice"}
 	if err := s.store.SaveTaskRecord(context.Background(), id, record, "finished"); err != nil {
 		t.Fatal(err)
 	}
@@ -172,4 +171,4 @@ func jsonHasStatus(data []byte, status string) bool {
 	return value["status"] == status || value["taskStatus"] == status
 }
 
-var _ = v1alpha1.AgentInstanceStatus{}
+func readWaitTimePtr(value time.Time) *time.Time { return &value }
