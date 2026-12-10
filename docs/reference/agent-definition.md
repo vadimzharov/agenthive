@@ -118,14 +118,15 @@ not exposed by definition reads.
 | `interactive.web.port` | Port used by the web interface. |
 | `interactive.web.passwordEnv` | Optional environment variable name for its password. |
 | `interactive.web.terminal.command` | Optional terminal command paired with the web interface. |
-| `task.command` | Required argument array when `task` is configured; supports template values. Receives task instructions through `AGENT_TASK_INSTRUCTIONS`. |
+| `task.command` | Required argument array when `task` is configured; supports template values. AgentHive appends `-- "$AGENT_TASK_INSTRUCTIONS"` when it runs the command, so the CLI must accept a prompt after `--`. |
 | `task.output` | Empty (default behavior), `text`, or `adapter`; other values are rejected. The opencode adapter requires `adapter`. |
 | `task.session.generate` | Generate a session identifier using the supported strategy (the built-in Claude definition uses `uuid`). |
 | `task.session.fromOutput` | Regular expression with exactly one capture group used to extract a session identifier. |
 | `task.session.fromAdapter` | Obtain the session identifier from the adapter; requires `adapter`. |
 | `task.session.startArgs`, `task.session.resumeArgs` | Optional argument placement and values for starting or resuming a session. Args support templates. |
 
-When `task.session` is present, exactly one of `generate`, `fromOutput`, or
+When `task.session` is present, the definition advertises task continuation
+as available (`canContinue`). Exactly one of `generate`, `fromOutput`, or
 `fromAdapter` is required. Argument `position` is empty, `end`, or
 `afterFirst`. Session continuation is available only when the definition
 provides a supported capture method and both start and resume commands.
