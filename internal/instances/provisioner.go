@@ -629,6 +629,13 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	if (agenthiveAccessCapability{}).Enabled(spec) && p.cfg.AuthMode != "local" && p.cfg.AuthMode != "proxy" {
 		return nil, fmt.Errorf("agenthive-access requires authentication (auth.mode local or proxy)")
 	}
+	if p.agentProfile(ctx, agentType).SupportsOpencodeConfig {
+		seed, err := seedOpencodeConfig(spec)
+		if err != nil {
+			return nil, fmt.Errorf("building initial opencode.json: %w", err)
+		}
+		spec.OpencodeConfigJSON = seed
+	}
 
 	reqID, err := newRequestID()
 	if err != nil {
@@ -3321,7 +3328,6 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 		return nil, agentValuesErr
 	}
 	if profile.SupportsOpencodeConfig {
-		var err error
 		opencodeConfigJSON = spec.OpencodeConfigJSON
 	}
 	imageRepository, imageTag, err := p.effectiveAgentImage(ctx, spec)

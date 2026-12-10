@@ -36,7 +36,15 @@ func validateOpencodeConfigJSON(content string) error {
 // when there's neither custom JSON nor LLM gateway settings -- unchanged
 // from before the gateway existed.
 func buildOpencodeConfigJSON(spec StoredSpec) (string, error) {
-	out, _, err := mergeOpencodeConfig(spec)
+	out, _, err := mergeOpencodeConfigWithLegacy(spec, true)
+	return out, err
+}
+
+// seedOpencodeConfig builds the initial file once, before the spec is saved.
+// Unlike the legacy render-time merge, it preserves user-supplied litellm
+// providers and model names verbatim.
+func seedOpencodeConfig(spec StoredSpec) (string, error) {
+	out, _, err := mergeOpencodeConfigWithLegacy(spec, false)
 	return out, err
 }
 
@@ -45,6 +53,10 @@ func buildOpencodeConfigJSON(spec StoredSpec) (string, error) {
 // the LLM provider section owns it (issue #128). See
 // opencodeConfigRegenerated for how that's reported back to the admin.
 func mergeOpencodeConfig(spec StoredSpec) (string, [][]string, error) {
+	return mergeOpencodeConfigWithLegacy(spec, true)
+}
+
+func mergeOpencodeConfigWithLegacy(spec StoredSpec, legacy bool) (string, [][]string, error) {
 	// Deliberately no separate "enabled" flag: unlike codeServer/buildkit
 	// (which gate real infrastructure -- containers, PVCs, a namespace's
 	// Pod Security level -- where a standing on/off switch independent
@@ -85,12 +97,16 @@ func mergeOpencodeConfig(spec StoredSpec) (string, [][]string, error) {
 		// render while the gateway was configured) and repoint a "model"
 		// that still names it, instead of leaving opencode a second,
 		// keyless provider at the old URL.
-		if _, present := provider[legacyLLMProviderID]; present {
-			regenerated = append(regenerated, []string{"provider", legacyLLMProviderID})
-			delete(provider, legacyLLMProviderID)
+		if legacy {
+			if _, present := provider[legacyLLMProviderID]; present {
+				regenerated = append(regenerated, []string{"provider", legacyLLMProviderID})
+				delete(provider, legacyLLMProviderID)
+			}
 		}
-		if m, ok := base["model"].(string); ok && strings.HasPrefix(m, legacyLLMProviderID+"/") {
-			base["model"] = llmProviderID + strings.TrimPrefix(m, legacyLLMProviderID)
+		if legacy {
+			if m, ok := base["model"].(string); ok && strings.HasPrefix(m, legacyLLMProviderID+"/") {
+				base["model"] = llmProviderID + strings.TrimPrefix(m, legacyLLMProviderID)
+			}
 		}
 		base["provider"] = provider
 

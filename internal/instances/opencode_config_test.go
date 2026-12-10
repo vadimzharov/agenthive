@@ -2,6 +2,7 @@ package instances
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -60,6 +61,76 @@ func TestBuildOpencodeConfigJSONLLMOnly(t *testing.T) {
 	}
 	if key := block["options"].(map[string]interface{})["apiKey"]; key != "{env:LLM_API_KEY}" {
 		t.Errorf("apiKey = %v, want {env:LLM_API_KEY}", key)
+	}
+}
+
+func TestSeedOpencodeConfig(t *testing.T) {
+	tests := []struct {
+		name  string
+		spec  StoredSpec
+		check func(*testing.T, map[string]interface{}, string)
+	}{
+		{
+			name: "json and llm",
+			spec: StoredSpec{OpencodeConfigJSON: `{"theme":"dark"}`, LLMBaseURL: "https://gateway.example", LLMModels: []string{"fast"}, LLMSetDefault: true},
+			check: func(t *testing.T, got map[string]interface{}, _ string) {
+				if got["theme"] != "dark" || got["model"] != "llm/fast" {
+					t.Fatalf("unexpected seeded fields: %#v", got)
+				}
+			},
+		},
+		{
+			name: "json only",
+			spec: StoredSpec{OpencodeConfigJSON: `{"model":"litellm/custom","provider":{"litellm":{"npm":"user"}}}`},
+			check: func(t *testing.T, got map[string]interface{}, _ string) {
+				if got["model"] != "litellm/custom" || got["provider"].(map[string]interface{})["litellm"].(map[string]interface{})["npm"] != "user" {
+					t.Fatalf("user JSON was changed: %#v", got)
+				}
+			},
+		},
+		{
+			name: "llm only",
+			spec: StoredSpec{LLMBaseURL: "https://gateway.example", LLMModels: []string{"fast"}},
+			check: func(t *testing.T, got map[string]interface{}, _ string) {
+				if _, ok := got["provider"].(map[string]interface{})["llm"]; !ok {
+					t.Fatalf("provider.llm missing: %#v", got)
+				}
+			},
+		},
+		{
+			name: "user litellm survives llm merge",
+			spec: StoredSpec{OpencodeConfigJSON: `{"model":"litellm/custom","provider":{"litellm":{"npm":"user"}}}`, LLMBaseURL: "https://gateway.example", LLMModels: []string{"fast"}},
+			check: func(t *testing.T, got map[string]interface{}, _ string) {
+				provider := got["provider"].(map[string]interface{})
+				if got["model"] != "litellm/custom" || provider["litellm"].(map[string]interface{})["npm"] != "user" {
+					t.Fatalf("legacy provider/model was rewritten: %#v", got)
+				}
+			},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			first, err := seedOpencodeConfig(tc.spec)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if first == "" {
+				t.Fatal("expected config")
+			}
+			parsed := decodeOpencodeConfig(t, first)
+			tc.check(t, parsed, first)
+			tc.spec.OpencodeConfigJSON = first
+			second, err := seedOpencodeConfig(tc.spec)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(decodeOpencodeConfig(t, first), decodeOpencodeConfig(t, second)) {
+				t.Fatalf("seed merge was not idempotent:\n%s\n%s", first, second)
+			}
+		})
+	}
+	if got, err := seedOpencodeConfig(StoredSpec{}); err != nil || got != "" {
+		t.Fatalf("empty seed = %q, %v; want empty", got, err)
 	}
 }
 
