@@ -105,8 +105,10 @@ func TestDraftDefinitionOverlayIsRequestScoped(t *testing.T) {
 				done <- err
 				return
 			}
-			defer cleanup()
 			got := agentSpecFor(typ)
+			// Clean up before reporting: a deferred cleanup would run after the
+			// send, so the leak check below could see this goroutine's entry.
+			cleanup()
 			if got == nil || got.Summary != draft.Spec.Summary {
 				done <- fmt.Errorf("overlay for %s returned %#v", draft.Name, got)
 				return
