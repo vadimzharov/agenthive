@@ -17,6 +17,7 @@ import (
 	apiMeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/yaml"
 )
@@ -295,13 +296,27 @@ func (s *Server) handleDeleteAgentDefinition(w http.ResponseWriter, r *http.Requ
 	id := r.PathValue("id")
 	var d v1alpha1.AgentDefinition
 	if e := s.definitionClient.Get(r.Context(), types.NamespacedName{Namespace: s.definitionNamespace(), Name: id}, &d); e != nil {
-		writeError(w, 404, e)
+		if apierrors.IsNotFound(e) {
+			writeError(w, 404, e)
+		} else {
+			writeError(w, 500, e)
+		}
 		return
 	}
 	if !containsFinalizer(d.Finalizers, definitionInUseFinalizer) {
-		d.Finalizers = appendFinalizer(d.Finalizers, definitionInUseFinalizer)
-		if e := s.definitionClient.Update(r.Context(), &d); e != nil {
-			writeError(w, 500, e)
+		e := retry.RetryOnConflict(retry.DefaultBackoff, func() error {
+			if err := s.definitionClient.Get(r.Context(), types.NamespacedName{Namespace: s.definitionNamespace(), Name: id}, &d); err != nil {
+				return err
+			}
+			d.Finalizers = appendFinalizer(d.Finalizers, definitionInUseFinalizer)
+			return s.definitionClient.Update(r.Context(), &d)
+		})
+		if e != nil {
+			if apierrors.IsConflict(e) {
+				writeError(w, 409, errors.New("agent definition was modified concurrently, retry"))
+			} else {
+				writeError(w, 500, e)
+			}
 			return
 		}
 	}
@@ -321,9 +336,19 @@ func (s *Server) handleDeleteAgentDefinition(w http.ResponseWriter, r *http.Requ
 		writeJSON(w, 409, map[string]any{"error": "agent definition is in use", "definition": id, "agents": agents})
 		return
 	}
-	d.Finalizers = removeString(d.Finalizers, definitionInUseFinalizer)
-	if e := s.definitionClient.Update(r.Context(), &d); e != nil {
-		writeError(w, 500, e)
+	e := retry.RetryOnConflict(retry.DefaultBackoff, func() error {
+		if err := s.definitionClient.Get(r.Context(), types.NamespacedName{Namespace: s.definitionNamespace(), Name: id}, &d); err != nil {
+			return err
+		}
+		d.Finalizers = removeString(d.Finalizers, definitionInUseFinalizer)
+		return s.definitionClient.Update(r.Context(), &d)
+	})
+	if e != nil {
+		if apierrors.IsConflict(e) {
+			writeError(w, 409, errors.New("agent definition was modified concurrently, retry"))
+		} else {
+			writeError(w, 500, e)
+		}
 		return
 	}
 	if e := s.definitionClient.Delete(r.Context(), &d); e != nil {

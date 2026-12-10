@@ -12,6 +12,11 @@ import { api } from "../lib/api";
 import { DOCS } from "../lib/docsLinks";
 import { effectiveOwner, ownerLabel } from "../lib/owner";
 import { insertPastedRows, parseEnvPaste, serializeEnvRows, validateEnvRows } from "../lib/credentialEnv";
+import {
+  filterCredentials,
+  readCredentialFilter,
+  writeCredentialFilter,
+} from "../lib/credentialsFilter";
 
 const EMPTY_SSH_FORM = { name: "", sshPrivateKey: "", sshPublicKey: "", sshKnownHosts: "" };
 const EMPTY_ENV_FORM = { name: "", envValuesRaw: "" };
@@ -31,6 +36,9 @@ export function CredentialsPage({ user, authMode }) {
   const [shareTarget, setShareTarget] = useState(null);
   const [editTarget, setEditTarget] = useState(null);
   const [showTyped, setShowTyped] = useState(false);
+  const [accessFilter, setAccessFilter] = useState(() =>
+    readCredentialFilter(user?.subject),
+  );
   const isAdmin = user?.role === "admin";
   const showOwners = !!authMode && authMode !== "none" && isAdmin;
   const canManage = (credential) => isAdmin || effectiveOwner(credential.owner) === effectiveOwner(user?.subject);
@@ -164,6 +172,13 @@ export function CredentialsPage({ user, authMode }) {
     await refresh();
   }
 
+  const filteredCreds = filterCredentials(creds, accessFilter);
+
+  function setAccessFilterValue(value) {
+    setAccessFilter(value);
+    writeCredentialFilter(user?.subject, value);
+  }
+
   return (
     <div>
       <div className="flex items-center justify-between mb-6 agents-header">
@@ -192,6 +207,29 @@ export function CredentialsPage({ user, authMode }) {
       {error && <p role="status" className="text-sm text-destructive mb-3">{error}</p>}
       {notice && <p role="status" className="text-sm text-emerald-600 mb-3">{notice}</p>}
 
+      <div className="flex items-center gap-2 mb-3">
+        <label className="text-sm text-muted-foreground">Access</label>
+        <div className="flex rounded-md border border-border overflow-hidden" role="radiogroup" aria-label="Filter credentials by access">
+          {["all", "shared", "personal"].map((value) => (
+            <button
+              key={value}
+              type="button"
+              role="radio"
+              aria-checked={accessFilter === value}
+              onClick={() => setAccessFilterValue(value)}
+              className={
+                "px-3 py-1 text-sm font-medium cursor-pointer " +
+                (accessFilter === value
+                  ? "bg-accent text-accent-foreground"
+                  : "text-muted-foreground hover:bg-muted")
+              }
+            >
+              {value.charAt(0).toUpperCase() + value.slice(1)}
+            </button>
+          ))}
+        </div>
+      </div>
+
       <Card className="overflow-hidden">
         <Table>
           <Thead>
@@ -212,8 +250,16 @@ export function CredentialsPage({ user, authMode }) {
                   No credentials saved yet.
                 </Td>
               </Tr>
+            ) : filteredCreds.length === 0 ? (
+              <Tr>
+                <Td colSpan={showOwners ? 7 : 6} className="text-muted-foreground">
+                  {accessFilter === "shared"
+                    ? "No shared credentials."
+                    : "No personal credentials."}
+                </Td>
+              </Tr>
             ) : (
-              creds.map((c) => (
+              filteredCreds.map((c) => (
                 <Tr key={c.id}>
                   <Td className="font-medium">{c.name}</Td>
                   <Td>{c.kind}</Td>

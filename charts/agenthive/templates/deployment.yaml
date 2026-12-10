@@ -152,14 +152,10 @@ spec:
             {{- $proxy := $auth.proxy | default dict }}
             - name: AGENTHIVE_AUTH_MODE
               value: {{ include "agenthive.authMode" . | quote }}
-            - name: AGENTHIVE_NETWORK_POLICY_EXPOSED_PORTS
-              value: {{ include "agenthive.exposedPorts" . | quote }}
             - name: AGENTHIVE_NETWORK_POLICY_MODE
               value: {{ $npMode | quote }}
             - name: AGENTHIVE_NETWORK_POLICY_INGRESS_FROM
               value: {{ toJson ($np.ingressFrom | default list) | quote }}
-            - name: AGENTHIVE_NETWORK_POLICY_CILIUM_GATEWAY_INGRESS
-              value: {{ include "agenthive.ciliumGatewayIngress" . | quote }}
             {{- if eq (include "agenthive.authMode" .) "local" }}
             # Local auth config (issue #224)
             - name: AGENTHIVE_LOCAL_USERS_SECRET

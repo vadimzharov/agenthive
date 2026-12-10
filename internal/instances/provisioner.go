@@ -156,7 +156,11 @@ func NewProvisioner(k8s kubernetes.Interface, dyn dynamic.Interface, restConfig 
 	if store != nil {
 		store.setOnChange(p.invalidateInstanceList)
 	}
-	p.networkPolicySetting.Store(&NetworkPolicySetting{Mode: cfg.ExposedPorts, IngressFrom: append([]NetworkPolicyPeer(nil), cfg.IngressFrom...)})
+	mode := cfg.NetworkPolicyMode
+	if mode == "" {
+		mode = "open"
+	}
+	p.networkPolicySetting.Store(&NetworkPolicySetting{Mode: mode, IngressFrom: append([]NetworkPolicyPeer(nil), cfg.IngressFrom...)})
 	p.workspaceSessions.started = time.Now()
 	// Assign only a non-nil installer: a nil *helmutil.Installer stored in
 	// the interface would be a typed nil, pass the "== nil" checks, and
