@@ -69,12 +69,12 @@ export function MetricsTab({ instance, status }) {
         {error && <div className="text-sm text-destructive">Failed to load metrics: {error}</div>}
         {!error && !groups.length && !collecting && <div className="rounded-lg border border-dashed border-border p-8 text-center text-sm text-muted-foreground">No metrics have been collected for this agent yet.</div>}
         {groups.map(({ component, series }) => {
-          const label = component === "agent" ? isTask ? "Task pod" : "Agent pod" : component === "buildkit" ? "BuildKit" : component === "clone" ? "Clone job" : component;
+          const label = component === "agent" || component === "task" ? isTask ? "Task pod" : "Agent pod" : component === "buildkit" ? "BuildKit" : component === "clone" || component === "clone-job" ? "Clone job" : component;
           const pods = [...new Set(series.flatMap((s) => s.runs.map((r) => r.pod).concat(s.pod).filter(Boolean)))];
           const ns = component === "buildkit" ? `hive-${id}-build` : instance.spec.namespace;
           return <section key={component} className="overflow-hidden rounded-xl border border-border bg-card">
             <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3"><div className="flex items-baseline gap-3"><b className="text-xs">{label}</b><span className="font-mono text-[10px] text-muted-foreground">{pods.join(", ")} · {ns}</span></div><span className="text-[10px] text-muted-foreground">{component === "buildkit" ? "Deployment · its own namespace" : isTask ? "Job · one pod per run" : "StatefulSet"}</span></header>
-            {component === "clone" && <div className="px-4 pt-3 text-[11px] text-amber-400">ⓘ short-lived; some runs may have no samples</div>}
+            {(component === "clone" || component === "clone-job") && <div className="px-4 pt-3 text-[11px] text-amber-400">ⓘ short-lived; some runs may have no samples</div>}
             {series.map((s, index) => <div key={`${s.container}-${index}`} className="grid grid-cols-1 gap-4 border-b border-border/70 p-4 last:border-b-0 lg:grid-cols-[145px_minmax(0,1fr)_minmax(0,1fr)]">
               <div className="space-y-1 text-[11px]"><b className="font-mono text-xs">{s.container}</b><div className="pt-2 text-muted-foreground">requests {unit(s.requests?.cpuMillicores, formatCPU)}, {unit(s.requests?.memoryBytes, formatMemory)}</div><div className="text-muted-foreground">limits {unit(s.limits?.cpuMillicores, formatCPU)}, {unit(s.limits?.memoryBytes, formatMemory)}</div></div>
               <MetricsChart kind="cpu" points={s.points || []} runs={s.runs} limit={s.limits} request={s.requests} range={range} hover={hover} onHover={setHover} collecting={!unavailable}/>
