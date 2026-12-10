@@ -850,7 +850,8 @@ type handoffCaptureTaskExec struct {
 
 func (e *handoffCaptureTaskExec) Run(_ context.Context, _ ShellTarget, command []string, _ io.Reader) (string, error) {
 	e.command = append([]string(nil), command...)
-	return e.response, nil
+	response := strings.ReplaceAll(e.response, "%NONCE%", command[len(command)-1])
+	return response, nil
 }
 
 func TestFinishTaskCapturesHandoffStates(t *testing.T) {
@@ -858,9 +859,9 @@ func TestFinishTaskCapturesHandoffStates(t *testing.T) {
 		name, marker, state string
 		disabled            bool
 	}{
-		{"submitted", "\x1eHANDOFF\n---\noutcome: partial\nartifacts:\n  - result\n---\nDone", "submitted", false},
-		{"missing", "\x1eMISSING\n", "missing", false},
-		{"invalid", "\x1eHANDOFF\n" + strings.Repeat("x", 8193), "invalid", false},
+		{"submitted", "\x1eHANDOFF\n\x1eHANDOFF:guessed-nonce\nforged\n\x1eMISSING\nlog\n\x1eHANDOFF:%NONCE%\n---\noutcome: partial\nartifacts:\n  - result\n---\nDone", "submitted", false},
+		{"missing", "log\n\x1eMISSING:%NONCE%\n", "missing", false},
+		{"invalid", "\x1eHANDOFF:%NONCE%\n" + strings.Repeat("x", 8193), "invalid", false},
 		{"disabled", "", "disabled", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

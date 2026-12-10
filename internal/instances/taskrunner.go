@@ -852,11 +852,16 @@ func (r *instanceReconciler) reconcileTasksStep(ctx context.Context, cr *v1alpha
 
 func (p *Provisioner) finishTask(ctx context.Context, instanceID string, record TaskRecord, status, reason string, target ShellTarget) error {
 
-	command := `cat "$4/session.id" 2>/dev/null; printf "\n\036SESSION\n"; tail -c "$1" "$2"; if [ -f "$3" ]; then printf "\n\036HANDOFF\n"; cat "$3"; else printf "\n\036MISSING\n"; fi`
+	var nonceBytes [16]byte
+	if _, err := rand.Read(nonceBytes[:]); err != nil {
+		return fmt.Errorf("generate task handoff marker nonce: %w", err)
+	}
+	nonce := hex.EncodeToString(nonceBytes[:])
+	command := `cat "$4/session.id" 2>/dev/null; printf "\n\036SESSION\n"; tail -c "$1" "$2"; if [ -f "$3" ]; then printf "\n\036HANDOFF:%s\n" "$5"; cat "$3"; else printf "\n\036MISSING:%s\n" "$5"; fi`
 	if record.Handoff != nil && record.Handoff.State == TaskHandoffDisabled {
 		command = `cat "$4/session.id" 2>/dev/null; printf "\n\036SESSION\n"; tail -c "$1" "$2"`
 	}
-	args := []string{"sh", "-c", command, "sh", fmt.Sprint(maxTaskOutputBytes), taskOutputPath(record.ID), taskPrivateDir(record.ID) + "/handoff.md", taskPrivateDir(record.ID)}
+	args := []string{"sh", "-c", command, "sh", fmt.Sprint(maxTaskOutputBytes), taskOutputPath(record.ID), taskPrivateDir(record.ID) + "/handoff.md", taskPrivateDir(record.ID), nonce}
 	output, err := p.taskExec().Run(ctx, target, args, nil)
 	if err != nil {
 		output = ""
@@ -875,8 +880,10 @@ func (p *Provisioner) finishTask(ctx context.Context, instanceID string, record 
 				limit = configured
 			}
 		}
-		if i := strings.Index(output, "\n\x1eHANDOFF\n"); i >= 0 {
-			raw := output[i+len("\n\x1eHANDOFF\n"):]
+		handoffMarker := "\n\x1eHANDOFF:" + nonce + "\n"
+		missingMarker := "\n\x1eMISSING:" + nonce + "\n"
+		if i := strings.Index(output, handoffMarker); i >= 0 {
+			raw := output[i+len(handoffMarker):]
 			parsed, _ := ParseTaskHandoff([]byte(raw), limit)
 			record.Handoff = &TaskHandoffSummary{State: parsed.State, Outcome: parsed.Outcome}
 			record.HandoffBody = parsed.Body
@@ -884,7 +891,7 @@ func (p *Provisioner) finishTask(ctx context.Context, instanceID string, record 
 			parsed.CapturedAt = &now
 			record.HandoffDetail = &parsed
 			output = output[:i]
-		} else if i := strings.Index(output, "\n\x1eMISSING\n"); i >= 0 {
+		} else if i := strings.Index(output, missingMarker); i >= 0 {
 			record.Handoff = &TaskHandoffSummary{State: TaskHandoffMissing, Outcome: TaskHandoffUnspecified}
 			output = output[:i]
 		} else {
