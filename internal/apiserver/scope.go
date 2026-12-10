@@ -125,7 +125,7 @@ var readOnlyAllowedPatterns = map[string]bool{
 	"PUT /api/storage-defaults":                        false,
 	"GET /api/runtime-classes":                         true,
 	"GET /api/settings/harness-tool-images":            true,
-	"GET /api/settings/task-handoff":                   false,
+	"GET /api/settings/task-handoff":                   true,
 	"PUT /api/settings/task-handoff":                   false,
 	"PUT /api/settings/harness-tool-images":            false,
 	"GET /api/settings/harness-runtime-image":          false,

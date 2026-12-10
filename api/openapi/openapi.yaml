@@ -3876,7 +3876,7 @@ paths:
     get:
       operationId: getTaskHandoffSettings
       x-agenthive-access-level: user
-      x-agenthive-read-only-api-key-allowed: false
+      x-agenthive-read-only-api-key-allowed: true
       summary: Get task handoff settings
       tags: [Settings]
       security: [{ cookieAuth: [] }, { apiKeyAuth: [] }]
