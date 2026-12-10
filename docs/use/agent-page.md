@@ -97,8 +97,9 @@ create a named session from inside a TTY tab:
 | Return to the agent | `Ctrl+b` then `s`, pick `agent` (or the tab's own name) |
 
 **Creating a session yourself versus using +.** The TTY tab strip lists tmux
-sessions, so a session you create with a valid name (lowercase letters,
-digits, and dashes) appears as a tab and counts toward the four-tab limit.
+sessions, so a session you create with a valid name (up to 32 lowercase
+letters, digits and dashes, not starting with a dash) appears as a tab the
+next time you open the TTY, and counts toward the four-tab limit.
 Switching sessions inside a tab (`Ctrl+b` then `s`) changes only what that
 browser window sees — another browser on the same tab still shows its own
 session. Closing a tab (**×**) kills its tmux session and whatever runs in
