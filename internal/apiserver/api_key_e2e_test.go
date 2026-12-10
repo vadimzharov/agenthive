@@ -377,11 +377,11 @@ func TestInstanceKeyListContainsOnlyItsChildren(t *testing.T) {
 	if len(parentChildren) != 1 || parentChildren[0].Spec.ID != child {
 		t.Fatalf("?parent= returned %v, want only child %s", parentChildren, child)
 	}
-	for _, path := range []string{"/api/instances/" + child, "/api/instances/" + child + "/metrics", "/api/instances/" + parent, "/api/instances/" + parent + "/metrics"} {
+	for _, path := range []string{"/api/instances/" + child, "/api/instances/" + child + "/metrics?range=1h", "/api/instances/" + parent, "/api/instances/" + parent + "/metrics?range=1h"} {
 		apiKeyE2EAssertStatus(t, server, http.MethodGet, path, "", apiKeyE2EBearer(string(secret.Data["api-key"])), http.StatusOK)
 	}
 	var first404 string
-	for _, path := range []string{"/api/instances/" + sibling, "/api/instances/" + foreignChild, "/api/instances/" + foreignChild + "/metrics", "/api/instances/bcdfghjklmnb"} {
+	for _, path := range []string{"/api/instances/" + sibling, "/api/instances/" + foreignChild, "/api/instances/" + foreignChild + "/metrics?range=1h", "/api/instances/bcdfghjklmnb"} {
 		rec := apiKeyE2ERequest(t, server, http.MethodGet, path, "", apiKeyE2EBearer(string(secret.Data["api-key"])))
 		if rec.Code != http.StatusNotFound {
 			t.Fatalf("GET %s status=%d, want 404; body=%s", path, rec.Code, rec.Body.String())

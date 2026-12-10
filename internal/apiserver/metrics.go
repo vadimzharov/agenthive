@@ -21,14 +21,14 @@ func (s *Server) handleInstanceMetrics(w http.ResponseWriter, r *http.Request) {
 	if spec == nil {
 		return
 	}
-	m := s.metrics
-	if m == nil || !m.Enabled {
-		writeJSON(w, http.StatusOK, map[string]interface{}{"series": []interface{}{}, "available": false, "reason": "metrics are disabled"})
-		return
-	}
 	period, err := metrics.ValidateRange(r.URL.Query().Get("range"))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	m := s.metrics
+	if m == nil || !m.Enabled {
+		writeJSON(w, http.StatusOK, map[string]interface{}{"series": []interface{}{}, "available": false, "reason": "metrics are disabled"})
 		return
 	}
 	samples, err := m.Store.Read(spec.ID, time.Now().Add(-period), 32<<20)

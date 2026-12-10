@@ -1016,7 +1016,7 @@ func TestSameNameDifferentOwnersResolveByID(t *testing.T) {
 	} {
 		s.authenticator = &fakeAuthenticator{id: tc.identity}
 		rec := httptest.NewRecorder()
-		s.mux.ServeHTTP(rec, httptest.NewRequest("GET", "/api/instances/"+a.ID+"/metrics", nil))
+		s.mux.ServeHTTP(rec, httptest.NewRequest("GET", "/api/instances/"+a.ID+"/metrics?range=1h", nil))
 		if rec.Code != tc.want {
 			t.Errorf("%s metrics access status=%d, want %d: %s", tc.name, rec.Code, tc.want, rec.Body.String())
 		}
