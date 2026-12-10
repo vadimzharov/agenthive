@@ -147,7 +147,7 @@ func TestCapabilityChartUninstallPrecedesNamespaceTeardown(t *testing.T) {
 func TestApplyCapabilityChartsRenderBeforeInstall(t *testing.T) {
 	p, installer, id := seededChartProvisioner(t)
 	spec := StoredSpec{ID: "aaaaaaaa", Name: "agent", Namespace: "hive-aaaaaaaa", Capabilities: map[string]json.RawMessage{id: json.RawMessage(`{}`)}}
-	if err := p.applyCapabilityCharts(context.Background(), spec); err != nil {
+	if err := p.applyCapabilityCharts(context.Background(), spec, renderInputs{}); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{"render:hive-aaaaaaaa-code:hive-aaaaaaaa-code", "install:hive-aaaaaaaa-code:hive-aaaaaaaa-code"}
@@ -176,7 +176,7 @@ func TestApplyCapabilityChartsValidationFailureSkipsInstall(t *testing.T) {
 	p, installer, id := seededChartProvisioner(t)
 	installer.manifest = "apiVersion: apps/v1\nkind: DaemonSet\nmetadata:\n  name: forbidden\n"
 	spec := StoredSpec{ID: "aaaaaaaa", Name: "agent", Namespace: "hive-aaaaaaaa", Capabilities: map[string]json.RawMessage{id: json.RawMessage(`{}`)}}
-	err := p.applyCapabilityCharts(context.Background(), spec)
+	err := p.applyCapabilityCharts(context.Background(), spec, renderInputs{})
 	if err == nil || !strings.Contains(err.Error(), id) {
 		t.Fatalf("error = %v, want capability id", err)
 	}
@@ -190,7 +190,7 @@ func TestApplyCapabilityChartsValidationFailureSkipsInstall(t *testing.T) {
 func TestApplyCapabilityChartsRendersValues(t *testing.T) {
 	p, installer, id := seededChartProvisioner(t)
 	spec := StoredSpec{ID: "aaaaaaaa", Name: "agent", Namespace: "hive-aaaaaaaa", Capabilities: map[string]json.RawMessage{id: json.RawMessage(`{}`)}}
-	if err := p.applyCapabilityCharts(context.Background(), spec); err != nil {
+	if err := p.applyCapabilityCharts(context.Background(), spec, renderInputs{}); err != nil {
 		t.Fatal(err)
 	}
 	if got := installer.values["namespace"]; got != "hive-aaaaaaaa-code" {
@@ -293,7 +293,7 @@ func TestDeepMergeFleetDefaultsRegistryTagOnly(t *testing.T) {
 			"registry": json.RawMessage(`{}`),
 		},
 	}
-	if err := p.applyCapabilityCharts(ctx, spec); err != nil {
+	if err := p.applyCapabilityCharts(ctx, spec, renderInputs{}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -356,7 +356,7 @@ func TestDeepMergeFleetDefaultsCodeServerResourcesPartial(t *testing.T) {
 			"code-server": json.RawMessage(`{}`),
 		},
 	}
-	if err := p.applyCapabilityCharts(ctx, spec); err != nil {
+	if err := p.applyCapabilityCharts(ctx, spec, renderInputs{}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -431,7 +431,7 @@ func TestDeepMergeFleetDefaultsFullyStored(t *testing.T) {
 			"registry": json.RawMessage(`{}`),
 		},
 	}
-	if err := p.applyCapabilityCharts(ctx, spec); err != nil {
+	if err := p.applyCapabilityCharts(ctx, spec, renderInputs{}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -498,7 +498,7 @@ func TestApplyCapabilityChartsSkipsHardcoded(t *testing.T) {
 			"registry": json.RawMessage(`{}`),
 		},
 	}
-	if err := p.applyCapabilityCharts(ctx, spec); err != nil {
+	if err := p.applyCapabilityCharts(ctx, spec, renderInputs{}); err != nil {
 		t.Fatalf("applyCapabilityCharts: %v", err)
 	}
 	installed := 0

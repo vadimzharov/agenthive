@@ -78,17 +78,7 @@ func (p *Provisioner) uninstallCapabilityChart(ctx context.Context, namespace st
 	return p.capabilityCharts.Uninstall(ctx, namespace, namespace)
 }
 
-func (p *Provisioner) applyCapabilityCharts(ctx context.Context, spec StoredSpec, renderInputsArg ...renderInputs) error {
-	var inputs renderInputs
-	if len(renderInputsArg) > 0 {
-		inputs = renderInputsArg[0]
-	} else {
-		var err error
-		inputs, err = p.loadRenderInputs(ctx)
-		if err != nil {
-			return err
-		}
-	}
+func (p *Provisioner) applyCapabilityCharts(ctx context.Context, spec StoredSpec, inputs renderInputs) error {
 	if p.extensionRenderer == nil || spec.Capabilities == nil {
 		return nil
 	}
