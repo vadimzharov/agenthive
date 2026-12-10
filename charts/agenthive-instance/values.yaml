@@ -222,6 +222,10 @@ persistence:
 # immutable on an existing StatefulSet.
 cloneRepo:
   enabled: false
+  # Maximum time for all git clones in the pre-install hook, starting when
+  # the clone script begins. Helm's hook timeout also includes PVC binding,
+  # scheduling, and image pulls before this timer starts.
+  timeoutSeconds: 600
   # Repositories to clone, in order (issue #22). Each entry:
   #   url: SSH clone URL (git@host:org/repo.git or ssh://...)
   #   ref: branch or tag (`git clone --branch`) -- empty means the

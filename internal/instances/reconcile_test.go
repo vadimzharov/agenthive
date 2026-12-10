@@ -57,6 +57,57 @@ func TestWorkChangedPredicate(t *testing.T) {
 	}
 }
 
+func TestCloneHookStatus(t *testing.T) {
+	const ns = "hive-clone-status"
+	now := time.Now()
+	started := metav1.NewTime(now.Add(-70 * time.Second))
+	tests := []struct {
+		name   string
+		status corev1.PodStatus
+		want   string
+	}{
+		{
+			name: "unbound volume",
+			status: corev1.PodStatus{Phase: corev1.PodPending, Conditions: []corev1.PodCondition{{
+				Type: corev1.PodScheduled, Status: corev1.ConditionFalse, Reason: corev1.PodReasonUnschedulable,
+				Message: "0/1 nodes are available: pod has unbound immediate PersistentVolumeClaims",
+			}}},
+			want: "pending: waiting for volumes (unbound PersistentVolumeClaims)",
+		},
+		{
+			name: "running duration uses container start",
+			status: corev1.PodStatus{Phase: corev1.PodRunning, ContainerStatuses: []corev1.ContainerStatus{{
+				Name: "clone", State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{StartedAt: started}},
+			}}},
+			want: "running for 1m10s (git clone still running)",
+		},
+		{
+			name: "clone timeout",
+			status: corev1.PodStatus{Phase: corev1.PodFailed, ContainerStatuses: []corev1.ContainerStatus{{
+				Name: "clone", State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{
+					ExitCode: 1, Message: "0 failed git clone timed out after 10m",
+				}},
+			}}},
+			want: "git clone timed out after 10m",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{
+				Name: "clone-pod", Namespace: ns,
+				CreationTimestamp: metav1.NewTime(now.Add(-time.Hour)),
+				Labels:            map[string]string{"job-name": ns + "-clone-repo"},
+			}, Status: tt.status}
+			client := fake.NewSimpleClientset(pod)
+			p := &Provisioner{k8s: client}
+			got := p.cloneHookStatus(context.Background(), StoredSpec{Namespace: ns, WorkloadName: ns})
+			if !strings.Contains(got, tt.want) {
+				t.Fatalf("cloneHookStatus() = %q, want it to contain %q", got, tt.want)
+			}
+		})
+	}
+}
+
 func newReconcileTestProvisioner(t *testing.T) (*Provisioner, *fake.Clientset) {
 	t.Helper()
 	client := fake.NewSimpleClientset()
