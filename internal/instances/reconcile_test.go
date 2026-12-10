@@ -170,6 +170,15 @@ func TestClonePodDetail(t *testing.T) {
 			}}},
 			want: "failed (exit 128)",
 		},
+		{
+			name: "clone success not shown as failed",
+			status: corev1.PodStatus{Phase: corev1.PodSucceeded, ContainerStatuses: []corev1.ContainerStatus{{
+				Name: "clone", State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{
+					ExitCode: 0, Message: "clone complete",
+				}},
+			}}},
+			want: "Succeeded",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

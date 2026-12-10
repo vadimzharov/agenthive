@@ -576,7 +576,7 @@ func clonePodDetail(pod *corev1.Pod) string {
 			}
 			break
 		}
-		if cs.State.Terminated != nil && (cs.Name == "clone" || cs.State.Terminated.ExitCode != 0) {
+		if cs.State.Terminated != nil && cs.Name == "clone" && cs.State.Terminated.ExitCode != 0 {
 			code := cs.State.Terminated.ExitCode
 			if strings.Contains(cs.State.Terminated.Message, "git clone timed out after") {
 				detail = strings.ReplaceAll(cs.State.Terminated.Message, "\037", " ")
