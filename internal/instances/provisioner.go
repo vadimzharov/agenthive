@@ -3512,10 +3512,17 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 	}
 
 	if spec.Mode == "task" {
+		handoffLimit := DefaultTaskHandoffMaxBytes
+		if p.agentSettings != nil {
+			if configured, settingErr := p.agentSettings.GetTaskHandoffMaxBytes(ctx); settingErr == nil {
+				handoffLimit = configured
+			}
+		}
 		values["task"] = map[string]interface{}{
-			"instructions": spec.TaskInstructions,
-			"jobName":      spec.taskJobName(),
-			"run":          EffectiveTaskRun(spec.TaskRun),
+			"instructions":    spec.TaskInstructions + TaskHandoffContract("", handoffLimit),
+			"handoffMaxBytes": handoffLimit,
+			"jobName":         spec.taskJobName(),
+			"run":             EffectiveTaskRun(spec.TaskRun),
 		}
 	}
 
