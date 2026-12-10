@@ -27,7 +27,6 @@ metadata:
     "helm.sh/hook": pre-install
     "helm.sh/hook-delete-policy": hook-succeeded
   labels:
-    agenthive.io/role: agent
     {{- with .Values.instanceId }}
     agenthive.io/instance-id: {{ . | quote }}
     {{- end }}
