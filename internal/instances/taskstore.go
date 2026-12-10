@@ -198,6 +198,8 @@ func (s *Store) SaveTaskRecord(ctx context.Context, instanceID string, record Ta
 	}
 	if record.Handoff == nil {
 		record.Handoff = &TaskHandoffSummary{State: TaskHandoffMissing, Outcome: TaskHandoffUnspecified}
+	} else if record.Status != "Queued" && record.Status != "Running" && record.Handoff.State == TaskHandoffPending && record.HandoffDetail == nil {
+		record.Handoff = &TaskHandoffSummary{State: TaskHandoffMissing, Outcome: TaskHandoffUnspecified}
 	}
 	cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: taskOutputRecordName(instanceID, record.ID), Namespace: s.namespace, Labels: map[string]string{managedByLabel: managedByValue, instanceIDLabel: instanceID, taskIDLabel: record.ID}, OwnerReferences: []metav1.OwnerReference{ownerRefTo(cr)}}, Data: taskOutputMap(output, record)}
 	if _, err := s.client.CoreV1().ConfigMaps(s.namespace).Create(ctx, cm, metav1.CreateOptions{}); apierrors.IsAlreadyExists(err) {

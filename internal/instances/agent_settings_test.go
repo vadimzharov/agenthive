@@ -455,3 +455,24 @@ func TestMigrateLegacyBrowserImage(t *testing.T) {
 		}
 	}
 }
+
+func TestTaskHandoffMaxBytesSetting(t *testing.T) {
+	ctx := context.Background()
+	s := NewAgentSettingsStore(fake.NewSimpleClientset(), "ns")
+	got, err := s.GetTaskHandoffMaxBytes(ctx)
+	if err != nil || got != DefaultTaskHandoffMaxBytes {
+		t.Fatalf("default = %d, %v", got, err)
+	}
+	for _, value := range []int{8192, 16384} {
+		if err := s.SetTaskHandoffMaxBytes(ctx, value); err != nil {
+			t.Fatal(err)
+		}
+		got, err = s.GetTaskHandoffMaxBytes(ctx)
+		if err != nil || got != value {
+			t.Fatalf("round trip %d = %d, %v", value, got, err)
+		}
+	}
+	if err := s.SetTaskHandoffMaxBytes(ctx, 4096); err == nil {
+		t.Fatal("invalid setting value accepted")
+	}
+}

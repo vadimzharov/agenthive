@@ -757,6 +757,18 @@ spec:
                       type: string
                     continuedFrom:
                       type: string
+                    handoff:
+                      description: Task handoff status and reported outcome.
+                      type: object
+                      properties:
+                        state:
+                          type: string
+                          enum: [pending, submitted, missing, invalid, disabled]
+                        outcome:
+                          type: string
+                          enum: [unspecified, completed, partial, blocked, failed]
+                      required: [state, outcome]
+                      additionalProperties: false
                     reason:
                       type: string
                     requestedBy:
