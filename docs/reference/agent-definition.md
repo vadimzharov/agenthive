@@ -88,9 +88,11 @@ Available template data:
 | `.instance.name` | Agent's display name. |
 | `.instance.mode` | `persistent` or `task`. |
 | `.instance.timezone` | AgentHive's configured instance timezone. |
+| `.llm.enabled` | Whether a gateway was selected. |
 | `.user.name`, `.user.home` | Definition's user settings. |
 | `.paths.config`, `.paths.data`, `.paths.uploads`, `.paths.skills`, `.paths.skillsMount` | Definition's configured paths and skill delivery mode. |
 | `.llm.baseUrl` | Selected gateway base URL, or empty when none is selected. |
+| `.llm.keyEnv` | The configured gateway key environment variable name, or empty. |
 | `.llm.defaultModel` | Selected default model, or empty when none is selected. |
 | `.llm.models` | Selected model list. |
 
