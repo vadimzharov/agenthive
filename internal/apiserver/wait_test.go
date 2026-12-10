@@ -12,7 +12,7 @@ func TestParseReadWaitBounds(t *testing.T) {
 		query   string
 		wantErr bool
 	}{{"", false}, {"?wait=0", false}, {"?wait=300", false}, {"?wait=301", true}, {"?wait=abc", true}, {"?wait=-1", true}, {"?wait=1.5", true}} {
-		_, err := parseReadWait(httptest.NewRequest("GET", "/?"+tc.query, nil))
+		_, err := parseReadWait(httptest.NewRequest("GET", "/"+tc.query, nil))
 		if (err != nil) != tc.wantErr {
 			t.Errorf("query %q error=%v", tc.query, err)
 		}
