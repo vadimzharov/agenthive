@@ -46,7 +46,7 @@ export function MetricsTab({ instance, status }) {
           combined._latest = +(s.points?.at(-1) ? new Date(s.points.at(-1).t) : 0);
         }
       }
-      return { ...group, series: [...containers.values()].map(({ _latest, ...s }) => s) };
+      return { ...group, series: [...containers.values()].map(({ _latest, ...s }) => ({ ...s, runs: s.runs.sort((a, b) => a.from - b.from) })) };
     });
   }, [payload]);
   const samples = (payload?.series || []).flatMap((s) => s.points || []);
