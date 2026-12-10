@@ -22,6 +22,36 @@ resources or storage, or ask the cluster administrator to resolve scheduling
 or storage capacity. See [Agents and the Hive view](../use/agents.md#phase-badge)
 and [Work with an agent](../use/agent-page.md#status).
 
+## A Claude Code or Codex agent is stuck in Init:Error
+
+**What you see:** The agent or task does not start, and its status shows
+`Init:Error` for `agent-cli-install`. The init container cannot download the
+CLI package from the npm registry. Task agents download the package on every
+run; persistent agents reuse the installed package until its pinned version
+changes.
+
+**What to do:** Allow egress to the npm registry, configure a fleet-wide npm
+registry mirror with `PUT /api/settings/npm-registry`, or change the agent
+definition to use an image that already contains the CLI. Check the cluster's
+network restrictions, including its egress NetworkPolicy and restricted
+network mode. An air-gapped cluster needs a reachable mirror or an image with
+the CLI. See [Network isolation](../admin/network.md).
+
+## An agent definition is invalid
+
+**What you see:** The Harness **Agents** tab shows a validation reason for a
+built-in definition, or an invalid custom definition is missing from the
+Create dialog.
+
+**Why:** A definition was edited into an invalid state. Agents using an
+invalid built-in definition render from the shipped built-in version. Agents
+using an invalid custom definition cannot render until the definition is
+valid again.
+
+**What to do:** Open the definition from the Harness **Agents** tab, review
+the validation reason, and correct the YAML. For an edited built-in
+definition, **Reset to built-in** restores the shipped version.
+
 ## A repository clone fails
 
 **What you see:** The phase is **Failed**, or the status line starts with

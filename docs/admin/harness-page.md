@@ -38,6 +38,11 @@ controller reconciles. Image and resource defaults saved on the **Settings**
 page appear here as **Version pinned** or **Edited** respectively; **Reset to
 built-in** reverts them to the shipped values.
 
+If an edited built-in definition becomes invalid, agents using it render from
+the shipped built-in definition, and the **Agents** tab shows the validation
+reason. An invalid custom definition cannot render its agents and is omitted
+from the Create dialog picker until it is fixed.
+
 ## Capabilities catalog
 
 The core **AgentHive access** capability lets an agent create task or

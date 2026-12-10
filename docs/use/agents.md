@@ -70,17 +70,17 @@ separately.
 ### Connections panel
 
 Each row has a **Connections** button (plug icon) that opens a panel
-listing only that agent's available surfaces: **Terminal**, **Web UI**
+listing only that agent's available connections: **Terminal**, **Web UI**
 (opencode), **Browser**, **code-server IDE**, **Web share**, and any other
 URL-bearing capability. Each line has three actions: **Open** (opens the
 URL in a new tab), **Copy URL** (copies the URL to the clipboard), and
-**Copy password** (copies the password; only shown when the surface uses
+**Copy password** (copies the password; only shown when the connection uses
 password authentication). The username is available in the button's
 accessible label and tooltip (e.g., "Copy terminal password (user:
-admin)"). A surface without password authentication omits that action.
+admin)"). A connection without password authentication omits that action.
 
 If the agent has no URLs yet (still provisioning, stopped, or simply has
-no exposed surfaces), the button is disabled with a reason: "No
+no available connections), the button is disabled with a reason: "No
 connections yet: the agent is still starting", "No connections: start the
 agent", or "No connections: the agent has no URLs yet".
 
@@ -222,6 +222,8 @@ what will change. Common reasons:
 
 - **rendered by an older AgentHive**: the agent was last rendered by a
   previous AgentHive version;
+- **agent definition changed**: its definition was edited or reset, or its
+  CLI version pin changed. Update applies the definition to the agent;
 - **buildkit isolation**: the fleet's buildkit isolation mode changed on
   the Harness page;
 - **buildkit certificate expires soon**: the mTLS certificate for buildkitd
@@ -230,6 +232,10 @@ what will change. Common reasons:
   volumes to the v0.7.0 layout. After the update, the agent shows
   **Restart pending**; its pod keeps running until you restart it.
 - capability image, resource, or routing changes.
+
+An npm-installed CLI version change is included in the definition update.
+The CLI package is installed at the next agent start; a task agent downloads
+it for each run.
 
 ### Skills outdated
 
