@@ -18,6 +18,7 @@ func TestCloneJobCarriesCloneDeadline(t *testing.T) {
 	}
 	values, err := chartutil.ToRenderValues(chart, map[string]any{
 		"runtimeImage": map[string]any{"repository": "example/agent-runtime", "tag": "test"},
+		"buildkit":     map[string]any{"enabled": false},
 		"cloneRepo": map[string]any{
 			"enabled": true,
 			"repos":   []any{map[string]any{"url": "https://example.com/repo.git"}},
