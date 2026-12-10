@@ -228,6 +228,10 @@ what will change. Common reasons:
   the Harness page;
 - **buildkit certificate expires soon**: the mTLS certificate for buildkitd
   is approaching expiry and will be rotated;
+- **node scheduling**: the agent's rendered node selector or tolerations
+  differ from the current effective values. For example, when an admin
+  turns off node scheduling, **Update** removes any saved selector and
+  tolerations;
 - **Volumes need migrating to v0.7.0**: use **Update** to move this agent's
   volumes to the v0.7.0 layout. After the update, the agent shows
   **Restart pending**; its pod keeps running until you restart it.

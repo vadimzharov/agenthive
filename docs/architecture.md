@@ -367,6 +367,31 @@ pending), and never fails the save. The deleted pods are recorded in
 status and come back as the instance's `replacedStuckPods`, which the
 Agents page shows as a notice. Task mode is skipped.
 
+### Per-agent node scheduling (issue #793)
+
+The admin-only `GET` and `PUT /api/settings/node-scheduling` setting allows
+users to set node selectors and tolerations on individual agents. It is off
+by default. There are no fleet-wide or agent-definition defaults: scheduling
+choices belong to each agent, while the setting gives admins a platform-wide
+control over whether users may make them. Affinity is out of scope.
+
+The effective selector and tolerations are empty while the setting is off.
+The same effective values feed both chart rendering and the update
+fingerprint, so an agent with saved values shows **Update available** when
+an admin turns the setting off. Changing the setting does not re-render
+running agents. On the next edit or **Update**, AgentHive clears the saved
+values and leaves them out of the render; turning the setting back on later
+does not restore them. This avoids silently reapplying values that are no
+longer allowed. The API rejects requests that set non-empty values while
+the setting is off.
+
+When enabled, the values apply to the agent's Kubernetes StatefulSet, task
+and clone Kubernetes Jobs, buildkitd Kubernetes Deployment, and registry
+capability Kubernetes Deployment. The
+registry capability gets them through its chart template data, like other
+capability values, so its separate workload follows the same placement as
+the agent.
+
 ### Copying an instance's password
 
 **Copy an instance's password from the UI.** `Provisioner.GetPasswords`

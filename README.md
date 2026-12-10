@@ -109,6 +109,8 @@ can queue tasks too, alongside your interactive session.
 - **AgentHive access**: let an agent create task or persistent child agents,
   follow their work, and clean them up. Children are linked to the parent,
   limited per parent, and deleted with it.
+- **Node scheduling**: let admins allow users to place each agent on a
+  dedicated node pool using node labels and tolerations.
 - **Simple to run**: one Helm chart, no database. Everything is also
   available through a REST API.
 
