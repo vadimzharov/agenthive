@@ -274,6 +274,20 @@ func TestValidateCapabilityValid(t *testing.T) {
 	}
 }
 
+func TestValidateCapabilityRejectsPlatformEnvironmentNames(t *testing.T) {
+	cap := &v1alpha1.AgentCapability{
+		ObjectMeta: metav1.ObjectMeta{Name: "web-share"},
+		Spec: v1alpha1.AgentCapabilitySpec{
+			DisplayName: "Web Share", Category: "Tools", Summary: "Test",
+			Agent: &v1alpha1.AgentSpec{Env: []v1alpha1.EnvEntry{{Name: "AGENTHIVE_AGENT_NAME", Value: "override"}}},
+		},
+	}
+	condition := ValidateCapability(cap, []v1alpha1.AgentCapability{*cap})
+	if condition.Status != metav1.ConditionFalse || !strings.Contains(condition.Message, "AGENTHIVE_AGENT_NAME") {
+		t.Fatalf("platform env accepted: %#v", condition)
+	}
+}
+
 func TestValidateKnownSettingTypes(t *testing.T) {
 	for _, typ := range []string{"string", "bool", "int", "enum", "image", "resources", "surface", "quantity", "credentialRefs", "quota"} {
 		if !knownSettingType(typ) {

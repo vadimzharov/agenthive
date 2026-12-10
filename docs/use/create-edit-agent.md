@@ -82,7 +82,9 @@ shows its definition icon (or short label), display name and summary. The
 available options can change as an administrator adds or disables agent
 definitions.
 
-The built-in definitions are:
+The built-in definitions are listed below. Administrators can add more; see
+[Create your own agent](../admin/create-your-own-agent.md). Each definition
+sets its own interface, config files and installation method.
 
 | Type | UI | Config file | Installation |
 |---|---|---|---|
@@ -96,6 +98,11 @@ package and version as read-only; the version is managed in the definition.
 
 The agent type **can't be changed after creation**; the edit dialog shows
 it locked, "set at creation".
+
+The built-in definitions above describe their own interface and saved config
+format. For custom definitions, those behaviors come from the definition's
+commands, paths and `saveConfig` settings; see the
+[AgentDefinition field reference](../reference/agent-definition.md).
 
 ### Mode {#mode}
 
@@ -159,10 +166,11 @@ What carries over depends on the agent type:
 
 opencode details:
 
-- AgentHive's managed `opencode.json` is mounted over the restored
-  `opencode.json` in the config volume, replacing only that one file.
+- A saved config that contains `opencode.json` replaces the seed file in
+  the new agent's config volume. Saved configs created before this change
+  may not include that file.
 - In the tested opencode 1.19.6 configuration, a restored or user-created
-  `opencode.jsonc` in the same directory overrides the mounted global
+  `opencode.jsonc` in the same directory overrides the seeded global
   `opencode.json`. Other configuration sources may also affect the
   effective values, and precedence can vary with the opencode version.
 - To look for conflicts, open a terminal in the opencode container and run
@@ -219,25 +227,21 @@ setting on their next run.
 ### Agent image {#agent-image}
 
 Under **Advanced**: the container image the agent's main container runs.
-It's filled in from the agent type's default on the Settings page.
-AgentHive doesn't build its own agent images; the defaults are the
-upstream images, unmodified:
+Its default comes from the agent definition. If you leave the image empty,
+the agent follows that definition's image; an image you set explicitly is
+kept. Image-based definitions let you edit the image. For npm-installed CLI
+definitions, the package and version are read-only here; only the install
+base image can be changed.
 
-- **opencode**: `ghcr.io/anomalyco/opencode:latest`, opencode's own image,
-  which ships the `opencode` program.
-- **Claude Code and Codex**: `node:22-alpine`, the official Node.js 22
-  image. Claude Code and Codex are Node.js programs, so their container
-  only needs Node.js. The CLIs themselves don't come from this image:
-  AgentHive installs them in its agent runtime layer, which every agent
-  pod gets (see [The harness](../concepts/harness.md#the-minimal-base)).
-  That's also why a newer `node:22-alpine` doesn't change the Claude Code
-  or Codex version; a new AgentHive runtime image does.
+- **opencode**: the image pinned in the definition, which includes the
+  `opencode` program.
+- **Claude Code and Codex**: their CLIs are installed from npm packages
+  pinned in the definition (including package integrity) by an init
+  container. They are stored in `agent-cli/` on the agent's data volume.
+  Administrators can pin a different CLI version on Harness → **Agents**.
 
-Anything else in the image stays available to the agent, even with the
-toolbox off: `node:22-alpine`, for example, also has `npm`. If you change
-the image for Claude Code or Codex, stay with a Node.js 22 Alpine image:
-the CLIs were installed against it, and a different base may not run
-them.
+The npm definitions use `node:22-alpine` as their install base image. If
+you change that base image, choose one that includes Node.js and npm.
 
 You can change the image after creation. Non-admin users may have to use
 the default; see
@@ -380,25 +384,17 @@ put a real authenticating proxy in front of anything on a public URL. See
 
 ### opencode.json (opencode only) {#opencode-json}
 
-![Warning under the opencode.json editor listing managed keys](../images/opencode-json-managed-keys.png)
+Under **Advanced**, on create and edit. On **Create**, set the file and
+optional LLM gateway values that AgentHive uses to seed it. On **Edit**,
+the file and LLM endpoint/model values are read-only: they were set at
+creation, and the agent owns the file now. The editor shows the stored
+seed. To change the live file, open the agent's TTY and edit
+`~/.config/opencode/opencode.json`; those edits survive restarts. The
+create-time LLM endpoint and model values are also shown read-only.
 
-Under **Advanced**, on create and edit. On **Edit**, the editor shows the
-whole file the agent gets, including the `provider.llm` block generated
-from the **LLM gateway**. You can change settings inside that block, such
-as a model's `name` or `limit`, or add an option like `timeout`, and
-they're kept.
-
-The LLM gateway owns `npm`, `name`, `options.baseURL`, `options.apiKey`
-(which references `{env:LLM_API_KEY}`), and which models exist. If you
-change one of these in the editor, or add a model that isn't in the
-gateway's model list, a warning under the editor lists each such key and
-what it becomes on save. Change those in the **LLM gateway** instead. The
-full merge rules are in the [API reference](../api/index.md).
-
-Saving opencode.json doesn't restart the agent: it shows **Restart
-pending**, and opencode reads the new file when it starts. If the file is
-invalid for opencode, for example a model `limit` without `output`, the pod
-crash-loops and its log names the bad key.
+If you create a file that OpenCode cannot use, for example a model
+`limit` without `output`, the agent may fail to start and its log names
+the bad key.
 
 ## Step 2: Repositories {#step-2-repositories}
 
@@ -466,7 +462,8 @@ with **Edit**.
 ![AgentHive access added, with its Max concurrent children setting](../images/access-capability-settings.png)
 
 The Hive preview shows a hex for each capability (TOOLS, WEB, REG, …) and
-the Pod Security level the agent's namespace will get.
+the Pod Security level the agent's namespace will get. Each capability hex
+uses its Hive label from Settings; Web share uses **SHARE** by default.
 
 ### Agent tools (toolbox) {#agent-tools-toolbox}
 
@@ -645,12 +642,15 @@ The **Hive preview** on the right of every step draws the agent the way the
 [Hive view](agents.md#hive-view) will: a central amber hex for the agent
 (name, type, status), surrounded by smaller hexes for each capability and
 custom skill. Hexes use the capability's label (e.g. "TOOLS", "WEB", "REG")
-or the skill's abbreviation. Capability hexes fill the first ring first (6
-slots, clockwise from the top right), then a second ring (12 slots). In
-edit mode, new hexes show a **+** badge and removed ones are faded with a
-**−**. Below the hexes are a legend, the capability and skill counts, the
-Pod Security level the namespace will get (e.g. BASELINE), and the number
-of attached credentials.
+or the skill's label. Both views use the Capabilities tab's order, followed
+by attached custom skills that have **Show on the Hive view** enabled. The
+first ring has six positions, clockwise from the top right, followed by a
+second ring of twelve. In edit mode, added hexes use their catalog position;
+removed hexes stay in their saved position and show a **−** badge. The **+N**
+hex lists any items beyond the 18 positions. The counts below the hexes still
+include every attached capability and custom skill, including skills hidden
+from the map. Below the hexes are a legend, the Pod Security level the
+namespace will get (e.g. BASELINE), and the number of attached credentials.
 
 ## After creating
 

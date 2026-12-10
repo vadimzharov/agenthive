@@ -14,6 +14,7 @@ import (
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/crdseed"
+	"github.com/vadimzharov/agenthive/internal/platformenv"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	apiMeta "k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -254,6 +255,13 @@ func ValidateCapability(cap *v1alpha1.AgentCapability, all []v1alpha1.AgentCapab
 
 func validateSpec(spec v1alpha1.AgentCapabilitySpec) []string {
 	var errs []string
+	if spec.Agent != nil {
+		for _, env := range spec.Agent.Env {
+			if platformenv.IsManaged(env.Name) {
+				errs = append(errs, fmt.Sprintf("environment variable %q is managed by AgentHive", env.Name))
+			}
+		}
+	}
 	// Validate secret names are unique.
 	secretNames := make(map[string]bool)
 	for _, s := range spec.Secrets {

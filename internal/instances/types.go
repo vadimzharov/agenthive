@@ -176,44 +176,37 @@ type StoredSpec struct {
 	// retainPersistentVolumes in provisioner.go.
 	VolumeRetentionPolicy string `json:"volumeRetentionPolicy,omitempty"`
 
-	// OpencodeConfigJSON is the raw opencode.json content the admin typed
-	// in the UI -- NOT what actually reaches the chart verbatim anymore
-	// once LLM gateway fields below are also set: buildOpencodeConfigJSON (see
-	// provisioner.go) parses this as JSON, injects/overwrites just the
-	// generated provider.llm entry (leaving every other top-level key
-	// here untouched), and re-serializes that as what actually gets
-	// templated into the chart's ConfigMap (see
-	// charts/agenthive-instance/templates/opencode-config-configmap.yaml).
-	// Empty (and no LLMBaseURL either) means "don't override --
-	// whatever's already on the config PVC, or opencode's own built-in
-	// defaults". Since issue #65 the Edit dialog prefills its editor with
-	// the effective file (Instance.OpencodeConfigEffective), so once an
-	// admin saves an edit this usually holds the whole file, including a
-	// copy of provider.llm that buildOpencodeConfigJSON replaces again
-	// on every render.
+	// OpencodeConfigJSON stores the opencode.json seed. Create merges the
+	// admin's JSON with any configured OpenCode gateway values once, then
+	// the adapter renders this value verbatim. An empty value and no LLM
+	// gateway means no seed file; an existing saved file on the config PVC
+	// can still supply the agent's opencode.json.
 	OpencodeConfigJSON string `json:"opencodeConfigJson"`
 
 	// LLMBaseURL/LLMModels describe an LLM gateway (LiteLLM, or any OpenAI-/
 	// Anthropic-API-compatible) proxy, available to every agent type (see
 	// the "every service should work for all agent types" principle this
 	// repo follows elsewhere -- buildkitd/registry/k8s-sandbox):
-	// opencode's branch generates a provider.llm block from these
-	// (see buildOpencodeConfigJSON, `@ai-sdk/openai-compatible` per
+	// OpenCode's create path generates a provider.llm block from these
+	// (see seedOpencodeConfig, `@ai-sdk/openai-compatible` per
 	// opencode's own docs); Claude's branch reads buildValues' "llm"
 	// block directly, as ANTHROPIC_BASE_URL (and ANTHROPIC_MODEL, from
 	// LLMModels[0] -- Claude Code has no multi-model provider list).
 	// A non-empty LLMBaseURL is both necessary and sufficient to
 	// enable this for either agent type -- deliberately no separate
-	// enabled flag (see buildOpencodeConfigJSON's doc comment for why one
+	// enabled flag (see seedOpencodeConfig's doc comment for why one
 	// existed briefly and was removed: it was a pure footgun, confirmed
 	// against a real instance where BaseURL/Models were filled in but
 	// the separate checkbox wasn't, producing no opencode.json at all
 	// with no obvious reason why).
 	//
-	// These two fields are typically filled in by the create/edit-
-	// instance form copying a Settings-panel LLMEndpoint the admin
-	// pre-configured (see AgentSettingsStore.GetLLMEndpoints), but
-	// can also be typed by hand -- either way, once copied here, this is
+	// These two fields are typically filled in by the agent form copying
+	// a Settings-panel LLMEndpoint the admin
+	// pre-configured (see AgentSettingsStore.GetLLMEndpoints), but can
+	// also be typed by hand. For OpenCode they seed opencode.json at
+	// creation and later Update requests must leave them unchanged. For
+	// Claude Code and Codex they continue to configure their provider
+	// settings through Update. Once copied here, these fields are
 	// the complete, standalone source of truth; editing or deleting the
 	// saved endpoint afterward never retroactively changes an instance
 	// that already copied its values.
@@ -233,7 +226,7 @@ type StoredSpec struct {
 	LLMBaseURL string   `json:"llmBaseUrl,omitempty"`
 	LLMModels  []string `json:"llmModels,omitempty"`
 
-	// LLMSetDefault, when true, makes buildOpencodeConfigJSON also set
+	// LLMSetDefault, when true, makes seedOpencodeConfig also set
 	// opencode.json's top-level "model" key to "llm/<first
 	// LLMModels entry>" -- opencode's own mechanism for which
 	// provider/model a session starts with, distinct from merely making
@@ -246,9 +239,9 @@ type StoredSpec struct {
 	// constraint the way StorageClassName/AgentType are -- there's no
 	// UpdateRequest field for this at all, so once an instance exists
 	// this can't be flipped through the API; an opencodeConfigJson that
-	// sets "model" itself always wins over it (buildOpencodeConfigJSON
-	// only fills "model" in when absent), so that's how to change it
-	// after the fact. Only meaningful alongside a
+	// sets "model" itself always wins over it (seedOpencodeConfig
+	// only fills "model" in when absent); after creation, edit the live
+	// file in the agent's TTY to change it. Only meaningful alongside a
 	// non-empty LLMBaseURL and at least one LLMModels entry;
 	// otherwise it's simply a no-op.
 	LLMSetDefault bool `json:"llmSetDefault,omitempty"`
@@ -947,23 +940,6 @@ type Instance struct {
 	// attached skills are up to date. Only meaningful for persistent instances
 	// (task mode is one-shot, never reports outdated).
 	SkillsOutdated []string `json:"skillsOutdated,omitempty"`
-
-	// OpencodeConfigEffective is the opencode.json this instance's
-	// ConfigMap is rendered with -- Spec.OpencodeConfigJSON merged with
-	// what the LLM provider fields inject (see buildOpencodeConfigJSON).
-	// The Edit dialog prefills its editor with this, since Spec's field
-	// alone is empty whenever the whole file came from the LLM provider
-	// section (issue #65). Empty for agent types without opencode.json.
-	OpencodeConfigEffective string `json:"opencodeConfigEffective,omitempty"`
-
-	// OpencodeConfigRegenerated is only set on a Create/Update response
-	// that carried opencodeConfigJson: the keys in it (dot-joined paths,
-	// e.g. "provider.llm.options.baseURL", "provider.llm.models.extra")
-	// that the LLM provider section owns and that were overwritten or
-	// removed instead of saved as submitted (issue #128). Keys whose
-	// submitted value matches the previous effective file are left out:
-	// those are the editor's copy, not an edit.
-	OpencodeConfigRegenerated []string `json:"opencodeConfigRegenerated,omitempty"`
 
 	// ReplacedStuckPods is only set on an Update response: agent pods
 	// that were stuck in a failure state on the old template and were

@@ -191,9 +191,13 @@ export function createRouter({ setView, getLeaveGuard, getCurrentView, pathForVi
 
   /**
    * Store the current URL as the redirect target for login.
+   * Never stores /login — signing in from the login page should not
+   * redirect back to it (issue #729).
    */
   function setLoginRedirect() {
-    loginRedirect = window.location.pathname + window.location.search;
+    const path = window.location.pathname + window.location.search;
+    if (path.startsWith("/login")) return;
+    loginRedirect = path;
   }
 
   /**

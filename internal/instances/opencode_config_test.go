@@ -2,8 +2,10 @@ package instances
 
 import (
 	"encoding/json"
-	"strings"
+	"reflect"
 	"testing"
+
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
 )
 
 func decodeOpencodeConfig(t *testing.T, s string) map[string]interface{} {
@@ -37,6 +39,53 @@ func TestValidateOpencodeConfigJSON(t *testing.T) {
 	}
 }
 
+func TestValidateOpencodeSeedUpdate(t *testing.T) {
+	base := StoredSpec{OpencodeConfigJSON: `{"theme":"dark","model":"llm/fast"}`, LLMBaseURL: "https://gateway.example", LLMModels: []string{"fast", "steady"}}
+	changedJSON := `{"theme":"light","model":"llm/fast"}`
+	changedURL := "https://other.example"
+	for _, tc := range []struct {
+		name string
+		req  UpdateRequest
+		want bool
+	}{
+		{"omitted", UpdateRequest{}, false},
+		{"same full payload", UpdateRequest{OpencodeConfigJSON: ptr(`{"theme": "dark", "model": "llm/fast"}`), LLMBaseURL: base.LLMBaseURL, LLMModels: []string{"fast", "steady"}}, false},
+		{"changed json", UpdateRequest{OpencodeConfigJSON: &changedJSON}, true},
+		{"changed endpoint", UpdateRequest{LLMBaseURL: changedURL}, true},
+		{"changed model", UpdateRequest{LLMModels: []string{"steady", "fast"}}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := validateOpencodeSeedUpdate(base, tc.req)
+			if (err != nil) != tc.want {
+				t.Fatalf("error=%v, want error %v", err, tc.want)
+			}
+			if err != nil && err.Error() != opencodeSeedImmutableMessage {
+				t.Fatalf("error=%q", err)
+			}
+		})
+	}
+}
+
+func TestOpencodeAdapterRendersStoredSeedVerbatim(t *testing.T) {
+	seed := "{\n  \"theme\": \"dark\"\n}"
+	files, err := (opencodeAdapter{}).RenderFiles(StoredSpec{OpencodeConfigJSON: seed}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 0 {
+		t.Fatalf("unexpected files without definition entries: %v", files)
+	}
+	files, err = (opencodeAdapter{}).RenderFiles(StoredSpec{OpencodeConfigJSON: seed}, []v1alpha1.AgentFileSpec{{Path: "/home/opencode/.config/opencode/opencode.json"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := files["/home/opencode/.config/opencode/opencode.json"]; got != seed {
+		t.Fatalf("rendered seed=%q, want verbatim %q", got, seed)
+	}
+}
+
+func ptr(value string) *string { return &value }
+
 func TestBuildOpencodeConfigJSONLLMOnly(t *testing.T) {
 	// The k8s03 shape from issue #65: nothing typed by hand, the whole file
 	// comes from the LLM provider fields.
@@ -60,6 +109,76 @@ func TestBuildOpencodeConfigJSONLLMOnly(t *testing.T) {
 	}
 	if key := block["options"].(map[string]interface{})["apiKey"]; key != "{env:LLM_API_KEY}" {
 		t.Errorf("apiKey = %v, want {env:LLM_API_KEY}", key)
+	}
+}
+
+func TestSeedOpencodeConfig(t *testing.T) {
+	tests := []struct {
+		name  string
+		spec  StoredSpec
+		check func(*testing.T, map[string]interface{}, string)
+	}{
+		{
+			name: "json and llm",
+			spec: StoredSpec{OpencodeConfigJSON: `{"theme":"dark"}`, LLMBaseURL: "https://gateway.example", LLMModels: []string{"fast"}, LLMSetDefault: true},
+			check: func(t *testing.T, got map[string]interface{}, _ string) {
+				if got["theme"] != "dark" || got["model"] != "llm/fast" {
+					t.Fatalf("unexpected seeded fields: %#v", got)
+				}
+			},
+		},
+		{
+			name: "json only",
+			spec: StoredSpec{OpencodeConfigJSON: `{"model":"litellm/custom","provider":{"litellm":{"npm":"user"}}}`},
+			check: func(t *testing.T, got map[string]interface{}, _ string) {
+				if got["model"] != "litellm/custom" || got["provider"].(map[string]interface{})["litellm"].(map[string]interface{})["npm"] != "user" {
+					t.Fatalf("user JSON was changed: %#v", got)
+				}
+			},
+		},
+		{
+			name: "llm only",
+			spec: StoredSpec{LLMBaseURL: "https://gateway.example", LLMModels: []string{"fast"}},
+			check: func(t *testing.T, got map[string]interface{}, _ string) {
+				if _, ok := got["provider"].(map[string]interface{})["llm"]; !ok {
+					t.Fatalf("provider.llm missing: %#v", got)
+				}
+			},
+		},
+		{
+			name: "user litellm survives llm merge",
+			spec: StoredSpec{OpencodeConfigJSON: `{"model":"litellm/custom","provider":{"litellm":{"npm":"user"}}}`, LLMBaseURL: "https://gateway.example", LLMModels: []string{"fast"}},
+			check: func(t *testing.T, got map[string]interface{}, _ string) {
+				provider := got["provider"].(map[string]interface{})
+				if got["model"] != "litellm/custom" || provider["litellm"].(map[string]interface{})["npm"] != "user" {
+					t.Fatalf("legacy provider/model was rewritten: %#v", got)
+				}
+			},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			first, err := seedOpencodeConfig(tc.spec)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if first == "" {
+				t.Fatal("expected config")
+			}
+			parsed := decodeOpencodeConfig(t, first)
+			tc.check(t, parsed, first)
+			tc.spec.OpencodeConfigJSON = first
+			second, err := seedOpencodeConfig(tc.spec)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(decodeOpencodeConfig(t, first), decodeOpencodeConfig(t, second)) {
+				t.Fatalf("seed merge was not idempotent:\n%s\n%s", first, second)
+			}
+		})
+	}
+	if got, err := seedOpencodeConfig(StoredSpec{}); err != nil || got != "" {
+		t.Fatalf("empty seed = %q, %v; want empty", got, err)
 	}
 }
 
@@ -213,70 +332,5 @@ func TestBuildOpencodeConfigJSONKeepsPerModelSettings(t *testing.T) {
 	}
 	if block["name"] != "LLM gateway" {
 		t.Errorf("name = %v, want the generated name", block["name"])
-	}
-}
-
-func TestBuildOpencodeConfigJSONNonObjectBlock(t *testing.T) {
-	spec := StoredSpec{
-		OpencodeConfigJSON: `{"provider": {"llm": "nope"}}`,
-		LLMBaseURL:         "https://gw.example",
-		LLMModels:          []string{"hybrid"},
-	}
-	_, paths, err := mergeOpencodeConfig(spec)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(paths) != 1 || strings.Join(paths[0], ".") != "provider.llm" {
-		t.Errorf("regenerated = %v, want [provider.llm]", paths)
-	}
-}
-
-func TestOpencodeConfigRegenerated(t *testing.T) {
-	base := StoredSpec{LLMBaseURL: "https://gw.new", LLMModels: []string{"hybrid", "gpt-4.1"}}
-	previous, err := buildOpencodeConfigJSON(StoredSpec{LLMBaseURL: "https://gw.old", LLMModels: []string{"hybrid", "old"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, tc := range []struct {
-		name      string
-		submitted string
-		previous  string
-		want      []string
-	}{
-		{
-			name:      "edited managed keys and an unknown model",
-			submitted: `{"provider": {"llm": {"options": {"baseURL": "https://typed"}, "models": {"hybrid": {"limit": {"context": 1}}, "extra": {}}}}}`,
-			previous:  previous,
-			want:      []string{"provider.llm.options.baseURL", "provider.llm.models.extra"},
-		},
-		{
-			// The editor still holds the previous effective file while
-			// the LLM provider section changed baseURL and dropped "old":
-			// nothing the admin typed was lost.
-			name:      "stale copy of the previous effective file",
-			submitted: previous,
-			previous:  previous,
-			want:      nil,
-		},
-		{
-			name:      "per-model settings only",
-			submitted: `{"provider": {"llm": {"models": {"gpt-4.1": {"name": "GPT"}}}}}`,
-			previous:  previous,
-			want:      nil,
-		},
-		{
-			name:      "create: no previous file",
-			submitted: `{"provider": {"llm": {"npm": "other-sdk"}}}`,
-			want:      []string{"provider.llm.npm"},
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			spec := base
-			spec.OpencodeConfigJSON = tc.submitted
-			got := opencodeConfigRegenerated(spec, tc.previous)
-			if strings.Join(got, ",") != strings.Join(tc.want, ",") {
-				t.Errorf("got %v, want %v", got, tc.want)
-			}
-		})
 	}
 }

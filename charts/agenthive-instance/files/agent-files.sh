@@ -11,7 +11,7 @@ agenthive_copy_files() {
             return 1
         fi
         source="$source_dir/$key"
-        if [ "$mode" = seed ] && [ -e "$dest" ]; then
+        if [ "$mode" = seed ] && [ -s "$dest" ]; then
             continue
         fi
         if [ "$mode" = replace ]; then

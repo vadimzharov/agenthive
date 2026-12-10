@@ -105,7 +105,7 @@ func TestCustomDefinitionRendersGenericPod(t *testing.T) {
 	for _, e := range agent.Env {
 		env[e.Name] = e.Value
 	}
-	for name, want := range map[string]string{"HOME": "/home/agent", "AGENTHIVE_UPLOADS_DIR": "/home/agent/.cache/agenthive-uploads", "CLAUDE_CONFIG_DIR": "/home/agent/.claude", "GIT_CONFIG_GLOBAL": "/home/agent/.claude/.gitconfig"} {
+	for name, want := range map[string]string{"HOME": "/home/agent", "AGENTHIVE_UPLOADS_DIR": "/home/agent/.cache/agenthive-uploads", "AGENTHIVE_AGENT_NAME": "dev", "AGENTHIVE_AGENT_TYPE": "my-agent", "CLAUDE_CONFIG_DIR": "/home/agent/.claude", "GIT_CONFIG_GLOBAL": "/home/agent/.claude/.gitconfig"} {
 		if env[name] != want {
 			t.Errorf("env %s = %q, want %q", name, env[name], want)
 		}
