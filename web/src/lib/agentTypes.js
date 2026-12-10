@@ -1,10 +1,11 @@
-import { Code2, Sparkles, Terminal } from "lucide-react";
+import { Code2, Pi, Sparkles, Terminal } from "lucide-react";
 
 // Per-agent icon for tile pickers (InstanceDialog's Agent type field).
 export const AGENT_TYPE_ICON = {
   opencode: Code2,
   claude: Sparkles,
   codex: Terminal,
+  pi: Pi,
 };
 
 // Mirrors AGENT_TYPE_INFO in web/app.js exactly.
@@ -26,4 +27,11 @@ export const AGENT_TYPE_INFO = {
     "immediately, no extra steps); or skip that and, after creating the instance, open its terminal " +
     "and run `codex login` to sign in with a ChatGPT account instead -- saved on the instance's own " +
     "config volume, same persistence/sharing tradeoff as Claude Code's subscription login above.",
+  pi:
+    "Exposed via a terminal in the browser (ttyd+tmux). To sign in with a provider, open the terminal " +
+    "and run `/login`; pi saves that login in its config, which AgentHive includes in Save config. " +
+    "For the AgentHive LLM gateway, attach an env credential named `LLM_API_KEY` below. AgentHive " +
+    "generates `models.json` and selects the gateway model at creation. Changing the gateway later " +
+    "does not change pi's default model; choose one with `/model` in the terminal. Tasks run with " +
+    "plain text output and support Continue through pi sessions.",
 };

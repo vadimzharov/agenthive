@@ -19,6 +19,8 @@ spec:
     config: /home/pi/.pi/agent
     data: /home/pi/.cache
     uploads: /home/pi/.cache/agenthive-uploads
+    skills: /home/pi/.pi/agent/skills
+    skillsMount: files
   saveConfig:
     enabled: true
     excludes: [./lost+found]

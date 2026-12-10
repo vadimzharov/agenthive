@@ -38,6 +38,7 @@ import { cn, describeUpdate } from "../lib/utils";
 import { isKubernetesQuantity, compareKubernetesQuantities } from "../lib/kubernetesQuantity.js";
 import { storageCurrentText, storageShrinkError } from "./instance-dialog/storageFields.js";
 import { loadAgentDefinitions, definitionFor, compatibleSavedConfigs } from "../lib/agentDefinitions.js";
+import { AGENT_TYPE_ICON } from "../lib/agentTypes.js";
 
 const NONE = "__none__";
 // Sentinel for the LLM gateway endpoint picker's "type it myself" choice --
@@ -175,7 +176,7 @@ function ChoiceTiles({ options, value, onChange, disabled, className }) {
             )}
           >
             <span className="mb-1 flex items-center gap-2 text-[13px] font-semibold text-foreground">
-              {opt.icon ? <img alt="" className="h-6 w-6" src={`data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(opt.icon)))}`} /> : opt.monogram && <span aria-hidden="true" className="grid h-6 w-6 place-items-center rounded bg-muted text-[10px]">{opt.monogram}</span>}
+              {typeof opt.icon === "string" ? <img alt="" className="h-6 w-6" src={`data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(opt.icon)))}`} /> : opt.icon ? React.createElement(opt.icon, { "aria-hidden": true, className: "h-5 w-5" }) : opt.monogram && <span aria-hidden="true" className="grid h-6 w-6 place-items-center rounded bg-muted text-[10px]">{opt.monogram}</span>}
               {opt.label}
             </span>
             <span className="block text-[11.5px] text-muted-foreground">{opt.sub}</span>
@@ -361,7 +362,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
 
   const sshCreds = useMemo(() => creds.filter((c) => c.kind === "ssh"), [creds]);
   const activeDefinition = definitionFor(agentDefinitions, form.agentType);
-  const agentTiles = agentDefinitions.filter((d) => d.valid).map((d) => ({ value: d.agentType, label: d.displayName, sub: d.summary, icon: d.icon, monogram: d.hiveLabel }));
+  const agentTiles = agentDefinitions.filter((d) => d.valid).map((d) => ({ value: d.agentType, label: d.displayName, sub: d.summary, icon: d.icon || AGENT_TYPE_ICON[d.agentType], monogram: d.hiveLabel }));
   const envCreds = useMemo(() => creds.filter((c) => c.kind === "env"), [creds]);
   const registryCreds = useMemo(() => creds.filter((c) => c.kind === "registry"), [creds]);
   const fileCreds = useMemo(() => creds.filter((c) => c.kind === "file"), [creds]);
