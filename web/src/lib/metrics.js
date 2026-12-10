@@ -2,7 +2,7 @@ export const RANGE_MS = { "1h": 3600000, "6h": 21600000, "24h": 86400000, "7d": 
 
 export function formatCPU(millicores) {
   if (millicores == null) return "–";
-  return millicores < 100 ? `${Math.max(1, Math.round(millicores))}m CPU` : `${(millicores / 1000).toFixed(2)} CPU`;
+  return millicores < 100 ? `${Math.round(millicores)}m CPU` : `${(millicores / 1000).toFixed(2)} CPU`;
 }
 
 export function formatMemory(bytes) {

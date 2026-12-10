@@ -4,6 +4,7 @@ import { downsampleTooltip, formatCPU, formatMemory, peakPercent, splitGaps } fr
 
 test("CPU and memory use the requested display units", () => {
   assert.equal(formatCPU(7), "7m CPU");
+  assert.equal(formatCPU(0), "0m CPU");
   assert.equal(formatCPU(890), "0.89 CPU");
   assert.equal(formatMemory(455 * 1048576), "455 MiB");
   assert.equal(formatMemory(2 * 1073741824), "2.00 GiB");
