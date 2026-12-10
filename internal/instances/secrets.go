@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"fmt"
+	"log/slog"
 	"sort"
 
 	corev1 "k8s.io/api/core/v1"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/credentials"
+	"github.com/vadimzharov/agenthive/internal/platformenv"
 )
 
 // CredentialReader provides credential material by stable ID for reconciliation.
@@ -94,6 +96,12 @@ func (p *Provisioner) applyCredentials(ctx context.Context, spec StoredSpec) err
 		data, err := p.creds.EnvMaterial(ctx, envIDs)
 		if err != nil {
 			return fmt.Errorf("fetching env credentials %v: %w", envIDs, err)
+		}
+		for name := range data {
+			if platformenv.IsManaged(name) {
+				slog.Warn("dropping credential environment variable managed by AgentHive", "instanceID", spec.ID, "name", name)
+				delete(data, name)
+			}
 		}
 		if err := p.replaceSecret(ctx, namespace, envSecretName(release), corev1.SecretTypeOpaque, data); err != nil {
 			return fmt.Errorf("writing env secret: %w", err)

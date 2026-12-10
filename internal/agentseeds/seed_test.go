@@ -306,5 +306,16 @@ func TestValidateDefinitionRejectsInvalidFields(t *testing.T) {
 	}
 }
 
+func TestValidateDefinitionRejectsPlatformEnvironmentNames(t *testing.T) {
+	var d v1alpha1.AgentDefinition
+	if err := yaml.Unmarshal([]byte(Seeds()[1].YAML), &d); err != nil {
+		t.Fatal(err)
+	}
+	d.Spec.Env = append(d.Spec.Env, v1alpha1.AgentEnvSpec{Name: "AGENTHIVE_AGENT_NAME", Value: "override"})
+	if condition := ValidateDefinition(&d); condition.Status != "False" || !strings.Contains(condition.Message, "AGENTHIVE_AGENT_NAME") {
+		t.Fatalf("platform env accepted: %#v", condition)
+	}
+}
+
 // Keep the API type import concrete so this test also ensures generated deep-copy support compiles.
 var _ = (*v1alpha1.AgentDefinition)(nil).DeepCopy
