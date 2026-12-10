@@ -127,10 +127,16 @@ paths:
       responses:
         "204": {description: Definition deleted}
         "409":
-          description: Definition is used by agents.
+          description: Definition is used by agents or was modified concurrently. Retry after a concurrent modification.
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/AgentDefinitionInUse'}
+              schema:
+                oneOf:
+                  - {$ref: '#/components/schemas/AgentDefinitionInUse'}
+                  - type: object
+                    required: [error]
+                    properties:
+                      error: {type: string, example: "agent definition was modified concurrently, retry"}
         "404": {$ref: "#/components/responses/NotFound"}
   /api/agent-definitions/{id}/reset:
     parameters:

@@ -15,7 +15,9 @@ definition, including setup and file templates, so they require administrator
 access. An SVG icon is limited to 16 KiB and must use the supported shape and
 presentation attributes; scripts, styles, event handlers, references, entities,
 and unknown SVG content are rejected. A definition used by an AgentInstance
-cannot be deleted; the API returns `409` with the referencing agents.
+cannot be deleted; the API returns `409` with the referencing agents. Deleting
+a definition that was modified concurrently also returns `409` with a message
+to retry the request.
 
 The administration read and catalog responses include `origin` (`built-in` or
 `custom`), `edited`, `versionPinned`, and `newerBuiltInAvailable` status fields.
