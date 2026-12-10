@@ -11,7 +11,9 @@ function Hex({ label, kind, className, badge, title, style, added, removed, larg
   const isSlot = kind === "slot";
   const outerBg = bad ? "bg-red-500" : added ? "bg-sky-400" : removed ? "bg-red-400" : isSkill ? "bg-accent" : isSlot ? "bg-muted-foreground/70" : "bg-white";
   const innerBg = isSkill || isSlot ? "bg-background text-muted-foreground" : "bg-accent text-accent-foreground";
-  const innerColor = removed ? "text-red-400 line-through" : innerBg;
+  // A removed item is an outline: card fill, red border and struck-through red
+  // label, so it stays readable in its saved position (#755).
+  const innerColor = removed ? "bg-card text-red-400 line-through" : innerBg;
   return (
     <div className={cn("absolute focus-visible:outline-none", className)} title={title || label} style={style} tabIndex={0}>
       <div className={cn("absolute inset-0", outerBg)} style={{ clipPath: HEX_CLIP }} />
@@ -96,7 +98,7 @@ export function HivePreview({
               added={!!item?.added}
               removed={!!item?.removed}
               large={large}
-              className={item?.removed ? "opacity-40" : ""}
+              className={item?.removed ? "opacity-80" : ""}
               style={{
                 left: bounds.left,
                 top: bounds.top,
