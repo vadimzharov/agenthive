@@ -852,16 +852,24 @@ func (r *instanceReconciler) reconcileTasksStep(ctx context.Context, cr *v1alpha
 
 func (p *Provisioner) finishTask(ctx context.Context, instanceID string, record TaskRecord, status, reason string, target ShellTarget) error {
 
+	limit := DefaultTaskHandoffMaxBytes
+	if record.Handoff != nil && record.Handoff.State == TaskHandoffPending {
+		if request, getErr := p.store.client.CoreV1().ConfigMaps(p.store.namespace).Get(ctx, taskRequestName(instanceID, record.ID), metav1.GetOptions{}); getErr == nil {
+			if configured, parseErr := strconv.Atoi(request.Annotations[taskHandoffLimitAnnotation]); parseErr == nil && (configured == 8192 || configured == 16384) {
+				limit = configured
+			}
+		}
+	}
 	var nonceBytes [16]byte
 	if _, err := rand.Read(nonceBytes[:]); err != nil {
 		return fmt.Errorf("generate task handoff marker nonce: %w", err)
 	}
 	nonce := hex.EncodeToString(nonceBytes[:])
-	command := `cat "$4/session.id" 2>/dev/null; printf "\n\036SESSION\n"; tail -c "$1" "$2"; if [ -f "$3" ]; then printf "\n\036HANDOFF:%s\n" "$5"; cat "$3"; else printf "\n\036MISSING:%s\n" "$5"; fi`
+	command := `cat "$4/session.id" 2>/dev/null; printf "\n\036SESSION\n"; tail -c "$1" "$2"; if [ -f "$3" ]; then size=$(wc -c < "$3" | tr -d ' '); printf "\n\036HANDOFF:%s:%s\n" "$5" "$size"; head -c "$(( $6 + 1 ))" "$3"; else printf "\n\036MISSING:%s\n" "$5"; fi`
 	if record.Handoff != nil && record.Handoff.State == TaskHandoffDisabled {
 		command = `cat "$4/session.id" 2>/dev/null; printf "\n\036SESSION\n"; tail -c "$1" "$2"`
 	}
-	args := []string{"sh", "-c", command, "sh", fmt.Sprint(maxTaskOutputBytes), taskOutputPath(record.ID), taskPrivateDir(record.ID) + "/handoff.md", taskPrivateDir(record.ID), nonce}
+	args := []string{"sh", "-c", command, "sh", fmt.Sprint(maxTaskOutputBytes), taskOutputPath(record.ID), taskPrivateDir(record.ID) + "/handoff.md", taskPrivateDir(record.ID), nonce, fmt.Sprint(limit)}
 	output, err := p.taskExec().Run(ctx, target, args, nil)
 	if err != nil {
 		output = ""
@@ -874,17 +882,21 @@ func (p *Provisioner) finishTask(ctx context.Context, instanceID string, record 
 		record.Handoff = &TaskHandoffSummary{State: TaskHandoffPending, Outcome: TaskHandoffUnspecified}
 	}
 	if record.Handoff.State == TaskHandoffPending {
-		limit := DefaultTaskHandoffMaxBytes
-		if request, getErr := p.store.client.CoreV1().ConfigMaps(p.store.namespace).Get(ctx, taskRequestName(instanceID, record.ID), metav1.GetOptions{}); getErr == nil {
-			if configured, parseErr := strconv.Atoi(request.Annotations[taskHandoffLimitAnnotation]); parseErr == nil && (configured == 8192 || configured == 16384) {
-				limit = configured
-			}
-		}
-		handoffMarker := "\n\x1eHANDOFF:" + nonce + "\n"
+		handoffMarker := "\n\x1eHANDOFF:" + nonce + ":"
 		missingMarker := "\n\x1eMISSING:" + nonce + "\n"
 		if i := strings.Index(output, handoffMarker); i >= 0 {
-			raw := output[i+len(handoffMarker):]
+			framed := output[i+len(handoffMarker):]
+			declaredSize, raw, found := strings.Cut(framed, "\n")
+			realSize, sizeErr := strconv.Atoi(declaredSize)
+			if !found || sizeErr != nil || realSize < 0 {
+				return fmt.Errorf("invalid task handoff capture frame")
+			}
 			parsed, _ := ParseTaskHandoff([]byte(raw), limit)
+			if realSize > limit {
+				parsed = TaskHandoff{State: TaskHandoffInvalid, Outcome: TaskHandoffUnspecified, SizeBytes: realSize, Reason: fmt.Sprintf("handoff exceeds the %d byte limit", limit)}
+			} else if parsed.SizeBytes != realSize {
+				return fmt.Errorf("task handoff capture size mismatch")
+			}
 			record.Handoff = &TaskHandoffSummary{State: parsed.State, Outcome: parsed.Outcome}
 			record.HandoffBody = parsed.Body
 			now := time.Now().UTC()
