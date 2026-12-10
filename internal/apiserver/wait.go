@@ -20,6 +20,8 @@ type waitLimiter struct {
 	active map[string]int
 }
 
+// instanceWaitHub broadcasts only within this process. A waiter routed to a
+// different replica relies on waitForRead's periodic recheck for status changes.
 type instanceWaitHub struct {
 	mu        sync.Mutex
 	listeners map[string]map[chan struct{}]struct{}
