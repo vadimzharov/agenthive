@@ -443,21 +443,27 @@ type AgentInstanceStatus struct {
 // AgentTaskRecord is bounded metadata for a task run. Prompts and logs are
 // stored separately and are never copied into status.
 type AgentTaskRecord struct {
-	ID             string       `json:"id"`
-	Status         string       `json:"status"`
-	CreatedAt      *metav1.Time `json:"createdAt,omitempty"`
-	StartedAt      *metav1.Time `json:"startedAt,omitempty"`
-	CompletedAt    *metav1.Time `json:"completedAt,omitempty"`
-	RequestedBy    string       `json:"requestedBy,omitempty"`
-	Preview        string       `json:"preview,omitempty"`
-	Workdir        string       `json:"workdir,omitempty"`
-	TimeoutSeconds int          `json:"timeoutSeconds,omitempty"`
-	ExitCode       *int         `json:"exitCode,omitempty"`
-	PodUID         string       `json:"podUid,omitempty"`
-	Reason         string       `json:"reason,omitempty"`
-	QueuedCount    int          `json:"queuedCount,omitempty"`
-	SessionID      string       `json:"sessionId,omitempty"`
-	ContinuedFrom  string       `json:"continuedFrom,omitempty"`
+	ID             string                   `json:"id"`
+	Status         string                   `json:"status"`
+	CreatedAt      *metav1.Time             `json:"createdAt,omitempty"`
+	StartedAt      *metav1.Time             `json:"startedAt,omitempty"`
+	CompletedAt    *metav1.Time             `json:"completedAt,omitempty"`
+	RequestedBy    string                   `json:"requestedBy,omitempty"`
+	Preview        string                   `json:"preview,omitempty"`
+	Workdir        string                   `json:"workdir,omitempty"`
+	TimeoutSeconds int                      `json:"timeoutSeconds,omitempty"`
+	ExitCode       *int                     `json:"exitCode,omitempty"`
+	PodUID         string                   `json:"podUid,omitempty"`
+	Reason         string                   `json:"reason,omitempty"`
+	QueuedCount    int                      `json:"queuedCount,omitempty"`
+	SessionID      string                   `json:"sessionId,omitempty"`
+	ContinuedFrom  string                   `json:"continuedFrom,omitempty"`
+	Handoff        *AgentTaskHandoffSummary `json:"handoff,omitempty"`
+}
+
+type AgentTaskHandoffSummary struct {
+	State   string `json:"state"`
+	Outcome string `json:"outcome"`
 }
 
 // AgentActiveTask is the summary included in list responses.

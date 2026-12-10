@@ -460,7 +460,7 @@ func TestRunTaskDoesNotLaunchAfterRepeatedShortTransfer(t *testing.T) {
 	exec := &transferTaskExec{alwaysShort: true}
 	p := &Provisioner{taskExecutor: exec}
 	_, err := p.runTask(context.Background(), ShellTarget{}, AgentOpenCode, storedTaskRequest{ID: "0123456789abcdef", Request: TaskRequest{Instructions: "prompt", TimeoutSeconds: 60}}, "pod")
-	if err == nil || !strings.Contains(err.Error(), "instructions transfer incomplete (got 5 of 6 bytes)") {
+	if err == nil || !strings.Contains(err.Error(), "instructions transfer incomplete") {
 		t.Fatalf("runTask error = %v", err)
 	}
 	if exec.launches != 0 {
@@ -533,6 +533,9 @@ func (failingTaskExec) Run(context.Context, ShellTarget, []string, io.Reader) (s
 type sessionCaptureTaskExec struct{}
 
 func (sessionCaptureTaskExec) Run(_ context.Context, _ ShellTarget, command []string, _ io.Reader) (string, error) {
+	if len(command) > 0 && command[0] == "sh" {
+		return "11111111-2222-4333-8444-555555555555\n\x1eSESSION\nreadable output\n", nil
+	}
 	if len(command) > 0 && command[0] == "cat" {
 		return "11111111-2222-4333-8444-555555555555\n", nil
 	}

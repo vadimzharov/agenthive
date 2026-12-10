@@ -546,32 +546,37 @@ func validateCustomEnv(vars []EnvVar) error {
 // TaskRecord is bounded metadata for a persistent agent task. Prompt and
 // output contents are stored separately from AgentInstance status.
 type TaskRecord struct {
-	ID             string     `json:"id"`
-	Status         string     `json:"status"`
-	CreatedAt      *time.Time `json:"createdAt,omitempty"`
-	StartedAt      *time.Time `json:"startedAt,omitempty"`
-	CompletedAt    *time.Time `json:"completedAt,omitempty"`
-	RequestedBy    string     `json:"requestedBy,omitempty"`
-	Preview        string     `json:"preview,omitempty"`
-	Workdir        string     `json:"workdir,omitempty"`
-	TimeoutSeconds int        `json:"timeoutSeconds,omitempty"`
-	ExitCode       *int       `json:"exitCode,omitempty"`
-	PodUID         string     `json:"podUid,omitempty"`
-	Reason         string     `json:"reason,omitempty"`
-	QueuedCount    int        `json:"queuedCount,omitempty"`
-	SessionID      string     `json:"sessionId,omitempty"`
-	Continuable    bool       `json:"continuable,omitempty"`
-	ContinuedFrom  string     `json:"continuedFrom,omitempty"`
+	ID             string              `json:"id"`
+	Status         string              `json:"status"`
+	CreatedAt      *time.Time          `json:"createdAt,omitempty"`
+	StartedAt      *time.Time          `json:"startedAt,omitempty"`
+	CompletedAt    *time.Time          `json:"completedAt,omitempty"`
+	RequestedBy    string              `json:"requestedBy,omitempty"`
+	Preview        string              `json:"preview,omitempty"`
+	Workdir        string              `json:"workdir,omitempty"`
+	TimeoutSeconds int                 `json:"timeoutSeconds,omitempty"`
+	ExitCode       *int                `json:"exitCode,omitempty"`
+	PodUID         string              `json:"podUid,omitempty"`
+	Reason         string              `json:"reason,omitempty"`
+	QueuedCount    int                 `json:"queuedCount,omitempty"`
+	SessionID      string              `json:"sessionId,omitempty"`
+	Continuable    bool                `json:"continuable,omitempty"`
+	ContinuedFrom  string              `json:"continuedFrom,omitempty"`
+	Handoff        *TaskHandoffSummary `json:"handoff,omitempty"`
+	HandoffBody    string              `json:"-"`
+	HandoffDetail  *TaskHandoff        `json:"-"`
 }
 
 type TaskRequest struct {
-	Instructions   string     `json:"instructions"`
-	Repos          []RepoSpec `json:"repos,omitempty"`
-	Workdir        string     `json:"workdir,omitempty"`
-	TimeoutSeconds int        `json:"timeoutSeconds,omitempty"`
-	ContinueTask   string     `json:"continueTask,omitempty"`
-	sessionID      string
-	continuedFrom  string
+	Instructions    string              `json:"instructions"`
+	Repos           []RepoSpec          `json:"repos,omitempty"`
+	Workdir         string              `json:"workdir,omitempty"`
+	TimeoutSeconds  int                 `json:"timeoutSeconds,omitempty"`
+	ContinueTask    string              `json:"continueTask,omitempty"`
+	Handoff         *TaskHandoffRequest `json:"handoff,omitempty"`
+	sessionID       string
+	continuedFrom   string
+	handoffMaxBytes int
 }
 
 type TaskSummary struct {

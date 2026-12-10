@@ -2181,6 +2181,42 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
+  /api/instances/{id}/tasks/{taskId}/handoff:
+    get:
+      operationId: getTaskHandoff
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Get a persistent-agent task handoff
+      description: Returns the handoff status and captured Markdown for an existing task. A read-only key cannot call this sensitive route.
+      tags: [Tasks]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: taskId
+          in: path
+          required: true
+          schema: { type: string, pattern: "^[0-9a-f]{16}$" }
+      responses:
+        "200":
+          description: Handoff state and contents.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskHandoff"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   /api/instances/{id}/tasks/{taskId}/output:
     get:
       operationId: getTaskOutput
@@ -3835,6 +3871,44 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
+
+  /api/settings/task-handoff:
+    get:
+      operationId: getTaskHandoffSettings
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Get task handoff settings
+      tags: [Settings]
+      security: [{ cookieAuth: [] }, { apiKeyAuth: [] }]
+      responses:
+        "200":
+          description: Current task handoff file size limit.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TaskHandoffSettings" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    put:
+      operationId: setTaskHandoffSettings
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Set task handoff settings
+      tags: [Settings]
+      security: [{ cookieAuth: [] }, { apiKeyAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TaskHandoffSettings" }
+      responses:
+        "200":
+          description: Updated task handoff setting.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TaskHandoffSettings" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
 
   /api/settings/harness-tool-images:
     get:
@@ -6725,6 +6799,9 @@ components:
             `k8s-sandbox` grants the scoped sandbox role; `k8s-awareness`
             adds a skill. Example:
             `{"toolbox": {}, "browser": {"web": {"external": true, "host": "b.example.com"}}, "buildkit": {"registryCredentialIds": ["<credential-id>"]}}`.
+        handoff:
+          $ref: "#/components/schemas/TaskHandoffRequest"
+          description: Optional handoff request or opt-out.
         repos:
           type: array
           items:
@@ -7765,6 +7842,36 @@ components:
           type: integer
           description: Number of tasks waiting in queue.
 
+    TaskHandoffSummary:
+      type: object
+      properties:
+        state: { type: string, enum: [pending, submitted, missing, invalid, disabled] }
+        outcome: { type: string, enum: [unspecified, completed, partial, blocked, failed] }
+      required: [state, outcome]
+    TaskHandoffRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        enabled: { type: boolean }
+        request: { type: string, maxLength: 2048 }
+    TaskHandoff:
+      type: object
+      properties:
+        taskId: { type: string, pattern: "^[0-9a-f]{16}$" }
+        state: { type: string, enum: [pending, submitted, missing, invalid, disabled] }
+        outcome: { type: string, enum: [unspecified, completed, partial, blocked, failed] }
+        artifacts: { type: array, maxItems: 20, items: { type: string } }
+        body: { type: string }
+        sizeBytes: { type: integer }
+        capturedAt: { type: [string, 'null'], format: date-time }
+        reason: { type: string }
+      required: [taskId, state, outcome, artifacts, body, sizeBytes]
+    TaskHandoffSettings:
+      type: object
+      additionalProperties: false
+      properties:
+        maxBytes: { type: integer, enum: [8192, 16384] }
+      required: [maxBytes]
     TaskRecord:
       type: object
       description: >
@@ -7835,6 +7942,9 @@ components:
         continuable:
           type: boolean
           description: Whether the task captured a CLI session, so it can be continued with `continueTask`.
+        handoff:
+          $ref: "#/components/schemas/TaskHandoffSummary"
+          description: Current handoff state and outcome.
         continuedFrom:
           type: string
           pattern: "^[0-9a-f]{16}$"

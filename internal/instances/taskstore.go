@@ -25,6 +25,7 @@ const (
 	taskIDLabel               = "agenthive.io/task-id"
 	taskKey                   = "request.json"
 	taskOutputDataKey         = "output"
+	taskHandoffDataKey        = "handoff"
 	taskCancelActorAnnotation = "agenthive.io/task-cancelled-by"
 	taskPodUIDAnnotation      = "agenthive.io/task-pod-uid"
 	taskStartedAnnotation     = "agenthive.io/task-started-at"
@@ -86,6 +87,9 @@ func (s *Store) CreateTaskRequest(ctx context.Context, instanceID string, req Ta
 	if cr.Status.Phase != string(PhaseRunning) || cr.Status.WorkloadPhase != string(PhaseRunning) {
 		return TaskRecord{}, fmt.Errorf("%w: agent is not Running", ErrTaskConflict)
 	}
+	if req.Handoff != nil && ValidateTaskHandoffRequest(req.Handoff.Request) != nil {
+		return TaskRecord{}, fmt.Errorf("%w: invalid handoff request", ErrTaskInvalid)
+	}
 	if len([]byte(req.Instructions)) == 0 || len([]byte(req.Instructions)) > maxTaskPromptBytes || !utf8.ValidString(req.Instructions) || strings.ContainsRune(req.Instructions, 0) {
 		return TaskRecord{}, fmt.Errorf("%w: instructions must be valid UTF-8 and between 1 byte and 64 KiB", ErrTaskInvalid)
 	}
@@ -124,7 +128,7 @@ func (s *Store) CreateTaskRequest(ctx context.Context, instanceID string, req Ta
 		return TaskRecord{}, err
 	}
 	preview := truncate(strings.TrimSpace(req.Instructions), 2048)
-	return TaskRecord{ID: id, Status: "Queued", CreatedAt: &now, RequestedBy: requester, Preview: preview, Workdir: taskWorkdir(req, id), TimeoutSeconds: req.TimeoutSeconds, ContinuedFrom: req.continuedFrom, QueuedCount: len(list.Items) + 1}, nil
+	return TaskRecord{ID: id, Status: "Queued", CreatedAt: &now, RequestedBy: requester, Preview: preview, Workdir: taskWorkdir(req, id), TimeoutSeconds: req.TimeoutSeconds, ContinuedFrom: req.continuedFrom, QueuedCount: len(list.Items) + 1, Handoff: taskHandoffSummary(req)}, nil
 }
 
 func (s *Store) ListTaskRequests(ctx context.Context, instanceID string) ([]*corev1.ConfigMap, error) {
@@ -192,7 +196,10 @@ func (s *Store) SaveTaskRecord(ctx context.Context, instanceID string, record Ta
 	if err != nil {
 		return err
 	}
-	cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: taskOutputRecordName(instanceID, record.ID), Namespace: s.namespace, Labels: map[string]string{managedByLabel: managedByValue, instanceIDLabel: instanceID, taskIDLabel: record.ID}, OwnerReferences: []metav1.OwnerReference{ownerRefTo(cr)}}, Data: map[string]string{taskOutputDataKey: output}}
+	if record.Handoff == nil {
+		record.Handoff = &TaskHandoffSummary{State: TaskHandoffMissing, Outcome: TaskHandoffUnspecified}
+	}
+	cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: taskOutputRecordName(instanceID, record.ID), Namespace: s.namespace, Labels: map[string]string{managedByLabel: managedByValue, instanceIDLabel: instanceID, taskIDLabel: record.ID}, OwnerReferences: []metav1.OwnerReference{ownerRefTo(cr)}}, Data: taskOutputMap(output, record)}
 	if _, err := s.client.CoreV1().ConfigMaps(s.namespace).Create(ctx, cm, metav1.CreateOptions{}); apierrors.IsAlreadyExists(err) {
 		_, err = s.client.CoreV1().ConfigMaps(s.namespace).Update(ctx, cm, metav1.UpdateOptions{})
 		if err != nil {
@@ -203,7 +210,7 @@ func (s *Store) SaveTaskRecord(ctx context.Context, instanceID string, record Ta
 	}
 	var dropped []string
 	if err := s.UpdateStatus(ctx, instanceID, func(st *v1alpha1.AgentInstanceStatus) {
-		entry := v1alpha1.AgentTaskRecord{ID: record.ID, Status: record.Status, CreatedAt: metaTimePtr(record.CreatedAt), StartedAt: metaTimePtr(record.StartedAt), CompletedAt: metaTimePtr(record.CompletedAt), RequestedBy: record.RequestedBy, Preview: record.Preview, Workdir: record.Workdir, TimeoutSeconds: record.TimeoutSeconds, ExitCode: record.ExitCode, PodUID: record.PodUID, Reason: record.Reason, QueuedCount: record.QueuedCount, SessionID: record.SessionID, ContinuedFrom: record.ContinuedFrom}
+		entry := v1alpha1.AgentTaskRecord{ID: record.ID, Status: record.Status, CreatedAt: metaTimePtr(record.CreatedAt), StartedAt: metaTimePtr(record.StartedAt), CompletedAt: metaTimePtr(record.CompletedAt), RequestedBy: record.RequestedBy, Preview: record.Preview, Workdir: record.Workdir, TimeoutSeconds: record.TimeoutSeconds, ExitCode: record.ExitCode, PodUID: record.PodUID, Reason: record.Reason, QueuedCount: record.QueuedCount, SessionID: record.SessionID, ContinuedFrom: record.ContinuedFrom, Handoff: &v1alpha1.AgentTaskHandoffSummary{State: string(record.Handoff.State), Outcome: string(record.Handoff.Outcome)}}
 		found := false
 		for i := range st.Tasks {
 			if st.Tasks[i].ID == record.ID {
@@ -242,6 +249,70 @@ func (s *Store) SaveTaskRecord(ctx context.Context, instanceID string, record Ta
 		return err
 	}
 	return nil
+}
+
+func taskHandoffSummary(req TaskRequest) *TaskHandoffSummary {
+	if req.Handoff != nil && req.Handoff.Enabled != nil && !*req.Handoff.Enabled {
+		return &TaskHandoffSummary{State: TaskHandoffDisabled, Outcome: TaskHandoffUnspecified}
+	}
+	return &TaskHandoffSummary{State: TaskHandoffPending, Outcome: TaskHandoffUnspecified}
+}
+func handoffSummaryValue(v *v1alpha1.AgentTaskHandoffSummary) *TaskHandoffSummary {
+	if v == nil {
+		return nil
+	}
+	return &TaskHandoffSummary{State: TaskHandoffState(v.State), Outcome: TaskHandoffOutcome(v.Outcome)}
+}
+func taskOutputMap(output string, record TaskRecord) map[string]string {
+	m := map[string]string{taskOutputDataKey: output}
+	if record.HandoffDetail != nil {
+		if record.Handoff.State == TaskHandoffSubmitted {
+			m[taskHandoffDataKey] = record.HandoffBody
+		}
+		if record.HandoffDetail.CapturedAt == nil {
+			now := time.Now().UTC()
+			record.HandoffDetail.CapturedAt = &now
+		}
+		meta, _ := json.Marshal(record.HandoffDetail)
+		m[taskHandoffDataKey+"-meta"] = string(meta)
+	}
+	return m
+}
+
+func (s *Store) TaskHandoff(ctx context.Context, instanceID, taskID string, summary *TaskHandoffSummary) (TaskHandoff, error) {
+	if !validTaskID(taskID) {
+		return TaskHandoff{}, ErrTaskNotFound
+	}
+	cm, err := s.client.CoreV1().ConfigMaps(s.namespace).Get(ctx, taskOutputRecordName(instanceID, taskID), metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return TaskHandoff{}, ErrTaskNotFound
+	}
+	if err != nil {
+		return TaskHandoff{}, err
+	}
+	result := TaskHandoff{TaskID: taskID, State: TaskHandoffMissing, Outcome: TaskHandoffUnspecified, Artifacts: []string{}}
+	if summary != nil {
+		result.State, result.Outcome = summary.State, summary.Outcome
+	}
+	if raw := cm.Data[taskHandoffDataKey]; raw != "" {
+		parsed, _ := ParseTaskHandoff([]byte(raw), 16384)
+		result.Body, result.Artifacts, result.SizeBytes = parsed.Body, parsed.Artifacts, parsed.SizeBytes
+	}
+	if meta := cm.Data[taskHandoffDataKey+"-meta"]; meta != "" {
+		var v TaskHandoff
+		_ = json.Unmarshal([]byte(meta), &v)
+		result.Reason = v.Reason
+		if len(v.Artifacts) > 0 {
+			result.Artifacts = v.Artifacts
+		}
+		if v.SizeBytes > 0 {
+			result.SizeBytes = v.SizeBytes
+		}
+		if v.CapturedAt != nil {
+			result.CapturedAt = v.CapturedAt
+		}
+	}
+	return result, nil
 }
 
 func (s *Store) TaskOutput(ctx context.Context, instanceID, taskID string) (string, error) {
@@ -298,5 +369,5 @@ func setActiveTaskSummary(st *v1alpha1.AgentInstanceStatus) {
 }
 
 func taskRecordFromCR(r v1alpha1.AgentTaskRecord) TaskRecord {
-	return TaskRecord{ID: r.ID, Status: r.Status, CreatedAt: timePtr(r.CreatedAt), StartedAt: timePtr(r.StartedAt), CompletedAt: timePtr(r.CompletedAt), RequestedBy: r.RequestedBy, Preview: r.Preview, Workdir: r.Workdir, TimeoutSeconds: r.TimeoutSeconds, ExitCode: r.ExitCode, PodUID: r.PodUID, Reason: r.Reason, QueuedCount: r.QueuedCount, SessionID: r.SessionID, Continuable: r.SessionID != "", ContinuedFrom: r.ContinuedFrom}
+	return TaskRecord{ID: r.ID, Status: r.Status, CreatedAt: timePtr(r.CreatedAt), StartedAt: timePtr(r.StartedAt), CompletedAt: timePtr(r.CompletedAt), RequestedBy: r.RequestedBy, Preview: r.Preview, Workdir: r.Workdir, TimeoutSeconds: r.TimeoutSeconds, ExitCode: r.ExitCode, PodUID: r.PodUID, Reason: r.Reason, QueuedCount: r.QueuedCount, SessionID: r.SessionID, Continuable: r.SessionID != "", ContinuedFrom: r.ContinuedFrom, Handoff: handoffSummaryValue(r.Handoff)}
 }

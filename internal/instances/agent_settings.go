@@ -2489,3 +2489,23 @@ func (s *AgentSettingsStore) GetAPIKeyExpirySettings(ctx context.Context) (defau
 	}
 	return
 }
+
+const taskHandoffMaxBytesKey = "global.taskHandoffMaxBytes"
+
+func (s *AgentSettingsStore) GetTaskHandoffMaxBytes(ctx context.Context) (int, error) {
+	data, err := s.rawOverrides(ctx)
+	if err != nil {
+		return DefaultTaskHandoffMaxBytes, err
+	}
+	if data[taskHandoffMaxBytesKey] == "16384" {
+		return 16384, nil
+	}
+	return DefaultTaskHandoffMaxBytes, nil
+}
+
+func (s *AgentSettingsStore) SetTaskHandoffMaxBytes(ctx context.Context, value int) error {
+	if value != 8192 && value != 16384 {
+		return fmt.Errorf("maxBytes must be 8192 or 16384")
+	}
+	return s.updateConfigMapData(ctx, func(data map[string]string) { data[taskHandoffMaxBytesKey] = strconv.Itoa(value) })
+}

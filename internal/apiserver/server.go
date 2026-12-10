@@ -288,6 +288,7 @@ func (s *Server) routes() {
 	s.route("POST /api/instances/{id}/tasks", owner, s.handleStartTask)
 	s.route("GET /api/instances/{id}/tasks/{taskId}", owner, s.handleGetTask)
 	s.routeSensitive("GET /api/instances/{id}/tasks/{taskId}/output", owner, s.handleTaskOutput)
+	s.routeSensitive("GET /api/instances/{id}/tasks/{taskId}/handoff", owner, s.handleTaskHandoff)
 	s.routeSensitive("GET /api/instances/{id}/tasks/{taskId}/logs", owner, s.handleTaskLogs)
 	s.route("DELETE /api/instances/{id}/tasks/{taskId}", owner, s.handleCancelTask)
 	s.route("GET /api/instances/{id}/details", owner, s.handleDetails)
@@ -386,6 +387,8 @@ func (s *Server) routes() {
 	s.route("GET /api/runtime-classes", user, s.handleListRuntimeClasses)
 
 	s.route("GET /api/settings/harness-tool-images", user, s.handleListHarnessToolImages)
+	s.route("GET /api/settings/task-handoff", user, s.handleGetTaskHandoffSettings)
+	s.route("PUT /api/settings/task-handoff", admin, s.handleSetTaskHandoffSettings)
 	s.route("PUT /api/settings/harness-tool-images", admin, s.handleSetHarnessToolImages)
 	s.route("GET /api/settings/harness-runtime-image", admin, s.handleGetHarnessRuntimeImage)
 	s.route("PUT /api/settings/harness-runtime-image", admin, s.handleSetHarnessRuntimeImage)
