@@ -921,6 +921,11 @@ func (p *Provisioner) applyRerun(ctx context.Context, cr *v1alpha1.AgentInstance
 	// (b) One status write: reset task status and update observedTaskRun.
 	if err := p.store.UpdateStatus(ctx, cr.Name, func(s *v1alpha1.AgentInstanceStatus) {
 		s.TaskStatus = "Running"
+		handoffState := TaskHandoffPending
+		if !taskHandoffEnabled(spec.TaskHandoff) {
+			handoffState = TaskHandoffDisabled
+		}
+		s.TaskHandoff = &v1alpha1.TaskHandoffSummary{Run: EffectiveTaskRun(spec.TaskRun), State: string(handoffState), Outcome: string(TaskHandoffUnspecified)}
 		s.TaskStartedAt = nil
 		s.TaskCompletedAt = nil
 		s.WorkloadMessage = ""
