@@ -790,7 +790,6 @@ spec:
                           type: string
                           enum: [unspecified, completed, partial, blocked, failed]
                       required: [state, outcome]
-                      additionalProperties: false
                     reason:
                       type: string
                     requestedBy:
