@@ -219,25 +219,21 @@ setting on their next run.
 ### Agent image {#agent-image}
 
 Under **Advanced**: the container image the agent's main container runs.
-It's filled in from the agent type's default on the Settings page.
-AgentHive doesn't build its own agent images; the defaults are the
-upstream images, unmodified:
+Its default comes from the agent definition. If you leave the image empty,
+the agent follows that definition's image; an image you set explicitly is
+kept. Image-based definitions let you edit the image. For npm-installed CLI
+definitions, the package and version are read-only here; only the install
+base image can be changed.
 
-- **opencode**: `ghcr.io/anomalyco/opencode:latest`, opencode's own image,
-  which ships the `opencode` program.
-- **Claude Code and Codex**: `node:22-alpine`, the official Node.js 22
-  image. Claude Code and Codex are Node.js programs, so their container
-  only needs Node.js. The CLIs themselves don't come from this image:
-  AgentHive installs them in its agent runtime layer, which every agent
-  pod gets (see [The harness](../concepts/harness.md#the-minimal-base)).
-  That's also why a newer `node:22-alpine` doesn't change the Claude Code
-  or Codex version; a new AgentHive runtime image does.
+- **opencode**: the image pinned in the definition, which includes the
+  `opencode` program.
+- **Claude Code and Codex**: their CLIs are installed from npm packages
+  pinned in the definition (including package integrity) by an init
+  container. They are stored in `agent-cli/` on the agent's data volume.
+  Administrators can pin a different CLI version on Harness → **Agents**.
 
-Anything else in the image stays available to the agent, even with the
-toolbox off: `node:22-alpine`, for example, also has `npm`. If you change
-the image for Claude Code or Codex, stay with a Node.js 22 Alpine image:
-the CLIs were installed against it, and a different base may not run
-them.
+The npm definitions use `node:22-alpine` as their install base image. If
+you change that base image, choose one that includes Node.js and npm.
 
 You can change the image after creation. Non-admin users may have to use
 the default; see
