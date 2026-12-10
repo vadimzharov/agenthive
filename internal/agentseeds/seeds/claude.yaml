@@ -6,6 +6,7 @@ spec:
   displayName: Claude Code
   hiveLabel: CC
   summary: Anthropic's terminal coding agent.
+  hint: For Claude Code, an attached ANTHROPIC_API_KEY takes precedence over a restored subscription login.
   install:
     # Pinned per release (RELEASING.md); admins can pin another version.
     # postinstall (install.cjs) places the native binary: keep scripts on.

@@ -4,13 +4,14 @@ package agentseeds
 import (
 	"context"
 	"crypto/sha256"
-	_ "embed"
+	"embed"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"path"
 	"regexp"
+	"sort"
 	"strings"
 	"text/template"
 	"unicode/utf8"
@@ -33,22 +34,39 @@ import (
 
 const installHashAnnotation = "agenthive.io/seeded-install-hash"
 
-//go:embed seeds/opencode.yaml
-var opencodeSeed string
-
-//go:embed seeds/claude.yaml
-var claudeSeed string
-
-//go:embed seeds/codex.yaml
-var codexSeed string
-
-//go:embed seeds/pi.yaml
-var piSeed string
+//go:embed seeds/*.yaml
+var seedFiles embed.FS
 
 type Seed struct{ ID, YAML string }
 
 func Seeds() []Seed {
-	return []Seed{{"opencode", opencodeSeed}, {"claude", claudeSeed}, {"codex", codexSeed}, {"pi", piSeed}}
+	entries, err := seedFiles.ReadDir("seeds")
+	if err != nil {
+		return nil
+	}
+	seeds := make([]Seed, 0, len(entries))
+	for _, entry := range entries {
+		if entry.IsDir() || path.Ext(entry.Name()) != ".yaml" {
+			continue
+		}
+		data, err := seedFiles.ReadFile(path.Join("seeds", entry.Name()))
+		if err == nil {
+			seeds = append(seeds, Seed{ID: strings.TrimSuffix(entry.Name(), ".yaml"), YAML: string(data)})
+		}
+	}
+	priority := map[string]int{"opencode": 0, "claude": 1, "codex": 2}
+	sort.Slice(seeds, func(i, j int) bool {
+		pi, iok := priority[seeds[i].ID]
+		pj, jok := priority[seeds[j].ID]
+		if iok != jok {
+			return iok
+		}
+		if iok {
+			return pi < pj
+		}
+		return seeds[i].ID < seeds[j].ID
+	})
+	return seeds
 }
 func IsSeed(name string) bool {
 	for _, s := range Seeds() {

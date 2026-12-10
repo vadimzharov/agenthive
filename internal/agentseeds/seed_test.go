@@ -3,7 +3,11 @@ package agentseeds
 import (
 	"context"
 	"encoding/base64"
+	"os"
+	"path/filepath"
+	"reflect"
 	"slices"
+	"sort"
 	"strings"
 	"testing"
 
@@ -365,5 +369,40 @@ func TestPiInstallPinBookkeeping(t *testing.T) {
 	}
 	if d.Spec.Install.NPM.Version != "1.8.0" || d.Spec.Install.NPM.Integrity != "sha512-admin-pin" || !d.Status.VersionPinnedByAdmin {
 		t.Fatalf("pi install pin not preserved or reported: version=%q pinned=%v", d.Spec.Install.NPM.Version, d.Status.VersionPinnedByAdmin)
+	}
+}
+
+func TestSeedsLoadsEveryFileInStableOrder(t *testing.T) {
+	entries, err := os.ReadDir("seeds")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var files []string
+	for _, entry := range entries {
+		if !entry.IsDir() && filepath.Ext(entry.Name()) == ".yaml" {
+			files = append(files, strings.TrimSuffix(entry.Name(), ".yaml"))
+		}
+	}
+	seeds := Seeds()
+	got := make([]string, len(seeds))
+	for i, seed := range seeds {
+		got[i] = seed.ID
+		if seed.YAML == "" {
+			t.Errorf("seed %q was not loaded", seed.ID)
+		}
+	}
+	if len(got) != len(files) {
+		t.Fatalf("loaded %d seeds from %d yaml files", len(got), len(files))
+	}
+	if !reflect.DeepEqual(got[:3], []string{"opencode", "claude", "codex"}) {
+		t.Fatalf("priority seed order = %v, want [opencode claude codex]", got[:3])
+	}
+	rest := append([]string(nil), got[3:]...)
+	sort.Strings(rest)
+	if !reflect.DeepEqual(got[3:], rest) {
+		t.Fatalf("remaining seed order = %v, want sorted order %v", got[3:], rest)
+	}
+	if !slices.Contains(got, "pi") {
+		t.Fatalf("seed order %v does not include pi", got)
 	}
 }

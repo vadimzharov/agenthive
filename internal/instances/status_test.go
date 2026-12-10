@@ -822,3 +822,111 @@ func TestPhaseForZeroReplicasNotRunning(t *testing.T) {
 		t.Errorf("zero replicas, not stopped: phase = %s, want Starting (msg: %s)", phase, msg)
 	}
 }
+
+func TestComputeStatusCloneProgress(t *testing.T) {
+	ctx := context.Background()
+	ns := "hive-clone-progress"
+	spec := StoredSpec{
+		Name: "dev", ID: "bcdfghjklmnp", Namespace: ns,
+		AgentType: AgentOpenCode, WorkloadName: "dev-01",
+		Provisioning: true, Repos: []RepoSpec{{URL: "git@github.com:example/repo.git"}},
+	}
+	started := metav1.NewTime(time.Now().Add(-80 * time.Second))
+
+	tests := []struct {
+		name      string
+		podStatus corev1.PodStatus
+		wantPhase Phase
+		wantMsg   string
+	}{
+		{
+			name: "waiting for volumes",
+			podStatus: corev1.PodStatus{Phase: corev1.PodPending, Conditions: []corev1.PodCondition{{
+				Type: corev1.PodScheduled, Status: corev1.ConditionFalse,
+				Message: "0/1 nodes are available: pod has unbound immediate PersistentVolumeClaims",
+			}}},
+			wantPhase: PhaseProvisioning,
+			wantMsg:   "creating: waiting for volumes",
+		},
+		{
+			name: "pulling images",
+			podStatus: corev1.PodStatus{Phase: corev1.PodPending, InitContainerStatuses: []corev1.ContainerStatus{{
+				Name: "setup", State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "PodInitializing"}},
+			}}},
+			wantPhase: PhaseProvisioning,
+			wantMsg:   "creating: pulling images",
+		},
+		{
+			name: "cloning",
+			podStatus: corev1.PodStatus{Phase: corev1.PodRunning, ContainerStatuses: []corev1.ContainerStatus{{
+				Name: "clone", State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{StartedAt: started}},
+			}}},
+			wantPhase: PhaseProvisioning,
+			wantMsg:   "creating: cloning repositories (1m2",
+		},
+		{
+			name: "clone finished falls back to the generic message",
+			podStatus: corev1.PodStatus{Phase: corev1.PodSucceeded, ContainerStatuses: []corev1.ContainerStatus{{
+				Name: "clone", State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{ExitCode: 0}},
+			}}},
+			wantPhase: PhaseProvisioning,
+			wantMsg:   "being created",
+		},
+		{
+			name: "clone failed",
+			podStatus: corev1.PodStatus{Phase: corev1.PodFailed, ContainerStatuses: []corev1.ContainerStatus{{
+				Name: "clone", State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{ExitCode: 128}},
+			}}},
+			wantPhase: PhaseProvisioning,
+			wantMsg:   "creating: failed (exit 128)",
+		},
+		{
+			name: "image pull backoff",
+			podStatus: corev1.PodStatus{Phase: corev1.PodPending, ContainerStatuses: []corev1.ContainerStatus{{
+				Name: "clone", Image: "example/agent-tools:v1", State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "ImagePullBackOff"}},
+			}}},
+			wantPhase: PhaseProvisioning,
+			wantMsg:   "creating: pulling images failed: ImagePullBackOff (example/agent-tools:v1)",
+		},
+		{
+			name:      "no clone pod",
+			podStatus: corev1.PodStatus{},
+			wantPhase: PhaseProvisioning,
+			wantMsg:   "being created",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var objects []runtime.Object
+			if tt.podStatus.Phase != "" {
+				objects = append(objects, &corev1.Pod{ObjectMeta: metav1.ObjectMeta{
+					Name: "clone-pod", Namespace: ns,
+					Labels: map[string]string{"job-name": ns + "-clone-repo"},
+				}, Status: tt.podStatus})
+			}
+			client := fake.NewSimpleClientset(objects...)
+			phase, msg := computeStatus(ctx, client, spec)
+			if phase != tt.wantPhase {
+				t.Errorf("phase = %s, want %s", phase, tt.wantPhase)
+			}
+			if !strings.Contains(msg, tt.wantMsg) {
+				t.Errorf("message = %q, want it to contain %q", msg, tt.wantMsg)
+			}
+		})
+	}
+}
+
+// An agent without repositories has no clone hook: computeStatus must not
+// list pods for it at all (#834).
+func TestComputeStatusNoReposSkipsCloneLookup(t *testing.T) {
+	client := fake.NewSimpleClientset()
+	spec := StoredSpec{Name: "dev", ID: "bcdfghjklmnp", Namespace: "hive-norepo", AgentType: AgentOpenCode, WorkloadName: "dev-01", Provisioning: true}
+	if _, msg := computeStatus(context.Background(), client, spec); !strings.Contains(msg, "being created") {
+		t.Fatalf("message = %q, want the generic message", msg)
+	}
+	for _, a := range client.Actions() {
+		if a.GetResource().Resource == "pods" {
+			t.Fatalf("unexpected pod read for an agent without repositories: %v", a)
+		}
+	}
+}
