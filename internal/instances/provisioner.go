@@ -311,6 +311,9 @@ var ErrProvisioning = fmt.Errorf("this instance is still being created -- wait f
 // listed as Failed (no rollback); the controller keeps retrying.
 func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) (*Instance, error) {
 	defer p.invalidateInstanceList()
+	if err := p.validateCreateNodeScheduling(ctx, req); err != nil {
+		return nil, err
+	}
 	tags, err := ValidateTags(req.Tags)
 	if err != nil {
 		return nil, err
@@ -545,6 +548,8 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		WorkloadName:           agentWorkloadName(agentType, firstAgentIndex),
 		RuntimeClassName:       firstNonEmpty(req.RuntimeClassName, gatingSettings.DefaultRuntimeClass),
 		ReadOnlyRootFilesystem: req.ReadOnlyRootFilesystem,
+		NodeSelector:           cloneStringMap(req.NodeSelector),
+		Tolerations:            append([]Toleration(nil), req.Tolerations...),
 		// Only an explicitly requested image is stored (an override);
 		// otherwise the agent follows its definition's image (#640), resolved
 		// at render time by effectiveAgentImage.
