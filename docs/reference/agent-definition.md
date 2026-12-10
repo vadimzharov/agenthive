@@ -128,8 +128,11 @@ not exposed by definition reads.
 When `task.session` is present, the definition advertises task continuation
 as available (`canContinue`). Exactly one of `generate`, `fromOutput`, or
 `fromAdapter` is required. Argument `position` is empty, `end`, or
-`afterFirst`. Session continuation is available only when the definition
-provides a supported capture method and both start and resume commands.
+`afterFirst`. `startArgs` are appended to `task.command` for a new task, and
+`resumeArgs` are appended for a continued task; either may be omitted. If
+omitted, AgentHive runs `task.command` without adding session-specific
+arguments, so the CLI must support the configured command behavior for
+continuation (for example, by using the session ID template in `task.command`).
 
 ## Validation and defaults
 
