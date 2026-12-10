@@ -166,3 +166,14 @@ test("buildEditDiffRows: file credential changes show names only", () => {
   assert.equal(rows[0].after, "deploy-key.pem");
   assert.doesNotMatch(JSON.stringify(rows), /content|base64|secret bytes/i);
 });
+
+
+test("buildEditDiffRows: node scheduling fields are included", () => {
+  const rows = buildEditDiffRows({
+    baseline: { agent: { nodeSelector: { pool: "general" }, tolerations: [] } },
+    current: { agent: { nodeSelector: { pool: "agents" }, tolerations: [{ key: "dedicated", operator: "Exists" }] } },
+    labels: { agent: { nodeSelector: "Node selector", tolerations: "Tolerations" } },
+    capabilityCatalog: catalog,
+  });
+  assert.deepStrictEqual(rows.map(({ label }) => label), ["Node selector", "Tolerations"]);
+});
