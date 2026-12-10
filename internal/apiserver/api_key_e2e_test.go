@@ -715,6 +715,7 @@ func TestTaskHandoffAuthorization(t *testing.T) {
 	apiKeyE2EAssertStatus(t, server, http.MethodGet, modeHandoffPath+"?run=abc", "", login("alice"), http.StatusBadRequest)
 	apiKeyE2EAssertStatus(t, server, http.MethodGet, modeHandoffPath, "", instanceKeyHeaders(otherID), http.StatusNotFound)
 	apiKeyE2EAssertStatus(t, server, http.MethodGet, modeHandoffPath, "", login("bob"), http.StatusNotFound)
+	apiKeyE2EAssertStatus(t, server, http.MethodGet, modeHandoffPath, "", apiKeyE2EBearer(readOnlyKey.Key), http.StatusForbidden)
 
 	listRec := apiKeyE2ERequest(t, server, http.MethodGet, modeHandoffsPath, "", login("alice"))
 	var summaries []instances.TaskModeHandoffSummary
