@@ -898,3 +898,42 @@ func TestFinishTaskCapturesHandoffStates(t *testing.T) {
 		})
 	}
 }
+
+func TestFinishTaskUsesRunHandoffLimitAndReportsRealSize(t *testing.T) {
+	for _, tc := range []struct {
+		limit int
+		state TaskHandoffState
+	}{
+		{limit: 16384, state: TaskHandoffSubmitted},
+		{limit: 8192, state: TaskHandoffInvalid},
+	} {
+		t.Run(fmt.Sprint(tc.limit), func(t *testing.T) {
+			store, ctx, id := runningTaskStore(t)
+			request, err := store.CreateTaskRequest(ctx, id, TaskRequest{Instructions: "continue"}, "local:alice")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := store.SetTaskHandoffLimit(ctx, id, request.ID, tc.limit); err != nil {
+				t.Fatal(err)
+			}
+			const body = "# Result\n"
+			content := body + strings.Repeat("x", 12*1024-len(body))
+			exec := &handoffCaptureTaskExec{response: "session\n\x1eSESSION\nlog\n\x1eHANDOFF:%NONCE%:%SIZE%\n" + content}
+			p := &Provisioner{store: store, taskExecutor: exec}
+			now := time.Now().UTC()
+			if err := p.finishTask(ctx, id, TaskRecord{ID: request.ID, CreatedAt: &now, Handoff: &TaskHandoffSummary{State: TaskHandoffPending, Outcome: TaskHandoffUnspecified}}, "Succeeded", "", ShellTarget{}); err != nil {
+				t.Fatal(err)
+			}
+			got, err := p.TaskHandoff(ctx, id, request.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.State != tc.state || got.SizeBytes != len(content) {
+				t.Fatalf("handoff state=%s size=%d, want %s size=%d", got.State, got.SizeBytes, tc.state, len(content))
+			}
+			if tc.state == TaskHandoffInvalid && got.Body != "" {
+				t.Fatalf("oversized body was stored: %d bytes", len(got.Body))
+			}
+		})
+	}
+}
