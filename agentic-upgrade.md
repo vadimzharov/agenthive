@@ -549,7 +549,9 @@ land:
   upgrading, run `helm get values agenthive -n <ns>` and remove
   `networkPolicy.exposedPorts` and `networkPolicy.ciliumGatewayIngress` if
   present; Helm fails the upgrade and leaves the release unchanged while
-  either key remains. Installs that ran v0.7.2 or later need no replacement
+  either key remains. Use the current values file instead of `--reuse-values`:
+  older chart defaults can carry the removed keys forward even when
+  `helm get values` shows no user override. Installs that ran v0.7.2 or later need no replacement
   value. When upgrading from before v0.7.2, set `networkPolicy.mode`
   explicitly to `open`, `restricted` or `restricted-cilium`; the removed
   values are no longer translated.
