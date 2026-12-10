@@ -253,11 +253,14 @@ from cluster operators.
 - **Persistent-agent tasks follow instance ownership.** Only the instance
   owner or an admin may use its task endpoints. Read-only API keys can list
   tasks and read task metadata, but cannot submit or delete a task and cannot
-  access the sensitive `/output` or `/logs` routes. Task requests and output
-  tails are stored in owner-referenced ConfigMaps; status exposes a bounded
-  summary and up to 20 records. Prompts and output are not written to audit
-  events. Starts and cancellation requests are recorded as `task.start` and
-  `task.cancel`. See the [task API](../api/index.md).
+  access the sensitive `/output`, `/logs`, or `/handoff` routes. Handoff
+  reads follow the same owner, admin, and direct-child instance-key checks as
+  `/output`; an instance key cannot read a sibling or grandchild handoff. Task
+  requests and output tails are stored in owner-referenced ConfigMaps; status
+  exposes a bounded summary and up to 20 records. Prompts, output, and handoff
+  bodies are not written to audit events. A handoff is text written by the
+  child agent, so the parent must treat it as untrusted input. Starts and
+  cancellation requests are recorded as `task.start` and `task.cancel`. See the [task API](../api/index.md).
 - **Personal and shared resources follow the authenticated subject.** In
   `auth.mode=local` and `auth.mode=proxy`, credentials and saved repositories
   are personal by default and are visible only to their owner; administrators
