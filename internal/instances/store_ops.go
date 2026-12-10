@@ -123,7 +123,7 @@ func (s *Store) UpdateStatus(ctx context.Context, id string, mutate func(*v1alph
 		}
 		_, err = s.updateStatus(ctx, cr)
 		if err == nil {
-			s.notifyChange()
+			s.notifyChange(id)
 		}
 		return err
 	})

@@ -162,7 +162,7 @@ func (p *Provisioner) AuditInstanceKey(ctx context.Context, action string, spec 
 func NewProvisioner(k8s kubernetes.Interface, dyn dynamic.Interface, restConfig *rest.Config, helm *helmutil.Installer, store *Store, creds CredentialReader, agentSettings *AgentSettingsStore, savedConfigs *SavedConfigStore, cfg ProvisionerConfig, customSkills *CustomSkillManager) *Provisioner {
 	p := &Provisioner{k8s: k8s, liveStateReader: directLiveStateReader{client: k8s}, dyn: dyn, restConfig: restConfig, helm: helm, store: store, creds: creds, agentSettings: agentSettings, savedConfigs: savedConfigs, cfg: cfg, customSkills: customSkills}
 	if store != nil {
-		store.setOnChange(p.invalidateInstanceList)
+		store.setOnChange(func(string) { p.invalidateInstanceList() })
 	}
 	mode := cfg.NetworkPolicyMode
 	if mode == "" {

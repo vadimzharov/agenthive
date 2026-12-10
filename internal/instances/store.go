@@ -126,7 +126,16 @@ func (s *Store) notifyChange(id string) {
 
 // SetChangeNotifier registers a best-effort callback for AgentInstance status
 // changes. Notifications may be coalesced; consumers should always re-read.
-func (s *Store) SetChangeNotifier(fn func(string)) { s.setOnChange(fn) }
+func (s *Store) SetChangeNotifier(fn func(string)) {
+	s.changeMu.Lock()
+	previous := s.onChange
+	if previous == nil {
+		s.onChange = fn
+	} else {
+		s.onChange = func(id string) { previous(id); fn(id) }
+	}
+	s.changeMu.Unlock()
+}
 
 func NewStore(client kubernetes.Interface, dyn dynamic.Interface, namespace string) *Store {
 	return &Store{client: client, dyn: dyn, namespace: namespace}
