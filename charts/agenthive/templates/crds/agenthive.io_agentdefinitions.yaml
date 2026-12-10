@@ -3,7 +3,7 @@ apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
   annotations:
-    controller-gen.kubebuilder.io/version: v0.23.0
+    controller-gen.kubebuilder.io/version: v0.17.3
     helm.sh/resource-policy: keep
   name: agentdefinitions.agenthive.io
 spec:
@@ -58,6 +58,7 @@ spec:
               description:
                 type: string
               displayName:
+                minLength: 1
                 type: string
               env:
                 items:
@@ -81,6 +82,7 @@ spec:
                     fromAdapter:
                       type: boolean
                     mode:
+                      enum: [overlay, seed, replace]
                       type: string
                     path:
                       type: string
@@ -90,8 +92,10 @@ spec:
                   type: object
                 type: array
               hiveLabel:
+                maxLength: 6
                 type: string
               icon:
+                maxLength: 8192
                 type: string
               install:
                 properties:
@@ -106,16 +110,24 @@ spec:
                       ignoreScripts:
                         type: boolean
                       integrity:
+                        pattern: ^sha512-[A-Za-z0-9+/]{86}==$
                         type: string
                       package:
+                        minLength: 1
                         type: string
                       version:
+                        minLength: 1
+                        pattern: ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$
                         type: string
                     required:
                     - package
                     - version
+                    - integrity
                     type: object
                 type: object
+                x-kubernetes-validations:
+                - message: specify exactly one of image or npm, and npm requires baseImage
+                  rule: (has(self.image) && !has(self.npm) && !has(self.baseImage)) || (!has(self.image) && has(self.npm) && has(self.baseImage))
               interactive:
                 properties:
                   terminal:
@@ -175,8 +187,10 @@ spec:
                 type: object
               modes:
                 items:
+                  enum: [persistent, task]
                   type: string
                 type: array
+                minItems: 1
               paths:
                 properties:
                   config:
@@ -186,6 +200,8 @@ spec:
                   skills:
                     type: string
                   skillsMount:
+                    enum: [folder, files]
+                    default: folder
                     type: string
                   uploads:
                     type: string
@@ -269,6 +285,7 @@ spec:
               setup:
                 type: string
               summary:
+                minLength: 1
                 type: string
               task:
                 properties:
@@ -285,6 +302,7 @@ spec:
                       fromOutput:
                         type: string
                       generate:
+                        enum: [uuid]
                         type: string
                       resumeArgs:
                         properties:
@@ -293,7 +311,10 @@ spec:
                               type: string
                             type: array
                           position:
+                            enum: [end, afterFirst]
+                            default: end
                             type: string
+                        required: [args]
                         type: object
                       startArgs:
                         properties:
@@ -302,9 +323,15 @@ spec:
                               type: string
                             type: array
                           position:
+                            enum: [end, afterFirst]
+                            default: end
                             type: string
+                        required: [args]
                         type: object
                     type: object
+                    x-kubernetes-validations:
+                    - message: session must specify exactly one capture method
+                      rule: '(has(self.generate) ? 1 : 0) + (has(self.fromOutput) ? 1 : 0) + ((has(self.fromAdapter) && self.fromAdapter) ? 1 : 0) == 1'
                 required:
                 - command
                 type: object
@@ -387,9 +414,9 @@ spec:
                   - type
                   type: object
                 type: array
-              edited:
-                type: boolean
               newerBuiltInAvailable:
+                type: boolean
+              edited:
                 type: boolean
               seededHash:
                 type: string
