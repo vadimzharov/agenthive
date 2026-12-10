@@ -269,10 +269,12 @@ with the confirmation list again.
 ![Hive view](../images/hive.png)
 
 **Hive** shows the same agents as a map: each agent in the middle, with its
-enabled capabilities around it (toolbox, terminal, registry, Kubernetes
-awareness, browser, IDE, ...). The **TOOLS** hex means the agent has the
-toolbox; hover it to see which image. An agent without a TOOLS hex runs
-without a toolbox (see
+enabled capabilities around it in the order shown on the Capabilities tab
+(toolbox, terminal, registry, Kubernetes awareness, browser, IDE, ...).
+Each capability hex uses its Hive label from Settings. For example,
+**SHARE** marks Web share. The **TOOLS** hex means the agent has the toolbox;
+hover it to see which image. An agent without a TOOLS hex runs without a
+toolbox (see
 [Agent tools (toolbox)](create-edit-agent.md#agent-tools-toolbox)). Admins
 can change the hex labels on the Harness page. Hover the agent in the
 middle for its name, type and phase, with a second line for the step in
@@ -285,7 +287,8 @@ still fits without scrolling.
 
 Custom skills can appear on the map too. When a skill has **Show on the Hive
 view** on (Harness → Skills), every agent it's attached to shows an extra,
-outlined hex with the skill's label after its capability hexes. A purple
+outlined hex with the skill's label after its capability hexes, in the
+order the skills are attached to the agent. A purple
 border means that agent runs an older version of the skill; use its
 **Skills outdated** badge to review and apply the new version. Hover a skill
 hex to see the skill's name and description. An agent has room for 18 hexes around it. If it has more

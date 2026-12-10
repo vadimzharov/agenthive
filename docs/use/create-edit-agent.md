@@ -469,7 +469,8 @@ with **Edit**.
 ![AgentHive access added, with its Max concurrent children setting](../images/access-capability-settings.png)
 
 The Hive preview shows a hex for each capability (TOOLS, WEB, REG, …) and
-the Pod Security level the agent's namespace will get.
+the Pod Security level the agent's namespace will get. Each capability hex
+uses its Hive label from Settings; Web share uses **SHARE** by default.
 
 ### Agent tools (toolbox) {#agent-tools-toolbox}
 
@@ -648,12 +649,15 @@ The **Hive preview** on the right of every step draws the agent the way the
 [Hive view](agents.md#hive-view) will: a central amber hex for the agent
 (name, type, status), surrounded by smaller hexes for each capability and
 custom skill. Hexes use the capability's label (e.g. "TOOLS", "WEB", "REG")
-or the skill's abbreviation. Capability hexes fill the first ring first (6
-slots, clockwise from the top right), then a second ring (12 slots). In
-edit mode, new hexes show a **+** badge and removed ones are faded with a
-**−**. Below the hexes are a legend, the capability and skill counts, the
-Pod Security level the namespace will get (e.g. BASELINE), and the number
-of attached credentials.
+or the skill's label. Both views use the Capabilities tab's order, followed
+by attached custom skills that have **Show on the Hive view** enabled. The
+first ring has six positions, clockwise from the top right, followed by a
+second ring of twelve. In edit mode, added hexes use their catalog position;
+removed hexes stay in their saved position and show a **−** badge. The **+N**
+hex lists any items beyond the 18 positions. The counts below the hexes still
+include every attached capability and custom skill, including skills hidden
+from the map. Below the hexes are a legend, the Pod Security level the
+namespace will get (e.g. BASELINE), and the number of attached credentials.
 
 ## After creating
 
