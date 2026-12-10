@@ -295,24 +295,16 @@ func (s *Store) TaskHandoff(ctx context.Context, instanceID, taskID string, summ
 	if summary != nil {
 		result.State, result.Outcome = summary.State, summary.Outcome
 	}
-	if raw := cm.Data[taskHandoffDataKey]; raw != "" {
-		parsed, _ := ParseTaskHandoff([]byte(raw), 16384)
-		result.Body, result.Artifacts, result.SizeBytes = parsed.Body, parsed.Artifacts, parsed.SizeBytes
-	}
 	if meta := cm.Data[taskHandoffDataKey+"-meta"]; meta != "" {
 		var v TaskHandoff
 		_ = json.Unmarshal([]byte(meta), &v)
+		result.Outcome = v.Outcome
+		result.Artifacts = v.Artifacts
+		result.SizeBytes = v.SizeBytes
 		result.Reason = v.Reason
-		if len(v.Artifacts) > 0 {
-			result.Artifacts = v.Artifacts
-		}
-		if v.SizeBytes > 0 {
-			result.SizeBytes = v.SizeBytes
-		}
-		if v.CapturedAt != nil {
-			result.CapturedAt = v.CapturedAt
-		}
+		result.CapturedAt = v.CapturedAt
 	}
+	result.Body = cm.Data[taskHandoffDataKey]
 	return result, nil
 }
 
