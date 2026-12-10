@@ -145,6 +145,9 @@ func run() error {
 	if err := requireCapabilityMigrationMarker(context.Background(), store); err != nil {
 		return err
 	}
+	if err := store.MigrateOpencodeSeeds(context.Background(), version.Version); err != nil {
+		return fmt.Errorf("migrating OpenCode config seeds: %w", err)
+	}
 	agentSettings := instances.NewAgentSettingsStore(clientset, storeNamespace)
 	if err := agentSettings.MigrateRepositoryOwners(context.Background()); err != nil {
 		log.Printf("warning: repository owner migration errors: %v", err)
