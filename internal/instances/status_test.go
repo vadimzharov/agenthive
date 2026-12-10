@@ -331,7 +331,10 @@ func TestDeploymentRolloutWithoutPods(t *testing.T) {
 		t.Fatalf("without deadline condition: phase = %s, want Provisioning", phase)
 	}
 
-	state.progressDeadlineMessage = "deployment exceeded its progress deadline"
+	state.progressDeadlineMessage = deploymentProgressDeadlineMessage([]appsv1.DeploymentCondition{{
+		Type: appsv1.DeploymentProgressing, Status: corev1.ConditionFalse,
+		Reason: "ProgressDeadlineExceeded", Message: "deployment exceeded its progress deadline",
+	}})
 	phase, message := workloadStatePhase(ctx, client, state)
 	if phase != PhaseDegraded || !strings.Contains(message, state.progressDeadlineMessage) {
 		t.Errorf("with progress deadline: phase/message = %s / %q, want Degraded with deadline message", phase, message)
