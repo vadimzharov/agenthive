@@ -1,0 +1,163 @@
+package metrics
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	corev1 "k8s.io/api/core/v1"
+)
+
+const InstanceIDLabel = "agenthive.io/instance-id"
+const CapabilityLabel = "agenthive.io/capability"
+
+// MetricsSource supplies one cluster-wide snapshot per call.
+type MetricsSource interface {
+	ListPods(time.Time) ([]PodUsage, error)
+}
+type PodUsage struct {
+	Namespace, Name string
+	Labels          map[string]string
+	Containers      []ContainerUsage
+}
+type ContainerUsage struct {
+	Name                       string
+	CPUMillicores, MemoryBytes int64
+}
+type Attribution struct{ InstanceID, Component string }
+
+func Attribute(pod *corev1.Pod, namespaceLabels map[string]string) (Attribution, bool) {
+	if pod == nil || pod.Namespace == "" {
+		return Attribution{}, false
+	}
+	if namespaceLabels[CapabilityLabel] == "k8s-sandbox" {
+		return Attribution{}, false
+	}
+	id := pod.Labels[InstanceIDLabel]
+	if id == "" {
+		id = namespaceLabels[InstanceIDLabel]
+	}
+	if id == "" {
+		return Attribution{}, false
+	}
+	component := pod.Labels["agenthive.io/component"]
+	if component == "" {
+		component = pod.Labels["app.kubernetes.io/component"]
+	}
+	if component == "" {
+		name := strings.ToLower(pod.Name)
+		switch {
+		case strings.Contains(name, "buildkit"):
+			component = "buildkit"
+		case strings.Contains(name, "clone"):
+			component = "clone-job"
+		case strings.Contains(name, "task"):
+			component = "task"
+		default:
+			component = "agent"
+		}
+	}
+	return Attribution{id, component}, true
+}
+
+// MaxBuckets retains the largest value in each time bucket, preserving spikes.
+func MaxBuckets(in []Sample, target int) []Sample {
+	if target < 1 || len(in) <= target {
+		return append([]Sample(nil), in...)
+	}
+	ordered := append([]Sample(nil), in...)
+	sort.Slice(ordered, func(i, j int) bool { return ordered[i].Time.Before(ordered[j].Time) })
+	first, last := ordered[0].Time, ordered[len(ordered)-1].Time
+	span := last.Sub(first)
+	if span <= 0 {
+		return ordered[:1]
+	}
+	buckets := make(map[int]Sample)
+	for _, s := range ordered {
+		b := int(float64(s.Time.Sub(first)) / float64(span) * float64(target-1))
+		old, ok := buckets[b]
+		if !ok || s.CPUMillicores > old.CPUMillicores || s.MemoryBytes > old.MemoryBytes {
+			if ok {
+				if s.CPUMillicores < old.CPUMillicores {
+					s.CPUMillicores = old.CPUMillicores
+				}
+				if s.MemoryBytes < old.MemoryBytes {
+					s.MemoryBytes = old.MemoryBytes
+				}
+			}
+			buckets[b] = s
+		}
+	}
+	keys := make([]int, 0, len(buckets))
+	for k := range buckets {
+		keys = append(keys, k)
+	}
+	sort.Ints(keys)
+	out := make([]Sample, 0, len(keys))
+	for _, k := range keys {
+		out = append(out, buckets[k])
+	}
+	return out
+}
+
+// Cleanup only operates after a synced cache and a successful agent list.
+func (s Store) Cleanup(cacheSynced, listSucceeded bool, existing map[string]bool, now time.Time) (int, error) {
+	if !cacheSynced || !listSucceeded {
+		return 0, nil
+	}
+	entries, err := os.ReadDir(s.Dir)
+	if os.IsNotExist(err) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	removed := 0
+	for _, entry := range entries {
+		if !entry.IsDir() || !idPattern.MatchString(entry.Name()) {
+			continue
+		}
+		path := filepath.Join(s.Dir, entry.Name())
+		if !existing[entry.Name()] {
+			if err := os.RemoveAll(path); err != nil {
+				return removed, err
+			}
+			removed++
+			continue
+		}
+		files, err := os.ReadDir(path)
+		if err != nil {
+			return removed, err
+		}
+		for _, file := range files {
+			if file.IsDir() || !dayPattern.MatchString(file.Name()) {
+				continue
+			}
+			day, err := time.Parse("2006-01-02.jsonl", file.Name())
+			if err == nil && day.Before(now.AddDate(0, 0, -7)) {
+				if err := os.Remove(filepath.Join(path, file.Name())); err != nil {
+					return removed, err
+				}
+			}
+		}
+	}
+	return removed, nil
+}
+
+func ValidateRange(v string) (time.Duration, error) {
+	switch v {
+	case "1h":
+		return time.Hour, nil
+	case "6h":
+		return 6 * time.Hour, nil
+	case "24h":
+		return 24 * time.Hour, nil
+	case "7d":
+		return 7 * 24 * time.Hour, nil
+	default:
+		return 0, fmt.Errorf("range must be 1h, 6h, 24h, or 7d")
+	}
+}
