@@ -49,11 +49,20 @@ func TestAgentIdentityEnvOnBuiltInWorkloads(t *testing.T) {
 						t.Fatal("agent container missing")
 					}
 					env := map[string]string{}
+					identityCount := map[string]int{}
 					for _, variable := range agent.Env {
 						env[variable.Name] = variable.Value
+						if variable.Name == "AGENTHIVE_AGENT_NAME" || variable.Name == "AGENTHIVE_AGENT_TYPE" {
+							identityCount[variable.Name]++
+						}
 					}
 					if env["AGENTHIVE_AGENT_NAME"] != "dev" || env["AGENTHIVE_AGENT_TYPE"] != string(agentType) {
 						t.Fatalf("identity env = %q/%q", env["AGENTHIVE_AGENT_NAME"], env["AGENTHIVE_AGENT_TYPE"])
+					}
+					for _, name := range []string{"AGENTHIVE_AGENT_NAME", "AGENTHIVE_AGENT_TYPE"} {
+						if identityCount[name] != 1 {
+							t.Errorf("%s appears %d times, want exactly once", name, identityCount[name])
+						}
 					}
 					for _, sidecar := range podSpec.Containers {
 						if sidecar.Name == "agent" {
