@@ -76,18 +76,34 @@ All tabs share the agent's container, including its memory limit. If the
 container runs out of memory, Kubernetes may stop it and every tab ends; see
 [Every terminal tab ended at once](../reference/troubleshooting.md#every-terminal-tab-ended-at-once).
 
-### Tmux sessions
+### tmux sessions
 
-Each terminal tab runs inside a tmux session. The **agent** tab and any extra
-tabs created with **+** each have their own tmux session, but they share the
-same tmux server and workspace. Tmux sessions live only as long as the pod;
-they end when the agent restarts or the pod is deleted.
+Each TTY tab runs inside a tmux session. The **agent** tab and any extra tabs
+created with **+** each have their own tmux session with the same name as the
+tab, running a separate copy of the agent's terminal command. They share the
+same tmux server and workspace. The Bash tab is **not** inside tmux — it is a
+plain shell opened directly in the container. Tmux sessions live only as long
+as the pod; they end when the agent restarts or the pod is deleted.
 
-The default tmux prefix (Ctrl+b) works as expected if you access the Bash tab
-directly and press the prefix followed by tmux key bindings (e.g. Ctrl+b then
-`d` to detach). The tmux server is configured with mouse support and
-clipboard integration enabled, so selecting text in the terminal copies to
-your clipboard automatically.
+**Creating and switching sessions.** The tmux prefix is `Ctrl+b`. Use it to
+create a named session from inside a TTY tab:
+
+| To | Do |
+|---|---|
+| Create a named session (e.g. `notes`) | `Ctrl+b` then `:` then `new-session -s notes` — starts a shell (tmux's default command, not the agent) |
+| Create from the Bash tab | `tmux new-session -d -s notes` |
+| List and switch sessions | `Ctrl+b` then `s` (session tree, pick with arrow keys and Enter) |
+| Previous / next session | `Ctrl+b` then `(` / `)` |
+| Return to the agent | `Ctrl+b` then `s`, pick `agent` (or the tab's own name) |
+
+**Creating a session yourself versus using +.** The TTY tab strip lists tmux
+sessions, so a session you create with a valid name (lowercase letters,
+digits, and dashes) appears as a tab and counts toward the four-tab limit.
+Switching sessions inside a tab (`Ctrl+b` then `s`) changes only what that
+browser window sees — another browser on the same tab still shows its own
+session. Closing a tab (**×**) kills its tmux session and whatever runs in
+it. Pressing `Ctrl+b` then `d` (detach) inside a TTY tab ends the terminal
+display in that browser; reload the tab to reattach.
 
 ## Bash
 
