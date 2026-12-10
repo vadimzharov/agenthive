@@ -44,10 +44,8 @@ var kindToResource = map[string]struct {
 var requiredVerbs = []string{"get", "create", "patch", "delete"}
 
 // renderAgentHiveChartClusterRole renders charts/agenthive and returns the
-// rendered ClusterRole. The ciliumGatewayIngress value ("auto", "false")
-// controls whether the CiliumNetworkPolicy rule is included; both variants
-// are tested.
-func renderAgentHiveChartClusterRole(t *testing.T, ciliumGatewayIngress string) rbacv1.ClusterRole {
+// rendered ClusterRole with the current chart values.
+func renderAgentHiveChartClusterRole(t *testing.T) rbacv1.ClusterRole {
 	t.Helper()
 	chart, err := loader.LoadDir("../../charts/agenthive")
 	if err != nil {
@@ -57,9 +55,6 @@ func renderAgentHiveChartClusterRole(t *testing.T, ciliumGatewayIngress string) 
 		chart,
 		map[string]interface{}{
 			"auth": map[string]interface{}{"mode": "none"},
-			"networkPolicy": map[string]interface{}{
-				"ciliumGatewayIngress": ciliumGatewayIngress,
-			},
 		},
 		chartutil.ReleaseOptions{Name: "agenthive", Namespace: "agenthive"},
 		nil,
@@ -268,17 +263,14 @@ func TestClusterRoleCoversInstanceChartKinds(t *testing.T) {
 		}
 	}
 
-	// Render the ClusterRole with both Cilium Gateway settings.
-	for _, ciliumVal := range []string{"auto", "false"} {
-		cr := renderAgentHiveChartClusterRole(t, ciliumVal)
-
-		for kind, res := range kindToResource {
-			verbs := findRuleVerbs(t, &cr, res.apiGroup, res.resource)
-			for _, verb := range requiredVerbs {
-				if !slices.Contains(verbs, verb) {
-					t.Errorf("ciliumGatewayIngress=%s: kind %q (%s/%s) is missing verb %q in ClusterRole (has: %v) — add it to charts/agenthive/templates/clusterrole.yaml",
-						ciliumVal, kind, res.apiGroup, res.resource, verb, verbs)
-				}
+	// Render the ClusterRole. Cilium permissions are always present because
+	// the live network policy setting can change after installation.
+	cr := renderAgentHiveChartClusterRole(t)
+	for kind, res := range kindToResource {
+		verbs := findRuleVerbs(t, &cr, res.apiGroup, res.resource)
+		for _, verb := range requiredVerbs {
+			if !slices.Contains(verbs, verb) {
+				t.Errorf("kind %q (%s/%s) is missing verb %q in ClusterRole (has: %v) — add it to charts/agenthive/templates/clusterrole.yaml", kind, res.apiGroup, res.resource, verb, verbs)
 			}
 		}
 	}
@@ -288,7 +280,7 @@ func TestClusterRoleCoversInstanceChartKinds(t *testing.T) {
 // read-only get/list on DaemonSets, ReplicaSets and CronJobs for the stop
 // preview endpoint (issue #220, D13).
 func TestClusterRoleReadOnlyStopPreview(t *testing.T) {
-	cr := renderAgentHiveChartClusterRole(t, "false")
+	cr := renderAgentHiveChartClusterRole(t)
 
 	readOnlyKinds := []struct {
 		apiGroup string

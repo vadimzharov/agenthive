@@ -63,9 +63,6 @@ func TestAgentHiveChartCiliumRBAC(t *testing.T) {
 		want bool
 	}{
 		{"defaults (auto)", nil, true},
-		{"auto", map[string]any{"ciliumGatewayIngress": "auto"}, true},
-		{"false (bool)", map[string]any{"ciliumGatewayIngress": false}, true},
-		{"false (string)", map[string]any{"ciliumGatewayIngress": "false"}, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -82,10 +79,8 @@ func TestAgentHiveChartCiliumRBAC(t *testing.T) {
 
 func TestAgentHiveChartNetworkPolicyEnv(t *testing.T) {
 	out, err := renderAgentHiveChartNP(t, map[string]any{
-		"mode":                 "restricted-cilium",
-		"exposedPorts":         "restricted",
-		"ciliumGatewayIngress": false,
-		"ingressFrom":          []any{map[string]any{"namespaceSelector": map[string]any{"matchLabels": map[string]any{"kubernetes.io/metadata.name": "ingress"}}}},
+		"mode":        "restricted-cilium",
+		"ingressFrom": []any{map[string]any{"namespaceSelector": map[string]any{"matchLabels": map[string]any{"kubernetes.io/metadata.name": "ingress"}}}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -103,10 +98,13 @@ func TestAgentHiveChartNetworkPolicyEnv(t *testing.T) {
 		env[e.Name] = e.Value
 	}
 	want := map[string]string{
-		"AGENTHIVE_NETWORK_POLICY_MODE":                   "restricted-cilium",
-		"AGENTHIVE_NETWORK_POLICY_EXPOSED_PORTS":          "restricted",
-		"AGENTHIVE_NETWORK_POLICY_CILIUM_GATEWAY_INGRESS": "false",
-		"AGENTHIVE_NETWORK_POLICY_INGRESS_FROM":           `[{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"ingress"}}}]`,
+		"AGENTHIVE_NETWORK_POLICY_MODE":         "restricted-cilium",
+		"AGENTHIVE_NETWORK_POLICY_INGRESS_FROM": `[{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"ingress"}}}]`,
+	}
+	for _, e := range dep.Spec.Template.Spec.Containers[0].Env {
+		if e.Name == "AGENTHIVE_NETWORK_POLICY_EXPOSED_PORTS" || e.Name == "AGENTHIVE_NETWORK_POLICY_CILIUM_GATEWAY_INGRESS" {
+			t.Errorf("deprecated env var %s is still rendered", e.Name)
+		}
 	}
 	for k, v := range want {
 		if env[k] != v {
@@ -120,15 +118,30 @@ func TestAgentHiveChartNetworkPolicyFails(t *testing.T) {
 		np   map[string]any
 		want string
 	}{
-		{map[string]any{"exposedPorts": "closed"}, `networkPolicy.exposedPorts must be "open" or "restricted"`},
-		{map[string]any{"ciliumGatewayIngress": "on"}, `networkPolicy.ciliumGatewayIngress must be "auto" or false`},
-		{map[string]any{"ciliumGatewayIngress": true}, `networkPolicy.ciliumGatewayIngress must be "auto" or false`},
+		{map[string]any{"exposedPorts": "restricted"}, `networkPolicy.exposedPorts was removed in v0.7.7`},
+		{map[string]any{"ciliumGatewayIngress": false}, `networkPolicy.ciliumGatewayIngress was removed in v0.7.7`},
 		{map[string]any{"mode": "bogus"}, `networkPolicy.mode must be empty, open, restricted, or restricted-cilium`},
 	}
 	for _, tc := range cases {
 		_, err := renderAgentHiveChartNP(t, tc.np)
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("values %v: err = %v, want it to contain %q", tc.np, err, tc.want)
+		}
+	}
+}
+
+// The removed keys' old defaults must keep rendering: `helm upgrade
+// --reuse-values` renders with the previous chart's values.yaml, which still
+// has exposedPorts: open and ciliumGatewayIngress: auto (#683).
+func TestAgentHiveChartAcceptsRemovedNetworkPolicyDefaults(t *testing.T) {
+	for _, np := range []map[string]any{
+		{"exposedPorts": "open"},
+		{"ciliumGatewayIngress": "auto"},
+		{"mode": "", "exposedPorts": "open", "ingressFrom": []any{}, "ciliumGatewayIngress": "auto"},
+		{"exposedPorts": nil, "ciliumGatewayIngress": nil},
+	} {
+		if _, err := renderAgentHiveChartNP(t, np); err != nil {
+			t.Errorf("values %v: %v", np, err)
 		}
 	}
 }
