@@ -255,6 +255,14 @@ func capabilityTemplateData(spec StoredSpec, capID, capabilityNamespace string, 
 // capabilityTemplateDataWithScheduling adds effective nodeSelector/tolerations
 // to the capability template data (issue #793).
 func capabilityTemplateDataWithScheduling(spec StoredSpec, capID, capabilityNamespace string, settings, fleet map[string]interface{}, nodeSelector map[string]string, tolerations []Toleration) map[string]interface{} {
+	// Capability templates use lower-camel-case map fields (for example
+	// .key), while Go structs expose exported field names to the template
+	// engine. Round-trip through JSON to provide the same shape as the API.
+	var templateTolerations []map[string]interface{}
+	if len(tolerations) > 0 {
+		data, _ := json.Marshal(tolerations)
+		_ = json.Unmarshal(data, &templateTolerations)
+	}
 	return map[string]interface{}{
 		"instance": map[string]interface{}{
 			"id":        spec.ID,
@@ -271,7 +279,7 @@ func capabilityTemplateDataWithScheduling(spec StoredSpec, capID, capabilityName
 		"secrets":        map[string]string{},
 		"surfaces":       map[string]interface{}{},
 		"nodeSelector":   nodeSelector,
-		"tolerations":    tolerations,
+		"tolerations":    templateTolerations,
 	}
 }
 
