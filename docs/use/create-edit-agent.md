@@ -26,7 +26,7 @@ shows the agent as you build it.
 
 | Step | What you set |
 |---|---|
-| [1. Agent](#step-1-agent) | Name, agent type, mode, LLM gateway, a saved config to start from, and under **Advanced**: tags, runtime class, agent image, storage, resources, volume retention, hostname, and opencode.json. |
+| [1. Agent](#step-1-agent) | Name, agent type, mode, LLM gateway, a saved config to start from, and under **Advanced**: tags, runtime class, read-only root filesystem, node scheduling, agent image, storage, resources, volume retention, hostname, and opencode.json. |
 | [2. Repositories](#step-2-repositories) | Repositories to clone, their branch and where they go. |
 | [3. Capabilities](#step-3-capabilities) | The toolbox and capabilities such as Browser, Docker build and Container registry. |
 | [4. Skills](#step-4-skills) | Built-in skills that come with capabilities, plus custom skills you add. |
@@ -231,6 +231,26 @@ the workspace, home directory, `/tmp` and caches. Tools that install files
 elsewhere, such as global package installs, may fail. Changing it on an
 existing persistent agent shows **Restart pending**; task agents use the
 setting on their next run.
+
+### Node selector and tolerations {#node-scheduling}
+
+Under **Advanced**, **Node selector** matches the agent's pods to nodes with
+specific labels. **Tolerations** let the pods run on nodes whose taints would
+otherwise keep them out. An administrator must enable **Allow node selectors
+and tolerations on agents** on the Settings page before these fields appear.
+See [Settings](../admin/settings.md#node-scheduling).
+
+For example, an administrator can reserve a node pool for agents by labeling
+its nodes `workload.example.com/pool=agents` and adding the taint
+`workload.example.com/pool=agents:NoSchedule`. Set the same label and value
+in **Node selector**, then add a toleration with key
+`workload.example.com/pool`, operator **Equal**, value `agents`, and effect
+**NoSchedule**. The selector chooses that pool; the toleration permits the
+agent's pods onto its tainted nodes.
+
+Changes apply on the agent's next edit or update. Turning the setting off
+doesn't stop running agents; agents with these values show **Update
+available** until updated. The update clears both fields from the agent.
 
 ### Agent image {#agent-image}
 
