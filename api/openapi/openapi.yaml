@@ -2611,7 +2611,8 @@ paths:
       summary: Save instance config to a saved-config tarball
       description: >
         Executes into a running persistent-mode agent with a configured
-        definition and saves its config
+        definition (including built-in OpenCode, Claude, or Codex definitions)
+        and saves its config
         (including login data and session history where applicable) onto
         AgentHive's saved-configs PVC. Task-mode instances are not supported:
         their config directory is not persisted. The `name` field in the
