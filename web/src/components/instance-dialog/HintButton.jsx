@@ -51,7 +51,7 @@ function renderHTML(str) {
   return { __html: str };
 }
 
-export function HintButton({ tip, className, agentType }) {
+export function HintButton({ tip, className, agentType, agentDefinition }) {
   const tipData = TIPS[tip];
   if (!tipData) return null;
   const definitionHint = tip === "agent" ? agentDefinition?.interactive?.web ? "This agent has a web interface." : agentDefinition?.interactive?.terminal ? "This agent uses a terminal." : "" : tip === "restore" && agentDefinition?.saveConfig?.enabled ? "Saved config files follow this definition’s save rules and may include sign-in state." : "";

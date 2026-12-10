@@ -191,11 +191,11 @@ function ChoiceTiles({ options, value, onChange, disabled, className }) {
 }
 
 // A setting's label: name, hint, then "optional" or a lock (edit mode).
-function FieldLabel({ children, tip, optional, locked, extra, agentType }) {
+function FieldLabel({ children, tip, optional, locked, extra, agentType, agentDefinition }) {
   return (
     <div className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-foreground">
       {children}
-      {tip && <HintButton tip={tip} agentType={agentType} agentDefinition={activeDefinition} />}
+      {tip && <HintButton tip={tip} agentType={agentType} agentDefinition={agentDefinition} />}
       {extra}
       {optional && <span className="font-normal text-muted-foreground">optional</span>}
       {locked && <span className="flex items-center gap-1 font-normal text-muted-foreground"><Lock className="h-[11px] w-[11px]" /> set at creation</span>}
