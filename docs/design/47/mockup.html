@@ -1,0 +1,589 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Images page mockup (#47)</title>
+<style>
+:root{
+  --bg:240 4% 5%; --fg:240 5% 96%; --card:240 4% 9%; --border:240 5% 15%;
+  --muted:240 4% 12%; --mfg:240 5% 65%; --accent:43 96% 56%; --afg:0 0% 7%;
+  --red:0 72% 51%; --green:160 70% 45%; --sky:199 89% 60%; --amber:38 92% 55%;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:hsl(var(--bg));color:hsl(var(--fg));font:14px/1.45 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+button{font:inherit;color:inherit}
+a{color:hsl(var(--accent));text-decoration:none}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;background:hsl(var(--muted));padding:1px 4px;border-radius:4px}
+
+/* mockup chrome */
+.mock-bar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:9px 16px;border-bottom:1px dashed hsl(var(--border));background:hsl(240 4% 7%)}
+.mock-bar .title{font-weight:700;margin-right:auto}
+.mock-bar .title small{font-weight:500;color:hsl(var(--mfg));margin-left:6px}
+.mock-bar select{background:hsl(var(--bg));color:hsl(var(--fg));border:1px solid hsl(var(--border));border-radius:7px;padding:4px 8px;font-size:12px}
+.seg-label{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:hsl(var(--mfg));margin-right:4px}
+.notes{border:1px dashed hsl(var(--accent)/.4);border-radius:10px;padding:12px 16px;background:hsl(var(--accent)/.04);margin-top:24px}
+.notes h4{margin:0 0 6px;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:hsl(var(--accent))}
+.notes ul{margin:0;padding-left:18px;color:hsl(var(--mfg));font-size:13px}
+.notes li{margin:3px 0}
+.notes strong{color:hsl(var(--fg))}
+
+/* app shell */
+.app{display:flex;min-height:calc(100vh - 46px)}
+.side{width:212px;flex:none;border-right:1px solid hsl(var(--border));background:hsl(240 4% 6.5%);padding:14px 10px}
+.side .logo{display:flex;gap:8px;align-items:center;font-weight:700;padding:2px 8px 14px;font-size:15px}
+.side .logo i{width:20px;height:22px;background:hsl(var(--accent));clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%)}
+.side .grp{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:hsl(var(--mfg));padding:10px 8px 4px}
+.side .it{display:flex;gap:8px;align-items:center;padding:6px 8px;border-radius:7px;font-size:13px;color:hsl(var(--mfg))}
+.side .it.sub{padding-left:20px;font-size:12.5px}
+.side .it.sub::before{content:"";width:6px;height:6px;border-radius:50%;background:hsl(var(--green))}
+.side .it.on{background:hsl(var(--muted));color:hsl(var(--fg));font-weight:600}
+.main{flex:1;min-width:0;padding:22px 28px 40px}
+.wrap{max-width:1180px}
+.main h2{margin:0;font-size:18px}
+.main .lead{margin:2px 0 14px;color:hsl(var(--mfg));font-size:13px}
+.htabs{display:flex;gap:22px;border-bottom:1px solid hsl(var(--border));margin-bottom:18px}
+.htabs button{background:none;border:0;border-bottom:2px solid transparent;margin-bottom:-1px;padding:0 0 9px;font-size:13.5px;color:hsl(var(--mfg));cursor:pointer;display:inline-flex;gap:6px;align-items:center}
+.htabs button.on{border-bottom-color:hsl(var(--accent));color:hsl(var(--fg));font-weight:600}
+.htabs .cnt{font-size:11px;background:hsl(var(--muted));border-radius:999px;padding:0 6px;color:hsl(var(--mfg))}
+
+/* atoms */
+.pill{display:inline-flex;align-items:center;gap:4px;font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;border:1px solid hsl(var(--border));border-radius:5px;padding:1px 6px;color:hsl(var(--mfg));white-space:nowrap}
+.pill.accent{border-color:hsl(var(--accent)/.5);color:hsl(var(--accent))}
+.pill.red{border-color:hsl(var(--red)/.6);color:hsl(0 84% 70%)}
+.pill.green{border-color:hsl(var(--green)/.5);color:hsl(160 70% 60%)}
+.pill.sky{border-color:hsl(var(--sky)/.5);color:hsl(var(--sky))}
+.pill.amber{border-color:hsl(var(--amber)/.55);color:hsl(38 92% 65%)}
+.btn{border:1px solid hsl(var(--border));background:hsl(var(--muted));border-radius:8px;padding:6px 13px;font-size:13px;font-weight:500;cursor:pointer;display:inline-flex;gap:6px;align-items:center;white-space:nowrap}
+.btn:hover{border-color:hsl(var(--mfg)/.5)}
+.btn.ghost{background:none}
+.btn.primary{background:hsl(var(--accent));color:hsl(var(--afg));border-color:transparent;font-weight:600}
+.btn.danger{color:hsl(0 84% 70%);border-color:hsl(var(--red)/.45);background:none}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.sm{padding:3px 9px;font-size:12px}
+.input,.select,textarea{width:100%;background:hsl(var(--bg));border:1px solid hsl(var(--border));border-radius:7px;padding:6px 9px;color:hsl(var(--fg));font:inherit;font-size:13px}
+textarea{font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;resize:vertical}
+.input.mono{font-family:ui-monospace,monospace;font-size:12px}
+.input:disabled,.select:disabled{opacity:.6}
+.input.bad{border-color:hsl(var(--red))}
+.select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,hsl(var(--mfg)) 50%),linear-gradient(135deg,hsl(var(--mfg)) 50%,transparent 50%);background-position:calc(100% - 15px) 50%,calc(100% - 10px) 50%;background-size:5px 5px;background-repeat:no-repeat;padding-right:28px}
+.field{margin-bottom:12px}
+.field>label{display:flex;gap:6px;align-items:center;font-size:12px;font-weight:600;margin-bottom:4px}
+.hint{font-size:11.5px;color:hsl(var(--mfg));font-weight:400}
+.ferr{font-size:11.5px;color:hsl(0 84% 70%);margin-top:3px}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}
+.g3{display:grid;grid-template-columns:repeat(3,1fr);gap:0 12px}
+.g4{display:grid;grid-template-columns:repeat(4,1fr);gap:0 10px}
+.chk{display:flex;gap:8px;align-items:flex-start;font-size:13px;margin:5px 0;cursor:pointer}
+.chk input{accent-color:hsl(var(--accent));margin-top:3px}
+.chips{display:flex;flex-wrap:wrap;gap:5px}
+.chip{font-size:11.5px;border:1px solid hsl(var(--border));border-radius:999px;padding:1px 8px;color:hsl(var(--mfg))}
+.callout{display:flex;gap:9px;font-size:12.5px;border:1px solid hsl(var(--border));border-radius:9px;padding:9px 12px;background:hsl(var(--muted)/.6);color:hsl(var(--mfg));margin:0 0 14px;align-items:flex-start}
+.callout b{color:inherit}
+.callout .grow{flex:1}
+.callout.warn{border-color:hsl(var(--amber)/.5);background:hsl(var(--amber)/.08);color:hsl(38 92% 72%)}
+.callout.err{border-color:hsl(var(--red)/.55);background:hsl(var(--red)/.08);color:hsl(0 84% 76%)}
+.callout.info{border-color:hsl(var(--sky)/.4);background:hsl(var(--sky)/.06);color:hsl(199 89% 76%)}
+.callout .acts{display:flex;gap:6px;flex:none}
+.minihex{width:30px;height:34px;flex:none;clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%);display:grid;place-items:center;font-size:8.5px;font-weight:800;background:hsl(var(--accent));color:hsl(var(--afg));position:relative}
+.minihex.skill::after{content:attr(data-l);position:absolute;inset:2.5px;clip-path:inherit;background:hsl(var(--card));color:hsl(var(--accent));display:grid;place-items:center}
+.minihex.bad{background:hsl(var(--red));color:#fff}
+.minihex.bad.skill::after{color:hsl(0 84% 70%)}
+.minihex.big{width:52px;height:60px;font-size:12px}
+.minihex.big.skill::after{inset:3.5px}
+.minihex.ghost{background:hsl(var(--border));color:hsl(var(--mfg))}
+.minihex.ghost::after{color:hsl(var(--mfg))}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}
+.muted{color:hsl(var(--mfg))}
+.ok{color:hsl(160 70% 60%)} .bad{color:hsl(0 84% 70%)} .warn{color:hsl(38 92% 65%)}
+
+/* list */
+.toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+.toolbar .input{max-width:280px}
+.toolbar .sp{flex:1}
+.seg{display:inline-flex;border:1px solid hsl(var(--border));border-radius:8px;overflow:hidden}
+.seg button{background:none;border:0;padding:5px 10px;font-size:12px;color:hsl(var(--mfg));cursor:pointer}
+.seg button.on{background:hsl(var(--accent)/.14);color:hsl(var(--accent));font-weight:600}
+.fchips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.fchip{border:1px solid hsl(var(--border));background:none;border-radius:999px;padding:3px 10px;font-size:12px;color:hsl(var(--mfg));cursor:pointer}
+.fchip span{opacity:.6;margin-left:3px}
+.fchip.on{border-color:hsl(var(--accent)/.6);color:hsl(var(--accent));background:hsl(var(--accent)/.08)}
+.fchip.attn.on{border-color:hsl(var(--amber)/.6);color:hsl(38 92% 65%);background:hsl(var(--amber)/.08)}
+.cl{border:1px solid hsl(var(--border));border-radius:10px;overflow:hidden;background:hsl(var(--card))}
+.cl-row{display:grid;grid-template-columns:34px minmax(0,1fr) 168px 96px 190px 14px;gap:14px;align-items:center;padding:8px 14px;border-top:1px solid hsl(var(--border));cursor:pointer}
+.cl-row:hover{background:hsl(var(--muted)/.55)}
+.cl-head{cursor:default;font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;color:hsl(var(--mfg));background:hsl(var(--muted)/.5);border-top:0;padding:7px 14px}
+.cl-head:hover{background:hsl(var(--muted)/.5)}
+.cl-cat{padding:12px 14px 5px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:hsl(var(--mfg));border-top:1px solid hsl(var(--border));background:hsl(240 4% 7.5%)}
+.cl-main .nm{font-weight:600;font-size:13px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.cl-main .sm{font-size:12px;color:hsl(var(--mfg));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cl-badges{display:flex;gap:4px;flex-wrap:wrap}
+.cl-used{font-size:12px;color:hsl(var(--mfg))}
+.cl-used b{color:hsl(var(--fg));font-weight:600}
+.cl-st{font-size:12px;display:flex;gap:5px;align-items:center}
+.chev{color:hsl(var(--mfg))}
+.foot-hint{font-size:12px;color:hsl(var(--mfg));margin-top:10px}
+
+/* detail */
+.crumb{font-size:12.5px;color:hsl(var(--mfg));margin-bottom:12px;display:flex;gap:6px;align-items:center}
+.crumb a{color:hsl(var(--mfg))}
+.crumb a:hover{color:hsl(var(--fg))}
+.dh{display:flex;gap:14px;align-items:flex-start;margin-bottom:14px}
+.dh h3{margin:0;font-size:19px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.dh p{margin:3px 0 0;color:hsl(var(--mfg));font-size:13px}
+.dh .meta{display:flex;gap:6px;margin-top:7px;flex-wrap:wrap;align-items:center}
+.dh .acts{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:18px;align-items:start}
+.panel{border:1px solid hsl(var(--border));border-radius:10px;background:hsl(var(--card));padding:14px 16px;margin-bottom:14px}
+.panel h4{margin:0 0 10px;font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:hsl(var(--mfg));display:flex;gap:8px;align-items:center}
+.panel h4 .r{margin-left:auto;text-transform:none;letter-spacing:0;font-weight:500}
+.panel .pfoot{display:flex;gap:8px;align-items:center;border-top:1px solid hsl(var(--border));margin:12px -16px -14px;padding:10px 16px;background:hsl(var(--muted)/.4);border-radius:0 0 10px 10px}
+.panel .pfoot .msg{margin-right:auto;font-size:12px;color:hsl(var(--mfg))}
+.prose{font-size:13px;color:hsl(var(--fg)/.9)}
+.prose p{margin:0 0 8px}
+.kv{display:grid;grid-template-columns:112px minmax(0,1fr);gap:7px 12px;font-size:12.5px}
+.kv>span:nth-child(odd){color:hsl(var(--mfg));font-size:12px}
+.preview-box{border:1px dashed hsl(var(--border));border-radius:9px;padding:12px 14px 2px;background:hsl(var(--bg))}
+.sw{display:inline-block;width:30px;height:17px;border-radius:999px;background:hsl(var(--accent));position:relative;vertical-align:middle}
+.sw::after{content:"";position:absolute;right:2px;top:2px;width:13px;height:13px;border-radius:50%;background:hsl(var(--afg))}
+.sw.off{background:hsl(var(--border))}.sw.off::after{left:2px;right:auto;background:hsl(var(--mfg))}
+
+/* form sections */
+.sec{border:1px solid hsl(var(--border));border-radius:10px;background:hsl(var(--card));margin-bottom:10px}
+.sec>.sh{display:flex;gap:10px;align-items:center;padding:10px 14px;cursor:pointer}
+.sec>.sh b{font-size:13px}
+.sec>.sh .sum{font-size:12px;color:hsl(var(--mfg));margin-left:auto;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:60%}
+.sec>.sh .car{color:hsl(var(--mfg));transition:transform .15s}
+.sec.open>.sh .car{transform:rotate(90deg)}
+.sec .sb{padding:12px 16px 4px;border-top:1px solid hsl(var(--border))}
+.sec.err{border-color:hsl(var(--red)/.55)}
+.tbl{width:100%;border-collapse:collapse;font-size:12.5px;margin-bottom:10px}
+.tbl th{text-align:left;font-size:10.5px;text-transform:uppercase;letter-spacing:.05em;color:hsl(var(--mfg));font-weight:600;padding:5px 6px;border-bottom:1px solid hsl(var(--border))}
+.tbl td{padding:5px 6px;border-bottom:1px solid hsl(var(--border));vertical-align:middle}
+.tbl tr:last-child td{border-bottom:0}
+.tbl .input{padding:4px 7px;font-size:12px}
+.tbl .x{color:hsl(var(--mfg));background:none;border:0;cursor:pointer}
+.addrow{background:none;border:0;color:hsl(var(--accent));font-size:12px;cursor:pointer;padding:0 0 10px;display:inline-flex;gap:5px;align-items:center}
+.vstep{display:flex;gap:9px;padding:8px 0;border-top:1px solid hsl(var(--border));font-size:12.5px}
+.vstep:first-of-type{border-top:0}
+.vstep .t{font-weight:600}
+.vstep .d{color:hsl(var(--mfg));font-size:12px;margin-top:1px}
+.vstep .d.e{color:hsl(0 84% 72%)}
+.vstep .mlist{margin:4px 0 0;padding:0;list-style:none;font:11.5px/1.6 ui-monospace,monospace;color:hsl(var(--mfg))}
+.vstep .mlist li.e{color:hsl(0 84% 72%)}
+.code{font:12px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;background:hsl(var(--bg));border:1px solid hsl(var(--border));border-radius:9px;padding:10px 0;overflow:auto;white-space:pre;max-height:640px}
+.code .ln{display:inline-block;width:38px;padding-right:10px;text-align:right;color:hsl(var(--mfg)/.5);user-select:none}
+.code .k{color:hsl(var(--sky))}
+.code .tpl{color:hsl(var(--accent))}
+.code .cm{color:hsl(var(--mfg))}
+.code .hl{background:hsl(var(--red)/.14);display:inline-block;width:100%}
+.diff .l{display:block;padding:0 12px}
+.diff .l.add{background:hsl(var(--green)/.13);color:hsl(160 70% 72%)}
+.diff .l.del{background:hsl(var(--red)/.13);color:hsl(0 84% 78%)}
+.diff .l.hdr{color:hsl(var(--sky));padding-top:4px}
+.ag-st{display:inline-flex;gap:5px;align-items:center;font-size:12px}
+.dot{width:7px;height:7px;border-radius:50%;background:hsl(var(--green));display:inline-block}
+.dot.a{background:hsl(var(--amber))}.dot.r{background:hsl(var(--red))}.dot.m{background:hsl(var(--mfg))}
+
+/* modal */
+.modal-back{position:fixed;inset:0;background:rgba(0,0,0,.62);display:grid;place-items:center;z-index:50;padding:16px}
+.modal{width:640px;max-width:100%;max-height:min(720px,94vh);display:flex;flex-direction:column;background:hsl(var(--card));border:1px solid hsl(var(--border));border-radius:12px;box-shadow:0 30px 80px -20px #000}
+.modal.wide{width:820px}
+.modal-head{display:flex;gap:12px;align-items:flex-start;padding:16px 18px 12px;border-bottom:1px solid hsl(var(--border))}
+.modal-head h3{margin:0 0 2px;font-size:16px}
+.modal-head p{margin:0;font-size:12.5px;color:hsl(var(--mfg))}
+.modal-head .x{margin-left:auto;background:none;border:0;color:hsl(var(--mfg));cursor:pointer}
+.modal-body{padding:16px 18px;overflow-y:auto;font-size:13px}
+.modal-foot{display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:12px 18px;border-top:1px solid hsl(var(--border))}
+.modal-foot .msg{margin-right:auto;font-size:12px;color:hsl(var(--mfg))}
+.starts{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.start{border:1px solid hsl(var(--border));border-radius:10px;padding:12px;background:hsl(var(--bg));cursor:pointer;text-align:left}
+.start.on{border-color:hsl(var(--accent));background:hsl(var(--accent)/.07)}
+.start b{display:block;font-size:13.5px;margin-bottom:3px}
+.start span{font-size:12px;color:hsl(var(--mfg))}
+.start .ex{display:block;margin-top:6px;font-size:11.5px;color:hsl(var(--mfg)/.8)}
+.fixed{font-size:12px;color:hsl(var(--mfg));border-top:1px solid hsl(var(--border));padding-top:10px;margin-top:4px}
+.fixed li{margin:2px 0}
+
+
+/* #47 additions */
+.cl-row.r5{grid-template-columns:minmax(0,1.3fr) minmax(0,1.4fr) 200px 110px 14px}
+.cl-row.b7{grid-template-columns:44px minmax(0,1fr) minmax(0,1.6fr) 110px 80px 120px 14px}
+.ed{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:18px;align-items:start}
+.code.edit{max-height:none;border-color:hsl(var(--accent)/.35)}
+.code .add{background:hsl(var(--green)/.10);display:inline-block;width:100%}
+.code .err{background:hsl(var(--red)/.16);display:inline-block;width:100%;color:hsl(0 84% 80%)}
+.code .dim{color:hsl(var(--mfg))}
+.code .ok2{color:hsl(160 70% 62%)}
+.log{font:11.5px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;background:#050506;border:1px solid hsl(var(--border));border-radius:9px;padding:10px 12px;white-space:pre;overflow:auto;max-height:420px;color:hsl(var(--fg)/.88)}
+.log .s{color:hsl(var(--sky))}.log .d{color:hsl(var(--mfg))}.log .e{color:hsl(0 84% 72%)}.log .g{color:hsl(160 70% 60%)}
+.ref{display:flex;gap:8px;align-items:center;background:hsl(var(--bg));border:1px solid hsl(var(--border));border-radius:8px;padding:7px 10px;font:12px ui-monospace,monospace;word-break:break-all}
+.ref .grow{flex:1}
+.result{border:1px solid hsl(var(--green)/.45);background:hsl(var(--green)/.06);border-radius:10px;padding:14px 16px;margin-bottom:14px}
+.result h4{margin:0 0 10px;font-size:13px;display:flex;gap:7px;align-items:center;color:hsl(160 70% 64%)}
+.result .acts{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+.result.fail{border-color:hsl(var(--red)/.5);background:hsl(var(--red)/.06)}
+.result.fail h4{color:hsl(0 84% 72%)}
+.steps{display:flex;flex-direction:column;gap:2px;font-size:12.5px}
+.steps div{display:flex;gap:8px;align-items:center;padding:3px 0}
+.spin{width:11px;height:11px;border:2px solid hsl(var(--accent)/.3);border-top-color:hsl(var(--accent));border-radius:50%;display:inline-block;animation:sp 0.8s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+.newrow td{background:hsl(var(--accent)/.06)}
+.toast{position:fixed;right:22px;bottom:22px;background:hsl(var(--card));border:1px solid hsl(var(--green)/.5);border-radius:10px;padding:10px 14px;font-size:13px;box-shadow:0 20px 50px -20px #000;display:flex;gap:10px;align-items:center}
+.radio{display:flex;gap:10px;border:1px solid hsl(var(--border));border-radius:10px;padding:11px 12px;margin-bottom:8px;cursor:pointer;background:hsl(var(--bg))}
+.radio.on{border-color:hsl(var(--accent)/.6);background:hsl(var(--accent)/.05)}
+.radio .rd{width:14px;height:14px;border-radius:50%;border:2px solid hsl(var(--mfg));flex:none;margin-top:2px}
+.radio.on .rd{border-color:hsl(var(--accent));box-shadow:inset 0 0 0 3px hsl(var(--card));background:hsl(var(--accent))}
+.radio b{font-size:13px}.radio p{margin:2px 0 0;font-size:12px;color:hsl(var(--mfg))}
+.sub-h{font-size:13px;font-weight:600;margin:18px 0 8px}
+</style>
+</head>
+<body>
+<div class="mock-bar">
+  <div class="title">AgentHive <small>mockup for #47: the Images page and pull credentials (not the real app)</small></div>
+  <span><span class="seg-label">Screen</span><select id="screenSel" onchange="go({screen:this.value})"></select></span>
+</div>
+<div class="app">
+  <nav class="side" id="side"></nav>
+  <main class="main"><div class="wrap" id="main"></div></main>
+</div>
+<div id="modal"></div>
+
+<script>
+const IC = {
+  check: '<path d="M3.5 8.5l3 3 6-7"/>',
+  x: '<path d="M4 4l8 8M12 4l-8 8"/>',
+  warn: '<path d="M8 2.5l6 10.5H2z"/><path d="M8 6.5v3M8 11.2v.3"/>',
+  info: '<circle cx="8" cy="8" r="6"/><path d="M8 7.5v3.5M8 5v.3"/>',
+  right: '<path d="M6 3.5L10.5 8 6 12.5"/>',
+  plus: '<path d="M8 3v10M3 8h10"/>',
+  reset: '<path d="M3 8a5 5 0 105-5H5"/><path d="M6.5 1L4.5 3l2 2"/>',
+  trash: '<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5"/>',
+  play: '<path d="M5 3.5l7 4.5-7 4.5z"/>',
+  copy: '<rect x="5" y="5" width="8.5" height="8.5" rx="1.5"/><path d="M3 10.5V3.5A1 1 0 014 2.5h6.5"/>',
+  wrench: '<path d="M10 2.5a3 3 0 00-3.5 4L2.5 10.5l3 3 4-4a3 3 0 004-3.5L11.5 8 8 4.5z"/>',
+  key: '<circle cx="5.5" cy="10.5" r="3"/><path d="M7.7 8.3L13.5 2.5M11 5l2 2"/>',
+  repo: '<circle cx="4.5" cy="3.5" r="1.5"/><circle cx="4.5" cy="12.5" r="1.5"/><circle cx="11.5" cy="6" r="1.5"/><path d="M4.5 5v6M11.5 7.5c0 2.5-7 1.5-7 3.5"/>',
+  gear: '<circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2M3.6 3.6l1.4 1.4M11 11l1.4 1.4M3.6 12.4L5 11M11 5l1.4-1.4"/>',
+  box: '<path d="M2.5 5L8 2l5.5 3v6L8 14l-5.5-3z"/><path d="M2.5 5L8 8l5.5-3M8 8v6"/>',
+  layers: '<path d="M8 2l6 3-6 3-6-3z"/><path d="M2 8l6 3 6-3M2 11l6 3 6-3"/>',
+  stop: '<rect x="4" y="4" width="8" height="8" rx="1"/>',
+  ext: '<path d="M9 2.5h4.5V7M13.5 2.5L7.5 8.5M11.5 9.5v3.5h-9v-9H6"/>',
+};
+const ic = (n, sz = 13) => `<svg width="${sz}" height="${sz}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;flex:none">${IC[n]}</svg>`;
+const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+// ------------------------------------------------------------------ data (hardcoded: this is a mockup)
+const REG = "registry.example.com/agenthive";
+const TOOLBOX = "ghcr.io/vadimzharov/agenthive-agent-tools:v0.1.4";
+const CREDS = [
+  { name: "harbor-push", server: "registry.example.com", user: "robot$agenthive+push", owner: "admin" },
+  { name: "harbor-pull", server: "registry.example.com", user: "robot$agenthive+pull", owner: "admin" },
+  { name: "ghcr-readonly", server: "ghcr.io", user: "ah-ci", owner: "alice" },
+];
+const RECIPES = [
+  { name: "toolbox", title: "Extend the default toolbox", seed: true, edited: false, repo: "agent-tools", last: null },
+  { name: "agent-tools-full", title: "Full agent-tools Dockerfile", seed: true, edited: false, repo: "agent-tools-full", last: { st: "ok", tag: "agent-tools-full-20261209-1012", ago: "yesterday" } },
+  { name: "toolbox-data", title: "Toolbox + data tools (psql, terraform)", seed: false, from: "toolbox", repo: "agent-tools-data", last: { st: "ok", tag: "toolbox-data-20261210-1432", ago: "4 min ago" } },
+];
+const TAG = "toolbox-data-20261210-1432";
+const DIGEST = "sha256:9f2c41e07b3d5a8c1e6f0b2d7a94c3e8d15b6f2a0c7e9d4b8a1f3c5e7d9b2a46";
+const BUILDS = [
+  { id: 7, recipe: "toolbox-data", tag: TAG, st: "ok", dur: "2m 41s", by: "admin", when: "14:32" },
+  { id: 6, recipe: "toolbox-data", tag: "toolbox-data-20261210-1418", st: "fail", dur: "52s", by: "admin", when: "14:18" },
+  { id: 5, recipe: "agent-tools-full", tag: "agent-tools-full-20261209-1012", st: "ok", dur: "6m 10s", by: "bob", when: "Dec 9, 10:12" },
+  { id: 4, recipe: "toolbox", tag: "toolbox-20261208-1655", st: "cancel", dur: "1m 03s", by: "admin", when: "Dec 8, 16:55" },
+];
+
+const SCREENS = [
+  ["01-empty", "Images: first visit, no build target"],
+  ["02-target", "Build target tab"],
+  ["03-recipes", "Recipes list"],
+  ["04-new-recipe", "New recipe: pick a starting point"],
+  ["05-editor", "Recipe editor (unsaved changes)"],
+  ["06-build", "Build dialog"],
+  ["07-running", "Build running, live logs"],
+  ["08-success", "Build succeeded: the image URL"],
+  ["09-add-catalog", "Add to toolbox catalog"],
+  ["10-toolbox", "Harness → Toolbox, with the new entry"],
+  ["11-failed", "Build failed"],
+  ["12-builds", "Builds tab: history"],
+  ["13-pull-elsewhere", "#841: pull credential on other images"],
+  ["14-create-picker", "Owner's view: Create agent, toolbox picker"],
+];
+let S = { screen: new URLSearchParams(location.search).get("s") || "01-empty" };
+function go(p) { Object.assign(S, p); render(); }
+
+// ------------------------------------------------------------------ shell
+function renderSide(active) {
+  const item = (icon, label, on, isNew) => `<div class="it ${on ? "on" : ""}">${ic(icon, 14)} ${label}${isNew ? ' <span class="pill accent" style="margin-left:auto">new</span>' : ""}</div>`;
+  document.getElementById("side").innerHTML = `
+    <div class="logo"><i></i> AgentHive</div>
+    <div class="grp">Agents</div>
+    ${["data-pipeline", "web-frontend", "infra-review", "docs-bot"].map((a) => `<div class="it sub">${a}</div>`).join("")}
+    <div class="grp">Manage</div>
+    ${active === "owner" ? "" : item("wrench", "Harness", active === "harness") + item("layers", "Images", active === "images", true)}${item("key", "Credentials")}${item("key", "API keys")}${item("repo", "Repositories")}${item("box", "Saved configs")}${active === "owner" ? "" : item("gear", "Settings")}`;
+}
+function imagesHead(tab) {
+  const t = (id, label, cnt) => `<button class="${tab === id ? "on" : ""}" onclick="go({screen:'${{ recipes: "03-recipes", builds: "12-builds", target: "02-target" }[id]}'})">${label}${cnt != null ? ` <span class="cnt">${cnt}</span>` : ""}</button>`;
+  return `<h2>Images</h2>
+    <p class="lead">Build your own images in the cluster, for example a toolbox with extra tools, and push them to your registry. <a href="#">Learn more</a></p>
+    <div class="htabs">${t("recipes", "Recipes", RECIPES.length)}${t("builds", "Builds", BUILDS.length)}${t("target", "Build target")}</div>`;
+}
+function notes(items) { return `<div class="notes"><h4>Design notes</h4><ul>${items.map((i) => `<li>${i}</li>`).join("")}</ul></div>`; }
+const stPill = (st) => ({ ok: `<span class="pill green">${ic("check", 10)} Succeeded</span>`, fail: `<span class="pill red">${ic("x", 10)} Failed</span>`, run: `<span class="pill accent"><span class="spin" style="width:8px;height:8px;border-width:1.5px"></span> Running</span>`, cancel: `<span class="pill">Cancelled</span>` }[st]);
+const credOpt = (sel, none = "None (public image)", short) => `<option>${none}</option>` + CREDS.map((c) => `<option ${c.name === sel ? "selected" : ""}>${short ? c.name : `${c.name} · ${c.server} · ${c.user}`}</option>`).join("");
+
+// ------------------------------------------------------------------ screens
+function recipesList(targetSet, list = RECIPES) {
+  const row = (r) => `<div class="cl-row r5" onclick="go({screen:'05-editor'})">
+      <div class="cl-main"><div class="nm">${esc(r.name)} ${r.seed ? '<span class="pill">built-in</span>' : `<span class="pill sky">from ${r.from}</span>`}</div><div class="sm">${esc(r.title)}</div></div>
+      <div class="mono muted" style="font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${targetSet ? REG : '<span style="opacity:.6">&lt;build target&gt;</span>'}/${r.repo}</div>
+      <div class="cl-st">${r.last ? `${stPill(r.last.st)} <span class="muted">${r.last.ago}</span>` : '<span class="muted">Never built</span>'}</div>
+      <div><button class="btn sm" ${targetSet ? "" : "disabled"} onclick="event.stopPropagation();go({screen:'06-build'})">${ic("play", 11)} Build</button></div>
+      <span class="chev">${ic("right")}</span></div>`;
+  return `<div class="toolbar"><input class="input" placeholder="Search recipes"><span class="sp"></span><button class="btn primary" onclick="go({screen:'04-new-recipe'})">${ic("plus")} New recipe</button></div>
+    <div class="cl"><div class="cl-row r5 cl-head"><div>Recipe</div><div>Pushes to</div><div>Last build</div><div></div><div></div></div>${list.map(row).join("")}</div>`;
+}
+
+const V = {};
+V["01-empty"] = () => imagesHead("recipes") +
+    `<div class="callout warn">${ic("warn")}<div class="grow"><b>No build target yet.</b> Builds push to your own registry (Harbor, a GHCR org, ECR, Zot…). Set the registry and a push credential before the first build.</div><div class="acts"><button class="btn sm primary" onclick="go({screen:'02-target'})">Set build target</button></div></div>` +
+    recipesList(false, RECIPES.filter((r) => r.seed).map((r) => ({ ...r, last: null }))) +
+    notes([
+      "<b>Images</b> is a new sidebar entry, <b>admins only</b> (same rule as Harness). Owners never see it.",
+      "Two <b>built-in recipes</b> are seeded: <b>toolbox</b> (extend the default toolbox: the one most admins want) and <b>agent-tools-full</b> (the repo's full Dockerfile, to rebuild from scratch). Both can be edited and reset to default.",
+      "Recipes and the build target live in ConfigMaps in AgentHive's namespace, so the <code>agenthive</code> chart doesn't change.",
+    ]);
+V["02-target"] = () => imagesHead("target") + `
+  <div class="cols"><div>
+    <div class="panel"><h4>Where builds push</h4>
+      <div class="field"><label>Registry and project</label><input class="input mono" value="${REG}"><div class="hint">Every recipe pushes to <span class="mono">&lt;this&gt;/&lt;recipe's repository&gt;:&lt;tag&gt;</span>. Nodes must be able to pull from it: use a registry they already trust.</div></div>
+      <div class="field"><label>Push credential</label><select class="select">${credOpt("harbor-push", "Choose a registry credential…")}</select><div class="hint">Only <b>registry</b> credentials are listed. <a href="#">New credential</a> opens the Credentials page.</div></div>
+      <div class="callout info" style="margin:4px 0 2px">${ic("info")}<div>Use an account that can <b>push</b> here. When you later add a built image to the toolbox catalog, pick a separate <b>pull-only</b> credential for it: that one is copied into every agent's namespace.</div></div>
+      <div class="pfoot"><span class="msg"><span class="ok">${ic("check", 11)} Checked: logged in to registry.example.com, project <b>agenthive</b> reachable.</span></span><button class="btn">Check access</button><button class="btn primary">Save</button></div>
+    </div>
+  </div><div>
+    <div class="panel"><h4>Where builds run</h4><div class="kv">
+      <span>Namespace</span><span class="mono">agenthive-builds</span>
+      <span>Runs as</span><span>A Kubernetes Job per build, rootless BuildKit, no daemon left running</span>
+      <span>Architecture</span><span class="mono">linux/amd64 <span class="muted">(your nodes)</span></span>
+      <span>Kept</span><span>Jobs and logs for 24 h, the last 50 build records</span>
+    </div></div>
+  </div></div>` + notes([
+  "The build target is one fleet setting: a registry prefix and a push credential that <b>references an existing registry credential</b> (no password typed here).",
+  "<b>Check access</b> logs in with the credential and checks the project exists, so a wrong password shows up here instead of in the first build's logs.",
+  "The build target stays on the Images page, next to the builds that use it (decided).",
+]);
+V["03-recipes"] = () => imagesHead("recipes") + recipesList(true) + notes([
+  "One row per recipe: what it is, where it pushes, how the last build went. <b>Build</b> works right from the list.",
+  "<b>toolbox-data</b> is the admin's own recipe, started from the built-in <b>toolbox</b> recipe.",
+]);
+V["04-new-recipe"] = () => V["03-recipes"]() + modal(`New recipe`, `A recipe is a Dockerfile plus the repository it pushes to.`, `
+  <div class="sub-h" style="margin-top:0">Start from</div>
+  <div class="radio on"><span class="rd"></span><div><b>Extend the default toolbox</b> <span class="pill accent">recommended</span><p>Adds tools on top of the toolbox every agent already gets. A few lines; shows where tools must go so they reach the agent.</p></div></div>
+  <div class="radio"><span class="rd"></span><div><b>Full agent-tools Dockerfile</b><p>The complete Dockerfile AgentHive's own toolbox is built from (about 160 lines). For removing tools or changing the base.</p></div></div>
+  <div class="radio"><span class="rd"></span><div><b>Copy an existing recipe</b><p><select class="select" style="margin-top:6px;max-width:260px"><option>toolbox-data</option></select></p></div></div>
+  <div class="radio"><span class="rd"></span><div><b>Empty</b><p>Any image: a base image for an agent definition, a sidecar, anything.</p></div></div>
+  <div class="g2" style="margin-top:14px">
+    <div class="field"><label>Name</label><input class="input mono" value="toolbox-ml"><div class="hint">Lowercase, digits and dashes.</div></div>
+    <div class="field"><label>Repository</label><input class="input mono" value="agent-tools-ml"><div class="hint mono">${REG}/agent-tools-ml</div></div>
+  </div>`, `<button class="btn ghost" onclick="go({screen:'03-recipes'})">Cancel</button><button class="btn primary" onclick="go({screen:'05-editor'})">Create</button>`);
+
+const DF = [
+  ["cm", "# Extends the default toolbox. A toolbox image is not run: its files are"],
+  ["cm", "# copied into the agent pod, so tools must go to one of two places:"],
+  ["cm", "#   Alpine packages  -> apk add --root /opt/agent-tools-root"],
+  ["cm", "#   static binaries  -> /opt/agent-tools/bin"],
+  ["cm", "# Keep Alpine 3.24: agent images share its musl ABI."],
+  ["", ""],
+  ["k", "ARG TOOLBOX_IMAGE"],
+  ["k", "FROM ${TOOLBOX_IMAGE}"],
+  ["", ""],
+  ["k", "RUN apk add --no-cache --root /opt/agent-tools-root \\"],
+  ["", "      postgresql-client \\"],
+  ["add", "      postgresql-client \\", "      sqlite \\"],
+  ["", " && rm -rf /opt/agent-tools-root/dev"],
+  ["", ""],
+  ["add", "", "ARG TERRAFORM_VERSION=1.10.2"],
+  ["add", "", "RUN wget -qO /tmp/tf.zip \\"],
+  ["add", "", "      https://releases.hashicorp.com/terraform/${TERRAFORM_VERSION}/terraform_${TERRAFORM_VERSION}_linux_amd64.zip \\"],
+  ["add", "", " && unzip -d /opt/agent-tools/bin /tmp/tf.zip terraform && rm /tmp/tf.zip"],
+];
+function dockerfile(errLine) {
+  return `<div class="code edit">${DF.map((l, i) => {
+    const txt = l[0] === "add" ? l[2] : l[1];
+    let body = esc(txt);
+    if (l[0] === "cm") body = `<span class="cm">${body}</span>`;
+    if (l[0] !== "cm") body = body.replace(/^(ARG|FROM|RUN)\b/, '<span class="k">$1</span>');
+    const cls = errLine === i + 1 ? "err" : l[0] === "add" ? "add" : "";
+    return `<span class="${cls}"><span class="ln">${i + 1}</span>${body || " "}</span>`;
+  }).join("\n")}</div>`;
+}
+function editorView(extra = "") {
+  return imagesHead("recipes") + `
+  <div class="crumb"><a href="#" onclick="go({screen:'03-recipes'})">Recipes</a> ${ic("right", 11)} <span>toolbox-data</span></div>
+  <div class="dh"><div><h3>toolbox-data <span class="pill sky">from toolbox</span> <span class="pill amber">unsaved changes</span></h3><p>Toolbox + data tools (psql, terraform)</p></div>
+    <div class="acts"><button class="btn">Discard</button><button class="btn">Save</button><button class="btn primary" onclick="go({screen:'06-build'})">${ic("play", 11)} Save and build</button></div></div>
+  <div class="ed"><div>${dockerfile()}<div class="foot-hint">Green lines: changed since the last save. Dockerfile syntax is checked on save; a build is the real test.</div></div>
+  <div>
+    <div class="panel"><h4>Recipe</h4>
+      <div class="field"><label>Description</label><input class="input" value="Toolbox + data tools (psql, terraform)"></div>
+      <div class="field"><label>Repository</label><input class="input mono" value="agent-tools-data"><div class="hint mono" style="word-break:break-all">${REG}/agent-tools-data</div></div>
+    </div>
+    <div class="panel"><h4>Base toolbox <span class="r mono" style="font-size:11px">FROM \${TOOLBOX_IMAGE}</span></h4>
+      <div class="radio on" style="padding:9px 10px"><span class="rd"></span><div><b>Built-in toolbox</b> <span class="pill accent">default</span><p>Follows AgentHive upgrades: rebuild after an upgrade to get the new toolbox under your tools.</p><p class="mono" style="font-size:11px;word-break:break-all">${TOOLBOX}</p></div></div>
+      <div class="radio" style="padding:9px 10px"><span class="rd"></span><div><b>From the toolbox catalog</b><p><select class="select" style="margin-top:6px"><option>Default · agent-tools:v0.1.4</option><option>Data tools · built by this recipe ⚠</option></select></p><p>Pinned: stays on that image until you change it here.</p></div></div>
+      <div class="radio" style="padding:9px 10px"><span class="rd"></span><div><b>Another image</b><p><input class="input mono" style="margin-top:6px" placeholder="registry.example.com/team/agent-tools:v3"></p><p><select class="select" style="margin-top:6px">${credOpt("", "Pull credential: none")}</select></p></div></div>
+    </div>
+    <div class="panel"><h4>Last builds <a class="r" href="#" onclick="go({screen:'12-builds'})">All</a></h4>
+      <div class="steps"><div>${stPill("ok")} <span class="mono" style="font-size:11.5px">…20261210-1432</span><span class="muted" style="margin-left:auto">4 min ago</span></div>
+      <div>${stPill("fail")} <span class="mono" style="font-size:11.5px">…20261210-1418</span><span class="muted" style="margin-left:auto">18 min ago</span></div></div></div>
+  </div></div>` + extra;
+}
+V["05-editor"] = () => editorView(notes([
+  "A plain Dockerfile editor with line numbers. The comment header of the <b>toolbox</b> seed explains the two places tools must go, the gotcha a naive <code>RUN apk add</code> would hit.",
+  "<b>Base toolbox</b>: the admin picks what <code>FROM \${TOOLBOX_IMAGE}</code> is. <b>Built-in toolbox</b> (default) follows AgentHive upgrades. <b>From the toolbox catalog</b> and <b>Another image</b> pin a specific image. A catalog entry built by this same recipe is marked ⚠, because each build would then stack on top of the previous one. Picking it is allowed, but the editor warns.",
+  "A base image from a private registry is pulled with the catalog entry's pull credential, or the one picked under <b>Another image</b>. The build Job gets that credential next to the push credential.",
+  "A built-in recipe that was edited shows <b>Edited</b> and a <b>Reset to default</b> button (like an edited capability definition).",
+]));
+V["06-build"] = () => editorView() + modal(`Build toolbox-data`, `Saves the recipe, then starts a build Job.`, `
+  <div class="field"><label>Tag</label><input class="input mono" value="${TAG}"><div class="hint">Default: <span class="mono">&lt;recipe&gt;-&lt;date-time&gt;</span>, so every build gets a new tag. Pushing to a tag that exists overwrites it.</div></div>
+  <div class="field"><label>Pushes to</label><div class="ref"><span class="grow">${REG}/agent-tools-data:${TAG}</span></div></div>
+  <div class="kv" style="margin-top:12px"><span>Architecture</span><span class="mono">linux/amd64 <span class="muted">(all your nodes)</span></span><span>Push credential</span><span>harbor-push</span></div>
+  <div class="callout warn" style="margin:14px 0 0">${ic("warn")}<div>Builds can download from the internet (base image, packages, the files your <code>RUN</code> lines fetch). The build runs in its own namespace with no access to agents or AgentHive.</div></div>`,
+  `<button class="btn ghost" onclick="go({screen:'05-editor'})">Cancel</button><button class="btn primary" onclick="go({screen:'07-running'})">${ic("play", 11)} Build</button>`);
+
+const LOG_OK = [
+  ["s", "#1 [internal] load build definition from Dockerfile"], ["d", "#1 transferring dockerfile: 912B done"], ["d", "#1 DONE 0.1s"],
+  ["s", `#2 [internal] load metadata for ${TOOLBOX}`], ["d", "#2 DONE 0.9s"],
+  ["s", `#3 [1/3] FROM ${TOOLBOX}@sha256:4b1e…`], ["d", "#3 resolve … done"], ["d", "#3 DONE 4.2s"],
+  ["s", "#4 [2/3] RUN apk add --no-cache --root /opt/agent-tools-root postgresql-client sqlite && rm -rf /opt/agent-tools-root/dev"],
+  ["", "#4 1.20 fetch https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/APKINDEX.tar.gz"],
+  ["", "#4 3.87 (1/5) Installing libpq (17.2-r0)"], ["", "#4 3.91 (2/5) Installing postgresql-client (17.2-r0)"], ["", "#4 4.02 (5/5) Installing sqlite (3.48.0-r0)"], ["d", "#4 DONE 5.1s"],
+  ["s", "#5 [3/3] RUN wget -qO /tmp/tf.zip https://releases.hashicorp.com/terraform/1.10.2/… && unzip …"], ["d", "#5 DONE 6.8s"],
+  ["s", "#6 exporting to image"], ["d", "#6 exporting layers 2.3s done"],
+];
+const LOG_PUSH = [["", `#6 pushing layers 9.6s done`], ["", `#6 pushing manifest for ${REG}/agent-tools-data:${TAG}@${DIGEST.slice(0, 19)}…`], ["g", "#6 DONE 12.4s"]];
+const logHtml = (lines, cursor) => `<div class="log">${lines.map(([c, t]) => `<span class="${c}">${esc(t)}</span>`).join("\n")}${cursor ? '\n<span class="d">▌</span>' : ""}</div>`;
+function buildView(st, body, side) {
+  return imagesHead("builds") + `
+  <div class="crumb"><a href="#" onclick="go({screen:'12-builds'})">Builds</a> ${ic("right", 11)} <span>#${st === "fail" ? 6 : 7}</span></div>
+  <div class="dh"><div><h3>toolbox-data <span class="mono muted" style="font-size:13px;font-weight:500">#${st === "fail" ? 6 : 7}</span> ${stPill(st)}</h3><p>Started by admin at ${st === "fail" ? "14:18" : "14:32"} · ${st === "run" ? "running for 0m 47s" : st === "fail" ? "took 52s" : "took 2m 41s"}</p></div>
+    <div class="acts">${st === "run" ? `<button class="btn danger">${ic("stop", 11)} Cancel build</button>` : `<button class="btn" onclick="go({screen:'05-editor'})">Open recipe</button><button class="btn">${ic("play", 11)} Build again</button>`}</div></div>
+  <div class="cols"><div>${body}</div><div>${side}</div></div>`;
+}
+const factsPanel = (tag) => `<div class="panel"><h4>Build</h4><div class="kv">
+  <span>Recipe</span><span>toolbox-data</span><span>Tag</span><span class="mono" style="font-size:11.5px">${tag}</span>
+  <span>Architecture</span><span class="mono">linux/amd64</span><span>Job</span><span class="mono" style="font-size:11.5px">agenthive-builds/build-${tag === TAG ? 7 : 6}</span>
+  <span>Logs kept</span><span>until tomorrow 14:32</span></div></div>`;
+V["07-running"] = () => buildView("run", `<div class="sub-h" style="margin-top:0">Logs <span class="muted" style="font-weight:400;font-size:12px">· live</span></div>` + logHtml(LOG_OK.slice(0, 13), true),
+  `<div class="panel"><h4>Progress</h4><div class="steps">
+    <div class="ok">${ic("check", 12)} Job scheduled</div><div class="ok">${ic("check", 12)} Base image pulled</div>
+    <div><span class="spin"></span> Step 2 of 3: <span class="mono" style="font-size:11.5px">RUN apk add…</span></div><div class="muted">${ic("dot")} Push to registry</div></div></div>` + factsPanel(TAG)) +
+  notes(["Logs stream from the Job's pod, like an agent's logs. Leaving the page doesn't stop the build; it shows in <b>Builds</b> and on the recipe.", "<b>Cancel build</b> deletes the Job. One build per recipe at a time: <b>Build</b> is disabled while one runs."]);
+V["08-success"] = () => buildView("ok", `
+  <div class="result"><h4>${ic("check")} Image pushed</h4>
+    <div class="field" style="margin-bottom:8px"><label>Image</label><div class="ref"><span class="grow">${REG}/agent-tools-data:${TAG}</span><button class="btn sm">${ic("copy", 11)} Copy</button></div></div>
+    <div class="field" style="margin-bottom:0"><label>Pinned by digest</label><div class="ref"><span class="grow">${REG}/agent-tools-data@${DIGEST}</span><button class="btn sm">${ic("copy", 11)} Copy</button></div></div>
+    <div class="acts"><button class="btn primary" onclick="go({screen:'09-add-catalog'})">${ic("plus")} Add to toolbox catalog</button></div>
+  </div>
+  <div class="sub-h">Logs</div>` + logHtml([...LOG_OK.slice(-4), ...LOG_PUSH]),
+  factsPanel(TAG)) + notes([
+  "The result is the image URL, as you described: copy it and use it anywhere (toolbox catalog, an agent definition's image, an agent's own pod).",
+  "<b>Add to toolbox catalog</b> is the shortcut for the common case. It only <b>adds</b> an entry; it never changes the default or any existing agent.",
+]);
+V["09-add-catalog"] = () => V["08-success"]() + modal(`Add to toolbox catalog`, `Owners can then pick this toolbox when they create or edit an agent.`, `
+  <div class="g2"><div class="field"><label>Name</label><input class="input" value="Data tools"></div>
+  <div class="field"><label>Tag</label><input class="input mono" value="${TAG}"></div></div>
+  <div class="field"><label>Repository</label><input class="input mono" value="${REG}/agent-tools-data"></div>
+  <div class="field"><label>Description <span class="hint">shown to owners</span></label><textarea class="input" rows="2" style="font:13px Inter,sans-serif">The default toolbox plus psql, sqlite and terraform.</textarea></div>
+  <div class="field"><label>Pull credential</label><select class="select">${credOpt("harbor-pull")}</select>
+    <div class="hint">Copied into the namespace of every agent that uses this toolbox, so the node can pull it. Use a <b>pull-only</b> account.</div></div>
+  <div class="callout info" style="margin:0">${ic("info")}<div>This doesn't make it the default and doesn't change existing agents. To make it the default, or move agents to it, use <b>Harness → Toolbox</b> and <b>Update</b> on the agents.</div></div>`,
+  `<button class="btn ghost" onclick="go({screen:'08-success'})">Cancel</button><button class="btn primary" onclick="go({screen:'10-toolbox'})">Add</button>`);
+
+V["10-toolbox"] = () => `<h2>Harness</h2><p class="lead">Every image AgentHive deploys alongside the agent itself, fleet-wide capability settings, and the skills that teach the agent to use them.</p>
+  <div class="htabs"><button>Agents</button><button>Capabilities</button><button class="on">Toolbox</button><button>Skills</button></div>
+  <div class="panel"><h4>Agent runtime image</h4><div class="g4" style="grid-template-columns:2fr 1fr 1.4fr">
+    <div class="field"><label>Repository</label><input class="input mono" value="ghcr.io/vadimzharov/agenthive-agent-runtime"></div>
+    <div class="field"><label>Tag</label><input class="input mono" value="v0.1.1"></div>
+    <div class="field"><label>Pull credential <span class="pill accent">new</span></label><select class="select">${credOpt("")}</select></div></div></div>
+  <div class="panel"><h4>Toolbox images</h4>
+    <table class="tbl"><thead><tr><th>Name</th><th>Repository</th><th>Tag</th><th>Pull credential <span class="pill accent">new</span></th><th>Description (shown to owners)</th><th>Used by</th><th>Default</th><th></th></tr></thead><tbody>
+      <tr><td><input class="input" value="Default"></td><td><input class="input mono" value="ghcr.io/vadimzharov/agenthive-agent-tools"></td><td><input class="input mono" value="v0.1.4"></td><td><select class="select">${credOpt("", "None", true)}</select></td><td><input class="input" value="The standard toolbox."></td><td class="muted">12 agents</td><td><input type="radio" checked></td><td><button class="x">${ic("trash")}</button></td></tr>
+      <tr class="newrow"><td><input class="input" value="Data tools"></td><td><input class="input mono" value="${REG}/agent-tools-data"></td><td><input class="input mono" value="${TAG}"></td><td><select class="select">${credOpt("harbor-pull", "None", true)}</select></td><td><input class="input" value="The default toolbox plus psql, sqlite and terraform."></td><td class="muted">0 agents</td><td><input type="radio"></td><td><button class="x">${ic("trash")}</button></td></tr>
+    </tbody></table>
+    <button class="addrow">${ic("plus", 11)} Add image</button>
+    <div class="pfoot"><span class="msg">Built on the Images page: <a href="#" onclick="go({screen:'12-builds'})">toolbox-data #7</a></span><button class="btn primary">Save</button></div></div>
+  <div class="toast">${ic("check")} Added <b>Data tools</b> to the toolbox catalog.</div>` +
+  notes([
+  "Part of #841: every image setting gets an optional <b>Pull credential</b> column/field that lists the existing <b>registry</b> credentials.",
+  "The new entry is highlighted once after <b>Add</b>. Its name, tag and description stay editable here like any other entry.",
+  "A row built on the Images page links back to its build, so later you can tell where an image came from.",
+]);
+V["11-failed"] = () => buildView("fail", `
+  <div class="result fail"><h4>${ic("x")} Build failed at step 2 of 3</h4>
+    <div class="mono" style="font-size:12px">ERROR: unable to select packages: postgresql-clinet (no such package)</div>
+    <div class="acts"><button class="btn" onclick="go({screen:'05-editor'})">Open recipe at line 11</button></div></div>
+  <div class="sub-h">Logs</div>` + logHtml([...LOG_OK.slice(0, 9), ["e", "#4 1.43 ERROR: unable to select packages:"], ["e", "#4 1.43   postgresql-clinet (no such package):"], ["e", "#4 1.43     required by: world[postgresql-clinet]"], ["e", "#4 ERROR: process \"/bin/sh -c apk add …\" did not complete successfully: exit code: 1"], ["e", "error: failed to solve: process \"/bin/sh -c apk add …\" did not complete successfully: exit code: 1"]]),
+  factsPanel("toolbox-data-20261210-1418")) + notes([
+  "The error summary is the first error line of the log, kept in the build record after the Job and its log are cleaned up (24 h).",
+  "When BuildKit reports which Dockerfile line failed, <b>Open recipe</b> jumps to it.",
+  "Nothing was pushed, so the registry and the catalog are untouched.",
+]);
+V["12-builds"] = () => imagesHead("builds") + `
+  <div class="toolbar"><select class="select" style="max-width:200px"><option>All recipes</option>${RECIPES.map((r) => `<option>${r.name}</option>`).join("")}</select><select class="select" style="max-width:160px"><option>Any status</option><option>Succeeded</option><option>Failed</option></select><span class="sp"></span></div>
+  <div class="cl"><div class="cl-row b7 cl-head"><div>#</div><div>Recipe</div><div>Image</div><div>Status</div><div>Took</div><div>Started</div><div></div></div>
+  ${BUILDS.map((b) => `<div class="cl-row b7" onclick="go({screen:'${b.st === "fail" ? "11-failed" : "08-success"}'})"><div class="mono muted">#${b.id}</div><div><b style="font-size:13px">${b.recipe}</b></div>
+    <div class="mono muted" style="font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${b.st === "ok" ? `…/${RECIPES.find((r) => r.name === b.recipe).repo}:${b.tag}` : "<span style='opacity:.6'>not pushed</span>"}</div>
+    <div>${stPill(b.st)}</div><div class="muted">${b.dur}</div><div class="muted" style="font-size:12px">${b.when} · ${b.by}</div><span class="chev">${ic("right")}</span></div>`).join("")}</div>
+  <div class="foot-hint">The last 50 builds are kept. Logs are available for 24 hours after a build ends.</div>` +
+  notes(["Builds from every recipe, newest first. A succeeded build links to its result (URL, digest, Add to toolbox catalog).", "<b>Started by</b> comes from the signed-in admin; every build is also in the audit log."]);
+V["13-pull-elsewhere"] = () => `<h2>Pull credentials on other images (#841)</h2><p class="lead">The same optional field on every image setting, so any image can come from a private registry.</p>
+  <div class="g2" style="gap:18px">
+  <div class="panel"><h4>Harness → Capabilities → code-server → Fleet settings</h4>
+    <div class="g2"><div class="field"><label>Image repository</label><input class="input mono" value="codercom/code-server"></div><div class="field"><label>Tag</label><input class="input mono" value="4.106.2"></div></div>
+    <div class="field"><label>Pull credential <span class="pill accent">new</span></label><select class="select">${credOpt("")}</select><div class="hint">Copied into each agent's capability namespace when set.</div></div></div>
+  <div class="panel"><h4>Harness → Agents → opencode → Install</h4>
+    <div class="field"><label>Image</label><input class="input mono" value="ghcr.io/anomalyco/opencode:1.4.2"></div>
+    <div class="field"><label>Pull credential <span class="pill accent">new</span></label><select class="select">${credOpt("")}</select></div>
+    <div class="hint">For npm-installed agents (Claude Code, Codex) the field applies to the <b>base image</b>.</div></div>
+  <div class="panel"><h4>Credentials page: a credential in use</h4>
+    <div class="kv"><span>Name</span><span>harbor-pull</span><span>Registry</span><span class="mono">registry.example.com</span><span>Used for pulls by</span><span>Toolbox “Data tools” · 3 agents</span></div>
+    <div class="callout err" style="margin:12px 0 0">${ic("warn")}<div><b>Can't delete harbor-pull.</b> The toolbox image “Data tools” uses it to pull. Remove it there first.</div></div></div>
+  <div class="panel"><h4>What lands in the agent's pod</h4><div class="code" style="padding:10px 12px">${esc(`spec:
+  imagePullSecrets:
+    - name: data-pipeline-pull-harbor-pull
+  initContainers:
+    - name: agent-tools-copy
+      image: ${REG}/agent-tools-data:${TAG}`)}</div></div>
+  </div>` + notes(["The field is the same everywhere: an optional reference to an existing <b>registry</b> credential. Empty = public image, which is today's behaviour, so nothing changes for existing installs.", "A credential that an image setting references can't be deleted, the same rule as a credential an agent uses.", "Changing a pull credential changes the pod spec, so affected agents show <b>Update available</b>."]);
+V["14-create-picker"] = () => `<h2>Agents</h2><p class="lead">What an owner sees: they never visit Images, they just get one more toolbox to pick.</p>` + modal(`New agent: data-pipeline`, `Step 3 of 6 · Capabilities`, `
+  <div class="sec open"><div class="sh"><b>Toolbox</b><span class="sum">Data tools</span><span class="car">${ic("right")}</span></div><div class="sb">
+    <div class="radio"><span class="rd"></span><div><b>Default</b><p>The standard toolbox.</p><p class="mono" style="font-size:11px">ghcr.io/vadimzharov/agenthive-agent-tools:v0.1.4</p></div></div>
+    <div class="radio on"><span class="rd"></span><div><b>Data tools</b><p>The default toolbox plus psql, sqlite and terraform.</p><p class="mono" style="font-size:11px">${REG}/agent-tools-data:${TAG}</p></div></div>
+  </div></div>`, `<button class="btn ghost">Back</button><button class="btn primary">Next</button>`, true) +
+  `<div style="height:420px"></div>` + notes(["Unchanged from today's picker (name, description, image); the new entry simply appears. The pull credential stays hidden from owners and is handled for them."]);
+
+function modal(title, sub, body, foot, inline) {
+  const m = `<div class="modal-back" ${inline ? 'style="position:absolute;top:120px;left:230px;right:0;background:none;place-items:start center"' : ""}><div class="modal"><div class="modal-head"><div><h3>${title}</h3><p>${sub}</p></div><button class="x">${ic("x")}</button></div><div class="modal-body">${body}</div><div class="modal-foot">${foot}</div></div></div>`;
+  return `<template data-modal>${m}</template>`;
+}
+
+function render() {
+  const sel = document.getElementById("screenSel");
+  sel.innerHTML = SCREENS.map(([k, l]) => `<option value="${k}" ${k === S.screen ? "selected" : ""}>${k.slice(0, 2)} · ${l}</option>`).join("");
+  renderSide(["10-toolbox", "13-pull-elsewhere"].includes(S.screen) ? "harness" : S.screen === "14-create-picker" ? "owner" : "images");
+  let html = (V[S.screen] || V["01-empty"])();
+  const t = document.createElement("div"); t.innerHTML = html;
+  const tpl = t.querySelector("template[data-modal]");
+  document.getElementById("modal").innerHTML = tpl ? tpl.innerHTML : "";
+  if (tpl) tpl.remove();
+  document.getElementById("main").innerHTML = t.innerHTML;
+  try { history.replaceState(null, "", "?s=" + S.screen); } catch (e) { /* sandboxed viewers */ }
+}
+render();
+</script>
+</body>
+</html>
