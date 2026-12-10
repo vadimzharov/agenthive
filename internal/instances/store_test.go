@@ -120,7 +120,7 @@ func TestTaskModeHandoffRetentionAndRunsAreImmutable(t *testing.T) {
 	if _, err := store.TaskModeHandoff(ctx, spec.ID, 1); !apierrors.IsNotFound(err) {
 		t.Fatalf("oldest run remained: %v", err)
 	}
-	if got, err := store.TaskModeHandoff(ctx, spec.ID, 2); err != nil || got.Body != "run 2" {
+	if got, err := store.TaskModeHandoff(ctx, spec.ID, 2); err != nil || got.Body != "second run" {
 		t.Fatalf("run 2 = %+v, %v", got, err)
 	}
 }
