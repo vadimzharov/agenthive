@@ -14,6 +14,7 @@ For a guided example, see [Create your own agent](../admin/create-your-own-agent
 |---|---|---|
 | `metadata.name` | Yes | Unique resource name and agent type ID. Built-in IDs are `opencode`, `claude`, `codex` and `pi`; custom IDs must be distinct. |
 | `spec.displayName` | Yes | Non-empty name shown in the agent type picker. |
+| `spec.hint` | No | Optional short, agent-specific help shown in the Create picker. |
 | `spec.summary` | Yes | Non-empty short description shown in the picker. |
 | `spec.description` | No | Longer description for the definition catalog. |
 | `spec.hiveLabel` | No | Short label for the Hive view; at most six characters in the CRD. |

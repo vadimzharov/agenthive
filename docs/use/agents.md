@@ -79,10 +79,13 @@ password authentication). The username is available in the button's
 accessible label and tooltip (e.g., "Copy terminal password (user:
 admin)"). A connection without password authentication omits that action.
 
-If the agent has no URLs yet (still provisioning, stopped, or simply has
-no available connections), the button is disabled with a reason: "No
-connections yet: the agent is still starting", "No connections: start the
-agent", or "No connections: the agent has no URLs yet".
+The button is disabled, with the reason in its tooltip, whenever none of
+the agent's connections can answer: "No connections: start the agent"
+while the agent is stopped or stopping, "No connections yet: the agent is
+still starting" while it's being created, updated or started, "No
+connections: the agent is being deleted", and "No connections: the agent
+has no URLs yet" for a running agent without any URL. A stopped agent
+keeps its URLs, so they come back as soon as it starts.
 
 The image isn't in the table; see it in the edit dialog. [External
 URLs](external-urls.md) explains where these URLs come from.

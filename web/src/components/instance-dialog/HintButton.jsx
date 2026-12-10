@@ -16,9 +16,9 @@ const ICON_MAP = {
 
 const TIPS = {
   name: { t: "Name", what: "The name shown on the Hive. Generated hostnames use the instance ID, not this name.", impact: [["lock", "Choose a unique name at creation."]] },
-  agent: { t: "Agent", what: "Choose the coding agent you want to use. OpenCode has a web interface; Claude Code, Codex CLI and pi use a terminal.", impact: [["lock", "Can't be changed after creation."]] },
+  agent: { t: "Agent", what: "Choose a coding agent. Its definition determines whether it opens in a web interface or terminal.", impact: [["lock", "Can't be changed after creation."]] },
   mode: { t: "Mode", what: "<b>Persistent</b> stays available for ongoing work. <b>Task</b> runs one set of instructions and stops, with its workspace kept for inspection.", impact: [["lock", "Can't be changed after creation."], ["info", "Tasks don't have an agent UI, so UI-only options aren't available."]], docs: DOCS.createEditAgentMode },
-  restore: { t: "Start from a saved config", what: "Restore a backup from another agent of the same type. Claude Code, Codex and pi backups include logins and session history; OpenCode backups include config files only. For Claude Code, an attached <code>ANTHROPIC_API_KEY</code> takes precedence over a restored subscription login.", impact: [["lock", "Restored once, at creation."]] },
+  restore: { t: "Start from a saved config", what: "Restore a saved config from a compatible agent. Depending on the definition, saved files may include sign-in state as well as settings.", impact: [["lock", "Restored once, at creation."]] },
   task: { t: "Task instructions", what: "Tell the agent what to do. It runs these instructions once and stops when finished.", impact: [["lock", "Can't be changed after creation."]] },
   repos: { t: "Repositories", what: "Choose repositories to clone into the workspace when you create the agent.", impact: [["lock", "Cloned once. Editing never clones again."], ["key", "The SSH key in Credentials must have access."], ["info", "Requires the Toolbox."]], docs: DOCS.createEditAgentRepos },
   branch: { t: "Branch", what: "The branch or tag to check out. Empty: the repository's default branch.", impact: [["lock", "Used once, at clone time."]] },
@@ -31,7 +31,7 @@ const TIPS = {
   runtime: { t: "Runtime class", what: "Choose an available runtime, such as gVisor, for stronger workload isolation.", impact: [["shield", "Available values depend on field access settings."], ["restart", "Some changes apply in place; others show Restart pending. A stuck pod may be replaced automatically."]], docs: DOCS.createEditAgentRuntime },
   nodeSelector: { t: "Node selector", what: "Match the agent's pods to nodes with the selected labels. An administrator must enable node scheduling in Settings.", impact: [["info", "Changes are applied when the agent is updated."]] },
   tolerations: { t: "Tolerations", what: "Allow the agent's pods to run on nodes with matching taints. An empty key with Exists matches every taint. An administrator must enable node scheduling in Settings.", impact: [["info", "Changes are applied when the agent is updated."]] },
-  uiAccess: { t: "Agent UI access", what: "Publishes the agent's primary UI on its own hostname behind a password. With no hostname, Claude Code, Codex CLI and pi terminals are available in the agent page; OpenCode's web UI is not embedded there. Its embedded terminal and Bash surfaces have their own access settings.", impact: [["globe", "Reachable by anyone who can reach that hostname."]], docs: DOCS.externalUrls },
+  uiAccess: { t: "Agent UI access", what: "Publishes the agent interface on its own hostname behind a password. The available interface depends on the selected definition.", impact: [["globe", "Reachable by anyone who can reach that hostname."]], docs: DOCS.externalUrls },
   ocjson: { t: "opencode.json", what: "opencode's own config file. AgentHive merges its generated <code>provider.llm</code> block when a gateway is set. Other settings are kept; a user-supplied <code>model</code> can override the generated default.", impact: [["restart", "Some changes apply in place; others show Restart pending. Restart when needed and ready. A stuck pod may be replaced automatically."]], docs: DOCS.createEditAgentOcjson },
   external: { t: "External URL", what: "Gives this tool a hostname of its own, behind a password. Off: it opens only embedded in the agent page.", impact: [["globe", "Reachable by anyone who can reach that hostname."]] },
   host: { t: "Host", what: "The hostname for this URL. Generated defaults use the instance ID and configured domain; you can also enter a custom hostname.", impact: [["shield", "Editing depends on the field's access settings and your authorization."]] },
@@ -51,8 +51,10 @@ function renderHTML(str) {
   return { __html: str };
 }
 
-export function HintButton({ tip, className, agentType }) {
+export function HintButton({ tip, className, agentType, agentDefinition }) {
   const tipData = TIPS[tip];
+  if (!tipData) return null;
+  const definitionHint = tip === "agent" ? agentDefinition?.interactive?.web ? "This agent has a web interface." : agentDefinition?.interactive?.terminal ? "This agent uses a terminal." : "" : tip === "restore" && agentDefinition?.saveConfig?.enabled ? "Saved config files follow this definition’s save rules and may include sign-in state." : "";
   const impacts = tip === "llm" && agentType
     ? [...(tipData.impact || []), ["key", `Add the key as an environment secret named <code>${gatewayCredentialKey(agentType)}</code>.`]]
     : tipData?.impact;
@@ -87,6 +89,9 @@ export function HintButton({ tip, className, agentType }) {
                 className="mb-2 text-xs leading-relaxed text-muted-foreground"
                 dangerouslySetInnerHTML={renderHTML(tipData.what)}
               />
+              {definitionHint && (
+                <p className="mb-2 text-xs leading-relaxed text-muted-foreground">{definitionHint}</p>
+              )}
               {impacts && impacts.length > 0 && (
                 <ul className="list-none space-y-1.5 border-t border-border pt-2">
                   {impacts.map(([icon, text], i) => {

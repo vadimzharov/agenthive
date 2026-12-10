@@ -104,3 +104,31 @@ test("connectionsDisabledReason: no URLs, running", () => {
     "No connections: the agent has no URLs yet",
   );
 });
+
+// #857: the API keeps returning an agent's URLs while it's stopped or
+// starting, so those states win over the item list.
+const withUrls = (spec, extra) => instance(
+  { agentType: "codex", ...spec },
+  { url: "https://tty", surfaceUrls: [{ capability: "code-server", key: "ide", label: "code-server IDE", url: "https://ide", password: true }], ...extra },
+);
+
+test("connectionsDisabledReason: stopped agent with URLs is disabled", () => {
+  assert.equal(connectionsDisabledReason(withUrls({ stopped: true }, { phase: "Stopped" })), "No connections: start the agent");
+  assert.equal(connectionsDisabledReason(withUrls({ stopped: true }, { phase: "Running" })), "No connections: start the agent");
+  assert.equal(connectionsDisabledReason(withUrls({}, { phase: "Stopping" })), "No connections: start the agent");
+});
+
+test("connectionsDisabledReason: starting agent with URLs is disabled", () => {
+  for (const phase of ["Provisioning", "Updating", "Starting"]) {
+    assert.equal(connectionsDisabledReason(withUrls({}, { phase })), "No connections yet: the agent is still starting", phase);
+  }
+});
+
+test("connectionsDisabledReason: deleting agent with URLs is disabled", () => {
+  assert.equal(connectionsDisabledReason(withUrls({}, { phase: "Deleting" })), "No connections: the agent is being deleted");
+});
+
+test("connectionsDisabledReason: running or degraded agent with URLs is enabled", () => {
+  assert.equal(connectionsDisabledReason(withUrls({}, { phase: "Running" })), "");
+  assert.equal(connectionsDisabledReason(withUrls({}, { phase: "Degraded" })), "");
+});

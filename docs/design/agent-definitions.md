@@ -466,8 +466,10 @@ The same rules as `AgentCapability` (see
 - `AgentDefinition` objects in AgentHive's namespace; the CRD ships in
   `charts/agenthive/templates/crds/`.
 - Built-ins (`opencode`, `claude`, `codex`, `pi`) are YAML embedded in the
-  binary (`internal/agentseeds/seeds/`). On startup AgentHive creates
-  missing ones, annotated with the seed's hash. Unedited ones update with
+  binary (`internal/agentseeds/seeds/`). Adding a built-in takes one YAML
+  file; the binary embeds `seeds/*.yaml` and discovers the name from the
+  filename. Put picker help in the optional `hint` field. On startup AgentHive
+  creates missing ones, annotated with the seed's hash. Unedited ones update with
   AgentHive; edited ones keep the admin's version and Harness offers the
   newer built-in with a diff and **Reset to built-in**.
 - Saving through the API validates the definition and dry-runs a render

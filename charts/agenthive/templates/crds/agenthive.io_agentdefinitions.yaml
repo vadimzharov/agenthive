@@ -287,6 +287,8 @@ spec:
               summary:
                 minLength: 1
                 type: string
+              hint:
+                type: string
               task:
                 properties:
                   command:

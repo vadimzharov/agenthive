@@ -6,6 +6,7 @@ spec:
   displayName: pi
   hiveLabel: PI
   summary: Pi coding agent by Earendil.
+  hint: Open the terminal and run `/login` to sign in.
   install:
     # Pinned per release (RELEASING.md); admins can pin another version.
     npm:

@@ -225,19 +225,19 @@ func (p *Provisioner) validateAgentDefinition(ctx context.Context, agentType Age
 }
 
 // agentProfile reads the validated definition at the runtime boundary. The
-// legacy registry remains the fallback for isolated unit fixtures that do
-// not inject a Kubernetes definition client.
+// legacy registry fallback is only for isolated unit fixtures without an
+// injected definition client; production instances use validated definitions.
 func (p *Provisioner) agentProfile(ctx context.Context, agentType AgentType) AgentProfile {
 	if p.definitionClient == nil {
 		return agentProfiles[agentType]
 	}
 	var d v1alpha1.AgentDefinition
 	if err := p.definitionClient.Get(ctx, types.NamespacedName{Namespace: p.definitionNS, Name: string(agentType)}, &d); err != nil {
-		return agentProfiles[agentType]
+		return AgentProfile{}
 	}
 	c := apiMeta.FindStatusCondition(d.Status.Conditions, "Valid")
 	if c == nil || c.Status != metav1.ConditionTrue {
-		return agentProfiles[agentType]
+		return AgentProfile{}
 	}
 	profile := AgentProfile{DisplayName: d.Spec.DisplayName, ConfigHomePath: d.Spec.Paths.Config, ConfigOwner: d.Spec.User.Name, ConfigSaveExcludes: append([]string(nil), d.Spec.SaveConfig.Excludes...), TerminalAlwaysOn: d.Spec.Interactive != nil && d.Spec.Interactive.Terminal != nil}
 	if d.Spec.Adapter == "opencode" {
@@ -652,7 +652,11 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	if (agenthiveAccessCapability{}).Enabled(spec) && p.cfg.AuthMode != "local" && p.cfg.AuthMode != "proxy" {
 		return nil, fmt.Errorf("agenthive-access requires authentication (auth.mode local or proxy)")
 	}
-	if p.agentProfile(ctx, agentType).SupportsOpencodeConfig {
+	definition, err := p.agentDefinition(ctx, agentType)
+	if err != nil {
+		return nil, err
+	}
+	if definition != nil && definition.Spec.Adapter == "opencode" {
 		seed, err := seedOpencodeConfig(spec)
 		if err != nil {
 			return nil, fmt.Errorf("building initial opencode.json: %w", err)
@@ -1576,7 +1580,11 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	if existing.Deleting {
 		return nil, ErrNotFound
 	}
-	if agentProfiles[AgentType(existing.AgentType)].SupportsOpencodeConfig {
+	definition, err := p.agentDefinition(ctx, AgentType(existing.AgentType))
+	if err != nil {
+		return nil, err
+	}
+	if definition != nil && definition.Spec.Adapter == "opencode" {
 		if err := validateOpencodeSeedUpdate(*existing, req); err != nil {
 			return nil, err
 		}
@@ -3384,7 +3392,11 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 	if agentValuesErr != nil {
 		return nil, agentValuesErr
 	}
-	if profile.SupportsOpencodeConfig {
+	definition, definitionErr := p.agentDefinition(ctx, spec.AgentType)
+	if definitionErr != nil {
+		return nil, definitionErr
+	}
+	if (definition != nil && definition.Spec.Adapter == "opencode") || (definition == nil && spec.AgentType == AgentOpenCode) {
 		opencodeConfigJSON = spec.OpencodeConfigJSON
 	}
 	imageRepository, imageTag, err := p.effectiveAgentImage(ctx, spec)
