@@ -1,7 +1,7 @@
 # AgentHive
 
-**Run Claude Code, Codex CLI and opencode on your own Kubernetes cluster —
-each agent in its own sandbox, all of them from one web UI.**
+**Run coding agents on your own Kubernetes cluster — each agent in its own
+sandbox, all managed from one web UI.**
 
 Spin up as many coding agents as you need. Each one starts from a minimal
 base with no cluster access and no secrets, and gets only the tools,
@@ -29,9 +29,11 @@ you choose what each agent gets:
    for an agent that should only chat and edit files. You can also build
    your own toolbox image that contains exactly the tools you want to give
    agents. It holds only tools, not an agent, so you don't rebuild any
-   agent image, and the same toolbox works with Claude Code, Codex and
-   opencode. Add it on the Harness page and pick it for each agent.
-2. **Capabilities**: safely give the agent more to work with, one piece at
+   agent image, and the same toolbox works with built-in and custom agent
+   definitions. Add it on the Harness page and pick it for each agent.
+2. **Custom agents**: add coding-agent CLIs by creating an AgentDefinition,
+   without changing AgentHive code.
+3. **Capabilities**: safely give the agent more to work with, one piece at
    a time. Some run inside the agent's pod, such as a Chromium browser
    the agent can drive, a code-server IDE, or a web share where the agent
    publishes pages and files for you to open or download. Others run as separate
@@ -43,7 +45,7 @@ you choose what each agent gets:
    The sandbox is the only place the agent can touch the Kubernetes API.
    Capabilities are opt-in for each agent and shown on its page, and
    AgentHive rejects combinations that don't make sense.
-3. **Credentials and repositories**: attach only the SSH keys, tokens and
+4. **Credentials and repositories**: attach only the SSH keys, tokens and
    registry logins an agent needs. Credential values are write-only and
    never shown again.
 
