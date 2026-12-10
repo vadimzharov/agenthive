@@ -54,30 +54,44 @@ func Attribute(pod *corev1.Pod, namespaceLabels map[string]string) (Attribution,
 	if component == "" {
 		name := strings.ToLower(pod.Name)
 		app := strings.ToLower(pod.Labels["app"])
-		switch {
-		case strings.Contains(name, "buildkit"):
-			component = "buildkit"
-		case strings.Contains(name, "clone") || strings.Contains(app, "clone"):
-			component = "clone-job"
-		case strings.Contains(name, "task") || strings.Contains(app, "task"):
-			component = "task"
-		case pod.Labels["agenthive.io/role"] == "agent":
-			component = "agent"
-		default:
-			for _, owner := range pod.OwnerReferences {
-				if owner.Kind == "StatefulSet" {
-					component = "agent"
-					break
-				}
-				if owner.Kind == "Job" {
-					component = "other"
-					break
-				}
-			}
-			if component == "" && (strings.HasPrefix(name, "opencode-") || strings.HasPrefix(name, "claude-") || strings.HasPrefix(name, "codex-")) {
+		ownerName := ""
+		for _, owner := range pod.OwnerReferences {
+			switch owner.Kind {
+			case "StatefulSet":
 				component = "agent"
+			case "Job":
+				ownerName = strings.ToLower(owner.Name)
+				switch {
+				case strings.HasSuffix(ownerName, "-clone-repo"):
+					component = "clone-job"
+				case strings.HasSuffix(ownerName, "-task"):
+					component = "task"
+				default:
+					component = "other"
+				}
+			case "ReplicaSet", "Deployment":
+				ownerName = strings.ToLower(owner.Name)
+				if strings.Contains(ownerName, "buildkitd") || strings.Contains(app, "buildkitd") {
+					component = "buildkit"
+				} else {
+					component = "other"
+				}
 			}
-			if component == "" {
+			if component != "" {
+				break
+			}
+		}
+		if component == "" {
+			switch {
+			case strings.Contains(name, "buildkit") || strings.Contains(app, "buildkit"):
+				component = "buildkit"
+			case strings.Contains(name, "clone") || strings.Contains(app, "clone"):
+				component = "clone-job"
+			case strings.Contains(name, "task") || strings.Contains(app, "task"):
+				component = "task"
+			case pod.Labels["agenthive.io/role"] == "agent" || strings.HasPrefix(name, "opencode-") || strings.HasPrefix(name, "claude-") || strings.HasPrefix(name, "codex-"):
+				component = "agent"
+			default:
 				component = "other"
 			}
 		}

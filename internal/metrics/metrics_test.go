@@ -10,6 +10,7 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 func TestAttribute(t *testing.T) {
@@ -185,6 +186,27 @@ func BenchmarkMetrics500Agents(b *testing.B) {
 		}
 		if _, err := store.Read("bcdfghjklmbb", now.Add(-7*24*time.Hour), 32<<20); err != nil {
 			b.Fatal(err)
+		}
+	}
+}
+
+func TestAttributeUsesOwnersBeforePodNames(t *testing.T) {
+	ns := map[string]string{InstanceIDLabel: "abc"}
+	cases := []struct {
+		name, component, ownerKind, ownerName string
+	}{
+		{"pi-agent-0", "agent", "StatefulSet", "pi-agent"},
+		{"my-task-runner-0", "agent", "StatefulSet", "my-task-runner"},
+		{"raw-resources-abc", "other", "Deployment", "raw-resources"},
+	}
+	for _, tc := range cases {
+		pod := &corev1.Pod{}
+		pod.Name = tc.name
+		pod.Namespace = "agent"
+		pod.OwnerReferences = []metav1.OwnerReference{{Kind: tc.ownerKind, Name: tc.ownerName}}
+		a, ok := Attribute(pod, ns)
+		if !ok || a.Component != tc.component {
+			t.Errorf("%s attributed as %#v, %v; want %s", tc.name, a, ok, tc.component)
 		}
 	}
 }
