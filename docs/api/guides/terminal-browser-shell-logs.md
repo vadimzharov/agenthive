@@ -97,10 +97,9 @@ tokenized URL into a shared browser or use `curl -v` on it.
 
 ### Terminal tabs
 
-Persistent Claude Code and Codex agents, and opencode agents with the
-Terminal capability, can have up to four terminal sessions, the UI's tabs,
-including the default `agent` session. Pi uses its terminal as the main UI;
-additional named terminal sessions are not supported for pi:
+Agents with a terminal (persistent Claude Code, Codex and pi, and opencode
+with the Terminal capability) can have up to four terminal sessions, the
+UI's tabs, including the default `agent` session:
 
 - `GET /api/instances/{id}/sessions` lists the running sessions and returns
   `maxSessions`.

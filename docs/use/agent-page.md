@@ -27,8 +27,9 @@ dialog; the chips themselves are not an editor. See
 
 ## TTY
 
-**TTY** is the agent's own terminal: Claude Code, Codex and pi, and opencode
-when its optional Terminal capability is on. The session
+**TTY** is the agent's own terminal: Claude Code, Codex and pi in
+persistent mode, and opencode when its optional Terminal capability is on.
+The session
 keeps running when you close the tab, and everyone who opens it shares the
 same session.
 
