@@ -6,38 +6,67 @@ export const MIN_ZOOM = 0.3;
 export const MAX_ZOOM = 4;
 export const DRAG_THRESHOLD = 5;
 
-// Exponential zoom sensitivity: a single mouse-wheel notch (±100 lines × 16 = ±1600)
-// gives ≈ ×1.4 zoom factor (the same as a one-finger trackpad pinch step).
+// Exponential zoom sensitivity for continuous input (trackpad pinch, which
+// browsers report as small pixel deltas with ctrlKey set).
 const ZOOM_K = 0.0006;
 
+// A mouse-wheel notch is a discrete step: each one zooms by a fixed factor,
+// whatever delta size the browser and OS report for it (40, 53, 100, 120
+// pixels, or 3 lines). Scaling notches by ZOOM_K made one notch only ~6%.
+export const NOTCH_ZOOM_FACTOR = 1.2;
+const NOTCH_DELTA = Math.log(NOTCH_ZOOM_FACTOR);
+
 /**
- * Normalize `deltaY` and `deltaMode` from a WheelEvent into a single
- * pixel-equivalent value, then return the zoom result.
+ * Classify a WheelEvent as zoom, pan, or unhandled.
  *
  * deltaMode 0 = pixels  (rare, used as-is)
  * deltaMode 1 = lines   (×16, the browser convention)
  * deltaMode 2 = pages   (×containerHeight)
  *
- * Returns `{ isZoom: true, delta }` when `ctrlKey`/`metaKey` is set,
- * or `{ isZoom: false }` otherwise (plain scroll, let the page handle it).
+ * Pixel-mode integer deltas of at least 40 are treated as mouse-wheel
+ * notches (common values include 40, 53, 100, and 120); high-resolution
+ * mice may be indistinguishable from trackpads and pan instead. No wheel
+ * heuristic is perfect.
  */
-export function zoomDeltaFromWheel({ deltaY, deltaMode, ctrlKey, metaKey }, containerHeight = 600) {
-  if (!ctrlKey && !metaKey) return { isZoom: false };
+export function classifyWheelEvent({ deltaX = 0, deltaY, deltaMode, ctrlKey, metaKey }, containerHeight = 600) {
+  const pixelMouseNotch = deltaMode === 0 && deltaX === 0 && Math.abs(deltaY) >= 40 && Number.isInteger(deltaY);
+  if (deltaMode === 1 || deltaMode === 2 || pixelMouseNotch) {
+    // Mouse wheel, with or without Ctrl/Cmd: one fixed step per notch.
+    return { kind: "zoom", delta: -Math.sign(deltaY) * NOTCH_DELTA };
+  }
+  if (ctrlKey || metaKey) {
+    let normalized = deltaY;
+    if (deltaMode === 1) normalized *= 16;
+    else if (deltaMode === 2) normalized *= containerHeight;
+    return { kind: "zoom", delta: -normalized * ZOOM_K };
+  }
 
-  let normalized = deltaY;
-  if (deltaMode === 1) normalized *= 16;
-  else if (deltaMode === 2) normalized *= containerHeight;
-
-  return { isZoom: true, delta: -normalized * ZOOM_K };
+  if (deltaMode === 0) return { kind: "pan", dx: -deltaX, dy: -deltaY };
+  return { kind: "none" };
 }
 
 /**
  * Exponential zoom: `newZoom = currentZoom * Math.exp(delta)`.
- * The sign of `delta` is already inverted by `zoomDeltaFromWheel`, so
+ * The sign of `delta` is already inverted by `classifyWheelEvent`, so
  * a negative wheel scroll (zoom-in gesture) gives a positive exponent.
  */
 export function exponentialZoom(currentZoom, delta) {
   return currentZoom * Math.exp(delta);
+}
+
+/** Return the bounded zoom target for a wheel zoom event. */
+export function wheelZoomTarget(currentZoom, delta) {
+  return clamp(exponentialZoom(currentZoom, delta), MIN_ZOOM, MAX_ZOOM);
+}
+
+/** Return the bounded pan target for a wheel pan event. */
+export function wheelPanTarget(view, { dx, dy }, dimensions) {
+  return clampPan({ ...view, x: view.x + dx, y: view.y + dy, ...dimensions });
+}
+
+/** A clamped wheel axis belongs to page scrolling, even if the other pans. */
+export function wheelPanConsumes(view, target, { dx, dy }) {
+  return (dx === 0 || target.x !== view.x) && (dy === 0 || target.y !== view.y);
 }
 
 /**
