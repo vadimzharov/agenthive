@@ -496,16 +496,19 @@ func TestTaskEntrypointEnvironmentAndFlagsMatchRunner(t *testing.T) {
 		for i, arg := range cli[1:] {
 			args[i] = strings.ReplaceAll(arg, `"$AGENTHIVE_INSTRUCTIONS"`, `"$AGENT_TASK_INSTRUCTIONS"`)
 		}
-		want := unquote("exec " + strings.Join(append([]string{cli[0]}, args...), " "))
+		want := unquote(strings.Join(append([]string{cli[0]}, args...), " ") + " &")
 		found := false
 		for _, line := range strings.Split(files["agent-commands.sh"], "\n") {
-			if unquote(strings.TrimSpace(line)) == want {
+			if strings.Contains(unquote(strings.TrimSpace(line)), want) {
 				found = true
 				break
 			}
 		}
 		if !found {
 			t.Errorf("%s agent_task command differs from the task runner's %q:\n%s", agent, want, files["agent-commands.sh"])
+		}
+		if strings.Contains(files["agent-commands.sh"], "exec "+cli[0]) {
+			t.Errorf("%s agent_task still execs the CLI", agent)
 		}
 	}
 }
