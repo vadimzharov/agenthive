@@ -684,7 +684,17 @@ check_spec_subset() {
         .spec as $spec |
         $payload | to_entries |
         map(select(.key != "name")) |
-        all(.[]; . as $entry | subset($spec[$entry.key]; $entry.value))
+        all(.[]; . as $entry |
+            # AgentHive stores opencodeConfigJson as the seeded file (#812):
+            # the same JSON, re-serialized, plus the LLM provider block when
+            # an endpoint is set. Compare it parsed.
+            if $entry.key == "opencodeConfigJson" and ($entry.value | type) == "string" then
+                (($spec.opencodeConfigJson // "") | try fromjson catch null) as $actual |
+                ($entry.value | try fromjson catch null) as $expected |
+                $expected != null and subset($actual; $expected)
+            else
+                subset($spec[$entry.key]; $entry.value)
+            end)
     ' <<<"$response" >/dev/null 2>&1
 }
 
@@ -3090,6 +3100,16 @@ v0.5.2")
     _tsm_pod=$_tsm_pod_bad
     _tsm=$(check_task_skill_mounts t1 task-pod) && _tsm_rc=0 || _tsm_rc=1
     assert_eq 'task skill mount check fails and names the unmounted ConfigMap' '1:skill ConfigMaps not mounted in the task pod: hive-t1-skill-smoke-custom' "$_tsm_rc:$_tsm"
+
+    # check_spec_subset compares opencodeConfigJson parsed, since AgentHive
+    # stores it re-serialized as the agent's seed file (#812).
+    _css_req='{"name":"t","agentType":"opencode","opencodeConfigJson":"{\"provider\":{\"llm\":{\"models\":{\"m\":{}}}}}"}'
+    _css_resp='{"spec":{"agentType":"opencode","opencodeConfigJson":"{\n  \"provider\": {\n    \"llm\": {\n      \"models\": {\n        \"m\": {}\n      }\n    }\n  }\n}"}}'
+    check_spec_subset "$_css_req" "$_css_resp" && _css=pass || _css=fail
+    assert_eq 'spec check accepts a re-serialized opencodeConfigJson seed' pass "$_css"
+    _css_resp='{"spec":{"agentType":"opencode","opencodeConfigJson":"{\"provider\":{\"other\":{}}}"}}'
+    check_spec_subset "$_css_req" "$_css_resp" && _css=pass || _css=fail
+    assert_eq 'spec check rejects an opencodeConfigJson seed with different content' fail "$_css"
 
     # wait_buildkit_ready: re-fetches only while BuildKit is in its transient
     # "not ready yet" state, and leaves any other phase to the caller.
