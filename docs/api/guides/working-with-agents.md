@@ -530,3 +530,7 @@ changing one returns `400 Bad Request`. Edit the live `opencode.json` in
 the agent's TTY instead. Agent responses expose the stored
 `opencodeConfigJson` seed; `opencodeConfigEffective` and
 `opencodeConfigRegenerated` are no longer returned.
+
+## Agent metrics
+
+`GET /api/instances/{id}/metrics?range=1h|6h|24h|7d` returns CPU and memory history grouped by component, pod and container, including each container's current requests and limits. The response contains `series` (with `points`), `available`, optional `reason`, and `truncated` when older data was omitted to stay within the read limit. Long ranges are reduced to about 500 points per series using each bucket's maximum. Access follows the same owner and admin rules as `GET /api/instances/{id}`; read-only API keys can use it when scoped to the agent. Metrics must be enabled by the administrator.
