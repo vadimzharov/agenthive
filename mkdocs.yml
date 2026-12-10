@@ -30,6 +30,19 @@ nav:
       - Tasks: use/tasks.md
       - Credentials, repositories and saved configs: use/credentials.md
       - External URLs: use/external-urls.md
+      - Capabilities:
+          - Overview: use/capabilities/index.md
+          - Toolbox: use/capabilities/toolbox.md
+          - Terminal: use/capabilities/terminal.md
+          - Browser: use/capabilities/browser.md
+          - Browser (headless): use/capabilities/browser-headless.md
+          - code-server IDE: use/capabilities/code-server.md
+          - Web share: use/capabilities/web-share.md
+          - Docker build (BuildKit): use/capabilities/docker-build.md
+          - Container registry: use/capabilities/container-registry.md
+          - Kubernetes sandbox: use/capabilities/k8s-sandbox.md
+          - Kubernetes awareness: use/capabilities/k8s-awareness.md
+          - AgentHive access: use/capabilities/agenthive-access.md
   - Administration and installation:
       - Install AgentHive: admin/install.md
       - Sign-in setup: admin/sign-in.md

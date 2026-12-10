@@ -150,6 +150,15 @@ no key value), and rotate it with `POST
 parent. Rotation returns `409` when the capability is not enabled. These
 owner routes are not available to the instance key itself.
 
+When following a task-mode child, use
+`GET /api/instances/{id}?wait=290` to wait for its current run. For a task on
+a persistent child, use
+`GET /api/instances/{id}/tasks/{taskId}?wait=290`. Responses keep the normal
+instance or task shape. `wait` is capped at 300 seconds; clients behind an
+ingress or Gateway should use at most 55 seconds unless its read timeout is
+raised. Use this wait instead of sleeping between polls. Each API key may
+have five concurrent waits.
+
 ```sh
 curl -sS -X POST "$AH/api/instances" \
   -H "Authorization: Bearer $AH_TOKEN" \

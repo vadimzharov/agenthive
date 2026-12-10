@@ -91,6 +91,8 @@ type Server struct {
 	browserAuth     map[string]browserAuthEntry
 	sessionsLocksMu sync.Mutex
 	sessionsLocks   map[string]*sync.Mutex
+	readWaits       waitLimiter
+	instanceWaitHub instanceWaitHub
 }
 
 var openAPISpecOnce sync.Once
@@ -123,6 +125,7 @@ func New(p *instances.Provisioner, creds *credentials.Manager, agentSettings *in
 		openAPISpecJSON: string(cachedOpenAPISpecJSON),
 		browserAuth:     map[string]browserAuthEntry{},
 	}
+	p.SetInstanceChangeNotifier(s.instanceWaitHub.notify)
 	s.routes()
 	s.definitionsReady.Store(true)
 	return s, nil

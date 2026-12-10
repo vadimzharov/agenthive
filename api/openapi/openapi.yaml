@@ -1077,6 +1077,11 @@ paths:
         two proposed surfaces claim the same host. Conflict references identify
         the claiming object with `kind`, `namespace`, and `name`, and include
         `instance` when it belongs to an AgentHive instance.
+        Optional `wait` is an integer from 0 to 300 seconds. For task-mode
+        instances it waits for the current run to finish; on persistent
+        instances it returns immediately. Clients behind an ingress or Gateway
+        should use `wait` no greater than 55 seconds or raise the proxy read
+        timeout.
       tags:
         - Instances
       security:
@@ -1089,6 +1094,11 @@ paths:
           schema:
             type: string
           description: Instance ID.
+        - name: wait
+          in: query
+          required: false
+          description: Maximum wait in seconds (0–300); ingress or Gateway clients should use at most 55 seconds unless the proxy read timeout is raised.
+          schema: {type: integer, minimum: 0, maximum: 300}
       responses:
         "200":
           description: Instance object. A legacy name alias also returns the
@@ -1113,6 +1123,10 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          description: The caller has reached the concurrent wait limit.
 
     put:
       operationId: updateInstance
@@ -2228,6 +2242,11 @@ paths:
         transitions from the queue to the running state (issue #501).
         Clients should retry 404 with a bounded delay before treating the
         task as missing.
+        Optional `wait` is an integer from 0 to 300 seconds. When positive,
+        the request waits for a terminal status and otherwise returns the
+        current record when time expires. Clients behind an ingress or Gateway
+        should use `wait` no greater than 55 seconds or raise the proxy read
+        timeout.
       tags: [Tasks]
       security:
         - cookieAuth: []
@@ -2245,6 +2264,11 @@ paths:
           schema:
             type: string
           description: Task ID (16-character hex).
+        - name: wait
+          in: query
+          required: false
+          description: Maximum wait in seconds (0–300); ingress or Gateway clients should use at most 55 seconds unless the proxy read timeout is raised.
+          schema: {type: integer, minimum: 0, maximum: 300}
       responses:
         "200":
           description: Task record.
@@ -2261,6 +2285,10 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          description: The caller has reached the concurrent wait limit.
         "500":
           $ref: "#/components/responses/InternalError"
 
