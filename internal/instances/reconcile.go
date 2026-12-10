@@ -540,17 +540,76 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 	return applyResult{appliedSkills: customSkillContentHashes(skills), steps: steps.steps, renderedWith: renderedWith, buildkitCertExpires: ptrTime(buildkitCertExpires), buildkitIsolation: appliedIsolation}, nil
 }
 
-// cloneHookProgress returns a human-readable progress message for the
-// pre-install clone Job, or "" when the clone pod does not exist. It
-// reads pod status only (no logs, no Secrets). Used both for the live
-// status message while an agent is being created, and for the failure
-// message when Helm gives up.
-func cloneHookProgress(ctx context.Context, client kubernetes.Interface, spec StoredSpec) string {
-	pods, err := client.CoreV1().Pods(spec.Namespace).List(ctx, metav1.ListOptions{LabelSelector: "job-name=" + spec.releaseName() + "-clone-repo"})
+// cloneHookPod returns the pre-install clone Job's pod, or nil when there is
+// none. It reads pod status only (no logs, no Secrets).
+func cloneHookPod(ctx context.Context, client kubernetes.Interface, spec StoredSpec) *corev1.Pod {
+	pods, err := client.CoreV1().Pods(spec.Namespace).List(ctx, metav1.ListOptions{LabelSelector: "job-name=" + spec.cloneJobName()})
 	if err != nil || len(pods.Items) == 0 {
+		return nil
+	}
+	return &pods.Items[0]
+}
+
+// cloneHookProgress is the live message for an agent that is still being
+// created: what its clone hook is doing right now (#834). It returns "" when
+// there is nothing more useful to say than the generic message: no clone
+// pod yet, or the clone already finished and the agent's own pod is next.
+func cloneHookProgress(ctx context.Context, client kubernetes.Interface, spec StoredSpec) string {
+	if len(spec.cloneRepos()) == 0 {
 		return ""
 	}
-	return clonePodDetail(&pods.Items[0])
+	pod := cloneHookPod(ctx, client, spec)
+	if pod == nil || pod.Status.Phase == corev1.PodSucceeded {
+		return ""
+	}
+	return cloneProgressText(pod)
+}
+
+// cloneProgressText words a clone pod's state for people watching a create:
+// waiting for volumes, pulling images, cloning (with its running time), or
+// the failure detail clonePodDetail gives.
+func cloneProgressText(pod *corev1.Pod) string {
+	if pod.Status.Phase == corev1.PodFailed {
+		return clonePodDetail(pod)
+	}
+	for _, c := range pod.Status.Conditions {
+		if c.Type == corev1.PodScheduled && c.Status == corev1.ConditionFalse && strings.Contains(strings.ToLower(c.Message), "unbound immediate persistentvolumeclaims") {
+			return "waiting for volumes"
+		}
+	}
+	statuses := append(append([]corev1.ContainerStatus(nil), pod.Status.InitContainerStatuses...), pod.Status.ContainerStatuses...)
+	for _, cs := range statuses {
+		if cs.State.Waiting == nil {
+			continue
+		}
+		switch reason := cs.State.Waiting.Reason; reason {
+		case "ErrImagePull", "ImagePullBackOff":
+			return "pulling images failed: " + reason + " (" + cs.Image + ")"
+		case "ContainerCreating", "PodInitializing", "":
+			return "pulling images"
+		default:
+			return clonePodDetail(pod)
+		}
+	}
+	for _, cs := range pod.Status.ContainerStatuses {
+		if cs.Name == "clone" && cs.State.Running != nil {
+			started := cs.State.Running.StartedAt.Time
+			if started.IsZero() && pod.Status.StartTime != nil {
+				started = pod.Status.StartTime.Time
+			}
+			if started.IsZero() {
+				return "cloning repositories"
+			}
+			return "cloning repositories (" + time.Since(started).Round(time.Second).String() + ")"
+		}
+	}
+	if pod.Status.Phase == corev1.PodPending {
+		if len(statuses) == 0 {
+			return "waiting for the clone pod to start"
+		}
+		return "pulling images"
+	}
+	return ""
 }
 
 // clonePodDetail extracts a progress or failure summary from a clone pod's
@@ -603,11 +662,11 @@ func clonePodDetail(pod *corev1.Pod) string {
 // cloneHookStatus summarizes the pre-install clone Job for create failures.
 // It intentionally reads pod status only; it never reads logs or Secrets.
 func (p *Provisioner) cloneHookStatus(ctx context.Context, spec StoredSpec) string {
-	detail := cloneHookProgress(ctx, p.k8s, spec)
-	if detail == "" {
+	pod := cloneHookPod(ctx, p.k8s, spec)
+	if pod == nil {
 		return ""
 	}
-	return truncate("hook clone-repo: pod "+detail, 240)
+	return truncate("hook clone-repo: pod "+clonePodDetail(pod), 240)
 }
 
 // applyUpdate brings an existing instance in line with its spec -- what

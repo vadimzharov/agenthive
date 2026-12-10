@@ -688,9 +688,9 @@ namespace will get (e.g. BASELINE), and the number of attached credentials.
 **Create** checks the request first (name taken, an invalid repository,
 missing credentials, ...) and shows any problem in the dialog. Then the
 dialog closes and the new agent appears right away as **Provisioning**. If
-the agent has a repository, the status message updates live: it shows
-volume binding progress, image pull status, and how long the clone has been
-running. A persistent agent moves to **Running** when it's ready; a task
+the agent has repositories, its status message follows the clone: "waiting
+for volumes", "pulling images", then "cloning repositories" with how long
+the clone has been running. A persistent agent moves to **Running** when it's ready; a task
 agent goes through **Running** to **Succeeded** or **Failed**. See
 [Phase badge](agents.md#phase-badge) for every phase.
 
