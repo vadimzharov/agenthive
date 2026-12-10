@@ -19,8 +19,11 @@ test("items follow catalog order and labels come from catalog", () => {
   assert.deepEqual(items.map((item) => item.label), ["AH", "BROWSER", "SHARE"]);
 });
 
-test("intrinsic terminal is included for terminal definitions", () => {
-  assert.deepEqual(harnessHexItems({ catalog, definition: { interactive: { terminal: true } } }).map((item) => item.id), ["terminal"]);
+test("intrinsic terminal is included for Claude Code and Codex definitions", () => {
+  for (const name of ["claude", "codex"]) {
+    const items = harnessHexItems({ catalog, definition: { name, interactive: { terminal: true } } });
+    assert.deepEqual(items.map((item) => item.id), ["terminal"]);
+  }
 });
 
 test("removed capability stays at catalog index and added item uses catalog index", () => {
