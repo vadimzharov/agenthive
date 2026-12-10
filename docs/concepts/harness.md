@@ -87,12 +87,12 @@ container is already non-root from `securityContext.runAsUser: 1000`.
 The legacy API parameters `?as=root` and `?as=agent` are accepted for
 backward compatibility but have no effect.
 
-**Persistent vs. ephemeral storage.** Persistent instances (StatefulSet)
+**Persistent vs. ephemeral storage.** Persistent instances (Kubernetes StatefulSets)
 have PVCs for workspace, config, and data that survive pod restarts.
-Task-mode instances (Job) use a PVC for workspace; config and data are
+Task-mode instances (Kubernetes Jobs) use a PVC for workspace; config and data are
 `emptyDir` volumes unless a saved config is restored into a standalone
 config PVC. An `emptyDir` lasts until Kubernetes deletes the task pod, not
-merely until the Job reports completion. Everything else (agent process
+merely until the Kubernetes Job reports completion. Everything else (agent process
 state, `/tmp`, and other `emptyDir` volumes) is ephemeral in both modes.
 
 ## Default isolation (what every instance gets)
@@ -152,7 +152,7 @@ from the CRD in v0.7.0.
 |---|---|---|---|---|
 | **buildkitd** | In-namespace image builds via BuildKit | Yes (`buildctl`) | `hive-<id>-build` (PSA `privileged`) | Build socket reachable from agent pods with `agenthive.io/buildkit-client: "true"` label only. Sandbox workloads cannot reach buildkitd. NetworkPolicy enforcement is CNI-dependent. |
 | **registry** | In-cluster unauthenticated container registry | Yes (`crane`) | `hive-<id>-registry` (PSA `restricted`) | TCP 5000 reachable only from this agent's pod and its buildkitd, via per-peer NetworkPolicies in the registry namespace. No auth, no TLS. Enforcement is CNI-dependent. |
-| **k8s-sandbox** | Admin access to one separate namespace | Yes (`kubectl`, `helm`) | `hive-<id>-sandbox` (PSA `restricted`) | Agent can deploy workloads, ConfigMaps, Secrets, and ClusterIP Services in the sandbox namespace only. Uses the scoped `agenthive-sandbox` ClusterRole which excludes `bind` and `escalate` on ClusterRoles. Namespace isolation is a defense, not an absolute barrier against escape. |
+| **k8s-sandbox** | Admin access to one separate namespace | Yes (`kubectl`, `helm`) | `hive-<id>-sandbox` (PSA `restricted`) | Agent can deploy workloads, Kubernetes ConfigMaps, Kubernetes Secrets, and ClusterIP Services in the sandbox namespace only. Uses the scoped `agenthive-sandbox` ClusterRole which excludes `bind` and `escalate` on ClusterRoles. Namespace isolation is a defense, not an absolute barrier against escape. |
 | **k8s-awareness** | Informational skill: agent knows it runs in K8s | No | N/A | Information only — no API access, no sidecars. Skill instructions can influence actions taken with existing permissions. |
 | **browser** | Chromium sidecar with noVNC web UI | Yes (CDP helper runs on toolbox `node`) | Same pod | Web UI exposed on port 5800. CDP port (9222) stays inside the pod. Runs as UID 1000, read-only root filesystem, all capabilities dropped. Chromium's own sandbox is disabled (`--no-sandbox`) under restricted PSA. |
 | **browser-headless** | Headless Chromium, CDP only | Yes (CDP helper runs on toolbox `node`) | Same pod | CDP port (9222) stays inside the pod. No web UI. Mutually exclusive with `browser`. |
@@ -160,7 +160,7 @@ from the CRD in v0.7.0.
 | **web-share** | Read-only static web server for `/workspace/public` | No | Same pod (sidecar) | rclone `serve http` on port 8081, HTTP Basic auth (user `share`, generated password). Mounts the workspace read-only, read-only root filesystem, UID 1000, all capabilities dropped. Serves files only; nothing outside `/workspace/public`. |
 | **opencodeTerminal** | ttyd terminal for opencode | No | Same pod | Terminal on port 7681 (`opencode web` uses port 4096). opencode only (rejected for Claude/Codex). |
 | **Skills** | Agent instructions (SKILL.md files) | Depends on capability | N/A | Instructions only, no extra privileges. Skill instructions can influence actions taken with existing permissions. |
-| **Credentials** | SSH keys, env secrets, docker config | Depends on use | N/A | Attached per instance, write-only from the admin's view (never shown back), and blocked from deletion while attached. Credential values are copied into the instance's namespace Secret at apply time. |
+| **Credentials** | SSH keys, env secrets, docker config | Depends on use | N/A | Attached per instance, write-only from the admin's view (never shown back), and blocked from deletion while attached. Credential values are copied into the instance's namespace Kubernetes Secret at apply time. |
 | **Repositories** | Git repos cloned at install | Yes (`git`, `ssh`) | N/A | Cloned into the workspace PVC. Uses the attached SSH credential if configured. |
 
 ### Capability namespaces
@@ -243,12 +243,12 @@ namespaces relies on `NetworkPolicy` enforcement, which is CNI-dependent.
 | Threat | What AgentHive does | What is still on you |
 |---|---|---|
 | Agent escapes its namespace | Namespace isolation, PSA `restricted`, default-deny ingress, no K8s API access by default. These are defenses, not absolute barriers against escape. | Egress is open by default; add an egress NetworkPolicy. Namespace escape remains possible (e.g. privileged host PID, kernel exploits). Egress restrictions alone do not prevent a namespace escape. |
-| Agent reads another agent's secrets | Per-instance namespace, scoped NetworkPolicies, no cross-namespace access. Enforcement is CNI-dependent. | AgentHive's own SA can read all Secrets cluster-wide |
-| Compromised AgentHive backend | Non-root Deployment, read-only root filesystem | AgentHive SA has broad permissions; compromising it is effectively equivalent to compromising the cluster |
+| Agent reads another agent's secrets | Per-instance namespace, scoped NetworkPolicies, no cross-namespace access. Enforcement is CNI-dependent. | AgentHive's own SA can read all Kubernetes Secrets cluster-wide |
+| Compromised AgentHive backend | Non-root Kubernetes Deployment, read-only root filesystem | AgentHive SA has broad permissions; compromising it is effectively equivalent to compromising the cluster |
 | Prompt injection → exfiltration over network | Credentials attached per-need, not globally | Egress is open; add egress policy to block cloud metadata IPs and sensitive destinations |
 | Compromised browser sidecar | UID 1000, read-only root FS, all capabilities dropped, no K8s token | Same network namespace as the agent pod; can reach whatever the agent can reach |
 | Skill instructions influence agent actions | Skills are instructions only, no extra privileges | Skill instructions can influence actions taken with existing permissions; review custom skills |
-| Credential leak via shared credential | Write-only from admin view, blocked from deletion while attached | Attaching a shared credential copies its value into the instance's Secret; any user who attaches it can read the value from their agent's terminal |
+| Credential leak via shared credential | Write-only from admin view, blocked from deletion while attached | Attaching a shared credential copies its value into the instance's Kubernetes Secret; any user who attaches it can read the value from their agent's terminal |
 | Retained volume data exposure | `volumeRetentionPolicy: retain` keeps PVs after namespace deletion | Retained PVs are cluster-scoped; anyone who can create a PVC that binds them can read the data |
 
 ## See also
