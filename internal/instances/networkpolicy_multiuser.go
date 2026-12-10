@@ -144,6 +144,9 @@ func computeExposedPorts(spec StoredSpec, definition *v1alpha1.AgentDefinition, 
 			ports = append(ports, 5800)
 			continue
 		}
+		if capability.Spec.Agent == nil {
+			continue
+		}
 		for _, surface := range capability.Spec.Agent.Surfaces {
 			ports = append(ports, surface.Port)
 		}

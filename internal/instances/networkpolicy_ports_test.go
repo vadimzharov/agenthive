@@ -10,6 +10,8 @@ import (
 	"github.com/vadimzharov/agenthive/internal/capabilityseeds"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	ctrlfake "sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/yaml"
 )
 
@@ -61,7 +63,7 @@ func TestComputeExposedPortsFromSeeds(t *testing.T) {
 		{"opencode terminal browser", StoredSpec{AgentType: AgentOpenCode, Mode: "persistent", OpencodeTerminalEnabled: true}, opencode, map[string]v1alpha1.AgentCapability{"browser": {}}, []int32{4096, 5800, 7681}},
 		{"claude minimum", StoredSpec{AgentType: AgentClaude, Mode: "persistent"}, claude, nil, []int32{7681}},
 		{"k8s-awareness has no agent surfaces", StoredSpec{AgentType: AgentClaude, Mode: "persistent"}, claude, map[string]v1alpha1.AgentCapability{"k8s-awareness": k8sAwareness}, []int32{7681}},
-		{"k8s-awareness with code-server and browser", StoredSpec{AgentType: AgentOpenCode, Mode: "persistent"}, opencode, map[string]v1alpha1.AgentCapability{"k8s-awareness": k8sAwareness, "code-server": codeServer, "browser": {}}, []int32{4096, 5800, 8080, 8081}},
+		{"k8s-awareness with code-server and browser", StoredSpec{AgentType: AgentOpenCode, Mode: "persistent"}, opencode, map[string]v1alpha1.AgentCapability{"k8s-awareness": k8sAwareness, "code-server": codeServer, "browser": {}}, []int32{4096, 5800, 8080}},
 		{"all surfaces sorted and unique", StoredSpec{AgentType: AgentOpenCode, Mode: "persistent", OpencodeTerminalEnabled: true}, opencode, all, []int32{4096, 5800, 7681, 8080, 8081}},
 		{"task has no persistent service", StoredSpec{AgentType: AgentOpenCode, Mode: "task", OpencodeTerminalEnabled: true}, opencode, all, nil},
 		{"custom unusual port", StoredSpec{AgentType: AgentClaude, Mode: "persistent"}, claude, map[string]v1alpha1.AgentCapability{"custom": {Spec: v1alpha1.AgentCapabilitySpec{Agent: &v1alpha1.AgentSpec{Surfaces: []v1alpha1.SurfaceSpec{{Key: "custom", Port: 9999}}}}}}, []int32{7681, 9999}},
@@ -93,12 +95,20 @@ func TestComputeExposedPortsDeduplicatesCapabilityPorts(t *testing.T) {
 func TestOpenPolicyUsesComputedPortsAndEmptyTaskPolicy(t *testing.T) {
 	p, client := newTestProvisionerNP(t, "none", "open", "false", false)
 	ctx := context.Background()
+	k8sAwareness := seededCapability(t, "k8s-awareness")
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	capabilityClient := ctrlfake.NewClientBuilder().WithScheme(scheme).WithObjects(&k8sAwareness).Build()
+	p.extensionRenderer = NewExtensionRenderer(capabilityClient, "agenthive")
 	for _, tc := range []struct {
 		name string
 		spec StoredSpec
 		want []int32
 	}{
 		{"agent", StoredSpec{Name: "agent", Namespace: "hive-agent", AgentType: AgentOpenCode, Mode: "persistent", Capabilities: map[string]json.RawMessage{"browser": json.RawMessage(`{"enabled":true}`)}}, []int32{4096, 5800}},
+		{"k8s-awareness agent", StoredSpec{Name: "k8s-agent", Namespace: "hive-k8s", AgentType: AgentClaude, Mode: "persistent", Capabilities: map[string]json.RawMessage{"k8s-awareness": json.RawMessage(`{"enabled":true}`)}}, []int32{7681}},
 		{"task", StoredSpec{Name: "task", Namespace: "hive-task", AgentType: AgentOpenCode, Mode: "task"}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
