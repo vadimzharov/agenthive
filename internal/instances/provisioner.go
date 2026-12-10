@@ -3342,6 +3342,7 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 	}
 	values := map[string]interface{}{
 		"customEnv":   customEnv,
+		"agentName":   spec.Name,
 		"instanceId":  spec.ID,
 		"agenthiveCA": map[string]interface{}{"enabled": p.internalTLS != nil},
 		"agentType":   string(spec.AgentType),
