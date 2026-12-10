@@ -26,7 +26,7 @@ type Sample struct {
 
 type Store struct{ Dir string }
 
-var idPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9-]{0,62}$`)
+var idPattern = regexp.MustCompile(`^[bcdfghjklmnpqrstvwxz2456789]{12}$`)
 var dayPattern = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}\.jsonl$`)
 
 func (s Store) Append(id string, samples []Sample) error {

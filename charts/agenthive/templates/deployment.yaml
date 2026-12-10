@@ -11,7 +11,7 @@
 {{- end -}}
 {{- $unit := regexFind "(m|h)$" $interval -}}
 {{- $amount := trimSuffix $unit $interval | int -}}
-{{- if and (eq $unit "m") (lt $amount 1) -}}
+{{- if lt $amount 1 -}}
 {{- fail "metrics.interval must be at least 1m" -}}
 {{- end -}}
 apiVersion: apps/v1

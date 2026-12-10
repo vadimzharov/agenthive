@@ -1,6 +1,7 @@
 package metrics
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -16,16 +17,18 @@ const CapabilityLabel = "agenthive.io/capability"
 
 // MetricsSource supplies one cluster-wide snapshot per call.
 type MetricsSource interface {
-	ListPods(time.Time) ([]PodUsage, error)
+	ListPods(context.Context, time.Time) ([]PodUsage, error)
 }
 type PodUsage struct {
-	Namespace, Name string
-	Labels          map[string]string
-	Containers      []ContainerUsage
+	InstanceID, Component string
+	Namespace, Name       string
+	Labels                map[string]string
+	Containers            []ContainerUsage
 }
 type ContainerUsage struct {
-	Name                       string
-	CPUMillicores, MemoryBytes int64
+	Name, Pod                                        string
+	CPUMillicores, MemoryBytes                       int64
+	CPURequest, CPULimit, MemoryRequest, MemoryLimit int64
 }
 type Attribution struct{ InstanceID, Component string }
 

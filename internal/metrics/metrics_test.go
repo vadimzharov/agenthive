@@ -1,6 +1,8 @@
 package metrics
 
 import (
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -26,7 +28,7 @@ func TestAttribute(t *testing.T) {
 func TestCleanupSafetyAndNames(t *testing.T) {
 	dir := t.TempDir()
 	s := Store{Dir: dir}
-	for _, name := range []string{"abc", "bad_name", "notes"} {
+	for _, name := range []string{"bcdfghjklmnp", "bad_name", "notes"} {
 		if err := os.MkdirAll(filepath.Join(dir, name), 0700); err != nil {
 			t.Fatal(err)
 		}
@@ -37,15 +39,15 @@ func TestCleanupSafetyAndNames(t *testing.T) {
 	if n, err := s.Cleanup(true, false, nil, time.Now()); err != nil || n != 0 {
 		t.Fatalf("failed list cleanup: %d %v", n, err)
 	}
-	old := filepath.Join(dir, "abc", "2020-01-01.jsonl")
+	old := filepath.Join(dir, "bcdfghjklmnp", "2020-01-01.jsonl")
 	if err := os.WriteFile(old, []byte("x"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	strange := filepath.Join(dir, "abc", "keep.txt")
+	strange := filepath.Join(dir, "bcdfghjklmnp", "keep.txt")
 	if err := os.WriteFile(strange, []byte("x"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Cleanup(true, true, map[string]bool{"abc": true}, time.Now()); err != nil {
+	if _, err := s.Cleanup(true, true, map[string]bool{"bcdfghjklmnp": true}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(old); !os.IsNotExist(err) {
@@ -77,5 +79,78 @@ func TestMaxBucketsKeepsPeak(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("CPU maximum was lost")
+	}
+}
+
+func TestStorageRoundTripSkipsPartialLine(t *testing.T) {
+	dir := t.TempDir()
+	store := Store{Dir: dir}
+	now := time.Now().UTC().Truncate(time.Second)
+	id := "bcdfghjklmnp"
+	want := Sample{Time: now, Pod: "pod-a", Component: "agent", Container: "agent", CPUMillicores: 42, MemoryBytes: 1000}
+	if err := store.Append(id, []Sample{want}); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, id, now.Format("2006-01-02")+".jsonl")
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = f.WriteString(`{"t":`)
+	f.Close()
+	got, err := store.Read(id, now.Add(-time.Minute), 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].CPUMillicores != want.CPUMillicores {
+		t.Fatalf("got %#v", got)
+	}
+	if _, err := json.Marshal(got); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStatusAdminFields(t *testing.T) {
+	s := &Service{Enabled: true, Source: "metrics-server", Interval: time.Minute, Store: Store{Dir: t.TempDir()}, LastCollection: &Collection{At: time.Now()}, LastCleanup: &Cleanup{At: time.Now()}}
+	user := s.Status(false)
+	for _, key := range []string{"lastCollection", "lastCleanup", "storage"} {
+		if _, ok := user[key]; ok {
+			t.Fatalf("non-admin status leaked %s", key)
+		}
+	}
+	admin := s.Status(true)
+	for _, key := range []string{"lastCollection", "lastCleanup", "storage"} {
+		if _, ok := admin[key]; !ok {
+			t.Fatalf("admin status omitted %s", key)
+		}
+	}
+}
+
+func BenchmarkMetrics500Agents(b *testing.B) {
+	dir := b.TempDir()
+	store := Store{Dir: dir}
+	now := time.Now().UTC()
+	usage := make([]PodUsage, 1000)
+	for i := range usage {
+		alphabet := "bcdfghjklmnpqrstvwxz2456789"
+		id := "bcdfghjklm" + string(alphabet[(i/len(alphabet))%len(alphabet)]) + string(alphabet[i%len(alphabet)])
+		usage[i] = PodUsage{InstanceID: id, Component: "agent", Namespace: "ns", Name: fmt.Sprintf("pod-%d", i), Containers: []ContainerUsage{{Name: "agent", Pod: fmt.Sprintf("pod-%d", i), CPUMillicores: int64(i), MemoryBytes: int64(i * 1024)}}}
+	}
+	b.ResetTimer()
+	for n := 0; n < b.N; n++ {
+		byAgent := make(map[string][]Sample, 500)
+		for _, pod := range usage {
+			for _, c := range pod.Containers {
+				byAgent[pod.InstanceID] = append(byAgent[pod.InstanceID], Sample{Time: now, Pod: c.Pod, Component: pod.Component, Container: c.Name, CPUMillicores: c.CPUMillicores, MemoryBytes: c.MemoryBytes})
+			}
+		}
+		for id, samples := range byAgent {
+			if err := store.Append(id, samples); err != nil {
+				b.Fatal(err)
+			}
+		}
+		if _, err := store.Read("bcdfghjklm00", now.Add(-7*24*time.Hour), 32<<20); err != nil {
+			b.Fatal(err)
+		}
 	}
 }

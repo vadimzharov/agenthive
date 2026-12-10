@@ -842,6 +842,10 @@ BuildKit are not changed by the option. The setting is off by default; see
   Secrets and ConfigMaps are cached as metadata only, without their data
   payloads. The ClusterRole therefore needs `watch` on these five kinds in
   addition to its existing `get` and `list` permissions.
+- When optional agent metrics are enabled, the AgentHive ClusterRole also
+  grants `get` and `list` on `pods` in `metrics.k8s.io` so it can read the
+  metrics-server API. It does not read APIService objects. This rule is absent
+  when `metrics.enabled` is false.
 - **AgentHive's own namespace holds its records and some secret material.**
   See the [Storage reference](storage.md#secret-material-and-apis) for the
   storage inventory and sensitive-data boundaries. A namespaced Role (`charts/agenthive/templates/role.yaml`) grants it the

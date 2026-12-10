@@ -76,5 +76,6 @@ func (s *Server) handleInstanceMetrics(w http.ResponseWriter, r *http.Request) {
 		}
 		result = append(result, g)
 	}
-	writeJSON(w, http.StatusOK, map[string]interface{}{"series": result, "available": m.Available, "reason": m.Reason})
+	status := m.Status(false)
+	writeJSON(w, http.StatusOK, map[string]interface{}{"series": result, "available": status["available"], "reason": status["reason"]})
 }

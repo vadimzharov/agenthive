@@ -1,19 +1,23 @@
 package metrics
 
 import (
+	"sync"
 	"syscall"
 	"time"
 )
 
 type Service struct {
-	Enabled        bool
-	Source         string
-	Interval       time.Duration
-	Store          Store
-	Available      bool
-	Reason         string
-	LastCollection *Collection
-	LastCleanup    *Cleanup
+	mu                sync.RWMutex
+	availabilityKnown bool
+	Enabled           bool
+	Source            string
+	Interval          time.Duration
+	Store             Store
+	Available         bool
+	Reason            string
+	LastCollection    *Collection
+	LastCleanup       *Cleanup
+	recent            map[string][]Sample
 }
 type Collection struct {
 	At         time.Time `json:"at"`
@@ -27,6 +31,8 @@ type Cleanup struct {
 }
 
 func (s *Service) Status(admin bool) map[string]interface{} {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	out := map[string]interface{}{"enabled": s.Enabled, "source": s.Source, "available": s.Enabled && s.Available, "reason": s.Reason, "interval": s.Interval.String(), "retention": "7d"}
 	if !s.Enabled {
 		delete(out, "available")
@@ -47,4 +53,33 @@ func (s *Service) Status(admin bool) map[string]interface{} {
 		}
 	}
 	return out
+}
+
+func (s *Service) updateAvailability(available bool, reason string) (changed bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	changed = !s.availabilityKnown || s.Available != available
+	s.availabilityKnown = true
+	s.Available = available
+	s.Reason = reason
+	return
+}
+func (s *Service) updateCollection(c *Collection) { s.mu.Lock(); s.LastCollection = c; s.mu.Unlock() }
+func (s *Service) updateCleanup(c *Cleanup)       { s.mu.Lock(); s.LastCleanup = c; s.mu.Unlock() }
+func (s *Service) isAvailable() bool              { s.mu.RLock(); defer s.mu.RUnlock(); return s.Available }
+
+func (s *Service) remember(id string, samples []Sample, now time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.recent == nil {
+		s.recent = map[string][]Sample{}
+	}
+	cutoff := now.Add(-time.Hour)
+	kept := s.recent[id][:0]
+	for _, sample := range s.recent[id] {
+		if !sample.Time.Before(cutoff) {
+			kept = append(kept, sample)
+		}
+	}
+	s.recent[id] = append(kept, samples...)
 }

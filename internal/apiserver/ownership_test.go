@@ -974,6 +974,7 @@ func TestSameNameDifferentOwnersResolveByID(t *testing.T) {
 	calls := func(id string) []call {
 		return []call{
 			{"GET", "/api/instances/" + id, ""},
+			{"GET", "/api/instances/" + id + "/metrics?range=1h", ""},
 			{"GET", "/api/instances/" + id + "/details", ""},
 			{"POST", "/api/instances/" + id + "/check", `{}`},
 		}
