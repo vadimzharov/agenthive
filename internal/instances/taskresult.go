@@ -219,10 +219,8 @@ func (p *Provisioner) captureTaskResult(ctx context.Context, spec StoredSpec) (b
 	spec.TaskOutput = output
 	if spec.Mode == "task" {
 		handoff = taskModeHandoffResult(taskHandoffEnabled(spec.TaskHandoff), handoff)
-		if handoff.State != TaskHandoffDisabled {
-			if err := p.store.SaveTaskModeHandoff(ctx, spec.ID, jobRun, handoff); err != nil {
-				return false, fmt.Errorf("saving task-mode handoff: %w", err)
-			}
+		if err := p.store.SaveTaskModeHandoff(ctx, spec.ID, jobRun, handoff); err != nil {
+			return false, fmt.Errorf("saving task-mode handoff: %w", err)
 		}
 		if err := p.store.UpdateStatus(ctx, spec.ID, func(st *v1alpha1.AgentInstanceStatus) {
 			st.TaskHandoff = &v1alpha1.TaskHandoffSummary{Run: jobRun, State: string(handoff.State), Outcome: string(handoff.Outcome)}

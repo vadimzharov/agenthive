@@ -7879,6 +7879,7 @@ components:
         run: { type: integer }
         state: { type: string, enum: [pending, submitted, missing, invalid, disabled] }
         outcome: { type: string, enum: [unspecified, completed, partial, blocked, failed] }
+        capturedAt: { type: [string, 'null'], format: date-time }
       required: [run, state, outcome]
     TaskHandoff:
       type: object

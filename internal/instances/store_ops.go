@@ -230,6 +230,10 @@ func (s *Store) SaveTaskModeHandoff(ctx context.Context, id string, run int, han
 	if err != nil {
 		return err
 	}
+	if handoff.CapturedAt == nil {
+		capturedAt := time.Now().UTC()
+		handoff.CapturedAt = &capturedAt
+	}
 	handoff.TaskID = ""
 	data, err := json.Marshal(handoff)
 	if err != nil {
@@ -299,7 +303,7 @@ func (s *Store) TaskModeHandoffs(ctx context.Context, instanceID string) ([]Task
 		if json.Unmarshal([]byte(cm.Data["handoff.json"]), &got) != nil {
 			continue
 		}
-		out = append(out, TaskModeHandoffSummary{Run: run, State: got.State, Outcome: got.Outcome})
+		out = append(out, TaskModeHandoffSummary{Run: run, State: got.State, Outcome: got.Outcome, CapturedAt: got.CapturedAt})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Run > out[j].Run })
 	return out, nil

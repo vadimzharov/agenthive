@@ -45,9 +45,10 @@ type TaskHandoffSummary struct {
 }
 
 type TaskModeHandoffSummary struct {
-	Run     int                `json:"run"`
-	State   TaskHandoffState   `json:"state"`
-	Outcome TaskHandoffOutcome `json:"outcome"`
+	Run        int                `json:"run"`
+	State      TaskHandoffState   `json:"state"`
+	Outcome    TaskHandoffOutcome `json:"outcome"`
+	CapturedAt *time.Time         `json:"capturedAt,omitempty"`
 }
 
 type TaskModeHandoff struct {

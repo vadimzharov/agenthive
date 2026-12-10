@@ -1064,6 +1064,14 @@ func validateCreateSandboxNamespace(requested string) error {
 // there (Store.Reserve), just later than the user would like. Namespace
 // collisions no longer need a pre-flight: namespaces are random.
 func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateRequest) (checkCreateWarnings, error) {
+	if req.TaskHandoff != nil {
+		if err := ValidateTaskHandoffRequest(req.TaskHandoff.Request); err != nil {
+			return checkCreateWarnings{}, err
+		}
+		if firstNonEmpty(req.Mode, "persistent") != "task" {
+			return checkCreateWarnings{}, fmt.Errorf("taskHandoff is only supported for task-mode instances")
+		}
+	}
 	if _, err := ValidateTags(req.Tags); err != nil {
 		return checkCreateWarnings{}, err
 	}
@@ -1330,6 +1338,14 @@ func (p *Provisioner) CheckUpdateAvailable(ctx context.Context, id string, req U
 	}
 	if err != nil {
 		return checkCreateWarnings{}, fmt.Errorf("loading instance: %w", err)
+	}
+	if req.TaskHandoff != nil {
+		if existing.Mode != "task" {
+			return checkCreateWarnings{}, fmt.Errorf("taskHandoff is only supported for task-mode instances")
+		}
+		if err := ValidateTaskHandoffRequest(req.TaskHandoff.Request); err != nil {
+			return checkCreateWarnings{}, err
+		}
 	}
 	if err := p.checkPersistentVolumeUpdate(ctx, *existing, req); err != nil {
 		return checkCreateWarnings{}, err
