@@ -236,8 +236,19 @@ func workloadStatePhase(ctx context.Context, clientset kubernetes.Interface, sta
 	}
 	var firstReason string
 	var podAge time.Duration
+	rollout := state.observedGeneration < state.generation || state.updatedReplicas < state.replicas
+	var newestPod *corev1.Pod
 	for i := range pods.Items {
 		pod := &pods.Items[i]
+		if pod.DeletionTimestamp != nil {
+			continue
+		}
+		if rollout {
+			if newestPod == nil || pod.CreationTimestamp.After(newestPod.CreationTimestamp.Time) {
+				newestPod = pod
+			}
+			continue
+		}
 		reason := podReason(pod)
 		if reason != "" && !podStarting(pod, time.Now()) {
 			return PhaseDegraded, fmt.Sprintf("%s: %s", name, reason)
@@ -248,6 +259,18 @@ func workloadStatePhase(ctx context.Context, clientset kubernetes.Interface, sta
 		if age := time.Since(pod.CreationTimestamp.Time); age > podAge {
 			podAge = age
 		}
+	}
+	if rollout && newestPod != nil {
+		podAge = time.Since(newestPod.CreationTimestamp.Time)
+		if reason := podReason(newestPod); reason != "" {
+			firstReason = reason
+			if !podStarting(newestPod, time.Now()) {
+				return PhaseDegraded, fmt.Sprintf("%s: %s", name, reason)
+			}
+		}
+	}
+	if rollout && newestPod == nil {
+		return PhaseProvisioning, fmt.Sprintf("starting: %s %d/%d ready", name, state.readyReplicas, state.replicas)
 	}
 	if len(pods.Items) == 0 {
 		podAge = time.Since(state.createdAt.Time)
