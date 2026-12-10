@@ -1580,7 +1580,7 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	if existing.Deleting {
 		return nil, ErrNotFound
 	}
-	if existing.AgentType == string(AgentOpenCode) {
+	if existing.AgentType == AgentOpenCode {
 		if err := validateOpencodeSeedUpdate(*existing, req); err != nil {
 			return nil, err
 		}
@@ -3383,6 +3383,7 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 	// ANTHROPIC_API_KEY; skip the whole mechanism for agent types that
 	// don't support it rather than mount a ConfigMap nothing reads.
 	var opencodeConfigJSON string
+	profile := p.agentProfile(ctx, spec.AgentType)
 	agentValues, agentValuesErr := p.buildAgentValues(ctx, spec)
 	if agentValuesErr != nil {
 		return nil, agentValuesErr

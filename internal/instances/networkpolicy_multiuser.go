@@ -131,15 +131,7 @@ func computeExposedPorts(spec StoredSpec, definition *v1alpha1.AgentDefinition, 
 			ports = append(ports, 7681)
 		}
 	} else {
-		typ := spec.AgentType
-		if typ == "" {
-			typ = AgentOpenCode
-		}
-		definition, err := p.agentDefinition(ctx, typ)
 		terminalAlwaysOn := definition != nil && definition.Spec.Interactive != nil && definition.Spec.Interactive.Terminal != nil
-		if err != nil {
-			return nil, err
-		}
 		if terminalAlwaysOn || spec.OpencodeTerminalEnabled {
 			ports = append(ports, 7681)
 		}

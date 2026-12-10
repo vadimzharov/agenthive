@@ -29,7 +29,7 @@ func (s *Store) MigrateOpencodeSeeds(ctx context.Context, buildVersion string) e
 		return fmt.Errorf("listing records for OpenCode seed migration: %w", err)
 	}
 	for _, spec := range specs {
-		if spec.AgentType != string(AgentOpenCode) {
+		if spec.AgentType != AgentOpenCode {
 			continue
 		}
 		for attempt := 0; attempt < 5; attempt++ {
