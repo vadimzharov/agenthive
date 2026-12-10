@@ -24,6 +24,7 @@ export function MetricsChart({ kind, points, runs = [], limit, request, range, h
   const metricLimit = cpu ? limit?.cpuMillicores / 1000 : limit?.memoryBytes / 1073741824;
   const metricRequest = cpu ? request?.cpuMillicores / 1000 : request?.memoryBytes / 1073741824;
   const max = niceMax(Math.max(metricLimit || 0, peak) * 1.08 || 1);
+  const tickLabel = (v) => v.toFixed(3).replace(/0+$/, "").replace(/\.$/, "");
   const x = (ms) => LEFT + ((ms - start) / span) * (RIGHT - LEFT);
   const y = (v) => BOTTOM - v / max * (BOTTOM - TOP);
   const plot = useMemo(() => {
@@ -61,7 +62,7 @@ export function MetricsChart({ kind, points, runs = [], limit, request, range, h
         <defs><pattern id={`metrics-hatch-${kind}`} width="6" height="6" patternTransform="rotate(45)" patternUnits="userSpaceOnUse"><rect width="6" height="6" fill="transparent"/><line x1="0" y1="0" x2="0" y2="6" stroke="currentColor" opacity=".22" strokeWidth="2"/></pattern></defs>
         {runs.length > 1 && runs.map((run, i) => <g key={`${run.pod}-${i}`}><rect x={x(run.from)} y={TOP} width={Math.max(3, x(Math.max(run.to, run.from + 60000)) - x(run.from))} height={BOTTOM - TOP} fill="#f59e0b" opacity=".08"/><text x={Math.min(RIGHT - 26, Math.max(LEFT + 2, x(run.from) + 3))} y={TOP + 10 + (i % 2) * 10} fill="#fbbf24" fontSize="9">Run {i + 1}</text></g>)}
         {gaps.map(([a, b], i) => <g key={i}><rect x={x(a)} y={TOP} width={Math.max(0, x(b) - x(a))} height={BOTTOM - TOP} fill={`url(#metrics-hatch-${kind})`}/>{x(b) - x(a) > 60 && <text x={(x(a) + x(b)) / 2} y={(TOP + BOTTOM) / 2} textAnchor="middle" fontSize="9" fill="currentColor" opacity=".6">agent stopped</text>}</g>)}
-        {[0, .5, 1].map((f) => <g key={f}><line x1={LEFT} x2={RIGHT} y1={y(max * f)} y2={y(max * f)} stroke="currentColor" opacity=".12"/><text x={LEFT - 5} y={y(max * f) + 3} textAnchor="end" fontSize="9" fill="currentColor" opacity=".55">{cpu ? (max * f).toFixed(2).replace(/\.00$/, "") : `${(max * f).toFixed(2).replace(/0$/, "").replace(/\.0$/, "")}Gi`}</text></g>)}
+        {[0, .5, 1].map((f) => <g key={f}><line x1={LEFT} x2={RIGHT} y1={y(max * f)} y2={y(max * f)} stroke="currentColor" opacity=".12"/><text x={LEFT - 5} y={y(max * f) + 3} textAnchor="end" fontSize="9" fill="currentColor" opacity=".55">{cpu ? tickLabel(max * f) : `${tickLabel(max * f)}Gi`}</text></g>)}
         {metricRequest > 0 && <line x1={LEFT} x2={RIGHT} y1={y(metricRequest)} y2={y(metricRequest)} stroke="currentColor" strokeDasharray="1 4" opacity=".5"/>}
         {metricLimit > 0 && <><line x1={LEFT} x2={RIGHT} y1={y(metricLimit)} y2={y(metricLimit)} stroke="#ef4444" strokeDasharray="5 4"/><text x={LEFT + 3} y={y(metricLimit) - 3} fill="#ef7777" fontSize="9">limit {chartFmt(cpu ? metricLimit * 1000 : metricLimit * 1073741824)}</text></>}
         {paths.map((d, i) => <path key={i} d={d} fill="none" stroke={cpu ? "#22c1ee" : "#c084fc"} strokeWidth="1.5"/>)}
