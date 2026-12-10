@@ -135,6 +135,26 @@ func TestBuildAgentValuesFromSeededDefinitions(t *testing.T) {
 	}
 }
 
+func TestPiDefinitionProvidesSaveConfigProfile(t *testing.T) {
+	p := seededDefinitions(t)
+	profile := p.agentProfile(context.Background(), AgentType("pi"))
+	if profile.ConfigHomePath != "/home/pi/.pi/agent" {
+		t.Fatalf("pi config home = %q", profile.ConfigHomePath)
+	}
+	if !containsStringTest(profile.ConfigSaveExcludes, "./lost+found") {
+		t.Fatalf("pi save excludes = %v", profile.ConfigSaveExcludes)
+	}
+}
+
+func containsStringTest(values []string, want string) bool {
+	for _, value := range values {
+		if value == want {
+			return true
+		}
+	}
+	return false
+}
+
 func TestOnlyCodexRequiresGatewayModel(t *testing.T) {
 	p := seededDefinitions(t)
 	for _, agent := range []AgentType{AgentClaude, AgentOpenCode} {

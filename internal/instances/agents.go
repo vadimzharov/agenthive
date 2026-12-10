@@ -1,6 +1,9 @@
 package instances
 
-import "fmt"
+import (
+	"context"
+	"fmt"
+)
 
 // AgentType selects which coding agent an instance runs -- see
 // charts/agenthive-instance/values.yaml's agentType comment for how this
@@ -138,6 +141,12 @@ func AllAgentTypes() []AgentType {
 // ConfigHomePathFor returns the agent's configured home used for config saves.
 func ConfigHomePathFor(agentType AgentType) string {
 	return agentProfiles[agentType].ConfigHomePath
+}
+
+// ConfigHomePath resolves the config directory from the current definition,
+// falling back to the legacy profile registry for definition-less fixtures.
+func (p *Provisioner) ConfigHomePath(ctx context.Context, agentType AgentType) string {
+	return p.agentProfile(ctx, agentType).ConfigHomePath
 }
 
 // resolveAgentType validates the shape of a possibly-empty agentType string
