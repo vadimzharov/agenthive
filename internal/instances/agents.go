@@ -74,11 +74,8 @@ type AgentProfile struct {
 	TerminalAlwaysOn bool
 }
 
-// agentProfiles is the whole registry. Adding a third agent type (Codex,
-// or anything else) is meant to mean adding one entry here plus a new
-// branch in charts/agenthive-instance/templates/statefulset.yaml's
-// agentType conditional -- not touching every call site that currently
-// assumes "opencode" implicitly.
+// agentProfiles supports isolated tests and legacy fixture paths without a
+// definition client. Runtime behavior is read from AgentDefinition objects.
 var agentProfiles = map[AgentType]AgentProfile{
 	AgentOpenCode: {
 		DisplayName: "opencode",
@@ -131,14 +128,12 @@ var agentProfiles = map[AgentType]AgentProfile{
 	},
 }
 
-// AllAgentTypes returns every known agent type in a stable order --
-// callers that need to enumerate them all (the /api/agent-defaults
-// handler, the Settings panel) shouldn't get map-iteration-order jitter.
+// AllAgentTypes returns the pre-definition types for legacy fixtures that do
+// not have a definition client. Definition-backed callers enumerate seeds.
 func AllAgentTypes() []AgentType {
 	return []AgentType{AgentOpenCode, AgentClaude, AgentCodex}
 }
 
-// ConfigHomePathFor returns the agent's configured home used for config saves.
 // ConfigHomePathFor returns the config directory from the current definition lookup.
 func ConfigHomePathFor(agentType AgentType) string {
 	if spec := agentSpecFor(agentType); spec != nil {
