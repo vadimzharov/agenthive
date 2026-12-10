@@ -495,3 +495,10 @@ when a default model is selected, `ANTHROPIC_MODEL`. Codex receives a
 `model_providers.llm` table in its generated config. The gateway key comes
 from the configured credential. See `internal/instances/agents.go`,
 `internal/instances/codex_config.go`, and `internal/instances/provisioner.go`.
+
+For OpenCode, `opencodeConfigJson`, `llmBaseUrl`, and `llmModels` are
+create-time values. A later `PUT` may omit them or send values unchanged;
+changing one returns `400 Bad Request`. Edit the live `opencode.json` in
+the agent's TTY instead. Agent responses expose the stored
+`opencodeConfigJson` seed; `opencodeConfigEffective` and
+`opencodeConfigRegenerated` are no longer returned.

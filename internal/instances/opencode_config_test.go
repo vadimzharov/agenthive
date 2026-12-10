@@ -3,7 +3,6 @@ package instances
 import (
 	"encoding/json"
 	"reflect"
-	"strings"
 	"testing"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
@@ -333,70 +332,5 @@ func TestBuildOpencodeConfigJSONKeepsPerModelSettings(t *testing.T) {
 	}
 	if block["name"] != "LLM gateway" {
 		t.Errorf("name = %v, want the generated name", block["name"])
-	}
-}
-
-func TestBuildOpencodeConfigJSONNonObjectBlock(t *testing.T) {
-	spec := StoredSpec{
-		OpencodeConfigJSON: `{"provider": {"llm": "nope"}}`,
-		LLMBaseURL:         "https://gw.example",
-		LLMModels:          []string{"hybrid"},
-	}
-	_, paths, err := mergeOpencodeConfig(spec)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(paths) != 1 || strings.Join(paths[0], ".") != "provider.llm" {
-		t.Errorf("regenerated = %v, want [provider.llm]", paths)
-	}
-}
-
-func TestOpencodeConfigRegenerated(t *testing.T) {
-	base := StoredSpec{LLMBaseURL: "https://gw.new", LLMModels: []string{"hybrid", "gpt-4.1"}}
-	previous, err := buildOpencodeConfigJSON(StoredSpec{LLMBaseURL: "https://gw.old", LLMModels: []string{"hybrid", "old"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, tc := range []struct {
-		name      string
-		submitted string
-		previous  string
-		want      []string
-	}{
-		{
-			name:      "edited managed keys and an unknown model",
-			submitted: `{"provider": {"llm": {"options": {"baseURL": "https://typed"}, "models": {"hybrid": {"limit": {"context": 1}}, "extra": {}}}}}`,
-			previous:  previous,
-			want:      []string{"provider.llm.options.baseURL", "provider.llm.models.extra"},
-		},
-		{
-			// The editor still holds the previous effective file while
-			// the LLM provider section changed baseURL and dropped "old":
-			// nothing the admin typed was lost.
-			name:      "stale copy of the previous effective file",
-			submitted: previous,
-			previous:  previous,
-			want:      nil,
-		},
-		{
-			name:      "per-model settings only",
-			submitted: `{"provider": {"llm": {"models": {"gpt-4.1": {"name": "GPT"}}}}}`,
-			previous:  previous,
-			want:      nil,
-		},
-		{
-			name:      "create: no previous file",
-			submitted: `{"provider": {"llm": {"npm": "other-sdk"}}}`,
-			want:      []string{"provider.llm.npm"},
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			spec := base
-			spec.OpencodeConfigJSON = tc.submitted
-			got := opencodeConfigRegenerated(spec, tc.previous)
-			if strings.Join(got, ",") != strings.Join(tc.want, ",") {
-				t.Errorf("got %v, want %v", got, tc.want)
-			}
-		})
 	}
 }

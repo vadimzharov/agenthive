@@ -32,7 +32,8 @@ import { SkillsStep, builtInSkills } from "./instance-dialog/SkillsStep";
 import { loadCapabilitySkill } from "./instance-dialog/capabilitySkill.js";
 import { clonePaths } from "../lib/clonePaths.js";
 import { RepoPickerDialog } from "./instance-dialog/RepoPickerDialog";
-import { OpencodeJsonEditor, validateOpencodeJson, regeneratedOpencodeKeys } from "./OpencodeJsonEditor";
+import { OpencodeJsonEditor, validateOpencodeJson } from "./OpencodeJsonEditor";
+import { opencodeConfigDisplayPath, opencodeIsReadOnly, stripOpencodeSeedUpdateFields } from "./instance-dialog/opencodeConfig.js";
 import { cn, describeUpdate } from "../lib/utils";
 import { isKubernetesQuantity, compareKubernetesQuantities } from "../lib/kubernetesQuantity.js";
 import { storageCurrentText, storageShrinkError } from "./instance-dialog/storageFields.js";
@@ -319,11 +320,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     if (!open) waitAbort.current?.abort();
     if (open) loadAgentDefinitions().then(setAgentDefinitions).catch(() => setAgentDefinitions([]));
   }, [open]);
-  // The opencode.json the editor was prefilled with -- the instance's
-  // effective, rendered file (issue #65), not just spec.opencodeConfigJson,
-  // which is empty whenever the whole file came from the LLM provider
-  // section. Update sends opencodeConfigJson only when the editor differs
-  // from this, so an untouched editor never rewrites the stored config.
+  // The opencode.json seed stored when this agent was created.
   const [originalOpencodeJson, setOriginalOpencodeJson] = useState("");
   // Fleet-wide default domain (Settings panel) -- only used to preview
   // the server-assigned default hostnames (hive-<id>-<suffix>.<domain>,
@@ -540,7 +537,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         resourceLimitsMemory: s.resourceLimitsMemory || "",
         volumeRetentionPolicy: s.volumeRetentionPolicy || "",
         ingressHost: s.ingressHost || "",
-        opencodeConfigJson: instance.opencodeConfigEffective || s.opencodeConfigJson || "",
+        opencodeConfigJson: s.opencodeConfigJson || "",
         llmBaseUrl: s.llmBaseUrl || "",
         llmModels: (s.llmModels || []).join("\n"),
         llmSetDefault: s.llmSetDefault === true,
@@ -555,7 +552,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       };
       setForm(initialForm);
       initialFormRef.current = initialForm;
-      setOriginalOpencodeJson(instance.opencodeConfigEffective || s.opencodeConfigJson || "");
+      setOriginalOpencodeJson(s.opencodeConfigJson || "");
     } else {
       setForm(EMPTY_FORM);
       initialFormRef.current = EMPTY_FORM;
@@ -777,7 +774,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       payload.opencodeConfigJson =
         form.opencodeConfigJson !== originalOpencodeJson ? form.opencodeConfigJson : undefined;
     }
-    return payload;
+    return stripOpencodeSeedUpdateFields(payload, forCreate, activeDefinition?.adapter);
   }
 
   function handlePrecheckError(err) {
@@ -931,26 +928,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   // shown/hidden under; a hidden section simply doesn't appear in the nav.
   const opencodeJsonError =
     activeDefinition?.adapter === "opencode" ? validateOpencodeJson(form.opencodeConfigJson) : null;
-  const opencodeManagedKeys = [];
-  if (form.llmBaseUrl.trim()) {
-    opencodeManagedKeys.push({
-      key: "provider.llm",
-      note: "npm, name, options.baseURL, options.apiKey and the model list are regenerated; per-model settings and other options are kept",
-    });
-    if (form.llmSetDefault) {
-      opencodeManagedKeys.push({ key: "model", note: "filled in only when you don't set it" });
-    }
-  }
-
-  const opencodeRegenerated =
-    activeDefinition?.adapter === "opencode" && !opencodeJsonError && form.opencodeConfigJson !== originalOpencodeJson
-      ? regeneratedOpencodeKeys(
-          form.opencodeConfigJson,
-          originalOpencodeJson,
-          form.llmBaseUrl.trim(),
-          form.llmModels.split("\n").map((l) => l.trim()),
-        )
-      : [];
+  const opencodeReadOnly = opencodeIsReadOnly(!!editingName, activeDefinition?.adapter);
+  const opencodeConfigPath = opencodeConfigDisplayPath(activeDefinition);
 
   const sectionDefs = [
     { id: "basics", label: "Basics", visible: true },
@@ -1011,7 +990,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const stepChanged = (index) => {
     if (!instance) return false;
     const spec = instance.spec;
-    if (index === 0) return tagsChanged(form.tags, spec.tags || []) || form.readOnlyRootFilesystem !== (spec.readOnlyRootFilesystem === true) || form.runtimeClassName !== (spec.runtimeClassName || NONE) || form.imageRepository !== (spec.imageRepository || "") || form.imageTag !== (spec.imageTag || "") || form.toolsImageRepository !== (spec.toolsImageRepository || "") || form.toolsImageTag !== (spec.toolsImageTag || "") || form.storageConfigSize !== (spec.storageConfigSize || "") || form.storageDataSize !== (spec.storageDataSize || "") || form.storageWorkspaceSize !== (spec.storageWorkspaceSize || "") || form.resourceRequestsCpu !== (spec.resourceRequestsCpu || "") || form.resourceRequestsMemory !== (spec.resourceRequestsMemory || "") || form.resourceLimitsMemory !== (spec.resourceLimitsMemory || "") || form.volumeRetentionPolicy !== (spec.volumeRetentionPolicy || "") || form.llmBaseUrl !== (spec.llmBaseUrl || "") || form.llmModels !== (spec.llmModels || []).join("\n") || form.opencodeConfigJson !== (instance.opencodeConfigEffective || spec.opencodeConfigJson || "");
+    if (index === 0) return tagsChanged(form.tags, spec.tags || []) || form.readOnlyRootFilesystem !== (spec.readOnlyRootFilesystem === true) || form.runtimeClassName !== (spec.runtimeClassName || NONE) || form.imageRepository !== (spec.imageRepository || "") || form.imageTag !== (spec.imageTag || "") || form.toolsImageRepository !== (spec.toolsImageRepository || "") || form.toolsImageTag !== (spec.toolsImageTag || "") || form.storageConfigSize !== (spec.storageConfigSize || "") || form.storageDataSize !== (spec.storageDataSize || "") || form.storageWorkspaceSize !== (spec.storageWorkspaceSize || "") || form.resourceRequestsCpu !== (spec.resourceRequestsCpu || "") || form.resourceRequestsMemory !== (spec.resourceRequestsMemory || "") || form.resourceLimitsMemory !== (spec.resourceLimitsMemory || "") || form.volumeRetentionPolicy !== (spec.volumeRetentionPolicy || "") || (!opencodeReadOnly && (form.llmBaseUrl !== (spec.llmBaseUrl || "") || form.llmModels !== (spec.llmModels || []).join("\n") || form.opencodeConfigJson !== (spec.opencodeConfigJson || "")));
     if (index === 1) return false;
     if (index === 2) return JSON.stringify(Object.keys(capabilities).sort()) !== JSON.stringify(Object.keys(capabilitiesBaseline).sort()) || JSON.stringify(updateCapabilitiesPayload(capabilitiesBaseline, capabilities, form.agentType)) !== JSON.stringify({});
     if (index === 3) return JSON.stringify([...form.customSkills].sort()) !== JSON.stringify([...(spec.customSkills || [])].sort());
@@ -1453,6 +1432,12 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                               <span>An attached <code>{activeDefinition.llm.keyEnv}</code> environment secret may take precedence over restored sign-in settings.</span>
                             </p>
                           )}
+                          {form.restoreConfigFrom !== NONE && activeDefinition?.adapter === "opencode" && (
+                            <p className="mt-1 flex items-start gap-1 text-xs text-muted-foreground">
+                              <Info className="h-3.5 w-3.5 mt-px shrink-0" />
+                              <span>If this saved config contains <code>opencode.json</code>, it replaces the seeded file.</span>
+                            </p>
+                          )}
                        </div>
                      )}
 
@@ -1480,6 +1465,14 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
 
                 {sectionShown("llm") && (
                   <div className="mb-4">
+                    {opencodeReadOnly ? (
+                      <Hint>
+                        Set at create. The agent owns this file now: edit <code>{opencodeConfigPath}</code> in the
+                        agent&apos;s TTY. Changes survive restarts.
+                        <div className="mt-1">LLM endpoint: {form.llmBaseUrl || "None"}. Models: {form.llmModels.split("\n").filter(Boolean).join(", ") || "None"}.</div>
+                      </Hint>
+                    ) : (
+                      <>
                     <div className="max-w-[348px]">
                       <FieldLabel tip="llm" agentType={form.agentType} optional>LLM gateway</FieldLabel>
                       <select
@@ -1495,7 +1488,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     </div>
                     <div className="mt-2 rounded-lg border border-border bg-background px-3 py-2 text-xs leading-relaxed text-muted-foreground">
                       {llmChoice === "none" ? (
-                        <>No gateway: the agent signs in to its provider itself: <b className="text-foreground">/login</b> in its terminal, or a provider API key added as an env secret in Credentials. You can add a gateway later by editing the agent.</>
+                        <>No gateway: the agent signs in to its provider itself: <b className="text-foreground">/login</b> in its terminal, or a provider API key added as an env secret in Credentials. {showOpencodeOnly ? "OpenCode gateway settings are set at creation." : "You can add a gateway later by editing the agent."}</>
                       ) : (
                         <>
                           {llmChoice !== CUSTOM_ENDPOINT && <>Models: <b className="text-foreground">{form.llmModels.split("\n").filter(Boolean).join(", ") || "none listed"}</b>. </>}
@@ -1553,6 +1546,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                           key in the opencode.json section; a "model" set there always wins.
                         </p>
                       ) : null)}
+                      </>
+                    )}
                   </div>
                 )}
 
@@ -1800,15 +1795,13 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     <Hint>
                       {editingName ? (
                         <>
-                          The agent's current <code>~/.config/opencode/opencode.json</code>. It's read-only inside
-                          the pod, so edit it here. Saving doesn't restart the agent: it's marked{" "}
-                          <span className="font-medium">Restart pending</span> and picks the change up when you
-                          restart it.
+                          Set at create. The agent owns this file now: edit <code>{opencodeConfigPath}</code> in the
+                          agent&apos;s TTY. Changes survive restarts.
                         </>
                       ) : (
                         <>
-                          Becomes the agent's <code>~/.config/opencode/opencode.json</code> (read-only inside the
-                          pod -- edit it here later).
+                          Becomes the agent&apos;s <code>{opencodeConfigPath}</code>. You can edit it from the
+                          agent&apos;s TTY after creation.
                         </>
                       )}
                     </Hint>
@@ -1816,8 +1809,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       value={form.opencodeConfigJson}
                       original={originalOpencodeJson}
                       onChange={(v) => setForm((f) => ({ ...f, opencodeConfigJson: v }))}
-                      managedKeys={opencodeManagedKeys}
-                      regenerated={opencodeRegenerated}
+                      readOnly={opencodeReadOnly}
                     />
                   </>
                 )}

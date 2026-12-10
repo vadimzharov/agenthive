@@ -6694,17 +6694,22 @@ components:
           type: [string, 'null']
           description: >
             Go type is `*string`; nil = leave as-is; non-nil empty string
-            clears the custom config.
+            clears the custom config. For OpenCode this value is set at
+            create; on Update it must be unchanged from the stored seed.
         llmBaseUrl:
           type: string
-          description: LLM gateway URL; custom definitions can use it to render CLI-specific settings.
+          description: >
+            LLM gateway URL; custom definitions can use it to render
+            CLI-specific settings. For OpenCode this value is set at create
+            and must be unchanged on Update.
         llmModels:
           type: array
           items:
             type: string
           description: >
             Go type is `[]string` (no omitempty). Present (including `[]`)
-            replaces the full set; absent keeps existing.
+            replaces the full set; absent keeps existing. For OpenCode the
+            value is set at create and must be unchanged on Update.
         litellmBaseUrl:
           type: string
           description: >
@@ -7274,16 +7279,6 @@ components:
           description: >
             Custom skill names whose library content hash differs from
             the last-applied hash.
-        opencodeConfigEffective:
-          type: string
-          description: >
-            The effective opencode.json after merging LLM gateway config.
-        opencodeConfigRegenerated:
-          type: array
-          items:
-            type: string
-          description: >
-            Keys overwritten or removed during LLM config regeneration.
         replacedStuckPods:
           type: array
           items:
@@ -7448,6 +7443,7 @@ components:
           type: boolean
         opencodeConfigJson:
           type: string
+          description: Stored create-time opencode.json seed.
         llmBaseUrl:
           type: string
           description: >
