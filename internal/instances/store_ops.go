@@ -261,9 +261,11 @@ func (s *Store) SaveTaskModeHandoff(ctx context.Context, id string, run int, han
 		}
 	}
 	sort.Slice(runs, func(i, j int) bool { return runs[i].run > runs[j].run })
-	for _, old := range runs[20:] {
-		if err := s.client.CoreV1().ConfigMaps(s.namespace).Delete(ctx, old.name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
-			return err
+	if len(runs) > 20 {
+		for _, old := range runs[20:] {
+			if err := s.client.CoreV1().ConfigMaps(s.namespace).Delete(ctx, old.name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+				return err
+			}
 		}
 	}
 	return nil

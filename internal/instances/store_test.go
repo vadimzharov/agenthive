@@ -72,6 +72,7 @@ func fullSpec() StoredSpec {
 		CustomSkills: []string{"s1"}, AppliedCustomSkills: map[string]string{"s1": "hash"},
 		CreatedAt: created, UpdatedAt: updated,
 		Mode: "task", TaskInstructions: "do it", TaskRun: 1, TaskStatus: "Succeeded", TaskStartedAt: &done, TaskCompletedAt: &done,
+		TaskHandoff: &TaskHandoffRequest{Request: "include test results"}, TaskHandoffSummary: &TaskModeHandoffSummary{Run: 1, State: TaskHandoffSubmitted, Outcome: TaskHandoffCompleted},
 		TaskRecords: []TaskRecord{{ID: "task-123", Status: "Failed", CreatedAt: &created, CompletedAt: &done, RequestedBy: "local:testuser", Preview: "do a thing", Workdir: "/workspace/tasks/task-123", TimeoutSeconds: 3600, PodUID: "pod-uid", Reason: "example failure"}},
 		Owner:       "local:testuser",
 	}
@@ -81,6 +82,40 @@ func fullSpec() StoredSpec {
 		"k8s-sandbox": {Phase: "Ready", Namespace: "hive-bcdfghjklmnp-sandbox"},
 	}
 	return spec
+}
+
+func TestTaskModeHandoffRetentionAndRunsAreImmutable(t *testing.T) {
+	ctx := context.Background()
+	store, client := newCRTestStore()
+	spec := StoredSpec{Name: "handoff-test", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", Mode: "task"}
+	if err := store.Reserve(ctx, spec, "request"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SaveTaskModeHandoff(ctx, spec.ID, 1, TaskHandoff{State: TaskHandoffSubmitted, Outcome: TaskHandoffCompleted, Body: "first run"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SaveTaskModeHandoff(ctx, spec.ID, 1, TaskHandoff{State: TaskHandoffSubmitted, Outcome: TaskHandoffFailed, Body: "replacement"}); err != nil {
+		t.Fatal(err)
+	}
+	first, err := store.TaskModeHandoff(ctx, spec.ID, 1)
+	if err != nil || first.Body != "first run" {
+		t.Fatalf("run 1 was replaced: %+v, %v", first, err)
+	}
+	for run := 2; run <= 21; run++ {
+		if err := store.SaveTaskModeHandoff(ctx, spec.ID, run, TaskHandoff{State: TaskHandoffSubmitted, Outcome: TaskHandoffCompleted, Body: fmt.Sprintf("run %d", run)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list, err := client.CoreV1().ConfigMaps(storeTestNS).List(ctx, metav1.ListOptions{LabelSelector: taskHandoffLabel + "=true," + instanceIDLabel + "=" + spec.ID})
+	if err != nil || len(list.Items) != 20 {
+		t.Fatalf("kept %d ConfigMaps, err=%v; want 20", len(list.Items), err)
+	}
+	if _, err := store.TaskModeHandoff(ctx, spec.ID, 1); !apierrors.IsNotFound(err) {
+		t.Fatalf("oldest run remained: %v", err)
+	}
+	if got, err := store.TaskModeHandoff(ctx, spec.ID, 2); err != nil || got.Body != "run 2" {
+		t.Fatalf("run 2 = %+v, %v", got, err)
+	}
 }
 
 // Every StoredSpec field must survive spec -> CR -> spec, except

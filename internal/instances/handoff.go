@@ -2,6 +2,7 @@ package instances
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -15,6 +16,8 @@ const (
 	MaxTaskHandoffRequestBytes = 2 * 1024
 	MaxTaskHandoffArtifacts    = 20
 )
+
+var ErrInvalidTaskHandoffRequest = errors.New("invalid taskHandoff request")
 
 type TaskHandoffState string
 
@@ -89,7 +92,7 @@ Write your final handoff to the file named by AGENTHIVE_HANDOFF_FILE. Use Markdo
 
 func ValidateTaskHandoffRequest(request string) error {
 	if !utf8.ValidString(request) || strings.ContainsRune(request, 0) || len([]byte(request)) > MaxTaskHandoffRequestBytes {
-		return fmt.Errorf("handoff request must be valid UTF-8, contain no NUL, and be at most %d bytes", MaxTaskHandoffRequestBytes)
+		return fmt.Errorf("%w: request must be valid UTF-8, contain no NUL, and be at most %d bytes", ErrInvalidTaskHandoffRequest, MaxTaskHandoffRequestBytes)
 	}
 	return nil
 }

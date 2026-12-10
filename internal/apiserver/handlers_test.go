@@ -307,6 +307,14 @@ func TestHandleRerunEmptyAndMalformedBody(t *testing.T) {
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("malformed body status = %d, want %d: %s", rec.Code, http.StatusBadRequest, rec.Body.String())
 	}
+
+	tooLong, _ := json.Marshal(instances.RerunRequest{TaskHandoff: &instances.TaskHandoffRequest{Request: strings.Repeat("x", instances.MaxTaskHandoffRequestBytes+1)}})
+	req = httptest.NewRequest("POST", "/api/instances/"+spec.ID+"/rerun", strings.NewReader(string(tooLong)))
+	rec = httptest.NewRecorder()
+	s.mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("oversized handoff request status = %d, want 400: %s", rec.Code, rec.Body.String())
+	}
 }
 
 func TestHandleDeleteProtectedWithConfirmationReturnsConflict(t *testing.T) {
