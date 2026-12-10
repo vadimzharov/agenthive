@@ -166,3 +166,10 @@ Actions that stop or replace the agent say which tasks they affect:
 ![Finished task details and captured output](../images/tasks-06a-finished-output.png)
 
 To run tasks from a script, see the [Tasks API guide](../api/guides/tasks.md).
+
+Every task now gives the agent a short handoff contract in its run-time
+instructions. The agent is asked to write a final Markdown summary after its
+work and validation; this does not change the instructions shown in task
+history. The handoff is collected separately from the task output. The task
+screen does not yet show or configure handoffs; see the [Tasks API guide](../api/guides/tasks.md)
+for the handoff contract and API options.
