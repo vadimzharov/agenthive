@@ -3,7 +3,7 @@ kind: ConfigMap
 metadata:
   name: {{ .Release.Name }}-agent-entrypoint
   labels:
-    agenthive.io/instance-id: {{ .Release.Name | quote }}
+    agenthive.io/instance-id: {{ default .Release.Name .Values.instanceId | quote }}
   namespace: {{ .Release.Namespace }}
 data:
   agenthive-session: |

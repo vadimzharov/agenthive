@@ -2,15 +2,35 @@
   {
     "apiVersion": "v1",
     "data": {
-      "agenthive-session": "#!/bin/sh\n# Shared terminal session launcher for browser ttyd and API-created tabs.\nset -eu\n\nusage() { echo 'usage: agenthive-session [name]' \u003e\u00262; exit 2; }\ndetach=${AGENTHIVE_SESSION_DETACH:-}\n[ \"$#\" -le 1 ] || usage\nname=${1:-agent}\nprintf '%s' \"$name\" | grep -Eq '^[a-z0-9][a-z0-9-]{0,31}$' || usage\n\n# Exec and ttyd clients both receive the same pod environment. Recreate\n# entrypoint-only locale setup before the first tmux server is started.\nexport LANG=C.UTF-8 LC_ALL=C.UTF-8\ncd \"${AGENT_WORKDIR:-/workspace}\" 2\u003e/dev/null || cd /workspace\n\ncase \"${AGENTHIVE_SESSION_AGENT:-}\" in\n  claude) set -- claude --add-dir \"${AGENTHIVE_UPLOADS_DIR:-/workspace/.agenthive-uploads}\" ;;\n  codex) set -- codex ;;\n  opencode) set -- opencode attach http://127.0.0.1:4096 ;;\n  *) echo 'unsupported session agent' \u003e\u00262; exit 1 ;;\nesac\n\nif [ \"$detach\" = 1 ]; then\n  tmux has-session -t \"=$name\" 2\u003e/dev/null \u0026\u0026 { echo 'session already exists' \u003e\u00262; exit 1; }\n  exec tmux start-server \\; set-option -g history-limit 20000 \\; set-option -g mouse on \\; set-option -g set-clipboard on \\; set-option -as terminal-features ',xterm*:hyperlinks' \\; new-session -d -s \"$name\" \"$@\"\nelse\n  exec tmux start-server \\; set-option -g history-limit 20000 \\; set-option -g mouse on \\; set-option -g set-clipboard on \\; set-option -as terminal-features ',xterm*:hyperlinks' \\; new-session -A -s \"$name\" \"$@\"\nfi\n",
-      "claude-entrypoint.sh": "#!/bin/sh\n# Runs directly as UID 1000 (non-root). The /etc/passwd overlay (passwd-init\n# init container) ensures `whoami`, SSH, and other tools resolve the correct\n# user name and home directory. No root phase, no su-exec, no user\n# creation -- the container starts as the agent user.\nset -eu\n\n# No LANG/LC_ALL is set anywhere in this image, so tmux's own UTF-8\n# detection (setlocale(LC_CTYPE, \"\") + nl_langinfo(CODESET) at attach\n# time) sees the \"C\" locale and marks every client utf8=0 -- confirmed\n# live via `tmux list-clients -F '#{client_utf8}'` -- and silently\n# substitutes multi-byte box-drawing/block characters with ASCII \"_\"\n# placeholders for those clients. See opencode-entrypoint.sh's own\n# comment on this flag for the full story: this isn't a ttyd/xterm.js\n# rendering bug, every renderer was correctly drawing the underscores\n# it genuinely received.\nexport LANG=C.UTF-8\nexport LC_ALL=C.UTF-8\n\n# Ensure XDG/config directories exist under the home emptyDir.\n# These writes are all under /home/claude which is a writable emptyDir.\nmkdir -p /home/claude/.claude /home/claude/.cache\n\n# --- AGENTHIVE_SESSION_MIGRATION_START ---\n# Migrate Claude sessions from the previous AGENT_WORKDIR to the current one\n# when the working directory changes (issue #99). Claude Code scopes sessions\n# by cwd: ~/.claude/projects/\u003csanitized-cwd\u003e/. When AGENT_WORKDIR changes\n# (e.g., upgrade from pre-v0.2.0 `/`, or a saved config restored into\n# an instance with a different repo layout), the new cwd's project folder is empty and /resume\n# shows nothing. This migration moves sessions to keep them visible.\n#\n# Test harness: the Go test in internal/instances/session_migration_test.go\n# extracts this function between the markers and runs it against a temp dir.\n_migrate_claude_sessions() {\n    local projects_dir=\"${CLAUDE_CONFIG_DIR:-/home/claude/.claude}/projects\"\n    local last_workdir_file=\"${CLAUDE_CONFIG_DIR:-/home/claude/.claude}/.agenthive-last-workdir\"\n    local current_workdir=\"${AGENT_WORKDIR:-/workspace}\"\n\n    # Sanitize: replace all non-alphanumeric chars with -\n    local current_slug\n    current_slug=$(printf '%s' \"$current_workdir\" | tr -c 'a-zA-Z0-9' '-')\n\n    # Skip if slug exceeds 200 chars (Claude Code hashes longer slugs upstream)\n    if [ \"${#current_slug}\" -gt 200 ]; then\n        echo \"[agenthive-session-migration] slug exceeds 200 chars, skipping migration\"\n        printf '%s' \"$current_workdir\" \u003e \"$last_workdir_file\"\n        return 0\n    fi\n\n    local current_folder=\"$projects_dir/$current_slug\"\n\n    # Determine previous slug\n    local prev_slug=\"\"\n    if [ -f \"$last_workdir_file\" ]; then\n        prev_slug=$(printf '%s' \"$(cat \"$last_workdir_file\")\" | tr -c 'a-zA-Z0-9' '-')\n    elif [ ! -f \"$last_workdir_file\" ]; then\n        # First run after fix: previous workdir was \"/\" for pre-v0.2.0 instances\n        prev_slug=\"-\"\n    fi\n\n    # Only migrate if workdir actually changed\n    if [ -n \"$prev_slug\" ] \u0026\u0026 [ \"$prev_slug\" != \"$current_slug\" ]; then\n        local prev_folder=\"$projects_dir/$prev_slug\"\n        mkdir -p \"$current_folder\"\n\n        if [ -d \"$prev_folder\" ]; then\n            echo \"[agenthive-session-migration] migrating sessions from $prev_slug to $current_slug\"\n\n            # Move transcript files (.jsonl) that don't already exist in target\n            for f in \"$prev_folder\"/*.jsonl; do\n                [ -f \"$f\" ] || continue\n                local base\n                base=$(basename \"$f\")\n                if [ ! -f \"$current_folder/$base\" ]; then\n                    mv \"$f\" \"$current_folder/$base\"\n                    echo \"[agenthive-session-migration] moved $base\"\n                else\n                    echo \"[agenthive-session-migration] $base exists in both folders, keeping both\"\n                fi\n            done\n\n            # Move session subdirectories (\u003cid\u003e/) with subagent transcripts\n            for d in \"$prev_folder\"/*/; do\n                [ -d \"$d\" ] || continue\n                local dname\n                dname=$(basename \"$d\")\n                if [ ! -e \"$current_folder/$dname\" ]; then\n                    mv \"$d\" \"$current_folder/$dname\"\n                    echo \"[agenthive-session-migration] moved dir $dname\"\n                else\n                    echo \"[agenthive-session-migration] dir $dname exists in both folders, keeping both\"\n                fi\n            done\n\n            # Move memory/ if target doesn't have one\n            if [ -d \"$prev_folder/memory\" ] \u0026\u0026 [ ! -e \"$current_folder/memory\" ]; then\n                mv \"$prev_folder/memory\" \"$current_folder/memory\"\n                echo \"[agenthive-session-migration] moved memory/\"\n            elif [ -d \"$prev_folder/memory\" ] \u0026\u0026 [ -e \"$current_folder/memory\" ]; then\n                echo \"[agenthive-session-migration] memory/ exists in both folders, keeping both\"\n            fi\n        fi\n    fi\n\n    # Record current workdir for next time\n    printf '%s' \"$current_workdir\" \u003e \"$last_workdir_file\"\n}\n_migrate_claude_sessions\n# --- AGENTHIVE_SESSION_MIGRATION_END ---\n\n# --- AGENTHIVE_CLAUDE_JSON_MIGRATION_START ---\n# One-time migration of .claude.json into the config PVC (#51, #54).\n# With CLAUDE_CONFIG_DIR=/home/claude/.claude set, Claude Code keeps\n# .claude.json inside the PVC. An instance from before that fix may not\n# have it there yet, so restore it once from the newest backup over 1 KB\n# (smaller ones are post-restart stubs). The marker makes this run only\n# once: a user who later deletes .claude.json on purpose (to reset\n# onboarding or the account) must not get it silently restored. Skipped in\n# task mode, where the config dir is an emptyDir.\n_migrate_claude_json() {\n    local config_dir=\"${1:-/home/claude/.claude}\"\n    local marker=\"$config_dir/.agenthive-claude-json-migrated\"\n\n    if [ ! -f \"$marker\" ]; then\n        if [ ! -f \"$config_dir/.claude.json\" ]; then\n            local best=\"\"\n            local best_suffix=\"\"\n            for f in \"$config_dir\"/backups/.claude.json.backup.*; do\n                [ -f \"$f\" ] || continue\n                local size\n                size=$(wc -c \u003c \"$f\")\n                [ \"$size\" -gt 1024 ] || continue\n                local suffix=\"${f##*.}\"\n                if [ -z \"$best\" ] || [ \"$suffix\" -gt \"$best_suffix\" ] 2\u003e/dev/null; then\n                    best=\"$f\"\n                    best_suffix=\"$suffix\"\n                fi\n            done\n            if [ -n \"$best\" ]; then\n                cp \"$best\" \"$config_dir/.claude.json\"\n            fi\n        fi\n        : \u003e \"$marker\"\n    fi\n}\n\nif [ -z \"${AGENT_TASK_INSTRUCTIONS:-}\" ]; then\n    _migrate_claude_json \"${CLAUDE_CONFIG_DIR:-/home/claude/.claude}\"\nfi\n# --- AGENTHIVE_CLAUDE_JSON_MIGRATION_END ---\n\n# Guarded: with the toolbox off (issue #102) the minimal agent-runtime\n# image has no git at all, and `set -e` would end the container here.\nif command -v git \u003e/dev/null 2\u003e\u00261; then\n    git config --global --get-all safe.directory 2\u003e/dev/null | grep -qxF '*' || git config --global --add safe.directory '*'\nfi\n\n# Start in the workspace, not / (issue #46): the vendor node:22-alpine\n# image has no WORKDIR, so without this tmux -- and the agent inside it --\n# inherits cwd / and never sees the cloned repo. AGENT_WORKDIR comes from\n# the chart (agenthive-instance.agentWorkdir: a single repo's clone\n# subdirectory, else /workspace); fall back to /workspace if it's unset or\n# doesn't exist (e.g. a clone that was later deleted by hand).\ncd \"${AGENT_WORKDIR:-/workspace}\" 2\u003e/dev/null || cd /workspace 2\u003e/dev/null || true\n\n# Task mode (see templates/task-job.yaml): presence of this env var IS\n# the mode switch, same idiom opencode-entrypoint.sh's own task-mode\n# branch uses. Unlike that branch, this one is the ONLY path that ever\n# invokes `claude` directly -- the persistent-mode path below never did\n# (it always wraps claude in ttyd+tmux, with no args passthrough at all),\n# so there's no existing direct-exec behavior this could disturb.\n# --dangerously-skip-permissions: no human in this pod to approve\n# anything, same reasoning --auto gets in opencode's own task-mode\n# invocation -- Claude Code's own docs describe this flag as intended\n# exactly for a sandbox like this one.\nif [ -n \"${AGENT_TASK_INSTRUCTIONS:-}\" ]; then\n    . /etc/agent-entrypoint/task-wait.sh\n    exec claude -p --dangerously-skip-permissions -- \"$AGENT_TASK_INSTRUCTIONS\"\nfi\n\n# tmux, not a bare shell: ttyd normally spawns a fresh process per browser\n# connection, which would kill/fork the actual Claude Code session on\n# every reconnect or second browser tab. `new-session -A` attaches to the\n# existing \"agent\" session if one's already running, so every viewer\n# shares the one real session for as long as this container's been up.\n# -t rendererType=dom: not load-bearing for the actual bug -- see\n# opencode-entrypoint.sh's own comment on this flag and on the LANG/\n# LC_ALL export above it.\n# Clipboard and mouse flags (macOptionClickForcesSelection, set-clipboard\n# on, mouse on, history-limit): see opencode-entrypoint.sh's own comment on\n# them (issues #60, #83). `mouse on` is what makes the wheel scroll here:\n# this agent prints to the normal screen and never asks for the mouse.\nif [ -n \"${TTYD_CREDENTIAL:-}\" ]; then\n    # Issue #557: advertise OSC 8 hyperlink support so tmux passes links through to ttyd.\n    exec ttyd --writable -t rendererType=dom -t macOptionClickForcesSelection=true -a -c \"$TTYD_CREDENTIAL\" /etc/agent-entrypoint/agenthive-session\nelse\n    # Issue #557: advertise OSC 8 hyperlink support so tmux passes links through to ttyd.\n    exec ttyd --writable -t rendererType=dom -t macOptionClickForcesSelection=true -a /etc/agent-entrypoint/agenthive-session\nfi\n",
-      "codex-entrypoint.sh": "#!/bin/sh\n# Runs directly as UID 1000 (non-root). The /etc/passwd overlay (passwd-init\n# init container) ensures `whoami`, SSH, and other tools resolve the correct\n# user name and home directory. No root phase, no su-exec, no user\n# creation -- the container starts as the agent user.\nset -eu\n\n# No LANG/LC_ALL is set anywhere in this image, so tmux's own UTF-8\n# detection (setlocale(LC_CTYPE, \"\") + nl_langinfo(CODESET) at attach\n# time) sees the \"C\" locale and marks every client utf8=0 -- confirmed\n# live via `tmux list-clients -F '#{client_utf8}'` -- and silently\n# substitutes multi-byte box-drawing/block characters with ASCII \"_\"\n# placeholders for those clients. See opencode-entrypoint.sh's own\n# comment on this flag for the full story: this isn't a ttyd/xterm.js\n# rendering bug, every renderer was correctly drawing the underscores\n# it genuinely received.\nexport LANG=C.UTF-8\nexport LC_ALL=C.UTF-8\n\n# Ensure XDG/config directories exist under the home emptyDir.\nmkdir -p /home/codex/.codex /home/codex/.cache/codex/packages /home/codex/.cache/codex/tmp /home/codex/.codex/app-server-daemon\n\n# Remove stale empty SKILL.md stubs left by the kubelet when a skill's\n# subPath mount is removed (issue #733). AgentHive skill files come from\n# ConfigMaps and are never empty; user-written skills are not empty either.\n# The only empty SKILL.md files are leftover mount-point stubs on the PVC.\nfor _skill_dir in /home/codex/.agents/skills/*/; do\n    [ -d \"$_skill_dir\" ] || continue\n    _skill_md=\"$_skill_dir/SKILL.md\"\n    if [ -f \"$_skill_md\" ] \u0026\u0026 [ ! -s \"$_skill_md\" ]; then\n        rm -f \"$_skill_md\"\n    fi\ndone\n\n# --- AGENTHIVE_CODEX_DAEMON_RESET_START ---\n# Clear stale Codex daemon state from a restored saved config. The daemon\n# binary lives in ~/.cache/codex/packages (not saved), while per-pod\n# runtime state (daemon.lock, pid files, stale socket symlinks) lives in\n# ~/.codex/app-server-daemon/ and ~/.codex/app-server-control/ (which IS\n# saved). After a restore, Codex sees the old state, treats the daemon as\n# \"installed but broken\", and refuses to reinstall it (#392). Nothing can\n# be running at container start (/tmp is fresh), so clearing is always safe.\n#\n# Test harness: the Go test in internal/instances/codex_daemon_reset_test.go\n# extracts this function between the markers and runs it against a temp dir.\n_reset_codex_daemon_state() {\n    _codex_home=\"${1:-/home/codex/.codex}\"\n\n    # Remove app-server-control entirely (dir, file, or symlink).\n    _control=\"$_codex_home/app-server-control\"\n    if [ -e \"$_control\" ] || [ -L \"$_control\" ]; then\n        rm -rf \"$_control\"\n    fi\n\n    # Remove everything in app-server-daemon except settings.json.\n    _daemon=\"$_codex_home/app-server-daemon\"\n    if [ -d \"$_daemon\" ]; then\n        for _f in \"$_daemon\"/* \"$_daemon\"/.[!.]* \"$_daemon\"/..?*; do\n            [ -e \"$_f\" ] || [ -L \"$_f\" ] || continue\n            _base=\"${_f##*/}\"\n            [ \"$_base\" = \"settings.json\" ] \u0026\u0026 continue\n            rm -rf \"$_f\"\n        done\n    fi\n}\n_reset_codex_daemon_state\n# --- AGENTHIVE_CODEX_DAEMON_RESET_END ---\n\nif ! node -e 'const fs = require(\"fs\"); const path = \"/home/codex/.codex/app-server-daemon/settings.json\"; let settings = {}; try { const parsed = JSON.parse(fs.readFileSync(path, \"utf8\")); if (!parsed || typeof parsed !== \"object\" || Array.isArray(parsed)) throw new Error(\"expected a JSON object\"); settings = parsed; } catch (error) { if (error.code !== \"ENOENT\") console.error(`Ignoring invalid Codex daemon settings: ${error.message}`); } const updater = settings.updater \u0026\u0026 typeof settings.updater === \"object\" \u0026\u0026 !Array.isArray(settings.updater) ? settings.updater : {}; settings.updater = { ...updater, autoUpdateEnabled: false }; const temporary = `${path}.${process.pid}.tmp`; fs.writeFileSync(temporary, JSON.stringify(settings)); fs.renameSync(temporary, path);'; then\n    printf '%s\\n' 'Unable to disable Codex daemon updates; continuing startup.' \u003e\u00262\nfi\n\nfor path in /home/codex/.codex/packages /home/codex/.codex/.tmp; do\n    if [ -L \"$path\" ] || [ -e \"$path\" ]; then\n        if [ -d \"$path\" ] \u0026\u0026 [ ! -L \"$path\" ]; then\n            rm -rf \"$path\"\n        else\n            rm -f \"$path\"\n        fi\n    fi\ndone\nln -s /home/codex/.cache/codex/packages /home/codex/.codex/packages\nln -s /home/codex/.cache/codex/tmp /home/codex/.codex/.tmp\n\n# Guarded: with the toolbox off (issue #102) the minimal agent-runtime\n# image has no git at all, and `set -e` would end the container here.\nif command -v git \u003e/dev/null 2\u003e\u00261; then\n    git config --global --get-all safe.directory 2\u003e/dev/null | grep -qxF '*' || git config --global --add safe.directory '*'\nfi\n\n# Start in the workspace, not / (issue #46): the vendor node:22-alpine\n# image has no WORKDIR, so without this tmux -- and the agent inside it --\n# inherits cwd / and never sees the cloned repo. AGENT_WORKDIR comes from\n# the chart (agenthive-instance.agentWorkdir: a single repo's clone\n# subdirectory, else /workspace); fall back to /workspace if it's unset or\n# doesn't exist (e.g. a clone that was later deleted by hand).\ncd \"${AGENT_WORKDIR:-/workspace}\" 2\u003e/dev/null || cd /workspace 2\u003e/dev/null || true\n\n# Task mode (see templates/task-job.yaml): same presence-check idiom as\n# opencode-entrypoint.sh/claude-entrypoint.sh's own task-mode branches.\n# --dangerously-bypass-approvals-and-sandbox: no human in this pod to\n# approve anything, same reasoning --auto/--dangerously-skip-permissions\n# get in the other two agents' own task-mode invocations -- Codex's own\n# docs describe this flag as intended for exactly this kind of isolated,\n# unattended environment.\nif [ -n \"${AGENT_TASK_INSTRUCTIONS:-}\" ]; then\n    . /etc/agent-entrypoint/task-wait.sh\n    exec codex exec --dangerously-bypass-approvals-and-sandbox -- \"$AGENT_TASK_INSTRUCTIONS\"\nfi\n\n# tmux, not a bare shell -- same reasoning as claude-entrypoint.sh's own\n# tail: a fresh ttyd-spawned process per browser connection would fork a\n# new Codex session on every reconnect/second tab instead of sharing one.\n# -t rendererType=dom: not load-bearing for the actual bug -- see\n# opencode-entrypoint.sh's own comment on this flag and on the LANG/\n# LC_ALL export above it.\n# Clipboard and mouse flags (macOptionClickForcesSelection, set-clipboard\n# on, mouse on, history-limit): see opencode-entrypoint.sh's own comment on\n# them (issues #60, #83). `mouse on` is what makes the wheel scroll here:\n# Codex now runs on the normal screen (alternate_screen = \"never\" in the\n# system config, issue #375), so tmux handles mouse and selection.\nif [ -n \"${TTYD_CREDENTIAL:-}\" ]; then\n    # Issue #557: advertise OSC 8 hyperlink support so tmux passes links through to ttyd.\n    exec ttyd --writable -t rendererType=dom -t macOptionClickForcesSelection=true -a -c \"$TTYD_CREDENTIAL\" /etc/agent-entrypoint/agenthive-session\nelse\n    # Issue #557: advertise OSC 8 hyperlink support so tmux passes links through to ttyd.\n    exec ttyd --writable -t rendererType=dom -t macOptionClickForcesSelection=true -a /etc/agent-entrypoint/agenthive-session\nfi\n",
-      "opencode-entrypoint.sh": "#!/bin/sh\n# Runs directly as UID 1000 (non-root). The /etc/passwd overlay (passwd-init\n# init container) ensures `whoami`, SSH, and other tools resolve the correct\n# user name and home directory. No root phase, no su-exec, no user\n# creation -- the container starts as the agent user.\nset -eu\n\n# No LANG/LC_ALL is set anywhere in this image, so tmux's own UTF-8\n# detection (setlocale(LC_CTYPE, \"\") + nl_langinfo(CODESET) at attach\n# time) sees the \"C\" locale and marks every client utf8=0 -- confirmed\n# live via `tmux list-clients -F '#{client_utf8}'`. tmux then silently\n# substitutes multi-byte box-drawing/block characters (used by e.g.\n# opencode's own splash logo) with ASCII \"_\" placeholders for those\n# clients, which is what was actually reaching the browser -- not a\n# rendering bug in ttyd/xterm.js at all, every renderer was correctly\n# drawing underscores it genuinely received. Exporting this before ttyd\n# spawns tmux fixes the client-side half of that detection.\nexport LANG=C.UTF-8\nexport LC_ALL=C.UTF-8\n\n# Ensure XDG/config, XDG/data, and XDG/state directories exist. These are\n# on PVCs mounted under /home/opencode and are group-writable from fsGroup:1000.\n# The passwd-init init container pre-creates ~/.local/share, ~/.local/state\n# and ~/.local/bin as UID 1000, so these mkdir calls succeed without the\n# fallback.\nmkdir -p \"$XDG_CONFIG_HOME/opencode\" \"$XDG_DATA_HOME/opencode\" \"$XDG_STATE_HOME/opencode\"\n\n# Mounted repos trip git's dubious-ownership check; opencode shells out to\n# git under the hood so this needs to be set before it runs.\n# Guarded: with the toolbox off (issue #102) the minimal agent-runtime\n# image has no git at all, and `set -e` would end the container here.\nif command -v git \u003e/dev/null 2\u003e\u00261; then\n    git config --global --get-all safe.directory 2\u003e/dev/null | grep -qxF '*' || git config --global --add safe.directory '*'\nfi\n\n# Optional second UI (see values.yaml's opencodeTerminal) -- ttyd+tmux\n# running the bare `opencode` TUI (not `opencode web`), using the exact\n# ttyd/tmux binaries the claude branch's own entrypoint already relies on\n# for its only UI (see agents/agent-tools/Dockerfile). Backgrounded, not\n# exec'd: the web server below stays this script's actual foreground\n# process, so this chart's readiness/liveness probes (which only ever\n# check the web port) keep meaning what they've always meant. tini (PID 1,\n# see statefulset.yaml's `command`) reaps this like any other orphaned\n# child once this shell execs into opencode below.\n# -t rendererType=dom: not load-bearing for the UTF-8/tmux substitution\n# bug above (that was the actual cause of garbled box-drawing/block\n# characters -- this flag was a dead end chased before finding it, left\n# on dom since it's a perfectly reasonable renderer and there's no\n# reason to churn it back to the webgl default).\n#\n# Clipboard (issue #60; the claude/codex entrypoints use the same flags):\n# - macOptionClickForcesSelection=true: lets Option+drag force a terminal\n#   (xterm.js) selection on macOS even while the app has mouse tracking\n#   on, the Mac equivalent of Shift+drag. ttyd defaults it to false.\n# - `set -g set-clipboard on`: tmux's default (\"external\") drops OSC 52\n#   clipboard writes coming from the app inside it, which is how the\n#   opencode TUI copies its own (plain-drag) selection. \"on\" forwards\n#   them to ttyd's xterm.js, where AgentHive's terminal page handles\n#   OSC 52 (web/src/lib/terminalClipboard.js).\n# - `set -g mouse on` (issue #83): with tmux's default (off), the mouse\n#   wheel never reaches tmux's own scrollback -- and xterm.js has none of\n#   its own, since tmux draws on its alternate screen. Claude Code prints\n#   to the normal screen. Codex used to run on the alternate screen with\n#   mouse tracking on (issue #375); the system config now sets\n#   alternate_screen = \"never\" so it also prints to the normal screen and\n#   tmux handles mouse and selection. Opencode only could be scrolled\n#   before because its TUI turns on mouse tracking itself. With \"on\", the\n#   wheel enters copy-mode and scrolls tmux's history, and a plain drag\n#   becomes a tmux selection that set-clipboard turns into OSC 52 on\n#   release. tmux still hands mouse events to an app that asks for them\n#   (the opencode TUI), so opencode behaves as before. Shift+drag\n#   (Option+drag on Mac) still forces a raw xterm.js selection -- the way\n#   to copy on a page that doesn't handle OSC 52, such as the instance's\n#   own public ttyd URL.\n# - `set -g history-limit 20000`: tmux's default keeps only 2000 lines.\n# The options are set before new-session (a new pane's history size comes\n# from history-limit when the pane is created), and re-set harmlessly when\n# -A attaches to an already-running session.\n# - OPENCODE_TUI_CONFIG: opencode's default app_exit keybind is\n#   \"ctrl+c,ctrl+d,\u003cleader\u003eq\", and quitting the TUI ends the tmux session\n#   (it's the session's only process) -- so Ctrl+C meant as \"copy\" killed\n#   the whole terminal. Exit on \u003cleader\u003eq (ctrl+x q) only. opencode merges\n#   this file over the global tui.json, but under project-level ones; set\n#   OPENCODE_TUI_CONFIG yourself (an env credential) to replace it.\nif [ \"${OPENCODE_ENABLE_TERMINAL:-false}\" = \"true\" ]; then\n    if [ -z \"${OPENCODE_TUI_CONFIG:-}\" ]; then\n        OPENCODE_TUI_CONFIG=\"$XDG_STATE_HOME/opencode/agenthive-tui.json\"\n        printf '%s\\n' '{\"$schema\":\"https://opencode.ai/tui.json\",\"keybinds\":{\"app_exit\":\"\u003cleader\u003eq\"}}' \u003e\"$OPENCODE_TUI_CONFIG\"\n        export OPENCODE_TUI_CONFIG\n    fi\n    # ttyd runs the shared session wrapper (agenthive-session) instead of\n    # tmux+opencode directly. The wrapper handles tmux server creation,\n    # session management, and runs `opencode attach http://127.0.0.1:4096`\n    # for every tab, so multiple tabs share the same opencode web server\n    # (issue #516). The web server itself stays as this script's foreground\n    # process (see below), so readiness/liveness probes are unaffected.\n    if [ -n \"${TTYD_CREDENTIAL:-}\" ]; then\n        ttyd --writable -t rendererType=dom -t macOptionClickForcesSelection=true -a -p 7681 -c \"$TTYD_CREDENTIAL\" /etc/agent-entrypoint/agenthive-session \u0026\n    else\n        ttyd --writable -t rendererType=dom -t macOptionClickForcesSelection=true -a -p 7681 /etc/agent-entrypoint/agenthive-session \u0026\n    fi\nfi\n\n# Task mode (see templates/task-job.yaml): presence of this env var IS\n# the mode switch, same \"data presence drives behavior\" idiom\n# buildOpencodeConfigJSON already uses for LLM gateway activation -- not a\n# separate flag to keep in sync. --auto: there's no human in this\n# pod to approve anything, same reasoning --dangerously-skip-permissions\n# gets in claude-entrypoint.sh's own task-mode branch. Returns (doesn't\n# fall through to the persistent-mode exec below) so mode: persistent's\n# behavior is completely untouched when this var is unset.\nif [ -n \"${AGENT_TASK_INSTRUCTIONS:-}\" ]; then\n    . /etc/agent-entrypoint/task-wait.sh\n    cd \"${AGENT_WORKDIR:-/workspace}\" 2\u003e/dev/null || cd /workspace 2\u003e/dev/null || true\n    exec opencode run --auto -- \"$AGENT_TASK_INSTRUCTIONS\"\nfi\n\n# Persistent mode: start in the workspace, same as Claude Code and Codex\n# (issue #623). The chart sets workingDir and AGENT_WORKDIR, but the\n# entrypoint cd's as well so the process cwd is correct even if the\n# container runtime ignores workingDir.\ncd \"${AGENT_WORKDIR:-/workspace}\" 2\u003e/dev/null || cd /workspace 2\u003e/dev/null || true\nexec opencode \"$@\"\n",
+      "agent-cli-install.sh": "#!/bin/sh\n# agent-cli-install (#640): installs an agent CLI from a pinned npm package\n# onto the agent's data volume, once per version. Runs as an init container on\n# the definition's install.baseImage (node + npm). Every input arrives through\n# env vars (never interpolated into this script):\n#   CLI_PACKAGE, CLI_VERSION    exact package and version (required)\n#   CLI_INTEGRITY               sha512 SRI of the package tarball (optional)\n#   CLI_IGNORE_SCRIPTS          \"true\" adds --ignore-scripts\n#   CLI_BIN                     the command to smoke-test with --version\n#   AGENT_CLI_DIR               \u003cdata\u003e/agent-cli\n#   NPM_CONFIG_REGISTRY         optional mirror (fleet setting)\n# The package tarball is verified against CLI_INTEGRITY independently of the\n# registry; its own dependencies (e.g. the platform binary) are resolved and\n# verified by npm against the registry's metadata.\nset -eu\n: \"${CLI_PACKAGE:?}\" \"${CLI_VERSION:?}\" \"${AGENT_CLI_DIR:?}\"\n\ndir=\"$AGENT_CLI_DIR/$CLI_PACKAGE@$CLI_VERSION\"\nif [ -f \"$dir/.complete\" ]; then\n    echo \"agent CLI $CLI_PACKAGE@$CLI_VERSION is already installed\"\n    exit 0\nfi\n\nwork=\"$AGENT_CLI_DIR/.work\"\n# A previous attempt may have died half-way (full volume, network): start clean.\nrm -rf \"$work\" \"$dir.tmp\" \"$dir\"\nmkdir -p \"$work\" \"$(dirname \"$dir\")\"\n\n# On failure, the last line is a one-line summary: the instance's status\n# shows it (terminationMessagePolicy: FallbackToLogsOnError).\nfail() {\n    [ -f \"$work/npm.log\" ] \u0026\u0026 cat \"$work/npm.log\" \u003e\u00262\n    detail=$(grep -m1 -E 'npm (error|ERR!)' \"$work/npm.log\" 2\u003e/dev/null | sed -E 's/^npm (error|ERR!) *//')\n    echo \"agent-cli-install: $1${NPM_CONFIG_REGISTRY:+ (registry $NPM_CONFIG_REGISTRY)}${detail:+: $detail}\" \u003e\u00262\n    exit 1\n}\n\necho \"installing $CLI_PACKAGE@$CLI_VERSION\"\n(cd \"$work\" \u0026\u0026 npm pack --json --pack-destination \"$work\" \"$CLI_PACKAGE@$CLI_VERSION\" \u003e\"$work/pack.json\" 2\u003e\"$work/npm.log\") ||\n    fail \"npm could not download $CLI_PACKAGE@$CLI_VERSION\"\ntarball=$(node -e 'process.stdout.write(JSON.parse(require(\"fs\").readFileSync(process.argv[1],\"utf8\"))[0].filename)' \"$work/pack.json\")\n\nif [ -n \"${CLI_INTEGRITY:-}\" ]; then\n    actual=$(node -e 'const c=require(\"crypto\"),f=require(\"fs\");process.stdout.write(\"sha512-\"+c.createHash(\"sha512\").update(f.readFileSync(process.argv[1])).digest(\"base64\"))' \"$work/$tarball\")\n    if [ \"$actual\" != \"$CLI_INTEGRITY\" ]; then\n        echo \"agent-cli-install: integrity mismatch for $CLI_PACKAGE@$CLI_VERSION: the definition pins $CLI_INTEGRITY, the registry served $actual\" \u003e\u00262\n        exit 1\n    fi\nfi\n\nset -- install -g --prefix \"$dir.tmp\" --omit=dev --no-audit --no-fund\nif [ \"${CLI_IGNORE_SCRIPTS:-false}\" = \"true\" ]; then\n    set -- \"$@\" --ignore-scripts\nfi\nnpm \"$@\" \"$work/$tarball\" \u003e\"$work/npm.log\" 2\u003e\u00261 || fail \"npm could not install $CLI_PACKAGE@$CLI_VERSION\"\ncat \"$work/npm.log\"\nmv \"$dir.tmp\" \"$dir\"\n\nif [ -n \"${CLI_BIN:-}\" ]; then\n    \"$dir/bin/$CLI_BIN\" --version\nfi\ntouch \"$dir/.complete\"\nrm -rf \"$work\"\n\n# Keep only this version of the package.\nfor old in \"$AGENT_CLI_DIR/$CLI_PACKAGE\"@*; do\n    [ \"$old\" = \"$dir\" ] \u0026\u0026 continue\n    rm -rf \"$old\"\ndone\n",
+      "agent-commands.sh": "# Generated by AgentHive from the agent definition (#639). Arguments were\n# shell-quoted by shArg; $VARs inside them expand when a function runs.\nagent_kind=\"web\"\n# The pod's main UI command (\"web\" agents) or the TUI (\"terminal\" agents).\nagent_interactive() {\n    exec \"opencode\" \"web\" \"--hostname\" \"0.0.0.0\" \"--port\" \"4096\"\n}\n# What a terminal tab runs (agenthive-session).\nagent_terminal() {\n    exec \"opencode\" \"attach\" \"http://127.0.0.1:4096\"\n}\n# Task mode: run once with the instructions.\nagent_task() {\n    exec \"opencode\" \"run\" \"--auto\" -- \"$AGENT_TASK_INSTRUCTIONS\"\n}\n",
+      "agent-entrypoint.sh": "#!/bin/sh\n# Generic agent entrypoint (#639), the same for every agent definition.\n# Runs directly as UID 1000; the passwd-init init container's /etc/passwd\n# overlay resolves the user name and home.\n#   1. agent-specific startup steps: setup.sh, from the definition's `setup`\n#      (sourced, so its exports -- e.g. OPENCODE_TUI_CONFIG -- reach the agent);\n#   2. task mode: wait for capabilities, run the definition's task command once;\n#   3. \"terminal\" agents: ttyd + tmux (agenthive-session) is the pod's UI;\n#      \"web\" agents: optional ttyd terminal in the background, then the\n#      agent's own web server.\n# The commands come from agent-commands.sh, rendered per release from the\n# definition (args quoted by shArg; $VARs expand here at runtime).\nset -eu\n\n# Without a UTF-8 locale tmux marks every client utf8=0 and draws \"_\"\n# instead of box-drawing characters (see agenthive-session).\nexport LANG=C.UTF-8\nexport LC_ALL=C.UTF-8\n\n. /etc/agent-entrypoint/agent-files.sh\nagenthive_copy_files\n\n. /etc/agent-entrypoint/setup.sh\n\n# Mounted repos trip git's dubious-ownership check. Guarded: with the\n# toolbox off (issue #102) the minimal runtime has no git, and `set -e`\n# would end the container here.\nif command -v git \u003e/dev/null 2\u003e\u00261; then\n    git config --global --get-all safe.directory 2\u003e/dev/null | grep -qxF '*' || git config --global --add safe.directory '*'\nfi\n\n# Start in the workspace, not / (issue #46): vendor images have no WORKDIR.\n# AGENT_WORKDIR is a single repo's clone subdirectory, else /workspace.\ncd \"${AGENT_WORKDIR:-/workspace}\" 2\u003e/dev/null || cd /workspace 2\u003e/dev/null || true\n\n. /etc/agent-entrypoint/agent-commands.sh\n\n# Task mode (templates/task-job.yaml): this env var IS the mode switch.\nif [ -n \"${AGENT_TASK_INSTRUCTIONS:-}\" ]; then\n    . /etc/agent-entrypoint/task-wait.sh\n    agent_task\nfi\n\n# ttyd + tmux rather than a bare shell: ttyd spawns a process per browser\n# connection, and agenthive-session's `new-session -A` makes every viewer\n# share one real agent session. Flags: issues #60, #83 (clipboard/mouse),\n# #557 (OSC 8 hyperlinks via agenthive-session's tmux options).\nif [ \"$agent_kind\" = web ]; then\n    if [ \"${OPENCODE_ENABLE_TERMINAL:-false}\" = \"true\" ]; then\n        if [ -n \"${TTYD_CREDENTIAL:-}\" ]; then\n            ttyd --writable -t rendererType=dom -t macOptionClickForcesSelection=true -a -p 7681 -c \"$TTYD_CREDENTIAL\" /etc/agent-entrypoint/agenthive-session \u0026\n        else\n            ttyd --writable -t rendererType=dom -t macOptionClickForcesSelection=true -a -p 7681 /etc/agent-entrypoint/agenthive-session \u0026\n        fi\n    fi\n    agent_interactive\nfi\nif [ -n \"${TTYD_CREDENTIAL:-}\" ]; then\n    exec ttyd --writable -t rendererType=dom -t macOptionClickForcesSelection=true -a -c \"$TTYD_CREDENTIAL\" /etc/agent-entrypoint/agenthive-session\nelse\n    exec ttyd --writable -t rendererType=dom -t macOptionClickForcesSelection=true -a /etc/agent-entrypoint/agenthive-session\nfi\n",
+      "agent-files.sh": "#!/bin/sh\n\n# Copy staged seed/replace files listed in a tab-separated manifest.\nagenthive_copy_files() {\n    manifest=${AGENTHIVE_AGENT_FILES_MANIFEST:-/etc/agent-entrypoint/agent-files.tsv}\n    source_dir=${AGENTHIVE_AGENT_FILES_SOURCE:-/etc/agenthive/agent-files}\n    while IFS=\"$(printf '\\t')\" read -r key dest mode; do\n        [ -n \"$key\" ] || continue\n        if ! mkdir -p \"$(dirname \"$dest\")\"; then\n            echo \"agent file copy failed for $key at $dest\" \u003e\u00262\n            return 1\n        fi\n        source=\"$source_dir/$key\"\n        if [ \"$mode\" = seed ] \u0026\u0026 [ -e \"$dest\" ]; then\n            continue\n        fi\n        if [ \"$mode\" = replace ]; then\n            tmp=\"${dest}.agenthive-tmp-$$\"\n            if ! cp \"$source\" \"$tmp\" || ! chmod 0644 \"$tmp\" || ! mv \"$tmp\" \"$dest\"; then\n                rm -f \"$tmp\"\n                echo \"agent file copy failed for $key at $dest\" \u003e\u00262\n                return 1\n            fi\n        elif [ \"$mode\" = seed ]; then\n            if ! cp \"$source\" \"$dest\" || ! chmod 0644 \"$dest\"; then\n                echo \"agent file copy failed for $key at $dest\" \u003e\u00262\n                return 1\n            fi\n        else\n            echo \"agent file copy failed for $key at $dest: unknown mode\" \u003e\u00262\n            return 1\n        fi\n    done \u003c \"$manifest\"\n}\n",
+      "agent-files.tsv": "",
+      "agenthive-session": "#!/bin/sh\n# Shared terminal session launcher for browser ttyd and API-created tabs.\nset -eu\n\nusage() { echo 'usage: agenthive-session [name]' \u003e\u00262; exit 2; }\ndetach=${AGENTHIVE_SESSION_DETACH:-}\n[ \"$#\" -le 1 ] || usage\nname=${1:-agent}\nprintf '%s' \"$name\" | grep -Eq '^[a-z0-9][a-z0-9-]{0,31}$' || usage\n\n# Exec and ttyd clients both receive the same pod environment. Recreate\n# entrypoint-only locale setup before the first tmux server is started.\nexport LANG=C.UTF-8 LC_ALL=C.UTF-8\ncd \"${AGENT_WORKDIR:-/workspace}\" 2\u003e/dev/null || cd /workspace\n\n# The tab runs the definition's terminal command (agent_terminal in\n# agent-commands.sh, rendered per release). A new shell sources it, so the\n# command's $VARs (e.g. $AGENTHIVE_UPLOADS_DIR) expand at runtime.\n# AGENTHIVE_ENTRYPOINT_DIR exists for tests; the pod mounts /etc/agent-entrypoint.\nexport AGENTHIVE_ENTRYPOINT_DIR=\"${AGENTHIVE_ENTRYPOINT_DIR:-/etc/agent-entrypoint}\"\nset -- /bin/sh -c '. \"$AGENTHIVE_ENTRYPOINT_DIR/agent-commands.sh\" \u0026\u0026 agent_terminal'\n\nif [ \"$detach\" = 1 ]; then\n  tmux has-session -t \"=$name\" 2\u003e/dev/null \u0026\u0026 { echo 'session already exists' \u003e\u00262; exit 1; }\n  exec tmux start-server \\; set-option -g history-limit 20000 \\; set-option -g mouse on \\; set-option -g set-clipboard on \\; set-option -as terminal-features ',xterm*:hyperlinks' \\; new-session -d -s \"$name\" \"$@\"\nelse\n  exec tmux start-server \\; set-option -g history-limit 20000 \\; set-option -g mouse on \\; set-option -g set-clipboard on \\; set-option -as terminal-features ',xterm*:hyperlinks' \\; new-session -A -s \"$name\" \"$@\"\nfi\n",
+      "setup.sh": "# Startup steps specific to opencode, sourced by the generic agent-entrypoint.sh\n# (#639) before the agent starts. Moved unchanged from the old per-agent\n# entrypoint script; the Go tests extract the marked functions from here.\n\n# Ensure XDG/config, XDG/data, and XDG/state directories exist. These are\n# on PVCs mounted under /home/opencode and are group-writable from fsGroup:1000.\n# The passwd-init init container pre-creates ~/.local/share, ~/.local/state\n# and ~/.local/bin as UID 1000, so these mkdir calls succeed without the\n# fallback.\nmkdir -p \"$XDG_CONFIG_HOME/opencode\" \"$XDG_DATA_HOME/opencode\" \"$XDG_STATE_HOME/opencode\"\n\n# OPENCODE_TUI_CONFIG (only with the optional terminal): opencode's default app_exit keybind is\n#   \"ctrl+c,ctrl+d,\u003cleader\u003eq\", and quitting the TUI ends the tmux session\n#   (it's the session's only process) -- so Ctrl+C meant as \"copy\" killed\n#   the whole terminal. Exit on \u003cleader\u003eq (ctrl+x q) only. opencode merges\n#   this file over the global tui.json, but under project-level ones; set\n#   OPENCODE_TUI_CONFIG yourself (an env credential) to replace it.\nif [ \"${OPENCODE_ENABLE_TERMINAL:-false}\" = \"true\" ]; then\n    if [ -z \"${OPENCODE_TUI_CONFIG:-}\" ]; then\n        OPENCODE_TUI_CONFIG=\"$XDG_STATE_HOME/opencode/agenthive-tui.json\"\n        printf '%s\\n' '{\"$schema\":\"https://opencode.ai/tui.json\",\"keybinds\":{\"app_exit\":\"\u003cleader\u003eq\"}}' \u003e\"$OPENCODE_TUI_CONFIG\"\n        export OPENCODE_TUI_CONFIG\n    fi\nfi\n",
       "task-wait.sh": "#!/bin/sh\n# Shared readiness wait for task-mode instances. Sourced by each agent's\n# entrypoint in the task-mode branch, before the CLI is invoked. Uses\n# POSIX sh only (no bashisms -- the opencode image may not have bash).\n#\n# Expects AGENTHIVE_TASK_READINESS_TIMEOUT_SECONDS (default 300) and\n# AGENTHIVE_BUILDKIT_ENABLED (true/false) to be set by the chart.\n# BUILDKIT_HOST and REGISTRY_HOST come from the pod env.\n#\n# Exit codes: 42 = buildkitd timeout, 43 = registry timeout.\n\nwait_for_workload() {\n    workload=$1\n    probe=$2\n    timeout=${AGENTHIVE_TASK_READINESS_TIMEOUT_SECONDS:-300}\n    case \"$timeout\" in\n        ''|*[!0-9]*) printf 'WARNING: invalid readiness timeout %s, using 300s\\n' \"$timeout\" \u003e\u00262; timeout=300 ;;\n    esac\n    elapsed=0\n    next_log=0\n    while [ \"$elapsed\" -lt \"$timeout\" ]; do\n        if sh -c \"$probe\" \u003e/dev/null 2\u003e\u00261; then\n            printf '%s ready after %ss\\n' \"$workload\" \"$elapsed\"\n            return 0\n        fi\n        if [ \"$elapsed\" -ge \"$next_log\" ]; then\n            printf 'waiting for %s… (%ss)\\n' \"$workload\" \"$elapsed\"\n            next_log=$((next_log + 12))\n        fi\n        sleep 1\n        elapsed=$((elapsed + 1))\n    done\n    printf 'timed out waiting for %s after %ss\\n' \"$workload\" \"$timeout\" \u003e\u00262\n    return 1\n}\n\nif [ -n \"${BUILDKIT_HOST:-}\" ] \u0026\u0026 [ \"${AGENTHIVE_BUILDKIT_ENABLED:-false}\" = \"true\" ]; then\n    wait_for_workload buildkitd 'buildctl debug workers' || exit 42\nfi\nif [ -n \"${REGISTRY_HOST:-}\" ]; then\n    wait_for_workload registry 'curl --fail --silent --show-error \"http://${REGISTRY_HOST}/v2/\"' || exit 43\nfi\n"
     },
     "kind": "ConfigMap",
     "metadata": {
+      "labels": {
+        "agenthive.io/instance-id": "bcdfghjklmnp"
+      },
       "name": "test-agent-entrypoint",
+      "namespace": "default"
+    }
+  },
+  {
+    "apiVersion": "v1",
+    "data": {
+      "opencode.json-091519ede9": "{\n  \"a\": 1,\n  \"model\": \"llm/m1\",\n  \"provider\": {\n    \"llm\": {\n      \"models\": {\n        \"m1\": {},\n        \"m2\": {}\n      },\n      \"name\": \"LLM gateway\",\n      \"npm\": \"@ai-sdk/openai-compatible\",\n      \"options\": {\n        \"apiKey\": \"{env:LLM_API_KEY}\",\n        \"baseURL\": \"http://llm\"\n      }\n    }\n  }\n}\n"
+    },
+    "kind": "ConfigMap",
+    "metadata": {
+      "labels": {
+        "agenthive.io/instance-id": "bcdfghjklmnp"
+      },
+      "name": "test-agent-files",
       "namespace": "default"
     }
   },
@@ -48,6 +68,9 @@
     "apiVersion": "v1",
     "kind": "PersistentVolumeClaim",
     "metadata": {
+      "labels": {
+        "agenthive.io/instance-id": "bcdfghjklmnp"
+      },
       "name": "test-buildkitd-cache",
       "namespace": "hive-bcdfghjklmnp-build"
     },
@@ -68,7 +91,7 @@
     "kind": "Deployment",
     "metadata": {
       "labels": {
-        "agenthive.io/instance-id": "test"
+        "agenthive.io/instance-id": "bcdfghjklmnp"
       },
       "name": "test-buildkitd",
       "namespace": "hive-bcdfghjklmnp-build"
@@ -86,6 +109,7 @@
       "template": {
         "metadata": {
           "labels": {
+            "agenthive.io/instance-id": "bcdfghjklmnp",
             "app": "test-buildkitd"
           }
         },
@@ -353,12 +377,21 @@
         "helm.sh/hook": "pre-install",
         "helm.sh/hook-delete-policy": "hook-succeeded"
       },
+      "labels": {
+        "agenthive.io/instance-id": "bcdfghjklmnp",
+        "agenthive.io/live-labels": "1"
+      },
       "name": "test-clone-repo",
       "namespace": "default"
     },
     "spec": {
       "backoffLimit": 0,
       "template": {
+        "metadata": {
+          "labels": {
+            "agenthive.io/instance-id": "bcdfghjklmnp"
+          }
+        },
         "spec": {
           "automountServiceAccountToken": false,
           "containers": [
@@ -424,7 +457,7 @@
                   "value": "/opt/agent-tools/root/usr/libexec/git-core"
                 }
               ],
-              "image": ":",
+              "image": "ghcr.io/anomalyco/opencode:1.19.6",
               "name": "clone",
               "securityContext": {
                 "allowPrivilegeEscalation": false,
@@ -472,7 +505,7 @@
                 "-c",
                 "set -eu\nAGENT_USER=opencode\nHOME_DIR=/home/opencode\n# Copy image's /etc/passwd, drop any UID 1000 line, then append\n# the correct agent user entry.\nawk -F: '$3 != 1000' /etc/passwd \u003e /tmp/passwd-overlay/passwd\necho \"${AGENT_USER}:x:1000:1000::${HOME_DIR}:/bin/sh\" \u003e\u003e /tmp/passwd-overlay/passwd\n# Copy image's /etc/group, drop any GID 1000 line, then append\n# the correct agent group entry.\nawk -F: '$3 != 1000' /etc/group \u003e /tmp/passwd-overlay/group\necho \"${AGENT_USER}:x:1000:\" \u003e\u003e /tmp/passwd-overlay/group\n"
               ],
-              "image": ":",
+              "image": "ghcr.io/anomalyco/opencode:1.19.6",
               "name": "passwd-init",
               "securityContext": {
                 "allowPrivilegeEscalation": false,
@@ -603,17 +636,6 @@
   },
   {
     "apiVersion": "v1",
-    "data": {
-      "opencode.json": "{\n  \"a\": 1,\n  \"model\": \"llm/m1\",\n  \"provider\": {\n    \"llm\": {\n      \"models\": {\n        \"m1\": {},\n        \"m2\": {}\n      },\n      \"name\": \"LLM gateway\",\n      \"npm\": \"@ai-sdk/openai-compatible\",\n      \"options\": {\n        \"apiKey\": \"{env:LLM_API_KEY}\",\n        \"baseURL\": \"http://llm\"\n      }\n    }\n  }\n}\n"
-    },
-    "kind": "ConfigMap",
-    "metadata": {
-      "name": "test-opencode-config",
-      "namespace": "default"
-    }
-  },
-  {
-    "apiVersion": "v1",
     "kind": "Service",
     "metadata": {
       "name": "opencode-dev-terminal",
@@ -639,6 +661,9 @@
       "annotations": {
         "helm.sh/resource-policy": "keep"
       },
+      "labels": {
+        "agenthive.io/instance-id": "bcdfghjklmnp"
+      },
       "name": "cfg",
       "namespace": "default"
     },
@@ -660,6 +685,9 @@
     "metadata": {
       "annotations": {
         "helm.sh/resource-policy": "keep"
+      },
+      "labels": {
+        "agenthive.io/instance-id": "bcdfghjklmnp"
       },
       "name": "dat",
       "namespace": "default"
@@ -683,6 +711,9 @@
       "annotations": {
         "helm.sh/resource-policy": "keep"
       },
+      "labels": {
+        "agenthive.io/instance-id": "bcdfghjklmnp"
+      },
       "name": "wsp",
       "namespace": "default"
     },
@@ -702,6 +733,9 @@
     "apiVersion": "v1",
     "kind": "Secret",
     "metadata": {
+      "labels": {
+        "agenthive.io/instance-id": "bcdfghjklmnp"
+      },
       "name": "opencode-dev-server-auth",
       "namespace": "default"
     },
@@ -739,6 +773,9 @@
     },
     "kind": "ConfigMap",
     "metadata": {
+      "labels": {
+        "agenthive.io/instance-id": "bcdfghjklmnp"
+      },
       "name": "test-skill-buildkitd",
       "namespace": "default"
     }
@@ -750,6 +787,9 @@
     },
     "kind": "ConfigMap",
     "metadata": {
+      "labels": {
+        "agenthive.io/instance-id": "bcdfghjklmnp"
+      },
       "name": "test-skill-opencode-config",
       "namespace": "default"
     }
@@ -761,6 +801,9 @@
     },
     "kind": "ConfigMap",
     "metadata": {
+      "labels": {
+        "agenthive.io/instance-id": "bcdfghjklmnp"
+      },
       "name": "test-skill-s1",
       "namespace": "default"
     }
@@ -772,6 +815,9 @@
     },
     "kind": "ConfigMap",
     "metadata": {
+      "labels": {
+        "agenthive.io/instance-id": "bcdfghjklmnp"
+      },
       "name": "test-skill-uploads",
       "namespace": "default"
     }
@@ -782,6 +828,7 @@
     "metadata": {
       "labels": {
         "agenthive.io/instance-id": "bcdfghjklmnp",
+        "agenthive.io/live-labels": "1",
         "agenthive.io/role": "agent"
       },
       "name": "opencode-dev",
@@ -802,6 +849,7 @@
           },
           "labels": {
             "agenthive.io/buildkit-client": "true",
+            "agenthive.io/instance-id": "bcdfghjklmnp",
             "app": "opencode-dev"
           }
         },
@@ -809,24 +857,13 @@
           "automountServiceAccountToken": false,
           "containers": [
             {
-              "args": [
-                "web",
-                "--hostname",
-                "0.0.0.0",
-                "--port",
-                "4096"
-              ],
               "command": [
                 "/opt/agent-runtime/bin/tini",
                 "--",
                 "/bin/sh",
-                "/etc/agent-entrypoint/opencode-entrypoint.sh"
+                "/etc/agent-entrypoint/agent-entrypoint.sh"
               ],
               "env": [
-                {
-                  "name": "AGENTHIVE_SESSION_AGENT",
-                  "value": "opencode"
-                },
                 {
                   "name": "AGENTHIVE_UPLOADS_DIR",
                   "value": "/home/opencode/.local/share/opencode/agenthive-uploads"
@@ -838,18 +875,6 @@
                 {
                   "name": "HOME",
                   "value": "/home/opencode"
-                },
-                {
-                  "name": "XDG_CONFIG_HOME",
-                  "value": "/home/opencode/.config"
-                },
-                {
-                  "name": "XDG_DATA_HOME",
-                  "value": "/home/opencode/.local/share"
-                },
-                {
-                  "name": "XDG_STATE_HOME",
-                  "value": "/home/opencode/.local/state"
                 },
                 {
                   "name": "PATH",
@@ -892,6 +917,22 @@
                   "value": "true"
                 },
                 {
+                  "name": "TZ",
+                  "value": "UTC"
+                },
+                {
+                  "name": "XDG_CONFIG_HOME",
+                  "value": "/home/opencode/.config"
+                },
+                {
+                  "name": "XDG_DATA_HOME",
+                  "value": "/home/opencode/.local/share"
+                },
+                {
+                  "name": "XDG_STATE_HOME",
+                  "value": "/home/opencode/.local/state"
+                },
+                {
                   "name": "GOPATH",
                   "value": "/home/opencode/.local/share/opencode/go"
                 },
@@ -910,10 +951,6 @@
                 {
                   "name": "DOCKER_CONFIG",
                   "value": "/home/opencode/.docker"
-                },
-                {
-                  "name": "TZ",
-                  "value": "UTC"
                 },
                 {
                   "name": "GIT_CONFIG_GLOBAL",
@@ -944,7 +981,7 @@
                   }
                 }
               ],
-              "image": ":",
+              "image": "ghcr.io/anomalyco/opencode:1.19.6",
               "livenessProbe": {
                 "initialDelaySeconds": 15,
                 "periodSeconds": 20,
@@ -1056,6 +1093,11 @@
                   "subPath": "group"
                 },
                 {
+                  "mountPath": "/home/opencode/.ssh",
+                  "name": "ssh-staging",
+                  "subPath": "ssh"
+                },
+                {
                   "mountPath": "/home/opencode/.docker",
                   "name": "docker-config",
                   "readOnly": true
@@ -1082,14 +1124,9 @@
                 },
                 {
                   "mountPath": "/home/opencode/.config/opencode/opencode.json",
-                  "name": "opencode-config",
+                  "name": "agent-files",
                   "readOnly": true,
-                  "subPath": "opencode.json"
-                },
-                {
-                  "mountPath": "/home/opencode/.ssh",
-                  "name": "ssh-staging",
-                  "subPath": "ssh"
+                  "subPath": "opencode.json-091519ede9"
                 }
               ],
               "workingDir": "/workspace"
@@ -1102,7 +1139,7 @@
                 "-c",
                 "set -eu\nAGENT_USER=opencode\nHOME_DIR=/home/opencode\n# Copy image's /etc/passwd, drop any UID 1000 line, then append\n# the correct agent user entry.\nawk -F: '$3 != 1000' /etc/passwd \u003e /tmp/passwd-overlay/passwd\necho \"${AGENT_USER}:x:1000:1000::${HOME_DIR}:/bin/sh\" \u003e\u003e /tmp/passwd-overlay/passwd\n# Copy image's /etc/group, drop any GID 1000 line, then append\n# the correct agent group entry.\nawk -F: '$3 != 1000' /etc/group \u003e /tmp/passwd-overlay/group\necho \"${AGENT_USER}:x:1000:\" \u003e\u003e /tmp/passwd-overlay/group\n# Pre-create parent directories of every nested mount under home\n# so they stay owned by UID 1000 (this init container runs as 1000).\n# Without this, the runtime creates them as root when the subPath\n# mount is applied, making ~/.local/bin, ~/.local/state, etc.\n# unwritable for the agent user.\nmkdir -p \"${HOME_DIR}/.local/share\" \"${HOME_DIR}/.local/state\" \"${HOME_DIR}/.local/bin\"\nmkdir -p \"${HOME_DIR}/.config\" \"${HOME_DIR}/.claude\" \"${HOME_DIR}/.codex\"\nmkdir -p \"${HOME_DIR}/.agents/skills\" \"${HOME_DIR}/.cache\" \"${HOME_DIR}/.ssh\"\n"
               ],
-              "image": ":",
+              "image": "ghcr.io/anomalyco/opencode:1.19.6",
               "name": "passwd-init",
               "securityContext": {
                 "allowPrivilegeEscalation": false,
@@ -1337,9 +1374,9 @@
             },
             {
               "configMap": {
-                "name": "test-opencode-config"
+                "name": "test-agent-files"
               },
-              "name": "opencode-config"
+              "name": "agent-files"
             }
           ]
         }

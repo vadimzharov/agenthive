@@ -4,7 +4,7 @@ kind: ConfigMap
 metadata:
   name: {{ .Release.Name }}-agent-files
   labels:
-    agenthive.io/instance-id: {{ .Release.Name | quote }}
+    agenthive.io/instance-id: {{ default .Release.Name .Values.instanceId | quote }}
   namespace: {{ .Release.Namespace }}
 data:
   {{- range .Values.agent.files }}

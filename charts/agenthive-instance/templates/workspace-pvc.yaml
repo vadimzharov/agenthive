@@ -23,7 +23,7 @@ metadata:
   name: {{ .Release.Name }}-workspace
   namespace: {{ .Release.Namespace }}
   labels:
-    agenthive.io/instance-id: {{ .Release.Name | quote }}
+    agenthive.io/instance-id: {{ default .Release.Name .Values.instanceId | quote }}
   annotations:
     "helm.sh/hook": pre-install
     "helm.sh/hook-weight": "-5"
