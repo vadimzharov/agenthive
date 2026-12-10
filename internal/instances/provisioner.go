@@ -1105,6 +1105,11 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 		return checkCreateWarnings{}, err
 	}
 
+	// Node scheduling validation (issue #793).
+	if err := p.validateCreateNodeScheduling(ctx, req); err != nil {
+		return checkCreateWarnings{}, err
+	}
+
 	// Validate capabilities map against catalog (#324).
 	if err := p.validateCreateCapabilities(ctx, req); err != nil {
 		return checkCreateWarnings{}, err
@@ -1577,6 +1582,10 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	if err := p.validateUpdateGating(ctx, req, existing); err != nil {
 		return nil, err
 	}
+	// Node scheduling validation (issue #793).
+	if err := p.validateUpdateNodeScheduling(ctx, req); err != nil {
+		return nil, err
+	}
 	metadataOnly := req
 	metadataOnly.Tags = nil
 	metadataOnly.DeletionProtection = nil
@@ -1663,6 +1672,20 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	spec.RuntimeClassName = firstNonEmpty(req.RuntimeClassName, spec.RuntimeClassName)
 	if req.ReadOnlyRootFilesystem != nil {
 		spec.ReadOnlyRootFilesystem = *req.ReadOnlyRootFilesystem
+	}
+	// Node scheduling (issue #793): clear stored values when setting is off,
+	// apply request values when setting is on.
+	allowed, _ := p.agentSettings.GetAllowNodeScheduling(ctx)
+	if !allowed {
+		spec.NodeSelector = nil
+		spec.Tolerations = nil
+	} else {
+		if req.NodeSelector != nil {
+			spec.NodeSelector = *req.NodeSelector
+		}
+		if req.Tolerations != nil {
+			spec.Tolerations = req.Tolerations
+		}
 	}
 	spec.ImageRepository = firstNonEmpty(req.ImageRepository, spec.ImageRepository)
 	spec.ImageTag = firstNonEmpty(req.ImageTag, spec.ImageTag)
