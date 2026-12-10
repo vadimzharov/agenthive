@@ -23,7 +23,7 @@ rules:
   # namespaces when podSecurityLevel changes.
   - apiGroups: [""]
     resources: ["namespaces"]
-    verbs: ["get", "list", "create", "update", "delete"]
+    verbs: ["get", "list", "watch", "create", "update", "delete"]
 
   # Secrets: the ssh/env Secrets AgentHive writes directly (see
   # internal/instances/secrets.go), the server-auth Secret the
@@ -32,7 +32,7 @@ rules:
   # Secrets in the target namespace.
   - apiGroups: [""]
     resources: ["secrets"]
-    verbs: ["get", "list", "create", "update", "patch", "delete"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
 
   # ConfigMaps: AgentHive's own desired-state Store (see
   # internal/instances/store.go, kept in AgentHive's own namespace) and
@@ -40,7 +40,7 @@ rules:
   # namespace.
   - apiGroups: [""]
     resources: ["configmaps"]
-    verbs: ["get", "list", "create", "update", "patch", "delete"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
 
   # cert-manager's Certificate is read-only input to the internal TLS
   # controller; the chart owns its lifecycle.
@@ -64,7 +64,7 @@ rules:
   # PVC RBAC needed for those.
   - apiGroups: [""]
     resources: ["persistentvolumeclaims"]
-    verbs: ["get", "list", "create", "update", "patch", "delete"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
 
   # PersistentVolumes: AgentHive patches spec.persistentVolumeReclaimPolicy
   # to Retain on the PVs backing an instance's PVCs when that instance has
@@ -107,7 +107,7 @@ rules:
   # directly rather than through a chart install.
   - apiGroups: [""]
     resources: ["pods"]
-    verbs: ["get", "list", "create", "delete"]
+    verbs: ["get", "list", "watch", "create", "delete"]
   - apiGroups: [""]
     resources: ["pods/log"]
     verbs: ["get"]

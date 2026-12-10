@@ -822,7 +822,13 @@ BuildKit are not changed by the option. The setting is off by default; see
   section for the full rule-by-rule breakdown and compromise analysis. Its
   AgentInstance controller also **watches** Kubernetes StatefulSets and Jobs
   cluster-wide, but caches only the ones labelled
-  `agenthive.io/instance-id` (the agents' own).
+  `agenthive.io/instance-id` (the agents' own). The agent list cache watches
+  Kubernetes Pods, persistent volume claims, namespaces, Secrets and
+  ConfigMaps cluster-wide using the same instance-ID label selector. Selectors
+  reduce normal cached content; they are not an authorization boundary.
+  Secrets and ConfigMaps are cached as metadata only, without their data
+  payloads. The ClusterRole therefore needs `watch` on these five kinds in
+  addition to its existing `get` and `list` permissions.
 - **AgentHive's own namespace holds its records and some secret material.**
   See the [Storage reference](storage.md#secret-material-and-apis) for the
   storage inventory and sensitive-data boundaries. A namespaced Role (`charts/agenthive/templates/role.yaml`) grants it the

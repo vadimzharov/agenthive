@@ -132,6 +132,16 @@ the combined `status.phase` (what `kubectl get agentinstances` shows), the
 `Ready` condition, and, for a task, its result: the Job finishing is what
 triggers capturing its output. The API reads the phase from status.
 
+**The agent list reads a separate live-state cache.** It selects Kubernetes
+Namespaces, StatefulSets, Jobs, Deployments, Pods and persistent volume claims
+by `agenthive.io/instance-id`; Secrets and ConfigMaps are watched as
+metadata-only objects. The `agenthive.io/live-labels: "1"` marker identifies
+objects whose list results are authoritative, including authoritative
+absence. Before the cache's first sync, the list reads directly. During a
+watch relist it serves the last synchronized snapshot. An unlabeled legacy
+pod is read directly only while a persistent workload reports replicas; an
+unlabeled PVC is read directly until its agent has the authority marker.
+
 **It says why a workload isn't ready** (issue #42). `status.workloadMessage`
 comes from the agent's pod rather than the StatefulSet's replica count: the
 first stuck container, init containers first (`agent: CrashLoopBackOff
