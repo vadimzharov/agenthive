@@ -2025,6 +2025,16 @@ func (p *Provisioner) UpdateInstance(ctx context.Context, id string, restart boo
 		}
 	}
 
+	// Node scheduling (issue #793): clear stored values when setting is off.
+	allowed, _ := p.agentSettings.GetAllowNodeScheduling(ctx)
+	if !allowed && (len(spec.NodeSelector) > 0 || len(spec.Tolerations) > 0) {
+		spec.NodeSelector = nil
+		spec.Tolerations = nil
+		if err := p.store.SaveSpec(ctx, *spec, ""); err != nil {
+			return nil, fmt.Errorf("clearing node scheduling values: %w", err)
+		}
+	}
+
 	// Trigger a fresh apply with a new request annotation. The controller
 	// will re-render using the stored spec and current chart/settings.
 	reqID, err := newRequestID()
