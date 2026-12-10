@@ -26,8 +26,20 @@ func TestValidateNodeScheduling(t *testing.T) {
 		{name: "seconds with NoExecute valid", tolerations: []Toleration{{Key: "x", Operator: "Exists", Effect: "NoExecute", TolerationSeconds: &seconds}}},
 		{name: "20 selectors valid", selector: map[string]string{}},
 		{name: "21 selectors rejected", selector: map[string]string{}, wantErr: "maximum 20"},
-		{name: "20 tolerations valid", tolerations: make([]Toleration, 20)},
-		{name: "21 tolerations rejected", tolerations: make([]Toleration, 21), wantErr: "maximum 20"},
+		{name: "20 tolerations valid", tolerations: func() []Toleration {
+			v := make([]Toleration, 20)
+			for i := range v {
+				v[i].Operator = "Exists"
+			}
+			return v
+		}()},
+		{name: "21 tolerations rejected", tolerations: func() []Toleration {
+			v := make([]Toleration, 21)
+			for i := range v {
+				v[i].Operator = "Exists"
+			}
+			return v
+		}(), wantErr: "maximum 20"},
 	}
 	for i := 0; i < 20; i++ {
 		cases[11].selector["key"+string(rune('a'+i))] = "value"
