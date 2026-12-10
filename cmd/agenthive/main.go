@@ -231,7 +231,8 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	if err := addLiveStateCache(mgr, provisioner); err != nil {
+	liveStateCache, err := addLiveStateCache(mgr, provisioner)
+	if err != nil {
 		return err
 	}
 	// Seed built-in AgentCapability objects before the controller starts.
@@ -425,7 +426,7 @@ func run() error {
 		if discoveryErr != nil {
 			return fmt.Errorf("creating metrics discovery client: %w", discoveryErr)
 		}
-		source := &metrics.KubernetesSource{Discovery: discoveryClient, Dynamic: dyn, Cache: mgr.GetCache()}
+		source := &metrics.KubernetesSource{Discovery: discoveryClient, Dynamic: dyn, Cache: liveStateCache}
 		go func() {
 			if !mgr.GetCache().WaitForCacheSync(ctx) {
 				return

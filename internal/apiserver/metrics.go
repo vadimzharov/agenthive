@@ -1,6 +1,7 @@
 package apiserver
 
 import (
+	"fmt"
 	"net/http"
 	"time"
 
@@ -34,6 +35,18 @@ func (s *Server) handleInstanceMetrics(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
+	}
+	cutoff := time.Now().Add(-period)
+	seen := make(map[string]bool, len(samples))
+	for _, sample := range samples {
+		seen[fmt.Sprintf("%d/%s/%s", sample.Time.UnixNano(), sample.Pod, sample.Container)] = true
+	}
+	for _, sample := range m.Recent(spec.ID, cutoff) {
+		key := fmt.Sprintf("%d/%s/%s", sample.Time.UnixNano(), sample.Pod, sample.Container)
+		if !seen[key] {
+			samples = append(samples, sample)
+			seen[key] = true
+		}
 	}
 	type key struct {
 		Component string `json:"component"`

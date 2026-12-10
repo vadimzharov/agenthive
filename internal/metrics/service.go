@@ -83,3 +83,15 @@ func (s *Service) remember(id string, samples []Sample, now time.Time) {
 	}
 	s.recent[id] = append(kept, samples...)
 }
+
+func (s *Service) Recent(id string, since time.Time) []Sample {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]Sample, 0, len(s.recent[id]))
+	for _, sample := range s.recent[id] {
+		if !sample.Time.Before(since) {
+			out = append(out, sample)
+		}
+	}
+	return out
+}
