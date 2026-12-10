@@ -64,7 +64,7 @@ describe("classifyWheelEvent", () => {
     const dimensions = { contentW: 800, contentH: 600, containerW: 800, containerH: 600 };
     const target = wheelPanTarget(view, { dx: 0, dy: 10 }, dimensions);
     assert.deepEqual(target, { x: 0, y: 0 });
-    assert.deepEqual(wheelPanTarget(view, { dx: 0, dy: 10 }, dimensions), view);
+    assert.deepEqual(wheelPanTarget(view, { dx: 0, dy: 10 }, dimensions), { x: 0, y: 0 });
   });
 });
 
