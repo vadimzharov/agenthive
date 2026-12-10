@@ -85,6 +85,12 @@ func TestTaskReadinessEnvVars(t *testing.T) {
 			if envMap["AGENTHIVE_TASK_READINESS_TIMEOUT_SECONDS"] != "120" {
 				t.Errorf("agent=%s: AGENTHIVE_TASK_READINESS_TIMEOUT_SECONDS = %q, want 120", agentType, envMap["AGENTHIVE_TASK_READINESS_TIMEOUT_SECONDS"])
 			}
+			if envMap["AGENTHIVE_HANDOFF_FILE"] == "" || envMap["AGENTHIVE_HANDOFF_MAX_BYTES"] != "8192" {
+				t.Errorf("agent=%s: handoff env = %q / %q, want a file and default limit 8192", agentType, envMap["AGENTHIVE_HANDOFF_FILE"], envMap["AGENTHIVE_HANDOFF_MAX_BYTES"])
+			}
+			if strings.Contains(strings.Join(c.Command, " ")+" "+strings.Join(c.Args, " "), "exec claude") || strings.Contains(strings.Join(c.Command, " ")+" "+strings.Join(c.Args, " "), "exec codex") || strings.Contains(strings.Join(c.Command, " ")+" "+strings.Join(c.Args, " "), "exec opencode") {
+				t.Errorf("agent=%s: task Job wrapper must run the CLI without exec", agentType)
+			}
 		}
 	}
 }

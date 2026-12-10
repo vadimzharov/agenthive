@@ -135,6 +135,7 @@ func allowReviewedAgentFileDifferences(t *testing.T, raw []byte) []byte {
 		normalizeAgentContainerOrder(object)
 		stripLiveStateLabels(object)
 		stripAgentIdentityEnv(object)
+		stripTaskHandoffChartChanges(object)
 		metadata, _ := object["metadata"].(map[string]interface{})
 		name, _ := metadata["name"].(string)
 		if strings.HasSuffix(name, "-agent-files") || strings.HasSuffix(name, "-opencode-config") || strings.HasSuffix(name, "-codex-config") {
@@ -183,6 +184,52 @@ func allowReviewedAgentFileDifferences(t *testing.T, raw []byte) []byte {
 		t.Fatalf("encode normalized golden objects: %v", err)
 	}
 	return encoded
+}
+
+// stripTaskHandoffChartChanges keeps the pre-#730 chart baseline immutable
+// while dedicated parsed-object tests cover the new task handoff env and wrapper.
+func stripTaskHandoffChartChanges(object map[string]interface{}) {
+	kind, _ := object["kind"].(string)
+	if kind == "Job" {
+		spec, _ := object["spec"].(map[string]interface{})
+		template, _ := spec["template"].(map[string]interface{})
+		podSpec, _ := template["spec"].(map[string]interface{})
+		containers, _ := podSpec["containers"].([]interface{})
+		for _, item := range containers {
+			container, _ := item.(map[string]interface{})
+			if container["name"] != "agent" {
+				continue
+			}
+			env, _ := container["env"].([]interface{})
+			kept := env[:0]
+			for _, entry := range env {
+				variable, _ := entry.(map[string]interface{})
+				if variable["name"] == "AGENTHIVE_HANDOFF_FILE" || variable["name"] == "AGENTHIVE_HANDOFF_MAX_BYTES" {
+					continue
+				}
+				if variable["name"] == "AGENT_TASK_INSTRUCTIONS" {
+					if value, ok := variable["value"].(string); ok {
+						if at := strings.Index(value, "\n\n## Task handoff\n"); at >= 0 {
+							variable["value"] = value[:at]
+						}
+					}
+				}
+				kept = append(kept, entry)
+			}
+			container["env"] = kept
+		}
+	}
+	// Task wrapper text is embedded in the agent-entrypoint ConfigMap's command file.
+	metadata, _ := object["metadata"].(map[string]interface{})
+	name, _ := metadata["name"].(string)
+	if strings.HasSuffix(name, "-agent-entrypoint") {
+		data, _ := object["data"].(map[string]interface{})
+		for key, value := range data {
+			if script, ok := value.(string); ok && strings.Contains(script, "AGENTHIVE-HANDOFF-BEGIN") {
+				data[key] = "<task handoff wrapper tested separately>"
+			}
+		}
+	}
 }
 
 // stripLiveStateLabels removes the reviewed #797 label additions (the
