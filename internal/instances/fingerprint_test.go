@@ -367,3 +367,31 @@ func TestChartHashRealChartIgnoresCommentOnlyEdits(t *testing.T) {
 		t.Fatalf("comment-only edits to %d files changed the chart hash", edited)
 	}
 }
+
+func TestNodeSchedulingFingerprintTracksEffectiveValues(t *testing.T) {
+	spec := StoredSpec{AgentType: AgentOpenCode, Mode: "persistent", NodeSelector: map[string]string{"pool.example.com/type": "agents"}, Tolerations: []Toleration{{Key: "dedicated", Operator: "Equal", Value: "agents", Effect: "NoSchedule"}}}
+	on := computeRenderedWith(spec, renderInputs{allowNodeScheduling: true})
+	if on == nil || on.HarnessHashes["nodeScheduling"] == "" {
+		t.Fatal("enabled scheduling values must be fingerprinted")
+	}
+	off := computeRenderedWith(spec, renderInputs{allowNodeScheduling: false})
+	if off == nil {
+		t.Fatal("persistent render fingerprint missing")
+	}
+	if _, ok := off.HarnessHashes["nodeScheduling"]; ok {
+		t.Fatal("disabled setting must omit nodeScheduling fingerprint")
+	}
+	if got := ComputeUpdateReasons(on, on.ChartHash, off.HarnessHashes); !contains(got, "node scheduling") {
+		t.Fatalf("setting transition reasons = %v, want node scheduling", got)
+	}
+	for _, inputs := range []renderInputs{{allowNodeScheduling: false}, {allowNodeScheduling: true}} {
+		empty := computeRenderedWith(StoredSpec{AgentType: AgentOpenCode, Mode: "persistent"}, inputs)
+		if _, ok := empty.HarnessHashes["nodeScheduling"]; ok {
+			t.Errorf("empty values with allow=%v were fingerprinted", inputs.allowNodeScheduling)
+		}
+	}
+	withoutValues := computeRenderedWith(StoredSpec{AgentType: AgentOpenCode, Mode: "persistent"}, renderInputs{allowNodeScheduling: true})
+	if got := ComputeUpdateReasons(withoutValues, withoutValues.ChartHash, computeRenderedWith(StoredSpec{AgentType: AgentOpenCode, Mode: "persistent"}, renderInputs{}).HarnessHashes); len(got) != 0 {
+		t.Fatalf("agent without scheduling values reported update: %v", got)
+	}
+}
