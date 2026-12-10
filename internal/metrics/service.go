@@ -95,3 +95,26 @@ func (s *Service) Recent(id string, since time.Time) []Sample {
 	}
 	return out
 }
+
+func (s *Service) pruneRecent(existing map[string]bool, now time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cutoff := now.Add(-time.Hour)
+	for id, samples := range s.recent {
+		if !existing[id] {
+			delete(s.recent, id)
+			continue
+		}
+		kept := samples[:0]
+		for _, sample := range samples {
+			if !sample.Time.Before(cutoff) {
+				kept = append(kept, sample)
+			}
+		}
+		if len(kept) == 0 {
+			delete(s.recent, id)
+		} else {
+			s.recent[id] = kept
+		}
+	}
+}

@@ -169,6 +169,7 @@ func (s *Service) Run(ctx context.Context, source MetricsSource, cacheSynced fun
 			log.Printf("metrics: cleanup agent list failed: %v", err)
 			return
 		}
+		s.pruneRecent(existing, time.Now())
 		n, err := s.Store.Cleanup(true, true, existing, time.Now())
 		if err != nil {
 			log.Printf("metrics: cleanup failed: %v", err)

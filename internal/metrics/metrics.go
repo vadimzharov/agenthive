@@ -52,15 +52,33 @@ func Attribute(pod *corev1.Pod, namespaceLabels map[string]string) (Attribution,
 	}
 	if component == "" {
 		name := strings.ToLower(pod.Name)
+		app := strings.ToLower(pod.Labels["app"])
 		switch {
 		case strings.Contains(name, "buildkit"):
 			component = "buildkit"
-		case strings.Contains(name, "clone"):
+		case strings.Contains(name, "clone") || strings.Contains(app, "clone"):
 			component = "clone-job"
-		case strings.Contains(name, "task"):
+		case strings.Contains(name, "task") || strings.Contains(app, "task"):
 			component = "task"
-		default:
+		case pod.Labels["agenthive.io/role"] == "agent":
 			component = "agent"
+		default:
+			for _, owner := range pod.OwnerReferences {
+				if owner.Kind == "StatefulSet" {
+					component = "agent"
+					break
+				}
+				if owner.Kind == "Job" {
+					component = "other"
+					break
+				}
+			}
+			if component == "" && (strings.HasPrefix(name, "opencode-") || strings.HasPrefix(name, "claude-") || strings.HasPrefix(name, "codex-")) {
+				component = "agent"
+			}
+			if component == "" {
+				component = "other"
+			}
 		}
 	}
 	return Attribution{id, component}, true

@@ -23,6 +23,11 @@ func TestAttribute(t *testing.T) {
 	if _, ok := Attribute(pod, map[string]string{InstanceIDLabel: "abc", CapabilityLabel: "k8s-sandbox"}); ok {
 		t.Fatal("sandbox was attributed")
 	}
+	pod.Name = "custom-extra-0"
+	a, ok = Attribute(pod, map[string]string{InstanceIDLabel: "abc"})
+	if !ok || a.Component != "other" {
+		t.Fatalf("unrecognized pod component = %#v, %v", a, ok)
+	}
 }
 
 func TestCleanupSafetyAndNames(t *testing.T) {
