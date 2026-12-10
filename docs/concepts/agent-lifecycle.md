@@ -19,6 +19,8 @@ flowchart LR
 
 The API accepts the change and the controller reports progress and outcome in status. For an API client, follow `requestId` until it matches `observedRequestId`, or request a wait where supported (`internal/instances/reconcile.go`; [API: following a change](../api/index.md)).
 
+When an agent is created with a repository, the chart runs a one-time Kubernetes Job to clone it into the workspace volume before creating the agent workload. Helm allows 15 minutes for the hook, including volume binding, scheduling and image pulls. Once the clone script starts, all repository clones share a 10-minute deadline (`cloneRepo.timeoutSeconds`, default `600`); the deadline is not consumed while the pod waits for its volume or image.
+
 ## 2. Changing one agent
 
 An edit saves the merged spec and triggers a controller apply. The controller reapplies credentials and policies, renders current values, and runs Helm upgrade in the existing per-agent release (`internal/instances/provisioner.go`, `internal/instances/reconcile.go`). This updates the release in place; it does not replace the namespace or release.
@@ -94,6 +96,7 @@ Task mode is a one-shot Job, not a persistent agent StatefulSet. It does not rep
 ## 7. Troubleshooting
 
 - **`reconcileError` / API `applyError`:** inspect `GET /api/instances/{id}` (or the list) for `applyError`, `phase`, `steps`, `requestId` and `observedRequestId`. The controller records the failed step and retries with backoff; fix the cause with an edit or correct the dependency, then watch status until the request is observed (`internal/instances/reconcile.go`, `internal/instances/types.go`).
+- **Repository setup is taking time:** while the clone pod is waiting for storage, status reports `pending: waiting for volumes (unbound PersistentVolumeClaims)`. Once cloning starts, status shows its elapsed time from the clone container start; the live details response also includes that container's `startedAt` timestamp. A clone that exceeds its 10-minute budget reports `git clone timed out after 10m`; check that the repository is reachable and any required credential is valid, then create a new agent after correcting the problem. Other clone failures include the command's error in the agent's apply status.
 - **Restart pending seems stuck:** check the instance's `pendingReasons` and `restarting` fields, then inspect its pod and recent events in the Status/details view (`GET /api/instances/{id}/details`). The state is computed live from pod revisions and consumed Secret/ConfigMap write times, not a stored flag. If it is safe to interrupt the agent, call `POST /api/instances/{id}/restart`; wait for the workload to become ready (`internal/instances/restart.go`).
 - **Inspect the render fingerprint:** the AgentHive REST response exposes the comparison as `updateAvailable` (`renderedBy`, `current`, `reasons`), not the raw fingerprint. To inspect raw `status.renderedWith`, query the Kubernetes API for the AgentInstance custom resource, for example: `kubectl -n agenthive get agentinstance <id> -o jsonpath='{.status.renderedWith}'`. The `<id>` is the instance ID, not its display name (`api/v1alpha1/agentinstance_types.go`).
 

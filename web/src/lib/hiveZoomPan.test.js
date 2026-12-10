@@ -4,8 +4,12 @@ import {
   MIN_ZOOM,
   MAX_ZOOM,
   DRAG_THRESHOLD,
-  zoomDeltaFromWheel,
+  classifyWheelEvent,
+  NOTCH_ZOOM_FACTOR,
   exponentialZoom,
+  wheelZoomTarget,
+  wheelPanTarget,
+  wheelPanConsumes,
   zoomTowardCursor,
   clampPan,
 } from "./hiveZoomPan.js";
@@ -24,43 +28,69 @@ describe("hiveZoomPan constants", () => {
   });
 });
 
-describe("zoomDeltaFromWheel", () => {
-  it("returns { isZoom: true, delta } for ctrl+wheel", () => {
-    const r = zoomDeltaFromWheel({ deltaY: -100, deltaMode: 1, ctrlKey: true, metaKey: false });
-    assert.strictEqual(r.isZoom, true);
-    assert.ok(typeof r.delta === "number");
+describe("classifyWheelEvent", () => {
+  it("zooms for line-mode mouse wheel notches", () => {
+    assert.equal(classifyWheelEvent({ deltaY: -3, deltaMode: 1 }).kind, "zoom");
   });
 
-  it("returns { isZoom: true, delta } for meta+wheel", () => {
-    const r = zoomDeltaFromWheel({ deltaY: -100, deltaMode: 1, ctrlKey: false, metaKey: true });
-    assert.strictEqual(r.isZoom, true);
+  for (const deltaY of [-100, 100, -120, 120]) {
+    it(`zooms for pixel-mode mouse notch ${deltaY}`, () => {
+      const result = classifyWheelEvent({ deltaY, deltaX: 0, deltaMode: 0 });
+      assert.equal(result.kind, "zoom");
+      assert.equal(Math.sign(result.delta), -Math.sign(deltaY));
+    });
+  }
+
+  it("zooms for Ctrl/Cmd wheel and trackpad pinch", () => {
+    assert.equal(classifyWheelEvent({ deltaY: -0.5, deltaMode: 0, ctrlKey: true }).kind, "zoom");
+    assert.equal(classifyWheelEvent({ deltaY: -0.5, deltaMode: 0, metaKey: true }).kind, "zoom");
   });
 
-  it("returns { isZoom: false } for plain wheel", () => {
-    const r = zoomDeltaFromWheel({ deltaY: -100, deltaMode: 1, ctrlKey: false, metaKey: false });
-    assert.strictEqual(r.isZoom, false);
+  it("pans for small and fractional pixel-mode trackpad swipes", () => {
+    assert.deepEqual(classifyWheelEvent({ deltaY: 4, deltaX: 0, deltaMode: 0 }), { kind: "pan", dx: 0, dy: -4 });
+    assert.deepEqual(classifyWheelEvent({ deltaY: 0.5, deltaX: -1.25, deltaMode: 0 }), { kind: "pan", dx: 1.25, dy: -0.5 });
   });
 
-  it("normalizes lines (deltaMode=1) by ×16", () => {
-    const r = zoomDeltaFromWheel({ deltaY: -1, deltaMode: 1, ctrlKey: true, metaKey: false });
-    assert.ok(r.isZoom);
-    assert.ok(r.delta > 0);
+  it("zooms one fixed step per mouse notch, whatever its reported size", () => {
+    for (const ev of [{ deltaY: -3, deltaMode: 1 }, { deltaY: -1, deltaMode: 2 }, { deltaY: -40, deltaX: 0, deltaMode: 0 }, { deltaY: -100, deltaX: 0, deltaMode: 0 }, { deltaY: -120, deltaX: 0, deltaMode: 0, ctrlKey: true }]) {
+      const result = classifyWheelEvent(ev);
+      assert.equal(result.kind, "zoom");
+      assert.ok(Math.abs(Math.exp(result.delta) - NOTCH_ZOOM_FACTOR) < 1e-9, `step for ${JSON.stringify(ev)}`);
+    }
+    assert.ok(Math.abs(Math.exp(classifyWheelEvent({ deltaY: 100, deltaX: 0, deltaMode: 0 }).delta) - 1 / NOTCH_ZOOM_FACTOR) < 1e-9);
   });
 
-  it("normalizes pages (deltaMode=2) by ×containerHeight", () => {
-    const r = zoomDeltaFromWheel({ deltaY: -1, deltaMode: 2, ctrlKey: true, metaKey: false }, 600);
-    assert.ok(r.isZoom);
-    assert.ok(r.delta > 0);
+  it("keeps trackpad pinch continuous", () => {
+    const small = classifyWheelEvent({ deltaY: -2.5, deltaMode: 0, ctrlKey: true });
+    const large = classifyWheelEvent({ deltaY: -10.5, deltaMode: 0, ctrlKey: true });
+    assert.ok(small.delta > 0 && large.delta > small.delta);
   });
 
-  it("negative deltaY (scroll up) gives positive delta (zoom in)", () => {
-    const r = zoomDeltaFromWheel({ deltaY: -100, deltaMode: 1, ctrlKey: true, metaKey: false });
-    assert.ok(r.delta > 0);
+  it("normalizes line and page zoom deltas", () => {
+    assert.ok(classifyWheelEvent({ deltaY: -1, deltaMode: 1 }).delta > 0);
+    assert.ok(classifyWheelEvent({ deltaY: -1, deltaMode: 2 }, 600).delta > 0);
   });
 
-  it("positive deltaY (scroll down) gives negative delta (zoom out)", () => {
-    const r = zoomDeltaFromWheel({ deltaY: 100, deltaMode: 1, ctrlKey: true, metaKey: false });
-    assert.ok(r.delta < 0);
+  it("leaves zooming at either limit to the page", () => {
+    assert.equal(wheelZoomTarget(MIN_ZOOM, -1), MIN_ZOOM);
+    assert.equal(wheelZoomTarget(MAX_ZOOM, 1), MAX_ZOOM);
+  });
+
+  it("leaves a pan event to the page when the pan is clamped", () => {
+    const view = { x: 0, y: 0, zoom: 1 };
+    const dimensions = { contentW: 1600, contentH: 600, containerW: 800, containerH: 600 };
+    const target = wheelPanTarget(view, { dx: 0, dy: 10 }, dimensions);
+    assert.deepEqual(target, { x: 0, y: 0 });
+    assert.deepEqual(wheelPanTarget(view, { dx: 0, dy: 10 }, dimensions), { x: 0, y: 0 });
+    assert.equal(wheelPanConsumes(view, target, { dx: 0, dy: 10 }), false);
+  });
+
+  it("lets a clamped axis scroll the page while panning on the other axis", () => {
+    const view = { x: 0, y: 0, zoom: 1 };
+    const dimensions = { contentW: 1600, contentH: 600, containerW: 800, containerH: 600 };
+    const target = wheelPanTarget(view, { dx: -5, dy: 10 }, dimensions);
+    assert.deepEqual(target, { x: -5, y: 0 });
+    assert.equal(wheelPanConsumes(view, target, { dx: -5, dy: 10 }), false);
   });
 });
 

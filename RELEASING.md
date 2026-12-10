@@ -143,16 +143,18 @@ prerelease tags do not.
        (version always equals appVersion which always equals the app version);
    - bumps the **pinned agent CLI versions** of the built-in agent
      definitions in `internal/agentseeds/seeds/` to the latest stable
-     releases (#640), so new agents don't fall behind (Claude Code and Codex
-     release about weekly):
+     releases (#640), so new agents don't fall behind (Claude Code, Codex and pi
+     release regularly):
      ```sh
      npm view @anthropic-ai/claude-code version   # then:
      npm view @anthropic-ai/claude-code@<ver> dist.integrity
      npm view @openai/codex version
      npm view @openai/codex@<ver> dist.integrity
+     npm view @earendil-works/pi-coding-agent version
+     npm view @earendil-works/pi-coding-agent@<ver> dist.integrity
      ```
-     Set `install.npm.version` and `install.npm.integrity` in `claude.yaml`
-     and `codex.yaml`. For opencode, pin `install.image` in `opencode.yaml`
+     Set `install.npm.version` and `install.npm.integrity` in `claude.yaml`,
+     `codex.yaml` and `pi.yaml`. For opencode, pin `install.image` in `opencode.yaml`
      to the tag whose digest equals `latest`'s (compare
      `crane digest ghcr.io/anomalyco/opencode:latest` with the candidate
      tag's digest), and set the same tag in `agentProfiles`

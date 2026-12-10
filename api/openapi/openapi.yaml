@@ -7198,6 +7198,9 @@ components:
         restarts:
           type: integer
           format: int32
+        startedAt:
+          type: string
+          format: date-time
         lastReason:
           type: string
         lastExitCode:

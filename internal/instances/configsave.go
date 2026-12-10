@@ -33,7 +33,7 @@ func (p *Provisioner) SaveConfig(ctx context.Context, instanceID, savedConfigNam
 		return nil, fmt.Errorf("loading instance: %w", err)
 	}
 
-	profile := agentProfiles[spec.AgentType]
+	profile := p.agentProfile(ctx, spec.AgentType)
 	if profile.ConfigHomePath == "" {
 		return nil, fmt.Errorf("saving a config is not supported for %q instances", spec.AgentType)
 	}

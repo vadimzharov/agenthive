@@ -97,7 +97,7 @@ menu with additional actions:
   [Tasks on persistent agents](tasks.md#tasks-on-persistent-agents).
   Disabled while the agent is stopped.
 - **Save config** saves a snapshot of the agent's config to start future
-  agents from. Claude Code and Codex snapshots include login and session
+  agents from. Claude Code, Codex and pi snapshots include login and session
   history; opencode snapshots include config files only. See
   [Saved configs](credentials.md#saved-configs). Disabled while the agent
   is stopped.
@@ -295,9 +295,10 @@ hex to see the skill's name and description. An agent has room for 18 hexes arou
 capabilities and skills than that, the last hex shows **+N** and its
 tooltip lists the rest.
 
-Zoom the map with **Ctrl**+scroll (or **⌘**+scroll on macOS), or pinch on a
-trackpad. Zoom follows the pointer and ranges from 30% to 400%; regular
-scrolling still scrolls the page. Drag to pan the map. A drag does not open
+Use the mouse wheel to zoom toward the pointer, or hold **Ctrl** (or **⌘** on
+macOS) while scrolling. Pinch on a trackpad to zoom, and use a two-finger
+swipe to pan the map. Zoom ranges from 30% to 400%; once it reaches either
+limit, scrolling continues the page. Drag to pan the map. A drag does not open
 an agent, while a click does. The bottom-right controls are **Zoom in**,
 **Zoom out** and **Fit to view**; the last returns the map to 100% and its
 starting position.

@@ -552,7 +552,11 @@ func (p *Provisioner) cloneHookStatus(ctx context.Context, spec StoredSpec) stri
 	detail := podData.Phase
 	for _, condition := range podData.Conditions {
 		if condition.Type == string(corev1.PodScheduled) && condition.Status == string(corev1.ConditionFalse) && condition.Message != "" {
-			detail += " (" + condition.Message + ")"
+			if podData.Phase == string(corev1.PodPending) && strings.Contains(strings.ToLower(condition.Message), "unbound immediate persistentvolumeclaims") {
+				detail = "pending: waiting for volumes (unbound PersistentVolumeClaims)"
+			} else {
+				detail += " (" + condition.Message + ")"
+			}
 			break
 		}
 	}
@@ -569,11 +573,23 @@ func (p *Provisioner) cloneHookStatus(ctx context.Context, spec StoredSpec) stri
 			if container.ExitCode != nil {
 				code = int(*container.ExitCode)
 			}
-			detail = fmt.Sprintf("failed (exit %d)", code)
+			if strings.Contains(container.Message, "git clone timed out after") {
+				detail = strings.ReplaceAll(container.Message, "\037", " ")
+			} else {
+				detail = fmt.Sprintf("failed (exit %d)", code)
+			}
 			break
 		}
 		if container.State == "running" && container.Name == "clone" {
-			detail = "running for " + time.Since(pod.CreationTimestamp.Time).Round(time.Second).String() + " (git clone still running)"
+			startedAt := container.StartedAt
+			if startedAt == nil {
+				startedAt = podData.StartedAt
+			}
+			if startedAt != nil {
+				detail = "running for " + time.Since(startedAt.Time).Round(time.Second).String() + " (git clone still running)"
+			} else {
+				detail = "running (git clone still running)"
+			}
 		}
 	}
 	return truncate("hook clone-repo: pod "+detail, 240)

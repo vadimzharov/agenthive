@@ -26,12 +26,12 @@ import (
 
 // mutatingHandlerTimeout bounds how long a mutating operation (Create,
 // Update, Delete, Restart) may run before being forcibly cancelled.
-// Must be comfortably above helmutil.hookTimeout (5m) plus any
+// Must be comfortably above the Helm hook timeout (15m) plus any
 // restoreConfig time, so that a slow clone hook is not the thing that
 // trips the deadline and recreates the race from issue #26
 // (RunWithContext returns early, Helm keeps going, rollback runs
-// concurrently). 15m gives a wide margin.
-const mutatingHandlerTimeout = 15 * time.Minute
+// concurrently). 20m gives a wide margin.
+const mutatingHandlerTimeout = 20 * time.Minute
 
 // detachedContext creates a context that survives client disconnect.
 // r.Context() is cancelled when the HTTP client goes away, which would

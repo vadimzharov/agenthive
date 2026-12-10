@@ -91,6 +91,7 @@ sets its own interface, config files and installation method.
 | **opencode** | Web UI + optional terminal | `opencode.json` | Container image |
 | **Claude Code** | Terminal only | `.claude/commands` / settings | Pinned npm package |
 | **Codex CLI** | Terminal only | `.codex/config.toml` | Pinned npm package |
+| **pi** | Terminal only | `~/.pi/agent/models.json`, `settings.json`, `auth.json` and sessions | Pinned npm package |
 
 Under **Advanced → Agent image**, image-based definitions allow an admin to
 override the repository and tag. npm-based definitions show their pinned
@@ -129,11 +130,18 @@ agents. Choose **None** to use the agent's own provider configuration.
 
 The endpoint stores its Base URL and models, not a key. For the built-in
 gateway wiring, attach an environment credential named `LLM_API_KEY` for
-opencode and Codex, or `ANTHROPIC_API_KEY` for Claude. Its value must match
-the gateway's configured authentication. AgentHive doesn't configure other
-gateway auth schemes: use the agent's own provider configuration or login
-flow when the gateway expects different headers or credentials. See
-[LLM gateway credential names](#llm-gateway-credential-names).
+opencode, Codex and pi, or `ANTHROPIC_API_KEY` for Claude. Its value must
+match the gateway's configured authentication. For pi, AgentHive generates
+`models.json` and seeds `settings.json` with the selected default provider
+and model. These files, `/login` credentials in `auth.json`, and pi sessions
+are included in Save config. Provider logins made with `/login` do not need
+an entry in the generated `models.json`. A later gateway change does not
+change pi's default model; choose a different model with `/model` in the
+terminal. pi tasks use print mode and plain text output; Continue passes the
+same pi session ID (the combined print-mode behavior is pending live
+verification). AgentHive doesn't configure other gateway auth schemes: use
+the agent's own provider configuration or login flow when the gateway expects
+different headers or credentials. See [LLM gateway credential names](#llm-gateway-credential-names).
 
 **Make this the default model** (opencode only): when you select a saved
 LLM endpoint for a new agent, this is checked by default. The endpoint's
@@ -610,7 +618,7 @@ you want those tools to use the sandbox account.
 ### LLM gateway credential names
 
 With the built-in gateway wiring, attach an environment credential named
-`LLM_API_KEY` for **opencode** and **Codex CLI**, or `ANTHROPIC_API_KEY`
+`LLM_API_KEY` for **opencode**, **Codex CLI** and **pi**, or `ANTHROPIC_API_KEY`
 for **Claude Code**. The value is whatever that gateway expects (often a
 virtual key), not necessarily a provider API key. Codex's generated system
 config references `LLM_API_KEY`; its user config can override the system

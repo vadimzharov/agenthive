@@ -250,11 +250,26 @@ func (s *AgentSettingsStore) Get(ctx context.Context, agentType AgentType) (repo
 	return repository, tag, nil
 }
 
-// GetAll returns every known agent type's effective default, in
-// AllAgentTypes' stable order -- what the Settings panel and the
-// create-form's agent-select auto-fill both fetch in one call.
+// settingAgentTypes returns the legacy agent list before definitions are
+// available, and the current built-in seed list once definition-backed
+// settings are active.
+func (s *AgentSettingsStore) settingAgentTypes() []AgentType {
+	if s.definitions == nil {
+		return AllAgentTypes()
+	}
+	seeds := agentseeds.Seeds()
+	types := make([]AgentType, 0, len(seeds))
+	for _, seed := range seeds {
+		types = append(types, AgentType(seed.ID))
+	}
+	return types
+}
+
+// GetAll returns every built-in definition's effective default in seed order
+// once definitions are available, or the legacy agent list before then.
 func (s *AgentSettingsStore) GetAll(ctx context.Context) ([]AgentImageDefault, error) {
-	out := make([]AgentImageDefault, 0, len(agentProfiles))
+	types := s.settingAgentTypes()
+	out := make([]AgentImageDefault, 0, len(types))
 	var legacy map[string]string
 	if s.definitions == nil {
 		var err error
@@ -263,7 +278,7 @@ func (s *AgentSettingsStore) GetAll(ctx context.Context) ([]AgentImageDefault, e
 			return nil, err
 		}
 	}
-	for _, t := range AllAgentTypes() {
+	for _, t := range types {
 		repository, tag, _, _, _, display := s.definitionDefaults(ctx, t)
 		if legacy != nil {
 			if legacy[string(t)+".repository"] != "" {
@@ -288,8 +303,12 @@ func (s *AgentSettingsStore) GetAll(ctx context.Context) ([]AgentImageDefault, e
 // one write path into the ConfigMap, so that's the only place that check
 // needs to happen.
 func (s *AgentSettingsStore) Set(ctx context.Context, agentType AgentType, repository, tag string) error {
-	if _, ok := agentProfiles[agentType]; !ok {
-		return fmt.Errorf("unknown agentType %q", agentType)
+	if s.definitions == nil {
+		if _, ok := agentProfiles[agentType]; !ok {
+			return fmt.Errorf("unknown agentType %q", agentType)
+		}
+	} else if _, ok := agentseeds.CanonicalSeed(string(agentType)); !ok {
+		return fmt.Errorf("unknown built-in agentType %q", agentType)
 	}
 	if s.definitions == nil {
 		return s.updateConfigMapData(ctx, func(data map[string]string) {
@@ -376,7 +395,8 @@ func (s *AgentSettingsStore) GetResourceDefaults(ctx context.Context, agentType 
 // resource defaults, in AllAgentTypes' stable order -- what the Settings
 // panel's Agent resources tile fetches in one call.
 func (s *AgentSettingsStore) GetAllResourceDefaults(ctx context.Context) ([]AgentResourceDefault, error) {
-	out := make([]AgentResourceDefault, 0, len(agentProfiles))
+	types := s.settingAgentTypes()
+	out := make([]AgentResourceDefault, 0, len(types))
 	var legacy map[string]string
 	if s.definitions == nil {
 		var err error
@@ -385,7 +405,7 @@ func (s *AgentSettingsStore) GetAllResourceDefaults(ctx context.Context) ([]Agen
 			return nil, err
 		}
 	}
-	for _, t := range AllAgentTypes() {
+	for _, t := range types {
 		_, _, requestsCPU, requestsMemory, limitsMemory, display := s.definitionDefaults(ctx, t)
 		if legacy != nil {
 			if legacy[string(t)+".resources.requestsCpu"] != "" {
@@ -412,8 +432,12 @@ func (s *AgentSettingsStore) GetAllResourceDefaults(ctx context.Context) ([]Agen
 // SetResourceDefaults saves one agent type's resource override -- same
 // create-ConfigMap-if-missing-else-update shape as Set.
 func (s *AgentSettingsStore) SetResourceDefaults(ctx context.Context, agentType AgentType, requestsCPU, requestsMemory, limitsMemory string) error {
-	if _, ok := agentProfiles[agentType]; !ok {
-		return fmt.Errorf("unknown agentType %q", agentType)
+	if s.definitions == nil {
+		if _, ok := agentProfiles[agentType]; !ok {
+			return fmt.Errorf("unknown agentType %q", agentType)
+		}
+	} else if _, ok := agentseeds.CanonicalSeed(string(agentType)); !ok {
+		return fmt.Errorf("unknown built-in agentType %q", agentType)
 	}
 	if s.definitions == nil {
 		return s.updateConfigMapData(ctx, func(data map[string]string) {

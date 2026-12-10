@@ -275,6 +275,85 @@ func TestWorkloadStatePhase(t *testing.T) {
 	}
 }
 
+func TestWorkloadStatePhaseDuringRollout(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now()
+	old := metav1.NewTime(now.Add(-10 * time.Minute))
+	new := metav1.NewTime(now.Add(-30 * time.Second))
+	deleting := metav1.NewTime(now.Add(-time.Minute))
+
+	for _, kind := range []string{"Deployment", "StatefulSet"} {
+		for _, tc := range []struct {
+			name  string
+			pods  []*corev1.Pod
+			phase Phase
+		}{
+			{
+				name: "terminating old pod", phase: PhaseProvisioning,
+				pods: []*corev1.Pod{{ObjectMeta: metav1.ObjectMeta{Name: "old", Namespace: "ns", Labels: map[string]string{"app": "test"}, CreationTimestamp: old, DeletionTimestamp: &deleting}, Status: corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "CrashLoopBackOff"}}}}}}},
+			},
+			{
+				name: "old surge pod and new starting pod", phase: PhaseProvisioning,
+				pods: []*corev1.Pod{
+					{ObjectMeta: metav1.ObjectMeta{Name: "old", Namespace: "ns", Labels: map[string]string{"app": "test"}, CreationTimestamp: old}, Status: corev1.PodStatus{Phase: corev1.PodRunning}},
+					{ObjectMeta: metav1.ObjectMeta{Name: "new", Namespace: "ns", Labels: map[string]string{"app": "test"}, CreationTimestamp: new}, Status: corev1.PodStatus{Phase: corev1.PodPending}},
+				},
+			},
+			{
+				name: "new pod crash looping past grace", phase: PhaseDegraded,
+				pods: []*corev1.Pod{{ObjectMeta: metav1.ObjectMeta{Name: "new", Namespace: "ns", Labels: map[string]string{"app": "test"}, CreationTimestamp: old}, Status: corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "CrashLoopBackOff"}}}}}}},
+			},
+		} {
+			t.Run(kind+"/"+tc.name, func(t *testing.T) {
+				client := fake.NewSimpleClientset()
+				for _, pod := range tc.pods {
+					if _, err := client.CoreV1().Pods("ns").Create(ctx, pod, metav1.CreateOptions{}); err != nil {
+						t.Fatal(err)
+					}
+				}
+				state := workloadState{workloadKind: workloadKind{name: "test", namespace: "ns", kind: kind}, replicas: 1, generation: 2, observedGeneration: 1, updatedReplicas: 0, createdAt: old, selector: map[string]string{"app": "test"}}
+				phase, _ := workloadStatePhase(ctx, client, state)
+				if phase != tc.phase {
+					t.Errorf("phase = %s, want %s", phase, tc.phase)
+				}
+			})
+		}
+	}
+}
+
+func TestDeploymentRolloutWithoutPods(t *testing.T) {
+	ctx := context.Background()
+	client := fake.NewSimpleClientset()
+	state := workloadState{workloadKind: workloadKind{name: "test", namespace: "ns", kind: "Deployment"}, replicas: 1, generation: 2, observedGeneration: 1, createdAt: metav1.NewTime(time.Now().Add(-10 * time.Minute)), selector: map[string]string{"app": "test"}}
+
+	phase, _ := workloadStatePhase(ctx, client, state)
+	if phase != PhaseProvisioning {
+		t.Fatalf("without deadline condition: phase = %s, want Provisioning", phase)
+	}
+
+	state.progressDeadlineMessage = deploymentProgressDeadlineMessage([]appsv1.DeploymentCondition{{
+		Type: appsv1.DeploymentProgressing, Status: corev1.ConditionFalse,
+		Reason: "ProgressDeadlineExceeded", Message: "deployment exceeded its progress deadline",
+	}})
+	phase, message := workloadStatePhase(ctx, client, state)
+	if phase != PhaseDegraded || !strings.Contains(message, state.progressDeadlineMessage) {
+		t.Errorf("with progress deadline: phase/message = %s / %q, want Degraded with deadline message", phase, message)
+	}
+}
+
+func TestDeploymentRolloutKeepsOldReadyPodProvisioning(t *testing.T) {
+	ctx := context.Background()
+	old := metav1.NewTime(time.Now().Add(-10 * time.Minute))
+	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "old", Namespace: "ns", Labels: map[string]string{"app": "test"}, CreationTimestamp: old}, Status: corev1.PodStatus{Phase: corev1.PodRunning, Conditions: []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}}}}
+	client := fake.NewSimpleClientset(pod)
+	state := workloadState{workloadKind: workloadKind{name: "test", namespace: "ns", kind: "Deployment"}, replicas: 1, generation: 2, observedGeneration: 1, updatedReplicas: 0, readyReplicas: 1, createdAt: old, selector: map[string]string{"app": "test"}}
+
+	phase, _ := workloadStatePhase(ctx, client, state)
+	if phase != PhaseProvisioning {
+		t.Errorf("phase = %s, want Provisioning", phase)
+	}
+}
+
 // TestDisplayWorkloadName checks that the display names match the spec:
 // "agent" for the agent StatefulSet, "buildkitd" for buildkitd, and the
 // workload name for everything else (#395).

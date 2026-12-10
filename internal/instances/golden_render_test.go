@@ -142,6 +142,23 @@ func allowReviewedAgentFileDifferences(t *testing.T, raw []byte) []byte {
 			object["metadata"] = map[string]interface{}{"name": "reviewed-agent-file-object"}
 			delete(object, "data")
 		}
+		if strings.HasSuffix(name, "-clone-repo") {
+			// The clone hook's script has focused parsed-object coverage in
+			// TestCloneJobCarriesCloneDeadline. Keep these historical chart
+			// fixtures checking every other rendered object without duplicating
+			// the script in every baseline.
+			spec, _ := object["spec"].(map[string]interface{})
+			template, _ := spec["template"].(map[string]interface{})
+			podSpec, _ := template["spec"].(map[string]interface{})
+			containers, _ := podSpec["containers"].([]interface{})
+			for _, item := range containers {
+				container, _ := item.(map[string]interface{})
+				if container["name"] == "clone" {
+					container["args"] = []interface{}{"<clone script tested separately>"}
+				}
+			}
+			continue
+		}
 		if !strings.HasSuffix(name, "-agent-entrypoint") {
 			stripAgentFileMounts(object)
 			continue

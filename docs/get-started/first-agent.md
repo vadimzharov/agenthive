@@ -118,12 +118,11 @@ See [Saved configs](../use/credentials.md#saved-configs).
 
 ## Claude Code or Codex with a subscription {#claude-code-or-codex-with-a-subscription}
 
-To use your own Claude or ChatGPT subscription instead of a gateway, choose
-**Claude Code** or **Codex CLI** in step 1 and leave **LLM gateway** at
-**None**. Skip step 3. When the agent is running, sign in from its **TTY**
-tab the way you would on your own machine (`/login` in Claude Code). Then
-**Save config**: for Claude Code and Codex the saved config includes the
-login, so agents started from it are already signed in.
+To use an agent provider login instead of a gateway, choose the agent in
+step 1 and leave **LLM gateway** at **None**. Skip step 3. When the agent is
+running, open its **TTY** tab; Claude Code and pi use `/login`, while Codex
+uses `codex login`. Then **Save config**: Claude Code, Codex and pi snapshots
+include login state, so agents started from one are already signed in.
 
 ## Next
 

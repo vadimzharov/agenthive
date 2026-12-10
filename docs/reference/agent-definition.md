@@ -12,7 +12,7 @@ For a guided example, see [Create your own agent](../admin/create-your-own-agent
 
 | Field | Required | Meaning and validation |
 |---|---|---|
-| `metadata.name` | Yes | Unique resource name and agent type ID. Built-in IDs are `opencode`, `claude`, and `codex`; custom IDs must be distinct. |
+| `metadata.name` | Yes | Unique resource name and agent type ID. Built-in IDs are `opencode`, `claude`, `codex` and `pi`; custom IDs must be distinct. |
 | `spec.displayName` | Yes | Non-empty name shown in the agent type picker. |
 | `spec.summary` | Yes | Non-empty short description shown in the picker. |
 | `spec.description` | No | Longer description for the definition catalog. |
