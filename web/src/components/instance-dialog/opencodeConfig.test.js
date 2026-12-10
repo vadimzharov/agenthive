@@ -18,7 +18,6 @@ test("OpenCode Update payload omits create-time seed fields while other requests
 
 test("OpenCode TTY hint path comes from the definition file catalog", () => {
   assert.equal(opencodeConfigDisplayPath({
-    user: { home: "/home/opencode" },
-    files: [{ path: "/home/opencode/.config/opencode/opencode.json", fromAdapter: true }],
+    paths: { config: "/home/opencode/.config/opencode" },
   }), "~/.config/opencode/opencode.json");
 });

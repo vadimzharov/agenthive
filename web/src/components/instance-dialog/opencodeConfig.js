@@ -12,8 +12,9 @@ export function stripOpencodeSeedUpdateFields(payload, forCreate, adapter) {
 }
 
 export function opencodeConfigDisplayPath(definition) {
-  const file = definition?.files?.find((entry) => entry.fromAdapter)?.path;
+  const configPath = definition?.paths?.config?.replace(/\/$/, "");
+  const file = configPath ? `${configPath}/opencode.json` : "";
   if (!file) return "opencode.json";
-  const home = definition?.user?.home;
+  const home = definition?.user?.home || /^\/home\/[^/]+/.exec(file)?.[0];
   return home && file.startsWith(`${home}/`) ? `~/${file.slice(home.length + 1)}` : file;
 }
