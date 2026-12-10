@@ -2215,7 +2215,7 @@ paths:
       x-agenthive-access-level: owner
       x-agenthive-read-only-api-key-allowed: false
       summary: Get a persistent-agent task handoff
-      description: Returns the handoff status and captured Markdown for an existing task. A read-only key cannot call this sensitive route.
+      description: Returns the status and captured Markdown for an existing task, including pending, missing, invalid, and disabled states. Returns 404 only when the task does not exist. This sensitive route is available to the owner, admins, and the parent instance key for a direct child; read-only keys cannot call it.
       tags: [Tasks]
       security:
         - cookieAuth: []
@@ -2251,7 +2251,7 @@ paths:
       x-agenthive-access-level: owner
       x-agenthive-read-only-api-key-allowed: false
       summary: Get a task-mode run handoff
-      description: Returns the captured handoff for the requested run, defaulting to the current run. This sensitive route is available to the owner, admins, and the parent's instance key for direct children.
+      description: Returns the captured handoff for the requested run, defaulting to the current run. A non-task instance or a run without a retained record returns 404; a malformed or non-positive run returns 400. This sensitive route is available to the owner, admins, and the parent instance key for direct children.
       tags: [Tasks]
       security:
         - cookieAuth: []
@@ -2284,7 +2284,7 @@ paths:
       x-agenthive-access-level: owner
       x-agenthive-read-only-api-key-allowed: false
       summary: List retained task-mode handoffs
-      description: Returns retained run handoff summaries newest first. Available only for task-mode instances.
+      description: Returns up to 20 retained run handoff summaries newest first. Available only for task-mode instances; persistent instances return 404.
       tags: [Tasks]
       security:
         - cookieAuth: []
@@ -3972,7 +3972,7 @@ paths:
       security: [{ cookieAuth: [] }, { apiKeyAuth: [] }]
       responses:
         "200":
-          description: Current task handoff file size limit.
+          description: Current maximum size, in bytes, for task handoff files. Defaults to 8192 bytes.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/TaskHandoffSettings" }
@@ -3993,7 +3993,7 @@ paths:
             schema: { $ref: "#/components/schemas/TaskHandoffSettings" }
       responses:
         "200":
-          description: Updated task handoff setting.
+          description: Updated maximum handoff file size. The change applies to runs started afterward.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/TaskHandoffSettings" }
@@ -7961,8 +7961,13 @@ components:
       type: object
       additionalProperties: false
       properties:
-        enabled: { type: boolean }
-        request: { type: string, maxLength: 2048 }
+        enabled:
+          type: boolean
+          description: Defaults to true; set false to omit the run-time contract and handoff capture.
+        request:
+          type: string
+          maxLength: 2048
+          description: Optional additional handoff instruction, at most 2048 UTF-8 bytes and without NUL.
     TaskModeHandoffSummary:
       type: object
       properties:
@@ -7999,7 +8004,11 @@ components:
       type: object
       additionalProperties: false
       properties:
-        maxBytes: { type: integer, enum: [8192, 16384] }
+        maxBytes:
+          type: integer
+          enum: [8192, 16384]
+          default: 8192
+          description: Maximum handoff file size in bytes; 8192 (8 KiB) or 16384 (16 KiB).
       required: [maxBytes]
     TaskRecord:
       type: object
@@ -8073,7 +8082,7 @@ components:
           description: Whether the task captured a CLI session, so it can be continued with `continueTask`.
         handoff:
           type: [object, 'null']
-          description: Current handoff state and outcome.
+          description: Current handoff state and outcome; pending while queued or running.
           properties:
             state: { type: string, enum: [pending, submitted, missing, invalid, disabled] }
             outcome: { type: string, enum: [unspecified, completed, partial, blocked, failed] }
