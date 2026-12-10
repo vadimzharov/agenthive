@@ -76,6 +76,19 @@ All tabs share the agent's container, including its memory limit. If the
 container runs out of memory, Kubernetes may stop it and every tab ends; see
 [Every terminal tab ended at once](../reference/troubleshooting.md#every-terminal-tab-ended-at-once).
 
+### Tmux sessions
+
+Each terminal tab runs inside a tmux session. The **agent** tab and any extra
+tabs created with **+** each have their own tmux session, but they share the
+same tmux server and workspace. Tmux sessions live only as long as the pod;
+they end when the agent restarts or the pod is deleted.
+
+The default tmux prefix (Ctrl+b) works as expected if you access the Bash tab
+directly and press the prefix followed by tmux key bindings (e.g. Ctrl+b then
+`d` to detach). The tmux server is configured with mouse support and
+clipboard integration enabled, so selecting text in the terminal copies to
+your clipboard automatically.
+
 ## Bash
 
 **Bash** is a shell in the agent container, started in `/workspace`. It
