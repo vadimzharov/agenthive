@@ -15,6 +15,7 @@ import { Button } from "./components/ui/button";
 import { api } from "./lib/api";
 import { useInstancesPoll } from "./hooks/useInstancesPoll";
 import { parseLocation, pathForView, resolveTab, createRouter } from "./lib/router";
+import { postLoginView } from "./lib/postLoginView.js";
 import { readSidebarCollapsed, writeSidebarCollapsed } from "./lib/sidebarPreference";
 
 // Instance list lives here, not inside AgentsPage, now that two things
@@ -80,6 +81,13 @@ export default function App() {
       .then(() => api.getMe())
       .then((me) => {
         setUser({ name: me.name, email: me.email, role: me.role, mode: me.mode, subject: me.subject });
+        // Already authenticated user on /login → redirect to /agents (issue #729).
+        const router = routerRef.current;
+        if (router && viewRef.current?.type === "login") {
+          const redirect = router.getLoginRedirect();
+          const target = postLoginView(redirect, null);
+          router.navigate(target, { force: true, replace: true });
+        }
       })
       .catch((err) => {
         if (err.status === 401) {
@@ -125,17 +133,13 @@ export default function App() {
       setSessionExpired(false);
       // Refresh instances after login so the agent-ID check has data (issue #252).
       refreshInstancesRef.current?.();
-      // Restore the page the user was trying to reach before login (issue #252).
+      // Navigate to the saved destination or /agents, replacing /login in history (issue #729).
       const router = routerRef.current;
       if (router) {
         const redirect = router.getLoginRedirect();
-        if (redirect) {
-          const target = parseLocation(redirect);
-          if (target) {
-            router.navigate(target, { force: true, replace: true });
-            return;
-          }
-        }
+        const target = postLoginView(redirect, null);
+        router.navigate(target, { force: true, replace: true });
+        return;
       }
       setView({ type: "agents" });
     } catch (err) {
