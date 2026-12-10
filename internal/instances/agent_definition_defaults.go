@@ -75,7 +75,8 @@ func (s *AgentSettingsStore) MigrateLegacyAgentDefaults(ctx context.Context) err
 	if data[agentDefaultsMigratedKey] == "true" {
 		return nil
 	}
-	for t := range agentProfiles {
+	for _, seed := range agentseeds.Seeds() {
+		t := AgentType(seed.ID)
 		var live v1alpha1.AgentDefinition
 		if err := s.definitions.Get(ctx, types.NamespacedName{Namespace: s.namespace, Name: string(t)}, &live); err != nil {
 			if apierrors.IsNotFound(err) {
@@ -172,7 +173,8 @@ func (s *AgentSettingsStore) MigrateLegacyAgentDefaults(ctx context.Context) err
 		if cm.Data == nil {
 			cm.Data = map[string]string{}
 		}
-		for t := range agentProfiles {
+		for _, seed := range agentseeds.Seeds() {
+			t := AgentType(seed.ID)
 			for _, suffix := range []string{"repository", "tag", "resources.requestsCpu", "resources.requestsMemory", "resources.limitsMemory"} {
 				delete(cm.Data, string(t)+"."+suffix)
 			}

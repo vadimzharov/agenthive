@@ -606,3 +606,6 @@ Proposed in the first draft and accepted by the maintainer on 2026-12-04.
 - **Definitions in the settings store.** Rejected: no `kubectl`
   export/import, no `Valid` condition, a different model from
   capabilities.
+
+
+Adding a built-in agent requires one YAML file in `internal/agentseeds/seeds/`. The binary embeds every `*.yaml` file and discovers the seed name from its filename; no Go registry entry is needed. Put picker help in the definition’s optional `hint` field.

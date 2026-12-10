@@ -225,8 +225,8 @@ func (p *Provisioner) validateAgentDefinition(ctx context.Context, agentType Age
 }
 
 // agentProfile reads the validated definition at the runtime boundary. The
-// legacy registry remains the fallback for isolated unit fixtures that do
-// not inject a Kubernetes definition client.
+// legacy registry fallback is only for isolated unit fixtures without an
+// injected definition client; production instances use validated definitions.
 func (p *Provisioner) agentProfile(ctx context.Context, agentType AgentType) AgentProfile {
 	if p.definitionClient == nil {
 		return agentProfiles[agentType]
@@ -1576,7 +1576,7 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	if existing.Deleting {
 		return nil, ErrNotFound
 	}
-	if agentProfiles[AgentType(existing.AgentType)].SupportsOpencodeConfig {
+	if existing.AgentType == string(AgentOpenCode) {
 		if err := validateOpencodeSeedUpdate(*existing, req); err != nil {
 			return nil, err
 		}

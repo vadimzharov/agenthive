@@ -2372,6 +2372,7 @@ type agentDefinitionCatalogEntry struct {
 	DisplayName           string                       `json:"displayName"`
 	HiveLabel             string                       `json:"hiveLabel"`
 	Summary               string                       `json:"summary"`
+	Hint                  string                       `json:"hint,omitempty"`
 	Icon                  *string                      `json:"icon"`
 	Modes                 []string                     `json:"modes"`
 	Install               agentDefinitionInstall       `json:"install"`
@@ -2441,7 +2442,7 @@ func (s *Server) handleListAgentDefinitions(w http.ResponseWriter, r *http.Reque
 		if d.Spec.LLM != nil {
 			llm.KeyEnv = d.Spec.LLM.KeyEnv
 		}
-		entries = append(entries, agentDefinitionCatalogEntry{Name: d.Name, AgentType: d.Name, DisplayName: d.Spec.DisplayName, HiveLabel: d.Spec.HiveLabel, Summary: d.Spec.Summary, Icon: icon, Modes: append([]string(nil), d.Spec.Modes...), Install: install, Resources: d.Spec.Resources, Adapter: d.Spec.Adapter, Interactive: interactive, SaveConfig: d.Spec.SaveConfig, Paths: d.Spec.Paths, LLM: llm, Valid: true, Origin: status.Origin, Edited: status.Edited, VersionPinned: status.VersionPinned, NewerBuiltInAvailable: status.NewerBuiltInAvailable, CanContinue: d.Spec.Task != nil && d.Spec.Task.Session != nil})
+		entries = append(entries, agentDefinitionCatalogEntry{Name: d.Name, AgentType: d.Name, DisplayName: d.Spec.DisplayName, HiveLabel: d.Spec.HiveLabel, Summary: d.Spec.Summary, Hint: d.Spec.Hint, Icon: icon, Modes: append([]string(nil), d.Spec.Modes...), Install: install, Resources: d.Spec.Resources, Adapter: d.Spec.Adapter, Interactive: interactive, SaveConfig: d.Spec.SaveConfig, Paths: d.Spec.Paths, LLM: llm, Valid: true, Origin: status.Origin, Edited: status.Edited, VersionPinned: status.VersionPinned, NewerBuiltInAvailable: status.NewerBuiltInAvailable, CanContinue: d.Spec.Task != nil && d.Spec.Task.Session != nil})
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Name < entries[j].Name })
 	writeJSON(w, http.StatusOK, entries)

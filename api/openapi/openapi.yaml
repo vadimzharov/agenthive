@@ -5578,6 +5578,7 @@ components:
         displayName: {type: string}
         hiveLabel: {type: string}
         summary: {type: string}
+        hint: {type: string}
         icon: {type: string, nullable: true}
         modes: {type: array, items: {type: string, enum: [persistent, task]}}
         install:

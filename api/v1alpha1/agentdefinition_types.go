@@ -31,6 +31,7 @@ type AgentDefinitionSpec struct {
 	DisplayName string                      `json:"displayName"`
 	HiveLabel   string                      `json:"hiveLabel,omitempty"`
 	Summary     string                      `json:"summary"`
+	Hint        string                      `json:"hint,omitempty"`
 	Description string                      `json:"description,omitempty"`
 	Icon        string                      `json:"icon,omitempty"`
 	Adapter     string                      `json:"adapter,omitempty"`

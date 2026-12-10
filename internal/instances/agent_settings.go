@@ -159,22 +159,21 @@ type AgentSettingsStore struct {
 func (s *AgentSettingsStore) SetDefinitionClient(c client.Client) { s.definitions = c }
 
 func (s *AgentSettingsStore) definitionDefaults(ctx context.Context, t AgentType) (image, tag, cpu, memory, limit string, display string) {
-	profile := agentProfiles[t]
-	image, tag, cpu, memory, limit, display = profile.DefaultImageRepository, profile.DefaultImageTag, defaultAgentRequestsCPU, defaultAgentRequestsMemory, defaultAgentLimitsMemory, profile.DisplayName
-	if s.definitions == nil {
-		return
+	d, ok := agentseeds.CanonicalSeed(string(t))
+	if s.definitions != nil {
+		var live v1alpha1.AgentDefinition
+		if err := s.definitions.Get(ctx, types.NamespacedName{Namespace: s.namespace, Name: string(t)}, &live); err == nil {
+			c := apiMeta.FindStatusCondition(live.Status.Conditions, "Valid")
+			if c != nil && c.Status == metav1.ConditionTrue {
+				d, ok = &live, true
+			}
+		}
 	}
-	var d v1alpha1.AgentDefinition
-	if err := s.definitions.Get(ctx, types.NamespacedName{Namespace: s.namespace, Name: string(t)}, &d); err != nil {
-		return
-	}
-	c := apiMeta.FindStatusCondition(d.Status.Conditions, "Valid")
-	if c == nil || c.Status != metav1.ConditionTrue {
+	if !ok {
 		return
 	}
 	installImage := d.Spec.Install.Image
 	if d.Spec.Install.NPM != nil {
-		// npm definitions run their CLI on the base image (#640).
 		installImage = d.Spec.Install.BaseImage
 	}
 	if installImage != "" {
@@ -184,6 +183,7 @@ func (s *AgentSettingsStore) definitionDefaults(ctx context.Context, t AgentType
 			tag = parts[1]
 		}
 	}
+	cpu, memory, limit = defaultAgentRequestsCPU, defaultAgentRequestsMemory, defaultAgentLimitsMemory
 	if q := d.Spec.Resources.Requests[corev1.ResourceCPU]; !q.IsZero() {
 		cpu = q.String()
 	}
@@ -193,9 +193,7 @@ func (s *AgentSettingsStore) definitionDefaults(ctx context.Context, t AgentType
 	if q := d.Spec.Resources.Limits[corev1.ResourceMemory]; !q.IsZero() {
 		limit = q.String()
 	}
-	if d.Spec.DisplayName != "" {
-		display = d.Spec.DisplayName
-	}
+	display = d.Spec.DisplayName
 	return
 }
 
@@ -304,7 +302,7 @@ func (s *AgentSettingsStore) GetAll(ctx context.Context) ([]AgentImageDefault, e
 // needs to happen.
 func (s *AgentSettingsStore) Set(ctx context.Context, agentType AgentType, repository, tag string) error {
 	if s.definitions == nil {
-		if _, ok := agentProfiles[agentType]; !ok {
+		if _, ok := agentseeds.CanonicalSeed(string(agentType)); !ok {
 			return fmt.Errorf("unknown agentType %q", agentType)
 		}
 	} else if _, ok := agentseeds.CanonicalSeed(string(agentType)); !ok {
@@ -433,7 +431,7 @@ func (s *AgentSettingsStore) GetAllResourceDefaults(ctx context.Context) ([]Agen
 // create-ConfigMap-if-missing-else-update shape as Set.
 func (s *AgentSettingsStore) SetResourceDefaults(ctx context.Context, agentType AgentType, requestsCPU, requestsMemory, limitsMemory string) error {
 	if s.definitions == nil {
-		if _, ok := agentProfiles[agentType]; !ok {
+		if _, ok := agentseeds.CanonicalSeed(string(agentType)); !ok {
 			return fmt.Errorf("unknown agentType %q", agentType)
 		}
 	} else if _, ok := agentseeds.CanonicalSeed(string(agentType)); !ok {
