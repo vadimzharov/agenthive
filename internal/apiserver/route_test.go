@@ -267,6 +267,8 @@ var goldenRoutes = []struct {
 	{"GET /api/instances/{id}/tasks/{taskId}", owner, false},
 	{"GET /api/instances/{id}/tasks/{taskId}/output", owner, true},
 	{"GET /api/instances/{id}/tasks/{taskId}/handoff", owner, true},
+	{"GET /api/instances/{id}/handoff", owner, true},
+	{"GET /api/instances/{id}/handoffs", owner, true},
 	{"GET /api/instances/{id}/tasks/{taskId}/logs", owner, true},
 	{"DELETE /api/instances/{id}/tasks/{taskId}", owner, false},
 	{"GET /api/instances/{id}/details", owner, false},

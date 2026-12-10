@@ -2217,6 +2217,68 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /api/instances/{id}/handoff:
+    get:
+      operationId: getTaskModeHandoff
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Get a task-mode run handoff
+      description: Returns the captured handoff for the requested run, defaulting to the current run. This sensitive route is available to the owner, admins, and the parent's instance key for direct children.
+      tags: [Tasks]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: run
+          in: query
+          required: false
+          description: Positive task-mode run number; defaults to the current run.
+          schema: { type: integer, minimum: 1 }
+      responses:
+        "200":
+          description: Handoff state and contents for one run.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TaskModeHandoff" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+  /api/instances/{id}/handoffs:
+    get:
+      operationId: listTaskModeHandoffs
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: false
+      summary: List retained task-mode handoffs
+      description: Returns retained run handoff summaries newest first. Available only for task-mode instances.
+      tags: [Tasks]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Retained handoff summaries, newest run first.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/TaskModeHandoffSummary" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
   /api/instances/{id}/tasks/{taskId}/output:
     get:
       operationId: getTaskOutput
@@ -7879,6 +7941,18 @@ components:
         run: { type: integer }
         state: { type: string, enum: [pending, submitted, missing, invalid, disabled] }
         outcome: { type: string, enum: [unspecified, completed, partial, blocked, failed] }
+        capturedAt: { type: [string, 'null'], format: date-time }
+      required: [run, state, outcome]
+    TaskModeHandoff:
+      type: object
+      properties:
+        run: { type: integer, minimum: 1 }
+        state: { type: string, enum: [pending, submitted, missing, invalid, disabled] }
+        outcome: { type: string, enum: [unspecified, completed, partial, blocked, failed] }
+        body: { type: string }
+        sizeBytes: { type: integer }
+        reason: { type: string }
+        artifacts: { type: array, maxItems: 20, items: { type: string } }
         capturedAt: { type: [string, 'null'], format: date-time }
       required: [run, state, outcome]
     TaskHandoff:

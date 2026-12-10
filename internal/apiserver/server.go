@@ -289,6 +289,8 @@ func (s *Server) routes() {
 	s.route("GET /api/instances/{id}/tasks/{taskId}", owner, s.handleGetTask)
 	s.routeSensitive("GET /api/instances/{id}/tasks/{taskId}/output", owner, s.handleTaskOutput)
 	s.routeSensitive("GET /api/instances/{id}/tasks/{taskId}/handoff", owner, s.handleTaskHandoff)
+	s.routeSensitive("GET /api/instances/{id}/handoff", owner, s.handleTaskModeHandoff)
+	s.routeSensitive("GET /api/instances/{id}/handoffs", owner, s.handleTaskModeHandoffs)
 	s.routeSensitive("GET /api/instances/{id}/tasks/{taskId}/logs", owner, s.handleTaskLogs)
 	s.route("DELETE /api/instances/{id}/tasks/{taskId}", owner, s.handleCancelTask)
 	s.route("GET /api/instances/{id}/details", owner, s.handleDetails)

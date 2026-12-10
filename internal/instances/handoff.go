@@ -62,6 +62,16 @@ type TaskModeHandoff struct {
 	CapturedAt *time.Time         `json:"capturedAt,omitempty"`
 }
 
+// TaskModeHandoff returns the captured handoff for one task-mode run.
+func (p *Provisioner) TaskModeHandoff(ctx context.Context, instanceID string, run int) (*TaskModeHandoff, error) {
+	return p.store.TaskModeHandoff(ctx, instanceID, run)
+}
+
+// TaskModeHandoffs returns captured handoff summaries for retained runs.
+func (p *Provisioner) TaskModeHandoffs(ctx context.Context, instanceID string) ([]TaskModeHandoffSummary, error) {
+	return p.store.TaskModeHandoffs(ctx, instanceID)
+}
+
 type TaskHandoff struct {
 	TaskID     string             `json:"taskId"`
 	State      TaskHandoffState   `json:"state"`

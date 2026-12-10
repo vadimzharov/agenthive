@@ -643,10 +643,15 @@ func TestTaskHandoffAuthorization(t *testing.T) {
 	instanceStore := instances.NewStore(k8s, dyn, apiKeyE2ENamespace)
 	for _, spec := range []instances.StoredSpec{
 		{ID: parentID, Name: "parent", Namespace: "hive-" + parentID, Owner: "local:alice"},
-		{ID: childID, Name: "child", Namespace: "hive-" + childID, Owner: "local:alice", ParentID: parentID},
+		{ID: childID, Name: "child", Namespace: "hive-" + childID, Owner: "local:alice", ParentID: parentID, Mode: "task", TaskRun: 2},
 		{ID: otherID, Name: "other", Namespace: "hive-" + otherID, Owner: "local:alice"},
 	} {
 		if err := instanceStore.Reserve(ctx, spec, "test"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for run, outcome := range map[int]instances.TaskHandoffOutcome{1: instances.TaskHandoffPartial, 2: instances.TaskHandoffCompleted} {
+		if err := instanceStore.SaveTaskModeHandoff(ctx, childID, run, instances.TaskHandoff{State: instances.TaskHandoffSubmitted, Outcome: outcome, Body: "run"}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -680,6 +685,8 @@ func TestTaskHandoffAuthorization(t *testing.T) {
 		return apiKeyE2EBearer(string(sec.Data["api-key"]))
 	}
 	path := "/api/instances/" + childID + "/tasks/" + taskID + "/handoff"
+	modeHandoffPath := "/api/instances/" + childID + "/handoff"
+	modeHandoffsPath := "/api/instances/" + childID + "/handoffs"
 	parentHeaders := instanceKeyHeaders(parentID)
 	apiKeyE2EAssertStatus(t, server, http.MethodGet, "/api/instances/"+childID, "", parentHeaders, http.StatusOK)
 	apiKeyE2EAssertStatus(t, server, http.MethodGet, path, "", parentHeaders, http.StatusOK)
@@ -699,4 +706,19 @@ func TestTaskHandoffAuthorization(t *testing.T) {
 	apiKeyE2EAssertStatus(t, server, http.MethodGet, path, "", login("alice"), http.StatusOK)
 	apiKeyE2EAssertStatus(t, server, http.MethodGet, path, "", login("admin"), http.StatusOK)
 	apiKeyE2EAssertStatus(t, server, http.MethodGet, path, "", login("bob"), http.StatusNotFound)
+
+	for _, headers := range []http.Header{login("alice"), login("admin"), parentHeaders} {
+		apiKeyE2EAssertStatus(t, server, http.MethodGet, modeHandoffPath, "", headers, http.StatusOK)
+		apiKeyE2EAssertStatus(t, server, http.MethodGet, modeHandoffsPath, "", headers, http.StatusOK)
+	}
+	apiKeyE2EAssertStatus(t, server, http.MethodGet, modeHandoffPath+"?run=9", "", login("alice"), http.StatusNotFound)
+	apiKeyE2EAssertStatus(t, server, http.MethodGet, modeHandoffPath+"?run=abc", "", login("alice"), http.StatusBadRequest)
+	apiKeyE2EAssertStatus(t, server, http.MethodGet, modeHandoffPath, "", instanceKeyHeaders(otherID), http.StatusNotFound)
+	apiKeyE2EAssertStatus(t, server, http.MethodGet, modeHandoffPath, "", login("bob"), http.StatusNotFound)
+
+	listRec := apiKeyE2ERequest(t, server, http.MethodGet, modeHandoffsPath, "", login("alice"))
+	var summaries []instances.TaskModeHandoffSummary
+	if listRec.Code != http.StatusOK || json.Unmarshal(listRec.Body.Bytes(), &summaries) != nil || len(summaries) != 2 || summaries[0].Run != 2 || summaries[1].Run != 1 {
+		t.Fatalf("task-mode handoffs were not ordered newest first: status=%d body=%s", listRec.Code, listRec.Body.String())
+	}
 }
