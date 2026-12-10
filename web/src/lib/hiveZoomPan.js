@@ -6,9 +6,15 @@ export const MIN_ZOOM = 0.3;
 export const MAX_ZOOM = 4;
 export const DRAG_THRESHOLD = 5;
 
-// Exponential zoom sensitivity: a single mouse-wheel notch (±100 lines × 16 = ±1600)
-// gives ≈ ×1.4 zoom factor (the same as a one-finger trackpad pinch step).
+// Exponential zoom sensitivity for continuous input (trackpad pinch, which
+// browsers report as small pixel deltas with ctrlKey set).
 const ZOOM_K = 0.0006;
+
+// A mouse-wheel notch is a discrete step: each one zooms by a fixed factor,
+// whatever delta size the browser and OS report for it (40, 53, 100, 120
+// pixels, or 3 lines). Scaling notches by ZOOM_K made one notch only ~6%.
+export const NOTCH_ZOOM_FACTOR = 1.2;
+const NOTCH_DELTA = Math.log(NOTCH_ZOOM_FACTOR);
 
 /**
  * Classify a WheelEvent as zoom, pan, or unhandled.
@@ -24,7 +30,11 @@ const ZOOM_K = 0.0006;
  */
 export function classifyWheelEvent({ deltaX = 0, deltaY, deltaMode, ctrlKey, metaKey }, containerHeight = 600) {
   const pixelMouseNotch = deltaMode === 0 && deltaX === 0 && Math.abs(deltaY) >= 40 && Number.isInteger(deltaY);
-  if (ctrlKey || metaKey || deltaMode === 1 || deltaMode === 2 || pixelMouseNotch) {
+  if (deltaMode === 1 || deltaMode === 2 || pixelMouseNotch) {
+    // Mouse wheel, with or without Ctrl/Cmd: one fixed step per notch.
+    return { kind: "zoom", delta: -Math.sign(deltaY) * NOTCH_DELTA };
+  }
+  if (ctrlKey || metaKey) {
     let normalized = deltaY;
     if (deltaMode === 1) normalized *= 16;
     else if (deltaMode === 2) normalized *= containerHeight;
@@ -37,7 +47,7 @@ export function classifyWheelEvent({ deltaX = 0, deltaY, deltaMode, ctrlKey, met
 
 /**
  * Exponential zoom: `newZoom = currentZoom * Math.exp(delta)`.
- * The sign of `delta` is already inverted by `zoomDeltaFromWheel`, so
+ * The sign of `delta` is already inverted by `classifyWheelEvent`, so
  * a negative wheel scroll (zoom-in gesture) gives a positive exponent.
  */
 export function exponentialZoom(currentZoom, delta) {

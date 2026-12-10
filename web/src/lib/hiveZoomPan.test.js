@@ -5,6 +5,7 @@ import {
   MAX_ZOOM,
   DRAG_THRESHOLD,
   classifyWheelEvent,
+  NOTCH_ZOOM_FACTOR,
   exponentialZoom,
   wheelZoomTarget,
   wheelPanTarget,
@@ -48,6 +49,21 @@ describe("classifyWheelEvent", () => {
   it("pans for small and fractional pixel-mode trackpad swipes", () => {
     assert.deepEqual(classifyWheelEvent({ deltaY: 4, deltaX: 0, deltaMode: 0 }), { kind: "pan", dx: 0, dy: -4 });
     assert.deepEqual(classifyWheelEvent({ deltaY: 0.5, deltaX: -1.25, deltaMode: 0 }), { kind: "pan", dx: 1.25, dy: -0.5 });
+  });
+
+  it("zooms one fixed step per mouse notch, whatever its reported size", () => {
+    for (const ev of [{ deltaY: -3, deltaMode: 1 }, { deltaY: -1, deltaMode: 2 }, { deltaY: -40, deltaX: 0, deltaMode: 0 }, { deltaY: -100, deltaX: 0, deltaMode: 0 }, { deltaY: -120, deltaX: 0, deltaMode: 0, ctrlKey: true }]) {
+      const result = classifyWheelEvent(ev);
+      assert.equal(result.kind, "zoom");
+      assert.ok(Math.abs(Math.exp(result.delta) - NOTCH_ZOOM_FACTOR) < 1e-9, `step for ${JSON.stringify(ev)}`);
+    }
+    assert.ok(Math.abs(Math.exp(classifyWheelEvent({ deltaY: 100, deltaX: 0, deltaMode: 0 }).delta) - 1 / NOTCH_ZOOM_FACTOR) < 1e-9);
+  });
+
+  it("keeps trackpad pinch continuous", () => {
+    const small = classifyWheelEvent({ deltaY: -2.5, deltaMode: 0, ctrlKey: true });
+    const large = classifyWheelEvent({ deltaY: -10.5, deltaMode: 0, ctrlKey: true });
+    assert.ok(small.delta > 0 && large.delta > small.delta);
   });
 
   it("normalizes line and page zoom deltas", () => {
