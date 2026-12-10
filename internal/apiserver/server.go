@@ -89,6 +89,7 @@ type Server struct {
 	browserAuth     map[string]browserAuthEntry
 	sessionsLocksMu sync.Mutex
 	sessionsLocks   map[string]*sync.Mutex
+	readWaits       waitLimiter
 }
 
 var openAPISpecOnce sync.Once

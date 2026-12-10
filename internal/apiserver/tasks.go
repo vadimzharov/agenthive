@@ -55,10 +55,42 @@ func (s *Server) handleGetTask(w http.ResponseWriter, r *http.Request) {
 	if id == "" {
 		return
 	}
+	seconds, err := parseReadWait(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
 	record, err := s.provisioner.TaskRecord(r.Context(), id, r.PathValue("taskId"))
 	if err != nil {
 		writeTaskError(w, err)
 		return
+	}
+	if seconds > 0 && record.Status != "Succeeded" && record.Status != "Failed" && record.Status != "Cancelled" {
+		release, ok := s.waitIdentity(r)
+		if !ok {
+			writeError(w, http.StatusTooManyRequests, errWaitLimit)
+			return
+		}
+		defer release()
+		_ = waitForRead(r.Context(), seconds, func() (bool, error) {
+			latest, e := s.provisioner.TaskRecord(r.Context(), id, r.PathValue("taskId"))
+			if e != nil {
+				return false, e
+			}
+			record = latest
+			return latest.Status == "Succeeded" || latest.Status == "Failed" || latest.Status == "Cancelled", nil
+		})
+		if r.Context().Err() != nil {
+			return
+		}
+		if record.Status == "Queued" || record.Status == "Running" {
+			latest, e := s.provisioner.TaskRecord(r.Context(), id, r.PathValue("taskId"))
+			if e != nil {
+				writeTaskError(w, e)
+				return
+			}
+			record = latest
+		}
 	}
 	writeJSON(w, http.StatusOK, record)
 }
