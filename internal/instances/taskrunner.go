@@ -565,8 +565,10 @@ func (p *Provisioner) runTask(ctx context.Context, instanceID string, target She
 			runnerRequest.handoffMaxBytes = max
 		}
 	}
-	if err := p.store.SetTaskHandoffLimit(ctx, instanceID, req.ID, firstNonZero(runnerRequest.handoffMaxBytes, DefaultTaskHandoffMaxBytes)); err != nil {
-		return TaskRecord{}, err
+	if p.store != nil {
+		if err := p.store.SetTaskHandoffLimit(ctx, instanceID, req.ID, firstNonZero(runnerRequest.handoffMaxBytes, DefaultTaskHandoffMaxBytes)); err != nil {
+			return TaskRecord{}, err
+		}
 	}
 	if err = p.writeTaskFile(ctx, target, private, "instructions", []byte(req.Request.Instructions+taskHandoffInstruction(req.Request, firstNonZero(runnerRequest.handoffMaxBytes, DefaultTaskHandoffMaxBytes)))); err != nil {
 		return TaskRecord{}, err
