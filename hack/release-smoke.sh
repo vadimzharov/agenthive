@@ -792,7 +792,7 @@ check_loaded_skills() {
                 [[ -n "$skill_name" ]] || continue
                 output=$(kubectl "${exec_args[@]}" -- sh -c 'p="$HOME/.pi/agent/skills/$1/SKILL.md"; test -s "$p" && cat "$p"' sh "$skill_dir" 2>/dev/null) || { printf 'pi: missing/empty skill file %s' "$skill_name"; return 1; }
                 check_claude_skill_content "$skill_name" "$output" || { printf 'pi: frontmatter mismatch for %s' "$skill_name"; return 1; }
-            done < <(jq -r --arg prefix "$prefix" '.items[]? | select(.metadata.name | startswith($prefix)) | [(.metadata.name | sub("^" + $prefix; "")), ((.data["SKILL.md"] // "") | split("\\n") | map(select(startswith("name:"))) | .[0] // "" | sub("^name:[[:space:]]*"; "") | gsub("[\\"\\047]"; ""))] | @tsv' <<<"$cm_json")
+            done < <(jq -r --arg prefix "$prefix" '.items[]? | select(.metadata.name | startswith($prefix)) | [(.metadata.name | sub("^" + $prefix; "")), ((.data["SKILL.md"] // "") | split("\n") | map(select(startswith("name:"))) | .[0] // "" | sub("^name:[[:space:]]*"; "") | gsub("\""; "") | gsub("\u0027"; ""))] | @tsv' <<<"$cm_json")
             printf 'pi: files present (loader not checked)'
             return 0
             ;;
