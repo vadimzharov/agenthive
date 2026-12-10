@@ -335,8 +335,12 @@ from cluster operators.
   20 entries) per agent. A toleration with an empty `key` and
   `operator: Exists` tolerates every taint, including the control-plane
   taint, allowing agent pods to run on nodes that would otherwise reject
-  them. When disabled (the default), non-empty values are rejected and
-  existing values are cleared on any edit or update.
+  them. When disabled (the default), non-empty values are rejected. Existing
+  agents keep running and show **Update available**; their next edit or
+  update clears the stored values and removes them from the pods. Because a
+  toleration can place an agent on a tainted node, including a node pool
+  intended to be isolated, admins should enable this setting only when users
+  are trusted to choose scheduling rules.
 
 ## The embedded terminal, shell and browser
 
