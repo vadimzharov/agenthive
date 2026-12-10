@@ -42,16 +42,21 @@ export function connectionItems(inst) {
 }
 
 // Returns the disabled reason for the Connections button, or empty string
-// if it's enabled.
+// if it's enabled. A stopped or still-starting agent gets a reason even when
+// it has URLs: the API keeps returning an agent's URLs from its stored spec
+// while it's stopped, and none of them answer then (#857).
 export function connectionsDisabledReason(inst) {
-  const items = connectionItems(inst);
-  if (items.length === 0) {
-    if (inst.phase === "Provisioning" || inst.phase === "Updating") {
-      return "No connections yet: the agent is still starting";
-    }
-    if (inst.spec?.stopped === true || inst.phase === "Stopped") {
-      return "No connections: start the agent";
-    }
+  const phase = inst.phase;
+  if (phase === "Deleting") {
+    return "No connections: the agent is being deleted";
+  }
+  if (inst.spec?.stopped === true || phase === "Stopped" || phase === "Stopping") {
+    return "No connections: start the agent";
+  }
+  if (phase === "Provisioning" || phase === "Updating" || phase === "Starting") {
+    return "No connections yet: the agent is still starting";
+  }
+  if (connectionItems(inst).length === 0) {
     return "No connections: the agent has no URLs yet";
   }
   return "";
