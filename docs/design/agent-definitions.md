@@ -608,4 +608,3 @@ Proposed in the first draft and accepted by the maintainer on 2026-12-04.
 - **Definitions in the settings store.** Rejected: no `kubectl`
   export/import, no `Valid` condition, a different model from
   capabilities.
-
