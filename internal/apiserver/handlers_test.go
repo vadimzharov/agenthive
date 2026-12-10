@@ -28,6 +28,12 @@ import (
 	ktesting "k8s.io/client-go/testing"
 )
 
+func TestMutatingHandlerTimeoutExceedsHelmHookTimeout(t *testing.T) {
+	if mutatingHandlerTimeout <= 15*time.Minute {
+		t.Fatalf("mutating handler timeout %s must exceed the 15m Helm hook timeout", mutatingHandlerTimeout)
+	}
+}
+
 func TestRejectDuplicateEnvKeys(t *testing.T) {
 	if err := rejectDuplicateEnvKeys([]byte(`{"envValues":{"TOKEN":"one","TOKEN":"two"}}`)); err == nil {
 		t.Fatal("duplicate env key accepted")

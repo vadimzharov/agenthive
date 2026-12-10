@@ -27,13 +27,13 @@ import (
 // hookTimeout bounds how long Helm will wait for the chart's pre-install
 // hook (templates/clone-job.yaml's one-time git-clone Job, when
 // cloneRepo.enabled) to reach Completed before giving up and failing the
-// whole Install/Upgrade call. Hooks are waited-for synchronously by Helm
+// whole Install/Upgrade call. It includes volume binding, pod scheduling,
+// init-container image pulls, and the clone itself. Hooks are waited-for synchronously by Helm
 // regardless of install.Wait/upgrade.Wait (that flag only covers the
 // *main* release resources, not hooks) -- before this feature existed,
 // Timeout: 0 was harmless since nothing blocking was ever in play; a
-// stuck git clone (bad URL, hung auth prompt, unreachable host) now would
-// hang this call, and the HTTP request behind it, forever without this.
-const hookTimeout = 5 * time.Minute
+// stalled hook would otherwise hold this call and its HTTP request open.
+const hookTimeout = 15 * time.Minute
 
 // Installer installs/upgrades/uninstalls the agenthive-instance chart
 // against arbitrary target namespaces.
