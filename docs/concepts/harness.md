@@ -146,7 +146,7 @@ Disabling internal TLS removes the published CA Kubernetes ConfigMaps, certifica
 Each capability is independently toggleable. AgentHive stores the selected
 settings in the `capabilities` map on the AgentInstance resource.
 
-See the [Capabilities](../use/capabilities/) section for what each one does,
+See the [Capabilities](../use/capabilities/index.md) section for what each one does,
 its prerequisites, configuration, and security implications. The table below
 summarizes their infrastructure impact.
 

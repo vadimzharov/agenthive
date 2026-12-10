@@ -105,7 +105,7 @@ Choose the mode first:
   things you attach to agents.
 - [External URLs](external-urls.md): reach an agent's terminal, web UI,
   IDE or browser from outside the dashboard.
-- [Capabilities](capabilities/): what each capability does, how to
+- [Capabilities](capabilities/index.md): what each capability does, how to
   configure it, and its prerequisites.
 
 ## Find your way around

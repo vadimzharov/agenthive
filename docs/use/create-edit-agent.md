@@ -488,7 +488,7 @@ with **Edit**.
 | **Kubernetes awareness** | persistent, task | No | Yes |
 | **AgentHive access** | persistent, task | Yes | Yes |
 
-See the [Capabilities](capabilities/) section for what each one does, how
+See the [Capabilities](capabilities/index.md) section for what each one does, how
 to configure it, its prerequisites, and security implications.
 
 ![The capability picker with AgentHive access under Orchestration](../images/access-capability-picker.png)
