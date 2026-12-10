@@ -120,9 +120,8 @@ func (s Store) Read(id string, since time.Time, maxBytes int64) ([]Sample, bool,
 		}
 		info, err := e.Info()
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
-		parsed += info.Size()
 		if parsed+info.Size() > maxBytes {
 			truncated = true
 			continue

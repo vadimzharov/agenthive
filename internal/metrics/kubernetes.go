@@ -195,6 +195,11 @@ func (s *Service) Run(ctx context.Context, source MetricsSource, cacheSynced fun
 		}
 	}
 	cleanup()
+	// Probe immediately after the live-state cache sync so a restart does not
+	// report metrics-server unavailable for an entire collection interval.
+	if active.CompareAndSwap(false, true) {
+		go collect()
+	}
 	for {
 		select {
 		case <-ctx.Done():

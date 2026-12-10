@@ -33,7 +33,15 @@ type Cleanup struct {
 func (s *Service) Status(admin bool) map[string]interface{} {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	out := map[string]interface{}{"enabled": s.Enabled, "source": s.Source, "available": s.Enabled && s.Available, "reason": s.Reason, "interval": s.Interval.String(), "retention": "7d"}
+	out := map[string]interface{}{"enabled": s.Enabled, "source": s.Source, "interval": s.Interval.String(), "retention": "7d"}
+	if s.Enabled {
+		if s.availabilityKnown {
+			out["available"] = s.Available
+			if s.Reason != "" { out["reason"] = s.Reason }
+		} else {
+			out["collecting"] = true
+		}
+	}
 	if !s.Enabled {
 		delete(out, "available")
 		delete(out, "reason")

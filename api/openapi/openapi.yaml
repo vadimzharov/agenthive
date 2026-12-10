@@ -963,7 +963,8 @@ paths:
                 properties:
                   enabled: { type: boolean }
                   source: { type: string, enum: [metrics-server] }
-                  available: { type: boolean }
+                  available: { type: boolean, description: Omitted until the first collection attempt completes. }
+                  collecting: { type: boolean, description: True while the first collection attempt is in progress. }
                   reason: { type: string }
                   interval: { type: string, example: 1m }
                   retention: { type: string, example: 7d }
