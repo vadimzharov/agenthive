@@ -349,3 +349,78 @@ workload isn't ready in time, the task exits with code 42 (buildkitd) or 43
 for example `timed out waiting for buildkitd after 300s`. Check the
 instance's details for the workload's own failure, such as an image pull
 error.
+
+## Task handoffs
+
+Task-mode runs and persistent-agent tasks receive a handoff contract by
+ default. The agent writes one Markdown file at the path in
+`AGENTHIVE_HANDOFF_FILE`; AgentHive captures it when the run ends. The
+contract asks the agent to write the handoff last, after its work and
+validation. A request can add a short handoff-specific ask, such as “include
+the pull request URL and tests run.” The ask is limited to 2 KiB of valid
+UTF-8 and cannot contain NUL bytes.
+
+The file may start with YAML front matter:
+
+```markdown
+---
+outcome: completed
+artifacts:
+  - https://github.com/example/project/pull/12
+---
+## Summary
+Implemented the change and ran the focused checks.
+```
+
+`outcome` may be `completed`, `partial`, `blocked`, or `failed`. Without valid
+front matter, or with a missing or unknown outcome, the outcome is
+`unspecified` and the file is treated as the body. `artifacts` may contain up
+to 20 strings; other front matter keys are ignored. The entire file must fit
+the configured limit (8 KiB by default, or 16 KiB). Invalid UTF-8, NUL bytes,
+or an oversized file make the handoff `invalid`; AgentHive does not truncate
+it or return its body. The limit applies to the whole file, including front
+matter.
+
+A task request can supply `handoff: {"request": "include the pull request URL"}`.
+Set `handoff.enabled` to `false` to opt out for that persistent task; there
+will be no contract and no file capture. A continuation can specify its own
+handoff request and receives the contract again. Task-mode create and update
+requests, and `POST /api/instances/{id}/rerun`, accept the equivalent
+`taskHandoff` object. Omitting `enabled` means enabled; `taskHandoff.enabled:
+false` opts out. The saved prompt is unchanged: the contract is appended only
+to the instructions sent to the agent.
+
+Task records include a compact `handoff` object with `state` and `outcome`;
+while queued or running, state is `pending`. After a run, the state is
+`submitted`, `missing`, `invalid`, or `disabled`. `outcome` describes what
+the agent reports and is separate from the task's execution status. For
+example, an execution can fail while the handoff outcome is `partial`.
+
+Read a persistent task's full handoff with
+`GET /api/instances/{id}/tasks/{taskId}/handoff`. It returns `200` for an
+existing task, including while pending and after a missing or disabled
+handoff. Its response includes `taskId`, `state`, `outcome`, `artifacts`,
+`body`, `sizeBytes`, `capturedAt`, and `reason`; empty values are returned for
+fields such as `body` when no body is available. An unknown task returns
+`404`. The task's output remains available separately from this handoff.
+
+For task-mode instances, `GET /api/instances/{id}/handoff` returns the
+current run's handoff. Add `?run=N` to select an earlier run; `run` must be a
+positive integer. `GET /api/instances/{id}/handoffs` lists retained run
+summaries, newest first. Each run's record is independent, so rerunning does
+not replace an earlier handoff. These routes return `404` for persistent
+instances or a run with no retained record.
+
+A parent can combine a bounded wait with a handoff read. For a persistent
+child, wait on the task record, then fetch its handoff once:
+
+```sh
+curl -sS "$AH/api/instances/$CHILD_ID/tasks/$TASK_ID?wait=55" \
+  -H "Authorization: Bearer $AH_TOKEN"
+curl -sS "$AH/api/instances/$CHILD_ID/tasks/$TASK_ID/handoff" \
+  -H "Authorization: Bearer $AH_TOKEN"
+```
+
+For a task-mode child, wait on the instance and then read its current-run
+handoff from `/api/instances/$CHILD_ID/handoff`. See
+[Working with agents](working-with-agents.md) for the parent and child flow.
