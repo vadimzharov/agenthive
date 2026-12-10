@@ -119,6 +119,8 @@ func (s Store) Cleanup(cacheSynced, listSucceeded bool, existing map[string]bool
 		return 0, err
 	}
 	removed := 0
+	utc := now.UTC()
+	retentionCutoff := time.Date(utc.Year(), utc.Month(), utc.Day(), 0, 0, 0, 0, time.UTC).AddDate(0, 0, -7)
 	for _, entry := range entries {
 		if !entry.IsDir() || !idPattern.MatchString(entry.Name()) {
 			continue
@@ -140,7 +142,7 @@ func (s Store) Cleanup(cacheSynced, listSucceeded bool, existing map[string]bool
 				continue
 			}
 			day, err := time.Parse("2006-01-02.jsonl", file.Name())
-			if err == nil && day.Before(now.AddDate(0, 0, -7)) {
+			if err == nil && day.Before(retentionCutoff) {
 				if err := os.Remove(filepath.Join(path, file.Name())); err != nil {
 					return removed, err
 				}
