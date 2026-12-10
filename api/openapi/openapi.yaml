@@ -2610,8 +2610,9 @@ paths:
       x-agenthive-read-only-api-key-allowed: false
       summary: Save instance config to a saved-config tarball
       description: >
-        Executes into a running persistent-mode OpenCode, Claude, or Codex
-        instance with a configured agent profile and saves its config
+        Executes into a running persistent-mode agent with a configured
+        definition (including built-in OpenCode, Claude, or Codex definitions)
+        and saves its config
         (including login data and session history where applicable) onto
         AgentHive's saved-configs PVC. Task-mode instances are not supported:
         their config directory is not persisted. The `name` field in the
@@ -4294,7 +4295,7 @@ paths:
       x-agenthive-read-only-api-key-allowed: true
       summary: List agent image defaults
       description: >
-        Returns the effective default image for every known agent type
+        Returns the effective default image for every built-in agent type
         (opencode, claude, codex). Each entry includes the agent type,
         display name, and the container image repository and tag. The
         values are read from the valid built-in AgentDefinitions. Read-only
@@ -6473,7 +6474,7 @@ components:
             opencode only: raw `opencode.json` content.
         llmBaseUrl:
           type: string
-          description: LLM gateway URL (OpenAI/Anthropic-compatible).
+          description: LLM gateway URL (OpenAI/Anthropic-compatible); custom definitions can use it to render CLI-specific settings.
         llmModels:
           type: array
           items:
@@ -6696,7 +6697,7 @@ components:
             clears the custom config.
         llmBaseUrl:
           type: string
-          description: LLM gateway URL.
+          description: LLM gateway URL; custom definitions can use it to render CLI-specific settings.
         llmModels:
           type: array
           items:
@@ -7450,8 +7451,9 @@ components:
         llmBaseUrl:
           type: string
           description: >
-            LLM gateway URL used to generate agent-specific provider settings;
-            see the working-with-agents guide for OpenCode, Claude Code and Codex.
+            LLM gateway URL used by the selected agent definition to generate
+            provider settings; built-in and custom definitions can render
+            CLI-specific configuration from this value.
         llmModels:
           type: array
           description: Model IDs exposed through the configured gateway.

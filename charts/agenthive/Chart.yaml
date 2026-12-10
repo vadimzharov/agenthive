@@ -4,7 +4,7 @@ annotations:
   artifacthub.io/license: Apache-2.0
 description: >-
   AgentHive's control-plane app: an admin UI + REST API that deploys/
-  edits/deletes coding-agent instances (opencode, Claude Code, Codex CLI),
+  edits/deletes coding-agent instances (including custom agent definitions),
   each as its own Helm release of the sibling agenthive-instance chart in
   its own namespace. See this repo's README for the overall architecture
   and the RBAC this chart grants (templates/clusterrole.yaml) -- broad

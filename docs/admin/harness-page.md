@@ -1,7 +1,8 @@
 # The Harness page
 
 The **Harness** page (admins only) is where you decide what agents can be
-given: the capability catalog, the toolbox images, and the custom skills.
+given: agent definitions, the capability catalog, toolbox images, and custom
+skills.
 [The harness](../concepts/harness.md) explains the model behind it.
 
 ![Harness — Capabilities catalog](../images/harness.png)
@@ -9,6 +10,8 @@ given: the capability catalog, the toolbox images, and the custom skills.
 The page has four tabs: **Agents**, **Capabilities**, **Toolbox**, and **Skills**.
 
 ## Agent definitions
+
+![Harness — Agents tab with the Claude Code definition open](../images/harness-agents.png)
 
 The **Agents** tab lists the built-in and custom agent definitions, their
 validation status, edit or version-pin status, and the number of agents using

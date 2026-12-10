@@ -37,6 +37,7 @@ nav:
       - Upgrade, back up and uninstall: admin/upgrade.md
       - Users and access: admin/users-and-access.md
       - The Harness page: admin/harness-page.md
+      - Create your own agent: admin/create-your-own-agent.md
       - Settings: admin/settings.md
   - Concepts:
       - Security model: concepts/security-model.md
@@ -47,6 +48,7 @@ nav:
   - Reference:
       - Security reference: reference/security.md
       - Storage: reference/storage.md
+      - AgentDefinition: reference/agent-definition.md
       - Agent environment variables: reference/agent-environment.md
       - Chart values: reference/chart-values.md
       - Troubleshooting: reference/troubleshooting.md
