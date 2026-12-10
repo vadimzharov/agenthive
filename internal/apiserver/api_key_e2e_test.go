@@ -352,6 +352,7 @@ func TestInstanceKeyListContainsOnlyItsChildren(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("list instances: status=%d body=%s", rec.Code, rec.Body.String())
 	}
+	apiKeyE2EAssertStatus(t, server, http.MethodGet, "/api/metrics/status", "", apiKeyE2EBearer(string(secret.Data["api-key"])), http.StatusOK)
 	var got []instances.Instance
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
