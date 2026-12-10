@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"sync"
 	"testing"
 	"time"
 
@@ -23,6 +22,14 @@ func readWaitRequest(method, path string, key bool) *http.Request {
 		id.APIKeyScope = "full"
 	}
 	return r.WithContext(withIdentity(r.Context(), id, "user"))
+}
+
+func readWaitIdentityContext(ctx context.Context, key bool) context.Context {
+	id := Identity{Subject: "local:alice", Via: "local"}
+	if key {
+		id.Via, id.APIKeyID, id.APIKeyScope = "api-key", "read-wait-key", "full"
+	}
+	return withIdentity(ctx, id, "user")
 }
 
 func addRunningReadWaitTask(t *testing.T, s *testServer) string {
