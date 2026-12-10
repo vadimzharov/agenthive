@@ -542,7 +542,7 @@ func (p *Provisioner) TaskLiveLog(ctx context.Context, target ShellTarget, taskI
 	return p.execPipedStdout(ctx, target.Namespace, target.PodName, target.ContainerName, args)
 }
 
-func (p *Provisioner) runTask(ctx context.Context, target ShellTarget, agent AgentType, req storedTaskRequest, podUID string) (TaskRecord, error) {
+func (p *Provisioner) runTask(ctx context.Context, instanceID string, target ShellTarget, agent AgentType, req storedTaskRequest, podUID string) (TaskRecord, error) {
 	workdir := taskWorkdir(req.Request, req.ID)
 	// The path check is performed in the pod after creating the requested
 	// directory, so symlinks cannot escape /workspace.
@@ -564,6 +564,9 @@ func (p *Provisioner) runTask(ctx context.Context, target ShellTarget, agent Age
 		if max, e := p.agentSettings.GetTaskHandoffMaxBytes(ctx); e == nil {
 			runnerRequest.handoffMaxBytes = max
 		}
+	}
+	if err := p.store.SetTaskHandoffLimit(ctx, instanceID, req.ID, firstNonZero(runnerRequest.handoffMaxBytes, DefaultTaskHandoffMaxBytes)); err != nil {
+		return TaskRecord{}, err
 	}
 	if err = p.writeTaskFile(ctx, target, private, "instructions", []byte(req.Request.Instructions+taskHandoffInstruction(req.Request, firstNonZero(runnerRequest.handoffMaxBytes, DefaultTaskHandoffMaxBytes)))); err != nil {
 		return TaskRecord{}, err
@@ -827,7 +830,7 @@ func (r *instanceReconciler) reconcileTasksStep(ctx context.Context, cr *v1alpha
 		if err = p.store.MarkTaskRunnerStarted(ctx, cm, string(pod.UID), startedAt); err != nil {
 			return true, reconcile.Result{}, err
 		}
-		started, err := p.runTask(ctx, target, AgentType(cr.Spec.AgentType), req, string(pod.UID))
+		started, err := p.runTask(ctx, cr.Spec.ID, target, AgentType(cr.Spec.AgentType), req, string(pod.UID))
 		if err != nil {
 			rec.Status = "Failed"
 			rec.CompletedAt = &now
@@ -864,9 +867,15 @@ func (p *Provisioner) finishTask(ctx context.Context, instanceID string, record 
 		record.Handoff = &TaskHandoffSummary{State: TaskHandoffPending, Outcome: TaskHandoffUnspecified}
 	}
 	if record.Handoff.State == TaskHandoffPending {
+		limit := DefaultTaskHandoffMaxBytes
+		if request, getErr := p.store.client.CoreV1().ConfigMaps(p.store.namespace).Get(ctx, taskRequestName(instanceID, record.ID), metav1.GetOptions{}); getErr == nil {
+			if configured, parseErr := strconv.Atoi(request.Annotations[taskHandoffLimitAnnotation]); parseErr == nil && (configured == 8192 || configured == 16384) {
+				limit = configured
+			}
+		}
 		if i := strings.Index(output, "\n\x1eHANDOFF\n"); i >= 0 {
 			raw := output[i+len("\n\x1eHANDOFF\n"):]
-			parsed, _ := ParseTaskHandoff([]byte(raw), DefaultTaskHandoffMaxBytes)
+			parsed, _ := ParseTaskHandoff([]byte(raw), limit)
 			record.Handoff = &TaskHandoffSummary{State: parsed.State, Outcome: parsed.Outcome}
 			record.HandoffBody = parsed.Body
 			now := time.Now().UTC()

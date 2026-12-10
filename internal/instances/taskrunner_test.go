@@ -459,7 +459,7 @@ func TestRunTaskDoesNotLaunchAfterRepeatedShortTransfer(t *testing.T) {
 	defer func() { taskPrivateDir = oldPrivateDir }()
 	exec := &transferTaskExec{alwaysShort: true}
 	p := &Provisioner{taskExecutor: exec}
-	_, err := p.runTask(context.Background(), ShellTarget{}, AgentOpenCode, storedTaskRequest{ID: "0123456789abcdef", Request: TaskRequest{Instructions: "prompt", TimeoutSeconds: 60}}, "pod")
+	_, err := p.runTask(context.Background(), "bcdfghjklmnp", ShellTarget{}, AgentOpenCode, storedTaskRequest{ID: "0123456789abcdef", Request: TaskRequest{Instructions: "prompt", TimeoutSeconds: 60}}, "pod")
 	if err == nil || !strings.Contains(err.Error(), "instructions transfer incomplete") {
 		t.Fatalf("runTask error = %v", err)
 	}

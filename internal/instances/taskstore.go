@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -19,20 +20,21 @@ import (
 )
 
 const (
-	taskRequestPrefix         = "agenthive-task-req-"
-	taskOutputRecordPrefix    = "agenthive-task-output-"
-	taskStateLabel            = "agenthive.io/task-state"
-	taskIDLabel               = "agenthive.io/task-id"
-	taskKey                   = "request.json"
-	taskOutputDataKey         = "output"
-	taskHandoffDataKey        = "handoff"
-	taskCancelActorAnnotation = "agenthive.io/task-cancelled-by"
-	taskPodUIDAnnotation      = "agenthive.io/task-pod-uid"
-	taskStartedAnnotation     = "agenthive.io/task-started-at"
-	maxTaskPromptBytes        = 64 * 1024
-	maxTaskOutputBytes        = 64 * 1024
-	maxTaskHistory            = 20
-	maxQueuedTasks            = 10
+	taskRequestPrefix          = "agenthive-task-req-"
+	taskOutputRecordPrefix     = "agenthive-task-output-"
+	taskStateLabel             = "agenthive.io/task-state"
+	taskIDLabel                = "agenthive.io/task-id"
+	taskKey                    = "request.json"
+	taskOutputDataKey          = "output"
+	taskHandoffDataKey         = "handoff"
+	taskCancelActorAnnotation  = "agenthive.io/task-cancelled-by"
+	taskPodUIDAnnotation       = "agenthive.io/task-pod-uid"
+	taskStartedAnnotation      = "agenthive.io/task-started-at"
+	taskHandoffLimitAnnotation = "agenthive.io/task-handoff-max-bytes"
+	maxTaskPromptBytes         = 64 * 1024
+	maxTaskOutputBytes         = 64 * 1024
+	maxTaskHistory             = 20
+	maxQueuedTasks             = 10
 )
 
 var ErrTaskNotFound = fmt.Errorf("task not found")
@@ -185,6 +187,19 @@ func (s *Store) MarkTaskRunnerStarted(ctx context.Context, cm *corev1.ConfigMap,
 	latest.Annotations[taskPodUIDAnnotation] = podUID
 	latest.Annotations[taskStartedAnnotation] = started.UTC().Format(time.RFC3339Nano)
 	_, err = s.client.CoreV1().ConfigMaps(s.namespace).Update(ctx, latest, metav1.UpdateOptions{})
+	return err
+}
+
+func (s *Store) SetTaskHandoffLimit(ctx context.Context, instanceID, taskID string, maxBytes int) error {
+	cm, err := s.client.CoreV1().ConfigMaps(s.namespace).Get(ctx, taskRequestName(instanceID, taskID), metav1.GetOptions{})
+	if err != nil {
+		return err
+	}
+	if cm.Annotations == nil {
+		cm.Annotations = map[string]string{}
+	}
+	cm.Annotations[taskHandoffLimitAnnotation] = strconv.Itoa(maxBytes)
+	_, err = s.client.CoreV1().ConfigMaps(s.namespace).Update(ctx, cm, metav1.UpdateOptions{})
 	return err
 }
 
