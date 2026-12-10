@@ -206,6 +206,18 @@ func TestComputeExposedPortsCustomDefinitions(t *testing.T) {
 	}
 }
 
+func TestPiDefinitionExposesTerminalPort(t *testing.T) {
+	p := seededDefinitions(t)
+	definition, err := p.agentDefinition(context.Background(), AgentType("pi"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := computeExposedPorts(StoredSpec{AgentType: "pi", Mode: "persistent"}, definition, nil)
+	if !equalPorts(got, []int32{7681}) {
+		t.Fatalf("pi ports = %v, want [7681]", got)
+	}
+}
+
 func equalPorts(a, b []int32) bool {
 	if len(a) != len(b) {
 		return false

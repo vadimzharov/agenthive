@@ -77,6 +77,8 @@ unless `--rows` selects a subset.
 | `create-claude-browser-on` | Same, with `capabilities.browser.web.external:true`. | `phase=Running`, namespace PSA=`restricted`, clone clean, all mounted skill files present; Claude loader is not checked | SSH credential | ~2 min |
 | `create-codex-browser-off` | POST with `agentType:codex`, no `browser` entry, SSH repo and temporary `smoke-custom` skill. | Same as opencode-browser-off, using `codex debug prompt-input` | SSH credential | ~2 min |
 | `create-codex-browser-on` | Same, with `capabilities.browser.web.external:true`. | `phase=Running`, namespace PSA=`restricted`, clone clean, every mounted skill is listed | SSH credential | ~2 min |
+| `create-pi-browser-off` | POST with `agentType:pi`, no `browser` entry, SSH repo and temporary `smoke-custom` skill. | Same as other browser-off rows; detail confirms the pi skill file and frontmatter are present (loader not checked) | SSH credential | ~2 min |
+| `create-pi-browser-on` | Same, with `capabilities.browser.web.external:true`. | `phase=Running`, namespace PSA=`restricted`, clone clean, pi skill file and frontmatter are present | SSH credential | ~2 min |
 | `create-buildkit` | POST with `capabilities.buildkit:{}`. | `phase=Running`, `hive-<id>-build` namespace exists, PSA=`privileged` | — | ~2 min |
 | `create-registry` | POST with `capabilities.registry:{}`. | `phase=Running`, `hive-<id>-registry` namespace exists, `REGISTRY_HOST` set in agent. The built-in registry has no public surface in the capability catalog, so no route is expected. | — | ~2 min |
 | `create-sandbox` | POST with `capabilities.k8s-sandbox:{}`. | `phase=Running`, `hive-<id>-sandbox` namespace exists, agent container has SA token, browser sidecar does not | — | ~2 min |

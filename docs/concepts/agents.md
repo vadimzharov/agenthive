@@ -9,7 +9,7 @@ covers the wider system.
 
 ## Choose an agent type
 
-The table describes the three built-in definitions. Administrators can add
+The table describes the built-in definitions. Administrators can add
 more agent types by creating definitions; see
 [Create your own agent](../admin/create-your-own-agent.md).
 
@@ -18,10 +18,14 @@ more agent types by creating definitions; see
 | **opencode** | Image pinned in its definition | Web UI, with an optional terminal | Sign in with an opencode provider, or attach `LLM_API_KEY` for the configured gateway | Config files such as agents, commands, plugins and themes; no login or session history |
 | **Claude Code** | `node:22-alpine` | Terminal | Sign in with a Claude subscription, or attach `ANTHROPIC_API_KEY` for the configured gateway | Login and session history |
 | **Codex CLI** | `node:22-alpine` | Terminal | Sign in with a ChatGPT account, or attach `LLM_API_KEY` for the configured gateway | Login and session history |
+| **pi** | `node:24-alpine` | Terminal | Run `/login` in the terminal, or attach `LLM_API_KEY` for the configured gateway | Login, settings and session history |
 
 The gateway key names above apply to AgentHive's built-in gateway wiring.
-See [agent types](../use/create-edit-agent.md#agent-type), [LLM gateway](../use/create-edit-agent.md#llm-gateway),
-and [saved configs](../use/credentials.md#saved-configs) for setup details.
+For pi, AgentHive generates `models.json`; its selected gateway model becomes
+the default at creation. Later gateway changes do not update pi's default,
+which you can change with `/model`. See [agent types](../use/create-edit-agent.md#agent-type),
+[LLM gateway](../use/create-edit-agent.md#llm-gateway), and [saved
+configs](../use/credentials.md#saved-configs) for setup details.
 Custom definition behavior, including its command, gateway environment and
 saved config compatibility, comes from its fields; see the
 [AgentDefinition field reference](../reference/agent-definition.md).
@@ -62,7 +66,7 @@ for deletion and retention details.
 ## Saved configs
 
 A saved config is a snapshot you can choose when creating another agent of the
-same type. Claude Code and Codex snapshots include login and session history;
+same type. Claude Code, Codex and pi snapshots include login and session history;
 opencode snapshots include config files such as agents, commands, plugins and
 themes, but no login or session history. The snapshot is copied into the new
 agent's config storage and does not remain linked to the snapshot.

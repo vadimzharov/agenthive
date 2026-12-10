@@ -25,6 +25,7 @@ func TestSeedsValidateAndMatchProfiles(t *testing.T) {
 		"opencode": {"opencode", "ghcr.io/anomalyco/opencode", "1.19.6", "/home/opencode/.config/opencode", "opencode", []string{"./node_modules", "./lost+found"}, false},
 		"claude":   {"Claude Code", "node", "22-alpine", "/home/claude/.claude", "claude", []string{"./lost+found", "./backups"}, true},
 		"codex":    {"Codex CLI", "node", "22-alpine", "/home/codex/.codex", "codex", []string{"./lost+found", "./app-server-control", "./app-server-daemon"}, true},
+		"pi":       {"pi", "node", "24-alpine", "/home/pi/.pi/agent", "pi", []string{"./lost+found"}, true},
 	}
 	for _, seed := range Seeds() {
 		t.Run(seed.ID, func(t *testing.T) {
@@ -47,6 +48,14 @@ func TestSeedsValidateAndMatchProfiles(t *testing.T) {
 			}
 			if d.Spec.DisplayName != w.name || image != w.image+":"+w.tag || d.Spec.Paths.Config != w.home || d.Spec.User.Name != w.owner || (d.Spec.Interactive.Terminal != nil) != w.terminal {
 				t.Fatalf("seed profile fields mismatch: %+v", d.Spec)
+			}
+			if seed.ID == "pi" {
+				if d.Spec.Install.NPM == nil || d.Spec.Install.NPM.Version != "1.9.0" || d.Spec.Install.NPM.Integrity != "sha512-ktE3RzkYPjKoxJAOU6cthRjE9BtRmEvhEB9LCPCyQBjZfQgflcBLCHV6bf+d+Ng2Rxm5rg+bkYuRkmDcgBH4oA==" {
+					t.Fatalf("pi install pin mismatch: %+v", d.Spec.Install.NPM)
+				}
+				if d.Spec.Task == nil || d.Spec.Task.Output != "text" || d.Spec.Task.Session == nil {
+					t.Fatalf("pi task contract mismatch: %+v", d.Spec.Task)
+				}
 			}
 			if len(d.Spec.SaveConfig.Excludes) != len(w.excludes) {
 				t.Fatalf("excludes=%v want %v", d.Spec.SaveConfig.Excludes, w.excludes)
@@ -324,3 +333,37 @@ func TestValidateDefinitionRejectsPlatformEnvironmentNames(t *testing.T) {
 
 // Keep the API type import concrete so this test also ensures generated deep-copy support compiles.
 var _ = (*v1alpha1.AgentDefinition)(nil).DeepCopy
+
+func TestPiInstallPinBookkeeping(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	c := fake.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(&v1alpha1.AgentDefinition{}).Build()
+	ctx := context.Background()
+	if err := SeedDefinitions(ctx, c, "agenthive"); err != nil {
+		t.Fatal(err)
+	}
+	key := types.NamespacedName{Namespace: "agenthive", Name: "pi"}
+	var d v1alpha1.AgentDefinition
+	if err := c.Get(ctx, key, &d); err != nil {
+		t.Fatal(err)
+	}
+	if d.Annotations["agenthive.io/seeded-spec-hash"] == "" || d.Annotations[installHashAnnotation] == "" {
+		t.Fatalf("pi seed bookkeeping missing: %#v", d.Annotations)
+	}
+	d.Spec.Install.NPM.Version = "1.8.0"
+	d.Spec.Install.NPM.Integrity = "sha512-admin-pin"
+	if err := c.Update(ctx, &d); err != nil {
+		t.Fatal(err)
+	}
+	if err := SeedDefinitions(ctx, c, "agenthive"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Get(ctx, key, &d); err != nil {
+		t.Fatal(err)
+	}
+	if d.Spec.Install.NPM.Version != "1.8.0" || d.Spec.Install.NPM.Integrity != "sha512-admin-pin" || !d.Status.VersionPinnedByAdmin {
+		t.Fatalf("pi install pin not preserved or reported: version=%q pinned=%v", d.Spec.Install.NPM.Version, d.Status.VersionPinnedByAdmin)
+	}
+}

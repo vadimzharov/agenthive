@@ -1,7 +1,7 @@
 # Design note: agent definitions
 
-Issue: #635 (epic, v0.7.5). First new agent on this format: pi, #636
-(v0.7.6). This note follows the pattern of the capability catalog
+Issue: #635 (epic, v0.7.5). The format acceptance agent, pi (#636), shipped
+in v0.7.7. This note follows the pattern of the capability catalog
 ([`capabilities.md`](capabilities.md)) on purpose: same kind of CRD, same
 seeding, same admin-only editing, same "behind" detection.
 
@@ -100,7 +100,7 @@ Agreed with the maintainer on 2026-12-04.
 | How the CLI gets into the pod | **An image that contains it, or a pinned npm package** installed by an init container on top of a base image, cached per version on the data volume. The Claude Code and Codex CLIs leave the agent-runtime image. See [Installing the CLI](#installing-the-cli). |
 | Where definitions live | **An `AgentDefinition` CRD** in AgentHive's namespace. Built-ins are seeded from YAML embedded in the binary, the same way as `AgentCapability`. |
 | Who can add or edit | **Admins only.** Owners pick from the list in the Create dialog. |
-| Phasing | **v0.7.5:** the format, the CRD, the built-ins as seeded definitions, the generic chart and startup script, the generic task runner, the UI driven by the list, the Harness editor. **v0.7.6:** pi (#636) as a definition with no Go, the acceptance test for the format. |
+| Phasing | **v0.7.5:** the format, the CRD, the built-ins as seeded definitions, the generic chart and startup script, the generic task runner, the UI driven by the list, the Harness editor. **v0.7.7:** pi (#636) as a seeded definition, the acceptance test for the format. |
 
 ## The format: `AgentDefinition`
 
@@ -429,54 +429,34 @@ changing silently on restarts (the opencode half of #250).
 
 ## pi as a definition
 
-The acceptance test for #636: this YAML, applied with no AgentHive code
-change, gives a working pi agent (persistent and task, with and without
-the gateway, with Save config).
+Pi ships as the fourth built-in definition. The 1.9.0 package pin and
+integrity are in `internal/agentseeds/seeds/pi.yaml`; its Node 24 image
+satisfies the package's Node 22.19+ requirement. The definition uses
+`PI_CODING_AGENT_DIR` for `/home/pi/.pi/agent`, and Save config includes
+that directory, including `auth.json` and session history. The terminal
+supports pi's own `/login` flow.
 
-```yaml
-apiVersion: agenthive.io/v1alpha1
-kind: AgentDefinition
-metadata: { name: pi, namespace: agenthive }
-spec:
-  displayName: pi
-  hiveLabel: PI
-  summary: A minimal, extensible terminal coding agent (pi.dev).
-  install:
-    npm: { package: "@earendil-works/pi-coding-agent", version: "<pinned>" }
-    baseImage: node:24-alpine          # pi needs Node 22.19+
-  user: { name: pi, home: /home/pi }
-  paths:
-    config: /home/pi/.pi/agent         # settings, models.json, auth.json, sessions
-    data: /home/pi/.cache
-    uploads: /home/pi/.cache/agenthive-uploads
-    skills: /home/pi/.pi/agent/skills
-  saveConfig: { enabled: true, excludes: ["./lost+found"] }
-  env:
-    - { name: PI_CODING_AGENT_DIR, value: /home/pi/.pi/agent }
-    - { name: GIT_CONFIG_GLOBAL, value: /home/pi/.pi/agent/.gitconfig }
-  llm:
-    keyEnv: LLM_API_KEY
-  files:
-    - path: /home/pi/.pi/agent/models.json
-      mode: replace
-      content: |
-        {{- if .llm.enabled }}
-        { "providers": { "llm": {
-            "baseUrl": {{ .llm.baseUrl | quote }},
-            "api": "openai-completions",
-            "apiKey": "${LLM_API_KEY}",
-            "models": [ {{- range $i, $m := .llm.models }}{{ if $i }},{{ end }}{ "id": {{ $m | quote }} }{{ end }} ] } } }
-        {{- else }}{}{{ end }}
-  interactive:
-    terminal: { command: ["pi"] }
-  task:
-    command: ["pi", "-p", "--approve"]  # --approve: trust the project's .pi/ config, no human to ask
-    output: text
-```
+With an AgentHive LLM gateway, the definition replaces
+`/home/pi/.pi/agent/models.json` with a generated `llm` provider using the
+OpenAI completions API and `${LLM_API_KEY}` reference. Without a gateway it
+writes `{"providers":{}}`. The definition seeds `settings.json` once, so
+pi's own settings and `/model` changes survive restarts. With a gateway,
+the selected model becomes pi's default at creation; a later gateway
+change does not rewrite that setting. `/login` providers do not need an
+entry in AgentHive's generated `models.json`.
 
-Details to confirm against the real CLI while doing #636 (not format
-questions): the exact `models.json` schema, how to select the default
-model, whether `pi -p` can take a session id for **Continue**.
+Task runs use `pi -p --approve` and plain text output. AgentHive generates
+a UUID and passes it as `--session-id` for both the initial task and
+Continue, so continuation uses the same pi session. `--approve` applies to
+non-interactive tasks; interactive pi keeps its default project trust
+prompt rather than automatically loading project `.pi/` configuration.
+
+The definition passed seed validation and local rendering checks for both
+gateway modes, including valid JSON and the literal credential reference.
+The task runner's generated start and Continue argv are covered by unit
+tests. The combined CLI session behavior is still subject to the live
+round-B check on the test cluster; if pi does not resume the first print-mode
+session, remove the session block and Continue support from the definition.
 
 ## Where definitions live
 
@@ -485,7 +465,7 @@ The same rules as `AgentCapability` (see
 
 - `AgentDefinition` objects in AgentHive's namespace; the CRD ships in
   `charts/agenthive/templates/crds/`.
-- Built-ins (`opencode`, `claude`, `codex`) are YAML embedded in the
+- Built-ins (`opencode`, `claude`, `codex`, `pi`) are YAML embedded in the
   binary (`internal/agentseeds/seeds/`). On startup AgentHive creates
   missing ones, annotated with the seed's hash. Unedited ones update with
   AgentHive; edited ones keep the admin's version and Harness offers the
@@ -589,8 +569,9 @@ All in v0.7.5 except phase 6. Each phase is a sub-issue of #635 and a PR.
 5. **#642: UI and editing.** Create dialog from the list, the 19 checks
    replaced, Harness **Agents** section with the YAML editor, admin write
    API, finalizer, behind detection, docs.
-6. **v0.7.6, #636:** pi as a definition. Any Go change needed counts as a
-   gap in the format, fixed generically.
+6. **v0.7.7, #636:** pi ships as a seeded definition. No Go or chart-specific
+   runtime change was needed; the generic definition fields cover its image,
+   files, gateway provider and task session contract.
 
 Dependencies: 2 and 4 after 1; 3 after 2; 5 after 1, and its editor after
 2–4.

@@ -97,7 +97,7 @@ menu with additional actions:
   [Tasks on persistent agents](tasks.md#tasks-on-persistent-agents).
   Disabled while the agent is stopped.
 - **Save config** saves a snapshot of the agent's config to start future
-  agents from. Claude Code and Codex snapshots include login and session
+  agents from. Claude Code, Codex and pi snapshots include login and session
   history; opencode snapshots include config files only. See
   [Saved configs](credentials.md#saved-configs). Disabled while the agent
   is stopped.

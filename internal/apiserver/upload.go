@@ -47,7 +47,7 @@ type destinationFileUploader interface {
 	UploadFileTo(context.Context, instances.ShellTarget, string, string, string, bool, int64, io.Reader) (string, error)
 }
 
-func resolveUploadDestination(agentType instances.AgentType, dest, subpath string) (string, string, error) {
+func resolveUploadDestination(configRoot, dest, subpath string) (string, string, error) {
 	if dest == "" {
 		dest = "uploads"
 	}
@@ -60,7 +60,7 @@ func resolveUploadDestination(agentType instances.AgentType, dest, subpath strin
 	case "tmp":
 		root = "/tmp"
 	case "config":
-		root = instances.ConfigHomePathFor(agentType)
+		root = configRoot
 		if root == "" {
 			return "", "", fmt.Errorf("config destination is unavailable for this agent type")
 		}
@@ -119,7 +119,8 @@ func (s *Server) handleUploadFile(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, fmt.Errorf("overwrite must be true or false"))
 		return
 	}
-	root, cleanSub, resolveErr := resolveUploadDestination(instances.AgentType(spec.AgentType), dest, subpath)
+	configRoot := s.provisioner.ConfigHomePath(r.Context(), instances.AgentType(spec.AgentType))
+	root, cleanSub, resolveErr := resolveUploadDestination(configRoot, dest, subpath)
 	if resolveErr != nil {
 		writeError(w, http.StatusBadRequest, resolveErr)
 		return

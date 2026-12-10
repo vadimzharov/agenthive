@@ -2,6 +2,7 @@ package instances
 
 import (
 	"context"
+	"encoding/json"
 	"regexp"
 	"strings"
 	"testing"
@@ -67,7 +68,8 @@ func seededDefinitions(t *testing.T) *Provisioner {
 	if err := agentseeds.SeedDefinitions(context.Background(), c, "agenthive"); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"opencode", "claude", "codex"} {
+	for _, seed := range agentseeds.Seeds() {
+		name := seed.ID
 		var d v1alpha1.AgentDefinition
 		if err := c.Get(context.Background(), types.NamespacedName{Namespace: "agenthive", Name: name}, &d); err != nil {
 			t.Fatal(err)
@@ -133,6 +135,26 @@ func TestBuildAgentValuesFromSeededDefinitions(t *testing.T) {
 	}
 }
 
+func TestPiDefinitionProvidesSaveConfigProfile(t *testing.T) {
+	p := seededDefinitions(t)
+	profile := p.agentProfile(context.Background(), AgentType("pi"))
+	if profile.ConfigHomePath != "/home/pi/.pi/agent" {
+		t.Fatalf("pi config home = %q", profile.ConfigHomePath)
+	}
+	if !containsStringTest(profile.ConfigSaveExcludes, "./lost+found") {
+		t.Fatalf("pi save excludes = %v", profile.ConfigSaveExcludes)
+	}
+}
+
+func containsStringTest(values []string, want string) bool {
+	for _, value := range values {
+		if value == want {
+			return true
+		}
+	}
+	return false
+}
+
 func TestOnlyCodexRequiresGatewayModel(t *testing.T) {
 	p := seededDefinitions(t)
 	for _, agent := range []AgentType{AgentClaude, AgentOpenCode} {
@@ -170,5 +192,54 @@ func TestBuildAgentValuesFallsBackToEmbeddedBuiltInSeed(t *testing.T) {
 	}
 	if _, err := p.buildAgentValues(context.Background(), StoredSpec{AgentType: AgentType("custom")}); err == nil {
 		t.Fatal("non-built-in without a definition should fail")
+	}
+}
+
+func TestPiSeedRendersGatewayAndDefaultSettings(t *testing.T) {
+	definition, ok := agentseeds.CanonicalSeed("pi")
+	if !ok {
+		t.Fatal("pi seed is not registered")
+	}
+	llmCases := []struct {
+		name string
+		llm  map[string]interface{}
+	}{
+		{"gateway", map[string]interface{}{"enabled": true, "baseUrl": "https://gateway.example/v1", "models": []string{"model-a", "model-b"}, "defaultModel": "model-a"}},
+		{"without-gateway", map[string]interface{}{"enabled": false}},
+	}
+	for _, tc := range llmCases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := definitionTemplateContext(StoredSpec{ID: "test", Name: "test", Mode: "persistent"}, definition.Spec, tc.llm)
+			files, err := renderAgentFiles("pi", StoredSpec{}, definition.Spec, ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, file := range files {
+				content := file["content"].(string)
+				var parsed map[string]interface{}
+				if err := json.Unmarshal([]byte(content), &parsed); err != nil {
+					t.Fatalf("%s is invalid JSON: %v (%s)", file["path"], err, content)
+				}
+				switch file["path"] {
+				case "/home/pi/.pi/agent/models.json":
+					if tc.llm["enabled"] == true {
+						providers := parsed["providers"].(map[string]interface{})
+						provider := providers["llm"].(map[string]interface{})
+						if provider["apiKey"] != "${LLM_API_KEY}" || provider["baseUrl"] != "https://gateway.example/v1" {
+							t.Fatalf("gateway provider values mismatch: %#v", provider)
+						}
+					} else if len(parsed["providers"].(map[string]interface{})) != 0 {
+						t.Fatalf("gateway disabled but providers configured: %#v", parsed)
+					}
+				case "/home/pi/.pi/agent/settings.json":
+					if tc.llm["enabled"] == true && (parsed["defaultProvider"] != "llm" || parsed["defaultModel"] != "model-a") {
+						t.Fatalf("gateway default settings mismatch: %#v", parsed)
+					}
+					if tc.llm["enabled"] != true && len(parsed) != 0 {
+						t.Fatalf("gateway disabled but default settings are non-empty: %#v", parsed)
+					}
+				}
+			}
+		})
 	}
 }

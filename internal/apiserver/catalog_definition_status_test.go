@@ -77,8 +77,8 @@ func TestAgentDefinitionCatalogUsesRealSeedFields(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 3 {
-		t.Fatalf("entries=%d, want three real seeds", len(got))
+	if len(got) != 4 {
+		t.Fatalf("entries=%d, want four real seeds", len(got))
 	}
 	for _, entry := range got {
 		for _, key := range []string{"name", "agentType", "displayName", "hiveLabel", "summary", "icon", "modes", "install", "resources"} {

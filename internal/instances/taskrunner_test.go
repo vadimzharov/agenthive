@@ -18,6 +18,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/event"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/agentseeds"
 )
 
 func TestTaskExitReason(t *testing.T) {
@@ -804,6 +805,19 @@ func TestTaskCommandUsesDefinitionSessionContract(t *testing.T) {
 	claude := agentSpecFor(AgentClaude)
 	if got, err := taskCommand(claude, "01234567-89ab-4cde-8fab-0123456789ab", false); err != nil || !strings.Contains(strings.Join(got, " "), "--session-id 01234567-89ab-4cde-8fab-0123456789ab") {
 		t.Fatalf("Claude start command=%v err=%v", got, err)
+	}
+	piSeed, ok := agentseeds.CanonicalSeed("pi")
+	if !ok {
+		t.Fatal("pi seed is not registered")
+	}
+	pi, err := taskCommand(&piSeed.Spec, "01234567-89ab-4cde-8fab-0123456789ab", false)
+	wantPi := `pi -p --approve --session-id 01234567-89ab-4cde-8fab-0123456789ab -- "$AGENTHIVE_INSTRUCTIONS"`
+	if err != nil || strings.Join(pi, " ") != wantPi {
+		t.Fatalf("pi start command=%v err=%v", pi, err)
+	}
+	pi, err = taskCommand(&piSeed.Spec, "01234567-89ab-4cde-8fab-0123456789ab", true)
+	if err != nil || strings.Join(pi, " ") != wantPi {
+		t.Fatalf("pi resume command=%v err=%v", pi, err)
 	}
 	codex, err := taskCommand(agentSpecFor(AgentCodex), "01234567-89ab-4cde-8fab-0123456789ab", true)
 	if err != nil || strings.Join(codex[:4], " ") != "codex exec resume 01234567-89ab-4cde-8fab-0123456789ab" {

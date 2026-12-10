@@ -114,7 +114,7 @@ credential.
 ## Saved configs {#saved-configs}
 
 A saved config is a snapshot of an agent's config, saved with **Save
-config** on a running persistent agent. Claude Code and Codex snapshots
+config** on a running persistent agent. Claude Code, Codex and pi snapshots
 include login and session history; opencode snapshots include config files
 only (such as agents, commands, plugins and themes), without login or
 session history.

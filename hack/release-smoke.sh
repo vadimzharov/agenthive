@@ -786,6 +786,16 @@ check_loaded_skills() {
             output=$(kubectl "${exec_args[@]}" -- codex debug prompt-input hi 2>&1) || { printf 'codex debug prompt-input failed'; return 1; }
             actual=$(filter_expected_skills "$expected" "$(parse_codex_skills "$output")")
             ;;
+        pi)
+            local prefix="hive-$id-skill-" skill_dir skill_name
+            while IFS=$'\t' read -r skill_dir skill_name; do
+                [[ -n "$skill_name" ]] || continue
+                output=$(kubectl "${exec_args[@]}" -- sh -c 'p="$HOME/.pi/agent/skills/$1/SKILL.md"; test -s "$p" && cat "$p"' sh "$skill_dir" 2>/dev/null) || { printf 'pi: missing/empty skill file %s' "$skill_name"; return 1; }
+                check_claude_skill_content "$skill_name" "$output" || { printf 'pi: frontmatter mismatch for %s' "$skill_name"; return 1; }
+            done < <(jq -r --arg prefix "$prefix" '.items[]? | select(.metadata.name | startswith($prefix)) | [(.metadata.name | sub("^" + $prefix; "")), ((.data["SKILL.md"] // "") | split("\n") | map(select(startswith("name:"))) | .[0] // "" | sub("^name:[[:space:]]*"; "") | gsub("\""; "") | gsub("\u0027"; ""))] | @tsv' <<<"$cm_json")
+            printf 'pi: files present (loader not checked)'
+            return 0
+            ;;
         opencode)
             output=$(kubectl "${exec_args[@]}" -- opencode debug skill 2>&1) || { printf 'opencode debug skill failed: %s' "$(tail -n 3 <<<"$output" | tr '\n' ' ' | cut -c1-300)"; return 1; }
             actual=$(parse_opencode_skills "$output")
@@ -2433,6 +2443,7 @@ run_row() {
         create-opencode-browser-off|create-opencode-browser-on) create_repo_row "$row_name" opencode "$browser" ;;
         create-claude-browser-off|create-claude-browser-on) create_repo_row "$row_name" claude "$browser" ;;
         create-codex-browser-off|create-codex-browser-on) create_repo_row "$row_name" codex "$browser" ;;
+        create-pi-browser-off|create-pi-browser-on) create_repo_row "$row_name" pi "$browser" ;;
         create-opencode-headless-on) create_headless_row "$row_name" opencode ;;
         create-claude-headless-on) create_headless_row "$row_name" claude ;;
         create-codex-headless-on) create_headless_row "$row_name" codex ;;
@@ -3196,7 +3207,7 @@ main() {
     start_port_forward
     check_prefix_unused
 
-    if [[ "$PHASE" == all && ( ",$ROWS," == *,all,* || "$ROWS" == all || "$ROWS" == *create-opencode-browser-* || "$ROWS" == *create-claude-browser-* || "$ROWS" == *create-codex-browser-* || "$ROWS" == *create-task* || "$ROWS" == *upgrade-rerender* ) ]]; then
+    if [[ "$PHASE" == all && ( ",$ROWS," == *,all,* || "$ROWS" == all || "$ROWS" == *create-opencode-browser-* || "$ROWS" == *create-claude-browser-* || "$ROWS" == *create-codex-browser-* || "$ROWS" == *create-pi-browser-* || "$ROWS" == *create-task* || "$ROWS" == *upgrade-rerender* ) ]]; then
         if ! prepare_smoke_custom_skill; then
             die 'could not prepare temporary smoke-custom Harness skill'
         fi
@@ -3451,7 +3462,7 @@ main() {
     # Full run (PHASE=all).
     local row
     if [[ "$ROWS" == all ]]; then
-        ROWS='create-opencode-browser-off,create-opencode-browser-on,create-claude-browser-off,create-claude-browser-on,create-codex-browser-off,create-codex-browser-on,create-buildkit,create-registry,create-sandbox,create-codeserver,create-terminal,create-task,edit-restart,stop-start,create-empty-settings,upgrade-rerender,update-all,auth-none,auth-local,delete'
+        ROWS='create-opencode-browser-off,create-opencode-browser-on,create-claude-browser-off,create-claude-browser-on,create-codex-browser-off,create-codex-browser-on,create-pi-browser-off,create-pi-browser-on,create-buildkit,create-registry,create-sandbox,create-codeserver,create-terminal,create-task,edit-restart,stop-start,create-empty-settings,upgrade-rerender,update-all,auth-none,auth-local,delete'
     fi
     IFS=, read -r -a selected <<<"$ROWS"
     for row in "${selected[@]}"; do
