@@ -1,5 +1,9 @@
 # Architecture
 
+## Agent metrics
+
+When enabled, an in-process collector discovers metrics-server and lists cluster PodMetrics once per interval, then attributes pods to agents and groups container samples by component. It appends daily JSON-lines records under a dedicated PVC; the last hour is also kept in memory. A cleanup pass waits for the live-state cache, then runs at startup and every ten minutes to remove deleted-agent directories and files older than seven days. If metrics-server is unavailable, collection pauses and reports the reason while cleanup continues. The feature is disabled by default; enabling it adds metrics.k8s.io pod read permissions and a separate PVC.
+
 ## Agent definition catalog
 
 Built-in agent definitions are stored as validated Kubernetes custom
