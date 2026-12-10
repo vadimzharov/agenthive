@@ -222,9 +222,6 @@ func BenchmarkCachedLiveStateReader100Agents(b *testing.B) {
 	reader := crfake.NewClientBuilder().WithScheme(scheme).WithObjects(objects...).Build()
 	var after runtime.MemStats
 	runtime.ReadMemStats(&after)
-	if after.HeapAlloc > before.HeapAlloc {
-		b.ReportMetric(float64(after.HeapAlloc-before.HeapAlloc)/100, "B/agent-retained")
-	}
 	live := NewCachedLiveStateReader(kfake.NewSimpleClientset(), reader)
 	live.MarkSynced(true)
 	b.ReportAllocs()
@@ -233,6 +230,9 @@ func BenchmarkCachedLiveStateReader100Agents(b *testing.B) {
 		ns := fmt.Sprintf("agent-%03d", i%100)
 		_, _ = live.Client().CoreV1().Pods(ns).List(context.Background(), metav1.ListOptions{})
 		_, _ = live.Client().CoreV1().PersistentVolumeClaims(ns).List(context.Background(), metav1.ListOptions{})
+	}
+	if after.TotalAlloc > before.TotalAlloc {
+		b.ReportMetric(float64(after.TotalAlloc-before.TotalAlloc)/100, "B/agent-fixture-alloc")
 	}
 	runtime.KeepAlive(reader)
 }
