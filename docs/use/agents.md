@@ -70,17 +70,17 @@ separately.
 ### Connections panel
 
 Each row has a **Connections** button (plug icon) that opens a panel
-listing only that agent's available surfaces: **Terminal**, **Web UI**
+listing only that agent's available connections: **Terminal**, **Web UI**
 (opencode), **Browser**, **code-server IDE**, **Web share**, and any other
 URL-bearing capability. Each line has three actions: **Open** (opens the
 URL in a new tab), **Copy URL** (copies the URL to the clipboard), and
-**Copy password** (copies the password; only shown when the surface uses
+**Copy password** (copies the password; only shown when the connection uses
 password authentication). The username is available in the button's
 accessible label and tooltip (e.g., "Copy terminal password (user:
-admin)"). A surface without password authentication omits that action.
+admin)"). A connection without password authentication omits that action.
 
 If the agent has no URLs yet (still provisioning, stopped, or simply has
-no exposed surfaces), the button is disabled with a reason: "No
+no available connections), the button is disabled with a reason: "No
 connections yet: the agent is still starting", "No connections: start the
 agent", or "No connections: the agent has no URLs yet".
 

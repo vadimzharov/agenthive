@@ -7,20 +7,21 @@ Open issues on GitHub track work that's actually planned.
   already exists is a 409, not an overwrite. To rotate a key/token today:
   delete every instance's reference to it (Update with that field cleared),
   delete the credential, create a new one, re-attach. A "rotate in place"
-  endpoint (replace a credential's Secret contents, leave its name/
+  endpoint (replace a credential's Kubernetes Secret contents, leave its name/
   references alone) would be the natural fix.
 - opencode.json / credential changes applied via Update don't trigger a pod
-  restart -- the `<release>-agent-files` ConfigMap updates immediately, but opencode reads
+  restart -- the `<release>-agent-files` Kubernetes ConfigMap updates
+  immediately, but opencode reads
   them at startup, not via a live watch. See the doc comment on
   `charts/agenthive-instance/templates/agent-files-configmap.yaml`.
 - Detaching a credential from an instance (Update with it cleared) doesn't
-  delete that instance's now-orphaned ssh/env Secret -- it just stops being
+  delete that instance's now-orphaned ssh/env Kubernetes Secret -- it just stops being
   referenced in Helm values. Harmless (unused, inert) but not cleaned up.
 - Per-instance `ResourceQuota`/`LimitRange` sizing is a single fleet-wide
   default (`instances.DefaultConfig`), not yet exposed per instance in the
   UI the way image/storage already are.
 - No general pod log/event viewer for a *persistent* instance's own
-  StatefulSet pod. The agent page's Status tab shows the latest change's
+  Kubernetes StatefulSet pod. The agent page's Status tab shows the latest change's
   steps and the `Applied`/`Ready` conditions (which step failed, and the
   workload's phase), but not pod-level detail -- init containers, waiting
   reasons, events (the rest of #42). `kubectl logs`/`kubectl describe` in
