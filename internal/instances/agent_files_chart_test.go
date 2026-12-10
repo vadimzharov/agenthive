@@ -92,7 +92,9 @@ func TestOpenCodeAdapterFilesAreSkippedWhenEmpty(t *testing.T) {
 		{name: "custom config", spec: StoredSpec{AgentType: AgentOpenCode, OpencodeConfigJSON: `{"theme":"dark"}`}, want: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			agent, err := (&Provisioner{}).buildAgentValues(context.Background(), tc.spec)
+			seeded := tc.spec
+			seeded.OpencodeConfigJSON, _ = seedOpencodeConfig(seeded)
+			agent, err := (&Provisioner{}).buildAgentValues(context.Background(), seeded)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -103,39 +105,67 @@ func TestOpenCodeAdapterFilesAreSkippedWhenEmpty(t *testing.T) {
 			if tc.want && (files[0]["path"] != "/home/opencode/.config/opencode/opencode.json" || files[0]["key"] == "") {
 				t.Fatalf("unexpected adapter file: %+v", files[0])
 			}
-			rendered := renderInstanceChart(t, map[string]interface{}{
-				"agentType": "opencode", "mode": "persistent", "agent": agent,
-				"runtimeImage": map[string]interface{}{"repository": "example/runtime", "tag": "test"},
-				"toolbox":      map[string]interface{}{"enabled": false}, "buildkit": map[string]interface{}{"enabled": false},
-				"opencodeTerminal": map[string]interface{}{"enabled": false},
-			})
-			var config corev1.ConfigMap
-			foundConfig := false
-			var workload appsv1.StatefulSet
-			for name, manifest := range rendered {
-				if name == "agenthive-instance/templates/agent-files-configmap.yaml" && strings.TrimSpace(manifest) != "" {
-					if err := yaml.Unmarshal([]byte(manifest), &config); err != nil {
-						t.Fatal(err)
+			for _, mode := range []string{"persistent", "task"} {
+				values := map[string]interface{}{
+					"agentType": "opencode", "mode": mode, "agent": agent,
+					"runtimeImage": map[string]interface{}{"repository": "example/runtime", "tag": "test"},
+					"toolbox":      map[string]interface{}{"enabled": false}, "buildkit": map[string]interface{}{"enabled": false},
+					"opencodeTerminal": map[string]interface{}{"enabled": false},
+				}
+				if mode == "task" {
+					values["task"] = map[string]interface{}{"instructions": "probe"}
+				}
+				rendered := renderInstanceChart(t, values)
+				var config corev1.ConfigMap
+				foundConfig, staged := false, false
+				var mounts []corev1.VolumeMount
+				for name, manifest := range rendered {
+					if name == "agenthive-instance/templates/agent-files-configmap.yaml" && strings.TrimSpace(manifest) != "" {
+						if err := yaml.Unmarshal([]byte(manifest), &config); err != nil {
+							t.Fatal(err)
+						}
+						foundConfig = true
 					}
-					foundConfig = true
-				}
-				if name == "agenthive-instance/templates/statefulset.yaml" {
-					if err := yaml.Unmarshal([]byte(manifest), &workload); err != nil {
-						t.Fatal(err)
+					if name == "agenthive-instance/templates/agent-entrypoint-configmap.yaml" {
+						var entrypoint corev1.ConfigMap
+						if err := yaml.Unmarshal([]byte(manifest), &entrypoint); err != nil {
+							t.Fatal(err)
+						}
+						staged = strings.Contains(entrypoint.Data["agent-files.tsv"], "\t/home/opencode/.config/opencode/opencode.json\tseed")
+					}
+					if mode == "persistent" && name == "agenthive-instance/templates/statefulset.yaml" {
+						var obj appsv1.StatefulSet
+						if err := yaml.Unmarshal([]byte(manifest), &obj); err != nil {
+							t.Fatal(err)
+						}
+						mounts = agentContainerMounts(obj.Spec.Template.Spec.Containers)
+					}
+					if mode == "task" && name == "agenthive-instance/templates/task-job.yaml" {
+						var obj batchv1.Job
+						if err := yaml.Unmarshal([]byte(manifest), &obj); err != nil {
+							t.Fatal(err)
+						}
+						mounts = agentContainerMounts(obj.Spec.Template.Spec.Containers)
 					}
 				}
-			}
-			if foundConfig != tc.want {
-				t.Fatalf("ConfigMap found=%v, want=%v; rendered=%q", foundConfig, tc.want, rendered["agenthive-instance/templates/agent-files-configmap.yaml"])
-			}
-			mounted := false
-			for _, mount := range agentContainerMounts(workload.Spec.Template.Spec.Containers) {
-				if mount.MountPath == "/home/opencode/.config/opencode/opencode.json" && mount.ReadOnly && mount.SubPath != "" {
-					mounted = true
+				if foundConfig != tc.want {
+					t.Fatalf("%s ConfigMap found=%v, want=%v", mode, foundConfig, tc.want)
 				}
-			}
-			if mounted != tc.want {
-				t.Fatalf("opencode file mounted=%v, want=%v", mounted, tc.want)
+				if tc.want {
+					got, gotErr := normalizeOpencodeConfigJSON(config.Data[files[0]["key"].(string)])
+					want, wantErr := normalizeOpencodeConfigJSON(seeded.OpencodeConfigJSON)
+					if gotErr != nil || wantErr != nil || got != want {
+						t.Errorf("adapter output changed: got %q want %q", got, want)
+					}
+				}
+				if staged != tc.want {
+					t.Errorf("%s staged seed=%v, want=%v", mode, staged, tc.want)
+				}
+				for _, mount := range mounts {
+					if mount.MountPath == "/home/opencode/.config/opencode/opencode.json" {
+						t.Errorf("%s unexpectedly mounts opencode.json: %+v", mode, mount)
+					}
+				}
 			}
 		})
 	}

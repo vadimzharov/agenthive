@@ -5,6 +5,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
 )
 
 func decodeOpencodeConfig(t *testing.T, s string) map[string]interface{} {
@@ -62,6 +64,24 @@ func TestValidateOpencodeSeedUpdate(t *testing.T) {
 				t.Fatalf("error=%q", err)
 			}
 		})
+	}
+}
+
+func TestOpencodeAdapterRendersStoredSeedVerbatim(t *testing.T) {
+	seed := "{\n  \"theme\": \"dark\"\n}"
+	files, err := (opencodeAdapter{}).RenderFiles(StoredSpec{OpencodeConfigJSON: seed}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 0 {
+		t.Fatalf("unexpected files without definition entries: %v", files)
+	}
+	files, err = (opencodeAdapter{}).RenderFiles(StoredSpec{OpencodeConfigJSON: seed}, []v1alpha1.AgentFileSpec{{Path: "/home/opencode/.config/opencode/opencode.json"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := files["/home/opencode/.config/opencode/opencode.json"]; got != seed {
+		t.Fatalf("rendered seed=%q, want verbatim %q", got, seed)
 	}
 }
 
