@@ -2233,3 +2233,21 @@ multi-node clusters.
 - Admins who applied the old workaround (`kubectl patch … Recreate`) and use
   Helm 4 server-side apply need `--force-conflicts` once, because the patch
   owns `.spec.strategy.type`. See `docs/admin/upgrade.md`.
+
+Task handoffs use a file because the child agent needs no new API route,
+credential, or network path to submit one. AgentHive gives the run a private
+writable handoff path and reads it once when execution ends. Persistent task
+handoff data shares that task's output ConfigMap; pruning the task history
+removes its handoff with it. Task-mode handoffs use one ConfigMap per run so a
+rerun cannot replace an earlier result. The newest 20 run records are kept,
+and Kubernetes ownership removes them with the AgentInstance. Finished task
+children are still subject to the configured cleanup time, so a parent must
+read a handoff before that cleanup.
+
+A task-mode wrapper frames the file after the CLI exits with a generated
+nonce, base64 content, and a SHA-256 digest. AgentHive accepts a frame only
+when its end marker is last and the digest matches, then removes the frame
+from captured output. This lets the CLI run without granting it a route back
+to AgentHive and keeps an ordinary transcript from being mistaken for a
+submitted handoff. The file is captured once at run completion and is
+immutable afterward.
