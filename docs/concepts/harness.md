@@ -24,7 +24,9 @@ Every agent pod has two layers:
 
 **Agent runtime (always mounted).** The `agents/agent-runtime` image provides
 what the pod needs to boot and serve its terminal: `tini` (PID 1), `tmux`,
-`ttyd`, terminfo, `ps`, CA certificates, and the Claude and Codex CLIs.
+`ttyd`, terminfo, `ps`, CA certificates, and CLI binaries for the built-in
+Claude Code and Codex definitions. Custom definitions provide their own CLI
+through their image or npm install settings.
 Mounted into every pod at `/opt/agent-runtime`, regardless of toolbox state.
 
 **Toolbox (optional, enabled by default).** The `agents/agent-tools` image
@@ -74,9 +76,10 @@ page (**Agents**), or point a definition at their own image; see
 in a running agent, open its **Bash** tab and run `claude --version`,
 `codex --version` or `opencode --version`.
 
-**Entrypoint behavior.** All three entrypoints (opencode, Claude, Codex)
-run directly as UID 1000 (non-root). None of them has a root phase — no
-user creation — the container starts as the agent user.
+**Entrypoint behavior.** A single generic entrypoint runs the command
+configured by the selected definition directly as UID 1000 (non-root). It
+does not have a root phase — no user creation — the container starts as the
+agent user.
 The dashboard has one **Bash** tab that uses `pods/exec` to start a
 `/bin/sh` session as the container's UID 1000, bypassing the entrypoint
 script. The shell does not run as root and does not use `su-exec`; the
@@ -134,7 +137,7 @@ curl --cacert "$AGENTHIVE_CA_FILE" \
   https://agenthive.<namespace>.svc/api/version
 ```
 
-AgentHive publishes the certificate to agents of all three supported types.
+AgentHive publishes the certificate to agents of built-in and custom types.
 Disabling internal TLS removes the published CA Kubernetes ConfigMaps, certificate mount and environment variable.
 
 ## Capabilities (opt-in additions)
@@ -185,6 +188,9 @@ in a skill (`SKILL.md` plus helper files such as the browser skill's
 `cdpshot.mjs`) is mounted on its own as a regular file, because Codex
 skips skill files that are symbolic links. Skills you add yourself in these
 folders stay on the agent's config volume, next to AgentHive's.
+
+Custom definitions must set skill paths and mount format to match their CLI;
+see the [AgentDefinition field reference](../reference/agent-definition.md#paths-and-saved-config).
 
 **Skill content changes.** When a skill's content changes (an override on
 the Harness page, a custom skill's content, or a capability's skill),
