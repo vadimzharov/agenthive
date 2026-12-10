@@ -1006,4 +1006,19 @@ func TestSameNameDifferentOwnersResolveByID(t *testing.T) {
 			}
 		}
 	}
+	for _, tc := range []struct {
+		name     string
+		identity Identity
+		want     int
+	}{
+		{"admin", Identity{Subject: "local:admin", Role: "admin", Via: "local"}, http.StatusOK},
+		{"other user", Identity{Subject: "local:mallory", Role: "user", Via: "local"}, http.StatusNotFound},
+	} {
+		s.authenticator = &fakeAuthenticator{id: tc.identity}
+		rec := httptest.NewRecorder()
+		s.mux.ServeHTTP(rec, httptest.NewRequest("GET", "/api/instances/"+a.ID+"/metrics", nil))
+		if rec.Code != tc.want {
+			t.Errorf("%s metrics access status=%d, want %d: %s", tc.name, rec.Code, tc.want, rec.Body.String())
+		}
+	}
 }

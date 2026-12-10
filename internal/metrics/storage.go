@@ -73,6 +73,10 @@ func (s Store) Read(id string, since time.Time, maxBytes int64) ([]Sample, error
 		if e.IsDir() || !dayPattern.MatchString(e.Name()) {
 			continue
 		}
+		day, err := time.Parse("2006-01-02.jsonl", e.Name())
+		if err != nil || day.Before(time.Date(since.UTC().Year(), since.UTC().Month(), since.UTC().Day(), 0, 0, 0, 0, time.UTC)) {
+			continue
+		}
 		info, err := e.Info()
 		if err != nil {
 			return nil, err
