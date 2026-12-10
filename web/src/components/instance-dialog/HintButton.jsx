@@ -89,6 +89,9 @@ export function HintButton({ tip, className, agentType, agentDefinition }) {
                 className="mb-2 text-xs leading-relaxed text-muted-foreground"
                 dangerouslySetInnerHTML={renderHTML(tipData.what)}
               />
+              {definitionHint && (
+                <p className="mb-2 text-xs leading-relaxed text-muted-foreground">{definitionHint}</p>
+              )}
               {impacts && impacts.length > 0 && (
                 <ul className="list-none space-y-1.5 border-t border-border pt-2">
                   {impacts.map(([icon, text], i) => {

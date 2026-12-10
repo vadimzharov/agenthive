@@ -1580,7 +1580,11 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	if existing.Deleting {
 		return nil, ErrNotFound
 	}
-	if existing.AgentType == AgentOpenCode {
+	definition, err := p.agentDefinition(ctx, AgentType(existing.AgentType))
+	if err != nil {
+		return nil, err
+	}
+	if definition != nil && definition.Spec.Adapter == "opencode" {
 		if err := validateOpencodeSeedUpdate(*existing, req); err != nil {
 			return nil, err
 		}

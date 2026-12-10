@@ -29,6 +29,7 @@ func (s *Store) MigrateOpencodeSeeds(ctx context.Context, buildVersion string) e
 		return fmt.Errorf("listing records for OpenCode seed migration: %w", err)
 	}
 	for _, spec := range specs {
+		// This one-time migration covers records written before #164, when only the built-in OpenCode ID used this config.
 		if spec.AgentType != AgentOpenCode {
 			continue
 		}

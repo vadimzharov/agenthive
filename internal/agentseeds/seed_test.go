@@ -377,24 +377,12 @@ func TestSeedsLoadsEveryFileInStableOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var expected []string
+	var files []string
 	for _, entry := range entries {
 		if !entry.IsDir() && filepath.Ext(entry.Name()) == ".yaml" {
-			expected = append(expected, strings.TrimSuffix(entry.Name(), ".yaml"))
+			files = append(files, strings.TrimSuffix(entry.Name(), ".yaml"))
 		}
 	}
-	priority := map[string]int{"opencode": 0, "claude": 1, "codex": 2}
-	sort.Slice(expected, func(i, j int) bool {
-		pi, iok := priority[expected[i]]
-		pj, jok := priority[expected[j]]
-		if iok != jok {
-			return iok
-		}
-		if iok {
-			return pi < pj
-		}
-		return expected[i] < expected[j]
-	})
 	seeds := Seeds()
 	got := make([]string, len(seeds))
 	for i, seed := range seeds {
@@ -403,7 +391,18 @@ func TestSeedsLoadsEveryFileInStableOrder(t *testing.T) {
 			t.Errorf("seed %q was not loaded", seed.ID)
 		}
 	}
-	if !reflect.DeepEqual(got, expected) {
-		t.Fatalf("seed order = %v, want %v", got, expected)
+	if len(got) != len(files) {
+		t.Fatalf("loaded %d seeds from %d yaml files", len(got), len(files))
+	}
+	if !reflect.DeepEqual(got[:3], []string{"opencode", "claude", "codex"}) {
+		t.Fatalf("priority seed order = %v, want [opencode claude codex]", got[:3])
+	}
+	rest := append([]string(nil), got[3:]...)
+	sort.Strings(rest)
+	if !reflect.DeepEqual(got[3:], rest) {
+		t.Fatalf("remaining seed order = %v, want sorted order %v", got[3:], rest)
+	}
+	if !slices.Contains(got, "pi") {
+		t.Fatalf("seed order %v does not include pi", got)
 	}
 }
