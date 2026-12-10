@@ -91,6 +91,8 @@ func (p *Provisioner) applyCapabilityCharts(ctx context.Context, spec StoredSpec
 		}
 	}
 	sort.Strings(ids)
+	// Node scheduling (issue #793): pass effective values to capability charts.
+	ns, ts := p.effectiveNodeScheduling(ctx, spec)
 	for _, id := range ids {
 		raw := spec.Capabilities[id]
 		cap, err := p.extensionRenderer.GetCapabilityCR(ctx, id)
@@ -112,7 +114,7 @@ func (p *Provisioner) applyCapabilityCharts(ctx context.Context, spec StoredSpec
 		fleet := p.capabilityFleetValues(ctx, id, cap)
 		instanceSettings := make(map[string]interface{})
 		_ = json.Unmarshal(raw, &instanceSettings)
-		valuesYAML, err := capabilityrender.RenderTemplate(cap.Spec.Chart.Values, capabilityTemplateData(spec, id, namespace, instanceSettings, fleet))
+		valuesYAML, err := capabilityrender.RenderTemplate(cap.Spec.Chart.Values, capabilityTemplateDataWithScheduling(spec, id, namespace, instanceSettings, fleet, ns, ts))
 		if err != nil {
 			return fmt.Errorf("capability %s: rendering chart values: %w", id, err)
 		}

@@ -57,3 +57,17 @@ func (p *Provisioner) effectiveNodeScheduling(ctx context.Context, spec StoredSp
 	}
 	return spec.NodeSelector, spec.Tolerations
 }
+
+// effectiveNodeSelector returns the node selector for rendering: stored
+// values when the setting is on, nil when off.
+func (p *Provisioner) effectiveNodeSelector(ctx context.Context, spec StoredSpec) map[string]string {
+	ns, _ := p.effectiveNodeScheduling(ctx, spec)
+	return ns
+}
+
+// effectiveTolerations returns the tolerations for rendering: stored
+// values when the setting is on, nil when off.
+func (p *Provisioner) effectiveTolerations(ctx context.Context, spec StoredSpec) []Toleration {
+	_, ts := p.effectiveNodeScheduling(ctx, spec)
+	return ts
+}

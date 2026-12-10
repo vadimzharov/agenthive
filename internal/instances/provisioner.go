@@ -3424,6 +3424,10 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 		"storageClassName":       spec.StorageClassName,
 		"runtimeClassName":       spec.RuntimeClassName,
 		"readOnlyRootFilesystem": spec.ReadOnlyRootFilesystem,
+		// Node scheduling (issue #793): use effective values (empty when
+		// the admin setting is off) so the render and fingerprint agree.
+		"nodeSelector": p.effectiveNodeSelector(ctx, spec),
+		"tolerations":  p.effectiveTolerations(ctx, spec),
 		"persistence": map[string]interface{}{
 			"config":    map[string]interface{}{"size": spec.StorageConfigSize, "claimName": volumeClaimName(spec, "config")},
 			"data":      map[string]interface{}{"size": spec.StorageDataSize, "claimName": volumeClaimName(spec, "data")},

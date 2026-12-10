@@ -249,6 +249,12 @@ func (r *ExtensionRenderer) GetCapabilityCR(ctx context.Context, id string) (*v1
 }
 
 func capabilityTemplateData(spec StoredSpec, capID, capabilityNamespace string, settings, fleet map[string]interface{}) map[string]interface{} {
+	return capabilityTemplateDataWithScheduling(spec, capID, capabilityNamespace, settings, fleet, nil, nil)
+}
+
+// capabilityTemplateDataWithScheduling adds effective nodeSelector/tolerations
+// to the capability template data (issue #793).
+func capabilityTemplateDataWithScheduling(spec StoredSpec, capID, capabilityNamespace string, settings, fleet map[string]interface{}, nodeSelector map[string]string, tolerations []Toleration) map[string]interface{} {
 	return map[string]interface{}{
 		"instance": map[string]interface{}{
 			"id":        spec.ID,
@@ -264,6 +270,8 @@ func capabilityTemplateData(spec StoredSpec, capID, capabilityNamespace string, 
 		"fleet":          fleet,
 		"secrets":        map[string]string{},
 		"surfaces":       map[string]interface{}{},
+		"nodeSelector":   nodeSelector,
+		"tolerations":    tolerations,
 	}
 }
 
