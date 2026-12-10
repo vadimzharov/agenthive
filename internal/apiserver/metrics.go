@@ -31,7 +31,7 @@ func (s *Server) handleInstanceMetrics(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]interface{}{"series": []interface{}{}, "available": false, "reason": "metrics are disabled"})
 		return
 	}
-	samples, err := m.Store.Read(spec.ID, time.Now().Add(-period), 32<<20)
+	samples, truncated, err := m.Store.Read(spec.ID, time.Now().Add(-period), 32<<20)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
@@ -96,5 +96,5 @@ func (s *Server) handleInstanceMetrics(w http.ResponseWriter, r *http.Request) {
 		result = append(result, g)
 	}
 	status := m.Status(false)
-	writeJSON(w, http.StatusOK, map[string]interface{}{"series": result, "available": status["available"], "reason": status["reason"]})
+	writeJSON(w, http.StatusOK, map[string]interface{}{"series": result, "available": status["available"], "reason": status["reason"], "truncated": truncated})
 }

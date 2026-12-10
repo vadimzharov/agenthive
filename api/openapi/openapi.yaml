@@ -1020,8 +1020,9 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [series, available]
+                required: [series, available, truncated]
                 properties:
+                  truncated: { type: boolean, description: True when older samples were omitted to stay within the read limit. }
                   available: { type: boolean }
                   reason: { type: string }
                   series:

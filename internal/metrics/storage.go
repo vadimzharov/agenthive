@@ -94,21 +94,23 @@ func (s Store) Append(id string, samples []Sample) error {
 	return nil
 }
 
-func (s Store) Read(id string, since time.Time, maxBytes int64) ([]Sample, error) {
+func (s Store) Read(id string, since time.Time, maxBytes int64) ([]Sample, bool, error) {
 	if !idPattern.MatchString(id) {
-		return nil, fmt.Errorf("invalid instance ID")
+		return nil, false, fmt.Errorf("invalid instance ID")
 	}
 	dir := filepath.Join(s.Dir, id)
 	entries, err := os.ReadDir(dir)
 	if os.IsNotExist(err) {
-		return nil, nil
+		return nil, false, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	var out []Sample
 	var parsed int64
-	for _, e := range entries {
+	truncated := false
+	for i := len(entries) - 1; i >= 0; i-- {
+		e := entries[i]
 		if e.IsDir() || !dayPattern.MatchString(e.Name()) {
 			continue
 		}
@@ -121,12 +123,14 @@ func (s Store) Read(id string, since time.Time, maxBytes int64) ([]Sample, error
 			return nil, err
 		}
 		parsed += info.Size()
-		if parsed > maxBytes {
-			return nil, fmt.Errorf("metrics read exceeds parse limit")
+		if parsed+info.Size() > maxBytes {
+			truncated = true
+			continue
 		}
+		parsed += info.Size()
 		f, err := os.Open(filepath.Join(dir, e.Name()))
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		sc := bufio.NewScanner(f)
 		sc.Buffer(make([]byte, 4096), 1<<20)
@@ -142,8 +146,8 @@ func (s Store) Read(id string, since time.Time, maxBytes int64) ([]Sample, error
 		scanErr := sc.Err()
 		f.Close()
 		if scanErr != nil {
-			return nil, scanErr
+			return nil, false, scanErr
 		}
 	}
-	return out, nil
+	return out, truncated, nil
 }
