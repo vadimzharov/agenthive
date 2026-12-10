@@ -1,7 +1,8 @@
 # The Harness page
 
 The **Harness** page (admins only) is where you decide what agents can be
-given: the capability catalog, the toolbox images, and the custom skills.
+given: agent definitions, the capability catalog, toolbox images, and custom
+skills.
 [The harness](../concepts/harness.md) explains the model behind it.
 
 ![Harness — Capabilities catalog](../images/harness.png)
