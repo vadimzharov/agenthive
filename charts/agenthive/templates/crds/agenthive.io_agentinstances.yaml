@@ -189,6 +189,11 @@ spec:
                 x-kubernetes-validations:
                 - message: namespace is immutable
                   rule: self == oldSelf
+              nodeSelector:
+                additionalProperties:
+                  type: string
+                description: NodeSelector controls pod scheduling (issue #793).
+                type: object
               opencodeConfigJson:
                 description: OpencodeConfigJSON is opencode.json's content (opencode
                   only).
@@ -277,6 +282,25 @@ spec:
                 description: ToolboxDisabled runs the agent on the minimal runtime
                   only (#102).
                 type: boolean
+              tolerations:
+                description: Tolerations controls pod scheduling (issue #793).
+                items:
+                  description: TolerationSpec stores a pod scheduling toleration
+                    (issue #793).
+                  properties:
+                    effect:
+                      type: string
+                    key:
+                      type: string
+                    operator:
+                      type: string
+                    tolerationSeconds:
+                      format: int64
+                      type: integer
+                    value:
+                      type: string
+                  type: object
+                type: array
               toolsDeliveryMode:
                 description: |-
                   ToolsDeliveryMode is how the toolbox reaches the pod. Empty means

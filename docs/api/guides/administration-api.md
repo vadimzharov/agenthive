@@ -57,7 +57,15 @@ instance is kept.
 (`{"registry": "https://..."}`, admin only) set the npm registry the
 `agent-cli-install` init container uses to install Claude Code and Codex
 from their pinned npm packages, for example an internal mirror. `""` means
-npm's default registry. Agents use it the next time they install their CLI. Runtime classes describe available cluster execution
+npm's default registry. Agents use it the next time they install their CLI.
+
+`GET /api/settings/node-scheduling` (user) and `PUT /api/settings/node-scheduling`
+(`{"allowNodeScheduling": true}`, admin) control whether agents can set
+node selectors and tolerations on their pods. When `allowNodeScheduling`
+is `true`, users can configure `nodeSelector` and `tolerations` per agent
+to control which cluster nodes their pods schedule on. When `false` (the
+default), the API rejects non-empty values and clears existing values on
+any edit or update. Runtime classes describe available cluster execution
 environments; the user field gating settings control which optional instance
 fields non-admin callers may set.
 

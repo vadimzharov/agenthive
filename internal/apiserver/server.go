@@ -398,6 +398,9 @@ func (s *Server) routes() {
 	s.route("GET /api/settings/domain", user, s.handleGetDomainSettings)
 	s.route("PUT /api/settings/domain", admin, s.handleSetDomainSettings)
 
+	s.route("GET /api/settings/node-scheduling", user, s.handleGetNodeSchedulingSettings)
+	s.route("PUT /api/settings/node-scheduling", admin, s.handleSetNodeSchedulingSettings)
+
 	s.route("GET /api/settings/routing", admin, s.handleGetRoutingSettings)
 	s.route("PUT /api/settings/routing", admin, s.handleSetRoutingSettings)
 	s.route("GET /api/settings/network-policy", admin, s.handleGetNetworkPolicySettings)

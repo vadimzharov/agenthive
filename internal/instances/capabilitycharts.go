@@ -78,7 +78,7 @@ func (p *Provisioner) uninstallCapabilityChart(ctx context.Context, namespace st
 	return p.capabilityCharts.Uninstall(ctx, namespace, namespace)
 }
 
-func (p *Provisioner) applyCapabilityCharts(ctx context.Context, spec StoredSpec) error {
+func (p *Provisioner) applyCapabilityCharts(ctx context.Context, spec StoredSpec, inputs renderInputs) error {
 	if p.extensionRenderer == nil || spec.Capabilities == nil {
 		return nil
 	}
@@ -91,6 +91,12 @@ func (p *Provisioner) applyCapabilityCharts(ctx context.Context, spec StoredSpec
 		}
 	}
 	sort.Strings(ids)
+	// Node scheduling (issue #793): pass effective values to capability charts.
+	var ns map[string]string
+	var ts []Toleration
+	if inputs.allowNodeScheduling {
+		ns, ts = spec.NodeSelector, spec.Tolerations
+	}
 	for _, id := range ids {
 		raw := spec.Capabilities[id]
 		cap, err := p.extensionRenderer.GetCapabilityCR(ctx, id)
@@ -112,7 +118,7 @@ func (p *Provisioner) applyCapabilityCharts(ctx context.Context, spec StoredSpec
 		fleet := p.capabilityFleetValues(ctx, id, cap)
 		instanceSettings := make(map[string]interface{})
 		_ = json.Unmarshal(raw, &instanceSettings)
-		valuesYAML, err := capabilityrender.RenderTemplate(cap.Spec.Chart.Values, capabilityTemplateData(spec, id, namespace, instanceSettings, fleet))
+		valuesYAML, err := capabilityrender.RenderTemplate(cap.Spec.Chart.Values, capabilityTemplateDataWithScheduling(spec, id, namespace, instanceSettings, fleet, ns, ts))
 		if err != nil {
 			return fmt.Errorf("capability %s: rendering chart values: %w", id, err)
 		}

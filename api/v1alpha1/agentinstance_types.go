@@ -67,6 +67,15 @@ type EnvVarSpec struct {
 	Value string `json:"value"`
 }
 
+// TolerationSpec stores a pod scheduling toleration (issue #793).
+type TolerationSpec struct {
+	Key               string `json:"key,omitempty"`
+	Operator          string `json:"operator,omitempty"`
+	Value             string `json:"value,omitempty"`
+	Effect            string `json:"effect,omitempty"`
+	TolerationSeconds *int64 `json:"tolerationSeconds,omitempty"`
+}
+
 type AgentInstanceSpec struct {
 	// ParentID is the immutable ID of the orchestrator that created this child.
 	// +optional
@@ -132,6 +141,12 @@ type AgentInstanceSpec struct {
 	// ReadOnlyRootFilesystem makes supported agent and init containers read-only.
 	// +optional
 	ReadOnlyRootFilesystem bool `json:"readOnlyRootFilesystem"`
+	// NodeSelector controls pod scheduling (issue #793).
+	// +optional
+	NodeSelector map[string]string `json:"nodeSelector,omitempty"`
+	// Tolerations controls pod scheduling (issue #793).
+	// +optional
+	Tolerations []TolerationSpec `json:"tolerations,omitempty"`
 	// +optional
 	ImageRepository string `json:"imageRepository,omitempty"`
 	// +optional

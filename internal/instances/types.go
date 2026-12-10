@@ -109,6 +109,13 @@ type StoredSpec struct {
 	RuntimeClassName       string `json:"runtimeClassName,omitempty"`
 	ReadOnlyRootFilesystem bool   `json:"readOnlyRootFilesystem,omitempty"`
 
+	// NodeSelector and Tolerations control pod scheduling (issue #793).
+	// Only rendered when the admin setting allowNodeScheduling is true.
+	// Non-empty values are rejected by the API when the setting is off,
+	// and existing values are cleared on any edit when it's off.
+	NodeSelector map[string]string `json:"nodeSelector,omitempty"`
+	Tolerations  []Toleration      `json:"tolerations,omitempty"`
+
 	ImageRepository string `json:"imageRepository"`
 	ImageTag        string `json:"imageTag"`
 
@@ -575,6 +582,16 @@ type TaskSummary struct {
 	QueuedCount int        `json:"queuedCount,omitempty"`
 }
 
+// Toleration mirrors corev1.Toleration fields used for pod scheduling
+// (issue #793). Only the fields relevant to user configuration are exposed.
+type Toleration struct {
+	Key               string `json:"key,omitempty"`
+	Operator          string `json:"operator,omitempty"`
+	Value             string `json:"value,omitempty"`
+	Effect            string `json:"effect,omitempty"`
+	TolerationSeconds *int64 `json:"tolerationSeconds,omitempty"`
+}
+
 // CreateRequest is the full payload the "new instance" form submits,
 // StoredSpec plus the secret material that only ever flows through to a
 // Kubernetes Secret, never into AgentHive's own store.
@@ -596,6 +613,11 @@ type CreateRequest struct {
 	// doesn't touch anything immutable.
 	RuntimeClassName       string `json:"runtimeClassName,omitempty"`
 	ReadOnlyRootFilesystem bool   `json:"readOnlyRootFilesystem,omitempty"`
+
+	// NodeSelector and Tolerations control pod scheduling (issue #793).
+	// Rejected by the API when allowNodeScheduling is false.
+	NodeSelector map[string]string `json:"nodeSelector,omitempty"`
+	Tolerations  []Toleration      `json:"tolerations,omitempty"`
 
 	ImageRepository string `json:"imageRepository"`
 	ImageTag        string `json:"imageTag"`
@@ -775,6 +797,13 @@ type UpdateRequest struct {
 	// StoredSpec.RuntimeClassName's doc comment.
 	RuntimeClassName       string `json:"runtimeClassName"`
 	ReadOnlyRootFilesystem *bool  `json:"readOnlyRootFilesystem,omitempty"`
+
+	// NodeSelector: nil means "leave as-is"; non-nil replaces (nil map
+	// keeps, empty map clears). Tolerations: nil means "leave as-is";
+	// non-nil replaces (empty slice clears). Both are rejected with
+	// non-empty values when allowNodeScheduling is false.
+	NodeSelector *map[string]string `json:"nodeSelector,omitempty"`
+	Tolerations  []Toleration       `json:"tolerations"`
 
 	ImageRepository string `json:"imageRepository"`
 	ImageTag        string `json:"imageTag"`

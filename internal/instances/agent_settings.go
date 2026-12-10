@@ -591,6 +591,26 @@ func (s *AgentSettingsStore) SetDomainExposeByDefault(ctx context.Context, enabl
 	})
 }
 
+// nodeSchedulingKey controls whether agents can set node selectors and
+// tolerations on their pods (issue #793). When true, users can configure
+// scheduling constraints per agent. When false (default), the API rejects
+// non-empty values and clears existing values on any edit.
+const nodeSchedulingKey = "global.allowNodeScheduling"
+
+func (s *AgentSettingsStore) GetAllowNodeScheduling(ctx context.Context) (bool, error) {
+	data, err := s.rawOverrides(ctx)
+	if err != nil {
+		return false, err
+	}
+	return data[nodeSchedulingKey] == "true", nil
+}
+
+func (s *AgentSettingsStore) SetAllowNodeScheduling(ctx context.Context, enabled bool) error {
+	return s.updateConfigMapData(ctx, func(data map[string]string) {
+		data[nodeSchedulingKey] = strconv.FormatBool(enabled)
+	})
+}
+
 // toolsImageRepositoryKey/toolsImageTagKey hold the fleet-wide
 // "agent-tools" image (see agents/agent-tools/Dockerfile) -- a shared
 // toolbox copied into every agent pod by an init container

@@ -332,6 +332,8 @@ var goldenRoutes = []struct {
 	{"PUT /api/settings/npm-registry", admin, false},
 	{"GET /api/settings/domain", user, false},
 	{"PUT /api/settings/domain", admin, false},
+	{"GET /api/settings/node-scheduling", user, false},
+	{"PUT /api/settings/node-scheduling", admin, false},
 	{"GET /api/settings/routing", admin, false},
 	{"PUT /api/settings/routing", admin, false},
 	{"GET /api/settings/network-policy", admin, false},

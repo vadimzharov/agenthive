@@ -406,11 +406,15 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 	}); err != nil {
 		return applyResult{}, err
 	}
+	inputs, err := p.loadRenderInputs(ctx)
+	if err != nil {
+		return applyResult{}, err
+	}
 	chartItems := capabilityChartItems(ctx, spec, p.extensionRenderer)
 	if len(chartItems) == 0 {
 		steps.skip(stepCapabilityCharts)
 	} else if err := steps.run(ctx, stepCapabilityCharts, func() error {
-		applyErr := p.applyCapabilityCharts(ctx, spec)
+		applyErr := p.applyCapabilityCharts(ctx, spec, inputs)
 		steps.find(stepCapabilityCharts).Items = capabilityChartItemResults(chartItems, applyErr)
 		return applyErr
 	}); err != nil {
@@ -488,10 +492,6 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 			return err
 		}
 		if skills, err = p.resolveCustomSkills(ctx, spec.CustomSkills); err != nil {
-			return err
-		}
-		inputs, err := p.loadRenderInputs(ctx)
-		if err != nil {
 			return err
 		}
 		values, err := p.buildValues(ctx, spec, inputs, serverPassword, browserPassword, skills)
@@ -632,11 +632,15 @@ func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstanc
 	}); err != nil {
 		return applyResult{}, err
 	}
+	inputs, err := p.loadRenderInputs(ctx)
+	if err != nil {
+		return applyResult{}, err
+	}
 	chartItems := capabilityChartItems(ctx, spec, p.extensionRenderer)
 	if len(chartItems) == 0 {
 		steps.skip(stepCapabilityCharts)
 	} else if err := steps.run(ctx, stepCapabilityCharts, func() error {
-		applyErr := p.applyCapabilityCharts(ctx, spec)
+		applyErr := p.applyCapabilityCharts(ctx, spec, inputs)
 		steps.find(stepCapabilityCharts).Items = capabilityChartItemResults(chartItems, applyErr)
 		return applyErr
 	}); err != nil {
@@ -724,10 +728,6 @@ func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstanc
 			return err
 		}
 		if skills, err = p.resolveCustomSkills(ctx, spec.CustomSkills); err != nil {
-			return err
-		}
-		inputs, err := p.loadRenderInputs(ctx)
-		if err != nil {
 			return err
 		}
 		values, err := p.buildValues(ctx, spec, inputs, serverPassword, browserPassword, skills)

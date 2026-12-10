@@ -649,6 +649,69 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
+  /api/settings/node-scheduling:
+    get:
+      operationId: getNodeSchedulingSettings
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: true
+      summary: Get node scheduling settings
+      description: >
+        Returns whether agents can set node selectors and tolerations on
+        their pods. When `allowNodeScheduling` is `true`, users can
+        configure scheduling constraints per agent. When `false` (the
+        default), the API rejects non-empty values and clears existing
+        values on any edit.
+      tags: [Settings]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "200":
+          description: The node scheduling setting.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NodeSchedulingSettings"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    put:
+      operationId: setNodeSchedulingSettings
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Set node scheduling settings
+      description: >
+        Enables or disables node selectors and tolerations on agents.
+        Omitting `allowNodeScheduling` leaves the setting unchanged.
+      tags: [Settings]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NodeSchedulingSettings"
+      responses:
+        "200":
+          description: The saved setting.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NodeSchedulingSettings"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   /api/settings/api-key-expiry:
     get:
       operationId: getAPIKeyExpirySettings
@@ -6370,6 +6433,50 @@ components:
           type: string
           description: The npm registry URL, or "" for npm's default.
           example: https://registry.npmjs.org/
+    NodeSchedulingSettings:
+      type: object
+      description: >
+        Controls whether agents can set node selectors and tolerations.
+      required: [allowNodeScheduling]
+      properties:
+        allowNodeScheduling:
+          type: boolean
+          description: >
+            When true, agents can set nodeSelector and tolerations. When
+            false (default), non-empty values are rejected and existing
+            values are cleared on edit.
+    Toleration:
+      type: object
+      description: >
+        A single pod scheduling toleration. Mirrors Kubernetes'
+        corev1.Toleration fields. An empty `key` with operator `Exists`
+        tolerates every taint (including the control-plane taint).
+      properties:
+        key:
+          type: string
+          description: >
+            The taint key to tolerate. Empty with operator `Exists` matches
+            all taints.
+        operator:
+          type: string
+          enum: [Equal, Exists]
+          description: >
+            How the key/value pair is applied. Defaults to `Equal` if
+            omitted.
+        value:
+          type: string
+          description: >
+            The taint value to tolerate. Only valid with operator `Equal`.
+        effect:
+          type: string
+          enum: [NoSchedule, PreferNoSchedule, NoExecute]
+          description: >
+            The taint effect to tolerate. Empty means all effects.
+        tolerationSeconds:
+          type: integer
+          description: >
+            How long (seconds) a pod tolerates the taint before being
+            evicted. Only valid with effect `NoExecute`.
     APIKeyExpirySettings:
       type: object
       description: >
@@ -6448,6 +6555,22 @@ components:
           description: >
             RuntimeClass for the pod (e.g. `gvisor`). Empty means cluster
             default.
+        nodeSelector:
+          type: object
+          additionalProperties:
+            type: string
+          description: >
+            Kubernetes node selector labels for pod scheduling. Only
+            accepted when `allowNodeScheduling` is enabled in Settings.
+            At most 20 entries; keys must be valid qualified names, values
+            must be valid label values.
+        tolerations:
+          type: array
+          items:
+            $ref: "#/components/schemas/Toleration"
+          description: >
+            Kubernetes tolerations for pod scheduling. Only accepted when
+            `allowNodeScheduling` is enabled in Settings. At most 20 entries.
         storageConfigSize:
           type: string
           description: PVC size for config volume (e.g. `1Gi`).
@@ -6652,6 +6775,22 @@ components:
         readOnlyRootFilesystem:
           type: [boolean, 'null']
           description: Whether supported agent containers use a read-only root filesystem. Omitted or null keeps the current value.
+        nodeSelector:
+          type: [object, 'null']
+          additionalProperties:
+            type: string
+          description: >
+            Kubernetes node selector labels. Nil (omitted) keeps existing
+            value; non-nil replaces (empty object clears). Only accepted
+            when `allowNodeScheduling` is enabled in Settings.
+        tolerations:
+          type: array
+          items:
+            $ref: "#/components/schemas/Toleration"
+          description: >
+            Kubernetes tolerations. Nil (omitted) keeps existing value;
+            non-nil replaces (empty array clears). Only accepted when
+            `allowNodeScheduling` is enabled in Settings.
         tags:
           type: array
           maxItems: 20
@@ -7422,6 +7561,16 @@ components:
         readOnlyRootFilesystem:
           type: boolean
           description: Whether supported agent containers use a read-only root filesystem.
+        nodeSelector:
+          type: object
+          additionalProperties:
+            type: string
+          description: Kubernetes node selector labels for pod scheduling.
+        tolerations:
+          type: array
+          items:
+            $ref: "#/components/schemas/Toleration"
+          description: Kubernetes tolerations for pod scheduling.
         imageRepository:
           type: string
         imageTag:

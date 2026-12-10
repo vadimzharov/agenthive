@@ -311,6 +311,9 @@ var ErrProvisioning = fmt.Errorf("this instance is still being created -- wait f
 // listed as Failed (no rollback); the controller keeps retrying.
 func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) (*Instance, error) {
 	defer p.invalidateInstanceList()
+	if err := p.validateCreateNodeScheduling(ctx, req); err != nil {
+		return nil, err
+	}
 	tags, err := ValidateTags(req.Tags)
 	if err != nil {
 		return nil, err
@@ -545,6 +548,8 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		WorkloadName:           agentWorkloadName(agentType, firstAgentIndex),
 		RuntimeClassName:       firstNonEmpty(req.RuntimeClassName, gatingSettings.DefaultRuntimeClass),
 		ReadOnlyRootFilesystem: req.ReadOnlyRootFilesystem,
+		NodeSelector:           cloneStringMap(req.NodeSelector),
+		Tolerations:            append([]Toleration(nil), req.Tolerations...),
 		// Only an explicitly requested image is stored (an override);
 		// otherwise the agent follows its definition's image (#640), resolved
 		// at render time by effectiveAgentImage.
@@ -1105,6 +1110,11 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 		return checkCreateWarnings{}, err
 	}
 
+	// Node scheduling validation (issue #793).
+	if err := p.validateCreateNodeScheduling(ctx, req); err != nil {
+		return checkCreateWarnings{}, err
+	}
+
 	// Validate capabilities map against catalog (#324).
 	if err := p.validateCreateCapabilities(ctx, req); err != nil {
 		return checkCreateWarnings{}, err
@@ -1577,6 +1587,14 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	if err := p.validateUpdateGating(ctx, req, existing); err != nil {
 		return nil, err
 	}
+	// Node scheduling validation (issue #793).
+	if err := p.validateUpdateNodeScheduling(ctx, req); err != nil {
+		return nil, err
+	}
+	allowedNodeScheduling, err := p.agentSettings.GetAllowNodeScheduling(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("resolving node scheduling setting: %w", err)
+	}
 	metadataOnly := req
 	metadataOnly.Tags = nil
 	metadataOnly.DeletionProtection = nil
@@ -1663,6 +1681,19 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	spec.RuntimeClassName = firstNonEmpty(req.RuntimeClassName, spec.RuntimeClassName)
 	if req.ReadOnlyRootFilesystem != nil {
 		spec.ReadOnlyRootFilesystem = *req.ReadOnlyRootFilesystem
+	}
+	// Node scheduling (issue #793): clear stored values when setting is off,
+	// apply request values when setting is on.
+	if !allowedNodeScheduling {
+		spec.NodeSelector = nil
+		spec.Tolerations = nil
+	} else {
+		if req.NodeSelector != nil {
+			spec.NodeSelector = *req.NodeSelector
+		}
+		if req.Tolerations != nil {
+			spec.Tolerations = req.Tolerations
+		}
 	}
 	spec.ImageRepository = firstNonEmpty(req.ImageRepository, spec.ImageRepository)
 	spec.ImageTag = firstNonEmpty(req.ImageTag, spec.ImageTag)
@@ -1999,6 +2030,19 @@ func (p *Provisioner) UpdateInstance(ctx context.Context, id string, restart boo
 	if restart {
 		if err := p.cancelActiveTask(ctx, id, "cancelled: agent updated by "+firstNonEmpty(ActorFrom(ctx), "user")); err != nil {
 			return nil, err
+		}
+	}
+
+	// Node scheduling (issue #793): clear stored values when setting is off.
+	allowed, err := p.agentSettings.GetAllowNodeScheduling(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("resolving node scheduling setting: %w", err)
+	}
+	if !allowed && (len(spec.NodeSelector) > 0 || len(spec.Tolerations) > 0) {
+		spec.NodeSelector = nil
+		spec.Tolerations = nil
+		if err := p.store.SaveSpec(ctx, *spec, ""); err != nil {
+			return nil, fmt.Errorf("clearing node scheduling values: %w", err)
 		}
 	}
 
@@ -3026,16 +3070,7 @@ func computeUpdateAvailable(spec StoredSpec, inputs renderInputs, settingsErr er
 			Reasons:    []string{"could not compare (settings unavailable)"},
 		}
 	}
-	currentHarnessHashes := HarnessHashesFromSpec(spec, inputs.harness, inputs.capResources, inputs.runtimeImage, inputs.routing, inputs.builtinSkills, inputs.buildkitIsolation)
-	// Include capability definition hashes for extension capabilities (#325).
-	if inputs.capabilityHashes != nil {
-		for id, hash := range inputs.capabilityHashes {
-			currentHarnessHashes["capability."+id+".definition"] = hash
-		}
-	}
-	for name, stamp := range inputs.credentialStamps {
-		currentHarnessHashes["credentialStamp."+name] = stamp
-	}
+	currentHarnessHashes := renderHashes(spec, inputs)
 	reasons := computeUpdateReasonsFromCR(renderedWith, chartHash, currentHarnessHashes)
 	// Buildkit cert expiry check (stored in status, no Secret reads).
 	if spec.BuildkitEnabled && spec.BuildkitCertExpiresCR != nil {
@@ -3332,6 +3367,11 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 	harness := inputs.harness
 	capResources := inputs.capResources
 	runtimeImage := inputs.runtimeImage
+	var nodeSelector map[string]string
+	var tolerations []Toleration
+	if inputs.allowNodeScheduling {
+		nodeSelector, tolerations = spec.NodeSelector, spec.Tolerations
+	}
 
 	// opencode.json / LLM gateway provider generation is opencode-specific --
 	// see agents.go's SupportsOpencodeConfig. Claude Code's only
@@ -3401,6 +3441,10 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 		"storageClassName":       spec.StorageClassName,
 		"runtimeClassName":       spec.RuntimeClassName,
 		"readOnlyRootFilesystem": spec.ReadOnlyRootFilesystem,
+		// Node scheduling (issue #793): use effective values (empty when
+		// the admin setting is off) so the render and fingerprint agree.
+		"nodeSelector": nodeSelector,
+		"tolerations":  tolerations,
 		"persistence": map[string]interface{}{
 			"config":    map[string]interface{}{"size": spec.StorageConfigSize, "claimName": volumeClaimName(spec, "config")},
 			"data":      map[string]interface{}{"size": spec.StorageDataSize, "claimName": volumeClaimName(spec, "data")},

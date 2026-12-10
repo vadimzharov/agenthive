@@ -328,6 +328,15 @@ from cluster operators.
   sandbox) is always allowed for any user. Existing instances keep their
   values; gating only applies to Create and Update operations. In
   `auth.mode=none` everyone is admin, so gating has no effect.
+- **Node scheduling (issue #793).** Node selectors and tolerations on agent
+  pods are controlled by a separate admin toggle at
+  `PUT /api/settings/node-scheduling`. When enabled, users can set
+  `nodeSelector` (up to 20 label key-value pairs) and `tolerations` (up to
+  20 entries) per agent. A toleration with an empty `key` and
+  `operator: Exists` tolerates every taint, including the control-plane
+  taint, allowing agent pods to run on nodes that would otherwise reject
+  them. When disabled (the default), non-empty values are rejected and
+  existing values are cleared on any edit or update.
 
 ## The embedded terminal, shell and browser
 

@@ -66,6 +66,25 @@ The saved-endpoint default in the web dialog is a UI convenience. The API's
 send `"llmSetDefault": true`. It is create-only. The optional
 `readOnlyRootFilesystem` field defaults to `false`.
 
+### Node scheduling
+
+When the admin setting `allowNodeScheduling` is enabled
+(`GET /api/settings/node-scheduling`), create and update requests accept
+`nodeSelector` (a map of label keys to values) and `tolerations` (an array
+of toleration objects) to control which cluster nodes agent pods schedule on.
+
+`nodeSelector` keys must be valid Kubernetes label keys (qualified names) and
+values must be valid label values. At most 20 entries are allowed.
+
+`tolerations` follows Kubernetes toleration rules: `operator` is `Equal` (default)
+or `Exists`; `value` is only valid with `Equal`; `effect` is `NoSchedule`,
+`PreferNoSchedule`, or `NoExecute`; `tolerationSeconds` is only valid with
+`NoExecute`. An empty `key` with `operator: Exists` tolerates every taint.
+At most 20 tolerations are allowed.
+
+When `allowNodeScheduling` is `false` (the default), non-empty values are
+rejected with `400`. Existing values are cleared on any edit or update.
+
 The server owns child lineage. A caller cannot set `parentId` in a create
 or edit request; doing so returns `400`. A child created with an instance
 key is linked automatically. Instance responses include `parentId` when

@@ -43,6 +43,28 @@ spec:
         repository: {{ .fleet.image.repository }}
         tag: {{ .fleet.image.tag }}
       resources: {{ .fleet.resources | toJson }}
+      {{- if .nodeSelector }}
+      nodeSelector:
+        {{- range $k, $v := .nodeSelector }}
+        {{ $k }}: {{ $v | quote }}
+        {{- end }}
+      {{- end }}
+      {{- if .tolerations }}
+      tolerations:
+        {{- range .tolerations }}
+        - key: {{ .key | quote }}
+          operator: {{ .operator | default "Equal" | quote }}
+          {{- if .value }}
+          value: {{ .value | quote }}
+          {{- end }}
+          {{- if .effect }}
+          effect: {{ .effect | quote }}
+          {{- end }}
+          {{- if .tolerationSeconds }}
+          tolerationSeconds: {{ .tolerationSeconds }}
+          {{- end }}
+        {{- end }}
+      {{- end }}
   agent:
     env:
       - name: REGISTRY_HOST
