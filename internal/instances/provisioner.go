@@ -665,11 +665,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	// From here on the controller provisions the instance (issue #140). A
 	// failure leaves it listed as Failed with the reason, to fix or delete
 	// -- no rollback.
-	inst, err := p.finishRequest(ctx, spec, reqID, wait)
-	if err == nil && req.OpencodeConfigJSON != "" && p.agentProfile(ctx, spec.AgentType).SupportsOpencodeConfig {
-		inst.OpencodeConfigRegenerated = opencodeConfigRegenerated(spec, "")
-	}
-	return inst, err
+	return p.finishRequest(ctx, spec, reqID, wait)
 }
 
 // Child create coordination is process-local; it relies on a single AgentHive API replica.
@@ -1932,10 +1928,6 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 		}
 	}
 	inst, err := p.finishRequest(ctx, spec, reqID, wait)
-	if err == nil && req.OpencodeConfigJSON != nil && p.agentProfile(ctx, spec.AgentType).SupportsOpencodeConfig {
-		previous, _ := buildOpencodeConfigJSON(*existing)
-		inst.OpencodeConfigRegenerated = opencodeConfigRegenerated(spec, previous)
-	}
 	return inst, err
 }
 
