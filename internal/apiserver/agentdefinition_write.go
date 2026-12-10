@@ -304,7 +304,7 @@ func (s *Server) handleDeleteAgentDefinition(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	if !containsFinalizer(d.Finalizers, definitionInUseFinalizer) {
-		e := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		e := retry.RetryOnConflict(retry.DefaultBackoff, func() error {
 			if err := s.definitionClient.Get(r.Context(), types.NamespacedName{Namespace: s.definitionNamespace(), Name: id}, &d); err != nil {
 				return err
 			}
@@ -336,7 +336,7 @@ func (s *Server) handleDeleteAgentDefinition(w http.ResponseWriter, r *http.Requ
 		writeJSON(w, 409, map[string]any{"error": "agent definition is in use", "definition": id, "agents": agents})
 		return
 	}
-	e := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+	e := retry.RetryOnConflict(retry.DefaultBackoff, func() error {
 		if err := s.definitionClient.Get(r.Context(), types.NamespacedName{Namespace: s.definitionNamespace(), Name: id}, &d); err != nil {
 			return err
 		}
