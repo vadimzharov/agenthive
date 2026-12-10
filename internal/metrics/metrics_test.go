@@ -133,7 +133,8 @@ func BenchmarkMetrics500Agents(b *testing.B) {
 	usage := make([]PodUsage, 1000)
 	for i := range usage {
 		alphabet := "bcdfghjklmnpqrstvwxz2456789"
-		id := "bcdfghjklm" + string(alphabet[(i/len(alphabet))%len(alphabet)]) + string(alphabet[i%len(alphabet)])
+		agent := i % 500
+		id := "bcdfghjklm" + string(alphabet[(agent/len(alphabet))%len(alphabet)]) + string(alphabet[agent%len(alphabet)])
 		usage[i] = PodUsage{InstanceID: id, Component: "agent", Namespace: "ns", Name: fmt.Sprintf("pod-%d", i), Containers: []ContainerUsage{{Name: "agent", Pod: fmt.Sprintf("pod-%d", i), CPUMillicores: int64(i), MemoryBytes: int64(i * 1024)}}}
 	}
 	b.ResetTimer()
