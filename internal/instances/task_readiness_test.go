@@ -2,6 +2,9 @@ package instances
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,6 +21,34 @@ import (
 
 	"github.com/vadimzharov/agenthive/charts"
 )
+
+func TestStripTaskHandoffFrame(t *testing.T) {
+	body := []byte("# completed")
+	sum := sha256.Sum256(body)
+	encoded := base64.StdEncoding.EncodeToString(body)
+	frame := "transcript\nAGENTHIVE-HANDOFF-BEGIN n1\n" + encoded + "\nAGENTHIVE-HANDOFF-END n1 " + hex.EncodeToString(sum[:])
+	clean, got := stripTaskHandoffFrame(frame, 8192)
+	if clean != "transcript" || got.State != TaskHandoffSubmitted || got.Body != string(body) {
+		t.Fatalf("valid frame = output %q handoff %+v", clean, got)
+	}
+	for name, text := range map[string]string{
+		"forged":     "AGENTHIVE-HANDOFF-BEGIN n1\n" + encoded + "\nAGENTHIVE-HANDOFF-END n1 " + hex.EncodeToString(sum[:]) + "\ncontinued",
+		"hash":       "AGENTHIVE-HANDOFF-BEGIN n1\n" + encoded + "\nAGENTHIVE-HANDOFF-END n1 " + strings.Repeat("0", 64),
+		"nonce":      "AGENTHIVE-HANDOFF-BEGIN n1\n" + encoded + "\nAGENTHIVE-HANDOFF-END n2 " + hex.EncodeToString(sum[:]),
+		"not-at-end": frame + "\ncontinued",
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, result := stripTaskHandoffFrame(text, 8192)
+			if result.State != TaskHandoffMissing {
+				t.Fatalf("invalid frame accepted: %+v", result)
+			}
+		})
+	}
+	_, over := stripTaskHandoffFrame("AGENTHIVE-HANDOFF-BEGIN n1\nAGENTHIVE-HANDOFF-OVER-LIMIT n1 9000", 8192)
+	if over.State != TaskHandoffInvalid || over.SizeBytes != 9000 {
+		t.Fatalf("over-limit marker = %+v", over)
+	}
+}
 
 // TestTaskReadinessEnvVars verifies that the task Job renders the two
 // readiness env vars (AGENTHIVE_BUILDKIT_ENABLED and
