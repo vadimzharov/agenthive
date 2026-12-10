@@ -245,7 +245,7 @@ The release-lab cluster stays on releases only. At each rc:
 | `--state FILE` | State file from `pre-upgrade` (required for `post-upgrade`/`cleanup`). |
 | `--recover-timeout SECS` | Timeout for post-upgrade recovery (default: 600). |
 | `--delete-record-timeout SECS` | Timeout for delete row record wait (default: 180). |
-| `--request-timeout SECS` | Timeout for waiting API calls (create, update, restart, DELETE with `?wait=true`; default: 900). Turns a stuck call into a FAIL row instead of hanging indefinitely. |
+| `--request-timeout SECS` | Timeout for waiting API calls (create, update, restart, DELETE with `?wait=true`; default: 1200). Turns a stuck call into a FAIL row instead of hanging indefinitely. |
 | `--prev-tag TAG` | Previous release tag for `upgrade-rerender`. |
 | `--local-port PORT` | Port for port-forward (default: random). |
 | `--ssh-credential NAME` | SSH credential name (default: `github-deploy-key`). |

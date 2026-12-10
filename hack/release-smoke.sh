@@ -21,7 +21,7 @@ TEST_HTTP_ERROR_HOST=${TEST_HTTP_ERROR_HOST:-}
 LOCAL_PORT=0
 RECOVER_TIMEOUT=600
 DELETE_RECORD_TIMEOUT=180
-REQUEST_TIMEOUT=900
+REQUEST_TIMEOUT=1200
 SHORT_TIMEOUT=30
 PREFIX=""
 CURRENT_ROW=""
@@ -56,7 +56,7 @@ usage() {
         '  --llm-key-env NAME      Env key name for LLM API key (default: LLM_API_KEY)' \
         '  --recover-timeout SECS  Timeout for post-upgrade recovery (default: 600)' \
         '  --delete-record-timeout SECS  Timeout for delete row record wait (default: 180)' \
-        '  --request-timeout SECS  Timeout for waiting API calls (default: 900)' \
+        '  --request-timeout SECS  Timeout for waiting API calls (default: 1200)' \
         '  --self-test             Run offline unit tests' \
         '  --test-force-degraded   Test-only: use a malformed OpenCode model limit to exercise failure diagnostics' \
         '  --test-create-pending-error Test-only: use TEST_HTTP_ERROR_HOST and SSH credentials to hit post-record create errors' \

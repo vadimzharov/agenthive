@@ -125,6 +125,7 @@ spec:
           args:
             - |
               set -eu
+              deadline=$(( $(date +%s) + {{ .Values.cloneRepo.timeoutSeconds }} ))
               if [ -d /etc/opencode-secrets/ssh ]; then
                 mkdir -p /tmp/ssh
                 cp -rL /etc/opencode-secrets/ssh/. /tmp/ssh/
@@ -177,7 +178,11 @@ spec:
                 cat /tmp/clone-report > /dev/termination-log 2>/dev/null || true
               }
               fail() {
-                report "$1 failed $(grep -v '^Cloning into' "$2" | tail -n 6 | cut -c1-300 | tr '\n' '\037')"
+                if [ -n "${3:-}" ]; then
+                  report "$1 failed $3"
+                else
+                  report "$1 failed $(grep -v '^Cloning into' "$2" | tail -n 6 | cut -c1-300 | tr '\n' '\037')"
+                fi
                 exit 1
               }
               n=0
@@ -198,10 +203,21 @@ spec:
                 rm -rf "/tmp/clone-$n"
                 # git's stderr goes to a file (for the report) and then
                 # to the log, so `kubectl logs` still shows it.
+                remaining=$((deadline - $(date +%s)))
+                if [ "$remaining" -le 0 ]; then
+                  fail "$n" /tmp/clone-err "git clone timed out after {{ div .Values.cloneRepo.timeoutSeconds 60 }}m"
+                fi
                 if [ -n "$ref" ]; then
-                  git clone --branch "$ref" -- "$url" "/tmp/clone-$n" 2>/tmp/clone-err || { cat /tmp/clone-err >&2; fail "$n" /tmp/clone-err; }
+                  if timeout "$remaining" git clone --branch "$ref" -- "$url" "/tmp/clone-$n" 2>/tmp/clone-err; then clone_status=0; else clone_status=$?; fi
                 else
-                  git clone -- "$url" "/tmp/clone-$n" 2>/tmp/clone-err || { cat /tmp/clone-err >&2; fail "$n" /tmp/clone-err; }
+                  if timeout "$remaining" git clone -- "$url" "/tmp/clone-$n" 2>/tmp/clone-err; then clone_status=0; else clone_status=$?; fi
+                fi
+                if [ "$clone_status" -eq 124 ] || [ "$clone_status" -eq 143 ]; then
+                  cat /tmp/clone-err >&2
+                  fail "$n" /tmp/clone-err "git clone timed out after {{ div .Values.cloneRepo.timeoutSeconds 60 }}m"
+                elif [ "$clone_status" -ne 0 ]; then
+                  cat /tmp/clone-err >&2
+                  fail "$n" /tmp/clone-err
                 fi
                 cat /tmp/clone-err >&2
                 mkdir -p "$target"

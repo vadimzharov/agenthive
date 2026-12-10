@@ -57,12 +57,13 @@ type ContainerDetails struct {
 	Init  bool   `json:"init,omitempty"`
 	Image string `json:"image"`
 	// State is waiting, running or terminated.
-	State    string `json:"state"`
-	Reason   string `json:"reason,omitempty"`
-	Message  string `json:"message,omitempty"`
-	ExitCode *int32 `json:"exitCode,omitempty"`
-	Ready    bool   `json:"ready"`
-	Restarts int32  `json:"restarts"`
+	State     string       `json:"state"`
+	Reason    string       `json:"reason,omitempty"`
+	Message   string       `json:"message,omitempty"`
+	ExitCode  *int32       `json:"exitCode,omitempty"`
+	Ready     bool         `json:"ready"`
+	Restarts  int32        `json:"restarts"`
+	StartedAt *metav1.Time `json:"startedAt,omitempty"`
 	// LastReason/LastExitCode describe the previous run, after a restart.
 	LastReason   string `json:"lastReason,omitempty"`
 	LastExitCode *int32 `json:"lastExitCode,omitempty"`
@@ -255,6 +256,8 @@ func (p *Provisioner) containerDetails(ctx context.Context, pod *corev1.Pod, cs 
 		cd.State, cd.Reason, cd.Message = "waiting", cs.State.Waiting.Reason, oneLine(cs.State.Waiting.Message)
 	case cs.State.Running != nil:
 		cd.State = "running"
+		t := cs.State.Running.StartedAt
+		cd.StartedAt = &t
 	case cs.State.Terminated != nil:
 		t := cs.State.Terminated
 		code := t.ExitCode

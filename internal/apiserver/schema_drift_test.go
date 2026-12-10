@@ -596,7 +596,7 @@ func TestSchemaDrift_LifecycleResponseTypes(t *testing.T) {
 		{reflect.TypeOf(instances.Details{}), "InstanceDetails", map[string]bool{"pods": true, "volumes": true, "events": true, "fetchedAt": true}, map[string]bool{"pods": true, "volumes": true, "events": true}},
 		{reflect.TypeOf(instances.PodDetails{}), "PodDetails", map[string]bool{"name": true, "workload": true, "phase": true, "restarts": true, "containers": true}, map[string]bool{"startedAt": true, "conditions": true, "containers": true}},
 		{reflect.TypeOf(instances.PodCondition{}), "PodCondition", map[string]bool{"type": true, "status": true}, nil},
-		{reflect.TypeOf(instances.ContainerDetails{}), "ContainerDetails", map[string]bool{"name": true, "image": true, "state": true, "ready": true, "restarts": true}, nil},
+		{reflect.TypeOf(instances.ContainerDetails{}), "ContainerDetails", map[string]bool{"name": true, "image": true, "state": true, "ready": true, "restarts": true}, map[string]bool{"startedAt": true}},
 		{reflect.TypeOf(instances.VolumeDetails{}), "VolumeDetails", map[string]bool{"name": true, "phase": true}, nil},
 		{reflect.TypeOf(instances.EventDetails{}), "EventDetails", map[string]bool{"type": true, "reason": true, "object": true, "namespace": true, "message": true}, map[string]bool{"time": true}},
 		{reflect.TypeOf(instances.SandboxStopPreview{}), "StopPreview", map[string]bool{"scaled": true, "leftRunning": true}, map[string]bool{"scaled": true, "leftRunning": true, "sandboxNamespace": true}},
