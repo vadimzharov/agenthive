@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	appsv1 "k8s.io/api/apps/v1"
+	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/yaml"
 )
@@ -59,6 +60,48 @@ func TestNodeSchedulingRenderedWorkloads(t *testing.T) {
 			}
 			if !found {
 				t.Fatal("workload not rendered")
+			}
+		})
+	}
+	for _, tc := range []struct {
+		name   string
+		values map[string]interface{}
+		suffix string
+	}{
+		{name: "task job", values: func() map[string]interface{} {
+			v := baseValues()
+			v["mode"] = "task"
+			v["task"] = map[string]interface{}{"run": 1}
+			v["nodeSelector"] = selector
+			v["tolerations"] = tolerations
+			return v
+		}(), suffix: "task-job.yaml"},
+		{name: "clone job", values: func() map[string]interface{} {
+			v := baseValues()
+			v["cloneRepo"] = map[string]interface{}{"enabled": true, "url": "https://example.invalid/repo.git"}
+			v["nodeSelector"] = selector
+			v["tolerations"] = tolerations
+			return v
+		}(), suffix: "clone-job.yaml"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			found := false
+			for name, doc := range renderInstanceChart(t, tc.values) {
+				if !strings.HasSuffix(name, tc.suffix) || strings.TrimSpace(doc) == "" {
+					continue
+				}
+				var job batchv1.Job
+				if err := yaml.Unmarshal([]byte(doc), &job); err != nil {
+					t.Fatal(err)
+				}
+				pod := job.Spec.Template.Spec
+				if pod.NodeSelector["pool.example.com/type"] != "agents" || len(pod.Tolerations) != 1 || pod.Tolerations[0].Key != "dedicated" {
+					t.Fatalf("unexpected scheduling fields: %#v", pod)
+				}
+				found = true
+			}
+			if !found {
+				t.Fatal("job not rendered")
 			}
 		})
 	}
