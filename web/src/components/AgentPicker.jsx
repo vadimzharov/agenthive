@@ -186,14 +186,20 @@ export function AgentPicker({ definitions, mode, value, onChange, disabled }) {
     setPopupOpen(false);
   };
 
-  // Edit mode: determine what to show in the locked "More" tile
+  // Edit mode: determine what to show in the locked "More" tile.
+  // A custom agent whose definition is missing still gets a locked tile
+  // showing the raw agent type (requirement 9).
   const isCustomAgent = (definitions || []).some(
     (d) => d.agentType === value && d.origin !== "built-in"
   );
-  const lockedTileData = isCustomAgent ? lockedTile(definitions, value) : null;
+  // In edit mode: if the value is not a built-in tile, it's either a
+  // custom agent (existing or missing definition) or an unknown type.
+  // Show a locked tile in either case.
+  const isNotBuiltIn = !builtIns.some((t) => t.agentType === value);
+  const lockedTileData = isNotBuiltIn ? lockedTile(definitions, value) : null;
 
   const hasCustoms = customs.length > 0;
-  const showLockedMoreTile = disabled && (isCustomAgent || hasCustoms);
+  const showLockedMoreTile = disabled && (isCustomAgent || isNotBuiltIn || hasCustoms);
 
   return (
     <div className="relative">
@@ -209,7 +215,7 @@ export function AgentPicker({ definitions, mode, value, onChange, disabled }) {
           />
         ))}
 
-        {hasCustoms && (
+        {hasCustoms && !disabled && (
           <div ref={popupContainerRef}>
             <AgentTile
               tile={selectedCustom || null}
@@ -234,7 +240,7 @@ export function AgentPicker({ definitions, mode, value, onChange, disabled }) {
           </div>
         )}
 
-        {showLockedMoreTile && !hasCustoms && (
+        {showLockedMoreTile && (
           <AgentTile
             tile={lockedTileData}
             selected={true}
