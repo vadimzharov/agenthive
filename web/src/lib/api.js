@@ -531,9 +531,9 @@ export const api = {
   cancelTask: (id, taskId) =>
     request(`/api/instances/${encodeURIComponent(id)}/tasks/${encodeURIComponent(taskId)}`, { method: "DELETE", headers: { "Content-Type": "application/json" } }),
   getTaskHandoffSettings: () => request("/api/settings/task-handoff"),
-  setTaskHandoffSettings: (maxSizeBytes) => request("/api/settings/task-handoff", {
+  setTaskHandoffSettings: (maxBytes) => request("/api/settings/task-handoff", {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ maxSizeBytes }),
+    body: JSON.stringify({ maxBytes }),
   }),
 };

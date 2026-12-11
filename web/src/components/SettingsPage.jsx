@@ -46,20 +46,20 @@ export function SettingsPage() {
 }
 
 function TaskHandoffTile() {
-  const [maxSizeBytes, setMaxSizeBytes] = useState(8192);
+  const [maxBytes, setMaxBytes] = useState(8192);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
-  useEffect(() => { api.getTaskHandoffSettings().then((value) => setMaxSizeBytes(value.maxSizeBytes)).catch((err) => setError(err.message)).finally(() => setLoading(false)); }, []);
+  useEffect(() => { api.getTaskHandoffSettings().then((value) => setMaxBytes(value.maxBytes)).catch((err) => setError(err.message)).finally(() => setLoading(false)); }, []);
   async function handleSave() {
     setSaving(true); setError("");
-    try { const value = await api.setTaskHandoffSettings(Number(maxSizeBytes)); setMaxSizeBytes(value.maxSizeBytes); setSaved(true); }
+    try { const value = await api.setTaskHandoffSettings(Number(maxBytes)); setMaxBytes(value.maxBytes); setSaved(true); }
     catch (err) { setError(err.message); }
     finally { setSaving(false); }
   }
   return <SettingsTile title="Task handoff size" description="Maximum size of the Markdown handoff an agent can return. Changes apply to tasks started afterward." footer={<><Button onClick={handleSave} disabled={saving || loading}>{saving ? "Saving…" : "Save"}</Button>{saved && !error && <span className="text-sm text-muted-foreground">Saved.</span>}{error && <span className="text-sm text-destructive">{error}</span>}</>}>
-    {loading ? <p className="py-4 text-sm text-muted-foreground">Loading…</p> : <Select value={String(maxSizeBytes)} onValueChange={(value) => { setMaxSizeBytes(Number(value)); setSaved(false); }}><SelectTrigger className="max-w-xs"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="8192">8 KiB</SelectItem><SelectItem value="16384">16 KiB</SelectItem></SelectContent></Select>}
+    {loading ? <p className="py-4 text-sm text-muted-foreground">Loading…</p> : <Select value={String(maxBytes)} onValueChange={(value) => { setMaxBytes(Number(value)); setSaved(false); }}><SelectTrigger className="max-w-xs"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="8192">8 KiB</SelectItem><SelectItem value="16384">16 KiB</SelectItem></SelectContent></Select>}
   </SettingsTile>;
 }
 
