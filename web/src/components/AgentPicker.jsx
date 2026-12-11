@@ -236,7 +236,7 @@ export function AgentPicker({ definitions, mode, value, onChange, disabled }) {
         {hasCustoms && !disabled && (
           <div className="relative">
             <AgentTile
-              ref={moreButtonRef}
+              buttonRef={moreButtonRef}
               tile={selectedCustom || null}
               selected={!!selectedCustom}
               disabled={disabled}
@@ -251,7 +251,7 @@ export function AgentPicker({ definitions, mode, value, onChange, disabled }) {
               aria-expanded={popupOpen}
             />
             {popupOpen && (
-              <div className="absolute right-0 top-full z-50">
+              <div className="absolute left-0 top-full z-50">
                 <CustomAgentPopup
                   agents={customs}
                   value={value}
