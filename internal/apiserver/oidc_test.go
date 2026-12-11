@@ -514,14 +514,14 @@ func TestOIDCUnauthenticatedHTMLServesSignInAppAndAPI401(t *testing.T) {
 	page := httptest.NewRequest(http.MethodGet, "/agents", nil)
 	page.Header.Set("Accept", "text/html")
 	pageRec := httptest.NewRecorder()
-	server.ServeHTTP(pageRec, page)
+	server.Handler().ServeHTTP(pageRec, page)
 	if pageRec.Code != http.StatusOK || !strings.Contains(pageRec.Body.String(), "AgentHive sign-in app") {
 		t.Fatalf("page status/body = %d %q", pageRec.Code, pageRec.Body.String())
 	}
 	api := httptest.NewRequest(http.MethodGet, "/api/auth/me", nil)
 	api.Header.Set("Accept", "text/html")
 	apiRec := httptest.NewRecorder()
-	server.ServeHTTP(apiRec, api)
+	server.Handler().ServeHTTP(apiRec, api)
 	if apiRec.Code != http.StatusUnauthorized {
 		t.Fatalf("API status = %d, want unauthorized", apiRec.Code)
 	}
