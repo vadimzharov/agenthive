@@ -17,8 +17,9 @@ func TestCloneJobCarriesCloneDeadline(t *testing.T) {
 		t.Fatal(err)
 	}
 	values, err := chartutil.ToRenderValues(chart, map[string]any{
-		"runtimeImage": map[string]any{"repository": "example/agent-runtime", "tag": "test"},
-		"buildkit":     map[string]any{"enabled": false},
+		"runtimeImage":     map[string]any{"repository": "example/agent-runtime", "tag": "test"},
+		"imagePullSecrets": []any{map[string]any{"name": "clone-pull-credential"}},
+		"buildkit":         map[string]any{"enabled": false},
 		"cloneRepo": map[string]any{
 			"enabled": true,
 			"repos":   []any{map[string]any{"url": "https://example.com/repo.git"}},
@@ -38,6 +39,9 @@ func TestCloneJobCarriesCloneDeadline(t *testing.T) {
 		var job batchv1.Job
 		if err := yaml.Unmarshal([]byte(document), &job); err != nil {
 			t.Fatal(err)
+		}
+		if got := job.Spec.Template.Spec.ImagePullSecrets; len(got) != 1 || got[0].Name != "clone-pull-credential" {
+			t.Fatalf("clone Job imagePullSecrets = %#v", got)
 		}
 		var script string
 		for _, container := range job.Spec.Template.Spec.Containers {

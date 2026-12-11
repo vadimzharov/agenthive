@@ -60,7 +60,7 @@ spec:
       securityContext:
         fsGroup: 1000
       {{- end }}
-      {{- include "agenthive-instance.imagePullSecrets" . | nindent 6 }}
+      {{- include "agenthive-instance.imagePullSecrets" (dict "Values" .Values.buildkit) | nindent 6 }}
       containers:
         - name: buildkitd
           image: "{{ .Values.buildkit.image.repository }}:{{ .Values.buildkit.image.tag }}"
