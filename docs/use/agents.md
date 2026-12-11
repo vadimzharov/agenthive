@@ -15,6 +15,16 @@ mode icon beside the name tells agents apart: a bot for persistent agents,
 a checklist for one-shot tasks. Each row also shows the agent type, the
 live [phase](#phase-badge), the public URLs and actions.
 
+When metrics are enabled and available, the table adds **CPU · last hour**
+and **Memory · now / limit** cells. CPU shows a sparkline and the latest
+usage for the agent container. Memory shows its working set against its
+container limit; the bar turns amber at 90% or more. If the container has no
+memory limit, only its current value appears. Stopped and finished agents
+show a dash. Select either usage cell to open the agent's Metrics tab. These
+cells disappear when metrics are disabled or unavailable. Metrics are
+collected at the configured interval. For details, see the
+[API guide](../api/guides/working-with-agents.md#agent-metrics).
+
 ### Tags and filters
 
 The **Filter agents** panel sits above the agent list and has a **Search**
