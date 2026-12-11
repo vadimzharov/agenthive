@@ -29,7 +29,7 @@ administrator. Do not invent or forward identity headers yourself.
 Full scope does not bypass role-based field or capability gating; a write to
 a disallowed field may return `403 Forbidden`.
 
-The examples below assume local/proxy API-key authentication and a POSIX shell
+The examples below assume local, OIDC or proxy API-key authentication and a POSIX shell
 with `curl` and `jq`. In each request, the header reads the token from the
 environment; it does not print the value. For `auth.mode=none`, remove each
 `-H "Authorization: Bearer $AH_TOKEN"` argument. For proxy mode, use the
