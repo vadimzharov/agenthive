@@ -50,6 +50,8 @@ The **Settings** page (admins only) holds fleet-wide settings.
 
 The read-only **Agent metrics** tile reports whether collection is on, its source, interval and seven-day retention. When enabled, it also shows availability and its reason, the last collection and cleanup, and usage of the backing filesystem for the metrics volume. The tile refreshes every 30 seconds. Configure collection in the AgentHive Helm chart with `metrics.*`; the tile links to the installation steps. Non-admin users do not see this admin status information.
 
+![The Agent metrics tile showing collection status, interval, retention, and volume use](../images/settings-agent-metrics.png)
+
 - **Owners**: every identity that owns agents, credentials, repositories
   or saved configs, with counts, and the name/email it last signed in
   with. Identities nobody can sign in as under the current `auth.mode`
