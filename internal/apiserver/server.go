@@ -281,6 +281,7 @@ func (s *Server) routes() {
 	s.route("PUT /api/settings/api-key-expiry", admin, s.handleSetAPIKeyExpirySettings)
 	s.route("GET /api/settings/internal-tls-status", admin, s.handleGetInternalTLSStatus)
 	s.route("GET /api/metrics/status", user, s.handleMetricsStatus)
+	s.route("GET /api/metrics/summary", userFiltered, s.handleMetricsSummary)
 
 	s.route("GET /api/instances", userFiltered, s.handleList)
 	s.route("POST /api/instances", user, s.handleCreate)

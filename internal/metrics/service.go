@@ -19,6 +19,9 @@ type Service struct {
 	LastCleanup       *Cleanup
 	recent            map[string][]Sample
 }
+
+const recentPointLimit = 60
+
 type Collection struct {
 	At         time.Time `json:"at"`
 	Agents     int       `json:"agents"`
@@ -74,11 +77,27 @@ func (s *Service) updateAvailability(available bool, reason string) (changed boo
 	s.Reason = reason
 	return
 }
+func (s *Service) SetAvailability(available bool, reason string) {
+	s.updateAvailability(available, reason)
+}
 func (s *Service) updateCollection(c *Collection) { s.mu.Lock(); s.LastCollection = c; s.mu.Unlock() }
 func (s *Service) updateCleanup(c *Cleanup)       { s.mu.Lock(); s.LastCleanup = c; s.mu.Unlock() }
 func (s *Service) isAvailable() bool              { s.mu.RLock(); defer s.mu.RUnlock(); return s.Available }
 
-func (s *Service) remember(id string, samples []Sample, now time.Time) {
+func (s *Service) RecordRecent(id string, samples []Sample, now time.Time) {
+	// The Agents table needs only the primary agent container. Keeping one
+	// sample per collection tick bounds this cache to 60 points per agent.
+	var agent Sample
+	found := false
+	for _, sample := range samples {
+		if sample.Component == "agent" && sample.Container == "agent" && (!found || sample.Time.After(agent.Time)) {
+			agent = sample
+			found = true
+		}
+	}
+	if !found {
+		return
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.recent == nil {
@@ -91,7 +110,11 @@ func (s *Service) remember(id string, samples []Sample, now time.Time) {
 			kept = append(kept, sample)
 		}
 	}
-	s.recent[id] = append(kept, samples...)
+	kept = append(kept, agent)
+	if len(kept) > recentPointLimit {
+		kept = append([]Sample(nil), kept[len(kept)-recentPointLimit:]...)
+	}
+	s.recent[id] = kept
 }
 
 func (s *Service) Recent(id string, since time.Time) []Sample {
@@ -104,6 +127,12 @@ func (s *Service) Recent(id string, since time.Time) []Sample {
 		}
 	}
 	return out
+}
+
+func (s *Service) DropRecent(id string) {
+	s.mu.Lock()
+	delete(s.recent, id)
+	s.mu.Unlock()
 }
 
 func (s *Service) pruneRecent(existing map[string]bool, now time.Time) {

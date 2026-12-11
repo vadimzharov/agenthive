@@ -993,6 +993,56 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
+  /api/metrics/summary:
+    get:
+      operationId: getMetricsSummary
+      x-agenthive-access-level: userFiltered
+      x-agenthive-read-only-api-key-allowed: true
+      summary: Get CPU and memory summaries for visible agents
+      description: Returns up to one hour of in-memory CPU samples and the latest memory working set and container limit. Instance-scoped API keys see their direct children only. Metrics disabled or unavailable returns no rows.
+      tags: [Instances]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "200":
+          description: Summary rows for agents visible to the caller.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [enabled, available, rows]
+                properties:
+                  enabled: { type: boolean }
+                  available: { type: boolean }
+                  rows:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, cpu, memory, at]
+                      properties:
+                        id: { type: string }
+                        cpu:
+                          type: array
+                          items:
+                            type: object
+                            required: [t, cpuMillicores, cpuLimitMillicores]
+                            properties:
+                              t: { type: string, format: date-time }
+                              cpuMillicores: { type: integer, format: int64 }
+                              cpuLimitMillicores: { type: integer, format: int64 }
+                        memory:
+                          type: object
+                          required: [workingSetBytes, limitBytes]
+                          properties:
+                            workingSetBytes: { type: integer, format: int64 }
+                            limitBytes: { type: integer, format: int64 }
+                        at: { type: string, format: date-time }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /api/instances/{id}/metrics:
     get:
       operationId: getInstanceMetrics

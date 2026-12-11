@@ -10,7 +10,7 @@ var instanceAllowedPatterns = func() map[string]bool {
 		m[pattern] = false
 	}
 	for _, pattern := range []string{
-		"GET /healthz", "GET /readyz", "GET /api/version", "GET /api/auth/config", "GET /api/openapi.json", "GET /api/metrics/status",
+		"GET /healthz", "GET /readyz", "GET /api/version", "GET /api/auth/config", "GET /api/openapi.json", "GET /api/metrics/status", "GET /api/metrics/summary",
 		"GET /docs", "GET /docs/{path...}", "GET /{path...}", "GET /api/auth/me",
 		"GET /api/instances", "POST /api/instances", "POST /api/instances/check",
 		"GET /api/instances/{id}", "GET /api/instances/{id}/metrics", "DELETE /api/instances/{id}", "POST /api/instances/{id}/rerun",
@@ -54,6 +54,7 @@ var readOnlyAllowedPatterns = map[string]bool{
 	"PUT /api/settings/api-key-expiry":                 false,
 	"GET /api/settings/internal-tls-status":            false,
 	"GET /api/metrics/status":                          true,
+	"GET /api/metrics/summary":                         true,
 	"GET /api/instances":                               true,
 	"POST /api/instances":                              false,
 	"POST /api/instances/check":                        false,

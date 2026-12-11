@@ -48,6 +48,19 @@ export function AgentsPage({
   onDismissAgentNotFound,
 }) {
   const [instanceDialogOpen, setInstanceDialogOpen] = useState(false);
+  const [metricsRows, setMetricsRows] = useState(null);
+  useEffect(() => {
+    let live = true;
+    api.getMetricsSummary().then((summary) => {
+      if (!live) return;
+      if (!summary?.enabled || !summary?.available || !Array.isArray(summary.rows)) {
+        setMetricsRows(null);
+        return;
+      }
+      setMetricsRows(Object.fromEntries(summary.rows.map((row) => [row.id, row])));
+    }).catch(() => { if (live) setMetricsRows(null); });
+    return () => { live = false; };
+  }, [instances]);
   const [tagState, setTagState] = useState(() => {
     let stored = null;
     try {
@@ -390,6 +403,7 @@ export function AgentsPage({
             canEdit={(inst) => canEditInstance(inst, user, showOwners)}
             filtersActive={tagState.tags.length > 0 || tagState.query || runningOnly || showUpdateFilter || (ownerFilteringEnabled && effectiveOwnerFilter !== "all") || !showFinishedTasks}
             onClearFilters={() => { setTagState({ tags: [], query: "" }); setRunningOnly(false); setShowUpdateFilter(false); if (ownerFilteringEnabled) setOwnerFilter("all"); setShowFinishedTasks(true); }}
+            metricsRows={metricsRows}
           />
         </Card>
       ) : (

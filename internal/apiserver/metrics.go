@@ -5,8 +5,72 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/vadimzharov/agenthive/internal/instances"
 	"github.com/vadimzharov/agenthive/internal/metrics"
 )
+
+type metricsSummaryPoint struct {
+	T             time.Time `json:"t"`
+	CPUMillicores int64     `json:"cpuMillicores"`
+}
+
+type metricsSummaryRow struct {
+	ID                 string                `json:"id"`
+	CPULimitMillicores int64                 `json:"cpuLimitMillicores"`
+	CPU                []metricsSummaryPoint `json:"cpu"`
+	Memory             metricsSummaryMemory  `json:"memory"`
+	At                 time.Time             `json:"at"`
+}
+
+type metricsSummaryMemory struct {
+	WorkingSetBytes int64 `json:"workingSetBytes"`
+	LimitBytes      int64 `json:"limitBytes"`
+}
+
+func (s *Server) handleMetricsSummary(w http.ResponseWriter, r *http.Request) {
+	m := s.metrics
+	enabled, available := false, false
+	if m != nil {
+		enabled = m.Enabled
+		status := m.Status(false)
+		available, _ = status["available"].(bool)
+	}
+	rows := []metricsSummaryRow{}
+	if enabled && available {
+		list, err := s.provisioner.List(r.Context())
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+		id := identityFromContext(r.Context())
+		role := roleFromContext(r.Context())
+		if id.Via == "api-key" && id.APIKeyScope == "instance" {
+			children := make([]*instances.Instance, 0)
+			for _, inst := range list {
+				if inst.Spec.ParentID == id.Instance {
+					children = append(children, inst)
+				}
+			}
+			list, role = children, "user"
+		}
+		list = s.filterInstances(list, id, role)
+		cutoff := time.Now().Add(-time.Hour)
+		for _, inst := range list {
+			samples := m.Recent(inst.Spec.ID, cutoff)
+			row := metricsSummaryRow{ID: inst.Spec.ID, CPU: []metricsSummaryPoint{}}
+			for _, sample := range samples {
+				row.CPULimitMillicores = sample.CPULimit
+				row.CPU = append(row.CPU, metricsSummaryPoint{T: sample.Time, CPUMillicores: sample.CPUMillicores})
+				if sample.Time.After(row.At) {
+					row.At = sample.Time
+					row.Memory = metricsSummaryMemory{WorkingSetBytes: sample.MemoryBytes, LimitBytes: sample.MemoryLimit}
+				}
+			}
+			rows = append(rows, row)
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{"enabled": enabled, "available": available, "rows": rows})
+}
 
 func (s *Server) handleMetricsStatus(w http.ResponseWriter, r *http.Request) {
 	m := s.metrics

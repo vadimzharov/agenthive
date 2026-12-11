@@ -51,6 +51,7 @@ function sleep(ms, signal) {
 
 export const api = {
   getMetricsStatus: () => request("/api/metrics/status"),
+  getMetricsSummary: () => request("/api/metrics/summary"),
   getInstanceMetrics: (id, range) => request(`/api/instances/${encodeURIComponent(id)}/metrics?range=${encodeURIComponent(range)}`),
   listInstances: (params) => {
     const qs = new URLSearchParams(params).toString();

@@ -230,7 +230,7 @@ func (s *Service) Run(ctx context.Context, source MetricsSource, cacheSynced fun
 				log.Printf("metrics: recovered collector panic: %v", p)
 			}
 		}()
-		started := time.Now()
+		started := time.Now().Truncate(time.Second)
 		tickCtx, cancel := context.WithTimeout(ctx, min(s.Interval, 30*time.Second))
 		defer cancel()
 		snapshot, err := source.ListPods(tickCtx, started)
@@ -258,7 +258,7 @@ func (s *Service) Run(ctx context.Context, source MetricsSource, cacheSynced fun
 		containers := 0
 		for id, samples := range byAgent {
 			containers += len(samples)
-			s.remember(id, samples, started)
+			s.RecordRecent(id, samples, started)
 			if err := s.Store.Append(id, samples); err != nil {
 				log.Printf("metrics: append history for agent %s: %v", id, err)
 			}
