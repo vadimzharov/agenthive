@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -131,7 +130,7 @@ func (p *fakeOIDCProvider) authenticator(t *testing.T, ttl time.Duration, allowe
 func TestOIDCEndToEndLoginAndMe(t *testing.T) {
 	provider := newFakeOIDCProvider(t)
 	auth := provider.authenticator(t, time.Hour, []string{"users"}, nil, []string{"admins"})
-	server := oidcTestServer(auth)
+	server := oidcHTTPServer(t, auth)
 
 	login := httptest.NewRequest(http.MethodGet, "/api/auth/oidc/login?return=%2Fagents", nil)
 	loginRec := httptest.NewRecorder()
@@ -353,7 +352,7 @@ func TestOIDCSessionExpiryAndLogout(t *testing.T) {
 func TestOIDCUnauthenticatedHTMLRedirectAndAPI401(t *testing.T) {
 	provider := newFakeOIDCProvider(t)
 	auth := provider.authenticator(t, time.Hour, nil, nil, nil)
-	server := oidcTestServer(auth)
+	server := oidcHTTPServer(t, auth)
 	page := httptest.NewRequest(http.MethodGet, "/agents", nil)
 	page.Header.Set("Accept", "text/html")
 	pageRec := httptest.NewRecorder()
@@ -379,37 +378,10 @@ func TestOIDCLoginReturnPathIsSameOrigin(t *testing.T) {
 	}
 }
 
-func oidcTestServer(auth *OIDCAuthenticator) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/auth/oidc/login" {
-			auth.HandleLogin(w, r)
-			return
-		}
-		if r.URL.Path == "/api/auth/oidc/callback" {
-			auth.HandleCallback(w, r)
-			return
-		}
-		if r.URL.Path == "/api/auth/me" {
-			id, err := auth.Auth(r)
-			if err != nil {
-				writeError(w, http.StatusUnauthorized, err)
-				return
-			}
-			writeJSON(w, http.StatusOK, map[string]string{"subject": id.Subject, "role": id.Role, "via": id.Via})
-			return
-		}
-		if strings.HasPrefix(r.URL.Path, "/api/") {
-			writeError(w, http.StatusUnauthorized, errors.New("unauthorized"))
-			return
-		}
-		if r.Method == http.MethodGet && acceptsHTML(r) {
-			target := "/api/auth/oidc/login"
-			if value := safeReturnPath(r.URL.RequestURI()); value != "" {
-				target += "?return=" + url.QueryEscape(value)
-			}
-			http.Redirect(w, r, target, http.StatusFound)
-			return
-		}
-		http.NotFound(w, r)
-	})
+func oidcHTTPServer(t *testing.T, auth *OIDCAuthenticator) http.Handler {
+	t.Helper()
+	server := newTestServer(t).Server
+	server.routes()
+	server.SetOIDCAuth(auth)
+	return server.Handler()
 }
