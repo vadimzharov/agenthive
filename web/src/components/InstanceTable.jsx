@@ -23,8 +23,9 @@ import { groupInstances } from "../lib/agenthiveAccess.js";
 import { normalizeUserTags } from "./instance-dialog/tags.js";
 import { TagChips } from "./TagChips";
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from "./ui/dropdown-menu";
+import { formatCPU, formatMemory, memoryBarModel, sparklineCoordinates } from "./metrics/usage.js";
 
-export function InstanceTable({ instances, loading, error, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart, canEdit, onRunTask, onOpenAgentTab, onTagsSaved, onTagClick, filtersActive, onClearFilters }) {
+export function InstanceTable({ instances, loading, error, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart, canEdit, onRunTask, onOpenAgentTab, onTagsSaved, onTagClick, filtersActive, onClearFilters, metricsRows }) {
   const canEditFn = typeof canEdit === "function" ? canEdit : null;
   const groupedRows = groupInstances(instances);
   if (error) {
@@ -52,6 +53,7 @@ export function InstanceTable({ instances, loading, error, onEdit, onDelete, onR
           <Th>Agent</Th>
           <Th>Phase</Th>
           <Th>Connections</Th>
+          {metricsRows && <><Th>CPU · last hour</Th><Th>Memory · now / limit</Th></>}
           <Th></Th>
         </Tr>
       </Thead>
@@ -76,6 +78,9 @@ export function InstanceTable({ instances, loading, error, onEdit, onDelete, onR
             canEdit={canEditFn ? canEditFn(inst) : false}
             onTagsSaved={onTagsSaved}
             onTagClick={onTagClick}
+            metrics={metricsRows?.[inst.spec.id]}
+            showMetrics={Boolean(metricsRows)}
+            onOpenMetrics={() => onOpenAgentTab?.(inst, "metrics")}
           />
           );
         })}
@@ -84,7 +89,7 @@ export function InstanceTable({ instances, loading, error, onEdit, onDelete, onR
   );
 }
 
-function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart, onRunTask, onOpenAgentTab, canEdit, onTagsSaved, onTagClick }) {
+function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart, onRunTask, onOpenAgentTab, canEdit, onTagsSaved, onTagClick, metrics, showMetrics, onOpenMetrics }) {
   const actions = instanceActions(inst);
   const menuItems = dropdownMenuItems(inst, canEdit, showOwners);
   const pAction = primaryAction(inst);
@@ -229,6 +234,19 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
       <Td>
         <ConnectionsButton inst={inst} />
       </Td>
+      {showMetrics && <>
+        <Td>
+          {inst.phase === "Running" && metrics?.cpu?.length > 0 ? <button type="button" onClick={onOpenMetrics} className="flex items-center gap-1.5 rounded hover:bg-muted/40" title="Open CPU metrics">
+            <CpuSparkline points={metrics.cpu} />
+            <span className="font-mono text-xs">{formatCPU(metrics.cpu[metrics.cpu.length - 1].cpuMillicores)}</span>
+          </button> : <span className="text-muted-foreground">—</span>}
+        </Td>
+        <Td>
+          {inst.phase === "Running" && metrics?.at ? <button type="button" onClick={onOpenMetrics} className="flex items-center gap-1.5 rounded hover:bg-muted/40" title="Open memory metrics">
+            <MemoryUsage memory={metrics.memory} />
+          </button> : <span className="text-muted-foreground">—</span>}
+        </Td>
+      </>}
       <Td className="text-right">
         <div className="flex flex-wrap items-center justify-end gap-2">
           {/* Primary action */}
@@ -513,4 +531,27 @@ export function TaskChip({ activeTask, onOpenAgentTab }) {
       {text}
     </span>
   );
+}
+
+function CpuSparkline({ points }) {
+  const coordinates = sparklineCoordinates(points);
+  if (!coordinates.length) return null;
+  const path = coordinates.map(({ x, y }) => `${x},${y}`).join(" ");
+  return <svg width="72" height="22" viewBox="0 0 72 22" role="img" aria-label="CPU usage over the last hour" className="shrink-0">
+    {coordinates.length === 1
+      ? <circle cx={coordinates[0].x} cy={coordinates[0].y} r="2" fill="currentColor" className="text-sky-400" />
+      : <polyline points={path} fill="none" stroke="currentColor" strokeWidth="1.5" className="text-sky-400" />}
+  </svg>;
+}
+
+function MemoryUsage({ memory }) {
+  const bar = memoryBarModel(memory);
+  const value = formatMemory(memory?.workingSetBytes || 0);
+  if (!bar) return <span className="font-mono text-xs">{value}</span>;
+  return <>
+    <span className="inline-block h-2 w-20 overflow-hidden rounded-full bg-muted" aria-hidden="true">
+      <span className={`block h-full ${bar.hot ? "bg-amber-400" : "bg-violet-400"}`} style={{ width: `${bar.percent}%` }} />
+    </span>
+    <span className="font-mono text-xs">{value} <span className="text-muted-foreground">/ {formatMemory(memory.limitBytes)}</span></span>
+  </>;
 }
