@@ -242,7 +242,7 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
           </button> : <span className="text-muted-foreground">—</span>}
         </Td>
         <Td>
-          {inst.phase === "Running" && metrics?.at ? <button type="button" onClick={onOpenMetrics} className="flex items-center gap-1.5 rounded hover:bg-muted/40" title="Open memory metrics">
+          {inst.phase === "Running" && metrics?.cpu?.length > 0 && metrics?.at ? <button type="button" onClick={onOpenMetrics} className="flex items-center gap-1.5 rounded hover:bg-muted/40" title="Open memory metrics">
             <MemoryUsage memory={metrics.memory} />
           </button> : <span className="text-muted-foreground">—</span>}
         </Td>
