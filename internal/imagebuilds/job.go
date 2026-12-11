@@ -133,7 +133,7 @@ func BuildJobObjects(in JobInput) (*batchv1.Job, *corev1.ConfigMap, *corev1.Secr
 	hostUsers := false
 	pod := corev1.PodSpec{RestartPolicy: corev1.RestartPolicyNever, AutomountServiceAccountToken: boolPtr(false), HostUsers: &hostUsers, NodeSelector: map[string]string{"kubernetes.io/arch": runtime.GOARCH}, SecurityContext: &corev1.PodSecurityContext{FSGroup: int64Ptr(1000), FSGroupChangePolicy: &policy}, Containers: []corev1.Container{container}, Volumes: []corev1.Volume{
 		{Name: "dockerfile", VolumeSource: corev1.VolumeSource{ConfigMap: &corev1.ConfigMapVolumeSource{LocalObjectReference: corev1.LocalObjectReference{Name: cmName}}}},
-		{Name: "docker-config", VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{SecretName: secretName}}},
+		{Name: "docker-config", VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{SecretName: secretName, Items: []corev1.KeyToPath{{Key: corev1.DockerConfigJsonKey, Path: "config.json"}}}}},
 		{Name: "buildkit-state", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{SizeLimit: resource.NewQuantity(18<<30, resource.BinarySI)}}},
 		{Name: "buildkit-socket", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{SizeLimit: quantityPtr(resource.MustParse("100Mi"))}}},
 		{Name: "subuid", VolumeSource: corev1.VolumeSource{ConfigMap: &corev1.ConfigMapVolumeSource{LocalObjectReference: corev1.LocalObjectReference{Name: BuildSubIDConfigMap}, Items: []corev1.KeyToPath{{Key: "subuid", Path: "subuid"}}}}},

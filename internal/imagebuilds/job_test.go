@@ -83,6 +83,11 @@ func TestBuildJobObjectsTypedSecurityResourcesAndMounts(t *testing.T) {
 		t.Fatalf("mounts = %#v", c.VolumeMounts)
 	}
 	for _, volume := range pod.Spec.Volumes {
+		if volume.Name == "docker-config" {
+			if volume.Secret == nil || len(volume.Secret.Items) != 1 || volume.Secret.Items[0].Key != corev1.DockerConfigJsonKey || volume.Secret.Items[0].Path != "config.json" {
+				t.Fatalf("Docker config volume must project config.json for DOCKER_CONFIG: %#v", volume)
+			}
+		}
 		if volume.Name == "subuid" || volume.Name == "subgid" {
 			if volume.ConfigMap == nil || volume.ConfigMap.Name != BuildSubIDConfigMap {
 				t.Fatalf("subordinate ID volume = %#v", volume)
