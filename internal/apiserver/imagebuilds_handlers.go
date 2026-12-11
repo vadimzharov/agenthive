@@ -2,11 +2,15 @@ package apiserver
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"net/url"
 	"strings"
+	"time"
 
 	"github.com/vadimzharov/agenthive/internal/credentials"
 	"github.com/vadimzharov/agenthive/internal/imagebuilds"
@@ -238,10 +242,10 @@ func validateBuildTargetCredential(ctx context.Context, creds *credentials.Manag
 	return nil
 }
 
-func (s *Server) checkImageBuildTarget(ctx context.Context, target instances.ImageBuildTarget) map[string]interface{} {
+func (s *Server) checkImageBuildTarget(ctx context.Context, target instances.ImageBuildTarget) registryCheckResult {
 	cred, err := s.creds.MergedDockerConfigJSON(ctx, []string{target.Credential})
 	if err != nil {
-		return map[string]interface{}{"ok": false, "error": fmt.Sprintf("reading credential: %v", err)}
+		return registryCheckResult{Error: fmt.Sprintf("reading credential: %v", err)}
 	}
 	// Parse the docker config to extract server, username, password
 	var dockerCfg struct {
@@ -251,7 +255,7 @@ func (s *Server) checkImageBuildTarget(ctx context.Context, target instances.Ima
 		} `json:"auths"`
 	}
 	if err := json.Unmarshal([]byte(cred), &dockerCfg); err != nil {
-		return map[string]interface{}{"ok": false, "error": fmt.Sprintf("parsing credential: %v", err)}
+		return registryCheckResult{Error: fmt.Sprintf("parsing credential: %v", err)}
 	}
 
 	var server, username, password string
@@ -261,7 +265,7 @@ func (s *Server) checkImageBuildTarget(ctx context.Context, target instances.Ima
 		password = auth.Password
 	}
 	if server == "" {
-		return map[string]interface{}{"ok": false, "error": "credential does not cover the configured registry"}
+		return registryCheckResult{Error: "credential does not cover the configured registry"}
 	}
 
 	// Use a plain registry v2 token-auth HTTP check
@@ -269,31 +273,147 @@ func (s *Server) checkImageBuildTarget(ctx context.Context, target instances.Ima
 	return result
 }
 
-func checkRegistryPushAccess(server, registry, username, password string) map[string]interface{} {
-	// Ping /v2/ first
-	pingURL := server + "/v2/"
-	resp, err := http.Get(pingURL)
-	if err != nil {
-		return map[string]interface{}{"ok": false, "error": fmt.Sprintf("pinging registry: %v", err)}
+type registryCheckResult struct {
+	OK          bool   `json:"ok"`
+	PushGranted bool   `json:"pushGranted"`
+	Error       string `json:"error,omitempty"`
+}
+
+func checkRegistryPushAccess(server, registry, username, password string) registryCheckResult {
+	base, err := url.Parse(server)
+	if err != nil || base.Scheme == "" || base.Host == "" {
+		return registryCheckResult{Error: "invalid registry server"}
 	}
+	base.Path = strings.TrimSuffix(base.Path, "/") + "/v2/"
+	base.RawQuery = ""
+	client := &http.Client{Timeout: 10 * time.Second}
+	ping, err := http.NewRequest(http.MethodGet, base.String(), nil)
+	if err != nil {
+		return registryCheckResult{Error: fmt.Sprintf("building registry request: %v", err)}
+	}
+	resp, err := client.Do(ping)
+	if err != nil {
+		return registryCheckResult{Error: fmt.Sprintf("pinging registry: %v", err)}
+	}
+	challenge := resp.Header.Get("WWW-Authenticate")
+	status := resp.StatusCode
 	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusUnauthorized {
-		return map[string]interface{}{"ok": false, "error": fmt.Sprintf("registry ping returned %d", resp.StatusCode)}
+	if status == http.StatusOK {
+		return registryCheckResult{OK: true, PushGranted: true}
+	}
+	if status != http.StatusUnauthorized {
+		return registryCheckResult{Error: fmt.Sprintf("registry ping returned %d", status)}
 	}
 
-	// Token auth for push
-	repo := strings.TrimPrefix(registry, server+"/")
-	tokenURL := strings.TrimSuffix(server, "/v2/") + "/token"
-	tokenReq := fmt.Sprintf("%s?service=%s&scope=repository:%s:push,pull", tokenURL, server, repo)
-	tokenResp, err := http.Get(tokenReq)
+	if strings.HasPrefix(strings.ToLower(challenge), "basic ") {
+		ping, _ = http.NewRequest(http.MethodGet, base.String(), nil)
+		ping.SetBasicAuth(username, password)
+		resp, err = client.Do(ping)
+		if err != nil {
+			return registryCheckResult{Error: fmt.Sprintf("checking registry credentials: %v", err)}
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			return registryCheckResult{Error: fmt.Sprintf("registry rejected credentials (status %d)", resp.StatusCode)}
+		}
+		return registryCheckResult{OK: true, PushGranted: true}
+	}
+	if !strings.HasPrefix(strings.ToLower(challenge), "bearer ") {
+		return registryCheckResult{Error: "registry returned an unsupported authentication challenge"}
+	}
+	params, err := parseAuthChallenge(challenge[len("Bearer "):])
+	if err != nil || params["realm"] == "" {
+		return registryCheckResult{Error: "registry returned an invalid bearer challenge"}
+	}
+	repository := strings.TrimPrefix(registry, strings.TrimSuffix(server, "/")+"/")
+	tokenURL, err := url.Parse(params["realm"])
 	if err != nil {
-		return map[string]interface{}{"ok": false, "error": fmt.Sprintf("token request: %v", err)}
+		return registryCheckResult{Error: "registry returned an invalid token realm"}
+	}
+	query := tokenURL.Query()
+	if service := params["service"]; service != "" {
+		query.Set("service", service)
+	}
+	query.Set("scope", "repository:"+repository+":push,pull")
+	tokenURL.RawQuery = query.Encode()
+	tokenReq, err := http.NewRequest(http.MethodGet, tokenURL.String(), nil)
+	if err != nil {
+		return registryCheckResult{Error: "invalid token request"}
+	}
+	tokenReq.SetBasicAuth(username, password)
+	tokenResp, err := client.Do(tokenReq)
+	if err != nil {
+		return registryCheckResult{Error: fmt.Sprintf("requesting registry token: %v", err)}
 	}
 	defer tokenResp.Body.Close()
-
 	if tokenResp.StatusCode != http.StatusOK {
-		return map[string]interface{}{"ok": false, "error": fmt.Sprintf("token request returned %d — check registry, credential, and permissions", tokenResp.StatusCode)}
+		return registryCheckResult{Error: fmt.Sprintf("registry rejected credentials (status %d)", tokenResp.StatusCode)}
 	}
+	var tokenBody struct {
+		Token       string `json:"token"`
+		AccessToken string `json:"access_token"`
+	}
+	if err := json.NewDecoder(io.LimitReader(tokenResp.Body, 1<<20)).Decode(&tokenBody); err != nil {
+		return registryCheckResult{Error: "registry returned an invalid token response"}
+	}
+	token := tokenBody.Token
+	if token == "" {
+		token = tokenBody.AccessToken
+	}
+	granted, err := tokenGrantsPush(token, repository)
+	if err != nil {
+		return registryCheckResult{Error: "registry returned an unreadable access token"}
+	}
+	if !granted {
+		return registryCheckResult{Error: "registry credential does not grant push access"}
+	}
+	return registryCheckResult{OK: true, PushGranted: true}
+}
 
-	return map[string]interface{}{"ok": true, "message": "push access confirmed"}
+func parseAuthChallenge(raw string) (map[string]string, error) {
+	params := make(map[string]string)
+	for _, part := range strings.Split(raw, ",") {
+		key, value, ok := strings.Cut(strings.TrimSpace(part), "=")
+		if !ok {
+			return nil, fmt.Errorf("invalid challenge parameter")
+		}
+		value = strings.TrimSpace(value)
+		if len(value) >= 2 && value[0] == '"' && value[len(value)-1] == '"' {
+			value = value[1 : len(value)-1]
+		}
+		params[strings.ToLower(key)] = value
+	}
+	return params, nil
+}
+
+func tokenGrantsPush(token, repository string) (bool, error) {
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 {
+		return false, fmt.Errorf("not a JWT")
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return false, err
+	}
+	var claims struct {
+		Access []struct {
+			Type    string   `json:"type"`
+			Name    string   `json:"name"`
+			Actions []string `json:"actions"`
+		} `json:"access"`
+	}
+	if err := json.Unmarshal(payload, &claims); err != nil {
+		return false, err
+	}
+	for _, access := range claims.Access {
+		if access.Type != "repository" || access.Name != repository {
+			continue
+		}
+		for _, action := range access.Actions {
+			if action == "push" {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
 }
