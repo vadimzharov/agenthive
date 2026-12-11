@@ -4,6 +4,7 @@ import { Input, Textarea } from "../ui/input";
 import { Field } from "../ui/label";
 import { Button } from "../ui/button";
 import { catalogPrefill } from "./buildLogic.js";
+import { PullCredentialSelect } from "../PullCredentialSelect";
 
 export function AddToolboxDialog({ build, images, onClose, onSave }) {
   const [entry, setEntry] = useState(() => catalogPrefill(build));
@@ -29,6 +30,10 @@ export function AddToolboxDialog({ build, images, onClose, onSave }) {
             <Field label="Repository"><Input required value={entry.repository} onChange={(e) => setEntry({ ...entry, repository: e.target.value })} /></Field>
             <Field label="Tag"><Input required value={entry.tag} onChange={(e) => setEntry({ ...entry, tag: e.target.value })} /></Field>
             <Field label="Description"><Textarea rows={2} value={entry.description} onChange={(e) => setEntry({ ...entry, description: e.target.value })} /></Field>
+            <PullCredentialSelect
+              value={entry.pullCredential || ""}
+              onChange={(pullCredential) => setEntry((current) => ({ ...current, pullCredential }))}
+            />
             {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           </DialogBody>
           <DialogFooter>

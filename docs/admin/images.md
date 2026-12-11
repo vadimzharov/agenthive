@@ -36,8 +36,8 @@ The editor marks changed Dockerfile lines. Use **Save** to save the recipe,
 and start a build. An edited built-in recipe also has **Reset to default**.
 The side panel lets you set its description, repository, and **Base toolbox**:
 
-- **Built-in toolbox (default)** uses the toolbox image from the running
-  AgentHive version.
+- **Built-in toolbox (default)** uses the default toolbox image set on
+  **Harness → Toolbox**.
 - **Toolbox catalog entry** uses a selected toolbox image. If it was built
   by this recipe, each new build stacks on the previous image.
 - **Another image** uses an image reference you provide, with an optional

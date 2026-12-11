@@ -20,6 +20,28 @@ func imageBuildAdminContext() context.Context {
 	return withIdentity(actor.WithRole(actor.With(context.Background(), "local:admin"), "admin"), Identity{Subject: "local:admin"}, "admin")
 }
 
+func TestBuildBasePullCredentialUsesCatalogEntry(t *testing.T) {
+	entries := []instances.HarnessToolImage{
+		{Name: "default", IsDefault: true, PullCredential: "default-pull"},
+		{Name: "private-base", PullCredential: "catalog-pull"},
+	}
+	for _, tc := range []struct {
+		name string
+		base imagebuilds.BaseToolbox
+		want string
+	}{
+		{"catalog", imagebuilds.BaseToolbox{Source: imagebuilds.BaseToolboxCatalog, CatalogEntry: "private-base"}, "catalog-pull"},
+		{"built-in default", imagebuilds.BaseToolbox{Source: imagebuilds.BaseToolboxBuiltin}, "default-pull"},
+		{"custom image", imagebuilds.BaseToolbox{Source: imagebuilds.BaseToolboxImage, PullCredential: "image-pull"}, "image-pull"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := buildBasePullCredential(tc.base, entries); got != tc.want {
+				t.Fatalf("pull credential = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestImageRecipeHandlersCRUDResetAndEdited(t *testing.T) {
 	s := newTestServer(t)
 	s.imageRecipes = imagebuilds.NewStore(s.k8s, testNS)

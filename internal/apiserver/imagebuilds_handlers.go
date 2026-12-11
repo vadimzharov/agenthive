@@ -20,6 +20,24 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
+func buildBasePullCredential(base imagebuilds.BaseToolbox, entries []instances.HarnessToolImage) string {
+	switch base.Source {
+	case imagebuilds.BaseToolboxBuiltin:
+		for _, entry := range entries {
+			if entry.IsDefault {
+				return entry.PullCredential
+			}
+		}
+	case imagebuilds.BaseToolboxCatalog:
+		for _, entry := range entries {
+			if entry.Name == base.CatalogEntry {
+				return entry.PullCredential
+			}
+		}
+	}
+	return base.PullCredential
+}
+
 func (s *Server) handleStartImageBuild(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Tag string `json:"tag,omitempty"`
@@ -77,7 +95,7 @@ func (s *Server) handleStartImageBuild(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
-	pullID := recipe.BaseToolbox.PullCredential
+	pullID := buildBasePullCredential(recipe.BaseToolbox, catalogEntries)
 	dockerConfig, err := imagebuilds.MergeBuildCredentials(r.Context(), s.creds, target.Credential, pullID)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err)
