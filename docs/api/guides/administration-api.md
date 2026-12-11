@@ -80,6 +80,35 @@ any edit or update. Runtime classes describe available cluster execution
 environments; the user field gating settings control which optional instance
 fields non-admin callers may set.
 
+## Image recipes and build target
+
+Administrators manage image build recipes with `GET`/`POST /api/images/recipes`,
+`GET`/`PUT`/`DELETE /api/images/recipes/{name}`, and
+`POST /api/images/recipes/{name}/reset`. A recipe contains its Dockerfile,
+repository name, and base toolbox selection. New recipes can start from a
+built-in seed, copy an existing recipe, or provide those fields directly.
+Reset restores a built-in recipe to its seeded contents.
+
+`GET` and `PUT /api/settings/image-build-target` configure the destination
+registry prefix and the ID of an existing admin-owned registry credential.
+`POST /api/settings/image-build-target/check` checks registry access and
+reports whether push access was granted; credential values are never returned.
+`POST /api/images/recipes/{name}/build` starts a build and accepts an optional
+tag. The API returns `202` with a `Pending` build record; a recipe can have
+only one pending or running build at a time. `GET /api/images/builds` lists the
+newest records first, and `GET /api/images/builds/{id}` refreshes the record
+from Kubernetes before returning it. Successful records include an image
+reference with its digest. Build history retains the newest 50 records.
+
+`GET /api/images/builds/{id}/logs` streams the build pod's output while its
+Kubernetes Job exists. Set `?follow=false` for a snapshot. Kubernetes removes
+finished Jobs after their retention period, and their logs expire with them.
+`POST /api/images/builds/{id}/cancel` deletes a pending or running Job and
+records who cancelled it; finished builds return `409`.
+
+All these routes require administrator access, including for API keys.
+See the [API reference](../index.md) for request and response schemas.
+
 ## Exposure and storage
 
 The domain setting supplies defaults for generated hostnames. Routing settings

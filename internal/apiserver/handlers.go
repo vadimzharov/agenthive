@@ -1601,6 +1601,7 @@ func (s *Server) handleSetHarnessToolImages(w http.ResponseWriter, r *http.Reque
 		PullCredential string `json:"pullCredential,omitempty"`
 		Description    string `json:"description"`
 		IsDefault      bool   `json:"isDefault"`
+		SourceBuild    string `json:"sourceBuild,omitempty"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
@@ -1623,7 +1624,7 @@ func (s *Server) handleSetHarnessToolImages(w http.ResponseWriter, r *http.Reque
 				return
 			}
 		}
-		images[i] = instances.HarnessToolImage{Name: image.Name, Repository: image.Repository, Tag: image.Tag, PullCredential: image.PullCredential, Description: image.Description, IsDefault: image.IsDefault}
+		images[i] = instances.HarnessToolImage{Name: image.Name, Repository: image.Repository, Tag: image.Tag, PullCredential: image.PullCredential, Description: image.Description, IsDefault: image.IsDefault, SourceBuild: image.SourceBuild}
 	}
 	if err := s.agentSettings.SetHarnessToolImages(r.Context(), images); err != nil {
 		writeError(w, http.StatusBadRequest, err)

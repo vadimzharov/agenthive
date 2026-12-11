@@ -388,6 +388,12 @@ func TestScopeEnforcementInstanceScope(t *testing.T) {
 
 func TestScopeEnforcementReadOnlyDeny(t *testing.T) {
 	id := Identity{Via: "api-key", APIKeyScope: "read-only"}
+	for _, path := range []string{"/api/images/recipes", "/api/images/recipes/extend-default-toolbox"} {
+		req := httptest.NewRequest("GET", path, nil)
+		if scopeEnforcement(req, id, false) {
+			t.Errorf("read-only should deny admin-only GET %s", path)
+		}
+	}
 
 	// Deny POST, including both update endpoints.
 	for _, path := range []string{"/api/instances", "/api/instances/x/update", "/api/instances/update-all"} {

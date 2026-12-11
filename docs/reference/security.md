@@ -592,6 +592,27 @@ The sandbox namespace defaults to `restricted`. Set it to `baseline`
 through the Settings API when workloads need to run as root (for example,
 container images that require root privileges at startup).
 
+### Image build Jobs
+
+AgentHive runs image recipe builds as Kubernetes Jobs in the dedicated
+`agenthive-builds` namespace. The namespace uses Pod Security Admission
+`privileged` because rootless BuildKit needs Unconfined seccomp and AppArmor
+profiles; this does not make the build container privileged. The pod runs the
+Harness-selected BuildKit image's rootless variant as UID/GID 1000, drops all
+capabilities except `SETUID` and `SETGID`, and uses a pod user namespace
+(`hostUsers: false`). The image's `rootlesskit` entrypoint starts BuildKit;
+subordinate ID maps are mounted from a namespace ConfigMap. BuildKit runs as a
+non-root process inside the pod-local user namespace.
+
+The namespace has a ResourceQuota and LimitRange sized for one build pod
+(requests 500m CPU, 1 GiB memory, and 5 GiB ephemeral storage; limits 2 CPU,
+4 GiB memory, and 20 GiB ephemeral storage), plus a default-deny ingress
+NetworkPolicy. Builds need outbound access to fetch base images and build
+inputs; egress is not restricted by that policy. Each build's registry
+credentials are copied to a Kubernetes Secret mounted only by its Job. The
+Secret is deleted when the build finishes or is cancelled; build history
+retains status and output metadata, never the credential value.
+
 **AgentHive namespace PSA:** The chart does not set PSA labels on the
 `agenthive` namespace. Since the AgentHive Deployment runs non-root with
 RuntimeDefault seccomp/AppArmor and a read-only root filesystem, admins

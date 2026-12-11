@@ -635,6 +635,7 @@ type HarnessToolImage struct {
 	Comment        string `json:"-"`
 	Description    string `json:"description"`
 	IsDefault      bool   `json:"isDefault"`
+	SourceBuild    string `json:"sourceBuild,omitempty"`
 }
 
 // MarshalJSON emits the current public toolbox image contract. Comment is
@@ -651,6 +652,7 @@ func (h HarnessToolImage) MarshalJSON() ([]byte, error) {
 		PullCredential string `json:"pullCredential,omitempty"`
 		Description    string `json:"description"`
 		IsDefault      bool   `json:"isDefault"`
+		SourceBuild    string `json:"sourceBuild,omitempty"`
 	}
 	return json.Marshal(Plain{
 		Name:           h.Name,
@@ -659,6 +661,7 @@ func (h HarnessToolImage) MarshalJSON() ([]byte, error) {
 		PullCredential: h.PullCredential,
 		Description:    val,
 		IsDefault:      h.IsDefault,
+		SourceBuild:    h.SourceBuild,
 	})
 }
 
@@ -677,7 +680,7 @@ func (h *HarnessToolImage) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
 	}
-	allowed := map[string]bool{"name": true, "repository": true, "tag": true, "pullCredential": true, "comment": true, "description": true, "isDefault": true}
+	allowed := map[string]bool{"name": true, "repository": true, "tag": true, "pullCredential": true, "comment": true, "description": true, "isDefault": true, "sourceBuild": true}
 	for key := range raw {
 		if !allowed[key] {
 			return fmt.Errorf("json: unknown field %q", key)
@@ -2529,4 +2532,33 @@ func (s *AgentSettingsStore) SetTaskHandoffMaxBytes(ctx context.Context, value i
 		return fmt.Errorf("maxBytes must be 8192 or 16384")
 	}
 	return s.updateConfigMapData(ctx, func(data map[string]string) { data[taskHandoffMaxBytesKey] = strconv.Itoa(value) })
+}
+
+const imageBuildTargetKey = "global.imageBuildTarget"
+
+type ImageBuildTarget struct {
+	Registry   string `json:"registry"`
+	Credential string `json:"credential"`
+}
+
+func (s *AgentSettingsStore) GetImageBuildTarget(ctx context.Context) (ImageBuildTarget, error) {
+	data, err := s.rawOverrides(ctx)
+	if err != nil {
+		return ImageBuildTarget{}, err
+	}
+	var target ImageBuildTarget
+	if raw := data[imageBuildTargetKey]; raw != "" {
+		if err := json.Unmarshal([]byte(raw), &target); err != nil {
+			return ImageBuildTarget{}, fmt.Errorf("decoding image build target: %w", err)
+		}
+	}
+	return target, nil
+}
+
+func (s *AgentSettingsStore) SetImageBuildTarget(ctx context.Context, target ImageBuildTarget) error {
+	raw, err := json.Marshal(target)
+	if err != nil {
+		return err
+	}
+	return s.setJSONKey(ctx, imageBuildTargetKey, string(raw))
 }
