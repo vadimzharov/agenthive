@@ -28,10 +28,11 @@ installs the chart.
   - `none`: no login, everyone is an admin. Only for a cluster you alone
     can reach, for example through `kubectl port-forward` or a VPN.
   - `local`: built-in accounts with a login page.
+  - `oidc`: built-in OpenID Connect sign-in; no separate proxy is needed.
   - `proxy`: an authenticating proxy (oauth2-proxy, Pomerium, Cloudflare
     Access, ...) in front of AgentHive.
 
-  [Sign-in setup](sign-in.md) explains each one. Read the
+  [Sign-in setup](sign-in.md) explains each one, including [OIDC mode](sign-in.md#oidc-mode). Read the
   [security model](../concepts/security-model.md) before you let anyone
   else use AgentHive.
 
@@ -242,8 +243,8 @@ returns 404 rather than falling back to the admin UI.
 
 ## Next
 
-- [Sign-in setup](sign-in.md): local accounts, an authenticating proxy, or
-  switching between them.
+- [Sign-in setup](sign-in.md): local accounts, OIDC mode, an authenticating
+  proxy, or switching between them.
 - [Network isolation](network.md): keeping agents apart, and what they can
   reach.
 - [Upgrade, back up and uninstall](upgrade.md).
