@@ -7246,6 +7246,10 @@ components:
       properties:
         registry: {type: string}
         credential: {type: string}
+        architecture:
+          type: string
+          readOnly: true
+          description: Linux architecture used by image build Jobs.
     ImageBuildTargetCheckResponse:
       type: object
       required: [ok, pushGranted]

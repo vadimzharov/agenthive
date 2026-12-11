@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net/url"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -2514,8 +2515,9 @@ func (s *AgentSettingsStore) SetTaskHandoffMaxBytes(ctx context.Context, value i
 const imageBuildTargetKey = "global.imageBuildTarget"
 
 type ImageBuildTarget struct {
-	Registry   string `json:"registry"`
-	Credential string `json:"credential"`
+	Registry     string `json:"registry"`
+	Credential   string `json:"credential"`
+	Architecture string `json:"architecture,omitempty"`
 }
 
 func (s *AgentSettingsStore) GetImageBuildTarget(ctx context.Context) (ImageBuildTarget, error) {
@@ -2529,10 +2531,13 @@ func (s *AgentSettingsStore) GetImageBuildTarget(ctx context.Context) (ImageBuil
 			return ImageBuildTarget{}, fmt.Errorf("decoding image build target: %w", err)
 		}
 	}
+	target.Architecture = "linux/" + runtime.GOARCH
 	return target, nil
 }
 
 func (s *AgentSettingsStore) SetImageBuildTarget(ctx context.Context, target ImageBuildTarget) error {
+	// Architecture is server metadata and must not be accepted from callers.
+	target.Architecture = ""
 	raw, err := json.Marshal(target)
 	if err != nil {
 		return err
