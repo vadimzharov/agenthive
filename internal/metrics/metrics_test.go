@@ -234,7 +234,7 @@ func TestSandboxUsageSumsPodsAndUsesQuota(t *testing.T) {
 		hard                corev1.ResourceList
 		wantCPU, wantMemory int64
 	}{
-		{"limits", corev1.ResourceList{corev1.ResourceLimitsCPU: resource.MustParse("2"), corev1.ResourceLimitsMemory: resource.MustParse("1Gi")}, 2000, 1 << 30},
+		{"limits", corev1.ResourceList{corev1.ResourceLimitsCPU: resource.MustParse("2"), corev1.ResourceLimitsMemory: resource.MustParse("1Gi")}, 1000, 512 << 20},
 		{"requests fallback", corev1.ResourceList{corev1.ResourceRequestsCPU: resource.MustParse("1500m"), corev1.ResourceRequestsMemory: resource.MustParse("512Mi")}, 1500, 512 << 20},
 		{"no quota", nil, 0, 0},
 	} {
@@ -257,7 +257,7 @@ func TestSandboxUsageSumsPodsAndUsesQuota(t *testing.T) {
 				if tc.name == "limits" {
 					dynamicObjects = append(dynamicObjects, &unstructured.Unstructured{Object: map[string]interface{}{
 						"apiVersion": "v1", "kind": "ResourceQuota", "metadata": map[string]interface{}{"namespace": "sandbox", "name": "quota-two"},
-						"status": map[string]interface{}{"hard": map[string]interface{}{"limits.cpu": "3", "limits.memory": "2Gi"}},
+						"status": map[string]interface{}{"hard": map[string]interface{}{"limits.cpu": "1", "limits.memory": "512Mi"}},
 					}})
 				}
 			}
