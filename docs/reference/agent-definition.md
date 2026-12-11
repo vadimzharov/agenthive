@@ -30,6 +30,7 @@ For a guided example, see [Create your own agent](../admin/create-your-own-agent
 | Field | Meaning and validation |
 |---|---|
 | `install.image` | Container image containing the CLI. Use this alone for image-based installation. |
+| `install.pullCredential` | Optional registry credential ID used to pull `install.image`; admins select an eligible credential. |
 | `install.npm` | npm package installation settings; requires `install.baseImage` and excludes `install.image`. |
 | `install.baseImage` | Image used to run and install the npm CLI. Required with `install.npm`. |
 | `install.npm.package` | Required package name. |

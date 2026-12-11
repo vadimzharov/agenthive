@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io/fs"
+	"reflect"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -344,6 +345,86 @@ func TestUpdateAvailableSuppressedWhileStopped(t *testing.T) {
 	got := computeUpdateAvailable(spec, inputs, nil, ChartHash())
 	if got != nil {
 		t.Errorf("updateAvailable while stopped = %v, want nil", got.Reasons)
+	}
+}
+
+func TestPullCredentialChangeMakesUpdateAvailable(t *testing.T) {
+	spec := StoredSpec{ID: "abc123", Name: "dev", Namespace: "hive-abc123", AgentType: AgentOpenCode, BrowserEnabled: true}
+	before := renderInputs{harness: HarnessCapabilityImages{BrowserRepository: "browser/image", BrowserTag: "v1"}}
+	rendered := computeRenderedWith(spec, before)
+	if rendered == nil {
+		t.Fatal("computeRenderedWith returned nil")
+	}
+	spec.RenderedWithCR = rendered.toCR()
+	after := before
+	after.harness.BrowserPullCredential = "credential123"
+	got := computeUpdateAvailable(spec, after, nil, rendered.ChartHash)
+	if got == nil || !contains(got.Reasons, "browser image") {
+		t.Fatalf("computeUpdateAvailable = %v, want browser image change", got)
+	}
+}
+
+func TestToolboxPullCredentialChangeMakesUpdateAvailable(t *testing.T) {
+	spec := StoredSpec{ID: "abc123", Name: "dev", Namespace: "hive-abc123", AgentType: AgentOpenCode, Mode: "persistent", ToolsImageRepository: "tools/image", ToolsImageTag: "v1"}
+	before := renderInputs{toolboxPullCredentials: map[string]string{"tools/image:v1": "credential-old"}}
+	rendered := computeRenderedWith(spec, before)
+	spec.RenderedWithCR = rendered.toCR()
+	after := before
+	after.toolboxPullCredentials = map[string]string{"tools/image:v1": "credential-new"}
+	if got := computeUpdateAvailable(spec, after, nil, rendered.ChartHash); got == nil || !contains(got.Reasons, "toolboxPullCredential") {
+		t.Fatalf("computeUpdateAvailable = %v, want toolbox pull credential change", got)
+	}
+}
+
+func TestRuntimeAndExtensionPullCredentialChangesMakeUpdateAvailable(t *testing.T) {
+	spec := StoredSpec{ID: "abc123", Name: "dev", Namespace: "hive-abc123", AgentType: AgentOpenCode, Mode: "persistent", Capabilities: map[string]json.RawMessage{"web-share": json.RawMessage(`{}`)}}
+	tests := []struct {
+		name          string
+		before, after renderInputs
+		want          string
+	}{
+		{name: "runtime", before: renderInputs{runtimeImage: RuntimeImage{Repository: "runtime", Tag: "v1"}}, after: renderInputs{runtimeImage: RuntimeImage{Repository: "runtime", Tag: "v1", PullCredential: "credential"}}, want: "runtime image"},
+		{name: "extension", before: renderInputs{capabilityHashes: map[string]string{"web-share": "old"}}, after: renderInputs{capabilityHashes: map[string]string{"web-share": "new"}}, want: "capability web-share changed"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			rendered := computeRenderedWith(spec, tc.before)
+			spec.RenderedWithCR = rendered.toCR()
+			if got := computeUpdateAvailable(spec, tc.after, nil, rendered.ChartHash); got == nil || !contains(got.Reasons, tc.want) {
+				t.Fatalf("computeUpdateAvailable = %v, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestAgentDefinitionPullCredentialMakesUpdateAvailable(t *testing.T) {
+	def := &v1alpha1.AgentDefinition{Spec: v1alpha1.AgentDefinitionSpec{Install: v1alpha1.AgentInstallSpec{Image: "agent:v1"}}}
+	beforeType, cleanup, err := registerDraftDefinition(def)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	spec := StoredSpec{ID: "abc123", Name: "dev", Namespace: "hive-abc123", AgentType: beforeType, Mode: "persistent"}
+	rendered := computeRenderedWith(spec, renderInputs{})
+	spec.RenderedWithCR = rendered.toCR()
+	def.Spec.Install.PullCredential = "credential"
+	afterType, cleanupAfter, err := registerDraftDefinition(def)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanupAfter()
+	spec.AgentType = afterType
+	if got := computeUpdateAvailable(spec, renderInputs{}, nil, rendered.ChartHash); got == nil || !contains(got.Reasons, "agent definition changed") {
+		t.Fatalf("computeUpdateAvailable = %v, want agent definition change", got)
+	}
+}
+
+func TestUnsetPullCredentialsDoNotAddRenderHashes(t *testing.T) {
+	spec := StoredSpec{AgentType: AgentOpenCode, Mode: "persistent"}
+	withoutCatalog := renderHashes(spec, renderInputs{})
+	withEmptyCatalog := renderHashes(spec, renderInputs{toolboxPullCredentials: map[string]string{}})
+	if !reflect.DeepEqual(withoutCatalog, withEmptyCatalog) {
+		t.Fatalf("empty pull credential catalog changed hashes: %#v != %#v", withoutCatalog, withEmptyCatalog)
 	}
 }
 

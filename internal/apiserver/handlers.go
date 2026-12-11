@@ -1099,7 +1099,8 @@ func (s *Server) handleDeleteSavedConfig(w http.ResponseWriter, r *http.Request)
 // Delete up front (issue #101). Metadata only, never values.
 type credentialResponse struct {
 	credentials.Credential
-	UsedBy []string `json:"usedBy"`
+	UsedBy         []string `json:"usedBy"`
+	UsedBySettings []string `json:"usedBySettings,omitempty"`
 }
 
 func (s *Server) handleListCredentials(w http.ResponseWriter, r *http.Request) {
@@ -1108,12 +1109,23 @@ func (s *Server) handleListCredentials(w http.ResponseWriter, r *http.Request) {
 	if id.Via == "api-key" && id.APIKeyScope == "instance" {
 		role = "user"
 	}
-	list, err := s.creds.List(r.Context(), instances.EffectiveOwner(id.Subject))
+	pullCandidates := r.URL.Query().Get("pullCandidates") == "true"
+	if pullCandidates && role != "admin" {
+		writeError(w, http.StatusForbidden, errors.New("pull credential candidates require admin"))
+		return
+	}
+	var list []credentials.Credential
+	var err error
+	if pullCandidates {
+		list, err = s.creds.List(r.Context())
+	} else {
+		list, err = s.creds.List(r.Context(), instances.EffectiveOwner(id.Subject))
+	}
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	usage, err := s.provisioner.ReferenceUsage(r.Context())
+	usage, err := s.credentialReferenceUsage(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
@@ -1131,7 +1143,19 @@ func (s *Server) handleListCredentials(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]credentialResponse, 0, len(list))
 	for _, c := range list {
+		if kind := r.URL.Query().Get("kind"); kind != "" && string(c.Kind) != kind {
+			continue
+		}
+		if pullCandidates {
+			if c.Kind != credentials.KindRegistry {
+				continue
+			}
+			if s.adminOwnedPullCredential(r.Context(), c.ID) != nil {
+				continue
+			}
+		}
 		usedBy := make([]string, 0, len(usage.Credentials[c.ID]))
+		usedBySettings := make([]string, 0)
 		if len(usage.Credentials[c.ID]) == 0 {
 			usedBy = make([]string, 0, len(usage.Credentials[c.Name]))
 			for _, name := range usage.Credentials[c.Name] {
@@ -1141,13 +1165,17 @@ func (s *Server) handleListCredentials(w http.ResponseWriter, r *http.Request) {
 			}
 		} else {
 			for _, name := range usage.Credentials[c.ID] {
-				if visibleNames[name] {
+				if isCredentialSettingReference(name) {
+					if role == "admin" {
+						usedBySettings = append(usedBySettings, name)
+					}
+				} else if visibleNames[name] {
 					usedBy = append(usedBy, name)
 				}
 			}
 		}
 
-		out = append(out, credentialResponse{Credential: c, UsedBy: usedBy})
+		out = append(out, credentialResponse{Credential: c, UsedBy: usedBy, UsedBySettings: usedBySettings})
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -1215,6 +1243,9 @@ func (s *Server) handleUpdateCredential(w http.ResponseWriter, r *http.Request) 
 		if updated.Kind == credentials.KindFile {
 			rerender := before.EnvVar != updated.EnvVar || before.FileName != updated.FileName
 			updated.SyncFailures = s.provisioner.SyncFileCredential(r.Context(), updated.ID, rerender)
+			writeJSON(w, http.StatusOK, updated)
+		} else if updated.Kind == credentials.KindRegistry {
+			updated.SyncFailures = s.provisioner.SyncRegistryPullCredential(r.Context(), updated.ID)
 			writeJSON(w, http.StatusOK, updated)
 		} else {
 			writeJSON(w, http.StatusOK, updated)
@@ -1295,14 +1326,15 @@ func (s *Server) handleDeleteCredential(w http.ResponseWriter, r *http.Request) 
 	// resolve a name that's gone), not anything running right now, but
 	// that's still a confusing way to find out. Block the delete and name
 	// which instances are in the way instead.
-	usage, err := s.provisioner.ReferenceUsage(r.Context())
+	usage, err := s.credentialReferenceUsage(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
 	inUse := usage.Credentials[cred.ID]
 	if len(inUse) > 0 {
-		writeError(w, http.StatusConflict, fmt.Errorf("still attached to instance(s): %v -- detach it from each first", inUse))
+		agents, settings := splitCredentialReferences(inUse)
+		writeError(w, http.StatusConflict, fmt.Errorf("%s", credentialUsageConflictMessage(agents, settings)))
 		return
 	}
 
@@ -1563,19 +1595,35 @@ func (s *Server) handleListHarnessToolImages(w http.ResponseWriter, r *http.Requ
 // failure.
 func (s *Server) handleSetHarnessToolImages(w http.ResponseWriter, r *http.Request) {
 	var req []struct {
-		Name        string `json:"name"`
-		Repository  string `json:"repository"`
-		Tag         string `json:"tag"`
-		Description string `json:"description"`
-		IsDefault   bool   `json:"isDefault"`
+		Name           string `json:"name"`
+		Repository     string `json:"repository"`
+		Tag            string `json:"tag"`
+		PullCredential string `json:"pullCredential,omitempty"`
+		Description    string `json:"description"`
+		IsDefault      bool   `json:"isDefault"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
+	existing, err := s.agentSettings.GetHarnessToolImages(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	oldCredentials := map[string]string{}
+	for _, image := range existing {
+		oldCredentials[image.Name] = image.PullCredential
+	}
 	images := make([]instances.HarnessToolImage, len(req))
 	for i, image := range req {
-		images[i] = instances.HarnessToolImage{Name: image.Name, Repository: image.Repository, Tag: image.Tag, Description: image.Description, IsDefault: image.IsDefault}
+		if image.PullCredential != oldCredentials[image.Name] {
+			if err := s.adminOwnedPullCredential(r.Context(), image.PullCredential); err != nil {
+				writeError(w, http.StatusBadRequest, err)
+				return
+			}
+		}
+		images[i] = instances.HarnessToolImage{Name: image.Name, Repository: image.Repository, Tag: image.Tag, PullCredential: image.PullCredential, Description: image.Description, IsDefault: image.IsDefault}
 	}
 	if err := s.agentSettings.SetHarnessToolImages(r.Context(), images); err != nil {
 		writeError(w, http.StatusBadRequest, err)
@@ -1602,6 +1650,17 @@ func (s *Server) handleSetHarnessRuntimeImage(w http.ResponseWriter, r *http.Req
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
+	oldRuntime, err := s.agentSettings.GetRuntimeImage(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	if req.PullCredential != oldRuntime.PullCredential {
+		if err := s.adminOwnedPullCredential(r.Context(), req.PullCredential); err != nil {
+			writeError(w, http.StatusBadRequest, err)
+			return
+		}
+	}
 	if err := s.agentSettings.SetRuntimeImage(r.Context(), req); err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
@@ -1626,6 +1685,21 @@ func (s *Server) handleSetHarnessCapabilityImages(w http.ResponseWriter, r *http
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
+	}
+	old, err := s.agentSettings.GetHarnessCapabilityImages(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	for _, pair := range [][2]string{{req.BuildkitPullCredential, old.BuildkitPullCredential}, {req.RegistryPullCredential, old.RegistryPullCredential}, {req.CodeServerPullCredential, old.CodeServerPullCredential}, {req.BrowserPullCredential, old.BrowserPullCredential}, {req.BrowserHeadlessPullCredential, old.BrowserHeadlessPullCredential}} {
+		id, previous := pair[0], pair[1]
+		if id == previous {
+			continue
+		}
+		if err := s.adminOwnedPullCredential(r.Context(), id); err != nil {
+			writeError(w, http.StatusBadRequest, err)
+			return
+		}
 	}
 	if err := s.agentSettings.SetHarnessCapabilityImages(r.Context(), req); err != nil {
 		writeError(w, http.StatusInternalServerError, err)
@@ -2445,8 +2519,9 @@ type agentDefinitionLLM struct {
 }
 
 type agentDefinitionInstall struct {
-	Image string                     `json:"image,omitempty"`
-	NPM   *agentDefinitionNPMInstall `json:"npm,omitempty"`
+	Image          string                     `json:"image,omitempty"`
+	PullCredential string                     `json:"pullCredential,omitempty"`
+	NPM            *agentDefinitionNPMInstall `json:"npm,omitempty"`
 }
 type agentDefinitionNPMInstall struct {
 	Package string `json:"package"`
@@ -2474,7 +2549,7 @@ func (s *Server) handleListAgentDefinitions(w http.ResponseWriter, r *http.Reque
 			value := d.Spec.Icon
 			icon = &value
 		}
-		install := agentDefinitionInstall{Image: d.Spec.Install.Image}
+		install := agentDefinitionInstall{Image: d.Spec.Install.Image, PullCredential: d.Spec.Install.PullCredential}
 		if d.Spec.Install.NPM != nil {
 			install.NPM = &agentDefinitionNPMInstall{Package: d.Spec.Install.NPM.Package, Version: d.Spec.Install.NPM.Version}
 		}

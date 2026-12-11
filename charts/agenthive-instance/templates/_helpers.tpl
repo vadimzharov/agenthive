@@ -19,6 +19,13 @@ that instance's existing PVCs.
 
 {{- end -}}
 
+{{- define "agenthive-instance.imagePullSecrets" -}}
+{{- with .Values.imagePullSecrets }}
+imagePullSecrets:
+{{ toYaml . | indent 2 }}
+{{- end }}
+{{- end -}}
+
 {{- define "agenthive-instance.hasStagedAgentFiles" -}}
 {{- $has := false -}}
 {{- range .Values.agent.files -}}

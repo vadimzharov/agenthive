@@ -239,20 +239,20 @@ export function CredentialsPage({ user, authMode }) {
               <Th>Details</Th>
               {showOwners && <Th>Owner</Th>}
               <Th>Access</Th>
-              <Th>Used by</Th>
+              <Th>Used by</Th>{isAdmin && <Th>Used by settings</Th>}
               <Th></Th>
             </Tr>
           </Thead>
           <Tbody>
             {creds.length === 0 ? (
               <Tr>
-                <Td colSpan={showOwners ? 7 : 6} className="text-muted-foreground">
+                <Td colSpan={(showOwners ? 7 : 6) + (isAdmin ? 1 : 0)} className="text-muted-foreground">
                   No credentials saved yet.
                 </Td>
               </Tr>
             ) : filteredCreds.length === 0 ? (
               <Tr>
-                <Td colSpan={showOwners ? 7 : 6} className="text-muted-foreground">
+                <Td colSpan={(showOwners ? 7 : 6) + (isAdmin ? 1 : 0)} className="text-muted-foreground">
                   {accessFilter === "shared"
                     ? "No shared credentials."
                     : "No personal credentials."}
@@ -277,9 +277,10 @@ export function CredentialsPage({ user, authMode }) {
                   <Td className="text-muted-foreground">
                     {c.usedBy && c.usedBy.length > 0 ? c.usedBy.join(", ") : "—"}
                   </Td>
+                  {isAdmin && <Td className="text-muted-foreground">{c.usedBySettings?.length ? c.usedBySettings.join(", ") : "—"}</Td>}
                   <Td className="text-right whitespace-nowrap">
                     {/* In use: the API refuses the delete (409), so say why up front. */}
-                    <span title={c.usedBy?.length ? `Attached to ${c.usedBy.join(", ")} -- detach it from each agent first` : undefined}>
+                    <span title={[...(c.usedBy || []).map((name) => `agent ${name}`), ...(isAdmin ? c.usedBySettings || [] : [])].length ? `Used by ${[...(c.usedBy || []).map((name) => `agent ${name}`), ...(isAdmin ? c.usedBySettings || [] : [])].join(", ")}` : undefined}>
                       {isAdmin && authMode !== "none" && (effectiveOwner(c.owner) === "none:" || effectiveOwner(c.owner) === effectiveOwner(user?.subject)) && (
                         <Button variant="secondary" size="sm" className="mr-2" onClick={() => toggleShared(c)}>
                           <Users className="h-3.5 w-3.5" /> {c.shared ? "Unshare" : "Share"}

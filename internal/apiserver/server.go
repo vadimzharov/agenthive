@@ -72,11 +72,12 @@ type Server struct {
 	oidcAuth *OIDCAuthenticator
 
 	// API keys (authenticated modes only, nil in none mode)
-	apiKeyStore         *apikeys.Store
-	instanceKeyResolver InstanceKeyResolver
-	apiKeyAuthMode      AuthMode // auth mode at time of SetAPIKeyAuth (for cross-mode detection)
-	apiKeyProxyTrust    string   // proxy trust type at time of SetAPIKeyAuth
-	apiKeyProxyIssuer   string   // proxy issuer at time of SetAPIKeyAuth
+	apiKeyStore          *apikeys.Store
+	instanceKeyResolver  InstanceKeyResolver
+	apiKeyAuthMode       AuthMode // auth mode at time of SetAPIKeyAuth (for cross-mode detection)
+	apiKeyProxyTrust     string   // proxy trust type at time of SetAPIKeyAuth
+	apiKeyProxyIssuer    string   // proxy issuer at time of SetAPIKeyAuth
+	configuredAdminUsers []string
 
 	// Subjects seen signing in (issue #275); nil records nothing.
 	knownUsers *KnownUsers
@@ -206,6 +207,7 @@ func (s *Server) SetOIDCAuth(oa *OIDCAuthenticator) {
 // tries the API key authenticator first, then falls back to the mode
 // authenticator (local/proxy/OIDC). Only called for authenticated modes.
 func (s *Server) SetAPIKeyAuth(store *apikeys.Store, adminUsers []string) {
+	s.configuredAdminUsers = append([]string(nil), adminUsers...)
 	s.apiKeyStore = store
 	s.apiKeyAuthMode = s.authMode
 	if s.authMode == AuthModeOIDC && s.oidcAuth != nil {

@@ -24,8 +24,9 @@ import (
 // pick a variant of. Read fresh on
 // every Create/Update, like HarnessCapabilityImages.
 type RuntimeImage struct {
-	Repository string `json:"repository"`
-	Tag        string `json:"tag"`
+	Repository     string `json:"repository"`
+	Tag            string `json:"tag"`
+	PullCredential string `json:"pullCredential,omitempty"`
 }
 
 const (
@@ -56,6 +57,7 @@ func (s *AgentSettingsStore) GetRuntimeImage(ctx context.Context) (RuntimeImage,
 	if v := data[harnessRuntimeTagKey]; v != "" {
 		out.Tag = v
 	}
+	out.PullCredential = data["harness.runtime.pullCredential"]
 	return out, nil
 }
 
@@ -65,6 +67,7 @@ func (s *AgentSettingsStore) SetRuntimeImage(ctx context.Context, img RuntimeIma
 	return s.updateConfigMapData(ctx, func(data map[string]string) {
 		data[harnessRuntimeRepositoryKey] = strings.TrimSpace(img.Repository)
 		data[harnessRuntimeTagKey] = strings.TrimSpace(img.Tag)
+		data["harness.runtime.pullCredential"] = strings.TrimSpace(img.PullCredential)
 	})
 }
 

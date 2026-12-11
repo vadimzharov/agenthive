@@ -4,7 +4,7 @@ import { Button } from "../ui/button";
 import { Card } from "../ui/card";
 import { SchemaRenderer } from "./SchemaRenderer";
 
-export function FleetSettings({ id, instances = [], onSaved }) {
+export function FleetSettings({ id, instances = [], onSaved, onNavigate }) {
   const [schema, setSchema] = useState([]);
   const [values, setValues] = useState({});
   const [dirty, setDirty] = useState({});
@@ -68,7 +68,7 @@ export function FleetSettings({ id, instances = [], onSaved }) {
           These settings apply fleet-wide. Changes take effect when agents are next created or updated.
         </p>
         {/* Core-specific UI (allowed for core capabilities): buildkit's runtime class is a dropdown of the cluster's RuntimeClasses. */}
-        <SchemaRenderer schema={isBuildkit ? schema.filter((s) => s.key !== "runtimeClassName") : schema} values={values} onChange={update} />
+        <SchemaRenderer schema={isBuildkit ? schema.filter((s) => s.key !== "runtimeClassName") : schema} values={values} onChange={update} showPullCredential onNavigate={onNavigate} />
         {isBuildkit && (
           <div className="mt-3">
             <label className="text-sm font-medium" htmlFor="buildkit-runtime-class">Runtime class (kata)</label>

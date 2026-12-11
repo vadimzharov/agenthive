@@ -317,7 +317,39 @@ func (p *Provisioner) ReferenceUsage(ctx context.Context) (ReferenceUsage, error
 	if err != nil {
 		return ReferenceUsage{}, err
 	}
-	return referenceUsage(specs), nil
+	u := referenceUsage(specs)
+	if p.agentSettings != nil {
+		add := func(id, where string) {
+			if id != "" {
+				u.Credentials[id] = append(u.Credentials[id], where)
+			}
+		}
+		imgs, err := p.agentSettings.GetHarnessToolImages(ctx)
+		if err != nil {
+			return ReferenceUsage{}, err
+		}
+		for _, img := range imgs {
+			add(img.PullCredential, fmt.Sprintf("toolbox catalog entry %q", img.Name))
+		}
+		img, err := p.agentSettings.GetRuntimeImage(ctx)
+		if err != nil {
+			return ReferenceUsage{}, err
+		}
+		add(img.PullCredential, "agent-runtime")
+		capabilityImages, err := p.agentSettings.GetHarnessCapabilityImages(ctx)
+		if err != nil {
+			return ReferenceUsage{}, err
+		}
+		add(capabilityImages.BuildkitPullCredential, "BuildKit image")
+		add(capabilityImages.RegistryPullCredential, "registry image")
+		add(capabilityImages.CodeServerPullCredential, "code-server image")
+		add(capabilityImages.BrowserPullCredential, "browser image")
+		add(capabilityImages.BrowserHeadlessPullCredential, "headless browser image")
+	}
+	for _, values := range u.Credentials {
+		sort.Strings(values)
+	}
+	return u, nil
 }
 
 func referenceUsage(specs []StoredSpec) ReferenceUsage {

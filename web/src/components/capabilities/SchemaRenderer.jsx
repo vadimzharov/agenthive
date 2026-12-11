@@ -7,6 +7,7 @@ import { Button } from "../ui/button";
 import { TriangleAlert } from "lucide-react";
 import { SchemaHint } from "../instance-dialog/HintButton";
 import { settingValue } from "./schemaDefaults.js";
+import { PullCredentialSelect } from "../PullCredentialSelect";
 
 // Fallback label for schema settings without one: "userNamespace" -> "User namespace".
 function humanize(key) {
@@ -18,7 +19,7 @@ function FieldBadge({ children }) {
   return <span className="ml-2 rounded-full border border-border px-2 py-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">{children}</span>;
 }
 
-export function SchemaRenderer({ schema = [], values = {}, onChange, disabled = false, showDefaults = false, credentials = [] }) {
+export function SchemaRenderer({ schema = [], values = {}, onChange, disabled = false, showDefaults = false, credentials = [], showPullCredential = false, onNavigate }) {
   function update(key, value) {
     onChange?.(key, value);
   }
@@ -87,6 +88,7 @@ export function SchemaRenderer({ schema = [], values = {}, onChange, disabled = 
                 <Field label="Repository" hint={hint}><Input value={image.repository || ""} disabled={fieldDisabled} onChange={(event) => update(setting.key, { ...image, repository: event.target.value })} /></Field>
                 <Field label="Tag"><Input value={image.tag || ""} disabled={fieldDisabled} onChange={(event) => update(setting.key, { ...image, tag: event.target.value })} /></Field>
               </div>
+              {showPullCredential && <PullCredentialSelect value={image.pullCredential || ""} onChange={(pullCredential) => update(setting.key, { ...image, pullCredential })} onNavigate={onNavigate} onCreateClick={onNavigate} />}
             </div>
           );
         }
