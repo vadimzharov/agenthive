@@ -634,6 +634,7 @@ type HarnessToolImage struct {
 	Comment     string `json:"-"`
 	Description string `json:"description"`
 	IsDefault   bool   `json:"isDefault"`
+	SourceBuild string `json:"sourceBuild,omitempty"`
 }
 
 // MarshalJSON emits the current public toolbox image contract. Comment is
@@ -649,6 +650,7 @@ func (h HarnessToolImage) MarshalJSON() ([]byte, error) {
 		Tag         string `json:"tag"`
 		Description string `json:"description"`
 		IsDefault   bool   `json:"isDefault"`
+		SourceBuild string `json:"sourceBuild,omitempty"`
 	}
 	return json.Marshal(Plain{
 		Name:        h.Name,
@@ -656,6 +658,7 @@ func (h HarnessToolImage) MarshalJSON() ([]byte, error) {
 		Tag:         h.Tag,
 		Description: val,
 		IsDefault:   h.IsDefault,
+		SourceBuild: h.SourceBuild,
 	})
 }
 
