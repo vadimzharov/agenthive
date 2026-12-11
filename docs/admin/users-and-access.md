@@ -144,10 +144,11 @@ revoke their own keys.
 
 **Auth mode binding.** A key only authenticates when the owner's subject
 belongs to the current identity namespace (`local:` in local mode,
-`header:` in proxy sharedSecret, `jwt:<issuer>#…` in OIDC or proxy JWT mode). Switching
-`auth.mode`, changing proxy `trust`, or changing the JWT issuer marks all
-keys as `inactive` (they return 401 on use). Inactive keys appear in the
-list with that status.
+`header:` in proxy sharedSecret, `jwt:<issuer>#…` in OIDC or proxy JWT mode).
+When a switch changes that identity, the key stops authenticating (it returns
+401 on use) and appears as inactive in the list. OIDC and proxy JWT mode with
+the same issuer preserve the identity, so keys keep working across that
+switch.
 
 **`lastUsed` cadence.** The `lastUsedAt` field is updated at most once per
 hour, so it is approximate and cannot serve as an exact audit trail. For
