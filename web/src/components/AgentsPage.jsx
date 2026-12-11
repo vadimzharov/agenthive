@@ -51,9 +51,12 @@ export function AgentsPage({
   const [metricsRows, setMetricsRows] = useState(null);
   useEffect(() => {
     let live = true;
-    setMetricsRows(null);
     api.getMetricsSummary().then((summary) => {
-      if (!live || !summary?.enabled || !summary?.available || !Array.isArray(summary.rows)) return;
+      if (!live) return;
+      if (!summary?.enabled || !summary?.available || !Array.isArray(summary.rows)) {
+        setMetricsRows(null);
+        return;
+      }
       setMetricsRows(Object.fromEntries(summary.rows.map((row) => [row.id, row])));
     }).catch(() => { if (live) setMetricsRows(null); });
     return () => { live = false; };
