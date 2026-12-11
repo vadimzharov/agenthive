@@ -301,6 +301,15 @@ func (s *Server) makeMiddleware(pattern string, level AccessLevel, sensitiveRead
 // For owner and userFiltered, this only gates admin vs non-admin at the
 // middleware level. The actual per-instance ownership check is done by
 // s.instanceFor() in the handler (approval point 3).
+func acceptsHTML(r *http.Request) bool {
+	for _, accept := range strings.Split(r.Header.Get("Accept"), ",") {
+		if strings.Contains(strings.ToLower(strings.TrimSpace(strings.SplitN(accept, ";", 2)[0])), "text/html") {
+			return true
+		}
+	}
+	return false
+}
+
 func authorize(level AccessLevel, role string) bool {
 	switch level {
 	case public:

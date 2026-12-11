@@ -20,12 +20,15 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/coreos/go-oidc/v3/oidc"
 
 	"golang.org/x/crypto/bcrypt"
 	corev1 "k8s.io/api/core/v1"
@@ -76,15 +79,25 @@ func run() error {
 	authMode := apiserver.AuthMode(authModeEnv)
 	switch authMode {
 	case "":
-		log.Fatal("AGENTHIVE_AUTH_MODE is required (set to \"none\", \"local\" or \"proxy\")")
+		log.Fatal("AGENTHIVE_AUTH_MODE is required (set to \"none\", \"local\", \"proxy\" or \"oidc\")")
 	case apiserver.AuthModeNone:
 		// proceed
 	case apiserver.AuthModeLocal:
 		// proceed — wired below after clientset is created
 	case apiserver.AuthModeProxy:
 		// proceed — wired below after clientset is created
+	case apiserver.AuthModeOIDC:
+		// proceed — wired below after clientset is created
 	default:
-		log.Fatalf("AGENTHIVE_AUTH_MODE=%q is not a valid mode (must be \"none\", \"local\" or \"proxy\")", authMode)
+		log.Fatalf("AGENTHIVE_AUTH_MODE=%q is not a valid mode (must be \"none\", \"local\", \"proxy\" or \"oidc\")", authMode)
+	}
+	var oidcConfig apiserver.OIDCConfig
+	if authMode == apiserver.AuthModeOIDC {
+		var err error
+		oidcConfig, err = oidcConfigFromEnv()
+		if err != nil {
+			return err
+		}
 	}
 
 	addr := envOr("LISTEN_ADDR", ":8080")
@@ -346,7 +359,7 @@ func run() error {
 		srv.SetLocalAuth(la)
 		la.Start(ctx)
 
-		// Wire API key auth (local/proxy only).
+		// Wire API key auth (local/proxy/oidc).
 		srv.SetAPIKeyAuth(apiKeyStore, adminUsers)
 	} else if authMode == apiserver.AuthModeProxy {
 		adminUsers, err := wireProxyAuth(ctx, clientset, storeNamespace, srv)
@@ -355,6 +368,17 @@ func run() error {
 		}
 
 		srv.SetAPIKeyAuth(apiKeyStore, adminUsers)
+	} else if authMode == apiserver.AuthModeOIDC {
+		sessionKey, err := ensureSessionKey(context.Background(), clientset, storeNamespace)
+		if err != nil {
+			return fmt.Errorf("ensuring session signing key: %w", err)
+		}
+		oidcAuth, err := apiserver.NewOIDCAuthenticator(ctx, oidcConfig, sessionKey)
+		if err != nil {
+			return err
+		}
+		srv.SetOIDCAuth(oidcAuth)
+		srv.SetAPIKeyAuth(apiKeyStore, splitComma(os.Getenv("AGENTHIVE_OIDC_ADMIN_USERS")))
 	} else {
 		srv.SetAuthMode(authMode)
 	}
@@ -775,6 +799,42 @@ func ensureUsersSecret(ctx context.Context, clientset kubernetes.Interface, name
 }
 
 // wireProxyAuth wires the proxy authenticator for auth.mode=proxy.
+func oidcConfigFromEnv() (apiserver.OIDCConfig, error) {
+	clientSecret := os.Getenv("AGENTHIVE_OIDC_CLIENT_SECRET")
+	if secretFile := os.Getenv("AGENTHIVE_OIDC_CLIENT_SECRET_FILE"); secretFile != "" {
+		data, err := os.ReadFile(secretFile)
+		if err != nil {
+			return apiserver.OIDCConfig{}, fmt.Errorf("reading OIDC client secret file: %w", err)
+		}
+		clientSecret = strings.TrimSpace(string(data))
+	}
+	config := apiserver.OIDCConfig{
+		IssuerURL:    os.Getenv("AGENTHIVE_OIDC_ISSUER_URL"),
+		ClientID:     os.Getenv("AGENTHIVE_OIDC_CLIENT_ID"),
+		ClientSecret: clientSecret,
+		RedirectURL:  os.Getenv("AGENTHIVE_OIDC_REDIRECT_URL"),
+		Scopes:       splitComma(envOr("AGENTHIVE_OIDC_SCOPES", "openid,email,profile")),
+		SessionTTL:   durationEnv("AGENTHIVE_OIDC_SESSION_TTL", 12*time.Hour),
+		Claims: apiserver.ClaimConfig{
+			Subject: envOr("AGENTHIVE_OIDC_CLAIMS_SUBJECT", "sub"),
+			Email:   envOr("AGENTHIVE_OIDC_CLAIMS_EMAIL", "email"),
+			Name:    envOr("AGENTHIVE_OIDC_CLAIMS_NAME", "name"),
+			Groups:  envOr("AGENTHIVE_OIDC_CLAIMS_GROUPS", "groups"),
+		},
+		AdminGroups:         splitComma(os.Getenv("AGENTHIVE_OIDC_ADMIN_GROUPS")),
+		AdminUsers:          splitComma(os.Getenv("AGENTHIVE_OIDC_ADMIN_USERS")),
+		AllowedGroups:       splitComma(os.Getenv("AGENTHIVE_OIDC_ALLOWED_GROUPS")),
+		AllowedEmailDomains: splitComma(os.Getenv("AGENTHIVE_OIDC_ALLOWED_EMAIL_DOMAINS")),
+	}
+	if config.IssuerURL == "" || config.ClientID == "" || config.ClientSecret == "" || config.RedirectURL == "" {
+		return apiserver.OIDCConfig{}, errors.New("auth.mode=oidc requires AGENTHIVE_OIDC_ISSUER_URL, AGENTHIVE_OIDC_CLIENT_ID, AGENTHIVE_OIDC_CLIENT_SECRET (or AGENTHIVE_OIDC_CLIENT_SECRET_FILE), and AGENTHIVE_OIDC_REDIRECT_URL")
+	}
+	if _, err := url.ParseRequestURI(config.RedirectURL); err != nil {
+		return apiserver.OIDCConfig{}, errors.New("AGENTHIVE_OIDC_REDIRECT_URL must be an absolute URL")
+	}
+	return config, nil
+}
+
 func wireProxyAuth(ctx context.Context, clientset kubernetes.Interface, namespace string, srv *apiserver.Server) ([]string, error) {
 	trust := envOr("AGENTHIVE_PROXY_TRUST", "")
 	if trust == "" {

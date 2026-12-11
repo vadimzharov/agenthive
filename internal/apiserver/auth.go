@@ -16,6 +16,7 @@ const (
 	// AuthModeLocal and AuthModeProxy are reserved for future issues (#224, #225).
 	AuthModeLocal AuthMode = "local"
 	AuthModeProxy AuthMode = "proxy"
+	AuthModeOIDC  AuthMode = "oidc"
 )
 
 // Identity is the authenticated caller, produced by an Authenticator.
