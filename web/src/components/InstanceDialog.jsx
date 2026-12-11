@@ -41,6 +41,8 @@ import { isKubernetesQuantity, compareKubernetesQuantities } from "../lib/kubern
 import { storageCurrentText, storageShrinkError } from "./instance-dialog/storageFields.js";
 import { loadAgentDefinitions, definitionFor, compatibleSavedConfigs } from "../lib/agentDefinitions.js";
 import { AGENT_TYPE_ICON } from "../lib/agentTypes.js";
+import { AgentPicker } from "./AgentPicker.jsx";
+import { resolveSelectionForMode } from "../lib/agentPicker.js";
 
 const NONE = "__none__";
 // Sentinel for the LLM gateway endpoint picker's "type it myself" choice --
@@ -351,6 +353,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   // dialog can hide/disable controls for non-admin users.
   const [gatingSettings, setGatingSettings] = useState(null);
   const [allowNodeScheduling, setAllowNodeScheduling] = useState(false);
+  const [modeAgentNotice, setModeAgentNotice] = useState("");
   const isAdmin = user?.role === "admin";
   // Gating: compute derived values for the UI controls. When
   // gatingSettings hasn't loaded yet (null), defer to isAdmin so the
@@ -372,7 +375,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
 
   const sshCreds = useMemo(() => creds.filter((c) => c.kind === "ssh"), [creds]);
   const activeDefinition = definitionFor(agentDefinitions, form.agentType);
-  const agentTiles = agentDefinitions.filter((d) => d.valid).map((d) => ({ value: d.agentType, label: d.displayName, sub: d.summary, hint: d.hint, icon: d.icon || AGENT_TYPE_ICON[d.agentType], monogram: d.hiveLabel }));
+  
   const envCreds = useMemo(() => creds.filter((c) => c.kind === "env"), [creds]);
   const registryCreds = useMemo(() => creds.filter((c) => c.kind === "registry"), [creds]);
   const fileCreds = useMemo(() => creds.filter((c) => c.kind === "file"), [creds]);
@@ -616,6 +619,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       restoreConfigFrom: NONE,
     }));
     setCapabilities((prev) => pruneCapabilities(prev, catalog, value, form.mode));
+    setModeAgentNotice("");
     if (!editingName) {
       if (definitionFor(agentDefinitions, value)?.install?.npm) {
         setForm((f) => ({ ...f, imageRepository: "", imageTag: "" }));
@@ -627,7 +631,21 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
 
   function handleModeChange(value) {
     setForm((f) => ({ ...f, mode: value, restoreConfigFrom: NONE }));
-    setCapabilities((prev) => pruneCapabilities(prev, catalog, form.agentType, value));
+    const resolved = resolveSelectionForMode(agentDefinitions, form.agentType, value);
+    if (resolved.cleared) {
+      const oldDef = agentDefinitions?.find((d) => d.agentType === form.agentType);
+      const oldName = oldDef?.displayName || form.agentType;
+      if (resolved.agentType) {
+        const newDef = agentDefinitions?.find((d) => d.agentType === resolved.agentType);
+        const newName = newDef?.displayName || resolved.agentType;
+        setModeAgentNotice(`${oldName} doesn't run in ${value} mode, so the agent was changed to ${newName}.`);
+        handleAgentTypeChange(resolved.agentType);
+      } else {
+        setModeAgentNotice(`${oldName} doesn't run in ${value} mode, so pick an agent.`);
+        handleAgentTypeChange("");
+      }
+    }
+    setCapabilities((prev) => pruneCapabilities(prev, catalog, resolved.agentType, value));
   }
 
   // The LLM gateway select (mockup 01-agent): none, a saved endpoint, or custom.
@@ -1403,7 +1421,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                   <>
                     <div className="mb-4">
                       <FieldLabel tip="agent" agentDefinition={activeDefinition} locked={!!editingName}>Agent</FieldLabel>
-                      <ChoiceTiles options={agentTiles} value={form.agentType} onChange={handleAgentTypeChange} disabled={!!editingName} />
+                      <AgentPicker definitions={agentDefinitions} mode={form.mode} value={form.agentType} onChange={handleAgentTypeChange} disabled={!!editingName} />
+                      {modeAgentNotice && <p className="mt-1 text-xs text-muted-foreground">{modeAgentNotice}</p>}
                     </div>
 
                     <div className="mb-4">
