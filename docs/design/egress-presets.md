@@ -2,7 +2,7 @@
 
 Status: **draft**, started with the maintainer on 2026-12-11 (tracking
 issue #100). The core model and the capability guarantee are
-**agreed**; D1–D5 were decided the same day, D6–D9 are still
+**agreed**; D1–D8 were decided the same day, D9 is still
 **proposed**. The Cilium behavior was checked on k8s03 on
 2026-12-11, and the npm question was settled the same day (A4). No code
 exists yet.
@@ -27,7 +27,7 @@ the sandbox) is governed by the presets like the agent's own traffic.
 - [Capabilities always work](#capabilities-always-work)
 - [Bypass paths](#bypass-paths)
 - [The agent CLI cache](#the-agent-cli-cache)
-- [The fleet switch, attaching and authoring](#the-fleet-switch-attaching-and-authoring)
+- [Managing presets](#managing-presets)
 - [Host-name rules (Cilium)](#host-name-rules-cilium)
 - [Decisions](#decisions)
 - [Later ideas](#later-ideas)
@@ -133,9 +133,9 @@ spec:
           protocol: TCP
 ```
 
-An agent records the presets it uses by name, for example
-`spec.egressPresets: [internet-only, litellm]` (exact field placement
-settled in implementation, D6).
+An agent records the presets its owner chose by name, for example
+`spec.egressPresets: [litellm]`; Required presets are added at apply
+time, not stored (see [Storage](#storage-d6)).
 
 ### What an agent gets
 
@@ -144,6 +144,7 @@ two presets above, `hive-<id>` holds:
 
 ```
 default-deny-egress              all pods, no egress rules
+allow-egress-same-namespace      → pods in hive-<id>
 allow-egress-base                DNS → cluster DNS :53 UDP/TCP
                                  AgentHive :8443 (only with agenthive-access)
 allow-egress-cap-buildkit        → hive-<id>-build buildkitd :1234
@@ -190,15 +191,15 @@ is guaranteed:
 | Kind | Examples | Governed by |
 |---|---|---|
 | **Internal connections**: fixed destinations AgentHive knows exactly | agent → its buildkitd and registry; buildkitd → registry; agent → kube-apiserver (k8s-awareness, k8s-sandbox); agent → AgentHive API (agenthive-access); DNS | **Always allowed**, presets can't touch them |
-| **Outside traffic**: destinations the user or agent picks | websites in the browser; buildkitd pulling `FROM` base images and running `RUN` steps; whatever the agent deploys in the sandbox; git clones; npm installs | **The agent's presets**, same as the agent's own traffic |
+| **Outside traffic**: destinations the user or agent picks | websites in the browser; whatever the agent deploys in the sandbox; git clones; npm installs; buildkitd pulling `FROM` base images and running `RUN` steps | **The agent's presets**, same as the agent's own traffic; for buildkitd, the **build egress** presets (D8) |
 
 If outside traffic were always allowed, every capability would be a way
 around the presets: the browser sidecar runs in the agent's own pod, and
 NetworkPolicy can't tell two containers of one pod apart.
 
-So with **Internet only**, an agent with Docker build can still build,
-but `FROM registry.example.com/...` on an internal mirror fails until a
-preset allows that registry. The UI should warn about this when a
+So with **Internet only** as build egress, an agent with Docker build
+can still build, but `FROM registry.example.com/...` on an internal
+mirror fails until a build egress preset allows that registry. The UI should warn about this when a
 restrictive preset is attached to an agent with such capabilities.
 
 ### Where capability requirements come from
@@ -219,19 +220,79 @@ The k8s03 spike confirmed the kube-apiserver case on Cilium; see
 [Spike results](#spike-results-k8s03-2026-12-11). Host-network DNS
 wasn't present there and remains untested.
 
-### Which namespaces presets apply to
+### Which namespaces presets apply to (D8)
 
-Presets apply where **agent-controlled code** runs:
+Under Restricted, every namespace where **agent-controlled code** runs
+gets `default-deny-egress`, DNS and its internal connections:
 
-- `hive-<id>`: the agent pod (including its sidecars), task Jobs and
-  the clone Job;
-- `hive-<id>-sandbox`: workloads the agent creates;
-- `hive-<id>-build`: buildkitd runs the agent's Dockerfile `RUN` steps.
+| Namespace | What runs there | Outside traffic governed by |
+|---|---|---|
+| `hive-<id>` | the agent pod (with its sidecars), task Jobs, the clone Job | the agent's presets |
+| `hive-<id>-sandbox` | workloads the agent creates | the agent's presets |
+| `hive-<id>-build` | buildkitd: base-image pulls and the Dockerfile's `RUN` steps | the agent's **build egress** presets (below) |
 
-They don't apply to namespaces running an **admin-defined extension
+`hive-<id>` and `hive-<id>-sandbox` also get
+`allow-egress-same-namespace`, so what runs there can talk to itself
+(an app and its database in the sandbox, the agent and its Jobs).
+
+Presets don't apply to namespaces running an **admin-defined extension
 chart** (the registry, a future Telegram bot). Those get their egress
 from the capability definition, and the admin is responsible for the
 definition.
+
+### Build egress (D8)
+
+Builds need broad and changing access (base images, `apt-get`, `pip`,
+`npm install`, `go mod download` in `RUN` steps), which is hard to fit
+into the agent's own presets. So the build namespace gets its own
+selection from the **same `EgressPreset` catalog**:
+
+```
+Docker build (capability settings on the agent)
+  Build egress   ☑ Internet only       ← fleet default, set by the admin
+                 ☑ Internal Harbor
+                 ☐ Unrestricted
+```
+
+- **Admin**, in the Docker build capability's fleet settings on the
+  Harness page: **Default build egress** (a list of presets) and
+  **Owners may change build egress** (yes/no). The default starts as
+  **Internet only**, because most builds need public package and image
+  registries.
+- **Owner**, in the agent's Docker build settings: chooses presets from
+  the catalog when the admin allows it. Owners never write rules (D3).
+- **`hive-<id>-build`** gets default-deny, DNS, buildkitd → registry and
+  the build egress presets; the agent's own presets don't apply there.
+- **This separates rules, not risk.** NetworkPolicy can't tell
+  buildkitd's pulls from `RUN` steps, and the agent writes the
+  Dockerfile, so an agent with Docker build can reach whatever build
+  egress allows through a `RUN` step. The UI says so where build egress
+  is chosen: "Agents with Docker build can reach these destinations
+  through `RUN` steps." (`RUN --network=none` would close it but breaks
+  most builds.)
+- Pod image pulls (the agent's and the sandbox's) are done by the
+  kubelet on the node and are never affected by NetworkPolicy.
+
+### Child agents (D8)
+
+A child must not get more egress than the owner intended for the
+parent's children; otherwise a prompt-injected parent creates an
+Unrestricted child and has it fetch internal URLs. But the orchestrator
+pattern of the agenthive-access design (an orchestrator with little
+access creating workers with more) must keep working.
+
+- The agenthive-access capability gets a setting **Egress presets
+  children may use**, next to the child limits. It defaults to the
+  parent's own presets; the owner widens it in the parent's edit dialog
+  (for example adds "GitHub" on an orchestrator that has only the LLM
+  gateway itself).
+- A child created **without** `egressPresets` gets the parent's
+  children list.
+- A child created **with** `egressPresets` must stay within that list;
+  otherwise the request fails with 422 naming the presets that aren't
+  allowed.
+- Required presets apply to children like to every agent. Agent
+  Templates (#105) are expected to lock this down further later.
 
 ## Bypass paths
 
@@ -240,16 +301,16 @@ A restricted agent must not be able to step around its own presets:
 | Path | Example | Closed by |
 |---|---|---|
 | Sandbox | `kubectl run curl --image=curlimages/curl -- curl 169.254.169.254` in `hive-<id>-sandbox` | Presets apply to the sandbox namespace |
-| Docker build | `RUN curl http://169.254.169.254/...` in a Dockerfile | Presets apply to the build namespace |
-| Child agents | an agent with agenthive-access creates a child without presets | Children inherit the parent's presets; they may add, never remove |
+| Docker build | `RUN curl http://169.254.169.254/...` in a Dockerfile | The build namespace is limited to the **build egress** presets; what they allow is, by design, reachable by the agent through `RUN` (see [Build egress](#build-egress-d8)) |
+| Child agents | an agent with agenthive-access creates a child with Unrestricted | Children are limited to the parent's **Egress presets children may use** (see [Child agents](#child-agents-d8)) |
 | Same pod | the browser sidecar visits an internal address | Same pod, same policy: nothing extra needed |
 
 ## The agent CLI cache
 
 **Agreed (A4, 2026-12-11).** Claude Code, Codex and pi install their CLI
 from npm in an init container. An init container shares the agent pod's
-network policy, so under a strict preset (Deny all, or a host-name list
-without npm) or with an internal npm mirror that a preset doesn't allow,
+network policy, so under Restricted with no preset that reaches npm
+(no presets at all, or a host-name list without npm) or with an internal npm mirror that a preset doesn't allow,
 the agent would fail to start. To keep the agent type itself working
 under any preset (rule A2), AgentHive runs a fleet-wide **CLI cache**
 pod that *holds* the CLIs, instead of the agents reaching npm:
@@ -265,7 +326,7 @@ agent pod (init: CLI install) ──selector, :4873──▶ CLI cache pod (Agen
   definitions pin (`npm.package`, `version`, `integrity`) and their
   dependency closure, fetched ahead of time (when a definition is saved
   and at AgentHive startup). A pass-through proxy was rejected: an agent
-  under Deny all could `npm install` anything through it, and request
+  with no internet access could `npm install` anything through it, and request
   paths forwarded upstream are a channel around the presets.
 - **Agents' npm registry is the cache's Service.** The allowance is a
   selector rule (works on Cilium, see the spike) in `allow-egress-base`,
@@ -294,7 +355,7 @@ To check before implementation:
   closure must include the variants for the cluster's node architectures
   (linux x64 and arm64, musl and glibc as the base images need).
 
-## The fleet switch, attaching and authoring
+## Managing presets
 
 ### The fleet switch (D2)
 
@@ -375,6 +436,79 @@ form can come later on top of the same stored YAML.
     namespace or pod selector"); a peer matching agent namespaces
     (`hive-*`) or everything (`{}`); an empty `to` (all destinations).
 
+### Storage (D6)
+
+- **Presets are `EgressPreset` objects** (a CRD in AgentHive's
+  namespace), like `AgentCapability` and `AgentDefinition`. Each has a
+  `status` with a Valid condition (for example *Invalid: host names need
+  Cilium*); export and backup is `kubectl get egresspresets -o yaml` /
+  `kubectl apply`.
+- **The name is fixed** (`metadata.name`, which agents reference); the
+  display name can be edited. Deleting a preset still in use (by an
+  agent, a build egress selection, a children list or a fleet default)
+  is refused with the list of what uses it, like deleting a capability
+  in use.
+- **Built-ins:** **Internet only** (`0.0.0.0/0` and `::/0` except the
+  private, link-local and CGNAT ranges) and **Unrestricted**
+  (`0.0.0.0/0`, `::/0`), both seeded as **Optional**, so seeding changes
+  nothing until the admin decides. Unchanged built-ins update with
+  AgentHive; admin-edited ones are kept, with "newer built-in available"
+  and **Reset to built-in**, as for capabilities. No "Deny all" preset:
+  under Restricted, an agent with no presets already has only its
+  internal connections.
+- **An agent stores only what was chosen:** `egressPresets` on the
+  `AgentInstance` spec holds the Default presets that weren't removed
+  and the Optional presets the owner added. Required presets are not
+  stored; AgentHive applies *Required ∪ the agent's list*. Making a
+  preset Required therefore reaches every agent without rewriting them,
+  and making it Optional again removes it from agents that didn't choose
+  it. When the switch is turned to Restricted, Default presets are
+  written into existing agents' lists.
+- **Not part of the Helm release.** AgentHive applies egress policies
+  directly, as it does ingress, so preset changes don't enter the
+  agent's fingerprint: no **Update available**, no restart.
+- **API** (exact shape in the OpenAPI spec during implementation):
+  `/api/egress-presets` (write admin-only, read for owners to choose
+  from); `egressPresets` on agent create and update; the switch on the
+  existing `PUT /api/settings/network-policy`.
+
+### Editing presets applies live (D7)
+
+Saving a preset, or changing its Attach mode, applies to the affected
+agents straight away, after a confirmation:
+
+```
+Save "LLM gateway"?                                   affects 7 agents
+  − namespace litellm   TCP 4000
+  + namespace litellm   TCP 4000, 4001
+Applies immediately: no restart, no Update.
+alice/reviewer · alice/planner · bob/ci-fixer · … (7)
+                                              [Cancel]  [Save and apply]
+```
+
+| Change | Effect |
+|---|---|
+| → **Required** | attached to every agent, live |
+| Required → Optional/Default | removed from agents that didn't choose it themselves |
+| → **Default** | only new agents |
+
+- **Why live:** presets are a security control, and a control that
+  waits for each owner's Update doesn't hold. NetworkPolicy changes
+  don't need a restart, unlike definition changes (#292).
+- **While the switch is Open**, saving applies nothing, and the dialog
+  says so.
+- **Owners editing their agent:** when only presets change (agent or
+  build egress), **Save** applies them immediately, with no Update and
+  no restart, and the edit dialog says so (other edits still roll out by
+  restart, #56).
+- **Partial failures** are listed per agent, like the Settings ingress
+  save today, and retried at the next AgentHive start and the next save.
+  A periodic re-apply can come later if drift shows up.
+- **To verify on k8s03:** new connections follow a tightened preset at
+  once; whether connections that are already open are cut depends on the
+  CNI (Cilium tracks established connections). If they aren't, the
+  dialog says "existing connections may continue until they close".
+
 ## Host-name rules (Cilium)
 
 **Decided (D5):** host names live in a separate `hosts` field, so
@@ -453,20 +587,20 @@ Decided with the maintainer on 2026-12-11:
 | D3 | Who decides | **Admins only write presets**, with **Required / Default / Optional** attach modes. See [Who writes and attaches presets](#who-writes-and-attaches-presets-d3). |
 | D4 | Authoring | **YAML** with example buttons, a readable summary and AgentHive-specific warnings. See [Writing presets](#writing-presets-d4). |
 | D5 | Host-name rules | **A separate Cilium-only `hosts` field**, designed now, built right after the core, with "Cilium only" explained everywhere it appears. See [Host-name rules](#host-name-rules-cilium). |
+| D6 | Storage | **`EgressPreset` CRD**; built-ins **Internet only** and **Unrestricted** seeded as Optional; agents store only chosen presets, Required ones are computed. See [Storage](#storage-d6). |
+| D7 | Editing a preset | **Applies live** to affected agents after a confirmation listing them and the changes; no Update, no restart. See [Editing presets applies live](#editing-presets-applies-live-d7). |
+| D8 | Ways around the restriction | **Sandbox:** the agent's presets, plus same-namespace traffic. **Build:** a separate **build egress** selection from the same catalog (admin default, admin decides whether owners may change it, owners only choose). **Children:** limited to the parent's **Egress presets children may use**. See [Which namespaces](#which-namespaces-presets-apply-to-d8). |
 
 Proposed, waiting for the maintainer:
 
 | # | Question | Proposal |
 |---|---|---|
-| D6 | Storage | `EgressPreset` CRD in AgentHive's namespace; built-ins (**Internet only**, **Deny all**) seeded like capabilities; agents store preset names. |
-| D7 | Editing a preset | Applies live to every agent using it, after a confirmation listing those agents. No Update, no restart: NetworkPolicy changes take effect immediately. Same for marking a preset Required. |
-| D8 | Bypass paths | Presets cover the sandbox and build namespaces; children inherit the parent's presets. |
 | D9 | Where in the UI | A section on the Harness page next to agent definitions, capabilities and toolbox images, rather than a new sidebar item. |
 
 ## Later ideas
 
 - **Strict DNS (Cilium).** DNS lookups to kube-dns are always allowed,
-  so even under Deny all an agent can leak data in lookups such as
+  so even with no presets under Restricted an agent can leak data in lookups such as
   `<data>.attacker.example`. On Cilium, the DNS rule could allow only the
   presets' host names plus cluster names (`*.cluster.local`). It would
   break anything that resolves other names, so it would be an opt-in,
@@ -474,7 +608,7 @@ Proposed, waiting for the maintainer:
 
 ## Open questions
 
-None left from the 2026-12-11 session beyond D6–D9:
+None left from the 2026-12-11 session beyond D9:
 
 1. ~~**Internal npm mirror.**~~ Settled by A4, the
    [agent CLI cache](#the-agent-cli-cache).
@@ -551,25 +685,28 @@ needs AgentHive instances on a free k8s03.
 
 ### Release-testing row
 
-An agent with every capability and the **Deny all** preset (empty egress
-list, so internal connections only). Every capability must still work.
+Switch on Restricted; an agent with every capability and **no presets**
+(internal connections only), and build egress empty. Every capability
+must still work (a build that needs no downloads). Requires the agent
+CLI cache for Claude Code, Codex and pi.
 This row is the executable form of rule A2.
 
 ## Phasing
 
-To be confirmed once D6–D9 are decided:
+To be confirmed once D9 is decided:
 
 1. ~~Spike on k8s03~~: done 2026-12-11, see [Spike results](#spike-results-k8s03-2026-12-11).
 2. Mockups in `docs/design/100/`: the presets section and editor, the
    picker in the create and edit dialogs, the affected-agents
    confirmation, and an agent's combined egress view.
 3. `EgressPreset` CRD, seeding, API, reconciliation of base, capability
-   and preset policies in the agent, sandbox and build namespaces;
-   inheritance for children.
+   and preset policies in the agent, sandbox and build namespaces; the
+   fleet switch; build egress; the children list on agenthive-access.
 4. The declared-egress field in capability definitions; k8s-awareness
    ported to it.
 5. UI.
-6. The agent CLI cache (A4), its own sub-issue; needed before strict
-   presets (Deny all, host-name lists) can be used with Claude Code,
+6. The agent CLI cache (A4), its own sub-issue; needed before
+   Restricted without an internet preset (or with host-name lists) can
+   be used with Claude Code,
    Codex or pi.
 7. Phase 2: Cilium FQDN rules.
