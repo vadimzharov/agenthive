@@ -417,10 +417,17 @@ section summarises what's implemented.
 **Identity.** Every request produces one `Identity` value regardless of how
 the user authenticated: `subject` (stable, mode-prefixed: `none:`,
 `local:alice`, `jwt:<issuer>#<sub>`, `header:<user>`), `email`, `name`,
-`via` (`none`, `local`, `proxy-jwt`, `proxy-secret`, `api-key`, or
+`via` (`none`, `local`, `proxy-jwt`, `proxy-secret`, `oidc`, `api-key`, or
 `proxy-token` for terminal/browser path tokens). The authenticator chain is in `internal/apiserver/auth.go`.
 Everything downstream (role, route check, owner check) only sees the
 `Identity`, so adding a new auth mode never touches authorization code.
+
+**OIDC mode.** Unlike `local` accounts or `proxy` mode (which trusts a
+separate authenticating proxy), `oidc` has AgentHive run the OpenID Connect
+authorization-code flow directly with one identity provider. It uses PKCE,
+state and nonce, then creates AgentHive's own signed session cookie. OIDC
+subjects reuse `jwt:<issuer>#<sub>`, so moving from proxy-JWT to OIDC with the
+same issuer preserves ownership.
 
 **Roles.** Two roles: `admin` and `user`. In `auth.mode=none` every caller
 is `admin`. In `auth.mode=local` admins come from
