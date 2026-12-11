@@ -243,6 +243,11 @@ func TestOIDCProviderErrorRendersRetry(t *testing.T) {
 	if strings.Contains(malicious.Body.String(), "<script>") || !strings.Contains(malicious.Body.String(), "&lt;script&gt;") {
 		t.Fatalf("provider error was not escaped: %s", malicious.Body.String())
 	}
+	withDescription := httptest.NewRecorder()
+	auth.HandleCallback(withDescription, httptest.NewRequest(http.MethodGet, "/api/auth/oidc/callback?error=access_denied&error_description=account%20blocked", nil))
+	if !strings.Contains(withDescription.Body.String(), "access_denied") || !strings.Contains(withDescription.Body.String(), "account blocked") {
+		t.Fatalf("provider error details are missing: %s", withDescription.Body.String())
+	}
 }
 
 func TestOIDCStateAndNonceMismatch(t *testing.T) {
