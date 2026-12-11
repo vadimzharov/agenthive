@@ -1334,7 +1334,7 @@ func (s *Server) handleDeleteCredential(w http.ResponseWriter, r *http.Request) 
 	inUse := usage.Credentials[cred.ID]
 	if len(inUse) > 0 {
 		agents, settings := splitCredentialReferences(inUse)
-		writeError(w, http.StatusConflict, fmt.Errorf("used by agents: %s; settings: %s", strings.Join(agents, ", "), strings.Join(settings, ", ")))
+		writeError(w, http.StatusConflict, fmt.Errorf("%s", credentialUsageConflictMessage(agents, settings)))
 		return
 	}
 

@@ -27,6 +27,17 @@ func splitCredentialReferences(refs []string) (agents, settings []string) {
 	return agents, settings
 }
 
+func credentialUsageConflictMessage(agents, settings []string) string {
+	var parts []string
+	if len(agents) > 0 {
+		parts = append(parts, fmt.Sprintf("used by agents: %s", strings.Join(agents, ", ")))
+	}
+	if len(settings) > 0 {
+		parts = append(parts, fmt.Sprintf("used by settings: %s", strings.Join(settings, ", ")))
+	}
+	return strings.Join(parts, "; ")
+}
+
 func (s *Server) credentialReferenceUsage(ctx context.Context) (instances.ReferenceUsage, error) {
 	usage, err := s.provisioner.ReferenceUsage(ctx)
 	if err != nil {

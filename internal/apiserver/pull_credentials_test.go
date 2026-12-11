@@ -185,6 +185,26 @@ func TestDeleteCredentialRefusedForSettingsAndDefinitionReferences(t *testing.T)
 	checkConflict("AgentDefinition", "AgentDefinition")
 }
 
+func TestCredentialUsageConflictMessageShapes(t *testing.T) {
+	tests := []struct {
+		name     string
+		agents   []string
+		settings []string
+		want     string
+	}{
+		{name: "agents only", agents: []string{"alpha"}, want: "used by agents: alpha"},
+		{name: "settings only", settings: []string{"agent-runtime"}, want: "used by settings: agent-runtime"},
+		{name: "both", agents: []string{"alpha"}, settings: []string{"agent-runtime"}, want: "used by agents: alpha; used by settings: agent-runtime"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := credentialUsageConflictMessage(tt.agents, tt.settings); got != tt.want {
+				t.Fatalf("credentialUsageConflictMessage() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestPullCandidatesAreAdminOnlyAndRegistryOnly(t *testing.T) {
 	s := newCatalogTestServer(t)
 	s.creds = credentials.NewManager(s.k8s, testNS)
