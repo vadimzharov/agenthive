@@ -76,7 +76,7 @@ func (s *Server) instanceFor(w http.ResponseWriter, r *http.Request) (*instances
 	}
 	if id.Via == "api-key" && id.APIKeyScope == "instance" {
 		resolved, err := s.instanceKeyResolver.ResolveInstanceKey(r.Context(), spec.ID)
-		selfRead := r.Pattern == "GET /api/instances/{id}" && spec.ID == id.Instance
+		selfRead := (r.Pattern == "GET /api/instances/{id}" || r.Pattern == "GET /api/instances/{id}/metrics") && spec.ID == id.Instance
 		if err != nil || (!selfRead && (spec.ID == id.Instance || resolved.ParentID != id.Instance)) {
 			writeError(w, http.StatusNotFound, instances.ErrNotFound)
 			return nil, false, false

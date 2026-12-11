@@ -22,6 +22,10 @@ test("parseLocation: /agents/<id>/shell → agent view with shell tab", () => {
   assert.equal(view.tab, "shell");
 });
 
+test("resolveTab keeps the metrics tab when it is enabled for the agent", () => {
+  assert.deepEqual(resolveTab({ type: "agent", id: "abc123", tab: "metrics" }, ["terminal", "status", "metrics"], false), { type: "agent", id: "abc123", tab: "metrics" });
+});
+
 test("parseLocation: /agents/<id>/browser → agent view with browser tab", () => {
   const view = parseLocation("/agents/abc123/browser");
   assert.equal(view.type, "agent");

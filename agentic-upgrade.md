@@ -1,5 +1,9 @@
 # Agentic upgrade: AgentHive on Kubernetes
 
+## Optional agent metrics
+
+Metrics collection is opt-in. To enable it during an upgrade, add `metrics.enabled: true` to the values file and confirm the chart can create the metrics PVC. metrics-server must be installed and reachable. The volume defaults to 10Gi and seven days of history; turning metrics off removes that PVC and its history. See [agent metrics installation](docs/admin/install.md#optional-agent-metrics).
+
 This file is written for an AI coding agent (Claude Code, Codex, opencode,
 ...). A user hands it to you with something like *"Upgrade AgentHive on my
 cluster, follow agentic-upgrade.md"*. Follow the steps in order. Only the

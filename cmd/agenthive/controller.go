@@ -163,17 +163,17 @@ func (r liveStateCacheRunnable) Start(ctx context.Context) error {
 }
 func (r liveStateCacheRunnable) NeedLeaderElection() bool { return false }
 
-func addLiveStateCache(mgr ctrl.Manager, provisioner *instances.Provisioner) error {
+func addLiveStateCache(mgr ctrl.Manager, provisioner *instances.Provisioner) (cache.Cache, error) {
 	c, err := instances.NewLiveStateCache(mgr.GetConfig())
 	if err != nil {
-		return fmt.Errorf("creating live-state cache: %w", err)
+		return nil, fmt.Errorf("creating live-state cache: %w", err)
 	}
 	r := instances.NewCachedLiveStateReader(provisioner.KubernetesClient(), c)
 	provisioner.SetLiveStateReader(r)
 	if err := mgr.Add(liveStateCacheRunnable{c: c, reader: r}); err != nil {
-		return fmt.Errorf("adding live-state cache: %w", err)
+		return nil, fmt.Errorf("adding live-state cache: %w", err)
 	}
-	return nil
+	return c, nil
 }
 
 type internalTLSRunnable struct{ controller agenthivetls.Controller }

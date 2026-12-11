@@ -28,6 +28,7 @@ import { childCounts, isFinishedChild } from "../lib/agenthiveAccess";
 import { uploadFiles } from "../lib/upload";
 import { FilesPage } from "./FilesPage";
 import { TagChips } from "./TagChips";
+import { MetricsTab } from "./metrics/MetricsTab";
 
 // Single full-bleed page for an instance, with TTY, Shell and (when the
 // capability is enabled) Browser as tabs of the same page (see issues
@@ -70,12 +71,18 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
   const [accessKey, setAccessKey] = useState(null);
   const [accessKeyError, setAccessKeyError] = useState("");
   const [children, setChildren] = useState([]);
+  const [metricsStatus, setMetricsStatus] = useState(null);
   const [rotateKeyOpen, setRotateKeyOpen] = useState(false);
   const accessId = instance?.spec?.id;
   const accessEnabled = !!instance?.spec?.capabilities?.["agenthive-access"];
   // Children outlive the capability being turned off and still go with the
   // parent on delete, so look them up whenever the parent has any.
   const hasChildren = (instance?.childCount ?? 0) > 0;
+  useEffect(() => {
+    let live = true;
+    api.getMetricsStatus().then((value) => { if (live) setMetricsStatus(value); }).catch(() => { if (live) setMetricsStatus(null); });
+    return () => { live = false; };
+  }, []);
   useEffect(() => {
     if (!accessId || instance?.spec?.parentId) { setAccessKey(null); setChildren([]); return; }
     let live = true;
@@ -140,6 +147,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
     ...(hasBrowser ? [{ id: "browser", label: "Browser", pod: true }] : []),
     ...(instance.spec.mode !== "task" ? [{ id: "tasks", label: "Tasks" }] : []),
     { id: "status", label: "Status" },
+    ...(metricsStatus?.enabled ? [{ id: "metrics", label: "Metrics" }] : []),
   ];
   const activeTab = tabs.some((t) => t.id === tab) ? tab : isTask ? "output" : "terminal";
   const podSecurityLevel = instance.podSecurityLevel || "restricted";
@@ -401,6 +409,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         {activeTab === "status" && (
           <InstanceStatusPanel instance={instance} onEdit={canEdit ? () => setEditOpen(true) : null} editDisabledReason={unknownDefinition ? `agent definition '${instance.spec.agentType}' is missing/invalid` : "You do not have permission to edit this agent"} onDelete={() => setDeleteOpen(true)} onProtectionChange={canEdit ? async (enabled) => { await api.setDeletionProtection(instance.spec.id, enabled); onRefresh?.(); } : null} onStopOrStart={canEdit ? handleStopOrStart : null} />
         )}
+        {activeTab === "metrics" && metricsStatus?.enabled && <MetricsTab instance={instance} status={metricsStatus} />}
         {activeTab === "tasks" && instance.spec.mode !== "task" && (
           <TasksTab
             instance={instance}

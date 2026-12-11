@@ -39,6 +39,7 @@ export function SettingsPage() {
         <UserFieldGatingTile />
         <APIKeyExpiryTile />
         <InternalTLSTile />
+        <AgentMetricsTile />
         <OwnersTile />
       </div>
     </div>
@@ -62,6 +63,32 @@ function TaskHandoffTile() {
     {loading ? <p className="py-4 text-sm text-muted-foreground">Loading…</p> : <Select value={String(maxBytes)} onValueChange={(value) => { setMaxBytes(Number(value)); setSaved(false); }}><SelectTrigger className="max-w-xs"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="8192">8 KiB</SelectItem><SelectItem value="16384">16 KiB</SelectItem></SelectContent></Select>}
   </SettingsTile>;
 }
+
+function AgentMetricsTile() {
+  const [status, setStatus] = useState(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let active = true;
+    const load = () => api.getMetricsStatus().then((value) => { if (active) { setStatus(value); setError(""); } }).catch((e) => { if (active) setError(e.message); });
+    load(); const timer = setInterval(load, 30000);
+    return () => { active = false; clearInterval(timer); };
+  }, []);
+  const fmtBytes = (n) => { if (!n) return "0 B"; const units = ["B", "KiB", "MiB", "GiB", "TiB"]; const i = Math.min(units.length - 1, Math.floor(Math.log(n) / Math.log(1024))); return `${(n / 1024 ** i).toFixed(i > 1 ? 1 : 0)} ${units[i]}`; };
+  const time = (value) => value ? new Date(value).toLocaleTimeString() : "—";
+  const used = status?.storage?.usedBytes || 0, size = status?.storage?.sizeBytes || 0;
+  const pct = size ? Math.min(100, used / size * 100) : 0;
+  const unavailable = status?.enabled && status?.available === false;
+  return <SettingsTile title="Agent metrics" description={<>CPU and memory history for every agent, collected from the cluster's metrics-server and shown on each agent's Metrics tab. Set in the agenthive chart (<code>metrics.*</code>); read-only here. <a href={DOCS.settingsPage} target="_blank" rel="noopener" className="text-accent hover:underline">Learn more</a></>}>
+    {!status && !error ? <p className="text-sm text-muted-foreground">Loading…</p> : error ? <p className="text-sm text-destructive">{error}</p> : <dl className="grid max-w-3xl grid-cols-[minmax(120px,160px)_1fr] gap-x-4 gap-y-2 text-xs">
+      <dt className="text-muted-foreground">Status</dt><dd className={unavailable ? "text-amber-400" : status.enabled ? "text-emerald-400" : "text-muted-foreground"}>{!status.enabled ? "Off" : unavailable ? `⚠ Not collecting since ${time(status.lastCollection?.at)}` : "Collecting"}</dd>
+      {!status.enabled ? <><dt className="text-muted-foreground">To turn on</dt><dd>Set <code>metrics.enabled: true</code> in the agenthive chart and upgrade. <a href={DOCS.settingsPage} target="_blank" rel="noopener" className="text-accent hover:underline">How</a></dd></> : <>
+        <dt className="text-muted-foreground">Source</dt><dd>{status.source}</dd><dt className="text-muted-foreground">Interval</dt><dd>every {status.interval}</dd><dt className="text-muted-foreground">Retention</dt><dd>{status.retention}</dd>
+        {unavailable && <><dt className="text-muted-foreground">Reason</dt><dd className="break-all font-mono text-[11px]">{status.reason}</dd></>}
+        <dt className="text-muted-foreground">Last collection</dt><dd>{status.lastCollection ? `${time(status.lastCollection.at)} · ${status.lastCollection.agents} agents, ${status.lastCollection.containers} containers · took ${(status.lastCollection.durationMs / 1000).toFixed(1)} s` : "Waiting for first collection"}</dd>
+        <dt className="text-muted-foreground">Last cleanup</dt><dd>{status.lastCleanup ? `${time(status.lastCleanup.at)} · removed history of ${status.lastCleanup.removedAgents} deleted agent${status.lastCleanup.removedAgents === 1 ? "" : "s"}` : "—"}</dd>
+        <dt className="text-muted-foreground">Backing filesystem</dt><dd><div className="flex max-w-md items-center gap-3"><div className="h-2 flex-1 overflow-hidden rounded bg-muted"><div className={`h-full ${pct > 80 ? "bg-amber-400" : "bg-purple-400"}`} style={{ width: `${pct}%` }}/></div><span className="whitespace-nowrap">{fmtBytes(used)} of {fmtBytes(size)} used</span></div></dd>
+      </>}
+    </dl>}
 
 function APIKeyExpiryTile() {
   const [settings, setSettings] = useState({ defaultExpiryDays: 30, maxExpiryDays: 90 });

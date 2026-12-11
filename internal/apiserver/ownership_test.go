@@ -981,6 +981,7 @@ func TestSameNameDifferentOwnersResolveByID(t *testing.T) {
 	calls := func(id string) []call {
 		return []call{
 			{"GET", "/api/instances/" + id, ""},
+			{"GET", "/api/instances/" + id + "/metrics?range=1h", ""},
 			{"GET", "/api/instances/" + id + "/details", ""},
 			{"POST", "/api/instances/" + id + "/check", `{}`},
 		}
@@ -1010,6 +1011,21 @@ func TestSameNameDifferentOwnersResolveByID(t *testing.T) {
 					t.Errorf("%s got instance %+v, want ID %s", tc.subject, got.Spec, tc.spec.ID)
 				}
 			}
+		}
+	}
+	for _, tc := range []struct {
+		name     string
+		identity Identity
+		want     int
+	}{
+		{"admin", Identity{Subject: "local:admin", Role: "admin", Via: "local"}, http.StatusOK},
+		{"other user", Identity{Subject: "local:mallory", Role: "user", Via: "local"}, http.StatusNotFound},
+	} {
+		s.authenticator = &fakeAuthenticator{id: tc.identity}
+		rec := httptest.NewRecorder()
+		s.mux.ServeHTTP(rec, httptest.NewRequest("GET", "/api/instances/"+a.ID+"/metrics?range=1h", nil))
+		if rec.Code != tc.want {
+			t.Errorf("%s metrics access status=%d, want %d: %s", tc.name, rec.Code, tc.want, rec.Body.String())
 		}
 	}
 }

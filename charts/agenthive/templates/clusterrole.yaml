@@ -14,6 +14,11 @@ kind: ClusterRole
 metadata:
   name: agenthive
 rules:
+  {{- if .Values.metrics.enabled }}
+  - apiGroups: ["metrics.k8s.io"]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+  {{- end }}
   # Namespace lifecycle -- create on deploy, get for status checks, delete
   # on instance teardown, update to patch Pod Security Standard labels
   # (ensureNamespace in internal/instances/namespace.go re-applies these

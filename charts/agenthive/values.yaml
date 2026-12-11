@@ -143,6 +143,15 @@ savedConfigs:
   # Empty means the cluster's default StorageClass.
   storageClassName: ""
 
+# Optional per-agent CPU and memory history from metrics-server.
+metrics:
+  enabled: false
+  source: metrics-server
+  interval: 1m
+  storage:
+    size: 10Gi
+    storageClassName: ""
+
 resources:
   requests:
     cpu: 100m

@@ -215,6 +215,10 @@ pre-upgrade `AgentInstance` backup, or roll forward.
 
 ## Back up
 
+### Agent metrics history
+
+Agent metrics are opt-in. When enabled, the chart creates a dedicated PVC. Setting `metrics.enabled` to `false` removes that PVC and permanently deletes its collected history; enabling it again starts with an empty volume. Back up the metrics volume separately if its history must survive turning the feature off.
+
 See the [Storage reference](../reference/storage.md) for a scoped inventory of AgentHive's
 Kubernetes objects and PVC-backed data. It is not a tested restore procedure;
 include the control-plane resources and persistent storage relevant to your

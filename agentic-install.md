@@ -396,3 +396,7 @@ Tell the user:
   `agentcapabilities.agenthive.io`) are kept on uninstall; delete them
   with `kubectl delete crd` once no records are left (see
   `docs/admin/upgrade.md`, "Uninstall").
+
+## Optional agent metrics
+
+If the cluster already runs metrics-server and you want CPU and memory history in AgentHive, set `metrics.enabled: true` in the values file before installing. The default is off. Metrics need a dedicated persistent volume (10Gi default and documented minimum); `metrics.interval` defaults to `1m` and cannot be shorter. Set `metrics.storage.storageClassName` when the cluster's default StorageClass is not suitable. See [agent metrics installation](docs/admin/install.md#optional-agent-metrics) for sizing and RBAC details.

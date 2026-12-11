@@ -105,6 +105,16 @@ or Kubernetes Secret and key in the AgentHive namespace. See
 | `savedConfigs.size` | `5Gi` |
 | `savedConfigs.storageClassName` | *(empty)* |
 
+### `metrics`
+
+| Value | Default |
+|---|---|
+| `metrics.enabled` | `false` |
+| `metrics.source` | `metrics-server` |
+| `metrics.interval` | `1m` |
+| `metrics.storage.size` | `10Gi` |
+| `metrics.storage.storageClassName` | *(empty)* |
+
 ### `resources`
 
 | Value | Default |

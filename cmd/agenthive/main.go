@@ -31,6 +31,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 	crtlClient "sigs.k8s.io/controller-runtime/pkg/client"
@@ -44,6 +45,7 @@ import (
 	"github.com/vadimzharov/agenthive/internal/helmutil"
 	"github.com/vadimzharov/agenthive/internal/instances"
 	"github.com/vadimzharov/agenthive/internal/k8sutil"
+	"github.com/vadimzharov/agenthive/internal/metrics"
 	"github.com/vadimzharov/agenthive/internal/version"
 )
 
@@ -229,7 +231,8 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	if err := addLiveStateCache(mgr, provisioner); err != nil {
+	liveStateCache, err := addLiveStateCache(mgr, provisioner)
+	if err != nil {
 		return err
 	}
 	// Seed built-in AgentCapability objects before the controller starts.
@@ -277,6 +280,16 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	metricsEnabled := strings.EqualFold(os.Getenv("AGENTHIVE_METRICS_ENABLED"), "true")
+	metricsInterval := time.Minute
+	if raw := os.Getenv("AGENTHIVE_METRICS_INTERVAL"); raw != "" {
+		metricsInterval, err = time.ParseDuration(raw)
+		if err != nil || metricsInterval < time.Minute {
+			return fmt.Errorf("AGENTHIVE_METRICS_INTERVAL must be a duration of at least 1m")
+		}
+	}
+	metricsService := &metrics.Service{Enabled: metricsEnabled, Source: envOr("AGENTHIVE_METRICS_SOURCE", "metrics-server"), Interval: metricsInterval, Store: metrics.Store{Dir: envOr("AGENTHIVE_METRICS_DIR", "/var/lib/agenthive/metrics")}}
+	srv.SetMetricsService(metricsService)
 	srv.SetDefinitionClient(mgr.GetClient(), storeNamespace)
 	srv.SetAgentDefinitionsReady(false)
 	provisioner.SetInstanceKeyAudit(func(ctx context.Context, action string, spec instances.StoredSpec, keyID, actor string, auditErr error) {
@@ -408,6 +421,31 @@ func run() error {
 
 	mgrErr := make(chan error, 1)
 	go func() { mgrErr <- mgr.Start(ctx) }()
+	if metricsEnabled {
+		discoveryClient, discoveryErr := discovery.NewDiscoveryClientForConfig(restConfig)
+		if discoveryErr != nil {
+			return fmt.Errorf("creating metrics discovery client: %w", discoveryErr)
+		}
+		source := &metrics.KubernetesSource{Discovery: discoveryClient, Dynamic: dyn, Cache: liveStateCache}
+		go func() {
+			if !mgr.GetCache().WaitForCacheSync(ctx) || !liveStateCache.WaitForCacheSync(ctx) {
+				return
+			}
+			metricsService.Run(ctx, source, func() bool { return liveStateCache.WaitForCacheSync(ctx) }, func(ctx context.Context) (map[string]bool, error) {
+				// Store.List returns an error on failed reads; cleanup treats that
+				// error as unsafe and never interprets an empty failed result as authoritative.
+				specs, err := store.List(ctx)
+				if err != nil {
+					return nil, err
+				}
+				ids := make(map[string]bool, len(specs))
+				for _, spec := range specs {
+					ids[spec.ID] = true
+				}
+				return ids, nil
+			})
+		}()
+	}
 
 	// Check for Cilium CRD and reconcile network policies (issue #229).
 	go func() {
