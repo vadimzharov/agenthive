@@ -73,6 +73,9 @@ export function BuildPage({ id, onBack, onBuildAgain, onOpenRecipe, onAddToCatal
       <Card className="space-y-3 p-4">
         <p>Status: <strong>{build.status}</strong>{build.cancelledBy && ` · cancelled by ${build.cancelledBy}`}</p>
         <p className="break-all font-mono text-xs">{tagRef}</p>
+        {build.status === "Succeeded" && digestRef && (
+          <p className="break-all font-mono text-xs">{digestRef}</p>
+        )}
         {build.error && <div className="rounded border border-destructive/40 bg-destructive/5 p-3 text-sm">
           <p>{build.error}</p>{line && <p className="mt-1 text-xs">Dockerfile line {line}</p>}
         </div>}
