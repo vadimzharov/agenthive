@@ -3,8 +3,9 @@
 Status: **draft**, started with the maintainer on 2026-12-11 (tracking
 issue #100). The core model and the capability guarantee are
 **agreed**; decisions D1–D9 are **proposed** and wait for the
-maintainer's answer; one question is **open**. The Cilium behavior was
-checked on k8s03 on 2026-12-11. No code exists yet.
+maintainer's answer. The Cilium behavior was checked on k8s03 on
+2026-12-11, and the npm question was settled the same day (A4). No code
+exists yet.
 
 **Conclusion so far:** admins define **egress presets**: named,
 reusable lists of NetworkPolicy egress allow rules, stored as
@@ -23,6 +24,7 @@ the sandbox) is governed by the presets like the agent's own traffic.
 - [The model](#the-model)
 - [Capabilities always work](#capabilities-always-work)
 - [Bypass paths](#bypass-paths)
+- [The agent CLI cache](#the-agent-cli-cache)
 - [Decisions](#decisions)
 - [Open questions](#open-questions)
 - [Verification](#verification)
@@ -200,7 +202,7 @@ restrictive preset is attached to an agent with such capabilities.
 | Core capabilities (buildkit, browser, terminal, toolbox) | Written in Go, as today | None |
 | Extensions with `access.from` | Derived: `access.from: [agent, buildkit]` on the registry means the agent and buildkitd may connect to `hive-<id>-registry:5000`; `access.from: [agent]` on k8s-sandbox means the agent may connect to the sandbox namespace | None |
 | Extensions that call something else | k8s-awareness needs the kube-apiserver but declares no network access today; a future Telegram capability (#189) needs `api.telegram.org` | **Yes**: a declared-egress field in `AgentCapability`, e.g. `agent.egress: [{to: kube-apiserver}]`; host names only on Cilium |
-| Agent definitions | Claude Code, Codex and pi install their CLI from npm at init | Covered by "Internet only" with the public registry; an internal mirror is an open question |
+| Agent definitions | Claude Code, Codex and pi install their CLI from npm at init | None: the [agent CLI cache](#the-agent-cli-cache) makes it an internal connection (A4) |
 
 The kube-apiserver is a special destination: under standard
 NetworkPolicy it's an `ipBlock` of the `default/kubernetes` endpoints,
@@ -236,6 +238,56 @@ A restricted agent must not be able to step around its own presets:
 | Child agents | an agent with agenthive-access creates a child without presets | Children inherit the parent's presets; they may add, never remove |
 | Same pod | the browser sidecar visits an internal address | Same pod, same policy: nothing extra needed |
 
+## The agent CLI cache
+
+**Agreed (A4, 2026-12-11).** Claude Code, Codex and pi install their CLI
+from npm in an init container. An init container shares the agent pod's
+network policy, so under a strict preset (Deny all, or a host-name list
+without npm) or with an internal npm mirror that a preset doesn't allow,
+the agent would fail to start. To keep the agent type itself working
+under any preset (rule A2), AgentHive runs a fleet-wide **CLI cache**
+pod that *holds* the CLIs, instead of the agents reaching npm:
+
+```
+agent pod (init: CLI install) ──selector, :4873──▶ CLI cache pod (AgentHive's namespace)
+                                                     │ its own egress, the admin's
+                                                     ▼
+                                       registry.npmjs.org, or the internal mirror
+```
+
+- **It holds, it doesn't proxy.** The pod serves only the packages agent
+  definitions pin (`npm.package`, `version`, `integrity`) and their
+  dependency closure, fetched ahead of time (when a definition is saved
+  and at AgentHive startup). A pass-through proxy was rejected: an agent
+  under Deny all could `npm install` anything through it, and request
+  paths forwarded upstream are a channel around the presets.
+- **Agents' npm registry is the cache's Service.** The allowance is a
+  selector rule (works on Cilium, see the spike) in `allow-egress-base`,
+  added only for definitions with an `npm` install.
+- **The npm registry setting becomes the cache's upstream**: public npm
+  by default, or the admin's internal mirror. The cache's own egress is
+  the admin's, like an extension chart namespace; presets never apply to
+  it.
+- **A separate pod, not the AgentHive pod.** Serving the tarballs from
+  AgentHive would require opening its API port to every agent; today
+  only agents with **AgentHive access** can reach it.
+- **Not for the agent's own work.** `npm install` in the repository the
+  agent works on is outside traffic and follows the presets; an internal
+  mirror for that still needs a preset.
+- **Bonus:** task agents install the CLI on every run; from the cache
+  that's fast and the same bytes every time, and it keeps working when
+  the upstream is down or the cluster is air-gapped (once filled).
+
+To check before implementation:
+
+- Claude Code's `postinstall` (`install.cjs`) places a native binary.
+  Confirm it comes from npm packages (optional dependencies) and isn't
+  downloaded from elsewhere; otherwise holding npm packages isn't
+  enough.
+- Codex pulls platform-specific optional packages: the dependency
+  closure must include the variants for the cluster's node architectures
+  (linux x64 and arm64, musl and glibc as the base images need).
+
 ## Decisions
 
 Agreed with the maintainer on 2026-12-11:
@@ -247,6 +299,9 @@ Agreed with the maintainer on 2026-12-11:
 - **A3. The split between internal connections and outside traffic**:
   only internal connections are guaranteed; outside traffic follows the
   presets.
+- **A4. An agent CLI cache that holds, not proxies**: a fleet pod serves
+  only the pinned agent CLIs and their dependencies; agents reach it as
+  an internal connection; the npm registry setting becomes its upstream.
 
 Proposed, waiting for the maintainer:
 
@@ -264,11 +319,10 @@ Proposed, waiting for the maintainer:
 
 ## Open questions
 
-1. **Internal npm mirror.** Claude Code, Codex and pi need the npm
-   registry at init. With the public registry, Internet only covers it.
-   With an internal mirror (`PUT /api/settings/npm-registry`), should
-   that setting take an optional egress peer so AgentHive allows it as
-   an internal connection, or does the admin add a preset?
+None left from the 2026-12-11 session beyond D1–D9:
+
+1. ~~**Internal npm mirror.**~~ Settled by A4, the
+   [agent CLI cache](#the-agent-cli-cache).
 2. ~~**Cilium behavior.**~~ Answered by the
    [k8s03 spike](#spike-results-k8s03-2026-12-11): the kube-apiserver
    needs a CiliumNetworkPolicy entity rule; everything else works with
@@ -360,4 +414,7 @@ To be confirmed once D1–D9 are decided:
 4. The declared-egress field in capability definitions; k8s-awareness
    ported to it.
 5. UI.
-6. Phase 2: Cilium FQDN rules.
+6. The agent CLI cache (A4), its own sub-issue; needed before strict
+   presets (Deny all, host-name lists) can be used with Claude Code,
+   Codex or pi.
+7. Phase 2: Cilium FQDN rules.
