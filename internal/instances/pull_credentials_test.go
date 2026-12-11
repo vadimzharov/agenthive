@@ -170,6 +170,26 @@ func TestApplyPullCredentialCopiesRefreshAndRemove(t *testing.T) {
 	}
 }
 
+func TestFirstApplyCreatesExtensionNamespaceBeforePullSecret(t *testing.T) {
+	ctx := context.Background()
+	const ns = "hive-bcdfghjklmnp"
+	capNamespace := ns + "-code"
+	client := fake.NewSimpleClientset(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns, Labels: map[string]string{managedByLabel: managedByValue, instanceIDLabel: "bcdfghjklmnp"}}})
+	p := &Provisioner{k8s: client, creds: &testCredentialReader{}}
+	spec := StoredSpec{ID: "bcdfghjklmnp", Namespace: ns, WorkloadName: ns}
+	// The apply flow ensures capability namespaces before calling
+	// applyCredentials. Model that first-apply transition here.
+	if _, err := client.CoreV1().Namespaces().Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: capNamespace, Labels: map[string]string{managedByLabel: managedByValue, instanceIDLabel: spec.ID}}}, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.applyPullCredentialCopies(ctx, spec, renderInputs{}, map[string][]string{capNamespace: {"cred1"}}); err != nil {
+		t.Fatalf("copying extension credential after namespace creation: %v", err)
+	}
+	if _, err := client.CoreV1().Secrets(capNamespace).Get(ctx, pullSecretName(spec.releaseName(), "cred1"), metav1.GetOptions{}); err != nil {
+		t.Fatalf("extension pull Secret was not written after namespace creation: %v", err)
+	}
+}
+
 type missingPullCredentialReader struct{ testCredentialReader }
 
 func (missingPullCredentialReader) MergedDockerConfigJSON(context.Context, []string) (string, error) {
