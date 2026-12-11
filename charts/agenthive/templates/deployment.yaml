@@ -174,6 +174,8 @@ spec:
             {{- $auth := .Values.auth | default dict }}
             {{- $local := $auth.local | default dict }}
             {{- $proxy := $auth.proxy | default dict }}
+{{- $oidc := $auth.oidc | default dict }}
+{{- $authMode := include "agenthive.authMode" . }}
             - name: AGENTHIVE_AUTH_MODE
               value: {{ include "agenthive.authMode" . | quote }}
             - name: AGENTHIVE_NETWORK_POLICY_MODE
@@ -225,9 +227,38 @@ spec:
               value: {{ .groupsHeader | default "Remote-Groups" | quote }}
             {{- end }}
             - name: AGENTHIVE_PROXY_ADMIN_GROUPS
-              value: {{ join "," ($proxy.adminGroups | default list) | quote }}
+              value: {{ join "," ($auth.adminGroups | default list) | quote }}
             - name: AGENTHIVE_PROXY_ADMIN_USERS
-              value: {{ join "," ($proxy.adminUsers | default list) | quote }}
+              value: {{ join "," ($auth.adminUsers | default list) | quote }}
+            {{- else if eq (include "agenthive.authMode" .) "oidc" }}
+            - name: AGENTHIVE_OIDC_ISSUER_URL
+              value: {{ $oidc.issuerURL | quote }}
+            - name: AGENTHIVE_OIDC_CLIENT_ID
+              value: {{ $oidc.clientID | quote }}
+            - name: AGENTHIVE_OIDC_CLIENT_SECRET_FILE
+              value: /var/run/secrets/agenthive-oidc/clientSecret
+            - name: AGENTHIVE_OIDC_REDIRECT_URL
+              value: {{ $oidc.redirectURL | quote }}
+            - name: AGENTHIVE_OIDC_SCOPES
+              value: {{ join "," ($oidc.scopes | default (list "openid" "email" "profile")) | quote }}
+            - name: AGENTHIVE_OIDC_SESSION_TTL
+              value: {{ $oidc.sessionTTL | default "12h" | quote }}
+            - name: AGENTHIVE_OIDC_ALLOWED_GROUPS
+              value: {{ join "," ($oidc.allowedGroups | default list) | quote }}
+            - name: AGENTHIVE_OIDC_ALLOWED_EMAIL_DOMAINS
+              value: {{ join "," ($oidc.allowedEmailDomains | default list) | quote }}
+            - name: AGENTHIVE_OIDC_CLAIMS_SUBJECT
+              value: {{ ($oidc.claims | default dict).subject | default "sub" | quote }}
+            - name: AGENTHIVE_OIDC_CLAIMS_EMAIL
+              value: {{ ($oidc.claims | default dict).email | default "email" | quote }}
+            - name: AGENTHIVE_OIDC_CLAIMS_NAME
+              value: {{ ($oidc.claims | default dict).name | default "name" | quote }}
+            - name: AGENTHIVE_OIDC_CLAIMS_GROUPS
+              value: {{ ($oidc.claims | default dict).groups | default "groups" | quote }}
+            - name: AGENTHIVE_OIDC_ADMIN_GROUPS
+              value: {{ join "," ($auth.adminGroups | default list) | quote }}
+            - name: AGENTHIVE_OIDC_ADMIN_USERS
+              value: {{ join "," ($auth.adminUsers | default list) | quote }}
             {{- end }}
           securityContext:
             allowPrivilegeEscalation: false
@@ -259,6 +290,11 @@ spec:
             # extraction, which is rebuilt fresh every start anyway.
             - name: saved-configs
               mountPath: /var/lib/agenthive/saved-configs
+            {{- if eq $authMode "oidc" }}
+            - name: oidc-client-secret
+              mountPath: /var/run/secrets/agenthive-oidc
+              readOnly: true
+            {{- end }}
             {{- if $metrics.enabled }}
             - name: metrics
               mountPath: /var/lib/agenthive/metrics
@@ -269,6 +305,14 @@ spec:
         - name: saved-configs
           persistentVolumeClaim:
             claimName: agenthive-saved-configs
+        {{- if eq $authMode "oidc" }}
+        - name: oidc-client-secret
+          secret:
+            secretName: {{ $oidc.existingSecret | quote }}
+            items:
+              - key: clientSecret
+                path: clientSecret
+        {{- end }}
         {{- if $metrics.enabled }}
         - name: metrics
           persistentVolumeClaim:

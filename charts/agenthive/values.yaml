@@ -1,7 +1,4 @@
-# Authentication mode. Only "none" is supported in this chart version.
-# The chart fails at render time if auth.mode is not set or is not "none".
-# "local" (built-in accounts) and "proxy" (an authenticating proxy)
-# come in a later AgentHive version.
+# Authentication mode: "none", "local", "proxy", or "oidc".
 auth:
   mode: ""
   local:
@@ -46,10 +43,22 @@ auth:
       userHeader: Remote-User
       emailHeader: Remote-Email
       groupsHeader: Remote-Groups
-    # Groups whose members are admin users.
-    adminGroups: []
-    # Emails (or usernames for shared-secret mode) that are admin users.
-    adminUsers: []
+  adminGroups: []
+  adminUsers: []
+  oidc:
+    issuerURL: ""
+    clientID: ""
+    existingSecret: ""
+    redirectURL: ""
+    scopes: [openid, email, profile]
+    sessionTTL: 12h
+    allowedGroups: []
+    allowedEmailDomains: []
+    claims:
+      subject: sub
+      email: email
+      name: name
+      groups: groups
   networkPolicy:
     # Only for auth.mode: proxy -- the chart refuses it with local or none.
     # When true, creates a NetworkPolicy on AgentHive's pod allowing
