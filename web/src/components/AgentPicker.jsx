@@ -193,11 +193,10 @@ export function AgentPicker({ definitions, mode, value, onChange, disabled }) {
 
   const hasCustoms = customs.length > 0;
   const showLockedMoreTile = disabled && (isCustomAgent || hasCustoms);
-  const totalColumns = builtIns.length + (hasCustoms || showLockedMoreTile ? 1 : 0);
 
   return (
     <div className="relative">
-      <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${totalColumns}, minmax(0, 1fr))` }}>
+      <div className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))" }}>
         {builtIns.map((tile) => (
           <AgentTile
             key={tile.agentType}
