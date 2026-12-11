@@ -162,6 +162,23 @@ func TestImageBuildRoutesForbidNonAdmins(t *testing.T) {
 	}
 }
 
+func TestImageBuildTargetCanBeCleared(t *testing.T) {
+	s := newTestServer(t)
+	s.agentSettings = instances.NewAgentSettingsStore(s.k8s, testNS)
+	if err := s.agentSettings.SetImageBuildTarget(context.Background(), instances.ImageBuildTarget{Registry: "registry.example/team", Credential: "credential-id"}); err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	s.handleSetImageBuildTarget(w, httptest.NewRequest(http.MethodPut, "/api/settings/image-build-target", strings.NewReader(`{"registry":"","credential":""}`)).WithContext(imageBuildAdminContext()))
+	if w.Code != http.StatusOK {
+		t.Fatalf("clear status %d: %s", w.Code, w.Body.String())
+	}
+	var target instances.ImageBuildTarget
+	if err := json.Unmarshal(w.Body.Bytes(), &target); err != nil || target.Registry != "" || target.Credential != "" {
+		t.Fatalf("cleared target = %#v err=%v", target, err)
+	}
+}
+
 func TestImageBuildTargetRejectsNonAdminCredential(t *testing.T) {
 	s := newTestServer(t)
 	s.creds = credentials.NewManager(s.k8s, testNS)

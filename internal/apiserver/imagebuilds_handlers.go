@@ -346,7 +346,11 @@ func (s *Server) handleSetImageBuildTarget(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if strings.TrimSpace(req.Registry) == "" {
-		writeError(w, http.StatusBadRequest, fmt.Errorf("registry is required"))
+		if err := s.agentSettings.SetImageBuildTarget(r.Context(), instances.ImageBuildTarget{}); err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, instances.ImageBuildTarget{})
 		return
 	}
 	if req.Credential != "" {
