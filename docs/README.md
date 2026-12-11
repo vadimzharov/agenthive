@@ -26,6 +26,7 @@ folder is for, the style and terminology rules, and how to check a change.
 | [Agents and the Hive view](use/agents.md) | The Agents table, phases, stop/start, restarts and updates, the Hive view. |
 | [Work with an agent](use/agent-page.md) | An agent's page: TTY, Bash, uploads, Browser, Status. |
 | [Tasks](use/tasks.md) | Task agents and tasks queued on persistent agents. |
+| [Delegating to child agents](api/guides/delegating-to-child-agents.md) | API workflow for child task handoffs, bounded waits, and reruns. |
 | [Credentials, repositories and saved configs](use/credentials.md) | The library pages users attach to agents. |
 | [Users and access](admin/users-and-access.md) | Roles, owners, field gating, API keys. |
 | [The Harness page](admin/harness-page.md) | Agent definitions, capability catalog, toolbox images, custom skills. |

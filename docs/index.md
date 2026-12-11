@@ -36,6 +36,8 @@ right. Next it starts another agent to implement the plan, test it on a
 test cluster and open a pull request, and reviews that until it's ready to
 merge. The orchestrating agent can manage only the agents it created, they
 can't start agents of their own, and deleting it deletes them too.
+API clients can follow the [child delegation guide](api/guides/delegating-to-child-agents.md)
+for task handoffs, bounded waits, and run retention.
 
 **Hand off work and come back for the result.** Start a task with
 instructions like "update the dependencies, run the tests and summarize what
