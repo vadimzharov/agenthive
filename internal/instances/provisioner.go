@@ -3606,7 +3606,7 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 		values["imagePullSecrets"] = pullSecretNameValues(spec, ids)
 	}
 	if ids := pullCredentialsFor(spec, inputs)[spec.buildNamespace()]; len(ids) > 0 {
-		values["buildkit"].(map[string]interface{})["imagePullSecrets"] = pullSecretNameValues(spec, ids)
+		values["buildkit"] = map[string]interface{}{"imagePullSecrets": pullSecretNameValues(spec, ids)}
 	}
 	if agentValues != nil {
 		values["agent"] = agentValues
