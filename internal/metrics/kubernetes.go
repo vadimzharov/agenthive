@@ -73,15 +73,19 @@ func (k *KubernetesSource) ListPods(ctx context.Context, now time.Time) ([]PodUs
 		}
 		u.Namespaces = append(u.Namespaces, namespace.Name)
 	}
-	quotas, quotaErr := k.Dynamic.Resource(resourceQuotaGVR).List(ctx, metav1.ListOptions{})
-	if quotaErr != nil {
-		log.Printf("metrics: resource quota list failed; collecting without sandbox limits: %v", quotaErr)
-		quotas = &unstructured.UnstructuredList{}
-	}
 	quotasByNamespace := make(map[string][]*unstructured.Unstructured)
-	for i := range quotas.Items {
-		quota := &quotas.Items[i]
-		quotasByNamespace[quota.GetNamespace()] = append(quotasByNamespace[quota.GetNamespace()], quota)
+	if len(sandboxByAgent) > 0 {
+		// Only sandbox limit lines need quotas; skip the call when no agent
+		// has a sandbox namespace.
+		quotas, quotaErr := k.Dynamic.Resource(resourceQuotaGVR).List(ctx, metav1.ListOptions{})
+		if quotaErr != nil {
+			log.Printf("metrics: resource quota list failed; collecting without sandbox limits: %v", quotaErr)
+			quotas = &unstructured.UnstructuredList{}
+		}
+		for i := range quotas.Items {
+			quota := &quotas.Items[i]
+			quotasByNamespace[quota.GetNamespace()] = append(quotasByNamespace[quota.GetNamespace()], quota)
+		}
 	}
 	out := make([]PodUsage, 0, len(list.Items))
 	for _, item := range list.Items {
