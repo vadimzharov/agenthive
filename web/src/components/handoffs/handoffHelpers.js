@@ -11,6 +11,23 @@ export function handoffStateText(handoff) {
   return handoff?.state === "invalid" && handoff.reason ? `${text} ${handoff.reason}` : text;
 }
 
+export function handoffBadge(handoff) {
+  const state = handoff?.state;
+  const outcome = state === "submitted" ? handoff?.outcome : "";
+  const label = outcome && outcome !== "unspecified" ? outcome : ({
+    submitted: "submitted",
+    missing: "no handoff",
+    invalid: "invalid",
+    pending: "pending",
+    disabled: "disabled",
+  })[state] || "unavailable";
+  const color = outcome === "completed" ? "text-emerald-700 dark:text-emerald-300" :
+    outcome === "partial" || outcome === "blocked" ? "text-amber-700 dark:text-amber-300" :
+    outcome === "failed" || state === "invalid" ? "text-red-700 dark:text-red-300" :
+    "text-muted-foreground";
+  return { label, color };
+}
+
 export function isSafeArtifactURL(value) {
   try {
     const protocol = new URL(String(value)).protocol;

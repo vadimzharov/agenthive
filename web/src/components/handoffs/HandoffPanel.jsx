@@ -1,13 +1,13 @@
 import React from "react";
 import { MarkdownContent } from "../ui/MarkdownContent";
-import { handoffStateText, isSafeArtifactURL } from "./handoffHelpers.js";
+import { handoffBadge, handoffStateText, isSafeArtifactURL } from "./handoffHelpers.js";
 
 export { handoffStateText } from "./handoffHelpers.js";
 
 export function HandoffBadge({ handoff }) {
   if (!handoff) return null;
-  const outcome = handoff.outcome;
-  return <span className="inline-flex rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground" title={handoffStateText(handoff)}>{outcome || handoff.state}</span>;
+  const badge = handoffBadge(handoff);
+  return <span className={`inline-flex rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium ${badge.color}`} title={handoffStateText(handoff)}>{badge.label}</span>;
 }
 
 export function HandoffPanel({ handoff, title = "Handoff" }) {
@@ -17,7 +17,7 @@ export function HandoffPanel({ handoff, title = "Handoff" }) {
     <section className="rounded-lg border border-border p-4 space-y-3" aria-label={title}>
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="text-sm font-semibold">{title}</h3>
-        {handoff.outcome && <HandoffBadge handoff={handoff} />}
+        <HandoffBadge handoff={handoff} />
       </div>
       <p className="text-sm text-muted-foreground">{handoffStateText(handoff)}</p>
       {artifacts.length > 0 && <ul className="space-y-1 text-sm">{artifacts.map((artifact, index) => {
