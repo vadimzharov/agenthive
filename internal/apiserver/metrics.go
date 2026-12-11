@@ -16,6 +16,12 @@ func (s *Server) handleMetricsStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, m.Status(roleFromContext(r.Context()) == "admin"))
 }
 
+func metricsSampleKey(sample metrics.Sample) string {
+	// History stores timestamps at second precision; use the same precision
+	// when merging the in-memory last hour so a live sample isn't duplicated.
+	return fmt.Sprintf("%d/%s/%s/%s", sample.Time.Unix(), sample.Namespace, sample.Pod, sample.Container)
+}
+
 func (s *Server) handleInstanceMetrics(w http.ResponseWriter, r *http.Request) {
 	spec, _, _ := s.instanceFor(w, r)
 	if spec == nil {
@@ -39,10 +45,10 @@ func (s *Server) handleInstanceMetrics(w http.ResponseWriter, r *http.Request) {
 	cutoff := time.Now().Add(-period)
 	seen := make(map[string]bool, len(samples))
 	for _, sample := range samples {
-		seen[fmt.Sprintf("%d/%s/%s", sample.Time.UnixNano(), sample.Pod, sample.Container)] = true
+		seen[metricsSampleKey(sample)] = true
 	}
 	for _, sample := range m.Recent(spec.ID, cutoff) {
-		key := fmt.Sprintf("%d/%s/%s", sample.Time.UnixNano(), sample.Pod, sample.Container)
+		key := metricsSampleKey(sample)
 		if !seen[key] {
 			samples = append(samples, sample)
 			seen[key] = true
