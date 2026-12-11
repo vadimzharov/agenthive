@@ -207,6 +207,48 @@ func TestAPIKeyAuthenticatorRoleProxy(t *testing.T) {
 	}
 }
 
+func TestAPIKeyAuthenticatorOIDCAdminEmailRequiresVerifiedAtCreation(t *testing.T) {
+	store, _ := newTestKeyStore(t)
+	issuer := "https://issuer.example.invalid"
+	owner := "jwt:" + issuer + "#subject-1"
+	auth := NewAPIKeyAuthenticator(store, nil, []string{"alice@example.com"})
+	auth.SetAuthMode(AuthModeOIDC)
+	auth.SetProxyConfig("jwt", issuer)
+
+	newKey := func(name string, verified bool, legacy bool) *apikeys.Key {
+		t.Helper()
+		if legacy {
+			return createTestKey(t, store, owner, "alice@example.com", name, apikeys.ScopeFull, 30)
+		}
+		key, err := store.CreateWithEmailVerification(nil, owner, "alice@example.com", verified, "Alice", apikeys.ScopeFull, time.Now().UTC().Add(30*24*time.Hour), name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return key
+	}
+
+	for _, test := range []struct {
+		name     string
+		verified bool
+		legacy   bool
+		wantRole string
+	}{
+		{name: "verified email key", verified: true, wantRole: "admin"},
+		{name: "unverified email key", wantRole: "user"},
+		{name: "legacy key without marker", legacy: true, wantRole: "user"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			key := newKey(test.name, test.verified, test.legacy)
+			req := httptest.NewRequest(http.MethodGet, "/test", nil)
+			req.Header.Set("Authorization", "Bearer "+key.Key)
+			id, err := auth.Auth(req)
+			if err != nil || id.Role != test.wantRole {
+				t.Fatalf("Auth role = %q, err = %v; want %q", id.Role, err, test.wantRole)
+			}
+		})
+	}
+}
+
 func TestOwnerValidForModeFailClosed(t *testing.T) {
 	// Empty mode: reject everything
 	if ownerValidForMode("local:alice", "", "", "") {

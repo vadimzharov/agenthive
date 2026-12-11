@@ -75,7 +75,10 @@ it up is covered in [Sign-in setup](../admin/sign-in.md).
 
     Roles are computed per request from `auth.adminGroups` (group
     membership) and `auth.adminUsers` (email or username match,
-    case-insensitive). The legacy keys `auth.proxy.adminGroups` and
+    case-insensitive). In OIDC mode, an email match is allowed only when
+    the ID token has `email_verified: true`; subject matches remain
+    available without that claim. In proxy mode, identity values are
+    trusted as provided by the authenticating proxy. The legacy keys `auth.proxy.adminGroups` and
     `auth.proxy.adminUsers` still work for proxy mode and take precedence.
     Both empty is a startup failure. The shared secret
     is read once at startup (restart on rotation).
@@ -155,6 +158,12 @@ it up is covered in [Sign-in setup](../admin/sign-in.md).
   values are rejected. Callback refusals are logged (with the reason, subject,
   and provider error code) without exposing tokens, codes, or the client
   secret.
+
+  OIDC admin email matching also requires `email_verified: true`. If the
+  provider omits that claim, administrators can be matched by subject in
+  `auth.adminUsers` or assigned through `auth.adminGroups`. API keys use the
+  verification state recorded when they were created; older keys without
+  that state do not gain admin access through an email match.
 
   AgentHive's session cookie (`agenthive-session`) is signed with
   HMAC-SHA256, marked `HttpOnly`, `Secure`, and `SameSite=Lax`, and lasts
