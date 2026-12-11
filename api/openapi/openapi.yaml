@@ -589,6 +589,221 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
+  /api/images/recipes:
+    get:
+      operationId: listImageRecipes
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: List image build recipes
+      tags: [Images]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "200":
+          description: Image build recipes.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: "#/components/schemas/ImageRecipe"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+    post:
+      operationId: createImageRecipe
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Create an image build recipe
+      description: Create from a seed, copy an existing recipe, or provide the Dockerfile fields directly.
+      tags: [Images]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CreateImageRecipeRequest"}
+      responses:
+        "201":
+          description: Created image build recipe.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ImageRecipe"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/images/recipes/{name}:
+    get:
+      operationId: getImageRecipe
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Get an image build recipe
+      tags: [Images]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        "200":
+          description: Image build recipe.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ImageRecipe"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+    put:
+      operationId: updateImageRecipe
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Update an image build recipe
+      tags: [Images]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ImageRecipe"}
+      responses:
+        "200":
+          description: Updated image build recipe.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ImageRecipe"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+    delete:
+      operationId: deleteImageRecipe
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Delete an image build recipe
+      tags: [Images]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        "204": {description: Image build recipe deleted.}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/images/recipes/{name}/reset:
+    post:
+      operationId: resetImageRecipe
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Reset an image build recipe to its default
+      tags: [Images]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        "200":
+          description: Reset image build recipe.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ImageRecipe"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/settings/image-build-target:
+    get:
+      operationId: getImageBuildTarget
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Get the image build target
+      tags: [Images]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "200":
+          description: Registry destination and push credential reference.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ImageBuildTarget"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+    put:
+      operationId: setImageBuildTarget
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Set the image build target
+      tags: [Images]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ImageBuildTarget"}
+      responses:
+        "200":
+          description: Saved image build target.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ImageBuildTarget"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/settings/image-build-target/check:
+    post:
+      operationId: checkImageBuildTarget
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Check push access to the image build target
+      description: Checks the configured registry credential without returning credential values.
+      tags: [Images]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "200":
+          description: Registry access check result.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ImageBuildTargetCheckResponse"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+
   /api/settings/npm-registry:
     get:
       operationId: getNPMRegistrySettings
@@ -6768,6 +6983,49 @@ components:
         publishedAt: {type: string}
         retireAt: {type: string}
       required: [mode, ready, reason, phase, activeSource, activeSecret, activeCAFingerprint, oldCAFingerprint, newCAFingerprint, startedAt, publishedAt, retireAt]
+
+    BaseToolbox:
+      type: object
+      required: [source]
+      properties:
+        source: {type: string, enum: [builtin, catalog, image]}
+        catalogEntry: {type: string}
+        image: {type: string}
+        pullCredential: {type: string}
+    ImageRecipe:
+      type: object
+      required: [name, description, repository, dockerfile, baseToolbox]
+      properties:
+        name: {type: string}
+        description: {type: string}
+        repository: {type: string}
+        dockerfile: {type: string}
+        baseToolbox: {$ref: "#/components/schemas/BaseToolbox"}
+        builtIn: {type: boolean}
+        edited: {type: boolean}
+    CreateImageRecipeRequest:
+      type: object
+      properties:
+        name: {type: string}
+        description: {type: string}
+        repository: {type: string}
+        dockerfile: {type: string}
+        baseToolbox: {$ref: "#/components/schemas/BaseToolbox"}
+        seed: {type: string}
+        copyOf: {type: string}
+    ImageBuildTarget:
+      type: object
+      required: [registry, credential]
+      properties:
+        registry: {type: string}
+        credential: {type: string}
+    ImageBuildTargetCheckResponse:
+      type: object
+      required: [ok, pushGranted]
+      properties:
+        ok: {type: boolean}
+        pushGranted: {type: boolean}
+        error: {type: string}
 
     NPMRegistrySettings:
       type: object
