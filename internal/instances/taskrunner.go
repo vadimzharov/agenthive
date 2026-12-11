@@ -238,7 +238,7 @@ func taskRunnerScript(agent AgentType, id, workdir string, req TaskRequest) (str
 	}
 	var b strings.Builder
 	b.WriteString("#!/bin/sh\nexport LANG=C.UTF-8\nexport LC_ALL=C.UTF-8\n")
-	b.WriteString("TASK_DIR=" + shellQuote(taskPrivateDir(id)) + "\nWORKDIR=" + shellQuote(workdir) + "\n")
+	b.WriteString("TASK_DIR=" + shellQuote(taskPrivateDir(id)) + "\nexport AGENTHIVE_HANDOFF_FILE=\"$TASK_DIR/handoff.md\" AGENTHIVE_HANDOFF_MAX_BYTES=" + fmt.Sprint(firstNonZero(req.handoffMaxBytes, DefaultTaskHandoffMaxBytes)) + "\nWORKDIR=" + shellQuote(workdir) + "\n")
 	b.WriteString("finish() { rc=$1; printf '%s\\n' \"$rc\" > \"$TASK_DIR/exit.tmp\"; mv \"$TASK_DIR/exit.tmp\" \"$TASK_DIR/exit.code\"; exit \"$rc\"; }\n")
 	b.WriteString("mkdir -p \"$WORKDIR\" || finish 125\ncd \"$WORKDIR\" || finish 125\n")
 	for _, repo := range req.Repos {
@@ -430,7 +430,7 @@ func (p *Provisioner) TaskRecords(ctx context.Context, instanceID string) ([]Tas
 			if _, ok := statusIDs[req.ID]; ok {
 				continue
 			}
-			rec := TaskRecord{ID: req.ID, Status: "Running", CreatedAt: &req.CreatedAt, RequestedBy: req.RequestedBy, Preview: truncate(strings.TrimSpace(req.Request.Instructions), 2048), Workdir: taskWorkdir(req.Request, req.ID), TimeoutSeconds: req.Request.TimeoutSeconds, QueuedCount: queued, PodUID: cm.Annotations[taskPodUIDAnnotation], SessionID: req.SessionID, ContinuedFrom: req.ContinuedFrom}
+			rec := TaskRecord{ID: req.ID, Status: "Running", CreatedAt: &req.CreatedAt, RequestedBy: req.RequestedBy, Preview: truncate(strings.TrimSpace(req.Request.Instructions), 2048), Workdir: taskWorkdir(req.Request, req.ID), TimeoutSeconds: req.Request.TimeoutSeconds, QueuedCount: queued, PodUID: cm.Annotations[taskPodUIDAnnotation], SessionID: req.SessionID, ContinuedFrom: req.ContinuedFrom, Handoff: taskHandoffSummary(req.Request)}
 			if started := cm.Annotations[taskStartedAnnotation]; started != "" {
 				if parsed, parseErr := time.Parse(time.RFC3339Nano, started); parseErr == nil {
 					rec.StartedAt = &parsed
@@ -439,7 +439,7 @@ func (p *Provisioner) TaskRecords(ctx context.Context, instanceID string) ([]Tas
 			out = append(out, rec)
 			continue
 		}
-		rec := TaskRecord{ID: req.ID, Status: "Queued", CreatedAt: &req.CreatedAt, RequestedBy: req.RequestedBy, Preview: truncate(strings.TrimSpace(req.Request.Instructions), 2048), Workdir: taskWorkdir(req.Request, req.ID), TimeoutSeconds: req.Request.TimeoutSeconds, ContinuedFrom: req.ContinuedFrom, QueuedCount: queued}
+		rec := TaskRecord{ID: req.ID, Status: "Queued", CreatedAt: &req.CreatedAt, RequestedBy: req.RequestedBy, Preview: truncate(strings.TrimSpace(req.Request.Instructions), 2048), Workdir: taskWorkdir(req.Request, req.ID), TimeoutSeconds: req.Request.TimeoutSeconds, ContinuedFrom: req.ContinuedFrom, QueuedCount: queued, Handoff: taskHandoffSummary(req.Request)}
 		for _, existing := range out {
 			if existing.ID == rec.ID {
 				rec.Status = existing.Status
@@ -474,6 +474,17 @@ func (p *Provisioner) TaskRecord(ctx context.Context, instanceID, taskID string)
 		}
 	}
 	return TaskRecord{}, ErrTaskNotFound
+}
+
+func (p *Provisioner) TaskHandoff(ctx context.Context, instanceID, taskID string) (TaskHandoff, error) {
+	if !validTaskID(taskID) {
+		return TaskHandoff{}, ErrTaskNotFound
+	}
+	rec, err := p.TaskRecord(ctx, instanceID, taskID)
+	if err != nil {
+		return TaskHandoff{}, err
+	}
+	return p.store.TaskHandoff(ctx, instanceID, taskID, rec.Handoff)
 }
 
 func (p *Provisioner) TaskOutput(ctx context.Context, instanceID, taskID string) (string, error) {
@@ -531,7 +542,7 @@ func (p *Provisioner) TaskLiveLog(ctx context.Context, target ShellTarget, taskI
 	return p.execPipedStdout(ctx, target.Namespace, target.PodName, target.ContainerName, args)
 }
 
-func (p *Provisioner) runTask(ctx context.Context, target ShellTarget, agent AgentType, req storedTaskRequest, podUID string) (TaskRecord, error) {
+func (p *Provisioner) runTask(ctx context.Context, instanceID string, target ShellTarget, agent AgentType, req storedTaskRequest, podUID string) (TaskRecord, error) {
 	workdir := taskWorkdir(req.Request, req.ID)
 	// The path check is performed in the pod after creating the requested
 	// directory, so symlinks cannot escape /workspace.
@@ -548,10 +559,20 @@ func (p *Provisioner) runTask(ctx context.Context, target ShellTarget, agent Age
 	if _, err = p.taskExec().Run(ctx, target, []string{"sh", "-c", "mkdir -p -- \"$1\"", "sh", private}, nil); err != nil {
 		return TaskRecord{}, err
 	}
-	if err = p.writeTaskFile(ctx, target, private, "instructions", []byte(req.Request.Instructions)); err != nil {
+	runnerRequest := req.Request
+	if p.agentSettings != nil {
+		if max, e := p.agentSettings.GetTaskHandoffMaxBytes(ctx); e == nil {
+			runnerRequest.handoffMaxBytes = max
+		}
+	}
+	if p.store != nil {
+		if err := p.store.SetTaskHandoffLimit(ctx, instanceID, req.ID, firstNonZero(runnerRequest.handoffMaxBytes, DefaultTaskHandoffMaxBytes)); err != nil {
+			return TaskRecord{}, err
+		}
+	}
+	if err = p.writeTaskFile(ctx, target, private, "instructions", []byte(req.Request.Instructions+taskHandoffInstruction(req.Request, firstNonZero(runnerRequest.handoffMaxBytes, DefaultTaskHandoffMaxBytes)))); err != nil {
 		return TaskRecord{}, err
 	}
-	runnerRequest := req.Request
 	runnerRequest.sessionID = req.SessionID
 	runnerRequest.continuedFrom = req.ContinuedFrom
 	script, err := taskRunnerScript(agent, req.ID, resolved, runnerRequest)
@@ -566,7 +587,7 @@ func (p *Provisioner) runTask(ctx context.Context, target ShellTarget, agent Age
 		return TaskRecord{}, err
 	}
 	now := time.Now().UTC()
-	return TaskRecord{ID: req.ID, Status: "Running", CreatedAt: &req.CreatedAt, StartedAt: &now, RequestedBy: req.RequestedBy, Preview: truncate(strings.TrimSpace(req.Request.Instructions), 2048), Workdir: resolved, TimeoutSeconds: req.Request.TimeoutSeconds, PodUID: podUID, SessionID: req.SessionID, ContinuedFrom: req.ContinuedFrom}, nil
+	return TaskRecord{ID: req.ID, Status: "Running", CreatedAt: &req.CreatedAt, StartedAt: &now, RequestedBy: req.RequestedBy, Preview: truncate(strings.TrimSpace(req.Request.Instructions), 2048), Workdir: resolved, TimeoutSeconds: req.Request.TimeoutSeconds, PodUID: podUID, SessionID: req.SessionID, ContinuedFrom: req.ContinuedFrom, Handoff: taskHandoffSummary(req.Request)}, nil
 }
 
 func (p *Provisioner) writeTaskFile(ctx context.Context, target ShellTarget, dir, name string, contents []byte) error {
@@ -767,7 +788,7 @@ func (r *instanceReconciler) reconcileTasksStep(ctx context.Context, cr *v1alpha
 		if started.IsZero() {
 			started = req.CreatedAt
 		}
-		rec := v1alpha1.AgentTaskRecord{ID: req.ID, Status: "Running", CreatedAt: metaTime(req.CreatedAt), StartedAt: metaTime(started), RequestedBy: req.RequestedBy, Preview: truncate(strings.TrimSpace(req.Request.Instructions), 2048), Workdir: req.Request.Workdir, TimeoutSeconds: req.Request.TimeoutSeconds, PodUID: cm.Annotations[taskPodUIDAnnotation], SessionID: req.SessionID, ContinuedFrom: req.ContinuedFrom}
+		rec := v1alpha1.AgentTaskRecord{ID: req.ID, Status: "Running", CreatedAt: metaTime(req.CreatedAt), StartedAt: metaTime(started), RequestedBy: req.RequestedBy, Preview: truncate(strings.TrimSpace(req.Request.Instructions), 2048), Workdir: req.Request.Workdir, TimeoutSeconds: req.Request.TimeoutSeconds, PodUID: cm.Annotations[taskPodUIDAnnotation], SessionID: req.SessionID, ContinuedFrom: req.ContinuedFrom, Handoff: &v1alpha1.AgentTaskHandoffSummary{State: string(taskHandoffSummary(req.Request).State), Outcome: string(taskHandoffSummary(req.Request).Outcome)}}
 		if err := p.store.UpdateStatus(ctx, cr.Spec.ID, func(st *v1alpha1.AgentInstanceStatus) {
 			st.Tasks = append([]v1alpha1.AgentTaskRecord{rec}, st.Tasks...)
 			setActiveTaskSummary(st)
@@ -792,7 +813,7 @@ func (r *instanceReconciler) reconcileTasksStep(ctx context.Context, cr *v1alpha
 			continue
 		}
 		now := time.Now().UTC()
-		rec := TaskRecord{ID: req.ID, Status: "Queued", CreatedAt: &req.CreatedAt, RequestedBy: req.RequestedBy, Preview: truncate(strings.TrimSpace(req.Request.Instructions), 2048), Workdir: req.Request.Workdir, TimeoutSeconds: req.Request.TimeoutSeconds, QueuedCount: queued}
+		rec := TaskRecord{ID: req.ID, Status: "Queued", CreatedAt: &req.CreatedAt, RequestedBy: req.RequestedBy, Preview: truncate(strings.TrimSpace(req.Request.Instructions), 2048), Workdir: req.Request.Workdir, TimeoutSeconds: req.Request.TimeoutSeconds, QueuedCount: queued, Handoff: taskHandoffSummary(req.Request)}
 		if state == "cancel-requested" {
 			rec.Status = "Cancelled"
 			rec.CompletedAt = &now
@@ -811,7 +832,7 @@ func (r *instanceReconciler) reconcileTasksStep(ctx context.Context, cr *v1alpha
 		if err = p.store.MarkTaskRunnerStarted(ctx, cm, string(pod.UID), startedAt); err != nil {
 			return true, reconcile.Result{}, err
 		}
-		started, err := p.runTask(ctx, target, AgentType(cr.Spec.AgentType), req, string(pod.UID))
+		started, err := p.runTask(ctx, cr.Spec.ID, target, AgentType(cr.Spec.AgentType), req, string(pod.UID))
 		if err != nil {
 			rec.Status = "Failed"
 			rec.CompletedAt = &now
@@ -830,12 +851,64 @@ func (r *instanceReconciler) reconcileTasksStep(ctx context.Context, cr *v1alpha
 }
 
 func (p *Provisioner) finishTask(ctx context.Context, instanceID string, record TaskRecord, status, reason string, target ShellTarget) error {
-	if data, err := p.taskExec().Run(ctx, target, []string{"cat", taskPrivateDir(record.ID) + "/session.id"}, nil); err == nil {
-		record.SessionID = strings.TrimSpace(data)
+
+	limit := DefaultTaskHandoffMaxBytes
+	if record.Handoff != nil && record.Handoff.State == TaskHandoffPending {
+		if request, getErr := p.store.client.CoreV1().ConfigMaps(p.store.namespace).Get(ctx, taskRequestName(instanceID, record.ID), metav1.GetOptions{}); getErr == nil {
+			if configured, parseErr := strconv.Atoi(request.Annotations[taskHandoffLimitAnnotation]); parseErr == nil && (configured == 8192 || configured == 16384) {
+				limit = configured
+			}
+		}
 	}
-	output, err := p.taskExec().Run(ctx, target, []string{"tail", "-c", fmt.Sprint(maxTaskOutputBytes), taskOutputPath(record.ID)}, nil)
+	var nonceBytes [16]byte
+	if _, err := rand.Read(nonceBytes[:]); err != nil {
+		return fmt.Errorf("generate task handoff marker nonce: %w", err)
+	}
+	nonce := hex.EncodeToString(nonceBytes[:])
+	command := `cat "$4/session.id" 2>/dev/null; printf "\n\036SESSION\n"; tail -c "$1" "$2"; if [ -f "$3" ]; then size=$(wc -c < "$3" | tr -d ' '); printf "\n\036HANDOFF:%s:%s\n" "$5" "$size"; head -c "$(( $6 + 1 ))" "$3"; else printf "\n\036MISSING:%s\n" "$5"; fi`
+	if record.Handoff != nil && record.Handoff.State == TaskHandoffDisabled {
+		command = `cat "$4/session.id" 2>/dev/null; printf "\n\036SESSION\n"; tail -c "$1" "$2"`
+	}
+	args := []string{"sh", "-c", command, "sh", fmt.Sprint(maxTaskOutputBytes), taskOutputPath(record.ID), taskPrivateDir(record.ID) + "/handoff.md", taskPrivateDir(record.ID), nonce, fmt.Sprint(limit)}
+	output, err := p.taskExec().Run(ctx, target, args, nil)
 	if err != nil {
 		output = ""
+	}
+	if i := strings.Index(output, "\n\x1eSESSION\n"); i >= 0 {
+		record.SessionID = strings.TrimSpace(output[:i])
+		output = output[i+len("\n\x1eSESSION\n"):]
+	}
+	if record.Handoff == nil {
+		record.Handoff = &TaskHandoffSummary{State: TaskHandoffPending, Outcome: TaskHandoffUnspecified}
+	}
+	if record.Handoff.State == TaskHandoffPending {
+		handoffMarker := "\n\x1eHANDOFF:" + nonce + ":"
+		missingMarker := "\n\x1eMISSING:" + nonce + "\n"
+		if i := strings.Index(output, handoffMarker); i >= 0 {
+			framed := output[i+len(handoffMarker):]
+			declaredSize, raw, found := strings.Cut(framed, "\n")
+			realSize, sizeErr := strconv.Atoi(declaredSize)
+			if !found || sizeErr != nil || realSize < 0 {
+				return fmt.Errorf("invalid task handoff capture frame")
+			}
+			parsed, _ := ParseTaskHandoff([]byte(raw), limit)
+			if realSize > limit {
+				parsed = TaskHandoff{State: TaskHandoffInvalid, Outcome: TaskHandoffUnspecified, SizeBytes: realSize, Reason: fmt.Sprintf("handoff exceeds the %d byte limit", limit)}
+			} else if parsed.SizeBytes != realSize {
+				parsed = TaskHandoff{State: TaskHandoffInvalid, Outcome: TaskHandoffUnspecified, SizeBytes: realSize, Reason: "handoff changed while it was being read"}
+			}
+			record.Handoff = &TaskHandoffSummary{State: parsed.State, Outcome: parsed.Outcome}
+			record.HandoffBody = parsed.Body
+			now := time.Now().UTC()
+			parsed.CapturedAt = &now
+			record.HandoffDetail = &parsed
+			output = output[:i]
+		} else if i := strings.Index(output, missingMarker); i >= 0 {
+			record.Handoff = &TaskHandoffSummary{State: TaskHandoffMissing, Outcome: TaskHandoffUnspecified}
+			output = output[:i]
+		} else {
+			record.Handoff = &TaskHandoffSummary{State: TaskHandoffMissing, Outcome: TaskHandoffUnspecified}
+		}
 	}
 	record.Status = status
 	record.Reason = reason
@@ -890,11 +963,11 @@ func (p *Provisioner) cancelActiveTask(ctx context.Context, id, reason string) e
 				}
 			}
 		}
-		var output string
 		if target.PodName != "" {
-			output, _ = p.taskExec().Run(ctx, target, []string{"tail", "-c", fmt.Sprint(maxTaskOutputBytes), taskOutputPath(req.ID)}, nil)
-		}
-		if err := p.store.SaveTaskRecord(ctx, id, rec, output); err != nil {
+			if err := p.finishTask(ctx, id, rec, "Cancelled", rec.Reason, target); err != nil {
+				return err
+			}
+		} else if err := p.store.SaveTaskRecord(ctx, id, rec, ""); err != nil {
 			return err
 		}
 	}
@@ -963,4 +1036,22 @@ func unstartedCancelRequests(requests []*corev1.ConfigMap, activeID string) []*c
 		out = append(out, cm)
 	}
 	return out
+}
+
+func taskHandoffInstruction(req TaskRequest, maxBytes int) string {
+	if req.Handoff != nil && req.Handoff.Enabled != nil && !*req.Handoff.Enabled {
+		return ""
+	}
+	request := ""
+	if req.Handoff != nil {
+		request = req.Handoff.Request
+	}
+	return TaskHandoffContract(request, maxBytes)
+}
+
+func firstNonZero(a, b int) int {
+	if a != 0 {
+		return a
+	}
+	return b
 }

@@ -2,6 +2,9 @@ package instances
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,6 +21,34 @@ import (
 
 	"github.com/vadimzharov/agenthive/charts"
 )
+
+func TestStripTaskHandoffFrame(t *testing.T) {
+	body := []byte("# completed")
+	sum := sha256.Sum256(body)
+	encoded := base64.StdEncoding.EncodeToString(body)
+	frame := "transcript\nAGENTHIVE-HANDOFF-BEGIN n1\n" + encoded + "\nAGENTHIVE-HANDOFF-END n1 " + hex.EncodeToString(sum[:])
+	clean, got := stripTaskHandoffFrame(frame, 8192)
+	if clean != "transcript" || got.State != TaskHandoffSubmitted || got.Body != string(body) {
+		t.Fatalf("valid frame = output %q handoff %+v", clean, got)
+	}
+	for name, text := range map[string]string{
+		"forged":     "AGENTHIVE-HANDOFF-BEGIN n1\n" + encoded + "\nAGENTHIVE-HANDOFF-END n1 " + hex.EncodeToString(sum[:]) + "\ncontinued",
+		"hash":       "AGENTHIVE-HANDOFF-BEGIN n1\n" + encoded + "\nAGENTHIVE-HANDOFF-END n1 " + strings.Repeat("0", 64),
+		"nonce":      "AGENTHIVE-HANDOFF-BEGIN n1\n" + encoded + "\nAGENTHIVE-HANDOFF-END n2 " + hex.EncodeToString(sum[:]),
+		"not-at-end": frame + "\ncontinued",
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, result := stripTaskHandoffFrame(text, 8192)
+			if result.State != TaskHandoffMissing {
+				t.Fatalf("invalid frame accepted: %+v", result)
+			}
+		})
+	}
+	_, over := stripTaskHandoffFrame("AGENTHIVE-HANDOFF-BEGIN n1\nAGENTHIVE-HANDOFF-OVER-LIMIT n1 9000", 8192)
+	if over.State != TaskHandoffInvalid || over.SizeBytes != 9000 {
+		t.Fatalf("over-limit marker = %+v", over)
+	}
+}
 
 // TestTaskReadinessEnvVars verifies that the task Job renders the two
 // readiness env vars (AGENTHIVE_BUILDKIT_ENABLED and
@@ -53,6 +84,15 @@ func TestTaskReadinessEnvVars(t *testing.T) {
 			}
 			if envMap["AGENTHIVE_TASK_READINESS_TIMEOUT_SECONDS"] != "120" {
 				t.Errorf("agent=%s: AGENTHIVE_TASK_READINESS_TIMEOUT_SECONDS = %q, want 120", agentType, envMap["AGENTHIVE_TASK_READINESS_TIMEOUT_SECONDS"])
+			}
+			if envMap["AGENTHIVE_HANDOFF_FILE"] == "" || envMap["AGENTHIVE_HANDOFF_MAX_BYTES"] != "8192" {
+				t.Errorf("agent=%s: handoff env = %q / %q, want a file and default limit 8192", agentType, envMap["AGENTHIVE_HANDOFF_FILE"], envMap["AGENTHIVE_HANDOFF_MAX_BYTES"])
+			}
+			if job.Annotations["agenthive.io/task-handoff-max-bytes"] != "8192" {
+				t.Errorf("agent=%s: run handoff limit annotation = %q, want 8192", agentType, job.Annotations["agenthive.io/task-handoff-max-bytes"])
+			}
+			if strings.Contains(strings.Join(c.Command, " ")+" "+strings.Join(c.Args, " "), "exec claude") || strings.Contains(strings.Join(c.Command, " ")+" "+strings.Join(c.Args, " "), "exec codex") || strings.Contains(strings.Join(c.Command, " ")+" "+strings.Join(c.Args, " "), "exec opencode") {
+				t.Errorf("agent=%s: task Job wrapper must run the CLI without exec", agentType)
 			}
 		}
 	}

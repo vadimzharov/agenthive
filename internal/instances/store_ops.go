@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -212,6 +214,96 @@ func (s *Store) SaveTaskResult(ctx context.Context, spec StoredSpec) error {
 		return nil
 	}
 	return s.writeTaskOutput(ctx, cr, spec.TaskOutput)
+}
+
+func taskModeHandoffName(id string, run int) string {
+	return fmt.Sprintf("%s%s-%d", taskHandoffPrefix, id, run)
+}
+
+// SaveTaskModeHandoff creates an immutable per-run record and prunes older
+// records after creating the new one. Repeated capture never overwrites a run.
+func (s *Store) SaveTaskModeHandoff(ctx context.Context, id string, run int, handoff TaskHandoff) error {
+	cr, err := s.GetCR(ctx, id)
+	if err != nil {
+		return err
+	}
+	if handoff.CapturedAt == nil {
+		capturedAt := time.Now().UTC()
+		handoff.CapturedAt = &capturedAt
+	}
+	handoff.TaskID = ""
+	data, err := json.Marshal(handoff)
+	if err != nil {
+		return err
+	}
+	labels := map[string]string{taskHandoffLabel: "true", instanceIDLabel: id, taskHandoffRunLabel: fmt.Sprint(run)}
+	controller, block := true, true
+	cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{
+		Name: taskModeHandoffName(id, run), Namespace: s.namespace, Labels: labels,
+		OwnerReferences: []metav1.OwnerReference{{APIVersion: v1alpha1.GroupVersion.String(), Kind: "AgentInstance", Name: cr.Name, UID: cr.UID, Controller: &controller, BlockOwnerDeletion: &block}},
+	}, Data: map[string]string{"handoff.json": string(data)}}
+	_, err = s.client.CoreV1().ConfigMaps(s.namespace).Create(ctx, cm, metav1.CreateOptions{})
+	if err != nil && !apierrors.IsAlreadyExists(err) {
+		return err
+	}
+	list, err := s.client.CoreV1().ConfigMaps(s.namespace).List(ctx, metav1.ListOptions{LabelSelector: taskHandoffLabel + "=true," + instanceIDLabel + "=" + id})
+	if err != nil {
+		return err
+	}
+	type runCM struct {
+		run  int
+		name string
+	}
+	var runs []runCM
+	for _, item := range list.Items {
+		n, parseErr := strconv.Atoi(item.Labels[taskHandoffRunLabel])
+		if parseErr == nil {
+			runs = append(runs, runCM{n, item.Name})
+		}
+	}
+	sort.Slice(runs, func(i, j int) bool { return runs[i].run > runs[j].run })
+	if len(runs) > 20 {
+		for _, old := range runs[20:] {
+			if err := s.client.CoreV1().ConfigMaps(s.namespace).Delete(ctx, old.name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (s *Store) TaskModeHandoff(ctx context.Context, instanceID string, run int) (*TaskModeHandoff, error) {
+	cm, err := s.client.CoreV1().ConfigMaps(s.namespace).Get(ctx, taskModeHandoffName(instanceID, run), metav1.GetOptions{})
+	if err != nil {
+		return nil, err
+	}
+	var got TaskModeHandoff
+	if err := json.Unmarshal([]byte(cm.Data["handoff.json"]), &got); err != nil {
+		return nil, err
+	}
+	got.Run = run
+	return &got, nil
+}
+
+func (s *Store) TaskModeHandoffs(ctx context.Context, instanceID string) ([]TaskModeHandoffSummary, error) {
+	list, err := s.client.CoreV1().ConfigMaps(s.namespace).List(ctx, metav1.ListOptions{LabelSelector: taskHandoffLabel + "=true," + instanceIDLabel + "=" + instanceID})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]TaskModeHandoffSummary, 0, len(list.Items))
+	for _, cm := range list.Items {
+		var got TaskModeHandoff
+		run, parseErr := strconv.Atoi(cm.Labels[taskHandoffRunLabel])
+		if parseErr != nil {
+			continue
+		}
+		if json.Unmarshal([]byte(cm.Data["handoff.json"]), &got) != nil {
+			continue
+		}
+		out = append(out, TaskModeHandoffSummary{Run: run, State: got.State, Outcome: got.Outcome, CapturedAt: got.CapturedAt})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Run > out[j].Run })
+	return out, nil
 }
 
 // ---- Pending credentials ----

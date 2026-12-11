@@ -443,7 +443,9 @@ type StoredSpec struct {
 	// as RepoURL/RepoRef: there's no later request that could make a
 	// Job's already-fixed args retroactively change. Only meaningful
 	// when Mode == "task".
-	TaskInstructions string `json:"taskInstructions,omitempty"`
+	TaskInstructions   string                  `json:"taskInstructions,omitempty"`
+	TaskHandoff        *TaskHandoffRequest     `json:"taskHandoff,omitempty"`
+	TaskHandoffSummary *TaskModeHandoffSummary `json:"-"`
 
 	// TaskRun is the monotonically increasing run counter for task-mode
 	// instances (issue #194). Absent (zero) is treated as run 1 for
@@ -546,32 +548,37 @@ func validateCustomEnv(vars []EnvVar) error {
 // TaskRecord is bounded metadata for a persistent agent task. Prompt and
 // output contents are stored separately from AgentInstance status.
 type TaskRecord struct {
-	ID             string     `json:"id"`
-	Status         string     `json:"status"`
-	CreatedAt      *time.Time `json:"createdAt,omitempty"`
-	StartedAt      *time.Time `json:"startedAt,omitempty"`
-	CompletedAt    *time.Time `json:"completedAt,omitempty"`
-	RequestedBy    string     `json:"requestedBy,omitempty"`
-	Preview        string     `json:"preview,omitempty"`
-	Workdir        string     `json:"workdir,omitempty"`
-	TimeoutSeconds int        `json:"timeoutSeconds,omitempty"`
-	ExitCode       *int       `json:"exitCode,omitempty"`
-	PodUID         string     `json:"podUid,omitempty"`
-	Reason         string     `json:"reason,omitempty"`
-	QueuedCount    int        `json:"queuedCount,omitempty"`
-	SessionID      string     `json:"sessionId,omitempty"`
-	Continuable    bool       `json:"continuable,omitempty"`
-	ContinuedFrom  string     `json:"continuedFrom,omitempty"`
+	ID             string              `json:"id"`
+	Status         string              `json:"status"`
+	CreatedAt      *time.Time          `json:"createdAt,omitempty"`
+	StartedAt      *time.Time          `json:"startedAt,omitempty"`
+	CompletedAt    *time.Time          `json:"completedAt,omitempty"`
+	RequestedBy    string              `json:"requestedBy,omitempty"`
+	Preview        string              `json:"preview,omitempty"`
+	Workdir        string              `json:"workdir,omitempty"`
+	TimeoutSeconds int                 `json:"timeoutSeconds,omitempty"`
+	ExitCode       *int                `json:"exitCode,omitempty"`
+	PodUID         string              `json:"podUid,omitempty"`
+	Reason         string              `json:"reason,omitempty"`
+	QueuedCount    int                 `json:"queuedCount,omitempty"`
+	SessionID      string              `json:"sessionId,omitempty"`
+	Continuable    bool                `json:"continuable,omitempty"`
+	ContinuedFrom  string              `json:"continuedFrom,omitempty"`
+	Handoff        *TaskHandoffSummary `json:"handoff,omitempty"`
+	HandoffBody    string              `json:"-"`
+	HandoffDetail  *TaskHandoff        `json:"-"`
 }
 
 type TaskRequest struct {
-	Instructions   string     `json:"instructions"`
-	Repos          []RepoSpec `json:"repos,omitempty"`
-	Workdir        string     `json:"workdir,omitempty"`
-	TimeoutSeconds int        `json:"timeoutSeconds,omitempty"`
-	ContinueTask   string     `json:"continueTask,omitempty"`
-	sessionID      string
-	continuedFrom  string
+	Instructions    string              `json:"instructions"`
+	Repos           []RepoSpec          `json:"repos,omitempty"`
+	Workdir         string              `json:"workdir,omitempty"`
+	TimeoutSeconds  int                 `json:"timeoutSeconds,omitempty"`
+	ContinueTask    string              `json:"continueTask,omitempty"`
+	Handoff         *TaskHandoffRequest `json:"handoff,omitempty"`
+	sessionID       string
+	continuedFrom   string
+	handoffMaxBytes int
 }
 
 type TaskSummary struct {
@@ -776,7 +783,8 @@ type CreateRequest struct {
 	// task mode without it) and ignored otherwise. See
 	// StoredSpec.TaskInstructions. Create-only -- no UpdateRequest
 	// counterpart, for the same reason RepoURL/RepoRef have none.
-	TaskInstructions string `json:"taskInstructions,omitempty"`
+	TaskInstructions string              `json:"taskInstructions,omitempty"`
+	TaskHandoff      *TaskHandoffRequest `json:"taskHandoff,omitempty"`
 }
 
 // UpdateRequest mirrors CreateRequest for an existing instance. Most fields
@@ -785,6 +793,7 @@ type CreateRequest struct {
 // present/absent distinction instead (see their own comments) so a
 // multi-select UI can unambiguously detach everything, not just add.
 type UpdateRequest struct {
+	TaskHandoff *TaskHandoffRequest `json:"taskHandoff,omitempty"`
 	// nil keeps existing tags; an empty list clears them.
 	Tags []string `json:"tags"`
 	// nil keeps existing values; non-nil replaces them, including an empty list.
@@ -922,6 +931,7 @@ const (
 // Instance is what the API returns: the stored desired config plus live
 // status.
 type Instance struct {
+	TaskHandoff         *TaskModeHandoffSummary   `json:"taskHandoff,omitempty"`
 	Spec                StoredSpec                `json:"spec"`
 	SystemTags          []string                  `json:"systemTags"`
 	ChildCount          int                       `json:"childCount"`

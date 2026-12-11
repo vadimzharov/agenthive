@@ -288,6 +288,22 @@ type AgentInstanceSpec struct {
 	// a new Job from the previous one and avoid stale-result races.
 	// +optional
 	TaskRun int `json:"taskRun,omitempty"`
+	// TaskHandoff configures the task-mode handoff contract for each run.
+	// +optional
+	TaskHandoff *TaskModeHandoffRequest `json:"taskHandoff,omitempty"`
+}
+
+// TaskModeHandoffRequest configures the task-mode handoff contract.
+type TaskModeHandoffRequest struct {
+	Enabled *bool  `json:"enabled,omitempty"`
+	Request string `json:"request,omitempty"`
+}
+
+// TaskHandoffSummary is the compact handoff result for the current run.
+type TaskHandoffSummary struct {
+	Run     int    `json:"run"`
+	State   string `json:"state"`
+	Outcome string `json:"outcome"`
 }
 
 // RepoSpec is one repository cloned into the workspace at create.
@@ -303,6 +319,9 @@ type RepoSpec struct {
 // AgentInstanceStatus is the observed state, written by AgentHive (the
 // store until #140, the controller after it), never by users.
 type AgentInstanceStatus struct {
+	// TaskHandoff is the current task-mode run's compact handoff summary.
+	// +optional
+	TaskHandoff *TaskHandoffSummary `json:"taskHandoff,omitempty"`
 	// Tasks contains the newest task-mode records, newest first.
 	// +optional
 	// +listType=atomic
@@ -443,21 +462,27 @@ type AgentInstanceStatus struct {
 // AgentTaskRecord is bounded metadata for a task run. Prompts and logs are
 // stored separately and are never copied into status.
 type AgentTaskRecord struct {
-	ID             string       `json:"id"`
-	Status         string       `json:"status"`
-	CreatedAt      *metav1.Time `json:"createdAt,omitempty"`
-	StartedAt      *metav1.Time `json:"startedAt,omitempty"`
-	CompletedAt    *metav1.Time `json:"completedAt,omitempty"`
-	RequestedBy    string       `json:"requestedBy,omitempty"`
-	Preview        string       `json:"preview,omitempty"`
-	Workdir        string       `json:"workdir,omitempty"`
-	TimeoutSeconds int          `json:"timeoutSeconds,omitempty"`
-	ExitCode       *int         `json:"exitCode,omitempty"`
-	PodUID         string       `json:"podUid,omitempty"`
-	Reason         string       `json:"reason,omitempty"`
-	QueuedCount    int          `json:"queuedCount,omitempty"`
-	SessionID      string       `json:"sessionId,omitempty"`
-	ContinuedFrom  string       `json:"continuedFrom,omitempty"`
+	ID             string                   `json:"id"`
+	Status         string                   `json:"status"`
+	CreatedAt      *metav1.Time             `json:"createdAt,omitempty"`
+	StartedAt      *metav1.Time             `json:"startedAt,omitempty"`
+	CompletedAt    *metav1.Time             `json:"completedAt,omitempty"`
+	RequestedBy    string                   `json:"requestedBy,omitempty"`
+	Preview        string                   `json:"preview,omitempty"`
+	Workdir        string                   `json:"workdir,omitempty"`
+	TimeoutSeconds int                      `json:"timeoutSeconds,omitempty"`
+	ExitCode       *int                     `json:"exitCode,omitempty"`
+	PodUID         string                   `json:"podUid,omitempty"`
+	Reason         string                   `json:"reason,omitempty"`
+	QueuedCount    int                      `json:"queuedCount,omitempty"`
+	SessionID      string                   `json:"sessionId,omitempty"`
+	ContinuedFrom  string                   `json:"continuedFrom,omitempty"`
+	Handoff        *AgentTaskHandoffSummary `json:"handoff,omitempty"`
+}
+
+type AgentTaskHandoffSummary struct {
+	State   string `json:"state"`
+	Outcome string `json:"outcome"`
 }
 
 // AgentActiveTask is the summary included in list responses.

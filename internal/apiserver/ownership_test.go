@@ -156,12 +156,19 @@ func TestOwnerRoutesHideForeignInstances(t *testing.T) {
 			if ri.method != "GET" {
 				return
 			}
-
 			// User A on their own ID -> NOT 404.
 			s.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:alice", Via: "local"}}
 			recA := httptest.NewRecorder()
 			reqA := httptest.NewRequest(ri.method, pathA, nil)
 			s.mux.ServeHTTP(recA, reqA)
+			if ri.path == "/api/instances/{id}/handoff" || ri.path == "/api/instances/{id}/handoffs" {
+				// These endpoints intentionally exist only for task-mode instances;
+				// the generic fixture above is persistent-mode.
+				if !strings.Contains(recA.Body.String(), "persistent instances") {
+					t.Errorf("persistent instance response = %q, want a clear task-mode-only message", recA.Body.String())
+				}
+				return
+			}
 			if recA.Code == http.StatusNotFound {
 				t.Errorf("A on own ID: got 404 (should succeed or 405/400, not 404)")
 			}

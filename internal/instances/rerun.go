@@ -31,7 +31,8 @@ func EffectiveTaskRun(taskRun int) int {
 
 // RerunRequest is the request body for POST /api/instances/{id}/rerun.
 type RerunRequest struct {
-	TaskInstructions *string `json:"taskInstructions,omitempty"`
+	TaskInstructions *string             `json:"taskInstructions,omitempty"`
+	TaskHandoff      *TaskHandoffRequest `json:"taskHandoff,omitempty"`
 }
 
 // Rerun starts a new run of a finished task-mode instance (issue #194).
@@ -63,6 +64,11 @@ func (p *Provisioner) Rerun(ctx context.Context, id string, req RerunRequest) (*
 	if spec.Mode != "task" {
 		return nil, ErrRerunNotTask
 	}
+	if req.TaskHandoff != nil {
+		if err := ValidateTaskHandoffRequest(req.TaskHandoff.Request); err != nil {
+			return nil, err
+		}
+	}
 	if spec.Provisioning {
 		return nil, ErrProvisioning
 	}
@@ -76,6 +82,14 @@ func (p *Provisioner) Rerun(ctx context.Context, id string, req RerunRequest) (*
 	// Build the new spec: increment the effective taskRun, optionally update instructions.
 	newSpec := *spec
 	newSpec.TaskRun = EffectiveTaskRun(spec.TaskRun) + 1
+	if req.TaskHandoff != nil {
+		newSpec.TaskHandoff = req.TaskHandoff
+	}
+	state := TaskHandoffPending
+	if !taskHandoffEnabled(newSpec.TaskHandoff) {
+		state = TaskHandoffDisabled
+	}
+	newSpec.TaskHandoffSummary = &TaskModeHandoffSummary{Run: newSpec.TaskRun, State: state, Outcome: TaskHandoffUnspecified}
 	if req.TaskInstructions != nil {
 		newSpec.TaskInstructions = *req.TaskInstructions
 	}
