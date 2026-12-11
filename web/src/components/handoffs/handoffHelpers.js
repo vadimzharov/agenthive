@@ -7,8 +7,15 @@ export const HANDOFF_STATE_TEXT = {
 };
 
 export function handoffStateText(handoff) {
-  const text = HANDOFF_STATE_TEXT[handoff?.state] || "Handoff status unavailable.";
-  return handoff?.state === "invalid" && handoff.reason ? `${text} ${handoff.reason}` : text;
+  if (handoff?.state === "invalid" && handoff.reason) {
+    let reason = handoff.reason.replace(/\b(\d+) bytes\b/gi, (_, count) => {
+      const kib = Number(count) / 1024;
+      return Number.isInteger(kib) ? `${kib} KiB` : `${count} bytes`;
+    });
+    reason = reason.charAt(0).toUpperCase() + reason.slice(1);
+    return `Invalid handoff: ${reason}`;
+  }
+  return HANDOFF_STATE_TEXT[handoff?.state] || "Handoff status unavailable.";
 }
 
 export function handoffBadge(handoff) {

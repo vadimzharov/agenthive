@@ -11,7 +11,8 @@ test("handoff states have clear descriptions", () => {
 });
 
 test("invalid handoffs include the server's reason", () => {
-  assert.equal(handoffStateText({ state: "invalid", reason: "File exceeds 8192 bytes" }), "Handoff is invalid. File exceeds 8192 bytes");
+  assert.equal(handoffStateText({ state: "invalid", reason: "handoff exceeds the 8192 byte limit" }), "Invalid handoff: Handoff exceeds the 8 KiB limit");
+  assert.equal(handoffStateText({ state: "invalid", reason: "wrong format" }), "Invalid handoff: Wrong format");
 });
 
 test("handoff badges distinguish every state and color outcomes", () => {
