@@ -20,7 +20,6 @@ import (
 )
 
 var podMetricsGVR = schema.GroupVersionResource{Group: "metrics.k8s.io", Version: "v1beta1", Resource: "pods"}
-var podsGVR = schema.GroupVersionResource{Version: "v1", Resource: "pods"}
 var resourceQuotaGVR = schema.GroupVersionResource{Version: "v1", Resource: "resourcequotas"}
 
 type KubernetesSource struct {
@@ -73,11 +72,15 @@ func (k *KubernetesSource) ListPods(ctx context.Context, now time.Time) ([]PodUs
 			sandboxByAgent[id] = u
 		}
 		u.Namespaces = append(u.Namespaces, namespace.Name)
-		podList, err := k.Dynamic.Resource(podsGVR).Namespace(namespace.Name).List(ctx, metav1.ListOptions{})
-		if err != nil {
-			return nil, fmt.Errorf("sandbox pod list in namespace %s: %w", namespace.Name, err)
-		}
-		u.PodCount += len(podList.Items)
+	}
+	quotas, quotaErr := k.Dynamic.Resource(resourceQuotaGVR).List(ctx, metav1.ListOptions{})
+	if quotaErr != nil {
+		return nil, fmt.Errorf("resource quota list failed: %w", quotaErr)
+	}
+	quotasByNamespace := make(map[string][]*unstructured.Unstructured)
+	for i := range quotas.Items {
+		quota := &quotas.Items[i]
+		quotasByNamespace[quota.GetNamespace()] = append(quotasByNamespace[quota.GetNamespace()], quota)
 	}
 	out := make([]PodUsage, 0, len(list.Items))
 	for _, item := range list.Items {
@@ -86,6 +89,8 @@ func (k *KubernetesSource) ListPods(ctx context.Context, now time.Time) ([]PodUs
 		if labels := nsLabels[ns]; labels[CapabilityLabel] == "k8s-sandbox" && labels[InstanceIDLabel] != "" {
 			u := sandboxByAgent[labels[InstanceIDLabel]]
 			if u != nil {
+				// Pod count follows metrics-server visibility; newly created pods may be absent for a minute.
+				u.PodCount++
 				containers, _, _ := unstructured.NestedSlice(item.Object, "containers")
 				for _, raw := range containers {
 					cm, ok := raw.(map[string]interface{})
@@ -154,13 +159,9 @@ func (k *KubernetesSource) ListPods(ctx context.Context, now time.Time) ([]PodUs
 	for id, usage := range sandboxByAgent {
 		sort.Strings(usage.Namespaces)
 		for _, namespace := range usage.Namespaces {
-			list, err := k.Dynamic.Resource(resourceQuotaGVR).Namespace(namespace).List(ctx, metav1.ListOptions{})
-			if err != nil {
-				return nil, fmt.Errorf("resource quota list in namespace %s: %w", namespace, err)
-			}
 			var hard corev1.ResourceList
-			if len(list.Items) > 0 {
-				values, _, _ := unstructured.NestedStringMap(list.Items[0].Object, "status", "hard")
+			if len(quotasByNamespace[namespace]) > 0 {
+				values, _, _ := unstructured.NestedStringMap(quotasByNamespace[namespace][0].Object, "status", "hard")
 				hard = make(corev1.ResourceList, len(values))
 				for name, value := range values {
 					if q, err := resource.ParseQuantity(value); err == nil {
