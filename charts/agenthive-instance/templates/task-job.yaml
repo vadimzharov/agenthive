@@ -28,6 +28,7 @@ metadata:
   namespace: {{ .Release.Namespace }}
   annotations:
     agenthive.io/task-run: {{ .Values.task.run | default 1 | quote }}
+    agenthive.io/task-handoff-max-bytes: {{ .Values.task.handoffMaxBytes | default 8192 | quote }}
   labels:
     agenthive.io/role: agent
     {{- with .Values.instanceId }}
@@ -237,6 +238,10 @@ spec:
             {{- end }}
             - name: AGENT_TASK_INSTRUCTIONS
               value: {{ .Values.task.instructions | quote }}
+            - name: AGENTHIVE_HANDOFF_FILE
+              value: /workspace/.agenthive-handoff.md
+            - name: AGENTHIVE_HANDOFF_MAX_BYTES
+              value: {{ .Values.task.handoffMaxBytes | default 8192 | quote }}
             - name: AGENTHIVE_BUILDKIT_ENABLED
               value: {{ .Values.buildkit.enabled | quote }}
             - name: AGENTHIVE_TASK_READINESS_TIMEOUT_SECONDS

@@ -2209,6 +2209,104 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
+  /api/instances/{id}/tasks/{taskId}/handoff:
+    get:
+      operationId: getTaskHandoff
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Get a persistent-agent task handoff
+      description: Returns the status and captured Markdown for an existing task, including pending, missing, invalid, and disabled states. Returns 404 only when the task does not exist. This sensitive route is available to the owner, admins, and the parent instance key for a direct child; read-only keys cannot call it.
+      tags: [Tasks]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: taskId
+          in: path
+          required: true
+          schema: { type: string, pattern: "^[0-9a-f]{16}$" }
+      responses:
+        "200":
+          description: Handoff state and contents.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskHandoff"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/instances/{id}/handoff:
+    get:
+      operationId: getTaskModeHandoff
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Get a task-mode run handoff
+      description: Returns the captured handoff for the requested run, defaulting to the current run. A non-task instance or a run without a retained record returns 404; a malformed or non-positive run returns 400. This sensitive route is available to the owner, admins, and the parent instance key for direct children.
+      tags: [Tasks]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: run
+          in: query
+          required: false
+          description: Positive task-mode run number; defaults to the current run.
+          schema: { type: integer, minimum: 1 }
+      responses:
+        "200":
+          description: Handoff state and contents for one run.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TaskModeHandoff" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+  /api/instances/{id}/handoffs:
+    get:
+      operationId: listTaskModeHandoffs
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: false
+      summary: List retained task-mode handoffs
+      description: Returns up to 20 retained run handoff summaries newest first. Available only for task-mode instances; persistent instances return 404.
+      tags: [Tasks]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Retained handoff summaries, newest run first.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/TaskModeHandoffSummary" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
   /api/instances/{id}/tasks/{taskId}/output:
     get:
       operationId: getTaskOutput
@@ -3863,6 +3961,45 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
+
+  /api/settings/task-handoff:
+    get:
+      operationId: getTaskHandoffSettings
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: true
+      summary: Get task handoff settings
+      tags: [Settings]
+      security: [{ cookieAuth: [] }, { apiKeyAuth: [] }]
+      responses:
+        "200":
+          description: Current maximum size, in bytes, for task handoff files. Defaults to 8192 bytes.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TaskHandoffSettings" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/InternalError" }
+    put:
+      operationId: setTaskHandoffSettings
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Set task handoff settings
+      tags: [Settings]
+      security: [{ cookieAuth: [] }, { apiKeyAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TaskHandoffSettings" }
+      responses:
+        "200":
+          description: Updated maximum handoff file size. The change applies to runs started afterward.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TaskHandoffSettings" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
 
   /api/settings/harness-tool-images:
     get:
@@ -6567,6 +6704,10 @@ components:
           type: string
           description: >
             Create-only. Required when `mode` is `task`.
+        taskHandoff:
+          anyOf:
+            - $ref: "#/components/schemas/TaskHandoffRequest"
+            - type: 'null'
         imageRepository:
           type: string
           description: Agent image repository. Defaults to fleet setting.
@@ -6796,6 +6937,10 @@ components:
         Slice fields: nil (omitted) = keep, non-nil (including `[]`) =
         replace entire set. No fields are strictly required.
       properties:
+        taskHandoff:
+          anyOf:
+            - $ref: "#/components/schemas/TaskHandoffRequest"
+            - type: 'null'
         runtimeClassName:
           type: string
           description: >
@@ -7023,6 +7168,10 @@ components:
     RerunRequest:
       type: object
       properties:
+        taskHandoff:
+          anyOf:
+            - $ref: "#/components/schemas/TaskHandoffRequest"
+            - type: 'null'
         taskInstructions:
           type: [string, 'null']
           description: Optional replacement task prompt for the new run.
@@ -7384,6 +7533,10 @@ components:
             $ref: "#/components/schemas/InstanceCredentialReference"
         activeTask:
           $ref: "#/components/schemas/TaskSummary"
+        taskHandoff:
+          anyOf:
+            - $ref: "#/components/schemas/TaskModeHandoffSummary"
+            - type: 'null'
         phase:
           type: string
           enum:
@@ -7726,6 +7879,10 @@ components:
         taskInstructions:
           type: string
           description: Task-mode prompt.
+        taskHandoff:
+          anyOf:
+            - $ref: "#/components/schemas/TaskHandoffRequest"
+            - type: 'null'
         taskRun:
           type: integer
           description: Monotonically increasing task run counter.
@@ -7794,6 +7951,65 @@ components:
           type: integer
           description: Number of tasks waiting in queue.
 
+    TaskHandoffSummary:
+      type: object
+      properties:
+        state: { type: string, enum: [pending, submitted, missing, invalid, disabled] }
+        outcome: { type: string, enum: [unspecified, completed, partial, blocked, failed] }
+      required: [state, outcome]
+    TaskHandoffRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        enabled:
+          type: boolean
+          description: Defaults to true; set false to omit the run-time contract and handoff capture.
+        request:
+          type: string
+          maxLength: 2048
+          description: Optional additional handoff instruction, at most 2048 UTF-8 bytes and without NUL.
+    TaskModeHandoffSummary:
+      type: object
+      properties:
+        run: { type: integer }
+        state: { type: string, enum: [pending, submitted, missing, invalid, disabled] }
+        outcome: { type: string, enum: [unspecified, completed, partial, blocked, failed] }
+        capturedAt: { type: [string, 'null'], format: date-time }
+      required: [run, state, outcome]
+    TaskModeHandoff:
+      type: object
+      properties:
+        run: { type: integer, minimum: 1 }
+        state: { type: string, enum: [pending, submitted, missing, invalid, disabled] }
+        outcome: { type: string, enum: [unspecified, completed, partial, blocked, failed] }
+        body: { type: string }
+        sizeBytes: { type: integer }
+        reason: { type: string }
+        artifacts: { type: array, maxItems: 20, items: { type: string } }
+        capturedAt: { type: [string, 'null'], format: date-time }
+      required: [run, state, outcome]
+    TaskHandoff:
+      type: object
+      properties:
+        taskId: { type: string, pattern: "^[0-9a-f]{16}$" }
+        state: { type: string, enum: [pending, submitted, missing, invalid, disabled] }
+        outcome: { type: string, enum: [unspecified, completed, partial, blocked, failed] }
+        artifacts: { type: array, maxItems: 20, items: { type: string } }
+        body: { type: string }
+        sizeBytes: { type: integer }
+        capturedAt: { type: [string, 'null'], format: date-time }
+        reason: { type: string }
+      required: [taskId, state, outcome, artifacts, body, sizeBytes]
+    TaskHandoffSettings:
+      type: object
+      additionalProperties: false
+      properties:
+        maxBytes:
+          type: integer
+          enum: [8192, 16384]
+          default: 8192
+          description: Maximum handoff file size in bytes; 8192 (8 KiB) or 16384 (16 KiB).
+      required: [maxBytes]
     TaskRecord:
       type: object
       description: >
@@ -7864,6 +8080,13 @@ components:
         continuable:
           type: boolean
           description: Whether the task captured a CLI session, so it can be continued with `continueTask`.
+        handoff:
+          type: [object, 'null']
+          description: Current handoff state and outcome; pending while queued or running.
+          properties:
+            state: { type: string, enum: [pending, submitted, missing, invalid, disabled] }
+            outcome: { type: string, enum: [unspecified, completed, partial, blocked, failed] }
+          required: [state, outcome]
         continuedFrom:
           type: string
           pattern: "^[0-9a-f]{16}$"
@@ -7887,6 +8110,13 @@ components:
           description: >
             Required. Task instructions (1 byte to 64 KiB, valid UTF-8).
             This is the agent's natural-language prompt, not a shell command.
+        handoff:
+          type: [object, 'null']
+          description: Optional handoff request or opt-out.
+          additionalProperties: false
+          properties:
+            enabled: { type: boolean }
+            request: { type: string, maxLength: 2048 }
         repos:
           type: array
           items:

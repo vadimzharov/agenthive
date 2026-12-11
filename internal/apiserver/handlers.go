@@ -687,6 +687,8 @@ func (s *Server) handleRerun(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, err)
 	case errors.Is(err, instances.ErrRerunNotTask):
 		writeError(w, http.StatusBadRequest, err)
+	case errors.Is(err, instances.ErrInvalidTaskHandoffRequest):
+		writeError(w, http.StatusBadRequest, err)
 	case errors.Is(err, instances.ErrProvisioning), errors.Is(err, instances.ErrRerunTaskRunning), errors.Is(err, instances.ErrConflict), errors.Is(err, instances.ErrWorkspaceConflict):
 		writeError(w, http.StatusConflict, err)
 	case err != nil:
@@ -2941,4 +2943,29 @@ func (s *Server) validateCapabilityDryRun(ctx context.Context, cap *v1alpha1.Age
 		result.Errors = append(result.Errors, fmt.Sprintf("%s: %s", condition.Reason, condition.Message))
 	}
 	return result, nil
+}
+
+func (s *Server) handleGetTaskHandoffSettings(w http.ResponseWriter, r *http.Request) {
+	max, err := s.agentSettings.GetTaskHandoffMaxBytes(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]int{"maxBytes": max})
+}
+func (s *Server) handleSetTaskHandoffSettings(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		MaxBytes int `json:"maxBytes"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := s.agentSettings.SetTaskHandoffMaxBytes(r.Context(), req.MaxBytes); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	s.handleGetTaskHandoffSettings(w, r)
 }

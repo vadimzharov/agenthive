@@ -2,10 +2,16 @@ package instances
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"fmt"
 	"log"
+	"strconv"
+	"strings"
 	"time"
 
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -14,6 +20,57 @@ import (
 
 // taskOutputCap bounds a task's captured output (the tail is kept).
 const taskOutputCap = 64 * 1024
+const taskLogCaptureCap = taskOutputCap + 24*1024
+
+func stripTaskHandoffFrame(output string, limit int) (string, TaskHandoff) {
+	missing := TaskHandoff{State: TaskHandoffMissing, Outcome: TaskHandoffUnspecified, Artifacts: []string{}}
+	lines := strings.Split(output, "\n")
+	last := len(lines) - 1
+	for last >= 0 && strings.TrimSpace(lines[last]) == "" {
+		last--
+	}
+	if last < 0 || !strings.HasPrefix(lines[last], "AGENTHIVE-HANDOFF-END ") {
+		if last >= 0 && strings.HasPrefix(lines[last], "AGENTHIVE-HANDOFF-OVER-LIMIT ") {
+			marker := strings.Split(lines[last], " ")
+			if len(marker) == 3 && last > 0 && lines[last-1] == "AGENTHIVE-HANDOFF-BEGIN "+marker[1] {
+				size, err := strconv.Atoi(marker[2])
+				if err == nil && size >= 0 {
+					clean := strings.Join(lines[:last-1], "\n")
+					return clean, TaskHandoff{State: TaskHandoffInvalid, Outcome: TaskHandoffUnspecified, SizeBytes: size, Reason: fmt.Sprintf("handoff exceeds the %d byte limit", limit), Artifacts: []string{}}
+				}
+			}
+		}
+		return output, missing
+	}
+	end := strings.Split(lines[last], " ")
+	if len(end) != 3 || end[1] == "" {
+		return output, missing
+	}
+	beginLine := -1
+	for i := last - 1; i >= 0; i-- {
+		if lines[i] == "AGENTHIVE-HANDOFF-BEGIN "+end[1] {
+			beginLine = i
+			break
+		}
+	}
+	if beginLine < 0 || last != beginLine+2 {
+		return output, missing
+	}
+	raw, err := base64.StdEncoding.DecodeString(lines[beginLine+1])
+	if err != nil {
+		return output, missing
+	}
+	sum := sha256.Sum256(raw)
+	if hex.EncodeToString(sum[:]) != end[2] {
+		return output, missing
+	}
+	clean := strings.Join(lines[:beginLine], "\n")
+	if len(raw) > limit {
+		return clean, TaskHandoff{State: TaskHandoffInvalid, Outcome: TaskHandoffUnspecified, SizeBytes: len(raw), Reason: fmt.Sprintf("handoff exceeds the %d byte limit", limit), Artifacts: []string{}}
+	}
+	parsed, _ := ParseTaskHandoff(raw, limit)
+	return clean, parsed
+}
 
 // captureTaskResult records a task-mode instance's result once its Job has
 // finished: its status, and its pod's log as output. Called by the
@@ -30,6 +87,26 @@ const taskOutputCap = 64 * 1024
 // agenthive.io/task-run annotation (issue #194).
 func jobRunFromAnnotation(job *batchv1.Job) int {
 	return parseTaskRun(job.Annotations["agenthive.io/task-run"])
+}
+
+func taskModeHandoffLimitFromJob(job *batchv1.Job) int {
+	if value, err := strconv.Atoi(job.Annotations["agenthive.io/task-handoff-max-bytes"]); err == nil && (value == 8192 || value == 16384) {
+		return value
+	}
+	return DefaultTaskHandoffMaxBytes
+}
+
+func taskModeHandoffResult(enabled bool, handoff TaskHandoff) TaskHandoff {
+	if enabled {
+		return handoff
+	}
+	handoff.State = TaskHandoffDisabled
+	handoff.Outcome = TaskHandoffUnspecified
+	handoff.Artifacts = []string{}
+	handoff.Body = ""
+	handoff.SizeBytes = 0
+	handoff.Reason = ""
+	return handoff
 }
 
 func parseTaskRun(s string) int {
@@ -102,6 +179,11 @@ func (p *Provisioner) captureTaskResult(ctx context.Context, spec StoredSpec) (b
 	if err != nil {
 		log.Printf("controller: task %q: fetching its pod log: %v", spec.Name, err)
 	}
+	limit := taskModeHandoffLimitFromJob(job)
+	output, handoff := stripTaskHandoffFrame(output, limit)
+	if len(output) > taskOutputCap {
+		output = output[len(output)-taskOutputCap:]
+	}
 
 	// Determine taskStartedAt from the agent container in case the observe loop
 	// first sees the pod after it has already terminated.
@@ -135,6 +217,17 @@ func (p *Provisioner) captureTaskResult(ctx context.Context, spec StoredSpec) (b
 
 	spec.TaskStatus = status
 	spec.TaskOutput = output
+	if spec.Mode == "task" {
+		handoff = taskModeHandoffResult(taskHandoffEnabled(spec.TaskHandoff), handoff)
+		if err := p.store.SaveTaskModeHandoff(ctx, spec.ID, jobRun, handoff); err != nil {
+			return false, fmt.Errorf("saving task-mode handoff: %w", err)
+		}
+		if err := p.store.UpdateStatus(ctx, spec.ID, func(st *v1alpha1.AgentInstanceStatus) {
+			st.TaskHandoff = &v1alpha1.TaskHandoffSummary{Run: jobRun, State: string(handoff.State), Outcome: string(handoff.Outcome)}
+		}); err != nil {
+			return false, err
+		}
+	}
 	spec.TaskStartedAt = startedAt
 	spec.TaskCompletedAt = completedAt
 	spec.UpdatedAt = time.Now()
@@ -152,12 +245,13 @@ func (p *Provisioner) taskPodLog(ctx context.Context, spec StoredSpec) (string, 
 	if err != nil {
 		return "", err
 	}
-	raw, err := p.k8s.CoreV1().Pods(spec.Namespace).GetLogs(pod.Name, &corev1.PodLogOptions{}).DoRaw(ctx)
+	limit := int64(taskLogCaptureCap)
+	raw, err := p.k8s.CoreV1().Pods(spec.Namespace).GetLogs(pod.Name, &corev1.PodLogOptions{LimitBytes: &limit}).DoRaw(ctx)
 	if err != nil {
 		return "", fmt.Errorf("fetching pod %q log: %w", pod.Name, err)
 	}
-	if len(raw) > taskOutputCap {
-		raw = raw[len(raw)-taskOutputCap:]
+	if len(raw) > taskLogCaptureCap {
+		raw = raw[len(raw)-taskLogCaptureCap:]
 	}
 	return StripANSI(string(raw)), nil
 }

@@ -182,3 +182,13 @@ func TestAgentDefinitionCRDMatchesTypes(t *testing.T) {
 		}
 	}
 }
+
+func TestAgentInstanceDeepCopyCopiesTaskHandoffEnabled(t *testing.T) {
+	enabled := true
+	original := &AgentInstance{Spec: AgentInstanceSpec{TaskHandoff: &TaskModeHandoffRequest{Enabled: &enabled}}}
+	copy := original.DeepCopy()
+	*copy.Spec.TaskHandoff.Enabled = false
+	if !*original.Spec.TaskHandoff.Enabled {
+		t.Fatal("mutating deep copy's TaskHandoff.Enabled changed the original")
+	}
+}

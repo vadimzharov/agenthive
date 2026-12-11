@@ -122,3 +122,20 @@ func TestTaskRequestValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestTaskHandoffReturnsStoredMarkdownWithoutReparsing(t *testing.T) {
+	store, ctx, id := runningTaskStore(t)
+	const taskID = "0123456789abcdef"
+	now := metav1.Now().Time
+	body := "---\n\nThis is a Markdown rule, not front matter.\n"
+	record := TaskRecord{ID: taskID, Status: "Succeeded", CreatedAt: &now,
+		Handoff:     &TaskHandoffSummary{State: TaskHandoffSubmitted, Outcome: TaskHandoffUnspecified},
+		HandoffBody: body, HandoffDetail: &TaskHandoff{State: TaskHandoffSubmitted, Outcome: TaskHandoffUnspecified, Artifacts: []string{}, SizeBytes: len(body)}}
+	if err := store.SaveTaskRecord(ctx, id, record, "output"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.TaskHandoff(ctx, id, taskID, record.Handoff)
+	if err != nil || got.Body != body {
+		t.Fatalf("TaskHandoff() body=%q, err=%v; want original body %q", got.Body, err, body)
+	}
+}

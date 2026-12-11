@@ -145,3 +145,18 @@ Omitting content during an update keeps the existing file. The returned
 metadata includes its size and file name. File credentials follow the same
 ownership and sharing rules as other credentials; they cannot be deleted
 while attached to an agent.
+
+## Task handoff size
+
+`GET /api/settings/task-handoff` returns the fleet's `maxBytes` limit for a
+handoff file. The default is 8192 bytes (8 KiB); administrators can set it to
+8192 or 16384 (16 KiB) with `PUT /api/settings/task-handoff`, for example:
+
+```json
+{"maxBytes": 16384}
+```
+
+Other values return `400 Bad Request`. The setting applies to task and
+task-mode runs that start after the change; an active run keeps the limit
+recorded when it started. See the [task handoff contract](tasks.md#task-handoffs)
+for the file format and request options.

@@ -49,9 +49,12 @@ const (
 
 	// taskOutputPrefix names the ConfigMap holding a task-mode
 	// instance's captured output, kept out of the CR (issue #139).
-	taskOutputPrefix = "agenthive-task-output-"
-	taskOutputKey    = "output"
-	taskOutputLabel  = "agenthive.io/task-output"
+	taskOutputPrefix    = "agenthive-task-output-"
+	taskOutputKey       = "output"
+	taskOutputLabel     = "agenthive.io/task-output"
+	taskHandoffPrefix   = "agenthive-task-handoff-"
+	taskHandoffLabel    = "agenthive.io/task-handoff"
+	taskHandoffRunLabel = "agenthive.io/task-handoff-run"
 
 	// oldRecordPrefix/migratedLabel: a pre-CR record was a ConfigMap
 	// "instance-<name>"; v0.4.0 migrated each to an AgentInstance and

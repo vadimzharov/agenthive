@@ -12,6 +12,34 @@ import (
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 )
 
+func taskModeHandoffRequestToCR(r *TaskHandoffRequest) *v1alpha1.TaskModeHandoffRequest {
+	if r == nil {
+		return nil
+	}
+	return &v1alpha1.TaskModeHandoffRequest{Enabled: r.Enabled, Request: r.Request}
+}
+
+func taskModeHandoffRequestFromCR(r *v1alpha1.TaskModeHandoffRequest) *TaskHandoffRequest {
+	if r == nil {
+		return nil
+	}
+	return &TaskHandoffRequest{Enabled: r.Enabled, Request: r.Request}
+}
+
+func taskModeHandoffSummaryToCR(s *TaskModeHandoffSummary) *v1alpha1.TaskHandoffSummary {
+	if s == nil {
+		return nil
+	}
+	return &v1alpha1.TaskHandoffSummary{Run: s.Run, State: string(s.State), Outcome: string(s.Outcome)}
+}
+
+func taskModeHandoffSummaryFromCR(s *v1alpha1.TaskHandoffSummary) *TaskModeHandoffSummary {
+	if s == nil {
+		return nil
+	}
+	return &TaskModeHandoffSummary{Run: s.Run, State: TaskHandoffState(s.State), Outcome: TaskHandoffOutcome(s.Outcome)}
+}
+
 func cloneStringMap(in map[string]string) map[string]string {
 	if in == nil {
 		return nil
@@ -103,6 +131,7 @@ func specToCR(spec StoredSpec, namespace string) *v1alpha1.AgentInstance {
 			CustomSkills:                spec.CustomSkills,
 			TaskInstructions:            spec.TaskInstructions,
 			TaskRun:                     spec.TaskRun,
+			TaskHandoff:                 taskModeHandoffRequestToCR(spec.TaskHandoff),
 		},
 		Status: v1alpha1.AgentInstanceStatus{
 			Tasks:               taskRecordsToCR(spec.TaskRecords),
@@ -113,6 +142,7 @@ func specToCR(spec StoredSpec, namespace string) *v1alpha1.AgentInstance {
 			CreatedAt:           metaTime(spec.CreatedAt),
 			UpdatedAt:           metaTime(spec.UpdatedAt),
 			TaskStatus:          spec.TaskStatus,
+			TaskHandoff:         taskModeHandoffSummaryToCR(spec.TaskHandoffSummary),
 		},
 	}
 	if active := activeTask(spec.TaskRecords); active != nil {
@@ -209,6 +239,8 @@ func crToSpec(cr *v1alpha1.AgentInstance) StoredSpec {
 		AppliedCustomSkills:         st.AppliedCustomSkills,
 		Mode:                        s.Mode,
 		TaskInstructions:            s.TaskInstructions,
+		TaskHandoff:                 taskModeHandoffRequestFromCR(s.TaskHandoff),
+		TaskHandoffSummary:          taskModeHandoffSummaryFromCR(st.TaskHandoff),
 		TaskStatus:                  st.TaskStatus,
 		TaskRecords:                 taskRecordsFromCR(st.Tasks),
 		ReconcileError:              st.ReconcileError,

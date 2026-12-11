@@ -297,3 +297,29 @@ func copyFlushing(w http.ResponseWriter, r io.Reader) {
 		}
 	}
 }
+
+func (s *Server) handleTaskHandoff(w http.ResponseWriter, r *http.Request) {
+	id, taskID := s.taskInstanceID(w, r), r.PathValue("taskId")
+	if id == "" {
+		return
+	}
+	record, err := s.provisioner.TaskRecord(r.Context(), id, taskID)
+	if err != nil {
+		writeTaskError(w, err)
+		return
+	}
+	handoff, err := s.provisioner.TaskHandoff(r.Context(), id, taskID)
+	if err != nil {
+		writeTaskError(w, err)
+		return
+	}
+	handoff.TaskID = taskID
+	if record.Handoff != nil {
+		handoff.State, handoff.Outcome = record.Handoff.State, record.Handoff.Outcome
+	} else if record.Status == "Queued" || record.Status == "Running" {
+		handoff.State, handoff.Outcome = instances.TaskHandoffPending, instances.TaskHandoffUnspecified
+	} else {
+		handoff.State, handoff.Outcome = instances.TaskHandoffMissing, instances.TaskHandoffUnspecified
+	}
+	writeJSON(w, http.StatusOK, handoff)
+}

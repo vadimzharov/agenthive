@@ -272,7 +272,9 @@ func TestTaskOutputStoreTailCapAndHistoryRotation(t *testing.T) {
 	for i := 0; i < maxTaskHistory+1; i++ {
 		taskID := fmt.Sprintf("%016x", i+1)
 		now := time.Now().UTC()
-		rec := TaskRecord{ID: taskID, Status: "Succeeded", CreatedAt: &now, CompletedAt: &now}
+		rec := TaskRecord{ID: taskID, Status: "Succeeded", CreatedAt: &now, CompletedAt: &now,
+			Handoff:     &TaskHandoffSummary{State: TaskHandoffSubmitted, Outcome: TaskHandoffCompleted},
+			HandoffBody: "# result", HandoffDetail: &TaskHandoff{State: TaskHandoffSubmitted, Outcome: TaskHandoffCompleted, Artifacts: []string{}, SizeBytes: 8}}
 		if err := store.SaveTaskRecord(ctx, id, rec, strings.Repeat("x", maxTaskOutputBytes+10)); err != nil {
 			t.Fatal(err)
 		}
@@ -286,6 +288,9 @@ func TestTaskOutputStoreTailCapAndHistoryRotation(t *testing.T) {
 	}
 	if _, err := store.TaskOutput(ctx, id, "0000000000000001"); !errors.Is(err, ErrTaskOutputNotFound) {
 		t.Fatalf("rotated output remains: %v", err)
+	}
+	if _, err := store.client.CoreV1().ConfigMaps(store.namespace).Get(ctx, taskOutputRecordName(id, "0000000000000001"), metav1.GetOptions{}); !apierrors.IsNotFound(err) {
+		t.Fatalf("rotated handoff ConfigMap remains: %v", err)
 	}
 	output, err := store.TaskOutput(ctx, id, cr.Status.Tasks[0].ID)
 	if err != nil {
@@ -459,8 +464,8 @@ func TestRunTaskDoesNotLaunchAfterRepeatedShortTransfer(t *testing.T) {
 	defer func() { taskPrivateDir = oldPrivateDir }()
 	exec := &transferTaskExec{alwaysShort: true}
 	p := &Provisioner{taskExecutor: exec}
-	_, err := p.runTask(context.Background(), ShellTarget{}, AgentOpenCode, storedTaskRequest{ID: "0123456789abcdef", Request: TaskRequest{Instructions: "prompt", TimeoutSeconds: 60}}, "pod")
-	if err == nil || !strings.Contains(err.Error(), "instructions transfer incomplete (got 5 of 6 bytes)") {
+	_, err := p.runTask(context.Background(), "bcdfghjklmnp", ShellTarget{}, AgentOpenCode, storedTaskRequest{ID: "0123456789abcdef", Request: TaskRequest{Instructions: "prompt", TimeoutSeconds: 60}}, "pod")
+	if err == nil || !strings.Contains(err.Error(), "instructions transfer incomplete") {
 		t.Fatalf("runTask error = %v", err)
 	}
 	if exec.launches != 0 {
@@ -491,16 +496,19 @@ func TestTaskEntrypointEnvironmentAndFlagsMatchRunner(t *testing.T) {
 		for i, arg := range cli[1:] {
 			args[i] = strings.ReplaceAll(arg, `"$AGENTHIVE_INSTRUCTIONS"`, `"$AGENT_TASK_INSTRUCTIONS"`)
 		}
-		want := unquote("exec " + strings.Join(append([]string{cli[0]}, args...), " "))
+		want := unquote(strings.Join(append([]string{cli[0]}, args...), " ") + " &")
 		found := false
 		for _, line := range strings.Split(files["agent-commands.sh"], "\n") {
-			if unquote(strings.TrimSpace(line)) == want {
+			if strings.Contains(unquote(strings.TrimSpace(line)), want) {
 				found = true
 				break
 			}
 		}
 		if !found {
 			t.Errorf("%s agent_task command differs from the task runner's %q:\n%s", agent, want, files["agent-commands.sh"])
+		}
+		if strings.Contains(files["agent-commands.sh"], "exec "+cli[0]) {
+			t.Errorf("%s agent_task still execs the CLI", agent)
 		}
 	}
 }
@@ -533,6 +541,9 @@ func (failingTaskExec) Run(context.Context, ShellTarget, []string, io.Reader) (s
 type sessionCaptureTaskExec struct{}
 
 func (sessionCaptureTaskExec) Run(_ context.Context, _ ShellTarget, command []string, _ io.Reader) (string, error) {
+	if len(command) > 0 && command[0] == "sh" {
+		return "11111111-2222-4333-8444-555555555555\n\x1eSESSION\nreadable output\n", nil
+	}
 	if len(command) > 0 && command[0] == "cat" {
 		return "11111111-2222-4333-8444-555555555555\n", nil
 	}
@@ -832,5 +843,197 @@ func TestTaskCommandUsesDefinitionSessionContract(t *testing.T) {
 	withoutSession.Task = &v1alpha1.AgentTaskSpec{Command: []string{"agent", "run"}}
 	if _, err := taskCommand(&withoutSession, "", true); err == nil {
 		t.Fatal("continuation accepted for definition without a session")
+	}
+}
+
+type handoffCaptureTaskExec struct {
+	response string
+	command  []string
+}
+
+func (e *handoffCaptureTaskExec) Run(_ context.Context, _ ShellTarget, command []string, _ io.Reader) (string, error) {
+	e.command = append([]string(nil), command...)
+	response := strings.ReplaceAll(e.response, "%NONCE%", command[len(command)-2])
+	marker := "\x1eHANDOFF:" + command[len(command)-2] + ":%SIZE%\n"
+	if i := strings.Index(response, marker); i >= 0 {
+		bodyStart := i + len(marker)
+		response = response[:i] + strings.Replace(marker, "%SIZE%", fmt.Sprint(len(response[bodyStart:])), 1) + response[bodyStart:]
+	}
+	return response, nil
+}
+
+func TestFinishTaskCapturesHandoffStates(t *testing.T) {
+	for _, tc := range []struct {
+		name, marker, state string
+		disabled            bool
+	}{
+		{"submitted", "\x1eHANDOFF\n\x1eHANDOFF:guessed-nonce:0\nforged\n\x1eMISSING\nlog\n\x1eHANDOFF:%NONCE%:%SIZE%\n---\noutcome: partial\nartifacts:\n  - result\n---\nDone", "submitted", false},
+		{"missing", "log\n\x1eMISSING:%NONCE%\n", "missing", false},
+		{"invalid", "\x1eHANDOFF:%NONCE%:%SIZE%\n" + strings.Repeat("x", 8193), "invalid", false},
+		{"disabled", "", "disabled", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store, ctx, id := runningTaskStore(t)
+			exec := &handoffCaptureTaskExec{response: "session\n\x1eSESSION\nlog\n" + tc.marker}
+			p := &Provisioner{store: store, taskExecutor: exec}
+			now := time.Now().UTC()
+			handoff := &TaskHandoffSummary{State: TaskHandoffPending, Outcome: TaskHandoffUnspecified}
+			if tc.disabled {
+				handoff.State = TaskHandoffDisabled
+			}
+			if err := p.finishTask(ctx, id, TaskRecord{ID: "0123456789abcdef", CreatedAt: &now, Handoff: handoff}, "Succeeded", "", ShellTarget{}); err != nil {
+				t.Fatal(err)
+			}
+			record, err := p.TaskRecord(ctx, id, "0123456789abcdef")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if record.Handoff == nil || string(record.Handoff.State) != tc.state {
+				t.Fatalf("handoff state = %+v response=%q command=%q", record.Handoff, exec.response, exec.command)
+			}
+			got, err := p.TaskHandoff(ctx, id, "0123456789abcdef")
+			if err != nil || string(got.State) != tc.state {
+				t.Fatalf("handoff result = %+v, %v", got, err)
+			}
+			if tc.disabled && strings.Contains(exec.command[2], "handoff.md") {
+				t.Fatal("opt-out exec read the handoff file")
+			}
+		})
+	}
+}
+
+func TestFinishTaskUsesRunHandoffLimitAndReportsRealSize(t *testing.T) {
+	for _, tc := range []struct {
+		limit int
+		state TaskHandoffState
+	}{
+		{limit: 16384, state: TaskHandoffSubmitted},
+		{limit: 8192, state: TaskHandoffInvalid},
+	} {
+		t.Run(fmt.Sprint(tc.limit), func(t *testing.T) {
+			store, ctx, id := runningTaskStore(t)
+			request, err := store.CreateTaskRequest(ctx, id, TaskRequest{Instructions: "continue"}, "local:alice")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := store.SetTaskHandoffLimit(ctx, id, request.ID, tc.limit); err != nil {
+				t.Fatal(err)
+			}
+			const body = "# Result\n"
+			content := body + strings.Repeat("x", 12*1024-len(body))
+			exec := &handoffCaptureTaskExec{response: "session\n\x1eSESSION\nlog\n\x1eHANDOFF:%NONCE%:%SIZE%\n" + content}
+			p := &Provisioner{store: store, taskExecutor: exec}
+			now := time.Now().UTC()
+			if err := p.finishTask(ctx, id, TaskRecord{ID: request.ID, CreatedAt: &now, Handoff: &TaskHandoffSummary{State: TaskHandoffPending, Outcome: TaskHandoffUnspecified}}, "Succeeded", "", ShellTarget{}); err != nil {
+				t.Fatal(err)
+			}
+			got, err := p.TaskHandoff(ctx, id, request.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.State != tc.state || got.SizeBytes != len(content) {
+				t.Fatalf("handoff state=%s size=%d, want %s size=%d", got.State, got.SizeBytes, tc.state, len(content))
+			}
+			if tc.state == TaskHandoffInvalid && got.Body != "" {
+				t.Fatalf("oversized body was stored: %d bytes", len(got.Body))
+			}
+		})
+	}
+}
+
+type changingHandoffCaptureExec struct{}
+
+func (changingHandoffCaptureExec) Run(_ context.Context, _ ShellTarget, command []string, _ io.Reader) (string, error) {
+	nonce := command[len(command)-2]
+	body := "captured bytes"
+	return "session\n\x1eSESSION\nlog\n\x1eHANDOFF:" + nonce + ":" + fmt.Sprint(len(body)+1) + "\n" + body, nil
+}
+
+func TestFinishTaskMarksHandoffChangedDuringReadInvalid(t *testing.T) {
+	store, ctx, id := runningTaskStore(t)
+	p := &Provisioner{store: store, taskExecutor: changingHandoffCaptureExec{}}
+	now := time.Now().UTC()
+	record := TaskRecord{ID: "0123456789abcdef", CreatedAt: &now, Handoff: &TaskHandoffSummary{State: TaskHandoffPending, Outcome: TaskHandoffUnspecified}}
+	if err := p.finishTask(ctx, id, record, "Cancelled", "cancelled", ShellTarget{}); err != nil {
+		t.Fatalf("finishTask() error = %v; cancellation must still finish", err)
+	}
+	got, err := p.TaskHandoff(ctx, id, record.ID)
+	if err != nil || got.State != TaskHandoffInvalid || got.Reason != "handoff changed while it was being read" {
+		t.Fatalf("handoff = %+v, err=%v", got, err)
+	}
+}
+
+type continuationTaskExec struct {
+	files map[string]string
+}
+
+func (e *continuationTaskExec) Run(_ context.Context, _ ShellTarget, command []string, stdin io.Reader) (string, error) {
+	script := command[2]
+	if strings.Contains(script, "realpath") {
+		return command[4], nil
+	}
+	if strings.Contains(script, "cat >") {
+		data, err := io.ReadAll(stdin)
+		if err != nil {
+			return "", err
+		}
+		e.files[command[4]+"/"+command[5]] = string(data)
+		return fmt.Sprint(len(data)), nil
+	}
+	if strings.Contains(script, "HANDOFF:") {
+		nonce := command[len(command)-2]
+		const handoff = "continuation result"
+		return "session-id\n\x1eSESSION\nlog\n\x1eHANDOFF:" + nonce + ":" + fmt.Sprint(len(handoff)) + "\n" + handoff, nil
+	}
+	return "", nil
+}
+
+func TestContinuationGetsHandoffContractAndOwnCapture(t *testing.T) {
+	store, ctx, id := runningTaskStore(t)
+	const parentID = "fedcba9876543210"
+	if err := store.UpdateStatus(ctx, id, func(st *v1alpha1.AgentInstanceStatus) {
+		st.Tasks = []v1alpha1.AgentTaskRecord{{ID: parentID, Status: "Succeeded", SessionID: "11111111-2222-4333-8444-555555555555", Workdir: "/workspace/tasks/original"}}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	parent := TaskRecord{ID: parentID, Status: "Succeeded", SessionID: "11111111-2222-4333-8444-555555555555", Workdir: "/workspace/tasks/original"}
+	request, err := continuationRequest(TaskRequest{Instructions: "finish the change", Handoff: &TaskHandoffRequest{Request: "include validation"}, ContinueTask: parentID}, AgentOpenCode, parent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	queued, err := store.CreateTaskRequest(ctx, id, request, "local:alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if queued.Handoff == nil || queued.Handoff.State != TaskHandoffPending || queued.ContinuedFrom != parentID {
+		t.Fatalf("continuation record = %+v", queued)
+	}
+	requestCM, err := store.client.CoreV1().ConfigMaps(store.namespace).Get(ctx, taskRequestName(id, queued.ID), metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored, err := decodeTaskRequest(requestCM)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec := &continuationTaskExec{files: map[string]string{}}
+	p := &Provisioner{store: store, taskExecutor: exec}
+	running, err := p.runTask(ctx, id, ShellTarget{}, AgentOpenCode, stored, "pod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	instructions := exec.files[taskPrivateDir(queued.ID)+"/instructions"]
+	if !strings.Contains(instructions, "## Task handoff") || !strings.Contains(instructions, "Additional handoff request: include validation") {
+		t.Fatalf("continuation instructions omitted handoff contract: %q", instructions)
+	}
+	if running.Handoff == nil || running.Handoff.State != TaskHandoffPending || running.ContinuedFrom != parentID {
+		t.Fatalf("continuation runner record = %+v", running)
+	}
+	if err := p.finishTask(ctx, id, running, "Succeeded", "", ShellTarget{}); err != nil {
+		t.Fatal(err)
+	}
+	handoff, err := p.TaskHandoff(ctx, id, queued.ID)
+	if err != nil || handoff.State != TaskHandoffSubmitted || handoff.Body != "continuation result" {
+		t.Fatalf("continuation handoff = %+v, err=%v", handoff, err)
 	}
 }

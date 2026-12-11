@@ -492,7 +492,25 @@ agent_terminal() {
 }
 # Task mode: run once with the instructions.
 agent_task() {
-    exec {{ .Values.agent.task.command }} -- "$AGENT_TASK_INSTRUCTIONS"
+    {{ .Values.agent.task.command }} -- "$AGENT_TASK_INSTRUCTIONS" &
+    child=$!
+    trap 'kill -TERM "$child" 2>/dev/null || true' TERM INT
+    wait "$child"
+    rc=$?
+    trap - TERM INT
+    if [ -f "${AGENTHIVE_HANDOFF_FILE:-}" ]; then
+        nonce=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+        size=$(wc -c < "$AGENTHIVE_HANDOFF_FILE" | tr -d ' ')
+        printf 'AGENTHIVE-HANDOFF-BEGIN %s\n' "$nonce"
+        if [ "$size" -gt "${AGENTHIVE_HANDOFF_MAX_BYTES:-8192}" ]; then
+            printf 'AGENTHIVE-HANDOFF-OVER-LIMIT %s %s\n' "$nonce" "$size"
+        else
+            base64 < "$AGENTHIVE_HANDOFF_FILE" | tr -d '\n'
+            printf '\nAGENTHIVE-HANDOFF-END %s ' "$nonce"
+            sha256sum "$AGENTHIVE_HANDOFF_FILE" | cut -d ' ' -f 1
+        fi
+    fi
+    exit "$rc"
 }
 {{- end }}
 

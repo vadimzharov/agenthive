@@ -2,6 +2,7 @@
 export LANG=C.UTF-8
 export LC_ALL=C.UTF-8
 TASK_DIR='/workspace/.agenthive/tasks/fedcba9876543210'
+export AGENTHIVE_HANDOFF_FILE="$TASK_DIR/handoff.md" AGENTHIVE_HANDOFF_MAX_BYTES=8192
 WORKDIR='/workspace/tasks/fedcba9876543210'
 finish() { rc=$1; printf '%s\n' "$rc" > "$TASK_DIR/exit.tmp"; mv "$TASK_DIR/exit.tmp" "$TASK_DIR/exit.code"; exit "$rc"; }
 mkdir -p "$WORKDIR" || finish 125
