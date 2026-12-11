@@ -3,13 +3,16 @@ package imagebuilds
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes/fake"
+	ktesting "k8s.io/client-go/testing"
 )
 
 func serviceFixture(t *testing.T) (*Service, JobInput) {
@@ -48,6 +51,27 @@ func TestServiceStartWithoutTargetFails(t *testing.T) {
 	in.BuildTarget = ""
 	if _, err := svc.Start(context.Background(), in, "admin"); err == nil || err.Error() != "build target is not configured" {
 		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestServiceStartFailureRollsBackAndRecordsFailed(t *testing.T) {
+	svc, in := serviceFixture(t)
+	svc.client.(*fake.Clientset).PrependReactor("create", "jobs", func(ktesting.Action) (bool, runtime.Object, error) {
+		return true, nil, fmt.Errorf("injected job create failure")
+	})
+	record, err := svc.Start(context.Background(), in, "admin")
+	if err == nil || record.Status != BuildFailed {
+		t.Fatalf("record=%#v err=%v", record, err)
+	}
+	if _, err = svc.client.CoreV1().ConfigMaps(BuildNamespace).Get(context.Background(), record.JobName+"-dockerfile", metav1.GetOptions{}); err == nil {
+		t.Fatal("Dockerfile ConfigMap was not rolled back")
+	}
+	if _, err = svc.client.CoreV1().Secrets(BuildNamespace).Get(context.Background(), record.JobName+"-registry", metav1.GetOptions{}); err == nil {
+		t.Fatal("registry Secret was not rolled back")
+	}
+	stored, err := svc.history.Get(context.Background(), record.ID)
+	if err != nil || stored.Status != BuildFailed {
+		t.Fatalf("failed history=%#v err=%v", stored, err)
 	}
 }
 
@@ -133,12 +157,12 @@ func TestServiceFailedSummaryTruncated(t *testing.T) {
 	job, _ := svc.client.BatchV1().Jobs(BuildNamespace).Get(context.Background(), r.JobName, metav1.GetOptions{})
 	job.Status.Failed = 1
 	_, _ = svc.client.BatchV1().Jobs(BuildNamespace).Update(context.Background(), job, metav1.UpdateOptions{})
-	_, _ = svc.client.CoreV1().Pods(BuildNamespace).Create(context.Background(), &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "failed", Namespace: BuildNamespace, Labels: map[string]string{BuildIDLabel: r.ID}}, Status: corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{Name: "buildkit", State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{Message: string(make([]byte, 3000))}}}}}}, metav1.CreateOptions{})
+	_, _ = svc.client.CoreV1().Pods(BuildNamespace).Create(context.Background(), &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "failed", Namespace: BuildNamespace, Labels: map[string]string{BuildIDLabel: r.ID}}, Status: corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{Name: "buildkit", State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{Message: strings.Repeat("build failed: disk full ", 200)}}}}}}, metav1.CreateOptions{})
 	if err = svc.Reconcile(context.Background(), r.ID); err != nil {
 		t.Fatal(err)
 	}
 	r, _ = svc.history.Get(context.Background(), r.ID)
-	if r.Status != BuildFailed || len(r.Error) > 2048 {
+	if r.Status != BuildFailed || len(r.Error) > 2048 || !strings.HasPrefix(r.Error, "build failed: disk full") {
 		t.Fatalf("failed summary status=%s len=%d", r.Status, len(r.Error))
 	}
 }
