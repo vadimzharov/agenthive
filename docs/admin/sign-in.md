@@ -275,19 +275,26 @@ error, and the subject (when known).
 
 Everything a user owns (agents, credentials, repositories, saved configs) is
 stored under their *identity*, and the identity depends on the mode:
-`none:` in `none` mode, `local:<user>` in `local` mode, `jwt:<issuer>#<sub>`
-or `header:<user>` in `proxy` mode. Switching modes gives every user a new
-identity:
+`none:` in `none` mode, `local:<user>` in `local` mode, and
+`jwt:<issuer>#<sub>` or `header:<user>` in `proxy` mode. OIDC uses
+`jwt:<issuer>#<sub>`. Switching modes gives every user a new identity unless
+both modes use the same JWT issuer:
+
+Before switching to `oidc` or `proxy`, set `auth.adminGroups` and/or
+`auth.adminUsers` for the identity provider. The local `admin` account cannot
+sign in in either mode, and both modes require at least one admin mapping;
+without one, the chart rejects the configuration.
 
 - **`none` → `local`, `oidc`, or `proxy`:** everything stays owned by
   `none:` ("Unowned", visible to admins only). Admins hand things out with
   **Change owner**, sharing, or the bulk move below (from `none:`).
-- **`local` ↔ `proxy` (either direction):** things stay owned by the old
-  identities, which nobody can sign in as any more. Users see nothing of
-  theirs until an admin moves it.
-- **`proxy` (JWT) → `oidc` with the same IdP:** ownership is preserved
-  because both modes use the same identity format (`jwt:<issuer>#<sub>`).
-  No object move is needed: users sign in and see their things as before.
+- **`local` ↔ `oidc`, `local` ↔ `proxy`, or `oidc` ↔ `proxy` with a
+  different identity:** things stay owned by the old identities, which
+  nobody can sign in as any more. Users see nothing of theirs until an admin
+  moves it.
+- **`oidc` ↔ `proxy` (JWT) with the same IdP:** ownership is preserved
+  because both modes use `jwt:<issuer>#<sub>`. No object move is needed:
+  users sign in and see their things as before.
 
 To move a user's things to their new identity:
 
@@ -300,5 +307,25 @@ To move a user's things to their new identity:
    try again.
 
 Running agents keep running through all of this; nothing restarts. Switching
-modes also deactivates every API key; see
-[API keys](users-and-access.md#api-keys).
+modes also deactivates every API key; users must create new keys after
+signing in. See [API keys](users-and-access.md#api-keys).
+
+### From local to OIDC
+
+1. Register an OIDC client and its redirect URI at your identity provider;
+   see [OIDC setup](#setup).
+2. Create the Kubernetes Secret containing the client secret and configure
+   the OIDC issuer, client ID and redirect URL.
+3. Before switching, set `auth.adminGroups` and/or `auth.adminUsers` to
+   identify the administrators in the identity provider. The local `admin`
+   account cannot sign in in OIDC mode, and OIDC requires an administrator
+   mapping. Set `auth.oidc.allowedGroups` and/or
+   `auth.oidc.allowedEmailDomains` too if sign-in should be limited to a
+   smaller group; see [Restricting sign-in](#restricting-sign-in).
+4. Upgrade the Helm release with `auth.mode: oidc`. The local users Secret
+   is left in place; switching modes does not remove it.
+5. Have each user sign in once, then move their resources from the old
+   `local:<user>` identity to the new `jwt:<issuer>#<sub>` identity in
+   **Settings → Owners**, as described above.
+6. Have users create new API keys. Keys from local mode are deactivated
+   when the auth mode changes.
