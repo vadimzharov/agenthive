@@ -2895,7 +2895,7 @@ func (p *Provisioner) extensionPullCredentials(ctx context.Context, spec StoredS
 			continue
 		}
 		cap, err := p.extensionRenderer.GetCapabilityCR(ctx, id)
-		if err != nil || !isCapabilityValid(cap) || cap.Spec.Chart == nil || cap.Spec.Chart.Oci == "" {
+		if err != nil || !isCapabilityValid(cap) {
 			continue
 		}
 		fleet := p.capabilityFleetValues(ctx, id, cap)

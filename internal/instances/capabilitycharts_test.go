@@ -75,6 +75,38 @@ func seededChartProvisioner(t *testing.T) (*Provisioner, *recordingCapabilityCha
 	return p, installer, definition.Name
 }
 
+func TestExtensionPodAdditionPullCredentialUsesAgentNamespace(t *testing.T) {
+	ctx := context.Background()
+	var definition v1alpha1.AgentCapability
+	for _, seed := range capabilityseeds.Seeds() {
+		if seed.ID == "web-share" {
+			if err := yaml.Unmarshal([]byte(seed.YAML), &definition); err != nil {
+				t.Fatal(err)
+			}
+			break
+		}
+	}
+	if definition.Name == "" {
+		t.Fatal("web-share seed not found")
+	}
+	definition.Namespace = "agenthive"
+	definition.Status.Conditions = []metav1.Condition{{Type: "Valid", Status: metav1.ConditionTrue, Reason: "Valid", Message: "valid"}}
+	scheme := runtime.NewScheme()
+	_ = v1alpha1.AddToScheme(scheme)
+	client := fakeclient.NewClientBuilder().WithScheme(scheme).WithObjects(&definition).Build()
+	k8sClient := fake.NewSimpleClientset(&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: agentSettingsConfigMapName, Namespace: "agenthive"}})
+	settings := NewAgentSettingsStore(k8sClient, "agenthive")
+	if err := settings.SetExtensionFleetSettings(ctx, "web-share", map[string]string{"image.pullCredential": "share-cred"}); err != nil {
+		t.Fatal(err)
+	}
+	p := &Provisioner{extensionRenderer: NewExtensionRenderer(client, "agenthive"), agentSettings: settings}
+	spec := StoredSpec{ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", Capabilities: map[string]json.RawMessage{"web-share": json.RawMessage(`{}`)}}
+	got := p.extensionPullCredentials(ctx, spec)
+	if !reflect.DeepEqual(got, map[string]string{spec.Namespace: "share-cred"}) {
+		t.Fatalf("extensionPullCredentials() = %#v, want agent namespace credential", got)
+	}
+}
+
 func chartDefinitionForTest(t *testing.T, id string) *v1alpha1.AgentCapability {
 	t.Helper()
 	for _, seed := range capabilityseeds.Seeds() {
