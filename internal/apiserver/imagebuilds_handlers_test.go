@@ -156,7 +156,7 @@ func TestImageBuildTargetRejectsNonAdminCredential(t *testing.T) {
 
 func TestCheckRegistryPushAccessAuthChallenges(t *testing.T) {
 	jwt := func(actions ...string) string {
-		claims, _ := json.Marshal(map[string]any{"access": []any{map[string]any{"type": "repository", "name": "team/image-build-probe", "actions": actions}}})
+		claims, _ := json.Marshal(map[string]any{"access": []any{map[string]any{"type": "repository", "name": "team/agenthive-build-probe", "actions": actions}}})
 		return "e30." + base64.RawURLEncoding.EncodeToString(claims) + ".signature"
 	}
 	for _, tc := range []struct {
@@ -197,7 +197,7 @@ func TestCheckRegistryPushAccessAuthChallenges(t *testing.T) {
 						w.WriteHeader(http.StatusUnauthorized)
 						return
 					}
-					if r.URL.Query().Get("service") != "registry.test" || r.URL.Query().Get("scope") != "repository:team/image-build-probe:push,pull" {
+					if r.URL.Query().Get("service") != "registry.test" || r.URL.Query().Get("scope") != "repository:team/agenthive-build-probe:push,pull" {
 						t.Errorf("token request query = %s", r.URL.RawQuery)
 					}
 					_, _ = fmt.Fprintf(w, `{"token":%q}`, tc.token)
