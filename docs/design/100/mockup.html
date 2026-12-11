@@ -1,0 +1,625 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Egress presets mockup (#100)</title>
+<style>
+:root{
+  --bg:240 4% 5%; --fg:240 5% 96%; --card:240 4% 9%; --border:240 5% 15%;
+  --muted:240 4% 12%; --mfg:240 5% 65%; --accent:43 96% 56%; --afg:0 0% 7%;
+  --red:0 72% 51%; --green:160 70% 45%; --sky:199 89% 60%; --amber:38 92% 55%; --violet:270 80% 72%;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:hsl(var(--bg));color:hsl(var(--fg));font:14px/1.45 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+a{color:hsl(var(--accent));text-decoration:none}
+code,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,"DejaVu Sans Mono","Liberation Mono",monospace;font-size:12px}
+code{background:hsl(var(--muted));padding:1px 4px;border-radius:4px}
+
+/* mockup chrome */
+.mock-bar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:9px 16px;border-bottom:1px dashed hsl(var(--border));background:hsl(240 4% 7%);position:sticky;top:0;z-index:20}
+.mock-bar .title{font-weight:700;margin-right:auto}
+.mock-bar .title small{font-weight:500;color:hsl(var(--mfg));margin-left:6px}
+.mock-bar select{background:hsl(var(--bg));color:hsl(var(--fg));border:1px solid hsl(var(--border));border-radius:7px;padding:4px 8px;font-size:12px;max-width:440px}
+.mock-bar .nav{display:flex;gap:6px}
+.seg-label{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:hsl(var(--mfg))}
+.notes{border:1px dashed hsl(var(--accent)/.4);border-radius:10px;padding:12px 16px;background:hsl(var(--accent)/.04);margin-top:26px}
+.notes h4{margin:0 0 6px;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:hsl(var(--accent))}
+.notes ul{margin:0;padding-left:18px;color:hsl(var(--mfg));font-size:13px}
+.notes li{margin:3px 0}
+.notes b{color:hsl(var(--fg))}
+.notes .q{color:hsl(38 92% 70%)}
+
+/* app shell */
+.app{display:flex;min-height:calc(100vh - 46px)}
+.side{width:212px;flex:none;border-right:1px solid hsl(var(--border));background:hsl(240 4% 6.5%);padding:14px 10px}
+.side .logo{display:flex;gap:8px;align-items:center;font-weight:700;padding:2px 8px 14px;font-size:15px}
+.side .logo i{width:20px;height:22px;background:hsl(var(--accent));clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%)}
+.side .grp{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:hsl(var(--mfg));padding:10px 8px 4px}
+.side .it{display:flex;gap:8px;align-items:center;padding:6px 8px;border-radius:7px;font-size:13px;color:hsl(var(--mfg))}
+.side .it.sub{padding-left:20px;font-size:12.5px}
+.side .it.sub::before{content:"";width:6px;height:6px;border-radius:50%;background:hsl(var(--green))}
+.side .it.on{background:hsl(var(--muted));color:hsl(var(--fg));font-weight:600}
+.side .it .new{margin-left:auto}
+.main{flex:1;min-width:0}
+.page{padding:18px 24px 40px}
+.wrap{max-width:1180px}
+h2{margin:0;font-size:18px}
+.lead{margin:2px 0 16px;color:hsl(var(--mfg));font-size:13px}
+
+/* atoms */
+.pill{display:inline-flex;align-items:center;gap:4px;font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;border:1px solid hsl(var(--border));border-radius:5px;padding:1px 6px;color:hsl(var(--mfg));white-space:nowrap}
+.pill.accent{border-color:hsl(var(--accent)/.5);color:hsl(var(--accent))}
+.pill.red{border-color:hsl(var(--red)/.6);color:hsl(0 84% 70%)}
+.pill.green{border-color:hsl(var(--green)/.5);color:hsl(160 70% 60%)}
+.pill.sky{border-color:hsl(var(--sky)/.5);color:hsl(var(--sky))}
+.pill.amber{border-color:hsl(var(--amber)/.55);color:hsl(38 92% 65%)}
+.pill.violet{border-color:hsl(var(--violet)/.55);color:hsl(var(--violet))}
+.btn{border:1px solid hsl(var(--border));background:hsl(var(--muted));border-radius:8px;padding:6px 13px;font-size:13px;font-weight:500;cursor:pointer;display:inline-flex;gap:6px;align-items:center;white-space:nowrap}
+.btn.pri{background:hsl(var(--accent));color:hsl(var(--afg));border-color:hsl(var(--accent))}
+.btn.danger{background:hsl(var(--red));border-color:hsl(var(--red));color:#fff}
+.btn.sm{padding:3px 9px;font-size:12px}
+.btn.ghost{background:none}
+.btn[disabled]{opacity:.45;cursor:not-allowed}
+.callout{display:flex;gap:9px;font-size:12.5px;border:1px solid hsl(var(--border));border-radius:9px;padding:9px 12px;background:hsl(var(--muted)/.6);color:hsl(var(--mfg));margin:0 0 14px;align-items:flex-start}
+.callout .grow{flex:1}
+.callout.warn{border-color:hsl(var(--amber)/.5);background:hsl(var(--amber)/.08);color:hsl(38 92% 72%)}
+.callout.info{border-color:hsl(var(--sky)/.4);background:hsl(var(--sky)/.06);color:hsl(199 89% 76%)}
+.callout.err{border-color:hsl(var(--red)/.55);background:hsl(var(--red)/.08);color:hsl(0 84% 74%)}
+.callout.ok{border-color:hsl(var(--green)/.5);background:hsl(var(--green)/.07);color:hsl(160 70% 66%)}
+.muted{color:hsl(var(--mfg))}
+.ok{color:hsl(160 70% 60%)} .bad{color:hsl(0 84% 70%)} .warn{color:hsl(38 92% 65%)}
+.seg{display:inline-flex;border:1px solid hsl(var(--border));border-radius:8px;overflow:hidden}
+.seg button{background:none;border:0;border-left:1px solid hsl(var(--border));padding:5px 14px;font-size:12.5px;color:hsl(var(--mfg));cursor:pointer}
+.seg button:first-child{border-left:0}
+.seg button.on{background:hsl(var(--accent)/.14);color:hsl(var(--accent));font-weight:600}
+.dot{width:7px;height:7px;border-radius:50%;background:hsl(var(--green));display:inline-block;flex:none}
+.dot.m{background:hsl(var(--mfg))}.dot.a{background:hsl(var(--amber))}.dot.r{background:hsl(var(--red))}
+.sel{display:inline-flex;align-items:center;justify-content:space-between;gap:10px;min-width:240px;border:1px solid hsl(var(--border));border-radius:8px;padding:6px 10px;background:hsl(var(--bg));font-size:13px}
+.ta{width:100%;border:1px solid hsl(var(--border));border-radius:8px;background:hsl(var(--bg));padding:9px 11px;font:12px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;color:hsl(var(--fg));white-space:pre;overflow:auto;margin:0}
+.ta .k{color:hsl(199 89% 72%)} .ta .s{color:hsl(160 60% 66%)} .ta .c{color:hsl(var(--mfg))}
+.field{margin-bottom:14px}
+.field>label{display:block;font-size:12.5px;font-weight:600;margin-bottom:5px}
+.field .help{font-size:12px;color:hsl(var(--mfg));margin-top:4px}
+.chk{display:flex;gap:9px;align-items:flex-start;padding:7px 0;font-size:13px}
+.chk .box{width:15px;height:15px;border:1.5px solid hsl(var(--mfg));border-radius:4px;flex:none;margin-top:2px;display:grid;place-items:center;font-size:10px;line-height:1}
+.chk .box.on{background:hsl(var(--accent));border-color:hsl(var(--accent));color:hsl(var(--afg))}
+.chk .box.lock{background:hsl(var(--mfg)/.35);border-color:hsl(var(--mfg)/.5);color:hsl(var(--fg))}
+.chk.dis{opacity:.5}
+.chk .sub{font-size:12px;color:hsl(var(--mfg))}
+.toggle{width:32px;height:18px;border-radius:999px;background:hsl(var(--muted));border:1px solid hsl(var(--border));position:relative;flex:none}
+.toggle::after{content:"";position:absolute;width:12px;height:12px;border-radius:50%;background:hsl(var(--mfg));top:2px;left:2px}
+.toggle.on{background:hsl(var(--accent)/.85);border-color:hsl(var(--accent))}
+.toggle.on::after{left:16px;background:hsl(var(--afg))}
+
+/* cards and sections */
+.card{border:1px solid hsl(var(--border));border-radius:12px;background:hsl(var(--card));margin-bottom:18px}
+.card-h{display:flex;gap:10px;align-items:center;padding:12px 16px;border-bottom:1px solid hsl(var(--border));flex-wrap:wrap}
+.card-h h3{margin:0;font-size:14.5px}
+.card-h .d{flex-basis:100%;font-size:12.5px;color:hsl(var(--mfg));margin-top:-4px}
+.card-h .r{margin-left:auto;display:flex;gap:8px;align-items:center}
+.card-b{padding:14px 16px}
+.card-f{display:flex;gap:10px;align-items:center;padding:10px 16px;border-top:1px solid hsl(var(--border))}
+.ptabs{display:flex;gap:2px;border-bottom:1px solid hsl(var(--border));margin:0 0 16px}
+.ptabs a{padding:8px 14px;font-size:13px;color:hsl(var(--mfg));border-bottom:2px solid transparent;margin-bottom:-1px;cursor:pointer}
+.ptabs a.on{color:hsl(var(--fg));border-color:hsl(var(--accent));font-weight:600}
+.status-line{display:flex;gap:8px;align-items:center;font-size:12.5px;color:hsl(var(--mfg));margin-top:10px}
+
+/* presets table */
+table.t{width:100%;border-collapse:collapse;font-size:13px}
+table.t th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:hsl(var(--mfg));font-weight:600;padding:8px 12px;border-bottom:1px solid hsl(var(--border))}
+table.t td{padding:10px 12px;border-bottom:1px solid hsl(var(--border));vertical-align:top}
+table.t tr:last-child td{border-bottom:0}
+table.t tr.dim td{opacity:.6}
+table.t .nm{font-weight:600}
+table.t .id{font:11.5px ui-monospace,monospace;color:hsl(var(--mfg))}
+.rules{list-style:none;margin:0;padding:0;font-size:12.5px}
+.rules li{display:flex;gap:8px;align-items:baseline;padding:1px 0}
+.rules li .arr{color:hsl(var(--mfg))}
+.rules li .pt{margin-left:auto;color:hsl(var(--mfg));white-space:nowrap;padding-left:14px}
+.rules li.host .what::after{content:" (host name, Cilium)";color:hsl(var(--violet))}
+.rules li.off{opacity:.45;text-decoration:line-through}
+
+/* editor */
+.ed{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:18px}
+.exbar{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 8px}
+.block{border:1px solid hsl(var(--border));border-radius:10px;padding:12px 14px;margin-bottom:14px;background:hsl(var(--bg)/.4)}
+.block h4{margin:0 0 8px;font-size:13px;display:flex;gap:8px;align-items:center}
+.block.disabled{opacity:.62}
+.warnlist{list-style:none;margin:0;padding:0;font-size:12.5px}
+.warnlist li{display:flex;gap:8px;padding:5px 0;border-top:1px solid hsl(var(--border))}
+.warnlist li:first-child{border-top:0}
+
+/* dialogs */
+.scrim{position:relative;border-radius:12px;background:hsl(0 0% 0%/.55);padding:36px 24px;margin-top:-4px}
+.dialog{max-width:640px;margin:0 auto;border:1px solid hsl(var(--border));border-radius:12px;background:hsl(240 4% 8%);box-shadow:0 30px 80px -20px #000}
+.dialog.wide{max-width:980px}
+.dialog .dh{padding:14px 18px;border-bottom:1px solid hsl(var(--border));display:flex;gap:10px;align-items:center}
+.dialog .dh h3{margin:0;font-size:15px}
+.dialog .dh .r{margin-left:auto;font-size:12.5px;color:hsl(var(--mfg))}
+.dialog .db{padding:14px 18px}
+.dialog .df{padding:12px 18px;border-top:1px solid hsl(var(--border));display:flex;gap:8px;justify-content:flex-end;align-items:center}
+.dialog .df .l{margin-right:auto;font-size:12px;color:hsl(var(--mfg))}
+.diff{font:12px/1.7 ui-monospace,monospace;border:1px solid hsl(var(--border));border-radius:8px;padding:6px 10px;background:hsl(var(--bg))}
+.diff .m{color:hsl(0 84% 72%)} .diff .p{color:hsl(160 70% 62%)} .diff .z{color:hsl(var(--mfg))}
+.agents{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.agents span{border:1px solid hsl(var(--border));border-radius:6px;padding:2px 8px;font-size:12px;background:hsl(var(--muted)/.6)}
+.agents span.bad{border-color:hsl(var(--red)/.5)}
+
+/* stepper (mirrors DialogStepper.jsx) */
+.stepper{display:flex;gap:4px;padding:12px 18px;border-bottom:1px solid hsl(var(--border));flex-wrap:wrap}
+.stepper span{font-size:12px;padding:4px 10px;border-radius:999px;color:hsl(var(--mfg));border:1px solid transparent}
+.stepper span.on{border-color:hsl(var(--accent)/.6);color:hsl(var(--accent));font-weight:600}
+.stepper span.done{color:hsl(var(--fg))}
+.capcard{border:1px solid hsl(var(--border));border-radius:10px;margin-bottom:10px;background:hsl(var(--card))}
+.capcard .ch{display:flex;gap:10px;align-items:center;padding:10px 14px}
+.capcard .ch b{font-size:13.5px}
+.capcard .cb{padding:4px 14px 12px 56px;border-top:1px dashed hsl(var(--border))}
+.capcard.off .ch{opacity:.65}
+
+/* agent page */
+.ahead{display:flex;gap:14px;align-items:center;border-bottom:1px solid hsl(var(--border));padding:10px 24px;flex-wrap:wrap}
+.ahead .nm{font-weight:600}
+.ahead .ns{font:12px ui-monospace,monospace;color:hsl(var(--mfg))}
+.tabs{display:flex;background:hsl(var(--muted));border-radius:7px;padding:2px;margin:0 auto}
+.tabs button{border:0;background:none;border-radius:5px;padding:4px 12px;font-size:12px;font-weight:500;color:hsl(var(--mfg))}
+.tabs button.on{background:hsl(var(--bg));color:hsl(var(--fg));box-shadow:0 1px 2px #0008}
+.phase{display:inline-flex;gap:5px;align-items:center;border:1px solid hsl(var(--green)/.45);color:hsl(160 70% 62%);border-radius:999px;padding:1px 8px;font-size:11px;font-weight:600}
+.eg-ns{border:1px solid hsl(var(--border));border-radius:10px;margin-bottom:14px;background:hsl(var(--card))}
+.eg-ns .h{display:flex;gap:10px;align-items:center;padding:10px 14px;border-bottom:1px solid hsl(var(--border));flex-wrap:wrap}
+.eg-ns .h b{font-size:13.5px}
+.eg-ns .h .ns{font:11.5px ui-monospace,monospace;color:hsl(var(--mfg))}
+.eg-grp{display:grid;grid-template-columns:200px minmax(0,1fr);gap:14px;padding:10px 14px;border-top:1px solid hsl(var(--border))}
+.eg-grp:first-of-type{border-top:0}
+.eg-grp .gl{font-size:12px;color:hsl(var(--mfg))}
+.eg-grp .gl b{display:block;color:hsl(var(--fg));font-size:12.5px;margin-bottom:2px}
+.eg-row{display:flex;gap:10px;align-items:baseline;font-size:12.5px;padding:2px 0}
+.eg-row .src{margin-left:auto;font-size:11.5px;color:hsl(var(--mfg));white-space:nowrap}
+.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+@media (max-width:900px){.ed,.tiles{grid-template-columns:1fr}.side{display:none}.eg-grp{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="mock-bar">
+  <div class="title">Egress presets <small>#100 mockup · synthetic data</small></div>
+  <span class="seg-label">Screen</span>
+  <select id="screen"></select>
+  <div class="nav"><button class="btn sm" id="prev">←</button><button class="btn sm" id="next">→</button></div>
+</div>
+<div id="root"></div>
+
+<script>
+// ---------------------------------------------------------------- icons
+const IC = {
+  globe:'<circle cx="8" cy="8" r="6"/><path d="M2 8h12M8 2c2 2 2 10 0 12M8 2c-2 2-2 10 0 12"/>',
+  shield:'<path d="M8 1.8l5 2v4c0 3-2.2 5.2-5 6.4C5.2 13 3 10.8 3 7.8v-4z"/>',
+  warn:'<path d="M8 2.5l6 10.5H2z"/><path d="M8 6.5v3M8 11.2v.3"/>',
+  info:'<circle cx="8" cy="8" r="6"/><path d="M8 7.5v3.5M8 5v.3"/>',
+  wrench:'<path d="M10 2.5a3 3 0 00-3.5 4L2.5 10.5l3 3 4-4a3 3 0 004-3.5L11.5 8 8 4.5z"/>',
+  key:'<circle cx="5.5" cy="10.5" r="3"/><path d="M7.7 8.3L13.5 2.5M11 5l2 2"/>',
+  repo:'<circle cx="4.5" cy="3.5" r="1.5"/><circle cx="4.5" cy="12.5" r="1.5"/><circle cx="11.5" cy="6" r="1.5"/><path d="M4.5 5v6M11.5 7.5c0 2.5-7 1.5-7 3.5"/>',
+  gear:'<circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2M3.6 3.6l1.4 1.4M11 11l1.4 1.4M3.6 12.4L5 11M11 5l1.4-1.4"/>',
+  box:'<path d="M2.5 5L8 2l5.5 3v6L8 14l-5.5-3z"/><path d="M2.5 5L8 8l5.5-3M8 8v6"/>',
+  net:'<circle cx="8" cy="3.5" r="1.6"/><circle cx="3.5" cy="12" r="1.6"/><circle cx="12.5" cy="12" r="1.6"/><path d="M7.2 5L4.3 10.6M8.8 5l2.9 5.6M5.1 12h5.8"/>',
+  lock:'<rect x="3.5" y="7" width="9" height="6.5" rx="1.3"/><path d="M5.5 7V5a2.5 2.5 0 015 0v2"/>',
+  arch:'<path d="M2.5 13.5h11M3.5 11.5v-5M6.5 11.5v-5M9.5 11.5v-5M12.5 11.5v-5M2.5 6.5L8 2.5l5.5 4"/>',
+  plus:'<path d="M8 3v10M3 8h10"/>',
+  x:'<path d="M4 4l8 8M12 4l-8 8"/>',
+  check:'<path d="M3 8.5l3 3 7-7"/>',
+  trash:'<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.7 9h5.6l.7-9"/>',
+  edit:'<path d="M10.5 2.5l3 3L6 13H3v-3z"/>',
+  ext:'<path d="M9 2.5h4.5V7M13.5 2.5L7.5 8.5M12 9.5v4H2.5V4h4"/>',
+};
+const ic = (n, sz = 13) => `<svg width="${sz}" height="${sz}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;flex:none">${IC[n]}</svg>`;
+const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+
+// ---------------------------------------------------------------- data (synthetic)
+const AGENTS = ["alice/reviewer", "alice/planner", "bob/ci-fixer", "bob/docs-bot", "carol/data-pipeline", "dave/api-tests", "erin/scratch", "frank/release-notes", "gina/frontend"];
+const PRESETS = [
+  { id: "internet-only", name: "Internet only", attach: "required", builtin: true, desc: "Public internet; no private ranges, no cloud metadata.",
+    rules: [["IP range 0.0.0.0/0, except 5 private ranges", "all ports"], ["IP range ::/0, except 2 private ranges", "all ports"]], used: "every agent (required)" },
+  { id: "llm-gateway", name: "LLM gateway", attach: "default", desc: "The in-cluster LiteLLM proxy.",
+    rules: [["namespace litellm", "TCP 4000"]], used: "7 agents" },
+  { id: "internal-git", name: "Internal git", attach: "optional", desc: "The team's git server in the cluster.",
+    rules: [["namespace gitea, pods app=gitea", "TCP 3000, 22"]], used: "3 agents · children list of alice/planner" },
+  { id: "internal-registry", name: "Internal registry", attach: "optional", desc: "The image mirror on the LAN.",
+    rules: [["IP range 192.0.2.10/32", "TCP 443"]], used: "build egress of 4 agents · fleet default build egress" },
+  { id: "github-anthropic", name: "GitHub and Anthropic", attach: "optional", hosts: true, desc: "Only GitHub and the Anthropic API, by name.",
+    rules: [["github.com, *.github.com, *.githubusercontent.com", "TCP 443", true], ["api.anthropic.com", "TCP 443", true]], used: "2 agents" },
+  { id: "unrestricted", name: "Unrestricted", attach: "optional", builtin: true, desc: "Any address. On Cilium, still not cluster pods or nodes.",
+    rules: [["IP range 0.0.0.0/0", "all ports"], ["IP range ::/0", "all ports"]], used: "1 agent" },
+];
+const ATTACH = { required: ["Required", "accent"], default: ["Default", "sky"], optional: ["Optional", ""] };
+const attachPill = (a) => `<span class="pill ${ATTACH[a][1]}">${ATTACH[a][0]}</span>`;
+const rulesList = (p, opts = {}) => `<ul class="rules">${p.rules.map(([w, pt, host]) =>
+  `<li class="${host ? "host" : ""}${host && opts.hostsOff ? " off" : ""}"><span class="arr">→</span><span class="what">${esc(w)}</span><span class="pt">${pt}</span></li>`).join("")}</ul>`;
+
+// ---------------------------------------------------------------- shell
+function shell(active, body) {
+  const it = (id, label, icon, extra = "") => `<div class="it ${active === id ? "on" : ""}">${ic(icon)}${label}${extra}</div>`;
+  return `<div class="app"><aside class="side">
+    <div class="logo"><i></i>AgentHive</div>
+    <div class="grp">Agents</div>
+    ${["carol/data-pipeline", "alice/planner", "bob/ci-fixer", "gina/frontend"].map((a) => `<div class="it sub ${active === a ? "on" : ""}">${a}</div>`).join("")}
+    <div class="grp">Manage</div>
+    ${it("harness", "Harness", "wrench")}
+    ${it("network", "Network", "net", ' <span class="pill accent new">new</span>')}
+    ${it("credentials", "Credentials", "key")}
+    ${it("repos", "Repositories", "repo")}
+    ${it("settings", "Settings", "gear")}
+  </aside><main class="main">${body}</main></div>`;
+}
+const notes = (items) => !items.length ? "" : `<div class="notes"><h4>Design notes</h4><ul>${items.map((i) => `<li>${i}</li>`).join("")}</ul></div>`;
+
+// ---------------------------------------------------------------- Network page parts
+function ingressCard(cilium = true) {
+  return `<div class="card"><div class="card-h"><h3>Ingress</h3><span class="pill">moved from Settings</span>
+    <div class="d">Who may connect to agents' web interfaces and terminals. Applies to every agent namespace.</div></div>
+    <div class="card-b"><div class="field"><label>Mode</label><span class="sel">${cilium ? "Restricted with Cilium" : "Restricted"} <span class="muted">▾</span></span></div>
+    <div class="field"><label>Ingress peers (YAML or JSON)</label><pre class="ta" style="height:84px">- <span class="k">namespaceSelector</span>:
+    <span class="k">matchLabels</span>:
+      <span class="k">kubernetes.io/metadata.name</span>: <span class="s">ingress-nginx</span></pre></div></div>
+    <div class="card-f"><button class="btn">Save</button><span class="muted" style="font-size:12.5px">Unchanged from today's Network policy tile.</span></div></div>`;
+}
+function egressCard(mode, cilium = true) {
+  const restricted = mode === "restricted";
+  return `<div class="card"><div class="card-h"><h3>Agent egress</h3>${restricted ? '<span class="pill accent">Restricted</span>' : '<span class="pill">Open</span>'}
+    <div class="d">Where agents may connect to. Applies to every agent's namespace, its sandbox and its build namespace.</div></div>
+    <div class="card-b">
+      <div class="seg"><button class="${restricted ? "" : "on"}">Open</button><button class="${restricted ? "on" : ""}">Restricted</button></div>
+      <div class="field" style="margin-top:10px">${restricted
+        ? `<div class="help" style="font-size:12.5px">Every agent can reach only its <b>internal connections</b> (what its capabilities need) plus its <b>egress presets</b>. Presets only add access.</div>`
+        : `<div class="help" style="font-size:12.5px">Agents can connect anywhere their cluster network allows. Presets below are kept but not applied, and owners don't see the preset picker.</div>`}</div>
+      <div class="status-line">${cilium ? '<span class="dot"></span>Cilium detected: host-name rules available.' : '<span class="dot m"></span>Cilium not detected: host-name rules unavailable.'}</div>
+      ${restricted ? "" : '<div class="status-line"><span class="dot m"></span>Applies under every sign-in mode, including <code>auth.mode: none</code>.</div>'}
+    </div>
+    <div class="card-f"><button class="btn ${restricted ? "" : "pri"}">Save</button>${restricted ? '<span class="muted" style="font-size:12.5px">Applied to 9 agents (27 namespaces) 2 hours ago.</span>' : ""}</div></div>`;
+}
+function presetsCard(opts = {}) {
+  const rows = PRESETS.map((p) => {
+    const invalid = opts.noCilium && p.hosts;
+    return `<tr class="${invalid ? "dim" : ""}"><td style="width:26%"><div class="nm">${esc(p.name)} ${p.builtin ? '<span class="pill">built-in</span>' : ""} ${p.hosts ? '<span class="pill violet">Cilium</span>' : ""}</div>
+      <div class="id">${p.id}</div><div class="muted" style="font-size:12px;margin-top:3px">${esc(p.desc)}</div>
+      ${invalid ? '<div style="margin-top:6px"><span class="pill red">Invalid</span> <span class="bad" style="font-size:12px">host names need Cilium (not detected)</span></div>' : ""}</td>
+      <td style="width:11%">${attachPill(p.attach)}</td>
+      <td>${rulesList(p, { hostsOff: invalid })}</td>
+      <td style="width:21%;font-size:12.5px" class="muted">${esc(p.used)}</td>
+      <td style="width:76px;text-align:right"><button class="btn sm ghost" title="Edit">${ic("edit")}</button><button class="btn sm ghost" title="Delete">${ic("trash")}</button></td></tr>`;
+  }).join("");
+  return `<div class="card"><div class="card-h"><h3>Egress presets</h3><span class="muted" style="font-size:12.5px">${PRESETS.length} presets</span>
+    <div class="r"><button class="btn pri sm">${ic("plus")} New preset</button></div>
+    <div class="d">Reusable allow rules. <b>Required</b>: every agent, owners can't remove it. <b>Default</b>: preselected for new agents. <b>Optional</b>: owners add it themselves.</div></div>
+    ${opts.banner || ""}
+    <table class="t"><thead><tr><th>Preset</th><th>Attach</th><th>Allows</th><th>Used by</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+function networkPage(mode, opts = {}) {
+  return shell("network", `<div class="page"><div class="wrap">
+    <h2>Network</h2><p class="lead">Network policies for every agent: who can connect in, and where agents can connect out. Admins only.</p>
+    ${opts.top || ""}
+    <div class="tiles">${ingressCard(!opts.noCilium)}${egressCard(mode, !opts.noCilium)}</div>
+    ${presetsCard(opts)}
+    ${opts.after || ""}
+    ${notes(opts.notes || [])}
+  </div></div>`);
+}
+
+// ---------------------------------------------------------------- editor
+function editor(preset, opts = {}) {
+  const cilium = !opts.noCilium;
+  const yaml = preset === "llm"
+    ? `<span class="k">egress</span>:
+  - <span class="k">to</span>:
+      - <span class="k">namespaceSelector</span>:
+          <span class="k">matchLabels</span>:
+            <span class="k">kubernetes.io/metadata.name</span>: <span class="s">litellm</span>
+    <span class="k">ports</span>:
+      - { <span class="k">port</span>: 4000, <span class="k">protocol</span>: <span class="s">TCP</span> }
+      - { <span class="k">port</span>: 4001, <span class="k">protocol</span>: <span class="s">TCP</span> }
+  - <span class="k">to</span>:
+      - <span class="k">ipBlock</span>: { <span class="k">cidr</span>: <span class="s">10.43.0.0/16</span> }   <span class="c"># the old LiteLLM service range</span>`
+    : `<span class="k">egress</span>: []   <span class="c"># no standard rules in this preset</span>`;
+  const hostsYaml = `<span class="k">hosts</span>:
+  - <span class="k">names</span>: [<span class="s">github.com</span>, <span class="s">"*.github.com"</span>, <span class="s">"*.githubusercontent.com"</span>]
+    <span class="k">ports</span>: [443]
+  - <span class="k">names</span>: [<span class="s">api.anthropic.com</span>]
+    <span class="k">ports</span>: [443]`;
+  const isHosts = preset !== "llm";
+  const summary = preset === "llm"
+    ? `<ul class="rules"><li><span class="arr">→</span><span class="what">namespace litellm</span><span class="pt">TCP 4000, 4001</span></li><li><span class="arr">→</span><span class="what">IP range 10.43.0.0/16</span><span class="pt">all ports</span></li></ul>`
+    : `<ul class="rules"><li class="host${cilium ? "" : " off"}"><span class="arr">→</span><span class="what">github.com, *.github.com, *.githubusercontent.com</span><span class="pt">TCP 443</span></li><li class="host${cilium ? "" : " off"}"><span class="arr">→</span><span class="what">api.anthropic.com</span><span class="pt">TCP 443</span></li></ul>`;
+  const warnings = preset === "llm"
+    ? `<ul class="warnlist"><li><span class="warn">${ic("warn")}</span><span><b>IP range 10.43.0.0/16 is a private range.</b> On Cilium, IP ranges never match pods or nodes in the cluster, so this rule reaches nothing in-cluster. Use a namespace or pod selector for in-cluster services.</span></li>
+       <li><span class="ok">${ic("check")}</span><span class="muted">Server check passed: a NetworkPolicy with these rules is valid on this cluster.</span></li></ul>`
+    : cilium
+      ? `<ul class="warnlist"><li><span class="ok">${ic("check")}</span><span class="muted">Server check passed. Host names are enforced by Cilium on this cluster.</span></li>
+         <li><span class="muted">${ic("info")}</span><span class="muted">Sites often depend on other hosts: GitHub also needs <code>codeload.github.com</code> and <code>objects.githubusercontent.com</code> (covered by the wildcards above).</span></li></ul>`
+      : `<ul class="warnlist"><li><span class="bad">${ic("x")}</span><span class="bad"><b>Can't save:</b> host names need Cilium. This cluster doesn't have the CiliumNetworkPolicy CRD, so AgentHive can't enforce them. Remove the <code>hosts</code> block, or use IP ranges and namespace or pod selectors instead.</span></li></ul>`;
+  const name = preset === "llm" ? "LLM gateway" : "GitHub and Anthropic";
+  const id = preset === "llm" ? "llm-gateway" : "github-anthropic";
+  const attach = preset === "llm" ? "default" : "optional";
+  return shell("network", `<div class="page"><div class="wrap">
+    <div class="muted" style="font-size:12.5px;margin-bottom:6px">Network › Egress presets › ${name}</div>
+    <h2>${name}</h2><p class="lead"><span class="mono">${id}</span> · used by ${preset === "llm" ? "7 agents" : "2 agents"}</p>
+    <div class="ed"><div>
+      <div class="field"><label>Display name</label><span class="sel" style="width:100%">${name}</span></div>
+      <div class="field"><label>Description</label><span class="sel" style="width:100%">${preset === "llm" ? "The in-cluster LiteLLM proxy." : "Only GitHub and the Anthropic API, by name."}</span></div>
+      <div class="field"><label>Attach</label><div class="seg"><button class="${attach === "required" ? "on" : ""}">Required</button><button class="${attach === "default" ? "on" : ""}">Default</button><button class="${attach === "optional" ? "on" : ""}">Optional</button></div>
+        <div class="help">Required: every agent, owners can't remove it. Default: preselected for new agents. Optional: owners add it themselves.</div></div>
+      <div class="block"><h4>${ic("net")} Rules <span class="muted" style="font-weight:400;font-size:12px">standard Kubernetes NetworkPolicy, any network plugin</span></h4>
+        <div class="exbar"><span class="muted" style="font-size:12px;align-self:center">Insert example:</span><button class="btn sm">IP range</button><button class="btn sm">Namespace</button><button class="btn sm">Namespace + pods</button></div>
+        <pre class="ta" style="min-height:${isHosts ? 40 : 230}px">${yaml}</pre></div>
+      <div class="block ${cilium || !isHosts ? "" : "disabled"}"><h4>${ic("globe")} Host names <span class="pill violet">Cilium only</span></h4>
+        ${cilium
+          ? `<div class="help" style="font-size:12px;margin:0 0 8px">Enforced by Cilium, detected on this cluster. Rendered as a CiliumNetworkPolicy with <code>toFQDNs</code>.</div>`
+          : `<div class="callout warn" style="margin:0 0 8px">${ic("warn")}<div class="grow">Host names need Cilium. This cluster doesn't have it, so AgentHive can't enforce them. Use IP ranges or namespace and pod selectors instead. <a href="#">Read more</a></div></div>`}
+        <div class="exbar"><button class="btn sm" ${cilium ? "" : 'disabled title="Host names need Cilium"'}>${ic("plus")} Host name example</button></div>
+        <pre class="ta" style="min-height:40px">${isHosts ? hostsYaml : '<span class="c"># none</span>'}</pre></div>
+    </div><div>
+      <div class="block"><h4>Allows</h4>${summary}</div>
+      <div class="block"><h4>Checks</h4>${warnings}</div>
+      <div class="block"><h4>Applies to</h4><div class="muted" style="font-size:12.5px">${preset === "llm" ? "7 agents that have it, in their agent and sandbox namespaces. Saving applies it straight away, after a confirmation." : "2 agents. Saving applies it straight away, after a confirmation."}</div></div>
+    </div></div>
+    <div style="display:flex;gap:8px;margin-top:6px"><button class="btn pri" ${!cilium && isHosts ? "disabled" : ""}>Save…</button><button class="btn ghost">Cancel</button></div>
+    ${notes(opts.notes || [])}
+  </div></div>`);
+}
+
+// ---------------------------------------------------------------- dialogs over a page
+const over = (pageHtml, dlg) => pageHtml.replace('<div class="wrap">', `<div class="wrap"><div class="scrim">${dlg}</div>`);
+function dialog(title, right, body, foot, wide) {
+  return `<div class="dialog ${wide ? "wide" : ""}"><div class="dh"><h3>${title}</h3><span class="r">${right || ""}</span></div><div class="db">${body}</div><div class="df">${foot}</div></div>`;
+}
+const agentsChips = (list, bad = []) => `<div class="agents">${list.map((a) => `<span class="${bad.includes(a) ? "bad" : ""}">${a}</span>`).join("")}</div>`;
+
+// ---------------------------------------------------------------- create / edit dialog
+function capStep(opts = {}) {
+  const edit = opts.edit;
+  const cap = (name, on, sub, body = "") => `<div class="capcard ${on ? "" : "off"}"><div class="ch"><span class="toggle ${on ? "on" : ""}"></span><b>${name}</b><span class="muted" style="font-size:12px">${sub}</span></div>${on && body ? `<div class="cb">${body}</div>` : ""}</div>`;
+  const egressSection = `<div class="card" style="margin-bottom:14px"><div class="card-h"><h3>${ic("net")} Egress</h3><span class="pill accent">Restricted</span>
+      <div class="d">Where this agent may connect. It always keeps the connections its capabilities need.</div></div>
+    <div class="card-b" style="padding-top:6px">
+      <div class="chk"><span class="box lock">${ic("lock", 10)}</span><div><b>Internet only</b> <span class="pill accent">required by the admin</span><div class="sub">→ IP range 0.0.0.0/0 and ::/0, except private ranges · all ports</div></div></div>
+      <div class="chk"><span class="box on">✓</span><div><b>LLM gateway</b> <span class="pill sky">default</span><div class="sub">→ namespace litellm · TCP 4000</div></div></div>
+      <div class="chk"><span class="box ${edit ? "on" : ""}">${edit ? "✓" : ""}</span><div><b>Internal git</b>${edit ? ' <span class="pill green">added</span>' : ""}<div class="sub">→ namespace gitea, pods app=gitea · TCP 3000, 22</div></div></div>
+      <div class="chk"><span class="box"></span><div><b>GitHub and Anthropic</b> <span class="pill violet">Cilium</span><div class="sub">→ github.com, *.github.com, *.githubusercontent.com (host name, Cilium) · TCP 443</div></div></div>
+      <div class="chk"><span class="box"></span><div><b>Unrestricted</b><div class="sub">→ IP range 0.0.0.0/0, ::/0 · all ports</div></div></div>
+      <div class="chk" style="color:hsl(var(--mfg))"><span>＋</span><div>Always: internal connections for this agent's capabilities (DNS, its BuildKit and registry, the Kubernetes API for the sandbox, the agent CLI cache)</div></div>
+    </div></div>`;
+  const buildBody = `<div class="field" style="margin:6px 0 0"><label>Build egress</label>
+      <div class="chk" style="padding:3px 0"><span class="box on">✓</span><div>Internet only <span class="pill">fleet default</span></div></div>
+      <div class="chk" style="padding:3px 0"><span class="box on">✓</span><div>Internal registry <span class="pill">fleet default</span><div class="sub">→ IP range 192.0.2.10/32 · TCP 443</div></div></div>
+      <div class="chk" style="padding:3px 0"><span class="box"></span><div>Unrestricted</div></div>
+      <div class="callout warn" style="margin:8px 0 0">${ic("warn")}<div class="grow">Where image builds may connect: base images and downloads in <code>RUN</code> steps. This agent can reach these destinations through <code>RUN</code> steps too.</div></div></div>`;
+  const accessBody = `<div class="field" style="margin:6px 0 0"><label>Max children</label><span class="sel" style="min-width:90px">5</span></div>
+    <div class="field" style="margin:0"><label>Egress presets children may use</label>
+      <div class="chk" style="padding:3px 0"><span class="box on">✓</span><div>LLM gateway <span class="pill">this agent's own</span></div></div>
+      <div class="chk" style="padding:3px 0"><span class="box on">✓</span><div>Internal git <span class="pill green">added for children</span></div></div>
+      <div class="chk" style="padding:3px 0"><span class="box"></span><div>GitHub and Anthropic</div></div>
+      <div class="chk" style="padding:3px 0"><span class="box"></span><div>Unrestricted</div></div>
+      <div class="help">Children this agent creates get at most these presets (plus Required ones). Defaults to this agent's own presets.</div></div>`;
+  const body = `${egressSection}
+    ${cap("Docker build", true, "BuildKit in its own namespace", buildBody)}
+    ${cap("Container registry", true, "registry in its own namespace")}
+    ${cap("Kubernetes sandbox", true, "a namespace the agent can deploy into")}
+    ${cap("AgentHive access", !!opts.access, "this agent can create child agents", accessBody)}
+    ${cap("Browser (Chromium)", false, "a browser in the agent's pod")}`;
+  const title = edit ? "Edit carol/data-pipeline" : "New instance · carol/data-pipeline";
+  const steps = ["Agent", "Repositories", "Capabilities", "Skills", "Credentials", "Review"];
+  const cur = edit ? 5 : 2;
+  const stepper = `<div class="stepper">${steps.map((s, i) => `<span class="${i === cur ? "on" : i < cur ? "done" : ""}">${i + 1}. ${s}</span>`).join("")}</div>`;
+  let content;
+  if (edit) {
+    content = `<div class="db"><div class="callout ok">${ic("check")}<div class="grow"><b>Only egress changed.</b> Save applies it straight away: no restart, no Update. The agent keeps running.</div></div>
+      <div class="field"><label>Changes</label><div class="diff"><div class="p">+ Egress: Internal git (namespace gitea, pods app=gitea · TCP 3000, 22)</div><div class="z">  Egress: Internet only (required), LLM gateway</div><div class="z">  Build egress: Internet only, Internal registry (unchanged)</div></div></div>
+      <div class="muted" style="font-size:12.5px">If other settings change too, Save rolls the agent out by restart as today; the egress change still applies immediately.</div></div>`;
+  } else {
+    content = `<div class="db" style="max-height:none">${body}</div>`;
+  }
+  const dlg = `<div class="dialog wide"><div class="dh"><h3>${title}</h3><span class="r">claude-code</span></div>${stepper}${content}
+    <div class="df"><span class="l">${edit ? "" : "Step 3 of 6"}</span><button class="btn ghost">${edit ? "Back" : "Back"}</button><button class="btn pri">${edit ? "Save" : "Next"}</button></div></div>`;
+  return shell("carol/data-pipeline", `<div class="page"><div class="wrap"><div class="scrim">${dlg}</div>${notes(opts.notes || [])}</div></div>`);
+}
+
+// ---------------------------------------------------------------- agent page egress view
+function agentEgress() {
+  const row = (what, src, cls = "") => `<div class="eg-row ${cls}"><span class="arr muted">→</span><span>${what}</span><span class="src">${src}</span></div>`;
+  const grp = (title, sub, rows) => `<div class="eg-grp"><div class="gl"><b>${title}</b>${sub}</div><div>${rows}</div></div>`;
+  const internalAgent = [
+    row("pods in this namespace", "same namespace"),
+    row("cluster DNS · UDP/TCP 53", "every agent"),
+    row("hive-7q2mx4-build, BuildKit · TCP 1234", "Docker build"),
+    row("hive-7q2mx4-registry · TCP 5000", "Container registry"),
+    row("Kubernetes API server · TCP 6443", "Kubernetes sandbox"),
+    row("hive-7q2mx4-sandbox", "Kubernetes sandbox"),
+    row("agent CLI cache · TCP 4873", "agent type: Claude Code"),
+  ].join("");
+  const presetRows = (list) => list.map(([n, r, s]) => row(`<b>${n}</b> <span class="muted">${r}</span>`, s)).join("");
+  const body = `
+    <div class="callout info">${ic("info")}<div class="grow">Agent egress is <b>Restricted</b> on this AgentHive. This agent can connect only to what's listed here. Changes apply immediately; no restart needed. <span class="muted">Last applied 2 minutes ago.</span></div><button class="btn sm">Edit presets</button></div>
+    <div class="eg-ns"><div class="h"><b>Agent</b><span class="ns">hive-7q2mx4</span><span class="muted" style="font-size:12px">the agent pod, task Jobs, the clone Job</span></div>
+      ${grp("Internal connections", "What its capabilities need. Always allowed.", internalAgent)}
+      ${grp("Required by the admin", "Every agent has these.", presetRows([["Internet only", "IP range 0.0.0.0/0 and ::/0, except private ranges · all ports", "required"]]))}
+      ${grp("Chosen for this agent", "By the owner, or preselected.", presetRows([["LLM gateway", "namespace litellm · TCP 4000", "default"], ["Internal git", "namespace gitea, pods app=gitea · TCP 3000, 22", "optional"]]))}
+    </div>
+    <div class="eg-ns"><div class="h"><b>Sandbox</b><span class="ns">hive-7q2mx4-sandbox</span><span class="muted" style="font-size:12px">workloads the agent deploys</span></div>
+      ${grp("Internal connections", "", row("pods in this namespace", "same namespace") + row("cluster DNS · UDP/TCP 53", "every agent"))}
+      ${grp("Presets", "The same as the agent's.", presetRows([["Internet only", "", "required"], ["LLM gateway", "", "default"], ["Internal git", "", "optional"]]))}
+    </div>
+    <div class="eg-ns"><div class="h"><b>Build</b><span class="ns">hive-7q2mx4-build</span><span class="muted" style="font-size:12px">BuildKit: base images and <code>RUN</code> steps</span></div>
+      ${grp("Internal connections", "", row("cluster DNS · UDP/TCP 53", "every agent") + row("hive-7q2mx4-registry · TCP 5000", "Container registry"))}
+      ${grp("Build egress", "Reachable by the agent through <code>RUN</code> steps.", presetRows([["Internet only", "", "fleet default"], ["Internal registry", "IP range 192.0.2.10/32 · TCP 443", "fleet default"]]))}
+    </div>`;
+  const tabs = ["Output", "Workspace", "Bash", "Files", "Browser", "Tasks", "Status", "Metrics"];
+  return shell("carol/data-pipeline", `<div class="ahead"><span class="muted">← Agents</span><span class="nm">carol/data-pipeline</span><span class="phase"><span class="dot"></span>Running</span><span class="ns">hive-7q2mx4</span>
+      <div class="tabs">${tabs.map((t) => `<button class="${t === "Status" ? "on" : ""}">${t}</button>`).join("")}</div></div>
+    <div class="page"><div class="wrap"><div class="ptabs"><a>Overview</a><a>Events</a><a class="on">Egress</a></div>${body}
+    ${notes([
+      "A read-only <b>Egress</b> view in the agent's <b>Status</b> tab, for owners and admins. Every rule says where it comes from: a capability, the admin (Required), or the agent's own choice.",
+      "One block per namespace, because the build namespace has its own selection (D8) and the sandbox repeats the agent's presets.",
+      "Under <b>Open</b> the view shows one line: \"Agent egress is Open on this AgentHive: this agent can connect anywhere the cluster network allows.\"",
+      '<span class="q">Open:</span> a sub-view of the Status tab (shown) or its own top-level tab next to Metrics.',
+    ])}</div></div>`);
+}
+
+// ---------------------------------------------------------------- Harness: Docker build fleet settings
+function harnessBuild() {
+  return shell("harness", `<div class="page"><div class="wrap">
+    <h2>Harness</h2><p class="lead">What agents are made of: definitions, capabilities, toolbox images and skills.</p>
+    <div class="ptabs"><a>Agents</a><a class="on">Capabilities</a><a>Toolbox</a><a>Skills</a></div>
+    <div class="muted" style="font-size:12.5px;margin-bottom:8px">Capabilities › Docker build</div>
+    <div class="ptabs"><a>Overview</a><a class="on">Fleet settings</a><a>Definition</a></div>
+    <div class="card"><div class="card-h"><h3>Build egress</h3><span class="pill accent">applies while Agent egress is Restricted</span>
+      <div class="d">Where image builds may connect: base-image pulls and downloads in <code>RUN</code> steps. Chosen from the <a href="#">egress presets</a> on the Network page.</div></div>
+      <div class="card-b">
+        <div class="field"><label>Default build egress</label>
+          <div class="chk"><span class="box on">✓</span><div>Internet only<div class="sub">Docker Hub, public package registries</div></div></div>
+          <div class="chk"><span class="box on">✓</span><div>Internal registry<div class="sub">→ IP range 192.0.2.10/32 · TCP 443</div></div></div>
+          <div class="chk"><span class="box"></span><div>GitHub and Anthropic <span class="pill violet">Cilium</span></div></div>
+          <div class="chk"><span class="box"></span><div>Unrestricted</div></div></div>
+        <div class="field" style="display:flex;gap:10px;align-items:center"><span class="toggle on"></span><div><b style="font-size:13px">Owners may change build egress</b><div class="help" style="margin:0">Owners choose from the same presets in the agent's Docker build settings. They never write rules.</div></div></div>
+        <div class="callout warn" style="margin:0">${ic("warn")}<div class="grow">An agent with Docker build can reach whatever build egress allows, through <code>RUN</code> steps in the Dockerfiles it writes. NetworkPolicy can't tell BuildKit's own downloads from <code>RUN</code> steps.</div></div>
+      </div>
+      <div class="card-f"><button class="btn pri">Save…</button><span class="muted" style="font-size:12.5px">Applies live to the 4 agents still on the default, after a confirmation.</span></div></div>
+    ${notes([
+      "Build egress lives with the Docker build capability's fleet settings (Harness › Capabilities › Docker build), next to its other fleet settings; the presets themselves stay on the Network page.",
+      "The default starts as <b>Internet only</b> when Agent egress is first switched to Restricted, because most builds need public package and image registries.",
+      "Agents that kept the default follow later changes to it; agents whose owner picked their own list don't.",
+    ])}
+  </div></div>`);
+}
+
+// ---------------------------------------------------------------- Settings pointer
+function settingsPointer() {
+  return shell("settings", `<div class="page"><div class="wrap">
+    <h2>Settings</h2><p class="lead">Fleet-wide settings for this AgentHive.</p>
+    <div class="tiles">
+      <div class="card"><div class="card-h"><h3>Network policy</h3><span class="pill">moved</span></div>
+        <div class="card-b"><p style="margin:0 0 10px;font-size:13px">The ingress mode and peers are now on the <b>Network</b> page, together with agent egress and egress presets.</p><button class="btn">${ic("net")} Open Network</button></div></div>
+      <div class="card"><div class="card-h"><h3>npm registry</h3><div class="d">Upstream for the agent CLI cache.</div></div>
+        <div class="card-b"><span class="sel" style="width:100%">https://registry.npmjs.org</span><div class="help" style="font-size:12px;margin-top:6px">Agents install their CLI from the agent CLI cache; the cache fetches pinned versions from here.</div></div></div>
+      <div class="card"><div class="card-h"><h3>Internal TLS</h3></div><div class="card-b muted" style="font-size:13px">(unchanged)</div></div>
+      <div class="card"><div class="card-h"><h3>Agent metrics</h3></div><div class="card-b muted" style="font-size:13px">(unchanged)</div></div>
+    </div>
+    ${notes([
+      "The Settings page keeps this pointer for a release or two, then drops the tile.",
+      "The npm registry tile's meaning changes with the agent CLI cache (A4): it becomes the cache's upstream. Shown here for context; its exact wording belongs to the CLI cache sub-issue.",
+    ])}
+  </div></div>`);
+}
+
+// ---------------------------------------------------------------- screens
+const N = (t) => t;
+const SCREENS = [
+  ["01-network-open", "Network page · Agent egress Open (after upgrade)", () => networkPage("open", { notes: [
+    "New admin-only <b>Network</b> sidebar item (D9). <b>Ingress</b> is today's Network policy tile, moved from Settings unchanged.",
+    "<b>Agent egress</b> starts <b>Open</b> on every install and upgrade (D2): nothing changes until an admin switches it.",
+    "Presets can be prepared while Open; they apply only once the switch is Restricted. Owners don't see the picker yet.",
+    "The Cilium status line sits next to the switch (D5); the same detection already drives the ingress mode list.",
+    "Built-ins <b>Internet only</b> and <b>Unrestricted</b> are seeded as Optional (D6); here the admin has already made Internet only Required.",
+  ] }) ],
+  ["02-switch-confirm", "Switch to Restricted · confirmation", () => over(networkPage("open", { notes: [
+    "Turning on Restricted is fleet-wide and live, so it gets its own confirmation (D2): what every agent gets, which Default presets are added to existing agents (D3) and the default build egress (D8).",
+    "<span class=\"q\">Proposed here:</span> a best-effort list of agents likely to lose access they use today (e.g. a repository remote on a private address no preset allows). AgentHive can only guess from what it knows (repository URLs, the LLM endpoint); drop it if it's too noisy.",
+    "\"Existing connections may continue until they close\" stays only if the k8s03 check (D7) shows Cilium doesn't cut established connections.",
+  ] }), dialog("Restrict agent egress?", "9 agents · 27 namespaces",
+    `<p style="margin:0 0 10px;font-size:13px">Every agent will be able to connect only to its internal connections (what its capabilities need) and its egress presets. It applies straight away; no restart.</p>
+     <div class="field"><label>Every agent gets</label><ul class="rules"><li><span class="arr">→</span><span class="what"><b>Internet only</b> (required)</span></li></ul></div>
+     <div class="field"><label>Agents that also get Default presets</label><div class="muted" style="font-size:12.5px">They never had a choice, so <b>LLM gateway</b> (default) is added to all 9.</div></div>
+     <div class="field"><label>Build namespaces get the default build egress</label><div class="muted" style="font-size:12.5px">Internet only, Internal registry · 4 agents with Docker build</div></div>
+     <div class="callout warn" style="margin:0">${ic("warn")}<div class="grow"><b>2 agents lose access they use today</b> to addresses no preset allows, as far as AgentHive can tell from their definitions: bob/ci-fixer (internal git remote), erin/scratch (LAN host). Owners can add an Optional preset afterwards.</div></div>`,
+    `<span class="l">Existing connections may continue until they close.</span><button class="btn ghost">Cancel</button><button class="btn pri">Restrict egress</button>`)) ],
+  ["03-network-restricted", "Network page · Restricted, Cilium detected", () => networkPage("restricted", { notes: [
+    "<b>Restricted</b>: every agent namespace, sandbox and build namespace has default-deny egress plus internal connections plus presets (D2, D8).",
+    "The list shows each preset's <b>Attach</b> mode (D3), a readable summary of its rules (D4) and where it's used, including build egress and children lists.",
+    "<b>Cilium</b> badge on presets with host names (D5).",
+  ] }) ],
+  ["04-editor", "Preset editor · LLM gateway, with a warning", () => editor("llm", { notes: [
+    "Rules are YAML: a list of standard <code>NetworkPolicyEgressRule</code> objects (D4). <b>Insert example</b> adds a starting point.",
+    "<b>Allows</b> is the generated summary shown to owners in the picker. <b>Checks</b> = the server's dry-run plus AgentHive's own warnings; warnings don't block saving.",
+    "The warning here is the spike's finding: on Cilium an IP range never matches cluster pods, so an in-cluster service needs a selector.",
+    "<b>Save…</b> opens the confirmation (screen 07), because saving applies live (D7).",
+  ] }) ],
+  ["05-editor-hosts", "Preset editor · host names, Cilium detected", () => editor("hosts", { notes: [
+    "Host names are a separate <code>hosts</code> block with a <b>Cilium only</b> badge (D5), so the standard rules stay portable.",
+    "With Cilium detected the block is enabled and says so; AgentHive renders it as a CiliumNetworkPolicy with <code>toFQDNs</code>.",
+    "The help line covers the usual gotcha: sites depend on other hosts.",
+  ] }) ],
+  ["06-editor-no-cilium", "Preset editor · host names without Cilium", () => editor("hosts", { noCilium: true, notes: [
+    "On a cluster without the CiliumNetworkPolicy CRD the <b>Host names</b> block is shown but disabled, with the explanation and a docs link; the example button is disabled with the same reason.",
+    "Saving a preset with <code>hosts</code> is refused with the same text (the API returns it as the error).",
+    "The summary shows the host lines struck through: they would not apply.",
+  ] }) ],
+  ["07-save-confirm", "Save a preset · live apply confirmation", () => over(editor("llm", { notes: [
+    "Saving applies live (D7): the dialog shows the change as a diff of the readable summary and lists every affected agent.",
+    "Agent and sandbox namespaces only: this preset isn't in any build egress. If it were, the dialog would list those agents separately.",
+  ] }), dialog('Save "LLM gateway"?', "affects 7 agents",
+    `<div class="field"><label>What changes</label><div class="diff"><div class="m">− namespace litellm   TCP 4000</div><div class="p">+ namespace litellm   TCP 4000, 4001</div><div class="p">+ IP range 10.43.0.0/16   all ports   <span class="warn">(1 warning)</span></div></div></div>
+     <div class="callout ok">${ic("check")}<div class="grow">Applies immediately to the agent and sandbox namespaces of these agents: no restart, no Update.</div></div>
+     <div class="field" style="margin:0"><label>Agents</label>${agentsChips(["alice/reviewer", "alice/planner", "bob/ci-fixer", "carol/data-pipeline", "dave/api-tests", "gina/frontend", "frank/release-notes"])}</div>`,
+    `<span class="l">Existing connections may continue until they close.</span><button class="btn ghost">Cancel</button><button class="btn pri">Save and apply</button>`)) ],
+  ["08-required-confirm", "Make a preset Required · confirmation", () => over(networkPage("restricted", { notes: [
+    "Attach mode changes are previewed too (D7): → Required attaches to every agent; Required → Optional/Default removes it from agents that didn't choose it, because Required presets aren't stored on agents (D6).",
+  ] }), dialog('Make "Internal git" Required?', "affects 9 agents",
+    `<p style="margin:0 0 10px;font-size:13px">Every agent gets this preset, and owners can't remove it. 6 agents get access they don't have today:</p>
+     <div class="diff"><div class="p">+ namespace gitea, pods app=gitea   TCP 3000, 22</div></div>
+     ${agentsChips(["alice/reviewer", "bob/docs-bot", "dave/api-tests", "erin/scratch", "frank/release-notes", "gina/frontend"])}
+     <div class="muted" style="font-size:12.5px;margin-top:10px">3 agents already have it (alice/planner, bob/ci-fixer, carol/data-pipeline). If you make it Optional again later, it stays only on agents whose owner chose it.</div>`,
+    `<button class="btn ghost">Cancel</button><button class="btn pri">Make Required and apply</button>`)) ],
+  ["09-apply-failed", "After saving · partial failure", () => networkPage("restricted", {
+    top: `<div class="callout err">${ic("warn")}<div class="grow"><b>"LLM gateway" saved; applied to 6 of 7 agents.</b> 1 failed and will be retried at the next AgentHive start and the next save:
+      <div class="mono" style="margin-top:4px">frank/release-notes (hive-p0d9w1): namespaces "hive-p0d9w1" is being terminated</div></div><button class="btn sm">Retry now</button></div>`,
+    notes: [
+      "Failures are listed per agent, like today's Settings ingress save (D7).",
+      "<span class=\"q\">Proposed here:</span> a <b>Retry now</b> button, so the admin doesn't need another save.",
+    ] }) ],
+  ["10-invalid-preset", "Cilium no longer detected · invalid preset", () => networkPage("restricted", { noCilium: true,
+    banner: `<div style="padding:10px 16px 0"><div class="callout warn" style="margin:0">${ic("warn")}<div class="grow"><b>1 preset is invalid:</b> GitHub and Anthropic uses host names, but Cilium is no longer detected. Its host rules stopped applying, so the 2 agents with it lost that access. They can't be added to more agents.</div></div></div>`,
+    notes: [
+      "If Cilium disappears, presets with host names are marked <b>Invalid</b> (D5). Their host rules stop applying: agents lose that access rather than gain any.",
+      "The status line next to the switch says \"Cilium not detected\".",
+      "In the owners' picker an invalid preset is greyed out with the same reason.",
+    ] }) ],
+  ["11-delete-blocked", "Delete a preset that is in use", () => over(networkPage("restricted", { notes: [
+    "A preset in use can't be deleted (D6): agents, build egress selections, children lists and the fleet default build egress all reference it by name. Same rule as deleting a capability in use.",
+  ] }), dialog('Can\'t delete "Internal registry"', "",
+    `<p style="margin:0 0 10px;font-size:13px">It's still used by:</p>
+     <ul style="margin:0;padding-left:18px;font-size:13px"><li>the <b>default build egress</b> (Harness › Capabilities › Docker build)</li><li>the build egress of 4 agents: alice/reviewer, bob/ci-fixer, carol/data-pipeline, gina/frontend</li></ul>
+     <p class="muted" style="font-size:12.5px;margin:10px 0 0">Remove it from those first. Agents reference presets by name, so a preset in use is never deleted.</p>`,
+    `<button class="btn pri">OK</button>`)) ],
+  ["12-create-capabilities", "Create dialog · Capabilities step", () => capStep({ access: true, notes: [
+    "The picker is on the <b>Capabilities</b> step, shown only while Agent egress is Restricted. <b>Required</b> is locked, <b>Default</b> preselected, <b>Optional</b> unchecked (D3).",
+    "Each preset shows its readable summary, so owners see what they're adding without reading YAML.",
+    "The last line reminds owners that internal connections for capabilities are always there (A2).",
+    "<b>Docker build</b> gets <b>Build egress</b> with the fleet default preselected and the <code>RUN</code> warning (D8). Shown only if the admin lets owners change it.",
+    "<b>AgentHive access</b> gets <b>Egress presets children may use</b>, defaulting to this agent's own presets (D8). Here the owner added Internal git for its children.",
+    '<span class="q">Open:</span> an Egress card at the top of the Capabilities step (shown), or its own step between Capabilities and Skills.',
+  ] }) ],
+  ["13-edit-review", "Edit dialog · only egress changed", () => capStep({ edit: true, notes: [
+    "When only presets change (agent or build egress), the Review step says so and <b>Save</b> applies them immediately, with no restart and no Update (D7).",
+    "Any other change still rolls out by restart as today; the egress part applies immediately either way.",
+  ] }) ],
+  ["14-agent-egress", "Agent page · Egress view", agentEgress],
+  ["15-harness-build", "Harness · Docker build fleet settings: build egress", harnessBuild],
+  ["16-settings-pointer", "Settings · pointer to the Network page", settingsPointer],
+];
+
+// ---------------------------------------------------------------- router
+const sel = document.getElementById("screen");
+SCREENS.forEach(([id, label], i) => { const o = document.createElement("option"); o.value = id; o.textContent = `${String(i + 1).padStart(2, "0")} · ${label}`; sel.appendChild(o); });
+function show(id) {
+  const s = SCREENS.find((x) => x[0] === id) || SCREENS[0];
+  document.getElementById("root").innerHTML = s[2]();
+  sel.value = s[0];
+  const u = new URL(location); u.searchParams.set("s", s[0]); history.replaceState(null, "", u);
+  window.scrollTo(0, 0);
+}
+sel.addEventListener("change", () => show(sel.value));
+const step = (d) => { const i = SCREENS.findIndex((x) => x[0] === sel.value); show(SCREENS[(i + d + SCREENS.length) % SCREENS.length][0]); };
+document.getElementById("prev").onclick = () => step(-1);
+document.getElementById("next").onclick = () => step(1);
+document.addEventListener("keydown", (e) => { if (e.key === "ArrowRight") step(1); if (e.key === "ArrowLeft") step(-1); });
+show(new URLSearchParams(location.search).get("s"));
+</script>
+</body>
+</html>
