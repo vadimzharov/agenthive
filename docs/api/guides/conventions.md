@@ -18,8 +18,8 @@ Authentication depends on the configured mode:
 - `none`: requests have admin access. Anyone who can reach the service can
   administer it; omit the Authorization header.
 - `local`: sign in through the UI or use a session cookie. API keys use
-  `Authorization: Bearer $AH_TOKEN` and are available only in local or proxy
-  mode. Create a personal key while signed in; its value is shown once. Store
+  `Authorization: Bearer $AH_TOKEN` and are available in local, OIDC and
+  proxy modes. Create a personal key while signed in; its value is shown once. Store
   it securely and supply it through a secret manager or secure shell
   mechanism, not in a command containing the literal key.
 - `proxy`: the trusted proxy supplies the caller identity. Follow the
