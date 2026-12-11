@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { api } from "../../lib/api.js";
-import { formatCPU, formatMemory, RANGE_MS } from "../../lib/metrics.js";
+import { formatCPU, formatMemory, formatPodCount, RANGE_MS, showsResourceRequests } from "../../lib/metrics.js";
 import { MetricsChart } from "./MetricsChart.jsx";
 
 const RANGES = ["1h", "6h", "24h", "7d"];
@@ -79,10 +79,10 @@ export function MetricsTab({ instance, status }) {
           const sandboxLatest = component === "Sandbox" ? (series[0]?.points || []).reduce((latest, point) => !latest || +new Date(point.t) > +new Date(latest.t) ? point : latest, null) : null;
           const sandboxPodCount = sandboxLatest?.podCount;
           return <section key={component} className="overflow-hidden rounded-xl border border-border bg-card">
-            <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3"><div className="flex items-baseline gap-3"><b className="text-xs">{label}</b><span className="font-mono text-[10px] text-muted-foreground">{component === "Sandbox" ? `${ns || "sandbox namespace"} · ${sandboxPodCount ?? 0} pods` : `${pods.join(", ")} · ${ns}`}</span></div><span className="text-[10px] text-muted-foreground">{component === "buildkit" ? "Deployment · its own namespace" : component === "Sandbox" ? "Kubernetes sandbox" : isTask ? "Job · one pod per run" : "StatefulSet"}</span></header>
+            <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3"><div className="flex items-baseline gap-3"><b className="text-xs">{label}</b><span className="font-mono text-[10px] text-muted-foreground">{component === "Sandbox" ? `${ns || "sandbox namespace"} · ${formatPodCount(sandboxPodCount ?? 0)}` : `${pods.join(", ")} · ${ns}`}</span></div><span className="text-[10px] text-muted-foreground">{component === "buildkit" ? "Deployment · its own namespace" : component === "Sandbox" ? "Kubernetes sandbox" : isTask ? "Job · one pod per run" : "StatefulSet"}</span></header>
             {(component === "clone" || component === "clone-job") && <div className="px-4 pt-3 text-[11px] text-amber-400">ⓘ short-lived; some runs may have no samples</div>}
             {series.map((s, index) => <div key={`${s.container}-${index}`} className="grid grid-cols-1 gap-4 border-b border-border/70 p-4 last:border-b-0 lg:grid-cols-[145px_minmax(0,1fr)_minmax(0,1fr)]">
-              <div className="space-y-1 text-[11px]"><b className="font-mono text-xs">{s.container}</b><div className="pt-2 text-muted-foreground">requests: CPU {unit(s.requests?.cpuMillicores, formatCPU)} · memory {unit(s.requests?.memoryBytes, formatMemory)}</div><div className="text-muted-foreground">limits: CPU {unit(s.limits?.cpuMillicores, formatCPU)} · memory {unit(s.limits?.memoryBytes, formatMemory)}</div></div>
+              <div className="space-y-1 text-[11px]"><b className="font-mono text-xs">{s.container}</b>{showsResourceRequests(component) && <div className="pt-2 text-muted-foreground">requests: CPU {unit(s.requests?.cpuMillicores, formatCPU)} · memory {unit(s.requests?.memoryBytes, formatMemory)}</div>}<div className="text-muted-foreground">limits: CPU {unit(s.limits?.cpuMillicores, formatCPU)} · memory {unit(s.limits?.memoryBytes, formatMemory)}</div></div>
               <MetricsChart kind="cpu" points={s.points || []} runs={isTask ? s.runs : []} limit={s.limits} request={s.requests} range={range} hover={hover} onHover={setHover} collecting={!unavailable} stopped={instance.spec.stopped && component !== "buildkit"}/>
               <MetricsChart kind="mem" points={s.points || []} runs={isTask ? s.runs : []} limit={s.limits} request={s.requests} range={range} hover={hover} onHover={setHover} collecting={!unavailable} stopped={instance.spec.stopped && component !== "buildkit"}/>
             </div>)}
