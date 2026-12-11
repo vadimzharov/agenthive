@@ -154,7 +154,7 @@ func ownerValidForMode(owner string, authMode AuthMode, proxyTrust, proxyIssuer 
 		return strings.HasPrefix(owner, "local:")
 	}
 	if authMode == AuthModeOIDC {
-		return strings.HasPrefix(owner, "jwt:")
+		return proxyTrust == "jwt" && proxyIssuer != "" && strings.HasPrefix(owner, "jwt:"+proxyIssuer+"#")
 	}
 	if authMode == AuthModeProxy {
 		if proxyTrust == "jwt" && proxyIssuer != "" {

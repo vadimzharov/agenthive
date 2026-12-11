@@ -195,7 +195,7 @@ func (s *Server) makeMiddleware(pattern string, level AccessLevel, sensitiveRead
 				}
 				id.Role = role
 			} else if claims.Role != "" {
-				// Proxy mode: role is embedded in the token.
+				// Proxy and OIDC modes: role is embedded in the short-lived token.
 				id.Role = claims.Role
 			}
 			// Token without "r" falls back to roleFor which returns "user"
@@ -303,7 +303,8 @@ func (s *Server) makeMiddleware(pattern string, level AccessLevel, sensitiveRead
 // s.instanceFor() in the handler (approval point 3).
 func acceptsHTML(r *http.Request) bool {
 	for _, accept := range strings.Split(r.Header.Get("Accept"), ",") {
-		if strings.Contains(strings.ToLower(strings.TrimSpace(strings.SplitN(accept, ";", 2)[0])), "text/html") {
+		mediaType := strings.ToLower(strings.TrimSpace(strings.SplitN(accept, ";", 2)[0]))
+		if mediaType == "text/html" || mediaType == "application/xhtml+xml" {
 			return true
 		}
 	}

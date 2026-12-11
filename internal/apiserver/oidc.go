@@ -57,6 +57,10 @@ func NewOIDCAuthenticator(ctx context.Context, config OIDCConfig, sessionKey []b
 	if config.IssuerURL == "" || config.ClientID == "" || config.ClientSecret == "" || config.RedirectURL == "" {
 		return nil, errors.New("oidc issuer URL, client ID, client secret and redirect URL are required")
 	}
+	redirect, err := url.Parse(config.RedirectURL)
+	if err != nil || !redirect.IsAbs() || redirect.Host == "" || (redirect.Scheme != "https" && redirect.Hostname() != "localhost") {
+		return nil, errors.New("OIDC redirect URL must be HTTPS (HTTP is allowed only for localhost)")
+	}
 	if config.SessionTTL <= 0 {
 		config.SessionTTL = 12 * time.Hour
 	}
@@ -74,6 +78,9 @@ func NewOIDCAuthenticator(ctx context.Context, config OIDCConfig, sessionKey []b
 	}
 	if config.Claims.Groups == "" {
 		config.Claims.Groups = "groups"
+	}
+	if len(config.AdminGroups) == 0 && len(config.AdminUsers) == 0 {
+		return nil, errors.New("auth.oidc.adminGroups or auth.oidc.adminUsers must contain at least one administrator")
 	}
 	provider, err := oidc.NewProvider(ctx, config.IssuerURL)
 	if err != nil {
@@ -154,7 +161,9 @@ func (a *OIDCAuthenticator) HandleCallback(w http.ResponseWriter, r *http.Reques
 		a.callbackError(w, "The identity provider did not return an authorization code.")
 		return
 	}
-	token, err := a.oauth.Exchange(r.Context(), code, oauth2.VerifierOption(flow.Verifier))
+	client := oauth2.NewClient(r.Context(), nil)
+	ctx := context.WithValue(r.Context(), oauth2.HTTPClient, client)
+	token, err := a.oauth.Exchange(ctx, code, oauth2.VerifierOption(flow.Verifier))
 	if err != nil {
 		a.callbackError(w, "The authorization code could not be exchanged.")
 		return
@@ -200,9 +209,9 @@ func (a *OIDCAuthenticator) HandleLogout(w http.ResponseWriter, r *http.Request)
 	clearSessionCookie(w)
 	logoutURL := ""
 	if a.endSessionURL != "" {
-		if endpoint, err := url.Parse(a.endSessionURL); err == nil {
+		if endpoint, err := url.Parse(a.endSessionURL); err == nil && endpoint.IsAbs() {
 			redirect := ""
-			if callback, err := url.Parse(a.config.RedirectURL); err == nil {
+			if callback, err := url.Parse(a.config.RedirectURL); err == nil && callback.IsAbs() {
 				redirect = callback.Scheme + "://" + callback.Host + "/"
 			}
 			query := endpoint.Query()

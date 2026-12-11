@@ -46,6 +46,12 @@ func (s *Server) canSignIn(subject string) bool {
 		}
 		_, known := s.localAuth.RoleForSubject(subject)
 		return known
+	case AuthModeOIDC:
+		if s.oidcAuth == nil {
+			return false
+		}
+		_, known := s.oidcAuth.RoleForSubject(subject)
+		return known
 	case AuthModeProxy:
 		switch s.proxyAuth.(type) {
 		case *JWTAuthenticator:
