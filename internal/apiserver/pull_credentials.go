@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/actor"
 	"github.com/vadimzharov/agenthive/internal/credentials"
 	"github.com/vadimzharov/agenthive/internal/instances"
 )
@@ -95,6 +96,9 @@ func (s *Server) adminOwnedPullCredential(ctx context.Context, id string) error 
 	}
 	if roleFromContext(ctx) != "admin" {
 		return fmt.Errorf("pull credential %q must be owned by an admin", id)
+	}
+	if owner == instances.EffectiveOwner(actor.From(ctx)) {
+		return nil
 	}
 	if s.authMode == AuthModeLocal {
 		for _, admin := range s.configuredAdminUsers {

@@ -91,6 +91,36 @@ func TestAdminOwnedPullCredentialProxyEmailAndSubject(t *testing.T) {
 	}
 }
 
+func TestAdminOwnedPullCredentialGroupOnlyAdminCanUseOwnCredential(t *testing.T) {
+	s := newTestServer(t)
+	s.creds = credentials.NewManager(s.k8s, testNS)
+	s.authMode = AuthModeProxy
+	// The caller receives admin through a group, so neither owner is
+	// resolvable from configuredAdminUsers. The request actor still identifies
+	// which credential is the caller's own.
+	s.configuredAdminUsers = nil
+	groupAdmin := withIdentity(actor.With(context.Background(), "proxy:group-admin"), Identity{Subject: "proxy:group-admin"}, "admin")
+	create := func(owner, name string) string {
+		t.Helper()
+		cred, err := s.creds.Create(actor.With(context.Background(), owner), credentials.CreateRequest{
+			Name: name, Kind: credentials.KindRegistry, RegistryServer: "registry.example",
+			RegistryUsername: "user", RegistryPassword: "value",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cred.ID
+	}
+	own := create("proxy:group-admin", "own-registry")
+	other := create("proxy:another-group-admin", "other-registry")
+	if err := s.adminOwnedPullCredential(groupAdmin, own); err != nil {
+		t.Fatalf("group-only admin's own credential rejected: %v", err)
+	}
+	if err := s.adminOwnedPullCredential(groupAdmin, other); err == nil {
+		t.Fatal("another group-only admin's credential accepted")
+	}
+}
+
 func TestPullCredentialWriteHandlersRejectMissingCredential(t *testing.T) {
 	s := newTestServer(t)
 	s.creds = credentials.NewManager(s.k8s, testNS)
