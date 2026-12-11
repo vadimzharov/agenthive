@@ -7,15 +7,17 @@ import { Input, Textarea } from "../ui/input";
 import { Button } from "../ui/button";
 import { countAgentsWithToolboxImage } from "./toolboxUsage.js";
 
-export function ToolboxImagesTable({ instances = [] }) {
+export function ToolboxImagesTable({ instances = [], onNavigate }) {
   const [images, setImages] = useState([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
+  const [builds, setBuilds] = useState([]);
 
   useEffect(() => {
     api.getHarnessToolImages().then(setImages).catch((err) => setError(err.message)).finally(() => setLoading(false));
+    api.listImageBuilds().then(setBuilds).catch(() => {});
   }, []);
 
   function update(i, field, value) {
@@ -47,7 +49,7 @@ export function ToolboxImagesTable({ instances = [] }) {
     setError("");
     setSaving(true);
     try {
-      const saved = await api.setHarnessToolImages(images.map((img) => ({ name: img.name.trim(), repository: img.repository.trim(), tag: img.tag.trim(), description: img.description?.trim() || "", isDefault: !!img.isDefault })));
+      const saved = await api.setHarnessToolImages(images.map((img) => ({ name: img.name.trim(), repository: img.repository.trim(), tag: img.tag.trim(), description: img.description?.trim() || "", isDefault: !!img.isDefault, sourceBuild: img.sourceBuild || "" })));
       setImages(saved);
       setJustSaved(true);
     } catch (err) {
@@ -65,13 +67,14 @@ export function ToolboxImagesTable({ instances = [] }) {
       {loading ? <p className="text-sm text-muted-foreground py-4">Loading…</p> : (
         <Card className="overflow-hidden">
           <Table>
-            <Thead><Tr><Th>Name</Th><Th>Repository</Th><Th>Tag</Th><Th>Description (shown to owners)</Th><Th>Used by</Th><Th>Default</Th><Th></Th></Tr></Thead>
+            <Thead><Tr><Th>Name</Th><Th>Repository</Th><Th>Tag</Th><Th>Built by</Th><Th>Description (shown to owners)</Th><Th>Used by</Th><Th>Default</Th><Th></Th></Tr></Thead>
             <Tbody>
-              {images.length === 0 ? <Tr><Td colSpan={7} className="text-muted-foreground">No agent tools images configured yet.</Td></Tr> : images.map((img, i) => (
+              {images.length === 0 ? <Tr><Td colSpan={8} className="text-muted-foreground">No agent tools images configured yet.</Td></Tr> : images.map((img, i) => (
                 <Tr key={i}>
                   <Td><Input value={img.name} onChange={(event) => update(i, "name", event.target.value)} placeholder="Default" /></Td>
                   <Td><Input value={img.repository} onChange={(event) => update(i, "repository", event.target.value)} placeholder="registry.example.com/agent-tools" /></Td>
                   <Td><Input value={img.tag} onChange={(event) => update(i, "tag", event.target.value)} placeholder="v0.1.2" /></Td>
+                  <Td>{img.sourceBuild ? (() => { const source = builds.find((build) => build.id === img.sourceBuild); return source ? <button className="text-accent hover:underline" onClick={() => onNavigate?.({ type: "image-build", id: source.id })}>built by {source.recipe}</button> : <span className="font-mono text-xs">{img.sourceBuild}</span>; })() : "—"}</Td>
                  <Td><Textarea rows={2} className="min-w-[200px] resize-y" value={img.description ?? img.comment ?? ""} onChange={(event) => update(i, "description", event.target.value)} placeholder="What&apos;s different about this one" /></Td>
                     <Td className="text-center">{countAgentsWithToolboxImage(img, instances) || "—"}</Td>
                     <Td className="text-center"><input type="radio" name="default-harness-tool-image" checked={!!img.isDefault} onChange={() => setDefault(i)} title="Use as the default agent tools image" /></Td>

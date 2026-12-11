@@ -6,6 +6,10 @@ import { Button } from "../ui/button";
 import { BuildTargetTab } from "./BuildTargetTab";
 import { NewRecipeDialog } from "./NewRecipeDialog";
 import { RecipeEditor } from "./RecipeEditor";
+import { BuildDialog } from "./BuildDialog";
+import { BuildsTab } from "./BuildsTab";
+import { BuildPage } from "./BuildPage";
+import { AddToolboxDialog } from "./AddToolboxDialog";
 
 function Tabs({ tab, setTab }) {
   return (
@@ -27,7 +31,7 @@ function Tabs({ tab, setTab }) {
   );
 }
 
-export function ImagesPage({ onNavigate }) {
+export function ImagesPage({ onNavigate, buildId }) {
   const [tab, setTab] = useState("Recipes");
   const [recipes, setRecipes] = useState([]);
   const [target, setTarget] = useState({
@@ -43,6 +47,10 @@ export function ImagesPage({ onNavigate }) {
   const [notice, setNotice] = useState("");
   const [selected, setSelected] = useState(null);
   const [newOpen, setNewOpen] = useState(false);
+  const [building, setBuilding] = useState(null);
+  const [addBuild, setAddBuild] = useState(null);
+  const [conflictBuild, setConflictBuild] = useState(null);
+  const [failingLine, setFailingLine] = useState(null);
   const refresh = async () => {
     setLoading(true);
     setError("");
@@ -72,6 +80,11 @@ export function ImagesPage({ onNavigate }) {
   useEffect(() => {
     refresh();
   }, []);
+  useEffect(() => {
+    if (!buildHistory.some((build) => build.status === "Pending" || build.status === "Running")) return undefined;
+    const timer = setInterval(() => api.listImageBuilds().then(setBuildHistory).catch(() => {}), 5000);
+    return () => clearInterval(timer);
+  }, [buildHistory]);
   async function saveRecipe(recipe) {
     const saved = await api.updateImageRecipe(recipe.name, recipe);
     setRecipes(await api.listImageRecipes());
@@ -84,6 +97,26 @@ export function ImagesPage({ onNavigate }) {
     setRecipes(await api.listImageRecipes());
     setNewOpen(false);
     setSelected(created);
+  }
+  async function startBuild(recipe, tag) {
+    const build = await api.startImageBuild(recipe.name, { tag });
+    setBuildHistory((current) => [build, ...current]);
+    onNavigate({ type: "image-build", id: build.id });
+    return build;
+  }
+  async function saveToolboxCatalog(rows) {
+    const saved = await api.setHarnessToolImages(rows);
+    setToolboxCatalog(saved || rows);
+  }
+
+  if (buildId) {
+    return <BuildPage
+      id={buildId}
+      onBack={() => { setTab("Builds"); onNavigate({ type: "images" }); }}
+      onBuildAgain={async (recipeName) => { const recipe = await api.getImageRecipe(recipeName); setBuilding(recipe); onNavigate({ type: "images" }); }}
+      onOpenRecipe={async (recipeName, line) => { const recipe = await api.getImageRecipe(recipeName); setFailingLine(line || null); setSelected(recipe); onNavigate({ type: "images" }); }}
+      onAddToCatalog={setAddBuild}
+    />;
   }
   return (
     <div className="max-w-6xl mx-auto space-y-4">
@@ -129,7 +162,7 @@ export function ImagesPage({ onNavigate }) {
           onNavigate={onNavigate}
         />
       ) : tab === "Builds" ? (
-        <Card className="p-6 text-sm text-muted-foreground">Build history will appear here.</Card>
+        <BuildsTab builds={buildHistory} onOpen={(build) => onNavigate({ type: "image-build", id: build.id })} />
       ) : selected ? (
         <RecipeEditor
           recipe={selected}
@@ -139,6 +172,8 @@ export function ImagesPage({ onNavigate }) {
           buildHistory={buildHistory}
           onBack={() => setSelected(null)}
           onSave={saveRecipe}
+          onBuild={setBuilding}
+          failingLine={failingLine}
           onReload={async () => {
             const latest = await api.getImageRecipe(selected.name);
             setSelected(latest);
@@ -190,7 +225,7 @@ export function ImagesPage({ onNavigate }) {
                         : "Build target not set"}
                     </td>
                     <td className="p-3 text-right">
-                      <Button variant="secondary" size="sm" disabled title="available soon">
+                      <Button variant="secondary" size="sm" disabled={!target.registry} onClick={() => setBuilding(r)}>
                         Build
                       </Button>
                     </td>
@@ -211,6 +246,23 @@ export function ImagesPage({ onNavigate }) {
           )}
         </>
       )}
+      {building && <BuildDialog
+        recipe={building}
+        target={target}
+        onClose={() => setBuilding(null)}
+        onStart={startBuild}
+        onNoTarget={() => { setBuilding(null); setTab("Build target"); }}
+        onBuildConflict={async () => {
+          const builds = await api.listImageBuilds();
+          setBuildHistory(builds);
+          setConflictBuild(builds.find((build) => build.recipe === building.name && ["Pending", "Running"].includes(build.status)) || null);
+        }}
+      />}
+      {conflictBuild && <Card role="alert" className="fixed bottom-4 right-4 z-40 max-w-md p-4 shadow-lg">
+        <p className="text-sm">A build of this recipe is already running. <button className="underline" onClick={() => { onNavigate({ type: "image-build", id: conflictBuild.id }); setConflictBuild(null); }}>Open that build</button></p>
+        <Button variant="ghost" size="sm" onClick={() => setConflictBuild(null)}>Dismiss</Button>
+      </Card>}
+      {addBuild && <AddToolboxDialog build={addBuild} images={toolboxCatalog} onClose={() => setAddBuild(null)} onSave={saveToolboxCatalog} />}
     </div>
   );
 }

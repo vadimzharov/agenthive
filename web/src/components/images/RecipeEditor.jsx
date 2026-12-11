@@ -24,6 +24,8 @@ export function RecipeEditor({
   onBack,
   onSave,
   onReload,
+  onBuild,
+  failingLine,
 }) {
   const [recipe, setRecipe] = useState(original);
   const [savedRecipe, setSavedRecipe] = useState(original);
@@ -115,6 +117,19 @@ export function RecipeEditor({
             <Save className="h-4 w-4" />
             Save
           </Button>
+          <Button disabled={busy || !target.registry} onClick={async () => {
+            const invalid = validateRecipe(recipe.name, recipe.repository);
+            if (invalid) return setError(invalid);
+            setBusy(true);
+            setError("");
+            try {
+              const saved = await onSave({ ...recipe, baseToolbox: recipe.baseToolbox || { source: "" } });
+              setRecipe(saved || recipe);
+              setSavedRecipe(saved || recipe);
+              onBuild(saved || recipe);
+            } catch (saveError) { setError(errorMessage(saveError)); }
+            finally { setBusy(false); }
+          }}>Save and build</Button>
         </div>
       </div>
       <p className="mb-4 text-sm text-muted-foreground">{recipe.description}</p>
@@ -123,6 +138,7 @@ export function RecipeEditor({
           <DockerfileEditor
             saved={savedRecipe.dockerfile || ""}
             value={recipe.dockerfile || ""}
+            failingLine={failingLine}
             changed={changed}
             onChange={(dockerfile) => setRecipe((current) => ({ ...current, dockerfile }))}
           />

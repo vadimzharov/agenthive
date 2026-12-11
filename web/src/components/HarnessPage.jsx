@@ -29,7 +29,7 @@ const TABS = [
   { id: "skills", label: "Skills" },
 ];
 
-export function HarnessPage({ instances = [] }) {
+export function HarnessPage({ instances = [], onNavigate }) {
   const [tab, setTab] = useState("catalog");
   const [detailId, setDetailId] = useState(null);
   const [detailTab, setDetailTab] = useState("overview");
@@ -130,7 +130,7 @@ export function HarnessPage({ instances = [] }) {
       {tab === "agents" && <AgentDefinitionsSection instances={instances} onDirtyChange={setAgentDefinitionsDirty} />}
       {tab === "toolbox" && (
         <>
-          <ToolboxImagesTable instances={instances} />
+          <ToolboxImagesTable instances={instances} onNavigate={onNavigate} />
           <HarnessRuntimeImageSection />
         </>
       )}

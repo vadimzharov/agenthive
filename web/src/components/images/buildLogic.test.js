@@ -17,7 +17,7 @@ test("parses BuildKit Dockerfile line markers", () => {
 });
 
 test("formats target refs, digests and catalog prefill", () => {
-  const reference = buildReference("registry.example/team/", "/tools", "stable");
+  const reference = buildReference("https://registry.example/team/", "/tools", "stable");
   assert.equal(reference, "registry.example/team/tools:stable");
   const build = { id: "build-1", recipe: "tools", reference, digest: "sha256:abcd" };
   assert.equal(buildDigestReference(reference, build.digest), "registry.example/team/tools@sha256:abcd");

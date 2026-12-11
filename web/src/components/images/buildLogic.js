@@ -18,18 +18,24 @@ export function dockerfileLineFromError(error) {
 }
 
 export function buildReference(target, repository, tag) {
-  return `${String(target || "").replace(/\/+$/, "")}/${String(repository || "").replace(/^\/+/, "")}:${tag}`;
+  const registry = String(target || "").replace(/^https?:\/\//, "").replace(/\/+$/, "");
+  return `${registry}/${String(repository || "").replace(/^\/+/, "")}:${tag}`;
 }
 
 export function buildDigestReference(reference, digest) {
+  if (!digest && reference.includes("@")) return reference;
   if (!digest) return "";
   const image = reference.split("@")[0];
   const lastColon = image.lastIndexOf(":");
   return `${lastColon >= 0 ? image.slice(0, lastColon) : image}@${digest}`;
 }
 
+export function buildTagReference(reference) {
+  return String(reference || "").split("@")[0];
+}
+
 export function catalogPrefill(build, repository, digest = false) {
-  const ref = digest ? buildDigestReference(build.reference, build.digest) : build.reference;
+  const ref = digest ? buildDigestReference(build.reference, build.digest) : buildTagReference(build.reference);
   const withoutDigest = ref.split("@")[0];
   const colon = withoutDigest.lastIndexOf(":");
   return {
