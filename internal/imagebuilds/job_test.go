@@ -58,7 +58,7 @@ func TestBuildJobObjectsTypedSecurityResourcesAndMounts(t *testing.T) {
 	if pod.Annotations["container.apparmor.security.beta.kubernetes.io/buildkit"] != "unconfined" {
 		t.Fatalf("annotations = %#v", pod.Annotations)
 	}
-	if c.TerminationMessagePath != "/dev/termination-log" || c.TerminationMessagePolicy != corev1.TerminationMessageFallbackToLogsOnError || !strings.Contains(c.Command[2], "--metadata-file=/tmp/build-metadata.json") {
+	if c.TerminationMessagePath != "/dev/termination-log" || c.TerminationMessagePolicy != corev1.TerminationMessageFallbackToLogsOnError || !strings.Contains(c.Command[2], "--metadata-file=/tmp/build-metadata.json") || !strings.Contains(c.Command[2], `"containerimage.digest"[[:space:]]*:`) {
 		t.Fatalf("termination output command = %#v", c.Command)
 	}
 	if !strings.Contains(c.Command[2], "--opt=build-arg:TOOLBOX_IMAGE=registry.example/base:1") {
