@@ -1,0 +1,218 @@
+package apiserver
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/vadimzharov/agenthive/internal/actor"
+	"github.com/vadimzharov/agenthive/internal/credentials"
+	"github.com/vadimzharov/agenthive/internal/imagebuilds"
+	"github.com/vadimzharov/agenthive/internal/instances"
+)
+
+func imageBuildAdminContext() context.Context {
+	return withIdentity(actor.WithRole(actor.With(context.Background(), "local:admin"), "admin"), Identity{Subject: "local:admin"}, "admin")
+}
+
+func TestImageRecipeHandlersCRUDResetAndEdited(t *testing.T) {
+	s := newTestServer(t)
+	s.imageRecipes = imagebuilds.NewStore(s.k8s, testNS)
+	if err := s.imageRecipes.Seed(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	ctx := imageBuildAdminContext()
+	seed, _ := imagebuilds.SeedByName(imagebuilds.ExtendDefaultToolboxSeed)
+	call := func(method, path, body string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(method, path, strings.NewReader(body)).WithContext(ctx)
+		if strings.Contains(path, "{name}") {
+			req.SetPathValue("name", seed.Name)
+		}
+		w := httptest.NewRecorder()
+		switch method + " " + path {
+		case "POST /api/images/recipes":
+			s.handleCreateImageRecipe(w, req)
+		case "PUT /api/images/recipes/{name}":
+			req.SetPathValue("name", seed.Name)
+			s.handleUpdateImageRecipe(w, req)
+		case "POST /api/images/recipes/{name}/reset":
+			req.SetPathValue("name", seed.Name)
+			s.handleResetImageRecipe(w, req)
+		}
+		return w
+	}
+	created := call(http.MethodPost, "/api/images/recipes", `{"name":"scratch-recipe","description":"scratch","repository":"scratch","dockerfile":"FROM scratch","baseToolbox":{"source":"builtin"}}`)
+	if created.Code != http.StatusCreated {
+		t.Fatalf("create status %d: %s", created.Code, created.Body.String())
+	}
+	var recipe imagebuilds.Recipe
+	if err := json.Unmarshal(created.Body.Bytes(), &recipe); err != nil {
+		t.Fatal(err)
+	}
+	if recipe.Name != "scratch-recipe" || recipe.BuiltIn || recipe.Edited {
+		t.Fatalf("new custom recipe = %+v", recipe)
+	}
+	if _, err := s.imageRecipes.Get(context.Background(), seed.Name); err != nil {
+		t.Fatalf("seeded recipe missing: %v", err)
+	}
+	updatedBody, _ := json.Marshal(imagebuilds.Recipe{Name: seed.Name, Description: "changed", Repository: seed.Repository, Dockerfile: seed.Dockerfile, BaseToolbox: seed.BaseToolbox})
+	updated := call(http.MethodPut, "/api/images/recipes/{name}", string(updatedBody))
+	if updated.Code != http.StatusOK {
+		t.Fatalf("update status %d: %s", updated.Code, updated.Body.String())
+	}
+	if err := json.Unmarshal(updated.Body.Bytes(), &recipe); err != nil {
+		t.Fatal(err)
+	}
+	if !recipe.Edited {
+		t.Fatal("updated built-in recipe should report edited=true")
+	}
+	reset := call(http.MethodPost, "/api/images/recipes/{name}/reset", "")
+	if reset.Code != http.StatusOK {
+		t.Fatalf("reset status %d: %s", reset.Code, reset.Body.String())
+	}
+	recipe = imagebuilds.Recipe{}
+	if err := json.Unmarshal(reset.Body.Bytes(), &recipe); err != nil {
+		t.Fatal(err)
+	}
+	if recipe.Edited || recipe.Description != seed.Description {
+		t.Fatalf("reset did not restore seed: edited=%v descriptionEqual=%v dockerfileEqual=%v", recipe.Edited, recipe.Description == seed.Description, recipe.Dockerfile == seed.Dockerfile)
+	}
+}
+
+func TestImageRecipeHandlerValidationReturns400(t *testing.T) {
+	s := newTestServer(t)
+	s.imageRecipes = imagebuilds.NewStore(s.k8s, testNS)
+	if err := s.imageRecipes.Seed(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/images/recipes", strings.NewReader(`{"name":"bad name","description":"x","repository":"repo","dockerfile":"FROM scratch","baseToolbox":{"source":"builtin"}}`)).WithContext(imageBuildAdminContext())
+	w := httptest.NewRecorder()
+	s.handleCreateImageRecipe(w, req)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("invalid recipe status %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestImageBuildRoutesForbidNonAdmins(t *testing.T) {
+	s := newAuthTestServer()
+	s.authMode = AuthModeLocal
+	s.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:user", Role: "user"}}
+	for _, route := range []struct {
+		method, path string
+		level        AccessLevel
+		handler      http.HandlerFunc
+	}{
+		{"GET", "/api/images/recipes", admin, s.handleListImageRecipes},
+		{"POST", "/api/images/recipes", admin, s.handleCreateImageRecipe},
+		{"GET", "/api/images/recipes/{name}", admin, s.handleGetImageRecipe},
+		{"PUT", "/api/images/recipes/{name}", admin, s.handleUpdateImageRecipe},
+		{"DELETE", "/api/images/recipes/{name}", admin, s.handleDeleteImageRecipe},
+		{"POST", "/api/images/recipes/{name}/reset", admin, s.handleResetImageRecipe},
+		{"GET", "/api/settings/image-build-target", admin, s.handleGetImageBuildTarget},
+		{"PUT", "/api/settings/image-build-target", admin, s.handleSetImageBuildTarget},
+		{"POST", "/api/settings/image-build-target/check", admin, s.handleCheckImageBuildTarget},
+	} {
+		s.route(route.method+" "+route.path, route.level, route.handler)
+	}
+	for _, tc := range []struct{ method, path string }{
+		{"GET", "/api/images/recipes"}, {"POST", "/api/images/recipes"},
+		{"GET", "/api/images/recipes/x"}, {"PUT", "/api/images/recipes/x"},
+		{"DELETE", "/api/images/recipes/x"}, {"POST", "/api/images/recipes/x/reset"},
+		{"GET", "/api/settings/image-build-target"}, {"PUT", "/api/settings/image-build-target"},
+		{"POST", "/api/settings/image-build-target/check"},
+	} {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(`{}`))
+		req.Header.Set("Content-Type", "application/json")
+		s.mux.ServeHTTP(w, req)
+		if w.Code != http.StatusForbidden {
+			t.Errorf("%s %s status %d, want 403", tc.method, tc.path, w.Code)
+		}
+	}
+}
+
+func TestImageBuildTargetRejectsNonAdminCredential(t *testing.T) {
+	s := newTestServer(t)
+	s.creds = credentials.NewManager(s.k8s, testNS)
+	s.agentSettings = instances.NewAgentSettingsStore(s.k8s, testNS)
+	userCtx := withIdentity(actor.WithRole(actor.With(context.Background(), "local:user"), "user"), Identity{Subject: "local:user"}, "user")
+	cred, err := s.creds.Create(userCtx, credentials.CreateRequest{Name: "private-registry", Kind: credentials.KindRegistry, RegistryServer: "https://registry.example.com", RegistryUsername: "user", RegistryPassword: "password"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := json.Marshal(instances.ImageBuildTarget{Registry: "https://registry.example.com/team", Credential: cred.ID})
+	w := httptest.NewRecorder()
+	s.handleSetImageBuildTarget(w, httptest.NewRequest(http.MethodPut, "/api/settings/image-build-target", strings.NewReader(string(body))).WithContext(imageBuildAdminContext()))
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("non-admin-owned credential status %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestCheckRegistryPushAccessAuthChallenges(t *testing.T) {
+	jwt := func(actions ...string) string {
+		claims, _ := json.Marshal(map[string]any{"access": []any{map[string]any{"type": "repository", "name": "team/image", "actions": actions}}})
+		return "e30." + base64.RawURLEncoding.EncodeToString(claims) + ".signature"
+	}
+	for _, tc := range []struct {
+		name, challenge, token        string
+		noAuth, basic, badCredentials bool
+		wantOK, wantPush              bool
+	}{
+		{name: "bearer push granted", challenge: `Bearer realm="/token",service="registry.test"`, token: jwt("pull", "push"), wantOK: true, wantPush: true},
+		{name: "bearer push denied", challenge: `Bearer realm="/token",service="registry.test"`, token: jwt("pull"), wantOK: true, wantPush: false},
+		{name: "bad credentials", challenge: `Bearer realm="/token",service="registry.test"`, badCredentials: true},
+		{name: "no auth", noAuth: true, wantOK: true, wantPush: false},
+		{name: "basic auth", challenge: `Basic realm="registry.test"`, basic: true, wantOK: true, wantPush: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/v2/" {
+					if tc.noAuth {
+						w.WriteHeader(http.StatusOK)
+						return
+					}
+					if tc.basic {
+						user, password, ok := r.BasicAuth()
+						if ok && user == "user" && password == "password" {
+							w.WriteHeader(http.StatusOK)
+							return
+						}
+						w.Header().Set("WWW-Authenticate", tc.challenge)
+						w.WriteHeader(http.StatusUnauthorized)
+						return
+					}
+					w.Header().Set("WWW-Authenticate", tc.challenge)
+					w.WriteHeader(http.StatusUnauthorized)
+					return
+				}
+				if r.URL.Path == "/token" {
+					gotUser, gotPassword, _ := r.BasicAuth()
+					if tc.badCredentials || gotUser != "user" || gotPassword != "password" {
+						w.WriteHeader(http.StatusUnauthorized)
+						return
+					}
+					if r.URL.Query().Get("service") != "registry.test" || r.URL.Query().Get("scope") != "repository:team/image:push,pull" {
+						t.Errorf("token request query = %s", r.URL.RawQuery)
+					}
+					_, _ = fmt.Fprintf(w, `{"token":%q}`, tc.token)
+					return
+				}
+				http.NotFound(w, r)
+			}))
+			defer server.Close()
+			got := checkRegistryPushAccess(server.URL, server.URL+"/team/image", "user", "password")
+			if got.OK != tc.wantOK || got.PushGranted != tc.wantPush {
+				t.Fatalf("result = %+v, want ok=%v pushGranted=%v", got, tc.wantOK, tc.wantPush)
+			}
+			if strings.Contains(fmt.Sprint(got), "password") {
+				t.Fatal("result exposed credential")
+			}
+		})
+	}
+}

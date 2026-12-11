@@ -299,7 +299,7 @@ func checkRegistryPushAccess(server, registry, username, password string) regist
 	status := resp.StatusCode
 	resp.Body.Close()
 	if status == http.StatusOK {
-		return registryCheckResult{OK: true, PushGranted: true}
+		return registryCheckResult{OK: true}
 	}
 	if status != http.StatusUnauthorized {
 		return registryCheckResult{Error: fmt.Sprintf("registry ping returned %d", status)}
@@ -316,7 +316,7 @@ func checkRegistryPushAccess(server, registry, username, password string) regist
 		if resp.StatusCode != http.StatusOK {
 			return registryCheckResult{Error: fmt.Sprintf("registry rejected credentials (status %d)", resp.StatusCode)}
 		}
-		return registryCheckResult{OK: true, PushGranted: true}
+		return registryCheckResult{OK: true}
 	}
 	if !strings.HasPrefix(strings.ToLower(challenge), "bearer ") {
 		return registryCheckResult{Error: "registry returned an unsupported authentication challenge"}
@@ -330,6 +330,7 @@ func checkRegistryPushAccess(server, registry, username, password string) regist
 	if err != nil {
 		return registryCheckResult{Error: "registry returned an invalid token realm"}
 	}
+	tokenURL = base.ResolveReference(tokenURL)
 	query := tokenURL.Query()
 	if service := params["service"]; service != "" {
 		query.Set("service", service)
@@ -365,7 +366,7 @@ func checkRegistryPushAccess(server, registry, username, password string) regist
 		return registryCheckResult{Error: "registry returned an unreadable access token"}
 	}
 	if !granted {
-		return registryCheckResult{Error: "registry credential does not grant push access"}
+		return registryCheckResult{OK: true, Error: "registry credential does not grant push access"}
 	}
 	return registryCheckResult{OK: true, PushGranted: true}
 }
