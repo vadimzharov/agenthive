@@ -17,8 +17,9 @@ status code.
 ## Prerequisites
 
 - A running AgentHive instance reachable from the client machine.
-- AgentHive configured with `auth.mode=local`, `auth.mode=proxy`, or
-  `auth.mode=none`. Local and proxy modes require a `full`-scope API key;
+- AgentHive configured with `auth.mode=local`, `auth.mode=oidc`,
+  `auth.mode=proxy`, or `auth.mode=none`. Local, OIDC and proxy modes require
+  a `full`-scope API key;
   `none` mode requires no token because the server accepts every caller as an
   administrator. Read-only keys cannot create instances, submit tasks, or
   delete resources.
@@ -37,7 +38,7 @@ status code.
 - POSIX shell, `curl`, and `jq` on the client machine.
 
 The script uses environment variables for API authentication, gateway
-configuration, config selection, and credential ID. In local or proxy mode,
+configuration, config selection, and credential ID. In local, OIDC or proxy mode,
 populate the API key from a secret manager or another secure input method.
 Do not paste it into the script, a command history, or shell tracing output.
 The provider secret is stored in an AgentHive credential; only its ID is
@@ -51,7 +52,7 @@ see [OpenCode credentials](../../use/create-edit-agent.md#llm-gateway-credential
 
 ```sh
 export AH='https://<agenthive-host>'
-# For local/proxy auth, populate AH_TOKEN securely. Leave it unset for none mode.
+# For local/OIDC/proxy auth, populate AH_TOKEN securely. Leave it unset for none mode.
 # AUTH_MODE defaults to local; set it to none only when the server uses auth.mode=none.
 ```
 
@@ -450,13 +451,13 @@ printf 'Done.\n'
 
 ## Safety notes
 
-- **No real secrets in output.** In local or proxy mode, the script reads
+- **No real secrets in output.** In local, OIDC or proxy mode, the script reads
   `AH_TOKEN` from the environment and passes it in an `Authorization` header.
   In `none` mode no token is required and no `Authorization` header is sent.
   The script never prints the token value, provider secret, or task output to
   stdout. Task output is written to a new caller-selected file with
   `umask 077`; an existing path is never overwritten.
-- **Only caller-owned resources.** In local/proxy mode, the script filters
+- **Only caller-owned resources.** In local/OIDC/proxy mode, the script filters
   saved configs by the authenticated subject. In `none` mode, the server
   returns all configs; some may have been created while the server used a
   different auth mode and therefore carry a non-`none:` owner. The script
