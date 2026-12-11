@@ -20,6 +20,7 @@ import (
 )
 
 var podMetricsGVR = schema.GroupVersionResource{Group: "metrics.k8s.io", Version: "v1beta1", Resource: "pods"}
+var podsGVR = schema.GroupVersionResource{Version: "v1", Resource: "pods"}
 var resourceQuotaGVR = schema.GroupVersionResource{Version: "v1", Resource: "resourcequotas"}
 
 type KubernetesSource struct {
@@ -57,32 +58,31 @@ func (k *KubernetesSource) ListPods(ctx context.Context, now time.Time) ([]PodUs
 	}
 	podMap := map[string]corev1.Pod{}
 	sandboxByAgent := map[string]*SandboxUsage{}
-	sandboxNamespaces := map[string]map[string]bool{}
 	for _, p := range pods.Items {
 		podMap[p.Namespace+"/"+p.Name] = p
-		labels := nsLabels[p.Namespace]
-		if labels[CapabilityLabel] == "k8s-sandbox" && labels[InstanceIDLabel] != "" {
-			u := sandboxByAgent[labels[InstanceIDLabel]]
-			if u == nil {
-				u = &SandboxUsage{}
-				sandboxByAgent[labels[InstanceIDLabel]] = u
-				sandboxNamespaces[labels[InstanceIDLabel]] = map[string]bool{}
-			}
-			u.PodCount++
-			if !sandboxNamespaces[labels[InstanceIDLabel]][p.Namespace] {
-				u.Namespaces = append(u.Namespaces, p.Namespace)
-				sandboxNamespaces[labels[InstanceIDLabel]][p.Namespace] = true
-			}
+	}
+	for _, namespace := range namespaces.Items {
+		labels := namespace.Labels
+		if labels[CapabilityLabel] != "k8s-sandbox" || labels[InstanceIDLabel] == "" {
+			continue
 		}
+		id := labels[InstanceIDLabel]
+		u := sandboxByAgent[id]
+		if u == nil {
+			u = &SandboxUsage{}
+			sandboxByAgent[id] = u
+		}
+		u.Namespaces = append(u.Namespaces, namespace.Name)
+		podList, err := k.Dynamic.Resource(podsGVR).Namespace(namespace.Name).List(ctx, metav1.ListOptions{})
+		if err != nil {
+			return nil, fmt.Errorf("sandbox pod list in namespace %s: %w", namespace.Name, err)
+		}
+		u.PodCount += len(podList.Items)
 	}
 	out := make([]PodUsage, 0, len(list.Items))
 	for _, item := range list.Items {
 		ns, _, _ := unstructured.NestedString(item.Object, "metadata", "namespace")
 		name, _, _ := unstructured.NestedString(item.Object, "metadata", "name")
-		pod, ok := podMap[ns+"/"+name]
-		if !ok {
-			continue
-		}
 		if labels := nsLabels[ns]; labels[CapabilityLabel] == "k8s-sandbox" && labels[InstanceIDLabel] != "" {
 			u := sandboxByAgent[labels[InstanceIDLabel]]
 			if u != nil {
@@ -103,6 +103,10 @@ func (k *KubernetesSource) ListPods(ctx context.Context, now time.Time) ([]PodUs
 					}
 				}
 			}
+			continue
+		}
+		pod, ok := podMap[ns+"/"+name]
+		if !ok {
 			continue
 		}
 		attribution, ok := Attribute(&pod, nsLabels[ns])
