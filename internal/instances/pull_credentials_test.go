@@ -2,6 +2,7 @@ package instances
 
 import (
 	"context"
+	"encoding/json"
 	"reflect"
 	"testing"
 
@@ -11,29 +12,53 @@ import (
 )
 
 func TestPullCredentialsFor(t *testing.T) {
-	spec := StoredSpec{
+	base := StoredSpec{
 		ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", WorkloadName: "hive-bcdfghjklmnp",
 		ToolsImageRepository: "tools", ToolsImageTag: "v1", BuildkitEnabled: true,
 		BrowserEnabled: true, BrowserHeadlessEnabled: true,
+		Capabilities: map[string]json.RawMessage{"registry": json.RawMessage(`{}`), "code-server": json.RawMessage(`{}`)},
 	}
 	inputs := renderInputs{
 		agentPullCredential:      "same",
 		runtimeImage:             RuntimeImage{PullCredential: "runtime"},
 		toolboxPullCredentials:   map[string]string{"tools:v1": "same"},
-		harness:                  HarnessCapabilityImages{BuildkitPullCredential: "build", BrowserPullCredential: "browser", BrowserHeadlessPullCredential: "headless"},
+		harness:                  HarnessCapabilityImages{BuildkitPullCredential: "build", BrowserPullCredential: "browser", BrowserHeadlessPullCredential: "headless", RegistryPullCredential: "registry", CodeServerPullCredential: "code-server"},
 		extensionPullCredentials: map[string]string{"hive-bcdfghjklmnp-share": "extension"},
 	}
-	got := pullCredentialsFor(spec, inputs)
-	want := map[string][]string{
-		spec.Namespace:            {"browser", "headless", "runtime", "same"},
-		spec.buildNamespace():     {"build"},
-		"hive-bcdfghjklmnp-share": {"extension"},
+	cases := []struct {
+		name   string
+		spec   StoredSpec
+		inputs renderInputs
+		want   map[string][]string
+	}{
+		{
+			name:   "all enabled images deduplicate and sort",
+			spec:   base,
+			inputs: inputs,
+			want: map[string][]string{
+				base.Namespace:                  {"browser", "headless", "runtime", "same"},
+				base.buildNamespace():           {"build"},
+				"hive-bcdfghjklmnp-registry":    {"registry"},
+				"hive-bcdfghjklmnp-code-server": {"code-server"},
+				"hive-bcdfghjklmnp-share":       {"extension"},
+			},
+		},
+		{
+			name:   "disabled images are excluded",
+			spec:   StoredSpec{ID: base.ID, Namespace: base.Namespace, WorkloadName: base.WorkloadName, ToolboxDisabled: true},
+			inputs: renderInputs{runtimeImage: inputs.runtimeImage, extensionPullCredentials: map[string]string{}},
+			want:   map[string][]string{base.Namespace: {"runtime"}},
+		},
 	}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("pullCredentialsFor() = %#v, want %#v", got, want)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := pullCredentialsFor(tc.spec, tc.inputs)
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("pullCredentialsFor() = %#v, want %#v", got, tc.want)
+			}
+		})
 	}
-	noPull := pullCredentialsFor(spec, renderInputs{})
-	if len(noPull) != 0 {
+	if noPull := pullCredentialsFor(base, renderInputs{}); len(noPull) != 0 {
 		t.Fatalf("empty inputs produced credential namespaces: %#v", noPull)
 	}
 }
