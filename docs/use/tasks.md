@@ -79,8 +79,9 @@ The elapsed counter pauses while the page is hidden.
 
 Task agents also show a **Handoff** report when one is available, with the
 reported outcome, any artifact links, and the agent's Markdown summary. Use
-the run selector to read a previous run's report. The report state explains
-whether it was submitted, is still pending, was missing, invalid, or disabled.
+the run selector to read a previous run's report. A badge shows the submitted
+outcome when available, or a state label: submitted, no handoff, invalid,
+pending, or disabled.
 
 ### Re-run
 
@@ -177,8 +178,8 @@ instructions. The agent is asked to write a final Markdown summary after its
 work and validation; this does not change the instructions shown in task
 history. The handoff is collected separately from the task output. On the
 Tasks tab, select a task to read its report next to the output; each task in
-the queue and history also shows a compact outcome badge. Missing and invalid
-reports include a state explanation, while task output and logs remain
+the queue and history also shows a compact badge. Missing and invalid reports
+include a state explanation, while task output and logs remain
 available separately. See the [Tasks API guide](../api/guides/tasks.md) for
 the handoff contract and API options.
 
