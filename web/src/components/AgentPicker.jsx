@@ -5,11 +5,12 @@ import { AGENT_TYPE_ICON } from "../lib/agentTypes.js";
 import { builtInTiles, customAgents, searchAgents, lockedTile } from "../lib/agentPicker.js";
 
 // Renders the icon (SVG data URI) or monogram fallback for a tile entry.
-function AgentIcon({ icon, monogram }) {
+// Looks up the lucide icon by agentType (e.g. "opencode"), not by monogram.
+function AgentIcon({ icon, monogram, agentType }) {
   if (typeof icon === "string") {
     return <img alt="" className="h-6 w-6" src={`data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(icon)))}`} />;
   }
-  const IconComponent = icon || AGENT_TYPE_ICON[monogram?.toLowerCase()];
+  const IconComponent = icon || AGENT_TYPE_ICON[agentType];
   if (IconComponent) {
     return React.createElement(IconComponent, { "aria-hidden": true, className: "h-5 w-5" });
   }
@@ -38,7 +39,7 @@ function AgentTile({ tile, selected, disabled, onClick, label, suffix }) {
       )}
     >
       <span className="mb-1 flex items-center gap-2 text-[13px] font-semibold text-foreground">
-        {tile && <AgentIcon icon={tile.icon} monogram={tile.hiveLabel} />}
+        {tile && <AgentIcon icon={tile.icon} monogram={tile.hiveLabel} agentType={tile.agentType} />}
         {label}
         {suffix}
       </span>
@@ -136,7 +137,7 @@ function CustomAgentPopup({ agents, value, onSelect, onClose }) {
               onClick={() => onSelect(agent.agentType)}
               onMouseEnter={() => setHighlighted(idx)}
             >
-              <AgentIcon icon={agent.icon} monogram={agent.hiveLabel} />
+              <AgentIcon icon={agent.icon} monogram={agent.hiveLabel} agentType={agent.agentType} />
               <div className="min-w-0">
                 <div className="font-semibold text-foreground">{agent.displayName}</div>
                 {agent.summary && <div className="text-[11.5px] text-muted-foreground">{agent.summary}</div>}
