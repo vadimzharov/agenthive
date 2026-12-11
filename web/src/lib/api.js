@@ -206,6 +206,21 @@ export const api = {
   deleteRepository: (id) => request(`/api/repositories/${encodeURIComponent(id)}`, { method: "DELETE", headers: { "Content-Type": "application/json" } }),
 
   listCredentials: () => request("/api/credentials"),
+  // Image recipes and fleet build target (admins only).
+  listImageRecipes: () => request("/api/images/recipes"),
+  createImageRecipe: (payload) => request("/api/images/recipes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }),
+  getImageRecipe: (name) => request(`/api/images/recipes/${encodeURIComponent(name)}`),
+  updateImageRecipe: (name, payload) => request(`/api/images/recipes/${encodeURIComponent(name)}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }),
+  deleteImageRecipe: (name) => request(`/api/images/recipes/${encodeURIComponent(name)}`, { method: "DELETE", headers: { "Content-Type": "application/json" } }),
+  resetImageRecipe: (name) => request(`/api/images/recipes/${encodeURIComponent(name)}/reset`, { method: "POST", headers: { "Content-Type": "application/json" } }),
+  getImageBuildTarget: () => request("/api/settings/image-build-target"),
+  setImageBuildTarget: (payload) => request("/api/settings/image-build-target", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }),
+  checkImageBuildTarget: () => request("/api/settings/image-build-target/check", { method: "POST", headers: { "Content-Type": "application/json" } }),
+  startImageBuild: (name, payload = {}) => request(`/api/images/recipes/${encodeURIComponent(name)}/build`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }),
+  listImageBuilds: () => request("/api/images/builds"),
+  getImageBuild: (id) => request(`/api/images/builds/${encodeURIComponent(id)}`),
+  getImageBuildLogs: (id, follow = true) => request(`/api/images/builds/${encodeURIComponent(id)}/logs?follow=${follow}`),
+  cancelImageBuild: (id) => request(`/api/images/builds/${encodeURIComponent(id)}/cancel`, { method: "POST", headers: { "Content-Type": "application/json" } }),
   createCredential: (payload) =>
     request("/api/credentials", {
       method: "POST",
