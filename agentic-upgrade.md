@@ -546,8 +546,9 @@ land:
   new one -- **Settings → Owners → Move to…**, or
   `POST /api/owners/rekey` ([API reference](docs/api/)) with `dryRun` first.
   OIDC and proxy JWT mode with the same issuer use the same identity, so
-  those switches preserve ownership. Auth mode changes deactivate API keys;
-  users must create new ones. Plan this with the user before switching; on
+  those switches preserve ownership and API keys. When a switch changes
+  identity, existing API keys stop authenticating and users must create new
+  ones. Plan this with the user before switching; on
   an existing install, list the owners first (`GET /api/owners`) so you know
   which subjects need moving. See [Switching auth.mode](docs/admin/sign-in.md#switching-authmode)
   for the full guide.
