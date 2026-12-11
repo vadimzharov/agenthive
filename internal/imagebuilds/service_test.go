@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -17,7 +18,7 @@ import (
 
 func serviceFixture(t *testing.T) (*Service, JobInput) {
 	t.Helper()
-	client := fake.NewSimpleClientset(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: BuildNamespace}})
+	client := fake.NewSimpleClientset(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: BuildNamespace, Labels: map[string]string{"app.kubernetes.io/managed-by": "agenthive"}}})
 	svc := NewService(client, "agenthive")
 	in := JobInput{Recipe: Recipe{Name: "recipe", Description: "test", Repository: "tools", Dockerfile: "FROM base", BaseToolbox: BaseToolbox{Source: BaseToolboxBuiltin}}, BuildTarget: "registry.example/team", BaseImage: "base:latest", DockerConfigJSON: `{"auths":{"registry.example":{}}}`, Build: BuildRecord{Tag: "recipe-test"}}
 	return svc, in
@@ -200,3 +201,49 @@ func TestServiceTrimsHistoryPastFiftyBuilds(t *testing.T) {
 }
 
 var _ *batchv1.Job
+
+func TestServiceStartConcurrentBuildsReturns409(t *testing.T) {
+	svc, in := serviceFixture(t)
+	var wg sync.WaitGroup
+	results := make(chan error, 2)
+	for i := 0; i < 2; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, err := svc.Start(context.Background(), in, "admin")
+			results <- err
+		}()
+	}
+	wg.Wait()
+	close(results)
+	var err1, err2 error
+	for e := range results {
+		if err1 == nil {
+			err1 = e
+		} else {
+			err2 = e
+		}
+	}
+	oneOk := err1 == nil
+	oneActive := err2 == ErrBuildActive
+	if !(oneOk && oneActive) && !(err2 == nil && err1 == ErrBuildActive) {
+		t.Fatalf("expected one nil and one ErrBuildActive, got err1=%v err2=%v", err1, err2)
+	}
+}
+
+func TestServiceStartEnsuresBuildNamespace(t *testing.T) {
+	client := fake.NewSimpleClientset()
+	svc := NewService(client, "agenthive")
+	in := JobInput{Recipe: Recipe{Name: "r", Description: "t", Repository: "tools", Dockerfile: "FROM base", BaseToolbox: BaseToolbox{Source: BaseToolboxBuiltin}}, BuildTarget: "registry.example/team", BaseImage: "base:latest", DockerConfigJSON: `{"auths":{"registry.example":{}}}`, Build: BuildRecord{Tag: "test"}}
+	_, err := svc.Start(context.Background(), in, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ns, err := client.CoreV1().Namespaces().Get(context.Background(), BuildNamespace, metav1.GetOptions{})
+	if err != nil {
+		t.Fatalf("namespace not created: %v", err)
+	}
+	if ns.Labels["app.kubernetes.io/managed-by"] != "agenthive" {
+		t.Fatalf("namespace missing managed label: %#v", ns.Labels)
+	}
+}
