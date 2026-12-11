@@ -108,6 +108,20 @@ func TestPullCredentialsForMultiplePodAdditionExtensions(t *testing.T) {
 	}
 }
 
+func TestRejectPerAgentPullCredentials(t *testing.T) {
+	err := rejectPerAgentPullCredentials(map[string]json.RawMessage{
+		"web-share": json.RawMessage(`{"image":{"pullCredential":"credential-id"}}`),
+	})
+	if err == nil || err.Error() != "pull credentials are set by admins on the Harness page" {
+		t.Fatalf("rejectPerAgentPullCredentials() = %v, want admin-only setting error", err)
+	}
+	if err := rejectPerAgentPullCredentials(map[string]json.RawMessage{
+		"web-share": json.RawMessage(`{"image":{"repository":"example/image"}}`),
+	}); err != nil {
+		t.Fatalf("ordinary image settings rejected: %v", err)
+	}
+}
+
 func TestPullSecretNameStaysDNS1123Length(t *testing.T) {
 	name := pullSecretName("release-with-a-long-name-that-is-nearly-the-dns-limit", "credential-with-a-long-id-that-exceeds-the-limit")
 	if len(name) > 63 || name[len(name)-1] == '-' {

@@ -102,7 +102,7 @@ func TestExtensionPodAdditionPullCredentialUsesAgentNamespace(t *testing.T) {
 	p := &Provisioner{extensionRenderer: NewExtensionRenderer(client, "agenthive"), agentSettings: settings}
 	spec := StoredSpec{ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", Capabilities: map[string]json.RawMessage{"web-share": json.RawMessage(`{}`)}}
 	got := p.extensionPullCredentials(ctx, spec)
-	if !reflect.DeepEqual(got, map[string]string{spec.Namespace: "share-cred"}) {
+	if !reflect.DeepEqual(got, map[string][]string{spec.Namespace: {"share-cred"}}) {
 		t.Fatalf("extensionPullCredentials() = %#v, want agent namespace credential", got)
 	}
 }
