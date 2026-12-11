@@ -372,10 +372,16 @@ func TestOIDCSubjectMatchesProxyJWT(t *testing.T) {
 
 func TestOIDCRejectsUnverifiedEmailDomain(t *testing.T) {
 	provider := newFakeOIDCProvider(t)
-	provider.claims["email_verified"] = false
 	auth := provider.authenticator(t, time.Hour, nil, []string{"example.com"}, nil)
-	if _, allowed := auth.identityFromClaims(provider.claims); allowed {
-		t.Fatal("unverified email domain should not allow sign-in")
+	for _, verified := range []interface{}{false, nil} {
+		if verified == nil {
+			delete(provider.claims, "email_verified")
+		} else {
+			provider.claims["email_verified"] = verified
+		}
+		if _, allowed := auth.identityFromClaims(provider.claims); allowed {
+			t.Fatalf("email_verified=%v should not allow sign-in", verified)
+		}
 	}
 }
 
