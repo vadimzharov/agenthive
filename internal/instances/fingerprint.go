@@ -463,7 +463,7 @@ type renderInputs struct {
 	credentialStamps         map[string]string
 	toolboxPullCredentials   map[string]string
 	agentPullCredential      string
-	extensionPullCredentials map[string]string
+	extensionPullCredentials map[string][]string
 	// npmRegistry is the fleet-wide npm registry for agent CLI installs (#640).
 	npmRegistry string
 	// allowNodeScheduling controls whether nodeSelector/tolerations are

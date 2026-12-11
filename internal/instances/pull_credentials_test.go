@@ -26,7 +26,7 @@ func TestPullCredentialsFor(t *testing.T) {
 		runtimeImage:             RuntimeImage{PullCredential: "runtime"},
 		toolboxPullCredentials:   map[string]string{"tools:v1": "same"},
 		harness:                  HarnessCapabilityImages{BuildkitPullCredential: "build", BrowserPullCredential: "browser", BrowserHeadlessPullCredential: "headless", RegistryPullCredential: "registry", CodeServerPullCredential: "code-server"},
-		extensionPullCredentials: map[string]string{"hive-bcdfghjklmnp-share": "extension"},
+		extensionPullCredentials: map[string][]string{"hive-bcdfghjklmnp-share": {"extension"}},
 	}
 	cases := []struct {
 		name   string
@@ -48,7 +48,7 @@ func TestPullCredentialsFor(t *testing.T) {
 		{
 			name:   "disabled images are excluded",
 			spec:   StoredSpec{ID: base.ID, Namespace: base.Namespace, WorkloadName: base.WorkloadName, ToolboxDisabled: true},
-			inputs: renderInputs{runtimeImage: inputs.runtimeImage, extensionPullCredentials: map[string]string{}},
+			inputs: renderInputs{runtimeImage: inputs.runtimeImage, extensionPullCredentials: map[string][]string{}},
 			want:   map[string][]string{base.Namespace: {"runtime"}},
 		},
 	}
@@ -73,8 +73,8 @@ func TestPullCredentialsFollowPodNamespace(t *testing.T) {
 		want   string
 	}{
 		{name: "code-server pod addition", inputs: renderInputs{harness: HarnessCapabilityImages{CodeServerPullCredential: "code"}}, want: ns},
-		{name: "OCI chart extension", inputs: renderInputs{extensionPullCredentials: map[string]string{ns + "-registry": "registry"}}, want: ns + "-registry"},
-		{name: "agent pod extension", inputs: renderInputs{extensionPullCredentials: map[string]string{ns: "addition"}}, want: ns},
+		{name: "OCI chart extension", inputs: renderInputs{extensionPullCredentials: map[string][]string{ns + "-registry": {"registry"}}}, want: ns + "-registry"},
+		{name: "agent pod extension", inputs: renderInputs{extensionPullCredentials: map[string][]string{ns: {"addition"}}}, want: ns},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			spec := StoredSpec{ID: "bcdfghjklmnp", Namespace: ns, Capabilities: map[string]json.RawMessage{"code-server": json.RawMessage(`{}`)}}
@@ -94,6 +94,17 @@ func TestPullCredentialsFollowPodNamespace(t *testing.T) {
 				t.Fatalf("pull credentials = %#v, expected credential in %q", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestPullCredentialsForMultiplePodAdditionExtensions(t *testing.T) {
+	const ns = "hive-bcdfghjklmnp"
+	spec := StoredSpec{Namespace: ns}
+	inputs := renderInputs{extensionPullCredentials: map[string][]string{ns: {"share", "code-server", "share"}}}
+	got := pullCredentialsFor(spec, inputs)
+	want := map[string][]string{ns: {"code-server", "share"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("pullCredentialsFor() = %#v, want %#v", got, want)
 	}
 }
 

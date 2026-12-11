@@ -2885,8 +2885,8 @@ func (p *Provisioner) specRenderInputs(ctx context.Context, spec StoredSpec, sha
 	return in
 }
 
-func (p *Provisioner) extensionPullCredentials(ctx context.Context, spec StoredSpec) map[string]string {
-	out := map[string]string{}
+func (p *Provisioner) extensionPullCredentials(ctx context.Context, spec StoredSpec) map[string][]string {
+	out := map[string][]string{}
 	if p.extensionRenderer == nil {
 		return out
 	}

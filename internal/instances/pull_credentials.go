@@ -3,9 +3,24 @@ package instances
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
+	"fmt"
 	"sort"
 	"strings"
 )
+
+func rejectPerAgentPullCredentials(capabilities map[string]json.RawMessage) error {
+	for _, raw := range capabilities {
+		var settings map[string]interface{}
+		if err := json.Unmarshal(raw, &settings); err != nil {
+			continue // The normal capability validator reports malformed JSON.
+		}
+		if nestedString(settings, "image", "pullCredential") != "" {
+			return fmt.Errorf("pull credentials are set by admins on the Harness page")
+		}
+	}
+	return nil
+}
 
 // pullCredentialsFor returns registry credential IDs by namespace. Inputs are
 // assembled from the same AgentDefinition and fleet settings that render the
@@ -44,8 +59,10 @@ func pullCredentialsFor(spec StoredSpec, inputs renderInputs) map[string][]strin
 		// Code-server is rendered as a pod addition in the agent pod.
 		add(ns, inputs.harness.CodeServerPullCredential)
 	}
-	for namespace, id := range inputs.extensionPullCredentials {
-		add(namespace, id)
+	for namespace, ids := range inputs.extensionPullCredentials {
+		for _, id := range ids {
+			add(namespace, id)
+		}
 	}
 	out := make(map[string][]string, len(byNamespace))
 	for namespace, ids := range byNamespace {
@@ -100,11 +117,13 @@ func pullCredentialSettingNames(spec StoredSpec, inputs renderInputs, credential
 	if capabilityMapEnables(spec.Capabilities, "code-server") {
 		add(inputs.harness.CodeServerPullCredential, "code-server image")
 	}
-	for namespace, id := range inputs.extensionPullCredentials {
-		if namespace == spec.Namespace {
-			add(id, "pod addition image setting")
-		} else {
-			add(id, "extension chart image setting")
+	for namespace, ids := range inputs.extensionPullCredentials {
+		for _, id := range ids {
+			if namespace == spec.Namespace {
+				add(id, "pod addition image setting")
+			} else {
+				add(id, "extension chart image setting")
+			}
 		}
 	}
 	sort.Strings(names)
