@@ -49,11 +49,12 @@ func TestBuildValuesExposePullSecretNamesOnlyWhenNeeded(t *testing.T) {
 	p, _ := newReconcileTestProvisioner(t)
 	spec := StoredSpec{
 		ID: "bcdfghjklmnp", Name: "agent", Namespace: "hive-bcdfghjklmnp", WorkloadName: "hive-bcdfghjklmnp",
-		ToolsImageRepository: "tools", ToolsImageTag: "v1", AgentType: AgentOpenCode,
+		ToolsImageRepository: "tools", ToolsImageTag: "v1", AgentType: AgentOpenCode, BuildkitEnabled: true,
 	}
 	inputs := renderInputs{
 		runtimeImage:           RuntimeImage{Repository: "runtime", Tag: "v1"},
 		toolboxPullCredentials: map[string]string{"tools:v1": "cred1"},
+		harness:                HarnessCapabilityImages{BuildkitPullCredential: "buildcred"},
 	}
 	values, err := p.buildValues(context.Background(), spec, inputs, "", "", nil)
 	if err != nil {
@@ -61,6 +62,10 @@ func TestBuildValuesExposePullSecretNamesOnlyWhenNeeded(t *testing.T) {
 	}
 	if got := values["imagePullSecrets"]; !reflect.DeepEqual(got, []map[string]string{{"name": pullSecretName(spec.releaseName(), "cred1")}}) {
 		t.Fatalf("imagePullSecrets = %#v", got)
+	}
+	buildkit := values["buildkit"].(map[string]interface{})
+	if got := buildkit["imagePullSecrets"]; !reflect.DeepEqual(got, []map[string]string{{"name": pullSecretName(spec.releaseName(), "buildcred")}}) {
+		t.Fatalf("buildkit.imagePullSecrets = %#v", got)
 	}
 	values, err = p.buildValues(context.Background(), spec, renderInputs{runtimeImage: inputs.runtimeImage}, "", "", nil)
 	if err != nil {
