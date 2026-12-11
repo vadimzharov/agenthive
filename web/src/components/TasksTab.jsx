@@ -6,6 +6,7 @@ import { formatDuration, formatShortTime, formatLocalTime } from "../lib/taskTim
 import { DOCS } from "../lib/docsLinks";
 import { STATUS_STYLES, formatTaskDuration, stripAnsi } from "../lib/taskHelpers";
 import { canContinueTask } from "../lib/taskActions";
+import { HandoffBadge, HandoffPanel } from "./handoffs/HandoffPanel";
 
 // TasksTab: shows running task with live log, queue, and history.
 export function TasksTab({ instance, onRunTask, onRefresh, definition }) {
@@ -16,6 +17,7 @@ export function TasksTab({ instance, onRunTask, onRefresh, definition }) {
   const [logLoading, setLogLoading] = useState(false);
   const [cancellingId, setCancellingId] = useState(null);
   const [actionError, setActionError] = useState("");
+  const [selectedHandoff, setSelectedHandoff] = useState(null);
   const logRef = useRef(null);
   const abortRef = useRef(null);
   const selectedTaskRef = useRef(selectedTask);
@@ -49,6 +51,13 @@ export function TasksTab({ instance, onRunTask, onRefresh, definition }) {
       setLoading(false);
     }
   }, [instanceId]);
+
+  useEffect(() => {
+    if (!instanceId || !selectedTask) { setSelectedHandoff(null); return; }
+    let live = true;
+    api.getTaskHandoff(instanceId, selectedTask.id).then((value) => { if (live) setSelectedHandoff(value); }).catch(() => { if (live) setSelectedHandoff(null); });
+    return () => { live = false; };
+  }, [instanceId, selectedTask?.id, selectedTask?.status]);
 
   useEffect(() => {
     pollTasks();
@@ -221,6 +230,7 @@ export function TasksTab({ instance, onRunTask, onRefresh, definition }) {
                 <div className="flex items-center gap-2">
                   <Clock className="h-3 w-3 text-zinc-400 shrink-0" />
                   <span className="text-xs font-medium truncate">{task.preview || task.id.slice(0, 8)}</span>
+                  <HandoffBadge handoff={task.handoff} />
                 </div>
                 <div className="flex items-center justify-between mt-1">
                   <span className="text-[10px] text-muted-foreground">
@@ -261,7 +271,8 @@ export function TasksTab({ instance, onRunTask, onRefresh, definition }) {
                 >
                   <div className="flex items-center gap-2">
                     {statusIcon}
-                    <span className="text-xs font-medium truncate">{task.preview || task.id.slice(0, 8)}</span>
+                  <span className="text-xs font-medium truncate">{task.preview || task.id.slice(0, 8)}</span>
+                  <HandoffBadge handoff={task.handoff} />
                   </div>
                   {task.continuedFrom && <button type="button" className="ml-5 block text-[10px] text-accent hover:underline" onClick={(e) => { e.stopPropagation(); const parent = tasks.find((item) => item.id === task.continuedFrom); if (parent) handleSelectTask(parent); }}>Continued from {task.continuedFrom.slice(0, 8)}</button>}
                   <div className="flex items-center justify-between mt-1">
@@ -361,7 +372,9 @@ export function TasksTab({ instance, onRunTask, onRefresh, definition }) {
             </div>
 
             {/* Log / output area */}
-            <div ref={logRef} className="flex-1 overflow-y-auto p-4 font-mono text-xs leading-relaxed">
+            <div ref={logRef} className="flex-1 overflow-y-auto p-4 space-y-4">
+              <HandoffPanel handoff={selectedHandoff} />
+              <div className="font-mono text-xs leading-relaxed">
               {logLoading && selectedTask.status === "Running" && !logText && (
                 <div className="flex items-center gap-2 text-muted-foreground">
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -373,6 +386,7 @@ export function TasksTab({ instance, onRunTask, onRefresh, definition }) {
               ) : !logLoading && (
                 <div className="text-muted-foreground">No output available.</div>
               )}
+              </div>
             </div>
           </>
         ) : (
