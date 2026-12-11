@@ -65,6 +65,38 @@ func TestPullCredentialsFor(t *testing.T) {
 	}
 }
 
+func TestPullCredentialsFollowPodNamespace(t *testing.T) {
+	const ns = "hive-bcdfghjklmnp"
+	for _, tc := range []struct {
+		name   string
+		inputs renderInputs
+		want   string
+	}{
+		{name: "code-server pod addition", inputs: renderInputs{harness: HarnessCapabilityImages{CodeServerPullCredential: "code"}}, want: ns},
+		{name: "OCI chart extension", inputs: renderInputs{extensionPullCredentials: map[string]string{ns + "-registry": "registry"}}, want: ns + "-registry"},
+		{name: "agent pod extension", inputs: renderInputs{extensionPullCredentials: map[string]string{ns: "addition"}}, want: ns},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			spec := StoredSpec{ID: "bcdfghjklmnp", Namespace: ns, Capabilities: map[string]json.RawMessage{"code-server": json.RawMessage(`{}`)}}
+			if tc.name == "OCI chart extension" {
+				spec.Capabilities["registry"] = json.RawMessage(`{}`)
+			}
+			got := pullCredentialsFor(spec, tc.inputs)
+			found := false
+			for _, ids := range got {
+				for _, id := range ids {
+					if id == "code" || id == "registry" || id == "addition" {
+						found = true
+					}
+				}
+			}
+			if !found || len(got[tc.want]) == 0 {
+				t.Fatalf("pull credentials = %#v, expected credential in %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestPullSecretNameStaysDNS1123Length(t *testing.T) {
 	name := pullSecretName("release-with-a-long-name-that-is-nearly-the-dns-limit", "credential-with-a-long-id-that-exceeds-the-limit")
 	if len(name) > 63 || name[len(name)-1] == '-' {
