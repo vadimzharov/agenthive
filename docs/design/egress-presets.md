@@ -2,15 +2,17 @@
 
 Status: **draft**, started with the maintainer on 2026-12-11 (tracking
 issue #100). The core model and the capability guarantee are
-**agreed**; decisions D1–D9 are **proposed** and wait for the
-maintainer's answer. The Cilium behavior was checked on k8s03 on
+**agreed**; D1–D5 were decided the same day, D6–D9 are still
+**proposed**. The Cilium behavior was checked on k8s03 on
 2026-12-11, and the npm question was settled the same day (A4). No code
 exists yet.
 
 **Conclusion so far:** admins define **egress presets**: named,
 reusable lists of NetworkPolicy egress allow rules, stored as
-`EgressPreset` objects. An agent with at least one preset gets a
-default-deny egress policy plus its presets. Whatever presets say, every
+`EgressPreset` objects. A fleet switch, **Agent egress: Open /
+Restricted**, decides whether agents are restricted at all; when it's
+Restricted, every agent gets a default-deny egress policy, the
+connections its capabilities need, and its presets. Whatever presets say, every
 capability the agent has keeps working: AgentHive writes the connections
 a capability needs as separate allow policies, and presets can only
 add access, never take it away. What a capability reaches *outside*
@@ -25,7 +27,10 @@ the sandbox) is governed by the presets like the agent's own traffic.
 - [Capabilities always work](#capabilities-always-work)
 - [Bypass paths](#bypass-paths)
 - [The agent CLI cache](#the-agent-cli-cache)
+- [The fleet switch, attaching and authoring](#the-fleet-switch-attaching-and-authoring)
+- [Host-name rules (Cilium)](#host-name-rules-cilium)
 - [Decisions](#decisions)
+- [Later ideas](#later-ideas)
 - [Open questions](#open-questions)
 - [Verification](#verification)
 - [Phasing](#phasing)
@@ -154,9 +159,10 @@ its own build services. It can no longer reach `169.254.169.254`, other
 agents, node IPs or anything else internal. An internal git server,
 Harbor mirror or npm mirror needs a preset of its own.
 
-An agent with **no** presets gets no egress policy at all and keeps
-today's open egress (D2), so upgrading changes nothing until an admin
-creates a preset.
+With the fleet switch on **Open** (the default), agents get no egress
+policy at all and keep today's open egress (D2), so upgrading changes
+nothing until an admin
+switches to Restricted.
 
 All objects carry `app.kubernetes.io/managed-by: agenthive`; preset
 policies also carry the preset name as a label, so a detached or deleted
@@ -288,6 +294,141 @@ To check before implementation:
   closure must include the variants for the cluster's node architectures
   (linux x64 and arm64, musl and glibc as the base images need).
 
+## The fleet switch, attaching and authoring
+
+### The fleet switch (D2)
+
+The **Network policy** tile on Settings, which already holds the ingress
+mode and peers, gets a second setting: **Agent egress: Open /
+Restricted**.
+
+- **Open** (the default, and what upgrades get): no egress policies on
+  any agent; the preset picker isn't shown in the create and edit
+  dialogs.
+- **Restricted**: every agent in the fleet gets `default-deny-egress`,
+  `allow-egress-base`, its `allow-egress-cap-*` policies and its
+  presets. An agent with no presets keeps only its internal connections.
+- **Presets only ever add.** Restricting is the switch's job alone, so
+  attaching a preset never takes access away. (The rejected alternative,
+  "an agent's first preset restricts it", meant that attaching an LLM
+  gateway preset to open an in-cluster service would cut the agent off
+  from everything else.)
+- **Switching to Restricted** shows a confirmation listing the agents
+  that would keep only internal connections, so the admin creates the
+  Required and Default presets first. It applies live, like the ingress
+  mode today.
+- **Unlike restricted ingress, it also applies under `auth.mode: none`.**
+  Ingress restriction is about keeping users apart; egress restriction
+  protects the cluster even with a single user.
+- Agents that need open egress get an optional **Unrestricted** preset
+  (`0.0.0.0/0`). On Cilium this still doesn't reach cluster pods or
+  nodes (spike, T6b).
+
+### Who writes and attaches presets (D3)
+
+**Only admins write presets.** Owners choose from what the admin
+offers, so Required presets are the floor and the union of all offered
+presets is the ceiling of what an agent can reach. Each preset has an
+**Attach** mode, effective while the switch is Restricted:
+
+| Attach | Create dialog | Existing agents | Owner can remove it |
+|---|---|---|---|
+| **Required** | shown, locked | attached right away, live, after a confirmation listing the affected agents | no |
+| **Default** | preselected | attached when the switch is turned to Restricted (they never had the choice) | yes |
+| **Optional** | listed, unchecked | not attached | yes; owners add it themselves |
+
+What an owner sees:
+
+```
+Egress   ☑ Internet only   (required by the admin)
+         ☑ LLM gateway
+         ☐ Internal git
+         + always: internal connections for this agent's capabilities
+```
+
+Not in scope, possible later without changing the object: presets
+offered only to some users (AgentHive has no user groups yet). Under
+`auth.mode: none` every user is an admin.
+
+### Writing presets (D4)
+
+Admins edit the preset's `egress` rules as **YAML** (a list of
+`NetworkPolicyEgressRule` objects), like the ingress peers editor on
+Settings and capability definitions on the Harness page. A structured
+form can come later on top of the same stored YAML.
+
+- **Insert example** buttons: IP range, namespace, namespace + pods,
+  host name (Cilium only, see below).
+- **A readable summary** next to the editor and in the preset picker,
+  one line per rule:
+  ```
+  → IP range 0.0.0.0/0, except 5 private ranges     all ports
+  → namespace litellm                                 TCP 4000
+  → github.com (host name, Cilium)                    TCP 443
+  ```
+- **Validation on save:** a server dry-run create of a real
+  NetworkPolicy (as for ingress peers), plus AgentHive's own checks.
+  - Refused: anything that isn't an allow rule; host names without
+    Cilium.
+  - Warned, saving still allowed: an IP range covering private addresses
+    on Cilium ("won't reach in-cluster pods or nodes on Cilium; use a
+    namespace or pod selector"); a peer matching agent namespaces
+    (`hive-*`) or everything (`{}`); an empty `to` (all destinations).
+
+## Host-name rules (Cilium)
+
+**Decided (D5):** host names live in a separate `hosts` field, so
+`egress` stays plain standard NetworkPolicy. They're designed now and
+shown in the mockups, and built right after the standard core.
+
+```yaml
+spec:
+  displayName: GitHub and Anthropic
+  attach: optional
+  egress: []                       # standard rules, any CNI
+  hosts:                           # Cilium only
+    - names: [github.com, "*.github.com", "*.githubusercontent.com", api.anthropic.com]
+      ports: [443]
+```
+
+AgentHive renders `hosts` as a CiliumNetworkPolicy: a DNS rule to
+kube-dns (`matchPattern: "*"`) plus `toFQDNs`, the shape that worked in
+the spike (T7).
+
+**The UI must make "Cilium only" explicit (maintainer, 2026-12-11)**,
+wherever host names appear:
+
+- **Preset editor:** the **Host names** block carries a *Cilium only*
+  badge.
+  - With the CiliumNetworkPolicy CRD present: enabled, with a line such
+    as "Enforced by Cilium, detected on this cluster."
+  - Without it: shown but disabled, with an explanation such as "Host
+    names need Cilium. This cluster doesn't have it, so AgentHive can't
+    enforce them. Use IP ranges or namespace and pod selectors instead,"
+    and a docs link. The host-name example button is disabled with the
+    same reason.
+- **Saving** a preset with `hosts` on a cluster without Cilium is refused
+  with the same explanation (the API returns it as the error message).
+- **Presets list:** a *Cilium* badge on presets that use host names. If
+  Cilium disappears later, the preset is marked **Invalid: host names
+  need Cilium (not detected)**; its host rules stop applying, so agents
+  lose that access rather than gain any, and it can't be newly attached.
+- **Preset picker** (create and edit dialogs): host-name lines in the
+  summary end in "(Cilium)"; an invalid preset is shown greyed out with
+  the reason.
+- **Settings, Network policy tile:** a status line, "Cilium detected:
+  host-name rules available" or "Cilium not detected: host-name rules
+  unavailable", next to the egress switch. The tile already knows this
+  for the ingress mode (`ciliumAvailable`).
+
+For the help text:
+
+- Sites depend on other hosts: github.com also needs
+  `codeload.github.com`, `objects.githubusercontent.com` and others, so
+  wildcards matter; the seeded examples should get this right.
+- Name rules only match connections the agent makes after a lookup; a
+  connection to a raw IP stays blocked.
+
 ## Decisions
 
 Agreed with the maintainer on 2026-12-11:
@@ -303,23 +444,37 @@ Agreed with the maintainer on 2026-12-11:
   only the pinned agent CLIs and their dependencies; agents reach it as
   an internal connection; the npm registry setting becomes its upstream.
 
+Decided with the maintainer on 2026-12-11:
+
+| # | Question | Decision |
+|---|---|---|
+| D1 | Scope | **Egress only.** Ingress stays the fleet setting; per-agent ingress rules would undo isolation between agents. Agent-to-agent traffic belongs to #103. If ingress presets are ever needed, they get their own `IngressPreset` kind. |
+| D2 | What restricts an agent | **A fleet switch, Agent egress: Open / Restricted**, on the Settings Network policy tile, Open by default; presets only add. See [The fleet switch](#the-fleet-switch-d2). |
+| D3 | Who decides | **Admins only write presets**, with **Required / Default / Optional** attach modes. See [Who writes and attaches presets](#who-writes-and-attaches-presets-d3). |
+| D4 | Authoring | **YAML** with example buttons, a readable summary and AgentHive-specific warnings. See [Writing presets](#writing-presets-d4). |
+| D5 | Host-name rules | **A separate Cilium-only `hosts` field**, designed now, built right after the core, with "Cilium only" explained everywhere it appears. See [Host-name rules](#host-name-rules-cilium). |
+
 Proposed, waiting for the maintainer:
 
 | # | Question | Proposal |
 |---|---|---|
-| D1 | Scope | Egress only. Ingress stays the fleet setting; per-agent ingress rules would undo isolation between agents. |
-| D2 | When an agent's egress is restricted | Only once it has at least one preset; agents without presets keep open egress, so upgrades change nothing. A Required preset gives fleet-wide lockdown. Alternative: a fleet-wide egress mode (open/restricted) in Settings. |
-| D3 | Who decides | Admins author presets and mark each **Required** (applied to every agent, owners can't remove it), **Default** (preselected in the create dialog, removable) or **Optional**. Because Required is a floor, not a ceiling, the UI shows each agent's combined rules. |
-| D4 | Authoring | YAML of `NetworkPolicyEgressRule` objects, validated by a server dry-run (like ingress peers today), with a readable summary; a structured form later. |
-| D5 | Host-name rules | Standard NetworkPolicy core; Cilium `toFQDNs` as an add-on, only offered when the CiliumNetworkPolicy CRD exists (the #229 pattern). Phase 2. |
 | D6 | Storage | `EgressPreset` CRD in AgentHive's namespace; built-ins (**Internet only**, **Deny all**) seeded like capabilities; agents store preset names. |
 | D7 | Editing a preset | Applies live to every agent using it, after a confirmation listing those agents. No Update, no restart: NetworkPolicy changes take effect immediately. Same for marking a preset Required. |
 | D8 | Bypass paths | Presets cover the sandbox and build namespaces; children inherit the parent's presets. |
 | D9 | Where in the UI | A section on the Harness page next to agent definitions, capabilities and toolbox images, rather than a new sidebar item. |
 
+## Later ideas
+
+- **Strict DNS (Cilium).** DNS lookups to kube-dns are always allowed,
+  so even under Deny all an agent can leak data in lookups such as
+  `<data>.attacker.example`. On Cilium, the DNS rule could allow only the
+  presets' host names plus cluster names (`*.cluster.local`). It would
+  break anything that resolves other names, so it would be an opt-in,
+  not part of D5.
+
 ## Open questions
 
-None left from the 2026-12-11 session beyond D1–D9:
+None left from the 2026-12-11 session beyond D6–D9:
 
 1. ~~**Internal npm mirror.**~~ Settled by A4, the
    [agent CLI cache](#the-agent-cli-cache).
@@ -402,7 +557,7 @@ This row is the executable form of rule A2.
 
 ## Phasing
 
-To be confirmed once D1–D9 are decided:
+To be confirmed once D6–D9 are decided:
 
 1. ~~Spike on k8s03~~: done 2026-12-11, see [Spike results](#spike-results-k8s03-2026-12-11).
 2. Mockups in `docs/design/100/`: the presets section and editor, the
