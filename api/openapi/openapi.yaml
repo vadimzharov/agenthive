@@ -978,7 +978,9 @@ paths:
         (400), so lineage is limited to one child level.
         Enabled capability sidecars cannot declare a container port already
         used by another enabled capability sidecar or an AgentHive pod
-        container; such collisions return 400.
+        container; such collisions return 400. The agent definition's
+        `modes` field restricts which modes are allowed; creating an
+        instance in a mode not listed returns 400.
       tags:
         - Instances
       security:
@@ -1430,7 +1432,9 @@ paths:
         409; requesting retained volumes or enabling `agenthive-access` on
         the child returns 400. Enabled capability sidecars cannot declare a
         container port already used by another enabled capability sidecar
-        or an AgentHive pod container; such collisions return 400.
+        or an AgentHive pod container; such collisions return 400. The agent
+        definition's `modes` field restricts which modes are allowed; a mode
+        not listed returns 400.
       tags: [Instances]
       security:
         - cookieAuth: []
