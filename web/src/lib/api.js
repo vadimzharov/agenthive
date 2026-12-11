@@ -478,6 +478,9 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   getTask: (id, taskId) => request(`/api/instances/${encodeURIComponent(id)}/tasks/${encodeURIComponent(taskId)}`),
+  getTaskHandoff: (id, taskId) => request(`/api/instances/${encodeURIComponent(id)}/tasks/${encodeURIComponent(taskId)}/handoff`),
+  getTaskModeHandoff: (id, run) => request(`/api/instances/${encodeURIComponent(id)}/handoff${run ? `?run=${encodeURIComponent(run)}` : ""}`),
+  listTaskModeHandoffs: (id) => request(`/api/instances/${encodeURIComponent(id)}/handoffs`),
   getTaskOutput: (id, taskId) => requestText(`/api/instances/${encodeURIComponent(id)}/tasks/${encodeURIComponent(taskId)}/output`),
   getTaskLogs: (id, taskId) => requestText(`/api/instances/${encodeURIComponent(id)}/tasks/${encodeURIComponent(taskId)}/logs`),
   // Stream live logs via SSE-style polling. Returns an async iterator
@@ -529,4 +532,10 @@ export const api = {
   },
   cancelTask: (id, taskId) =>
     request(`/api/instances/${encodeURIComponent(id)}/tasks/${encodeURIComponent(taskId)}`, { method: "DELETE", headers: { "Content-Type": "application/json" } }),
+  getTaskHandoffSettings: () => request("/api/settings/task-handoff"),
+  setTaskHandoffSettings: (maxBytes) => request("/api/settings/task-handoff", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ maxBytes }),
+  }),
 };
