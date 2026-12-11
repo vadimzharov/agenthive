@@ -14,6 +14,8 @@ import (
 type Sample struct {
 	Time          time.Time
 	Pod           string
+	Namespace     string
+	PodCount      int
 	Component     string
 	Container     string
 	CPUMillicores int64
@@ -38,8 +40,10 @@ func (s Sample) MarshalJSON() ([]byte, error) {
 		L int64  `json:"l,omitempty"`
 		Q int64  `json:"q,omitempty"`
 		X int64  `json:"x,omitempty"`
+		N string `json:"n,omitempty"`
+		B int    `json:"b,omitempty"`
 	}
-	return json.Marshal(wire{s.Time.Unix(), s.Pod, s.Component, s.Container, s.CPUMillicores, s.MemoryBytes, s.CPURequest, s.CPULimit, s.MemoryRequest, s.MemoryLimit})
+	return json.Marshal(wire{s.Time.Unix(), s.Pod, s.Component, s.Container, s.CPUMillicores, s.MemoryBytes, s.CPURequest, s.CPULimit, s.MemoryRequest, s.MemoryLimit, s.Namespace, s.PodCount})
 }
 
 func (s *Sample) UnmarshalJSON(data []byte) error {
@@ -54,12 +58,14 @@ func (s *Sample) UnmarshalJSON(data []byte) error {
 		L int64  `json:"l"`
 		Q int64  `json:"q"`
 		X int64  `json:"x"`
+		N string `json:"n"`
+		B int    `json:"b"`
 	}
 	var w wire
 	if err := json.Unmarshal(data, &w); err != nil {
 		return err
 	}
-	*s = Sample{Time: time.Unix(w.T, 0), Pod: w.P, Component: w.O, Container: w.C, CPUMillicores: w.U, MemoryBytes: w.M, CPURequest: w.R, CPULimit: w.L, MemoryRequest: w.Q, MemoryLimit: w.X}
+	*s = Sample{Time: time.Unix(w.T, 0), Pod: w.P, Component: w.O, Container: w.C, CPUMillicores: w.U, MemoryBytes: w.M, CPURequest: w.R, CPULimit: w.L, MemoryRequest: w.Q, MemoryLimit: w.X, Namespace: w.N, PodCount: w.B}
 	return nil
 }
 
@@ -76,6 +82,8 @@ type storedTick struct {
 	Time       int64             `json:"t"`
 	Pod        string            `json:"p,omitempty"`
 	Component  string            `json:"o,omitempty"`
+	Namespace  string            `json:"n,omitempty"`
+	PodCount   int               `json:"b,omitempty"`
 	Containers []storedContainer `json:"c"`
 }
 
@@ -107,7 +115,7 @@ func (s Store) Append(id string, samples []Sample) error {
 		key := fmt.Sprintf("%d/%s/%s", sample.Time.Unix(), sample.Pod, sample.Component)
 		tick := ticks[key]
 		if tick == nil {
-			tick = &storedTick{Time: sample.Time.Unix(), Pod: sample.Pod, Component: sample.Component}
+			tick = &storedTick{Time: sample.Time.Unix(), Pod: sample.Pod, Component: sample.Component, Namespace: sample.Namespace, PodCount: sample.PodCount}
 			ticks[key] = tick
 		}
 		tick.Containers = append(tick.Containers, storedContainer{sample.Container, sample.CPUMillicores, sample.MemoryBytes, sample.CPURequest, sample.CPULimit, sample.MemoryRequest, sample.MemoryLimit})
@@ -165,7 +173,7 @@ func (s Store) Read(id string, since time.Time, maxBytes int64) ([]Sample, bool,
 				ts := time.Unix(tick.Time, 0)
 				if !ts.Before(since) {
 					for _, c := range tick.Containers {
-						out = append(out, Sample{Time: ts, Pod: tick.Pod, Component: tick.Component, Container: c.Name, CPUMillicores: c.CPU, MemoryBytes: c.Memory, CPURequest: c.CPURequest, CPULimit: c.CPULimit, MemoryRequest: c.MemoryRequest, MemoryLimit: c.MemoryLimit})
+						out = append(out, Sample{Time: ts, Pod: tick.Pod, Component: tick.Component, Container: c.Name, CPUMillicores: c.CPU, MemoryBytes: c.Memory, CPURequest: c.CPURequest, CPULimit: c.CPULimit, MemoryRequest: c.MemoryRequest, MemoryLimit: c.MemoryLimit, Namespace: tick.Namespace, PodCount: tick.PodCount})
 					}
 				}
 				continue

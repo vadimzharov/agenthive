@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"sort"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -52,9 +54,30 @@ func (k *KubernetesSource) ListPods(ctx context.Context, now time.Time) ([]PodUs
 	for _, ns := range namespaces.Items {
 		nsLabels[ns.Name] = ns.Labels
 	}
+	var quotas corev1.ResourceQuotaList
+	if err := k.Cache.List(ctx, &quotas); err != nil {
+		return nil, fmt.Errorf("cached resource quota list: %w", err)
+	}
+	quotaByNamespace := map[string]corev1.ResourceList{}
+	for _, quota := range quotas.Items {
+		quotaByNamespace[quota.Namespace] = quota.Status.Hard
+	}
 	podMap := map[string]corev1.Pod{}
+	sandboxByAgent := map[string]*SandboxUsage{}
 	for _, p := range pods.Items {
 		podMap[p.Namespace+"/"+p.Name] = p
+		labels := nsLabels[p.Namespace]
+		if labels[CapabilityLabel] == "k8s-sandbox" && labels[InstanceIDLabel] != "" {
+			u := sandboxByAgent[labels[InstanceIDLabel]]
+			if u == nil {
+				u = &SandboxUsage{}
+				sandboxByAgent[labels[InstanceIDLabel]] = u
+			}
+			u.PodCount++
+			if len(u.Namespaces) == 0 || u.Namespaces[len(u.Namespaces)-1] != p.Namespace {
+				u.Namespaces = append(u.Namespaces, p.Namespace)
+			}
+		}
 	}
 	out := make([]PodUsage, 0, len(list.Items))
 	for _, item := range list.Items {
@@ -62,6 +85,26 @@ func (k *KubernetesSource) ListPods(ctx context.Context, now time.Time) ([]PodUs
 		name, _, _ := unstructured.NestedString(item.Object, "metadata", "name")
 		pod, ok := podMap[ns+"/"+name]
 		if !ok {
+			continue
+		}
+		if labels := nsLabels[ns]; labels[CapabilityLabel] == "k8s-sandbox" && labels[InstanceIDLabel] != "" {
+			u := sandboxByAgent[labels[InstanceIDLabel]]
+			if u != nil {
+				containers, _, _ := unstructured.NestedSlice(item.Object, "containers")
+				for _, raw := range containers {
+					cm, ok := raw.(map[string]interface{})
+					if !ok {
+						continue
+					}
+					us, _ := cm["usage"].(map[string]interface{})
+					if v, ok := us["cpu"]; ok {
+						u.CPUMillicores += quantity(v).MilliValue()
+					}
+					if v, ok := us["memory"]; ok {
+						u.MemoryBytes += quantity(v).Value()
+					}
+				}
+			}
 			continue
 		}
 		attribution, ok := Attribute(&pod, nsLabels[ns])
@@ -106,6 +149,27 @@ func (k *KubernetesSource) ListPods(ctx context.Context, now time.Time) ([]PodUs
 		}
 		out = append(out, usage)
 	}
+	for id, usage := range sandboxByAgent {
+		sort.Strings(usage.Namespaces)
+		for _, namespace := range usage.Namespaces {
+			hard := quotaByNamespace[namespace]
+			cpu, cpuOK := hard[corev1.ResourceLimitsCPU]
+			if !cpuOK {
+				cpu, cpuOK = hard[corev1.ResourceRequestsCPU]
+			}
+			mem, memOK := hard[corev1.ResourceLimitsMemory]
+			if !memOK {
+				mem, memOK = hard[corev1.ResourceRequestsMemory]
+			}
+			if cpuOK {
+				usage.CPULimit += cpu.MilliValue()
+			}
+			if memOK {
+				usage.MemoryLimit += mem.Value()
+			}
+		}
+		out = append(out, PodUsage{InstanceID: id, Component: "Sandbox", Sandbox: usage})
+	}
 	return out, nil
 }
 
@@ -149,6 +213,11 @@ func (s *Service) Run(ctx context.Context, source MetricsSource, cacheSynced fun
 		s.updateAvailability(true, "")
 		byAgent := map[string][]Sample{}
 		for _, pod := range snapshot {
+			if pod.Sandbox != nil {
+				u := pod.Sandbox
+				byAgent[pod.InstanceID] = append(byAgent[pod.InstanceID], Sample{Time: started, Component: "Sandbox", Container: "Sandbox", Namespace: strings.Join(u.Namespaces, ", "), PodCount: u.PodCount, CPUMillicores: u.CPUMillicores, MemoryBytes: u.MemoryBytes, CPULimit: u.CPULimit, MemoryLimit: u.MemoryLimit})
+				continue
+			}
 			for _, c := range pod.Containers {
 				byAgent[pod.InstanceID] = append(byAgent[pod.InstanceID], Sample{Time: started, Pod: c.Pod, Component: pod.Component, Container: c.Name, CPUMillicores: c.CPUMillicores, MemoryBytes: c.MemoryBytes, CPURequest: c.CPURequest, CPULimit: c.CPULimit, MemoryRequest: c.MemoryRequest, MemoryLimit: c.MemoryLimit})
 			}
