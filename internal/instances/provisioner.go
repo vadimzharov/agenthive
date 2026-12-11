@@ -2906,7 +2906,13 @@ func (p *Provisioner) extensionPullCredentials(ctx context.Context, spec StoredS
 			idValue = nestedString(fleet, "image", "pullCredential")
 		}
 		if idValue != "" {
-			out[capabilityNamespaceName(spec.Namespace, cap.Spec.ShortName)] = idValue
+			// OCI chart capabilities pull in their own namespace. Agent-block
+			// pod additions pull in the instance namespace.
+			namespace := spec.Namespace
+			if cap.Spec.Chart != nil && cap.Spec.Chart.Oci != "" {
+				namespace = capabilityNamespaceName(spec.Namespace, cap.Spec.ShortName)
+			}
+			out[namespace] = idValue
 		}
 	}
 	return out

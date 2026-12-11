@@ -39,11 +39,10 @@ func TestPullCredentialsFor(t *testing.T) {
 			spec:   base,
 			inputs: inputs,
 			want: map[string][]string{
-				base.Namespace:                  {"browser", "headless", "runtime", "same"},
-				base.buildNamespace():           {"build"},
-				"hive-bcdfghjklmnp-registry":    {"registry"},
-				"hive-bcdfghjklmnp-code-server": {"code-server"},
-				"hive-bcdfghjklmnp-share":       {"extension"},
+				base.Namespace:               {"browser", "code-server", "headless", "runtime", "same"},
+				base.buildNamespace():        {"build"},
+				"hive-bcdfghjklmnp-registry": {"registry"},
+				"hive-bcdfghjklmnp-share":    {"extension"},
 			},
 		},
 		{

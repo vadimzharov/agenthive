@@ -41,7 +41,8 @@ func pullCredentialsFor(spec StoredSpec, inputs renderInputs) map[string][]strin
 		add(capabilityNamespaceName(ns, "registry"), inputs.harness.RegistryPullCredential)
 	}
 	if capabilityMapEnables(spec.Capabilities, "code-server") {
-		add(capabilityNamespaceName(ns, "code-server"), inputs.harness.CodeServerPullCredential)
+		// Code-server is rendered as a pod addition in the agent pod.
+		add(ns, inputs.harness.CodeServerPullCredential)
 	}
 	for namespace, id := range inputs.extensionPullCredentials {
 		add(namespace, id)
@@ -99,8 +100,12 @@ func pullCredentialSettingNames(spec StoredSpec, inputs renderInputs, credential
 	if capabilityMapEnables(spec.Capabilities, "code-server") {
 		add(inputs.harness.CodeServerPullCredential, "code-server image")
 	}
-	for _, id := range inputs.extensionPullCredentials {
-		add(id, "extension image setting")
+	for namespace, id := range inputs.extensionPullCredentials {
+		if namespace == spec.Namespace {
+			add(id, "pod addition image setting")
+		} else {
+			add(id, "extension chart image setting")
+		}
 	}
 	sort.Strings(names)
 	return names
