@@ -129,6 +129,12 @@ func (s *Service) Recent(id string, since time.Time) []Sample {
 	return out
 }
 
+func (s *Service) DropRecent(id string) {
+	s.mu.Lock()
+	delete(s.recent, id)
+	s.mu.Unlock()
+}
+
 func (s *Service) pruneRecent(existing map[string]bool, now time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

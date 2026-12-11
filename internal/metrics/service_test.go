@@ -23,3 +23,13 @@ func TestRecentIsBoundedToAgentContainer(t *testing.T) {
 		t.Fatalf("retained range = %d..%d, want 15..74", got[0].CPUMillicores, got[len(got)-1].CPUMillicores)
 	}
 }
+
+func TestDropRecentRemovesAgentRing(t *testing.T) {
+	service := &Service{}
+	now := time.Now()
+	service.RecordRecent("agent-id", []Sample{{Time: now, Component: "agent", Container: "agent"}}, now)
+	service.DropRecent("agent-id")
+	if got := service.Recent("agent-id", now.Add(-time.Hour)); len(got) != 0 {
+		t.Fatalf("recent samples after drop = %#v", got)
+	}
+}

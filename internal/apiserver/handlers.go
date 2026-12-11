@@ -894,6 +894,9 @@ func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 	var err error
 	if spec.ParentID == "" {
 		inst, err = s.provisioner.DeleteParentCascade(ctx, *spec, waitRequested(r), func(child instances.StoredSpec, deleteErr error) {
+			if deleteErr == nil && s.metrics != nil {
+				s.metrics.DropRecent(child.ID)
+			}
 			if s.auditLogger == nil {
 				return
 			}
@@ -913,6 +916,9 @@ func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 		inst, err = s.provisioner.Delete(ctx, *spec, waitRequested(r))
 	}
 	if err == nil {
+		if s.metrics != nil {
+			s.metrics.DropRecent(spec.ID)
+		}
 		// The browser proxy caches a login per instance ID, pointing at
 		// that instance's namespace. A later instance re-using the name
 		// gets a different (random) namespace, so drop the stale entry.
