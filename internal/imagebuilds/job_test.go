@@ -76,7 +76,7 @@ func TestBuildJobObjectsTypedSecurityResourcesAndMounts(t *testing.T) {
 	if envHas(c.Env, "BUILDKITD_FLAGS", "--oci-worker-no-process-sandbox --root=/var/lib/buildkit") || envHas(c.Env, "HOME", "/var/lib/buildkit") || envHas(c.Env, "XDG_RUNTIME_DIR", "/run/user/1000") {
 		t.Fatalf("unexpected daemonless rootless workarounds: %#v", c.Env)
 	}
-	if !strings.Contains(c.Command[2], "unshare --user --map-root-user --mount --propagation private buildkitd --addr=unix:///run/buildkit/buildkitd.sock") || !strings.Contains(c.Command[2], "buildctl --addr unix:///run/buildkit/buildkitd.sock") || strings.Contains(c.Command[2], "buildctl-daemonless.sh") || strings.Contains(c.Command[2], "rootlesskit") {
+	if !strings.Contains(c.Command[2], "newuidmap") || !strings.Contains(c.Command[2], "newgidmap") || !strings.Contains(c.Command[2], "unshare --user --mount --fork sh -c") || !strings.Contains(c.Command[2], "1000 1001 64535") || !strings.Contains(c.Command[2], "buildctl --addr unix:///run/buildkit/buildkitd.sock") || strings.Contains(c.Command[2], "buildctl-daemonless.sh") || strings.Contains(c.Command[2], "rootlesskit") {
 		t.Fatalf("command must launch daemon directly without rootlesskit: %s", c.Command[2])
 	}
 	if len(c.VolumeMounts) != 6 || c.VolumeMounts[2].MountPath != "/var/lib/buildkit" || c.VolumeMounts[3].MountPath != "/run/buildkit" || c.VolumeMounts[4].MountPath != "/etc/subuid" || c.VolumeMounts[5].MountPath != "/etc/subgid" {
