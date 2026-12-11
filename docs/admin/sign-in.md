@@ -204,6 +204,8 @@ starts sign-in with the identity provider and returns the user to the page
 they originally requested. The optional `auth.oidc.displayName` value sets
 the name shown on the button.
 
+![The AgentHive sign-in page in OIDC mode, with a Sign in with Pocket ID button](../images/oidc-sign-in-page.png)
+
 ### Claims mapping
 
 By default, AgentHive reads `sub`, `email`, `name`, and `groups` from the
