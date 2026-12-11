@@ -77,6 +77,11 @@ remembers your choice. A summary above the log shows the task's local start
 and finish times, duration and result; hover a time to see its time zone.
 The elapsed counter pauses while the page is hidden.
 
+Task agents also show a **Handoff** report when one is available, with the
+reported outcome, any artifact links, and the agent's Markdown summary. Use
+the run selector to read a previous run's report. The report state explains
+whether it was submitted, is still pending, was missing, invalid, or disabled.
+
 ### Re-run
 
 For a finished task you may edit, a **Re-run** button appears in the page
@@ -170,6 +175,9 @@ To run tasks from a script, see the [Tasks API guide](../api/guides/tasks.md).
 Every task gives the agent a short handoff contract in its run-time
 instructions. The agent is asked to write a final Markdown summary after its
 work and validation; this does not change the instructions shown in task
-history. The handoff is collected separately from the task output. The task
-screen doesn't show or configure handoffs; see the [Tasks API guide](../api/guides/tasks.md)
-for the handoff contract and API options.
+history. The handoff is collected separately from the task output. On the
+Tasks tab, select a task to read its report next to the output; each task in
+the queue and history also shows a compact outcome badge. Missing and invalid
+reports include a state explanation, while task output and logs remain
+available separately. See the [Tasks API guide](../api/guides/tasks.md) for
+the handoff contract and API options.

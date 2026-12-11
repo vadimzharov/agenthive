@@ -8,6 +8,12 @@ Click an agent under **Agents** in the sidebar, or its name in the
 Persistent agents open on **TTY**. Task agents open on **Output**; see
 [Tasks](tasks.md#output-tab) for their tabs.
 
+On a task agent's **Output** tab, the **Handoff** report appears above the
+run output when available. It includes the outcome, artifact links, and a
+Markdown summary. Use the run selector to review a previous run. A report can
+also explain that the agent did not write one or that the file was invalid.
+The output remains available separately.
+
 When an agent has user tags, a **Tags** line below the header shows them as
 chips. Choose a chip to add it to the tag filter on the Agents page. To
 change tags, choose **Edit** and use the **Tags** field in the shared edit
