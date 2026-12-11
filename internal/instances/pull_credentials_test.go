@@ -11,6 +11,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
+	ktesting "k8s.io/client-go/testing"
 )
 
 func TestPullCredentialsFor(t *testing.T) {
@@ -168,5 +169,33 @@ func TestNoPullCredentialsLeaveSecretsAlone(t *testing.T) {
 	secrets, err := client.CoreV1().Secrets(ns).List(ctx, metav1.ListOptions{})
 	if err != nil || len(secrets.Items) != 1 || secrets.Items[0].Name != unrelated.Name {
 		t.Fatalf("Secrets after empty pull credential apply = %#v, err %v", secrets.Items, err)
+	}
+}
+
+func TestApplyCredentialsWithNoPullCredentialsNeverMutatesPullSecrets(t *testing.T) {
+	ctx := context.Background()
+	const ns = "hive-bcdfghjklmnp"
+	client := fake.NewSimpleClientset()
+	p := &Provisioner{k8s: client, creds: &testCredentialReader{}}
+	spec := StoredSpec{ID: "bcdfghjklmnp", Namespace: ns, WorkloadName: ns}
+	if err := p.applyCredentials(ctx, spec); err != nil {
+		t.Fatal(err)
+	}
+	for _, action := range client.Actions() {
+		if action.GetResource().Resource != "secrets" {
+			continue
+		}
+		var name string
+		switch typed := action.(type) {
+		case ktesting.CreateAction:
+			name = typed.GetObject().(*corev1.Secret).Name
+		case ktesting.UpdateAction:
+			name = typed.GetObject().(*corev1.Secret).Name
+		case ktesting.DeleteAction:
+			name = typed.GetName()
+		}
+		if strings.Contains(name, "-pull-") {
+			t.Fatalf("no-pull apply touched pull Secret %q via %s", name, action.GetVerb())
+		}
 	}
 }
