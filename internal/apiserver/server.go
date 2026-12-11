@@ -16,7 +16,6 @@ import (
 	"io/fs"
 	"log"
 	"net/http"
-	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -75,11 +74,12 @@ type Server struct {
 	oidcAuth *OIDCAuthenticator
 
 	// API keys (authenticated modes only, nil in none mode)
-	apiKeyStore         *apikeys.Store
-	instanceKeyResolver InstanceKeyResolver
-	apiKeyAuthMode      AuthMode // auth mode at time of SetAPIKeyAuth (for cross-mode detection)
-	apiKeyProxyTrust    string   // proxy trust type at time of SetAPIKeyAuth
-	apiKeyProxyIssuer   string   // proxy issuer at time of SetAPIKeyAuth
+	apiKeyStore          *apikeys.Store
+	instanceKeyResolver  InstanceKeyResolver
+	apiKeyAuthMode       AuthMode // auth mode at time of SetAPIKeyAuth (for cross-mode detection)
+	apiKeyProxyTrust     string   // proxy trust type at time of SetAPIKeyAuth
+	apiKeyProxyIssuer    string   // proxy issuer at time of SetAPIKeyAuth
+	configuredAdminUsers []string
 
 	// Subjects seen signing in (issue #275); nil records nothing.
 	knownUsers *KnownUsers
@@ -213,6 +213,7 @@ func (s *Server) SetOIDCAuth(oa *OIDCAuthenticator) {
 // tries the API key authenticator first, then falls back to the mode
 // authenticator (local/proxy/OIDC). Only called for authenticated modes.
 func (s *Server) SetAPIKeyAuth(store *apikeys.Store, adminUsers []string) {
+	s.configuredAdminUsers = append([]string(nil), adminUsers...)
 	s.apiKeyStore = store
 	s.apiKeyAuthMode = s.authMode
 	if s.authMode == AuthModeOIDC && s.oidcAuth != nil {
@@ -290,9 +291,7 @@ func (s *Server) routes() {
 	// Public config endpoint for the SPA to determine auth mode before
 	// attempting to authenticate. In proxy mode a 401 on /api/auth/me
 	// should show "Session expired" not the local login form.
-	s.route("GET /api/auth/config", public, func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]string{"mode": string(s.authMode)})
-	})
+	s.route("GET /api/auth/config", public, s.handleAuthConfig)
 
 	// Login/logout routes are public so unauthenticated clients can reach them.
 	s.route("GET /api/auth/oidc/login", public, s.handleOIDCLogin)
@@ -525,6 +524,14 @@ func (s *Server) routes() {
 	s.route("GET /{path...}", public, s.handleStatic)
 }
 
+func (s *Server) handleAuthConfig(w http.ResponseWriter, _ *http.Request) {
+	config := map[string]string{"mode": string(s.authMode)}
+	if s.authMode == AuthModeOIDC && s.oidcAuth != nil {
+		config["oidcDisplayName"] = s.oidcAuth.config.DisplayName
+	}
+	writeJSON(w, http.StatusOK, config)
+}
+
 // SetInternalTLSStatus provides the read-only internal TLS controller state.
 func (s *Server) SetInternalTLSStatus(status func(context.Context) map[string]interface{}) {
 	s.internalTLSStatus = status
@@ -731,15 +738,6 @@ func docsNotFound(w http.ResponseWriter) {
 // that don't map to a static file, serve index.html so the client-side router
 // can handle them. Paths under /api/ and /assets/ are excluded from the fallback.
 func (s *Server) handleStatic(w http.ResponseWriter, r *http.Request) {
-	if s.authMode == AuthModeOIDC && r.Method == http.MethodGet && acceptsHTML(r) && identityFromContext(r.Context()).Subject == "" {
-		target := "/api/auth/oidc/login"
-		returnPath := safeReturnPath(r.URL.RequestURI())
-		if returnPath != "" {
-			target += "?return=" + url.QueryEscape(returnPath)
-		}
-		http.Redirect(w, r, target, http.StatusFound)
-		return
-	}
 	p := r.URL.Path
 
 	// /assets/ files: long-lived cache; missing asset → 404 (no fallback).
@@ -1048,7 +1046,7 @@ func (s *Server) handleCreateAPIKey(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Create key
-	key, err := s.apiKeyStore.Create(r.Context(), id.Subject, id.Email, id.Name, req.Scope, expiresAt, req.Name)
+	key, err := s.apiKeyStore.CreateWithEmailVerification(r.Context(), id.Subject, id.Email, id.EmailVerified, id.Name, req.Scope, expiresAt, req.Name)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return

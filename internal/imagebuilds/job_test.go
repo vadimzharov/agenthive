@@ -49,8 +49,8 @@ func TestBuildJobObjectsTypedSecurityResourcesAndMounts(t *testing.T) {
 		t.Fatalf("nodeSelector = %#v", pod.Spec.NodeSelector)
 	}
 	c := pod.Spec.Containers[0]
-	if c.Image != "registry.example/buildkit:configured" {
-		t.Fatalf("buildkit image = %q", c.Image)
+	if c.Image != "registry.example/buildkit:configured-rootless" || len(pod.Spec.InitContainers) != 0 {
+		t.Fatalf("buildkit image = %q, init containers = %#v", c.Image, pod.Spec.InitContainers)
 	}
 	if c.SecurityContext.RunAsUser == nil || *c.SecurityContext.RunAsUser != 1000 || c.SecurityContext.SeccompProfile.Type != corev1.SeccompProfileTypeUnconfined || c.SecurityContext.AppArmorProfile.Type != corev1.AppArmorProfileTypeUnconfined {
 		t.Fatalf("security context = %#v", c.SecurityContext)
@@ -58,7 +58,7 @@ func TestBuildJobObjectsTypedSecurityResourcesAndMounts(t *testing.T) {
 	if pod.Annotations["container.apparmor.security.beta.kubernetes.io/buildkit"] != "unconfined" {
 		t.Fatalf("annotations = %#v", pod.Annotations)
 	}
-	if c.TerminationMessagePath != "/dev/termination-log" || c.TerminationMessagePolicy != corev1.TerminationMessageFallbackToLogsOnError || !strings.Contains(c.Command[2], "--metadata-file=/tmp/build-metadata.json") {
+	if c.TerminationMessagePath != "/dev/termination-log" || c.TerminationMessagePolicy != corev1.TerminationMessageFallbackToLogsOnError || !strings.Contains(c.Command[2], "--metadata-file=/tmp/build-metadata.json") || !strings.Contains(c.Command[2], `"containerimage.digest"[[:space:]]*:`) {
 		t.Fatalf("termination output command = %#v", c.Command)
 	}
 	if !strings.Contains(c.Command[2], "--opt=build-arg:TOOLBOX_IMAGE=registry.example/base:1") {
@@ -70,13 +70,31 @@ func TestBuildJobObjectsTypedSecurityResourcesAndMounts(t *testing.T) {
 	if c.Env[0].Name != "DOCKER_CONFIG" || c.Env[0].Value != "/etc/buildkit-docker" {
 		t.Fatalf("env = %#v", c.Env)
 	}
-	if !envHas(c.Env, "BUILDKITD_FLAGS", "--oci-worker-no-process-sandbox --root=/var/lib/buildkit") || !envHas(c.Env, "HOME", "/home/user") || !envHas(c.Env, "XDG_RUNTIME_DIR", "/run/user/1000") {
-		t.Fatalf("rootless env = %#v", c.Env)
+	if len(pod.Spec.Containers) != 1 || pod.Spec.HostUsers == nil || *pod.Spec.HostUsers {
+		t.Fatalf("pod spec does not enable user namespaces: %#v", pod.Spec)
 	}
-	if len(c.VolumeMounts) != 5 || c.VolumeMounts[2].MountPath != "/var/lib/buildkit" || c.VolumeMounts[3].MountPath != "/home/user" || c.VolumeMounts[4].MountPath != "/run/user/1000" {
+	if envHas(c.Env, "BUILDKITD_FLAGS", "--oci-worker-no-process-sandbox --root=/var/lib/buildkit") || envHas(c.Env, "HOME", "/var/lib/buildkit") || envHas(c.Env, "XDG_RUNTIME_DIR", "/run/user/1000") {
+		t.Fatalf("unexpected daemonless rootless workarounds: %#v", c.Env)
+	}
+	if !strings.Contains(c.Command[2], "rootlesskit buildkitd --addr=unix:///run/buildkit/buildkitd.sock --root=/var/lib/buildkit --oci-worker-no-process-sandbox") || !strings.Contains(c.Command[2], "buildctl --addr unix:///run/buildkit/buildkitd.sock") || strings.Contains(c.Command[2], "unshare") || strings.Contains(c.Command[2], "newuidmap") || strings.Contains(c.Command[2], "buildctl-daemonless.sh") {
+		t.Fatalf("command must run the rootless BuildKit daemon and client: %s", c.Command[2])
+	}
+	if len(c.VolumeMounts) != 6 || c.VolumeMounts[2].MountPath != "/var/lib/buildkit" || c.VolumeMounts[3].MountPath != "/run/buildkit" || c.VolumeMounts[4].MountPath != "/etc/subuid" || c.VolumeMounts[5].MountPath != "/etc/subgid" {
 		t.Fatalf("mounts = %#v", c.VolumeMounts)
 	}
-	for _, name := range []string{"buildkit-state", "home", "runtime"} {
+	for _, volume := range pod.Spec.Volumes {
+		if volume.Name == "docker-config" {
+			if volume.Secret == nil || len(volume.Secret.Items) != 1 || volume.Secret.Items[0].Key != corev1.DockerConfigJsonKey || volume.Secret.Items[0].Path != "config.json" {
+				t.Fatalf("Docker config volume must project config.json for DOCKER_CONFIG: %#v", volume)
+			}
+		}
+		if volume.Name == "subuid" || volume.Name == "subgid" {
+			if volume.ConfigMap == nil || volume.ConfigMap.Name != BuildSubIDConfigMap {
+				t.Fatalf("subordinate ID volume = %#v", volume)
+			}
+		}
+	}
+	for _, name := range []string{"buildkit-state", "buildkit-socket"} {
 		found := false
 		for _, volume := range pod.Spec.Volumes {
 			if volume.Name == name && volume.EmptyDir != nil && volume.EmptyDir.SizeLimit != nil {
@@ -191,4 +209,19 @@ func TestBuildJobObjectsLabelsAndConfigMapMountReference(t *testing.T) {
 		t.Fatal("job volumes do not reference per-build objects")
 	}
 	_ = metav1.LabelSelector{}
+}
+
+func TestRootlessBuildKitImage(t *testing.T) {
+	tests := []struct{ in, want string }{
+		{"moby/buildkit:latest", "moby/buildkit:rootless"},
+		{"moby/buildkit:rootless", "moby/buildkit:rootless"},
+		{"registry.example/buildkit:v0.20.2", "registry.example/buildkit:v0.20.2-rootless"},
+		{"registry.example/buildkit:v0.20.2-rootless", "registry.example/buildkit:v0.20.2-rootless"},
+		{"registry.example/buildkit", "registry.example/buildkit:rootless"},
+	}
+	for _, tc := range tests {
+		if got := RootlessBuildKitImage(tc.in); got != tc.want {
+			t.Errorf("RootlessBuildKitImage(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
 }

@@ -199,6 +199,7 @@ spec:
           resources:
             {{- toYaml .Values.browserHeadless.resources | nindent 12 }}
         {{- end }}
+      {{- include "agenthive-instance.imagePullSecrets" . | nindent 6 }}
       containers:
         {{- $agent := .Values.agent }}
         {{- $home := $agent.user.home }}

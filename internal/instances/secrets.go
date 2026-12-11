@@ -67,6 +67,8 @@ func envSecretName(release string) string          { return release + "-env" }
 func dockerConfigSecretName(release string) string { return release + "-docker-config" }
 func fileSecretName(release string) string         { return release + "-files" }
 
+const pullCredentialLabel = "agenthive.io/pull-credential"
+
 // applyCredentials copies the current value of whatever credentials spec
 // references (from the library, via reader) into this instance's own
 // ssh/env Secrets -- a full replace each time, not a merge: the set of
@@ -154,7 +156,68 @@ func (p *Provisioner) applyCredentials(ctx context.Context, spec StoredSpec) err
 	if err := p.replaceSecret(ctx, namespace, fileSecretName(release), corev1.SecretTypeOpaque, fileData); err != nil {
 		return fmt.Errorf("writing file credentials secret: %w", err)
 	}
+	inputs := renderInputs{}
+	if p.agentSettings != nil {
+		var err error
+		inputs, err = p.loadRenderInputs(ctx)
+		if err != nil {
+			return err
+		}
+		inputs = p.specRenderInputs(ctx, spec, inputs, nil)
+	}
+	if err := p.applyPullCredentialCopies(ctx, spec, inputs, pullCredentialsFor(spec, inputs)); err != nil {
+		return err
+	}
 
+	return nil
+}
+
+func (p *Provisioner) applyPullCredentialCopies(ctx context.Context, spec StoredSpec, pullInputs renderInputs, desired map[string][]string) error {
+	keep := make(map[string]map[string]bool, len(desired))
+	for namespace, ids := range desired {
+		keep[namespace] = map[string]bool{}
+		for _, id := range ids {
+			blob, err := p.creds.MergedDockerConfigJSON(ctx, []string{id})
+			if err != nil {
+				settings := pullCredentialSettingNames(spec, pullInputs, id)
+				return fmt.Errorf("resolving pull credential %q for %s: %w", id, strings.Join(settings, ", "), err)
+			}
+			name := pullSecretName(spec.releaseName(), id)
+			if err := p.replaceSecretWithLabels(ctx, namespace, name, corev1.SecretTypeDockerConfigJson, map[string]string{corev1.DockerConfigJsonKey: blob}, map[string]string{pullCredentialLabel: id, instanceIDLabel: spec.ID}); err != nil {
+				return fmt.Errorf("writing pull credential Secret %q in namespace %q: %w", name, namespace, err)
+			}
+			keep[namespace][name] = true
+		}
+	}
+	namespaces, err := p.k8s.CoreV1().Namespaces().List(ctx, metav1.ListOptions{LabelSelector: instanceIDLabel + "=" + spec.ID})
+	if err != nil {
+		return fmt.Errorf("listing instance namespaces for pull credential cleanup: %w", err)
+	}
+	seen := map[string]bool{spec.Namespace: true}
+	if spec.BuildkitEnabled {
+		seen[spec.buildNamespace()] = true
+	}
+	for _, namespace := range namespaces.Items {
+		seen[namespace.Name] = true
+	}
+	for namespace := range desired {
+		seen[namespace] = true
+	}
+	for namespace := range seen {
+		secrets, err := p.k8s.CoreV1().Secrets(namespace).List(ctx, metav1.ListOptions{LabelSelector: pullCredentialLabel})
+		if err != nil {
+			return fmt.Errorf("listing pull credential Secrets in namespace %q: %w", namespace, err)
+		}
+		for i := range secrets.Items {
+			secret := &secrets.Items[i]
+			if secret.Labels[instanceIDLabel] != spec.ID || keep[namespace][secret.Name] {
+				continue
+			}
+			if err := p.deleteSecret(ctx, namespace, secret.Name); err != nil {
+				return fmt.Errorf("deleting unused pull credential Secret %q: %w", secret.Name, err)
+			}
+		}
+	}
 	return nil
 }
 
@@ -192,6 +255,40 @@ func (p *Provisioner) SyncFileCredential(ctx context.Context, credID string, rer
 	return failed
 }
 
+// SyncRegistryPullCredential refreshes every image-pull copy after its source
+// credential changes. Updating a Secret does not alter a pod template, so no
+// restart or Helm render is requested.
+func (p *Provisioner) SyncRegistryPullCredential(ctx context.Context, credID string) []string {
+	namespaces, err := p.k8s.CoreV1().Namespaces().List(ctx, metav1.ListOptions{LabelSelector: managedByLabel + "=" + managedByValue})
+	if err != nil {
+		return []string{"<namespace lookup>"}
+	}
+	blob, err := p.creds.MergedDockerConfigJSON(ctx, []string{credID})
+	if err != nil {
+		return []string{"<pull credential lookup>"}
+	}
+	var failed []string
+	for _, namespace := range namespaces.Items {
+		secrets, err := p.k8s.CoreV1().Secrets(namespace.Name).List(ctx, metav1.ListOptions{LabelSelector: pullCredentialLabel + "=" + credID})
+		if err != nil {
+			failed = append(failed, namespace.Name+"/<pull Secret lookup>")
+			continue
+		}
+		for i := range secrets.Items {
+			secret := &secrets.Items[i]
+			labels := map[string]string{pullCredentialLabel: secret.Labels[pullCredentialLabel]}
+			if id := secret.Labels[instanceIDLabel]; id != "" {
+				labels[instanceIDLabel] = id
+			}
+			if err := p.replaceSecretWithLabels(ctx, secret.Namespace, secret.Name, corev1.SecretTypeDockerConfigJson, map[string]string{corev1.DockerConfigJsonKey: blob}, labels); err != nil {
+				failed = append(failed, secret.Namespace+"/"+secret.Name)
+			}
+		}
+	}
+	sort.Strings(failed)
+	return failed
+}
+
 // replaceSecret creates the Secret if absent, or overwrites its entire
 // contents with `data` on update -- unlike a merge, this is what lets
 // detaching a credential (removing it from spec.EnvCredentialNames) that
@@ -201,13 +298,21 @@ func (p *Provisioner) SyncFileCredential(ctx context.Context, credID string, rer
 // requires its data to be exactly the single `.dockerconfigjson` key
 // callers here already provide for that case.
 func (p *Provisioner) replaceSecret(ctx context.Context, namespace, name string, secretType corev1.SecretType, data map[string]string) error {
+	return p.replaceSecretWithLabels(ctx, namespace, name, secretType, data, nil)
+}
+
+func (p *Provisioner) replaceSecretWithLabels(ctx context.Context, namespace, name string, secretType corev1.SecretType, data map[string]string, labels map[string]string) error {
 	existing, err := p.k8s.CoreV1().Secrets(namespace).Get(ctx, name, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
+		secretLabels := map[string]string{managedByLabel: managedByValue, instanceIDLabel: instanceIDFromNamespace(namespace)}
+		for key, value := range labels {
+			secretLabels[key] = value
+		}
 		sec := &corev1.Secret{
 			ObjectMeta: metav1.ObjectMeta{
 				Name:      name,
 				Namespace: namespace,
-				Labels:    map[string]string{managedByLabel: managedByValue, instanceIDLabel: instanceIDFromNamespace(namespace)},
+				Labels:    secretLabels,
 			},
 			Type: secretType,
 			Data: secretBytes(data),
@@ -222,13 +327,25 @@ func (p *Provisioner) replaceSecret(ctx context.Context, namespace, name string,
 	// (restart.go) treats any write after a container started as a change
 	// that container hasn't picked up, and every Update re-applies
 	// credentials whether or not they changed.
-	oldInstanceID := existing.Labels[instanceIDLabel]
 	if existing.Labels == nil {
 		existing.Labels = map[string]string{}
 	}
-	existing.Labels[instanceIDLabel] = instanceIDFromNamespace(namespace)
-	if existing.Type == secretType && secretDataEqual(existing.Data, data) && oldInstanceID == instanceIDFromNamespace(namespace) {
+	targetInstanceID := instanceIDFromNamespace(namespace)
+	if id, ok := labels[instanceIDLabel]; ok {
+		targetInstanceID = id
+	}
+	labelsMatch := existing.Labels[instanceIDLabel] == targetInstanceID
+	for key, value := range labels {
+		if existing.Labels[key] != value {
+			labelsMatch = false
+		}
+	}
+	existing.Labels[instanceIDLabel] = targetInstanceID
+	if existing.Type == secretType && secretDataEqual(existing.Data, data) && labelsMatch {
 		return nil
+	}
+	for key, value := range labels {
+		existing.Labels[key] = value
 	}
 	existing.Data = secretBytes(data)
 	existing.StringData = nil

@@ -50,9 +50,10 @@ type AgentDefinitionSpec struct {
 }
 
 type AgentInstallSpec struct {
-	Image     string        `json:"image,omitempty"`
-	NPM       *AgentNPMSpec `json:"npm,omitempty"`
-	BaseImage string        `json:"baseImage,omitempty"`
+	Image          string        `json:"image,omitempty"`
+	PullCredential string        `json:"pullCredential,omitempty"`
+	NPM            *AgentNPMSpec `json:"npm,omitempty"`
+	BaseImage      string        `json:"baseImage,omitempty"`
 }
 type AgentNPMSpec struct {
 	Package       string `json:"package"`

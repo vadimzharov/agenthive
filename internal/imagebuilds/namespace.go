@@ -55,7 +55,26 @@ func EnsureBuildNamespace(ctx context.Context, client kubernetes.Interface) erro
 	if err := ensureBuildLimitRange(ctx, client); err != nil {
 		return err
 	}
+	if err := ensureBuildSubIDConfig(ctx, client); err != nil {
+		return err
+	}
 	return ensureBuildNetworkPolicy(ctx, client)
+}
+
+func ensureBuildSubIDConfig(ctx context.Context, client kubernetes.Interface) error {
+	config := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: BuildSubIDConfigMap, Namespace: BuildNamespace}, Data: map[string]string{"subuid": "user:1:999\nuser:1001:64535\n", "subgid": "user:1:999\nuser:1001:64535\n"}}
+	configs := client.CoreV1().ConfigMaps(BuildNamespace)
+	old, err := configs.Get(ctx, config.Name, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		_, err = configs.Create(ctx, config, metav1.CreateOptions{})
+		return err
+	}
+	if err != nil {
+		return err
+	}
+	old.Data = config.Data
+	_, err = configs.Update(ctx, old, metav1.UpdateOptions{})
+	return err
 }
 
 func ensureBuildQuota(ctx context.Context, client kubernetes.Interface) error {

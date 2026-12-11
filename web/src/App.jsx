@@ -10,13 +10,14 @@ import { SavedConfigsPage } from "./components/SavedConfigsPage";
 import { ConfigFilesPage } from "./components/ConfigFilesPage";
 import { RepositoriesPage } from "./components/RepositoriesPage";
 import { HarnessPage } from "./components/HarnessPage";
-import { ImagesPage } from "./components/images/ImagesPage";
 import { LoginPage } from "./components/LoginPage";
+import { OIDCLoginPage } from "./components/OIDCLoginPage";
 import { Button } from "./components/ui/button";
 import { api } from "./lib/api";
 import { useInstancesPoll } from "./hooks/useInstancesPoll";
 import { parseLocation, pathForView, resolveTab, createRouter } from "./lib/router";
 import { postLoginView } from "./lib/postLoginView.js";
+import { signInPageType } from "./lib/signIn.js";
 import { readSidebarCollapsed, writeSidebarCollapsed } from "./lib/sidebarPreference";
 
 // Instance list lives here, not inside AgentsPage, now that two things
@@ -68,6 +69,8 @@ export default function App() {
   // auth.mode from the public GET /api/auth/config, known before login, so
   // a 401 shows the local login form only in "local" mode (issue #225).
   const [authMode, setAuthMode] = useState(null);
+  const [oidcDisplayName, setOidcDisplayName] = useState("");
+  const [oidcErrorCode] = useState(() => new URLSearchParams(window.location.search).get("signin_error") || "");
 
   // Check auth on mount (issues #224, #225).
   useEffect(() => {
@@ -76,7 +79,10 @@ export default function App() {
 
   useEffect(() => {
     api.getAuthConfig()
-      .then((c) => setAuthMode(c.mode))
+      .then((c) => {
+        setAuthMode(c.mode);
+        setOidcDisplayName(c.oidcDisplayName || "");
+      })
       // Unknown mode: fall back to the "Session expired" prompt, not a blank page.
       .catch(() => setAuthMode(""))
       .then(() => api.getMe())
@@ -100,12 +106,6 @@ export default function App() {
         }
       });
   }, []);
-
-  useEffect(() => {
-    if (sessionExpired && authMode === "oidc") {
-      window.location.assign(`/api/auth/oidc/login?return=${encodeURIComponent(window.location.pathname + window.location.search)}`);
-    }
-  }, [sessionExpired, authMode]);
 
   // Listen for 401/403 from the instances poll (issue #224).
   useEffect(() => {
@@ -296,7 +296,7 @@ export default function App() {
     if (!router) return;
 
     // Non-admin accessing admin-only pages.
-    if (!isAdmin && ["settings", "harness", "images"].includes(view.type)) {
+    if (!isAdmin && ["settings", "harness"].includes(view.type)) {
       setPermissionError("You don't have permission to view this resource.");
       router.navigate({ type: "agents" }, { force: true, replace: true });
       return;
@@ -331,21 +331,21 @@ export default function App() {
   }, [view.type, view.id, view.tab, instances]);
 
   const activeView = permissionError ? { type: "agents" } : view;
+  const signInPage = signInPageType(authMode, sessionExpired, activeView.type);
 
   // Mobile drawer state (issue #345).
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   let page;
-  if (sessionExpired && authMode === null) {
+  if (signInPage === "loading") {
     // 401 before GET /api/auth/config answered: wait for it.
     page = null;
-  } else if (sessionExpired && authMode === "local") {
+  } else if (signInPage === "local") {
     // Only "local" mode has a login form.
     page = <LoginPage onLogin={handleLogin} error={loginError} />;
-  } else if (sessionExpired && authMode === "oidc") {
-    window.location.assign(`/api/auth/oidc/login?return=${encodeURIComponent(window.location.pathname + window.location.search)}`);
-    page = null;
-  } else if (sessionExpired) {
+  } else if (signInPage === "oidc") {
+    page = <OIDCLoginPage displayName={oidcDisplayName} errorCode={oidcErrorCode} />;
+  } else if (signInPage === "expired") {
     // proxy mode: the proxy owns the session -- never a login form here.
     page = (
       <div className="flex items-center justify-center py-20">
@@ -356,8 +356,6 @@ export default function App() {
         </div>
       </div>
     );
-  } else if (activeView.type === "login") {
-    page = <LoginPage onLogin={handleLogin} error={loginError} />;
   } else if (activeView.type === "agent") {
     const instance = instances.find((i) => i.spec.id === activeView.id);
     // Resolve tab: unknown tab or unavailable tab (e.g. browser off) → default.
@@ -407,10 +405,6 @@ export default function App() {
     );
   } else if (activeView.type === "harness") {
     page = <HarnessPage instances={instances} onNavigate={navigate} />;
-  } else if (activeView.type === "images") {
-    page = <ImagesPage onNavigate={navigate} />;
-  } else if (activeView.type === "image-build") {
-    page = <ImagesPage onNavigate={navigate} buildId={activeView.id} />;
   } else if (permissionError) {
     page = (
       <div className="flex items-center justify-center py-20">
@@ -449,7 +443,7 @@ export default function App() {
 
   // Login view (or an unauthenticated session): no sidebar, full-width
   // centered form or prompt.
-  if (activeView.type === "login" || sessionExpired) {
+  if (signInPage || activeView.type === "login" || sessionExpired) {
     return (
       <div className="flex min-h-screen bg-background">
         <main className="flex-1 overflow-y-auto">{page}</main>

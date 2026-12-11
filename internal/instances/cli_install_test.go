@@ -1,6 +1,7 @@
 package instances
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
@@ -72,6 +73,22 @@ func TestCLIInstallInitContainer(t *testing.T) {
 					t.Errorf("%s/%s: PATH %q lacks %s or still has the runtime CLI", tc.agent, mode, path, wantBin)
 				}
 			}
+		}
+	}
+}
+
+func TestImagePullSecretsOnAgentPods(t *testing.T) {
+	for _, mode := range []string{"persistent", "task"} {
+		values := baseValues()
+		values["imagePullSecrets"] = []map[string]string{{"name": "registry-auth"}}
+		if mode == "task" {
+			values["mode"] = mode
+			values["task"] = map[string]interface{}{"instructions": "probe", "jobName": "probe", "run": "once"}
+		}
+		got := podSpecOf(t, renderInstanceChart(t, values), mode).ImagePullSecrets
+		want := []corev1.LocalObjectReference{{Name: "registry-auth"}}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s imagePullSecrets = %#v, want %#v", mode, got, want)
 		}
 	}
 }

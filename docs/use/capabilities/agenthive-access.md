@@ -27,7 +27,8 @@ agent reaches AgentHive through the internal HTTPS listener
 - **Agent type**: all types
 - **Mode**: persistent and task
 - **Toolbox**: yes
-- **Authentication**: requires `auth.mode=local` or `auth.mode=proxy`
+- **Authentication**: requires `auth.mode=local`, `auth.mode=oidc` or
+  `auth.mode=proxy`
 - **Parent only**: cannot be enabled on a child agent
 
 ## Security

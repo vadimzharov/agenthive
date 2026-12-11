@@ -47,10 +47,10 @@ func TestValidateRecipe(t *testing.T) {
 		t.Fatal("long name must fail")
 	}
 
-	// Description is optional.
-	ed := Recipe{Name: "a", Description: "", Repository: "t", Dockerfile: "x", BaseToolbox: BaseToolbox{Source: BaseToolboxBuiltin}}
+	// Description is optional
+	ed := Recipe{Name: "a", Repository: "t", Dockerfile: "x", BaseToolbox: BaseToolbox{Source: BaseToolboxBuiltin}}
 	if err := ValidateRecipe(ed); err != nil {
-		t.Fatalf("empty description must be accepted: %v", err)
+		t.Fatalf("empty description should be valid: %v", err)
 	}
 
 	// Empty dockerfile

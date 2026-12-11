@@ -6,8 +6,8 @@ reference for the next steps.
 
 ## Authenticate your client
 
-In `auth.mode=local` or `auth.mode=proxy`, a signed-in user can create a
-personal API key from the **API keys** page. Choose `full` or `read-only`;
+In `auth.mode=local`, `auth.mode=oidc` or `auth.mode=proxy`, a signed-in user
+can create a personal API key from the **API keys** page. Choose `full` or `read-only`;
 the key value is shown only once, so copy it to a secure secret store when it
 is created. A `full` key has the owner's rights, including allowed write
 operations. A `read-only` key can call only the explicitly allowlisted GET

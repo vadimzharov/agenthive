@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from ".
 import { ConfirmDialog } from "./ui/confirm-dialog";
 import { cn } from "../lib/utils";
 import { api } from "../lib/api";
+import { PullCredentialSelect } from "./PullCredentialSelect";
 import { DOCS } from "../lib/docsLinks";
 import { CatalogList, capabilityIdsOf } from "./capabilities/CatalogList";
 import { CapabilityDetail } from "./capabilities/CapabilityDetail";
@@ -120,18 +121,18 @@ export function HarnessPage({ instances = [], onNavigate }) {
         detailId ? (
           <CapabilityDetail capability={capabilityDetail} instances={instances} onBack={handleCatalogBack} activeTab={detailTab} onTabChange={setDetailTab} definition={definition} onReset={handleReset}>
             {detailTab === "overview" && <CoreOverview capability={capabilityDetail} instances={instances} agentCount={agentCount} />}
-            {detailTab === "fleet-settings" && <FleetSettings id={detailId} instances={instances} />}
+            {detailTab === "fleet-settings" && <FleetSettings id={detailId} instances={instances} onNavigate={onNavigate} />}
             {detailTab === "definition" && capabilityDetail?.tier === "extension" && <DefinitionTab key={definitionRevision} id={detailId} onDefinitionChange={setDefinition} onSaved={reloadDetail} />}
             {detailTab === "skill" && <SkillEditor capability={capabilityDetail} onSaved={capabilityDetail?.tier === "extension" ? () => reloadDefinition() : undefined} />}
             {detailTab === "agents" && <AgentsTab id={detailId} instances={instances} />}
           </CapabilityDetail>
         ) : <CatalogList instances={instances} onSelect={handleCatalogSelect} isAdmin />
       )}
-      {tab === "agents" && <AgentDefinitionsSection instances={instances} onDirtyChange={setAgentDefinitionsDirty} />}
+      {tab === "agents" && <AgentDefinitionsSection instances={instances} onDirtyChange={setAgentDefinitionsDirty} onNavigate={onNavigate} />}
       {tab === "toolbox" && (
         <>
           <ToolboxImagesTable instances={instances} onNavigate={onNavigate} />
-          <HarnessRuntimeImageSection />
+          <HarnessRuntimeImageSection onNavigate={onNavigate} />
         </>
       )}
       {tab === "skills" && <CustomSkillsSection />}
@@ -164,7 +165,7 @@ function AgentsTab({ id, instances = [] }) {
 // label, the same per-capability HarnessCapabilityLabels field every
 // Capabilities card carries. Labels are read fresh and written back whole
 // so this card never clobbers a label edited elsewhere.
-function HarnessRuntimeImageSection() {
+function HarnessRuntimeImageSection({ onNavigate }) {
   const [img, setImg] = useState(null);
   const [toolboxLabel, setToolboxLabel] = useState("");
   const [error, setError] = useState("");
@@ -185,7 +186,7 @@ function HarnessRuntimeImageSection() {
     setJustSaved(false);
     setSaving(true);
     try {
-      setImg(await api.setHarnessRuntimeImage({ repository: img.repository.trim(), tag: img.tag.trim() }));
+      setImg(await api.setHarnessRuntimeImage({ repository: img.repository.trim(), tag: img.tag.trim(), pullCredential: img.pullCredential || "" }));
       const labels = await api.getHarnessCapabilityLabels();
       const saved = await api.setHarnessCapabilityLabels({ ...labels, toolboxLabel: toolboxLabel.trim() });
       setToolboxLabel(saved.toolboxLabel || "");
@@ -232,6 +233,7 @@ function HarnessRuntimeImageSection() {
               />
             </Field>
           </div>
+          <PullCredentialSelect value={img.pullCredential || ""} onChange={(pullCredential) => { setJustSaved(false); setImg((current) => ({ ...current, pullCredential })); }} onCreateClick={onNavigate} />
           <Field label="Toolbox hex label" hint="(shown on the Hive map for instances that have the toolbox on)">
             <Input
               className="max-w-[140px]"

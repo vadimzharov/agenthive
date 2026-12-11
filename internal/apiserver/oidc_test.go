@@ -5,9 +5,11 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -157,8 +159,8 @@ func TestOIDCDiscoveryRetriesWithoutBlockingStartup(t *testing.T) {
 	}
 	login := httptest.NewRecorder()
 	auth.HandleLogin(login, httptest.NewRequest(http.MethodGet, "/api/auth/oidc/login", nil))
-	if login.Code != http.StatusServiceUnavailable || !strings.Contains(login.Body.String(), "can&#39;t be reached right now") || !strings.Contains(login.Body.String(), "Try again") {
-		t.Fatalf("unavailable login status/body = %d %s", login.Code, login.Body.String())
+	if login.Code != http.StatusFound || login.Header().Get("Location") != "/?signin_error=unavailable" {
+		t.Fatalf("unavailable login redirect = %d %q", login.Code, login.Header().Get("Location"))
 	}
 	provider.discoveryUp.Store(true)
 	waitForOIDCDiscovery(t, auth)
@@ -230,23 +232,31 @@ func TestOIDCSessionMissingGroupsAndEmailRejectedWhenRestricted(t *testing.T) {
 	}
 }
 
-func TestOIDCProviderErrorRendersRetry(t *testing.T) {
+func TestOIDCCallbackProviderErrorRedirectsWithFixedCode(t *testing.T) {
 	provider := newFakeOIDCProvider(t)
 	auth := provider.authenticator(t, time.Hour, nil, nil, nil)
 	rec := httptest.NewRecorder()
 	auth.HandleCallback(rec, httptest.NewRequest(http.MethodGet, "/api/auth/oidc/callback?error=access_denied", nil))
-	if rec.Code != http.StatusUnauthorized || !strings.Contains(rec.Body.String(), "Try again") || !strings.Contains(rec.Body.String(), "access_denied") {
-		t.Fatalf("provider error status/body = %d %s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/?signin_error=provider_error" {
+		t.Fatalf("provider error redirect = %d %q", rec.Code, rec.Header().Get("Location"))
 	}
 	malicious := httptest.NewRecorder()
 	auth.HandleCallback(malicious, httptest.NewRequest(http.MethodGet, "/api/auth/oidc/callback?error=%3Cscript%3E&error_description=%3Cscript%3E", nil))
-	if strings.Contains(malicious.Body.String(), "<script>") || !strings.Contains(malicious.Body.String(), "&lt;script&gt;") {
-		t.Fatalf("provider error was not escaped: %s", malicious.Body.String())
+	if malicious.Code != http.StatusFound || malicious.Header().Get("Location") != "/?signin_error=provider_error" || strings.Contains(malicious.Header().Get("Location"), "script") {
+		t.Fatalf("provider details were exposed: %d %q", malicious.Code, malicious.Header().Get("Location"))
 	}
-	withDescription := httptest.NewRecorder()
-	auth.HandleCallback(withDescription, httptest.NewRequest(http.MethodGet, "/api/auth/oidc/callback?error=access_denied&error_description=account%20blocked", nil))
-	if !strings.Contains(withDescription.Body.String(), "access_denied") || !strings.Contains(withDescription.Body.String(), "account blocked") {
-		t.Fatalf("provider error details are missing: %s", withDescription.Body.String())
+	if strings.Contains(malicious.Body.String(), "script") {
+		t.Fatalf("provider details appeared in body: %s", malicious.Body.String())
+	}
+}
+
+func TestOIDCCallbackExpiredRedirectCode(t *testing.T) {
+	provider := newFakeOIDCProvider(t)
+	auth := provider.authenticator(t, time.Hour, nil, nil, nil)
+	rec := httptest.NewRecorder()
+	auth.HandleCallback(rec, httptest.NewRequest(http.MethodGet, "/api/auth/oidc/callback", nil))
+	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/?signin_error=expired" {
+		t.Fatalf("missing state redirect = %d %q", rec.Code, rec.Header().Get("Location"))
 	}
 }
 
@@ -272,14 +282,14 @@ func TestOIDCStateAndNonceMismatch(t *testing.T) {
 			callback.AddCookie(cookie)
 			rec := httptest.NewRecorder()
 			auth.HandleCallback(rec, callback)
-			if rec.Code != http.StatusUnauthorized || !strings.Contains(rec.Body.String(), "Try again") {
-				t.Fatalf("callback status/body = %d %s", rec.Code, rec.Body.String())
+			if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/?signin_error=expired" {
+				t.Fatalf("callback redirect = %d %q", rec.Code, rec.Header().Get("Location"))
 			}
 		})
 	}
 }
 
-func TestOIDCCallbackNoValidTokenRendersRetry(t *testing.T) {
+func TestOIDCCallbackNoValidTokenRedirectsWithGenericCode(t *testing.T) {
 	provider := newFakeOIDCProvider(t)
 	auth := provider.authenticator(t, time.Hour, nil, nil, nil)
 	flow := oidcState{State: "state", Nonce: "nonce-from-flow", Verifier: "verifier", Expiry: time.Now().Add(time.Minute).Unix()}
@@ -292,8 +302,8 @@ func TestOIDCCallbackNoValidTokenRendersRetry(t *testing.T) {
 	callback.AddCookie(&http.Cookie{Name: oidcStateCookie, Value: stateCookie})
 	rec := httptest.NewRecorder()
 	auth.HandleCallback(rec, callback)
-	if rec.Code != http.StatusUnauthorized || !strings.Contains(rec.Body.String(), "Try again") {
-		t.Fatalf("callback status/body = %d %s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/?signin_error=failed" {
+		t.Fatalf("callback redirect = %d %q", rec.Code, rec.Header().Get("Location"))
 	}
 }
 
@@ -320,8 +330,12 @@ func TestOIDCRejectsWrongAudienceExpiredAndDisallowed(t *testing.T) {
 			callback.AddCookie(&http.Cookie{Name: oidcStateCookie, Value: stateCookie})
 			rec := httptest.NewRecorder()
 			auth.HandleCallback(rec, callback)
-			if rec.Code != http.StatusUnauthorized {
-				t.Fatalf("callback status = %d, want unauthorized (%s)", rec.Code, rec.Body.String())
+			want := "/?signin_error=failed"
+			if test.name == "not allowed" {
+				want = "/?signin_error=not_allowed"
+			}
+			if rec.Code != http.StatusFound || rec.Header().Get("Location") != want {
+				t.Fatalf("callback redirect = %d %q, want %q", rec.Code, rec.Header().Get("Location"), want)
 			}
 		})
 	}
@@ -338,6 +352,69 @@ func TestOIDCAllowedVerifiedEmailDomainAndAdminGroup(t *testing.T) {
 	provider.claims["groups"] = []interface{}{"users"}
 	if _, allowed := auth.identityFromClaims(provider.claims); !allowed {
 		t.Fatal("matching group should allow sign-in independently of email verification")
+	}
+}
+
+func TestOIDCAdminUsersRequiresVerifiedEmail(t *testing.T) {
+	provider := newFakeOIDCProvider(t)
+	provider.claims["groups"] = []interface{}{"users"}
+	auth := provider.authenticator(t, time.Hour, nil, nil, nil)
+	auth.config.AdminGroups = nil
+	auth.config.AdminUsers = []string{"alice@example.com"}
+
+	for _, test := range []struct {
+		name     string
+		verified interface{}
+		present  bool
+		wantRole string
+	}{
+		{name: "verified email", verified: true, present: true, wantRole: "admin"},
+		{name: "unverified email", verified: false, present: true, wantRole: "user"},
+		{name: "missing verification claim", wantRole: "user"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if test.present {
+				provider.claims["email_verified"] = test.verified
+			} else {
+				delete(provider.claims, "email_verified")
+			}
+			id, allowed := auth.identityFromClaims(provider.claims)
+			if !allowed || id.Role != test.wantRole {
+				t.Fatalf("identity = %#v, allowed = %v; want role %q", id, allowed, test.wantRole)
+			}
+		})
+	}
+
+	provider.claims["email_verified"] = false
+	auth.config.AdminUsers = []string{"user-1"}
+	id, allowed := auth.identityFromClaims(provider.claims)
+	if !allowed || id.Role != "admin" {
+		t.Fatalf("subject match identity = %#v, allowed = %v; want admin", id, allowed)
+	}
+}
+
+func TestOIDCSessionPreservesVerifiedEmail(t *testing.T) {
+	provider := newFakeOIDCProvider(t)
+	auth := provider.authenticator(t, time.Hour, nil, nil, nil)
+	id, allowed := auth.identityFromClaims(provider.claims)
+	if !allowed || !id.EmailVerified {
+		t.Fatalf("identity = %#v, allowed = %v; expected verified email", id, allowed)
+	}
+	cookie, err := auth.mintSession(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, err := auth.verifySession(cookie)
+	if err != nil || !session.EmailVerified {
+		t.Fatalf("session = %#v, err = %v; expected verified email", session, err)
+	}
+
+	// Sessions minted before the marker existed decode safely as unverified.
+	legacyPayload := []byte(fmt.Sprintf(`{"s":%q,"m":%q,"r":"user","v":"oidc","e":%d}`, "jwt:"+provider.issuer+"#user-1", "alice@example.com", time.Now().Add(time.Hour).Unix()))
+	legacyCookie := signSessionPayload(legacyPayload, auth.sessionKey)
+	legacySession, err := auth.verifySession(legacyCookie)
+	if err != nil || legacySession.EmailVerified {
+		t.Fatalf("legacy session = %#v, err = %v; expected unverified email", legacySession, err)
 	}
 }
 
@@ -412,33 +489,112 @@ func TestOIDCSessionExpiryAndLogout(t *testing.T) {
 		t.Fatalf("verifySession error = %v, want expired", err)
 	}
 	rec := httptest.NewRecorder()
-	auth.HandleLogout(rec, httptest.NewRequest(http.MethodPost, "/api/auth/logout", nil))
+	logoutRequest := httptest.NewRequest(http.MethodPost, "/api/auth/logout", nil)
+	logoutRequest.AddCookie(&http.Cookie{Name: oidcIDTokenCookie, Value: "raw-id-token"})
+	auth.HandleLogout(rec, logoutRequest)
 	var logout struct {
 		LogoutURL string `json:"logoutURL"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &logout); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(logout.LogoutURL, provider.server.URL+"/logout") || len(rec.Result().Cookies()) == 0 || rec.Result().Cookies()[0].MaxAge != -1 {
+	parsedLogout, err := url.Parse(logout.LogoutURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parsedLogout.Query().Get("id_token_hint") != "raw-id-token" || parsedLogout.Query().Get("client_id") != "agenthive" || parsedLogout.Query().Get("post_logout_redirect_uri") != "http://localhost/" {
+		t.Fatalf("logout query = %v", parsedLogout.Query())
+	}
+	cookies := rec.Result().Cookies()
+	cleared := map[string]bool{}
+	for _, cookie := range cookies {
+		if cookie.MaxAge == -1 {
+			cleared[cookie.Name+"|"+cookie.Path] = true
+		}
+	}
+	if !cleared["agenthive-session|/"] || !cleared[oidcIDTokenCookie+"|/api/auth/logout"] {
 		t.Fatalf("logout response = %s; cookies = %#v", rec.Body.String(), rec.Result().Cookies())
+	}
+	noHint := httptest.NewRecorder()
+	auth.HandleLogout(noHint, httptest.NewRequest(http.MethodPost, "/api/auth/logout", nil))
+	var noHintResponse struct {
+		LogoutURL string `json:"logoutURL"`
+	}
+	if err := json.Unmarshal(noHint.Body.Bytes(), &noHintResponse); err != nil {
+		t.Fatal(err)
+	}
+	noHintURL, err := url.Parse(noHintResponse.LogoutURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if noHintURL.Query().Has("id_token_hint") {
+		t.Fatalf("logout URL unexpectedly has id_token_hint: %s", noHintResponse.LogoutURL)
 	}
 }
 
-func TestOIDCUnauthenticatedHTMLRedirectAndAPI401(t *testing.T) {
+func TestOIDCCallbackStoresIDTokenCookieWithinSizeLimit(t *testing.T) {
+	for _, oversized := range []bool{false, true} {
+		t.Run(map[bool]string{false: "normal", true: "oversized"}[oversized], func(t *testing.T) {
+			provider := newFakeOIDCProvider(t)
+			if oversized {
+				provider.claims["padding"] = strings.Repeat("x", 4000)
+			}
+			auth := provider.authenticator(t, time.Hour, nil, nil, nil)
+			flow := oidcState{State: "callback-state", Nonce: "nonce-from-flow", Verifier: "verifier", Expiry: time.Now().Add(time.Minute).Unix()}
+			state, err := auth.mintState(flow)
+			if err != nil {
+				t.Fatal(err)
+			}
+			callback := httptest.NewRequest(http.MethodGet, "/api/auth/oidc/callback?code=test-code&state=callback-state", nil)
+			callback.AddCookie(&http.Cookie{Name: oidcStateCookie, Value: state})
+			rec := httptest.NewRecorder()
+			auth.HandleCallback(rec, callback)
+			if rec.Code != http.StatusFound {
+				t.Fatalf("callback status = %d, body = %s", rec.Code, rec.Body.String())
+			}
+			var idTokenCookie *http.Cookie
+			for _, cookie := range rec.Result().Cookies() {
+				if cookie.Name == oidcIDTokenCookie {
+					idTokenCookie = cookie
+				}
+			}
+			if oversized {
+				if idTokenCookie != nil {
+					t.Fatalf("oversized ID token set logout cookie of %d bytes", len(idTokenCookie.Value))
+				}
+				return
+			}
+			if idTokenCookie == nil {
+				t.Fatal("successful callback did not set ID token cookie")
+			}
+			if idTokenCookie.Path != "/api/auth/logout" || idTokenCookie.MaxAge != int(time.Hour.Seconds()) || !idTokenCookie.HttpOnly || !idTokenCookie.Secure || idTokenCookie.SameSite != http.SameSiteLaxMode {
+				t.Fatalf("ID token cookie attributes = %#v", idTokenCookie)
+			}
+		})
+	}
+}
+
+func TestOIDCUnauthenticatedHTMLServesSignInAppAndAPI401(t *testing.T) {
 	provider := newFakeOIDCProvider(t)
 	auth := provider.authenticator(t, time.Hour, nil, nil, nil)
-	server := oidcHTTPServer(t, auth)
+	server := newTestServer(t).Server
+	server.routes()
+	server.SetOIDCAuth(auth)
+	server.webDir = t.TempDir()
+	if err := os.WriteFile(server.webDir+"/index.html", []byte("AgentHive sign-in app"), 0644); err != nil {
+		t.Fatal(err)
+	}
 	page := httptest.NewRequest(http.MethodGet, "/agents", nil)
 	page.Header.Set("Accept", "text/html")
 	pageRec := httptest.NewRecorder()
-	server.ServeHTTP(pageRec, page)
-	if pageRec.Code != http.StatusFound || !strings.HasPrefix(pageRec.Header().Get("Location"), "/api/auth/oidc/login?return=") {
-		t.Fatalf("page status/location = %d %q", pageRec.Code, pageRec.Header().Get("Location"))
+	server.Handler().ServeHTTP(pageRec, page)
+	if pageRec.Code != http.StatusOK || !strings.Contains(pageRec.Body.String(), "AgentHive sign-in app") {
+		t.Fatalf("page status/body = %d %q", pageRec.Code, pageRec.Body.String())
 	}
 	api := httptest.NewRequest(http.MethodGet, "/api/auth/me", nil)
 	api.Header.Set("Accept", "text/html")
 	apiRec := httptest.NewRecorder()
-	server.ServeHTTP(apiRec, api)
+	server.Handler().ServeHTTP(apiRec, api)
 	if apiRec.Code != http.StatusUnauthorized {
 		t.Fatalf("API status = %d, want unauthorized", apiRec.Code)
 	}

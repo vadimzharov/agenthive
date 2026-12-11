@@ -73,6 +73,9 @@ func (s *Service) Start(ctx context.Context, in JobInput, user string) (BuildRec
 		_ = s.history.Create(ctx, in.Build)
 		return in.Build, cause
 	}
+	if err = ensureBuildSubIDConfig(ctx, s.client); err != nil {
+		return rollback(err)
+	}
 	if _, err = s.client.CoreV1().ConfigMaps(BuildNamespace).Create(ctx, cm, metav1.CreateOptions{}); err != nil {
 		return rollback(err)
 	}

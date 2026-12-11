@@ -208,7 +208,7 @@ func (c buildkitCapability) ApplyValues(ctx capabilityContext, values map[string
 		ctx.buildkitIsolation.Isolation,
 	)
 
-	values["buildkit"] = map[string]interface{}{
+	buildkitValues := map[string]interface{}{
 		"enabled":          enabled,
 		"namespace":        ns,
 		"isolation":        ctx.buildkitIsolation.Isolation,
@@ -233,6 +233,10 @@ func (c buildkitCapability) ApplyValues(ctx capabilityContext, values map[string
 			},
 		},
 	}
+	if enabled && ctx.harness.BuildkitPullCredential != "" {
+		buildkitValues["imagePullSecrets"] = pullSecretNameValues(ctx.spec, []string{ctx.harness.BuildkitPullCredential})
+	}
+	values["buildkit"] = buildkitValues
 }
 func (buildkitCapability) isSkillProvider() {}
 

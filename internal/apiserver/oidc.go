@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"html"
 	"log"
 	"net"
 	"net/http"
@@ -23,10 +22,12 @@ import (
 
 const (
 	oidcStateCookie   = "agenthive-oidc-state"
+	oidcIDTokenCookie = "agenthive-oidc-idt"
 	oidcStateLifetime = 10 * time.Minute
 )
 
 type OIDCConfig struct {
+	DisplayName         string
 	IssuerURL           string
 	ClientID            string
 	ClientSecret        string
@@ -173,7 +174,7 @@ func (a *OIDCAuthenticator) Auth(r *http.Request) (Identity, error) {
 
 func (a *OIDCAuthenticator) HandleLogin(w http.ResponseWriter, r *http.Request) {
 	if _, _, _, ready := a.discoverySnapshot(); !ready {
-		a.callbackErrorStatus(w, "The identity provider can't be reached right now.", http.StatusServiceUnavailable)
+		a.callbackErrorCode(w, "unavailable", "The identity provider can't be reached right now.", "", "", "")
 		return
 	}
 	state, err := randomURLToken(32)
@@ -202,7 +203,7 @@ func (a *OIDCAuthenticator) HandleCallback(w http.ResponseWriter, r *http.Reques
 	clearOIDCStateCookie(w)
 	oauth, verifier, _, ready := a.discoverySnapshot()
 	if !ready {
-		a.callbackErrorStatus(w, "The identity provider can't be reached right now.", http.StatusServiceUnavailable)
+		a.callbackErrorCode(w, "unavailable", "The identity provider can't be reached right now.", "", "", "")
 		return
 	}
 	if providerErr := r.URL.Query().Get("error"); providerErr != "" {
@@ -211,61 +212,64 @@ func (a *OIDCAuthenticator) HandleCallback(w http.ResponseWriter, r *http.Reques
 		if providerDescription != "" {
 			reason += " " + providerDescription
 		}
-		a.callbackErrorDetails(w, reason, http.StatusUnauthorized, providerErr, providerDescription, "")
+		a.callbackErrorCode(w, "provider_error", reason, providerErr, providerDescription, "")
 		return
 	}
 	stateCookie, err := r.Cookie(oidcStateCookie)
 	if err != nil {
-		a.callbackErrorDetails(w, "Sign-in expired or could not be verified.", http.StatusUnauthorized, "", "", "")
+		a.callbackErrorCode(w, "expired", "Sign-in expired or could not be verified.", "", "", "")
 		return
 	}
 	flow, err := a.verifyState(stateCookie.Value)
 	if err != nil || subtle.ConstantTimeCompare([]byte(flow.State), []byte(r.URL.Query().Get("state"))) != 1 {
-		a.callbackErrorDetails(w, "Sign-in expired or could not be verified.", http.StatusUnauthorized, "", "", "")
+		a.callbackErrorCode(w, "expired", "Sign-in expired or could not be verified.", "", "", "")
 		return
 	}
 	code := r.URL.Query().Get("code")
 	if code == "" {
-		a.callbackError(w, "The identity provider did not return an authorization code.")
+		a.callbackErrorCode(w, "failed", "The identity provider did not return an authorization code.", "", "", "")
 		return
 	}
 	client := oauth2.NewClient(r.Context(), nil)
 	ctx := context.WithValue(r.Context(), oauth2.HTTPClient, client)
 	token, err := oauth.Exchange(ctx, code, oauth2.VerifierOption(flow.Verifier))
 	if err != nil {
-		a.callbackError(w, "The authorization code could not be exchanged.")
+		a.callbackErrorCode(w, "failed", "The authorization code could not be exchanged.", "", "", "")
 		return
 	}
 	rawIDToken, ok := token.Extra("id_token").(string)
 	if !ok || rawIDToken == "" {
-		a.callbackError(w, "The identity provider did not return an ID token.")
+		a.callbackErrorCode(w, "failed", "The identity provider did not return an ID token.", "", "", "")
 		return
 	}
 	idToken, err := verifier.Verify(r.Context(), rawIDToken)
 	if err != nil {
-		a.callbackError(w, "The ID token could not be verified.")
+		a.callbackErrorCode(w, "failed", "The ID token could not be verified.", "", "", "")
 		return
 	}
 	if subtle.ConstantTimeCompare([]byte(idToken.Nonce), []byte(flow.Nonce)) != 1 {
-		a.callbackErrorDetails(w, "Sign-in expired or could not be verified.", http.StatusUnauthorized, "", "", idToken.Subject)
+		a.callbackErrorCode(w, "expired", "Sign-in expired or could not be verified.", "", "", idToken.Subject)
 		return
 	}
 	var claims map[string]interface{}
 	if err := idToken.Claims(&claims); err != nil {
-		a.callbackErrorDetails(w, "The ID token claims could not be read.", http.StatusUnauthorized, "", "", idToken.Subject)
+		a.callbackErrorCode(w, "failed", "The ID token claims could not be read.", "", "", idToken.Subject)
 		return
 	}
 	identity, allowed := a.identityFromClaims(claims)
 	if !allowed {
-		a.callbackErrorDetails(w, "Your account is not allowed to sign in to this AgentHive installation.", http.StatusUnauthorized, "", "", getStringClaim(claims, a.config.Claims.Subject))
+		a.callbackErrorCode(w, "not_allowed", "Your account is not allowed to sign in to this AgentHive installation.", "", "", getStringClaim(claims, a.config.Claims.Subject))
 		return
 	}
 	cookieValue, err := a.mintSession(identity)
 	if err != nil {
-		a.callbackError(w, "Could not create a sign-in session.")
+		a.callbackErrorCode(w, "failed", "Could not create a sign-in session.", "", "", "")
 		return
 	}
 	http.SetCookie(w, &http.Cookie{Name: "agenthive-session", Value: cookieValue, Path: "/", MaxAge: int(a.config.SessionTTL.Seconds()), HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
+	if len(rawIDToken) <= 3500 {
+		http.SetCookie(w, &http.Cookie{Name: oidcIDTokenCookie, Value: rawIDToken, Path: "/api/auth/logout", MaxAge: int(a.config.SessionTTL.Seconds()), HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
+	}
 	returnPath := flow.Return
 	if returnPath == "" {
 		returnPath = "/"
@@ -275,6 +279,7 @@ func (a *OIDCAuthenticator) HandleCallback(w http.ResponseWriter, r *http.Reques
 
 func (a *OIDCAuthenticator) HandleLogout(w http.ResponseWriter, r *http.Request) {
 	clearSessionCookie(w)
+	clearOIDCIDTokenCookie(w)
 	logoutURL := ""
 	_, _, endSessionURL, _ := a.discoverySnapshot()
 	if endSessionURL != "" {
@@ -285,6 +290,9 @@ func (a *OIDCAuthenticator) HandleLogout(w http.ResponseWriter, r *http.Request)
 			}
 			query := endpoint.Query()
 			query.Set("client_id", a.config.ClientID)
+			if idTokenHint, err := r.Cookie(oidcIDTokenCookie); err == nil {
+				query.Set("id_token_hint", idTokenHint.Value)
+			}
 			if redirect != "" {
 				query.Set("post_logout_redirect_uri", redirect)
 			}
@@ -306,7 +314,12 @@ func (a *OIDCAuthenticator) identityFromClaims(claims map[string]interface{}) (I
 	if !a.isAllowed(claims, groups, email) {
 		return Identity{}, false
 	}
-	return Identity{Subject: "jwt:" + a.config.IssuerURL + "#" + sub, Email: email, Name: name, Groups: groups, Via: "oidc", Role: computeProxyRole(sub, email, groups, a.config.AdminGroups, a.config.AdminUsers)}, true
+	emailVerified, _ := resolveClaimPath(claims, "email_verified").(bool)
+	roleEmail := email
+	if !emailVerified {
+		roleEmail = ""
+	}
+	return Identity{Subject: "jwt:" + a.config.IssuerURL + "#" + sub, Email: email, EmailVerified: emailVerified, Name: name, Groups: groups, Via: "oidc", Role: computeProxyRole(sub, roleEmail, groups, a.config.AdminGroups, a.config.AdminUsers)}, true
 }
 
 func (a *OIDCAuthenticator) isAllowed(claims map[string]interface{}, groups []string, email string) bool {
@@ -344,24 +357,11 @@ func (a *OIDCAuthenticator) RoleForSubject(subject string) (string, bool) {
 	return "user", true
 }
 
-func (a *OIDCAuthenticator) callbackError(w http.ResponseWriter, reason string) {
-	a.callbackErrorDetails(w, reason, http.StatusUnauthorized, "", "", "")
-}
-
-func (a *OIDCAuthenticator) callbackErrorStatus(w http.ResponseWriter, reason string, status int) {
-	a.callbackErrorDetails(w, reason, status, "", "", "")
-}
-
-func (a *OIDCAuthenticator) callbackErrorDetails(w http.ResponseWriter, reason string, status int, providerCode, providerDescription, subject string) {
+func (a *OIDCAuthenticator) callbackErrorCode(w http.ResponseWriter, code, reason, providerCode, providerDescription, subject string) {
 	log.Printf("oidc: sign-in refused sub=%q reason=%q error=%q error_description=%q", subject, reason, providerCode, providerDescription)
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(status)
-	_, _ = fmt.Fprintf(w, "<!doctype html><html><head><title>Sign-in failed</title></head><body><h1>Sign-in failed</h1><p>%s</p>", html.EscapeString(reason))
-	if providerCode != "" {
-		_, _ = fmt.Fprintf(w, "<p>Identity provider error: %s</p>", html.EscapeString(providerCode))
-	}
-	_, _ = fmt.Fprint(w, "<a href=\"/api/auth/oidc/login\">Try again</a></body></html>")
+	w.Header().Set("Location", "/?signin_error="+code)
+	w.WriteHeader(http.StatusFound)
 }
 
 func (a *OIDCAuthenticator) mintSession(id Identity) (string, error) {
@@ -380,7 +380,7 @@ func (a *OIDCAuthenticator) verifySession(value string) (Identity, error) {
 	if time.Now().Unix() > session.Expiry {
 		return Identity{}, errors.New("session expired")
 	}
-	return Identity{Subject: session.Subject, Email: session.Email, Name: session.Name, Groups: session.Groups, Role: session.Role, Via: "oidc"}, nil
+	return Identity{Subject: session.Subject, Email: session.Email, EmailVerified: session.EmailVerified, Name: session.Name, Groups: session.Groups, Role: session.Role, Via: "oidc"}, nil
 }
 
 func (a *OIDCAuthenticator) mintState(state oidcState) (string, error) {
@@ -407,17 +407,18 @@ func (a *OIDCAuthenticator) verifyState(value string) (oidcState, error) {
 }
 
 type oidcSessionPayload struct {
-	Subject string   `json:"s"`
-	Email   string   `json:"m,omitempty"`
-	Name    string   `json:"n,omitempty"`
-	Groups  []string `json:"g,omitempty"`
-	Role    string   `json:"r"`
-	Via     string   `json:"v"`
-	Expiry  int64    `json:"e"`
+	Subject       string   `json:"s"`
+	Email         string   `json:"m,omitempty"`
+	EmailVerified bool     `json:"mv,omitempty"`
+	Name          string   `json:"n,omitempty"`
+	Groups        []string `json:"g,omitempty"`
+	Role          string   `json:"r"`
+	Via           string   `json:"v"`
+	Expiry        int64    `json:"e"`
 }
 
 func mintOIDCSession(id Identity, ttl time.Duration, key []byte) (string, error) {
-	payload, err := json.Marshal(oidcSessionPayload{Subject: id.Subject, Email: id.Email, Name: id.Name, Groups: id.Groups, Role: id.Role, Via: "oidc", Expiry: time.Now().Add(ttl).Unix()})
+	payload, err := json.Marshal(oidcSessionPayload{Subject: id.Subject, Email: id.Email, EmailVerified: id.EmailVerified, Name: id.Name, Groups: id.Groups, Role: id.Role, Via: "oidc", Expiry: time.Now().Add(ttl).Unix()})
 	if err != nil {
 		return "", err
 	}
@@ -472,4 +473,8 @@ func clearOIDCStateCookie(w http.ResponseWriter) {
 
 func clearSessionCookie(w http.ResponseWriter) {
 	http.SetCookie(w, &http.Cookie{Name: "agenthive-session", Value: "", Path: "/", Expires: time.Unix(0, 0), MaxAge: -1, HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
+}
+
+func clearOIDCIDTokenCookie(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{Name: oidcIDTokenCookie, Value: "", Path: "/api/auth/logout", Expires: time.Unix(0, 0), MaxAge: -1, HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
 }

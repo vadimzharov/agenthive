@@ -122,6 +122,7 @@ spec:
             {{- end }}
             - name: agent-tools
               mountPath: /mnt/agent-tools
+      {{- include "agenthive-instance.imagePullSecrets" . | nindent 6 }}
       containers:
         - name: clone
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"

@@ -160,20 +160,20 @@ func HarnessHashesFromSpec(spec StoredSpec, harness HarnessCapabilityImages, cap
 
 	// Capability images/resources — only for enabled capabilities.
 	if spec.BuildkitEnabled {
-		hashes["capability.buildkit.image"] = hashCapabilityImage(harness.BuildkitRepository, harness.BuildkitTag)
+		hashes["capability.buildkit.image"] = hashCapabilityImage(harness.BuildkitRepository, harness.BuildkitTag, harness.BuildkitPullCredential)
 		hashes["capability.buildkit.resources"] = hashCapabilityResources(capResources.BuildkitRequestsCPU, capResources.BuildkitRequestsMemory, capResources.BuildkitLimitsCPU, capResources.BuildkitLimitsMemory)
 		hashes["buildkit.isolation"] = hashBuildkitIsolation(buildkitIsolation)
 	}
 	if spec.RegistryEnabled {
-		hashes["capability.registry.image"] = hashCapabilityImage(harness.RegistryRepository, harness.RegistryTag)
+		hashes["capability.registry.image"] = hashCapabilityImage(harness.RegistryRepository, harness.RegistryTag, harness.RegistryPullCredential)
 		hashes["capability.registry.resources"] = hashCapabilityResources(capResources.RegistryRequestsCPU, capResources.RegistryRequestsMemory, "", capResources.RegistryLimitsMemory)
 	}
 	if spec.CodeServerEnabled {
-		hashes["capability.codeServer.image"] = hashCapabilityImage(harness.CodeServerRepository, harness.CodeServerTag)
+		hashes["capability.codeServer.image"] = hashCapabilityImage(harness.CodeServerRepository, harness.CodeServerTag, harness.CodeServerPullCredential)
 		hashes["capability.codeServer.resources"] = hashCapabilityResources(capResources.CodeServerRequestsCPU, capResources.CodeServerRequestsMemory, "", capResources.CodeServerLimitsMemory)
 	}
 	if spec.BrowserEnabled {
-		hashes["capability.browser.image"] = hashCapabilityImage(harness.BrowserRepository, harness.BrowserTag)
+		hashes["capability.browser.image"] = hashCapabilityImage(harness.BrowserRepository, harness.BrowserTag, harness.BrowserPullCredential)
 		hashes["capability.browser.resources"] = hashCapabilityResources(capResources.BrowserRequestsCPU, capResources.BrowserRequestsMemory, "", capResources.BrowserLimitsMemory)
 	}
 
@@ -193,18 +193,26 @@ func HarnessHashesFromSpec(spec StoredSpec, harness HarnessCapabilityImages, cap
 }
 
 func hashRuntimeImage(r RuntimeImage) string {
-	data, _ := json.Marshal(map[string]string{
+	image := map[string]string{
 		"repository": r.Repository,
 		"tag":        r.Tag,
-	})
+	}
+	if r.PullCredential != "" {
+		image["pullCredential"] = r.PullCredential
+	}
+	data, _ := json.Marshal(image)
 	return harnessHashOf(data)
 }
 
-func hashCapabilityImage(repo, tag string) string {
-	data, _ := json.Marshal(map[string]string{
+func hashCapabilityImage(repo, tag, pullCredential string) string {
+	image := map[string]string{
 		"repository": repo,
 		"tag":        tag,
-	})
+	}
+	if pullCredential != "" {
+		image["pullCredential"] = pullCredential
+	}
+	data, _ := json.Marshal(image)
 	return harnessHashOf(data)
 }
 
@@ -451,8 +459,11 @@ type renderInputs struct {
 	buildkitIsolation BuildkitIsolationSettings
 	// capabilityHashes is a map of capability ID to the hash of its
 	// definition spec plus fleet values, used for update detection (#325).
-	capabilityHashes map[string]string
-	credentialStamps map[string]string
+	capabilityHashes         map[string]string
+	credentialStamps         map[string]string
+	toolboxPullCredentials   map[string]string
+	agentPullCredential      string
+	extensionPullCredentials map[string][]string
 	// npmRegistry is the fleet-wide npm registry for agent CLI installs (#640).
 	npmRegistry string
 	// allowNodeScheduling controls whether nodeSelector/tolerations are
@@ -474,6 +485,14 @@ func (p *Provisioner) loadRenderInputs(ctx context.Context) (renderInputs, error
 	}
 	if inputs.runtimeImage, err = p.agentSettings.GetRuntimeImage(ctx); err != nil {
 		return renderInputs{}, fmt.Errorf("resolving runtime image: %w", err)
+	}
+	toolboxImages, err := p.agentSettings.GetHarnessToolImages(ctx)
+	if err != nil {
+		return renderInputs{}, fmt.Errorf("resolving toolbox images: %w", err)
+	}
+	inputs.toolboxPullCredentials = make(map[string]string, len(toolboxImages))
+	for _, image := range toolboxImages {
+		inputs.toolboxPullCredentials[image.Repository+":"+image.Tag] = image.PullCredential
 	}
 	if inputs.routing, err = p.RoutingSettings(ctx); err != nil {
 		return renderInputs{}, fmt.Errorf("resolving routing settings: %w", err)
@@ -507,6 +526,9 @@ func renderHashes(spec StoredSpec, inputs renderInputs) map[string]string {
 	}
 	for name, stamp := range inputs.credentialStamps {
 		hashes["credentialStamp."+name] = stamp
+	}
+	if credential := inputs.toolboxPullCredentials[spec.ToolsImageRepository+":"+spec.ToolsImageTag]; credential != "" {
+		hashes["toolboxPullCredential"] = harnessHashOf([]byte(credential))
 	}
 	// Node scheduling (issue #793): hash effective values (empty when setting is off).
 	if inputs.allowNodeScheduling && (len(spec.NodeSelector) > 0 || len(spec.Tolerations) > 0) {

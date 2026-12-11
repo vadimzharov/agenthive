@@ -6,6 +6,14 @@ runs with, what AgentHive itself is allowed to do, and what it records. For
 the overview, read the [security model](../concepts/security-model.md)
 first.
 
+## Registry pull credentials {#registry-pull-credentials}
+
+Use a registry account that can only pull images, such as a Harbor robot
+account with pull permission. Never use the account that pushes images.
+AgentHive copies the registry credential into every agent namespace that runs
+the image, including build and extension namespaces. The agent can read the
+Kubernetes Secret there, so the credential must not grant push access.
+
 ## Sign-in and sessions
 
 `auth.mode` is required, and the chart refuses to render without it. In
@@ -75,7 +83,8 @@ it up is covered in [Sign-in setup](../admin/sign-in.md).
 
     Roles are computed per request from `auth.adminGroups` (group
     membership) and `auth.adminUsers` (email or username match,
-    case-insensitive). The legacy keys `auth.proxy.adminGroups` and
+    case-insensitive). In proxy mode, identity values are trusted as
+    provided by the authenticating proxy. The legacy keys `auth.proxy.adminGroups` and
     `auth.proxy.adminUsers` still work for proxy mode and take precedence.
     Both empty is a startup failure. The shared secret
     is read once at startup (restart on rotation).
@@ -148,6 +157,13 @@ it up is covered in [Sign-in setup](../admin/sign-in.md).
   with capped exponential backoff on startup; until it succeeds, the sign-in
   flow returns a retry page. Existing sessions, API keys, and running agents
   are unaffected.
+
+  Admin email matching requires `email_verified: true` in the ID token;
+  matching the user's subject remains available without that claim. If the
+  provider omits `email_verified`, use the subject in `auth.adminUsers` or
+  assign administrators through `auth.adminGroups`. API keys record whether
+  the owner's email was verified when they were created, so older keys
+  without that marker do not gain admin access through email matching.
 
   Access control uses `auth.oidc.allowedGroups` and/or
   `auth.oidc.allowedEmailDomains` to restrict who may sign in. Email-domain
@@ -273,8 +289,8 @@ from cluster operators.
 
 ## Access control
 
-- **Ownership enforcement.** In `auth.mode=local` and `auth.mode=proxy`,
-  every instance route (`GET`, `PUT`, `DELETE`, terminal, browser, shell,
+- **Ownership enforcement.** In `auth.mode=local`, `auth.mode=oidc` or
+  `auth.mode=proxy`, every instance route (`GET`, `PUT`, `DELETE`, terminal, browser, shell,
   logs, password) checks that the caller owns the instance or is an admin.
   Someone else's instance returns `404` with exactly the same body as an
   ID that doesn't exist — the response never reveals that the instance
@@ -294,9 +310,9 @@ from cluster operators.
   child agent, so the parent must treat it as untrusted input. Starts and
   cancellation requests are recorded as `task.start` and `task.cancel`. See the [task API](../api/index.md).
 - **Personal and shared resources follow the authenticated subject.** In
-  `auth.mode=local` and `auth.mode=proxy`, credentials and saved repositories
-  are personal by default and are visible only to their owner; administrators
-  can see all resources. Shared credentials and repositories can be listed and
+  `auth.mode=local`, `auth.mode=oidc` or `auth.mode=proxy`, credentials and
+  saved repositories are personal by default and are visible only to their
+  owner; administrators can see all resources. Shared credentials and repositories can be listed and
   attached by every user. Sharing a credential does not revoke copies already
   made into instance namespaces; detach it from an instance to remove its
   copied Secret on reconciliation. Keep Kubernetes access to AgentHive's and
@@ -348,7 +364,8 @@ from cluster operators.
   reruns keep and reuse that PVC without extracting the snapshot again. A
   saved login may be stale or its credential rotated since the snapshot, so
   save a fresh config when needed.
-- **User field gating (issue #228).** In `auth.mode=local` or `proxy`,
+- **User field gating (issue #228).** In `auth.mode=local`, `auth.mode=oidc` or
+  `auth.mode=proxy`,
   non-admin users cannot set certain instance fields by default: hostname
   overrides (`ingressHost`, `codeServerHost`, `browserHost`,
   `opencodeTerminalHost`), buildkit (`capabilities.buildkit` — runs buildkitd
@@ -575,6 +592,27 @@ The sandbox namespace defaults to `restricted`. Set it to `baseline`
 through the Settings API when workloads need to run as root (for example,
 container images that require root privileges at startup).
 
+### Image build Jobs
+
+AgentHive runs image recipe builds as Kubernetes Jobs in the dedicated
+`agenthive-builds` namespace. The namespace uses Pod Security Admission
+`privileged` because rootless BuildKit needs Unconfined seccomp and AppArmor
+profiles; this does not make the build container privileged. The pod runs the
+Harness-selected BuildKit image's rootless variant as UID/GID 1000, drops all
+capabilities except `SETUID` and `SETGID`, and uses a pod user namespace
+(`hostUsers: false`). The image's `rootlesskit` entrypoint starts BuildKit;
+subordinate ID maps are mounted from a namespace ConfigMap. BuildKit runs as a
+non-root process inside the pod-local user namespace.
+
+The namespace has a ResourceQuota and LimitRange sized for one build pod
+(requests 500m CPU, 1 GiB memory, and 5 GiB ephemeral storage; limits 2 CPU,
+4 GiB memory, and 20 GiB ephemeral storage), plus a default-deny ingress
+NetworkPolicy. Builds need outbound access to fetch base images and build
+inputs; egress is not restricted by that policy. Each build's registry
+credentials are copied to a Kubernetes Secret mounted only by its Job. The
+Secret is deleted when the build finishes or is cancelled; build history
+retains status and output metadata, never the credential value.
+
 **AgentHive namespace PSA:** The chart does not set PSA labels on the
 `agenthive` namespace. Since the AgentHive Deployment runs non-root with
 RuntimeDefault seccomp/AppArmor and a read-only root filesystem, admins
@@ -601,8 +639,8 @@ kubectl label ns agenthive \
   - **`open` (the default):** the UI ports from any source, as before #229.
     Every pod in the cluster can reach every agent's UI port; the per-instance
     password is the only barrier.
-  - **`restricted`** (effective with `auth.mode` `local` or `proxy`; under
-    `none`, the effective mode remains `open`): the UI ports only from the
+  - **`restricted`** (effective with `auth.mode` `local`, `oidc` or `proxy`;
+    under `none`, the effective mode remains `open`): the UI ports only from the
     instance's own namespace, its sandbox namespace, AgentHive's namespace
     (terminal, browser and edit-session proxies) and each peer in the saved
     ingress peer list. Another user's agent is denied everywhere.
@@ -951,8 +989,8 @@ Mitigations:
 - Keep the `agenthive` namespace labelled PSA `restricted` (see above).
 - Limit who can `exec` into the AgentHive pod or read Secrets in the
   `agenthive` namespace.
-- Use `auth.mode=local` or `auth.mode=proxy` rather than `none` on any
-  cluster shared with untrusted users.
+- Use `auth.mode=local`, `auth.mode=oidc` or `auth.mode=proxy` rather than
+  `none` on any cluster shared with untrusted users.
 - Protect admin accounts and API keys with the same rigor as cluster
   admin credentials.
 

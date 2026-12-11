@@ -88,7 +88,11 @@ func (s *Server) handleStartImageBuild(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	record, err := s.imageBuilds.Start(r.Context(), imagebuilds.JobInput{Recipe: recipe, BuildTarget: target.Registry, BaseImage: base, DockerConfigJSON: dockerConfig, BuildKitImage: images.BuildkitRepository + ":" + images.BuildkitTag, Build: imagebuilds.BuildRecord{Tag: tag}}, actor.From(r.Context()))
+	buildkitTag := images.BuildkitTag
+	if buildkitTag == "" {
+		buildkitTag = "latest"
+	}
+	record, err := s.imageBuilds.Start(r.Context(), imagebuilds.JobInput{Recipe: recipe, BuildTarget: target.Registry, BaseImage: base, DockerConfigJSON: dockerConfig, BuildKitImage: images.BuildkitRepository + ":" + buildkitTag, Build: imagebuilds.BuildRecord{Tag: tag}}, actor.From(r.Context()))
 	if err != nil {
 		status := http.StatusInternalServerError
 		if err.Error() == "build target is not configured" {
@@ -342,7 +346,11 @@ func (s *Server) handleSetImageBuildTarget(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if strings.TrimSpace(req.Registry) == "" {
-		writeError(w, http.StatusBadRequest, fmt.Errorf("registry is required"))
+		if err := s.agentSettings.SetImageBuildTarget(r.Context(), instances.ImageBuildTarget{}); err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, instances.ImageBuildTarget{})
 		return
 	}
 	if req.Credential != "" {
@@ -474,7 +482,12 @@ func checkRegistryPushAccess(server, registry, username, password string) regist
 	}
 	// Probe a repository below the configured prefix. The prefix can name a
 	// registry project (for example, a Harbor project), not a repository.
-	repository := strings.Trim(strings.TrimPrefix(registry, strings.TrimSuffix(server, "/")+"/"), "/") + "/agenthive-build-probe"
+	// Strip scheme from registry so it matches base.Host.
+	registryPath := registry
+	if idx := strings.Index(registry, "://"); idx >= 0 {
+		registryPath = registry[idx+3:]
+	}
+	repository := strings.Trim(strings.TrimPrefix(registryPath, base.Host+"/"), "/") + "/agenthive-build-probe"
 	tokenURL, err := url.Parse(params["realm"])
 	if err != nil {
 		return registryCheckResult{Error: "registry returned an invalid token realm"}

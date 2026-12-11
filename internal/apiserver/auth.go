@@ -21,15 +21,16 @@ const (
 // Identity is the authenticated caller, produced by an Authenticator.
 // Role is NOT part of Identity — it is computed per-request by roleFor().
 type Identity struct {
-	Subject     string   // stable identity string, e.g. "none:", "local:admin", "jwt:<iss>#<sub>"
-	Email       string   // display email, may be empty
-	Name        string   // display name, may be empty
-	Groups      []string // group memberships (proxy and OIDC modes)
-	Via         string   // how the caller authenticated: "none", "local", "jwt", "oidc", "proxy-secret", "api-key"
-	Role        string   // pre-computed role from authenticator (used by roleFor in authenticated modes)
-	APIKeyID    string   // key ID when Via == "api-key"
-	APIKeyScope string   // scope ("full" or "read-only") when Via == "api-key"
-	Instance    string   // instance ID for instance-scoped API keys
+	Subject       string   // stable identity string, e.g. "none:", "local:admin", "jwt:<iss>#<sub>"
+	Email         string   // display email, may be empty
+	EmailVerified bool     // true only when OIDC asserts email_verified: true
+	Name          string   // display name, may be empty
+	Groups        []string // group memberships (proxy and OIDC modes)
+	Via           string   // how the caller authenticated: "none", "local", "jwt", "oidc", "proxy-secret", "api-key"
+	Role          string   // pre-computed role from authenticator (used by roleFor in authenticated modes)
+	APIKeyID      string   // key ID when Via == "api-key"
+	APIKeyScope   string   // scope ("full" or "read-only") when Via == "api-key"
+	Instance      string   // instance ID for instance-scoped API keys
 }
 
 // Authenticator produces an Identity from an HTTP request.

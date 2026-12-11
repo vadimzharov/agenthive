@@ -86,6 +86,34 @@ func TestBuildkitSelectorMatchesRenderedDeployment(t *testing.T) {
 	}
 }
 
+func TestBuildkitdDeploymentCarriesPullSecret(t *testing.T) {
+	values := buildkitValues("rootless", true)
+	values["imagePullSecrets"] = []interface{}{map[string]interface{}{"name": "agent-pull"}}
+	values["buildkit"].(map[string]interface{})["imagePullSecrets"] = []interface{}{map[string]interface{}{"name": "build-pull"}}
+	values["buildkit"].(map[string]interface{})["namespace"] = "test-build"
+	rendered := renderInstanceChart(t, values)
+	for name, manifest := range rendered {
+		if !strings.HasSuffix(name, "buildkitd-deployment.yaml") || strings.TrimSpace(manifest) == "" {
+			continue
+		}
+		for _, doc := range strings.Split(manifest, "---") {
+			if !strings.Contains(doc, "kind: Deployment") {
+				continue
+			}
+			var dep appsv1.Deployment
+			if err := yaml.Unmarshal([]byte(doc), &dep); err != nil {
+				t.Fatal(err)
+			}
+			got := dep.Spec.Template.Spec.ImagePullSecrets
+			if len(got) != 1 || got[0].Name != "build-pull" {
+				t.Fatalf("buildkitd imagePullSecrets = %#v", got)
+			}
+			return
+		}
+	}
+	t.Fatal("rendered buildkitd Deployment not found")
+}
+
 func labelsMatch(got, want map[string]string) bool {
 	if len(got) != len(want) {
 		return false

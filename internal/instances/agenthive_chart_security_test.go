@@ -1201,7 +1201,7 @@ func TestSecurityRegistryNonRoot(t *testing.T) {
 	install.Replace = true
 	install.ReleaseName = "hive-test-registry"
 	install.Namespace = "hive-test-registry"
-	rel, err := install.Run(ch, nil)
+	rel, err := install.Run(ch, map[string]interface{}{"imagePullSecrets": []interface{}{map[string]interface{}{"name": "registry-pull"}}})
 	if err != nil {
 		t.Fatalf("dry-run render registry chart: %v", err)
 	}
@@ -1231,6 +1231,9 @@ func TestSecurityRegistryNonRoot(t *testing.T) {
 	}
 
 	spec := dep.Spec.Template.Spec
+	if got := spec.ImagePullSecrets; len(got) != 1 || got[0].Name != "registry-pull" {
+		t.Fatalf("registry extension imagePullSecrets = %#v", got)
+	}
 
 	// Pod-level seccomp.
 	if spec.SecurityContext == nil || spec.SecurityContext.SeccompProfile == nil || spec.SecurityContext.SeccompProfile.Type != corev1.SeccompProfileTypeRuntimeDefault {

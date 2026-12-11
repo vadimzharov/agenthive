@@ -46,6 +46,17 @@ migrated to built-in definitions and then removed from that ConfigMap. A
 migrated image appears as a version pin in definition status. Existing agent
 instances keep their saved values.
 
+## Pull credentials
+
+Image settings and `AgentDefinition.spec.install` accept an optional
+`pullCredential` ID. Admins can list eligible registry credentials with
+`GET /api/credentials?pullCandidates=true`; the list excludes credentials
+owned by regular users. The same query returns `403` to regular users. A
+credential referenced by a setting or AgentDefinition cannot be deleted; the
+conflict response identifies its uses in `usedBySettings`. Regular users
+cannot set a pull credential on an agent definition or per-agent image
+settings; invalid or unauthorized references return `400`.
+
 ## Instance defaults
 
 Agent defaults set the image and resources new instances use. An instance

@@ -116,7 +116,7 @@ state, `/tmp`, and other `emptyDir` volumes) is ephemeral in both modes.
   access to sensitive destinations (cloud metadata service, Kubernetes API
   server). See the [security model](security-model.md).
 - **No built-in auth in `none` mode.** `auth.mode=none` means no login and
-  everyone is admin. Use `local` or `proxy` for anything beyond a single
+  everyone is admin. Use `local`, `oidc` or `proxy` for anything beyond a single
   trusted workstation.
 - **AgentHive's own ServiceAccount has broad permissions.** It needs
   cluster-scoped access to Namespaces, Secrets, workloads, and more.

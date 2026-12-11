@@ -16,7 +16,7 @@ Credentials you create once and attach to many agents:
 - **file** credentials: small files such as a kubeconfig or another config
   file a tool reads. Each file can be up to 64 KiB, and can optionally set
   an environment variable to its path in the agent;
-- **registry** logins, for pushing images with the Docker build capability.
+- **registry** logins, for pushing images with the Docker build capability or pulling private images configured by an administrator.
 
 Credential contents are never shown again after you save them. The page
 shows only metadata: names and environment keys for environment credentials,
@@ -49,6 +49,19 @@ The **Used by** column lists the agents each credential is attached to.
 While it's attached to any, **Delete** is disabled (hover it to see which
 agents): detach it from each one with **Edit** first.
 
+### Used by settings
+
+Administrators can select registry credentials as pull credentials for images
+on the [Harness page](../admin/harness-page.md). A credential referenced by a
+setting cannot be deleted: the error names the setting that uses it. Remove the
+reference in that setting first.
+
+AgentHive copies a pull credential into each agent namespace that runs the
+image, including build and extension namespaces where needed. The copy is a
+Kubernetes Secret used by Kubernetes to pull the image. When the credential is
+changed, AgentHive refreshes those copies. Use a registry account with pull-only
+permission; see the [security reference](../reference/security.md#registry-pull-credentials).
+
 File credential content is write-only. When editing one, leave its content
 blank to keep the current file; add new content to replace it. In
 multi-user mode, file credentials follow the same personal and shared access
@@ -56,9 +69,9 @@ rules as other credentials.
 
 ### Credentials in multi-user mode
 
-In `auth.mode=local` and `auth.mode=proxy`, credentials are personal by
-default. The table has an **Access** column (Personal / Shared); admins
-also get an **Owner** column.
+In `auth.mode=local`, `auth.mode=oidc` and `auth.mode=proxy`, credentials are
+personal by default. The table has an **Access** column (Personal / Shared);
+admins also get an **Owner** column.
 
 ![Admin credentials with Owner and Access columns](../images/admin-credentials.png)
 
@@ -103,9 +116,9 @@ cloned workspace. The delete confirmation names them.
 
 ### Repositories in multi-user mode
 
-In `auth.mode=local` and `auth.mode=proxy`, repositories work like
-credentials: personal by default, with an **Access** column and, for
-admins, an **Owner** column. Admins can share admin-owned or unowned
+In `auth.mode=local`, `auth.mode=oidc` and `auth.mode=proxy`, repositories
+work like credentials: personal by default, with an **Access** column and,
+for admins, an **Owner** column. Admins can share admin-owned or unowned
 repositories with all users using **Share** / **Unshare**. Non-admin users
 see their own plus shared repositories. Access keys stay in Credentials:
 to clone a shared repository, a user also needs access to a matching SSH
@@ -129,10 +142,10 @@ saved config, or **Discard**.
 
 ### Saved configs in multi-user mode
 
-In `auth.mode=local` and `auth.mode=proxy`, saved configs are personal and
-can't be shared. Non-admin users see only their own. Admins see all saved
-configs, with an **Owner** column. **Save config** always saves as the
-current user, even when an admin does it from another user's agent.
+In `auth.mode=local`, `auth.mode=oidc` and `auth.mode=proxy`, saved configs
+are personal and can't be shared. Non-admin users see only their own. Admins
+see all saved configs, with an **Owner** column. **Save config** always saves
+as the current user, even when an admin does it from another user's agent.
 
 ![Admin saved configs with Owner column](../images/admin-saved-configs.png)
 

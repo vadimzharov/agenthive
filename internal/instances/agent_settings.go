@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log"
 	"net/url"
-	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -629,13 +628,14 @@ const toolsImageTagKey = "global.toolsImage.tag"
 // SetHarnessToolImages); that's the one new instances get when they don't
 // pick a different one, and the one GetToolsImage resolves to.
 type HarnessToolImage struct {
-	Name        string `json:"name"`
-	Repository  string `json:"repository"`
-	Tag         string `json:"tag"`
-	Comment     string `json:"-"`
-	Description string `json:"description"`
-	IsDefault   bool   `json:"isDefault"`
-	SourceBuild string `json:"sourceBuild,omitempty"`
+	Name           string `json:"name"`
+	Repository     string `json:"repository"`
+	Tag            string `json:"tag"`
+	PullCredential string `json:"pullCredential,omitempty"`
+	Comment        string `json:"-"`
+	Description    string `json:"description"`
+	IsDefault      bool   `json:"isDefault"`
+	SourceBuild    string `json:"sourceBuild,omitempty"`
 }
 
 // MarshalJSON emits the current public toolbox image contract. Comment is
@@ -646,20 +646,22 @@ func (h HarnessToolImage) MarshalJSON() ([]byte, error) {
 		val = h.Comment
 	}
 	type Plain struct {
-		Name        string `json:"name"`
-		Repository  string `json:"repository"`
-		Tag         string `json:"tag"`
-		Description string `json:"description"`
-		IsDefault   bool   `json:"isDefault"`
-		SourceBuild string `json:"sourceBuild,omitempty"`
+		Name           string `json:"name"`
+		Repository     string `json:"repository"`
+		Tag            string `json:"tag"`
+		PullCredential string `json:"pullCredential,omitempty"`
+		Description    string `json:"description"`
+		IsDefault      bool   `json:"isDefault"`
+		SourceBuild    string `json:"sourceBuild,omitempty"`
 	}
 	return json.Marshal(Plain{
-		Name:        h.Name,
-		Repository:  h.Repository,
-		Tag:         h.Tag,
-		Description: val,
-		IsDefault:   h.IsDefault,
-		SourceBuild: h.SourceBuild,
+		Name:           h.Name,
+		Repository:     h.Repository,
+		Tag:            h.Tag,
+		PullCredential: h.PullCredential,
+		Description:    val,
+		IsDefault:      h.IsDefault,
+		SourceBuild:    h.SourceBuild,
 	})
 }
 
@@ -678,7 +680,7 @@ func (h *HarnessToolImage) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
 	}
-	allowed := map[string]bool{"name": true, "repository": true, "tag": true, "comment": true, "description": true, "isDefault": true, "sourceBuild": true}
+	allowed := map[string]bool{"name": true, "repository": true, "tag": true, "pullCredential": true, "comment": true, "description": true, "isDefault": true, "sourceBuild": true}
 	for key := range raw {
 		if !allowed[key] {
 			return fmt.Errorf("json: unknown field %q", key)
@@ -876,16 +878,21 @@ func requireToolsImage(repository, tag string) error {
 // of, so GetHarnessCapabilityImages is read fresh on every Create/Update
 // rather than snapshotted onto StoredSpec.
 type HarnessCapabilityImages struct {
-	BuildkitRepository        string `json:"buildkitRepository"`
-	BuildkitTag               string `json:"buildkitTag"`
-	RegistryRepository        string `json:"registryRepository"`
-	RegistryTag               string `json:"registryTag"`
-	CodeServerRepository      string `json:"codeServerRepository"`
-	CodeServerTag             string `json:"codeServerTag"`
-	BrowserRepository         string `json:"browserRepository"`
-	BrowserTag                string `json:"browserTag"`
-	BrowserHeadlessRepository string `json:"browserHeadlessRepository"`
-	BrowserHeadlessTag        string `json:"browserHeadlessTag"`
+	BuildkitRepository            string `json:"buildkitRepository"`
+	BuildkitTag                   string `json:"buildkitTag"`
+	RegistryRepository            string `json:"registryRepository"`
+	RegistryTag                   string `json:"registryTag"`
+	CodeServerRepository          string `json:"codeServerRepository"`
+	CodeServerTag                 string `json:"codeServerTag"`
+	BrowserRepository             string `json:"browserRepository"`
+	BrowserTag                    string `json:"browserTag"`
+	BrowserHeadlessRepository     string `json:"browserHeadlessRepository"`
+	BrowserHeadlessTag            string `json:"browserHeadlessTag"`
+	BuildkitPullCredential        string `json:"buildkitPullCredential,omitempty"`
+	RegistryPullCredential        string `json:"registryPullCredential,omitempty"`
+	CodeServerPullCredential      string `json:"codeServerPullCredential,omitempty"`
+	BrowserPullCredential         string `json:"browserPullCredential,omitempty"`
+	BrowserHeadlessPullCredential string `json:"browserHeadlessPullCredential,omitempty"`
 }
 
 // Hardcoded fallback when no admin override is saved -- same literals as
@@ -904,16 +911,21 @@ const (
 )
 
 const (
-	harnessBuildkitRepositoryKey        = "harness.buildkit.repository"
-	harnessBuildkitTagKey               = "harness.buildkit.tag"
-	harnessRegistryRepositoryKey        = "harness.registry.repository"
-	harnessRegistryTagKey               = "harness.registry.tag"
-	harnessCodeServerRepositoryKey      = "harness.codeServer.repository"
-	harnessCodeServerTagKey             = "harness.codeServer.tag"
-	harnessBrowserRepositoryKey         = "harness.browser.repository"
-	harnessBrowserTagKey                = "harness.browser.tag"
-	harnessBrowserHeadlessRepositoryKey = "harness.browserHeadless.repository"
-	harnessBrowserHeadlessTagKey        = "harness.browserHeadless.tag"
+	harnessBuildkitRepositoryKey            = "harness.buildkit.repository"
+	harnessBuildkitTagKey                   = "harness.buildkit.tag"
+	harnessRegistryRepositoryKey            = "harness.registry.repository"
+	harnessRegistryTagKey                   = "harness.registry.tag"
+	harnessCodeServerRepositoryKey          = "harness.codeServer.repository"
+	harnessCodeServerTagKey                 = "harness.codeServer.tag"
+	harnessBrowserRepositoryKey             = "harness.browser.repository"
+	harnessBrowserTagKey                    = "harness.browser.tag"
+	harnessBrowserHeadlessRepositoryKey     = "harness.browserHeadless.repository"
+	harnessBrowserHeadlessTagKey            = "harness.browserHeadless.tag"
+	harnessBuildkitPullCredentialKey        = "harness.buildkit.pullCredential"
+	harnessRegistryPullCredentialKey        = "capability.registry.image.pullCredential"
+	harnessCodeServerPullCredentialKey      = "capability.code-server.image.pullCredential"
+	harnessBrowserPullCredentialKey         = "harness.browser.pullCredential"
+	harnessBrowserHeadlessPullCredentialKey = "harness.browserHeadless.pullCredential"
 )
 
 // GetHarnessCapabilityImages returns the effective fleet-wide capability images,
@@ -985,6 +997,11 @@ func (s *AgentSettingsStore) GetHarnessCapabilityImages(ctx context.Context) (Ha
 	if v, ok := data[harnessBrowserHeadlessTagKey]; ok && v != "" {
 		out.BrowserHeadlessTag = v
 	}
+	out.BuildkitPullCredential = data[harnessBuildkitPullCredentialKey]
+	out.RegistryPullCredential = data[harnessRegistryPullCredentialKey]
+	out.CodeServerPullCredential = data[harnessCodeServerPullCredentialKey]
+	out.BrowserPullCredential = data[harnessBrowserPullCredentialKey]
+	out.BrowserHeadlessPullCredential = data[harnessBrowserHeadlessPullCredentialKey]
 	return out, nil
 }
 
@@ -1009,6 +1026,11 @@ func (s *AgentSettingsStore) SetHarnessCapabilityImages(ctx context.Context, ima
 		data[harnessBrowserTagKey] = images.BrowserTag
 		data[harnessBrowserHeadlessRepositoryKey] = images.BrowserHeadlessRepository
 		data[harnessBrowserHeadlessTagKey] = images.BrowserHeadlessTag
+		data[harnessBuildkitPullCredentialKey] = images.BuildkitPullCredential
+		data[harnessRegistryPullCredentialKey] = images.RegistryPullCredential
+		data[harnessCodeServerPullCredentialKey] = images.CodeServerPullCredential
+		data[harnessBrowserPullCredentialKey] = images.BrowserPullCredential
+		data[harnessBrowserHeadlessPullCredentialKey] = images.BrowserHeadlessPullCredential
 	})
 }
 
@@ -2515,9 +2537,8 @@ func (s *AgentSettingsStore) SetTaskHandoffMaxBytes(ctx context.Context, value i
 const imageBuildTargetKey = "global.imageBuildTarget"
 
 type ImageBuildTarget struct {
-	Registry     string `json:"registry"`
-	Credential   string `json:"credential"`
-	Architecture string `json:"architecture,omitempty"`
+	Registry   string `json:"registry"`
+	Credential string `json:"credential"`
 }
 
 func (s *AgentSettingsStore) GetImageBuildTarget(ctx context.Context) (ImageBuildTarget, error) {
@@ -2531,13 +2552,10 @@ func (s *AgentSettingsStore) GetImageBuildTarget(ctx context.Context) (ImageBuil
 			return ImageBuildTarget{}, fmt.Errorf("decoding image build target: %w", err)
 		}
 	}
-	target.Architecture = "linux/" + runtime.GOARCH
 	return target, nil
 }
 
 func (s *AgentSettingsStore) SetImageBuildTarget(ctx context.Context, target ImageBuildTarget) error {
-	// Architecture is server metadata and must not be accepted from callers.
-	target.Architecture = ""
 	raw, err := json.Marshal(target)
 	if err != nil {
 		return err

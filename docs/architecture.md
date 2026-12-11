@@ -60,8 +60,14 @@ validates a change and saves it to the CR; the controller applies it and
 reports back in the CR's status (see
 [The AgentInstance controller](#the-agentinstance-controller)). Other
 AgentHive state lives in ConfigMaps and Secrets in its namespace, plus a
-PVC for saved configs. The design behind the CRD and the controller is in
-[design/operator.md](design/operator.md).
+PVC for saved configs. Image recipes live in a ConfigMap; each requested
+image build runs as a Kubernetes Job in the AgentHive-owned `agenthive-builds`
+namespace. Each Job uses the rootless variant of the fleet-configured BuildKit
+image, runs `rootlesskit buildkitd` and `buildctl` in one container, and mounts
+the subordinate ID maps used by pod user namespaces. Build history outlives
+each Job, while the per-build registry credential and Dockerfile objects are
+removed when execution ends. The design behind the CRD and the controller is
+in [design/operator.md](design/operator.md).
 
 ### Admin UI routing
 

@@ -173,7 +173,9 @@ against the provider's keys, and keeps its own session cookie.
 
 1. **Register a client** at your identity provider. The redirect URI is
    `https://<agenthive-host>/api/auth/oidc/callback`. Use the
-   authorization-code flow with PKCE.
+   authorization-code flow with PKCE. Add
+   `https://<agenthive-host>/` as an allowed post-logout redirect URI so
+   users return to AgentHive's sign-in page after logging out.
 
 2. **Create a Kubernetes Secret** with the client secret:
    ```sh
@@ -190,10 +192,19 @@ against the provider's keys, and keeps its own session cookie.
        clientID: agenthive
        existingSecret: agenthive-oidc
        redirectURL: https://agenthive.example.com/api/auth/oidc/callback
+       displayName: Okta # optional; defaults to "SSO" on the sign-in button
        scopes: [openid, email, profile, groups]
      adminGroups: [hive-admins]
-     adminUsers: [alice@example.com]
+     adminUsers: [alice@example.com] # email requires email_verified: true
    ```
+
+When signed out, AgentHive shows a sign-in page with a **Sign in with Okta**
+button (or **Sign in with SSO** when `displayName` is empty). The button
+starts sign-in with the identity provider and returns the user to the page
+they originally requested. The optional `auth.oidc.displayName` value sets
+the name shown on the button.
+
+![The AgentHive sign-in page in OIDC mode, with a Sign in with Pocket ID button](../images/oidc-sign-in-page.png)
 
 ### Claims mapping
 
@@ -210,9 +221,17 @@ auth:
 ### Admin users
 
 Admins are the members of `auth.adminGroups` (group membership) or the users
-listed in `auth.adminUsers` (by email or username, case-insensitive). At
-least one must be set. These values are shared with proxy mode: the same
-`auth.adminGroups` and `auth.adminUsers` work for both.
+listed in `auth.adminUsers` (case-insensitive). In OIDC mode, an email
+matches only when the ID token has `email_verified: true`; matching the
+user's subject (`sub`) does not require email verification. At least one
+must be set. These values are shared with proxy mode, where the proxy
+identity's email or username is matched as provided by the trusted proxy.
+
+If your identity provider does not send `email_verified`, use the user's
+subject in `auth.adminUsers` or assign administrators with
+`auth.adminGroups`. API keys retain whether the owner's email was verified
+when the key was created; keys created before this check treat email as
+unverified.
 
 ### Restricting sign-in
 
@@ -229,7 +248,8 @@ auth:
 ```
 
 When either is set, a user must match at least one listed group or domain;
-anyone else is refused after the callback with a clear error page. The
+anyone else is refused after the callback and returned to the sign-in page
+with a friendly message. The
 chart's NOTES print a warning when both are empty.
 
 **Email-domain matching requires `email_verified: true`** in the ID token.
@@ -241,15 +261,20 @@ providers that don't send `email_verified` (such as Entra ID) must use
 
 The AgentHive session cookie lasts 12 hours by default
 (`auth.oidc.sessionTTL`). There are no refresh tokens: when the session
-expires, the user signs in again (with an active identity provider session,
-that's a silent redirect). Role and group changes take effect on the next
-sign-in, so up to the session lifetime after the last sign-in.
+expires, AgentHive shows its sign-in page. The user can sign in again, and
+an active identity provider session may complete that sign-in without
+another prompt. Role and group changes take effect on the next sign-in, so
+up to the session lifetime after the last sign-in.
 
 ### Sign-out
 
 The **Logout** button ends the AgentHive session and optionally redirects
 to the identity provider for RP-initiated logout (via the
-`end_session_endpoint` from discovery).
+`end_session_endpoint` from discovery). AgentHive sends `id_token_hint`,
+`client_id`, and `post_logout_redirect_uri` when it has a suitable ID token.
+Register the AgentHive root URL as an allowed post-logout redirect URI at
+the identity provider. When the provider returns to that URL, AgentHive
+shows the sign-in page.
 
 ### One identity provider per install
 
@@ -266,28 +291,36 @@ depend on the identity provider.
 
 ### Troubleshooting
 
-If sign-in fails, the callback error page shows the identity provider's
-error code (such as `access_denied`). Check AgentHive's server log for a
-line starting with `oidc:` that records the refusal reason, the provider
-error, and the subject (when known).
+If sign-in fails, AgentHive returns to its sign-in page with a friendly
+message. For privacy and safety, the page does not show text from the
+identity provider. Check AgentHive's server log for a line starting with
+`oidc:` that records the refusal reason, the provider error, and the
+subject (when known).
 
 ## Switching auth.mode on an existing install {#switching-authmode}
 
 Everything a user owns (agents, credentials, repositories, saved configs) is
 stored under their *identity*, and the identity depends on the mode:
-`none:` in `none` mode, `local:<user>` in `local` mode, `jwt:<issuer>#<sub>`
-or `header:<user>` in `proxy` mode. Switching modes gives every user a new
-identity:
+`none:` in `none` mode, `local:<user>` in `local` mode, and
+`jwt:<issuer>#<sub>` or `header:<user>` in `proxy` mode. OIDC uses
+`jwt:<issuer>#<sub>`. Switching modes gives every user a new identity unless
+both modes use the same JWT issuer:
+
+Before switching to `oidc` or `proxy`, set `auth.adminGroups` and/or
+`auth.adminUsers` for the identity provider. The local `admin` account cannot
+sign in in either mode, and both modes require at least one admin mapping;
+without one, the chart rejects the configuration.
 
 - **`none` → `local`, `oidc`, or `proxy`:** everything stays owned by
   `none:` ("Unowned", visible to admins only). Admins hand things out with
   **Change owner**, sharing, or the bulk move below (from `none:`).
-- **`local` ↔ `proxy` (either direction):** things stay owned by the old
-  identities, which nobody can sign in as any more. Users see nothing of
-  theirs until an admin moves it.
-- **`proxy` (JWT) → `oidc` with the same IdP:** ownership is preserved
-  because both modes use the same identity format (`jwt:<issuer>#<sub>`).
-  No object move is needed: users sign in and see their things as before.
+- **`local` ↔ `oidc`, `local` ↔ `proxy`, or `oidc` ↔ `proxy` with a
+  different identity:** things stay owned by the old identities, which
+  nobody can sign in as any more. Users see nothing of theirs until an admin
+  moves it.
+- **`oidc` ↔ `proxy` (JWT) with the same IdP:** ownership is preserved
+  because both modes use `jwt:<issuer>#<sub>`. No object move is needed:
+  users sign in and see their things as before.
 
 To move a user's things to their new identity:
 
@@ -299,6 +332,28 @@ To move a user's things to their new identity:
    moves and the clashing names are listed: rename or delete one side and
    try again.
 
-Running agents keep running through all of this; nothing restarts. Switching
-modes also deactivates every API key; see
+Running agents keep running through all of this; nothing restarts. When a
+switch changes a user's identity, their existing API keys stop authenticating;
+users must create new keys after signing in. The OIDC ↔ proxy JWT switch with
+the same issuer preserves identity and API keys. See
 [API keys](users-and-access.md#api-keys).
+
+### From local to OIDC
+
+1. Register an OIDC client and its redirect URI at your identity provider;
+   see [OIDC setup](#setup).
+2. Create the Kubernetes Secret containing the client secret and configure
+   the OIDC issuer, client ID and redirect URL.
+3. Before switching, set `auth.adminGroups` and/or `auth.adminUsers` to
+   identify the administrators in the identity provider. The local `admin`
+   account cannot sign in in OIDC mode, and OIDC requires an administrator
+   mapping. Set `auth.oidc.allowedGroups` and/or
+   `auth.oidc.allowedEmailDomains` too if sign-in should be limited to a
+   smaller group; see [Restricting sign-in](#restricting-sign-in).
+4. Upgrade the Helm release with `auth.mode: oidc`. The local users Secret
+   is left in place; switching modes does not remove it.
+5. Have each user sign in once, then move their resources from the old
+   `local:<user>` identity to the new `jwt:<issuer>#<sub>` identity in
+   **Settings → Owners**, as described above.
+6. Have users create new API keys. Keys from local mode are deactivated
+   when the auth mode changes.
