@@ -3246,7 +3246,11 @@ paths:
           schema: {type: string}
         - name: pullCandidates
           in: query
-          description: Admin-only; return registry credentials eligible for image pulls: owned by an admin, unowned because created with authentication off, or owned by a user listed as an admin in the configured admin-user list. Proxy group-only admins can use their own credentials.
+          description: >
+            Admin-only; return registry credentials eligible for image pulls:
+            owned by an admin, unowned because created with authentication off,
+            or owned by a user listed as an admin in the configured admin-user
+            list. Proxy group-only admins can use their own credentials.
           schema: {type: boolean}
       description: >
         Returns the caller's credentials (all credentials for admins).
