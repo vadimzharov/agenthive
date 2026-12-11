@@ -1,0 +1,175 @@
+package imagebuilds
+
+import (
+	"context"
+	"fmt"
+	"testing"
+	"time"
+
+	batchv1 "k8s.io/api/batch/v1"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes/fake"
+)
+
+func serviceFixture(t *testing.T) (*Service, JobInput) {
+	t.Helper()
+	client := fake.NewSimpleClientset(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: BuildNamespace}})
+	svc := NewService(client, "agenthive")
+	in := JobInput{Recipe: Recipe{Name: "recipe", Description: "test", Repository: "tools", Dockerfile: "FROM base", BaseToolbox: BaseToolbox{Source: BaseToolboxBuiltin}}, BuildTarget: "registry.example/team", BaseImage: "base:latest", DockerConfigJSON: `{"auths":{"registry.example":{}}}`, Build: BuildRecord{Tag: "recipe-test"}}
+	return svc, in
+}
+
+func TestServiceStartCreatesObjectsAndRejectsActiveDuplicate(t *testing.T) {
+	svc, in := serviceFixture(t)
+	first, err := svc.Start(context.Background(), in, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.Status != BuildPending || first.StartedBy != "admin" {
+		t.Fatalf("record = %#v", first)
+	}
+	if _, err = svc.client.BatchV1().Jobs(BuildNamespace).Get(context.Background(), first.JobName, metav1.GetOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = svc.client.CoreV1().ConfigMaps(BuildNamespace).Get(context.Background(), first.JobName+"-dockerfile", metav1.GetOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = svc.client.CoreV1().Secrets(BuildNamespace).Get(context.Background(), first.JobName+"-registry", metav1.GetOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = svc.Start(context.Background(), in, "admin"); err != ErrBuildActive {
+		t.Fatalf("second start error = %v", err)
+	}
+}
+
+func TestServiceStartWithoutTargetFails(t *testing.T) {
+	svc, in := serviceFixture(t)
+	in.BuildTarget = ""
+	if _, err := svc.Start(context.Background(), in, "admin"); err == nil || err.Error() != "build target is not configured" {
+		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestServiceReconcileRunningSucceededAndCleanup(t *testing.T) {
+	svc, in := serviceFixture(t)
+	r, err := svc.Start(context.Background(), in, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, err := svc.client.BatchV1().Jobs(BuildNamespace).Get(context.Background(), r.JobName, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	job.Status.Active = 1
+	_, _ = svc.client.BatchV1().Jobs(BuildNamespace).Update(context.Background(), job, metav1.UpdateOptions{})
+	if err = svc.Reconcile(context.Background(), r.ID); err != nil {
+		t.Fatal(err)
+	}
+	r, err = svc.history.Get(context.Background(), r.ID)
+	if err != nil || r.Status != BuildRunning {
+		t.Fatalf("running record %#v err=%v", r, err)
+	}
+	job.Status.Active = 0
+	job.Status.Succeeded = 1
+	_, _ = svc.client.BatchV1().Jobs(BuildNamespace).Update(context.Background(), job, metav1.UpdateOptions{})
+	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "build-pod", Namespace: BuildNamespace, Labels: map[string]string{BuildIDLabel: r.ID}}, Status: corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{Name: "buildkit", State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{Message: "registry.example/team/tools:tag@sha256:abcdef"}}}}}}
+	_, _ = svc.client.CoreV1().Pods(BuildNamespace).Create(context.Background(), pod, metav1.CreateOptions{})
+	if err = svc.Reconcile(context.Background(), r.ID); err != nil {
+		t.Fatal(err)
+	}
+	r, err = svc.history.Get(context.Background(), r.ID)
+	if err != nil || r.Status != BuildSucceeded || r.Reference != "registry.example/team/tools:tag@sha256:abcdef" {
+		t.Fatalf("success record %#v err=%v", r, err)
+	}
+	if _, err = svc.client.CoreV1().Secrets(BuildNamespace).Get(context.Background(), r.JobName+"-registry", metav1.GetOptions{}); err == nil {
+		t.Fatal("registry secret survived finished build")
+	}
+}
+
+func TestServiceCancelDeletesJobAndRejectsFinished(t *testing.T) {
+	svc, in := serviceFixture(t)
+	r, err := svc.Start(context.Background(), in, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err = svc.Cancel(context.Background(), r.ID, "admin")
+	if err != nil || r.Status != BuildCancelled || r.CancelledBy != "admin" {
+		t.Fatalf("cancel %#v err=%v", r, err)
+	}
+	if _, err = svc.client.BatchV1().Jobs(BuildNamespace).Get(context.Background(), r.JobName, metav1.GetOptions{}); err == nil {
+		t.Fatal("job remains after cancel")
+	}
+	if _, err = svc.Cancel(context.Background(), r.ID, "admin"); err != ErrBuildFinished {
+		t.Fatalf("finished cancel error = %v", err)
+	}
+}
+
+func TestServiceReconcileVanishedJobFails(t *testing.T) {
+	svc, in := serviceFixture(t)
+	r, err := svc.Start(context.Background(), in, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = svc.client.BatchV1().Jobs(BuildNamespace).Delete(context.Background(), r.JobName, metav1.DeleteOptions{})
+	if err = svc.Reconcile(context.Background(), r.ID); err != nil {
+		t.Fatal(err)
+	}
+	r, err = svc.history.Get(context.Background(), r.ID)
+	if err != nil || r.Status != BuildFailed || r.Error != "build job disappeared" {
+		t.Fatalf("record %#v err=%v", r, err)
+	}
+}
+
+func TestServiceFailedSummaryTruncated(t *testing.T) {
+	svc, in := serviceFixture(t)
+	r, err := svc.Start(context.Background(), in, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, _ := svc.client.BatchV1().Jobs(BuildNamespace).Get(context.Background(), r.JobName, metav1.GetOptions{})
+	job.Status.Failed = 1
+	_, _ = svc.client.BatchV1().Jobs(BuildNamespace).Update(context.Background(), job, metav1.UpdateOptions{})
+	_, _ = svc.client.CoreV1().Pods(BuildNamespace).Create(context.Background(), &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "failed", Namespace: BuildNamespace, Labels: map[string]string{BuildIDLabel: r.ID}}, Status: corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{Name: "buildkit", State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{Message: string(make([]byte, 3000))}}}}}}, metav1.CreateOptions{})
+	if err = svc.Reconcile(context.Background(), r.ID); err != nil {
+		t.Fatal(err)
+	}
+	r, _ = svc.history.Get(context.Background(), r.ID)
+	if r.Status != BuildFailed || len(r.Error) > 2048 {
+		t.Fatalf("failed summary status=%s len=%d", r.Status, len(r.Error))
+	}
+}
+
+func TestServiceRecordTimeIsRecent(t *testing.T) {
+	svc, in := serviceFixture(t)
+	r, err := svc.Start(context.Background(), in, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	at, err := time.Parse(time.RFC3339Nano, r.StartedAt)
+	if err != nil || time.Since(at) > time.Minute {
+		t.Fatalf("startedAt %q err=%v", r.StartedAt, err)
+	}
+}
+
+func TestServiceTrimsHistoryPastFiftyBuilds(t *testing.T) {
+	svc, in := serviceFixture(t)
+	for i := 0; i < MaxBuildHistory+1; i++ {
+		candidate := in
+		candidate.Recipe.Name = fmt.Sprintf("recipe-%d", i)
+		candidate.Recipe.Repository = fmt.Sprintf("tools-%d", i)
+		candidate.Build.Tag = fmt.Sprintf("tag-%d", i)
+		if _, err := svc.Start(context.Background(), candidate, "admin"); err != nil {
+			t.Fatalf("start %d: %v", i, err)
+		}
+	}
+	items, err := svc.List(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != MaxBuildHistory {
+		t.Fatalf("history length=%d want %d", len(items), MaxBuildHistory)
+	}
+}
+
+var _ *batchv1.Job

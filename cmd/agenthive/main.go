@@ -125,6 +125,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	go srv.ImageBuildService().RunReconciler(ctx)
 
 	installer, err := helmutil.New(restConfig)
 	if err != nil {

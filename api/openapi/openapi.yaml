@@ -6647,6 +6647,9 @@ components:
           description: >
             Whether this image is the default for new instances. When the
             catalog is non-empty, exactly one entry must have the default.
+        sourceBuild:
+          type: string
+          description: Optional informational build ID associated with the image.
       required:
         - name
         - repository
