@@ -3664,6 +3664,18 @@ paths:
       x-agenthive-access-level: userFiltered
       x-agenthive-read-only-api-key-allowed: true
       summary: List credentials
+      parameters:
+        - name: kind
+          in: query
+          schema: {type: string}
+        - name: pullCandidates
+          in: query
+          description: >
+            Admin-only; return registry credentials eligible for image pulls:
+            owned by an admin, unowned because created with authentication off,
+            or owned by a user listed as an admin in the configured admin-user
+            list. Proxy group-only admins can use their own credentials.
+          schema: {type: boolean}
       description: >
         Returns the caller's credentials (all credentials for admins).
         Each entry includes metadata only — secret values are never
@@ -5068,7 +5080,9 @@ paths:
         is capability-specific: for example, `buildkit.isolation` must be
         one of `rootless`, `kata`, or `privileged`, and `kata` requires a
         valid `runtimeClassName`. Returns the updated settings (schema +
-        values) on success.
+        values) on success. Image settings accept an optional
+        `pullCredential` credential ID; it must name an admin-owned registry
+        credential or the request returns `400`.
       tags:
         - Settings
       security:
@@ -6331,6 +6345,15 @@ components:
     AgentDefinitionSpec:
       type: object
       description: Declarative AgentDefinition spec.
+      properties:
+        install:
+          type: object
+          properties:
+            image: {type: string}
+            baseImage: {type: string}
+            pullCredential:
+              type: string
+              description: Optional ID of an eligible registry credential; see pullCandidates on GET /api/credentials.
       additionalProperties: true
     AgentDefinitionCatalogEntry:
       type: object
@@ -6349,6 +6372,7 @@ components:
           description: Safe install summary; excludes scripts and commands.
           properties:
             image: {type: string}
+            pullCredential: {type: string, description: Optional eligible registry credential ID; see pullCandidates on GET /api/credentials.}
             npm:
               type: object
               properties:
@@ -6604,6 +6628,9 @@ components:
         tag:
           type: string
           description: Image tag (e.g. `v1.0.0`).
+        pullCredential:
+          type: string
+          description: Optional ID of an eligible registry credential; see pullCandidates on GET /api/credentials.
         description:
           type: string
           description: Description of this image; always emitted in responses.
@@ -6639,6 +6666,9 @@ components:
         tag:
           type: string
           description: Image tag (e.g. `v1.0.0`).
+        pullCredential:
+          type: string
+          description: Optional ID of an eligible registry credential; see pullCandidates on GET /api/credentials.
         description:
           type: string
           description: Optional description of this image.
@@ -7035,6 +7065,9 @@ components:
         mode:
           type: string
           description: Current auth mode (`none`, `local`, `proxy`, `oidc`).
+        oidcDisplayName:
+          type: string
+          description: Optional identity provider name for the OIDC sign-in button; present only in OIDC mode.
       required:
         - mode
 
@@ -9213,6 +9246,11 @@ components:
           items:
             type: string
           description: Instance names that have this credential attached.
+        usedBySettings:
+          type: array
+          items:
+            type: string
+          description: Admin-only fleet settings and AgentDefinitions that reference this credential.
       required:
         - id
         - name
@@ -9989,6 +10027,9 @@ components:
         tag:
           type: string
           description: Image tag (e.g. `v0.1.1`).
+        pullCredential:
+          type: string
+          description: Optional ID of an eligible registry credential; see pullCandidates on GET /api/credentials.
       required:
         - repository
         - tag

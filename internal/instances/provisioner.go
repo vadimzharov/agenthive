@@ -1346,6 +1346,9 @@ func applyUpdateHosts(spec *StoredSpec, req UpdateRequest) {
 // hostname conflicts, issue #106). Returns warnings (hostname conflicts)
 // or an error (instance not found, validation failure).
 func (p *Provisioner) CheckUpdateAvailable(ctx context.Context, id string, req UpdateRequest) (checkCreateWarnings, error) {
+	if err := rejectPerAgentPullCredentials(req.Capabilities); err != nil {
+		return checkCreateWarnings{}, err
+	}
 	if req.Tags != nil {
 		if _, err := ValidateTags(req.Tags); err != nil {
 			return checkCreateWarnings{}, err
@@ -1606,6 +1609,9 @@ func storedSpecsEqual(left, right StoredSpec) bool {
 
 func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, wait bool) (*Instance, error) {
 	defer p.invalidateInstanceList()
+	if err := rejectPerAgentPullCredentials(req.Capabilities); err != nil {
+		return nil, err
+	}
 	if req.Tags != nil {
 		tags, err := ValidateTags(req.Tags)
 		if err != nil {
@@ -2817,6 +2823,9 @@ func (p *Provisioner) ensureAgentHiveInstanceKey(ctx context.Context, spec Store
 // and capabilities, translates flat fields into the map, normalizes, and
 // validates.
 func (p *Provisioner) validateCreateCapabilities(ctx context.Context, req CreateRequest) error {
+	if err := rejectPerAgentPullCredentials(req.Capabilities); err != nil {
+		return err
+	}
 	if req.Capabilities == nil {
 		return nil
 	}
@@ -2883,6 +2892,10 @@ func (p *Provisioner) toInstanceWithLibrary(ctx context.Context, spec StoredSpec
 func (p *Provisioner) specRenderInputs(ctx context.Context, spec StoredSpec, shared renderInputs, credentials map[string]CredentialMetadata) renderInputs {
 	in := shared
 	in.capabilityHashes = p.computeCapabilityHashes(ctx, spec)
+	if definition, err := p.agentDefinition(ctx, spec.AgentType); err == nil && definition != nil {
+		in.agentPullCredential = definition.Spec.Install.PullCredential
+	}
+	in.extensionPullCredentials = p.extensionPullCredentials(ctx, spec)
 	if _, ok := p.creds.(CredentialMetadataReader); ok {
 		in.credentialStamps = maps.Clone(shared.credentialStamps)
 		ids := append([]string{}, credentialRefs(spec.EnvCredentialIDs, spec.EnvCredentialNames)...)
@@ -2904,6 +2917,57 @@ func (p *Provisioner) specRenderInputs(ctx context.Context, spec StoredSpec, sha
 		}
 	}
 	return in
+}
+
+func (p *Provisioner) extensionPullCredentials(ctx context.Context, spec StoredSpec) map[string][]string {
+	out := map[string][]string{}
+	if p.extensionRenderer == nil {
+		return out
+	}
+	for id, raw := range spec.Capabilities {
+		if raw == nil || string(raw) == "null" || isHardcodedCatalogID(id) {
+			continue
+		}
+		cap, err := p.extensionRenderer.GetCapabilityCR(ctx, id)
+		if err != nil || !isCapabilityValid(cap) {
+			continue
+		}
+		fleet := p.capabilityFleetValues(ctx, id, cap)
+		idValue := nestedString(fleet, "image", "pullCredential")
+		if idValue != "" {
+			// OCI chart capabilities pull in their own namespace. Agent-block
+			// pod additions pull in the instance namespace.
+			namespace := spec.Namespace
+			if cap.Spec.Chart != nil && cap.Spec.Chart.Oci != "" {
+				namespace = capabilityNamespaceName(spec.Namespace, cap.Spec.ShortName)
+			}
+			out[namespace] = append(out[namespace], idValue)
+		}
+	}
+	for namespace, ids := range out {
+		sort.Strings(ids)
+		unique := ids[:0]
+		for _, id := range ids {
+			if len(unique) == 0 || unique[len(unique)-1] != id {
+				unique = append(unique, id)
+			}
+		}
+		out[namespace] = unique
+	}
+	return out
+}
+
+func nestedString(values map[string]interface{}, path ...string) string {
+	var current interface{} = values
+	for _, key := range path {
+		m, ok := current.(map[string]interface{})
+		if !ok {
+			return ""
+		}
+		current = m[key]
+	}
+	value, _ := current.(string)
+	return strings.TrimSpace(value)
 }
 
 func (p *Provisioner) credentialMetadata(ctx context.Context) map[string]CredentialMetadata {
@@ -3577,6 +3641,12 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 			"enabled": spec.RestoredConfigFrom != "",
 		},
 	}
+	if ids := pullCredentialsFor(spec, inputs)[spec.Namespace]; len(ids) > 0 {
+		values["imagePullSecrets"] = pullSecretNameValues(spec, ids)
+	}
+	if ids := pullCredentialsFor(spec, inputs)[spec.buildNamespace()]; len(ids) > 0 {
+		values["buildkit"] = map[string]interface{}{"imagePullSecrets": pullSecretNameValues(spec, ids)}
+	}
 	if agentValues != nil {
 		values["agent"] = agentValues
 	}
@@ -3677,6 +3747,14 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 	values["skills"] = skills
 
 	return values, nil
+}
+
+func pullSecretNameValues(spec StoredSpec, ids []string) []map[string]string {
+	out := make([]map[string]string, 0, len(ids))
+	for _, id := range ids {
+		out = append(out, map[string]string{"name": pullSecretName(spec.releaseName(), id)})
+	}
+	return out
 }
 
 func firstNonEmpty(values ...string) string {

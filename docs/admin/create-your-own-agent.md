@@ -80,6 +80,8 @@ Choose exactly one installation method:
 
 - `install.image`: run the CLI from a container image that already includes
   it. Set `user.name` and `user.home` to the image's non-root user and home.
+  For a private image, admins can set the optional `install.pullCredential`
+  to a registry credential configured on the Harness page.
 - `install.npm` with `install.baseImage`: AgentHive installs an npm package
   into the agent's data volume. Pin an exact `version` and its `sha512-...`
   integrity string. `bin` selects the command when the package exposes more

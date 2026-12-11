@@ -22,6 +22,32 @@ import (
 
 type definitionTestAuth struct{ role string }
 
+func TestSeededAgentDefinitionInstallPullCredentialRoundTrip(t *testing.T) {
+	scheme := runtime.NewScheme()
+	_ = clientgoscheme.AddToScheme(scheme)
+	_ = v1alpha1.AddToScheme(scheme)
+	c := fakeclient.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(&v1alpha1.AgentDefinition{}).Build()
+	ctx := context.Background()
+	if err := agentseeds.SeedDefinitions(ctx, c, "agenthive"); err != nil {
+		t.Fatal(err)
+	}
+	var def v1alpha1.AgentDefinition
+	if err := c.Get(ctx, client.ObjectKey{Namespace: "agenthive", Name: "opencode"}, &def); err != nil {
+		t.Fatal(err)
+	}
+	def.Spec.Install.PullCredential = "pull-credential-id"
+	if err := c.Update(ctx, &def); err != nil {
+		t.Fatal(err)
+	}
+	var got v1alpha1.AgentDefinition
+	if err := c.Get(ctx, client.ObjectKey{Namespace: "agenthive", Name: "opencode"}, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Spec.Install.PullCredential != "pull-credential-id" {
+		t.Fatalf("pullCredential = %q", got.Spec.Install.PullCredential)
+	}
+}
+
 func (a definitionTestAuth) Auth(*http.Request) (Identity, error) {
 	return Identity{Subject: "test:" + a.role, Role: a.role}, nil
 }

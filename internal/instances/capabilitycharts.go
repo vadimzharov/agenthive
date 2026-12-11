@@ -126,6 +126,13 @@ func (p *Provisioner) applyCapabilityCharts(ctx context.Context, spec StoredSpec
 		if err := yaml.Unmarshal([]byte(valuesYAML), &values); err != nil {
 			return fmt.Errorf("capability %s: parsing chart values YAML: %w", id, err)
 		}
+		if credentialIDs := p.extensionPullCredentials(ctx, spec)[namespace]; len(credentialIDs) > 0 {
+			secrets := make([]map[string]string, 0, len(credentialIDs))
+			for _, credentialID := range credentialIDs {
+				secrets = append(secrets, map[string]string{"name": pullSecretName(spec.releaseName(), credentialID)})
+			}
+			values["imagePullSecrets"] = secrets
+		}
 		if p.capabilityCharts == nil {
 			return fmt.Errorf("capability %s: chart installer is unavailable", id)
 		}

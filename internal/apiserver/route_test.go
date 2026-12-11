@@ -537,6 +537,36 @@ func newAuthTestServer() *Server {
 	}
 }
 
+func TestAuthConfigIncludesOIDCDisplayNameOnlyInOIDCMode(t *testing.T) {
+	for _, tc := range []struct {
+		mode        AuthMode
+		displayName string
+		wantName    bool
+	}{
+		{mode: AuthModeLocal},
+		{mode: AuthModeOIDC, displayName: "Example SSO", wantName: true},
+	} {
+		t.Run(string(tc.mode), func(t *testing.T) {
+			s := newAuthTestServer()
+			s.authMode = tc.mode
+			s.oidcAuth = &OIDCAuthenticator{config: OIDCConfig{DisplayName: tc.displayName}}
+			rec := httptest.NewRecorder()
+			s.handleAuthConfig(rec, httptest.NewRequest(http.MethodGet, "/api/auth/config", nil))
+			var got map[string]string
+			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+			if got["mode"] != string(tc.mode) {
+				t.Errorf("mode = %q, want %q", got["mode"], tc.mode)
+			}
+			name, exists := got["oidcDisplayName"]
+			if exists != tc.wantName || (exists && name != tc.displayName) {
+				t.Errorf("oidcDisplayName = %q (present %v), want %q (present %v)", name, exists, tc.displayName, tc.wantName)
+			}
+		})
+	}
+}
+
 func (s *Server) do(method, path string, body io.Reader) *http.Response {
 	r := httptest.NewRequest(method, path, body)
 	w := httptest.NewRecorder()

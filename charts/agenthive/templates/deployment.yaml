@@ -231,6 +231,8 @@ spec:
             - name: AGENTHIVE_PROXY_ADMIN_USERS
               value: {{ join "," ($proxy.adminUsers | default $auth.adminUsers | default list) | quote }}
             {{- else if eq (include "agenthive.authMode" .) "oidc" }}
+            - name: AGENTHIVE_OIDC_DISPLAY_NAME
+              value: {{ $oidc.displayName | default "" | quote }}
             - name: AGENTHIVE_OIDC_ISSUER_URL
               value: {{ $oidc.issuerURL | quote }}
             - name: AGENTHIVE_OIDC_CLIENT_ID
