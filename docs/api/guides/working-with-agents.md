@@ -179,6 +179,9 @@ curl -sS "$AH/api/instances/$CHILD_ID/tasks/$TASK_ID/handoff" \
   -H "Authorization: Bearer $AGENTHIVE_API_KEY"
 ```
 
+For an end-to-end parent workflow, including how to branch on handoff state
+and outcome and when to read output, see [Delegating to child agents](delegating-to-child-agents.md).
+
 ```sh
 curl -sS -X POST "$AH/api/instances" \
   -H "Authorization: Bearer $AH_TOKEN" \

@@ -152,15 +152,40 @@ state=$(jq -r '.state' "$tmp")
 outcome=$(jq -r '.outcome' "$tmp")
 case "$state:$outcome" in
   submitted:completed) jq -r '.body' "$tmp" ;;
-  submitted:*) jq -r '.body' "$tmp" ;;
+  submitted:partial|submitted:blocked|submitted:failed|submitted:unspecified)
+    jq -r '.body' "$tmp"
+    api_curl "$AH/api/instances/$CHILD_ID/tasks/$TASK_ID/output"
+    ;;
   *)
     # Fallback only when the handoff is unavailable or unusable.
     api_curl "$AH/api/instances/$CHILD_ID/tasks/$TASK_ID/output"
     ;;
 esac
 
-# Task-mode variant: create the child with taskHandoff.request as above,
-# wait on GET /api/instances/$TASK_CHILD_ID?wait=55 until phase is Succeeded
-# or Failed, then fetch its handoff exactly once:
-api_curl "$AH/api/instances/$TASK_CHILD_ID/handoff?run=$RUN"
+# Task-mode variant: after creating the child with taskHandoff.request,
+# set TASK_CHILD_ID from the create response and wait for its run.
+attempt=0
+while [ "$attempt" -lt 20 ]; do
+  attempt=$((attempt + 1))
+  code=$(api_curl -o "$tmp" -w '%{http_code}' \
+    "$AH/api/instances/$TASK_CHILD_ID?wait=55") || exit 1
+  [ "$code" = 200 ] || { printf 'instance read failed: HTTP %s\n' "$code" >&2; exit 1; }
+  phase=$(jq -r '.phase' "$tmp")
+  if [ "$phase" = Succeeded ] || [ "$phase" = Failed ]; then
+    jq '{phase,taskRun,taskHandoff}' "$tmp"
+    RUN=$(jq -er '.taskRun' "$tmp") || exit 1
+    break
+  fi
+done
+case "${phase:-}" in Succeeded|Failed) ;; *) echo 'run wait limit reached' >&2; exit 1 ;; esac
+code=$(api_curl -o "$tmp" -w '%{http_code}' \
+  "$AH/api/instances/$TASK_CHILD_ID/handoff?run=$RUN") || exit 1
+[ "$code" = 200 ] || { printf 'handoff read failed: HTTP %s\n' "$code" >&2; exit 1; }
+state=$(jq -r '.state' "$tmp")
+outcome=$(jq -r '.outcome' "$tmp")
+case "$state:$outcome" in
+  submitted:completed) jq -r '.body' "$tmp" ;;
+  submitted:*) jq -r '.body' "$tmp"; api_curl "$AH/api/instances/$TASK_CHILD_ID" | jq -r '.taskOutput // ""' ;;
+  *) api_curl "$AH/api/instances/$TASK_CHILD_ID" | jq -r '.taskOutput // ""' ;;
+esac
 ```

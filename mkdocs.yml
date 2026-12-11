@@ -73,6 +73,7 @@ nav:
           - Conventions: api/guides/conventions.md
           - Working with agents: api/guides/working-with-agents.md
           - Tasks: api/guides/tasks.md
+          - Delegating to child agents: api/guides/delegating-to-child-agents.md
           - Scripting example: api/guides/scripting-example.md
           - Terminal, browser, shell and logs: api/guides/terminal-browser-shell-logs.md
           - Administration API: api/guides/administration-api.md
