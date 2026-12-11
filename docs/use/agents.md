@@ -27,6 +27,8 @@ cells disappear when metrics are disabled or unavailable. Metrics are
 collected at the configured interval. For details, see the
 [API guide](../api/guides/working-with-agents.md#agent-metrics).
 
+![Agents table with CPU and memory columns](../images/agents-metrics.png)
+
 ### Tags and filters
 
 The **Filter agents** panel sits above the agent list and has a **Search**
