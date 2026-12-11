@@ -59,7 +59,10 @@ rules:
     verbs: ["get", "list", "create", "update", "patch", "delete"]
 
   - apiGroups: [""]
-    resources: ["resourcequotas", "limitranges"]
+    resources: ["resourcequotas"]
+    verbs: ["get", "list", "create", "update", "patch"]
+  - apiGroups: [""]
+    resources: ["limitranges"]
     verbs: ["get", "create", "update", "patch"]
 
   # Standalone PVCs (buildkitd's build-cache volume, cloneRepo's

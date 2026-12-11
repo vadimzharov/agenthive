@@ -23,3 +23,12 @@ func TestLatestMetricsSampleCarriesCurrentResources(t *testing.T) {
 		t.Fatalf("latest resources = %#v", latest)
 	}
 }
+
+func TestMetricsSampleKeyMatchesPersistedSecondPrecision(t *testing.T) {
+	base := metrics.Sample{Time: time.Unix(100, 100), Component: "Sandbox", Namespace: "sandbox", Container: "Sandbox"}
+	merged := base
+	merged.Time = time.Unix(100, 900_000_000)
+	if metricsSampleKey(base) != metricsSampleKey(merged) {
+		t.Fatalf("sample keys differ across stored precision: %q != %q", metricsSampleKey(base), metricsSampleKey(merged))
+	}
+}

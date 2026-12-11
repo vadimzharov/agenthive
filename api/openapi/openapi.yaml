@@ -1016,7 +1016,7 @@ paths:
             enum: [1h, 6h, 24h, 7d]
       responses:
         "200":
-          description: Per-container resource history
+          description: Per-component resource history, including aggregated sandbox usage
           content:
             application/json:
               schema:
@@ -1035,6 +1035,7 @@ paths:
                         component: { type: string }
                         pod: { type: string }
                         container: { type: string }
+                        namespace: { type: string, description: Namespace or comma-separated namespaces for an aggregated Sandbox series. }
                         points:
                           type: array
                           items:
@@ -1044,6 +1045,7 @@ paths:
                               t: { type: string, format: date-time }
                               cpuMillicores: { type: integer, format: int64 }
                               memoryBytes: { type: integer, format: int64 }
+                              podCount: { type: integer, description: Current pod count for a Sandbox sample. }
                         requests:
                           type: object
                           properties:

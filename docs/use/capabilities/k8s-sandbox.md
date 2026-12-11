@@ -48,6 +48,9 @@ ClusterRoles, so the agent can't escalate its own privileges.
   storage, 10 PVCs by default.
 - The sandbox can reach the agent's namespace (`reachAgent: true`), so
   deployed workloads can communicate with the agent.
+- When AgentHive metrics are enabled, CPU and memory usage from all sandbox
+  pods is summed into one Sandbox series on the agent's Metrics tab. Its limit
+  line comes from the sandbox ResourceQuota; see [agent metrics](../agent-page.md#metrics).
 
 ## Fleet settings
 

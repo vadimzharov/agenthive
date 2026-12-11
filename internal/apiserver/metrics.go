@@ -16,6 +16,12 @@ func (s *Server) handleMetricsStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, m.Status(roleFromContext(r.Context()) == "admin"))
 }
 
+func metricsSampleKey(sample metrics.Sample) string {
+	// History stores timestamps at second precision; use the same precision
+	// when merging the in-memory last hour so a live sample isn't duplicated.
+	return fmt.Sprintf("%d/%s/%s/%s", sample.Time.Unix(), sample.Namespace, sample.Pod, sample.Container)
+}
+
 func (s *Server) handleInstanceMetrics(w http.ResponseWriter, r *http.Request) {
 	spec, _, _ := s.instanceFor(w, r)
 	if spec == nil {
@@ -39,10 +45,10 @@ func (s *Server) handleInstanceMetrics(w http.ResponseWriter, r *http.Request) {
 	cutoff := time.Now().Add(-period)
 	seen := make(map[string]bool, len(samples))
 	for _, sample := range samples {
-		seen[fmt.Sprintf("%d/%s/%s", sample.Time.UnixNano(), sample.Pod, sample.Container)] = true
+		seen[metricsSampleKey(sample)] = true
 	}
 	for _, sample := range m.Recent(spec.ID, cutoff) {
-		key := fmt.Sprintf("%d/%s/%s", sample.Time.UnixNano(), sample.Pod, sample.Container)
+		key := metricsSampleKey(sample)
 		if !seen[key] {
 			samples = append(samples, sample)
 			seen[key] = true
@@ -52,11 +58,13 @@ func (s *Server) handleInstanceMetrics(w http.ResponseWriter, r *http.Request) {
 		Component string `json:"component"`
 		Pod       string `json:"pod"`
 		Container string `json:"container"`
+		Namespace string `json:"namespace,omitempty"`
 	}
 	type point struct {
-		T      time.Time `json:"t"`
-		CPU    int64     `json:"cpuMillicores"`
-		Memory int64     `json:"memoryBytes"`
+		T        time.Time `json:"t"`
+		CPU      int64     `json:"cpuMillicores"`
+		Memory   int64     `json:"memoryBytes"`
+		PodCount *int      `json:"podCount,omitempty"`
 	}
 	type series struct {
 		key
@@ -66,7 +74,7 @@ func (s *Server) handleInstanceMetrics(w http.ResponseWriter, r *http.Request) {
 	}
 	groups := map[key]*series{}
 	for _, sample := range samples {
-		k := key{sample.Component, sample.Pod, sample.Container}
+		k := key{sample.Component, sample.Pod, sample.Container, sample.Namespace}
 		g := groups[k]
 		if g == nil {
 			g = &series{key: k}
@@ -78,19 +86,33 @@ func (s *Server) handleInstanceMetrics(w http.ResponseWriter, r *http.Request) {
 			g.Requests = map[string]int64{"cpuMillicores": sample.CPURequest, "memoryBytes": sample.MemoryRequest}
 			g.Limits = map[string]int64{"cpuMillicores": sample.CPULimit, "memoryBytes": sample.MemoryLimit}
 		}
-		g.Points = append(g.Points, point{sample.Time, sample.CPUMillicores, sample.MemoryBytes})
+		var podCount *int
+		if sample.Component == "Sandbox" {
+			count := sample.PodCount
+			podCount = &count
+		}
+		g.Points = append(g.Points, point{sample.Time, sample.CPUMillicores, sample.MemoryBytes, podCount})
 	}
 	result := make([]*series, 0, len(groups))
 	for _, g := range groups {
 		if len(g.Points) > 500 {
 			raw := make([]metrics.Sample, len(g.Points))
 			for i, p := range g.Points {
-				raw[i] = metrics.Sample{Time: p.T, CPUMillicores: p.CPU, MemoryBytes: p.Memory}
+				count := 0
+				if p.PodCount != nil {
+					count = *p.PodCount
+				}
+				raw[i] = metrics.Sample{Time: p.T, CPUMillicores: p.CPU, MemoryBytes: p.Memory, PodCount: count}
 			}
 			bucketed := metrics.MaxBuckets(raw, 500)
 			g.Points = g.Points[:0]
 			for _, p := range bucketed {
-				g.Points = append(g.Points, point{p.Time, p.CPUMillicores, p.MemoryBytes})
+				var podCount *int
+				if g.Component == "Sandbox" {
+					count := p.PodCount
+					podCount = &count
+				}
+				g.Points = append(g.Points, point{p.Time, p.CPUMillicores, p.MemoryBytes, podCount})
 			}
 		}
 		result = append(result, g)
