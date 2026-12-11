@@ -11,8 +11,8 @@ spec:
     # Pinned per release (RELEASING.md); admins can pin another version.
     npm:
       package: "@earendil-works/pi-coding-agent"
-      version: "1.9.0"
-      integrity: "sha512-ktE3RzkYPjKoxJAOU6cthRjE9BtRmEvhEB9LCPCyQBjZfQgflcBLCHV6bf+d+Ng2Rxm5rg+bkYuRkmDcgBH4oA=="
+      version: "1.9.1"
+      integrity: "sha512-IAzHs+gTRro5W8vYKXeiP2MX6XgfjcTdTO/bflQQRRdlYz5j3cQHAS1wpJne1/kBCOyTxnGMxqmk5DpQHZkmLw=="
       bin: pi
     baseImage: node:24-alpine
   user: {name: pi, home: /home/pi}
