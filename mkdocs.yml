@@ -50,6 +50,7 @@ nav:
       - Upgrade, back up and uninstall: admin/upgrade.md
       - Users and access: admin/users-and-access.md
       - The Harness page: admin/harness-page.md
+      - Images: admin/images.md
       - Create your own agent: admin/create-your-own-agent.md
       - Settings: admin/settings.md
   - Concepts:

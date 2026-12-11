@@ -30,6 +30,7 @@ folder is for, the style and terminology rules, and how to check a change.
 | [Credentials, repositories and saved configs](use/credentials.md) | The library pages users attach to agents. |
 | [Users and access](admin/users-and-access.md) | Roles, owners, field gating, API keys. |
 | [The Harness page](admin/harness-page.md) | Agent definitions, capability catalog, toolbox images, custom skills. |
+| [Images](admin/images.md) | Build custom images, manage recipes and builds, and add toolbox images to the catalog. |
 | [Create your own agent](admin/create-your-own-agent.md) | Define, validate and use a custom coding agent. |
 | [Settings](admin/settings.md) | The fleet-wide Settings page. |
 | [Create and edit an agent](use/create-edit-agent.md) | Step-by-step guide to creating and editing agents, modes, capabilities, credentials and storage. |

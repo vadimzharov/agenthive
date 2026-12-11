@@ -30,7 +30,8 @@ you choose what each agent gets:
    your own toolbox image that contains exactly the tools you want to give
    agents. It holds only tools, not an agent, so you don't rebuild any
    agent image, and the same toolbox works with built-in and custom agent
-   definitions. Add it on the Harness page and pick it for each agent.
+   definitions. Build it on the Images page, add it to the Harness toolbox
+   catalog and pick it for each agent.
 2. **Custom agents**: add coding-agent CLIs by creating an AgentDefinition,
    without changing AgentHive code.
 3. **Capabilities**: safely give the agent more to work with, one piece at

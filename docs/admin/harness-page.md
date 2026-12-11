@@ -179,7 +179,12 @@ none), Default (radio button), and a delete button. An **Add image** button
 adds a new row, and **Save** persists the table. The default row is what new
 agents get; the New Instance dialog can pick another on the Toolbox row's
 **Configure**. Your own toolbox image only needs the `/opt/agent-tools`
-layout (see the [API reference](../api/index.md)).
+layout (see the [Images page](images.md) for how to build one). A toolbox
+catalog entry for a private registry image needs a pull credential. Use a
+pull-only registry account: AgentHive copies that credential into every agent
+namespace that uses the image. The build target's push credential is separate.
+See [Credentials](../use/credentials.md#credentials) for registry credential
+management.
 
 Below the table, **Agent runtime** sets the image every agent pod runs
 from (tini, tmux, ttyd, and the CLIs), toolbox or not, and the label of
