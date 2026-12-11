@@ -193,7 +193,10 @@ func (p *Provisioner) applyPullCredentialCopies(ctx context.Context, spec Stored
 	if err != nil {
 		return fmt.Errorf("listing instance namespaces for pull credential cleanup: %w", err)
 	}
-	seen := map[string]bool{spec.Namespace: true, spec.buildNamespace(): true}
+	seen := map[string]bool{spec.Namespace: true}
+	if spec.BuildkitEnabled {
+		seen[spec.buildNamespace()] = true
+	}
 	for _, namespace := range namespaces.Items {
 		seen[namespace.Name] = true
 	}
