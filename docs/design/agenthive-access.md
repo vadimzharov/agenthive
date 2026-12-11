@@ -73,7 +73,7 @@ Non-goals (for this issue):
 
 ## Where things stand today
 
-- **Auth and ownership (#111)** are in: `auth.mode` `local` or `proxy`,
+- **Auth and ownership (#111)** are in: `auth.mode` `local`, `oidc` or `proxy`,
   admin and user roles, every instance has an `owner`, users see only
   their own instances (`docs/design/multi-user.md`).
 - **API keys (#268, PR #288):** `Authorization: Bearer ahk_<id>_<secret>`,
@@ -150,7 +150,7 @@ A core capability next to toolbox, browser, buildkit and terminal:
     {key: "finishedChildTTL",   type: "duration", default: "24h"},
     {key: "apiURL",             type: "string",  default: ""},   // empty: the in-cluster HTTPS URL (#465); must be https://
   ],
-  Available: false, UnavailableReason: "requires authentication (auth.mode local or proxy)",  // under auth.mode none
+  Available: false, UnavailableReason: "requires authentication (auth.mode local, proxy or oidc)",  // under auth.mode none
 }
 ```
 

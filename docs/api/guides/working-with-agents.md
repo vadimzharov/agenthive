@@ -17,8 +17,8 @@ export AH='https://<agenthive-host>'
 # Populate AH_TOKEN securely; do not paste its value into this script.
 ```
 
-In `auth.mode=local` or `auth.mode=proxy`, use a `full` API key for preflight
-and every write below. A `read-only` key can read the instance list and
+In `auth.mode=local`, `auth.mode=oidc` or `auth.mode=proxy`, use a `full` API
+key for preflight and every write below. A `read-only` key can read the instance list and
 individual instances, but cannot preflight or mutate. The key acts as its
 owner: a non-admin can create and operate on their own instances only. Use
 the instance ID returned by your own create request, never an ID copied from
@@ -29,7 +29,7 @@ administrator. Do not invent or forward identity headers yourself.
 Full scope does not bypass role-based field or capability gating; a write to
 a disallowed field may return `403 Forbidden`.
 
-The examples below assume local/proxy API-key authentication and a POSIX shell
+The examples below assume local, OIDC or proxy API-key authentication and a POSIX shell
 with `curl` and `jq`. In each request, the header reads the token from the
 environment; it does not print the value. For `auth.mode=none`, remove each
 `-H "Authorization: Bearer $AH_TOKEN"` argument. For proxy mode, use the

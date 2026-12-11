@@ -55,8 +55,8 @@ answering. Enter peers as a YAML or JSON list of Kubernetes
 hostnames will stop answering.
 
 **With `auth.mode: none`, restrictions are ignored.** The saved mode and
-peers remain visible, but the effective mode is open. Use `local` or `proxy`
-authentication for restricted network policies to take effect.
+peers remain visible, but the effective mode is open. Use `local`, `oidc` or
+`proxy` authentication for restricted network policies to take effect.
 
 The chart values `networkPolicy.mode` and `networkPolicy.ingressFrom` only
 seed this setting: AgentHive stores it the first time it starts without a

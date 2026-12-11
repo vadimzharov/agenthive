@@ -1,8 +1,8 @@
 # Users and access
 
-In `auth.mode=local` and `auth.mode=proxy`, AgentHive has users, with an
-**admin** or **user** role. This page covers what each role sees, who owns
-what, what admins can stop users from setting, and API keys.
+In `auth.mode=local`, `auth.mode=oidc` and `auth.mode=proxy`, AgentHive has
+users, with an **admin** or **user** role. This page covers what each role
+sees, who owns what, what admins can stop users from setting, and API keys.
 [Sign-in setup](sign-in.md) covers
 setting up an auth mode, and the [security reference](../reference/security.md) covers the
 full access model.
@@ -42,7 +42,7 @@ For this to work, the proxy must answer unauthenticated API calls with `401`
 Non-admin users see a restricted set of pages in the sidebar: **Agents**,
 **Credentials**, **API keys**, **Repositories** and **Saved configs**. The **Settings**
 and **Harness** pages are hidden entirely — those are admin-only. The API keys
-page is available only in local and proxy auth modes.
+page is available in local, OIDC and proxy auth modes.
 
 If a request is refused anyway (for example, an admin demoted you while the
 page was open), the UI shows **Access denied** -- "You don't have permission
@@ -55,7 +55,7 @@ for the full access model.
 
 ## Owners and visibility {#owners-and-visibility}
 
-In `local` and `proxy` mode, each instance has an owner — the user who
+In `local`, `oidc` and `proxy` mode, each instance has an owner — the user who
 created it. Under the instance name, the table shows "by alice" (or
 "Unowned" for instances created in `none` mode that haven't been assigned).
 
@@ -103,8 +103,8 @@ filter, no banner, and no Change owner button.
 
 ## Field gating for non-admin users
 
-In `auth.mode=local` and `auth.mode=proxy`, non-admin users can't set certain
-instance fields by default. An admin controls what's allowed in Settings →
+In `auth.mode=local`, `auth.mode=oidc` and `auth.mode=proxy`, non-admin users
+can't set certain instance fields by default. An admin controls what's allowed in Settings →
 **User field gating**. The gated fields and what a non-admin sees:
 
 - **Hostname overrides:** read-only, "Set by an admin". The user gets the
@@ -124,9 +124,9 @@ In `auth.mode=none` everyone is admin, so field gating has no effect.
 
 ## API keys
 
-The **API keys** page is available in `auth.mode=local` and `auth.mode=proxy`
-(both for admins and non-admin users). In `auth.mode=none` the page is hidden
-and API key routes return 404.
+The **API keys** page is available in `auth.mode=local`, `auth.mode=oidc` and
+`auth.mode=proxy` (both for admins and non-admin users). In `auth.mode=none`
+the page is hidden and API key routes return 404.
 
 **Create** generates a new key. The bearer token (`ahk_<id>_<secret>`) is
 shown **once** in the create dialog and is never returned by the API again.
@@ -144,10 +144,11 @@ revoke their own keys.
 
 **Auth mode binding.** A key only authenticates when the owner's subject
 belongs to the current identity namespace (`local:` in local mode,
-`header:` in proxy sharedSecret, `jwt:<issuer>#…` in proxy jwt). Switching
-`auth.mode`, changing proxy `trust`, or changing the JWT issuer marks all
-keys as `inactive` (they return 401 on use). Inactive keys appear in the
-list with that status.
+`header:` in proxy sharedSecret, `jwt:<issuer>#…` in OIDC or proxy JWT mode).
+When a switch changes that identity, the key stops authenticating (it returns
+401 on use) and appears as inactive in the list. OIDC and proxy JWT mode with
+the same issuer preserve the identity, so keys keep working across that
+switch.
 
 **`lastUsed` cadence.** The `lastUsedAt` field is updated at most once per
 hour, so it is approximate and cannot serve as an exact audit trail. For

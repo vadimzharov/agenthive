@@ -6,8 +6,8 @@ a queued request submitted to an already-running persistent instance. The
 routes, records, storage, and cleanup differ; choose the workflow first.
 
 This guide uses the authenticated-client setup and shell conventions from
-[Working with agents](working-with-agents.md). In `local` or `proxy` auth mode,
-use a `full` API key for every write and sensitive route, including log
+[Working with agents](working-with-agents.md). In `local`, `oidc` or `proxy`
+auth mode, use a `full` API key for every write and sensitive route, including log
 endpoints and persistent-task output. A `read-only` key can inspect instance
 state and persistent-task metadata, but cannot mutate. The ordinary task-mode
 instance GET includes captured `taskOutput`, so read-only keys can see that
