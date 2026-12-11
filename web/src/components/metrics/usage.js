@@ -30,6 +30,6 @@ export function sparklineCoordinates(points, width = 72, height = 22, now = Date
 export function formatCPUCell(millicores, limitMillicores) {
   const value = formatCPU(millicores).replace(/ CPU$/, "");
   if (!Number.isFinite(limitMillicores) || limitMillicores <= 0) return value;
-  const limit = formatCPU(limitMillicores).replace(/ CPU$/, "");
+  const limit = formatCPU(limitMillicores).replace(/ CPU$/, "").replace(/\.00$/, "");
   return `${value} / ${limit}`;
 }

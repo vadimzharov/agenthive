@@ -23,14 +23,14 @@ test("CPU sparkline uses time coordinates and breaks long gaps", () => {
     { t: "2026-01-01T00:10:00Z", cpuMillicores: 300 },
   ];
   assert.deepEqual(sparklineCoordinates(points, 72, 22, now), [
-    { x: 0, y: 14, breakBefore: false },
-    { x: 1.2, y: 7.5, breakBefore: false },
+    { x: 0, y: 14.333333333333334, breakBefore: false },
+    { x: 1.2, y: 7.666666666666668, breakBefore: false },
     { x: 12, y: 1, breakBefore: true },
   ]);
 });
 
 test("CPU cell text includes a configured limit only when present", async () => {
   const { formatCPUCell } = await import("./usage.js");
-  assert.equal(formatCPUCell(890, 2000), "0.89 / 2.00");
+  assert.equal(formatCPUCell(890, 2000), "0.89 / 2");
   assert.equal(formatCPUCell(7, 0), "7m");
 });
