@@ -192,7 +192,7 @@ against the provider's keys, and keeps its own session cookie.
        redirectURL: https://agenthive.example.com/api/auth/oidc/callback
        scopes: [openid, email, profile, groups]
      adminGroups: [hive-admins]
-     adminUsers: [alice@example.com]
+     adminUsers: [alice@example.com] # email requires email_verified: true
    ```
 
 ### Claims mapping
@@ -210,9 +210,17 @@ auth:
 ### Admin users
 
 Admins are the members of `auth.adminGroups` (group membership) or the users
-listed in `auth.adminUsers` (by email or username, case-insensitive). At
-least one must be set. These values are shared with proxy mode: the same
-`auth.adminGroups` and `auth.adminUsers` work for both.
+listed in `auth.adminUsers` (case-insensitive). In OIDC mode, an email
+matches only when the ID token has `email_verified: true`; matching the
+user's subject (`sub`) does not require email verification. At least one
+must be set. These values are shared with proxy mode, where the proxy
+identity's email or username is matched as provided by the trusted proxy.
+
+If your identity provider does not send `email_verified`, use the user's
+subject in `auth.adminUsers` or assign administrators with
+`auth.adminGroups`. API keys retain whether the owner's email was verified
+when the key was created; keys created before this check treat email as
+unverified.
 
 ### Restricting sign-in
 

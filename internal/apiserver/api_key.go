@@ -181,7 +181,11 @@ func (a *APIKeyAuthenticator) resolveRole(key *apikeys.Key) (string, bool) {
 				}
 			}
 		}
-		return computeProxyRole(subject, key.OwnerEmail, nil, nil, a.adminUsers), true
+		roleEmail := key.OwnerEmail
+		if a.authMode == AuthModeOIDC && !key.OwnerEmailVerified {
+			roleEmail = ""
+		}
+		return computeProxyRole(subject, roleEmail, nil, nil, a.adminUsers), true
 	}
 	if a.roleRes != nil {
 		return a.roleRes.RoleForSubject(key.Owner)
