@@ -34,6 +34,12 @@ func (s *Server) credentialReferenceUsage(ctx context.Context) (instances.Refere
 			return usage, err
 		}
 		for _, cap := range caps.Items {
+			// Core capability images are owned and rendered through
+			// HarnessCapabilityImages. Their generic fleet settings mirror is
+			// not a second reference to the same credential.
+			if cap.Name == "registry" || cap.Name == "code-server" {
+				continue
+			}
 			values, err := s.agentSettings.GetExtensionFleetSettings(ctx, cap.Name)
 			if err != nil {
 				return usage, err
