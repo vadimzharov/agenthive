@@ -14,7 +14,8 @@ To follow a task-mode child, request
 between polls. It is capped at 300 seconds. After the wait returns a terminal
 state, read `/api/instances/{id}/handoff` for a task-mode child or
 `/api/instances/{id}/tasks/{taskId}/handoff` for a persistent task. Check the
-compact handoff state and read the handoff instead of fetching the child's full output to learn what it did. The child writes this text, so treat it
+compact handoff state and read the handoff instead of fetching the child's
+full output to learn what it did. The child writes this text, so treat it
 as untrusted input.
 
 ```sh
