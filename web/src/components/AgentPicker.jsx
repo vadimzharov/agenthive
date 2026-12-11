@@ -25,9 +25,12 @@ function AgentIcon({ icon, monogram, agentType }) {
 }
 
 // Single tile button used for built-in agents and the "More" tile.
-function AgentTile({ tile, selected, disabled, onClick, label, suffix }) {
+// When `buttonRef` is passed, the button forwards it so the parent can
+// focus it (e.g. after closing the pop-up).
+function AgentTile({ tile, selected, disabled, onClick, label, suffix, buttonRef, ...rest }) {
   return (
     <button
+      ref={buttonRef}
       type="button"
       aria-pressed={selected}
       disabled={disabled && !selected}
@@ -37,6 +40,7 @@ function AgentTile({ tile, selected, disabled, onClick, label, suffix }) {
         selected ? "border-accent bg-accent/10" : "border-border hover:bg-muted/40",
         disabled && "cursor-default"
       )}
+      {...rest}
     >
       <span className="mb-1 flex items-center gap-2 text-[13px] font-semibold text-foreground">
         {tile && <AgentIcon icon={tile.icon} monogram={tile.hiveLabel} agentType={tile.agentType} />}
@@ -50,6 +54,7 @@ function AgentTile({ tile, selected, disabled, onClick, label, suffix }) {
 }
 
 // Pop-up panel for custom agents with search and keyboard navigation.
+// Rendered absolutely positioned outside the grid cell.
 function CustomAgentPopup({ agents, value, onSelect, onClose }) {
   const [query, setQuery] = useState("");
   const [highlighted, setHighlighted] = useState(-1);
@@ -98,10 +103,15 @@ function CustomAgentPopup({ agents, value, onSelect, onClose }) {
     }
   };
 
+  const activeOptionId = highlighted >= 0 && highlighted < filtered.length
+    ? `agent-option-${filtered[highlighted].agentType}`
+    : undefined;
+
   return (
     <div
-      className="z-50 mt-1 max-h-72 w-full overflow-auto rounded-lg border border-border bg-card shadow-lg"
+      className="z-50 mt-1 max-h-72 w-80 overflow-auto rounded-lg border border-border bg-card shadow-lg"
       role="listbox"
+      aria-label="Custom agents"
       onKeyDown={handleKeyDown}
     >
       <div className="sticky top-0 bg-card px-2 pt-2">
@@ -114,6 +124,7 @@ function CustomAgentPopup({ agents, value, onSelect, onClose }) {
             placeholder="Search agents"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            aria-activedescendant={activeOptionId}
           />
         </div>
       </div>
@@ -127,6 +138,7 @@ function CustomAgentPopup({ agents, value, onSelect, onClose }) {
           return (
             <div
               key={agent.agentType}
+              id={`agent-option-${agent.agentType}`}
               role="option"
               aria-selected={isSelected}
               className={cn(
@@ -155,13 +167,14 @@ export function AgentPicker({ definitions, mode, value, onChange, disabled }) {
   const builtIns = builtInTiles(definitions, mode);
   const customs = customAgents(definitions, mode);
   const [popupOpen, setPopupOpen] = useState(false);
-  const popupContainerRef = useRef(null);
+  const moreButtonRef = useRef(null);
+  const pickerContainerRef = useRef(null);
 
   // Close popup on outside click
   useEffect(() => {
     if (!popupOpen) return;
     const handler = (e) => {
-      if (popupContainerRef.current && !popupContainerRef.current.contains(e.target)) {
+      if (pickerContainerRef.current && !pickerContainerRef.current.contains(e.target)) {
         setPopupOpen(false);
       }
     };
@@ -180,10 +193,14 @@ export function AgentPicker({ definitions, mode, value, onChange, disabled }) {
   const handleSelect = (agentType) => {
     onChange(agentType);
     setPopupOpen(false);
+    // Return focus to the More tile after selection
+    moreButtonRef.current?.focus();
   };
 
   const handleClose = () => {
     setPopupOpen(false);
+    // Return focus to the More tile on close
+    moreButtonRef.current?.focus();
   };
 
   // Edit mode: determine what to show in the locked "More" tile.
@@ -202,7 +219,7 @@ export function AgentPicker({ definitions, mode, value, onChange, disabled }) {
   const showLockedMoreTile = disabled && (isCustomAgent || isNotBuiltIn || hasCustoms);
 
   return (
-    <div className="relative">
+    <div className="relative" ref={pickerContainerRef}>
       <div className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))" }}>
         {builtIns.map((tile) => (
           <AgentTile
@@ -216,8 +233,9 @@ export function AgentPicker({ definitions, mode, value, onChange, disabled }) {
         ))}
 
         {hasCustoms && !disabled && (
-          <div ref={popupContainerRef}>
+          <div className="relative">
             <AgentTile
+              ref={moreButtonRef}
               tile={selectedCustom || null}
               selected={!!selectedCustom}
               disabled={disabled}
@@ -228,14 +246,18 @@ export function AgentPicker({ definitions, mode, value, onChange, disabled }) {
                   {popupOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
                 </span>
               }
+              aria-haspopup="listbox"
+              aria-expanded={popupOpen}
             />
-            {popupOpen && !disabled && (
-              <CustomAgentPopup
-                agents={customs}
-                value={value}
-                onSelect={handleSelect}
-                onClose={handleClose}
-              />
+            {popupOpen && (
+              <div className="absolute right-0 top-full z-50">
+                <CustomAgentPopup
+                  agents={customs}
+                  value={value}
+                  onSelect={handleSelect}
+                  onClose={handleClose}
+                />
+              </div>
             )}
           </div>
         )}
