@@ -53,7 +53,7 @@ export function InstanceTable({ instances, loading, error, onEdit, onDelete, onR
           <Th>Agent</Th>
           <Th>Phase</Th>
           <Th>Connections</Th>
-          {metricsRows && <><Th>CPU · last hour</Th><Th>Memory · now / limit</Th></>}
+          {metricsRows && <><Th className="whitespace-nowrap">CPU · last hour</Th><Th className="whitespace-nowrap">Memory · now / limit</Th></>}
           <Th></Th>
         </Tr>
       </Thead>
@@ -238,7 +238,7 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
         <Td>
           {inst.phase === "Running" && metrics?.cpu?.length > 0 ? <button type="button" onClick={onOpenMetrics} className="flex items-center gap-1.5 rounded hover:bg-muted/40" title="Open CPU metrics">
             <CpuSparkline points={metrics.cpu} />
-            <span className="font-mono text-xs">{formatCPUCell(metrics.cpu[metrics.cpu.length - 1].cpuMillicores, metrics.cpuLimitMillicores)}</span>
+            <span className="whitespace-nowrap font-mono text-xs">{formatCPUCell(metrics.cpu[metrics.cpu.length - 1].cpuMillicores, metrics.cpuLimitMillicores)}</span>
           </button> : <span className="text-muted-foreground">—</span>}
         </Td>
         <Td>
@@ -551,12 +551,12 @@ function CpuSparkline({ points }) {
 function MemoryUsage({ memory }) {
   const bar = memoryBarModel(memory);
   const value = formatMemory(memory?.workingSetBytes || 0);
-  if (!bar) return <span className="font-mono text-xs">{value}</span>;
+  if (!bar) return <span className="whitespace-nowrap font-mono text-xs">{value}</span>;
   return <>
     {bar.hot && <span aria-label="Memory usage at or above 90%" className="text-amber-400">⚠</span>}
     <span className="inline-block h-2 w-20 overflow-hidden rounded-full bg-muted" aria-hidden="true">
       <span className={`block h-full ${bar.hot ? "bg-amber-400" : "bg-violet-400"}`} style={{ width: `${bar.percent}%` }} />
     </span>
-    <span className="font-mono text-xs">{value} <span className="text-muted-foreground">/ {formatMemory(memory.limitBytes)}</span></span>
+    <span className="whitespace-nowrap font-mono text-xs">{value} <span className="text-muted-foreground">/ {formatMemory(memory.limitBytes)}</span></span>
   </>;
 }
