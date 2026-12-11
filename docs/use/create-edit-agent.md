@@ -77,10 +77,20 @@ filter agents](agents.md#tags-and-filters).
 
 ### Agent type
 
-Choose one of the valid agent definitions shown in the picker. Each option
-shows its definition icon (or short label), display name and summary. The
-available options can change as an administrator adds or disables agent
-definitions.
+The picker shows tiles for the built-in agent definitions (opencode, Claude
+Code, Codex CLI, pi). Each tile displays its icon, display name, summary
+and hint. When custom agent definitions exist that support the selected
+mode, a **More (N)** tile appears at the end. Clicking it opens a pop-up
+with one entry per custom definition, showing its icon, display name,
+summary and hint. The pop-up has a search box that filters as you type and
+supports keyboard navigation: **↑**/**↓** move between entries, **Enter**
+selects, **Esc** closes and returns focus to the tile. Once a custom agent
+is chosen, the tile shows its display name with a down-arrow indicator.
+
+The picker only shows definitions whose `modes` include the currently
+selected mode. If switching mode makes your current selection unsupported,
+the agent is changed automatically to the first supported built-in (or
+cleared if none remain), with a notice explaining the change.
 
 The built-in definitions are listed below. Administrators can add more; see
 [Create your own agent](../admin/create-your-own-agent.md). Each definition
@@ -98,7 +108,9 @@ override the repository and tag. npm-based definitions show their pinned
 package and version as read-only; the version is managed in the definition.
 
 The agent type **can't be changed after creation**; the edit dialog shows
-it locked, "set at creation".
+it locked, "set at creation". An agent created from a custom definition
+shows that definition in the **More** tile, locked, with the pop-up
+disabled. If the definition was deleted, the raw agent type name is shown.
 
 The built-in definitions above describe their own interface and saved config
 format. For custom definitions, those behaviors come from the definition's
