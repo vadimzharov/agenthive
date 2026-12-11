@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -23,6 +24,7 @@ type fakeOIDCProvider struct {
 	tokenNonce    string
 	tokenAudience string
 	tokenExpiry   time.Time
+	discoveryUp   atomic.Bool
 }
 
 func newFakeOIDCProvider(t *testing.T) *fakeOIDCProvider {
@@ -36,7 +38,12 @@ func newFakeOIDCProvider(t *testing.T) *fakeOIDCProvider {
 	server := httptest.NewServer(mux)
 	provider.server = server
 	provider.issuer = server.URL
+	provider.discoveryUp.Store(true)
 	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, r *http.Request) {
+		if !provider.discoveryUp.Load() {
+			http.Error(w, "unavailable", http.StatusServiceUnavailable)
+			return
+		}
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{
 			"issuer":                                provider.issuer,
 			"authorization_endpoint":                provider.server.URL + "/authorize",
@@ -124,7 +131,42 @@ func (p *fakeOIDCProvider) authenticator(t *testing.T, ttl time.Duration, allowe
 	if err != nil {
 		t.Fatal(err)
 	}
+	waitForOIDCDiscovery(t, auth)
 	return auth
+}
+
+func waitForOIDCDiscovery(t *testing.T, auth *OIDCAuthenticator) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, _, _, ready := auth.discoverySnapshot(); ready {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("OIDC discovery did not complete")
+}
+
+func TestOIDCDiscoveryRetriesWithoutBlockingStartup(t *testing.T) {
+	provider := newFakeOIDCProvider(t)
+	provider.discoveryUp.Store(false)
+	config := OIDCConfig{IssuerURL: provider.issuer, ClientID: "agenthive", ClientSecret: "client-secret", RedirectURL: "http://localhost/api/auth/oidc/callback", SessionTTL: time.Hour, AdminUsers: []string{"admin@example.com"}}
+	auth, err := NewOIDCAuthenticator(context.Background(), config, []byte("test-session-key-must-be-32-bytes!!"))
+	if err != nil {
+		t.Fatalf("startup should not depend on provider availability: %v", err)
+	}
+	login := httptest.NewRecorder()
+	auth.HandleLogin(login, httptest.NewRequest(http.MethodGet, "/api/auth/oidc/login", nil))
+	if login.Code != http.StatusServiceUnavailable || !strings.Contains(login.Body.String(), "can&#39;t be reached right now") || !strings.Contains(login.Body.String(), "Try again") {
+		t.Fatalf("unavailable login status/body = %d %s", login.Code, login.Body.String())
+	}
+	provider.discoveryUp.Store(true)
+	waitForOIDCDiscovery(t, auth)
+	login = httptest.NewRecorder()
+	auth.HandleLogin(login, httptest.NewRequest(http.MethodGet, "/api/auth/oidc/login", nil))
+	if login.Code != http.StatusFound {
+		t.Fatalf("login after discovery status = %d, want redirect", login.Code)
+	}
 }
 
 func TestOIDCEndToEndLoginAndMe(t *testing.T) {

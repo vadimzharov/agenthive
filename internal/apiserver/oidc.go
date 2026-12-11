@@ -9,9 +9,12 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
@@ -38,11 +41,13 @@ type OIDCConfig struct {
 }
 
 type OIDCAuthenticator struct {
-	config        OIDCConfig
-	oauth         oauth2.Config
-	verifier      *oidc.IDTokenVerifier
-	endSessionURL string
-	sessionKey    []byte
+	config         OIDCConfig
+	oauth          oauth2.Config
+	verifier       *oidc.IDTokenVerifier
+	endSessionURL  string
+	sessionKey     []byte
+	discoveryMu    sync.RWMutex
+	discoveryReady bool
 }
 
 type oidcState struct {
@@ -53,12 +58,24 @@ type oidcState struct {
 	Expiry   int64  `json:"e"`
 }
 
+func isLocalHostname(host string) bool {
+	if strings.EqualFold(host, "localhost") || strings.HasSuffix(strings.ToLower(host), ".localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
 func NewOIDCAuthenticator(ctx context.Context, config OIDCConfig, sessionKey []byte) (*OIDCAuthenticator, error) {
 	if config.IssuerURL == "" || config.ClientID == "" || config.ClientSecret == "" || config.RedirectURL == "" {
 		return nil, errors.New("oidc issuer URL, client ID, client secret and redirect URL are required")
 	}
+	issuer, err := url.Parse(config.IssuerURL)
+	if err != nil || !issuer.IsAbs() || issuer.Host == "" || (issuer.Scheme != "https" && !isLocalHostname(issuer.Hostname())) {
+		return nil, errors.New("OIDC issuer URL must be HTTPS (HTTP is allowed only for localhost)")
+	}
 	redirect, err := url.Parse(config.RedirectURL)
-	if err != nil || !redirect.IsAbs() || redirect.Host == "" || (redirect.Scheme != "https" && redirect.Hostname() != "localhost") {
+	if err != nil || !redirect.IsAbs() || redirect.Host == "" || (redirect.Scheme != "https" && !isLocalHostname(redirect.Hostname())) {
 		return nil, errors.New("OIDC redirect URL must be HTTPS (HTTP is allowed only for localhost)")
 	}
 	if config.SessionTTL <= 0 {
@@ -82,31 +99,68 @@ func NewOIDCAuthenticator(ctx context.Context, config OIDCConfig, sessionKey []b
 	if len(config.AdminGroups) == 0 && len(config.AdminUsers) == 0 {
 		return nil, errors.New("auth.oidc.adminGroups or auth.oidc.adminUsers must contain at least one administrator")
 	}
-	provider, err := oidc.NewProvider(ctx, config.IssuerURL)
-	if err != nil {
-		return nil, fmt.Errorf("OIDC discovery failed: %w", err)
-	}
-	verifier := provider.Verifier(&oidc.Config{ClientID: config.ClientID})
-	endpoint := provider.Endpoint()
-	var metadata struct {
-		EndSessionEndpoint string `json:"end_session_endpoint"`
-	}
-	if err := provider.Claims(&metadata); err != nil {
-		return nil, fmt.Errorf("reading OIDC provider metadata: %w", err)
-	}
-	return &OIDCAuthenticator{
+	auth := &OIDCAuthenticator{
 		config: config,
 		oauth: oauth2.Config{
 			ClientID:     config.ClientID,
 			ClientSecret: config.ClientSecret,
-			Endpoint:     endpoint,
 			RedirectURL:  config.RedirectURL,
 			Scopes:       config.Scopes,
 		},
-		verifier:      verifier,
-		endSessionURL: metadata.EndSessionEndpoint,
-		sessionKey:    sessionKey,
-	}, nil
+		sessionKey: sessionKey,
+	}
+	go auth.discoverWithBackoff(ctx)
+	return auth, nil
+}
+
+func (a *OIDCAuthenticator) discoverWithBackoff(ctx context.Context) {
+	backoff := time.Second
+	for {
+		if err := a.discover(ctx); err == nil {
+			return
+		} else {
+			log.Printf("oidc: discovery failed: %v", err)
+		}
+		timer := time.NewTimer(backoff)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+		}
+		if backoff < time.Minute {
+			backoff *= 2
+			if backoff > time.Minute {
+				backoff = time.Minute
+			}
+		}
+	}
+}
+
+func (a *OIDCAuthenticator) discover(ctx context.Context) error {
+	provider, err := oidc.NewProvider(ctx, a.config.IssuerURL)
+	if err != nil {
+		return fmt.Errorf("OIDC discovery failed: %w", err)
+	}
+	var metadata struct {
+		EndSessionEndpoint string `json:"end_session_endpoint"`
+	}
+	if err := provider.Claims(&metadata); err != nil {
+		return fmt.Errorf("reading OIDC provider metadata: %w", err)
+	}
+	a.discoveryMu.Lock()
+	a.oauth.Endpoint = provider.Endpoint()
+	a.verifier = provider.Verifier(&oidc.Config{ClientID: a.config.ClientID})
+	a.endSessionURL = metadata.EndSessionEndpoint
+	a.discoveryReady = true
+	a.discoveryMu.Unlock()
+	return nil
+}
+
+func (a *OIDCAuthenticator) discoverySnapshot() (oauth2.Config, *oidc.IDTokenVerifier, string, bool) {
+	a.discoveryMu.RLock()
+	defer a.discoveryMu.RUnlock()
+	return a.oauth, a.verifier, a.endSessionURL, a.discoveryReady
 }
 
 func (a *OIDCAuthenticator) Auth(r *http.Request) (Identity, error) {
@@ -118,6 +172,10 @@ func (a *OIDCAuthenticator) Auth(r *http.Request) (Identity, error) {
 }
 
 func (a *OIDCAuthenticator) HandleLogin(w http.ResponseWriter, r *http.Request) {
+	if _, _, _, ready := a.discoverySnapshot(); !ready {
+		a.callbackErrorStatus(w, "The identity provider can't be reached right now.", http.StatusServiceUnavailable)
+		return
+	}
 	state, err := randomURLToken(32)
 	if err != nil {
 		http.Error(w, "could not start sign-in", http.StatusInternalServerError)
@@ -142,6 +200,11 @@ func (a *OIDCAuthenticator) HandleLogin(w http.ResponseWriter, r *http.Request) 
 
 func (a *OIDCAuthenticator) HandleCallback(w http.ResponseWriter, r *http.Request) {
 	clearOIDCStateCookie(w)
+	oauth, verifier, _, ready := a.discoverySnapshot()
+	if !ready {
+		a.callbackErrorStatus(w, "The identity provider can't be reached right now.", http.StatusServiceUnavailable)
+		return
+	}
 	if providerErr := r.URL.Query().Get("error"); providerErr != "" {
 		a.callbackError(w, "The identity provider could not sign you in.")
 		return
@@ -163,7 +226,7 @@ func (a *OIDCAuthenticator) HandleCallback(w http.ResponseWriter, r *http.Reques
 	}
 	client := oauth2.NewClient(r.Context(), nil)
 	ctx := context.WithValue(r.Context(), oauth2.HTTPClient, client)
-	token, err := a.oauth.Exchange(ctx, code, oauth2.VerifierOption(flow.Verifier))
+	token, err := oauth.Exchange(ctx, code, oauth2.VerifierOption(flow.Verifier))
 	if err != nil {
 		a.callbackError(w, "The authorization code could not be exchanged.")
 		return
@@ -173,7 +236,7 @@ func (a *OIDCAuthenticator) HandleCallback(w http.ResponseWriter, r *http.Reques
 		a.callbackError(w, "The identity provider did not return an ID token.")
 		return
 	}
-	idToken, err := a.verifier.Verify(r.Context(), rawIDToken)
+	idToken, err := verifier.Verify(r.Context(), rawIDToken)
 	if err != nil {
 		a.callbackError(w, "The ID token could not be verified.")
 		return
@@ -208,8 +271,9 @@ func (a *OIDCAuthenticator) HandleCallback(w http.ResponseWriter, r *http.Reques
 func (a *OIDCAuthenticator) HandleLogout(w http.ResponseWriter, r *http.Request) {
 	clearSessionCookie(w)
 	logoutURL := ""
-	if a.endSessionURL != "" {
-		if endpoint, err := url.Parse(a.endSessionURL); err == nil && endpoint.IsAbs() {
+	_, _, endSessionURL, _ := a.discoverySnapshot()
+	if endSessionURL != "" {
+		if endpoint, err := url.Parse(endSessionURL); err == nil && endpoint.IsAbs() {
 			redirect := ""
 			if callback, err := url.Parse(a.config.RedirectURL); err == nil && callback.IsAbs() {
 				redirect = callback.Scheme + "://" + callback.Host + "/"
@@ -275,9 +339,13 @@ func (a *OIDCAuthenticator) RoleForSubject(subject string) (string, bool) {
 }
 
 func (a *OIDCAuthenticator) callbackError(w http.ResponseWriter, reason string) {
+	a.callbackErrorStatus(w, reason, http.StatusUnauthorized)
+}
+
+func (a *OIDCAuthenticator) callbackErrorStatus(w http.ResponseWriter, reason string, status int) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(http.StatusUnauthorized)
+	w.WriteHeader(status)
 	_, _ = fmt.Fprintf(w, "<!doctype html><html><head><title>Sign-in failed</title></head><body><h1>Sign-in failed</h1><p>%s</p><a href=\"/api/auth/oidc/login\">Try again</a></body></html>", html.EscapeString(reason))
 }
 
