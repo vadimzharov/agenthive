@@ -159,8 +159,8 @@ func TestOIDCDiscoveryRetriesWithoutBlockingStartup(t *testing.T) {
 	}
 	login := httptest.NewRecorder()
 	auth.HandleLogin(login, httptest.NewRequest(http.MethodGet, "/api/auth/oidc/login", nil))
-	if login.Code != http.StatusServiceUnavailable || !strings.Contains(login.Body.String(), "can&#39;t be reached right now") || !strings.Contains(login.Body.String(), "Try again") {
-		t.Fatalf("unavailable login status/body = %d %s", login.Code, login.Body.String())
+	if login.Code != http.StatusFound || login.Header().Get("Location") != "/?signin_error=failed" {
+		t.Fatalf("unavailable login redirect = %d %q", login.Code, login.Header().Get("Location"))
 	}
 	provider.discoveryUp.Store(true)
 	waitForOIDCDiscovery(t, auth)
