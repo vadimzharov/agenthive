@@ -177,6 +177,17 @@ func TestOIDCEndToEndLoginAndMe(t *testing.T) {
 	}
 }
 
+func TestOIDCSessionMissingGroupsAndEmailRejectedWhenRestricted(t *testing.T) {
+	provider := newFakeOIDCProvider(t)
+	auth := provider.authenticator(t, time.Hour, []string{"engineering"}, []string{"trusted.example"}, nil)
+	delete(provider.claims, "groups")
+	provider.claims["email_verified"] = true
+	provider.claims["email"] = "person@untrusted.example"
+	if _, allowed := auth.identityFromClaims(provider.claims); allowed {
+		t.Fatal("identity without an allowed group or email domain was accepted")
+	}
+}
+
 func TestOIDCProviderErrorRendersRetry(t *testing.T) {
 	provider := newFakeOIDCProvider(t)
 	auth := provider.authenticator(t, time.Hour, nil, nil, nil)
@@ -344,7 +355,13 @@ func TestOIDCSessionExpiryAndLogout(t *testing.T) {
 	}
 	rec := httptest.NewRecorder()
 	auth.HandleLogout(rec, httptest.NewRequest(http.MethodPost, "/api/auth/logout", nil))
-	if !strings.Contains(rec.Body.String(), provider.server.URL+"/logout") || len(rec.Result().Cookies()) == 0 || rec.Result().Cookies()[0].MaxAge != -1 {
+	var logout struct {
+		LogoutURL string `json:"logoutURL"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &logout); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(logout.LogoutURL, provider.server.URL+"/logout") || len(rec.Result().Cookies()) == 0 || rec.Result().Cookies()[0].MaxAge != -1 {
 		t.Fatalf("logout response = %s; cookies = %#v", rec.Body.String(), rec.Result().Cookies())
 	}
 }

@@ -195,7 +195,7 @@ function SidebarContent({ active, onNavigate, instances, user, onLogout, isAdmin
         {/* In proxy mode there's no logout button — the proxy owns the session. */}
         {user && user.mode !== "none" && (
           <div className="px-2 pb-2 border-t border-border">
-            {user.mode === "proxy" ? (
+            {user.mode === "proxy" || user.mode === "oidc" ? (
               <div className="px-3 py-2 text-sm text-muted-foreground">
                 <span className="truncate block">{user.name || user.email}</span>
               </div>
