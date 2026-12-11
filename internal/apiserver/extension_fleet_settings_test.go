@@ -67,7 +67,7 @@ func TestExtensionFleetSettingsGetAndPut(t *testing.T) {
 		t.Errorf("default image = %#v, want an object with the seed's repository", got.Values["image"])
 	}
 
-	body := map[string]interface{}{"values": map[string]interface{}{"image": map[string]interface{}{"repository": "example/code-server", "tag": "9.9.9"}}}
+	body := map[string]interface{}{"values": map[string]interface{}{"image": map[string]interface{}{"repository": "example/code-server", "tag": "9.9.9", "pullCredential": "cred-code"}}}
 	rec = doCatalogRequest(s, "PUT", "/api/capabilities/code-server/fleet-settings", body)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("PUT = %d: %s", rec.Code, rec.Body.String())
@@ -76,7 +76,7 @@ func TestExtensionFleetSettingsGetAndPut(t *testing.T) {
 		t.Fatal(err)
 	}
 	image, _ = got.Values["image"].(map[string]interface{})
-	if image["repository"] != "example/code-server" || image["tag"] != "9.9.9" {
+	if image["repository"] != "example/code-server" || image["tag"] != "9.9.9" || image["pullCredential"] != "cred-code" {
 		t.Errorf("image after PUT = %#v", got.Values["image"])
 	}
 	stored, err := s.agentSettings.GetExtensionFleetSettings(context.Background(), "code-server")
@@ -86,6 +86,9 @@ func TestExtensionFleetSettingsGetAndPut(t *testing.T) {
 	if stored["image.tag"] != "9.9.9" {
 		t.Errorf("capability.code-server.image.tag = %q, want 9.9.9", stored["image.tag"])
 	}
+	if stored["image.pullCredential"] != "cred-code" {
+		t.Errorf("capability.code-server.image.pullCredential = %q, want cred-code", stored["image.pullCredential"])
+	}
 	// Dual-write to the pre-#325 keys, so a rollback sees the change.
 	images, err := s.agentSettings.GetHarnessCapabilityImages(context.Background())
 	if err != nil {
@@ -93,6 +96,9 @@ func TestExtensionFleetSettingsGetAndPut(t *testing.T) {
 	}
 	if images.CodeServerRepository != "example/code-server" || images.CodeServerTag != "9.9.9" {
 		t.Errorf("legacy code-server image = %s:%s, want example/code-server:9.9.9", images.CodeServerRepository, images.CodeServerTag)
+	}
+	if images.CodeServerPullCredential != "cred-code" {
+		t.Errorf("code-server pull credential = %q, want cred-code", images.CodeServerPullCredential)
 	}
 
 	rec = doCatalogRequest(s, "PUT", "/api/capabilities/code-server/fleet-settings", map[string]interface{}{"values": map[string]interface{}{"nope": "x"}})

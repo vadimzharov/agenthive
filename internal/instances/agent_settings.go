@@ -908,16 +908,21 @@ const (
 )
 
 const (
-	harnessBuildkitRepositoryKey        = "harness.buildkit.repository"
-	harnessBuildkitTagKey               = "harness.buildkit.tag"
-	harnessRegistryRepositoryKey        = "harness.registry.repository"
-	harnessRegistryTagKey               = "harness.registry.tag"
-	harnessCodeServerRepositoryKey      = "harness.codeServer.repository"
-	harnessCodeServerTagKey             = "harness.codeServer.tag"
-	harnessBrowserRepositoryKey         = "harness.browser.repository"
-	harnessBrowserTagKey                = "harness.browser.tag"
-	harnessBrowserHeadlessRepositoryKey = "harness.browserHeadless.repository"
-	harnessBrowserHeadlessTagKey        = "harness.browserHeadless.tag"
+	harnessBuildkitRepositoryKey            = "harness.buildkit.repository"
+	harnessBuildkitTagKey                   = "harness.buildkit.tag"
+	harnessRegistryRepositoryKey            = "harness.registry.repository"
+	harnessRegistryTagKey                   = "harness.registry.tag"
+	harnessCodeServerRepositoryKey          = "harness.codeServer.repository"
+	harnessCodeServerTagKey                 = "harness.codeServer.tag"
+	harnessBrowserRepositoryKey             = "harness.browser.repository"
+	harnessBrowserTagKey                    = "harness.browser.tag"
+	harnessBrowserHeadlessRepositoryKey     = "harness.browserHeadless.repository"
+	harnessBrowserHeadlessTagKey            = "harness.browserHeadless.tag"
+	harnessBuildkitPullCredentialKey        = "harness.buildkit.pullCredential"
+	harnessRegistryPullCredentialKey        = "capability.registry.image.pullCredential"
+	harnessCodeServerPullCredentialKey      = "capability.code-server.image.pullCredential"
+	harnessBrowserPullCredentialKey         = "harness.browser.pullCredential"
+	harnessBrowserHeadlessPullCredentialKey = "harness.browserHeadless.pullCredential"
 )
 
 // GetHarnessCapabilityImages returns the effective fleet-wide capability images,
@@ -989,11 +994,11 @@ func (s *AgentSettingsStore) GetHarnessCapabilityImages(ctx context.Context) (Ha
 	if v, ok := data[harnessBrowserHeadlessTagKey]; ok && v != "" {
 		out.BrowserHeadlessTag = v
 	}
-	out.BuildkitPullCredential = data["harness.buildkit.pullCredential"]
-	out.RegistryPullCredential = data["capability.registry.image.pullCredential"]
-	out.CodeServerPullCredential = data["capability.code-server.image.pullCredential"]
-	out.BrowserPullCredential = data["harness.browser.pullCredential"]
-	out.BrowserHeadlessPullCredential = data["harness.browserHeadless.pullCredential"]
+	out.BuildkitPullCredential = data[harnessBuildkitPullCredentialKey]
+	out.RegistryPullCredential = data[harnessRegistryPullCredentialKey]
+	out.CodeServerPullCredential = data[harnessCodeServerPullCredentialKey]
+	out.BrowserPullCredential = data[harnessBrowserPullCredentialKey]
+	out.BrowserHeadlessPullCredential = data[harnessBrowserHeadlessPullCredentialKey]
 	return out, nil
 }
 
@@ -1018,11 +1023,11 @@ func (s *AgentSettingsStore) SetHarnessCapabilityImages(ctx context.Context, ima
 		data[harnessBrowserTagKey] = images.BrowserTag
 		data[harnessBrowserHeadlessRepositoryKey] = images.BrowserHeadlessRepository
 		data[harnessBrowserHeadlessTagKey] = images.BrowserHeadlessTag
-		data["harness.buildkit.pullCredential"] = images.BuildkitPullCredential
-		data["capability.registry.image.pullCredential"] = images.RegistryPullCredential
-		data["capability.code-server.image.pullCredential"] = images.CodeServerPullCredential
-		data["harness.browser.pullCredential"] = images.BrowserPullCredential
-		data["harness.browserHeadless.pullCredential"] = images.BrowserHeadlessPullCredential
+		data[harnessBuildkitPullCredentialKey] = images.BuildkitPullCredential
+		data[harnessRegistryPullCredentialKey] = images.RegistryPullCredential
+		data[harnessCodeServerPullCredentialKey] = images.CodeServerPullCredential
+		data[harnessBrowserPullCredentialKey] = images.BrowserPullCredential
+		data[harnessBrowserHeadlessPullCredentialKey] = images.BrowserHeadlessPullCredential
 	})
 }
 

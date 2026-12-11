@@ -11,6 +11,14 @@ import (
 	"github.com/vadimzharov/agenthive/internal/instances"
 )
 
+const (
+	buildkitPullCredentialSettingKey        = "harness.buildkit.pullCredential"
+	registryPullCredentialSettingKey        = "capability.registry.image.pullCredential"
+	codeServerPullCredentialSettingKey      = "capability.code-server.image.pullCredential"
+	browserPullCredentialSettingKey         = "harness.browser.pullCredential"
+	browserHeadlessPullCredentialSettingKey = "harness.browserHeadless.pullCredential"
+)
+
 type capabilityFleetValidationError struct {
 	message string
 }
@@ -59,7 +67,7 @@ var capabilityFleetRules = map[string]map[string]capabilityFleetRule{
 		"image": fleetTypedObject("image", map[string]capabilityFleetRule{
 			"repository":     fleetString("harness.browser.repository"),
 			"tag":            fleetString("harness.browser.tag"),
-			"pullCredential": fleetString("harness.browser.pullCredential"),
+			"pullCredential": fleetString(browserPullCredentialSettingKey),
 		}),
 		"resources": fleetTypedObject("resources", map[string]capabilityFleetRule{
 			"requests": fleetObject(map[string]capabilityFleetRule{
@@ -76,7 +84,7 @@ var capabilityFleetRules = map[string]map[string]capabilityFleetRule{
 		"image": fleetTypedObject("image", map[string]capabilityFleetRule{
 			"repository":     fleetString("harness.buildkit.repository"),
 			"tag":            fleetString("harness.buildkit.tag"),
-			"pullCredential": fleetString("harness.buildkit.pullCredential"),
+			"pullCredential": fleetString(buildkitPullCredentialSettingKey),
 		}),
 		"resources": fleetTypedObject("resources", map[string]capabilityFleetRule{
 			"requests": fleetObject(map[string]capabilityFleetRule{
@@ -97,7 +105,7 @@ var capabilityFleetRules = map[string]map[string]capabilityFleetRule{
 		"image": fleetTypedObject("image", map[string]capabilityFleetRule{
 			"repository":     fleetString("capability.registry.image.repository"),
 			"tag":            fleetString("capability.registry.image.tag"),
-			"pullCredential": fleetString("capability.registry.image.pullCredential"),
+			"pullCredential": fleetString(registryPullCredentialSettingKey),
 		}),
 		"resources": fleetTypedObject("resources", map[string]capabilityFleetRule{
 			"requests": fleetObject(map[string]capabilityFleetRule{
@@ -114,7 +122,7 @@ var capabilityFleetRules = map[string]map[string]capabilityFleetRule{
 		"image": fleetTypedObject("image", map[string]capabilityFleetRule{
 			"repository":     fleetString("harness.codeServer.repository"),
 			"tag":            fleetString("harness.codeServer.tag"),
-			"pullCredential": fleetString("harness.codeServer.pullCredential"),
+			"pullCredential": fleetString(codeServerPullCredentialSettingKey),
 		}),
 		"resources": fleetTypedObject("resources", map[string]capabilityFleetRule{
 			"requests": fleetObject(map[string]capabilityFleetRule{
