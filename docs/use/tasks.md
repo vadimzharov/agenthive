@@ -188,6 +188,10 @@ An invalid report includes the reason the agent's file could not be shown.
 
 ![Task details showing an invalid handoff and the size-limit reason](../images/task-handoff-invalid.png)
 
+A missing report says that the agent finished without writing one.
+
+![Task details showing that the agent finished without writing a handoff](../images/task-handoff-missing.png)
+
 Task agents retain the report for each run; use **Handoff run** to switch
 between them.
 
