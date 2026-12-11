@@ -678,7 +678,7 @@ func (h *HarnessToolImage) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
 	}
-	allowed := map[string]bool{"name": true, "repository": true, "tag": true, "comment": true, "description": true, "isDefault": true}
+	allowed := map[string]bool{"name": true, "repository": true, "tag": true, "comment": true, "description": true, "isDefault": true, "sourceBuild": true}
 	for key := range raw {
 		if !allowed[key] {
 			return fmt.Errorf("json: unknown field %q", key)

@@ -33,6 +33,30 @@ func TestImageBuildTargetReportsServerArchitecture(t *testing.T) {
 	}
 }
 
+func TestHarnessToolImageSourceBuildRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	s := NewAgentSettingsStore(fake.NewSimpleClientset(), "ns")
+	images := []HarnessToolImage{{Name: "custom", Repository: "registry.example/tools", Tag: "test", SourceBuild: "build-123", IsDefault: true}}
+	if err := s.SetHarnessToolImages(ctx, images); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.GetHarnessToolImages(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].SourceBuild != "build-123" {
+		t.Fatalf("catalog round trip = %#v", got)
+	}
+	raw, err := json.Marshal(got[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded HarnessToolImage
+	if err = json.Unmarshal(raw, &decoded); err != nil || decoded.SourceBuild != "build-123" {
+		t.Fatalf("JSON round trip = %#v err=%v", decoded, err)
+	}
+}
+
 func TestStorageDefaultsRoundTripAndValidation(t *testing.T) {
 	ctx := context.Background()
 	s := NewAgentSettingsStore(fake.NewSimpleClientset(), "ns")

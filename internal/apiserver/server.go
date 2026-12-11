@@ -146,6 +146,8 @@ func (s *Server) SetKnownUsers(k *KnownUsers) {
 	s.knownUsers = k
 }
 
+func (s *Server) ImageBuildService() *imagebuilds.Service { return s.imageBuilds }
+
 // SetMetricsService enables the optional metrics API.
 func (s *Server) SetMetricsService(m *metrics.Service) { s.metrics = m }
 

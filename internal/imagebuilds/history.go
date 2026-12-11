@@ -92,8 +92,8 @@ func (s *HistoryStore) Get(ctx context.Context, id string) (BuildRecord, error) 
 }
 
 func (s *HistoryStore) Create(ctx context.Context, record BuildRecord) error {
-	if record.ID == "" || record.Recipe == "" || record.Tag == "" || record.JobName == "" || record.StartedAt == "" || record.Status != BuildPending {
-		return fmt.Errorf("build record requires id, recipe, tag, jobName, startedAt, and Pending status")
+	if record.ID == "" || record.Recipe == "" || record.Tag == "" || record.JobName == "" || record.StartedAt == "" || (record.Status != BuildPending && record.Status != BuildFailed) {
+		return fmt.Errorf("build record requires id, recipe, tag, jobName, startedAt, and Pending or Failed status")
 	}
 	return s.mutate(ctx, func(data map[string]string) error {
 		if _, exists := data[record.ID]; exists {
@@ -144,7 +144,7 @@ func validBuildTransition(from, to string) bool {
 	}
 	switch from {
 	case BuildPending:
-		return to == BuildRunning || to == BuildCancelled || to == BuildFailed
+		return to == BuildRunning || to == BuildSucceeded || to == BuildCancelled || to == BuildFailed
 	case BuildRunning:
 		return terminalBuildStatus(to)
 	default:

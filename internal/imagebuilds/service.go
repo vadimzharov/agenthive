@@ -3,6 +3,7 @@ package imagebuilds
 import (
 	"context"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 
@@ -87,6 +88,30 @@ var ErrBuildActive = fmt.Errorf("a build for this recipe is already Pending or R
 var ErrBuildFinished = fmt.Errorf("image build has already finished")
 
 func (s *Service) List(ctx context.Context) ([]BuildRecord, error) { return s.history.List(ctx) }
+
+func (s *Service) RunReconciler(ctx context.Context) {
+	ticker := time.NewTicker(10 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			items, err := s.history.List(ctx)
+			if err != nil {
+				log.Printf("list image builds for reconciliation: %v", err)
+				continue
+			}
+			for _, item := range items {
+				if item.Status == BuildPending || item.Status == BuildRunning {
+					if err := s.Reconcile(ctx, item.ID); err != nil {
+						log.Printf("reconcile image build %s: %v", item.ID, err)
+					}
+				}
+			}
+		}
+	}
+}
 func (s *Service) Get(ctx context.Context, id string) (BuildRecord, error) {
 	if err := s.Reconcile(ctx, id); err != nil && err != ErrBuildNotFound {
 		return BuildRecord{}, err

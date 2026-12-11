@@ -24,9 +24,11 @@ func (s *Server) handleStartImageBuild(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Tag string `json:"tag,omitempty"`
 	}
-	if err := decodeJSON(r, &body); err != nil {
-		writeError(w, http.StatusBadRequest, err)
-		return
+	if r.Body != nil && r.ContentLength != 0 {
+		if err := decodeJSON(r, &body); err != nil {
+			writeError(w, http.StatusBadRequest, err)
+			return
+		}
 	}
 	recipe, err := s.imageRecipes.Get(r.Context(), r.PathValue("name"))
 	if err != nil {

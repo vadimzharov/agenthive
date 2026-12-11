@@ -339,6 +339,7 @@ func run() error {
 	// and the task watcher share the same shutdown signal.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	go srv.ImageBuildService().RunReconciler(ctx)
 
 	// Wire auth mode.
 	if authMode == apiserver.AuthModeLocal {
