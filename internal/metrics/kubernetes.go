@@ -20,6 +20,7 @@ import (
 )
 
 var podMetricsGVR = schema.GroupVersionResource{Group: "metrics.k8s.io", Version: "v1beta1", Resource: "pods"}
+var resourceQuotaGVR = schema.GroupVersionResource{Version: "v1", Resource: "resourcequotas"}
 
 type KubernetesSource struct {
 	Discovery discovery.DiscoveryInterface
@@ -53,14 +54,6 @@ func (k *KubernetesSource) ListPods(ctx context.Context, now time.Time) ([]PodUs
 	nsLabels := map[string]map[string]string{}
 	for _, ns := range namespaces.Items {
 		nsLabels[ns.Name] = ns.Labels
-	}
-	var quotas corev1.ResourceQuotaList
-	if err := k.Cache.List(ctx, &quotas); err != nil {
-		return nil, fmt.Errorf("cached resource quota list: %w", err)
-	}
-	quotaByNamespace := map[string]corev1.ResourceList{}
-	for _, quota := range quotas.Items {
-		quotaByNamespace[quota.Namespace] = quota.Status.Hard
 	}
 	podMap := map[string]corev1.Pod{}
 	sandboxByAgent := map[string]*SandboxUsage{}
@@ -157,7 +150,20 @@ func (k *KubernetesSource) ListPods(ctx context.Context, now time.Time) ([]PodUs
 	for id, usage := range sandboxByAgent {
 		sort.Strings(usage.Namespaces)
 		for _, namespace := range usage.Namespaces {
-			hard := quotaByNamespace[namespace]
+			list, err := k.Dynamic.Resource(resourceQuotaGVR).Namespace(namespace).List(ctx, metav1.ListOptions{})
+			if err != nil {
+				return nil, fmt.Errorf("resource quota list in namespace %s: %w", namespace, err)
+			}
+			var hard corev1.ResourceList
+			if len(list.Items) > 0 {
+				values, _, _ := unstructured.NestedStringMap(list.Items[0].Object, "status", "hard")
+				hard = make(corev1.ResourceList, len(values))
+				for name, value := range values {
+					if q, err := resource.ParseQuantity(value); err == nil {
+						hard[corev1.ResourceName(name)] = q
+					}
+				}
+			}
 			cpu, cpuOK := hard[corev1.ResourceLimitsCPU]
 			if !cpuOK {
 				cpu, cpuOK = hard[corev1.ResourceRequestsCPU]

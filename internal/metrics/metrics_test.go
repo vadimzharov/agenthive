@@ -244,6 +244,17 @@ func TestSandboxUsageSumsPodsAndUsesQuota(t *testing.T) {
 				objects = append(objects, &corev1.ResourceQuota{ObjectMeta: metav1.ObjectMeta{Name: "quota", Namespace: "sandbox"}, Status: corev1.ResourceQuotaStatus{Hard: tc.hard}})
 			}
 			dynamicObjects := []runtime.Object{}
+			listKinds := map[schema.GroupVersionResource]string{podMetricsGVR: "PodMetricsList", resourceQuotaGVR: "ResourceQuotaList"}
+			if tc.hard != nil {
+				hard := map[string]interface{}{}
+				for name, value := range tc.hard {
+					hard[string(name)] = value.String()
+				}
+				dynamicObjects = append(dynamicObjects, &unstructured.Unstructured{Object: map[string]interface{}{
+					"apiVersion": "v1", "kind": "ResourceQuota", "metadata": map[string]interface{}{"namespace": "sandbox", "name": "quota"},
+					"status": map[string]interface{}{"hard": hard},
+				}})
+			}
 			for i := 0; i < 3; i++ {
 				name := fmt.Sprintf("work-%d", i)
 				objects = append(objects, &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "sandbox"}})
@@ -254,7 +265,7 @@ func TestSandboxUsageSumsPodsAndUsesQuota(t *testing.T) {
 				}})
 			}
 			cache := fake.NewClientBuilder().WithObjects(objects...).Build()
-			dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{podMetricsGVR: "PodMetricsList"}, dynamicObjects...)
+			dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), listKinds, dynamicObjects...)
 			dyn.PrependReactor("list", "pods", func(action ktesting.Action) (bool, runtime.Object, error) {
 				list := &unstructured.UnstructuredList{}
 				list.SetAPIVersion("metrics.k8s.io/v1beta1")
