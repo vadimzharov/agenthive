@@ -363,6 +363,18 @@ func TestPullCredentialChangeMakesUpdateAvailable(t *testing.T) {
 	}
 }
 
+func TestToolboxPullCredentialChangeMakesUpdateAvailable(t *testing.T) {
+	spec := StoredSpec{ID: "abc123", Name: "dev", Namespace: "hive-abc123", AgentType: AgentOpenCode, Mode: "persistent", ToolsImageRepository: "tools/image", ToolsImageTag: "v1"}
+	before := renderInputs{toolboxPullCredentials: map[string]string{"tools/image:v1": "credential-old"}}
+	rendered := computeRenderedWith(spec, before)
+	spec.RenderedWithCR = rendered.toCR()
+	after := before
+	after.toolboxPullCredentials = map[string]string{"tools/image:v1": "credential-new"}
+	if got := computeUpdateAvailable(spec, after, nil, rendered.ChartHash); got == nil || !contains(got.Reasons, "toolboxPullCredential") {
+		t.Fatalf("computeUpdateAvailable = %v, want toolbox pull credential change", got)
+	}
+}
+
 // The real embedded agent chart: a comment-only change in every template
 // and in values.yaml (like #585's docs-link edit) must not change the hash.
 func TestChartHashRealChartIgnoresCommentOnlyEdits(t *testing.T) {

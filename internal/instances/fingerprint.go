@@ -459,8 +459,9 @@ type renderInputs struct {
 	buildkitIsolation BuildkitIsolationSettings
 	// capabilityHashes is a map of capability ID to the hash of its
 	// definition spec plus fleet values, used for update detection (#325).
-	capabilityHashes map[string]string
-	credentialStamps map[string]string
+	capabilityHashes       map[string]string
+	credentialStamps       map[string]string
+	toolboxPullCredentials map[string]string
 	// npmRegistry is the fleet-wide npm registry for agent CLI installs (#640).
 	npmRegistry string
 	// allowNodeScheduling controls whether nodeSelector/tolerations are
@@ -482,6 +483,14 @@ func (p *Provisioner) loadRenderInputs(ctx context.Context) (renderInputs, error
 	}
 	if inputs.runtimeImage, err = p.agentSettings.GetRuntimeImage(ctx); err != nil {
 		return renderInputs{}, fmt.Errorf("resolving runtime image: %w", err)
+	}
+	toolboxImages, err := p.agentSettings.GetHarnessToolImages(ctx)
+	if err != nil {
+		return renderInputs{}, fmt.Errorf("resolving toolbox images: %w", err)
+	}
+	inputs.toolboxPullCredentials = make(map[string]string, len(toolboxImages))
+	for _, image := range toolboxImages {
+		inputs.toolboxPullCredentials[image.Repository+":"+image.Tag] = image.PullCredential
 	}
 	if inputs.routing, err = p.RoutingSettings(ctx); err != nil {
 		return renderInputs{}, fmt.Errorf("resolving routing settings: %w", err)
@@ -515,6 +524,9 @@ func renderHashes(spec StoredSpec, inputs renderInputs) map[string]string {
 	}
 	for name, stamp := range inputs.credentialStamps {
 		hashes["credentialStamp."+name] = stamp
+	}
+	if credential := inputs.toolboxPullCredentials[spec.ToolsImageRepository+":"+spec.ToolsImageTag]; credential != "" {
+		hashes["toolboxPullCredential"] = harnessHashOf([]byte(credential))
 	}
 	// Node scheduling (issue #793): hash effective values (empty when setting is off).
 	if inputs.allowNodeScheduling && (len(spec.NodeSelector) > 0 || len(spec.Tolerations) > 0) {
