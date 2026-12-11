@@ -49,8 +49,10 @@ persistent task, call
 `GET /api/instances/{id}/tasks/{taskId}?wait=55`. For a task-mode child, call
 `GET /api/instances/{id}?wait=55`. Both return the ordinary record shape; a
 wait can return early on a terminal state or return the current non-terminal
-record when it times out. Check the task's `status` or task-mode instance's
-`phase` to decide whether it finished.
+record when it times out. Check the task's `status`, or the task-mode
+instance's `taskStatus`, to decide whether it finished: `Succeeded`, `Failed`
+or `Cancelled`. Don't use the instance's `phase` for this: right after a run
+it can read `Updating` while `taskStatus` is already final.
 
 ## 3. Read the compact state, then fetch the handoff once
 
@@ -177,14 +179,14 @@ while [ "$attempt" -lt 20 ]; do
   code=$(api_curl -o "$tmp" -w '%{http_code}' \
     "$AH/api/instances/$TASK_CHILD_ID?wait=55") || exit 1
   [ "$code" = 200 ] || { printf 'instance read failed: HTTP %s\n' "$code" >&2; exit 1; }
-  phase=$(jq -r '.phase' "$tmp")
-  if [ "$phase" = Succeeded ] || [ "$phase" = Failed ]; then
-    jq '{phase,taskHandoff}' "$tmp"
+  run_status=$(jq -r '.taskStatus' "$tmp")
+  if [ "$run_status" = Succeeded ] || [ "$run_status" = Failed ] || [ "$run_status" = Cancelled ]; then
+    jq '{taskStatus,taskHandoff}' "$tmp"
     RUN=$(jq -er '.taskHandoff.run' "$tmp") || exit 1
     break
   fi
 done
-case "${phase:-}" in Succeeded|Failed) ;; *) echo 'run wait limit reached' >&2; exit 1 ;; esac
+case "${run_status:-}" in Succeeded|Failed|Cancelled) ;; *) echo 'run wait limit reached' >&2; exit 1 ;; esac
 code=$(api_curl -o "$tmp" -w '%{http_code}' \
   "$AH/api/instances/$TASK_CHILD_ID/handoff?run=$RUN") || exit 1
 [ "$code" = 200 ] || { printf 'handoff read failed: HTTP %s\n' "$code" >&2; exit 1; }
