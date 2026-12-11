@@ -88,7 +88,15 @@ func (s *Server) handleStartImageBuild(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	record, err := s.imageBuilds.Start(r.Context(), imagebuilds.JobInput{Recipe: recipe, BuildTarget: target.Registry, BaseImage: base, DockerConfigJSON: dockerConfig, BuildKitImage: images.BuildkitRepository + ":" + images.BuildkitTag, Build: imagebuilds.BuildRecord{Tag: tag}}, actor.From(r.Context()))
+	// Build Jobs always run rootless without a user namespace, so use the
+	// rootless BuildKit tag variant (e.g. "latest" → "rootless").
+	buildkitTag := images.BuildkitTag
+	if buildkitTag == "" || buildkitTag == "latest" {
+		buildkitTag = "rootless"
+	} else if !strings.Contains(buildkitTag, "rootless") {
+		buildkitTag = buildkitTag + "-rootless"
+	}
+	record, err := s.imageBuilds.Start(r.Context(), imagebuilds.JobInput{Recipe: recipe, BuildTarget: target.Registry, BaseImage: base, DockerConfigJSON: dockerConfig, BuildKitImage: images.BuildkitRepository + ":" + buildkitTag, Build: imagebuilds.BuildRecord{Tag: tag}}, actor.From(r.Context()))
 	if err != nil {
 		status := http.StatusInternalServerError
 		if err.Error() == "build target is not configured" {
