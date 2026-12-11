@@ -50,8 +50,20 @@ or Kubernetes Secret and key in the AgentHive namespace. See
 | `auth.proxy.sharedSecret.userHeader` | `Remote-User` |
 | `auth.proxy.sharedSecret.emailHeader` | `Remote-Email` |
 | `auth.proxy.sharedSecret.groupsHeader` | `Remote-Groups` |
-| `auth.proxy.adminGroups` | `[]` |
-| `auth.proxy.adminUsers` | `[]` |
+| `auth.adminGroups` | `[]` |
+| `auth.adminUsers` | `[]` |
+| `auth.oidc.issuerURL` | *(empty)* |
+| `auth.oidc.clientID` | *(empty)* |
+| `auth.oidc.existingSecret` | *(empty)* |
+| `auth.oidc.redirectURL` | *(empty)* |
+| `auth.oidc.scopes` | `[openid, email, profile]` |
+| `auth.oidc.sessionTTL` | `12h` |
+| `auth.oidc.allowedGroups` | `[]` |
+| `auth.oidc.allowedEmailDomains` | `[]` |
+| `auth.oidc.claims.subject` | `sub` |
+| `auth.oidc.claims.email` | `email` |
+| `auth.oidc.claims.name` | `name` |
+| `auth.oidc.claims.groups` | `groups` |
 | `auth.networkPolicy.enabled` | `false` |
 | `auth.networkPolicy.from` | `[]` |
 
