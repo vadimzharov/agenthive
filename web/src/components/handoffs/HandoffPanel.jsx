@@ -20,10 +20,13 @@ export function HandoffPanel({ handoff, title = "Handoff" }) {
         <HandoffBadge handoff={handoff} />
       </div>
       {handoffStateText(handoff) && <p className="text-sm text-muted-foreground">{handoffStateText(handoff)}</p>}
-      {artifacts.length > 0 && <ul className="space-y-1 text-sm">{artifacts.map((artifact, index) => {
-        const value = String(artifact);
-        return <li key={`${index}-${value}`} className="break-all">{isSafeArtifactURL(value) ? <a className="text-accent hover:underline" href={value} target="_blank" rel="noopener noreferrer">{value}</a> : value}</li>;
-      })}</ul>}
+      {artifacts.length > 0 && <div className="space-y-1">
+        <h4 className="text-xs font-semibold text-muted-foreground">Artifacts</h4>
+        <ul className="space-y-1 text-sm">{artifacts.map((artifact, index) => {
+          const value = String(artifact);
+          return <li key={`${index}-${value}`} className="break-all">{isSafeArtifactURL(value) ? <a className="text-accent hover:underline" href={value} target="_blank" rel="noopener noreferrer">{value}</a> : value}</li>;
+        })}</ul>
+      </div>}
       {handoff.body && <MarkdownContent className="text-sm leading-relaxed" children={handoff.body} />}
     </section>
   );
