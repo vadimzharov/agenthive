@@ -160,23 +160,13 @@ func (k *KubernetesSource) ListPods(ctx context.Context, now time.Time) ([]PodUs
 	for id, usage := range sandboxByAgent {
 		sort.Strings(usage.Namespaces)
 		for _, namespace := range usage.Namespaces {
-			var hard corev1.ResourceList
-			if len(quotasByNamespace[namespace]) > 0 {
-				values, _, _ := unstructured.NestedStringMap(quotasByNamespace[namespace][0].Object, "status", "hard")
-				hard = make(corev1.ResourceList, len(values))
-				for name, value := range values {
-					if q, err := resource.ParseQuantity(value); err == nil {
-						hard[corev1.ResourceName(name)] = q
-					}
-				}
-			}
-			cpu, cpuOK := hard[corev1.ResourceLimitsCPU]
+			cpu, cpuOK := tightestQuota(quotasByNamespace[namespace], corev1.ResourceLimitsCPU)
 			if !cpuOK {
-				cpu, cpuOK = hard[corev1.ResourceRequestsCPU]
+				cpu, cpuOK = tightestQuota(quotasByNamespace[namespace], corev1.ResourceRequestsCPU)
 			}
-			mem, memOK := hard[corev1.ResourceLimitsMemory]
+			mem, memOK := tightestQuota(quotasByNamespace[namespace], corev1.ResourceLimitsMemory)
 			if !memOK {
-				mem, memOK = hard[corev1.ResourceRequestsMemory]
+				mem, memOK = tightestQuota(quotasByNamespace[namespace], corev1.ResourceRequestsMemory)
 			}
 			if cpuOK {
 				q := cpu
@@ -190,6 +180,26 @@ func (k *KubernetesSource) ListPods(ctx context.Context, now time.Time) ([]PodUs
 		out = append(out, PodUsage{InstanceID: id, Component: "Sandbox", Sandbox: usage})
 	}
 	return out, nil
+}
+
+func tightestQuota(quotas []*unstructured.Unstructured, name corev1.ResourceName) (resource.Quantity, bool) {
+	var tightest resource.Quantity
+	found := false
+	for _, quota := range quotas {
+		value, ok, _ := unstructured.NestedString(quota.Object, "status", "hard", string(name))
+		if !ok {
+			continue
+		}
+		q, err := resource.ParseQuantity(value)
+		if err != nil {
+			continue
+		}
+		if !found || q.Cmp(tightest) < 0 {
+			tightest = q
+			found = true
+		}
+	}
+	return tightest, found
 }
 
 type AgentLister func(context.Context) (map[string]bool, error)

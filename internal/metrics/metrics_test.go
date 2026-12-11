@@ -254,6 +254,12 @@ func TestSandboxUsageSumsPodsAndUsesQuota(t *testing.T) {
 					"apiVersion": "v1", "kind": "ResourceQuota", "metadata": map[string]interface{}{"namespace": "sandbox", "name": "quota"},
 					"status": map[string]interface{}{"hard": hard},
 				}})
+				if tc.name == "limits" {
+					dynamicObjects = append(dynamicObjects, &unstructured.Unstructured{Object: map[string]interface{}{
+						"apiVersion": "v1", "kind": "ResourceQuota", "metadata": map[string]interface{}{"namespace": "sandbox", "name": "quota-two"},
+						"status": map[string]interface{}{"hard": map[string]interface{}{"limits.cpu": "3", "limits.memory": "2Gi"}},
+					}})
+				}
 			}
 			for i := 0; i < 3; i++ {
 				name := fmt.Sprintf("work-%d", i)
