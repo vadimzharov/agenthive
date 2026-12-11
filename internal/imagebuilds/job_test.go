@@ -36,7 +36,7 @@ func TestResolveBaseToolboxSources(t *testing.T) {
 }
 
 func TestBuildJobObjectsTypedSecurityResourcesAndMounts(t *testing.T) {
-	in := JobInput{Build: BuildRecord{ID: "b-1", Recipe: "extend-toolbox", Tag: "extend-toolbox-20261211-1200", JobName: "image-build-b-1"}, Recipe: Recipe{Name: "extend-toolbox", Description: "extend", Repository: "tools", Dockerfile: "FROM ${TOOLBOX_IMAGE}\nRUN echo ok", BaseToolbox: BaseToolbox{Source: BaseToolboxBuiltin}}, BuildTarget: "registry.example/team", BaseImage: "registry.example/base:1", DockerConfigJSON: `{"auths":{"registry.example":{}}}`, BuildKitImage: "registry.example/buildkit:configured", BuildKitHelperImage: "registry.example/buildkit:rootless"}
+	in := JobInput{Build: BuildRecord{ID: "b-1", Recipe: "extend-toolbox", Tag: "extend-toolbox-20261211-1200", JobName: "image-build-b-1"}, Recipe: Recipe{Name: "extend-toolbox", Description: "extend", Repository: "tools", Dockerfile: "FROM ${TOOLBOX_IMAGE}\nRUN echo ok", BaseToolbox: BaseToolbox{Source: BaseToolboxBuiltin}}, BuildTarget: "registry.example/team", BaseImage: "registry.example/base:1", DockerConfigJSON: `{"auths":{"registry.example":{}}}`, BuildKitImage: "registry.example/buildkit:configured"}
 	job, cm, secret, err := BuildJobObjects(in)
 	if err != nil {
 		t.Fatal(err)
@@ -49,8 +49,8 @@ func TestBuildJobObjectsTypedSecurityResourcesAndMounts(t *testing.T) {
 		t.Fatalf("nodeSelector = %#v", pod.Spec.NodeSelector)
 	}
 	c := pod.Spec.Containers[0]
-	if c.Image != "registry.example/buildkit:configured" || len(pod.Spec.InitContainers) != 1 || pod.Spec.InitContainers[0].Image != "registry.example/buildkit:rootless" {
-		t.Fatalf("buildkit images = %q, init containers = %#v", c.Image, pod.Spec.InitContainers)
+	if c.Image != "registry.example/buildkit:configured-rootless" || len(pod.Spec.InitContainers) != 0 {
+		t.Fatalf("buildkit image = %q, init containers = %#v", c.Image, pod.Spec.InitContainers)
 	}
 	if c.SecurityContext.RunAsUser == nil || *c.SecurityContext.RunAsUser != 1000 || c.SecurityContext.SeccompProfile.Type != corev1.SeccompProfileTypeUnconfined || c.SecurityContext.AppArmorProfile.Type != corev1.AppArmorProfileTypeUnconfined {
 		t.Fatalf("security context = %#v", c.SecurityContext)
@@ -76,10 +76,10 @@ func TestBuildJobObjectsTypedSecurityResourcesAndMounts(t *testing.T) {
 	if envHas(c.Env, "BUILDKITD_FLAGS", "--oci-worker-no-process-sandbox --root=/var/lib/buildkit") || envHas(c.Env, "HOME", "/var/lib/buildkit") || envHas(c.Env, "XDG_RUNTIME_DIR", "/run/user/1000") {
 		t.Fatalf("unexpected daemonless rootless workarounds: %#v", c.Env)
 	}
-	if !strings.Contains(c.Command[2], "newuidmap") || !strings.Contains(c.Command[2], "newgidmap") || !strings.Contains(c.Command[2], "unshare --user --mount --fork sh -c") || !strings.Contains(c.Command[2], "1000 1001 64535") || !strings.Contains(c.Command[2], "buildctl --addr unix:///run/buildkit/buildkitd.sock") || strings.Contains(c.Command[2], "buildctl-daemonless.sh") || strings.Contains(c.Command[2], "rootlesskit") {
-		t.Fatalf("command must launch daemon directly without rootlesskit: %s", c.Command[2])
+	if !strings.Contains(c.Command[2], "rootlesskit buildkitd --addr=unix:///run/buildkit/buildkitd.sock --root=/var/lib/buildkit --oci-worker-no-process-sandbox") || !strings.Contains(c.Command[2], "buildctl --addr unix:///run/buildkit/buildkitd.sock") || strings.Contains(c.Command[2], "unshare") || strings.Contains(c.Command[2], "newuidmap") || strings.Contains(c.Command[2], "buildctl-daemonless.sh") {
+		t.Fatalf("command must run the rootless BuildKit daemon and client: %s", c.Command[2])
 	}
-	if len(c.VolumeMounts) != 14 || c.VolumeMounts[2].MountPath != "/var/lib/buildkit" || c.VolumeMounts[3].MountPath != "/run/buildkit" || c.VolumeMounts[4].MountPath != "/usr/bin/newuidmap" || c.VolumeMounts[5].MountPath != "/usr/bin/newgidmap" || c.VolumeMounts[6].MountPath != "/etc/passwd" || c.VolumeMounts[7].MountPath != "/etc/group" || c.VolumeMounts[8].MountPath != "/usr/lib/libbsd.so.0" || c.VolumeMounts[9].MountPath != "/usr/lib/libbsd.so.0.12.2" || c.VolumeMounts[10].MountPath != "/usr/lib/libmd.so.0" || c.VolumeMounts[11].MountPath != "/usr/lib/libmd.so.0.2.0" || c.VolumeMounts[12].MountPath != "/etc/subuid" || c.VolumeMounts[13].MountPath != "/etc/subgid" {
+	if len(c.VolumeMounts) != 6 || c.VolumeMounts[2].MountPath != "/var/lib/buildkit" || c.VolumeMounts[3].MountPath != "/run/buildkit" || c.VolumeMounts[4].MountPath != "/etc/subuid" || c.VolumeMounts[5].MountPath != "/etc/subgid" {
 		t.Fatalf("mounts = %#v", c.VolumeMounts)
 	}
 	for _, volume := range pod.Spec.Volumes {
@@ -204,4 +204,19 @@ func TestBuildJobObjectsLabelsAndConfigMapMountReference(t *testing.T) {
 		t.Fatal("job volumes do not reference per-build objects")
 	}
 	_ = metav1.LabelSelector{}
+}
+
+func TestRootlessBuildKitImage(t *testing.T) {
+	tests := []struct{ in, want string }{
+		{"moby/buildkit:latest", "moby/buildkit:rootless"},
+		{"moby/buildkit:rootless", "moby/buildkit:rootless"},
+		{"registry.example/buildkit:v0.20.2", "registry.example/buildkit:v0.20.2-rootless"},
+		{"registry.example/buildkit:v0.20.2-rootless", "registry.example/buildkit:v0.20.2-rootless"},
+		{"registry.example/buildkit", "registry.example/buildkit:rootless"},
+	}
+	for _, tc := range tests {
+		if got := RootlessBuildKitImage(tc.in); got != tc.want {
+			t.Errorf("RootlessBuildKitImage(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
 }

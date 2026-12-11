@@ -28,16 +28,15 @@ const (
 var dockerTagPattern = regexp.MustCompile(`^[\w][\w.-]{0,127}$`)
 
 type JobInput struct {
-	Build               BuildRecord
-	Recipe              Recipe
-	BuildTarget         string // registry prefix, without trailing slash
-	BaseImage           string
-	PushCredential      string
-	PullCredential      string
-	DockerConfigJSON    string
-	BuildKitImage       string
-	BuildKitHelperImage string
-	Now                 time.Time
+	Build            BuildRecord
+	Recipe           Recipe
+	BuildTarget      string // registry prefix, without trailing slash
+	BaseImage        string
+	PushCredential   string
+	PullCredential   string
+	DockerConfigJSON string
+	BuildKitImage    string
+	Now              time.Time
 }
 
 // DefaultBuildTag returns a stable, UTC minute-resolution tag.
@@ -95,9 +94,7 @@ func BuildJobObjects(in JobInput) (*batchv1.Job, *corev1.ConfigMap, *corev1.Secr
 	if in.BuildKitImage == "" {
 		in.BuildKitImage = BuildKitImage
 	}
-	if in.BuildKitHelperImage == "" {
-		in.BuildKitHelperImage = "moby/buildkit:rootless"
-	}
+	in.BuildKitImage = RootlessBuildKitImage(in.BuildKitImage)
 	if in.DockerConfigJSON == "" {
 		return nil, nil, nil, fmt.Errorf("merged registry credentials are required")
 	}
@@ -123,29 +120,48 @@ func BuildJobObjects(in JobInput) (*batchv1.Job, *corev1.ConfigMap, *corev1.Secr
 		args = append(args, "--opt=build-arg:TOOLBOX_IMAGE="+in.BaseImage)
 	}
 	args = append(args, "--output=type=image,name="+imageName+",push=true", "--metadata-file=/tmp/build-metadata.json")
-	command := "ready=/tmp/buildkit-userns-ready-$$; mkfifo \"$ready\"; unshare --user --mount --fork sh -c 'read _ < \"$1\"; exec buildkitd --addr=unix:///run/buildkit/buildkitd.sock --root=/var/lib/buildkit --oci-worker-no-process-sandbox' sh \"$ready\" >/tmp/buildkitd.log 2>&1 & daemon_pid=$!; newuidmap \"$daemon_pid\" 0 1000 1 1 1 999 1000 1001 64535 || exit 1; printf deny > /proc/\"$daemon_pid\"/setgroups; newgidmap \"$daemon_pid\" 0 1000 1 1 1 999 1000 1001 64535 || exit 1; printf ready > \"$ready\"; rm -f \"$ready\"; i=0; until [ -S /run/buildkit/buildkitd.sock ]; do if ! kill -0 \"$daemon_pid\" 2>/dev/null; then cat /tmp/buildkitd.log; exit 1; fi; i=$((i+1)); if [ \"$i\" -ge 60 ]; then cat /tmp/buildkitd.log; kill \"$daemon_pid\" 2>/dev/null || true; exit 1; fi; sleep 1; done; buildctl --addr unix:///run/buildkit/buildkitd.sock " + shellQuoteArgs(args) + "; status=$?; kill \"$daemon_pid\" 2>/dev/null || true; wait \"$daemon_pid\" 2>/dev/null || true; [ \"$status\" -eq 0 ] || exit \"$status\"; digest=$(sed -n 's/.*\"containerimage.digest\":\"\\([^\"]*\\)\".*/\\1/p' /tmp/build-metadata.json); test -n \"$digest\" && printf '%s@%s\\n' '" + imageName + "' \"$digest\" > /dev/termination-log"
+	command := "rootlesskit buildkitd --addr=unix:///run/buildkit/buildkitd.sock --root=/var/lib/buildkit --oci-worker-no-process-sandbox >/tmp/buildkitd.log 2>&1 & daemon_pid=$!; i=0; until [ -S /run/buildkit/buildkitd.sock ]; do if ! kill -0 \"$daemon_pid\" 2>/dev/null; then cat /tmp/buildkitd.log; exit 1; fi; i=$((i+1)); if [ \"$i\" -ge 60 ]; then cat /tmp/buildkitd.log; kill \"$daemon_pid\" 2>/dev/null || true; exit 1; fi; sleep 1; done; buildctl --addr unix:///run/buildkit/buildkitd.sock " + shellQuoteArgs(args) + "; status=$?; kill \"$daemon_pid\" 2>/dev/null || true; wait \"$daemon_pid\" 2>/dev/null || true; [ \"$status\" -eq 0 ] || exit \"$status\"; digest=$(sed -n 's/.*\"containerimage.digest\":\"\\([^\"]*\\)\".*/\\1/p' /tmp/build-metadata.json); test -n \"$digest\" && printf '%s@%s\\n' '" + imageName + "' \"$digest\" > /dev/termination-log"
 	backoff, ttl := int32(0), int32(86400)
-	helperCopy := corev1.Container{Name: "buildkit-helper-copy", Image: in.BuildKitHelperImage, Command: []string{"sh", "-c", "cp /usr/bin/newuidmap /helper/newuidmap && cp /usr/bin/newgidmap /helper/newgidmap && cp /etc/passwd /helper/passwd && cp /etc/group /helper/group && cp -a /usr/lib/libbsd.so.0 /helper/libbsd.so.0 && cp /usr/lib/libbsd.so.0.12.2 /helper/libbsd.so.0.12.2 && cp -a /usr/lib/libmd.so.0 /helper/libmd.so.0 && cp /usr/lib/libmd.so.0.2.0 /helper/libmd.so.0.2.0 && chmod 4755 /helper/newuidmap /helper/newgidmap"}, SecurityContext: &corev1.SecurityContext{RunAsUser: int64Ptr(0), RunAsGroup: int64Ptr(0)}, VolumeMounts: []corev1.VolumeMount{{Name: "buildkit-helper", MountPath: "/helper"}}}
 	container := corev1.Container{
 		Name: "buildkit", Image: in.BuildKitImage, Command: []string{"sh", "-c", command},
 		Env:                    []corev1.EnvVar{{Name: "DOCKER_CONFIG", Value: "/etc/buildkit-docker"}},
 		SecurityContext:        &corev1.SecurityContext{RunAsUser: int64Ptr(1000), RunAsGroup: int64Ptr(1000), SeccompProfile: &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeUnconfined}, AppArmorProfile: &corev1.AppArmorProfile{Type: corev1.AppArmorProfileTypeUnconfined}, Capabilities: &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}, Add: []corev1.Capability{"SETUID", "SETGID"}}},
 		Resources:              corev1.ResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("500m"), corev1.ResourceMemory: resource.MustParse("1Gi"), corev1.ResourceEphemeralStorage: resource.MustParse("5Gi")}, Limits: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("2"), corev1.ResourceMemory: resource.MustParse("4Gi"), corev1.ResourceEphemeralStorage: resource.MustParse("20Gi")}},
-		TerminationMessagePath: "/dev/termination-log", TerminationMessagePolicy: corev1.TerminationMessageFallbackToLogsOnError, VolumeMounts: []corev1.VolumeMount{{Name: "dockerfile", MountPath: "/workspace", ReadOnly: true}, {Name: "docker-config", MountPath: "/etc/buildkit-docker", ReadOnly: true}, {Name: "buildkit-state", MountPath: "/var/lib/buildkit"}, {Name: "buildkit-socket", MountPath: "/run/buildkit"}, {Name: "buildkit-helper", MountPath: "/usr/bin/newuidmap", SubPath: "newuidmap"}, {Name: "buildkit-helper", MountPath: "/usr/bin/newgidmap", SubPath: "newgidmap"}, {Name: "buildkit-helper", MountPath: "/etc/passwd", SubPath: "passwd"}, {Name: "buildkit-helper", MountPath: "/etc/group", SubPath: "group"}, {Name: "buildkit-helper", MountPath: "/usr/lib/libbsd.so.0", SubPath: "libbsd.so.0"}, {Name: "buildkit-helper", MountPath: "/usr/lib/libbsd.so.0.12.2", SubPath: "libbsd.so.0.12.2"}, {Name: "buildkit-helper", MountPath: "/usr/lib/libmd.so.0", SubPath: "libmd.so.0"}, {Name: "buildkit-helper", MountPath: "/usr/lib/libmd.so.0.2.0", SubPath: "libmd.so.0.2.0"}, {Name: "subuid", MountPath: "/etc/subuid", SubPath: "subuid", ReadOnly: true}, {Name: "subgid", MountPath: "/etc/subgid", SubPath: "subgid", ReadOnly: true}},
+		TerminationMessagePath: "/dev/termination-log", TerminationMessagePolicy: corev1.TerminationMessageFallbackToLogsOnError, VolumeMounts: []corev1.VolumeMount{{Name: "dockerfile", MountPath: "/workspace", ReadOnly: true}, {Name: "docker-config", MountPath: "/etc/buildkit-docker", ReadOnly: true}, {Name: "buildkit-state", MountPath: "/var/lib/buildkit"}, {Name: "buildkit-socket", MountPath: "/run/buildkit"}, {Name: "subuid", MountPath: "/etc/subuid", SubPath: "subuid", ReadOnly: true}, {Name: "subgid", MountPath: "/etc/subgid", SubPath: "subgid", ReadOnly: true}},
 	}
 	policy := corev1.FSGroupChangeOnRootMismatch
 	hostUsers := false
-	pod := corev1.PodSpec{RestartPolicy: corev1.RestartPolicyNever, AutomountServiceAccountToken: boolPtr(false), HostUsers: &hostUsers, NodeSelector: map[string]string{"kubernetes.io/arch": runtime.GOARCH}, SecurityContext: &corev1.PodSecurityContext{FSGroup: int64Ptr(1000), FSGroupChangePolicy: &policy}, InitContainers: []corev1.Container{helperCopy}, Containers: []corev1.Container{container}, Volumes: []corev1.Volume{
+	pod := corev1.PodSpec{RestartPolicy: corev1.RestartPolicyNever, AutomountServiceAccountToken: boolPtr(false), HostUsers: &hostUsers, NodeSelector: map[string]string{"kubernetes.io/arch": runtime.GOARCH}, SecurityContext: &corev1.PodSecurityContext{FSGroup: int64Ptr(1000), FSGroupChangePolicy: &policy}, Containers: []corev1.Container{container}, Volumes: []corev1.Volume{
 		{Name: "dockerfile", VolumeSource: corev1.VolumeSource{ConfigMap: &corev1.ConfigMapVolumeSource{LocalObjectReference: corev1.LocalObjectReference{Name: cmName}}}},
 		{Name: "docker-config", VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{SecretName: secretName}}},
 		{Name: "buildkit-state", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{SizeLimit: resource.NewQuantity(18<<30, resource.BinarySI)}}},
 		{Name: "buildkit-socket", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{SizeLimit: quantityPtr(resource.MustParse("100Mi"))}}},
-		{Name: "buildkit-helper", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{SizeLimit: quantityPtr(resource.MustParse("100Mi"))}}},
 		{Name: "subuid", VolumeSource: corev1.VolumeSource{ConfigMap: &corev1.ConfigMapVolumeSource{LocalObjectReference: corev1.LocalObjectReference{Name: BuildSubIDConfigMap}, Items: []corev1.KeyToPath{{Key: "subuid", Path: "subuid"}}}}},
 		{Name: "subgid", VolumeSource: corev1.VolumeSource{ConfigMap: &corev1.ConfigMapVolumeSource{LocalObjectReference: corev1.LocalObjectReference{Name: BuildSubIDConfigMap}, Items: []corev1.KeyToPath{{Key: "subgid", Path: "subgid"}}}}},
 	}}
 	job := &batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: BuildNamespace, Labels: labels}, Spec: batchv1.JobSpec{BackoffLimit: &backoff, TTLSecondsAfterFinished: &ttl, Template: corev1.PodTemplateSpec{ObjectMeta: metav1.ObjectMeta{Labels: labels, Annotations: map[string]string{"container.apparmor.security.beta.kubernetes.io/buildkit": "unconfined"}}, Spec: pod}}}
 	return job, cm, secret, nil
+}
+
+// RootlessBuildKitImage selects the upstream rootless image variant while
+// preserving the configured repository and version tag.
+func RootlessBuildKitImage(image string) string {
+	lastSlash := strings.LastIndex(image, "/")
+	colon := strings.LastIndex(image, ":")
+	if colon <= lastSlash {
+		image += ":latest"
+		colon = len(image) - len(":latest")
+	}
+	tag := image[colon+1:]
+	if tag == "rootless" || strings.HasSuffix(tag, "-rootless") {
+		return image
+	}
+	if tag == "latest" {
+		tag = "rootless"
+	} else {
+		tag += "-rootless"
+	}
+	return image[:colon+1] + tag
 }
 
 func registryImagePrefix(target string) (string, error) {

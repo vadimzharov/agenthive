@@ -597,10 +597,12 @@ container images that require root privileges at startup).
 AgentHive runs image recipe builds as Kubernetes Jobs in the dedicated
 `agenthive-builds` namespace. The namespace uses Pod Security Admission
 `privileged` because rootless BuildKit needs Unconfined seccomp and AppArmor
-profiles; this does not make the build container privileged. The pod runs as
-UID/GID 1000, drops all capabilities except `SETUID` and `SETGID`, and uses a
-user namespace when the cluster supports it. Builds run as the mapped root
-inside that pod-local namespace, not as root on the node.
+profiles; this does not make the build container privileged. The pod runs the
+Harness-selected BuildKit image's rootless variant as UID/GID 1000, drops all
+capabilities except `SETUID` and `SETGID`, and uses a pod user namespace
+(`hostUsers: false`). The image's `rootlesskit` entrypoint starts BuildKit;
+subordinate ID maps are mounted from a namespace ConfigMap. BuildKit runs as a
+non-root process inside the pod-local user namespace.
 
 The namespace has a ResourceQuota and LimitRange sized for one build pod
 (requests 500m CPU, 1 GiB memory, and 5 GiB ephemeral storage; limits 2 CPU,
