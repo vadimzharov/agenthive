@@ -6,6 +6,14 @@ runs with, what AgentHive itself is allowed to do, and what it records. For
 the overview, read the [security model](../concepts/security-model.md)
 first.
 
+## Registry pull credentials {#registry-pull-credentials}
+
+Use a registry account that can only pull images, such as a Harbor robot
+account with pull permission. Never use the account that pushes images.
+AgentHive copies the registry credential into every agent namespace that runs
+the image, including build and extension namespaces. The agent can read the
+Kubernetes Secret there, so the credential must not grant push access.
+
 ## Sign-in and sessions
 
 `auth.mode` is required, and the chart refuses to render without it. In

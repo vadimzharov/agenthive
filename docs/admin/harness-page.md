@@ -184,7 +184,21 @@ layout (see the [API reference](../api/index.md)).
 Below the table, **Agent runtime** sets the image every agent pod runs
 from (tini, tmux, ttyd, and the CLIs), toolbox or not, and the label of
 the Hive map's TOOLS hex. A new runtime image reaches an instance when it's
-next created or edited.
+next created or edited. Its **Pull credential** field works the same way.
+
+The **Pull credential** field is also available for capability images in fleet
+settings and for extension images. The picker lists registry credentials
+owned by an admin: your own when you are an admin, credentials created while
+authentication was off (with no owner), and credentials whose owner is an
+admin in the configured admin-user list. A credential owned by a regular user
+is never listed, even when shared. In proxy mode, an admin recognized only
+through group membership can use their own credential, but another group
+admin’s credential cannot be resolved from its stored owner.
+
+Changing a pull credential marks affected agents **Update available**; update
+them to apply the image setting. Regular users cannot set pull credentials on
+their own agents. Attempts through the API are rejected with `400`; admins set
+them on this page or in an agent definition.
 
 ## Skills
 
