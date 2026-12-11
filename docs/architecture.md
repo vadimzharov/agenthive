@@ -417,16 +417,25 @@ section summarises what's implemented.
 **Identity.** Every request produces one `Identity` value regardless of how
 the user authenticated: `subject` (stable, mode-prefixed: `none:`,
 `local:alice`, `jwt:<issuer>#<sub>`, `header:<user>`), `email`, `name`,
-`via` (`none`, `local`, `proxy-jwt`, `proxy-secret`, `api-key`, or
+`via` (`none`, `local`, `proxy-jwt`, `proxy-secret`, `oidc`, `api-key`, or
 `proxy-token` for terminal/browser path tokens). The authenticator chain is in `internal/apiserver/auth.go`.
 Everything downstream (role, route check, owner check) only sees the
 `Identity`, so adding a new auth mode never touches authorization code.
 
+**OIDC mode.** Unlike `local` accounts or `proxy` mode (which trusts a
+separate authenticating proxy), `oidc` has AgentHive run the OpenID Connect
+authorization-code flow directly with one identity provider. It uses PKCE,
+state and nonce, then creates AgentHive's own signed session cookie. OIDC
+subjects reuse `jwt:<issuer>#<sub>`, so moving from proxy-JWT to OIDC with the
+same issuer preserves ownership.
+
 **Roles.** Two roles: `admin` and `user`. In `auth.mode=none` every caller
 is `admin`. In `auth.mode=local` admins come from
 `auth.local.adminUsers` (htpasswd has no groups). In `auth.mode=proxy`
-admins come from `auth.proxy.adminGroups` (group membership) and
-`auth.proxy.adminUsers` (static list, case-insensitive). Roles are computed
+admins come from `auth.adminGroups` (group membership) and
+`auth.adminUsers` (static list, case-insensitive). The legacy keys
+`auth.proxy.adminGroups` and `auth.proxy.adminUsers` still work for proxy
+mode and take precedence. Roles are computed
 per request from the current configuration, not stored.
 
 **Route access levels.** Every route is registered with a required access

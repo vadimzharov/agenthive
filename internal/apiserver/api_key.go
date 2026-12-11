@@ -153,6 +153,9 @@ func ownerValidForMode(owner string, authMode AuthMode, proxyTrust, proxyIssuer 
 	if authMode == AuthModeLocal {
 		return strings.HasPrefix(owner, "local:")
 	}
+	if authMode == AuthModeOIDC {
+		return proxyTrust == "jwt" && proxyIssuer != "" && strings.HasPrefix(owner, "jwt:"+proxyIssuer+"#")
+	}
 	if authMode == AuthModeProxy {
 		if proxyTrust == "jwt" && proxyIssuer != "" {
 			prefix := "jwt:" + proxyIssuer + "#"
@@ -167,7 +170,7 @@ func ownerValidForMode(owner string, authMode AuthMode, proxyTrust, proxyIssuer 
 }
 
 func (a *APIKeyAuthenticator) resolveRole(key *apikeys.Key) (string, bool) {
-	if a.authMode == AuthModeProxy {
+	if a.authMode == AuthModeProxy || a.authMode == AuthModeOIDC {
 		subject := key.ProxySubject
 		if subject == "" {
 			if strings.HasPrefix(key.Owner, "header:") {

@@ -1,7 +1,4 @@
-# Authentication mode. Only "none" is supported in this chart version.
-# The chart fails at render time if auth.mode is not set or is not "none".
-# "local" (built-in accounts) and "proxy" (an authenticating proxy)
-# come in a later AgentHive version.
+# Authentication mode: "none", "local", "proxy", or "oidc".
 auth:
   mode: ""
   local:
@@ -46,10 +43,49 @@ auth:
       userHeader: Remote-User
       emailHeader: Remote-Email
       groupsHeader: Remote-Groups
-    # Groups whose members are admin users.
-    adminGroups: []
-    # Emails (or usernames for shared-secret mode) that are admin users.
-    adminUsers: []
+  # Groups whose members are admin users. Used by both proxy and OIDC modes.
+  # For proxy mode, auth.proxy.adminGroups also works (legacy).
+  adminGroups: []
+  # Users (by email or username, case-insensitive) that are admin. Used by
+  # both proxy and OIDC modes. For proxy mode, auth.proxy.adminUsers also
+  # works (legacy).
+  adminUsers: []
+  oidc:
+    # OpenID Connect issuer URL (required for auth.mode: oidc).
+    issuerURL: ""
+    # OIDC client ID (required for auth.mode: oidc).
+    clientID: ""
+    # Name of an existing Kubernetes Secret in the release namespace holding
+    # the OIDC client secret under the key "clientSecret" (required for
+    # auth.mode: oidc). The secret is mounted as a file, never exposed as an
+    # environment variable.
+    existingSecret: ""
+    # Full redirect URI registered with the IdP (required for auth.mode: oidc).
+    # Must end with "/api/auth/oidc/callback".
+    redirectURL: ""
+    # OIDC scopes requested on each authorization. "openid" is always required.
+    scopes: [openid, email, profile]
+    # AgentHive session lifetime (12h default). Not tied to the ID token's exp
+    # claim. Role and group changes take effect on next sign-in (up to this
+    # duration after the last sign-in).
+    sessionTTL: 12h
+    # Groups that are allowed to sign in. When set, a user must be a member
+    # of at least one listed group (or match allowedEmailDomains). With a
+    # public IdP such as Google, leaving both this and allowedEmailDomains
+    # empty would allow any account to sign in.
+    allowedGroups: []
+    # Email domains that are allowed to sign in. The email must also have
+    # "email_verified: true" in the ID token; IdPs that don't send this
+    # claim (such as Entra ID) must use allowedGroups instead. When set,
+    # a user must match at least one listed domain (or match allowedGroups).
+    allowedEmailDomains: []
+    # Claim paths for identity extraction. Dotted paths (e.g.
+    # "realm_access.roles") are supported for nested claims.
+    claims:
+      subject: sub
+      email: email
+      name: name
+      groups: groups
   networkPolicy:
     # Only for auth.mode: proxy -- the chart refuses it with local or none.
     # When true, creates a NetworkPolicy on AgentHive's pod allowing

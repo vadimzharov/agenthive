@@ -16,6 +16,7 @@ import (
 	"io/fs"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -67,7 +68,10 @@ type Server struct {
 	// Proxy auth (auth.mode=proxy)
 	proxyAuth Authenticator
 
-	// API keys (local/proxy only, nil in none mode)
+	// OIDC auth (auth.mode=oidc)
+	oidcAuth *OIDCAuthenticator
+
+	// API keys (authenticated modes only, nil in none mode)
 	apiKeyStore          *apikeys.Store
 	instanceKeyResolver  InstanceKeyResolver
 	apiKeyAuthMode       AuthMode // auth mode at time of SetAPIKeyAuth (for cross-mode detection)
@@ -192,14 +196,24 @@ func (s *Server) SetProxyAuth(pa Authenticator) {
 	s.authenticator = pa
 }
 
+func (s *Server) SetOIDCAuth(oa *OIDCAuthenticator) {
+	s.oidcAuth = oa
+	s.authMode = AuthModeOIDC
+	s.authenticator = oa
+}
+
 // SetAPIKeyAuth wires the API key authenticator into the server.
 // It wraps the existing authenticator with an AuthenticatorChain that
 // tries the API key authenticator first, then falls back to the mode
-// authenticator (local/proxy). Only called for local/proxy modes.
+// authenticator (local/proxy/OIDC). Only called for authenticated modes.
 func (s *Server) SetAPIKeyAuth(store *apikeys.Store, adminUsers []string) {
 	s.configuredAdminUsers = append([]string(nil), adminUsers...)
 	s.apiKeyStore = store
 	s.apiKeyAuthMode = s.authMode
+	if s.authMode == AuthModeOIDC && s.oidcAuth != nil {
+		s.apiKeyProxyTrust = "jwt"
+		s.apiKeyProxyIssuer = s.oidcAuth.config.IssuerURL
+	}
 	if s.authMode == AuthModeProxy {
 		if jwt, ok := s.proxyAuth.(*JWTAuthenticator); ok {
 			s.apiKeyProxyTrust = "jwt"
@@ -212,12 +226,17 @@ func (s *Server) SetAPIKeyAuth(store *apikeys.Store, adminUsers []string) {
 	var roleResolver subjectRoleResolver
 	if s.localAuth != nil {
 		roleResolver = s.localAuth
+	} else if s.oidcAuth != nil {
+		roleResolver = s.oidcAuth
 	}
 	keyAuth := NewAPIKeyAuthenticator(store, roleResolver, adminUsers)
 	keyAuth.SetInstanceResolver(provisionerInstanceKeyResolver{s.provisioner})
 	s.instanceKeyResolver = provisionerInstanceKeyResolver{s.provisioner}
 	keyAuth.SetAuthMode(s.authMode)
 	// Pass proxy trust type and issuer for cross-mode key validation.
+	if s.authMode == AuthModeOIDC && s.oidcAuth != nil {
+		keyAuth.SetProxyConfig("jwt", s.oidcAuth.config.IssuerURL)
+	}
 	if s.authMode == AuthModeProxy {
 		if jwt, ok := s.proxyAuth.(*JWTAuthenticator); ok {
 			keyAuth.SetProxyConfig("jwt", jwt.issuer)
@@ -270,12 +289,13 @@ func (s *Server) routes() {
 		writeJSON(w, http.StatusOK, map[string]string{"mode": string(s.authMode)})
 	})
 
-	// Login/logout (auth.mode=local, issue #224) — public routes since
-	// an unauthenticated user needs to reach them.
+	// Login/logout routes are public so unauthenticated clients can reach them.
+	s.route("GET /api/auth/oidc/login", public, s.handleOIDCLogin)
+	s.route("GET /api/auth/oidc/callback", public, s.handleOIDCCallback)
 	s.route("POST /api/auth/login", public, s.handleLogin)
 	s.route("POST /api/auth/logout", public, s.handleLogout)
 
-	// API keys (auth.mode=local/proxy only; 404 in none mode, issue #268)
+	// API keys (auth.mode=local/proxy/oidc only; 404 in none mode, issue #268)
 	s.route("GET /api/auth/keys", user, s.handleListAPIKeys)
 	s.route("POST /api/auth/keys", user, s.handleCreateAPIKey)
 	s.route("DELETE /api/auth/keys/{id}", user, s.handleRevokeAPIKey)
@@ -690,6 +710,15 @@ func docsNotFound(w http.ResponseWriter) {
 // that don't map to a static file, serve index.html so the client-side router
 // can handle them. Paths under /api/ and /assets/ are excluded from the fallback.
 func (s *Server) handleStatic(w http.ResponseWriter, r *http.Request) {
+	if s.authMode == AuthModeOIDC && r.Method == http.MethodGet && acceptsHTML(r) && identityFromContext(r.Context()).Subject == "" {
+		target := "/api/auth/oidc/login"
+		returnPath := safeReturnPath(r.URL.RequestURI())
+		if returnPath != "" {
+			target += "?return=" + url.QueryEscape(returnPath)
+		}
+		http.Redirect(w, r, target, http.StatusFound)
+		return
+	}
 	p := r.URL.Path
 
 	// /assets/ files: long-lived cache; missing asset → 404 (no fallback).
@@ -794,11 +823,31 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 
 // handleLogout delegates to the LocalAuthenticator.
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
+	if s.oidcAuth != nil {
+		s.oidcAuth.HandleLogout(w, r)
+		return
+	}
 	if s.localAuth == nil {
 		writeError(w, http.StatusMethodNotAllowed, errors.New("logout not available in this auth mode"))
 		return
 	}
 	s.localAuth.HandleLogout(w, r)
+}
+
+func (s *Server) handleOIDCLogin(w http.ResponseWriter, r *http.Request) {
+	if s.oidcAuth == nil {
+		writeError(w, http.StatusNotFound, errors.New("OIDC sign-in is not available in this auth mode"))
+		return
+	}
+	s.oidcAuth.HandleLogin(w, r)
+}
+
+func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
+	if s.oidcAuth == nil {
+		writeError(w, http.StatusNotFound, errors.New("OIDC sign-in is not available in this auth mode"))
+		return
+	}
+	s.oidcAuth.HandleCallback(w, r)
 }
 
 // handleListAPIKeys lists API keys for the authenticated user.

@@ -416,7 +416,7 @@ export const api = {
     request("/api/auth/logout", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-    }).then(() => { _authState.loggedIn = false; }),
+    }).then((result) => { _authState.loggedIn = false; return result; }),
   getMe: () => request("/api/auth/me"),
   getAuthConfig: () => request("/api/auth/config"),
   // Deliberately not request(): the version label is cosmetic, so a

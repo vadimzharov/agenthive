@@ -164,7 +164,8 @@ complete definition, choose **Validate**, fix any reported diagnostics, and
 choose **Save**. Then open the Create dialog and create an agent from the new
 definition. **Validate** checks the fields and renders example persistent
 and task agent configuration to catch template errors. The definition appears
-in the Create dialog when it is valid and supports the selected mode.
+under **More** in the Create dialog when it is valid and supports the selected
+mode.
 
 After changing a definition, existing agents may show **Update available**.
 Use Update on those agents to apply the new definition. A custom definition

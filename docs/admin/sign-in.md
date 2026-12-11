@@ -7,9 +7,10 @@ required, with no default:
 |---|---|---|
 | `none` | Nobody signs in; whoever reaches the UI or API is an admin. | Only you can reach AgentHive: a port-forward, a VPN, a home lab. |
 | `local` | Built-in accounts, with a login page. | A small team, no identity provider. |
-| `proxy` | Whoever your authenticating proxy lets through (oauth2-proxy, Pomerium, Cloudflare Access, ...). | You already have single sign-on. |
+| `oidc` | Whoever your identity provider lets through (Keycloak, Dex, Okta, Entra ID, Google, Authentik, ...). | You want single sign-on without deploying a separate proxy. |
+| `proxy` | Whoever your authenticating proxy lets through (oauth2-proxy, Pomerium, Cloudflare Access, ...). | You already have an authenticating proxy in front of other services. |
 
-In `local` and `proxy` mode, AgentHive has users with an **admin** or
+In `local`, `oidc` and `proxy` mode, AgentHive has users with an **admin** or
 **user** role, and users see only their own agents, credentials,
 repositories and saved configs; see
 [Users and access](users-and-access.md). In `none` mode, none of that
@@ -69,9 +70,9 @@ for the details.
 
 With `auth.mode=proxy`, an authenticating proxy in front of AgentHive signs
 people in and tells AgentHive who they are. Admins are the members of
-`adminGroups` or the users listed in `adminUsers` (by email or username);
-setting neither is an error. There are two ways for AgentHive to trust the
-proxy.
+`auth.adminGroups` or the users listed in `auth.adminUsers` (by email or
+username); setting neither is an error. There are two ways for AgentHive to
+trust the proxy.
 
 **`trust: jwt` (recommended).** The proxy forwards the signed ID token,
 and AgentHive checks its signature against your identity provider's keys:
@@ -92,8 +93,8 @@ auth:
         email: email
         name: name
         groups: groups              # or "realm_access.roles" for Keycloak
-    adminGroups: [hive-admins]     # groups that are admin
-    adminUsers: [alice@example.com] # users that are admin (break-glass)
+    adminGroups: [hive-admins]     # groups that are admin (auth.adminGroups)
+    adminUsers: [alice@example.com] # users that are admin (auth.adminUsers)
 ```
 
 **`trust: sharedSecret` (fallback).** The proxy sends a secret value in a
@@ -160,6 +161,116 @@ upstream, or through your ingress's `auth_request`) with:
 To let only the proxy reach AgentHive, see
 [Network isolation](network.md#restrict-who-can-reach-agenthive).
 
+## OIDC mode {#oidc-mode}
+
+With `auth.mode=oidc`, AgentHive itself handles sign-in through an OpenID
+Connect identity provider (Keycloak, Dex, Okta, Entra ID, Google,
+Authentik, ...). No separate authenticating proxy is needed. AgentHive runs
+the authorization-code flow with PKCE, verifies the ID token's signature
+against the provider's keys, and keeps its own session cookie.
+
+### Setup
+
+1. **Register a client** at your identity provider. The redirect URI is
+   `https://<agenthive-host>/api/auth/oidc/callback`. Use the
+   authorization-code flow with PKCE.
+
+2. **Create a Kubernetes Secret** with the client secret:
+   ```sh
+   kubectl -n agenthive create secret generic agenthive-oidc \
+     --from-literal=clientSecret='<your-client-secret>'
+   ```
+
+3. **Set the Helm values:**
+   ```yaml
+   auth:
+     mode: oidc
+     oidc:
+       issuerURL: https://sso.example.com/realms/x
+       clientID: agenthive
+       existingSecret: agenthive-oidc
+       redirectURL: https://agenthive.example.com/api/auth/oidc/callback
+       scopes: [openid, email, profile, groups]
+     adminGroups: [hive-admins]
+     adminUsers: [alice@example.com]
+   ```
+
+### Claims mapping
+
+By default, AgentHive reads `sub`, `email`, `name`, and `groups` from the
+ID token. For providers that nest group claims, use dotted notation:
+
+```yaml
+auth:
+  oidc:
+    claims:
+      groups: realm_access.roles    # Keycloak
+```
+
+### Admin users
+
+Admins are the members of `auth.adminGroups` (group membership) or the users
+listed in `auth.adminUsers` (by email or username, case-insensitive). At
+least one must be set. These values are shared with proxy mode: the same
+`auth.adminGroups` and `auth.adminUsers` work for both.
+
+### Restricting sign-in
+
+With a public identity provider such as Google, any account could sign in
+and get a user record. Restrict who may sign in with
+`auth.oidc.allowedGroups` and/or `auth.oidc.allowedEmailDomains`:
+
+```yaml
+auth:
+  oidc:
+    allowedGroups: [engineering]
+    # or:
+    # allowedEmailDomains: [example.com]
+```
+
+When either is set, a user must match at least one listed group or domain;
+anyone else is refused after the callback with a clear error page. The
+chart's NOTES print a warning when both are empty.
+
+**Email-domain matching requires `email_verified: true`** in the ID token.
+If the claim is missing or false, the domain is not matched. Identity
+providers that don't send `email_verified` (such as Entra ID) must use
+`allowedGroups` instead.
+
+### Session lifetime
+
+The AgentHive session cookie lasts 12 hours by default
+(`auth.oidc.sessionTTL`). There are no refresh tokens: when the session
+expires, the user signs in again (with an active identity provider session,
+that's a silent redirect). Role and group changes take effect on the next
+sign-in, so up to the session lifetime after the last sign-in.
+
+### Sign-out
+
+The **Logout** button ends the AgentHive session and optionally redirects
+to the identity provider for RP-initiated logout (via the
+`end_session_endpoint` from discovery).
+
+### One identity provider per install
+
+AgentHive supports one identity provider per install. To federate several
+providers, put Dex or Keycloak in front and configure AgentHive to use that
+federation layer.
+
+### When the identity provider is unreachable
+
+AgentHive retries OIDC discovery in the background with capped exponential
+backoff. Until discovery succeeds, the sign-in flow shows a retry page.
+Existing sessions, API keys, and running agents keep working — they don't
+depend on the identity provider.
+
+### Troubleshooting
+
+If sign-in fails, the callback error page shows the identity provider's
+error code (such as `access_denied`). Check AgentHive's server log for a
+line starting with `oidc:` that records the refusal reason, the provider
+error, and the subject (when known).
+
 ## Switching auth.mode on an existing install {#switching-authmode}
 
 Everything a user owns (agents, credentials, repositories, saved configs) is
@@ -168,12 +279,15 @@ stored under their *identity*, and the identity depends on the mode:
 or `header:<user>` in `proxy` mode. Switching modes gives every user a new
 identity:
 
-- **`none` → `local` or `proxy`:** everything stays owned by `none:`
-  ("Unowned", visible to admins only). Admins hand things out with
+- **`none` → `local`, `oidc`, or `proxy`:** everything stays owned by
+  `none:` ("Unowned", visible to admins only). Admins hand things out with
   **Change owner**, sharing, or the bulk move below (from `none:`).
 - **`local` ↔ `proxy` (either direction):** things stay owned by the old
   identities, which nobody can sign in as any more. Users see nothing of
   theirs until an admin moves it.
+- **`proxy` (JWT) → `oidc` with the same IdP:** ownership is preserved
+  because both modes use the same identity format (`jwt:<issuer>#<sub>`).
+  No object move is needed: users sign in and see their things as before.
 
 To move a user's things to their new identity:
 

@@ -336,24 +336,115 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
 
+  /api/auth/oidc/login:
+    get:
+      operationId: startOIDCLogin
+      x-agenthive-access-level: public
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Start OIDC sign-in
+      description: >
+        Starts the OIDC authorization-code flow, sets a short-lived signed
+        state cookie, and redirects to the identity provider. Available only
+        when `auth.mode=oidc`; otherwise returns 404. An optional same-origin
+        `return` path is restored after successful sign-in.
+      tags: [Auth]
+      parameters:
+        - name: return
+          in: query
+          required: false
+          schema: {type: string}
+          description: Same-origin path to return to after sign-in.
+      responses:
+        "302":
+          description: Redirect to the identity provider.
+          headers:
+            Set-Cookie:
+              description: Short-lived, HttpOnly OIDC state cookie scoped to the callback.
+              schema: {type: string}
+            Location:
+              schema: {type: string, format: uri}
+        "503":
+          description: Identity provider discovery is not currently available.
+  /api/auth/oidc/callback:
+    get:
+      operationId: finishOIDCLogin
+      x-agenthive-access-level: public
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Complete OIDC sign-in
+      description: >
+        Handles the identity provider callback, validates state, nonce and the
+        ID token, sets the AgentHive session cookie, and redirects to the saved
+        return path. Invalid or refused sign-ins render an error page with a
+        retry link. Available only when `auth.mode=oidc`; otherwise returns 404.
+      tags: [Auth]
+      parameters:
+        - name: code
+          in: query
+          required: false
+          schema: {type: string}
+        - name: state
+          in: query
+          required: false
+          schema: {type: string}
+        - name: error
+          in: query
+          required: false
+          schema: {type: string}
+          description: Identity provider error code, shown on the sign-in failure page.
+        - name: error_description
+          in: query
+          required: false
+          schema: {type: string}
+          description: Identity provider error detail, escaped before display.
+      responses:
+        "302":
+          description: Successful sign-in; redirect to the saved return path.
+          headers:
+            Set-Cookie:
+              description: AgentHive session cookie.
+              schema: {type: string}
+            Location:
+              schema: {type: string}
+        "401":
+          description: Sign-in failed; an HTML page includes a retry link.
+          content:
+            text/html:
+              schema: {type: string}
+        "503":
+          description: Identity provider discovery is not currently available.
+          content:
+            text/html:
+              schema: {type: string}
+
   /api/auth/logout:
     post:
       operationId: logout
       x-agenthive-access-level: public
       x-agenthive-read-only-api-key-allowed: false
-      summary: Log out (local auth)
+      summary: Log out
       description: >
-        Clears the `agenthive-session` cookie by setting it to an empty
-        value with a past expiry. Returns 204 with no body. Public because
-        a logged-in user must be able to reach it. The request body is
-        ignored. Only available when `auth.mode=local`; returns 405 in
-        other modes.
+        Clears the `agenthive-session` cookie. In `auth.mode=local`, returns
+        204 with no body. In `auth.mode=oidc`, returns 200 with an optional
+        identity-provider `logoutURL` for RP-initiated logout. Public because
+        a logged-in user must be able to reach it. The request body is ignored.
+        Other modes return 405.
       tags: [Auth]
       responses:
+        "200":
+          description: OIDC session cleared; `logoutURL` may be empty if the provider has no logout endpoint.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  logoutURL:
+                    type: string
+                    description: Optional identity-provider logout URL.
+                required: [logoutURL]
         "204":
           description: >
-            Session cleared. The `agenthive-session` cookie is set to an
-            empty value with `Max-Age=0` and a past `Expires` date.
+            Local session cleared. The `agenthive-session` cookie is set to
+            an empty value with `Max-Age=0` and a past `Expires` date.
           headers:
             Set-Cookie:
               description: >
@@ -362,7 +453,7 @@ paths:
               schema:
                 type: string
         "405":
-          description: Local logout is not available in the current auth mode.
+          description: Logout is not available in the current auth mode.
           content:
             application/json:
               schema:
@@ -405,8 +496,8 @@ paths:
       x-agenthive-read-only-api-key-allowed: false
       summary: Authentication configuration
       description: >
-        Returns the current authentication mode (`none`, `local`, or
-        `proxy`). Used by the SPA to determine which login flow to show
+        Returns the current authentication mode (`none`, `local`, `proxy`, or
+        `oidc`). Used by the SPA to determine which login flow to show
         before attempting to authenticate. No authentication required.
         Read-only API keys are denied — this endpoint is for unauthenticated
         callers configuring the UI.
@@ -887,7 +978,9 @@ paths:
         (400), so lineage is limited to one child level.
         Enabled capability sidecars cannot declare a container port already
         used by another enabled capability sidecar or an AgentHive pod
-        container; such collisions return 400.
+        container; such collisions return 400. The agent definition's
+        `modes` field restricts which modes are allowed; creating an
+        instance in a mode not listed returns 400.
       tags:
         - Instances
       security:
@@ -1339,7 +1432,9 @@ paths:
         409; requesting retained volumes or enabling `agenthive-access` on
         the child returns 400. Enabled capability sidecars cannot declare a
         container port already used by another enabled capability sidecar
-        or an AgentHive pod container; such collisions return 400.
+        or an AgentHive pod container; such collisions return 400. The agent
+        definition's `modes` field restricts which modes are allowed; a mode
+        not listed returns 400.
       tags: [Instances]
       security:
         - cookieAuth: []
@@ -6599,7 +6694,7 @@ components:
         Response from `GET /api/auth/me`. Describes the authenticated
         caller. In `auth.mode=none` the subject is `none:` and role is
         `admin`. The `via` field indicates how the caller authenticated:
-        `none`, `local`, `proxy-jwt`, `proxy-secret`, or `api-key`.
+        `none`, `local`, `proxy-jwt`, `proxy-secret`, `oidc`, or `api-key`.
       properties:
         subject:
           type: string
@@ -6615,10 +6710,10 @@ components:
           description: Computed role (`admin` or `user`).
         mode:
           type: string
-          description: Current auth mode (`none`, `local`, `proxy`).
+          description: Current auth mode (`none`, `local`, `proxy`, `oidc`).
         via:
           type: string
-          description: Authentication method (`none`, `local`, `proxy-jwt`, `proxy-secret`, `api-key`).
+          description: Authentication method (`none`, `local`, `proxy-jwt`, `proxy-secret`, `oidc`, `api-key`).
       required:
         - subject
         - role
@@ -6634,7 +6729,7 @@ components:
       properties:
         mode:
           type: string
-          description: Current auth mode (`none`, `local`, `proxy`).
+          description: Current auth mode (`none`, `local`, `proxy`, `oidc`).
       required:
         - mode
 

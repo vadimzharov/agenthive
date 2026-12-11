@@ -81,9 +81,11 @@ it up is covered in [Sign-in setup](../admin/sign-in.md).
       only read when the secret matches. Weaker than JWT mode: one static
       value, which leaks if anything logs request headers.
 
-    Roles are computed per request from `auth.proxy.adminGroups` (group
-    membership) and `auth.proxy.adminUsers` (email or username match,
-    case-insensitive). Both empty is a startup failure. The shared secret
+    Roles are computed per request from `auth.adminGroups` (group
+    membership) and `auth.adminUsers` (email or username match,
+    case-insensitive). The legacy keys `auth.proxy.adminGroups` and
+    `auth.proxy.adminUsers` still work for proxy mode and take precedence.
+    Both empty is a startup failure. The shared secret
     is read once at startup (restart on rotation).
 
     **Proxy configuration:** The proxy must skip authentication for the
@@ -136,6 +138,36 @@ it up is covered in [Sign-in setup](../admin/sign-in.md).
   unset). Agent instance public hostnames (`hive-<id>-tty.<domain>`) share
   the parent domain, and a cookie scoped to `.example.com` would be sent
   directly to agent pods, bypassing AgentHive's proxy entirely.
+
+### OIDC mode
+
+- **OIDC mode (`auth.mode=oidc`).** AgentHive runs the OpenID Connect
+  authorization-code flow with PKCE. `state` and `nonce` are kept in a
+  short-lived signed cookie (10-minute expiry, path-scoped to the callback
+  route) and verified in constant time on callback. The PKCE code verifier
+  follows the same pattern. The ID token is verified against the issuer's
+  JWKS: only RS*, ES*, and PS* algorithms are accepted; `none` and HMAC
+  variants are rejected. The `iss`, `aud`, `exp`, and `nonce` claims are
+  validated.
+
+  The client secret is stored in a Kubernetes Secret and mounted as a
+  read-only file (`AGENTHIVE_OIDC_CLIENT_SECRET_FILE`); it is never exposed
+  as an environment variable or logged. OIDC discovery runs in the background
+  with capped exponential backoff on startup; until it succeeds, the sign-in
+  flow returns a retry page. Existing sessions, API keys, and running agents
+  are unaffected.
+
+  Access control uses `auth.oidc.allowedGroups` and/or
+  `auth.oidc.allowedEmailDomains` to restrict who may sign in. Email-domain
+  matching requires `email_verified: true` in the ID token; missing or false
+  values are rejected. Callback refusals are logged (with the reason, subject,
+  and provider error code) without exposing tokens, codes, or the client
+  secret.
+
+  AgentHive's session cookie (`agenthive-session`) is signed with
+  HMAC-SHA256, marked `HttpOnly`, `Secure`, and `SameSite=Lax`, and lasts
+  for the configured `sessionTTL` (12 hours by default). There are no
+  refresh tokens.
 
 ### API keys {#api-key-threat-model}
 

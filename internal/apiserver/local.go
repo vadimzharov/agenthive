@@ -2,7 +2,6 @@ package apiserver
 
 import (
 	"context"
-	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -401,7 +400,6 @@ func (la *LocalAuthenticator) verifySession(cookieValue string) (Identity, error
 	}
 
 	payloadB64 := cookieValue[:dotIdx]
-	macB64 := cookieValue[dotIdx+1:]
 
 	// Decode payload.
 	payload, err := base64.RawURLEncoding.DecodeString(payloadB64)
@@ -409,16 +407,8 @@ func (la *LocalAuthenticator) verifySession(cookieValue string) (Identity, error
 		return Identity{}, errors.New("invalid session cookie payload")
 	}
 
-	// Decode MAC.
-	expectedMAC, err := base64.RawURLEncoding.DecodeString(macB64)
-	if err != nil {
-		return Identity{}, errors.New("invalid session cookie MAC")
-	}
-
-	// Verify MAC.
-	mac := hmacSHA256(la.sessionKey, []byte(payloadB64))
-	if !hmac.Equal(mac, expectedMAC) {
-		return Identity{}, errors.New("invalid session cookie MAC")
+	if _, err := verifySignedSession(cookieValue, la.sessionKey); err != nil {
+		return Identity{}, err
 	}
 
 	// Parse payload JSON.
@@ -470,12 +460,7 @@ func mintSession(username, hashFingerprint string, signingKey []byte) string {
 	}
 
 	payloadBytes, _ := json.Marshal(payload)
-	payloadB64 := base64.RawURLEncoding.EncodeToString(payloadBytes)
-
-	mac := hmacSHA256(signingKey, []byte(payloadB64))
-	macB64 := base64.RawURLEncoding.EncodeToString(mac)
-
-	return payloadB64 + "." + macB64
+	return signSessionPayload(payloadBytes, signingKey)
 }
 
 // Rate limiter methods.

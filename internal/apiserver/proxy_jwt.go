@@ -102,7 +102,10 @@ func (a *JWTAuthenticator) Auth(r *http.Request) (Identity, error) {
 		log.Printf("JWT auth failed: reason=claim_parse_error err=%v", err)
 		return Identity{}, errors.New("failed to parse JWT claims")
 	}
+	return a.identityFromClaims(claims)
+}
 
+func (a *JWTAuthenticator) identityFromClaims(claims map[string]interface{}) (Identity, error) {
 	sub := getStringClaim(claims, a.claims.Subject)
 	if sub == "" {
 		log.Printf("JWT auth failed: reason=missing_subject")
@@ -111,9 +114,7 @@ func (a *JWTAuthenticator) Auth(r *http.Request) (Identity, error) {
 	email := getStringClaim(claims, a.claims.Email)
 	name := getStringClaim(claims, a.claims.Name)
 	groups := getGroupsClaim(claims, a.claims.Groups)
-
 	role := computeProxyRole(sub, email, groups, a.adminGroups, a.adminUsers)
-
 	return Identity{
 		Subject: "jwt:" + a.issuer + "#" + sub,
 		Email:   email,

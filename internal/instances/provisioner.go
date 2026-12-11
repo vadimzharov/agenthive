@@ -230,6 +230,25 @@ func (p *Provisioner) validateAgentDefinition(ctx context.Context, agentType Age
 	return nil
 }
 
+// validateAgentDefinitionMode rejects a mode the agent's definition doesn't
+// list in spec.modes (#865). Returns nil when the definition isn't found or
+// has no modes (backward compatible: missing modes means both are supported).
+func (p *Provisioner) validateAgentDefinitionMode(ctx context.Context, agentType AgentType, mode string) error {
+	def, ok := p.validAgentDefinition(ctx, agentType)
+	if !ok {
+		return nil
+	}
+	if len(def.Spec.Modes) == 0 {
+		return nil
+	}
+	for _, m := range def.Spec.Modes {
+		if m == mode {
+			return nil
+		}
+	}
+	return fmt.Errorf("agent %q does not support %s mode (supported: %s)", def.Spec.DisplayName, mode, strings.Join(def.Spec.Modes, ", "))
+}
+
 // agentProfile reads the validated definition at the runtime boundary. The
 // legacy registry fallback is only for isolated unit fixtures without an
 // injected definition client; production instances use validated definitions.
@@ -425,6 +444,9 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	mode := firstNonEmpty(req.Mode, "persistent")
 	if mode != "persistent" && mode != "task" {
 		return nil, fmt.Errorf(`mode must be "persistent" or "task" (or omitted), got %q`, mode)
+	}
+	if err := p.validateAgentDefinitionMode(ctx, agentType, mode); err != nil {
+		return nil, err
 	}
 	toolsDeliveryMode := firstNonEmpty(capabilityToolboxDelivery(req.Capabilities), "copy")
 	if toolsDeliveryMode != "copy" && toolsDeliveryMode != "image-volume" {
@@ -666,8 +688,8 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	if err := p.validateAgentHiveAccessSettings(ctx, spec.Capabilities); err != nil {
 		return nil, err
 	}
-	if (agenthiveAccessCapability{}).Enabled(spec) && p.cfg.AuthMode != "local" && p.cfg.AuthMode != "proxy" {
-		return nil, fmt.Errorf("agenthive-access requires authentication (auth.mode local or proxy)")
+	if (agenthiveAccessCapability{}).Enabled(spec) && p.cfg.AuthMode != "local" && p.cfg.AuthMode != "proxy" && p.cfg.AuthMode != "oidc" {
+		return nil, fmt.Errorf("agenthive-access requires authentication (auth.mode local, proxy or oidc)")
 	}
 	definition, err := p.agentDefinition(ctx, agentType)
 	if err != nil {
@@ -1151,14 +1173,17 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 	if err := p.validateAgentHiveAccessSettings(ctx, req.Capabilities); err != nil {
 		return checkCreateWarnings{}, err
 	}
-	if _, enabled := req.Capabilities["agenthive-access"]; enabled && p.cfg.AuthMode != "local" && p.cfg.AuthMode != "proxy" {
-		return checkCreateWarnings{}, fmt.Errorf("agenthive-access requires authentication (auth.mode local or proxy)")
+	if _, enabled := req.Capabilities["agenthive-access"]; enabled && p.cfg.AuthMode != "local" && p.cfg.AuthMode != "proxy" && p.cfg.AuthMode != "oidc" {
+		return checkCreateWarnings{}, fmt.Errorf("agenthive-access requires authentication (auth.mode local, proxy or oidc)")
 	}
 	checkAgentType, err := resolveAgentType(req.AgentType)
 	if err != nil {
 		return checkCreateWarnings{}, err
 	}
 	if err := p.validateAgentDefinition(ctx, checkAgentType); err != nil {
+		return checkCreateWarnings{}, err
+	}
+	if err := p.validateAgentDefinitionMode(ctx, checkAgentType, firstNonEmpty(req.Mode, "persistent")); err != nil {
 		return checkCreateWarnings{}, err
 	}
 	defaultCPU, defaultMemory, defaultLimit, err := p.agentSettings.GetResourceDefaults(ctx, checkAgentType)
@@ -1415,8 +1440,8 @@ func (p *Provisioner) CheckUpdateAvailable(ctx context.Context, id string, req U
 	if err := validateCapabilities(proposed, proposed.AgentType); err != nil {
 		return checkCreateWarnings{}, err
 	}
-	if (agenthiveAccessCapability{}).Enabled(proposed) && p.cfg.AuthMode != "local" && p.cfg.AuthMode != "proxy" {
-		return checkCreateWarnings{}, fmt.Errorf("agenthive-access requires authentication (auth.mode local or proxy)")
+	if (agenthiveAccessCapability{}).Enabled(proposed) && p.cfg.AuthMode != "local" && p.cfg.AuthMode != "proxy" && p.cfg.AuthMode != "oidc" {
+		return checkCreateWarnings{}, fmt.Errorf("agenthive-access requires authentication (auth.mode local, proxy or oidc)")
 	}
 	if err := p.validateAgentEnvNames(ctx, proposed); err != nil {
 		return checkCreateWarnings{}, err
@@ -1980,8 +2005,8 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	if err := p.validateAgentHiveAccessSettings(ctx, spec.Capabilities); err != nil {
 		return nil, err
 	}
-	if (agenthiveAccessCapability{}).Enabled(spec) && p.cfg.AuthMode != "local" && p.cfg.AuthMode != "proxy" {
-		return nil, fmt.Errorf("agenthive-access requires authentication (auth.mode local or proxy)")
+	if (agenthiveAccessCapability{}).Enabled(spec) && p.cfg.AuthMode != "local" && p.cfg.AuthMode != "proxy" && p.cfg.AuthMode != "oidc" {
+		return nil, fmt.Errorf("agenthive-access requires authentication (auth.mode local, proxy or oidc)")
 	}
 	tagsChanged := !slicesEqualStrings(spec.Tags, existing.Tags)
 	protectionChanged := spec.DeletionProtection != existing.DeletionProtection

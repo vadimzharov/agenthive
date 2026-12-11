@@ -8,6 +8,12 @@ are required or only used when their feature is enabled. See
 [chart source](https://github.com/vadimzharov/agenthive/blob/main/charts/agenthive/values.yaml)
 for comments and examples.
 
+`auth.adminGroups` and `auth.adminUsers` are shared between proxy and OIDC
+modes: members of a listed group, or users on the static list (by email or
+username, case-insensitive), get the admin role. The legacy keys
+`auth.proxy.adminGroups` and `auth.proxy.adminUsers` still work for proxy mode
+installs and take precedence.
+
 `auth.networkPolicy.enabled` is valid only with `auth.mode: proxy`. The chart
 rejects it with `local` or `none` because it prevents requests from bypassing
 the authenticating proxy.
@@ -50,8 +56,20 @@ or Kubernetes Secret and key in the AgentHive namespace. See
 | `auth.proxy.sharedSecret.userHeader` | `Remote-User` |
 | `auth.proxy.sharedSecret.emailHeader` | `Remote-Email` |
 | `auth.proxy.sharedSecret.groupsHeader` | `Remote-Groups` |
-| `auth.proxy.adminGroups` | `[]` |
-| `auth.proxy.adminUsers` | `[]` |
+| `auth.adminGroups` | `[]` |
+| `auth.adminUsers` | `[]` |
+| `auth.oidc.issuerURL` | *(empty)* |
+| `auth.oidc.clientID` | *(empty)* |
+| `auth.oidc.existingSecret` | *(empty)* |
+| `auth.oidc.redirectURL` | *(empty)* |
+| `auth.oidc.scopes` | `[openid, email, profile]` |
+| `auth.oidc.sessionTTL` | `12h` |
+| `auth.oidc.allowedGroups` | `[]` |
+| `auth.oidc.allowedEmailDomains` | `[]` |
+| `auth.oidc.claims.subject` | `sub` |
+| `auth.oidc.claims.email` | `email` |
+| `auth.oidc.claims.name` | `name` |
+| `auth.oidc.claims.groups` | `groups` |
 | `auth.networkPolicy.enabled` | `false` |
 | `auth.networkPolicy.from` | `[]` |
 
