@@ -500,16 +500,22 @@ func TestOIDCSessionExpiryAndLogout(t *testing.T) {
 	}
 }
 
-func TestOIDCUnauthenticatedHTMLRedirectAndAPI401(t *testing.T) {
+func TestOIDCUnauthenticatedHTMLServesSignInAppAndAPI401(t *testing.T) {
 	provider := newFakeOIDCProvider(t)
 	auth := provider.authenticator(t, time.Hour, nil, nil, nil)
-	server := oidcHTTPServer(t, auth)
+	server := newTestServer(t).Server
+	server.routes()
+	server.SetOIDCAuth(auth)
+	server.webDir = t.TempDir()
+	if err := os.WriteFile(server.webDir+"/index.html", []byte("AgentHive sign-in app"), 0644); err != nil {
+		t.Fatal(err)
+	}
 	page := httptest.NewRequest(http.MethodGet, "/agents", nil)
 	page.Header.Set("Accept", "text/html")
 	pageRec := httptest.NewRecorder()
 	server.ServeHTTP(pageRec, page)
-	if pageRec.Code != http.StatusFound || !strings.HasPrefix(pageRec.Header().Get("Location"), "/api/auth/oidc/login?return=") {
-		t.Fatalf("page status/location = %d %q", pageRec.Code, pageRec.Header().Get("Location"))
+	if pageRec.Code != http.StatusOK || !strings.Contains(pageRec.Body.String(), "AgentHive sign-in app") {
+		t.Fatalf("page status/body = %d %q", pageRec.Code, pageRec.Body.String())
 	}
 	api := httptest.NewRequest(http.MethodGet, "/api/auth/me", nil)
 	api.Header.Set("Accept", "text/html")

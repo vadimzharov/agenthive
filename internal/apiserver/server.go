@@ -716,15 +716,6 @@ func docsNotFound(w http.ResponseWriter) {
 // that don't map to a static file, serve index.html so the client-side router
 // can handle them. Paths under /api/ and /assets/ are excluded from the fallback.
 func (s *Server) handleStatic(w http.ResponseWriter, r *http.Request) {
-	if s.authMode == AuthModeOIDC && r.Method == http.MethodGet && acceptsHTML(r) && identityFromContext(r.Context()).Subject == "" {
-		target := "/api/auth/oidc/login"
-		returnPath := safeReturnPath(r.URL.RequestURI())
-		if returnPath != "" {
-			target += "?return=" + url.QueryEscape(returnPath)
-		}
-		http.Redirect(w, r, target, http.StatusFound)
-		return
-	}
 	p := r.URL.Path
 
 	// /assets/ files: long-lived cache; missing asset → 404 (no fallback).
