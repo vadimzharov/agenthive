@@ -306,7 +306,12 @@ func (a *OIDCAuthenticator) identityFromClaims(claims map[string]interface{}) (I
 	if !a.isAllowed(claims, groups, email) {
 		return Identity{}, false
 	}
-	return Identity{Subject: "jwt:" + a.config.IssuerURL + "#" + sub, Email: email, Name: name, Groups: groups, Via: "oidc", Role: computeProxyRole(sub, email, groups, a.config.AdminGroups, a.config.AdminUsers)}, true
+	emailVerified, _ := resolveClaimPath(claims, "email_verified").(bool)
+	roleEmail := email
+	if !emailVerified {
+		roleEmail = ""
+	}
+	return Identity{Subject: "jwt:" + a.config.IssuerURL + "#" + sub, Email: email, EmailVerified: emailVerified, Name: name, Groups: groups, Via: "oidc", Role: computeProxyRole(sub, roleEmail, groups, a.config.AdminGroups, a.config.AdminUsers)}, true
 }
 
 func (a *OIDCAuthenticator) isAllowed(claims map[string]interface{}, groups []string, email string) bool {
@@ -380,7 +385,7 @@ func (a *OIDCAuthenticator) verifySession(value string) (Identity, error) {
 	if time.Now().Unix() > session.Expiry {
 		return Identity{}, errors.New("session expired")
 	}
-	return Identity{Subject: session.Subject, Email: session.Email, Name: session.Name, Groups: session.Groups, Role: session.Role, Via: "oidc"}, nil
+	return Identity{Subject: session.Subject, Email: session.Email, EmailVerified: session.EmailVerified, Name: session.Name, Groups: session.Groups, Role: session.Role, Via: "oidc"}, nil
 }
 
 func (a *OIDCAuthenticator) mintState(state oidcState) (string, error) {
@@ -407,17 +412,18 @@ func (a *OIDCAuthenticator) verifyState(value string) (oidcState, error) {
 }
 
 type oidcSessionPayload struct {
-	Subject string   `json:"s"`
-	Email   string   `json:"m,omitempty"`
-	Name    string   `json:"n,omitempty"`
-	Groups  []string `json:"g,omitempty"`
-	Role    string   `json:"r"`
-	Via     string   `json:"v"`
-	Expiry  int64    `json:"e"`
+	Subject       string   `json:"s"`
+	Email         string   `json:"m,omitempty"`
+	EmailVerified bool     `json:"mv,omitempty"`
+	Name          string   `json:"n,omitempty"`
+	Groups        []string `json:"g,omitempty"`
+	Role          string   `json:"r"`
+	Via           string   `json:"v"`
+	Expiry        int64    `json:"e"`
 }
 
 func mintOIDCSession(id Identity, ttl time.Duration, key []byte) (string, error) {
-	payload, err := json.Marshal(oidcSessionPayload{Subject: id.Subject, Email: id.Email, Name: id.Name, Groups: id.Groups, Role: id.Role, Via: "oidc", Expiry: time.Now().Add(ttl).Unix()})
+	payload, err := json.Marshal(oidcSessionPayload{Subject: id.Subject, Email: id.Email, EmailVerified: id.EmailVerified, Name: id.Name, Groups: id.Groups, Role: id.Role, Via: "oidc", Expiry: time.Now().Add(ttl).Unix()})
 	if err != nil {
 		return "", err
 	}

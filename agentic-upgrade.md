@@ -531,18 +531,27 @@ land:
   tools images from the Harness catalog. The runtime-class default applies to every
   create.
 - **Non-admin users no longer see Settings and Harness.** These pages are
-  admin-only in `local`/`proxy` mode.
-- **Switching between `local` and `proxy` (either way) changes every
-  user's identity.** Ownership is stored by subject: `local:alice` and
-  `jwt:<issuer>#<sub>` are different owners even for the same person, so
-  after the switch users don't see the agents, credentials, repositories
-  and saved configs they had, and admins can't share or reassign them one by
-  one. After switching: have each user sign in once, then move their old
-  subject's objects to the new one -- **Settings → Owners → Move to…**, or
-  `POST /api/owners/rekey` ([API reference](docs/api/)) with `dryRun` first. Owners that
-  can't sign in under the new mode are marked there. Plan this with the
-  user before switching; on an existing install, list the owners first
-  (`GET /api/owners`) so you know which subjects need moving.
+  admin-only in `local`/`oidc`/`proxy` mode.
+- **Switching auth modes can change every user's identity.** Before
+  switching to `oidc` or `proxy`, set `auth.adminGroups` and/or
+  `auth.adminUsers` for the identity provider; the local `admin` account
+  cannot sign in in those modes, and the chart requires an admin mapping.
+  Moving away from `local` leaves the local users Secret in place. Switching
+  between `local` and `oidc`, `local` and `proxy`, or `oidc` and `proxy` with
+  a different identity leaves resources under their old subjects. For
+  example, `local:alice` and `jwt:<issuer>#<sub>` are different owners even
+  for the same person. Users don't see their agents, credentials,
+  repositories and saved configs until an admin moves them. After switching,
+  have each user sign in once, then move their old subject's objects to the
+  new one -- **Settings → Owners → Move to…**, or
+  `POST /api/owners/rekey` ([API reference](docs/api/)) with `dryRun` first.
+  OIDC and proxy JWT mode with the same issuer use the same identity, so
+  those switches preserve ownership and API keys. When a switch changes
+  identity, existing API keys stop authenticating and users must create new
+  ones. Plan this with the user before switching; on
+  an existing install, list the owners first (`GET /api/owners`) so you know
+  which subjects need moving. See [Switching auth.mode](docs/admin/sign-in.md#switching-authmode)
+  for the full guide.
 - **Network policy setting (v0.7.2+).** The first start of v0.7.2 or later
   stores the live setting from `networkPolicy.mode` and
   `networkPolicy.ingressFrom`. From then on the stored setting wins: change

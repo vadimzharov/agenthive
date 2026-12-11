@@ -65,7 +65,7 @@ some systems expose process arguments to other users.
 ```sh
 AH_URL='https://agenthive.example.test'
 INSTANCE_ID='bcdfghjklmnp'
-# Set AH_TOKEN securely when auth.mode is local or proxy.
+# Set AH_TOKEN securely when auth.mode is local, OIDC or proxy.
 ```
 
 ## Terminal and browser

@@ -1048,7 +1048,7 @@ func (s *Server) handleCreateAPIKey(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Create key
-	key, err := s.apiKeyStore.Create(r.Context(), id.Subject, id.Email, id.Name, req.Scope, expiresAt, req.Name)
+	key, err := s.apiKeyStore.CreateWithEmailVerification(r.Context(), id.Subject, id.Email, id.EmailVerified, id.Name, req.Scope, expiresAt, req.Name)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return

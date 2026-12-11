@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -338,6 +339,69 @@ func TestOIDCAllowedVerifiedEmailDomainAndAdminGroup(t *testing.T) {
 	provider.claims["groups"] = []interface{}{"users"}
 	if _, allowed := auth.identityFromClaims(provider.claims); !allowed {
 		t.Fatal("matching group should allow sign-in independently of email verification")
+	}
+}
+
+func TestOIDCAdminUsersRequiresVerifiedEmail(t *testing.T) {
+	provider := newFakeOIDCProvider(t)
+	provider.claims["groups"] = []interface{}{"users"}
+	auth := provider.authenticator(t, time.Hour, nil, nil, nil)
+	auth.config.AdminGroups = nil
+	auth.config.AdminUsers = []string{"alice@example.com"}
+
+	for _, test := range []struct {
+		name     string
+		verified interface{}
+		present  bool
+		wantRole string
+	}{
+		{name: "verified email", verified: true, present: true, wantRole: "admin"},
+		{name: "unverified email", verified: false, present: true, wantRole: "user"},
+		{name: "missing verification claim", wantRole: "user"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if test.present {
+				provider.claims["email_verified"] = test.verified
+			} else {
+				delete(provider.claims, "email_verified")
+			}
+			id, allowed := auth.identityFromClaims(provider.claims)
+			if !allowed || id.Role != test.wantRole {
+				t.Fatalf("identity = %#v, allowed = %v; want role %q", id, allowed, test.wantRole)
+			}
+		})
+	}
+
+	provider.claims["email_verified"] = false
+	auth.config.AdminUsers = []string{"user-1"}
+	id, allowed := auth.identityFromClaims(provider.claims)
+	if !allowed || id.Role != "admin" {
+		t.Fatalf("subject match identity = %#v, allowed = %v; want admin", id, allowed)
+	}
+}
+
+func TestOIDCSessionPreservesVerifiedEmail(t *testing.T) {
+	provider := newFakeOIDCProvider(t)
+	auth := provider.authenticator(t, time.Hour, nil, nil, nil)
+	id, allowed := auth.identityFromClaims(provider.claims)
+	if !allowed || !id.EmailVerified {
+		t.Fatalf("identity = %#v, allowed = %v; expected verified email", id, allowed)
+	}
+	cookie, err := auth.mintSession(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, err := auth.verifySession(cookie)
+	if err != nil || !session.EmailVerified {
+		t.Fatalf("session = %#v, err = %v; expected verified email", session, err)
+	}
+
+	// Sessions minted before the marker existed decode safely as unverified.
+	legacyPayload := []byte(fmt.Sprintf(`{"s":%q,"m":%q,"r":"user","v":"oidc","e":%d}`, "jwt:"+provider.issuer+"#user-1", "alice@example.com", time.Now().Add(time.Hour).Unix()))
+	legacyCookie := signSessionPayload(legacyPayload, auth.sessionKey)
+	legacySession, err := auth.verifySession(legacyCookie)
+	if err != nil || legacySession.EmailVerified {
+		t.Fatalf("legacy session = %#v, err = %v; expected unverified email", legacySession, err)
 	}
 }
 

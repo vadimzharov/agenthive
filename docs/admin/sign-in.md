@@ -192,7 +192,7 @@ against the provider's keys, and keeps its own session cookie.
        redirectURL: https://agenthive.example.com/api/auth/oidc/callback
        scopes: [openid, email, profile, groups]
      adminGroups: [hive-admins]
-     adminUsers: [alice@example.com]
+     adminUsers: [alice@example.com] # email requires email_verified: true
    ```
 
 ### Claims mapping
@@ -210,9 +210,17 @@ auth:
 ### Admin users
 
 Admins are the members of `auth.adminGroups` (group membership) or the users
-listed in `auth.adminUsers` (by email or username, case-insensitive). At
-least one must be set. These values are shared with proxy mode: the same
-`auth.adminGroups` and `auth.adminUsers` work for both.
+listed in `auth.adminUsers` (case-insensitive). In OIDC mode, an email
+matches only when the ID token has `email_verified: true`; matching the
+user's subject (`sub`) does not require email verification. At least one
+must be set. These values are shared with proxy mode, where the proxy
+identity's email or username is matched as provided by the trusted proxy.
+
+If your identity provider does not send `email_verified`, use the user's
+subject in `auth.adminUsers` or assign administrators with
+`auth.adminGroups`. API keys retain whether the owner's email was verified
+when the key was created; keys created before this check treat email as
+unverified.
 
 ### Restricting sign-in
 
@@ -275,19 +283,26 @@ error, and the subject (when known).
 
 Everything a user owns (agents, credentials, repositories, saved configs) is
 stored under their *identity*, and the identity depends on the mode:
-`none:` in `none` mode, `local:<user>` in `local` mode, `jwt:<issuer>#<sub>`
-or `header:<user>` in `proxy` mode. Switching modes gives every user a new
-identity:
+`none:` in `none` mode, `local:<user>` in `local` mode, and
+`jwt:<issuer>#<sub>` or `header:<user>` in `proxy` mode. OIDC uses
+`jwt:<issuer>#<sub>`. Switching modes gives every user a new identity unless
+both modes use the same JWT issuer:
+
+Before switching to `oidc` or `proxy`, set `auth.adminGroups` and/or
+`auth.adminUsers` for the identity provider. The local `admin` account cannot
+sign in in either mode, and both modes require at least one admin mapping;
+without one, the chart rejects the configuration.
 
 - **`none` → `local`, `oidc`, or `proxy`:** everything stays owned by
   `none:` ("Unowned", visible to admins only). Admins hand things out with
   **Change owner**, sharing, or the bulk move below (from `none:`).
-- **`local` ↔ `proxy` (either direction):** things stay owned by the old
-  identities, which nobody can sign in as any more. Users see nothing of
-  theirs until an admin moves it.
-- **`proxy` (JWT) → `oidc` with the same IdP:** ownership is preserved
-  because both modes use the same identity format (`jwt:<issuer>#<sub>`).
-  No object move is needed: users sign in and see their things as before.
+- **`local` ↔ `oidc`, `local` ↔ `proxy`, or `oidc` ↔ `proxy` with a
+  different identity:** things stay owned by the old identities, which
+  nobody can sign in as any more. Users see nothing of theirs until an admin
+  moves it.
+- **`oidc` ↔ `proxy` (JWT) with the same IdP:** ownership is preserved
+  because both modes use `jwt:<issuer>#<sub>`. No object move is needed:
+  users sign in and see their things as before.
 
 To move a user's things to their new identity:
 
@@ -299,6 +314,28 @@ To move a user's things to their new identity:
    moves and the clashing names are listed: rename or delete one side and
    try again.
 
-Running agents keep running through all of this; nothing restarts. Switching
-modes also deactivates every API key; see
+Running agents keep running through all of this; nothing restarts. When a
+switch changes a user's identity, their existing API keys stop authenticating;
+users must create new keys after signing in. The OIDC ↔ proxy JWT switch with
+the same issuer preserves identity and API keys. See
 [API keys](users-and-access.md#api-keys).
+
+### From local to OIDC
+
+1. Register an OIDC client and its redirect URI at your identity provider;
+   see [OIDC setup](#setup).
+2. Create the Kubernetes Secret containing the client secret and configure
+   the OIDC issuer, client ID and redirect URL.
+3. Before switching, set `auth.adminGroups` and/or `auth.adminUsers` to
+   identify the administrators in the identity provider. The local `admin`
+   account cannot sign in in OIDC mode, and OIDC requires an administrator
+   mapping. Set `auth.oidc.allowedGroups` and/or
+   `auth.oidc.allowedEmailDomains` too if sign-in should be limited to a
+   smaller group; see [Restricting sign-in](#restricting-sign-in).
+4. Upgrade the Helm release with `auth.mode: oidc`. The local users Secret
+   is left in place; switching modes does not remove it.
+5. Have each user sign in once, then move their resources from the old
+   `local:<user>` identity to the new `jwt:<issuer>#<sub>` identity in
+   **Settings → Owners**, as described above.
+6. Have users create new API keys. Keys from local mode are deactivated
+   when the auth mode changes.

@@ -57,7 +57,8 @@ const (
 	AnnotationOwnerSubject = "agenthive.io/owner-subject"
 
 	// AnnotationOwnerEmail is the owner email annotation.
-	AnnotationOwnerEmail = "agenthive.io/owner-email"
+	AnnotationOwnerEmail         = "agenthive.io/owner-email"
+	AnnotationOwnerEmailVerified = "agenthive.io/owner-email-verified"
 
 	AnnotationProxySubject = "agenthive.io/proxy-subject"
 
@@ -94,18 +95,19 @@ const (
 
 // Key is the metadata returned in list responses.
 type Key struct {
-	ID           string `json:"id"`
-	Name         string `json:"name"`
-	Key          string `json:"key,omitempty"` // only in create response
-	Owner        string `json:"owner"`
-	OwnerEmail   string `json:"-"`
-	ProxySubject string `json:"-"`
-	Scope        Scope  `json:"scope"`
-	CreatedAt    string `json:"createdAt"`
-	ExpiresAt    string `json:"expiresAt"`
-	LastUsed     string `json:"lastUsed,omitempty"`
-	Status       string `json:"status"`
-	Instance     string `json:"instance,omitempty"`
+	ID                 string `json:"id"`
+	Name               string `json:"name"`
+	Key                string `json:"key,omitempty"` // only in create response
+	Owner              string `json:"owner"`
+	OwnerEmail         string `json:"-"`
+	OwnerEmailVerified bool   `json:"-"`
+	ProxySubject       string `json:"-"`
+	Scope              Scope  `json:"scope"`
+	CreatedAt          string `json:"createdAt"`
+	ExpiresAt          string `json:"expiresAt"`
+	LastUsed           string `json:"lastUsed,omitempty"`
+	Status             string `json:"status"`
+	Instance           string `json:"instance,omitempty"`
 }
 
 // CreateRequest is the request body for creating a new API key.
@@ -353,6 +355,11 @@ func isAPIKeySecret(sec *corev1.Secret) bool {
 // Create creates a new API key Secret and returns the key metadata.
 // The caller must pass the full key value (only used once, never stored).
 func (s *Store) Create(ctx context.Context, ownerSubject, ownerEmail, displayName string, scope Scope, expiresAt time.Time, keyName string) (*Key, error) {
+	return s.CreateWithEmailVerification(ctx, ownerSubject, ownerEmail, false, displayName, scope, expiresAt, keyName)
+}
+
+// CreateWithEmailVerification creates a key with whether its owner email was verified at sign-in.
+func (s *Store) CreateWithEmailVerification(ctx context.Context, ownerSubject, ownerEmail string, ownerEmailVerified bool, displayName string, scope Scope, expiresAt time.Time, keyName string) (*Key, error) {
 	if !ValidKeyName(keyName) {
 		return nil, errors.New("key name must be 1-64 printable characters")
 	}
@@ -373,14 +380,15 @@ func (s *Store) Create(ctx context.Context, ownerSubject, ownerEmail, displayNam
 				LabelKeyOwner:                  ownerLabel,
 			},
 			Annotations: map[string]string{
-				AnnotationOwnerSubject: ownerSubject,
-				AnnotationOwnerEmail:   ownerEmail,
-				AnnotationProxySubject: proxySubject(ownerSubject),
-				AnnotationCreatedAt:    time.Now().UTC().Format(time.RFC3339),
-				AnnotationExpiresAt:    expiresAt.UTC().Format(time.RFC3339),
-				AnnotationScope:        string(scope),
-				AnnotationKeyName:      keyName,
-				AnnotationKeyID:        id,
+				AnnotationOwnerSubject:       ownerSubject,
+				AnnotationOwnerEmail:         ownerEmail,
+				AnnotationOwnerEmailVerified: fmt.Sprintf("%t", ownerEmailVerified),
+				AnnotationProxySubject:       proxySubject(ownerSubject),
+				AnnotationCreatedAt:          time.Now().UTC().Format(time.RFC3339),
+				AnnotationExpiresAt:          expiresAt.UTC().Format(time.RFC3339),
+				AnnotationScope:              string(scope),
+				AnnotationKeyName:            keyName,
+				AnnotationKeyID:              id,
 			},
 		},
 		Data: map[string][]byte{
@@ -401,16 +409,17 @@ func (s *Store) Create(ctx context.Context, ownerSubject, ownerEmail, displayNam
 	}
 
 	return &Key{
-		ID:           id,
-		Name:         keyName,
-		Key:          value,
-		Owner:        ownerSubject,
-		OwnerEmail:   ownerEmail,
-		ProxySubject: proxySubject(ownerSubject),
-		Scope:        scope,
-		CreatedAt:    sec.Annotations[AnnotationCreatedAt],
-		ExpiresAt:    sec.Annotations[AnnotationExpiresAt],
-		Status:       "active",
+		ID:                 id,
+		Name:               keyName,
+		Key:                value,
+		Owner:              ownerSubject,
+		OwnerEmail:         ownerEmail,
+		OwnerEmailVerified: ownerEmailVerified,
+		ProxySubject:       proxySubject(ownerSubject),
+		Scope:              scope,
+		CreatedAt:          sec.Annotations[AnnotationCreatedAt],
+		ExpiresAt:          sec.Annotations[AnnotationExpiresAt],
+		Status:             "active",
 	}, nil
 }
 
@@ -477,17 +486,18 @@ func (s *Store) secretToKey(sec *corev1.Secret) *Key {
 	}
 
 	return &Key{
-		ID:           sec.Annotations[AnnotationKeyID],
-		Name:         sec.Annotations[AnnotationKeyName],
-		Owner:        sec.Annotations[AnnotationOwnerSubject],
-		OwnerEmail:   sec.Annotations[AnnotationOwnerEmail],
-		ProxySubject: sec.Annotations[AnnotationProxySubject],
-		Scope:        Scope(sec.Annotations[AnnotationScope]),
-		CreatedAt:    sec.Annotations[AnnotationCreatedAt],
-		ExpiresAt:    sec.Annotations[AnnotationExpiresAt],
-		Instance:     sec.Labels[LabelKeyInstance],
-		LastUsed:     sec.Annotations[AnnotationLastUsedAt],
-		Status:       status,
+		ID:                 sec.Annotations[AnnotationKeyID],
+		Name:               sec.Annotations[AnnotationKeyName],
+		Owner:              sec.Annotations[AnnotationOwnerSubject],
+		OwnerEmail:         sec.Annotations[AnnotationOwnerEmail],
+		OwnerEmailVerified: sec.Annotations[AnnotationOwnerEmailVerified] == "true",
+		ProxySubject:       sec.Annotations[AnnotationProxySubject],
+		Scope:              Scope(sec.Annotations[AnnotationScope]),
+		CreatedAt:          sec.Annotations[AnnotationCreatedAt],
+		ExpiresAt:          sec.Annotations[AnnotationExpiresAt],
+		Instance:           sec.Labels[LabelKeyInstance],
+		LastUsed:           sec.Annotations[AnnotationLastUsedAt],
+		Status:             status,
 	}
 }
 

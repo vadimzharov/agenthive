@@ -43,6 +43,10 @@ are published separately. See
 
 ### 2. Upgrade
 
+Changing `auth.mode` changes user identities and can leave existing agents
+and other resources with their previous owners. Plan the change using
+[Switching auth.mode](sign-in.md#switching-authmode) before upgrading.
+
 **Before upgrading to v0.7.1:** if your values set
 `auth.networkPolicy.enabled: true` with `auth.mode: local` or `none`, remove
 the setting or set it to `false`. The chart now accepts this setting only

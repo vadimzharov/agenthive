@@ -111,7 +111,7 @@ after the fleet's configured retention period, 24 hours by default.
 
 AgentHive itself needs broad permissions to create namespaces and
 workloads for agents: whoever controls AgentHive effectively controls the
-cluster. Use `auth.mode` `local` or `proxy` on any cluster other people can
-reach, protect admin accounts and API keys like cluster-admin credentials,
+cluster. Use `auth.mode` `local`, `oidc` or `proxy` on any cluster other
+people can reach, protect admin accounts and API keys like cluster-admin credentials,
 and limit who can change things in AgentHive's own namespace. See
 [AgentHive's permissions](../reference/security.md#agenthive-rbac-and-compromise-impact).
