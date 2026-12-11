@@ -25,6 +25,13 @@ type PodUsage struct {
 	Namespace, Name       string
 	Labels                map[string]string
 	Containers            []ContainerUsage
+	Sandbox               *SandboxUsage
+}
+type SandboxUsage struct {
+	CPUMillicores, MemoryBytes int64
+	PodCount                   int
+	Namespaces                 []string
+	CPULimit, MemoryLimit      int64
 }
 type ContainerUsage struct {
 	Name, Pod                                        string
