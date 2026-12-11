@@ -16,8 +16,8 @@ func TestAdminOwnedPullCredential(t *testing.T) {
 	s.creds = credentials.NewManager(s.k8s, testNS)
 	s.authMode = AuthModeLocal
 	s.configuredAdminUsers = []string{"admin"}
-	admin := actor.WithRole(actor.With(context.Background(), "local:admin"), "admin")
-	user := actor.WithRole(actor.With(context.Background(), "local:alice"), "user")
+	admin := withIdentity(context.Background(), Identity{Subject: "local:admin"}, "admin")
+	user := withIdentity(context.Background(), Identity{Subject: "local:alice"}, "user")
 	create := func(ctx context.Context, name string, kind credentials.Kind) string {
 		t.Helper()
 		req := credentials.CreateRequest{Name: name, Kind: kind}
@@ -54,8 +54,8 @@ func TestAdminOwnedPullCredential(t *testing.T) {
 	if err := s.adminOwnedPullCredential(admin, noneRegistry); err != nil {
 		t.Fatalf("none-owned credential rejected: %v", err)
 	}
-	if err := s.adminOwnedPullCredential(user, registryUser); err != nil {
-		t.Fatalf("caller's own credential rejected: %v", err)
+	if err := s.adminOwnedPullCredential(user, registryUser); err == nil {
+		t.Fatal("regular user's own credential accepted")
 	}
 }
 

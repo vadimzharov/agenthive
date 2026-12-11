@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
-	"github.com/vadimzharov/agenthive/internal/actor"
 	"github.com/vadimzharov/agenthive/internal/credentials"
 	"github.com/vadimzharov/agenthive/internal/instances"
 )
@@ -91,19 +90,45 @@ func (s *Server) adminOwnedPullCredential(ctx context.Context, id string) error 
 		return fmt.Errorf("pull credential %q must be a registry credential", id)
 	}
 	owner := strings.TrimSpace(cred.Owner)
-	if owner == "none:" || owner == instances.EffectiveOwner(actor.From(ctx)) {
+	if owner == "none:" {
 		return nil
 	}
-	for _, admin := range s.configuredAdminUsers {
-		admin = strings.TrimSpace(admin)
-		if s.authMode == AuthModeLocal {
+	if roleFromContext(ctx) != "admin" {
+		return fmt.Errorf("pull credential %q must be owned by an admin", id)
+	}
+	if s.authMode == AuthModeLocal {
+		for _, admin := range s.configuredAdminUsers {
+			admin = strings.TrimSpace(admin)
 			if !strings.Contains(admin, ":") {
 				admin = "local:" + admin
 			}
 			if owner == admin {
 				return nil
 			}
-		} else if owner == admin {
+		}
+	} else {
+		var subject string
+		switch {
+		case strings.HasPrefix(owner, "jwt:"):
+			parts := strings.SplitN(strings.TrimPrefix(owner, "jwt:"), "#", 2)
+			if len(parts) == 2 {
+				subject = parts[1]
+			}
+		case strings.HasPrefix(owner, "proxy:"):
+			subject = strings.TrimPrefix(owner, "proxy:")
+		}
+		email := ""
+		if s.knownUsers != nil {
+			if users, err := s.knownUsers.List(ctx); err == nil {
+				for _, user := range users {
+					if user.Subject == owner {
+						email = user.Email
+						break
+					}
+				}
+			}
+		}
+		if subject != "" && computeProxyRole(subject, email, nil, nil, s.configuredAdminUsers) == "admin" {
 			return nil
 		}
 	}
