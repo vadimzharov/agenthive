@@ -2,6 +2,7 @@ package metrics
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -10,7 +11,16 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/client-go/discovery"
+	dynamicfake "k8s.io/client-go/dynamic/fake"
+	ktesting "k8s.io/client-go/testing"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
 func TestAttribute(t *testing.T) {
@@ -208,5 +218,88 @@ func TestAttributeUsesOwnersBeforePodNames(t *testing.T) {
 		if !ok || a.Component != tc.component {
 			t.Errorf("%s attributed as %#v, %v; want %s", tc.name, a, ok, tc.component)
 		}
+	}
+}
+
+type metricsDiscovery struct{ discovery.DiscoveryInterface }
+
+func (metricsDiscovery) ServerResourcesForGroupVersion(string) (*metav1.APIResourceList, error) {
+	return &metav1.APIResourceList{GroupVersion: "metrics.k8s.io/v1beta1"}, nil
+}
+
+func TestSandboxUsageSumsPodsAndUsesQuota(t *testing.T) {
+	const id = "bcdfghjklmnp"
+	for _, tc := range []struct {
+		name                string
+		hard                corev1.ResourceList
+		wantCPU, wantMemory int64
+	}{
+		{"limits", corev1.ResourceList{corev1.ResourceLimitsCPU: resource.MustParse("2"), corev1.ResourceLimitsMemory: resource.MustParse("1Gi")}, 2000, 1 << 30},
+		{"requests fallback", corev1.ResourceList{corev1.ResourceRequestsCPU: resource.MustParse("1500m"), corev1.ResourceRequestsMemory: resource.MustParse("512Mi")}, 1500, 512 << 20},
+		{"no quota", nil, 0, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			objects := []client.Object{&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "sandbox", Labels: map[string]string{InstanceIDLabel: id, CapabilityLabel: "k8s-sandbox"}}}}
+			if tc.hard != nil {
+				objects = append(objects, &corev1.ResourceQuota{ObjectMeta: metav1.ObjectMeta{Name: "quota", Namespace: "sandbox"}, Status: corev1.ResourceQuotaStatus{Hard: tc.hard}})
+			}
+			dynamicObjects := []runtime.Object{}
+			for i := 0; i < 3; i++ {
+				name := fmt.Sprintf("work-%d", i)
+				objects = append(objects, &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "sandbox"}})
+				dynamicObjects = append(dynamicObjects, &unstructured.Unstructured{Object: map[string]interface{}{
+					"apiVersion": "metrics.k8s.io/v1beta1", "kind": "PodMetrics",
+					"metadata":   map[string]interface{}{"namespace": "sandbox", "name": name},
+					"containers": []interface{}{map[string]interface{}{"name": "c", "usage": map[string]interface{}{"cpu": fmt.Sprintf("%dm", (i+1)*100), "memory": fmt.Sprintf("%dMi", (i+1)*10)}}},
+				}})
+			}
+			cache := fake.NewClientBuilder().WithObjects(objects...).Build()
+			dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{podMetricsGVR: "PodMetricsList"}, dynamicObjects...)
+			dyn.PrependReactor("list", "pods", func(action ktesting.Action) (bool, runtime.Object, error) {
+				list := &unstructured.UnstructuredList{}
+				list.SetAPIVersion("metrics.k8s.io/v1beta1")
+				list.SetKind("PodMetricsList")
+				for _, object := range dynamicObjects {
+					list.Items = append(list.Items, *object.(*unstructured.Unstructured))
+				}
+				return true, list, nil
+			})
+			source := KubernetesSource{Discovery: metricsDiscovery{}, Dynamic: dyn, Cache: cache}
+			got, err := source.ListPods(context.Background(), time.Now())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(got) != 1 || got[0].Sandbox == nil {
+				t.Fatalf("got %#v", got)
+			}
+			u := got[0].Sandbox
+			if u.PodCount != 3 || u.CPUMillicores != 600 || u.MemoryBytes != 60<<20 {
+				t.Fatalf("summed usage = %#v", u)
+			}
+			if u.CPULimit != tc.wantCPU || u.MemoryLimit != tc.wantMemory {
+				t.Fatalf("quota = %dm/%d, want %dm/%d", u.CPULimit, u.MemoryLimit, tc.wantCPU, tc.wantMemory)
+			}
+		})
+	}
+}
+
+func TestSandboxStoreUsesOneSampleForAnyPodCount(t *testing.T) {
+	store := Store{Dir: t.TempDir()}
+	now := time.Now().UTC().Truncate(time.Second)
+	id := "bcdfghjklmnp"
+	if err := store.Append(id, []Sample{{Time: now, Component: "Sandbox", Container: "Sandbox", Namespace: "sandbox", PodCount: 100, CPUMillicores: 2500, MemoryBytes: 100 << 20}}); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(store.Dir, id, now.Format("2006-01-02")+".jsonl")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lines := bytes.Count(data, []byte("\n")); lines != 1 {
+		t.Fatalf("stored %d lines, want one series sample", lines)
+	}
+	got, _, err := store.Read(id, now.Add(-time.Minute), 1<<20)
+	if err != nil || len(got) != 1 || got[0].PodCount != 100 {
+		t.Fatalf("round trip = %#v, %v", got, err)
 	}
 }

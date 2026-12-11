@@ -64,6 +64,7 @@ func (k *KubernetesSource) ListPods(ctx context.Context, now time.Time) ([]PodUs
 	}
 	podMap := map[string]corev1.Pod{}
 	sandboxByAgent := map[string]*SandboxUsage{}
+	sandboxNamespaces := map[string]map[string]bool{}
 	for _, p := range pods.Items {
 		podMap[p.Namespace+"/"+p.Name] = p
 		labels := nsLabels[p.Namespace]
@@ -72,10 +73,12 @@ func (k *KubernetesSource) ListPods(ctx context.Context, now time.Time) ([]PodUs
 			if u == nil {
 				u = &SandboxUsage{}
 				sandboxByAgent[labels[InstanceIDLabel]] = u
+				sandboxNamespaces[labels[InstanceIDLabel]] = map[string]bool{}
 			}
 			u.PodCount++
-			if len(u.Namespaces) == 0 || u.Namespaces[len(u.Namespaces)-1] != p.Namespace {
+			if !sandboxNamespaces[labels[InstanceIDLabel]][p.Namespace] {
 				u.Namespaces = append(u.Namespaces, p.Namespace)
+				sandboxNamespaces[labels[InstanceIDLabel]][p.Namespace] = true
 			}
 		}
 	}
@@ -98,10 +101,12 @@ func (k *KubernetesSource) ListPods(ctx context.Context, now time.Time) ([]PodUs
 					}
 					us, _ := cm["usage"].(map[string]interface{})
 					if v, ok := us["cpu"]; ok {
-						u.CPUMillicores += quantity(v).MilliValue()
+						q := quantity(v)
+						u.CPUMillicores += q.MilliValue()
 					}
 					if v, ok := us["memory"]; ok {
-						u.MemoryBytes += quantity(v).Value()
+						q := quantity(v)
+						u.MemoryBytes += q.Value()
 					}
 				}
 			}
@@ -162,10 +167,12 @@ func (k *KubernetesSource) ListPods(ctx context.Context, now time.Time) ([]PodUs
 				mem, memOK = hard[corev1.ResourceRequestsMemory]
 			}
 			if cpuOK {
-				usage.CPULimit += cpu.MilliValue()
+				q := cpu
+				usage.CPULimit += q.MilliValue()
 			}
 			if memOK {
-				usage.MemoryLimit += mem.Value()
+				q := mem
+				usage.MemoryLimit += q.Value()
 			}
 		}
 		out = append(out, PodUsage{InstanceID: id, Component: "Sandbox", Sandbox: usage})

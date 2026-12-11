@@ -52,11 +52,13 @@ func (s *Server) handleInstanceMetrics(w http.ResponseWriter, r *http.Request) {
 		Component string `json:"component"`
 		Pod       string `json:"pod"`
 		Container string `json:"container"`
+		Namespace string `json:"namespace,omitempty"`
 	}
 	type point struct {
-		T      time.Time `json:"t"`
-		CPU    int64     `json:"cpuMillicores"`
-		Memory int64     `json:"memoryBytes"`
+		T        time.Time `json:"t"`
+		CPU      int64     `json:"cpuMillicores"`
+		Memory   int64     `json:"memoryBytes"`
+		PodCount int       `json:"podCount,omitempty"`
 	}
 	type series struct {
 		key
@@ -66,7 +68,7 @@ func (s *Server) handleInstanceMetrics(w http.ResponseWriter, r *http.Request) {
 	}
 	groups := map[key]*series{}
 	for _, sample := range samples {
-		k := key{sample.Component, sample.Pod, sample.Container}
+		k := key{sample.Component, sample.Pod, sample.Container, sample.Namespace}
 		g := groups[k]
 		if g == nil {
 			g = &series{key: k}
@@ -78,19 +80,19 @@ func (s *Server) handleInstanceMetrics(w http.ResponseWriter, r *http.Request) {
 			g.Requests = map[string]int64{"cpuMillicores": sample.CPURequest, "memoryBytes": sample.MemoryRequest}
 			g.Limits = map[string]int64{"cpuMillicores": sample.CPULimit, "memoryBytes": sample.MemoryLimit}
 		}
-		g.Points = append(g.Points, point{sample.Time, sample.CPUMillicores, sample.MemoryBytes})
+		g.Points = append(g.Points, point{sample.Time, sample.CPUMillicores, sample.MemoryBytes, sample.PodCount})
 	}
 	result := make([]*series, 0, len(groups))
 	for _, g := range groups {
 		if len(g.Points) > 500 {
 			raw := make([]metrics.Sample, len(g.Points))
 			for i, p := range g.Points {
-				raw[i] = metrics.Sample{Time: p.T, CPUMillicores: p.CPU, MemoryBytes: p.Memory}
+				raw[i] = metrics.Sample{Time: p.T, CPUMillicores: p.CPU, MemoryBytes: p.Memory, PodCount: p.PodCount}
 			}
 			bucketed := metrics.MaxBuckets(raw, 500)
 			g.Points = g.Points[:0]
 			for _, p := range bucketed {
-				g.Points = append(g.Points, point{p.Time, p.CPUMillicores, p.MemoryBytes})
+				g.Points = append(g.Points, point{p.Time, p.CPUMillicores, p.MemoryBytes, p.PodCount})
 			}
 		}
 		result = append(result, g)
