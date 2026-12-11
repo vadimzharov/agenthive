@@ -3,7 +3,8 @@
 Status: **draft**, started with the maintainer on 2026-12-11 (tracking
 issue #100). The core model and the capability guarantee are
 **agreed**; decisions D1–D9 are **proposed** and wait for the
-maintainer's answer; two questions are **open**. No code exists yet.
+maintainer's answer; one question is **open**. The Cilium behavior was
+checked on k8s03 on 2026-12-11. No code exists yet.
 
 **Conclusion so far:** admins define **egress presets**: named,
 reusable lists of NetworkPolicy egress allow rules, stored as
@@ -206,8 +207,9 @@ NetworkPolicy it's an `ipBlock` of the `default/kubernetes` endpoints,
 but on Cilium IP-block rules don't match host-network endpoints, so it
 needs a CiliumNetworkPolicy with `toEntities: [kube-apiserver]`. The same
 applies to host-network DNS such as NodeLocal DNSCache (`169.254.20.10`).
-This must be verified on k8s03 (Cilium) before implementation; see
-[Verification](#verification).
+The k8s03 spike confirmed the kube-apiserver case on Cilium; see
+[Spike results](#spike-results-k8s03-2026-12-11). Host-network DNS
+wasn't present there and remains untested.
 
 ### Which namespaces presets apply to
 
@@ -267,29 +269,88 @@ Proposed, waiting for the maintainer:
    With an internal mirror (`PUT /api/settings/npm-registry`), should
    that setting take an optional egress peer so AgentHive allows it as
    an internal connection, or does the admin add a preset?
-2. **Cilium behavior.** Do the base and capability allowances work on
-   Cilium with standard NetworkPolicy alone, or do the kube-apiserver
-   and host-network DNS need CiliumNetworkPolicy additions? To be
-   answered by the k8s03 spike.
+2. ~~**Cilium behavior.**~~ Answered by the
+   [k8s03 spike](#spike-results-k8s03-2026-12-11): the kube-apiserver
+   needs a CiliumNetworkPolicy entity rule; everything else works with
+   standard NetworkPolicy.
 
 ## Verification
 
-- **Spike on k8s03 (Cilium), before mockups are final:** hand-apply the
-  policies from [What an agent gets](#what-an-agent-gets) to a
-  throwaway agent with every capability and confirm DNS, a Docker build
-  and push, `kubectl` in the sandbox, the npm CLI install, the terminal
-  and the browser all work; then confirm `169.254.169.254` and another
-  agent's pod are unreachable.
-- **Release-testing row:** an agent with every capability and the
-  **Deny all** preset (empty egress list, so internal connections only).
-  Every capability must still work. This row is the executable form of
-  rule A2.
+### Spike results (k8s03, 2026-12-11) {#spike-results-k8s03-2026-12-11}
+
+Run by hand with plain `kubectl`, outside AgentHive, so it wouldn't
+disturb other tests on the cluster: a client pod in a throwaway
+namespace, a `target` and a `foreign` pod in a second one, and TCP
+connects (`nc -z`) from the client. Both namespaces were deleted
+afterwards.
+
+Cluster: Cilium 1.18 with kube-proxy replacement,
+`policy-cidr-match-mode` unset (the default), a single node that is also
+the control plane; kube-apiserver is a host-network static pod; DNS is
+plain CoreDNS pods (no NodeLocal DNSCache).
+
+The client got `default-deny-egress`, then the allowances step by step:
+
+| # | Check | Policy | Result |
+|---|---|---|---|
+| T1 | DNS lookup | standard NP, selector `kube-system` / `k8s-app: kube-dns`, 53 UDP+TCP | works |
+| T2a | kube-apiserver, by Service IP (`:443`) and endpoint IP (`:6443`) | standard NP, `ipBlock` = the endpoint IP `/32`, port 6443 | **blocked**, both |
+| T2b | same | CiliumNetworkPolicy `toEntities: [kube-apiserver]`, port 6443 | works, both; the kubelet on the same node (`:10250`) stays blocked |
+| T3 | `target` pod in another namespace | standard NP, namespace + pod selector, port 8080 | 8080 works, 9090 blocked |
+| T4 | `foreign` pod, not allowed | none | blocked |
+| T5 | github.com, registry.npmjs.org, example.com `:443` | **Internet only** (`0.0.0.0/0` except the private, link-local and CGNAT ranges) | works |
+| T6 | node IP (kubelet), a LAN host outside the cluster (an internal registry), other pods | Internet only | all blocked |
+| T6b | same as T6 | `0.0.0.0/0` with **no** `except` | node and pods **still blocked** |
+| T7 | github.com allowed by name; registry.npmjs.org and example.com not | CiliumNetworkPolicy: DNS rule `matchPattern: "*"` to kube-dns + `toFQDNs: [{matchName: github.com}]` :443, next to the standard DNS policy from T1 | github.com works, the others blocked |
+
+`169.254.169.254` was unreachable even without any policy (k8s03 has no
+metadata service), so the metadata exception couldn't be tested there.
+
+What this means for the design:
+
+- **kube-apiserver needs the Cilium entity rule** (T2a/T2b). The
+  capability allowance for k8s-awareness and k8s-sandbox is a standard
+  `ipBlock` of the `default/kubernetes` endpoints (for CNIs that match
+  node IPs) **plus** a CiliumNetworkPolicy `toEntities: [kube-apiserver]`
+  when the CiliumNetworkPolicy CRD exists, the same pattern as the
+  ingress entity policy today. Ports are the endpoint port (6443), not
+  the Service port (443).
+- **DNS and selector-based allowances work with standard NetworkPolicy**
+  (T1, T3, T4). buildkitd, the registry, the sandbox namespace and
+  AgentHive's API can all be selector rules. Host-network DNS
+  (NodeLocal DNSCache) wasn't present and remains untested.
+- **On Cilium, IP-block rules never reach cluster pods or nodes**, even
+  `0.0.0.0/0` (T6b). So on Cilium a preset can't open another agent or a
+  node by accident through an `ipBlock`, but it also can't allow an
+  in-cluster service (an in-cluster LLM gateway) that way: presets must
+  use namespace/pod selectors for in-cluster destinations. Other CNIs
+  (Calico, for example) can match pod IPs with `ipBlock`; that was not
+  tested. The preset editor should say "use a selector for in-cluster
+  services".
+- **Internet only blocks internal mirrors** (T6): an internal registry on
+  the LAN was unreachable, as expected. Admins need a preset for each
+  internal mirror, git server or registry.
+- **FQDN rules work next to the standard DNS policy** (T7): the
+  L4-only standard DNS allow didn't stop Cilium's DNS proxy from learning
+  the names, so phase 2 can add FQDN presets without changing the
+  phase-1 DNS allowance.
+
+Not covered by the spike: real agents and capabilities (a Docker build
+and push, `kubectl` in a real sandbox, the npm install at init, the
+terminal and the browser). That's the release-testing row below, which
+needs AgentHive instances on a free k8s03.
+
+### Release-testing row
+
+An agent with every capability and the **Deny all** preset (empty egress
+list, so internal connections only). Every capability must still work.
+This row is the executable form of rule A2.
 
 ## Phasing
 
 To be confirmed once D1–D9 are decided:
 
-1. Spike on k8s03 (above).
+1. ~~Spike on k8s03~~: done 2026-12-11, see [Spike results](#spike-results-k8s03-2026-12-11).
 2. Mockups in `docs/design/100/`: the presets section and editor, the
    picker in the create and edit dialogs, the affected-agents
    confirmation, and an agent's combined egress view.
