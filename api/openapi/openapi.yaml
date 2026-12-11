@@ -4652,7 +4652,9 @@ paths:
         is capability-specific: for example, `buildkit.isolation` must be
         one of `rootless`, `kata`, or `privileged`, and `kata` requires a
         valid `runtimeClassName`. Returns the updated settings (schema +
-        values) on success.
+        values) on success. Image settings accept an optional
+        `pullCredential` credential ID; it must name an admin-owned registry
+        credential or the request returns `400`.
       tags:
         - Settings
       security:
@@ -5915,6 +5917,15 @@ components:
     AgentDefinitionSpec:
       type: object
       description: Declarative AgentDefinition spec.
+      properties:
+        install:
+          type: object
+          properties:
+            image: {type: string}
+            baseImage: {type: string}
+            pullCredential:
+              type: string
+              description: Optional ID of an admin-owned registry credential.
       additionalProperties: true
     AgentDefinitionCatalogEntry:
       type: object
@@ -5933,6 +5944,7 @@ components:
           description: Safe install summary; excludes scripts and commands.
           properties:
             image: {type: string}
+            pullCredential: {type: string, description: Optional admin-owned registry credential ID.}
             npm:
               type: object
               properties:

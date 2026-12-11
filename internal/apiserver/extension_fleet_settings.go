@@ -77,6 +77,13 @@ func (s *Server) setExtensionFleetValues(ctx context.Context, cap *v1alpha1.Agen
 		if _, ok := known[key]; !ok {
 			return fleetValidationError(cap.Name, key, "unknown fleet setting")
 		}
+		if image, ok := value.(map[string]interface{}); ok {
+			if id, ok := image["pullCredential"].(string); ok {
+				if err := s.adminOwnedPullCredential(ctx, id); err != nil {
+					return fleetValidationError(cap.Name, key+".pullCredential", err.Error())
+				}
+			}
+		}
 		flattenFleetValue(flat, key, value)
 	}
 	if err := s.agentSettings.SetExtensionFleetSettings(ctx, cap.Name, flat); err != nil {

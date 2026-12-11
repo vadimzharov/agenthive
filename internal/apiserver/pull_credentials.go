@@ -28,6 +28,23 @@ func (s *Server) credentialReferenceUsage(ctx context.Context) (instances.Refere
 			}
 		}
 	}
+	if s.capabilityClient != nil {
+		var caps v1alpha1.AgentCapabilityList
+		if err := s.capabilityClient.List(ctx, &caps); err != nil {
+			return usage, err
+		}
+		for _, cap := range caps.Items {
+			values, err := s.agentSettings.GetExtensionFleetSettings(ctx, cap.Name)
+			if err != nil {
+				return usage, err
+			}
+			for key, id := range values {
+				if id != "" && strings.HasSuffix(key, ".image.pullCredential") {
+					usage.Credentials[id] = append(usage.Credentials[id], fmt.Sprintf("%s fleet setting %q", cap.Name, key))
+				}
+			}
+		}
+	}
 	for _, refs := range usage.Credentials {
 		sort.Strings(refs)
 	}
