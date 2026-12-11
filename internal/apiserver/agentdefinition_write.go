@@ -387,6 +387,12 @@ func (s *Server) handleValidateAgentDefinition(w http.ResponseWriter, r *http.Re
 		writeError(w, 400, e)
 		return
 	}
+	if in.Spec.Install.PullCredential != "" {
+		if err := s.adminOwnedPullCredential(r.Context(), in.Spec.Install.PullCredential); err != nil {
+			writeError(w, http.StatusBadRequest, err)
+			return
+		}
+	}
 	result := s.validateDefinitionDraft(r.Context(), &in)
 	writeJSON(w, 200, result)
 }
