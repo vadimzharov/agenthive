@@ -1244,6 +1244,9 @@ func (s *Server) handleUpdateCredential(w http.ResponseWriter, r *http.Request) 
 			rerender := before.EnvVar != updated.EnvVar || before.FileName != updated.FileName
 			updated.SyncFailures = s.provisioner.SyncFileCredential(r.Context(), updated.ID, rerender)
 			writeJSON(w, http.StatusOK, updated)
+		} else if updated.Kind == credentials.KindRegistry {
+			updated.SyncFailures = s.provisioner.SyncRegistryPullCredential(r.Context(), updated.ID)
+			writeJSON(w, http.StatusOK, updated)
 		} else {
 			writeJSON(w, http.StatusOK, updated)
 		}

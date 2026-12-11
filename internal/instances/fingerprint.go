@@ -459,9 +459,11 @@ type renderInputs struct {
 	buildkitIsolation BuildkitIsolationSettings
 	// capabilityHashes is a map of capability ID to the hash of its
 	// definition spec plus fleet values, used for update detection (#325).
-	capabilityHashes       map[string]string
-	credentialStamps       map[string]string
-	toolboxPullCredentials map[string]string
+	capabilityHashes         map[string]string
+	credentialStamps         map[string]string
+	toolboxPullCredentials   map[string]string
+	agentPullCredential      string
+	extensionPullCredentials map[string]string
 	// npmRegistry is the fleet-wide npm registry for agent CLI installs (#640).
 	npmRegistry string
 	// allowNodeScheduling controls whether nodeSelector/tolerations are

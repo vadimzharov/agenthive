@@ -67,6 +67,8 @@ func envSecretName(release string) string          { return release + "-env" }
 func dockerConfigSecretName(release string) string { return release + "-docker-config" }
 func fileSecretName(release string) string         { return release + "-files" }
 
+const pullCredentialLabel = "agenthive.io/pull-credential"
+
 // applyCredentials copies the current value of whatever credentials spec
 // references (from the library, via reader) into this instance's own
 // ssh/env Secrets -- a full replace each time, not a merge: the set of
@@ -154,7 +156,62 @@ func (p *Provisioner) applyCredentials(ctx context.Context, spec StoredSpec) err
 	if err := p.replaceSecret(ctx, namespace, fileSecretName(release), corev1.SecretTypeOpaque, fileData); err != nil {
 		return fmt.Errorf("writing file credentials secret: %w", err)
 	}
+	inputs := renderInputs{}
+	if p.agentSettings != nil {
+		var err error
+		inputs, err = p.loadRenderInputs(ctx)
+		if err != nil {
+			return err
+		}
+		inputs = p.specRenderInputs(ctx, spec, inputs, nil)
+	}
+	if err := p.applyPullCredentialCopies(ctx, spec, pullCredentialsFor(spec, inputs)); err != nil {
+		return err
+	}
 
+	return nil
+}
+
+func (p *Provisioner) applyPullCredentialCopies(ctx context.Context, spec StoredSpec, desired map[string][]string) error {
+	keep := make(map[string]map[string]bool, len(desired))
+	for namespace, ids := range desired {
+		keep[namespace] = map[string]bool{}
+		for _, id := range ids {
+			blob, err := p.creds.MergedDockerConfigJSON(ctx, []string{id})
+			if err != nil {
+				return fmt.Errorf("resolving pull credential %q referenced by image settings: %w", id, err)
+			}
+			name := pullSecretName(spec.releaseName(), id)
+			if err := p.replaceSecret(ctx, namespace, name, corev1.SecretTypeDockerConfigJson, map[string]string{corev1.DockerConfigJsonKey: blob}); err != nil {
+				return fmt.Errorf("writing pull credential Secret %q in namespace %q: %w", name, namespace, err)
+			}
+			secret, err := p.k8s.CoreV1().Secrets(namespace).Get(ctx, name, metav1.GetOptions{})
+			if err != nil {
+				return fmt.Errorf("labeling pull credential Secret %q: %w", name, err)
+			}
+			if secret.Labels == nil {
+				secret.Labels = map[string]string{}
+			}
+			secret.Labels[pullCredentialLabel] = id
+			if _, err := p.k8s.CoreV1().Secrets(namespace).Update(ctx, secret, metav1.UpdateOptions{}); err != nil {
+				return fmt.Errorf("labeling pull credential Secret %q: %w", name, err)
+			}
+			keep[namespace][name] = true
+		}
+	}
+	secrets, err := p.k8s.CoreV1().Secrets("").List(ctx, metav1.ListOptions{LabelSelector: pullCredentialLabel})
+	if err != nil {
+		return fmt.Errorf("listing pull credential Secrets: %w", err)
+	}
+	for i := range secrets.Items {
+		secret := &secrets.Items[i]
+		if secret.Labels[instanceIDLabel] != spec.ID || keep[secret.Namespace][secret.Name] {
+			continue
+		}
+		if err := p.deleteSecret(ctx, secret.Namespace, secret.Name); err != nil {
+			return fmt.Errorf("deleting unused pull credential Secret %q: %w", secret.Name, err)
+		}
+	}
 	return nil
 }
 
@@ -189,6 +246,29 @@ func (p *Provisioner) SyncFileCredential(ctx context.Context, credID string, rer
 			}
 		}
 	}
+	return failed
+}
+
+// SyncRegistryPullCredential refreshes every image-pull copy after its source
+// credential changes. Updating a Secret does not alter a pod template, so no
+// restart or Helm render is requested.
+func (p *Provisioner) SyncRegistryPullCredential(ctx context.Context, credID string) []string {
+	secrets, err := p.k8s.CoreV1().Secrets("").List(ctx, metav1.ListOptions{LabelSelector: pullCredentialLabel + "=" + credID})
+	if err != nil {
+		return []string{"<pull Secret lookup>"}
+	}
+	blob, err := p.creds.MergedDockerConfigJSON(ctx, []string{credID})
+	if err != nil {
+		return []string{"<pull credential lookup>"}
+	}
+	var failed []string
+	for i := range secrets.Items {
+		secret := &secrets.Items[i]
+		if err := p.replaceSecret(ctx, secret.Namespace, secret.Name, corev1.SecretTypeDockerConfigJson, map[string]string{corev1.DockerConfigJsonKey: blob}); err != nil {
+			failed = append(failed, secret.Namespace+"/"+secret.Name)
+		}
+	}
+	sort.Strings(failed)
 	return failed
 }
 

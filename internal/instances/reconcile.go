@@ -494,12 +494,12 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 		if skills, err = p.resolveCustomSkills(ctx, spec.CustomSkills); err != nil {
 			return err
 		}
+		inputs = p.specRenderInputs(ctx, spec, inputs, p.credentialMetadata(ctx))
 		values, err := p.buildValues(ctx, spec, inputs, serverPassword, browserPassword, skills)
 		if err != nil {
 			return err
 		}
 		// Compute capability definition hashes for update detection (#325).
-		inputs = p.specRenderInputs(ctx, spec, inputs, p.credentialMetadata(ctx))
 		renderedWith = computeRenderedWith(spec, inputs)
 		psaLevel, _ := podSecurityFor(spec)
 		// Build extension additions from AgentCapability CRs (#325).
@@ -804,12 +804,12 @@ func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstanc
 		if skills, err = p.resolveCustomSkills(ctx, spec.CustomSkills); err != nil {
 			return err
 		}
+		inputs = p.specRenderInputs(ctx, spec, inputs, p.credentialMetadata(ctx))
 		values, err := p.buildValues(ctx, spec, inputs, serverPassword, browserPassword, skills)
 		if err != nil {
 			return err
 		}
 		// Compute capability definition hashes for update detection (#325).
-		inputs = p.specRenderInputs(ctx, spec, inputs, p.credentialMetadata(ctx))
 		renderedWith = computeRenderedWith(spec, inputs)
 		psaLevel, _ := podSecurityFor(spec)
 		// Build extension additions from AgentCapability CRs (#325).

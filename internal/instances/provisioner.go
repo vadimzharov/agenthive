@@ -2858,6 +2858,10 @@ func (p *Provisioner) toInstanceWithLibrary(ctx context.Context, spec StoredSpec
 func (p *Provisioner) specRenderInputs(ctx context.Context, spec StoredSpec, shared renderInputs, credentials map[string]CredentialMetadata) renderInputs {
 	in := shared
 	in.capabilityHashes = p.computeCapabilityHashes(ctx, spec)
+	if definition, err := p.agentDefinition(ctx, spec.AgentType); err == nil && definition != nil {
+		in.agentPullCredential = definition.Spec.Install.PullCredential
+	}
+	in.extensionPullCredentials = p.extensionPullCredentials(ctx, spec)
 	if _, ok := p.creds.(CredentialMetadataReader); ok {
 		in.credentialStamps = maps.Clone(shared.credentialStamps)
 		ids := append([]string{}, credentialRefs(spec.EnvCredentialIDs, spec.EnvCredentialNames)...)
@@ -2879,6 +2883,46 @@ func (p *Provisioner) specRenderInputs(ctx context.Context, spec StoredSpec, sha
 		}
 	}
 	return in
+}
+
+func (p *Provisioner) extensionPullCredentials(ctx context.Context, spec StoredSpec) map[string]string {
+	out := map[string]string{}
+	if p.extensionRenderer == nil {
+		return out
+	}
+	for id, raw := range spec.Capabilities {
+		if raw == nil || string(raw) == "null" || isHardcodedCatalogID(id) {
+			continue
+		}
+		cap, err := p.extensionRenderer.GetCapabilityCR(ctx, id)
+		if err != nil || cap.Spec.Chart == nil || cap.Spec.Chart.Oci == "" {
+			continue
+		}
+		fleet := p.capabilityFleetValues(ctx, id, cap)
+		instance := map[string]interface{}{}
+		_ = json.Unmarshal(raw, &instance)
+		idValue := nestedString(instance, "image", "pullCredential")
+		if idValue == "" {
+			idValue = nestedString(fleet, "image", "pullCredential")
+		}
+		if idValue != "" {
+			out[capabilityNamespaceName(spec.Namespace, cap.Spec.ShortName)] = idValue
+		}
+	}
+	return out
+}
+
+func nestedString(values map[string]interface{}, path ...string) string {
+	var current interface{} = values
+	for _, key := range path {
+		m, ok := current.(map[string]interface{})
+		if !ok {
+			return ""
+		}
+		current = m[key]
+	}
+	value, _ := current.(string)
+	return strings.TrimSpace(value)
 }
 
 func (p *Provisioner) credentialMetadata(ctx context.Context) map[string]CredentialMetadata {
@@ -3552,6 +3596,9 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 			"enabled": spec.RestoredConfigFrom != "",
 		},
 	}
+	if ids := pullCredentialsFor(spec, inputs)[spec.Namespace]; len(ids) > 0 {
+		values["imagePullSecrets"] = pullSecretNameValues(spec, ids)
+	}
 	if agentValues != nil {
 		values["agent"] = agentValues
 	}
@@ -3652,6 +3699,14 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 	values["skills"] = skills
 
 	return values, nil
+}
+
+func pullSecretNameValues(spec StoredSpec, ids []string) []map[string]string {
+	out := make([]map[string]string, 0, len(ids))
+	for _, id := range ids {
+		out = append(out, map[string]string{"name": pullSecretName(spec.releaseName(), id)})
+	}
+	return out
 }
 
 func firstNonEmpty(values ...string) string {
