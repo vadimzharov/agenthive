@@ -3246,7 +3246,7 @@ paths:
           schema: {type: string}
         - name: pullCandidates
           in: query
-          description: Admin-only; return only registry credentials whose owners qualify for copying into tenant namespaces.
+          description: Admin-only; return registry credentials eligible for image pulls: owned by an admin, unowned because created with authentication off, or owned by a user listed as an admin in the configured admin-user list. Proxy group-only admins can use their own credentials.
           schema: {type: boolean}
       description: >
         Returns the caller's credentials (all credentials for admins).
@@ -5925,7 +5925,7 @@ components:
             baseImage: {type: string}
             pullCredential:
               type: string
-              description: Optional ID of an admin-owned registry credential.
+              description: Optional ID of an eligible registry credential; see pullCandidates on GET /api/credentials.
       additionalProperties: true
     AgentDefinitionCatalogEntry:
       type: object
@@ -5944,7 +5944,7 @@ components:
           description: Safe install summary; excludes scripts and commands.
           properties:
             image: {type: string}
-            pullCredential: {type: string, description: Optional admin-owned registry credential ID.}
+            pullCredential: {type: string, description: Optional eligible registry credential ID; see pullCandidates on GET /api/credentials.}
             npm:
               type: object
               properties:
@@ -6202,7 +6202,7 @@ components:
           description: Image tag (e.g. `v1.0.0`).
         pullCredential:
           type: string
-          description: Optional ID of an admin-owned registry credential.
+          description: Optional ID of an eligible registry credential; see pullCandidates on GET /api/credentials.
         description:
           type: string
           description: Description of this image; always emitted in responses.
@@ -6237,7 +6237,7 @@ components:
           description: Image tag (e.g. `v1.0.0`).
         pullCredential:
           type: string
-          description: Optional ID of an admin-owned registry credential.
+          description: Optional ID of an eligible registry credential; see pullCandidates on GET /api/credentials.
         description:
           type: string
           description: Optional description of this image.
@@ -8751,7 +8751,7 @@ components:
           type: array
           items:
             type: string
-          description: Admin-only fleet settings that reference this credential.
+          description: Admin-only fleet settings and AgentDefinitions that reference this credential.
       required:
         - id
         - name
@@ -9530,7 +9530,7 @@ components:
           description: Image tag (e.g. `v0.1.1`).
         pullCredential:
           type: string
-          description: Optional ID of an admin-owned registry credential.
+          description: Optional ID of an eligible registry credential; see pullCandidates on GET /api/credentials.
       required:
         - repository
         - tag
