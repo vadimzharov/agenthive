@@ -52,7 +52,7 @@ see [OpenCode credentials](../../use/create-edit-agent.md#llm-gateway-credential
 
 ```sh
 export AH='https://<agenthive-host>'
-# For local/OIDC/proxy auth, populate AH_TOKEN securely. Leave it unset for none mode.
+# For local, OIDC or proxy auth, populate AH_TOKEN securely. Leave it unset for none mode.
 # AUTH_MODE defaults to local; set it to none only when the server uses auth.mode=none.
 ```
 
@@ -107,8 +107,8 @@ set -eu
 
 # ── Authentication ─────────────────────────────────────────────
 # AH         = AgentHive base URL (no trailing slash)
-# AH_TOKEN   = full-scope API key for the caller (required for local/proxy)
-# AUTH_MODE  = auth mode: local, proxy, or none (default: local)
+# AH_TOKEN   = full-scope API key for the caller (required for local/OIDC/proxy)
+# AUTH_MODE  = auth mode: local, oidc, proxy, or none (default: local)
 # ────────────────────────────────────────────────────────────────
 AH="${AH:-https://agenthive.example.invalid}"
 AUTH_MODE="${AUTH_MODE:-local}"
@@ -457,7 +457,7 @@ printf 'Done.\n'
   The script never prints the token value, provider secret, or task output to
   stdout. Task output is written to a new caller-selected file with
   `umask 077`; an existing path is never overwritten.
-- **Only caller-owned resources.** In local/OIDC/proxy mode, the script filters
+- **Only caller-owned resources.** In local, OIDC or proxy mode, the script filters
   saved configs by the authenticated subject. In `none` mode, the server
   returns all configs; some may have been created while the server used a
   different auth mode and therefore carry a non-`none:` owner. The script
