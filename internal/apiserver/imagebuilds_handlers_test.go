@@ -156,7 +156,7 @@ func TestImageBuildTargetRejectsNonAdminCredential(t *testing.T) {
 
 func TestCheckRegistryPushAccessAuthChallenges(t *testing.T) {
 	jwt := func(actions ...string) string {
-		claims, _ := json.Marshal(map[string]any{"access": []any{map[string]any{"type": "repository", "name": "team/image", "actions": actions}}})
+		claims, _ := json.Marshal(map[string]any{"access": []any{map[string]any{"type": "repository", "name": "team/image-build-probe", "actions": actions}}})
 		return "e30." + base64.RawURLEncoding.EncodeToString(claims) + ".signature"
 	}
 	for _, tc := range []struct {
@@ -197,7 +197,7 @@ func TestCheckRegistryPushAccessAuthChallenges(t *testing.T) {
 						w.WriteHeader(http.StatusUnauthorized)
 						return
 					}
-					if r.URL.Query().Get("service") != "registry.test" || r.URL.Query().Get("scope") != "repository:team/image:push,pull" {
+					if r.URL.Query().Get("service") != "registry.test" || r.URL.Query().Get("scope") != "repository:team/image-build-probe:push,pull" {
 						t.Errorf("token request query = %s", r.URL.RawQuery)
 					}
 					_, _ = fmt.Fprintf(w, `{"token":%q}`, tc.token)
@@ -206,7 +206,7 @@ func TestCheckRegistryPushAccessAuthChallenges(t *testing.T) {
 				http.NotFound(w, r)
 			}))
 			defer server.Close()
-			got := checkRegistryPushAccess(server.URL, server.URL+"/team/image", "user", "password")
+			got := checkRegistryPushAccess(server.URL, server.URL+"/team", "user", "password")
 			if got.OK != tc.wantOK || got.PushGranted != tc.wantPush {
 				t.Fatalf("result = %+v, want ok=%v pushGranted=%v", got, tc.wantOK, tc.wantPush)
 			}

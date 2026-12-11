@@ -325,7 +325,9 @@ func checkRegistryPushAccess(server, registry, username, password string) regist
 	if err != nil || params["realm"] == "" {
 		return registryCheckResult{Error: "registry returned an invalid bearer challenge"}
 	}
-	repository := strings.TrimPrefix(registry, strings.TrimSuffix(server, "/")+"/")
+	// Probe a repository below the configured prefix. The prefix can name a
+	// registry project (for example, a Harbor project), not a repository.
+	repository := strings.Trim(strings.TrimPrefix(registry, strings.TrimSuffix(server, "/")+"/"), "/") + "/agenthive-build-probe"
 	tokenURL, err := url.Parse(params["realm"])
 	if err != nil {
 		return registryCheckResult{Error: "registry returned an invalid token realm"}
