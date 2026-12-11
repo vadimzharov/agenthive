@@ -37,8 +37,9 @@ Validate OIDC mode configuration. Called from agenthive.authMode.
 {{- end -}}
 {{- end -}}
 {{- $auth := .Values.auth | default dict -}}
-{{- $adminGroups := $auth.adminGroups | default list -}}
-{{- $adminUsers := $auth.adminUsers | default list -}}
+{{- $proxy := $auth.proxy | default dict -}}
+{{- $adminGroups := $auth.adminGroups | default $proxy.adminGroups | default list -}}
+{{- $adminUsers := $auth.adminUsers | default $proxy.adminUsers | default list -}}
 {{- if and (or (not $adminGroups) (eq (len $adminGroups) 0)) (or (not $adminUsers) (eq (len $adminUsers) 0)) -}}
 {{- fail "at least one of auth.adminGroups or auth.adminUsers must be set for auth.mode=oidc" -}}
 {{- end -}}
@@ -48,7 +49,8 @@ Validate OIDC mode configuration. Called from agenthive.authMode.
 Validate proxy mode configuration. Called from agenthive.authMode.
 */}}
 {{- define "agenthive.validateProxyMode" -}}
-{{- $proxy := (.Values.auth | default dict).proxy | default dict -}}
+{{- $auth := .Values.auth | default dict -}}
+{{- $proxy := $auth.proxy | default dict -}}
 {{- $trust := ($proxy | default dict).trust | default "" -}}
 {{- if not $trust -}}
 {{- fail "auth.proxy.trust is required for auth.mode=proxy (set to \"jwt\" or \"sharedSecret\")" -}}
@@ -72,8 +74,8 @@ Validate proxy mode configuration. Called from agenthive.authMode.
 {{- fail "auth.proxy.sharedSecret.existingSecret is required for auth.mode=proxy with trust=sharedSecret" -}}
 {{- end -}}
 {{- end -}}
-{{- $adminGroups := ($proxy | default dict).adminGroups | default list -}}
-{{- $adminUsers := ($proxy | default dict).adminUsers | default list -}}
+{{- $adminGroups := ($proxy | default dict).adminGroups | default $auth.adminGroups | default list -}}
+{{- $adminUsers := ($proxy | default dict).adminUsers | default $auth.adminUsers | default list -}}
 {{- if and (or (not $adminGroups) (eq (len $adminGroups) 0)) (or (not $adminUsers) (eq (len $adminUsers) 0)) -}}
 {{- fail "at least one of auth.proxy.adminGroups or auth.proxy.adminUsers must be set for auth.mode=proxy" -}}
 {{- end -}}

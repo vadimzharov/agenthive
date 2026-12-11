@@ -227,9 +227,9 @@ spec:
               value: {{ .groupsHeader | default "Remote-Groups" | quote }}
             {{- end }}
             - name: AGENTHIVE_PROXY_ADMIN_GROUPS
-              value: {{ join "," ($auth.adminGroups | default list) | quote }}
+              value: {{ join "," ($proxy.adminGroups | default $auth.adminGroups | default list) | quote }}
             - name: AGENTHIVE_PROXY_ADMIN_USERS
-              value: {{ join "," ($auth.adminUsers | default list) | quote }}
+              value: {{ join "," ($proxy.adminUsers | default $auth.adminUsers | default list) | quote }}
             {{- else if eq (include "agenthive.authMode" .) "oidc" }}
             - name: AGENTHIVE_OIDC_ISSUER_URL
               value: {{ $oidc.issuerURL | quote }}
@@ -256,9 +256,9 @@ spec:
             - name: AGENTHIVE_OIDC_CLAIMS_GROUPS
               value: {{ ($oidc.claims | default dict).groups | default "groups" | quote }}
             - name: AGENTHIVE_OIDC_ADMIN_GROUPS
-              value: {{ join "," ($auth.adminGroups | default list) | quote }}
+              value: {{ join "," ($auth.adminGroups | default $proxy.adminGroups | default list) | quote }}
             - name: AGENTHIVE_OIDC_ADMIN_USERS
-              value: {{ join "," ($auth.adminUsers | default list) | quote }}
+              value: {{ join "," ($auth.adminUsers | default $proxy.adminUsers | default list) | quote }}
             {{- end }}
           securityContext:
             allowPrivilegeEscalation: false
