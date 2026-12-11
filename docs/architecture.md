@@ -425,8 +425,10 @@ Everything downstream (role, route check, owner check) only sees the
 **Roles.** Two roles: `admin` and `user`. In `auth.mode=none` every caller
 is `admin`. In `auth.mode=local` admins come from
 `auth.local.adminUsers` (htpasswd has no groups). In `auth.mode=proxy`
-admins come from `auth.proxy.adminGroups` (group membership) and
-`auth.proxy.adminUsers` (static list, case-insensitive). Roles are computed
+admins come from `auth.adminGroups` (group membership) and
+`auth.adminUsers` (static list, case-insensitive). The legacy keys
+`auth.proxy.adminGroups` and `auth.proxy.adminUsers` still work for proxy
+mode and take precedence. Roles are computed
 per request from the current configuration, not stored.
 
 **Route access levels.** Every route is registered with a required access

@@ -73,9 +73,11 @@ it up is covered in [Sign-in setup](../admin/sign-in.md).
       only read when the secret matches. Weaker than JWT mode: one static
       value, which leaks if anything logs request headers.
 
-    Roles are computed per request from `auth.proxy.adminGroups` (group
-    membership) and `auth.proxy.adminUsers` (email or username match,
-    case-insensitive). Both empty is a startup failure. The shared secret
+    Roles are computed per request from `auth.adminGroups` (group
+    membership) and `auth.adminUsers` (email or username match,
+    case-insensitive). The legacy keys `auth.proxy.adminGroups` and
+    `auth.proxy.adminUsers` still work for proxy mode and take precedence.
+    Both empty is a startup failure. The shared secret
     is read once at startup (restart on rotation).
 
     **Proxy configuration:** The proxy must skip authentication for the

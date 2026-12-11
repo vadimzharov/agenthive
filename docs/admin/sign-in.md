@@ -69,9 +69,9 @@ for the details.
 
 With `auth.mode=proxy`, an authenticating proxy in front of AgentHive signs
 people in and tells AgentHive who they are. Admins are the members of
-`adminGroups` or the users listed in `adminUsers` (by email or username);
-setting neither is an error. There are two ways for AgentHive to trust the
-proxy.
+`auth.adminGroups` or the users listed in `auth.adminUsers` (by email or
+username); setting neither is an error. There are two ways for AgentHive to
+trust the proxy.
 
 **`trust: jwt` (recommended).** The proxy forwards the signed ID token,
 and AgentHive checks its signature against your identity provider's keys:
@@ -92,8 +92,8 @@ auth:
         email: email
         name: name
         groups: groups              # or "realm_access.roles" for Keycloak
-    adminGroups: [hive-admins]     # groups that are admin
-    adminUsers: [alice@example.com] # users that are admin (break-glass)
+    adminGroups: [hive-admins]     # groups that are admin (auth.adminGroups)
+    adminUsers: [alice@example.com] # users that are admin (auth.adminUsers)
 ```
 
 **`trust: sharedSecret` (fallback).** The proxy sends a secret value in a

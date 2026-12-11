@@ -504,7 +504,7 @@ see minimal impact:
 - Non-admin features (ownership, field gating, network isolation) have no
   effect in `none` mode — everyone is admin.
 
-**Switching from `none` to `local` or `proxy`.** This is where most changes
+**Switching from `none` to `local`, `oidc`, or `proxy`.** This is where most
 land:
 
 - **Existing instances become "Unowned"** (`spec.owner: none:`). Only admins
