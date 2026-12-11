@@ -2704,8 +2704,8 @@ func TestSchemaDrift_AuthConfig(t *testing.T) {
 
 	sp := specSchema(t, doc, "AuthConfig")
 
-	if n := len(sp.Properties); n != 1 {
-		t.Errorf("AuthConfig has %d properties, want 1", n)
+	if n := len(sp.Properties); n != 2 {
+		t.Errorf("AuthConfig has %d properties, want 2", n)
 	}
 	if sp.Properties["mode"] == nil {
 		t.Error("AuthConfig is missing 'mode' property")
@@ -2718,6 +2718,11 @@ func TestSchemaDrift_AuthConfig(t *testing.T) {
 
 	if !slices.Contains(sp.Required, "mode") {
 		t.Error("AuthConfig must require 'mode'")
+	}
+	if sp.Properties["oidcDisplayName"] == nil {
+		t.Error("AuthConfig is missing 'oidcDisplayName' property")
+	} else if vt := specTypes(sp.Properties["oidcDisplayName"].Value); vt == nil || !slices.Contains(vt, "string") {
+		t.Errorf("AuthConfig.oidcDisplayName type = %v, want string", vt)
 	}
 }
 

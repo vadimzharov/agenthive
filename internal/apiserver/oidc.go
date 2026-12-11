@@ -27,6 +27,7 @@ const (
 )
 
 type OIDCConfig struct {
+	DisplayName         string
 	IssuerURL           string
 	ClientID            string
 	ClientSecret        string

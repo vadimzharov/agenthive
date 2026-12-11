@@ -285,9 +285,7 @@ func (s *Server) routes() {
 	// Public config endpoint for the SPA to determine auth mode before
 	// attempting to authenticate. In proxy mode a 401 on /api/auth/me
 	// should show "Session expired" not the local login form.
-	s.route("GET /api/auth/config", public, func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]string{"mode": string(s.authMode)})
-	})
+	s.route("GET /api/auth/config", public, s.handleAuthConfig)
 
 	// Login/logout routes are public so unauthenticated clients can reach them.
 	s.route("GET /api/auth/oidc/login", public, s.handleOIDCLogin)
@@ -502,6 +500,14 @@ func (s *Server) routes() {
 
 	// Static admin UI last, as the catch-all.
 	s.route("GET /{path...}", public, s.handleStatic)
+}
+
+func (s *Server) handleAuthConfig(w http.ResponseWriter, _ *http.Request) {
+	config := map[string]string{"mode": string(s.authMode)}
+	if s.authMode == AuthModeOIDC && s.oidcAuth != nil {
+		config["oidcDisplayName"] = s.oidcAuth.config.DisplayName
+	}
+	writeJSON(w, http.StatusOK, config)
 }
 
 // SetInternalTLSStatus provides the read-only internal TLS controller state.

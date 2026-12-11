@@ -6730,6 +6730,9 @@ components:
         mode:
           type: string
           description: Current auth mode (`none`, `local`, `proxy`, `oidc`).
+        oidcDisplayName:
+          type: string
+          description: Optional identity provider name for the OIDC sign-in button; present only in OIDC mode.
       required:
         - mode
 
