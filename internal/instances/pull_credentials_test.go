@@ -77,7 +77,7 @@ func TestApplyPullCredentialCopiesRefreshAndRemove(t *testing.T) {
 	name := pullSecretName(ns, "cred1")
 	old := "{\"auths\":{\"registry.example\":{\"auth\":\"old\"}}}"
 	reader := &testCredentialReader{dockerConfig: old}
-	client := fake.NewSimpleClientset()
+	client := fake.NewSimpleClientset(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns, Labels: map[string]string{managedByLabel: managedByValue, instanceIDLabel: "bcdfghjklmnp"}}})
 	p := &Provisioner{k8s: client, creds: reader}
 	spec := StoredSpec{ID: "bcdfghjklmnp", Namespace: ns, WorkloadName: ns}
 	if err := p.applyPullCredentialCopies(ctx, spec, map[string][]string{ns: {"cred1"}}); err != nil {
