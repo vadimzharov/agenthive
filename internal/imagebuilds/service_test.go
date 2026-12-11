@@ -85,6 +85,9 @@ func TestServiceReconcileRunningSucceededAndCleanup(t *testing.T) {
 	if _, err = svc.client.CoreV1().Secrets(BuildNamespace).Get(context.Background(), r.JobName+"-registry", metav1.GetOptions{}); err == nil {
 		t.Fatal("registry secret survived finished build")
 	}
+	if _, err = svc.client.CoreV1().ConfigMaps(BuildNamespace).Get(context.Background(), r.JobName+"-dockerfile", metav1.GetOptions{}); err == nil {
+		t.Fatal("Dockerfile ConfigMap survived finished build")
+	}
 }
 
 func TestServiceCancelDeletesJobAndRejectsFinished(t *testing.T) {

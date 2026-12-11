@@ -99,6 +99,24 @@ func TestImageRecipeHandlerValidationReturns400(t *testing.T) {
 	}
 }
 
+func TestStartImageBuildWithoutTargetReturns400(t *testing.T) {
+	s := newTestServer(t)
+	s.imageRecipes = imagebuilds.NewStore(s.k8s, testNS)
+	seed, _ := imagebuilds.SeedByName(imagebuilds.ExtendDefaultToolboxSeed)
+	if err := s.imageRecipes.Create(context.Background(), seed); err != nil {
+		t.Fatal(err)
+	}
+	s.agentSettings = instances.NewAgentSettingsStore(s.k8s, testNS)
+	s.imageBuilds = imagebuilds.NewService(s.k8s, testNS)
+	req := httptest.NewRequest(http.MethodPost, "/api/images/recipes/"+seed.Name+"/build", strings.NewReader(`{}`)).WithContext(imageBuildAdminContext())
+	req.SetPathValue("name", seed.Name)
+	res := httptest.NewRecorder()
+	s.handleStartImageBuild(res, req)
+	if res.Code != http.StatusBadRequest {
+		t.Fatalf("status=%d body=%s", res.Code, res.Body.String())
+	}
+}
+
 func TestImageBuildRoutesForbidNonAdmins(t *testing.T) {
 	s := newAuthTestServer()
 	s.authMode = AuthModeLocal
