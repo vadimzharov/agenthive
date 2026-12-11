@@ -1321,6 +1321,9 @@ func applyUpdateHosts(spec *StoredSpec, req UpdateRequest) {
 // hostname conflicts, issue #106). Returns warnings (hostname conflicts)
 // or an error (instance not found, validation failure).
 func (p *Provisioner) CheckUpdateAvailable(ctx context.Context, id string, req UpdateRequest) (checkCreateWarnings, error) {
+	if err := rejectPerAgentPullCredentials(req.Capabilities); err != nil {
+		return checkCreateWarnings{}, err
+	}
 	if req.Tags != nil {
 		if _, err := ValidateTags(req.Tags); err != nil {
 			return checkCreateWarnings{}, err
@@ -1581,6 +1584,9 @@ func storedSpecsEqual(left, right StoredSpec) bool {
 
 func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, wait bool) (*Instance, error) {
 	defer p.invalidateInstanceList()
+	if err := rejectPerAgentPullCredentials(req.Capabilities); err != nil {
+		return nil, err
+	}
 	if req.Tags != nil {
 		tags, err := ValidateTags(req.Tags)
 		if err != nil {
@@ -2792,6 +2798,9 @@ func (p *Provisioner) ensureAgentHiveInstanceKey(ctx context.Context, spec Store
 // and capabilities, translates flat fields into the map, normalizes, and
 // validates.
 func (p *Provisioner) validateCreateCapabilities(ctx context.Context, req CreateRequest) error {
+	if err := rejectPerAgentPullCredentials(req.Capabilities); err != nil {
+		return err
+	}
 	if req.Capabilities == nil {
 		return nil
 	}
@@ -2912,8 +2921,18 @@ func (p *Provisioner) extensionPullCredentials(ctx context.Context, spec StoredS
 			if cap.Spec.Chart != nil && cap.Spec.Chart.Oci != "" {
 				namespace = capabilityNamespaceName(spec.Namespace, cap.Spec.ShortName)
 			}
-			out[namespace] = idValue
+			out[namespace] = append(out[namespace], idValue)
 		}
+	}
+	for namespace, ids := range out {
+		sort.Strings(ids)
+		unique := ids[:0]
+		for _, id := range ids {
+			if len(unique) == 0 || unique[len(unique)-1] != id {
+				unique = append(unique, id)
+			}
+		}
+		out[namespace] = unique
 	}
 	return out
 }
