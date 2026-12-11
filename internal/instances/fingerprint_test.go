@@ -347,6 +347,22 @@ func TestUpdateAvailableSuppressedWhileStopped(t *testing.T) {
 	}
 }
 
+func TestPullCredentialChangeMakesUpdateAvailable(t *testing.T) {
+	spec := StoredSpec{ID: "abc123", Name: "dev", Namespace: "hive-abc123", AgentType: AgentOpenCode, BrowserEnabled: true}
+	before := renderInputs{harness: HarnessCapabilityImages{BrowserRepository: "browser/image", BrowserTag: "v1"}}
+	rendered := computeRenderedWith(spec, before)
+	if rendered == nil {
+		t.Fatal("computeRenderedWith returned nil")
+	}
+	spec.RenderedWithCR = rendered.toCR()
+	after := before
+	after.harness.BrowserPullCredential = "credential123"
+	got := computeUpdateAvailable(spec, after, nil, rendered.ChartHash)
+	if got == nil || !contains(got.Reasons, "browser image") {
+		t.Fatalf("computeUpdateAvailable = %v, want browser image change", got)
+	}
+}
+
 // The real embedded agent chart: a comment-only change in every template
 // and in values.yaml (like #585's docs-link edit) must not change the hash.
 func TestChartHashRealChartIgnoresCommentOnlyEdits(t *testing.T) {
