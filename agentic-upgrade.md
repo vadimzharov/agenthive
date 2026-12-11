@@ -531,7 +531,7 @@ land:
   tools images from the Harness catalog. The runtime-class default applies to every
   create.
 - **Non-admin users no longer see Settings and Harness.** These pages are
-  admin-only in `local`/`proxy` mode.
+  admin-only in `local`/`oidc`/`proxy` mode.
 - **Switching auth modes can change every user's identity.** Before
   switching to `oidc` or `proxy`, set `auth.adminGroups` and/or
   `auth.adminUsers` for the identity provider; the local `admin` account
