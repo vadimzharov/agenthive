@@ -63,7 +63,7 @@ func pullSecretName(release, credentialID string) string {
 	if len(name) <= 63 {
 		return name
 	}
-	sum := sha256.Sum256([]byte(credentialID))
+	sum := sha256.Sum256([]byte(name))
 	suffix := "-" + hex.EncodeToString(sum[:5])
 	prefix := strings.TrimRight(release+"-pull", "-")
 	if len(prefix) > 63-len(suffix) {
