@@ -92,6 +92,8 @@ selected mode. If switching mode makes your current selection unsupported,
 the agent is changed automatically to the first supported built-in (or
 cleared if none remain), with a notice explaining the change.
 
+![The Create dialog's More pop-up lists custom agent definitions](../images/agent-picker-more-popup.png)
+
 The built-in definitions are listed below. Administrators can add more; see
 [Create your own agent](../admin/create-your-own-agent.md). Each definition
 sets its own interface, config files and installation method.
