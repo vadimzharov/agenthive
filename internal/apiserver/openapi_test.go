@@ -30,11 +30,6 @@ var undocumentedAllowlist = map[string]routeAllowlistEntry{
 	"GET /{path...}":      {"GET /{path...}", "static SPA fallback"},
 }
 
-var deferredOIDCRouteAllowlist = map[string]routeAllowlistEntry{
-	"GET /api/auth/oidc/login":    {"GET /api/auth/oidc/login", "OIDC login redirect handler; API spec work is part B of #675"},
-	"GET /api/auth/oidc/callback": {"GET /api/auth/oidc/callback", "OIDC callback handler; API spec work is part B of #675"},
-}
-
 func loadOpenAPISpec(t *testing.T) *openapi3.T {
 	t.Helper()
 	data, err := fs.ReadFile(openapi.FS, "openapi.yaml")
@@ -117,15 +112,6 @@ func TestOpenAPIRouteInventory(t *testing.T) {
 	specRoutes := specRouteSet(loadOpenAPISpec(t))
 	registeredRoutes := registeredRouteSet()
 	allowedRoutes := allowedRouteSet(t)
-	for route, entry := range deferredOIDCRouteAllowlist {
-		if route != entry.pattern || strings.TrimSpace(entry.reason) == "" {
-			t.Errorf("deferred allowlist route %q has invalid metadata", route)
-		}
-		if registeredRoutes[route] != !specRoutes[route] {
-			t.Errorf("deferred route %q must be registered and absent from OpenAPI until part B", route)
-		}
-		allowedRoutes[route] = true
-	}
 	if drift := routeInventoryDrift(specRoutes, registeredRoutes, allowedRoutes); len(drift) != 0 {
 		t.Fatalf("route inventory drift:\n%s", strings.Join(drift, "\n"))
 	}
@@ -134,10 +120,10 @@ func TestOpenAPIRouteInventory(t *testing.T) {
 	if len(specRoutes) < minSpecOps {
 		t.Errorf("documented operations = %d, want at least %d", len(specRoutes), minSpecOps)
 	}
-	// Maximum non-deferred allowlist entries: the undocumented allowlist should shrink
+	// Maximum allowlist entries: the undocumented allowlist should shrink
 	// as routes are documented. Fail if it grows beyond this ceiling.
 	const maxAllowlist = 3
-	if len(allowedRoutes)-len(deferredOIDCRouteAllowlist) > maxAllowlist {
+	if len(allowedRoutes) > maxAllowlist {
 		t.Errorf("temporary allowlist entries = %d, must not exceed %d", len(allowedRoutes), maxAllowlist)
 	}
 	// Registered routes must be the sum of documented + allowlisted.
@@ -254,7 +240,9 @@ func TestOpenAPIDocumentedResponsePoliciesMatchHandlers(t *testing.T) {
 		"GET /api/auth/me":                     {"200", "401"},
 		"GET /api/auth/config":                 {"200"},
 		"POST /api/auth/login":                 {"200", "400", "401", "405", "415", "429"},
-		"POST /api/auth/logout":                {"204", "405"},
+		"POST /api/auth/logout":                {"200", "204", "405"},
+		"GET /api/auth/oidc/login":             {"302", "503"},
+		"GET /api/auth/oidc/callback":          {"302", "401", "503"},
 		"POST /api/instances/{id}/save-config": {"201", "400", "403", "404", "409", "415"},
 		"PUT /api/instances/{id}/owner":        {"200", "400", "403", "404", "409", "415"},
 		"GET /api/owners":                      {"200", "403", "500"},
@@ -338,9 +326,6 @@ func TestOpenAPIDocumentedResponsePoliciesMatchHandlers(t *testing.T) {
 	for route, statuses := range requirements {
 		method, path, _ := strings.Cut(route, " ")
 		pathItem := doc.Paths.Value(path)
-		if pathItem == nil && deferredOIDCRouteAllowlist[route].pattern == route {
-			continue
-		}
 		if pathItem == nil {
 			t.Errorf("%s: route is missing from OpenAPI", route)
 			continue
