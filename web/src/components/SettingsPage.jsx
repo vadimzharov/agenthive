@@ -89,6 +89,8 @@ function AgentMetricsTile() {
         <dt className="text-muted-foreground">Backing filesystem</dt><dd><div className="flex max-w-md items-center gap-3"><div className="h-2 flex-1 overflow-hidden rounded bg-muted"><div className={`h-full ${pct > 80 ? "bg-amber-400" : "bg-purple-400"}`} style={{ width: `${pct}%` }}/></div><span className="whitespace-nowrap">{fmtBytes(used)} of {fmtBytes(size)} used</span></div></dd>
       </>}
     </dl>}
+  </SettingsTile>;
+}
 
 function APIKeyExpiryTile() {
   const [settings, setSettings] = useState({ defaultExpiryDays: 30, maxExpiryDays: 90 });
