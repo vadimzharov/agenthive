@@ -28,3 +28,9 @@ test("CPU sparkline uses time coordinates and breaks long gaps", () => {
     { x: 12, y: 1, breakBefore: true },
   ]);
 });
+
+test("CPU cell text includes a configured limit only when present", async () => {
+  const { formatCPUCell } = await import("./usage.js");
+  assert.equal(formatCPUCell(890, 2000), "0.89 / 2.00");
+  assert.equal(formatCPUCell(7, 0), "7m");
+});

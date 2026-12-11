@@ -10,8 +10,9 @@ import (
 )
 
 type metricsSummaryPoint struct {
-	T             time.Time `json:"t"`
-	CPUMillicores int64     `json:"cpuMillicores"`
+	T                  time.Time `json:"t"`
+	CPUMillicores      int64     `json:"cpuMillicores"`
+	CPULimitMillicores int64     `json:"cpuLimitMillicores"`
 }
 
 type metricsSummaryRow struct {
@@ -58,6 +59,7 @@ func (s *Server) handleMetricsSummary(w http.ResponseWriter, r *http.Request) {
 			samples := m.Recent(inst.Spec.ID, cutoff)
 			row := metricsSummaryRow{ID: inst.Spec.ID, CPU: []metricsSummaryPoint{}}
 			for _, sample := range samples {
+				row.CPULimitMillicores = sample.CPULimit
 				row.CPU = append(row.CPU, metricsSummaryPoint{T: sample.Time, CPUMillicores: sample.CPUMillicores})
 				if sample.Time.After(row.At) {
 					row.At = sample.Time

@@ -23,7 +23,7 @@ import { groupInstances } from "../lib/agenthiveAccess.js";
 import { normalizeUserTags } from "./instance-dialog/tags.js";
 import { TagChips } from "./TagChips";
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from "./ui/dropdown-menu";
-import { formatCPU, formatMemory, memoryBarModel, sparklineCoordinates } from "./metrics/usage.js";
+import { formatCPUCell, formatMemory, memoryBarModel, sparklineCoordinates } from "./metrics/usage.js";
 
 export function InstanceTable({ instances, loading, error, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart, canEdit, onRunTask, onOpenAgentTab, onTagsSaved, onTagClick, filtersActive, onClearFilters, metricsRows }) {
   const canEditFn = typeof canEdit === "function" ? canEdit : null;
@@ -238,7 +238,7 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
         <Td>
           {inst.phase === "Running" && metrics?.cpu?.length > 0 ? <button type="button" onClick={onOpenMetrics} className="flex items-center gap-1.5 rounded hover:bg-muted/40" title="Open CPU metrics">
             <CpuSparkline points={metrics.cpu} />
-            <span className="font-mono text-xs">{formatCPU(metrics.cpu[metrics.cpu.length - 1].cpuMillicores)}</span>
+            <span className="font-mono text-xs">{formatCPUCell(metrics.cpu[metrics.cpu.length - 1].cpuMillicores, metrics.cpuLimitMillicores)}</span>
           </button> : <span className="text-muted-foreground">—</span>}
         </Td>
         <Td>
@@ -553,6 +553,7 @@ function MemoryUsage({ memory }) {
   const value = formatMemory(memory?.workingSetBytes || 0);
   if (!bar) return <span className="font-mono text-xs">{value}</span>;
   return <>
+    {bar.hot && <span aria-label="Memory usage at or above 90%" className="text-amber-400">⚠</span>}
     <span className="inline-block h-2 w-20 overflow-hidden rounded-full bg-muted" aria-hidden="true">
       <span className={`block h-full ${bar.hot ? "bg-amber-400" : "bg-violet-400"}`} style={{ width: `${bar.percent}%` }} />
     </span>

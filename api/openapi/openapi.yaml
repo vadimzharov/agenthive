@@ -1026,10 +1026,11 @@ paths:
                           type: array
                           items:
                             type: object
-                            required: [t, cpuMillicores]
+                            required: [t, cpuMillicores, cpuLimitMillicores]
                             properties:
                               t: { type: string, format: date-time }
                               cpuMillicores: { type: integer, format: int64 }
+                              cpuLimitMillicores: { type: integer, format: int64 }
                         memory:
                           type: object
                           required: [workingSetBytes, limitBytes]
