@@ -16,7 +16,6 @@ import (
 	"io/fs"
 	"log"
 	"net/http"
-	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -285,9 +284,7 @@ func (s *Server) routes() {
 	// Public config endpoint for the SPA to determine auth mode before
 	// attempting to authenticate. In proxy mode a 401 on /api/auth/me
 	// should show "Session expired" not the local login form.
-	s.route("GET /api/auth/config", public, func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]string{"mode": string(s.authMode)})
-	})
+	s.route("GET /api/auth/config", public, s.handleAuthConfig)
 
 	// Login/logout routes are public so unauthenticated clients can reach them.
 	s.route("GET /api/auth/oidc/login", public, s.handleOIDCLogin)
@@ -504,6 +501,14 @@ func (s *Server) routes() {
 	s.route("GET /{path...}", public, s.handleStatic)
 }
 
+func (s *Server) handleAuthConfig(w http.ResponseWriter, _ *http.Request) {
+	config := map[string]string{"mode": string(s.authMode)}
+	if s.authMode == AuthModeOIDC && s.oidcAuth != nil {
+		config["oidcDisplayName"] = s.oidcAuth.config.DisplayName
+	}
+	writeJSON(w, http.StatusOK, config)
+}
+
 // SetInternalTLSStatus provides the read-only internal TLS controller state.
 func (s *Server) SetInternalTLSStatus(status func(context.Context) map[string]interface{}) {
 	s.internalTLSStatus = status
@@ -710,15 +715,6 @@ func docsNotFound(w http.ResponseWriter) {
 // that don't map to a static file, serve index.html so the client-side router
 // can handle them. Paths under /api/ and /assets/ are excluded from the fallback.
 func (s *Server) handleStatic(w http.ResponseWriter, r *http.Request) {
-	if s.authMode == AuthModeOIDC && r.Method == http.MethodGet && acceptsHTML(r) && identityFromContext(r.Context()).Subject == "" {
-		target := "/api/auth/oidc/login"
-		returnPath := safeReturnPath(r.URL.RequestURI())
-		if returnPath != "" {
-			target += "?return=" + url.QueryEscape(returnPath)
-		}
-		http.Redirect(w, r, target, http.StatusFound)
-		return
-	}
 	p := r.URL.Path
 
 	// /assets/ files: long-lived cache; missing asset → 404 (no fallback).

@@ -807,6 +807,7 @@ func oidcConfigFromEnv() (apiserver.OIDCConfig, error) {
 		clientSecret = strings.TrimSpace(string(data))
 	}
 	config := apiserver.OIDCConfig{
+		DisplayName:  os.Getenv("AGENTHIVE_OIDC_DISPLAY_NAME"),
 		IssuerURL:    os.Getenv("AGENTHIVE_OIDC_ISSUER_URL"),
 		ClientID:     os.Getenv("AGENTHIVE_OIDC_CLIENT_ID"),
 		ClientSecret: clientSecret,

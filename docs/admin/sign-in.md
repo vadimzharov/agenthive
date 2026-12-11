@@ -173,7 +173,9 @@ against the provider's keys, and keeps its own session cookie.
 
 1. **Register a client** at your identity provider. The redirect URI is
    `https://<agenthive-host>/api/auth/oidc/callback`. Use the
-   authorization-code flow with PKCE.
+   authorization-code flow with PKCE. Add
+   `https://<agenthive-host>/` as an allowed post-logout redirect URI so
+   users return to AgentHive's sign-in page after logging out.
 
 2. **Create a Kubernetes Secret** with the client secret:
    ```sh
@@ -190,10 +192,19 @@ against the provider's keys, and keeps its own session cookie.
        clientID: agenthive
        existingSecret: agenthive-oidc
        redirectURL: https://agenthive.example.com/api/auth/oidc/callback
+       displayName: Okta # optional; defaults to "SSO" on the sign-in button
        scopes: [openid, email, profile, groups]
      adminGroups: [hive-admins]
      adminUsers: [alice@example.com] # email requires email_verified: true
    ```
+
+When signed out, AgentHive shows a sign-in page with a **Sign in with Okta**
+button (or **Sign in with SSO** when `displayName` is empty). The button
+starts sign-in with the identity provider and returns the user to the page
+they originally requested. The optional `auth.oidc.displayName` value sets
+the name shown on the button.
+
+![The AgentHive sign-in page in OIDC mode, with a Sign in with Pocket ID button](../images/oidc-sign-in-page.png)
 
 ### Claims mapping
 
@@ -237,7 +248,8 @@ auth:
 ```
 
 When either is set, a user must match at least one listed group or domain;
-anyone else is refused after the callback with a clear error page. The
+anyone else is refused after the callback and returned to the sign-in page
+with a friendly message. The
 chart's NOTES print a warning when both are empty.
 
 **Email-domain matching requires `email_verified: true`** in the ID token.
@@ -249,15 +261,20 @@ providers that don't send `email_verified` (such as Entra ID) must use
 
 The AgentHive session cookie lasts 12 hours by default
 (`auth.oidc.sessionTTL`). There are no refresh tokens: when the session
-expires, the user signs in again (with an active identity provider session,
-that's a silent redirect). Role and group changes take effect on the next
-sign-in, so up to the session lifetime after the last sign-in.
+expires, AgentHive shows its sign-in page. The user can sign in again, and
+an active identity provider session may complete that sign-in without
+another prompt. Role and group changes take effect on the next sign-in, so
+up to the session lifetime after the last sign-in.
 
 ### Sign-out
 
 The **Logout** button ends the AgentHive session and optionally redirects
 to the identity provider for RP-initiated logout (via the
-`end_session_endpoint` from discovery).
+`end_session_endpoint` from discovery). AgentHive sends `id_token_hint`,
+`client_id`, and `post_logout_redirect_uri` when it has a suitable ID token.
+Register the AgentHive root URL as an allowed post-logout redirect URI at
+the identity provider. When the provider returns to that URL, AgentHive
+shows the sign-in page.
 
 ### One identity provider per install
 
@@ -274,10 +291,11 @@ depend on the identity provider.
 
 ### Troubleshooting
 
-If sign-in fails, the callback error page shows the identity provider's
-error code (such as `access_denied`). Check AgentHive's server log for a
-line starting with `oidc:` that records the refusal reason, the provider
-error, and the subject (when known).
+If sign-in fails, AgentHive returns to its sign-in page with a friendly
+message. For privacy and safety, the page does not show text from the
+identity provider. Check AgentHive's server log for a line starting with
+`oidc:` that records the refusal reason, the provider error, and the
+subject (when known).
 
 ## Switching auth.mode on an existing install {#switching-authmode}
 

@@ -51,6 +51,8 @@ auth:
   # works (legacy).
   adminUsers: []
   oidc:
+    # Optional name shown on the OIDC sign-in button (for example, "Okta").
+    displayName: ""
     # OpenID Connect issuer URL (required for auth.mode: oidc).
     issuerURL: ""
     # OIDC client ID (required for auth.mode: oidc).
