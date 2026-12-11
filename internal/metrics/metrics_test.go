@@ -325,3 +325,21 @@ func TestSandboxStoreUsesOneSampleForAnyPodCount(t *testing.T) {
 		t.Fatalf("round trip = %#v, %v", got, err)
 	}
 }
+
+func TestCleanupRemovesSandboxSeriesWithDeletedAgent(t *testing.T) {
+	store := Store{Dir: t.TempDir()}
+	now := time.Now().UTC()
+	id := "bcdfghjklmnp"
+	if err := store.Append(id, []Sample{{Time: now, Component: "Sandbox", Container: "Sandbox", Namespace: "sandbox", PodCount: 4, CPUMillicores: 900}}); err != nil {
+		t.Fatal(err)
+	}
+	removed, err := store.Cleanup(true, true, map[string]bool{}, now)
+	if err != nil || removed != 1 {
+		t.Fatalf("cleanup = %d, %v; want one removed agent", removed, err)
+	}
+	if _, _, err := store.Read(id, now.Add(-time.Hour), 1<<20); err != nil {
+		t.Fatal(err)
+	} else if _, err := os.Stat(filepath.Join(store.Dir, id)); !os.IsNotExist(err) {
+		t.Fatalf("deleted agent metrics remain: %v", err)
+	}
+}
