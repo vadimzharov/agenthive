@@ -54,6 +54,8 @@ func ValidateBuildTag(tag string) error {
 // default and catalog. Catalog images are snapshots supplied by the caller.
 func ResolveBaseToolbox(base BaseToolbox, builtin string, catalog map[string]string) (string, error) {
 	switch base.Source {
+	case "":
+		return "", nil
 	case BaseToolboxBuiltin:
 		if builtin == "" {
 			return "", fmt.Errorf("built-in toolbox image is not configured")

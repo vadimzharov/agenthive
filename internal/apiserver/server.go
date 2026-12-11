@@ -44,6 +44,7 @@ type Server struct {
 	creds                  *credentials.Manager
 	agentSettings          *instances.AgentSettingsStore
 	imageRecipes           *imagebuilds.Store
+	imageBuilds            *imagebuilds.Service
 	customSkills           *instances.CustomSkillManager
 	metrics                *metrics.Service
 	webDir                 string
@@ -121,6 +122,7 @@ func New(p *instances.Provisioner, creds *credentials.Manager, agentSettings *in
 		creds:           creds,
 		agentSettings:   agentSettings,
 		imageRecipes:    imageRecipes,
+		imageBuilds:     imagebuilds.NewService(p.KubernetesClient(), imageRecipes.Namespace()),
 		customSkills:    customSkills,
 		webDir:          webDir,
 		docsDir:         docsRoot,
@@ -461,6 +463,11 @@ func (s *Server) routes() {
 	s.route("PUT /api/images/recipes/{name}", admin, s.handleUpdateImageRecipe)
 	s.route("DELETE /api/images/recipes/{name}", admin, s.handleDeleteImageRecipe)
 	s.route("POST /api/images/recipes/{name}/reset", admin, s.handleResetImageRecipe)
+	s.route("POST /api/images/recipes/{name}/build", admin, s.handleStartImageBuild)
+	s.route("GET /api/images/builds", admin, s.handleListImageBuilds)
+	s.route("GET /api/images/builds/{id}", admin, s.handleGetImageBuild)
+	s.route("GET /api/images/builds/{id}/logs", admin, s.handleImageBuildLogs)
+	s.route("POST /api/images/builds/{id}/cancel", admin, s.handleCancelImageBuild)
 	s.route("GET /api/settings/image-build-target", admin, s.handleGetImageBuildTarget)
 	s.route("PUT /api/settings/image-build-target", admin, s.handleSetImageBuildTarget)
 	s.route("POST /api/settings/image-build-target/check", admin, s.handleCheckImageBuildTarget)

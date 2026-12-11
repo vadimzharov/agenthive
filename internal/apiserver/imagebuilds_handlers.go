@@ -12,10 +12,155 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vadimzharov/agenthive/internal/actor"
 	"github.com/vadimzharov/agenthive/internal/credentials"
 	"github.com/vadimzharov/agenthive/internal/imagebuilds"
 	"github.com/vadimzharov/agenthive/internal/instances"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
+
+func (s *Server) handleStartImageBuild(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Tag string `json:"tag,omitempty"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	recipe, err := s.imageRecipes.Get(r.Context(), r.PathValue("name"))
+	if err != nil {
+		if errors.Is(err, imagebuilds.ErrNotFound) {
+			writeError(w, http.StatusNotFound, err)
+		} else {
+			writeError(w, http.StatusInternalServerError, err)
+		}
+		return
+	}
+	target, err := s.agentSettings.GetImageBuildTarget(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	if target.Registry == "" || target.Credential == "" {
+		writeError(w, http.StatusBadRequest, errors.New("image build target is not configured"))
+		return
+	}
+	now := time.Now().UTC()
+	tag := body.Tag
+	if tag == "" {
+		tag = imagebuilds.DefaultBuildTag(recipe.Name, now)
+	}
+	if err = imagebuilds.ValidateBuildTag(tag); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	builtinRepo, builtinTag, err := s.agentSettings.GetToolsImage(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	builtin := builtinRepo + ":" + builtinTag
+	catalogEntries, err := s.agentSettings.GetHarnessToolImages(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	catalog := map[string]string{}
+	for _, entry := range catalogEntries {
+		catalog[entry.Name] = entry.Repository + ":" + entry.Tag
+	}
+	base, err := imagebuilds.ResolveBaseToolbox(recipe.BaseToolbox, builtin, catalog)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	pullID := recipe.BaseToolbox.PullCredential
+	dockerConfig, err := imagebuilds.MergeBuildCredentials(r.Context(), s.creds, target.Credential, pullID)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	images, err := s.agentSettings.GetHarnessCapabilityImages(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	record, err := s.imageBuilds.Start(r.Context(), imagebuilds.JobInput{Recipe: recipe, BuildTarget: target.Registry, BaseImage: base, DockerConfigJSON: dockerConfig, BuildKitImage: images.BuildkitRepository + ":" + images.BuildkitTag, Build: imagebuilds.BuildRecord{Tag: tag}}, actor.From(r.Context()))
+	if err != nil {
+		status := http.StatusInternalServerError
+		if err.Error() == "build target is not configured" {
+			status = http.StatusBadRequest
+		} else if errors.Is(err, imagebuilds.ErrBuildActive) {
+			status = http.StatusConflict
+		}
+		writeError(w, status, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, record)
+}
+
+func (s *Server) handleListImageBuilds(w http.ResponseWriter, r *http.Request) {
+	items, err := s.imageBuilds.List(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, items)
+}
+func (s *Server) handleGetImageBuild(w http.ResponseWriter, r *http.Request) {
+	item, err := s.imageBuilds.Get(r.Context(), r.PathValue("id"))
+	if err != nil {
+		if errors.Is(err, imagebuilds.ErrBuildNotFound) {
+			writeError(w, http.StatusNotFound, err)
+		} else {
+			writeError(w, http.StatusInternalServerError, err)
+		}
+		return
+	}
+	writeJSON(w, http.StatusOK, item)
+}
+func (s *Server) handleCancelImageBuild(w http.ResponseWriter, r *http.Request) {
+	item, err := s.imageBuilds.Cancel(r.Context(), r.PathValue("id"), actor.From(r.Context()))
+	if err != nil {
+		status := http.StatusInternalServerError
+		if errors.Is(err, imagebuilds.ErrBuildNotFound) {
+			status = http.StatusNotFound
+		} else if errors.Is(err, imagebuilds.ErrBuildFinished) {
+			status = http.StatusConflict
+		}
+		writeError(w, status, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, item)
+}
+func (s *Server) handleImageBuildLogs(w http.ResponseWriter, r *http.Request) {
+	item, err := s.imageBuilds.History().Get(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusNotFound, err)
+		return
+	}
+	job, err := s.provisioner.KubernetesClient().BatchV1().Jobs(imagebuilds.BuildNamespace).Get(r.Context(), item.JobName, metav1.GetOptions{})
+	if err != nil || job == nil {
+		writeError(w, http.StatusNotFound, errors.New("build logs expire with the Job"))
+		return
+	}
+	pods, err := s.provisioner.KubernetesClient().CoreV1().Pods(imagebuilds.BuildNamespace).List(r.Context(), metav1.ListOptions{LabelSelector: imagebuilds.BuildIDLabel + "=" + item.ID})
+	if err != nil || len(pods.Items) == 0 {
+		writeError(w, http.StatusNotFound, errors.New("build logs expire with the Job"))
+		return
+	}
+	follow := r.URL.Query().Get("follow") != "false"
+	stream, err := s.provisioner.KubernetesClient().CoreV1().Pods(imagebuilds.BuildNamespace).GetLogs(pods.Items[0].Name, &corev1.PodLogOptions{Container: "buildkit", Follow: follow}).Stream(r.Context())
+	if err != nil {
+		writeError(w, http.StatusNotFound, errors.New("build logs expire with the Job"))
+		return
+	}
+	defer stream.Close()
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	_, _ = io.Copy(w, stream)
+}
 
 func (s *Server) handleListImageRecipes(w http.ResponseWriter, r *http.Request) {
 	recipes, err := s.imageRecipes.List(r.Context())

@@ -26,6 +26,8 @@ type Store struct {
 	namespace string
 }
 
+func (s *Store) Namespace() string { return s.namespace }
+
 func NewStore(client kubernetes.Interface, namespace string) *Store {
 	return &Store{client: client, namespace: namespace}
 }

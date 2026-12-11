@@ -830,6 +830,120 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/InternalError"}
 
+  /api/images/recipes/{name}/build:
+    post:
+      operationId: startImageBuild
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Start a recipe build
+      tags: [Images]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema: {type: string}
+      requestBody:
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/StartImageBuildRequest"}
+      responses:
+        "202":
+          description: Build accepted.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ImageBuild"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+  /api/images/builds:
+    get:
+      operationId: listImageBuilds
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: List image builds, newest first
+      tags: [Images]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      responses:
+        "200":
+          description: Recent build history.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: "#/components/schemas/ImageBuild"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+  /api/images/builds/{id}:
+    get:
+      operationId: getImageBuild
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Get an image build and reconcile its current status
+      tags: [Images]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        "200":
+          description: Build record.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ImageBuild"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /api/images/builds/{id}/logs:
+    get:
+      operationId: getImageBuildLogs
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Stream build logs while the Job exists
+      description: Logs expire when Kubernetes removes the build Job. Set follow=false for a snapshot.
+      tags: [Images]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string}
+        - name: follow
+          in: query
+          schema: {type: boolean, default: true}
+      responses:
+        "200": {description: Build pod log stream, content: {text/plain: {schema: {type: string}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /api/images/builds/{id}/cancel:
+    post:
+      operationId: cancelImageBuild
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Cancel a running image build
+      tags: [Images]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        "200":
+          description: Cancelled build record.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ImageBuild"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+
   /api/settings/image-build-target:
     get:
       operationId: getImageBuildTarget
@@ -6498,6 +6612,9 @@ components:
           description: >
             Whether this image is the default for new instances. When the
             catalog is non-empty, exactly one entry has the default.
+        sourceBuild:
+          type: string
+          description: Informational ID of the image build that produced this entry.
       required:
         - name
         - repository
@@ -7094,6 +7211,25 @@ components:
         baseToolbox: {$ref: "#/components/schemas/BaseToolbox"}
         builtIn: {type: boolean}
         edited: {type: boolean}
+    StartImageBuildRequest:
+      type: object
+      properties:
+        tag: {type: string}
+    ImageBuild:
+      type: object
+      required: [id, recipe, tag, status, startedBy, startedAt, jobName]
+      properties:
+        id: {type: string}
+        recipe: {type: string}
+        tag: {type: string}
+        reference: {type: string}
+        status: {type: string, enum: [Pending, Running, Succeeded, Failed, Cancelled]}
+        error: {type: string}
+        startedBy: {type: string}
+        cancelledBy: {type: string}
+        startedAt: {type: string, format: date-time}
+        finishedAt: {type: string, format: date-time}
+        jobName: {type: string}
     CreateImageRecipeRequest:
       type: object
       properties:
