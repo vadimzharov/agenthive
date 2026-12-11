@@ -1124,7 +1124,7 @@ func (s *Server) handleListCredentials(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	usage, err := s.provisioner.ReferenceUsage(r.Context())
+	usage, err := s.credentialReferenceUsage(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
@@ -1138,6 +1138,13 @@ func (s *Server) handleListCredentials(w http.ResponseWriter, r *http.Request) {
 	for _, inst := range visibleInstances {
 		if role == "admin" || instances.EffectiveOwner(inst.Owner) == instances.EffectiveOwner(id.Subject) {
 			visibleNames[inst.Name] = true
+		}
+	}
+	if role == "admin" {
+		for _, refs := range usage.Credentials {
+			for _, ref := range refs {
+				visibleNames[ref] = true
+			}
 		}
 	}
 	out := make([]credentialResponse, 0, len(list))
@@ -1317,7 +1324,7 @@ func (s *Server) handleDeleteCredential(w http.ResponseWriter, r *http.Request) 
 	// resolve a name that's gone), not anything running right now, but
 	// that's still a confusing way to find out. Block the delete and name
 	// which instances are in the way instead.
-	usage, err := s.provisioner.ReferenceUsage(r.Context())
+	usage, err := s.credentialReferenceUsage(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return

@@ -3,12 +3,36 @@ package apiserver
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/actor"
 	"github.com/vadimzharov/agenthive/internal/credentials"
 	"github.com/vadimzharov/agenthive/internal/instances"
 )
+
+func (s *Server) credentialReferenceUsage(ctx context.Context) (instances.ReferenceUsage, error) {
+	usage, err := s.provisioner.ReferenceUsage(ctx)
+	if err != nil {
+		return usage, err
+	}
+	if s.definitionClient != nil {
+		var defs v1alpha1.AgentDefinitionList
+		if err := s.definitionClient.List(ctx, &defs); err != nil {
+			return usage, err
+		}
+		for _, def := range defs.Items {
+			if id := def.Spec.Install.PullCredential; id != "" {
+				usage.Credentials[id] = append(usage.Credentials[id], fmt.Sprintf("AgentDefinition %q", def.Name))
+			}
+		}
+	}
+	for _, refs := range usage.Credentials {
+		sort.Strings(refs)
+	}
+	return usage, nil
+}
 
 // adminOwnedPullCredential reports whether a registry credential may be
 // copied into tenant namespaces. Only caller-owned, auth-off, or positively
