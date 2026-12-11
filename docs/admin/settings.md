@@ -11,6 +11,11 @@ The **Settings** page (admins only) holds fleet-wide settings.
   a field empty resets that value to the built-in one. **Reset to
   built-in** on the **Agents** tab undoes both. Existing overrides
   migrate to the definitions automatically on upgrade.
+- **Task handoff size**: maximum Markdown report size for tasks started
+  afterward. Choose 8 KiB (the default) or 16 KiB. An oversized report is
+  marked invalid and its body is not shown.
+
+  ![Task handoff size control with the 8 KiB option selected](../images/settings-task-handoff.png)
 - **Storage**: the StorageClass for new agents' volumes.
 - **Default PVC sizes**: the config, data and workspace volume sizes new
   agents get when the create dialog leaves them empty (10Gi, 40Gi and 40Gi

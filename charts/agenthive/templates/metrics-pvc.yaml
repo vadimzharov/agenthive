@@ -1,5 +1,6 @@
-{{- if .Values.metrics.enabled }}
-{{- $storage := .Values.metrics.storage | default dict }}
+{{- $metrics := .Values.metrics | default dict }}
+{{- if $metrics.enabled }}
+{{- $storage := $metrics.storage | default dict }}
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
