@@ -1,0 +1,43 @@
+export function defaultBuildTag(recipe, date = new Date()) {
+  const stamp = date.toISOString().slice(0, 16).replace(/[-T:]/g, "");
+  return `${recipe}-${stamp.slice(0, 8)}-${stamp.slice(8)}`;
+}
+
+export function formatBuildDuration(startedAt, finishedAt, now = Date.now()) {
+  const start = Date.parse(startedAt);
+  const end = finishedAt ? Date.parse(finishedAt) : now;
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return "—";
+  const seconds = Math.floor((end - start) / 1000);
+  const minutes = Math.floor(seconds / 60);
+  return minutes ? `${minutes}m ${seconds % 60}s` : `${seconds}s`;
+}
+
+export function dockerfileLineFromError(error) {
+  const match = String(error || "").match(/Dockerfile:(\d+)/);
+  return match ? Number(match[1]) : null;
+}
+
+export function buildReference(target, repository, tag) {
+  return `${String(target || "").replace(/\/+$/, "")}/${String(repository || "").replace(/^\/+/, "")}:${tag}`;
+}
+
+export function buildDigestReference(reference, digest) {
+  if (!digest) return "";
+  const image = reference.split("@")[0];
+  const lastColon = image.lastIndexOf(":");
+  return `${lastColon >= 0 ? image.slice(0, lastColon) : image}@${digest}`;
+}
+
+export function catalogPrefill(build, repository, digest = false) {
+  const ref = digest ? buildDigestReference(build.reference, build.digest) : build.reference;
+  const withoutDigest = ref.split("@")[0];
+  const colon = withoutDigest.lastIndexOf(":");
+  return {
+    name: build.recipe,
+    repository: colon >= 0 ? withoutDigest.slice(0, colon) : withoutDigest,
+    tag: colon >= 0 ? withoutDigest.slice(colon + 1) : "",
+    description: "",
+    isDefault: false,
+    sourceBuild: build.id,
+  };
+}
