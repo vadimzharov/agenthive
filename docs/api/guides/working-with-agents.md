@@ -17,8 +17,8 @@ export AH='https://<agenthive-host>'
 # Populate AH_TOKEN securely; do not paste its value into this script.
 ```
 
-In `auth.mode=local` or `auth.mode=proxy`, use a `full` API key for preflight
-and every write below. A `read-only` key can read the instance list and
+In `auth.mode=local`, `auth.mode=oidc` or `auth.mode=proxy`, use a `full` API
+key for preflight and every write below. A `read-only` key can read the instance list and
 individual instances, but cannot preflight or mutate. The key acts as its
 owner: a non-admin can create and operate on their own instances only. Use
 the instance ID returned by your own create request, never an ID copied from
