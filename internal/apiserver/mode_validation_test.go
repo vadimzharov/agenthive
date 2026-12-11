@@ -128,10 +128,10 @@ func TestCheckCreateModeValidationReturns400(t *testing.T) {
 
 	t.Run("task-only agent accepted in task mode via check endpoint", func(t *testing.T) {
 		payload := map[string]any{
-			"name":               "test-task",
-			"agentType":          "task-only-agent",
-			"mode":               "task",
-			"taskInstructions":   "do something",
+			"name":             "test-task",
+			"agentType":        "task-only-agent",
+			"mode":             "task",
+			"taskInstructions": "do something",
 		}
 		body := strings.NewReader(string(mustJSON(t, payload)))
 		rec := httptest.NewRecorder()
