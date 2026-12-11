@@ -88,13 +88,9 @@ func (s *Server) handleStartImageBuild(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	// Build Jobs always run rootless without a user namespace, so use the
-	// rootless BuildKit tag variant (e.g. "latest" → "rootless").
 	buildkitTag := images.BuildkitTag
-	if buildkitTag == "" || buildkitTag == "latest" {
-		buildkitTag = "rootless"
-	} else if !strings.Contains(buildkitTag, "rootless") {
-		buildkitTag = buildkitTag + "-rootless"
+	if buildkitTag == "" {
+		buildkitTag = "latest"
 	}
 	record, err := s.imageBuilds.Start(r.Context(), imagebuilds.JobInput{Recipe: recipe, BuildTarget: target.Registry, BaseImage: base, DockerConfigJSON: dockerConfig, BuildKitImage: images.BuildkitRepository + ":" + buildkitTag, Build: imagebuilds.BuildRecord{Tag: tag}}, actor.From(r.Context()))
 	if err != nil {

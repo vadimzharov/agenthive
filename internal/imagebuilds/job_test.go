@@ -70,13 +70,26 @@ func TestBuildJobObjectsTypedSecurityResourcesAndMounts(t *testing.T) {
 	if c.Env[0].Name != "DOCKER_CONFIG" || c.Env[0].Value != "/etc/buildkit-docker" {
 		t.Fatalf("env = %#v", c.Env)
 	}
-	if !envHas(c.Env, "BUILDKITD_FLAGS", "--oci-worker-no-process-sandbox --root=/var/lib/buildkit") || !envHas(c.Env, "HOME", "/var/lib/buildkit") || !envHas(c.Env, "XDG_RUNTIME_DIR", "/run/user/1000") {
-		t.Fatalf("rootless env = %#v", c.Env)
+	if len(pod.Spec.Containers) != 1 || pod.Spec.HostUsers == nil || *pod.Spec.HostUsers {
+		t.Fatalf("pod spec does not enable user namespaces: %#v", pod.Spec)
 	}
-	if len(c.VolumeMounts) != 5 || c.VolumeMounts[2].MountPath != "/var/lib/buildkit" || c.VolumeMounts[3].MountPath != "/home/user" || c.VolumeMounts[4].MountPath != "/run/user/1000" {
+	if envHas(c.Env, "BUILDKITD_FLAGS", "--oci-worker-no-process-sandbox --root=/var/lib/buildkit") || envHas(c.Env, "HOME", "/var/lib/buildkit") || envHas(c.Env, "XDG_RUNTIME_DIR", "/run/user/1000") {
+		t.Fatalf("unexpected daemonless rootless workarounds: %#v", c.Env)
+	}
+	if !strings.Contains(c.Command[2], "buildkitd --addr=unix:///run/buildkit/buildkitd.sock") || !strings.Contains(c.Command[2], "buildctl --addr unix:///run/buildkit/buildkitd.sock") || strings.Contains(c.Command[2], "buildctl-daemonless.sh") || strings.Contains(c.Command[2], "rootlesskit") {
+		t.Fatalf("command must launch daemon directly without rootlesskit: %s", c.Command[2])
+	}
+	if len(c.VolumeMounts) != 6 || c.VolumeMounts[2].MountPath != "/var/lib/buildkit" || c.VolumeMounts[3].MountPath != "/run/buildkit" || c.VolumeMounts[4].MountPath != "/etc/subuid" || c.VolumeMounts[5].MountPath != "/etc/subgid" {
 		t.Fatalf("mounts = %#v", c.VolumeMounts)
 	}
-	for _, name := range []string{"buildkit-state", "home", "runtime"} {
+	for _, volume := range pod.Spec.Volumes {
+		if volume.Name == "subuid" || volume.Name == "subgid" {
+			if volume.ConfigMap == nil || volume.ConfigMap.Name != BuildSubIDConfigMap {
+				t.Fatalf("subordinate ID volume = %#v", volume)
+			}
+		}
+	}
+	for _, name := range []string{"buildkit-state", "buildkit-socket"} {
 		found := false
 		for _, volume := range pod.Spec.Volumes {
 			if volume.Name == name && volume.EmptyDir != nil && volume.EmptyDir.SizeLimit != nil {

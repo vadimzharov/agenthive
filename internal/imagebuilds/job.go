@@ -19,9 +19,10 @@ import (
 )
 
 const (
-	BuildKitImage    = "moby/buildkit:latest"
-	BuildRecipeLabel = "agenthive.io/image-recipe"
-	BuildIDLabel     = "agenthive.io/image-build-id"
+	BuildKitImage       = "moby/buildkit:latest"
+	BuildRecipeLabel    = "agenthive.io/image-recipe"
+	BuildIDLabel        = "agenthive.io/image-build-id"
+	BuildSubIDConfigMap = "agenthive-buildkitd-subuid"
 )
 
 var dockerTagPattern = regexp.MustCompile(`^[\w][\w.-]{0,127}$`)
@@ -118,22 +119,24 @@ func BuildJobObjects(in JobInput) (*batchv1.Job, *corev1.ConfigMap, *corev1.Secr
 		args = append(args, "--opt=build-arg:TOOLBOX_IMAGE="+in.BaseImage)
 	}
 	args = append(args, "--output=type=image,name="+imageName+",push=true", "--metadata-file=/tmp/build-metadata.json")
-	command := "mkdir -p \"$HOME/.local/tmp\" && buildctl-daemonless.sh " + shellQuoteArgs(args) + " && digest=$(sed -n 's/.*\"containerimage.digest\":\"\\([^\"]*\\)\".*/\\1/p' /tmp/build-metadata.json) && test -n \"$digest\" && printf '%s@%s\\n' '" + imageName + "' \"$digest\" > /dev/termination-log"
+	command := "buildkitd --addr=unix:///run/buildkit/buildkitd.sock --root=/var/lib/buildkit --oci-worker-no-process-sandbox >/tmp/buildkitd.log 2>&1 & daemon_pid=$!; i=0; until [ -S /run/buildkit/buildkitd.sock ]; do if ! kill -0 \"$daemon_pid\" 2>/dev/null; then cat /tmp/buildkitd.log; exit 1; fi; i=$((i+1)); if [ \"$i\" -ge 60 ]; then cat /tmp/buildkitd.log; kill \"$daemon_pid\" 2>/dev/null || true; exit 1; fi; sleep 1; done; buildctl --addr unix:///run/buildkit/buildkitd.sock " + shellQuoteArgs(args) + "; status=$?; kill \"$daemon_pid\" 2>/dev/null || true; wait \"$daemon_pid\" 2>/dev/null || true; [ \"$status\" -eq 0 ] || exit \"$status\"; digest=$(sed -n 's/.*\"containerimage.digest\":\"\\([^\"]*\\)\".*/\\1/p' /tmp/build-metadata.json); test -n \"$digest\" && printf '%s@%s\\n' '" + imageName + "' \"$digest\" > /dev/termination-log"
 	backoff, ttl := int32(0), int32(86400)
 	container := corev1.Container{
 		Name: "buildkit", Image: in.BuildKitImage, Command: []string{"sh", "-c", command},
-		Env:                    []corev1.EnvVar{{Name: "DOCKER_CONFIG", Value: "/etc/buildkit-docker"}, {Name: "BUILDKITD_FLAGS", Value: "--oci-worker-no-process-sandbox --root=/var/lib/buildkit"}, {Name: "HOME", Value: "/var/lib/buildkit"}, {Name: "XDG_RUNTIME_DIR", Value: "/run/user/1000"}},
+		Env:                    []corev1.EnvVar{{Name: "DOCKER_CONFIG", Value: "/etc/buildkit-docker"}},
 		SecurityContext:        &corev1.SecurityContext{RunAsUser: int64Ptr(1000), RunAsGroup: int64Ptr(1000), SeccompProfile: &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeUnconfined}, AppArmorProfile: &corev1.AppArmorProfile{Type: corev1.AppArmorProfileTypeUnconfined}, Capabilities: &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}, Add: []corev1.Capability{"SETUID", "SETGID"}}},
 		Resources:              corev1.ResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("500m"), corev1.ResourceMemory: resource.MustParse("1Gi"), corev1.ResourceEphemeralStorage: resource.MustParse("5Gi")}, Limits: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("2"), corev1.ResourceMemory: resource.MustParse("4Gi"), corev1.ResourceEphemeralStorage: resource.MustParse("20Gi")}},
-		TerminationMessagePath: "/dev/termination-log", TerminationMessagePolicy: corev1.TerminationMessageFallbackToLogsOnError, VolumeMounts: []corev1.VolumeMount{{Name: "dockerfile", MountPath: "/workspace", ReadOnly: true}, {Name: "docker-config", MountPath: "/etc/buildkit-docker", ReadOnly: true}, {Name: "buildkit-state", MountPath: "/var/lib/buildkit"}, {Name: "home", MountPath: "/home/user"}, {Name: "runtime", MountPath: "/run/user/1000"}},
+		TerminationMessagePath: "/dev/termination-log", TerminationMessagePolicy: corev1.TerminationMessageFallbackToLogsOnError, VolumeMounts: []corev1.VolumeMount{{Name: "dockerfile", MountPath: "/workspace", ReadOnly: true}, {Name: "docker-config", MountPath: "/etc/buildkit-docker", ReadOnly: true}, {Name: "buildkit-state", MountPath: "/var/lib/buildkit"}, {Name: "buildkit-socket", MountPath: "/run/buildkit"}, {Name: "subuid", MountPath: "/etc/subuid", SubPath: "subuid", ReadOnly: true}, {Name: "subgid", MountPath: "/etc/subgid", SubPath: "subgid", ReadOnly: true}},
 	}
 	policy := corev1.FSGroupChangeOnRootMismatch
-	pod := corev1.PodSpec{RestartPolicy: corev1.RestartPolicyNever, AutomountServiceAccountToken: boolPtr(false), NodeSelector: map[string]string{"kubernetes.io/arch": runtime.GOARCH}, SecurityContext: &corev1.PodSecurityContext{FSGroup: int64Ptr(1000), FSGroupChangePolicy: &policy}, Containers: []corev1.Container{container}, Volumes: []corev1.Volume{
+	hostUsers := false
+	pod := corev1.PodSpec{RestartPolicy: corev1.RestartPolicyNever, AutomountServiceAccountToken: boolPtr(false), HostUsers: &hostUsers, NodeSelector: map[string]string{"kubernetes.io/arch": runtime.GOARCH}, SecurityContext: &corev1.PodSecurityContext{FSGroup: int64Ptr(1000), FSGroupChangePolicy: &policy}, Containers: []corev1.Container{container}, Volumes: []corev1.Volume{
 		{Name: "dockerfile", VolumeSource: corev1.VolumeSource{ConfigMap: &corev1.ConfigMapVolumeSource{LocalObjectReference: corev1.LocalObjectReference{Name: cmName}}}},
 		{Name: "docker-config", VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{SecretName: secretName}}},
 		{Name: "buildkit-state", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{SizeLimit: resource.NewQuantity(18<<30, resource.BinarySI)}}},
-		{Name: "home", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{SizeLimit: quantityPtr(resource.MustParse("1Gi"))}}},
-		{Name: "runtime", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{SizeLimit: quantityPtr(resource.MustParse("100Mi"))}}},
+		{Name: "buildkit-socket", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{SizeLimit: quantityPtr(resource.MustParse("100Mi"))}}},
+		{Name: "subuid", VolumeSource: corev1.VolumeSource{ConfigMap: &corev1.ConfigMapVolumeSource{LocalObjectReference: corev1.LocalObjectReference{Name: BuildSubIDConfigMap}, Items: []corev1.KeyToPath{{Key: "subuid", Path: "subuid"}}}}},
+		{Name: "subgid", VolumeSource: corev1.VolumeSource{ConfigMap: &corev1.ConfigMapVolumeSource{LocalObjectReference: corev1.LocalObjectReference{Name: BuildSubIDConfigMap}, Items: []corev1.KeyToPath{{Key: "subgid", Path: "subgid"}}}}},
 	}}
 	job := &batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: BuildNamespace, Labels: labels}, Spec: batchv1.JobSpec{BackoffLimit: &backoff, TTLSecondsAfterFinished: &ttl, Template: corev1.PodTemplateSpec{ObjectMeta: metav1.ObjectMeta{Labels: labels, Annotations: map[string]string{"container.apparmor.security.beta.kubernetes.io/buildkit": "unconfined"}}, Spec: pod}}}
 	return job, cm, secret, nil

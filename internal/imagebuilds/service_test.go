@@ -42,6 +42,10 @@ func TestServiceStartCreatesObjectsAndRejectsActiveDuplicate(t *testing.T) {
 	if _, err = svc.client.CoreV1().Secrets(BuildNamespace).Get(context.Background(), first.JobName+"-registry", metav1.GetOptions{}); err != nil {
 		t.Fatal(err)
 	}
+	subIDs, err := svc.client.CoreV1().ConfigMaps(BuildNamespace).Get(context.Background(), BuildSubIDConfigMap, metav1.GetOptions{})
+	if err != nil || subIDs.Data["subuid"] != "user:1:999\nuser:1001:64535\n" || subIDs.Data["subgid"] != subIDs.Data["subuid"] {
+		t.Fatalf("subordinate ID mappings = %#v err=%v", subIDs, err)
+	}
 	if _, err = svc.Start(context.Background(), in, "admin"); err != ErrBuildActive {
 		t.Fatalf("second start error = %v", err)
 	}
@@ -245,5 +249,9 @@ func TestServiceStartEnsuresBuildNamespace(t *testing.T) {
 	}
 	if ns.Labels["app.kubernetes.io/managed-by"] != "agenthive" {
 		t.Fatalf("namespace missing managed label: %#v", ns.Labels)
+	}
+	config, err := client.CoreV1().ConfigMaps(BuildNamespace).Get(context.Background(), BuildSubIDConfigMap, metav1.GetOptions{})
+	if err != nil || config.Data["subuid"] != "user:1:999\nuser:1001:64535\n" || config.Data["subgid"] != config.Data["subuid"] {
+		t.Fatalf("subordinate ID ConfigMap = %#v err=%v", config, err)
 	}
 }
