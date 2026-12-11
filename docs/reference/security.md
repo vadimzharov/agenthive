@@ -600,9 +600,13 @@ AgentHive runs image recipe builds as Kubernetes Jobs in the dedicated
 profiles; this does not make the build container privileged. The pod runs the
 Harness-selected BuildKit image's rootless variant as UID/GID 1000, drops all
 capabilities except `SETUID` and `SETGID`, and uses a pod user namespace
-(`hostUsers: false`). The image's `rootlesskit` entrypoint starts BuildKit;
-subordinate ID maps are mounted from a namespace ConfigMap. BuildKit runs as a
-non-root process inside the pod-local user namespace.
+(`hostUsers: false`) when the fleet BuildKit `userNamespace` setting is on.
+The image's `rootlesskit` entrypoint starts BuildKit. With the setting on,
+subordinate ID maps are mounted from a namespace ConfigMap and BuildKit runs
+as a non-root process inside the pod-local user namespace. With the setting
+off, the Job leaves `hostUsers` unset, omits those mounts and runs BuildKit
+without `--oci-worker-no-process-sandbox`, matching the per-agent BuildKit
+behavior.
 
 The namespace has a ResourceQuota and LimitRange sized for one build pod
 (requests 500m CPU, 1 GiB memory, and 5 GiB ephemeral storage; limits 2 CPU,

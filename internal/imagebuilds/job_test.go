@@ -36,7 +36,7 @@ func TestResolveBaseToolboxSources(t *testing.T) {
 }
 
 func TestBuildJobObjectsTypedSecurityResourcesAndMounts(t *testing.T) {
-	in := JobInput{Build: BuildRecord{ID: "b-1", Recipe: "extend-toolbox", Tag: "extend-toolbox-20261211-1200", JobName: "image-build-b-1"}, Recipe: Recipe{Name: "extend-toolbox", Description: "extend", Repository: "tools", Dockerfile: "FROM ${TOOLBOX_IMAGE}\nRUN echo ok", BaseToolbox: BaseToolbox{Source: BaseToolboxBuiltin}}, BuildTarget: "registry.example/team", BaseImage: "registry.example/base:1", DockerConfigJSON: `{"auths":{"registry.example":{}}}`, BuildKitImage: "registry.example/buildkit:configured"}
+	in := JobInput{Build: BuildRecord{ID: "b-1", Recipe: "extend-toolbox", Tag: "extend-toolbox-20261211-1200", JobName: "image-build-b-1"}, Recipe: Recipe{Name: "extend-toolbox", Description: "extend", Repository: "tools", Dockerfile: "FROM ${TOOLBOX_IMAGE}\nRUN echo ok", BaseToolbox: BaseToolbox{Source: BaseToolboxBuiltin}}, BuildTarget: "registry.example/team", BaseImage: "registry.example/base:1", DockerConfigJSON: `{"auths":{"registry.example":{}}}`, BuildKitImage: "registry.example/buildkit:configured", UserNamespace: boolPtr(true)}
 	job, cm, secret, err := BuildJobObjects(in)
 	if err != nil {
 		t.Fatal(err)
@@ -118,6 +118,37 @@ func TestBuildJobObjectsTypedSecurityResourcesAndMounts(t *testing.T) {
 		q := c.Resources.Limits[name]
 		if q.String() != want {
 			t.Errorf("limit %s=%s", name, q.String())
+		}
+	}
+}
+
+func TestBuildJobObjectsWithoutUserNamespace(t *testing.T) {
+	job, _, _, err := BuildJobObjects(JobInput{
+		Build:            BuildRecord{ID: "b-off", Recipe: "simple", Tag: "simple-off", JobName: "image-build-off"},
+		Recipe:           Recipe{Name: "simple", Description: "simple", Repository: "tools", Dockerfile: "FROM alpine"},
+		BuildTarget:      "registry.example/team",
+		DockerConfigJSON: `{"auths":{}}`,
+		UserNamespace:    boolPtr(false),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pod := job.Spec.Template.Spec
+	if pod.HostUsers != nil {
+		t.Fatalf("hostUsers = %v, want unset", *pod.HostUsers)
+	}
+	for _, volume := range pod.Volumes {
+		if volume.Name == "subuid" || volume.Name == "subgid" {
+			t.Errorf("unexpected subordinate ID volume %q", volume.Name)
+		}
+	}
+	container := pod.Containers[0]
+	if strings.Contains(container.Command[2], "--oci-worker-no-process-sandbox") {
+		t.Fatalf("daemon command includes process sandbox flag: %s", container.Command[2])
+	}
+	for _, mount := range container.VolumeMounts {
+		if mount.MountPath == "/etc/subuid" || mount.MountPath == "/etc/subgid" {
+			t.Errorf("unexpected subordinate ID mount %q", mount.MountPath)
 		}
 	}
 }
