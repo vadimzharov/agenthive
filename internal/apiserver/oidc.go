@@ -1,0 +1,383 @@
+package apiserver
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"html"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/coreos/go-oidc/v3/oidc"
+	"golang.org/x/oauth2"
+)
+
+const (
+	oidcStateCookie   = "agenthive-oidc-state"
+	oidcStateLifetime = 10 * time.Minute
+)
+
+type OIDCConfig struct {
+	IssuerURL           string
+	ClientID            string
+	ClientSecret        string
+	RedirectURL         string
+	Scopes              []string
+	SessionTTL          time.Duration
+	Claims              ClaimConfig
+	AdminGroups         []string
+	AdminUsers          []string
+	AllowedGroups       []string
+	AllowedEmailDomains []string
+}
+
+type OIDCAuthenticator struct {
+	config        OIDCConfig
+	oauth         oauth2.Config
+	verifier      *oidc.IDTokenVerifier
+	endSessionURL string
+	sessionKey    []byte
+}
+
+type oidcState struct {
+	State    string `json:"s"`
+	Nonce    string `json:"n"`
+	Verifier string `json:"v"`
+	Return   string `json:"r,omitempty"`
+	Expiry   int64  `json:"e"`
+}
+
+func NewOIDCAuthenticator(ctx context.Context, config OIDCConfig, sessionKey []byte) (*OIDCAuthenticator, error) {
+	if config.IssuerURL == "" || config.ClientID == "" || config.ClientSecret == "" || config.RedirectURL == "" {
+		return nil, errors.New("oidc issuer URL, client ID, client secret and redirect URL are required")
+	}
+	if config.SessionTTL <= 0 {
+		config.SessionTTL = 12 * time.Hour
+	}
+	if len(config.Scopes) == 0 {
+		config.Scopes = []string{oidc.ScopeOpenID, "email", "profile"}
+	}
+	if config.Claims.Subject == "" {
+		config.Claims.Subject = "sub"
+	}
+	if config.Claims.Email == "" {
+		config.Claims.Email = "email"
+	}
+	if config.Claims.Name == "" {
+		config.Claims.Name = "name"
+	}
+	if config.Claims.Groups == "" {
+		config.Claims.Groups = "groups"
+	}
+	provider, err := oidc.NewProvider(ctx, config.IssuerURL)
+	if err != nil {
+		return nil, fmt.Errorf("OIDC discovery failed: %w", err)
+	}
+	verifier := provider.Verifier(&oidc.Config{ClientID: config.ClientID})
+	endpoint := provider.Endpoint()
+	var metadata struct {
+		EndSessionEndpoint string `json:"end_session_endpoint"`
+	}
+	if err := provider.Claims(&metadata); err != nil {
+		return nil, fmt.Errorf("reading OIDC provider metadata: %w", err)
+	}
+	return &OIDCAuthenticator{
+		config: config,
+		oauth: oauth2.Config{
+			ClientID:     config.ClientID,
+			ClientSecret: config.ClientSecret,
+			Endpoint:     endpoint,
+			RedirectURL:  config.RedirectURL,
+			Scopes:       config.Scopes,
+		},
+		verifier:      verifier,
+		endSessionURL: metadata.EndSessionEndpoint,
+		sessionKey:    sessionKey,
+	}, nil
+}
+
+func (a *OIDCAuthenticator) Auth(r *http.Request) (Identity, error) {
+	cookie, err := r.Cookie("agenthive-session")
+	if err != nil {
+		return Identity{}, errors.New("no session cookie")
+	}
+	return a.verifySession(cookie.Value)
+}
+
+func (a *OIDCAuthenticator) HandleLogin(w http.ResponseWriter, r *http.Request) {
+	state, err := randomURLToken(32)
+	if err != nil {
+		http.Error(w, "could not start sign-in", http.StatusInternalServerError)
+		return
+	}
+	nonce, err := randomURLToken(32)
+	if err != nil {
+		http.Error(w, "could not start sign-in", http.StatusInternalServerError)
+		return
+	}
+	verifier := oauth2.GenerateVerifier()
+	flow := oidcState{State: state, Nonce: nonce, Verifier: verifier, Return: safeReturnPath(r.URL.Query().Get("return")), Expiry: time.Now().Add(oidcStateLifetime).Unix()}
+	value, err := a.mintState(flow)
+	if err != nil {
+		http.Error(w, "could not start sign-in", http.StatusInternalServerError)
+		return
+	}
+	http.SetCookie(w, &http.Cookie{Name: oidcStateCookie, Value: value, Path: "/api/auth/oidc/callback", MaxAge: int(oidcStateLifetime.Seconds()), HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
+	url := a.oauth.AuthCodeURL(state, oauth2.AccessTypeOnline, oauth2.SetAuthURLParam("nonce", nonce), oauth2.S256ChallengeOption(verifier))
+	http.Redirect(w, r, url, http.StatusFound)
+}
+
+func (a *OIDCAuthenticator) HandleCallback(w http.ResponseWriter, r *http.Request) {
+	clearOIDCStateCookie(w)
+	if providerErr := r.URL.Query().Get("error"); providerErr != "" {
+		a.callbackError(w, "The identity provider could not sign you in.")
+		return
+	}
+	stateCookie, err := r.Cookie(oidcStateCookie)
+	if err != nil {
+		a.callbackError(w, "Sign-in expired or could not be verified.")
+		return
+	}
+	flow, err := a.verifyState(stateCookie.Value)
+	if err != nil || subtle.ConstantTimeCompare([]byte(flow.State), []byte(r.URL.Query().Get("state"))) != 1 {
+		a.callbackError(w, "Sign-in expired or could not be verified.")
+		return
+	}
+	code := r.URL.Query().Get("code")
+	if code == "" {
+		a.callbackError(w, "The identity provider did not return an authorization code.")
+		return
+	}
+	token, err := a.oauth.Exchange(r.Context(), code, oauth2.VerifierOption(flow.Verifier))
+	if err != nil {
+		a.callbackError(w, "The authorization code could not be exchanged.")
+		return
+	}
+	rawIDToken, ok := token.Extra("id_token").(string)
+	if !ok || rawIDToken == "" {
+		a.callbackError(w, "The identity provider did not return an ID token.")
+		return
+	}
+	idToken, err := a.verifier.Verify(r.Context(), rawIDToken)
+	if err != nil {
+		a.callbackError(w, "The ID token could not be verified.")
+		return
+	}
+	if subtle.ConstantTimeCompare([]byte(idToken.Nonce), []byte(flow.Nonce)) != 1 {
+		a.callbackError(w, "Sign-in expired or could not be verified.")
+		return
+	}
+	var claims map[string]interface{}
+	if err := idToken.Claims(&claims); err != nil {
+		a.callbackError(w, "The ID token claims could not be read.")
+		return
+	}
+	identity, allowed := a.identityFromClaims(claims)
+	if !allowed {
+		a.callbackError(w, "Your account is not allowed to sign in to this AgentHive installation.")
+		return
+	}
+	cookieValue, err := a.mintSession(identity)
+	if err != nil {
+		a.callbackError(w, "Could not create a sign-in session.")
+		return
+	}
+	http.SetCookie(w, &http.Cookie{Name: "agenthive-session", Value: cookieValue, Path: "/", MaxAge: int(a.config.SessionTTL.Seconds()), HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
+	returnPath := flow.Return
+	if returnPath == "" {
+		returnPath = "/"
+	}
+	http.Redirect(w, r, returnPath, http.StatusFound)
+}
+
+func (a *OIDCAuthenticator) HandleLogout(w http.ResponseWriter, r *http.Request) {
+	clearSessionCookie(w)
+	logoutURL := ""
+	if a.endSessionURL != "" {
+		if endpoint, err := url.Parse(a.endSessionURL); err == nil {
+			redirect := ""
+			if callback, err := url.Parse(a.config.RedirectURL); err == nil {
+				redirect = callback.Scheme + "://" + callback.Host + "/"
+			}
+			query := endpoint.Query()
+			query.Set("client_id", a.config.ClientID)
+			if redirect != "" {
+				query.Set("post_logout_redirect_uri", redirect)
+			}
+			endpoint.RawQuery = query.Encode()
+			logoutURL = endpoint.String()
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"logoutURL": logoutURL})
+}
+
+func (a *OIDCAuthenticator) identityFromClaims(claims map[string]interface{}) (Identity, bool) {
+	sub := getStringClaim(claims, a.config.Claims.Subject)
+	if sub == "" {
+		return Identity{}, false
+	}
+	email := getStringClaim(claims, a.config.Claims.Email)
+	name := getStringClaim(claims, a.config.Claims.Name)
+	groups := getGroupsClaim(claims, a.config.Claims.Groups)
+	if !a.isAllowed(claims, groups, email) {
+		return Identity{}, false
+	}
+	return Identity{Subject: "jwt:" + a.config.IssuerURL + "#" + sub, Email: email, Name: name, Groups: groups, Via: "oidc", Role: computeProxyRole(sub, email, groups, a.config.AdminGroups, a.config.AdminUsers)}, true
+}
+
+func (a *OIDCAuthenticator) isAllowed(claims map[string]interface{}, groups []string, email string) bool {
+	if len(a.config.AllowedGroups) == 0 && len(a.config.AllowedEmailDomains) == 0 {
+		return true
+	}
+	for _, group := range groups {
+		for _, allowed := range a.config.AllowedGroups {
+			if group == allowed {
+				return true
+			}
+		}
+	}
+	verified, _ := resolveClaimPath(claims, "email_verified").(bool)
+	if verified && email != "" {
+		at := strings.LastIndex(email, "@")
+		if at >= 0 {
+			domain := strings.ToLower(email[at+1:])
+			for _, allowed := range a.config.AllowedEmailDomains {
+				if domain == strings.ToLower(strings.TrimPrefix(allowed, "@")) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func (a *OIDCAuthenticator) RoleForSubject(subject string) (string, bool) {
+	prefix := "jwt:" + a.config.IssuerURL + "#"
+	if !strings.HasPrefix(subject, prefix) {
+		return "", false
+	}
+	return "user", true
+}
+
+func (a *OIDCAuthenticator) callbackError(w http.ResponseWriter, reason string) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusUnauthorized)
+	_, _ = fmt.Fprintf(w, "<!doctype html><html><head><title>Sign-in failed</title></head><body><h1>Sign-in failed</h1><p>%s</p><a href=\"/api/auth/oidc/login\">Try again</a></body></html>", html.EscapeString(reason))
+}
+
+func (a *OIDCAuthenticator) mintSession(id Identity) (string, error) {
+	return mintOIDCSession(id, a.config.SessionTTL, a.sessionKey)
+}
+
+func (a *OIDCAuthenticator) verifySession(value string) (Identity, error) {
+	payload, err := verifySignedSession(value, a.sessionKey)
+	if err != nil {
+		return Identity{}, err
+	}
+	var session oidcSessionPayload
+	if err := json.Unmarshal(payload, &session); err != nil || session.Subject == "" || session.Via != "oidc" {
+		return Identity{}, errors.New("invalid session cookie payload")
+	}
+	if time.Now().Unix() > session.Expiry {
+		return Identity{}, errors.New("session expired")
+	}
+	return Identity{Subject: session.Subject, Email: session.Email, Name: session.Name, Groups: session.Groups, Role: session.Role, Via: "oidc"}, nil
+}
+
+func (a *OIDCAuthenticator) mintState(state oidcState) (string, error) {
+	payload, err := json.Marshal(state)
+	if err != nil {
+		return "", err
+	}
+	return signSessionPayload(payload, a.sessionKey), nil
+}
+
+func (a *OIDCAuthenticator) verifyState(value string) (oidcState, error) {
+	payload, err := verifySignedSession(value, a.sessionKey)
+	if err != nil {
+		return oidcState{}, err
+	}
+	var state oidcState
+	if err := json.Unmarshal(payload, &state); err != nil || state.State == "" || state.Nonce == "" || state.Verifier == "" {
+		return oidcState{}, errors.New("invalid OIDC state")
+	}
+	if time.Now().Unix() > state.Expiry {
+		return oidcState{}, errors.New("OIDC state expired")
+	}
+	return state, nil
+}
+
+type oidcSessionPayload struct {
+	Subject string   `json:"s"`
+	Email   string   `json:"m,omitempty"`
+	Name    string   `json:"n,omitempty"`
+	Groups  []string `json:"g,omitempty"`
+	Role    string   `json:"r"`
+	Via     string   `json:"v"`
+	Expiry  int64    `json:"e"`
+}
+
+func mintOIDCSession(id Identity, ttl time.Duration, key []byte) (string, error) {
+	payload, err := json.Marshal(oidcSessionPayload{Subject: id.Subject, Email: id.Email, Name: id.Name, Groups: id.Groups, Role: id.Role, Via: "oidc", Expiry: time.Now().Add(ttl).Unix()})
+	if err != nil {
+		return "", err
+	}
+	return signSessionPayload(payload, key), nil
+}
+
+func signSessionPayload(payload []byte, key []byte) string {
+	payloadB64 := base64.RawURLEncoding.EncodeToString(payload)
+	macB64 := base64.RawURLEncoding.EncodeToString(hmacSHA256(key, []byte(payloadB64)))
+	return payloadB64 + "." + macB64
+}
+
+func verifySignedSession(value string, key []byte) ([]byte, error) {
+	dot := strings.IndexByte(value, '.')
+	if dot < 0 {
+		return nil, errors.New("invalid session cookie format")
+	}
+	payloadB64, macB64 := value[:dot], value[dot+1:]
+	payload, err := base64.RawURLEncoding.DecodeString(payloadB64)
+	if err != nil {
+		return nil, errors.New("invalid session cookie payload")
+	}
+	mac, err := base64.RawURLEncoding.DecodeString(macB64)
+	if err != nil || subtle.ConstantTimeCompare(hmacSHA256(key, []byte(payloadB64)), mac) != 1 {
+		return nil, errors.New("invalid session cookie MAC")
+	}
+	return payload, nil
+}
+
+func randomURLToken(size int) (string, error) {
+	b := make([]byte, size)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(b), nil
+}
+
+func safeReturnPath(value string) string {
+	if value == "" || !strings.HasPrefix(value, "/") || strings.HasPrefix(value, "//") || strings.Contains(value, "\\") {
+		return ""
+	}
+	parsed, err := url.Parse(value)
+	if err != nil || parsed.IsAbs() || parsed.Host != "" {
+		return ""
+	}
+	return value
+}
+
+func clearOIDCStateCookie(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{Name: oidcStateCookie, Value: "", Path: "/api/auth/oidc/callback", Expires: time.Unix(0, 0), MaxAge: -1, HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
+}
+
+func clearSessionCookie(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{Name: "agenthive-session", Value: "", Path: "/", Expires: time.Unix(0, 0), MaxAge: -1, HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
+}
