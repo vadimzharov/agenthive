@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -271,7 +272,8 @@ func TestDeepMergeFleetDefaultsRegistryTagOnly(t *testing.T) {
 
 	// Build k8s fake client with fleet setting: only image.tag.
 	k8sClient := fake.NewSimpleClientset(&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: agentSettingsConfigMapName, Namespace: "agenthive"}, Data: map[string]string{
-		"capability.registry.image.tag": "2.8.0",
+		"capability.registry.image.tag":            "2.8.0",
+		"capability.registry.image.pullCredential": "cred1",
 	}})
 	settings := NewAgentSettingsStore(k8sClient, "agenthive")
 	settings.SetDefaultToolsImage("example.com/agent-tools", "v1")
@@ -307,6 +309,9 @@ func TestDeepMergeFleetDefaultsRegistryTagOnly(t *testing.T) {
 	}
 	if img["tag"] != "2.8.0" {
 		t.Errorf("image.tag = %v, want 2.8.0 (from stored value)", img["tag"])
+	}
+	if got := installer.values["imagePullSecrets"]; !reflect.DeepEqual(got, []map[string]string{{"name": pullSecretName(spec.releaseName(), "cred1")}}) {
+		t.Errorf("extension imagePullSecrets = %#v", got)
 	}
 }
 

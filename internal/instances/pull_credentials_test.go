@@ -105,3 +105,19 @@ func TestApplyPullCredentialCopiesRefreshAndRemove(t *testing.T) {
 		t.Fatal("detached pull credential Secret was not removed")
 	}
 }
+
+func TestNoPullCredentialsLeaveSecretsAlone(t *testing.T) {
+	ctx := context.Background()
+	const ns = "hive-bcdfghjklmnp"
+	unrelated := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "unrelated", Namespace: ns}}
+	client := fake.NewSimpleClientset(unrelated)
+	p := &Provisioner{k8s: client}
+	spec := StoredSpec{ID: "bcdfghjklmnp", Namespace: ns, WorkloadName: ns}
+	if err := p.applyPullCredentialCopies(ctx, spec, map[string][]string{}); err != nil {
+		t.Fatal(err)
+	}
+	secrets, err := client.CoreV1().Secrets(ns).List(ctx, metav1.ListOptions{})
+	if err != nil || len(secrets.Items) != 1 || secrets.Items[0].Name != unrelated.Name {
+		t.Fatalf("Secrets after empty pull credential apply = %#v, err %v", secrets.Items, err)
+	}
+}
