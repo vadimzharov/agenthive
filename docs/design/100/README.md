@@ -12,8 +12,7 @@ documentation range).
   `python3 -m http.server 8771` and then <http://localhost:8771/mockup.html>.
   The **Screen** menu (or the arrow keys) steps through the states below;
   `?s=<screenshot name without .png>` opens one from a URL. Every screen
-  ends with design notes; items marked *Open* or *Proposed here* still need
-  the maintainer's answer.
+  ends with design notes.
 - `NN-*.png`: one screenshot per state, at 1440 px wide.
 
 | Screen | What it shows | Decisions |
@@ -42,12 +41,14 @@ documentation range).
   (12, 13). It isn't shown while Agent egress is Open.
 - **The agent page gets its own Network tab**, next to Metrics (14).
 
-## Open points in these mockups
+- **Switching to Restricted lists agents likely to lose access** they use
+  today, as a best-effort hint (02).
+- **No Retry button after a partial failure** (09): failed agents are
+  retried at the next AgentHive start and the next save.
 
-- **Proposed here, beyond the decisions:**
-  - the best-effort "agents likely to lose access" list when switching to
-    Restricted (02);
-  - a **Retry now** button after a partial failure (09).
-- **To verify on k8s03 before the wording is final:** whether Cilium cuts
-  connections that are already open when a preset is tightened ("Existing
-  connections may continue until they close", 02 and 07).
+## Still to settle during delivery
+
+- **Existing connections:** whether Cilium cuts connections that are
+  already open when a preset is tightened decides if the dialogs keep
+  "Existing connections may continue until they close" (02, 07). Tracked
+  in [this #100 comment](https://github.com/vadimzharov/agenthive/issues/100#issuecomment-7630721382).

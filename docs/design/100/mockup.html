@@ -604,8 +604,8 @@ const SCREENS = [
   ] }) ],
   ["02-switch-confirm", "Switch to Restricted · confirmation", () => over(networkPage("open", { notes: [
     "Turning on Restricted is fleet-wide and live, so it gets its own confirmation (D2): what every agent gets, which Default presets are added to existing agents (D3) and the default build egress (D8).",
-    "<span class=\"q\">Proposed here:</span> a best-effort list of agents likely to lose access they use today (e.g. a repository remote on a private address no preset allows). AgentHive can only guess from what it knows (repository URLs, the LLM endpoint); drop it if it's too noisy.",
-    "\"Existing connections may continue until they close\" stays only if the k8s03 check (D7) shows Cilium doesn't cut established connections.",
+    "A best-effort list of agents likely to lose access they use today (e.g. a repository remote on a private address no preset allows); AgentHive can only guess from what it knows (repository URLs, the LLM endpoint), so it's a hint.",
+    "\"Existing connections may continue until they close\" depends on what delivery finds out about established connections on Cilium (tracked on #100).",
   ] }), dialog("Restrict agent egress?", "9 agents · 27 namespaces",
     `<p style="margin:0 0 10px;font-size:13px">Every agent will be able to connect only to its internal connections (what its capabilities need) and its egress presets. It applies straight away; no restart.</p>
      <div class="field"><label>Every agent gets</label><ul class="rules"><li><span class="arr">→</span><span class="what"><b>Internet only</b> (required)</span></li></ul></div>
@@ -652,10 +652,9 @@ const SCREENS = [
     `<button class="btn ghost">Cancel</button><button class="btn pri">Make Required and apply</button>`)) ],
   ["09-apply-failed", "After saving · partial failure", () => networkPage("restricted", {
     top: `<div class="callout err">${ic("warn")}<div class="grow"><b>"LLM gateway" saved; applied to 6 of 7 agents.</b> 1 failed and will be retried at the next AgentHive start and the next save:
-      <div class="mono" style="margin-top:4px">frank/release-notes (hive-p0d9w1): namespaces "hive-p0d9w1" is being terminated</div></div><button class="btn sm">Retry now</button></div>`,
+      <div class="mono" style="margin-top:4px">frank/release-notes (hive-p0d9w1): namespaces "hive-p0d9w1" is being terminated</div></div></div>`,
     notes: [
-      "Failures are listed per agent, like today's Settings ingress save (D7).",
-      "<span class=\"q\">Proposed here:</span> a <b>Retry now</b> button, so the admin doesn't need another save.",
+      "Failures are listed per agent, like today's Settings ingress save (D7). No retry button: they're retried at the next AgentHive start and the next save.",
     ] }) ],
   ["10-invalid-preset", "Cilium no longer detected · invalid preset", () => networkPage("restricted", { noCilium: true,
     banner: `<div style="padding:10px 16px 0"><div class="callout warn" style="margin:0">${ic("warn")}<div class="grow"><b>1 preset is invalid:</b> GitHub and Anthropic uses host names, but Cilium is no longer detected. Its host rules stopped applying, so the 2 agents with it lost that access. They can't be added to more agents.</div></div></div>`,

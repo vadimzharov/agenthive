@@ -380,6 +380,10 @@ Open / Restricted**.
   that would keep only internal connections, so the admin creates the
   Required and Default presets first. It applies live, like the ingress
   mode today.
+- **The confirmation also lists agents likely to lose access they use
+  today** (decided on the mockups, 2026-12-11): a best-effort guess from
+  what AgentHive knows, such as a repository remote or LLM endpoint on a
+  private address that no preset allows. It's a hint, not a guarantee.
 - **Unlike restricted ingress, it also applies under `auth.mode: none`.**
   Ingress restriction is about keeping users apart; egress restriction
   protects the cluster even with a single user.
@@ -506,10 +510,11 @@ alice/reviewer · alice/planner · bob/ci-fixer · … (7)
 - **Partial failures** are listed per agent, like the Settings ingress
   save today, and retried at the next AgentHive start and the next save.
   A periodic re-apply can come later if drift shows up.
-- **To verify on k8s03:** new connections follow a tightened preset at
-  once; whether connections that are already open are cut depends on the
-  CNI (Cilium tracks established connections). If they aren't, the
-  dialog says "existing connections may continue until they close".
+- **Existing connections: investigated during delivery** (#100,
+  [comment](https://github.com/vadimzharov/agenthive/issues/100#issuecomment-7630721382)). New connections follow a tightened preset at once;
+  whether connections that are already open are cut depends on the CNI
+  (Cilium tracks established connections). If they aren't, the dialogs
+  say "existing connections may continue until they close".
 
 ## The Network page (D9)
 
