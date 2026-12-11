@@ -307,7 +307,61 @@ func TestSandboxUsageSumsPodsAndUsesQuota(t *testing.T) {
 			if u.CPULimit != tc.wantCPU || u.MemoryLimit != tc.wantMemory {
 				t.Fatalf("quota = %dm/%d, want %dm/%d", u.CPULimit, u.MemoryLimit, tc.wantCPU, tc.wantMemory)
 			}
+			if tc.name == "limits" {
+				quotaLists, podLists, corePodLists := 0, 0, 0
+				for _, action := range dyn.Actions() {
+					if action.GetVerb() != "list" {
+						continue
+					}
+					resource := action.GetResource()
+					switch resource.Resource {
+					case "resourcequotas":
+						quotaLists++
+					case "pods":
+						if resource.Group == "metrics.k8s.io" {
+							podLists++
+						} else {
+							corePodLists++
+						}
+					}
+				}
+				if quotaLists != 1 || podLists != 1 || corePodLists != 0 {
+					t.Fatalf("list calls: quotas=%d metrics pods=%d core pods=%d", quotaLists, podLists, corePodLists)
+				}
+			}
 		})
+	}
+}
+
+func TestSandboxQuotaListFailureKeepsCollectionAvailable(t *testing.T) {
+	const id = "bcdfghjklmnp"
+	cache := fake.NewClientBuilder().WithObjects(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "sandbox", Labels: map[string]string{InstanceIDLabel: id, CapabilityLabel: "k8s-sandbox"}}}).Build()
+	metricsPod := &unstructured.Unstructured{Object: map[string]interface{}{
+		"apiVersion": "metrics.k8s.io/v1beta1", "kind": "PodMetrics",
+		"metadata":   map[string]interface{}{"namespace": "sandbox", "name": "work"},
+		"containers": []interface{}{map[string]interface{}{"name": "c", "usage": map[string]interface{}{"cpu": "100m", "memory": "1Mi"}}},
+	}}
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{podMetricsGVR: "PodMetricsList", resourceQuotaGVR: "ResourceQuotaList"}, metricsPod)
+	dyn.PrependReactor("list", "resourcequotas", func(ktesting.Action) (bool, runtime.Object, error) {
+		return true, nil, fmt.Errorf("quota API unavailable")
+	})
+	dyn.PrependReactor("list", "pods", func(action ktesting.Action) (bool, runtime.Object, error) {
+		if action.GetResource().Group != "metrics.k8s.io" {
+			return false, nil, nil
+		}
+		list := &unstructured.UnstructuredList{}
+		list.SetAPIVersion("metrics.k8s.io/v1beta1")
+		list.SetKind("PodMetricsList")
+		list.Items = append(list.Items, *metricsPod)
+		return true, list, nil
+	})
+	source := KubernetesSource{Discovery: metricsDiscovery{}, Dynamic: dyn, Cache: cache}
+	got, err := source.ListPods(context.Background(), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Sandbox == nil || got[0].Sandbox.CPUMillicores != 100 || got[0].Sandbox.CPULimit != 0 {
+		t.Fatalf("collection after quota list failure = %#v", got)
 	}
 }
 
