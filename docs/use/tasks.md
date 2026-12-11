@@ -183,3 +183,8 @@ available separately. See the [Tasks API guide](../api/guides/tasks.md) for
 the handoff contract and API options.
 
 ![Persistent task details with its handoff report above the task output](../images/task-handoff.png)
+
+Task agents retain the report for each run; use **Handoff run** to switch
+between them.
+
+![Task agent output with its two-run handoff selector](../images/task-mode-handoffs.png)
