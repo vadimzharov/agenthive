@@ -77,11 +77,14 @@ func (s *Service) updateAvailability(available bool, reason string) (changed boo
 	s.Reason = reason
 	return
 }
+func (s *Service) SetAvailability(available bool, reason string) {
+	s.updateAvailability(available, reason)
+}
 func (s *Service) updateCollection(c *Collection) { s.mu.Lock(); s.LastCollection = c; s.mu.Unlock() }
 func (s *Service) updateCleanup(c *Cleanup)       { s.mu.Lock(); s.LastCleanup = c; s.mu.Unlock() }
 func (s *Service) isAvailable() bool              { s.mu.RLock(); defer s.mu.RUnlock(); return s.Available }
 
-func (s *Service) remember(id string, samples []Sample, now time.Time) {
+func (s *Service) RecordRecent(id string, samples []Sample, now time.Time) {
 	// The Agents table needs only the primary agent container. Keeping one
 	// sample per collection tick bounds this cache to 60 points per agent.
 	var agent Sample

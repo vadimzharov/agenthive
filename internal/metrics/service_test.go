@@ -10,7 +10,7 @@ func TestRecentIsBoundedToAgentContainer(t *testing.T) {
 	base := time.Unix(100, 0)
 	for i := 0; i < 75; i++ {
 		at := base.Add(time.Duration(i) * time.Minute)
-		service.remember("agent-id", []Sample{
+		service.RecordRecent("agent-id", []Sample{
 			{Time: at, Component: "agent", Container: "agent", CPUMillicores: int64(i)},
 			{Time: at, Component: "buildkit", Container: "buildkitd"},
 		}, at)

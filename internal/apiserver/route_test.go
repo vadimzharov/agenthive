@@ -253,6 +253,7 @@ var goldenRoutes = []struct {
 	{"PUT /api/settings/task-handoff", admin, false},
 	{"GET /api/settings/internal-tls-status", admin, false},
 	{"GET /api/metrics/status", user, false},
+	{"GET /api/metrics/summary", userFiltered, false},
 	{"PUT /api/settings/api-key-expiry", admin, false},
 	{"GET /api/instances", userFiltered, false},
 	{"POST /api/instances", user, false},

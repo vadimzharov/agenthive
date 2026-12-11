@@ -156,7 +156,7 @@ func (s *Service) Run(ctx context.Context, source MetricsSource, cacheSynced fun
 		containers := 0
 		for id, samples := range byAgent {
 			containers += len(samples)
-			s.remember(id, samples, started)
+			s.RecordRecent(id, samples, started)
 			if err := s.Store.Append(id, samples); err != nil {
 				log.Printf("metrics: append history for agent %s: %v", id, err)
 			}
