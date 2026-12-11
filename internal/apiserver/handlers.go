@@ -2445,8 +2445,9 @@ type agentDefinitionLLM struct {
 }
 
 type agentDefinitionInstall struct {
-	Image string                     `json:"image,omitempty"`
-	NPM   *agentDefinitionNPMInstall `json:"npm,omitempty"`
+	Image          string                     `json:"image,omitempty"`
+	PullCredential string                     `json:"pullCredential,omitempty"`
+	NPM            *agentDefinitionNPMInstall `json:"npm,omitempty"`
 }
 type agentDefinitionNPMInstall struct {
 	Package string `json:"package"`
@@ -2474,7 +2475,7 @@ func (s *Server) handleListAgentDefinitions(w http.ResponseWriter, r *http.Reque
 			value := d.Spec.Icon
 			icon = &value
 		}
-		install := agentDefinitionInstall{Image: d.Spec.Install.Image}
+		install := agentDefinitionInstall{Image: d.Spec.Install.Image, PullCredential: d.Spec.Install.PullCredential}
 		if d.Spec.Install.NPM != nil {
 			install.NPM = &agentDefinitionNPMInstall{Package: d.Spec.Install.NPM.Package, Version: d.Spec.Install.NPM.Version}
 		}

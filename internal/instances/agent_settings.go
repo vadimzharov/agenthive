@@ -628,12 +628,13 @@ const toolsImageTagKey = "global.toolsImage.tag"
 // SetHarnessToolImages); that's the one new instances get when they don't
 // pick a different one, and the one GetToolsImage resolves to.
 type HarnessToolImage struct {
-	Name        string `json:"name"`
-	Repository  string `json:"repository"`
-	Tag         string `json:"tag"`
-	Comment     string `json:"-"`
-	Description string `json:"description"`
-	IsDefault   bool   `json:"isDefault"`
+	Name           string `json:"name"`
+	Repository     string `json:"repository"`
+	Tag            string `json:"tag"`
+	PullCredential string `json:"pullCredential,omitempty"`
+	Comment        string `json:"-"`
+	Description    string `json:"description"`
+	IsDefault      bool   `json:"isDefault"`
 }
 
 // MarshalJSON emits the current public toolbox image contract. Comment is
@@ -644,18 +645,20 @@ func (h HarnessToolImage) MarshalJSON() ([]byte, error) {
 		val = h.Comment
 	}
 	type Plain struct {
-		Name        string `json:"name"`
-		Repository  string `json:"repository"`
-		Tag         string `json:"tag"`
-		Description string `json:"description"`
-		IsDefault   bool   `json:"isDefault"`
+		Name           string `json:"name"`
+		Repository     string `json:"repository"`
+		Tag            string `json:"tag"`
+		PullCredential string `json:"pullCredential,omitempty"`
+		Description    string `json:"description"`
+		IsDefault      bool   `json:"isDefault"`
 	}
 	return json.Marshal(Plain{
-		Name:        h.Name,
-		Repository:  h.Repository,
-		Tag:         h.Tag,
-		Description: val,
-		IsDefault:   h.IsDefault,
+		Name:           h.Name,
+		Repository:     h.Repository,
+		Tag:            h.Tag,
+		PullCredential: h.PullCredential,
+		Description:    val,
+		IsDefault:      h.IsDefault,
 	})
 }
 
@@ -674,7 +677,7 @@ func (h *HarnessToolImage) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
 	}
-	allowed := map[string]bool{"name": true, "repository": true, "tag": true, "comment": true, "description": true, "isDefault": true}
+	allowed := map[string]bool{"name": true, "repository": true, "tag": true, "pullCredential": true, "comment": true, "description": true, "isDefault": true}
 	for key := range raw {
 		if !allowed[key] {
 			return fmt.Errorf("json: unknown field %q", key)
@@ -872,16 +875,21 @@ func requireToolsImage(repository, tag string) error {
 // of, so GetHarnessCapabilityImages is read fresh on every Create/Update
 // rather than snapshotted onto StoredSpec.
 type HarnessCapabilityImages struct {
-	BuildkitRepository        string `json:"buildkitRepository"`
-	BuildkitTag               string `json:"buildkitTag"`
-	RegistryRepository        string `json:"registryRepository"`
-	RegistryTag               string `json:"registryTag"`
-	CodeServerRepository      string `json:"codeServerRepository"`
-	CodeServerTag             string `json:"codeServerTag"`
-	BrowserRepository         string `json:"browserRepository"`
-	BrowserTag                string `json:"browserTag"`
-	BrowserHeadlessRepository string `json:"browserHeadlessRepository"`
-	BrowserHeadlessTag        string `json:"browserHeadlessTag"`
+	BuildkitRepository            string `json:"buildkitRepository"`
+	BuildkitTag                   string `json:"buildkitTag"`
+	RegistryRepository            string `json:"registryRepository"`
+	RegistryTag                   string `json:"registryTag"`
+	CodeServerRepository          string `json:"codeServerRepository"`
+	CodeServerTag                 string `json:"codeServerTag"`
+	BrowserRepository             string `json:"browserRepository"`
+	BrowserTag                    string `json:"browserTag"`
+	BrowserHeadlessRepository     string `json:"browserHeadlessRepository"`
+	BrowserHeadlessTag            string `json:"browserHeadlessTag"`
+	BuildkitPullCredential        string `json:"buildkitPullCredential,omitempty"`
+	RegistryPullCredential        string `json:"registryPullCredential,omitempty"`
+	CodeServerPullCredential      string `json:"codeServerPullCredential,omitempty"`
+	BrowserPullCredential         string `json:"browserPullCredential,omitempty"`
+	BrowserHeadlessPullCredential string `json:"browserHeadlessPullCredential,omitempty"`
 }
 
 // Hardcoded fallback when no admin override is saved -- same literals as
@@ -981,6 +989,11 @@ func (s *AgentSettingsStore) GetHarnessCapabilityImages(ctx context.Context) (Ha
 	if v, ok := data[harnessBrowserHeadlessTagKey]; ok && v != "" {
 		out.BrowserHeadlessTag = v
 	}
+	out.BuildkitPullCredential = data["harness.buildkit.pullCredential"]
+	out.RegistryPullCredential = data["capability.registry.image.pullCredential"]
+	out.CodeServerPullCredential = data["capability.code-server.image.pullCredential"]
+	out.BrowserPullCredential = data["harness.browser.pullCredential"]
+	out.BrowserHeadlessPullCredential = data["harness.browserHeadless.pullCredential"]
 	return out, nil
 }
 
@@ -1005,6 +1018,11 @@ func (s *AgentSettingsStore) SetHarnessCapabilityImages(ctx context.Context, ima
 		data[harnessBrowserTagKey] = images.BrowserTag
 		data[harnessBrowserHeadlessRepositoryKey] = images.BrowserHeadlessRepository
 		data[harnessBrowserHeadlessTagKey] = images.BrowserHeadlessTag
+		data["harness.buildkit.pullCredential"] = images.BuildkitPullCredential
+		data["capability.registry.image.pullCredential"] = images.RegistryPullCredential
+		data["capability.code-server.image.pullCredential"] = images.CodeServerPullCredential
+		data["harness.browser.pullCredential"] = images.BrowserPullCredential
+		data["harness.browserHeadless.pullCredential"] = images.BrowserHeadlessPullCredential
 	})
 }
 
