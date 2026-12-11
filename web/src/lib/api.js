@@ -219,7 +219,7 @@ export const api = {
   startImageBuild: (name, payload = {}) => request(`/api/images/recipes/${encodeURIComponent(name)}/build`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }),
   listImageBuilds: () => request("/api/images/builds"),
   getImageBuild: (id) => request(`/api/images/builds/${encodeURIComponent(id)}`),
-  getImageBuildLogs: (id, follow = true) => request(`/api/images/builds/${encodeURIComponent(id)}/logs?follow=${follow}`),
+  getImageBuildLogs: (id, follow = true) => requestText(`/api/images/builds/${encodeURIComponent(id)}/logs?follow=${follow}`),
   cancelImageBuild: (id) => request(`/api/images/builds/${encodeURIComponent(id)}/cancel`, { method: "POST", headers: { "Content-Type": "application/json" } }),
   createCredential: (payload) =>
     request("/api/credentials", {
