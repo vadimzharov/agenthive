@@ -235,8 +235,13 @@ func TestOIDCProviderErrorRendersRetry(t *testing.T) {
 	auth := provider.authenticator(t, time.Hour, nil, nil, nil)
 	rec := httptest.NewRecorder()
 	auth.HandleCallback(rec, httptest.NewRequest(http.MethodGet, "/api/auth/oidc/callback?error=access_denied", nil))
-	if rec.Code != http.StatusUnauthorized || !strings.Contains(rec.Body.String(), "Try again") {
+	if rec.Code != http.StatusUnauthorized || !strings.Contains(rec.Body.String(), "Try again") || !strings.Contains(rec.Body.String(), "access_denied") {
 		t.Fatalf("provider error status/body = %d %s", rec.Code, rec.Body.String())
+	}
+	malicious := httptest.NewRecorder()
+	auth.HandleCallback(malicious, httptest.NewRequest(http.MethodGet, "/api/auth/oidc/callback?error=%3Cscript%3E&error_description=%3Cscript%3E", nil))
+	if strings.Contains(malicious.Body.String(), "<script>") || !strings.Contains(malicious.Body.String(), "&lt;script&gt;") {
+		t.Fatalf("provider error was not escaped: %s", malicious.Body.String())
 	}
 }
 

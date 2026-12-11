@@ -206,17 +206,22 @@ func (a *OIDCAuthenticator) HandleCallback(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if providerErr := r.URL.Query().Get("error"); providerErr != "" {
-		a.callbackError(w, "The identity provider could not sign you in.")
+		providerDescription := r.URL.Query().Get("error_description")
+		reason := "The identity provider could not sign you in."
+		if providerDescription != "" {
+			reason += " " + providerDescription
+		}
+		a.callbackErrorDetails(w, reason, http.StatusUnauthorized, providerErr, providerDescription, "")
 		return
 	}
 	stateCookie, err := r.Cookie(oidcStateCookie)
 	if err != nil {
-		a.callbackError(w, "Sign-in expired or could not be verified.")
+		a.callbackErrorDetails(w, "Sign-in expired or could not be verified.", http.StatusUnauthorized, "", "", "")
 		return
 	}
 	flow, err := a.verifyState(stateCookie.Value)
 	if err != nil || subtle.ConstantTimeCompare([]byte(flow.State), []byte(r.URL.Query().Get("state"))) != 1 {
-		a.callbackError(w, "Sign-in expired or could not be verified.")
+		a.callbackErrorDetails(w, "Sign-in expired or could not be verified.", http.StatusUnauthorized, "", "", "")
 		return
 	}
 	code := r.URL.Query().Get("code")
@@ -242,17 +247,17 @@ func (a *OIDCAuthenticator) HandleCallback(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if subtle.ConstantTimeCompare([]byte(idToken.Nonce), []byte(flow.Nonce)) != 1 {
-		a.callbackError(w, "Sign-in expired or could not be verified.")
+		a.callbackErrorDetails(w, "Sign-in expired or could not be verified.", http.StatusUnauthorized, "", "", idToken.Subject)
 		return
 	}
 	var claims map[string]interface{}
 	if err := idToken.Claims(&claims); err != nil {
-		a.callbackError(w, "The ID token claims could not be read.")
+		a.callbackErrorDetails(w, "The ID token claims could not be read.", http.StatusUnauthorized, "", "", idToken.Subject)
 		return
 	}
 	identity, allowed := a.identityFromClaims(claims)
 	if !allowed {
-		a.callbackError(w, "Your account is not allowed to sign in to this AgentHive installation.")
+		a.callbackErrorDetails(w, "Your account is not allowed to sign in to this AgentHive installation.", http.StatusUnauthorized, "", "", getStringClaim(claims, a.config.Claims.Subject))
 		return
 	}
 	cookieValue, err := a.mintSession(identity)
@@ -315,6 +320,7 @@ func (a *OIDCAuthenticator) isAllowed(claims map[string]interface{}, groups []st
 			}
 		}
 	}
+	// A missing email_verified claim is not proof of ownership; IdPs such as Entra ID should use allowedGroups instead.
 	verified, _ := resolveClaimPath(claims, "email_verified").(bool)
 	if verified && email != "" {
 		at := strings.LastIndex(email, "@")
@@ -339,14 +345,23 @@ func (a *OIDCAuthenticator) RoleForSubject(subject string) (string, bool) {
 }
 
 func (a *OIDCAuthenticator) callbackError(w http.ResponseWriter, reason string) {
-	a.callbackErrorStatus(w, reason, http.StatusUnauthorized)
+	a.callbackErrorDetails(w, reason, http.StatusUnauthorized, "", "", "")
 }
 
 func (a *OIDCAuthenticator) callbackErrorStatus(w http.ResponseWriter, reason string, status int) {
+	a.callbackErrorDetails(w, reason, status, "", "", "")
+}
+
+func (a *OIDCAuthenticator) callbackErrorDetails(w http.ResponseWriter, reason string, status int, providerCode, providerDescription, subject string) {
+	log.Printf("oidc: sign-in refused sub=%q reason=%q error=%q error_description=%q", subject, reason, providerCode, providerDescription)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
-	_, _ = fmt.Fprintf(w, "<!doctype html><html><head><title>Sign-in failed</title></head><body><h1>Sign-in failed</h1><p>%s</p><a href=\"/api/auth/oidc/login\">Try again</a></body></html>", html.EscapeString(reason))
+	_, _ = fmt.Fprintf(w, "<!doctype html><html><head><title>Sign-in failed</title></head><body><h1>Sign-in failed</h1><p>%s</p>", html.EscapeString(reason))
+	if providerCode != "" {
+		_, _ = fmt.Fprintf(w, "<p>Identity provider error: %s</p>", html.EscapeString(providerCode))
+	}
+	_, _ = fmt.Fprint(w, "<a href=\"/api/auth/oidc/login\">Try again</a></body></html>")
 }
 
 func (a *OIDCAuthenticator) mintSession(id Identity) (string, error) {
