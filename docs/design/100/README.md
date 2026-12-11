@@ -29,19 +29,21 @@ documentation range).
 | 09 | After saving: one agent failed, retried later | D7 |
 | 10 | Cilium no longer detected: a host-name preset marked **Invalid** | D5 |
 | 11 | Deleting a preset that is still in use is refused | D6 |
-| 12 | The create dialog's **Capabilities** step: the Egress picker, **Build egress** in Docker build, **Egress presets children may use** in AgentHive access | D3, D8 |
-| 13 | The edit dialog when only egress changed: applies immediately, no restart | D7 |
-| 14 | The agent page's **Egress** view: rules per namespace (agent, sandbox, build), each with its source | A2, D8 |
+| 12 | The create dialog's new **Network** step (after Capabilities): agent egress presets, **Build egress** (with Docker build), **Egress presets children may use** (with AgentHive access), and the internal connections that are always allowed | D3, D8, A2 |
+| 13 | The edit dialog's Review step with a **Network** row, when only network settings changed: applies immediately, no restart | D7 |
+| 14 | The agent page's new **Network** tab next to Metrics: rules per namespace (agent, sandbox, build), each with its source | A2, D8 |
 | 15 | Harness › Capabilities › Docker build › Fleet settings: the default build egress and whether owners may change it | D8 |
 | 16 | The Settings page's pointer to the new Network page | D9 |
 
+## Decided on the mockups (2026-12-11)
+
+- **The create and edit dialogs get a dedicated Network step**, after
+  Capabilities, holding agent egress, build egress and the children list
+  (12, 13). It isn't shown while Agent egress is Open.
+- **The agent page gets its own Network tab**, next to Metrics (14).
+
 ## Open points in these mockups
 
-- **Where the picker goes** (12): an Egress card at the top of the
-  Capabilities step (shown), or its own step between Capabilities and
-  Skills.
-- **Where the agent's Egress view goes** (14): a sub-view of the Status tab
-  (shown), or its own tab next to Metrics.
 - **Proposed here, beyond the decisions:**
   - the best-effort "agents likely to lose access" list when switching to
     Restricted (02);

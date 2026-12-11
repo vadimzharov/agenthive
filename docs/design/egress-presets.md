@@ -248,7 +248,7 @@ into the agent's own presets. So the build namespace gets its own
 selection from the **same `EgressPreset` catalog**:
 
 ```
-Docker build (capability settings on the agent)
+Network step of the create/edit dialog (shown when Docker build is added)
   Build egress   ☑ Internet only       ← fleet default, set by the admin
                  ☑ Internal Harbor
                  ☐ Unrestricted
@@ -259,8 +259,9 @@ Docker build (capability settings on the agent)
   **Owners may change build egress** (yes/no). The default starts as
   **Internet only**, because most builds need public package and image
   registries.
-- **Owner**, in the agent's Docker build settings: chooses presets from
-  the catalog when the admin allows it. Owners never write rules (D3).
+- **Owner**, on the dialog's Network step: chooses presets from the
+  catalog when the admin allows it (read-only otherwise). Owners never
+  write rules (D3).
 - **`hive-<id>-build`** gets default-deny, DNS, buildkitd → registry and
   the build egress presets; the agent's own presets don't apply there.
 - **This separates rules, not risk.** NetworkPolicy can't tell
@@ -282,8 +283,9 @@ pattern of the agenthive-access design (an orchestrator with little
 access creating workers with more) must keep working.
 
 - The agenthive-access capability gets a setting **Egress presets
-  children may use**, next to the child limits. It defaults to the
-  parent's own presets; the owner widens it in the parent's edit dialog
+  children may use**, shown on the dialog's Network step when
+  AgentHive access is added. It defaults to the parent's own presets;
+  the owner widens it in the parent's edit dialog
   (for example adds "GitHub" on an orchestrator that has only the LLM
   gateway itself).
 - A child created **without** `egressPresets` gets the parent's
@@ -528,16 +530,21 @@ everything about network policy. It has three sections:
   `admin/settings.md` moves
   there, and `admin/network.md` links to it.
 
-Where owners meet presets (detailed in the mockups):
+Where owners meet presets (decided on the mockups, 2026-12-11; see
+[`100/`](100/README.md)):
 
-- **Create and edit dialogs:** the preset picker, proposed on the
-  **Capabilities** step, since build egress sits in the Docker build
-  settings and the children list in agenthive-access. Shown only while
-  the switch is Restricted.
-- **Agent page:** a read-only **Egress** view of the agent's combined
-  rules, marking each as Required (by the admin), an internal connection
-  (by capability), or chosen by the owner, with the build namespace's
-  rules listed separately.
+- **Create and edit dialogs: a dedicated Network step**, after
+  Capabilities (what it shows depends on the capabilities chosen
+  there). It holds the agent's egress presets, **Build egress** when
+  Docker build is added, **Egress presets children may use** when
+  AgentHive access is added, and a read-only list of the internal
+  connections that are always allowed. It isn't shown while the switch
+  is Open, so the dialog keeps today's six steps then. The Review step
+  gets a **Network** row, and the Live Hive preview an **Egress** row.
+- **Agent page: its own Network tab**, next to Metrics. A read-only view
+  of the agent's combined rules per namespace (agent, sandbox, build),
+  marking each as an internal connection (by capability), Required (by
+  the admin) or chosen for the agent.
 
 ## Host-name rules (Cilium)
 
@@ -720,18 +727,17 @@ This row is the executable form of rule A2.
 
 
 1. ~~Spike on k8s03~~: done 2026-12-11, see [Spike results](#spike-results-k8s03-2026-12-11).
-2. Mockups in `docs/design/100/`: the Network page (ingress, the egress
-   switch, the presets list and editor, the Cilium states), the
-   confirmations, the picker in the create and edit dialogs, build
-   egress in the Docker build settings, the children list in
-   agenthive-access, and the agent page's Egress view.
+2. ~~Mockups~~: in [`docs/design/100/`](100/README.md) (2026-12-11):
+   the Network page, the preset editor and its Cilium states, the
+   confirmations, the dialogs' Network step, the agent page's Network
+   tab, and build egress in the Docker build fleet settings.
 3. `EgressPreset` CRD, seeding, API, reconciliation of base, capability
    and preset policies in the agent, sandbox and build namespaces; the
    fleet switch; build egress; the children list on agenthive-access.
 4. The declared-egress field in capability definitions; k8s-awareness
    ported to it.
-5. UI: the Network page (moving ingress from Settings), the dialogs,
-   the agent page.
+5. UI: the Network page (moving ingress from Settings), the dialogs'
+   Network step, the agent page's Network tab.
 6. The agent CLI cache (A4), its own sub-issue; needed before
    Restricted without an internet preset (or with host-name lists) can
    be used with Claude Code, Codex or pi.

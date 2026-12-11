@@ -178,6 +178,55 @@ table.t .id{font:11.5px ui-monospace,monospace;color:hsl(var(--mfg))}
 .eg-row .src{margin-left:auto;font-size:11.5px;color:hsl(var(--mfg));white-space:nowrap}
 .tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
 @media (max-width:900px){.ed,.tiles{grid-template-columns:1fr}.side{display:none}.eg-grp{grid-template-columns:1fr}}
+
+/* instance dialog (mirrors InstanceDialog.jsx) */
+.idlg{max-width:1120px;margin:0 auto;border:1px solid hsl(var(--border));border-radius:14px;background:hsl(240 4% 7%);box-shadow:0 30px 80px -20px #000;overflow:hidden}
+.idlg-h{display:flex;gap:12px;align-items:center;padding:16px 20px}
+.idlg-h h3{margin:0;font-size:19px}
+.idlg-name{font-size:17px}
+.idlg-in{border:1px solid hsl(var(--border));border-radius:8px;padding:7px 12px;min-width:300px;font-weight:600;background:hsl(var(--bg))}
+.idlg-x{margin-left:auto;color:hsl(var(--mfg))}
+.stp{display:flex;border-bottom:1px solid hsl(var(--border));padding:0 12px}
+.stp-i{flex:1;display:flex;gap:9px;align-items:center;padding:10px 8px 12px;border-bottom:2px solid transparent;color:hsl(var(--mfg));min-width:0}
+.stp-i b{display:block;font-size:13px;font-weight:600;color:hsl(var(--fg)/.8)}
+.stp-i small{display:block;font-size:11px;color:hsl(var(--mfg));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stp-i.on{border-color:hsl(var(--accent))}
+.stp-i.on b{color:hsl(var(--accent))}
+.stp-n{width:22px;height:22px;border-radius:50%;border:1px solid hsl(var(--border));display:grid;place-items:center;font-size:11px;flex:none}
+.stp-n.done{border-color:hsl(var(--green));color:hsl(var(--green))}
+.stp-i.on .stp-n{background:hsl(var(--accent));border-color:hsl(var(--accent));color:hsl(var(--afg));font-weight:700}
+.idlg-b{display:grid;grid-template-columns:minmax(0,1fr) 340px;min-height:520px}
+.idlg-l{padding:18px 24px;border-right:1px solid hsl(var(--border))}
+.st-h{margin:0;font-size:16px}
+.st-d{margin:4px 0 14px;color:hsl(var(--mfg));font-size:13px}
+.sec{border:1px solid hsl(var(--border));border-radius:10px;padding:10px 14px;margin-bottom:12px;background:hsl(var(--card))}
+.sec-h{display:flex;gap:10px;align-items:baseline;margin-bottom:2px;flex-wrap:wrap}
+.sec-h b{font-size:13.5px}
+.sec-h .muted{font-size:12px}
+.hive{padding:16px 18px;display:flex;flex-direction:column}
+.hive-t{font-size:11px;letter-spacing:.08em;color:hsl(var(--mfg));font-weight:600}
+.hive-svg{width:100%;margin:14px 0 auto}
+.hive-svg polygon.cap{fill:hsl(var(--accent));stroke:hsl(var(--accent))}
+.hive-svg polygon.core{fill:hsl(var(--bg));stroke:hsl(var(--fg));stroke-width:2}
+.hive-svg text.hl{font:700 10.5px Inter,sans-serif;fill:hsl(var(--afg))}
+.hive-svg text.hl.core{fill:hsl(var(--fg));font-size:11px}
+.hive-svg text.hs{font:9px Inter,sans-serif;fill:hsl(var(--accent))}
+.hive-leg{display:flex;gap:14px;font-size:11.5px;color:hsl(var(--mfg));margin:10px 0 6px}
+.hive-leg i{display:inline-block;width:9px;height:10px;margin-right:4px;clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%);background:hsl(var(--accent))}
+.hive-leg i.sk{background:none;outline:1.5px solid hsl(var(--accent))}
+.hive-rows>div{display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-top:1px solid hsl(var(--border));font-size:12.5px;color:hsl(var(--mfg))}
+.idlg-f{display:flex;gap:8px;align-items:center;padding:14px 20px;border-top:1px solid hsl(var(--border))}
+.rv{border:1px solid hsl(var(--border));border-radius:10px;overflow:hidden}
+.rv-r{display:grid;grid-template-columns:150px minmax(0,1fr) 60px;gap:12px;padding:10px 14px;border-top:1px solid hsl(var(--border));font-size:13px;align-items:center}
+.rv-r:first-child{border-top:0}
+.rv-k{color:hsl(var(--mfg))}
+.rv-e{color:hsl(var(--accent));font-size:12.5px;text-align:right}
+.chipx{display:inline-block;border:1px solid hsl(var(--border));border-radius:999px;padding:1px 9px;font-size:12px;margin:2px 4px 2px 0}
+.chipx.add{border-color:hsl(var(--sky)/.6);color:hsl(199 89% 72%)}
+.rv-p{margin-top:16px}
+.rv-pt{font-size:11.5px;letter-spacing:.06em;color:hsl(var(--mfg));font-weight:600;margin-bottom:6px}
+.rv-pr{display:grid;grid-template-columns:220px 80px 1fr;gap:10px;font-size:13px}
+@media (max-width:900px){.idlg-b{grid-template-columns:1fr}.hive{display:none}.stp{overflow:auto}}
 </style>
 </head>
 <body>
@@ -372,52 +421,86 @@ function dialog(title, right, body, foot, wide) {
 }
 const agentsChips = (list, bad = []) => `<div class="agents">${list.map((a) => `<span class="${bad.includes(a) ? "bad" : ""}">${a}</span>`).join("")}</div>`;
 
-// ---------------------------------------------------------------- create / edit dialog
-function capStep(opts = {}) {
-  const edit = opts.edit;
-  const cap = (name, on, sub, body = "") => `<div class="capcard ${on ? "" : "off"}"><div class="ch"><span class="toggle ${on ? "on" : ""}"></span><b>${name}</b><span class="muted" style="font-size:12px">${sub}</span></div>${on && body ? `<div class="cb">${body}</div>` : ""}</div>`;
-  const egressSection = `<div class="card" style="margin-bottom:14px"><div class="card-h"><h3>${ic("net")} Egress</h3><span class="pill accent">Restricted</span>
-      <div class="d">Where this agent may connect. It always keeps the connections its capabilities need.</div></div>
-    <div class="card-b" style="padding-top:6px">
-      <div class="chk"><span class="box lock">${ic("lock", 10)}</span><div><b>Internet only</b> <span class="pill accent">required by the admin</span><div class="sub">→ IP range 0.0.0.0/0 and ::/0, except private ranges · all ports</div></div></div>
-      <div class="chk"><span class="box on">✓</span><div><b>LLM gateway</b> <span class="pill sky">default</span><div class="sub">→ namespace litellm · TCP 4000</div></div></div>
-      <div class="chk"><span class="box ${edit ? "on" : ""}">${edit ? "✓" : ""}</span><div><b>Internal git</b>${edit ? ' <span class="pill green">added</span>' : ""}<div class="sub">→ namespace gitea, pods app=gitea · TCP 3000, 22</div></div></div>
-      <div class="chk"><span class="box"></span><div><b>GitHub and Anthropic</b> <span class="pill violet">Cilium</span><div class="sub">→ github.com, *.github.com, *.githubusercontent.com (host name, Cilium) · TCP 443</div></div></div>
-      <div class="chk"><span class="box"></span><div><b>Unrestricted</b><div class="sub">→ IP range 0.0.0.0/0, ::/0 · all ports</div></div></div>
-      <div class="chk" style="color:hsl(var(--mfg))"><span>＋</span><div>Always: internal connections for this agent's capabilities (DNS, its BuildKit and registry, the Kubernetes API for the sandbox, the agent CLI cache)</div></div>
-    </div></div>`;
-  const buildBody = `<div class="field" style="margin:6px 0 0"><label>Build egress</label>
-      <div class="chk" style="padding:3px 0"><span class="box on">✓</span><div>Internet only <span class="pill">fleet default</span></div></div>
-      <div class="chk" style="padding:3px 0"><span class="box on">✓</span><div>Internal registry <span class="pill">fleet default</span><div class="sub">→ IP range 192.0.2.10/32 · TCP 443</div></div></div>
-      <div class="chk" style="padding:3px 0"><span class="box"></span><div>Unrestricted</div></div>
-      <div class="callout warn" style="margin:8px 0 0">${ic("warn")}<div class="grow">Where image builds may connect: base images and downloads in <code>RUN</code> steps. This agent can reach these destinations through <code>RUN</code> steps too.</div></div></div>`;
-  const accessBody = `<div class="field" style="margin:6px 0 0"><label>Max children</label><span class="sel" style="min-width:90px">5</span></div>
-    <div class="field" style="margin:0"><label>Egress presets children may use</label>
-      <div class="chk" style="padding:3px 0"><span class="box on">✓</span><div>LLM gateway <span class="pill">this agent's own</span></div></div>
-      <div class="chk" style="padding:3px 0"><span class="box on">✓</span><div>Internal git <span class="pill green">added for children</span></div></div>
-      <div class="chk" style="padding:3px 0"><span class="box"></span><div>GitHub and Anthropic</div></div>
-      <div class="chk" style="padding:3px 0"><span class="box"></span><div>Unrestricted</div></div>
-      <div class="help">Children this agent creates get at most these presets (plus Required ones). Defaults to this agent's own presets.</div></div>`;
-  const body = `${egressSection}
-    ${cap("Docker build", true, "BuildKit in its own namespace", buildBody)}
-    ${cap("Container registry", true, "registry in its own namespace")}
-    ${cap("Kubernetes sandbox", true, "a namespace the agent can deploy into")}
-    ${cap("AgentHive access", !!opts.access, "this agent can create child agents", accessBody)}
-    ${cap("Browser (Chromium)", false, "a browser in the agent's pod")}`;
-  const title = edit ? "Edit carol/data-pipeline" : "New instance · carol/data-pipeline";
-  const steps = ["Agent", "Repositories", "Capabilities", "Skills", "Credentials", "Review"];
-  const cur = edit ? 5 : 2;
-  const stepper = `<div class="stepper">${steps.map((s, i) => `<span class="${i === cur ? "on" : i < cur ? "done" : ""}">${i + 1}. ${s}</span>`).join("")}</div>`;
-  let content;
-  if (edit) {
-    content = `<div class="db"><div class="callout ok">${ic("check")}<div class="grow"><b>Only egress changed.</b> Save applies it straight away: no restart, no Update. The agent keeps running.</div></div>
-      <div class="field"><label>Changes</label><div class="diff"><div class="p">+ Egress: Internal git (namespace gitea, pods app=gitea · TCP 3000, 22)</div><div class="z">  Egress: Internet only (required), LLM gateway</div><div class="z">  Build egress: Internet only, Internal registry (unchanged)</div></div></div>
-      <div class="muted" style="font-size:12.5px">If other settings change too, Save rolls the agent out by restart as today; the egress change still applies immediately.</div></div>`;
-  } else {
-    content = `<div class="db" style="max-height:none">${body}</div>`;
-  }
-  const dlg = `<div class="dialog wide"><div class="dh"><h3>${title}</h3><span class="r">claude-code</span></div>${stepper}${content}
-    <div class="df"><span class="l">${edit ? "" : "Step 3 of 6"}</span><button class="btn ghost">${edit ? "Back" : "Back"}</button><button class="btn pri">${edit ? "Save" : "Next"}</button></div></div>`;
+// ---------------------------------------------------------------- create / edit dialog (mirrors InstanceDialog: header, stepper, body + Live Hive preview, footer)
+function hivePreview(name, status, extraRows = "") {
+  const R = 38, W = Math.sqrt(3) * R;
+  const cx = 160, cy = 120;
+  const hex = (x, y, cls, label, sub) => {
+    const pts = [...Array(6)].map((_, i) => { const a = Math.PI / 180 * (60 * i - 30); return `${(x + R * Math.cos(a)).toFixed(1)},${(y + R * Math.sin(a)).toFixed(1)}`; }).join(" ");
+    return `<polygon points="${pts}" class="${cls}"/>${label ? `<text x="${x}" y="${y + (sub ? -4 : 4)}" text-anchor="middle" class="hl ${cls}">${label}</text>` : ""}${sub ? `<text x="${x}" y="${y + 12}" text-anchor="middle" class="hs">${sub}</text>` : ""}`;
+  };
+  const ring = [[cx + W / 2, cy - R * 1.5, "TOOLS"], [cx + W, cy, "TTY"], [cx + W / 2, cy + R * 1.5, "BUILD"], [cx - W / 2, cy + R * 1.5, "REG"], [cx - W, cy, "K8S"], [cx - W / 2, cy - R * 1.5, "AH"]];
+  return `<aside class="hive"><div class="hive-t">LIVE HIVE PREVIEW</div>
+    <svg viewBox="0 0 320 240" class="hive-svg">${ring.map(([x, y, l]) => hex(x, y, "cap", l)).join("")}${hex(cx, cy, "core", name, "")}<text x="${cx}" y="${cy + 18}" text-anchor="middle" class="hs">${status}</text></svg>
+    <div class="hive-leg"><span><i class="cap"></i>capability</span><span><i class="sk"></i>skill</span></div>
+    <div class="hive-rows"><div><span>6 capabilities · 2 skills</span></div>
+      <div><span>Pod security</span><span class="pill green">restricted</span></div>
+      <div><span>Credentials</span><span>2 attached</span></div>
+      ${extraRows}</div></aside>`;
+}
+const STEPS = [["Agent", "type, mode, LLM"], ["Repositories", "cloned at creation"], ["Capabilities", "from the catalog"], ["Network", "egress presets"], ["Skills", "built-in + library"], ["Credentials", "keys, env secrets"], ["Review", "summary"]];
+function stepper(cur, edit) {
+  return `<div class="stp">${STEPS.map(([t, s], i) => `<div class="stp-i ${i === cur ? "on" : ""}">
+    <span class="stp-n ${!edit && i < cur ? "done" : ""}">${!edit && i < cur ? "✓" : i + 1}</span><span><b>${t}</b>${i === 3 ? ' <span class="pill accent" style="font-size:9px;padding:0 4px">new</span>' : ""}<small>${s}</small></span></div>`).join("")}</div>`;
+}
+function dialogShell({ title, name, cur, edit, left, preview, footL, footR }) {
+  return `<div class="idlg"><div class="idlg-h"><h3>${title}</h3>${edit ? `<b class="idlg-name">${name}</b><span class="muted" style="font-size:12px">${ic("lock", 11)} set at creation</span>` : `<span class="muted" style="font-size:12.5px">Name ${ic("info", 11)}</span><span class="idlg-in">${name}</span>`}
+      <span class="pill">claude</span><span class="pill">persistent</span><span class="idlg-x">${ic("x", 14)}</span></div>
+    ${stepper(cur, edit)}
+    <div class="idlg-b"><div class="idlg-l">${left}</div>${preview}</div>
+    <div class="idlg-f"><span class="muted" style="font-size:12.5px;margin-right:auto">${footL}</span>${footR}</div></div>`;
+}
+const presetLine = (box, name, tag, sub) => `<div class="chk"><span class="box ${box}">${box === "on" ? "✓" : box === "lock" ? ic("lock", 10) : ""}</span><div><b>${name}</b> ${tag || ""}<div class="sub">${sub}</div></div></div>`;
+function networkStep(opts = {}) {
+  const internal = [
+    ["DNS · UDP/TCP 53", "every agent"], ["its BuildKit · TCP 1234", "Docker build"], ["its registry · TCP 5000", "Container registry"],
+    ["Kubernetes API server · TCP 6443, its sandbox namespace", "Kubernetes sandbox"], ["AgentHive API · TCP 8443", "AgentHive access"], ["agent CLI cache · TCP 4873", "Claude Code"],
+  ].map(([w, s]) => `<div class="eg-row"><span class="arr muted">→</span><span>${w}</span><span class="src">${s}</span></div>`).join("");
+  const left = `<h3 class="st-h">Network</h3><p class="st-d">Where this agent may connect. Agent egress is <b>Restricted</b> on this AgentHive: the agent reaches only its internal connections and the presets below. Presets only add access; changes apply without a restart.</p>
+    <div class="sec"><div class="sec-h"><b>Agent egress</b><span class="muted">the agent pod, its tasks and its sandbox</span></div>
+      ${presetLine("lock", "Internet only", '<span class="pill accent">required by the admin</span>', "→ IP range 0.0.0.0/0 and ::/0, except private ranges · all ports")}
+      ${presetLine("on", "LLM gateway", '<span class="pill sky">default</span>', "→ namespace litellm · TCP 4000")}
+      ${presetLine("", "Internal git", "", "→ namespace gitea, pods app=gitea · TCP 3000, 22")}
+      ${presetLine("", "GitHub and Anthropic", '<span class="pill violet">Cilium</span>', "→ github.com, *.github.com, *.githubusercontent.com, api.anthropic.com (host names, Cilium) · TCP 443")}
+      ${presetLine("", "Unrestricted", "", "→ IP range 0.0.0.0/0, ::/0 · all ports")}
+    </div>
+    <div class="sec"><div class="sec-h"><b>Build egress</b><span class="muted">because Docker build is added · base images and <code>RUN</code> steps</span></div>
+      ${presetLine("on", "Internet only", '<span class="pill">fleet default</span>', "Docker Hub, public package registries")}
+      ${presetLine("on", "Internal registry", '<span class="pill">fleet default</span>', "→ IP range 192.0.2.10/32 · TCP 443")}
+      ${presetLine("", "Unrestricted", "", "→ IP range 0.0.0.0/0, ::/0 · all ports")}
+      <div class="callout warn" style="margin:6px 0 0">${ic("warn")}<div class="grow">This agent can reach these destinations through <code>RUN</code> steps in the Dockerfiles it writes.</div></div>
+    </div>
+    <div class="sec"><div class="sec-h"><b>Child agents</b><span class="muted">because AgentHive access is added</span></div>
+      <div class="help" style="font-size:12.5px;margin:0 0 4px">Egress presets children may use. Children this agent creates get at most these, plus Required ones.</div>
+      ${presetLine("on", "LLM gateway", '<span class="pill">this agent\'s own</span>', "→ namespace litellm · TCP 4000")}
+      ${presetLine("on", "Internal git", '<span class="pill green">added for children</span>', "→ namespace gitea, pods app=gitea · TCP 3000, 22")}
+      ${presetLine("", "GitHub and Anthropic", '<span class="pill violet">Cilium</span>', "→ host names · TCP 443")}
+      ${presetLine("", "Unrestricted", "", "→ all addresses")}
+    </div>
+    <div class="sec"><div class="sec-h"><b>Always allowed</b><span class="muted">internal connections for what this agent has</span></div>${internal}</div>`;
+  const rows = `<div><span>Egress</span><span class="pill accent">restricted · 2 presets</span></div>`;
+  const dlg = dialogShell({ title: "New instance", name: "data-pipeline", cur: 3, left, preview: hivePreview("data-pi…", "● Draft", rows),
+    footL: "Ready: every remaining step is optional.", footR: `<button class="btn">Cancel</button><button class="btn">← Back</button><button class="btn">Next: Skills →</button><button class="btn pri">Create</button>` });
+  return shell("carol/data-pipeline", `<div class="page"><div class="wrap"><div class="scrim">${dlg}</div>${notes(opts.notes || [])}</div></div>`);
+}
+function reviewStep(opts = {}) {
+  const row = (k, v, edit = true) => `<div class="rv-r"><span class="rv-k">${k}</span><span class="rv-v">${v}</span>${edit ? '<a class="rv-e">Edit →</a>' : "<span></span>"}</div>`;
+  const chip = (t, cls = "") => `<span class="chipx ${cls}">${t}</span>`;
+  const left = `<h3 class="st-h">Edit data-pipeline</h3><p class="st-d">Everything this agent has. Jump to any part to change it; Save is available from every step.</p>
+    <div class="callout ok">${ic("check")}<div class="grow"><b>Only network changed.</b> Save applies it straight away: no restart, no Update. The agent keeps running.</div></div>
+    <div class="rv">
+      ${row(`Agent ${ic("lock", 11)}`, "<b>data-pipeline</b> · claude · persistent", false)}
+      ${row("LLM gateway", "team-gateway")}
+      ${row("Capabilities", ["Toolbox", "Terminal", "Docker build", "Container registry", "Kubernetes sandbox", "AgentHive access"].map((c) => chip(c)).join(""))}
+      ${row("Network", `${chip("Internet only · required")}${chip("LLM gateway")}${chip("Internal git", "add")}<div class="muted" style="font-size:12px;margin-top:4px">build: Internet only, Internal registry · children: LLM gateway, Internal git</div>`)}
+      ${row("Skills", chip("release-notes") + chip("k8s-sandbox"))}
+      ${row("Credentials", "no SSH key · env: <b>gh-token</b>")}
+      ${row("Pod security", '<span class="pill green">restricted</span> <span class="muted">the default for agents</span>', false)}
+    </div>
+    <div class="rv-p"><div class="rv-pt">PENDING CHANGES</div><div class="rv-pr"><span>Egress preset · Internal git</span><span style="color:hsl(var(--sky))">Added</span><span class="muted">applies immediately</span></div></div>`;
+  const rows = `<div><span>Egress</span><span class="pill accent">restricted · 3 presets</span></div>`;
+  const dlg = dialogShell({ title: "Edit agent", name: "data-pipeline", cur: 6, edit: true, left, preview: hivePreview("data-pi…", "● Running", rows),
+    footL: "", footR: `<button class="btn">Cancel</button><button class="btn">← Back</button><button class="btn pri">Save</button>` });
   return shell("carol/data-pipeline", `<div class="page"><div class="wrap"><div class="scrim">${dlg}</div>${notes(opts.notes || [])}</div></div>`);
 }
 
@@ -432,6 +515,7 @@ function agentEgress() {
     row("hive-7q2mx4-registry · TCP 5000", "Container registry"),
     row("Kubernetes API server · TCP 6443", "Kubernetes sandbox"),
     row("hive-7q2mx4-sandbox", "Kubernetes sandbox"),
+    row("AgentHive API · TCP 8443", "AgentHive access"),
     row("agent CLI cache · TCP 4873", "agent type: Claude Code"),
   ].join("");
   const presetRows = (list) => list.map(([n, r, s]) => row(`<b>${n}</b> <span class="muted">${r}</span>`, s)).join("");
@@ -450,15 +534,15 @@ function agentEgress() {
       ${grp("Internal connections", "", row("cluster DNS · UDP/TCP 53", "every agent") + row("hive-7q2mx4-registry · TCP 5000", "Container registry"))}
       ${grp("Build egress", "Reachable by the agent through <code>RUN</code> steps.", presetRows([["Internet only", "", "fleet default"], ["Internal registry", "IP range 192.0.2.10/32 · TCP 443", "fleet default"]]))}
     </div>`;
-  const tabs = ["Output", "Workspace", "Bash", "Files", "Browser", "Tasks", "Status", "Metrics"];
+  const tabs = ["Output", "Workspace", "Bash", "Files", "Browser", "Tasks", "Status", "Metrics", "Network"];
   return shell("carol/data-pipeline", `<div class="ahead"><span class="muted">← Agents</span><span class="nm">carol/data-pipeline</span><span class="phase"><span class="dot"></span>Running</span><span class="ns">hive-7q2mx4</span>
-      <div class="tabs">${tabs.map((t) => `<button class="${t === "Status" ? "on" : ""}">${t}</button>`).join("")}</div></div>
-    <div class="page"><div class="wrap"><div class="ptabs"><a>Overview</a><a>Events</a><a class="on">Egress</a></div>${body}
+      <div class="tabs">${tabs.map((t) => `<button class="${t === "Network" ? "on" : ""}">${t}</button>`).join("")}</div></div>
+    <div class="page"><div class="wrap">${body}
     ${notes([
-      "A read-only <b>Egress</b> view in the agent's <b>Status</b> tab, for owners and admins. Every rule says where it comes from: a capability, the admin (Required), or the agent's own choice.",
+      "A read-only <b>Network</b> tab next to Metrics (maintainer, 2026-12-11), for owners and admins. Every rule says where it comes from: a capability, the admin (Required), or the agent's own choice.",
       "One block per namespace, because the build namespace has its own selection (D8) and the sandbox repeats the agent's presets.",
-      "Under <b>Open</b> the view shows one line: \"Agent egress is Open on this AgentHive: this agent can connect anywhere the cluster network allows.\"",
-      '<span class="q">Open:</span> a sub-view of the Status tab (shown) or its own top-level tab next to Metrics.',
+      "Under <b>Open</b> the tab shows one line: \"Agent egress is Open on this AgentHive: this agent can connect anywhere the cluster network allows.\"",
+      "<b>Edit presets</b> opens the edit dialog on its Network step.",
     ])}</div></div>`);
 }
 
@@ -587,19 +671,19 @@ const SCREENS = [
      <ul style="margin:0;padding-left:18px;font-size:13px"><li>the <b>default build egress</b> (Harness › Capabilities › Docker build)</li><li>the build egress of 4 agents: alice/reviewer, bob/ci-fixer, carol/data-pipeline, gina/frontend</li></ul>
      <p class="muted" style="font-size:12.5px;margin:10px 0 0">Remove it from those first. Agents reference presets by name, so a preset in use is never deleted.</p>`,
     `<button class="btn pri">OK</button>`)) ],
-  ["12-create-capabilities", "Create dialog · Capabilities step", () => capStep({ access: true, notes: [
-    "The picker is on the <b>Capabilities</b> step, shown only while Agent egress is Restricted. <b>Required</b> is locked, <b>Default</b> preselected, <b>Optional</b> unchecked (D3).",
-    "Each preset shows its readable summary, so owners see what they're adding without reading YAML.",
-    "The last line reminds owners that internal connections for capabilities are always there (A2).",
-    "<b>Docker build</b> gets <b>Build egress</b> with the fleet default preselected and the <code>RUN</code> warning (D8). Shown only if the admin lets owners change it.",
-    "<b>AgentHive access</b> gets <b>Egress presets children may use</b>, defaulting to this agent's own presets (D8). Here the owner added Internal git for its children.",
-    '<span class="q">Open:</span> an Egress card at the top of the Capabilities step (shown), or its own step between Capabilities and Skills.',
+  ["12-create-network", "Create dialog · the new Network step", () => networkStep({ notes: [
+    "Network policies get their own step, <b>4 · Network</b>, after Capabilities (maintainer, 2026-12-11), because what it shows depends on the capabilities chosen there.",
+    "<b>Agent egress</b>: Required locked, Default preselected, Optional unchecked (D3), each with its readable summary. Covers the agent pod, its tasks and its sandbox (D8).",
+    "<b>Build egress</b> appears only when Docker build is added, preselected with the fleet default and the <code>RUN</code> warning; read-only when the admin doesn't let owners change it (D8).",
+    "<b>Child agents</b> appears only when AgentHive access is added: the presets its children may use, defaulting to this agent's own (D8).",
+    "<b>Always allowed</b> lists the internal connections for what this agent has, so owners see why capabilities keep working (A2).",
+    "The Live Hive preview gains an <b>Egress</b> row. While Agent egress is <b>Open</b>, the step isn't shown and the stepper keeps today's six steps.",
   ] }) ],
-  ["13-edit-review", "Edit dialog · only egress changed", () => capStep({ edit: true, notes: [
-    "When only presets change (agent or build egress), the Review step says so and <b>Save</b> applies them immediately, with no restart and no Update (D7).",
-    "Any other change still rolls out by restart as today; the egress part applies immediately either way.",
+  ["13-edit-review", "Edit dialog · Review, only network changed", () => reviewStep({ notes: [
+    "The Review step gets a <b>Network</b> row (agent presets, plus build egress and the children list when present) with <b>Edit →</b> to the Network step.",
+    "When only network settings change, a banner says so and <b>Save</b> applies them immediately, with no restart and no Update (D7). Any other change still rolls out by restart as today; the network part applies immediately either way.",
   ] }) ],
-  ["14-agent-egress", "Agent page · Egress view", agentEgress],
+  ["14-agent-network-tab", "Agent page · Network tab", agentEgress],
   ["15-harness-build", "Harness · Docker build fleet settings: build egress", harnessBuild],
   ["16-settings-pointer", "Settings · pointer to the Network page", settingsPointer],
 ];
