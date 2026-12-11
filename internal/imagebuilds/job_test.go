@@ -36,7 +36,7 @@ func TestResolveBaseToolboxSources(t *testing.T) {
 }
 
 func TestBuildJobObjectsTypedSecurityResourcesAndMounts(t *testing.T) {
-	in := JobInput{Build: BuildRecord{ID: "b-1", Recipe: "extend-toolbox", Tag: "extend-toolbox-20261211-1200", JobName: "image-build-b-1"}, Recipe: Recipe{Name: "extend-toolbox", Description: "extend", Repository: "tools", Dockerfile: "FROM ${TOOLBOX_IMAGE}\nRUN echo ok", BaseToolbox: BaseToolbox{Source: BaseToolboxBuiltin}}, BuildTarget: "registry.example/team", BaseImage: "registry.example/base:1", DockerConfigJSON: `{"auths":{"registry.example":{}}}`, BuildKitImage: "registry.example/buildkit:configured", BuildKitHelperImage: "registry.example/buildkit:configured"}
+	in := JobInput{Build: BuildRecord{ID: "b-1", Recipe: "extend-toolbox", Tag: "extend-toolbox-20261211-1200", JobName: "image-build-b-1"}, Recipe: Recipe{Name: "extend-toolbox", Description: "extend", Repository: "tools", Dockerfile: "FROM ${TOOLBOX_IMAGE}\nRUN echo ok", BaseToolbox: BaseToolbox{Source: BaseToolboxBuiltin}}, BuildTarget: "registry.example/team", BaseImage: "registry.example/base:1", DockerConfigJSON: `{"auths":{"registry.example":{}}}`, BuildKitImage: "registry.example/buildkit:configured", BuildKitHelperImage: "registry.example/buildkit:rootless"}
 	job, cm, secret, err := BuildJobObjects(in)
 	if err != nil {
 		t.Fatal(err)
@@ -49,7 +49,7 @@ func TestBuildJobObjectsTypedSecurityResourcesAndMounts(t *testing.T) {
 		t.Fatalf("nodeSelector = %#v", pod.Spec.NodeSelector)
 	}
 	c := pod.Spec.Containers[0]
-	if c.Image != "registry.example/buildkit:configured" || len(pod.Spec.InitContainers) != 1 || pod.Spec.InitContainers[0].Image != "registry.example/buildkit:configured" {
+	if c.Image != "registry.example/buildkit:configured" || len(pod.Spec.InitContainers) != 1 || pod.Spec.InitContainers[0].Image != "registry.example/buildkit:rootless" {
 		t.Fatalf("buildkit images = %q, init containers = %#v", c.Image, pod.Spec.InitContainers)
 	}
 	if c.SecurityContext.RunAsUser == nil || *c.SecurityContext.RunAsUser != 1000 || c.SecurityContext.SeccompProfile.Type != corev1.SeccompProfileTypeUnconfined || c.SecurityContext.AppArmorProfile.Type != corev1.AppArmorProfileTypeUnconfined {
