@@ -133,7 +133,7 @@ func (s *Service) Run(ctx context.Context, source MetricsSource, cacheSynced fun
 				log.Printf("metrics: recovered collector panic: %v", p)
 			}
 		}()
-		started := time.Now()
+		started := time.Now().Truncate(time.Second)
 		tickCtx, cancel := context.WithTimeout(ctx, min(s.Interval, 30*time.Second))
 		defer cancel()
 		snapshot, err := source.ListPods(tickCtx, started)

@@ -73,3 +73,37 @@ func TestMetricsSummaryDisabled(t *testing.T) {
 		t.Fatalf("disabled summary status=%d response=%+v", rec.Code, response)
 	}
 }
+
+func TestInstanceMetricsDeduplicatesStoredAndRecentTick(t *testing.T) {
+	ts := newTestServer(t)
+	spec := instances.StoredSpec{Name: "alice", ID: "bcdfghjklmnp", Namespace: "hive-a", AgentType: instances.AgentClaude, Owner: "local:alice"}
+	if err := ts.store.Reserve(context.Background(), spec, "metrics-dedupe-test"); err != nil {
+		t.Fatal(err)
+	}
+	tick := time.Now().Truncate(time.Second)
+	sample := metrics.Sample{Time: tick, Pod: "agent-pod", Component: "agent", Container: "agent", CPUMillicores: 42}
+	m := &metrics.Service{Enabled: true, Available: true, Store: metrics.Store{Dir: t.TempDir()}}
+	if err := m.Store.Append(spec.ID, []metrics.Sample{sample}); err != nil {
+		t.Fatal(err)
+	}
+	m.RecordRecent(spec.ID, []metrics.Sample{sample}, tick)
+	ts.SetMetricsService(m)
+	req := httptest.NewRequest(http.MethodGet, "/api/instances/"+spec.ID+"/metrics?range=1h", nil).WithContext(withIdentity(context.Background(), Identity{Subject: spec.Owner}, "user"))
+	req.SetPathValue("id", spec.ID)
+	rec := httptest.NewRecorder()
+	ts.handleInstanceMetrics(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var response struct {
+		Series []struct {
+			Points []json.RawMessage `json:"points"`
+		} `json:"series"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	if len(response.Series) != 1 || len(response.Series[0].Points) != 1 {
+		t.Fatalf("series points = %#v, want one stored/recent point", response.Series)
+	}
+}
