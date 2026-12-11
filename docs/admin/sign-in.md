@@ -192,7 +192,7 @@ against the provider's keys, and keeps its own session cookie.
        redirectURL: https://agenthive.example.com/api/auth/oidc/callback
        scopes: [openid, email, profile, groups]
      adminGroups: [hive-admins]
-     adminUsers: [alice@example.com]
+     adminUsers: [alice@example.com] # email requires email_verified: true
    ```
 
 ### Claims mapping
