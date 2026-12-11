@@ -92,7 +92,7 @@ func (s *Server) handleStartImageBuild(w http.ResponseWriter, r *http.Request) {
 	if buildkitTag == "" {
 		buildkitTag = "latest"
 	}
-	record, err := s.imageBuilds.Start(r.Context(), imagebuilds.JobInput{Recipe: recipe, BuildTarget: target.Registry, BaseImage: base, DockerConfigJSON: dockerConfig, BuildKitImage: images.BuildkitRepository + ":" + buildkitTag, Build: imagebuilds.BuildRecord{Tag: tag}}, actor.From(r.Context()))
+	record, err := s.imageBuilds.Start(r.Context(), imagebuilds.JobInput{Recipe: recipe, BuildTarget: target.Registry, BaseImage: base, DockerConfigJSON: dockerConfig, BuildKitImage: images.BuildkitRepository + ":" + buildkitTag, BuildKitHelperImage: images.BuildkitRepository + ":" + buildkitTag, Build: imagebuilds.BuildRecord{Tag: tag}}, actor.From(r.Context()))
 	if err != nil {
 		status := http.StatusInternalServerError
 		if err.Error() == "build target is not configured" {
