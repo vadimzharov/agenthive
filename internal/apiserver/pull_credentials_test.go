@@ -2,6 +2,9 @@ package apiserver
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/vadimzharov/agenthive/internal/actor"
@@ -53,5 +56,33 @@ func TestAdminOwnedPullCredential(t *testing.T) {
 	}
 	if err := s.adminOwnedPullCredential(user, registryUser); err != nil {
 		t.Fatalf("caller's own credential rejected: %v", err)
+	}
+}
+
+func TestPullCredentialWriteHandlersRejectMissingCredential(t *testing.T) {
+	s := newTestServer(t)
+	s.creds = credentials.NewManager(s.k8s, testNS)
+	ctx := withIdentity(actor.WithRole(actor.With(context.Background(), "local:admin"), "admin"), Identity{Subject: "local:admin"}, "admin")
+	cases := []struct {
+		name, path, body string
+		handler          http.HandlerFunc
+	}{
+		{"toolbox catalog", "/api/settings/harness-tool-images", `[{"name":"custom","repository":"image","tag":"v1","pullCredential":"missing-id","isDefault":true}]`, s.handleSetHarnessToolImages},
+		{"runtime image", "/api/settings/harness-runtime-image", `{"repository":"image","tag":"v1","pullCredential":"missing-id"}`, s.handleSetHarnessRuntimeImage},
+		{"capability images", "/api/settings/harness-capability-images", `{"buildkitPullCredential":"missing-id"}`, s.handleSetHarnessCapabilityImages},
+		{"definition validate", "/api/agent-definitions/validate", `{"metadata":{"name":"custom"},"spec":{"install":{"pullCredential":"missing-id"}}}`, s.handleValidateAgentDefinition},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPut, tc.path, strings.NewReader(tc.body)).WithContext(ctx)
+			if tc.name == "definition validate" {
+				req.Method = http.MethodPost
+			}
+			w := httptest.NewRecorder()
+			tc.handler(w, req)
+			if w.Code != http.StatusBadRequest {
+				t.Fatalf("status %d, body %s", w.Code, w.Body.String())
+			}
+		})
 	}
 }
