@@ -306,9 +306,11 @@ To move a user's things to their new identity:
    moves and the clashing names are listed: rename or delete one side and
    try again.
 
-Running agents keep running through all of this; nothing restarts. Switching
-modes also deactivates every API key; users must create new keys after
-signing in. See [API keys](users-and-access.md#api-keys).
+Running agents keep running through all of this; nothing restarts. When a
+switch changes a user's identity, their existing API keys stop authenticating;
+users must create new keys after signing in. The OIDC ↔ proxy JWT switch with
+the same issuer preserves identity and API keys. See
+[API keys](users-and-access.md#api-keys).
 
 ### From local to OIDC
 
