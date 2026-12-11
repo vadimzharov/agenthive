@@ -289,7 +289,7 @@ func TestOIDCStateAndNonceMismatch(t *testing.T) {
 	}
 }
 
-func TestOIDCCallbackNoValidTokenRendersRetry(t *testing.T) {
+func TestOIDCCallbackNoValidTokenRedirectsWithGenericCode(t *testing.T) {
 	provider := newFakeOIDCProvider(t)
 	auth := provider.authenticator(t, time.Hour, nil, nil, nil)
 	flow := oidcState{State: "state", Nonce: "nonce-from-flow", Verifier: "verifier", Expiry: time.Now().Add(time.Minute).Unix()}

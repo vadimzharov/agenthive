@@ -367,7 +367,7 @@ func (a *OIDCAuthenticator) callbackErrorDetails(w http.ResponseWriter, reason s
 		code = "provider_error"
 	case strings.Contains(strings.ToLower(reason), "not allowed"):
 		code = "not_allowed"
-	case strings.Contains(strings.ToLower(reason), "expired") || strings.Contains(strings.ToLower(reason), "could not be verified"):
+	case strings.Contains(strings.ToLower(reason), "sign-in expired"):
 		code = "expired"
 	}
 	w.Header().Set("Location", "/?signin_error="+code)
