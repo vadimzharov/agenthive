@@ -591,7 +591,8 @@ AgentHive runs image recipe builds as Kubernetes Jobs in the dedicated
 `privileged` because rootless BuildKit needs Unconfined seccomp and AppArmor
 profiles; this does not make the build container privileged. The pod runs as
 UID/GID 1000, drops all capabilities except `SETUID` and `SETGID`, and uses a
-user namespace when the cluster supports it.
+user namespace when the cluster supports it. Builds run as the mapped root
+inside that pod-local namespace, not as root on the node.
 
 The namespace has a ResourceQuota and LimitRange sized for one build pod
 (requests 500m CPU, 1 GiB memory, and 5 GiB ephemeral storage; limits 2 CPU,
