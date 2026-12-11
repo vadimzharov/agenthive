@@ -146,7 +146,7 @@ func (missingPullCredentialReader) MergedDockerConfigJSON(context.Context, []str
 
 func TestMissingPullCredentialErrorNamesSetting(t *testing.T) {
 	const ns = "hive-bcdfghjklmnp"
-	p := &Provisioner{k8s: fake.NewSimpleClientset(), creds: missingPullCredentialReader{}}
+	p := &Provisioner{k8s: fake.NewSimpleClientset(), creds: &missingPullCredentialReader{}}
 	spec := StoredSpec{ID: "bcdfghjklmnp", Namespace: ns, WorkloadName: ns}
 	inputs := renderInputs{runtimeImage: RuntimeImage{PullCredential: "missing"}}
 	err := p.applyPullCredentialCopies(context.Background(), spec, inputs, map[string][]string{ns: {"missing"}})
