@@ -174,6 +174,8 @@ func TestFirstApplyCreatesExtensionNamespaceBeforePullSecret(t *testing.T) {
 	ctx := context.Background()
 	const ns = "hive-bcdfghjklmnp"
 	p, _, capID := seededChartProvisioner(t)
+	p.k8s = p.agentSettings.client
+	p.creds = &testCredentialReader{}
 	if _, err := p.k8s.CoreV1().Namespaces().Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns, Labels: map[string]string{managedByLabel: managedByValue, instanceIDLabel: "bcdfghjklmnp"}}}, metav1.CreateOptions{}); err != nil {
 		t.Fatal(err)
 	}
