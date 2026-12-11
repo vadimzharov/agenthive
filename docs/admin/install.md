@@ -247,3 +247,21 @@ returns 404 rather than falling back to the admin UI.
 - [Network isolation](network.md): keeping agents apart, and what they can
   reach.
 - [Upgrade, back up and uninstall](upgrade.md).
+
+## Optional agent metrics
+
+AgentHive can keep seven days of per-agent CPU and memory history from the cluster's metrics-server. Install metrics-server first; the chart does not install it. Enable collection with these chart values:
+
+```yaml
+metrics:
+  enabled: true
+  source: metrics-server
+  interval: 1m
+  storage:
+    size: 10Gi
+    storageClassName: ""
+```
+
+`metrics.enabled` defaults to `false`; when enabled, `source` must be `metrics-server` and `interval` must be at least `1m`. The storage class defaults to the cluster default. The dedicated metrics volume defaults to 10Gi, the documented minimum. At about 500 agents, four containers per agent, one sample per minute and seven days retained, expected data is about 1.9 GB; allow room for filesystem overhead and growth.
+
+Enabling metrics adds `get` and `list` access to `pods` in the `metrics.k8s.io` API group to AgentHive's ClusterRole, creates a dedicated PVC, and mounts it in the AgentHive pod. Without metrics-server, the feature stays enabled but collection reports unavailable and retries. The [Metrics tab](../use/agent-page.md#metrics) and [Agent metrics settings tile](settings.md#agent-metrics) explain the status.

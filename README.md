@@ -96,6 +96,7 @@ can queue tasks too, alongside your interactive session.
 
 ### Also
 
+- **Agent metrics**: optional seven-day per-agent CPU and memory history from metrics-server.
 - **LLM gateways**: point agents at LiteLLM or any OpenAI- or
   Anthropic-compatible proxy, configured in one place.
 - **For teams**: local accounts or your SSO proxy, admin and user roles,

@@ -16,6 +16,7 @@ AgentHive stores durable state in Kubernetes resources and PVC-backed files; it 
 | Capability migration marker | Kubernetes ConfigMap `agenthive-capability-migration` | Control plane | Records completion of the capability-map migration (`capabilities-map: v1`) and the build version. |
 | Transient password handoff | Secret `agenthive-pending-<id>` | Control plane | Short-lived password update handoff; deleted after application or stale cleanup. |
 | Saved agent configs | PVC `agenthive-saved-configs` with `<id>.tar.gz` and `<id>.json` files (legacy files may use the name) | Control plane | Agent configuration snapshots can include logins, session history and credentials. |
+| Agent metrics (optional) | PVC `agenthive-metrics` with `<instance-id>/YYYY-MM-DD.jsonl` files | Control plane | Per-container CPU and memory samples, retained for seven days. Turning metrics off removes this PVC and its history; deleting an agent removes its directory. |
 | API keys | Secret `agenthive-key-<id>` | Control plane | A digest and metadata, not the raw API key. Still restrict access to the Secret. |
 | BuildKit TLS | Secrets `<release>-buildkit-tls` and `<release>-buildkit-client-tls` | Build and instance namespaces, when BuildKit is enabled | TLS certificates and private keys. |
 | Helm release history | Secret `sh.helm.release.v1.<release>.v<N>` | Control plane and instance release namespaces | Chart manifests and values; may contain password values. |
@@ -37,6 +38,7 @@ The namespace is the Helm release namespace. AgentHive writes the following obje
 - **System and auth Secrets:** `agenthive-proxy-token-key`, `agenthive-session-key`, `agenthive-local-users` (when local auth is enabled), and the one-time `agenthive-initial-admin` (when created). Treat their contents as secret. API-key Secrets are named `agenthive-key-<id>`; only a digest is stored, but Kubernetes access should still be restricted.
 - **Internal TLS:** the `agenthive-internal-tls` Kubernetes Secret stores the listener's serving certificate and private key, the CA certificate and CA private key.
 - **Saved configs:** the `agenthive-saved-configs` PVC backs files mounted into the AgentHive Deployment. Current files are `<id>.tar.gz` plus `<id>.json`; older name-based files can remain. Archives may contain logins, session history and credentials.
+- **Agent metrics:** when `metrics.enabled` is true, the separate `agenthive-metrics` PVC stores daily JSON-lines files by stable instance ID. It defaults to 10Gi (the documented minimum), keeps seven days, and is removed with the history if the feature is turned off. Agent deletion removes its history during cleanup; renaming keeps it.
 - **Migration marker:** the `agenthive-capability-migration` Kubernetes ConfigMap records `capabilities-map: v1` and the build version after the leader completes the capability migration.
 - **Helm state:** the control-plane release is stored in Helm release Secrets in this namespace. Release data includes chart values and manifests and should be treated as sensitive. The controller also uses a Lease named `agenthive-controller` for leader election.
 

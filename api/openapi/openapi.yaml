@@ -941,6 +941,128 @@ paths:
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
 
+  /api/metrics/status:
+    get:
+      operationId: getMetricsStatus
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: true
+      summary: Get agent metrics collection status
+      description: Admin-only collection and volume fields are omitted for other users.
+      tags: [Settings]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "200":
+          description: Metrics feature status
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [enabled, source]
+                properties:
+                  enabled: { type: boolean }
+                  source: { type: string, enum: [metrics-server] }
+                  available: { type: boolean, description: Omitted until the first collection attempt completes. }
+                  collecting: { type: boolean, description: True while the first collection attempt is in progress. }
+                  reason: { type: string }
+                  interval: { type: string, example: 1m }
+                  retention: { type: string, example: 7d }
+                  lastCollection:
+                    type: object
+                    required: [at, agents, containers, durationMs]
+                    properties:
+                      at: { type: string, format: date-time }
+                      agents: { type: integer }
+                      containers: { type: integer }
+                      durationMs: { type: integer, format: int64 }
+                  lastCleanup:
+                    type: object
+                    required: [at, removedAgents]
+                    properties:
+                      at: { type: string, format: date-time }
+                      removedAgents: { type: integer }
+                  storage:
+                    type: object
+                    required: [usedBytes, sizeBytes]
+                    properties:
+                      usedBytes: { type: integer, format: int64 }
+                      sizeBytes: { type: integer, format: int64 }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /api/instances/{id}/metrics:
+    get:
+      operationId: getInstanceMetrics
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: true
+      summary: Get an agent's CPU and memory history
+      tags: [Instances]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: range
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [1h, 6h, 24h, 7d]
+      responses:
+        "200":
+          description: Per-container resource history
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [series, available, truncated]
+                properties:
+                  truncated: { type: boolean, description: True when older samples were omitted to stay within the read limit. }
+                  available: { type: boolean }
+                  reason: { type: string }
+                  series:
+                    type: array
+                    items:
+                      type: object
+                      required: [component, pod, container, points, requests, limits]
+                      properties:
+                        component: { type: string }
+                        pod: { type: string }
+                        container: { type: string }
+                        points:
+                          type: array
+                          items:
+                            type: object
+                            required: [t, cpuMillicores, memoryBytes]
+                            properties:
+                              t: { type: string, format: date-time }
+                              cpuMillicores: { type: integer, format: int64 }
+                              memoryBytes: { type: integer, format: int64 }
+                        requests:
+                          type: object
+                          properties:
+                            cpuMillicores: { type: integer, format: int64 }
+                            memoryBytes: { type: integer, format: int64 }
+                        limits:
+                          type: object
+                          properties:
+                            cpuMillicores: { type: integer, format: int64 }
+                            memoryBytes: { type: integer, format: int64 }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /api/instances/{id}:
     get:
       operationId: getInstance

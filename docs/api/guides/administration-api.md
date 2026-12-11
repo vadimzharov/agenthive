@@ -160,3 +160,7 @@ Other values return `400 Bad Request`. The setting applies to task and
 task-mode runs that start after the change; an active run keeps the limit
 recorded when it started. See the [task handoff contract](tasks.md#task-handoffs)
 for the file format and request options.
+
+## Agent metrics status
+
+`GET /api/metrics/status` reports whether metrics are enabled, the source, availability, reason, interval and retention. `available` is omitted until the first collection attempt completes; `collecting` is true during that initial attempt. Admin responses also include `lastCollection`, `lastCleanup` and `storage`; those fleet-wide fields are omitted for other signed-in users. With metrics disabled, only `enabled` and `source` are meaningful. Read-only API keys may call this route. See [Agent metrics](working-with-agents.md#agent-metrics) for per-agent history.
