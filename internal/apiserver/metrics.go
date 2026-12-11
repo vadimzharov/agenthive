@@ -10,16 +10,16 @@ import (
 )
 
 type metricsSummaryPoint struct {
-	T                  time.Time `json:"t"`
-	CPUMillicores      int64     `json:"cpuMillicores"`
-	CPULimitMillicores int64     `json:"cpuLimitMillicores"`
+	T             time.Time `json:"t"`
+	CPUMillicores int64     `json:"cpuMillicores"`
 }
 
 type metricsSummaryRow struct {
-	ID     string                `json:"id"`
-	CPU    []metricsSummaryPoint `json:"cpu"`
-	Memory metricsSummaryMemory  `json:"memory"`
-	At     time.Time             `json:"at"`
+	ID                 string                `json:"id"`
+	CPULimitMillicores int64                 `json:"cpuLimitMillicores"`
+	CPU                []metricsSummaryPoint `json:"cpu"`
+	Memory             metricsSummaryMemory  `json:"memory"`
+	At                 time.Time             `json:"at"`
 }
 
 type metricsSummaryMemory struct {
