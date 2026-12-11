@@ -442,7 +442,9 @@ paths:
                     description: Optional identity-provider logout URL.
                 required: [logoutURL]
         "204":
-          description: Local session cleared. The `agenthive-session` cookie is expired.
+          description: >
+            Local session cleared. The `agenthive-session` cookie is set to
+            an empty value with `Max-Age=0` and a past `Expires` date.
           headers:
             Set-Cookie:
               description: >
