@@ -25,7 +25,9 @@ func pullCredentialsFor(spec StoredSpec, inputs renderInputs) map[string][]strin
 	ns := spec.Namespace
 	add(ns, inputs.agentPullCredential)
 	add(ns, inputs.runtimeImage.PullCredential)
-	add(ns, inputs.toolboxPullCredentials[spec.ToolsImageRepository+":"+spec.ToolsImageTag])
+	if !spec.ToolboxDisabled {
+		add(ns, inputs.toolboxPullCredentials[spec.ToolsImageRepository+":"+spec.ToolsImageTag])
+	}
 	if spec.BrowserEnabled {
 		add(ns, inputs.harness.BrowserPullCredential)
 	}
@@ -34,6 +36,12 @@ func pullCredentialsFor(spec StoredSpec, inputs renderInputs) map[string][]strin
 	}
 	if spec.BuildkitEnabled {
 		add(spec.buildNamespace(), inputs.harness.BuildkitPullCredential)
+	}
+	if capabilityMapEnables(spec.Capabilities, "registry") {
+		add(capabilityNamespaceName(ns, "registry"), inputs.harness.RegistryPullCredential)
+	}
+	if capabilityMapEnables(spec.Capabilities, "code-server") {
+		add(capabilityNamespaceName(ns, "code-server"), inputs.harness.CodeServerPullCredential)
 	}
 	for namespace, id := range inputs.extensionPullCredentials {
 		add(namespace, id)
