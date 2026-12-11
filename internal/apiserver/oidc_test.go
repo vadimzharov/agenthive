@@ -489,15 +489,88 @@ func TestOIDCSessionExpiryAndLogout(t *testing.T) {
 		t.Fatalf("verifySession error = %v, want expired", err)
 	}
 	rec := httptest.NewRecorder()
-	auth.HandleLogout(rec, httptest.NewRequest(http.MethodPost, "/api/auth/logout", nil))
+	logoutRequest := httptest.NewRequest(http.MethodPost, "/api/auth/logout", nil)
+	logoutRequest.AddCookie(&http.Cookie{Name: oidcIDTokenCookie, Value: "raw-id-token"})
+	auth.HandleLogout(rec, logoutRequest)
 	var logout struct {
 		LogoutURL string `json:"logoutURL"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &logout); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(logout.LogoutURL, provider.server.URL+"/logout") || len(rec.Result().Cookies()) == 0 || rec.Result().Cookies()[0].MaxAge != -1 {
+	parsedLogout, err := url.Parse(logout.LogoutURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parsedLogout.Query().Get("id_token_hint") != "raw-id-token" || parsedLogout.Query().Get("client_id") != "agenthive" || parsedLogout.Query().Get("post_logout_redirect_uri") != "http://localhost/" {
+		t.Fatalf("logout query = %v", parsedLogout.Query())
+	}
+	cookies := rec.Result().Cookies()
+	cleared := map[string]bool{}
+	for _, cookie := range cookies {
+		if cookie.MaxAge == -1 {
+			cleared[cookie.Name+"|"+cookie.Path] = true
+		}
+	}
+	if !cleared["agenthive-session|/"] || !cleared[oidcIDTokenCookie+"|/api/auth/logout"] {
 		t.Fatalf("logout response = %s; cookies = %#v", rec.Body.String(), rec.Result().Cookies())
+	}
+	noHint := httptest.NewRecorder()
+	auth.HandleLogout(noHint, httptest.NewRequest(http.MethodPost, "/api/auth/logout", nil))
+	var noHintResponse struct {
+		LogoutURL string `json:"logoutURL"`
+	}
+	if err := json.Unmarshal(noHint.Body.Bytes(), &noHintResponse); err != nil {
+		t.Fatal(err)
+	}
+	noHintURL, err := url.Parse(noHintResponse.LogoutURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if noHintURL.Query().Has("id_token_hint") {
+		t.Fatalf("logout URL unexpectedly has id_token_hint: %s", noHintResponse.LogoutURL)
+	}
+}
+
+func TestOIDCCallbackStoresIDTokenCookieWithinSizeLimit(t *testing.T) {
+	for _, oversized := range []bool{false, true} {
+		t.Run(map[bool]string{false: "normal", true: "oversized"}[oversized], func(t *testing.T) {
+			provider := newFakeOIDCProvider(t)
+			if oversized {
+				provider.claims["padding"] = strings.Repeat("x", 4000)
+			}
+			auth := provider.authenticator(t, time.Hour, nil, nil, nil)
+			flow := oidcState{State: "callback-state", Nonce: "nonce-from-flow", Verifier: "verifier", Expiry: time.Now().Add(time.Minute).Unix()}
+			state, err := auth.mintState(flow)
+			if err != nil {
+				t.Fatal(err)
+			}
+			callback := httptest.NewRequest(http.MethodGet, "/api/auth/oidc/callback?code=test-code&state=callback-state", nil)
+			callback.AddCookie(&http.Cookie{Name: oidcStateCookie, Value: state})
+			rec := httptest.NewRecorder()
+			auth.HandleCallback(rec, callback)
+			if rec.Code != http.StatusFound {
+				t.Fatalf("callback status = %d, body = %s", rec.Code, rec.Body.String())
+			}
+			var idTokenCookie *http.Cookie
+			for _, cookie := range rec.Result().Cookies() {
+				if cookie.Name == oidcIDTokenCookie {
+					idTokenCookie = cookie
+				}
+			}
+			if oversized {
+				if idTokenCookie != nil {
+					t.Fatalf("oversized ID token set logout cookie of %d bytes", len(idTokenCookie.Value))
+				}
+				return
+			}
+			if idTokenCookie == nil {
+				t.Fatal("successful callback did not set ID token cookie")
+			}
+			if idTokenCookie.Path != "/api/auth/logout" || idTokenCookie.MaxAge != int(time.Hour.Seconds()) || !idTokenCookie.HttpOnly || !idTokenCookie.Secure || idTokenCookie.SameSite != http.SameSiteLaxMode {
+				t.Fatalf("ID token cookie attributes = %#v", idTokenCookie)
+			}
+		})
 	}
 }
 

@@ -22,6 +22,7 @@ import (
 
 const (
 	oidcStateCookie   = "agenthive-oidc-state"
+	oidcIDTokenCookie = "agenthive-oidc-idt"
 	oidcStateLifetime = 10 * time.Minute
 )
 
@@ -266,6 +267,9 @@ func (a *OIDCAuthenticator) HandleCallback(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	http.SetCookie(w, &http.Cookie{Name: "agenthive-session", Value: cookieValue, Path: "/", MaxAge: int(a.config.SessionTTL.Seconds()), HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
+	if len(rawIDToken) <= 3500 {
+		http.SetCookie(w, &http.Cookie{Name: oidcIDTokenCookie, Value: rawIDToken, Path: "/api/auth/logout", MaxAge: int(a.config.SessionTTL.Seconds()), HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
+	}
 	returnPath := flow.Return
 	if returnPath == "" {
 		returnPath = "/"
@@ -275,6 +279,7 @@ func (a *OIDCAuthenticator) HandleCallback(w http.ResponseWriter, r *http.Reques
 
 func (a *OIDCAuthenticator) HandleLogout(w http.ResponseWriter, r *http.Request) {
 	clearSessionCookie(w)
+	clearOIDCIDTokenCookie(w)
 	logoutURL := ""
 	_, _, endSessionURL, _ := a.discoverySnapshot()
 	if endSessionURL != "" {
@@ -285,6 +290,9 @@ func (a *OIDCAuthenticator) HandleLogout(w http.ResponseWriter, r *http.Request)
 			}
 			query := endpoint.Query()
 			query.Set("client_id", a.config.ClientID)
+			if idTokenHint, err := r.Cookie(oidcIDTokenCookie); err == nil {
+				query.Set("id_token_hint", idTokenHint.Value)
+			}
 			if redirect != "" {
 				query.Set("post_logout_redirect_uri", redirect)
 			}
@@ -465,4 +473,8 @@ func clearOIDCStateCookie(w http.ResponseWriter) {
 
 func clearSessionCookie(w http.ResponseWriter) {
 	http.SetCookie(w, &http.Cookie{Name: "agenthive-session", Value: "", Path: "/", Expires: time.Unix(0, 0), MaxAge: -1, HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
+}
+
+func clearOIDCIDTokenCookie(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{Name: oidcIDTokenCookie, Value: "", Path: "/api/auth/logout", Expires: time.Unix(0, 0), MaxAge: -1, HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
 }

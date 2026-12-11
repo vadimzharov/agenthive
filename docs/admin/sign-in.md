@@ -268,8 +268,11 @@ up to the session lifetime after the last sign-in.
 
 The **Logout** button ends the AgentHive session and optionally redirects
 to the identity provider for RP-initiated logout (via the
-`end_session_endpoint` from discovery). When the identity provider returns
-to the registered root URL, AgentHive shows the sign-in page.
+`end_session_endpoint` from discovery). AgentHive sends `id_token_hint`,
+`client_id`, and `post_logout_redirect_uri` when it has a suitable ID token.
+Register the AgentHive root URL as an allowed post-logout redirect URI at
+the identity provider. When the provider returns to that URL, AgentHive
+shows the sign-in page.
 
 ### One identity provider per install
 
