@@ -1099,7 +1099,8 @@ func (s *Server) handleDeleteSavedConfig(w http.ResponseWriter, r *http.Request)
 // Delete up front (issue #101). Metadata only, never values.
 type credentialResponse struct {
 	credentials.Credential
-	UsedBy []string `json:"usedBy"`
+	UsedBy         []string `json:"usedBy"`
+	UsedBySettings []string `json:"usedBySettings,omitempty"`
 }
 
 func (s *Server) handleListCredentials(w http.ResponseWriter, r *http.Request) {
@@ -1140,13 +1141,6 @@ func (s *Server) handleListCredentials(w http.ResponseWriter, r *http.Request) {
 			visibleNames[inst.Name] = true
 		}
 	}
-	if role == "admin" {
-		for _, refs := range usage.Credentials {
-			for _, ref := range refs {
-				visibleNames[ref] = true
-			}
-		}
-	}
 	out := make([]credentialResponse, 0, len(list))
 	for _, c := range list {
 		if kind := r.URL.Query().Get("kind"); kind != "" && string(c.Kind) != kind {
@@ -1161,6 +1155,7 @@ func (s *Server) handleListCredentials(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		usedBy := make([]string, 0, len(usage.Credentials[c.ID]))
+		usedBySettings := make([]string, 0)
 		if len(usage.Credentials[c.ID]) == 0 {
 			usedBy = make([]string, 0, len(usage.Credentials[c.Name]))
 			for _, name := range usage.Credentials[c.Name] {
@@ -1170,13 +1165,17 @@ func (s *Server) handleListCredentials(w http.ResponseWriter, r *http.Request) {
 			}
 		} else {
 			for _, name := range usage.Credentials[c.ID] {
-				if visibleNames[name] {
+				if isCredentialSettingReference(name) {
+					if role == "admin" {
+						usedBySettings = append(usedBySettings, name)
+					}
+				} else if visibleNames[name] {
 					usedBy = append(usedBy, name)
 				}
 			}
 		}
 
-		out = append(out, credentialResponse{Credential: c, UsedBy: usedBy})
+		out = append(out, credentialResponse{Credential: c, UsedBy: usedBy, UsedBySettings: usedBySettings})
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -1331,7 +1330,8 @@ func (s *Server) handleDeleteCredential(w http.ResponseWriter, r *http.Request) 
 	}
 	inUse := usage.Credentials[cred.ID]
 	if len(inUse) > 0 {
-		writeError(w, http.StatusConflict, fmt.Errorf("used by: %s -- remove each reference first", strings.Join(inUse, ", ")))
+		agents, settings := splitCredentialReferences(inUse)
+		writeError(w, http.StatusConflict, fmt.Errorf("used by agents: %s; settings: %s", strings.Join(agents, ", "), strings.Join(settings, ", ")))
 		return
 	}
 

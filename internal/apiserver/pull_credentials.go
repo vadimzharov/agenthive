@@ -12,6 +12,21 @@ import (
 	"github.com/vadimzharov/agenthive/internal/instances"
 )
 
+func isCredentialSettingReference(ref string) bool {
+	return strings.HasPrefix(ref, "toolbox catalog entry ") || ref == "agent-runtime" || strings.HasSuffix(ref, " image") || strings.Contains(ref, " fleet setting ") || strings.HasPrefix(ref, "AgentDefinition ")
+}
+
+func splitCredentialReferences(refs []string) (agents, settings []string) {
+	for _, ref := range refs {
+		if isCredentialSettingReference(ref) {
+			settings = append(settings, ref)
+		} else {
+			agents = append(agents, ref)
+		}
+	}
+	return agents, settings
+}
+
 func (s *Server) credentialReferenceUsage(ctx context.Context) (instances.ReferenceUsage, error) {
 	usage, err := s.provisioner.ReferenceUsage(ctx)
 	if err != nil {

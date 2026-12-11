@@ -8747,6 +8747,11 @@ components:
           items:
             type: string
           description: Instance names that have this credential attached.
+        usedBySettings:
+          type: array
+          items:
+            type: string
+          description: Admin-only fleet settings that reference this credential.
       required:
         - id
         - name
