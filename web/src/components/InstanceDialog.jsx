@@ -608,18 +608,15 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     }
   }
 
-  function handleAgentTypeChange(value) {
-    // restoreConfigFrom only ever makes sense for the agent type it was
-    // picked under (the field itself is hidden otherwise) -- reset it
-    // rather than silently submitting a stale selection the backend
-    // would just reject.
+  // Internal: apply an agent type change without clearing the mode notice.
+  // Called by handleModeChange so the notice survives the re-selection.
+  function applyAgentType(value) {
     setForm((f) => ({
       ...f,
       agentType: value,
       restoreConfigFrom: NONE,
     }));
     setCapabilities((prev) => pruneCapabilities(prev, catalog, value, form.mode));
-    setModeAgentNotice("");
     if (!editingName) {
       if (definitionFor(agentDefinitions, value)?.install?.npm) {
         setForm((f) => ({ ...f, imageRepository: "", imageTag: "" }));
@@ -627,6 +624,13 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         autoFillImage(value);
       }
     }
+  }
+
+  // User-facing: called when the user clicks a tile. Resets the mode
+  // notice because the user is actively choosing a different agent.
+  function handleAgentTypeChange(value) {
+    setModeAgentNotice("");
+    applyAgentType(value);
   }
 
   function handleModeChange(value) {
@@ -639,10 +643,10 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         const newDef = agentDefinitions?.find((d) => d.agentType === resolved.agentType);
         const newName = newDef?.displayName || resolved.agentType;
         setModeAgentNotice(`${oldName} doesn't run in ${value} mode, so the agent was changed to ${newName}.`);
-        handleAgentTypeChange(resolved.agentType);
+        applyAgentType(resolved.agentType);
       } else {
         setModeAgentNotice(`${oldName} doesn't run in ${value} mode, so pick an agent.`);
-        handleAgentTypeChange("");
+        applyAgentType("");
       }
     }
     setCapabilities((prev) => pruneCapabilities(prev, catalog, resolved.agentType, value));
@@ -1016,7 +1020,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const sectionShown = (id) => STEPS[activeStep].sections.includes(id) && visibleSections.some((s) => s.id === id);
   const stepHasError = (index) => {
     const step = STEPS[index];
-    if (step.id === "agent") return !!opencodeJsonError || resourceErrors.length > 0 || storageErrors.length > 0 || (allowNodeScheduling && !!validateNodeSchedulingRows(form.nodeSelectorRows, form.tolerations)) || (form.mode === "task" && !form.taskInstructions.trim());
+    if (step.id === "agent") return !!opencodeJsonError || resourceErrors.length > 0 || storageErrors.length > 0 || (allowNodeScheduling && !!validateNodeSchedulingRows(form.nodeSelectorRows, form.tolerations)) || (form.mode === "task" && !form.taskInstructions.trim()) || (!editingName && !form.agentType);
      if (step.id === "creds") return missingRefs.some((ref) => ref.includes("Secrets")) || missingFile.length > 0 || !!validateCustomEnvRows(form.customEnv);
      if (step.id === "skills") return missingSkills.length > 0;
      if (step.id === "repos") return !toolboxOff && form.repos.some((repo) => !repo.url.trim());
