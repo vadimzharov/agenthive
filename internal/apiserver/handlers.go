@@ -1108,7 +1108,18 @@ func (s *Server) handleListCredentials(w http.ResponseWriter, r *http.Request) {
 	if id.Via == "api-key" && id.APIKeyScope == "instance" {
 		role = "user"
 	}
-	list, err := s.creds.List(r.Context(), instances.EffectiveOwner(id.Subject))
+	pullCandidates := r.URL.Query().Get("pullCandidates") == "true"
+	if pullCandidates && role != "admin" {
+		writeError(w, http.StatusForbidden, errors.New("pull credential candidates require admin"))
+		return
+	}
+	var list []credentials.Credential
+	var err error
+	if pullCandidates {
+		list, err = s.creds.List(r.Context())
+	} else {
+		list, err = s.creds.List(r.Context(), instances.EffectiveOwner(id.Subject))
+	}
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
@@ -1131,6 +1142,17 @@ func (s *Server) handleListCredentials(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]credentialResponse, 0, len(list))
 	for _, c := range list {
+		if kind := r.URL.Query().Get("kind"); kind != "" && string(c.Kind) != kind {
+			continue
+		}
+		if pullCandidates {
+			if c.Kind != credentials.KindRegistry {
+				continue
+			}
+			if s.adminOwnedPullCredential(r.Context(), c.ID) != nil {
+				continue
+			}
+		}
 		usedBy := make([]string, 0, len(usage.Credentials[c.ID]))
 		if len(usage.Credentials[c.ID]) == 0 {
 			usedBy = make([]string, 0, len(usage.Credentials[c.Name]))
@@ -1302,7 +1324,7 @@ func (s *Server) handleDeleteCredential(w http.ResponseWriter, r *http.Request) 
 	}
 	inUse := usage.Credentials[cred.ID]
 	if len(inUse) > 0 {
-		writeError(w, http.StatusConflict, fmt.Errorf("still attached to instance(s): %v -- detach it from each first", inUse))
+		writeError(w, http.StatusConflict, fmt.Errorf("used by: %s -- remove each reference first", strings.Join(inUse, ", ")))
 		return
 	}
 
@@ -1563,11 +1585,12 @@ func (s *Server) handleListHarnessToolImages(w http.ResponseWriter, r *http.Requ
 // failure.
 func (s *Server) handleSetHarnessToolImages(w http.ResponseWriter, r *http.Request) {
 	var req []struct {
-		Name        string `json:"name"`
-		Repository  string `json:"repository"`
-		Tag         string `json:"tag"`
-		Description string `json:"description"`
-		IsDefault   bool   `json:"isDefault"`
+		Name           string `json:"name"`
+		Repository     string `json:"repository"`
+		Tag            string `json:"tag"`
+		PullCredential string `json:"pullCredential,omitempty"`
+		Description    string `json:"description"`
+		IsDefault      bool   `json:"isDefault"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
@@ -1575,7 +1598,11 @@ func (s *Server) handleSetHarnessToolImages(w http.ResponseWriter, r *http.Reque
 	}
 	images := make([]instances.HarnessToolImage, len(req))
 	for i, image := range req {
-		images[i] = instances.HarnessToolImage{Name: image.Name, Repository: image.Repository, Tag: image.Tag, Description: image.Description, IsDefault: image.IsDefault}
+		if err := s.adminOwnedPullCredential(r.Context(), image.PullCredential); err != nil {
+			writeError(w, http.StatusBadRequest, err)
+			return
+		}
+		images[i] = instances.HarnessToolImage{Name: image.Name, Repository: image.Repository, Tag: image.Tag, PullCredential: image.PullCredential, Description: image.Description, IsDefault: image.IsDefault}
 	}
 	if err := s.agentSettings.SetHarnessToolImages(r.Context(), images); err != nil {
 		writeError(w, http.StatusBadRequest, err)
@@ -1599,6 +1626,10 @@ func (s *Server) handleGetHarnessRuntimeImage(w http.ResponseWriter, r *http.Req
 func (s *Server) handleSetHarnessRuntimeImage(w http.ResponseWriter, r *http.Request) {
 	var req instances.RuntimeImage
 	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := s.adminOwnedPullCredential(r.Context(), req.PullCredential); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
@@ -1626,6 +1657,12 @@ func (s *Server) handleSetHarnessCapabilityImages(w http.ResponseWriter, r *http
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
+	}
+	for _, id := range []string{req.BuildkitPullCredential, req.RegistryPullCredential, req.CodeServerPullCredential, req.BrowserPullCredential, req.BrowserHeadlessPullCredential} {
+		if err := s.adminOwnedPullCredential(r.Context(), id); err != nil {
+			writeError(w, http.StatusBadRequest, err)
+			return
+		}
 	}
 	if err := s.agentSettings.SetHarnessCapabilityImages(r.Context(), req); err != nil {
 		writeError(w, http.StatusInternalServerError, err)

@@ -3240,6 +3240,14 @@ paths:
       x-agenthive-access-level: userFiltered
       x-agenthive-read-only-api-key-allowed: true
       summary: List credentials
+      parameters:
+        - name: kind
+          in: query
+          schema: {type: string}
+        - name: pullCandidates
+          in: query
+          description: Admin-only; return only registry credentials whose owners qualify for copying into tenant namespaces.
+          schema: {type: boolean}
       description: >
         Returns the caller's credentials (all credentials for admins).
         Each entry includes metadata only — secret values are never
@@ -6180,6 +6188,9 @@ components:
         tag:
           type: string
           description: Image tag (e.g. `v1.0.0`).
+        pullCredential:
+          type: string
+          description: Optional ID of an admin-owned registry credential.
         description:
           type: string
           description: Description of this image; always emitted in responses.
@@ -6212,6 +6223,9 @@ components:
         tag:
           type: string
           description: Image tag (e.g. `v1.0.0`).
+        pullCredential:
+          type: string
+          description: Optional ID of an admin-owned registry credential.
         description:
           type: string
           description: Optional description of this image.
@@ -9497,6 +9511,9 @@ components:
         tag:
           type: string
           description: Image tag (e.g. `v0.1.1`).
+        pullCredential:
+          type: string
+          description: Optional ID of an admin-owned registry credential.
       required:
         - repository
         - tag

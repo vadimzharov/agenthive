@@ -160,20 +160,20 @@ func HarnessHashesFromSpec(spec StoredSpec, harness HarnessCapabilityImages, cap
 
 	// Capability images/resources — only for enabled capabilities.
 	if spec.BuildkitEnabled {
-		hashes["capability.buildkit.image"] = hashCapabilityImage(harness.BuildkitRepository, harness.BuildkitTag)
+		hashes["capability.buildkit.image"] = hashCapabilityImage(harness.BuildkitRepository, harness.BuildkitTag, harness.BuildkitPullCredential)
 		hashes["capability.buildkit.resources"] = hashCapabilityResources(capResources.BuildkitRequestsCPU, capResources.BuildkitRequestsMemory, capResources.BuildkitLimitsCPU, capResources.BuildkitLimitsMemory)
 		hashes["buildkit.isolation"] = hashBuildkitIsolation(buildkitIsolation)
 	}
 	if spec.RegistryEnabled {
-		hashes["capability.registry.image"] = hashCapabilityImage(harness.RegistryRepository, harness.RegistryTag)
+		hashes["capability.registry.image"] = hashCapabilityImage(harness.RegistryRepository, harness.RegistryTag, harness.RegistryPullCredential)
 		hashes["capability.registry.resources"] = hashCapabilityResources(capResources.RegistryRequestsCPU, capResources.RegistryRequestsMemory, "", capResources.RegistryLimitsMemory)
 	}
 	if spec.CodeServerEnabled {
-		hashes["capability.codeServer.image"] = hashCapabilityImage(harness.CodeServerRepository, harness.CodeServerTag)
+		hashes["capability.codeServer.image"] = hashCapabilityImage(harness.CodeServerRepository, harness.CodeServerTag, harness.CodeServerPullCredential)
 		hashes["capability.codeServer.resources"] = hashCapabilityResources(capResources.CodeServerRequestsCPU, capResources.CodeServerRequestsMemory, "", capResources.CodeServerLimitsMemory)
 	}
 	if spec.BrowserEnabled {
-		hashes["capability.browser.image"] = hashCapabilityImage(harness.BrowserRepository, harness.BrowserTag)
+		hashes["capability.browser.image"] = hashCapabilityImage(harness.BrowserRepository, harness.BrowserTag, harness.BrowserPullCredential)
 		hashes["capability.browser.resources"] = hashCapabilityResources(capResources.BrowserRequestsCPU, capResources.BrowserRequestsMemory, "", capResources.BrowserLimitsMemory)
 	}
 
@@ -193,18 +193,26 @@ func HarnessHashesFromSpec(spec StoredSpec, harness HarnessCapabilityImages, cap
 }
 
 func hashRuntimeImage(r RuntimeImage) string {
-	data, _ := json.Marshal(map[string]string{
+	image := map[string]string{
 		"repository": r.Repository,
 		"tag":        r.Tag,
-	})
+	}
+	if r.PullCredential != "" {
+		image["pullCredential"] = r.PullCredential
+	}
+	data, _ := json.Marshal(image)
 	return harnessHashOf(data)
 }
 
-func hashCapabilityImage(repo, tag string) string {
-	data, _ := json.Marshal(map[string]string{
+func hashCapabilityImage(repo, tag, pullCredential string) string {
+	image := map[string]string{
 		"repository": repo,
 		"tag":        tag,
-	})
+	}
+	if pullCredential != "" {
+		image["pullCredential"] = pullCredential
+	}
+	data, _ := json.Marshal(image)
 	return harnessHashOf(data)
 }
 

@@ -419,6 +419,12 @@ func validateDefinitionDraft(d *v1alpha1.AgentDefinition) definitionValidation {
 
 func (s *Server) validateDefinitionDraft(ctx context.Context, d *v1alpha1.AgentDefinition) definitionValidation {
 	result := validateDefinitionDraft(d)
+	if result.Valid && d.Spec.Install.PullCredential != "" {
+		if err := s.adminOwnedPullCredential(ctx, d.Spec.Install.PullCredential); err != nil {
+			result.Valid = false
+			result.Errors = append(result.Errors, definitionDiagnostic{Path: "spec.install.pullCredential", Message: err.Error()})
+		}
+	}
 	if !result.Valid || s.provisioner == nil {
 		return result
 	}

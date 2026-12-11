@@ -57,8 +57,9 @@ var capabilityFleetRules = map[string]map[string]capabilityFleetRule{
 	},
 	"browser": {
 		"image": fleetTypedObject("image", map[string]capabilityFleetRule{
-			"repository": fleetString("harness.browser.repository"),
-			"tag":        fleetString("harness.browser.tag"),
+			"repository":     fleetString("harness.browser.repository"),
+			"tag":            fleetString("harness.browser.tag"),
+			"pullCredential": fleetString("harness.browser.pullCredential"),
 		}),
 		"resources": fleetTypedObject("resources", map[string]capabilityFleetRule{
 			"requests": fleetObject(map[string]capabilityFleetRule{
@@ -73,8 +74,9 @@ var capabilityFleetRules = map[string]map[string]capabilityFleetRule{
 	},
 	"buildkit": {
 		"image": fleetTypedObject("image", map[string]capabilityFleetRule{
-			"repository": fleetString("harness.buildkit.repository"),
-			"tag":        fleetString("harness.buildkit.tag"),
+			"repository":     fleetString("harness.buildkit.repository"),
+			"tag":            fleetString("harness.buildkit.tag"),
+			"pullCredential": fleetString("harness.buildkit.pullCredential"),
 		}),
 		"resources": fleetTypedObject("resources", map[string]capabilityFleetRule{
 			"requests": fleetObject(map[string]capabilityFleetRule{
@@ -93,8 +95,9 @@ var capabilityFleetRules = map[string]map[string]capabilityFleetRule{
 	},
 	"registry": {
 		"image": fleetTypedObject("image", map[string]capabilityFleetRule{
-			"repository": fleetString("capability.registry.image.repository"),
-			"tag":        fleetString("capability.registry.image.tag"),
+			"repository":     fleetString("capability.registry.image.repository"),
+			"tag":            fleetString("capability.registry.image.tag"),
+			"pullCredential": fleetString("capability.registry.image.pullCredential"),
 		}),
 		"resources": fleetTypedObject("resources", map[string]capabilityFleetRule{
 			"requests": fleetObject(map[string]capabilityFleetRule{
@@ -109,8 +112,9 @@ var capabilityFleetRules = map[string]map[string]capabilityFleetRule{
 	},
 	"code-server": {
 		"image": fleetTypedObject("image", map[string]capabilityFleetRule{
-			"repository": fleetString("harness.codeServer.repository"),
-			"tag":        fleetString("harness.codeServer.tag"),
+			"repository":     fleetString("harness.codeServer.repository"),
+			"tag":            fleetString("harness.codeServer.tag"),
+			"pullCredential": fleetString("harness.codeServer.pullCredential"),
 		}),
 		"resources": fleetTypedObject("resources", map[string]capabilityFleetRule{
 			"requests": fleetObject(map[string]capabilityFleetRule{
@@ -159,6 +163,13 @@ func (s *Server) applyCapabilityFleetSettings(ctx context.Context, c *instances.
 		}
 		if err := parseCapabilityFleetValue(id, key, rule, value, patches, changes); err != nil {
 			return err
+		}
+		if image, ok := value.(map[string]interface{}); ok {
+			if credential, ok := image["pullCredential"].(string); ok {
+				if err := s.adminOwnedPullCredential(ctx, credential); err != nil {
+					return fleetValidationError(id, key+".pullCredential", err.Error())
+				}
+			}
 		}
 	}
 	if len(patches) == 0 {
