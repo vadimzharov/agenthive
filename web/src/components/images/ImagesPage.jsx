@@ -16,7 +16,9 @@ function Tabs({ tab, setTab }) {
           role="tab"
           aria-selected={tab === label}
           onClick={() => setTab(label)}
-          className={`pb-2 text-sm ${tab === label ? "border-b-2 border-accent text-foreground" : "text-muted-foreground"}`}
+          className={`pb-2 text-sm ${
+            tab === label ? "border-b-2 border-accent text-foreground" : "text-muted-foreground"
+          }`}
         >
           {label}
         </button>
