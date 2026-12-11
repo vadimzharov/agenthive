@@ -7,8 +7,17 @@ export function formatCPU(millicores) {
 
 export function formatMemory(bytes) {
   if (bytes == null) return "–";
+  if (bytes < 1048576) return `${Math.round(bytes / 1024)} KiB`;
   const mib = bytes / 1048576;
   return mib < 1024 ? `${Math.round(mib)} MiB` : `${(mib / 1024).toFixed(2)} GiB`;
+}
+
+export function formatPodCount(count) {
+  return `${count} ${count === 1 ? "pod" : "pods"}`;
+}
+
+export function showsResourceRequests(component) {
+  return component !== "Sandbox";
 }
 
 export function peakPercent(points, limit) {

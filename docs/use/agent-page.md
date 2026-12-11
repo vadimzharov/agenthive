@@ -8,6 +8,14 @@ Click an agent under **Agents** in the sidebar, or its name in the
 Persistent agents open on **TTY**. Task agents open on **Output**; see
 [Tasks](tasks.md#output-tab) for their tabs.
 
+On a task agent's **Output** tab, the **Handoff** report appears above the
+run output when available. It includes the outcome, artifact links, and a
+Markdown summary. Use the run selector to review a previous run. A report can
+also explain that the agent did not write one or that the file was invalid.
+The output remains available separately.
+
+![Task agent Output tab with a submitted handoff, artifact link and Markdown summary](../images/task-handoff.png)
+
 When an agent has user tags, a **Tags** line below the header shows them as
 chips. Choose a chip to add it to the tag filter on the Agents page. To
 change tags, choose **Edit** and use the **Tags** field in the shared edit
@@ -28,13 +36,13 @@ dialog; the chips themselves are not an editor. See
 
 ## Metrics
 
-The **Metrics** tab appears when an administrator enables metrics. Choose 1 hour, 6 hours, 24 hours or 7 days. CPU and memory are shown separately for each component and container, with that container's requests and limits. The charts show the latest value (or the last value when collection is unavailable), the peak in the selected range, and request and limit lines. Peaks at 90% or more of a limit are highlighted as a warning. Hovering a chart shows the time and values; a crosshair follows the same time across all charts.
+The **Metrics** tab appears when an administrator enables metrics. Choose 1 hour, 6 hours, 24 hours or 7 days. CPU and memory are shown separately for each component and container, with that container's requests and limits. Kubernetes sandbox workloads appear together in one **Sandbox** block: usage is summed across its pods, the header shows the namespace and current pod count, and the limit line uses the sandbox ResourceQuota. If the quota has no limits, requests are used; without a quota there is no limit line. The charts show the latest value (or the last value when collection is unavailable), the peak in the selected range, and request and limit lines. Peaks at 90% or more of a limit are highlighted as a warning. Hovering a chart shows the time and values; a crosshair follows the same time across all charts.
 
 ![Metrics for a stopped persistent agent, with a hatched gap in the CPU and memory charts](../images/agent-metrics.png)
 
 A stopped agent has a labelled hatched gap rather than a line dropping to zero. Task agents keep history across runs and show a labelled band for each run. A finished task opens on seven days. Short-lived clone jobs may not be sampled. Before the first hour of data, the tab opens on one hour and says when collection began; there is no history from before metrics were enabled.
 
-History is kept for seven days. Deleting an agent deletes its metrics during cleanup; renaming an agent keeps them. Kubernetes sandbox namespace metrics are not included. For longer history or alerting, use Prometheus.
+History is kept for seven days. Deleting an agent deletes its metrics during cleanup; renaming an agent keeps them. For longer history or alerting, use Prometheus.
 
 ## TTY
 

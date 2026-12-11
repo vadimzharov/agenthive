@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"sort"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -18,6 +20,7 @@ import (
 )
 
 var podMetricsGVR = schema.GroupVersionResource{Group: "metrics.k8s.io", Version: "v1beta1", Resource: "pods"}
+var resourceQuotaGVR = schema.GroupVersionResource{Version: "v1", Resource: "resourcequotas"}
 
 type KubernetesSource struct {
 	Discovery discovery.DiscoveryInterface
@@ -53,13 +56,65 @@ func (k *KubernetesSource) ListPods(ctx context.Context, now time.Time) ([]PodUs
 		nsLabels[ns.Name] = ns.Labels
 	}
 	podMap := map[string]corev1.Pod{}
+	sandboxByAgent := map[string]*SandboxUsage{}
 	for _, p := range pods.Items {
 		podMap[p.Namespace+"/"+p.Name] = p
+	}
+	for _, namespace := range namespaces.Items {
+		labels := namespace.Labels
+		if labels[CapabilityLabel] != "k8s-sandbox" || labels[InstanceIDLabel] == "" {
+			continue
+		}
+		id := labels[InstanceIDLabel]
+		u := sandboxByAgent[id]
+		if u == nil {
+			u = &SandboxUsage{}
+			sandboxByAgent[id] = u
+		}
+		u.Namespaces = append(u.Namespaces, namespace.Name)
+	}
+	quotasByNamespace := make(map[string][]*unstructured.Unstructured)
+	if len(sandboxByAgent) > 0 {
+		// Only sandbox limit lines need quotas; skip the call when no agent
+		// has a sandbox namespace.
+		quotas, quotaErr := k.Dynamic.Resource(resourceQuotaGVR).List(ctx, metav1.ListOptions{})
+		if quotaErr != nil {
+			log.Printf("metrics: resource quota list failed; collecting without sandbox limits: %v", quotaErr)
+			quotas = &unstructured.UnstructuredList{}
+		}
+		for i := range quotas.Items {
+			quota := &quotas.Items[i]
+			quotasByNamespace[quota.GetNamespace()] = append(quotasByNamespace[quota.GetNamespace()], quota)
+		}
 	}
 	out := make([]PodUsage, 0, len(list.Items))
 	for _, item := range list.Items {
 		ns, _, _ := unstructured.NestedString(item.Object, "metadata", "namespace")
 		name, _, _ := unstructured.NestedString(item.Object, "metadata", "name")
+		if labels := nsLabels[ns]; labels[CapabilityLabel] == "k8s-sandbox" && labels[InstanceIDLabel] != "" {
+			u := sandboxByAgent[labels[InstanceIDLabel]]
+			if u != nil {
+				// Pod count follows metrics-server visibility; newly created pods may be absent for a minute.
+				u.PodCount++
+				containers, _, _ := unstructured.NestedSlice(item.Object, "containers")
+				for _, raw := range containers {
+					cm, ok := raw.(map[string]interface{})
+					if !ok {
+						continue
+					}
+					us, _ := cm["usage"].(map[string]interface{})
+					if v, ok := us["cpu"]; ok {
+						q := quantity(v)
+						u.CPUMillicores += q.MilliValue()
+					}
+					if v, ok := us["memory"]; ok {
+						q := quantity(v)
+						u.MemoryBytes += q.Value()
+					}
+				}
+			}
+			continue
+		}
 		pod, ok := podMap[ns+"/"+name]
 		if !ok {
 			continue
@@ -106,7 +161,49 @@ func (k *KubernetesSource) ListPods(ctx context.Context, now time.Time) ([]PodUs
 		}
 		out = append(out, usage)
 	}
+	for id, usage := range sandboxByAgent {
+		sort.Strings(usage.Namespaces)
+		for _, namespace := range usage.Namespaces {
+			cpu, cpuOK := tightestQuota(quotasByNamespace[namespace], corev1.ResourceLimitsCPU)
+			if !cpuOK {
+				cpu, cpuOK = tightestQuota(quotasByNamespace[namespace], corev1.ResourceRequestsCPU)
+			}
+			mem, memOK := tightestQuota(quotasByNamespace[namespace], corev1.ResourceLimitsMemory)
+			if !memOK {
+				mem, memOK = tightestQuota(quotasByNamespace[namespace], corev1.ResourceRequestsMemory)
+			}
+			if cpuOK {
+				q := cpu
+				usage.CPULimit += q.MilliValue()
+			}
+			if memOK {
+				q := mem
+				usage.MemoryLimit += q.Value()
+			}
+		}
+		out = append(out, PodUsage{InstanceID: id, Component: "Sandbox", Sandbox: usage})
+	}
 	return out, nil
+}
+
+func tightestQuota(quotas []*unstructured.Unstructured, name corev1.ResourceName) (resource.Quantity, bool) {
+	var tightest resource.Quantity
+	found := false
+	for _, quota := range quotas {
+		value, ok, _ := unstructured.NestedString(quota.Object, "status", "hard", string(name))
+		if !ok {
+			continue
+		}
+		q, err := resource.ParseQuantity(value)
+		if err != nil {
+			continue
+		}
+		if !found || q.Cmp(tightest) < 0 {
+			tightest = q
+			found = true
+		}
+	}
+	return tightest, found
 }
 
 type AgentLister func(context.Context) (map[string]bool, error)
@@ -149,6 +246,11 @@ func (s *Service) Run(ctx context.Context, source MetricsSource, cacheSynced fun
 		s.updateAvailability(true, "")
 		byAgent := map[string][]Sample{}
 		for _, pod := range snapshot {
+			if pod.Sandbox != nil {
+				u := pod.Sandbox
+				byAgent[pod.InstanceID] = append(byAgent[pod.InstanceID], Sample{Time: started, Component: "Sandbox", Container: "Sandbox", Namespace: strings.Join(u.Namespaces, ", "), PodCount: u.PodCount, CPUMillicores: u.CPUMillicores, MemoryBytes: u.MemoryBytes, CPULimit: u.CPULimit, MemoryLimit: u.MemoryLimit})
+				continue
+			}
 			for _, c := range pod.Containers {
 				byAgent[pod.InstanceID] = append(byAgent[pod.InstanceID], Sample{Time: started, Pod: c.Pod, Component: pod.Component, Container: c.Name, CPUMillicores: c.CPUMillicores, MemoryBytes: c.MemoryBytes, CPURequest: c.CPURequest, CPULimit: c.CPULimit, MemoryRequest: c.MemoryRequest, MemoryLimit: c.MemoryLimit})
 			}

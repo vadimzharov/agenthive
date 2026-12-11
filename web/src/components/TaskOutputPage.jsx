@@ -4,6 +4,8 @@ import { RotateCcw, ChevronDown, ChevronUp } from "lucide-react";
 import { useTicker } from "../lib/useTicker";
 import { taskSummary, formatDuration, formatLocalTime, formatShortTime, formatLocalTimestamp } from "../lib/taskTimes";
 import { instructionsOverflow as computeInstructionsOverflow } from "../lib/instructionsOverflow";
+import { api } from "../lib/api";
+import { HandoffPanel } from "./handoffs/HandoffPanel";
 
 // ansiRe mirrors the server-side regex in internal/instances/ansi.go.
 const ansiRe = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\].*?(\x07|\x1b\\)|\x1b\([a-zA-Z]/g;
@@ -43,6 +45,9 @@ export function TaskOutputPage({ instance, loading, onRefresh, onControlsChange,
 	const [follow, setFollow] = useState(true);
 	const [reconnecting, setReconnecting] = useState(false);
 	const [streamDone, setStreamDone] = useState(false);
+	const [handoffs, setHandoffs] = useState([]);
+	const [selectedRun, setSelectedRun] = useState(null);
+	const [handoff, setHandoff] = useState(null);
 	const [waitingForPod, setWaitingForPod] = useState(false);
 	const scrollRef = useRef(null);
 	const eventSourceRef = useRef(null);
@@ -62,6 +67,18 @@ export function TaskOutputPage({ instance, loading, onRefresh, onControlsChange,
 
 	const id = instance ? instance.spec.id : "";
 	const taskRun = instance?.spec.taskRun || 1;
+	useEffect(() => {
+		if (!id) return;
+		let live = true;
+		api.listTaskModeHandoffs(id).then((list) => { if (live) setHandoffs(list || []); }).catch(() => { if (live) setHandoffs([]); });
+		return () => { live = false; };
+	}, [id, taskRun, instance?.taskStatus]);
+	useEffect(() => {
+		if (!id) return;
+		let live = true;
+		api.getTaskModeHandoff(id, selectedRun || taskRun).then((value) => { if (live) setHandoff(value); }).catch(() => { if (live) setHandoff(null); });
+		return () => { live = false; };
+	}, [id, selectedRun, taskRun, instance?.taskStatus]);
 	const isRunning =
 		instance && (instance.taskStatus === "Running" || !instance.taskStatus);
 
@@ -369,6 +386,14 @@ export function TaskOutputPage({ instance, loading, onRefresh, onControlsChange,
 			<div className="shrink-0">
 				<TaskSummaryBar instance={instance} isRunning={isRunning} />
 			</div>
+			{(handoff || handoffs.length > 0) && <div className="shrink-0 max-h-[35vh] overflow-y-auto space-y-2">
+				{handoffs.length > 1 && <label className="flex items-center gap-2 text-xs text-muted-foreground">Handoff run
+					<select className="rounded border border-border bg-background px-2 py-1 text-foreground" value={selectedRun || taskRun} onChange={(event) => setSelectedRun(Number(event.target.value))}>
+						{handoffs.map((item) => <option key={item.run} value={item.run}>Run {item.run} · {item.outcome || item.state}</option>)}
+					</select>
+				</label>}
+				<HandoffPanel handoff={handoff} />
+			</div>}
 
 			{isRunning ? (
 				<div className="flex min-h-0 flex-1 flex-col">

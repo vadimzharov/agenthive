@@ -9,12 +9,13 @@
 # in a shared/production cluster; see this repo's docs/architecture.md for the isolation
 # model this is meant to support (namespace-per-instance, Pod Security
 # Standards, NetworkPolicy, ResourceQuota) and its limits.
+{{- $metrics := .Values.metrics | default dict }}
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
   name: agenthive
 rules:
-  {{- if .Values.metrics.enabled }}
+  {{- if $metrics.enabled }}
   - apiGroups: ["metrics.k8s.io"]
     resources: ["pods"]
     verbs: ["get", "list"]
@@ -58,7 +59,10 @@ rules:
     verbs: ["get", "list", "create", "update", "patch", "delete"]
 
   - apiGroups: [""]
-    resources: ["resourcequotas", "limitranges"]
+    resources: ["resourcequotas"]
+    verbs: ["get", "list", "create", "update", "patch"]
+  - apiGroups: [""]
+    resources: ["limitranges"]
     verbs: ["get", "create", "update", "patch"]
 
   # Standalone PVCs (buildkitd's build-cache volume, cloneRepo's
