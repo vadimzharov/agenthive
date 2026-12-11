@@ -67,7 +67,7 @@ func TestBuildJobObjectsTypedSecurityResourcesAndMounts(t *testing.T) {
 	if c.Env[0].Name != "DOCKER_CONFIG" || c.Env[0].Value != "/etc/buildkit-docker" {
 		t.Fatalf("env = %#v", c.Env)
 	}
-	if !envHas(c.Env, "BUILDKITD_FLAGS", "--oci-worker-no-process-sandbox") || !envHas(c.Env, "HOME", "/home/user") || !envHas(c.Env, "XDG_RUNTIME_DIR", "/run/user/1000") {
+	if !envHas(c.Env, "BUILDKITD_FLAGS", "--oci-worker-no-process-sandbox --root=/var/lib/buildkit") || !envHas(c.Env, "HOME", "/home/user") || !envHas(c.Env, "XDG_RUNTIME_DIR", "/run/user/1000") {
 		t.Fatalf("rootless env = %#v", c.Env)
 	}
 	if len(c.VolumeMounts) != 5 || c.VolumeMounts[2].MountPath != "/var/lib/buildkit" || c.VolumeMounts[3].MountPath != "/home/user" || c.VolumeMounts[4].MountPath != "/run/user/1000" {
