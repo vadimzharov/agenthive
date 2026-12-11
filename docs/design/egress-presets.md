@@ -2,8 +2,7 @@
 
 Status: **draft**, started with the maintainer on 2026-12-11 (tracking
 issue #100). The core model and the capability guarantee are
-**agreed**; D1–D8 were decided the same day, D9 is still
-**proposed**. The Cilium behavior was checked on k8s03 on
+**agreed**; D1–D9 were decided the same day. Next: mockups. The Cilium behavior was checked on k8s03 on
 2026-12-11, and the npm question was settled the same day (A4). No code
 exists yet.
 
@@ -28,6 +27,7 @@ the sandbox) is governed by the presets like the agent's own traffic.
 - [Bypass paths](#bypass-paths)
 - [The agent CLI cache](#the-agent-cli-cache)
 - [Managing presets](#managing-presets)
+- [The Network page](#the-network-page-d9)
 - [Host-name rules (Cilium)](#host-name-rules-cilium)
 - [Decisions](#decisions)
 - [Later ideas](#later-ideas)
@@ -359,9 +359,9 @@ To check before implementation:
 
 ### The fleet switch (D2)
 
-The **Network policy** tile on Settings, which already holds the ingress
-mode and peers, gets a second setting: **Agent egress: Open /
-Restricted**.
+The new **Network** page (D9), which also takes over the ingress mode
+and peers from the Settings page, has the fleet switch **Agent egress:
+Open / Restricted**.
 
 - **Open** (the default, and what upgrades get): no egress policies on
   any agent; the preset picker isn't shown in the create and edit
@@ -509,6 +509,36 @@ alice/reviewer · alice/planner · bob/ci-fixer · … (7)
   CNI (Cilium tracks established connections). If they aren't, the
   dialog says "existing connections may continue until they close".
 
+## The Network page (D9)
+
+A new sidebar item **Network**, admin only (owners never see it), for
+everything about network policy. It has three sections:
+
+| Section | Contents |
+|---|---|
+| **Ingress** | The existing ingress mode (open, restricted, restricted with Cilium) and ingress peers, **moved** from the Settings page's Network policy tile. The Settings page keeps a pointer to the new page for a release or two. |
+| **Agent egress** | The fleet switch (D2) with its confirmation, and the Cilium status line (D5). |
+| **Egress presets** | The presets list with Attach modes, *Cilium* and *Invalid* badges and where each preset is used; the YAML editor with examples, summary and warnings (D4); the save-and-apply confirmation (D7). |
+
+- The API doesn't move: `/api/settings/network-policy` keeps the ingress
+  fields and gains the switch; presets get `/api/egress-presets`.
+- Later additions land here too: strict DNS, and an `IngressPreset` kind
+  if one is ever needed (D1).
+- **Docs:** a new `admin/` page for it; the Network policy section of
+  `admin/settings.md` moves
+  there, and `admin/network.md` links to it.
+
+Where owners meet presets (detailed in the mockups):
+
+- **Create and edit dialogs:** the preset picker, proposed on the
+  **Capabilities** step, since build egress sits in the Docker build
+  settings and the children list in agenthive-access. Shown only while
+  the switch is Restricted.
+- **Agent page:** a read-only **Egress** view of the agent's combined
+  rules, marking each as Required (by the admin), an internal connection
+  (by capability), or chosen by the owner, with the build namespace's
+  rules listed separately.
+
 ## Host-name rules (Cilium)
 
 **Decided (D5):** host names live in a separate `hosts` field, so
@@ -550,9 +580,9 @@ wherever host names appear:
 - **Preset picker** (create and edit dialogs): host-name lines in the
   summary end in "(Cilium)"; an invalid preset is shown greyed out with
   the reason.
-- **Settings, Network policy tile:** a status line, "Cilium detected:
+- **Network page, Agent egress section:** a status line, "Cilium detected:
   host-name rules available" or "Cilium not detected: host-name rules
-  unavailable", next to the egress switch. The tile already knows this
+  unavailable", next to the egress switch. AgentHive already reports this
   for the ingress mode (`ciliumAvailable`).
 
 For the help text:
@@ -583,19 +613,14 @@ Decided with the maintainer on 2026-12-11:
 | # | Question | Decision |
 |---|---|---|
 | D1 | Scope | **Egress only.** Ingress stays the fleet setting; per-agent ingress rules would undo isolation between agents. Agent-to-agent traffic belongs to #103. If ingress presets are ever needed, they get their own `IngressPreset` kind. |
-| D2 | What restricts an agent | **A fleet switch, Agent egress: Open / Restricted**, on the Settings Network policy tile, Open by default; presets only add. See [The fleet switch](#the-fleet-switch-d2). |
+| D2 | What restricts an agent | **A fleet switch, Agent egress: Open / Restricted**, on the Network page (D9), Open by default; presets only add. See [The fleet switch](#the-fleet-switch-d2). |
 | D3 | Who decides | **Admins only write presets**, with **Required / Default / Optional** attach modes. See [Who writes and attaches presets](#who-writes-and-attaches-presets-d3). |
 | D4 | Authoring | **YAML** with example buttons, a readable summary and AgentHive-specific warnings. See [Writing presets](#writing-presets-d4). |
 | D5 | Host-name rules | **A separate Cilium-only `hosts` field**, designed now, built right after the core, with "Cilium only" explained everywhere it appears. See [Host-name rules](#host-name-rules-cilium). |
 | D6 | Storage | **`EgressPreset` CRD**; built-ins **Internet only** and **Unrestricted** seeded as Optional; agents store only chosen presets, Required ones are computed. See [Storage](#storage-d6). |
 | D7 | Editing a preset | **Applies live** to affected agents after a confirmation listing them and the changes; no Update, no restart. See [Editing presets applies live](#editing-presets-applies-live-d7). |
 | D8 | Ways around the restriction | **Sandbox:** the agent's presets, plus same-namespace traffic. **Build:** a separate **build egress** selection from the same catalog (admin default, admin decides whether owners may change it, owners only choose). **Children:** limited to the parent's **Egress presets children may use**. See [Which namespaces](#which-namespaces-presets-apply-to-d8). |
-
-Proposed, waiting for the maintainer:
-
-| # | Question | Proposal |
-|---|---|---|
-| D9 | Where in the UI | A section on the Harness page next to agent definitions, capabilities and toolbox images, rather than a new sidebar item. |
+| D9 | Where in the UI | **A new admin-only Network page** in the sidebar. See [The Network page](#the-network-page-d9). |
 
 ## Later ideas
 
@@ -608,7 +633,7 @@ Proposed, waiting for the maintainer:
 
 ## Open questions
 
-None left from the 2026-12-11 session beyond D9:
+None left from the 2026-12-11 session:
 
 1. ~~**Internal npm mirror.**~~ Settled by A4, the
    [agent CLI cache](#the-agent-cli-cache).
@@ -693,20 +718,21 @@ This row is the executable form of rule A2.
 
 ## Phasing
 
-To be confirmed once D9 is decided:
 
 1. ~~Spike on k8s03~~: done 2026-12-11, see [Spike results](#spike-results-k8s03-2026-12-11).
-2. Mockups in `docs/design/100/`: the presets section and editor, the
-   picker in the create and edit dialogs, the affected-agents
-   confirmation, and an agent's combined egress view.
+2. Mockups in `docs/design/100/`: the Network page (ingress, the egress
+   switch, the presets list and editor, the Cilium states), the
+   confirmations, the picker in the create and edit dialogs, build
+   egress in the Docker build settings, the children list in
+   agenthive-access, and the agent page's Egress view.
 3. `EgressPreset` CRD, seeding, API, reconciliation of base, capability
    and preset policies in the agent, sandbox and build namespaces; the
    fleet switch; build egress; the children list on agenthive-access.
 4. The declared-egress field in capability definitions; k8s-awareness
    ported to it.
-5. UI.
+5. UI: the Network page (moving ingress from Settings), the dialogs,
+   the agent page.
 6. The agent CLI cache (A4), its own sub-issue; needed before
    Restricted without an internet preset (or with host-name lists) can
-   be used with Claude Code,
-   Codex or pi.
+   be used with Claude Code, Codex or pi.
 7. Phase 2: Cilium FQDN rules.
