@@ -51,9 +51,12 @@ installed on your cluster, an agent can run on a sandboxed kernel or in a
 lightweight VM instead of sharing the node's kernel. See
 [Runtime class](../use/create-edit-agent.md#runtime-class).
 
-**Per-user access.** In `local` and `proxy` auth modes, users see and use
-only their own agents and credentials, and every change is written to an
-audit log. See [Users and access](../admin/users-and-access.md).
+**Per-user access.** In `local`, `oidc` and `proxy` auth modes, users see
+and use only their own agents and credentials, and every change is written
+to an audit log. OIDC sign-in uses PKCE, signed state and nonce, a signed
+session cookie, and optional group or verified-email-domain allow-lists.
+See [Sign-in setup](../admin/sign-in.md#oidc-mode) and
+[Users and access](../admin/users-and-access.md).
 
 ## What an agent can still do
 

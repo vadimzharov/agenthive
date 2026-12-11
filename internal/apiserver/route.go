@@ -159,8 +159,8 @@ func (s *Server) makeMiddleware(pattern string, level AccessLevel, sensitiveRead
 			}
 		}
 
-		// 1. Authenticate — tokenized proxy paths use the token as their
-		// sole credential (the sandboxed iframe has no cookies or headers).
+		// 1. Authenticate — tokenized terminal/browser paths use the token
+		// as their sole credential (the iframe has no cookies or headers).
 		var id Identity
 		if tokenStr, _, ok := ExtractTokenFromPath(r.URL.Path); ok && isProxySubtreePattern(pattern) {
 			claims, err := ValidateProxyToken(s.proxyTokenKey, tokenStr)
@@ -179,11 +179,8 @@ func (s *Server) makeMiddleware(pattern string, level AccessLevel, sensitiveRead
 				return
 			}
 			id = Identity{Subject: claims.Subject, Via: "proxy-token"}
-			// The token carries only the subject. Where the authenticator
-			// can resolve a subject's current role (auth.mode=local), do
-			// it per request, so the role tracks adminUsers and a removed
-			// user's outstanding tokens stop working. For proxy mode the
-			// role is frozen in the token's "r" claim (shorter lifetime).
+			// Local auth resolves the current role per request; proxy and OIDC
+			// roles are embedded in short-lived tokens.
 			if s.localAuth != nil {
 				role, known := s.localAuth.RoleForSubject(claims.Subject)
 				if !known {
@@ -195,11 +192,10 @@ func (s *Server) makeMiddleware(pattern string, level AccessLevel, sensitiveRead
 				}
 				id.Role = role
 			} else if claims.Role != "" {
-				// Proxy mode: role is embedded in the token.
+				// Proxy and OIDC modes: role is embedded in the short-lived token.
 				id.Role = claims.Role
 			}
-			// Token without "r" falls back to roleFor which returns "user"
-			// for proxy mode (fail closed, never admin).
+			// A token without "r" falls back to a user role (fail closed).
 		} else {
 			id, _ = s.authenticator.Auth(r)
 		}
@@ -301,6 +297,16 @@ func (s *Server) makeMiddleware(pattern string, level AccessLevel, sensitiveRead
 // For owner and userFiltered, this only gates admin vs non-admin at the
 // middleware level. The actual per-instance ownership check is done by
 // s.instanceFor() in the handler (approval point 3).
+func acceptsHTML(r *http.Request) bool {
+	for _, accept := range strings.Split(r.Header.Get("Accept"), ",") {
+		mediaType := strings.ToLower(strings.TrimSpace(strings.SplitN(accept, ";", 2)[0]))
+		if mediaType == "text/html" || mediaType == "application/xhtml+xml" {
+			return true
+		}
+	}
+	return false
+}
+
 func authorize(level AccessLevel, role string) bool {
 	switch level {
 	case public:

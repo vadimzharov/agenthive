@@ -350,7 +350,7 @@ func (c CatalogCapability) DescribeForCatalog(isAdmin bool, gating UserFieldGati
 	// Compute availability.
 	info.Available, info.UnavailableReason = computeAvailability(info, isAdmin, gating)
 	if c.catalogID == "agenthive-access" && gating.AuthMode == "none" {
-		reason := "requires authentication (auth.mode local or proxy)"
+		reason := "requires authentication (auth.mode local, proxy or oidc)"
 		info.Available, info.UnavailableReason = false, &reason
 	}
 

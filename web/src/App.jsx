@@ -100,6 +100,12 @@ export default function App() {
       });
   }, []);
 
+  useEffect(() => {
+    if (sessionExpired && authMode === "oidc") {
+      window.location.assign(`/api/auth/oidc/login?return=${encodeURIComponent(window.location.pathname + window.location.search)}`);
+    }
+  }, [sessionExpired, authMode]);
+
   // Listen for 401/403 from the instances poll (issue #224).
   useEffect(() => {
     const handle401 = () => {
@@ -207,9 +213,13 @@ export default function App() {
   );
 
   const handleLogout = useCallback(async () => {
-    await api.logout();
+    const result = await api.logout();
     setUser(null);
     setPermissionError("");
+    if (result?.logoutURL) {
+      window.location.assign(result.logoutURL);
+      return;
+    }
     navigate({ type: "login" }, { replace: true });
   }, [navigate]);
 
@@ -331,6 +341,9 @@ export default function App() {
   } else if (sessionExpired && authMode === "local") {
     // Only "local" mode has a login form.
     page = <LoginPage onLogin={handleLogin} error={loginError} />;
+  } else if (sessionExpired && authMode === "oidc") {
+    window.location.assign(`/api/auth/oidc/login?return=${encodeURIComponent(window.location.pathname + window.location.search)}`);
+    page = null;
   } else if (sessionExpired) {
     // proxy mode: the proxy owns the session -- never a login form here.
     page = (

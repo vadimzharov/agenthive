@@ -1,0 +1,9 @@
+{{- $auth := .Values.auth | default dict -}}
+{{- $mode := $auth.mode | default "" -}}
+{{- if eq $mode "oidc" -}}
+{{- $oidc := $auth.oidc | default dict -}}
+{{- if and (empty ($oidc.allowedGroups | default list)) (empty ($oidc.allowedEmailDomains | default list)) }}
+WARNING: OIDC sign-in is unrestricted. Any account authenticated by the identity provider can sign in to AgentHive; with a public provider such as Google, this may mean anyone.
+Set auth.oidc.allowedGroups and/or auth.oidc.allowedEmailDomains to restrict access.
+{{- end }}
+{{- end }}

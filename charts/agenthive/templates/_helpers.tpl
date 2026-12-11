@@ -1,16 +1,15 @@
 {{/*
 Validate auth.mode and return the validated value.
-Three modes: "none", "local", "proxy".
 Fails at render time with a clear message for each validation error.
 */}}
 {{- define "agenthive.authMode" -}}
 {{- include "agenthive.validateNetworkPolicy" . -}}
 {{- $mode := (.Values.auth | default dict).mode | default "" -}}
 {{- if not $mode -}}
-{{- fail "auth.mode is required: set it to \"none\" (no authentication, everyone is admin), \"local\" (built-in accounts), or \"proxy\" (an authenticating proxy, see docs/admin/sign-in.md)" -}}
+{{- fail "auth.mode is required: set it to \"none\" (no authentication, everyone is admin), \"local\" (built-in accounts), \"proxy\" (an authenticating proxy), or \"oidc\" (built-in OIDC sign-in)" -}}
 {{- end -}}
-{{- if and (ne $mode "none") (ne $mode "local") (ne $mode "proxy") -}}
-{{- fail (printf "auth.mode=%s is not valid; use \"none\", \"local\" or \"proxy\"" $mode) -}}
+{{- if and (ne $mode "none") (ne $mode "local") (ne $mode "proxy") (ne $mode "oidc") -}}
+{{- fail (printf "auth.mode=%s is not valid; use \"none\", \"local\", \"proxy\" or \"oidc\"" $mode) -}}
 {{- end -}}
 {{- /* auth.networkPolicy keeps requests from bypassing the authenticating
 proxy (issue #672): it has no meaning without one, so refuse it instead of
@@ -21,14 +20,37 @@ silently ignoring it. */ -}}
 {{- if eq $mode "proxy" -}}
 {{- include "agenthive.validateProxyMode" . -}}
 {{- end -}}
+{{- if eq $mode "oidc" -}}
+{{- include "agenthive.validateOIDCMode" . -}}
+{{- end -}}
 {{- $mode -}}
+{{- end -}}
+
+{{/*
+Validate OIDC mode configuration. Called from agenthive.authMode.
+*/}}
+{{- define "agenthive.validateOIDCMode" -}}
+{{- $oidc := (.Values.auth | default dict).oidc | default dict -}}
+{{- range $field := list "issuerURL" "clientID" "existingSecret" "redirectURL" -}}
+{{- if not (get $oidc $field | default "") -}}
+{{- fail (printf "auth.oidc.%s is required for auth.mode=oidc" $field) -}}
+{{- end -}}
+{{- end -}}
+{{- $auth := .Values.auth | default dict -}}
+{{- $proxy := $auth.proxy | default dict -}}
+{{- $adminGroups := $proxy.adminGroups | default $auth.adminGroups | default list -}}
+{{- $adminUsers := $proxy.adminUsers | default $auth.adminUsers | default list -}}
+{{- if and (or (not $adminGroups) (eq (len $adminGroups) 0)) (or (not $adminUsers) (eq (len $adminUsers) 0)) -}}
+{{- fail "at least one of auth.adminGroups or auth.adminUsers must be set for auth.mode=oidc" -}}
+{{- end -}}
 {{- end -}}
 
 {{/*
 Validate proxy mode configuration. Called from agenthive.authMode.
 */}}
 {{- define "agenthive.validateProxyMode" -}}
-{{- $proxy := (.Values.auth | default dict).proxy | default dict -}}
+{{- $auth := .Values.auth | default dict -}}
+{{- $proxy := $auth.proxy | default dict -}}
 {{- $trust := ($proxy | default dict).trust | default "" -}}
 {{- if not $trust -}}
 {{- fail "auth.proxy.trust is required for auth.mode=proxy (set to \"jwt\" or \"sharedSecret\")" -}}
@@ -52,8 +74,8 @@ Validate proxy mode configuration. Called from agenthive.authMode.
 {{- fail "auth.proxy.sharedSecret.existingSecret is required for auth.mode=proxy with trust=sharedSecret" -}}
 {{- end -}}
 {{- end -}}
-{{- $adminGroups := ($proxy | default dict).adminGroups | default list -}}
-{{- $adminUsers := ($proxy | default dict).adminUsers | default list -}}
+{{- $adminGroups := ($proxy | default dict).adminGroups | default $auth.adminGroups | default list -}}
+{{- $adminUsers := ($proxy | default dict).adminUsers | default $auth.adminUsers | default list -}}
 {{- if and (or (not $adminGroups) (eq (len $adminGroups) 0)) (or (not $adminUsers) (eq (len $adminUsers) 0)) -}}
 {{- fail "at least one of auth.proxy.adminGroups or auth.proxy.adminUsers must be set for auth.mode=proxy" -}}
 {{- end -}}

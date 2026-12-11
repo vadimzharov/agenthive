@@ -158,9 +158,10 @@ are missing or ambiguous.
 6. **Access control.** If exposing via Ingress or HTTPRoute: *"AgentHive
     has no login in `auth.mode=none`. What will protect this URL? Options:
     (a) `auth.mode=local` for built-in accounts (bcrypt htpasswd, login page,
-    session cookies); (b) `auth.mode=proxy` with oauth2-proxy / SSO forward-auth
-    (JWT verification or shared-secret); (c) VPN-only DNS; (d) Cloudflare Access;
-    (e) nothing."* If the answer is "nothing" and the host is publicly resolvable,
+     session cookies); (b) `auth.mode=oidc` with built-in OpenID Connect (no
+     proxy needed); (c) `auth.mode=proxy` with oauth2-proxy / SSO forward-auth
+     (JWT verification or shared-secret); (d) VPN-only DNS; (e) Cloudflare Access;
+    (f) nothing."* If the answer is "nothing" and the host is publicly resolvable,
     warn the user clearly and recommend port-forward (option "None") or
     `auth.mode=local` instead. Their decision stands, but record it in your
     final report.
@@ -215,23 +216,34 @@ file's comments document every key.
 
 `auth.mode` is required and has no default: the chart refuses to render
 without it. Accepted values: `none` (no login, everyone is admin),
-`local` (built-in accounts with bcrypt htpasswd), or `proxy` (JWT or
-shared-secret from an authenticating proxy). If the user chose `local`,
-add `auth.local.adminUsers` and remind them to read the initial
-password from `agenthive-initial-admin` after the install. If `proxy`,
-add the proxy config (see [docs/admin/sign-in.md](docs/admin/sign-in.md)
-for examples). If `none`, remind the user to keep AgentHive behind
-port-forward, a VPN or an authenticating proxy
+`local` (built-in accounts with bcrypt htpasswd), `oidc` (built-in OpenID
+Connect, no proxy needed), or `proxy` (JWT or shared-secret from an
+authenticating proxy). If the user chose `local`, add
+`auth.local.adminUsers` and remind them to read the initial password from
+`agenthive-initial-admin` after the install. If `oidc`, add the OIDC
+config (see [docs/admin/sign-in.md](docs/admin/sign-in.md#oidc-mode) for
+examples). If `proxy`, add the proxy config (see
+[docs/admin/sign-in.md](docs/admin/sign-in.md) for examples). If `none`,
+remind the user to keep AgentHive behind port-forward, a VPN or an
+authenticating proxy
 ([docs/concepts/security-model.md](docs/concepts/security-model.md)).
 
 Example with every option filled in; drop what the user didn't choose:
 
 ```yaml
 auth:
-  mode: none                    # "none", "local", or "proxy"
+  mode: none                    # "none", "local", "oidc", or "proxy"
   # For local mode, uncomment:
   # local:
   #   adminUsers: [admin]       # or a single string: adminUsers: admin
+  # For OIDC mode, uncomment:
+  # oidc:
+  #   issuerURL: https://sso.example.com/realms/x
+  #   clientID: agenthive
+  #   existingSecret: agenthive-oidc
+  #   redirectURL: https://agenthive.example.com/api/auth/oidc/callback
+  #   claims:
+  #     groups: groups
   # For proxy mode, uncomment:
   # proxy:
   #   trust: jwt
@@ -242,8 +254,8 @@ auth:
   #       subject: sub
   #       email: email
   #       groups: groups
-  #   adminGroups: [hive-admins]
-  #   adminUsers: [alice@example.com]
+  # adminGroups: [hive-admins]     # auth.adminGroups (shared with OIDC)
+  # adminUsers: [alice@example.com] # auth.adminUsers (shared with OIDC)
 
 image:                          # omit to use the chart's GHCR release image
   repository: registry.example.com/agenthive

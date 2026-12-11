@@ -51,10 +51,10 @@ func MintProxyTokenWithRole(key []byte, instanceID, subject, role string, lifeti
 }
 
 // mintTokenForMode creates a token with the correct lifetime and role
-// for the given auth mode. In proxy mode the role is frozen in the token
-// and the lifetime is shorter (1h vs 12h).
+// for the given auth mode. In proxy and OIDC modes the role is frozen in
+// the token and the lifetime is shorter (1h vs 12h).
 func mintTokenForMode(key []byte, authMode string, instanceID, subject, role string) string {
-	if authMode == "proxy" {
+	if authMode == "proxy" || authMode == "oidc" {
 		return MintProxyTokenWithRole(key, instanceID, subject, role, ProxyTokenLifetimeProxyMode)
 	}
 	return MintProxyToken(key, instanceID, subject)

@@ -240,7 +240,9 @@ func TestOpenAPIDocumentedResponsePoliciesMatchHandlers(t *testing.T) {
 		"GET /api/auth/me":                     {"200", "401"},
 		"GET /api/auth/config":                 {"200"},
 		"POST /api/auth/login":                 {"200", "400", "401", "405", "415", "429"},
-		"POST /api/auth/logout":                {"204", "405"},
+		"POST /api/auth/logout":                {"200", "204", "405"},
+		"GET /api/auth/oidc/login":             {"302", "503"},
+		"GET /api/auth/oidc/callback":          {"302", "401", "503"},
 		"POST /api/instances/{id}/save-config": {"201", "400", "403", "404", "409", "415"},
 		"PUT /api/instances/{id}/owner":        {"200", "400", "403", "404", "409", "415"},
 		"GET /api/owners":                      {"200", "403", "500"},
@@ -323,7 +325,16 @@ func TestOpenAPIDocumentedResponsePoliciesMatchHandlers(t *testing.T) {
 	}
 	for route, statuses := range requirements {
 		method, path, _ := strings.Cut(route, " ")
-		operation := doc.Paths.Value(path).GetOperation(method)
+		pathItem := doc.Paths.Value(path)
+		if pathItem == nil {
+			t.Errorf("%s: route is missing from OpenAPI", route)
+			continue
+		}
+		operation := pathItem.GetOperation(method)
+		if operation == nil {
+			t.Errorf("%s: operation is missing from OpenAPI", route)
+			continue
+		}
 		for _, status := range statuses {
 			if operation.Responses.Value(status) == nil {
 				t.Errorf("%s: missing handler response %s", route, status)
