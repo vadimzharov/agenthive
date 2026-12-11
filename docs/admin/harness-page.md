@@ -200,6 +200,8 @@ them to apply the image setting. Regular users cannot set pull credentials on
 their own agents. Attempts through the API are rejected with `400`; admins set
 them on this page or in an agent definition.
 
+![Toolbox catalog entry with the Pull credential picker](../images/harness-toolbox-pull-credential.png)
+
 ## Skills
 
 The **Skills** tab manages custom skills: user-defined SKILL.md files
