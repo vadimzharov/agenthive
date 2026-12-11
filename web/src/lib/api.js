@@ -206,6 +206,7 @@ export const api = {
   deleteRepository: (id) => request(`/api/repositories/${encodeURIComponent(id)}`, { method: "DELETE", headers: { "Content-Type": "application/json" } }),
 
   listCredentials: () => request("/api/credentials"),
+  listPullCandidateCredentials: () => request("/api/credentials?kind=registry&pullCandidates=true"),
   createCredential: (payload) =>
     request("/api/credentials", {
       method: "POST",
