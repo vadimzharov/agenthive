@@ -4,7 +4,7 @@ import { handoffBadge, handoffStateText, isSafeArtifactURL } from "./handoffHelp
 
 test("handoff states have clear descriptions", () => {
   assert.equal(handoffStateText({ state: "pending" }), "Handoff pending while the task is queued or running.");
-  assert.equal(handoffStateText({ state: "submitted" }), "Handoff submitted.");
+  assert.equal(handoffStateText({ state: "submitted" }), "");
   assert.equal(handoffStateText({ state: "missing" }), "No handoff: the agent finished without writing one");
   assert.equal(handoffStateText({ state: "invalid" }), "Handoff is invalid.");
   assert.equal(handoffStateText({ state: "disabled" }), "Handoff disabled for this task.");

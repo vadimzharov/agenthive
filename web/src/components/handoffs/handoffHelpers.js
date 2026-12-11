@@ -7,6 +7,7 @@ export const HANDOFF_STATE_TEXT = {
 };
 
 export function handoffStateText(handoff) {
+  if (handoff?.state === "submitted") return "";
   if (handoff?.state === "invalid" && handoff.reason) {
     let reason = handoff.reason.replace(/\b(\d+) bytes\b/gi, (_, count) => {
       const kib = Number(count) / 1024;

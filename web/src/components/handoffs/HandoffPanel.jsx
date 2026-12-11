@@ -19,7 +19,7 @@ export function HandoffPanel({ handoff, title = "Handoff" }) {
         <h3 className="text-sm font-semibold">{title}</h3>
         <HandoffBadge handoff={handoff} />
       </div>
-      <p className="text-sm text-muted-foreground">{handoffStateText(handoff)}</p>
+      {handoffStateText(handoff) && <p className="text-sm text-muted-foreground">{handoffStateText(handoff)}</p>}
       {artifacts.length > 0 && <ul className="space-y-1 text-sm">{artifacts.map((artifact, index) => {
         const value = String(artifact);
         return <li key={`${index}-${value}`} className="break-all">{isSafeArtifactURL(value) ? <a className="text-accent hover:underline" href={value} target="_blank" rel="noopener noreferrer">{value}</a> : value}</li>;
