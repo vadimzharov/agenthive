@@ -1,12 +1,9 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../lib/api";
+import { pullCredentialIsUnknown } from "./pullCredentialState.js";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 
-export function pullCredentialIsUnknown(id, credentials) {
-  return Boolean(id) && !credentials.some((credential) => credential.id === id);
-}
-
-export function PullCredentialSelect({ value = "", onChange, disabled = false, label = "Pull credential" }) {
+export function PullCredentialSelect({ value = "", onChange, disabled = false, label = "Pull credential", onCreateClick }) {
   const [credentials, setCredentials] = useState([]);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -28,7 +25,7 @@ export function PullCredentialSelect({ value = "", onChange, disabled = false, l
         {credentials.map((credential) => <SelectItem key={credential.id} value={credential.id}>{credential.name}{credential.registryServer ? ` · ${credential.registryServer}` : ""}</SelectItem>)}
       </SelectContent>
     </Select>}
-    <p className="mt-1 text-xs text-muted-foreground">Admin-owned registry credentials only. Use a pull-only account. <a className="text-accent hover:underline" href="/credentials">Create one on the Credentials page</a>.</p>
+    <p className="mt-1 text-xs text-muted-foreground">Admin-owned registry credentials only. Use a pull-only account. <a className="text-accent hover:underline" href="/credentials" onClick={(event) => { if (onCreateClick) { event.preventDefault(); onCreateClick({ type: "credentials" }); } }}>Create one on the Credentials page</a>.</p>
     {error && <p className="mt-1 text-xs text-destructive">Could not load pull credentials: {error}</p>}
   </div>;
 }
