@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"strings"
+	"sync"
 	"time"
 
 	batchv1 "k8s.io/api/batch/v1"
@@ -17,6 +18,7 @@ import (
 type Service struct {
 	client  kubernetes.Interface
 	history *HistoryStore
+	mu      sync.Mutex
 }
 
 func NewService(client kubernetes.Interface, namespace string) *Service {
@@ -26,8 +28,13 @@ func NewService(client kubernetes.Interface, namespace string) *Service {
 func (s *Service) History() *HistoryStore { return s.history }
 
 func (s *Service) Start(ctx context.Context, in JobInput, user string) (BuildRecord, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if in.BuildTarget == "" {
 		return BuildRecord{}, fmt.Errorf("build target is not configured")
+	}
+	if err := EnsureBuildNamespace(ctx, s.client); err != nil {
+		return BuildRecord{}, err
 	}
 	active, err := s.history.List(ctx)
 	if err != nil {
