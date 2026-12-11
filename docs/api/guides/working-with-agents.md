@@ -41,7 +41,10 @@ Preflight uses the same body as create, runs fast validation, and makes no
 changes. A full API key is required. Success is `200 OK`; validation errors
 are `400`, and name conflicts are `409`. Enabled capability sidecars cannot
 share a container port with another enabled sidecar or an AgentHive pod
-container; preflight and create both return `400` for a collision.
+container; preflight and create both return `400` for a collision. The agent
+definition's `modes` field restricts which modes are allowed; requesting a
+mode not listed (such as creating a task-only agent in persistent mode)
+returns `400` from both preflight and create.
 
 ```sh
 curl -sS -X POST "$AH/api/instances/check" \
