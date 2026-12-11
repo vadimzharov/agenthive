@@ -159,7 +159,7 @@ func TestOIDCDiscoveryRetriesWithoutBlockingStartup(t *testing.T) {
 	}
 	login := httptest.NewRecorder()
 	auth.HandleLogin(login, httptest.NewRequest(http.MethodGet, "/api/auth/oidc/login", nil))
-	if login.Code != http.StatusFound || login.Header().Get("Location") != "/?signin_error=failed" {
+	if login.Code != http.StatusFound || login.Header().Get("Location") != "/?signin_error=unavailable" {
 		t.Fatalf("unavailable login redirect = %d %q", login.Code, login.Header().Get("Location"))
 	}
 	provider.discoveryUp.Store(true)

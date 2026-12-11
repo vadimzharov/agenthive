@@ -21,6 +21,8 @@ export function oidcSignInError(code) {
   switch (code) {
     case "not_allowed":
       return "Your account isn't allowed to sign in to AgentHive.";
+    case "unavailable":
+      return "The identity provider can't be reached right now. Try again in a moment.";
     case "provider_error":
       return "The identity provider returned an error.";
     case "expired":

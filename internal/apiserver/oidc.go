@@ -173,7 +173,7 @@ func (a *OIDCAuthenticator) Auth(r *http.Request) (Identity, error) {
 
 func (a *OIDCAuthenticator) HandleLogin(w http.ResponseWriter, r *http.Request) {
 	if _, _, _, ready := a.discoverySnapshot(); !ready {
-		a.callbackErrorStatus(w, "The identity provider can't be reached right now.", http.StatusServiceUnavailable)
+		a.callbackErrorCode(w, "unavailable", "The identity provider can't be reached right now.", "", "", "")
 		return
 	}
 	state, err := randomURLToken(32)
@@ -202,7 +202,7 @@ func (a *OIDCAuthenticator) HandleCallback(w http.ResponseWriter, r *http.Reques
 	clearOIDCStateCookie(w)
 	oauth, verifier, _, ready := a.discoverySnapshot()
 	if !ready {
-		a.callbackErrorStatus(w, "The identity provider can't be reached right now.", http.StatusServiceUnavailable)
+		a.callbackErrorCode(w, "unavailable", "The identity provider can't be reached right now.", "", "", "")
 		return
 	}
 	if providerErr := r.URL.Query().Get("error"); providerErr != "" {
@@ -211,58 +211,58 @@ func (a *OIDCAuthenticator) HandleCallback(w http.ResponseWriter, r *http.Reques
 		if providerDescription != "" {
 			reason += " " + providerDescription
 		}
-		a.callbackErrorDetails(w, reason, http.StatusUnauthorized, providerErr, providerDescription, "")
+		a.callbackErrorCode(w, "provider_error", reason, providerErr, providerDescription, "")
 		return
 	}
 	stateCookie, err := r.Cookie(oidcStateCookie)
 	if err != nil {
-		a.callbackErrorDetails(w, "Sign-in expired or could not be verified.", http.StatusUnauthorized, "", "", "")
+		a.callbackErrorCode(w, "expired", "Sign-in expired or could not be verified.", "", "", "")
 		return
 	}
 	flow, err := a.verifyState(stateCookie.Value)
 	if err != nil || subtle.ConstantTimeCompare([]byte(flow.State), []byte(r.URL.Query().Get("state"))) != 1 {
-		a.callbackErrorDetails(w, "Sign-in expired or could not be verified.", http.StatusUnauthorized, "", "", "")
+		a.callbackErrorCode(w, "expired", "Sign-in expired or could not be verified.", "", "", "")
 		return
 	}
 	code := r.URL.Query().Get("code")
 	if code == "" {
-		a.callbackError(w, "The identity provider did not return an authorization code.")
+		a.callbackErrorCode(w, "failed", "The identity provider did not return an authorization code.", "", "", "")
 		return
 	}
 	client := oauth2.NewClient(r.Context(), nil)
 	ctx := context.WithValue(r.Context(), oauth2.HTTPClient, client)
 	token, err := oauth.Exchange(ctx, code, oauth2.VerifierOption(flow.Verifier))
 	if err != nil {
-		a.callbackError(w, "The authorization code could not be exchanged.")
+		a.callbackErrorCode(w, "failed", "The authorization code could not be exchanged.", "", "", "")
 		return
 	}
 	rawIDToken, ok := token.Extra("id_token").(string)
 	if !ok || rawIDToken == "" {
-		a.callbackError(w, "The identity provider did not return an ID token.")
+		a.callbackErrorCode(w, "failed", "The identity provider did not return an ID token.", "", "", "")
 		return
 	}
 	idToken, err := verifier.Verify(r.Context(), rawIDToken)
 	if err != nil {
-		a.callbackError(w, "The ID token could not be verified.")
+		a.callbackErrorCode(w, "failed", "The ID token could not be verified.", "", "", "")
 		return
 	}
 	if subtle.ConstantTimeCompare([]byte(idToken.Nonce), []byte(flow.Nonce)) != 1 {
-		a.callbackErrorDetails(w, "Sign-in expired or could not be verified.", http.StatusUnauthorized, "", "", idToken.Subject)
+		a.callbackErrorCode(w, "expired", "Sign-in expired or could not be verified.", "", "", idToken.Subject)
 		return
 	}
 	var claims map[string]interface{}
 	if err := idToken.Claims(&claims); err != nil {
-		a.callbackErrorDetails(w, "The ID token claims could not be read.", http.StatusUnauthorized, "", "", idToken.Subject)
+		a.callbackErrorCode(w, "failed", "The ID token claims could not be read.", "", "", idToken.Subject)
 		return
 	}
 	identity, allowed := a.identityFromClaims(claims)
 	if !allowed {
-		a.callbackErrorDetails(w, "Your account is not allowed to sign in to this AgentHive installation.", http.StatusUnauthorized, "", "", getStringClaim(claims, a.config.Claims.Subject))
+		a.callbackErrorCode(w, "not_allowed", "Your account is not allowed to sign in to this AgentHive installation.", "", "", getStringClaim(claims, a.config.Claims.Subject))
 		return
 	}
 	cookieValue, err := a.mintSession(identity)
 	if err != nil {
-		a.callbackError(w, "Could not create a sign-in session.")
+		a.callbackErrorCode(w, "failed", "Could not create a sign-in session.", "", "", "")
 		return
 	}
 	http.SetCookie(w, &http.Cookie{Name: "agenthive-session", Value: cookieValue, Path: "/", MaxAge: int(a.config.SessionTTL.Seconds()), HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
@@ -349,27 +349,9 @@ func (a *OIDCAuthenticator) RoleForSubject(subject string) (string, bool) {
 	return "user", true
 }
 
-func (a *OIDCAuthenticator) callbackError(w http.ResponseWriter, reason string) {
-	a.callbackErrorDetails(w, reason, http.StatusUnauthorized, "", "", "")
-}
-
-func (a *OIDCAuthenticator) callbackErrorStatus(w http.ResponseWriter, reason string, status int) {
-	a.callbackErrorDetails(w, reason, status, "", "", "")
-}
-
-func (a *OIDCAuthenticator) callbackErrorDetails(w http.ResponseWriter, reason string, status int, providerCode, providerDescription, subject string) {
+func (a *OIDCAuthenticator) callbackErrorCode(w http.ResponseWriter, code, reason, providerCode, providerDescription, subject string) {
 	log.Printf("oidc: sign-in refused sub=%q reason=%q error=%q error_description=%q", subject, reason, providerCode, providerDescription)
 	w.Header().Set("Cache-Control", "no-store")
-	_ = status // Callback failures always return to the sign-in page.
-	code := "failed"
-	switch {
-	case providerCode != "":
-		code = "provider_error"
-	case strings.Contains(strings.ToLower(reason), "not allowed"):
-		code = "not_allowed"
-	case strings.Contains(strings.ToLower(reason), "sign-in expired"):
-		code = "expired"
-	}
 	w.Header().Set("Location", "/?signin_error="+code)
 	w.WriteHeader(http.StatusFound)
 }
