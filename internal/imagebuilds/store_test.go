@@ -2,15 +2,14 @@ package imagebuilds
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes/fake"
 	k8sTesting "k8s.io/client-go/testing"
 )
@@ -192,7 +191,7 @@ func TestStoreConcurrentUpdate(t *testing.T) {
 	}
 	k8s := fake.NewSimpleClientset(cm)
 	// Simulate a 409 Conflict on Update.
-	k8s.PrependReactor("update", "configmaps", func(action k8sTesting.Action) (bool, *corev1.Object, error) {
+	k8s.PrependReactor("update", "configmaps", func(action k8sTesting.Action) (bool, runtime.Object, error) {
 		return true, nil, fmt.Errorf("Operation cannot be fulfilled: the object has been modified; please apply your changes to the latest version and try again")
 	})
 	store := NewStore(k8s, ns)

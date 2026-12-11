@@ -42,8 +42,8 @@ import (
 	"github.com/vadimzharov/agenthive/internal/apiserver"
 	"github.com/vadimzharov/agenthive/internal/capabilityseeds"
 	"github.com/vadimzharov/agenthive/internal/credentials"
-	"github.com/vadimzharov/agenthive/internal/helmutil
-	"github.com/vadimzharov/agenthive/internal/imagebuilds""
+	"github.com/vadimzharov/agenthive/internal/helmutil"
+	"github.com/vadimzharov/agenthive/internal/imagebuilds"
 	"github.com/vadimzharov/agenthive/internal/instances"
 	"github.com/vadimzharov/agenthive/internal/k8sutil"
 	"github.com/vadimzharov/agenthive/internal/metrics"

@@ -17,9 +17,9 @@ const (
 )
 
 type BaseToolbox struct {
-	Source        string `json:"source"`
-	CatalogEntry  string `json:"catalogEntry,omitempty"`
-	Image         string `json:"image,omitempty"`
+	Source         string `json:"source"`
+	CatalogEntry   string `json:"catalogEntry,omitempty"`
+	Image          string `json:"image,omitempty"`
 	PullCredential string `json:"pullCredential,omitempty"`
 }
 

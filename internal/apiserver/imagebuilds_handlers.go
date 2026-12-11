@@ -24,13 +24,13 @@ func (s *Server) handleListImageRecipes(w http.ResponseWriter, r *http.Request) 
 
 func (s *Server) handleCreateImageRecipe(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Name           string              `json:"name"`
-		Description    string              `json:"description"`
-		Repository     string              `json:"repository"`
-		Dockerfile     string              `json:"dockerfile"`
-		BaseToolbox    imagebuilds.BaseToolbox `json:"baseToolbox"`
-		Seed           string              `json:"seed,omitempty"`
-		CopyOf         string              `json:"copyOf,omitempty"`
+		Name        string                  `json:"name"`
+		Description string                  `json:"description"`
+		Repository  string                  `json:"repository"`
+		Dockerfile  string                  `json:"dockerfile"`
+		BaseToolbox imagebuilds.BaseToolbox `json:"baseToolbox"`
+		Seed        string                  `json:"seed,omitempty"`
+		CopyOf      string                  `json:"copyOf,omitempty"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeError(w, http.StatusBadRequest, err)
