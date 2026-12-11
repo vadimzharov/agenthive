@@ -10,5 +10,21 @@ test("memory bar turns amber at 90 percent and has no bar without a limit", () =
 
 test("CPU sparkline handles empty and one-point histories", () => {
   assert.deepEqual(sparklineCoordinates([]), []);
-  assert.deepEqual(sparklineCoordinates([{ cpuMillicores: 500 }]), [{ x: 36, y: 1 }]);
+  const now = Date.parse("2026-01-01T01:00:00Z");
+  assert.deepEqual(sparklineCoordinates([{ t: "2026-01-01T01:00:00Z", cpuMillicores: 500 }], 72, 22, now), [{ x: 72, y: 1, breakBefore: false }]);
+});
+
+
+test("CPU sparkline uses time coordinates and breaks long gaps", () => {
+  const now = Date.parse("2026-01-01T01:00:00Z");
+  const points = [
+    { t: "2026-01-01T00:00:00Z", cpuMillicores: 100 },
+    { t: "2026-01-01T00:01:00Z", cpuMillicores: 200 },
+    { t: "2026-01-01T00:10:00Z", cpuMillicores: 300 },
+  ];
+  assert.deepEqual(sparklineCoordinates(points, 72, 22, now), [
+    { x: 0, y: 14, breakBefore: false },
+    { x: 1.2, y: 7.5, breakBefore: false },
+    { x: 12, y: 1, breakBefore: true },
+  ]);
 });

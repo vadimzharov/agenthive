@@ -536,11 +536,15 @@ export function TaskChip({ activeTask, onOpenAgentTab }) {
 function CpuSparkline({ points }) {
   const coordinates = sparklineCoordinates(points);
   if (!coordinates.length) return null;
-  const path = coordinates.map(({ x, y }) => `${x},${y}`).join(" ");
+  const segments = [];
+  for (const point of coordinates) {
+    if (point.breakBefore || segments.length === 0) segments.push([]);
+    segments[segments.length - 1].push(point);
+  }
   return <svg width="72" height="22" viewBox="0 0 72 22" role="img" aria-label="CPU usage over the last hour" className="shrink-0">
-    {coordinates.length === 1
-      ? <circle cx={coordinates[0].x} cy={coordinates[0].y} r="2" fill="currentColor" className="text-sky-400" />
-      : <polyline points={path} fill="none" stroke="currentColor" strokeWidth="1.5" className="text-sky-400" />}
+    {segments.flatMap((segment, index) => segment.length === 1
+      ? [<circle key={index} cx={segment[0].x} cy={segment[0].y} r="2" fill="currentColor" className="text-sky-400" />]
+      : [<polyline key={index} points={segment.map(({ x, y }) => `${x},${y}`).join(" ")} fill="none" stroke="currentColor" strokeWidth="1.5" className="text-sky-400" />])}
   </svg>;
 }
 
