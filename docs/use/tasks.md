@@ -181,3 +181,5 @@ the queue and history also shows a compact outcome badge. Missing and invalid
 reports include a state explanation, while task output and logs remain
 available separately. See the [Tasks API guide](../api/guides/tasks.md) for
 the handoff contract and API options.
+
+![Persistent task details with its handoff report above the task output](../images/task-handoff.png)
