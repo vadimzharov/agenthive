@@ -55,7 +55,7 @@ func TestBuildJobObjectsTypedSecurityResourcesAndMounts(t *testing.T) {
 	if pod.Annotations["container.apparmor.security.beta.kubernetes.io/buildkit"] != "unconfined" {
 		t.Fatalf("annotations = %#v", pod.Annotations)
 	}
-	if c.TerminationMessagePath != "/dev/termination-log" || !strings.Contains(c.Command[2], "--metadata-file=/tmp/build-metadata.json") {
+	if c.TerminationMessagePath != "/dev/termination-log" || c.TerminationMessagePolicy != corev1.TerminationMessageFallbackToLogsOnError || !strings.Contains(c.Command[2], "--metadata-file=/tmp/build-metadata.json") {
 		t.Fatalf("termination output command = %#v", c.Command)
 	}
 	if !strings.Contains(c.Command[2], "--opt=build-arg:TOOLBOX_IMAGE=registry.example/base:1") {
@@ -67,8 +67,22 @@ func TestBuildJobObjectsTypedSecurityResourcesAndMounts(t *testing.T) {
 	if c.Env[0].Name != "DOCKER_CONFIG" || c.Env[0].Value != "/etc/buildkit-docker" {
 		t.Fatalf("env = %#v", c.Env)
 	}
-	if len(c.VolumeMounts) != 2 || c.VolumeMounts[0].MountPath != "/workspace" || c.VolumeMounts[1].MountPath != "/etc/buildkit-docker" {
+	if !envHas(c.Env, "BUILDKITD_FLAGS", "--oci-worker-no-process-sandbox") || !envHas(c.Env, "HOME", "/home/user") || !envHas(c.Env, "XDG_RUNTIME_DIR", "/run/user/1000") {
+		t.Fatalf("rootless env = %#v", c.Env)
+	}
+	if len(c.VolumeMounts) != 5 || c.VolumeMounts[2].MountPath != "/var/lib/buildkit" || c.VolumeMounts[3].MountPath != "/home/user" || c.VolumeMounts[4].MountPath != "/run/user/1000" {
 		t.Fatalf("mounts = %#v", c.VolumeMounts)
+	}
+	for _, name := range []string{"buildkit-state", "home", "runtime"} {
+		found := false
+		for _, volume := range pod.Spec.Volumes {
+			if volume.Name == name && volume.EmptyDir != nil && volume.EmptyDir.SizeLimit != nil {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("missing bounded writable volume %q: %#v", name, pod.Spec.Volumes)
+		}
 	}
 	if cm.Data["Dockerfile"] != in.Recipe.Dockerfile || secret.Type != corev1.SecretTypeDockerConfigJson {
 		t.Fatalf("configmap/secret = %#v %#v", cm, secret.Type)
@@ -84,6 +98,26 @@ func TestBuildJobObjectsTypedSecurityResourcesAndMounts(t *testing.T) {
 		if q.String() != want {
 			t.Errorf("limit %s=%s", name, q.String())
 		}
+	}
+}
+
+func envHas(env []corev1.EnvVar, name, value string) bool {
+	for _, item := range env {
+		if item.Name == name && item.Value == value {
+			return true
+		}
+	}
+	return false
+}
+
+func TestBuildJobAllowsRecipeWithoutToolboxBase(t *testing.T) {
+	in := JobInput{Build: BuildRecord{ID: "b", Recipe: "full", Tag: "tag", JobName: "job-b"}, Recipe: Recipe{Name: "full", Description: "full", Repository: "repo", Dockerfile: "FROM alpine"}, BuildTarget: "registry.example/team", DockerConfigJSON: `{"auths":{}}`}
+	job, _, _, err := BuildJobObjects(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(job.Spec.Template.Spec.Containers[0].Command[2], "TOOLBOX_IMAGE") {
+		t.Fatalf("unexpected toolbox build arg: %s", job.Spec.Template.Spec.Containers[0].Command[2])
 	}
 }
 

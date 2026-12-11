@@ -91,9 +91,6 @@ func BuildJobObjects(in JobInput) (*batchv1.Job, *corev1.ConfigMap, *corev1.Secr
 	if in.BuildKitImage == "" {
 		in.BuildKitImage = BuildKitImage
 	}
-	if in.BaseImage == "" {
-		return nil, nil, nil, fmt.Errorf("resolved base toolbox image is required")
-	}
 	if in.DockerConfigJSON == "" {
 		return nil, nil, nil, fmt.Errorf("merged registry credentials are required")
 	}
@@ -114,19 +111,26 @@ func BuildJobObjects(in JobInput) (*batchv1.Job, *corev1.ConfigMap, *corev1.Secr
 		return nil, nil, nil, err
 	}
 	imageName := imagePrefix + "/" + in.Recipe.Repository + ":" + in.Build.Tag
-	args := []string{"build", "--frontend=dockerfile.v0", "--local=context=/workspace", "--local=dockerfile=/workspace", "--opt=filename=Dockerfile", "--opt=build-arg:TOOLBOX_IMAGE=" + in.BaseImage, "--output=type=image,name=" + imageName + ",push=true", "--metadata-file=/tmp/build-metadata.json"}
+	args := []string{"build", "--frontend=dockerfile.v0", "--local=context=/workspace", "--local=dockerfile=/workspace", "--opt=filename=Dockerfile"}
+	if in.BaseImage != "" {
+		args = append(args, "--opt=build-arg:TOOLBOX_IMAGE="+in.BaseImage)
+	}
+	args = append(args, "--output=type=image,name="+imageName+",push=true", "--metadata-file=/tmp/build-metadata.json")
 	command := "buildctl-daemonless.sh " + shellQuoteArgs(args) + " && digest=$(sed -n 's/.*\"containerimage.digest\":\"\\([^\"]*\\)\".*/\\1/p' /tmp/build-metadata.json) && test -n \"$digest\" && printf '%s@%s\\n' '" + imageName + "' \"$digest\" > /dev/termination-log"
 	backoff, ttl := int32(0), int32(86400)
 	container := corev1.Container{
 		Name: "buildkit", Image: in.BuildKitImage, Command: []string{"sh", "-c", command},
-		Env:                    []corev1.EnvVar{{Name: "DOCKER_CONFIG", Value: "/etc/buildkit-docker"}},
+		Env:                    []corev1.EnvVar{{Name: "DOCKER_CONFIG", Value: "/etc/buildkit-docker"}, {Name: "BUILDKITD_FLAGS", Value: "--oci-worker-no-process-sandbox"}, {Name: "HOME", Value: "/home/user"}, {Name: "XDG_RUNTIME_DIR", Value: "/run/user/1000"}},
 		SecurityContext:        &corev1.SecurityContext{RunAsUser: int64Ptr(1000), RunAsGroup: int64Ptr(1000), SeccompProfile: &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeUnconfined}, AppArmorProfile: &corev1.AppArmorProfile{Type: corev1.AppArmorProfileTypeUnconfined}, Capabilities: &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}, Add: []corev1.Capability{"SETUID", "SETGID"}}},
 		Resources:              corev1.ResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("500m"), corev1.ResourceMemory: resource.MustParse("1Gi"), corev1.ResourceEphemeralStorage: resource.MustParse("5Gi")}, Limits: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("2"), corev1.ResourceMemory: resource.MustParse("4Gi"), corev1.ResourceEphemeralStorage: resource.MustParse("20Gi")}},
-		TerminationMessagePath: "/dev/termination-log", VolumeMounts: []corev1.VolumeMount{{Name: "dockerfile", MountPath: "/workspace", ReadOnly: true}, {Name: "docker-config", MountPath: "/etc/buildkit-docker", ReadOnly: true}},
+		TerminationMessagePath: "/dev/termination-log", TerminationMessagePolicy: corev1.TerminationMessageFallbackToLogsOnError, VolumeMounts: []corev1.VolumeMount{{Name: "dockerfile", MountPath: "/workspace", ReadOnly: true}, {Name: "docker-config", MountPath: "/etc/buildkit-docker", ReadOnly: true}, {Name: "buildkit-state", MountPath: "/var/lib/buildkit"}, {Name: "home", MountPath: "/home/user"}, {Name: "runtime", MountPath: "/run/user/1000"}},
 	}
 	pod := corev1.PodSpec{RestartPolicy: corev1.RestartPolicyNever, AutomountServiceAccountToken: boolPtr(false), NodeSelector: map[string]string{"kubernetes.io/arch": runtime.GOARCH}, SecurityContext: &corev1.PodSecurityContext{FSGroup: int64Ptr(1000)}, Containers: []corev1.Container{container}, Volumes: []corev1.Volume{
 		{Name: "dockerfile", VolumeSource: corev1.VolumeSource{ConfigMap: &corev1.ConfigMapVolumeSource{LocalObjectReference: corev1.LocalObjectReference{Name: cmName}}}},
 		{Name: "docker-config", VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{SecretName: secretName}}},
+		{Name: "buildkit-state", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{SizeLimit: resource.NewQuantity(20<<30, resource.BinarySI)}}},
+		{Name: "home", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{SizeLimit: quantityPtr(resource.MustParse("1Gi"))}}},
+		{Name: "runtime", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{SizeLimit: quantityPtr(resource.MustParse("100Mi"))}}},
 	}}
 	job := &batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: BuildNamespace, Labels: labels}, Spec: batchv1.JobSpec{BackoffLimit: &backoff, TTLSecondsAfterFinished: &ttl, Template: corev1.PodTemplateSpec{ObjectMeta: metav1.ObjectMeta{Labels: labels, Annotations: map[string]string{"container.apparmor.security.beta.kubernetes.io/buildkit": "unconfined"}}, Spec: pod}}}
 	return job, cm, secret, nil
@@ -149,8 +153,9 @@ func shellQuoteArgs(args []string) string {
 	}
 	return strings.Join(out, " ")
 }
-func boolPtr(v bool) *bool    { return &v }
-func int64Ptr(v int64) *int64 { return &v }
+func boolPtr(v bool) *bool                               { return &v }
+func int64Ptr(v int64) *int64                            { return &v }
+func quantityPtr(v resource.Quantity) *resource.Quantity { return &v }
 
 // MergeBuildCredentials reads registry credentials through the credentials
 // manager's write-only accessor. Credential values never enter a response or

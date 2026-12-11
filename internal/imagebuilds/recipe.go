@@ -56,6 +56,10 @@ func ValidateRecipe(recipe Recipe) error {
 
 func ValidateBaseToolbox(base BaseToolbox) error {
 	switch base.Source {
+	case "":
+		if base.CatalogEntry != "" || base.Image != "" || base.PullCredential != "" {
+			return fmt.Errorf("baseToolbox fields require a source")
+		}
 	case BaseToolboxBuiltin:
 		if base.CatalogEntry != "" || base.Image != "" || base.PullCredential != "" {
 			return fmt.Errorf("builtin baseToolbox must not include catalogEntry, image, or pullCredential")
