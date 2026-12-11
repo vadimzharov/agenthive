@@ -59,9 +59,11 @@ function CustomAgentPopup({ agents, value, onSelect, onClose }) {
   const [query, setQuery] = useState("");
   const [highlighted, setHighlighted] = useState(-1);
   const inputRef = useRef(null);
+  const popupRef = useRef(null);
   const filtered = searchAgents(agents, query);
 
   useEffect(() => {
+    popupRef.current?.scrollIntoView({ block: "nearest" });
     inputRef.current?.focus();
   }, []);
 
@@ -109,6 +111,7 @@ function CustomAgentPopup({ agents, value, onSelect, onClose }) {
 
   return (
     <div
+      ref={popupRef}
       className="z-50 mt-1 max-h-72 w-80 max-w-[90vw] overflow-auto rounded-lg border border-border bg-card shadow-lg"
       data-agent-picker-popup
       role="listbox"
