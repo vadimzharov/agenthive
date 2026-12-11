@@ -141,3 +141,85 @@ func TestValidateAgentDefinitionMode(t *testing.T) {
 		}
 	})
 }
+
+func TestUpdateAfterModeNarrowing(t *testing.T) {
+	// An existing agent keeps working (Update succeeds) after its definition's
+	// modes are narrowed to [task]. Update does not re-validate the mode,
+	// so a persistent-mode agent whose definition was narrowed should still
+	// be editable.
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx := t.Context()
+
+	// Create a custom definition that supports both modes initially.
+	c := fake.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(&v1alpha1.AgentDefinition{}).Build()
+	if err := agentseeds.SeedDefinitions(ctx, c, "agenthive"); err != nil {
+		t.Fatal(err)
+	}
+
+	var defs v1alpha1.AgentDefinitionList
+	if err := c.List(ctx, &defs, client.InNamespace("agenthive")); err != nil {
+		t.Fatal(err)
+	}
+	for i := range defs.Items {
+		d := &defs.Items[i]
+		d.Status.Conditions = []metav1.Condition{{Type: "Valid", Status: metav1.ConditionTrue, Reason: "Valid"}}
+		if err := c.Status().Update(ctx, d); err != nil {
+			t.Fatalf("mark %s valid: %v", d.Name, err)
+		}
+	}
+
+	customDef := v1alpha1.AgentDefinition{
+		ObjectMeta: metav1.ObjectMeta{Name: "narrowed-agent", Namespace: "agenthive"},
+		Spec: v1alpha1.AgentDefinitionSpec{
+			DisplayName: "Narrowed Agent",
+			Adapter:     "custom",
+			Modes:       []string{"persistent", "task"},
+			User:        v1alpha1.AgentUserSpec{Name: "user", Home: "/home/user"},
+			Paths: v1alpha1.AgentPathsSpec{
+				Config:  "/home/user/.config",
+				Data:    "/home/user/.data",
+				Uploads: "/home/user/.uploads",
+			},
+		},
+	}
+	if err := c.Create(ctx, &customDef); err != nil {
+		t.Fatal(err)
+	}
+	customDef.Status.Conditions = []metav1.Condition{{Type: "Valid", Status: metav1.ConditionTrue, Reason: "Valid"}}
+	if err := c.Status().Update(ctx, &customDef); err != nil {
+		t.Fatal(err)
+	}
+
+	// Narrow the definition to only task mode.
+	customDef.Spec.Modes = []string{"task"}
+	if err := c.Update(ctx, &customDef); err != nil {
+		t.Fatal(err)
+	}
+
+	p := &Provisioner{}
+	p.SetDefinitionClient(c, "agenthive")
+
+	// validateAgentDefinitionMode is NOT called in the Update path,
+	// so a persistent agent with a now-task-only definition can still be
+	// validated by the Update's own check (validateAgentDefinition only
+	// checks the definition exists and is valid).
+	// This test verifies the helper itself: the narrowed definition still
+	// validates as existing and valid.
+	if err := p.validateAgentDefinition(ctx, "narrowed-agent"); err != nil {
+		t.Fatalf("validateAgentDefinition should succeed for narrowed definition: %v", err)
+	}
+
+	// The mode check would reject a NEW persistent creation, confirming the
+	// definition was narrowed.
+	err := p.validateAgentDefinitionMode(ctx, "narrowed-agent", "persistent")
+	if err == nil {
+		t.Fatal("expected mode validation error for persistent mode with narrowed definition")
+	}
+	if !strings.Contains(err.Error(), "Narrowed Agent") {
+		t.Fatalf("error should mention agent: %v", err)
+	}
+}
