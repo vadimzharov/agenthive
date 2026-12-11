@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"regexp"
 	"runtime"
 	"strings"
@@ -108,8 +109,13 @@ func BuildJobObjects(in JobInput) (*batchv1.Job, *corev1.ConfigMap, *corev1.Secr
 	cmName, secretName := name+"-dockerfile", name+"-registry"
 	cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: cmName, Namespace: BuildNamespace, Labels: labels}, Data: map[string]string{"Dockerfile": in.Recipe.Dockerfile}}
 	secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: secretName, Namespace: BuildNamespace, Labels: labels}, Type: corev1.SecretTypeDockerConfigJson, Data: map[string][]byte{corev1.DockerConfigJsonKey: []byte(in.DockerConfigJSON)}}
-	args := []string{"build", "--frontend=dockerfile.v0", "--local=context=/workspace", "--local=dockerfile=/workspace", "--opt=filename=Dockerfile", "--opt=build-arg:TOOLBOX_IMAGE=" + in.BaseImage, "--output=type=image,name=" + strings.TrimSuffix(in.BuildTarget, "/") + "/" + in.Recipe.Repository + ":" + in.Build.Tag + ",push=true", "--metadata-file=/tmp/build-metadata.json"}
-	command := "buildctl-daemonless.sh " + shellQuoteArgs(args) + " && digest=$(sed -n 's/.*\"containerimage.digest\":\"\\([^\"]*\\)\".*/\\1/p' /tmp/build-metadata.json) && test -n \"$digest\" && printf '%s@%s\\n' '" + strings.TrimSuffix(in.BuildTarget, "/") + "/" + in.Recipe.Repository + ":" + in.Build.Tag + "' \"$digest\" > /dev/termination-log"
+	imagePrefix, err := registryImagePrefix(in.BuildTarget)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	imageName := imagePrefix + "/" + in.Recipe.Repository + ":" + in.Build.Tag
+	args := []string{"build", "--frontend=dockerfile.v0", "--local=context=/workspace", "--local=dockerfile=/workspace", "--opt=filename=Dockerfile", "--opt=build-arg:TOOLBOX_IMAGE=" + in.BaseImage, "--output=type=image,name=" + imageName + ",push=true", "--metadata-file=/tmp/build-metadata.json"}
+	command := "buildctl-daemonless.sh " + shellQuoteArgs(args) + " && digest=$(sed -n 's/.*\"containerimage.digest\":\"\\([^\"]*\\)\".*/\\1/p' /tmp/build-metadata.json) && test -n \"$digest\" && printf '%s@%s\\n' '" + imageName + "' \"$digest\" > /dev/termination-log"
 	backoff, ttl := int32(0), int32(86400)
 	container := corev1.Container{
 		Name: "buildkit", Image: in.BuildKitImage, Command: []string{"sh", "-c", command},
@@ -124,6 +130,16 @@ func BuildJobObjects(in JobInput) (*batchv1.Job, *corev1.ConfigMap, *corev1.Secr
 	}}
 	job := &batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: BuildNamespace, Labels: labels}, Spec: batchv1.JobSpec{BackoffLimit: &backoff, TTLSecondsAfterFinished: &ttl, Template: corev1.PodTemplateSpec{ObjectMeta: metav1.ObjectMeta{Labels: labels, Annotations: map[string]string{"container.apparmor.security.beta.kubernetes.io/buildkit": "unconfined"}}, Spec: pod}}}
 	return job, cm, secret, nil
+}
+
+func registryImagePrefix(target string) (string, error) {
+	if parsed, err := url.Parse(target); err == nil && parsed.Scheme != "" {
+		if parsed.Host == "" || (parsed.Scheme != "https" && parsed.Scheme != "http") {
+			return "", fmt.Errorf("invalid build target registry")
+		}
+		return strings.TrimSuffix(parsed.Host+parsed.EscapedPath(), "/"), nil
+	}
+	return strings.TrimSuffix(strings.TrimSpace(target), "/"), nil
 }
 
 func shellQuoteArgs(args []string) string {

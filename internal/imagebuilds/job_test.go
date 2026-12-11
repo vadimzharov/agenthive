@@ -134,6 +134,13 @@ func TestBuildTagValidationAndDefault(t *testing.T) {
 	}
 }
 
+func TestRegistryImagePrefixRemovesURLScheme(t *testing.T) {
+	got, err := registryImagePrefix("https://registry.example/team/")
+	if err != nil || got != "registry.example/team" {
+		t.Fatalf("registryImagePrefix = %q, %v", got, err)
+	}
+}
+
 func TestBuildJobObjectsLabelsAndConfigMapMountReference(t *testing.T) {
 	in := JobInput{Build: BuildRecord{ID: "abc", Recipe: "r", Tag: "t", JobName: "job-abc"}, Recipe: Recipe{Name: "r", Description: "desc", Repository: "r", Dockerfile: "FROM x", BaseToolbox: BaseToolbox{Source: BaseToolboxBuiltin}}, BuildTarget: "registry.example/team", BaseImage: "x", DockerConfigJSON: `{"auths":{}}`}
 	job, cm, secret, err := BuildJobObjects(in)
