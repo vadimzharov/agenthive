@@ -191,14 +191,23 @@ function SidebarContent({ active, onNavigate, instances, user, onLogout, isAdmin
           ))}
         </div>
 
-        {/* User info / logout (auth.mode=local, issue #224) */}
-        {/* In proxy mode there's no logout button — the proxy owns the session. */}
+        {/* User info and mode-specific logout */}
+        {/* Proxy authentication leaves session ownership to the proxy. */}
         {user && user.mode !== "none" && (
           <div className="px-2 pb-2 border-t border-border">
             {user.mode === "proxy" ? (
               <div className="px-3 py-2 text-sm text-muted-foreground">
                 <span className="truncate block">{user.name || user.email}</span>
               </div>
+            ) : user.mode === "oidc" ? (
+              <button
+                type="button"
+                onClick={() => { onLogout(); onClose?.(); }}
+                className="flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+              >
+                <LogOut className="h-4 w-4" />
+                <span className="truncate">Sign out</span>
+              </button>
             ) : (
               <button
                 type="button"
