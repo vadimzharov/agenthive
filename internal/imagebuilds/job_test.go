@@ -36,7 +36,7 @@ func TestResolveBaseToolboxSources(t *testing.T) {
 }
 
 func TestBuildJobObjectsTypedSecurityResourcesAndMounts(t *testing.T) {
-	in := JobInput{Build: BuildRecord{ID: "b-1", Recipe: "extend-toolbox", Tag: "extend-toolbox-20261211-1200", JobName: "image-build-b-1"}, Recipe: Recipe{Name: "extend-toolbox", Description: "extend", Repository: "tools", Dockerfile: "FROM ${TOOLBOX_IMAGE}\nRUN echo ok", BaseToolbox: BaseToolbox{Source: BaseToolboxBuiltin}}, BuildTarget: "registry.example/team", BaseImage: "registry.example/base:1", DockerConfigJSON: `{"auths":{"registry.example":{}}}`}
+	in := JobInput{Build: BuildRecord{ID: "b-1", Recipe: "extend-toolbox", Tag: "extend-toolbox-20261211-1200", JobName: "image-build-b-1"}, Recipe: Recipe{Name: "extend-toolbox", Description: "extend", Repository: "tools", Dockerfile: "FROM ${TOOLBOX_IMAGE}\nRUN echo ok", BaseToolbox: BaseToolbox{Source: BaseToolboxBuiltin}}, BuildTarget: "registry.example/team", BaseImage: "registry.example/base:1", DockerConfigJSON: `{"auths":{"registry.example":{}}}`, BuildKitImage: "registry.example/buildkit:configured"}
 	job, cm, secret, err := BuildJobObjects(in)
 	if err != nil {
 		t.Fatal(err)
@@ -49,6 +49,9 @@ func TestBuildJobObjectsTypedSecurityResourcesAndMounts(t *testing.T) {
 		t.Fatalf("nodeSelector = %#v", pod.Spec.NodeSelector)
 	}
 	c := pod.Spec.Containers[0]
+	if c.Image != "registry.example/buildkit:configured" {
+		t.Fatalf("buildkit image = %q", c.Image)
+	}
 	if c.SecurityContext.RunAsUser == nil || *c.SecurityContext.RunAsUser != 1000 || c.SecurityContext.SeccompProfile.Type != corev1.SeccompProfileTypeUnconfined || c.SecurityContext.AppArmorProfile.Type != corev1.AppArmorProfileTypeUnconfined {
 		t.Fatalf("security context = %#v", c.SecurityContext)
 	}
