@@ -89,8 +89,9 @@ routes. See [Tasks](tasks.md) for their details.
 ## 5. Reruns, continuations, and retention
 
 A persistent child can run multiple tasks; each task has its own handoff.
-Task-mode reruns create a new run. Read `taskRun` from the instance record,
-then request the matching handoff with `GET /api/instances/{id}/handoff?run=N`.
+Task-mode reruns create a new run. The instance's compact `taskHandoff`
+summary includes its `run`, `state`, and `outcome`; use that run number to
+request the matching handoff with `GET /api/instances/{id}/handoff?run=N`.
 `GET /api/instances/{id}/handoffs` lists summaries for up to 20 retained runs,
 newest first. A run's handoff returns `404` if it is no longer retained.
 
@@ -172,8 +173,8 @@ while [ "$attempt" -lt 20 ]; do
   [ "$code" = 200 ] || { printf 'instance read failed: HTTP %s\n' "$code" >&2; exit 1; }
   phase=$(jq -r '.phase' "$tmp")
   if [ "$phase" = Succeeded ] || [ "$phase" = Failed ]; then
-    jq '{phase,taskRun,taskHandoff}' "$tmp"
-    RUN=$(jq -er '.taskRun' "$tmp") || exit 1
+    jq '{phase,taskHandoff}' "$tmp"
+    RUN=$(jq -er '.taskHandoff.run' "$tmp") || exit 1
     break
   fi
 done
