@@ -308,10 +308,10 @@ func TestOIDCSubjectMatchesProxyJWT(t *testing.T) {
 		t.Fatal("identity was rejected")
 	}
 	proxy := &JWTAuthenticator{issuer: provider.issuer, claims: ClaimConfig{Subject: "sub", Email: "email", Name: "name", Groups: "groups"}}
-	claimsData, _ := json.Marshal(provider.claims)
-	var claims map[string]interface{}
-	_ = json.Unmarshal(claimsData, &claims)
-	proxyID := Identity{Subject: "jwt:" + proxy.issuer + "#" + getStringClaim(claims, proxy.claims.Subject)}
+	proxyID, err := proxy.identityFromClaims(provider.claims)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	if id.Subject != proxyID.Subject {
 		t.Fatalf("OIDC subject %q != proxy subject %q", id.Subject, proxyID.Subject)

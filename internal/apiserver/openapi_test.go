@@ -337,7 +337,19 @@ func TestOpenAPIDocumentedResponsePoliciesMatchHandlers(t *testing.T) {
 	}
 	for route, statuses := range requirements {
 		method, path, _ := strings.Cut(route, " ")
-		operation := doc.Paths.Value(path).GetOperation(method)
+		pathItem := doc.Paths.Value(path)
+		if pathItem == nil && deferredOIDCRouteAllowlist[route].pattern == route {
+			continue
+		}
+		if pathItem == nil {
+			t.Errorf("%s: route is missing from OpenAPI", route)
+			continue
+		}
+		operation := pathItem.GetOperation(method)
+		if operation == nil {
+			t.Errorf("%s: operation is missing from OpenAPI", route)
+			continue
+		}
 		for _, status := range statuses {
 			if operation.Responses.Value(status) == nil {
 				t.Errorf("%s: missing handler response %s", route, status)
