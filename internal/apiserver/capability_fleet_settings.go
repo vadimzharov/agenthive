@@ -164,7 +164,7 @@ func (s *Server) applyCapabilityFleetSettings(ctx context.Context, c *instances.
 	}
 	patches := make(map[string]string)
 	changes := make(map[string]interface{})
-	stored, err := s.agentSettings.GetExtensionFleetSettings(ctx, id)
+	stored, err := s.agentSettings.GetHarnessCapabilityImages(ctx)
 	if err != nil {
 		return err
 	}
@@ -178,8 +178,20 @@ func (s *Server) applyCapabilityFleetSettings(ctx context.Context, c *instances.
 		}
 		if image, ok := value.(map[string]interface{}); ok {
 			if credential, ok := image["pullCredential"].(string); ok {
-				credentialKey := rule.children["pullCredential"].configKey
-				if credential != stored[strings.TrimPrefix(credentialKey, "capability.")] && credential != stored[credentialKey] {
+				var previous string
+				switch id {
+				case "buildkit":
+					previous = stored.BuildkitPullCredential
+				case "registry":
+					previous = stored.RegistryPullCredential
+				case "code-server":
+					previous = stored.CodeServerPullCredential
+				case "browser":
+					previous = stored.BrowserPullCredential
+				case "browser-headless":
+					previous = stored.BrowserHeadlessPullCredential
+				}
+				if credential != previous {
 					if err := s.adminOwnedPullCredential(ctx, credential); err != nil {
 						return fleetValidationError(id, key+".pullCredential", err.Error())
 					}
