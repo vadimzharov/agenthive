@@ -324,21 +324,27 @@ func (p *Provisioner) ReferenceUsage(ctx context.Context) (ReferenceUsage, error
 				u.Credentials[id] = append(u.Credentials[id], where)
 			}
 		}
-		if imgs, err := p.agentSettings.GetHarnessToolImages(ctx); err == nil {
-			for _, img := range imgs {
-				add(img.PullCredential, fmt.Sprintf("toolbox catalog entry %q", img.Name))
-			}
+		imgs, err := p.agentSettings.GetHarnessToolImages(ctx)
+		if err != nil {
+			return ReferenceUsage{}, err
 		}
-		if img, err := p.agentSettings.GetRuntimeImage(ctx); err == nil {
-			add(img.PullCredential, "agent-runtime")
+		for _, img := range imgs {
+			add(img.PullCredential, fmt.Sprintf("toolbox catalog entry %q", img.Name))
 		}
-		if imgs, err := p.agentSettings.GetHarnessCapabilityImages(ctx); err == nil {
-			add(imgs.BuildkitPullCredential, "BuildKit image")
-			add(imgs.RegistryPullCredential, "registry image")
-			add(imgs.CodeServerPullCredential, "code-server image")
-			add(imgs.BrowserPullCredential, "browser image")
-			add(imgs.BrowserHeadlessPullCredential, "headless browser image")
+		img, err := p.agentSettings.GetRuntimeImage(ctx)
+		if err != nil {
+			return ReferenceUsage{}, err
 		}
+		add(img.PullCredential, "agent-runtime")
+		capabilityImages, err := p.agentSettings.GetHarnessCapabilityImages(ctx)
+		if err != nil {
+			return ReferenceUsage{}, err
+		}
+		add(capabilityImages.BuildkitPullCredential, "BuildKit image")
+		add(capabilityImages.RegistryPullCredential, "registry image")
+		add(capabilityImages.CodeServerPullCredential, "code-server image")
+		add(capabilityImages.BrowserPullCredential, "browser image")
+		add(capabilityImages.BrowserHeadlessPullCredential, "headless browser image")
 	}
 	for _, values := range u.Credentials {
 		sort.Strings(values)
