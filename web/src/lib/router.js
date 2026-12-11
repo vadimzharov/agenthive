@@ -73,6 +73,9 @@ export function parseLocation(location) {
   if (segments.length === 1 && segments[0] === "harness") {
     return { type: "harness" };
   }
+  if (segments.length === 1 && segments[0] === "images") {
+    return { type: "images" };
+  }
 
   // /login
   if (segments.length === 1 && segments[0] === "login") {
@@ -108,6 +111,8 @@ export function pathForView(view) {
       return `/saved-configs/${encodeURIComponent(view.name)}/files`;
     case "harness":
       return "/harness";
+    case "images":
+      return "/images";
     case "login":
       return "/login";
     default:

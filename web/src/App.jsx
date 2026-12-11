@@ -10,6 +10,7 @@ import { SavedConfigsPage } from "./components/SavedConfigsPage";
 import { ConfigFilesPage } from "./components/ConfigFilesPage";
 import { RepositoriesPage } from "./components/RepositoriesPage";
 import { HarnessPage } from "./components/HarnessPage";
+import { ImagesPage } from "./components/images/ImagesPage";
 import { LoginPage } from "./components/LoginPage";
 import { Button } from "./components/ui/button";
 import { api } from "./lib/api";
@@ -295,7 +296,7 @@ export default function App() {
     if (!router) return;
 
     // Non-admin accessing admin-only pages.
-    if (!isAdmin && ["settings", "harness"].includes(view.type)) {
+    if (!isAdmin && ["settings", "harness", "images"].includes(view.type)) {
       setPermissionError("You don't have permission to view this resource.");
       router.navigate({ type: "agents" }, { force: true, replace: true });
       return;
@@ -406,6 +407,8 @@ export default function App() {
     );
   } else if (activeView.type === "harness") {
     page = <HarnessPage instances={instances} />;
+  } else if (activeView.type === "images") {
+    page = <ImagesPage onNavigate={navigate} />;
   } else if (permissionError) {
     page = (
       <div className="flex items-center justify-center py-20">
