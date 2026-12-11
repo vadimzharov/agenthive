@@ -58,11 +58,11 @@ func TestBuildJobObjectsTypedSecurityResourcesAndMounts(t *testing.T) {
 	if c.TerminationMessagePath != "/dev/termination-log" || !strings.Contains(c.Command[2], "--metadata-file=/tmp/build-metadata.json") {
 		t.Fatalf("termination output command = %#v", c.Command)
 	}
-	if !strings.Contains(strings.Join(c.Args, " "), "--opt=build-arg:TOOLBOX_IMAGE=registry.example/base:1") {
-		t.Fatalf("build args = %#v", c.Args)
+	if !strings.Contains(c.Command[2], "--opt=build-arg:TOOLBOX_IMAGE=registry.example/base:1") {
+		t.Fatalf("build command = %#v", c.Command)
 	}
-	if !strings.Contains(strings.Join(c.Args, " "), "type=image,name=registry.example/team/tools:extend-toolbox-20261211-1200,push=true") {
-		t.Fatalf("output args = %#v", c.Args)
+	if !strings.Contains(c.Command[2], "type=image,name=registry.example/team/tools:extend-toolbox-20261211-1200,push=true") {
+		t.Fatalf("output command = %#v", c.Command)
 	}
 	if c.Env[0].Name != "DOCKER_CONFIG" || c.Env[0].Value != "/etc/buildkit-docker" {
 		t.Fatalf("env = %#v", c.Env)
