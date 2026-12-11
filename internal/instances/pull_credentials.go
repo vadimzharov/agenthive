@@ -71,3 +71,37 @@ func pullSecretName(release, credentialID string) string {
 	}
 	return prefix + suffix
 }
+
+func pullCredentialSettingNames(spec StoredSpec, inputs renderInputs, credentialID string) []string {
+	var names []string
+	add := func(id, setting string) {
+		if id == credentialID {
+			names = append(names, setting)
+		}
+	}
+	add(inputs.agentPullCredential, "AgentDefinition install.pullCredential")
+	add(inputs.runtimeImage.PullCredential, "agent-runtime image")
+	if !spec.ToolboxDisabled {
+		add(inputs.toolboxPullCredentials[spec.ToolsImageRepository+":"+spec.ToolsImageTag], "toolbox catalog image")
+	}
+	if spec.BrowserEnabled {
+		add(inputs.harness.BrowserPullCredential, "browser image")
+	}
+	if spec.BrowserHeadlessEnabled {
+		add(inputs.harness.BrowserHeadlessPullCredential, "browser-headless image")
+	}
+	if spec.BuildkitEnabled {
+		add(inputs.harness.BuildkitPullCredential, "BuildKit image")
+	}
+	if capabilityMapEnables(spec.Capabilities, "registry") {
+		add(inputs.harness.RegistryPullCredential, "registry image")
+	}
+	if capabilityMapEnables(spec.Capabilities, "code-server") {
+		add(inputs.harness.CodeServerPullCredential, "code-server image")
+	}
+	for _, id := range inputs.extensionPullCredentials {
+		add(id, "extension image setting")
+	}
+	sort.Strings(names)
+	return names
+}

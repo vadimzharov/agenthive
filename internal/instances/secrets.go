@@ -165,21 +165,22 @@ func (p *Provisioner) applyCredentials(ctx context.Context, spec StoredSpec) err
 		}
 		inputs = p.specRenderInputs(ctx, spec, inputs, nil)
 	}
-	if err := p.applyPullCredentialCopies(ctx, spec, pullCredentialsFor(spec, inputs)); err != nil {
+	if err := p.applyPullCredentialCopies(ctx, spec, inputs, pullCredentialsFor(spec, inputs)); err != nil {
 		return err
 	}
 
 	return nil
 }
 
-func (p *Provisioner) applyPullCredentialCopies(ctx context.Context, spec StoredSpec, desired map[string][]string) error {
+func (p *Provisioner) applyPullCredentialCopies(ctx context.Context, spec StoredSpec, pullInputs renderInputs, desired map[string][]string) error {
 	keep := make(map[string]map[string]bool, len(desired))
 	for namespace, ids := range desired {
 		keep[namespace] = map[string]bool{}
 		for _, id := range ids {
 			blob, err := p.creds.MergedDockerConfigJSON(ctx, []string{id})
 			if err != nil {
-				return fmt.Errorf("resolving pull credential %q referenced by image settings: %w", id, err)
+				settings := pullCredentialSettingNames(spec, pullInputs, id)
+				return fmt.Errorf("resolving pull credential %q for %s: %w", id, strings.Join(settings, ", "), err)
 			}
 			name := pullSecretName(spec.releaseName(), id)
 			if err := p.replaceSecretWithLabels(ctx, namespace, name, corev1.SecretTypeDockerConfigJson, map[string]string{corev1.DockerConfigJsonKey: blob}, map[string]string{pullCredentialLabel: id, instanceIDLabel: spec.ID}); err != nil {

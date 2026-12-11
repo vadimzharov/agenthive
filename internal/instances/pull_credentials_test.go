@@ -3,7 +3,9 @@ package instances
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"reflect"
+	"strings"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
@@ -110,7 +112,7 @@ func TestApplyPullCredentialCopiesRefreshAndRemove(t *testing.T) {
 	client := fake.NewSimpleClientset(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns, Labels: map[string]string{managedByLabel: managedByValue, instanceIDLabel: "bcdfghjklmnp"}}})
 	p := &Provisioner{k8s: client, creds: reader}
 	spec := StoredSpec{ID: "bcdfghjklmnp", Namespace: ns, WorkloadName: ns}
-	if err := p.applyPullCredentialCopies(ctx, spec, map[string][]string{ns: {"cred1"}}); err != nil {
+	if err := p.applyPullCredentialCopies(ctx, spec, renderInputs{}, map[string][]string{ns: {"cred1"}}); err != nil {
 		t.Fatal(err)
 	}
 	secret, err := client.CoreV1().Secrets(ns).Get(ctx, name, metav1.GetOptions{})
@@ -128,11 +130,28 @@ func TestApplyPullCredentialCopiesRefreshAndRemove(t *testing.T) {
 	if err != nil || string(secret.Data[corev1.DockerConfigJsonKey]) != reader.dockerConfig {
 		t.Fatalf("refreshed pull Secret = %#v, err %v", secret, err)
 	}
-	if err := p.applyPullCredentialCopies(ctx, spec, map[string][]string{}); err != nil {
+	if err := p.applyPullCredentialCopies(ctx, spec, renderInputs{}, map[string][]string{}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := client.CoreV1().Secrets(ns).Get(ctx, name, metav1.GetOptions{}); err == nil {
 		t.Fatal("detached pull credential Secret was not removed")
+	}
+}
+
+type missingPullCredentialReader struct{ testCredentialReader }
+
+func (missingPullCredentialReader) MergedDockerConfigJSON(context.Context, []string) (string, error) {
+	return "", errors.New("credential not found")
+}
+
+func TestMissingPullCredentialErrorNamesSetting(t *testing.T) {
+	const ns = "hive-bcdfghjklmnp"
+	p := &Provisioner{k8s: fake.NewSimpleClientset(), creds: missingPullCredentialReader{}}
+	spec := StoredSpec{ID: "bcdfghjklmnp", Namespace: ns, WorkloadName: ns}
+	inputs := renderInputs{runtimeImage: RuntimeImage{PullCredential: "missing"}}
+	err := p.applyPullCredentialCopies(context.Background(), spec, inputs, map[string][]string{ns: {"missing"}})
+	if err == nil || !strings.Contains(err.Error(), "agent-runtime image") || !strings.Contains(err.Error(), "missing") {
+		t.Fatalf("missing credential error = %v", err)
 	}
 }
 
@@ -143,7 +162,7 @@ func TestNoPullCredentialsLeaveSecretsAlone(t *testing.T) {
 	client := fake.NewSimpleClientset(unrelated)
 	p := &Provisioner{k8s: client}
 	spec := StoredSpec{ID: "bcdfghjklmnp", Namespace: ns, WorkloadName: ns}
-	if err := p.applyPullCredentialCopies(ctx, spec, map[string][]string{}); err != nil {
+	if err := p.applyPullCredentialCopies(ctx, spec, renderInputs{}, map[string][]string{}); err != nil {
 		t.Fatal(err)
 	}
 	secrets, err := client.CoreV1().Secrets(ns).List(ctx, metav1.ListOptions{})
