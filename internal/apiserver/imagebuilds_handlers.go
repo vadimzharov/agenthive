@@ -474,7 +474,12 @@ func checkRegistryPushAccess(server, registry, username, password string) regist
 	}
 	// Probe a repository below the configured prefix. The prefix can name a
 	// registry project (for example, a Harbor project), not a repository.
-	repository := strings.Trim(strings.TrimPrefix(registry, strings.TrimSuffix(server, "/")+"/"), "/") + "/agenthive-build-probe"
+	// Strip scheme from registry so it matches base.Host.
+	registryPath := registry
+	if idx := strings.Index(registry, "://"); idx >= 0 {
+		registryPath = registry[idx+3:]
+	}
+	repository := strings.Trim(strings.TrimPrefix(registryPath, base.Host+"/"), "/") + "/agenthive-build-probe"
 	tokenURL, err := url.Parse(params["realm"])
 	if err != nil {
 		return registryCheckResult{Error: "registry returned an invalid token realm"}
