@@ -25,11 +25,14 @@ type routeAllowlistEntry struct {
 }
 
 var undocumentedAllowlist = map[string]routeAllowlistEntry{
-	"GET /docs":                   {"GET /docs", "built-in docs redirect"},
-	"GET /docs/{path...}":         {"GET /docs/{path...}", "built-in docs assets and pages"},
-	"GET /api/auth/oidc/login":    {"GET /api/auth/oidc/login", "OIDC login redirect handler"},
-	"GET /api/auth/oidc/callback": {"GET /api/auth/oidc/callback", "OIDC callback handler"},
-	"GET /{path...}":              {"GET /{path...}", "static SPA fallback"},
+	"GET /docs":           {"GET /docs", "built-in docs redirect"},
+	"GET /docs/{path...}": {"GET /docs/{path...}", "built-in docs assets and pages"},
+	"GET /{path...}":      {"GET /{path...}", "static SPA fallback"},
+}
+
+var deferredOIDCRouteAllowlist = map[string]routeAllowlistEntry{
+	"GET /api/auth/oidc/login":    {"GET /api/auth/oidc/login", "OIDC login redirect handler; API spec work is part B of #675"},
+	"GET /api/auth/oidc/callback": {"GET /api/auth/oidc/callback", "OIDC callback handler; API spec work is part B of #675"},
 }
 
 func loadOpenAPISpec(t *testing.T) *openapi3.T {
@@ -114,6 +117,15 @@ func TestOpenAPIRouteInventory(t *testing.T) {
 	specRoutes := specRouteSet(loadOpenAPISpec(t))
 	registeredRoutes := registeredRouteSet()
 	allowedRoutes := allowedRouteSet(t)
+	for route, entry := range deferredOIDCRouteAllowlist {
+		if route != entry.pattern || strings.TrimSpace(entry.reason) == "" {
+			t.Errorf("deferred allowlist route %q has invalid metadata", route)
+		}
+		if registeredRoutes[route] != !specRoutes[route] {
+			t.Errorf("deferred route %q must be registered and absent from OpenAPI until part B", route)
+		}
+		allowedRoutes[route] = true
+	}
 	if drift := routeInventoryDrift(specRoutes, registeredRoutes, allowedRoutes); len(drift) != 0 {
 		t.Fatalf("route inventory drift:\n%s", strings.Join(drift, "\n"))
 	}
@@ -122,10 +134,10 @@ func TestOpenAPIRouteInventory(t *testing.T) {
 	if len(specRoutes) < minSpecOps {
 		t.Errorf("documented operations = %d, want at least %d", len(specRoutes), minSpecOps)
 	}
-	// Maximum allowlist entries: the undocumented allowlist should shrink
+	// Maximum non-deferred allowlist entries: the undocumented allowlist should shrink
 	// as routes are documented. Fail if it grows beyond this ceiling.
-	const maxAllowlist = 5
-	if len(allowedRoutes) > maxAllowlist {
+	const maxAllowlist = 3
+	if len(allowedRoutes)-len(deferredOIDCRouteAllowlist) > maxAllowlist {
 		t.Errorf("temporary allowlist entries = %d, must not exceed %d", len(allowedRoutes), maxAllowlist)
 	}
 	// Registered routes must be the sum of documented + allowlisted.
@@ -241,8 +253,6 @@ func TestOpenAPIDocumentedResponsePoliciesMatchHandlers(t *testing.T) {
 		// Auth
 		"GET /api/auth/me":                     {"200", "401"},
 		"GET /api/auth/config":                 {"200"},
-		"GET /api/auth/oidc/login":             {"302", "404"},
-		"GET /api/auth/oidc/callback":          {"302", "401", "404"},
 		"POST /api/auth/login":                 {"200", "400", "401", "405", "415", "429"},
 		"POST /api/auth/logout":                {"204", "405"},
 		"POST /api/instances/{id}/save-config": {"201", "400", "403", "404", "409", "415"},
