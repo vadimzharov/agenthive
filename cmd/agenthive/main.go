@@ -125,7 +125,6 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	go srv.ImageBuildService().RunReconciler(ctx)
 
 	installer, err := helmutil.New(restConfig)
 	if err != nil {
@@ -340,6 +339,7 @@ func run() error {
 	// and the task watcher share the same shutdown signal.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	go srv.ImageBuildService().RunReconciler(ctx)
 
 	// Wire auth mode.
 	if authMode == apiserver.AuthModeLocal {
