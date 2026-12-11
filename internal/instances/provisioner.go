@@ -230,6 +230,25 @@ func (p *Provisioner) validateAgentDefinition(ctx context.Context, agentType Age
 	return nil
 }
 
+// validateAgentDefinitionMode rejects a mode the agent's definition doesn't
+// list in spec.modes (#865). Returns nil when the definition isn't found or
+// has no modes (backward compatible: missing modes means both are supported).
+func (p *Provisioner) validateAgentDefinitionMode(ctx context.Context, agentType AgentType, mode string) error {
+	def, ok := p.validAgentDefinition(ctx, agentType)
+	if !ok {
+		return nil
+	}
+	if len(def.Spec.Modes) == 0 {
+		return nil
+	}
+	for _, m := range def.Spec.Modes {
+		if m == mode {
+			return nil
+		}
+	}
+	return fmt.Errorf("agent %q does not support %s mode (supported: %s)", def.Spec.DisplayName, mode, strings.Join(def.Spec.Modes, ", "))
+}
+
 // agentProfile reads the validated definition at the runtime boundary. The
 // legacy registry fallback is only for isolated unit fixtures without an
 // injected definition client; production instances use validated definitions.
@@ -425,6 +444,9 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	mode := firstNonEmpty(req.Mode, "persistent")
 	if mode != "persistent" && mode != "task" {
 		return nil, fmt.Errorf(`mode must be "persistent" or "task" (or omitted), got %q`, mode)
+	}
+	if err := p.validateAgentDefinitionMode(ctx, agentType, mode); err != nil {
+		return nil, err
 	}
 	toolsDeliveryMode := firstNonEmpty(capabilityToolboxDelivery(req.Capabilities), "copy")
 	if toolsDeliveryMode != "copy" && toolsDeliveryMode != "image-volume" {
@@ -1159,6 +1181,9 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 		return checkCreateWarnings{}, err
 	}
 	if err := p.validateAgentDefinition(ctx, checkAgentType); err != nil {
+		return checkCreateWarnings{}, err
+	}
+	if err := p.validateAgentDefinitionMode(ctx, checkAgentType, firstNonEmpty(req.Mode, "persistent")); err != nil {
 		return checkCreateWarnings{}, err
 	}
 	defaultCPU, defaultMemory, defaultLimit, err := p.agentSettings.GetResourceDefaults(ctx, checkAgentType)
