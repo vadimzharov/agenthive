@@ -28,6 +28,7 @@ import (
 	"github.com/vadimzharov/agenthive/api/openapi"
 	"github.com/vadimzharov/agenthive/internal/apikeys"
 	"github.com/vadimzharov/agenthive/internal/credentials"
+	"github.com/vadimzharov/agenthive/internal/imagebuilds"
 	"github.com/vadimzharov/agenthive/internal/instances"
 	"github.com/vadimzharov/agenthive/internal/metrics"
 	"github.com/vadimzharov/agenthive/internal/version"
@@ -41,6 +42,7 @@ type Server struct {
 	uploadFile             instanceFileUploader
 	creds                  *credentials.Manager
 	agentSettings          *instances.AgentSettingsStore
+	imageRecipes           *imagebuilds.Store
 	customSkills           *instances.CustomSkillManager
 	metrics                *metrics.Service
 	webDir                 string
@@ -99,7 +101,7 @@ var openAPISpecOnce sync.Once
 var cachedOpenAPISpecJSON []byte
 var cachedOpenAPISpecErr error
 
-func New(p *instances.Provisioner, creds *credentials.Manager, agentSettings *instances.AgentSettingsStore, customSkills *instances.CustomSkillManager, webDir string, proxyTokenKey []byte, docsDir ...string) (*Server, error) {
+func New(p *instances.Provisioner, creds *credentials.Manager, agentSettings *instances.AgentSettingsStore, imageRecipes *imagebuilds.Store, customSkills *instances.CustomSkillManager, webDir string, proxyTokenKey []byte, docsDir ...string) (*Server, error) {
 	docsRoot := "docs-site"
 	if len(docsDir) > 0 && docsDir[0] != "" {
 		docsRoot = docsDir[0]
@@ -114,6 +116,7 @@ func New(p *instances.Provisioner, creds *credentials.Manager, agentSettings *in
 		provisioner:     p,
 		creds:           creds,
 		agentSettings:   agentSettings,
+		imageRecipes:    imageRecipes,
 		customSkills:    customSkills,
 		webDir:          webDir,
 		docsDir:         docsRoot,
@@ -430,6 +433,17 @@ func (s *Server) routes() {
 
 	s.route("GET /api/settings/user-field-gating", user, s.handleGetUserFieldGatingSettings)
 	s.route("PUT /api/settings/user-field-gating", admin, s.handleSetUserFieldGatingSettings)
+
+	// Image build recipes and build target (issue #842)
+	s.route("GET /api/images/recipes", admin, s.handleListImageRecipes)
+	s.route("POST /api/images/recipes", admin, s.handleCreateImageRecipe)
+	s.route("GET /api/images/recipes/{name}", admin, s.handleGetImageRecipe)
+	s.route("PUT /api/images/recipes/{name}", admin, s.handleUpdateImageRecipe)
+	s.route("DELETE /api/images/recipes/{name}", admin, s.handleDeleteImageRecipe)
+	s.route("POST /api/images/recipes/{name}/reset", admin, s.handleResetImageRecipe)
+	s.route("GET /api/settings/image-build-target", admin, s.handleGetImageBuildTarget)
+	s.route("PUT /api/settings/image-build-target", admin, s.handleSetImageBuildTarget)
+	s.route("POST /api/settings/image-build-target/check", admin, s.handleCheckImageBuildTarget)
 
 	// Capability catalog API (issue #323)
 	s.route("GET /api/capabilities", user, s.handleListCapabilities)

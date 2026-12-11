@@ -2507,3 +2507,32 @@ func (s *AgentSettingsStore) SetTaskHandoffMaxBytes(ctx context.Context, value i
 	}
 	return s.updateConfigMapData(ctx, func(data map[string]string) { data[taskHandoffMaxBytesKey] = strconv.Itoa(value) })
 }
+
+const imageBuildTargetKey = "global.imageBuildTarget"
+
+type ImageBuildTarget struct {
+	Registry   string `json:"registry"`
+	Credential string `json:"credential"`
+}
+
+func (s *AgentSettingsStore) GetImageBuildTarget(ctx context.Context) (ImageBuildTarget, error) {
+	data, err := s.rawOverrides(ctx)
+	if err != nil {
+		return ImageBuildTarget{}, err
+	}
+	var target ImageBuildTarget
+	if raw := data[imageBuildTargetKey]; raw != "" {
+		if err := json.Unmarshal([]byte(raw), &target); err != nil {
+			return ImageBuildTarget{}, fmt.Errorf("decoding image build target: %w", err)
+		}
+	}
+	return target, nil
+}
+
+func (s *AgentSettingsStore) SetImageBuildTarget(ctx context.Context, target ImageBuildTarget) error {
+	raw, err := json.Marshal(target)
+	if err != nil {
+		return err
+	}
+	return s.setJSONKey(ctx, imageBuildTargetKey, string(raw))
+}

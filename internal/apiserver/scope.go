@@ -172,6 +172,15 @@ var readOnlyAllowedPatterns = map[string]bool{
 	"GET /api/capabilities/{id}/fleet-settings":        false,
 	"PUT /api/capabilities/{id}/fleet-settings":        false,
 	"GET /api/capabilities/buildkit/isolation":         true,
+	"GET /api/images/recipes":                          true,
+	"POST /api/images/recipes":                         false,
+	"GET /api/images/recipes/{name}":                   true,
+	"PUT /api/images/recipes/{name}":                   false,
+	"DELETE /api/images/recipes/{name}":                false,
+	"POST /api/images/recipes/{name}/reset":            false,
+	"GET /api/settings/image-build-target":             false,
+	"PUT /api/settings/image-build-target":             false,
+	"POST /api/settings/image-build-target/check":      false,
 	"GET /{path...}":                                   false,
 }
 

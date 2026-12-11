@@ -33,3 +33,12 @@ func Seeds() []Recipe {
 		},
 	}
 }
+
+func SeedByName(name string) (Recipe, bool) {
+	for _, seed := range Seeds() {
+		if seed.Name == name {
+			return seed, true
+		}
+	}
+	return Recipe{}, false
+}

@@ -42,7 +42,8 @@ import (
 	"github.com/vadimzharov/agenthive/internal/apiserver"
 	"github.com/vadimzharov/agenthive/internal/capabilityseeds"
 	"github.com/vadimzharov/agenthive/internal/credentials"
-	"github.com/vadimzharov/agenthive/internal/helmutil"
+	"github.com/vadimzharov/agenthive/internal/helmutil
+	"github.com/vadimzharov/agenthive/internal/imagebuilds""
 	"github.com/vadimzharov/agenthive/internal/instances"
 	"github.com/vadimzharov/agenthive/internal/k8sutil"
 	"github.com/vadimzharov/agenthive/internal/metrics"
@@ -151,6 +152,10 @@ func run() error {
 		return fmt.Errorf("migrating OpenCode config seeds: %w", err)
 	}
 	agentSettings := instances.NewAgentSettingsStore(clientset, storeNamespace)
+	imageRecipes := imagebuilds.NewStore(clientset, storeNamespace)
+	if err := imageRecipes.Seed(context.Background()); err != nil {
+		log.Printf("warning: seeding image recipes: %v", err)
+	}
 	if err := agentSettings.MigrateRepositoryOwners(context.Background()); err != nil {
 		log.Printf("warning: repository owner migration errors: %v", err)
 	}
@@ -276,7 +281,7 @@ func run() error {
 		return fmt.Errorf("ensuring proxy token signing key: %w", err)
 	}
 
-	srv, err := apiserver.New(provisioner, credsManager, agentSettings, customSkills, webDir, proxyTokenKey, docsDir)
+	srv, err := apiserver.New(provisioner, credsManager, agentSettings, imageRecipes, customSkills, webDir, proxyTokenKey, docsDir)
 	if err != nil {
 		return err
 	}

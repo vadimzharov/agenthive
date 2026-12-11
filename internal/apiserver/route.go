@@ -457,6 +457,9 @@ func (s *Server) auditRecord(r *http.Request, pattern string, id Identity, role 
 	case strings.HasPrefix(path, "/api/settings"):
 		targetKind = "setting"
 		targetName = strings.TrimPrefix(path, "/api/settings/")
+	case strings.HasPrefix(path, "/api/images"):
+		targetKind = "image-recipe"
+		targetName = r.PathValue("name")
 	case strings.HasPrefix(path, "/api/auth/keys"):
 		targetKind = "api-key"
 		targetID = r.PathValue("id")
