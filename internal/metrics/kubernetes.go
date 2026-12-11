@@ -75,7 +75,8 @@ func (k *KubernetesSource) ListPods(ctx context.Context, now time.Time) ([]PodUs
 	}
 	quotas, quotaErr := k.Dynamic.Resource(resourceQuotaGVR).List(ctx, metav1.ListOptions{})
 	if quotaErr != nil {
-		return nil, fmt.Errorf("resource quota list failed: %w", quotaErr)
+		log.Printf("metrics: resource quota list failed; collecting without sandbox limits: %v", quotaErr)
+		quotas = &unstructured.UnstructuredList{}
 	}
 	quotasByNamespace := make(map[string][]*unstructured.Unstructured)
 	for i := range quotas.Items {
