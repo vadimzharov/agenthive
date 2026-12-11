@@ -153,6 +153,7 @@ spec:
             - name: ssh-staging
               mountPath: /tmp/ssh-staging
         {{- end }}
+      {{- include "agenthive-instance.imagePullSecrets" . | nindent 6 }}
       containers:
         {{- $agent := .Values.agent }}
         {{- $home := $agent.user.home }}
