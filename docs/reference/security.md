@@ -848,7 +848,10 @@ BuildKit are not changed by the option. The setting is off by default; see
 - When optional agent metrics are enabled, the AgentHive ClusterRole also
   grants `get` and `list` on `pods` in `metrics.k8s.io` so it can read the
   metrics-server API. It does not read APIService objects. This rule is absent
-  when `metrics.enabled` is false.
+  when `metrics.enabled` is false. When any agent has a Kubernetes sandbox, the
+  collector also lists ResourceQuotas cluster-wide once per collection to
+  draw the sandbox's quota line; that uses the ResourceQuota `list` rule
+  below.
 - **AgentHive's own namespace holds its records and some secret material.**
   See the [Storage reference](storage.md#secret-material-and-apis) for the
   storage inventory and sensitive-data boundaries. A namespaced Role (`charts/agenthive/templates/role.yaml`) grants it the
