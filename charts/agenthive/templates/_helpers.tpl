@@ -38,8 +38,8 @@ Validate OIDC mode configuration. Called from agenthive.authMode.
 {{- end -}}
 {{- $auth := .Values.auth | default dict -}}
 {{- $proxy := $auth.proxy | default dict -}}
-{{- $adminGroups := $auth.adminGroups | default $proxy.adminGroups | default list -}}
-{{- $adminUsers := $auth.adminUsers | default $proxy.adminUsers | default list -}}
+{{- $adminGroups := $proxy.adminGroups | default $auth.adminGroups | default list -}}
+{{- $adminUsers := $proxy.adminUsers | default $auth.adminUsers | default list -}}
 {{- if and (or (not $adminGroups) (eq (len $adminGroups) 0)) (or (not $adminUsers) (eq (len $adminUsers) 0)) -}}
 {{- fail "at least one of auth.adminGroups or auth.adminUsers must be set for auth.mode=oidc" -}}
 {{- end -}}
