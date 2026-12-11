@@ -118,7 +118,7 @@ func BuildJobObjects(in JobInput) (*batchv1.Job, *corev1.ConfigMap, *corev1.Secr
 		args = append(args, "--opt=build-arg:TOOLBOX_IMAGE="+in.BaseImage)
 	}
 	args = append(args, "--output=type=image,name="+imageName+",push=true", "--metadata-file=/tmp/build-metadata.json")
-	command := "buildctl-daemonless.sh " + shellQuoteArgs(args) + " && digest=$(sed -n 's/.*\"containerimage.digest\":\"\\([^\"]*\\)\".*/\\1/p' /tmp/build-metadata.json) && test -n \"$digest\" && printf '%s@%s\\n' '" + imageName + "' \"$digest\" > /dev/termination-log"
+	command := "mkdir -p \"$HOME/.local/tmp\" && buildctl-daemonless.sh " + shellQuoteArgs(args) + " && digest=$(sed -n 's/.*\"containerimage.digest\":\"\\([^\"]*\\)\".*/\\1/p' /tmp/build-metadata.json) && test -n \"$digest\" && printf '%s@%s\\n' '" + imageName + "' \"$digest\" > /dev/termination-log"
 	backoff, ttl := int32(0), int32(86400)
 	container := corev1.Container{
 		Name: "buildkit", Image: in.BuildKitImage, Command: []string{"sh", "-c", command},
