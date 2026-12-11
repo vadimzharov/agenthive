@@ -109,7 +109,8 @@ function CustomAgentPopup({ agents, value, onSelect, onClose }) {
 
   return (
     <div
-      className="z-50 mt-1 max-h-72 w-80 overflow-auto rounded-lg border border-border bg-card shadow-lg"
+      className="z-50 mt-1 max-h-72 w-80 max-w-[90vw] overflow-auto rounded-lg border border-border bg-card shadow-lg"
+      data-agent-picker-popup
       role="listbox"
       aria-label="Custom agents"
       onKeyDown={handleKeyDown}

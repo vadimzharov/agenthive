@@ -68,6 +68,10 @@ export function lockedTile(definitions, agentType) {
 
 // --- Internal helpers ---
 
+export function eventTargetIsAgentPickerPopup(target) {
+  return Boolean(target?.closest?.("[data-agent-picker-popup]"));
+}
+
 function supportsMode(modes, mode) {
   return !modes || modes.length === 0 || modes.includes(mode);
 }

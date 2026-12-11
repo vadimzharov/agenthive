@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { builtInTiles, customAgents, searchAgents, resolveSelectionForMode, lockedTile } from "./agentPicker.js";
+import { builtInTiles, customAgents, searchAgents, resolveSelectionForMode, lockedTile, eventTargetIsAgentPickerPopup } from "./agentPicker.js";
 
 const builtIn = (name, modes) => ({
   agentType: name,
@@ -42,6 +42,13 @@ const invalidDef = { ...builtIn("broken"), valid: false };
 
 // Built-in with only persistent mode
 const persistentOnly = { ...builtIn("persist-only"), modes: ["persistent"] };
+
+test("eventTargetIsAgentPickerPopup identifies targets inside the popup", () => {
+  assert.equal(eventTargetIsAgentPickerPopup({ closest: (selector) => selector === "[data-agent-picker-popup]" }), true);
+  assert.equal(eventTargetIsAgentPickerPopup({ closest: () => null }), false);
+  assert.equal(eventTargetIsAgentPickerPopup(null), false);
+  assert.equal(eventTargetIsAgentPickerPopup({}), false);
+});
 
 test("builtInTiles returns only valid built-in definitions supporting the mode", () => {
   const tiles = builtInTiles(defs, "persistent");

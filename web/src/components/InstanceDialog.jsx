@@ -42,7 +42,7 @@ import { storageCurrentText, storageShrinkError } from "./instance-dialog/storag
 import { loadAgentDefinitions, definitionFor, compatibleSavedConfigs } from "../lib/agentDefinitions.js";
 import { AGENT_TYPE_ICON } from "../lib/agentTypes.js";
 import { AgentPicker } from "./AgentPicker.jsx";
-import { resolveSelectionForMode } from "../lib/agentPicker.js";
+import { eventTargetIsAgentPickerPopup, resolveSelectionForMode } from "../lib/agentPicker.js";
 
 const NONE = "__none__";
 // Sentinel for the LLM gateway endpoint picker's "type it myself" choice --
@@ -1213,7 +1213,13 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     <Dialog open={open} onOpenChange={onOpenChange}>
       {/* From sm up the dialog is a column: header, tabs, a body that shrinks
           to fit 88vh, and a footer that always stays visible. */}
-      <DialogContent size="xl" className="max-w-[1120px] rounded-[14px] p-0 sm:flex sm:flex-col sm:overflow-hidden">
+      <DialogContent
+        size="xl"
+        className="max-w-[1120px] rounded-[14px] p-0 sm:flex sm:flex-col sm:overflow-hidden"
+        onEscapeKeyDown={(event) => {
+          if (eventTargetIsAgentPickerPopup(event.target)) event.preventDefault();
+        }}
+      >
         <form onSubmit={handleSubmit} className="sm:flex sm:min-h-0 sm:flex-1 sm:flex-col">
           <DialogStepper
             activeStep={STEPS[activeStep].stepperId}
