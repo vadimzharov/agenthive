@@ -3,6 +3,7 @@ package instances
 import (
 	"context"
 	"encoding/json"
+	stdruntime "runtime"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
@@ -13,6 +14,24 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
 )
+
+func TestImageBuildTargetReportsServerArchitecture(t *testing.T) {
+	ctx := context.Background()
+	s := NewAgentSettingsStore(fake.NewSimpleClientset(), "ns")
+	if err := s.SetImageBuildTarget(ctx, ImageBuildTarget{Registry: "registry.example/team", Credential: "credential-id", Architecture: "linux/other"}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.GetImageBuildTarget(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Architecture != "linux/"+stdruntime.GOARCH {
+		t.Fatalf("architecture = %q, want linux/%s", got.Architecture, stdruntime.GOARCH)
+	}
+	if got.Registry != "registry.example/team" || got.Credential != "credential-id" {
+		t.Fatalf("target fields = %#v", got)
+	}
+}
 
 func TestStorageDefaultsRoundTripAndValidation(t *testing.T) {
 	ctx := context.Background()
