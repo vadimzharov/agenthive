@@ -156,6 +156,9 @@ func run() error {
 	if err := imageRecipes.Seed(context.Background()); err != nil {
 		log.Printf("warning: seeding image recipes: %v", err)
 	}
+	if err := imagebuilds.EnsureBuildNamespace(context.Background(), clientset); err != nil {
+		return fmt.Errorf("ensuring image build namespace: %w", err)
+	}
 	if err := agentSettings.MigrateRepositoryOwners(context.Background()); err != nil {
 		log.Printf("warning: repository owner migration errors: %v", err)
 	}
