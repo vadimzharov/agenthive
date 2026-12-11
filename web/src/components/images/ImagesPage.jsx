@@ -1,24 +1,38 @@
-import React, { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Save, RotateCcw, Image as ImageIcon } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { Image as ImageIcon } from "lucide-react";
 import { api } from "../../lib/api";
 import { Card } from "../ui/card";
-import { Input, Textarea } from "../ui/input";
-import { Field } from "../ui/label";
 import { Button } from "../ui/button";
-import { changedLines, baseToolboxPayload, validateRecipe } from "./recipeLogic.js";
-
-const SEED_EXTEND = "extend-default-toolbox";
-const SEED_FULL = "full-agent-tools";
-const EMPTY_BASE = { source: "builtin" };
+import { BuildTargetTab } from "./BuildTargetTab";
+import { NewRecipeDialog } from "./NewRecipeDialog";
+import { RecipeEditor } from "./RecipeEditor";
 
 function Tabs({ tab, setTab }) {
-  return <div className="flex gap-6 border-b border-border mb-5" role="tablist">{["Recipes", "Builds", "Build target"].map((label) => <button key={label} role="tab" aria-selected={tab === label} onClick={() => setTab(label)} className={`pb-2 text-sm ${tab === label ? "border-b-2 border-accent text-foreground" : "text-muted-foreground"}`}>{label}</button>)}</div>;
+  return (
+    <div className="flex gap-6 border-b border-border mb-5" role="tablist">
+      {["Recipes", "Builds", "Build target"].map((label) => (
+        <button
+          key={label}
+          role="tab"
+          aria-selected={tab === label}
+          onClick={() => setTab(label)}
+          className={`pb-2 text-sm ${tab === label ? "border-b-2 border-accent text-foreground" : "text-muted-foreground"}`}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
 }
 
 export function ImagesPage({ onNavigate }) {
   const [tab, setTab] = useState("Recipes");
   const [recipes, setRecipes] = useState([]);
-  const [target, setTarget] = useState({ registry: "", credential: "", architecture: "" });
+  const [target, setTarget] = useState({
+    registry: "",
+    credential: "",
+    architecture: "",
+  });
   const [credentials, setCredentials] = useState([]);
   const [toolboxCatalog, setToolboxCatalog] = useState([]);
   const [buildHistory, setBuildHistory] = useState([]);
@@ -28,51 +42,173 @@ export function ImagesPage({ onNavigate }) {
   const [selected, setSelected] = useState(null);
   const [newOpen, setNewOpen] = useState(false);
   const refresh = async () => {
-    setLoading(true); setError("");
+    setLoading(true);
+    setError("");
     try {
-      const [r, t, c, catalog, builds] = await Promise.all([api.listImageRecipes(), api.getImageBuildTarget(), api.listCredentials(), api.getHarnessToolImages(), api.listImageBuilds()]);
-      setRecipes(r || []); setTarget({ registry: t.registry || "", credential: t.credential || "", architecture: t.architecture || "" }); setCredentials((c || []).filter((item) => item.kind === "registry")); setToolboxCatalog(catalog || []); setBuildHistory(builds || []);
-    } catch (e) { setError(e.message); }
-    finally { setLoading(false); }
+      const [r, t, c, catalog, builds] = await Promise.all([
+        api.listImageRecipes(),
+        api.getImageBuildTarget(),
+        api.listCredentials(),
+        api.getHarnessToolImages(),
+        api.listImageBuilds(),
+      ]);
+      setRecipes(r || []);
+      setTarget({
+        registry: t.registry || "",
+        credential: t.credential || "",
+        architecture: t.architecture || "",
+      });
+      setCredentials((c || []).filter((item) => item.kind === "registry"));
+      setToolboxCatalog(catalog || []);
+      setBuildHistory(builds || []);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setLoading(false);
+    }
   };
-  useEffect(() => { refresh(); }, []);
-  async function saveRecipe(recipe) { await api.updateImageRecipe(recipe.name, recipe); setRecipes(await api.listImageRecipes()); setSelected(null); setNotice("Recipe saved."); }
-  async function createRecipe(data) { const created = await api.createImageRecipe(data); setRecipes(await api.listImageRecipes()); setNewOpen(false); setSelected(created); }
-  const fullTarget = useMemo(() => target.registry ? `${target.registry.replace(/\/$/, "")}/<repository>:<tag>` : "Set a build target first", [target.registry]);
-
-  return <div className="max-w-6xl mx-auto space-y-4">
-    <header><div className="flex items-center gap-2"><ImageIcon className="h-5 w-5 text-accent"/><h2 className="text-lg font-semibold">Images</h2></div><p className="text-sm text-muted-foreground mt-1">Build your own images in the cluster, for example a toolbox with extra tools, and push them to your registry.</p></header>
-    <Tabs tab={tab} setTab={(next) => { setSelected(null); setTab(next); setNotice(""); }} />
-    {error && <p role="alert" className="text-sm text-red-400">{error}</p>}{notice && <p role="status" className="text-sm text-emerald-400">{notice}</p>}
-    {loading ? <p className="text-sm text-muted-foreground">Loading image settings…</p> : tab === "Build target" ? <BuildTarget target={target} setTarget={setTarget} credentials={credentials} onSaved={(v) => { setTarget(v); setNotice("Build target saved."); }} onNavigate={onNavigate} /> : tab === "Builds" ? <Card className="p-6 text-sm text-muted-foreground">Build history will appear here.</Card> : selected ? <RecipeEditor recipe={selected} target={target} credentials={credentials} toolboxCatalog={toolboxCatalog} buildHistory={buildHistory} onBack={() => setSelected(null)} onSave={saveRecipe} /> : <>
-      {!target.registry && <Card className="p-4 border-amber-500/40 bg-amber-500/5"><p className="text-sm">Set a build target before building recipes. <button className="text-accent underline" onClick={() => setTab("Build target")}>Configure build target</button></p></Card>}
-      <div className="flex justify-end"><Button onClick={() => setNewOpen(true)}>New recipe</Button></div>
-      <Card className="overflow-hidden"><table className="w-full text-sm"><thead className="bg-muted/40 text-left"><tr><th className="p-3">Recipe</th><th className="p-3">Origin</th><th className="p-3">Pushes to</th><th className="p-3"></th></tr></thead><tbody>{recipes.map((r) => <tr key={r.name} className="border-t border-border"><td className="p-3"><button className="font-medium hover:text-accent" onClick={() => setSelected(r)}>{r.name}</button><div className="text-xs text-muted-foreground">{r.description}</div></td><td className="p-3 text-muted-foreground">{r.builtIn ? (r.edited ? "Edited built-in" : "Built-in") : "Custom"}</td><td className="p-3 font-mono text-xs">{fullTarget.replace("<repository>", r.repository)}</td><td className="p-3 text-right"><Button variant="secondary" size="sm" disabled title="available soon">Build</Button></td></tr>)}</tbody></table>{!recipes.length && <p className="p-4 text-sm text-muted-foreground">No recipes found.</p>}</Card>
-      {newOpen && <NewRecipeDialog recipes={recipes} onClose={() => setNewOpen(false)} onCreate={createRecipe} />}
-    </>}
-  </div>;
-}
-
-function BuildTarget({ target, setTarget, credentials, onSaved, onNavigate }) {
-  const [checking, setChecking] = useState(false); const [saving, setSaving] = useState(false); const [result, setResult] = useState(null); const [error, setError] = useState("");
-  async function check() { setChecking(true); setResult(null); setError(""); try { setResult(await api.checkImageBuildTarget()); } catch (e) { setError(e.message); } finally { setChecking(false); } }
-  async function save() { setSaving(true); setError(""); try { onSaved(await api.setImageBuildTarget({ registry: target.registry.trim(), credential: target.credential })); } catch (e) { setError(e.message); } finally { setSaving(false); } }
-  return <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(260px,1fr)]"><Card className="p-5 space-y-4"><h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Where builds push</h3><Field label="Registry prefix"><Input value={target.registry} onChange={(e) => setTarget({ ...target, registry: e.target.value })} placeholder="registry.example.com/team/project"/><p className="text-xs text-muted-foreground mt-1">Every recipe pushes to this prefix and its repository. Nodes must be able to pull from this registry.</p></Field><Field label="Push credential"><select className="h-9 w-full rounded-md border border-border bg-background px-3 text-sm" value={target.credential} onChange={(e) => setTarget({ ...target, credential: e.target.value })}><option value="">Select a registry credential</option>{credentials.map((c) => <option key={c.id} value={c.id}>{c.name} · {c.registryServer}</option>)}</select><p className="text-xs text-muted-foreground mt-1">Only registry credentials are listed. <button className="text-accent underline" onClick={() => onNavigate({ type: "credentials" })}>New credential</button></p></Field><p className="rounded-md border border-sky-500/40 bg-sky-500/5 p-3 text-xs text-sky-200">Use an account that can push here. When adding a built image to the toolbox catalog, select a separate pull-only credential.</p>{error && <p role="alert" className="text-sm text-red-400">{error}</p>}{result && <p role="status" className={`text-sm ${result.ok && result.pushGranted ? "text-emerald-400" : "text-red-400"}`}>{result.ok ? `Access ok${result.pushGranted ? " · push granted" : " · push not granted"}` : result.error || "Access check failed"}{result.error ? `: ${result.error}` : ""}</p>}<div className="flex items-center justify-between border-t border-border pt-4"><span className="text-xs text-muted-foreground">{result?.ok ? "✓ Checked without exposing credential values." : ""}</span><div className="flex gap-2"><Button variant="secondary" disabled={checking || !target.registry || !target.credential} onClick={check}>{checking ? "Checking…" : "Check access"}</Button><Button disabled={saving} onClick={save}><Save className="h-4 w-4"/>Save</Button></div></div></Card><Card className="p-5"><h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-4">Where builds run</h3><dl className="space-y-3 text-sm"><Fact label="Namespace" value="agenthive-builds"/><Fact label="Architecture" value={target.architecture || "Reported by AgentHive API"}/><Fact label="Kept" value="Jobs and logs for 24 h; the last 50 build records"/></dl></Card></div>;
-}
-function Fact({ label, value }) { return <div className="grid grid-cols-[100px_1fr] gap-3"><dt className="text-muted-foreground">{label}</dt><dd className="font-mono text-xs">{value}</dd></div>; }
-
-function NewRecipeDialog({ recipes, onClose, onCreate }) {
-  const [source, setSource] = useState(SEED_EXTEND); const [name, setName] = useState(""); const [repository, setRepository] = useState(""); const [error, setError] = useState(""); const [busy, setBusy] = useState(false);
-  async function submit(e) { e.preventDefault(); const invalid = validateRecipe(name, repository); if (invalid) { setError(invalid); return; } setBusy(true); try { const data = { name, repository }; if (source === "empty") Object.assign(data, { description: "", dockerfile: "FROM alpine:3.24", baseToolbox: EMPTY_BASE }); else if (source.startsWith("copy:")) data.copyOf = source.slice(5); else data.seed = source; await onCreate(data); } catch (err) { setError(err.message); } finally { setBusy(false); } }
-  return <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"><form onSubmit={submit} className="w-full max-w-lg rounded-lg border border-border bg-card p-5 space-y-4"><h3 className="text-lg font-semibold">New recipe</h3><Field label="Start from"><select className="h-9 w-full rounded-md border border-border bg-background px-3 text-sm" value={source} onChange={(e) => setSource(e.target.value)}><option value={SEED_EXTEND}>Extend the default toolbox</option><option value={SEED_FULL}>Full agent-tools Dockerfile</option>{recipes.map((r) => <option key={r.name} value={`copy:${r.name}`}>Copy {r.name}</option>)}<option value="empty">Empty Dockerfile</option></select></Field><Field label="Name"><Input value={name} onChange={(e) => setName(e.target.value)} required/></Field><Field label="Repository"><Input value={repository} onChange={(e) => setRepository(e.target.value)} required/></Field>{error && <p role="alert" className="text-sm text-red-400">{error}</p>}<div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={onClose}>Cancel</Button><Button disabled={busy}>{busy ? "Creating…" : "Create recipe"}</Button></div></form></div>;
-}
-
-function RecipeEditor({ recipe: original, target, credentials, toolboxCatalog, buildHistory, onBack, onSave }) {
-  const [recipe, setRecipe] = useState(original); const [savedDockerfile, setSavedDockerfile] = useState(original.dockerfile); const [error, setError] = useState(""); const [busy, setBusy] = useState(false);
-  useEffect(() => { setRecipe(original); setSavedDockerfile(original.dockerfile); }, [original]);
-  const changed = changedLines(savedDockerfile, recipe.dockerfile || ""); const lines = (recipe.dockerfile || "").split("\n");
-  async function save() { const invalid = validateRecipe(recipe.name, recipe.repository); if (invalid) { setError(invalid); return; } if (!recipe.description.trim()) { setError("Description is required."); return; } setBusy(true); setError(""); try { await onSave(recipe); setSavedDockerfile(recipe.dockerfile); } catch (e) { setError(e.message); } finally { setBusy(false); } }
-  async function reset() { setBusy(true); try { const resetRecipe = await api.resetImageRecipe(recipe.name); setRecipe(resetRecipe); setSavedDockerfile(resetRecipe.dockerfile); } catch (e) { setError(e.message); } finally { setBusy(false); } }
-  function updateBase(source, values) { setRecipe({ ...recipe, baseToolbox: baseToolboxPayload(source, values) }); }
-  return <div><div className="flex items-center gap-3 mb-4"><Button variant="ghost" size="sm" onClick={onBack}><ArrowLeft className="h-4 w-4"/>Recipes</Button><h3 className="text-lg font-semibold">{recipe.name}</h3>{recipe.edited && <span className="text-xs rounded border border-amber-400/50 px-2 py-1 text-amber-300">Edited</span>}<div className="ml-auto flex gap-2"><Button variant="secondary" onClick={() => { setRecipe(original); setError(""); }}>Discard</Button>{recipe.builtIn && recipe.edited && <Button variant="secondary" onClick={reset}><RotateCcw className="h-4 w-4"/>Reset to default</Button>}<Button onClick={save} disabled={busy}><Save className="h-4 w-4"/>Save</Button></div></div><p className="text-sm text-muted-foreground mb-4">{recipe.description}</p><div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(280px,1fr)]"><section><div className="flex rounded-md border border-border bg-black/20 overflow-hidden font-mono text-xs"><div className="select-none text-right text-muted-foreground px-3 py-3 bg-muted/30">{lines.map((_, i) => <div key={i} className={`h-[1.5em] ${changed.has(i + 1) ? "text-emerald-400" : ""}`}>{i + 1}</div>)}</div><Textarea aria-label="Dockerfile" className="min-h-[480px] resize-y border-0 rounded-none leading-[1.5]" value={recipe.dockerfile} onChange={(e) => setRecipe({ ...recipe, dockerfile: e.target.value })}/></div><p className="text-xs text-muted-foreground mt-2">Changed lines are marked in green. Dockerfile syntax is checked on save; a build is the real test.</p></section><aside className="space-y-3"><Card className="p-4 space-y-3"><h4 className="text-xs font-semibold uppercase text-muted-foreground">Recipe</h4><Field label="Description"><Input value={recipe.description} onChange={(e) => setRecipe({ ...recipe, description: e.target.value })}/></Field><Field label="Repository"><Input value={recipe.repository} onChange={(e) => setRecipe({ ...recipe, repository: e.target.value })}/><p className="font-mono text-[11px] text-muted-foreground mt-1">{target.registry ? `${target.registry}/${recipe.repository}` : "Build target not set"}</p></Field></Card><Card className="p-4 space-y-3"><h4 className="text-xs font-semibold uppercase text-muted-foreground">Base toolbox</h4><Field label="Source"><select className="h-9 w-full rounded-md border border-border bg-background px-3 text-sm" value={recipe.baseToolbox?.source || "builtin"} onChange={(e) => updateBase(e.target.value)}><option value="builtin">Built-in toolbox (default)</option><option value="catalog">Toolbox catalog entry</option><option value="image">Another image</option></select></Field>{recipe.baseToolbox?.source === "catalog" && <Field label="Catalog entry"><select className="h-9 w-full rounded-md border border-border bg-background px-3 text-sm" value={recipe.baseToolbox.catalogEntry || ""} onChange={(e) => updateBase("catalog", { catalogEntry: e.target.value })}><option value="">Select a toolbox</option>{toolboxCatalog.map((entry) => <option key={entry.name} value={entry.name}>{entry.name} · {entry.repository}:{entry.tag}</option>)}</select>{toolboxCatalog.find((entry) => entry.name === recipe.baseToolbox.catalogEntry)?.sourceBuild && buildHistory.some((build) => build.id === toolboxCatalog.find((entry) => entry.name === recipe.baseToolbox.catalogEntry)?.sourceBuild && build.recipe === recipe.name) && <p className="text-xs text-amber-300">This recipe builds its own base. Each build will stack on the previous image.</p>}</Field>}{recipe.baseToolbox?.source === "image" && <><Field label="Image"><Input value={recipe.baseToolbox.image || ""} onChange={(e) => updateBase("image", { ...recipe.baseToolbox, image: e.target.value })}/></Field><Field label="Pull credential"><select className="h-9 w-full rounded-md border border-border bg-background px-3 text-sm" value={recipe.baseToolbox.pullCredential || ""} onChange={(e) => updateBase("image", { ...recipe.baseToolbox, pullCredential: e.target.value })}><option value="">None</option>{credentials.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field></>}</Card><Card className="p-4"><h4 className="text-xs font-semibold uppercase text-muted-foreground mb-2">Toolbox layout</h4><p className="text-xs text-muted-foreground">A toolbox is copied into the agent pod. Put Alpine packages under <code>/opt/agent-tools-root</code> using <code>apk add --root /opt/agent-tools-root</code>, and static binaries under <code>/opt/agent-tools/bin</code>; a plain <code>RUN apk add</code> won't reach the agent. Builds target the nodes' architecture.</p></Card></aside></div>{error && <p role="alert" className="text-sm text-red-400 mt-3">{error}</p>}</div>;
+  useEffect(() => {
+    refresh();
+  }, []);
+  async function saveRecipe(recipe) {
+    const saved = await api.updateImageRecipe(recipe.name, recipe);
+    setRecipes(await api.listImageRecipes());
+    setSelected(saved);
+    setNotice("Recipe saved.");
+    return saved;
+  }
+  async function createRecipe(data) {
+    const created = await api.createImageRecipe(data);
+    setRecipes(await api.listImageRecipes());
+    setNewOpen(false);
+    setSelected(created);
+  }
+  return (
+    <div className="max-w-6xl mx-auto space-y-4">
+      <header>
+        <div className="flex items-center gap-2">
+          <ImageIcon className="h-5 w-5 text-accent" />
+          <h2 className="text-lg font-semibold">Images</h2>
+        </div>
+        <p className="text-sm text-muted-foreground mt-1">
+          Build your own images in the cluster, for example a toolbox with extra tools, and push
+          them to your registry.
+        </p>
+      </header>
+      <Tabs
+        tab={tab}
+        setTab={(next) => {
+          setSelected(null);
+          setTab(next);
+          setNotice("");
+        }}
+      />
+      {error && (
+        <p role="alert" className="text-sm text-red-400">
+          {error}
+        </p>
+      )}
+      {notice && (
+        <p role="status" className="text-sm text-emerald-400">
+          {notice}
+        </p>
+      )}
+      {loading ? (
+        <p className="text-sm text-muted-foreground">Loading image settings…</p>
+      ) : tab === "Build target" ? (
+        <BuildTargetTab
+          target={target}
+          setTarget={setTarget}
+          credentials={credentials}
+          onSaved={(v) => {
+            setTarget(v);
+            setNotice("Build target saved.");
+          }}
+          onNavigate={onNavigate}
+        />
+      ) : tab === "Builds" ? (
+        <Card className="p-6 text-sm text-muted-foreground">Build history will appear here.</Card>
+      ) : selected ? (
+        <RecipeEditor
+          recipe={selected}
+          target={target}
+          credentials={credentials}
+          toolboxCatalog={toolboxCatalog}
+          buildHistory={buildHistory}
+          onBack={() => setSelected(null)}
+          onSave={saveRecipe}
+          onReload={async () => {
+            const latest = await api.getImageRecipe(selected.name);
+            setSelected(latest);
+          }}
+        />
+      ) : (
+        <>
+          {!target.registry && (
+            <Card className="p-4 border-amber-500/40 bg-amber-500/5">
+              <p className="text-sm">
+                Set a build target before building recipes.{" "}
+                <button className="text-accent underline" onClick={() => setTab("Build target")}>
+                  Configure build target
+                </button>
+              </p>
+            </Card>
+          )}
+          <div className="flex justify-end">
+            <Button onClick={() => setNewOpen(true)}>New recipe</Button>
+          </div>
+          <Card className="overflow-hidden">
+            <table className="w-full text-sm">
+              <thead className="bg-muted/40 text-left">
+                <tr>
+                  <th className="p-3">Recipe</th>
+                  <th className="p-3">Origin</th>
+                  <th className="p-3">Pushes to</th>
+                  <th className="p-3"></th>
+                </tr>
+              </thead>
+              <tbody>
+                {recipes.map((r) => (
+                  <tr key={r.name} className="border-t border-border">
+                    <td className="p-3">
+                      <button
+                        className="font-medium hover:text-accent"
+                        onClick={() => setSelected(r)}
+                      >
+                        {r.name}
+                      </button>
+                      <div className="text-xs text-muted-foreground">{r.description}</div>
+                    </td>
+                    <td className="p-3 text-muted-foreground">
+                      {r.builtIn ? (r.edited ? "Edited built-in" : "Built-in") : "Custom"}
+                    </td>
+                    <td className="p-3 font-mono text-xs">
+                      {target.registry
+                        ? `${target.registry.replace(/\/$/, "")}/${r.repository}`
+                        : "Build target not set"}
+                    </td>
+                    <td className="p-3 text-right">
+                      <Button variant="secondary" size="sm" disabled title="available soon">
+                        Build
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {!recipes.length && (
+              <p className="p-4 text-sm text-muted-foreground">No recipes found.</p>
+            )}
+          </Card>
+          {newOpen && (
+            <NewRecipeDialog
+              recipes={recipes}
+              onClose={() => setNewOpen(false)}
+              onCreate={createRecipe}
+            />
+          )}
+        </>
+      )}
+    </div>
+  );
 }
