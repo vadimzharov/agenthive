@@ -2908,12 +2908,7 @@ func (p *Provisioner) extensionPullCredentials(ctx context.Context, spec StoredS
 			continue
 		}
 		fleet := p.capabilityFleetValues(ctx, id, cap)
-		instance := map[string]interface{}{}
-		_ = json.Unmarshal(raw, &instance)
-		idValue := nestedString(instance, "image", "pullCredential")
-		if idValue == "" {
-			idValue = nestedString(fleet, "image", "pullCredential")
-		}
+		idValue := nestedString(fleet, "image", "pullCredential")
 		if idValue != "" {
 			// OCI chart capabilities pull in their own namespace. Agent-block
 			// pod additions pull in the instance namespace.
