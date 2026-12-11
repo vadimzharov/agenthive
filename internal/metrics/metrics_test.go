@@ -244,7 +244,7 @@ func TestSandboxUsageSumsPodsAndUsesQuota(t *testing.T) {
 				objects = append(objects, &corev1.ResourceQuota{ObjectMeta: metav1.ObjectMeta{Name: "quota", Namespace: "sandbox"}, Status: corev1.ResourceQuotaStatus{Hard: tc.hard}})
 			}
 			dynamicObjects := []runtime.Object{}
-			listKinds := map[schema.GroupVersionResource]string{podMetricsGVR: "PodMetricsList", podsGVR: "PodList", resourceQuotaGVR: "ResourceQuotaList"}
+			listKinds := map[schema.GroupVersionResource]string{podMetricsGVR: "PodMetricsList", resourceQuotaGVR: "ResourceQuotaList"}
 			if tc.hard != nil {
 				hard := map[string]interface{}{}
 				for name, value := range tc.hard {
