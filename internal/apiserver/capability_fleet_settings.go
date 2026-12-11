@@ -164,6 +164,10 @@ func (s *Server) applyCapabilityFleetSettings(ctx context.Context, c *instances.
 	}
 	patches := make(map[string]string)
 	changes := make(map[string]interface{})
+	stored, err := s.agentSettings.GetExtensionFleetSettings(ctx, id)
+	if err != nil {
+		return err
+	}
 	for key, value := range values {
 		rule, ok := rules[key]
 		if !ok {
@@ -174,8 +178,11 @@ func (s *Server) applyCapabilityFleetSettings(ctx context.Context, c *instances.
 		}
 		if image, ok := value.(map[string]interface{}); ok {
 			if credential, ok := image["pullCredential"].(string); ok {
-				if err := s.adminOwnedPullCredential(ctx, credential); err != nil {
-					return fleetValidationError(id, key+".pullCredential", err.Error())
+				credentialKey := rule.children["pullCredential"].configKey
+				if credential != stored[strings.TrimPrefix(credentialKey, "capability.")] && credential != stored[credentialKey] {
+					if err := s.adminOwnedPullCredential(ctx, credential); err != nil {
+						return fleetValidationError(id, key+".pullCredential", err.Error())
+					}
 				}
 			}
 		}
