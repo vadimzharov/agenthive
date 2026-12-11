@@ -1,0 +1,108 @@
+# The Images page
+
+The **Images** page is for building your own toolbox or agent images inside
+the cluster and pushing them to a registry you control. A toolbox image adds
+tools to agents without rebuilding their agent image. The page has three
+tabs: **Recipes**, **Builds**, and **Build target**.
+
+## Set the build target
+
+Open **Build target** and enter a **Registry prefix**, such as
+`registry.example.com/team/project`. Each recipe adds its repository name to
+this prefix. Choose a **Push credential** for a registry account that can
+push to the project, then use **Check access** to check that AgentHive can
+reach it and has push access. Use **New credential** to create a registry
+credential if needed. Save the target when it is ready.
+
+Builds run in the `agenthive-builds` namespace on the architecture reported
+on this tab. The build needs internet access to download base images and
+packages. Kubernetes Jobs and their logs are kept for 24 hours. Build history
+records are kept separately, up to the last 50 builds.
+
+## Create and edit recipes
+
+The **Recipes** tab includes two built-in recipes:
+
+- **Extend the default toolbox** starts from the built-in toolbox and shows
+  how to add tools while preserving its layout.
+- **Full agent-tools Dockerfile** builds the toolbox from its own Dockerfile.
+
+Select **New recipe** to start from either built-in recipe, copy an existing
+recipe, or start with an empty Dockerfile. Give the recipe a name and
+repository. The repository is appended to the build target's registry prefix.
+
+The editor marks changed Dockerfile lines. Use **Save** to save the recipe,
+**Discard** to restore the last saved version, or **Save and build** to save
+and start a build. An edited built-in recipe also has **Reset to default**.
+The side panel lets you set its description, repository, and **Base toolbox**:
+
+- **Built-in toolbox (default)** uses the toolbox image from the running
+  AgentHive version.
+- **Toolbox catalog entry** uses a selected toolbox image. If it was built
+  by this recipe, each new build stacks on the previous image.
+- **Another image** uses an image reference you provide, with an optional
+  **Pull credential** for a private registry.
+- **None: the Dockerfile has its own FROM** leaves base-image selection to
+  the Dockerfile.
+
+### Put toolbox files where agents can use them
+
+AgentHive copies the toolbox image's `/opt/agent-tools` and
+`/opt/agent-tools-root` trees into the agent pod. Put standalone tools in
+`/opt/agent-tools/bin`. Install Alpine packages into the toolbox root with
+`apk add --no-cache --root /opt/agent-tools-root`; a plain `apk add` writes
+into the build image's root filesystem, which is not copied into the agent.
+
+For example, to add the PostgreSQL client to the default toolbox, use:
+
+```dockerfile
+ARG TOOLBOX_IMAGE
+FROM ${TOOLBOX_IMAGE}
+
+RUN apk add --no-cache --root /opt/agent-tools-root postgresql-client \
+    && rm -rf /opt/agent-tools-root/dev
+```
+
+Builds target the nodes' architecture only. The **Extend the default
+toolbox** seed includes these layout rules as a starting point.
+
+## Start and follow builds
+
+Select **Build** beside a recipe to open the Build dialog. Set the **Tag**
+for the image and review its target reference, architecture, and internet
+access requirement, then choose **Start build**. The default tag is based on
+the recipe name and current date and time. Only one build of a recipe can run
+at a time.
+
+The **Builds** tab lists recent builds by recipe, tag, status, starter, start
+time, and duration. Open a row to see its build page, with the current status
+and streamed **Build logs**. While it is running, **Cancel build** stops it.
+After it finishes, choose **Build again** to repeat it or **Open recipe** to
+edit the Dockerfile. When a failure identifies a Dockerfile line, **Open
+recipe** jumps to that line.
+
+After a successful build, the page shows the image reference by tag and by
+digest, each with a copy action. **Add to toolbox catalog** adds the built
+image for agents created later. It does not change the default toolbox or
+agents that already exist. To use it, select its catalog entry on the
+Toolbox row when creating an agent.
+
+Use a **pull-only** registry credential for a private image. AgentHive copies
+the selected pull credential into every agent namespace that uses the image,
+so it should not have permission to push. See [Registry pull credentials on
+the Harness page](harness-page.md#toolbox) for how pull credentials are
+managed.
+
+## Limits and troubleshooting
+
+- Builds need outbound internet access to download their base images and
+  packages. Check cluster egress if a build cannot reach a registry or
+  package source.
+- Only one build per recipe can run at a time. Wait for it to finish or cancel
+  it before starting another.
+- If an agent cannot pull a private toolbox image, its pod can show
+  `ImagePullBackOff`. Add or correct the image's pull credential in the
+  toolbox catalog, then update the agent to apply the change.
+- A build that fails at the `FROM` line may not have permission to pull its
+  base image. Set a **Pull credential** for **Another image**, or select a
+  catalog entry that has a pull credential.
