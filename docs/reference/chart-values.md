@@ -58,6 +58,7 @@ or Kubernetes Secret and key in the AgentHive namespace. See
 | `auth.proxy.sharedSecret.groupsHeader` | `Remote-Groups` |
 | `auth.adminGroups` | `[]` |
 | `auth.adminUsers` | `[]` |
+| `auth.oidc.displayName` | *(empty)* |
 | `auth.oidc.issuerURL` | *(empty)* |
 | `auth.oidc.clientID` | *(empty)* |
 | `auth.oidc.existingSecret` | *(empty)* |
