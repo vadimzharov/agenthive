@@ -232,7 +232,7 @@ export function AgentPicker({ definitions, mode, value, onChange, disabled }) {
               />
             )}
           </div>
-        ))}
+        )}
 
         {showLockedMoreTile && !hasCustoms && (
           <AgentTile
