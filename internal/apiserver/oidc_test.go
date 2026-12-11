@@ -231,23 +231,31 @@ func TestOIDCSessionMissingGroupsAndEmailRejectedWhenRestricted(t *testing.T) {
 	}
 }
 
-func TestOIDCProviderErrorRendersRetry(t *testing.T) {
+func TestOIDCCallbackProviderErrorRedirectsWithFixedCode(t *testing.T) {
 	provider := newFakeOIDCProvider(t)
 	auth := provider.authenticator(t, time.Hour, nil, nil, nil)
 	rec := httptest.NewRecorder()
 	auth.HandleCallback(rec, httptest.NewRequest(http.MethodGet, "/api/auth/oidc/callback?error=access_denied", nil))
-	if rec.Code != http.StatusUnauthorized || !strings.Contains(rec.Body.String(), "Try again") || !strings.Contains(rec.Body.String(), "access_denied") {
-		t.Fatalf("provider error status/body = %d %s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/?signin_error=provider_error" {
+		t.Fatalf("provider error redirect = %d %q", rec.Code, rec.Header().Get("Location"))
 	}
 	malicious := httptest.NewRecorder()
 	auth.HandleCallback(malicious, httptest.NewRequest(http.MethodGet, "/api/auth/oidc/callback?error=%3Cscript%3E&error_description=%3Cscript%3E", nil))
-	if strings.Contains(malicious.Body.String(), "<script>") || !strings.Contains(malicious.Body.String(), "&lt;script&gt;") {
-		t.Fatalf("provider error was not escaped: %s", malicious.Body.String())
+	if malicious.Code != http.StatusFound || malicious.Header().Get("Location") != "/?signin_error=provider_error" || strings.Contains(malicious.Header().Get("Location"), "script") {
+		t.Fatalf("provider details were exposed: %d %q", malicious.Code, malicious.Header().Get("Location"))
 	}
-	withDescription := httptest.NewRecorder()
-	auth.HandleCallback(withDescription, httptest.NewRequest(http.MethodGet, "/api/auth/oidc/callback?error=access_denied&error_description=account%20blocked", nil))
-	if !strings.Contains(withDescription.Body.String(), "access_denied") || !strings.Contains(withDescription.Body.String(), "account blocked") {
-		t.Fatalf("provider error details are missing: %s", withDescription.Body.String())
+	if strings.Contains(malicious.Body.String(), "script") {
+		t.Fatalf("provider details appeared in body: %s", malicious.Body.String())
+	}
+}
+
+func TestOIDCCallbackExpiredRedirectCode(t *testing.T) {
+	provider := newFakeOIDCProvider(t)
+	auth := provider.authenticator(t, time.Hour, nil, nil, nil)
+	rec := httptest.NewRecorder()
+	auth.HandleCallback(rec, httptest.NewRequest(http.MethodGet, "/api/auth/oidc/callback", nil))
+	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/?signin_error=expired" {
+		t.Fatalf("missing state redirect = %d %q", rec.Code, rec.Header().Get("Location"))
 	}
 }
 
@@ -273,8 +281,8 @@ func TestOIDCStateAndNonceMismatch(t *testing.T) {
 			callback.AddCookie(cookie)
 			rec := httptest.NewRecorder()
 			auth.HandleCallback(rec, callback)
-			if rec.Code != http.StatusUnauthorized || !strings.Contains(rec.Body.String(), "Try again") {
-				t.Fatalf("callback status/body = %d %s", rec.Code, rec.Body.String())
+			if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/?signin_error=expired" {
+				t.Fatalf("callback redirect = %d %q", rec.Code, rec.Header().Get("Location"))
 			}
 		})
 	}
@@ -293,8 +301,8 @@ func TestOIDCCallbackNoValidTokenRendersRetry(t *testing.T) {
 	callback.AddCookie(&http.Cookie{Name: oidcStateCookie, Value: stateCookie})
 	rec := httptest.NewRecorder()
 	auth.HandleCallback(rec, callback)
-	if rec.Code != http.StatusUnauthorized || !strings.Contains(rec.Body.String(), "Try again") {
-		t.Fatalf("callback status/body = %d %s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/?signin_error=failed" {
+		t.Fatalf("callback redirect = %d %q", rec.Code, rec.Header().Get("Location"))
 	}
 }
 
@@ -321,8 +329,12 @@ func TestOIDCRejectsWrongAudienceExpiredAndDisallowed(t *testing.T) {
 			callback.AddCookie(&http.Cookie{Name: oidcStateCookie, Value: stateCookie})
 			rec := httptest.NewRecorder()
 			auth.HandleCallback(rec, callback)
-			if rec.Code != http.StatusUnauthorized {
-				t.Fatalf("callback status = %d, want unauthorized (%s)", rec.Code, rec.Body.String())
+			want := "/?signin_error=failed"
+			if test.name == "not allowed" {
+				want = "/?signin_error=not_allowed"
+			}
+			if rec.Code != http.StatusFound || rec.Header().Get("Location") != want {
+				t.Fatalf("callback redirect = %d %q, want %q", rec.Code, rec.Header().Get("Location"), want)
 			}
 		})
 	}

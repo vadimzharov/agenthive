@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"html"
 	"log"
 	"net"
 	"net/http"
@@ -360,14 +359,19 @@ func (a *OIDCAuthenticator) callbackErrorStatus(w http.ResponseWriter, reason st
 
 func (a *OIDCAuthenticator) callbackErrorDetails(w http.ResponseWriter, reason string, status int, providerCode, providerDescription, subject string) {
 	log.Printf("oidc: sign-in refused sub=%q reason=%q error=%q error_description=%q", subject, reason, providerCode, providerDescription)
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(status)
-	_, _ = fmt.Fprintf(w, "<!doctype html><html><head><title>Sign-in failed</title></head><body><h1>Sign-in failed</h1><p>%s</p>", html.EscapeString(reason))
-	if providerCode != "" {
-		_, _ = fmt.Fprintf(w, "<p>Identity provider error: %s</p>", html.EscapeString(providerCode))
+	_ = status // Callback failures always return to the sign-in page.
+	code := "failed"
+	switch {
+	case providerCode != "":
+		code = "provider_error"
+	case strings.Contains(strings.ToLower(reason), "not allowed"):
+		code = "not_allowed"
+	case strings.Contains(strings.ToLower(reason), "expired") || strings.Contains(strings.ToLower(reason), "could not be verified"):
+		code = "expired"
 	}
-	_, _ = fmt.Fprint(w, "<a href=\"/api/auth/oidc/login\">Try again</a></body></html>")
+	w.Header().Set("Location", "/?signin_error="+code)
+	w.WriteHeader(http.StatusFound)
 }
 
 func (a *OIDCAuthenticator) mintSession(id Identity) (string, error) {
