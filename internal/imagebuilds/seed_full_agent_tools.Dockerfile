@@ -104,9 +104,9 @@ RUN rm -rf /opt/agent-tools-root/lib/apk/exec
 # apk writes *absolute* symlinks into the alternate root
 # (usr/bin/go -> /usr/lib/go/bin/go). Once the tree is copied/mounted
 # under /opt/agent-tools/root (or /mnt/agent-tools-image/...) those
-# targets don't exist in the vendor image, so the links dangle (issue #55).
-# Rewrite every absolute link whose target exists *inside* the root into an
-# equivalent relative one, so it resolves under any prefix.
+# targets don't exist in the vendor image, so the links dangle (issue
+# #55). Rewrite every absolute link whose target exists *inside* the
+# root into an equivalent relative one, so it resolves under any prefix.
 RUN set -eu; \
     cd /opt/agent-tools-root; \
     find . -type l | while IFS= read -r link; do \

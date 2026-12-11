@@ -48,11 +48,8 @@ func decorate(recipe Recipe) Recipe {
 
 func (s *Store) Seed(ctx context.Context) error {
 	cms := s.client.CoreV1().ConfigMaps(s.namespace)
-	_, err := cms.Get(ctx, ImageRecipesConfigMapName, metav1.GetOptions{})
-	if err == nil {
-		return nil
-	}
-	if !apierrors.IsNotFound(err) {
+	cm, err := cms.Get(ctx, ImageRecipesConfigMapName, metav1.GetOptions{})
+	if err != nil && !apierrors.IsNotFound(err) {
 		return err
 	}
 	data := make(map[string]string, len(Seeds()))
@@ -63,10 +60,27 @@ func (s *Store) Seed(ctx context.Context) error {
 		}
 		data[seed.Name] = string(encoded)
 	}
-	_, err = cms.Create(ctx, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: ImageRecipesConfigMapName, Namespace: s.namespace}, Data: data}, metav1.CreateOptions{})
-	if apierrors.IsAlreadyExists(err) {
+	if apierrors.IsNotFound(err) {
+		_, err = cms.Create(ctx, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: ImageRecipesConfigMapName, Namespace: s.namespace}, Data: data}, metav1.CreateOptions{})
+		if apierrors.IsAlreadyExists(err) {
+			return s.Seed(ctx)
+		}
+		return err
+	}
+	if cm.Data == nil {
+		cm.Data = make(map[string]string, len(data))
+	}
+	changed := false
+	for name, recipe := range data {
+		if _, exists := cm.Data[name]; !exists {
+			cm.Data[name] = recipe
+			changed = true
+		}
+	}
+	if !changed {
 		return nil
 	}
+	_, err = cms.Update(ctx, cm, metav1.UpdateOptions{})
 	return err
 }
 
