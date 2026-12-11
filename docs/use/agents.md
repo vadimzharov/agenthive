@@ -20,7 +20,9 @@ and **Memory · now / limit** cells. CPU shows a sparkline and the latest
 usage for the agent container. Memory shows its working set against its
 container limit; the bar turns amber at 90% or more. If the container has no
 memory limit, only its current value appears. Stopped and finished agents
-show a dash. Select either usage cell to open the agent's Metrics tab. These
+show a dash. Task-mode agents also show a dash, including while their task pod
+is running, because the list cells summarize the persistent agent container
+only. Select either usage cell to open the agent's Metrics tab. These
 cells disappear when metrics are disabled or unavailable. Metrics are
 collected at the configured interval. For details, see the
 [API guide](../api/guides/working-with-agents.md#agent-metrics).
