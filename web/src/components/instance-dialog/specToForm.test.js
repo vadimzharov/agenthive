@@ -22,13 +22,13 @@ test("spec prefill preserves edit settings and template prefill resets name and 
   assert.deepEqual(edit.customEnv, spec.env);
   assert.deepEqual(edit.nodeSelectorRows, [{ key: "zone", value: "west" }]);
   assert.equal(edit.opencodeConfigJson, "{}");
-  assert.deepEqual(edit.repos.map(({ url, ref }) => ({ url, ref })), [{ url: spec.repos[0].url, ref: "main" }]);
 
   const template = templateInstanceToForm(spec, empty);
   assert.equal(template.name, "");
   assert.equal(template.ingressHost, "");
   assert.equal(template.restoreConfigFrom, "saved-config");
   assert.equal(template.llmModels, "one\ntwo");
+  assert.deepEqual(template.repos.map(({ url, ref }) => ({ url, ref })), [{ url: spec.repos[0].url, ref: "main" }]);
   assert.deepEqual(template.customEnv, spec.env);
   assert.deepEqual(template.nodeSelectorRows, [{ key: "zone", value: "west" }]);
 });
