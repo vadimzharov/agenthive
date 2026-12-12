@@ -430,6 +430,12 @@ Post-upgrade actions agreed in step 4:
   read `GET /api/settings/harness-tool-images`, append the new entry with
   `isDefault: true` (set the old one to `false`), and `PUT` the whole list
   back.
+- **Toolbox catalog entries (v0.8.3):** new installs get Developer,
+  Minimal and Kubernetes, with Developer as the default. Existing installs
+  get Minimal and Kubernetes added once, keeping the current default; an
+  entry an admin deletes stays deleted. If the cluster pulls through a
+  registry mirror, mirror the Minimal and Kubernetes images too, or remove
+  those entries from the Harness toolbox catalog.
 - **Crossing v0.3.0:** migrate the instances created before it, with
   [`agentic-migrate-v0.3.md`](agentic-migrate-v0.3.md).
 - **Agent runtime introduced:** for each instance the user chose in step 4,
@@ -605,6 +611,11 @@ helm rollback "$REL" <previous-revision> -n "$NS" --wait --timeout 5m
 
 Then repeat the step 8 checks against the old version. Restore the backed-up
 values file too, so it matches what's running.
+
+**Rolling back to v0.8.2 or older:** before running `helm rollback`, open
+**Harness → Toolbox**, clear **Tools provided** on every toolbox entry, and
+save. Those versions cannot read catalogs that contain command lists, which
+would prevent agents from being created after rollback.
 
 **Rolling back from v0.4.0 across the `AgentInstance` migration** (to
 v0.3.x) brings the old `instance-<name>` ConfigMaps back into use as they
