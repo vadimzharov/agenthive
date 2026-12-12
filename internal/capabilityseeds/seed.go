@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 	"text/template"
@@ -50,6 +51,9 @@ var registrySeed string
 //go:embed seeds/web-share.yaml
 var webShareSeed string
 
+//go:embed seeds/telegram.yaml
+var telegramSeed string
+
 func Seeds() []Seed {
 	return []Seed{
 		{ID: "k8s-awareness", YAML: k8sAwarenessSeed},
@@ -57,6 +61,7 @@ func Seeds() []Seed {
 		{ID: "k8s-sandbox", YAML: k8sSandboxSeed},
 		{ID: "registry", YAML: registrySeed},
 		{ID: "web-share", YAML: webShareSeed},
+		{ID: "telegram", YAML: telegramSeed},
 	}
 }
 
@@ -253,8 +258,24 @@ func ValidateCapability(cap *v1alpha1.AgentCapability, all []v1alpha1.AgentCapab
 	return condition
 }
 
+var envKeyPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
 func validateSpec(spec v1alpha1.AgentCapabilitySpec) []string {
 	var errs []string
+	if spec.Requires != nil {
+		seen := map[string]bool{}
+		for _, key := range spec.Requires.EnvCredentialKeys {
+			if !envKeyPattern.MatchString(key) {
+				errs = append(errs, fmt.Sprintf("invalid envCredentialKeys name %q", key))
+			} else if seen[key] {
+				errs = append(errs, fmt.Sprintf("duplicate envCredentialKeys name: %s", key))
+			}
+			seen[key] = true
+			if platformenv.IsManaged(key) {
+				errs = append(errs, fmt.Sprintf("envCredentialKeys name %q is managed by AgentHive", key))
+			}
+		}
+	}
 	if spec.Agent != nil {
 		for _, env := range spec.Agent.Env {
 			if platformenv.IsManaged(env.Name) {

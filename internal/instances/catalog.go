@@ -58,9 +58,10 @@ type DefinitionStatus struct {
 
 // CapabilityRequires describes what a capability depends on.
 type CapabilityRequires struct {
-	Toolbox           bool    `json:"toolbox"`
-	AdminOnly         bool    `json:"adminOnly"`
-	KubernetesVersion *string `json:"kubernetesVersion,omitempty"`
+	Toolbox           bool     `json:"toolbox"`
+	EnvCredentialKeys []string `json:"envCredentialKeys,omitempty"`
+	AdminOnly         bool     `json:"adminOnly"`
+	KubernetesVersion *string  `json:"kubernetesVersion,omitempty"`
 }
 
 // CapabilityCompat describes which agent types and modes a capability supports.
