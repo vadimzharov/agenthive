@@ -66,7 +66,7 @@ and source filters, a **Needs attention** toggle with a count, and a **Namespace
 button. **New capability** is disabled for now: custom
 capabilities aren't available yet.
 
-Capabilities are grouped by category (DEV TOOLS, BUILD & SHIP, …). Each
+Capabilities are grouped by category (DEV TOOLS, BUILD & SHIP, COLLABORATION, …). Each
 row shows the capability's hex label, display name, tier and source chips,
 summary, "Used by N agents", a status pill (Valid, Not In Use, Edited,
 Newer built-in, Invalid), and a chevron to open the detail view.
@@ -119,7 +119,8 @@ run Update (or Update all) to apply it. The modes:
 
 See the [security reference](../reference/security.md#per-component-privilege-table)
 for what each mode runs with. The **Kubernetes sandbox** keeps its quota and auto-delete
-setting in its fleet settings too.
+setting in its fleet settings too. The **Telegram** capability has a
+**Hive label** fleet setting (default `TG`, up to 6 characters).
 
 ### Definition tab (extensions)
 
