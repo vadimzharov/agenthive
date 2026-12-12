@@ -3,9 +3,10 @@
 # screenshots show. Run it against a fresh install that nobody else uses:
 # it adds users, credentials, repositories, skills and agents.
 #
-#   seed.sh none    # while the install runs with auth.mode=none
-#   seed.sh local   # after switching the same install to auth.mode=local
-#   seed.sh access  # AgentHive access parent and children, terminal tabs (auth.mode=local)
+#   seed.sh none       # while the install runs with auth.mode=none
+#   seed.sh local      # after switching the same install to auth.mode=local
+#   seed.sh access     # AgentHive access parent and children, terminal tabs (auth.mode=local)
+#   seed.sh templates  # personal & shared templates, orchestrator, agent from template (auth.mode=local)
 #
 # Environment:
 #   AH_URL            AgentHive base URL, e.g. http://localhost:8090 (a port-forward)
@@ -290,6 +291,70 @@ retain_agent() {
   wait_phase alice scratch-pad Running
 }
 
+# --- Agent Templates (#916) ---------------------------------------------------
+# Creates templates and related agents for the Templates page screenshots.
+# Needs auth.mode=local and seed.sh local's users.
+seed_templates() {
+  : "${DEMO_PASSWORD:?set DEMO_PASSWORD}"
+  local admin_pw go_fixer_id image_builder_id
+
+  admin_pw=$($KUBECTL -n "$AH_NAMESPACE" get secret agenthive-initial-admin -o jsonpath='{.data.password}' | base64 -d)
+  login admin "$admin_pw"
+  add_users
+  login alice "$DEMO_PASSWORD"
+
+  # 1. Personal template: go-fixer (opencode, toolbox + terminal, open repos with allowed list, open tags)
+  api alice POST /api/templates "$(jq -n --arg repo "${DEMO_REPO_URL:-git@github.com:example-org/web-app.git}" '{
+    name: "go-fixer",
+    description: "Fix Go code in a repository",
+    instance: {
+      agentType: "opencode",
+      capabilities: { toolbox: {}, terminal: {} }
+    },
+    parameters: [
+      { field: "repos", allowed: [{ url: $repo, branch: "main" }] },
+      { field: "tags" }
+    ]
+  }')" >/dev/null
+
+  # 2. Shared template: image-builder (codex, toolbox + buildkit, no open fields)
+  api admin POST /api/templates "$(jq -n '{
+    name: "image-builder",
+    shared: true,
+    description: "Build container images with BuildKit",
+    instance: {
+      agentType: "codex",
+      capabilities: { toolbox: {}, buildkit: {} }
+    }
+  }')" >/dev/null
+
+  # 3. Orchestrator with agenthive-access limited to go-fixer
+  go_fixer_id=$(api alice GET /api/templates | jq -r '.[] | select(.name=="go-fixer") | .id')
+  api alice POST /api/instances "$(jq -n --arg tpl "$go_fixer_id" '{
+    name: "pr-orchestrator",
+    agentType: "claude",
+    capabilities: {
+      toolbox: {},
+      "agenthive-access": {
+        maxChildren: 3,
+        children: { source: "templates", templates: [$tpl] }
+      }
+    }
+  }')" >/dev/null
+  wait_phase alice pr-orchestrator Running
+
+  # 4. Agent created from go-fixer template
+  api alice POST /api/instances "$(jq -n --arg tpl "$go_fixer_id" --arg repo "${DEMO_REPO_URL:-git@github.com:example-org/web-app.git}" '{
+    name: "go-fixer-demo",
+    templateId: $tpl,
+    parameters: {
+      repos: [{ url: $repo }],
+      tags: ["team:backend"]
+    }
+  }')" >/dev/null
+  wait_phase alice go-fixer-demo Running
+}
+
 case "${1:-}" in
   call) shift; call "$@" ;;
   retain-agent) retain_agent ;;
@@ -303,5 +368,6 @@ case "${1:-}" in
   unshare) unshare ;;
   delete-old-key) delete_old_key ;;
   edit-skill) edit_skill ;;
-  *) echo "usage: $0 none|tags|local|unshare|delete-old-key|edit-skill|call <user> <METHOD> <path> [json]|restart <user> <agent>" >&2; exit 2 ;;
+  templates) seed_templates ;;
+  *) echo "usage: $0 none|tags|local|unshare|delete-old-key|edit-skill|templates|call <user> <METHOD> <path> [json]|restart <user> <agent>" >&2; exit 2 ;;
 esac
