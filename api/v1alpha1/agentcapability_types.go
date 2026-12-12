@@ -142,6 +142,11 @@ type CapabilityRequiresSpec struct {
 	// AdminOnly means only admins can attach this capability.
 	// +optional
 	AdminOnly bool `json:"adminOnly,omitempty"`
+
+	// Tools lists commands required from the agent-tools toolbox.
+	// +optional
+	// +listType=atomic
+	Tools []string `json:"tools,omitempty"`
 }
 
 // SettingSpec describes one fleet or per-instance setting.

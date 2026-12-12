@@ -53,6 +53,7 @@ func capabilityToInfo(cap *v1alpha1.AgentCapability, isAdmin bool, gating UserFi
 		info.Requires = &CapabilityRequires{
 			Toolbox:   cap.Spec.Requires.Toolbox,
 			AdminOnly: cap.Spec.Requires.AdminOnly,
+			Tools:     append([]string(nil), cap.Spec.Requires.Tools...),
 		}
 	}
 

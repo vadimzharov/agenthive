@@ -791,7 +791,7 @@ func (s *AgentSettingsStore) GetHarnessToolImages(ctx context.Context) ([]Harnes
 	if repository == "" || tag == "" {
 		return []HarnessToolImage{}, nil
 	}
-	seeded := []HarnessToolImage{{Name: "Developer", Repository: repository, Tag: tag, IsDefault: true, Description: "Full development toolbox."}}
+	seeded := []HarnessToolImage{{Name: "Developer", Repository: repository, Tag: tag, IsDefault: true, Description: "Full development toolbox.", Tools: []string{"git", "ssh", "gh", "curl", "jq", "node", "buildctl", "kubectl", "helm"}}}
 	seeded = append(seeded, shippedToolboxEntries...)
 	if err := s.SetHarnessToolImages(ctx, seeded); err != nil {
 		return nil, fmt.Errorf("seeding initial harness tool catalog: %w", err)
