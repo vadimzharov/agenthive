@@ -304,12 +304,14 @@ seed_templates() {
   login alice "$DEMO_PASSWORD"
 
   # 1. Personal template: go-fixer (opencode, toolbox + terminal, open repos with allowed list, open tags)
-  api alice POST /api/templates "$(jq -n --arg repo "${DEMO_REPO_URL:-git@github.com:example-org/web-app.git}" '{
+  local ssh_id; ssh_id=$(cred_id alice github-deploy-key)
+  api alice POST /api/templates "$(jq -n --arg repo "${DEMO_REPO_URL:-git@github.com:example-org/web-app.git}" --arg ssh "$ssh_id" '{
     name: "go-fixer",
     description: "Fix Go code in a repository",
     instance: {
       agentType: "opencode",
-      capabilities: { toolbox: {}, terminal: {} }
+      capabilities: { toolbox: {}, terminal: {} },
+      sshCredentialId: $ssh
     },
     parameters: [
       { field: "repos", allowed: [{ url: $repo, branch: "main" }] },
