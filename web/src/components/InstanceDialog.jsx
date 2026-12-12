@@ -1844,6 +1844,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     configSummary={(id) => (id === "toolbox" ? toolboxSummary : "")}
                     isChild={!!instance?.spec?.parentId}
                     instanceId={instance?.spec?.id}
+                    templateOwner={isAdmin && instance?.spec?.owner && instance.spec.owner !== user?.subject ? instance.spec.owner : undefined}
                   />
                 )}
 

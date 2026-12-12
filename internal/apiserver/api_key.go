@@ -25,8 +25,28 @@ type APIKeyAuthenticator struct {
 
 type InstanceKeyResolution struct {
 	Owner, Email, ParentID string
+	ChildrenSource         string
+	ChildTemplates         []string
 	Enabled, Exists        bool
 }
+
+type instanceKeyResolutionContextKey struct{}
+
+func withInstanceKeyResolution(ctx context.Context, resolution InstanceKeyResolution, valid bool) context.Context {
+	return context.WithValue(ctx, instanceKeyResolutionContextKey{}, struct {
+		Resolution InstanceKeyResolution
+		Valid      bool
+	}{resolution, valid})
+}
+
+func instanceKeyResolutionFromContext(ctx context.Context) (InstanceKeyResolution, bool, bool) {
+	value, ok := ctx.Value(instanceKeyResolutionContextKey{}).(struct {
+		Resolution InstanceKeyResolution
+		Valid      bool
+	})
+	return value.Resolution, value.Valid, ok
+}
+
 type InstanceKeyResolver interface {
 	ResolveInstanceKey(context.Context, string) (InstanceKeyResolution, error)
 }

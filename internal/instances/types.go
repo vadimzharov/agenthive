@@ -608,6 +608,7 @@ type Toleration struct {
 type CreateRequest struct {
 	ParentID           string   `json:"-"`
 	Template           string   `json:"-"`
+	TemplateID         string   `json:"-"`
 	Tags               []string `json:"tags,omitempty"`
 	Env                []EnvVar `json:"env,omitempty"`
 	DeletionProtection bool     `json:"deletionProtection,omitempty"`

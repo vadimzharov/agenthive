@@ -2647,6 +2647,9 @@ paths:
         Submits a non-interactive task to a running persistent agent.
         `instructions` is required (1 byte to 64 KiB, valid UTF-8).
         `repos` entries require toolbox and an attached SSH credential.
+        For instance keys in template mode, `repos` must be omitted or empty;
+        children use the repositories in their template. `continueTask`,
+        `handoff`, `workdir`, and `timeoutSeconds` remain available.
         `workdir` defaults to `/workspace/tasks/<task-id>`.
         `timeoutSeconds` defaults to 3600 (1-86400).
         `continueTask` resumes a terminal task's captured session on this same instance;
@@ -4310,7 +4313,7 @@ paths:
       x-agenthive-access-level: user
       x-agenthive-read-only-api-key-allowed: true
       summary: List visible templates
-      description: Lists personal templates owned by the caller and shared templates; admins see all and may filter by owner.
+      description: Lists personal templates owned by the caller and shared templates; admins see all and may filter by owner. Instance-scoped orchestrator keys in template mode see only their allowlisted templates.
       tags: [Templates]
       security: [{cookieAuth: []}, {apiKeyAuth: []}]
       parameters:
@@ -4363,7 +4366,7 @@ paths:
       x-agenthive-access-level: user
       x-agenthive-read-only-api-key-allowed: true
       summary: Get a template
-      description: Returns a personal template to its owner or an admin, and a shared template to any user.
+      description: Returns a personal template to its owner or an admin, and a shared template to any user. Instance-scoped orchestrator keys in template mode receive 404 for templates outside their allowlist.
       tags: [Templates]
       security: [{cookieAuth: []}, {apiKeyAuth: []}]
       responses:
@@ -4374,6 +4377,7 @@ paths:
               schema: {$ref: '#/components/schemas/AgentTemplate'}
         "401": {$ref: '#/components/responses/Unauthorized'}
         "404": {$ref: '#/components/responses/NotFound'}
+        "409": {$ref: '#/components/responses/Conflict'}
         "500": {$ref: '#/components/responses/InternalError'}
     put:
       operationId: updateTemplate
@@ -4405,13 +4409,14 @@ paths:
       x-agenthive-access-level: user
       x-agenthive-read-only-api-key-allowed: false
       summary: Delete a template
-      description: Deletes a personal template owned by the caller; only admins can delete shared templates.
+      description: Deletes a personal template owned by the caller; only admins can delete shared templates. Returns 409 while any orchestrator allowlist references it, naming visible orchestrators and counting hidden ones.
       tags: [Templates]
       security: [{cookieAuth: []}, {apiKeyAuth: []}]
       responses:
         "204": {description: Template deleted.}
         "401": {$ref: '#/components/responses/Unauthorized'}
         "404": {$ref: '#/components/responses/NotFound'}
+        "409": {$ref: '#/components/responses/Conflict'}
         "500": {$ref: '#/components/responses/InternalError'}
 
   /api/repositories:
@@ -6669,7 +6674,7 @@ components:
           description: Setting key name.
         type:
           type: string
-          description: JSON type of the value (e.g. `string`, `integer`, `boolean`, `enum`).
+          description: JSON type of the value (e.g. `string`, `integer`, `boolean`, `enum`, `object`).
         default:
           description: >
             Default value for the setting. May be any JSON value: string,
@@ -7760,7 +7765,7 @@ components:
             terminal with its surface under `tty`; `buildkit` runs buildkitd
             in a separate `hive-<id>-build` namespace, and
             `registryCredentialIds` attaches registry credentials for pushes;
-            `registry` is an in-namespace unauthenticated registry;
+            `agenthive-access` accepts `maxChildren` and `children`, whose shape is `{source: any|templates, templates: [template-id, ...]}`; `templates` mode requires at least one template available to the agent owner. `registry` is an in-namespace unauthenticated registry;
             `k8s-sandbox` grants the scoped sandbox role; `k8s-awareness`
             adds a skill. Example:
             `{"toolbox": {}, "browser": {"web": {"external": true, "host": "b.example.com"}}, "buildkit": {"registryCredentialIds": ["<credential-id>"]}}`.
@@ -9305,7 +9310,7 @@ components:
           items: {$ref: '#/components/schemas/AgentTemplateParameter'}
     AgentTemplate:
       type: object
-      required: [id, name, owner, shared, description, instance, parameters, updatedBy, updatedAt]
+      required: [id, name, owner, shared, description, instance, parameters, updatedBy, updatedAt, usedBy]
       properties:
         id: {type: string, description: Random stable template ID.}
         name: {type: string}
@@ -9320,6 +9325,10 @@ components:
           items: {$ref: '#/components/schemas/AgentTemplateParameter'}
         updatedBy: {type: string}
         updatedAt: {type: [string, 'null'], format: date-time}
+        usedBy:
+          type: array
+          items: {type: string}
+          description: Visible orchestrators whose template allowlist includes this template.
     AgentTemplateParameter:
       type: object
       additionalProperties: false
