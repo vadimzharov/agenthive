@@ -1282,6 +1282,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
             stepStatus={stepStatuses}
             stepChanged={STEPS.map((_, i) => stepChanged(i))}
             visitedSteps={[...visitedSteps]}
+            templateMode={!!templateMode}
+            templateTitle={templateMode?.template ? "Edit template" : "New template"}
             templateControls={!editingName && !templateMode ? <div className="inline-flex rounded-md border border-border p-0.5"><button type="button" onClick={() => setCreateView("blank")} className={`rounded px-2 py-1 text-xs ${createView === "blank" ? "bg-accent/15 text-accent" : "text-muted-foreground"}`}>Blank</button><button type="button" onClick={() => setCreateView("template")} className={`rounded px-2 py-1 text-xs ${createView === "template" ? "bg-accent/15 text-accent" : "text-muted-foreground"}`}>From template</button></div> : null}
           >
             <DialogBody className="flex flex-col px-0 pb-0 sm:min-h-0 sm:flex-1">
