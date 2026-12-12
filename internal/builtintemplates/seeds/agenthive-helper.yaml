@@ -1,0 +1,24 @@
+apiVersion: agenthive.io/v1alpha1
+kind: AgentTemplate
+metadata:
+  name: tpl-builtin-agenthive-helper
+spec:
+  name: AgentHive helper
+  owner: agenthive:builtin
+  description: Answer AgentHive questions using the documentation served by this install.
+  instance:
+    agentType: opencode
+    mode: persistent
+    capabilities:
+      toolbox:
+        image: Minimal
+      agenthive-docs: {}
+  parameters:
+    - field: credentials
+      needs:
+        - id: model
+          label: Model API key
+          kind: env
+          anyKeys: [LLM_API_KEY, ANTHROPIC_API_KEY, OPENAI_API_KEY]
+          help: Use an LLM gateway or log in from the terminal.
+    - field: llmGateway

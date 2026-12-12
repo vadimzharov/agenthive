@@ -425,6 +425,8 @@ func (s *Server) routes() {
 	s.route("GET /api/templates/{id}", user, s.handleGetTemplate)
 	s.route("PUT /api/templates/{id}", user, s.handleUpdateTemplate)
 	s.route("DELETE /api/templates/{id}", user, s.handleDeleteTemplate)
+	s.route("POST /api/templates/{id}/reset", user, s.handleResetTemplate)
+	s.route("PUT /api/templates/{id}/hidden", user, s.handleSetTemplateHidden)
 
 	s.route("GET /api/agent-defaults", user, s.handleGetAgentDefaults)
 	s.route("PUT /api/agent-defaults", admin, s.handleSetAgentDefaults)

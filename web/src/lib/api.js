@@ -244,6 +244,8 @@ export const api = {
     method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
   }),
   deleteTemplate: (id) => request(`/api/templates/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  resetTemplate: (id) => request(`/api/templates/${encodeURIComponent(id)}/reset`, { method: "POST" }),
+  setTemplateHidden: (id, hidden) => request(`/api/templates/${encodeURIComponent(id)}/hidden`, { method: "PUT", body: JSON.stringify({ hidden }) }),
   listPullCandidateCredentials: () => request("/api/credentials?kind=registry&pullCandidates=true"),
   createCredential: (payload) =>
     request("/api/credentials", {

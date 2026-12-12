@@ -1,11 +1,16 @@
-export function templateUseReason(template, { user, gatingSettings } = {}) {
+export function templateUseReason(template, { user, gatingSettings, toolboxImages = [] } = {}) {
   if (!template) return "Pick a template first.";
-  if (user?.role === "admin") return "";
   const spec = template.instance || {};
+  const unavailable = [];
+  if (template.builtIn && spec.capabilities?.toolbox?.image && !toolboxImages.some((image) => image.name === spec.capabilities.toolbox.image)) unavailable.push(`toolbox image “${spec.capabilities.toolbox.image}”`);
+  if (spec.capabilities?.["agenthive-access"] && (user?.mode === "none" || gatingSettings?.authMode === "none")) unavailable.push("sign-in");
+  if (unavailable.length) return `This template cannot be used because ${unavailable.join(" and ")} is unavailable.`;
+  if (user?.role === "admin") return "";
   const fields = [];
   const caps = spec.capabilities || {};
   if (caps.buildkit && gatingSettings?.allowBuildkit !== true) fields.push("BuildKit");
   if (caps["k8s-sandbox"] && gatingSettings?.allowK8sSandbox !== true) fields.push("Kubernetes sandbox");
+  if (caps["k8s-awareness"] && gatingSettings?.allowK8sAwareness === false) fields.push("Kubernetes awareness");
   const runtimeClass = spec.runtimeClassName || spec.runtimeClass;
   if (runtimeClass && gatingSettings?.allowedRuntimeClasses &&
       !gatingSettings.allowedRuntimeClasses.includes(runtimeClass) &&
@@ -15,11 +20,20 @@ export function templateUseReason(template, { user, gatingSettings } = {}) {
 
 export function groupAndSearchTemplates(templates = [], search = "") {
   const q = search.trim().toLocaleLowerCase();
-  const matches = templates.filter((t) => !q || `${t.name || ""} ${t.description || ""} ${t.instance?.agentType || ""} ${t.instance?.mode || ""}`.toLocaleLowerCase().includes(q));
+  const matches = templates.filter((t) => !t.hidden && (!q || `${t.name || ""} ${t.description || ""} ${t.instance?.agentType || ""} ${t.instance?.mode || ""}`.toLocaleLowerCase().includes(q)));
   return {
-    mine: matches.filter((t) => !t.shared),
-    shared: matches.filter((t) => t.shared),
+    builtIn: matches.filter((t) => t.builtIn),
+    mine: matches.filter((t) => !t.builtIn && !t.shared),
+    shared: matches.filter((t) => !t.builtIn && t.shared),
   };
+}
+
+export function initialTemplateParameters(template) {
+  const values = {};
+  if (template?.parameters?.some((parameter) => parameter.field === "taskInstructions") && template.instance?.taskInstructions) {
+    values.taskInstructions = template.instance.taskInstructions;
+  }
+  return values;
 }
 
 export function buildTemplateDeployBody(template, name, values = {}) {
@@ -61,7 +75,11 @@ export function missingRequiredTemplateCredentials(template, values = {}, creden
   });
 }
 
-export function gatewayToPreselect(templateId, gateways, selected, alreadyPreselected) {
+// Only opencode: Claude Code and Codex often use a direct API key or login,
+// which a preselected gateway would send to the wrong place.
+export function gatewayToPreselect(template, gateways, selected, alreadyPreselected) {
+  const templateId = template?.id;
+  if ((template?.instance?.agentType || "opencode") !== "opencode" || template?.instance?.llmBaseUrl) return "";
   if (!templateId || alreadyPreselected.has(templateId) || gateways.length !== 1) return "";
   alreadyPreselected.add(templateId);
   return selected || gateways[0].name;

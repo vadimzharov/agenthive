@@ -77,6 +77,45 @@ func TestAgentHiveChartCiliumRBAC(t *testing.T) {
 	}
 }
 
+func TestAgentHiveChartRoleCanUpdateTemplateStatus(t *testing.T) {
+	out, err := renderAgentHiveChartNP(t, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, doc := range out {
+		if !strings.HasSuffix(name, "/role.yaml") {
+			continue
+		}
+		var role rbacv1.Role
+		if err := yaml.Unmarshal([]byte(doc), &role); err != nil {
+			t.Fatal(err)
+		}
+		for _, rule := range role.Rules {
+			for _, resource := range rule.Resources {
+				if resource == "agenttemplates/status" {
+					for _, verb := range []string{"get", "update", "patch"} {
+						if !chartRuleHasVerb(rule.Verbs, verb) {
+							t.Fatalf("agenttemplates/status is missing %q verb: %v", verb, rule.Verbs)
+						}
+					}
+					return
+				}
+			}
+		}
+		t.Fatal("rendered Role does not allow updating agenttemplates/status")
+	}
+	t.Fatal("role.yaml not rendered")
+}
+
+func chartRuleHasVerb(values []string, want string) bool {
+	for _, value := range values {
+		if value == want {
+			return true
+		}
+	}
+	return false
+}
+
 func TestAgentHiveChartNetworkPolicyEnv(t *testing.T) {
 	out, err := renderAgentHiveChartNP(t, map[string]any{
 		"mode":        "restricted-cilium",

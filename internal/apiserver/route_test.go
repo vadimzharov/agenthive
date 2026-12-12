@@ -331,6 +331,8 @@ var goldenRoutes = []struct {
 	{"GET /api/templates/{id}", user, false},
 	{"PUT /api/templates/{id}", user, false},
 	{"DELETE /api/templates/{id}", user, false},
+	{"POST /api/templates/{id}/reset", user, false},
+	{"PUT /api/templates/{id}/hidden", user, false},
 	{"GET /api/agent-defaults", user, false},
 	{"PUT /api/agent-defaults", admin, false},
 	{"GET /api/agent-resource-defaults", user, false},
