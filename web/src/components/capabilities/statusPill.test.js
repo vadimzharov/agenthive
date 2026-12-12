@@ -10,7 +10,7 @@ test("statusPillInfo: invalid takes priority", () => {
 
 test("statusPillInfo: newer built-in when modified and newer", () => {
   const pill = statusPillInfo({ valid: true, modified: true, newerBuiltInAvailable: true }, true, 2);
-  assert.strictEqual(pill.label, "Newer built-in");
+  assert.strictEqual(pill.label, "Newer built-in available");
   assert.ok(pill.className.includes("amber"));
 });
 
@@ -45,7 +45,7 @@ test("statusPillInfo: invalid overrides not in use", () => {
 
 test("statusPillInfo: newer built-in overrides not in use", () => {
   const pill = statusPillInfo({ valid: true, modified: true, newerBuiltInAvailable: true }, false, 0);
-  assert.strictEqual(pill.label, "Newer built-in");
+  assert.strictEqual(pill.label, "Newer built-in available");
 });
 
 test("statusPillInfo: core skill newer built-in marker", () => {
@@ -59,3 +59,10 @@ test("statusPillInfo: edited core skill marker", () => {
   assert.strictEqual(pill.label, "Edited");
   assert.ok(pill.className.includes("sky"));
 });
+
+for (const [inUse, count] of [[false, 0], [true, 2]]) {
+  test(`statusPillInfo: unedited core skill preserves default status (inUse=${inUse})`, () => {
+    const core = statusPillInfo({ edited: false, newerBuiltInAvailable: false }, inUse, count);
+    assert.deepStrictEqual(core, statusPillInfo(null, inUse, count));
+  });
+}

@@ -89,7 +89,8 @@ export function CatalogList({ instances = [], onSelect, isAdmin }) {
             const count = counts.get(capability.id) || 0;
             const inUse = count > 0;
             const defStatus = capability.definitionStatus;
-            const pill = statusPillInfo(capability.tier === "core" ? capability.skill : defStatus, inUse, count);
+            const coreSkillStatus = capability.skill?.edited || capability.skill?.newerBuiltInAvailable ? capability.skill : null;
+            const pill = statusPillInfo(capability.tier === "core" ? coreSkillStatus : defStatus, inUse, count);
             return (
               <button key={capability.id} type="button" onClick={() => onSelect(capability.id)} className="flex w-full items-center gap-3 p-4 text-left transition-colors hover:bg-muted/40">
                 <CatalogHex label={capability.hiveLabel}/>
