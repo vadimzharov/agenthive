@@ -7282,6 +7282,10 @@ components:
       properties:
         registry: {type: string}
         credential: {type: string}
+        architecture:
+          type: string
+          readOnly: true
+          description: Architecture selected for image build Jobs.
     ImageBuildTargetCheckResponse:
       type: object
       required: [ok, pushGranted]

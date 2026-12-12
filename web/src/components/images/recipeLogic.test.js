@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { baseToolboxPayload, changedLines, validateRecipe } from "./recipeLogic.js";
+import { buildOwnerLabel } from "./buildLogic.js";
 
 test("marks added and modified Dockerfile lines", () => {
   assert.deepEqual(
@@ -33,4 +34,9 @@ test("changed line numbers stay aligned for long Dockerfiles", () => {
   const saved = Array.from({ length: 163 }, (_, index) => `RUN echo ${index}`).join("\n");
   const current = saved.replace("RUN echo 162", "RUN echo changed");
   assert.deepEqual([...changedLines(saved, current)], [163]);
+});
+
+test("build owner labels hide the auth-none subject and show local usernames", () => {
+  assert.equal(buildOwnerLabel("none:"), "—");
+  assert.equal(buildOwnerLabel("local:alice"), "alice");
 });

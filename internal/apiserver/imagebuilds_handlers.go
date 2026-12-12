@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"runtime"
 	"strings"
 	"time"
 
@@ -354,6 +355,7 @@ func (s *Server) handleGetImageBuildTarget(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
+	target.Architecture = runtime.GOARCH
 	writeJSON(w, http.StatusOK, target)
 }
 

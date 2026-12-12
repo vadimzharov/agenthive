@@ -3,7 +3,7 @@ import { Button } from "../ui/button";
 import { Card } from "../ui/card";
 import { ConfirmDialog } from "../ui/confirm-dialog";
 import { api } from "../../lib/api";
-import { buildDigestReference, buildTagReference, dockerfileLineFromError, formatBuildDuration } from "./buildLogic.js";
+import { buildDigestReference, buildOwnerLabel, buildTagReference, dockerfileLineFromError, formatBuildDuration } from "./buildLogic.js";
 
 const ACTIVE = new Set(["Pending", "Running"]);
 
@@ -68,7 +68,7 @@ export function BuildPage({ id, onBack, onBuildAgain, onOpenRecipe, onAddToCatal
       <div className="flex flex-wrap items-center gap-3">
         <Button variant="ghost" onClick={onBack}>← Builds</Button>
         <h3 className="text-lg font-semibold">{build.recipe} · {build.tag}</h3>
-        <span className="ml-auto text-xs text-muted-foreground">{build.startedBy} · {formatBuildDuration(build.startedAt, build.finishedAt)}</span>
+        <span className="ml-auto text-xs text-muted-foreground">{buildOwnerLabel(build.startedBy)} · {formatBuildDuration(build.startedAt, build.finishedAt)}</span>
       </div>
       <Card className="space-y-3 p-4">
         <p>Status: <strong>{build.status}</strong>{build.cancelledBy && ` · cancelled by ${build.cancelledBy}`}</p>

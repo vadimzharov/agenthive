@@ -1,7 +1,7 @@
 import React from "react";
 import { Card } from "../ui/card";
 import { cn } from "../../lib/utils";
-import { formatBuildDuration } from "./buildLogic.js";
+import { buildOwnerLabel, formatBuildDuration } from "./buildLogic.js";
 
 function BuildStatus({ status }) {
   const style = {
@@ -27,7 +27,7 @@ export function BuildsTab({ builds, onOpen }) {
             <td className="p-3"><button className="font-medium hover:text-accent" onClick={() => onOpen(build)}>{build.recipe}</button></td>
             <td className="p-3 font-mono text-xs">{build.tag}</td>
             <td className="p-3"><BuildStatus status={build.status} /></td>
-            <td className="p-3">{build.startedBy}</td>
+            <td className="p-3">{buildOwnerLabel(build.startedBy)}</td>
             <td className="p-3">{build.startedAt ? new Date(build.startedAt).toLocaleString() : "—"}</td>
             <td className="p-3">{formatBuildDuration(build.startedAt, build.finishedAt)}</td>
           </tr>)}

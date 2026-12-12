@@ -12,6 +12,13 @@ export function formatBuildDuration(startedAt, finishedAt, now = Date.now()) {
   return minutes ? `${minutes}m ${seconds % 60}s` : `${seconds}s`;
 }
 
+export function buildOwnerLabel(subject) {
+  const value = String(subject || "");
+  if (!value || value === "none:") return "—";
+  const separator = value.indexOf(":");
+  return separator >= 0 ? value.slice(separator + 1) : value;
+}
+
 export function dockerfileLineFromError(error) {
   const match = String(error || "").match(/Dockerfile:(\d+)/);
   return match ? Number(match[1]) : null;

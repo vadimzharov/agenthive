@@ -134,7 +134,7 @@ export function BuildTargetTab({ target, setTarget, credentials, onSaved, onNavi
         </h3>
         <dl className="space-y-3 text-sm">
           <Fact label="Namespace" value="agenthive-builds" />
-          <Fact label="Architecture" value={target.architecture || "Reported by AgentHive API"} />
+          <Fact label="Architecture" value={target.architecture || "Unknown"} />
           <Fact label="Kept" value="Jobs and logs for 24 h; the last 50 build records" />
         </dl>
       </Card>
