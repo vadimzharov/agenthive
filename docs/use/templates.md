@@ -56,7 +56,7 @@ If a built-in template's requirements are not met, the picker shows it with an *
 
 Open **Templates** in the sidebar to see built-in templates, templates you own, and templates shared with you. Admins also see other users' templates and can filter the list by owner. Search by name or description, or filter by access and agent type.
 
-![Templates page showing a personal template (go-fixer) and a shared template (image-builder), with the Used by column listing an orchestrator](../images/templates-page.png)
+![Templates page with the four built-in templates, a personal template (go-fixer) and a shared one (image-builder) that an orchestrator uses](../images/templates-page.png)
 
 The list shows the agent type and mode, which fields are open, and whether each template is personal, shared, or built-in. The **Used by** column lists the orchestrators allowed to create agents from the template (see [AgentHive access](capabilities/agenthive-access.md)). A template they use can't be deleted until it's removed from their list.
 
@@ -82,7 +82,7 @@ of the setup is shown below the fields. **Change template** returns to the
 picker. AgentHive checks the name and supplied values before creating the agent,
 so errors leave the dialog open.
 
-![Fill form for a template with open repository and tags fields, showing the fixed settings below](../images/templates-fill-form.png)
+![Fill form of the Developer template with repository, tags, credentials and LLM gateway fields, and the fixed settings below](../images/templates-fill-form.png)
 
 Choose **Customise…** to copy the template into the normal **Blank** form and
 change any setting. The new agent is independent and is not marked as created
@@ -136,7 +136,7 @@ The **Access** setting controls whether the template is personal or shared with 
 
 The **Parameters** step lets you choose which fields can vary: **Task instructions**, **Repositories**, **Tags**, **Credentials**, and **LLM gateway**. The first three can each be **Fixed**, **Open, optional**, or **Open, required**. An optional field falls back to the value saved in the template when no value is supplied.
 
-![Template editor on the Parameters step showing mode toggles for Task instructions, Repositories, and Tags](../images/templates-parameters-editor.png)
+![Parameters step of the Developer template: open repositories and tags, and the first credential need](../images/templates-parameters-editor.png)
 
 For open repositories, choose **One of these repositories** to limit the choices to the listed SSH URLs, optionally with a fixed branch, or **Any SSH URL**. The SSH credential remains the one attached in the **Credentials** step.
 
