@@ -8,6 +8,6 @@ export function templateAccessLabel(template) {
 
 export function templateParametersLabel(parameters) {
   if (!parameters?.length) return "none: name only";
-  const labels = { credentials: "Credentials", llmGateway: "LLM gateway" };
+  const labels = { taskInstructions: "Task instructions", repos: "Repositories", tags: "Tags", credentials: "Credentials", llmGateway: "LLM gateway" };
   return parameters.map((parameter) => `${labels[parameter.field] || parameter.field}${parameter.required ? " *" : ""}`).join(", ");
 }

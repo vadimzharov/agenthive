@@ -9,5 +9,5 @@ test("built-in labels show AgentHive ownership and Everyone access", () => {
 });
 
 test("open fields use readable credential and gateway names", () => {
-  assert.equal(templateParametersLabel([{ field: "credentials" }, { field: "llmGateway" }, { field: "taskInstructions", required: true }]), "Credentials, LLM gateway, taskInstructions *");
+  assert.equal(templateParametersLabel([{ field: "credentials" }, { field: "llmGateway" }, { field: "taskInstructions", required: true }]), "Credentials, LLM gateway, Task instructions *");
 });
