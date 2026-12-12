@@ -394,11 +394,11 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	if hasRegistryIDs {
 		req.DockerConfigCredentialIDs = registryIDsFromCapabilities
 	}
-	sshID, envIDs, registryIDs, err := p.resolveCredentialReferences(ctx, ActorFrom(ctx), req.SSHCredentialName, req.SSHCredentialID, req.EnvCredentialNames, req.EnvCredentialIDs, req.DockerConfigCredentialNames, req.DockerConfigCredentialIDs, nil)
+	sshID, envIDs, envNames, registryIDs, err := p.resolveCredentialReferences(ctx, ActorFrom(ctx), req.SSHCredentialName, req.SSHCredentialID, req.EnvCredentialNames, req.EnvCredentialIDs, req.DockerConfigCredentialNames, req.DockerConfigCredentialIDs, nil)
 	if err != nil {
 		return nil, err
 	}
-	req.SSHCredentialID, req.EnvCredentialIDs, req.DockerConfigCredentialIDs = sshID, envIDs, registryIDs
+	req.SSHCredentialID, req.EnvCredentialIDs, req.EnvCredentialNames, req.DockerConfigCredentialIDs = sshID, envIDs, envNames, registryIDs
 	if len(registryIDs) > 0 {
 		if req.Capabilities == nil {
 			req.Capabilities = map[string]json.RawMessage{}
@@ -1152,11 +1152,11 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 	if hasRegistryIDs {
 		req.DockerConfigCredentialIDs = registryIDsFromCapabilities
 	}
-	sshID, envIDs, registryIDs, err := p.resolveCredentialReferences(ctx, ActorFrom(ctx), req.SSHCredentialName, req.SSHCredentialID, req.EnvCredentialNames, req.EnvCredentialIDs, req.DockerConfigCredentialNames, req.DockerConfigCredentialIDs, nil)
+	sshID, envIDs, envNames, registryIDs, err := p.resolveCredentialReferences(ctx, ActorFrom(ctx), req.SSHCredentialName, req.SSHCredentialID, req.EnvCredentialNames, req.EnvCredentialIDs, req.DockerConfigCredentialNames, req.DockerConfigCredentialIDs, nil)
 	if err != nil {
 		return checkCreateWarnings{}, err
 	}
-	req.SSHCredentialID, req.EnvCredentialIDs, req.DockerConfigCredentialIDs = sshID, envIDs, registryIDs
+	req.SSHCredentialID, req.EnvCredentialIDs, req.EnvCredentialNames, req.DockerConfigCredentialIDs = sshID, envIDs, envNames, registryIDs
 	if len(registryIDs) > 0 {
 		if req.Capabilities == nil {
 			req.Capabilities = map[string]json.RawMessage{}
@@ -1876,7 +1876,7 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 		if req.SSHCredentialID != nil {
 			id = *req.SSHCredentialID
 		}
-		resolved, _, _, err := p.resolveCredentialReferences(ctx, ActorFrom(ctx), name, id, nil, nil, nil, nil, existingIDs)
+		resolved, _, _, _, err := p.resolveCredentialReferences(ctx, ActorFrom(ctx), name, id, nil, nil, nil, nil, existingIDs)
 		if err != nil {
 			return nil, err
 		}
@@ -1899,27 +1899,16 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	}
 	if req.EnvCredentialIDs != nil || req.EnvCredentialNames != nil {
 		names, ids := req.EnvCredentialNames, req.EnvCredentialIDs
-		_, resolved, _, err := p.resolveCredentialReferences(ctx, ActorFrom(ctx), "", "", names, ids, nil, nil, existingIDs)
+		_, resolved, resolvedNames, _, err := p.resolveCredentialReferences(ctx, ActorFrom(ctx), "", "", names, ids, nil, nil, existingIDs)
 		if err != nil {
 			return nil, err
 		}
 		spec.EnvCredentialIDs = resolved
-		if ids != nil {
-			spec.EnvCredentialNames = make([]string, len(ids))
-			for i, id := range ids {
-				if reader, ok := p.creds.(CredentialMetadataReader); ok {
-					if meta, found, err := reader.CredentialByID(ctx, id); err == nil && found {
-						spec.EnvCredentialNames[i] = meta.Name
-					}
-				}
-			}
-		} else {
-			spec.EnvCredentialNames = names
-		}
+		spec.EnvCredentialNames = resolvedNames
 	}
 	if req.DockerConfigCredentialIDs != nil || req.DockerConfigCredentialNames != nil {
 		names, ids := req.DockerConfigCredentialNames, req.DockerConfigCredentialIDs
-		_, _, resolved, err := p.resolveCredentialReferences(ctx, ActorFrom(ctx), "", "", nil, nil, names, ids, existingIDs)
+		_, _, _, resolved, err := p.resolveCredentialReferences(ctx, ActorFrom(ctx), "", "", nil, nil, names, ids, existingIDs)
 		if err != nil {
 			return nil, err
 		}

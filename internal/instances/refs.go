@@ -76,7 +76,8 @@ func (p *Provisioner) validateReferences(ctx context.Context, sshID string, envI
 	return nil
 }
 
-func (p *Provisioner) resolveCredentialReferences(ctx context.Context, owner string, sshName, sshID string, envNames, envIDs, registryNames, registryIDs []string, existingIDs map[string]bool) (string, []string, []string, error) {
+func (p *Provisioner) resolveCredentialReferences(ctx context.Context, owner string, sshName, sshID string, envNames, envIDs, registryNames, registryIDs []string, existingIDs map[string]bool) (string, []string, []string, []string, error) {
+	envIDsProvided := len(envIDs) > 0
 	reader, ok := p.creds.(CredentialMetadataReader)
 	if !ok {
 		if sshID == "" {
@@ -88,11 +89,11 @@ func (p *Provisioner) resolveCredentialReferences(ctx context.Context, owner str
 		if registryIDs == nil {
 			registryIDs = append([]string(nil), registryNames...)
 		}
-		return sshID, envIDs, registryIDs, nil
+		return sshID, envIDs, append([]string(nil), envNames...), registryIDs, nil
 	}
 	accessible, err := reader.AccessibleCredentialIDs(ctx, effectiveOwner(owner))
 	if err != nil {
-		return "", nil, nil, err
+		return "", nil, nil, nil, err
 	}
 	resolve := func(id, name, kind string) (string, error) {
 		var meta CredentialMetadata
@@ -133,7 +134,7 @@ func (p *Provisioner) resolveCredentialReferences(ctx context.Context, owner str
 	}
 	sshID, err = resolve(sshID, sshName, "ssh")
 	if err != nil {
-		return "", nil, nil, err
+		return "", nil, nil, nil, err
 	}
 	resolveList := func(ids, names []string, kind string) ([]string, error) {
 		out := make([]string, 0, max(len(ids), len(names)))
@@ -158,13 +159,24 @@ func (p *Provisioner) resolveCredentialReferences(ctx context.Context, owner str
 	}
 	envIDs, err = resolveList(envIDs, envNames, "env")
 	if err != nil {
-		return "", nil, nil, err
+		return "", nil, nil, nil, err
 	}
 	registryIDs, err = resolveList(registryIDs, registryNames, "registry")
 	if err != nil {
-		return "", nil, nil, err
+		return "", nil, nil, nil, err
 	}
-	return sshID, envIDs, registryIDs, nil
+	resolvedEnvNames := append([]string(nil), envNames...)
+	if len(envIDs) > 0 && (len(envNames) == 0 || envIDsProvided) {
+		resolvedEnvNames = make([]string, len(envIDs))
+		for i, id := range envIDs {
+			if meta, found, err := reader.CredentialByID(ctx, id); err != nil {
+				return "", nil, nil, nil, err
+			} else if found {
+				resolvedEnvNames[i] = meta.Name
+			}
+		}
+	}
+	return sshID, envIDs, resolvedEnvNames, registryIDs, nil
 }
 
 func (p *Provisioner) resolveFileCredentialReferences(ctx context.Context, owner string, names, ids []string, existing map[string]bool) ([]string, []string, error) {
