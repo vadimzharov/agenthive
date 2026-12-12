@@ -1,0 +1,32 @@
+const PARAMETER_FIELDS = ["taskInstructions", "repos", "tags"];
+const FORBIDDEN_KEYS = /^(name|serverPassword|password|host|ingressHost|codeServerHost|browserHost|terminalHost|sshCredentialName|envCredentialNames|fileCredentialNames|dockerConfigCredentialNames|registryCredentialNames|restoreConfigFrom|restoreConfigFromId)$/i;
+
+function clean(value) {
+  if (Array.isArray(value)) return value.map(clean);
+  if (!value || typeof value !== "object") return value;
+  return Object.fromEntries(Object.entries(value).filter(([key]) => !FORBIDDEN_KEYS.test(key)).map(([key, child]) => [key, clean(child)]));
+}
+
+export function templateParametersFromModes(modes = {}) {
+  return PARAMETER_FIELDS.flatMap((field) => {
+    const definition = modes[field] || {};
+    if (!definition.mode || definition.mode === "fixed") return [];
+    const parameter = { field, required: definition.mode === "required" };
+    if (field === "repos" && definition.allowedMode !== "any") {
+      parameter.allowed = (definition.allowed || []).filter((repo) => repo.url?.trim()).map(({ url, branch }) => ({ url: url.trim(), ...(branch?.trim() ? { branch: branch.trim() } : {}) }));
+    }
+    return [parameter];
+  });
+}
+
+// Build exactly the CRUD API body. Secrets and per-agent overrides never enter a template.
+export function buildTemplatePayload({ name, description = "", shared = false, instance = {}, modes = {}, parameters }) {
+  const payloadInstance = clean({ ...instance });
+  return {
+    name: name.trim(),
+    description: description.trim(),
+    shared: shared === true,
+    instance: payloadInstance,
+    parameters: parameters || templateParametersFromModes(modes),
+  };
+}
