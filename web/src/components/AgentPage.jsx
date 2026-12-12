@@ -278,9 +278,10 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
           <Button variant="ghost" size="sm" onClick={onBack} className="shrink-0">
             <ArrowLeft className="h-3.5 w-3.5" /> Agents
           </Button>
-          <span className="min-w-[6rem] max-w-56 shrink-0 truncate font-medium text-sm" title={name}>
-            {name}
-          </span>
+          <div className="min-w-[6rem] max-w-56 shrink-0 truncate">
+            <span className="font-medium text-sm" title={name}>{name}</span>
+            {instance.spec.template && <span className="block truncate text-[11px] text-muted-foreground">from template {instance.spec.template}</span>}
+          </div>
           <ModeIcon instance={instance} />
           {instance.spec.namespace && (
             <span className="min-w-0 shrink-[100] truncate font-mono text-xs text-muted-foreground" title="Kubernetes namespace">
