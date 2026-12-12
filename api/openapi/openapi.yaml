@@ -346,7 +346,8 @@ paths:
         Starts the OIDC authorization-code flow, sets a short-lived signed
         state cookie, and redirects to the identity provider. Available only
         when `auth.mode=oidc`; otherwise returns 404. An optional same-origin
-        `return` path is restored after successful sign-in.
+        `return` path is restored after successful sign-in. When provider
+        discovery is unavailable, redirects to `/?signin_error=unavailable`.
       tags: [Auth]
       parameters:
         - name: return
@@ -363,8 +364,6 @@ paths:
               schema: {type: string}
             Location:
               schema: {type: string, format: uri}
-        "503":
-          description: Identity provider discovery is not currently available.
   /api/auth/oidc/callback:
     get:
       operationId: finishOIDCLogin
@@ -374,8 +373,10 @@ paths:
       description: >
         Handles the identity provider callback, validates state, nonce and the
         ID token, sets the AgentHive session cookie, and redirects to the saved
-        return path. Invalid or refused sign-ins render an error page with a
-        retry link. Available only when `auth.mode=oidc`; otherwise returns 404.
+        return path. Invalid or refused sign-ins redirect to
+        `/?signin_error=<code>`, where `<code>` is `not_allowed`,
+        `provider_error`, `expired`, `unavailable`, or `failed`. Available only
+        when `auth.mode=oidc`; otherwise returns 404.
       tags: [Auth]
       parameters:
         - name: code
@@ -398,22 +399,15 @@ paths:
           description: Identity provider error detail, escaped before display.
       responses:
         "302":
-          description: Successful sign-in; redirect to the saved return path.
+          description: >
+            Successful sign-in redirects to the saved return path. A failed
+            sign-in redirects to `/?signin_error=<code>` using one of the codes
+            in the operation description.
           headers:
             Set-Cookie:
-              description: AgentHive session cookie.
+              description: AgentHive session cookie and, when the ID token is at most 3500 bytes, the `agenthive-oidc-idt` cookie.
               schema: {type: string}
             Location:
-              schema: {type: string}
-        "401":
-          description: Sign-in failed; an HTML page includes a retry link.
-          content:
-            text/html:
-              schema: {type: string}
-        "503":
-          description: Identity provider discovery is not currently available.
-          content:
-            text/html:
               schema: {type: string}
 
   /api/auth/logout:
@@ -423,7 +417,10 @@ paths:
       x-agenthive-read-only-api-key-allowed: false
       summary: Log out
       description: >
-        Clears the `agenthive-session` cookie. In `auth.mode=local`, returns
+        Clears the `agenthive-session` cookie. In OIDC mode, also clears the
+        `agenthive-oidc-idt` cookie and uses its ID token as the
+        identity-provider `id_token_hint` when building the optional logout
+        URL. In `auth.mode=local`, returns
         204 with no body. In `auth.mode=oidc`, returns 200 with an optional
         identity-provider `logoutURL` for RP-initiated logout. Public because
         a logged-in user must be able to reach it. The request body is ignored.
