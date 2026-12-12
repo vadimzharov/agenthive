@@ -245,15 +245,37 @@ func TestCredentialDescriptionsForEveryKind(t *testing.T) {
 		}
 		ids[tc.kind] = meta.ID
 	}
+	tooLong := `{"name":"desc-too-long","kind":"env","description":"` + strings.Repeat("x", 501) + `","envValues":{"TOKEN":"secret"}}`
+	badDescription := httptest.NewRecorder()
+	ts.handleCreateCredential(badDescription, httptest.NewRequest(http.MethodPost, "/api/credentials", strings.NewReader(tooLong)).WithContext(ctx))
+	if badDescription.Code != http.StatusBadRequest || !strings.Contains(badDescription.Body.String(), "500 characters") {
+		t.Fatalf("overlong description status=%d body=%s", badDescription.Code, badDescription.Body.String())
+	}
 	list := httptest.NewRecorder()
 	ts.handleListCredentials(list, httptest.NewRequest(http.MethodGet, "/api/credentials", nil).WithContext(ctx))
 	if list.Code != http.StatusOK {
 		t.Fatalf("list: %d %s", list.Code, list.Body.String())
 	}
+	var listed []struct {
+		Kind        string `json:"kind"`
+		Description string `json:"description"`
+	}
+	if err := json.Unmarshal(list.Body.Bytes(), &listed); err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range tests {
-		if !strings.Contains(list.Body.String(), `"description":"initial description"`) {
-			t.Fatalf("list omitted %s description: %s", tc.kind, list.Body.String())
+		found := false
+		for _, item := range listed {
+			if item.Kind == tc.kind && item.Description == "initial description" {
+				found = true
+				break
+			}
 		}
+		if !found {
+			t.Errorf("list omitted %s description: %s", tc.kind, list.Body.String())
+		}
+	}
+	for _, tc := range tests {
 		updateBody := `{"description":"updated description"}`
 		if tc.update != "" {
 			updateBody = strings.TrimSuffix(updateBody, "}") + "," + tc.update + "}"
