@@ -245,8 +245,6 @@ func (s *Server) makeMiddleware(pattern string, level AccessLevel, sensitiveRead
 				switch pattern {
 				case "GET /api/credentials", "GET /api/repositories", "GET /api/custom-skills", "GET /api/saved-configs":
 					instanceAllowed = false
-				case "GET /api/templates/{id}":
-					instanceAllowed = containsString(resolved.ChildTemplates, r.PathValue("id"))
 				}
 			}
 		}

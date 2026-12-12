@@ -537,6 +537,10 @@ func (s *Server) handleGetTemplate(w http.ResponseWriter, r *http.Request) {
 	if !s.templateClientOrFail(w) {
 		return
 	}
+	if allowed, restricted := s.instanceTemplateAllowed(r, r.PathValue("id")); restricted && !allowed {
+		writeError(w, http.StatusNotFound, errors.New("template not found"))
+		return
+	}
 	t, err := s.getTemplate(r.Context(), "tpl-"+r.PathValue("id"))
 	if apierrors.IsNotFound(err) || err == nil && !s.templateVisible(r, *t) {
 		writeError(w, 404, errors.New("template not found"))
