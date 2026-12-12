@@ -391,7 +391,7 @@ export default function App() {
   } else if (activeView.type === "credentials") {
     page = <CredentialsPage user={user} authMode={authMode} />;
   } else if (activeView.type === "templates") {
-    page = <TemplatesPage user={user} />;
+    page = <TemplatesPage user={user} onCreate={handleCreate} />;
   } else if (activeView.type === "api-keys") {
     page = <APIKeysPage user={user} authMode={authMode} />;
   } else if (activeView.type === "repositories") {
