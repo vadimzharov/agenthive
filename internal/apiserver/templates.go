@@ -399,6 +399,48 @@ func templateCredentialNeed(parameters []v1alpha1.AgentTemplateParameter, id str
 	return v1alpha1.AgentTemplateCredentialNeed{}, false
 }
 
+func addTemplateRegistryCredential(req *instances.CreateRequest, id string) error {
+	if req.Capabilities == nil {
+		req.Capabilities = map[string]json.RawMessage{}
+	}
+	var buildkit map[string]json.RawMessage
+	if raw := req.Capabilities["buildkit"]; len(raw) > 0 {
+		if err := json.Unmarshal(raw, &buildkit); err != nil || buildkit == nil {
+			return errors.New("template buildkit capability must be an object")
+		}
+	} else {
+		buildkit = map[string]json.RawMessage{}
+	}
+	var ids []string
+	if raw := buildkit["registryCredentialIds"]; len(raw) > 0 {
+		if err := json.Unmarshal(raw, &ids); err != nil || ids == nil {
+			return errors.New("template buildkit registryCredentialIds must be a list")
+		}
+	}
+	found := false
+	for _, existing := range ids {
+		if existing == id {
+			found = true
+			break
+		}
+	}
+	if !found {
+		ids = append(ids, id)
+	}
+	rawIDs, err := json.Marshal(ids)
+	if err != nil {
+		return err
+	}
+	buildkit["registryCredentialIds"] = rawIDs
+	rawBuildkit, err := json.Marshal(buildkit)
+	if err != nil {
+		return err
+	}
+	req.Capabilities["buildkit"] = rawBuildkit
+	req.DockerConfigCredentialIDs = append(req.DockerConfigCredentialIDs, id)
+	return nil
+}
+
 func applyTemplateCredentials(w http.ResponseWriter, r *http.Request, manager *credentials.Manager, parameters []v1alpha1.AgentTemplateParameter, raw json.RawMessage, req *instances.CreateRequest) bool {
 	hasNeeds := false
 	for _, parameter := range parameters {
@@ -477,7 +519,10 @@ func applyTemplateCredentials(w http.ResponseWriter, r *http.Request, manager *c
 		case "file":
 			req.FileCredentialIDs = append(req.FileCredentialIDs, credentialID)
 		case "registry":
-			req.DockerConfigCredentialIDs = append(req.DockerConfigCredentialIDs, credentialID)
+			if err := addTemplateRegistryCredential(req, credentialID); err != nil {
+				writeError(w, http.StatusBadRequest, fmt.Errorf("credential need %q: %w", need.Label, err))
+				return false
+			}
 		}
 	}
 	for _, parameter := range parameters {

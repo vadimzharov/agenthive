@@ -70,6 +70,10 @@ func TestTemplateCredentialNeedsValidateAndAttach(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	registry, err := ts.creds.Create(ctx, credentials.CreateRequest{Name: "registry", Kind: credentials.KindRegistry, RegistryServer: "registry.example.com", RegistryUsername: "example-user", RegistryPassword: "example-placeholder"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	otherCtx := actor.WithRole(actor.With(context.Background(), "local:bob"), "user")
 	other, err := ts.creds.Create(otherCtx, credentials.CreateRequest{Name: "other", Kind: credentials.KindEnv, EnvValues: map[string]string{"ANTHROPIC_API_KEY": "write-only"}})
 	if err != nil {
@@ -118,6 +122,21 @@ func TestTemplateCredentialNeedsValidateAndAttach(t *testing.T) {
 	w = httptest.NewRecorder()
 	if applyTemplateCredentials(w, r, ts.creds, fileNeed, json.RawMessage(`{"cluster":"`+wrongFileEnv.ID+`"}`), &instances.CreateRequest{}) || w.Code != http.StatusBadRequest {
 		t.Fatalf("wrong file envVar accepted: status=%d body=%s", w.Code, w.Body.String())
+	}
+	registryNeed := []v1alpha1.AgentTemplateParameter{{Field: "credentials", Needs: []v1alpha1.AgentTemplateCredentialNeed{{ID: "push", Label: "Registry login", Kind: "registry"}}}}
+	registryReq := instances.CreateRequest{Capabilities: map[string]json.RawMessage{"buildkit": json.RawMessage(`{"registryCredentialIds":["fixed-registry"]}`)}}
+	w = httptest.NewRecorder()
+	if !applyTemplateCredentials(w, r, ts.creds, registryNeed, json.RawMessage(`{"push":"`+registry.ID+`"}`), &registryReq) {
+		t.Fatalf("registry need rejected: status=%d body=%s", w.Code, w.Body.String())
+	}
+	var buildkit struct {
+		RegistryCredentialIDs []string `json:"registryCredentialIds"`
+	}
+	if err := json.Unmarshal(registryReq.Capabilities["buildkit"], &buildkit); err != nil {
+		t.Fatal(err)
+	}
+	if len(buildkit.RegistryCredentialIDs) != 2 || buildkit.RegistryCredentialIDs[0] != "fixed-registry" || buildkit.RegistryCredentialIDs[1] != registry.ID {
+		t.Fatalf("fixed and open registry credentials were not merged: %#v", buildkit.RegistryCredentialIDs)
 	}
 }
 
