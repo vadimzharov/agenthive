@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 	"text/template"
@@ -259,6 +260,20 @@ func ValidateCapability(cap *v1alpha1.AgentCapability, all []v1alpha1.AgentCapab
 
 func validateSpec(spec v1alpha1.AgentCapabilitySpec) []string {
 	var errs []string
+	if spec.Requires != nil {
+		seen := map[string]bool{}
+		for _, key := range spec.Requires.EnvCredentialKeys {
+			if !regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`).MatchString(key) {
+				errs = append(errs, fmt.Sprintf("invalid envCredentialKeys name %q", key))
+			} else if seen[key] {
+				errs = append(errs, fmt.Sprintf("duplicate envCredentialKeys name: %s", key))
+			}
+			seen[key] = true
+			if platformenv.IsManaged(key) {
+				errs = append(errs, fmt.Sprintf("envCredentialKeys name %q is managed by AgentHive", key))
+			}
+		}
+	}
 	if spec.Agent != nil {
 		for _, env := range spec.Agent.Env {
 			if platformenv.IsManaged(env.Name) {

@@ -11,6 +11,7 @@ import (
 	"maps"
 	"net/url"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -2888,7 +2889,10 @@ func (p *Provisioner) validateCreateCapabilities(ctx context.Context, req Create
 	if err := p.validateCapabilityContainerPorts(ctx, &spec); err != nil {
 		return err
 	}
-	return validateCapabilitiesMap(&spec, agentType, mode, extensions)
+	if err := validateCapabilitiesMap(&spec, agentType, mode, extensions); err != nil {
+		return err
+	}
+	return p.validateRequiredEnvCredentials(ctx, &spec, extensions)
 }
 
 // validateUpdateCapabilities validates the capabilities map in an UpdateRequest
@@ -2912,7 +2916,64 @@ func (p *Provisioner) validateUpdateCapabilities(ctx context.Context, existing *
 	if err := p.validateCapabilityContainerPorts(ctx, &proposed); err != nil {
 		return err
 	}
-	return validateCapabilitiesMap(&proposed, existing.AgentType, existing.Mode, extensions)
+	if err := validateCapabilitiesMap(&proposed, existing.AgentType, existing.Mode, extensions); err != nil {
+		return err
+	}
+	return p.validateRequiredEnvCredentials(ctx, &proposed, extensions)
+}
+
+func (p *Provisioner) validateRequiredEnvCredentials(ctx context.Context, spec *StoredSpec, extensions []CapabilityInfo) error {
+	reader, ok := p.creds.(CredentialMetadataLister)
+	if !ok {
+		// A provisioner without credential metadata cannot satisfy a declared
+		// credential requirement; report the required key without exposing values.
+		reader = nil
+	}
+	attached := map[string]bool{}
+	for _, ref := range credentialRefs(spec.EnvCredentialIDs, spec.EnvCredentialNames) {
+		attached[ref] = true
+	}
+	keysByCredential := map[string]map[string]bool{}
+	if reader != nil {
+		items, err := reader.CredentialMetadataList(ctx)
+		if err != nil {
+			return fmt.Errorf("reading env credential metadata: %w", err)
+		}
+		for _, item := range items {
+			if item.Kind != "env" || !attached[item.ID] && !attached[item.Name] {
+				continue
+			}
+			keys := map[string]bool{}
+			for _, key := range item.EnvKeys {
+				keys[key] = true
+			}
+			keysByCredential[item.ID] = keys
+			keysByCredential[item.Name] = keys
+		}
+	}
+	for _, id := range slices.Sorted(maps.Keys(spec.Capabilities)) {
+		info := findCapabilityInfo(id, extensions)
+		if info == nil || info.Requires == nil || len(info.Requires.EnvCredentialKeys) == 0 {
+			continue
+		}
+		var missing []string
+		for _, required := range info.Requires.EnvCredentialKeys {
+			found := false
+			for ref := range attached {
+				if keysByCredential[ref][required] {
+					found = true
+					break
+				}
+			}
+			if !found {
+				missing = append(missing, required)
+			}
+		}
+		if len(missing) > 0 {
+			return fmt.Errorf("capabilities.%s: needs an env credential with the key %s: attach one, or turn %s off", id, strings.Join(missing, ", "), id)
+		}
+	}
+	return nil
 }
 
 func (p *Provisioner) toInstanceWithLibrary(ctx context.Context, spec StoredSpec, library map[string]string) *Instance {
