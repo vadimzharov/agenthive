@@ -1800,7 +1800,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
 
                     <TagsField key={instance?.spec.id || "new"} value={form.tags} onChange={(tags) => setForm((f) => ({ ...f, tags }))} />
 
-                    {showPersistentOnly && (
+                    {!templateMode && showPersistentOnly && (
                       <>
                         {(activeDefinition?.interactive?.web || willExposeServer) && <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mt-5 mb-2">Exposure</p>}
                         {activeDefinition?.interactive?.web && (
