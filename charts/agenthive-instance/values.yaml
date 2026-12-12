@@ -550,13 +550,24 @@ skills:
 
       ```sh
       ah GET /api/auth/me | jq -r .subject          # your owner; prefer their own or shared items
-      ah GET /api/credentials   | jq -c '.[] | {id, name, description, kind, owner, shared, envKeys, registryServer}'
+      ah GET /api/credentials   | jq -c '.[] | {id, name, description, kind, owner, shared, envKeys, envVar, registryServer}'
       ah GET /api/repositories  | jq -c '.[] | {id, name, url, defaultRef}'
       ah GET /api/saved-configs | jq -c '.[] | {id, name, agentType}'
       ah GET /api/custom-skills | jq -c '.[] | {name, description}'
       ah GET /api/settings/llm-endpoints | jq -c '.[] | {name, baseUrl, models}'
-      ah GET /api/capabilities  | jq -c '.[] | select(.available != false) | {id, summary}'
+      ah GET /api/capabilities  | jq -c '.[] | select(.available != false) | {id, summary, tools: .requires.tools, envKeys: .requires.envCredentialKeys}'
+      ah GET /api/settings/harness-tool-images | jq -c '.[] | {name, tools, isDefault}'
       ```
+
+      **Choosing a toolbox image.** Set `capabilities.toolbox.image` to the
+      `name` of an entry in that last list; names differ per install, so read it
+      first. `{}` gives the default image, for building and testing code. If they
+      exist, take `Minimal` for a child that reviews, plans or edits files, and
+      `Kubernetes` for one that debugs a cluster. The image's `tools` must include
+      the `tools` of every capability you add. If not, you get a 400 such as
+      `capabilities.buildkit: needs buildctl, which the toolbox image "Minimal"
+      doesn't include`: choose another image, or drop the capability. An image
+      without a `tools` list isn't checked.
 
       Children running at the same time may share one saved config, SSH key or
       credential. Plan each child from its job, not from your own setup: a child
@@ -571,7 +582,8 @@ skills:
       | commit as a given identity | an env credential with `GIT_AUTHOR_*` / `GIT_COMMITTER_*` |
       | build and push images | `capabilities.buildkit.registryCredentialIds: ["<registry credential id>"]`. Tell the child the registry host: it's that credential's `registryServer`. |
       | deploy and test on Kubernetes | `capabilities["k8s-sandbox"]: {}`. The child's namespace is `$K8S_SANDBOX_NAMESPACE`, and `kubectl` works with no flags. |
-      | run shell tools (git, jq, curl, make, kubectl) | `capabilities.toolbox: {}` |
+      | message a person on Telegram, only if the user asked for it | `capabilities.telegram: {}` plus an env credential whose `envKeys` include `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`. Say in the prompt when to send a message. Never secrets in a message. |
+      | run shell tools | `capabilities.toolbox: {}`, or an image that has the tools it needs (see above) |
 
       **`capabilities` replaces the defaults**: the child gets only what you list,
       so always include `toolbox` (and `terminal` if a person may want to look in).
@@ -588,15 +600,30 @@ skills:
 
       ## Or: create a child from a template
 
-      List templates available to your owner and create a child from one by
-      ID. Supply only parameters declared by the template; a missing required
-      or undeclared parameter returns `400`. Normal credential access and the
-      child limit still apply.
+      Use a template when one fits the job: it already has the right agent type,
+      toolbox and capabilities. `builtIn: true` marks the ones AgentHive ships.
 
       ```sh
-      ah GET /api/templates | jq -c '.[] | {id, name, shared, description, parameters}'
-      ah POST /api/instances -d '{"name":"review-worker","templateId":"<template-id>","parameters":{"taskInstructions":"Review the latest changes"}}'
+      ah GET /api/templates | jq -c '.[] | {id, name, builtIn, description, parameters}'
       ```
+
+      Fill in only the fields listed in its `parameters`; a missing required or
+      an undeclared one returns 400. Two of them need a lookup:
+
+      - `credentials`: an object of need `id` to credential ID. Choose a
+        credential of the need's `kind` that has one of its `anyKeys` (`env`) or
+        the same `envVar` (`file`). If a required need has no match, ask the user.
+      - `llmGateway`: the `name` of an entry in `/api/settings/llm-endpoints`. Set
+        it whenever the model key belongs to a gateway; without it the key goes to
+        the model provider and is rejected. If your own record has an `llmBaseUrl`
+        (`ah GET /api/instances/$AGENTHIVE_INSTANCE_ID | jq -r .spec.llmBaseUrl`),
+        your owner's keys usually belong to that gateway.
+
+      ```sh
+      ah POST /api/instances -d '{"name":"review-worker","templateId":"<template-id>","parameters":{"taskInstructions":"Review the latest changes","credentials":{"model":"<credential-id>"}}}'
+      ```
+
+      Normal credential access and the child limit still apply.
 
       ## 2. Create a task-mode child
 

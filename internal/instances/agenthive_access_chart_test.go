@@ -76,6 +76,10 @@ func TestAgentHiveAccessSkillContinuationsAndExample(t *testing.T) {
 			"restoreConfigFromId", "llmBaseUrl", "taskHandoff: {request:",
 			"?wait=290", "/api/instances/$ID/handoff", `mode: "persistent"`,
 			"capabilities` replaces the defaults", "$AGENTHIVE_URL/docs/llms.txt",
+			// Toolbox selection, built-in templates, and Telegram (#927).
+			"harness-tool-images", "capabilities.toolbox.image",
+			"builtIn: true", "llmGateway", `"credentials":{"model"`,
+			"TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID",
 		} {
 			if !strings.Contains(manifest, want) {
 				t.Fatalf("AgentHive access skill is missing %q", want)
