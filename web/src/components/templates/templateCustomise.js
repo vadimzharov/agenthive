@@ -24,7 +24,8 @@ export function customiseTemplate(template, values = {}, credentials = [], gatew
   const gateway = gateways.find((item) => item.name === values.llmGateway);
   if (gateway) {
     overrides.llmBaseUrl = gateway.baseUrl;
-    overrides.llmModels = [...(gateway.models || [])];
+    // The form edits models as text, one per line.
+    overrides.llmModels = (gateway.models || []).join("\n");
     if ((template?.instance?.agentType || "") === "opencode") overrides.llmSetDefault = true;
   }
   const registryCredentialIds = [...(fixed.capabilities?.buildkit?.registryCredentialIds || [])];

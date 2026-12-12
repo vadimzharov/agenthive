@@ -46,7 +46,7 @@ import { AGENT_TYPE_ICON } from "../lib/agentTypes.js";
 import { AgentPicker } from "./AgentPicker.jsx";
 import { eventTargetIsAgentPickerPopup, resolveSelectionForMode } from "../lib/agentPicker.js";
 import { ParametersStep } from "./templates/ParametersStep";
-import { templateInstanceToForm } from "./templates/templateForm.js";
+import { templateInstanceToForm, toolboxForTemplate, withDefaultCapabilities } from "./templates/templateForm.js";
 import { specToForm } from "./instance-dialog/specToForm.js";
 import { buildTemplatePayload, templateInstanceWithToolboxName } from "./templates/templatePayload.js";
 import { TemplatePicker } from "./templates/TemplatePicker.jsx";
@@ -541,7 +541,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         if (instance) {
           const s = instance.spec;
           const match = imgs.find((img) => img.repository === s.toolsImageRepository && img.tag === s.toolsImageTag);
-          const namedMatch = imgs.find((img) => img.name === s.capabilities?.toolbox?.image);
+          const namedMatch = templateMode ? toolboxForTemplate(s, imgs) : imgs.find((img) => img.name === s.capabilities?.toolbox?.image);
           setSelectedHarnessImage(
             namedMatch?.name || (match ? match.name : s.toolsImageRepository || s.toolsImageTag ? CUSTOM_HARNESS_IMAGE : "")
           );
@@ -557,7 +557,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       .then((catalog) => {
         setCatalog(catalog || []);
         if (instance) {
-          const baseline = capabilitiesFromInstance(instance);
+          const baseline = capabilitiesFromInstance(templateMode ? { ...instance, spec: withDefaultCapabilities(instance.spec) } : instance);
           setCapabilitiesBaseline(baseline);
           setCapabilities(baseline);
         } else {
@@ -865,7 +865,13 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     const formData = templateInstanceToForm(selectedTemplate.instance, EMPTY_FORM);
     const { overrides, registryCredentialIds } = customiseTemplate(selectedTemplate, templateValues, creds, llmEndpoints);
     setForm((current) => ({ ...current, ...formData, ...overrides, name: current.name }));
-    const templateCapabilities = capabilitiesFromInstance({ spec: selectedTemplate.instance });
+    const templateCapabilities = capabilitiesFromInstance({ spec: withDefaultCapabilities(selectedTemplate.instance) });
+    const toolboxImage = toolboxForTemplate(selectedTemplate.instance, harnessToolImages);
+    if (toolboxImage) {
+      if (templateCapabilities.toolbox) delete templateCapabilities.toolbox.image;
+      setSelectedHarnessImage(toolboxImage.name);
+      setForm((current) => ({ ...current, toolsImageRepository: toolboxImage.repository, toolsImageTag: toolboxImage.tag }));
+    }
     if (selectedTemplate.instance?.capabilities?.buildkit || registryCredentialIds.length) {
       templateCapabilities.buildkit = { ...(templateCapabilities.buildkit || {}), registryCredentialIds };
     }
@@ -1213,7 +1219,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     caps: "What gets deployed next to the agent. Add one from the catalog, configure it here, then add another. Each one is a hex in the preview.",
     skills: <>Instructions the agent can read, one <code className="rounded bg-muted px-1 text-[12px]">SKILL.md</code> each. <b className="font-semibold text-foreground">View</b> shows exactly what the agent will get.</>,
     creds: "Attach saved credentials. Values are write-only: only names and variable names are ever shown.",
-    parameters: "Choose which fields people (and orchestrators) fill in when they use this template. Only these three can be open; everything else is fixed.",
+    parameters: "Choose which fields people (and orchestrators) fill in when they use this template. Everything else is fixed.",
     review: editingName
       ? "Everything this agent has. Jump to any part to change it; Save is available from every step."
       : "Everything that will be created. Create runs the name/namespace precheck first and keeps this dialog open if it fails.",

@@ -9,6 +9,9 @@ spec:
   instance:
     agentType: opencode
     mode: persistent
+    capabilities:
+      toolbox: {}
+      terminal: {}
   parameters:
     - field: repos
     - field: credentials

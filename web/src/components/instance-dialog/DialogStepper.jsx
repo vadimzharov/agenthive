@@ -76,12 +76,12 @@ export function DialogStepper({
               <HintButton tip="name" />
               <input
                 id="instance-name"
-                aria-label="Agent name"
+                aria-label={templateMode ? "Template name" : "Agent name"}
                 aria-invalid={!!error}
                 required
-                pattern="[a-z0-9]([a-z0-9\-]*[a-z0-9])?"
+                pattern={templateMode ? undefined : "[a-z0-9]([a-z0-9\\-]*[a-z0-9])?"}
                 maxLength={63}
-                placeholder="my-team-opencode"
+                placeholder={templateMode ? "Team developer" : "my-team-opencode"}
                 value={name}
                 onChange={(event) => onNameChange(event.target.value)}
                 onBlur={onNameBlur}
