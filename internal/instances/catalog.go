@@ -349,7 +349,7 @@ func (c CatalogCapability) DescribeForCatalog(isAdmin bool, gating UserFieldGati
 		}
 
 	case "agenthive-docs":
-		info.Requires = &CapabilityRequires{Toolbox: true}
+		info.Requires = &CapabilityRequires{Toolbox: true, Tools: []string{"curl", "jq"}}
 		info.Compatibility = &CapabilityCompat{AgentTypes: []string{"*"}, Modes: []string{"persistent", "task"}}
 		info.Adds = &CapabilityAdds{Sidecars: []string{}, Namespaces: []string{}, PodSecurity: "", Surfaces: []string{}}
 		info.Skill = &SkillInfo{Name: "agenthive-docs"}
