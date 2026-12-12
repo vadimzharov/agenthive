@@ -129,6 +129,24 @@ func TestResolveToolboxCatalogName(t *testing.T) {
 	}
 }
 
+func TestToolboxCatalogNameSurvivesCreateCheckAndCreate(t *testing.T) {
+	ctx := role.With(context.Background(), "admin")
+	p := newTestProvisionerWithVersion(t, "v1.31.0")
+	req := CreateRequest{Name: "catalog-name", AgentType: "opencode", Capabilities: map[string]json.RawMessage{"toolbox": json.RawMessage(`{"delivery":"copy","image":"Developer"}`)}}
+	if _, err := p.CheckCreateAvailable(ctx, req); err != nil {
+		t.Fatalf("check: %v", err)
+	}
+	if !strings.Contains(string(req.Capabilities["toolbox"]), `"image":"Developer"`) {
+		t.Fatalf("check mutated template capability name: %s", req.Capabilities["toolbox"])
+	}
+	if _, err := p.Create(ctx, req, false); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if !strings.Contains(string(req.Capabilities["toolbox"]), `"image":"Developer"`) {
+		t.Fatalf("create mutated template capability name: %s", req.Capabilities["toolbox"])
+	}
+}
+
 func TestToolRequirementsRunOnCreateCheckAndUpdate(t *testing.T) {
 	ctx := role.With(context.Background(), "admin")
 	p := newTestProvisionerWithVersion(t, "v1.31.0")

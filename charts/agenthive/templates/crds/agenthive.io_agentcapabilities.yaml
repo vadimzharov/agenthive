@@ -791,10 +791,12 @@ spec:
                       toolbox.
                     type: boolean
                   tools:
-                    description: Tools lists commands required from the agent-tools toolbox.
+                    description: Tools lists commands required from the agent-tools
+                      toolbox.
                     items:
                       type: string
                     type: array
+                    x-kubernetes-list-type: atomic
                 type: object
               secrets:
                 description: Secrets are generated secrets per instance.
