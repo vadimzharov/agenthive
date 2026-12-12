@@ -1155,7 +1155,9 @@ func (in *CapabilityNamespaceSpec) DeepCopy() *CapabilityNamespaceSpec {
 func (in *CapabilityRequiresSpec) DeepCopyInto(out *CapabilityRequiresSpec) {
 	*out = *in
 	if in.EnvCredentialKeys != nil {
-		out.EnvCredentialKeys = append([]string(nil), in.EnvCredentialKeys...)
+		in, out := &in.EnvCredentialKeys, &out.EnvCredentialKeys
+		*out = make([]string, len(*in))
+		copy(*out, *in)
 	}
 }
 

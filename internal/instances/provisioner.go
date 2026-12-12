@@ -2910,11 +2910,13 @@ func (p *Provisioner) validateUpdateCapabilities(ctx context.Context, existing *
 			proposed.EnvCredentialIDs = req.EnvCredentialIDs
 			proposed.EnvCredentialNames = req.EnvCredentialNames
 		}
-		extensions := p.loadExtensionEntries(ctx)
 		if err := p.validateCapabilityContainerPorts(ctx, &proposed); err != nil {
 			return err
 		}
-		return p.validateRequiredEnvCredentials(ctx, &proposed, extensions)
+		if !requiredEnvCredentialsChanged(existing, &proposed) {
+			return nil
+		}
+		return p.validateRequiredEnvCredentials(ctx, &proposed, p.loadExtensionEntries(ctx))
 	}
 	proposed := *existing
 	proposed.Capabilities = maps.Clone(existing.Capabilities)
@@ -2937,54 +2939,70 @@ func (p *Provisioner) validateUpdateCapabilities(ctx context.Context, existing *
 	if err := validateCapabilitiesMap(&proposed, existing.AgentType, existing.Mode, extensions); err != nil {
 		return err
 	}
+	if !requiredEnvCredentialsChanged(existing, &proposed) {
+		return nil
+	}
 	return p.validateRequiredEnvCredentials(ctx, &proposed, extensions)
 }
 
+// requiredEnvCredentialsChanged reports whether an update touches what
+// validateRequiredEnvCredentials checks: the attached env credentials or the
+// set of enabled capabilities. An unrelated edit stays possible when a
+// credential lost a key after it was attached.
+func requiredEnvCredentialsChanged(old, next *StoredSpec) bool {
+	oldRefs := slices.Sorted(slices.Values(credentialRefs(old.EnvCredentialIDs, old.EnvCredentialNames)))
+	nextRefs := slices.Sorted(slices.Values(credentialRefs(next.EnvCredentialIDs, next.EnvCredentialNames)))
+	if !slices.Equal(oldRefs, nextRefs) {
+		return true
+	}
+	for id := range next.Capabilities {
+		if capabilityMapEnables(next.Capabilities, id) && !capabilityMapEnables(old.Capabilities, id) {
+			return true
+		}
+	}
+	return false
+}
+
+// validateRequiredEnvCredentials checks requires.envCredentialKeys: the
+// attached env credentials together must have every key that an enabled
+// capability declares. Custom environment variables don't count, because they
+// aren't stored as secrets. Errors name keys, never values.
 func (p *Provisioner) validateRequiredEnvCredentials(ctx context.Context, spec *StoredSpec, extensions []CapabilityInfo) error {
-	reader, ok := p.creds.(CredentialMetadataLister)
-	if !ok {
-		// A provisioner without credential metadata cannot satisfy a declared
-		// credential requirement; report the required key without exposing values.
-		reader = nil
+	required := map[string][]string{}
+	for id := range spec.Capabilities {
+		if !capabilityMapEnables(spec.Capabilities, id) {
+			continue
+		}
+		if info := findCapabilityInfo(id, extensions); info != nil && info.Requires != nil && len(info.Requires.EnvCredentialKeys) > 0 {
+			required[id] = info.Requires.EnvCredentialKeys
+		}
 	}
-	attached := map[string]bool{}
-	for _, ref := range credentialRefs(spec.EnvCredentialIDs, spec.EnvCredentialNames) {
-		attached[ref] = true
+	if len(required) == 0 {
+		return nil
 	}
-	keysByCredential := map[string]map[string]bool{}
-	if reader != nil {
+
+	provided := map[string]bool{}
+	if reader, ok := p.creds.(CredentialMetadataLister); ok {
+		refs := credentialRefs(spec.EnvCredentialIDs, spec.EnvCredentialNames)
 		items, err := reader.CredentialMetadataList(ctx)
 		if err != nil {
 			return fmt.Errorf("reading env credential metadata: %w", err)
 		}
 		for _, item := range items {
-			if item.Kind != "env" || !attached[item.ID] && !attached[item.Name] {
+			if item.Kind != "env" || !slices.Contains(refs, item.ID) && !slices.Contains(refs, item.Name) {
 				continue
 			}
-			keys := map[string]bool{}
 			for _, key := range item.EnvKeys {
-				keys[key] = true
+				provided[key] = true
 			}
-			keysByCredential[item.ID] = keys
-			keysByCredential[item.Name] = keys
 		}
 	}
-	for _, id := range slices.Sorted(maps.Keys(spec.Capabilities)) {
-		info := findCapabilityInfo(id, extensions)
-		if info == nil || info.Requires == nil || len(info.Requires.EnvCredentialKeys) == 0 {
-			continue
-		}
+
+	for _, id := range slices.Sorted(maps.Keys(required)) {
 		var missing []string
-		for _, required := range info.Requires.EnvCredentialKeys {
-			found := false
-			for ref := range attached {
-				if keysByCredential[ref][required] {
-					found = true
-					break
-				}
-			}
-			if !found {
-				missing = append(missing, required)
+		for _, key := range required[id] {
+			if !provided[key] {
+				missing = append(missing, key)
 			}
 		}
 		if len(missing) > 0 {

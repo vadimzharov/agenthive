@@ -258,12 +258,14 @@ func ValidateCapability(cap *v1alpha1.AgentCapability, all []v1alpha1.AgentCapab
 	return condition
 }
 
+var envKeyPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
 func validateSpec(spec v1alpha1.AgentCapabilitySpec) []string {
 	var errs []string
 	if spec.Requires != nil {
 		seen := map[string]bool{}
 		for _, key := range spec.Requires.EnvCredentialKeys {
-			if !regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`).MatchString(key) {
+			if !envKeyPattern.MatchString(key) {
 				errs = append(errs, fmt.Sprintf("invalid envCredentialKeys name %q", key))
 			} else if seen[key] {
 				errs = append(errs, fmt.Sprintf("duplicate envCredentialKeys name: %s", key))

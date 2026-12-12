@@ -92,6 +92,14 @@ func TestCreateCheckAndUpdateRequireEnvCredentialKeys(t *testing.T) {
 	if err := p.validateUpdateCapabilities(ctx, existing, UpdateRequest{EnvCredentialIDs: []string{}}); err == nil || !strings.Contains(err.Error(), "TELEGRAM_BOT_TOKEN") {
 		t.Fatalf("update detaching credentials error = %v", err)
 	}
+	broken := *existing
+	broken.EnvCredentialIDs = []string{"token"}
+	if err := p.validateUpdateCapabilities(ctx, &broken, UpdateRequest{}); err != nil {
+		t.Fatalf("unrelated update rejected after the credential lost a key: %v", err)
+	}
+	if err := p.validateUpdateCapabilities(ctx, &broken, UpdateRequest{EnvCredentialIDs: []string{"token"}, Capabilities: capabilities}); err != nil {
+		t.Fatalf("update that resends the same credentials and capabilities rejected: %v", err)
+	}
 	staleNames := *existing
 	staleNames.EnvCredentialIDs = nil
 	staleNames.EnvCredentialNames = []string{"saved-token", "saved-chat"}
