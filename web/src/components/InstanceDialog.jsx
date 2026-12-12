@@ -1052,7 +1052,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const sectionShown = (id) => STEPS[activeStep].sections.includes(id) && visibleSections.some((s) => s.id === id);
   const stepHasError = (index) => {
     const step = STEPS[index];
-    if (step.id === "agent") return !!opencodeJsonError || resourceErrors.length > 0 || storageErrors.length > 0 || (allowNodeScheduling && !!validateNodeSchedulingRows(form.nodeSelectorRows, form.tolerations)) || (form.mode === "task" && !form.taskInstructions.trim()) || (!editingName && !form.agentType);
+    if (step.id === "agent") return !!opencodeJsonError || resourceErrors.length > 0 || storageErrors.length > 0 || (allowNodeScheduling && !!validateNodeSchedulingRows(form.nodeSelectorRows, form.tolerations)) || (form.mode === "task" && !form.taskInstructions.trim() && !(templateMode && parameterModes.taskInstructions?.mode === "required")) || (!editingName && !form.agentType);
      if (step.id === "creds") return missingRefs.some((ref) => ref.includes("Secrets")) || missingFile.length > 0 || !!validateCustomEnvRows(form.customEnv);
      if (step.id === "skills") return missingSkills.length > 0;
      if (step.id === "repos") return !toolboxOff && form.repos.some((repo) => !repo.url.trim());
@@ -1544,7 +1544,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         }
                       >
                         <Textarea
-                          required
+                          required={!(templateMode && parameterModes.taskInstructions?.mode === "required")}
                           disabled={!!editingName}
                           rows={4}
                           placeholder="Add a health check endpoint to the Go server and open a PR."
