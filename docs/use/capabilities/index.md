@@ -21,7 +21,10 @@ to set its options (external URL, image, per-agent settings).
 
 Some capabilities require the **Toolbox** (the agent-tools image). If you
 remove the Toolbox from an agent, those capabilities turn red and the
-dialog won't let you create or save.
+dialog won't let you create or save. Some capabilities also require
+specific environment credential keys. The capability's row names the keys
+it needs; without them the row turns red and the dialog shows which keys
+are missing.
 
 ## Built-in capabilities
 
@@ -38,6 +41,7 @@ dialog won't let you create or save.
 | [Kubernetes sandbox](k8s-sandbox.md) | A dedicated namespace the agent can deploy workloads into | persistent, task | Yes |
 | [Kubernetes awareness](k8s-awareness.md) | An informational skill about the agent's K8s environment | persistent, task | No |
 | [AgentHive access](agenthive-access.md) | Lets an agent create and manage child agents | persistent, task | Yes |
+| [Telegram](telegram.md) | Send one-way messages and files to a Telegram chat | persistent, task | Yes |
 
 ## Custom capabilities
 

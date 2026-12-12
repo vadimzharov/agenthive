@@ -116,6 +116,8 @@ can queue tasks too, alongside your interactive session.
   limited per parent, and deleted with it.
 - **Node scheduling**: let admins allow users to place each agent on a
   dedicated node pool using node labels and tolerations.
+- **Telegram notifications**: let an agent send messages and files to a
+  Telegram chat when a task finishes or it needs a human decision.
 - **Simple to run**: one Helm chart, no database. Everything is also
   available through a REST API.
 
