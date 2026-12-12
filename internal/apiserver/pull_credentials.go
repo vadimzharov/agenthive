@@ -53,6 +53,7 @@ func (s *Server) credentialReferenceUsage(ctx context.Context) (instances.Refere
 		owner := instances.EffectiveOwner(identityFromContext(ctx).Subject)
 		admin := roleFromContext(ctx) == "admin"
 		seen := map[string]map[string]bool{}
+		seenVisibleNames := map[string]map[string]bool{}
 		for _, tpl := range templates.Items {
 			visible := admin || tpl.Spec.Shared || instances.EffectiveOwner(tpl.Spec.Owner) == owner
 			var req instances.CreateRequest
@@ -70,7 +71,13 @@ func (s *Server) credentialReferenceUsage(ctx context.Context) (instances.Refere
 					}
 					seen[id][tpl.Name] = true
 					if visible {
-						usage.TemplateCredentials[id] = append(usage.TemplateCredentials[id], tpl.Spec.Name)
+						if seenVisibleNames[id] == nil {
+							seenVisibleNames[id] = map[string]bool{}
+						}
+						if !seenVisibleNames[id][tpl.Spec.Name] {
+							usage.TemplateCredentials[id] = append(usage.TemplateCredentials[id], tpl.Spec.Name)
+							seenVisibleNames[id][tpl.Spec.Name] = true
+						}
 					} else {
 						usage.HiddenTemplateCredentials[id]++
 					}
