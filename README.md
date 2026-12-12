@@ -23,10 +23,10 @@ small runtime that serves its terminal. The base has no git, no kubectl,
 no compilers, no access to the Kubernetes API and no secrets. On top of it,
 you choose what each agent gets:
 
-1. **Tools**: the toolbox decides which binaries the agent can run. Choose
-   Developer for general development, Minimal for light editing, or
-   Kubernetes for cluster debugging. Turn it off
-   for an agent that should only chat and edit files. You can also build
+1. **Tools**: the toolbox decides which binaries the agent can run. It's on
+   by default, because almost every agent needs tools. Choose Developer for
+   general development, Minimal for light editing, or Kubernetes for cluster
+   debugging. Turn it off for an agent that should only chat and edit files. You can also build
    your own toolbox image that contains exactly the tools you want to give
    agents. It holds only tools, not an agent, so you don't rebuild any
    agent image, and the same toolbox works with built-in and custom agent

@@ -7,9 +7,9 @@ cluster debugging. The image is mounted at `/opt/agent-tools`.
 
 | Image | Use it for | Commands it provides |
 |---|---|---|
-| **Developer** (default on a new install) | General development | `git`, `ssh`, `gh`, `curl`, `jq`, `bash`, `less`, `diff`, `patch`, `find`, `grep`, `python3`, `skopeo`, `go`, `gofmt`, `golangci-lint`, `gcc`, `make`, `node`, `npm`, `tmux`, `ttyd`, `vim`, `kubectl`, `helm`, `crane`, `buildctl`, `tini`, `su-exec`, `xdg-open` |
-| **Minimal** | Orchestrator agents and light editing | `git`, `ssh`, `gh`, `curl`, `jq`, `bash`, `less`, `diff`, `patch`, `find`, `grep`, `xdg-open` |
-| **Kubernetes** | Kubernetes cluster debugging | `git`, `ssh`, `gh`, `curl`, `jq`, `bash`, `less`, `diff`, `patch`, `find`, `grep`, `kubectl`, `helm`, `kustomize`, `stern`, `k9s`, `kubectx`, `kubens`, `yq`, `crane`, `dig`, `nslookup`, `openssl`, `nc`, `vim`, `xdg-open` |
+| **Developer** (default on a new install) | General development | `git`, `ssh`, `gh`, `curl`, `jq`, `bash`, `less`, `diff`, `patch`, `find`, `grep`, `python3`, `skopeo`, `go`, `gofmt`, `golangci-lint`, `gcc`, `make`, `node`, `npm`, `tmux`, `ttyd`, `vim`, `kubectl`, `helm`, `crane`, `buildctl` |
+| **Minimal** | Orchestrator agents and light editing | `git`, `ssh`, `gh`, `curl`, `jq`, `bash`, `less`, `diff`, `patch`, `find`, `grep` |
+| **Kubernetes** | Kubernetes cluster debugging | `git`, `ssh`, `gh`, `curl`, `jq`, `bash`, `less`, `diff`, `patch`, `find`, `grep`, `kubectl`, `helm`, `kustomize`, `stern`, `k9s`, `kubectx`, `kubens`, `yq`, `crane`, `dig`, `nslookup`, `openssl`, `nc`, `vim` |
 
 An administrator can edit the command list for each catalog entry. Entries
 with no declared list, including custom entries, aren't checked for
@@ -46,7 +46,8 @@ capability** and select **Toolbox**.
 
 Some capabilities need commands from the selected toolbox. Docker build
 needs `buildctl`; Kubernetes sandbox needs `kubectl` and `helm`; Browser and
-Browser headless need `node`; AgentHive access needs `curl` and `jq`. The
+Browser headless need `node`; AgentHive access and AgentHive docs need
+`curl` and `jq`; Telegram needs `curl`. The
 dialog disables an incompatible capability and explains which command is
 missing. Creating or editing an agent through the API checks the same
 requirements. For example, the server returns `capabilities.buildkit: needs

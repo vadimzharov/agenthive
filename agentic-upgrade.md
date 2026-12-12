@@ -615,7 +615,9 @@ values file too, so it matches what's running.
 **Rolling back to v0.8.2 or older:** before running `helm rollback`, open
 **Harness → Toolbox**, clear **Tools provided** on every toolbox entry, and
 save. Those versions cannot read catalogs that contain command lists, which
-would prevent agents from being created after rollback.
+would prevent agents from being created after rollback. To do it with the
+API, read `GET /api/settings/harness-tool-images`, remove the `tools` field
+from every entry, and `PUT` the list back.
 
 **Rolling back from v0.4.0 across the `AgentInstance` migration** (to
 v0.3.x) brings the old `instance-<name>` ConfigMaps back into use as they
