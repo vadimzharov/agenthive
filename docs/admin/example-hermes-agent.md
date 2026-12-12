@@ -30,10 +30,9 @@ spec:
     - {name: HERMES_HOME, value: /opt/data/.hermes}
     - {name: PYTHONUNBUFFERED, value: "1"}
   llm:
-    keyEnv: LLM_API_KEY
+    keyEnv: OPENAI_API_KEY
     env:
       - {name: OPENAI_BASE_URL, value: "{{ .llm.baseUrl }}"}
-      - {name: OPENAI_API_KEY, value: "{{ .llm.key }}"}
   setup: |
     # Hermes is installed at /opt/hermes. The agent-entrypoint sets PATH
     # without /opt/hermes/bin or /opt/hermes/.venv/bin, so prepend them.
@@ -65,10 +64,8 @@ spec:
   modes: [persistent, task]
 ```
 
-Replace `{{ .llm.baseUrl }}` and `{{ .llm.defaultModel }}` with your
-actual gateway URL and model ID when using the definition through the
-Harness page — AgentHive renders these templates from the agent's
-LLM gateway settings at creation time.
+AgentHive renders `{{ .llm.baseUrl }}` and `{{ .llm.defaultModel }}`
+from the agent's LLM gateway settings at creation time.
 
 ## Why each non-obvious field is set
 
@@ -87,9 +84,11 @@ directory. Hermes stores config, sessions, and memory under this path.
 
 **`llm` block** — Hermes uses a "custom" provider for any
 OpenAI-compatible endpoint. `keyEnv` maps the gateway key to
-`LLM_API_KEY`. The `env` entries set `OPENAI_BASE_URL` and
-`OPENAI_API_KEY` so Hermes can reach the gateway. The `setup` script
-also creates `config.yaml` with the provider and model settings.
+`OPENAI_API_KEY`. The `env` entry sets `OPENAI_BASE_URL` so Hermes
+can reach the gateway. The `setup` script also creates
+`config.yaml` with the provider and model settings (the key is
+referenced by variable name `LLM_API_KEY`, never rendered into the
+file).
 
 **`setup` script** — Does two things:
 1. Prepends `/opt/hermes/bin` and `/opt/hermes/.venv/bin` to `PATH`.
