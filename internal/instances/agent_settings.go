@@ -768,7 +768,7 @@ func (s *AgentSettingsStore) GetHarnessToolImages(ctx context.Context) ([]Harnes
 		if err := json.Unmarshal([]byte(raw), &images); err != nil {
 			return nil, fmt.Errorf("decoding saved harness tool images: %w", err)
 		}
-		return s.seedShippedToolboxEntries(ctx, data, images)
+		return s.seedShippedToolboxEntries(ctx, images)
 	}
 	if raw, ok := data[legacyHarnessToolImagesKey]; ok && raw != "" {
 		var images []HarnessToolImage
@@ -778,7 +778,7 @@ func (s *AgentSettingsStore) GetHarnessToolImages(ctx context.Context) ([]Harnes
 		if err := s.SetHarnessToolImages(ctx, images); err != nil {
 			return nil, fmt.Errorf("migrating agent tools images to the harness catalog: %w", err)
 		}
-		return s.seedShippedToolboxEntries(ctx, data, images)
+		return s.seedShippedToolboxEntries(ctx, images)
 	}
 
 	repository, tag := s.defaultToolsRepository, s.defaultToolsTag
@@ -791,20 +791,27 @@ func (s *AgentSettingsStore) GetHarnessToolImages(ctx context.Context) ([]Harnes
 	if repository == "" || tag == "" {
 		return []HarnessToolImage{}, nil
 	}
-	seeded := []HarnessToolImage{{Name: "Developer", Repository: repository, Tag: tag, IsDefault: true, Description: "Full development toolbox.", Tools: []string{"git", "ssh", "gh", "curl", "jq", "node", "buildctl", "kubectl", "helm"}}}
+	seeded := []HarnessToolImage{{Name: "Developer", Repository: repository, Tag: tag, IsDefault: true, Description: "Full development toolbox.", Tools: developerToolNames}}
 	seeded = append(seeded, shippedToolboxEntries...)
-	if err := s.SetHarnessToolImages(ctx, seeded); err != nil {
-		return nil, fmt.Errorf("seeding initial harness tool catalog: %w", err)
-	}
-	if err := s.setJSONKey(ctx, harnessToolboxShippedSeededKey, "true"); err != nil {
-		return nil, err
-	}
+	encoded, _ := json.Marshal(seeded)
+	_ = s.updateConfigMapDataWithError(ctx, func(data map[string]string) error {
+		if data[harnessToolImagesKey] == "" {
+			data[harnessToolImagesKey] = string(encoded)
+		}
+		data[harnessToolboxShippedSeededKey] = "true"
+		return nil
+	})
 	return seeded, nil
 }
 
 // seedShippedToolboxEntries adds newly shipped entries once to an existing
 // catalog. The marker survives admin removal, so a deleted entry stays gone.
-func (s *AgentSettingsStore) seedShippedToolboxEntries(ctx context.Context, data map[string]string, images []HarnessToolImage) ([]HarnessToolImage, error) {
+func (s *AgentSettingsStore) seedShippedToolboxEntries(ctx context.Context, images []HarnessToolImage) ([]HarnessToolImage, error) {
+	saved := append([]HarnessToolImage(nil), images...)
+	data, err := s.rawOverrides(ctx)
+	if err != nil {
+		return images, nil
+	}
 	if data[harnessToolboxShippedSeededKey] == "true" {
 		return images, nil
 	}
@@ -815,25 +822,74 @@ func (s *AgentSettingsStore) seedShippedToolboxEntries(ctx context.Context, data
 	if !hasDefault {
 		return images, nil
 	}
+	result := append([]HarnessToolImage(nil), saved...)
 	for _, shipped := range shippedToolboxEntries {
 		found := false
-		for _, current := range images {
-			if strings.EqualFold(current.Name, shipped.Name) || current.Repository == shipped.Repository {
+		for _, existing := range result {
+			if strings.EqualFold(existing.Name, shipped.Name) || existing.Repository == shipped.Repository {
 				found = true
 				break
 			}
 		}
 		if !found {
-			images = append(images, shipped)
+			result = append(result, shipped)
 		}
 	}
-	if err := s.SetHarnessToolImages(ctx, images); err != nil {
-		return nil, err
+	migrationErr := s.updateConfigMapDataWithError(ctx, func(data map[string]string) error {
+		if data[harnessToolboxShippedSeededKey] == "true" {
+			return nil
+		}
+		var current []HarnessToolImage
+		if raw := data[harnessToolImagesKey]; raw != "" {
+			if err := json.Unmarshal([]byte(raw), &current); err != nil {
+				return err
+			}
+		} else {
+			return nil
+		}
+		if !validToolboxCatalogForMigration(current) {
+			return fmt.Errorf("saved toolbox catalog no longer passes validation")
+		}
+		for _, shipped := range shippedToolboxEntries {
+			found := false
+			for _, existing := range current {
+				if strings.EqualFold(existing.Name, shipped.Name) || existing.Repository == shipped.Repository {
+					found = true
+					break
+				}
+			}
+			if !found {
+				current = append(current, shipped)
+			}
+		}
+		validated, _ := json.Marshal(current)
+		data[harnessToolImagesKey] = string(validated)
+		data[harnessToolboxShippedSeededKey] = "true"
+		return nil
+	})
+	if migrationErr != nil {
+		log.Printf("warning: seeding shipped toolbox catalog entries: %v", migrationErr)
+		return saved, nil
 	}
-	if err := s.setJSONKey(ctx, harnessToolboxShippedSeededKey, "true"); err != nil {
-		return nil, err
+	return result, nil
+}
+
+func validToolboxCatalogForMigration(images []HarnessToolImage) bool {
+	defaults := 0
+	for _, image := range images {
+		if strings.TrimSpace(image.Name) == "" || strings.TrimSpace(image.Repository) == "" || strings.TrimSpace(image.Tag) == "" {
+			return false
+		}
+		if image.IsDefault {
+			defaults++
+		}
+		for _, tool := range image.Tools {
+			if strings.TrimSpace(tool) == "" || strings.Contains(tool, "/") || strings.IndexFunc(tool, unicode.IsSpace) >= 0 {
+				return false
+			}
+		}
 	}
-	return images, nil
+	return defaults == 1
 }
 
 // EnsureShippedToolboxEntries runs the one-time catalog migration at process
@@ -984,9 +1040,11 @@ const (
 const harnessToolboxShippedSeededKey = "harness.toolImages.shippedSeeded"
 
 var shippedToolboxEntries = []HarnessToolImage{
-	{Name: "Minimal", Repository: defaultToolboxMinimalRepository, Tag: defaultToolboxMinimalTag, Description: "Small toolbox for orchestration and light editing.", Tools: []string{"git", "ssh", "gh", "curl", "jq", "bash"}},
-	{Name: "Kubernetes", Repository: defaultToolboxK8sRepository, Tag: defaultToolboxK8sTag, Description: "Toolbox for Kubernetes cluster debugging.", Tools: []string{"git", "ssh", "gh", "curl", "jq", "bash", "kubectl", "helm", "kustomize", "stern", "k9s", "kubectx", "kubens", "yq", "crane", "dig", "nslookup", "openssl", "nc"}},
+	{Name: "Minimal", Repository: defaultToolboxMinimalRepository, Tag: defaultToolboxMinimalTag, Description: "Small toolbox for orchestration and light editing.", Tools: []string{"git", "ssh", "gh", "curl", "jq", "bash", "less", "diff", "patch", "find", "grep"}},
+	{Name: "Kubernetes", Repository: defaultToolboxK8sRepository, Tag: defaultToolboxK8sTag, Description: "Toolbox for Kubernetes cluster debugging.", Tools: []string{"git", "ssh", "gh", "curl", "jq", "bash", "less", "diff", "patch", "find", "grep", "kubectl", "helm", "kustomize", "stern", "k9s", "kubectx", "kubens", "yq", "crane", "dig", "nslookup", "openssl", "nc", "vim"}},
 }
+
+var developerToolNames = []string{"git", "git-shell", "ssh", "ssh-keygen", "scp", "sftp", "gh", "curl", "jq", "python3", "python", "skopeo", "go", "gofmt", "golangci-lint", "gcc", "g++", "cc", "c++", "make", "ld", "node", "npm", "tmux", "ttyd", "vim", "less", "tput", "clear", "kubectl", "helm", "crane", "buildctl", "xdg-open", "tini", "su-exec", "useradd", "usermod", "groupadd", "groupmod", "chpasswd", "passwd", "id", "whoami", "nc", "openssl", "sh"}
 
 const (
 	harnessBuildkitRepositoryKey            = "harness.buildkit.repository"

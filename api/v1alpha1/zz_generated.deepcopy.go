@@ -1155,7 +1155,9 @@ func (in *CapabilityNamespaceSpec) DeepCopy() *CapabilityNamespaceSpec {
 func (in *CapabilityRequiresSpec) DeepCopyInto(out *CapabilityRequiresSpec) {
 	*out = *in
 	if in.Tools != nil {
-		out.Tools = append([]string(nil), in.Tools...)
+		in, out := &in.Tools, &out.Tools
+		*out = make([]string, len(*in))
+		copy(*out, *in)
 	}
 }
 

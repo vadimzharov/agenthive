@@ -11,6 +11,7 @@ import (
 	"strings"
 	"text/template"
 	"text/template/parse"
+	"unicode"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/crdseed"
@@ -255,6 +256,18 @@ func ValidateCapability(cap *v1alpha1.AgentCapability, all []v1alpha1.AgentCapab
 
 func validateSpec(spec v1alpha1.AgentCapabilitySpec) []string {
 	var errs []string
+	toolNames := map[string]bool{}
+	if spec.Requires != nil {
+		for _, tool := range spec.Requires.Tools {
+			if tool == "" || strings.TrimSpace(tool) != tool || strings.IndexFunc(tool, unicode.IsSpace) >= 0 || strings.Contains(tool, "/") {
+				errs = append(errs, fmt.Sprintf("invalid required tool name %q", tool))
+			}
+			if toolNames[tool] {
+				errs = append(errs, fmt.Sprintf("duplicate required tool name: %s", tool))
+			}
+			toolNames[tool] = true
+		}
+	}
 	if spec.Agent != nil {
 		for _, env := range spec.Agent.Env {
 			if platformenv.IsManaged(env.Name) {

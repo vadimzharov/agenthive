@@ -128,6 +128,27 @@ func TestHarnessToolCatalogDoesNothingWithoutDefault(t *testing.T) {
 	}
 }
 
+func TestHarnessToolCatalogMigrationFailureDoesNotHideSavedCatalog(t *testing.T) {
+	ctx := context.Background()
+	s := NewAgentSettingsStore(fake.NewSimpleClientset(), "ns")
+	bad := []HarnessToolImage{{Name: "Developer", Repository: "repo/dev", Tag: "v1", IsDefault: true, Tools: []string{"bad tool"}}}
+	raw, _ := json.Marshal(bad)
+	if err := s.updateConfigMapData(ctx, func(data map[string]string) { data[harnessToolImagesKey] = string(raw) }); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.GetHarnessToolImages(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Tools[0] != "bad tool" {
+		t.Fatalf("saved catalog hidden or changed: %#v", got)
+	}
+	data, _ := s.rawOverrides(ctx)
+	if data[harnessToolboxShippedSeededKey] != "" {
+		t.Fatalf("failed migration marked complete: %q", data[harnessToolboxShippedSeededKey])
+	}
+}
+
 func TestBuiltInCapabilityToolsAreDeclaredByDeveloperToolbox(t *testing.T) {
 	s := NewAgentSettingsStore(fake.NewSimpleClientset(), "ns")
 	s.SetDefaultToolsImage("repo/dev", "v1")

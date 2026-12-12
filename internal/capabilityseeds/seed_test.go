@@ -179,6 +179,24 @@ func TestValidateSpecReservedShortName(t *testing.T) {
 	}
 }
 
+func TestValidateSpecRequiredTools(t *testing.T) {
+	for _, tc := range []struct{ name, value string }{
+		{"empty", ""}, {"whitespace", "two words"}, {"slash", "bin/tool"}, {"duplicate", "jq,jq"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tools := []string{tc.value}
+			if tc.name == "duplicate" {
+				tools = []string{"jq", "jq"}
+			}
+			spec := v1alpha1.AgentCapabilitySpec{DisplayName: "Test", Category: "Test", Summary: "Test", Requires: &v1alpha1.CapabilityRequiresSpec{Tools: tools}}
+			errs := validateSpec(spec)
+			if len(errs) == 0 {
+				t.Fatal("invalid required tools accepted")
+			}
+		})
+	}
+}
+
 func TestValidateSpecDuplicateSettings(t *testing.T) {
 	spec := v1alpha1.AgentCapabilitySpec{
 		DisplayName: "Test",

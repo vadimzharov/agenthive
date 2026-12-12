@@ -110,6 +110,9 @@ func TestResolveToolboxCatalogName(t *testing.T) {
 	if strings.Contains(string(got["toolbox"]), "image") {
 		t.Fatalf("stored toolbox retains image name: %s", got["toolbox"])
 	}
+	if !strings.Contains(string(capabilities["toolbox"]), `"image":"Developer"`) {
+		t.Fatalf("resolver modified caller capability map: %s", capabilities["toolbox"])
+	}
 	if !capabilityMapEnables(got, "toolbox") {
 		t.Fatal("image-only toolbox selection disabled the toolbox")
 	}

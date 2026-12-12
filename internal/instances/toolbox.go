@@ -66,6 +66,11 @@ func (s *AgentSettingsStore) GetRuntimeImage(ctx context.Context) (RuntimeImage,
 // update requests. The name is a template-friendly catalog reference; live
 // instance specs retain only the resolved repository and tag.
 func (s *AgentSettingsStore) resolveToolboxCatalogName(ctx context.Context, capabilities map[string]json.RawMessage, repository, tag string) (map[string]json.RawMessage, string, string, error) {
+	cloned := make(map[string]json.RawMessage, len(capabilities))
+	for key, value := range capabilities {
+		cloned[key] = append(json.RawMessage(nil), value...)
+	}
+	capabilities = cloned
 	raw, ok := capabilities["toolbox"]
 	if !ok {
 		return capabilities, repository, tag, nil
