@@ -33,7 +33,7 @@ Set up these items in AgentHive before creating the orchestrator:
   choose **Save config**.
 
 Add a description to each credential so an agent can choose the right one.
-For example: `GitHub token for creating pull requests in vadimzharov/agenthive-examples`.
+For example: `GitHub token for worker agents: push branches, open PRs`.
 See [Credentials, repositories and saved configs](credentials.md) for setup
 details.
 
@@ -159,14 +159,14 @@ which did not say what was awkward on a phone or define acceptance criteria.
 | Issue | Pull request | Result and review |
 |---|---|---|
 | #1, `limit` parameter | [#27](https://github.com/vadimzharov/agenthive-examples/pull/27) | Invalid, empty or below-1 limits return a JSON error; values above 100 are capped. OK. |
-| #2, delete an entry | [#28](https://github.com/vadimzharov/agenthive-examples/pull/28) | Adds `DELETE /api/entries/{id}` for both stores. The end-to-end check adds, deletes and verifies an entry. OK. |
+| #2, delete an entry | [#28](https://github.com/vadimzharov/agenthive-examples/pull/28) | Adds entry deletion for both stores. The end-to-end check adds, deletes and verifies an entry. OK. |
 | #3, probes | [#29](https://github.com/vadimzharov/agenthive-examples/pull/29) | Adds liveness and readiness probes for the app, a TCP readiness probe for Redis, and an end-to-end check that scales Redis down and back up. OK. |
 | #4, metrics | [#31](https://github.com/vadimzharov/agenthive-examples/pull/31) | Adds `/metrics` without a new dependency. One fix round corrected the route label and made the counter check compare before and after its own request. OK after the fix. |
 | #5, Redis persistence | [#30](https://github.com/vadimzharov/agenthive-examples/pull/30) | Runs Redis as a Kubernetes StatefulSet with a 1 GiB persistent volume claim and append-only persistence. The end-to-end check deletes the Redis pod and checks the entry survives. OK. |
 | #6, mobile | [Issue #6](https://github.com/vadimzharov/agenthive-examples/issues/6) | No worker was created. The orchestrator asked for the problem, whether the API may change, acceptance criteria and scope. |
 
 The report also flagged possible conflicts: #29 and #30 both change the Redis
-manifest, and #29's end-to-end check refers to Redis as a Deployment, which
+manifest, and #29's end-to-end check refers to Redis as a Kubernetes Deployment, which
 needs updating if #30 is merged. Pull requests #28, #29, #30 and #31 edit the
 end-to-end script near the same checks; #27, #28 and #31 change the server and
 its tests. Since #28 adds `Delete` to the store interface, other store
