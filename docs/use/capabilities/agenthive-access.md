@@ -67,6 +67,7 @@ under **Capabilities → AgentHive access → Fleet settings**:
 
 ## See also
 
+- [Example: an orchestrator agent that delegates issues](../orchestrator-example.md)
 - [The security model](../../concepts/security-model.md#agents-that-create-agents):
   orchestrator agents
 - [The security reference](../../reference/security.md#instance-api-keys):
