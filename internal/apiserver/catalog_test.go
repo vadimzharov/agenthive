@@ -900,7 +900,7 @@ func TestCatalogRequiresToolbox(t *testing.T) {
 		if e.Requires.Toolbox != wantToolbox[e.ID] {
 			t.Errorf("%s: requires.toolbox = %v, want %v", e.ID, e.Requires.Toolbox, wantToolbox[e.ID])
 		}
-		wantTools := map[string][]string{"browser": {"node"}, "browser-headless": {"node"}, "buildkit": {"buildctl"}, "k8s-sandbox": {"kubectl", "helm"}, "agenthive-access": {"curl", "jq"}}[e.ID]
+		wantTools := map[string][]string{"browser": {"node"}, "browser-headless": {"node"}, "buildkit": {"buildctl"}, "k8s-sandbox": {"kubectl", "helm"}, "agenthive-access": {"curl", "jq"}, "agenthive-docs": {"curl", "jq"}}[e.ID]
 		if !reflect.DeepEqual(e.Requires.Tools, wantTools) {
 			t.Errorf("%s: requires.tools = %v, want %v", e.ID, e.Requires.Tools, wantTools)
 		}
