@@ -223,7 +223,7 @@ func TestCredentialDescriptionsForEveryKind(t *testing.T) {
 	}
 	sshKey := string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))
 	tests := []struct{ kind, name, body, update string }{
-		{"ssh", "desc-ssh", `"sshPrivateKey":` + mustJSON(t, sshKey), `"sshPrivateKey":` + mustJSON(t, sshKey)},
+		{"ssh", "desc-ssh", `"sshPrivateKey":` + string(mustJSON(t, sshKey)), `"sshPrivateKey":` + string(mustJSON(t, sshKey))},
 		{"env", "desc-env", `"envValues":{"TOKEN":"secret"}`, `"envValues":{"TOKEN":null}`},
 		{"registry", "desc-registry", `"registryServer":"registry.example","registryUsername":"user","registryPassword":"password"`, ""},
 		{"file", "desc-file", `"fileName":"config.txt","contentBase64":"` + base64.StdEncoding.EncodeToString([]byte("value")) + `"`, ""},
@@ -295,15 +295,6 @@ func TestCredentialDescriptionsForEveryKind(t *testing.T) {
 			t.Fatalf("clear %s: %d %s", tc.kind, cleared.Code, cleared.Body.String())
 		}
 	}
-}
-
-func mustJSON(t *testing.T, value any) string {
-	t.Helper()
-	b, err := json.Marshal(value)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(b)
 }
 
 func TestUsedByHandlersUseStoredSpecsAndPreserveVisibility(t *testing.T) {
