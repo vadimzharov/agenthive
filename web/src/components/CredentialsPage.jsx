@@ -290,7 +290,7 @@ export function CredentialsPage({ user, authMode }) {
                       {canManage(c) && <Button
                         variant="danger"
                         size="sm"
-                        disabled={c.usedBy?.length > 0 || c.usedByTemplates?.length > 0}
+                        disabled={c.usedBy?.length > 0}
                         onClick={() => handleDelete(c)}
                       >
                         <Trash2 className="h-3.5 w-3.5" /> Delete
@@ -508,7 +508,7 @@ export function CredentialsPage({ user, authMode }) {
         open={!!deleteTarget}
         onOpenChange={(v) => !v && setDeleteTarget(null)}
         title={`Delete credential "${deleteTarget?.name}"?`}
-        description={deleteTarget?.usedByTemplates?.length ? `Used by templates ${deleteTarget.usedByTemplates.join(", ")}. Detach it from each template first.` : undefined}
+        description={(deleteTarget?.usedBy?.length || deleteTarget?.usedByTemplates?.length) ? `Still in use${deleteTarget.usedBy?.length ? ` by agents ${deleteTarget.usedBy.join(", ")}` : ""}${deleteTarget.usedByTemplates?.length ? `${deleteTarget.usedBy?.length ? " and" : " by"} templates ${deleteTarget.usedByTemplates.join(", ")}` : ""}. Detach it from each first.` : undefined}
         onConfirm={confirmDelete}
       />
     </div>
