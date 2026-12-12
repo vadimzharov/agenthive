@@ -300,3 +300,18 @@ func TestCheckRegistryPushAccessAuthChallenges(t *testing.T) {
 		})
 	}
 }
+
+func TestNormalizeRegistryServer(t *testing.T) {
+	for _, tc := range []struct{ input, want string }{
+		{"registry.example.com", "https://registry.example.com"},
+		{"registry.example.com:5000", "https://registry.example.com:5000"},
+		{"http://registry.example.com:5000", "http://registry.example.com:5000"},
+		{"https://registry.example.com", "https://registry.example.com"},
+	} {
+		t.Run(tc.input, func(t *testing.T) {
+			if got := normalizeRegistryServer(tc.input); got != tc.want {
+				t.Fatalf("normalizeRegistryServer(%q) = %q, want %q", tc.input, got, tc.want)
+			}
+		})
+	}
+}

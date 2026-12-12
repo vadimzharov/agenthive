@@ -453,6 +453,7 @@ type registryCheckResult struct {
 }
 
 func checkRegistryPushAccess(server, registry, username, password string) registryCheckResult {
+	server = normalizeRegistryServer(server)
 	base, err := url.Parse(server)
 	if err != nil || base.Scheme == "" || base.Host == "" {
 		return registryCheckResult{Error: "invalid registry server"}
@@ -549,6 +550,13 @@ func checkRegistryPushAccess(server, registry, username, password string) regist
 		return registryCheckResult{OK: true, Error: "registry credential does not grant push access"}
 	}
 	return registryCheckResult{OK: true, PushGranted: true}
+}
+
+func normalizeRegistryServer(server string) string {
+	if !strings.Contains(server, "://") {
+		return "https://" + server
+	}
+	return server
 }
 
 func parseAuthChallenge(raw string) (map[string]string, error) {
