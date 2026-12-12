@@ -45,6 +45,9 @@ agent reaches AgentHive through the internal HTTPS listener
   saved configs to children. A child can use what it receives and can
   consume compute. Give the orchestrator only the permissions it needs,
   set a modest child limit, and treat its output as sensitive.
+- When children are limited to templates, their task rounds cannot add
+  repositories; each child uses the repositories its template sets.
+  Continuations, handoff requests, workdirs, and timeouts remain available.
 - Deleting the parent cascades to children. The delete preflight refuses
   to cascade when any child has deletion protection enabled.
 
