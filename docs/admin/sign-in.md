@@ -71,8 +71,11 @@ for the details.
 With `auth.mode=proxy`, an authenticating proxy in front of AgentHive signs
 people in and tells AgentHive who they are. Admins are the members of
 `auth.adminGroups` or the users listed in `auth.adminUsers` (by email or
-username); setting neither is an error. There are two ways for AgentHive to
-trust the proxy.
+username); setting neither is an error. These top-level `auth` keys are the
+recommended settings. The legacy `auth.proxy.adminGroups` and
+`auth.proxy.adminUsers` keys still work in proxy mode. If a legacy list is
+non-empty, it takes precedence over its top-level counterpart; otherwise the
+top-level list is used. There are two ways for AgentHive to trust the proxy.
 
 **`trust: jwt` (recommended).** The proxy forwards the signed ID token,
 and AgentHive checks its signature against your identity provider's keys:
@@ -93,8 +96,8 @@ auth:
         email: email
         name: name
         groups: groups              # or "realm_access.roles" for Keycloak
-    adminGroups: [hive-admins]     # groups that are admin (auth.adminGroups)
-    adminUsers: [alice@example.com] # users that are admin (auth.adminUsers)
+  adminGroups: [hive-admins]
+  adminUsers: [alice@example.com]
 ```
 
 **`trust: sharedSecret` (fallback).** The proxy sends a secret value in a
@@ -113,8 +116,8 @@ auth:
       userHeader: Remote-User
       emailHeader: Remote-Email
       groupsHeader: Remote-Groups
-    adminGroups: [hive-admins]
-    adminUsers: [alice@example.com]
+  adminGroups: [hive-admins]
+  adminUsers: [alice@example.com]
 ```
 
 AgentHive reads the shared secret once at startup: restart it after

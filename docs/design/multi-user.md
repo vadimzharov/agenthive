@@ -369,9 +369,9 @@ as Alice, possibly an admin. So:
 
 ### 2.1 Role assignment and enforcement
 
-- **Role assignment:** in `proxy` (and later `oidc`) mode, an IdP group
-  mapped to admin (`auth.proxy.adminGroups`), plus a static
-  `auth.proxy.adminUsers` list of emails as a bootstrap and break-glass
+- **Role assignment:** in `proxy` and `oidc` mode, an IdP group
+  mapped to admin (`auth.adminGroups`), plus a static
+  `auth.adminUsers` list of emails as a bootstrap and break-glass
   option. In `local` mode, `auth.local.adminUsers` (htpasswd has no
   groups). In `none` mode, every caller is admin. Everyone else
   authenticated is a user. Roles are computed per request from the

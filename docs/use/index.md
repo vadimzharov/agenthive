@@ -119,8 +119,8 @@ Choose the mode first:
 - **Documentation**, near the bottom of the sidebar, opens this site.
   Below it is the AgentHive version you're running.
 
-Admins also see the **Harness** and **Settings** pages; see
-[The Harness page](../admin/harness-page.md) and
-[Settings](../admin/settings.md).
+Admins also see the **Harness**, **Images**, and **Settings** pages; see
+[The Harness page](../admin/harness-page.md), [Images](../admin/images.md),
+and [Settings](../admin/settings.md).
 
 Unfamiliar term? See the [Glossary](../reference/glossary.md).

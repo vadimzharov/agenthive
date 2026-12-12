@@ -441,7 +441,8 @@ is `admin`. In `auth.mode=local` admins come from
 admins come from `auth.adminGroups` (group membership) and
 `auth.adminUsers` (static list, case-insensitive). The legacy keys
 `auth.proxy.adminGroups` and `auth.proxy.adminUsers` still work for proxy
-mode and take precedence. Roles are computed
+mode. A non-empty legacy list takes precedence over its top-level
+counterpart; otherwise the top-level list is used. Roles are computed
 per request from the current configuration, not stored.
 
 **Route access levels.** Every route is registered with a required access

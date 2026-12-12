@@ -24,6 +24,18 @@ account; read its credentials from the `agenthive-initial-admin` Secret
 
 After logging in, the sidebar shows your username and a **Logout** button.
 
+### OIDC mode {#oidc-mode-sidebar}
+
+With `auth.mode=oidc`, the sign-in page has a **Sign in with …** button. It
+opens your identity provider's sign-in flow and returns you to AgentHive
+after sign-in.
+
+The **Logout** button ends your AgentHive session and, when the identity
+provider supports it, signs you out there too. The provider then returns you
+to the AgentHive sign-in page. If your AgentHive session expires, the
+sign-in page appears; sign in again to continue. An active identity-provider
+session may let you back in without another prompt.
+
 ### Proxy mode {#proxy-mode-sidebar}
 
 In `auth.mode=proxy`, the sidebar shows your email or name (from the proxy's

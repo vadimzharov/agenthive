@@ -84,8 +84,10 @@ it up is covered in [Sign-in setup](../admin/sign-in.md).
     Roles are computed per request from `auth.adminGroups` (group
     membership) and `auth.adminUsers` (email or username match,
     case-insensitive). In proxy mode, identity values are trusted as
-    provided by the authenticating proxy. The legacy keys `auth.proxy.adminGroups` and
-    `auth.proxy.adminUsers` still work for proxy mode and take precedence.
+    provided by the authenticating proxy. The legacy keys `auth.proxy.adminGroups`
+    and `auth.proxy.adminUsers` still work: a non-empty legacy list takes
+    precedence over its top-level counterpart; otherwise the top-level list
+    is used.
     Both empty is a startup failure. The shared secret
     is read once at startup (restart on rotation).
 
@@ -155,8 +157,15 @@ it up is covered in [Sign-in setup](../admin/sign-in.md).
   read-only file (`AGENTHIVE_OIDC_CLIENT_SECRET_FILE`); it is never exposed
   as an environment variable or logged. OIDC discovery runs in the background
   with capped exponential backoff on startup; until it succeeds, the sign-in
-  flow returns a retry page. Existing sessions, API keys, and running agents
-  are unaffected.
+  page says the identity provider can't be reached. Existing sessions, API
+  keys, and running agents are unaffected.
+
+  After a successful sign-in, the browser also receives an
+  `agenthive-oidc-idt` cookie containing the ID token. It is `HttpOnly` and
+  `Secure`, and is scoped to `/api/auth/logout`. AgentHive skips this cookie
+  when the token is larger than 3500 bytes. On logout, AgentHive clears the
+  cookie and, when present, sends its value to the identity provider as
+  `id_token_hint`.
 
   Admin email matching requires `email_verified: true` in the ID token;
   matching the user's subject remains available without that claim. If the
