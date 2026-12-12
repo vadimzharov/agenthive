@@ -13,7 +13,8 @@ export function templateParametersFromModes(modes = {}) {
     if (!definition.mode || definition.mode === "fixed") return [];
     const parameter = { field, required: definition.mode === "required" };
     if (field === "repos" && definition.allowedMode !== "any") {
-      parameter.allowed = (definition.allowed || []).filter((repo) => repo.url?.trim()).map(({ url, branch }) => ({ url: url.trim(), ...(branch?.trim() ? { branch: branch.trim() } : {}) }));
+      const allowed = (definition.allowed || []).filter((repo) => repo.url?.trim()).map(({ url, branch }) => ({ url: url.trim(), ...(branch?.trim() ? { branch: branch.trim() } : {}) }));
+      if (allowed.length) parameter.allowed = allowed;
     }
     return [parameter];
   });
