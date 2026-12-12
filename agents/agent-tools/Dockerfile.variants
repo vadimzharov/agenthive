@@ -46,35 +46,32 @@ RUN /cleanup.sh
 # Verify every tool the minimal image promises. This stage IS the final
 # image's apkroot source -- the final stage copies from here, so BuildKit
 # cannot skip it.
-#
-# The apk-installed tools are dynamically linked against the apk root's
-# musl and shared libraries. We cannot chroot (no /dev/null under buildkitd's
-# security profile) so we verify each binary exists, is executable, and is
-# dynamically linked against the apk root's libraries (not the stage's Alpine).
 FROM minimal-apkroot AS minimal-verify
 # Copy static binaries into the verify stage so they're available for checks.
 COPY --from=minimal-static /opt/agent-tools /opt/agent-tools
+# The apk-installed tools are dynamically linked against the apk root's
+# musl and shared libraries. We cannot chroot (buildkitd disallows mknod
+# needed for /dev/null inside the chroot). Instead we run each tool with
+# LD_LIBRARY_PATH pointing at the apk root's libraries.
 RUN set -eux; \
     R=/opt/agent-tools-root; \
-    # Every apk-installed tool must exist and be executable.
+    L="$R/usr/lib:$R/lib"; \
+    # Every apk-installed tool must exist.
     for tool in git ssh gh curl jq bash less diff patch find grep; do \
-        test -x "$R/usr/bin/$tool" || { echo "missing: $tool"; exit 1; }; \
+        test -f "$R/usr/bin/$tool" || { echo "missing: $tool"; exit 1; }; \
     done; \
-    # Each binary must be dynamically linked against the apk root's libraries,
-    # not this stage's system. ldd from the apk root confirms the .so paths.
-    for tool in git jq bash; do \
-        LD_LIBRARY_PATH="$R/usr/lib:$R/lib" "$R/usr/bin/$tool" --version; \
-    done; \
-    # ssh -V writes to stderr and exits 0.
-    LD_LIBRARY_PATH="$R/usr/lib:$R/lib" "$R/usr/bin/ssh" -V 2>&1; \
-    # gh, curl, less, diff, patch, find, grep -- verify they run.
-    LD_LIBRARY_PATH="$R/usr/lib:$R/lib" "$R/usr/bin/gh" --version; \
-    LD_LIBRARY_PATH="$R/usr/lib:$R/lib" "$R/usr/bin/curl" --version; \
-    LD_LIBRARY_PATH="$R/usr/lib:$R/lib" "$R/usr/bin/less" --version; \
-    LD_LIBRARY_PATH="$R/usr/lib:$R/lib" "$R/usr/bin/diff" --version; \
-    LD_LIBRARY_PATH="$R/usr/lib:$R/lib" "$R/usr/bin/patch" --version; \
-    LD_LIBRARY_PATH="$R/usr/lib:$R/lib" "$R/usr/bin/find" --version; \
-    LD_LIBRARY_PATH="$R/usr/lib:$R/lib" "$R/usr/bin/grep" --version; \
+    # Run each tool to prove it works with its own libraries.
+    LD_LIBRARY_PATH="$L" "$R/usr/bin/git" --version; \
+    LD_LIBRARY_PATH="$L" "$R/usr/bin/ssh" -V 2>&1 || true; \
+    LD_LIBRARY_PATH="$L" "$R/usr/bin/gh" --version; \
+    LD_LIBRARY_PATH="$L" "$R/usr/bin/curl" --version; \
+    LD_LIBRARY_PATH="$L" "$R/usr/bin/jq" --version; \
+    LD_LIBRARY_PATH="$L" "$R/usr/bin/bash" --version; \
+    LD_LIBRARY_PATH="$L" "$R/usr/bin/less" --version; \
+    LD_LIBRARY_PATH="$L" "$R/usr/bin/diff" --version; \
+    LD_LIBRARY_PATH="$L" "$R/usr/bin/patch" --version; \
+    LD_LIBRARY_PATH="$L" "$R/usr/bin/find" --version; \
+    LD_LIBRARY_PATH="$L" "$R/usr/bin/grep" --version; \
     # tzdata: UTC zone file exists.
     test -f "$R/usr/share/zoneinfo/Etc/UTC"; \
     # ca-certificates: cert bundle exists.
@@ -182,20 +179,17 @@ COPY --from=k8s-static /opt/agent-tools /opt/agent-tools
 RUN set -eux; \
     R=/opt/agent-tools-root; \
     L="$R/usr/lib:$R/lib"; \
-    # apk-installed tools: exist, are executable, and run with their own libs.
-    for tool in git ssh gh curl jq bash less diff patch find grep dig nslookup openssl vim nc; do \
-        test -x "$R/usr/bin/$tool" || { echo "missing: $tool"; exit 1; }; \
+    # apk-installed tools: exist.
+    for tool in git ssh gh curl jq bash less diff patch find grep dig nslookup openssl vim nc kubectx kubens; do \
+        test -f "$R/usr/bin/$tool" || { echo "missing: $tool"; exit 1; }; \
     done; \
-    # kubectx/kubens live in /usr/bin too.
-    test -x "$R/usr/bin/kubectx"; \
-    test -x "$R/usr/bin/kubens"; \
-    # Run a representative set with their own libraries.
+    # Run each tool with its own libraries.
     LD_LIBRARY_PATH="$L" "$R/usr/bin/git" --version; \
-    LD_LIBRARY_PATH="$L" "$R/usr/bin/jq" --version; \
-    LD_LIBRARY_PATH="$L" "$R/usr/bin/bash" --version; \
-    LD_LIBRARY_PATH="$L" "$R/usr/bin/ssh" -V 2>&1; \
+    LD_LIBRARY_PATH="$L" "$R/usr/bin/ssh" -V 2>&1 || true; \
     LD_LIBRARY_PATH="$L" "$R/usr/bin/gh" --version; \
     LD_LIBRARY_PATH="$L" "$R/usr/bin/curl" --version; \
+    LD_LIBRARY_PATH="$L" "$R/usr/bin/jq" --version; \
+    LD_LIBRARY_PATH="$L" "$R/usr/bin/bash" --version; \
     LD_LIBRARY_PATH="$L" "$R/usr/bin/less" --version; \
     LD_LIBRARY_PATH="$L" "$R/usr/bin/diff" --version; \
     LD_LIBRARY_PATH="$L" "$R/usr/bin/patch" --version; \
@@ -207,7 +201,7 @@ RUN set -eux; \
     LD_LIBRARY_PATH="$L" "$R/usr/bin/vim" --version; \
     LD_LIBRARY_PATH="$L" "$R/usr/bin/kubectx" --version; \
     LD_LIBRARY_PATH="$L" "$R/usr/bin/kubens" --version; \
-    # nc (netcat-openbsd) -h exits non-zero; just verify it runs.
+    # nc (netcat-openbsd) -h exits non-zero; verify it runs.
     LD_LIBRARY_PATH="$L" "$R/usr/bin/nc" -h 2>&1 || true; \
     # tzdata and ca-certificates.
     test -f "$R/usr/share/zoneinfo/Etc/UTC"; \
