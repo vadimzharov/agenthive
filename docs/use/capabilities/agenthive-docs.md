@@ -34,8 +34,7 @@ instead of guessing.
 
 The **AgentHive helper** built-in template uses this capability. It creates an
 opencode agent that answers questions about AgentHive from the documentation of
-your own install. You supply a model API key or LLM gateway, and the agent
-handles the rest. See [Built-in templates](../templates.md#built-in-templates).
+your own install. You supply the model access. See [Built-in templates](../templates.md#built-in-templates).
 
 ## Prerequisites
 

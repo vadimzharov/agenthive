@@ -8,12 +8,22 @@ AgentHive ships four built-in templates that cover common starting points. They 
 
 | Template | What it sets up | What you fill in | What it needs |
 |---|---|---|---|
-| **Developer** | An opencode agent for any SSH Git repository | Repository, SSH key, model API key or LLM gateway, optional tags | A toolbox image in the catalog (the default works) |
-| **Orchestrator** | A Claude Code agent that can create and manage child agents | Model API key or LLM gateway, optional tags | Sign-in enabled (required by AgentHive access) |
-| **K8s triage** | A Claude Code task that investigates a Kubernetes problem and proposes a fix | The problem description, a kubeconfig file, a model API key | The Kubernetes toolbox image and the Kubernetes awareness capability |
-| **AgentHive helper** | An opencode agent that answers questions about AgentHive from the documentation served by this install | Model API key or LLM gateway | The Minimal toolbox image and the AgentHive docs capability |
+| **Developer** | An opencode agent for any SSH Git repository | Repository, SSH key, model access, optional tags | A toolbox image in the catalog (the default works) |
+| **Orchestrator** | A Claude Code agent that can create and manage child agents | Model access, optional tags | Sign-in enabled (required by AgentHive access) |
+| **K8s triage** | A Claude Code task that investigates a Kubernetes problem and proposes a fix | The problem, a kubeconfig file, model access, optional tags | The Kubernetes toolbox image and the Kubernetes awareness capability |
+| **AgentHive helper** | An opencode agent that answers questions about AgentHive from the documentation served by this install | Model access | The Minimal toolbox image and the AgentHive docs capability |
 
 Each template has open fields that the person who deploys it fills in. Open fields can be **credentials** (the deployer picks their own credentials from saved ones that match), **LLM gateway** (picks from the admin-saved endpoints), and **task instructions**, **repositories**, or **tags**. See [Open credentials and LLM gateway](#open-credentials-and-llm-gateway) below.
+
+**Model access** is a credential with the model's API key. If the key belongs to an LLM gateway, choose that gateway too: without it, the agent sends the key to the model provider, which rejects it. For the persistent agents you can leave both empty and sign in from the agent later.
+
+### Limit what K8s triage can do
+
+The kubeconfig you attach decides what the **K8s triage** agent may do in the cluster. Its instructions tell it to investigate without changing anything, but that's a prompt, not a security control. Attach a kubeconfig with read-only rights, for example for a Kubernetes ServiceAccount bound to the `view` ClusterRole in the namespaces it should look at.
+
+### Ask the AgentHive helper
+
+Create an agent from **AgentHive helper** and ask it things like "How do I give an agent access to a private repository?" or "Which API route hides a template?". It reads the documentation of your own install and names the page it used. It can't see or change your agents, settings or credentials. See [AgentHive docs](capabilities/agenthive-docs.md).
 
 ### Duplicate to customize
 
@@ -27,7 +37,7 @@ On the **Templates** page, admins can:
 
 - **Edit** a built-in template to change its description, setup, or open fields.
 - **Reset to default** to restore the built-in description, setup, and open fields. Hidden status is preserved.
-- **Hide** to remove a built-in template from users' lists. A hidden template cannot be deployed while hidden. Admins can **Show** it again.
+- **Hide** to remove a built-in template from the picker and from users' lists. Admins still see it on the **Templates** page and can **Show** it again. A template that an orchestrator is allowed to use can't be hidden until it's removed from that list.
 - Built-in templates cannot be deleted, shared, or renamed.
 
 ### What an upgrade does
@@ -95,7 +105,7 @@ Required needs must be filled before the agent can be created. If a required nee
 
 ### Open LLM gateway
 
-When a template has an open LLM gateway, the deploy form shows a dropdown of the admin-saved endpoints. Pick one and AgentHive copies its base URL and model list to the agent. For opencode agents, the gateway is also set as the default model. If there is only one saved endpoint, it is preselected.
+When a template has an open LLM gateway, the deploy form shows a dropdown of the admin-saved endpoints. Pick one and AgentHive copies its base URL and model list to the agent. For opencode agents, the gateway is also set as the default model. For an opencode template, the only saved endpoint is preselected. Attach a credential with the key for the gateway you choose.
 
 If no saved endpoints are available, the form notes that an admin can add one in Settings.
 
@@ -146,7 +156,7 @@ Under **Credentials**, add up to ten credential needs. Each need has:
 
 Check **Let deployers choose an LLM gateway** to make the gateway an open field. The selected saved endpoint supplies its base URL and models to the agent.
 
-The agent type, mode, capabilities, skills, credentials, images, storage, and other settings remain fixed in the template. Review the setup and choose **Save template**. If AgentHive rejects a reference or setting, the dialog stays open and displays the error so you can correct it.
+Everything else stays fixed in the template: agent type, mode, capabilities, skills, the credentials attached in the **Credentials** step, images, storage, and other settings. Review the setup and choose **Save template**. If AgentHive rejects a reference or setting, the dialog stays open and displays the error so you can correct it.
 
 ## Agents created from a template
 

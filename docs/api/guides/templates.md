@@ -11,7 +11,7 @@ curl -b "$COOKIE" 'https://agenthive.example.com/api/templates'
 curl -b "$COOKIE" 'https://agenthive.example.com/api/templates?owner=local%3Aalice'
 ```
 
-Each template response includes `builtIn` (true for AgentHive's seeded templates), `edited` (true when an admin changed a built-in template from its default), `hidden` (true when an admin hid it), and `newerBuiltInAvailable` (true when an upgrade provided a newer default for an edited built-in template). Hidden templates are excluded from the list.
+Each template response includes `builtIn` (true for AgentHive's seeded templates), `edited` (true when an admin changed a built-in template from its default), `hidden` (true when an admin hid it), and `newerBuiltInAvailable` (true when an upgrade provided a newer default for an edited built-in template). Only admins get hidden templates in the list.
 
 ## Create a template
 
@@ -91,7 +91,7 @@ curl -sS -X PUT "$AH/api/templates/<template-id>/hidden" \
   -d '{"hidden": true}'
 ```
 
-Returns 400 for non-built-in templates, 403 for non-admins.
+Returns 400 for non-built-in templates, 403 for non-admins, and 409 when hiding a template that an orchestrator is allowed to use.
 
 ## Create an agent from a template
 

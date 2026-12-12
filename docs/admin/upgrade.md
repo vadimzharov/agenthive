@@ -180,7 +180,7 @@ Settings tile to follow readiness and transition status.
 
 The first upgrade that includes built-in templates adds four templates
 (**Developer**, **Orchestrator**, **K8s triage**, **AgentHive helper**).
-They are seeded on every subsequent upgrade. An upgrade updates built-in
+Each upgrade updates built-in
 templates that you haven't edited. An edited template stays as it is and
 shows **New default** on the Templates page. A hidden template remains
 hidden after an upgrade. If your users shouldn't see a built-in template,

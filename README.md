@@ -109,8 +109,9 @@ can queue tasks too, alongside your interactive session.
   its Status tab.
 - **Saved configs**: start new agents from a saved setup, including Claude
   Code and Codex logins and session history.
-- **Templates**: save reusable agent setups and create new agents by filling
-  in only the fields each template leaves open.
+- **Templates**: start from a built-in one (developer, orchestrator, Kubernetes
+  triage, AgentHive helper) or save your own setup, and fill in only the
+  fields the template leaves open.
 - **AgentHive access**: let an agent create task or persistent child agents,
   follow their work, and clean them up. Children are linked to the parent,
   limited per parent, and deleted with it.
