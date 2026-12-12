@@ -159,7 +159,7 @@ catalog order. Example entries (shortened):
     "hiveLabel": "WEB",
     "summary": "A Chromium the agent drives over CDP: open pages, read console errors, take screenshots.",
     "description": "…markdown…",
-    "requires": { "toolbox": true, "adminOnly": false, "kubernetesVersion": null },
+    "requires": { "toolbox": true, "envCredentialKeys": [], "adminOnly": false, "kubernetesVersion": null },
     "compatibility": { "agentTypes": ["*"], "modes": ["persistent", "task"], "builtInFor": [] },
     "adds": { "sidecars": ["browser"], "namespaces": [], "podSecurity": "baseline", "surfaces": ["web"] },
     "skill": { "name": "browser" },
@@ -181,7 +181,7 @@ catalog order. Example entries (shortened):
     "category": "Data",
     "hiveLabel": "PG",
     "summary": "A Postgres database for this agent, in its own namespace.",
-    "requires": { "toolbox": false, "adminOnly": false },
+    "requires": { "toolbox": false, "envCredentialKeys": [], "adminOnly": false },
     "compatibility": { "agentTypes": ["*"], "modes": ["persistent"] },
     "adds": { "sidecars": [], "namespaces": ["hive-<id>-pg"], "podSecurity": "restricted", "surfaces": [], "chart": "oci://registry.example.com/charts/postgresql:16.4.1" },
     "skill": { "name": "postgres" },
@@ -228,6 +228,8 @@ spec:
     modes: [persistent]          # persistent, task
   requires:
     toolbox: false
+    tools: [curl]               # commands that must be in the toolbox
+    envCredentialKeys: []       # env credential keys the agent must provide
     adminOnly: false             # true: only admins can attach it (#228)
 
   # --- settings (see "Settings schema")
