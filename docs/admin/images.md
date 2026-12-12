@@ -19,6 +19,8 @@ on this tab. The build needs internet access to download base images and
 packages. Kubernetes Jobs and their logs are kept for 24 hours. Build history
 records are kept separately, up to the last 50 builds.
 
+![The Build target tab with a registry prefix, a push credential and the Check access button](../images/images-build-target.png)
+
 ## Create and edit recipes
 
 The **Recipes** tab includes two built-in recipes:
@@ -26,6 +28,8 @@ The **Recipes** tab includes two built-in recipes:
 - **Extend the default toolbox** starts from the built-in toolbox and shows
   how to add tools while preserving its layout.
 - **Full agent-tools Dockerfile** builds the toolbox from its own Dockerfile.
+
+![The Recipes tab listing an edited built-in recipe and the full agent-tools recipe](../images/images-recipes.png)
 
 Select **New recipe** to start from either built-in recipe, copy an existing
 recipe, or start with an empty Dockerfile. Give the recipe a name and
@@ -45,6 +49,8 @@ The side panel lets you set its description, repository, and **Base toolbox**:
 - **None: the Dockerfile has its own FROM** leaves base-image selection to
   the Dockerfile.
 
+
+![The recipe editor with a changed Dockerfile line marked in green and the base toolbox panel](../images/images-recipe-editor.png)
 ### Put toolbox files where agents can use them
 
 AgentHive copies the toolbox image's `/opt/agent-tools` and
@@ -80,6 +86,8 @@ and streamed **Build logs**. While it is running, **Cancel build** stops it.
 After it finishes, choose **Build again** to repeat it or **Open recipe** to
 edit the Dockerfile. When a failure identifies a Dockerfile line, **Open
 recipe** jumps to that line.
+
+![A finished build page with the tag and digest references, its actions, and the build logs](../images/images-build-page.png)
 
 After a successful build, the page shows the image reference by tag and by
 digest, each with a copy action. **Add to toolbox catalog** adds the built
