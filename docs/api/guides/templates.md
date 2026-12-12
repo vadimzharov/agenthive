@@ -15,6 +15,8 @@ curl -b "$COOKIE" 'https://agenthive.example.com/api/templates?owner=local%3Aali
 
 `POST /api/templates` accepts a display name, optional description, optional parameter definitions, and an `instance` object containing the same fields as `POST /api/instances` except `name`. Unknown fields and a `name` inside `instance` are rejected. Only admins can set `shared` to `true`.
 
+Templates reject passwords, explicit hostnames, and name-based credential or saved-config references; use credential and saved-config IDs instead. Save as template removes passwords, explicit hostnames, and display-only name-based references from the stored agent configuration.
+
 ```json
 {
   "name": "Review a repository",

@@ -683,6 +683,11 @@ func createRequestFromStored(spec instances.StoredSpec) (instances.CreateRequest
 			delete(fields, key)
 		}
 	}
+	// The capabilities map is canonical. Older persisted specs may also
+	// include legacy flat aliases that CreateRequest accepts for migration.
+	for _, key := range []string{"codeServerEnabled", "browserEnabled", "browserHeadlessEnabled", "opencodeTerminalEnabled", "buildkitEnabled", "registryEnabled", "k8sSandboxEnabled", "k8sAwarenessEnabled", "terminalEnabled", "toolboxEnabled"} {
+		delete(fields, key)
+	}
 	// Convert persisted capability surfaces to default hostnames and omit any
 	// password fields. These values are never copied into a template.
 	if raw, ok := fields["capabilities"]; ok {
