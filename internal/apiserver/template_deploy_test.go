@@ -13,6 +13,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
@@ -41,6 +42,45 @@ func TestDecodeCreateRequestFromTemplateParameters(t *testing.T) {
 	}
 	if got.Name != "worker" || got.Template != "Review" || got.TaskInstructions != "do work" || len(got.Repos) != 1 || got.Repos[0].Ref != "main" || got.SSHCredentialID != "ssh-id" || len(got.Tags) != 3 {
 		t.Fatalf("unexpected expanded create: %#v", got)
+	}
+}
+
+func TestTemplateToolboxCatalogNameSurvivesCheckAndDeploy(t *testing.T) {
+	gs := newGatingTestServer(t, instances.UserFieldGatingSettings{})
+	templateServer, _ := templateFixture(t)
+	gs.SetTemplateClient(templateServer.templateClient, "agenthive")
+	tpl := &v1alpha1.AgentTemplate{
+		ObjectMeta: metav1.ObjectMeta{Name: "tpl-toolbox", Namespace: "agenthive"},
+		Spec:       v1alpha1.AgentTemplateSpec{Name: "Toolbox template", Owner: "local:alice", Shared: true, Instance: runtimeJSON([]byte(`{"agentType":"opencode","capabilities":{"toolbox":{"delivery":"copy","image":"Developer"}}}`))},
+	}
+	if err := gs.templateClient.Create(context.Background(), tpl); err != nil {
+		t.Fatal(err)
+	}
+	identity := Identity{Subject: "local:alice", Role: "user", Via: "local"}
+	r := httptest.NewRequest(http.MethodPost, "/api/instances", strings.NewReader(`{"name":"template-child","templateId":"toolbox"}`))
+	req, ok := gs.decodeCreateRequest(httptest.NewRecorder(), r.WithContext(withIdentity(r.Context(), identity, "user")))
+	if !ok {
+		t.Fatal("template expansion failed")
+	}
+	if _, err := gs.provisioner.CheckCreateAvailable(context.Background(), req); err != nil {
+		t.Fatalf("precheck: %v", err)
+	}
+	if got := string(req.Capabilities["toolbox"]); !strings.Contains(got, `"image":"Developer"`) {
+		t.Fatalf("precheck lost template catalog name: %s", got)
+	}
+	inst, err := gs.provisioner.Create(context.Background(), req, false)
+	if err != nil {
+		t.Fatalf("deploy: %v", err)
+	}
+	if inst.Spec.ToolsImageRepository == "" || strings.Contains(string(inst.Spec.Capabilities["toolbox"]), `"image"`) {
+		t.Fatalf("deploy did not resolve catalog name: %#v", inst.Spec)
+	}
+	stored := &v1alpha1.AgentTemplate{}
+	if err := gs.templateClient.Get(context.Background(), ctrlclient.ObjectKeyFromObject(tpl), stored); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(stored.Spec.Instance.Raw), `"image":"Developer"`) {
+		t.Fatalf("deployment mutated the template: %s", stored.Spec.Instance.Raw)
 	}
 }
 

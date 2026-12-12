@@ -18,6 +18,7 @@ spec:
   requires:
     toolbox: true
     adminOnly: false
+    tools: [curl]
     envCredentialKeys: [TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID]
   settings: []
   fleetSettings:
