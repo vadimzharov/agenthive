@@ -14,6 +14,7 @@ import { CapabilitySecurityNotes } from "./CapabilitySecurityNotes.js";
 import { api } from "../../lib/api";
 import { childCounts } from "../../lib/agenthiveAccess.js";
 import { AgentHiveChildrenSettings } from "../capabilities/AgentHiveChildrenSettings.jsx";
+import { missingToolReason } from "./toolboxCompatibility.js";
 
 const HEX_CLIP = "polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%)";
 
@@ -51,6 +52,7 @@ export function CapabilitiesStep({
   mode,
   isAdmin,
   toolboxEnabled,
+  toolboxImage,
   credentials = [],
   buildkitIsolation,
   renderConfig,
@@ -100,6 +102,8 @@ export function CapabilitiesStep({
   const blockedReason = (c) => {
     if (c.available === false) return c.unavailableReason || "Unavailable";
     if (c.requires?.toolbox && !toolboxEnabled) return "Needs the Toolbox: add it first";
+    const toolsReason = missingToolReason(c, toolboxImage);
+    if (toolsReason) return toolsReason;
     if (c.requires?.adminOnly && !isAdmin) return "Only an admin can add this";
     return "";
   };
@@ -135,7 +139,7 @@ export function CapabilitiesStep({
     }
     return items;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [notAdded, unavailable, toolboxEnabled, isAdmin]);
+  }, [notAdded, unavailable, toolboxEnabled, toolboxImage, isAdmin]);
 
   function handleAdd(item) {
     if (isChild && item.id === "agenthive-access") return;
@@ -144,6 +148,7 @@ export function CapabilitiesStep({
     if (!cap) return;
     if (cap.requires?.adminOnly && !isAdmin) return;
     if (cap.requires?.toolbox && !toolboxEnabled) return;
+    if (missingToolReason(cap, toolboxImage)) return;
     // Mutual exclusion: browser and browser-headless conflict.
     const conflicts = cap.compatibility?.conflictsWith;
     if (conflicts) {
@@ -198,6 +203,7 @@ export function CapabilitiesStep({
         {added.filter((cap) => !(isChild && cap.id === "agenthive-access")).map((capability) => {
           const builtIn = (capability.compatibility?.builtInFor || []).includes(agentType);
           const needsToolbox = capability.requires?.toolbox && !toolboxEnabled;
+          const missingTools = missingToolReason(capability, toolboxImage);
           const isBuildkit = capability.id === "buildkit";
           const custom = renderConfig?.(capability.id);
           const hasConfig = !!custom || capability.settings?.length > 0;
@@ -208,11 +214,11 @@ export function CapabilitiesStep({
               key={capability.id}
               className={cn(
                 "rounded-[10px] border bg-background",
-                needsToolbox ? "border-red-500/60" : isOpen ? "border-accent/60" : "border-border"
+                needsToolbox || missingTools ? "border-red-500/60" : isOpen ? "border-accent/60" : "border-border"
               )}
             >
               <div className="flex flex-wrap items-center gap-2.5 px-2.5 py-2 sm:flex-nowrap">
-                <MiniHex label={capability.hiveLabel || capability.abbr} bad={needsToolbox} />
+                <MiniHex label={capability.hiveLabel || capability.abbr} bad={needsToolbox || !!missingTools} />
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="text-[13px] font-semibold">{capability.displayName}</span>
@@ -223,6 +229,8 @@ export function CapabilitiesStep({
                   </div>
                   {needsToolbox ? (
                     <p className="flex items-center gap-1 text-[11.5px] text-red-400"><TriangleAlert className="h-3 w-3" /> Needs the toolbox, which is removed</p>
+                  ) : missingTools ? (
+                    <p className="flex items-center gap-1 text-[11.5px] text-red-400"><TriangleAlert className="h-3 w-3" /> {missingTools}</p>
                   ) : (
                     <p className="truncate text-[11.5px] text-muted-foreground">{summary}</p>
                   )}
@@ -274,7 +282,7 @@ export function CapabilitiesStep({
         onOpenChange={(open) => !open && setViewCap(null)}
         capability={viewCap}
         onAdd={() => {
-          if (viewCap) {
+          if (viewCap && !blockedReason(viewCap)) {
             onChange({ ...selected, [viewCap.id]: {} });
             setViewCap(null);
           }

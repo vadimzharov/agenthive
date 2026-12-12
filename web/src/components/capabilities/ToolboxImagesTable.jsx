@@ -49,7 +49,7 @@ export function ToolboxImagesTable({ instances = [], onNavigate }) {
     setError("");
     setSaving(true);
     try {
-      const saved = await api.setHarnessToolImages(images.map((img) => ({ name: img.name.trim(), repository: img.repository.trim(), tag: img.tag.trim(), description: img.description?.trim() || "", pullCredential: img.pullCredential || "", isDefault: !!img.isDefault })));
+      const saved = await api.setHarnessToolImages(images.map((img) => ({ name: img.name.trim(), repository: img.repository.trim(), tag: img.tag.trim(), description: img.description?.trim() || "", pullCredential: img.pullCredential || "", isDefault: !!img.isDefault, tools: img.tools || [] })));
       setImages(saved);
       setJustSaved(true);
     } catch (err) {
@@ -67,14 +67,15 @@ export function ToolboxImagesTable({ instances = [], onNavigate }) {
       {loading ? <p className="text-sm text-muted-foreground py-4">Loading…</p> : (
         <Card className="overflow-hidden">
           <Table>
-            <Thead><Tr><Th>Name</Th><Th>Repository</Th><Th>Tag</Th><Th>Description (shown to owners)</Th><Th>Used by</Th><Th>Default</Th><Th></Th></Tr></Thead>
+            <Thead><Tr><Th>Name</Th><Th>Repository</Th><Th>Tag</Th><Th>Description (shown to owners)</Th><Th>Tools provided</Th><Th>Used by</Th><Th>Default</Th><Th></Th></Tr></Thead>
             <Tbody>
-              {images.length === 0 ? <Tr><Td colSpan={7} className="text-muted-foreground">No agent tools images configured yet.</Td></Tr> : images.map((img, i) => (
+              {images.length === 0 ? <Tr><Td colSpan={8} className="text-muted-foreground">No agent tools images configured yet.</Td></Tr> : images.map((img, i) => (
                 <Tr key={i}>
                   <Td><span className="flex items-center gap-1">{img.pullCredential && <KeyRound aria-label="Pull credential configured" className="h-3.5 w-3.5 text-muted-foreground" />}<Input value={img.name} onChange={(event) => update(i, "name", event.target.value)} placeholder="Default" /></span></Td>
                   <Td><Input value={img.repository} onChange={(event) => update(i, "repository", event.target.value)} placeholder="registry.example.com/agent-tools" /></Td>
                   <Td><Input value={img.tag} onChange={(event) => update(i, "tag", event.target.value)} placeholder="v0.1.2" /><PullCredentialSelect value={img.pullCredential || ""} onChange={(value) => update(i, "pullCredential", value)} onCreateClick={onNavigate} /></Td>
                  <Td><Textarea rows={2} className="min-w-[200px] resize-y" value={img.description ?? img.comment ?? ""} onChange={(event) => update(i, "description", event.target.value)} placeholder="What&apos;s different about this one" /></Td>
+                    <Td><Input aria-label={`Tools provided by ${img.name || "toolbox image"}`} value={(img.tools || []).join(", ")} onChange={(event) => update(i, "tools", event.target.value.split(",").map((tool) => tool.trim()).filter(Boolean))} placeholder="Not declared" /></Td>
                     <Td className="text-center">{countAgentsWithToolboxImage(img, instances) || "—"}</Td>
                     <Td className="text-center"><input type="radio" name="default-harness-tool-image" checked={!!img.isDefault} onChange={() => setDefault(i)} title="Use as the default agent tools image" /></Td>
                   <Td className="text-right"><Button variant="ghost" size="icon" onClick={() => removeRow(i)} title="Remove image"><Trash2 className="h-3.5 w-3.5" /></Button></Td>

@@ -1920,6 +1920,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     mode={form.mode}
                     isAdmin={isAdmin}
                     toolboxEnabled={!toolboxOff}
+                    toolboxImage={harnessToolImages.find((img) => img.repository === form.toolsImageRepository && img.tag === form.toolsImageTag) || null}
                     credentials={creds}
                     buildkitIsolation={buildkitIsolationSetting}
                     renderConfig={(id) => (id === "toolbox" ? toolboxConfig : null)}
