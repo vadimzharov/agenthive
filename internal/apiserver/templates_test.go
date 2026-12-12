@@ -104,13 +104,15 @@ func TestTemplatePersonalAndSharedReadVisibility(t *testing.T) {
 			t.Errorf("GET %s status=%d want %d: %s", tc.path, rec.Code, tc.want, rec.Body.String())
 		}
 	}
-	for _, method := range []string{"PUT", "DELETE"} {
-		rec := httptest.NewRecorder()
-		req := httptest.NewRequest(method, "/api/templates/shared", strings.NewReader(`{}`))
-		req.Header.Set("Content-Type", "application/json")
-		f.mux.ServeHTTP(rec, req)
-		if rec.Code != 404 {
-			t.Errorf("%s shared status=%d want 404", method, rec.Code)
+	for _, id := range []string{"shared", "personal"} {
+		for _, method := range []string{"PUT", "DELETE"} {
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest(method, "/api/templates/"+id, strings.NewReader(`{"name":"x","instance":{"agentType":"claude"}}`))
+			req.Header.Set("Content-Type", "application/json")
+			f.mux.ServeHTTP(rec, req)
+			if rec.Code != 404 {
+				t.Errorf("%s %s status=%d want 404", method, id, rec.Code)
+			}
 		}
 	}
 	rec := httptest.NewRecorder()
@@ -119,6 +121,31 @@ func TestTemplatePersonalAndSharedReadVisibility(t *testing.T) {
 	f.mux.ServeHTTP(rec, req)
 	if rec.Code != 403 {
 		t.Fatalf("user shared create status=%d want 403", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest("PUT", "/api/templates/personal", strings.NewReader(`{"name":"Personal","shared":true,"instance":{"agentType":"claude"}}`))
+	req.Header.Set("Content-Type", "application/json")
+	f.mux.ServeHTTP(rec, req)
+	if rec.Code != 403 {
+		t.Fatalf("user shared update status=%d want 403", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	f.mux.ServeHTTP(rec, httptest.NewRequest("GET", "/api/templates?owner=local%3Aalice", nil))
+	if rec.Code != 403 {
+		t.Fatalf("user owner filter status=%d want 403", rec.Code)
+	}
+	f.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:root", Role: "admin", Via: "local"}}
+	rec = httptest.NewRecorder()
+	f.mux.ServeHTTP(rec, httptest.NewRequest("GET", "/api/templates", nil))
+	var listed []templateResponse
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &listed) != nil || len(listed) != 2 {
+		t.Fatalf("admin list status=%d templates=%d body=%s", rec.Code, len(listed), rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	f.mux.ServeHTTP(rec, httptest.NewRequest("GET", "/api/templates?owner=local%3Aalice", nil))
+	listed = nil
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &listed) != nil || len(listed) != 2 {
+		t.Fatalf("admin owner-filter status=%d templates=%d body=%s", rec.Code, len(listed), rec.Body.String())
 	}
 }
 
