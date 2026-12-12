@@ -2475,12 +2475,22 @@ func (s *AgentSettingsStore) RemoveHarnessSkillOverride(ctx context.Context, ski
 			overrides = map[string]string{}
 		}
 		delete(overrides, skillName)
+		var bases map[string]string
+		if raw := data[harnessSkillBasesKey]; raw != "" {
+			_ = json.Unmarshal([]byte(raw), &bases)
+		}
+		delete(bases, skillName)
+		baseRaw, _ := json.Marshal(bases)
+		data[harnessSkillBasesKey] = string(baseRaw)
 		if len(overrides) == 0 {
 			delete(data, harnessSkillsKey)
-			return
+		} else {
+			raw, _ := json.Marshal(overrides)
+			data[harnessSkillsKey] = string(raw)
 		}
-		raw, _ := json.Marshal(overrides)
-		data[harnessSkillsKey] = string(raw)
+		if len(bases) == 0 {
+			delete(data, harnessSkillBasesKey)
+		}
 	})
 }
 
