@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { api } from "../../lib/api.js";
-import { formatCPU, formatMemory, formatPodCount, RANGE_MS, showsResourceRequests } from "../../lib/metrics.js";
+import { formatCPU, formatMemory, formatPodCount, initialMetricsRange, showsResourceRequests } from "../../lib/metrics.js";
 import { MetricsChart } from "./MetricsChart.jsx";
 
 const RANGES = ["1h", "6h", "24h", "7d"];
@@ -11,7 +11,7 @@ export function MetricsTab({ instance, status }) {
   const finished = isTask && ["Succeeded", "Failed"].includes(instance.taskStatus);
   const [range, setRange] = useState(finished ? "7d" : "24h");
   const [rangeTouched, setRangeTouched] = useState(false);
-  const [rangePicked, setRangePicked] = useState(false);
+  const [rangeDecided, setRangeDecided] = useState(false);
   const [liveStatus, setLiveStatus] = useState(status);
   const [payload, setPayload] = useState(null);
   const [error, setError] = useState("");
@@ -51,14 +51,14 @@ export function MetricsTab({ instance, status }) {
   }, [payload]);
   const samples = (payload?.series || []).flatMap((s) => s.points || []);
   const first = samples.length ? samples.reduce((a, p) => +new Date(a.t) < +new Date(p.t) ? a : p).t : null;
+  // Decide the default range exactly once, when the first metrics payload arrives,
+  // so a young agent opens on 1 h and a second payload (refresh) doesn't override it.
   useEffect(() => {
-    if (!rangePicked && !rangeTouched && !finished && first && Date.now() - +new Date(first) < RANGE_MS["1h"]) {
-      setRange("1h");
-    }
-    if (!rangePicked) {
-      setRangePicked(true);
-    }
-  }, [first, finished, rangePicked, rangeTouched]);
+    if (rangeDecided || rangeTouched || payload === null) return;
+    const suggested = initialMetricsRange({ finished, firstSampleAt: first });
+    if (suggested) setRange(suggested);
+    setRangeDecided(true);
+  }, [payload, finished, first, rangeDecided, rangeTouched]);
   const hasHistory = samples.length > 0;
   const collecting = liveStatus?.collecting === true;
   const unavailable = liveStatus?.available === false || payload?.available === false;
