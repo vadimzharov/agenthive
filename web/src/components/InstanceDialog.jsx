@@ -47,6 +47,10 @@ import { ParametersStep } from "./templates/ParametersStep";
 import { templateInstanceToForm } from "./templates/templateForm.js";
 import { specToForm } from "./instance-dialog/specToForm.js";
 import { buildTemplatePayload } from "./templates/templatePayload.js";
+import { TemplatePicker } from "./templates/TemplatePicker.jsx";
+import { TemplateFill } from "./templates/TemplateFill.jsx";
+import { buildTemplateDeployBody, templateUseReason } from "./templates/templateUse.js";
+import { SaveAsTemplateDialog } from "./templates/SaveAsTemplateDialog.jsx";
 
 const NONE = "__none__";
 // Sentinel for the LLM gateway endpoint picker's "type it myself" choice --
@@ -313,6 +317,12 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const [parameterModes, setParameterModes] = useState({});
   const [parameterRepoRows, setParameterRepoRows] = useState([]);
   const [gatedFields, setGatedFields] = useState([]);
+  const [createView, setCreateView] = useState("blank");
+  const [availableTemplates, setAvailableTemplates] = useState([]);
+  const [selectedTemplate, setSelectedTemplate] = useState(null);
+  const [templateValues, setTemplateValues] = useState({});
+  const [saveAsOpen, setSaveAsOpen] = useState(false);
+  const [customisingTemplate, setCustomisingTemplate] = useState("");
   const [hostWarnings, setHostWarnings] = useState([]);
   const [submitting, setSubmitting] = useState(false);
   // An edit is accepted (202) and the controller is applying it (issue
@@ -368,6 +378,11 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const allowHostnames = isAdmin || (gatingSettings && gatingSettings.allowHostnameOverrides);
   const allowBuildkit = isAdmin || (gatingSettings && gatingSettings.allowBuildkit);
   const allowSandbox = isAdmin || (gatingSettings && gatingSettings.allowK8sSandbox);
+  const templateBlockedReason = templateUseReason(selectedTemplate, { user, gatingSettings });
+
+  useEffect(() => {
+    if (open && !instance && !templateMode) api.listTemplates().then(setAvailableTemplates).catch(() => setAvailableTemplates([]));
+  }, [open, instance, templateMode]);
   // Runtime class: filter to allowed values for non-admins.
   const allowedRuntimeClasses = useMemo(() => {
     if (isAdmin || !gatingSettings) return runtimeClasses;
