@@ -127,6 +127,11 @@ func TestResolveToolboxCatalogName(t *testing.T) {
 	if strings.Contains(string(legacy["toolbox"]), "image") {
 		t.Fatalf("legacy image was not stripped: %s", legacy["toolbox"])
 	}
+	var absent map[string]json.RawMessage
+	resolved, _, _, err := settings.resolveToolboxCatalogName(ctx, absent, "", "")
+	if err != nil || resolved != nil {
+		t.Fatalf("nil capability map became non-nil: %#v err=%v", resolved, err)
+	}
 }
 
 func TestToolboxCatalogNameSurvivesCreateCheckAndCreate(t *testing.T) {
