@@ -1151,7 +1151,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const stepIntros = {
     agent: editingName
       ? "The essentials. The agent and mode were set at creation."
-      : "The essentials. With the defaults below, you can create the agent right after this step; the name is up in the header.",
+      : templateMode
+        ? "Same steps as New instance, plus Parameters. What you choose here is fixed for every agent created from the template, unless you open it on the Parameters step."
+        : "The essentials. With the defaults below, you can create the agent right after this step; the name is up in the header.",
     repos: editingName
       ? "Cloned when the agent was created. Editing the agent never re-clones."
       : "Git repositories cloned into the agent's workspace once, when it's created. Optional: without one, the workspace starts empty.",
