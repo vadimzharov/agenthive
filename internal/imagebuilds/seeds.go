@@ -19,7 +19,7 @@ func Seeds() []Recipe {
 	return []Recipe{
 		{
 			Name:        ExtendDefaultToolboxSeed,
-			Description: "Add tools to the built-in toolbox. Toolbox files are copied into agent pods rather than run as an image: install Alpine packages under /opt/agent-tools-root with the matching musl ABI, and place static binaries in /opt/agent-tools/bin.",
+			Description: "Add tools to the built-in toolbox. Pick Developer, Minimal or Kubernetes as the base toolbox. Toolbox files are copied into agent pods rather than run as an image: install Alpine packages under /opt/agent-tools-root with the matching musl ABI, and place static binaries in /opt/agent-tools/bin.",
 			Repository:  "agent-tools-extended",
 			Dockerfile:  extendDefaultToolboxDockerfile,
 			BaseToolbox: BaseToolbox{Source: BaseToolboxBuiltin},

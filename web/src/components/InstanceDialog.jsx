@@ -11,6 +11,7 @@ import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from ".
 import { api } from "../lib/api";
 import { StepList } from "./InstanceStatus";
 import { CapabilitiesStep } from "./instance-dialog/CapabilitiesStep";
+import { missingToolReason } from "./instance-dialog/toolboxCompatibility.js";
 import { HivePreview } from "./instance-dialog/HivePreview";
 import { capabilitiesFromInstance, createCapabilitiesPayload, updateCapabilitiesPayload, dropBuiltInCapabilities } from "./instance-dialog/capabilityPayload";
 import { pruneCapabilities } from "./instance-dialog/capabilityCompat";
@@ -1109,7 +1110,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
      if (step.id === "caps") return (missingRegistry.length > 0) || (toolboxOff && Object.keys(capabilities).some((id) => {
        const cap = catalog.find((c) => c.id === id);
         return cap?.requires?.toolbox;
-      }));
+      })) || ((!editingName || form.toolsImageRepository !== (instance?.spec?.toolsImageRepository || "") || form.toolsImageTag !== (instance?.spec?.toolsImageTag || "") || JSON.stringify(Object.keys(capabilities).sort()) !== JSON.stringify(Object.keys(capabilitiesBaseline).sort())) && Object.keys(capabilities).some((id) => missingToolReason(catalog.find((cap) => cap.id === id), harnessToolImages.find((img) => img.repository === form.toolsImageRepository && img.tag === form.toolsImageTag))));
      return false;
   };
   const stepChanged = (index) => {
@@ -1954,6 +1955,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     mode={form.mode}
                     isAdmin={isAdmin}
                     toolboxEnabled={!toolboxOff}
+                    toolboxImage={harnessToolImages.find((img) => img.repository === form.toolsImageRepository && img.tag === form.toolsImageTag) || null}
                     credentials={creds}
                     envCredentialIds={form.envCredentialIds}
                     buildkitIsolation={buildkitIsolationSetting}

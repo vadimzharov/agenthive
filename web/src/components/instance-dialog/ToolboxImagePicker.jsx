@@ -57,6 +57,7 @@ export function ToolboxImagePicker({ open, onOpenChange, images = [], currentId,
                         {isCurrent && <Chip className="text-emerald-400 border-emerald-400/50">current</Chip>}
                       </div>
                       <p className="mt-0.5 text-xs text-muted-foreground">{img.description}</p>
+                      {img.tools?.length > 0 && <p className="mt-1 text-xs text-muted-foreground">Includes: {img.tools.join(", ")}</p>}
                       <p className="mt-1 font-mono text-xs text-muted-foreground">{img.repository}:{img.tag}</p>
                     </div>
                     {isCurrent ? (
@@ -95,12 +96,12 @@ export function ToolboxImageView({ open, onOpenChange, image }) {
               <span className="w-24 shrink-0 font-medium text-muted-foreground">Image</span>
               <code className="text-xs">{image.repository}:{image.tag}</code>
             </div>
-            {image.tools && (
+            {Array.isArray(image.tools) ? image.tools.length > 0 && (
               <div className="flex gap-3">
                 <span className="w-24 shrink-0 font-medium text-muted-foreground">Includes</span>
-                <span className="text-muted-foreground">{image.tools}</span>
+                <span className="text-muted-foreground">{image.tools.join(", ")}</span>
               </div>
-            )}
+            ) : image.tools && <div className="flex gap-3"><span className="w-24 shrink-0 font-medium text-muted-foreground">Includes</span><span className="text-muted-foreground">{image.tools}</span></div>}
           </div>
         </DialogBody>
         <DialogFooter>

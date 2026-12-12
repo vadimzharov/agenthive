@@ -7,6 +7,8 @@
 #                          oci://ghcr.io/<owner>/charts/agenthive X.Y.Z
 #                          GitHub Release (notes: .github/scripts/release_notes.py)
 #   agent-tools-vX.Y.Z  -> ghcr.io/<owner>/agenthive-agent-tools:vX.Y.Z (+ :latest)
+#                          ghcr.io/<owner>/agenthive-agent-tools-minimal:vX.Y.Z (+ :latest)
+#                          ghcr.io/<owner>/agenthive-agent-tools-k8s:vX.Y.Z (+ :latest)
 #                          GitHub Release (notes: .github/scripts/release_notes.py)
 #   agent-runtime-vX.Y.Z -> ghcr.io/<owner>/agenthive-agent-runtime:vX.Y.Z (+ :latest)
 #                          GitHub Release (notes: .github/scripts/release_notes.py)
@@ -135,6 +137,38 @@ jobs:
           tags: |
             ${{ env.REGISTRY }}/${{ env.OWNER }}/agenthive-agent-tools:${{ steps.v.outputs.version }}
             ${{ !contains(steps.v.outputs.version, '-') && format('{0}/{1}/agenthive-agent-tools:latest', env.REGISTRY, env.OWNER) || '' }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.version=${{ steps.v.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+
+      - name: Build and push agent-tools-minimal image
+        uses: docker/build-push-action@v6
+        with:
+          context: agents/agent-tools
+          file: agents/agent-tools/Dockerfile.variants
+          target: minimal
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.OWNER }}/agenthive-agent-tools-minimal:${{ steps.v.outputs.version }}
+            ${{ !contains(steps.v.outputs.version, '-') && format('{0}/{1}/agenthive-agent-tools-minimal:latest', env.REGISTRY, env.OWNER) || '' }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.version=${{ steps.v.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+
+      - name: Build and push agent-tools-k8s image
+        uses: docker/build-push-action@v6
+        with:
+          context: agents/agent-tools
+          file: agents/agent-tools/Dockerfile.variants
+          target: k8s
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.OWNER }}/agenthive-agent-tools-k8s:${{ steps.v.outputs.version }}
+            ${{ !contains(steps.v.outputs.version, '-') && format('{0}/{1}/agenthive-agent-tools-k8s:latest', env.REGISTRY, env.OWNER) || '' }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.version=${{ steps.v.outputs.version }}

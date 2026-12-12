@@ -57,9 +57,10 @@ type DefinitionStatus struct {
 // CapabilityRequires describes what a capability depends on.
 type CapabilityRequires struct {
 	Toolbox           bool     `json:"toolbox"`
-	EnvCredentialKeys []string `json:"envCredentialKeys,omitempty"`
 	AdminOnly         bool     `json:"adminOnly"`
 	KubernetesVersion *string  `json:"kubernetesVersion,omitempty"`
+	Tools             []string `json:"tools,omitempty"`
+	EnvCredentialKeys []string `json:"envCredentialKeys,omitempty"`
 }
 
 // CapabilityCompat describes which agent types and modes a capability supports.
@@ -245,7 +246,7 @@ func (c CatalogCapability) DescribeForCatalog(isAdmin bool, gating UserFieldGati
 		info.Compatibility = &CapabilityCompat{AgentTypes: []string{"*"}, Modes: []string{"persistent", "task"}}
 		info.Adds = &CapabilityAdds{Sidecars: []string{}, Namespaces: []string{}, PodSecurity: "", Surfaces: []string{}}
 		info.Settings = []SettingSchema{
-			{Key: "image", Type: "string", Label: "Toolbox image", UI: &UIComponent{Component: "toolbox-image"}},
+			{Key: "image", Type: "string", Label: "Toolbox image", Help: "Name of a toolbox image in the Harness catalog.", UI: &UIComponent{Component: "toolbox-image"}},
 			{Key: "delivery", Type: "enum", Label: "Delivery mode", Values: []string{"copy", "image-volume"}, Default: json.RawMessage(`"copy"`)},
 		}
 		info.FleetSettings = []SettingSchema{
@@ -266,7 +267,7 @@ func (c CatalogCapability) DescribeForCatalog(isAdmin bool, gating UserFieldGati
 
 	case "browser":
 		info.HiveLabel = labels.BrowserLabel
-		info.Requires = &CapabilityRequires{Toolbox: true}
+		info.Requires = &CapabilityRequires{Toolbox: true, Tools: []string{"node"}}
 		info.Compatibility = &CapabilityCompat{AgentTypes: []string{"*"}, Modes: []string{"persistent", "task"}, ConflictsWith: []string{"browser-headless"}}
 		info.Adds = &CapabilityAdds{Sidecars: []string{"browser"}, Namespaces: []string{}, PodSecurity: "", Surfaces: []string{"web"}}
 		info.Skill = &SkillInfo{Name: "browser"}
@@ -281,7 +282,7 @@ func (c CatalogCapability) DescribeForCatalog(isAdmin bool, gating UserFieldGati
 
 	case "browser-headless":
 		info.HiveLabel = labels.BrowserLabel + "-H"
-		info.Requires = &CapabilityRequires{Toolbox: true}
+		info.Requires = &CapabilityRequires{Toolbox: true, Tools: []string{"node"}}
 		info.Compatibility = &CapabilityCompat{AgentTypes: []string{"*"}, Modes: []string{"persistent", "task"}, ConflictsWith: []string{"browser"}}
 		info.Adds = &CapabilityAdds{Sidecars: []string{"browser"}, Namespaces: []string{}, PodSecurity: "", Surfaces: []string{}}
 		info.Skill = &SkillInfo{Name: "browser-headless"}
@@ -293,7 +294,7 @@ func (c CatalogCapability) DescribeForCatalog(isAdmin bool, gating UserFieldGati
 
 	case "buildkit":
 		info.HiveLabel = labels.BuildkitLabel
-		info.Requires = &CapabilityRequires{Toolbox: true}
+		info.Requires = &CapabilityRequires{Toolbox: true, Tools: []string{"buildctl"}}
 		info.Compatibility = &CapabilityCompat{AgentTypes: []string{"*"}, Modes: []string{"persistent", "task"}}
 		info.Adds = &CapabilityAdds{Sidecars: []string{}, Namespaces: []string{"hive-<id>-build"}, PodSecurity: "", Surfaces: []string{}}
 		info.Skill = &SkillInfo{Name: "buildkitd"}
@@ -311,7 +312,7 @@ func (c CatalogCapability) DescribeForCatalog(isAdmin bool, gating UserFieldGati
 
 	case "k8s-sandbox":
 		info.HiveLabel = labels.K8sSandboxLabel
-		info.Requires = &CapabilityRequires{Toolbox: true}
+		info.Requires = &CapabilityRequires{Toolbox: true, Tools: []string{"kubectl", "helm"}}
 		info.Compatibility = &CapabilityCompat{AgentTypes: []string{"*"}, Modes: []string{"persistent", "task"}}
 		info.Adds = &CapabilityAdds{Sidecars: []string{}, Namespaces: []string{"hive-<id>-sandbox"}, PodSecurity: "", Surfaces: []string{}}
 		info.Skill = &SkillInfo{Name: "k8s-sandbox"}
@@ -324,7 +325,7 @@ func (c CatalogCapability) DescribeForCatalog(isAdmin bool, gating UserFieldGati
 		}
 
 	case "agenthive-access":
-		info.Requires = &CapabilityRequires{Toolbox: true}
+		info.Requires = &CapabilityRequires{Toolbox: true, Tools: []string{"curl", "jq"}}
 		info.Compatibility = &CapabilityCompat{AgentTypes: []string{"*"}, Modes: []string{"persistent", "task"}}
 		info.Adds = &CapabilityAdds{Sidecars: []string{}, Namespaces: []string{}, PodSecurity: "", Surfaces: []string{}}
 		info.Skill = &SkillInfo{Name: "agenthive-access"}
