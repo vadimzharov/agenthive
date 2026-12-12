@@ -112,8 +112,8 @@ any conflicts you expect between the PRs when they're merged.
 
 ## What the orchestrator does
 
-The worker request below is the JSON sent for the first issue. The IDs and
-registry host are placeholders; attach credentials in AgentHive rather than
+The worker request below is the JSON an orchestrator sent for issue #1 in a
+recorded run. The IDs and registry host are placeholders; attach credentials in AgentHive rather than
 putting their values in task instructions.
 
 ```json
@@ -174,16 +174,10 @@ implementations and test fakes need to implement it too.
 
 ## How long it takes
 
-| Run | Orchestrator skill | Wall time | Fix rounds |
-|---|---|---:|---:|
-| A | v0.8.0 skill | 28 min | 1 |
-| B | rewrite | 19 min | 0 |
-| C | rewrite | 21 min | 0 |
-| Final | #900 skill | 28 min | 0 |
-| v0.8.1 (this page) | #900 skill | 30 min | 1 |
-
-Wall time is dominated by the workers' Codex model time, image builds and
-end-to-end checks, so it varies between runs.
+Five recorded runs of this example each took between 19 and 30 minutes, with
+at most one fix round. Wall time is dominated by the workers' Codex model
+time, image builds and end-to-end checks, so it varies between runs. The
+orchestrator itself starts the first three workers within seconds.
 
 ## Things to know
 
@@ -196,8 +190,10 @@ end-to-end checks, so it varies between runs.
   with that owner. A child receives only the credentials attached to it.
 - Keep secret values out of prompts and task instructions. Attach credentials
   to the agent that needs them.
-- Run an orchestrator as a non-admin user. Admins can see agents owned by
-  other users, while an orchestrator's children inherit its owner's access.
+- Run the orchestrator as a non-admin user. Its children are created with
+  its owner as their owner, and it can attach only what that owner may use,
+  so a non-admin owner limits the workers to the credentials you gave that
+  user.
 - Workers cannot ask questions and wait for an answer. The prompt tells them
   to decide when something is unclear and record that decision in the report
   and pull request.
