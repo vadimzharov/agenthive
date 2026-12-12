@@ -5,6 +5,7 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { pathToFileURL } from "node:url";
 import { readFile, rm, writeFile } from "node:fs/promises";
+import { initialMetricsRange } from "../../lib/metrics.js";
 
 let cachedMetricsTab = null;
 async function loadMetricsTab() {
@@ -51,4 +52,25 @@ test("empty state shows normal text when collecting is false", async () => {
   }));
   assert.ok(html.includes("No metrics have been collected for this agent yet."),
     "should show normal empty state when not collecting");
+});
+
+// Unit tests for initialMetricsRange (pure helper, no component needed)
+test("initialMetricsRange: finished task → 7d", () => {
+  assert.strictEqual(initialMetricsRange({ finished: true }), "7d");
+});
+
+test("initialMetricsRange: first sample 10 min ago → 1h", () => {
+  const now = Date.now();
+  const tenMinAgo = new Date(now - 10 * 60 * 1000).toISOString();
+  assert.strictEqual(initialMetricsRange({ finished: false, firstSampleAt: tenMinAgo, now }), "1h");
+});
+
+test("initialMetricsRange: first sample 3 hours ago → null (keep default)", () => {
+  const now = Date.now();
+  const threeHoursAgo = new Date(now - 3 * 3600 * 1000).toISOString();
+  assert.strictEqual(initialMetricsRange({ finished: false, firstSampleAt: threeHoursAgo, now }), null);
+});
+
+test("initialMetricsRange: no samples → null (keep default)", () => {
+  assert.strictEqual(initialMetricsRange({ finished: false, firstSampleAt: null }), null);
 });
