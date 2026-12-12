@@ -9,6 +9,13 @@ test("template deploy body includes only declared parameters and applies pinned 
   });
 });
 
+test("template repository fill preserves fixed branch and free SSH URL refs", () => {
+  const pinned = { id: "pinned", parameters: [{ field: "repos", allowed: [{ url: "git@example.com:team/app.git", branch: "main" }] }] };
+  assert.deepEqual(buildTemplateDeployBody(pinned, "agent", { repos: { url: "git@example.com:team/app.git" } }).parameters.repos, [{ url: "git@example.com:team/app.git", ref: "main" }]);
+  const free = { id: "free", parameters: [{ field: "repos" }] };
+  assert.deepEqual(buildTemplateDeployBody(free, "agent", { repos: { url: "git@example.com:team/app.git", ref: "topic" } }).parameters.repos, [{ url: "git@example.com:team/app.git", ref: "topic" }]);
+});
+
 test("template use is denied for capabilities gated in fleet settings", () => {
   const template = { instance: { capabilities: { buildkit: {} } } };
   assert.match(templateUseReason(template, { user: { role: "user" }, gatingSettings: { allowBuildkit: false } }), /BuildKit/);
