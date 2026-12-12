@@ -1210,7 +1210,7 @@ func (s *Server) handleUpdateTemplate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 403, errors.New("editing built-in templates requires admin"))
 		return
 	}
-	if (!t.Spec.Shared && instances.EffectiveOwner(t.Spec.Owner) != instances.EffectiveOwner(identityFromContext(r.Context()).Subject)) || t.Spec.Shared && !admin {
+	if !builtintemplates.IsBuiltIn(t) && ((!t.Spec.Shared && instances.EffectiveOwner(t.Spec.Owner) != instances.EffectiveOwner(identityFromContext(r.Context()).Subject)) || t.Spec.Shared && !admin) {
 		writeError(w, 404, errors.New("template not found"))
 		return
 	}

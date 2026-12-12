@@ -13,6 +13,7 @@ import (
 	"github.com/vadimzharov/agenthive/internal/instances"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/yaml"
 )
@@ -99,5 +100,45 @@ func TestEveryBuiltInSeedPassesTemplateValidation(t *testing.T) {
 		if !ok || !s.validateTemplateCreate(w, r, request) {
 			t.Errorf("seed %s failed real template validation: status=%d body=%s", seed.ID, w.Code, w.Body.String())
 		}
+	}
+}
+
+func TestBuiltInEditPermissionsAndResetAPI(t *testing.T) {
+	scheme := runtime.NewScheme()
+	_ = v1alpha1.AddToScheme(scheme)
+	spec, baseline, ok := builtintemplates.ResetTemplateSpec("developer")
+	if !ok {
+		t.Fatal("developer seed missing")
+	}
+	builtin := &v1alpha1.AgentTemplate{ObjectMeta: metav1.ObjectMeta{Name: "tpl-builtin-developer", Namespace: "agenthive", Annotations: map[string]string{builtintemplates.BuiltInAnnotation: "true", builtintemplates.HiddenAnnotation: "true", "agenthive.io/seeded-spec-hash": "edited"}}, Spec: spec}
+	builtin.Spec.Description = "edited description"
+	s := &Server{templateClient: fake.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(&v1alpha1.AgentTemplate{}).WithObjects(builtin).Build(), definitionNS: "agenthive"}
+	userReq := httptest.NewRequest(http.MethodPut, "/api/templates/builtin-developer", strings.NewReader(`{}`)).WithContext(withIdentity(context.Background(), Identity{Subject: "local:alice", Role: "user", Via: "local"}, "user"))
+	userReq.SetPathValue("id", "builtin-developer")
+	userRec := httptest.NewRecorder()
+	s.handleUpdateTemplate(userRec, userReq)
+	if userRec.Code != http.StatusForbidden {
+		t.Fatalf("non-admin edit status=%d body=%s", userRec.Code, userRec.Body.String())
+	}
+	adminReq := httptest.NewRequest(http.MethodPut, "/api/templates/builtin-developer", strings.NewReader(`{"name":"Renamed","instance":{"agentType":"opencode"}}`)).WithContext(withIdentity(context.Background(), Identity{Subject: "local:admin", Role: "admin", Via: "local"}, "admin"))
+	adminReq.SetPathValue("id", "builtin-developer")
+	adminRec := httptest.NewRecorder()
+	s.handleUpdateTemplate(adminRec, adminReq)
+	if adminRec.Code != http.StatusBadRequest || !strings.Contains(adminRec.Body.String(), "name and sharing are fixed") {
+		t.Fatalf("built-in rename status=%d body=%s", adminRec.Code, adminRec.Body.String())
+	}
+	resetReq := httptest.NewRequest(http.MethodPost, "/api/templates/builtin-developer/reset", nil).WithContext(withIdentity(context.Background(), Identity{Subject: "local:admin", Role: "admin", Via: "local"}, "admin"))
+	resetReq.SetPathValue("id", "builtin-developer")
+	resetRec := httptest.NewRecorder()
+	s.handleResetTemplate(resetRec, resetReq)
+	if resetRec.Code != http.StatusOK {
+		t.Fatalf("reset status=%d body=%s", resetRec.Code, resetRec.Body.String())
+	}
+	var live v1alpha1.AgentTemplate
+	if err := s.templateClient.Get(context.Background(), client.ObjectKey{Namespace: "agenthive", Name: "tpl-builtin-developer"}, &live); err != nil {
+		t.Fatal(err)
+	}
+	if live.Spec.Description != spec.Description || !builtintemplates.IsHidden(&live) || live.Annotations["agenthive.io/seeded-spec-hash"] != baseline || builtintemplates.IsEdited(&live) {
+		t.Fatalf("reset state desc=%q hidden=%v edited=%v", live.Spec.Description, builtintemplates.IsHidden(&live), builtintemplates.IsEdited(&live))
 	}
 }
