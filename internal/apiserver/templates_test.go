@@ -124,12 +124,14 @@ func TestTemplatePersonalAndSharedReadVisibility(t *testing.T) {
 		t.Fatalf("user shared create status=%d want 403", rec.Code)
 	}
 	rec = httptest.NewRecorder()
+	f.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:alice", Role: "user", Via: "local"}}
 	req = httptest.NewRequest("PUT", "/api/templates/personal", strings.NewReader(`{"name":"Personal","shared":true,"instance":{"agentType":"claude"}}`))
 	req.Header.Set("Content-Type", "application/json")
 	f.mux.ServeHTTP(rec, req)
 	if rec.Code != 403 {
 		t.Fatalf("user shared update status=%d want 403", rec.Code)
 	}
+	f.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:bob", Role: "user", Via: "local"}}
 	rec = httptest.NewRecorder()
 	f.mux.ServeHTTP(rec, httptest.NewRequest("GET", "/api/templates?owner=local%3Aalice", nil))
 	if rec.Code != 403 {
