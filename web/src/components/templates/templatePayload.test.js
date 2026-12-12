@@ -1,0 +1,43 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { buildTemplatePayload, templateParametersFromModes } from "./templatePayload.js";
+import { templateInstanceToForm } from "./templateForm.js";
+
+test("all parameter modes map to required and optional definitions", () => {
+  for (const mode of ["fixed", "optional", "required"]) {
+    const fields = Object.fromEntries(["taskInstructions", "repos", "tags"].map((field) => [field, { mode }]));
+    assert.deepEqual(templateParametersFromModes(fields), mode === "fixed" ? [] : ["taskInstructions", "repos", "tags"].map((field) => ({ field, required: mode === "required" })));
+  }
+});
+
+test("repository parameters support allowed branches and any SSH URL", () => {
+  assert.deepEqual(templateParametersFromModes({ repos: { mode: "required", allowed: [{ url: " git@example.com:a/b.git ", branch: " main " }, { url: "git@example.com:c/d.git", branch: "" }] } }), [
+    { field: "repos", required: true, allowed: [{ url: "git@example.com:a/b.git", branch: "main" }, { url: "git@example.com:c/d.git" }] },
+  ]);
+  assert.deepEqual(templateParametersFromModes({ repos: { mode: "optional", allowedMode: "any" } }), [{ field: "repos", required: false }]);
+});
+
+test("template payload strips agent names, hosts, passwords, and credential names", () => {
+  const payload = buildTemplatePayload({ name: " Example ", instance: { name: "agent", serverPassword: "secret", ingressHost: "host", sshCredentialName: "key", envCredentialNames: ["x"], capabilities: { browser: { browser: { host: "host", password: "secret" } } } } });
+  assert.equal(payload.name, "Example");
+  assert.deepEqual(payload.instance, { capabilities: { browser: { browser: {} } } });
+});
+
+test("template form mapper round-trips all supported ordinary form fields", () => {
+  const form = {
+    agentType: "claude", mode: "task", tags: ["team"], taskInstructions: "Do work", repos: [{ key: "r", url: "git@example.com:a/b", ref: "main" }], cloneIntoSubdir: true,
+    imageRepository: "agent", imageTag: "v1", toolsImageRepository: "tools", toolsImageTag: "v2", storageConfigSize: "1Gi", storageDataSize: "2Gi", storageWorkspaceSize: "3Gi",
+    resourceRequestsCpu: "1", resourceRequestsMemory: "2Gi", resourceLimitsMemory: "3Gi", volumeRetentionPolicy: "retain", opencodeConfigJson: "{}", llmBaseUrl: "https://example.com", llmModels: "one\ntwo", llmSetDefault: true,
+    sshCredentialId: "ssh-id", envCredentialIds: ["env-id"], fileCredentialIds: ["file-id"], customEnv: [{ name: "A", value: "B" }], nodeSelectorRows: [{ key: "zone", value: "west" }], tolerations: [], customSkills: ["skill"], deletionProtection: true, readOnlyRootFilesystem: true,
+  };
+  const instance = {
+    agentType: form.agentType, mode: form.mode, tags: form.tags, taskInstructions: form.taskInstructions, repos: [{ url: form.repos[0].url, ref: form.repos[0].ref }], cloneIntoSubdir: form.cloneIntoSubdir,
+    imageRepository: form.imageRepository, imageTag: form.imageTag, toolsImageRepository: form.toolsImageRepository, toolsImageTag: form.toolsImageTag,
+    storageConfigSize: form.storageConfigSize, storageDataSize: form.storageDataSize, storageWorkspaceSize: form.storageWorkspaceSize, resourceRequestsCpu: form.resourceRequestsCpu,
+    resourceRequestsMemory: form.resourceRequestsMemory, resourceLimitsMemory: form.resourceLimitsMemory, volumeRetentionPolicy: form.volumeRetentionPolicy, opencodeConfigJson: form.opencodeConfigJson,
+    llmBaseUrl: form.llmBaseUrl, llmModels: form.llmModels.split("\n"), llmSetDefault: form.llmSetDefault, sshCredentialId: form.sshCredentialId, envCredentialIds: form.envCredentialIds,
+    fileCredentialIds: form.fileCredentialIds, env: form.customEnv, nodeSelector: { zone: "west" }, customSkills: form.customSkills, deletionProtection: form.deletionProtection, readOnlyRootFilesystem: form.readOnlyRootFilesystem,
+  };
+  const roundTrip = templateInstanceToForm(instance, { repos: [] });
+  assert.deepEqual({ ...roundTrip, repos: roundTrip.repos.map(({ url, ref }) => ({ url, ref })), nodeSelectorRows: roundTrip.nodeSelectorRows }, { ...form, nodeSelectorRows: form.nodeSelectorRows });
+});
