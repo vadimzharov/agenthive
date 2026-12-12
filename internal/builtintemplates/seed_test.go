@@ -7,6 +7,7 @@ import (
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/crdseed"
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -55,6 +56,18 @@ func TestSeedTemplatesCreateEditHiddenRestartAndReset(t *testing.T) {
 	key.Annotations[crdseed.SeededSpecHashAnnotation] = baseline
 	if IsEdited(key) {
 		t.Fatal("reset seed marked edited")
+	}
+}
+
+func TestSeededSpecHashIgnoresJSONObjectKeyOrder(t *testing.T) {
+	seed := &v1alpha1.AgentTemplate{Spec: v1alpha1.AgentTemplateSpec{
+		Name: "Developer", Owner: "agenthive:builtin", Shared: true,
+		Instance: apiextensionsv1.JSON{Raw: []byte(`{"agentType":"opencode","mode":"persistent","capabilities":{"toolbox":{"image":"Minimal"}}}`)},
+	}}
+	returned := seed.DeepCopy()
+	returned.Spec.Instance = apiextensionsv1.JSON{Raw: []byte(`{"capabilities":{"toolbox":{"image":"Minimal"}},"mode":"persistent","agentType":"opencode"}`)}
+	if specHash(seed) != specHash(returned) {
+		t.Fatal("reordered JSON object keys changed the seeded spec hash")
 	}
 }
 

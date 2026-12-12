@@ -37,8 +37,6 @@ type AgentTemplateSpec struct {
 	Parameters  []AgentTemplateParameter `json:"parameters,omitempty"`
 	UpdatedBy   string                   `json:"updatedBy,omitempty"`
 	UpdatedAt   *metav1.Time             `json:"updatedAt,omitempty"`
-	BuiltIn     bool                     `json:"builtIn,omitempty"`
-	Hidden      bool                     `json:"hidden,omitempty"`
 }
 
 type AgentTemplateParameter struct {

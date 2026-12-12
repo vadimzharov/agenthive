@@ -76,7 +76,18 @@ func IsEdited(t *v1alpha1.AgentTemplate) bool {
 }
 
 func specHash(t *v1alpha1.AgentTemplate) string {
-	return hash(string(t.Spec.Instance.Raw) + t.Spec.Name + t.Spec.Owner + t.Spec.Description + string(mustJSON(t.Spec.Parameters)))
+	var instance any
+	if err := json.Unmarshal(t.Spec.Instance.Raw, &instance); err != nil {
+		instance = string(t.Spec.Instance.Raw)
+	}
+	return hash(string(mustJSON(struct {
+		Name        string                            `json:"name"`
+		Owner       string                            `json:"owner"`
+		Shared      bool                              `json:"shared"`
+		Description string                            `json:"description"`
+		Instance    any                               `json:"instance"`
+		Parameters  []v1alpha1.AgentTemplateParameter `json:"parameters,omitempty"`
+	}{t.Spec.Name, t.Spec.Owner, t.Spec.Shared, t.Spec.Description, instance, t.Spec.Parameters})))
 }
 
 func SeedTemplates(ctx context.Context, c client.Client, namespace string) error {
