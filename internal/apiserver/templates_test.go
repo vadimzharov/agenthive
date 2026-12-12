@@ -3,6 +3,7 @@ package apiserver
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
@@ -302,5 +304,55 @@ func TestTemplateDeleteFreesNameClaim(t *testing.T) {
 	}
 	if err := f.claimTemplateName(context.Background(), "local:alice", "Reusable", "tpl-new"); err != nil {
 		t.Fatalf("deleted template name remains claimed: %v", err)
+	}
+}
+
+type updateFailTemplateClient struct{ client.Client }
+
+func (c updateFailTemplateClient) Update(context.Context, client.Object, ...client.UpdateOption) error {
+	return errors.New("forced template update failure")
+}
+
+func TestTemplateRenameFreesOldClaimAndCaseOnlyFailureKeepsClaim(t *testing.T) {
+	g := newGatingTestServer(t, instances.UserFieldGatingSettings{})
+	scheme := runtime.NewScheme()
+	_ = v1alpha1.AddToScheme(scheme)
+	_ = corev1.AddToScheme(scheme)
+	base := fake.NewClientBuilder().WithScheme(scheme).Build()
+	g.SetTemplateClient(base, ownershipTestNS)
+	g.authMode = AuthModeLocal
+	g.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:alice", Role: "user", Via: "local"}}
+	seed := func(id, name string) {
+		tpl := &v1alpha1.AgentTemplate{ObjectMeta: metav1.ObjectMeta{Name: "tpl-" + id, Namespace: ownershipTestNS}, Spec: v1alpha1.AgentTemplateSpec{Name: name, Owner: "local:alice", Instance: runtimeJSON([]byte(`{"agentType":"claude"}`))}}
+		if err := base.Create(context.Background(), tpl); err != nil {
+			t.Fatal(err)
+		}
+		if err := g.claimTemplateName(context.Background(), "local:alice", name, tpl.Name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	seed("rename", "Original")
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("PUT", "/api/templates/rename", strings.NewReader(`{"name":"Renamed","instance":{"agentType":"claude"}}`))
+	req.Header.Set("Content-Type", "application/json")
+	g.mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("rename status=%d: %s", rec.Code, rec.Body.String())
+	}
+	if err := g.claimTemplateName(context.Background(), "local:alice", "Original", "tpl-new"); err != nil {
+		t.Fatalf("successful rename kept old name claimed: %v", err)
+	}
+
+	seed("case", "CaseName")
+	g.templateClient = updateFailTemplateClient{Client: base}
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest("PUT", "/api/templates/case", strings.NewReader(`{"name":"casename","instance":{"agentType":"claude"}}`))
+	req.Header.Set("Content-Type", "application/json")
+	g.mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("case-only failing rename status=%d: %s", rec.Code, rec.Body.String())
+	}
+	if err := g.claimTemplateName(context.Background(), "local:alice", "CaseName", "tpl-other"); err == nil {
+		t.Fatal("case-only failed rename deleted original name claim")
 	}
 }
