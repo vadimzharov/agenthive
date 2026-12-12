@@ -212,6 +212,7 @@ func TestCredentialHandlersNeverReturnSecretValues(t *testing.T) {
 func TestCredentialDescriptionsForEveryKind(t *testing.T) {
 	ts := newTestServer(t)
 	ts.creds = credentials.NewManager(ts.k8s, testNS)
+	ts.provisioner = instances.NewProvisioner(ts.k8s, ts.dyn, nil, nil, ts.store, ts.creds, nil, nil, instances.ProvisionerConfig{}, nil)
 	ctx := withIdentity(actor.With(context.Background(), "local:alice"), Identity{Subject: "local:alice"}, "user")
 	_, privateKey, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
