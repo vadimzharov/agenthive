@@ -11,8 +11,9 @@ for comments and examples.
 `auth.adminGroups` and `auth.adminUsers` are shared between proxy and OIDC
 modes: members of a listed group, or users on the static list (by email or
 username, case-insensitive), get the admin role. The legacy keys
-`auth.proxy.adminGroups` and `auth.proxy.adminUsers` still work for proxy mode
-installs and take precedence.
+`auth.proxy.adminGroups` and `auth.proxy.adminUsers` still work in proxy mode.
+A non-empty legacy list takes precedence over its top-level counterpart;
+otherwise the top-level list is used.
 
 `auth.networkPolicy.enabled` is valid only with `auth.mode: proxy`. The chart
 rejects it with `local` or `none` because it prevents requests from bypassing

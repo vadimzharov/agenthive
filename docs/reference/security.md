@@ -84,8 +84,10 @@ it up is covered in [Sign-in setup](../admin/sign-in.md).
     Roles are computed per request from `auth.adminGroups` (group
     membership) and `auth.adminUsers` (email or username match,
     case-insensitive). In proxy mode, identity values are trusted as
-    provided by the authenticating proxy. The legacy keys `auth.proxy.adminGroups` and
-    `auth.proxy.adminUsers` still work for proxy mode and take precedence.
+    provided by the authenticating proxy. The legacy keys `auth.proxy.adminGroups`
+    and `auth.proxy.adminUsers` still work: a non-empty legacy list takes
+    precedence over its top-level counterpart; otherwise the top-level list
+    is used.
     Both empty is a startup failure. The shared secret
     is read once at startup (restart on rotation).
 
