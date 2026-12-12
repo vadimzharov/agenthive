@@ -22,6 +22,15 @@ Children inherit the parent's owner, are removed with the parent, and
 finished task children are cleaned up after the configured fleet TTL
 (24 hours by default).
 
+### Choose a toolbox for child agents {#choose-a-toolbox-for-child-agents}
+
+A child doesn't need the parent's toolbox. When the orchestrator creates a
+child, it can name an image from the toolbox catalog in
+`capabilities.toolbox.image`: `Minimal` for a child that reviews or edits
+files, `Kubernetes` for one that debugs a cluster. Without a name, the child
+gets the default image. A template can fix the toolbox for the children
+created from it. See [Toolbox](toolbox.md) for what each image contains.
+
 ## How it works
 
 The agent receives an instance-scoped API key that can read its own agent

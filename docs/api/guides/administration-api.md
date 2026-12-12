@@ -80,6 +80,15 @@ any edit or update. Runtime classes describe available cluster execution
 environments; the user field gating settings control which optional instance
 fields non-admin callers may set.
 
+## Toolbox catalog
+
+`GET /api/settings/harness-tool-images` returns the toolbox catalog, and
+`PUT /api/settings/harness-tool-images` replaces it (admin only). Each entry's
+`tools` field is an array of command names shown as **Tools provided** on the
+Harness page. A missing or empty list means AgentHive skips capability
+command checks for that image. The catalog may be empty; otherwise exactly
+one entry must have `isDefault: true`.
+
 ## Image recipes and build target
 
 Administrators manage image build recipes with `GET`/`POST /api/images/recipes`,

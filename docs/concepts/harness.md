@@ -41,6 +41,12 @@ does not guarantee that SSH binaries or all SSH use are absent. AgentHive
 validates these restrictions at create and update time (`validateToolbox` in
 `internal/instances/toolbox.go`).
 
+The Harness toolbox catalog can offer **Developer** (the default for new
+installs), **Minimal**, and **Kubernetes** images, as well as custom images.
+Each entry can declare its commands. Capabilities declare the commands they
+need, and AgentHive checks a selected image against those requirements when
+the entry has a command list.
+
 Admins can build custom toolbox images on the [Images page](../admin/images.md)
 and add them to the [Harness toolbox catalog](../admin/harness-page.md#toolbox).
 

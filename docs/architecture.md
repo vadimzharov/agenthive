@@ -844,6 +844,14 @@ design -- see `AgentSettingsStore.Get`).
 > agent-runtime image, and the toolbox is optional. See
 > [Agent runtime and optional toolbox](#agent-runtime-and-optional-toolbox).
 
+> **Toolbox variants.** The Harness catalog ships Developer, Minimal and
+> Kubernetes images. The Developer image is built from
+> `agents/agent-tools/Dockerfile`; Minimal and Kubernetes are separate target
+> stages in `agents/agent-tools/Dockerfile.variants`. A single
+> `agent-tools-vX.Y.Z` release publishes all three images. The catalog's
+> declared command lists let AgentHive check capability requirements before
+> creating or updating an agent.
+
 ### Agent-tools delivery mode: copy or Image Volume
 
 **Per-instance agent-tools delivery mode: init-container copy, or
