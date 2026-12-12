@@ -450,7 +450,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     setCredsLoaded(false);
     setSkillsLoaded(false);
     setLiveVolumes(null);
-    if (instance && (instance.spec.mode || "persistent") === "persistent") {
+    if (instance?.spec?.id && (instance.spec.mode || "persistent") === "persistent") {
       api.getInstanceDetails(instance.spec.id).then((details) => setLiveVolumes(details?.volumes || [])).catch(() => setLiveVolumes([]));
     }
     api
