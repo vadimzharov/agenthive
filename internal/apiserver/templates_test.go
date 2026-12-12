@@ -96,6 +96,15 @@ func TestValidateAgentHiveChildrenSetting(t *testing.T) {
 	}
 }
 
+func TestTemplateDeleteConflictMessage(t *testing.T) {
+	if got, want := templateDeleteConflictMessage(nil, 2), "template is allowed by 2 orchestrator(s) you can't see"; got != want {
+		t.Fatalf("hidden-only conflict = %q, want %q", got, want)
+	}
+	if got, want := templateDeleteConflictMessage([]string{"visible"}, 2), "template is allowed by orchestrators: visible and 2 other agent(s)"; got != want {
+		t.Fatalf("mixed conflict = %q, want %q", got, want)
+	}
+}
+
 func TestTemplateNameClaimsAreAtomicAndOwnerScoped(t *testing.T) {
 	scheme := runtime.NewScheme()
 	if err := v1alpha1.AddToScheme(scheme); err != nil {

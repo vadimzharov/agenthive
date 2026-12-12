@@ -833,14 +833,7 @@ func (s *Server) handleDeleteTemplate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(used) > 0 || hidden > 0 {
-		message := "template is allowed by orchestrators: " + strings.Join(used, ", ")
-		if len(used) == 0 {
-			message = fmt.Sprintf("template is allowed by %d orchestrator(s) you can't see", hidden)
-		}
-		if hidden > 0 && len(used) > 0 {
-			message += fmt.Sprintf(" and %d other agent(s)", hidden)
-		}
-		writeError(w, http.StatusConflict, errors.New(message))
+		writeError(w, http.StatusConflict, errors.New(templateDeleteConflictMessage(used, hidden)))
 		return
 	}
 	if err := s.templateClient.Delete(r.Context(), t); err != nil {
@@ -849,4 +842,15 @@ func (s *Server) handleDeleteTemplate(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = s.templateClient.Delete(r.Context(), &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: templateNameClaim(t.Spec.Owner, t.Spec.Name), Namespace: s.definitionNS}})
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func templateDeleteConflictMessage(visible []string, hidden int) string {
+	if len(visible) == 0 {
+		return fmt.Sprintf("template is allowed by %d orchestrator(s) you can't see", hidden)
+	}
+	message := "template is allowed by orchestrators: " + strings.Join(visible, ", ")
+	if hidden > 0 {
+		message += fmt.Sprintf(" and %d other agent(s)", hidden)
+	}
+	return message
 }
