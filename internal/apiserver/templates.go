@@ -85,13 +85,6 @@ func validateTemplateFields(w http.ResponseWriter, req templateRequest, fields m
 		writeError(w, http.StatusBadRequest, errors.New("templates never store passwords; each agent gets its own"))
 		return false
 	}
-	var create instances.CreateRequest
-	d = json.NewDecoder(bytes.NewReader(req.Instance))
-	d.DisallowUnknownFields()
-	if err := d.Decode(&create); err != nil {
-		writeError(w, http.StatusBadRequest, fmt.Errorf("invalid instance: %w", err))
-		return false
-	}
 	if create.ServerPassword != "" || hasSurfacePassword(create.Capabilities) {
 		writeError(w, http.StatusBadRequest, errors.New("templates never store passwords; each agent gets its own"))
 		return false
