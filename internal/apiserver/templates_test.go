@@ -2,12 +2,15 @@ package apiserver
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
 	v1alpha1 "github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/actor"
+	"github.com/vadimzharov/agenthive/internal/credentials"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -101,5 +104,43 @@ func TestTemplatePersonalAndSharedReadVisibility(t *testing.T) {
 	f.mux.ServeHTTP(rec, req)
 	if rec.Code != 403 {
 		t.Fatalf("user shared create status=%d want 403", rec.Code)
+	}
+}
+
+func TestCredentialDeleteNamesOnlyVisibleTemplateReferences(t *testing.T) {
+	f := newOwnershipTestServer(t)
+	scheme := runtime.NewScheme()
+	_ = v1alpha1.AddToScheme(scheme)
+	_ = corev1.AddToScheme(scheme)
+	cc := fake.NewClientBuilder().WithScheme(scheme).Build()
+	f.SetTemplateClient(cc, ownershipTestNS)
+	f.authMode = AuthModeLocal
+	f.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:alice", Role: "user", Via: "local"}}
+	for _, tc := range []struct {
+		cred, owner, templateOwner, name string
+		want                             int
+		visible                          bool
+	}{{"visible", "local:alice", "local:alice", "Alice template", 409, true}, {"hidden", "local:alice", "local:bob", "Bob private template", 204, false}} {
+		cred, err := f.creds.Create(actor.With(context.Background(), tc.owner), credentials.CreateRequest{Name: tc.cred, Kind: credentials.KindEnv, EnvValues: map[string]string{"EXAMPLE_TOKEN": "placeholder"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		instance, _ := json.Marshal(map[string]any{"envCredentialIds": []string{cred.ID}, "agentType": "claude"})
+		tpl := &v1alpha1.AgentTemplate{ObjectMeta: metav1.ObjectMeta{Name: "tpl-" + tc.cred, Namespace: ownershipTestNS}, Spec: v1alpha1.AgentTemplateSpec{Name: tc.name, Owner: tc.templateOwner, Instance: runtimeJSON(instance)}}
+		if err := cc.Create(context.Background(), tpl); err != nil {
+			t.Fatal(err)
+		}
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest("DELETE", "/api/credentials/"+cred.ID, nil)
+		f.mux.ServeHTTP(rec, req)
+		if rec.Code != tc.want {
+			t.Fatalf("delete %s status=%d want %d: %s", tc.cred, rec.Code, tc.want, rec.Body.String())
+		}
+		if tc.visible && !strings.Contains(rec.Body.String(), tc.name) {
+			t.Fatalf("conflict did not name visible template: %s", rec.Body.String())
+		}
+		if !tc.visible && strings.Contains(rec.Body.String(), tc.name) {
+			t.Fatalf("conflict leaked hidden template: %s", rec.Body.String())
+		}
 	}
 }
