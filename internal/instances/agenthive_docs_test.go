@@ -36,9 +36,15 @@ func TestAgentHiveDocsCapabilityAndCatalog(t *testing.T) {
 		if entry.ID() != "agenthive-docs" {
 			continue
 		}
-		info := entry.DescribeForCatalog(false, UserFieldGatingSettings{AuthMode: "none"}, HarnessCapabilityLabels{}, nil)
-		if info.DisplayName != "AgentHive docs" || info.HiveLabel != "DOCS" || !info.Available || info.Skill == nil || info.Skill.Name != "agenthive-docs" || len(info.Settings) != 0 || len(info.FleetSettings) != 0 {
-			t.Fatalf("unexpected catalog metadata: %+v", info)
+		for _, authMode := range []string{"none", "local", "proxy", "oidc"} {
+			info := entry.DescribeForCatalog(false, UserFieldGatingSettings{AuthMode: authMode}, HarnessCapabilityLabels{}, nil)
+			if info.DisplayName != "AgentHive docs" || info.HiveLabel != "DOCS" || !info.Available || info.Skill == nil || info.Skill.Name != "agenthive-docs" || len(info.Settings) != 0 || len(info.FleetSettings) != 0 {
+				t.Fatalf("unexpected catalog metadata in auth mode %s: %+v", authMode, info)
+			}
+		}
+		override := entry.DescribeForCatalog(true, UserFieldGatingSettings{}, HarnessCapabilityLabels{}, map[string]HarnessSkill{"agenthive-docs": {Content: "edited", IsOverride: true, Default: "default"}})
+		if override.Skill == nil || override.Skill.Content != "edited" || !override.Skill.Edited || override.Skill.Default != "default" {
+			t.Fatalf("skill override missing from catalog response: %+v", override.Skill)
 		}
 		return
 	}
