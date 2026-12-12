@@ -64,11 +64,27 @@ func (s *Server) decodeTemplateRequest(w http.ResponseWriter, r *http.Request) (
 		writeError(w, http.StatusBadRequest, errors.New("instance.name is not allowed in a template"))
 		return req, false
 	}
+	if _, ok := fields["serverPassword"]; ok {
+		writeError(w, http.StatusBadRequest, errors.New("templates never store passwords; each agent gets its own"))
+		return req, false
+	}
 	var create instances.CreateRequest
 	d = json.NewDecoder(bytes.NewReader(req.Instance))
 	d.DisallowUnknownFields()
 	if err := d.Decode(&create); err != nil {
 		writeError(w, http.StatusBadRequest, fmt.Errorf("invalid instance: %w", err))
+		return req, false
+	}
+	if create.ServerPassword != "" || hasSurfacePassword(create.Capabilities) {
+		writeError(w, http.StatusBadRequest, errors.New("templates never store passwords; each agent gets its own"))
+		return req, false
+	}
+	if create.IngressHost != nil && *create.IngressHost != "" || hasCapabilitySurfaceHost(create.Capabilities) {
+		writeError(w, http.StatusBadRequest, errors.New("templates use default hostnames; explicit host overrides are not allowed"))
+		return req, false
+	}
+	if create.SSHCredentialName != "" || len(create.EnvCredentialNames) > 0 || len(create.DockerConfigCredentialNames) > 0 || len(create.FileCredentialNames) > 0 || create.RestoreConfigFrom != "" {
+		writeError(w, http.StatusBadRequest, errors.New("templates store references by ID; use the ID fields"))
 		return req, false
 	}
 	if create.Mode == "task" && strings.TrimSpace(create.TaskInstructions) == "" && requiredTemplateParam(req.Parameters, "taskInstructions") {
@@ -89,12 +105,56 @@ func (s *Server) decodeTemplateRequest(w http.ResponseWriter, r *http.Request) (
 			writeError(w, http.StatusBadRequest, fmt.Errorf("allowed is only valid for repos parameter"))
 			return req, false
 		}
+		if p.Field == "repos" {
+			for _, allowed := range p.Allowed {
+				if err := instances.ValidateSSHRepoURL(allowed.URL); err != nil {
+					writeError(w, http.StatusBadRequest, err)
+					return req, false
+				}
+			}
+		}
 	}
 	if create.Mode == "task" && strings.TrimSpace(create.TaskInstructions) == "" && !requiredTemplateParam(req.Parameters, "taskInstructions") {
 		writeError(w, http.StatusBadRequest, errors.New("task-mode templates require taskInstructions or a required taskInstructions parameter"))
 		return req, false
 	}
 	return req, true
+}
+
+func hasSurfacePassword(caps map[string]json.RawMessage) bool {
+	for _, raw := range caps {
+		var capability map[string]json.RawMessage
+		if json.Unmarshal(raw, &capability) != nil {
+			continue
+		}
+		for _, surfaceRaw := range capability {
+			var surface map[string]json.RawMessage
+			if json.Unmarshal(surfaceRaw, &surface) == nil {
+				if _, ok := surface["password"]; ok {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func hasCapabilitySurfaceHost(caps map[string]json.RawMessage) bool {
+	for _, raw := range caps {
+		var capability map[string]json.RawMessage
+		if json.Unmarshal(raw, &capability) != nil {
+			continue
+		}
+		for _, surfaceRaw := range capability {
+			var surface map[string]json.RawMessage
+			if json.Unmarshal(surfaceRaw, &surface) == nil {
+				if host, ok := surface["host"]; ok && string(host) != `""` && string(host) != "null" {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 func requiredTemplateParam(ps []v1alpha1.AgentTemplateParameter, field string) bool {
@@ -133,9 +193,7 @@ func (s *Server) validateTemplateCreate(w http.ResponseWriter, r *http.Request, 
 		if create.SSHCredentialID != "" {
 			refs = append(refs, create.SSHCredentialID)
 		}
-		for _, v := range create.Capabilities {
-			collectTemplateCredentialIDs(v, &refs)
-		}
+		refs = append(refs, instances.TemplateCredentialIDs(create)...)
 		seen := map[string]bool{}
 		for _, id := range refs {
 			if id == "" || seen[id] {
@@ -160,6 +218,18 @@ func (s *Server) validateTemplateCreate(w http.ResponseWriter, r *http.Request, 
 		if create.RepoURL != "" {
 			repos = append(repos, instances.RepoSpec{URL: create.RepoURL})
 		}
+		for _, p := range req.Parameters {
+			if p.Field != "repos" {
+				continue
+			}
+			for _, allowed := range p.Allowed {
+				if err := instances.ValidateSSHRepoURL(allowed.URL); err != nil {
+					writeError(w, http.StatusBadRequest, err)
+					return false
+				}
+				repos = append(repos, instances.RepoSpec{URL: allowed.URL})
+			}
+		}
 		saved, err := s.agentSettings.ListRepositories(r.Context())
 		if err != nil {
 			writeError(w, 500, err)
@@ -168,7 +238,7 @@ func (s *Server) validateTemplateCreate(w http.ResponseWriter, r *http.Request, 
 		for _, want := range repos {
 			found := false
 			for _, candidate := range saved {
-				if candidate.URL == want.URL && candidate.Shared {
+				if instances.RepoURLKey(candidate.URL) == instances.RepoURLKey(want.URL) && candidate.Shared {
 					found = true
 					break
 				}
@@ -195,36 +265,6 @@ func (s *Server) validateTemplateCreate(w http.ResponseWriter, r *http.Request, 
 		return false
 	}
 	return true
-}
-
-func collectTemplateCredentialIDs(raw json.RawMessage, out *[]string) {
-	var value any
-	if json.Unmarshal(raw, &value) != nil {
-		return
-	}
-	switch v := value.(type) {
-	case map[string]any:
-		for k, x := range v {
-			if strings.Contains(strings.ToLower(k), "credential") {
-				if s, ok := x.(string); ok {
-					*out = append(*out, s)
-				} else if a, ok := x.([]any); ok {
-					for _, item := range a {
-						if s, ok := item.(string); ok {
-							*out = append(*out, s)
-						}
-					}
-				}
-			}
-			b, _ := json.Marshal(x)
-			collectTemplateCredentialIDs(b, out)
-		}
-	case []any:
-		for _, x := range v {
-			b, _ := json.Marshal(x)
-			collectTemplateCredentialIDs(b, out)
-		}
-	}
 }
 
 func (s *Server) templateClientOrFail(w http.ResponseWriter) bool {
@@ -388,7 +428,7 @@ func (s *Server) handleUpdateTemplate(w http.ResponseWriter, r *http.Request) {
 	t.Spec.UpdatedAt = &now
 	t.Spec.UpdatedBy = actor.From(r.Context())
 	if err := s.templateClient.Update(r.Context(), t); err != nil {
-		if oldName != req.Name {
+		if !strings.EqualFold(strings.TrimSpace(oldName), strings.TrimSpace(req.Name)) {
 			_ = s.templateClient.Delete(r.Context(), &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: templateNameClaim(t.Spec.Owner, req.Name), Namespace: s.definitionNS}})
 		}
 		writeError(w, 500, err)

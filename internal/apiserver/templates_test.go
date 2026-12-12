@@ -25,6 +25,16 @@ func TestTemplateDecodeRejectsInvalidShape(t *testing.T) {
 		{"duplicate parameter", `{"name":"x","instance":{"agentType":"claude"},"parameters":[{"field":"tags"},{"field":"tags"}]}`},
 		{"allowed on tags", `{"name":"x","instance":{"agentType":"claude"},"parameters":[{"field":"tags","allowed":[{"url":"git@example.com:x"}]}]}`},
 		{"task requires instructions", `{"name":"x","instance":{"mode":"task"}}`},
+		{"optional task parameter is insufficient", `{"name":"x","instance":{"mode":"task"},"parameters":[{"field":"taskInstructions"}]}`},
+		{"server password", `{"name":"x","instance":{"agentType":"claude","serverPassword":"not-stored"}}`},
+		{"surface password", `{"name":"x","instance":{"agentType":"claude","capabilities":{"browser":{"web":{"password":"not-stored"}}}}}`},
+		{"ingress host", `{"name":"x","instance":{"agentType":"claude","ingressHost":"agent.example.com"}}`},
+		{"surface host", `{"name":"x","instance":{"agentType":"claude","capabilities":{"browser":{"web":{"host":"agent.example.com"}}}}}`},
+		{"ssh credential name", `{"name":"x","instance":{"agentType":"claude","sshCredentialName":"ssh"}}`},
+		{"env credential names", `{"name":"x","instance":{"agentType":"claude","envCredentialNames":["env"]}}`},
+		{"docker credential names", `{"name":"x","instance":{"agentType":"claude","dockerConfigCredentialNames":["docker"]}}`},
+		{"file credential names", `{"name":"x","instance":{"agentType":"claude","fileCredentialNames":["file"]}}`},
+		{"saved config name", `{"name":"x","instance":{"agentType":"claude","restoreConfigFrom":"saved"}}`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -35,6 +45,11 @@ func TestTemplateDecodeRejectsInvalidShape(t *testing.T) {
 				t.Fatalf("accepted invalid template: ok=%v status=%d body=%s", ok, w.Code, w.Body.String())
 			}
 		})
+	}
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodPost, "/api/templates", strings.NewReader(`{"name":"x","instance":{"mode":"task"},"parameters":[{"field":"taskInstructions","required":true}]}`))
+	if _, ok := (&Server{}).decodeTemplateRequest(w, r); !ok {
+		t.Fatalf("required task parameter rejected: %s", w.Body.String())
 	}
 }
 

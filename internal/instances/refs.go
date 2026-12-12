@@ -309,7 +309,8 @@ type ReferenceUsage struct {
 	// RepoURLs: normalized repo URL (see repoURLKey) -> instance names.
 	RepoURLs map[string][]string
 	// TemplateCredentials maps credential ID to template names.
-	TemplateCredentials map[string][]string
+	TemplateCredentials       map[string][]string
+	HiddenTemplateCredentials map[string]int
 }
 
 // ReferenceUsage returns which instances refer to which credentials and
@@ -355,7 +356,7 @@ func (p *Provisioner) ReferenceUsage(ctx context.Context) (ReferenceUsage, error
 }
 
 func referenceUsage(specs []StoredSpec) ReferenceUsage {
-	u := ReferenceUsage{Credentials: map[string][]string{}, RepoURLs: map[string][]string{}, TemplateCredentials: map[string][]string{}}
+	u := ReferenceUsage{Credentials: map[string][]string{}, RepoURLs: map[string][]string{}, TemplateCredentials: map[string][]string{}, HiddenTemplateCredentials: map[string]int{}}
 	add := func(m map[string][]string, key, inst string) {
 		for _, have := range m[key] {
 			if have == inst {

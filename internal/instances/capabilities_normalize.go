@@ -27,6 +27,21 @@ func registryCredentialIDsFromCapabilities(capabilities map[string]json.RawMessa
 	return ids, true, nil
 }
 
+// TemplateCredentialIDs returns the credential IDs explicitly referenced by a
+// create request, including the BuildKit capability's registry credentials.
+func TemplateCredentialIDs(req CreateRequest) []string {
+	ids := append([]string{}, req.EnvCredentialIDs...)
+	ids = append(ids, req.DockerConfigCredentialIDs...)
+	ids = append(ids, req.FileCredentialIDs...)
+	if req.SSHCredentialID != "" {
+		ids = append(ids, req.SSHCredentialID)
+	}
+	if registry, _, err := registryCredentialIDsFromCapabilities(req.Capabilities); err == nil {
+		ids = append(ids, registry...)
+	}
+	return ids
+}
+
 // setRegistryCredentialIDs keeps IDs resolved from dockerConfigCredentialNames
 // in the canonical buildkit capability so normalization cannot discard them.
 func setRegistryCredentialIDs(capabilities map[string]json.RawMessage, ids []string) error {

@@ -1344,6 +1344,12 @@ func (s *Server) handleDeleteCredential(w http.ResponseWriter, r *http.Request) 
 			}
 			message += "used by templates: " + strings.Join(templates, ", ")
 		}
+		if hidden := usage.HiddenTemplateCredentials[cred.ID]; hidden > 0 {
+			if message != "" {
+				message += "; "
+			}
+			message += fmt.Sprintf("and %d other template(s)", hidden)
+		}
 		writeError(w, http.StatusConflict, fmt.Errorf("%s", message))
 		return
 	}

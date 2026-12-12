@@ -50,28 +50,30 @@ func (s *Server) credentialReferenceUsage(ctx context.Context) (instances.Refere
 		if err := s.templateClient.List(ctx, &templates, client.InNamespace(s.definitionNS)); err != nil {
 			return usage, err
 		}
-		owner := instances.EffectiveOwner(actor.From(ctx))
+		owner := instances.EffectiveOwner(identityFromContext(ctx).Subject)
 		admin := roleFromContext(ctx) == "admin"
+		seen := map[string]map[string]bool{}
 		for _, tpl := range templates.Items {
-			if !admin && !tpl.Spec.Shared && instances.EffectiveOwner(tpl.Spec.Owner) != owner {
-				continue
-			}
+			visible := admin || tpl.Spec.Shared || instances.EffectiveOwner(tpl.Spec.Owner) == owner
 			var req instances.CreateRequest
 			if json.Unmarshal(tpl.Spec.Instance.Raw, &req) != nil {
 				continue
 			}
-			ids := append([]string{}, req.EnvCredentialIDs...)
-			ids = append(ids, req.DockerConfigCredentialIDs...)
-			ids = append(ids, req.FileCredentialIDs...)
-			if req.SSHCredentialID != "" {
-				ids = append(ids, req.SSHCredentialID)
-			}
-			for _, v := range req.Capabilities {
-				collectTemplateCredentialIDs(v, &ids)
-			}
+			ids := instances.TemplateCredentialIDs(req)
 			for _, id := range ids {
 				if id != "" {
-					usage.TemplateCredentials[id] = append(usage.TemplateCredentials[id], tpl.Spec.Name)
+					if seen[id] == nil {
+						seen[id] = map[string]bool{}
+					}
+					if seen[id][tpl.Name] {
+						continue
+					}
+					seen[id][tpl.Name] = true
+					if visible {
+						usage.TemplateCredentials[id] = append(usage.TemplateCredentials[id], tpl.Spec.Name)
+					} else {
+						usage.HiddenTemplateCredentials[id]++
+					}
 				}
 			}
 		}
