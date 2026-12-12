@@ -78,10 +78,10 @@ func TestCredentialRefsRepairNamesForEveryKind(t *testing.T) {
 		"registry-id": {ID: "registry-id", Name: "registry-display", Kind: "registry", Owner: "local:alice"},
 	}
 	spec := instances.StoredSpec{
-		SSHCredentialID: "ssh-id", SSHCredentialName: "ssh-id",
-		EnvCredentialIDs: []string{"env-id"}, EnvCredentialNames: []string{"env-id"},
-		FileCredentialIDs: []string{"file-id"}, FileCredentialNames: []string{"file-id"},
-		DockerConfigCredentialIDs: []string{"registry-id"}, DockerConfigCredentialNames: []string{"registry-id"},
+		SSHCredentialID:           "ssh-id",
+		EnvCredentialIDs:          []string{"env-id"},
+		FileCredentialIDs:         []string{"file-id"},
+		DockerConfigCredentialIDs: []string{"registry-id"},
 	}
 	refs := credentialRefsForSpec(spec, metadata, "local:alice", false)
 	want := map[string]string{"ssh": "ssh-display", "env": "env-display", "file": "file-display", "registry": "registry-display"}
