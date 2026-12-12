@@ -1335,7 +1335,7 @@ func (s *Server) handleDeleteCredential(w http.ResponseWriter, r *http.Request) 
 	}
 	inUse := usage.Credentials[cred.ID]
 	templates := usage.TemplateCredentials[cred.ID]
-	if len(inUse) > 0 || len(templates) > 0 {
+	if len(inUse) > 0 || len(templates) > 0 || usage.HiddenTemplateCredentials[cred.ID] > 0 {
 		agents, settings := splitCredentialReferences(inUse)
 		message := credentialUsageConflictMessage(agents, settings)
 		if len(templates) > 0 {
