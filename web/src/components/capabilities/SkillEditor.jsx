@@ -6,7 +6,6 @@ import { Card } from "../ui/card";
 import { Field } from "../ui/label";
 import { Input, Textarea } from "../ui/input";
 import { ConfirmDialog } from "../ui/confirm-dialog";
-import { DiffView } from "./DiffView";
 
 const FRONTMATTER_RE = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/;
 
@@ -46,12 +45,18 @@ export function SkillEditor({ capability, onSaved }) {
   }, [capability]);
 
   async function handleRevert() {
-    await api.revertCapabilitySkill(capability.id);
-    const result = await api.getCapability(capability.id);
-    setDetail(result);
-    const parsed = parseSkill(result.skill?.content || "");
-    setName(parsed.name); setDescription(parsed.description); setBody(parsed.body);
-    onSaved?.();
+    setError("");
+    try {
+      await api.revertCapabilitySkill(capability.id);
+      const result = await api.getCapability(capability.id);
+      setDetail(result);
+      const parsed = parseSkill(result.skill?.content || "");
+      setName(parsed.name); setDescription(parsed.description); setBody(parsed.body);
+      setRevertOpen(false);
+      onSaved?.();
+    } catch (err) {
+      setError(err.message);
+    }
   }
 
   async function handleSave() {
@@ -68,6 +73,8 @@ export function SkillEditor({ capability, onSaved }) {
         const newSpec = { ...def.spec, skill: { ...def.spec?.skill, content } };
         await api.putCapabilityDefinition(capability.id, { spec: newSpec });
       }
+      const result = await api.getCapability(capability.id);
+      setDetail(result);
       setSaved(true);
       onSaved?.();
     } catch (err) {
@@ -83,7 +90,10 @@ export function SkillEditor({ capability, onSaved }) {
     <Card className="p-5">
       <h4 className="mb-1 text-sm font-semibold">Skill: {capability.skill.name}</h4>
       {detail?.skill?.edited && <div className="my-3 flex items-center gap-2"><span className="rounded-full border border-sky-500/40 px-2 py-0.5 text-[10px] text-sky-400">Edited</span><Button type="button" variant="secondary" size="sm" onClick={() => setRevertOpen(true)}><RotateCcw className="mr-1 h-3 w-3"/>Revert to built-in</Button></div>}
-      {detail?.skill?.newerBuiltInAvailable && <div role="status" className="my-3 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm"><p className="font-semibold"><AlertTriangle className="mr-1 inline h-4 w-4"/>Newer built-in available</p><p className="mt-1 text-xs">Review the bundled version and re-edit your skill or revert to it.</p><Button type="button" variant="ghost" size="sm" onClick={() => setShowDiff((v) => !v)}><Eye className="mr-1 h-3 w-3"/>{showDiff ? "Hide differences" : "Show differences"}</Button>{showDiff && <div className="mt-3"><DiffView oldText={detail.skill.content || ""} newText={detail.skill.default || ""}/></div>}</div>}
+      {detail?.skill?.newerBuiltInAvailable && <div role="status" className="my-3 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm"><p className="font-semibold"><AlertTriangle className="mr-1 inline h-4 w-4"/>Newer built-in available</p><p className="mt-1 text-xs">Review the bundled version and re-edit your skill or revert to it.</p><Button type="button" variant="ghost" size="sm" onClick={() => setShowDiff((v) => !v)}><Eye className="mr-1 h-3 w-3"/>{showDiff ? "Hide differences" : "Show differences"}</Button>{showDiff && <div className="mt-3"><div className="grid gap-3 md:grid-cols-2">
+          <section><h5 className="mb-1 text-xs font-semibold">Your edit</h5><pre className="max-h-80 overflow-auto whitespace-pre-wrap rounded-md border border-border p-3 font-mono text-xs">{detail.skill.content || ""}</pre></section>
+          <section><h5 className="mb-1 text-xs font-semibold">Built-in</h5><pre className="max-h-80 overflow-auto whitespace-pre-wrap rounded-md border border-border p-3 font-mono text-xs">{detail.skill.default || ""}</pre></section>
+        </div></div>}</div>}
       <p className="mb-4 text-xs text-muted-foreground">
         The SKILL.md file this capability teaches the agent. Changes apply to new agents; existing agents pick it up on update.
       </p>
