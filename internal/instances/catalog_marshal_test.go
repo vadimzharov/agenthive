@@ -32,3 +32,33 @@ func TestMarshalCatalogEntry(t *testing.T) {
 		}
 	}
 }
+
+func TestCoreSkillUpdateStatusUsesRecordedBase(t *testing.T) {
+	c := FindCatalogCapability("browser")
+	labels := HarnessCapabilityLabels{}
+	def := "new bundled content"
+	for name, tc := range map[string]struct {
+		base string
+		want bool
+	}{
+		"matching":     {skillHash(def), false},
+		"changed":      {skillHash("old bundled content"), true},
+		"unknown base": {"", false},
+	} {
+		info := c.DescribeForCatalog(true, UserFieldGatingSettings{}, labels, map[string]HarnessSkill{
+			"browser": {Content: "edited", Default: def, IsOverride: true, BaseHash: tc.base},
+		})
+		if !info.Skill.Edited || info.Skill.NewerBuiltInAvailable != tc.want {
+			t.Errorf("%s status = %#v", name, info.Skill)
+		}
+		if info.Skill.Default != def {
+			t.Errorf("admin detail default = %q", info.Skill.Default)
+		}
+		user := c.DescribeForCatalog(false, UserFieldGatingSettings{}, labels, map[string]HarnessSkill{
+			"browser": {Content: "edited", Default: def, IsOverride: true, BaseHash: tc.base},
+		})
+		if user.Skill.Edited || user.Skill.NewerBuiltInAvailable || user.Skill.Default != "" {
+			t.Errorf("non-admin status exposed: %#v", user.Skill)
+		}
+	}
+}
