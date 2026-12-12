@@ -311,6 +311,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const [error, setError] = useState("");
   const [templateDetails, setTemplateDetails] = useState({ name: "", description: "", shared: false });
   const [parameterModes, setParameterModes] = useState({});
+  const [parameterRepoRows, setParameterRepoRows] = useState([]);
   const [gatedFields, setGatedFields] = useState([]);
   const [hostWarnings, setHostWarnings] = useState([]);
   const [submitting, setSubmitting] = useState(false);
@@ -541,15 +542,21 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         initialForm.ingressHost = "";
         setTemplateDetails({ name: templateMode.template?.name || "", description: templateMode.template?.description || "", shared: templateMode.template?.shared === true });
         setParameterModes(Object.fromEntries((templateMode.template?.parameters || []).map((p) => [p.field, { mode: p.required ? "required" : "optional", allowed: p.allowed || [], allowedMode: p.allowed?.length ? "list" : "any" }])));
+        const repoParameter = templateMode.template?.parameters?.find((p) => p.field === "repos");
+        setParameterRepoRows((repoParameter?.allowed?.length ? repoParameter.allowed : s.repos || []).map((repo, index) => ({ key: `parameter-${index}`, url: repo.url || "", ref: repo.branch || repo.ref || "" })));
       } else {
         setTemplateDetails({ name: "", description: "", shared: false });
         setParameterModes({});
+        setParameterRepoRows([]);
       }
       setForm(initialForm);
       initialFormRef.current = initialForm;
       setOriginalOpencodeJson(s.opencodeConfigJson || "");
     } else {
       setForm(EMPTY_FORM);
+      setParameterRepoRows([]);
+      setTemplateDetails({ name: "", description: "", shared: false });
+      setParameterModes({});
       initialFormRef.current = EMPTY_FORM;
       setOriginalOpencodeJson("");
       autoFillImage("opencode");
@@ -839,7 +846,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
           ...templateDetails,
           instance: instancePayload,
           modes: parameterModes,
-          repoRows: form.repos.map(({ url, ref }) => ({ url, branch: ref })),
+          repoRows: parameterRepoRows.map(({ url, ref }) => ({ url, branch: ref })),
         });
         await templateMode.onSaved(template);
       } catch (err) {
@@ -1250,7 +1257,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                   <Field label="Description" hint="Shown in the template list."><Input value={templateDetails.description} onChange={(e) => setTemplateDetails((d) => ({ ...d, description: e.target.value }))}/></Field>
                   <Field label="Access" hint={!isAdmin ? "Only admins can share templates." : "Choose who can see this template."}><div className="inline-flex rounded-md border border-border" role="group" aria-label="Template access"><button type="button" disabled={!isAdmin} aria-pressed={!templateDetails.shared} className={`px-3 py-1.5 text-sm ${!templateDetails.shared ? "bg-accent/15 text-accent" : "text-muted-foreground"}`} onClick={() => setTemplateDetails((d) => ({ ...d, shared: false }))}>Personal</button><button type="button" disabled={!isAdmin} aria-pressed={templateDetails.shared} className={`border-l border-border px-3 py-1.5 text-sm ${templateDetails.shared ? "bg-accent/15 text-accent" : "text-muted-foreground"}`} onClick={() => setTemplateDetails((d) => ({ ...d, shared: true }))}>Shared</button></div>{!isAdmin && <p className="mt-1 text-xs text-muted-foreground">Only admins can share templates.</p>}</Field>
                 </div>}
-                {templateMode && STEPS[activeStep].id === "parameters" && <ParametersStep value={parameterModes} onChange={setParameterModes} form={form} setForm={setForm}/>}
+                {templateMode && STEPS[activeStep].id === "parameters" && <ParametersStep value={parameterModes} onChange={setParameterModes} form={form} setForm={setForm} repoRows={parameterRepoRows} setRepoRows={setParameterRepoRows}/>}
                 {STEPS[activeStep].id === "review" && (
                   <>
                     {/* Warnings first, as callouts (mockup 10-review.png). */}

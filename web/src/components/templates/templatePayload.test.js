@@ -55,3 +55,15 @@ test("saved config reference is retained for personal templates and removed for 
   assert.equal(buildTemplatePayload({ name: "Personal", instance }).instance.restoreConfigFromId, "config-id");
   assert.deepEqual(buildTemplatePayload({ name: "Shared", shared: true, instance }).instance, {});
 });
+
+
+test("editing a template preserves default repositories and its separate allowed list", () => {
+  const payload = buildTemplatePayload({
+    name: "Existing",
+    instance: { repos: [{ url: "git@example.com:defaults/repo", ref: "main" }] },
+    modes: { repos: { mode: "optional", allowedMode: "list" } },
+    repoRows: [{ url: "git@example.com:allowed/one" }, { url: "git@example.com:allowed/two", ref: "release" }],
+  });
+  assert.deepEqual(payload.instance.repos, [{ url: "git@example.com:defaults/repo", ref: "main" }]);
+  assert.deepEqual(payload.parameters, [{ field: "repos", required: false, allowed: [{ url: "git@example.com:allowed/one" }, { url: "git@example.com:allowed/two", branch: "release" }] }]);
+});
