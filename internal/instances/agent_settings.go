@@ -2,6 +2,8 @@ package instances
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -2304,6 +2306,7 @@ type HarnessSkill struct {
 	Content    string `json:"content"`
 	Default    string `json:"default"`
 	IsOverride bool   `json:"isOverride"`
+	BaseHash   string `json:"baseHash,omitempty"`
 }
 
 // harnessSkillsKey stores admin overrides of each skill's SKILL.md text,
@@ -2312,6 +2315,12 @@ type HarnessSkill struct {
 // a fixed, known set of keys (one per SkillProvider capability), not an
 // open-ended admin-created catalog.
 const harnessSkillsKey = "harness.skills"
+const harnessSkillBasesKey = "harness.skillBases"
+
+func skillHash(content string) string {
+	sum := sha256.Sum256([]byte(strings.TrimRight(content, "\n")))
+	return hex.EncodeToString(sum[:])
+}
 
 // GetHarnessSkills returns every known skill's effective state. Used by
 // Provisioner.buildValues so a saved override actually reaches the
@@ -2331,10 +2340,16 @@ func (s *AgentSettingsStore) GetHarnessSkills(ctx context.Context) (map[string]H
 			return nil, fmt.Errorf("decoding saved harness skills: %w", err)
 		}
 	}
+	var bases map[string]string
+	if raw, ok := data[harnessSkillBasesKey]; ok && raw != "" {
+		if err := json.Unmarshal([]byte(raw), &bases); err != nil {
+			return nil, fmt.Errorf("decoding saved harness skill bases: %w", err)
+		}
+	}
 	out := make(map[string]HarnessSkill, len(defaults))
 	for name, def := range defaults {
 		if override, ok := overrides[name]; ok && override != "" {
-			out[name] = HarnessSkill{Content: override, Default: def, IsOverride: true}
+			out[name] = HarnessSkill{Content: override, Default: def, IsOverride: true, BaseHash: bases[name]}
 		} else {
 			out[name] = HarnessSkill{Content: def, Default: def, IsOverride: false}
 		}
@@ -2355,6 +2370,7 @@ func (s *AgentSettingsStore) SetHarnessSkills(ctx context.Context, skills map[st
 		return err
 	}
 	overrides := map[string]string{}
+	bases := map[string]string{}
 	for name, content := range skills {
 		def, known := defaults[name]
 		if !known {
@@ -2362,13 +2378,21 @@ func (s *AgentSettingsStore) SetHarnessSkills(ctx context.Context, skills map[st
 		}
 		if strings.TrimRight(content, "\n") != strings.TrimRight(def, "\n") && strings.TrimSpace(content) != "" {
 			overrides[name] = content
+			bases[name] = skillHash(def)
 		}
 	}
 	raw, err := json.Marshal(overrides)
 	if err != nil {
 		return fmt.Errorf("encoding harness skills: %w", err)
 	}
-	return s.setJSONKey(ctx, harnessSkillsKey, string(raw))
+	baseRaw, err := json.Marshal(bases)
+	if err != nil {
+		return fmt.Errorf("encoding harness skill bases: %w", err)
+	}
+	return s.updateConfigMapData(ctx, func(data map[string]string) {
+		data[harnessSkillsKey] = string(raw)
+		data[harnessSkillBasesKey] = string(baseRaw)
+	})
 }
 
 // SetHarnessSkill updates one built-in skill override within the ConfigMap
@@ -2393,16 +2417,29 @@ func (s *AgentSettingsStore) SetHarnessSkill(ctx context.Context, name, content 
 		if overrides == nil {
 			overrides = map[string]string{}
 		}
+		bases := map[string]string{}
+		if raw := data[harnessSkillBasesKey]; raw != "" {
+			if err := json.Unmarshal([]byte(raw), &bases); err != nil {
+				return fmt.Errorf("decoding saved harness skill bases: %w", err)
+			}
+		}
 		if strings.TrimRight(content, "\n") == strings.TrimRight(def, "\n") || strings.TrimSpace(content) == "" {
 			delete(overrides, name)
+			delete(bases, name)
 		} else {
 			overrides[name] = content
+			bases[name] = skillHash(def)
 		}
 		raw, err := json.Marshal(overrides)
 		if err != nil {
 			return fmt.Errorf("encoding harness skills: %w", err)
 		}
 		data[harnessSkillsKey] = string(raw)
+		baseRaw, err := json.Marshal(bases)
+		if err != nil {
+			return fmt.Errorf("encoding harness skill bases: %w", err)
+		}
+		data[harnessSkillBasesKey] = string(baseRaw)
 		return nil
 	})
 }
