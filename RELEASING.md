@@ -10,7 +10,7 @@ Four things are released, independently:
 | Git tag | Publishes |
 |---|---|
 | `vX.Y.Z` | `ghcr.io/vadimzharov/agenthive:vX.Y.Z` (+ `:latest`), Helm chart `oci://ghcr.io/vadimzharov/charts/agenthive` version `X.Y.Z`, GitHub Release |
-| `agent-tools-vX.Y.Z` | `ghcr.io/vadimzharov/agenthive-agent-tools:vX.Y.Z` (+ `:latest`), GitHub Release |
+| `agent-tools-vX.Y.Z` | `ghcr.io/vadimzharov/agenthive-agent-tools:vX.Y.Z` (+ `:latest`), `ghcr.io/vadimzharov/agenthive-agent-tools-minimal:vX.Y.Z` (+ `:latest`), `ghcr.io/vadimzharov/agenthive-agent-tools-k8s:vX.Y.Z` (+ `:latest`), GitHub Release |
 | `agent-runtime-vX.Y.Z` | `ghcr.io/vadimzharov/agenthive-agent-runtime:vX.Y.Z` (+ `:latest`), GitHub Release |
 | `browser-vX.Y.Z` | `ghcr.io/vadimzharov/agenthive-browser:vX.Y.Z` and `ghcr.io/vadimzharov/agenthive-browser-headless:vX.Y.Z` (both + `:latest`), GitHub Release |
 
@@ -95,6 +95,9 @@ Tests: `python3 -m unittest discover -s .github/scripts`.
 
 ## Checklist: agent-tools release (only when `agents/agent-tools` changed)
 
+One `agent-tools-vX.Y.Z` tag builds and publishes all three toolbox images
+(developer, minimal, k8s).
+
 1. Make sure the change is on `main` and was verified on k8s03 from a
    Harbor `sha-<shortsha>` image.
 2. Tag, preview the [release notes](#release-notes), and push:
@@ -107,6 +110,12 @@ Tests: `python3 -m unittest discover -s .github/scripts`.
 3. Wait for the `release` workflow to pass (`gh run watch`).
 4. If the app should ship with it, set
    `instanceDefaults.toolsImage.tag: vX.Y.Z` in the next app release PR.
+   The app release PR also bumps `defaultToolboxMinimalTag` and
+   `defaultToolboxK8sTag` (Go constants added in #260 part B).
+5. A new GHCR package (`agenthive-agent-tools-minimal` or
+   `agenthive-agent-tools-k8s`) starts **private** on first push. Open
+   the package under github.com/vadimzharov?tab=packages and change its
+   visibility to **Public**.
 
 ## Checklist: agent-runtime release (only when `agents/agent-runtime` changed)
 
