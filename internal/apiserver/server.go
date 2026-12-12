@@ -54,6 +54,7 @@ type Server struct {
 	// AgentCapability CRs for the catalog. Nil if not set (pre-#325).
 	capabilityClient    capabilityClient
 	definitionClient    client.Client
+	templateClient      client.Client
 	definitionNS        string
 	definitionsReady    atomic.Bool
 	definitionsReadySet atomic.Bool
@@ -180,6 +181,11 @@ func (s *Server) SetDefinitionClient(c client.Client, namespace ...string) {
 	if len(namespace) > 0 {
 		s.definitionNS = namespace[0]
 	}
+}
+
+// SetTemplateClient configures the namespaced AgentTemplate store.
+func (s *Server) SetTemplateClient(c client.Client, namespace string) {
+	s.templateClient, s.definitionNS = c, namespace
 }
 
 // capabilityClient is the subset of controller-runtime client.Client needed
@@ -412,6 +418,12 @@ func (s *Server) routes() {
 	s.route("PUT /api/repositories/{id}", owner, s.handleUpdateRepository)
 	s.route("DELETE /api/repositories/{id}", owner, s.handleDeleteRepository)
 	s.route("PUT /api/repositories/{id}/shared", admin, s.handleShareRepository)
+
+	s.route("GET /api/templates", user, s.handleListTemplates)
+	s.route("POST /api/templates", user, s.handleCreateTemplate)
+	s.route("GET /api/templates/{id}", user, s.handleGetTemplate)
+	s.route("PUT /api/templates/{id}", user, s.handleUpdateTemplate)
+	s.route("DELETE /api/templates/{id}", user, s.handleDeleteTemplate)
 
 	s.route("GET /api/agent-defaults", user, s.handleGetAgentDefaults)
 	s.route("PUT /api/agent-defaults", admin, s.handleSetAgentDefaults)

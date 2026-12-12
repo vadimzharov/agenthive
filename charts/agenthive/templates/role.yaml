@@ -25,6 +25,12 @@ rules:
     resources: ["agentdefinitions"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
   - apiGroups: ["agenthive.io"]
+    resources: ["agenttemplates"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get", "create", "delete"]
+  - apiGroups: ["agenthive.io"]
     resources: ["agentdefinitions/status"]
     verbs: ["get", "update", "patch"]
   # Leader election for the AgentInstance controller (#140): one Lease in

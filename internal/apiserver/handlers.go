@@ -1099,8 +1099,9 @@ func (s *Server) handleDeleteSavedConfig(w http.ResponseWriter, r *http.Request)
 // Delete up front (issue #101). Metadata only, never values.
 type credentialResponse struct {
 	credentials.Credential
-	UsedBy         []string `json:"usedBy"`
-	UsedBySettings []string `json:"usedBySettings,omitempty"`
+	UsedBy          []string `json:"usedBy"`
+	UsedByTemplates []string `json:"usedByTemplates"`
+	UsedBySettings  []string `json:"usedBySettings,omitempty"`
 }
 
 func (s *Server) handleListCredentials(w http.ResponseWriter, r *http.Request) {
@@ -1175,7 +1176,8 @@ func (s *Server) handleListCredentials(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
-		out = append(out, credentialResponse{Credential: c, UsedBy: usedBy, UsedBySettings: usedBySettings})
+		usedByTemplates := append([]string{}, usage.TemplateCredentials[c.ID]...)
+		out = append(out, credentialResponse{Credential: c, UsedBy: usedBy, UsedByTemplates: usedByTemplates, UsedBySettings: usedBySettings})
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -1332,9 +1334,23 @@ func (s *Server) handleDeleteCredential(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	inUse := usage.Credentials[cred.ID]
-	if len(inUse) > 0 {
+	templates := usage.TemplateCredentials[cred.ID]
+	if len(inUse) > 0 || len(templates) > 0 || usage.HiddenTemplateCredentials[cred.ID] > 0 {
 		agents, settings := splitCredentialReferences(inUse)
-		writeError(w, http.StatusConflict, fmt.Errorf("%s", credentialUsageConflictMessage(agents, settings)))
+		message := credentialUsageConflictMessage(agents, settings)
+		if len(templates) > 0 {
+			if message != "" {
+				message += "; "
+			}
+			message += "used by templates: " + strings.Join(templates, ", ")
+		}
+		if hidden := usage.HiddenTemplateCredentials[cred.ID]; hidden > 0 {
+			if message != "" {
+				message += "; "
+			}
+			message += fmt.Sprintf("and %d other template(s)", hidden)
+		}
+		writeError(w, http.StatusConflict, fmt.Errorf("%s", message))
 		return
 	}
 
@@ -1451,6 +1467,29 @@ func (s *Server) handleUpdateCustomSkill(w http.ResponseWriter, r *http.Request)
 
 func (s *Server) handleDeleteCustomSkill(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
+	if s.templateClient != nil {
+		var templates v1alpha1.AgentTemplateList
+		if err := s.templateClient.List(r.Context(), &templates, client.InNamespace(s.definitionNS)); err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+		used := []string{}
+		for _, tpl := range templates.Items {
+			var create instances.CreateRequest
+			if json.Unmarshal(tpl.Spec.Instance.Raw, &create) == nil {
+				for _, skill := range create.CustomSkills {
+					if skill == name {
+						used = append(used, tpl.Spec.Name)
+						break
+					}
+				}
+			}
+		}
+		if len(used) > 0 {
+			writeError(w, http.StatusConflict, fmt.Errorf("still referenced by template(s): %s", strings.Join(used, ", ")))
+			return
+		}
+	}
 	inUse, err := s.provisioner.DeleteCustomSkill(r.Context(), name)
 	switch {
 	case errors.Is(err, instances.ErrCustomSkillNotFound):

@@ -13,6 +13,16 @@ or file contents. Instance type validation remains limited to opencode,
 Claude Code, and Codex during this phase. The chart readiness probe uses
 `/readyz`; `/healthz` remains the liveness endpoint.
 
+## Agent templates
+
+Agent templates are namespaced `AgentTemplate` custom resources stored in
+AgentHive's namespace. Each record stores a create request without the
+agent name, a small list of permitted parameters, owner and sharing
+metadata, and update stamps. Names are unique per owner through atomic
+name claims. A template is a snapshot for future creation; changing it
+does not alter existing agents. Deployment from a template is implemented
+separately.
+
 How AgentHive works inside, and why it is built the way it is. Most sections
 also record how a feature was verified and which bugs live testing caught,
 because those notes explain constraints that are easy to break again.

@@ -2,6 +2,7 @@ package apiserver
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"github.com/vadimzharov/agenthive/internal/actor"
 	"github.com/vadimzharov/agenthive/internal/credentials"
 	"github.com/vadimzharov/agenthive/internal/instances"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 func isCredentialSettingReference(ref string) bool {
@@ -42,6 +44,46 @@ func (s *Server) credentialReferenceUsage(ctx context.Context) (instances.Refere
 	usage, err := s.provisioner.ReferenceUsage(ctx)
 	if err != nil {
 		return usage, err
+	}
+	if s.templateClient != nil {
+		var templates v1alpha1.AgentTemplateList
+		if err := s.templateClient.List(ctx, &templates, client.InNamespace(s.definitionNS)); err != nil {
+			return usage, err
+		}
+		owner := instances.EffectiveOwner(identityFromContext(ctx).Subject)
+		admin := roleFromContext(ctx) == "admin"
+		seen := map[string]map[string]bool{}
+		seenVisibleNames := map[string]map[string]bool{}
+		for _, tpl := range templates.Items {
+			visible := admin || tpl.Spec.Shared || instances.EffectiveOwner(tpl.Spec.Owner) == owner
+			var req instances.CreateRequest
+			if json.Unmarshal(tpl.Spec.Instance.Raw, &req) != nil {
+				continue
+			}
+			ids := instances.TemplateCredentialIDs(req)
+			for _, id := range ids {
+				if id != "" {
+					if seen[id] == nil {
+						seen[id] = map[string]bool{}
+					}
+					if seen[id][tpl.Name] {
+						continue
+					}
+					seen[id][tpl.Name] = true
+					if visible {
+						if seenVisibleNames[id] == nil {
+							seenVisibleNames[id] = map[string]bool{}
+						}
+						if !seenVisibleNames[id][tpl.Spec.Name] {
+							usage.TemplateCredentials[id] = append(usage.TemplateCredentials[id], tpl.Spec.Name)
+							seenVisibleNames[id][tpl.Spec.Name] = true
+						}
+					} else {
+						usage.HiddenTemplateCredentials[id]++
+					}
+				}
+			}
+		}
 	}
 	if s.definitionClient != nil {
 		var defs v1alpha1.AgentDefinitionList

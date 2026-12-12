@@ -10,6 +10,21 @@ import (
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 )
 
+func TestTemplateCredentialIDsUsesOnlyResolvedCreateFields(t *testing.T) {
+	ids := TemplateCredentialIDs(CreateRequest{
+		SSHCredentialID: "ssh", EnvCredentialIDs: []string{"env"},
+		DockerConfigCredentialIDs: []string{"docker"}, FileCredentialIDs: []string{"file"},
+		Capabilities: map[string]json.RawMessage{
+			"buildkit": json.RawMessage(`{"registryCredentialIds":["registry"]}`),
+			"other":    json.RawMessage(`{"credentialMode":"not-an-id"}`),
+		},
+	})
+	want := []string{"env", "docker", "file", "ssh", "registry"}
+	if !reflect.DeepEqual(ids, want) {
+		t.Fatalf("TemplateCredentialIDs() = %#v, want %#v", ids, want)
+	}
+}
+
 func TestNormalizeCapabilitiesLegacyFlatFields(t *testing.T) {
 	spec := &StoredSpec{
 		ToolboxDisabled:           false,

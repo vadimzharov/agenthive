@@ -78,6 +78,7 @@ nav:
           - Scripting example: api/guides/scripting-example.md
           - Terminal, browser, shell and logs: api/guides/terminal-browser-shell-logs.md
           - Administration API: api/guides/administration-api.md
+          - Agent templates: api/guides/templates.md
 markdown_extensions:
   - attr_list
 theme:

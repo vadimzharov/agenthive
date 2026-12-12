@@ -16,6 +16,7 @@ import (
 const crdPath = "../../charts/agenthive/templates/crds/agenthive.io_agentinstances.yaml"
 const capCRDPath = "../../charts/agenthive/templates/crds/agenthive.io_agentcapabilities.yaml"
 const definitionCRDPath = "../../charts/agenthive/templates/crds/agenthive.io_agentdefinitions.yaml"
+const templateCRDPath = "../../charts/agenthive/templates/crds/agenthive.io_agenttemplates.yaml"
 
 type schemaNode struct {
 	Properties map[string]schemaNode `json:"properties"`
@@ -180,6 +181,28 @@ func TestAgentDefinitionCRDMatchesTypes(t *testing.T) {
 		if got, want := keys(c.node.Properties), jsonFields(c.typ); !reflect.DeepEqual(got, want) {
 			t.Errorf("%s CRD fields %v, Go fields %v", c.name, got, want)
 		}
+	}
+}
+
+func TestAgentTemplateCRDIsTypedAndPreservesInstance(t *testing.T) {
+	raw, err := os.ReadFile(templateCRDPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var crd apiextensionsv1.CustomResourceDefinition
+	if err := yaml.Unmarshal(raw, &crd); err != nil {
+		t.Fatal(err)
+	}
+	if crd.Name != "agenttemplates.agenthive.io" || crd.Spec.Scope != apiextensionsv1.NamespaceScoped || len(crd.Spec.Versions) != 1 || crd.Spec.Versions[0].Name != GroupVersion.Version {
+		t.Fatalf("unexpected AgentTemplate CRD: %#v", crd)
+	}
+	spec := crd.Spec.Versions[0].Schema.OpenAPIV3Schema.Properties["spec"]
+	instance := spec.Properties["instance"]
+	if instance.XPreserveUnknownFields == nil || !*instance.XPreserveUnknownFields {
+		t.Fatal("spec.instance must preserve arbitrary create-request fields")
+	}
+	if crd.Spec.Versions[0].Subresources == nil {
+		t.Fatal("expected explicit subresources object")
 	}
 }
 

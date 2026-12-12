@@ -2041,7 +2041,7 @@ func TestSchemaDrift_CredentialResponse(t *testing.T) {
 	doc := loadSpec(t)
 
 	wantRequired := map[string]bool{
-		"id": true, "name": true, "kind": true, "owner": true, "shared": true, "createdAt": true, "usedBy": true,
+		"id": true, "name": true, "kind": true, "owner": true, "shared": true, "createdAt": true, "usedBy": true, "usedByTemplates": true,
 	}
 
 	skipTypes := map[string]bool{
