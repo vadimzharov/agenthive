@@ -16,7 +16,7 @@ test("spec prefill preserves edit settings and template prefill resets name and 
   assert.equal(edit.name, "agent");
   assert.equal(edit.ingressHost, "agent.example");
   assert.equal(edit.restoreConfigFrom, "saved-config");
-  assert.equal(edit.llmModels, "one\\ntwo");
+  assert.equal(edit.llmModels, "one\ntwo");
   assert.deepEqual(edit.envCredentialIds, ["env-id"]);
   assert.deepEqual(edit.fileCredentialIds, ["file-id"]);
   assert.deepEqual(edit.customEnv, spec.env);
@@ -28,7 +28,7 @@ test("spec prefill preserves edit settings and template prefill resets name and 
   assert.equal(template.name, "");
   assert.equal(template.ingressHost, "");
   assert.equal(template.restoreConfigFrom, "saved-config");
-  assert.equal(template.llmModels, "one\\ntwo");
+  assert.equal(template.llmModels, "one\ntwo");
   assert.deepEqual(template.customEnv, spec.env);
   assert.deepEqual(template.nodeSelectorRows, [{ key: "zone", value: "west" }]);
 });
