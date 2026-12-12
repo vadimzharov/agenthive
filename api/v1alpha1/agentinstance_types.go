@@ -81,6 +81,8 @@ type AgentInstanceSpec struct {
 	// +optional
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="parentId is immutable"
 	ParentID string `json:"parentId,omitempty"`
+	// Template is a display-only template name recorded at creation.
+	Template string `json:"template,omitempty"`
 
 	// VolumeClaimNames stores the PVC names managed for each persistent role.
 	// +optional

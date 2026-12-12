@@ -46,6 +46,7 @@ func fullSpec() StoredSpec {
 	spec := StoredSpec{
 		Tags:               []string{"experimental", "team:payments"},
 		ParentID:           "bdfghjklmnpq",
+		Template:           "review-template",
 		VolumeClaimNames:   map[string]string{"config": "cfg", "data": "dat", "workspace": "wsp"},
 		DeletionProtection: true,
 		Name:               "dev", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp",

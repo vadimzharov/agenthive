@@ -320,6 +320,7 @@ func (s *Server) routes() {
 	// Pre-flight only: the create-instance dialog calls this before
 	// closing itself -- see handleCheckCreate's own doc comment.
 	s.route("POST /api/instances/check", user, s.handleCheckCreate)
+	s.route("POST /api/instances/{id}/save-as-template", owner, s.handleSaveInstanceAsTemplate)
 	s.route("GET /api/instances/{id}", owner, s.handleGet)
 	s.route("GET /api/instances/{id}/metrics", owner, s.handleInstanceMetrics)
 	s.route("GET /api/instances/{id}/agenthive-access/key", owner, s.handleGetInstanceAccessKeyMetadata)

@@ -41,6 +41,9 @@ type StoredSpec struct {
 	Tags []string `json:"tags,omitempty"`
 	// ParentID links child instances to the orchestrator that created them.
 	ParentID string `json:"parentId,omitempty"`
+	// Template is the display name of the template used at creation time.
+	// It is informational only and never consulted for behavior.
+	Template string `json:"template,omitempty"`
 	// VolumeClaimNames preserve the Kubernetes PVC names across chart changes.
 	// Empty entries resolve to <release>-<role> for newly created agents.
 	VolumeClaimNames   map[string]string `json:"-"`
@@ -604,6 +607,7 @@ type Toleration struct {
 // Kubernetes Secret, never into AgentHive's own store.
 type CreateRequest struct {
 	ParentID           string   `json:"-"`
+	Template           string   `json:"-"`
 	Tags               []string `json:"tags,omitempty"`
 	Env                []EnvVar `json:"env,omitempty"`
 	DeletionProtection bool     `json:"deletionProtection,omitempty"`

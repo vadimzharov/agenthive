@@ -571,6 +571,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	spec := StoredSpec{
 		Tags:                   req.Tags,
 		ParentID:               req.ParentID,
+		Template:               req.Template,
 		DeletionProtection:     req.DeletionProtection,
 		Name:                   req.Name,
 		ID:                     id,
