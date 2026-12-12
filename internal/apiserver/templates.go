@@ -402,6 +402,7 @@ func (s *Server) decodeCreateRequest(w http.ResponseWriter, r *http.Request) (in
 	}
 	req.Name = body.Name
 	req.Template = tpl.Spec.Name
+	req.TemplateID = strings.TrimPrefix(tpl.Name, "tpl-")
 	declared := map[string]v1alpha1.AgentTemplateParameter{}
 	for _, p := range tpl.Spec.Parameters {
 		declared[p.Field] = p
@@ -508,7 +509,9 @@ func (s *Server) handleListTemplates(w http.ResponseWriter, r *http.Request) {
 	out := make([]templateResponse, 0)
 	for _, t := range list.Items {
 		if instanceKey {
-			if t.Spec.Shared || instances.EffectiveOwner(t.Spec.Owner) == instances.EffectiveOwner(id.Subject) {
+			if allowed, restricted := s.instanceTemplateAllowed(r, strings.TrimPrefix(t.Name, "tpl-")); restricted && allowed {
+				out = append(out, templateOut(t))
+			} else if !restricted && (t.Spec.Shared || instances.EffectiveOwner(t.Spec.Owner) == instances.EffectiveOwner(id.Subject)) {
 				out = append(out, templateOut(t))
 			}
 		} else if admin {

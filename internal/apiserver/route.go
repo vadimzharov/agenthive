@@ -237,6 +237,19 @@ func (s *Server) makeMiddleware(pattern string, level AccessLevel, sensitiveRead
 		}
 
 		// 6b. Scope enforcement for read-only API keys.
+		if id.Via == "api-key" && id.APIKeyScope == "instance" && instanceAllowed && s.instanceKeyResolver != nil {
+			resolved, err := s.instanceKeyResolver.ResolveInstanceKey(r.Context(), id.Instance)
+			if err != nil || !resolved.Exists || !resolved.Enabled {
+				instanceAllowed = false
+			} else if resolved.ChildrenSource == "templates" {
+				switch pattern {
+				case "GET /api/credentials", "GET /api/repositories", "GET /api/custom-skills", "GET /api/saved-configs":
+					instanceAllowed = false
+				case "GET /api/templates/{id}":
+					instanceAllowed = containsString(resolved.ChildTemplates, r.PathValue("id"))
+				}
+			}
+		}
 		if !scopeEnforcement(r, id, readOnlyAllowed, instanceAllowed) {
 			// Hide the key's own instance for owner-only subroutes and
 			// mutations, matching instanceFor's 404 for non-self reads. The

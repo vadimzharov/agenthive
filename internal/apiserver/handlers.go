@@ -479,6 +479,9 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !s.checkInstanceKeyTemplateCreate(w, r, req) {
+		return
+	}
 	if id := identityFromContext(r.Context()); id.APIKeyScope == "instance" {
 		req.ParentID = id.Instance
 	}
@@ -539,6 +542,9 @@ func createPendingStatus(err *instances.CreatePendingError) int {
 func (s *Server) handleCheckCreate(w http.ResponseWriter, r *http.Request) {
 	req, ok := s.decodeCreateRequest(w, r)
 	if !ok {
+		return
+	}
+	if !s.checkInstanceKeyTemplateCreate(w, r, req) {
 		return
 	}
 	if id := identityFromContext(r.Context()); id.APIKeyScope == "instance" {

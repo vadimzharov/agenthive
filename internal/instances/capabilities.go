@@ -123,7 +123,7 @@ func (agenthiveAccessCapability) ApplyValues(ctx capabilityContext, values map[s
 	}
 	var settings struct {
 		MaxChildren int `json:"maxChildren"`
-		Children struct {
+		Children    struct {
 			Source    string   `json:"source"`
 			Templates []string `json:"templates"`
 		} `json:"children"`
@@ -137,7 +137,7 @@ func (agenthiveAccessCapability) ApplyValues(ctx capabilityContext, values map[s
 	}
 	values["agenthiveAccess"] = map[string]interface{}{
 		"enabled": true, "maxChildren": settings.MaxChildren,
-		"children": map[string]interface{}{"source": settings.Children.Source, "templates": settings.Children.Templates},
+		"children":   map[string]interface{}{"source": settings.Children.Source, "templates": settings.Children.Templates},
 		"secretName": "agenthive-access", "apiURL": ctx.agenthiveURL,
 	}
 }

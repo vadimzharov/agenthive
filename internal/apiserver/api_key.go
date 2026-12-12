@@ -25,6 +25,8 @@ type APIKeyAuthenticator struct {
 
 type InstanceKeyResolution struct {
 	Owner, Email, ParentID string
+	ChildrenSource         string
+	ChildTemplates         []string
 	Enabled, Exists        bool
 }
 type InstanceKeyResolver interface {
