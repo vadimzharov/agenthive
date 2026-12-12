@@ -8,7 +8,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"reflect"
+	"sort"
 	"strings"
 	"time"
 
@@ -289,7 +292,195 @@ func templateOut(t v1alpha1.AgentTemplate) templateResponse {
 }
 func (s *Server) templateVisible(r *http.Request, t v1alpha1.AgentTemplate) bool {
 	id := identityFromContext(r.Context())
+	if id.APIKeyScope == "instance" {
+		return t.Spec.Shared || instances.EffectiveOwner(t.Spec.Owner) == instances.EffectiveOwner(id.Subject)
+	}
 	return roleFromContext(r.Context()) == "admin" || t.Spec.Shared || instances.EffectiveOwner(t.Spec.Owner) == instances.EffectiveOwner(id.Subject)
+}
+
+type templateDeployBody struct {
+	Name       string                     `json:"name"`
+	Template   string                     `json:"template"`
+	TemplateID string                     `json:"templateId"`
+	Parameters map[string]json.RawMessage `json:"parameters"`
+}
+
+func (s *Server) decodeCreateRequest(w http.ResponseWriter, r *http.Request) (instances.CreateRequest, bool) {
+	var fields map[string]json.RawMessage
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2<<20)).Decode(&fields); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return instances.CreateRequest{}, false
+	}
+	_, byName := fields["template"]
+	_, byID := fields["templateId"]
+	if !byName && !byID {
+		b, _ := json.Marshal(fields)
+		r.Body = io.NopCloser(bytes.NewReader(b))
+		var req instances.CreateRequest
+		if err := decodeInstanceRequest(r, &req); err != nil {
+			writeError(w, http.StatusBadRequest, err)
+			return req, false
+		}
+		return req, true
+	}
+	var body templateDeployBody
+	b, _ := json.Marshal(fields)
+	if err := json.Unmarshal(b, &body); err != nil {
+		writeError(w, 400, err)
+		return instances.CreateRequest{}, false
+	}
+	allowed := map[string]bool{"name": true, "template": true, "templateId": true, "parameters": true}
+	extra := []string{}
+	for field := range fields {
+		if !allowed[field] {
+			extra = append(extra, field)
+		}
+	}
+	if len(extra) > 0 {
+		sort.Strings(extra)
+		writeError(w, 400, fmt.Errorf("template create does not accept other create fields: %s", strings.Join(extra, ", ")))
+		return instances.CreateRequest{}, false
+	}
+	if body.Name == "" || byName == byID || body.Template == "" && byName || body.TemplateID == "" && byID {
+		writeError(w, 400, errors.New("name and exactly one of template or templateId are required"))
+		return instances.CreateRequest{}, false
+	}
+	if !s.templateClientOrFail(w) {
+		return instances.CreateRequest{}, false
+	}
+	var tpl *v1alpha1.AgentTemplate
+	if byID {
+		var err error
+		tpl, err = s.getTemplate(r.Context(), "tpl-"+body.TemplateID)
+		if apierrors.IsNotFound(err) || err == nil && !s.templateVisible(r, *tpl) {
+			writeError(w, 404, errors.New("template not found"))
+			return instances.CreateRequest{}, false
+		}
+		if err != nil {
+			writeError(w, 500, err)
+			return instances.CreateRequest{}, false
+		}
+	} else {
+		list := &v1alpha1.AgentTemplateList{}
+		if err := s.templateClient.List(r.Context(), list, client.InNamespace(s.definitionNS)); err != nil {
+			writeError(w, 500, err)
+			return instances.CreateRequest{}, false
+		}
+		id := identityFromContext(r.Context())
+		own := []v1alpha1.AgentTemplate{}
+		shared := []v1alpha1.AgentTemplate{}
+		for _, item := range list.Items {
+			if strings.EqualFold(item.Spec.Name, body.Template) {
+				if !item.Spec.Shared && instances.EffectiveOwner(item.Spec.Owner) == instances.EffectiveOwner(id.Subject) {
+					own = append(own, item)
+				} else if item.Spec.Shared {
+					shared = append(shared, item)
+				}
+			}
+		}
+		matches := own
+		if len(matches) == 0 {
+			matches = shared
+		}
+		if len(matches) == 0 {
+			writeError(w, 404, errors.New("template not found"))
+			return instances.CreateRequest{}, false
+		}
+		if len(matches) > 1 {
+			writeError(w, 400, errors.New("template name is ambiguous; use templateId"))
+			return instances.CreateRequest{}, false
+		}
+		tpl = &matches[0]
+	}
+	var req instances.CreateRequest
+	d := json.NewDecoder(bytes.NewReader(tpl.Spec.Instance.Raw))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&req); err != nil {
+		writeError(w, 400, fmt.Errorf("invalid template instance: %w", err))
+		return req, false
+	}
+	req.Name = body.Name
+	req.Template = tpl.Spec.Name
+	declared := map[string]v1alpha1.AgentTemplateParameter{}
+	for _, p := range tpl.Spec.Parameters {
+		declared[p.Field] = p
+	}
+	for key := range body.Parameters {
+		if _, ok := declared[key]; !ok {
+			writeError(w, 400, fmt.Errorf("template does not declare parameter %q", key))
+			return req, false
+		}
+	}
+	for key, p := range declared {
+		raw, ok := body.Parameters[key]
+		if !ok {
+			if p.Required {
+				writeError(w, 400, fmt.Errorf("required parameter %q is missing", key))
+				return req, false
+			}
+			continue
+		}
+		switch key {
+		case "taskInstructions":
+			var v string
+			if json.Unmarshal(raw, &v) != nil {
+				writeError(w, 400, errors.New("taskInstructions parameter must be a string"))
+				return req, false
+			}
+			req.TaskInstructions = v
+		case "repos":
+			var repos []instances.RepoSpec
+			if json.Unmarshal(raw, &repos) != nil {
+				writeError(w, 400, errors.New("repos parameter must be a list of {url, ref?}"))
+				return req, false
+			}
+			for i := range repos {
+				if err := instances.ValidateSSHRepoURL(repos[i].URL); err != nil {
+					writeError(w, 400, err)
+					return req, false
+				}
+				if len(p.Allowed) > 0 {
+					found := false
+					for _, a := range p.Allowed {
+						if instances.RepoURLKey(a.URL) == instances.RepoURLKey(repos[i].URL) {
+							found = true
+							if a.Branch != "" {
+								if repos[i].Ref != "" && repos[i].Ref != a.Branch {
+									writeError(w, 400, fmt.Errorf("repo %q must use branch %q", repos[i].URL, a.Branch))
+									return req, false
+								}
+								repos[i].Ref = a.Branch
+							}
+							break
+						}
+					}
+					if !found {
+						writeError(w, 400, fmt.Errorf("repository %q is not allowed by this template", repos[i].URL))
+						return req, false
+					}
+				}
+			}
+			req.Repos = repos
+			req.RepoURL = ""
+		case "tags":
+			var tags []string
+			if json.Unmarshal(raw, &tags) != nil {
+				writeError(w, 400, errors.New("tags parameter must be a list of strings"))
+				return req, false
+			}
+			seen := map[string]bool{}
+			for _, tag := range req.Tags {
+				seen[tag] = true
+			}
+			for _, tag := range tags {
+				if !seen[tag] {
+					req.Tags = append(req.Tags, tag)
+					seen[tag] = true
+				}
+			}
+		}
+	}
+	return req, true
 }
 func (s *Server) getTemplate(ctx context.Context, name string) (*v1alpha1.AgentTemplate, error) {
 	t := &v1alpha1.AgentTemplate{}
@@ -307,6 +498,7 @@ func (s *Server) handleListTemplates(w http.ResponseWriter, r *http.Request) {
 	}
 	id := identityFromContext(r.Context())
 	admin := roleFromContext(r.Context()) == "admin"
+	instanceKey := id.APIKeyScope == "instance"
 	owner := r.URL.Query().Get("owner")
 	if owner != "" && !admin {
 		writeError(w, 403, errors.New("owner filter requires admin"))
@@ -314,7 +506,11 @@ func (s *Server) handleListTemplates(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]templateResponse, 0)
 	for _, t := range list.Items {
-		if admin {
+		if instanceKey {
+			if t.Spec.Shared || instances.EffectiveOwner(t.Spec.Owner) == instances.EffectiveOwner(id.Subject) {
+				out = append(out, templateOut(t))
+			}
+		} else if admin {
 			if owner == "" || instances.EffectiveOwner(t.Spec.Owner) == instances.EffectiveOwner(owner) {
 				out = append(out, templateOut(t))
 			}
@@ -377,6 +573,131 @@ func (s *Server) handleCreateTemplate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 201, templateOut(*t))
+}
+
+func (s *Server) handleSaveInstanceAsTemplate(w http.ResponseWriter, r *http.Request) {
+	spec, _, _ := s.instanceFor(w, r)
+	if spec == nil {
+		return
+	}
+	var body struct {
+		Name        string `json:"name"`
+		Shared      bool   `json:"shared,omitempty"`
+		Description string `json:"description,omitempty"`
+	}
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&body); err != nil {
+		writeError(w, 400, err)
+		return
+	}
+	if body.Name == "" {
+		writeError(w, 400, errors.New("name is required"))
+		return
+	}
+	if body.Shared && roleFromContext(r.Context()) != "admin" {
+		writeError(w, 403, errors.New("sharing templates requires admin"))
+		return
+	}
+	create, err := createRequestFromStored(*spec)
+	if err != nil {
+		writeError(w, 500, err)
+		return
+	}
+	if body.Shared {
+		create.RestoreConfigFromID = ""
+		create.RestoreConfigFrom = ""
+	}
+	raw, err := json.Marshal(create)
+	if err != nil {
+		writeError(w, 500, err)
+		return
+	}
+	treq := templateRequest{Name: body.Name, Shared: body.Shared, Description: body.Description, Instance: raw}
+	if !s.validateTemplateCreate(w, r, treq) {
+		return
+	}
+	owner := instances.EffectiveOwner(identityFromContext(r.Context()).Subject)
+	id, err := templateID()
+	if err != nil {
+		writeError(w, 500, err)
+		return
+	}
+	now := metav1.NewTime(time.Now().UTC())
+	t := &v1alpha1.AgentTemplate{ObjectMeta: metav1.ObjectMeta{Name: "tpl-" + id, Namespace: s.definitionNS}, Spec: v1alpha1.AgentTemplateSpec{Name: body.Name, Owner: owner, Shared: body.Shared, Description: body.Description, Instance: runtimeJSON(raw), UpdatedBy: actor.From(r.Context()), UpdatedAt: &now}}
+	if err := s.claimTemplateName(r.Context(), owner, body.Name, t.Name); err != nil {
+		if apierrors.IsAlreadyExists(err) {
+			writeError(w, 409, errors.New("template name is already in use by this owner"))
+		} else {
+			writeError(w, 500, err)
+		}
+		return
+	}
+	if err := s.templateClient.Create(r.Context(), t); err != nil {
+		_ = s.templateClient.Delete(r.Context(), &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: templateNameClaim(owner, body.Name), Namespace: s.definitionNS}})
+		writeError(w, 500, err)
+		return
+	}
+	writeJSON(w, 201, templateOut(*t))
+}
+
+func createRequestFromStored(spec instances.StoredSpec) (instances.CreateRequest, error) {
+	b, err := json.Marshal(spec)
+	if err != nil {
+		return instances.CreateRequest{}, err
+	}
+	var fields map[string]json.RawMessage
+	if err = json.Unmarshal(b, &fields); err != nil {
+		return instances.CreateRequest{}, err
+	}
+	for _, key := range []string{"name", "id", "namespace", "owner", "parentId", "template", "provisioning", "stopped", "workloadName", "taskRecords", "taskStatus", "taskOutput", "taskCompletedAt", "serverPassword", "ingressHost"} {
+		delete(fields, key)
+	}
+	if value, ok := fields["restoredConfigFrom"]; ok {
+		fields["restoreConfigFrom"] = value
+		delete(fields, "restoredConfigFrom")
+	}
+	if value, ok := fields["restoredConfigFromId"]; ok {
+		fields["restoreConfigFromId"] = value
+		delete(fields, "restoredConfigFromId")
+	}
+	allowed := map[string]bool{}
+	typeOfCreate := reflect.TypeOf(instances.CreateRequest{})
+	for i := 0; i < typeOfCreate.NumField(); i++ {
+		name := strings.Split(typeOfCreate.Field(i).Tag.Get("json"), ",")[0]
+		if name != "" && name != "-" {
+			allowed[name] = true
+		}
+	}
+	for key := range fields {
+		if !allowed[key] {
+			delete(fields, key)
+		}
+	}
+	// Convert persisted capability surfaces to default hostnames and omit any
+	// password fields. These values are never copied into a template.
+	if raw, ok := fields["capabilities"]; ok {
+		var caps map[string]map[string]map[string]json.RawMessage
+		if json.Unmarshal(raw, &caps) == nil {
+			for _, cap := range caps {
+				for _, surface := range cap {
+					delete(surface, "host")
+					delete(surface, "password")
+				}
+			}
+			clean, _ := json.Marshal(caps)
+			fields["capabilities"] = clean
+		}
+	}
+	b, err = json.Marshal(fields)
+	if err != nil {
+		return instances.CreateRequest{}, err
+	}
+	var req instances.CreateRequest
+	if err = json.Unmarshal(b, &req); err != nil {
+		return req, err
+	}
+	return req, nil
 }
 func runtimeJSON(b []byte) (j apiextensionsv1.JSON) { j.Raw = append([]byte(nil), b...); return }
 func (s *Server) handleUpdateTemplate(w http.ResponseWriter, r *http.Request) {

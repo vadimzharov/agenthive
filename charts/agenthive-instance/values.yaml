@@ -580,6 +580,17 @@ skills:
       `ah GET /api/instances/$AGENTHIVE_INSTANCE_ID | jq -c '.credentialRefs[] | {id, kind}'`. If a choice is still a guess, pick one,
       then say which you used and why in your report.
 
+      ## Create from a template
+
+      List templates available to your owner and create a child from one by
+      ID. Supply only parameters declared by the template; your normal
+      credential access and child limit still apply.
+
+      ```sh
+      ah GET /api/templates | jq -c '.[] | {id, name, shared, description, parameters}'
+      ah POST /api/instances -d '{"name":"review-worker","templateId":"<template-id>","parameters":{"taskInstructions":"Review the latest changes"}}'
+      ```
+
       ## 2. Create a task-mode child
 
       A task-mode child runs one prompt and stops. Ask it for a **handoff**: a

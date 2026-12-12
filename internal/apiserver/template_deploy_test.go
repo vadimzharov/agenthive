@@ -1,0 +1,155 @@
+package apiserver
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	v1alpha1 "github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/instances"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+)
+
+func templateFixture(t *testing.T) (*Server, *fake.ClientBuilder) {
+	t.Helper()
+	scheme := runtime.NewScheme()
+	_ = v1alpha1.AddToScheme(scheme)
+	_ = corev1.AddToScheme(scheme)
+	c := fake.NewClientBuilder().WithScheme(scheme)
+	s := &Server{templateClient: c.Build(), definitionNS: "agenthive"}
+	return s, c
+}
+
+func TestDecodeCreateRequestFromTemplateParameters(t *testing.T) {
+	s, cb := templateFixture(t)
+	_ = cb
+	tpl := &v1alpha1.AgentTemplate{ObjectMeta: metav1.ObjectMeta{Name: "tpl-own", Namespace: "agenthive"}, Spec: v1alpha1.AgentTemplateSpec{Name: "Review", Owner: "local:alice", Instance: runtimeJSON([]byte(`{"agentType":"claude","taskInstructions":"default","repos":[{"url":"git@github.com:org/base.git"}],"tags":["base","team:one"],"sshCredentialId":"ssh-id"}`)), Parameters: []v1alpha1.AgentTemplateParameter{{Field: "taskInstructions", Required: true}, {Field: "repos", Allowed: []v1alpha1.AgentTemplateAllowedValue{{URL: "git@github.com:org/allowed.git", Branch: "main"}}}, {Field: "tags"}}}}
+	if err := s.templateClient.Create(context.Background(), tpl); err != nil {
+		t.Fatal(err)
+	}
+	s.authMode = AuthModeLocal
+	req := httptest.NewRequest("POST", "/api/instances", strings.NewReader(`{"name":"worker","template":"Review","parameters":{"taskInstructions":"do work","repos":[{"url":"git@github.com:org/allowed.git"}],"tags":["team:two","base"]}}`))
+	got, ok := s.decodeCreateRequest(httptest.NewRecorder(), req.WithContext(withIdentity(req.Context(), Identity{Subject: "local:alice", Role: "user", Via: "local"}, "user")))
+	if !ok {
+		t.Fatal("template expansion failed")
+	}
+	if got.Name != "worker" || got.Template != "Review" || got.TaskInstructions != "do work" || len(got.Repos) != 1 || got.Repos[0].Ref != "main" || got.SSHCredentialID != "ssh-id" || len(got.Tags) != 3 {
+		t.Fatalf("unexpected expanded create: %#v", got)
+	}
+}
+
+func TestDecodeCreateRequestTemplateErrorsAndFallback(t *testing.T) {
+	s, _ := templateFixture(t)
+	tpl := &v1alpha1.AgentTemplate{ObjectMeta: metav1.ObjectMeta{Name: "tpl-x", Namespace: "agenthive"}, Spec: v1alpha1.AgentTemplateSpec{Name: "Review", Owner: "local:alice", Shared: true, Instance: runtimeJSON([]byte(`{"agentType":"claude","taskInstructions":"default","repos":[{"url":"git@github.com:org/base.git"}]}`)), Parameters: []v1alpha1.AgentTemplateParameter{{Field: "taskInstructions", Required: true}, {Field: "repos", Allowed: []v1alpha1.AgentTemplateAllowedValue{{URL: "git@github.com:org/allowed.git", Branch: "main"}}}}}}
+	if err := s.templateClient.Create(context.Background(), tpl); err != nil {
+		t.Fatal(err)
+	}
+	s.authMode = AuthModeLocal
+	cases := []struct {
+		name, body string
+		status     int
+	}{{"required", "{\"name\":\"x\",\"templateId\":\"x\",\"parameters\":{}}", 400}, {"undeclared", "{\"name\":\"x\",\"template\":\"Review\",\"parameters\":{\"bad\":true}}", 400}, {"allowed mismatch", "{\"name\":\"x\",\"template\":\"Review\",\"parameters\":{\"taskInstructions\":\"go\",\"repos\":[{\"url\":\"git@github.com:org/other.git\"}]}}", 400}, {"fixed branch", "{\"name\":\"x\",\"template\":\"Review\",\"parameters\":{\"taskInstructions\":\"go\",\"repos\":[{\"url\":\"git@github.com:org/allowed.git\",\"ref\":\"dev\"}]}}", 400}, {"extra create field", "{\"name\":\"x\",\"template\":\"Review\",\"agentType\":\"claude\"}", 400}}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			_, ok := s.decodeCreateRequest(w, func() *http.Request {
+				r := httptest.NewRequest("POST", "/api/instances", strings.NewReader(tc.body))
+				return r.WithContext(withIdentity(r.Context(), Identity{Subject: "local:alice", Role: "user", Via: "local"}, "user"))
+			}())
+			if ok || w.Code != tc.status {
+				t.Fatalf("ok=%v status=%d body=%s", ok, w.Code, w.Body.String())
+			}
+		})
+	}
+	w := httptest.NewRecorder()
+	got, ok := s.decodeCreateRequest(w, func() *http.Request {
+		r := httptest.NewRequest("POST", "/api/instances", strings.NewReader(`{"name":"x","template":"Review","parameters":{"taskInstructions":"go"}}`))
+		return r.WithContext(withIdentity(r.Context(), Identity{Subject: "local:alice", Role: "user", Via: "local"}, "user"))
+	}())
+	if !ok || got.Repos[0].URL != "git@github.com:org/base.git" {
+		t.Fatalf("optional fallback failed: %v %#v %s", ok, got, w.Body.String())
+	}
+}
+
+func TestSaveAsTemplateConversionStripsDisplayAndSurfaceSecrets(t *testing.T) {
+	got, err := createRequestFromStored(instances.StoredSpec{Name: "old", ID: "id", Namespace: "ns", ParentID: "parent", Template: "source", AgentType: instances.AgentClaude, TaskInstructions: "work", IngressHost: "old.example.test", RestoredConfigFromID: "saved", Capabilities: map[string]json.RawMessage{"browser": json.RawMessage(`{"web":{"host":"surface.example.test","password":"private"}}`)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Name != "" || got.Template != "" || got.ParentID != "" || got.IngressHost != nil || got.RestoreConfigFromID != "saved" {
+		t.Fatalf("conversion retained display/host/lineage or lost personal config: %#v", got)
+	}
+	if hasSurfacePassword(got.Capabilities) || hasCapabilitySurfaceHost(got.Capabilities) {
+		t.Fatalf("conversion retained surface secret or host: %#v", got.Capabilities)
+	}
+}
+
+func TestTemplateNameLookupPrefersOwnerAndRejectsAmbiguousShared(t *testing.T) {
+	s, _ := templateFixture(t)
+	for _, tpl := range []*v1alpha1.AgentTemplate{
+		{ObjectMeta: metav1.ObjectMeta{Name: "tpl-own", Namespace: "agenthive"}, Spec: v1alpha1.AgentTemplateSpec{Name: "same", Owner: "local:alice", Instance: runtimeJSON([]byte(`{"agentType":"claude"}`))}},
+		{ObjectMeta: metav1.ObjectMeta{Name: "tpl-shared", Namespace: "agenthive"}, Spec: v1alpha1.AgentTemplateSpec{Name: "same", Owner: "local:admin", Shared: true, Instance: runtimeJSON([]byte(`{"agentType":"opencode"}`))}},
+		{ObjectMeta: metav1.ObjectMeta{Name: "tpl-shared-a", Namespace: "agenthive"}, Spec: v1alpha1.AgentTemplateSpec{Name: "ambiguous", Owner: "local:a", Shared: true, Instance: runtimeJSON([]byte(`{"agentType":"claude"}`))}},
+		{ObjectMeta: metav1.ObjectMeta{Name: "tpl-shared-b", Namespace: "agenthive"}, Spec: v1alpha1.AgentTemplateSpec{Name: "ambiguous", Owner: "local:b", Shared: true, Instance: runtimeJSON([]byte(`{"agentType":"codex"}`))}},
+	} {
+		if err := s.templateClient.Create(context.Background(), tpl); err != nil {
+			t.Fatal(err)
+		}
+	}
+	id := Identity{Subject: "local:alice", Role: "user", Via: "api-key", APIKeyScope: "instance", Instance: "parent"}
+	decode := func(body string) (instances.CreateRequest, bool, *httptest.ResponseRecorder) {
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest("POST", "/api/instances", strings.NewReader(body))
+		r = r.WithContext(withIdentity(r.Context(), id, "user"))
+		req, ok := s.decodeCreateRequest(w, r)
+		return req, ok, w
+	}
+	got, ok, w := decode(`{"name":"child","template":"same"}`)
+	if !ok || got.AgentType != "claude" || got.ParentID != "" {
+		t.Fatalf("own template should win: ok=%v req=%#v body=%s", ok, got, w.Body.String())
+	}
+	_, ok, w = decode(`{"name":"child","template":"ambiguous"}`)
+	if ok || w.Code != 400 || !strings.Contains(w.Body.String(), "templateId") {
+		t.Fatalf("ambiguous shared name status=%d body=%s", w.Code, w.Body.String())
+	}
+}
+
+func TestInstanceKeyTemplateVisibilityExcludesOtherAdminPersonalTemplates(t *testing.T) {
+	s, _ := templateFixture(t)
+	for _, tpl := range []*v1alpha1.AgentTemplate{
+		{ObjectMeta: metav1.ObjectMeta{Name: "tpl-own", Namespace: "agenthive"}, Spec: v1alpha1.AgentTemplateSpec{Name: "Owner private", Owner: "local:admin", Instance: runtimeJSON([]byte(`{"agentType":"claude"}`))}},
+		{ObjectMeta: metav1.ObjectMeta{Name: "tpl-other", Namespace: "agenthive"}, Spec: v1alpha1.AgentTemplateSpec{Name: "Other private", Owner: "local:other", Instance: runtimeJSON([]byte(`{"agentType":"claude"}`))}},
+		{ObjectMeta: metav1.ObjectMeta{Name: "tpl-shared", Namespace: "agenthive"}, Spec: v1alpha1.AgentTemplateSpec{Name: "Shared", Owner: "local:other", Shared: true, Instance: runtimeJSON([]byte(`{"agentType":"claude"}`))}},
+	} {
+		if err := s.templateClient.Create(context.Background(), tpl); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.mux = http.NewServeMux()
+	s.authMode = AuthModeLocal
+	s.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:admin", Role: "admin", Via: "api-key", APIKeyScope: "instance", Instance: "parent"}}
+	s.routes()
+	rec := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec, httptest.NewRequest("GET", "/api/templates", nil))
+	if rec.Code != 200 {
+		t.Fatalf("list status=%d: %s", rec.Code, rec.Body.String())
+	}
+	var listed []templateResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &listed); err != nil {
+		t.Fatal(err)
+	}
+	if len(listed) != 2 {
+		t.Fatalf("instance key saw %d templates, want own + shared: %s", len(listed), rec.Body.String())
+	}
+	for _, item := range listed {
+		if item.Name == "Other private" {
+			t.Fatal("instance key exposed another owner's personal template")
+		}
+	}
+}

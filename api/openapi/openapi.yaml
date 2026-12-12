@@ -1317,7 +1317,9 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/CreateRequest"
+              oneOf:
+                - $ref: "#/components/schemas/CreateRequest"
+                - $ref: "#/components/schemas/CreateFromTemplateRequest"
       parameters:
         - name: wait
           in: query
@@ -1770,7 +1772,9 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/CreateRequest"
+              oneOf:
+                - $ref: "#/components/schemas/CreateRequest"
+                - $ref: "#/components/schemas/CreateFromTemplateRequest"
             example:
               name: sample-instance
               agentType: opencode
@@ -3387,6 +3391,43 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /api/instances/{id}/save-as-template:
+    post:
+      operationId: saveInstanceAsTemplate
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Save an instance as a template
+      description: Builds a template from the stored create settings, omitting names, passwords, explicit hostnames and lineage. Shared templates require an admin.
+      tags: [Templates]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name]
+              properties:
+                name: {type: string, minLength: 1}
+                shared: {type: boolean, default: false}
+                description: {type: string}
+      responses:
+        "201":
+          description: Template created.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AgentTemplate"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
   /api/instances/{id}/save-config:
     post:
       operationId: saveConfig
@@ -7474,6 +7515,19 @@ components:
         - defaultExpiryDays
         - maxExpiryDays
 
+    CreateFromTemplateRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: {type: string}
+        template: {type: string, description: Template name, preferred when unique.}
+        templateId: {type: string, description: Stable template ID.}
+        parameters:
+          type: object
+          additionalProperties: true
+          description: Values for declared template parameters (taskInstructions, repos, tags).
+      description: Template mode accepts only name, template or templateId, and parameters.
     CreateRequest:
       type: object
       description: >
@@ -8535,6 +8589,9 @@ components:
         parentId:
           type: string
           description: Immutable ID of the parent orchestrator, when this is a child. Set by AgentHive; create and update requests cannot supply it.
+        template:
+          type: string
+          description: Display-only name of the template used to create this instance.
         provisioning:
           type: boolean
           description: >

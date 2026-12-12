@@ -475,9 +475,8 @@ func containsString(values []string, value string) bool {
 }
 
 func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
-	var req instances.CreateRequest
-	if err := decodeInstanceRequest(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, err)
+	req, ok := s.decodeCreateRequest(w, r)
+	if !ok {
 		return
 	}
 	if id := identityFromContext(r.Context()); id.APIKeyScope == "instance" {
@@ -538,9 +537,8 @@ func createPendingStatus(err *instances.CreatePendingError) int {
 // Warnings (hostname conflicts) are informational and don't block creation.
 // An empty warnings array means clean.
 func (s *Server) handleCheckCreate(w http.ResponseWriter, r *http.Request) {
-	var req instances.CreateRequest
-	if err := decodeInstanceRequest(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, err)
+	req, ok := s.decodeCreateRequest(w, r)
+	if !ok {
 		return
 	}
 	if id := identityFromContext(r.Context()); id.APIKeyScope == "instance" {
