@@ -48,7 +48,7 @@ export function TemplatesPage({ user }) {
       const result = editing?.id ? await api.updateTemplate(editing.id, template) : await api.createTemplate(template);
       setTemplates((rows) => editing?.id ? rows.map((t) => t.id === result.id ? result : t) : [result, ...rows]);
       setEditing(null);
-    } catch (err) { setError(err.message); }
+    } catch (err) { setError(err.message); throw err; }
     finally { setSaving(false); }
   }
   async function duplicate(t) {
@@ -95,7 +95,7 @@ export function TemplatesPage({ user }) {
       </Tbody></Table>
     </Card>
     <p className="text-xs text-muted-foreground"><b>Open fields</b> are supplied when a template is used; * marks required fields. <b>Used by</b> will count orchestrators that can create agents from a template.</p>
-    <InstanceDialog open={!!editing} onOpenChange={(open) => !open && setEditing(null)} user={user} templateMode={{ template: editing?.id ? editing : undefined, saving, onSaved: saveTemplate }}/>
+    <InstanceDialog open={!!editing} onOpenChange={(open) => !open && setEditing(null)} user={user} instance={editing?.instance ? { spec: editing.instance } : null} templateMode={{ template: editing?.id ? editing : undefined, saving, onSaved: saveTemplate }}/>
     <ConfirmDialog open={!!deleting} onOpenChange={(open) => !open && setDeleting(null)} title={`Delete template “${deleting?.name || ""}”?`} description={deleting?.usedBy?.length ? `Used by ${deleting.usedBy.join(", ")}.` : "Agents already created from it are not affected."} onConfirm={deleteTemplate}/>
   </div>;
 }
