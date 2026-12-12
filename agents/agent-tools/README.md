@@ -8,9 +8,9 @@ itself can be the unmodified upstream vendor image.
 
 | Image | For | Commands |
 |---|---|---|
-| **Developer** (`agenthive-agent-tools`) | General development; default | git, ssh, gh, curl, jq, bash, ca-certificates, less, diffutils, patch, findutils, grep, tzdata, python3, py3-yaml, skopeo, go, golangci-lint, build-base, ncurses, ncurses-terminfo, nodejs, npm, tmux, ttyd, vim, kubectl, helm, crane, buildctl, xdg-open |
-| **Minimal** (`agenthive-agent-tools-minimal`) | Orchestrator agents, light editing | git, ssh, gh, curl, jq, bash, ca-certificates, less, diffutils, patch, findutils, grep, tzdata, xdg-open |
-| **Kubernetes** (`agenthive-agent-tools-k8s`) | Kubernetes cluster debugging | git, ssh, gh, curl, jq, bash, ca-certificates, less, diffutils, patch, findutils, grep, tzdata, kubectl, helm, kustomize, stern, k9s, kubectx/kubens, yq, crane, dig/nslookup, openssl, netcat, vim, ncurses-terminfo, xdg-open |
+| **Developer** (`agenthive-agent-tools`) | General development; default | git, ssh, gh, curl, jq, bash, less, diff, patch, find, grep, python3, skopeo, go, gofmt, golangci-lint, gcc, make, node, npm, tmux, ttyd, vim, kubectl, helm, crane, buildctl, tini, su-exec, xdg-open |
+| **Minimal** (`agenthive-agent-tools-minimal`) | Orchestrator agents, light editing | git, ssh, gh, curl, jq, bash, less, diff, patch, find, grep, xdg-open |
+| **Kubernetes** (`agenthive-agent-tools-k8s`) | Kubernetes cluster debugging | git, ssh, gh, curl, jq, bash, less, diff, patch, find, grep, kubectl, helm, kustomize, stern, k9s, kubectx, kubens, yq, crane, dig, nslookup, openssl, nc, vim, xdg-open |
 
 ## Building
 
