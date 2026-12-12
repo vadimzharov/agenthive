@@ -183,6 +183,13 @@ Settings tile to follow readiness and transition status.
   the chart doesn't change the tools image of an existing install. If the release
   notes recommend a newer agent-tools release, add it on the Harness page
   (Toolbox tab) and make it the default.
+- **Toolbox catalog entries (v0.8.3).** A new install gets **Developer**,
+  **Minimal**, and **Kubernetes**, with **Developer** as the default. On an
+  existing install, **Minimal** and **Kubernetes** are added once; the
+  current default is kept, and a shipped entry deleted by an administrator
+  is not added again. The two added images are pulled from GHCR. If the
+  cluster uses a registry mirror, mirror both images too, or delete their
+  entries on the Harness page.
 - **Agent-runtime image.** Unlike the toolbox, `instanceDefaults.runtimeImage`
   is read on every start, so a newer chart default takes effect by itself.
   A runtime image saved on the Harness page (Toolbox tab → **Agent
@@ -220,6 +227,11 @@ ConfigMaps those versions read, so they would see no instances at all.
 **v0.7.0 migrations.** Rolling back below v0.7.0 after the CRD change or
 volume migration is unsupported. Restore a compatible CRD and the
 pre-upgrade `AgentInstance` backup, or roll forward.
+
+**Rolling back to v0.8.2 or older.** Before rolling back, open **Harness →
+Toolbox**, clear **Tools provided** on every toolbox entry, and save. Older
+versions cannot read catalogs that contain command lists, so leaving any
+list populated prevents agents from being created after rollback.
 
 ## Back up
 
