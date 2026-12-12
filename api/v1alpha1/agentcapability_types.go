@@ -139,6 +139,12 @@ type CapabilityRequiresSpec struct {
 	// +optional
 	Toolbox bool `json:"toolbox,omitempty"`
 
+	// EnvCredentialKeys lists environment variable names that attached env
+	// credentials must provide when this capability is enabled.
+	// +optional
+	// +listType=atomic
+	EnvCredentialKeys []string `json:"envCredentialKeys,omitempty"`
+
 	// AdminOnly means only admins can attach this capability.
 	// +optional
 	AdminOnly bool `json:"adminOnly,omitempty"`

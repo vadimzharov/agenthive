@@ -197,8 +197,8 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
             {inst.spec.deletionProtection && <span className="ml-1 inline-block shrink-0" aria-label="Deletion protection enabled" title="Deletion protection is on"><Lock className="inline h-3 w-3 text-amber-400" /></span>}
           </button>
           {inst.spec.template && <div className="truncate pl-0 text-[11px] font-normal text-muted-foreground">from template {inst.spec.template}</div>}
+          {inst._lineage?.child && <div className="truncate text-[10px] font-normal text-muted-foreground" title={`created by ${inst._lineage.parent.spec.name}`}>created by {inst._lineage.parent.spec.name}</div>}
           </div>
-          {inst._lineage?.child && <div className="text-[10px] text-muted-foreground">created by {inst._lineage.parent.spec.name}</div>}
         </div>
         {showOwners && (
           <div className="whitespace-nowrap text-xs text-muted-foreground" title={effectiveOwner(inst.spec.owner)}>{effectiveOwner(inst.spec.owner) === "none:" ? ownerDisplay : `by ${ownerDisplay}`}</div>
