@@ -6647,6 +6647,7 @@ components:
         toolbox: {type: boolean}
         adminOnly: {type: boolean}
         kubernetesVersion: {type: string}
+        envCredentialKeys: {type: array, items: {type: string}}
       required: [toolbox, adminOnly]
 
     CapabilityCompat:
@@ -6985,6 +6986,9 @@ components:
       properties:
         toolbox: {type: boolean}
         adminOnly: {type: boolean}
+        envCredentialKeys:
+          type: array
+          items: {type: string}
 
     SettingSpec:
       type: object

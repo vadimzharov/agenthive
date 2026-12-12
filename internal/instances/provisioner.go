@@ -11,6 +11,7 @@ import (
 	"maps"
 	"net/url"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -708,6 +709,9 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		return nil, err
 	}
 	if err := validateCapabilitiesMap(&spec, agentType, mode, extensions); err != nil {
+		return nil, err
+	}
+	if err := p.validateRequiredEnvCredentials(ctx, &spec, extensions); err != nil {
 		return nil, err
 	}
 
@@ -1998,6 +2002,13 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	if err := validateCapabilitiesMap(&spec, spec.AgentType, spec.Mode, extensions); err != nil {
 		return nil, err
 	}
+	before := *existing
+	before.Capabilities = storedCapabilities
+	if requiredEnvCredentialsChanged(&before, &spec) {
+		if err := p.validateRequiredEnvCredentials(ctx, &spec, extensions); err != nil {
+			return nil, err
+		}
+	}
 
 	if err := p.authorizeCredentialAttachments(ctx, existing, spec.SSHCredentialID, spec.EnvCredentialIDs, spec.DockerConfigCredentialIDs); err != nil {
 		return nil, err
@@ -2870,8 +2881,10 @@ func (p *Provisioner) validateCreateCapabilities(ctx context.Context, req Create
 	agentType, _ := resolveAgentType(req.AgentType)
 	mode := firstNonEmpty(req.Mode, "persistent")
 	spec := StoredSpec{
-		AgentType: agentType,
-		Mode:      mode,
+		AgentType:          agentType,
+		Mode:               mode,
+		EnvCredentialIDs:   req.EnvCredentialIDs,
+		EnvCredentialNames: req.EnvCredentialNames,
 	}
 	toolboxDisabled := !capabilityMapEnables(req.Capabilities, "toolbox")
 	spec.ToolboxDisabled = toolboxDisabled
@@ -2888,7 +2901,10 @@ func (p *Provisioner) validateCreateCapabilities(ctx context.Context, req Create
 	if err := p.validateCapabilityContainerPorts(ctx, &spec); err != nil {
 		return err
 	}
-	return validateCapabilitiesMap(&spec, agentType, mode, extensions)
+	if err := validateCapabilitiesMap(&spec, agentType, mode, extensions); err != nil {
+		return err
+	}
+	return p.validateRequiredEnvCredentials(ctx, &spec, extensions)
 }
 
 // validateUpdateCapabilities validates the capabilities map in an UpdateRequest
@@ -2896,10 +2912,25 @@ func (p *Provisioner) validateCreateCapabilities(ctx context.Context, req Create
 // validates the result.
 func (p *Provisioner) validateUpdateCapabilities(ctx context.Context, existing *StoredSpec, req UpdateRequest) error {
 	if req.Capabilities == nil {
-		return p.validateCapabilityContainerPorts(ctx, existing)
+		proposed := *existing
+		if req.EnvCredentialIDs != nil || req.EnvCredentialNames != nil {
+			proposed.EnvCredentialIDs = req.EnvCredentialIDs
+			proposed.EnvCredentialNames = req.EnvCredentialNames
+		}
+		if err := p.validateCapabilityContainerPorts(ctx, &proposed); err != nil {
+			return err
+		}
+		if !requiredEnvCredentialsChanged(existing, &proposed) {
+			return nil
+		}
+		return p.validateRequiredEnvCredentials(ctx, &proposed, p.loadExtensionEntries(ctx))
 	}
 	proposed := *existing
 	proposed.Capabilities = maps.Clone(existing.Capabilities)
+	if req.EnvCredentialIDs != nil || req.EnvCredentialNames != nil {
+		proposed.EnvCredentialIDs = req.EnvCredentialIDs
+		proposed.EnvCredentialNames = req.EnvCredentialNames
+	}
 	req.Capabilities = maps.Clone(req.Capabilities)
 	extensions := p.loadExtensionEntries(ctx)
 	if _, _, _, err := translateUpdateFlatToCapabilities(&req, &proposed, extensions); err != nil {
@@ -2912,7 +2943,80 @@ func (p *Provisioner) validateUpdateCapabilities(ctx context.Context, existing *
 	if err := p.validateCapabilityContainerPorts(ctx, &proposed); err != nil {
 		return err
 	}
-	return validateCapabilitiesMap(&proposed, existing.AgentType, existing.Mode, extensions)
+	if err := validateCapabilitiesMap(&proposed, existing.AgentType, existing.Mode, extensions); err != nil {
+		return err
+	}
+	if !requiredEnvCredentialsChanged(existing, &proposed) {
+		return nil
+	}
+	return p.validateRequiredEnvCredentials(ctx, &proposed, extensions)
+}
+
+// requiredEnvCredentialsChanged reports whether an update touches what
+// validateRequiredEnvCredentials checks: the attached env credentials or the
+// set of enabled capabilities. An unrelated edit stays possible when a
+// credential lost a key after it was attached.
+func requiredEnvCredentialsChanged(old, next *StoredSpec) bool {
+	oldRefs := slices.Sorted(slices.Values(credentialRefs(old.EnvCredentialIDs, old.EnvCredentialNames)))
+	nextRefs := slices.Sorted(slices.Values(credentialRefs(next.EnvCredentialIDs, next.EnvCredentialNames)))
+	if !slices.Equal(oldRefs, nextRefs) {
+		return true
+	}
+	for id := range next.Capabilities {
+		if capabilityMapEnables(next.Capabilities, id) && !capabilityMapEnables(old.Capabilities, id) {
+			return true
+		}
+	}
+	return false
+}
+
+// validateRequiredEnvCredentials checks requires.envCredentialKeys: the
+// attached env credentials together must have every key that an enabled
+// capability declares. Custom environment variables don't count, because they
+// aren't stored as secrets. Errors name keys, never values.
+func (p *Provisioner) validateRequiredEnvCredentials(ctx context.Context, spec *StoredSpec, extensions []CapabilityInfo) error {
+	required := map[string][]string{}
+	for id := range spec.Capabilities {
+		if !capabilityMapEnables(spec.Capabilities, id) {
+			continue
+		}
+		if info := findCapabilityInfo(id, extensions); info != nil && info.Requires != nil && len(info.Requires.EnvCredentialKeys) > 0 {
+			required[id] = info.Requires.EnvCredentialKeys
+		}
+	}
+	if len(required) == 0 {
+		return nil
+	}
+
+	provided := map[string]bool{}
+	if reader, ok := p.creds.(CredentialMetadataLister); ok {
+		refs := credentialRefs(spec.EnvCredentialIDs, spec.EnvCredentialNames)
+		items, err := reader.CredentialMetadataList(ctx)
+		if err != nil {
+			return fmt.Errorf("reading env credential metadata: %w", err)
+		}
+		for _, item := range items {
+			if item.Kind != "env" || !slices.Contains(refs, item.ID) && !slices.Contains(refs, item.Name) {
+				continue
+			}
+			for _, key := range item.EnvKeys {
+				provided[key] = true
+			}
+		}
+	}
+
+	for _, id := range slices.Sorted(maps.Keys(required)) {
+		var missing []string
+		for _, key := range required[id] {
+			if !provided[key] {
+				missing = append(missing, key)
+			}
+		}
+		if len(missing) > 0 {
+			return fmt.Errorf("capabilities.%s: needs an env credential with the key %s: attach one, or turn %s off", id, strings.Join(missing, ", "), id)
+		}
+	}
+	return nil
 }
 
 func (p *Provisioner) toInstanceWithLibrary(ctx context.Context, spec StoredSpec, library map[string]string) *Instance {
