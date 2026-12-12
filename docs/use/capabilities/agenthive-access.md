@@ -16,6 +16,8 @@ the agent to selected Agent Templates. In **Only from these templates**, add
 the templates the agent may use. The template fixes the child's setup; the
 orchestrator supplies only the template's open parameters.
 
+![AgentHive access capability settings showing the "Only from these templates" restriction with a template selector](../../images/access-template-restriction.png)
+
 Children inherit the parent's owner, are removed with the parent, and
 finished task children are cleaned up after the configured fleet TTL
 (24 hours by default).
