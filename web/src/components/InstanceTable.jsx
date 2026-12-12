@@ -24,8 +24,9 @@ import { normalizeUserTags } from "./instance-dialog/tags.js";
 import { TagChips } from "./TagChips";
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from "./ui/dropdown-menu";
 import { formatCPUCell, formatMemory, memoryBarModel, sparklineCoordinates } from "./metrics/usage.js";
+import { SaveAsTemplateDialog } from "./templates/SaveAsTemplateDialog.jsx";
 
-export function InstanceTable({ instances, loading, error, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart, canEdit, onRunTask, onOpenAgentTab, onTagsSaved, onTagClick, filtersActive, onClearFilters, metricsRows }) {
+export function InstanceTable({ instances, loading, error, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart, canEdit, onRunTask, onOpenAgentTab, onTagsSaved, onTagClick, filtersActive, onClearFilters, metricsRows, user }) {
   const canEditFn = typeof canEdit === "function" ? canEdit : null;
   const groupedRows = groupInstances(instances);
   if (error) {
@@ -64,6 +65,7 @@ export function InstanceTable({ instances, loading, error, onEdit, onDelete, onR
           <InstanceRow
             key={inst.spec.id}
             inst={inst}
+            user={user}
             onEdit={onEdit}
             onDelete={onDelete}
             onRestart={onRestart}
@@ -89,7 +91,7 @@ export function InstanceTable({ instances, loading, error, onEdit, onDelete, onR
   );
 }
 
-function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart, onRunTask, onOpenAgentTab, canEdit, onTagsSaved, onTagClick, metrics, showMetrics, onOpenMetrics }) {
+function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart, onRunTask, onOpenAgentTab, canEdit, onTagsSaved, onTagClick, metrics, showMetrics, onOpenMetrics, user }) {
   const actions = instanceActions(inst);
   const menuItems = dropdownMenuItems(inst, canEdit, showOwners);
   const pAction = primaryAction(inst);
@@ -106,6 +108,7 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
   const [tagText, setTagText] = useState((inst.spec.tags || []).join(", "));
   const [tagError, setTagError] = useState("");
   const [savingTags, setSavingTags] = useState(false);
+  const [saveAsTemplateOpen, setSaveAsTemplateOpen] = useState(false);
 
   async function saveTags(event) {
     event.preventDefault();
@@ -165,6 +168,7 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
     switch (action) {
       case "runTask": onRunTask?.(inst); break;
       case "saveConfig": openSaveConfig(); break;
+      case "saveAsTemplate": setSaveAsTemplateOpen(true); break;
       case "changeOwner": setTransferOwner(effectiveOwner(inst.spec.owner)); setTransferError(""); setTransferOpen(true); break;
       case "delete": onDelete?.(inst.spec.id); break;
     }
@@ -189,6 +193,7 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
             {inst._lineage?.orphan && <span className="ml-2 text-[10px] text-muted-foreground">parent deleted</span>}
             {inst.spec.deletionProtection && <span className="ml-1 inline-block shrink-0" aria-label="Deletion protection enabled" title="Deletion protection is on"><Lock className="inline h-3 w-3 text-amber-400" /></span>}
           </button>
+          {inst.spec.template && <span className="block pl-7 text-[11px] text-muted-foreground">from template {inst.spec.template}</span>}
           {inst._lineage?.child && <div className="text-[10px] text-muted-foreground">created by {inst._lineage.parent.spec.name}</div>}
         </div>
         {showOwners && (
@@ -342,6 +347,7 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
           </form>
         </DialogContent>
       </Dialog>
+      <SaveAsTemplateDialog open={saveAsTemplateOpen} onOpenChange={setSaveAsTemplateOpen} instanceId={inst.spec.id} user={user}/>
 
       <Dialog open={transferOpen} onOpenChange={setTransferOpen}>
         <DialogContent>
