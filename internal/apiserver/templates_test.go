@@ -210,3 +210,32 @@ func TestCustomSkillDeleteBlockedByTemplate(t *testing.T) {
 		t.Fatalf("skill delete status=%d want 409: %s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestSharedTemplateRejectsPersonalCredentialAndSavedConfig(t *testing.T) {
+	f := newOwnershipTestServer(t)
+	scheme := runtime.NewScheme()
+	_ = v1alpha1.AddToScheme(scheme)
+	_ = corev1.AddToScheme(scheme)
+	c := fake.NewClientBuilder().WithScheme(scheme).Build()
+	f.SetTemplateClient(c, ownershipTestNS)
+	f.authMode = AuthModeLocal
+	f.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:root", Role: "admin", Via: "local"}}
+	cred, err := f.creds.Create(actor.With(context.Background(), "local:root"), credentials.CreateRequest{Name: "private", Kind: credentials.KindEnv, EnvValues: map[string]string{"EXAMPLE_TOKEN": "placeholder"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := []string{
+		`{"name":"env","shared":true,"instance":{"agentType":"claude","envCredentialIds":["` + cred.ID + `"]}}`,
+		`{"name":"buildkit","shared":true,"instance":{"agentType":"claude","capabilities":{"buildkit":{"registryCredentialIds":["` + cred.ID + `"]}}}}`,
+		`{"name":"saved","shared":true,"instance":{"agentType":"claude","restoreConfigFromId":"saved-id"}}`,
+	}
+	for _, body := range cases {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest("POST", "/api/templates", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		f.mux.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("shared template status=%d want 400: %s", rec.Code, rec.Body.String())
+		}
+	}
+}
