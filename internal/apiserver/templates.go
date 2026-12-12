@@ -508,26 +508,31 @@ func (s *Server) handleListTemplates(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := make([]templateResponse, 0)
+	usage, err := s.templateOrchestratorUsageMap(r)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
 	for _, t := range list.Items {
 		if instanceKey {
 			if allowed, restricted := s.instanceTemplateAllowed(r, strings.TrimPrefix(t.Name, "tpl-")); restricted && allowed {
 				item := templateOut(t)
-				item.UsedBy = s.templateOrchestrators(r, strings.TrimPrefix(t.Name, "tpl-"))
+				item.UsedBy = usage[strings.TrimPrefix(t.Name, "tpl-")]
 				out = append(out, item)
 			} else if !restricted && (t.Spec.Shared || instances.EffectiveOwner(t.Spec.Owner) == instances.EffectiveOwner(id.Subject)) {
 				item := templateOut(t)
-				item.UsedBy = s.templateOrchestrators(r, strings.TrimPrefix(t.Name, "tpl-"))
+				item.UsedBy = usage[strings.TrimPrefix(t.Name, "tpl-")]
 				out = append(out, item)
 			}
 		} else if admin {
 			if owner == "" || instances.EffectiveOwner(t.Spec.Owner) == instances.EffectiveOwner(owner) {
 				item := templateOut(t)
-				item.UsedBy = s.templateOrchestrators(r, strings.TrimPrefix(t.Name, "tpl-"))
+				item.UsedBy = usage[strings.TrimPrefix(t.Name, "tpl-")]
 				out = append(out, item)
 			}
 		} else if t.Spec.Shared || instances.EffectiveOwner(t.Spec.Owner) == instances.EffectiveOwner(id.Subject) {
 			item := templateOut(t)
-			item.UsedBy = s.templateOrchestrators(r, strings.TrimPrefix(t.Name, "tpl-"))
+			item.UsedBy = usage[strings.TrimPrefix(t.Name, "tpl-")]
 			out = append(out, item)
 		}
 	}
@@ -830,9 +835,9 @@ func (s *Server) handleDeleteTemplate(w http.ResponseWriter, r *http.Request) {
 	if len(used) > 0 || hidden > 0 {
 		message := "template is allowed by orchestrators: " + strings.Join(used, ", ")
 		if len(used) == 0 {
-			message = "template is used by an orchestrator"
+			message = fmt.Sprintf("template is allowed by %d orchestrator(s) you can't see", hidden)
 		}
-		if hidden > 0 {
+		if hidden > 0 && len(used) > 0 {
 			message += fmt.Sprintf(" and %d other agent(s)", hidden)
 		}
 		writeError(w, http.StatusConflict, errors.New(message))

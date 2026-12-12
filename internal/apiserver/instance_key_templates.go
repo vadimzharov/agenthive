@@ -84,6 +84,40 @@ func (s *Server) templateOrchestratorUsage(r *http.Request, templateID string) (
 	return visible, hidden, nil
 }
 
+func (s *Server) templateOrchestratorUsageMap(r *http.Request) (map[string][]string, error) {
+	usage := map[string][]string{}
+	if s.provisioner == nil {
+		return usage, nil
+	}
+	specs, err := s.provisioner.ListStoredSpecs(r.Context())
+	if err != nil {
+		return nil, err
+	}
+	id := identityFromContext(r.Context())
+	admin := roleFromContext(r.Context()) == "admin"
+	for _, spec := range specs {
+		var cfg struct {
+			Children struct {
+				Source    string   `json:"source"`
+				Templates []string `json:"templates"`
+			} `json:"children"`
+		}
+		if json.Unmarshal(spec.Capabilities["agenthive-access"], &cfg) != nil || cfg.Children.Source != "templates" {
+			continue
+		}
+		if !admin && instances.EffectiveOwner(spec.Owner) != instances.EffectiveOwner(id.Subject) {
+			continue
+		}
+		for _, templateID := range cfg.Children.Templates {
+			usage[templateID] = append(usage[templateID], spec.Name)
+		}
+	}
+	for templateID := range usage {
+		sort.Strings(usage[templateID])
+	}
+	return usage, nil
+}
+
 func (s *Server) templateOrchestrators(r *http.Request, templateID string) []string {
 	visible, _, err := s.templateOrchestratorUsage(r, templateID)
 	if err != nil || visible == nil {
