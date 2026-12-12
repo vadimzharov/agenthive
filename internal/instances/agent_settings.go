@@ -796,7 +796,6 @@ func (s *AgentSettingsStore) GetHarnessToolImages(ctx context.Context) ([]Harnes
 	if err := s.SetHarnessToolImages(ctx, seeded); err != nil {
 		return nil, fmt.Errorf("seeding initial harness tool catalog: %w", err)
 	}
-	data[harnessToolboxShippedSeededKey] = "true"
 	if err := s.setJSONKey(ctx, harnessToolboxShippedSeededKey, "true"); err != nil {
 		return nil, err
 	}
