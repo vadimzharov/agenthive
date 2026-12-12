@@ -613,7 +613,11 @@ skills:
       - `credentials`: an object of need `id` to credential ID. Choose a
         credential of the need's `kind` that has one of its `anyKeys` (`env`) or
         the same `envVar` (`file`). If a required need has no match, ask the user.
-      - `llmGateway`: the `name` of an entry in `/api/settings/llm-endpoints`.
+      - `llmGateway`: the `name` of an entry in `/api/settings/llm-endpoints`. Set
+        it whenever the model key belongs to a gateway; without it the key goes to
+        the model provider and is rejected. If your own record has an `llmBaseUrl`
+        (`ah GET /api/instances/$AGENTHIVE_INSTANCE_ID | jq -r .spec.llmBaseUrl`),
+        your owner's keys usually belong to that gateway.
 
       ```sh
       ah POST /api/instances -d '{"name":"review-worker","templateId":"<template-id>","parameters":{"taskInstructions":"Review the latest changes","credentials":{"model":"<credential-id>"}}}'
