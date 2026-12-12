@@ -9,6 +9,8 @@ export function specToForm(s, emptyForm, none = "__none__") {
     runtimeClassName: s.runtimeClassName || none,
     readOnlyRootFilesystem: s.readOnlyRootFilesystem === true,
     mode: s.mode || "persistent",
+    cloneIntoSubdir: s.cloneIntoSubdir === true,
+    restoreConfigFrom: s.restoreConfigFromId || none,
     taskInstructions: s.taskInstructions || "",
     imageRepository: s.imageRepository || "",
     imageTag: s.imageTag || "",

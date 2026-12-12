@@ -1,42 +1,14 @@
-// Convert an AgentTemplate.instance create payload into InstanceDialog's form model.
+import { specToForm } from "../instance-dialog/specToForm.js";
+
+// Template instances use the same form model as the instance editor. Only
+// template name and per-instance host fields are intentionally reset.
 export function templateInstanceToForm(instance = {}, emptyForm = {}) {
   const spec = instance.spec || instance;
+  const form = specToForm(spec, emptyForm, "NONE");
   return {
-    ...emptyForm,
+    ...form,
     name: "",
-    agentType: spec.agentType || "opencode",
-    mode: spec.mode || "persistent",
-    tags: [...(spec.tags || [])],
-    taskInstructions: spec.taskInstructions || "",
+    ingressHost: "",
     repos: (spec.repos || []).map((repo, index) => ({ key: `template-${index}`, url: repo.url || "", ref: repo.ref || repo.branch || "" })),
-    cloneIntoSubdir: spec.cloneIntoSubdir === true,
-    imageRepository: spec.imageRepository || "",
-    imageTag: spec.imageTag || "",
-    toolsImageRepository: spec.toolsImageRepository || "",
-    toolsImageTag: spec.toolsImageTag || "",
-    runtimeClassName: spec.runtimeClassName || "NONE",
-    deletionProtection: spec.deletionProtection === true,
-    readOnlyRootFilesystem: spec.readOnlyRootFilesystem === true,
-    storageConfigSize: spec.storageConfigSize || "",
-    storageDataSize: spec.storageDataSize || "",
-    storageWorkspaceSize: spec.storageWorkspaceSize || "",
-    resourceRequestsCpu: spec.resourceRequestsCpu || "",
-    resourceRequestsMemory: spec.resourceRequestsMemory || "",
-    resourceLimitsMemory: spec.resourceLimitsMemory || "",
-    volumeRetentionPolicy: spec.volumeRetentionPolicy || "",
-    opencodeConfigJson: spec.opencodeConfigJson || "",
-    llmBaseUrl: spec.llmBaseUrl || "",
-    llmModels: (spec.llmModels || []).join("\n"),
-    llmSetDefault: spec.llmSetDefault === true,
-    sshCredentialId: spec.sshCredentialId || "NONE",
-    sshCredentialName: "NONE",
-    envCredentialIds: spec.envCredentialIds || [],
-    envCredentialNames: [],
-    fileCredentialIds: spec.fileCredentialIds || [],
-    fileCredentialNames: [],
-    customEnv: (spec.env || []).map(({ name, value }) => ({ name, value })),
-    nodeSelectorRows: Object.entries(spec.nodeSelector || {}).map(([key, value]) => ({ key, value })),
-    tolerations: spec.tolerations || [],
-    customSkills: spec.customSkills || [],
   };
 }

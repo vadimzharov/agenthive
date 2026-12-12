@@ -538,6 +538,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       const initialForm = templateMode ? templateInstanceToForm(s, EMPTY_FORM) : specToForm(s, EMPTY_FORM, NONE);
       if (templateMode) {
         initialForm.name = "";
+        initialForm.ingressHost = "";
         setTemplateDetails({ name: templateMode.template?.name || "", description: templateMode.template?.description || "", shared: templateMode.template?.shared === true });
         setParameterModes(Object.fromEntries((templateMode.template?.parameters || []).map((p) => [p.field, { mode: p.required ? "required" : "optional", allowed: p.allowed || [], allowedMode: p.allowed?.length ? "list" : "any" }])));
       } else {

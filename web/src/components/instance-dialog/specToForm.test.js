@@ -1,0 +1,34 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { specToForm } from "./specToForm.js";
+import { templateInstanceToForm } from "../templates/templateForm.js";
+
+const empty = { repos: [], customEnv: [], nodeSelectorRows: [], tolerations: [], customSkills: [] };
+
+test("spec prefill preserves edit settings and template prefill resets name and hosts", () => {
+  const spec = {
+    name: "agent", agentType: "opencode", mode: "persistent", capabilities: { buildkit: { registryCredentialIds: ["registry-id"] }, browser: { browser: { external: true } } },
+    dockerConfigCredentialIds: ["docker-id"], restoreConfigFromId: "saved-config", llmBaseUrl: "https://llm.example", llmModels: ["one", "two"], llmSetDefault: true,
+    envCredentialIds: ["env-id"], fileCredentialIds: ["file-id"], env: [{ name: "CUSTOM", value: "value" }], nodeSelector: { zone: "west" }, opencodeConfigJson: "{}",
+    repos: [{ url: "git@example.com:team/repo", ref: "main" }], ingressHost: "agent.example", cloneIntoSubdir: true,
+  };
+  const edit = specToForm(spec, empty, "NONE");
+  assert.equal(edit.name, "agent");
+  assert.equal(edit.ingressHost, "agent.example");
+  assert.equal(edit.restoreConfigFrom, "saved-config");
+  assert.equal(edit.llmModels, "one\\ntwo");
+  assert.deepEqual(edit.envCredentialIds, ["env-id"]);
+  assert.deepEqual(edit.fileCredentialIds, ["file-id"]);
+  assert.deepEqual(edit.customEnv, spec.env);
+  assert.deepEqual(edit.nodeSelectorRows, [{ key: "zone", value: "west" }]);
+  assert.equal(edit.opencodeConfigJson, "{}");
+  assert.deepEqual(edit.repos.map(({ url, ref }) => ({ url, ref })), [{ url: spec.repos[0].url, ref: "main" }]);
+
+  const template = templateInstanceToForm(spec, empty);
+  assert.equal(template.name, "");
+  assert.equal(template.ingressHost, "");
+  assert.equal(template.restoreConfigFrom, "saved-config");
+  assert.equal(template.llmModels, "one\\ntwo");
+  assert.deepEqual(template.customEnv, spec.env);
+  assert.deepEqual(template.nodeSelectorRows, [{ key: "zone", value: "west" }]);
+});
