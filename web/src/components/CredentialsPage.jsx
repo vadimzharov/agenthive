@@ -427,7 +427,7 @@ export function CredentialsPage({ user, authMode }) {
           <form onSubmit={submitFile}><DialogBody>
             <Field label="Name"><Input required={!editTarget} readOnly={!!editTarget} value={fileForm.name} onChange={(e) => setFileForm((f) => ({ ...f, name: e.target.value }))} /></Field>
             <Field label="File name"><Input required value={fileForm.fileName} onChange={(e) => setFileForm((f) => ({ ...f, fileName: e.target.value }))} /></Field>
-              <Field label="Description"><Input maxLength={500} value={fileForm.description} onChange={(e) => setFileForm((f) => ({ ...f, description: e.target.value }))} /></Field>
+            <Field label="Description"><Input maxLength={500} value={fileForm.description} onChange={(e) => setFileForm((f) => ({ ...f, description: e.target.value }))} /></Field>
             <Field label="Environment variable (optional)"><Input value={fileForm.envVar} onChange={(e) => setFileForm((f) => ({ ...f, envVar: e.target.value }))} /></Field>
             <Field label="File content" hint={editTarget ? "Stored content is write-only. Leave empty to keep it." : "Content is write-only and will not be shown again."}>
               <input aria-label="Upload file" type="file" onChange={(e) => { const file = e.target.files?.[0]; if (!file) return; const reader = new FileReader(); reader.onload = () => setFileForm((f) => ({ ...f, contentBase64: String(reader.result).split(",")[1] || "" })); reader.readAsDataURL(file); }} />
