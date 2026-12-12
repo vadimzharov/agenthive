@@ -310,6 +310,7 @@ func run() error {
 	metricsService := &metrics.Service{Enabled: metricsEnabled, Source: envOr("AGENTHIVE_METRICS_SOURCE", "metrics-server"), Interval: metricsInterval, Store: metrics.Store{Dir: envOr("AGENTHIVE_METRICS_DIR", "/var/lib/agenthive/metrics")}}
 	srv.SetMetricsService(metricsService)
 	srv.SetDefinitionClient(mgr.GetClient(), storeNamespace)
+	srv.SetTemplateClient(mgr.GetClient(), storeNamespace)
 	srv.SetAgentDefinitionsReady(false)
 	provisioner.SetInstanceKeyAudit(func(ctx context.Context, action string, spec instances.StoredSpec, keyID, actor string, auditErr error) {
 		status := http.StatusAccepted
