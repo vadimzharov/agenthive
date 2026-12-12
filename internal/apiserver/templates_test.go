@@ -266,9 +266,6 @@ func TestTemplatePreflightRejectsForeignSavedConfigAndGatedFields(t *testing.T) 
 	}
 
 	g := newGatingTestServer(t, instances.UserFieldGatingSettings{})
-	scheme := runtime.NewScheme()
-	_ = v1alpha1.AddToScheme(scheme)
-	_ = corev1.AddToScheme(scheme)
 	g.SetTemplateClient(fake.NewClientBuilder().WithScheme(scheme).Build(), ownershipTestNS)
 	g.authMode = AuthModeLocal
 	g.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:alice", Role: "user", Via: "local"}}
