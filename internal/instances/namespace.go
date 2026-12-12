@@ -71,6 +71,9 @@ func (p *Provisioner) applyNamespace(ctx context.Context, spec StoredSpec, mustC
 	if (agenthiveAccessCapability{}).Enabled(spec) {
 		labels["agenthive.io/agenthive-access"] = "true"
 	}
+	if (agenthiveDocsCapability{}).Enabled(spec) {
+		labels["agenthive.io/agenthive-docs"] = "true"
+	}
 	if spec.ParentID != "" {
 		labels["agenthive.io/parent"] = spec.ParentID
 	}
@@ -99,6 +102,9 @@ func (p *Provisioner) applyNamespace(ctx context.Context, spec StoredSpec, mustC
 		}
 		if !((agenthiveAccessCapability{}).Enabled(spec)) {
 			delete(existing.Labels, "agenthive.io/agenthive-access")
+		}
+		if !(agenthiveDocsCapability{}).Enabled(spec) {
+			delete(existing.Labels, "agenthive.io/agenthive-docs")
 		}
 		if spec.ParentID == "" {
 			delete(existing.Labels, "agenthive.io/parent")
