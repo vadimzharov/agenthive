@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"reflect"
 	"sort"
 	"strings"
@@ -64,14 +63,6 @@ func (s *Server) decodeTemplateRequest(w http.ResponseWriter, r *http.Request) (
 		writeError(w, http.StatusBadRequest, errors.New("instance must be a JSON object"))
 		return req, false
 	}
-	if _, ok := fields["name"]; ok {
-		writeError(w, http.StatusBadRequest, errors.New("instance.name is not allowed in a template"))
-		return req, false
-	}
-	if _, ok := fields["serverPassword"]; ok {
-		writeError(w, http.StatusBadRequest, errors.New("templates never store passwords; each agent gets its own"))
-		return req, false
-	}
 	var create instances.CreateRequest
 	d = json.NewDecoder(bytes.NewReader(req.Instance))
 	d.DisallowUnknownFields()
@@ -79,17 +70,39 @@ func (s *Server) decodeTemplateRequest(w http.ResponseWriter, r *http.Request) (
 		writeError(w, http.StatusBadRequest, fmt.Errorf("invalid instance: %w", err))
 		return req, false
 	}
+	if !validateTemplateFields(w, req, fields, create) {
+		return req, false
+	}
+	return req, true
+}
+
+func validateTemplateFields(w http.ResponseWriter, req templateRequest, fields map[string]json.RawMessage, create instances.CreateRequest) bool {
+	if _, ok := fields["name"]; ok {
+		writeError(w, http.StatusBadRequest, errors.New("instance.name is not allowed in a template"))
+		return false
+	}
+	if _, ok := fields["serverPassword"]; ok {
+		writeError(w, http.StatusBadRequest, errors.New("templates never store passwords; each agent gets its own"))
+		return false
+	}
+	var create instances.CreateRequest
+	d = json.NewDecoder(bytes.NewReader(req.Instance))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&create); err != nil {
+		writeError(w, http.StatusBadRequest, fmt.Errorf("invalid instance: %w", err))
+		return false
+	}
 	if create.ServerPassword != "" || hasSurfacePassword(create.Capabilities) {
 		writeError(w, http.StatusBadRequest, errors.New("templates never store passwords; each agent gets its own"))
-		return req, false
+		return false
 	}
 	if create.IngressHost != nil && *create.IngressHost != "" || hasCapabilitySurfaceHost(create.Capabilities) {
 		writeError(w, http.StatusBadRequest, errors.New("templates use default hostnames; explicit host overrides are not allowed"))
-		return req, false
+		return false
 	}
 	if create.SSHCredentialName != "" || len(create.EnvCredentialNames) > 0 || len(create.DockerConfigCredentialNames) > 0 || len(create.FileCredentialNames) > 0 || create.RestoreConfigFrom != "" {
 		writeError(w, http.StatusBadRequest, errors.New("templates store references by ID; use the ID fields"))
-		return req, false
+		return false
 	}
 	if create.Mode == "task" && strings.TrimSpace(create.TaskInstructions) == "" && requiredTemplateParam(req.Parameters, "taskInstructions") {
 		create.TaskInstructions = "template parameter supplied at deployment"
@@ -98,31 +111,31 @@ func (s *Server) decodeTemplateRequest(w http.ResponseWriter, r *http.Request) (
 	for _, p := range req.Parameters {
 		if p.Field != "taskInstructions" && p.Field != "repos" && p.Field != "tags" {
 			writeError(w, http.StatusBadRequest, fmt.Errorf("unknown parameter field %q", p.Field))
-			return req, false
+			return false
 		}
 		if seen[p.Field] {
 			writeError(w, http.StatusBadRequest, fmt.Errorf("duplicate parameter field %q", p.Field))
-			return req, false
+			return false
 		}
 		seen[p.Field] = true
 		if p.Field != "repos" && len(p.Allowed) > 0 {
 			writeError(w, http.StatusBadRequest, fmt.Errorf("allowed is only valid for repos parameter"))
-			return req, false
+			return false
 		}
 		if p.Field == "repos" {
 			for _, allowed := range p.Allowed {
 				if err := instances.ValidateSSHRepoURL(allowed.URL); err != nil {
 					writeError(w, http.StatusBadRequest, err)
-					return req, false
+					return false
 				}
 			}
 		}
 	}
 	if create.Mode == "task" && strings.TrimSpace(create.TaskInstructions) == "" && !requiredTemplateParam(req.Parameters, "taskInstructions") {
 		writeError(w, http.StatusBadRequest, errors.New("task-mode templates require taskInstructions or a required taskInstructions parameter"))
-		return req, false
+		return false
 	}
-	return req, true
+	return true
 }
 
 func hasSurfacePassword(caps map[string]json.RawMessage) bool {
@@ -609,18 +622,28 @@ func (s *Server) handleSaveInstanceAsTemplate(w http.ResponseWriter, r *http.Req
 		create.RestoreConfigFromID = ""
 		create.RestoreConfigFrom = ""
 	}
-	raw, err := json.Marshal(create)
+	createFields, err := json.Marshal(create)
+	if err != nil {
+		writeError(w, 500, err)
+		return
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(createFields, &fields); err != nil {
+		writeError(w, 500, err)
+		return
+	}
+	delete(fields, "name")
+	raw, err := json.Marshal(fields)
 	if err != nil {
 		writeError(w, 500, err)
 		return
 	}
 	treq := templateRequest{Name: body.Name, Shared: body.Shared, Description: body.Description, Instance: raw}
-	validatedBody, err := json.Marshal(treq)
-	if err != nil {
-		writeError(w, 500, err)
-		return
-	}
-	if _, ok := s.decodeTemplateRequest(w, httptest.NewRequest(http.MethodPost, "/api/templates", bytes.NewReader(validatedBody))); !ok {
+	var decodedCreate instances.CreateRequest
+	if err := json.Unmarshal(raw, &decodedCreate); err != nil || !validateTemplateFields(w, treq, fields, decodedCreate) {
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err)
+		}
 		return
 	}
 	if !s.validateTemplateCreate(w, r, treq) {
