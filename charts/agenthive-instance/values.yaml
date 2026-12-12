@@ -556,7 +556,20 @@ skills:
       ah GET /api/custom-skills | jq -c '.[] | {name, description}'
       ah GET /api/settings/llm-endpoints | jq -c '.[] | {name, baseUrl, models}'
       ah GET /api/capabilities  | jq -c '.[] | select(.available != false) | {id, summary}'
+      ah GET /api/settings/harness-tool-images | jq -c '.[] | {name, tools, isDefault}'
       ```
+
+      **Choosing a toolbox image for a child.** Read the catalog first
+      (`GET /api/settings/harness-tool-images`); entry names can differ per
+      install. Set `capabilities.toolbox.image` to the entry's `name`. Pick
+      **Minimal** for review, triage-by-reading, or light editing; **Kubernetes**
+      for debugging a cluster; the default (usually **Developer**) for building
+      and testing code. Match the entry's `tools` list to capability requirements:
+      buildkit needs `buildctl`, k8s-sandbox needs `kubectl` and `helm`, browser
+      needs `node`. If the image lacks a required tool, the API returns `400` with
+      a message such as `capabilities.buildkit: needs buildctl, which the toolbox
+      image "Minimal" doesn't include: choose another toolbox image, or turn
+      buildkit off`. Fix by picking a different image or removing the capability.
 
       Children running at the same time may share one saved config, SSH key or
       credential. Plan each child from its job, not from your own setup: a child
@@ -571,7 +584,8 @@ skills:
       | commit as a given identity | an env credential with `GIT_AUTHOR_*` / `GIT_COMMITTER_*` |
       | build and push images | `capabilities.buildkit.registryCredentialIds: ["<registry credential id>"]`. Tell the child the registry host: it's that credential's `registryServer`. |
       | deploy and test on Kubernetes | `capabilities["k8s-sandbox"]: {}`. The child's namespace is `$K8S_SANDBOX_NAMESPACE`, and `kubectl` works with no flags. |
-      | run shell tools (git, jq, curl, make, kubectl) | `capabilities.toolbox: {}` |
+      | message a person (task done, blocked, needs a decision) | `capabilities.telegram: {}` plus an env credential with `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` (found with `GET /api/credentials`). Only when the user asked for notifications. Never put secrets in a message. |
+      | use shell tools | `capabilities.toolbox: {}` — the image you pick determines which tools are available; see the toolbox section above. |
 
       **`capabilities` replaces the defaults**: the child gets only what you list,
       so always include `toolbox` (and `terminal` if a person may want to look in).
@@ -588,15 +602,24 @@ skills:
 
       ## Or: create a child from a template
 
-      List templates available to your owner and create a child from one by
-      ID. Supply only parameters declared by the template; a missing required
-      or undeclared parameter returns `400`. Normal credential access and the
-      child limit still apply.
+      Prefer a built-in template (`builtIn: true`) when it fits the job.
+      List available templates and inspect their parameters:
 
       ```sh
-      ah GET /api/templates | jq -c '.[] | {id, name, shared, description, parameters}'
-      ah POST /api/instances -d '{"name":"review-worker","templateId":"<template-id>","parameters":{"taskInstructions":"Review the latest changes"}}'
+      ah GET /api/templates | jq -c '.[] | {id, name, builtIn, description, parameters}'
       ```
+
+      Supply only the template's declared `parameters`. For a `credentials`
+      parameter, each `need` has an `id`, `kind` (`env`, `file`, `ssh`,
+      `registry`), and (for env) `anyKeys`. Pick a credential from
+      `GET /api/credentials` that matches the need's `kind` and keys. If a
+      required need has no matching credential, ask the user. Example:
+
+      ```sh
+      ah POST /api/instances -d '{"name":"review-worker","templateId":"<id>","parameters":{"taskInstructions":"Review changes","credentials":{"model":"<credential-id>"}}}'
+      ```
+
+      Normal credential access and the child limit still apply.
 
       ## 2. Create a task-mode child
 
