@@ -4338,7 +4338,7 @@ paths:
       x-agenthive-access-level: user
       x-agenthive-read-only-api-key-allowed: false
       summary: Update a template
-      description: Replaces a personal template owned by the caller; only admins can edit shared templates or change sharing. Validation failures, including passwords, explicit hostnames, and name-based credential or saved-config references, return 400.
+      description: Replaces a personal template owned by the caller; only admins can edit shared templates or change sharing. Validation failures, including passwords, explicit hostnames, inaccessible saved configs, and name-based credential or saved-config references, return 400.
       tags: [Templates]
       security: [{cookieAuth: []}, {apiKeyAuth: []}]
       requestBody:
