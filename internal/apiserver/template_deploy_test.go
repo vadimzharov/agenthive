@@ -84,7 +84,7 @@ func TestSaveAsTemplateConversionStripsDisplayAndSurfaceSecrets(t *testing.T) {
 		"toolbox":          json.RawMessage(`{}`),
 		"terminal":         json.RawMessage(`{"enabled":true,"terminal":{"host":"terminal.example.test"}}`),
 		"browser":          json.RawMessage(`{"enabled":true,"web":{"host":"surface.example.test","password":"private"}}`),
-	}})
+	}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,6 +102,54 @@ func TestSaveAsTemplateConversionStripsDisplayAndSurfaceSecrets(t *testing.T) {
 		if got := string(got.Capabilities[name]); !strings.Contains(got, want) {
 			t.Errorf("conversion lost non-surface capability setting %s: %s", name, got)
 		}
+	}
+}
+
+func TestSaveAsTemplateDropsCurrentDefaultsAndEmptyStrings(t *testing.T) {
+	defaults := map[string]string{
+		"toolsImageRepository": "example.com/tools", "toolsImageTag": "current",
+		"resourceRequestsCpu": "250m", "resourceRequestsMemory": "512Mi", "resourceLimitsMemory": "2Gi",
+		"storageConfigSize": "10Gi", "storageDataSize": "40Gi", "storageWorkspaceSize": "40Gi",
+		"volumeRetentionPolicy": "delete",
+	}
+	got, err := createRequestFromStored(instances.StoredSpec{
+		AgentType: instances.AgentClaude, ToolsImageRepository: "example.com/tools", ToolsImageTag: "current",
+		ResourceRequestsCPU: "250m", ResourceRequestsMemory: "512Mi", ResourceLimitsMemory: "2Gi",
+		StorageConfigSize: "10Gi", StorageDataSize: "40Gi", StorageWorkspaceSize: "40Gi", VolumeRetentionPolicy: "delete",
+		ImageRepository: "", ImageTag: "", OpencodeConfigJSON: "",
+	}, defaults)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := json.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(b, &fields); err != nil {
+		t.Fatal(err)
+	}
+	for key := range defaults {
+		if _, ok := fields[key]; ok {
+			t.Errorf("default field %q was retained", key)
+		}
+	}
+	for _, key := range []string{"imageRepository", "imageTag", "opencodeConfigJson"} {
+		if _, ok := fields[key]; ok {
+			t.Errorf("empty field %q was retained", key)
+		}
+	}
+}
+
+func TestSaveAsTemplateKeepsCustomDefaults(t *testing.T) {
+	got, err := createRequestFromStored(instances.StoredSpec{
+		AgentType: instances.AgentClaude, StorageWorkspaceSize: "80Gi", ToolsImageTag: "custom",
+	}, map[string]string{"storageWorkspaceSize": "40Gi", "toolsImageTag": "current"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.StorageWorkspaceSize != "80Gi" || got.ToolsImageTag != "custom" {
+		t.Fatalf("custom values were not retained: %#v", got)
 	}
 }
 

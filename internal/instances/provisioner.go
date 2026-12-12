@@ -292,6 +292,36 @@ func resolveCreateStorageSizes(req CreateRequest, defaults StorageDefaults, cfg 
 	}
 }
 
+// CreateTemplateDefaults returns values that Create would fill when the
+// corresponding request fields are omitted. Save-as-template uses this to
+// avoid pinning values that were only materialized while creating an agent.
+func (p *Provisioner) CreateTemplateDefaults(ctx context.Context, agentType AgentType) (map[string]string, error) {
+	storage, err := p.agentSettings.GetStorageDefaults(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("resolving default storage sizes: %w", err)
+	}
+	toolsRepository, toolsTag, err := p.agentSettings.GetToolsImage(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("resolving default tools image: %w", err)
+	}
+	requestsCPU, requestsMemory, limitsMemory, err := p.agentSettings.GetResourceDefaults(ctx, agentType)
+	if err != nil {
+		return nil, fmt.Errorf("resolving default resources for agentType %q: %w", agentType, err)
+	}
+	sizes := resolveCreateStorageSizes(CreateRequest{}, storage, p.cfg)
+	return map[string]string{
+		"toolsImageRepository":   toolsRepository,
+		"toolsImageTag":          toolsTag,
+		"resourceRequestsCpu":    requestsCPU,
+		"resourceRequestsMemory": requestsMemory,
+		"resourceLimitsMemory":   limitsMemory,
+		"storageConfigSize":      sizes.StorageConfigSize,
+		"storageDataSize":        sizes.StorageDataSize,
+		"storageWorkspaceSize":   sizes.StorageWorkspaceSize,
+		"volumeRetentionPolicy":  normalizeRetention(""),
+	}, nil
+}
+
 // SetAgentSettings sets the agent settings store on an existing Provisioner.
 func (p *Provisioner) SetAgentSettings(s *AgentSettingsStore) {
 	p.agentSettings = s
