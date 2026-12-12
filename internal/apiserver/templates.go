@@ -493,6 +493,10 @@ func applyTemplateCredentials(w http.ResponseWriter, r *http.Request, manager *c
 	hasNeeds := false
 	for _, parameter := range parameters {
 		if parameter.Field == "credentials" {
+			if len(parameter.Needs) == 0 {
+				writeError(w, http.StatusBadRequest, errors.New("credentials parameter has no credential needs"))
+				return false
+			}
 			hasNeeds = true
 		}
 	}

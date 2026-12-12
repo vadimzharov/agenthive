@@ -118,6 +118,19 @@ func TestTemplateCredentialNeedsValidateAndAttach(t *testing.T) {
 	if applyTemplateCredentials(w, unknownNeedRequest, ts.creds, tpl.Spec.Parameters, json.RawMessage(`{"z":"missing","a":"missing"}`), &instances.CreateRequest{}) || !strings.Contains(w.Body.String(), `unknown credential need`) || !strings.Contains(w.Body.String(), `\"a\"`) {
 		t.Fatalf("unknown need errors are not deterministic: %s", w.Body.String())
 	}
+	orderedNeeds := []v1alpha1.AgentTemplateParameter{{Field: "credentials", Needs: []v1alpha1.AgentTemplateCredentialNeed{
+		{ID: "z-first", Label: "First", Kind: "env", AnyKeys: []string{"CLAUDE_CODE_OAUTH_TOKEN"}},
+		{ID: "a-second", Label: "Second", Kind: "env", AnyKeys: []string{"OTHER"}},
+	}}}
+	orderedReq := instances.CreateRequest{}
+	w = httptest.NewRecorder()
+	if !applyTemplateCredentials(w, unknownNeedRequest, ts.creds, orderedNeeds, json.RawMessage(`{"a-second":"`+wrongKey.ID+`","z-first":"`+credential.ID+`"}`), &orderedReq) || len(orderedReq.EnvCredentialIDs) != 2 || orderedReq.EnvCredentialIDs[0] != credential.ID || orderedReq.EnvCredentialIDs[1] != wrongKey.ID {
+		t.Fatalf("credential attachment order did not follow declared needs: %#v, status=%d body=%s", orderedReq.EnvCredentialIDs, w.Code, w.Body.String())
+	}
+	w = httptest.NewRecorder()
+	if applyTemplateCredentials(w, unknownNeedRequest, ts.creds, []v1alpha1.AgentTemplateParameter{{Field: "credentials"}}, nil, &instances.CreateRequest{}) || w.Code != http.StatusBadRequest {
+		t.Fatalf("credentials parameter without needs did not return 400: status=%d body=%s", w.Code, w.Body.String())
+	}
 	duplicateNeeds := []v1alpha1.AgentTemplateParameter{{Field: "credentials", Needs: []v1alpha1.AgentTemplateCredentialNeed{
 		{ID: "first", Label: "First", Kind: "env", AnyKeys: []string{"CLAUDE_CODE_OAUTH_TOKEN"}},
 		{ID: "second", Label: "Second", Kind: "env", AnyKeys: []string{"CLAUDE_CODE_OAUTH_TOKEN"}},
