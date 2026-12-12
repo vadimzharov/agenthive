@@ -1277,6 +1277,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
             stepStatus={stepStatuses}
             stepChanged={STEPS.map((_, i) => stepChanged(i))}
             visitedSteps={[...visitedSteps]}
+            templateControls={!editingName && !templateMode ? <div className="inline-flex rounded-md border border-border p-0.5"><button type="button" onClick={() => setCreateView("blank")} className={`rounded px-2 py-1 text-xs ${createView === "blank" ? "bg-accent/15 text-accent" : "text-muted-foreground"}`}>Blank</button><button type="button" onClick={() => setCreateView("template")} className={`rounded px-2 py-1 text-xs ${createView === "template" ? "bg-accent/15 text-accent" : "text-muted-foreground"}`}>From template</button></div> : null}
           >
             <DialogBody className="flex flex-col px-0 pb-0 sm:min-h-0 sm:flex-1">
               <div className="flex min-h-0 flex-col sm:h-[600px] sm:shrink lg:flex-row">
@@ -1285,6 +1286,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                    <HivePreview {...hivePreviewProps} compact />
                 </div>
                 <div className="min-w-0 flex-1 overflow-y-auto px-4 pb-6 pt-5 sm:px-6">
+                  {customisingTemplate && <Callout tone="info">Customising: {customisingTemplate}. This agent won't record the template.</Callout>}
                   <h3 className="mb-1 text-[15px] font-semibold text-foreground">{stepTitle}</h3>
                   <p className="mb-4 text-[13px] text-muted-foreground">{stepIntros[STEPS[activeStep].id]}</p>
                 {templateMode && activeStep === 0 && <div className="mb-5 space-y-3 rounded-md border border-border p-3">
@@ -2089,6 +2091,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
             )}
           </DialogBody>
           <DialogFooter className="flex-row flex-wrap items-center gap-2 bg-transparent px-4 py-3 sm:px-5">
+            {!templateMode && <Button type="button" variant="secondary" onClick={() => setSaveAsOpen(true)}>Save as template…</Button>}
             {error ? (
               <span role="alert" className="flex basis-full items-start gap-1 text-xs text-red-400 sm:mr-auto sm:basis-auto"><X className="mt-px h-3 w-3 shrink-0" /> {error}. The dialog stays open; nothing was {editingName ? "saved" : "created"}.</span>
             ) : footerMessage ? (
@@ -2147,6 +2150,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
           </DialogStepper>
         </form>}
       </DialogContent>
+      <SaveAsTemplateDialog open={saveAsOpen} onOpenChange={setSaveAsOpen} user={user} payload={buildTemplatePayload({ name: "Setup", instance: buildPayload(true), modes: {}, parameters: [] })} onCreated={(template, openParameters) => {
+        if (openParameters) { setTemplateDetails({ name: template.name, description: template.description || "", shared: template.shared }); setParameterModes({}); setActiveStep(5); }
+      }}/>
       <ToolboxImagePicker
         open={toolboxPickerOpen}
         onOpenChange={setToolboxPickerOpen}
