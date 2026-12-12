@@ -6,6 +6,8 @@ when its run ends. It lets the parent decide what to do without first reading
 the child's full output. For agent setup and scoped keys, see [Working with
 agents](working-with-agents.md#instance-keys-and-child-creation); for task
 records and output, see [Tasks](tasks.md).
+For a complete example of an orchestrator assigning repository issues to
+workers, see [Example: an orchestrator agent that delegates issues](../../use/orchestrator-example.md).
 
 ## 1. Start a task with a handoff request
 
