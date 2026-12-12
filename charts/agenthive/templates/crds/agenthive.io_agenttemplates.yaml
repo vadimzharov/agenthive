@@ -82,4 +82,10 @@ spec:
                             branch: {type: string}
                 updatedBy: {type: string}
                 updatedAt: {type: string, format: date-time}
-      subresources: {}
+            status:
+              type: object
+              properties:
+                seededHash: {type: string}
+                newerBuiltInAvailable: {type: boolean}
+      subresources:
+        status: {}

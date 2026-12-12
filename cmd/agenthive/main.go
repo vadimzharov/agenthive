@@ -41,6 +41,7 @@ import (
 	"github.com/vadimzharov/agenthive/internal/agentseeds"
 	"github.com/vadimzharov/agenthive/internal/apikeys"
 	"github.com/vadimzharov/agenthive/internal/apiserver"
+	"github.com/vadimzharov/agenthive/internal/builtintemplates"
 	"github.com/vadimzharov/agenthive/internal/capabilityseeds"
 	"github.com/vadimzharov/agenthive/internal/credentials"
 	"github.com/vadimzharov/agenthive/internal/helmutil"
@@ -575,6 +576,9 @@ func seedDefinitionsUntilAvailable(ctx context.Context, c crtlClient.Client, nam
 	loggedThreshold := false
 	for {
 		err := agentseeds.SeedDefinitions(ctx, c, namespace)
+		if err == nil {
+			err = builtintemplates.SeedTemplates(ctx, c, namespace)
+		}
 		if err == nil {
 			return nil
 		}

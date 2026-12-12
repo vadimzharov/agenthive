@@ -1,0 +1,33 @@
+apiVersion: agenthive.io/v1alpha1
+kind: AgentTemplate
+metadata:
+  name: tpl-builtin-k8s-triage
+spec:
+  name: K8s triage
+  owner: agenthive:builtin
+  description: Investigate a Kubernetes issue read-only before proposing changes.
+  instance:
+    agentType: claude
+    mode: task
+    taskInstructions: Task instructions supplied when this template is used.
+    capabilities:
+      toolbox:
+        image: Kubernetes
+      k8s-awareness: {}
+  parameters:
+    - field: taskInstructions
+      required: true
+    - field: credentials
+      needs:
+        - id: model
+          label: Model API key
+          kind: env
+          anyKeys: [ANTHROPIC_API_KEY, CLAUDE_CODE_OAUTH_TOKEN]
+          required: true
+        - id: cluster
+          label: Kubeconfig
+          kind: file
+          envVar: KUBECONFIG
+          required: true
+    - field: llmGateway
+    - field: tags

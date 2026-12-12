@@ -15,6 +15,7 @@ func (in *AgentTemplate) DeepCopyInto(out *AgentTemplate) {
 	out.TypeMeta = in.TypeMeta
 	in.ObjectMeta.DeepCopyInto(&out.ObjectMeta)
 	in.Spec.DeepCopyInto(&out.Spec)
+	out.Status = in.Status
 }
 func (in *AgentTemplate) DeepCopy() *AgentTemplate {
 	if in == nil {
