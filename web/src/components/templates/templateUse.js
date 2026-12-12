@@ -48,6 +48,25 @@ export function buildTemplateDeployBody(template, name, values = {}) {
   return { name: name.trim(), templateId: template.id, parameters };
 }
 
+export function missingRequiredTemplateCredentials(template, values = {}, credentials = []) {
+  const needs = template?.parameters?.find((parameter) => parameter.field === "credentials")?.needs || [];
+  return needs.filter((need) => {
+    if (!need.required) return false;
+    const id = values.credentials?.[need.id];
+    const credential = credentials.find((item) => item.id === id);
+    if (!credential || credential.kind !== need.kind) return true;
+    if (need.kind === "env") return !need.anyKeys?.some((key) => credential.envKeys?.includes(key));
+    if (need.kind === "file") return credential.envVar !== need.envVar;
+    return false;
+  });
+}
+
+export function gatewayToPreselect(templateId, gateways, selected, alreadyPreselected) {
+  if (!templateId || alreadyPreselected.has(templateId) || gateways.length !== 1) return "";
+  alreadyPreselected.add(templateId);
+  return selected || gateways[0].name;
+}
+
 export function buildSaveAsTemplateBody({ name, description = "", shared = false }) {
   return { name: name.trim(), description: description.trim(), shared: shared === true };
 }

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildSaveAsTemplateBody, buildTemplateDeployBody, groupAndSearchTemplates, templateUseReason } from "./templateUse.js";
+import { buildSaveAsTemplateBody, buildTemplateDeployBody, gatewayToPreselect, groupAndSearchTemplates, missingRequiredTemplateCredentials, templateUseReason } from "./templateUse.js";
 
 test("template deploy body includes only declared parameters and applies pinned branches", () => {
   const template = { id: "tpl-1", parameters: [{ field: "repos", required: true, allowed: [{ url: "git@example.com:team/app.git", branch: "main" }] }, { field: "tags" }] };
@@ -35,4 +35,20 @@ test("save-as-template body trims values and uses explicit access", () => {
 test("template deploy body carries open credentials and selected gateway", () => {
   const template = { id: "open", parameters: [{ field: "credentials", needs: [{ id: "model", kind: "env" }, { id: "git", kind: "ssh" }] }, { field: "llmGateway" }] };
   assert.deepEqual(buildTemplateDeployBody(template, " agent ", { credentials: { model: "cred-a", git: "cred-b" }, llmGateway: "Team gateway" }), { name: "agent", templateId: "open", parameters: { credentials: { model: "cred-a", git: "cred-b" }, llmGateway: "Team gateway" } });
+});
+
+test("required credentials are reported when missing or mismatched", () => {
+  const need = { id: "cluster", label: "Kubeconfig", kind: "file", envVar: "KUBECONFIG", required: true };
+  const template = { parameters: [{ field: "credentials", needs: [need] }] };
+  assert.deepEqual(missingRequiredTemplateCredentials(template, {}, []), [need]);
+  assert.deepEqual(missingRequiredTemplateCredentials(template, { credentials: { cluster: "wrong" } }, [{ id: "wrong", kind: "file", envVar: "OTHER" }]), [need]);
+  assert.deepEqual(missingRequiredTemplateCredentials(template, { credentials: { cluster: "ok" } }, [{ id: "ok", kind: "file", envVar: "KUBECONFIG" }]), []);
+});
+
+test("single gateway preselection happens once per template, including after clearing", () => {
+  const seen = new Set();
+  const gateways = [{ name: "Team" }];
+  assert.equal(gatewayToPreselect("template-a", gateways, "", seen), "Team");
+  assert.equal(gatewayToPreselect("template-a", gateways, "", seen), "");
+  assert.equal(gatewayToPreselect("template-b", gateways, "", seen), "Team");
 });
