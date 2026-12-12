@@ -519,7 +519,10 @@ def("templates", "admin", "access-template-restriction", async (p) => {
   await addCapability(p, "AgentHive access");
   await D(p).getByText("Only from these templates").first().scrollIntoViewIfNeeded(); await sleep(300);
   await D(p).getByText("Only from these templates").first().click(); await sleep(800);
-  await D(p).getByText("Only from these templates").first().scrollIntoViewIfNeeded(); await sleep(300);
+  // Pick go-fixer so the shot shows a template chip, not an empty list.
+  await D(p).getByLabel("Add template").selectOption({ label: "go-fixer" }); await sleep(300);
+  await D(p).getByRole("button", { name: "Add template", exact: true }).click(); await sleep(600);
+  await D(p).getByText("go-fixer").first().scrollIntoViewIfNeeded(); await sleep(300);
   await inDialog(p, "access-template-restriction");
   await closeDialogs(p);
 });
