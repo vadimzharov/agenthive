@@ -265,7 +265,7 @@ func run() error {
 		return fmt.Errorf("seeding capabilities: %w", err)
 	}
 	if err := agentSettings.DropMatchingHarnessSkillOverrides(context.Background()); err != nil {
-		return fmt.Errorf("dropping matching core skill overrides: %w", err)
+		log.Printf("warning: dropping matching core skill overrides: %v", err)
 	}
 	// Runtime reads use the manager cache; the direct client above remains
 	// dedicated to seed writes before the cache starts.
