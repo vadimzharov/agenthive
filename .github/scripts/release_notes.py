@@ -226,6 +226,33 @@ def file_at(tag, path):
         return None
 
 
+def readme_images_table(tag):
+    """Extract the Images markdown table from agents/agent-tools/README.md at a tag.
+    Returns just the table rows (header, separator, data rows), no surrounding text."""
+    readme = file_at(tag, "agents/agent-tools/README.md")
+    if not readme:
+        return None
+    lines = readme.split("\n")
+    # Find "## Images" heading, then capture the table that follows.
+    in_table = False
+    table = []
+    for line in lines:
+        if line.strip() == "## Images":
+            continue  # skip the heading itself
+        if not in_table and line.strip() == "":
+            continue  # skip blank lines before the table
+        if not in_table and line.startswith("|"):
+            in_table = True
+        if in_table:
+            if line.startswith("|"):
+                table.append(line)
+            else:
+                break  # non-table line ends the table
+    if len(table) < 3:
+        return None
+    return "\n".join(table)
+
+
 def build(tag, repo, fetch_pr_bodies=True):
     prefix = kind_of(tag)
     base = previous_tag(tag)
@@ -288,6 +315,11 @@ def build(tag, repo, fetch_pr_bodies=True):
                 out += [f"### {title}", ""] + [entry(c) for c in grouped[title]] + [""]
     else:
         out += ["No changes since the previous release.", ""]
+
+    if prefix == TOOLS_PREFIX:
+        table = readme_images_table(tag)
+        if table:
+            out += ["## Toolbox images", "", table, ""]
 
     out += [f"**Full changelog:** https://github.com/{repo}/compare/{base}...{tag}"]
     return "\n".join(out).strip() + "\n"

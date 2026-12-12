@@ -1,0 +1,223 @@
+# agent-tools variants: minimal and k8s.
+# Same layout as the developer image (agents/agent-tools/Dockerfile):
+#   - Static binaries in /opt/agent-tools/bin
+#   - Alpine packages in /opt/agent-tools-root (alternate apk root)
+#   - Absolute-symlink rewrite, lib/apk/exec and /dev cleanup
+#   - Final stage with sh/cp for the init container
+#
+# Build with:
+#   buildctl build --opt filename=Dockerfile.variants --opt target=minimal ...
+#   buildctl build --opt filename=Dockerfile.variants --opt target=k8s ...
+
+# ============================================================
+# Minimal: orchestrator agents, light editing work
+# Tools: git, ssh, gh, curl, jq, bash, ca-certificates, less,
+#        diffutils, patch, findutils, grep, tzdata
+# ============================================================
+
+FROM alpine:3.24 AS minimal-static
+RUN apk add --no-cache curl
+RUN mkdir -p /opt/agent-tools/bin
+# xdg-open stub -- vendor opencode image has no xdg-open and opencode web
+# otherwise spams the log with ENOENT.
+RUN printf '#!/bin/sh\nexit 0\n' > /opt/agent-tools/bin/xdg-open \
+    && chmod +x /opt/agent-tools/bin/xdg-open
+
+FROM alpine:3.24 AS minimal-apkroot
+RUN mkdir -p /opt/agent-tools-root/etc/apk \
+    && cp -r /etc/apk/repositories /etc/apk/keys /opt/agent-tools-root/etc/apk/ \
+    && apk add --no-cache --root /opt/agent-tools-root --initdb \
+        git \
+        openssh-client \
+        github-cli \
+        curl \
+        bash \
+        ca-certificates \
+        jq \
+        less \
+        diffutils \
+        patch \
+        findutils \
+        grep \
+        tzdata
+COPY cleanup.sh /cleanup.sh
+RUN /cleanup.sh
+
+# Verify every tool the minimal image promises. This stage IS the final
+# image's apkroot source -- the final stage copies from here, so BuildKit
+# cannot skip it.
+FROM minimal-apkroot AS minimal-verify
+# Copy static binaries into the verify stage so they're available for checks.
+COPY --from=minimal-static /opt/agent-tools /opt/agent-tools
+# The apk-installed tools are dynamically linked against the apk root's
+# musl and shared libraries. We cannot chroot (buildkitd disallows mknod
+# needed for /dev/null inside the chroot). Instead we run each tool with
+# LD_LIBRARY_PATH pointing at the apk root's libraries.
+#
+# Note: Alpine installs some tools to /bin/ (bash, grep) and others to
+# /usr/bin/ (git, jq, curl, etc.). The find helper locates them in either.
+RUN set -eux; \
+    R=/opt/agent-tools-root; \
+    L="$R/usr/lib:$R/lib"; \
+    find_tool() { \
+        [ -f "$R/usr/bin/$1" ] && echo "$R/usr/bin/$1" && return; \
+        [ -f "$R/bin/$1" ] && echo "$R/bin/$1" && return; \
+        echo "missing: $1" >&2; exit 1; \
+    }; \
+    for tool in git ssh gh curl jq bash less diff patch find grep; do \
+        find_tool "$tool"; \
+    done; \
+    LD_LIBRARY_PATH="$L" "$(find_tool git)" --version; \
+    LD_LIBRARY_PATH="$L" "$(find_tool ssh)" -V 2>&1 || true; \
+    LD_LIBRARY_PATH="$L" "$(find_tool gh)" --version; \
+    LD_LIBRARY_PATH="$L" "$(find_tool curl)" --version; \
+    LD_LIBRARY_PATH="$L" "$(find_tool jq)" --version; \
+    LD_LIBRARY_PATH="$L" "$(find_tool bash)" --version; \
+    LD_LIBRARY_PATH="$L" "$(find_tool less)" --version; \
+    LD_LIBRARY_PATH="$L" "$(find_tool diff)" --version; \
+    LD_LIBRARY_PATH="$L" "$(find_tool patch)" --version; \
+    LD_LIBRARY_PATH="$L" "$(find_tool find)" --version; \
+    LD_LIBRARY_PATH="$L" "$(find_tool grep)" --version; \
+    test -f "$R/usr/share/zoneinfo/Etc/UTC"; \
+    test -f "$R/etc/ssl/cert.pem"; \
+    test -x /opt/agent-tools/bin/xdg-open
+
+FROM minimal-verify AS minimal
+LABEL org.opencontainers.image.licenses="Apache-2.0"
+
+
+# ============================================================
+# k8s: Kubernetes cluster debugging
+# Tools: everything in minimal, plus kubectl, helm, kustomize,
+#        stern, k9s, kubectx/kubens, yq, crane, bind-tools (dig),
+#        openssl, netcat-openbsd, vim, ncurses-terminfo
+# ============================================================
+
+FROM alpine:3.24 AS k8s-static
+RUN apk add --no-cache curl
+RUN set -eux; \
+    mkdir -p /opt/agent-tools/bin; \
+    KUBECTL_VERSION="$(curl -fsSL https://dl.k8s.io/release/stable.txt)"; \
+    curl -fsSL -o /opt/agent-tools/bin/kubectl \
+        "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl"; \
+    chmod +x /opt/agent-tools/bin/kubectl; \
+    /opt/agent-tools/bin/kubectl version --client
+
+RUN set -eux; \
+    HELM_VERSION="$(curl -fsSL -o /dev/null -w '%{url_effective}' https://github.com/helm/helm/releases/latest | sed 's#.*/##')"; \
+    curl -fsSL "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz" \
+        | tar -xz -C /tmp linux-amd64/helm; \
+    mv /tmp/linux-amd64/helm /opt/agent-tools/bin/helm; \
+    /opt/agent-tools/bin/helm version
+
+RUN set -eux; \
+    KUSTOMIZE_TAG="$(curl -fsSL -o /dev/null -w '%{url_effective}' https://github.com/kubernetes-sigs/kustomize/releases/latest | sed 's#.*/tag/##')"; \
+    KUSTOMIZE_VER="${KUSTOMIZE_TAG##*/v}"; \
+    curl -fsSL "https://github.com/kubernetes-sigs/kustomize/releases/download/${KUSTOMIZE_TAG//\//%2F}/kustomize_v${KUSTOMIZE_VER}_linux_amd64.tar.gz" \
+        | tar -xz -C /opt/agent-tools/bin kustomize; \
+    /opt/agent-tools/bin/kustomize version
+
+RUN set -eux; \
+    STERN_VERSION="$(curl -fsSL -o /dev/null -w '%{url_effective}' https://github.com/stern/stern/releases/latest | sed 's#.*/##')"; \
+    curl -fsSL "https://github.com/stern/stern/releases/download/${STERN_VERSION}/stern_${STERN_VERSION#v}_linux_amd64.tar.gz" \
+        | tar -xz -C /opt/agent-tools/bin stern; \
+    /opt/agent-tools/bin/stern --version
+
+RUN set -eux; \
+    K9S_VERSION="$(curl -fsSL -o /dev/null -w '%{url_effective}' https://github.com/derailed/k9s/releases/latest | sed 's#.*/##')"; \
+    curl -fsSL "https://github.com/derailed/k9s/releases/download/${K9S_VERSION}/k9s_Linux_amd64.tar.gz" \
+        | tar -xz -C /opt/agent-tools/bin k9s; \
+    /opt/agent-tools/bin/k9s version
+
+RUN set -eux; \
+    YQ_VERSION="$(curl -fsSL -o /dev/null -w '%{url_effective}' https://github.com/mikefarah/yq/releases/latest | sed 's#.*/##')"; \
+    curl -fsSL "https://github.com/mikefarah/yq/releases/download/${YQ_VERSION}/yq_linux_amd64" \
+        -o /opt/agent-tools/bin/yq; \
+    chmod +x /opt/agent-tools/bin/yq; \
+    /opt/agent-tools/bin/yq --version
+
+RUN set -eux; \
+    CRANE_VERSION="$(curl -fsSL -o /dev/null -w '%{url_effective}' https://github.com/google/go-containerregistry/releases/latest | sed 's#.*/##')"; \
+    curl -fsSL "https://github.com/google/go-containerregistry/releases/download/${CRANE_VERSION}/go-containerregistry_Linux_x86_64.tar.gz" \
+        | tar -xz -C /opt/agent-tools/bin crane; \
+    /opt/agent-tools/bin/crane version
+
+# xdg-open stub
+RUN printf '#!/bin/sh\nexit 0\n' > /opt/agent-tools/bin/xdg-open \
+    && chmod +x /opt/agent-tools/bin/xdg-open
+
+FROM alpine:3.24 AS k8s-apkroot
+RUN mkdir -p /opt/agent-tools-root/etc/apk \
+    && cp -r /etc/apk/repositories /etc/apk/keys /opt/agent-tools-root/etc/apk/ \
+    && apk add --no-cache --root /opt/agent-tools-root --initdb \
+        git \
+        openssh-client \
+        github-cli \
+        curl \
+        bash \
+        ca-certificates \
+        jq \
+        less \
+        diffutils \
+        patch \
+        findutils \
+        grep \
+        tzdata \
+        bind-tools \
+        openssl \
+        netcat-openbsd \
+        vim \
+        ncurses \
+        ncurses-terminfo \
+        kubectx
+COPY cleanup.sh /cleanup.sh
+RUN /cleanup.sh
+
+# Verify every tool the k8s image promises. This stage IS the final
+# image's apkroot source -- the final stage copies from here, so BuildKit
+# cannot skip it.
+FROM k8s-apkroot AS k8s-verify
+# Copy static binaries into the verify stage so they're available for checks.
+COPY --from=k8s-static /opt/agent-tools /opt/agent-tools
+RUN set -eux; \
+    R=/opt/agent-tools-root; \
+    L="$R/usr/lib:$R/lib"; \
+    find_tool() { \
+        [ -f "$R/usr/bin/$1" ] && echo "$R/usr/bin/$1" && return; \
+        [ -f "$R/bin/$1" ] && echo "$R/bin/$1" && return; \
+        echo "missing: $1" >&2; exit 1; \
+    }; \
+    for tool in git ssh gh curl jq bash less diff patch find grep dig nslookup openssl vim nc kubectx kubens; do \
+        find_tool "$tool"; \
+    done; \
+    LD_LIBRARY_PATH="$L" "$(find_tool git)" --version; \
+    LD_LIBRARY_PATH="$L" "$(find_tool ssh)" -V 2>&1 || true; \
+    LD_LIBRARY_PATH="$L" "$(find_tool gh)" --version; \
+    LD_LIBRARY_PATH="$L" "$(find_tool curl)" --version; \
+    LD_LIBRARY_PATH="$L" "$(find_tool jq)" --version; \
+    LD_LIBRARY_PATH="$L" "$(find_tool bash)" --version; \
+    LD_LIBRARY_PATH="$L" "$(find_tool less)" --version; \
+    LD_LIBRARY_PATH="$L" "$(find_tool diff)" --version; \
+    LD_LIBRARY_PATH="$L" "$(find_tool patch)" --version; \
+    LD_LIBRARY_PATH="$L" "$(find_tool find)" --version; \
+    LD_LIBRARY_PATH="$L" "$(find_tool grep)" --version; \
+    LD_LIBRARY_PATH="$L" "$(find_tool dig)" -v; \
+    LD_LIBRARY_PATH="$L" "$(find_tool nslookup)" -version; \
+    LD_LIBRARY_PATH="$L" "$(find_tool openssl)" version; \
+    LD_LIBRARY_PATH="$L" "$(find_tool vim)" --version; \
+    LD_LIBRARY_PATH="$L" "$(find_tool kubectx)" --version; \
+    LD_LIBRARY_PATH="$L" "$(find_tool kubens)" --version; \
+    LD_LIBRARY_PATH="$L" "$(find_tool nc)" -h 2>&1 || true; \
+    test -f "$R/usr/share/zoneinfo/Etc/UTC"; \
+    test -f "$R/etc/ssl/cert.pem"; \
+    /opt/agent-tools/bin/kubectl version --client; \
+    /opt/agent-tools/bin/helm version; \
+    /opt/agent-tools/bin/kustomize version; \
+    /opt/agent-tools/bin/stern --version; \
+    /opt/agent-tools/bin/k9s version; \
+    /opt/agent-tools/bin/yq --version; \
+    /opt/agent-tools/bin/crane version; \
+    test -x /opt/agent-tools/bin/xdg-open
+
+FROM k8s-verify AS k8s
+LABEL org.opencontainers.image.licenses="Apache-2.0"
