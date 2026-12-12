@@ -6605,7 +6605,9 @@ components:
       description: >
         Catalog entry. List responses omit description and skill content;
         detail responses include both when available. `definitionStatus` is
-        present only for admins on extension definitions.
+        present only for admins on extension definitions. The built-in
+        `agenthive-docs` capability provides read-only access to this
+        instance's documentation and does not grant API access.
       properties:
         id: {type: string}
         tier: {type: string, enum: [core, extension]}

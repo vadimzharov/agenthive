@@ -28,6 +28,9 @@ spec:
         - namespaceSelector:
             matchLabels:
               agenthive.io/agenthive-access: "true"
+        - namespaceSelector:
+            matchLabels:
+              agenthive.io/agenthive-docs: "true"
       ports:
         - port: 8443
           protocol: TCP
