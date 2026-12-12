@@ -45,9 +45,8 @@ export function TemplateFill({ template, name, onNameChange, values, onValuesCha
   const gatewayParameter = parameter("llmGateway");
   const preselectedTemplates = useRef(new Set());
   useEffect(() => {
-    const id = template?.id;
     if (!gatewayParameter) return;
-    const gateway = gatewayToPreselect(id, gateways, values.llmGateway, preselectedTemplates.current);
+    const gateway = gatewayToPreselect(template, gateways, values.llmGateway, preselectedTemplates.current);
     if (gateway && gateway !== values.llmGateway) onValuesChange((current) => current.llmGateway ? current : { ...current, llmGateway: gateway });
   }, [template?.id, gatewayParameter, gateways, onValuesChange]);
   return <div className="space-y-4">

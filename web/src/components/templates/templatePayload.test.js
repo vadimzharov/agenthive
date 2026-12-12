@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildTemplatePayload, templateParametersFromModes } from "./templatePayload.js";
+import { buildTemplatePayload, templateInstanceWithToolboxName, templateParametersFromModes } from "./templatePayload.js";
 import { templateInstanceToForm } from "./templateForm.js";
 
 test("all parameter modes map to required and optional definitions", () => {
@@ -25,6 +25,13 @@ test("template payload strips agent names, hosts, passwords, and credential name
   const payload = buildTemplatePayload({ name: " Example ", instance: { name: "agent", serverPassword: "secret", ingressHost: "host", sshCredentialName: "key", envCredentialNames: ["x"], capabilities: { browser: { browser: { host: "host", password: "secret" } } } } });
   assert.equal(payload.name, "Example");
   assert.deepEqual(payload.instance, { capabilities: { browser: { browser: {} } } });
+});
+
+test("toolbox images keep unknown custom images and do not pin the catalog default", () => {
+  const custom = { toolsImageRepository: "custom/tools", toolsImageTag: "old", capabilities: { toolbox: { delivery: "copy" } } };
+  assert.deepEqual(templateInstanceWithToolboxName(custom, null), custom);
+  assert.deepEqual(templateInstanceWithToolboxName(custom, { name: "Minimal", isDefault: true }), { capabilities: { toolbox: { delivery: "copy" } } });
+  assert.deepEqual(templateInstanceWithToolboxName(custom, { name: "Kubernetes", isDefault: false }), { capabilities: { toolbox: { delivery: "copy", image: "Kubernetes" } } });
 });
 
 test("template form mapper round-trips all supported ordinary form fields", () => {
@@ -73,4 +80,10 @@ test("template editor payload round trips credential needs and open gateway", ()
   const editorNeeds = existing[0].needs.map((need) => ({ ...need, key: need.id, anyKeys: need.anyKeys.join(", "), envVar: "", help: need.help || "", required: false }));
   const body = buildTemplatePayload({ name: "Existing", instance: {}, credentialNeeds: editorNeeds, gatewayOpen: true });
   assert.deepEqual(body.parameters, existing);
+});
+
+test("template editor and save-as payload store toolbox catalog name rather than resolved image", () => {
+  const instance = { toolsImageRepository: "catalog/repo", toolsImageTag: "tag", capabilities: { toolbox: { delivery: "copy" } } };
+  assert.deepEqual(templateInstanceWithToolboxName(instance, "Minimal"), { capabilities: { toolbox: { delivery: "copy", image: "Minimal" } } });
+  assert.deepEqual(instance.capabilities.toolbox, { delivery: "copy" });
 });

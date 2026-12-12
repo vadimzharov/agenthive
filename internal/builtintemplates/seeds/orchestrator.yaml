@@ -1,0 +1,25 @@
+apiVersion: agenthive.io/v1alpha1
+kind: AgentTemplate
+metadata:
+  name: tpl-builtin-orchestrator
+spec:
+  name: Orchestrator
+  owner: agenthive:builtin
+  description: Create a Claude Code orchestrator that can create child agents.
+  instance:
+    agentType: claude
+    mode: persistent
+    capabilities:
+      toolbox:
+        image: Minimal
+      agenthive-access: {}
+  parameters:
+    - field: credentials
+      needs:
+        - id: model
+          label: Model API key
+          kind: env
+          anyKeys: [ANTHROPIC_API_KEY, CLAUDE_CODE_OAUTH_TOKEN]
+          help: Or log in from the terminal after creation.
+    - field: llmGateway
+    - field: tags

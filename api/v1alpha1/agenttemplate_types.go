@@ -11,7 +11,8 @@ import (
 type AgentTemplate struct {
 	metav1.TypeMeta   `json:",inline"`
 	metav1.ObjectMeta `json:"metadata,omitempty"`
-	Spec              AgentTemplateSpec `json:"spec"`
+	Spec              AgentTemplateSpec   `json:"spec"`
+	Status            AgentTemplateStatus `json:"status,omitempty"`
 }
 
 // +kubebuilder:object:root=true
@@ -19,6 +20,12 @@ type AgentTemplateList struct {
 	metav1.TypeMeta `json:",inline"`
 	metav1.ListMeta `json:"metadata,omitempty"`
 	Items           []AgentTemplate `json:"items"`
+}
+
+type AgentTemplateStatus struct {
+	BuiltInGeneration     int64  `json:"builtInGeneration,omitempty"`
+	SeededHash            string `json:"seededHash,omitempty"`
+	NewerBuiltInAvailable bool   `json:"newerBuiltInAvailable,omitempty"`
 }
 
 type AgentTemplateSpec struct {

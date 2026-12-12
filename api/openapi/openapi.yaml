@@ -4323,7 +4323,7 @@ paths:
           description: Admin-only owner subject filter.
       responses:
         "200":
-          description: Visible templates.
+          description: Visible personal, shared, and built-in templates. Hidden built-ins are visible only to admins.
           content:
             application/json:
               schema: {type: array, items: {$ref: '#/components/schemas/AgentTemplate'}}
@@ -4354,6 +4354,52 @@ paths:
         "403": {$ref: '#/components/responses/Forbidden'}
         "409": {$ref: '#/components/responses/Conflict'}
         "500": {$ref: '#/components/responses/InternalError'}
+  /api/templates/{id}/reset:
+    post:
+      operationId: resetBuiltInTemplate
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Reset a built-in template
+      description: Admin-only. Restores the embedded description, setup, and open fields while preserving hidden state.
+      tags: [Templates]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        "200": {description: Reset template, content: {application/json: {schema: {$ref: '#/components/schemas/AgentTemplate'}}}}
+        "400": {$ref: '#/components/responses/BadRequest'}
+        "403": {$ref: '#/components/responses/Forbidden'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "500": {$ref: '#/components/responses/InternalError'}
+  /api/templates/{id}/hidden:
+    put:
+      operationId: setBuiltInTemplateHidden
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Hide or show a built-in template
+      description: Admin-only. Hiding is refused while an orchestrator allowlist references the template.
+      tags: [Templates]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false, required: [hidden], properties: {hidden: {type: boolean}}}
+      responses:
+        "200": {description: Updated template, content: {application/json: {schema: {$ref: '#/components/schemas/AgentTemplate'}}}}
+        "400": {$ref: '#/components/responses/BadRequest'}
+        "403": {$ref: '#/components/responses/Forbidden'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "409": {$ref: '#/components/responses/Conflict'}
+        "500": {$ref: '#/components/responses/InternalError'}
   /api/templates/{id}:
     parameters:
       - name: id
@@ -4366,7 +4412,7 @@ paths:
       x-agenthive-access-level: user
       x-agenthive-read-only-api-key-allowed: true
       summary: Get a template
-      description: Returns a personal template to its owner or an admin, and a shared template to any user. Instance-scoped orchestrator keys in template mode receive 404 for templates outside their allowlist.
+      description: Returns a personal template to its owner or an admin, a shared template to any user, and a visible built-in template to every user. Hidden built-ins are available only to admins. Instance-scoped orchestrator keys in template mode receive 404 for templates outside their allowlist.
       tags: [Templates]
       security: [{cookieAuth: []}, {apiKeyAuth: []}]
       responses:
@@ -4384,7 +4430,7 @@ paths:
       x-agenthive-access-level: user
       x-agenthive-read-only-api-key-allowed: false
       summary: Update a template
-      description: Replaces a personal template owned by the caller; only admins can edit shared templates or change sharing. Validation failures, including passwords, explicit hostnames, inaccessible saved configs, and name-based credential or saved-config references, return 400.
+      description: Updates a personal template owned by the caller or a built-in template as an admin. Only admins can edit shared templates or change sharing. Built-in names and sharing are fixed. Validation failures, including passwords, explicit hostnames, inaccessible saved configs, and name-based credential or saved-config references, return 400.
       tags: [Templates]
       security: [{cookieAuth: []}, {apiKeyAuth: []}]
       requestBody:
@@ -4409,7 +4455,7 @@ paths:
       x-agenthive-access-level: user
       x-agenthive-read-only-api-key-allowed: false
       summary: Delete a template
-      description: Deletes a personal template owned by the caller; only admins can delete shared templates. Returns 409 while any orchestrator allowlist references it, naming visible orchestrators and counting hidden ones.
+      description: Deletes a personal template owned by the caller; only admins can delete shared templates. Built-in templates return 409 with guidance to hide them. Returns 409 while any orchestrator allowlist references a deletable template.
       tags: [Templates]
       security: [{cookieAuth: []}, {apiKeyAuth: []}]
       responses:
@@ -9367,7 +9413,7 @@ components:
           items: {$ref: '#/components/schemas/AgentTemplateParameter'}
     AgentTemplate:
       type: object
-      required: [id, name, owner, shared, description, instance, parameters, updatedBy, updatedAt, usedBy]
+      required: [id, name, owner, shared, description, instance, parameters, updatedBy, updatedAt, usedBy, builtIn, edited, hidden, newerBuiltInAvailable]
       properties:
         id: {type: string, description: Random stable template ID.}
         name: {type: string}
@@ -9387,6 +9433,10 @@ components:
           type: array
           items: {type: string}
           description: Visible orchestrators whose template allowlist includes this template.
+        builtIn: {type: boolean}
+        edited: {type: boolean}
+        hidden: {type: boolean}
+        newerBuiltInAvailable: {type: boolean}
     AgentTemplateParameter:
       type: object
       additionalProperties: false

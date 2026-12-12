@@ -1,0 +1,25 @@
+apiVersion: agenthive.io/v1alpha1
+kind: AgentTemplate
+metadata:
+  name: tpl-builtin-developer
+spec:
+  name: Developer
+  owner: agenthive:builtin
+  description: Create an opencode agent for any SSH Git repository.
+  instance:
+    agentType: opencode
+    mode: persistent
+  parameters:
+    - field: repos
+    - field: credentials
+      needs:
+        - id: git
+          label: SSH key for the repository
+          kind: ssh
+        - id: model
+          label: Model API key
+          kind: env
+          anyKeys: [LLM_API_KEY, ANTHROPIC_API_KEY, OPENAI_API_KEY]
+          help: Use an LLM gateway or log in from the terminal.
+    - field: llmGateway
+    - field: tags

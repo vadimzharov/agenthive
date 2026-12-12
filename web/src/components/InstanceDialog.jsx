@@ -48,10 +48,10 @@ import { eventTargetIsAgentPickerPopup, resolveSelectionForMode } from "../lib/a
 import { ParametersStep } from "./templates/ParametersStep";
 import { templateInstanceToForm } from "./templates/templateForm.js";
 import { specToForm } from "./instance-dialog/specToForm.js";
-import { buildTemplatePayload } from "./templates/templatePayload.js";
+import { buildTemplatePayload, templateInstanceWithToolboxName } from "./templates/templatePayload.js";
 import { TemplatePicker } from "./templates/TemplatePicker.jsx";
 import { TemplateFill } from "./templates/TemplateFill.jsx";
-import { buildTemplateDeployBody, missingRequiredTemplateCredentials, templateUseReason } from "./templates/templateUse.js";
+import { buildTemplateDeployBody, initialTemplateParameters, missingRequiredTemplateCredentials, templateUseReason } from "./templates/templateUse.js";
 import { customiseTemplate } from "./templates/templateCustomise.js";
 import { SaveAsTemplateDialog } from "./templates/SaveAsTemplateDialog.jsx";
 
@@ -385,7 +385,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const allowHostnames = isAdmin || (gatingSettings && gatingSettings.allowHostnameOverrides);
   const allowBuildkit = isAdmin || (gatingSettings && gatingSettings.allowBuildkit);
   const allowSandbox = isAdmin || (gatingSettings && gatingSettings.allowK8sSandbox);
-  const templateBlockedReason = templateUseReason(selectedTemplate, { user, gatingSettings });
+  const templateBlockedReason = templateUseReason(selectedTemplate, { user, gatingSettings, toolboxImages: harnessToolImages });
 
   useEffect(() => {
     if (open && !instance && !templateMode) api.listTemplates().then(setAvailableTemplates).catch(() => setAvailableTemplates([]));
@@ -541,8 +541,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         if (instance) {
           const s = instance.spec;
           const match = imgs.find((img) => img.repository === s.toolsImageRepository && img.tag === s.toolsImageTag);
+          const namedMatch = imgs.find((img) => img.name === s.capabilities?.toolbox?.image);
           setSelectedHarnessImage(
-            match ? match.name : s.toolsImageRepository || s.toolsImageTag ? CUSTOM_HARNESS_IMAGE : ""
+            namedMatch?.name || (match ? match.name : s.toolsImageRepository || s.toolsImageTag ? CUSTOM_HARNESS_IMAGE : "")
           );
         } else {
           const def = imgs.find((img) => img.isDefault);
@@ -768,6 +769,12 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     });
   }
 
+  function buildTemplateInstancePayload() {
+    const payload = buildPayload(true);
+    const selected = harnessToolImages.find((image) => image.name === selectedHarnessImage);
+    return templateInstanceWithToolboxName(payload, selected);
+  }
+
   function buildPayload(forCreate) {
     // Terminal-only definitions expose ingress through their terminal surface.
     const terminalOnly = activeDefinition?.interactive?.web !== true;
@@ -918,7 +925,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     if (templateMode) {
       setSubmitting(true);
       try {
-        const instancePayload = buildPayload(true);
+        const instancePayload = buildTemplateInstancePayload();
         const template = buildTemplatePayload({
           ...templateDetails,
           instance: instancePayload,
@@ -1313,7 +1320,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         {createView === "template" ? <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
           <div className="flex items-center gap-3 px-5 pt-4"><h2 className="shrink-0 text-[17px] font-semibold">New instance</h2><div className="inline-flex rounded-md border border-border p-0.5"><button type="button" className="rounded px-2 py-1 text-xs text-muted-foreground" onClick={() => setCreateView("blank")}>Blank</button><button type="button" className="rounded bg-accent/15 px-2 py-1 text-xs text-accent">From template</button></div><span className="ml-auto"/></div>
           <div className="min-h-0 flex-1 overflow-y-auto p-5">
-          {selectedTemplate ? <TemplateFill template={selectedTemplate} name={form.name} onNameChange={(name) => setForm((current) => ({ ...current, name }))} values={templateValues} onValuesChange={setTemplateValues} onChangeTemplate={() => setSelectedTemplate(null)} reason={templateBlockedReason} nameError={error?.startsWith("An agent named") ? error : ""} credentials={creds} gateways={llmEndpoints} showRequiredErrors={showTemplateRequiredErrors}/> : <><h2 className="mb-1 text-base font-semibold">Pick a template</h2><p className="mb-4 text-sm text-muted-foreground">The template decides the setup. You give the agent a name and fill in its open fields.</p><TemplatePicker templates={availableTemplates} user={user} gatingSettings={gatingSettings} selectedId={selectedTemplate?.id} onSelect={(template) => { setTemplateValues({}); setShowTemplateRequiredErrors(false); setSelectedTemplate(template); }}/></>}
+          {selectedTemplate ? <TemplateFill template={selectedTemplate} name={form.name} onNameChange={(name) => setForm((current) => ({ ...current, name }))} values={templateValues} onValuesChange={setTemplateValues} onChangeTemplate={() => setSelectedTemplate(null)} reason={templateBlockedReason} nameError={error?.startsWith("An agent named") ? error : ""} credentials={creds} gateways={llmEndpoints} showRequiredErrors={showTemplateRequiredErrors}/> : <><h2 className="mb-1 text-base font-semibold">Pick a template</h2><p className="mb-4 text-sm text-muted-foreground">The template decides the setup. You give the agent a name and fill in its open fields.</p><TemplatePicker templates={availableTemplates} user={user} gatingSettings={gatingSettings} toolboxImages={harnessToolImages} selectedId={selectedTemplate?.id} onSelect={(template) => { setTemplateValues(initialTemplateParameters(template)); setShowTemplateRequiredErrors(false); setSelectedTemplate(template); }}/></>}
           {error && !error.startsWith("An agent named") && <p role="alert" className="mt-3 text-sm text-destructive">{error}</p>}
           </div><div className="flex justify-end gap-2 border-t border-border px-5 py-3"><Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>Cancel</Button>{selectedTemplate && <Button type="button" variant="secondary" onClick={customiseCurrentTemplate}>Customise…</Button>}<Button type="submit" disabled={submitting || !selectedTemplate || !!templateBlockedReason}>{submitting ? "Checking…" : "Create"}</Button></div>
         </form> : <form onSubmit={handleSubmit} className="sm:flex sm:min-h-0 sm:flex-1 sm:flex-col">
@@ -1346,7 +1353,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                   <p className="mb-4 text-[13px] text-muted-foreground">{stepIntros[STEPS[activeStep].id]}</p>
                 {templateMode && activeStep === 0 && <div className="mb-5 space-y-3 rounded-md border border-border p-3">
                   <Field label="Description" hint="Shown in the template list."><Input value={templateDetails.description} onChange={(e) => setTemplateDetails((d) => ({ ...d, description: e.target.value }))}/></Field>
-                  <Field label="Access" hint={!isAdmin ? "Only admins can share templates." : "Choose who can see this template."}><div className="inline-flex rounded-md border border-border" role="group" aria-label="Template access"><button type="button" disabled={!isAdmin} aria-pressed={!templateDetails.shared} className={`px-3 py-1.5 text-sm ${!templateDetails.shared ? "bg-accent/15 text-accent" : "text-muted-foreground"}`} onClick={() => setTemplateDetails((d) => ({ ...d, shared: false }))}>Personal</button><button type="button" disabled={!isAdmin} aria-pressed={templateDetails.shared} className={`border-l border-border px-3 py-1.5 text-sm ${templateDetails.shared ? "bg-accent/15 text-accent" : "text-muted-foreground"}`} onClick={() => setTemplateDetails((d) => ({ ...d, shared: true }))}>Shared</button></div>{!isAdmin && <p className="mt-1 text-xs text-muted-foreground">Only admins can share templates.</p>}</Field>
+                  <Field label="Access" hint={!isAdmin ? "Only admins can share templates." : "Choose who can see this template."}><div className="inline-flex rounded-md border border-border" role="group" aria-label="Template access"><button type="button" disabled={!isAdmin || !!templateMode?.template?.builtIn} aria-pressed={!templateDetails.shared} className={`px-3 py-1.5 text-sm ${!templateDetails.shared ? "bg-accent/15 text-accent" : "text-muted-foreground"}`} onClick={() => setTemplateDetails((d) => ({ ...d, shared: false }))}>Personal</button><button type="button" disabled={!isAdmin || !!templateMode?.template?.builtIn} aria-pressed={templateDetails.shared} className={`border-l border-border px-3 py-1.5 text-sm ${templateDetails.shared ? "bg-accent/15 text-accent" : "text-muted-foreground"}`} onClick={() => setTemplateDetails((d) => ({ ...d, shared: true }))}>Shared</button></div>{templateMode?.template?.builtIn ? <p className="mt-1 text-xs text-muted-foreground">Built-in templates cannot be renamed or shared.</p> : !isAdmin && <p className="mt-1 text-xs text-muted-foreground">Only admins can share templates.</p>}</Field>
                 </div>}
                 {templateMode && STEPS[activeStep].id === "parameters" && <ParametersStep value={parameterModes} onChange={setParameterModes} form={form} setForm={setForm} repoRows={parameterRepoRows} setRepoRows={setParameterRepoRows} credentialNeeds={templateCredentialNeeds} onCredentialNeedsChange={setTemplateCredentialNeeds} gatewayOpen={templateGatewayOpen} onGatewayOpenChange={setTemplateGatewayOpen}/>}
                 {STEPS[activeStep].id === "review" && (
@@ -2209,7 +2216,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
           </DialogStepper>
         </form>}
       </DialogContent>
-      <SaveAsTemplateDialog open={saveAsOpen} onOpenChange={setSaveAsOpen} instanceId={editingId || undefined} user={user} payload={() => buildTemplatePayload({ name: "Setup", instance: buildPayload(true), modes: {}, parameters: [] })} onCreated={(template, openParameters) => {
+      <SaveAsTemplateDialog open={saveAsOpen} onOpenChange={setSaveAsOpen} instanceId={editingId || undefined} user={user} payload={() => buildTemplatePayload({ name: "Setup", instance: buildTemplateInstancePayload(), modes: {}, parameters: [] })} onCreated={(template, openParameters) => {
         if (openParameters) setCreatedTemplate(template);
       }}/>
       {createdTemplate && <InstanceDialog open onOpenChange={(next) => !next && setCreatedTemplate(null)} user={user} instance={{ spec: createdTemplate.instance }} templateMode={{ template: createdTemplate, initialStep: "parameters", onSaved: async (payload) => { const updated = await api.updateTemplate(createdTemplate.id, payload); setCreatedTemplate(null); return updated; }}}/>}

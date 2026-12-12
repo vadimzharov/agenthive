@@ -542,6 +542,9 @@ func TestSaveInstanceAsTemplateRouter(t *testing.T) {
 	f.SetTemplateClient(fake.NewClientBuilder().WithScheme(scheme).Build(), ownershipTestNS)
 	f.provisioner.SetAgentSettings(f.agentSettings)
 	f.agentSettings.SetDefaultToolsImage("example.com/agent-tools", "test")
+	if err := f.agentSettings.SetHarnessToolImages(context.Background(), []instances.HarnessToolImage{{Name: "Minimal", Repository: "example.com/agent-tools", Tag: "test", IsDefault: true}}); err != nil {
+		t.Fatal(err)
+	}
 	f.agentSettings.SetDefaultRuntimeImage("example.com/agent-runtime", "test")
 	f.authMode = AuthModeLocal
 	f.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:alice", Role: "user", Via: "local"}}

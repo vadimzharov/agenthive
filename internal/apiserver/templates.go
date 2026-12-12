@@ -19,6 +19,8 @@ import (
 
 	v1alpha1 "github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/actor"
+	"github.com/vadimzharov/agenthive/internal/builtintemplates"
+	"github.com/vadimzharov/agenthive/internal/crdseed"
 	"github.com/vadimzharov/agenthive/internal/credentials"
 	"github.com/vadimzharov/agenthive/internal/instances"
 	corev1 "k8s.io/api/core/v1"
@@ -30,16 +32,20 @@ import (
 )
 
 type templateResponse struct {
-	ID          string                            `json:"id"`
-	Name        string                            `json:"name"`
-	Owner       string                            `json:"owner"`
-	Shared      bool                              `json:"shared"`
-	Description string                            `json:"description"`
-	Instance    json.RawMessage                   `json:"instance"`
-	Parameters  []v1alpha1.AgentTemplateParameter `json:"parameters"`
-	UpdatedBy   string                            `json:"updatedBy"`
-	UpdatedAt   *metav1.Time                      `json:"updatedAt"`
-	UsedBy      []string                          `json:"usedBy"`
+	ID                    string                            `json:"id"`
+	Name                  string                            `json:"name"`
+	Owner                 string                            `json:"owner"`
+	Shared                bool                              `json:"shared"`
+	Description           string                            `json:"description"`
+	Instance              json.RawMessage                   `json:"instance"`
+	Parameters            []v1alpha1.AgentTemplateParameter `json:"parameters"`
+	UpdatedBy             string                            `json:"updatedBy"`
+	UpdatedAt             *metav1.Time                      `json:"updatedAt"`
+	UsedBy                []string                          `json:"usedBy"`
+	BuiltIn               bool                              `json:"builtIn"`
+	Edited                bool                              `json:"edited"`
+	Hidden                bool                              `json:"hidden"`
+	NewerBuiltInAvailable bool                              `json:"newerBuiltInAvailable"`
 }
 
 type templateRequest struct {
@@ -407,14 +413,19 @@ func templateOut(t v1alpha1.AgentTemplate) templateResponse {
 		// A template with no open fields lists them as [], never null.
 		parameters = []v1alpha1.AgentTemplateParameter{}
 	}
-	return templateResponse{ID: strings.TrimPrefix(t.Name, "tpl-"), Name: t.Spec.Name, Owner: t.Spec.Owner, Shared: t.Spec.Shared, Description: t.Spec.Description, Instance: append(json.RawMessage(nil), t.Spec.Instance.Raw...), Parameters: parameters, UpdatedBy: t.Spec.UpdatedBy, UpdatedAt: t.Spec.UpdatedAt, UsedBy: []string{}}
+	return templateResponse{ID: strings.TrimPrefix(t.Name, "tpl-"), Name: t.Spec.Name, Owner: t.Spec.Owner, Shared: t.Spec.Shared, Description: t.Spec.Description, Instance: append(json.RawMessage(nil), t.Spec.Instance.Raw...), Parameters: parameters, UpdatedBy: t.Spec.UpdatedBy, UpdatedAt: t.Spec.UpdatedAt, UsedBy: []string{}, BuiltIn: builtintemplates.IsBuiltIn(&t), Edited: builtintemplates.IsEdited(&t), Hidden: builtintemplates.IsHidden(&t), NewerBuiltInAvailable: t.Status.NewerBuiltInAvailable}
 }
 func (s *Server) templateVisible(r *http.Request, t v1alpha1.AgentTemplate) bool {
 	id := identityFromContext(r.Context())
 	if id.APIKeyScope == "instance" {
-		return t.Spec.Shared || instances.EffectiveOwner(t.Spec.Owner) == instances.EffectiveOwner(id.Subject)
+		return t.Spec.Shared || builtintemplates.IsBuiltIn(&t) || instances.EffectiveOwner(t.Spec.Owner) == instances.EffectiveOwner(id.Subject)
 	}
-	return roleFromContext(r.Context()) == "admin" || t.Spec.Shared || instances.EffectiveOwner(t.Spec.Owner) == instances.EffectiveOwner(id.Subject)
+	return roleFromContext(r.Context()) == "admin" || t.Spec.Shared || builtintemplates.IsBuiltIn(&t) || instances.EffectiveOwner(t.Spec.Owner) == instances.EffectiveOwner(id.Subject)
+}
+
+func hiddenTemplateUsableByRequest(r *http.Request) bool {
+	id := identityFromContext(r.Context())
+	return id.APIKeyScope != "instance" && roleFromContext(r.Context()) == "admin"
 }
 
 type templateDeployBody struct {
@@ -697,7 +708,7 @@ func (s *Server) decodeCreateRequest(w http.ResponseWriter, r *http.Request) (in
 	if byID {
 		var err error
 		tpl, err = s.getTemplate(r.Context(), "tpl-"+body.TemplateID)
-		if apierrors.IsNotFound(err) || err == nil && !s.templateVisible(r, *tpl) {
+		if apierrors.IsNotFound(err) || err == nil && (builtintemplates.IsHidden(tpl) && !hiddenTemplateUsableByRequest(r) || !s.templateVisible(r, *tpl)) {
 			writeError(w, 404, errors.New("template not found"))
 			return instances.CreateRequest{}, false
 		}
@@ -714,8 +725,15 @@ func (s *Server) decodeCreateRequest(w http.ResponseWriter, r *http.Request) (in
 		id := identityFromContext(r.Context())
 		own := []v1alpha1.AgentTemplate{}
 		shared := []v1alpha1.AgentTemplate{}
+		builtins := []v1alpha1.AgentTemplate{}
 		for _, item := range list.Items {
 			if strings.EqualFold(item.Spec.Name, body.Template) {
+				if builtintemplates.IsBuiltIn(&item) {
+					if !builtintemplates.IsHidden(&item) || hiddenTemplateUsableByRequest(r) {
+						builtins = append(builtins, item)
+					}
+					continue
+				}
 				if !item.Spec.Shared && instances.EffectiveOwner(item.Spec.Owner) == instances.EffectiveOwner(id.Subject) {
 					own = append(own, item)
 				} else if item.Spec.Shared {
@@ -728,6 +746,9 @@ func (s *Server) decodeCreateRequest(w http.ResponseWriter, r *http.Request) (in
 			matches = shared
 		}
 		if len(matches) == 0 {
+			matches = builtins
+		}
+		if len(matches) == 0 {
 			writeError(w, 404, errors.New("template not found"))
 			return instances.CreateRequest{}, false
 		}
@@ -736,6 +757,10 @@ func (s *Server) decodeCreateRequest(w http.ResponseWriter, r *http.Request) (in
 			return instances.CreateRequest{}, false
 		}
 		tpl = &matches[0]
+	}
+	if allowed, restricted := s.instanceTemplateAllowed(r, strings.TrimPrefix(tpl.Name, "tpl-")); restricted && !allowed {
+		writeError(w, http.StatusNotFound, errors.New("template not found"))
+		return instances.CreateRequest{}, false
 	}
 	var req instances.CreateRequest
 	d := json.NewDecoder(bytes.NewReader(tpl.Spec.Instance.Raw))
@@ -867,12 +892,15 @@ func (s *Server) handleListTemplates(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for _, t := range list.Items {
+		if builtintemplates.IsHidden(&t) && !hiddenTemplateUsableByRequest(r) {
+			continue
+		}
 		if instanceKey {
 			if allowed, restricted := s.instanceTemplateAllowed(r, strings.TrimPrefix(t.Name, "tpl-")); restricted && allowed {
 				item := templateOut(t)
 				item.UsedBy = usedByOrEmpty(usage[strings.TrimPrefix(t.Name, "tpl-")])
 				out = append(out, item)
-			} else if !restricted && (t.Spec.Shared || instances.EffectiveOwner(t.Spec.Owner) == instances.EffectiveOwner(id.Subject)) {
+			} else if !restricted && (t.Spec.Shared || builtintemplates.IsBuiltIn(&t) || instances.EffectiveOwner(t.Spec.Owner) == instances.EffectiveOwner(id.Subject)) {
 				item := templateOut(t)
 				item.UsedBy = usedByOrEmpty(usage[strings.TrimPrefix(t.Name, "tpl-")])
 				out = append(out, item)
@@ -883,7 +911,7 @@ func (s *Server) handleListTemplates(w http.ResponseWriter, r *http.Request) {
 				item.UsedBy = usedByOrEmpty(usage[strings.TrimPrefix(t.Name, "tpl-")])
 				out = append(out, item)
 			}
-		} else if t.Spec.Shared || instances.EffectiveOwner(t.Spec.Owner) == instances.EffectiveOwner(id.Subject) {
+		} else if t.Spec.Shared || builtintemplates.IsBuiltIn(&t) || instances.EffectiveOwner(t.Spec.Owner) == instances.EffectiveOwner(id.Subject) {
 			item := templateOut(t)
 			item.UsedBy = usedByOrEmpty(usage[strings.TrimPrefix(t.Name, "tpl-")])
 			out = append(out, item)
@@ -900,7 +928,7 @@ func (s *Server) handleGetTemplate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	t, err := s.getTemplate(r.Context(), "tpl-"+r.PathValue("id"))
-	if apierrors.IsNotFound(err) || err == nil && !s.templateVisible(r, *t) {
+	if apierrors.IsNotFound(err) || err == nil && (builtintemplates.IsHidden(t) && !hiddenTemplateUsableByRequest(r) || !s.templateVisible(r, *t)) {
 		writeError(w, 404, errors.New("template not found"))
 		return
 	}
@@ -985,6 +1013,23 @@ func (s *Server) handleSaveInstanceAsTemplate(w http.ResponseWriter, r *http.Req
 	if err != nil {
 		writeError(w, 500, err)
 		return
+	}
+	if raw, ok := create.Capabilities["toolbox"]; ok {
+		var settings map[string]json.RawMessage
+		if json.Unmarshal(raw, &settings) != nil {
+			writeError(w, 400, errors.New("toolbox settings are invalid"))
+			return
+		}
+		if s.agentSettings == nil {
+			writeError(w, 500, errors.New("toolbox catalog is not configured"))
+			return
+		}
+		images, err := s.agentSettings.GetHarnessToolImages(r.Context())
+		if err != nil {
+			writeError(w, 500, err)
+			return
+		}
+		normalizeTemplateToolbox(&create, images)
 	}
 	if body.Shared {
 		create.RestoreConfigFromID = ""
@@ -1153,12 +1198,20 @@ func (s *Server) handleUpdateTemplate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	admin := roleFromContext(r.Context()) == "admin"
-	if (!t.Spec.Shared && instances.EffectiveOwner(t.Spec.Owner) != instances.EffectiveOwner(identityFromContext(r.Context()).Subject)) || t.Spec.Shared && !admin {
+	if builtintemplates.IsBuiltIn(t) && !admin {
+		writeError(w, 403, errors.New("editing built-in templates requires admin"))
+		return
+	}
+	if !builtintemplates.IsBuiltIn(t) && ((!t.Spec.Shared && instances.EffectiveOwner(t.Spec.Owner) != instances.EffectiveOwner(identityFromContext(r.Context()).Subject)) || t.Spec.Shared && !admin) {
 		writeError(w, 404, errors.New("template not found"))
 		return
 	}
 	req, ok := s.decodeTemplateRequest(w, r)
 	if !ok {
+		return
+	}
+	if builtintemplates.IsBuiltIn(t) && (req.Name != t.Spec.Name || req.Shared != t.Spec.Shared) {
+		writeError(w, 400, errors.New("built-in template name and sharing are fixed"))
 		return
 	}
 	if req.Shared != t.Spec.Shared && !admin {
@@ -1213,6 +1266,10 @@ func (s *Server) handleDeleteTemplate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	admin := roleFromContext(r.Context()) == "admin"
+	if builtintemplates.IsBuiltIn(t) {
+		writeError(w, 409, errors.New("built-in templates cannot be deleted; hide the template instead"))
+		return
+	}
 	if (!t.Spec.Shared && instances.EffectiveOwner(t.Spec.Owner) != instances.EffectiveOwner(identityFromContext(r.Context()).Subject)) || t.Spec.Shared && !admin {
 		writeError(w, 404, errors.New("template not found"))
 		return
@@ -1243,4 +1300,141 @@ func templateDeleteConflictMessage(visible []string, hidden int) string {
 		message += fmt.Sprintf(" and %d other agent(s)", hidden)
 	}
 	return message
+}
+
+func normalizeTemplateToolbox(create *instances.CreateRequest, images []instances.HarnessToolImage) {
+	raw, ok := create.Capabilities["toolbox"]
+	if !ok {
+		return
+	}
+	var settings map[string]json.RawMessage
+	if json.Unmarshal(raw, &settings) != nil || settings == nil {
+		return
+	}
+	var match *instances.HarnessToolImage
+	for _, image := range images {
+		if image.Repository == create.ToolsImageRepository && image.Tag == create.ToolsImageTag || create.ToolsImageRepository == "" && create.ToolsImageTag == "" && image.IsDefault {
+			match = &image
+			break
+		}
+	}
+	if match == nil {
+		return
+	}
+	if match.IsDefault {
+		delete(settings, "image")
+	} else {
+		settings["image"], _ = json.Marshal(match.Name)
+	}
+	create.ToolsImageRepository, create.ToolsImageTag = "", ""
+	create.Capabilities["toolbox"], _ = json.Marshal(settings)
+}
+
+func (s *Server) handleResetTemplate(w http.ResponseWriter, r *http.Request) {
+	if !s.templateClientOrFail(w) {
+		return
+	}
+	if roleFromContext(r.Context()) != "admin" {
+		writeError(w, 403, errors.New("resetting built-in templates requires admin"))
+		return
+	}
+	t, err := s.getTemplate(r.Context(), "tpl-"+r.PathValue("id"))
+	if apierrors.IsNotFound(err) {
+		writeError(w, 404, errors.New("template not found"))
+		return
+	}
+	if err != nil {
+		writeError(w, 500, err)
+		return
+	}
+	if !builtintemplates.IsBuiltIn(t) {
+		writeError(w, 400, errors.New("only built-in templates can be reset"))
+		return
+	}
+	spec, baseline, ok := builtintemplates.ResetTemplateSpec(strings.TrimPrefix(t.Name, "tpl-builtin-"))
+	if !ok {
+		writeError(w, 404, errors.New("built-in template seed not found"))
+		return
+	}
+	t.Spec = spec
+	if t.Annotations == nil {
+		t.Annotations = map[string]string{}
+	}
+	t.Annotations[crdseed.SeededSpecHashAnnotation] = baseline
+	t.Annotations[crdseed.SeededSpecHashSourceAnnotation] = "live"
+	now := metav1.NewTime(time.Now().UTC())
+	t.Spec.UpdatedAt = &now
+	t.Spec.UpdatedBy = actor.From(r.Context())
+	if err := s.templateClient.Update(r.Context(), t); err != nil {
+		writeError(w, 500, err)
+		return
+	}
+	t.Status.NewerBuiltInAvailable = false
+	if err := s.templateClient.Status().Update(r.Context(), t); err != nil {
+		writeError(w, 500, err)
+		return
+	}
+	writeJSON(w, 200, templateOut(*t))
+}
+
+func (s *Server) handleSetTemplateHidden(w http.ResponseWriter, r *http.Request) {
+	if !s.templateClientOrFail(w) {
+		return
+	}
+	if roleFromContext(r.Context()) != "admin" {
+		writeError(w, 403, errors.New("changing built-in visibility requires admin"))
+		return
+	}
+	var body struct {
+		Hidden *bool `json:"hidden"`
+	}
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&body); err != nil {
+		writeError(w, 400, err)
+		return
+	}
+	if body.Hidden == nil {
+		writeError(w, http.StatusBadRequest, errors.New("hidden is required"))
+		return
+	}
+	t, err := s.getTemplate(r.Context(), "tpl-"+r.PathValue("id"))
+	if apierrors.IsNotFound(err) {
+		writeError(w, 404, errors.New("template not found"))
+		return
+	}
+	if err != nil {
+		writeError(w, 500, err)
+		return
+	}
+	if !builtintemplates.IsBuiltIn(t) {
+		writeError(w, 400, errors.New("visibility can only be changed for built-in templates"))
+		return
+	}
+	if *body.Hidden {
+		used, hidden, err := s.templateOrchestratorUsage(r, strings.TrimPrefix(t.Name, "tpl-"))
+		if err != nil {
+			writeError(w, 500, err)
+			return
+		}
+		if len(used) > 0 || hidden > 0 {
+			writeError(w, 409, errors.New(templateDeleteConflictMessage(used, hidden)))
+			return
+		}
+	}
+	if t.Annotations == nil {
+		t.Annotations = map[string]string{}
+	}
+	if *body.Hidden {
+		t.Annotations[builtintemplates.HiddenAnnotation] = "true"
+	} else {
+		delete(t.Annotations, builtintemplates.HiddenAnnotation)
+	}
+	if err := s.templateClient.Update(r.Context(), t); err != nil {
+		writeError(w, 500, err)
+		return
+	}
+	item := templateOut(*t)
+	item.UsedBy = s.templateOrchestrators(r, strings.TrimPrefix(t.Name, "tpl-"))
+	writeJSON(w, 200, item)
 }
