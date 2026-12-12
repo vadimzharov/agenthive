@@ -1,10 +1,9 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { api } from "../../lib/api.js";
-import { formatCPU, formatMemory, formatPodCount, RANGE_MS, showsResourceRequests } from "../../lib/metrics.js";
+import { formatCPU, formatMemory, formatPodCount, initialMetricsRange, showsResourceRequests } from "../../lib/metrics.js";
 import { MetricsChart } from "./MetricsChart.jsx";
 
 const RANGES = ["1h", "6h", "24h", "7d"];
-const dt = (v) => v ? new Date(v).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "—";
 
 export function MetricsTab({ instance, status }) {
   const id = instance.spec.id;
@@ -12,6 +11,7 @@ export function MetricsTab({ instance, status }) {
   const finished = isTask && ["Succeeded", "Failed"].includes(instance.taskStatus);
   const [range, setRange] = useState(finished ? "7d" : "24h");
   const [rangeTouched, setRangeTouched] = useState(false);
+  const [rangeDecided, setRangeDecided] = useState(false);
   const [liveStatus, setLiveStatus] = useState(status);
   const [payload, setPayload] = useState(null);
   const [error, setError] = useState("");
@@ -51,27 +51,29 @@ export function MetricsTab({ instance, status }) {
   }, [payload]);
   const samples = (payload?.series || []).flatMap((s) => s.points || []);
   const first = samples.length ? samples.reduce((a, p) => +new Date(a.t) < +new Date(p.t) ? a : p).t : null;
+  // Decide the default range exactly once, when the first metrics payload arrives,
+  // so a young agent opens on 1 h and a second payload (refresh) doesn't override it.
   useEffect(() => {
-    if (!rangeTouched && !finished && first && Date.now() - +new Date(first) < RANGE_MS["1h"]) setRange("1h");
-  }, [first, finished, rangeTouched]);
+    if (rangeDecided || rangeTouched || payload === null) return;
+    const suggested = initialMetricsRange({ finished, firstSampleAt: first });
+    if (suggested) setRange(suggested);
+    setRangeDecided(true);
+  }, [payload, finished, first, rangeDecided, rangeTouched]);
   const hasHistory = samples.length > 0;
   const collecting = liveStatus?.collecting === true;
   const unavailable = liveStatus?.available === false || payload?.available === false;
   const reason = liveStatus?.reason || payload?.reason;
   const currentUnavailable = unavailable && !hasHistory;
-  const since = status?.lastCollection?.at || first;
   const unit = (n, fmt) => n == null || Number(n) <= 0 ? "none" : fmt(n);
   return <div className="h-full overflow-y-auto px-6 py-5">
     <div className="mx-auto max-w-7xl space-y-4">
-      {collecting && <div className="rounded-lg border border-sky-500/40 bg-sky-500/10 px-4 py-3 text-xs text-sky-300">Collecting since {dt(since)}. Metrics are kept from the moment the feature was turned on; there's no history from before it.</div>}
-      {unavailable && hasHistory && <div className="rounded-lg border border-amber-500/50 bg-amber-500/10 px-4 py-3 text-xs text-amber-300">⚠ Not collecting since {dt(liveStatus?.lastCollection?.at)}: metrics-server is not reachable. The history below is kept, and collection resumes on its own when metrics-server answers again.</div>}
+      {unavailable && hasHistory && <div className="rounded-lg border border-amber-500/50 bg-amber-500/10 px-4 py-3 text-xs text-amber-300">⚠ Not collecting since {liveStatus?.lastCollection?.at ? new Date(liveStatus.lastCollection.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "—"}: metrics-server is not reachable. The history below is kept, and collection resumes on its own when metrics-server answers again.</div>}
       {currentUnavailable ? <div className="flex min-h-56 flex-col items-center justify-center rounded-xl border border-dashed border-border text-center"><div className="text-2xl text-muted-foreground">⊘</div><h2 className="mt-3 text-sm font-semibold">Metrics are unavailable</h2><p className="mt-2 text-xs text-muted-foreground">metrics-server is not installed or not reachable, so AgentHive can't collect CPU and memory use.</p><p className="mt-2 max-w-xl font-mono text-[11px] text-muted-foreground">reason: {reason || "metrics.k8s.io is unavailable"}</p><p className="mt-3 text-xs"><a className="text-amber-400 hover:underline" href="/docs/admin/install/">How to install metrics-server</a> · <a className="text-amber-400 hover:underline" href="/docs/use/agent-page/">About agent metrics</a></p></div>
       : <>
-        {!collecting && first && Date.now() - +new Date(first) < RANGE_MS["1h"] && <div className="rounded-lg border border-sky-500/40 bg-sky-500/10 px-4 py-3 text-xs text-sky-300">Collecting since {dt(first)}. Metrics are kept from the moment the feature was turned on; there's no history from before it.</div>}
         <div className="flex flex-wrap items-center justify-between gap-3"><div className="inline-flex overflow-hidden rounded-md border border-border">{RANGES.map((r) => <button key={r} className={`px-3 py-1.5 text-xs ${range === r ? "bg-amber-500/15 font-semibold text-amber-300" : "text-muted-foreground hover:text-foreground"}`} onClick={() => { setRangeTouched(true); setRange(r); }}>{r === "1h" ? "1 hour" : r === "6h" ? "6 hours" : r === "24h" ? "24 hours" : "7 days"}</button>)}</div><span className="text-[11px] text-muted-foreground">from {liveStatus?.source || "metrics-server"} · every {liveStatus?.interval || "1m"} · kept {liveStatus?.retention || "7d"}</span></div>
         <div className="flex gap-4 text-[10px] text-muted-foreground"><span><i className="mr-1 inline-block w-5 border-t border-dashed border-red-400"/>limit</span><span><i className="mr-1 inline-block w-5 border-t border-dotted"/>request</span>{range === "7d" && <span>//// no samples (agent stopped)</span>}{payload?.truncated && <span className="text-amber-400">History is truncated to the newest samples that fit.</span>}</div>
         {error && <div className="text-sm text-destructive">Failed to load metrics: {error}</div>}
-        {!error && !groups.length && !collecting && <div className="rounded-lg border border-dashed border-border p-8 text-center text-sm text-muted-foreground">No metrics have been collected for this agent yet.</div>}
+        {!error && !groups.length && <div className="rounded-lg border border-dashed border-border p-8 text-center text-sm text-muted-foreground">{collecting ? "Metrics were just turned on; the first sample arrives within a minute." : "No metrics have been collected for this agent yet."}</div>}
         {groups.map(({ component, series }) => {
           const label = component === "agent" || component === "task" ? isTask ? "Task pod" : "Agent pod" : component === "buildkit" ? "BuildKit" : component === "clone" || component === "clone-job" ? "Clone job" : component;
           const pods = [...new Set(series.flatMap((s) => s.runs.map((r) => r.pod).concat(s.pod).filter(Boolean)))];

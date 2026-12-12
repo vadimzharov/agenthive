@@ -42,3 +42,12 @@ export function downsampleTooltip(point, intervalMs) {
   const end = new Date(+start + intervalMs);
   return intervalMs > 60000 ? `${start.toLocaleString()}–${end.toLocaleTimeString()} · max` : start.toLocaleString();
 }
+
+// Decide the default range for a Metrics tab based on the first loaded payload.
+// Returns "7d" for finished tasks, "1h" when the first sample is < 1 h old,
+// or null to keep the component's existing default (24 h).
+export function initialMetricsRange({ finished, firstSampleAt, now = Date.now() }) {
+  if (finished) return "7d";
+  if (firstSampleAt && now - +new Date(firstSampleAt) < RANGE_MS["1h"]) return "1h";
+  return null;
+}
