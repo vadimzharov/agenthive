@@ -18,6 +18,7 @@ conditional appear only when the feature is enabled.
 | `AGENTHIVE_URL` | AgentHive URL used by integrations. | When AgentHive access is enabled. |
 | `AGENTHIVE_API_KEY` | API key for the current agent. | When AgentHive access is enabled. |
 | `AGENTHIVE_INSTANCE_ID` | Stable ID for the current agent, used with AgentHive access. | When AgentHive access is enabled. |
+| `AGENTHIVE_DOCS_URL` | URL of the documentation site served by this AgentHive instance. | When the AgentHive docs capability is enabled. |
 | `AGENTHIVE_CA_FILE` | Path to AgentHive's CA certificate for HTTPS clients. | When the internal CA is enabled. |
 | `AGENTHIVE_SHARE_DIR` | Directory shared with the web-share capability. | When web-share is enabled. |
 | `AGENTHIVE_SHARE_URL` | URL for the web-share capability. | When web-share is enabled. |
@@ -71,8 +72,8 @@ Custom environment variables and environment credentials cannot use
 cannot use those names either. Agent definitions and capabilities cannot set
 these platform-managed names: `AGENTHIVE_AGENT_NAME`,
 `AGENTHIVE_AGENT_TYPE`, `AGENTHIVE_UPLOADS_DIR`, `AGENTHIVE_URL`,
-`AGENTHIVE_API_KEY`, `AGENTHIVE_INSTANCE_ID`, `AGENTHIVE_CA_FILE`,
-`AGENTHIVE_PATH`, `AGENTHIVE_BUILDKIT_ENABLED`, and
+`AGENTHIVE_API_KEY`, `AGENTHIVE_INSTANCE_ID`, `AGENTHIVE_DOCS_URL`,
+`AGENTHIVE_CA_FILE`, `AGENTHIVE_PATH`, `AGENTHIVE_BUILDKIT_ENABLED`, and
 `AGENTHIVE_TASK_READINESS_TIMEOUT_SECONDS`.
 
 Gateway credential names are user-supplied values, not reserved names.
