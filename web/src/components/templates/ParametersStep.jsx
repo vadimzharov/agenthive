@@ -6,7 +6,6 @@ const labels = { fixed: "Fixed", optional: "Open, optional", required: "Open, re
 export function ParametersStep({ value = {}, onChange, form, setForm, repoRows = form.repos, setRepoRows = (rows) => setForm((f) => ({ ...f, repos: rows })) }) {
   const update = (field, change) => onChange({ ...value, [field]: { ...(value[field] || {}), ...change } });
   return <div className="space-y-4">
-    <p className="text-sm text-muted-foreground">Choose which fields people supply when they use this template. Everything else stays fixed.</p>
     {[
       ["taskInstructions", "Task instructions", "What the task agent should do."],
       ["repos", "Repositories", "The SSH key stays fixed from the Credentials step."],
