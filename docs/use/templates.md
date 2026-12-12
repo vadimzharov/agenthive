@@ -12,6 +12,37 @@ You can edit your own templates. Shared templates are read-only for regular user
 
 Deleting a template does not affect agents already created from it.
 
+## Create an agent from a template
+
+On the Templates page, choose **Use**, or choose **New instance** and switch
+from **Blank** to **From template**. Pick a template from **Mine** or
+**Shared by admins**; search narrows the list by name, description, agent type,
+or mode. Shared templates that need a setting you cannot use stay visible with
+the reason, and **Create** is disabled until an admin changes the setting or
+you choose **Customise…**.
+
+Enter an agent name and fill in the template's open fields. These can be task
+instructions, one of the listed repositories (or an SSH URL, if allowed), and
+tags. The fixed part of the setup is shown below the fields. **Change
+template** returns to the picker. AgentHive checks the name and supplied
+values before creating the agent, so errors leave the dialog open.
+
+Choose **Customise…** to copy the template into the normal **Blank** form and
+change any setting. The new agent is independent and is not marked as created
+from that template.
+
+## Save an agent as a template
+
+Choose **Save as template…** in the **New instance** or **Edit agent** footer,
+or in an agent's row actions. Enter a name and optional description, then
+choose personal or shared access. Shared templates are available to all
+users. The agent name, passwords, and hostnames are not saved; a saved config
+is not kept in a shared template.
+
+When saving an existing agent, AgentHive builds the template from its stored
+setup. When saving from **New instance**, it uses the current form. You can
+choose to open the template's **Parameters** step after saving.
+
 ## Create or edit a template
 
 Choose **New template**, or **Edit** beside one of your templates. The editor uses the same steps as **New instance**. Enter a template name in the dialog header, then choose the agent type, mode, and settings to save. Add an optional description to help people recognize the template in the list.
