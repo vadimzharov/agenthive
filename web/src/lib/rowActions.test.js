@@ -14,17 +14,17 @@ const instance = (spec, phase = "Running", extra = {}) => ({ spec, phase, ...ext
 test("persistent Running agent: runTask, saveConfig, delete", () => {
   const items = dropdownMenuItems(instance({ agentType: "opencode" }), true, false);
   const labels = items.filter((i) => !i.separator).map((i) => i.label);
-  assert.deepEqual(labels, ["Run task…", "Save config", "Delete"]);
+  assert.deepEqual(labels, ["Run task…", "Save config", "Save as template…", "Delete"]);
   const nonSep = items.filter((i) => !i.separator);
   assert.equal(nonSep[0].disabled, false);
   assert.equal(nonSep[1].disabled, false);
-  assert.equal(nonSep[2].disabled, false);
+  assert.equal(nonSep[3].disabled, false);
 });
 
 test("task agent: no runTask, no saveConfig", () => {
   const items = dropdownMenuItems({ spec: { agentType: "opencode", mode: "task" }, phase: "Running" }, true, false);
   const labels = items.filter((i) => !i.separator).map((i) => i.label);
-  assert.deepEqual(labels, ["Delete"]);
+  assert.deepEqual(labels, ["Save as template…", "Delete"]);
 });
 
 test("stopped agent: runTask and saveConfig disabled with reasons", () => {
