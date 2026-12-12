@@ -260,7 +260,7 @@ const EMPTY_FORM = {
   customSkills: [],
 };
 
-export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate, onApplyingInBackground, user, templateMode }) {
+export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate, onApplyingInBackground, user, templateMode, initialTemplate }) {
   const editingId = instance && !templateMode ? instance.spec.id : null;
   const editingName = instance && !templateMode ? instance.spec.name : null;
   const [form, setForm] = useState(EMPTY_FORM);
@@ -383,6 +383,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   useEffect(() => {
     if (open && !instance && !templateMode) api.listTemplates().then(setAvailableTemplates).catch(() => setAvailableTemplates([]));
   }, [open, instance, templateMode]);
+  useEffect(() => {
+    if (open && initialTemplate) { setSelectedTemplate(initialTemplate); setCreateView("template"); setTemplateValues({}); }
+  }, [open, initialTemplate]);
   // Runtime class: filter to allowed values for non-admins.
   const allowedRuntimeClasses = useMemo(() => {
     if (isAdmin || !gatingSettings) return runtimeClasses;
