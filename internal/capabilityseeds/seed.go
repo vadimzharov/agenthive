@@ -50,6 +50,9 @@ var registrySeed string
 //go:embed seeds/web-share.yaml
 var webShareSeed string
 
+//go:embed seeds/telegram.yaml
+var telegramSeed string
+
 func Seeds() []Seed {
 	return []Seed{
 		{ID: "k8s-awareness", YAML: k8sAwarenessSeed},
@@ -57,6 +60,7 @@ func Seeds() []Seed {
 		{ID: "k8s-sandbox", YAML: k8sSandboxSeed},
 		{ID: "registry", YAML: registrySeed},
 		{ID: "web-share", YAML: webShareSeed},
+		{ID: "telegram", YAML: telegramSeed},
 	}
 }
 

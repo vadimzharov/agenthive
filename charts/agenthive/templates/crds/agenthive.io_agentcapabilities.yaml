@@ -786,6 +786,12 @@ spec:
                   adminOnly:
                     description: AdminOnly means only admins can attach this capability.
                     type: boolean
+                  envCredentialKeys:
+                    description: Environment variable names required from attached env credentials.
+                    items:
+                      type: string
+                    type: array
+                    x-kubernetes-list-type: atomic
                   toolbox:
                     description: Toolbox means this capability requires the agent-tools
                       toolbox.

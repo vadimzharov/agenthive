@@ -1,0 +1,67 @@
+apiVersion: agenthive.io/v1alpha1
+kind: AgentCapability
+metadata:
+  name: telegram
+  namespace: agenthive
+spec:
+  displayName: Telegram
+  category: Collaboration
+  hiveLabel: TG
+  summary: "Send messages and files to the configured Telegram chat"
+  description: |
+    Sends one-way notifications to the configured Telegram chat. Attach an
+    environment credential containing TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID.
+    Messages leave the cluster and are delivered to Telegram.
+  compatibility:
+    agentTypes: ["*"]
+    modes: ["persistent", "task"]
+  requires:
+    toolbox: true
+    adminOnly: false
+    envCredentialKeys: [TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID]
+  settings: []
+  fleetSettings:
+    - key: label
+      type: string
+      default: "TG"
+      label: "Hive label"
+      max: 6
+  skill:
+    name: telegram
+    content: |
+      ---
+      name: Telegram notifications
+      description: Send a concise notification or file to the configured Telegram chat.
+      ---
+
+      Use Telegram only when the task finishes or fails, you are blocked, or
+      a decision is needed. Send one short message; do not send progress updates.
+      Messages go only to the configured chat. This is one-way: do not wait for
+      a reply. Never send secrets, credentials, or credential file contents.
+
+      The attached env credential must provide `TELEGRAM_BOT_TOKEN` and
+      `TELEGRAM_CHAT_ID`. Use plain text, not a parse mode. Keep messages within
+      4096 characters (send longer text as a file), captions within 1024
+      characters, files within 50 MB, and photos within 10 MB. On a 429 response,
+      wait for Telegram's `retry_after` value before retrying.
+
+      ```sh
+      telegram_send() {
+        method=$1; shift
+        # The URL contains the token. Feed it to curl via stdin, never argv.
+        printf 'url = "https://api.telegram.org/bot%s/%s"\n' "$TELEGRAM_BOT_TOKEN" "$method" |
+          curl -K - --silent --show-error "$@"
+      }
+      telegram_message() {
+        telegram_send sendMessage --data-urlencode "chat_id=$TELEGRAM_CHAT_ID" --data-urlencode "text=$1" |
+          sed -n 's/.*"ok":true.*/ok/p; s/.*"description":"\([^"]*\)".*/\1/p'
+      }
+      telegram_photo() {
+        telegram_send sendPhoto --form-string "chat_id=$TELEGRAM_CHAT_ID" --form-string "caption=$2" -F "photo=@$1" |
+          sed -n 's/.*"ok":true.*/ok/p; s/.*"description":"\([^"]*\)".*/\1/p'
+      }
+      telegram_document() {
+        telegram_send sendDocument --form-string "chat_id=$TELEGRAM_CHAT_ID" -F "document=@$1" |
+          sed -n 's/.*"ok":true.*/ok/p; s/.*"description":"\([^"]*\)".*/\1/p'
+      }
+      ```

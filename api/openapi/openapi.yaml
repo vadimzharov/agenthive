@@ -6985,6 +6985,9 @@ components:
       properties:
         toolbox: {type: boolean}
         adminOnly: {type: boolean}
+        envCredentialKeys:
+          type: array
+          items: {type: string}
 
     SettingSpec:
       type: object
