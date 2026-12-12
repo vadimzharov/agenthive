@@ -31,10 +31,6 @@ export function buildTemplateDeployBody(template, name, values = {}) {
     if (field === "repos") {
       const allowed = definition.allowed || [];
       const repo = typeof value === "string" ? { url: value } : value;
-      if (allowed.length) {
-        const match = allowed.find((item) => item.url === repo.url);
-        if (match?.branch) repo.ref = match.branch;
-      }
       if (allowed.length && repo.url) {
           const match = allowed.find((item) => item.url === repo.url);
           parameters.repos = [{ url: repo.url, ...(match?.branch ? { ref: match.branch } : {}) }];

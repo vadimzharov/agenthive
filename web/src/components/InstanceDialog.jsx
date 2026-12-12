@@ -841,7 +841,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         await api.checkCreateInstance(body);
         onCreate(body);
         onOpenChange(false);
-      } catch (err) { setError(err.status === 409 ? `An agent named “${form.name.trim()}” already exists. Choose another name.` : err.message); }
+      } catch (err) { setError(err.status === 409 ? `An agent named “${form.name.trim()}” already exists. Choose another name.` : err.status === 403 && err.fields?.length ? `This template uses ${err.fields.join(", ")}, which you can't use.` : err.message); }
       finally { setSubmitting(false); }
       return;
     }
