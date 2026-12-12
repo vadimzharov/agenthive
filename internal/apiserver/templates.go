@@ -317,6 +317,9 @@ func (s *Server) validateTemplateCreate(w http.ResponseWriter, r *http.Request, 
 	}
 	create.Name = "template-check-" + id
 	if _, err := s.provisioner.CheckCreateAvailable(r.Context(), create); err != nil {
+		if strings.Contains(err.Error(), "cloning a repository requires an SSH credential") && templateHasCredentialNeed(req.Parameters, "ssh") {
+			return true
+		}
 		var fg *instances.FieldGatedError
 		if errors.As(err, &fg) {
 			writeJSON(w, http.StatusForbidden, map[string]any{"error": err.Error(), "fields": fg.Fields})
@@ -326,6 +329,20 @@ func (s *Server) validateTemplateCreate(w http.ResponseWriter, r *http.Request, 
 		return false
 	}
 	return true
+}
+
+func templateHasCredentialNeed(parameters []v1alpha1.AgentTemplateParameter, kind string) bool {
+	for _, parameter := range parameters {
+		if parameter.Field != "credentials" {
+			continue
+		}
+		for _, need := range parameter.Needs {
+			if need.Kind == kind {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (s *Server) templateClientOrFail(w http.ResponseWriter) bool {

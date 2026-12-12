@@ -57,6 +57,18 @@ func TestTemplateDecodeRejectsInvalidShape(t *testing.T) {
 	}
 }
 
+func TestTemplateMissingSetupIsOnlyCoveredByDeclaredCredentialNeed(t *testing.T) {
+	if !templateHasCredentialNeed([]v1alpha1.AgentTemplateParameter{{Field: "credentials", Needs: []v1alpha1.AgentTemplateCredentialNeed{{ID: "git", Kind: "ssh"}}}}, "ssh") {
+		t.Fatal("declared SSH need should cover a missing clone key at save time")
+	}
+	if templateHasCredentialNeed([]v1alpha1.AgentTemplateParameter{{Field: "credentials", Needs: []v1alpha1.AgentTemplateCredentialNeed{{ID: "model", Kind: "env"}}}}, "ssh") {
+		t.Fatal("an unrelated credential need must not cover the missing SSH key")
+	}
+	if templateHasCredentialNeed(nil, "ssh") {
+		t.Fatal("missing setup without a declared credential need must remain invalid")
+	}
+}
+
 func TestValidateAgentHiveChildrenSetting(t *testing.T) {
 	s := &Server{definitionNS: ownershipTestNS}
 	scheme := runtime.NewScheme()
