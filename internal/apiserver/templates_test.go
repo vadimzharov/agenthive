@@ -363,6 +363,7 @@ func TestSaveInstanceAsTemplateRouter(t *testing.T) {
 	_ = v1alpha1.AddToScheme(scheme)
 	_ = corev1.AddToScheme(scheme)
 	f.SetTemplateClient(fake.NewClientBuilder().WithScheme(scheme).Build(), ownershipTestNS)
+	f.provisioner.SetAgentSettings(f.agentSettings)
 	f.authMode = AuthModeLocal
 	f.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:alice", Role: "user", Via: "local"}}
 	f.addInstance(t, "agent", "bcdfghjklmnp", "local:alice")
