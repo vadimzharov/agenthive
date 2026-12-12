@@ -323,6 +323,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const [templateValues, setTemplateValues] = useState({});
   const [saveAsOpen, setSaveAsOpen] = useState(false);
   const [customisingTemplate, setCustomisingTemplate] = useState("");
+  const [createdTemplate, setCreatedTemplate] = useState(null);
   const [hostWarnings, setHostWarnings] = useState([]);
   const [submitting, setSubmitting] = useState(false);
   // An edit is accepted (202) and the controller is applying it (issue
@@ -840,7 +841,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         await api.checkCreateInstance(body);
         onCreate(body);
         onOpenChange(false);
-      } catch (err) { setError(err.message); }
+      } catch (err) { setError(err.status === 409 ? `An agent named “${form.name.trim()}” already exists. Choose another name.` : err.message); }
       finally { setSubmitting(false); }
       return;
     }
@@ -1263,7 +1264,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       >
         {createView === "template" ? <form onSubmit={handleSubmit} className="p-5">
           <div className="mb-4 inline-flex rounded-md border border-border p-1"><button type="button" className="rounded px-3 py-1 text-sm text-muted-foreground" onClick={() => setCreateView("blank")}>Blank</button><button type="button" className="rounded bg-accent/15 px-3 py-1 text-sm text-accent">From template</button></div>
-          {selectedTemplate ? <TemplateFill template={selectedTemplate} name={form.name} onNameChange={(name) => setForm((current) => ({ ...current, name }))} values={templateValues} onValuesChange={setTemplateValues} onChangeTemplate={() => setSelectedTemplate(null)} reason={templateBlockedReason}/> : <><h2 className="mb-1 text-base font-semibold">Pick a template</h2><p className="mb-4 text-sm text-muted-foreground">The template decides the setup. You give the agent a name and fill in its open fields.</p><TemplatePicker templates={availableTemplates} user={user} gatingSettings={gatingSettings} selectedId={selectedTemplate?.id} onSelect={setSelectedTemplate}/></>}
+          {selectedTemplate ? <TemplateFill template={selectedTemplate} name={form.name} onNameChange={(name) => setForm((current) => ({ ...current, name }))} values={templateValues} onValuesChange={setTemplateValues} onChangeTemplate={() => setSelectedTemplate(null)} reason={templateBlockedReason} nameError={error}/> : <><h2 className="mb-1 text-base font-semibold">Pick a template</h2><p className="mb-4 text-sm text-muted-foreground">The template decides the setup. You give the agent a name and fill in its open fields.</p><TemplatePicker templates={availableTemplates} user={user} gatingSettings={gatingSettings} selectedId={selectedTemplate?.id} onSelect={setSelectedTemplate}/></>}
           {error && <p role="alert" className="mt-3 text-sm text-destructive">{error}</p>}
           <div className="mt-5 flex justify-end gap-2"><Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>Cancel</Button>{selectedTemplate && <Button type="button" variant="secondary" onClick={() => { const formData = templateInstanceToForm(selectedTemplate.instance, EMPTY_FORM); setForm((current) => ({ ...current, ...formData })); setCustomisingTemplate(selectedTemplate.name); setCreateView("blank"); setActiveStep(0); }}>Customise…</Button>}<Button type="submit" disabled={submitting || !selectedTemplate || !!templateBlockedReason}>{submitting ? "Checking…" : "Create"}</Button></div>
         </form> : <form onSubmit={handleSubmit} className="sm:flex sm:min-h-0 sm:flex-1 sm:flex-col">
@@ -2154,8 +2155,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         </form>}
       </DialogContent>
       <SaveAsTemplateDialog open={saveAsOpen} onOpenChange={setSaveAsOpen} user={user} payload={buildTemplatePayload({ name: "Setup", instance: buildPayload(true), modes: {}, parameters: [] })} onCreated={(template, openParameters) => {
-        if (openParameters) { setTemplateDetails({ name: template.name, description: template.description || "", shared: template.shared }); setParameterModes({}); setActiveStep(5); }
+        if (openParameters) setCreatedTemplate(template);
       }}/>
+      {createdTemplate && <InstanceDialog open onOpenChange={(next) => !next && setCreatedTemplate(null)} user={user} templateMode={{ template: createdTemplate, onSaved: async (payload) => { const updated = await api.updateTemplate(createdTemplate.id, payload); setCreatedTemplate(null); return updated; }}}/>}
       <ToolboxImagePicker
         open={toolboxPickerOpen}
         onOpenChange={setToolboxPickerOpen}
