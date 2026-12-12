@@ -782,6 +782,7 @@ func dropDefaultTemplateFields(fields map[string]json.RawMessage, defaults map[s
 		}
 	}
 }
+
 // usedByOrEmpty keeps "usedBy" an array in responses, never null.
 func usedByOrEmpty(names []string) []string {
 	if names == nil {
