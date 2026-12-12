@@ -2973,6 +2973,9 @@ func updateChangesToolCompatibility(old, next *StoredSpec) bool {
 }
 
 func (p *Provisioner) validateToolRequirements(ctx context.Context, spec StoredSpec) error {
+	if p.agentSettings == nil {
+		return nil
+	}
 	repo, tag := spec.ToolsImageRepository, spec.ToolsImageTag
 	if repo == "" || tag == "" {
 		repo, tag, _ = p.agentSettings.GetToolsImage(ctx)
