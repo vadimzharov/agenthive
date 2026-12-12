@@ -9,7 +9,7 @@ spec:
   instance:
     agentType: claude
     mode: task
-    taskInstructions: Task instructions supplied when this template is used.
+    taskInstructions: Investigate the reported Kubernetes issue read-only first. Do not change cluster resources unless the task explicitly asks you to.
     capabilities:
       toolbox:
         image: Kubernetes
