@@ -275,12 +275,12 @@ export function CredentialsPage({ user, authMode }) {
                   {showOwners && <Td className="text-muted-foreground text-xs" title={effectiveOwner(c.owner)}>{ownerLabel(c.owner)}</Td>}
                   <Td>{c.shared ? "Shared" : "Personal"}</Td>
                   <Td className="text-muted-foreground">
-                    {c.usedBy && c.usedBy.length > 0 ? c.usedBy.join(", ") : "—"}
+                    {(c.usedBy?.length || c.usedByTemplates?.length) ? <span title={[...(c.usedBy || []).map((name) => `agent ${name}`), ...(c.usedByTemplates || []).map((name) => `template ${name}`)].join(", ")}>{[...(c.usedBy || []), ...(c.usedByTemplates || []).map((name) => `template ${name}`)].join(", ")}</span> : "—"}
                   </Td>
                   {isAdmin && <Td className="text-muted-foreground">{c.usedBySettings?.length ? c.usedBySettings.join(", ") : "—"}</Td>}
                   <Td className="text-right whitespace-nowrap">
                     {/* In use: the API refuses the delete (409), so say why up front. */}
-                    <span title={[...(c.usedBy || []).map((name) => `agent ${name}`), ...(isAdmin ? c.usedBySettings || [] : [])].length ? `Used by ${[...(c.usedBy || []).map((name) => `agent ${name}`), ...(isAdmin ? c.usedBySettings || [] : [])].join(", ")}` : undefined}>
+                    <span title={[...(c.usedBy || []).map((name) => `agent ${name}`), ...(c.usedByTemplates || []).map((name) => `template ${name}`), ...(isAdmin ? c.usedBySettings || [] : [])].length ? `Used by ${[...(c.usedBy || []).map((name) => `agent ${name}`), ...(c.usedByTemplates || []).map((name) => `template ${name}`), ...(isAdmin ? c.usedBySettings || [] : [])].join(", ")}` : undefined}>
                       {isAdmin && authMode !== "none" && (effectiveOwner(c.owner) === "none:" || effectiveOwner(c.owner) === effectiveOwner(user?.subject)) && (
                         <Button variant="secondary" size="sm" className="mr-2" onClick={() => toggleShared(c)}>
                           <Users className="h-3.5 w-3.5" /> {c.shared ? "Unshare" : "Share"}
@@ -290,7 +290,7 @@ export function CredentialsPage({ user, authMode }) {
                       {canManage(c) && <Button
                         variant="danger"
                         size="sm"
-                        disabled={c.usedBy?.length > 0}
+                        disabled={c.usedBy?.length > 0 || c.usedByTemplates?.length > 0}
                         onClick={() => handleDelete(c)}
                       >
                         <Trash2 className="h-3.5 w-3.5" /> Delete
@@ -508,6 +508,7 @@ export function CredentialsPage({ user, authMode }) {
         open={!!deleteTarget}
         onOpenChange={(v) => !v && setDeleteTarget(null)}
         title={`Delete credential "${deleteTarget?.name}"?`}
+        description={deleteTarget?.usedByTemplates?.length ? `Used by templates ${deleteTarget.usedByTemplates.join(", ")}. Detach it from each template first.` : undefined}
         onConfirm={confirmDelete}
       />
     </div>
