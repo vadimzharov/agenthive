@@ -208,7 +208,7 @@ func AllCatalogCapabilities() []CatalogCapability {
 			cap: agenthiveAccessCapability{}, catalogID: "agenthive-access", tier: "core",
 			displayName: "AgentHive access", category: "Orchestration", hiveLabel: "AH",
 			summary:     "Lets this agent create, run and delete its own child agents through the AgentHive API",
-			description: agenthiveAccessDescription, docs: "/docs/use/create-edit-agent/",
+			description: agenthiveAccessDescription, docs: "/docs/use/capabilities/agenthive-access/",
 		},
 	}
 }
