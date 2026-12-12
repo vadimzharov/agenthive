@@ -71,6 +71,22 @@ The saved-endpoint default in the web dialog is a UI convenience. The API's
 send `"llmSetDefault": true`. It is create-only. The optional
 `readOnlyRootFilesystem` field defaults to `false`.
 
+To select a toolbox catalog entry, set `capabilities.toolbox.image` to its
+name, for example `"capabilities":{"toolbox":{"image":"Minimal"}}`.
+The name must match an entry in the Harness toolbox catalog. An unknown name
+returns `400` with an error such as `unknown toolbox image "Tiny"; available
+names: Developer, Minimal, Kubernetes`. If the selected entry declares a
+`tools` list and an enabled capability needs a command it does not provide,
+create and update return `400` with this message shape:
+
+```text
+capabilities.buildkit: needs buildctl, which the toolbox image "Minimal" doesn't include: choose another toolbox image, or turn buildkit off
+```
+
+An entry with no declared command list is not checked. See the
+[toolbox catalog](administration-api.md#toolbox-catalog) for its `tools`
+field.
+
 ### Node scheduling
 
 When the admin setting `allowNodeScheduling` is enabled
