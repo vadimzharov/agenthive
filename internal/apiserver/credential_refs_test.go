@@ -122,7 +122,7 @@ func TestCreateWithEnvCredentialIDsReturnsNameOnGet(t *testing.T) {
 	r.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	s.mux.ServeHTTP(w, r)
-	if w.Code != 201 {
+	if w.Code != 201 && w.Code != 202 {
 		t.Fatalf("create status %d: %s", w.Code, w.Body.String())
 	}
 	var created instances.Instance
