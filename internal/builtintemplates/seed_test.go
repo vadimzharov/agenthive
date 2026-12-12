@@ -64,10 +64,14 @@ func TestSeededSpecHashIgnoresJSONObjectKeyOrder(t *testing.T) {
 		Name: "Developer", Owner: "agenthive:builtin", Shared: true,
 		Instance: apiextensionsv1.JSON{Raw: []byte(`{"agentType":"opencode","mode":"persistent","capabilities":{"toolbox":{"image":"Minimal"}}}`)},
 	}}
+	seed.Annotations = map[string]string{BuiltInAnnotation: "true", crdseed.SeededSpecHashAnnotation: specHash(seed)}
 	returned := seed.DeepCopy()
 	returned.Spec.Instance = apiextensionsv1.JSON{Raw: []byte(`{"capabilities":{"toolbox":{"image":"Minimal"}},"mode":"persistent","agentType":"opencode"}`)}
 	if specHash(seed) != specHash(returned) {
 		t.Fatal("reordered JSON object keys changed the seeded spec hash")
+	}
+	if IsEdited(returned) {
+		t.Fatal("seeded template read back with reordered JSON keys was reported as edited")
 	}
 }
 
