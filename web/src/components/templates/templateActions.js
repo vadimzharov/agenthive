@@ -5,6 +5,8 @@ export function templateActions(template, user) {
   const own = template.owner === subject || (user?.mode === "none" && template.owner === "none:");
   const canEdit = own || (isAdmin && template.shared);
   return {
+    // TODO(#870): expose Use once template deployment is available.
+    use: false,
     edit: canEdit,
     duplicate: true,
     share: isAdmin && (own || template.shared),
