@@ -768,7 +768,7 @@ func (s *AgentSettingsStore) GetHarnessToolImages(ctx context.Context) ([]Harnes
 		if err := json.Unmarshal([]byte(raw), &images); err != nil {
 			return nil, fmt.Errorf("decoding saved harness tool images: %w", err)
 		}
-		return images, nil
+		return s.seedShippedToolboxEntries(ctx, data, images)
 	}
 	if raw, ok := data[legacyHarnessToolImagesKey]; ok && raw != "" {
 		var images []HarnessToolImage
@@ -778,7 +778,7 @@ func (s *AgentSettingsStore) GetHarnessToolImages(ctx context.Context) ([]Harnes
 		if err := s.SetHarnessToolImages(ctx, images); err != nil {
 			return nil, fmt.Errorf("migrating agent tools images to the harness catalog: %w", err)
 		}
-		return images, nil
+		return s.seedShippedToolboxEntries(ctx, data, images)
 	}
 
 	repository, tag := s.defaultToolsRepository, s.defaultToolsTag
@@ -791,11 +791,50 @@ func (s *AgentSettingsStore) GetHarnessToolImages(ctx context.Context) ([]Harnes
 	if repository == "" || tag == "" {
 		return []HarnessToolImage{}, nil
 	}
-	seeded := []HarnessToolImage{{Name: "Default", Repository: repository, Tag: tag, IsDefault: true}}
+	seeded := []HarnessToolImage{{Name: "Developer", Repository: repository, Tag: tag, IsDefault: true, Description: "Full development toolbox."}}
+	seeded = append(seeded, shippedToolboxEntries...)
 	if err := s.SetHarnessToolImages(ctx, seeded); err != nil {
 		return nil, fmt.Errorf("seeding initial harness tool catalog: %w", err)
 	}
+	data[harnessToolboxShippedSeededKey] = "true"
+	if err := s.setJSONKey(ctx, harnessToolboxShippedSeededKey, "true"); err != nil {
+		return nil, err
+	}
 	return seeded, nil
+}
+
+// seedShippedToolboxEntries adds newly shipped entries once to an existing
+// catalog. The marker survives admin removal, so a deleted entry stays gone.
+func (s *AgentSettingsStore) seedShippedToolboxEntries(ctx context.Context, data map[string]string, images []HarnessToolImage) ([]HarnessToolImage, error) {
+	if data[harnessToolboxShippedSeededKey] == "true" {
+		return images, nil
+	}
+	hasDefault := false
+	for _, image := range images {
+		hasDefault = hasDefault || image.IsDefault
+	}
+	if !hasDefault {
+		return images, nil
+	}
+	for _, shipped := range shippedToolboxEntries {
+		found := false
+		for _, current := range images {
+			if strings.EqualFold(current.Name, shipped.Name) || (current.Repository == shipped.Repository && current.Tag == shipped.Tag) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			images = append(images, shipped)
+		}
+	}
+	if err := s.SetHarnessToolImages(ctx, images); err != nil {
+		return nil, err
+	}
+	if err := s.setJSONKey(ctx, harnessToolboxShippedSeededKey, "true"); err != nil {
+		return nil, err
+	}
+	return images, nil
 }
 
 // SetHarnessToolImages replaces the entire catalog in one call -- the
@@ -930,7 +969,18 @@ const (
 	defaultBrowserTag                = "v0.1.1"
 	defaultBrowserHeadlessRepository = "ghcr.io/vadimzharov/agenthive-browser-headless"
 	defaultBrowserHeadlessTag        = "v0.1.1"
+	defaultToolboxMinimalRepository  = "ghcr.io/vadimzharov/agenthive-agent-tools-minimal"
+	defaultToolboxMinimalTag         = "v0.2.0"
+	defaultToolboxK8sRepository      = "ghcr.io/vadimzharov/agenthive-agent-tools-k8s"
+	defaultToolboxK8sTag             = "v0.2.0"
 )
+
+const harnessToolboxShippedSeededKey = "harness.toolImages.shippedSeeded"
+
+var shippedToolboxEntries = []HarnessToolImage{
+	{Name: "Minimal", Repository: defaultToolboxMinimalRepository, Tag: defaultToolboxMinimalTag, Description: "Small toolbox for orchestration and light editing.", Tools: []string{"git", "ssh", "gh", "curl", "jq", "bash"}},
+	{Name: "Kubernetes", Repository: defaultToolboxK8sRepository, Tag: defaultToolboxK8sTag, Description: "Toolbox for Kubernetes cluster debugging.", Tools: []string{"git", "ssh", "gh", "curl", "jq", "bash", "kubectl", "helm", "kustomize", "stern", "k9s", "kubectx", "kubens", "yq", "crane", "dig", "nslookup", "openssl", "nc"}},
+}
 
 const (
 	harnessBuildkitRepositoryKey            = "harness.buildkit.repository"

@@ -26,7 +26,7 @@ func TestHarnessToolImageSourceBuildRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 1 || got[0].SourceBuild != "build-123" {
+	if len(got) < 1 || got[0].SourceBuild != "build-123" {
 		t.Fatalf("catalog round trip = %#v", got)
 	}
 	raw, err := json.Marshal(got[0])
@@ -58,6 +58,29 @@ func TestHarnessToolImageToolsNormalizeAndValidate(t *testing.T) {
 		if err := s.SetHarnessToolImages(ctx, images); err == nil {
 			t.Errorf("SetHarnessToolImages accepted %q", bad)
 		}
+	}
+}
+
+func TestHarnessToolCatalogSeedsShippedEntriesOnce(t *testing.T) {
+	ctx := context.Background()
+	s := NewAgentSettingsStore(fake.NewSimpleClientset(), "ns")
+	s.SetDefaultToolsImage("developer", "tag")
+	got, err := s.GetHarnessToolImages(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 3 || !got[0].IsDefault || got[0].Name != "Developer" {
+		t.Fatalf("initial catalog = %#v", got)
+	}
+	if err := s.SetHarnessToolImages(ctx, got[:1]); err != nil {
+		t.Fatal(err)
+	}
+	got, err = s.GetHarnessToolImages(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("deleted shipped entries returned: %#v", got)
 	}
 }
 
