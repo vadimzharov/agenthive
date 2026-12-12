@@ -1049,7 +1049,7 @@ var shippedToolboxEntries = []HarnessToolImage{
 	{Name: "Kubernetes", Repository: defaultToolboxK8sRepository, Tag: defaultToolboxK8sTag, Description: "Toolbox for Kubernetes cluster debugging.", Tools: []string{"git", "ssh", "gh", "curl", "jq", "bash", "less", "diff", "patch", "find", "grep", "kubectl", "helm", "kustomize", "stern", "k9s", "kubectx", "kubens", "yq", "crane", "dig", "nslookup", "openssl", "nc", "vim"}},
 }
 
-var developerToolNames = []string{"git", "git-shell", "ssh", "ssh-keygen", "scp", "sftp", "gh", "curl", "jq", "python3", "python", "skopeo", "go", "gofmt", "golangci-lint", "gcc", "g++", "cc", "c++", "make", "ld", "node", "npm", "tmux", "ttyd", "vim", "less", "tput", "clear", "kubectl", "helm", "crane", "buildctl", "xdg-open", "tini", "su-exec", "useradd", "usermod", "groupadd", "groupmod", "chpasswd", "passwd", "id", "whoami", "nc", "openssl", "sh"}
+var developerToolNames = []string{"git", "git-shell", "ssh", "ssh-keygen", "scp", "sftp", "gh", "curl", "jq", "python3", "python", "skopeo", "go", "gofmt", "golangci-lint", "gcc", "g++", "cc", "c++", "make", "ld", "node", "npm", "tmux", "ttyd", "vim", "less", "tput", "clear", "kubectl", "helm", "crane", "buildctl", "xdg-open", "tini", "su-exec", "useradd", "usermod", "groupadd", "groupmod", "chpasswd", "passwd", "id", "whoami", "sh"}
 
 const (
 	harnessBuildkitRepositoryKey            = "harness.buildkit.repository"
