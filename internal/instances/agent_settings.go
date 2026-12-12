@@ -2494,6 +2494,35 @@ func (s *AgentSettingsStore) RemoveHarnessSkillOverride(ctx context.Context, ski
 	})
 }
 
+// DropMatchingHarnessSkillOverrides removes overrides that have converged
+// with the bundled skill. It is safe to call on every startup.
+func (s *AgentSettingsStore) DropMatchingHarnessSkillOverrides(ctx context.Context) error {
+	defaults, err := defaultSkillContent()
+	if err != nil {
+		return err
+	}
+	cm, err := s.client.CoreV1().ConfigMaps(s.namespace).Get(ctx, agentSettingsConfigMapName, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var overrides map[string]string
+	if err := json.Unmarshal([]byte(cm.Data[harnessSkillsKey]), &overrides); err != nil && cm.Data[harnessSkillsKey] != "" {
+		return fmt.Errorf("decoding saved harness skills: %w", err)
+	}
+	for name, value := range overrides {
+		if def, ok := defaults[name]; ok && strings.TrimRight(value, "\n") == strings.TrimRight(def, "\n") {
+			log.Printf("dropping matching core skill override %s", name)
+			if err := s.RemoveHarnessSkillOverride(ctx, name); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 // API key expiry settings (issue #268).
 const (
 	apiKeyDefaultExpiryKey = "auth.apiKey.defaultExpiryDays"

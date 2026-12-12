@@ -144,6 +144,59 @@ func TestSetHarnessSkillResetAndInvalidName(t *testing.T) {
 	}
 }
 
+func TestHarnessSkillBasesAndStartupCleanup(t *testing.T) {
+	ctx := context.Background()
+	client := fake.NewSimpleClientset(&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: agentSettingsConfigMapName, Namespace: "ns"}, Data: map[string]string{}})
+	s := NewAgentSettingsStore(client, "ns")
+	if err := s.SetHarnessSkill(ctx, "browser", "edited browser"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.GetHarnessSkills(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got["browser"].BaseHash != skillHash(got["browser"].Default) {
+		t.Fatalf("base hash = %q", got["browser"].BaseHash)
+	}
+	if err := s.SetHarnessSkill(ctx, "browser", got["browser"].Default); err != nil {
+		t.Fatal(err)
+	}
+	data, err := s.rawOverrides(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var bases map[string]string
+	if err := json.Unmarshal([]byte(data[harnessSkillBasesKey]), &bases); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := bases["browser"]; ok {
+		t.Fatal("base remained after reverting to default")
+	}
+	cm, err := client.CoreV1().ConfigMaps("ns").Get(ctx, agentSettingsConfigMapName, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var overrides map[string]string
+	if err := json.Unmarshal([]byte(cm.Data[harnessSkillsKey]), &overrides); err != nil {
+		t.Fatal(err)
+	}
+	overrides["browser"] = got["browser"].Default
+	cm.Data[harnessSkillsKey], _ = json.Marshal(overrides)
+	if _, err := client.CoreV1().ConfigMaps("ns").Update(ctx, cm, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DropMatchingHarnessSkillOverrides(ctx); err != nil {
+		t.Fatal(err)
+	}
+	got, err = s.GetHarnessSkills(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got["browser"].IsOverride {
+		t.Fatal("matching override was not dropped")
+	}
+}
+
 func TestTerminalLabelLegacyMigration(t *testing.T) {
 	ctx := context.Background()
 	client := fake.NewSimpleClientset(&corev1.ConfigMap{

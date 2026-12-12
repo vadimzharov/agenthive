@@ -364,8 +364,8 @@ func (c CatalogCapability) DescribeForCatalog(isAdmin bool, gating UserFieldGati
 	if info.Skill != nil && skills != nil {
 		if s, ok := skills[info.Skill.Name]; ok {
 			info.Skill.Content = s.Content
-			info.Skill.Edited = s.IsOverride
-			info.Skill.NewerBuiltInAvailable = s.IsOverride && s.BaseHash != "" && s.BaseHash != skillHash(s.Default)
+			info.Skill.Edited = isAdmin && s.IsOverride
+			info.Skill.NewerBuiltInAvailable = isAdmin && s.IsOverride && s.BaseHash != "" && s.BaseHash != skillHash(s.Default)
 			if isAdmin && s.IsOverride {
 				info.Skill.Default = s.Default
 			}

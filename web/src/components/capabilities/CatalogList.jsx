@@ -45,7 +45,7 @@ export function CatalogList({ instances = [], onSelect, isAdmin }) {
   }, [instances]);
   const attentionCount = useMemo(() => capabilities.filter((c) => {
     const ds = c.definitionStatus;
-    return ds && (!ds.valid || ds.newerBuiltInAvailable);
+    return (ds && (!ds.valid || ds.newerBuiltInAvailable)) || c.skill?.newerBuiltInAvailable;
   }).length, [capabilities]);
   // Known categories first, in their order, then any other category a
   // capability declares (agenthive-access is "Orchestration"), so no
@@ -56,7 +56,7 @@ export function CatalogList({ instances = [], onSelect, isAdmin }) {
   ], [capabilities]);
   const filtered = useMemo(() => capabilities.filter((capability) => {
     const text = `${capability.displayName} ${capability.id} ${capability.summary} ${capability.category}`.toLowerCase();
-    const needsAttention = capability.tier === "extension" && capability.definitionStatus && (!capability.definitionStatus.valid || capability.definitionStatus.newerBuiltInAvailable);
+    const needsAttention = (capability.tier === "extension" && capability.definitionStatus && (!capability.definitionStatus.valid || capability.definitionStatus.newerBuiltInAvailable)) || capability.skill?.newerBuiltInAvailable;
     return (!query || text.includes(query.toLowerCase())) && (tier === "all" || capability.tier === tier) &&
       (source === "any" || capability.source === (source === "builtin" ? "builtin" : "custom")) &&
       (!attentionOnly || needsAttention);
@@ -89,7 +89,7 @@ export function CatalogList({ instances = [], onSelect, isAdmin }) {
             const count = counts.get(capability.id) || 0;
             const inUse = count > 0;
             const defStatus = capability.definitionStatus;
-            const pill = statusPillInfo(defStatus, inUse, count);
+            const pill = statusPillInfo(capability.tier === "core" ? capability.skill : defStatus, inUse, count);
             return (
               <button key={capability.id} type="button" onClick={() => onSelect(capability.id)} className="flex w-full items-center gap-3 p-4 text-left transition-colors hover:bg-muted/40">
                 <CatalogHex label={capability.hiveLabel}/>

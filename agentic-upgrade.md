@@ -489,6 +489,10 @@ those agents stay in `Init:Error` with npm's error in their status.
 
 ### Multi-user upgrade
 
+After upgrading, check core capabilities for **Newer built-in available**.
+Review each skill difference and re-edit your version or revert to the
+bundled skill.
+
 If the release notes mention multi-user changes, the impact depends on your
 `auth.mode`:
 

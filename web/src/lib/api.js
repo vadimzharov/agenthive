@@ -400,6 +400,7 @@ export const api = {
     request(`/api/capabilities/${encodeURIComponent(id)}/skill`, {
       method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ content }),
     }),
+  revertCapabilitySkill: (id) => request(`/api/capabilities/${encodeURIComponent(id)}/skill`, { method: "DELETE" }),
 
   getHarnessCapabilityLabels: async () => {
     const capabilities = await request("/api/capabilities");

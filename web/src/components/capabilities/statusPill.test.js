@@ -47,3 +47,15 @@ test("statusPillInfo: newer built-in overrides not in use", () => {
   const pill = statusPillInfo({ valid: true, modified: true, newerBuiltInAvailable: true }, false, 0);
   assert.strictEqual(pill.label, "Newer built-in");
 });
+
+test("statusPillInfo: core skill newer built-in marker", () => {
+  const pill = statusPillInfo({ edited: true, newerBuiltInAvailable: true }, true, 1);
+  assert.strictEqual(pill.label, "Newer built-in available");
+  assert.ok(pill.className.includes("amber"));
+});
+
+test("statusPillInfo: edited core skill marker", () => {
+  const pill = statusPillInfo({ edited: true, newerBuiltInAvailable: false }, true, 1);
+  assert.strictEqual(pill.label, "Edited");
+  assert.ok(pill.className.includes("sky"));
+});
