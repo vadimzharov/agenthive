@@ -131,6 +131,8 @@ var readOnlyAllowedPatterns = map[string]bool{
 	"GET /api/templates/{id}":                          true,
 	"PUT /api/templates/{id}":                          false,
 	"DELETE /api/templates/{id}":                       false,
+	"POST /api/templates/{id}/reset":                   false,
+	"PUT /api/templates/{id}/hidden":                   false,
 	"GET /api/agent-defaults":                          true,
 	"PUT /api/agent-defaults":                          false,
 	"GET /api/agent-resource-defaults":                 true,
