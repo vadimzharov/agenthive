@@ -153,3 +153,40 @@ func TestInstanceKeyTemplateVisibilityExcludesOtherAdminPersonalTemplates(t *tes
 		}
 	}
 }
+
+func TestTemplatePrecheckUsesDeployerGatingAndNameCollision(t *testing.T) {
+	s := newGatingTestServer(t, instances.UserFieldGatingSettings{})
+	scheme := runtime.NewScheme()
+	_ = v1alpha1.AddToScheme(scheme)
+	_ = corev1.AddToScheme(scheme)
+	c := fake.NewClientBuilder().WithScheme(scheme).Build()
+	s.SetTemplateClient(c, "agenthive")
+	for _, tpl := range []*v1alpha1.AgentTemplate{
+		{ObjectMeta: metav1.ObjectMeta{Name: "tpl-build", Namespace: "agenthive"}, Spec: v1alpha1.AgentTemplateSpec{Name: "Build", Owner: "local:admin", Shared: true, Instance: runtimeJSON([]byte(`{"agentType":"claude","capabilities":{"buildkit":{}}}`))}},
+		{ObjectMeta: metav1.ObjectMeta{Name: "tpl-basic", Namespace: "agenthive"}, Spec: v1alpha1.AgentTemplateSpec{Name: "Basic", Owner: "local:alice", Instance: runtimeJSON([]byte(`{"agentType":"claude"}`))}},
+	} {
+		if err := c.Create(context.Background(), tpl); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.authMode = AuthModeLocal
+	s.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:alice", Role: "user", Via: "local"}}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("POST", "/api/instances/check", strings.NewReader(`{"name":"build-child","templateId":"build"}`))
+	req.Header.Set("Content-Type", "application/json")
+	s.mux.ServeHTTP(rec, req)
+	var denied gating403Response
+	if rec.Code != http.StatusForbidden || json.Unmarshal(rec.Body.Bytes(), &denied) != nil || len(denied.Fields) == 0 {
+		t.Fatalf("deployer gating status=%d fields=%v body=%s", rec.Code, denied.Fields, rec.Body.String())
+	}
+	if err := s.store.Reserve(context.Background(), instances.StoredSpec{Name: "taken", ID: "abcdefghjkmn", Namespace: "hive-abcdefghjkmn", AgentType: instances.AgentClaude, Mode: "persistent", Owner: "local:alice"}, "taken"); err != nil {
+		t.Fatal(err)
+	}
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest("POST", "/api/instances/check", strings.NewReader(`{"name":"taken","templateId":"basic"}`))
+	req.Header.Set("Content-Type", "application/json")
+	s.mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("precheck collision status=%d want 409: %s", rec.Code, rec.Body.String())
+	}
+}

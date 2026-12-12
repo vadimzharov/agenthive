@@ -1347,6 +1347,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
         "500":
           description: The instance was recorded but the first provisioning attempt failed; the controller is retrying.
           content:
@@ -1792,6 +1794,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
         "401":
@@ -7530,6 +7534,7 @@ components:
       description: Template mode accepts only name, template or templateId, and parameters.
     CreateRequest:
       type: object
+      additionalProperties: false
       description: >
         Request body for creating an instance. Only `name` is strictly
         required. `taskInstructions` is additionally required when `mode`
