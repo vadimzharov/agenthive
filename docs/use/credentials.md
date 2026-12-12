@@ -12,7 +12,8 @@ Credentials you create once and attach to many agents:
 
 - **SSH deploy keys**, to clone and push repositories;
 - **environment** credentials: bundles of environment variables such as
-  `ANTHROPIC_API_KEY`, `LLM_API_KEY` or `GH_TOKEN`;
+  `ANTHROPIC_API_KEY`, `LLM_API_KEY`, `GH_TOKEN`, `TELEGRAM_BOT_TOKEN`
+  or `TELEGRAM_CHAT_ID`;
 - **file** credentials: small files such as a kubeconfig or another config
   file a tool reads. Each file can be up to 64 KiB, and can optionally set
   an environment variable to its path in the agent;
@@ -43,6 +44,15 @@ Environment credentials cannot use names AgentHive sets itself, such as
 `HOME` and `PATH`. If an older credential contains a reserved name, the
 Credentials page flags it; agents using it cannot be edited until you remove
 that key from the credential.
+
+Some capabilities require specific environment credential keys. For example,
+the [Telegram](capabilities/telegram.md) capability needs
+`TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`. The keys can come from one
+credential or be split across several attached credentials. Custom environment
+variables (set on the agent's **Environment variables** step) do not count:
+only keys from attached env credentials are checked. Without the required
+keys, the create or edit dialog shows which keys are missing and refuses to
+save.
 
 Editing changes the stored credential only. Agents it's attached to show
 **Update available**; run their Update to copy the new value in, then
