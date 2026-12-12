@@ -7525,7 +7525,7 @@ components:
       required: [name]
       properties:
         name: {type: string}
-        template: {type: string, description: Template name, preferred when unique.}
+        template: {type: string, description: "Template name, preferred when unique."}
         templateId: {type: string, description: Stable template ID.}
         parameters:
           type: object
