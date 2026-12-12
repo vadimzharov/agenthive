@@ -69,8 +69,22 @@ func TestAgentHiveAccessSkillContinuationsAndExample(t *testing.T) {
 		if !strings.HasSuffix(name, "skill-configmaps.yaml") || strings.TrimSpace(manifest) == "" {
 			continue
 		}
-		if !strings.Contains(manifest, "PARENT=$(ahcurl") || !strings.Contains(manifest, "llmBaseUrl") || !strings.Contains(manifest, "task or persistent child can start") {
-			t.Fatal("AgentHive access skill should show a viable child setup and saved-config support for both modes")
+		// The skill must teach a viable child setup (saved config or LLM
+		// endpoint), bounded waits instead of sleep loops, handoffs, and
+		// persistent children (#900).
+		for _, want := range []string{
+			"restoreConfigFromId", "llmBaseUrl", "taskHandoff: {request:",
+			"?wait=290", "/api/instances/$ID/handoff", `mode: "persistent"`,
+			"capabilities` replaces the defaults", "$AGENTHIVE_URL/docs/llms.txt",
+		} {
+			if !strings.Contains(manifest, want) {
+				t.Fatalf("AgentHive access skill is missing %q", want)
+			}
+		}
+		// Agents look things up in the AgentHive they run in, never the
+		// public docs site (design decision 18).
+		if strings.Contains(manifest, "github.io") {
+			t.Fatal("AgentHive access skill links the public docs site")
 		}
 		for _, line := range strings.Split(manifest, "\n") {
 			if strings.HasSuffix(strings.TrimRight(line, " \t"), `\\`) {
