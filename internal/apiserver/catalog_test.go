@@ -763,6 +763,28 @@ func TestHarnessToolImageDescriptionField(t *testing.T) {
 	}
 }
 
+func TestHarnessToolImageToolsAPI(t *testing.T) {
+	s := newCatalogTestServer(t)
+	body := []instances.HarnessToolImage{{Name: "tools-test", Repository: "example/tools", Tag: "v1", Description: "test", IsDefault: true, Tools: []string{" jq ", "jq", "curl"}}}
+	rec := doCatalogRequest(s, http.MethodPut, "/api/settings/harness-tool-images", body)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT status %d: %s", rec.Code, rec.Body.String())
+	}
+	var got []instances.HarnessToolImage
+	if err := json.NewDecoder(rec.Body).Decode(&got); err != nil {
+		t.Fatal(err)
+	}
+	for _, image := range got {
+		if image.Name == "tools-test" {
+			if !reflect.DeepEqual(image.Tools, []string{"jq", "curl"}) {
+				t.Fatalf("tools = %v", image.Tools)
+			}
+			return
+		}
+	}
+	t.Fatalf("tools-test missing from returned catalog: %#v", got)
+}
+
 // ---------- Multiple capabilities written sequentially ----------
 
 func TestFleetSettingsTwoCapabilitiesSequential(t *testing.T) {

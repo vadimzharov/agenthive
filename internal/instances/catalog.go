@@ -245,7 +245,7 @@ func (c CatalogCapability) DescribeForCatalog(isAdmin bool, gating UserFieldGati
 		info.Compatibility = &CapabilityCompat{AgentTypes: []string{"*"}, Modes: []string{"persistent", "task"}}
 		info.Adds = &CapabilityAdds{Sidecars: []string{}, Namespaces: []string{}, PodSecurity: "", Surfaces: []string{}}
 		info.Settings = []SettingSchema{
-			{Key: "image", Type: "string", Label: "Toolbox image", UI: &UIComponent{Component: "toolbox-image"}},
+			{Key: "image", Type: "string", Label: "Toolbox image", Help: "Name of a toolbox image in the Harness catalog.", UI: &UIComponent{Component: "toolbox-image"}},
 			{Key: "delivery", Type: "enum", Label: "Delivery mode", Values: []string{"copy", "image-volume"}, Default: json.RawMessage(`"copy"`)},
 		}
 		info.FleetSettings = []SettingSchema{
