@@ -366,6 +366,11 @@ var ErrProvisioning = fmt.Errorf("this instance is still being created -- wait f
 // listed as Failed (no rollback); the controller keeps retrying.
 func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) (*Instance, error) {
 	defer p.invalidateInstanceList()
+	var err error
+	req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag, err = p.agentSettings.resolveToolboxCatalogName(ctx, req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag)
+	if err != nil {
+		return nil, err
+	}
 	if err := p.validateCreateNodeScheduling(ctx, req); err != nil {
 		return nil, err
 	}
@@ -1123,6 +1128,11 @@ func validateCreateSandboxNamespace(requested string) error {
 // there (Store.Reserve), just later than the user would like. Namespace
 // collisions no longer need a pre-flight: namespaces are random.
 func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateRequest) (checkCreateWarnings, error) {
+	var err error
+	req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag, err = p.agentSettings.resolveToolboxCatalogName(ctx, req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag)
+	if err != nil {
+		return checkCreateWarnings{}, err
+	}
 	if req.TaskHandoff != nil {
 		if err := ValidateTaskHandoffRequest(req.TaskHandoff.Request); err != nil {
 			return checkCreateWarnings{}, err
@@ -1667,6 +1677,10 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 		return nil, ErrNotFound
 	} else if err != nil {
 		return nil, fmt.Errorf("loading instance: %w", err)
+	}
+	req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag, err = p.agentSettings.resolveToolboxCatalogName(ctx, req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag)
+	if err != nil {
+		return nil, err
 	}
 	// A create still running can't be edited; a failed one can, to fix it.
 	if existing.Provisioning && existing.ReconcileError == "" {
@@ -2902,6 +2916,11 @@ func (p *Provisioner) validateCreateCapabilities(ctx context.Context, req Create
 func (p *Provisioner) validateUpdateCapabilities(ctx context.Context, existing *StoredSpec, req UpdateRequest) error {
 	if req.Capabilities == nil {
 		return p.validateCapabilityContainerPorts(ctx, existing)
+	}
+	var err error
+	req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag, err = p.agentSettings.resolveToolboxCatalogName(ctx, req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag)
+	if err != nil {
+		return err
 	}
 	proposed := *existing
 	proposed.Capabilities = maps.Clone(existing.Capabilities)

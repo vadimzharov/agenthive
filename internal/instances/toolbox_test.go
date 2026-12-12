@@ -94,6 +94,34 @@ func TestValidateToolRequirements(t *testing.T) {
 	}
 }
 
+func TestResolveToolboxCatalogName(t *testing.T) {
+	ctx := context.Background()
+	settings := NewAgentSettingsStore(fake.NewSimpleClientset(), "ns")
+	settings.SetDefaultToolsImage("repo/dev", "v1")
+	if err := settings.SetHarnessToolImages(ctx, []HarnessToolImage{{Name: "Developer", Repository: "repo/dev", Tag: "v1", IsDefault: true}}); err != nil {
+		t.Fatal(err)
+	}
+	capabilities := map[string]json.RawMessage{"toolbox": json.RawMessage(`{"delivery":"copy","image":"Developer"}`)}
+	got, repo, tag, err := settings.resolveToolboxCatalogName(ctx, capabilities, "", "")
+	if err != nil || repo != "repo/dev" || tag != "v1" {
+		t.Fatalf("resolved %s:%s err=%v", repo, tag, err)
+	}
+	if strings.Contains(string(got["toolbox"]), "image") {
+		t.Fatalf("stored toolbox retains image name: %s", got["toolbox"])
+	}
+	if _, _, _, err := settings.resolveToolboxCatalogName(ctx, map[string]json.RawMessage{"toolbox": json.RawMessage(`{"image":"Missing"}`)}, "", ""); err == nil || !strings.Contains(err.Error(), "Developer") {
+		t.Fatalf("unknown name error = %v", err)
+	}
+	if _, _, _, err := settings.resolveToolboxCatalogName(ctx, map[string]json.RawMessage{"toolbox": json.RawMessage(`{"image":"Developer"}`)}, "repo/other", "v1"); err == nil {
+		t.Fatal("conflicting toolbox image was accepted")
+	}
+	legacy := map[string]json.RawMessage{"toolbox": json.RawMessage(`{"delivery":"copy","image":"ignored"}`)}
+	stripResolvedToolboxImage(legacy)
+	if strings.Contains(string(legacy["toolbox"]), "image") {
+		t.Fatalf("legacy image was not stripped: %s", legacy["toolbox"])
+	}
+}
+
 // Saved override wins over the chart default field by field; neither set
 // means requireRuntimeImage refuses.
 func TestRuntimeImageSettings(t *testing.T) {

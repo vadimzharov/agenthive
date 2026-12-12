@@ -80,6 +80,7 @@ func normalizeCapabilities(spec *StoredSpec) {
 	// Persistence guard (#339): a surface password is write-only and is
 	// never stored in spec.capabilities, whatever path built the map.
 	stripSurfacePasswords(spec.Capabilities)
+	stripResolvedToolboxImage(spec.Capabilities)
 	if spec.Capabilities == nil {
 		spec.Capabilities = buildCapabilitiesMap(spec)
 		return
@@ -89,6 +90,23 @@ func normalizeCapabilities(spec *StoredSpec) {
 	// Ensure the map always contains a terminal entry derived from IngressHost.
 	if isTerminalAgent(spec.AgentType) && spec.Capabilities["terminal"] == nil {
 		spec.Capabilities["terminal"] = marshalSurfaceCapability("tty", spec.IngressHost)
+	}
+}
+
+// stripResolvedToolboxImage removes the write-time catalog label from agent
+// capabilities. Instances store only the resolved toolbox repository/tag.
+func stripResolvedToolboxImage(capabilities map[string]json.RawMessage) {
+	raw, ok := capabilities["toolbox"]
+	if !ok {
+		return
+	}
+	var settings map[string]json.RawMessage
+	if json.Unmarshal(raw, &settings) != nil || len(settings["image"]) == 0 {
+		return
+	}
+	delete(settings, "image")
+	if clean, err := json.Marshal(settings); err == nil {
+		capabilities["toolbox"] = clean
 	}
 }
 
