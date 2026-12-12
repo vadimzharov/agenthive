@@ -9395,7 +9395,8 @@ components:
           description: Only present for kind `file`; mounted file basename.
         description:
           type: string
-          description: Optional non-secret description of a file credential.
+          maxLength: 500
+          description: Optional non-secret description for any credential kind; at most 500 characters.
         size:
           type: integer
           description: Decoded file size in bytes.
@@ -9456,6 +9457,8 @@ components:
           type: string
         description:
           type: string
+          maxLength: 500
+          description: Optional non-secret description for any credential kind; at most 500 characters.
         size:
           type: integer
         envVar:
@@ -9554,7 +9557,8 @@ components:
           description: File credential filename.
         description:
           type: string
-          description: Optional non-secret description.
+          maxLength: 500
+          description: Optional non-secret description for any credential kind; at most 500 characters.
         envVar:
           type: string
           description: Optional env var set to the mounted file path.
@@ -9628,6 +9632,8 @@ components:
           type: [string, 'null']
         description:
           type: [string, 'null']
+          maxLength: 500
+          description: Optional non-secret description; null preserves the existing value, while an empty string clears it.
         envVar:
           type: [string, 'null']
         contentBase64:

@@ -2,7 +2,12 @@ package apiserver
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"log"
 	"net/http"
@@ -202,6 +207,81 @@ func TestCredentialHandlersNeverReturnSecretValues(t *testing.T) {
 		t.Fatalf("update status %d: %s", updated.Code, updated.Body.String())
 	}
 	check("update", updated.Body.String())
+}
+
+func TestCredentialDescriptionsForEveryKind(t *testing.T) {
+	ts := newTestServer(t)
+	ts.creds = credentials.NewManager(ts.k8s, testNS)
+	ctx := withIdentity(actor.With(context.Background(), "local:alice"), Identity{Subject: "local:alice"}, "user")
+	_, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.MarshalPKCS8PrivateKey(privateKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sshKey := string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))
+	tests := []struct{ kind, name, body, update string }{
+		{"ssh", "desc-ssh", `"sshPrivateKey":` + mustJSON(t, sshKey), `"sshPrivateKey":` + mustJSON(t, sshKey)},
+		{"env", "desc-env", `"envValues":{"TOKEN":"secret"}`, `"envValues":{"TOKEN":null}`},
+		{"registry", "desc-registry", `"registryServer":"registry.example","registryUsername":"user","registryPassword":"password"`, ""},
+		{"file", "desc-file", `"fileName":"config.txt","contentBase64":"` + base64.StdEncoding.EncodeToString([]byte("value")) + `"`, ""},
+	}
+	ids := map[string]string{}
+	for _, tc := range tests {
+		body := `{"name":"` + tc.name + `","kind":"` + tc.kind + `","description":"initial description",` + tc.body + `}`
+		w := httptest.NewRecorder()
+		ts.handleCreateCredential(w, httptest.NewRequest(http.MethodPost, "/api/credentials", strings.NewReader(body)).WithContext(ctx))
+		if w.Code != http.StatusCreated {
+			t.Fatalf("create %s: %d %s", tc.kind, w.Code, w.Body.String())
+		}
+		var meta credentials.Credential
+		if err := json.Unmarshal(w.Body.Bytes(), &meta); err != nil {
+			t.Fatal(err)
+		}
+		if meta.Description != "initial description" {
+			t.Fatalf("create %s description = %q", tc.kind, meta.Description)
+		}
+		ids[tc.kind] = meta.ID
+	}
+	list := httptest.NewRecorder()
+	ts.handleListCredentials(list, httptest.NewRequest(http.MethodGet, "/api/credentials", nil).WithContext(ctx))
+	if list.Code != http.StatusOK {
+		t.Fatalf("list: %d %s", list.Code, list.Body.String())
+	}
+	for _, tc := range tests {
+		if !strings.Contains(list.Body.String(), `"description":"initial description"`) {
+			t.Fatalf("list omitted %s description: %s", tc.kind, list.Body.String())
+		}
+		updateBody := `{"description":"updated description"}`
+		if tc.update != "" {
+			updateBody = strings.TrimSuffix(updateBody, "}") + "," + tc.update + "}"
+		}
+		update := httptest.NewRequest(http.MethodPut, "/api/credentials/"+ids[tc.kind], strings.NewReader(updateBody)).WithContext(ctx)
+		update.SetPathValue("id", ids[tc.kind])
+		updated := httptest.NewRecorder()
+		ts.handleUpdateCredential(updated, update)
+		if updated.Code != http.StatusOK || !strings.Contains(updated.Body.String(), `"description":"updated description"`) {
+			t.Fatalf("update %s: %d %s", tc.kind, updated.Code, updated.Body.String())
+		}
+		clear := httptest.NewRequest(http.MethodPut, "/api/credentials/"+ids[tc.kind], strings.NewReader(`{"description":""}`)).WithContext(ctx)
+		clear.SetPathValue("id", ids[tc.kind])
+		cleared := httptest.NewRecorder()
+		ts.handleUpdateCredential(cleared, clear)
+		if cleared.Code != http.StatusOK || strings.Contains(cleared.Body.String(), `"description":"`) {
+			t.Fatalf("clear %s: %d %s", tc.kind, cleared.Code, cleared.Body.String())
+		}
+	}
+}
+
+func mustJSON(t *testing.T, value any) string {
+	t.Helper()
+	b, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }
 
 func TestUsedByHandlersUseStoredSpecsAndPreserveVisibility(t *testing.T) {

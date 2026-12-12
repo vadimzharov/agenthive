@@ -19,9 +19,12 @@ Credentials you create once and attach to many agents:
 - **registry** logins, for pushing images with the Docker build capability or pulling private images configured by an administrator.
 
 Credential contents are never shown again after you save them. The page
-shows only metadata: names and environment keys for environment credentials,
-and file name, size, optional environment variable and description for file
-credentials.
+shows only metadata: names, descriptions, and environment keys for environment
+credentials, and file name, size, and optional environment variable for file
+credentials. Descriptions are available for every kind; write one that agents
+using the AgentHive access capability and people can recognize, such as
+`GitHub token for worker agents: push branches, open PRs`. Descriptions can be
+up to 500 characters.
 
 **Access filter:** the **Access** control above the table lets you narrow the
 list to **All**, **Shared**, or **Personal** credentials. The choice is

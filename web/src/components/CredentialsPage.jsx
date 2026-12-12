@@ -67,7 +67,7 @@ export function CredentialsPage({ user, authMode }) {
     setEditTarget(null);
     setShowTyped(false);
     setError("");
-    setEnvForm({ name: "", rows: [] });
+    setEnvForm({ name: "", description: "", rows: [] });
     setActiveForm("env");
   }
 
@@ -105,7 +105,7 @@ export function CredentialsPage({ user, authMode }) {
       return submitUpdate({ name: envForm.name, kind: "env", description: envForm.description, envValues: serializeEnvRows(envForm.rows || []) });
     }
     const validation = validateEnvRows(envForm.rows || []); if (validation) { setError(validation); return; }
-    await submit({ name: envForm.name, kind: "env", envValues: Object.fromEntries(envForm.rows.map(({key,value}) => [key,value])) });
+    await submit({ name: envForm.name, kind: "env", description: envForm.description, envValues: Object.fromEntries(envForm.rows.map(({key,value}) => [key,value])) });
   }
 
   async function submitFile(ev) {
