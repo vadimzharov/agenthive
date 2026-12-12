@@ -534,6 +534,12 @@ delivered:
 - **Image volume**: mounts the toolbox image directly as a volume. Needs
   cluster support for image volumes.
 
+The image picker shows each entry's description and, when declared, its
+**Includes** command list. If an added capability needs a command the chosen
+image does not provide, the capability is disabled with a reason such as
+"Needs buildctl; the Minimal toolbox image does not include them." Choose an
+image that includes the command, or remove that capability.
+
 Remove it for an agent that should only chat and edit files in
 `/workspace`. Without the toolbox, AgentHive rejects repository clones,
 attached SSH credentials, and capabilities that need toolbox binaries:
