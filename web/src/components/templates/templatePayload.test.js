@@ -46,3 +46,10 @@ test("template form mapper round-trips all supported ordinary form fields", () =
     else assert.deepEqual(roundTrip[key], form[key], key);
   }
 });
+
+
+test("saved config reference is retained for personal templates and removed for shared templates", () => {
+  const instance = { restoreConfigFromId: "config-id" };
+  assert.equal(buildTemplatePayload({ name: "Personal", instance }).instance.restoreConfigFromId, "config-id");
+  assert.deepEqual(buildTemplatePayload({ name: "Shared", shared: true, instance }).instance, {});
+});
