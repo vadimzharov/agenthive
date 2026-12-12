@@ -67,7 +67,7 @@ export function TemplatesPage({ user }) {
   async function deleteTemplate() {
     if (!deleting) return;
     try { await api.deleteTemplate(deleting.id); setTemplates((rows) => rows.filter((t) => t.id !== deleting.id)); setDeleting(null); }
-    catch (err) { setError(err.message); }
+    catch (err) { throw err; }
   }
   return <div className="space-y-5">
     <div className="flex items-start justify-between gap-4"><div><h2 className="text-lg font-semibold">Templates</h2><p className="mt-1 text-sm text-muted-foreground">Saved agent setups. Agents created from a template don't change when the template does.</p></div><Button onClick={() => setEditing({})}><Plus className="h-4 w-4"/> New template</Button></div>
