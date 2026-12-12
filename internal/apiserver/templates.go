@@ -37,7 +37,7 @@ type templateResponse struct {
 	Parameters  []v1alpha1.AgentTemplateParameter `json:"parameters"`
 	UpdatedBy   string                            `json:"updatedBy"`
 	UpdatedAt   *metav1.Time                      `json:"updatedAt"`
-	UsedBy      []string                          `json:"usedBy,omitempty"`
+	UsedBy      []string                          `json:"usedBy"`
 }
 
 type templateRequest struct {
@@ -290,7 +290,7 @@ func (s *Server) claimTemplateName(ctx context.Context, owner, name, id string) 
 	return s.templateClient.Create(ctx, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: templateNameClaim(owner, name), Namespace: s.definitionNS}, Data: map[string]string{"template": id}})
 }
 func templateOut(t v1alpha1.AgentTemplate) templateResponse {
-	return templateResponse{ID: strings.TrimPrefix(t.Name, "tpl-"), Name: t.Spec.Name, Owner: t.Spec.Owner, Shared: t.Spec.Shared, Description: t.Spec.Description, Instance: append(json.RawMessage(nil), t.Spec.Instance.Raw...), Parameters: t.Spec.Parameters, UpdatedBy: t.Spec.UpdatedBy, UpdatedAt: t.Spec.UpdatedAt}
+	return templateResponse{ID: strings.TrimPrefix(t.Name, "tpl-"), Name: t.Spec.Name, Owner: t.Spec.Owner, Shared: t.Spec.Shared, Description: t.Spec.Description, Instance: append(json.RawMessage(nil), t.Spec.Instance.Raw...), Parameters: t.Spec.Parameters, UpdatedBy: t.Spec.UpdatedBy, UpdatedAt: t.Spec.UpdatedAt, UsedBy: []string{}}
 }
 func (s *Server) templateVisible(r *http.Request, t v1alpha1.AgentTemplate) bool {
 	id := identityFromContext(r.Context())

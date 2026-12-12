@@ -9307,7 +9307,7 @@ components:
           items: {$ref: '#/components/schemas/AgentTemplateParameter'}
     AgentTemplate:
       type: object
-      required: [id, name, owner, shared, description, instance, parameters, updatedBy, updatedAt]
+      required: [id, name, owner, shared, description, instance, parameters, updatedBy, updatedAt, usedBy]
       properties:
         id: {type: string, description: Random stable template ID.}
         name: {type: string}

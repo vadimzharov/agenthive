@@ -79,7 +79,7 @@ func (s *Server) templateOrchestratorUsage(r *http.Request, templateID string) (
 
 func (s *Server) templateOrchestrators(r *http.Request, templateID string) []string {
 	visible, _, err := s.templateOrchestratorUsage(r, templateID)
-	if err != nil {
+	if err != nil || visible == nil {
 		return []string{}
 	}
 	return visible
