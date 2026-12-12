@@ -49,7 +49,7 @@ Some capabilities require specific environment credential keys. For example,
 the [Telegram](capabilities/telegram.md) capability needs
 `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`. The keys can come from one
 credential or be split across several attached credentials. Custom environment
-variables (set on the agent's **Environment variables** step) do not count:
+variables set on the agent do not count:
 only keys from attached env credentials are checked. Without the required
 keys, the create or edit dialog shows which keys are missing and refuses to
 save.

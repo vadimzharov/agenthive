@@ -9,7 +9,7 @@ This is outbound only: the agent cannot read replies from the chat.
 
 ## Prerequisites
 
-- **Agent type**: all types (opencode, Claude Code, Codex)
+- **Agent type**: all types
 - **Mode**: persistent and task
 - **Toolbox**: yes (the Telegram skill uses `curl`)
 
@@ -32,12 +32,16 @@ This is outbound only: the agent cannot read replies from the chat.
    chat ID. **Warning:** this URL contains your bot token and will stay in
    your browser history.
 
-   A group chat works too. Add your bot to the group and have someone send a
-   message. Group chat IDs are negative numbers.
+   If the result is empty, send the bot another message and reload the page.
+
+   A group chat works too. Add your bot to the group, send
+   `/start@your_bot_username` there (by default, a bot in a group sees only
+   commands), and reload the page. Group chat IDs are negative: keep the minus
+   sign.
 
 ## Create the environment credential
 
-On the **Credentials** page, create a new **env** credential with these two
+On the **Credentials** page, choose **New env bundle** and add these two
 keys:
 
 | Key | Value |
@@ -53,9 +57,8 @@ step. The agent must have both the Telegram capability and the credential
 attached; creating or saving without the required keys is refused with an
 error that names the missing keys.
 
-If you remove the credential or detach it from an agent that has Telegram
-enabled, the edit is refused. To remove the capability, turn Telegram off
-first, then detach the credential.
+Detaching the credential from an agent that still has Telegram is refused
+too. Remove the capability in the same edit, or before it.
 
 ## What the skill tells the agent
 
@@ -73,12 +76,15 @@ The built-in Telegram skill instructs the agent to:
 
 The skill provides shell helpers (`telegram_message`, `telegram_photo`,
 `telegram_document`) that feed the bot token to `curl` through standard
-input, so it never appears in a process list or the agent's output.
+input, so it doesn't appear in a process list, and that don't print it. The
+agent itself can read the token, like any environment credential you attach.
 
 ## Revoking a leaked token
 
 If your bot token is exposed, go to @BotFather and send `/revoke` for that
-bot. This generates a new token; the old one stops working immediately.
+bot. This generates a new token; the old one stops working immediately. Save
+the new token in the credential, then run **Update** on each agent that uses
+it and restart the agent when it shows **Restart pending**.
 
 ## Fleet settings
 

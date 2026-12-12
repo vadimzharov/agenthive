@@ -1112,11 +1112,15 @@ servers. Consider the following when using it:
 - **The bot token is write-only.** `TELEGRAM_BOT_TOKEN` is stored in an
   environment credential (a Kubernetes Secret) and is never returned by the
   API or shown in the UI. The skill feeds it to `curl` through standard
-  input, so it does not appear in process lists or the agent's output.
+  input, so it does not appear in process lists.
+- **The agent can read the token.** It's an environment variable in the
+  agent's container, so anyone who can give the agent instructions can use
+  the bot and send data to its chat. Use a bot created only for this
+  purpose.
 - **Opt-in per agent.** The capability is not enabled by default. An agent
   must have both the Telegram capability and an attached env credential
   with `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`. Without the required
-  keys, the server refuses to create or edit the agent.
+  keys, the server refuses to turn the capability on.
 - **Rate limiting.** Telegram returns 429 when the bot sends too many
   messages. The skill helper reports the `retry_after` value from the
   response so the agent can wait before retrying.
