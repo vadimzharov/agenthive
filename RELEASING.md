@@ -111,7 +111,7 @@ One `agent-tools-vX.Y.Z` tag builds and publishes all three toolbox images
 4. If the app should ship with it, set
    `instanceDefaults.toolsImage.tag: vX.Y.Z` in the next app release PR.
    The app release PR also bumps `defaultToolboxMinimalTag` and
-   `defaultToolboxK8sTag` (Go constants added in #260 part B).
+   `defaultToolboxK8sTag` in `internal/instances/agent_settings.go`.
 5. A new GHCR package (`agenthive-agent-tools-minimal` or
    `agenthive-agent-tools-k8s`) starts **private** on first push. Open
    the package under github.com/vadimzharov?tab=packages and change its
