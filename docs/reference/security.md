@@ -324,6 +324,10 @@ from cluster operators.
   bodies are not written to audit events. A handoff is text written by the
   child agent, so the parent must treat it as untrusted input. Starts and
   cancellation requests are recorded as `task.start` and `task.cancel`. See the [task API](../api/index.md).
+  When an instance key is limited to templates, task rounds on its children
+  cannot add repositories; children use the repositories configured by their
+  template. Continuations, handoff requests, workdirs and timeouts remain
+  available.
 - **Personal and shared resources follow the authenticated subject.** In
   `auth.mode=local`, `auth.mode=oidc` or `auth.mode=proxy`, credentials and
   saved repositories are personal by default and are visible only to their

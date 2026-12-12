@@ -523,6 +523,9 @@ skills:
 
       If your key is limited to templates, you can create children only from
       those templates. `GET /api/templates` lists the templates you may use.
+      Task rounds on those children cannot add repositories; each child uses
+      the repositories its template sets. `continueTask`, `handoff`, `workdir`
+      and `timeoutSeconds` remain available.
 
       Call the API with this helper. On success it prints only the JSON body; on
       an HTTP error it prints the error body, writes `curl: (22) ... error: <code>`

@@ -2647,6 +2647,9 @@ paths:
         Submits a non-interactive task to a running persistent agent.
         `instructions` is required (1 byte to 64 KiB, valid UTF-8).
         `repos` entries require toolbox and an attached SSH credential.
+        For instance keys in template mode, `repos` must be omitted or empty;
+        children use the repositories in their template. `continueTask`,
+        `handoff`, `workdir`, and `timeoutSeconds` remain available.
         `workdir` defaults to `/workspace/tasks/<task-id>`.
         `timeoutSeconds` defaults to 3600 (1-86400).
         `continueTask` resumes a terminal task's captured session on this same instance;

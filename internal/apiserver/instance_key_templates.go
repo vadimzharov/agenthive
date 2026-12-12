@@ -36,6 +36,18 @@ func (s *Server) checkInstanceKeyTemplateCreate(w http.ResponseWriter, r *http.R
 	return true
 }
 
+func (s *Server) checkInstanceKeyTaskRepos(w http.ResponseWriter, r *http.Request, req instances.TaskRequest) bool {
+	if len(req.Repos) == 0 {
+		return true
+	}
+	_, restricted := s.instanceTemplateAllowed(r, "")
+	if !restricted {
+		return true
+	}
+	writeError(w, http.StatusForbidden, errors.New("this orchestrator's children use the repositories their template sets"))
+	return false
+}
+
 func errorsNewTemplateRestriction() error {
 	return &httpError{status: http.StatusForbidden, msg: "this orchestrator can create children only from its listed templates"}
 }
