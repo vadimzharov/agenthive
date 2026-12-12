@@ -129,10 +129,14 @@ func TestAgentHiveDocsChartWorkloadsAndSkillOverride(t *testing.T) {
 				}
 				values["skills"] = map[string]interface{}{"agenthive-docs": map[string]interface{}{"enabled": true, "content": "custom docs skill"}}
 				overridden := renderInstanceChart(t, values)
+				foundOverride := false
 				for name, manifest := range overridden {
-					if strings.HasSuffix(name, "skill-configmaps.yaml") && !strings.Contains(manifest, "custom docs skill") {
-						t.Fatal("skill override was not rendered")
+					if strings.HasSuffix(name, "skill-configmaps.yaml") && strings.TrimSpace(manifest) != "" {
+						foundOverride = strings.Contains(manifest, "custom docs skill")
 					}
+				}
+				if !foundOverride {
+					t.Fatal("skill override was not rendered")
 				}
 			})
 		}
