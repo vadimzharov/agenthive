@@ -142,3 +142,39 @@ func TestBuiltInEditPermissionsAndResetAPI(t *testing.T) {
 		t.Fatalf("reset state desc=%q hidden=%v edited=%v", live.Spec.Description, builtintemplates.IsHidden(&live), builtintemplates.IsEdited(&live))
 	}
 }
+
+func TestHidingBuiltInIsRefusedWhileOrchestratorAllowsIt(t *testing.T) {
+	s := newOwnershipTestServer(t)
+	scheme := runtime.NewScheme()
+	_ = v1alpha1.AddToScheme(scheme)
+	developerSpec, _, _ := builtintemplates.ResetTemplateSpec("developer")
+	orchestratorSpec, _, _ := builtintemplates.ResetTemplateSpec("orchestrator")
+	developer := &v1alpha1.AgentTemplate{ObjectMeta: metav1.ObjectMeta{Name: "tpl-builtin-developer", Namespace: ownershipTestNS, Annotations: map[string]string{builtintemplates.BuiltInAnnotation: "true"}}, Spec: developerSpec}
+	orchestrator := &v1alpha1.AgentTemplate{ObjectMeta: metav1.ObjectMeta{Name: "tpl-builtin-orchestrator", Namespace: ownershipTestNS, Annotations: map[string]string{builtintemplates.BuiltInAnnotation: "true"}}, Spec: orchestratorSpec}
+	s.SetTemplateClient(fake.NewClientBuilder().WithScheme(scheme).WithObjects(developer, orchestrator).Build(), ownershipTestNS)
+	spec := instances.StoredSpec{ID: "bcdfghjklmnp", Name: "parent", Namespace: "hive-bcdfghjklmnp", Owner: "local:alice", Capabilities: map[string]json.RawMessage{"agenthive-access": json.RawMessage(`{"children":{"source":"templates","templates":["builtin-orchestrator"]}}`)}}
+	if err := s.store.Reserve(context.Background(), spec, "request"); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPut, "/api/templates/builtin-orchestrator/hidden", strings.NewReader(`{"hidden":true}`)).WithContext(withIdentity(context.Background(), Identity{Subject: "local:admin", Role: "admin", Via: "local"}, "admin"))
+	req.SetPathValue("id", "builtin-orchestrator")
+	rec := httptest.NewRecorder()
+	s.handleSetTemplateHidden(rec, req)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("hide-in-use status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	req = httptest.NewRequest(http.MethodPut, "/api/templates/builtin-developer/hidden", strings.NewReader(`{"hidden":true}`)).WithContext(withIdentity(context.Background(), Identity{Subject: "local:admin", Role: "admin", Via: "local"}, "admin"))
+	req.SetPathValue("id", "builtin-developer")
+	rec = httptest.NewRecorder()
+	s.handleSetTemplateHidden(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("hide status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var hidden v1alpha1.AgentTemplate
+	if err := s.templateClient.Get(context.Background(), client.ObjectKey{Namespace: ownershipTestNS, Name: "tpl-builtin-developer"}, &hidden); err != nil {
+		t.Fatal(err)
+	}
+	if !builtintemplates.IsHidden(&hidden) {
+		t.Fatal("admin hide did not persist")
+	}
+}
