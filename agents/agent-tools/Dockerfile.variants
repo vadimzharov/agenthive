@@ -87,8 +87,9 @@ RUN set -eux; \
     /opt/agent-tools/bin/helm version
 
 RUN set -eux; \
-    KUSTOMIZE_VERSION="$(curl -fsSL -o /dev/null -w '%{url_effective}' https://github.com/kubernetes-sigs/kustomize/releases/latest | sed 's#.*/##')"; \
-    curl -fsSL "https://github.com/kubernetes-sigs/kustomize/releases/download/${KUSTOMIZE_VERSION}/kustomize_${KUSTOMIZE_VERSION#v}_linux_amd64.tar.gz" \
+    KUSTOMIZE_TAG="$(curl -fsSL -o /dev/null -w '%{url_effective}' https://github.com/kubernetes-sigs/kustomize/releases/latest | sed 's#.*/tag/##')"; \
+    KUSTOMIZE_VER="${KUSTOMIZE_TAG##*/v}"; \
+    curl -fsSL "https://github.com/kubernetes-sigs/kustomize/releases/download/${KUSTOMIZE_TAG//\//%2F}/kustomize_v${KUSTOMIZE_VER}_linux_amd64.tar.gz" \
         | tar -xz -C /opt/agent-tools/bin kustomize; \
     /opt/agent-tools/bin/kustomize version
 
