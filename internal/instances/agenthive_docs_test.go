@@ -130,7 +130,7 @@ func TestAgentHiveDocsChartWorkloadsAndSkillOverride(t *testing.T) {
 						t.Fatal("docs capability rendered the agenthive-access secret")
 					}
 				}
-				if !strings.Contains(skill, `"$AGENTHIVE_CA_FILE"`) || !strings.Contains(skill, "$AGENTHIVE_DOCS_URL/llms.txt") || !strings.Contains(skill, "Name the documentation page") {
+				if !strings.Contains(skill, `"$AGENTHIVE_CA_FILE"`) || !strings.Contains(skill, "$AGENTHIVE_DOCS_URL/llms.txt") || !strings.Contains(skill, "name the page you used") {
 					t.Fatalf("default docs skill missing retrieval guidance: %s", skill)
 				}
 				values["skills"] = map[string]interface{}{"agenthive-docs": map[string]interface{}{"enabled": true, "content": "custom docs skill"}}

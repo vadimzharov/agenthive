@@ -708,9 +708,9 @@ skills:
 
       # AgentHive docs
 
-      Use the documentation served by this AgentHive instance so answers match
-      its running version. Do not use the public documentation site as a
-      substitute.
+      Use the documentation served by this AgentHive instance, so that your
+      answers match the version it runs. Don't use the public documentation site
+      or your own memory instead. No API key is needed.
 
       Start with the page index:
 
@@ -718,25 +718,35 @@ skills:
       curl -sS --fail --cacert "$AGENTHIVE_CA_FILE" "$AGENTHIVE_DOCS_URL/llms.txt"
       ```
 
-      Read the index, choose relevant Markdown pages, then fetch the full URL
-      listed for each page and read its contents before answering:
+      Each line starts with a page's title and its path, relative to
+      `$AGENTHIVE_DOCS_URL`, followed by a short description. Fetch the pages that fit the question, as Markdown,
+      and read them before you answer:
 
       ```sh
-      curl -sS --fail --cacert "$AGENTHIVE_CA_FILE" "$page_url"
+      curl -sS --fail --cacert "$AGENTHIVE_CA_FILE" "$AGENTHIVE_DOCS_URL/use/agents.md"
       ```
 
-      Name the documentation page you used in your answer. For API questions,
-      first check whether the OpenAPI document is public by fetching it with no
-      authorization header:
+      Links inside a page are relative to that page: `agent-page.md` in
+      `use/agents.md` is `$AGENTHIVE_DOCS_URL/use/agent-page.md`.
+
+      For questions about the REST API, look up the operation in the OpenAPI
+      document. It's large, so filter it instead of printing it:
 
       ```sh
-      curl -sS --fail --cacert "$AGENTHIVE_CA_FILE" "${AGENTHIVE_DOCS_URL%/docs}/api/openapi.json"
+      curl -sS --fail --cacert "$AGENTHIVE_CA_FILE" \
+        "${AGENTHIVE_DOCS_URL%/docs}/api/openapi.json" -o /tmp/agenthive-openapi.json
+      jq -r '.paths | to_entries[] | .key as $p | .value | to_entries[]
+        | select(.value | type == "object" and has("summary"))
+        | "\(.key | ascii_upcase) \($p)  \(.value.summary)"' \
+        /tmp/agenthive-openapi.json
       ```
 
-      Consult it only if that request succeeds. This capability cannot see or
-      change agents, settings, or credentials. Explain which documentation
-      page or API call the user can use for those actions. Never ask the user
-      to paste a secret.
+      In your answer, name the page you used. If the documentation doesn't answer
+      the question, say so instead of guessing.
+
+      You can only read documentation. You can't see or change agents, settings or
+      credentials: tell the user which page in the UI or which API call does it.
+      Never ask the user to paste a secret.
 
   uploads:
     enabled: true
