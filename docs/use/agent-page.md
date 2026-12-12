@@ -40,7 +40,7 @@ The **Metrics** tab appears when an administrator enables metrics. Choose 1 hour
 
 ![Metrics for a persistent agent with a Kubernetes sandbox: a Sandbox block with two pods and its quota limits, and the agent pod's charts with a hatched gap where the agent was stopped](../images/agent-metrics.png)
 
-A stopped agent has a labelled hatched gap rather than a line dropping to zero. Task agents keep history across runs and show a labelled band for each run. A finished task opens on seven days. Short-lived clone jobs may not be sampled. Before the first hour of data, the tab opens on one hour and says when collection began; there is no history from before metrics were enabled.
+A stopped agent has a labelled hatched gap rather than a line dropping to zero. Task agents keep history across runs and show a labelled band for each run. A finished task opens on seven days. Short-lived clone jobs may not be sampled. Before the first hour of data, the tab opens on one hour; there is no history from before metrics were enabled.
 
 History is kept for seven days. Deleting an agent deletes its metrics during cleanup; renaming an agent keeps them. For longer history or alerting, use Prometheus.
 
