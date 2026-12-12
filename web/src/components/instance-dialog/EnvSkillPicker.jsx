@@ -84,7 +84,8 @@ export function EnvSecretPicker({ open, onOpenChange, credentials = [], selected
                         <span className="font-semibold text-sm">{c.name}</span>
                         {c.shared && <span className="rounded-full border border-border px-2 py-0.5 text-[10px] text-muted-foreground">shared · {c.owner}</span>}
                       </div>
-                      <p className="mt-0.5 text-xs text-muted-foreground font-mono">{(c.envKeys || []).join(" ")}</p>
+                      <p className="mt-0.5 truncate text-xs text-muted-foreground font-mono">{(c.envKeys || []).join(" ")}</p>
+                      {c.description && <p className="mt-0.5 truncate text-xs text-muted-foreground" title={c.description}>{c.description}</p>}
                     </div>
                   </label>
                 );

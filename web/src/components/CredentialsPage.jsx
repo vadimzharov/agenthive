@@ -18,9 +18,9 @@ import {
   writeCredentialFilter,
 } from "../lib/credentialsFilter";
 
-const EMPTY_SSH_FORM = { name: "", sshPrivateKey: "", sshPublicKey: "", sshKnownHosts: "" };
-const EMPTY_ENV_FORM = { name: "", envValuesRaw: "" };
-const EMPTY_REGISTRY_FORM = { name: "", registryServer: "", registryUsername: "", registryPassword: "" };
+const EMPTY_SSH_FORM = { name: "", description: "", sshPrivateKey: "", sshPublicKey: "", sshKnownHosts: "" };
+const EMPTY_ENV_FORM = { name: "", description: "", envValuesRaw: "" };
+const EMPTY_REGISTRY_FORM = { name: "", description: "", registryServer: "", registryUsername: "", registryPassword: "" };
 const EMPTY_FILE_FORM = { name: "", fileName: "", contentBase64: "", description: "", envVar: "" };
 
 export function CredentialsPage({ user, authMode }) {
@@ -67,7 +67,7 @@ export function CredentialsPage({ user, authMode }) {
     setEditTarget(null);
     setShowTyped(false);
     setError("");
-    setEnvForm({ name: "", rows: [] });
+    setEnvForm({ name: "", description: "", rows: [] });
     setActiveForm("env");
   }
 
@@ -82,19 +82,19 @@ export function CredentialsPage({ user, authMode }) {
   function editCredential(c) {
     setError(""); setEditTarget(c); setShowTyped(false);
     if (c.kind === "ssh") {
-      setSshForm({ name: c.name, sshPrivateKey: "", sshPublicKey: "", sshKnownHosts: "" }); setActiveForm("ssh");
+      setSshForm({ name: c.name, description: c.description || "", sshPrivateKey: "", sshPublicKey: "", sshKnownHosts: "" }); setActiveForm("ssh");
     } else if (c.kind === "env") {
-      setEnvForm({ name: c.name, rows: (c.envKeys || []).map((key) => ({ key, value: "", unchanged: true })) }); setActiveForm("env");
+      setEnvForm({ name: c.name, description: c.description || "", rows: (c.envKeys || []).map((key) => ({ key, value: "", unchanged: true })) }); setActiveForm("env");
     } else if (c.kind === "file") {
       setFileForm({ name: c.name, fileName: c.fileName, contentBase64: "", description: c.description || "", envVar: c.envVar || "" }); setActiveForm("file");
     } else {
-      setRegistryForm({ name: c.name, registryServer: c.registryServer, registryUsername: "", registryPassword: "" }); setActiveForm("registry");
+      setRegistryForm({ name: c.name, description: c.description || "", registryServer: c.registryServer, registryUsername: "", registryPassword: "" }); setActiveForm("registry");
     }
   }
 
   async function submitSSH(ev) {
     ev.preventDefault();
-    if (editTarget) return submitUpdate({ name: sshForm.name, kind: "ssh", ...(sshForm.sshPrivateKey ? { sshPrivateKey: sshForm.sshPrivateKey } : {}), ...(sshForm.sshPublicKey ? { sshPublicKey: sshForm.sshPublicKey } : {}), ...(sshForm.sshKnownHosts ? { sshKnownHosts: sshForm.sshKnownHosts } : {}) });
+    if (editTarget) return submitUpdate({ name: sshForm.name, kind: "ssh", description: sshForm.description, ...(sshForm.sshPrivateKey ? { sshPrivateKey: sshForm.sshPrivateKey } : {}), ...(sshForm.sshPublicKey ? { sshPublicKey: sshForm.sshPublicKey } : {}), ...(sshForm.sshKnownHosts ? { sshKnownHosts: sshForm.sshKnownHosts } : {}) });
     await submit({ name: sshForm.name, kind: "ssh", ...sshForm });
   }
 
@@ -102,10 +102,10 @@ export function CredentialsPage({ user, authMode }) {
     ev.preventDefault();
     if (editTarget) {
       const validation = validateEnvRows(envForm.rows || []); if (validation) { setError(validation); return; }
-      return submitUpdate({ name: envForm.name, kind: "env", envValues: serializeEnvRows(envForm.rows || []) });
+      return submitUpdate({ name: envForm.name, kind: "env", description: envForm.description, envValues: serializeEnvRows(envForm.rows || []) });
     }
     const validation = validateEnvRows(envForm.rows || []); if (validation) { setError(validation); return; }
-    await submit({ name: envForm.name, kind: "env", envValues: Object.fromEntries(envForm.rows.map(({key,value}) => [key,value])) });
+    await submit({ name: envForm.name, kind: "env", description: envForm.description, envValues: Object.fromEntries(envForm.rows.map(({key,value}) => [key,value])) });
   }
 
   async function submitFile(ev) {
@@ -120,7 +120,7 @@ export function CredentialsPage({ user, authMode }) {
     ev.preventDefault();
     if (editTarget) {
       if (!!registryForm.registryUsername !== !!registryForm.registryPassword) { setError("Enter both username and password to replace registry credentials."); return; }
-      return submitUpdate({ name: registryForm.name, kind: "registry", registryServer: registryForm.registryServer, ...(registryForm.registryUsername ? { registryUsername: registryForm.registryUsername, registryPassword: registryForm.registryPassword } : {}) });
+      return submitUpdate({ name: registryForm.name, kind: "registry", description: registryForm.description, registryServer: registryForm.registryServer, ...(registryForm.registryUsername ? { registryUsername: registryForm.registryUsername, registryPassword: registryForm.registryPassword } : {}) });
     }
     await submit({ name: registryForm.name, kind: "registry", ...registryForm });
   }
@@ -269,8 +269,9 @@ export function CredentialsPage({ user, authMode }) {
                       : c.kind === "registry"
                       ? c.registryServer
                       : c.kind === "file"
-                      ? `${c.fileName} · ${c.size} bytes${c.envVar ? ` · ${c.envVar}` : ""}${c.description ? ` · ${c.description}` : ""}`
+                      ? <>{c.fileName} · {c.size} bytes{c.envVar ? ` · ${c.envVar}` : ""}</>
                       : "deploy keypair"}
+                    {c.description && <p className="mt-1 max-w-xs truncate text-xs text-muted-foreground" title={c.description}>{c.description}</p>}
                   </Td>
                   {showOwners && <Td className="text-muted-foreground text-xs" title={effectiveOwner(c.owner)}>{ownerLabel(c.owner)}</Td>}
                   <Td>{c.shared ? "Shared" : "Personal"}</Td>
@@ -320,6 +321,7 @@ export function CredentialsPage({ user, authMode }) {
                   onChange={(e) => setSshForm((f) => ({ ...f, name: e.target.value }))}
                 />
               </Field>
+              <Field label="Description" hint="Optional. Help agents and people recognize when to use this credential."><Input maxLength={500} placeholder="GitHub token for worker agents: push branches, open PRs" value={sshForm.description} onChange={(e) => setSshForm((f) => ({ ...f, description: e.target.value }))} /></Field>
               <p className="text-xs text-muted-foreground mb-2">
                 A dedicated deploy keypair for opencode's own git clone/push -- not your real ~/.ssh.
               </p>
@@ -395,8 +397,9 @@ export function CredentialsPage({ user, authMode }) {
                   onChange={(e) => setEnvForm((f) => ({ ...f, name: e.target.value }))}
                 />
               </Field>
+              <Field label="Description" hint="Optional. Help agents and people recognize when to use this credential."><Input maxLength={500} placeholder="GitHub token for worker agents: push branches, open PRs" value={envForm.description} onChange={(e) => setEnvForm((f) => ({ ...f, description: e.target.value }))} /></Field>
               <Field label="Environment keys and values" hint={editTarget ? "Existing values are hidden. Leave a row unchanged to keep it; removing a row deletes that key." : "Paste KEY=VALUE lines to add rows. Values are hidden after save."}>
-                {(envForm.rows || []).map((row, index) => <div className="flex gap-2 mb-2" key={`${row.key}-${index}`}>
+                {(envForm.rows || []).map((row, index) => <div className="flex gap-2 mb-2" key={index}>
                   <Input aria-label="Environment key" value={row.key} onPaste={(e) => { const raw = e.clipboardData.getData("text"); if (!/[\r\n=]/.test(raw)) return; e.preventDefault(); try { parseEnvPaste(raw); setEnvForm((f) => ({ ...f, rows: insertPastedRows(f.rows || [], index, raw) })); setError(""); } catch (err) { setError(err.message); } }} onChange={(e) => setEnvForm((f) => ({ ...f, rows: f.rows.map((r,i) => i===index ? { ...r,key:e.target.value } : r) }))} />
                   <Input aria-label="Environment value" type={showTyped ? "text" : "password"} placeholder={row.unchanged ? "•••••••• (unchanged)" : "Value"} value={row.value} onChange={(e) => setEnvForm((f) => ({ ...f, rows: f.rows.map((r,i) => i===index ? { ...r,value:e.target.value,unchanged:false } : r) }))} />
                   <Button type="button" variant="secondary" onClick={() => setEnvForm((f) => ({ ...f, rows: f.rows.filter((_,i) => i!==index) }))}>Remove</Button>
@@ -424,7 +427,7 @@ export function CredentialsPage({ user, authMode }) {
           <form onSubmit={submitFile}><DialogBody>
             <Field label="Name"><Input required={!editTarget} readOnly={!!editTarget} value={fileForm.name} onChange={(e) => setFileForm((f) => ({ ...f, name: e.target.value }))} /></Field>
             <Field label="File name"><Input required value={fileForm.fileName} onChange={(e) => setFileForm((f) => ({ ...f, fileName: e.target.value }))} /></Field>
-            <Field label="Description"><Input value={fileForm.description} onChange={(e) => setFileForm((f) => ({ ...f, description: e.target.value }))} /></Field>
+            <Field label="Description"><Input maxLength={500} value={fileForm.description} onChange={(e) => setFileForm((f) => ({ ...f, description: e.target.value }))} /></Field>
             <Field label="Environment variable (optional)"><Input value={fileForm.envVar} onChange={(e) => setFileForm((f) => ({ ...f, envVar: e.target.value }))} /></Field>
             <Field label="File content" hint={editTarget ? "Stored content is write-only. Leave empty to keep it." : "Content is write-only and will not be shown again."}>
               <input aria-label="Upload file" type="file" onChange={(e) => { const file = e.target.files?.[0]; if (!file) return; const reader = new FileReader(); reader.onload = () => setFileForm((f) => ({ ...f, contentBase64: String(reader.result).split(",")[1] || "" })); reader.readAsDataURL(file); }} />
@@ -451,6 +454,7 @@ export function CredentialsPage({ user, authMode }) {
                   onChange={(e) => setRegistryForm((f) => ({ ...f, name: e.target.value }))}
                 />
               </Field>
+              <Field label="Description" hint="Optional. Help agents and people recognize when to use this credential."><Input maxLength={500} placeholder="GitHub token for worker agents: push branches, open PRs" value={registryForm.description} onChange={(e) => setRegistryForm((f) => ({ ...f, description: e.target.value }))} /></Field>
               <p className="text-xs text-muted-foreground mb-2">
                 Lets the Docker build feature's buildctl push to an authenticated registry instead of only
                 the unauthenticated in-cluster one.

@@ -2,7 +2,12 @@ package apiserver
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"log"
 	"net/http"
@@ -202,6 +207,99 @@ func TestCredentialHandlersNeverReturnSecretValues(t *testing.T) {
 		t.Fatalf("update status %d: %s", updated.Code, updated.Body.String())
 	}
 	check("update", updated.Body.String())
+}
+
+func TestCredentialDescriptionsForEveryKind(t *testing.T) {
+	ts := newTestServer(t)
+	ts.creds = credentials.NewManager(ts.k8s, testNS)
+	ts.provisioner = instances.NewProvisioner(ts.k8s, ts.dyn, nil, nil, ts.store, ts.creds, nil, nil, instances.ProvisionerConfig{}, nil)
+	ctx := withIdentity(actor.With(context.Background(), "local:alice"), Identity{Subject: "local:alice"}, "user")
+	_, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.MarshalPKCS8PrivateKey(privateKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sshKey := string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))
+	tests := []struct{ kind, name, body, update string }{
+		{"ssh", "desc-ssh", `"sshPrivateKey":` + string(mustJSON(t, sshKey)), `"sshPrivateKey":` + string(mustJSON(t, sshKey))},
+		{"env", "desc-env", `"envValues":{"TOKEN":"secret"}`, `"envValues":{"TOKEN":null}`},
+		{"registry", "desc-registry", `"registryServer":"registry.example","registryUsername":"user","registryPassword":"password"`, ""},
+		{"file", "desc-file", `"fileName":"config.txt","contentBase64":"` + base64.StdEncoding.EncodeToString([]byte("value")) + `"`, ""},
+	}
+	ids := map[string]string{}
+	for _, tc := range tests {
+		body := `{"name":"` + tc.name + `","kind":"` + tc.kind + `","description":"initial description",` + tc.body + `}`
+		w := httptest.NewRecorder()
+		ts.handleCreateCredential(w, httptest.NewRequest(http.MethodPost, "/api/credentials", strings.NewReader(body)).WithContext(ctx))
+		if w.Code != http.StatusCreated {
+			t.Fatalf("create %s: %d %s", tc.kind, w.Code, w.Body.String())
+		}
+		var meta credentials.Credential
+		if err := json.Unmarshal(w.Body.Bytes(), &meta); err != nil {
+			t.Fatal(err)
+		}
+		if meta.Description != "initial description" {
+			t.Fatalf("create %s description = %q", tc.kind, meta.Description)
+		}
+		ids[tc.kind] = meta.ID
+	}
+	tooLong := `{"name":"desc-too-long","kind":"env","description":"` + strings.Repeat("x", 501) + `","envValues":{"TOKEN":"secret"}}`
+	badDescription := httptest.NewRecorder()
+	ts.handleCreateCredential(badDescription, httptest.NewRequest(http.MethodPost, "/api/credentials", strings.NewReader(tooLong)).WithContext(ctx))
+	if badDescription.Code != http.StatusBadRequest || !strings.Contains(badDescription.Body.String(), "500 characters") {
+		t.Fatalf("overlong description status=%d body=%s", badDescription.Code, badDescription.Body.String())
+	}
+	list := httptest.NewRecorder()
+	ts.handleListCredentials(list, httptest.NewRequest(http.MethodGet, "/api/credentials", nil).WithContext(ctx))
+	if list.Code != http.StatusOK {
+		t.Fatalf("list: %d %s", list.Code, list.Body.String())
+	}
+	var listed []struct {
+		Kind        string `json:"kind"`
+		Description string `json:"description"`
+	}
+	if err := json.Unmarshal(list.Body.Bytes(), &listed); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range tests {
+		found := false
+		for _, item := range listed {
+			if item.Kind == tc.kind && item.Description == "initial description" {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("list omitted %s description: %s", tc.kind, list.Body.String())
+		}
+	}
+	for _, tc := range tests {
+		updateBody := `{"description":"updated description"}`
+		if tc.update != "" {
+			updateBody = strings.TrimSuffix(updateBody, "}") + "," + tc.update + "}"
+		}
+		update := httptest.NewRequest(http.MethodPut, "/api/credentials/"+ids[tc.kind], strings.NewReader(updateBody)).WithContext(ctx)
+		update.SetPathValue("id", ids[tc.kind])
+		updated := httptest.NewRecorder()
+		ts.handleUpdateCredential(updated, update)
+		if updated.Code != http.StatusOK || !strings.Contains(updated.Body.String(), `"description":"updated description"`) {
+			t.Fatalf("update %s: %d %s", tc.kind, updated.Code, updated.Body.String())
+		}
+		clearBody := `{"description":""}`
+		if tc.kind == "env" {
+			clearBody = `{"description":"","envValues":{"TOKEN":null}}`
+		}
+		clear := httptest.NewRequest(http.MethodPut, "/api/credentials/"+ids[tc.kind], strings.NewReader(clearBody)).WithContext(ctx)
+		clear.SetPathValue("id", ids[tc.kind])
+		cleared := httptest.NewRecorder()
+		ts.handleUpdateCredential(cleared, clear)
+		if cleared.Code != http.StatusOK || strings.Contains(cleared.Body.String(), `"description":"`) {
+			t.Fatalf("clear %s: %d %s", tc.kind, cleared.Code, cleared.Body.String())
+		}
+	}
 }
 
 func TestUsedByHandlersUseStoredSpecsAndPreserveVisibility(t *testing.T) {

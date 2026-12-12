@@ -1981,7 +1981,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                           <SelectItem value={form.sshCredentialId}>{form.sshCredentialName} ({unsharedSsh ? "no longer shared" : "deleted"})</SelectItem>
                         )}
                         {sshCreds.map((c) => (
-                          <SelectItem key={c.id} value={c.id}>
+                          <SelectItem key={c.id} value={c.id} title={c.description || undefined}>
                             {c.name}{c.shared ? " · Shared" : ""}
                           </SelectItem>
                         ))}
