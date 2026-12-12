@@ -24,8 +24,10 @@ import { normalizeUserTags } from "./instance-dialog/tags.js";
 import { TagChips } from "./TagChips";
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from "./ui/dropdown-menu";
 import { formatCPUCell, formatMemory, memoryBarModel, sparklineCoordinates } from "./metrics/usage.js";
+import { SaveAsTemplateDialog } from "./templates/SaveAsTemplateDialog.jsx";
+import { InstanceDialog } from "./InstanceDialog.jsx";
 
-export function InstanceTable({ instances, loading, error, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart, canEdit, onRunTask, onOpenAgentTab, onTagsSaved, onTagClick, filtersActive, onClearFilters, metricsRows }) {
+export function InstanceTable({ instances, loading, error, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart, canEdit, onRunTask, onOpenAgentTab, onTagsSaved, onTagClick, filtersActive, onClearFilters, metricsRows, user }) {
   const canEditFn = typeof canEdit === "function" ? canEdit : null;
   const groupedRows = groupInstances(instances);
   if (error) {
@@ -64,6 +66,7 @@ export function InstanceTable({ instances, loading, error, onEdit, onDelete, onR
           <InstanceRow
             key={inst.spec.id}
             inst={inst}
+            user={user}
             onEdit={onEdit}
             onDelete={onDelete}
             onRestart={onRestart}
@@ -89,7 +92,7 @@ export function InstanceTable({ instances, loading, error, onEdit, onDelete, onR
   );
 }
 
-function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart, onRunTask, onOpenAgentTab, canEdit, onTagsSaved, onTagClick, metrics, showMetrics, onOpenMetrics }) {
+function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart, onRunTask, onOpenAgentTab, canEdit, onTagsSaved, onTagClick, metrics, showMetrics, onOpenMetrics, user }) {
   const actions = instanceActions(inst);
   const menuItems = dropdownMenuItems(inst, canEdit, showOwners);
   const pAction = primaryAction(inst);
@@ -106,6 +109,8 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
   const [tagText, setTagText] = useState((inst.spec.tags || []).join(", "));
   const [tagError, setTagError] = useState("");
   const [savingTags, setSavingTags] = useState(false);
+  const [saveAsTemplateOpen, setSaveAsTemplateOpen] = useState(false);
+  const [createdTemplate, setCreatedTemplate] = useState(null);
 
   async function saveTags(event) {
     event.preventDefault();
@@ -165,6 +170,7 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
     switch (action) {
       case "runTask": onRunTask?.(inst); break;
       case "saveConfig": openSaveConfig(); break;
+      case "saveAsTemplate": setSaveAsTemplateOpen(true); break;
       case "changeOwner": setTransferOwner(effectiveOwner(inst.spec.owner)); setTransferError(""); setTransferOpen(true); break;
       case "delete": onDelete?.(inst.spec.id); break;
     }
@@ -177,6 +183,7 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
       <Td className="font-medium max-w-[16rem]">
         <div className="flex items-center gap-1.5">
           <ModeIcon instance={inst} />
+          <div className="min-w-0">
           <button
             type="button"
             className="rounded-sm text-left text-foreground hover:text-accent hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 overflow-hidden text-ellipsis whitespace-nowrap"
@@ -189,6 +196,8 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
             {inst._lineage?.orphan && <span className="ml-2 text-[10px] text-muted-foreground">parent deleted</span>}
             {inst.spec.deletionProtection && <span className="ml-1 inline-block shrink-0" aria-label="Deletion protection enabled" title="Deletion protection is on"><Lock className="inline h-3 w-3 text-amber-400" /></span>}
           </button>
+          {inst.spec.template && <div className="truncate pl-0 text-[11px] font-normal text-muted-foreground">from template {inst.spec.template}</div>}
+          </div>
           {inst._lineage?.child && <div className="text-[10px] text-muted-foreground">created by {inst._lineage.parent.spec.name}</div>}
         </div>
         {showOwners && (
@@ -342,6 +351,8 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
           </form>
         </DialogContent>
       </Dialog>
+      <SaveAsTemplateDialog open={saveAsTemplateOpen} onOpenChange={setSaveAsTemplateOpen} instanceId={inst.spec.id} user={user} onCreated={(template, openParameters) => openParameters && setCreatedTemplate(template)}/>
+      {createdTemplate && <InstanceDialog open onOpenChange={(next) => !next && setCreatedTemplate(null)} user={user} instance={{ spec: createdTemplate.instance }} templateMode={{ template: createdTemplate, initialStep: "parameters", onSaved: async (payload) => { const updated = await api.updateTemplate(createdTemplate.id, payload); setCreatedTemplate(null); return updated; }}}/>}
 
       <Dialog open={transferOpen} onOpenChange={setTransferOpen}>
         <DialogContent>

@@ -29,6 +29,7 @@ export function dropdownMenuItems(inst, canEdit, showOwners) {
   }
 
   // Change owner (admins only)
+  if (canEdit) items.push({ label: "Save as template…", action: "saveAsTemplate", disabled: false });
   if (showOwners) {
     items.push({
       label: "Change owner",

@@ -230,6 +230,20 @@ export const api = {
   deleteRepository: (id) => request(`/api/repositories/${encodeURIComponent(id)}`, { method: "DELETE", headers: { "Content-Type": "application/json" } }),
 
   listCredentials: () => request("/api/credentials"),
+  listTemplates: (params = {}) => {
+    const qs = new URLSearchParams(params).toString();
+    return request(`/api/templates${qs ? `?${qs}` : ""}`);
+  },
+  createTemplate: (payload) => request("/api/templates", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+  }),
+  saveInstanceAsTemplate: (id, payload) => request(`/api/instances/${encodeURIComponent(id)}/save-as-template`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+  }),
+  updateTemplate: (id, payload) => request(`/api/templates/${encodeURIComponent(id)}`, {
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+  }),
+  deleteTemplate: (id) => request(`/api/templates/${encodeURIComponent(id)}`, { method: "DELETE" }),
   listPullCandidateCredentials: () => request("/api/credentials?kind=registry&pullCandidates=true"),
   createCredential: (payload) =>
     request("/api/credentials", {

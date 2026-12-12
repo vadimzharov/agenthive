@@ -11,6 +11,10 @@ SSH deploy key for them:
 [Use AgentHive](index.md#before-you-create-an-agent) lists what to set up
 first.
 
+To reuse a saved setup, switch **New instance** from **Blank** to **From
+template**. See [Create an agent from a template](templates.md#create-an-agent-from-a-template)
+for the picker, open fields, and **Customise…** option.
+
 ## The create dialog
 
 ![New instance — Agent step](../images/new-instance.png)

@@ -11,6 +11,7 @@ import { ConfigFilesPage } from "./components/ConfigFilesPage";
 import { RepositoriesPage } from "./components/RepositoriesPage";
 import { HarnessPage } from "./components/HarnessPage";
 import { ImagesPage } from "./components/images/ImagesPage";
+import { TemplatesPage } from "./components/templates/TemplatesPage";
 import { LoginPage } from "./components/LoginPage";
 import { OIDCLoginPage } from "./components/OIDCLoginPage";
 import { Button } from "./components/ui/button";
@@ -389,6 +390,8 @@ export default function App() {
     page = <SettingsPage />;
   } else if (activeView.type === "credentials") {
     page = <CredentialsPage user={user} authMode={authMode} />;
+  } else if (activeView.type === "templates") {
+    page = <TemplatesPage user={user} onCreate={handleCreate} />;
   } else if (activeView.type === "api-keys") {
     page = <APIKeysPage user={user} authMode={authMode} />;
   } else if (activeView.type === "repositories") {

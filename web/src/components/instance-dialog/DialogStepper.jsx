@@ -47,17 +47,22 @@ export function DialogStepper({
   stepStatus = [],
   stepChanged = [],
   visitedSteps = [],
+  templateControls,
+  templateMode = false,
+  templateTitle,
   children,
 }) {
-  const stepIndex = Math.max(0, DIALOG_STEPS.findIndex((s) => s.id === activeStep));
+  const steps = templateMode ? [...DIALOG_STEPS.slice(0, 5), { id: "parameters", label: "Parameters", sub: "what deployers fill" }, DIALOG_STEPS[5]] : DIALOG_STEPS;
+  const stepIndex = Math.max(0, steps.findIndex((s) => s.id === activeStep));
 
   return (
     <>
       <div className="px-5 pt-4 pr-12">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <DialogPrimitive.Title className="m-0 shrink-0 text-[17px] font-semibold text-foreground">
-            {editing ? "Edit agent" : "New instance"}
+            {templateMode ? templateTitle : editing ? "Edit agent" : "New instance"}
           </DialogPrimitive.Title>
+          {!editing && templateControls}
           <div className="flex min-w-0 max-w-[380px] flex-[0_1_380px] items-center gap-2">
             {editing ? (
               <>
@@ -98,7 +103,7 @@ export function DialogStepper({
 
       {/* Desktop: tabs across the top */}
       <nav className="mt-1 hidden gap-1 border-b border-border px-5 pb-3 pt-3.5 sm:flex" aria-label="Instance setup steps">
-        {DIALOG_STEPS.map((step, index) => {
+        {steps.map((step, index) => {
           const status = stepStatus[index];
           const marker = stepMarker({ index, activeIndex: stepIndex, status, editing });
           return (
@@ -136,21 +141,21 @@ export function DialogStepper({
 
       {/* Narrow: Step n/6, a jump menu and dots */}
       <div className="mt-2 flex items-center gap-2 border-b border-border px-4 pb-2.5 sm:hidden">
-        <span className="min-w-0 text-[13px] font-bold leading-tight">Step {stepIndex + 1}/6 · {DIALOG_STEPS[stepIndex].label}</span>
+        <span className="min-w-0 text-[13px] font-bold leading-tight">Step {stepIndex + 1}/{steps.length} · {steps[stepIndex].label}</span>
         <select
-          value={DIALOG_STEPS[stepIndex].id}
+          value={steps[stepIndex].id}
           onChange={(event) => onStepChange(event.target.value)}
           className="ml-auto w-auto rounded-[7px] border border-border bg-background px-2 py-0.5 text-xs"
           aria-label="Choose setup step"
         >
-          {DIALOG_STEPS.map((step, i) => (
+          {steps.map((step, i) => (
             <option key={step.id} value={step.id}>
               {i + 1}. {step.label}{stepStatus[i] === "error" ? " (needs fixing)" : stepStatus[i] === "warning" ? " (warning)" : ""}
             </option>
           ))}
         </select>
         <div className="flex shrink-0 items-center gap-1" aria-hidden="true">
-          {DIALOG_STEPS.map((step, i) => (
+          {steps.map((step, i) => (
             <span
               key={step.id}
               className={cn(

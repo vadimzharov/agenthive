@@ -43,6 +43,14 @@ import { loadAgentDefinitions, definitionFor, compatibleSavedConfigs } from "../
 import { AGENT_TYPE_ICON } from "../lib/agentTypes.js";
 import { AgentPicker } from "./AgentPicker.jsx";
 import { eventTargetIsAgentPickerPopup, resolveSelectionForMode } from "../lib/agentPicker.js";
+import { ParametersStep } from "./templates/ParametersStep";
+import { templateInstanceToForm } from "./templates/templateForm.js";
+import { specToForm } from "./instance-dialog/specToForm.js";
+import { buildTemplatePayload } from "./templates/templatePayload.js";
+import { TemplatePicker } from "./templates/TemplatePicker.jsx";
+import { TemplateFill } from "./templates/TemplateFill.jsx";
+import { buildTemplateDeployBody, templateUseReason } from "./templates/templateUse.js";
+import { SaveAsTemplateDialog } from "./templates/SaveAsTemplateDialog.jsx";
 
 const NONE = "__none__";
 // Sentinel for the LLM gateway endpoint picker's "type it myself" choice --
@@ -252,9 +260,9 @@ const EMPTY_FORM = {
   customSkills: [],
 };
 
-export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate, onApplyingInBackground, user }) {
-  const editingId = instance ? instance.spec.id : null;
-  const editingName = instance ? instance.spec.name : null;
+export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate, onApplyingInBackground, user, templateMode, initialTemplate }) {
+  const editingId = instance && !templateMode ? instance.spec.id : null;
+  const editingName = instance && !templateMode ? instance.spec.name : null;
   const [form, setForm] = useState(EMPTY_FORM);
   const initialFormRef = useRef(EMPTY_FORM);
   const [creds, setCreds] = useState([]);
@@ -305,7 +313,17 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const [llmCustomOpen, setLlmCustomOpen] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [error, setError] = useState("");
+  const [templateDetails, setTemplateDetails] = useState({ name: "", description: "", shared: false });
+  const [parameterModes, setParameterModes] = useState({});
+  const [parameterRepoRows, setParameterRepoRows] = useState([]);
   const [gatedFields, setGatedFields] = useState([]);
+  const [createView, setCreateView] = useState("blank");
+  const [availableTemplates, setAvailableTemplates] = useState([]);
+  const [selectedTemplate, setSelectedTemplate] = useState(null);
+  const [templateValues, setTemplateValues] = useState({});
+  const [saveAsOpen, setSaveAsOpen] = useState(false);
+  const [customisingTemplate, setCustomisingTemplate] = useState("");
+  const [createdTemplate, setCreatedTemplate] = useState(null);
   const [hostWarnings, setHostWarnings] = useState([]);
   const [submitting, setSubmitting] = useState(false);
   // An edit is accepted (202) and the controller is applying it (issue
@@ -361,6 +379,19 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const allowHostnames = isAdmin || (gatingSettings && gatingSettings.allowHostnameOverrides);
   const allowBuildkit = isAdmin || (gatingSettings && gatingSettings.allowBuildkit);
   const allowSandbox = isAdmin || (gatingSettings && gatingSettings.allowK8sSandbox);
+  const templateBlockedReason = templateUseReason(selectedTemplate, { user, gatingSettings });
+
+  useEffect(() => {
+    if (open && !instance && !templateMode) api.listTemplates().then(setAvailableTemplates).catch(() => setAvailableTemplates([]));
+  }, [open, instance, templateMode]);
+  useEffect(() => {
+    if (!open) return;
+    // Each open starts fresh: the template picked last time isn't kept.
+    setSelectedTemplate(initialTemplate || null);
+    setCreateView(initialTemplate ? "template" : "blank");
+    setTemplateValues({});
+    setCustomisingTemplate("");
+  }, [open, initialTemplate]);
   // Runtime class: filter to allowed values for non-admins.
   const allowedRuntimeClasses = useMemo(() => {
     if (isAdmin || !gatingSettings) return runtimeClasses;
@@ -418,13 +449,13 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     llmSetDefaultTouched.current = false;
     setHostTouched(NO_HOSTS_TOUCHED);
     setHostExposed({ ingress: false });
-    setActiveStep(instance ? 5 : 0);
+    setActiveStep(templateMode?.initialStep ? STEPS.findIndex((step) => step.id === templateMode.initialStep) : instance && !templateMode ? 5 : 0);
     setNameTouched(false);
     setVisitedSteps(new Set(["agent"]));
     setCredsLoaded(false);
     setSkillsLoaded(false);
     setLiveVolumes(null);
-    if (instance && (instance.spec.mode || "persistent") === "persistent") {
+    if (instance?.spec?.id && (instance.spec.mode || "persistent") === "persistent") {
       api.getInstanceDetails(instance.spec.id).then((details) => setLiveVolumes(details?.volumes || [])).catch(() => setLiveVolumes([]));
     }
     api
@@ -529,54 +560,33 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
 
     if (instance) {
       const s = instance.spec;
-      const initialForm = {
-        ...EMPTY_FORM,
-        tags: s.tags || [],
-        name: s.name,
-        deletionProtection: s.deletionProtection === true,
-        agentType: s.agentType || "opencode",
-        runtimeClassName: s.runtimeClassName || NONE,
-        readOnlyRootFilesystem: s.readOnlyRootFilesystem === true,
-        mode: s.mode || "persistent",
-        taskInstructions: s.taskInstructions || "",
-        imageRepository: s.imageRepository || "",
-        imageTag: s.imageTag || "",
-        toolsImageRepository: s.toolsImageRepository || "",
-        toolsImageTag: s.toolsImageTag || "",
-        storageConfigSize: s.storageConfigSize || "",
-        storageDataSize: s.storageDataSize || "",
-        storageWorkspaceSize: s.storageWorkspaceSize || "",
-        resourceRequestsCpu: s.resourceRequestsCpu || "",
-        resourceRequestsMemory: s.resourceRequestsMemory || "",
-        resourceLimitsMemory: s.resourceLimitsMemory || "",
-        volumeRetentionPolicy: s.volumeRetentionPolicy || "",
-        ingressHost: s.ingressHost || "",
-        opencodeConfigJson: s.opencodeConfigJson || "",
-        llmBaseUrl: s.llmBaseUrl || "",
-        llmModels: (s.llmModels || []).join("\n"),
-        llmSetDefault: s.llmSetDefault === true,
-        sshCredentialId: s.sshCredentialId || s.sshCredentialName || NONE,
-        sshCredentialName: s.sshCredentialName || NONE,
-        envCredentialIds: s.envCredentialIds || s.envCredentialNames || [],
-        envCredentialNames: s.envCredentialNames || [],
-        fileCredentialIds: s.fileCredentialIds || s.fileCredentialNames || [],
-        fileCredentialNames: s.fileCredentialNames || [],
-        customEnv: (s.env || []).map(({ name, value }) => ({ name, value })),
-        nodeSelectorRows: Object.entries(s.nodeSelector || {}).map(([key, value]) => ({ key, value })),
-        tolerations: (s.tolerations || []).map((t) => ({ key: t.key || "", operator: t.operator || "Equal", value: t.value || "", effect: t.effect || "", tolerationSeconds: t.tolerationSeconds == null ? "" : String(t.tolerationSeconds) })),
-        customSkills: s.customSkills || [],
-      };
+      const initialForm = templateMode ? templateInstanceToForm(s, EMPTY_FORM) : specToForm(s, EMPTY_FORM, NONE);
+      if (templateMode) {
+        initialForm.name = "";
+        initialForm.ingressHost = "";
+        setTemplateDetails({ name: templateMode.template?.name || "", description: templateMode.template?.description || "", shared: templateMode.template?.shared === true });
+        setParameterModes(Object.fromEntries((templateMode.template?.parameters || []).map((p) => [p.field, { mode: p.required ? "required" : "optional", allowed: p.allowed || [], allowedMode: p.allowed?.length ? "list" : "any" }])));
+        const repoParameter = templateMode.template?.parameters?.find((p) => p.field === "repos");
+        setParameterRepoRows((repoParameter?.allowed?.length ? repoParameter.allowed : s.repos || []).map((repo, index) => ({ key: `parameter-${index}`, url: repo.url || "", ref: repo.branch || repo.ref || "" })));
+      } else {
+        setTemplateDetails({ name: "", description: "", shared: false });
+        setParameterModes({});
+        setParameterRepoRows([]);
+      }
       setForm(initialForm);
       initialFormRef.current = initialForm;
       setOriginalOpencodeJson(s.opencodeConfigJson || "");
     } else {
       setForm(EMPTY_FORM);
+      setParameterRepoRows([]);
+      setTemplateDetails({ name: "", description: "", shared: false });
+      setParameterModes({});
       initialFormRef.current = EMPTY_FORM;
       setOriginalOpencodeJson("");
       autoFillImage("opencode");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, instance]);
+  }, [open, instance, templateMode]);
 
   // The image the dialog filled in from the definition/defaults. Sent on
   // create only if the user changed it: an unchanged default isn't an
@@ -827,6 +837,20 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     ev.preventDefault();
     setError("");
 
+    if (createView === "template") {
+      if (!selectedTemplate) { setError("Pick a template first."); return; }
+      if (templateBlockedReason) { setError(templateBlockedReason); return; }
+      const body = buildTemplateDeployBody(selectedTemplate, form.name, templateValues);
+      setSubmitting(true);
+      try {
+        await api.checkCreateInstance(body);
+        onCreate(body);
+        onOpenChange(false);
+      } catch (err) { setError(err.status === 409 ? `An agent named “${form.name.trim()}” already exists. Choose another name.` : err.status === 403 && err.fields?.length ? `This template uses ${err.fields.join(", ")}, which you can't use.` : err.message); }
+      finally { setSubmitting(false); }
+      return;
+    }
+
     if (blocked) {
       if (firstStep !== null) setActiveStep(firstStep);
       return;
@@ -846,9 +870,28 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     }
 
     // A missing name doesn't disable Create; clicking it shows why.
-    if (!form.name.trim()) {
+    if (!dialogName.trim()) {
       setNameTouched(true);
       setError("Name is required");
+      return;
+    }
+
+    if (templateMode) {
+      setSubmitting(true);
+      try {
+        const instancePayload = buildPayload(true);
+        const template = buildTemplatePayload({
+          ...templateDetails,
+          instance: instancePayload,
+          modes: parameterModes,
+          repoRows: parameterRepoRows.map(({ url, ref }) => ({ url, branch: ref })),
+        });
+        await templateMode.onSaved(template);
+      } catch (err) {
+        setError(err.message);
+      } finally {
+        setSubmitting(false);
+      }
       return;
     }
 
@@ -996,6 +1039,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     { id: "caps", label: "Capabilities", sub: "what runs alongside", sections: [], stepperId: "caps" },
     { id: "skills", label: "Skills", sub: "library skills", sections: ["customSkills"], stepperId: "skills" },
     { id: "creds", label: "Credentials", sub: "keys, env secrets", sections: ["secrets"], stepperId: "creds" },
+    ...(templateMode ? [{ id: "parameters", label: "Parameters", sub: "what deployers fill", sections: [], stepperId: "parameters" }] : []),
     { id: "review", label: "Review", sub: "summary", sections: [], stepperId: "review" },
   ];
   // Advanced opens by itself when something in it needs fixing.
@@ -1020,7 +1064,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const sectionShown = (id) => STEPS[activeStep].sections.includes(id) && visibleSections.some((s) => s.id === id);
   const stepHasError = (index) => {
     const step = STEPS[index];
-    if (step.id === "agent") return !!opencodeJsonError || resourceErrors.length > 0 || storageErrors.length > 0 || (allowNodeScheduling && !!validateNodeSchedulingRows(form.nodeSelectorRows, form.tolerations)) || (form.mode === "task" && !form.taskInstructions.trim()) || (!editingName && !form.agentType);
+    if (step.id === "agent") return !!opencodeJsonError || resourceErrors.length > 0 || storageErrors.length > 0 || (allowNodeScheduling && !!validateNodeSchedulingRows(form.nodeSelectorRows, form.tolerations)) || (form.mode === "task" && !form.taskInstructions.trim() && !(templateMode && parameterModes.taskInstructions?.mode === "required")) || (!editingName && !form.agentType);
      if (step.id === "creds") return missingRefs.some((ref) => ref.includes("Secrets")) || missingFile.length > 0 || !!validateCustomEnvRows(form.customEnv);
      if (step.id === "skills") return missingSkills.length > 0;
      if (step.id === "repos") return !toolboxOff && form.repos.some((repo) => !repo.url.trim());
@@ -1042,8 +1086,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   };
   const hasChanges = STEPS.some((_, i) => stepChanged(i));
 
+  const dialogName = templateMode ? templateDetails.name : form.name;
   const nameErrors = [
-    !form.name.trim() ? "Name is required" : !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(form.name) ? "Name: lowercase letters, digits and '-'" : "",
+    !dialogName.trim() ? "Name is required" : !templateMode && !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(dialogName) ? "Name: lowercase letters, digits and '-'" : "",
     // A precheck collision (name, existing instance, namespace) shows
     // under the name in the header too (mockup: "try acme-api").
     error && /name|already exists/i.test(error) ? error : "",
@@ -1093,7 +1138,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     // A precheck collision or "Name is required" belongs to the old name:
     // keeping it would block Create after the name is fixed.
     setError((e) => (e && /name|already exists/i.test(e) ? "" : e));
-    setForm((f) => ({ ...f, name: value }));
+    if (templateMode) setTemplateDetails((d) => ({ ...d, name: value }));
+    else setForm((f) => ({ ...f, name: value }));
   }
 
   function goToStep(index) {
@@ -1110,18 +1156,21 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const stepIntros = {
     agent: editingName
       ? "The essentials. The agent and mode were set at creation."
-      : "The essentials. With the defaults below, you can create the agent right after this step; the name is up in the header.",
+      : templateMode
+        ? "Same steps as New instance, plus Parameters. What you choose here is fixed for every agent created from the template, unless you open it on the Parameters step."
+        : "The essentials. With the defaults below, you can create the agent right after this step; the name is up in the header.",
     repos: editingName
       ? "Cloned when the agent was created. Editing the agent never re-clones."
       : "Git repositories cloned into the agent's workspace once, when it's created. Optional: without one, the workspace starts empty.",
     caps: "What gets deployed next to the agent. Add one from the catalog, configure it here, then add another. Each one is a hex in the preview.",
     skills: <>Instructions the agent can read, one <code className="rounded bg-muted px-1 text-[12px]">SKILL.md</code> each. <b className="font-semibold text-foreground">View</b> shows exactly what the agent will get.</>,
     creds: "Attach saved credentials. Values are write-only: only names and variable names are ever shown.",
+    parameters: "Choose which fields people (and orchestrators) fill in when they use this template. Only these three can be open; everything else is fixed.",
     review: editingName
       ? "Everything this agent has. Jump to any part to change it; Save is available from every step."
       : "Everything that will be created. Create runs the name/namespace precheck first and keeps this dialog open if it fails.",
   };
-  const stepTitle = activeStep === 5 && editingName ? `Edit ${editingName}` : STEPS[activeStep].label;
+  const stepTitle = templateMode ? (templateMode.template ? `Edit template` : "New template") : activeStep === 5 && editingName ? `Edit ${editingName}` : STEPS[activeStep].label;
   // The footer's status line (mockup: left of the buttons).
   const footerMessage = editingName
     ? blocked
@@ -1129,7 +1178,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       : ""
     : blocked
       ? blockingMessage
-      : !form.name.trim()
+      : !dialogName.trim()
         ? "Give it a name (top) to create; every other step is optional."
         : nameErrors.length
           ? "Fix the name (top) to create."
@@ -1220,11 +1269,17 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
           if (eventTargetIsAgentPickerPopup(event.target)) event.preventDefault();
         }}
       >
-        <form onSubmit={handleSubmit} className="sm:flex sm:min-h-0 sm:flex-1 sm:flex-col">
+        {createView === "template" ? <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+          <div className="flex items-center gap-3 px-5 pt-4"><h2 className="shrink-0 text-[17px] font-semibold">New instance</h2><div className="inline-flex rounded-md border border-border p-0.5"><button type="button" className="rounded px-2 py-1 text-xs text-muted-foreground" onClick={() => setCreateView("blank")}>Blank</button><button type="button" className="rounded bg-accent/15 px-2 py-1 text-xs text-accent">From template</button></div><span className="ml-auto"/></div>
+          <div className="min-h-0 flex-1 overflow-y-auto p-5">
+          {selectedTemplate ? <TemplateFill template={selectedTemplate} name={form.name} onNameChange={(name) => setForm((current) => ({ ...current, name }))} values={templateValues} onValuesChange={setTemplateValues} onChangeTemplate={() => setSelectedTemplate(null)} reason={templateBlockedReason} nameError={error?.startsWith("An agent named") ? error : ""}/> : <><h2 className="mb-1 text-base font-semibold">Pick a template</h2><p className="mb-4 text-sm text-muted-foreground">The template decides the setup. You give the agent a name and fill in its open fields.</p><TemplatePicker templates={availableTemplates} user={user} gatingSettings={gatingSettings} selectedId={selectedTemplate?.id} onSelect={setSelectedTemplate}/></>}
+          {error && !error.startsWith("An agent named") && <p role="alert" className="mt-3 text-sm text-destructive">{error}</p>}
+          </div><div className="flex justify-end gap-2 border-t border-border px-5 py-3"><Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>Cancel</Button>{selectedTemplate && <Button type="button" variant="secondary" onClick={() => { const formData = templateInstanceToForm(selectedTemplate.instance, EMPTY_FORM); setForm((current) => ({ ...current, ...formData, name: current.name })); setCustomisingTemplate(selectedTemplate.name); setCreateView("blank"); setActiveStep(0); }}>Customise…</Button>}<Button type="submit" disabled={submitting || !selectedTemplate || !!templateBlockedReason}>{submitting ? "Checking…" : "Create"}</Button></div>
+        </form> : <form onSubmit={handleSubmit} className="sm:flex sm:min-h-0 sm:flex-1 sm:flex-col">
           <DialogStepper
             activeStep={STEPS[activeStep].stepperId}
             onStepChange={handleStepChange}
-            name={form.name}
+            name={dialogName}
             onNameChange={handleNameChange}
             onNameBlur={() => setNameTouched(true)}
             editing={!!editingName}
@@ -1234,6 +1289,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
             stepStatus={stepStatuses}
             stepChanged={STEPS.map((_, i) => stepChanged(i))}
             visitedSteps={[...visitedSteps]}
+            templateMode={!!templateMode}
+            templateTitle={templateMode?.template ? "Edit template" : "New template"}
+            templateControls={!editingName && !templateMode ? <div className="inline-flex rounded-md border border-border p-0.5"><button type="button" onClick={() => setCreateView("blank")} className={`rounded px-2 py-1 text-xs ${createView === "blank" ? "bg-accent/15 text-accent" : "text-muted-foreground"}`}>Blank</button><button type="button" onClick={() => setCreateView("template")} className={`rounded px-2 py-1 text-xs ${createView === "template" ? "bg-accent/15 text-accent" : "text-muted-foreground"}`}>From template</button></div> : null}
           >
             <DialogBody className="flex flex-col px-0 pb-0 sm:min-h-0 sm:flex-1">
               <div className="flex min-h-0 flex-col sm:h-[600px] sm:shrink lg:flex-row">
@@ -1242,9 +1300,15 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                    <HivePreview {...hivePreviewProps} compact />
                 </div>
                 <div className="min-w-0 flex-1 overflow-y-auto px-4 pb-6 pt-5 sm:px-6">
+                  {customisingTemplate && <Callout tone="info">Customising: {customisingTemplate}. This agent won't record the template.</Callout>}
                   <h3 className="mb-1 text-[15px] font-semibold text-foreground">{stepTitle}</h3>
                   <p className="mb-4 text-[13px] text-muted-foreground">{stepIntros[STEPS[activeStep].id]}</p>
-                {activeStep === 5 && (
+                {templateMode && activeStep === 0 && <div className="mb-5 space-y-3 rounded-md border border-border p-3">
+                  <Field label="Description" hint="Shown in the template list."><Input value={templateDetails.description} onChange={(e) => setTemplateDetails((d) => ({ ...d, description: e.target.value }))}/></Field>
+                  <Field label="Access" hint={!isAdmin ? "Only admins can share templates." : "Choose who can see this template."}><div className="inline-flex rounded-md border border-border" role="group" aria-label="Template access"><button type="button" disabled={!isAdmin} aria-pressed={!templateDetails.shared} className={`px-3 py-1.5 text-sm ${!templateDetails.shared ? "bg-accent/15 text-accent" : "text-muted-foreground"}`} onClick={() => setTemplateDetails((d) => ({ ...d, shared: false }))}>Personal</button><button type="button" disabled={!isAdmin} aria-pressed={templateDetails.shared} className={`border-l border-border px-3 py-1.5 text-sm ${templateDetails.shared ? "bg-accent/15 text-accent" : "text-muted-foreground"}`} onClick={() => setTemplateDetails((d) => ({ ...d, shared: true }))}>Shared</button></div>{!isAdmin && <p className="mt-1 text-xs text-muted-foreground">Only admins can share templates.</p>}</Field>
+                </div>}
+                {templateMode && STEPS[activeStep].id === "parameters" && <ParametersStep value={parameterModes} onChange={setParameterModes} form={form} setForm={setForm} repoRows={parameterRepoRows} setRepoRows={setParameterRepoRows}/>}
+                {STEPS[activeStep].id === "review" && (
                   <>
                     {/* Warnings first, as callouts (mockup 10-review.png). */}
                     {!editingName && form.repos.length > 0 && form.sshCredentialId === NONE && (
@@ -1269,6 +1333,20 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     {editingName && (form.resourceRequestsCpu !== (instance.spec.resourceRequestsCpu || "") || form.resourceRequestsMemory !== (instance.spec.resourceRequestsMemory || "") || form.resourceLimitsMemory !== (instance.spec.resourceLimitsMemory || "")) && (
                       <Callout tone="info">Saving CPU or memory changes marks the agent Restart pending. Restart the agent to apply the new resources.</Callout>
                     )}
+                    {templateMode && <div className="mb-3 rounded-[10px] border border-border p-3">
+                      <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Parameters</h4>
+                      {[
+                        ["taskInstructions", "Task instructions"],
+                        ["repos", "Repositories"],
+                        ["tags", "Tags"],
+                      ].filter(([field]) => parameterModes[field]?.mode && parameterModes[field].mode !== "fixed").length ? (
+                        <ul className="space-y-1 text-sm">{[
+                          ["taskInstructions", "Task instructions"], ["repos", "Repositories"], ["tags", "Tags"],
+                        ].filter(([field]) => parameterModes[field]?.mode && parameterModes[field].mode !== "fixed").map(([field, label]) => (
+                          <li key={field} className="flex items-center justify-between"><span>{label}</span><span className="text-xs text-muted-foreground">{parameterModes[field].mode === "required" ? "Open · required" : "Open · optional"}</span></li>
+                        ))}</ul>
+                      ) : <p className="text-sm text-muted-foreground">No open parameters. All settings stay fixed.</p>}
+                    </div>}
                     <div className="divide-y divide-border rounded-[10px] border border-border">
                       {[
                         {
@@ -1505,7 +1583,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         }
                       >
                         <Textarea
-                          required
+                          required={!(templateMode && parameterModes.taskInstructions?.mode === "required")}
                           disabled={!!editingName}
                           rows={4}
                           placeholder="Add a health check endpoint to the Go server and open a PR."
@@ -1761,7 +1839,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
 
                     <TagsField key={instance?.spec.id || "new"} value={form.tags} onChange={(tags) => setForm((f) => ({ ...f, tags }))} />
 
-                    {showPersistentOnly && (
+                    {!templateMode && showPersistentOnly && (
                       <>
                         {(activeDefinition?.interactive?.web || willExposeServer) && <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mt-5 mb-2">Exposure</p>}
                         {activeDefinition?.interactive?.web && (
@@ -1844,6 +1922,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     configSummary={(id) => (id === "toolbox" ? toolboxSummary : "")}
                     isChild={!!instance?.spec?.parentId}
                     instanceId={instance?.spec?.id}
+                    hideHostFields={!!templateMode}
                     templateOwner={isAdmin && instance?.spec?.owner && instance.spec.owner !== user?.subject ? instance.spec.owner : undefined}
                   />
                 )}
@@ -2027,6 +2106,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
             )}
           </DialogBody>
           <DialogFooter className="flex-row flex-wrap items-center gap-2 bg-transparent px-4 py-3 sm:px-5">
+            {!templateMode && <Button type="button" variant="secondary" onClick={() => setSaveAsOpen(true)}>Save as template…</Button>}
             {error ? (
               <span role="alert" className="flex basis-full items-start gap-1 text-xs text-red-400 sm:mr-auto sm:basis-auto"><X className="mt-px h-3 w-3 shrink-0" /> {error}. The dialog stays open; nothing was {editingName ? "saved" : "created"}.</span>
             ) : footerMessage ? (
@@ -2066,9 +2146,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
             )}
             {activeStep > 0 && <Button type="button" variant="secondary" onClick={() => goToStep(activeStep - 1)} className="h-9 px-2.5 text-[13px] sm:h-10 sm:px-4 sm:text-sm"><ArrowLeft className="h-3 w-3" /> Back</Button>}
             {activeStep < STEPS.length - 1 && <Button type="button" variant="secondary" onClick={() => goToStep(activeStep + 1)} className="h-9 px-2.5 text-[13px] sm:h-10 sm:px-4 sm:text-sm"><span className="sm:hidden">Next</span><span className="hidden sm:inline">Next: {STEPS[activeStep + 1].label}</span> <ArrowRight className="h-3 w-3" /></Button>}
-            <Button type="submit" disabled={submitting || !!opencodeJsonError || blocked || (editingName && !hasChanges)} title={blocked ? blockingMessage : editingName && !hasChanges ? "No changes to save" : undefined} className="ml-auto h-9 px-3 text-[13px] sm:ml-0 sm:h-10 sm:px-4 sm:text-sm">
+            <Button type="submit" disabled={submitting || !!opencodeJsonError || blocked || (!templateMode && editingName && !hasChanges)} title={blocked ? blockingMessage : !templateMode && editingName && !hasChanges ? "No changes to save" : undefined} className="ml-auto h-9 px-3 text-[13px] sm:ml-0 sm:h-10 sm:px-4 sm:text-sm">
               {submitting
-                ? editingName
+                ? templateMode ? "Saving…" : editingName
                   ? applying
                     ? "Applying…"
                     : "Saving…"
@@ -2077,14 +2157,18 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                   ? editingName
                     ? "Save anyway"
                     : "Create anyway"
-                  : editingName
+                  : templateMode ? "Save template" : editingName
                     ? "Save"
                     : "Create"}
             </Button>
            </DialogFooter>
           </DialogStepper>
-        </form>
+        </form>}
       </DialogContent>
+      <SaveAsTemplateDialog open={saveAsOpen} onOpenChange={setSaveAsOpen} instanceId={editingId || undefined} user={user} payload={() => buildTemplatePayload({ name: "Setup", instance: buildPayload(true), modes: {}, parameters: [] })} onCreated={(template, openParameters) => {
+        if (openParameters) setCreatedTemplate(template);
+      }}/>
+      {createdTemplate && <InstanceDialog open onOpenChange={(next) => !next && setCreatedTemplate(null)} user={user} instance={{ spec: createdTemplate.instance }} templateMode={{ template: createdTemplate, initialStep: "parameters", onSaved: async (payload) => { const updated = await api.updateTemplate(createdTemplate.id, payload); setCreatedTemplate(null); return updated; }}}/>}
       <ToolboxImagePicker
         open={toolboxPickerOpen}
         onOpenChange={setToolboxPickerOpen}

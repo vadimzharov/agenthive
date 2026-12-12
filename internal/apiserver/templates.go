@@ -290,7 +290,12 @@ func (s *Server) claimTemplateName(ctx context.Context, owner, name, id string) 
 	return s.templateClient.Create(ctx, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: templateNameClaim(owner, name), Namespace: s.definitionNS}, Data: map[string]string{"template": id}})
 }
 func templateOut(t v1alpha1.AgentTemplate) templateResponse {
-	return templateResponse{ID: strings.TrimPrefix(t.Name, "tpl-"), Name: t.Spec.Name, Owner: t.Spec.Owner, Shared: t.Spec.Shared, Description: t.Spec.Description, Instance: append(json.RawMessage(nil), t.Spec.Instance.Raw...), Parameters: t.Spec.Parameters, UpdatedBy: t.Spec.UpdatedBy, UpdatedAt: t.Spec.UpdatedAt, UsedBy: []string{}}
+	parameters := t.Spec.Parameters
+	if parameters == nil {
+		// A template with no open fields lists them as [], never null.
+		parameters = []v1alpha1.AgentTemplateParameter{}
+	}
+	return templateResponse{ID: strings.TrimPrefix(t.Name, "tpl-"), Name: t.Spec.Name, Owner: t.Spec.Owner, Shared: t.Spec.Shared, Description: t.Spec.Description, Instance: append(json.RawMessage(nil), t.Spec.Instance.Raw...), Parameters: parameters, UpdatedBy: t.Spec.UpdatedBy, UpdatedAt: t.Spec.UpdatedAt, UsedBy: []string{}}
 }
 func (s *Server) templateVisible(r *http.Request, t v1alpha1.AgentTemplate) bool {
 	id := identityFromContext(r.Context())
@@ -517,22 +522,22 @@ func (s *Server) handleListTemplates(w http.ResponseWriter, r *http.Request) {
 		if instanceKey {
 			if allowed, restricted := s.instanceTemplateAllowed(r, strings.TrimPrefix(t.Name, "tpl-")); restricted && allowed {
 				item := templateOut(t)
-				item.UsedBy = usage[strings.TrimPrefix(t.Name, "tpl-")]
+				item.UsedBy = usedByOrEmpty(usage[strings.TrimPrefix(t.Name, "tpl-")])
 				out = append(out, item)
 			} else if !restricted && (t.Spec.Shared || instances.EffectiveOwner(t.Spec.Owner) == instances.EffectiveOwner(id.Subject)) {
 				item := templateOut(t)
-				item.UsedBy = usage[strings.TrimPrefix(t.Name, "tpl-")]
+				item.UsedBy = usedByOrEmpty(usage[strings.TrimPrefix(t.Name, "tpl-")])
 				out = append(out, item)
 			}
 		} else if admin {
 			if owner == "" || instances.EffectiveOwner(t.Spec.Owner) == instances.EffectiveOwner(owner) {
 				item := templateOut(t)
-				item.UsedBy = usage[strings.TrimPrefix(t.Name, "tpl-")]
+				item.UsedBy = usedByOrEmpty(usage[strings.TrimPrefix(t.Name, "tpl-")])
 				out = append(out, item)
 			}
 		} else if t.Spec.Shared || instances.EffectiveOwner(t.Spec.Owner) == instances.EffectiveOwner(id.Subject) {
 			item := templateOut(t)
-			item.UsedBy = usage[strings.TrimPrefix(t.Name, "tpl-")]
+			item.UsedBy = usedByOrEmpty(usage[strings.TrimPrefix(t.Name, "tpl-")])
 			out = append(out, item)
 		}
 	}
@@ -776,6 +781,14 @@ func dropDefaultTemplateFields(fields map[string]json.RawMessage, defaults map[s
 			delete(fields, key)
 		}
 	}
+}
+
+// usedByOrEmpty keeps "usedBy" an array in responses, never null.
+func usedByOrEmpty(names []string) []string {
+	if names == nil {
+		return []string{}
+	}
+	return names
 }
 func runtimeJSON(b []byte) (j apiextensionsv1.JSON) { j.Raw = append([]byte(nil), b...); return }
 func (s *Server) handleUpdateTemplate(w http.ResponseWriter, r *http.Request) {

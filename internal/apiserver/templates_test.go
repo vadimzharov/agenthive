@@ -425,3 +425,24 @@ func TestSaveInstanceAsTemplateRouter(t *testing.T) {
 		t.Fatalf("save-as-template status=%d want 201: %s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestTemplateOutListsMissingParametersAsEmpty(t *testing.T) {
+	out, err := json.Marshal(templateOut(v1alpha1.AgentTemplate{ObjectMeta: metav1.ObjectMeta{Name: "tpl-abc"}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]json.RawMessage
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatal(err)
+	}
+	if string(got["parameters"]) != "[]" {
+		t.Fatalf("parameters = %s, want []", got["parameters"])
+	}
+}
+
+func TestUsedByOrEmptyNeverNull(t *testing.T) {
+	out, _ := json.Marshal(usedByOrEmpty(nil))
+	if string(out) != "[]" {
+		t.Fatalf("usedByOrEmpty(nil) = %s, want []", out)
+	}
+}

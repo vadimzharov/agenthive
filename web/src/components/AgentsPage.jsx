@@ -404,6 +404,7 @@ export function AgentsPage({
             filtersActive={tagState.tags.length > 0 || tagState.query || runningOnly || showUpdateFilter || (ownerFilteringEnabled && effectiveOwnerFilter !== "all") || !showFinishedTasks}
             onClearFilters={() => { setTagState({ tags: [], query: "" }); setRunningOnly(false); setShowUpdateFilter(false); if (ownerFilteringEnabled) setOwnerFilter("all"); setShowFinishedTasks(true); }}
             metricsRows={metricsRows}
+            user={user}
           />
         </Card>
       ) : (

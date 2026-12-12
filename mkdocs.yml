@@ -28,6 +28,7 @@ nav:
       - Agents and the Hive view: use/agents.md
       - Work with an agent: use/agent-page.md
       - Tasks: use/tasks.md
+      - Templates: use/templates.md
       - Credentials, repositories and saved configs: use/credentials.md
       - External URLs: use/external-urls.md
       - Capabilities:

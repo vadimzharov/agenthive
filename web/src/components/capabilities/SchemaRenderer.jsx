@@ -19,7 +19,7 @@ function FieldBadge({ children }) {
   return <span className="ml-2 rounded-full border border-border px-2 py-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">{children}</span>;
 }
 
-export function SchemaRenderer({ schema = [], values = {}, onChange, disabled = false, showDefaults = false, credentials = [], showPullCredential = false, onNavigate }) {
+export function SchemaRenderer({ schema = [], values = {}, onChange, disabled = false, showDefaults = false, credentials = [], showPullCredential = false, onNavigate, hideHostFields = false }) {
   function update(key, value) {
     onChange?.(key, value);
   }
@@ -146,7 +146,7 @@ export function SchemaRenderer({ schema = [], values = {}, onChange, disabled = 
                 {label}{flags}{schemaHint && <span className="ml-1">{schemaHint}</span>}
               </label>
               {surface.external && <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                <Field label="Host" hint={setting.hostAdminOnly ? "Host overrides are restricted by admin settings." : [hint, setting.hostSuffix ? `Leave empty for hive-<id>-${setting.hostSuffix}.<domain>.` : ""].filter(Boolean).join(" ")}><Input value={surface.host || ""} disabled={fieldDisabled || setting.hostAdminOnly} onChange={(event) => update(setting.key, { ...surface, host: event.target.value })} /></Field>
+                {!hideHostFields && <Field label="Host" hint={setting.hostAdminOnly ? "Host overrides are restricted by admin settings." : [hint, setting.hostSuffix ? `Leave empty for hive-<id>-${setting.hostSuffix}.<domain>.` : ""].filter(Boolean).join(" ")}><Input value={surface.host || ""} disabled={fieldDisabled || setting.hostAdminOnly} onChange={(event) => update(setting.key, { ...surface, host: event.target.value })} /></Field>}
                 {setting.password && <Field label="Password"><Input type="password" autoComplete="new-password" value={typeof surface.password === "string" ? surface.password : ""} disabled={fieldDisabled} onChange={(event) => update(setting.key, { ...surface, password: event.target.value })} /></Field>}
               </div>}
             </div>
