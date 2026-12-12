@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	v1alpha1 "github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/actor"
+	"github.com/vadimzharov/agenthive/internal/credentials"
 	"github.com/vadimzharov/agenthive/internal/instances"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -24,6 +26,78 @@ func templateFixture(t *testing.T) (*Server, *fake.ClientBuilder) {
 	c := fake.NewClientBuilder().WithScheme(scheme)
 	s := &Server{templateClient: c.Build(), definitionNS: "agenthive"}
 	return s, c
+}
+
+func TestTemplateCredentialNeedsValidateAndAttach(t *testing.T) {
+	s, _ := templateFixture(t)
+	base := `{"name":"Open","instance":{"agentType":"claude","envCredentialIds":["fixed-env"]},"parameters":[{"field":"credentials","needs":[{"id":"model","label":"Model API key","kind":"env","anyKeys":["ANTHROPIC_API_KEY","CLAUDE_CODE_OAUTH_TOKEN"],"required":true}]}]}`
+	decodeTemplate := func(raw string) bool {
+		w := httptest.NewRecorder()
+		_, ok := s.decodeTemplateRequest(w, httptest.NewRequest("POST", "/api/templates", strings.NewReader(raw)))
+		return ok
+	}
+	for name, raw := range map[string]string{
+		"duplicate need":     strings.Replace(base, `"id":"model"`, `"id":"model"},{"id":"model"`, 1),
+		"invalid kind keys":  strings.Replace(base, `"kind":"env"`, `"kind":"ssh","anyKeys":["K"]`, 1),
+		"fixed and open ssh": `{"name":"Open","instance":{"agentType":"claude","sshCredentialId":"fixed"},"parameters":[{"field":"credentials","needs":[{"id":"ssh","label":"SSH key","kind":"ssh"}]}]}`,
+	} {
+		if decodeTemplate(raw) {
+			t.Errorf("accepted %s", name)
+		}
+	}
+	if !decodeTemplate(base) {
+		t.Fatal("valid credential need rejected")
+	}
+
+	ts := newTestServer(t)
+	ts.creds = credentials.NewManager(ts.k8s, testNS)
+	ctx := actor.WithRole(actor.With(context.Background(), "local:alice"), "user")
+	credential, err := ts.creds.Create(ctx, credentials.CreateRequest{Name: "model", Kind: credentials.KindEnv, EnvValues: map[string]string{"CLAUDE_CODE_OAUTH_TOKEN": "write-only"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrongKey, err := ts.creds.Create(ctx, credentials.CreateRequest{Name: "wrong-key", Kind: credentials.KindEnv, EnvValues: map[string]string{"OTHER": "write-only"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherCtx := actor.WithRole(actor.With(context.Background(), "local:bob"), "user")
+	other, err := ts.creds.Create(otherCtx, credentials.CreateRequest{Name: "other", Kind: credentials.KindEnv, EnvValues: map[string]string{"ANTHROPIC_API_KEY": "write-only"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.creds = ts.creds
+	s.definitionNS = "agenthive"
+	tpl := &v1alpha1.AgentTemplate{ObjectMeta: metav1.ObjectMeta{Name: "tpl-open", Namespace: "agenthive"}, Spec: v1alpha1.AgentTemplateSpec{Name: "Open", Owner: "local:alice", Instance: runtimeJSON([]byte(`{"agentType":"claude","envCredentialIds":["fixed-env"]}`)), Parameters: []v1alpha1.AgentTemplateParameter{{Field: "credentials", Needs: []v1alpha1.AgentTemplateCredentialNeed{{ID: "model", Label: "Model API key", Kind: "env", AnyKeys: []string{"ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"}, Required: true}}}}}}
+	if err := s.templateClient.Create(context.Background(), tpl); err != nil {
+		t.Fatal(err)
+	}
+	decode := func(id, values string, scope string) (instances.CreateRequest, int) {
+		w := httptest.NewRecorder()
+		body := `{"name":"agent","templateId":"open","parameters":{"credentials":` + values + `}}`
+		r := httptest.NewRequest("POST", "/api/instances", strings.NewReader(body))
+		r = r.WithContext(withIdentity(r.Context(), Identity{Subject: "local:alice", Role: "user", Via: "api-key", APIKeyScope: scope}, "user"))
+		got, ok := s.decodeCreateRequest(w, r)
+		if ok && (len(got.EnvCredentialIDs) != 2 || got.EnvCredentialIDs[0] != "fixed-env" || got.EnvCredentialIDs[1] != id) {
+			t.Fatalf("fixed plus open credentials: %#v", got.EnvCredentialIDs)
+		}
+		return got, w.Code
+	}
+	_, status := decode(credential.ID, `{"model":"`+credential.ID+`"}`, "instance")
+	if status != http.StatusOK {
+		t.Fatalf("valid owner credential status=%d", status)
+	}
+	for name, id := range map[string]string{"wrong key": wrongKey.ID, "other owner's credential": other.ID} {
+		_, status := decode(id, `{"model":"`+id+`"}`, "instance")
+		if status != http.StatusBadRequest {
+			t.Errorf("%s status=%d", name, status)
+		}
+	}
+	for name, values := range map[string]string{"missing required": `{}`, "unknown need": `{"other":"id"}`, "unknown credential": `{"model":"missing"}`} {
+		_, status := decode("", values, "instance")
+		if status != http.StatusBadRequest {
+			t.Errorf("%s status=%d", name, status)
+		}
+	}
 }
 
 func TestDecodeCreateRequestFromTemplateParameters(t *testing.T) {
