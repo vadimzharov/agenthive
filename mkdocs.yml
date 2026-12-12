@@ -45,6 +45,7 @@ nav:
           - Kubernetes sandbox: use/capabilities/k8s-sandbox.md
           - Kubernetes awareness: use/capabilities/k8s-awareness.md
           - AgentHive access: use/capabilities/agenthive-access.md
+          - Telegram: use/capabilities/telegram.md
   - Administration and installation:
       - Install AgentHive: admin/install.md
       - Sign-in setup: admin/sign-in.md
