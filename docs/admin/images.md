@@ -49,6 +49,11 @@ The side panel lets you set its description, repository, and **Base toolbox**:
 - **None: the Dockerfile has its own FROM** leaves base-image selection to
   the Dockerfile.
 
+Choose **Minimal** or **Kubernetes** as the **Base toolbox** when you want
+to build a smaller custom toolbox from one of those command sets. Add only
+the extra commands your agents need. Choose **Developer** when the recipe
+needs the full development toolbox as its starting point.
+
 ![The recipe editor with a changed Dockerfile line marked in green and the base toolbox panel](../images/images-recipe-editor.png)
 
 ### Put toolbox files where agents can use them
