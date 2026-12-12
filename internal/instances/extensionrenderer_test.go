@@ -50,6 +50,76 @@ func seededK8SAwarenessCR(t *testing.T, namespace string, valid bool) *v1alpha1.
 	return &cap
 }
 
+func seededTelegramCR(t *testing.T, namespace string) *v1alpha1.AgentCapability {
+	t.Helper()
+	for _, seed := range capabilityseeds.Seeds() {
+		if seed.ID != "telegram" {
+			continue
+		}
+		var cap v1alpha1.AgentCapability
+		if err := yaml.Unmarshal([]byte(seed.YAML), &cap); err != nil {
+			t.Fatal(err)
+		}
+		cap.Namespace = namespace
+		cap.Status.Conditions = []metav1.Condition{{Type: "Valid", Status: metav1.ConditionTrue, Reason: "Valid", Message: "valid", ObservedGeneration: 1}}
+		return &cap
+	}
+	t.Fatal("telegram seed not found")
+	return nil
+}
+
+func realSeededCapabilityObjects(t *testing.T, namespace string) []runtime.Object {
+	t.Helper()
+	var objects []runtime.Object
+	for _, seed := range capabilityseeds.Seeds() {
+		var cap v1alpha1.AgentCapability
+		if err := yaml.Unmarshal([]byte(seed.YAML), &cap); err != nil {
+			t.Fatalf("unmarshal %s seed: %v", seed.ID, err)
+		}
+		cap.Namespace = namespace
+		cap.Status.Conditions = []metav1.Condition{{Type: "Valid", Status: metav1.ConditionTrue, Reason: "Valid", Message: "valid", ObservedGeneration: 1}}
+		objects = append(objects, &cap)
+	}
+	return objects
+}
+
+func TestTelegramSeedCatalogAndSkillRender(t *testing.T) {
+	ctx := context.Background()
+	cap := seededTelegramCR(t, "test")
+	entries, err := ExtensionCatalogEntries(ctx, newRendererClient(t, realSeededCapabilityObjects(t, "test")...), "test", true, UserFieldGatingSettings{}, HarnessCapabilityLabels{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var telegram *CapabilityInfo
+	for i := range entries {
+		if entries[i].ID == "telegram" {
+			telegram = &entries[i]
+			break
+		}
+	}
+	if telegram == nil || telegram.Requires == nil || !telegram.Requires.Toolbox || !reflect.DeepEqual(telegram.Requires.EnvCredentialKeys, []string{"TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"}) {
+		t.Fatalf("catalog requirements = %#v", telegram)
+	}
+	if cap.Spec.Skill == nil || !strings.Contains(cap.Spec.Skill.Content, "telegram_document ./report.txt 'Full report'") {
+		t.Fatal("Telegram examples missing from real seed skill")
+	}
+	for _, agent := range []string{"opencode", "claude", "codex"} {
+		for _, mode := range []string{"persistent", "task"} {
+			spec := renderAgentPodSpecWithSkills(t, agent, mode, map[string]interface{}{"telegram": map[string]interface{}{"enabled": true, "content": cap.Spec.Skill.Content}})
+			found := false
+			for _, volume := range spec.Volumes {
+				if volume.Name == "skill-telegram" {
+					found = true
+					break
+				}
+			}
+			if !found {
+				t.Errorf("%s/%s missing rendered Telegram skill", agent, mode)
+			}
+		}
+	}
+}
+
 // TestBuildAdditionsMixedSpec: a spec with toolbox, terminal, browser and
 // k8s-awareness produces no errors (core ids are skipped, extension CR
 // renders) and the k8s-awareness skill appears in the skills map.

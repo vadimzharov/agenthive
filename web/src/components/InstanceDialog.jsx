@@ -20,6 +20,7 @@ import { nodeSchedulingPayload, validateNodeSchedulingRows } from "./instance-di
 import { NodeSchedulingFields } from "./instance-dialog/NodeSchedulingFields.jsx";
 import { CustomEnvStep } from "./instance-dialog/CustomEnvStep.jsx";
 import { computeBlockingState } from "./instance-dialog/blockingState.js";
+import { missingEnvCredentialKeys, requiredEnvCredentialKeys } from "./instance-dialog/requiredEnvKeys.js";
 import { ToolboxImagePicker, ToolboxImageView } from "./instance-dialog/ToolboxImagePicker";
 import { EnvSecretPicker, SkillPicker } from "./instance-dialog/EnvSkillPicker";
 import { FileCredentialAttachments } from "./instance-dialog/FileCredentialAttachments";
@@ -408,6 +409,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const activeDefinition = definitionFor(agentDefinitions, form.agentType);
   
   const envCreds = useMemo(() => creds.filter((c) => c.kind === "env"), [creds]);
+  const requiredEnvKeys = requiredEnvCredentialKeys(capabilities, catalog);
+  const missingRequiredEnvKeys = missingEnvCredentialKeys(requiredEnvKeys, form.envCredentialIds, envCreds);
   const registryCreds = useMemo(() => creds.filter((c) => c.kind === "registry"), [creds]);
   const fileCreds = useMemo(() => creds.filter((c) => c.kind === "file"), [creds]);
   const missingFrom = (names, list) => names.filter((name) => !list.some((item) => item.name === name));
@@ -1069,7 +1072,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const stepHasError = (index) => {
     const step = STEPS[index];
     if (step.id === "agent") return !!opencodeJsonError || resourceErrors.length > 0 || storageErrors.length > 0 || (allowNodeScheduling && !!validateNodeSchedulingRows(form.nodeSelectorRows, form.tolerations)) || (form.mode === "task" && !form.taskInstructions.trim() && !(templateMode && parameterModes.taskInstructions?.mode === "required")) || (!editingName && !form.agentType);
-     if (step.id === "creds") return missingRefs.some((ref) => ref.includes("Secrets")) || missingFile.length > 0 || !!validateCustomEnvRows(form.customEnv);
+     if (step.id === "creds") return missingRefs.some((ref) => ref.includes("Secrets")) || missingFile.length > 0 || missingRequiredEnvKeys.length > 0 || !!validateCustomEnvRows(form.customEnv);
      if (step.id === "skills") return missingSkills.length > 0;
      if (step.id === "repos") return !toolboxOff && form.repos.some((repo) => !repo.url.trim());
      if (step.id === "caps") return (missingRegistry.length > 0) || (toolboxOff && Object.keys(capabilities).some((id) => {
@@ -1402,7 +1405,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         },
                         {
                           label: "Credentials",
-                          value: <>{form.sshCredentialName !== NONE ? <>SSH: <b className="font-semibold text-foreground">{form.sshCredentialName}</b></> : "no SSH key"}{form.envCredentialNames.length > 0 && <> · env: <b className="font-semibold text-foreground">{form.envCredentialNames.join(", ")}</b></>}</>,
+                          value: <>{form.sshCredentialName !== NONE ? <>SSH: <b className="font-semibold text-foreground">{form.sshCredentialName}</b></> : "no SSH key"}{form.envCredentialNames.length > 0 && <> · env: <b className="font-semibold text-foreground">{form.envCredentialNames.join(", ")}</b></>}{missingRequiredEnvKeys.length > 0 && <span className="ml-2 text-red-400">Missing keys: {missingRequiredEnvKeys.map(({ key }) => key).join(", ")}</span>}</>,
                           step: 4,
                         },
                         { label: `Environment variables · ${(form.customEnv || []).length}`, chips: (form.customEnv || []).map(({ name }) => name), step: 4 },
@@ -1921,6 +1924,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     isAdmin={isAdmin}
                     toolboxEnabled={!toolboxOff}
                     credentials={creds}
+                    envCredentialIds={form.envCredentialIds}
                     buildkitIsolation={buildkitIsolationSetting}
                     renderConfig={(id) => (id === "toolbox" ? toolboxConfig : null)}
                     configSummary={(id) => (id === "toolbox" ? toolboxSummary : "")}
@@ -2004,6 +2008,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         <Plus className="mr-1 h-3.5 w-3.5" /> Add env secret
                       </Button>
                     </div>
+                    {missingRequiredEnvKeys.length > 0 && <Callout tone="err">Selected capabilities need env credential keys: {[...new Set(missingRequiredEnvKeys.map(({ key }) => key))].join(", ")}. Attach one or more env credentials that provide them; custom environment variables do not count.</Callout>}
                     {form.envCredentialIds.length === 0 ? (
                       <p className="rounded-[10px] border border-dashed border-border px-4 py-5 text-center text-[13px] text-muted-foreground">
                         No environment secrets. <b className="font-semibold text-foreground">Add env secret</b> attaches a saved bundle; only variable names are shown, never values.

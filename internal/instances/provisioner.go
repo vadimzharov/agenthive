@@ -711,6 +711,9 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	if err := validateCapabilitiesMap(&spec, agentType, mode, extensions); err != nil {
 		return nil, err
 	}
+	if err := p.validateRequiredEnvCredentials(ctx, &spec, extensions); err != nil {
+		return nil, err
+	}
 
 	// One pass over every registered capability's validation rule. Safe
 	// to run this late -- nothing above has touched the cluster yet.
@@ -2871,8 +2874,10 @@ func (p *Provisioner) validateCreateCapabilities(ctx context.Context, req Create
 	agentType, _ := resolveAgentType(req.AgentType)
 	mode := firstNonEmpty(req.Mode, "persistent")
 	spec := StoredSpec{
-		AgentType: agentType,
-		Mode:      mode,
+		AgentType:          agentType,
+		Mode:               mode,
+		EnvCredentialIDs:   req.EnvCredentialIDs,
+		EnvCredentialNames: req.EnvCredentialNames,
 	}
 	toolboxDisabled := !capabilityMapEnables(req.Capabilities, "toolbox")
 	spec.ToolboxDisabled = toolboxDisabled
@@ -2900,10 +2905,27 @@ func (p *Provisioner) validateCreateCapabilities(ctx context.Context, req Create
 // validates the result.
 func (p *Provisioner) validateUpdateCapabilities(ctx context.Context, existing *StoredSpec, req UpdateRequest) error {
 	if req.Capabilities == nil {
-		return p.validateCapabilityContainerPorts(ctx, existing)
+		proposed := *existing
+		if req.EnvCredentialIDs != nil {
+			proposed.EnvCredentialIDs = req.EnvCredentialIDs
+		}
+		if req.EnvCredentialNames != nil {
+			proposed.EnvCredentialNames = req.EnvCredentialNames
+		}
+		extensions := p.loadExtensionEntries(ctx)
+		if err := p.validateCapabilityContainerPorts(ctx, &proposed); err != nil {
+			return err
+		}
+		return p.validateRequiredEnvCredentials(ctx, &proposed, extensions)
 	}
 	proposed := *existing
 	proposed.Capabilities = maps.Clone(existing.Capabilities)
+	if req.EnvCredentialIDs != nil {
+		proposed.EnvCredentialIDs = req.EnvCredentialIDs
+	}
+	if req.EnvCredentialNames != nil {
+		proposed.EnvCredentialNames = req.EnvCredentialNames
+	}
 	req.Capabilities = maps.Clone(req.Capabilities)
 	extensions := p.loadExtensionEntries(ctx)
 	if _, _, _, err := translateUpdateFlatToCapabilities(&req, &proposed, extensions); err != nil {

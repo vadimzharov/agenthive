@@ -14,6 +14,7 @@ import { CapabilitySecurityNotes } from "./CapabilitySecurityNotes.js";
 import { api } from "../../lib/api";
 import { childCounts } from "../../lib/agenthiveAccess.js";
 import { AgentHiveChildrenSettings } from "../capabilities/AgentHiveChildrenSettings.jsx";
+import { missingEnvCredentialKeys, requiredEnvCredentialKeys } from "./requiredEnvKeys.js";
 
 const HEX_CLIP = "polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%)";
 
@@ -52,6 +53,7 @@ export function CapabilitiesStep({
   isAdmin,
   toolboxEnabled,
   credentials = [],
+  envCredentialIds = [],
   buildkitIsolation,
   renderConfig,
   configSummary,
@@ -79,6 +81,8 @@ export function CapabilitiesStep({
     catalog.filter((c) => addedIds.has(c.id)),
     [catalog, addedIds]
   );
+  const missingCredentialKeys = missingEnvCredentialKeys(requiredEnvCredentialKeys(selected, catalog), envCredentialIds, credentials);
+  const missingByCapability = new Set(missingCredentialKeys.map(({ capabilityId }) => capabilityId));
 
   const notAdded = useMemo(() =>
     catalog.filter((c) => isOfferable(c, agentType, mode) && !addedIds.has(c.id) && !(isChild && c.id === "agenthive-access")),
@@ -198,6 +202,8 @@ export function CapabilitiesStep({
         {added.filter((cap) => !(isChild && cap.id === "agenthive-access")).map((capability) => {
           const builtIn = (capability.compatibility?.builtInFor || []).includes(agentType);
           const needsToolbox = capability.requires?.toolbox && !toolboxEnabled;
+          const missingKeys = missingCredentialKeys.filter(({ capabilityId }) => capabilityId === capability.id).map(({ key }) => key);
+          const needsEnvCredentials = missingByCapability.has(capability.id);
           const isBuildkit = capability.id === "buildkit";
           const custom = renderConfig?.(capability.id);
           const hasConfig = !!custom || capability.settings?.length > 0;
@@ -208,11 +214,11 @@ export function CapabilitiesStep({
               key={capability.id}
               className={cn(
                 "rounded-[10px] border bg-background",
-                needsToolbox ? "border-red-500/60" : isOpen ? "border-accent/60" : "border-border"
+                needsToolbox || needsEnvCredentials ? "border-red-500/60" : isOpen ? "border-accent/60" : "border-border"
               )}
             >
               <div className="flex flex-wrap items-center gap-2.5 px-2.5 py-2 sm:flex-nowrap">
-                <MiniHex label={capability.hiveLabel || capability.abbr} bad={needsToolbox} />
+                <MiniHex label={capability.hiveLabel || capability.abbr} bad={needsToolbox || needsEnvCredentials} />
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="text-[13px] font-semibold">{capability.displayName}</span>
@@ -223,9 +229,12 @@ export function CapabilitiesStep({
                   </div>
                   {needsToolbox ? (
                     <p className="flex items-center gap-1 text-[11.5px] text-red-400"><TriangleAlert className="h-3 w-3" /> Needs the toolbox, which is removed</p>
+                  ) : needsEnvCredentials ? (
+                    <p className="flex items-center gap-1 text-[11.5px] text-red-400"><TriangleAlert className="h-3 w-3" /> Needs env credential keys: {missingKeys.join(", ")}</p>
                   ) : (
                     <p className="truncate text-[11.5px] text-muted-foreground">{summary}</p>
                   )}
+                  {capability.requires?.envCredentialKeys?.length > 0 && <p className="mt-0.5 text-[10.5px] text-muted-foreground">Requires env credential keys: {capability.requires.envCredentialKeys.join(", ")}</p>}
                   {capability.id === "agenthive-access" && (() => { const maxChildren = settingValue(capability.settings?.find((setting) => setting.key === "maxChildren") || { key: "maxChildren", default: 3 }, selected[capability.id] || {}, true) ?? 3; return <p className="text-[11px] text-muted-foreground">Max concurrent children: {maxChildren}{activeChildren !== null && ` · Active children: ${activeChildren} of ${maxChildren}`}{activeChildren !== null && activeChildren >= maxChildren && <span className="ml-1 text-amber-400">Limit reached; the server will reject another child.</span>}</p>; })()}
                 </div>
                 <div className="flex w-full shrink-0 items-center justify-end gap-1 sm:w-auto">
