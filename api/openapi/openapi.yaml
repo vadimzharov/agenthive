@@ -4354,6 +4354,52 @@ paths:
         "403": {$ref: '#/components/responses/Forbidden'}
         "409": {$ref: '#/components/responses/Conflict'}
         "500": {$ref: '#/components/responses/InternalError'}
+  /api/templates/{id}/reset:
+    post:
+      operationId: resetBuiltInTemplate
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Reset a built-in template
+      description: Admin-only. Restores the embedded description, setup, and open fields while preserving hidden state.
+      tags: [Templates]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        "200": {description: Reset template, content: {application/json: {schema: {$ref: '#/components/schemas/AgentTemplate'}}}}
+        "400": {$ref: '#/components/responses/BadRequest'}
+        "403": {$ref: '#/components/responses/Forbidden'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "500": {$ref: '#/components/responses/InternalError'}
+  /api/templates/{id}/hidden:
+    put:
+      operationId: setBuiltInTemplateHidden
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Hide or show a built-in template
+      description: Admin-only. Hiding is refused while an orchestrator allowlist references the template.
+      tags: [Templates]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false, required: [hidden], properties: {hidden: {type: boolean}}}
+      responses:
+        "200": {description: Updated template, content: {application/json: {schema: {$ref: '#/components/schemas/AgentTemplate'}}}}
+        "400": {$ref: '#/components/responses/BadRequest'}
+        "403": {$ref: '#/components/responses/Forbidden'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "409": {$ref: '#/components/responses/Conflict'}
+        "500": {$ref: '#/components/responses/InternalError'}
   /api/templates/{id}:
     parameters:
       - name: id
@@ -9387,6 +9433,10 @@ components:
           type: array
           items: {type: string}
           description: Visible orchestrators whose template allowlist includes this template.
+        builtIn: {type: boolean}
+        edited: {type: boolean}
+        hidden: {type: boolean}
+        newerBuiltInAvailable: {type: boolean}
     AgentTemplateParameter:
       type: object
       additionalProperties: false

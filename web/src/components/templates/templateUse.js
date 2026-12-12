@@ -1,24 +1,28 @@
-export function templateUseReason(template, { user, gatingSettings } = {}) {
+export function templateUseReason(template, { user, gatingSettings, toolboxImages = [] } = {}) {
   if (!template) return "Pick a template first.";
   if (user?.role === "admin") return "";
   const spec = template.instance || {};
   const fields = [];
+  if (template.builtIn && spec.capabilities?.toolbox?.image && !toolboxImages.some((image) => image.name === spec.capabilities.toolbox.image)) fields.push(`toolbox image “${spec.capabilities.toolbox.image}” is unavailable`);
+  if (spec.capabilities?.["agenthive-access"] && (user?.mode === "none" || gatingSettings?.authMode === "none")) fields.push("sign-in must be enabled");
   const caps = spec.capabilities || {};
   if (caps.buildkit && gatingSettings?.allowBuildkit !== true) fields.push("BuildKit");
   if (caps["k8s-sandbox"] && gatingSettings?.allowK8sSandbox !== true) fields.push("Kubernetes sandbox");
+  if (caps["k8s-awareness"] && gatingSettings?.allowK8sAwareness === false) fields.push("Kubernetes awareness");
   const runtimeClass = spec.runtimeClassName || spec.runtimeClass;
   if (runtimeClass && gatingSettings?.allowedRuntimeClasses &&
       !gatingSettings.allowedRuntimeClasses.includes(runtimeClass) &&
       runtimeClass !== gatingSettings.defaultRuntimeClass) fields.push("runtime class");
-  return fields.length ? `This template uses ${fields.join(" and ")}, which your settings don't allow.` : "";
+  return fields.length ? (fields.some((field) => field.includes("unavailable")) ? `This template cannot be used because its ${fields.join(" and ")} .` : `This template uses ${fields.join(" and ")}, which your settings don't allow.`) : "";
 }
 
 export function groupAndSearchTemplates(templates = [], search = "") {
   const q = search.trim().toLocaleLowerCase();
   const matches = templates.filter((t) => !q || `${t.name || ""} ${t.description || ""} ${t.instance?.agentType || ""} ${t.instance?.mode || ""}`.toLocaleLowerCase().includes(q));
   return {
-    mine: matches.filter((t) => !t.shared),
-    shared: matches.filter((t) => t.shared),
+    builtIn: matches.filter((t) => t.builtIn),
+    mine: matches.filter((t) => !t.builtIn && !t.shared),
+    shared: matches.filter((t) => !t.builtIn && t.shared),
   };
 }
 

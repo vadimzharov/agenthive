@@ -52,6 +52,33 @@ func IsHidden(t *v1alpha1.AgentTemplate) bool {
 	return t != nil && t.Annotations[HiddenAnnotation] == "true"
 }
 
+// ResetTemplateSpec returns the embedded spec and its seed baseline for an ID.
+func ResetTemplateSpec(id string) (v1alpha1.AgentTemplateSpec, string, bool) {
+	for _, seed := range Seeds() {
+		if seed.ID != id {
+			continue
+		}
+		var desired v1alpha1.AgentTemplate
+		if yaml.Unmarshal([]byte(seed.YAML), &desired) != nil {
+			return v1alpha1.AgentTemplateSpec{}, "", false
+		}
+		return desired.Spec, specHash(&desired), true
+	}
+	return v1alpha1.AgentTemplateSpec{}, "", false
+}
+
+func IsEdited(t *v1alpha1.AgentTemplate) bool {
+	if !IsBuiltIn(t) {
+		return false
+	}
+	baseline := t.Annotations[crdseed.SeededSpecHashAnnotation]
+	return baseline != "" && baseline != specHash(t)
+}
+
+func specHash(t *v1alpha1.AgentTemplate) string {
+	return hash(string(t.Spec.Instance.Raw) + t.Spec.Name + t.Spec.Owner + t.Spec.Description + string(mustJSON(t.Spec.Parameters)))
+}
+
 func SeedTemplates(ctx context.Context, c client.Client, namespace string) error {
 	for _, seed := range Seeds() {
 		var desired v1alpha1.AgentTemplate
@@ -60,9 +87,7 @@ func SeedTemplates(ctx context.Context, c client.Client, namespace string) error
 		}
 		desired.Namespace = namespace
 		if err := crdseed.SeedOne(ctx, c, &desired, hash(seed.YAML), crdseed.Accessors[*v1alpha1.AgentTemplate]{
-			SpecHash: func(t *v1alpha1.AgentTemplate) (string, error) {
-				return hash(string(t.Spec.Instance.Raw) + t.Spec.Name + t.Spec.Owner + t.Spec.Description + string(mustJSON(t.Spec.Parameters))), nil
-			},
+			SpecHash:    func(t *v1alpha1.AgentTemplate) (string, error) { return specHash(t), nil },
 			SpecValue:   func(t *v1alpha1.AgentTemplate) any { return t.Spec },
 			SetSpec:     func(t, src *v1alpha1.AgentTemplate) { t.Spec = src.Spec },
 			SeedHash:    func(t *v1alpha1.AgentTemplate) string { return t.Status.SeededHash },

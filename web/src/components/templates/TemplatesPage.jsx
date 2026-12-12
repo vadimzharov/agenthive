@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Copy, MoreHorizontal, Pencil, Plus, Trash2, Users } from "lucide-react";
+import { Copy, MoreHorizontal, Pencil, Plus, Trash2, Users, RotateCcw, Eye, EyeOff } from "lucide-react";
 import { api } from "../../lib/api";
 import { Button } from "../ui/button";
 import { Card } from "../ui/card";
@@ -65,6 +65,14 @@ export function TemplatesPage({ user, onCreate }) {
       setTemplates((rows) => rows.map((row) => row.id === t.id ? updated : row));
     } catch (err) { setError(err.message); }
   }
+  async function setHidden(template, hidden) {
+    try { const result = await api.setTemplateHidden(template.id, hidden); setTemplates((rows) => rows.map((t) => t.id === result.id ? result : t)); }
+    catch (err) { setError(err.message); }
+  }
+  async function resetTemplate(template) {
+    try { const result = await api.resetTemplate(template.id); setTemplates((rows) => rows.map((t) => t.id === result.id ? result : t)); }
+    catch (err) { setError(err.message); }
+  }
   async function deleteTemplate() {
     if (!deleting) return;
     try { await api.deleteTemplate(deleting.id); setTemplates((rows) => rows.filter((t) => t.id !== deleting.id)); setDeleting(null); }
@@ -83,12 +91,15 @@ export function TemplatesPage({ user, onCreate }) {
       <Table><Thead><Tr><Th>Name</Th><Th>Agent</Th><Th>Open fields</Th><Th>Access</Th>{isAdmin && <Th>Owner</Th>}<Th>Used by</Th><Th/></Tr></Thead><Tbody>
         {loading ? <Tr><Td colSpan={isAdmin ? 7 : 6} className="text-muted-foreground">Loading…</Td></Tr> : visible.length === 0 ? <Tr><Td colSpan={isAdmin ? 7 : 6} className="text-muted-foreground">{templates.length ? "No templates match these filters." : "No templates yet. Create a template to save an agent setup for reuse."}</Td></Tr> : visible.map((t) => {
           const actions = templateActions(t, user); const mode = t.instance?.mode || "persistent";
-          return <Tr key={t.id}><Td><strong>{t.name}</strong>{t.description && <p className="mt-1 text-xs text-muted-foreground">{t.description}</p>}</Td><Td>{t.instance?.agentType || "—"}<span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-[10px] uppercase">{mode}</span></Td><Td className="text-xs text-muted-foreground">{parametersLabel(t.parameters)}</Td><Td>{t.shared ? <span className="inline-flex items-center gap-1"><Users className="h-3 w-3"/>Shared</span> : "Personal"}</Td>{isAdmin && <Td className="text-muted-foreground">{ownerName(t.owner)}</Td>}<Td className="text-xs text-muted-foreground">{t.usedBy?.length ? t.usedBy.join(", ") : "—"}</Td><Td className="text-right whitespace-nowrap">
-            <Button size="sm" variant="secondary" onClick={() => setUsing(t)}>Use</Button>
+          return <Tr key={t.id}><Td><strong>{t.name}</strong>{t.builtIn && <span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-[10px]">Built-in</span>}{t.edited && <span title="Edited from the built-in default" className="ml-1 rounded bg-muted px-1.5 py-0.5 text-[10px]">Edited</span>}{t.newerBuiltInAvailable && <span className="ml-1 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px]">New default</span>}{t.hidden && <span className="ml-1 rounded bg-muted px-1.5 py-0.5 text-[10px]">Hidden</span>}{t.description && <p className="mt-1 text-xs text-muted-foreground">{t.description}</p>}</Td><Td>{t.instance?.agentType || "—"}<span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-[10px] uppercase">{mode}</span></Td><Td className="text-xs text-muted-foreground">{parametersLabel(t.parameters)}</Td><Td>{t.shared ? <span className="inline-flex items-center gap-1"><Users className="h-3 w-3"/>Shared</span> : "Personal"}</Td>{isAdmin && <Td className="text-muted-foreground">{ownerName(t.owner)}</Td>}<Td className="text-xs text-muted-foreground">{t.usedBy?.length ? t.usedBy.join(", ") : "—"}</Td><Td className="text-right whitespace-nowrap">
+            <Button size="sm" variant="secondary" disabled={t.hidden && !isAdmin} title={t.hidden && !isAdmin ? "This built-in template is hidden by an admin." : undefined} onClick={() => setUsing(t)}>Use</Button>
             {actions.edit && <Button size="sm" variant="secondary" onClick={() => setEditing(t)}><Pencil className="h-3 w-3"/> Edit</Button>}
             <details className="relative inline-block ml-1"><summary aria-label={`Actions for ${t.name}`} className="inline-flex h-7 w-8 cursor-pointer list-none items-center justify-center rounded border border-border"><MoreHorizontal className="h-4 w-4"/></summary><div className="absolute right-0 z-20 mt-1 grid min-w-40 gap-1 rounded-md border border-border bg-card p-1 shadow-lg">
               <button className="rounded px-2 py-1.5 text-left text-sm hover:bg-muted" onClick={() => duplicate(t)}><Copy className="mr-1 inline h-3 w-3"/>Duplicate</button>
               {actions.share && <button className="rounded px-2 py-1.5 text-left text-sm hover:bg-muted" onClick={() => toggleSharing(t)}>{t.shared ? "Stop sharing" : "Share"}</button>}
+              {actions.reset && <button className="rounded px-2 py-1.5 text-left text-sm hover:bg-muted" onClick={() => resetTemplate(t)}><RotateCcw className="mr-1 inline h-3 w-3"/>Reset to default</button>}
+              {actions.hide && <button className="rounded px-2 py-1.5 text-left text-sm hover:bg-muted" onClick={() => setHidden(t, true)}><EyeOff className="mr-1 inline h-3 w-3"/>Hide</button>}
+              {actions.show && <button className="rounded px-2 py-1.5 text-left text-sm hover:bg-muted" onClick={() => setHidden(t, false)}><Eye className="mr-1 inline h-3 w-3"/>Show</button>}
               {actions.delete && <button className="rounded px-2 py-1.5 text-left text-sm text-destructive hover:bg-muted" onClick={() => setDeleting(t)}><Trash2 className="mr-1 inline h-3 w-3"/>Delete</button>}
             </div></details>
           </Td></Tr>;

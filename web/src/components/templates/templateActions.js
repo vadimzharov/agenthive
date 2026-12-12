@@ -3,13 +3,15 @@ export function templateActions(template, user) {
   const isAdmin = user?.role === "admin";
   const subject = user?.subject || "";
   const own = template.owner === subject || (user?.mode === "none" && template.owner === "none:");
-  const canEdit = own || (isAdmin && template.shared);
+  const canEdit = template.builtIn ? isAdmin : own || (isAdmin && template.shared);
   return {
-    // TODO(#870): expose Use once template deployment is available.
-    use: false,
+    use: !template.hidden,
     edit: canEdit,
     duplicate: true,
-    share: isAdmin && (own || template.shared),
-    delete: canEdit,
+    share: !template.builtIn && isAdmin && (own || template.shared),
+    delete: !template.builtIn && canEdit,
+    reset: template.builtIn && isAdmin,
+    hide: template.builtIn && isAdmin && !template.hidden,
+    show: template.builtIn && isAdmin && template.hidden,
   };
 }

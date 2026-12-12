@@ -85,7 +85,7 @@ spec:
             status:
               type: object
               properties:
-                seededHash: {type: string}
+                seededHash: {type: string, maxLength: 64}
                 newerBuiltInAvailable: {type: boolean}
       subresources:
         status: {}
