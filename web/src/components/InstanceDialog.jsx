@@ -873,6 +873,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
           ...templateDetails,
           instance: instancePayload,
           modes: parameterModes,
+          repoRows: form.repos.map(({ url, ref }) => ({ url, branch: ref })),
         });
         await templateMode.onSaved(template);
       } catch (err) {

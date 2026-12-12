@@ -13,6 +13,8 @@ test("all parameter modes map to required and optional definitions", () => {
 });
 
 test("repository parameters support allowed branches and any SSH URL", () => {
+  assert.deepEqual(templateParametersFromModes({ repos: { mode: "required", allowedMode: "list" } }, [{ url: "git@example.com:a/b.git" }, { url: "git@example.com:c/d.git", ref: "release" }]), [{ field: "repos", required: true, allowed: [{ url: "git@example.com:a/b.git" }, { url: "git@example.com:c/d.git", branch: "release" }] }]);
+  assert.deepEqual(templateParametersFromModes({ repos: { mode: "optional", allowedMode: "any" } }, [{ url: "ignored" }]), [{ field: "repos", required: false }]);
   assert.deepEqual(templateParametersFromModes({ repos: { mode: "required", allowed: [{ url: " git@example.com:a/b.git ", branch: " main " }, { url: "git@example.com:c/d.git", branch: "" }] } }), [
     { field: "repos", required: true, allowed: [{ url: "git@example.com:a/b.git", branch: "main" }, { url: "git@example.com:c/d.git" }] },
   ]);
