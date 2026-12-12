@@ -56,7 +56,7 @@ spec:
       default: "${HERMES_INFERENCE_MODEL}"
       provider: custom
       base_url: "${OPENAI_BASE_URL}"
-      api_key: "\${YOUR_API_KEY_ENV_VAR}"
+      api_key: "\${OPENAI_API_KEY}"
     YAML
     fi
   interactive:
@@ -71,12 +71,12 @@ spec:
   modes: [persistent, task]
 ```
 
-Replace `YOUR_API_KEY_ENV_VAR` with the environment variable that holds your
-LLM provider's API key (for example `LITELLM_API_KEY` if you use a LiteLLM
-proxy, or `OPENAI_API_KEY` for direct OpenAI access). Attach an env credential
-that provides that variable. AgentHive renders `{{ .llm.baseUrl }}` and
-`{{ .llm.defaultModel }}` from the agent's LLM gateway settings at creation
-time — the `setup` script uses the resulting shell variables.
+Attach an env credential that sets `OPENAI_API_KEY` to your gateway key:
+`llm.keyEnv` names that variable, and `config.yaml` refers to it as
+`${OPENAI_API_KEY}`, so the key is never written to a file. AgentHive
+renders `{{ .llm.baseUrl }}` and `{{ .llm.defaultModel }}` from the agent's
+LLM gateway settings at creation time — the `setup` script uses the
+resulting shell variables.
 
 ## Why each non-obvious field is set
 
@@ -94,12 +94,12 @@ persistent config mount. The subdirectory is created by the `setup`
 script as the agent user, so Hermes (which checks directory ownership)
 accepts it. See the "Config directory ownership" note below.
 
-**`llm` block** — Hermes uses a "custom" provider for any
-OpenAI-compatible endpoint. `keyEnv` documents which env var the gateway
-key maps to. The `env` entries set `OPENAI_BASE_URL` and
-`HERMES_INFERENCE_MODEL` so the `setup` script can write them into
-`config.yaml` (the setup script is raw shell, not a Go template, so it
-uses shell variables rather than `{{ }}` syntax).
+**`llm` block** — Hermes uses a "custom" provider for any OpenAI-compatible
+endpoint. `keyEnv` names the variable that holds the gateway key
+(`OPENAI_API_KEY`), which an attached env credential sets. The `env` entries
+set `OPENAI_BASE_URL` and `HERMES_INFERENCE_MODEL` so the `setup` script can
+write them into `config.yaml` (the setup script is raw shell, not a Go
+template, so it uses shell variables rather than `{{ }}` syntax).
 
 **`setup` script** — Does three things:
 1. Prepends `/opt/hermes/bin` and `/opt/hermes/.venv/bin` to `PATH`.
@@ -152,8 +152,8 @@ limited bandwidth. Subsequent pulls use the layer cache.
 1. **Add the definition** on the Harness page's **Agents** tab. Paste
    the YAML, choose **Validate**, then **Save**.
 2. **Create a persistent agent** with the **Terminal** capability
-   (not Toolbox). Attach an env credential with your API key variable
-   and set the LLM gateway URL.
+   (not Toolbox). Choose the LLM gateway, and attach an env credential
+   that sets `OPENAI_API_KEY`.
 3. **Open the terminal** and verify Hermes starts:
    ```
    $ hermes --version
