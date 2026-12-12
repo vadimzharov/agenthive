@@ -41,11 +41,6 @@ func errorsNewTemplateRestriction() error {
 }
 
 func (s *Server) templateOrchestratorUsage(r *http.Request, templateID string) (visible []string, hidden int, outErr error) {
-	defer func() {
-		if recover() != nil {
-			visible, hidden, outErr = nil, 0, nil
-		}
-	}()
 	if s.provisioner == nil {
 		return nil, 0, nil
 	}
