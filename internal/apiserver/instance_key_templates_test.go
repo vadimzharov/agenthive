@@ -7,13 +7,32 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/instances"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
 type fixedInstanceKeyResolver struct{ resolution InstanceKeyResolution }
 
 func (f fixedInstanceKeyResolver) ResolveInstanceKey(context.Context, string) (InstanceKeyResolution, error) {
 	return f.resolution, nil
+}
+
+func TestNonAdminCannotAllowlistAnotherOwnersPersonalTemplate(t *testing.T) {
+	s := newGatingTestServer(t, instances.UserFieldGatingSettings{})
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	tpl := &v1alpha1.AgentTemplate{ObjectMeta: metav1.ObjectMeta{Name: "tpl-private", Namespace: ownershipTestNS}, Spec: v1alpha1.AgentTemplateSpec{Name: "Private", Owner: "local:alice", Instance: runtimeJSON([]byte(`{"agentType":"claude"}`))}}
+	s.templateClient = fake.NewClientBuilder().WithScheme(scheme).WithObjects(tpl).Build()
+	s.definitionNS = ownershipTestNS
+	_, err := s.validateAgentHiveChildren(context.Background(), "local:bob", json.RawMessage(`{"children":{"source":"templates","templates":["private"]}}`))
+	if err == nil {
+		t.Fatal("non-admin was allowed to use another owner's personal template")
+	}
 }
 
 func TestInstanceKeyTemplateCreateRestriction(t *testing.T) {
