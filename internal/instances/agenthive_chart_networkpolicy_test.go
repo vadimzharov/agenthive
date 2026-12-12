@@ -92,7 +92,12 @@ func TestAgentHiveChartRoleCanUpdateTemplateStatus(t *testing.T) {
 		}
 		for _, rule := range role.Rules {
 			for _, resource := range rule.Resources {
-				if resource == "agenttemplates/status" && chartRuleHasVerb(rule.Verbs, "update") {
+				if resource == "agenttemplates/status" {
+					for _, verb := range []string{"get", "update", "patch"} {
+						if !chartRuleHasVerb(rule.Verbs, verb) {
+							t.Fatalf("agenttemplates/status is missing %q verb: %v", verb, rule.Verbs)
+						}
+					}
 					return
 				}
 			}
