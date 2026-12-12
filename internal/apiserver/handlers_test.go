@@ -287,7 +287,11 @@ func TestCredentialDescriptionsForEveryKind(t *testing.T) {
 		if updated.Code != http.StatusOK || !strings.Contains(updated.Body.String(), `"description":"updated description"`) {
 			t.Fatalf("update %s: %d %s", tc.kind, updated.Code, updated.Body.String())
 		}
-		clear := httptest.NewRequest(http.MethodPut, "/api/credentials/"+ids[tc.kind], strings.NewReader(`{"description":""}`)).WithContext(ctx)
+		clearBody := `{"description":""}`
+		if tc.kind == "env" {
+			clearBody = `{"description":"","envValues":{"TOKEN":null}}`
+		}
+		clear := httptest.NewRequest(http.MethodPut, "/api/credentials/"+ids[tc.kind], strings.NewReader(clearBody)).WithContext(ctx)
 		clear.SetPathValue("id", ids[tc.kind])
 		cleared := httptest.NewRecorder()
 		ts.handleUpdateCredential(cleared, clear)
