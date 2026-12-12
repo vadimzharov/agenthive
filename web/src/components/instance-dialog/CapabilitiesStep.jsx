@@ -57,6 +57,7 @@ export function CapabilitiesStep({
   configSummary,
   isChild = false,
   instanceId,
+  templateOwner,
 }) {
   const [pickerOpen, setPickerOpen] = useState(false);
   // The row whose settings are open (mockup: Configure / Done).
@@ -243,7 +244,7 @@ export function CapabilitiesStep({
                 <div className="border-t border-border px-3.5 pb-1 pt-3">
                   {custom || <>
                     <SchemaRenderer schema={capability.settings?.filter((setting) => setting.key !== "children")} values={selected[capability.id] || {}} showDefaults credentials={credentials} disabled={!capability.available || (capability.requires?.adminOnly && !isAdmin)} onChange={(key, value) => updateSettings(capability.id, key, value)} />
-                    {capability.id === "agenthive-access" && <AgentHiveChildrenSettings values={selected[capability.id] || {}} disabled={!capability.available} onChange={(key, value) => updateSettings(capability.id, key, value)} />}
+                    {capability.id === "agenthive-access" && <AgentHiveChildrenSettings values={selected[capability.id] || {}} disabled={!capability.available} owner={templateOwner} onChange={(key, value) => updateSettings(capability.id, key, value)} />}
                   </>}
                   <div className="h-3" />
                 </div>
