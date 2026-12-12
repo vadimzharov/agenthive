@@ -31,3 +31,8 @@ test("picker groups personal and shared templates and searches metadata", () => 
 test("save-as-template body trims values and uses explicit access", () => {
   assert.deepEqual(buildSaveAsTemplateBody({ name: "  Starter ", description: " Desc ", shared: true }), { name: "Starter", description: "Desc", shared: true });
 });
+
+test("template deploy body carries open credentials and selected gateway", () => {
+  const template = { id: "open", parameters: [{ field: "credentials", needs: [{ id: "model", kind: "env" }, { id: "git", kind: "ssh" }] }, { field: "llmGateway" }] };
+  assert.deepEqual(buildTemplateDeployBody(template, " agent ", { credentials: { model: "cred-a", git: "cred-b" }, llmGateway: "Team gateway" }), { name: "agent", templateId: "open", parameters: { credentials: { model: "cred-a", git: "cred-b" }, llmGateway: "Team gateway" } });
+});

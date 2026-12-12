@@ -39,6 +39,8 @@ export function buildTemplateDeployBody(template, name, values = {}) {
         }
     } else if (field === "tags") {
       parameters.tags = Array.isArray(value) ? value : value.split(",").map((tag) => tag.trim()).filter(Boolean);
+    } else if (field === "credentials") {
+      parameters.credentials = value;
     } else {
       parameters[field] = value;
     }

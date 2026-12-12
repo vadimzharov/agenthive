@@ -67,3 +67,10 @@ test("editing a template preserves default repositories and its separate allowed
   assert.deepEqual(payload.instance.repos, [{ url: "git@example.com:defaults/repo", ref: "main" }]);
   assert.deepEqual(payload.parameters, [{ field: "repos", required: false, allowed: [{ url: "git@example.com:allowed/one" }, { url: "git@example.com:allowed/two", branch: "release" }] }]);
 });
+
+test("template editor payload round trips credential needs and open gateway", () => {
+  const existing = [{ field: "credentials", needs: [{ id: "model", label: "Model API key", kind: "env", anyKeys: ["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"], help: "Create one first." }] }, { field: "llmGateway" }];
+  const editorNeeds = existing[0].needs.map((need) => ({ ...need, key: need.id, anyKeys: need.anyKeys.join(", "), envVar: "", help: need.help || "", required: false }));
+  const body = buildTemplatePayload({ name: "Existing", instance: {}, credentialNeeds: editorNeeds, gatewayOpen: true });
+  assert.deepEqual(body.parameters, existing);
+});
