@@ -196,6 +196,13 @@ func TestHarnessSkillBasesAndStartupCleanup(t *testing.T) {
 	if got["browser"].IsOverride {
 		t.Fatal("matching override was not dropped")
 	}
+	cm, err = client.CoreV1().ConfigMaps("ns").Get(ctx, agentSettingsConfigMapName, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := cm.Data[harnessSkillBasesKey]; ok {
+		t.Fatalf("skill bases remained after startup cleanup: %q", cm.Data[harnessSkillBasesKey])
+	}
 }
 
 func TestTerminalLabelLegacyMigration(t *testing.T) {

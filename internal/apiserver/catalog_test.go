@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
@@ -117,6 +118,57 @@ func TestCatalogListReturnsAllCapabilities(t *testing.T) {
 	}
 }
 
+func TestCatalogListSkillUpdateStatusAdminOnly(t *testing.T) {
+	for _, admin := range []bool{true, false} {
+		t.Run(map[bool]string{true: "admin", false: "non-admin"}[admin], func(t *testing.T) {
+			s := newCatalogTestServer(t)
+			ctx := context.Background()
+			if err := s.agentSettings.SetHarnessSkill(ctx, "browser", "edited browser"); err != nil {
+				t.Fatal(err)
+			}
+			cm, err := s.k8s.CoreV1().ConfigMaps("agenthive").Get(ctx, "agenthive-settings", metav1.GetOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var bases map[string]string
+			if err := json.Unmarshal([]byte(cm.Data["harness.skillBases"]), &bases); err != nil {
+				t.Fatal(err)
+			}
+			bases["browser"] = "stale-base-hash"
+			raw, _ := json.Marshal(bases)
+			cm.Data["harness.skillBases"] = string(raw)
+			if _, err := s.k8s.CoreV1().ConfigMaps("agenthive").Update(ctx, cm, metav1.UpdateOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			if !admin {
+				s.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:alice", Via: "local"}}
+				s.authMode = AuthModeLocal
+			}
+			rec := doCatalogRequest(s, http.MethodGet, "/api/capabilities", nil)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+			}
+			var entries []instances.CapabilityInfo
+			if err := json.NewDecoder(rec.Body).Decode(&entries); err != nil {
+				t.Fatal(err)
+			}
+			for _, entry := range entries {
+				if entry.ID != "browser" {
+					continue
+				}
+				if entry.Skill == nil {
+					t.Fatal("browser skill missing")
+				}
+				if entry.Skill.Edited != admin || entry.Skill.NewerBuiltInAvailable != admin {
+					t.Fatalf("admin=%v status = %#v", admin, entry.Skill)
+				}
+				return
+			}
+			t.Fatal("browser capability missing")
+		})
+	}
+}
+
 func TestDeleteCapabilitySkillRevertsOverride(t *testing.T) {
 	s := newCatalogTestServer(t)
 	if err := s.agentSettings.SetHarnessSkill(context.Background(), "browser", "custom browser"); err != nil {
@@ -132,6 +184,24 @@ func TestDeleteCapabilitySkillRevertsOverride(t *testing.T) {
 	}
 	if got.Skill == nil || got.Skill.Edited || got.Skill.Content != got.Skill.Default && got.Skill.Default != "" {
 		t.Fatalf("skill was not reverted: %#v", got.Skill)
+	}
+}
+
+func TestDeleteCapabilitySkillRequiresKnownSkill(t *testing.T) {
+	for _, tc := range []struct {
+		path string
+		want int
+	}{
+		{"/api/capabilities/toolbox/skill", http.StatusBadRequest},
+		{"/api/capabilities/missing/skill", http.StatusNotFound},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			s := newCatalogTestServer(t)
+			rec := doCatalogRequest(s, http.MethodDelete, tc.path, nil)
+			if rec.Code != tc.want {
+				t.Fatalf("status %d, want %d: %s", rec.Code, tc.want, rec.Body.String())
+			}
+		})
 	}
 }
 
