@@ -794,13 +794,15 @@ func (s *AgentSettingsStore) GetHarnessToolImages(ctx context.Context) ([]Harnes
 	seeded := []HarnessToolImage{{Name: "Developer", Repository: repository, Tag: tag, IsDefault: true, Description: "Full development toolbox.", Tools: developerToolNames}}
 	seeded = append(seeded, shippedToolboxEntries...)
 	encoded, _ := json.Marshal(seeded)
-	_ = s.updateConfigMapDataWithError(ctx, func(data map[string]string) error {
+	if err := s.updateConfigMapDataWithError(ctx, func(data map[string]string) error {
 		if data[harnessToolImagesKey] == "" {
 			data[harnessToolImagesKey] = string(encoded)
 		}
 		data[harnessToolboxShippedSeededKey] = "true"
 		return nil
-	})
+	}); err != nil {
+		log.Printf("warning: seeding initial harness tool catalog: %v", err)
+	}
 	return seeded, nil
 }
 
@@ -876,10 +878,13 @@ func (s *AgentSettingsStore) seedShippedToolboxEntries(ctx context.Context, imag
 
 func validToolboxCatalogForMigration(images []HarnessToolImage) bool {
 	defaults := 0
+	seenNames := map[string]bool{}
 	for _, image := range images {
-		if strings.TrimSpace(image.Name) == "" || strings.TrimSpace(image.Repository) == "" || strings.TrimSpace(image.Tag) == "" {
+		name := strings.TrimSpace(image.Name)
+		if name == "" || strings.TrimSpace(image.Repository) == "" || strings.TrimSpace(image.Tag) == "" || seenNames[name] {
 			return false
 		}
+		seenNames[name] = true
 		if image.IsDefault {
 			defaults++
 		}

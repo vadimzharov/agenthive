@@ -60,8 +60,9 @@ export function ToolboxImagesTable({ instances = [], onNavigate }) {
     setError("");
     setSaving(true);
     try {
-      const saved = await api.setHarnessToolImages(images.map((img) => ({ name: img.name.trim(), repository: img.repository.trim(), tag: img.tag.trim(), description: img.description?.trim() || "", pullCredential: img.pullCredential || "", isDefault: !!img.isDefault, tools: img.tools || [] })));
+      const saved = await api.setHarnessToolImages(images.map((img, i) => ({ name: img.name.trim(), repository: img.repository.trim(), tag: img.tag.trim(), description: img.description?.trim() || "", pullCredential: img.pullCredential || "", isDefault: !!img.isDefault, tools: Object.hasOwn(toolText, i) ? parseToolList(toolText[i]) : (img.tools || []) })));
       setImages(saved);
+      setToolText({});
       setJustSaved(true);
     } catch (err) {
       setError(err.message);
