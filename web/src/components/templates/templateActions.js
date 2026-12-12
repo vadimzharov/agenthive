@@ -10,8 +10,8 @@ export function templateActions(template, user) {
     duplicate: true,
     share: !template.builtIn && isAdmin && (own || template.shared),
     delete: !template.builtIn && canEdit,
-    reset: template.builtIn && isAdmin,
-    hide: template.builtIn && isAdmin && !template.hidden,
-    show: template.builtIn && isAdmin && template.hidden,
+    reset: template.builtIn === true && isAdmin,
+    hide: template.builtIn === true && isAdmin && !template.hidden,
+    show: template.builtIn === true && isAdmin && template.hidden === true,
   };
 }
