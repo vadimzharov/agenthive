@@ -5,10 +5,11 @@ export function templateUseReason(template, { user, gatingSettings } = {}) {
   const fields = [];
   const caps = spec.capabilities || {};
   if (caps.buildkit && gatingSettings?.allowBuildkit !== true) fields.push("BuildKit");
-  if (caps.k8sSandbox && gatingSettings?.allowK8sSandbox !== true) fields.push("Kubernetes sandbox");
-  if (spec.runtimeClass && gatingSettings?.allowedRuntimeClasses &&
-      !gatingSettings.allowedRuntimeClasses.includes(spec.runtimeClass) &&
-      spec.runtimeClass !== gatingSettings.defaultRuntimeClass) fields.push("runtime class");
+  if (caps["k8s-sandbox"] && gatingSettings?.allowK8sSandbox !== true) fields.push("Kubernetes sandbox");
+  const runtimeClass = spec.runtimeClassName || spec.runtimeClass;
+  if (runtimeClass && gatingSettings?.allowedRuntimeClasses &&
+      !gatingSettings.allowedRuntimeClasses.includes(runtimeClass) &&
+      runtimeClass !== gatingSettings.defaultRuntimeClass) fields.push("runtime class");
   return fields.length ? `This template uses ${fields.join(" and ")}, which your settings don't allow.` : "";
 }
 
