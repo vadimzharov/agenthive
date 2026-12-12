@@ -8,6 +8,18 @@ function render(markdown) {
   return renderToStaticMarkup(renderMarkdownContent(markdown));
 }
 
+test("Markdown content renders formatting but keeps raw HTML inert", () => {
+  const html = render("<img src=x onerror=alert(1)>\n\n**safe emphasis**");
+  assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;/);
+  assert.doesNotMatch(html, /<img\b/i);
+  assert.match(html, /<strong>safe emphasis<\/strong>/);
+});
+
+test("short separator dashes are valid and an unclosed backtick doesn't swallow the row", () => {
+  const html = render("| A | B |\n|-|--|\n| use ` here | second |");
+  assert.match(html, /<td[^>]*>use ` here<\/td><td[^>]*>second<\/td>/);
+});
+
 test("tables require a matching separator row and otherwise remain paragraphs", () => {
   assert.match(render("| only header |\nplain text"), /<p>\| only header \| plain text<\/p>/);
   assert.match(render("a | b\n---"), /<p>a \| b ---<\/p>/);
@@ -46,7 +58,7 @@ test("cells use inline formatting and raw HTML remains text", () => {
 
 test("table width is contained in its own horizontal scrolling wrapper", () => {
   const html = render("A | B\n--- | ---\nx | y");
-  assert.match(html, /class="max-w-full min-w-0 overflow-x-auto"><table class="w-max min-w-full/);
+  assert.match(html, /class="max-w-full min-w-0 overflow-x-auto"><table class="min-w-full/);
 });
 
 test("tables end at blank lines and block starts", () => {

@@ -9,15 +9,23 @@ function inline(text, keyPrefix) {
   });
 }
 
+// Index of the closing backtick of a code span that opens at `start`, or -1.
+// An unclosed backtick is plain text, so it must not hide the pipes after it.
+function codeSpanEnd(line, start) {
+  return line.indexOf("`", start + 1);
+}
+
 function splitTableRow(line) {
   const cells = [];
   let cell = "";
-  let code = false;
   for (let i = 0; i < line.length; i += 1) {
     const char = line[i];
     if (char === "\\" && line[i + 1] === "|") { cell += "|"; i += 1; continue; }
-    if (char === "`") { code = !code; cell += char; continue; }
-    if (char === "|" && !code) { cells.push(cell.trim()); cell = ""; }
+    if (char === "`") {
+      const end = codeSpanEnd(line, i);
+      if (end !== -1) { cell += line.slice(i, end + 1); i = end; continue; }
+    }
+    if (char === "|") { cells.push(cell.trim()); cell = ""; }
     else cell += char;
   }
   cells.push(cell.trim());
@@ -27,18 +35,19 @@ function splitTableRow(line) {
 }
 
 function hasTablePipe(line) {
-  let code = false;
   for (let i = 0; i < line.length; i += 1) {
     if (line[i] === "\\") { i += 1; continue; }
-    if (line[i] === "`") code = !code;
-    else if (line[i] === "|" && !code) return true;
+    if (line[i] === "`") {
+      const end = codeSpanEnd(line, i);
+      if (end !== -1) i = end;
+    } else if (line[i] === "|") return true;
   }
   return false;
 }
 
 function tableAlignment(cell) {
   const value = cell.trim();
-  if (!/^:?-{3,}:?$/.test(value)) return null;
+  if (!/^:?-+:?$/.test(value)) return null;
   if (value.startsWith(":") && value.endsWith(":")) return "center";
   if (value.startsWith(":")) return "left";
   if (value.endsWith(":")) return "right";
@@ -52,13 +61,13 @@ function makeTable(header, alignments, rows, key) {
       const cell = cells[index] || "";
       return React.createElement(Tag, {
         key: index,
-        className: "border border-border px-2 py-1 align-top",
+        className: "min-w-[5rem] border border-border px-2 py-1 align-top",
         style: alignments[index] ? { textAlign: alignments[index] } : undefined,
       }, inline(cell, `table-${key}-${rowIndex}-${index}`));
     }),
   );
   return React.createElement("div", { key, className: "max-w-full min-w-0 overflow-x-auto" },
-    React.createElement("table", { className: "w-max min-w-full border-collapse text-left text-sm" },
+    React.createElement("table", { className: "min-w-full border-collapse text-left text-sm" },
       React.createElement("thead", { className: "bg-muted/50 font-semibold" }, renderRow(header, "th", "head")),
       React.createElement("tbody", null, rows.map((row, index) => renderRow(row, "td", index))),
     ),
@@ -101,7 +110,7 @@ export function renderMarkdownContent(children, className = "") {
     const separatorCells = lineIndex + 1 < lines.length && hasTablePipe(lines[lineIndex + 1])
       ? splitTableRow(lines[lineIndex + 1]) : null;
     const alignments = separatorCells?.map(tableAlignment);
-    if (headerCells?.length && alignments?.length === headerCells.length && alignments.every((alignment, index) => alignment !== null || /^-{3,}$/.test(separatorCells[index]))) {
+    if (headerCells?.length && alignments?.length === headerCells.length && alignments.every((alignment, index) => alignment !== null || /^-+$/.test(separatorCells[index]))) {
       flushParagraph(); flushList();
       const rows = [];
       lineIndex += 1;
