@@ -385,7 +385,12 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     if (open && !instance && !templateMode) api.listTemplates().then(setAvailableTemplates).catch(() => setAvailableTemplates([]));
   }, [open, instance, templateMode]);
   useEffect(() => {
-    if (open && initialTemplate) { setSelectedTemplate(initialTemplate); setCreateView("template"); setTemplateValues({}); }
+    if (!open) return;
+    // Each open starts fresh: the template picked last time isn't kept.
+    setSelectedTemplate(initialTemplate || null);
+    setCreateView(initialTemplate ? "template" : "blank");
+    setTemplateValues({});
+    setCustomisingTemplate("");
   }, [open, initialTemplate]);
   // Runtime class: filter to allowed values for non-admins.
   const allowedRuntimeClasses = useMemo(() => {
