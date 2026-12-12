@@ -1851,6 +1851,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     configSummary={(id) => (id === "toolbox" ? toolboxSummary : "")}
                     isChild={!!instance?.spec?.parentId}
                     instanceId={instance?.spec?.id}
+                    hideHostFields={!!templateMode}
                   />
                 )}
 
