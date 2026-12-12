@@ -175,5 +175,21 @@ agents still using it. Delete those agents first.
 The built-in definitions are good complete examples: Claude Code demonstrates
 an npm-installed CLI, gateway environment, setup script and task sessions.
 For a minimal image-based definition, adapt the opencode seed. The
+[Hermes Agent example](example-hermes-agent.md) shows a complete custom
+definition for a Debian-based agent image, including PATH setup, config
+seeding, and task mode. The
 `TestCustomDefinitionRendersGenericPod` test also exercises a copied Claude
 definition with a new ID and home directory.
+
+**Notes on image-based definitions:**
+
+- **PATH:** AgentHive's entrypoint sets its own `PATH` that does not include
+  the image's default directories. If the CLI binary is not in a standard path
+  (`/usr/bin`, `/usr/local/bin`), prepend its directory in the `setup` script
+  with `export PATH=/path/to/bin:$PATH`.
+- **Toolbox compatibility:** The agent-tools toolbox is Alpine-based (musl libc).
+  It is incompatible with Debian-based agent images (glibc). Do not enable the
+  `toolbox` capability for agents whose image uses glibc.
+- **Config file ownership:** The `config` volume is root-owned initially. If the
+  agent checks config directory ownership, create config files in the `setup`
+  script (which runs as the agent user) rather than using the `files` section.

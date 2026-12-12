@@ -53,6 +53,7 @@ nav:
       - The Harness page: admin/harness-page.md
       - Images: admin/images.md
       - Create your own agent: admin/create-your-own-agent.md
+      - Hermes Agent example: admin/example-hermes-agent.md
       - Settings: admin/settings.md
   - Concepts:
       - Security model: concepts/security-model.md
