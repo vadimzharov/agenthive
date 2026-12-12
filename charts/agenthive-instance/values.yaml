@@ -726,10 +726,17 @@ skills:
       ```
 
       Name the documentation page you used in your answer. For API questions,
-      you may consult `openapi.json` only after checking that the endpoint is
-      reachable without a key. This capability cannot see or change agents,
-      settings, or credentials. Explain which documentation page or API call
-      the user can use for those actions. Never ask the user to paste a secret.
+      first check whether the OpenAPI document is public by fetching it with no
+      authorization header:
+
+      ```sh
+      curl -sS --fail --cacert "$AGENTHIVE_CA_FILE" "${AGENTHIVE_DOCS_URL%/docs}/api/openapi.json"
+      ```
+
+      Consult it only if that request succeeds. This capability cannot see or
+      change agents, settings, or credentials. Explain which documentation
+      page or API call the user can use for those actions. Never ask the user
+      to paste a secret.
 
   uploads:
     enabled: true
