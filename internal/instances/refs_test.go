@@ -211,7 +211,7 @@ func TestIDOnlyUpdateStoresNames(t *testing.T) {
 		"reg1": {ID: "vwxz24567890", Name: "reg1", Kind: "registry", Owner: "local:alice"},
 	}}
 	p := &Provisioner{creds: reader}
-	_, envIDs, envNames, registryIDs, err := p.resolveCredentialReferences(context.Background(), "local:alice", "", "", nil, []string{"bcdfghjklmnp", "qrstvwxz2456"}, nil, []string{"vwxz24567890"}, nil)
+	_, envIDs, envNames, registryIDs, err := p.resolveCredentialReferences(context.Background(), "local:alice", "", "", []string{"stale-name"}, []string{"bcdfghjklmnp", "qrstvwxz2456"}, nil, []string{"vwxz24567890"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
