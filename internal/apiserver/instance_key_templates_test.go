@@ -2,6 +2,7 @@ package apiserver
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -43,5 +44,26 @@ func TestInstanceKeyTemplateCreateRestriction(t *testing.T) {
 	s.instanceKeyResolver = fixedInstanceKeyResolver{resolution: InstanceKeyResolution{Exists: true, Enabled: true}}
 	if !s.checkInstanceKeyTemplateCreate(httptest.NewRecorder(), r, instances.CreateRequest{}) {
 		t.Fatal("any mode should retain normal create behavior")
+	}
+}
+
+func TestTemplateOrchestratorUsageHidesOtherOwners(t *testing.T) {
+	s := newGatingTestServer(t, instances.UserFieldGatingSettings{})
+	for _, spec := range []instances.StoredSpec{
+		{ID: "abcdefghjkmn", Name: "alice-worker", Namespace: "hive-abcdefghjkmn", Owner: "local:alice", Capabilities: map[string]json.RawMessage{"agenthive-access": json.RawMessage(`{"children":{"source":"templates","templates":["tpl-id"]}}`)}},
+		{ID: "bcdfghjklmnp", Name: "bob-worker", Namespace: "hive-bcdfghjklmnp", Owner: "local:bob", Capabilities: map[string]json.RawMessage{"agenthive-access": json.RawMessage(`{"children":{"source":"templates","templates":["tpl-id"]}}`)}},
+	} {
+		if err := s.store.Reserve(context.Background(), spec, spec.Name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := httptest.NewRequest(http.MethodGet, "/api/templates/tpl-id", nil)
+	r = r.WithContext(withIdentity(r.Context(), Identity{Subject: "local:alice", Role: "user", Via: "local"}, "user"))
+	visible, hidden, err := s.templateOrchestratorUsage(r, "tpl-id")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(visible) != 1 || visible[0] != "alice-worker" || hidden != 1 {
+		t.Fatalf("visible=%v hidden=%d", visible, hidden)
 	}
 }
