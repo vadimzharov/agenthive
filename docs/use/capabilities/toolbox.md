@@ -46,12 +46,13 @@ capability** and select **Toolbox**.
 
 Some capabilities need commands from the selected toolbox. Docker build
 needs `buildctl`; Kubernetes sandbox needs `kubectl` and `helm`; Browser and
-Browser headless need `node`. The dialog disables an incompatible
-capability and explains which command is missing. Creating or editing an
-agent through the API checks the same requirements. For example, the server
-returns `capabilities.buildkit: needs buildctl, which the toolbox image
-"Minimal" doesn't include: choose another toolbox image, or turn buildkit
-off` when BuildKit is enabled with the Minimal image.
+Browser headless need `node`; AgentHive access needs `curl` and `jq`. The
+dialog disables an incompatible capability and explains which command is
+missing. Creating or editing an agent through the API checks the same
+requirements. For example, the server returns `capabilities.buildkit: needs
+buildctl, which the toolbox image "Minimal" doesn't include: choose another
+toolbox image, or turn buildkit off` when BuildKit is enabled with the Minimal
+image.
 
 Choose **Developer** for capabilities that need development tools, or
 **Kubernetes** for Kubernetes sandbox. You can also choose a smaller image
