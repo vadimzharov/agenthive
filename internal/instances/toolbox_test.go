@@ -110,6 +110,9 @@ func TestResolveToolboxCatalogName(t *testing.T) {
 	if strings.Contains(string(got["toolbox"]), "image") {
 		t.Fatalf("stored toolbox retains image name: %s", got["toolbox"])
 	}
+	if !capabilityMapEnables(got, "toolbox") {
+		t.Fatal("image-only toolbox selection disabled the toolbox")
+	}
 	if _, _, _, err := settings.resolveToolboxCatalogName(ctx, map[string]json.RawMessage{"toolbox": json.RawMessage(`{"image":"Missing"}`)}, "", ""); err == nil || !strings.Contains(err.Error(), "Developer") {
 		t.Fatalf("unknown name error = %v", err)
 	}

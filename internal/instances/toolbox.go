@@ -104,15 +104,11 @@ func (s *AgentSettingsStore) resolveToolboxCatalogName(ctx context.Context, capa
 		return nil, "", "", fmt.Errorf("capabilities.toolbox.image conflicts with toolsImageRepository/toolsImageTag")
 	}
 	delete(settings, "image")
-	if len(settings) == 0 {
-		delete(capabilities, "toolbox")
-	} else {
-		clean, err := json.Marshal(settings)
-		if err != nil {
-			return nil, "", "", err
-		}
-		capabilities["toolbox"] = clean
+	clean, err := json.Marshal(settings)
+	if err != nil {
+		return nil, "", "", err
 	}
+	capabilities["toolbox"] = clean
 	return capabilities, selected.Repository, selected.Tag, nil
 }
 
