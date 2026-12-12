@@ -68,6 +68,9 @@ func TestTemplateCredentialNeedCRDBoundsAndDecoderBounds(t *testing.T) {
 			t.Errorf("CRD is missing %q", bound)
 		}
 	}
+	if !strings.Contains(string(crd), "items: {type: string, minLength: 1, maxLength: 253}") {
+		t.Fatal("CRD does not bound each credential key name")
+	}
 	cases := []string{
 		`{"name":"x","instance":{"agentType":"claude"},"parameters":[{"field":"credentials","needs":[{"id":"Bad_ID","label":"Key","kind":"env","anyKeys":["K"]}]}]}`,
 		`{"name":"x","instance":{"agentType":"claude"},"parameters":[{"field":"credentials","needs":[{"id":"one","label":"","kind":"env","anyKeys":["K"]}]}]}`,
