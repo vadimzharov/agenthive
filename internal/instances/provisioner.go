@@ -2728,7 +2728,25 @@ func (p *Provisioner) validateAgentHiveAccessSettings(ctx context.Context, capab
 	for key := range settings {
 		if key != "maxChildren" {
 			if key == "children" {
-				return fmt.Errorf("agenthive-access children is reserved")
+				var children struct {
+					Source    string   `json:"source"`
+					Templates []string `json:"templates"`
+				}
+				if err := json.Unmarshal(settings[key], &children); err != nil {
+					return fmt.Errorf("agenthive-access children must be an object")
+				}
+				if children.Source != "" && children.Source != "any" && children.Source != "templates" {
+					return fmt.Errorf("agenthive-access children.source must be any or templates")
+				}
+				if children.Source == "templates" && len(children.Templates) == 0 {
+					return fmt.Errorf("agenthive-access children.templates must not be empty")
+				}
+				for _, id := range children.Templates {
+					if id == "" {
+						return fmt.Errorf("agenthive-access children.templates must contain non-empty IDs")
+					}
+				}
+				continue
 			}
 			return fmt.Errorf("agenthive-access setting %q is unknown", key)
 		}

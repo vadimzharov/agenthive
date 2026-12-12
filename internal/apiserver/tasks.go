@@ -27,6 +27,9 @@ func (s *Server) handleStartTask(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, errors.New("request body must contain one JSON object"))
 		return
 	}
+	if !s.checkInstanceKeyTaskRepos(w, r, req) {
+		return
+	}
 	record, err := s.provisioner.StartTask(r.Context(), id, req)
 	if err != nil {
 		writeTaskError(w, err)

@@ -42,7 +42,7 @@ down.
 - [Audit](#audit)
 - [UI](#ui)
 - [Security model](#security-model)
-- [Later: lock orchestrators to Agent Templates (#105)](#later-lock-orchestrators-to-agent-templates-105)
+- [Lock orchestrators to Agent Templates (#464)](#lock-orchestrators-to-agent-templates-464)
 - [Phasing](#phasing)
 - [Acceptance](#acceptance)
 - [Open questions](#open-questions)
@@ -109,7 +109,7 @@ Non-goals (for this issue):
 |---|---|---|
 | 1 | Wait for per-user quotas (#187)? | **No** *(decided)*. Ship with per-parent limits; children count against the owner's quota once #187 lands. |
 | 2 | What the key may do | **Children only** *(decided)*: a new key scope `instance`, see [below](#what-the-key-may-do-the-instance-scope). |
-| 3 | Which credentials children may get | **Any credential available to the owner** *(decided)*, so a low-privilege orchestrator can create fully equipped workers. Narrowing comes with templates ([later](#later-lock-orchestrators-to-agent-templates-105)). |
+| 3 | Which credentials children may get | **Any credential available to the owner** *(decided)*, so a low-privilege orchestrator can create fully equipped workers. Narrowing comes with templates ([later](#lock-orchestrators-to-agent-templates-464)). |
 | 4 | Core capability or extension | **Core** *(decided)*: almost all of it is server-side (key lifecycle, scope checks, lineage, cascade, limits, AgentHive's own NetworkPolicy), and admins must not be able to widen what the key grants by editing a definition. |
 | 5 | Key expiry | **None** *(decided)*: valid while the capability is enabled and the agent exists; rotatable on demand. |
 | 6 | Children when the parent is deleted | **Cascade** *(decided)*. |
@@ -392,8 +392,8 @@ Generic, short, and safe to read for any agent type. Outline:
   `restoreConfigFromId`), for example one that's already signed in to
   its CLI. The gotcha that a `capabilities` map turns off
   everything it doesn't list (the toolbox and the terminal included).
-  Which capabilities *a project's* workers need belongs in a custom
-  workflow skill now, and in Agent Templates later (#464).
+  Which capabilities *a project's* workers need can be captured in an
+  Agent Template and allowlisted on the orchestrator (#464).
 - **Rules:** task instructions are prompts for an LLM agent, not shell
   commands; a child has nothing you don't attach (it needs its own LLM
   credential and repo credentials); never put secret values in
@@ -485,8 +485,8 @@ What it **can** do, and what that means:
   serious as prompt injection into an agent that holds all those
   credentials. The same goes for the owner's **saved configs**
   (decision 20): one can hold a CLI sign-in, and a child restored from
-  it has that sign-in. The [template lock](#later-lock-orchestrators-to-agent-templates-105)
-  is the planned way to narrow it.
+  it has that sign-in. The [template lock](#lock-orchestrators-to-agent-templates-464)
+  narrows this reach to the templates selected by the owner.
 - **It can spend compute:** up to `maxChildren` agents at a time, each
   with whatever resources the owner may request, and with no owner-wide
   ceiling until #187.
@@ -508,34 +508,33 @@ What it **can** do, and what that means:
 with this list, and `docs/concepts/security-model.md` a line in its
 overview.
 
-## Later: lock orchestrators to Agent Templates (#105)
+## Lock orchestrators to Agent Templates (#464)
 
-The next step after this issue *(maintainer's direction, 2026-11-29)*:
+An orchestrator can now be limited to selected Agent Templates:
 an orchestrator may create children **only from Agent Templates**
 (#105), not from free-form create requests.
 
 ```json
 { "capabilities": { "agenthive-access": {
     "maxChildren": 5,
-    "children": { "source": "templates", "templates": ["go-fixer", "reviewer"] }
+    "children": { "source": "templates", "templates": ["<template-id>", "<template-id>"] }
 } } }
 ```
 
-- `source: any` (this issue's behavior, the default) or `templates`.
-- With `templates`, the key's `POST /api/instances` accepts only
-  `{name, template, parameters}` for a template in the list; the
-  template fixes agent type, capabilities, credentials, repositories,
-  skills and resources, and the orchestrator fills only the parameters
-  the template leaves open (typically `taskInstructions`, maybe a repo
-  from a list). The key's `GET /api/credentials` etc. can then be
-  dropped from its allowlist.
-- That locks credentials and every other artefact a child can get to
-  what the template author chose, which closes most of the indirect
-  credential reach above. An explicit allowlist of credentials for
-  open parameters can be added on top if templates need it.
+- `source: any` is the default and preserves unrestricted create behavior;
+  `templates` requires at least one template ID.
+- With `templates`, the instance key accepts only `{name, template|templateId,
+  parameters}` for a listed template. A template name resolves as usual before
+  the allowlist check. A normal create body and an unlisted visible template
+  return 403; templates outside the key's read allowlist return 404.
+- The key can list only allowed templates. Credential, repository, custom
+  skill, and saved-config listings return 403 because the template fixes those
+  references. Template IDs are validated for the orchestrator owner when saved
+  and again at deployment.
+- A template cannot be deleted while an orchestrator allowlist names it.
+  The API reports visible orchestrators in `usedBy` and returns 409 on delete,
+  counting any hidden orchestrators without revealing their names.
 
-This issue reserves the `children` key in the settings shape (rejected
-if set until #105 lands) so adding it isn't a breaking change.
 
 ## Phasing
 
@@ -559,7 +558,7 @@ if set until #105 lands) so adding it isn't a breaking change.
    `docs/admin/network.md`, `docs/architecture.md`,
    `docs/reference/glossary.md`, README; check that `docs/index.md`
    matches what shipped. Where each goes: `docs/AGENTS.md`.
-6. **Later** (#464): the template lock, after #105.
+6. **Template lock** (#464): allowlisted template deployment and scoped template reads.
 
 Phases 1 and 2 touch RBAC-adjacent auth and namespace handling, so their
 PRs run the release-testing create rows and `upgrade-rerender`, plus a

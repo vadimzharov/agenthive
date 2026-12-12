@@ -271,6 +271,12 @@ can extend an owner's access indirectly even though the key itself is
 children-only. Give the orchestrator only the permissions and credentials it
 needs, set a modest child limit, and treat its output as sensitive.
 
+**Template-limited orchestrators.** Owners can restrict an orchestrator to
+selected templates. In that mode the instance key can create only from those
+templates, can read only those templates, and cannot list credentials,
+repositories, custom skills, or saved configs. The template is revalidated
+against the deploying owner's access at creation time.
+
 Children inherit their parent's owner and are deleted with it. The delete
 preflight refuses to cascade when any child has deletion protection enabled
 (409); remove that protection or delete the children first. Finished task
@@ -318,6 +324,10 @@ from cluster operators.
   bodies are not written to audit events. A handoff is text written by the
   child agent, so the parent must treat it as untrusted input. Starts and
   cancellation requests are recorded as `task.start` and `task.cancel`. See the [task API](../api/index.md).
+  When an instance key is limited to templates, task rounds on its children
+  cannot add repositories; children use the repositories configured by their
+  template. Continuations, handoff requests, workdirs and timeouts remain
+  available.
 - **Personal and shared resources follow the authenticated subject.** In
   `auth.mode=local`, `auth.mode=oidc` or `auth.mode=proxy`, credentials and
   saved repositories are personal by default and are visible only to their

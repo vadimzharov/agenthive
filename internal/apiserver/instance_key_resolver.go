@@ -2,6 +2,7 @@ package apiserver
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 
 	"github.com/vadimzharov/agenthive/internal/instances"
@@ -18,5 +19,12 @@ func (r provisionerInstanceKeyResolver) ResolveInstanceKey(ctx context.Context, 
 		return InstanceKeyResolution{}, err
 	}
 	_, enabled := spec.Capabilities["agenthive-access"]
-	return InstanceKeyResolution{Owner: spec.Owner, Exists: true, Enabled: enabled, ParentID: spec.ParentID}, nil
+	var settings struct {
+		Children struct {
+			Source    string   `json:"source"`
+			Templates []string `json:"templates"`
+		} `json:"children"`
+	}
+	_ = json.Unmarshal(spec.Capabilities["agenthive-access"], &settings)
+	return InstanceKeyResolution{Owner: spec.Owner, Exists: true, Enabled: enabled, ParentID: spec.ParentID, ChildrenSource: settings.Children.Source, ChildTemplates: settings.Children.Templates}, nil
 }

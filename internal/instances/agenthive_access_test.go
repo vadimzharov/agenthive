@@ -29,16 +29,26 @@ func TestAgentHiveAccessDepthAndValues(t *testing.T) {
 	}
 }
 
-func TestAgentHiveAccessSettingsRejectReservedAndUnknownKeys(t *testing.T) {
+func TestAgentHiveAccessSettingsValidateChildrenAndUnknownKeys(t *testing.T) {
 	p, _ := newCapabilityTestProvisioner(t)
 	for _, tc := range []struct{ raw, want string }{
-		{`{"children":[]}`, "children is reserved"},
+		{`{"children":[]}`, "children must be an object"},
+		{`{"children":{"source":"invalid"}}`, "children.source must be any or templates"},
+		{`{"children":{"source":"templates","templates":[]}}`, "children.templates must not be empty"},
 		{`{"unexpected":true}`, `setting "unexpected" is unknown`},
 		{`{"maxChildren":"many"}`, "must be an integer"},
 	} {
 		err := p.validateAgentHiveAccessSettings(context.Background(), map[string]json.RawMessage{"agenthive-access": json.RawMessage(tc.raw)})
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("settings %s error = %v, want %q", tc.raw, err, tc.want)
+		}
+	}
+	for _, raw := range []string{
+		`{"maxChildren":2,"children":{"source":"any","templates":[]}}`,
+		`{"maxChildren":2,"children":{"source":"templates","templates":["template-id"]}}`,
+	} {
+		if err := p.validateAgentHiveAccessSettings(context.Background(), map[string]json.RawMessage{"agenthive-access": json.RawMessage(raw)}); err != nil {
+			t.Errorf("settings %s unexpectedly rejected: %v", raw, err)
 		}
 	}
 }
