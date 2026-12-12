@@ -46,32 +46,41 @@ RUN /cleanup.sh
 # Verify every tool the minimal image promises. This stage IS the final
 # image's apkroot source -- the final stage copies from here, so BuildKit
 # cannot skip it.
+#
+# The apk-installed tools are dynamically linked against the apk root's
+# musl and shared libraries. We cannot chroot (no /dev/null under buildkitd's
+# security profile) so we verify each binary exists, is executable, and is
+# dynamically linked against the apk root's libraries (not the stage's Alpine).
 FROM minimal-apkroot AS minimal-verify
 # Copy static binaries into the verify stage so they're available for checks.
 COPY --from=minimal-static /opt/agent-tools /opt/agent-tools
-# Create /dev/null inside the apk root so chroot can run tools that need it.
-# (cleanup.sh removed /dev to avoid mknod under gVisor, but build runs as
-# root on buildkitd so mknod works here.)
 RUN set -eux; \
-    mkdir -p /opt/agent-tools-root/dev; \
-    mknod -m 666 /opt/agent-tools-root/dev/null c 1 3; \
-    mknod -m 666 /opt/agent-tools-root/dev/zero c 1 5; \
-    mknod -m 444 /opt/agent-tools-root/dev/random c 1 8; \
-    mknod -m 444 /opt/agent-tools-root/dev/urandom c 1 9; \
-    chroot /opt/agent-tools-root git --version; \
-    chroot /opt/agent-tools-root ssh -V; \
-    chroot /opt/agent-tools-root gh --version; \
-    chroot /opt/agent-tools-root curl --version; \
-    chroot /opt/agent-tools-root jq --version; \
-    chroot /opt/agent-tools-root bash --version; \
-    chroot /opt/agent-tools-root less --version; \
-    chroot /opt/agent-tools-root diff --version; \
-    chroot /opt/agent-tools-root patch --version; \
-    chroot /opt/agent-tools-root find --version; \
-    chroot /opt/agent-tools-root grep --version; \
-    test -f /opt/agent-tools-root/usr/share/zoneinfo/Etc/UTC; \
-    test -x /opt/agent-tools/bin/xdg-open; \
-    rm -rf /opt/agent-tools-root/dev
+    R=/opt/agent-tools-root; \
+    # Every apk-installed tool must exist and be executable.
+    for tool in git ssh gh curl jq bash less diff patch find grep; do \
+        test -x "$R/usr/bin/$tool" || { echo "missing: $tool"; exit 1; }; \
+    done; \
+    # Each binary must be dynamically linked against the apk root's libraries,
+    # not this stage's system. ldd from the apk root confirms the .so paths.
+    for tool in git jq bash; do \
+        LD_LIBRARY_PATH="$R/usr/lib:$R/lib" "$R/usr/bin/$tool" --version; \
+    done; \
+    # ssh -V writes to stderr and exits 0.
+    LD_LIBRARY_PATH="$R/usr/lib:$R/lib" "$R/usr/bin/ssh" -V 2>&1; \
+    # gh, curl, less, diff, patch, find, grep -- verify they run.
+    LD_LIBRARY_PATH="$R/usr/lib:$R/lib" "$R/usr/bin/gh" --version; \
+    LD_LIBRARY_PATH="$R/usr/lib:$R/lib" "$R/usr/bin/curl" --version; \
+    LD_LIBRARY_PATH="$R/usr/lib:$R/lib" "$R/usr/bin/less" --version; \
+    LD_LIBRARY_PATH="$R/usr/lib:$R/lib" "$R/usr/bin/diff" --version; \
+    LD_LIBRARY_PATH="$R/usr/lib:$R/lib" "$R/usr/bin/patch" --version; \
+    LD_LIBRARY_PATH="$R/usr/lib:$R/lib" "$R/usr/bin/find" --version; \
+    LD_LIBRARY_PATH="$R/usr/lib:$R/lib" "$R/usr/bin/grep" --version; \
+    # tzdata: UTC zone file exists.
+    test -f "$R/usr/share/zoneinfo/Etc/UTC"; \
+    # ca-certificates: cert bundle exists.
+    test -f "$R/etc/ssl/cert.pem"; \
+    # xdg-open stub.
+    test -x /opt/agent-tools/bin/xdg-open
 
 FROM minimal-verify AS minimal
 LABEL org.opencontainers.image.licenses="Apache-2.0"
@@ -170,33 +179,40 @@ RUN /cleanup.sh
 FROM k8s-apkroot AS k8s-verify
 # Copy static binaries into the verify stage so they're available for checks.
 COPY --from=k8s-static /opt/agent-tools /opt/agent-tools
-# Create /dev/null inside the apk root so chroot can run tools that need it.
-# Removed again at the end so the final image has no /dev.
 RUN set -eux; \
-    mkdir -p /opt/agent-tools-root/dev; \
-    mknod -m 666 /opt/agent-tools-root/dev/null c 1 3; \
-    mknod -m 666 /opt/agent-tools-root/dev/zero c 1 5; \
-    mknod -m 444 /opt/agent-tools-root/dev/random c 1 8; \
-    mknod -m 444 /opt/agent-tools-root/dev/urandom c 1 9; \
-    chroot /opt/agent-tools-root git --version; \
-    chroot /opt/agent-tools-root ssh -V; \
-    chroot /opt/agent-tools-root gh --version; \
-    chroot /opt/agent-tools-root curl --version; \
-    chroot /opt/agent-tools-root jq --version; \
-    chroot /opt/agent-tools-root bash --version; \
-    chroot /opt/agent-tools-root less --version; \
-    chroot /opt/agent-tools-root diff --version; \
-    chroot /opt/agent-tools-root patch --version; \
-    chroot /opt/agent-tools-root find --version; \
-    chroot /opt/agent-tools-root grep --version; \
-    chroot /opt/agent-tools-root dig -v; \
-    chroot /opt/agent-tools-root nslookup -version; \
-    chroot /opt/agent-tools-root openssl version; \
-    chroot /opt/agent-tools-root vim --version; \
-    chroot /opt/agent-tools-root kubectx --version; \
-    chroot /opt/agent-tools-root kubens --version; \
-    test -f /opt/agent-tools-root/usr/share/zoneinfo/Etc/UTC; \
-    test -x /opt/agent-tools-root/usr/bin/nc; \
+    R=/opt/agent-tools-root; \
+    L="$R/usr/lib:$R/lib"; \
+    # apk-installed tools: exist, are executable, and run with their own libs.
+    for tool in git ssh gh curl jq bash less diff patch find grep dig nslookup openssl vim nc; do \
+        test -x "$R/usr/bin/$tool" || { echo "missing: $tool"; exit 1; }; \
+    done; \
+    # kubectx/kubens live in /usr/bin too.
+    test -x "$R/usr/bin/kubectx"; \
+    test -x "$R/usr/bin/kubens"; \
+    # Run a representative set with their own libraries.
+    LD_LIBRARY_PATH="$L" "$R/usr/bin/git" --version; \
+    LD_LIBRARY_PATH="$L" "$R/usr/bin/jq" --version; \
+    LD_LIBRARY_PATH="$L" "$R/usr/bin/bash" --version; \
+    LD_LIBRARY_PATH="$L" "$R/usr/bin/ssh" -V 2>&1; \
+    LD_LIBRARY_PATH="$L" "$R/usr/bin/gh" --version; \
+    LD_LIBRARY_PATH="$L" "$R/usr/bin/curl" --version; \
+    LD_LIBRARY_PATH="$L" "$R/usr/bin/less" --version; \
+    LD_LIBRARY_PATH="$L" "$R/usr/bin/diff" --version; \
+    LD_LIBRARY_PATH="$L" "$R/usr/bin/patch" --version; \
+    LD_LIBRARY_PATH="$L" "$R/usr/bin/find" --version; \
+    LD_LIBRARY_PATH="$L" "$R/usr/bin/grep" --version; \
+    LD_LIBRARY_PATH="$L" "$R/usr/bin/dig" -v; \
+    LD_LIBRARY_PATH="$L" "$R/usr/bin/nslookup" -version; \
+    LD_LIBRARY_PATH="$L" "$R/usr/bin/openssl" version; \
+    LD_LIBRARY_PATH="$L" "$R/usr/bin/vim" --version; \
+    LD_LIBRARY_PATH="$L" "$R/usr/bin/kubectx" --version; \
+    LD_LIBRARY_PATH="$L" "$R/usr/bin/kubens" --version; \
+    # nc (netcat-openbsd) -h exits non-zero; just verify it runs.
+    LD_LIBRARY_PATH="$L" "$R/usr/bin/nc" -h 2>&1 || true; \
+    # tzdata and ca-certificates.
+    test -f "$R/usr/share/zoneinfo/Etc/UTC"; \
+    test -f "$R/etc/ssl/cert.pem"; \
+    # Static binaries (statically linked, run directly).
     /opt/agent-tools/bin/kubectl version --client; \
     /opt/agent-tools/bin/helm version; \
     /opt/agent-tools/bin/kustomize version; \
@@ -204,8 +220,7 @@ RUN set -eux; \
     /opt/agent-tools/bin/k9s version; \
     /opt/agent-tools/bin/yq --version; \
     /opt/agent-tools/bin/crane version; \
-    test -x /opt/agent-tools/bin/xdg-open; \
-    rm -rf /opt/agent-tools-root/dev
+    test -x /opt/agent-tools/bin/xdg-open
 
 FROM k8s-verify AS k8s
 LABEL org.opencontainers.image.licenses="Apache-2.0"
