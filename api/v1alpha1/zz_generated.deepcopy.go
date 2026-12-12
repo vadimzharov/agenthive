@@ -81,6 +81,19 @@ func (in *AgentTemplateParameter) DeepCopyInto(out *AgentTemplateParameter) {
 	if in.Allowed != nil {
 		out.Allowed = append([]AgentTemplateAllowedValue(nil), in.Allowed...)
 	}
+	if in.Needs != nil {
+		out.Needs = make([]AgentTemplateCredentialNeed, len(in.Needs))
+		for i := range in.Needs {
+			in.Needs[i].DeepCopyInto(&out.Needs[i])
+		}
+	}
+}
+
+func (in *AgentTemplateCredentialNeed) DeepCopyInto(out *AgentTemplateCredentialNeed) {
+	*out = *in
+	if in.AnyKeys != nil {
+		out.AnyKeys = append([]string(nil), in.AnyKeys...)
+	}
 }
 func (in *AgentTemplateAllowedValue) DeepCopyInto(out *AgentTemplateAllowedValue) { *out = *in }
 

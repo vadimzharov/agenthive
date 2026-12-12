@@ -33,9 +33,21 @@ type AgentTemplateSpec struct {
 }
 
 type AgentTemplateParameter struct {
-	Field    string                      `json:"field"`
-	Required bool                        `json:"required,omitempty"`
-	Allowed  []AgentTemplateAllowedValue `json:"allowed,omitempty"`
+	Field    string                        `json:"field"`
+	Required bool                          `json:"required,omitempty"`
+	Allowed  []AgentTemplateAllowedValue   `json:"allowed,omitempty"`
+	Needs    []AgentTemplateCredentialNeed `json:"needs,omitempty"`
+}
+
+// AgentTemplateCredentialNeed describes a credential a template deployer may provide.
+type AgentTemplateCredentialNeed struct {
+	ID       string   `json:"id"`
+	Label    string   `json:"label"`
+	Kind     string   `json:"kind"`
+	AnyKeys  []string `json:"anyKeys,omitempty"`
+	EnvVar   string   `json:"envVar,omitempty"`
+	Required bool     `json:"required,omitempty"`
+	Help     string   `json:"help,omitempty"`
 }
 
 type AgentTemplateAllowedValue struct {

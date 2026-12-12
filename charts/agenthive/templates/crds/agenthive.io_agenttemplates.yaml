@@ -43,8 +43,24 @@ spec:
                     type: object
                     required: [field]
                     properties:
-                      field: {type: string, enum: [taskInstructions, repos, tags]}
+                      field: {type: string, enum: [taskInstructions, repos, tags, credentials, llmGateway]}
                       required: {type: boolean}
+                      needs:
+                        type: array
+                        maxItems: 10
+                        items:
+                          type: object
+                          required: [id, label, kind]
+                          properties:
+                            id: {type: string, minLength: 1}
+                            label: {type: string, minLength: 1}
+                            kind: {type: string, enum: [env, file, ssh, registry]}
+                            anyKeys:
+                              type: array
+                              items: {type: string, minLength: 1}
+                            envVar: {type: string}
+                            required: {type: boolean}
+                            help: {type: string}
                       allowed:
                         type: array
                         items:
