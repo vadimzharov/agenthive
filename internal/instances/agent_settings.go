@@ -819,7 +819,7 @@ func (s *AgentSettingsStore) seedShippedToolboxEntries(ctx context.Context, data
 	for _, shipped := range shippedToolboxEntries {
 		found := false
 		for _, current := range images {
-			if strings.EqualFold(current.Name, shipped.Name) || (current.Repository == shipped.Repository && current.Tag == shipped.Tag) {
+			if strings.EqualFold(current.Name, shipped.Name) || current.Repository == shipped.Repository {
 				found = true
 				break
 			}
@@ -835,6 +835,13 @@ func (s *AgentSettingsStore) seedShippedToolboxEntries(ctx context.Context, data
 		return nil, err
 	}
 	return images, nil
+}
+
+// EnsureShippedToolboxEntries runs the one-time catalog migration at process
+// startup. A missing default or an admin-owned empty catalog remains untouched.
+func (s *AgentSettingsStore) EnsureShippedToolboxEntries(ctx context.Context) error {
+	_, err := s.GetHarnessToolImages(ctx)
+	return err
 }
 
 // SetHarnessToolImages replaces the entire catalog in one call -- the

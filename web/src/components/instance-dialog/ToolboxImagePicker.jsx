@@ -96,12 +96,12 @@ export function ToolboxImageView({ open, onOpenChange, image }) {
               <span className="w-24 shrink-0 font-medium text-muted-foreground">Image</span>
               <code className="text-xs">{image.repository}:{image.tag}</code>
             </div>
-            {image.tools && (
+            {Array.isArray(image.tools) ? image.tools.length > 0 && (
               <div className="flex gap-3">
                 <span className="w-24 shrink-0 font-medium text-muted-foreground">Includes</span>
-                <span className="text-muted-foreground">{Array.isArray(image.tools) ? image.tools.join(", ") : image.tools}</span>
+                <span className="text-muted-foreground">{image.tools.join(", ")}</span>
               </div>
-            )}
+            ) : image.tools && <div className="flex gap-3"><span className="w-24 shrink-0 font-medium text-muted-foreground">Includes</span><span className="text-muted-foreground">{image.tools}</span></div>}
           </div>
         </DialogBody>
         <DialogFooter>
