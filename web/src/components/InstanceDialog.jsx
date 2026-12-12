@@ -2154,7 +2154,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
           </DialogStepper>
         </form>}
       </DialogContent>
-      <SaveAsTemplateDialog open={saveAsOpen} onOpenChange={setSaveAsOpen} user={user} payload={buildTemplatePayload({ name: "Setup", instance: buildPayload(true), modes: {}, parameters: [] })} onCreated={(template, openParameters) => {
+      <SaveAsTemplateDialog open={saveAsOpen} onOpenChange={setSaveAsOpen} instanceId={editingId || undefined} user={user} payload={() => buildTemplatePayload({ name: "Setup", instance: buildPayload(true), modes: {}, parameters: [] })} onCreated={(template, openParameters) => {
         if (openParameters) setCreatedTemplate(template);
       }}/>
       {createdTemplate && <InstanceDialog open onOpenChange={(next) => !next && setCreatedTemplate(null)} user={user} templateMode={{ template: createdTemplate, onSaved: async (payload) => { const updated = await api.updateTemplate(createdTemplate.id, payload); setCreatedTemplate(null); return updated; }}}/>}

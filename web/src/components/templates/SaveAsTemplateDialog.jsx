@@ -16,7 +16,7 @@ export function SaveAsTemplateDialog({ open, onOpenChange, instanceId, payload, 
     event.preventDefault(); setSaving(true); setError("");
     try {
       const body = buildSaveAsTemplateBody({ name, description, shared });
-      const template = instanceId ? await api.saveInstanceAsTemplate(instanceId, body) : await api.createTemplate({ ...payload, ...body, shared });
+      const template = instanceId ? await api.saveInstanceAsTemplate(instanceId, body) : await api.createTemplate({ ...(typeof payload === "function" ? payload() : payload), ...body, shared });
       onOpenChange(false); onCreated?.(template, openParameters);
     } catch (err) { setError(err.message); }
     finally { setSaving(false); }
