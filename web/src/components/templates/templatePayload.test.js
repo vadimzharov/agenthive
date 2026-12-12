@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildTemplatePayload, templateParametersFromModes } from "./templatePayload.js";
+import { buildTemplatePayload, templateInstanceWithToolboxName, templateParametersFromModes } from "./templatePayload.js";
 import { templateInstanceToForm } from "./templateForm.js";
 
 test("all parameter modes map to required and optional definitions", () => {
@@ -73,4 +73,10 @@ test("template editor payload round trips credential needs and open gateway", ()
   const editorNeeds = existing[0].needs.map((need) => ({ ...need, key: need.id, anyKeys: need.anyKeys.join(", "), envVar: "", help: need.help || "", required: false }));
   const body = buildTemplatePayload({ name: "Existing", instance: {}, credentialNeeds: editorNeeds, gatewayOpen: true });
   assert.deepEqual(body.parameters, existing);
+});
+
+test("template editor and save-as payload store toolbox catalog name rather than resolved image", () => {
+  const instance = { toolsImageRepository: "catalog/repo", toolsImageTag: "tag", capabilities: { toolbox: { delivery: "copy" } } };
+  assert.deepEqual(templateInstanceWithToolboxName(instance, "Minimal"), { capabilities: { toolbox: { delivery: "copy", image: "Minimal" } } });
+  assert.deepEqual(instance.capabilities.toolbox, { delivery: "copy" });
 });

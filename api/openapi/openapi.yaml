@@ -4412,7 +4412,7 @@ paths:
       x-agenthive-access-level: user
       x-agenthive-read-only-api-key-allowed: true
       summary: Get a template
-      description: Returns a personal template to its owner or an admin, and a shared template to any user. Instance-scoped orchestrator keys in template mode receive 404 for templates outside their allowlist.
+      description: Returns a personal template to its owner or an admin, a shared template to any user, and a visible built-in template to every user. Hidden built-ins are available only to admins. Instance-scoped orchestrator keys in template mode receive 404 for templates outside their allowlist.
       tags: [Templates]
       security: [{cookieAuth: []}, {apiKeyAuth: []}]
       responses:
@@ -9413,7 +9413,7 @@ components:
           items: {$ref: '#/components/schemas/AgentTemplateParameter'}
     AgentTemplate:
       type: object
-      required: [id, name, owner, shared, description, instance, parameters, updatedBy, updatedAt, usedBy]
+      required: [id, name, owner, shared, description, instance, parameters, updatedBy, updatedAt, usedBy, builtIn, edited, hidden, newerBuiltInAvailable]
       properties:
         id: {type: string, description: Random stable template ID.}
         name: {type: string}

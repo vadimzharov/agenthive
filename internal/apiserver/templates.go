@@ -1026,7 +1026,7 @@ func (s *Server) handleSaveInstanceAsTemplate(w http.ResponseWriter, r *http.Req
 		}
 		match := ""
 		for _, image := range images {
-			if image.Repository == spec.ToolsImageRepository && image.Tag == spec.ToolsImageTag {
+			if image.Repository == spec.ToolsImageRepository && image.Tag == spec.ToolsImageTag || spec.ToolsImageRepository == "" && spec.ToolsImageTag == "" && image.IsDefault {
 				match = image.Name
 				break
 			}

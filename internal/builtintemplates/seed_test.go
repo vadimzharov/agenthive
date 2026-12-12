@@ -61,3 +61,58 @@ func TestSeedTemplatesCreateEditHiddenRestartAndReset(t *testing.T) {
 func clientKey(t *v1alpha1.AgentTemplate) client.ObjectKey {
 	return client.ObjectKey{Namespace: t.Namespace, Name: t.Name}
 }
+
+func TestSeedTemplatesUpgradePreservesEditsAndMarksNewerDefault(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	c := fake.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(&v1alpha1.AgentTemplate{}).Build()
+	ctx := context.Background()
+	if err := SeedTemplates(ctx, c, "agenthive"); err != nil {
+		t.Fatal(err)
+	}
+	// An untouched seed adopts the current embedded revision during upgrade.
+	var untouched v1alpha1.AgentTemplate
+	key := client.ObjectKey{Namespace: "agenthive", Name: "tpl-builtin-developer"}
+	if err := c.Get(ctx, key, &untouched); err != nil {
+		t.Fatal(err)
+	}
+	untouched.Status.SeededHash = "previous-seed-hash"
+	if err := c.Status().Update(ctx, &untouched); err != nil {
+		t.Fatal(err)
+	}
+	if err := SeedTemplates(ctx, c, "agenthive"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Get(ctx, key, &untouched); err != nil {
+		t.Fatal(err)
+	}
+	if untouched.Status.SeededHash == "previous-seed-hash" || untouched.Status.NewerBuiltInAvailable {
+		t.Fatalf("un-edited template did not adopt current seed: %+v", untouched.Status)
+	}
+	// An edited seed whose baseline is older keeps its setup and gets the marker.
+	var edited v1alpha1.AgentTemplate
+	key = client.ObjectKey{Namespace: "agenthive", Name: "tpl-builtin-orchestrator"}
+	if err := c.Get(ctx, key, &edited); err != nil {
+		t.Fatal(err)
+	}
+	edited.Spec.Description = "admin customization"
+	edited.Annotations[crdseed.SeededSpecHashAnnotation] = "previous-spec-hash"
+	edited.Status.SeededHash = "previous-seed-hash"
+	if err := c.Update(ctx, &edited); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Status().Update(ctx, &edited); err != nil {
+		t.Fatal(err)
+	}
+	if err := SeedTemplates(ctx, c, "agenthive"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Get(ctx, key, &edited); err != nil {
+		t.Fatal(err)
+	}
+	if edited.Spec.Description != "admin customization" || !edited.Status.NewerBuiltInAvailable {
+		t.Fatalf("edited template was overwritten or not marked newer: desc=%q status=%+v", edited.Spec.Description, edited.Status)
+	}
+}

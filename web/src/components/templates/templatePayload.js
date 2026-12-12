@@ -34,3 +34,13 @@ export function buildTemplatePayload({ name, description = "", shared = false, i
     parameters: parameters || templateParametersFromModes(modes, repoRows, { credentialNeeds, gatewayOpen }),
   };
 }
+
+// Store a toolbox catalog entry by name so a later deploy resolves the current image.
+export function templateInstanceWithToolboxName(instance = {}, imageName = "") {
+  const copy = structuredClone(instance);
+  if (!copy.capabilities?.toolbox || !imageName) return copy;
+  copy.capabilities.toolbox.image = imageName;
+  delete copy.toolsImageRepository;
+  delete copy.toolsImageTag;
+  return copy;
+}

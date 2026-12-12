@@ -48,7 +48,7 @@ import { eventTargetIsAgentPickerPopup, resolveSelectionForMode } from "../lib/a
 import { ParametersStep } from "./templates/ParametersStep";
 import { templateInstanceToForm } from "./templates/templateForm.js";
 import { specToForm } from "./instance-dialog/specToForm.js";
-import { buildTemplatePayload } from "./templates/templatePayload.js";
+import { buildTemplatePayload, templateInstanceWithToolboxName } from "./templates/templatePayload.js";
 import { TemplatePicker } from "./templates/TemplatePicker.jsx";
 import { TemplateFill } from "./templates/TemplateFill.jsx";
 import { buildTemplateDeployBody, missingRequiredTemplateCredentials, templateUseReason } from "./templates/templateUse.js";
@@ -772,12 +772,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   function buildTemplateInstancePayload() {
     const payload = buildPayload(true);
     const selected = harnessToolImages.find((image) => image.name === selectedHarnessImage);
-    if (payload.capabilities?.toolbox && selected) {
-      payload.capabilities.toolbox.image = selected.name;
-      payload.toolsImageRepository = "";
-      payload.toolsImageTag = "";
-    }
-    return payload;
+    return templateInstanceWithToolboxName(payload, selected?.name || "");
   }
 
   function buildPayload(forCreate) {
@@ -930,7 +925,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     if (templateMode) {
       setSubmitting(true);
       try {
-        const instancePayload = buildPayload(true);
+        const instancePayload = buildTemplateInstancePayload();
         const template = buildTemplatePayload({
           ...templateDetails,
           instance: instancePayload,

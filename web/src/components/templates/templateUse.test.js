@@ -22,10 +22,12 @@ test("template use is denied for capabilities gated in fleet settings", () => {
   assert.equal(templateUseReason(template, { user: { role: "admin" } }), "");
 });
 
-test("picker groups personal and shared templates and searches metadata", () => {
-  const groups = groupAndSearchTemplates([{ name: "One", shared: false }, { name: "Build", description: "Images", shared: true }], "images");
+test("picker groups built-in, personal and shared templates and searches metadata", () => {
+  const groups = groupAndSearchTemplates([{ name: "Starter", builtIn: true }, { name: "One", shared: false }, { name: "Build", description: "Images", shared: true }], "images");
+  assert.equal(groups.builtIn.length, 0);
   assert.equal(groups.mine.length, 0);
   assert.equal(groups.shared[0].name, "Build");
+  assert.equal(groupAndSearchTemplates([{ name: "Starter", builtIn: true }]).builtIn[0].name, "Starter");
 });
 
 test("save-as-template body trims values and uses explicit access", () => {
@@ -51,4 +53,11 @@ test("single gateway preselection happens once per template, including after cle
   assert.equal(gatewayToPreselect("template-a", gateways, "", seen), "Team");
   assert.equal(gatewayToPreselect("template-a", gateways, "", seen), "");
   assert.equal(gatewayToPreselect("template-b", gateways, "", seen), "Team");
+});
+
+test("built-in template use reports missing toolbox and sign-in requirements", () => {
+  const template = { builtIn: true, instance: { capabilities: { toolbox: { image: "Minimal" }, "agenthive-access": {} } } };
+  assert.match(templateUseReason(template, { user: { role: "user", mode: "none" }, toolboxImages: [] }), /Minimal.*unavailable/);
+  assert.match(templateUseReason(template, { user: { role: "user", mode: "none" }, toolboxImages: [{ name: "Minimal" }] }), /sign-in/);
+  assert.equal(templateUseReason(template, { user: { role: "user", mode: "local" }, toolboxImages: [{ name: "Minimal" }] }), "");
 });

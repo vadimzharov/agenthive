@@ -1,10 +1,12 @@
 export function templateUseReason(template, { user, gatingSettings, toolboxImages = [] } = {}) {
   if (!template) return "Pick a template first.";
-  if (user?.role === "admin") return "";
   const spec = template.instance || {};
+  const unavailable = [];
+  if (template.builtIn && spec.capabilities?.toolbox?.image && !toolboxImages.some((image) => image.name === spec.capabilities.toolbox.image)) unavailable.push(`toolbox image “${spec.capabilities.toolbox.image}”`);
+  if (spec.capabilities?.["agenthive-access"] && (user?.mode === "none" || gatingSettings?.authMode === "none")) unavailable.push("sign-in");
+  if (unavailable.length) return `This template cannot be used because ${unavailable.join(" and ")} is unavailable.`;
+  if (user?.role === "admin") return "";
   const fields = [];
-  if (template.builtIn && spec.capabilities?.toolbox?.image && !toolboxImages.some((image) => image.name === spec.capabilities.toolbox.image)) fields.push(`toolbox image “${spec.capabilities.toolbox.image}” is unavailable`);
-  if (spec.capabilities?.["agenthive-access"] && (user?.mode === "none" || gatingSettings?.authMode === "none")) fields.push("sign-in must be enabled");
   const caps = spec.capabilities || {};
   if (caps.buildkit && gatingSettings?.allowBuildkit !== true) fields.push("BuildKit");
   if (caps["k8s-sandbox"] && gatingSettings?.allowK8sSandbox !== true) fields.push("Kubernetes sandbox");
@@ -13,7 +15,7 @@ export function templateUseReason(template, { user, gatingSettings, toolboxImage
   if (runtimeClass && gatingSettings?.allowedRuntimeClasses &&
       !gatingSettings.allowedRuntimeClasses.includes(runtimeClass) &&
       runtimeClass !== gatingSettings.defaultRuntimeClass) fields.push("runtime class");
-  return fields.length ? (fields.some((field) => field.includes("unavailable")) ? `This template cannot be used because its ${fields.join(" and ")} .` : `This template uses ${fields.join(" and ")}, which your settings don't allow.`) : "";
+  return fields.length ? `This template uses ${fields.join(" and ")}, which your settings don't allow.` : "";
 }
 
 export function groupAndSearchTemplates(templates = [], search = "") {
