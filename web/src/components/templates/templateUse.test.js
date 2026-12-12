@@ -57,9 +57,11 @@ test("required credentials are reported when missing or mismatched", () => {
 test("single gateway preselection happens once per template, including after clearing", () => {
   const seen = new Set();
   const gateways = [{ name: "Team" }];
-  assert.equal(gatewayToPreselect("template-a", gateways, "", seen), "Team");
-  assert.equal(gatewayToPreselect("template-a", gateways, "", seen), "");
-  assert.equal(gatewayToPreselect("template-b", gateways, "", seen), "Team");
+  assert.equal(gatewayToPreselect({ id: "template-a", instance: { agentType: "opencode" } }, gateways, "", seen), "Team");
+  assert.equal(gatewayToPreselect({ id: "template-a", instance: { agentType: "opencode" } }, gateways, "", seen), "");
+  assert.equal(gatewayToPreselect({ id: "template-b", instance: { agentType: "opencode" } }, gateways, "", seen), "Team");
+  assert.equal(gatewayToPreselect({ id: "template-c", instance: { agentType: "claude" } }, gateways, "", seen), "");
+  assert.equal(gatewayToPreselect({ id: "template-d", instance: { agentType: "opencode", llmBaseUrl: "https://llm.example.com/v1" } }, gateways, "", seen), "");
 });
 
 test("built-in template use reports missing toolbox and sign-in requirements", () => {

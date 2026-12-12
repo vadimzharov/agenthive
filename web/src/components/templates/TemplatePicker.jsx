@@ -8,7 +8,7 @@ export function TemplatePicker({ templates = [], user, gatingSettings, toolboxIm
   const renderGroup = (title, rows) => rows.length > 0 && <section className="space-y-2"><h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{title}</h3>{rows.map((template) => {
     const reason = templateUseReason(template, { user, gatingSettings, toolboxImages });
     return <button type="button" key={template.id} onClick={() => onSelect(template)} className={`w-full rounded-lg border p-3 text-left ${selectedId === template.id ? "border-primary bg-primary/5" : "border-border hover:bg-muted/40"}`}>
-      <span className="flex items-center justify-between gap-3"><strong>{template.name}</strong>{template.builtIn && <span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-[10px]">Built-in</span>}{reason && <span className="text-xs text-amber-500"><Lock className="mr-1 inline h-3 w-3"/>Unavailable</span>}</span>
+      <span className="flex items-center justify-between gap-3"><strong>{template.name}</strong>{reason && <span className="text-xs text-amber-500"><Lock className="mr-1 inline h-3 w-3"/>Unavailable</span>}</span>
       <span className="mt-1 block text-xs text-muted-foreground">{template.description || `${template.instance?.agentType || "Agent"} · ${template.instance?.mode || "persistent"}`}</span>
       {reason && selectedId === template.id && <span className="mt-2 block text-xs text-amber-500">{reason}</span>}
     </button>;

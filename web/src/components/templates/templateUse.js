@@ -75,7 +75,11 @@ export function missingRequiredTemplateCredentials(template, values = {}, creden
   });
 }
 
-export function gatewayToPreselect(templateId, gateways, selected, alreadyPreselected) {
+// Only opencode: Claude Code and Codex often use a direct API key or login,
+// which a preselected gateway would send to the wrong place.
+export function gatewayToPreselect(template, gateways, selected, alreadyPreselected) {
+  const templateId = template?.id;
+  if ((template?.instance?.agentType || "opencode") !== "opencode" || template?.instance?.llmBaseUrl) return "";
   if (!templateId || alreadyPreselected.has(templateId) || gateways.length !== 1) return "";
   alreadyPreselected.add(templateId);
   return selected || gateways[0].name;
