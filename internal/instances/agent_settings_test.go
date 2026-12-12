@@ -3,6 +3,7 @@ package instances
 import (
 	"context"
 	"encoding/json"
+	"reflect"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
@@ -35,6 +36,28 @@ func TestHarnessToolImageSourceBuildRoundTrip(t *testing.T) {
 	var decoded HarnessToolImage
 	if err = json.Unmarshal(raw, &decoded); err != nil || decoded.SourceBuild != "build-123" {
 		t.Fatalf("JSON round trip = %#v err=%v", decoded, err)
+	}
+}
+
+func TestHarnessToolImageToolsNormalizeAndValidate(t *testing.T) {
+	ctx := context.Background()
+	s := NewAgentSettingsStore(fake.NewSimpleClientset(), "ns")
+	images := []HarnessToolImage{{Name: "custom", Repository: "repo", Tag: "tag", IsDefault: true, Tools: []string{" jq ", "jq", "curl"}}}
+	if err := s.SetHarnessToolImages(ctx, images); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.GetHarnessToolImages(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got[0].Tools, []string{"jq", "curl"}) {
+		t.Fatalf("tools = %#v", got[0].Tools)
+	}
+	for _, bad := range []string{"two words", "path/tool"} {
+		images[0].Tools = []string{bad}
+		if err := s.SetHarnessToolImages(ctx, images); err == nil {
+			t.Errorf("SetHarnessToolImages accepted %q", bad)
+		}
 	}
 }
 

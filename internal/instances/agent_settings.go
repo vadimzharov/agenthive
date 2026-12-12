@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -630,14 +631,15 @@ const toolsImageTagKey = "global.toolsImage.tag"
 // SetHarnessToolImages); that's the one new instances get when they don't
 // pick a different one, and the one GetToolsImage resolves to.
 type HarnessToolImage struct {
-	Name           string `json:"name"`
-	Repository     string `json:"repository"`
-	Tag            string `json:"tag"`
-	PullCredential string `json:"pullCredential,omitempty"`
-	Comment        string `json:"-"`
-	Description    string `json:"description"`
-	IsDefault      bool   `json:"isDefault"`
-	SourceBuild    string `json:"sourceBuild,omitempty"`
+	Name           string   `json:"name"`
+	Repository     string   `json:"repository"`
+	Tag            string   `json:"tag"`
+	PullCredential string   `json:"pullCredential,omitempty"`
+	Comment        string   `json:"-"`
+	Description    string   `json:"description"`
+	IsDefault      bool     `json:"isDefault"`
+	SourceBuild    string   `json:"sourceBuild,omitempty"`
+	Tools          []string `json:"tools,omitempty"`
 }
 
 // MarshalJSON emits the current public toolbox image contract. Comment is
@@ -648,13 +650,14 @@ func (h HarnessToolImage) MarshalJSON() ([]byte, error) {
 		val = h.Comment
 	}
 	type Plain struct {
-		Name           string `json:"name"`
-		Repository     string `json:"repository"`
-		Tag            string `json:"tag"`
-		PullCredential string `json:"pullCredential,omitempty"`
-		Description    string `json:"description"`
-		IsDefault      bool   `json:"isDefault"`
-		SourceBuild    string `json:"sourceBuild,omitempty"`
+		Name           string   `json:"name"`
+		Repository     string   `json:"repository"`
+		Tag            string   `json:"tag"`
+		PullCredential string   `json:"pullCredential,omitempty"`
+		Description    string   `json:"description"`
+		IsDefault      bool     `json:"isDefault"`
+		SourceBuild    string   `json:"sourceBuild,omitempty"`
+		Tools          []string `json:"tools,omitempty"`
 	}
 	return json.Marshal(Plain{
 		Name:           h.Name,
@@ -664,6 +667,7 @@ func (h HarnessToolImage) MarshalJSON() ([]byte, error) {
 		Description:    val,
 		IsDefault:      h.IsDefault,
 		SourceBuild:    h.SourceBuild,
+		Tools:          h.Tools,
 	})
 }
 
@@ -682,7 +686,7 @@ func (h *HarnessToolImage) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
 	}
-	allowed := map[string]bool{"name": true, "repository": true, "tag": true, "pullCredential": true, "comment": true, "description": true, "isDefault": true, "sourceBuild": true}
+	allowed := map[string]bool{"name": true, "repository": true, "tag": true, "pullCredential": true, "comment": true, "description": true, "isDefault": true, "sourceBuild": true, "tools": true}
 	for key := range raw {
 		if !allowed[key] {
 			return fmt.Errorf("json: unknown field %q", key)
@@ -822,6 +826,22 @@ func (s *AgentSettingsStore) SetHarnessToolImages(ctx context.Context, images []
 		if img.IsDefault {
 			defaults++
 		}
+		tools := make([]string, 0, len(img.Tools))
+		toolSeen := map[string]bool{}
+		for _, tool := range img.Tools {
+			tool = strings.TrimSpace(tool)
+			if tool == "" {
+				continue
+			}
+			if strings.Contains(tool, "/") || strings.IndexFunc(tool, unicode.IsSpace) >= 0 {
+				return fmt.Errorf("image %q: tool names must not contain whitespace or slashes", name)
+			}
+			if !toolSeen[tool] {
+				tools = append(tools, tool)
+				toolSeen[tool] = true
+			}
+		}
+		images[i].Tools = tools
 	}
 	if len(images) > 0 && defaults != 1 {
 		return fmt.Errorf("exactly one image must be marked default, got %d", defaults)

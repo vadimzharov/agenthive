@@ -6837,6 +6837,11 @@ components:
         sourceBuild:
           type: string
           description: Informational ID of the image build that produced this entry.
+        tools:
+          type: array
+          description: Optional declared command names provided by this toolbox image. An absent or empty list means tools are not declared.
+          items:
+            type: string
       required:
         - name
         - repository
@@ -6875,6 +6880,11 @@ components:
         sourceBuild:
           type: string
           description: Optional informational build ID associated with the image.
+        tools:
+          type: array
+          description: Optional declared command names provided by this toolbox image.
+          items:
+            type: string
       required:
         - name
         - repository
