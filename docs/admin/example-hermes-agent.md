@@ -27,12 +27,13 @@ spec:
     enabled: true
     excludes: ["./logs", "./backups", "./state-snapshots", "./.env", "./cache"]
   env:
-    - {name: HERMES_HOME, value: /opt/data/.hermes}
+    - {name: HERMES_HOME, value: /opt/data/.hermes/home}
     - {name: PYTHONUNBUFFERED, value: "1"}
   llm:
     keyEnv: OPENAI_API_KEY
     env:
       - {name: OPENAI_BASE_URL, value: "{{ .llm.baseUrl }}"}
+      - {name: HERMES_INFERENCE_MODEL, value: "{{ .llm.defaultModel }}", omitEmpty: true}
   setup: |
     # Hermes is installed at /opt/hermes. The agent-entrypoint sets PATH
     # without /opt/hermes/bin or /opt/hermes/.venv/bin, so prepend them.
@@ -40,16 +41,22 @@ spec:
     # a Debian image) so readlink etc. use glibc.
     export PATH=/opt/hermes/bin:/opt/hermes/.venv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH}
 
+    # Create HERMES_HOME as a subdirectory under the config mount so it
+    # is owned by the agent user (the mount root is root-owned).
+    mkdir -p "$HERMES_HOME"
+
     # Seed config.yaml if missing (Hermes reads this for model/provider settings).
+    # The setup script is a raw shell script — Go templates are not
+    # processed here. Use shell variables set by llm.env instead.
+    # Hermes custom provider uses model.base_url + model.api_key with
+    # "${VAR}" syntax to reference env vars.
     if [ ! -f "$HERMES_HOME/config.yaml" ]; then
-      cat > "$HERMES_HOME/config.yaml" <<'YAML'
+      cat > "$HERMES_HOME/config.yaml" <<YAML
     model:
-      default: "{{ .llm.defaultModel }}"
+      default: "${HERMES_INFERENCE_MODEL}"
       provider: custom
-      base_url: "{{ .llm.baseUrl }}"
-    api_keys:
-      custom:
-        key_env: LLM_API_KEY
+      base_url: "${OPENAI_BASE_URL}"
+      api_key: "\${YOUR_API_KEY_ENV_VAR}"
     YAML
     fi
   interactive:
@@ -64,8 +71,12 @@ spec:
   modes: [persistent, task]
 ```
 
-AgentHive renders `{{ .llm.baseUrl }}` and `{{ .llm.defaultModel }}`
-from the agent's LLM gateway settings at creation time.
+Replace `YOUR_API_KEY_ENV_VAR` with the environment variable that holds your
+LLM provider's API key (for example `LITELLM_API_KEY` if you use a LiteLLM
+proxy, or `OPENAI_API_KEY` for direct OpenAI access). Attach an env credential
+that provides that variable. AgentHive renders `{{ .llm.baseUrl }}` and
+`{{ .llm.defaultModel }}` from the agent's LLM gateway settings at creation
+time — the `setup` script uses the resulting shell variables.
 
 ## Why each non-obvious field is set
 
@@ -75,28 +86,30 @@ npm install step. The image is approximately 1.2 GB (amd64) because it
 bundles Playwright browsers, ffmpeg, Node, and a full Python venv.
 
 **`user.name: hermes`, `user.home: /opt/data`** — The image's runtime
-user is `hermes` (UID 10000 in the image, remapped to UID 1000 by
-AgentHive). The image's `HERMES_HOME` defaults to `/opt/data`, which is
-the persistent home volume.
+user is `hermes` with home `/opt/data`, which is the persistent home
+volume.
 
-**`HERMES_HOME` env var** — Points Hermes to the persistent config
-directory. Hermes stores config, sessions, and memory under this path.
+**`HERMES_HOME` env var** — Points Hermes to a subdirectory under the
+persistent config mount. The subdirectory is created by the `setup`
+script as the agent user, so Hermes (which checks directory ownership)
+accepts it. See the "Config directory ownership" note below.
 
 **`llm` block** — Hermes uses a "custom" provider for any
-OpenAI-compatible endpoint. `keyEnv` maps the gateway key to
-`OPENAI_API_KEY`. The `env` entry sets `OPENAI_BASE_URL` so Hermes
-can reach the gateway. The `setup` script also creates
-`config.yaml` with the provider and model settings (the key is
-referenced by variable name `LLM_API_KEY`, never rendered into the
-file).
+OpenAI-compatible endpoint. `keyEnv` documents which env var the gateway
+key maps to. The `env` entries set `OPENAI_BASE_URL` and
+`HERMES_INFERENCE_MODEL` so the `setup` script can write them into
+`config.yaml` (the setup script is raw shell, not a Go template, so it
+uses shell variables rather than `{{ }}` syntax).
 
-**`setup` script** — Does two things:
+**`setup` script** — Does three things:
 1. Prepends `/opt/hermes/bin` and `/opt/hermes/.venv/bin` to `PATH`.
-   AgentHive's entrypoint sets a PATH that does not include these
+   AgentHive's entrypoint sets a `PATH` that does not include these
    directories, so `hermes` would not be found without this.
-2. Seeds `~/.hermes/config.yaml` with the custom provider configuration.
-   This file tells Hermes which LLM provider to use and which model to
-   select.
+2. Creates `HERMES_HOME` as a user-owned subdirectory under the config
+   mount.
+3. Seeds `config.yaml` with the custom provider configuration using
+   shell variables. The `"${VAR}"` syntax is Hermes's own env-var
+   reference format (documented in its providers reference).
 
 **`task.command`** — Uses `hermes -z` (oneshot mode) with `--yolo` to
 skip approval prompts. The `sh -c` wrapper is needed because Hermes's
@@ -104,9 +117,9 @@ skip approval prompts. The `sh -c` wrapper is needed because Hermes's
 AgentHive appends `-- "$AGENT_TASK_INSTRUCTIONS"` to the command, so
 the wrapper reads the instructions from the environment variable instead.
 
-**`saveConfig.excludes`** — Hermes stores API keys in `~/.hermes/.env`,
-which is excluded by `.env` in the excludes list. Logs, backups,
-state snapshots, and the uv cache are also excluded to keep saved
+**`saveConfig.excludes`** — Hermes stores API keys in
+`$HERMES_HOME/.env`, excluded by `./.env` in the excludes list. Logs,
+backups, state snapshots, and caches are also excluded to keep saved
 configs small and free of transient data.
 
 ## Known limits
@@ -139,8 +152,8 @@ limited bandwidth. Subsequent pulls use the layer cache.
 1. **Add the definition** on the Harness page's **Agents** tab. Paste
    the YAML, choose **Validate**, then **Save**.
 2. **Create a persistent agent** with the **Terminal** capability
-   (not Toolbox). Attach an env credential with `LLM_API_KEY` and
-   set the LLM gateway URL.
+   (not Toolbox). Attach an env credential with your API key variable
+   and set the LLM gateway URL.
 3. **Open the terminal** and verify Hermes starts:
    ```
    $ hermes --version
@@ -148,36 +161,8 @@ limited bandwidth. Subsequent pulls use the layer cache.
    ```
 4. **Send a query** in the terminal:
    ```
-   $ hermes -q "What is 2+2?" --yolo
+   $ hermes -z "What is 2+2?" --yolo
    ```
    The agent should respond with the answer.
 5. **Create a task agent** with a simple instruction and check that
-   the Tasks page shows the result.
-
-## Guide gaps found
-
-While following the [Create your own agent](create-your-own-agent.md)
-guide to build this definition, the following gaps were identified:
-
-1. **PATH not inherited from image.** The guide does not mention that
-   AgentHive's entrypoint replaces the image's `PATH` environment
-   variable. Images that install their CLI outside standard paths
-   (like `/opt/hermes/bin`) need a `setup` script to prepend the
-   correct directories to `PATH`.
-
-2. **Config volume ownership.** The `config` volume is created as
-   root-owned by Kubernetes. Agents that check config directory
-   ownership (like Hermes) will fail unless the config directory is
-   created by the agent user. The `setup` script approach works for
-   creating files, but the directory itself remains root-owned. This
-   is a current limitation for agents with strict ownership checks.
-
-3. **Toolbox compatibility.** The guide does not warn that the
-   Alpine-based toolbox is incompatible with Debian-based agent
-   images. Users should be aware that not all agent images work with
-   the `toolbox` capability.
-
-4. **`files` vs `setup` for config seeding.** The `files` section
-   creates files before the agent user runs, so files end up
-   root-owned. For agents that check file ownership, use the `setup`
-   script instead to create config files as the agent user.
+   the task completes with status Succeeded.

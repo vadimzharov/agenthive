@@ -190,6 +190,9 @@ definition with a new ID and home directory.
 - **Toolbox compatibility:** The agent-tools toolbox is Alpine-based (musl libc).
   It is incompatible with Debian-based agent images (glibc). Do not enable the
   `toolbox` capability for agents whose image uses glibc.
-- **Config file ownership:** The `config` volume is root-owned initially. If the
-  agent checks config directory ownership, create config files in the `setup`
-  script (which runs as the agent user) rather than using the `files` section.
+- **Config directory ownership:** The `config` volume mount root is
+  root-owned. If the agent checks directory ownership, set its config
+  path to a **subdirectory** under the mount (e.g. `$HOME/.agent/home`)
+  and create it with `mkdir -p` in the `setup` script — the subdirectory
+  will be owned by the agent user. For files that must be user-owned,
+  use the `setup` script rather than the `files` section.
