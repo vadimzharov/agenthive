@@ -6649,6 +6649,7 @@ components:
         toolbox: {type: boolean}
         adminOnly: {type: boolean}
         kubernetesVersion: {type: string}
+        tools: {type: array, items: {type: string}}
         envCredentialKeys: {type: array, items: {type: string}}
       required: [toolbox, adminOnly]
 
@@ -6840,6 +6841,11 @@ components:
         sourceBuild:
           type: string
           description: Informational ID of the image build that produced this entry.
+        tools:
+          type: array
+          description: Optional declared command names provided by this toolbox image. An absent or empty list means tools are not declared.
+          items:
+            type: string
       required:
         - name
         - repository
@@ -6878,6 +6884,11 @@ components:
         sourceBuild:
           type: string
           description: Optional informational build ID associated with the image.
+        tools:
+          type: array
+          description: Optional declared command names provided by this toolbox image.
+          items:
+            type: string
       required:
         - name
         - repository
@@ -6988,6 +6999,7 @@ components:
       properties:
         toolbox: {type: boolean}
         adminOnly: {type: boolean}
+        tools: {type: array, items: {type: string}}
         envCredentialKeys:
           type: array
           items: {type: string}

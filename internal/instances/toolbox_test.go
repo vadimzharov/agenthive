@@ -6,7 +6,9 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/vadimzharov/agenthive/internal/role"
 	"k8s.io/client-go/kubernetes/fake"
 )
 
@@ -73,6 +75,106 @@ func TestToolboxCheckSpecMatchesCreate(t *testing.T) {
 	}
 }
 
+func TestValidateToolRequirements(t *testing.T) {
+	settings := NewAgentSettingsStore(fake.NewSimpleClientset(), "ns")
+	settings.SetDefaultToolsImage("repo/minimal", "v1")
+	ctx := context.Background()
+	if err := settings.SetHarnessToolImages(ctx, []HarnessToolImage{{Name: "Minimal", Repository: "repo/minimal", Tag: "v1", IsDefault: true, Tools: []string{"git", "jq"}}}); err != nil {
+		t.Fatal(err)
+	}
+	p := &Provisioner{agentSettings: settings}
+	spec := StoredSpec{ToolsImageRepository: "repo/minimal", ToolsImageTag: "v1", Capabilities: map[string]json.RawMessage{"buildkit": json.RawMessage(`{}`)}}
+	if err := p.validateToolRequirements(ctx, &spec, nil); err == nil || !strings.Contains(err.Error(), "needs buildctl") {
+		t.Fatalf("error = %v, want missing buildctl", err)
+	}
+	if err := settings.SetHarnessToolImages(ctx, []HarnessToolImage{{Name: "Custom", Repository: "repo/custom", Tag: "v1", IsDefault: true}}); err != nil {
+		t.Fatal(err)
+	}
+	spec.ToolsImageRepository, spec.ToolsImageTag = "repo/custom", "v1"
+	if err := p.validateToolRequirements(ctx, &spec, nil); err != nil {
+		t.Fatalf("undeclared custom tools rejected: %v", err)
+	}
+}
+
+func TestResolveToolboxCatalogName(t *testing.T) {
+	ctx := context.Background()
+	settings := NewAgentSettingsStore(fake.NewSimpleClientset(), "ns")
+	settings.SetDefaultToolsImage("repo/dev", "v1")
+	if err := settings.SetHarnessToolImages(ctx, []HarnessToolImage{{Name: "Developer", Repository: "repo/dev", Tag: "v1", IsDefault: true}}); err != nil {
+		t.Fatal(err)
+	}
+	capabilities := map[string]json.RawMessage{"toolbox": json.RawMessage(`{"delivery":"copy","image":"Developer"}`)}
+	got, repo, tag, err := settings.resolveToolboxCatalogName(ctx, capabilities, "", "")
+	if err != nil || repo != "repo/dev" || tag != "v1" {
+		t.Fatalf("resolved %s:%s err=%v", repo, tag, err)
+	}
+	if strings.Contains(string(got["toolbox"]), "image") {
+		t.Fatalf("stored toolbox retains image name: %s", got["toolbox"])
+	}
+	if !strings.Contains(string(capabilities["toolbox"]), `"image":"Developer"`) {
+		t.Fatalf("resolver modified caller capability map: %s", capabilities["toolbox"])
+	}
+	if !capabilityMapEnables(got, "toolbox") {
+		t.Fatal("image-only toolbox selection disabled the toolbox")
+	}
+	if _, _, _, err := settings.resolveToolboxCatalogName(ctx, map[string]json.RawMessage{"toolbox": json.RawMessage(`{"image":"Missing"}`)}, "", ""); err == nil || !strings.Contains(err.Error(), "Developer") {
+		t.Fatalf("unknown name error = %v", err)
+	}
+	if _, _, _, err := settings.resolveToolboxCatalogName(ctx, map[string]json.RawMessage{"toolbox": json.RawMessage(`{"image":"Developer"}`)}, "repo/other", "v1"); err == nil {
+		t.Fatal("conflicting toolbox image was accepted")
+	}
+	legacy := map[string]json.RawMessage{"toolbox": json.RawMessage(`{"delivery":"copy","image":"ignored"}`)}
+	stripResolvedToolboxImage(legacy)
+	if strings.Contains(string(legacy["toolbox"]), "image") {
+		t.Fatalf("legacy image was not stripped: %s", legacy["toolbox"])
+	}
+	var absent map[string]json.RawMessage
+	resolved, _, _, err := settings.resolveToolboxCatalogName(ctx, absent, "", "")
+	if err != nil || resolved != nil {
+		t.Fatalf("nil capability map became non-nil: %#v err=%v", resolved, err)
+	}
+}
+
+func TestToolboxCatalogNameSurvivesCreateCheckAndCreate(t *testing.T) {
+	ctx := role.With(context.Background(), "admin")
+	p := newTestProvisionerWithVersion(t, "v1.31.0")
+	req := CreateRequest{Name: "catalog-name", AgentType: "opencode", Capabilities: map[string]json.RawMessage{"toolbox": json.RawMessage(`{"delivery":"copy","image":"Developer"}`)}}
+	if _, err := p.CheckCreateAvailable(ctx, req); err != nil {
+		t.Fatalf("check: %v", err)
+	}
+	if !strings.Contains(string(req.Capabilities["toolbox"]), `"image":"Developer"`) {
+		t.Fatalf("check mutated template capability name: %s", req.Capabilities["toolbox"])
+	}
+	if _, err := p.Create(ctx, req, false); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if !strings.Contains(string(req.Capabilities["toolbox"]), `"image":"Developer"`) {
+		t.Fatalf("create mutated template capability name: %s", req.Capabilities["toolbox"])
+	}
+}
+
+func TestToolRequirementsRunOnCreateCheckAndUpdate(t *testing.T) {
+	ctx := role.With(context.Background(), "admin")
+	p := newTestProvisionerWithVersion(t, "v1.31.0")
+	if err := p.agentSettings.SetHarnessToolImages(ctx, []HarnessToolImage{{Name: "Minimal", Repository: "repo/minimal", Tag: "v1", IsDefault: true, Tools: []string{"git", "jq"}}}); err != nil {
+		t.Fatal(err)
+	}
+	req := CreateRequest{AgentType: "opencode", Name: "tool-check", Capabilities: map[string]json.RawMessage{"toolbox": json.RawMessage(`{}`), "buildkit": json.RawMessage(`{}`)}}
+	if err := p.validateCreateCapabilities(ctx, req); err == nil || !strings.Contains(err.Error(), "needs buildctl") {
+		t.Fatalf("create validation error = %v", err)
+	}
+	if _, err := p.CheckCreateAvailable(ctx, req); err == nil || !strings.Contains(err.Error(), "needs buildctl") {
+		t.Fatalf("create precheck error = %v", err)
+	}
+	existing := &StoredSpec{AgentType: AgentOpenCode, Mode: "persistent", ToolsImageRepository: "repo/custom", ToolsImageTag: "v1", Capabilities: map[string]json.RawMessage{"toolbox": json.RawMessage(`{}`), "buildkit": json.RawMessage(`{}`)}}
+	if err := p.validateUpdateCapabilities(ctx, existing, UpdateRequest{}); err != nil {
+		t.Fatalf("unrelated update rejected: %v", err)
+	}
+	if err := p.validateUpdateCapabilities(ctx, existing, UpdateRequest{ToolsImageRepository: "repo/minimal", ToolsImageTag: "v1"}); err == nil || !strings.Contains(err.Error(), "needs buildctl") {
+		t.Fatalf("toolbox image update error = %v", err)
+	}
+}
+
 // Saved override wins over the chart default field by field; neither set
 // means requireRuntimeImage refuses.
 func TestRuntimeImageSettings(t *testing.T) {
@@ -98,5 +200,48 @@ func TestRuntimeImageSettings(t *testing.T) {
 	}
 	if err := requireRuntimeImage(img); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Create and Update must enforce requires.tools themselves: API clients don't
+// have to call the pre-checks first.
+func TestCreateAndUpdateEnforceToolRequirements(t *testing.T) {
+	p, _ := newReconcileTestProvisioner(t)
+	ctx, cancel := context.WithTimeout(role.With(context.Background(), "admin"), 20*time.Second)
+	defer cancel()
+	go fakeController(ctx, p.store)
+	if err := p.agentSettings.SetHarnessToolImages(ctx, []HarnessToolImage{
+		{Name: "Full", Repository: "repo/full", Tag: "v1", IsDefault: true, Tools: []string{"git", "buildctl"}},
+		{Name: "Small", Repository: "repo/small", Tag: "v1", Tools: []string{"git"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	capabilities := func(image string) map[string]json.RawMessage {
+		return map[string]json.RawMessage{"toolbox": json.RawMessage(`{"image":"` + image + `"}`), "buildkit": json.RawMessage(`{}`)}
+	}
+	if _, err := p.Create(ctx, CreateRequest{Name: "small", AgentType: "claude", Capabilities: capabilities("Small")}, true); err == nil || !strings.Contains(err.Error(), "needs buildctl") {
+		t.Fatalf("create on the small image: err = %v, want missing buildctl", err)
+	}
+	inst, err := p.Create(ctx, CreateRequest{Name: "full", AgentType: "claude", Capabilities: capabilities("Full")}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if inst.Spec.ToolsImageRepository != "repo/full" || strings.Contains(string(inst.Spec.Capabilities["toolbox"]), "image") {
+		t.Fatalf("stored toolbox = %s:%s %s", inst.Spec.ToolsImageRepository, inst.Spec.ToolsImageTag, inst.Spec.Capabilities["toolbox"])
+	}
+	for name, req := range map[string]UpdateRequest{
+		"by name":       {Capabilities: map[string]json.RawMessage{"toolbox": json.RawMessage(`{"image":"Small"}`)}},
+		"by repository": {ToolsImageRepository: "repo/small", ToolsImageTag: "v1"},
+	} {
+		if _, err := p.Update(ctx, inst.Spec.ID, req, true); err == nil || !strings.Contains(err.Error(), "needs buildctl") {
+			t.Errorf("switch to the small image %s: err = %v, want missing buildctl", name, err)
+		}
+	}
+	// The entry loses the tool later: an unrelated edit still works.
+	if err := p.agentSettings.SetHarnessToolImages(ctx, []HarnessToolImage{{Name: "Full", Repository: "repo/full", Tag: "v1", IsDefault: true, Tools: []string{"git"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Update(ctx, inst.Spec.ID, UpdateRequest{Tags: []string{"x"}}, true); err != nil {
+		t.Fatalf("unrelated edit: %v", err)
 	}
 }

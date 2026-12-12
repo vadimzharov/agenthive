@@ -367,6 +367,11 @@ var ErrProvisioning = fmt.Errorf("this instance is still being created -- wait f
 // listed as Failed (no rollback); the controller keeps retrying.
 func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) (*Instance, error) {
 	defer p.invalidateInstanceList()
+	var err error
+	req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag, err = p.agentSettings.resolveToolboxCatalogName(ctx, req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag)
+	if err != nil {
+		return nil, err
+	}
 	if err := p.validateCreateNodeScheduling(ctx, req); err != nil {
 		return nil, err
 	}
@@ -711,7 +716,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	if err := validateCapabilitiesMap(&spec, agentType, mode, extensions); err != nil {
 		return nil, err
 	}
-	if err := p.validateRequiredEnvCredentials(ctx, &spec, extensions); err != nil {
+	if err := p.validateCapabilityRequirements(ctx, &spec, extensions); err != nil {
 		return nil, err
 	}
 
@@ -1127,6 +1132,11 @@ func validateCreateSandboxNamespace(requested string) error {
 // there (Store.Reserve), just later than the user would like. Namespace
 // collisions no longer need a pre-flight: namespaces are random.
 func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateRequest) (checkCreateWarnings, error) {
+	var err error
+	req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag, err = p.agentSettings.resolveToolboxCatalogName(ctx, req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag)
+	if err != nil {
+		return checkCreateWarnings{}, err
+	}
 	if req.TaskHandoff != nil {
 		if err := ValidateTaskHandoffRequest(req.TaskHandoff.Request); err != nil {
 			return checkCreateWarnings{}, err
@@ -1672,6 +1682,10 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	} else if err != nil {
 		return nil, fmt.Errorf("loading instance: %w", err)
 	}
+	req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag, err = p.agentSettings.resolveToolboxCatalogName(ctx, req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag)
+	if err != nil {
+		return nil, err
+	}
 	// A create still running can't be edited; a failed one can, to fix it.
 	if existing.Provisioning && existing.ReconcileError == "" {
 		return nil, ErrProvisioning
@@ -2004,10 +2018,8 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	}
 	before := *existing
 	before.Capabilities = storedCapabilities
-	if requiredEnvCredentialsChanged(&before, &spec) {
-		if err := p.validateRequiredEnvCredentials(ctx, &spec, extensions); err != nil {
-			return nil, err
-		}
+	if err := p.validateChangedCapabilityRequirements(ctx, &before, &spec, extensions); err != nil {
+		return nil, err
 	}
 
 	if err := p.authorizeCredentialAttachments(ctx, existing, spec.SSHCredentialID, spec.EnvCredentialIDs, spec.DockerConfigCredentialIDs); err != nil {
@@ -2881,10 +2893,12 @@ func (p *Provisioner) validateCreateCapabilities(ctx context.Context, req Create
 	agentType, _ := resolveAgentType(req.AgentType)
 	mode := firstNonEmpty(req.Mode, "persistent")
 	spec := StoredSpec{
-		AgentType:          agentType,
-		Mode:               mode,
-		EnvCredentialIDs:   req.EnvCredentialIDs,
-		EnvCredentialNames: req.EnvCredentialNames,
+		AgentType:            agentType,
+		Mode:                 mode,
+		ToolsImageRepository: req.ToolsImageRepository,
+		ToolsImageTag:        req.ToolsImageTag,
+		EnvCredentialIDs:     req.EnvCredentialIDs,
+		EnvCredentialNames:   req.EnvCredentialNames,
 	}
 	toolboxDisabled := !capabilityMapEnables(req.Capabilities, "toolbox")
 	spec.ToolboxDisabled = toolboxDisabled
@@ -2904,7 +2918,7 @@ func (p *Provisioner) validateCreateCapabilities(ctx context.Context, req Create
 	if err := validateCapabilitiesMap(&spec, agentType, mode, extensions); err != nil {
 		return err
 	}
-	return p.validateRequiredEnvCredentials(ctx, &spec, extensions)
+	return p.validateCapabilityRequirements(ctx, &spec, extensions)
 }
 
 // validateUpdateCapabilities validates the capabilities map in an UpdateRequest
@@ -2913,6 +2927,8 @@ func (p *Provisioner) validateCreateCapabilities(ctx context.Context, req Create
 func (p *Provisioner) validateUpdateCapabilities(ctx context.Context, existing *StoredSpec, req UpdateRequest) error {
 	if req.Capabilities == nil {
 		proposed := *existing
+		proposed.ToolsImageRepository = firstNonEmpty(req.ToolsImageRepository, existing.ToolsImageRepository)
+		proposed.ToolsImageTag = firstNonEmpty(req.ToolsImageTag, existing.ToolsImageTag)
 		if req.EnvCredentialIDs != nil || req.EnvCredentialNames != nil {
 			proposed.EnvCredentialIDs = req.EnvCredentialIDs
 			proposed.EnvCredentialNames = req.EnvCredentialNames
@@ -2920,13 +2936,17 @@ func (p *Provisioner) validateUpdateCapabilities(ctx context.Context, existing *
 		if err := p.validateCapabilityContainerPorts(ctx, &proposed); err != nil {
 			return err
 		}
-		if !requiredEnvCredentialsChanged(existing, &proposed) {
-			return nil
-		}
-		return p.validateRequiredEnvCredentials(ctx, &proposed, p.loadExtensionEntries(ctx))
+		return p.validateChangedCapabilityRequirements(ctx, existing, &proposed, p.loadExtensionEntries(ctx))
+	}
+	var err error
+	req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag, err = p.agentSettings.resolveToolboxCatalogName(ctx, req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag)
+	if err != nil {
+		return err
 	}
 	proposed := *existing
 	proposed.Capabilities = maps.Clone(existing.Capabilities)
+	proposed.ToolsImageRepository = firstNonEmpty(req.ToolsImageRepository, existing.ToolsImageRepository)
+	proposed.ToolsImageTag = firstNonEmpty(req.ToolsImageTag, existing.ToolsImageTag)
 	if req.EnvCredentialIDs != nil || req.EnvCredentialNames != nil {
 		proposed.EnvCredentialIDs = req.EnvCredentialIDs
 		proposed.EnvCredentialNames = req.EnvCredentialNames
@@ -2946,13 +2966,92 @@ func (p *Provisioner) validateUpdateCapabilities(ctx context.Context, existing *
 	if err := validateCapabilitiesMap(&proposed, existing.AgentType, existing.Mode, extensions); err != nil {
 		return err
 	}
-	if !requiredEnvCredentialsChanged(existing, &proposed) {
-		return nil
-	}
-	return p.validateRequiredEnvCredentials(ctx, &proposed, extensions)
+	return p.validateChangedCapabilityRequirements(ctx, existing, &proposed, extensions)
 }
 
-// requiredEnvCredentialsChanged reports whether an update touches what
+// validateCapabilityRequirements checks what the enabled capabilities declare
+// under requires, beyond the toolbox itself: commands in the toolbox image
+// and keys in the attached env credentials. Create, Update and both
+// pre-checks use it, so an API client that skips the pre-check gets the same
+// answer as the dialog.
+func (p *Provisioner) validateCapabilityRequirements(ctx context.Context, spec *StoredSpec, extensions []CapabilityInfo) error {
+	if err := p.validateToolRequirements(ctx, spec, extensions); err != nil {
+		return err
+	}
+	return p.validateRequiredEnvCredentials(ctx, spec, extensions)
+}
+
+// validateChangedCapabilityRequirements is the same check for an update. It
+// runs only for what the update touches, so an unrelated edit stays possible
+// when a toolbox entry or a credential changed after the agent was created.
+func (p *Provisioner) validateChangedCapabilityRequirements(ctx context.Context, old, next *StoredSpec, extensions []CapabilityInfo) error {
+	added := false
+	for id := range next.Capabilities {
+		if capabilityMapEnables(next.Capabilities, id) && !capabilityMapEnables(old.Capabilities, id) {
+			added = true
+			break
+		}
+	}
+	if added || old.ToolsImageRepository != next.ToolsImageRepository || old.ToolsImageTag != next.ToolsImageTag {
+		if err := p.validateToolRequirements(ctx, next, extensions); err != nil {
+			return err
+		}
+	}
+	oldRefs := slices.Sorted(slices.Values(credentialRefs(old.EnvCredentialIDs, old.EnvCredentialNames)))
+	nextRefs := slices.Sorted(slices.Values(credentialRefs(next.EnvCredentialIDs, next.EnvCredentialNames)))
+	if added || !slices.Equal(oldRefs, nextRefs) {
+		return p.validateRequiredEnvCredentials(ctx, next, extensions)
+	}
+	return nil
+}
+
+// validateToolRequirements checks requires.tools against the commands that the
+// selected toolbox catalog entry declares. An image outside the catalog, or an
+// entry without a declared list, isn't checked.
+func (p *Provisioner) validateToolRequirements(ctx context.Context, spec *StoredSpec, extensions []CapabilityInfo) error {
+	if p.agentSettings == nil {
+		return nil
+	}
+	repo, tag := spec.ToolsImageRepository, spec.ToolsImageTag
+	if repo == "" || tag == "" {
+		repo, tag, _ = p.agentSettings.GetToolsImage(ctx)
+	}
+	images, err := p.agentSettings.GetHarnessToolImages(ctx)
+	if err != nil {
+		return fmt.Errorf("reading toolbox catalog: %w", err)
+	}
+	var selected *HarnessToolImage
+	for i := range images {
+		if images[i].Repository == repo && images[i].Tag == tag {
+			selected = &images[i]
+			break
+		}
+	}
+	if selected == nil || len(selected.Tools) == 0 {
+		return nil
+	}
+	provided := make(map[string]bool, len(selected.Tools))
+	for _, tool := range selected.Tools {
+		provided[tool] = true
+	}
+	for _, id := range slices.Sorted(maps.Keys(spec.Capabilities)) {
+		info := findCapabilityInfo(id, extensions)
+		if info == nil || info.Requires == nil || !capabilityMapEnables(spec.Capabilities, id) {
+			continue
+		}
+		var missing []string
+		for _, tool := range info.Requires.Tools {
+			if !provided[tool] {
+				missing = append(missing, tool)
+			}
+		}
+		if len(missing) > 0 {
+			return fmt.Errorf("capabilities.%s: needs %s, which the toolbox image %q doesn't include: choose another toolbox image, or turn %s off", id, strings.Join(missing, ", "), selected.Name, id)
+		}
+	}
+	return nil
+}
+
 // validateRequiredEnvCredentials checks: the attached env credentials or the
 // set of enabled capabilities. An unrelated edit stays possible when a
 // credential lost a key after it was attached.

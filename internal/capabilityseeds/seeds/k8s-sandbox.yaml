@@ -20,6 +20,7 @@ spec:
   requires:
     toolbox: true
     adminOnly: true
+    tools: [kubectl, helm]
   fleetSettings:
     - key: quota
       type: quota
