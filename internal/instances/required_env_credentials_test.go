@@ -5,6 +5,10 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/vadimzharov/agenthive/internal/credentials"
+	"github.com/vadimzharov/agenthive/internal/role"
 )
 
 type requiredEnvMetadata struct {
@@ -109,5 +113,49 @@ func TestCreateCheckAndUpdateRequireEnvCredentialKeys(t *testing.T) {
 	}}
 	if err := p.validateUpdateCapabilities(ctx, &staleNames, UpdateRequest{EnvCredentialIDs: []string{}}); err == nil || !strings.Contains(err.Error(), "TELEGRAM_BOT_TOKEN") {
 		t.Fatalf("update with cleared IDs retained old names: %v", err)
+	}
+}
+
+// Update itself must enforce the rule, not only the dialog's pre-check: API
+// clients send PUT without calling /api/instances/check first.
+func TestUpdateEnforcesRequiredEnvCredentials(t *testing.T) {
+	p, client := newReconcileTestProvisioner(t)
+	manager := credentials.NewManager(client, storeTestNS)
+	p.creds = manager
+	p.extensionRenderer = NewExtensionRenderer(newRendererClient(t, realSeededCapabilityObjects(t, storeTestNS)...), storeTestNS)
+	ctx, cancel := context.WithTimeout(role.With(context.Background(), "admin"), 20*time.Second)
+	defer cancel()
+	go fakeController(ctx, p.store)
+
+	var ids []string
+	for name, key := range map[string]string{"tg-token": "TELEGRAM_BOT_TOKEN", "tg-chat": "TELEGRAM_CHAT_ID"} {
+		cred, err := manager.Create(ctx, credentials.CreateRequest{Name: name, Kind: credentials.KindEnv, EnvValues: map[string]string{key: "value"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, cred.ID)
+	}
+	inst, err := p.Create(ctx, CreateRequest{Name: "tg", AgentType: "claude", EnvCredentialIDs: ids, Capabilities: map[string]json.RawMessage{"toolbox": json.RawMessage(`{}`), "telegram": json.RawMessage(`{}`)}}, true)
+	if err != nil {
+		t.Fatalf("create with both keys: %v", err)
+	}
+	for name, req := range map[string]UpdateRequest{
+		"detach all": {EnvCredentialIDs: []string{}},
+		"detach one": {EnvCredentialIDs: ids[:1]},
+	} {
+		if _, err := p.Update(ctx, inst.Spec.ID, req, true); err == nil || !strings.Contains(err.Error(), "needs an env credential with the key") {
+			t.Errorf("%s: err = %v, want missing key", name, err)
+		}
+	}
+	if _, err := p.Update(ctx, inst.Spec.ID, UpdateRequest{Tags: []string{"x"}}, true); err != nil {
+		t.Fatalf("unrelated edit: %v", err)
+	}
+	off := UpdateRequest{EnvCredentialIDs: []string{}, Capabilities: map[string]json.RawMessage{"telegram": json.RawMessage("null")}}
+	if _, err := p.Update(ctx, inst.Spec.ID, off, true); err != nil {
+		t.Fatalf("turning Telegram off and detaching its credentials: %v", err)
+	}
+	on := UpdateRequest{Capabilities: map[string]json.RawMessage{"telegram": json.RawMessage(`{}`)}}
+	if _, err := p.Update(ctx, inst.Spec.ID, on, true); err == nil {
+		t.Fatal("turning Telegram on without credentials was accepted")
 	}
 }

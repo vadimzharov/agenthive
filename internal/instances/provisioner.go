@@ -2002,6 +2002,13 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	if err := validateCapabilitiesMap(&spec, spec.AgentType, spec.Mode, extensions); err != nil {
 		return nil, err
 	}
+	before := *existing
+	before.Capabilities = storedCapabilities
+	if requiredEnvCredentialsChanged(&before, &spec) {
+		if err := p.validateRequiredEnvCredentials(ctx, &spec, extensions); err != nil {
+			return nil, err
+		}
+	}
 
 	if err := p.authorizeCredentialAttachments(ctx, existing, spec.SSHCredentialID, spec.EnvCredentialIDs, spec.DockerConfigCredentialIDs); err != nil {
 		return nil, err
