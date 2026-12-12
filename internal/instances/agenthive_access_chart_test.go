@@ -78,7 +78,7 @@ func TestAgentHiveAccessSkillContinuationsAndExample(t *testing.T) {
 			"capabilities` replaces the defaults", "$AGENTHIVE_URL/docs/llms.txt",
 			// Toolbox selection, built-in templates, and Telegram (#927).
 			"harness-tool-images", "capabilities.toolbox.image",
-			"builtIn: true", "parameters.credentials",
+			"builtIn: true", "llmGateway", `"credentials":{"model"`,
 			"TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID",
 		} {
 			if !strings.Contains(manifest, want) {
