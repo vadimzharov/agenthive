@@ -295,7 +295,12 @@ func (s *Server) claimTemplateName(ctx context.Context, owner, name, id string) 
 	return s.templateClient.Create(ctx, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: templateNameClaim(owner, name), Namespace: s.definitionNS}, Data: map[string]string{"template": id}})
 }
 func templateOut(t v1alpha1.AgentTemplate) templateResponse {
-	return templateResponse{ID: strings.TrimPrefix(t.Name, "tpl-"), Name: t.Spec.Name, Owner: t.Spec.Owner, Shared: t.Spec.Shared, Description: t.Spec.Description, Instance: append(json.RawMessage(nil), t.Spec.Instance.Raw...), Parameters: t.Spec.Parameters, UpdatedBy: t.Spec.UpdatedBy, UpdatedAt: t.Spec.UpdatedAt}
+	parameters := t.Spec.Parameters
+	if parameters == nil {
+		// A template with no open fields lists them as [], never null.
+		parameters = []v1alpha1.AgentTemplateParameter{}
+	}
+	return templateResponse{ID: strings.TrimPrefix(t.Name, "tpl-"), Name: t.Spec.Name, Owner: t.Spec.Owner, Shared: t.Spec.Shared, Description: t.Spec.Description, Instance: append(json.RawMessage(nil), t.Spec.Instance.Raw...), Parameters: parameters, UpdatedBy: t.Spec.UpdatedBy, UpdatedAt: t.Spec.UpdatedAt}
 }
 func (s *Server) templateVisible(r *http.Request, t v1alpha1.AgentTemplate) bool {
 	id := identityFromContext(r.Context())

@@ -9,8 +9,8 @@ import { ConfirmDialog } from "../ui/confirm-dialog";
 import { templateActions } from "./templateActions";
 
 function ownerName(owner) { return owner?.split(":").pop() || "—"; }
-function parametersLabel(parameters = []) {
-  if (!parameters.length) return "none: name only";
+function parametersLabel(parameters) {
+  if (!parameters?.length) return "none: name only";
   return parameters.map((p) => `${p.field}${p.required ? " *" : ""}`).join(", ");
 }
 
