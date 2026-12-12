@@ -1151,6 +1151,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     caps: "What gets deployed next to the agent. Add one from the catalog, configure it here, then add another. Each one is a hex in the preview.",
     skills: <>Instructions the agent can read, one <code className="rounded bg-muted px-1 text-[12px]">SKILL.md</code> each. <b className="font-semibold text-foreground">View</b> shows exactly what the agent will get.</>,
     creds: "Attach saved credentials. Values are write-only: only names and variable names are ever shown.",
+    parameters: "Choose which task instructions, repositories, and tags people can supply when using this template.",
     review: editingName
       ? "Everything this agent has. Jump to any part to change it; Save is available from every step."
       : "Everything that will be created. Create runs the name/namespace precheck first and keeps this dialog open if it fails.",
