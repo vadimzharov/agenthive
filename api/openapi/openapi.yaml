@@ -9409,6 +9409,11 @@ components:
           items:
             type: string
           description: Instance names that have this credential attached.
+        usedByTemplates:
+          type: array
+          items:
+            type: string
+          description: Visible template names that reference this credential.
         usedBySettings:
           type: array
           items:
@@ -9422,6 +9427,7 @@ components:
         - shared
         - createdAt
         - usedBy
+        - usedByTemplates
 
     CreateCredentialRequest:
       type: object

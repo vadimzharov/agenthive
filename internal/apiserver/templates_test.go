@@ -1,0 +1,105 @@
+package apiserver
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	v1alpha1 "github.com/vadimzharov/agenthive/api/v1alpha1"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+)
+
+func TestTemplateDecodeRejectsInvalidShape(t *testing.T) {
+	cases := []struct{ name, body string }{
+		{"name in instance", `{"name":"x","instance":{"name":"agent","agentType":"claude"}}`},
+		{"unknown create field", `{"name":"x","instance":{"madeUp":true}}`},
+		{"unknown parameter", `{"name":"x","instance":{"agentType":"claude"},"parameters":[{"field":"unknown"}]}`},
+		{"duplicate parameter", `{"name":"x","instance":{"agentType":"claude"},"parameters":[{"field":"tags"},{"field":"tags"}]}`},
+		{"allowed on tags", `{"name":"x","instance":{"agentType":"claude"},"parameters":[{"field":"tags","allowed":[{"url":"git@example.com:x"}]}]}`},
+		{"task requires instructions", `{"name":"x","instance":{"mode":"task"}}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s := &Server{}
+			w := httptest.NewRecorder()
+			r := httptest.NewRequest(http.MethodPost, "/api/templates", strings.NewReader(tc.body))
+			if _, ok := s.decodeTemplateRequest(w, r); ok || w.Code != http.StatusBadRequest {
+				t.Fatalf("accepted invalid template: ok=%v status=%d body=%s", ok, w.Code, w.Body.String())
+			}
+		})
+	}
+}
+
+func TestTemplateNameClaimsAreAtomicAndOwnerScoped(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	if err := corev1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	c := fake.NewClientBuilder().WithScheme(scheme).Build()
+	s := &Server{templateClient: c, definitionNS: "agenthive"}
+	if err := s.claimTemplateName(context.Background(), "local:alice", "Review", "tpl-a"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.claimTemplateName(context.Background(), "local:alice", "review", "tpl-b"); err == nil {
+		t.Fatal("duplicate owner/name claim succeeded")
+	}
+	if err := s.claimTemplateName(context.Background(), "local:bob", "Review", "tpl-c"); err != nil {
+		t.Fatalf("another owner could not reuse name: %v", err)
+	}
+	if err := s.claimTemplateName(context.Background(), "local:alice", "Review v2", "tpl-a"); err != nil {
+		t.Fatalf("rename claim failed: %v", err)
+	}
+}
+
+func TestTemplatePersonalAndSharedReadVisibility(t *testing.T) {
+	f := newOwnershipTestServer(t)
+	scheme := runtime.NewScheme()
+	_ = v1alpha1.AddToScheme(scheme)
+	_ = corev1.AddToScheme(scheme)
+	c := fake.NewClientBuilder().WithScheme(scheme).Build()
+	f.SetTemplateClient(c, ownershipTestNS)
+	for _, tpl := range []v1alpha1.AgentTemplate{
+		{ObjectMeta: metav1.ObjectMeta{Name: "tpl-personal", Namespace: ownershipTestNS}, Spec: v1alpha1.AgentTemplateSpec{Name: "Personal", Owner: "local:alice", Instance: runtimeJSON([]byte(`{"agentType":"claude"}`))}},
+		{ObjectMeta: metav1.ObjectMeta{Name: "tpl-shared", Namespace: ownershipTestNS}, Spec: v1alpha1.AgentTemplateSpec{Name: "Shared", Owner: "local:alice", Shared: true, Instance: runtimeJSON([]byte(`{"agentType":"claude"}`))}},
+	} {
+		if err := c.Create(context.Background(), &tpl); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:bob", Role: "user", Via: "local"}}
+	f.authMode = AuthModeLocal
+	for _, tc := range []struct {
+		path string
+		want int
+	}{{"/api/templates/personal", 404}, {"/api/templates/shared", 200}} {
+		rec := httptest.NewRecorder()
+		f.mux.ServeHTTP(rec, httptest.NewRequest("GET", tc.path, nil))
+		if rec.Code != tc.want {
+			t.Errorf("GET %s status=%d want %d: %s", tc.path, rec.Code, tc.want, rec.Body.String())
+		}
+	}
+	for _, method := range []string{"PUT", "DELETE"} {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(method, "/api/templates/shared", strings.NewReader(`{}`))
+		req.Header.Set("Content-Type", "application/json")
+		f.mux.ServeHTTP(rec, req)
+		if rec.Code != 404 {
+			t.Errorf("%s shared status=%d want 404", method, rec.Code)
+		}
+	}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("POST", "/api/templates", strings.NewReader(`{"name":"x","shared":true,"instance":{"agentType":"claude"}}`))
+	req.Header.Set("Content-Type", "application/json")
+	f.mux.ServeHTTP(rec, req)
+	if rec.Code != 403 {
+		t.Fatalf("user shared create status=%d want 403", rec.Code)
+	}
+}

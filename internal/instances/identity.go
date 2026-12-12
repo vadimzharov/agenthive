@@ -50,6 +50,10 @@ func newInstanceID() (string, error) {
 	return string(buf), nil
 }
 
+// NewID returns an identifier using the same generator as agent resources.
+// It is used by other API resources that share AgentHive's random ID format.
+func NewID() (string, error) { return newInstanceID() }
+
 // instanceNamespace is the namespace an instance with this ID lives in.
 func instanceNamespace(id string) string { return instanceNamespacePrefix + id }
 

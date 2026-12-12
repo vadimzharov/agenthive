@@ -2,6 +2,7 @@ package apiserver
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"github.com/vadimzharov/agenthive/internal/actor"
 	"github.com/vadimzharov/agenthive/internal/credentials"
 	"github.com/vadimzharov/agenthive/internal/instances"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 func isCredentialSettingReference(ref string) bool {
@@ -42,6 +44,37 @@ func (s *Server) credentialReferenceUsage(ctx context.Context) (instances.Refere
 	usage, err := s.provisioner.ReferenceUsage(ctx)
 	if err != nil {
 		return usage, err
+	}
+	if s.templateClient != nil {
+		var templates v1alpha1.AgentTemplateList
+		if err := s.templateClient.List(ctx, &templates, client.InNamespace(s.definitionNS)); err != nil {
+			return usage, err
+		}
+		owner := instances.EffectiveOwner(actor.From(ctx))
+		admin := roleFromContext(ctx) == "admin"
+		for _, tpl := range templates.Items {
+			if !admin && !tpl.Spec.Shared && instances.EffectiveOwner(tpl.Spec.Owner) != owner {
+				continue
+			}
+			var req instances.CreateRequest
+			if json.Unmarshal(tpl.Spec.Instance.Raw, &req) != nil {
+				continue
+			}
+			ids := append([]string{}, req.EnvCredentialIDs...)
+			ids = append(ids, req.DockerConfigCredentialIDs...)
+			ids = append(ids, req.FileCredentialIDs...)
+			if req.SSHCredentialID != "" {
+				ids = append(ids, req.SSHCredentialID)
+			}
+			for _, v := range req.Capabilities {
+				collectTemplateCredentialIDs(v, &ids)
+			}
+			for _, id := range ids {
+				if id != "" {
+					usage.TemplateCredentials[id] = append(usage.TemplateCredentials[id], tpl.Spec.Name)
+				}
+			}
+		}
 	}
 	if s.definitionClient != nil {
 		var defs v1alpha1.AgentDefinitionList

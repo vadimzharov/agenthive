@@ -3,7 +3,6 @@ package apiserver
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -72,6 +71,9 @@ func (s *Server) decodeTemplateRequest(w http.ResponseWriter, r *http.Request) (
 		writeError(w, http.StatusBadRequest, fmt.Errorf("invalid instance: %w", err))
 		return req, false
 	}
+	if create.Mode == "task" && strings.TrimSpace(create.TaskInstructions) == "" && requiredTemplateParam(req.Parameters, "taskInstructions") {
+		create.TaskInstructions = "template parameter supplied at deployment"
+	}
 	seen := map[string]bool{}
 	for _, p := range req.Parameters {
 		if p.Field != "taskInstructions" && p.Field != "repos" && p.Field != "tags" {
@@ -114,8 +116,68 @@ func (s *Server) validateTemplateCreate(w http.ResponseWriter, r *http.Request, 
 		writeError(w, http.StatusBadRequest, err)
 		return false
 	}
+	if create.Mode == "task" && strings.TrimSpace(create.TaskInstructions) == "" && requiredTemplateParam(req.Parameters, "taskInstructions") {
+		create.TaskInstructions = "template parameter supplied at deployment"
+	}
 	if resolveCredentialRequestNames(w, r, s.creds, nil, &create.SSHCredentialID, &create.SSHCredentialName, &create.EnvCredentialIDs, &create.EnvCredentialNames, &create.DockerConfigCredentialIDs, &create.DockerConfigCredentialNames, &create.FileCredentialIDs, &create.FileCredentialNames) != nil {
 		return false
+	}
+	if req.Shared {
+		if create.RestoreConfigFromID != "" || create.RestoreConfigFrom != "" {
+			writeError(w, http.StatusBadRequest, errors.New("shared templates cannot reference saved configs"))
+			return false
+		}
+		refs := append([]string{}, create.EnvCredentialIDs...)
+		refs = append(refs, create.DockerConfigCredentialIDs...)
+		refs = append(refs, create.FileCredentialIDs...)
+		if create.SSHCredentialID != "" {
+			refs = append(refs, create.SSHCredentialID)
+		}
+		for _, v := range create.Capabilities {
+			collectTemplateCredentialIDs(v, &refs)
+		}
+		seen := map[string]bool{}
+		for _, id := range refs {
+			if id == "" || seen[id] {
+				continue
+			}
+			seen[id] = true
+			meta, found, err := s.creds.CredentialByID(r.Context(), id)
+			if err != nil {
+				writeError(w, 500, err)
+				return false
+			}
+			if !found {
+				writeError(w, 400, fmt.Errorf("shared template credential %q does not exist", id))
+				return false
+			}
+			if !meta.Shared {
+				writeError(w, 400, fmt.Errorf("shared template credential %q must be shared", id))
+				return false
+			}
+		}
+		repos := append([]instances.RepoSpec{}, create.Repos...)
+		if create.RepoURL != "" {
+			repos = append(repos, instances.RepoSpec{URL: create.RepoURL})
+		}
+		saved, err := s.agentSettings.ListRepositories(r.Context())
+		if err != nil {
+			writeError(w, 500, err)
+			return false
+		}
+		for _, want := range repos {
+			found := false
+			for _, candidate := range saved {
+				if candidate.URL == want.URL && candidate.Shared {
+					found = true
+					break
+				}
+			}
+			if !found {
+				writeError(w, 400, fmt.Errorf("shared template repository %q must be a shared saved repository", want.URL))
+				return false
+			}
+		}
 	}
 	id, err := templateID()
 	if err != nil {
@@ -135,6 +197,36 @@ func (s *Server) validateTemplateCreate(w http.ResponseWriter, r *http.Request, 
 	return true
 }
 
+func collectTemplateCredentialIDs(raw json.RawMessage, out *[]string) {
+	var value any
+	if json.Unmarshal(raw, &value) != nil {
+		return
+	}
+	switch v := value.(type) {
+	case map[string]any:
+		for k, x := range v {
+			if strings.Contains(strings.ToLower(k), "credential") {
+				if s, ok := x.(string); ok {
+					*out = append(*out, s)
+				} else if a, ok := x.([]any); ok {
+					for _, item := range a {
+						if s, ok := item.(string); ok {
+							*out = append(*out, s)
+						}
+					}
+				}
+			}
+			b, _ := json.Marshal(x)
+			collectTemplateCredentialIDs(b, out)
+		}
+	case []any:
+		for _, x := range v {
+			b, _ := json.Marshal(x)
+			collectTemplateCredentialIDs(b, out)
+		}
+	}
+}
+
 func (s *Server) templateClientOrFail(w http.ResponseWriter) bool {
 	if s.templateClient == nil || s.definitionNS == "" {
 		writeError(w, http.StatusInternalServerError, errors.New("template storage is not configured"))
@@ -143,11 +235,7 @@ func (s *Server) templateClientOrFail(w http.ResponseWriter) bool {
 	return true
 }
 func templateID() (string, error) {
-	var b [8]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(b[:]), nil
+	return instances.NewID()
 }
 func templateNameClaim(owner, name string) string {
 	sum := sha256.Sum256([]byte(instances.EffectiveOwner(owner) + "\x00" + strings.ToLower(strings.TrimSpace(name))))
@@ -219,12 +307,12 @@ func (s *Server) handleCreateTemplate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !s.validateTemplateCreate(w, r, req) {
-		return
-	}
 	admin := roleFromContext(r.Context()) == "admin"
 	if req.Shared && !admin {
 		writeError(w, 403, errors.New("sharing templates requires admin"))
+		return
+	}
+	if !s.validateTemplateCreate(w, r, req) {
 		return
 	}
 	id, err := templateID()
@@ -273,11 +361,11 @@ func (s *Server) handleUpdateTemplate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !s.validateTemplateCreate(w, r, req) {
-		return
-	}
 	if req.Shared != t.Spec.Shared && !admin {
 		writeError(w, 403, errors.New("changing shared requires admin"))
+		return
+	}
+	if !s.validateTemplateCreate(w, r, req) {
 		return
 	}
 	oldName := t.Spec.Name
@@ -305,6 +393,9 @@ func (s *Server) handleUpdateTemplate(w http.ResponseWriter, r *http.Request) {
 		}
 		writeError(w, 500, err)
 		return
+	}
+	if !strings.EqualFold(strings.TrimSpace(oldName), strings.TrimSpace(req.Name)) {
+		_ = s.templateClient.Delete(r.Context(), &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: templateNameClaim(t.Spec.Owner, oldName), Namespace: s.definitionNS}})
 	}
 	writeJSON(w, 200, templateOut(*t))
 }
