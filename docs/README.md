@@ -26,6 +26,7 @@ folder is for, the style and terminology rules, and how to check a change.
 | [Agents and the Hive view](use/agents.md) | The Agents table, phases, stop/start, restarts and updates, the Hive view. |
 | [Work with an agent](use/agent-page.md) | An agent's page: TTY, Bash, uploads, Browser, Status. |
 | [Tasks](use/tasks.md) | Task agents and tasks queued on persistent agents. |
+| [Example: an orchestrator agent that delegates issues](use/orchestrator-example.md) | A persistent orchestrator assigns repository issues to worker agents and reviews their pull requests. |
 | [Templates](use/templates.md) | Save and manage reusable agent setups. |
 | [Delegating to child agents](api/guides/delegating-to-child-agents.md) | API workflow for child task handoffs, bounded waits, and reruns. |
 | [Credentials, repositories and saved configs](use/credentials.md) | The library pages users attach to agents. |
