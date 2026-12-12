@@ -58,8 +58,10 @@ $S/seed.sh access && node $S/capture.mjs access               # 7. AgentHive acc
 $S/seed.sh access-used                                          #    after access-rotate, for "last used"
 node $S/capture.mjs access access-agent-card
 
-helm upgrade ... --reuse-values --set auth.mode=none             # 8. back to none mode
-node $S/capture.mjs none 10-none-mode                            # 9.
+$S/seed.sh templates && node $S/capture.mjs templates           # 8. Agent Templates
+
+helm upgrade ... --reuse-values --set auth.mode=none             # 9. back to none mode
+node $S/capture.mjs none 10-none-mode                            # 10.
 ```
 
 `node capture.mjs <phase> <shot> ...` retakes single shots. `seed.sh call

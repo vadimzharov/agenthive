@@ -18,7 +18,7 @@ const PW = process.env.DEMO_PASSWORD;
 const ADMIN_PW = process.env.ADMIN_PASSWORD;
 const img = (n) => `${OUT}${n}.png`;
 
-const shots = { none: {}, tags: {}, local: {}, tasks: {}, "tasks-done": {}, unshared: {}, deleted: {}, "skill-edited": {}, access: {} };
+const shots = { none: {}, tags: {}, local: {}, tasks: {}, "tasks-done": {}, unshared: {}, deleted: {}, "skill-edited": {}, access: {}, templates: {} };
 const def = (phase, user, name, fn) => { shots[phase][name] = { user, fn }; };
 
 // ---------------------------------------------------------------- none
@@ -473,6 +473,55 @@ def("access", "alice", "access-rotate", async (p) => {
   await shoot(p, img("access-rotate-confirm"), { locator: topDialog(p), pad: 0 });
   await topDialog(p).getByRole("button", { name: /^Rotate/ }).last().click(); await sleep(3000);
   await shoot(p, img("access-rotated"), { locator: innermost(p, "*", "AgentHive access", "Rotate key", "release-notes"), pad: 2 });
+});
+
+// ---------------------------------------------------------------- Agent Templates (#916)
+// After `seed.sh templates`: go-fixer (personal, alice), image-builder (shared, admin),
+// pr-orchestrator (limited to go-fixer), go-fixer-demo (created from go-fixer).
+def("templates", "admin", "templates-page", async (p) => {
+  await nav(p, "Templates");
+  await shoot(p, img("templates-page"));
+});
+def("templates", "alice", "templates-picker", async (p) => {
+  await home(p);
+  await p.getByRole("button", { name: "New instance" }).click(); await sleep(800);
+  // Switch to "From template" view
+  await D(p).getByText("From template").first().click(); await sleep(800);
+  await shoot(p, img("templates-picker"), { locator: D(p), pad: 0 });
+  await closeDialogs(p);
+});
+def("templates", "alice", "templates-fill-form", async (p) => {
+  await home(p);
+  await p.getByRole("button", { name: "New instance" }).click(); await sleep(800);
+  await D(p).getByText("From template").first().click(); await sleep(800);
+  // Pick go-fixer from "Mine"
+  await topDialog(p).getByText("go-fixer", { exact: true }).first().click(); await sleep(800);
+  await shoot(p, img("templates-fill-form"), { locator: D(p), pad: 0 });
+  await closeDialogs(p);
+});
+def("templates", "admin", "templates-parameters-editor", async (p) => {
+  await nav(p, "Templates");
+  // Edit go-fixer template
+  const row = p.locator("tr").filter({ has: p.getByText("go-fixer", { exact: true }) }).first();
+  await row.getByRole("button", { name: "Edit" }).click(); await sleep(1000);
+  await step(p, "Parameters"); await sleep(800);
+  await inDialog(p, "templates-parameters-editor");
+  await closeDialogs(p);
+});
+def("templates", "alice", "templates-agent-row", async (p) => {
+  await home(p);
+  await shoot(p, img("templates-agent-row"), { locator: p.locator("main table").first() });
+});
+// Optional: AgentHive access "Only from these templates" control
+def("templates", "admin", "access-template-restriction", async (p) => {
+  await openNew(p, "test-orchestrator");
+  await step(p, "Capabilities");
+  await addCapability(p, "AgentHive access");
+  await D(p).getByText("Only from these templates").first().scrollIntoViewIfNeeded(); await sleep(300);
+  await D(p).getByText("Only from these templates").first().click(); await sleep(800);
+  await D(p).getByText("Only from these templates").first().scrollIntoViewIfNeeded(); await sleep(300);
+  await inDialog(p, "access-template-restriction");
+  await closeDialogs(p);
 });
 
 // ---------------------------------------------------------------- runner
