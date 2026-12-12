@@ -333,6 +333,22 @@ func TestSharedTemplateRejectsPersonalCredentialAndSavedConfig(t *testing.T) {
 	}
 }
 
+func TestSharedTemplateOpenCredentialNeedDoesNotCreateFixedReference(t *testing.T) {
+	ts := newGatingTestServer(t, instances.UserFieldGatingSettings{})
+	ts.creds = credentials.NewManager(ts.k8s, ownershipTestNS)
+	ctx := withIdentity(actor.WithRole(actor.With(context.Background(), "local:admin"), "admin"), Identity{Subject: "local:admin", Role: "admin", Via: "local"}, "admin")
+	raw := `{"name":"Open model access","shared":true,"instance":{"agentType":"claude"},"parameters":[{"field":"credentials","needs":[{"id":"model","label":"Model API key","kind":"env","anyKeys":["ANTHROPIC_API_KEY"]}]}]}`
+	r := httptest.NewRequest(http.MethodPost, "/api/templates", strings.NewReader(raw)).WithContext(ctx)
+	w := httptest.NewRecorder()
+	req, ok := ts.decodeTemplateRequest(w, r)
+	if !ok {
+		t.Fatalf("decode: %s", w.Body.String())
+	}
+	if !ts.validateTemplateCreate(w, r, req) {
+		t.Fatalf("open need was treated as a fixed credential reference: status=%d body=%s", w.Code, w.Body.String())
+	}
+}
+
 func TestTemplatePreflightRejectsForeignSavedConfigAndGatedFields(t *testing.T) {
 	f := newOwnershipTestServer(t)
 	scheme := runtime.NewScheme()
