@@ -677,13 +677,25 @@ func createRequestFromStored(spec instances.StoredSpec) (instances.CreateRequest
 	// Convert persisted capability surfaces to default hostnames and omit any
 	// password fields. These values are never copied into a template.
 	if raw, ok := fields["capabilities"]; ok {
-		var caps map[string]map[string]map[string]json.RawMessage
+		var caps map[string]json.RawMessage
 		if json.Unmarshal(raw, &caps) == nil {
-			for _, cap := range caps {
-				for _, surface := range cap {
+			for name, rawCap := range caps {
+				var cap map[string]json.RawMessage
+				if json.Unmarshal(rawCap, &cap) != nil || cap == nil {
+					continue
+				}
+				for surfaceName, rawSurface := range cap {
+					var surface map[string]json.RawMessage
+					if json.Unmarshal(rawSurface, &surface) != nil || surface == nil {
+						continue
+					}
 					delete(surface, "host")
 					delete(surface, "password")
+					cleanSurface, _ := json.Marshal(surface)
+					cap[surfaceName] = cleanSurface
 				}
+				cleanCap, _ := json.Marshal(cap)
+				caps[name] = cleanCap
 			}
 			clean, _ := json.Marshal(caps)
 			fields["capabilities"] = clean

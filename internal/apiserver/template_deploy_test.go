@@ -78,7 +78,13 @@ func TestDecodeCreateRequestTemplateErrorsAndFallback(t *testing.T) {
 }
 
 func TestSaveAsTemplateConversionStripsDisplayAndSurfaceSecrets(t *testing.T) {
-	got, err := createRequestFromStored(instances.StoredSpec{Name: "old", ID: "id", Namespace: "ns", ParentID: "parent", Template: "source", AgentType: instances.AgentClaude, TaskInstructions: "work", IngressHost: "old.example.test", RestoredConfigFrom: "personal-name", RestoredConfigFromID: "saved", SSHCredentialName: "display-only", SSHCredentialID: "ssh-id", Capabilities: map[string]json.RawMessage{"browser": json.RawMessage(`{"web":{"host":"surface.example.test","password":"private"}}`)}})
+	got, err := createRequestFromStored(instances.StoredSpec{Name: "old", ID: "id", Namespace: "ns", ParentID: "parent", Template: "source", AgentType: instances.AgentClaude, TaskInstructions: "work", IngressHost: "old.example.test", RestoredConfigFrom: "personal-name", RestoredConfigFromID: "saved", SSHCredentialName: "display-only", SSHCredentialID: "ssh-id", Capabilities: map[string]json.RawMessage{
+		"buildkit":         json.RawMessage(`{"enabled":true,"registryCredentialIds":["registry-id"]}`),
+		"agenthive-access": json.RawMessage(`{"enabled":true,"maxChildren":3}`),
+		"toolbox":          json.RawMessage(`{}`),
+		"terminal":         json.RawMessage(`{"enabled":true,"terminal":{"host":"terminal.example.test"}}`),
+		"browser":          json.RawMessage(`{"enabled":true,"web":{"host":"surface.example.test","password":"private"}}`),
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,6 +93,15 @@ func TestSaveAsTemplateConversionStripsDisplayAndSurfaceSecrets(t *testing.T) {
 	}
 	if hasSurfacePassword(got.Capabilities) || hasCapabilitySurfaceHost(got.Capabilities) {
 		t.Fatalf("conversion retained surface secret or host: %#v", got.Capabilities)
+	}
+	for name, want := range map[string]string{
+		"buildkit":         `"registryCredentialIds":["registry-id"]`,
+		"agenthive-access": `"maxChildren":3`,
+		"toolbox":          `{}`,
+	} {
+		if got := string(got.Capabilities[name]); !strings.Contains(got, want) {
+			t.Errorf("conversion lost non-surface capability setting %s: %s", name, got)
+		}
 	}
 }
 
