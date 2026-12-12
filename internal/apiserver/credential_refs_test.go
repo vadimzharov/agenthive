@@ -70,6 +70,88 @@ func TestGetCredentialRefsAreCallerSpecific(t *testing.T) {
 	}
 }
 
+func TestCredentialRefsRepairNamesForEveryKind(t *testing.T) {
+	metadata := map[string]credentials.CredentialMetadata{
+		"ssh-id":      {ID: "ssh-id", Name: "ssh-display", Kind: "ssh", Owner: "local:alice"},
+		"env-id":      {ID: "env-id", Name: "env-display", Kind: "env", Owner: "local:alice"},
+		"file-id":     {ID: "file-id", Name: "file-display", Kind: "file", Owner: "local:alice"},
+		"registry-id": {ID: "registry-id", Name: "registry-display", Kind: "registry", Owner: "local:alice"},
+	}
+	spec := instances.StoredSpec{
+		SSHCredentialID:           "ssh-id",
+		EnvCredentialIDs:          []string{"env-id"},
+		FileCredentialIDs:         []string{"file-id"},
+		DockerConfigCredentialIDs: []string{"registry-id"},
+	}
+	refs := credentialRefsForSpec(spec, metadata, "local:alice", false)
+	want := map[string]string{"ssh": "ssh-display", "env": "env-display", "file": "file-display", "registry": "registry-display"}
+	if len(refs) != len(want) {
+		t.Fatalf("got %d refs, want %d: %#v", len(refs), len(want), refs)
+	}
+	for _, ref := range refs {
+		if name := want[ref.Kind]; ref.Name != name || name == "" {
+			t.Errorf("%s name = %q, want %q", ref.Kind, ref.Name, name)
+		}
+	}
+}
+
+func TestCredentialRefsDoNotRepairInvisibleName(t *testing.T) {
+	meta := credentials.CredentialMetadata{ID: "private-id", Name: "private-display", Kind: "env", Owner: "local:bob"}
+	refs := credentialRefsForSpec(instances.StoredSpec{EnvCredentialIDs: []string{meta.ID}, EnvCredentialNames: []string{meta.ID}}, map[string]credentials.CredentialMetadata{meta.ID: meta}, "local:alice", false)
+	if len(refs) != 1 || refs[0].State != "notShared" || refs[0].Name != meta.ID {
+		t.Fatalf("invisible credential ref = %#v", refs)
+	}
+}
+
+func TestCreateWithEnvCredentialIDsReturnsNameOnGet(t *testing.T) {
+	s := newTestServer(t)
+	ctx := withIdentity(actor.WithRole(actor.With(context.Background(), "local:alice"), "user"), Identity{Subject: "local:alice"}, "user")
+	s.creds = credentials.NewManager(s.k8s, testNS)
+	settings := instances.NewAgentSettingsStore(s.k8s, testNS)
+	settings.SetDefaultToolsImage("example.com/agent-tools", "v1")
+	settings.SetDefaultRuntimeImage("example.com/agent-runtime", "v1")
+	cfg := instances.DefaultConfig()
+	s.provisioner = instances.NewProvisioner(s.k8s, s.dyn, nil, nil, s.store, s.creds, settings, nil, cfg, nil)
+	s.provisioner.SetInstanceChangeNotifier(s.instanceWaitHub.notify)
+	cred, err := s.creds.Create(ctx, credentials.CreateRequest{Name: "created-env", Kind: credentials.KindEnv, EnvValues: map[string]string{"TOKEN": "write-only"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.mux.HandleFunc("POST /api/instances", s.handleCreate)
+	r := httptest.NewRequest("POST", "/api/instances", strings.NewReader(`{"name":"env-id-create","agentType":"claude","envCredentialIds":["`+cred.ID+`"]}`)).WithContext(ctx)
+	r.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	s.mux.ServeHTTP(w, r)
+	if w.Code != 201 && w.Code != 202 {
+		t.Fatalf("create status %d: %s", w.Code, w.Body.String())
+	}
+	var created instances.Instance
+	if err := json.Unmarshal(w.Body.Bytes(), &created); err != nil {
+		t.Fatal(err)
+	}
+	if len(created.Spec.EnvCredentialNames) != 1 || created.Spec.EnvCredentialNames[0] != "created-env" {
+		t.Fatalf("stored env credential names = %#v", created.Spec.EnvCredentialNames)
+	}
+	getCtx := ctx
+	get := httptest.NewRequest("GET", "/api/instances/"+created.Spec.ID, nil).WithContext(getCtx)
+	get.SetPathValue("id", created.Spec.ID)
+	w = httptest.NewRecorder()
+	s.handleGet(w, get)
+	if w.Code != 200 {
+		t.Fatalf("GET status %d: %s", w.Code, w.Body.String())
+	}
+	var got instances.Instance
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.CredentialRefs) != 1 || got.CredentialRefs[0].Name != "created-env" {
+		t.Fatalf("GET credential refs = %#v", got.CredentialRefs)
+	}
+	if strings.Contains(w.Body.String(), "write-only") {
+		t.Fatal("credential value leaked in GET response")
+	}
+}
+
 func TestListCredentialRefsUsesOneMetadataList(t *testing.T) {
 	s := newTestServer(t)
 	s.creds = credentials.NewManager(s.k8s, testNS)

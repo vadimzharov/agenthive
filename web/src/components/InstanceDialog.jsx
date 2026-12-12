@@ -779,7 +779,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       sshCredentialId: form.sshCredentialId === NONE ? "" : form.sshCredentialId,
       sshCredentialName: form.sshCredentialName === NONE ? "" : form.sshCredentialName,
       envCredentialIds: form.envCredentialIds,
-      envCredentialNames: form.envCredentialNames,
+      envCredentialNames: form.envCredentialNames.map((name, index) => name === form.envCredentialIds[index] ? "" : name),
       fileCredentialIds: form.fileCredentialIds,
       fileCredentialNames: form.fileCredentialNames,
       ...customEnvPayload(form.customEnv, initialFormRef.current.customEnv || [], forCreate),
@@ -1981,7 +1981,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                           <SelectItem value={form.sshCredentialId}>{form.sshCredentialName} ({unsharedSsh ? "no longer shared" : "deleted"})</SelectItem>
                         )}
                         {sshCreds.map((c) => (
-                          <SelectItem key={c.id} value={c.id}>
+                          <SelectItem key={c.id} value={c.id} title={c.description || undefined}>
                             {c.name}{c.shared ? " · Shared" : ""}
                           </SelectItem>
                         ))}

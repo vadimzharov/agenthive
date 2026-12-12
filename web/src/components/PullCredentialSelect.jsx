@@ -22,7 +22,7 @@ export function PullCredentialSelect({ value = "", onChange, disabled = false, l
       <SelectTrigger className="mt-1"><SelectValue placeholder="None" /></SelectTrigger>
       <SelectContent>
         <SelectItem value="none">None</SelectItem>
-        {credentials.map((credential) => <SelectItem key={credential.id} value={credential.id}>{credential.name}{credential.registryServer ? ` · ${credential.registryServer}` : ""}</SelectItem>)}
+        {credentials.map((credential) => <SelectItem key={credential.id} value={credential.id} title={credential.description || undefined}>{credential.name}{credential.registryServer ? ` · ${credential.registryServer}` : ""}{credential.description ? ` · ${credential.description}` : ""}</SelectItem>)}
       </SelectContent>
     </Select>}
     <p className="mt-1 text-xs text-muted-foreground">Admin-owned registry credentials only. Use a pull-only account. <a className="text-accent hover:underline" href="/credentials" onClick={(event) => { if (onCreateClick) { event.preventDefault(); onCreateClick({ type: "credentials" }); } }}>Create one on the Credentials page</a>.</p>
