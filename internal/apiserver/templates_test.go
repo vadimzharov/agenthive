@@ -57,6 +57,45 @@ func TestTemplateDecodeRejectsInvalidShape(t *testing.T) {
 	}
 }
 
+func TestValidateAgentHiveChildrenSetting(t *testing.T) {
+	s := &Server{definitionNS: ownershipTestNS}
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	tpl := &v1alpha1.AgentTemplate{ObjectMeta: metav1.ObjectMeta{Name: "tpl-owned", Namespace: ownershipTestNS}, Spec: v1alpha1.AgentTemplateSpec{Name: "Owned", Owner: "local:alice", Instance: runtimeJSON([]byte(`{"agentType":"claude"}`))}}
+	s.templateClient = fake.NewClientBuilder().WithScheme(scheme).WithObjects(tpl).Build()
+	tests := []struct {
+		name, raw string
+		owner     string
+		wantErr   bool
+	}{
+		{"default any canonical", `{"maxChildren":3}`, "local:alice", false},
+		{"empty restricted list", `{"children":{"source":"templates","templates":[]}}`, "local:alice", true},
+		{"unknown id", `{"children":{"source":"templates","templates":["missing"]}}`, "local:alice", true},
+		{"other owner's personal template", `{"children":{"source":"templates","templates":["owned"]}}`, "local:bob", true},
+		{"owned template", `{"children":{"source":"templates","templates":["owned"]}}`, "local:alice", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := s.validateAgentHiveChildren(context.Background(), tt.owner, json.RawMessage(tt.raw))
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("error = %v, wantErr %v", err, tt.wantErr)
+			}
+			if err == nil {
+				var decoded map[string]any
+				if json.Unmarshal(got, &decoded) != nil {
+					t.Fatalf("invalid canonical JSON: %s", got)
+				}
+				children := decoded["children"].(map[string]any)
+				if children["source"] != "any" && children["source"] != "templates" {
+					t.Fatalf("unexpected source: %#v", children)
+				}
+			}
+		})
+	}
+}
+
 func TestTemplateNameClaimsAreAtomicAndOwnerScoped(t *testing.T) {
 	scheme := runtime.NewScheme()
 	if err := v1alpha1.AddToScheme(scheme); err != nil {

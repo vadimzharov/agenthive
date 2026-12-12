@@ -40,6 +40,51 @@ func errorsNewTemplateRestriction() error {
 	return &httpError{status: http.StatusForbidden, msg: "this orchestrator can create children only from its listed templates"}
 }
 
+func (s *Server) templateOrchestratorUsage(r *http.Request, templateID string) (visible []string, hidden int, outErr error) {
+	defer func() {
+		if recover() != nil {
+			visible, hidden, outErr = nil, 0, nil
+		}
+	}()
+	if s.provisioner == nil {
+		return nil, 0, nil
+	}
+	specs, err := s.provisioner.ListStoredSpecs(r.Context())
+	if err != nil {
+		return nil, 0, err
+	}
+	id := identityFromContext(r.Context())
+	admin := roleFromContext(r.Context()) == "admin"
+	visible = []string{}
+	for _, spec := range specs {
+		var cfg struct {
+			Children struct {
+				Source    string   `json:"source"`
+				Templates []string `json:"templates"`
+			} `json:"children"`
+		}
+		raw := spec.Capabilities["agenthive-access"]
+		if len(raw) == 0 || json.Unmarshal(raw, &cfg) != nil || cfg.Children.Source != "templates" || !containsString(cfg.Children.Templates, templateID) {
+			continue
+		}
+		if admin || instances.EffectiveOwner(spec.Owner) == instances.EffectiveOwner(id.Subject) {
+			visible = append(visible, spec.Name)
+		} else {
+			hidden++
+		}
+	}
+	sort.Strings(visible)
+	return visible, hidden, nil
+}
+
+func (s *Server) templateOrchestrators(r *http.Request, templateID string) []string {
+	visible, _, err := s.templateOrchestratorUsage(r, templateID)
+	if err != nil {
+		return []string{}
+	}
+	return visible
+}
+
 func (s *Server) validateAgentHiveChildren(ctx context.Context, owner string, raw json.RawMessage) (json.RawMessage, error) {
 	var cfg map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &cfg); err != nil || cfg == nil {
@@ -98,9 +143,6 @@ func (s *Server) validateAndNormalizeChildren(w http.ResponseWriter, r *http.Req
 	raw, ok := caps["agenthive-access"]
 	if !ok {
 		return true
-	}
-	if !s.templateClientOrFail(w) {
-		return false
 	}
 	canonical, err := s.validateAgentHiveChildren(r.Context(), owner, raw)
 	if err != nil {

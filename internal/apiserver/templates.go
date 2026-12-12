@@ -37,6 +37,7 @@ type templateResponse struct {
 	Parameters  []v1alpha1.AgentTemplateParameter `json:"parameters"`
 	UpdatedBy   string                            `json:"updatedBy"`
 	UpdatedAt   *metav1.Time                      `json:"updatedAt"`
+	UsedBy      []string                          `json:"usedBy,omitempty"`
 }
 
 type templateRequest struct {
@@ -510,16 +511,24 @@ func (s *Server) handleListTemplates(w http.ResponseWriter, r *http.Request) {
 	for _, t := range list.Items {
 		if instanceKey {
 			if allowed, restricted := s.instanceTemplateAllowed(r, strings.TrimPrefix(t.Name, "tpl-")); restricted && allowed {
-				out = append(out, templateOut(t))
+				item := templateOut(t)
+				item.UsedBy = s.templateOrchestrators(r, strings.TrimPrefix(t.Name, "tpl-"))
+				out = append(out, item)
 			} else if !restricted && (t.Spec.Shared || instances.EffectiveOwner(t.Spec.Owner) == instances.EffectiveOwner(id.Subject)) {
-				out = append(out, templateOut(t))
+				item := templateOut(t)
+				item.UsedBy = s.templateOrchestrators(r, strings.TrimPrefix(t.Name, "tpl-"))
+				out = append(out, item)
 			}
 		} else if admin {
 			if owner == "" || instances.EffectiveOwner(t.Spec.Owner) == instances.EffectiveOwner(owner) {
-				out = append(out, templateOut(t))
+				item := templateOut(t)
+				item.UsedBy = s.templateOrchestrators(r, strings.TrimPrefix(t.Name, "tpl-"))
+				out = append(out, item)
 			}
 		} else if t.Spec.Shared || instances.EffectiveOwner(t.Spec.Owner) == instances.EffectiveOwner(id.Subject) {
-			out = append(out, templateOut(t))
+			item := templateOut(t)
+			item.UsedBy = s.templateOrchestrators(r, strings.TrimPrefix(t.Name, "tpl-"))
+			out = append(out, item)
 		}
 	}
 	writeJSON(w, 200, out)
@@ -537,7 +546,9 @@ func (s *Server) handleGetTemplate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 500, err)
 		return
 	}
-	writeJSON(w, 200, templateOut(*t))
+	item := templateOut(*t)
+	item.UsedBy = s.templateOrchestrators(r, strings.TrimPrefix(t.Name, "tpl-"))
+	writeJSON(w, 200, item)
 }
 func (s *Server) handleCreateTemplate(w http.ResponseWriter, r *http.Request) {
 	if !s.templateClientOrFail(w) {
@@ -805,6 +816,22 @@ func (s *Server) handleDeleteTemplate(w http.ResponseWriter, r *http.Request) {
 	admin := roleFromContext(r.Context()) == "admin"
 	if (!t.Spec.Shared && instances.EffectiveOwner(t.Spec.Owner) != instances.EffectiveOwner(identityFromContext(r.Context()).Subject)) || t.Spec.Shared && !admin {
 		writeError(w, 404, errors.New("template not found"))
+		return
+	}
+	used, hidden, err := s.templateOrchestratorUsage(r, strings.TrimPrefix(t.Name, "tpl-"))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	if len(used) > 0 || hidden > 0 {
+		message := "template is allowed by orchestrators: " + strings.Join(used, ", ")
+		if len(used) == 0 {
+			message = "template is used by an orchestrator"
+		}
+		if hidden > 0 {
+			message += fmt.Sprintf(" and %d other agent(s)", hidden)
+		}
+		writeError(w, http.StatusConflict, errors.New(message))
 		return
 	}
 	if err := s.templateClient.Delete(r.Context(), t); err != nil {
