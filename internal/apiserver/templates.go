@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"sort"
 	"strings"
@@ -614,6 +615,14 @@ func (s *Server) handleSaveInstanceAsTemplate(w http.ResponseWriter, r *http.Req
 		return
 	}
 	treq := templateRequest{Name: body.Name, Shared: body.Shared, Description: body.Description, Instance: raw}
+	validatedBody, err := json.Marshal(treq)
+	if err != nil {
+		writeError(w, 500, err)
+		return
+	}
+	if _, ok := s.decodeTemplateRequest(w, httptest.NewRequest(http.MethodPost, "/api/templates", bytes.NewReader(validatedBody))); !ok {
+		return
+	}
 	if !s.validateTemplateCreate(w, r, treq) {
 		return
 	}
