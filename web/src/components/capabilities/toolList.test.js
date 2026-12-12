@@ -10,5 +10,5 @@ test("tool list remains editable while typing commas and parses on commit", () =
 });
 
 test("tool list parsing trims and removes duplicates", () => {
-  assert.deepEqual(parseToolList(" jq, jq, curl "), ["jq", "curl"]);
+  assert.deepEqual(parseToolList(" jq, jq,\ncurl\n"), ["jq", "curl"]);
 });
