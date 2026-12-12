@@ -16,6 +16,12 @@ the agent to selected Agent Templates. In **Only from these templates**, add
 the templates the agent may use. The template fixes the child's setup; the
 orchestrator supplies only the template's open parameters.
 
+To give a child a smaller toolbox, set the child's **Toolbox** capability to
+the **Minimal** catalog image in its template. For an unconstrained child,
+choose **Minimal** in the child's Toolbox settings when creating it. This
+keeps the child's command set small while leaving the parent free to use its
+own toolbox.
+
 ![AgentHive access capability settings showing the "Only from these templates" restriction with a template selector](../../images/access-template-restriction.png)
 
 Children inherit the parent's owner, are removed with the parent, and
