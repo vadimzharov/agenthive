@@ -139,6 +139,9 @@ func claimName(owner, name string) string {
 }
 
 func (m *Manager) Create(ctx context.Context, req CreateRequest) (*Credential, error) {
+	if len([]rune(req.Description)) > 500 {
+		return nil, fmt.Errorf("description must be 500 characters or fewer")
+	}
 	if err := ValidateName(req.Name); err != nil {
 		return nil, err
 	}
@@ -259,6 +262,9 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (*Credential, e
 // Update replaces only supplied secret fields. It writes the Secret first,
 // then updates metadata; on metadata failure the old Secret is restored.
 func (m *Manager) Update(ctx context.Context, id string, req UpdateRequest) (*Credential, error) {
+	if req.Description != nil && len([]rune(*req.Description)) > 500 {
+		return nil, fmt.Errorf("description must be 500 characters or fewer")
+	}
 	if !validID(id) {
 		return nil, ErrNotFound
 	}
@@ -279,6 +285,9 @@ func (m *Manager) Update(ctx context.Context, id string, req UpdateRequest) (*Cr
 	}
 	if req.Kind != nil && *req.Kind != cred.Kind {
 		return nil, fmt.Errorf("credential kind is immutable")
+	}
+	if req.Description != nil {
+		cred.Description = *req.Description
 	}
 	secrets := m.k8s.CoreV1().Secrets(m.namespace)
 	secret, err := secrets.Get(ctx, objectName(id), metav1.GetOptions{})
@@ -370,9 +379,6 @@ func (m *Manager) Update(ctx context.Context, id string, req UpdateRequest) (*Cr
 			data[corev1.DockerConfigJsonKey] = []byte(GenerateDockerConfigJSON(cred.RegistryServer, u, p))
 		}
 	case KindFile:
-		if req.Description != nil {
-			cred.Description = *req.Description
-		}
 		if req.FileName != nil {
 			cred.FileName = *req.FileName
 		}
