@@ -632,7 +632,18 @@ func (s *Server) handleSaveInstanceAsTemplate(w http.ResponseWriter, r *http.Req
 		create.RestoreConfigFromID = ""
 		create.RestoreConfigFrom = ""
 	}
-	raw, err := json.Marshal(create)
+	createFields, err := json.Marshal(create)
+	if err != nil {
+		writeError(w, 500, err)
+		return
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(createFields, &fields); err != nil {
+		writeError(w, 500, err)
+		return
+	}
+	delete(fields, "name")
+	raw, err := json.Marshal(fields)
 	if err != nil {
 		writeError(w, 500, err)
 		return

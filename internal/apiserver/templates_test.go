@@ -404,3 +404,24 @@ func TestTemplateRenameFreesOldClaimAndCaseOnlyFailureKeepsClaim(t *testing.T) {
 		t.Fatal("case-only failed rename deleted original name claim")
 	}
 }
+
+func TestSaveInstanceAsTemplateRouter(t *testing.T) {
+	f := newOwnershipTestServer(t)
+	scheme := runtime.NewScheme()
+	_ = v1alpha1.AddToScheme(scheme)
+	_ = corev1.AddToScheme(scheme)
+	f.SetTemplateClient(fake.NewClientBuilder().WithScheme(scheme).Build(), ownershipTestNS)
+	f.provisioner.SetAgentSettings(f.agentSettings)
+	f.agentSettings.SetDefaultToolsImage("example.com/agent-tools", "test")
+	f.agentSettings.SetDefaultRuntimeImage("example.com/agent-runtime", "test")
+	f.authMode = AuthModeLocal
+	f.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:alice", Role: "user", Via: "local"}}
+	f.addInstance(t, "agent", "bcdfghjklmnp", "local:alice")
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/instances/bcdfghjklmnp/save-as-template", strings.NewReader(`{"name":"Saved agent"}`))
+	req.Header.Set("Content-Type", "application/json")
+	f.mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("save-as-template status=%d want 201: %s", rec.Code, rec.Body.String())
+	}
+}
