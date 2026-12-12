@@ -444,7 +444,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     llmSetDefaultTouched.current = false;
     setHostTouched(NO_HOSTS_TOUCHED);
     setHostExposed({ ingress: false });
-    setActiveStep(instance && !templateMode ? 5 : 0);
+    setActiveStep(templateMode?.initialStep ? STEPS.findIndex((step) => step.id === templateMode.initialStep) : instance && !templateMode ? 5 : 0);
     setNameTouched(false);
     setVisitedSteps(new Set(["agent"]));
     setCredsLoaded(false);
@@ -2157,7 +2157,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       <SaveAsTemplateDialog open={saveAsOpen} onOpenChange={setSaveAsOpen} instanceId={editingId || undefined} user={user} payload={() => buildTemplatePayload({ name: "Setup", instance: buildPayload(true), modes: {}, parameters: [] })} onCreated={(template, openParameters) => {
         if (openParameters) setCreatedTemplate(template);
       }}/>
-      {createdTemplate && <InstanceDialog open onOpenChange={(next) => !next && setCreatedTemplate(null)} user={user} templateMode={{ template: createdTemplate, onSaved: async (payload) => { const updated = await api.updateTemplate(createdTemplate.id, payload); setCreatedTemplate(null); return updated; }}}/>}
+      {createdTemplate && <InstanceDialog open onOpenChange={(next) => !next && setCreatedTemplate(null)} user={user} instance={{ spec: createdTemplate.instance }} templateMode={{ template: createdTemplate, initialStep: "parameters", onSaved: async (payload) => { const updated = await api.updateTemplate(createdTemplate.id, payload); setCreatedTemplate(null); return updated; }}}/>}
       <ToolboxImagePicker
         open={toolboxPickerOpen}
         onOpenChange={setToolboxPickerOpen}

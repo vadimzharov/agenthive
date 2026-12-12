@@ -25,6 +25,7 @@ import { TagChips } from "./TagChips";
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from "./ui/dropdown-menu";
 import { formatCPUCell, formatMemory, memoryBarModel, sparklineCoordinates } from "./metrics/usage.js";
 import { SaveAsTemplateDialog } from "./templates/SaveAsTemplateDialog.jsx";
+import { InstanceDialog } from "./InstanceDialog.jsx";
 
 export function InstanceTable({ instances, loading, error, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart, canEdit, onRunTask, onOpenAgentTab, onTagsSaved, onTagClick, filtersActive, onClearFilters, metricsRows, user }) {
   const canEditFn = typeof canEdit === "function" ? canEdit : null;
@@ -109,6 +110,7 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
   const [tagError, setTagError] = useState("");
   const [savingTags, setSavingTags] = useState(false);
   const [saveAsTemplateOpen, setSaveAsTemplateOpen] = useState(false);
+  const [createdTemplate, setCreatedTemplate] = useState(null);
 
   async function saveTags(event) {
     event.preventDefault();
@@ -349,7 +351,8 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
           </form>
         </DialogContent>
       </Dialog>
-      <SaveAsTemplateDialog open={saveAsTemplateOpen} onOpenChange={setSaveAsTemplateOpen} instanceId={inst.spec.id} user={user}/>
+      <SaveAsTemplateDialog open={saveAsTemplateOpen} onOpenChange={setSaveAsTemplateOpen} instanceId={inst.spec.id} user={user} onCreated={(template, openParameters) => openParameters && setCreatedTemplate(template)}/>
+      {createdTemplate && <InstanceDialog open onOpenChange={(next) => !next && setCreatedTemplate(null)} user={user} instance={{ spec: createdTemplate.instance }} templateMode={{ template: createdTemplate, initialStep: "parameters", onSaved: async (payload) => { const updated = await api.updateTemplate(createdTemplate.id, payload); setCreatedTemplate(null); return updated; }}}/>}
 
       <Dialog open={transferOpen} onOpenChange={setTransferOpen}>
         <DialogContent>
