@@ -110,13 +110,16 @@ export function ImagesPage({ onNavigate, buildId }) {
   }
 
   if (buildId) {
-    return <BuildPage
-      id={buildId}
-      onBack={() => { setTab("Builds"); onNavigate({ type: "images" }); }}
-      onBuildAgain={async (recipeName) => { const recipe = await api.getImageRecipe(recipeName); setBuilding(recipe); onNavigate({ type: "images" }); }}
-      onOpenRecipe={async (recipeName, line) => { const recipe = await api.getImageRecipe(recipeName); setFailingLine(line || null); setSelected(recipe); onNavigate({ type: "images" }); }}
-      onAddToCatalog={setAddBuild}
-    />;
+    return <>
+      <BuildPage
+        id={buildId}
+        onBack={() => { setTab("Builds"); onNavigate({ type: "images" }); }}
+        onBuildAgain={async (recipeName) => { const recipe = await api.getImageRecipe(recipeName); setBuilding(recipe); onNavigate({ type: "images" }); }}
+        onOpenRecipe={async (recipeName, line) => { const recipe = await api.getImageRecipe(recipeName); setFailingLine(line || null); setSelected(recipe); onNavigate({ type: "images" }); }}
+        onAddToCatalog={setAddBuild}
+      />
+      {addBuild && <AddToolboxDialog build={addBuild} images={toolboxCatalog} onClose={() => setAddBuild(null)} onSave={saveToolboxCatalog} />}
+    </>;
   }
   return (
     <div className="max-w-6xl mx-auto space-y-4">
