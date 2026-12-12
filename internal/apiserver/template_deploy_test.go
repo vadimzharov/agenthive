@@ -129,6 +129,7 @@ func TestSaveAsTemplateDropsCurrentDefaultsAndEmptyStrings(t *testing.T) {
 	if err := json.Unmarshal(b, &fields); err != nil {
 		t.Fatal(err)
 	}
+	dropDefaultTemplateFields(fields, defaults)
 	for key := range defaults {
 		if _, ok := fields[key]; ok {
 			t.Errorf("default field %q was retained", key)

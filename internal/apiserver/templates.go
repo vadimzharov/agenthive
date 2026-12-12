@@ -630,6 +630,7 @@ func (s *Server) handleSaveInstanceAsTemplate(w http.ResponseWriter, r *http.Req
 		writeError(w, 500, err)
 		return
 	}
+	dropDefaultTemplateFields(fields, defaults)
 	delete(fields, "name")
 	raw, err := json.Marshal(fields)
 	if err != nil {
@@ -704,16 +705,6 @@ func createRequestFromStored(spec instances.StoredSpec, defaults map[string]stri
 			delete(fields, key)
 		}
 	}
-	for key, raw := range fields {
-		var value string
-		if json.Unmarshal(raw, &value) == nil && value == "" {
-			delete(fields, key)
-			continue
-		}
-		if defaultValue, ok := defaults[key]; ok && string(raw) == marshalJSONString(defaultValue) {
-			delete(fields, key)
-		}
-	}
 	// The capabilities map is canonical. Older persisted specs may also
 	// include legacy flat aliases that CreateRequest accepts for migration.
 	for _, key := range []string{"codeServerEnabled", "browserEnabled", "browserHeadlessEnabled", "opencodeTerminalEnabled", "buildkitEnabled", "registryEnabled", "k8sSandboxEnabled", "k8sAwarenessEnabled", "terminalEnabled", "toolboxEnabled"} {
@@ -757,9 +748,16 @@ func createRequestFromStored(spec instances.StoredSpec, defaults map[string]stri
 	return req, nil
 }
 
-func marshalJSONString(value string) string {
-	b, _ := json.Marshal(value)
-	return string(b)
+func dropDefaultTemplateFields(fields map[string]json.RawMessage, defaults map[string]string) {
+	for key, raw := range fields {
+		var value string
+		if json.Unmarshal(raw, &value) != nil {
+			continue
+		}
+		if value == "" || value == defaults[key] && defaults[key] != "" {
+			delete(fields, key)
+		}
+	}
 }
 func runtimeJSON(b []byte) (j apiextensionsv1.JSON) { j.Raw = append([]byte(nil), b...); return }
 func (s *Server) handleUpdateTemplate(w http.ResponseWriter, r *http.Request) {
