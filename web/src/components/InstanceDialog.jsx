@@ -45,6 +45,7 @@ import { AgentPicker } from "./AgentPicker.jsx";
 import { eventTargetIsAgentPickerPopup, resolveSelectionForMode } from "../lib/agentPicker.js";
 import { ParametersStep } from "./templates/ParametersStep";
 import { templateInstanceToForm } from "./templates/templateForm.js";
+import { specToForm } from "./instance-dialog/specToForm.js";
 import { buildTemplatePayload } from "./templates/templatePayload.js";
 
 const NONE = "__none__";
@@ -534,43 +535,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
 
     if (instance) {
       const s = instance.spec;
-      const initialForm = templateMode ? templateInstanceToForm(s, EMPTY_FORM) : {
-        ...EMPTY_FORM,
-        tags: s.tags || [],
-        name: s.name,
-        deletionProtection: s.deletionProtection === true,
-        agentType: s.agentType || "opencode",
-        runtimeClassName: s.runtimeClassName || NONE,
-        readOnlyRootFilesystem: s.readOnlyRootFilesystem === true,
-        mode: s.mode || "persistent",
-        taskInstructions: s.taskInstructions || "",
-        imageRepository: s.imageRepository || "",
-        imageTag: s.imageTag || "",
-        toolsImageRepository: s.toolsImageRepository || "",
-        toolsImageTag: s.toolsImageTag || "",
-        storageConfigSize: s.storageConfigSize || "",
-        storageDataSize: s.storageDataSize || "",
-        storageWorkspaceSize: s.storageWorkspaceSize || "",
-        resourceRequestsCpu: s.resourceRequestsCpu || "",
-        resourceRequestsMemory: s.resourceRequestsMemory || "",
-        resourceLimitsMemory: s.resourceLimitsMemory || "",
-        volumeRetentionPolicy: s.volumeRetentionPolicy || "",
-        ingressHost: s.ingressHost || "",
-        opencodeConfigJson: s.opencodeConfigJson || "",
-        llmBaseUrl: s.llmBaseUrl || "",
-        llmModels: (s.llmModels || []).join("\n"),
-        llmSetDefault: s.llmSetDefault === true,
-        sshCredentialId: s.sshCredentialId || s.sshCredentialName || NONE,
-        sshCredentialName: s.sshCredentialName || NONE,
-        envCredentialIds: s.envCredentialIds || s.envCredentialNames || [],
-        envCredentialNames: s.envCredentialNames || [],
-        fileCredentialIds: s.fileCredentialIds || s.fileCredentialNames || [],
-        fileCredentialNames: s.fileCredentialNames || [],
-        customEnv: (s.env || []).map(({ name, value }) => ({ name, value })),
-        nodeSelectorRows: Object.entries(s.nodeSelector || {}).map(([key, value]) => ({ key, value })),
-        tolerations: (s.tolerations || []).map((t) => ({ key: t.key || "", operator: t.operator || "Equal", value: t.value || "", effect: t.effect || "", tolerationSeconds: t.tolerationSeconds == null ? "" : String(t.tolerationSeconds) })),
-        customSkills: s.customSkills || [],
-      };
+      const initialForm = templateMode ? templateInstanceToForm(s, EMPTY_FORM) : specToForm(s, EMPTY_FORM, NONE);
       if (templateMode) {
         initialForm.name = "";
         setTemplateDetails({ name: templateMode.template?.name || "", description: templateMode.template?.description || "", shared: templateMode.template?.shared === true });
