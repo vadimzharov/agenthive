@@ -24,6 +24,7 @@ func TestTemplateDecodeRejectsInvalidShape(t *testing.T) {
 		{"unknown parameter", `{"name":"x","instance":{"agentType":"claude"},"parameters":[{"field":"unknown"}]}`},
 		{"duplicate parameter", `{"name":"x","instance":{"agentType":"claude"},"parameters":[{"field":"tags"},{"field":"tags"}]}`},
 		{"allowed on tags", `{"name":"x","instance":{"agentType":"claude"},"parameters":[{"field":"tags","allowed":[{"url":"git@example.com:x"}]}]}`},
+		{"invalid allowed repo URL", `{"name":"x","instance":{"agentType":"claude"},"parameters":[{"field":"repos","allowed":[{"url":"https://example.com/repo.git"}]}]}`},
 		{"task requires instructions", `{"name":"x","instance":{"mode":"task"}}`},
 		{"optional task parameter is insufficient", `{"name":"x","instance":{"mode":"task"},"parameters":[{"field":"taskInstructions"}]}`},
 		{"server password", `{"name":"x","instance":{"agentType":"claude","serverPassword":"not-stored"}}`},
@@ -162,7 +163,7 @@ func TestCredentialDeleteNamesOnlyVisibleTemplateReferences(t *testing.T) {
 		cred, owner, templateOwner, name string
 		want                             int
 		visible                          bool
-	}{{"visible", "local:alice", "local:alice", "Alice template", 409, true}, {"hidden", "local:alice", "local:bob", "Bob private template", 204, false}} {
+	}{{"visible", "local:alice", "local:alice", "Alice template", 409, true}, {"hidden", "local:alice", "local:bob", "Bob private template", 409, false}} {
 		cred, err := f.creds.Create(actor.With(context.Background(), tc.owner), credentials.CreateRequest{Name: tc.cred, Kind: credentials.KindEnv, EnvValues: map[string]string{"EXAMPLE_TOKEN": "placeholder"}})
 		if err != nil {
 			t.Fatal(err)
@@ -184,5 +185,28 @@ func TestCredentialDeleteNamesOnlyVisibleTemplateReferences(t *testing.T) {
 		if !tc.visible && strings.Contains(rec.Body.String(), tc.name) {
 			t.Fatalf("conflict leaked hidden template: %s", rec.Body.String())
 		}
+		if !tc.visible && !strings.Contains(rec.Body.String(), "and 1 other template(s)") {
+			t.Fatalf("hidden template conflict count missing: %s", rec.Body.String())
+		}
+	}
+}
+
+func TestCustomSkillDeleteBlockedByTemplate(t *testing.T) {
+	f := newOwnershipTestServer(t)
+	scheme := runtime.NewScheme()
+	_ = v1alpha1.AddToScheme(scheme)
+	_ = corev1.AddToScheme(scheme)
+	c := fake.NewClientBuilder().WithScheme(scheme).Build()
+	f.SetTemplateClient(c, ownershipTestNS)
+	f.authMode = AuthModeLocal
+	f.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:root", Role: "admin", Via: "local"}}
+	tpl := &v1alpha1.AgentTemplate{ObjectMeta: metav1.ObjectMeta{Name: "tpl-skill", Namespace: ownershipTestNS}, Spec: v1alpha1.AgentTemplateSpec{Name: "Skill user", Owner: "local:alice", Instance: runtimeJSON([]byte(`{"agentType":"claude","customSkills":["review"]}`))}}
+	if err := c.Create(context.Background(), tpl); err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	f.mux.ServeHTTP(rec, httptest.NewRequest("DELETE", "/api/custom-skills/review", nil))
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("skill delete status=%d want 409: %s", rec.Code, rec.Body.String())
 	}
 }
