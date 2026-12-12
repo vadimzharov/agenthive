@@ -35,7 +35,12 @@ export function buildTemplateDeployBody(template, name, values = {}) {
         const match = allowed.find((item) => item.url === repo.url);
         if (match?.branch) repo.ref = match.branch;
       }
-      parameters.repos = [repo];
+      if (allowed.length && repo.url) {
+          const match = allowed.find((item) => item.url === repo.url);
+          parameters.repos = [{ url: repo.url, ...(match?.branch ? { ref: match.branch } : {}) }];
+        } else if (repo.url) {
+          parameters.repos = [{ url: repo.url, ...(repo.ref ? { ref: repo.ref } : {}) }];
+        }
     } else if (field === "tags") {
       parameters.tags = Array.isArray(value) ? value : value.split(",").map((tag) => tag.trim()).filter(Boolean);
     } else {
