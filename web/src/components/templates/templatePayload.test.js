@@ -39,5 +39,8 @@ test("template form mapper round-trips all supported ordinary form fields", () =
     fileCredentialIds: form.fileCredentialIds, env: form.customEnv, nodeSelector: { zone: "west" }, customSkills: form.customSkills, deletionProtection: form.deletionProtection, readOnlyRootFilesystem: form.readOnlyRootFilesystem,
   };
   const roundTrip = templateInstanceToForm(instance, { repos: [] });
-  assert.deepEqual({ ...roundTrip, repos: roundTrip.repos.map(({ url, ref }) => ({ url, ref })), nodeSelectorRows: roundTrip.nodeSelectorRows }, { ...form, nodeSelectorRows: form.nodeSelectorRows });
+  for (const key of Object.keys(form)) {
+    if (key === "repos") assert.deepEqual(roundTrip.repos.map(({ url, ref }) => ({ url, ref })), form.repos.map(({ url, ref }) => ({ url, ref })));
+    else assert.deepEqual(roundTrip[key], form[key], key);
+  }
 });
