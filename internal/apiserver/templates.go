@@ -423,6 +423,11 @@ func (s *Server) templateVisible(r *http.Request, t v1alpha1.AgentTemplate) bool
 	return roleFromContext(r.Context()) == "admin" || t.Spec.Shared || builtintemplates.IsBuiltIn(&t) || instances.EffectiveOwner(t.Spec.Owner) == instances.EffectiveOwner(id.Subject)
 }
 
+func hiddenTemplateUsableByRequest(r *http.Request) bool {
+	id := identityFromContext(r.Context())
+	return id.APIKeyScope != "instance" && roleFromContext(r.Context()) == "admin"
+}
+
 type templateDeployBody struct {
 	Name       string                     `json:"name"`
 	Template   string                     `json:"template"`
@@ -703,7 +708,7 @@ func (s *Server) decodeCreateRequest(w http.ResponseWriter, r *http.Request) (in
 	if byID {
 		var err error
 		tpl, err = s.getTemplate(r.Context(), "tpl-"+body.TemplateID)
-		if apierrors.IsNotFound(err) || err == nil && (builtintemplates.IsHidden(tpl) && roleFromContext(r.Context()) != "admin" || !s.templateVisible(r, *tpl)) {
+		if apierrors.IsNotFound(err) || err == nil && (builtintemplates.IsHidden(tpl) && !hiddenTemplateUsableByRequest(r) || !s.templateVisible(r, *tpl)) {
 			writeError(w, 404, errors.New("template not found"))
 			return instances.CreateRequest{}, false
 		}
@@ -724,7 +729,7 @@ func (s *Server) decodeCreateRequest(w http.ResponseWriter, r *http.Request) (in
 		for _, item := range list.Items {
 			if strings.EqualFold(item.Spec.Name, body.Template) {
 				if builtintemplates.IsBuiltIn(&item) {
-					if !builtintemplates.IsHidden(&item) || roleFromContext(r.Context()) == "admin" {
+					if !builtintemplates.IsHidden(&item) || hiddenTemplateUsableByRequest(r) {
 						builtins = append(builtins, item)
 					}
 					continue
@@ -887,7 +892,7 @@ func (s *Server) handleListTemplates(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for _, t := range list.Items {
-		if builtintemplates.IsHidden(&t) && !admin {
+		if builtintemplates.IsHidden(&t) && !hiddenTemplateUsableByRequest(r) {
 			continue
 		}
 		if instanceKey {
@@ -923,7 +928,7 @@ func (s *Server) handleGetTemplate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	t, err := s.getTemplate(r.Context(), "tpl-"+r.PathValue("id"))
-	if apierrors.IsNotFound(err) || err == nil && (builtintemplates.IsHidden(t) && roleFromContext(r.Context()) != "admin" || !s.templateVisible(r, *t)) {
+	if apierrors.IsNotFound(err) || err == nil && (builtintemplates.IsHidden(t) && !hiddenTemplateUsableByRequest(r) || !s.templateVisible(r, *t)) {
 		writeError(w, 404, errors.New("template not found"))
 		return
 	}
@@ -1024,20 +1029,7 @@ func (s *Server) handleSaveInstanceAsTemplate(w http.ResponseWriter, r *http.Req
 			writeError(w, 500, err)
 			return
 		}
-		match := ""
-		for _, image := range images {
-			if image.Repository == spec.ToolsImageRepository && image.Tag == spec.ToolsImageTag || spec.ToolsImageRepository == "" && spec.ToolsImageTag == "" && image.IsDefault {
-				match = image.Name
-				break
-			}
-		}
-		if match == "" {
-			writeError(w, 400, errors.New("choose a toolbox image from the Harness catalog before saving this template"))
-			return
-		}
-		settings["image"], _ = json.Marshal(match)
-		create.Capabilities["toolbox"], _ = json.Marshal(settings)
-		create.ToolsImageRepository, create.ToolsImageTag = "", ""
+		normalizeTemplateToolbox(&create, images)
 	}
 	if body.Shared {
 		create.RestoreConfigFromID = ""
@@ -1310,6 +1302,34 @@ func templateDeleteConflictMessage(visible []string, hidden int) string {
 	return message
 }
 
+func normalizeTemplateToolbox(create *instances.CreateRequest, images []instances.HarnessToolImage) {
+	raw, ok := create.Capabilities["toolbox"]
+	if !ok {
+		return
+	}
+	var settings map[string]json.RawMessage
+	if json.Unmarshal(raw, &settings) != nil || settings == nil {
+		return
+	}
+	var match *instances.HarnessToolImage
+	for _, image := range images {
+		if image.Repository == create.ToolsImageRepository && image.Tag == create.ToolsImageTag || create.ToolsImageRepository == "" && create.ToolsImageTag == "" && image.IsDefault {
+			match = &image
+			break
+		}
+	}
+	if match == nil {
+		return
+	}
+	if match.IsDefault {
+		delete(settings, "image")
+	} else {
+		settings["image"], _ = json.Marshal(match.Name)
+	}
+	create.ToolsImageRepository, create.ToolsImageTag = "", ""
+	create.Capabilities["toolbox"], _ = json.Marshal(settings)
+}
+
 func (s *Server) handleResetTemplate(w http.ResponseWriter, r *http.Request) {
 	if !s.templateClientOrFail(w) {
 		return
@@ -1366,12 +1386,16 @@ func (s *Server) handleSetTemplateHidden(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	var body struct {
-		Hidden bool `json:"hidden"`
+		Hidden *bool `json:"hidden"`
 	}
 	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
 	d.DisallowUnknownFields()
 	if err := d.Decode(&body); err != nil {
 		writeError(w, 400, err)
+		return
+	}
+	if body.Hidden == nil {
+		writeError(w, http.StatusBadRequest, errors.New("hidden is required"))
 		return
 	}
 	t, err := s.getTemplate(r.Context(), "tpl-"+r.PathValue("id"))
@@ -1387,7 +1411,7 @@ func (s *Server) handleSetTemplateHidden(w http.ResponseWriter, r *http.Request)
 		writeError(w, 400, errors.New("visibility can only be changed for built-in templates"))
 		return
 	}
-	if body.Hidden {
+	if *body.Hidden {
 		used, hidden, err := s.templateOrchestratorUsage(r, strings.TrimPrefix(t.Name, "tpl-"))
 		if err != nil {
 			writeError(w, 500, err)
@@ -1401,7 +1425,7 @@ func (s *Server) handleSetTemplateHidden(w http.ResponseWriter, r *http.Request)
 	if t.Annotations == nil {
 		t.Annotations = map[string]string{}
 	}
-	if body.Hidden {
+	if *body.Hidden {
 		t.Annotations[builtintemplates.HiddenAnnotation] = "true"
 	} else {
 		delete(t.Annotations, builtintemplates.HiddenAnnotation)

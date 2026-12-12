@@ -51,7 +51,7 @@ import { specToForm } from "./instance-dialog/specToForm.js";
 import { buildTemplatePayload, templateInstanceWithToolboxName } from "./templates/templatePayload.js";
 import { TemplatePicker } from "./templates/TemplatePicker.jsx";
 import { TemplateFill } from "./templates/TemplateFill.jsx";
-import { buildTemplateDeployBody, missingRequiredTemplateCredentials, templateUseReason } from "./templates/templateUse.js";
+import { buildTemplateDeployBody, initialTemplateParameters, missingRequiredTemplateCredentials, templateUseReason } from "./templates/templateUse.js";
 import { customiseTemplate } from "./templates/templateCustomise.js";
 import { SaveAsTemplateDialog } from "./templates/SaveAsTemplateDialog.jsx";
 
@@ -772,7 +772,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   function buildTemplateInstancePayload() {
     const payload = buildPayload(true);
     const selected = harnessToolImages.find((image) => image.name === selectedHarnessImage);
-    return templateInstanceWithToolboxName(payload, selected?.name || "");
+    return templateInstanceWithToolboxName(payload, selected);
   }
 
   function buildPayload(forCreate) {
@@ -1320,7 +1320,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         {createView === "template" ? <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
           <div className="flex items-center gap-3 px-5 pt-4"><h2 className="shrink-0 text-[17px] font-semibold">New instance</h2><div className="inline-flex rounded-md border border-border p-0.5"><button type="button" className="rounded px-2 py-1 text-xs text-muted-foreground" onClick={() => setCreateView("blank")}>Blank</button><button type="button" className="rounded bg-accent/15 px-2 py-1 text-xs text-accent">From template</button></div><span className="ml-auto"/></div>
           <div className="min-h-0 flex-1 overflow-y-auto p-5">
-          {selectedTemplate ? <TemplateFill template={selectedTemplate} name={form.name} onNameChange={(name) => setForm((current) => ({ ...current, name }))} values={templateValues} onValuesChange={setTemplateValues} onChangeTemplate={() => setSelectedTemplate(null)} reason={templateBlockedReason} nameError={error?.startsWith("An agent named") ? error : ""} credentials={creds} gateways={llmEndpoints} showRequiredErrors={showTemplateRequiredErrors}/> : <><h2 className="mb-1 text-base font-semibold">Pick a template</h2><p className="mb-4 text-sm text-muted-foreground">The template decides the setup. You give the agent a name and fill in its open fields.</p><TemplatePicker templates={availableTemplates} user={user} gatingSettings={gatingSettings} toolboxImages={harnessToolImages} selectedId={selectedTemplate?.id} onSelect={(template) => { setTemplateValues({}); setShowTemplateRequiredErrors(false); setSelectedTemplate(template); }}/></>}
+          {selectedTemplate ? <TemplateFill template={selectedTemplate} name={form.name} onNameChange={(name) => setForm((current) => ({ ...current, name }))} values={templateValues} onValuesChange={setTemplateValues} onChangeTemplate={() => setSelectedTemplate(null)} reason={templateBlockedReason} nameError={error?.startsWith("An agent named") ? error : ""} credentials={creds} gateways={llmEndpoints} showRequiredErrors={showTemplateRequiredErrors}/> : <><h2 className="mb-1 text-base font-semibold">Pick a template</h2><p className="mb-4 text-sm text-muted-foreground">The template decides the setup. You give the agent a name and fill in its open fields.</p><TemplatePicker templates={availableTemplates} user={user} gatingSettings={gatingSettings} toolboxImages={harnessToolImages} selectedId={selectedTemplate?.id} onSelect={(template) => { setTemplateValues(initialTemplateParameters(template)); setShowTemplateRequiredErrors(false); setSelectedTemplate(template); }}/></>}
           {error && !error.startsWith("An agent named") && <p role="alert" className="mt-3 text-sm text-destructive">{error}</p>}
           </div><div className="flex justify-end gap-2 border-t border-border px-5 py-3"><Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>Cancel</Button>{selectedTemplate && <Button type="button" variant="secondary" onClick={customiseCurrentTemplate}>Customise…</Button>}<Button type="submit" disabled={submitting || !selectedTemplate || !!templateBlockedReason}>{submitting ? "Checking…" : "Create"}</Button></div>
         </form> : <form onSubmit={handleSubmit} className="sm:flex sm:min-h-0 sm:flex-1 sm:flex-col">

@@ -37,11 +37,24 @@ func TestHiddenBuiltInCannotDeployByIDOrName(t *testing.T) {
 		t.Fatal("admin could not deploy hidden built-in")
 	}
 	keyReq := httptest.NewRequest(http.MethodPost, "/api/instances", strings.NewReader(`{"name":"dev","templateId":"builtin-developer"}`))
-	keyReq = keyReq.WithContext(withIdentity(keyReq.Context(), Identity{Via: "api-key", APIKeyScope: "instance", Instance: "parent"}, "user"))
+	keyReq = keyReq.WithContext(withIdentity(keyReq.Context(), Identity{Subject: "local:admin", Role: "admin", Via: "api-key", APIKeyScope: "instance", Instance: "parent"}, "admin"))
 	s.instanceKeyResolver = fixedInstanceKeyResolver{resolution: InstanceKeyResolution{Exists: true, Enabled: true, ChildrenSource: "templates", ChildTemplates: []string{"builtin-developer"}}}
 	keyResponse := httptest.NewRecorder()
 	if _, ok := s.decodeCreateRequest(keyResponse, keyReq); ok || keyResponse.Code != http.StatusNotFound {
 		t.Fatalf("orchestrator key deployed hidden template: ok=%v status=%d body=%s", ok, keyResponse.Code, keyResponse.Body.String())
+	}
+	for _, templateField := range []string{`"templateId":"builtin-developer"`, `"template":"Developer"`} {
+		req := httptest.NewRequest(http.MethodPost, "/api/instances", strings.NewReader(`{"name":"dev",`+templateField+`}`)).WithContext(keyReq.Context())
+		response := httptest.NewRecorder()
+		if _, ok := s.decodeCreateRequest(response, req); ok || response.Code != http.StatusNotFound {
+			t.Errorf("admin-owned orchestrator key deployed hidden template via %s: ok=%v status=%d body=%s", templateField, ok, response.Code, response.Body.String())
+		}
+	}
+	listReq := httptest.NewRequest(http.MethodGet, "/api/templates", nil).WithContext(keyReq.Context())
+	listResponse := httptest.NewRecorder()
+	s.handleListTemplates(listResponse, listReq)
+	if listResponse.Code != http.StatusOK || strings.Contains(listResponse.Body.String(), "builtin-developer") {
+		t.Fatalf("admin-owned orchestrator key listed hidden template: status=%d body=%s", listResponse.Code, listResponse.Body.String())
 	}
 }
 
@@ -100,6 +113,51 @@ func TestEveryBuiltInSeedPassesTemplateValidation(t *testing.T) {
 		if !ok || !s.validateTemplateCreate(w, r, request) {
 			t.Errorf("seed %s failed real template validation: status=%d body=%s", seed.ID, w.Code, w.Body.String())
 		}
+	}
+}
+
+func TestSetTemplateHiddenRequiresField(t *testing.T) {
+	scheme := runtime.NewScheme()
+	_ = v1alpha1.AddToScheme(scheme)
+	template := &v1alpha1.AgentTemplate{ObjectMeta: metav1.ObjectMeta{Name: "tpl-builtin-developer", Namespace: "agenthive", Annotations: map[string]string{builtintemplates.BuiltInAnnotation: "true"}}}
+	s := &Server{templateClient: fake.NewClientBuilder().WithScheme(scheme).WithObjects(template).Build(), definitionNS: "agenthive"}
+	req := httptest.NewRequest(http.MethodPut, "/api/templates/builtin-developer/hidden", strings.NewReader(`{}`)).WithContext(withIdentity(context.Background(), Identity{Subject: "local:admin", Role: "admin", Via: "local"}, "admin"))
+	req.SetPathValue("id", "builtin-developer")
+	rec := httptest.NewRecorder()
+	s.handleSetTemplateHidden(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("empty hidden request status=%d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestNormalizeTemplateToolboxCatalogDefaultCustomAndUnknown(t *testing.T) {
+	images := []instances.HarnessToolImage{
+		{Name: "Minimal", Repository: "tools/minimal", Tag: "v2", IsDefault: true},
+		{Name: "Kubernetes", Repository: "tools/kubernetes", Tag: "v1"},
+	}
+	newCreate := func(repository, tag string) instances.CreateRequest {
+		return instances.CreateRequest{ToolsImageRepository: repository, ToolsImageTag: tag, Capabilities: map[string]json.RawMessage{"toolbox": json.RawMessage(`{"delivery":"copy"}`)}}
+	}
+	custom := newCreate("tools/kubernetes", "v1")
+	normalizeTemplateToolbox(&custom, images)
+	var customSettings map[string]any
+	_ = json.Unmarshal(custom.Capabilities["toolbox"], &customSettings)
+	if customSettings["image"] != "Kubernetes" || custom.ToolsImageRepository != "" || custom.ToolsImageTag != "" {
+		t.Fatalf("catalog image was not stored by name: request=%+v settings=%v", custom, customSettings)
+	}
+	defaultCreate := newCreate("tools/minimal", "v2")
+	normalizeTemplateToolbox(&defaultCreate, images)
+	var defaultSettings map[string]any
+	_ = json.Unmarshal(defaultCreate.Capabilities["toolbox"], &defaultSettings)
+	if _, exists := defaultSettings["image"]; exists || defaultCreate.ToolsImageRepository != "" || defaultCreate.ToolsImageTag != "" {
+		t.Fatalf("default image was pinned: request=%+v settings=%v", defaultCreate, defaultSettings)
+	}
+	unknown := newCreate("custom/tools", "legacy")
+	normalizeTemplateToolbox(&unknown, images)
+	var unknownSettings map[string]any
+	_ = json.Unmarshal(unknown.Capabilities["toolbox"], &unknownSettings)
+	if unknown.ToolsImageRepository != "custom/tools" || unknown.ToolsImageTag != "legacy" || unknownSettings["image"] != nil {
+		t.Fatalf("unknown image was not preserved as repository and tag: request=%+v settings=%v", unknown, unknownSettings)
 	}
 }
 

@@ -27,6 +27,13 @@ test("template payload strips agent names, hosts, passwords, and credential name
   assert.deepEqual(payload.instance, { capabilities: { browser: { browser: {} } } });
 });
 
+test("toolbox images keep unknown custom images and do not pin the catalog default", () => {
+  const custom = { toolsImageRepository: "custom/tools", toolsImageTag: "old", capabilities: { toolbox: { delivery: "copy" } } };
+  assert.deepEqual(templateInstanceWithToolboxName(custom, null), custom);
+  assert.deepEqual(templateInstanceWithToolboxName(custom, { name: "Minimal", isDefault: true }), { capabilities: { toolbox: { delivery: "copy" } } });
+  assert.deepEqual(templateInstanceWithToolboxName(custom, { name: "Kubernetes", isDefault: false }), { capabilities: { toolbox: { delivery: "copy", image: "Kubernetes" } } });
+});
+
 test("template form mapper round-trips all supported ordinary form fields", () => {
   const form = {
     agentType: "claude", mode: "task", tags: ["team"], taskInstructions: "Do work", repos: [{ key: "r", url: "git@example.com:a/b", ref: "main" }], cloneIntoSubdir: true,

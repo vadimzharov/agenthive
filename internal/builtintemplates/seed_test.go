@@ -71,6 +71,30 @@ func TestSeededSpecHashIgnoresJSONObjectKeyOrder(t *testing.T) {
 	}
 }
 
+func TestBuiltInSeedCredentialKeysAndTriagePrompt(t *testing.T) {
+	for _, id := range []string{"developer", "agenthive-helper"} {
+		seed := seedByID(t, id)
+		if !strings.Contains(seed.YAML, "anyKeys: [LLM_API_KEY, ANTHROPIC_API_KEY, OPENAI_API_KEY]") || !strings.Contains(seed.YAML, "LLM gateway") {
+			t.Errorf("%s seed is missing LLM gateway credentials/help", id)
+		}
+	}
+	triage := seedByID(t, "k8s-triage")
+	if !strings.Contains(triage.YAML, "read-only with kubectl") || !strings.Contains(triage.YAML, "Change nothing unless the task below says so") || !strings.Contains(triage.YAML, "Problem:\n") {
+		t.Fatal("K8s triage seed does not retain read-only guidance and a Problem: prompt")
+	}
+}
+
+func seedByID(t *testing.T, id string) Seed {
+	t.Helper()
+	for _, seed := range Seeds() {
+		if seed.ID == id {
+			return seed
+		}
+	}
+	t.Fatalf("seed %q not found", id)
+	return Seed{}
+}
+
 func clientKey(t *v1alpha1.AgentTemplate) client.ObjectKey {
 	return client.ObjectKey{Namespace: t.Namespace, Name: t.Name}
 }

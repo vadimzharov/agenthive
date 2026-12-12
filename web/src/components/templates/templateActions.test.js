@@ -23,7 +23,9 @@ test("admins can manage their personal templates and auth-none ownership", () =>
 test("built-ins are admin editable, resettable, hideable, and never deletable or shareable", () => {
   const builtIn = { id: "orchestrator", builtIn: true, owner: "agenthive:builtin", shared: false };
   assert.deepEqual(templateActions(builtIn, user), { use: true, edit: false, duplicate: true, share: false, delete: false, reset: false, hide: false, show: false });
-  assert.deepEqual(templateActions(builtIn, admin), { use: true, edit: true, duplicate: true, share: false, delete: false, reset: true, hide: true, show: false });
+  assert.deepEqual(templateActions(builtIn, admin), { use: true, edit: true, duplicate: true, share: false, delete: false, reset: false, hide: true, show: false });
+  assert.equal(templateActions({ ...builtIn, edited: true }, admin).reset, true);
+  assert.equal(templateActions({ ...builtIn, newerBuiltInAvailable: true }, admin).reset, true);
   assert.equal(templateActions({ ...builtIn, hidden: true }, admin).show, true);
   assert.equal(templateActions({ ...builtIn, hidden: true }, admin).use, false);
 });

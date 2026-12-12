@@ -20,12 +20,20 @@ export function templateUseReason(template, { user, gatingSettings, toolboxImage
 
 export function groupAndSearchTemplates(templates = [], search = "") {
   const q = search.trim().toLocaleLowerCase();
-  const matches = templates.filter((t) => !q || `${t.name || ""} ${t.description || ""} ${t.instance?.agentType || ""} ${t.instance?.mode || ""}`.toLocaleLowerCase().includes(q));
+  const matches = templates.filter((t) => !t.hidden && (!q || `${t.name || ""} ${t.description || ""} ${t.instance?.agentType || ""} ${t.instance?.mode || ""}`.toLocaleLowerCase().includes(q)));
   return {
     builtIn: matches.filter((t) => t.builtIn),
     mine: matches.filter((t) => !t.builtIn && !t.shared),
     shared: matches.filter((t) => !t.builtIn && t.shared),
   };
+}
+
+export function initialTemplateParameters(template) {
+  const values = {};
+  if (template?.parameters?.some((parameter) => parameter.field === "taskInstructions") && template.instance?.taskInstructions) {
+    values.taskInstructions = template.instance.taskInstructions;
+  }
+  return values;
 }
 
 export function buildTemplateDeployBody(template, name, values = {}) {

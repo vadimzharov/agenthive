@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildSaveAsTemplateBody, buildTemplateDeployBody, gatewayToPreselect, groupAndSearchTemplates, missingRequiredTemplateCredentials, templateUseReason } from "./templateUse.js";
+import { buildSaveAsTemplateBody, buildTemplateDeployBody, gatewayToPreselect, groupAndSearchTemplates, initialTemplateParameters, missingRequiredTemplateCredentials, templateUseReason } from "./templateUse.js";
 
 test("template deploy body includes only declared parameters and applies pinned branches", () => {
   const template = { id: "tpl-1", parameters: [{ field: "repos", required: true, allowed: [{ url: "git@example.com:team/app.git", branch: "main" }] }, { field: "tags" }] };
@@ -22,12 +22,19 @@ test("template use is denied for capabilities gated in fleet settings", () => {
   assert.equal(templateUseReason(template, { user: { role: "admin" } }), "");
 });
 
-test("picker groups built-in, personal and shared templates and searches metadata", () => {
-  const groups = groupAndSearchTemplates([{ name: "Starter", builtIn: true }, { name: "One", shared: false }, { name: "Build", description: "Images", shared: true }], "images");
+test("picker groups built-in, personal and shared templates and excludes hidden entries", () => {
+  const groups = groupAndSearchTemplates([{ name: "Starter", builtIn: true }, { name: "Hidden", builtIn: true, hidden: true }, { name: "One", shared: false }, { name: "Build", description: "Images", shared: true }], "images");
   assert.equal(groups.builtIn.length, 0);
   assert.equal(groups.mine.length, 0);
   assert.equal(groups.shared[0].name, "Build");
-  assert.equal(groupAndSearchTemplates([{ name: "Starter", builtIn: true }]).builtIn[0].name, "Starter");
+  const all = groupAndSearchTemplates([{ name: "Starter", builtIn: true }, { name: "Hidden", builtIn: true, hidden: true }]);
+  assert.equal(all.builtIn.length, 1);
+  assert.equal(all.builtIn[0].name, "Starter");
+});
+
+test("template fill starts with the template's open task instructions", () => {
+  assert.deepEqual(initialTemplateParameters({ instance: { taskInstructions: "read-only first" }, parameters: [{ field: "taskInstructions", required: true }] }), { taskInstructions: "read-only first" });
+  assert.deepEqual(initialTemplateParameters({ instance: { taskInstructions: "fixed" }, parameters: [] }), {});
 });
 
 test("save-as-template body trims values and uses explicit access", () => {

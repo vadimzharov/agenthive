@@ -19,7 +19,7 @@ spec:
         - id: model
           label: Model API key
           kind: env
-          anyKeys: [ANTHROPIC_API_KEY, OPENAI_API_KEY]
-          help: Or configure a model gateway or log in from the terminal.
+          anyKeys: [LLM_API_KEY, ANTHROPIC_API_KEY, OPENAI_API_KEY]
+          help: Use an LLM gateway or log in from the terminal.
     - field: llmGateway
     - field: tags

@@ -9,7 +9,9 @@ spec:
   instance:
     agentType: claude
     mode: task
-    taskInstructions: Investigate the reported Kubernetes issue read-only first. Do not change cluster resources unless the task explicitly asks you to.
+    taskInstructions: |-
+      Investigate the Kubernetes issue read-only with kubectl and the attached kubeconfig. Change nothing unless the task below says so. Finish with the likely cause, the evidence, and a proposed fix.
+      Problem:
     capabilities:
       toolbox:
         image: Kubernetes

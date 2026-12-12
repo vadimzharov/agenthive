@@ -36,11 +36,18 @@ export function buildTemplatePayload({ name, description = "", shared = false, i
 }
 
 // Store a toolbox catalog entry by name so a later deploy resolves the current image.
-export function templateInstanceWithToolboxName(instance = {}, imageName = "") {
+export function templateInstanceWithToolboxName(instance = {}, imageEntry = null) {
   const copy = structuredClone(instance);
-  if (!copy.capabilities?.toolbox || !imageName) return copy;
-  copy.capabilities.toolbox.image = imageName;
-  delete copy.toolsImageRepository;
-  delete copy.toolsImageTag;
+  if (!copy.capabilities?.toolbox) return copy;
+  if (typeof imageEntry === "string" && imageEntry) imageEntry = { name: imageEntry };
+  if (imageEntry?.isDefault) {
+    delete copy.capabilities.toolbox.image;
+    delete copy.toolsImageRepository;
+    delete copy.toolsImageTag;
+  } else if (imageEntry?.name) {
+    copy.capabilities.toolbox.image = imageEntry.name;
+    delete copy.toolsImageRepository;
+    delete copy.toolsImageTag;
+  }
   return copy;
 }
