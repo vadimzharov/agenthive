@@ -623,7 +623,12 @@ func (s *Server) handleSaveInstanceAsTemplate(w http.ResponseWriter, r *http.Req
 		writeError(w, 403, errors.New("sharing templates requires admin"))
 		return
 	}
-	create, err := createRequestFromStored(*spec)
+	defaults, err := s.provisioner.CreateTemplateDefaults(r.Context(), spec.AgentType)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	create, err := createRequestFromStored(*spec, defaults)
 	if err != nil {
 		writeError(w, 500, err)
 		return
@@ -642,6 +647,7 @@ func (s *Server) handleSaveInstanceAsTemplate(w http.ResponseWriter, r *http.Req
 		writeError(w, 500, err)
 		return
 	}
+	dropDefaultTemplateFields(fields, defaults)
 	delete(fields, "name")
 	raw, err := json.Marshal(fields)
 	if err != nil {
@@ -684,7 +690,7 @@ func (s *Server) handleSaveInstanceAsTemplate(w http.ResponseWriter, r *http.Req
 	writeJSON(w, 201, templateOut(*t))
 }
 
-func createRequestFromStored(spec instances.StoredSpec) (instances.CreateRequest, error) {
+func createRequestFromStored(spec instances.StoredSpec, defaults map[string]string) (instances.CreateRequest, error) {
 	b, err := json.Marshal(spec)
 	if err != nil {
 		return instances.CreateRequest{}, err
@@ -758,6 +764,18 @@ func createRequestFromStored(spec instances.StoredSpec) (instances.CreateRequest
 		return req, err
 	}
 	return req, nil
+}
+
+func dropDefaultTemplateFields(fields map[string]json.RawMessage, defaults map[string]string) {
+	for key, raw := range fields {
+		var value string
+		if json.Unmarshal(raw, &value) != nil {
+			continue
+		}
+		if value == "" || value == defaults[key] && defaults[key] != "" {
+			delete(fields, key)
+		}
+	}
 }
 func runtimeJSON(b []byte) (j apiextensionsv1.JSON) { j.Raw = append([]byte(nil), b...); return }
 func (s *Server) handleUpdateTemplate(w http.ResponseWriter, r *http.Request) {

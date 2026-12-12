@@ -56,6 +56,8 @@ The same body can be sent to `POST /api/instances/check`. An orchestrator whose 
 
 The server builds the template from the agent's stored settings. Passwords, explicit hostnames, the instance name, and child lineage are omitted. A saved-config reference is kept only for a personal template. Only admins may create a shared template.
 
+Settings left at their defaults aren't pinned, so agents created later get the defaults current at that time.
+
 ```sh
 curl -sS -X POST "$AH/api/instances/<instance-id>/save-as-template" \
   -H "Authorization: Bearer $AH_TOKEN" -H 'Content-Type: application/json' \
