@@ -25,6 +25,8 @@ export function TemplatesPage({ user, onCreate }) {
   const [agentType, setAgentType] = useState("all");
   const [editing, setEditing] = useState(null);
   const [deleting, setDeleting] = useState(null);
+  const [resetting, setResetting] = useState(null);
+  const [hiding, setHiding] = useState(null);
   const [saving, setSaving] = useState(false);
   const [using, setUsing] = useState(null);
 
@@ -66,12 +68,19 @@ export function TemplatesPage({ user, onCreate }) {
     } catch (err) { setError(err.message); }
   }
   async function setHidden(template, hidden) {
-    try { const result = await api.setTemplateHidden(template.id, hidden); setTemplates((rows) => rows.map((t) => t.id === result.id ? result : t)); }
-    catch (err) { setError(err.message); }
+    const result = await api.setTemplateHidden(template.id, hidden);
+    setTemplates((rows) => rows.map((t) => t.id === result.id ? result : t));
   }
-  async function resetTemplate(template) {
-    try { const result = await api.resetTemplate(template.id); setTemplates((rows) => rows.map((t) => t.id === result.id ? result : t)); }
-    catch (err) { setError(err.message); }
+  async function resetTemplate() {
+    if (!resetting) return;
+    const result = await api.resetTemplate(resetting.id);
+    setTemplates((rows) => rows.map((t) => t.id === result.id ? result : t));
+    setResetting(null);
+  }
+  async function hideTemplate() {
+    if (!hiding) return;
+    await setHidden(hiding, true);
+    setHiding(null);
   }
   async function deleteTemplate() {
     if (!deleting) return;
@@ -97,9 +106,9 @@ export function TemplatesPage({ user, onCreate }) {
             <details className="relative inline-block ml-1"><summary aria-label={`Actions for ${t.name}`} className="inline-flex h-7 w-8 cursor-pointer list-none items-center justify-center rounded border border-border"><MoreHorizontal className="h-4 w-4"/></summary><div className="absolute right-0 z-20 mt-1 grid min-w-40 gap-1 rounded-md border border-border bg-card p-1 shadow-lg">
               <button className="rounded px-2 py-1.5 text-left text-sm hover:bg-muted" onClick={() => duplicate(t)}><Copy className="mr-1 inline h-3 w-3"/>Duplicate</button>
               {actions.share && <button className="rounded px-2 py-1.5 text-left text-sm hover:bg-muted" onClick={() => toggleSharing(t)}>{t.shared ? "Stop sharing" : "Share"}</button>}
-              {actions.reset && <button className="rounded px-2 py-1.5 text-left text-sm hover:bg-muted" onClick={() => resetTemplate(t)}><RotateCcw className="mr-1 inline h-3 w-3"/>Reset to default</button>}
-              {actions.hide && <button className="rounded px-2 py-1.5 text-left text-sm hover:bg-muted" onClick={() => setHidden(t, true)}><EyeOff className="mr-1 inline h-3 w-3"/>Hide</button>}
-              {actions.show && <button className="rounded px-2 py-1.5 text-left text-sm hover:bg-muted" onClick={() => setHidden(t, false)}><Eye className="mr-1 inline h-3 w-3"/>Show</button>}
+              {actions.reset && <button className="rounded px-2 py-1.5 text-left text-sm hover:bg-muted" onClick={() => setResetting(t)}><RotateCcw className="mr-1 inline h-3 w-3"/>Reset to default</button>}
+              {actions.hide && <button className="rounded px-2 py-1.5 text-left text-sm hover:bg-muted" onClick={() => setHiding(t)}><EyeOff className="mr-1 inline h-3 w-3"/>Hide</button>}
+              {actions.show && <button className="rounded px-2 py-1.5 text-left text-sm hover:bg-muted" onClick={() => setHidden(t, false).catch((err) => setError(err.message))}><Eye className="mr-1 inline h-3 w-3"/>Show</button>}
               {actions.delete && <button className="rounded px-2 py-1.5 text-left text-sm text-destructive hover:bg-muted" onClick={() => setDeleting(t)}><Trash2 className="mr-1 inline h-3 w-3"/>Delete</button>}
             </div></details>
           </Td></Tr>;
@@ -110,6 +119,8 @@ export function TemplatesPage({ user, onCreate }) {
     <InstanceDialog open={!!editing} onOpenChange={(open) => !open && setEditing(null)} user={user} instance={editing?.instance ? { spec: editing.instance } : null} templateMode={{ template: editing?.id ? editing : undefined, saving, onSaved: saveTemplate }}/>
     <InstanceDialog open={!!using} onOpenChange={(open) => !open && setUsing(null)} user={user} onCreate={onCreate} initialTemplate={using}/>
     <ConfirmDialog open={!!deleting} onOpenChange={(open) => !open && setDeleting(null)} title={`Delete template “${deleting?.name || ""}”?`} description={deleting?.usedBy?.length ? `Used by ${deleting.usedBy.join(", ")}.` : "Agents already created from it are not affected."} onConfirm={deleteTemplate}/>
+    <ConfirmDialog open={!!resetting} onOpenChange={(open) => !open && setResetting(null)} title={`Reset “${resetting?.name || ""}” to its default?`} description="This replaces the built-in template's description, setup, and open fields. Hidden status is preserved." confirmLabel="Reset to default" destructive={false} onConfirm={resetTemplate}/>
+    <ConfirmDialog open={!!hiding} onOpenChange={(open) => !open && setHiding(null)} title={`Hide “${hiding?.name || ""}”?`} description="The template will disappear from users' lists and cannot be deployed while hidden. You can show it again later." confirmLabel="Hide template" onConfirm={hideTemplate}/>
   </div>;
 }
 
