@@ -23,6 +23,8 @@ var k8sSandboxDescription string
 //go:embed catalogdocs/agenthive-access.md
 var agenthiveAccessDescription string
 
+const agenthiveDocsDescription = "Lets the agent read the documentation served by this AgentHive instance."
+
 // CapabilityInfo is the catalog entry for one capability.
 type CapabilityInfo struct {
 	ID                string              `json:"id"`
@@ -215,6 +217,12 @@ func AllCatalogCapabilities() []CatalogCapability {
 			summary:     "Lets this agent create, run and delete its own child agents through the AgentHive API",
 			description: agenthiveAccessDescription, docs: "/docs/use/capabilities/agenthive-access/",
 		},
+		{
+			cap: agenthiveDocsCapability{}, catalogID: "agenthive-docs", tier: "core",
+			displayName: "AgentHive docs", category: "AgentHive", hiveLabel: "DOCS",
+			summary:     "Lets this agent read the documentation served by this AgentHive instance",
+			description: agenthiveDocsDescription, docs: "/docs/",
+		},
 	}
 }
 
@@ -339,6 +347,14 @@ func (c CatalogCapability) DescribeForCatalog(isAdmin bool, gating UserFieldGati
 			{Key: "finishedChildTTL", Type: "duration", Default: json.RawMessage(`"24h"`), Label: "Finished child TTL", Help: "How long finished child agents are kept before cleanup."},
 			{Key: "apiURL", Type: "string", Default: json.RawMessage(`""`), Label: "API URL", Help: "Override the AgentHive API URL used by child agents."},
 		}
+
+	case "agenthive-docs":
+		info.Requires = &CapabilityRequires{Toolbox: true, Tools: []string{"curl", "jq"}}
+		info.Compatibility = &CapabilityCompat{AgentTypes: []string{"*"}, Modes: []string{"persistent", "task"}}
+		info.Adds = &CapabilityAdds{Sidecars: []string{}, Namespaces: []string{}, PodSecurity: "", Surfaces: []string{}}
+		info.Skill = &SkillInfo{Name: "agenthive-docs"}
+		info.Settings = []SettingSchema{}
+		info.FleetSettings = []SettingSchema{}
 	}
 
 	for i := range info.Settings {

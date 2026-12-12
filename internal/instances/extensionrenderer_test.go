@@ -713,3 +713,9 @@ func TestAgentHiveAccessIsHardcodedCatalogCapability(t *testing.T) {
 		t.Fatal("agenthive-access must not be loaded as an AgentCapability CR")
 	}
 }
+
+func TestAgentHiveDocsIsHardcodedCatalogCapability(t *testing.T) {
+	if !isHardcodedCatalogID("agenthive-docs") {
+		t.Fatal("agenthive-docs must not be loaded as an AgentCapability CR")
+	}
+}
