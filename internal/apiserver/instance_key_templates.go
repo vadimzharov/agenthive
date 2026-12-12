@@ -14,11 +14,19 @@ import (
 
 func (s *Server) instanceTemplateAllowed(r *http.Request, templateID string) (bool, bool) {
 	id := identityFromContext(r.Context())
-	if id.Via != "api-key" || id.APIKeyScope != "instance" || s.instanceKeyResolver == nil {
+	if id.Via != "api-key" || id.APIKeyScope != "instance" {
 		return false, false
 	}
-	resolved, err := s.instanceKeyResolver.ResolveInstanceKey(r.Context(), id.Instance)
-	if err != nil || !resolved.Exists || !resolved.Enabled || resolved.ChildrenSource != "templates" {
+	resolved, valid, cached := instanceKeyResolutionFromContext(r.Context())
+	if !cached {
+		if s.instanceKeyResolver == nil {
+			return false, false
+		}
+		var err error
+		resolved, err = s.instanceKeyResolver.ResolveInstanceKey(r.Context(), id.Instance)
+		valid = err == nil
+	}
+	if !valid || !resolved.Exists || !resolved.Enabled || resolved.ChildrenSource != "templates" {
 		return false, false
 	}
 	return containsString(resolved.ChildTemplates, templateID), true
