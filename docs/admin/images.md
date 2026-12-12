@@ -49,8 +49,8 @@ The side panel lets you set its description, repository, and **Base toolbox**:
 - **None: the Dockerfile has its own FROM** leaves base-image selection to
   the Dockerfile.
 
-
 ![The recipe editor with a changed Dockerfile line marked in green and the base toolbox panel](../images/images-recipe-editor.png)
+
 ### Put toolbox files where agents can use them
 
 AgentHive copies the toolbox image's `/opt/agent-tools` and
