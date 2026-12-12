@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
@@ -57,6 +58,29 @@ func TestTemplateDecodeRejectsInvalidShape(t *testing.T) {
 	}
 }
 
+func TestTemplateCredentialNeedCRDBoundsAndDecoderBounds(t *testing.T) {
+	crd, err := os.ReadFile("../../charts/agenthive/templates/crds/agenthive.io_agenttemplates.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, bound := range []string{"maxItems: 5", "maxItems: 10", "maxItems: 20", "maxLength: 40", "maxLength: 80", "maxLength: 253", "maxLength: 300", "pattern: '^[a-z0-9][a-z0-9-]*$'"} {
+		if !strings.Contains(string(crd), bound) {
+			t.Errorf("CRD is missing %q", bound)
+		}
+	}
+	cases := []string{
+		`{"name":"x","instance":{"agentType":"claude"},"parameters":[{"field":"credentials","needs":[{"id":"Bad_ID","label":"Key","kind":"env","anyKeys":["K"]}]}]}`,
+		`{"name":"x","instance":{"agentType":"claude"},"parameters":[{"field":"credentials","needs":[{"id":"one","label":"","kind":"env","anyKeys":["K"]}]}]}`,
+		`{"name":"x","instance":{"agentType":"claude"},"parameters":[{"field":"credentials"}]}`,
+	}
+	for _, body := range cases {
+		w := httptest.NewRecorder()
+		if _, ok := (&Server{}).decodeTemplateRequest(w, httptest.NewRequest("POST", "/api/templates", strings.NewReader(body))); ok || w.Code != http.StatusBadRequest {
+			t.Errorf("invalid bounds or empty credential needs accepted: %s", body)
+		}
+	}
+}
+
 func TestTemplateMissingSetupIsOnlyCoveredByDeclaredCredentialNeed(t *testing.T) {
 	if !templateHasCredentialNeed([]v1alpha1.AgentTemplateParameter{{Field: "credentials", Needs: []v1alpha1.AgentTemplateCredentialNeed{{ID: "git", Kind: "ssh"}}}}, "ssh") {
 		t.Fatal("declared SSH need should cover a missing clone key at save time")
@@ -94,6 +118,52 @@ func TestTemplateSaveAllowsMissingRepositoryKeyOnlyWhenDeclared(t *testing.T) {
 	with, w, r := makeRequest(true)
 	if !ts.validateTemplateCreate(w, r, with) {
 		t.Fatalf("declared SSH need did not cover missing key: status=%d body=%s", w.Code, w.Body.String())
+	}
+	invalidBody := `{"name":"Developer","instance":{"agentType":"claude","resourceRequestsMemory":"not-a-quantity","repos":[{"url":"git@github.com:org/repository.git"}]},"parameters":[{"field":"credentials","needs":[{"id":"git","label":"SSH key","kind":"ssh"}]}]}`
+	invalidReq, invalidW, invalidR := func() (templateRequest, *httptest.ResponseRecorder, *http.Request) {
+		req := httptest.NewRequest(http.MethodPost, "/api/templates", strings.NewReader(invalidBody))
+		req = req.WithContext(withIdentity(req.Context(), Identity{Subject: "local:alice", Role: "user", Via: "local"}, "user"))
+		response := httptest.NewRecorder()
+		decoded, ok := ts.decodeTemplateRequest(response, req)
+		if !ok {
+			t.Fatalf("decode invalid-resource template: %s", response.Body.String())
+		}
+		return decoded, response, req
+	}()
+	if ts.validateTemplateCreate(invalidW, invalidR, invalidReq) || invalidW.Code != http.StatusBadRequest || !strings.Contains(invalidW.Body.String(), "resourceRequestsMemory") {
+		t.Fatalf("open SSH need hid invalid memory setting: status=%d body=%s", invalidW.Code, invalidW.Body.String())
+	}
+}
+
+func TestTelegramTemplateSaveAcceptsDeclaredOpenEnvKeys(t *testing.T) {
+	s := newSeededCatalogServer(t)
+	s.provisioner.SetCapabilityClient(s.capabilityClient, s.agentSettings.Namespace())
+	raw := `{"name":"Telegram helper","instance":{"agentType":"opencode","mode":"persistent","capabilities":{"toolbox":{},"telegram":{}}},"parameters":[{"field":"credentials","needs":[{"id":"telegram","label":"Telegram bot","kind":"env","anyKeys":["TELEGRAM_BOT_TOKEN","TELEGRAM_CHAT_ID"],"required":true}]}]}`
+	req := httptest.NewRequest(http.MethodPost, "/api/templates", strings.NewReader(raw))
+	req = req.WithContext(withIdentity(req.Context(), Identity{Subject: "local:alice", Role: "user", Via: "local"}, "user"))
+	w := httptest.NewRecorder()
+	decoded, ok := s.decodeTemplateRequest(w, req)
+	if !ok {
+		t.Fatalf("decode template: %s", w.Body.String())
+	}
+	if !s.validateTemplateCreate(w, req, decoded) {
+		t.Fatalf("declared Telegram env need did not satisfy save preflight: status=%d body=%s", w.Code, w.Body.String())
+	}
+	if got := templateOpenEnvKeys(decoded.Parameters); len(got) != 2 || got[0] != "TELEGRAM_BOT_TOKEN" || got[1] != "TELEGRAM_CHAT_ID" {
+		t.Fatalf("template env keys = %#v", got)
+	}
+	store, _ := templateFixture(t)
+	s.templateClient, s.definitionNS = store.templateClient, "agenthive"
+	s.creds = credentials.NewManager(s.k8s, "agenthive")
+	tpl := &v1alpha1.AgentTemplate{ObjectMeta: metav1.ObjectMeta{Name: "tpl-telegram-open", Namespace: "agenthive"}, Spec: v1alpha1.AgentTemplateSpec{Name: decoded.Name, Owner: "local:alice", Instance: runtimeJSON(decoded.Instance), Parameters: decoded.Parameters}}
+	if err := s.templateClient.Create(context.Background(), tpl); err != nil {
+		t.Fatal(err)
+	}
+	deploy := httptest.NewRequest(http.MethodPost, "/api/instances", strings.NewReader(`{"name":"telegram-agent","templateId":"telegram-open"}`))
+	deploy = deploy.WithContext(withIdentity(deploy.Context(), Identity{Subject: "local:alice", Role: "user", Via: "local"}, "user"))
+	deployResponse := httptest.NewRecorder()
+	if _, ok := s.decodeCreateRequest(deployResponse, deploy); ok || deployResponse.Code != http.StatusBadRequest || !strings.Contains(deployResponse.Body.String(), "Telegram bot") {
+		t.Fatalf("deploy without required Telegram credential status=%d body=%s", deployResponse.Code, deployResponse.Body.String())
 	}
 }
 

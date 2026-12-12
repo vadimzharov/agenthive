@@ -1246,7 +1246,11 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 		return checkCreateWarnings{}, err
 	}
 
-	if err := validateClonePlan(normalizeRepos(req.Repos, req.RepoURL, req.RepoRef), req.CloneIntoSubdir, firstNonEmpty(req.SSHCredentialID, req.SSHCredentialName)); err != nil {
+	sshCredential := firstNonEmpty(req.SSHCredentialID, req.SSHCredentialName)
+	if req.TemplateOpenSSH && sshCredential == "" {
+		sshCredential = "template-open-ssh"
+	}
+	if err := validateClonePlan(normalizeRepos(req.Repos, req.RepoURL, req.RepoRef), req.CloneIntoSubdir, sshCredential); err != nil {
 		return checkCreateWarnings{}, err
 	}
 	if err := validateOpencodeConfigJSON(req.OpencodeConfigJSON); err != nil {
@@ -2904,7 +2908,7 @@ func (p *Provisioner) validateCreateCapabilities(ctx context.Context, req Create
 	if err := validateCapabilitiesMap(&spec, agentType, mode, extensions); err != nil {
 		return err
 	}
-	return p.validateRequiredEnvCredentials(ctx, &spec, extensions)
+	return p.validateRequiredEnvCredentials(ctx, &spec, extensions, req.TemplateOpenEnvKeys...)
 }
 
 // validateUpdateCapabilities validates the capabilities map in an UpdateRequest
@@ -2974,7 +2978,7 @@ func requiredEnvCredentialsChanged(old, next *StoredSpec) bool {
 // attached env credentials together must have every key that an enabled
 // capability declares. Custom environment variables don't count, because they
 // aren't stored as secrets. Errors name keys, never values.
-func (p *Provisioner) validateRequiredEnvCredentials(ctx context.Context, spec *StoredSpec, extensions []CapabilityInfo) error {
+func (p *Provisioner) validateRequiredEnvCredentials(ctx context.Context, spec *StoredSpec, extensions []CapabilityInfo, templateOpenKeys ...string) error {
 	required := map[string][]string{}
 	for id := range spec.Capabilities {
 		if !capabilityMapEnables(spec.Capabilities, id) {
@@ -2989,6 +2993,9 @@ func (p *Provisioner) validateRequiredEnvCredentials(ctx context.Context, spec *
 	}
 
 	provided := map[string]bool{}
+	for _, key := range templateOpenKeys {
+		provided[key] = true
+	}
 	if reader, ok := p.creds.(CredentialMetadataLister); ok {
 		refs := credentialRefs(spec.EnvCredentialIDs, spec.EnvCredentialNames)
 		items, err := reader.CredentialMetadataList(ctx)

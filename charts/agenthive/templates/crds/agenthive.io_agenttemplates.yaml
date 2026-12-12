@@ -39,14 +39,13 @@ spec:
                   x-kubernetes-preserve-unknown-fields: true
                 parameters:
                   type: array
+                  maxItems: 5
                   items:
                     type: object
                     required: [field]
                     x-kubernetes-validations:
                       - rule: "!has(self.needs) || self.field == 'credentials'"
                         message: needs is only valid for credentials
-                      - rule: "!has(self.needs) || self.needs.filter(n, n.kind == 'ssh').size() <= 1"
-                        message: credentials allows at most one ssh need
                     properties:
                       field: {type: string, enum: [taskInstructions, repos, tags, credentials, llmGateway]}
                       required: {type: boolean}
@@ -59,15 +58,16 @@ spec:
                           type: object
                           required: [id, label, kind]
                           properties:
-                            id: {type: string, minLength: 1}
-                            label: {type: string, minLength: 1}
+                            id: {type: string, minLength: 1, maxLength: 40, pattern: '^[a-z0-9][a-z0-9-]*$'}
+                            label: {type: string, minLength: 1, maxLength: 80}
                             kind: {type: string, enum: [env, file, ssh, registry]}
                             anyKeys:
                               type: array
+                              maxItems: 20
                               items: {type: string, minLength: 1}
-                            envVar: {type: string}
+                            envVar: {type: string, maxLength: 253}
                             required: {type: boolean}
-                            help: {type: string}
+                            help: {type: string, maxLength: 300}
                           x-kubernetes-validations:
                             - rule: "self.kind == 'env' ? has(self.anyKeys) && size(self.anyKeys) > 0 && !has(self.envVar) : self.kind == 'file' ? has(self.envVar) && self.envVar != '' && !has(self.anyKeys) : !has(self.anyKeys) && !has(self.envVar)"
                               message: anyKeys is only valid for env needs and envVar is only valid for file needs

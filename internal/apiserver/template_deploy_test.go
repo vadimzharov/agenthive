@@ -112,10 +112,25 @@ func TestTemplateCredentialNeedsValidateAndAttach(t *testing.T) {
 			t.Errorf("%s status=%d", name, status)
 		}
 	}
+	unknownNeedRequest := httptest.NewRequest("POST", "/", nil)
+	unknownNeedRequest = unknownNeedRequest.WithContext(withIdentity(unknownNeedRequest.Context(), Identity{Subject: "local:alice", Role: "user", Via: "local"}, "user"))
+	w := httptest.NewRecorder()
+	if applyTemplateCredentials(w, unknownNeedRequest, ts.creds, tpl.Spec.Parameters, json.RawMessage(`{"z":"missing","a":"missing"}`), &instances.CreateRequest{}) || !strings.Contains(w.Body.String(), `unknown credential need`) || !strings.Contains(w.Body.String(), `\"a\"`) {
+		t.Fatalf("unknown need errors are not deterministic: %s", w.Body.String())
+	}
+	duplicateNeeds := []v1alpha1.AgentTemplateParameter{{Field: "credentials", Needs: []v1alpha1.AgentTemplateCredentialNeed{
+		{ID: "first", Label: "First", Kind: "env", AnyKeys: []string{"CLAUDE_CODE_OAUTH_TOKEN"}},
+		{ID: "second", Label: "Second", Kind: "env", AnyKeys: []string{"CLAUDE_CODE_OAUTH_TOKEN"}},
+	}}}
+	duplicateReq := instances.CreateRequest{EnvCredentialIDs: []string{credential.ID}}
+	w = httptest.NewRecorder()
+	if !applyTemplateCredentials(w, unknownNeedRequest, ts.creds, duplicateNeeds, json.RawMessage(`{"first":"`+credential.ID+`","second":"`+credential.ID+`"}`), &duplicateReq) || len(duplicateReq.EnvCredentialIDs) != 1 {
+		t.Fatalf("duplicate selected credential IDs were not deduplicated: %#v, status=%d body=%s", duplicateReq.EnvCredentialIDs, w.Code, w.Body.String())
+	}
 	fileNeed := []v1alpha1.AgentTemplateParameter{{Field: "credentials", Needs: []v1alpha1.AgentTemplateCredentialNeed{{ID: "cluster", Label: "Kubeconfig", Kind: "file", EnvVar: "KUBECONFIG"}}}}
 	contextRequest := httptest.NewRequest("POST", "/", nil)
 	r := contextRequest.WithContext(withIdentity(contextRequest.Context(), Identity{Subject: "local:alice", Role: "user", Via: "local"}, "user"))
-	w := httptest.NewRecorder()
+	w = httptest.NewRecorder()
 	if !applyTemplateCredentials(w, r, ts.creds, fileNeed, json.RawMessage(`{"cluster":"`+wrongKind.ID+`"}`), &instances.CreateRequest{}) {
 		t.Fatalf("matching file need rejected: status=%d body=%s", w.Code, w.Body.String())
 	}
@@ -123,8 +138,14 @@ func TestTemplateCredentialNeedsValidateAndAttach(t *testing.T) {
 	if applyTemplateCredentials(w, r, ts.creds, fileNeed, json.RawMessage(`{"cluster":"`+wrongFileEnv.ID+`"}`), &instances.CreateRequest{}) || w.Code != http.StatusBadRequest {
 		t.Fatalf("wrong file envVar accepted: status=%d body=%s", w.Code, w.Body.String())
 	}
+	fileNeeds := []v1alpha1.AgentTemplateParameter{{Field: "credentials", Needs: []v1alpha1.AgentTemplateCredentialNeed{{ID: "first", Label: "First file", Kind: "file", EnvVar: "KUBECONFIG"}, {ID: "second", Label: "Second file", Kind: "file", EnvVar: "KUBECONFIG"}}}}
+	fileReq := instances.CreateRequest{FileCredentialIDs: []string{wrongKind.ID}}
+	w = httptest.NewRecorder()
+	if !applyTemplateCredentials(w, r, ts.creds, fileNeeds, json.RawMessage(`{"first":"`+wrongKind.ID+`","second":"`+wrongKind.ID+`"}`), &fileReq) || len(fileReq.FileCredentialIDs) != 1 {
+		t.Fatalf("duplicate file credential IDs were not deduplicated: %#v, status=%d body=%s", fileReq.FileCredentialIDs, w.Code, w.Body.String())
+	}
 	registryNeed := []v1alpha1.AgentTemplateParameter{{Field: "credentials", Needs: []v1alpha1.AgentTemplateCredentialNeed{{ID: "push", Label: "Registry login", Kind: "registry"}}}}
-	registryReq := instances.CreateRequest{Capabilities: map[string]json.RawMessage{"buildkit": json.RawMessage(`{"registryCredentialIds":["fixed-registry"]}`)}}
+	registryReq := instances.CreateRequest{Capabilities: map[string]json.RawMessage{"buildkit": json.RawMessage(`{"registryCredentialIds":["fixed-registry","` + registry.ID + `"]}`)}}
 	w = httptest.NewRecorder()
 	if !applyTemplateCredentials(w, r, ts.creds, registryNeed, json.RawMessage(`{"push":"`+registry.ID+`"}`), &registryReq) {
 		t.Fatalf("registry need rejected: status=%d body=%s", w.Code, w.Body.String())

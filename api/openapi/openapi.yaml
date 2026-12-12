@@ -9349,6 +9349,7 @@ components:
           additionalProperties: true
         parameters:
           type: array
+          maxItems: 5
           items: {$ref: '#/components/schemas/AgentTemplateParameter'}
     AgentTemplate:
       type: object
@@ -9364,6 +9365,7 @@ components:
           additionalProperties: true
         parameters:
           type: array
+          maxItems: 5
           items: {$ref: '#/components/schemas/AgentTemplateParameter'}
         updatedBy: {type: string}
         updatedAt: {type: [string, 'null'], format: date-time}
@@ -9386,16 +9388,17 @@ components:
             additionalProperties: false
             required: [id, label, kind]
             properties:
-              id: {type: string, minLength: 1}
-              label: {type: string, minLength: 1}
+              id: {type: string, minLength: 1, maxLength: 40, pattern: '^[a-z0-9][a-z0-9-]*$'}
+              label: {type: string, minLength: 1, maxLength: 80}
               kind: {type: string, enum: [env, file, ssh, registry]}
               anyKeys:
                 type: array
-                items: {type: string, minLength: 1}
+                maxItems: 20
+                items: {type: string, minLength: 1, maxLength: 253}
                 description: Env credential key names; at least one must be present. Only valid for env needs.
-              envVar: {type: string}
+              envVar: {type: string, maxLength: 253}
               required: {type: boolean, default: false}
-              help: {type: string}
+              help: {type: string, maxLength: 300}
         allowed:
           type: array
           items:
