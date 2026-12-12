@@ -73,6 +73,27 @@ func TestToolboxCheckSpecMatchesCreate(t *testing.T) {
 	}
 }
 
+func TestValidateToolRequirements(t *testing.T) {
+	settings := NewAgentSettingsStore(fake.NewSimpleClientset(), "ns")
+	settings.SetDefaultToolsImage("repo/minimal", "v1")
+	ctx := context.Background()
+	if err := settings.SetHarnessToolImages(ctx, []HarnessToolImage{{Name: "Minimal", Repository: "repo/minimal", Tag: "v1", IsDefault: true, Tools: []string{"git", "jq"}}}); err != nil {
+		t.Fatal(err)
+	}
+	p := &Provisioner{agentSettings: settings}
+	spec := StoredSpec{ToolsImageRepository: "repo/minimal", ToolsImageTag: "v1", Capabilities: map[string]json.RawMessage{"buildkit": json.RawMessage(`{}`)}}
+	if err := p.validateToolRequirements(ctx, spec); err == nil || !strings.Contains(err.Error(), "needs buildctl") {
+		t.Fatalf("error = %v, want missing buildctl", err)
+	}
+	if err := settings.SetHarnessToolImages(ctx, []HarnessToolImage{{Name: "Custom", Repository: "repo/custom", Tag: "v1", IsDefault: true}}); err != nil {
+		t.Fatal(err)
+	}
+	spec.ToolsImageRepository, spec.ToolsImageTag = "repo/custom", "v1"
+	if err := p.validateToolRequirements(ctx, spec); err != nil {
+		t.Fatalf("undeclared custom tools rejected: %v", err)
+	}
+}
+
 // Saved override wins over the chart default field by field; neither set
 // means requireRuntimeImage refuses.
 func TestRuntimeImageSettings(t *testing.T) {

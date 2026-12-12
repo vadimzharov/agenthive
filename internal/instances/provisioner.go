@@ -2870,8 +2870,10 @@ func (p *Provisioner) validateCreateCapabilities(ctx context.Context, req Create
 	agentType, _ := resolveAgentType(req.AgentType)
 	mode := firstNonEmpty(req.Mode, "persistent")
 	spec := StoredSpec{
-		AgentType: agentType,
-		Mode:      mode,
+		AgentType:            agentType,
+		Mode:                 mode,
+		ToolsImageRepository: req.ToolsImageRepository,
+		ToolsImageTag:        req.ToolsImageTag,
 	}
 	toolboxDisabled := !capabilityMapEnables(req.Capabilities, "toolbox")
 	spec.ToolboxDisabled = toolboxDisabled
@@ -2888,7 +2890,10 @@ func (p *Provisioner) validateCreateCapabilities(ctx context.Context, req Create
 	if err := p.validateCapabilityContainerPorts(ctx, &spec); err != nil {
 		return err
 	}
-	return validateCapabilitiesMap(&spec, agentType, mode, extensions)
+	if err := validateCapabilitiesMap(&spec, agentType, mode, extensions); err != nil {
+		return err
+	}
+	return p.validateToolRequirements(ctx, spec)
 }
 
 // validateUpdateCapabilities validates the capabilities map in an UpdateRequest
@@ -2900,6 +2905,8 @@ func (p *Provisioner) validateUpdateCapabilities(ctx context.Context, existing *
 	}
 	proposed := *existing
 	proposed.Capabilities = maps.Clone(existing.Capabilities)
+	proposed.ToolsImageRepository = firstNonEmpty(req.ToolsImageRepository, existing.ToolsImageRepository)
+	proposed.ToolsImageTag = firstNonEmpty(req.ToolsImageTag, existing.ToolsImageTag)
 	req.Capabilities = maps.Clone(req.Capabilities)
 	extensions := p.loadExtensionEntries(ctx)
 	if _, _, _, err := translateUpdateFlatToCapabilities(&req, &proposed, extensions); err != nil {
@@ -2912,7 +2919,85 @@ func (p *Provisioner) validateUpdateCapabilities(ctx context.Context, existing *
 	if err := p.validateCapabilityContainerPorts(ctx, &proposed); err != nil {
 		return err
 	}
-	return validateCapabilitiesMap(&proposed, existing.AgentType, existing.Mode, extensions)
+	if err := validateCapabilitiesMap(&proposed, existing.AgentType, existing.Mode, extensions); err != nil {
+		return err
+	}
+	if updateChangesToolCompatibility(existing, &proposed) {
+		return p.validateToolRequirements(ctx, proposed)
+	}
+	return nil
+}
+
+func updateChangesToolCompatibility(old, next *StoredSpec) bool {
+	if old.ToolsImageRepository != next.ToolsImageRepository || old.ToolsImageTag != next.ToolsImageTag {
+		return true
+	}
+	ids := map[string]bool{}
+	for id := range old.Capabilities {
+		ids[id] = true
+	}
+	for id := range next.Capabilities {
+		ids[id] = true
+	}
+	for id := range ids {
+		if capabilityMapEnables(old.Capabilities, id) != capabilityMapEnables(next.Capabilities, id) {
+			return true
+		}
+	}
+	return false
+}
+
+func (p *Provisioner) validateToolRequirements(ctx context.Context, spec StoredSpec) error {
+	repo, tag := spec.ToolsImageRepository, spec.ToolsImageTag
+	if repo == "" || tag == "" {
+		repo, tag, _ = p.agentSettings.GetToolsImage(ctx)
+	}
+	images, err := p.agentSettings.GetHarnessToolImages(ctx)
+	if err != nil {
+		return fmt.Errorf("reading toolbox catalog: %w", err)
+	}
+	var selected *HarnessToolImage
+	for i := range images {
+		if images[i].Repository == repo && images[i].Tag == tag {
+			selected = &images[i]
+			break
+		}
+	}
+	if selected == nil || len(selected.Tools) == 0 {
+		return nil
+	}
+	provided := make(map[string]bool, len(selected.Tools))
+	for _, tool := range selected.Tools {
+		provided[tool] = true
+	}
+	requirements := map[string][]string{}
+	for _, entry := range AllCatalogCapabilities() {
+		info := entry.DescribeForCatalog(true, UserFieldGatingSettings{}, HarnessCapabilityLabels{}, nil)
+		if info.Requires != nil {
+			requirements[info.ID] = info.Requires.Tools
+		}
+	}
+	for _, info := range p.loadExtensionEntries(ctx) {
+		if info.Requires != nil {
+			requirements[info.ID] = info.Requires.Tools
+		}
+	}
+	ids := make([]string, 0, len(spec.Capabilities))
+	for id := range spec.Capabilities {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		if !capabilityMapEnables(spec.Capabilities, id) {
+			continue
+		}
+		for _, tool := range requirements[id] {
+			if !provided[tool] {
+				return fmt.Errorf("capabilities.%s: needs %s, which the toolbox image %q doesn't include: choose another toolbox image, or turn %s off", id, tool, selected.Name, id)
+			}
+		}
+	}
+	return nil
 }
 
 func (p *Provisioner) toInstanceWithLibrary(ctx context.Context, spec StoredSpec, library map[string]string) *Instance {
