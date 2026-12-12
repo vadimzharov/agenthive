@@ -479,6 +479,9 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !s.validateAndNormalizeChildren(w, r, req.Capabilities, identityFromContext(r.Context()).Subject) {
+		return
+	}
 	if !s.checkInstanceKeyTemplateCreate(w, r, req) {
 		return
 	}
@@ -544,6 +547,9 @@ func (s *Server) handleCheckCreate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !s.validateAndNormalizeChildren(w, r, req.Capabilities, identityFromContext(r.Context()).Subject) {
+		return
+	}
 	if !s.checkInstanceKeyTemplateCreate(w, r, req) {
 		return
 	}
@@ -584,6 +590,9 @@ func (s *Server) handleCheckUpdate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
+	if req.Capabilities != nil && !s.validateAndNormalizeChildren(w, r, req.Capabilities, spec.Owner) {
+		return
+	}
 	sshID, sshName := stringValue(req.SSHCredentialID), stringValue(req.SSHCredentialName)
 	if resolveCredentialRequestNames(w, r, s.creds, attachedCredentialIDs(spec), &sshID, &sshName, &req.EnvCredentialIDs, &req.EnvCredentialNames, &req.DockerConfigCredentialIDs, &req.DockerConfigCredentialNames, &req.FileCredentialIDs, &req.FileCredentialNames) != nil {
 		return
@@ -617,6 +626,9 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	var req instances.UpdateRequest
 	if err := decodeInstanceRequest(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if req.Capabilities != nil && !s.validateAndNormalizeChildren(w, r, req.Capabilities, spec.Owner) {
 		return
 	}
 	sshID, sshName := stringValue(req.SSHCredentialID), stringValue(req.SSHCredentialName)

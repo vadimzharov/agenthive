@@ -11,6 +11,11 @@ Add **AgentHive access** on the **Capabilities** step. Open **Configure**
 to set the **Max concurrent children** (capped by the fleet's maximum
 children limit).
 
+The **Children can be created** setting lets you allow any setup or restrict
+the agent to selected Agent Templates. In **Only from these templates**, add
+the templates the agent may use. The template fixes the child's setup; the
+orchestrator supplies only the template's open parameters.
+
 Children inherit the parent's owner, are removed with the parent, and
 finished task children are cleaned up after the configured fleet TTL
 (24 hours by default).

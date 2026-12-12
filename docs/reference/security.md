@@ -271,6 +271,12 @@ can extend an owner's access indirectly even though the key itself is
 children-only. Give the orchestrator only the permissions and credentials it
 needs, set a modest child limit, and treat its output as sensitive.
 
+**Template-limited orchestrators.** Owners can restrict an orchestrator to
+selected templates. In that mode the instance key can create only from those
+templates, can read only those templates, and cannot list credentials,
+repositories, custom skills, or saved configs. The template is revalidated
+against the deploying owner's access at creation time.
+
 Children inherit their parent's owner and are deleted with it. The delete
 preflight refuses to cascade when any child has deletion protection enabled
 (409); remove that protection or delete the children first. Finished task
