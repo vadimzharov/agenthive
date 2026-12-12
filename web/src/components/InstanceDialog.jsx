@@ -1276,6 +1276,20 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     {editingName && (form.resourceRequestsCpu !== (instance.spec.resourceRequestsCpu || "") || form.resourceRequestsMemory !== (instance.spec.resourceRequestsMemory || "") || form.resourceLimitsMemory !== (instance.spec.resourceLimitsMemory || "")) && (
                       <Callout tone="info">Saving CPU or memory changes marks the agent Restart pending. Restart the agent to apply the new resources.</Callout>
                     )}
+                    {templateMode && <div className="mb-3 rounded-[10px] border border-border p-3">
+                      <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Parameters</h4>
+                      {[
+                        ["taskInstructions", "Task instructions"],
+                        ["repos", "Repositories"],
+                        ["tags", "Tags"],
+                      ].filter(([field]) => parameterModes[field]?.mode && parameterModes[field].mode !== "fixed").length ? (
+                        <ul className="space-y-1 text-sm">{[
+                          ["taskInstructions", "Task instructions"], ["repos", "Repositories"], ["tags", "Tags"],
+                        ].filter(([field]) => parameterModes[field]?.mode && parameterModes[field].mode !== "fixed").map(([field, label]) => (
+                          <li key={field} className="flex items-center justify-between"><span>{label}</span><span className="text-xs text-muted-foreground">{parameterModes[field].mode === "required" ? "Open · required" : "Open · optional"}</span></li>
+                        ))}</ul>
+                      ) : <p className="text-sm text-muted-foreground">No open parameters. All settings stay fixed.</p>}
+                    </div>}
                     <div className="divide-y divide-border rounded-[10px] border border-border">
                       {[
                         {
