@@ -4946,7 +4946,7 @@ paths:
                     requires: {toolbox: true, adminOnly: false}
                     compatibility: {agentTypes: ["*"], modes: [persistent, task], conflictsWith: [browser-headless]}
                     adds: {sidecars: [browser], namespaces: [], podSecurity: "", surfaces: [web]}
-                    skill: {name: browser, content: "# Browser skill"}
+                    skill: {name: browser, content: "# Browser skill", edited: false, newerBuiltInAvailable: false}
                     settings:
                       - {key: web, type: surface, label: Web UI, password: true, hostSuffix: browser}
                     fleetSettings:
@@ -5435,7 +5435,7 @@ paths:
                 requires: {toolbox: true, adminOnly: false}
                 compatibility: {agentTypes: ["*"], modes: [persistent, task]}
                 adds: {sidecars: [], namespaces: [hive-<id>-build], podSecurity: "", surfaces: []}
-                skill: {name: buildkitd, content: "# Buildkit"}
+                skill: {name: buildkitd, content: "# Buildkit", edited: false, newerBuiltInAvailable: false}
                 settings:
                   - {key: registryCredentialIds, type: credentialRefs, credentialType: registry, label: Registry credentials}
                 fleetSettings:
@@ -5458,6 +5458,28 @@ paths:
           $ref: "#/components/responses/UnsupportedMediaType"
         "500":
           $ref: "#/components/responses/InternalError"
+
+    delete:
+      operationId: revertCapabilitySkill
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Revert a built-in capability skill
+      description: Removes the saved override and returns the restored catalog detail.
+      tags: [Capability catalog]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "200":
+          description: Restored catalog detail.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/CapabilityInfo"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
 
   /api/agent-resource-defaults:
     get:
@@ -6650,7 +6672,10 @@ components:
       properties:
         name: {type: string}
         content: {type: string}
-      required: [name]
+        edited: {type: boolean}
+        newerBuiltInAvailable: {type: boolean}
+        default: {type: string}
+      required: [name, edited, newerBuiltInAvailable]
 
     CapabilityDefinitionStatus:
       type: object

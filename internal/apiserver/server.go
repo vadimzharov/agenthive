@@ -502,6 +502,7 @@ func (s *Server) routes() {
 	s.route("GET /api/capabilities/{id}/definition", admin, s.handleGetCapabilityDefinition)
 	s.route("POST /api/capabilities/{id}/reset", admin, s.handleResetCapability)
 	s.route("PUT /api/capabilities/{id}/skill", admin, s.handleSetCapabilitySkill)
+	s.route("DELETE /api/capabilities/{id}/skill", admin, s.handleDeleteCapabilitySkill)
 	s.route("GET /api/capabilities/{id}/fleet-settings", admin, s.handleGetCapabilityFleetSettings)
 	s.route("PUT /api/capabilities/{id}/fleet-settings", admin, s.handleSetCapabilityFleetSettings)
 	s.route("GET /api/capabilities/buildkit/isolation", user, s.handleGetBuildkitIsolationSettings)

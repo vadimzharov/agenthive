@@ -79,8 +79,11 @@ type CapabilityAdds struct {
 
 // SkillInfo describes the skill associated with a capability.
 type SkillInfo struct {
-	Name    string `json:"name"`
-	Content string `json:"content,omitempty"`
+	Name                  string `json:"name"`
+	Content               string `json:"content,omitempty"`
+	Edited                bool   `json:"edited"`
+	NewerBuiltInAvailable bool   `json:"newerBuiltInAvailable"`
+	Default               string `json:"default,omitempty"`
 }
 
 // SettingSchema describes one fleet or per-instance setting.
@@ -361,6 +364,11 @@ func (c CatalogCapability) DescribeForCatalog(isAdmin bool, gating UserFieldGati
 	if info.Skill != nil && skills != nil {
 		if s, ok := skills[info.Skill.Name]; ok {
 			info.Skill.Content = s.Content
+			info.Skill.Edited = s.IsOverride
+			info.Skill.NewerBuiltInAvailable = s.IsOverride && s.BaseHash != "" && s.BaseHash != skillHash(s.Default)
+			if isAdmin && s.IsOverride {
+				info.Skill.Default = s.Default
+			}
 		}
 	}
 

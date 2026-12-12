@@ -2466,10 +2466,15 @@ func (s *Server) handleListCapabilities(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
+	skills, err := s.agentSettings.GetHarnessSkills(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
 
 	entries := make([]instances.CapabilityInfo, 0, len(instances.AllCatalogCapabilities()))
 	for _, c := range instances.AllCatalogCapabilities() {
-		info := c.DescribeForCatalog(isAdmin, gating, labels, nil)
+		info := c.DescribeForCatalog(isAdmin, gating, labels, skills)
 		if err := s.applyAgentHiveAccessSchema(r.Context(), &info); err != nil {
 			writeError(w, http.StatusInternalServerError, err)
 			return
@@ -2478,6 +2483,7 @@ func (s *Server) handleListCapabilities(w http.ResponseWriter, r *http.Request) 
 		info.Description = ""
 		if info.Skill != nil {
 			info.Skill.Content = ""
+			info.Skill.Default = ""
 		}
 		entries = append(entries, info)
 	}
@@ -2797,6 +2803,30 @@ func (s *Server) handleSetCapabilitySkill(w http.ResponseWriter, r *http.Request
 	}
 	if err := s.agentSettings.SetHarnessSkill(r.Context(), info.Skill.Name, req.Content); err != nil {
 		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	s.handleGetCapability(w, r)
+}
+
+func (s *Server) handleDeleteCapabilitySkill(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	c := instances.FindCatalogCapability(id)
+	if c == nil {
+		writeError(w, http.StatusNotFound, fmt.Errorf("built-in capability %q not found", id))
+		return
+	}
+	labels, err := s.agentSettings.GetHarnessCapabilityLabels(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	info := c.DescribeForCatalog(true, instances.UserFieldGatingSettings{}, labels, nil)
+	if info.Skill == nil {
+		writeError(w, http.StatusBadRequest, fmt.Errorf("capability %q has no built-in skill", id))
+		return
+	}
+	if err := s.agentSettings.RemoveHarnessSkillOverride(r.Context(), info.Skill.Name); err != nil {
+		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
 	s.handleGetCapability(w, r)
