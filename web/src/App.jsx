@@ -10,6 +10,7 @@ import { SavedConfigsPage } from "./components/SavedConfigsPage";
 import { ConfigFilesPage } from "./components/ConfigFilesPage";
 import { RepositoriesPage } from "./components/RepositoriesPage";
 import { HarnessPage } from "./components/HarnessPage";
+import { ImagesPage } from "./components/images/ImagesPage";
 import { LoginPage } from "./components/LoginPage";
 import { OIDCLoginPage } from "./components/OIDCLoginPage";
 import { Button } from "./components/ui/button";
@@ -405,6 +406,8 @@ export default function App() {
     );
   } else if (activeView.type === "harness") {
     page = <HarnessPage instances={instances} onNavigate={navigate} />;
+  } else if (activeView.type === "images" || activeView.type === "image-build") {
+    page = <ImagesPage onNavigate={navigate} buildId={activeView.type === "image-build" ? activeView.id : null} />;
   } else if (permissionError) {
     page = (
       <div className="flex items-center justify-center py-20">

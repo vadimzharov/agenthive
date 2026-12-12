@@ -50,6 +50,29 @@ function sleep(ms, signal) {
 }
 
 export const api = {
+  // Image recipes and builds (issue #843).
+  listImageRecipes: () => request("/api/images/recipes"),
+  getImageRecipe: (name) => request(`/api/images/recipes/${encodeURIComponent(name)}`),
+  createImageRecipe: (payload) => request("/api/images/recipes", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+  }),
+  updateImageRecipe: (name, payload) => request(`/api/images/recipes/${encodeURIComponent(name)}`, {
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+  }),
+  deleteImageRecipe: (name) => request(`/api/images/recipes/${encodeURIComponent(name)}`, { method: "DELETE" }),
+  resetImageRecipe: (name) => request(`/api/images/recipes/${encodeURIComponent(name)}/reset`, { method: "POST" }),
+  startImageBuild: (name, payload) => request(`/api/images/recipes/${encodeURIComponent(name)}/build`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+  }),
+  listImageBuilds: () => request("/api/images/builds"),
+  getImageBuild: (id) => request(`/api/images/builds/${encodeURIComponent(id)}`),
+  cancelImageBuild: (id) => request(`/api/images/builds/${encodeURIComponent(id)}/cancel`, { method: "POST" }),
+  getImageBuildTarget: () => request("/api/settings/image-build-target"),
+  setImageBuildTarget: (payload) => request("/api/settings/image-build-target", {
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+  }),
+  checkImageBuildTarget: () => request("/api/settings/image-build-target/check", { method: "POST" }),
+
   getMetricsStatus: () => request("/api/metrics/status"),
   getMetricsSummary: () => request("/api/metrics/summary"),
   getInstanceMetrics: (id, range) => request(`/api/instances/${encodeURIComponent(id)}/metrics?range=${encodeURIComponent(range)}`),

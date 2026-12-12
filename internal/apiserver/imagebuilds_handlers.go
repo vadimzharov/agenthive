@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"runtime"
 	"strings"
 	"time"
 
@@ -19,6 +20,24 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
+
+func buildBasePullCredential(base imagebuilds.BaseToolbox, entries []instances.HarnessToolImage) string {
+	switch base.Source {
+	case imagebuilds.BaseToolboxBuiltin:
+		for _, entry := range entries {
+			if entry.IsDefault {
+				return entry.PullCredential
+			}
+		}
+	case imagebuilds.BaseToolboxCatalog:
+		for _, entry := range entries {
+			if entry.Name == base.CatalogEntry {
+				return entry.PullCredential
+			}
+		}
+	}
+	return base.PullCredential
+}
 
 func (s *Server) handleStartImageBuild(w http.ResponseWriter, r *http.Request) {
 	var body struct {
@@ -77,7 +96,7 @@ func (s *Server) handleStartImageBuild(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
-	pullID := recipe.BaseToolbox.PullCredential
+	pullID := buildBasePullCredential(recipe.BaseToolbox, catalogEntries)
 	dockerConfig, err := imagebuilds.MergeBuildCredentials(r.Context(), s.creds, target.Credential, pullID)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err)
@@ -341,6 +360,7 @@ func (s *Server) handleGetImageBuildTarget(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
+	target.Architecture = runtime.GOARCH
 	writeJSON(w, http.StatusOK, target)
 }
 
@@ -440,6 +460,7 @@ type registryCheckResult struct {
 }
 
 func checkRegistryPushAccess(server, registry, username, password string) registryCheckResult {
+	server = normalizeRegistryServer(server)
 	base, err := url.Parse(server)
 	if err != nil || base.Scheme == "" || base.Host == "" {
 		return registryCheckResult{Error: "invalid registry server"}
@@ -536,6 +557,13 @@ func checkRegistryPushAccess(server, registry, username, password string) regist
 		return registryCheckResult{OK: true, Error: "registry credential does not grant push access"}
 	}
 	return registryCheckResult{OK: true, PushGranted: true}
+}
+
+func normalizeRegistryServer(server string) string {
+	if !strings.Contains(server, "://") {
+		return "https://" + server
+	}
+	return server
 }
 
 func parseAuthChallenge(raw string) (map[string]string, error) {

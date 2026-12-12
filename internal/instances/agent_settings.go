@@ -2537,8 +2537,9 @@ func (s *AgentSettingsStore) SetTaskHandoffMaxBytes(ctx context.Context, value i
 const imageBuildTargetKey = "global.imageBuildTarget"
 
 type ImageBuildTarget struct {
-	Registry   string `json:"registry"`
-	Credential string `json:"credential"`
+	Registry     string `json:"registry"`
+	Credential   string `json:"credential"`
+	Architecture string `json:"architecture,omitempty"`
 }
 
 func (s *AgentSettingsStore) GetImageBuildTarget(ctx context.Context) (ImageBuildTarget, error) {
@@ -2556,6 +2557,7 @@ func (s *AgentSettingsStore) GetImageBuildTarget(ctx context.Context) (ImageBuil
 }
 
 func (s *AgentSettingsStore) SetImageBuildTarget(ctx context.Context, target ImageBuildTarget) error {
+	target.Architecture = ""
 	raw, err := json.Marshal(target)
 	if err != nil {
 		return err

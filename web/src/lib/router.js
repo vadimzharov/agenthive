@@ -73,6 +73,12 @@ export function parseLocation(location) {
   if (segments.length === 1 && segments[0] === "harness") {
     return { type: "harness" };
   }
+  if (segments.length === 1 && segments[0] === "images") {
+    return { type: "images" };
+  }
+  if (segments.length === 3 && segments[0] === "images" && segments[1] === "builds") {
+    return { type: "image-build", id: decodeURIComponent(segments[2]) };
+  }
 
   // /login
   if (segments.length === 1 && segments[0] === "login") {
@@ -108,6 +114,10 @@ export function pathForView(view) {
       return `/saved-configs/${encodeURIComponent(view.name)}/files`;
     case "harness":
       return "/harness";
+    case "images":
+      return "/images";
+    case "image-build":
+      return `/images/builds/${encodeURIComponent(view.id)}`;
     case "login":
       return "/login";
     default:

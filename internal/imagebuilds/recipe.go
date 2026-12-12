@@ -39,9 +39,6 @@ func ValidateRecipe(recipe Recipe) error {
 	if problems := validation.IsDNS1123Label(recipe.Name); len(problems) > 0 {
 		return fmt.Errorf("name must be a DNS-1123 label: %s", strings.Join(problems, ", "))
 	}
-	if strings.TrimSpace(recipe.Description) == "" {
-		return fmt.Errorf("description is required")
-	}
 	if len(recipe.Dockerfile) == 0 {
 		return fmt.Errorf("dockerfile must not be empty")
 	}

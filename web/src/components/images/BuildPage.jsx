@@ -1,0 +1,102 @@
+import React, { useEffect, useRef, useState } from "react";
+import { Button } from "../ui/button";
+import { Card } from "../ui/card";
+import { ConfirmDialog } from "../ui/confirm-dialog";
+import { api } from "../../lib/api";
+import { buildDigestReference, buildOwnerLabel, buildTagReference, dockerfileLineFromError, formatBuildDuration } from "./buildLogic.js";
+
+const ACTIVE = new Set(["Pending", "Running"]);
+
+export function BuildPage({ id, onBack, onBuildAgain, onOpenRecipe, onAddToCatalog }) {
+  const [build, setBuild] = useState(null);
+  const [logs, setLogs] = useState("");
+  const [logMessage, setLogMessage] = useState("");
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [error, setError] = useState("");
+  const logBox = useRef(null);
+  const pinnedToBottom = useRef(true);
+
+  useEffect(() => {
+    let disposed = false;
+    let controller;
+    async function refreshBuild() {
+      try {
+        const next = await api.getImageBuild(id);
+        if (!disposed) setBuild(next);
+      } catch (err) { if (!disposed) setError(err.message); }
+    }
+    refreshBuild();
+    const poll = setInterval(refreshBuild, 2000);
+    async function streamLogs() {
+      controller = new AbortController();
+      try {
+        const response = await fetch(`/api/images/builds/${encodeURIComponent(id)}/logs?follow=true`, { signal: controller.signal });
+        if (!response.ok) {
+          const body = await response.json().catch(() => ({}));
+          if (!disposed) setLogMessage(body.error || "Build logs are unavailable.");
+          return;
+        }
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        while (!disposed) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          const chunk = decoder.decode(value, { stream: true });
+          setLogs((previous) => previous + chunk);
+        }
+      } catch (err) {
+        if (!disposed && err.name !== "AbortError") setLogMessage(err.message);
+      }
+    }
+    streamLogs();
+    return () => { disposed = true; clearInterval(poll); controller?.abort(); };
+  }, [id]);
+
+  useEffect(() => {
+    if (pinnedToBottom.current && logBox.current) logBox.current.scrollTop = logBox.current.scrollHeight;
+  }, [logs]);
+
+  if (!build) return <div className="space-y-3"><Button variant="ghost" onClick={onBack}>Back to builds</Button><p>{error || "Loading build…"}</p></div>;
+  const digestRef = buildDigestReference(build.reference);
+  const tagRef = buildTagReference(build.reference);
+  const line = dockerfileLineFromError(build.error);
+  const openRecipe = () => onOpenRecipe(build.recipe, line);
+  const copy = async (value) => { try { await navigator.clipboard.writeText(value); } catch { setError("Clipboard access was denied."); } };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <Button variant="ghost" onClick={onBack}>← Builds</Button>
+        <h3 className="text-lg font-semibold">{build.recipe} · {build.tag}</h3>
+        <span className="ml-auto text-xs text-muted-foreground">{buildOwnerLabel(build.startedBy)} · {formatBuildDuration(build.startedAt, build.finishedAt)}</span>
+      </div>
+      <Card className="space-y-3 p-4">
+        <p>Status: <strong>{build.status}</strong>{build.cancelledBy && ` · cancelled by ${build.cancelledBy}`}</p>
+        <p className="break-all font-mono text-xs">{tagRef}</p>
+        {build.status === "Succeeded" && digestRef && (
+          <p className="break-all font-mono text-xs">{digestRef}</p>
+        )}
+        {build.error && <div className="rounded border border-destructive/40 bg-destructive/5 p-3 text-sm">
+          <p>{build.error}</p>{line && <p className="mt-1 text-xs">Dockerfile line {line}</p>}
+        </div>}
+        <div className="flex flex-wrap gap-2">
+          {ACTIVE.has(build.status) && <Button variant="danger" onClick={() => setCancelOpen(true)}>Cancel build</Button>}
+          {!ACTIVE.has(build.status) && <Button onClick={() => onBuildAgain(build.recipe)}>Build again</Button>}
+          {!ACTIVE.has(build.status) && <Button variant="secondary" onClick={openRecipe}>Open recipe{line ? ` at line ${line}` : ""}</Button>}
+          {build.status === "Succeeded" && <>
+            <Button variant="secondary" onClick={() => copy(tagRef)}>Copy tag reference</Button>
+            {digestRef && <Button variant="secondary" onClick={() => copy(digestRef)}>Copy digest reference</Button>}
+            <Button variant="secondary" onClick={() => onAddToCatalog(build)}>Add to toolbox catalog</Button>
+          </>}
+        </div>
+      </Card>
+      <Card className="overflow-hidden">
+        <div className="border-b border-border px-4 py-2 text-xs font-semibold">Build logs</div>
+        {logMessage && <p className="p-3 text-sm text-muted-foreground">{logMessage}</p>}
+        <pre ref={logBox} onScroll={(event) => { const e = event.currentTarget; pinnedToBottom.current = e.scrollHeight - e.scrollTop - e.clientHeight < 24; }} className="max-h-[60vh] min-h-48 overflow-auto whitespace-pre-wrap p-4 font-mono text-xs">{logs || "Waiting for build logs…"}</pre>
+      </Card>
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      <ConfirmDialog open={cancelOpen} onOpenChange={setCancelOpen} title="Cancel this build?" description="The running build job will be stopped." confirmLabel="Cancel build" onConfirm={async () => { const next = await api.cancelImageBuild(build.id); setBuild(next); }} />
+    </div>
+  );
+}

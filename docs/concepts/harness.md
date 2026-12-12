@@ -41,6 +41,9 @@ does not guarantee that SSH binaries or all SSH use are absent. AgentHive
 validates these restrictions at create and update time (`validateToolbox` in
 `internal/instances/toolbox.go`).
 
+Admins can build custom toolbox images on the [Images page](../admin/images.md)
+and add them to the [Harness toolbox catalog](../admin/harness-page.md#toolbox).
+
 **Agent images.** opencode uses the upstream `ghcr.io/anomalyco/opencode`
 image. Claude Code and Codex use the vendor `node:22-alpine` image; pi uses
 `node:24-alpine`. These images are not custom-built by AgentHive; missing
