@@ -522,22 +522,22 @@ func (s *Server) handleListTemplates(w http.ResponseWriter, r *http.Request) {
 		if instanceKey {
 			if allowed, restricted := s.instanceTemplateAllowed(r, strings.TrimPrefix(t.Name, "tpl-")); restricted && allowed {
 				item := templateOut(t)
-				item.UsedBy = usage[strings.TrimPrefix(t.Name, "tpl-")]
+				item.UsedBy = usedByOrEmpty(usage[strings.TrimPrefix(t.Name, "tpl-")])
 				out = append(out, item)
 			} else if !restricted && (t.Spec.Shared || instances.EffectiveOwner(t.Spec.Owner) == instances.EffectiveOwner(id.Subject)) {
 				item := templateOut(t)
-				item.UsedBy = usage[strings.TrimPrefix(t.Name, "tpl-")]
+				item.UsedBy = usedByOrEmpty(usage[strings.TrimPrefix(t.Name, "tpl-")])
 				out = append(out, item)
 			}
 		} else if admin {
 			if owner == "" || instances.EffectiveOwner(t.Spec.Owner) == instances.EffectiveOwner(owner) {
 				item := templateOut(t)
-				item.UsedBy = usage[strings.TrimPrefix(t.Name, "tpl-")]
+				item.UsedBy = usedByOrEmpty(usage[strings.TrimPrefix(t.Name, "tpl-")])
 				out = append(out, item)
 			}
 		} else if t.Spec.Shared || instances.EffectiveOwner(t.Spec.Owner) == instances.EffectiveOwner(id.Subject) {
 			item := templateOut(t)
-			item.UsedBy = usage[strings.TrimPrefix(t.Name, "tpl-")]
+			item.UsedBy = usedByOrEmpty(usage[strings.TrimPrefix(t.Name, "tpl-")])
 			out = append(out, item)
 		}
 	}
@@ -781,6 +781,13 @@ func dropDefaultTemplateFields(fields map[string]json.RawMessage, defaults map[s
 			delete(fields, key)
 		}
 	}
+}
+// usedByOrEmpty keeps "usedBy" an array in responses, never null.
+func usedByOrEmpty(names []string) []string {
+	if names == nil {
+		return []string{}
+	}
+	return names
 }
 func runtimeJSON(b []byte) (j apiextensionsv1.JSON) { j.Raw = append([]byte(nil), b...); return }
 func (s *Server) handleUpdateTemplate(w http.ResponseWriter, r *http.Request) {

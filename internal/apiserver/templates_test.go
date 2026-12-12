@@ -439,3 +439,10 @@ func TestTemplateOutListsMissingParametersAsEmpty(t *testing.T) {
 		t.Fatalf("parameters = %s, want []", got["parameters"])
 	}
 }
+
+func TestUsedByOrEmptyNeverNull(t *testing.T) {
+	out, _ := json.Marshal(usedByOrEmpty(nil))
+	if string(out) != "[]" {
+		t.Fatalf("usedByOrEmpty(nil) = %s, want []", out)
+	}
+}
