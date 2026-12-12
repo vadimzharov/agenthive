@@ -864,6 +864,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     }
     setCapabilities(templateCapabilities);
     setCustomisingTemplate(selectedTemplate.name);
+    setError("");
+    setShowTemplateRequiredErrors(false);
     setCreateView("blank");
     setActiveStep(0);
   }
@@ -876,7 +878,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       if (!selectedTemplate) { setError("Pick a template first."); return; }
       if (templateBlockedReason) { setError(templateBlockedReason); return; }
       const missingCredentials = missingRequiredTemplateCredentials(selectedTemplate, templateValues, creds);
-      if (missingCredentials.length) { setShowTemplateRequiredErrors(true); setError("Choose the required credentials shown below."); return; }
+      if (missingCredentials.length) { setShowTemplateRequiredErrors(true); setError("Choose the credentials marked as required"); return; }
       const body = buildTemplateDeployBody(selectedTemplate, form.name, templateValues);
       setSubmitting(true);
       try {
