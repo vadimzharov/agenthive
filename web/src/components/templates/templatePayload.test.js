@@ -4,9 +4,11 @@ import { buildTemplatePayload, templateParametersFromModes } from "./templatePay
 import { templateInstanceToForm } from "./templateForm.js";
 
 test("all parameter modes map to required and optional definitions", () => {
-  for (const mode of ["fixed", "optional", "required"]) {
-    const fields = Object.fromEntries(["taskInstructions", "repos", "tags"].map((field) => [field, { mode }]));
-    assert.deepEqual(templateParametersFromModes(fields), mode === "fixed" ? [] : ["taskInstructions", "repos", "tags"].map((field) => ({ field, required: mode === "required" })));
+  const fields = ["taskInstructions", "repos", "tags"];
+  for (const a of ["fixed", "optional", "required"]) for (const b of ["fixed", "optional", "required"]) for (const c of ["fixed", "optional", "required"]) {
+    const modes = Object.fromEntries(fields.map((field, i) => [field, { mode: [a, b, c][i] }]));
+    const expected = fields.flatMap((field, i) => [a, b, c][i] === "fixed" ? [] : [{ field, required: [a, b, c][i] === "required" }]);
+    assert.deepEqual(templateParametersFromModes(modes), expected);
   }
 });
 
