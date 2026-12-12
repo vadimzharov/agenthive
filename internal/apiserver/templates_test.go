@@ -11,6 +11,7 @@ import (
 	v1alpha1 "github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/actor"
 	"github.com/vadimzharov/agenthive/internal/credentials"
+	"github.com/vadimzharov/agenthive/internal/instances"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -239,5 +240,66 @@ func TestSharedTemplateRejectsPersonalCredentialAndSavedConfig(t *testing.T) {
 		if rec.Code != http.StatusBadRequest {
 			t.Errorf("shared template status=%d want 400: %s", rec.Code, rec.Body.String())
 		}
+	}
+}
+
+func TestTemplatePreflightRejectsForeignSavedConfigAndGatedFields(t *testing.T) {
+	f := newOwnershipTestServer(t)
+	saved := instances.NewSavedConfigStore(t.TempDir())
+	foreign, err := saved.Save(context.Background(), "foreign", instances.AgentClaude, "source", "local:bob", strings.NewReader("config"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.provisioner.SetSavedConfigStore(saved)
+	f.authMode = AuthModeLocal
+	f.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:alice", Role: "user", Via: "local"}}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("POST", "/api/templates", strings.NewReader(`{"name":"foreign-config","instance":{"agentType":"claude","restoreConfigFromId":"`+foreign.ID+`"}}`))
+	req.Header.Set("Content-Type", "application/json")
+	f.mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("foreign saved config status=%d want 400: %s", rec.Code, rec.Body.String())
+	}
+
+	g := newGatingTestServer(t, instances.UserFieldGatingSettings{})
+	scheme := runtime.NewScheme()
+	_ = v1alpha1.AddToScheme(scheme)
+	_ = corev1.AddToScheme(scheme)
+	g.SetTemplateClient(fake.NewClientBuilder().WithScheme(scheme).Build(), ownershipTestNS)
+	g.authMode = AuthModeLocal
+	g.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:alice", Role: "user", Via: "local"}}
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest("POST", "/api/templates", strings.NewReader(`{"name":"buildkit","instance":{"agentType":"claude","capabilities":{"buildkit":{}}}}`))
+	req.Header.Set("Content-Type", "application/json")
+	g.mux.ServeHTTP(rec, req)
+	var denied gating403Response
+	if rec.Code != http.StatusForbidden || json.Unmarshal(rec.Body.Bytes(), &denied) != nil || len(denied.Fields) == 0 {
+		t.Fatalf("gated template status=%d fields=%v body=%s", rec.Code, denied.Fields, rec.Body.String())
+	}
+}
+
+func TestTemplateDeleteFreesNameClaim(t *testing.T) {
+	f := newOwnershipTestServer(t)
+	scheme := runtime.NewScheme()
+	_ = v1alpha1.AddToScheme(scheme)
+	_ = corev1.AddToScheme(scheme)
+	c := fake.NewClientBuilder().WithScheme(scheme).Build()
+	f.SetTemplateClient(c, ownershipTestNS)
+	f.authMode = AuthModeLocal
+	f.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:alice", Role: "user", Via: "local"}}
+	tpl := &v1alpha1.AgentTemplate{ObjectMeta: metav1.ObjectMeta{Name: "tpl-removable", Namespace: ownershipTestNS}, Spec: v1alpha1.AgentTemplateSpec{Name: "Reusable", Owner: "local:alice", Instance: runtimeJSON([]byte(`{"agentType":"claude"}`))}}
+	if err := c.Create(context.Background(), tpl); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.claimTemplateName(context.Background(), "local:alice", "Reusable", tpl.Name); err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	f.mux.ServeHTTP(rec, httptest.NewRequest("DELETE", "/api/templates/removable", nil))
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("delete status=%d want 204: %s", rec.Code, rec.Body.String())
+	}
+	if err := f.claimTemplateName(context.Background(), "local:alice", "Reusable", "tpl-new"); err != nil {
+		t.Fatalf("deleted template name remains claimed: %v", err)
 	}
 }
