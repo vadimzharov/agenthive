@@ -828,6 +828,20 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     ev.preventDefault();
     setError("");
 
+    if (createView === "template") {
+      if (!selectedTemplate) { setError("Pick a template first."); return; }
+      if (templateBlockedReason) { setError(templateBlockedReason); return; }
+      const body = buildTemplateDeployBody(selectedTemplate, form.name, templateValues);
+      setSubmitting(true);
+      try {
+        await api.checkCreateInstance(body);
+        onCreate(body);
+        onOpenChange(false);
+      } catch (err) { setError(err.message); }
+      finally { setSubmitting(false); }
+      return;
+    }
+
     if (blocked) {
       if (firstStep !== null) setActiveStep(firstStep);
       return;
@@ -1244,7 +1258,12 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
           if (eventTargetIsAgentPickerPopup(event.target)) event.preventDefault();
         }}
       >
-        <form onSubmit={handleSubmit} className="sm:flex sm:min-h-0 sm:flex-1 sm:flex-col">
+        {createView === "template" ? <form onSubmit={handleSubmit} className="p-5">
+          <div className="mb-4 inline-flex rounded-md border border-border p-1"><button type="button" className="rounded px-3 py-1 text-sm text-muted-foreground" onClick={() => setCreateView("blank")}>Blank</button><button type="button" className="rounded bg-accent/15 px-3 py-1 text-sm text-accent">From template</button></div>
+          {selectedTemplate ? <TemplateFill template={selectedTemplate} name={form.name} onNameChange={(name) => setForm((current) => ({ ...current, name }))} values={templateValues} onValuesChange={setTemplateValues} onChangeTemplate={() => setSelectedTemplate(null)} reason={templateBlockedReason}/> : <><h2 className="mb-1 text-base font-semibold">Pick a template</h2><p className="mb-4 text-sm text-muted-foreground">The template decides the setup. You give the agent a name and fill in its open fields.</p><TemplatePicker templates={availableTemplates} user={user} gatingSettings={gatingSettings} selectedId={selectedTemplate?.id} onSelect={setSelectedTemplate}/></>}
+          {error && <p role="alert" className="mt-3 text-sm text-destructive">{error}</p>}
+          <div className="mt-5 flex justify-end gap-2"><Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>Cancel</Button>{selectedTemplate && <Button type="button" variant="secondary" onClick={() => { const formData = templateInstanceToForm(selectedTemplate.instance, EMPTY_FORM); setForm((current) => ({ ...current, ...formData })); setCustomisingTemplate(selectedTemplate.name); setCreateView("blank"); setActiveStep(0); }}>Customise…</Button>}<Button type="submit" disabled={submitting || !selectedTemplate || !!templateBlockedReason}>{submitting ? "Checking…" : "Create"}</Button></div>
+        </form> : <form onSubmit={handleSubmit} className="sm:flex sm:min-h-0 sm:flex-1 sm:flex-col">
           <DialogStepper
             activeStep={STEPS[activeStep].stepperId}
             onStepChange={handleStepChange}
@@ -2126,7 +2145,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
             </Button>
            </DialogFooter>
           </DialogStepper>
-        </form>
+        </form>}
       </DialogContent>
       <ToolboxImagePicker
         open={toolboxPickerOpen}
