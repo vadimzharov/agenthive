@@ -219,7 +219,7 @@ func AllCatalogCapabilities() []CatalogCapability {
 			cap: agenthiveDocsCapability{}, catalogID: "agenthive-docs", tier: "core",
 			displayName: "AgentHive docs", category: "AgentHive", hiveLabel: "DOCS",
 			summary:     "Lets this agent read the documentation served by this AgentHive instance",
-			description: agenthiveDocsDescription,
+			description: agenthiveDocsDescription, docs: "/docs/",
 		},
 	}
 }
