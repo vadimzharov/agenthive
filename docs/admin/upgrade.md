@@ -176,6 +176,19 @@ AgentHive keeps the cert-manager Kubernetes Secret after switching back; an admi
 may remove it after the transition is complete. Check the **Internal TLS**
 Settings tile to follow readiness and transition status.
 
+### Built-in templates
+
+The first upgrade that includes built-in templates adds four templates
+(**Developer**, **Orchestrator**, **K8s triage**, **AgentHive helper**).
+They are seeded on every subsequent upgrade. An upgrade updates built-in
+templates that you haven't edited. An edited template stays as it is and
+shows **New default** on the Templates page. A hidden template remains
+hidden after an upgrade. If your users shouldn't see a built-in template,
+hide it on the **Templates** page.
+
+The AgentHive role gets access to `agenttemplates/status`. If you manage
+the chart's RBAC yourself, add it, or the templates aren't created.
+
 ### 3. After the upgrade
 
 - **Agent-tools image.** The chart's `instanceDefaults.toolsImage` only seeds
