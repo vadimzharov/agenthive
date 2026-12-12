@@ -244,6 +244,28 @@ func TestValidateSpecDuplicateSidecars(t *testing.T) {
 	}
 }
 
+func TestValidateSpecEnvCredentialKeys(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		keys []string
+		want string
+	}{
+		{"invalid variable name", []string{"bad-key"}, "invalid envCredentialKeys name"},
+		{"duplicate", []string{"TOKEN", "TOKEN"}, "duplicate envCredentialKeys name"},
+		{"managed", []string{"AGENTHIVE_AGENT_NAME"}, "managed by AgentHive"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			errs := validateSpec(v1alpha1.AgentCapabilitySpec{DisplayName: "Test", Category: "Test", Summary: "Test", Requires: &v1alpha1.CapabilityRequiresSpec{EnvCredentialKeys: tt.keys}})
+			if !contains(errs, tt.want) {
+				t.Fatalf("errors %v do not contain %q", errs, tt.want)
+			}
+		})
+	}
+	if errs := validateSpec(v1alpha1.AgentCapabilitySpec{DisplayName: "Test", Category: "Test", Summary: "Test", Requires: &v1alpha1.CapabilityRequiresSpec{EnvCredentialKeys: []string{"TELEGRAM_BOT_TOKEN"}}}); len(errs) != 0 {
+		t.Fatalf("valid key rejected: %v", errs)
+	}
+}
+
 func TestValidateSpecTemplateParse(t *testing.T) {
 	spec := v1alpha1.AgentCapabilitySpec{
 		DisplayName: "Test",

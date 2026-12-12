@@ -60,6 +60,7 @@ type CapabilityRequires struct {
 	AdminOnly         bool     `json:"adminOnly"`
 	KubernetesVersion *string  `json:"kubernetesVersion,omitempty"`
 	Tools             []string `json:"tools,omitempty"`
+	EnvCredentialKeys []string `json:"envCredentialKeys,omitempty"`
 }
 
 // CapabilityCompat describes which agent types and modes a capability supports.

@@ -11,6 +11,7 @@ import (
 	"maps"
 	"net/url"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -713,6 +714,9 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		return nil, err
 	}
 	if err := validateCapabilitiesMap(&spec, agentType, mode, extensions); err != nil {
+		return nil, err
+	}
+	if err := p.validateCapabilityRequirements(ctx, &spec, extensions); err != nil {
 		return nil, err
 	}
 
@@ -2012,6 +2016,11 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	if err := validateCapabilitiesMap(&spec, spec.AgentType, spec.Mode, extensions); err != nil {
 		return nil, err
 	}
+	before := *existing
+	before.Capabilities = storedCapabilities
+	if err := p.validateChangedCapabilityRequirements(ctx, &before, &spec, extensions); err != nil {
+		return nil, err
+	}
 
 	if err := p.authorizeCredentialAttachments(ctx, existing, spec.SSHCredentialID, spec.EnvCredentialIDs, spec.DockerConfigCredentialIDs); err != nil {
 		return nil, err
@@ -2888,6 +2897,8 @@ func (p *Provisioner) validateCreateCapabilities(ctx context.Context, req Create
 		Mode:                 mode,
 		ToolsImageRepository: req.ToolsImageRepository,
 		ToolsImageTag:        req.ToolsImageTag,
+		EnvCredentialIDs:     req.EnvCredentialIDs,
+		EnvCredentialNames:   req.EnvCredentialNames,
 	}
 	toolboxDisabled := !capabilityMapEnables(req.Capabilities, "toolbox")
 	spec.ToolboxDisabled = toolboxDisabled
@@ -2907,7 +2918,7 @@ func (p *Provisioner) validateCreateCapabilities(ctx context.Context, req Create
 	if err := validateCapabilitiesMap(&spec, agentType, mode, extensions); err != nil {
 		return err
 	}
-	return p.validateToolRequirements(ctx, spec)
+	return p.validateCapabilityRequirements(ctx, &spec, extensions)
 }
 
 // validateUpdateCapabilities validates the capabilities map in an UpdateRequest
@@ -2918,10 +2929,14 @@ func (p *Provisioner) validateUpdateCapabilities(ctx context.Context, existing *
 		proposed := *existing
 		proposed.ToolsImageRepository = firstNonEmpty(req.ToolsImageRepository, existing.ToolsImageRepository)
 		proposed.ToolsImageTag = firstNonEmpty(req.ToolsImageTag, existing.ToolsImageTag)
-		if updateChangesToolCompatibility(existing, &proposed) {
-			return p.validateToolRequirements(ctx, proposed)
+		if req.EnvCredentialIDs != nil || req.EnvCredentialNames != nil {
+			proposed.EnvCredentialIDs = req.EnvCredentialIDs
+			proposed.EnvCredentialNames = req.EnvCredentialNames
 		}
-		return p.validateCapabilityContainerPorts(ctx, existing)
+		if err := p.validateCapabilityContainerPorts(ctx, &proposed); err != nil {
+			return err
+		}
+		return p.validateChangedCapabilityRequirements(ctx, existing, &proposed, p.loadExtensionEntries(ctx))
 	}
 	var err error
 	req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag, err = p.agentSettings.resolveToolboxCatalogName(ctx, req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag)
@@ -2932,6 +2947,10 @@ func (p *Provisioner) validateUpdateCapabilities(ctx context.Context, existing *
 	proposed.Capabilities = maps.Clone(existing.Capabilities)
 	proposed.ToolsImageRepository = firstNonEmpty(req.ToolsImageRepository, existing.ToolsImageRepository)
 	proposed.ToolsImageTag = firstNonEmpty(req.ToolsImageTag, existing.ToolsImageTag)
+	if req.EnvCredentialIDs != nil || req.EnvCredentialNames != nil {
+		proposed.EnvCredentialIDs = req.EnvCredentialIDs
+		proposed.EnvCredentialNames = req.EnvCredentialNames
+	}
 	req.Capabilities = maps.Clone(req.Capabilities)
 	extensions := p.loadExtensionEntries(ctx)
 	if _, _, _, err := translateUpdateFlatToCapabilities(&req, &proposed, extensions); err != nil {
@@ -2947,32 +2966,49 @@ func (p *Provisioner) validateUpdateCapabilities(ctx context.Context, existing *
 	if err := validateCapabilitiesMap(&proposed, existing.AgentType, existing.Mode, extensions); err != nil {
 		return err
 	}
-	if updateChangesToolCompatibility(existing, &proposed) {
-		return p.validateToolRequirements(ctx, proposed)
+	return p.validateChangedCapabilityRequirements(ctx, existing, &proposed, extensions)
+}
+
+// validateCapabilityRequirements checks what the enabled capabilities declare
+// under requires, beyond the toolbox itself: commands in the toolbox image
+// and keys in the attached env credentials. Create, Update and both
+// pre-checks use it, so an API client that skips the pre-check gets the same
+// answer as the dialog.
+func (p *Provisioner) validateCapabilityRequirements(ctx context.Context, spec *StoredSpec, extensions []CapabilityInfo) error {
+	if err := p.validateToolRequirements(ctx, spec, extensions); err != nil {
+		return err
+	}
+	return p.validateRequiredEnvCredentials(ctx, spec, extensions)
+}
+
+// validateChangedCapabilityRequirements is the same check for an update. It
+// runs only for what the update touches, so an unrelated edit stays possible
+// when a toolbox entry or a credential changed after the agent was created.
+func (p *Provisioner) validateChangedCapabilityRequirements(ctx context.Context, old, next *StoredSpec, extensions []CapabilityInfo) error {
+	added := false
+	for id := range next.Capabilities {
+		if capabilityMapEnables(next.Capabilities, id) && !capabilityMapEnables(old.Capabilities, id) {
+			added = true
+			break
+		}
+	}
+	if added || old.ToolsImageRepository != next.ToolsImageRepository || old.ToolsImageTag != next.ToolsImageTag {
+		if err := p.validateToolRequirements(ctx, next, extensions); err != nil {
+			return err
+		}
+	}
+	oldRefs := slices.Sorted(slices.Values(credentialRefs(old.EnvCredentialIDs, old.EnvCredentialNames)))
+	nextRefs := slices.Sorted(slices.Values(credentialRefs(next.EnvCredentialIDs, next.EnvCredentialNames)))
+	if added || !slices.Equal(oldRefs, nextRefs) {
+		return p.validateRequiredEnvCredentials(ctx, next, extensions)
 	}
 	return nil
 }
 
-func updateChangesToolCompatibility(old, next *StoredSpec) bool {
-	if old.ToolsImageRepository != next.ToolsImageRepository || old.ToolsImageTag != next.ToolsImageTag {
-		return true
-	}
-	ids := map[string]bool{}
-	for id := range old.Capabilities {
-		ids[id] = true
-	}
-	for id := range next.Capabilities {
-		ids[id] = true
-	}
-	for id := range ids {
-		if capabilityMapEnables(old.Capabilities, id) != capabilityMapEnables(next.Capabilities, id) {
-			return true
-		}
-	}
-	return false
-}
-
-func (p *Provisioner) validateToolRequirements(ctx context.Context, spec StoredSpec) error {
+// validateToolRequirements checks requires.tools against the commands that the
+// selected toolbox catalog entry declares. An image outside the catalog, or an
+// entry without a declared list, isn't checked.
+func (p *Provisioner) validateToolRequirements(ctx context.Context, spec *StoredSpec, extensions []CapabilityInfo) error {
 	if p.agentSettings == nil {
 		return nil
 	}
@@ -2998,31 +3034,85 @@ func (p *Provisioner) validateToolRequirements(ctx context.Context, spec StoredS
 	for _, tool := range selected.Tools {
 		provided[tool] = true
 	}
-	requirements := map[string][]string{}
-	for _, entry := range AllCatalogCapabilities() {
-		info := entry.DescribeForCatalog(true, UserFieldGatingSettings{}, HarnessCapabilityLabels{}, nil)
-		if info.Requires != nil {
-			requirements[info.ID] = info.Requires.Tools
+	for _, id := range slices.Sorted(maps.Keys(spec.Capabilities)) {
+		info := findCapabilityInfo(id, extensions)
+		if info == nil || info.Requires == nil || !capabilityMapEnables(spec.Capabilities, id) {
+			continue
+		}
+		var missing []string
+		for _, tool := range info.Requires.Tools {
+			if !provided[tool] {
+				missing = append(missing, tool)
+			}
+		}
+		if len(missing) > 0 {
+			return fmt.Errorf("capabilities.%s: needs %s, which the toolbox image %q doesn't include: choose another toolbox image, or turn %s off", id, strings.Join(missing, ", "), selected.Name, id)
 		}
 	}
-	for _, info := range p.loadExtensionEntries(ctx) {
-		if info.Requires != nil {
-			requirements[info.ID] = info.Requires.Tools
+	return nil
+}
+
+// validateRequiredEnvCredentials checks: the attached env credentials or the
+// set of enabled capabilities. An unrelated edit stays possible when a
+// credential lost a key after it was attached.
+func requiredEnvCredentialsChanged(old, next *StoredSpec) bool {
+	oldRefs := slices.Sorted(slices.Values(credentialRefs(old.EnvCredentialIDs, old.EnvCredentialNames)))
+	nextRefs := slices.Sorted(slices.Values(credentialRefs(next.EnvCredentialIDs, next.EnvCredentialNames)))
+	if !slices.Equal(oldRefs, nextRefs) {
+		return true
+	}
+	for id := range next.Capabilities {
+		if capabilityMapEnables(next.Capabilities, id) && !capabilityMapEnables(old.Capabilities, id) {
+			return true
 		}
 	}
-	ids := make([]string, 0, len(spec.Capabilities))
+	return false
+}
+
+// validateRequiredEnvCredentials checks requires.envCredentialKeys: the
+// attached env credentials together must have every key that an enabled
+// capability declares. Custom environment variables don't count, because they
+// aren't stored as secrets. Errors name keys, never values.
+func (p *Provisioner) validateRequiredEnvCredentials(ctx context.Context, spec *StoredSpec, extensions []CapabilityInfo) error {
+	required := map[string][]string{}
 	for id := range spec.Capabilities {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
-	for _, id := range ids {
 		if !capabilityMapEnables(spec.Capabilities, id) {
 			continue
 		}
-		for _, tool := range requirements[id] {
-			if !provided[tool] {
-				return fmt.Errorf("capabilities.%s: needs %s, which the toolbox image %q doesn't include: choose another toolbox image, or turn %s off", id, tool, selected.Name, id)
+		if info := findCapabilityInfo(id, extensions); info != nil && info.Requires != nil && len(info.Requires.EnvCredentialKeys) > 0 {
+			required[id] = info.Requires.EnvCredentialKeys
+		}
+	}
+	if len(required) == 0 {
+		return nil
+	}
+
+	provided := map[string]bool{}
+	if reader, ok := p.creds.(CredentialMetadataLister); ok {
+		refs := credentialRefs(spec.EnvCredentialIDs, spec.EnvCredentialNames)
+		items, err := reader.CredentialMetadataList(ctx)
+		if err != nil {
+			return fmt.Errorf("reading env credential metadata: %w", err)
+		}
+		for _, item := range items {
+			if item.Kind != "env" || !slices.Contains(refs, item.ID) && !slices.Contains(refs, item.Name) {
+				continue
 			}
+			for _, key := range item.EnvKeys {
+				provided[key] = true
+			}
+		}
+	}
+
+	for _, id := range slices.Sorted(maps.Keys(required)) {
+		var missing []string
+		for _, key := range required[id] {
+			if !provided[key] {
+				missing = append(missing, key)
+			}
+		}
+		if len(missing) > 0 {
+			return fmt.Errorf("capabilities.%s: needs an env credential with the key %s: attach one, or turn %s off", id, strings.Join(missing, ", "), id)
 		}
 	}
 	return nil
