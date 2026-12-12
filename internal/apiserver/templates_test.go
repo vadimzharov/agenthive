@@ -69,6 +69,34 @@ func TestTemplateMissingSetupIsOnlyCoveredByDeclaredCredentialNeed(t *testing.T)
 	}
 }
 
+func TestTemplateSaveAllowsMissingRepositoryKeyOnlyWhenDeclared(t *testing.T) {
+	ts := newGatingTestServer(t, instances.UserFieldGatingSettings{})
+	ts.authMode = AuthModeLocal
+	makeRequest := func(withNeed bool) (templateRequest, *httptest.ResponseRecorder, *http.Request) {
+		parameters := `[]`
+		if withNeed {
+			parameters = `[{"field":"credentials","needs":[{"id":"git","label":"SSH key","kind":"ssh"}]}]`
+		}
+		body := `{"name":"Developer","instance":{"agentType":"claude","repos":[{"url":"git@github.com:org/repository.git"}]},"parameters":` + parameters + `}`
+		r := httptest.NewRequest(http.MethodPost, "/api/templates", strings.NewReader(body))
+		r = r.WithContext(withIdentity(r.Context(), Identity{Subject: "local:alice", Role: "user", Via: "local"}, "user"))
+		w := httptest.NewRecorder()
+		req, ok := ts.decodeTemplateRequest(w, r)
+		if !ok {
+			t.Fatalf("decode template: %s", w.Body.String())
+		}
+		return req, w, r
+	}
+	without, w, r := makeRequest(false)
+	if ts.validateTemplateCreate(w, r, without) || w.Code != http.StatusBadRequest {
+		t.Fatalf("missing repository key without need accepted: status=%d body=%s", w.Code, w.Body.String())
+	}
+	with, w, r := makeRequest(true)
+	if !ts.validateTemplateCreate(w, r, with) {
+		t.Fatalf("declared SSH need did not cover missing key: status=%d body=%s", w.Code, w.Body.String())
+	}
+}
+
 func TestValidateAgentHiveChildrenSetting(t *testing.T) {
 	s := &Server{definitionNS: ownershipTestNS}
 	scheme := runtime.NewScheme()

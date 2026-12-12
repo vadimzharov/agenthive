@@ -37,9 +37,11 @@ func TestTemplateCredentialNeedsValidateAndAttach(t *testing.T) {
 		return ok
 	}
 	for name, raw := range map[string]string{
-		"duplicate need":     strings.Replace(base, `"id":"model"`, `"id":"model"},{"id":"model"`, 1),
-		"invalid kind keys":  strings.Replace(base, `"kind":"env"`, `"kind":"ssh","anyKeys":["K"]`, 1),
-		"fixed and open ssh": `{"name":"Open","instance":{"agentType":"claude","sshCredentialId":"fixed"},"parameters":[{"field":"credentials","needs":[{"id":"ssh","label":"SSH key","kind":"ssh"}]}]}`,
+		"duplicate need":       strings.Replace(base, `"id":"model"`, `"id":"model"},{"id":"model"`, 1),
+		"invalid kind keys":    strings.Replace(base, `"kind":"env"`, `"kind":"ssh","anyKeys":["K"]`, 1),
+		"fixed and open ssh":   `{"name":"Open","instance":{"agentType":"claude","sshCredentialId":"fixed"},"parameters":[{"field":"credentials","needs":[{"id":"ssh","label":"SSH key","kind":"ssh"}]}]}`,
+		"multiple ssh needs":   `{"name":"Open","instance":{"agentType":"claude"},"parameters":[{"field":"credentials","needs":[{"id":"ssh1","label":"SSH 1","kind":"ssh"},{"id":"ssh2","label":"SSH 2","kind":"ssh"}]}]}`,
+		"needs on other field": `{"name":"Open","instance":{"agentType":"claude"},"parameters":[{"field":"tags","needs":[{"id":"model","label":"Key","kind":"env","anyKeys":["KEY"]}]}]}`,
 	} {
 		if decodeTemplate(raw) {
 			t.Errorf("accepted %s", name)
@@ -57,6 +59,14 @@ func TestTemplateCredentialNeedsValidateAndAttach(t *testing.T) {
 		t.Fatal(err)
 	}
 	wrongKey, err := ts.creds.Create(ctx, credentials.CreateRequest{Name: "wrong-key", Kind: credentials.KindEnv, EnvValues: map[string]string{"OTHER": "write-only"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrongKind, err := ts.creds.Create(ctx, credentials.CreateRequest{Name: "wrong-kind", Kind: credentials.KindFile, FileName: "config", EnvVar: "KUBECONFIG", ContentBase64: "eA=="})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrongFileEnv, err := ts.creds.Create(ctx, credentials.CreateRequest{Name: "wrong-file-env", Kind: credentials.KindFile, FileName: "config", EnvVar: "OTHER_CONFIG", ContentBase64: "eA=="})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +96,7 @@ func TestTemplateCredentialNeedsValidateAndAttach(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("valid owner credential status=%d", status)
 	}
-	for name, id := range map[string]string{"wrong key": wrongKey.ID, "other owner's credential": other.ID} {
+	for name, id := range map[string]string{"wrong key": wrongKey.ID, "wrong kind": wrongKind.ID, "other owner's credential": other.ID} {
 		_, status := decode(id, `{"model":"`+id+`"}`, "instance")
 		if status != http.StatusBadRequest {
 			t.Errorf("%s status=%d", name, status)
@@ -98,31 +108,52 @@ func TestTemplateCredentialNeedsValidateAndAttach(t *testing.T) {
 			t.Errorf("%s status=%d", name, status)
 		}
 	}
+	fileNeed := []v1alpha1.AgentTemplateParameter{{Field: "credentials", Needs: []v1alpha1.AgentTemplateCredentialNeed{{ID: "cluster", Label: "Kubeconfig", Kind: "file", EnvVar: "KUBECONFIG"}}}}
+	contextRequest := httptest.NewRequest("POST", "/", nil)
+	r := contextRequest.WithContext(withIdentity(contextRequest.Context(), Identity{Subject: "local:alice", Role: "user", Via: "local"}, "user"))
+	w := httptest.NewRecorder()
+	if !applyTemplateCredentials(w, r, ts.creds, fileNeed, json.RawMessage(`{"cluster":"`+wrongKind.ID+`"}`), &instances.CreateRequest{}) {
+		t.Fatalf("matching file need rejected: status=%d body=%s", w.Code, w.Body.String())
+	}
+	w = httptest.NewRecorder()
+	if applyTemplateCredentials(w, r, ts.creds, fileNeed, json.RawMessage(`{"cluster":"`+wrongFileEnv.ID+`"}`), &instances.CreateRequest{}) || w.Code != http.StatusBadRequest {
+		t.Fatalf("wrong file envVar accepted: status=%d body=%s", w.Code, w.Body.String())
+	}
 }
 
 func TestTemplateGatewayResolution(t *testing.T) {
 	s := newTestServer(t)
 	s.agentSettings = instances.NewAgentSettingsStore(s.k8s, testNS)
+	templateStore, _ := templateFixture(t)
+	s.templateClient, s.definitionNS = templateStore.templateClient, "agenthive"
+	tpl := &v1alpha1.AgentTemplate{ObjectMeta: metav1.ObjectMeta{Name: "tpl-gateway", Namespace: "agenthive"}, Spec: v1alpha1.AgentTemplateSpec{Name: "Gateway", Owner: "local:alice", Instance: runtimeJSON([]byte(`{"agentType":"opencode","llmBaseUrl":"https://template.example","llmModels":["fixed"]}`)), Parameters: []v1alpha1.AgentTemplateParameter{{Field: "llmGateway"}}}}
+	if err := s.templateClient.Create(context.Background(), tpl); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.agentSettings.SetLLMEndpoints(context.Background(), []instances.LLMEndpoint{{Name: "Team gateway", BaseURL: "https://gateway.example/v1", Models: []string{"model-a", "model-b"}}}); err != nil {
 		t.Fatal(err)
 	}
-	opencode := instances.CreateRequest{AgentType: string(instances.AgentOpenCode), LLMBaseURL: "https://template.example", LLMModels: []string{"fixed"}}
-	w := httptest.NewRecorder()
-	if !s.applyTemplateGateway(w, httptest.NewRequest("POST", "/", nil), json.RawMessage(`"Team gateway"`), &opencode) {
+	decode := func(parameters string) (instances.CreateRequest, *httptest.ResponseRecorder, bool) {
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest("POST", "/api/instances", strings.NewReader(`{"name":"agent","templateId":"gateway","parameters":`+parameters+`}`))
+		r = r.WithContext(withIdentity(r.Context(), Identity{Subject: "local:alice", Role: "user", Via: "local"}, "user"))
+		got, ok := s.decodeCreateRequest(w, r)
+		return got, w, ok
+	}
+	opencode, w, ok := decode(`{"llmGateway":"Team gateway"}`)
+	if !ok {
 		t.Fatalf("gateway resolution failed: %s", w.Body.String())
 	}
 	if opencode.LLMBaseURL != "https://gateway.example/v1" || len(opencode.LLMModels) != 2 || opencode.LLMModels[0] != "model-a" || opencode.LLMSetDefault == nil || !*opencode.LLMSetDefault {
 		t.Fatalf("unexpected gateway values: %#v", opencode)
 	}
-	missing := instances.CreateRequest{}
-	w = httptest.NewRecorder()
-	if s.applyTemplateGateway(w, httptest.NewRequest("POST", "/", nil), json.RawMessage(`"Missing"`), &missing) || w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "Team gateway") {
+	_, w, ok = decode(`{"llmGateway":"Missing"}`)
+	if ok || w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "Team gateway") {
 		t.Fatalf("unknown gateway response: status=%d body=%s", w.Code, w.Body.String())
 	}
-	// Omitting the open parameter never invokes the resolver, so fixed template values remain intact.
-	fixed := instances.CreateRequest{LLMBaseURL: "https://template.example", LLMModels: []string{"fixed"}}
-	if fixed.LLMBaseURL != "https://template.example" || fixed.LLMModels[0] != "fixed" {
-		t.Fatalf("fixed gateway values changed: %#v", fixed)
+	fixed, w, ok := decode(`{}`)
+	if !ok || fixed.LLMBaseURL != "https://template.example" || len(fixed.LLMModels) != 1 || fixed.LLMModels[0] != "fixed" {
+		t.Fatalf("omitted gateway did not preserve template values: ok=%v req=%#v body=%s", ok, fixed, w.Body.String())
 	}
 }
 

@@ -9388,6 +9388,7 @@ components:
               anyKeys:
                 type: array
                 items: {type: string, minLength: 1}
+                description: Env credential key names; at least one must be present. Only valid for env needs.
               envVar: {type: string}
               required: {type: boolean, default: false}
               help: {type: string}

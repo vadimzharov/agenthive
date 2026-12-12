@@ -42,12 +42,19 @@ spec:
                   items:
                     type: object
                     required: [field]
+                    x-kubernetes-validations:
+                      - rule: "!has(self.needs) || self.field == 'credentials'"
+                        message: needs is only valid for credentials
+                      - rule: "!has(self.needs) || self.needs.filter(n, n.kind == 'ssh').size() <= 1"
+                        message: credentials allows at most one ssh need
                     properties:
                       field: {type: string, enum: [taskInstructions, repos, tags, credentials, llmGateway]}
                       required: {type: boolean}
                       needs:
                         type: array
                         maxItems: 10
+                        x-kubernetes-list-type: map
+                        x-kubernetes-list-map-keys: [id]
                         items:
                           type: object
                           required: [id, label, kind]
@@ -61,6 +68,9 @@ spec:
                             envVar: {type: string}
                             required: {type: boolean}
                             help: {type: string}
+                          x-kubernetes-validations:
+                            - rule: "self.kind == 'env' ? has(self.anyKeys) && size(self.anyKeys) > 0 && !has(self.envVar) : self.kind == 'file' ? has(self.envVar) && self.envVar != '' && !has(self.anyKeys) : !has(self.anyKeys) && !has(self.envVar)"
+                              message: anyKeys is only valid for env needs and envVar is only valid for file needs
                       allowed:
                         type: array
                         items:
