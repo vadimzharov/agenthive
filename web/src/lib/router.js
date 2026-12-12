@@ -49,6 +49,11 @@ export function parseLocation(location) {
     return { type: "credentials" };
   }
 
+  // /templates
+  if (segments.length === 1 && segments[0] === "templates") {
+    return { type: "templates" };
+  }
+
   // /api-keys
   if (segments.length === 1 && segments[0] === "api-keys") {
     return { type: "api-keys" };
@@ -104,6 +109,8 @@ export function pathForView(view) {
       return "/settings";
     case "credentials":
       return "/credentials";
+    case "templates":
+      return "/templates";
     case "api-keys":
       return "/api-keys";
     case "repositories":
