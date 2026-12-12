@@ -177,6 +177,31 @@ class BuildInRepo(unittest.TestCase):
     def test_first_release(self):
         self.assertEqual(rn.build("v0.1.0", "o/r"), "First release.\n")
 
+    def test_tools_release_includes_readme_table(self):
+        readme = (
+            "# agent-tools\n\n"
+            "## Images\n\n"
+            "| Image | For | Commands |\n"
+            "|---|---|---|\n"
+            "| **Developer** | General | git, ssh |\n"
+            "\n"
+            "## Building\n\n"
+            "stuff"
+        )
+        self.write("agents/agent-tools/README.md", readme)
+        self.write("agents/agent-tools/Dockerfile", "FROM alpine3\n")
+        self.commit("feat(tools): add README (#10)")
+        self.git("tag", "agent-tools-v0.1.2")
+        notes = rn.build("agent-tools-v0.1.2", "o/r", fetch_pr_bodies=False)
+        self.assertIn("## Toolbox images", notes)
+        self.assertIn("| **Developer** | General | git, ssh |", notes)
+        self.assertNotIn("## Building", notes)  # only the Images table, not the rest
+
+    def test_tools_release_no_table_without_readme(self):
+        # agent-tools-v0.1.1 has no README.md, so no table section
+        notes = rn.build("agent-tools-v0.1.1", "o/r", fetch_pr_bodies=False)
+        self.assertNotIn("## Toolbox images", notes)
+
 
 if __name__ == "__main__":
     unittest.main()
