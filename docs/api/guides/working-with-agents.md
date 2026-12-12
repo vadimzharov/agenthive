@@ -64,7 +64,11 @@ capability requires it. The former flat capability fields are rejected as unknow
 capabilities in the `capabilities` map, keyed by capability ID. Only `name`
 is required. Set optional fields such as
 `agentType`, `mode`, `repos`, and credential IDs to values available to the
-current caller. Credentials must be accessible to that caller.
+current caller. Credentials must be accessible to that caller. Some
+capabilities require specific environment credential keys
+(`requires.envCredentialKeys` in the catalog). Without them, create and
+preflight return `400` naming the missing keys. Custom environment variables
+do not count.
 
 The saved-endpoint default in the web dialog is a UI convenience. The API's
 `llmSetDefault` field remains false when omitted; to request it at creation,
