@@ -85,6 +85,7 @@ spec:
             status:
               type: object
               properties:
+                builtInGeneration: {type: integer, format: int64}
                 seededHash: {type: string, maxLength: 64}
                 newerBuiltInAvailable: {type: boolean}
       subresources:

@@ -23,6 +23,7 @@ type AgentTemplateList struct {
 }
 
 type AgentTemplateStatus struct {
+	BuiltInGeneration     int64  `json:"builtInGeneration,omitempty"`
 	SeededHash            string `json:"seededHash,omitempty"`
 	NewerBuiltInAvailable bool   `json:"newerBuiltInAvailable,omitempty"`
 }

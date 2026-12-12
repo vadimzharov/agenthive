@@ -87,13 +87,14 @@ func SeedTemplates(ctx context.Context, c client.Client, namespace string) error
 		}
 		desired.Namespace = namespace
 		if err := crdseed.SeedOne(ctx, c, &desired, hash(seed.YAML), crdseed.Accessors[*v1alpha1.AgentTemplate]{
-			SpecHash:    func(t *v1alpha1.AgentTemplate) (string, error) { return specHash(t), nil },
-			SpecValue:   func(t *v1alpha1.AgentTemplate) any { return t.Spec },
-			SetSpec:     func(t, src *v1alpha1.AgentTemplate) { t.Spec = src.Spec },
-			SeedHash:    func(t *v1alpha1.AgentTemplate) string { return t.Status.SeededHash },
-			SetSeedHash: func(t *v1alpha1.AgentTemplate, v string) { t.Status.SeededHash = v },
-			Newer:       func(t *v1alpha1.AgentTemplate) bool { return t.Status.NewerBuiltInAvailable },
-			SetNewer:    func(t *v1alpha1.AgentTemplate, v bool) { t.Status.NewerBuiltInAvailable = v },
+			SpecHash:                   func(t *v1alpha1.AgentTemplate) (string, error) { return specHash(t), nil },
+			SpecValue:                  func(t *v1alpha1.AgentTemplate) any { return t.Spec },
+			SetSpec:                    func(t, src *v1alpha1.AgentTemplate) { t.Spec = src.Spec },
+			SeedHash:                   func(t *v1alpha1.AgentTemplate) string { return t.Status.SeededHash },
+			SetSeedHash:                func(t *v1alpha1.AgentTemplate, v string) { t.Status.SeededHash = v },
+			Newer:                      func(t *v1alpha1.AgentTemplate) bool { return t.Status.NewerBuiltInAvailable },
+			SetNewer:                   func(t *v1alpha1.AgentTemplate, v bool) { t.Status.NewerBuiltInAvailable = v },
+			IncrementBuiltInGeneration: func(t *v1alpha1.AgentTemplate) { t.Status.BuiltInGeneration++ },
 		}); err != nil {
 			return fmt.Errorf("seeding %s: %w", seed.ID, err)
 		}
