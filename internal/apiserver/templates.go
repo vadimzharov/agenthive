@@ -710,7 +710,7 @@ func createRequestFromStored(spec instances.StoredSpec, defaults map[string]stri
 			delete(fields, key)
 			continue
 		}
-		if defaultValue, ok := defaults[key]; ok && string(raw) == mustJSON(defaultValue) {
+		if defaultValue, ok := defaults[key]; ok && string(raw) == marshalJSONString(defaultValue) {
 			delete(fields, key)
 		}
 	}
@@ -757,7 +757,7 @@ func createRequestFromStored(spec instances.StoredSpec, defaults map[string]stri
 	return req, nil
 }
 
-func mustJSON(value string) string {
+func marshalJSONString(value string) string {
 	b, _ := json.Marshal(value)
 	return string(b)
 }
