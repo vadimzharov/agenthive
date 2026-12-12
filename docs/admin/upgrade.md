@@ -20,6 +20,10 @@ keeping logins, session history, files and hostnames.
 
 ## Upgrade
 
+Edited core capability skills are kept on upgrade. The catalog flags
+**Newer built-in available** when the bundled skill has changed; review the
+difference and re-edit your version or revert to the built-in skill.
+
 ### 1. Read the release notes
 
 Read the [GitHub Release](https://github.com/vadimzharov/agenthive/releases)

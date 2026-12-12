@@ -314,6 +314,7 @@ func TestOpenAPIDocumentedResponsePoliciesMatchHandlers(t *testing.T) {
 		"GET /api/capabilities/{id}/definition":    {"200", "400", "401", "403", "404"},
 		"POST /api/capabilities/{id}/reset":        {"200", "400", "401", "403", "404", "500"},
 		"PUT /api/capabilities/{id}/skill":         {"200", "400", "401", "403", "404", "415", "500"},
+		"DELETE /api/capabilities/{id}/skill":      {"200", "400", "401", "403", "404", "500"},
 		"GET /api/capabilities/buildkit/isolation": {"200", "401", "500"},
 		// Settings: capability-namespace-defaults, llm-endpoints, user-field-gating
 		"GET /api/settings/capability-namespace-defaults": {"200", "401", "403", "500"},

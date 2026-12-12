@@ -86,8 +86,11 @@ list" breadcrumb goes back to the catalog. The tabs:
   capability-specific settings. They apply fleet-wide, when agents are next
   created or updated. See below for Docker build.
 - **Skill**: the capability's built-in SKILL.md: name, description, and
-  body (Markdown). Editing the skill tab on an extension marks its
-  definition as Edited.
+  body (Markdown). Editing a core skill marks it **Edited**; choose
+  **Revert to built-in** to restore the bundled text. After an upgrade,
+  **Newer built-in available** marks edited skills whose bundled version
+  changed. Review **Show differences**, then re-edit or revert the skill.
+  Editing the skill tab on an extension marks its definition as Edited.
 - **Agents**: the agents using this capability.
 
   ![AgentHive access — Agents tab, listing the one agent that uses it](../images/access-harness-agents.png)
