@@ -126,7 +126,7 @@ func TestCatalogListSkillUpdateStatusAdminOnly(t *testing.T) {
 			if err := s.agentSettings.SetHarnessSkill(ctx, "browser", "edited browser"); err != nil {
 				t.Fatal(err)
 			}
-			cm, err := s.k8s.CoreV1().ConfigMaps("agenthive").Get(ctx, "agenthive-settings", metav1.GetOptions{})
+			cm, err := s.k8s.CoreV1().ConfigMaps("agenthive").Get(ctx, "agent-settings", metav1.GetOptions{})
 			if err != nil {
 				t.Fatal(err)
 			}
