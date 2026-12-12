@@ -546,6 +546,39 @@ skills:
       ah GET /api/instances/$AGENTHIVE_INSTANCE_ID | jq '.spec.capabilities["agenthive-access"].maxChildren // "fleet default (3 unless changed)"'
       ```
 
+  agenthive-docs:
+    enabled: false
+    content: |
+      ---
+      name: AgentHive docs
+      description: Read the live documentation for the AgentHive instance you run on.
+      ---
+
+      # AgentHive docs
+
+      Use the documentation served by this AgentHive instance so answers match
+      its running version. Do not use the public documentation site as a
+      substitute.
+
+      Start with the page index:
+
+      ```sh
+      curl -sS --fail --cacert "$AGENTHIVE_CA_FILE" "$AGENTHIVE_DOCS_URL/llms.txt"
+      ```
+
+      Read the index, choose relevant Markdown pages, then fetch the full URL
+      listed for each page and read its contents before answering:
+
+      ```sh
+      curl -sS --fail --cacert "$AGENTHIVE_CA_FILE" "$page_url"
+      ```
+
+      Name the documentation page you used in your answer. For API questions,
+      you may consult `openapi.json` only after checking that the endpoint is
+      reachable without a key. This capability cannot see or change agents,
+      settings, or credentials. Explain which documentation page or API call
+      the user can use for those actions. Never ask the user to paste a secret.
+
       ## 1. Find what you can attach
 
       ```sh
@@ -1440,6 +1473,10 @@ agenthiveAccess:
   apiURL: ""
   secretName: agenthive-access
   maxChildren: 3
+
+agenthiveDocs:
+  enabled: false
+  docsURL: ""
 
 # Make supported agent and init containers use a read-only root filesystem.
 readOnlyRootFilesystem: false
