@@ -70,6 +70,39 @@ func TestGetCredentialRefsAreCallerSpecific(t *testing.T) {
 	}
 }
 
+func TestCredentialRefsRepairNamesForEveryKind(t *testing.T) {
+	metadata := map[string]credentials.CredentialMetadata{
+		"ssh-id":      {ID: "ssh-id", Name: "ssh-display", Kind: "ssh", Owner: "local:alice"},
+		"env-id":      {ID: "env-id", Name: "env-display", Kind: "env", Owner: "local:alice"},
+		"file-id":     {ID: "file-id", Name: "file-display", Kind: "file", Owner: "local:alice"},
+		"registry-id": {ID: "registry-id", Name: "registry-display", Kind: "registry", Owner: "local:alice"},
+	}
+	spec := instances.StoredSpec{
+		SSHCredentialID: "ssh-id", SSHCredentialName: "ssh-id",
+		EnvCredentialIDs: []string{"env-id"}, EnvCredentialNames: []string{"env-id"},
+		FileCredentialIDs: []string{"file-id"}, FileCredentialNames: []string{"file-id"},
+		DockerConfigCredentialIDs: []string{"registry-id"}, DockerConfigCredentialNames: []string{"registry-id"},
+	}
+	refs := credentialRefsForSpec(spec, metadata, "local:alice", false)
+	want := map[string]string{"ssh": "ssh-display", "env": "env-display", "file": "file-display", "registry": "registry-display"}
+	if len(refs) != len(want) {
+		t.Fatalf("got %d refs, want %d: %#v", len(refs), len(want), refs)
+	}
+	for _, ref := range refs {
+		if name := want[ref.Kind]; ref.Name != name || name == "" {
+			t.Errorf("%s name = %q, want %q", ref.Kind, ref.Name, name)
+		}
+	}
+}
+
+func TestCredentialRefsDoNotRepairInvisibleName(t *testing.T) {
+	meta := credentials.CredentialMetadata{ID: "private-id", Name: "private-display", Kind: "env", Owner: "local:bob"}
+	refs := credentialRefsForSpec(instances.StoredSpec{EnvCredentialIDs: []string{meta.ID}, EnvCredentialNames: []string{meta.ID}}, map[string]credentials.CredentialMetadata{meta.ID: meta}, "local:alice", false)
+	if len(refs) != 1 || refs[0].State != "notShared" || refs[0].Name != meta.ID {
+		t.Fatalf("invisible credential ref = %#v", refs)
+	}
+}
+
 func TestListCredentialRefsUsesOneMetadataList(t *testing.T) {
 	s := newTestServer(t)
 	s.creds = credentials.NewManager(s.k8s, testNS)

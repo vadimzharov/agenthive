@@ -49,9 +49,9 @@ func credentialRefsForSpec(spec instances.StoredSpec, byID map[string]credential
 				state = "notShared"
 			}
 		}
-		// Registry IDs historically lacked a display name; use metadata only
-		// when that credential is visible to this caller.
-		if name == "" && kind == "registry" && found && state == "available" {
+		// Older specs may have stored the stable ID in the display-name slot.
+		// Repair it from metadata only when the caller can see the credential.
+		if found && state == "available" && (name == "" || name == id) {
 			name = meta.Name
 		}
 		if name == "" {
