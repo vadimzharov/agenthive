@@ -57,6 +57,7 @@ folder is for, the style and terminology rules, and how to check a change.
 | [Kubernetes sandbox](use/capabilities/k8s-sandbox.md) | A dedicated namespace for deploying workloads. |
 | [Kubernetes awareness](use/capabilities/k8s-awareness.md) | Informational skill about the K8s environment. |
 | [AgentHive access](use/capabilities/agenthive-access.md) | Lets an agent create and manage child agents. |
+| [AgentHive docs](use/capabilities/agenthive-docs.md) | Lets an agent read the documentation served by this install. |
 | [Telegram](use/capabilities/telegram.md) | Send one-way messages and files to a Telegram chat. |
 | [Storage](reference/storage.md) | Where AgentHive stores records, credentials, task data and persistent volumes; retention and backup boundaries. |
 | [AgentDefinition](reference/agent-definition.md) | Fields, defaults, validation rules and template data for agent definitions. |
