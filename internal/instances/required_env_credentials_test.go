@@ -92,4 +92,14 @@ func TestCreateCheckAndUpdateRequireEnvCredentialKeys(t *testing.T) {
 	if err := p.validateUpdateCapabilities(ctx, existing, UpdateRequest{EnvCredentialIDs: []string{}}); err == nil || !strings.Contains(err.Error(), "TELEGRAM_BOT_TOKEN") {
 		t.Fatalf("update detaching credentials error = %v", err)
 	}
+	staleNames := *existing
+	staleNames.EnvCredentialIDs = nil
+	staleNames.EnvCredentialNames = []string{"saved-token", "saved-chat"}
+	p.creds = requiredEnvMetadata{items: []CredentialMetadata{
+		{ID: "token", Name: "saved-token", Kind: "env", EnvKeys: []string{"TELEGRAM_BOT_TOKEN"}},
+		{ID: "chat", Name: "saved-chat", Kind: "env", EnvKeys: []string{"TELEGRAM_CHAT_ID"}},
+	}}
+	if err := p.validateUpdateCapabilities(ctx, &staleNames, UpdateRequest{EnvCredentialIDs: []string{}}); err == nil || !strings.Contains(err.Error(), "TELEGRAM_BOT_TOKEN") {
+		t.Fatalf("update with cleared IDs retained old names: %v", err)
+	}
 }

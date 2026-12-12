@@ -2906,10 +2906,8 @@ func (p *Provisioner) validateCreateCapabilities(ctx context.Context, req Create
 func (p *Provisioner) validateUpdateCapabilities(ctx context.Context, existing *StoredSpec, req UpdateRequest) error {
 	if req.Capabilities == nil {
 		proposed := *existing
-		if req.EnvCredentialIDs != nil {
+		if req.EnvCredentialIDs != nil || req.EnvCredentialNames != nil {
 			proposed.EnvCredentialIDs = req.EnvCredentialIDs
-		}
-		if req.EnvCredentialNames != nil {
 			proposed.EnvCredentialNames = req.EnvCredentialNames
 		}
 		extensions := p.loadExtensionEntries(ctx)
@@ -2920,10 +2918,8 @@ func (p *Provisioner) validateUpdateCapabilities(ctx context.Context, existing *
 	}
 	proposed := *existing
 	proposed.Capabilities = maps.Clone(existing.Capabilities)
-	if req.EnvCredentialIDs != nil {
+	if req.EnvCredentialIDs != nil || req.EnvCredentialNames != nil {
 		proposed.EnvCredentialIDs = req.EnvCredentialIDs
-	}
-	if req.EnvCredentialNames != nil {
 		proposed.EnvCredentialNames = req.EnvCredentialNames
 	}
 	req.Capabilities = maps.Clone(req.Capabilities)
