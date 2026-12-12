@@ -181,7 +181,8 @@ func TestHarnessSkillBasesAndStartupCleanup(t *testing.T) {
 		t.Fatal(err)
 	}
 	overrides["browser"] = got["browser"].Default
-	cm.Data[harnessSkillsKey], _ = json.Marshal(overrides)
+	overrideRaw, _ := json.Marshal(overrides)
+	cm.Data[harnessSkillsKey] = string(overrideRaw)
 	if _, err := client.CoreV1().ConfigMaps("ns").Update(ctx, cm, metav1.UpdateOptions{}); err != nil {
 		t.Fatal(err)
 	}

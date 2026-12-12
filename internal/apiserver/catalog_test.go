@@ -117,6 +117,24 @@ func TestCatalogListReturnsAllCapabilities(t *testing.T) {
 	}
 }
 
+func TestDeleteCapabilitySkillRevertsOverride(t *testing.T) {
+	s := newCatalogTestServer(t)
+	if err := s.agentSettings.SetHarnessSkill(context.Background(), "browser", "custom browser"); err != nil {
+		t.Fatal(err)
+	}
+	rec := doCatalogRequest(s, http.MethodDelete, "/api/capabilities/browser/skill", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+	}
+	var got instances.CapabilityInfo
+	if err := json.NewDecoder(rec.Body).Decode(&got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Skill == nil || got.Skill.Edited || got.Skill.Content != got.Skill.Default && got.Skill.Default != "" {
+		t.Fatalf("skill was not reverted: %#v", got.Skill)
+	}
+}
+
 func TestCatalogListTiersAndCategories(t *testing.T) {
 	s := newCatalogTestServer(t)
 	rec := doCatalogRequest(s, "GET", "/api/capabilities", nil)
