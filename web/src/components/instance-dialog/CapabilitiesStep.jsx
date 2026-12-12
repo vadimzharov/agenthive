@@ -90,8 +90,8 @@ export function CapabilitiesStep({
   );
 
   const unavailable = useMemo(() =>
-    catalog.filter((c) => !c.available && !Object.hasOwn(selected, c.id) && c.id !== "toolbox" && !(isChild && c.id === "agenthive-access")),
-    [catalog, selected, isChild]
+    catalog.filter((c) => !c.available && !notAdded.includes(c) && !Object.hasOwn(selected, c.id) && c.id !== "toolbox" && !(isChild && c.id === "agenthive-access")),
+    [catalog, notAdded, selected, isChild]
   );
 
   const categories = useMemo(() => {
@@ -234,7 +234,7 @@ export function CapabilitiesStep({
                   ) : (
                     <p className="truncate text-[11.5px] text-muted-foreground">{summary}</p>
                   )}
-                  {capability.requires?.envCredentialKeys?.length > 0 && <p className="mt-0.5 text-[10.5px] text-muted-foreground">Requires env credential keys: {capability.requires.envCredentialKeys.join(", ")}</p>}
+                  {!needsEnvCredentials && capability.requires?.envCredentialKeys?.length > 0 && <p className="mt-0.5 text-[10.5px] text-muted-foreground">Requires env credential keys: {capability.requires.envCredentialKeys.join(", ")}</p>}
                   {capability.id === "agenthive-access" && (() => { const maxChildren = settingValue(capability.settings?.find((setting) => setting.key === "maxChildren") || { key: "maxChildren", default: 3 }, selected[capability.id] || {}, true) ?? 3; return <p className="text-[11px] text-muted-foreground">Max concurrent children: {maxChildren}{activeChildren !== null && ` · Active children: ${activeChildren} of ${maxChildren}`}{activeChildren !== null && activeChildren >= maxChildren && <span className="ml-1 text-amber-400">Limit reached; the server will reject another child.</span>}</p>; })()}
                 </div>
                 <div className="flex w-full shrink-0 items-center justify-end gap-1 sm:w-auto">
