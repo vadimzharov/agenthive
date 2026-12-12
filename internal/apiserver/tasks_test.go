@@ -102,3 +102,17 @@ func TestTaskAPIRejectsCredentialBearingRepoURLWithoutEcho(t *testing.T) {
 		t.Fatalf("API echoed credential-like repository URL: %s", w.Body.String())
 	}
 }
+
+func TestInstanceTemplateTaskRoundRejectsRepos(t *testing.T) {
+	s := newTestServer(t)
+	s.instanceKeyResolver = fixedInstanceKeyResolver{resolution: InstanceKeyResolution{Exists: true, Enabled: true, ChildrenSource: "templates", ChildTemplates: []string{"allowed"}}}
+	r := httptest.NewRequest(http.MethodPost, "/api/instances/child/tasks", nil)
+	r = r.WithContext(withIdentity(r.Context(), Identity{Subject: "local:alice", Via: "api-key", APIKeyScope: "instance", Instance: "parent"}, "user"))
+	w := httptest.NewRecorder()
+	if s.checkInstanceKeyTaskRepos(w, r, instances.TaskRequest{Repos: []instances.RepoSpec{{URL: "https://example.invalid/repo.git"}}}) {
+		t.Fatal("restricted task repos were allowed")
+	}
+	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "this orchestrator's children use the repositories their template sets") {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+}

@@ -50,6 +50,7 @@ function sleep(ms, signal) {
 }
 
 export const api = {
+  listTemplates: (owner) => request(`/api/templates${owner ? `?owner=${encodeURIComponent(owner)}` : ""}`),
   // Image recipes and builds (issue #843).
   listImageRecipes: () => request("/api/images/recipes"),
   getImageRecipe: (name) => request(`/api/images/recipes/${encodeURIComponent(name)}`),

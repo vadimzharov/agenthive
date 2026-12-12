@@ -292,6 +292,36 @@ func resolveCreateStorageSizes(req CreateRequest, defaults StorageDefaults, cfg 
 	}
 }
 
+// CreateTemplateDefaults returns values that Create would fill when the
+// corresponding request fields are omitted. Save-as-template uses this to
+// avoid pinning values that were only materialized while creating an agent.
+func (p *Provisioner) CreateTemplateDefaults(ctx context.Context, agentType AgentType) (map[string]string, error) {
+	storage, err := p.agentSettings.GetStorageDefaults(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("resolving default storage sizes: %w", err)
+	}
+	toolsRepository, toolsTag, err := p.agentSettings.GetToolsImage(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("resolving default tools image: %w", err)
+	}
+	requestsCPU, requestsMemory, limitsMemory, err := p.agentSettings.GetResourceDefaults(ctx, agentType)
+	if err != nil {
+		return nil, fmt.Errorf("resolving default resources for agentType %q: %w", agentType, err)
+	}
+	sizes := resolveCreateStorageSizes(CreateRequest{}, storage, p.cfg)
+	return map[string]string{
+		"toolsImageRepository":   toolsRepository,
+		"toolsImageTag":          toolsTag,
+		"resourceRequestsCpu":    requestsCPU,
+		"resourceRequestsMemory": requestsMemory,
+		"resourceLimitsMemory":   limitsMemory,
+		"storageConfigSize":      sizes.StorageConfigSize,
+		"storageDataSize":        sizes.StorageDataSize,
+		"storageWorkspaceSize":   sizes.StorageWorkspaceSize,
+		"volumeRetentionPolicy":  normalizeRetention(""),
+	}, nil
+}
+
 // SetAgentSettings sets the agent settings store on an existing Provisioner.
 func (p *Provisioner) SetAgentSettings(s *AgentSettingsStore) {
 	p.agentSettings = s
@@ -2698,7 +2728,25 @@ func (p *Provisioner) validateAgentHiveAccessSettings(ctx context.Context, capab
 	for key := range settings {
 		if key != "maxChildren" {
 			if key == "children" {
-				return fmt.Errorf("agenthive-access children is reserved")
+				var children struct {
+					Source    string   `json:"source"`
+					Templates []string `json:"templates"`
+				}
+				if err := json.Unmarshal(settings[key], &children); err != nil {
+					return fmt.Errorf("agenthive-access children must be an object")
+				}
+				if children.Source != "" && children.Source != "any" && children.Source != "templates" {
+					return fmt.Errorf("agenthive-access children.source must be any or templates")
+				}
+				if children.Source == "templates" && len(children.Templates) == 0 {
+					return fmt.Errorf("agenthive-access children.templates must not be empty")
+				}
+				for _, id := range children.Templates {
+					if id == "" {
+						return fmt.Errorf("agenthive-access children.templates must contain non-empty IDs")
+					}
+				}
+				continue
 			}
 			return fmt.Errorf("agenthive-access setting %q is unknown", key)
 		}

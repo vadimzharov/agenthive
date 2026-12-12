@@ -324,7 +324,10 @@ func (c CatalogCapability) DescribeForCatalog(isAdmin bool, gating UserFieldGati
 		info.Compatibility = &CapabilityCompat{AgentTypes: []string{"*"}, Modes: []string{"persistent", "task"}}
 		info.Adds = &CapabilityAdds{Sidecars: []string{}, Namespaces: []string{}, PodSecurity: "", Surfaces: []string{}}
 		info.Skill = &SkillInfo{Name: "agenthive-access"}
-		info.Settings = []SettingSchema{{Key: "maxChildren", Type: "integer", Default: json.RawMessage("3"), Label: "Max concurrent children", Min: intPtr(1), Max: intPtr(100)}}
+		info.Settings = []SettingSchema{
+			{Key: "maxChildren", Type: "integer", Default: json.RawMessage("3"), Label: "Max concurrent children", Min: intPtr(1), Max: intPtr(100)},
+			{Key: "children", Type: "object", Default: json.RawMessage(`{"source":"any","templates":[]}`), Label: "Children can be created"},
+		}
 		info.FleetSettings = []SettingSchema{
 			{Key: "defaultMaxChildren", Type: "integer", Default: json.RawMessage("3"), Label: "Default max children", Help: "Used when an agent does not set its own child limit.", Min: intPtr(1), Max: intPtr(10)},
 			{Key: "maxChildrenLimit", Type: "integer", Default: json.RawMessage("10"), Label: "Max children limit", Help: "The highest child limit an agent can configure.", Min: intPtr(1), Max: intPtr(100)},

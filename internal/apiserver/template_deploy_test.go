@@ -84,7 +84,7 @@ func TestSaveAsTemplateConversionStripsDisplayAndSurfaceSecrets(t *testing.T) {
 		"toolbox":          json.RawMessage(`{}`),
 		"terminal":         json.RawMessage(`{"enabled":true,"terminal":{"host":"terminal.example.test"}}`),
 		"browser":          json.RawMessage(`{"enabled":true,"web":{"host":"surface.example.test","password":"private"}}`),
-	}})
+	}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,6 +102,55 @@ func TestSaveAsTemplateConversionStripsDisplayAndSurfaceSecrets(t *testing.T) {
 		if got := string(got.Capabilities[name]); !strings.Contains(got, want) {
 			t.Errorf("conversion lost non-surface capability setting %s: %s", name, got)
 		}
+	}
+}
+
+func TestSaveAsTemplateDropsCurrentDefaultsAndEmptyStrings(t *testing.T) {
+	defaults := map[string]string{
+		"toolsImageRepository": "example.com/tools", "toolsImageTag": "current",
+		"resourceRequestsCpu": "250m", "resourceRequestsMemory": "512Mi", "resourceLimitsMemory": "2Gi",
+		"storageConfigSize": "10Gi", "storageDataSize": "40Gi", "storageWorkspaceSize": "40Gi",
+		"volumeRetentionPolicy": "delete",
+	}
+	got, err := createRequestFromStored(instances.StoredSpec{
+		AgentType: instances.AgentClaude, ToolsImageRepository: "example.com/tools", ToolsImageTag: "current",
+		ResourceRequestsCPU: "250m", ResourceRequestsMemory: "512Mi", ResourceLimitsMemory: "2Gi",
+		StorageConfigSize: "10Gi", StorageDataSize: "40Gi", StorageWorkspaceSize: "40Gi", VolumeRetentionPolicy: "delete",
+		ImageRepository: "", ImageTag: "", OpencodeConfigJSON: "",
+	}, defaults)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := json.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(b, &fields); err != nil {
+		t.Fatal(err)
+	}
+	dropDefaultTemplateFields(fields, defaults)
+	for key := range defaults {
+		if _, ok := fields[key]; ok {
+			t.Errorf("default field %q was retained", key)
+		}
+	}
+	for _, key := range []string{"imageRepository", "imageTag", "opencodeConfigJson"} {
+		if _, ok := fields[key]; ok {
+			t.Errorf("empty field %q was retained", key)
+		}
+	}
+}
+
+func TestSaveAsTemplateKeepsCustomDefaults(t *testing.T) {
+	got, err := createRequestFromStored(instances.StoredSpec{
+		AgentType: instances.AgentClaude, StorageWorkspaceSize: "80Gi", ToolsImageTag: "custom",
+	}, map[string]string{"storageWorkspaceSize": "40Gi", "toolsImageTag": "current"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.StorageWorkspaceSize != "80Gi" || got.ToolsImageTag != "custom" {
+		t.Fatalf("custom values were not retained: %#v", got)
 	}
 }
 
@@ -165,6 +214,42 @@ func TestInstanceKeyTemplateVisibilityExcludesOtherAdminPersonalTemplates(t *tes
 	for _, item := range listed {
 		if item.Name == "Other private" {
 			t.Fatal("instance key exposed another owner's personal template")
+		}
+	}
+}
+
+func TestTemplateScopedInstanceKeyListsAndReadsOnlyAllowedTemplates(t *testing.T) {
+	s, _ := templateFixture(t)
+	for _, tpl := range []*v1alpha1.AgentTemplate{
+		{ObjectMeta: metav1.ObjectMeta{Name: "tpl-allowed", Namespace: "agenthive"}, Spec: v1alpha1.AgentTemplateSpec{Name: "Allowed", Owner: "local:alice", Instance: runtimeJSON([]byte(`{"agentType":"claude"}`))}},
+		{ObjectMeta: metav1.ObjectMeta{Name: "tpl-other", Namespace: "agenthive"}, Spec: v1alpha1.AgentTemplateSpec{Name: "Other", Owner: "local:alice", Instance: runtimeJSON([]byte(`{"agentType":"claude"}`))}},
+	} {
+		if err := s.templateClient.Create(context.Background(), tpl); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.instanceKeyResolver = fixedInstanceKeyResolver{resolution: InstanceKeyResolution{Exists: true, Enabled: true, ChildrenSource: "templates", ChildTemplates: []string{"allowed"}}}
+	s.mux = http.NewServeMux()
+	s.authMode = AuthModeLocal
+	s.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:alice", Role: "user", Via: "api-key", APIKeyScope: "instance", Instance: "parent"}}
+	s.routes()
+	rec := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/templates", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var listed []templateResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &listed); err != nil {
+		t.Fatal(err)
+	}
+	if len(listed) != 1 || listed[0].ID != "allowed" {
+		t.Fatalf("listed templates=%+v", listed)
+	}
+	for id, want := range map[string]int{"allowed": http.StatusOK, "other": http.StatusNotFound} {
+		rec = httptest.NewRecorder()
+		s.mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/templates/"+id, nil))
+		if rec.Code != want {
+			t.Errorf("get %s status=%d want=%d body=%s", id, rec.Code, want, rec.Body.String())
 		}
 	}
 }

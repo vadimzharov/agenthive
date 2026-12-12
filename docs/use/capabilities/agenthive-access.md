@@ -11,6 +11,11 @@ Add **AgentHive access** on the **Capabilities** step. Open **Configure**
 to set the **Max concurrent children** (capped by the fleet's maximum
 children limit).
 
+The **Children can be created** setting lets you allow any setup or restrict
+the agent to selected Agent Templates. In **Only from these templates**, add
+the templates the agent may use. The template fixes the child's setup; the
+orchestrator supplies only the template's open parameters.
+
 Children inherit the parent's owner, are removed with the parent, and
 finished task children are cleaned up after the configured fleet TTL
 (24 hours by default).
@@ -40,6 +45,9 @@ agent reaches AgentHive through the internal HTTPS listener
   saved configs to children. A child can use what it receives and can
   consume compute. Give the orchestrator only the permissions it needs,
   set a modest child limit, and treat its output as sensitive.
+- When children are limited to templates, their task rounds cannot add
+  repositories; each child uses the repositories its template sets.
+  Continuations, handoff requests, workdirs, and timeouts remain available.
 - Deleting the parent cascades to children. The delete preflight refuses
   to cascade when any child has deletion protection enabled.
 

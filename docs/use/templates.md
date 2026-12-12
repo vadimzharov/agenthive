@@ -6,7 +6,7 @@ Templates save an agent setup so you can reuse its agent type, mode, repositorie
 
 Open **Templates** in the sidebar to see templates you own and templates shared with you. Admins also see other users' templates and can filter the list by owner. Search by name or description, or filter by access and agent type.
 
-The list shows the agent type and mode, which fields are open, and whether each template is personal or shared. The **Used by** column is reserved for orchestrators and currently shows a dash.
+The list shows the agent type and mode, which fields are open, and whether each template is personal or shared. The **Used by** column lists the orchestrators allowed to create agents from the template (see [AgentHive access](capabilities/agenthive-access.md)). A template they use can't be deleted until it's removed from their list.
 
 You can edit your own templates. Shared templates are read-only for regular users; use **Duplicate** to make a personal copy. Duplicating a template that refers to a credential or repository unavailable to you can fail, with a message explaining which reference cannot be copied. Admins can edit shared templates and share or stop sharing templates they manage.
 
@@ -42,6 +42,11 @@ is not kept in a shared template.
 When saving an existing agent, AgentHive builds the template from its stored
 setup. When saving from **New instance**, it uses the current form. You can
 choose to open the template's **Parameters** step after saving.
+
+From **Edit agent**, the template is built from the agent as it's stored, not
+from changes you haven't saved yet. Settings left at their defaults, such as
+the toolbox image and disk sizes, aren't pinned: agents created later get the
+defaults current at that time.
 
 ## Create or edit a template
 
