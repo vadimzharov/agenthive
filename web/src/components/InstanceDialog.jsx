@@ -383,7 +383,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
 
   useEffect(() => {
     if (open && !instance && !templateMode) api.listTemplates().then(setAvailableTemplates).catch(() => setAvailableTemplates([]));
-  }, [open, instance, templateMode]);
+  }, [open, !!instance, !!templateMode]);
   useEffect(() => {
     if (!open) return;
     // Each open starts fresh: the template picked last time isn't kept.
@@ -585,8 +585,12 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       setOriginalOpencodeJson("");
       autoFillImage("opencode");
     }
+    // Keyed on the values, not the wrapper objects: callers pass
+    // `instance={{ spec }}` and `templateMode={{ ... }}` as literals, so
+    // depending on them reset the form (and the step) on every parent
+    // render (#918).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, instance, templateMode]);
+  }, [open, instance?.spec, templateMode?.template]);
 
   // The image the dialog filled in from the definition/defaults. Sent on
   // create only if the user changed it: an unchanged default isn't an
