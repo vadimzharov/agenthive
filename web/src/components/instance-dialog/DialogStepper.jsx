@@ -47,6 +47,7 @@ export function DialogStepper({
   stepStatus = [],
   stepChanged = [],
   visitedSteps = [],
+  templateControls,
   children,
 }) {
   const stepIndex = Math.max(0, DIALOG_STEPS.findIndex((s) => s.id === activeStep));
@@ -58,6 +59,7 @@ export function DialogStepper({
           <DialogPrimitive.Title className="m-0 shrink-0 text-[17px] font-semibold text-foreground">
             {editing ? "Edit agent" : "New instance"}
           </DialogPrimitive.Title>
+          {!editing && templateControls}
           <div className="flex min-w-0 max-w-[380px] flex-[0_1_380px] items-center gap-2">
             {editing ? (
               <>
