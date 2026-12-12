@@ -89,7 +89,7 @@ func TestAgentHiveChartProxyNetworkPolicy(t *testing.T) {
 	if np.Name == "" {
 		t.Fatal("networkpolicy.yaml not rendered")
 	}
-	if len(np.Spec.Ingress) != 2 || len(np.Spec.Ingress[0].From) != 1 || len(np.Spec.Ingress[1].From) != 1 {
+	if len(np.Spec.Ingress) != 2 || len(np.Spec.Ingress[0].From) != 1 || len(np.Spec.Ingress[1].From) != 2 {
 		t.Fatalf("want ingress source and AgentHive-access rules, got %+v", np.Spec.Ingress)
 	}
 	p := np.Spec.Ingress[0].From[0]
@@ -101,8 +101,11 @@ func TestAgentHiveChartProxyNetworkPolicy(t *testing.T) {
 		t.Fatalf("ports = %+v, want 8080/TCP and 8443/TCP", np.Spec.Ingress[0].Ports)
 	}
 	accessPeer := np.Spec.Ingress[1].From[0]
-	if accessPeer.NamespaceSelector == nil || accessPeer.NamespaceSelector.MatchLabels["agenthive.io/agenthive-access"] != "true" || len(np.Spec.Ingress[1].Ports) != 1 || np.Spec.Ingress[1].Ports[0].Port.IntValue() != 8443 {
-		t.Fatalf("AgentHive access rule = %+v", np.Spec.Ingress[1])
+	docsPeer := np.Spec.Ingress[1].From[1]
+	if accessPeer.NamespaceSelector == nil || accessPeer.NamespaceSelector.MatchLabels["agenthive.io/agenthive-access"] != "true" ||
+		docsPeer.NamespaceSelector == nil || docsPeer.NamespaceSelector.MatchLabels["agenthive.io/agenthive-docs"] != "true" ||
+		len(np.Spec.Ingress[1].Ports) != 1 || np.Spec.Ingress[1].Ports[0].Port.IntValue() != 8443 {
+		t.Fatalf("AgentHive capability ingress rule = %+v", np.Spec.Ingress[1])
 	}
 	if np.Spec.PodSelector.MatchLabels["app"] != "agenthive" {
 		t.Fatalf("podSelector = %+v", np.Spec.PodSelector)
@@ -142,11 +145,14 @@ func TestAgentHiveChartNetworkPolicyAccessPeerIsProxyOnly(t *testing.T) {
 		"proxy":         map[string]any{"trust": "jwt", "jwt": map[string]any{"issuerURL": "https://idp.example", "audience": "agenthive"}, "adminUsers": []any{"admin@example.com"}},
 		"networkPolicy": map[string]any{"enabled": true, "from": from},
 	})
-	if len(proxy.Spec.Ingress) != 2 || len(proxy.Spec.Ingress[1].Ports) != 1 || proxy.Spec.Ingress[1].Ports[0].Port.IntValue() != 8443 {
-		t.Fatalf("proxy-mode ingress = %+v, want the configured peers plus the agenthive-access peer on 8443", proxy.Spec.Ingress)
+	if len(proxy.Spec.Ingress) != 2 || len(proxy.Spec.Ingress[1].From) != 2 || len(proxy.Spec.Ingress[1].Ports) != 1 || proxy.Spec.Ingress[1].Ports[0].Port.IntValue() != 8443 {
+		t.Fatalf("proxy-mode ingress = %+v, want configured peers and capability peers on 8443", proxy.Spec.Ingress)
 	}
 	if got := proxy.Spec.Ingress[1].From[0].NamespaceSelector.MatchLabels["agenthive.io/agenthive-access"]; got != "true" {
 		t.Fatalf("agenthive-access peer selector = %q", got)
+	}
+	if got := proxy.Spec.Ingress[1].From[1].NamespaceSelector.MatchLabels["agenthive.io/agenthive-docs"]; got != "true" {
+		t.Fatalf("agenthive-docs peer selector = %q", got)
 	}
 	// Without an authenticating proxy the setting has no meaning, so the
 	// chart refuses it rather than silently ignoring it (#672).

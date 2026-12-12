@@ -39,7 +39,7 @@ func NewExtensionRenderer(c client.Client, namespace string) *ExtensionRenderer 
 // built-in catalog entries that do not have a corresponding AgentCapability CR.
 func isHardcodedCatalogID(id string) bool {
 	switch id {
-	case "toolbox", "terminal", "browser", "browser-headless", "buildkit", "agenthive-access":
+	case "toolbox", "terminal", "browser", "browser-headless", "buildkit", "agenthive-access", "agenthive-docs":
 		return true
 	}
 	return false

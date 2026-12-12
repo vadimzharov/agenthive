@@ -95,7 +95,31 @@ var capabilityRegistry = []Capability{
 	browserCapability{},
 	browserHeadlessCapability{},
 	agenthiveAccessCapability{},
+	agenthiveDocsCapability{},
 	opencodeTerminalCapability{},
+}
+
+// agenthiveDocsCapability gives the agent read-only access to AgentHive's
+// documentation site. The site is public within the cluster and requires no
+// API key.
+type agenthiveDocsCapability struct{}
+
+func (agenthiveDocsCapability) Name() string          { return "agenthive-docs" }
+func (agenthiveDocsCapability) RequiresToolbox() bool { return true }
+func (agenthiveDocsCapability) Enabled(spec StoredSpec) bool {
+	_, ok := spec.Capabilities["agenthive-docs"]
+	return ok
+}
+func (agenthiveDocsCapability) Validate(StoredSpec, AgentType) error { return nil }
+func (agenthiveDocsCapability) isSkillProvider()                     {}
+func (c agenthiveDocsCapability) ApplyValues(ctx capabilityContext, values map[string]interface{}) {
+	if !c.Enabled(ctx.spec) {
+		return
+	}
+	values["agenthiveDocs"] = map[string]interface{}{
+		"enabled": true,
+		"docsURL": strings.TrimRight(ctx.agenthiveURL, "/") + "/docs",
+	}
 }
 
 // agenthiveAccessCapability configures an agent as a depth-one orchestrator.

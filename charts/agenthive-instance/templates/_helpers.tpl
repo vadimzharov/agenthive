@@ -437,6 +437,10 @@ initContainers:
 - name: AGENTHIVE_INSTANCE_ID
   value: {{ .Values.instanceId | quote }}
 {{- end }}
+{{- if (.Values.agenthiveDocs | default dict).enabled }}
+- name: AGENTHIVE_DOCS_URL
+  value: {{ .Values.agenthiveDocs.docsURL | quote }}
+{{- end }}
 {{- end }}
 
 {{- define "agenthive-instance.caEnv" -}}

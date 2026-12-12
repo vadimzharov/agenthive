@@ -96,12 +96,12 @@ func TestCatalogListReturnsAllCapabilities(t *testing.T) {
 		t.Fatalf("decode: %v\nbody: %s", err, body[:min(500, len(body))])
 	}
 
-	if len(entries) != 7 {
-		t.Fatalf("got %d entries, want 7", len(entries))
+	if len(entries) != 8 {
+		t.Fatalf("got %d entries, want 8", len(entries))
 	}
 
 	// Check order (k8s-awareness, code-server, and registry removed from hard-coded catalog, now CR-based).
-	wantIDs := []string{"toolbox", "terminal", "browser", "browser-headless", "buildkit", "k8s-sandbox", "agenthive-access"}
+	wantIDs := []string{"toolbox", "terminal", "browser", "browser-headless", "buildkit", "k8s-sandbox", "agenthive-access", "agenthive-docs"}
 	for i, want := range wantIDs {
 		if entries[i].ID != want {
 			t.Errorf("entries[%d].id = %q, want %q", i, entries[i].ID, want)
@@ -226,6 +226,7 @@ func TestCatalogListTiersAndCategories(t *testing.T) {
 		"k8s-awareness":    {"extension", "Kubernetes"},
 		"k8s-sandbox":      {"extension", "Kubernetes"},
 		"agenthive-access": {"core", "Orchestration"},
+		"agenthive-docs":   {"core", "AgentHive"},
 	}
 
 	for _, e := range entries {
@@ -888,6 +889,7 @@ func TestCatalogRequiresToolbox(t *testing.T) {
 		"k8s-awareness":    false,
 		"k8s-sandbox":      true,
 		"agenthive-access": true,
+		"agenthive-docs":   true,
 	}
 
 	for _, e := range entries {
@@ -898,7 +900,7 @@ func TestCatalogRequiresToolbox(t *testing.T) {
 		if e.Requires.Toolbox != wantToolbox[e.ID] {
 			t.Errorf("%s: requires.toolbox = %v, want %v", e.ID, e.Requires.Toolbox, wantToolbox[e.ID])
 		}
-		wantTools := map[string][]string{"browser": {"node"}, "browser-headless": {"node"}, "buildkit": {"buildctl"}, "k8s-sandbox": {"kubectl", "helm"}, "agenthive-access": {"curl", "jq"}}[e.ID]
+		wantTools := map[string][]string{"browser": {"node"}, "browser-headless": {"node"}, "buildkit": {"buildctl"}, "k8s-sandbox": {"kubectl", "helm"}, "agenthive-access": {"curl", "jq"}, "agenthive-docs": {"curl", "jq"}}[e.ID]
 		if !reflect.DeepEqual(e.Requires.Tools, wantTools) {
 			t.Errorf("%s: requires.tools = %v, want %v", e.ID, e.Requires.Tools, wantTools)
 		}
