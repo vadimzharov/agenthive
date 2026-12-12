@@ -12,12 +12,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
 
 	v1alpha1 "github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/actor"
+	"github.com/vadimzharov/agenthive/internal/credentials"
 	"github.com/vadimzharov/agenthive/internal/instances"
 	corev1 "k8s.io/api/core/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
@@ -48,6 +50,8 @@ type templateRequest struct {
 	Parameters  []v1alpha1.AgentTemplateParameter `json:"parameters,omitempty"`
 }
 
+var templateNeedIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+
 func (s *Server) decodeTemplateRequest(w http.ResponseWriter, r *http.Request) (templateRequest, bool) {
 	var req templateRequest
 	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2<<20))
@@ -58,6 +62,10 @@ func (s *Server) decodeTemplateRequest(w http.ResponseWriter, r *http.Request) (
 	}
 	if req.Name == "" || len(req.Instance) == 0 {
 		writeError(w, http.StatusBadRequest, errors.New("name and instance are required"))
+		return req, false
+	}
+	if len(req.Parameters) > 5 {
+		writeError(w, http.StatusBadRequest, errors.New("parameters allows at most 5 fields"))
 		return req, false
 	}
 	var fields map[string]json.RawMessage
@@ -96,8 +104,10 @@ func (s *Server) decodeTemplateRequest(w http.ResponseWriter, r *http.Request) (
 		create.TaskInstructions = "template parameter supplied at deployment"
 	}
 	seen := map[string]bool{}
+	needIDs := map[string]bool{}
+	sshNeeds := 0
 	for _, p := range req.Parameters {
-		if p.Field != "taskInstructions" && p.Field != "repos" && p.Field != "tags" {
+		if p.Field != "taskInstructions" && p.Field != "repos" && p.Field != "tags" && p.Field != "credentials" && p.Field != "llmGateway" {
 			writeError(w, http.StatusBadRequest, fmt.Errorf("unknown parameter field %q", p.Field))
 			return req, false
 		}
@@ -110,6 +120,69 @@ func (s *Server) decodeTemplateRequest(w http.ResponseWriter, r *http.Request) (
 			writeError(w, http.StatusBadRequest, fmt.Errorf("allowed is only valid for repos parameter"))
 			return req, false
 		}
+		if p.Field != "credentials" && len(p.Needs) > 0 {
+			writeError(w, http.StatusBadRequest, errors.New("needs is only valid for credentials parameter"))
+			return req, false
+		}
+		if p.Field == "credentials" && len(p.Needs) == 0 {
+			writeError(w, http.StatusBadRequest, errors.New("credentials parameter requires at least one need"))
+			return req, false
+		}
+		if len(p.Needs) > 10 {
+			writeError(w, http.StatusBadRequest, errors.New("credentials parameter allows at most 10 needs"))
+			return req, false
+		}
+		for _, need := range p.Needs {
+			if !templateNeedIDPattern.MatchString(need.ID) || len(need.ID) > 40 {
+				writeError(w, http.StatusBadRequest, errors.New("credential need id must match ^[a-z0-9][a-z0-9-]*$ and be at most 40 characters"))
+				return req, false
+			}
+			if strings.TrimSpace(need.Label) == "" || len(need.Label) > 80 || len(need.Help) > 300 || len(need.EnvVar) > 253 {
+				writeError(w, http.StatusBadRequest, errors.New("credential need label, help, or envVar exceeds its length limit"))
+				return req, false
+			}
+			if len(need.AnyKeys) > 20 {
+				writeError(w, http.StatusBadRequest, errors.New("credential need anyKeys allows at most 20 keys"))
+				return req, false
+			}
+			for _, key := range need.AnyKeys {
+				if key == "" || len(key) > 253 {
+					writeError(w, http.StatusBadRequest, errors.New("credential need keys must be 1 to 253 characters"))
+					return req, false
+				}
+			}
+			if needIDs[need.ID] {
+				writeError(w, http.StatusBadRequest, fmt.Errorf("duplicate credential need id %q", need.ID))
+				return req, false
+			}
+			needIDs[need.ID] = true
+			switch need.Kind {
+			case "env":
+				if need.EnvVar != "" || len(need.AnyKeys) == 0 {
+					writeError(w, http.StatusBadRequest, fmt.Errorf("credential need %q of kind env requires anyKeys and cannot set envVar", need.ID))
+					return req, false
+				}
+			case "file":
+				if need.EnvVar == "" || len(need.AnyKeys) > 0 {
+					writeError(w, http.StatusBadRequest, fmt.Errorf("credential need %q of kind file requires envVar and cannot set anyKeys", need.ID))
+					return req, false
+				}
+			case "ssh":
+				sshNeeds++
+				if need.EnvVar != "" || len(need.AnyKeys) > 0 {
+					writeError(w, http.StatusBadRequest, fmt.Errorf("credential need %q of kind ssh cannot set anyKeys or envVar", need.ID))
+					return req, false
+				}
+			case "registry":
+				if need.EnvVar != "" || len(need.AnyKeys) > 0 {
+					writeError(w, http.StatusBadRequest, fmt.Errorf("credential need %q of kind registry cannot set anyKeys or envVar", need.ID))
+					return req, false
+				}
+			default:
+				writeError(w, http.StatusBadRequest, fmt.Errorf("credential need %q has unsupported kind", need.ID))
+				return req, false
+			}
+		}
 		if p.Field == "repos" {
 			for _, allowed := range p.Allowed {
 				if err := instances.ValidateSSHRepoURL(allowed.URL); err != nil {
@@ -118,6 +191,14 @@ func (s *Server) decodeTemplateRequest(w http.ResponseWriter, r *http.Request) (
 				}
 			}
 		}
+	}
+	if sshNeeds > 1 {
+		writeError(w, http.StatusBadRequest, errors.New("credentials parameter allows at most one ssh need"))
+		return req, false
+	}
+	if sshNeeds > 0 && create.SSHCredentialID != "" {
+		writeError(w, http.StatusBadRequest, errors.New("an open ssh credential need cannot be combined with a fixed ssh credential"))
+		return req, false
 	}
 	if create.Mode == "task" && strings.TrimSpace(create.TaskInstructions) == "" && !requiredTemplateParam(req.Parameters, "taskInstructions") {
 		writeError(w, http.StatusBadRequest, errors.New("task-mode templates require taskInstructions or a required taskInstructions parameter"))
@@ -260,6 +341,8 @@ func (s *Server) validateTemplateCreate(w http.ResponseWriter, r *http.Request, 
 		return false
 	}
 	create.Name = "template-check-" + id
+	create.TemplateOpenSSH = templateHasCredentialNeed(req.Parameters, "ssh") && create.SSHCredentialID == ""
+	create.TemplateOpenEnvKeys = templateOpenEnvKeys(req.Parameters)
 	if _, err := s.provisioner.CheckCreateAvailable(r.Context(), create); err != nil {
 		var fg *instances.FieldGatedError
 		if errors.As(err, &fg) {
@@ -270,6 +353,35 @@ func (s *Server) validateTemplateCreate(w http.ResponseWriter, r *http.Request, 
 		return false
 	}
 	return true
+}
+
+func templateOpenEnvKeys(parameters []v1alpha1.AgentTemplateParameter) []string {
+	var keys []string
+	for _, parameter := range parameters {
+		if parameter.Field != "credentials" {
+			continue
+		}
+		for _, need := range parameter.Needs {
+			if need.Kind == "env" {
+				keys = append(keys, need.AnyKeys...)
+			}
+		}
+	}
+	return keys
+}
+
+func templateHasCredentialNeed(parameters []v1alpha1.AgentTemplateParameter, kind string) bool {
+	for _, parameter := range parameters {
+		if parameter.Field != "credentials" {
+			continue
+		}
+		for _, need := range parameter.Needs {
+			if need.Kind == kind {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (s *Server) templateClientOrFail(w http.ResponseWriter) bool {
@@ -310,6 +422,232 @@ type templateDeployBody struct {
 	Template   string                     `json:"template"`
 	TemplateID string                     `json:"templateId"`
 	Parameters map[string]json.RawMessage `json:"parameters"`
+}
+
+func templateCredentialNeed(parameters []v1alpha1.AgentTemplateParameter, id string) (v1alpha1.AgentTemplateCredentialNeed, bool) {
+	for _, parameter := range parameters {
+		if parameter.Field != "credentials" {
+			continue
+		}
+		for _, need := range parameter.Needs {
+			if need.ID == id {
+				return need, true
+			}
+		}
+	}
+	return v1alpha1.AgentTemplateCredentialNeed{}, false
+}
+
+func addTemplateRegistryCredential(req *instances.CreateRequest, id string) error {
+	if req.Capabilities == nil {
+		req.Capabilities = map[string]json.RawMessage{}
+	}
+	var buildkit map[string]json.RawMessage
+	if raw := req.Capabilities["buildkit"]; len(raw) > 0 {
+		if err := json.Unmarshal(raw, &buildkit); err != nil || buildkit == nil {
+			return errors.New("template buildkit capability must be an object")
+		}
+	} else {
+		buildkit = map[string]json.RawMessage{}
+	}
+	var ids []string
+	if raw := buildkit["registryCredentialIds"]; len(raw) > 0 {
+		if err := json.Unmarshal(raw, &ids); err != nil || ids == nil {
+			return errors.New("template buildkit registryCredentialIds must be a list")
+		}
+	}
+	found := false
+	for _, existing := range ids {
+		if existing == id {
+			found = true
+			break
+		}
+	}
+	if !found {
+		ids = appendUniqueCredentialID(ids, id)
+	}
+	rawIDs, err := json.Marshal(ids)
+	if err != nil {
+		return err
+	}
+	buildkit["registryCredentialIds"] = rawIDs
+	rawBuildkit, err := json.Marshal(buildkit)
+	if err != nil {
+		return err
+	}
+	req.Capabilities["buildkit"] = rawBuildkit
+	req.DockerConfigCredentialIDs = appendUniqueCredentialID(req.DockerConfigCredentialIDs, id)
+	return nil
+}
+
+func appendUniqueCredentialID(ids []string, id string) []string {
+	for _, existing := range ids {
+		if existing == id {
+			return ids
+		}
+	}
+	return append(ids, id)
+}
+
+func applyTemplateCredentials(w http.ResponseWriter, r *http.Request, manager *credentials.Manager, parameters []v1alpha1.AgentTemplateParameter, raw json.RawMessage, req *instances.CreateRequest) bool {
+	hasNeeds := false
+	for _, parameter := range parameters {
+		if parameter.Field == "credentials" {
+			if len(parameter.Needs) == 0 {
+				writeError(w, http.StatusBadRequest, errors.New("credentials parameter has no credential needs"))
+				return false
+			}
+			hasNeeds = true
+		}
+	}
+	if !hasNeeds {
+		if len(raw) != 0 {
+			writeError(w, http.StatusBadRequest, errors.New("template does not declare credential needs"))
+			return false
+		}
+		return true
+	}
+	if manager == nil {
+		writeError(w, http.StatusInternalServerError, errors.New("credential storage is not configured"))
+		return false
+	}
+	if len(raw) == 0 {
+		raw = json.RawMessage(`{}`)
+	}
+	var selected map[string]string
+	if err := json.Unmarshal(raw, &selected); err != nil || selected == nil {
+		writeError(w, http.StatusBadRequest, errors.New("credentials parameter must be an object of need IDs to credential IDs"))
+		return false
+	}
+	accessible, err := manager.AccessibleCredentialIDs(r.Context(), instances.EffectiveOwner(identityFromContext(r.Context()).Subject))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return false
+	}
+	allowed := make(map[string]bool, len(accessible))
+	for _, id := range accessible {
+		allowed[id] = true
+	}
+	chosen := map[string]bool{}
+	selectedIDs := make([]string, 0, len(selected))
+	unknownIDs := make([]string, 0)
+	for id := range selected {
+		if _, ok := templateCredentialNeed(parameters, id); !ok {
+			unknownIDs = append(unknownIDs, id)
+		}
+	}
+	sort.Strings(unknownIDs)
+	if len(unknownIDs) > 0 {
+		writeError(w, http.StatusBadRequest, fmt.Errorf("unknown credential need %q", unknownIDs[0]))
+		return false
+	}
+	for _, parameter := range parameters {
+		if parameter.Field != "credentials" {
+			continue
+		}
+		for _, need := range parameter.Needs {
+			if _, ok := selected[need.ID]; ok {
+				selectedIDs = append(selectedIDs, need.ID)
+			}
+		}
+	}
+	for _, id := range selectedIDs {
+		credentialID := selected[id]
+		need, ok := templateCredentialNeed(parameters, id)
+		if !ok {
+			continue
+		}
+		chosen[id] = true
+		meta, found, err := manager.CredentialByID(r.Context(), credentialID)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return false
+		}
+		if !found || !allowed[credentialID] {
+			writeError(w, http.StatusBadRequest, fmt.Errorf("credential need %q requires a credential you can use", need.Label))
+			return false
+		}
+		if meta.Kind != need.Kind {
+			writeError(w, http.StatusBadRequest, fmt.Errorf("credential for need %q must be kind %s", need.Label, need.Kind))
+			return false
+		}
+		if need.Kind == "env" {
+			matched := false
+			for _, key := range need.AnyKeys {
+				for _, have := range meta.EnvKeys {
+					if key == have {
+						matched = true
+					}
+				}
+			}
+			if !matched {
+				writeError(w, http.StatusBadRequest, fmt.Errorf("credential for need %q must contain at least one required key", need.Label))
+				return false
+			}
+		}
+		if need.Kind == "file" && meta.EnvVar != need.EnvVar {
+			writeError(w, http.StatusBadRequest, fmt.Errorf("credential for need %q must use environment variable %s", need.Label, need.EnvVar))
+			return false
+		}
+		switch need.Kind {
+		case "ssh":
+			req.SSHCredentialID = credentialID
+		case "env":
+			req.EnvCredentialIDs = appendUniqueCredentialID(req.EnvCredentialIDs, credentialID)
+		case "file":
+			req.FileCredentialIDs = appendUniqueCredentialID(req.FileCredentialIDs, credentialID)
+		case "registry":
+			if err := addTemplateRegistryCredential(req, credentialID); err != nil {
+				writeError(w, http.StatusBadRequest, fmt.Errorf("credential need %q: %w", need.Label, err))
+				return false
+			}
+		}
+	}
+	for _, parameter := range parameters {
+		if parameter.Field == "credentials" {
+			for _, need := range parameter.Needs {
+				if need.Required && !chosen[need.ID] {
+					writeError(w, http.StatusBadRequest, fmt.Errorf("required credential %q is missing", need.Label))
+					return false
+				}
+			}
+		}
+	}
+	return true
+}
+
+func (s *Server) applyTemplateGateway(w http.ResponseWriter, r *http.Request, raw json.RawMessage, req *instances.CreateRequest) bool {
+	var name string
+	if err := json.Unmarshal(raw, &name); err != nil || strings.TrimSpace(name) == "" {
+		writeError(w, http.StatusBadRequest, errors.New("llmGateway parameter must be a saved endpoint name"))
+		return false
+	}
+	if s.agentSettings == nil {
+		writeError(w, http.StatusInternalServerError, errors.New("LLM gateway settings are not configured"))
+		return false
+	}
+	endpoints, err := s.agentSettings.GetLLMEndpoints(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return false
+	}
+	for _, endpoint := range endpoints {
+		if endpoint.Name == name {
+			req.LLMBaseURL = endpoint.BaseURL
+			req.LLMModels = append([]string(nil), endpoint.Models...)
+			if req.AgentType == string(instances.AgentOpenCode) {
+				enabled := true
+				req.LLMSetDefault = &enabled
+			}
+			return true
+		}
+	}
+	names := make([]string, 0, len(endpoints))
+	for _, endpoint := range endpoints {
+		names = append(names, endpoint.Name)
+	}
+	writeError(w, http.StatusBadRequest, fmt.Errorf("LLM gateway %q was not found; available endpoints: %s", name, strings.Join(names, ", ")))
+	return false
 }
 
 func (s *Server) decodeCreateRequest(w http.ResponseWriter, r *http.Request) (instances.CreateRequest, bool) {
@@ -419,6 +757,12 @@ func (s *Server) decodeCreateRequest(w http.ResponseWriter, r *http.Request) (in
 			return req, false
 		}
 	}
+	if !applyTemplateCredentials(w, r, s.creds, tpl.Spec.Parameters, body.Parameters["credentials"], &req) {
+		return req, false
+	}
+	if raw, ok := body.Parameters["llmGateway"]; ok && !s.applyTemplateGateway(w, r, raw, &req) {
+		return req, false
+	}
 	for key, p := range declared {
 		raw, ok := body.Parameters[key]
 		if !ok {
@@ -486,6 +830,10 @@ func (s *Server) decodeCreateRequest(w http.ResponseWriter, r *http.Request) (in
 					seen[tag] = true
 				}
 			}
+		case "credentials":
+			// Resolved before the ordinary fields above.
+		case "llmGateway":
+			// Resolved in the gateway-specific branch above.
 		}
 	}
 	return req, true

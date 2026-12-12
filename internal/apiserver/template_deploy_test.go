@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	v1alpha1 "github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/actor"
+	"github.com/vadimzharov/agenthive/internal/credentials"
 	"github.com/vadimzharov/agenthive/internal/instances"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -25,6 +27,188 @@ func templateFixture(t *testing.T) (*Server, *fake.ClientBuilder) {
 	c := fake.NewClientBuilder().WithScheme(scheme)
 	s := &Server{templateClient: c.Build(), definitionNS: "agenthive"}
 	return s, c
+}
+
+func TestTemplateCredentialNeedsValidateAndAttach(t *testing.T) {
+	s, _ := templateFixture(t)
+	base := `{"name":"Open","instance":{"agentType":"claude","envCredentialIds":["fixed-env"]},"parameters":[{"field":"credentials","needs":[{"id":"model","label":"Model API key","kind":"env","anyKeys":["ANTHROPIC_API_KEY","CLAUDE_CODE_OAUTH_TOKEN"],"required":true}]}]}`
+	decodeTemplate := func(raw string) bool {
+		w := httptest.NewRecorder()
+		_, ok := s.decodeTemplateRequest(w, httptest.NewRequest("POST", "/api/templates", strings.NewReader(raw)))
+		return ok
+	}
+	for name, raw := range map[string]string{
+		"duplicate need":       strings.Replace(base, `"id":"model"`, `"id":"model"},{"id":"model"`, 1),
+		"invalid kind keys":    strings.Replace(base, `"kind":"env"`, `"kind":"ssh","anyKeys":["K"]`, 1),
+		"fixed and open ssh":   `{"name":"Open","instance":{"agentType":"claude","sshCredentialId":"fixed"},"parameters":[{"field":"credentials","needs":[{"id":"ssh","label":"SSH key","kind":"ssh"}]}]}`,
+		"multiple ssh needs":   `{"name":"Open","instance":{"agentType":"claude"},"parameters":[{"field":"credentials","needs":[{"id":"ssh1","label":"SSH 1","kind":"ssh"},{"id":"ssh2","label":"SSH 2","kind":"ssh"}]}]}`,
+		"needs on other field": `{"name":"Open","instance":{"agentType":"claude"},"parameters":[{"field":"tags","needs":[{"id":"model","label":"Key","kind":"env","anyKeys":["KEY"]}]}]}`,
+	} {
+		if decodeTemplate(raw) {
+			t.Errorf("accepted %s", name)
+		}
+	}
+	if !decodeTemplate(base) {
+		t.Fatal("valid credential need rejected")
+	}
+
+	ts := newTestServer(t)
+	ts.creds = credentials.NewManager(ts.k8s, testNS)
+	ctx := actor.WithRole(actor.With(context.Background(), "local:alice"), "user")
+	credential, err := ts.creds.Create(ctx, credentials.CreateRequest{Name: "model", Kind: credentials.KindEnv, EnvValues: map[string]string{"CLAUDE_CODE_OAUTH_TOKEN": "write-only"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrongKey, err := ts.creds.Create(ctx, credentials.CreateRequest{Name: "wrong-key", Kind: credentials.KindEnv, EnvValues: map[string]string{"OTHER": "write-only"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrongKind, err := ts.creds.Create(ctx, credentials.CreateRequest{Name: "wrong-kind", Kind: credentials.KindFile, FileName: "config", EnvVar: "KUBECONFIG", ContentBase64: "eA=="})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrongFileEnv, err := ts.creds.Create(ctx, credentials.CreateRequest{Name: "wrong-file-env", Kind: credentials.KindFile, FileName: "config", EnvVar: "OTHER_CONFIG", ContentBase64: "eA=="})
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry, err := ts.creds.Create(ctx, credentials.CreateRequest{Name: "registry", Kind: credentials.KindRegistry, RegistryServer: "registry.example.com", RegistryUsername: "example-user", RegistryPassword: "example-placeholder"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherCtx := actor.WithRole(actor.With(context.Background(), "local:bob"), "user")
+	other, err := ts.creds.Create(otherCtx, credentials.CreateRequest{Name: "other", Kind: credentials.KindEnv, EnvValues: map[string]string{"ANTHROPIC_API_KEY": "write-only"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.creds = ts.creds
+	s.definitionNS = "agenthive"
+	tpl := &v1alpha1.AgentTemplate{ObjectMeta: metav1.ObjectMeta{Name: "tpl-open", Namespace: "agenthive"}, Spec: v1alpha1.AgentTemplateSpec{Name: "Open", Owner: "local:alice", Instance: runtimeJSON([]byte(`{"agentType":"claude","envCredentialIds":["fixed-env"]}`)), Parameters: []v1alpha1.AgentTemplateParameter{{Field: "credentials", Needs: []v1alpha1.AgentTemplateCredentialNeed{{ID: "model", Label: "Model API key", Kind: "env", AnyKeys: []string{"ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"}, Required: true}}}}}}
+	if err := s.templateClient.Create(context.Background(), tpl); err != nil {
+		t.Fatal(err)
+	}
+	decode := func(id, values string, scope string) (instances.CreateRequest, int) {
+		w := httptest.NewRecorder()
+		body := `{"name":"agent","templateId":"open","parameters":{"credentials":` + values + `}}`
+		r := httptest.NewRequest("POST", "/api/instances", strings.NewReader(body))
+		r = r.WithContext(withIdentity(r.Context(), Identity{Subject: "local:alice", Role: "user", Via: "api-key", APIKeyScope: scope}, "user"))
+		got, ok := s.decodeCreateRequest(w, r)
+		if ok && (len(got.EnvCredentialIDs) != 2 || got.EnvCredentialIDs[0] != "fixed-env" || got.EnvCredentialIDs[1] != id) {
+			t.Fatalf("fixed plus open credentials: %#v", got.EnvCredentialIDs)
+		}
+		return got, w.Code
+	}
+	_, status := decode(credential.ID, `{"model":"`+credential.ID+`"}`, "instance")
+	if status != http.StatusOK {
+		t.Fatalf("valid owner credential status=%d", status)
+	}
+	for name, id := range map[string]string{"wrong key": wrongKey.ID, "wrong kind": wrongKind.ID, "other owner's credential": other.ID} {
+		_, status := decode(id, `{"model":"`+id+`"}`, "instance")
+		if status != http.StatusBadRequest {
+			t.Errorf("%s status=%d", name, status)
+		}
+	}
+	for name, values := range map[string]string{"missing required": `{}`, "unknown need": `{"other":"id"}`, "unknown credential": `{"model":"missing"}`} {
+		_, status := decode("", values, "instance")
+		if status != http.StatusBadRequest {
+			t.Errorf("%s status=%d", name, status)
+		}
+	}
+	unknownNeedRequest := httptest.NewRequest("POST", "/", nil)
+	unknownNeedRequest = unknownNeedRequest.WithContext(withIdentity(unknownNeedRequest.Context(), Identity{Subject: "local:alice", Role: "user", Via: "local"}, "user"))
+	w := httptest.NewRecorder()
+	if applyTemplateCredentials(w, unknownNeedRequest, ts.creds, tpl.Spec.Parameters, json.RawMessage(`{"z":"missing","a":"missing"}`), &instances.CreateRequest{}) || !strings.Contains(w.Body.String(), `unknown credential need`) || !strings.Contains(w.Body.String(), `\"a\"`) {
+		t.Fatalf("unknown need errors are not deterministic: %s", w.Body.String())
+	}
+	orderedNeeds := []v1alpha1.AgentTemplateParameter{{Field: "credentials", Needs: []v1alpha1.AgentTemplateCredentialNeed{
+		{ID: "z-first", Label: "First", Kind: "env", AnyKeys: []string{"CLAUDE_CODE_OAUTH_TOKEN"}},
+		{ID: "a-second", Label: "Second", Kind: "env", AnyKeys: []string{"OTHER"}},
+	}}}
+	orderedReq := instances.CreateRequest{}
+	w = httptest.NewRecorder()
+	if !applyTemplateCredentials(w, unknownNeedRequest, ts.creds, orderedNeeds, json.RawMessage(`{"a-second":"`+wrongKey.ID+`","z-first":"`+credential.ID+`"}`), &orderedReq) || len(orderedReq.EnvCredentialIDs) != 2 || orderedReq.EnvCredentialIDs[0] != credential.ID || orderedReq.EnvCredentialIDs[1] != wrongKey.ID {
+		t.Fatalf("credential attachment order did not follow declared needs: %#v, status=%d body=%s", orderedReq.EnvCredentialIDs, w.Code, w.Body.String())
+	}
+	w = httptest.NewRecorder()
+	if applyTemplateCredentials(w, unknownNeedRequest, ts.creds, []v1alpha1.AgentTemplateParameter{{Field: "credentials"}}, nil, &instances.CreateRequest{}) || w.Code != http.StatusBadRequest {
+		t.Fatalf("credentials parameter without needs did not return 400: status=%d body=%s", w.Code, w.Body.String())
+	}
+	duplicateNeeds := []v1alpha1.AgentTemplateParameter{{Field: "credentials", Needs: []v1alpha1.AgentTemplateCredentialNeed{
+		{ID: "first", Label: "First", Kind: "env", AnyKeys: []string{"CLAUDE_CODE_OAUTH_TOKEN"}},
+		{ID: "second", Label: "Second", Kind: "env", AnyKeys: []string{"CLAUDE_CODE_OAUTH_TOKEN"}},
+	}}}
+	duplicateReq := instances.CreateRequest{EnvCredentialIDs: []string{credential.ID}}
+	w = httptest.NewRecorder()
+	if !applyTemplateCredentials(w, unknownNeedRequest, ts.creds, duplicateNeeds, json.RawMessage(`{"first":"`+credential.ID+`","second":"`+credential.ID+`"}`), &duplicateReq) || len(duplicateReq.EnvCredentialIDs) != 1 {
+		t.Fatalf("duplicate selected credential IDs were not deduplicated: %#v, status=%d body=%s", duplicateReq.EnvCredentialIDs, w.Code, w.Body.String())
+	}
+	fileNeed := []v1alpha1.AgentTemplateParameter{{Field: "credentials", Needs: []v1alpha1.AgentTemplateCredentialNeed{{ID: "cluster", Label: "Kubeconfig", Kind: "file", EnvVar: "KUBECONFIG"}}}}
+	contextRequest := httptest.NewRequest("POST", "/", nil)
+	r := contextRequest.WithContext(withIdentity(contextRequest.Context(), Identity{Subject: "local:alice", Role: "user", Via: "local"}, "user"))
+	w = httptest.NewRecorder()
+	if !applyTemplateCredentials(w, r, ts.creds, fileNeed, json.RawMessage(`{"cluster":"`+wrongKind.ID+`"}`), &instances.CreateRequest{}) {
+		t.Fatalf("matching file need rejected: status=%d body=%s", w.Code, w.Body.String())
+	}
+	w = httptest.NewRecorder()
+	if applyTemplateCredentials(w, r, ts.creds, fileNeed, json.RawMessage(`{"cluster":"`+wrongFileEnv.ID+`"}`), &instances.CreateRequest{}) || w.Code != http.StatusBadRequest {
+		t.Fatalf("wrong file envVar accepted: status=%d body=%s", w.Code, w.Body.String())
+	}
+	fileNeeds := []v1alpha1.AgentTemplateParameter{{Field: "credentials", Needs: []v1alpha1.AgentTemplateCredentialNeed{{ID: "first", Label: "First file", Kind: "file", EnvVar: "KUBECONFIG"}, {ID: "second", Label: "Second file", Kind: "file", EnvVar: "KUBECONFIG"}}}}
+	fileReq := instances.CreateRequest{FileCredentialIDs: []string{wrongKind.ID}}
+	w = httptest.NewRecorder()
+	if !applyTemplateCredentials(w, r, ts.creds, fileNeeds, json.RawMessage(`{"first":"`+wrongKind.ID+`","second":"`+wrongKind.ID+`"}`), &fileReq) || len(fileReq.FileCredentialIDs) != 1 {
+		t.Fatalf("duplicate file credential IDs were not deduplicated: %#v, status=%d body=%s", fileReq.FileCredentialIDs, w.Code, w.Body.String())
+	}
+	registryNeed := []v1alpha1.AgentTemplateParameter{{Field: "credentials", Needs: []v1alpha1.AgentTemplateCredentialNeed{{ID: "push", Label: "Registry login", Kind: "registry"}}}}
+	registryReq := instances.CreateRequest{Capabilities: map[string]json.RawMessage{"buildkit": json.RawMessage(`{"registryCredentialIds":["fixed-registry","` + registry.ID + `"]}`)}}
+	w = httptest.NewRecorder()
+	if !applyTemplateCredentials(w, r, ts.creds, registryNeed, json.RawMessage(`{"push":"`+registry.ID+`"}`), &registryReq) {
+		t.Fatalf("registry need rejected: status=%d body=%s", w.Code, w.Body.String())
+	}
+	var buildkit struct {
+		RegistryCredentialIDs []string `json:"registryCredentialIds"`
+	}
+	if err := json.Unmarshal(registryReq.Capabilities["buildkit"], &buildkit); err != nil {
+		t.Fatal(err)
+	}
+	if len(buildkit.RegistryCredentialIDs) != 2 || buildkit.RegistryCredentialIDs[0] != "fixed-registry" || buildkit.RegistryCredentialIDs[1] != registry.ID {
+		t.Fatalf("fixed and open registry credentials were not merged: %#v", buildkit.RegistryCredentialIDs)
+	}
+}
+
+func TestTemplateGatewayResolution(t *testing.T) {
+	s := newTestServer(t)
+	s.agentSettings = instances.NewAgentSettingsStore(s.k8s, testNS)
+	templateStore, _ := templateFixture(t)
+	s.templateClient, s.definitionNS = templateStore.templateClient, "agenthive"
+	tpl := &v1alpha1.AgentTemplate{ObjectMeta: metav1.ObjectMeta{Name: "tpl-gateway", Namespace: "agenthive"}, Spec: v1alpha1.AgentTemplateSpec{Name: "Gateway", Owner: "local:alice", Instance: runtimeJSON([]byte(`{"agentType":"opencode","llmBaseUrl":"https://template.example","llmModels":["fixed"]}`)), Parameters: []v1alpha1.AgentTemplateParameter{{Field: "llmGateway"}}}}
+	if err := s.templateClient.Create(context.Background(), tpl); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.agentSettings.SetLLMEndpoints(context.Background(), []instances.LLMEndpoint{{Name: "Team gateway", BaseURL: "https://gateway.example/v1", Models: []string{"model-a", "model-b"}}}); err != nil {
+		t.Fatal(err)
+	}
+	decode := func(parameters string) (instances.CreateRequest, *httptest.ResponseRecorder, bool) {
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest("POST", "/api/instances", strings.NewReader(`{"name":"agent","templateId":"gateway","parameters":`+parameters+`}`))
+		r = r.WithContext(withIdentity(r.Context(), Identity{Subject: "local:alice", Role: "user", Via: "local"}, "user"))
+		got, ok := s.decodeCreateRequest(w, r)
+		return got, w, ok
+	}
+	opencode, w, ok := decode(`{"llmGateway":"Team gateway"}`)
+	if !ok {
+		t.Fatalf("gateway resolution failed: %s", w.Body.String())
+	}
+	if opencode.LLMBaseURL != "https://gateway.example/v1" || len(opencode.LLMModels) != 2 || opencode.LLMModels[0] != "model-a" || opencode.LLMSetDefault == nil || !*opencode.LLMSetDefault {
+		t.Fatalf("unexpected gateway values: %#v", opencode)
+	}
+	_, w, ok = decode(`{"llmGateway":"Missing"}`)
+	if ok || w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "Team gateway") {
+		t.Fatalf("unknown gateway response: status=%d body=%s", w.Code, w.Body.String())
+	}
+	fixed, w, ok := decode(`{}`)
+	if !ok || fixed.LLMBaseURL != "https://template.example" || len(fixed.LLMModels) != 1 || fixed.LLMModels[0] != "fixed" {
+		t.Fatalf("omitted gateway did not preserve template values: ok=%v req=%#v body=%s", ok, fixed, w.Body.String())
+	}
 }
 
 func TestDecodeCreateRequestFromTemplateParameters(t *testing.T) {

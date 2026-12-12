@@ -606,13 +606,17 @@ type Toleration struct {
 // StoredSpec plus the secret material that only ever flows through to a
 // Kubernetes Secret, never into AgentHive's own store.
 type CreateRequest struct {
-	ParentID           string   `json:"-"`
-	Template           string   `json:"-"`
-	TemplateID         string   `json:"-"`
-	Tags               []string `json:"tags,omitempty"`
-	Env                []EnvVar `json:"env,omitempty"`
-	DeletionProtection bool     `json:"deletionProtection,omitempty"`
-	Name               string   `json:"name"`
+	// TemplateOpenSSH and TemplateOpenEnvKeys are set only by template save validation.
+	// They are excluded from JSON so API callers cannot bypass setup checks.
+	TemplateOpenSSH     bool     `json:"-"`
+	TemplateOpenEnvKeys []string `json:"-"`
+	ParentID            string   `json:"-"`
+	Template            string   `json:"-"`
+	TemplateID          string   `json:"-"`
+	Tags                []string `json:"tags,omitempty"`
+	Env                 []EnvVar `json:"env,omitempty"`
+	DeletionProtection  bool     `json:"deletionProtection,omitempty"`
+	Name                string   `json:"name"`
 
 	// AgentType: empty defaults to "opencode" (see resolveAgentType) --
 	// unlike most other *Enabled-style fields, there's no UpdateRequest

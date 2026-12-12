@@ -7,8 +7,8 @@ function clean(value, topLevel = false, shared = false) {
   return Object.fromEntries(Object.entries(value).filter(([key]) => !(topLevel && key === "name") && !FORBIDDEN_KEYS.test(key) && !(shared && key === "restoreConfigFromId")).map(([key, child]) => [key, clean(child, false, shared)]));
 }
 
-export function templateParametersFromModes(modes = {}, repoRows = []) {
-  return PARAMETER_FIELDS.flatMap((field) => {
+export function templateParametersFromModes(modes = {}, repoRows = [], { credentialNeeds = [], gatewayOpen = false } = {}) {
+  const fields = PARAMETER_FIELDS.flatMap((field) => {
     const definition = modes[field] || {};
     if (!definition.mode || definition.mode === "fixed") return [];
     const parameter = { field, required: definition.mode === "required" };
@@ -18,16 +18,19 @@ export function templateParametersFromModes(modes = {}, repoRows = []) {
     }
     return [parameter];
   });
+  if (credentialNeeds.length) fields.push({ field: "credentials", needs: credentialNeeds.map((need) => { const keys = Array.isArray(need.anyKeys) ? need.anyKeys : (need.anyKeys || "").split(",").map((key) => key.trim()).filter(Boolean); return { id: (need.id || "").trim(), label: (need.label || "").trim(), kind: need.kind, ...(need.kind === "env" ? { anyKeys: keys } : {}), ...(need.kind === "file" ? { envVar: (need.envVar || "").trim() } : {}), ...(need.required ? { required: true } : {}), ...(need.help?.trim() ? { help: need.help.trim() } : {}) }; }) });
+  if (gatewayOpen) fields.push({ field: "llmGateway" });
+  return fields;
 }
 
 // Build exactly the CRUD API body. Secrets and per-agent overrides never enter a template.
-export function buildTemplatePayload({ name, description = "", shared = false, instance = {}, modes = {}, repoRows = [], parameters }) {
+export function buildTemplatePayload({ name, description = "", shared = false, instance = {}, modes = {}, repoRows = [], credentialNeeds = [], gatewayOpen = false, parameters }) {
   const payloadInstance = clean({ ...instance }, true, shared);
   return {
     name: name.trim(),
     description: description.trim(),
     shared: shared === true,
     instance: payloadInstance,
-    parameters: parameters || templateParametersFromModes(modes, repoRows),
+    parameters: parameters || templateParametersFromModes(modes, repoRows, { credentialNeeds, gatewayOpen }),
   };
 }

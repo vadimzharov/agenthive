@@ -51,7 +51,8 @@ import { specToForm } from "./instance-dialog/specToForm.js";
 import { buildTemplatePayload } from "./templates/templatePayload.js";
 import { TemplatePicker } from "./templates/TemplatePicker.jsx";
 import { TemplateFill } from "./templates/TemplateFill.jsx";
-import { buildTemplateDeployBody, templateUseReason } from "./templates/templateUse.js";
+import { buildTemplateDeployBody, missingRequiredTemplateCredentials, templateUseReason } from "./templates/templateUse.js";
+import { customiseTemplate } from "./templates/templateCustomise.js";
 import { SaveAsTemplateDialog } from "./templates/SaveAsTemplateDialog.jsx";
 
 const NONE = "__none__";
@@ -318,11 +319,14 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const [templateDetails, setTemplateDetails] = useState({ name: "", description: "", shared: false });
   const [parameterModes, setParameterModes] = useState({});
   const [parameterRepoRows, setParameterRepoRows] = useState([]);
+  const [templateCredentialNeeds, setTemplateCredentialNeeds] = useState([]);
+  const [templateGatewayOpen, setTemplateGatewayOpen] = useState(false);
   const [gatedFields, setGatedFields] = useState([]);
   const [createView, setCreateView] = useState("blank");
   const [availableTemplates, setAvailableTemplates] = useState([]);
   const [selectedTemplate, setSelectedTemplate] = useState(null);
   const [templateValues, setTemplateValues] = useState({});
+  const [showTemplateRequiredErrors, setShowTemplateRequiredErrors] = useState(false);
   const [saveAsOpen, setSaveAsOpen] = useState(false);
   const [customisingTemplate, setCustomisingTemplate] = useState("");
   const [createdTemplate, setCreatedTemplate] = useState(null);
@@ -392,6 +396,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     setSelectedTemplate(initialTemplate || null);
     setCreateView(initialTemplate ? "template" : "blank");
     setTemplateValues({});
+    setShowTemplateRequiredErrors(false);
     setCustomisingTemplate("");
   }, [open, initialTemplate]);
   // Runtime class: filter to allowed values for non-admins.
@@ -569,13 +574,18 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         initialForm.name = "";
         initialForm.ingressHost = "";
         setTemplateDetails({ name: templateMode.template?.name || "", description: templateMode.template?.description || "", shared: templateMode.template?.shared === true });
-        setParameterModes(Object.fromEntries((templateMode.template?.parameters || []).map((p) => [p.field, { mode: p.required ? "required" : "optional", allowed: p.allowed || [], allowedMode: p.allowed?.length ? "list" : "any" }])));
+        setParameterModes(Object.fromEntries((templateMode.template?.parameters || []).filter((p) => ["taskInstructions", "repos", "tags"].includes(p.field)).map((p) => [p.field, { mode: p.required ? "required" : "optional", allowed: p.allowed || [], allowedMode: p.allowed?.length ? "list" : "any" }])));
+        const credentialsParam = templateMode.template?.parameters?.find((p) => p.field === "credentials");
+        setTemplateCredentialNeeds((credentialsParam?.needs || []).map((need) => ({ ...need, key: need.id, anyKeys: (need.anyKeys || []).join(", "), envVar: need.envVar || "", help: need.help || "" })));
+        setTemplateGatewayOpen((templateMode.template?.parameters || []).some((p) => p.field === "llmGateway"));
         const repoParameter = templateMode.template?.parameters?.find((p) => p.field === "repos");
         setParameterRepoRows((repoParameter?.allowed?.length ? repoParameter.allowed : s.repos || []).map((repo, index) => ({ key: `parameter-${index}`, url: repo.url || "", ref: repo.branch || repo.ref || "" })));
       } else {
         setTemplateDetails({ name: "", description: "", shared: false });
         setParameterModes({});
         setParameterRepoRows([]);
+        setTemplateCredentialNeeds([]);
+        setTemplateGatewayOpen(false);
       }
       setForm(initialForm);
       initialFormRef.current = initialForm;
@@ -585,6 +595,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       setParameterRepoRows([]);
       setTemplateDetails({ name: "", description: "", shared: false });
       setParameterModes({});
+      setTemplateCredentialNeeds([]);
+      setTemplateGatewayOpen(false);
       initialFormRef.current = EMPTY_FORM;
       setOriginalOpencodeJson("");
       autoFillImage("opencode");
@@ -841,6 +853,23 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     }
   }
 
+  function customiseCurrentTemplate() {
+    if (!selectedTemplate) return;
+    const formData = templateInstanceToForm(selectedTemplate.instance, EMPTY_FORM);
+    const { overrides, registryCredentialIds } = customiseTemplate(selectedTemplate, templateValues, creds, llmEndpoints);
+    setForm((current) => ({ ...current, ...formData, ...overrides, name: current.name }));
+    const templateCapabilities = capabilitiesFromInstance({ spec: selectedTemplate.instance });
+    if (selectedTemplate.instance?.capabilities?.buildkit || registryCredentialIds.length) {
+      templateCapabilities.buildkit = { ...(templateCapabilities.buildkit || {}), registryCredentialIds };
+    }
+    setCapabilities(templateCapabilities);
+    setCustomisingTemplate(selectedTemplate.name);
+    setError("");
+    setShowTemplateRequiredErrors(false);
+    setCreateView("blank");
+    setActiveStep(0);
+  }
+
   async function handleSubmit(ev) {
     ev.preventDefault();
     setError("");
@@ -848,6 +877,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     if (createView === "template") {
       if (!selectedTemplate) { setError("Pick a template first."); return; }
       if (templateBlockedReason) { setError(templateBlockedReason); return; }
+      const missingCredentials = missingRequiredTemplateCredentials(selectedTemplate, templateValues, creds);
+      if (missingCredentials.length) { setShowTemplateRequiredErrors(true); setError("Choose the credentials marked as required"); return; }
       const body = buildTemplateDeployBody(selectedTemplate, form.name, templateValues);
       setSubmitting(true);
       try {
@@ -893,6 +924,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
           instance: instancePayload,
           modes: parameterModes,
           repoRows: parameterRepoRows.map(({ url, ref }) => ({ url, branch: ref })),
+          credentialNeeds: templateCredentialNeeds,
+          gatewayOpen: templateGatewayOpen,
         });
         await templateMode.onSaved(template);
       } catch (err) {
@@ -1280,9 +1313,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         {createView === "template" ? <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
           <div className="flex items-center gap-3 px-5 pt-4"><h2 className="shrink-0 text-[17px] font-semibold">New instance</h2><div className="inline-flex rounded-md border border-border p-0.5"><button type="button" className="rounded px-2 py-1 text-xs text-muted-foreground" onClick={() => setCreateView("blank")}>Blank</button><button type="button" className="rounded bg-accent/15 px-2 py-1 text-xs text-accent">From template</button></div><span className="ml-auto"/></div>
           <div className="min-h-0 flex-1 overflow-y-auto p-5">
-          {selectedTemplate ? <TemplateFill template={selectedTemplate} name={form.name} onNameChange={(name) => setForm((current) => ({ ...current, name }))} values={templateValues} onValuesChange={setTemplateValues} onChangeTemplate={() => setSelectedTemplate(null)} reason={templateBlockedReason} nameError={error?.startsWith("An agent named") ? error : ""}/> : <><h2 className="mb-1 text-base font-semibold">Pick a template</h2><p className="mb-4 text-sm text-muted-foreground">The template decides the setup. You give the agent a name and fill in its open fields.</p><TemplatePicker templates={availableTemplates} user={user} gatingSettings={gatingSettings} selectedId={selectedTemplate?.id} onSelect={setSelectedTemplate}/></>}
+          {selectedTemplate ? <TemplateFill template={selectedTemplate} name={form.name} onNameChange={(name) => setForm((current) => ({ ...current, name }))} values={templateValues} onValuesChange={setTemplateValues} onChangeTemplate={() => setSelectedTemplate(null)} reason={templateBlockedReason} nameError={error?.startsWith("An agent named") ? error : ""} credentials={creds} gateways={llmEndpoints} showRequiredErrors={showTemplateRequiredErrors}/> : <><h2 className="mb-1 text-base font-semibold">Pick a template</h2><p className="mb-4 text-sm text-muted-foreground">The template decides the setup. You give the agent a name and fill in its open fields.</p><TemplatePicker templates={availableTemplates} user={user} gatingSettings={gatingSettings} selectedId={selectedTemplate?.id} onSelect={(template) => { setTemplateValues({}); setShowTemplateRequiredErrors(false); setSelectedTemplate(template); }}/></>}
           {error && !error.startsWith("An agent named") && <p role="alert" className="mt-3 text-sm text-destructive">{error}</p>}
-          </div><div className="flex justify-end gap-2 border-t border-border px-5 py-3"><Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>Cancel</Button>{selectedTemplate && <Button type="button" variant="secondary" onClick={() => { const formData = templateInstanceToForm(selectedTemplate.instance, EMPTY_FORM); setForm((current) => ({ ...current, ...formData, name: current.name })); setCustomisingTemplate(selectedTemplate.name); setCreateView("blank"); setActiveStep(0); }}>Customise…</Button>}<Button type="submit" disabled={submitting || !selectedTemplate || !!templateBlockedReason}>{submitting ? "Checking…" : "Create"}</Button></div>
+          </div><div className="flex justify-end gap-2 border-t border-border px-5 py-3"><Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>Cancel</Button>{selectedTemplate && <Button type="button" variant="secondary" onClick={customiseCurrentTemplate}>Customise…</Button>}<Button type="submit" disabled={submitting || !selectedTemplate || !!templateBlockedReason}>{submitting ? "Checking…" : "Create"}</Button></div>
         </form> : <form onSubmit={handleSubmit} className="sm:flex sm:min-h-0 sm:flex-1 sm:flex-col">
           <DialogStepper
             activeStep={STEPS[activeStep].stepperId}
@@ -1315,7 +1348,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                   <Field label="Description" hint="Shown in the template list."><Input value={templateDetails.description} onChange={(e) => setTemplateDetails((d) => ({ ...d, description: e.target.value }))}/></Field>
                   <Field label="Access" hint={!isAdmin ? "Only admins can share templates." : "Choose who can see this template."}><div className="inline-flex rounded-md border border-border" role="group" aria-label="Template access"><button type="button" disabled={!isAdmin} aria-pressed={!templateDetails.shared} className={`px-3 py-1.5 text-sm ${!templateDetails.shared ? "bg-accent/15 text-accent" : "text-muted-foreground"}`} onClick={() => setTemplateDetails((d) => ({ ...d, shared: false }))}>Personal</button><button type="button" disabled={!isAdmin} aria-pressed={templateDetails.shared} className={`border-l border-border px-3 py-1.5 text-sm ${templateDetails.shared ? "bg-accent/15 text-accent" : "text-muted-foreground"}`} onClick={() => setTemplateDetails((d) => ({ ...d, shared: true }))}>Shared</button></div>{!isAdmin && <p className="mt-1 text-xs text-muted-foreground">Only admins can share templates.</p>}</Field>
                 </div>}
-                {templateMode && STEPS[activeStep].id === "parameters" && <ParametersStep value={parameterModes} onChange={setParameterModes} form={form} setForm={setForm} repoRows={parameterRepoRows} setRepoRows={setParameterRepoRows}/>}
+                {templateMode && STEPS[activeStep].id === "parameters" && <ParametersStep value={parameterModes} onChange={setParameterModes} form={form} setForm={setForm} repoRows={parameterRepoRows} setRepoRows={setParameterRepoRows} credentialNeeds={templateCredentialNeeds} onCredentialNeedsChange={setTemplateCredentialNeeds} gatewayOpen={templateGatewayOpen} onGatewayOpenChange={setTemplateGatewayOpen}/>}
                 {STEPS[activeStep].id === "review" && (
                   <>
                     {/* Warnings first, as callouts (mockup 10-review.png). */}
