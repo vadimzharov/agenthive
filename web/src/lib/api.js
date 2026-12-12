@@ -236,6 +236,9 @@ export const api = {
   createTemplate: (payload) => request("/api/templates", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
   }),
+  saveInstanceAsTemplate: (id, payload) => request(`/api/instances/${encodeURIComponent(id)}/save-as-template`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+  }),
   updateTemplate: (id, payload) => request(`/api/templates/${encodeURIComponent(id)}`, {
     method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
   }),
