@@ -115,6 +115,10 @@ Things to know:
   **AgentHive access** capability. Its marked namespaces get HTTPS access
   on port `8443`; other agent pods and clients remain blocked unless they
   match a configured peer.
+- **Agents with the AgentHive docs capability** can read the documentation
+  site over HTTPS on port `8443`. Their namespaces are marked separately;
+  this does not give them API access. Both capabilities are allowed only
+  when `auth.mode: proxy` and this network policy is enabled.
 - **Health checks** come from the node. Cilium and Calico allow node-to-pod
   traffic by default, so they keep passing; check your CNI if it filters
   host traffic.
