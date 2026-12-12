@@ -53,30 +53,33 @@ COPY --from=minimal-static /opt/agent-tools /opt/agent-tools
 # musl and shared libraries. We cannot chroot (buildkitd disallows mknod
 # needed for /dev/null inside the chroot). Instead we run each tool with
 # LD_LIBRARY_PATH pointing at the apk root's libraries.
+#
+# Note: Alpine installs some tools to /bin/ (bash, grep) and others to
+# /usr/bin/ (git, jq, curl, etc.). The find helper locates them in either.
 RUN set -eux; \
     R=/opt/agent-tools-root; \
     L="$R/usr/lib:$R/lib"; \
-    # Every apk-installed tool must exist.
+    find_tool() { \
+        [ -f "$R/usr/bin/$1" ] && echo "$R/usr/bin/$1" && return; \
+        [ -f "$R/bin/$1" ] && echo "$R/bin/$1" && return; \
+        echo "missing: $1" >&2; exit 1; \
+    }; \
     for tool in git ssh gh curl jq bash less diff patch find grep; do \
-        test -f "$R/usr/bin/$tool" || { echo "missing: $tool"; exit 1; }; \
+        find_tool "$tool"; \
     done; \
-    # Run each tool to prove it works with its own libraries.
-    LD_LIBRARY_PATH="$L" "$R/usr/bin/git" --version; \
-    LD_LIBRARY_PATH="$L" "$R/usr/bin/ssh" -V 2>&1 || true; \
-    LD_LIBRARY_PATH="$L" "$R/usr/bin/gh" --version; \
-    LD_LIBRARY_PATH="$L" "$R/usr/bin/curl" --version; \
-    LD_LIBRARY_PATH="$L" "$R/usr/bin/jq" --version; \
-    LD_LIBRARY_PATH="$L" "$R/usr/bin/bash" --version; \
-    LD_LIBRARY_PATH="$L" "$R/usr/bin/less" --version; \
-    LD_LIBRARY_PATH="$L" "$R/usr/bin/diff" --version; \
-    LD_LIBRARY_PATH="$L" "$R/usr/bin/patch" --version; \
-    LD_LIBRARY_PATH="$L" "$R/usr/bin/find" --version; \
-    LD_LIBRARY_PATH="$L" "$R/usr/bin/grep" --version; \
-    # tzdata: UTC zone file exists.
+    LD_LIBRARY_PATH="$L" "$(find_tool git)" --version; \
+    LD_LIBRARY_PATH="$L" "$(find_tool ssh)" -V 2>&1 || true; \
+    LD_LIBRARY_PATH="$L" "$(find_tool gh)" --version; \
+    LD_LIBRARY_PATH="$L" "$(find_tool curl)" --version; \
+    LD_LIBRARY_PATH="$L" "$(find_tool jq)" --version; \
+    LD_LIBRARY_PATH="$L" "$(find_tool bash)" --version; \
+    LD_LIBRARY_PATH="$L" "$(find_tool less)" --version; \
+    LD_LIBRARY_PATH="$L" "$(find_tool diff)" --version; \
+    LD_LIBRARY_PATH="$L" "$(find_tool patch)" --version; \
+    LD_LIBRARY_PATH="$L" "$(find_tool find)" --version; \
+    LD_LIBRARY_PATH="$L" "$(find_tool grep)" --version; \
     test -f "$R/usr/share/zoneinfo/Etc/UTC"; \
-    # ca-certificates: cert bundle exists.
     test -f "$R/etc/ssl/cert.pem"; \
-    # xdg-open stub.
     test -x /opt/agent-tools/bin/xdg-open
 
 FROM minimal-verify AS minimal
@@ -179,34 +182,34 @@ COPY --from=k8s-static /opt/agent-tools /opt/agent-tools
 RUN set -eux; \
     R=/opt/agent-tools-root; \
     L="$R/usr/lib:$R/lib"; \
-    # apk-installed tools: exist.
+    find_tool() { \
+        [ -f "$R/usr/bin/$1" ] && echo "$R/usr/bin/$1" && return; \
+        [ -f "$R/bin/$1" ] && echo "$R/bin/$1" && return; \
+        echo "missing: $1" >&2; exit 1; \
+    }; \
     for tool in git ssh gh curl jq bash less diff patch find grep dig nslookup openssl vim nc kubectx kubens; do \
-        test -f "$R/usr/bin/$tool" || { echo "missing: $tool"; exit 1; }; \
+        find_tool "$tool"; \
     done; \
-    # Run each tool with its own libraries.
-    LD_LIBRARY_PATH="$L" "$R/usr/bin/git" --version; \
-    LD_LIBRARY_PATH="$L" "$R/usr/bin/ssh" -V 2>&1 || true; \
-    LD_LIBRARY_PATH="$L" "$R/usr/bin/gh" --version; \
-    LD_LIBRARY_PATH="$L" "$R/usr/bin/curl" --version; \
-    LD_LIBRARY_PATH="$L" "$R/usr/bin/jq" --version; \
-    LD_LIBRARY_PATH="$L" "$R/usr/bin/bash" --version; \
-    LD_LIBRARY_PATH="$L" "$R/usr/bin/less" --version; \
-    LD_LIBRARY_PATH="$L" "$R/usr/bin/diff" --version; \
-    LD_LIBRARY_PATH="$L" "$R/usr/bin/patch" --version; \
-    LD_LIBRARY_PATH="$L" "$R/usr/bin/find" --version; \
-    LD_LIBRARY_PATH="$L" "$R/usr/bin/grep" --version; \
-    LD_LIBRARY_PATH="$L" "$R/usr/bin/dig" -v; \
-    LD_LIBRARY_PATH="$L" "$R/usr/bin/nslookup" -version; \
-    LD_LIBRARY_PATH="$L" "$R/usr/bin/openssl" version; \
-    LD_LIBRARY_PATH="$L" "$R/usr/bin/vim" --version; \
-    LD_LIBRARY_PATH="$L" "$R/usr/bin/kubectx" --version; \
-    LD_LIBRARY_PATH="$L" "$R/usr/bin/kubens" --version; \
-    # nc (netcat-openbsd) -h exits non-zero; verify it runs.
-    LD_LIBRARY_PATH="$L" "$R/usr/bin/nc" -h 2>&1 || true; \
-    # tzdata and ca-certificates.
+    LD_LIBRARY_PATH="$L" "$(find_tool git)" --version; \
+    LD_LIBRARY_PATH="$L" "$(find_tool ssh)" -V 2>&1 || true; \
+    LD_LIBRARY_PATH="$L" "$(find_tool gh)" --version; \
+    LD_LIBRARY_PATH="$L" "$(find_tool curl)" --version; \
+    LD_LIBRARY_PATH="$L" "$(find_tool jq)" --version; \
+    LD_LIBRARY_PATH="$L" "$(find_tool bash)" --version; \
+    LD_LIBRARY_PATH="$L" "$(find_tool less)" --version; \
+    LD_LIBRARY_PATH="$L" "$(find_tool diff)" --version; \
+    LD_LIBRARY_PATH="$L" "$(find_tool patch)" --version; \
+    LD_LIBRARY_PATH="$L" "$(find_tool find)" --version; \
+    LD_LIBRARY_PATH="$L" "$(find_tool grep)" --version; \
+    LD_LIBRARY_PATH="$L" "$(find_tool dig)" -v; \
+    LD_LIBRARY_PATH="$L" "$(find_tool nslookup)" -version; \
+    LD_LIBRARY_PATH="$L" "$(find_tool openssl)" version; \
+    LD_LIBRARY_PATH="$L" "$(find_tool vim)" --version; \
+    LD_LIBRARY_PATH="$L" "$(find_tool kubectx)" --version; \
+    LD_LIBRARY_PATH="$L" "$(find_tool kubens)" --version; \
+    LD_LIBRARY_PATH="$L" "$(find_tool nc)" -h 2>&1 || true; \
     test -f "$R/usr/share/zoneinfo/Etc/UTC"; \
     test -f "$R/etc/ssl/cert.pem"; \
-    # Static binaries (statically linked, run directly).
     /opt/agent-tools/bin/kubectl version --client; \
     /opt/agent-tools/bin/helm version; \
     /opt/agent-tools/bin/kustomize version; \
