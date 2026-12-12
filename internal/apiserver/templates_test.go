@@ -245,6 +245,10 @@ func TestSharedTemplateRejectsPersonalCredentialAndSavedConfig(t *testing.T) {
 
 func TestTemplatePreflightRejectsForeignSavedConfigAndGatedFields(t *testing.T) {
 	f := newOwnershipTestServer(t)
+	scheme := runtime.NewScheme()
+	_ = v1alpha1.AddToScheme(scheme)
+	_ = corev1.AddToScheme(scheme)
+	f.SetTemplateClient(fake.NewClientBuilder().WithScheme(scheme).Build(), ownershipTestNS)
 	saved := instances.NewSavedConfigStore(t.TempDir())
 	foreign, err := saved.Save(context.Background(), "foreign", instances.AgentClaude, "source", "local:bob", strings.NewReader("config"))
 	if err != nil {
