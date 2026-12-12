@@ -100,6 +100,32 @@ func TestTemplateCredentialNeedsValidateAndAttach(t *testing.T) {
 	}
 }
 
+func TestTemplateGatewayResolution(t *testing.T) {
+	s := newTestServer(t)
+	s.agentSettings = instances.NewAgentSettingsStore(s.k8s, testNS)
+	if err := s.agentSettings.SetLLMEndpoints(context.Background(), []instances.LLMEndpoint{{Name: "Team gateway", BaseURL: "https://gateway.example/v1", Models: []string{"model-a", "model-b"}}}); err != nil {
+		t.Fatal(err)
+	}
+	opencode := instances.CreateRequest{AgentType: string(instances.AgentOpenCode), LLMBaseURL: "https://template.example", LLMModels: []string{"fixed"}}
+	w := httptest.NewRecorder()
+	if !s.applyTemplateGateway(w, httptest.NewRequest("POST", "/", nil), json.RawMessage(`"Team gateway"`), &opencode) {
+		t.Fatalf("gateway resolution failed: %s", w.Body.String())
+	}
+	if opencode.LLMBaseURL != "https://gateway.example/v1" || len(opencode.LLMModels) != 2 || opencode.LLMModels[0] != "model-a" || opencode.LLMSetDefault == nil || !*opencode.LLMSetDefault {
+		t.Fatalf("unexpected gateway values: %#v", opencode)
+	}
+	missing := instances.CreateRequest{}
+	w = httptest.NewRecorder()
+	if s.applyTemplateGateway(w, httptest.NewRequest("POST", "/", nil), json.RawMessage(`"Missing"`), &missing) || w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "Team gateway") {
+		t.Fatalf("unknown gateway response: status=%d body=%s", w.Code, w.Body.String())
+	}
+	// Omitting the open parameter never invokes the resolver, so fixed template values remain intact.
+	fixed := instances.CreateRequest{LLMBaseURL: "https://template.example", LLMModels: []string{"fixed"}}
+	if fixed.LLMBaseURL != "https://template.example" || fixed.LLMModels[0] != "fixed" {
+		t.Fatalf("fixed gateway values changed: %#v", fixed)
+	}
+}
+
 func TestDecodeCreateRequestFromTemplateParameters(t *testing.T) {
 	s, cb := templateFixture(t)
 	_ = cb

@@ -476,6 +476,40 @@ func applyTemplateCredentials(w http.ResponseWriter, r *http.Request, manager *c
 	return true
 }
 
+func (s *Server) applyTemplateGateway(w http.ResponseWriter, r *http.Request, raw json.RawMessage, req *instances.CreateRequest) bool {
+	var name string
+	if err := json.Unmarshal(raw, &name); err != nil || strings.TrimSpace(name) == "" {
+		writeError(w, http.StatusBadRequest, errors.New("llmGateway parameter must be a saved endpoint name"))
+		return false
+	}
+	if s.agentSettings == nil {
+		writeError(w, http.StatusInternalServerError, errors.New("LLM gateway settings are not configured"))
+		return false
+	}
+	endpoints, err := s.agentSettings.GetLLMEndpoints(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return false
+	}
+	for _, endpoint := range endpoints {
+		if endpoint.Name == name {
+			req.LLMBaseURL = endpoint.BaseURL
+			req.LLMModels = append([]string(nil), endpoint.Models...)
+			if req.AgentType == string(instances.AgentOpenCode) {
+				enabled := true
+				req.LLMSetDefault = &enabled
+			}
+			return true
+		}
+	}
+	names := make([]string, 0, len(endpoints))
+	for _, endpoint := range endpoints {
+		names = append(names, endpoint.Name)
+	}
+	writeError(w, http.StatusBadRequest, fmt.Errorf("LLM gateway %q was not found; available endpoints: %s", name, strings.Join(names, ", ")))
+	return false
+}
+
 func (s *Server) decodeCreateRequest(w http.ResponseWriter, r *http.Request) (instances.CreateRequest, bool) {
 	var fields map[string]json.RawMessage
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2<<20)).Decode(&fields); err != nil {
@@ -589,6 +623,9 @@ func (s *Server) decodeCreateRequest(w http.ResponseWriter, r *http.Request) (in
 	if _, ok := body.Parameters["credentials"]; !ok && !applyTemplateCredentials(w, r, s.creds, tpl.Spec.Parameters, nil, &req) {
 		return req, false
 	}
+	if raw, ok := body.Parameters["llmGateway"]; ok && !s.applyTemplateGateway(w, r, raw, &req) {
+		return req, false
+	}
 	for key, p := range declared {
 		raw, ok := body.Parameters[key]
 		if !ok {
@@ -659,7 +696,7 @@ func (s *Server) decodeCreateRequest(w http.ResponseWriter, r *http.Request) (in
 		case "credentials":
 			// Resolved before the ordinary fields above.
 		case "llmGateway":
-			// Resolved in the gateway-specific branch.
+			// Resolved in the gateway-specific branch above.
 		}
 	}
 	return req, true
