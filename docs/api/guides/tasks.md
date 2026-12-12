@@ -1,5 +1,8 @@
 # Tasks
 
+For task-mode templates and deploying tasks from templates, see the
+[agent templates guide](templates.md).
+
 AgentHive has two different task workflows. A **task-mode instance** is a
 one-shot agent run whose instance can be rerun. A **persistent-agent task** is
 a queued request submitted to an already-running persistent instance. The

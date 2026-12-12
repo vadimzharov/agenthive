@@ -5,6 +5,8 @@ starting, and deleting an AgentHive instance through the REST API. The
 [REST API reference](../index.md) documents every field and response. The
 [getting-started guide](getting-started.md) covers authentication setup and
 the [conventions guide](conventions.md) covers safe client behavior.
+See the [agent templates guide](templates.md) to create an agent from a saved
+template or save an existing agent as one.
 
 ## Set up an authenticated client
 

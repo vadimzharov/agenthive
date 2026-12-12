@@ -152,6 +152,9 @@ spec:
                 x-kubernetes-validations:
                 - message: parentId is immutable
                   rule: self == oldSelf
+              template:
+                description: Display-only name of the template used to create this instance.
+                type: string
               imageRepository:
                 type: string
               imageTag:

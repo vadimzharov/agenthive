@@ -83,6 +83,7 @@ func specToCR(spec StoredSpec, namespace string) *v1alpha1.AgentInstance {
 		},
 		Spec: v1alpha1.AgentInstanceSpec{
 			ParentID:                    spec.ParentID,
+			Template:                    spec.Template,
 			VolumeClaimNames:            cloneStringMap(spec.VolumeClaimNames),
 			Name:                        spec.Name,
 			ID:                          spec.ID,
@@ -187,6 +188,7 @@ func crToSpec(cr *v1alpha1.AgentInstance) StoredSpec {
 		Tags:                        tagsFromLabels(cr.Labels),
 		VolumeClaimNames:            cloneStringMap(s.VolumeClaimNames),
 		ParentID:                    s.ParentID,
+		Template:                    s.Template,
 		DeletionProtection:          cr.Annotations[deletionProtectionAnnotation] == "true",
 		Name:                        s.Name,
 		ID:                          s.ID,
