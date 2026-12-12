@@ -1,7 +1,13 @@
 export function customiseTemplate(template, values = {}, credentials = [], gateways = []) {
   const needs = template?.parameters?.find((parameter) => parameter.field === "credentials")?.needs || [];
   const selected = needs.map((need) => ({ need, credential: credentials.find((item) => item.id === values.credentials?.[need.id]) })).filter(({ credential }) => credential);
-  const overrides = { envCredentialIds: [], envCredentialNames: [], fileCredentialIds: [], fileCredentialNames: [] };
+  const fixed = template?.instance || {};
+  const overrides = {
+    envCredentialIds: [...(fixed.envCredentialIds || [])],
+    envCredentialNames: [...(fixed.envCredentialNames || [])],
+    fileCredentialIds: [...(fixed.fileCredentialIds || [])],
+    fileCredentialNames: [...(fixed.fileCredentialNames || [])],
+  };
   for (const { need, credential } of selected) {
     if (need.kind === "ssh") {
       overrides.sshCredentialId = credential.id;
@@ -21,7 +27,7 @@ export function customiseTemplate(template, values = {}, credentials = [], gatew
     overrides.llmModels = [...(gateway.models || [])];
     if ((template?.instance?.agentType || "") === "opencode") overrides.llmSetDefault = true;
   }
-  const registryCredentialIds = [...(template?.instance?.capabilities?.buildkit?.registryCredentialIds || [])];
+  const registryCredentialIds = [...(fixed.capabilities?.buildkit?.registryCredentialIds || [])];
   for (const { need, credential } of selected) {
     if (need.kind === "registry" && !registryCredentialIds.includes(credential.id)) registryCredentialIds.push(credential.id);
   }

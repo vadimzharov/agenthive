@@ -4,7 +4,7 @@ import { customiseTemplate } from "./templateCustomise.js";
 
 test("customising carries open values over fixed values without duplicates", () => {
   const template = {
-    instance: { agentType: "opencode", capabilities: { buildkit: { registryCredentialIds: ["fixed-registry"] } } },
+    instance: { agentType: "opencode", envCredentialIds: ["shared"], envCredentialNames: ["Shared"], capabilities: { buildkit: { registryCredentialIds: ["fixed-registry"] } } },
     parameters: [{ field: "credentials", needs: [
       { id: "model", kind: "env" }, { id: "git", kind: "env" }, { id: "push", kind: "registry" },
     ] }],
