@@ -653,9 +653,9 @@ func createRequestFromStored(spec instances.StoredSpec) (instances.CreateRequest
 	for _, key := range []string{"name", "id", "namespace", "owner", "parentId", "template", "provisioning", "stopped", "workloadName", "taskRecords", "taskStatus", "taskOutput", "taskCompletedAt", "serverPassword", "ingressHost"} {
 		delete(fields, key)
 	}
-	if value, ok := fields["restoredConfigFrom"]; ok {
-		fields["restoreConfigFrom"] = value
-		delete(fields, "restoredConfigFrom")
+	delete(fields, "restoredConfigFrom")
+	for _, key := range []string{"sshCredentialName", "envCredentialNames", "dockerConfigCredentialNames", "fileCredentialNames"} {
+		delete(fields, key)
 	}
 	if value, ok := fields["restoredConfigFromId"]; ok {
 		fields["restoreConfigFromId"] = value

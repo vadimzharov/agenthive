@@ -78,11 +78,11 @@ func TestDecodeCreateRequestTemplateErrorsAndFallback(t *testing.T) {
 }
 
 func TestSaveAsTemplateConversionStripsDisplayAndSurfaceSecrets(t *testing.T) {
-	got, err := createRequestFromStored(instances.StoredSpec{Name: "old", ID: "id", Namespace: "ns", ParentID: "parent", Template: "source", AgentType: instances.AgentClaude, TaskInstructions: "work", IngressHost: "old.example.test", RestoredConfigFromID: "saved", Capabilities: map[string]json.RawMessage{"browser": json.RawMessage(`{"web":{"host":"surface.example.test","password":"private"}}`)}})
+	got, err := createRequestFromStored(instances.StoredSpec{Name: "old", ID: "id", Namespace: "ns", ParentID: "parent", Template: "source", AgentType: instances.AgentClaude, TaskInstructions: "work", IngressHost: "old.example.test", RestoredConfigFrom: "personal-name", RestoredConfigFromID: "saved", SSHCredentialName: "display-only", SSHCredentialID: "ssh-id", Capabilities: map[string]json.RawMessage{"browser": json.RawMessage(`{"web":{"host":"surface.example.test","password":"private"}}`)}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Name != "" || got.Template != "" || got.ParentID != "" || got.IngressHost != nil || got.RestoreConfigFromID != "saved" {
+	if got.Name != "" || got.Template != "" || got.ParentID != "" || got.IngressHost != nil || got.RestoreConfigFromID != "saved" || got.RestoreConfigFrom != "" || got.SSHCredentialName != "" || got.SSHCredentialID != "ssh-id" {
 		t.Fatalf("conversion retained display/host/lineage or lost personal config: %#v", got)
 	}
 	if hasSurfacePassword(got.Capabilities) || hasCapabilitySurfaceHost(got.Capabilities) {
