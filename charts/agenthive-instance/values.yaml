@@ -613,7 +613,8 @@ skills:
       parameter, each `need` has an `id`, `kind` (`env`, `file`, `ssh`,
       `registry`), and (for env) `anyKeys`. Pick a credential from
       `GET /api/credentials` that matches the need's `kind` and keys. If a
-      required need has no matching credential, ask the user. Example:
+      required need has no matching credential, ask the user.
+      `parameters.credentials` maps need id to credential id. Example:
 
       ```sh
       ah POST /api/instances -d '{"name":"review-worker","templateId":"<id>","parameters":{"taskInstructions":"Review changes","credentials":{"model":"<credential-id>"}}}'
