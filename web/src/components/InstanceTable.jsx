@@ -181,6 +181,7 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
       <Td className="font-medium max-w-[16rem]">
         <div className="flex items-center gap-1.5">
           <ModeIcon instance={inst} />
+          <div className="min-w-0">
           <button
             type="button"
             className="rounded-sm text-left text-foreground hover:text-accent hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 overflow-hidden text-ellipsis whitespace-nowrap"
@@ -193,7 +194,8 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
             {inst._lineage?.orphan && <span className="ml-2 text-[10px] text-muted-foreground">parent deleted</span>}
             {inst.spec.deletionProtection && <span className="ml-1 inline-block shrink-0" aria-label="Deletion protection enabled" title="Deletion protection is on"><Lock className="inline h-3 w-3 text-amber-400" /></span>}
           </button>
-          {inst.spec.template && <span className="block pl-7 text-[11px] text-muted-foreground">from template {inst.spec.template}</span>}
+          {inst.spec.template && <div className="truncate pl-0 text-[11px] font-normal text-muted-foreground">from template {inst.spec.template}</div>}
+          </div>
           {inst._lineage?.child && <div className="text-[10px] text-muted-foreground">created by {inst._lineage.parent.spec.name}</div>}
         </div>
         {showOwners && (
