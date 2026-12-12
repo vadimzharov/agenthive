@@ -2915,6 +2915,12 @@ func (p *Provisioner) validateCreateCapabilities(ctx context.Context, req Create
 // validates the result.
 func (p *Provisioner) validateUpdateCapabilities(ctx context.Context, existing *StoredSpec, req UpdateRequest) error {
 	if req.Capabilities == nil {
+		proposed := *existing
+		proposed.ToolsImageRepository = firstNonEmpty(req.ToolsImageRepository, existing.ToolsImageRepository)
+		proposed.ToolsImageTag = firstNonEmpty(req.ToolsImageTag, existing.ToolsImageTag)
+		if updateChangesToolCompatibility(existing, &proposed) {
+			return p.validateToolRequirements(ctx, proposed)
+		}
 		return p.validateCapabilityContainerPorts(ctx, existing)
 	}
 	var err error

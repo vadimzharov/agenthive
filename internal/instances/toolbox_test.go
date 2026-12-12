@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/vadimzharov/agenthive/internal/role"
 	"k8s.io/client-go/kubernetes/fake"
 )
 
@@ -119,6 +120,28 @@ func TestResolveToolboxCatalogName(t *testing.T) {
 	stripResolvedToolboxImage(legacy)
 	if strings.Contains(string(legacy["toolbox"]), "image") {
 		t.Fatalf("legacy image was not stripped: %s", legacy["toolbox"])
+	}
+}
+
+func TestToolRequirementsRunOnCreateCheckAndUpdate(t *testing.T) {
+	ctx := role.With(context.Background(), "admin")
+	p := newTestProvisionerWithVersion(t, "v1.31.0")
+	if err := p.agentSettings.SetHarnessToolImages(ctx, []HarnessToolImage{{Name: "Minimal", Repository: "repo/minimal", Tag: "v1", IsDefault: true, Tools: []string{"git", "jq"}}}); err != nil {
+		t.Fatal(err)
+	}
+	req := CreateRequest{AgentType: "opencode", Name: "tool-check", Capabilities: map[string]json.RawMessage{"toolbox": json.RawMessage(`{}`), "buildkit": json.RawMessage(`{}`)}}
+	if err := p.validateCreateCapabilities(ctx, req); err == nil || !strings.Contains(err.Error(), "needs buildctl") {
+		t.Fatalf("create validation error = %v", err)
+	}
+	if _, err := p.CheckCreateAvailable(ctx, req); err == nil || !strings.Contains(err.Error(), "needs buildctl") {
+		t.Fatalf("create precheck error = %v", err)
+	}
+	existing := &StoredSpec{AgentType: AgentOpenCode, Mode: "persistent", ToolsImageRepository: "repo/custom", ToolsImageTag: "v1", Capabilities: map[string]json.RawMessage{"toolbox": json.RawMessage(`{}`), "buildkit": json.RawMessage(`{}`)}}
+	if err := p.validateUpdateCapabilities(ctx, existing, UpdateRequest{}); err != nil {
+		t.Fatalf("unrelated update rejected: %v", err)
+	}
+	if err := p.validateUpdateCapabilities(ctx, existing, UpdateRequest{ToolsImageRepository: "repo/minimal", ToolsImageTag: "v1"}); err == nil || !strings.Contains(err.Error(), "needs buildctl") {
+		t.Fatalf("toolbox image update error = %v", err)
 	}
 }
 
