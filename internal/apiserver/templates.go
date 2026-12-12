@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -15,6 +16,7 @@ import (
 	v1alpha1 "github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/actor"
 	"github.com/vadimzharov/agenthive/internal/instances"
+	corev1 "k8s.io/api/core/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -102,6 +104,37 @@ func requiredTemplateParam(ps []v1alpha1.AgentTemplateParameter, field string) b
 	return false
 }
 
+// validateTemplateCreate reuses the ordinary create preflight so catalog,
+// capability, credential, repository, runtime and image checks stay aligned.
+func (s *Server) validateTemplateCreate(w http.ResponseWriter, r *http.Request, req templateRequest) bool {
+	var create instances.CreateRequest
+	d := json.NewDecoder(bytes.NewReader(req.Instance))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&create); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return false
+	}
+	if resolveCredentialRequestNames(w, r, s.creds, nil, &create.SSHCredentialID, &create.SSHCredentialName, &create.EnvCredentialIDs, &create.EnvCredentialNames, &create.DockerConfigCredentialIDs, &create.DockerConfigCredentialNames, &create.FileCredentialIDs, &create.FileCredentialNames) != nil {
+		return false
+	}
+	id, err := templateID()
+	if err != nil {
+		writeError(w, 500, err)
+		return false
+	}
+	create.Name = "template-check-" + id
+	if _, err := s.provisioner.CheckCreateAvailable(r.Context(), create); err != nil {
+		var fg *instances.FieldGatedError
+		if errors.As(err, &fg) {
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": err.Error(), "fields": fg.Fields})
+		} else {
+			writeError(w, http.StatusBadRequest, err)
+		}
+		return false
+	}
+	return true
+}
+
 func (s *Server) templateClientOrFail(w http.ResponseWriter) bool {
 	if s.templateClient == nil || s.definitionNS == "" {
 		writeError(w, http.StatusInternalServerError, errors.New("template storage is not configured"))
@@ -115,6 +148,13 @@ func templateID() (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(b[:]), nil
+}
+func templateNameClaim(owner, name string) string {
+	sum := sha256.Sum256([]byte(instances.EffectiveOwner(owner) + "\x00" + strings.ToLower(strings.TrimSpace(name))))
+	return "template-name-" + hex.EncodeToString(sum[:12])
+}
+func (s *Server) claimTemplateName(ctx context.Context, owner, name, id string) error {
+	return s.templateClient.Create(ctx, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: templateNameClaim(owner, name), Namespace: s.definitionNS}, Data: map[string]string{"template": id}})
 }
 func templateOut(t v1alpha1.AgentTemplate) templateResponse {
 	return templateResponse{ID: strings.TrimPrefix(t.Name, "tpl-"), Name: t.Spec.Name, Owner: t.Spec.Owner, Shared: t.Spec.Shared, Description: t.Spec.Description, Instance: append(json.RawMessage(nil), t.Spec.Instance.Raw...), Parameters: t.Spec.Parameters, UpdatedBy: t.Spec.UpdatedBy, UpdatedAt: t.Spec.UpdatedAt}
@@ -179,6 +219,9 @@ func (s *Server) handleCreateTemplate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !s.validateTemplateCreate(w, r, req) {
+		return
+	}
 	admin := roleFromContext(r.Context()) == "admin"
 	if req.Shared && !admin {
 		writeError(w, 403, errors.New("sharing templates requires admin"))
@@ -192,7 +235,16 @@ func (s *Server) handleCreateTemplate(w http.ResponseWriter, r *http.Request) {
 	owner := instances.EffectiveOwner(identityFromContext(r.Context()).Subject)
 	now := metav1.NewTime(time.Now().UTC())
 	t := &v1alpha1.AgentTemplate{ObjectMeta: metav1.ObjectMeta{Name: "tpl-" + id, Namespace: s.definitionNS}, Spec: v1alpha1.AgentTemplateSpec{Name: req.Name, Owner: owner, Shared: req.Shared, Description: req.Description, Instance: runtimeJSON(req.Instance), Parameters: req.Parameters, UpdatedBy: actor.From(r.Context()), UpdatedAt: &now}}
+	if err := s.claimTemplateName(r.Context(), owner, req.Name, t.Name); err != nil {
+		if apierrors.IsAlreadyExists(err) {
+			writeError(w, http.StatusConflict, errors.New("template name is already in use by this owner"))
+		} else {
+			writeError(w, http.StatusInternalServerError, err)
+		}
+		return
+	}
 	if err := s.templateClient.Create(r.Context(), t); err != nil {
+		_ = s.templateClient.Delete(r.Context(), &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: templateNameClaim(owner, req.Name), Namespace: s.definitionNS}})
 		writeError(w, 500, err)
 		return
 	}
@@ -221,9 +273,23 @@ func (s *Server) handleUpdateTemplate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !s.validateTemplateCreate(w, r, req) {
+		return
+	}
 	if req.Shared != t.Spec.Shared && !admin {
 		writeError(w, 403, errors.New("changing shared requires admin"))
 		return
+	}
+	oldName := t.Spec.Name
+	if !strings.EqualFold(strings.TrimSpace(oldName), strings.TrimSpace(req.Name)) {
+		if err := s.claimTemplateName(r.Context(), t.Spec.Owner, req.Name, t.Name); err != nil {
+			if apierrors.IsAlreadyExists(err) {
+				writeError(w, http.StatusConflict, errors.New("template name is already in use by this owner"))
+			} else {
+				writeError(w, http.StatusInternalServerError, err)
+			}
+			return
+		}
 	}
 	t.Spec.Name = req.Name
 	t.Spec.Shared = req.Shared
@@ -234,6 +300,9 @@ func (s *Server) handleUpdateTemplate(w http.ResponseWriter, r *http.Request) {
 	t.Spec.UpdatedAt = &now
 	t.Spec.UpdatedBy = actor.From(r.Context())
 	if err := s.templateClient.Update(r.Context(), t); err != nil {
+		if oldName != req.Name {
+			_ = s.templateClient.Delete(r.Context(), &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: templateNameClaim(t.Spec.Owner, req.Name), Namespace: s.definitionNS}})
+		}
 		writeError(w, 500, err)
 		return
 	}
@@ -261,5 +330,6 @@ func (s *Server) handleDeleteTemplate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 500, err)
 		return
 	}
+	_ = s.templateClient.Delete(r.Context(), &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: templateNameClaim(t.Spec.Owner, t.Spec.Name), Namespace: s.definitionNS}})
 	w.WriteHeader(http.StatusNoContent)
 }

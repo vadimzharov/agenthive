@@ -4262,6 +4262,116 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /api/templates:
+    get:
+      operationId: listTemplates
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: true
+      summary: List visible templates
+      description: Lists personal templates owned by the caller and shared templates; admins see all and may filter by owner.
+      tags: [Templates]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      parameters:
+        - name: owner
+          in: query
+          schema: {type: string}
+          description: Admin-only owner subject filter.
+      responses:
+        "200":
+          description: Visible templates.
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/AgentTemplate'}}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Forbidden'}
+        "500": {$ref: '#/components/responses/InternalError'}
+    post:
+      operationId: createTemplate
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Create a template
+      description: Saves a create request without its agent name. Shared templates can be created by admins only.
+      tags: [Templates]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AgentTemplateRequest'}
+      responses:
+        "201":
+          description: Template created.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AgentTemplate'}
+        "400": {$ref: '#/components/responses/BadRequest'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Forbidden'}
+        "409": {$ref: '#/components/responses/Conflict'}
+        "500": {$ref: '#/components/responses/InternalError'}
+  /api/templates/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string}
+        description: Stable template ID.
+    get:
+      operationId: getTemplate
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: true
+      summary: Get a template
+      description: Returns a personal template to its owner or an admin, and a shared template to any user.
+      tags: [Templates]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      responses:
+        "200":
+          description: Template.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AgentTemplate'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "500": {$ref: '#/components/responses/InternalError'}
+    put:
+      operationId: updateTemplate
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Update a template
+      description: Replaces a personal template owned by the caller; only admins can edit shared templates or change sharing.
+      tags: [Templates]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AgentTemplateRequest'}
+      responses:
+        "200":
+          description: Updated template.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AgentTemplate'}
+        "400": {$ref: '#/components/responses/BadRequest'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Forbidden'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "409": {$ref: '#/components/responses/Conflict'}
+        "500": {$ref: '#/components/responses/InternalError'}
+    delete:
+      operationId: deleteTemplate
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Delete a template
+      description: Deletes a personal template owned by the caller; only admins can delete shared templates.
+      tags: [Templates]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      responses:
+        "204": {description: Template deleted.}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "500": {$ref: '#/components/responses/InternalError'}
+
   /api/repositories:
     get:
       operationId: listRepositories
@@ -9118,6 +9228,55 @@ components:
             True when `GET /api/instances/{id}/password` returns this
             surface's password under `surfaces.<capability>.<key>`.
       required: [capability, key, label, url, password]
+
+    AgentTemplateRequest:
+      type: object
+      additionalProperties: false
+      required: [name, instance]
+      properties:
+        name: {type: string, minLength: 1}
+        shared: {type: boolean, default: false}
+        description: {type: string}
+        instance:
+          type: object
+          description: CreateRequest fields except name; unknown fields are rejected.
+          additionalProperties: true
+        parameters:
+          type: array
+          items: {$ref: '#/components/schemas/AgentTemplateParameter'}
+    AgentTemplate:
+      type: object
+      required: [id, name, owner, shared, description, instance, parameters, updatedBy, updatedAt]
+      properties:
+        id: {type: string, description: Random stable template ID.}
+        name: {type: string}
+        owner: {type: string}
+        shared: {type: boolean}
+        description: {type: string}
+        instance:
+          type: object
+          additionalProperties: true
+        parameters:
+          type: array
+          items: {$ref: '#/components/schemas/AgentTemplateParameter'}
+        updatedBy: {type: string}
+        updatedAt: {type: [string, 'null'], format: date-time}
+    AgentTemplateParameter:
+      type: object
+      additionalProperties: false
+      required: [field]
+      properties:
+        field: {type: string, enum: [taskInstructions, repos, tags]}
+        required: {type: boolean}
+        allowed:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [url]
+            properties:
+              url: {type: string}
+              branch: {type: string}
 
     Credential:
       type: object
