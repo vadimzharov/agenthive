@@ -13,7 +13,8 @@ children limit).
 
 The **Children can be created** setting lets you allow any setup or restrict
 the agent to selected Agent Templates. In **Only from these templates**, add
-the templates the agent may use. The template fixes the child's setup; the
+the templates the agent may use. Built-in templates can be added here just
+like personal or shared ones. The template fixes the child's setup; the
 orchestrator supplies only the template's open parameters.
 
 ![AgentHive access capability settings showing the "Only from these templates" restriction with a template selector](../../images/access-template-restriction.png)
