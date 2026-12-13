@@ -50,7 +50,7 @@ export function NetworkPage() {
   async function deletePreset() {
     try { await api.deleteEgressPreset(presetName(deleteTarget)); setDeleteTarget(null); setDeleteConflict(null); setNotice("Preset deleted."); await refresh(); }
     catch (error) {
-      if (error.status === 409) { const agents = error.body?.agents || error.body?.references || []; setDeleteConflict({ preset: deleteTarget, agents }); setDeleteTarget(null); }
+      if (error.status === 409) { const agents = error.body?.agents || error.body?.references || []; setDeleteConflict({ preset: deleteTarget, agents }); setDeleteTarget(null); return; }
       throw error;
     }
   }
