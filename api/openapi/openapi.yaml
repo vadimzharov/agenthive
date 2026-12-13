@@ -7984,6 +7984,10 @@ components:
           items:
             type: string
           description: Names of custom skills to mount.
+        egressPresets:
+          type: array
+          items: { type: string }
+          description: Optional egress preset names to attach to this agent.
         capabilities:
           type: object
           additionalProperties: true
@@ -8229,6 +8233,10 @@ components:
           description: >
             Go type is `[]string` (no omitempty). Present (including `[]`)
             replaces the full set; absent keeps existing.
+        egressPresets:
+          type: [array, 'null']
+          items: { type: string }
+          description: Optional egress preset names. Omitted keeps the current selection; an empty list clears it.
         capabilities:
           type: object
           additionalProperties: true
@@ -10829,7 +10837,8 @@ components:
         ingressFrom:
           type: array
           items: { $ref: "#/components/schemas/NetworkPolicyPeer" }
-      required: [mode, ingressFrom]
+        agentEgress: { type: string, enum: [open, restricted], default: open }
+      required: [mode, ingressFrom, agentEgress]
       additionalProperties: false
     NetworkPolicySettings:
       allOf:

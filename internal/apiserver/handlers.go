@@ -2109,6 +2109,7 @@ func (s *Server) handleSetNetworkPolicySettings(w http.ResponseWriter, r *http.R
 	var body struct {
 		Mode        *string                        `json:"mode"`
 		IngressFrom *[]instances.NetworkPolicyPeer `json:"ingressFrom"`
+		AgentEgress *string                        `json:"agentEgress"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeError(w, http.StatusBadRequest, err)
@@ -2118,7 +2119,11 @@ func (s *Server) handleSetNetworkPolicySettings(w http.ResponseWriter, r *http.R
 		writeError(w, http.StatusBadRequest, fmt.Errorf("mode and ingressFrom are required"))
 		return
 	}
-	req := instances.NetworkPolicySetting{Mode: *body.Mode, IngressFrom: *body.IngressFrom}
+	agentEgress := "open"
+	if body.AgentEgress != nil {
+		agentEgress = *body.AgentEgress
+	}
+	req := instances.NetworkPolicySetting{Mode: *body.Mode, IngressFrom: *body.IngressFrom, AgentEgress: agentEgress}
 	count, failed, err := s.provisioner.SetNetworkPolicySettings(r.Context(), req)
 	if err != nil {
 		var validation instances.NetworkPolicyValidationError

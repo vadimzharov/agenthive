@@ -1,6 +1,7 @@
 package apiserver
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/netip"
@@ -14,6 +15,12 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
+
+func (s *Server) reconcileEgressPresets(ctx context.Context) {
+	if s.provisioner != nil {
+		s.provisioner.ReconcileAllAgentEgress(ctx)
+	}
+}
 
 func builtInEgressPreset(name, namespace string) *v1alpha1.EgressPreset {
 	var cidrs []string
@@ -99,6 +106,7 @@ func (s *Server) handleCreateEgressPreset(w http.ResponseWriter, r *http.Request
 		}
 		return
 	}
+	s.reconcileEgressPresets(r.Context())
 	writeJSON(w, 201, item)
 }
 func (s *Server) handleUpdateEgressPreset(w http.ResponseWriter, r *http.Request) {
@@ -135,6 +143,7 @@ func (s *Server) handleUpdateEgressPreset(w http.ResponseWriter, r *http.Request
 		writeError(w, 500, err)
 		return
 	}
+	s.reconcileEgressPresets(r.Context())
 	writeJSON(w, 200, item)
 }
 func (s *Server) handleDeleteEgressPreset(w http.ResponseWriter, r *http.Request) {
@@ -169,6 +178,7 @@ func (s *Server) handleDeleteEgressPreset(w http.ResponseWriter, r *http.Request
 		}
 		return
 	}
+	s.reconcileEgressPresets(r.Context())
 	w.WriteHeader(http.StatusNoContent)
 }
 func (s *Server) handleResetEgressPreset(w http.ResponseWriter, r *http.Request) {
@@ -195,6 +205,7 @@ func (s *Server) handleResetEgressPreset(w http.ResponseWriter, r *http.Request)
 		writeError(w, 500, err)
 		return
 	}
+	s.reconcileEgressPresets(r.Context())
 	writeJSON(w, 200, live)
 }
 

@@ -605,6 +605,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	}
 
 	spec := StoredSpec{
+		EgressPresets:          append([]string(nil), req.EgressPresets...),
 		Tags:                   req.Tags,
 		ParentID:               req.ParentID,
 		Template:               req.Template,
@@ -660,6 +661,13 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		RestoredConfigFromID:        req.RestoreConfigFromID,
 		CreatedAt:                   time.Now(),
 	}
+	if err := p.validateEgressPresetSelection(ctx, spec.EgressPresets); err != nil {
+		return nil, err
+	}
+	if setting := p.networkPolicySetting.Load(); setting != nil && setting.AgentEgress == "restricted" && len(req.EgressPresets) == 0 {
+		spec.EgressPresets = p.defaultEgressPresetNames(ctx)
+	}
+	spec.EgressPresets = p.optionalEgressPresetNames(ctx, spec.EgressPresets)
 	if req.IngressHost != nil {
 		spec.IngressHost = *req.IngressHost
 	}
@@ -1796,6 +1804,13 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	}
 
 	spec := *existing
+	if req.EgressPresets != nil {
+		selected := append([]string(nil), (*req.EgressPresets)...)
+		if err := p.validateEgressPresetSelection(ctx, selected); err != nil {
+			return nil, err
+		}
+		spec.EgressPresets = p.optionalEgressPresetNames(ctx, selected)
+	}
 	if req.TaskHandoff != nil {
 		spec.TaskHandoff = req.TaskHandoff
 	}
