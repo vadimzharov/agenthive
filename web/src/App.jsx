@@ -4,6 +4,7 @@ import { Sidebar, MobileDrawer, MobileHeader } from "./components/Sidebar";
 import { AgentsPage } from "./components/AgentsPage";
 import { AgentPage } from "./components/AgentPage";
 import { SettingsPage } from "./components/SettingsPage";
+import { NetworkPage } from "./components/NetworkPage";
 import { CredentialsPage } from "./components/CredentialsPage";
 import { APIKeysPage } from "./components/APIKeysPage";
 import { SavedConfigsPage } from "./components/SavedConfigsPage";
@@ -298,7 +299,7 @@ export default function App() {
     if (!router) return;
 
     // Non-admin accessing admin-only pages.
-    if (!isAdmin && ["settings", "harness"].includes(view.type)) {
+    if (!isAdmin && ["settings", "harness", "network"].includes(view.type)) {
       setPermissionError("You don't have permission to view this resource.");
       router.navigate({ type: "agents" }, { force: true, replace: true });
       return;
@@ -388,6 +389,8 @@ export default function App() {
     );
   } else if (activeView.type === "settings") {
     page = <SettingsPage />;
+  } else if (activeView.type === "network") {
+    page = <NetworkPage />;
   } else if (activeView.type === "credentials") {
     page = <CredentialsPage user={user} authMode={authMode} />;
   } else if (activeView.type === "templates") {
