@@ -10922,6 +10922,10 @@ components:
           type: array
           items: { $ref: "#/components/schemas/KubernetesCondition" }
         newerBuiltInAvailable: { type: boolean }
+        usedBy: { type: array, items: { type: string }, description: Agents that explicitly chose this preset; Required presets are represented by the Required label in the UI instead. }
+        usedByBuildEgress: { type: array, items: { type: string }, description: Agents whose BuildKit build namespace selects this preset. }
+        usedByChildrenLists: { type: array, items: { type: string }, description: Agents that allow this preset for children created through AgentHive access. }
+        usedBySettings: { type: array, items: { type: string }, description: Fleet settings that select this preset. }
       required: [name, displayName, attach]
       additionalProperties: false
     EgressPresetResponse:

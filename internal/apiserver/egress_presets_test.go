@@ -105,3 +105,33 @@ func TestDeleteEgressPresetInUseReturnsAgentNames(t *testing.T) {
 		t.Fatalf("preset was deleted despite conflict: %v", err)
 	}
 }
+
+func TestEgressPresetUsageSharedWithDeleteAndRequiredNotListed(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	objects := []client.Object{
+		&v1alpha1.EgressPreset{ObjectMeta: metav1.ObjectMeta{Name: "picked", Namespace: "agenthive"}, Spec: v1alpha1.EgressPresetSpec{Attach: "optional"}},
+		&v1alpha1.EgressPreset{ObjectMeta: metav1.ObjectMeta{Name: "required", Namespace: "agenthive"}, Spec: v1alpha1.EgressPresetSpec{Attach: "required"}},
+		&v1alpha1.AgentInstance{ObjectMeta: metav1.ObjectMeta{Name: "agent", Namespace: "agenthive"}, Spec: v1alpha1.AgentInstanceSpec{Name: "agent", EgressPresets: []string{"picked"}, Capabilities: map[string]apix.JSON{
+			"buildkit": {Raw: []byte(`{"buildEgressPresets":["picked"]}`)}, "agenthive-access": {Raw: []byte(`{"childEgressPresets":["picked"]}`)},
+		}}},
+	}
+	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(objects...).Build()
+	s := newCatalogTestServer(t).Server
+	if err := s.agentSettings.PatchCapabilityFleetSettings(context.Background(), map[string]string{"capability.buildkit.defaultBuildEgressPresets": `["picked"]`}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.egressPresetUsages(context.Background(), c, "agenthive", []v1alpha1.EgressPreset{*objects[0].(*v1alpha1.EgressPreset), *objects[1].(*v1alpha1.EgressPreset)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := got["picked"]
+	if len(u.UsedBy) != 1 || len(u.UsedByBuildEgress) != 1 || len(u.UsedByChildrenLists) != 1 || len(u.UsedBySettings) != 1 {
+		t.Fatalf("usage=%+v", u)
+	}
+	if len(got["required"].UsedBy) != 0 {
+		t.Fatalf("Required preset should not list every agent: %+v", got["required"])
+	}
+}

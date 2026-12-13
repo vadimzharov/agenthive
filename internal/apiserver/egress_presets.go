@@ -34,6 +34,64 @@ func (s *Server) egressClient(w http.ResponseWriter) (client.Client, string, boo
 	}
 	return s.definitionClient, s.agentSettings.Namespace(), true
 }
+
+type egressPresetUsage struct {
+	UsedBy              []string `json:"usedBy,omitempty"`
+	UsedByBuildEgress   []string `json:"usedByBuildEgress,omitempty"`
+	UsedByChildrenLists []string `json:"usedByChildrenLists,omitempty"`
+	UsedBySettings      []string `json:"usedBySettings,omitempty"`
+}
+type egressPresetItem struct {
+	v1alpha1.EgressPreset
+	egressPresetUsage
+}
+
+func (s *Server) egressPresetUsages(ctx context.Context, c client.Client, ns string, presets []v1alpha1.EgressPreset) (map[string]egressPresetUsage, error) {
+	var agents v1alpha1.AgentInstanceList
+	if err := c.List(ctx, &agents, client.InNamespace(ns)); err != nil {
+		return nil, err
+	}
+	usage := make(map[string]egressPresetUsage, len(presets))
+	for _, p := range presets {
+		usage[p.Name] = egressPresetUsage{}
+	}
+	for _, a := range agents.Items {
+		for _, p := range presets {
+			u := usage[p.Name]
+			if p.Spec.Attach != "required" && containsString(a.Spec.EgressPresets, p.Name) {
+				u.UsedBy = append(u.UsedBy, a.Spec.Name)
+			}
+			var build struct {
+				Names []string `json:"buildEgressPresets"`
+			}
+			_ = json.Unmarshal(a.Spec.Capabilities["buildkit"].Raw, &build)
+			if containsString(build.Names, p.Name) {
+				u.UsedByBuildEgress = append(u.UsedByBuildEgress, a.Spec.Name)
+			}
+			var access struct {
+				Names []string `json:"childEgressPresets"`
+			}
+			_ = json.Unmarshal(a.Spec.Capabilities["agenthive-access"].Raw, &access)
+			if containsString(access.Names, p.Name) {
+				u.UsedByChildrenLists = append(u.UsedByChildrenLists, a.Spec.Name)
+			}
+			usage[p.Name] = u
+		}
+	}
+	defaults, _, err := s.agentSettings.BuildEgressFleetSettings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range presets {
+		if containsString(defaults, p.Name) {
+			u := usage[p.Name]
+			u.UsedBySettings = append(u.UsedBySettings, "fleet default build egress")
+			usage[p.Name] = u
+		}
+	}
+	return usage, nil
+}
+
 func (s *Server) handleListEgressPresets(w http.ResponseWriter, r *http.Request) {
 	c, ns, ok := s.egressClient(w)
 	if !ok {
@@ -44,7 +102,16 @@ func (s *Server) handleListEgressPresets(w http.ResponseWriter, r *http.Request)
 		writeError(w, 500, err)
 		return
 	}
-	writeJSON(w, 200, list.Items)
+	usage, err := s.egressPresetUsages(r.Context(), c, ns, list.Items)
+	if err != nil {
+		writeError(w, 500, err)
+		return
+	}
+	items := make([]egressPresetItem, 0, len(list.Items))
+	for _, p := range list.Items {
+		items = append(items, egressPresetItem{p, usage[p.Name]})
+	}
+	writeJSON(w, 200, items)
 }
 func (s *Server) handleGetEgressPreset(w http.ResponseWriter, r *http.Request) {
 	c, ns, ok := s.egressClient(w)
@@ -60,7 +127,12 @@ func (s *Server) handleGetEgressPreset(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	writeJSON(w, 200, item)
+	usage, err := s.egressPresetUsages(r.Context(), c, ns, []v1alpha1.EgressPreset{item})
+	if err != nil {
+		writeError(w, 500, err)
+		return
+	}
+	writeJSON(w, 200, egressPresetItem{item, usage[item.Name]})
 }
 func (s *Server) handleCreateEgressPreset(w http.ResponseWriter, r *http.Request) {
 	var item v1alpha1.EgressPreset
@@ -156,46 +228,15 @@ func (s *Server) handleDeleteEgressPreset(w http.ResponseWriter, r *http.Request
 		}
 		return
 	}
-	var agents v1alpha1.AgentInstanceList
-	if err := c.List(r.Context(), &agents, client.InNamespace(ns)); err != nil {
-		writeError(w, 500, err)
+	usage, usageErr := s.egressPresetUsages(r.Context(), c, ns, []v1alpha1.EgressPreset{preset})
+	if usageErr != nil {
+		writeError(w, 500, usageErr)
 		return
 	}
-	var users []string
-	var buildUsers, childrenUsers []string
-	for _, agent := range agents.Items {
-		if preset.Spec.Attach == "required" {
-			users = append(users, agent.Spec.Name)
-		}
-		for _, selected := range agent.Spec.EgressPresets {
-			if selected == item.Name {
-				users = append(users, agent.Spec.Name)
-				break
-			}
-		}
-		var buildkit struct {
-			BuildEgressPresets []string `json:"buildEgressPresets"`
-		}
-		_ = json.Unmarshal(agent.Spec.Capabilities["buildkit"].Raw, &buildkit)
-		if containsString(buildkit.BuildEgressPresets, item.Name) {
-			buildUsers = append(buildUsers, agent.Spec.Name)
-		}
-		var access struct {
-			ChildEgressPresets []string `json:"childEgressPresets"`
-		}
-		_ = json.Unmarshal(agent.Spec.Capabilities["agenthive-access"].Raw, &access)
-		if containsString(access.ChildEgressPresets, item.Name) {
-			childrenUsers = append(childrenUsers, agent.Spec.Name)
-		}
-	}
-	defaults, _, settingsErr := s.agentSettings.BuildEgressFleetSettings(r.Context())
-	if settingsErr != nil {
-		writeError(w, 500, settingsErr)
-		return
-	}
-	fleetDefault := containsString(defaults, item.Name)
-	if len(users)+len(buildUsers)+len(childrenUsers) > 0 || fleetDefault {
-		writeJSON(w, http.StatusConflict, map[string]any{"error": "egress preset is in use", "agents": users, "buildEgress": buildUsers, "childrenLists": childrenUsers, "fleetDefault": fleetDefault})
+	u := usage[item.Name]
+	fleetDefault := len(u.UsedBySettings) > 0
+	if len(u.UsedBy)+len(u.UsedByBuildEgress)+len(u.UsedByChildrenLists) > 0 || fleetDefault {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "egress preset is in use", "agents": u.UsedBy, "buildEgress": u.UsedByBuildEgress, "childrenLists": u.UsedByChildrenLists, "fleetDefault": fleetDefault})
 		return
 	}
 	if err := c.Delete(r.Context(), item); err != nil {
