@@ -918,7 +918,7 @@ create_headless_row() {
     fi
     psa=restricted
     payload=$(jq -n --arg name "$PREFIX-$row" --arg agent "$agent" --arg ssh "$ssh_id" \
-        '{name:$name, agentType:$agent, capabilities:{toolbox:{},"browser-headless":{}}, repos:[{url:"git@github.com:vadimzharov/agenthive.git"}], sshCredentialId:$ssh}')
+        '{name:$name, agentType:$agent, capabilities:{toolbox:{},"browser-headless":{}}, repos:[{url:"ssh://git@ssh.github.com:443/vadimzharov/agenthive.git"}], sshCredentialId:$ssh}')
     if ! instance=$(create_instance "$payload"); then
         fail_row "$row" "$((SECONDS-start))s" "$(create_failure_detail 'create, wait, or spec check failed')"
         cleanup_row_ids "$row"
@@ -989,7 +989,7 @@ create_repo_row() {
     local skill=false
     [[ "$CUSTOM_SKILL_EXISTED" == unknown ]] || skill=true
     payload=$(jq -n --arg name "$PREFIX-$row" --arg agent "$agent" --arg ssh "$ssh_id" --argjson browser "$browser" --argjson skill "$skill" \
-        '{name:$name, agentType:$agent, repos:[{url:"git@github.com:vadimzharov/agenthive.git"}], sshCredentialId:$ssh} + (if $skill then {customSkills:["smoke-custom"]} else {} end) + (if $browser then {capabilities:{toolbox:{},browser:{web:{external:true}}}} else {} end)')
+        '{name:$name, agentType:$agent, repos:[{url:"ssh://git@ssh.github.com:443/vadimzharov/agenthive.git"}], sshCredentialId:$ssh} + (if $skill then {customSkills:["smoke-custom"]} else {} end) + (if $browser then {capabilities:{toolbox:{},browser:{web:{external:true}}}} else {} end)')
     if ! instance=$(create_instance "$payload"); then
         fail_row "$row" "$((SECONDS-start))s" "$(create_failure_detail 'create, wait, or spec check failed')"
         cleanup_row_ids "$row"
@@ -1259,7 +1259,13 @@ run_all_caps_row() {
     payload=$(jq -n --arg name "$PREFIX-$row" --arg agent "$agent" --argjson caps "$caps_obj" \
         '{name:$name, agentType:$agent, capabilities:$caps}')
     if [[ "${3:-}" == restricted-no-presets ]]; then
-        payload=$(jq -c '. + {egressPresets:[],repos:[{url:"https://github.com/vadimzharov/agenthive.git"}]} | if .capabilities.buildkit then .capabilities.buildkit.buildEgressPresets=[] else . end' <<<"$payload")
+        local restricted_ssh_id
+        restricted_ssh_id=$(credential_id "$SSH_CREDENTIAL" ssh) || restricted_ssh_id=""
+        if [[ -z "$restricted_ssh_id" ]]; then
+            fail_row "$row" "$((SECONDS-start))s" "SSH credential '$SSH_CREDENTIAL' not found"
+            return 0
+        fi
+        payload=$(jq -c --arg ssh "$restricted_ssh_id" '. + {egressPresets:[],repos:[{url:"ssh://git@ssh.github.com:443/vadimzharov/agenthive.git"}],sshCredentialId:$ssh} | if .capabilities.buildkit then .capabilities.buildkit.buildEgressPresets=[] else . end' <<<"$payload")
     fi
 
     if ! instance=$(create_instance "$payload"); then
@@ -1269,6 +1275,18 @@ run_all_caps_row() {
     fi
 
     id=$(jq -r '.spec.id' <<<"$instance")
+
+    if [[ "${3:-}" == restricted-no-presets ]]; then
+        local current_policy restricted_policy policy_code
+        current_policy=$(ah_curl_short "$AH/api/settings/network-policy") || current_policy="{}"
+        restricted_policy=$(jq -c '{mode:"restricted",ingressFrom:(.ingressFrom // []),agentEgress:"restricted"}' <<<"$current_policy")
+        policy_code=$(ah_curl_wait -o /dev/null -w '%{http_code}' -X PUT "$AH/api/settings/network-policy" -H 'Content-Type: application/json' --data "$restricted_policy" || true)
+        if [[ "$policy_code" != 200 ]]; then
+            fail_row "$row" "$((SECONDS-start))s" "could not switch network policy to Restricted after clone (HTTP $policy_code)"
+            cleanup_row_ids "$row"
+            return 0
+        fi
+    fi
 
     # First health check (immediately after Running)
     local health_detail
@@ -1312,7 +1330,7 @@ run_all_caps_row() {
 }
 
 run_restricted_no_presets_row() {
-    local start=$SECONDS row=restricted-no-presets current response code
+    local start=$SECONDS row=restricted-no-presets response code
     NETWORK_POLICY_BACKUP_FILE=$(mktemp "${TMPDIR:-/tmp}/release-smoke-network.XXXXXX")
     chmod 600 "$NETWORK_POLICY_BACKUP_FILE"
     if ! response=$(ah_curl_short "$AH/api/settings/network-policy"); then
@@ -1320,10 +1338,9 @@ run_restricted_no_presets_row() {
         rm -f "$NETWORK_POLICY_BACKUP_FILE"; NETWORK_POLICY_BACKUP_FILE=""; return 0
     fi
     jq '{mode:"open",ingressFrom:(.ingressFrom // []),agentEgress:"open"}' <<<"$response" >"$NETWORK_POLICY_BACKUP_FILE"
-    current=$(jq -c '{mode:"restricted",ingressFrom:(.ingressFrom // []),agentEgress:"restricted"}' "$NETWORK_POLICY_BACKUP_FILE")
-    code=$(ah_curl_wait -o /dev/null -w '%{http_code}' -X PUT "$AH/api/settings/network-policy" -H 'Content-Type: application/json' --data "$current" || true)
+    code=$(ah_curl_wait -o /dev/null -w '%{http_code}' -X PUT "$AH/api/settings/network-policy" -H 'Content-Type: application/json' --data-binary "@$NETWORK_POLICY_BACKUP_FILE" || true)
     if [[ "$code" != 200 ]]; then
-        fail_row "$row" "$((SECONDS-start))s" "could not switch network policy to Restricted (HTTP $code)"
+        fail_row "$row" "$((SECONDS-start))s" "could not set Open before preparing the clone (HTTP $code)"
     else
         run_all_caps_row "$row" opencode restricted-no-presets
     fi
