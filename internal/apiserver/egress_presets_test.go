@@ -49,6 +49,26 @@ func TestValidateEgressPresetHostLimits(t *testing.T) {
 	}
 }
 
+func TestSetEgressPresetValidUpdatesCreatedObject(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	preset := &v1alpha1.EgressPreset{ObjectMeta: metav1.ObjectMeta{Name: "hosts", Namespace: "agenthive", Generation: 2}}
+	c := fake.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(&v1alpha1.EgressPreset{}).WithObjects(preset).Build()
+
+	if err := setEgressPresetValid(context.Background(), c, preset); err != nil {
+		t.Fatal(err)
+	}
+	var got v1alpha1.EgressPreset
+	if err := c.Get(context.Background(), client.ObjectKeyFromObject(preset), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Status.Conditions) != 1 || got.Status.Conditions[0].Type != "Valid" || got.Status.Conditions[0].Status != metav1.ConditionTrue || got.Status.Conditions[0].ObservedGeneration != 2 {
+		t.Fatalf("unexpected validity conditions: %#v", got.Status.Conditions)
+	}
+}
+
 func TestWarningsForEgressPreset(t *testing.T) {
 	preset := &v1alpha1.EgressPreset{Spec: v1alpha1.EgressPresetSpec{Egress: []networkingv1.NetworkPolicyEgressRule{
 		{},

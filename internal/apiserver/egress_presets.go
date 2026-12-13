@@ -332,15 +332,10 @@ type egressPresetResponse struct {
 }
 
 func setEgressPresetValid(ctx context.Context, c client.Client, item *v1alpha1.EgressPreset) error {
-	var live v1alpha1.EgressPreset
-	if err := c.Get(ctx, types.NamespacedName{Namespace: item.Namespace, Name: item.Name}, &live); err != nil {
+	apiMeta.SetStatusCondition(&item.Status.Conditions, metav1.Condition{Type: "Valid", Status: metav1.ConditionTrue, Reason: "Validated", Message: "Egress preset is valid", ObservedGeneration: item.Generation})
+	if err := c.Status().Update(ctx, item); err != nil {
 		return err
 	}
-	apiMeta.SetStatusCondition(&live.Status.Conditions, metav1.Condition{Type: "Valid", Status: metav1.ConditionTrue, Reason: "Validated", Message: "Egress preset is valid", ObservedGeneration: live.Generation})
-	if err := c.Status().Update(ctx, &live); err != nil {
-		return err
-	}
-	*item = live
 	return nil
 }
 
