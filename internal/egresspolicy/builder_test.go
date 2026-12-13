@@ -27,7 +27,7 @@ func TestBuildRestrictedPolicies(t *testing.T) {
 	for _, p := range policies {
 		byName[p.Name] = p
 	}
-	for _, name := range []string{"egress-default-deny", "egress-allow-same-namespace", "egress-allow-dns", "egress-allow-kube-apiserver", "egress-allow-cap-agenthive-access", "egress-allow-preset-internet"} {
+	for _, name := range []string{"default-deny-egress", "allow-egress-same-namespace", "allow-egress-base", "allow-egress-cap-agenthive-access", "allow-egress-preset-internet"} {
 		if byName[name] == nil {
 			t.Fatalf("missing policy %q", name)
 		}
@@ -35,19 +35,16 @@ func TestBuildRestrictedPolicies(t *testing.T) {
 			t.Errorf("%s missing management label", name)
 		}
 	}
-	if got := byName["egress-default-deny"].Spec.Egress; len(got) != 0 {
+	if got := byName["default-deny-egress"].Spec.Egress; len(got) != 0 {
 		t.Fatalf("deny egress = %#v", got)
 	}
-	if got := byName["egress-allow-dns"].Spec.Egress[0].Ports; len(got) != 2 || got[0].Port.IntVal != 53 || got[1].Port.IntVal != 53 {
+	if got := byName["allow-egress-base"].Spec.Egress[0].Ports; len(got) != 2 || got[0].Port.IntVal != 53 || got[1].Port.IntVal != 53 {
 		t.Fatalf("DNS ports = %#v", got)
 	}
-	if got := byName["egress-allow-kube-apiserver"].Spec.Egress[0].To[0].IPBlock.CIDR; got != "192.0.2.0/24" {
-		t.Fatalf("kube API CIDR = %q", got)
-	}
-	if got := byName["egress-allow-cap-agenthive-access"].Spec.Egress[0].Ports[0].Port.IntVal; got != 8080 {
+	if got := byName["allow-egress-cap-agenthive-access"].Spec.Egress[0].Ports[0].Port.IntVal; got != 8080 {
 		t.Fatalf("capability port = %d", got)
 	}
-	if got := byName["egress-allow-preset-internet"].Spec.Egress[0].To[0].IPBlock.Except; len(got) != 1 || got[0] != "10.0.0.0/8" {
+	if got := byName["allow-egress-preset-internet"].Spec.Egress[0].To[0].IPBlock.Except; len(got) != 1 || got[0] != "10.0.0.0/8" {
 		t.Fatalf("preset rule lost: %#v", got)
 	}
 }

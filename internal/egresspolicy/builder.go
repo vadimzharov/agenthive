@@ -15,8 +15,10 @@ import (
 )
 
 const (
-	ManagedLabel = "agenthive.io/egress-policy"
-	ManagedValue = "true"
+	ManagedLabel    = "agenthive.io/egress-policy"
+	ManagedValue    = "true"
+	CapabilityLabel = "agenthive.io/capability"
+	PresetLabel     = "agenthive.io/egress-preset"
 )
 
 // Input contains the resolved, effective policy requirements for one agent.
@@ -27,6 +29,7 @@ type Input struct {
 	DNSNamespaceSelector *metav1.LabelSelector
 	DNSPodSelector       *metav1.LabelSelector
 	KubeAPIServerIPs     []netip.Prefix
+	SandboxNamespace     string
 	Cilium               bool
 }
 
@@ -37,21 +40,33 @@ func Build(in Input) ([]*networkingv1.NetworkPolicy, error) {
 		return nil, fmt.Errorf("namespace is required")
 	}
 	policies := []*networkingv1.NetworkPolicy{
-		policy(in.Namespace, "egress-default-deny", nil, nil),
-		policy(in.Namespace, "egress-allow-same-namespace", []networkingv1.NetworkPolicyEgressRule{{To: []networkingv1.NetworkPolicyPeer{{PodSelector: &metav1.LabelSelector{}}}}}, nil),
+		policy(in.Namespace, "default-deny-egress", nil, nil),
+		policy(in.Namespace, "allow-egress-same-namespace", []networkingv1.NetworkPolicyEgressRule{{To: []networkingv1.NetworkPolicyPeer{{PodSelector: &metav1.LabelSelector{}}}}}, nil),
 	}
 	if in.DNSNamespaceSelector != nil && in.DNSPodSelector != nil {
 		policies = append(policies, policy(in.Namespace, "egress-allow-dns", []networkingv1.NetworkPolicyEgressRule{{
 			To:    []networkingv1.NetworkPolicyPeer{{NamespaceSelector: in.DNSNamespaceSelector, PodSelector: in.DNSPodSelector}},
 			Ports: []networkingv1.NetworkPolicyPort{port(corev1.ProtocolUDP, 53), port(corev1.ProtocolTCP, 53)},
 		}}, nil))
-	}
-	for _, prefix := range in.KubeAPIServerIPs {
-		p := prefix.Masked()
-		policies = append(policies, policy(in.Namespace, "egress-allow-kube-apiserver", []networkingv1.NetworkPolicyEgressRule{{To: []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: p.String()}}}}}, nil))
+		policies[len(policies)-1].Name = "allow-egress-base"
 	}
 	for _, req := range in.Capabilities {
 		if req.Workload != egressrequirements.AgentWorkload {
+			continue
+		}
+		if req.Target.Kind == egressrequirements.KubeAPIServerTarget {
+			rule := networkingv1.NetworkPolicyEgressRule{}
+			for _, prefix := range in.KubeAPIServerIPs {
+				p := prefix.Masked()
+				rule.To = append(rule.To, networkingv1.NetworkPolicyPeer{IPBlock: &networkingv1.IPBlock{CIDR: p.String()}})
+			}
+			if len(rule.To) == 0 {
+				return nil, fmt.Errorf("capability %q requires kube-apiserver endpoints", req.Capability)
+			}
+			for _, p := range req.Ports {
+				rule.Ports = append(rule.Ports, port(p.Protocol, p.Port))
+			}
+			policies = append(policies, policy(in.Namespace, "allow-egress-cap-"+req.Capability, []networkingv1.NetworkPolicyEgressRule{rule}, map[string]string{CapabilityLabel: req.Capability}))
 			continue
 		}
 		peer, err := requirementPeer(req)
@@ -62,7 +77,7 @@ func Build(in Input) ([]*networkingv1.NetworkPolicy, error) {
 		for _, p := range req.Ports {
 			ports = append(ports, port(p.Protocol, p.Port))
 		}
-		name := "egress-allow-cap-" + req.Capability
+		name := "allow-egress-cap-" + req.Capability
 		rule := networkingv1.NetworkPolicyEgressRule{To: []networkingv1.NetworkPolicyPeer{peer}, Ports: ports}
 		policies = append(policies, policy(in.Namespace, name, []networkingv1.NetworkPolicyEgressRule{rule}, map[string]string{"agenthive.io/capability": req.Capability}))
 	}
@@ -72,13 +87,24 @@ func Build(in Input) ([]*networkingv1.NetworkPolicy, error) {
 	}
 	sort.Strings(keys)
 	for _, name := range keys {
-		policies = append(policies, policy(in.Namespace, "egress-allow-preset-"+name, in.Presets[name], map[string]string{"agenthive.io/egress-preset": name}))
+		policies = append(policies, policy(in.Namespace, "allow-egress-preset-"+name, in.Presets[name], map[string]string{PresetLabel: name}))
+	}
+	if in.SandboxNamespace != "" {
+		policies = append(policies,
+			policy(in.SandboxNamespace, "default-deny-egress", nil, nil),
+			policy(in.SandboxNamespace, "allow-egress-same-namespace", []networkingv1.NetworkPolicyEgressRule{{To: []networkingv1.NetworkPolicyPeer{{PodSelector: &metav1.LabelSelector{}}}}}, nil))
+		if in.DNSNamespaceSelector != nil && in.DNSPodSelector != nil {
+			policies = append(policies, policy(in.SandboxNamespace, "allow-egress-base", []networkingv1.NetworkPolicyEgressRule{{To: []networkingv1.NetworkPolicyPeer{{NamespaceSelector: in.DNSNamespaceSelector, PodSelector: in.DNSPodSelector}}, Ports: []networkingv1.NetworkPolicyPort{port(corev1.ProtocolUDP, 53), port(corev1.ProtocolTCP, 53)}}}, nil))
+		}
+		for _, name := range keys {
+			policies = append(policies, policy(in.SandboxNamespace, "allow-egress-preset-"+name, in.Presets[name], map[string]string{PresetLabel: name}))
+		}
 	}
 	return policies, nil
 }
 
 func policy(ns, name string, egress []networkingv1.NetworkPolicyEgressRule, extra map[string]string) *networkingv1.NetworkPolicy {
-	labels := map[string]string{ManagedLabel: ManagedValue}
+	labels := map[string]string{ManagedLabel: ManagedValue, "app.kubernetes.io/managed-by": "agenthive"}
 	for k, v := range extra {
 		labels[k] = v
 	}
@@ -105,7 +131,7 @@ func requirementPeer(req egressrequirements.Requirement) (networkingv1.NetworkPo
 		p := req.Target.CIDR.Masked()
 		return networkingv1.NetworkPolicyPeer{IPBlock: &networkingv1.IPBlock{CIDR: p.String()}}, nil
 	case egressrequirements.KubeAPIServerTarget:
-		return networkingv1.NetworkPolicyPeer{}, fmt.Errorf("capability %q kube-apiserver requirements must be resolved to cluster endpoint CIDRs", req.Capability)
+		return networkingv1.NetworkPolicyPeer{}, fmt.Errorf("capability %q kube-apiserver target requires endpoint resolution", req.Capability)
 	default:
 		return networkingv1.NetworkPolicyPeer{}, fmt.Errorf("capability %q has unsupported target kind %q", req.Capability, req.Target.Kind)
 	}
