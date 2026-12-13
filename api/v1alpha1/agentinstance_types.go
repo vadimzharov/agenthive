@@ -47,12 +47,6 @@ type AgentInstanceList struct {
 	Items           []AgentInstance `json:"items"`
 }
 
-// AgentInstanceSpec is the desired state of an agent. Field names and JSON
-// keys follow the REST API (and the StoredSpec records they replace), so
-// the API's "spec" view and this object read the same.
-//
-// Fields that only Create can set are immutable here too.
-//
 // EnvVarSpec stores an explicit custom environment variable.
 type EnvVarSpec struct {
 	Name  string `json:"name"`
@@ -76,6 +70,11 @@ type TolerationSpec struct {
 // +kubebuilder:validation:XValidation:rule="has(self.repos) == has(oldSelf.repos) && (!has(self.repos) || self.repos == oldSelf.repos)",message="repos is immutable"
 // +kubebuilder:validation:XValidation:rule="(has(self.cloneIntoSubdir) && self.cloneIntoSubdir) == (has(oldSelf.cloneIntoSubdir) && oldSelf.cloneIntoSubdir)",message="cloneIntoSubdir is immutable"
 // +kubebuilder:validation:XValidation:rule="self.namespace == 'hive-' + self.id",message="namespace must be hive-<id>"
+// AgentInstanceSpec is the desired state of an agent. Field names and JSON
+// keys follow the REST API (and the StoredSpec records they replace), so
+// the API's "spec" view and this object read the same.
+//
+// Fields that only Create can set are immutable here too.
 type AgentInstanceSpec struct {
 	// ParentID is the immutable ID of the orchestrator that created this child.
 	// +optional

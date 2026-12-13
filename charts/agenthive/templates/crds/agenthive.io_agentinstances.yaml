@@ -74,6 +74,12 @@ spec:
           metadata:
             type: object
           spec:
+            description: |-
+              AgentInstanceSpec is the desired state of an agent. Field names and JSON
+              keys follow the REST API (and the StoredSpec records they replace), so
+              the API's "spec" view and this object read the same.
+
+              Fields that only Create can set are immutable here too.
             properties:
               agentType:
                 description: AgentType is the id of a valid AgentDefinition.
@@ -106,14 +112,7 @@ spec:
               env:
                 description: Env is the ordered list of user supplied non-secret variables.
                 items:
-                  description: |-
-                    AgentInstanceSpec is the desired state of an agent. Field names and JSON
-                    keys follow the REST API (and the StoredSpec records they replace), so
-                    the API's "spec" view and this object read the same.
-
-                    Fields that only Create can set are immutable here too.
-
-                    EnvVarSpec stores an explicit custom environment variable.
+                  description: EnvVarSpec stores an explicit custom environment variable.
                   properties:
                     name:
                       type: string
