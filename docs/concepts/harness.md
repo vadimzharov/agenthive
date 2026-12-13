@@ -66,7 +66,7 @@ installs it on the agent's Data volume under `agent-cli/` and runs the CLI's
 `--version` before the agent starts. A persistent agent installs a version
 once and reuses it after restarts; a task agent installs it on every run.
 The install needs the npm registry; see
-[Outbound traffic](../admin/network.md#outbound-traffic-is-open).
+[Agent egress presets](../admin/network.md#agent-egress-presets).
 
 The AgentHive runtime image (tini, ttyd, tmux, su-exec) is separate from the
 agent image and attached to every agent pod. By default, an init container
