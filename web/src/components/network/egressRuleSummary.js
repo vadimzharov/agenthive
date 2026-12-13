@@ -73,35 +73,32 @@ export function summarizeHosts(hosts = []) {
   });
 }
 
-// Host name validation (client-side).  Returns an error string or
-// empty string when the name is valid.  Rules mirror the server:
-// exact DNS name or a single leading "*." wildcard (one label).
+// Host name validation (client-side). Returns an error string, or "" when
+// the name is valid. Mirrors the server's pattern (#887): lowercase DNS
+// labels, optionally one leading "*." that matches exactly one label. The
+// server only warns (on save) about very broad wildcards such as "*.com".
+const LABEL = "[a-z0-9]([-a-z0-9]*[a-z0-9])?";
+const HOST_RE = new RegExp(`^(\\*\\.)?(${LABEL}\\.)*${LABEL}$`);
+
 export function validateHostName(name) {
-  if (!name || !/^[a-zA-Z0-9.*-]+$/.test(name)) {
-    return "Only lowercase letters, digits, hyphens, and a leading *. are allowed.";
+  if (typeof name !== "string" || !name) return "Enter a host name.";
+  if (/^\d+(\.\d+){3}$/.test(name) || name.includes(":")) {
+    return "IP addresses aren't host names: use an IP range rule instead.";
   }
-  if (name.startsWith("..") || name.endsWith(".")) {
-    return "No leading or trailing dots, and no consecutive dots.";
+  if (name.includes("*") && (!name.startsWith("*.") || name.indexOf("*", 1) !== -1)) {
+    return "A wildcard must be one leading *. (for example *.example.com).";
   }
-  // Wildcard: only a single leading "*." is allowed.
-  if (name.startsWith("*")) {
-    if (!name.startsWith("*.") || name.indexOf("*", 1) !== -1) {
-      return "Wildcard must be exactly '*.example.com' (one leading *., no bare *).";
-    }
-    // The remainder after "*." must be a valid DNS name with at least two labels.
-    const rest = name.slice(2);
-    if (!rest || rest.startsWith("-") || rest.endsWith("-")) {
-      return "Domain after *. must not start or end with a hyphen.";
-    }
-    if (!rest.includes(".")) {
-      return "Wildcard *. must be followed by a domain with at least two labels (e.g. *.example.com, not *.com).";
-    }
-    return "";
+  if (!HOST_RE.test(name)) {
+    return "Use lowercase letters, digits, hyphens and dots (no leading, trailing or double dots).";
   }
-  // Exact name: must not be an IP literal.
-  if (/^\d+\.\d+\.\d+\.\d+$/.test(name) || name.includes(":")) {
-    return "IP literals are not allowed in host names (use an IP range rule instead).";
-  }
+  return "";
+}
+
+function validatePort(port) {
+  if (port?.endPort != null) return "Host rules take single ports, not ranges.";
+  const n = port?.port;
+  if (!Number.isInteger(n) || n < 1 || n > 65535) return "Ports must be numbers from 1 to 65535.";
+  if (port.protocol && !["TCP", "UDP", "SCTP"].includes(port.protocol)) return "Protocol must be TCP, UDP or SCTP.";
   return "";
 }
 
@@ -131,6 +128,10 @@ export function validateHostsLimits(hosts) {
     for (const name of names) {
       const err = validateHostName(name);
       if (err) errors.push(`"${name}": ${err}`);
+    }
+    for (const port of ports) {
+      const err = validatePort(port);
+      if (err) errors.push(err);
     }
     totalNames += names.length;
   }

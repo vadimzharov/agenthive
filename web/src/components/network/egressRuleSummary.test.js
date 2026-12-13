@@ -62,13 +62,16 @@ test("validateHostName accepts exact names and *. wildcards", () => {
 });
 
 test("validateHostName rejects invalid names", () => {
-  assert.ok(validateHostName("").includes("Only"), "empty");
+  assert.ok(validateHostName("").includes("Enter"), "empty");
   assert.ok(validateHostName("192.168.1.1").includes("IP"), "IP literal");
-  assert.ok(validateHostName("::1").includes("Only"), "IPv6 literal (colon fails regex)");
-  assert.ok(validateHostName("*").includes("Wildcard"), "bare *");
-  assert.ok(validateHostName("*.com").includes("Wildcard"), "single-label *.");
-  assert.ok(validateHostName("**.example.com").includes("Wildcard"), "**. prefix");
-  assert.ok(validateHostName("*.a.*.com").includes("Wildcard"), "multiple *");
+  assert.ok(validateHostName("::1").includes("IP"), "IPv6 literal");
+  assert.ok(validateHostName("Example.com").includes("lowercase"), "uppercase (server pattern is lowercase)");
+  assert.ok(validateHostName("a..b.com").includes("double dots"), "double dots");
+  assert.ok(validateHostName("-a.com").includes("lowercase"), "leading hyphen");
+  assert.ok(validateHostName("*").includes("wildcard"), "bare *");
+  assert.equal(validateHostName("*.com"), "", "single-label *. is valid (the server warns)");
+  assert.ok(validateHostName("**.example.com").includes("wildcard"), "**. prefix");
+  assert.ok(validateHostName("*.a.*.com").includes("wildcard"), "multiple *");
 });
 
 test("validateHostsLimits enforces group, name, and port caps", () => {
@@ -80,7 +83,7 @@ test("validateHostsLimits enforces group, name, and port caps", () => {
   assert.ok(validateHostsLimits(manyGroups).some((e) => e.includes("Maximum 16")));
 
   // Too many names in a group
-  const bigGroup = [{ names: Array(33).fill((_, i) => `n${i}.com`), ports: [{ protocol: "TCP", port: 443 }] }];
+  const bigGroup = [{ names: Array.from({ length: 33 }, (_, i) => `n${i}.com`), ports: [{ protocol: "TCP", port: 443 }] }];
   assert.ok(validateHostsLimits(bigGroup).some((e) => e.includes("Maximum 32")));
 
   // Too many ports in a group
@@ -90,4 +93,10 @@ test("validateHostsLimits enforces group, name, and port caps", () => {
   // Invalid name in group
   const badName = [{ names: ["192.168.1.1"], ports: [{ protocol: "TCP", port: 443 }] }];
   assert.ok(validateHostsLimits(badName).some((e) => e.includes("192.168.1.1")));
+});
+
+test("host port checks", () => {
+  assert.ok(validateHostsLimits([{ names: ["a.com"], ports: [{ protocol: "TCP", port: 1000, endPort: 2000 }] }]).some((e) => e.includes("ranges")));
+  assert.ok(validateHostsLimits([{ names: ["a.com"], ports: [{ protocol: "TCP", port: "https" }] }]).some((e) => e.includes("1 to 65535")));
+  assert.deepEqual(validateHostsLimits([{ names: ["a.com"], ports: [{ protocol: "UDP", port: 53 }] }]), []);
 });
