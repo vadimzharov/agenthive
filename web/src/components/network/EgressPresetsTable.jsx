@@ -47,12 +47,13 @@ export function EgressPresetsTable({ presets, onEdit, onDelete, onReset }) {
                 <Td>
                   <div className="font-medium">
                     {spec.displayName || name}
+                    {preset.status?.seededHash && <span className="ml-2 rounded border border-sky-500/40 px-1.5 py-0.5 text-[10px] uppercase text-sky-500">Built-in</span>}
                     {invalid && (
                       <span className="ml-1 rounded border border-destructive/40 px-1.5 py-0.5 text-[10px] uppercase text-destructive">
                         Invalid
                       </span>
                     )}
-                    {preset.status?.newerBuiltInAvailable && (
+                    {preset.status?.seededHash && preset.status?.newerBuiltInAvailable && (
                       <span className="ml-1 rounded border border-amber-500/40 px-1.5 py-0.5 text-[10px] text-amber-500">
                         Newer built-in available
                       </span>
@@ -101,7 +102,7 @@ export function EgressPresetsTable({ presets, onEdit, onDelete, onReset }) {
                       <Button
                         variant="ghost"
                         size="icon"
-                        title="Reset built-in preset"
+                        title="Reset to built-in"
                         aria-label={`Reset ${name}`}
                         onClick={() => onReset(preset)}
                       >

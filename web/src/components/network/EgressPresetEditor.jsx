@@ -94,15 +94,12 @@ export function EgressPresetEditor({ preset, onCancel, onSave }) {
 
   return (
     <div className="space-y-5">
+      <nav aria-label="Breadcrumb" className="text-xs text-muted-foreground"><button className="hover:underline" onClick={onCancel}>Network</button> › <button className="hover:underline" onClick={onCancel}>Egress presets</button> › {displayName || name || "New preset"}</nav>
       <div className="flex items-center gap-3">
         <Button variant="ghost" size="sm" onClick={onCancel}>
           <ArrowLeft className="h-4 w-4" /> Presets
         </Button>
-        <h2 className="text-lg font-semibold">
-          {initialName
-            ? `Edit ${displayName || initialName}`
-            : "New egress preset"}
-        </h2>
+        <div><h2 className="text-lg font-semibold">{initialName ? displayName || initialName : "New egress preset"}</h2>{initialName && <p className="text-xs text-muted-foreground"><code>{initialName}</code>{preset?.usedBy?.length != null ? ` · used by ${preset.usedBy.length} agents` : ""}</p>}</div>
       </div>
 
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_20rem]">
@@ -235,7 +232,7 @@ export function EgressPresetEditor({ preset, onCancel, onSave }) {
           )}
 
           <div className="mt-5 border-t border-border pt-4">
-            <h3 className="font-semibold">Server checks</h3>
+            <h3 className="font-semibold">Checks</h3>
             {result ? (
               <div className="mt-2 space-y-1 text-sm">
                 {serverError && (
@@ -248,7 +245,7 @@ export function EgressPresetEditor({ preset, onCancel, onSave }) {
                   warnings.map((w, i) => (
                     <p key={i} className="text-amber-500">
                       <CircleAlert className="inline h-4 w-4 mr-1" />
-                      {w}
+                      <strong>{w.split(/(?<=[.!?])\s/)[0]}</strong>{w.includes(" ") ? ` ${w.split(/(?<=[.!?])\s/).slice(1).join(" ")}` : ""}
                     </p>
                   ))}
                 {conditions.length > 0 &&
@@ -270,7 +267,7 @@ export function EgressPresetEditor({ preset, onCancel, onSave }) {
                   conditions.length === 0 && (
                     <p className="text-muted-foreground">
                       <Check className="inline h-4 w-4 text-emerald-500 mr-1" />
-                      No warnings reported.
+                      Server checks passed. No warnings reported.
                     </p>
                   )}
               </div>
@@ -280,6 +277,8 @@ export function EgressPresetEditor({ preset, onCancel, onSave }) {
               </p>
             )}
           </div>
+
+          <div className="mt-5 border-t border-border pt-4"><h3 className="font-semibold">Applies to</h3><p className="mt-2 text-sm text-muted-foreground">{attach === "required" ? "Every agent" : attach === "default" ? "New agents by default" : "Agents whose owners choose this preset"}</p></div>
 
         </Card>
       </div>
@@ -301,9 +300,7 @@ export function EgressPresetEditor({ preset, onCancel, onSave }) {
         open={saveConfirm}
         onOpenChange={setSaveConfirm}
         title={`Save ${displayName || name}?`}
-        description={
-          "Saving applies this preset to the agents that use it. Changes take effect immediately without restarting agents. Applies to open connections too: on Cilium, connections the new rules don't allow are cut within seconds; with other network plugins, existing connections may continue until they close."
-        }
+        description={<>Saving applies this preset to the agents that use it. Changes take effect immediately without restarting agents. Applies to open connections too: on Cilium, connections the new rules don’t allow are cut within seconds; with other network plugins, existing connections may continue until they close.{preset?.usedBy?.length > 0 && <p className="mt-2">Affected agents: {preset.usedBy.join(", ")}</p>}</>}
         confirmLabel="Save and apply"
         destructive={false}
         onConfirm={() => submit()}
@@ -318,14 +315,12 @@ function getAttachModeDescription(current, next) {
       "Every agent gets this preset now."
     );
   }
+  if (current === "required" && (next === "optional" || next === "default")) {
+    return "Removed from agents that didn't choose it explicitly.";
+  }
   if (next === "default") {
     return (
       "New agents only: this preset is preselected."
-    );
-  }
-  if (current === "required" && (next === "optional" || next === "default")) {
-    return (
-      "Removed from agents that didn't choose it explicitly."
     );
   }
   return `Changing this preset to ${next} affects which agents receive it. Continue?`;

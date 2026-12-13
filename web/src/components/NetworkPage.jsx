@@ -74,7 +74,6 @@ export function NetworkPage() {
     const saved = oldName
       ? await api.updateEgressPreset(oldName, payload)
       : await api.createEgressPreset(payload);
-    setEditing(null);
     setNotice("Preset saved.");
     await refresh();
     return saved;
