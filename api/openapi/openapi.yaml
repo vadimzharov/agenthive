@@ -10674,6 +10674,42 @@ components:
         podSelector: { $ref: "#/components/schemas/LabelSelector" }
         ipBlock: { $ref: "#/components/schemas/IPBlock" }
       additionalProperties: false
+    EgressPreset:
+      type: object
+      description: Reusable additions to the egress allowed for an agent.
+      properties:
+        name: { type: string }
+        displayName: { type: string }
+        description: { type: string }
+        attach: { type: string, enum: [required, default, optional] }
+        egress:
+          type: array
+          items: { $ref: "#/components/schemas/NetworkPolicyEgressRule" }
+        ciliumFQDNs:
+          type: array
+          items: { type: string }
+        conditions:
+          type: array
+          items: { $ref: "#/components/schemas/KubernetesCondition" }
+        newerBuiltInAvailable: { type: boolean }
+      required: [name, displayName, attach]
+      additionalProperties: false
+    NetworkPolicyEgressRule:
+      type: object
+      properties:
+        to:
+          type: array
+          items: { $ref: "#/components/schemas/NetworkPolicyPeer" }
+        ports:
+          type: array
+          items:
+            type: object
+            properties:
+              protocol: { type: string, enum: [TCP, UDP, SCTP] }
+              port: { oneOf: [{ type: integer }, { type: string }] }
+              endPort: { type: integer }
+            additionalProperties: false
+      additionalProperties: false
     LabelSelector:
       type: object
       properties:
