@@ -280,3 +280,30 @@ that was reachable before needs a matching preset rule.
 destination, create or edit a preset to add the required rule (an IP
 range, a namespace selector, or a host name on Cilium), and attach it to
 the agent. See [Agent egress presets](../admin/network.md#agent-egress-presets).
+
+## Docker build stops at "failed to authorize" under Restricted egress
+
+**What you see:** under **Restricted** agent egress, `buildctl build`
+fails while resolving a base image, with `failed to authorize` or a
+deadline exceeded, even though the agent's build egress allows the
+registry.
+
+**Why:** BuildKit's client in the agent fetches the registry token; only
+the image download goes through buildkitd. The agent's own presets don't
+allow the registry's token server.
+
+**What to do:** add a preset that allows the token server to the
+**agent's** presets, for Docker Hub `auth.docker.io` on TCP 443. See
+[Build egress](../use/capabilities/docker-build.md#build-egress).
+
+## An egress preset shows Invalid
+
+**What you see:** a preset on the Network page is marked **Invalid**, and
+agents can't select it.
+
+**Why:** the preset has host-name rules, and AgentHive didn't find Cilium
+in the cluster (host names need Cilium).
+
+**What to do:** remove the host names from the preset, or install
+Cilium. Agents that already use the preset keep their other rules. See
+[Agent egress presets](../admin/network.md#agent-egress-presets).

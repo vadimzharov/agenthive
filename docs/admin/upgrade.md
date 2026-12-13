@@ -246,6 +246,11 @@ Toolbox**, clear **Tools provided** on every toolbox entry, and save. Older
 versions cannot read catalogs that contain command lists, so leaving any
 list populated prevents agents from being created after rollback.
 
+**Rolling back to v0.8.3 or older.** Switch **Agent egress** back to
+**Open** on the Network page first and wait for the agents' policies to
+be removed. Older versions don't manage egress policies, so a Restricted
+fleet would stay restricted with nothing to change it.
+
 ### Egress presets
 
 The first upgrade that includes egress presets adds the **EgressPreset**
