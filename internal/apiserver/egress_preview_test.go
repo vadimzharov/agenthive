@@ -8,7 +8,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/instances"
+	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
 func setupEgressPreviewServer(t *testing.T) *testServer {
@@ -21,6 +24,43 @@ func setupEgressPreviewServer(t *testing.T) *testServer {
 	ts.agentSettings = settings
 	ts.provisioner.SetAgentSettings(settings)
 	return ts
+}
+
+func TestEgressPresetPreviewAcceptsAttachOnlyAndNewPreset(t *testing.T) {
+	ts := newCatalogTestServer(t)
+	if err := ts.agentSettings.SetNetworkPolicySetting(context.Background(), instances.NetworkPolicySetting{Mode: "open", AgentEgress: "restricted", IngressFrom: []instances.NetworkPolicyPeer{}}); err != nil {
+		t.Fatal(err)
+	}
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	definitions := fake.NewClientBuilder().WithScheme(scheme).Build()
+	ts.SetDefinitionClient(definitions)
+	spec := instances.StoredSpec{Name: "preview-agent", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", Owner: "local:alice", AgentType: instances.AgentOpenCode}
+	if err := ts.store.Reserve(context.Background(), spec, "request"); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/egress-presets/future/preview", strings.NewReader(`{"attach":"default"}`))
+	req.SetPathValue("name", "future")
+	rec := httptest.NewRecorder()
+	ts.handlePreviewEgressPreset(rec, req)
+	if rec.Code != 200 {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var got struct {
+		Affected []struct {
+			Agent egressPreviewAgent `json:"agent"`
+			Added []string           `json:"policiesAdded"`
+		} `json:"affectedAgents"`
+		Warnings []string `json:"warnings"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Affected) != 1 || got.Affected[0].Agent.ID != spec.ID || len(got.Affected[0].Added) != 1 {
+		t.Fatalf("preview=%+v", got)
+	}
 }
 
 func TestNetworkPolicyPreviewWarnsForPrivateRemoteAndNPMAgent(t *testing.T) {
