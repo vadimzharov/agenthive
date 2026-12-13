@@ -190,15 +190,6 @@ export function EgressPresetEditor({ preset, onCancel, onSave }) {
                 Egress rules must be a YAML list.
               </p>
             )}
-            {conditions.map((c) => (
-              <p
-                key={c.type}
-                className={c.status === "False" ? "text-destructive" : "text-amber-500"}
-              >
-                <CircleAlert className="inline h-4 w-4 mr-1" />
-                {c.message || c.reason}
-              </p>
-            ))}
           </div>
 
           <div className="flex justify-end gap-2 border-t border-border pt-4">
@@ -255,10 +246,16 @@ export function EgressPresetEditor({ preset, onCancel, onSave }) {
                       className={
                         c.status === "False"
                           ? "text-destructive"
-                          : "text-amber-500"
+                          : c.status === "True"
+                            ? "text-emerald-500"
+                            : "text-amber-500"
                       }
                     >
-                      <CircleAlert className="inline h-4 w-4 mr-1" />
+                      {c.status === "True" ? (
+                        <Check className="inline h-4 w-4 mr-1" />
+                      ) : (
+                        <CircleAlert className="inline h-4 w-4 mr-1" />
+                      )}
                       {c.message || c.reason}
                     </p>
                   ))}
