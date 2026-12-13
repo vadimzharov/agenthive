@@ -117,11 +117,7 @@ func (p *Provisioner) ReconcileAllAgentEgress(ctx context.Context) []NetworkPoli
 	}
 	var failures []NetworkPolicyFailure
 	for _, spec := range items {
-		current, getErr := p.GetByID(ctx, spec.ID)
-		if getErr != nil {
-			continue
-		}
-		if !egressPoliciesFailed(current.Conditions) {
+		if !egressPoliciesFailed(spec.Conditions) {
 			continue
 		}
 		if err := p.applyEgress(ctx, spec); err != nil {
