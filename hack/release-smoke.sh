@@ -918,7 +918,7 @@ create_headless_row() {
     fi
     psa=restricted
     payload=$(jq -n --arg name "$PREFIX-$row" --arg agent "$agent" --arg ssh "$ssh_id" \
-        '{name:$name, agentType:$agent, capabilities:{toolbox:{},"browser-headless":{}}, repos:[{url:"ssh://git@ssh.github.com:443/vadimzharov/agenthive.git"}], sshCredentialId:$ssh}')
+        '{name:$name, agentType:$agent, capabilities:{toolbox:{},"browser-headless":{}}, repos:[{url:"git@github.com:vadimzharov/agenthive.git"}], sshCredentialId:$ssh}')
     if ! instance=$(create_instance "$payload"); then
         fail_row "$row" "$((SECONDS-start))s" "$(create_failure_detail 'create, wait, or spec check failed')"
         cleanup_row_ids "$row"
@@ -989,7 +989,7 @@ create_repo_row() {
     local skill=false
     [[ "$CUSTOM_SKILL_EXISTED" == unknown ]] || skill=true
     payload=$(jq -n --arg name "$PREFIX-$row" --arg agent "$agent" --arg ssh "$ssh_id" --argjson browser "$browser" --argjson skill "$skill" \
-        '{name:$name, agentType:$agent, repos:[{url:"ssh://git@ssh.github.com:443/vadimzharov/agenthive.git"}], sshCredentialId:$ssh} + (if $skill then {customSkills:["smoke-custom"]} else {} end) + (if $browser then {capabilities:{toolbox:{},browser:{web:{external:true}}}} else {} end)')
+        '{name:$name, agentType:$agent, repos:[{url:"git@github.com:vadimzharov/agenthive.git"}], sshCredentialId:$ssh} + (if $skill then {customSkills:["smoke-custom"]} else {} end) + (if $browser then {capabilities:{toolbox:{},browser:{web:{external:true}}}} else {} end)')
     if ! instance=$(create_instance "$payload"); then
         fail_row "$row" "$((SECONDS-start))s" "$(create_failure_detail 'create, wait, or spec check failed')"
         cleanup_row_ids "$row"
@@ -1265,7 +1265,7 @@ run_all_caps_row() {
             fail_row "$row" "$((SECONDS-start))s" "SSH credential '$SSH_CREDENTIAL' not found"
             return 0
         fi
-        payload=$(jq -c --arg ssh "$restricted_ssh_id" '. + {egressPresets:[],repos:[{url:"ssh://git@ssh.github.com:443/vadimzharov/agenthive.git"}],sshCredentialId:$ssh} | if .capabilities.buildkit then .capabilities.buildkit.buildEgressPresets=[] else . end' <<<"$payload")
+        payload=$(jq -c --arg ssh "$restricted_ssh_id" '. + {egressPresets:[],repos:[{url:"git@github.com:vadimzharov/agenthive.git"}],sshCredentialId:$ssh} | if .capabilities.buildkit then .capabilities.buildkit.buildEgressPresets=[] else . end' <<<"$payload")
     fi
 
     if ! instance=$(create_instance "$payload"); then
