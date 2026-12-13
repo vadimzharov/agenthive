@@ -66,7 +66,8 @@ existing install, follow [`agentic-install.md`](agentic-install.md) instead.
 - **Crossing v0.7.0 needs v0.6.8 or later first** when any AgentInstances
   exist: back up the AgentInstances (`kubectl get agi -A -o yaml >
   agi-backup.yaml`) and let v0.6.8's capability migration write its marker
-  before upgrading. After the upgrade, every persistent agent needs an Update
+  before upgrading. The backup is a record only: never create or apply
+  records from it (see Step 9). After the upgrade, every persistent agent needs an Update
   to migrate its volumes. The full procedure, including rollback limits, is
   [Upgrading to v0.7.0](#upgrading-to-v070) under Step 8.
 - **Upgrading to v0.7.1:** if your values set
@@ -374,8 +375,8 @@ kubectl -n "$NS" logs deploy/agenthive | grep -E 'migrat|acquired lease|ERROR'
 
 If AgentInstances exist, the installation must have run v0.6.8 or later
 before this upgrade. Back up the AgentInstances before the v0.6.8
-capability migration (`kubectl get agi -A -o yaml > agi-backup.yaml`) and
-let that release finish its sweep. The marker is the `agenthive-capability-migration`
+capability migration (`kubectl get agi -A -o yaml > agi-backup.yaml`, a
+record only: see Step 9) and let that release finish its sweep. The marker is the `agenthive-capability-migration`
 Kubernetes ConfigMap with `capabilities-map: v1`. If the chart reports
 `AgentInstances exist without the capability migration marker`, roll back
 to the previous version, upgrade through v0.6.8 or later, wait for its
@@ -388,8 +389,8 @@ Update all to migrate each agent's existing claims in place. The pod keeps
 running and the PVC names and data are kept; after migration, the agent
 shows **Restart pending**. Restart it when convenient. Task agents are
 unaffected. Once the CRD has been changed or an agent's volumes have been
-migrated, rollback below v0.7.0 is unsupported; restore a compatible CRD
-with the pre-upgrade AgentInstance backup, or roll forward.
+migrated, rollback below v0.7.0 is unsupported: roll forward. Don't
+re-create records from the pre-upgrade AgentInstance backup (see Step 9).
 
 **Upgrading to v0.4.0 (the `AgentInstance` migration):** AgentHive moves
 every instance record from its `instance-<name>` Kubernetes ConfigMap into an
@@ -630,8 +631,20 @@ after v0.4.0 has started, those ConfigMaps are gone and rolling back below
 v0.4.0 isn't possible; rolling back to v0.4.0 itself still works.
 
 **Rolling back below v0.7.0 after its CRD or volume migration** is
-unsupported. Restore a compatible CRD and the pre-upgrade AgentInstance
-backup, or roll forward.
+unsupported. Roll forward instead.
+
+**Never re-create `AgentInstance` records from a backup** (`kubectl create`
+or `kubectl apply` of a saved `agi-backup.yaml`) while the agents'
+`hive-<id>` namespaces exist, and never delete live records to replace them.
+Kubernetes drops the saved `status` when it creates a record, so AgentHive
+treats the record as a create that never finished: it deletes the agent's
+namespace, with its volumes unless their reclaim policy is `Retain`, and
+creates the agent again from scratch. Deleting a record deletes its agent;
+removing its `agenthive.io/teardown` finalizer first doesn't help while
+AgentHive runs, because the controller adds it back at once.
+There is no supported restore procedure yet (issue #985). If the user asks
+for one, stop and explain this instead; use the backup only to read what
+each agent was configured with.
 
 Common problems:
 
