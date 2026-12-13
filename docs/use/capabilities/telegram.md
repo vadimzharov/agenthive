@@ -97,7 +97,7 @@ under **Capabilities → Telegram → Fleet settings**.
 ## Egress
 
 The Telegram capability declares egress to `api.telegram.org` (TCP 443)
-and Telegram's published IP address ranges (13 CIDR blocks, TCP 443).
+and Telegram's published IP address ranges (TCP 443).
 These connections are internal to the capability: they are always allowed
 under **Restricted** egress, regardless of the agent's presets.
 

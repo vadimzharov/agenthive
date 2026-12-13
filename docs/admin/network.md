@@ -150,8 +150,7 @@ The **Agent egress** toggle has two modes:
 Under **Restricted**, the agent namespace (`hive-<id>`) and the sandbox
 namespace (`hive-<id>-sandbox`) receive the same egress rules: default-deny,
 DNS, same-namespace traffic, capability internal connections, and the agent's
-presets. The build namespace (`hive-<id>-build`) uses a separate **build
-egress** selection (not yet available; see [Build egress](#build-egress)).
+presets.
 
 ### Capabilities keep their internal connections
 
@@ -163,8 +162,8 @@ fixed destinations AgentHive knows exactly:
 - DNS (cluster DNS on port 53 UDP/TCP)
 - Agent to its buildkitd (TCP 1234, when Docker build is enabled)
 - Agent to its container registry (TCP 5000, when Container registry is enabled)
-- Agent to kube-apiserver (TCP 6443, when k8s-sandbox or k8s-awareness is enabled)
-- Agent to AgentHive API (TCP 8443, when AgentHive access is enabled)
+- Agent to kube-apiserver (TCP 6443, when k8s-sandbox is enabled)
+- Agent to AgentHive API (TCP 8080, when AgentHive access is enabled)
 - Agent to its sandbox namespace (when k8s-sandbox is enabled)
 
 A capability's **outside traffic** -- destinations the agent or user picks,
@@ -253,8 +252,10 @@ namespace or pod selector for in-cluster services.
 
 Saving a preset, or changing its Attach mode, applies to the affected
 agents immediately, after a confirmation listing them and the changes.
-No agent restart is needed. Partial failures are listed per agent and
-retried at the next AgentHive start and the next save.
+No agent restart is needed. Partial failures are listed per agent. AgentHive retries every minute
+(`cmd/agenthive/main.go:511`, calling
+`ReconcileAllAgentEgress`), and the agent's status shows the failure
+(`internal/instances/agentegress.go:92`).
 
 When only presets change in an agent edit, **Save** applies them
 immediately with no restart.
@@ -267,19 +268,22 @@ CiliumNetworkPolicy CRD is installed). The preset editor has a separate
 
 ```yaml
 - names: [github.com, "*.github.com", "*.githubusercontent.com", api.anthropic.com]
-  ports: [443]
+  ports:
+    - protocol: TCP
+      port: 443
 ```
 
-Wildcard entries use `*.` prefix (one-label wildcard, e.g.
-`*.githubusercontent.com`). Host names must match DNS-1123 labels
-(lowercase letters, digits, and hyphens); at most 32 names per group,
+Wildcard entries use `*.` prefix; one leading `*.` matches exactly one
+label (`api.example.com` matches `*.example.com`, but not
+`a.b.example.com` and not `example.com`). Host names must use lowercase
+letters, digits, and hyphens; at most 32 names per group,
 16 groups per preset, 128 names total.
 
 On a cluster without Cilium, host-name rules are refused on save and the
-preset editor shows them as unavailable. If Cilium is removed after a
-preset with host names is saved, the preset is marked **Invalid: host
-names need Cilium (not detected)**; its host rules stop applying, and it
-cannot be newly attached.
+preset editor shows them as unavailable. If Cilium is removed after a preset with host names is saved, the preset
+is marked **Invalid: host names need Cilium (not detected)**; its host
+rules stop applying, and it cannot be newly attached
+(`internal/instances/agentegress.go:168`).
 
 The **Network** page shows a Cilium detection status line next to the
 egress switch.
@@ -303,9 +307,4 @@ On Cilium, connections the new rules don't allow are cut within seconds;
 with other network plugins, existing connections may continue until they
 close.
 
-### Build egress
 
-The build namespace (`hive-<id>-build`) uses a separate **build egress**
-selection from the same preset catalog, because builds need broad and
-changing access (base images, package downloads in `RUN` steps). Not yet
-available; see [issue #979](https://github.com/vadimzharov/agenthive/issues/979).
