@@ -13,6 +13,24 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
+func TestEgressPoliciesFailed(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		conditions []metav1.Condition
+		want       bool
+	}{
+		{name: "missing", want: false},
+		{name: "success", conditions: []metav1.Condition{{Type: "EgressPoliciesApplied", Status: metav1.ConditionTrue}}, want: false},
+		{name: "failed", conditions: []metav1.Condition{{Type: "EgressPoliciesApplied", Status: metav1.ConditionFalse}}, want: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := egressPoliciesFailed(tc.conditions); got != tc.want {
+				t.Fatalf("got %t, want %t", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestBuildEgressSelectionRejectsRequiredPreset(t *testing.T) {
 	scheme := runtime.NewScheme()
 	if err := v1alpha1.AddToScheme(scheme); err != nil {

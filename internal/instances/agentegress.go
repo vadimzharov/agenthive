@@ -117,6 +117,13 @@ func (p *Provisioner) ReconcileAllAgentEgress(ctx context.Context) []NetworkPoli
 	}
 	var failures []NetworkPolicyFailure
 	for _, spec := range items {
+		current, getErr := p.GetByID(ctx, spec.ID)
+		if getErr != nil {
+			continue
+		}
+		if !egressPoliciesFailed(current.Conditions) {
+			continue
+		}
 		if err := p.applyEgress(ctx, spec); err != nil {
 			failures = append(failures, NetworkPolicyFailure{Namespace: spec.Namespace, Error: err.Error()})
 			_ = p.store.UpdateStatus(ctx, spec.ID, func(s *v1alpha1.AgentInstanceStatus) {
@@ -125,6 +132,15 @@ func (p *Provisioner) ReconcileAllAgentEgress(ctx context.Context) []NetworkPoli
 		}
 	}
 	return failures
+}
+
+func egressPoliciesFailed(conditions []metav1.Condition) bool {
+	for _, condition := range conditions {
+		if condition.Type == "EgressPoliciesApplied" {
+			return condition.Status == metav1.ConditionFalse
+		}
+	}
+	return false
 }
 
 // RefreshEgressPresetValidity reports confirmed Cilium availability for

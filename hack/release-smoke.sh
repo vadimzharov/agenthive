@@ -1265,7 +1265,9 @@ run_all_caps_row() {
             fail_row "$row" "$((SECONDS-start))s" "SSH credential '$SSH_CREDENTIAL' not found"
             return 0
         fi
-        payload=$(jq -c --arg ssh "$restricted_ssh_id" '. + {egressPresets:[],repos:[{url:"git@github.com:vadimzharov/agenthive.git"}],sshCredentialId:$ssh} | if .capabilities.buildkit then .capabilities.buildkit.buildEgressPresets=[] else . end' <<<"$payload")
+        # The API omits an empty egressPresets field from the stored spec
+        # (omitempty); leave it out so the returned spec matches this request.
+        payload=$(jq -c --arg ssh "$restricted_ssh_id" '. + {repos:[{url:"git@github.com:vadimzharov/agenthive.git"}],sshCredentialId:$ssh} | if .capabilities.buildkit then .capabilities.buildkit.buildEgressPresets=[] else . end' <<<"$payload")
     fi
 
     if ! instance=$(create_instance "$payload"); then
