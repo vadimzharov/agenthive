@@ -1,9 +1,10 @@
 # Design note: webhooks, starting agent work from other systems
 
-Status: **draft for review**, written after the design session with the
-maintainer on 2026-12-13 (tracking issue #678). Decisions marked
-*(maintainer)* were made in that session; the others are proposals this
-note makes, open until it's approved. No code exists yet.
+Status: **agreed** with the maintainer on 2026-12-13 (tracking issue
+#678). Decisions marked *(maintainer)* were made explicitly in the design
+session; the others were proposed in this note and reviewed with it. No
+code exists yet; the work is split into the issues under
+[Phasing](#phasing).
 
 **Conclusion:** a **webhook** lets another system (GitHub, GitLab,
 Alertmanager, a CI job, a script) start work in AgentHive by sending an
@@ -39,7 +40,6 @@ AgentHive doesn't.
 - [Documentation](#documentation)
 - [Phasing](#phasing)
 - [Verification](#verification)
-- [Open questions](#open-questions)
 - [Later ideas](#later-ideas)
 - [Alternatives considered](#alternatives-considered)
 - [Sources](#sources)
@@ -96,7 +96,7 @@ Non-goals:
 | 8 | Signing schemes | `hmac-sha256`, `standard-webhooks` and `token`. Standard Webhooks is included from the start because GitLab now recommends it over its token. |
 | 9 | Secret in the URL | **Never.** URLs end up in proxy logs. |
 | 10 | Run time limit | **Required for agents a webhook creates**, default one hour. Without it, hung agents would fill the webhook's slots and stop it for good. |
-| 11 | `auth.mode: none` | **Unavailable**, as for API keys and AgentHive access. There's no owner to act for. |
+| 11 | `auth.mode: none` | **Unavailable**, as for API keys and AgentHive access *(maintainer)*. There's no owner to act for. |
 | 12 | Payload storage | **Never stored.** The history keeps the variables' values, not the request body. |
 
 ## The webhook object
@@ -308,6 +308,8 @@ it already created.
 
 ## Limits
 
+The defaults were confirmed by the maintainer.
+
 | Limit | Default | Range | Applies to |
 |---|---|---|---|
 | `maxRunning` | 3 | 1–10 | template target: agents from this webhook that haven't finished |
@@ -496,14 +498,14 @@ Webhooks work with any platform, so the docs must too:
 
 Each phase updates the docs it affects.
 
-1. **Object, management API and evaluation.** The CRD, its routes, secret
+1. **Object, management API and evaluation.** (#964) The CRD, its routes, secret
    handling, filters, variables, and **Test**. Nothing starts yet.
-2. **The endpoint and the persistent-agent target.** `POST /hooks/{id}`,
+2. **The endpoint and the persistent-agent target.** (#965) `POST /hooks/{id}`,
    the three signing schemes, duplicates, `maxPerHour`, history, audit.
-3. **The template target.** Creating agents, `maxRunning`, the time limit,
+3. **The template target.** (#966) Creating agents, `maxRunning`, the time limit,
    cleanup.
-4. **Separate port and hostname.** The listener and the chart.
-5. **UI**, after mockups: the page, presets, user guide and recipes.
+4. **Separate port and hostname.** (#967) The listener and the chart.
+5. **UI** (#968), after mockups: the page, presets, user guide and recipes.
 
 After 4, the GitHub case works end to end through the API.
 
@@ -524,13 +526,6 @@ On k8s03, besides unit tests:
 - On the separate port, `/`, `/api/version` and `/docs` aren't served.
 - With `auth.networkPolicy.enabled` and Cilium's Gateway, the endpoint is
   reachable and the main port still isn't.
-
-## Open questions
-
-1. **`auth.mode: none`**: is "unavailable" right (decision 11)? Such an
-   install would otherwise get its only authenticated endpoint.
-2. **The defaults** in [Limits](#limits), especially 3 running agents, one
-   hour, and 24 hours until cleanup.
 
 ## Later ideas
 
