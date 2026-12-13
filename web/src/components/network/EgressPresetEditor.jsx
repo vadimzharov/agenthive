@@ -54,7 +54,8 @@ export function EgressPresetEditor({ preset, onCancel, onSave, ciliumAvailable }
 
   let hosts = null;
   try {
-    hosts = YAML.parse(hostsText);
+    // An empty box means no host names.
+    hosts = YAML.parse(hostsText) ?? [];
   } catch {
     /* Shown below with parser details. */
   }
@@ -68,7 +69,12 @@ export function EgressPresetEditor({ preset, onCancel, onSave, ciliumAvailable }
   );
 
   const hostErrors = useMemo(() => {
-    if (!ciliumAvailable || !Array.isArray(hosts)) return [];
+    if (!Array.isArray(hosts)) return [];
+    if (!ciliumAvailable) {
+      // Never drop an existing preset's host names silently: the server
+      // refuses them without Cilium, so the admin removes them explicitly.
+      return hosts.length ? ["This preset has host names, which need Cilium. Remove them to save it."] : [];
+    }
     return validateHostsLimits(hosts);
   }, [hostsText, ciliumAvailable]);
 
@@ -84,7 +90,7 @@ export function EgressPresetEditor({ preset, onCancel, onSave, ciliumAvailable }
       if (!Array.isArray(rules)) {
         throw new Error("Egress rules must be a YAML list.");
       }
-      if (ciliumAvailable && !Array.isArray(hosts)) {
+      if (!Array.isArray(hosts)) {
         throw new Error("Host rules must be a YAML list or empty.");
       }
       const payload = {
@@ -94,7 +100,7 @@ export function EgressPresetEditor({ preset, onCancel, onSave, ciliumAvailable }
           description,
           attach: nextAttach,
           egress: rules,
-          hosts: ciliumAvailable ? hosts : [],
+          hosts,
         },
       };
       const saved = await onSave(initialName, payload);
@@ -213,11 +219,6 @@ export function EgressPresetEditor({ preset, onCancel, onSave, ciliumAvailable }
                   {ciliumAvailable ? (
                     <p className="text-xs text-muted-foreground">
                       Enforced by Cilium, detected on this cluster. Rendered as a CiliumNetworkPolicy with <code className="text-[10px]">toFQDNs</code>.
-                      <span className="ml-1">
-                        <button type="button" className="text-muted-foreground underline" onClick={() => {}}>
-                          Learn more
-                        </button>
-                      </span>
                     </p>
                   ) : (
                     <p className="text-xs text-muted-foreground">
@@ -225,6 +226,11 @@ export function EgressPresetEditor({ preset, onCancel, onSave, ciliumAvailable }
                     </p>
                   )}
                 </div>
+                {!ciliumAvailable && Array.isArray(hosts) && hosts.length > 0 && (
+                  <Button type="button" variant="secondary" size="sm" onClick={() => setHostsText("[]")}>
+                    Remove host names
+                  </Button>
+                )}
                 {ciliumAvailable && (
                   <Button
                     type="button"
