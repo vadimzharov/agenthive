@@ -21,7 +21,7 @@ func (s *Server) validateBuildEgressOverride(w http.ResponseWriter, r *http.Requ
 		return true
 	}
 	identity := identityFromContext(r.Context())
-	if identity.Role == "admin" {
+	if roleFor(identity, s.authMode) == "admin" {
 		return true
 	}
 	_, allowed, err := s.agentSettings.BuildEgressFleetSettings(r.Context())

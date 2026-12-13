@@ -38,6 +38,7 @@ func TestWarningsForEgressPreset(t *testing.T) {
 
 func TestBuildEgressOwnerOverrideGate(t *testing.T) {
 	s := newCatalogTestServer(t)
+	s.authMode = AuthModeLocal
 	caps := map[string]json.RawMessage{"buildkit": json.RawMessage(`{"buildEgressPresets":["internet-only"]}`)}
 	userRequest := httptest.NewRequest(http.MethodPost, "/api/instances", nil).WithContext(withIdentity(context.Background(), Identity{Subject: "local:alice", Role: "user"}, "user"))
 	denied := httptest.NewRecorder()

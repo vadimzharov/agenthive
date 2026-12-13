@@ -651,6 +651,9 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	if req.Capabilities != nil && !s.validateAndNormalizeChildren(w, r, req.Capabilities, spec.Owner) {
 		return
 	}
+	if !s.validateBuildEgressOverride(w, r, req.Capabilities) {
+		return
+	}
 	sshID, sshName := stringValue(req.SSHCredentialID), stringValue(req.SSHCredentialName)
 	if resolveCredentialRequestNames(w, r, s.creds, attachedCredentialIDs(spec), &sshID, &sshName, &req.EnvCredentialIDs, &req.EnvCredentialNames, &req.DockerConfigCredentialIDs, &req.DockerConfigCredentialNames, &req.FileCredentialIDs, &req.FileCredentialNames) != nil {
 		return
