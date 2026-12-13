@@ -23,7 +23,8 @@ const (
 )
 
 type capabilityFleetValidationError struct {
-	message string
+	message       string
+	unprocessable bool
 }
 
 func (e *capabilityFleetValidationError) Error() string { return e.message }
@@ -425,7 +426,7 @@ func validateAgentHiveURL(value string) error {
 }
 
 func fleetValidationError(capability, key, problem string) error {
-	return &capabilityFleetValidationError{message: fmt.Sprintf("capability %q key %q: %s", capability, key, problem)}
+	return &capabilityFleetValidationError{message: fmt.Sprintf("capability %q key %q: %s", capability, key, problem), unprocessable: strings.Contains(problem, "unknown egress preset") || strings.Contains(problem, "duplicate egress preset")}
 }
 
 func setCapabilityFleetValue(values map[string]interface{}, path []string, value interface{}) {

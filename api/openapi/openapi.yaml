@@ -139,6 +139,29 @@ paths:
                   buildEgress: {type: array, items: {type: string}}
                   childrenLists: {type: array, items: {type: string}}
                   fleetDefault: {type: boolean}
+  /api/egress-presets/{name}/preview:
+    post:
+      operationId: previewEgressPreset
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Preview affected agents for an egress preset
+      tags: [Egress presets]
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/EgressPreset"}
+      responses:
+        "200": {description: Affected agents and warnings}
+        "400": {description: Invalid request}
+        "401": {description: Request failed}
+        "403": {description: Request failed}
+        "415": {description: Request failed}
+        "422": {description: Invalid preset}
+        "500": {description: Request failed}
+        "503": {description: Request failed}
   /api/egress-presets/{name}/reset:
     post:
       operationId: resetEgressPreset
@@ -1652,6 +1675,21 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /api/instances/{id}/network:
+    get:
+      operationId: getInstanceNetwork
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: true
+      summary: Get an instance's effective network policy information
+      tags: [Instances]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200": {description: Effective mode, presets, policies and capability requirements}
+        "401": {description: Request failed}
+        "403": {description: Request failed}
+        "404": {description: Not found}
+        "500": {description: Request failed}
   /api/instances/{id}:
     get:
       operationId: getInstance
@@ -6141,6 +6179,32 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "500": { $ref: "#/components/responses/InternalError" }
+
+  /api/settings/network-policy/preview:
+    post:
+      operationId: previewNetworkPolicySettings
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Preview a proposed network policy mode
+      tags: [Settings]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mode]
+              properties:
+                mode: {type: string, enum: [open, restricted]}
+                agentEgress: {type: string, enum: [open, restricted]}
+      responses:
+        "200": {description: Changed agents, default presets and likely access warnings}
+        "400": {description: Invalid request}
+        "401": {description: Request failed}
+        "403": {description: Request failed}
+        "415": {description: Request failed}
+        "422": {description: Invalid mode}
+        "500": {description: Request failed}
     put:
       operationId: setNetworkPolicySettings
       x-agenthive-access-level: admin

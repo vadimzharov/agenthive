@@ -2935,7 +2935,7 @@ func (s *Server) handleSetCapabilityFleetSettings(w http.ResponseWriter, r *http
 			var validationErr *capabilityFleetValidationError
 			if errors.As(err, &validationErr) {
 				status := http.StatusBadRequest
-				if strings.Contains(validationErr.message, "unknown egress preset") || strings.Contains(validationErr.message, "duplicate egress preset") {
+				if validationErr.unprocessable {
 					status = http.StatusUnprocessableEntity
 				}
 				writeError(w, status, err)
@@ -2952,7 +2952,7 @@ func (s *Server) handleSetCapabilityFleetSettings(w http.ResponseWriter, r *http
 		var validationErr *capabilityFleetValidationError
 		if errors.As(err, &validationErr) {
 			status := http.StatusBadRequest
-			if strings.Contains(validationErr.message, "unknown egress preset") || strings.Contains(validationErr.message, "duplicate egress preset") {
+			if validationErr.unprocessable {
 				status = http.StatusUnprocessableEntity
 			}
 			writeError(w, status, err)
