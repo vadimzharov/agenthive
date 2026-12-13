@@ -4,20 +4,13 @@ import { Checkbox } from "../ui/checkbox";
 import { Pill } from "./DialogStepper";
 import { summarizeEgressRules } from "../network/egressRuleSummary";
 import { presetIsInvalid, presetCondition } from "../network/egressPresetHelpers";
+import { EgressPresetBadge } from "../network/EgressPresetBadge";
 
 function presetAttachLabel(attach) {
   switch (attach) {
     case "required": return "Required";
     case "default": return "Default";
     default: return "Optional";
-  }
-}
-
-function presetAttachPillClass(attach) {
-  switch (attach) {
-    case "required": return "border-red-500/50 text-red-400";
-    case "default": return "border-emerald-500/50 text-emerald-400";
-    default: return "border-border text-muted-foreground";
   }
 }
 
@@ -90,7 +83,7 @@ export function NetworkStep({
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
             <span className="text-[13px] font-semibold">{displayName}</span>
-            <Pill className={presetAttachPillClass(attach)}>{presetAttachLabel(attach)}</Pill>
+            <EgressPresetBadge attach={attach} />
             {hasHosts && <Pill className="border-violet-500/50 text-violet-400">Cilium</Pill>}
           </div>
           {isRequired && <p className="text-[11px] text-muted-foreground">Required by your admin</p>}

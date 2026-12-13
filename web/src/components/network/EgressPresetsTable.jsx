@@ -8,6 +8,7 @@ import {
   presetRuleSummaries,
   presetUsers,
 } from "./egressPresetHelpers";
+import { EgressPresetBadge } from "./EgressPresetBadge";
 
 export function EgressPresetsTable({ presets, onEdit, onDelete, onReset }) {
   if (!presets.length) {
@@ -70,9 +71,7 @@ export function EgressPresetsTable({ presets, onEdit, onDelete, onReset }) {
                   </div>
                 </Td>
                 <Td>
-                  <span className={`rounded border px-2 py-1 text-xs uppercase ${spec.attach === "required" ? "border-amber-500/40 bg-amber-500/10 text-amber-500" : spec.attach === "default" ? "border-blue-500/40 bg-blue-500/10 text-blue-400" : "border-border bg-muted/30 text-muted-foreground"}`}>
-                    {spec.attach || "optional"}
-                  </span>
+                  <EgressPresetBadge attach={spec.attach} />
                 </Td>
                 <Td>
                   <div className="max-w-lg space-y-1 text-xs">

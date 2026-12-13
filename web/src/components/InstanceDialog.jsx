@@ -350,11 +350,16 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   // Egress presets and network policy settings for the Network step (#885).
   const [egressPresets, setEgressPresets] = useState([]);
   const [agentEgress, setAgentEgress] = useState("open");
+  const [buildkitFleetSettings, setBuildkitFleetSettings] = useState(null);
   const [agentDefinitions, setAgentDefinitions] = useState([]);
   const [resourceDefaults, setResourceDefaults] = useState([]);
   const [capabilities, setCapabilities] = useState({});
   const [capabilitiesBaseline, setCapabilitiesBaseline] = useState({});
   const waitAbort = useRef(null);
+  // Tracks whether the user has visited/touched the Network step.
+  // Default presets are only pre-filled on create when the user hasn't
+  // touched the step yet.
+  const networkStepTouched = useRef(false);
   useEffect(() => {
     if (!open) waitAbort.current?.abort();
     if (open) {
@@ -463,6 +468,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     setGatedFields([]);
     setSelectedEndpoint(CUSTOM_ENDPOINT);
     llmSetDefaultTouched.current = false;
+    networkStepTouched.current = false;
     setHostTouched(NO_HOSTS_TOUCHED);
     setHostExposed({ ingress: false });
     setActiveStep(templateMode?.initialStep ? STEPS.findIndex((step) => step.id === templateMode.initialStep) : instance && !templateMode ? 5 : 0);
@@ -577,6 +583,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     // Egress presets catalog and network policy mode for the Network step.
     api.listEgressPresets().then((presets) => setEgressPresets(presets || [])).catch(() => setEgressPresets([]));
     api.getNetworkPolicySettings().then((s) => setAgentEgress(s.agentEgress || "open")).catch(() => setAgentEgress("open"));
+    // Buildkit fleet settings for build egress gating and defaults (#885).
+    api.getCapabilityFleetSettings("buildkit").then((s) => setBuildkitFleetSettings(s)).catch(() => setBuildkitFleetSettings(null));
 
     if (instance) {
       const s = instance.spec;
@@ -618,6 +626,24 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     // render (#918).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, instance?.spec, templateMode?.template]);
+
+  // Pre-fill Default egress presets on create once the catalog loads
+  // (#885, reviewer point 2). Only when the user hasn't touched the
+  // Network step yet.
+  useEffect(() => {
+    if (instance || egressPresets.length === 0 || networkStepTouched.current) return;
+    const defaults = egressPresets
+      .filter((p) => (p.spec?.attach || p.attach) === "default")
+      .map((p) => p.metadata?.name || p.name);
+    if (defaults.length > 0) {
+      setForm((f) => ({ ...f, egressPresets: defaults }));
+    }
+    // Also pre-fill build egress from fleet settings.
+    if (buildkitFleetSettings?.values?.defaultBuildEgressPresets) {
+      setForm((f) => ({ ...f, buildEgressPresets: buildkitFleetSettings.values.defaultBuildEgressPresets }));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [egressPresets, buildkitFleetSettings, !!instance]);
 
   // The image the dialog filled in from the definition/defaults. Sent on
   // create only if the user changed it: an unchanged default isn't an
@@ -828,8 +854,32 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       payload.capabilities = updateCapabilitiesPayload(capabilitiesBaseline, dropBuiltInCapabilities(capabilities, catalog, form.agentType), form.agentType);
     }
     // Egress presets (#885): only sent when agent egress is Restricted.
+    // buildEgressPresets and childEgressPresets go into the capabilities
+    // payload so the server can merge them with the existing capability settings.
     if (agentEgress === "restricted") {
-      payload.egressPresets = form.egressPresets.length > 0 ? form.egressPresets : undefined;
+      payload.egressPresets = form.egressPresets;
+      if (forCreate) {
+        const caps = payload.capabilities || {};
+        if (form.buildEgressPresets.length > 0) {
+          caps.buildkit = { ...(caps.buildkit || {}), buildEgressPresets: form.buildEgressPresets };
+        }
+        if (form.childEgressPresets.length > 0) {
+          caps["agenthive-access"] = { ...(caps["agenthive-access"] || {}), childEgressPresets: form.childEgressPresets };
+        }
+        payload.capabilities = caps;
+      } else {
+        // Edit: only send capability changes when the values actually changed.
+        const origBuildEgress = instance?.spec?.capabilities?.buildkit?.buildEgressPresets || [];
+        const origChildEgress = instance?.spec?.capabilities?.["agenthive-access"]?.childEgressPresets || [];
+        const caps = payload.capabilities || {};
+        if (JSON.stringify(form.buildEgressPresets) !== JSON.stringify(origBuildEgress)) {
+          caps.buildkit = { ...(caps.buildkit || {}), buildEgressPresets: form.buildEgressPresets };
+        }
+        if (JSON.stringify(form.childEgressPresets) !== JSON.stringify(origChildEgress)) {
+          caps["agenthive-access"] = { ...(caps["agenthive-access"] || {}), childEgressPresets: form.childEgressPresets };
+        }
+        payload.capabilities = caps;
+      }
     }
     if (forCreate) {
       payload.name = form.name;
@@ -2020,17 +2070,18 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                   <NetworkStep
                     presets={egressPresets}
                     selected={form.egressPresets}
-                    onChange={(presets) => setForm((f) => ({ ...f, egressPresets: presets }))}
+                    onChange={(presets) => { networkStepTouched.current = true; setForm((f) => ({ ...f, egressPresets: presets })); }}
                     buildEgressPresets={egressPresets}
                     buildEgressSelected={form.buildEgressPresets}
-                    buildEgressOnChange={(presets) => setForm((f) => ({ ...f, buildEgressPresets: presets }))}
-                    buildEgressDisabled={!isAdmin}
+                    buildEgressOnChange={(presets) => { networkStepTouched.current = true; setForm((f) => ({ ...f, buildEgressPresets: presets })); }}
+                    buildEgressDisabled={!(isAdmin || (buildkitFleetSettings?.values?.ownersMayChangeBuildEgress === true))}
                     childEgressPresets={egressPresets}
                     childEgressSelected={form.childEgressPresets}
-                    childEgressOnChange={(presets) => setForm((f) => ({ ...f, childEgressPresets: presets }))}
+                    childEgressOnChange={(presets) => { networkStepTouched.current = true; setForm((f) => ({ ...f, childEgressPresets: presets })); }}
                     hasBuildkit={!!capabilities.buildkit}
                     hasAgenthiveAccess={!!capabilities["agenthive-access"]}
                     isAdmin={isAdmin}
+                    ownersMayChangeBuildEgress={buildkitFleetSettings?.values?.ownersMayChangeBuildEgress === true}
                     capabilityNames={Object.keys(capabilities).map((id) => catalog.find((c) => c.id === id)?.displayName || id)}
                   />
                 )}

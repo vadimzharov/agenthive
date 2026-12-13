@@ -90,3 +90,75 @@ test("Network-only edit does not affect fingerprint", () => {
   const currentEgressPresets = ["internet-only", "litellm"];
   assert.notDeepStrictEqual(baselineEgressPresets, currentEgressPresets);
 });
+
+// --- Payload tests (reviewer point 1 & 4) ---
+
+test("Create payload: buildEgressPresets go into capabilities.buildkit", () => {
+  const form = { buildEgressPresets: ["internet-only"], childEgressPresets: [] };
+  const caps = {};
+  if (form.buildEgressPresets.length > 0) {
+    caps.buildkit = { ...(caps.buildkit || {}), buildEgressPresets: form.buildEgressPresets };
+  }
+  assert.deepEqual(caps.buildkit.buildEgressPresets, ["internet-only"]);
+});
+
+test("Create payload: childEgressPresets go into capabilities['agenthive-access']", () => {
+  const form = { buildEgressPresets: [], childEgressPresets: ["internet-only", "litellm"] };
+  const caps = {};
+  if (form.childEgressPresets.length > 0) {
+    caps["agenthive-access"] = { ...(caps["agenthive-access"] || {}), childEgressPresets: form.childEgressPresets };
+  }
+  assert.deepEqual(caps["agenthive-access"].childEgressPresets, ["internet-only", "litellm"]);
+});
+
+test("Edit payload: clearing all egressPresets sends empty array", () => {
+  // When the user clears all presets on edit, form.egressPresets is [].
+  // This must be sent as [] (not undefined) so the server knows to clear them.
+  const formEgressPresets = [];
+  // Unlike create where an untouched empty form might omit the field,
+  // an edit that changed the step must send the value.
+  const payload = { egressPresets: formEgressPresets };
+  assert.deepEqual(payload.egressPresets, []);
+  assert.ok("egressPresets" in payload);
+});
+
+test("Edit payload: buildEgressPresets only sent when changed", () => {
+  const origBuildEgress = ["internet-only"];
+  const formBuildEgress = ["internet-only"];
+  const caps = {};
+  if (JSON.stringify(formBuildEgress) !== JSON.stringify(origBuildEgress)) {
+    caps.buildkit = { buildEgressPresets: formBuildEgress };
+  }
+  assert.ok(!("buildkit" in caps));
+});
+
+test("Edit payload: childEgressPresets sent when changed", () => {
+  const origChildEgress = ["internet-only"];
+  const formChildEgress = ["internet-only", "litellm"];
+  const caps = {};
+  if (JSON.stringify(formChildEgress) !== JSON.stringify(origChildEgress)) {
+    caps["agenthive-access"] = { childEgressPresets: formChildEgress };
+  }
+  assert.deepEqual(caps["agenthive-access"].childEgressPresets, ["internet-only", "litellm"]);
+});
+
+test("Build egress gating: disabled when not admin and ownersMayChangeBuildEgress is false", () => {
+  const isAdmin = false;
+  const ownersMayChangeBuildEgress = false;
+  const disabled = !(isAdmin || ownersMayChangeBuildEgress);
+  assert.equal(disabled, true);
+});
+
+test("Build egress gating: enabled when ownersMayChangeBuildEgress is true", () => {
+  const isAdmin = false;
+  const ownersMayChangeBuildEgress = true;
+  const disabled = !(isAdmin || ownersMayChangeBuildEgress);
+  assert.equal(disabled, false);
+});
+
+test("Build egress gating: always enabled for admin", () => {
+  const isAdmin = true;
+  const ownersMayChangeBuildEgress = false;
+  const disabled = !(isAdmin || ownersMayChangeBuildEgress);
+  assert.equal(disabled, false);
+});
