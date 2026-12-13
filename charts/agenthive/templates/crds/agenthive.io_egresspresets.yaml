@@ -257,13 +257,17 @@ spec:
                 maxItems: 64
                 type: array
               hosts:
-                description: Hosts is reserved for the Cilium extension phase (#887).
+                description: Hosts contains Cilium FQDN egress allowances.
                 items:
-                  description: EgressPresetHost describes a future Cilium FQDN allowance.
+                  description: EgressPresetHost describes a set of FQDNs and optional
+                    ports.
                   properties:
                     names:
                       items:
+                        pattern: ^(\*\.)?([a-z0-9]([-a-z0-9]*[a-z0-9])?\.)*[a-z0-9]([-a-z0-9]*[a-z0-9])?$
                         type: string
+                      maxItems: 32
+                      minItems: 1
                       type: array
                     ports:
                       items:
@@ -294,11 +298,21 @@ spec:
                               If not specified, this field defaults to TCP.
                             type: string
                         type: object
+                      maxItems: 32
                       type: array
+                      x-kubernetes-validations:
+                      - message: host ports must be single numeric ports from 1 to
+                          65535
+                        rule: self.all(p, !has(p.endPort) && (!has(p.port) || (type(p.port)
+                          == int && p.port >= 1 && p.port <= 65535)))
                   required:
                   - names
                   type: object
+                maxItems: 16
                 type: array
+                x-kubernetes-validations:
+                - message: hosts supports at most 128 names total
+                  rule: self.map(h, size(h.names)).sum() <= 128
             required:
             - attach
             - displayName

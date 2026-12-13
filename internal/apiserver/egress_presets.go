@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"net/netip"
 	"sort"
@@ -12,11 +13,13 @@ import (
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/egresspresetseeds"
+	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	apiMeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/apimachinery/pkg/util/validation"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
@@ -25,6 +28,12 @@ func (s *Server) reconcileEgressPresets(ctx context.Context) {
 	if s.provisioner != nil {
 		s.provisioner.ReconcileAllAgentEgress(ctx)
 	}
+}
+
+type ciliumAvailabilityUnknownError struct{}
+
+func (ciliumAvailabilityUnknownError) Error() string {
+	return "Cilium availability is not known yet; retry"
 }
 
 func (s *Server) egressClient(w http.ResponseWriter) (client.Client, string, bool) {
@@ -145,8 +154,12 @@ func (s *Server) handleCreateEgressPreset(w http.ResponseWriter, r *http.Request
 		return
 	}
 	item.Namespace = ns
-	if err := validateEgressPreset(r, c, &item); err != nil {
-		writeError(w, 422, err)
+	if err := s.validateEgressPreset(r, c, &item); err != nil {
+		status := http.StatusUnprocessableEntity
+		if _, ok := err.(ciliumAvailabilityUnknownError); ok {
+			status = http.StatusServiceUnavailable
+		}
+		writeError(w, status, err)
 		return
 	}
 	if err := c.Create(r.Context(), &item); err != nil {
@@ -194,8 +207,12 @@ func (s *Server) handleUpdateEgressPreset(w http.ResponseWriter, r *http.Request
 	}
 	item.ObjectMeta = old.ObjectMeta
 	item.Namespace = ns
-	if err := validateEgressPreset(r, c, &item); err != nil {
-		writeError(w, 422, err)
+	if err := s.validateEgressPreset(r, c, &item); err != nil {
+		status := http.StatusUnprocessableEntity
+		if _, ok := err.(ciliumAvailabilityUnknownError); ok {
+			status = http.StatusServiceUnavailable
+		}
+		writeError(w, status, err)
 		return
 	}
 	if err := c.Update(r.Context(), &item); err != nil {
@@ -285,15 +302,66 @@ func (s *Server) handleResetEgressPreset(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, 200, live)
 }
 
-func validateEgressPreset(r *http.Request, c client.Client, p *v1alpha1.EgressPreset) error {
+func (s *Server) validateEgressPreset(r *http.Request, c client.Client, p *v1alpha1.EgressPreset) error {
 	if problems := validation.IsDNS1123Subdomain(p.Name); len(problems) > 0 {
 		return fmt.Errorf("invalid name: %s", strings.Join(problems, "; "))
 	}
 	if p.Spec.Attach != "required" && p.Spec.Attach != "default" && p.Spec.Attach != "optional" {
 		return fmt.Errorf("attach must be required, default, or optional")
 	}
-	if len(p.Spec.Hosts) > 0 {
-		return fmt.Errorf("hosts are reserved until Cilium FQDN support is available")
+	if len(p.Spec.Hosts) > 16 {
+		return fmt.Errorf("hosts supports at most 16 groups")
+	}
+	totalHosts := 0
+	seenHosts := map[string]bool{}
+	for gi, group := range p.Spec.Hosts {
+		if len(group.Names) == 0 || len(group.Names) > 32 {
+			return fmt.Errorf("host group %d must contain 1 to 32 names", gi+1)
+		}
+		if len(group.Ports) > 32 {
+			return fmt.Errorf("host group %d supports at most 32 ports", gi+1)
+		}
+		totalHosts += len(group.Names)
+		for _, name := range group.Names {
+			wild := strings.HasPrefix(name, "*.")
+			plain := strings.TrimPrefix(name, "*.")
+			if (strings.Contains(name, "*") && !wild) || len(validation.IsDNS1123Subdomain(plain)) > 0 {
+				return fmt.Errorf("invalid host name %q", name)
+			}
+			if net.ParseIP(plain) != nil {
+				return fmt.Errorf("host name %q is an IP literal; use an IP range instead", name)
+			}
+			if seenHosts[name] {
+				return fmt.Errorf("duplicate host name %q", name)
+			}
+			seenHosts[name] = true
+		}
+		for _, port := range group.Ports {
+			if port.Port == nil || port.Port.Type != intstr.Int || port.Port.IntValue() < 1 || port.Port.IntValue() > 65535 || port.EndPort != nil {
+				return fmt.Errorf("host ports must be single ports from 1 to 65535")
+			}
+			if port.Protocol != nil && *port.Protocol != corev1.ProtocolTCP && *port.Protocol != corev1.ProtocolUDP && *port.Protocol != corev1.ProtocolSCTP {
+				return fmt.Errorf("host port protocol must be TCP, UDP, or SCTP")
+			}
+		}
+	}
+	if totalHosts > 128 {
+		return fmt.Errorf("hosts supports at most 128 names total")
+	}
+	if totalHosts > 0 {
+		if s.provisioner == nil {
+			return ciliumAvailabilityUnknownError{}
+		}
+		_, available, err := s.provisioner.NetworkPolicySettings(r.Context())
+		if err != nil {
+			return fmt.Errorf("checking Cilium availability: %w", err)
+		}
+		if !s.provisioner.CiliumDiscoveryKnown() {
+			return ciliumAvailabilityUnknownError{}
+		}
+		if !available {
+			return fmt.Errorf("host names need Cilium (not detected)")
+		}
 	}
 	for _, rule := range p.Spec.Egress {
 		for _, peer := range rule.To {
@@ -321,15 +389,10 @@ type egressPresetResponse struct {
 }
 
 func setEgressPresetValid(ctx context.Context, c client.Client, item *v1alpha1.EgressPreset) error {
-	var live v1alpha1.EgressPreset
-	if err := c.Get(ctx, types.NamespacedName{Namespace: item.Namespace, Name: item.Name}, &live); err != nil {
+	apiMeta.SetStatusCondition(&item.Status.Conditions, metav1.Condition{Type: "Valid", Status: metav1.ConditionTrue, Reason: "Validated", Message: "Egress preset is valid", ObservedGeneration: item.Generation})
+	if err := c.Status().Update(ctx, item); err != nil {
 		return err
 	}
-	apiMeta.SetStatusCondition(&live.Status.Conditions, metav1.Condition{Type: "Valid", Status: metav1.ConditionTrue, Reason: "Validated", Message: "Egress preset is valid", ObservedGeneration: live.Generation})
-	if err := c.Status().Update(ctx, &live); err != nil {
-		return err
-	}
-	*item = live
 	return nil
 }
 
@@ -375,6 +438,13 @@ func warningsForEgressPreset(preset *v1alpha1.EgressPreset, cilium bool) []strin
 			}
 			if peer.NamespaceSelector == nil && peer.PodSelector == nil && peer.IPBlock == nil {
 				warnings["An empty peer selects every destination."] = true
+			}
+		}
+	}
+	for _, group := range preset.Spec.Hosts {
+		for _, name := range group.Names {
+			if strings.HasPrefix(name, "*.") && !strings.Contains(strings.TrimPrefix(name, "*."), ".") {
+				warnings["A wildcard such as *.com is very broad."] = true
 			}
 		}
 	}

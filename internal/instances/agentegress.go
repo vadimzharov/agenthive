@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net"
 	"net/netip"
 	"net/url"
 	"sort"
+	"strings"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/egresspolicy"
@@ -124,6 +126,37 @@ func (p *Provisioner) ReconcileAllAgentEgress(ctx context.Context) []NetworkPoli
 	return failures
 }
 
+// RefreshEgressPresetValidity reports confirmed Cilium availability for
+// presets that contain host rules. Discovery errors retain the previous state.
+func (p *Provisioner) RefreshEgressPresetValidity(ctx context.Context) {
+	if p.definitionClient == nil || !p.ciliumDiscoveryKnown.Load() {
+		return
+	}
+	var list v1alpha1.EgressPresetList
+	if err := p.definitionClient.List(ctx, &list, client.InNamespace(p.definitionNS)); err != nil {
+		return
+	}
+	available := p.ciliumCRDExists.Load()
+	for i := range list.Items {
+		item := &list.Items[i]
+		if len(item.Spec.Hosts) == 0 {
+			continue
+		}
+		status, reason, message := metav1.ConditionTrue, "Validated", "Egress preset host names are supported"
+		if !available {
+			status, reason, message = metav1.ConditionFalse, "CiliumUnavailable", "host names need Cilium (not detected)"
+		}
+		current := apiMeta.FindStatusCondition(item.Status.Conditions, "Valid")
+		if current != nil && current.Status == status && current.Reason == reason {
+			continue
+		}
+		apiMeta.SetStatusCondition(&item.Status.Conditions, metav1.Condition{Type: "Valid", Status: status, Reason: reason, Message: message, ObservedGeneration: item.Generation})
+		if err := p.definitionClient.Status().Update(ctx, item); err != nil {
+			log.Printf("egress preset %s validity update: %v", item.Name, err)
+		}
+	}
+}
+
 func (p *Provisioner) defaultEgressPresetNames(ctx context.Context) []string {
 	if p.definitionClient == nil {
 		return nil
@@ -226,8 +259,10 @@ func (p *Provisioner) applyEgress(ctx context.Context, spec StoredSpec) error {
 	}
 	wantedNP := map[string]*networkingv1.NetworkPolicy{}
 	wantedCNP := map[string]*unstructured.Unstructured{}
+	unappliedHostCapabilities := map[string]bool{}
 	if mode == "restricted" {
 		presets := map[string][]networkingv1.NetworkPolicyEgressRule{}
+		presetHosts := map[string][]v1alpha1.EgressPresetHost{}
 		if p.definitionClient != nil {
 			var all v1alpha1.EgressPresetList
 			if err := p.definitionClient.List(ctx, &all, client.InNamespace(p.definitionNS)); err != nil {
@@ -239,14 +274,9 @@ func (p *Provisioner) applyEgress(ctx context.Context, spec StoredSpec) error {
 			}
 			for _, preset := range all.Items {
 				if preset.Spec.Attach == "required" || selected[preset.Name] {
-					valid := true
-					for _, c := range preset.Status.Conditions {
-						if c.Type == "Valid" && c.Status != metav1.ConditionTrue {
-							valid = false
-						}
-					}
-					if valid {
-						presets[preset.Name] = preset.Spec.Egress
+					presets[preset.Name] = preset.Spec.Egress
+					if p.ciliumCRDExists.Load() {
+						presetHosts[preset.Name] = preset.Spec.Hosts
 					}
 				}
 			}
@@ -255,6 +285,11 @@ func (p *Provisioner) applyEgress(ctx context.Context, spec StoredSpec) error {
 		requirements, err := p.capabilityEgressRequirements(ctx, spec)
 		if err != nil {
 			return err
+		}
+		for _, requirement := range requirements {
+			if requirement.Target.Kind == egressrequirements.HostTarget && !p.ciliumCRDExists.Load() {
+				unappliedHostCapabilities[requirement.Capability] = true
+			}
 		}
 		if _, enabled := spec.Capabilities["agenthive-access"]; enabled {
 			requirements = append(requirements, egressrequirements.Requirement{Capability: "agenthive-access", Workload: egressrequirements.AgentWorkload, Target: egressrequirements.Target{Kind: egressrequirements.SelectorTarget, NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": p.cfg.AgentHiveNamespace}}, PodSelector: &metav1.LabelSelector{}}, Ports: []egressrequirements.Port{{Protocol: "TCP", Port: 8080}}})
@@ -296,7 +331,8 @@ func (p *Provisioner) applyEgress(ctx context.Context, spec StoredSpec) error {
 		if rawBuildkit := spec.Capabilities["buildkit"]; len(rawBuildkit) > 0 && string(rawBuildkit) != "null" {
 			buildNamespace = spec.Namespace + "-build"
 		}
-		input := egresspolicy.Input{Namespace: spec.Namespace, Presets: presets, BuildNamespace: buildNamespace, BuildPresets: buildPresets, DNSNamespaceSelector: dnsNS, DNSPodSelector: dnsPods, Capabilities: requirements, KubeAPIServerIPs: apiServerIPs, Cilium: p.ciliumCRDExists.Load()}
+		input := egresspolicy.Input{Namespace: spec.Namespace, Presets: presets, PresetHosts: presetHosts, BuildNamespace: buildNamespace, BuildPresets: buildPresets, DNSNamespaceSelector: dnsNS, DNSPodSelector: dnsPods, Capabilities: requirements, KubeAPIServerIPs: apiServerIPs, Cilium: p.ciliumCRDExists.Load()}
+
 		if _, err := p.k8s.CoreV1().Namespaces().Get(ctx, spec.Namespace+"-sandbox", metav1.GetOptions{}); err == nil {
 			input.SandboxNamespace = spec.Namespace + "-sandbox"
 		}
@@ -376,8 +412,17 @@ func (p *Provisioner) applyEgress(ctx context.Context, spec StoredSpec) error {
 		}
 	}
 	if p.store != nil {
+		message := "egress policies match the selected mode and presets"
+		if len(unappliedHostCapabilities) > 0 {
+			names := make([]string, 0, len(unappliedHostCapabilities))
+			for name := range unappliedHostCapabilities {
+				names = append(names, name)
+			}
+			sort.Strings(names)
+			message += "; host rules do not apply for capabilities: " + strings.Join(names, ", ")
+		}
 		_ = p.store.UpdateStatus(ctx, spec.ID, func(status *v1alpha1.AgentInstanceStatus) {
-			apiMeta.SetStatusCondition(&status.Conditions, metav1.Condition{Type: "EgressPoliciesApplied", Status: metav1.ConditionTrue, Reason: "Reconciled", Message: "egress policies match the selected mode and presets", ObservedGeneration: status.ObservedGeneration})
+			apiMeta.SetStatusCondition(&status.Conditions, metav1.Condition{Type: "EgressPoliciesApplied", Status: metav1.ConditionTrue, Reason: "Reconciled", Message: message, ObservedGeneration: status.ObservedGeneration})
 		})
 	}
 	return nil

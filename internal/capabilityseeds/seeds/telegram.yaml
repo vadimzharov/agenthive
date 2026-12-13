@@ -24,6 +24,8 @@ spec:
   settings: []
   agent:
     egress:
+      - to: {hosts: [api.telegram.org]}
+        ports: [{protocol: TCP, port: 443}]
       # Source: https://core.telegram.org/resources/cidr.txt (checked 2026-12-13).
       - to: {cidr: 91.108.56.0/22}
         ports: [{protocol: TCP, port: 443}]

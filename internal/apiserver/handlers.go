@@ -2041,6 +2041,27 @@ func (s *Server) handleSetDomainSettings(w http.ResponseWriter, r *http.Request)
 	s.handleGetDomainSettings(w, r)
 }
 
+type agentEgressSettingsResponse struct {
+	AgentEgress                string   `json:"agentEgress"`
+	Cilium                     bool     `json:"cilium"`
+	DefaultBuildEgressPresets  []string `json:"defaultBuildEgressPresets"`
+	OwnersMayChangeBuildEgress bool     `json:"ownersMayChangeBuildEgress"`
+}
+
+func (s *Server) handleGetAgentEgressSettings(w http.ResponseWriter, r *http.Request) {
+	setting, cilium, err := s.provisioner.NetworkPolicySettings(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	defaults, ownersMayChange, err := s.agentSettings.BuildEgressFleetSettings(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, agentEgressSettingsResponse{AgentEgress: setting.AgentEgress, Cilium: cilium, DefaultBuildEgressPresets: defaults, OwnersMayChangeBuildEgress: ownersMayChange})
+}
+
 type nodeSchedulingSettings struct {
 	AllowNodeScheduling bool `json:"allowNodeScheduling"`
 }

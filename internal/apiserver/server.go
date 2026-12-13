@@ -455,6 +455,7 @@ func (s *Server) routes() {
 	s.route("GET /api/settings/domain", user, s.handleGetDomainSettings)
 	s.route("PUT /api/settings/domain", admin, s.handleSetDomainSettings)
 
+	s.route("GET /api/settings/agent-egress", user, s.handleGetAgentEgressSettings)
 	s.route("GET /api/settings/node-scheduling", user, s.handleGetNodeSchedulingSettings)
 	s.route("PUT /api/settings/node-scheduling", admin, s.handleSetNodeSchedulingSettings)
 

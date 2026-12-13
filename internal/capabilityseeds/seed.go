@@ -315,7 +315,24 @@ func validateSpec(spec v1alpha1.AgentCapabilitySpec) []string {
 			}
 			if len(entry.To.Hosts) > 0 {
 				kindCount++
-				errs = append(errs, where+" hosts are reserved until hostname egress support is available")
+				if len(entry.To.Hosts) > 32 {
+					errs = append(errs, where+" hosts may contain at most 32 names")
+				}
+				seenHosts := map[string]bool{}
+				for _, host := range entry.To.Hosts {
+					wildcard := strings.HasPrefix(host, "*.")
+					plain := strings.TrimPrefix(host, "*.")
+					if (strings.Contains(host, "*") && !wildcard) || len(validation.IsDNS1123Subdomain(plain)) > 0 {
+						errs = append(errs, where+fmt.Sprintf(" has invalid host name %q", host))
+					}
+					if netipAddr, err := netip.ParseAddr(plain); err == nil && netipAddr.IsValid() {
+						errs = append(errs, where+fmt.Sprintf(" host %q is an IP literal", host))
+					}
+					if seenHosts[host] {
+						errs = append(errs, where+fmt.Sprintf(" has duplicate host name %q", host))
+					}
+					seenHosts[host] = true
+				}
 			}
 			if kindCount != 1 {
 				errs = append(errs, where+" must specify exactly one target kind")

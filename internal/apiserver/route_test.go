@@ -359,6 +359,7 @@ var goldenRoutes = []struct {
 	{"GET /api/settings/domain", user, false},
 	{"PUT /api/settings/domain", admin, false},
 	{"GET /api/settings/node-scheduling", user, false},
+	{"GET /api/settings/agent-egress", user, false},
 	{"PUT /api/settings/node-scheduling", admin, false},
 	{"GET /api/settings/routing", admin, false},
 	{"PUT /api/settings/routing", admin, false},

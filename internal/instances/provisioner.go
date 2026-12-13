@@ -95,6 +95,7 @@ type Provisioner struct {
 	// ciliumCRDExists is set once at startup by CheckCiliumCRD, which runs
 	// concurrently with the controller's applyCreate/applyUpdate, hence atomic.
 	ciliumCRDExists        atomic.Bool
+	ciliumDiscoveryKnown   atomic.Bool
 	instanceListMu         sync.Mutex
 	instanceListCache      []*Instance
 	instanceListCacheUntil time.Time

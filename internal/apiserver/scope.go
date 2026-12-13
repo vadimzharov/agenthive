@@ -159,6 +159,7 @@ var readOnlyAllowedPatterns = map[string]bool{
 	"GET /api/settings/domain":                         true,
 	"PUT /api/settings/domain":                         false,
 	"GET /api/settings/node-scheduling":                true,
+	"GET /api/settings/agent-egress":                   true,
 	"PUT /api/settings/node-scheduling":                false,
 	"GET /api/settings/routing":                        false,
 	"PUT /api/settings/routing":                        false,

@@ -347,6 +347,11 @@ export const api = {
   setNetworkPolicySettings: (payload) => request("/api/settings/network-policy", {
     method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
   }),
+  listEgressPresets: () => request("/api/egress-presets"),
+  createEgressPreset: (payload) => request("/api/egress-presets", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }),
+  updateEgressPreset: (name, payload) => request(`/api/egress-presets/${encodeURIComponent(name)}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }),
+  deleteEgressPreset: (name) => request(`/api/egress-presets/${encodeURIComponent(name)}`, { method: "DELETE" }),
+  resetEgressPreset: (name) => request(`/api/egress-presets/${encodeURIComponent(name)}/reset`, { method: "POST" }),
   setCapabilityNamespaceDefaults: (payload) =>
     request("/api/settings/capability-namespace-defaults", {
       method: "PUT",

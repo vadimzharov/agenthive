@@ -4,6 +4,8 @@ import (
 	"net/netip"
 	"testing"
 
+	"k8s.io/apimachinery/pkg/util/intstr"
+
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/capabilityseeds"
 	"github.com/vadimzharov/agenthive/internal/egressrequirements"
@@ -50,6 +52,69 @@ func TestBuildRestrictedPolicies(t *testing.T) {
 	}
 	if got := byName["allow-egress-preset-internet"].Spec.Egress[0].To[0].IPBlock.Except; len(got) != 1 || got[0] != "10.0.0.0/8" {
 		t.Fatalf("preset rule lost: %#v", got)
+	}
+}
+
+func TestHostPresetBuildsCiliumFQDNPolicy(t *testing.T) {
+	protocol := corev1.ProtocolTCP
+	value := intstr.FromInt(443)
+	port := networkingv1.NetworkPolicyPort{Protocol: &protocol, Port: &value}
+	_, policies, err := BuildObjects(Input{Namespace: "hive-test", Cilium: true, Presets: map[string][]networkingv1.NetworkPolicyEgressRule{"github": nil}, PresetHosts: map[string][]v1alpha1.EgressPresetHost{"github": {{Names: []string{"github.com", "*.githubusercontent.com"}, Ports: []networkingv1.NetworkPolicyPort{port}}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(policies) != 1 {
+		t.Fatalf("got %d Cilium policies", len(policies))
+	}
+	c := policies[0]
+	if c.GetName() != "allow-egress-preset-github-hosts" || c.GetLabels()[PresetLabel] != "github" {
+		t.Fatalf("metadata = %#v", c.Object["metadata"])
+	}
+	egress, _, _ := unstructured.NestedSlice(c.Object, "spec", "egress")
+	if len(egress) != 2 {
+		t.Fatalf("egress entries = %d", len(egress))
+	}
+	entries := egress[1].(map[string]any)
+	fqdns, _, _ := unstructured.NestedSlice(entries, "toFQDNs")
+	if _, ok := fqdns[0].(map[string]any)["matchName"]; !ok {
+		t.Fatalf("exact name = %#v", fqdns[0])
+	}
+	if _, ok := fqdns[1].(map[string]any)["matchPattern"]; !ok {
+		t.Fatalf("wildcard = %#v", fqdns[1])
+	}
+	ports, _, _ := unstructured.NestedSlice(entries, "toPorts")
+	if len(ports) != 1 {
+		t.Fatalf("ports = %#v", ports)
+	}
+	dnsRules, _, _ := unstructured.NestedSlice(egress[0].(map[string]any), "toPorts")
+	_ = dnsRules // DNS proxy rule is kept in the first egress entry.
+}
+
+func TestCapabilityHostCiliumPolicyIncludesDNSProxy(t *testing.T) {
+	req := egressrequirements.Requirement{Capability: "telegram", Workload: egressrequirements.AgentWorkload, Target: egressrequirements.Target{Kind: egressrequirements.HostTarget, Host: "api.telegram.org"}, Ports: []egressrequirements.Port{{Protocol: corev1.ProtocolTCP, Port: 443}}}
+	cidr := egressrequirements.Requirement{Capability: "telegram", Workload: egressrequirements.AgentWorkload, Target: egressrequirements.Target{Kind: egressrequirements.CIDRTarget, CIDR: func() *netip.Prefix { p := netip.MustParsePrefix("192.0.2.1/32"); return &p }()}, Ports: []egressrequirements.Port{{Protocol: corev1.ProtocolTCP, Port: 443}}}
+	_, policies, err := BuildObjects(Input{Namespace: "hive-test", Cilium: true, Capabilities: []egressrequirements.Requirement{req, cidr}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(policies) != 1 {
+		t.Fatalf("Cilium policies = %d", len(policies))
+	}
+	egress, _, err := unstructured.NestedSlice(policies[0].Object, "spec", "egress")
+	if err != nil || len(egress) != 2 {
+		t.Fatalf("egress = %#v, err=%v", egress, err)
+	}
+	dns := egress[0].(map[string]any)
+	toPorts, _, _ := unstructured.NestedSlice(dns, "toPorts")
+	rules := toPorts[0].(map[string]any)["rules"].(map[string]any)
+	dnsRules := rules["dns"].([]any)
+	if dnsRules[0].(map[string]any)["matchPattern"] != "*" {
+		t.Fatalf("DNS rule = %#v", dnsRules)
+	}
+	host := egress[1].(map[string]any)
+	fqdns, _, _ := unstructured.NestedSlice(host, "toFQDNs")
+	if fqdns[0].(map[string]any)["matchName"] != "api.telegram.org" {
+		t.Fatalf("host rule = %#v", host)
 	}
 }
 
