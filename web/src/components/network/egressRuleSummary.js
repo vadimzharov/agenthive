@@ -5,7 +5,7 @@ function portLabel(ports = []) {
   return ports.map(({ protocol, port, endPort }) => `${protocol || "TCP"} ${port}${endPort ? `-${endPort}` : ""}`).join(", ");
 }
 
-function selectorLabel(selector, every, one) {
+export function selectorLabel(selector, every, one) {
   if (!selector) return null;
   const labels = selector.matchLabels || {};
   const expressions = selector.matchExpressions || [];

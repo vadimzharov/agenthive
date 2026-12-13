@@ -26,6 +26,10 @@ test("resolveTab keeps the metrics tab when it is enabled for the agent", () => 
   assert.deepEqual(resolveTab({ type: "agent", id: "abc123", tab: "metrics" }, ["terminal", "status", "metrics"], false), { type: "agent", id: "abc123", tab: "metrics" });
 });
 
+test("resolveTab keeps the network tab when it is available", () => {
+  assert.deepEqual(resolveTab({ type: "agent", id: "abc123", tab: "network" }, ["terminal", "status", "metrics", "network"], false), { type: "agent", id: "abc123", tab: "network" });
+});
+
 test("parseLocation: /agents/<id>/browser → agent view with browser tab", () => {
   const view = parseLocation("/agents/abc123/browser");
   assert.equal(view.type, "agent");

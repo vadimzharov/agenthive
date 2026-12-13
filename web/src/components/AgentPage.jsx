@@ -29,6 +29,7 @@ import { uploadFiles } from "../lib/upload";
 import { FilesPage } from "./FilesPage";
 import { TagChips } from "./TagChips";
 import { MetricsTab } from "./metrics/MetricsTab";
+import { AgentNetworkTab } from "./agent/AgentNetworkTab";
 
 // Single full-bleed page for an instance, with TTY, Shell and (when the
 // capability is enabled) Browser as tabs of the same page (see issues
@@ -148,6 +149,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
     ...(instance.spec.mode !== "task" ? [{ id: "tasks", label: "Tasks" }] : []),
     { id: "status", label: "Status" },
     ...(metricsStatus?.enabled ? [{ id: "metrics", label: "Metrics" }] : []),
+    { id: "network", label: "Network" },
   ];
   const activeTab = tabs.some((t) => t.id === tab) ? tab : isTask ? "output" : "terminal";
   const podSecurityLevel = instance.podSecurityLevel || "restricted";
@@ -411,6 +413,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
           <InstanceStatusPanel instance={instance} onEdit={canEdit ? () => setEditOpen(true) : null} editDisabledReason={unknownDefinition ? `agent definition '${instance.spec.agentType}' is missing/invalid` : "You do not have permission to edit this agent"} onDelete={() => setDeleteOpen(true)} onProtectionChange={canEdit ? async (enabled) => { await api.setDeletionProtection(instance.spec.id, enabled); onRefresh?.(); } : null} onStopOrStart={canEdit ? handleStopOrStart : null} />
         )}
         {activeTab === "metrics" && metricsStatus?.enabled && <MetricsTab instance={instance} status={metricsStatus} />}
+        {activeTab === "network" && <AgentNetworkTab instance={instance} onEdit={canEdit ? () => setEditOpen(true) : null} />}
         {activeTab === "tasks" && instance.spec.mode !== "task" && (
           <TasksTab
             instance={instance}

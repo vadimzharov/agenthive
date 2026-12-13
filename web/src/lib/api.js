@@ -83,6 +83,7 @@ export const api = {
   },
   getInstance: (id) => request(`/api/instances/${encodeURIComponent(id)}`),
   getInstanceAccessKeyMetadata: (id) => request(`/api/instances/${encodeURIComponent(id)}/agenthive-access/key`),
+  getInstanceNetwork: (id) => request(`/api/instances/${encodeURIComponent(id)}/network`),
   rotateInstanceAccessKey: (id) => request(`/api/instances/${encodeURIComponent(id)}/agenthive-access/rotate`, { method: "POST" }),
   // Create/Update/Delete return 202 Accepted with the instance and a
   // requestId as soon as the change is saved (issue #147); the controller
