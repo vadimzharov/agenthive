@@ -42,12 +42,15 @@ type EgressPresetSpec struct {
 	// Egress contains standard Kubernetes egress rules.
 	// +kubebuilder:validation:MaxItems=64
 	Egress []networkingv1.NetworkPolicyEgressRule `json:"egress,omitempty"`
-	// Hosts is reserved for the Cilium extension phase (#887).
+	// Hosts contains Cilium FQDN egress allowances.
+	// +kubebuilder:validation:MaxItems=16
 	Hosts []EgressPresetHost `json:"hosts,omitempty"`
 }
 
-// EgressPresetHost describes a future Cilium FQDN allowance.
+// EgressPresetHost describes a set of FQDNs and optional ports.
 type EgressPresetHost struct {
+	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:MaxItems=32
 	Names []string                         `json:"names"`
 	Ports []networkingv1.NetworkPolicyPort `json:"ports,omitempty"`
 }
