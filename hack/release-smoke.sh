@@ -1259,7 +1259,7 @@ run_all_caps_row() {
     payload=$(jq -n --arg name "$PREFIX-$row" --arg agent "$agent" --argjson caps "$caps_obj" \
         '{name:$name, agentType:$agent, capabilities:$caps}')
     if [[ "${3:-}" == restricted-no-presets ]]; then
-        payload=$(jq -c '. + {egressPresets:[]} | if .capabilities.buildkit then .capabilities.buildkit.buildEgressPresets=[] else . end' <<<"$payload")
+        payload=$(jq -c '. + {egressPresets:[],repos:[{url:"https://github.com/vadimzharov/agenthive.git"}]} | if .capabilities.buildkit then .capabilities.buildkit.buildEgressPresets=[] else . end' <<<"$payload")
     fi
 
     if ! instance=$(create_instance "$payload"); then
