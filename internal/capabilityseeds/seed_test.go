@@ -166,6 +166,46 @@ func TestValidateSpecRequired(t *testing.T) {
 	}
 }
 
+func TestValidateSpecEgress(t *testing.T) {
+	valid := func(target v1alpha1.EgressTarget, ports ...v1alpha1.EgressPort) v1alpha1.AgentCapabilitySpec {
+		return v1alpha1.AgentCapabilitySpec{DisplayName: "Test", Category: "Test", Summary: "Test", Agent: &v1alpha1.AgentSpec{Egress: []v1alpha1.EgressEntry{{To: target, Ports: ports}}}}
+	}
+	tcp443 := []v1alpha1.EgressPort{{Protocol: "TCP", Port: 443}}
+	cases := []struct {
+		name string
+		spec v1alpha1.AgentCapabilitySpec
+		want string
+	}{
+		{"cidr", valid(v1alpha1.EgressTarget{CIDR: "192.0.2.0/24"}, tcp443...), ""},
+		{"selector", valid(v1alpha1.EgressTarget{Selector: &v1alpha1.EgressSelector{NamespaceSelector: metav1.LabelSelector{MatchLabels: map[string]string{"team": "example"}}}}, tcp443...), ""},
+		{"empty target", valid(v1alpha1.EgressTarget{}, tcp443...), "exactly one target kind"},
+		{"multiple targets", valid(v1alpha1.EgressTarget{CIDR: "192.0.2.0/24", KubeAPIServer: &v1alpha1.KubeAPIServerTarget{}}, tcp443...), "exactly one target kind"},
+		{"invalid cidr", valid(v1alpha1.EgressTarget{CIDR: "not-a-cidr"}, tcp443...), "valid canonical network prefix"},
+		{"host reserved", valid(v1alpha1.EgressTarget{Hosts: []string{"example.com"}}, tcp443...), "hosts are reserved"},
+		{"empty selector", valid(v1alpha1.EgressTarget{Selector: &v1alpha1.EgressSelector{}}, tcp443...), "non-empty namespaceSelector"},
+		{"invalid port", valid(v1alpha1.EgressTarget{CIDR: "192.0.2.0/24"}, v1alpha1.EgressPort{Protocol: "TCP", Port: 65536}), "between 1 and 65535"},
+		{"invalid protocol", valid(v1alpha1.EgressTarget{CIDR: "192.0.2.0/24"}, v1alpha1.EgressPort{Protocol: "ICMP", Port: 443}), "protocol must be TCP"},
+		{"wrong api port", valid(v1alpha1.EgressTarget{KubeAPIServer: &v1alpha1.KubeAPIServerTarget{}}, tcp443...), "requires only TCP port 6443"},
+		{"duplicate port", valid(v1alpha1.EgressTarget{CIDR: "192.0.2.0/24"}, tcp443[0], tcp443[0]), "duplicate ports"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			errs := validateSpec(tc.spec)
+			if tc.want == "" && len(errs) != 0 {
+				t.Fatalf("valid egress rejected: %v", errs)
+			}
+			if tc.want != "" && !contains(errs, tc.want) {
+				t.Fatalf("errors %v do not contain %q", errs, tc.want)
+			}
+		})
+	}
+	duplicate := valid(v1alpha1.EgressTarget{CIDR: "192.0.2.0/24"}, tcp443...)
+	duplicate.Agent.Egress = append(duplicate.Agent.Egress, duplicate.Agent.Egress[0])
+	if errs := validateSpec(duplicate); !contains(errs, "duplicates another egress requirement") {
+		t.Errorf("duplicate requirement accepted: %v", errs)
+	}
+}
+
 func TestValidateSpecReservedShortName(t *testing.T) {
 	spec := v1alpha1.AgentCapabilitySpec{
 		DisplayName: "Test",
@@ -906,6 +946,68 @@ func TestSeedUpdatesUneditedOlderSeed(t *testing.T) {
 	}
 	if live.Annotations[crdseed.SeededSpecHashAnnotation] != mustSpecHash(t, live.Spec) {
 		t.Fatal("baseline does not match live spec after seed update")
+	}
+}
+
+func TestEgressSeedUpgradePreservesEditedDefinitions(t *testing.T) {
+	for _, id := range []string{"k8s-sandbox", "telegram"} {
+		t.Run(id, func(t *testing.T) {
+			ctx := context.Background()
+			var seed Seed
+			for _, candidate := range Seeds() {
+				if candidate.ID == id {
+					seed = candidate
+					break
+				}
+			}
+			if seed.ID == "" {
+				t.Fatalf("missing seed %q", id)
+			}
+			var old v1alpha1.AgentCapability
+			if err := yaml.Unmarshal([]byte(seed.YAML), &old); err != nil {
+				t.Fatal(err)
+			}
+			old.Namespace = "agenthive"
+			old.Spec.Agent.Egress = nil
+			oldHash := mustSpecHash(t, old.Spec)
+			old.Annotations = map[string]string{crdseed.SeededSpecHashAnnotation: oldHash, crdseed.SeededSpecHashSourceAnnotation: "live"}
+			old.Status.SeededHash = "older-seed"
+
+			// A definition that has not been edited gets the new declaration.
+			unchanged := old.DeepCopy()
+			client := newFakeSeedClient(t, unchanged)
+			if err := seedOne(ctx, client, old.Namespace, seed); err != nil {
+				t.Fatal(err)
+			}
+			var upgraded v1alpha1.AgentCapability
+			if err := client.Get(ctx, types.NamespacedName{Namespace: old.Namespace, Name: id}, &upgraded); err != nil {
+				t.Fatal(err)
+			}
+			if upgraded.Spec.Agent == nil || len(upgraded.Spec.Agent.Egress) == 0 {
+				t.Fatal("updated built-in is missing declared egress")
+			}
+			if upgraded.Status.NewerBuiltInAvailable {
+				t.Fatal("unchanged definition marked newer after being updated")
+			}
+
+			// An admin edit remains intact and reports the newer built-in.
+			edited := old.DeepCopy()
+			edited.Spec.DisplayName = "Admin edit"
+			client = newFakeSeedClient(t, edited)
+			if err := seedOne(ctx, client, old.Namespace, seed); err != nil {
+				t.Fatal(err)
+			}
+			var kept v1alpha1.AgentCapability
+			if err := client.Get(ctx, types.NamespacedName{Namespace: old.Namespace, Name: id}, &kept); err != nil {
+				t.Fatal(err)
+			}
+			if kept.Spec.DisplayName != "Admin edit" || (kept.Spec.Agent != nil && len(kept.Spec.Agent.Egress) != 0) {
+				t.Fatal("admin-edited definition was overwritten")
+			}
+			if !kept.Status.NewerBuiltInAvailable {
+				t.Fatal("newer built-in was not reported")
+			}
+		})
 	}
 }
 

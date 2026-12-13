@@ -84,6 +84,172 @@ spec:
                       type: object
                     type: array
                     x-kubernetes-list-type: atomic
+                  egress:
+                    description: Egress declares destinations this capability needs
+                      under restricted egress.
+                    items:
+                      description: EgressEntry declares one destination and the ports
+                        the agent may reach.
+                      properties:
+                        ports:
+                          description: Ports are the allowed destination ports.
+                          items:
+                            description: EgressPort is one allowed transport protocol
+                              and destination port.
+                            properties:
+                              port:
+                                description: Port is in the range 1-65535.
+                                format: int32
+                                maximum: 65535
+                                minimum: 1
+                                type: integer
+                              protocol:
+                                description: Protocol is TCP, UDP, or SCTP.
+                                enum:
+                                - TCP
+                                - UDP
+                                - SCTP
+                                type: string
+                            required:
+                            - port
+                            - protocol
+                            type: object
+                          maxItems: 16
+                          minItems: 1
+                          type: array
+                          x-kubernetes-list-type: atomic
+                        to:
+                          description: To identifies exactly one destination kind.
+                          properties:
+                            cidr:
+                              description: CIDR is an IP network in CIDR notation.
+                              type: string
+                            hosts:
+                              description: 'Hosts is reserved for hostname policies
+                                and is rejected until #887.'
+                              items:
+                                type: string
+                              type: array
+                            kubeAPIServer:
+                              description: KubeAPIServer allows the Kubernetes API
+                                server.
+                              type: object
+                            selector:
+                              description: Selector targets pods selected within selected
+                                namespaces.
+                              properties:
+                                namespaceSelector:
+                                  description: NamespaceSelector must select at least
+                                    one namespace label.
+                                  properties:
+                                    matchExpressions:
+                                      description: matchExpressions is a list of label
+                                        selector requirements. The requirements are
+                                        ANDed.
+                                      items:
+                                        description: |-
+                                          A label selector requirement is a selector that contains values, a key, and an operator that
+                                          relates the key and values.
+                                        properties:
+                                          key:
+                                            description: key is the label key that
+                                              the selector applies to.
+                                            type: string
+                                          operator:
+                                            description: |-
+                                              operator represents a key's relationship to a set of values.
+                                              Valid operators are In, NotIn, Exists and DoesNotExist.
+                                            type: string
+                                          values:
+                                            description: |-
+                                              values is an array of string values. If the operator is In or NotIn,
+                                              the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                              the values array must be empty. This array is replaced during a strategic
+                                              merge patch.
+                                            items:
+                                              type: string
+                                            type: array
+                                            x-kubernetes-list-type: atomic
+                                        required:
+                                        - key
+                                        - operator
+                                        type: object
+                                      type: array
+                                      x-kubernetes-list-type: atomic
+                                    matchLabels:
+                                      additionalProperties:
+                                        type: string
+                                      description: |-
+                                        matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                                        map is equivalent to an element of matchExpressions, whose key field is "key", the
+                                        operator is "In", and the values array contains only "value". The requirements are ANDed.
+                                      type: object
+                                  type: object
+                                  x-kubernetes-map-type: atomic
+                                podSelector:
+                                  description: PodSelector optionally limits matching
+                                    pods.
+                                  properties:
+                                    matchExpressions:
+                                      description: matchExpressions is a list of label
+                                        selector requirements. The requirements are
+                                        ANDed.
+                                      items:
+                                        description: |-
+                                          A label selector requirement is a selector that contains values, a key, and an operator that
+                                          relates the key and values.
+                                        properties:
+                                          key:
+                                            description: key is the label key that
+                                              the selector applies to.
+                                            type: string
+                                          operator:
+                                            description: |-
+                                              operator represents a key's relationship to a set of values.
+                                              Valid operators are In, NotIn, Exists and DoesNotExist.
+                                            type: string
+                                          values:
+                                            description: |-
+                                              values is an array of string values. If the operator is In or NotIn,
+                                              the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                              the values array must be empty. This array is replaced during a strategic
+                                              merge patch.
+                                            items:
+                                              type: string
+                                            type: array
+                                            x-kubernetes-list-type: atomic
+                                        required:
+                                        - key
+                                        - operator
+                                        type: object
+                                      type: array
+                                      x-kubernetes-list-type: atomic
+                                    matchLabels:
+                                      additionalProperties:
+                                        type: string
+                                      description: |-
+                                        matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                                        map is equivalent to an element of matchExpressions, whose key field is "key", the
+                                        operator is "In", and the values array contains only "value". The requirements are ANDed.
+                                      type: object
+                                  type: object
+                                  x-kubernetes-map-type: atomic
+                              required:
+                              - namespaceSelector
+                              type: object
+                          type: object
+                          x-kubernetes-validations:
+                          - message: exactly one target kind must be set
+                            rule: '(has(self.kubeAPIServer) ? 1 : 0) + (has(self.selector)
+                              ? 1 : 0) + (has(self.cidr) ? 1 : 0) + (has(self.hosts)
+                              && size(self.hosts) > 0 ? 1 : 0) == 1'
+                      required:
+                      - ports
+                      - to
+                      type: object
+                    maxItems: 32
+                    type: array
+                    x-kubernetes-list-type: atomic
                   env:
                     description: Env are environment variables for the agent container.
                     items:

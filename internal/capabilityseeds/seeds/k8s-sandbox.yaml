@@ -58,6 +58,12 @@ spec:
         value: "{{ .namespace }}"
     access:
       - from: ["agent"]
+    egress:
+      - to:
+          kubeAPIServer: {}
+        ports:
+          - protocol: TCP
+            port: 6443
   skill:
     name: k8s-sandbox
     content: |

@@ -7118,6 +7118,7 @@ components:
         env: {type: array, items: {$ref: "#/components/schemas/EnvEntry"}}
         envFromCredential: {type: array, items: {$ref: "#/components/schemas/EnvFromCredentialEntry"}}
         access: {type: array, items: {$ref: "#/components/schemas/AccessEntry"}}
+        egress: {type: array, items: {$ref: "#/components/schemas/EgressEntry"}, maxItems: 32}
         role: {$ref: "#/components/schemas/RoleSpec"}
         serviceAccountToken: {type: boolean}
         initContainers: {type: array, items: {$ref: "#/components/schemas/ContainerSpec"}}
@@ -7146,6 +7147,43 @@ components:
       properties:
         port: {type: integer}
         from: {type: array, items: {type: string}}
+
+    EgressEntry:
+      type: object
+      properties:
+        to: {$ref: "#/components/schemas/EgressTarget"}
+        ports:
+          type: array
+          minItems: 1
+          maxItems: 16
+          items: {$ref: "#/components/schemas/EgressPort"}
+      required: [to, ports]
+
+    EgressTarget:
+      type: object
+      properties:
+        kubeAPIServer: {$ref: "#/components/schemas/KubeAPIServerTarget"}
+        selector: {$ref: "#/components/schemas/EgressSelector"}
+        cidr: {type: string}
+        hosts: {type: array, items: {type: string}}
+
+    KubeAPIServerTarget:
+      type: object
+      additionalProperties: false
+
+    EgressSelector:
+      type: object
+      properties:
+        namespaceSelector: {$ref: "#/components/schemas/LabelSelector"}
+        podSelector: {$ref: "#/components/schemas/LabelSelector"}
+      required: [namespaceSelector]
+
+    EgressPort:
+      type: object
+      properties:
+        protocol: {type: string, enum: [TCP, UDP, SCTP]}
+        port: {type: integer, minimum: 1, maximum: 65535}
+      required: [protocol, port]
 
     RoleSpec:
       type: object
