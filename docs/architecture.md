@@ -524,6 +524,15 @@ all CNIs and `CiliumNetworkPolicy` objects for host-name rules and
 `ReconcileAllAgentEgress` after every preset mutation. Built-in presets
 (**Internet only**, **Unrestricted**) are seeded at startup by
 `egresspresetseeds/seed.go`.
+The build namespace (`hive-<id>-build`) gets its own policies from the
+agent's **build egress** presets (`capabilities.buildkit.buildEgressPresets`,
+defaulted from the buildkit fleet setting), and the chart's buildkitd
+NetworkPolicy is ingress-only so it can't widen them. The sandbox namespace
+gets the agent's presets. A parent's `childEgressPresets` (AgentHive access)
+bounds what its children may select. An apply that fails sets
+`EgressPoliciesApplied=False` on the agent, and a one-minute loop
+(`RetryFailedAgentEgress`) retries only those agents. The full design is in
+[the egress presets design note](design/egress-presets.md).
 
 ### AgentHive access and child agents
 

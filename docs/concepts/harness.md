@@ -65,7 +65,9 @@ version, checks the package against the definition's `sha512` integrity,
 installs it on the agent's Data volume under `agent-cli/` and runs the CLI's
 `--version` before the agent starts. A persistent agent installs a version
 once and reuses it after restarts; a task agent installs it on every run.
-The install needs the npm registry; see
+The install needs the npm registry. Under **Restricted** egress,
+npm-installed agents (Claude Code, Codex, pi) need a preset that reaches
+the npm registry; image-based agents (opencode) do not. See
 [Agent egress presets](../admin/network.md#agent-egress-presets).
 
 The AgentHive runtime image (tini, ttyd, tmux, su-exec) is separate from the
@@ -182,6 +184,18 @@ definition (registry, k8s-sandbox, …) run in a dedicated namespace
 (`hive-<id>-<shortName>`). Each gets Pod Security Admission, a
 ResourceQuota and LimitRange, a default-deny ingress NetworkPolicy, and
 per-peer allow policies from the definition's `access` entries.
+
+### Declared egress
+
+A capability definition can declare the outbound connections its agent
+needs through an `agent.egress` field. These are **internal connections**:
+always allowed under **Restricted** egress, regardless of the agent's
+presets. For example, k8s-sandbox declares access to the kube-apiserver
+(TCP 6443) and the sandbox namespace; the Telegram capability declares
+`api.telegram.org` (Cilium host-name rule) and Telegram's published IP
+ranges (TCP 443). The k8s-awareness capability declares no egress. See
+[Declared egress](../reference/agent-definition.md#declared-egress) for
+the field reference.
 
 ### Skills
 

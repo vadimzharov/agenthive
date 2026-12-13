@@ -33,6 +33,7 @@ dialog; the chips themselves are not an editor. See
 | **Tasks** | Persistent agents: tasks queued on this agent. See [Tasks on persistent agents](tasks.md#tasks-on-persistent-agents). |
 | **Files** | Upload files to a persistent agent's uploads folder, workspace, config, or temporary folder. |
 | **Metrics** | CPU and memory history when an administrator enables metrics. |
+| **Network** | Where the agent can connect, and whether its egress policies are applied. See [Network](#network). |
 
 ## Metrics
 
@@ -264,6 +265,29 @@ value is never shown in the UI. A child agent does not get this panel.
 ![The AgentHive access panel: key issued and last used, Rotate key, two of three children active, and links to them](../images/access-agent-card.png)
 
 ![Rotate AgentHive access key? confirmation](../images/access-rotate-confirm.png)
+
+## Network
+
+![The Network tab under Restricted egress: the Agent, Sandbox and Build sections with internal connections, presets and the Applied status](../images/agent-network-tab.png)
+
+The **Network** tab shows where the agent can connect.
+
+- Under **Open** egress it says so: the agent can connect anywhere the
+  cluster network allows.
+- Under **Restricted** egress it lists, per namespace:
+  - **Agent:** the internal connections its capabilities need (for
+    example "Kubernetes API server · TCP 6443"), the presets chosen for
+    it, and whether the policies are applied;
+  - **Sandbox** (with Kubernetes sandbox): the same presets, plus pods in
+    that namespace;
+  - **Build** (with Docker build): the build egress presets.
+
+  Each preset shows a summary of its rules, and where it comes from:
+  required, default or chosen.
+
+If applying the policies failed, the tab shows the error and "retrying":
+AgentHive retries every minute. **Edit presets** opens the edit dialog on
+its Network step. Changes apply without a restart.
 
 ## Pod Security badge and warnings
 

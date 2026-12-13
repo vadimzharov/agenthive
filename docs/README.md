@@ -20,7 +20,7 @@ folder is for, the style and terminology rules, and how to check a change.
 | [Your first task](get-started/first-task.md) | Get started: a task agent, Re-run, and a task on a persistent agent. |
 | [Install AgentHive](admin/install.md) | Install with Helm; Ingress vs. HTTPRoute; namespaces AgentHive creates; the built-in docs site. |
 | [Sign-in setup](admin/sign-in.md) | `auth.mode`: local accounts, an authenticating proxy, switching modes. |
-| [Network isolation](admin/network.md) | NetworkPolicies between agents, restricting access to AgentHive, open egress. |
+| [Network isolation](admin/network.md) | NetworkPolicies between agents, restricting access to AgentHive, agent egress presets. |
 | [Upgrade, back up and uninstall](admin/upgrade.md) | Upgrading with Helm, rolling back, backups, uninstalling. |
 | [Use AgentHive](use/index.md) | What to set up before the first agent, and a map of the UI. |
 | [Agents and the Hive view](use/agents.md) | The Agents table, phases, stop/start, restarts and updates, the Hive view. |

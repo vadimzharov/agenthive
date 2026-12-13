@@ -43,7 +43,10 @@ For a guided example, see [Create your own agent](../admin/create-your-own-agent
 
 For npm installs, the package is downloaded from the configured npm registry,
 verified against the integrity value, and installed on the data volume. The
-registry must be reachable from agent pods.
+registry must be reachable from agent pods. Under **Restricted** egress,
+npm-installed agents (Claude Code, Codex, pi) need a preset that reaches
+the npm registry; image-based agents (opencode) do not. See
+[Agent egress presets](../admin/network.md#agent-egress-presets).
 
 ## Paths and saved config
 
@@ -125,7 +128,7 @@ them:
 Exactly one target kind (`kubeAPIServer`, `selector`, `cidr`, or `hosts`)
 must be set per entry. Host names are enforced by Cilium's `toFQDNs` and
 are skipped on non-Cilium clusters. The Telegram capability, for example,
-declares `api.telegram.org` plus 13 CIDR blocks. The k8s-awareness
+declares `api.telegram.org` plus 14 CIDR blocks. The k8s-awareness
 capability declares no egress.
 
 Environment entries under `env` and `llm.env` are rendered from template

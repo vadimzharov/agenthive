@@ -19,7 +19,8 @@ for the picker, open fields, and **Customise…** option.
 
 ![New instance — Agent step](../images/new-instance.png)
 
-**New instance** on the Agents page opens a six-step dialog. The header
+**New instance** on the Agents page opens a six-step dialog (seven when
+[Agent egress](../admin/network.md#agent-egress-presets) is **Restricted**). The header
 shows the dialog title, the agent name field, and type and mode pills. The
 tabs across the top move between the steps. A dot on a tab marks a blocking
 error (red), a warning (amber) or, in edit mode, a pending change (blue).
@@ -35,6 +36,7 @@ shows the agent as you build it.
 | [3. Capabilities](#step-3-capabilities) | The toolbox and capabilities such as Browser, Docker build and Container registry. |
 | [4. Skills](#step-4-skills) | Built-in skills that come with capabilities, plus custom skills you add. |
 | [5. Credentials](#step-5-credentials) | SSH deploy keys, environment credentials, plain environment variables and files. |
+| [Network](#network-step) | Only when Agent egress is **Restricted**: the egress presets this agent uses, and the build egress with Docker build. |
 | [6. Review](#step-6-review) | A summary, the Pod Security level, and in edit mode the pending changes. |
 
 In a multi-user install, an admin may have locked some fields for
@@ -675,6 +677,35 @@ config references `LLM_API_KEY`; its user config can override the system
 defaults. For Codex with an OpenAI key directly, use `CODEX_API_KEY`
 instead. Custom opencode providers and other auth schemes may need their
 own configuration, which these gateway fields don't provide.
+
+## Network step {#network-step}
+
+![The Network step under Restricted egress: egress presets with rule summaries, the Always allowed box, and Build egress with Internet only preselected](../images/new-instance-network.png)
+
+The **Network** step appears between Credentials and Review only when an
+admin has switched **Agent egress** to **Restricted** on the
+[Network page](../admin/network.md#agent-egress-presets). Under **Open**
+agents can connect anywhere the cluster allows, so there is nothing to
+choose.
+
+- **Egress presets** lists the presets your admin defined, each with a
+  summary of its rules. Tick the ones this agent needs. **Required**
+  presets are always on and can't be cleared; **Default** presets start
+  ticked on a new agent.
+- **Always allowed** lists what the agent gets regardless of presets: DNS,
+  its own namespace, and the internal connections of its capabilities
+  (for example the Kubernetes API server for Kubernetes sandbox).
+- **Build egress** appears when Docker build is added. It sets what
+  `RUN` steps and base-image downloads in the build namespace may reach,
+  starting from the fleet default (normally **Internet only**). Owners can
+  change it only if the admin allows it; see
+  [Docker build](capabilities/docker-build.md#build-egress).
+- With **AgentHive access**, **Egress presets children may use** limits
+  the presets of the agents this one creates; see
+  [AgentHive access](capabilities/agenthive-access.md#egress-presets-for-children).
+
+Preset changes on an existing agent apply live: saving a network-only
+change doesn't restart the agent.
 
 ## Step 6: Review
 
