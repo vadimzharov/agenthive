@@ -10806,11 +10806,32 @@ components:
           items: { $ref: "#/components/schemas/NetworkPolicyEgressRule" }
         hosts:
           type: array
+          maxItems: 16
+          x-kubernetes-validations:
+            - rule: "self.map(h, size(h.names)).sum() <= 128"
+              message: "hosts supports at most 128 names total"
           items:
             type: object
             properties:
-              names: { type: array, items: { type: string } }
-              ports: { type: array, items: { type: object } }
+              names:
+                type: array
+                minItems: 1
+                maxItems: 32
+                items:
+                  type: string
+                  pattern: '^(\*\.)?([a-z0-9]([-a-z0-9]*[a-z0-9])?\.)*[a-z0-9]([-a-z0-9]*[a-z0-9])?$'
+              ports:
+                type: array
+                maxItems: 32
+                items:
+                  type: object
+                  properties:
+                    protocol: { type: string, enum: [TCP, UDP, SCTP] }
+                    port: { type: integer, minimum: 1, maximum: 65535 }
+                  required: [port]
+                  additionalProperties: false
+            required: [names]
+            additionalProperties: false
         conditions:
           type: array
           items: { $ref: "#/components/schemas/KubernetesCondition" }

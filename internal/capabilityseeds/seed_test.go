@@ -181,7 +181,7 @@ func TestValidateSpecEgress(t *testing.T) {
 		{"empty target", valid(v1alpha1.EgressTarget{}, tcp443...), "exactly one target kind"},
 		{"multiple targets", valid(v1alpha1.EgressTarget{CIDR: "192.0.2.0/24", KubeAPIServer: &v1alpha1.KubeAPIServerTarget{}}, tcp443...), "exactly one target kind"},
 		{"invalid cidr", valid(v1alpha1.EgressTarget{CIDR: "not-a-cidr"}, tcp443...), "valid canonical network prefix"},
-		{"host reserved", valid(v1alpha1.EgressTarget{Hosts: []string{"example.com"}}, tcp443...), "hosts are reserved"},
+		{"invalid host", valid(v1alpha1.EgressTarget{Hosts: []string{"*.bad*host"}}, tcp443...), "invalid host name"},
 		{"empty selector", valid(v1alpha1.EgressTarget{Selector: &v1alpha1.EgressSelector{}}, tcp443...), "non-empty namespaceSelector"},
 		{"invalid port", valid(v1alpha1.EgressTarget{CIDR: "192.0.2.0/24"}, v1alpha1.EgressPort{Protocol: "TCP", Port: 65536}), "between 1 and 65535"},
 		{"invalid protocol", valid(v1alpha1.EgressTarget{CIDR: "192.0.2.0/24"}, v1alpha1.EgressPort{Protocol: "ICMP", Port: 443}), "protocol must be TCP"},
