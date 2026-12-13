@@ -1339,7 +1339,7 @@ run_restricted_no_presets_row() {
         fail_row "$row" "$((SECONDS-start))s" 'could not read network policy settings'
         rm -f "$NETWORK_POLICY_BACKUP_FILE"; NETWORK_POLICY_BACKUP_FILE=""; return 0
     fi
-    jq '{mode:"open",ingressFrom:(.ingressFrom // []),agentEgress:"open"}' <<<"$response" >"$NETWORK_POLICY_BACKUP_FILE"
+    jq '{mode,ingressFrom:(.ingressFrom // []),agentEgress:"open"}' <<<"$response" >"$NETWORK_POLICY_BACKUP_FILE"
     code=$(ah_curl_wait -o /dev/null -w '%{http_code}' -X PUT "$AH/api/settings/network-policy" -H 'Content-Type: application/json' --data-binary "@$NETWORK_POLICY_BACKUP_FILE" || true)
     if [[ "$code" != 200 ]]; then
         fail_row "$row" "$((SECONDS-start))s" "could not set Open before preparing the clone (HTTP $code)"
