@@ -22,6 +22,10 @@ import (
 // declarations out of the core policy builder until that contract lands.
 var capabilityRequirements = func(context.Context, StoredSpec) []egressrequirements.Requirement { return nil } // TODO(#884)
 
+type EgressPresetSelectionError struct{ Message string }
+
+func (e EgressPresetSelectionError) Error() string { return e.Message }
+
 // ReconcileAgentEgress applies current mode and preset rules to one stored agent.
 func (p *Provisioner) ReconcileAgentEgress(ctx context.Context, id string) error {
 	spec, err := p.store.GetByID(ctx, id)
@@ -72,21 +76,21 @@ func (p *Provisioner) validateEgressPresetSelection(ctx context.Context, names [
 		return nil
 	}
 	if p.definitionClient == nil {
-		return fmt.Errorf("egress preset storage is unavailable")
+		return EgressPresetSelectionError{Message: "egress preset storage is unavailable"}
 	}
 	seen := map[string]bool{}
 	for _, name := range names {
 		if seen[name] {
-			return fmt.Errorf("duplicate egress preset %q", name)
+			return EgressPresetSelectionError{Message: fmt.Sprintf("duplicate egress preset %q", name)}
 		}
 		seen[name] = true
 		var item v1alpha1.EgressPreset
 		if err := p.definitionClient.Get(ctx, types.NamespacedName{Namespace: p.definitionNS, Name: name}, &item); err != nil {
-			return fmt.Errorf("unknown egress preset %q", name)
+			return EgressPresetSelectionError{Message: fmt.Sprintf("unknown egress preset %q", name)}
 		}
 		for _, condition := range item.Status.Conditions {
 			if condition.Type == "Valid" && condition.Status != metav1.ConditionTrue {
-				return fmt.Errorf("egress preset %q is not valid", name)
+				return EgressPresetSelectionError{Message: fmt.Sprintf("egress preset %q is not valid", name)}
 			}
 		}
 	}
@@ -104,6 +108,29 @@ func (p *Provisioner) optionalEgressPresetNames(ctx context.Context, names []str
 			out = append(out, name)
 		}
 	}
+	return out
+}
+
+func (p *Provisioner) effectiveEgressPresetNames(ctx context.Context, spec StoredSpec) []string {
+	set := map[string]bool{}
+	for _, name := range spec.EgressPresets {
+		set[name] = true
+	}
+	if p.definitionClient != nil {
+		var list v1alpha1.EgressPresetList
+		if p.definitionClient.List(ctx, &list, client.InNamespace(p.definitionNS)) == nil {
+			for _, preset := range list.Items {
+				if preset.Spec.Attach == "required" {
+					set[preset.Name] = true
+				}
+			}
+		}
+	}
+	out := make([]string, 0, len(set))
+	for name := range set {
+		out = append(out, name)
+	}
+	sort.Strings(out)
 	return out
 }
 

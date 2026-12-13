@@ -605,7 +605,6 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	}
 
 	spec := StoredSpec{
-		EgressPresets:          append([]string(nil), req.EgressPresets...),
 		Tags:                   req.Tags,
 		ParentID:               req.ParentID,
 		Template:               req.Template,
@@ -661,10 +660,13 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		RestoredConfigFromID:        req.RestoreConfigFromID,
 		CreatedAt:                   time.Now(),
 	}
+	if req.EgressPresets != nil {
+		spec.EgressPresets = append([]string(nil), (*req.EgressPresets)...)
+	}
 	if err := p.validateEgressPresetSelection(ctx, spec.EgressPresets); err != nil {
 		return nil, err
 	}
-	if setting := p.networkPolicySetting.Load(); setting != nil && setting.AgentEgress == "restricted" && len(req.EgressPresets) == 0 {
+	if setting := p.networkPolicySetting.Load(); setting != nil && setting.AgentEgress == "restricted" && req.EgressPresets == nil {
 		spec.EgressPresets = p.defaultEgressPresetNames(ctx)
 	}
 	spec.EgressPresets = p.optionalEgressPresetNames(ctx, spec.EgressPresets)
@@ -3261,6 +3263,7 @@ func (p *Provisioner) toInstanceWithLibraryAndFingerprint(ctx context.Context, s
 	readClient := reader.Client()
 	phase, msg := computeStatus(ctx, readClient, spec)
 	inst := &Instance{Spec: spec, SystemTags: systemTags(spec, ctx), Phase: phase, Message: msg}
+	inst.EffectiveEgressPresets = p.effectiveEgressPresetNames(ctx, spec)
 	var instancePVCs *corev1.PersistentVolumeClaimList
 	if firstNonEmpty(spec.Mode, "persistent") == "persistent" && p.k8s != nil {
 		inst.Volumes = map[string]InstanceVolume{}

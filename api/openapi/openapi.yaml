@@ -7985,7 +7985,7 @@ components:
             type: string
           description: Names of custom skills to mount.
         egressPresets:
-          type: array
+          type: [array, 'null']
           items: { type: string }
           description: Optional egress preset names to attach to this agent.
         capabilities:
@@ -8628,6 +8628,10 @@ components:
         identifies the parent. `childCount` is the number of direct children
         visible to the caller.
       properties:
+        effectiveEgressPresets:
+          type: array
+          items: { type: string }
+          description: Selected presets plus every currently Required preset.
         spec:
           $ref: "#/components/schemas/StoredSpec"
         systemTags:
@@ -8816,6 +8820,10 @@ components:
         The stored desired configuration for an instance, embedded under
         `spec` in the Instance response.
       properties:
+        egressPresets:
+          type: array
+          items: { type: string }
+          description: Agent selected optional egress presets; Required presets are computed.
         name:
           type: string
         id:
@@ -10838,7 +10846,7 @@ components:
           type: array
           items: { $ref: "#/components/schemas/NetworkPolicyPeer" }
         agentEgress: { type: string, enum: [open, restricted], default: open }
-      required: [mode, ingressFrom, agentEgress]
+      required: [mode, ingressFrom]
       additionalProperties: false
     NetworkPolicySettings:
       allOf:

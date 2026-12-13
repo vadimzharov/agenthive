@@ -152,9 +152,26 @@ func (s *Server) handleDeleteEgressPreset(w http.ResponseWriter, r *http.Request
 		return
 	}
 	item := &v1alpha1.EgressPreset{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: r.PathValue("name")}}
+	var preset v1alpha1.EgressPreset
+	if err := c.Get(r.Context(), types.NamespacedName{Namespace: ns, Name: item.Name}, &preset); err != nil {
+		if apierrors.IsNotFound(err) {
+			writeError(w, 404, err)
+		} else {
+			writeError(w, 500, err)
+		}
+		return
+	}
 	var agents v1alpha1.AgentInstanceList
 	if err := c.List(r.Context(), &agents, client.InNamespace(ns)); err != nil {
 		writeError(w, 500, err)
+		return
+	}
+	if preset.Spec.Attach == "required" && len(agents.Items) > 0 {
+		names := make([]string, 0, len(agents.Items))
+		for _, agent := range agents.Items {
+			names = append(names, agent.Spec.Name)
+		}
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "egress preset is required by every agent", "agents": names})
 		return
 	}
 	var users []string

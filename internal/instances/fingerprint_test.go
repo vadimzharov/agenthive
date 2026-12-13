@@ -499,3 +499,14 @@ func TestNodeSchedulingUpdateAvailableRoundTrip(t *testing.T) {
 		t.Fatalf("setting back on: update available %v, want none", ua.Reasons)
 	}
 }
+
+func TestAgentEgressPresetSelectionDoesNotAffectFingerprint(t *testing.T) {
+	base := StoredSpec{AgentType: AgentOpenCode, Mode: "persistent"}
+	selected := base
+	selected.EgressPresets = []string{"internet-only"}
+	before := computeRenderedWith(base, renderInputs{})
+	after := computeRenderedWith(selected, renderInputs{})
+	if !reflect.DeepEqual(before, after) {
+		t.Fatalf("egress-only change altered rendered fingerprint: before=%#v after=%#v", before, after)
+	}
+}
