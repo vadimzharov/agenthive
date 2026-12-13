@@ -125,6 +125,7 @@ export function NetworkPage() {
         preset={editing === "new" ? null : editing}
         onCancel={() => setEditing(null)}
         onSave={savePreset}
+        ciliumAvailable={!!network?.ciliumAvailable}
       />
     );
   }
