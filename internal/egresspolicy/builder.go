@@ -11,6 +11,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/util/intstr"
 )
 
@@ -36,13 +37,21 @@ type Input struct {
 // Build returns policies for the agent namespace and its optional sandbox
 // namespace. Required presets must already have been included in Presets.
 func Build(in Input) ([]*networkingv1.NetworkPolicy, error) {
+	policies, _, err := BuildObjects(in)
+	return policies, err
+}
+
+// BuildObjects also returns Cilium policies required to preserve kube-apiserver
+// access when Cilium's entity identity is needed alongside standard policies.
+func BuildObjects(in Input) ([]*networkingv1.NetworkPolicy, []*unstructured.Unstructured, error) {
 	if in.Namespace == "" {
-		return nil, fmt.Errorf("namespace is required")
+		return nil, nil, fmt.Errorf("namespace is required")
 	}
 	policies := []*networkingv1.NetworkPolicy{
 		policy(in.Namespace, "default-deny-egress", nil, nil),
 		policy(in.Namespace, "allow-egress-same-namespace", []networkingv1.NetworkPolicyEgressRule{{To: []networkingv1.NetworkPolicyPeer{{PodSelector: &metav1.LabelSelector{}}}}}, nil),
 	}
+	var ciliumPolicies []*unstructured.Unstructured
 	if in.DNSNamespaceSelector != nil && in.DNSPodSelector != nil {
 		policies = append(policies, policy(in.Namespace, "egress-allow-dns", []networkingv1.NetworkPolicyEgressRule{{
 			To:    []networkingv1.NetworkPolicyPeer{{NamespaceSelector: in.DNSNamespaceSelector, PodSelector: in.DNSPodSelector}},
@@ -61,17 +70,37 @@ func Build(in Input) ([]*networkingv1.NetworkPolicy, error) {
 				rule.To = append(rule.To, networkingv1.NetworkPolicyPeer{IPBlock: &networkingv1.IPBlock{CIDR: p.String()}})
 			}
 			if len(rule.To) == 0 {
-				return nil, fmt.Errorf("capability %q requires kube-apiserver endpoints", req.Capability)
+				return nil, nil, fmt.Errorf("capability %q requires kube-apiserver endpoints", req.Capability)
 			}
 			for _, p := range req.Ports {
 				rule.Ports = append(rule.Ports, port(p.Protocol, p.Port))
 			}
-			policies = append(policies, policy(in.Namespace, "allow-egress-cap-"+req.Capability, []networkingv1.NetworkPolicyEgressRule{rule}, map[string]string{CapabilityLabel: req.Capability}))
+			name := "allow-egress-cap-" + req.Capability
+			policies = append(policies, policy(in.Namespace, name, []networkingv1.NetworkPolicyEgressRule{rule}, map[string]string{CapabilityLabel: req.Capability}))
+			if in.Cilium {
+				ports := make([]any, 0, len(req.Ports))
+				for _, p := range req.Ports {
+					protocol := p.Protocol
+					if protocol == "" {
+						protocol = corev1.ProtocolTCP
+					}
+					ports = append(ports, map[string]any{"port": fmt.Sprint(p.Port), "protocol": string(protocol)})
+				}
+				toPorts := []any{}
+				if len(ports) > 0 {
+					toPorts = append(toPorts, map[string]any{"ports": ports})
+				}
+				ciliumPolicies = append(ciliumPolicies, &unstructured.Unstructured{Object: map[string]any{
+					"apiVersion": "cilium.io/v2", "kind": "CiliumNetworkPolicy",
+					"metadata": map[string]any{"name": name, "namespace": in.Namespace, "labels": map[string]any{ManagedLabel: ManagedValue, "app.kubernetes.io/managed-by": "agenthive", CapabilityLabel: req.Capability}},
+					"spec":     map[string]any{"endpointSelector": map[string]any{}, "egress": []any{map[string]any{"toEntities": []any{"kube-apiserver"}, "toPorts": toPorts}}},
+				}})
+			}
 			continue
 		}
 		peer, err := requirementPeer(req)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		ports := make([]networkingv1.NetworkPolicyPort, 0, len(req.Ports))
 		for _, p := range req.Ports {
@@ -100,7 +129,7 @@ func Build(in Input) ([]*networkingv1.NetworkPolicy, error) {
 			policies = append(policies, policy(in.SandboxNamespace, "allow-egress-preset-"+name, in.Presets[name], map[string]string{PresetLabel: name}))
 		}
 	}
-	return policies, nil
+	return policies, ciliumPolicies, nil
 }
 
 func policy(ns, name string, egress []networkingv1.NetworkPolicyEgressRule, extra map[string]string) *networkingv1.NetworkPolicy {

@@ -8,6 +8,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
 func TestBuildRestrictedPolicies(t *testing.T) {
@@ -46,6 +47,52 @@ func TestBuildRestrictedPolicies(t *testing.T) {
 	}
 	if got := byName["allow-egress-preset-internet"].Spec.Egress[0].To[0].IPBlock.Except; len(got) != 1 || got[0] != "10.0.0.0/8" {
 		t.Fatalf("preset rule lost: %#v", got)
+	}
+}
+
+func TestBuildKubeAPIServerPairing(t *testing.T) {
+	req := egressrequirements.Requirement{Capability: "k8s-sandbox", Workload: egressrequirements.AgentWorkload, Target: egressrequirements.Target{Kind: egressrequirements.KubeAPIServerTarget}, Ports: []egressrequirements.Port{{Protocol: corev1.ProtocolTCP, Port: 6443}}}
+	in := Input{Namespace: "hive-test", KubeAPIServerIPs: []netip.Prefix{netip.MustParsePrefix("192.0.2.7/32"), netip.MustParsePrefix("2001:db8::7/128")}, Capabilities: []egressrequirements.Requirement{req}}
+	policies, cnps, err := BuildObjects(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var np *networkingv1.NetworkPolicy
+	for _, p := range policies {
+		if p.Name == "allow-egress-cap-k8s-sandbox" {
+			np = p
+		}
+	}
+	if np == nil || len(np.Spec.Egress[0].To) != 2 || np.Spec.Egress[0].Ports[0].Port.IntVal != 6443 {
+		t.Fatalf("unexpected standard policy: %#v", np)
+	}
+	if len(cnps) != 0 {
+		t.Fatalf("Cilium off produced policies: %#v", cnps)
+	}
+	in.Cilium = true
+	_, cnps, err = BuildObjects(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cnps) != 1 {
+		t.Fatalf("got %d Cilium policies", len(cnps))
+	}
+	c := cnps[0]
+	if c.GetName() != "allow-egress-cap-k8s-sandbox" || c.GetLabels()[CapabilityLabel] != "k8s-sandbox" {
+		t.Fatalf("unexpected CNP identity: %#v", c.Object)
+	}
+	egress, found, err := unstructured.NestedSlice(c.Object, "spec", "egress")
+	if err != nil || !found || len(egress) != 1 {
+		t.Fatalf("egress=%v found=%v err=%v", egress, found, err)
+	}
+	entry := egress[0].(map[string]any)
+	got, found, err := unstructured.NestedStringSlice(entry, "toEntities")
+	if err != nil || !found || len(got) != 1 || got[0] != "kube-apiserver" {
+		t.Fatalf("toEntities=%v found=%v err=%v", got, found, err)
+	}
+	toPorts, found, err := unstructured.NestedSlice(entry, "toPorts")
+	if err != nil || !found || len(toPorts) != 1 {
+		t.Fatalf("toPorts=%v found=%v err=%v", toPorts, found, err)
 	}
 }
 
