@@ -22,6 +22,34 @@ import (
 	k8stesting "k8s.io/client-go/testing"
 )
 
+func TestCiliumDiscoveryTransitions(t *testing.T) {
+	if !ciliumStateChanged(false, false, false) || ciliumStateChanged(true, true, true) || !ciliumStateChanged(true, true, false) {
+		t.Fatal("Cilium discovery change detection is incorrect")
+	}
+	present := &metav1.APIResourceList{APIResources: []metav1.APIResource{{Name: "ciliumnetworkpolicies"}}}
+	absent := &metav1.APIResourceList{APIResources: []metav1.APIResource{{Name: "ciliumendpoints"}}}
+	available := false
+	confirmed, next := ciliumDiscoveryState(present, nil, available)
+	if !confirmed || !next {
+		t.Fatal("present discovery did not enable Cilium")
+	}
+	available = next
+	confirmed, next = ciliumDiscoveryState(nil, fmt.Errorf("temporary discovery error"), available)
+	if confirmed || !next {
+		t.Fatal("transient failure did not retain last known state")
+	}
+	available = next
+	confirmed, next = ciliumDiscoveryState(absent, nil, available)
+	if !confirmed || next {
+		t.Fatal("confirmed absence did not disable Cilium")
+	}
+	available = next
+	confirmed, next = ciliumDiscoveryState(present, nil, available)
+	if !confirmed || !next {
+		t.Fatal("restored discovery did not re-enable Cilium")
+	}
+}
+
 func newTestProvisionerNP(t testing.TB, authMode, initialMode, _ string, ciliumCRD bool) (*Provisioner, *fake.Clientset) {
 	t.Helper()
 	client := fake.NewSimpleClientset()
