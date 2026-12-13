@@ -50,8 +50,8 @@ ClusterRoles, so the agent can't escalate its own privileges.
   deployed workloads can communicate with the agent.
 - Under **Restricted** egress, the sandbox namespace receives the same
   egress presets as the agent namespace. The capability's internal
-  connections (agent to kube-apiserver, agent to sandbox namespace) are
-  always allowed.
+  connections are always allowed: the agent to the kube-apiserver (TCP
+  6443) and the agent to the sandbox namespace.
 - When AgentHive metrics are enabled, CPU and memory usage from all sandbox
   pods is summed into one Sandbox series on the agent's Metrics tab. Its limit
   line comes from the sandbox ResourceQuota; see [agent metrics](../agent-page.md#metrics).

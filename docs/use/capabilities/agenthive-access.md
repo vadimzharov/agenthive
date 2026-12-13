@@ -63,6 +63,16 @@ agent reaches AgentHive through the internal HTTPS listener
 - Deleting the parent cascades to children. The delete preflight refuses
   to cascade when any child has deletion protection enabled.
 
+## Egress presets for children
+
+When the fleet **Agent egress** switch is **Restricted**, the parent's
+edit dialog shows **Egress presets children may use** on the Network
+step. It defaults to the parent's own presets. A child agent created
+without `egressPresets` gets this list; one created with `egressPresets`
+must name only presets from the list, or the request is refused.
+Required presets also apply to children. See
+[Agent egress presets](../../admin/network.md#agent-egress-presets).
+
 ## Fleet settings
 
 Admins configure the AgentHive access capability on the Harness page
