@@ -3,7 +3,7 @@ apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
   annotations:
-    controller-gen.kubebuilder.io/version: v0.17.3
+    controller-gen.kubebuilder.io/version: v0.23.0
     helm.sh/resource-policy: keep
   name: agentdefinitions.agenthive.io
 spec:
@@ -82,7 +82,10 @@ spec:
                     fromAdapter:
                       type: boolean
                     mode:
-                      enum: [overlay, seed, replace]
+                      enum:
+                      - overlay
+                      - seed
+                      - replace
                       type: string
                     path:
                       type: string
@@ -91,6 +94,8 @@ spec:
                   - path
                   type: object
                 type: array
+              hint:
+                type: string
               hiveLabel:
                 maxLength: 6
                 type: string
@@ -102,8 +107,6 @@ spec:
                   baseImage:
                     type: string
                   image:
-                    type: string
-                  pullCredential:
                     type: string
                   npm:
                     properties:
@@ -124,12 +127,14 @@ spec:
                     required:
                     - package
                     - version
-                    - integrity
                     type: object
+                  pullCredential:
+                    type: string
                 type: object
                 x-kubernetes-validations:
                 - message: specify exactly one of image or npm, and npm requires baseImage
-                  rule: (has(self.image) && !has(self.npm) && !has(self.baseImage)) || (!has(self.image) && has(self.npm) && has(self.baseImage))
+                  rule: (has(self.image) && !has(self.npm) && !has(self.baseImage))
+                    || (!has(self.image) && has(self.npm) && has(self.baseImage))
               interactive:
                 properties:
                   terminal:
@@ -189,10 +194,12 @@ spec:
                 type: object
               modes:
                 items:
-                  enum: [persistent, task]
+                  enum:
+                  - persistent
+                  - task
                   type: string
                 type: array
-                minItems: 1
+                x-kubernetes-list-type: atomic
               paths:
                 properties:
                   config:
@@ -202,8 +209,10 @@ spec:
                   skills:
                     type: string
                   skillsMount:
-                    enum: [folder, files]
                     default: folder
+                    enum:
+                    - folder
+                    - files
                     type: string
                   uploads:
                     type: string
@@ -289,8 +298,6 @@ spec:
               summary:
                 minLength: 1
                 type: string
-              hint:
-                type: string
               task:
                 properties:
                   command:
@@ -306,7 +313,8 @@ spec:
                       fromOutput:
                         type: string
                       generate:
-                        enum: [uuid]
+                        enum:
+                        - uuid
                         type: string
                       resumeArgs:
                         properties:
@@ -315,10 +323,11 @@ spec:
                               type: string
                             type: array
                           position:
-                            enum: [end, afterFirst]
                             default: end
+                            enum:
+                            - end
+                            - afterFirst
                             type: string
-                        required: [args]
                         type: object
                       startArgs:
                         properties:
@@ -327,15 +336,18 @@ spec:
                               type: string
                             type: array
                           position:
-                            enum: [end, afterFirst]
                             default: end
+                            enum:
+                            - end
+                            - afterFirst
                             type: string
-                        required: [args]
                         type: object
                     type: object
                     x-kubernetes-validations:
                     - message: session must specify exactly one capture method
-                      rule: '(has(self.generate) ? 1 : 0) + (has(self.fromOutput) ? 1 : 0) + ((has(self.fromAdapter) && self.fromAdapter) ? 1 : 0) == 1'
+                      rule: '(has(self.generate) ? 1 : 0) + (has(self.fromOutput)
+                        ? 1 : 0) + ((has(self.fromAdapter) && self.fromAdapter) ?
+                        1 : 0) == 1'
                 required:
                 - command
                 type: object
@@ -418,9 +430,9 @@ spec:
                   - type
                   type: object
                 type: array
-              newerBuiltInAvailable:
-                type: boolean
               edited:
+                type: boolean
+              newerBuiltInAvailable:
                 type: boolean
               seededHash:
                 type: string

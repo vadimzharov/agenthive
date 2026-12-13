@@ -74,12 +74,6 @@ spec:
           metadata:
             type: object
           spec:
-            description: |-
-              AgentInstanceSpec is the desired state of an agent. Field names and JSON
-              keys follow the REST API (and the StoredSpec records they replace), so
-              the API's "spec" view and this object read the same.
-
-              Fields that only Create can set are immutable here too.
             properties:
               agentType:
                 description: AgentType is the id of a valid AgentDefinition.
@@ -109,7 +103,61 @@ spec:
                 items:
                   type: string
                 type: array
+              env:
+                description: Env is the ordered list of user supplied non-secret variables.
+                items:
+                  description: |-
+                    AgentInstanceSpec is the desired state of an agent. Field names and JSON
+                    keys follow the REST API (and the StoredSpec records they replace), so
+                    the API's "spec" view and this object read the same.
+
+                    Fields that only Create can set are immutable here too.
+
+                    EnvVarSpec stores an explicit custom environment variable.
+                  properties:
+                    name:
+                      type: string
+                    value:
+                      type: string
+                  required:
+                  - name
+                  - value
+                  type: object
+                  x-kubernetes-validations:
+                  - message: mode is immutable
+                    rule: has(self.mode) == has(oldSelf.mode) && (!has(self.mode)
+                      || self.mode == oldSelf.mode)
+                  - message: workloadName is immutable
+                    rule: has(self.workloadName) == has(oldSelf.workloadName) && (!has(self.workloadName)
+                      || self.workloadName == oldSelf.workloadName)
+                  - message: storageClassName is immutable
+                    rule: has(self.storageClassName) == has(oldSelf.storageClassName)
+                      && (!has(self.storageClassName) || self.storageClassName ==
+                      oldSelf.storageClassName)
+                  - message: taskInstructions can only change on a new task run
+                    rule: 'has(self.taskInstructions) == has(oldSelf.taskInstructions)
+                      && (!has(self.taskInstructions) || self.taskInstructions ==
+                      oldSelf.taskInstructions || (has(self.taskRun) ? self.taskRun
+                      : 0) > (has(oldSelf.taskRun) ? oldSelf.taskRun : 0))'
+                  - message: restoredConfigFrom is immutable
+                    rule: has(self.restoredConfigFrom) == has(oldSelf.restoredConfigFrom)
+                      && (!has(self.restoredConfigFrom) || self.restoredConfigFrom
+                      == oldSelf.restoredConfigFrom)
+                  - message: repos is immutable
+                    rule: has(self.repos) == has(oldSelf.repos) && (!has(self.repos)
+                      || self.repos == oldSelf.repos)
+                  - message: cloneIntoSubdir is immutable
+                    rule: (has(self.cloneIntoSubdir) && self.cloneIntoSubdir) == (has(oldSelf.cloneIntoSubdir)
+                      && oldSelf.cloneIntoSubdir)
+                  - message: namespace must be hive-<id>
+                    rule: self.namespace == 'hive-' + self.id
+                type: array
+                x-kubernetes-list-type: atomic
               envCredentialIds:
+                items:
+                  type: string
+                type: array
+              envCredentialNames:
                 items:
                   type: string
                 type: array
@@ -121,23 +169,6 @@ spec:
                 items:
                   type: string
                 type: array
-              env:
-                items:
-                  type: object
-                  required:
-                  - name
-                  - value
-                  properties:
-                    name:
-                      type: string
-                    value:
-                      type: string
-                type: array
-                x-kubernetes-list-type: atomic
-              envCredentialNames:
-                items:
-                  type: string
-                type: array
               id:
                 description: ID is the instance's immutable random ID, and this object's
                   name.
@@ -146,15 +177,6 @@ spec:
                 x-kubernetes-validations:
                 - message: id is immutable
                   rule: self == oldSelf
-              parentId:
-                description: ParentID is the immutable ID of the orchestrator that created this child.
-                type: string
-                x-kubernetes-validations:
-                - message: parentId is immutable
-                  rule: self == oldSelf
-              template:
-                description: Display-only name of the template used to create this instance.
-                type: string
               imageRepository:
                 type: string
               imageTag:
@@ -195,7 +217,7 @@ spec:
               nodeSelector:
                 additionalProperties:
                   type: string
-                description: NodeSelector controls pod scheduling (issue #793).
+                description: 'NodeSelector controls pod scheduling (issue #793).'
                 type: object
               opencodeConfigJson:
                 description: OpencodeConfigJSON is opencode.json's content (opencode
@@ -207,6 +229,13 @@ spec:
                   "proxy:uuid", "none:"). Set at create time from the caller's
                   identity. Empty means unowned (treated as "none:").
                 type: string
+              parentId:
+                description: ParentID is the immutable ID of the orchestrator that
+                  created this child.
+                type: string
+                x-kubernetes-validations:
+                - message: parentId is immutable
+                  rule: self == oldSelf
               readOnlyRootFilesystem:
                 description: ReadOnlyRootFilesystem makes supported agent and init
                   containers read-only.
@@ -269,6 +298,15 @@ spec:
                 type: string
               storageWorkspaceSize:
                 type: string
+              taskHandoff:
+                description: TaskHandoff configures the task-mode handoff contract
+                  for each run.
+                properties:
+                  enabled:
+                    type: boolean
+                  request:
+                    type: string
+                type: object
               taskInstructions:
                 description: |-
                   TaskInstructions is the prompt a task-mode instance runs. Immutable
@@ -281,24 +319,15 @@ spec:
                   compatibility. Incremented by the rerun endpoint (issue #194). The controller uses it to distinguish
                   a new Job from the previous one and avoid stale-result races.
                 type: integer
-              taskHandoff:
-                description: Task-mode handoff contract settings.
-                type: object
-                properties:
-                  enabled:
-                    type: boolean
-                  request:
-                    type: string
-                    maxLength: 2048
-              toolboxDisabled:
-                description: ToolboxDisabled runs the agent on the minimal runtime
-                  only (#102).
-                type: boolean
+              template:
+                description: Template is a display-only template name recorded at
+                  creation.
+                type: string
               tolerations:
-                description: Tolerations controls pod scheduling (issue #793).
+                description: 'Tolerations controls pod scheduling (issue #793).'
                 items:
-                  description: TolerationSpec stores a pod scheduling toleration
-                    (issue #793).
+                  description: 'TolerationSpec stores a pod scheduling toleration
+                    (issue #793).'
                   properties:
                     effect:
                       type: string
@@ -313,6 +342,10 @@ spec:
                       type: string
                   type: object
                 type: array
+              toolboxDisabled:
+                description: ToolboxDisabled runs the agent on the minimal runtime
+                  only (#102).
+                type: boolean
               toolsDeliveryMode:
                 description: |-
                   ToolsDeliveryMode is how the toolbox reaches the pod. Empty means
@@ -326,6 +359,12 @@ spec:
                 type: string
               toolsImageTag:
                 type: string
+              volumeClaimNames:
+                additionalProperties:
+                  type: string
+                description: VolumeClaimNames stores the PVC names managed for each
+                  persistent role.
+                type: object
               volumeRetentionPolicy:
                 description: |-
                   VolumeRetentionPolicy is "" / "delete" (PVs deleted with the
@@ -340,42 +379,12 @@ spec:
                   WorkloadName is the agent StatefulSet's name. Empty means the
                   pre-#38 fixed name. Immutable.
                 type: string
-              volumeClaimNames:
-                additionalProperties:
-                  type: string
-                type: object
             required:
             - agentType
             - id
             - name
             - namespace
             type: object
-            x-kubernetes-validations:
-            - message: mode is immutable
-              rule: has(self.mode) == has(oldSelf.mode) && (!has(self.mode) || self.mode
-                == oldSelf.mode)
-            - message: workloadName is immutable
-              rule: has(self.workloadName) == has(oldSelf.workloadName) && (!has(self.workloadName)
-                || self.workloadName == oldSelf.workloadName)
-            - message: storageClassName is immutable
-              rule: has(self.storageClassName) == has(oldSelf.storageClassName) &&
-                (!has(self.storageClassName) || self.storageClassName == oldSelf.storageClassName)
-            - message: taskInstructions can only change on a new task run
-              rule: 'has(self.taskInstructions) == has(oldSelf.taskInstructions) &&
-                (!has(self.taskInstructions) || self.taskInstructions == oldSelf.taskInstructions
-                || (has(self.taskRun) ? self.taskRun : 0) > (has(oldSelf.taskRun)
-                ? oldSelf.taskRun : 0))'
-            - message: restoredConfigFrom is immutable
-              rule: has(self.restoredConfigFrom) == has(oldSelf.restoredConfigFrom)
-                && (!has(self.restoredConfigFrom) || self.restoredConfigFrom == oldSelf.restoredConfigFrom)
-            - message: repos is immutable
-              rule: has(self.repos) == has(oldSelf.repos) && (!has(self.repos) ||
-                self.repos == oldSelf.repos)
-            - message: cloneIntoSubdir is immutable
-              rule: (has(self.cloneIntoSubdir) && self.cloneIntoSubdir) == (has(oldSelf.cloneIntoSubdir)
-                && oldSelf.cloneIntoSubdir)
-            - message: namespace must be hive-<id>
-              rule: self.namespace == 'hive-' + self.id
           status:
             description: |-
               AgentInstanceStatus is the observed state, written by AgentHive (the
@@ -729,6 +738,21 @@ spec:
               taskCompletedAt:
                 format: date-time
                 type: string
+              taskHandoff:
+                description: TaskHandoff is the current task-mode run's compact handoff
+                  summary.
+                properties:
+                  outcome:
+                    type: string
+                  run:
+                    type: integer
+                  state:
+                    type: string
+                required:
+                - outcome
+                - run
+                - state
+                type: object
               taskStartedAt:
                 format: date-time
                 type: string
@@ -742,19 +766,6 @@ spec:
                 - Succeeded
                 - Failed
                 type: string
-              taskHandoff:
-                description: Compact handoff summary for the current task run.
-                type: object
-                properties:
-                  run:
-                    type: integer
-                  state:
-                    type: string
-                    enum: [pending, submitted, missing, invalid, disabled]
-                  outcome:
-                    type: string
-                    enum: [unspecified, completed, partial, blocked, failed]
-                required: [run, state, outcome]
               tasks:
                 description: Tasks contains the newest task-mode records, newest first.
                 items:
@@ -765,11 +776,23 @@ spec:
                     completedAt:
                       format: date-time
                       type: string
+                    continuedFrom:
+                      type: string
                     createdAt:
                       format: date-time
                       type: string
                     exitCode:
                       type: integer
+                    handoff:
+                      properties:
+                        outcome:
+                          type: string
+                        state:
+                          type: string
+                      required:
+                      - outcome
+                      - state
+                      type: object
                     id:
                       type: string
                     podUid:
@@ -778,24 +801,11 @@ spec:
                       type: string
                     queuedCount:
                       type: integer
-                    sessionId:
-                      type: string
-                    continuedFrom:
-                      type: string
-                    handoff:
-                      description: Task handoff status and reported outcome.
-                      type: object
-                      properties:
-                        state:
-                          type: string
-                          enum: [pending, submitted, missing, invalid, disabled]
-                        outcome:
-                          type: string
-                          enum: [unspecified, completed, partial, blocked, failed]
-                      required: [state, outcome]
                     reason:
                       type: string
                     requestedBy:
+                      type: string
+                    sessionId:
                       type: string
                     startedAt:
                       format: date-time
