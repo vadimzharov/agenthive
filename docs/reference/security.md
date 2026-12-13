@@ -716,16 +716,27 @@ kubectl label ns agenthive \
   RBAC for this, whether or not Cilium is installed. The deprecated chart
   value `networkPolicy.ciliumGatewayIngress` only affects the first seed of
   the setting (see above).
-- **Egress from instance namespaces is intentionally left open.** The
-  default-deny `NetworkPolicy` AgentHive applies only covers *ingress*
-  -- opencode needs outbound access to git remotes, package registries, and
-  whatever LLM API `opencode.json` points at, and a safe default egress
-  allowlist for that is cluster/provider-specific. This is a known
-  limitation. Consider adding a cluster-level egress NetworkPolicy to
-  restrict access to sensitive destinations such as the cloud metadata
-  service IP (e.g. `169.254.169.254`) or the Kubernetes API server, so
-  a compromised agent cannot easily pivot to cluster resources or cloud
-  APIs.
+- **Egress from instance namespaces is open by default.** The
+  default-deny `NetworkPolicy` AgentHive applies only covers *ingress*.
+  Agents need outbound access to git remotes, package registries, and
+  LLM APIs. The **Agent egress** switch on the **Network** page can
+  restrict outbound traffic with egress presets. See
+  [Agent egress presets](../admin/network.md#agent-egress-presets).
+
+  Under **Restricted**, each agent namespace gets a default-deny egress
+  policy, DNS access, the connections its capabilities need, and its
+  presets. The sandbox namespace receives the same rules. Every
+  capability keeps its internal connections (agent to buildkitd,
+  registry, kube-apiserver, AgentHive API, DNS) through separate allow
+  policies that presets cannot remove. Agents with no presets keep only
+  these internal connections.
+
+  The **EgressPreset** custom resource stores named, reusable lists of
+  egress allow rules. Built-in presets include **Internet only** (public
+  IPs except private ranges) and **Unrestricted** (all IPs). Admins write
+  rules as YAML (`NetworkPolicyEgressRule` objects) and can add Cilium-only
+  host-name rules. Attach modes (Required, Default, Optional) control how
+  presets reach agents. Preset changes apply live without restart.
 
 ### In-cluster HTTPS
 

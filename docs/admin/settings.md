@@ -39,7 +39,8 @@ The **Settings** page (admins only) holds fleet-wide settings.
   or restricted with Cilium) and the ingress peers allowed in. A save
   applies to every existing agent, sandbox and capability namespace at
   once. With `auth.mode: none`, the restricted modes are ignored and the
-  effective mode stays open. See [Network isolation](network.md).
+  effective mode stays open. See [Network isolation](network.md) and the
+  **Network** page for agent egress presets.
 
   ![The Network policy tile in Restricted mode with no peers, showing the no-peers warning and the auth.mode none notice](../images/settings-network-policy.png)
 

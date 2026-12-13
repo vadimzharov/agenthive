@@ -118,9 +118,10 @@ state, `/tmp`, and other `emptyDir` volumes) is ephemeral in both modes.
 ### Known gaps
 
 - **Egress is open by default.** The `NetworkPolicy` AgentHive applies only
-  covers ingress. Consider adding a cluster-level egress policy to restrict
-  access to sensitive destinations (cloud metadata service, Kubernetes API
-  server). See the [security model](security-model.md).
+  covers ingress. The **Network** page's **Agent egress** switch can
+  restrict outbound traffic with egress presets. See [Agent egress
+  presets](../admin/network.md#agent-egress-presets) for the switch and
+  preset catalog.
 - **No built-in auth in `none` mode.** `auth.mode=none` means no login and
   everyone is admin. Use `local`, `oidc` or `proxy` for anything beyond a single
   trusted workstation.
@@ -224,7 +225,8 @@ Codex containers still have `node` and `npm` from the vendor
 `node:22-alpine` image, which may also supply other binaries (e.g. `curl`)
 that AgentHive cannot remove from a vendor image. No git, ssh, compilers,
 or kubectl from AgentHive's toolbox. This is a capability limit, not an
-isolation boundary — the agent still runs code and egress is open.
+isolation boundary — the agent still runs code. Egress is open by default;
+use egress presets to restrict it.
 
 **App developer.** Repository with an SSH deploy key, buildkitd, and registry
 enabled. The agent can clone code, build images, and push to an isolated
@@ -253,10 +255,10 @@ namespaces relies on `NetworkPolicy` enforcement, which is CNI-dependent.
 
 | Threat | What AgentHive does | What is still on you |
 |---|---|---|
-| Agent escapes its namespace | Namespace isolation, PSA `restricted`, default-deny ingress, no K8s API access by default. These are defenses, not absolute barriers against escape. | Egress is open by default; add an egress NetworkPolicy. Namespace escape remains possible (e.g. privileged host PID, kernel exploits). Egress restrictions alone do not prevent a namespace escape. |
+| Agent escapes its namespace | Namespace isolation, PSA `restricted`, default-deny ingress, no K8s API access by default. These are defenses, not absolute barriers against escape. | Egress presets limit where a non-escaped agent can connect, but egress restrictions alone do not prevent a namespace escape. Namespace escape remains possible (e.g. privileged host PID, kernel exploits). |
 | Agent reads another agent's secrets | Per-instance namespace, scoped NetworkPolicies, no cross-namespace access. Enforcement is CNI-dependent. | AgentHive's own SA can read all Kubernetes Secrets cluster-wide |
 | Compromised AgentHive backend | Non-root Kubernetes Deployment, read-only root filesystem | AgentHive SA has broad permissions; compromising it is effectively equivalent to compromising the cluster |
-| Prompt injection → exfiltration over network | Credentials attached per-need, not globally | Egress is open; add egress policy to block cloud metadata IPs and sensitive destinations |
+| Prompt injection → exfiltration over network | Credentials attached per-need, not globally | Use egress presets on the **Network** page to limit where agents can connect |
 | Compromised browser sidecar | UID 1000, read-only root FS, all capabilities dropped, no K8s token | Same network namespace as the agent pod; can reach whatever the agent can reach |
 | Skill instructions influence agent actions | Skills are instructions only, no extra privileges | Skill instructions can influence actions taken with existing permissions; review custom skills |
 | Credential leak via shared credential | Write-only from admin view, blocked from deletion while attached | Attaching a shared credential copies its value into the instance's Kubernetes Secret; any user who attaches it can read the value from their agent's terminal |
