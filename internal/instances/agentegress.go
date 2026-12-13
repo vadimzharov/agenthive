@@ -231,6 +231,12 @@ func (p *Provisioner) applyEgress(ctx context.Context, spec StoredSpec) error {
 				break
 			}
 		}
+		if _, buildkitEnabled := spec.Capabilities["buildkit"]; buildkitEnabled {
+			if _, registryEnabled := spec.Capabilities["registry"]; registryEnabled {
+				registryNS := capabilityNamespaceName(spec.Namespace, "registry")
+				requirements = append(requirements, egressrequirements.Requirement{Capability: "buildkit-registry", Workload: egressrequirements.BuildkitWorkload, Target: egressrequirements.Target{Kind: egressrequirements.SelectorTarget, NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": registryNS}}, PodSelector: &metav1.LabelSelector{}}, Ports: []egressrequirements.Port{{Protocol: "TCP", Port: 5000}}})
+			}
+		}
 		buildPresets := map[string][]networkingv1.NetworkPolicyEgressRule{}
 		if raw := spec.Capabilities["buildkit"]; len(raw) > 0 {
 			var config struct {
