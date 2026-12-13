@@ -698,6 +698,29 @@ check_spec_subset() {
     ' <<<"$response" >/dev/null 2>&1
 }
 
+# exec_check_file runs `test -f <path>` inside a container via kubectl exec
+# and returns one of three outcomes:
+#   "present"  — the file exists (test -f returned 0)
+#   "absent"   — the file does not exist (test -f returned 1)
+#   "error:<msg>" — the exec itself failed (container missing, pod not
+#                   running, kubectl error, or exit code other than 0/1)
+# Args: <namespace> <pod> <container> <path>
+exec_check_file() {
+    local ns=$1 pod=$2 container=$3 path=$4
+    local output rc
+    output=$(kubectl exec -n "$ns" "$pod" -c "$container" -- test -f "$path" 2>&1) && rc=0 || rc=$?
+    if [[ $rc -eq 0 ]]; then
+        printf 'present'
+    elif [[ $rc -eq 1 ]]; then
+        printf 'absent'
+    else
+        # Sanitise the error message (remove paths, truncate).
+        local msg
+        msg=$(printf '%s' "$output" | sed -E 's|/[^ ]*|/path|g' | tr '\n' ' ' | cut -c1-120)
+        printf 'error:%s' "$msg"
+    fi
+}
+
 check_psa() {
     local id=$1 expected=$2 actual
     actual=$(kubectl get namespace "hive-$id" -o jsonpath='{.metadata.labels.pod-security\.kubernetes\.io/enforce}' 2>/dev/null || true)
@@ -1000,8 +1023,10 @@ run_capability_row() {
         web-share) capability=web-share ;;
         *) fail_row "$row" "$((SECONDS-start))s" "unknown capability selector $field"; return 0 ;;
     esac
-    payload=$(jq -n --arg name "$PREFIX-$row" --arg agent "$agent" --arg capability "$capability" \
-        '{name:$name,agentType:$agent,capabilities:{toolbox:{},($capability):{}}}')
+    local extra_caps='{}'
+    [[ "$field" == "k8s-sandbox" ]] && extra_caps='{"browser":{"web":{"external":true}}}'
+    payload=$(jq -n --arg name "$PREFIX-$row" --arg agent "$agent" --arg capability "$capability" --argjson extra "$extra_caps" \
+        '{name:$name,agentType:$agent,capabilities:({toolbox:{},($capability):{}} + $extra)}')
     if ! instance=$(create_instance "$payload"); then
         fail_row "$row" "$((SECONDS-start))s" "$(create_failure_detail 'create, wait, or spec check failed')"
         cleanup_row_ids "$row"
@@ -1037,22 +1062,40 @@ run_capability_row() {
             # Token isolation: agent container has the token, browser sidecar does not.
             local agent_pod
             agent_pod=$(kubectl get pods -n "hive-$id" -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
-            if [[ -n "$agent_pod" ]]; then
-                local agent_token browser_token
-                agent_token=$(kubectl exec -n "hive-$id" "$agent_pod" -c agent -- test -f /var/run/secrets/kubernetes.io/serviceaccount/token && echo yes || echo no 2>/dev/null || echo no)
-                if [[ "$agent_token" != "yes" ]]; then
+            if [[ -z "$agent_pod" ]]; then
+                fail_row "$row" "$((SECONDS-start))s" 'no agent pod found'
+                cleanup_row_ids "$row"
+                return 0
+            fi
+            local agent_token browser_token
+            agent_token=$(exec_check_file "hive-$id" "$agent_pod" agent /var/run/secrets/kubernetes.io/serviceaccount/token)
+            case "$agent_token" in
+                present) ;; # expected
+                absent)
                     fail_row "$row" "$((SECONDS-start))s" 'agent container missing SA token'
                     cleanup_row_ids "$row"
                     return 0
-                fi
-                # Check browser sidecar does NOT have the token.
-                browser_token=$(kubectl exec -n "hive-$id" "$agent_pod" -c browser -- test -f /var/run/secrets/kubernetes.io/serviceaccount/token && echo yes || echo no 2>/dev/null || echo no)
-                if [[ "$browser_token" == "yes" ]]; then
+                    ;;
+                error:*)
+                    fail_row "$row" "$((SECONDS-start))s" "exec error in agent container: ${agent_token#error:}"
+                    cleanup_row_ids "$row"
+                    return 0
+                    ;;
+            esac
+            browser_token=$(exec_check_file "hive-$id" "$agent_pod" browser /var/run/secrets/kubernetes.io/serviceaccount/token)
+            case "$browser_token" in
+                absent) ;; # expected
+                present)
                     fail_row "$row" "$((SECONDS-start))s" 'browser sidecar has SA token (should not)'
                     cleanup_row_ids "$row"
                     return 0
-                fi
-            fi
+                    ;;
+                error:*)
+                    fail_row "$row" "$((SECONDS-start))s" "exec error in browser container: ${browser_token#error:}"
+                    cleanup_row_ids "$row"
+                    return 0
+                    ;;
+            esac
             ;;
         code-server)
             # Check code-server pod exists. kubectl succeeds for an empty list.
@@ -3139,6 +3182,153 @@ v0.5.2")
     wait_buildkit_ready b1 '{"phase":"Degraded","message":"buildkitd: running, not ready yet"}' >/dev/null && _wbr=ok || _wbr=fail
     assert_eq 'BuildKit wait fails when the agent cannot be fetched' fail "$_wbr"
     unset -f sleep
+
+    # ---- exec_check_file self-tests ----
+    # Simulate exec via kubectl override.
+    # Case 1: file present (test -f returns 0)
+    kubectl() { [[ "$*" == *"test -f /path/to/token"* ]] && return 0; return 0; }
+    assert_eq 'exec_check_file: file present' present "$(exec_check_file ns pod agent /path/to/token)"
+
+    # Case 2: file absent (test -f returns 1)
+    kubectl() { [[ "$*" == *"test -f /path/to/token"* ]] && return 1; return 0; }
+    assert_eq 'exec_check_file: file absent' absent "$(exec_check_file ns pod browser /path/to/token)"
+
+    # Case 3: exec error (exit code 127 — container not valid)
+    kubectl() { printf 'error: container "browser" is not valid: container browser not found' >&2; return 127; }
+    local _ecf_result
+    _ecf_result=$(exec_check_file ns pod browser /path/to/token)
+    [[ "$_ecf_result" == error:* ]] && {
+        printf 'PASS exec_check_file: exec error detected (container not valid)\n'
+        count=$((count + 1))
+    } || {
+        selftest_fail "exec_check_file: exec error not detected, got: $_ecf_result"
+    }
+
+    # Case 4: exec error (exit code 126 — permission denied)
+    kubectl() { printf 'permission denied' >&2; return 126; }
+    _ecf_result=$(exec_check_file ns pod agent /path/to/token)
+    [[ "$_ecf_result" == error:* ]] && {
+        printf 'PASS exec_check_file: exec error detected (non-zero exit)\n'
+        count=$((count + 1))
+    } || {
+        selftest_fail "exec_check_file: exec error not detected for exit 126, got: $_ecf_result"
+    }
+
+    # ---- sandbox row self-tests (full run_capability_row with fake kubectl) ----
+    # These test the sandbox row's flow: good case, browser-missing→FAIL,
+    # token-in-browser→FAIL, exec-error-in-agent→FAIL.
+    RESULTS=()
+    FAILURES=0
+    CURRENT_ROW=create-sandbox
+    PREFIX=st-sandbox
+    STATE_PATH=$(mktemp "${TMPDIR:-/tmp}/release-smoke-sandbox.XXXXXX")
+    printf '{"prefix":"st-sandbox","ids":[]}\n' >"$STATE_PATH"
+    CREATE_FAILURE_FILE=$(mktemp "${TMPDIR:-/tmp}/release-smoke-sandbox-fail.XXXXXX")
+
+    # Good case: sandbox ns exists, agent token present, browser token absent.
+    _sandbox_exec_call=0
+    kubectl() {
+        if [[ "$1" == "get" && "$2" == "namespace" ]]; then
+            return 0
+        elif [[ "$1" == "get" && "$2" == "pods" ]]; then
+            printf 'sandbox-agent-0'
+            return 0
+        elif [[ "$1" == "exec" ]]; then
+            _sandbox_exec_call=$((_sandbox_exec_call + 1))
+            case "$_sandbox_exec_call" in
+                1) return 0 ;; # agent: test -f → 0 (present)
+                2) return 1 ;; # browser: test -f → 1 (absent)
+            esac
+        fi
+        return 0
+    }
+    create_instance() { printf '{"spec":{"id":"st-sb-1","name":"test"}}'; return 0; }
+    check_health() { return 0; }
+    cleanup_row_ids() { return 0; }
+    run_capability_row create-sandbox k8s-sandbox
+    [[ "${RESULTS[0]}" == *'| create-sandbox | PASS |'* ]] && {
+        printf 'PASS sandbox row: good case (agent token present, browser absent)\n'
+        count=$((count + 1))
+    } || {
+        selftest_fail "sandbox row good case: ${RESULTS[0]}"
+    }
+
+    # Negative: browser container missing → exec error → FAIL
+    RESULTS=(); FAILURES=0
+    _sandbox_exec_call=0
+    kubectl() {
+        if [[ "$1" == "get" && "$2" == "namespace" ]]; then return 0; fi
+        if [[ "$1" == "get" && "$2" == "pods" ]]; then printf 'sandbox-agent-0'; return 0; fi
+        if [[ "$1" == "exec" ]]; then
+            _sandbox_exec_call=$((_sandbox_exec_call + 1))
+            case "$_sandbox_exec_call" in
+                1) return 0 ;; # agent: present
+                2) printf 'error: container "browser" is not valid: container browser not found' >&2; return 127 ;; # browser: exec error
+            esac
+        fi
+        return 0
+    }
+    run_capability_row create-sandbox k8s-sandbox
+    [[ "${RESULTS[0]}" == *'| create-sandbox | FAIL |'* ]] && {
+        printf 'PASS sandbox row: browser container missing → FAIL\n'
+        count=$((count + 1))
+    } || {
+        selftest_fail "sandbox row browser missing: ${RESULTS[0]}"
+    }
+
+    # Negative: token present in browser → FAIL
+    RESULTS=(); FAILURES=0
+    _sandbox_exec_call=0
+    kubectl() {
+        if [[ "$1" == "get" && "$2" == "namespace" ]]; then return 0; fi
+        if [[ "$1" == "get" && "$2" == "pods" ]]; then printf 'sandbox-agent-0'; return 0; fi
+        if [[ "$1" == "exec" ]]; then
+            _sandbox_exec_call=$((_sandbox_exec_call + 1))
+            case "$_sandbox_exec_call" in
+                1) return 0 ;; # agent: present
+                2) return 0 ;; # browser: present (should be absent)
+            esac
+        fi
+        return 0
+    }
+    run_capability_row create-sandbox k8s-sandbox
+    [[ "${RESULTS[0]}" == *'| create-sandbox | FAIL |'* ]] && {
+        printf 'PASS sandbox row: token in browser → FAIL\n'
+        count=$((count + 1))
+    } || {
+        selftest_fail "sandbox row token in browser: ${RESULTS[0]}"
+    }
+
+    # Negative: exec error in agent container → FAIL (not "no token")
+    RESULTS=(); FAILURES=0
+    _sandbox_exec_call=0
+    kubectl() {
+        if [[ "$1" == "get" && "$2" == "namespace" ]]; then return 0; fi
+        if [[ "$1" == "get" && "$2" == "pods" ]]; then printf 'sandbox-agent-0'; return 0; fi
+        if [[ "$1" == "exec" ]]; then
+            printf 'error: pod sandbox-agent-0 is not running' >&2; return 128
+        fi
+        return 0
+    }
+    run_capability_row create-sandbox k8s-sandbox
+    [[ "${RESULTS[0]}" == *'| create-sandbox | FAIL |'* ]] && {
+        printf 'PASS sandbox row: exec error in agent → FAIL\n'
+        count=$((count + 1))
+    } || {
+        selftest_fail "sandbox row exec error agent: ${RESULTS[0]}"
+    }
+    [[ "${RESULTS[0]}" == *'exec error'* ]] && {
+        printf 'PASS sandbox row: exec error message in detail\n'
+        count=$((count + 1))
+    } || {
+        selftest_fail "sandbox row exec error detail missing: ${RESULTS[0]}"
+    }
+
+    unset -f kubectl create_instance check_health cleanup_row_ids
+    rm -f "$STATE_PATH" "$STATE_PATH-row-create-sandbox.ids" "$CREATE_FAILURE_FILE"
+    CREATE_FAILURE_FILE=""
+    STATE_PATH=""
+    CURRENT_ROW=""
 
     printf '\nSelf-tests: %s passed, %s failure(s)\n' "$count" "$_st_fails"
     (( _st_fails == 0 )) || return 1
