@@ -308,6 +308,7 @@ func (c CatalogCapability) DescribeForCatalog(isAdmin bool, gating UserFieldGati
 		info.Skill = &SkillInfo{Name: "buildkitd"}
 		info.Settings = []SettingSchema{
 			{Key: "registryCredentialIds", Type: "credentialRefs", CredentialType: "registry", Label: "Registry credentials"},
+			{Key: "buildEgressPresets", Type: "stringArray", Default: json.RawMessage(`[]`), Label: "Build egress presets", Help: "Egress presets applied only to the build namespace."},
 		}
 		info.FleetSettings = []SettingSchema{
 			{Key: "image", Type: "image", Default: json.RawMessage(`{"repository":"` + defaultBuildkitRepository + `","tag":"` + defaultBuildkitTag + `"}`)},
@@ -316,6 +317,8 @@ func (c CatalogCapability) DescribeForCatalog(isAdmin bool, gating UserFieldGati
 			{Key: "userNamespace", Type: "bool", Default: json.RawMessage("true")},
 			{Key: "runtimeClassName", Type: "string", Label: "Runtime class (kata)"},
 			{Key: "label", Type: "string", Default: json.RawMessage(`"` + defaultBuildkitLabel + `"`), Label: "Hive label", Max: intPtr(maxHexLabelLen)},
+			{Key: "defaultBuildEgressPresets", Type: "stringArray", Default: json.RawMessage(`["internet-only"]`), Label: "Default build egress presets"},
+			{Key: "ownersMayChangeBuildEgress", Type: "bool", Default: json.RawMessage(`false`), Label: "Allow owners to change build egress"},
 		}
 
 	case "k8s-sandbox":

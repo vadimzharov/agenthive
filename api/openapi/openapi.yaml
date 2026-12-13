@@ -127,7 +127,18 @@ paths:
         "403": {description: Request failed}
         "404": {description: Request failed}
         "500": {description: Request failed}
-        "409": {description: Preset is in use}
+        "409":
+          description: Preset is referenced by agents, build egress selections, child lists, or fleet defaults.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error: {type: string}
+                  agents: {type: array, items: {type: string}}
+                  buildEgress: {type: array, items: {type: string}}
+                  childrenLists: {type: array, items: {type: string}}
+                  fleetDefault: {type: boolean}
   /api/egress-presets/{name}/reset:
     post:
       operationId: resetEgressPreset
@@ -7995,7 +8006,7 @@ components:
         egressPresets:
           type: [array, 'null']
           items: { type: string }
-          description: Optional egress preset names to attach to this agent.
+          description: Optional egress preset names. For an instance-key child, omission inherits its parent's childEgressPresets and supplied names must be within that list; required presets still apply separately.
         capabilities:
           type: object
           additionalProperties: true
@@ -8012,7 +8023,7 @@ components:
             terminal with its surface under `tty`; `buildkit` runs buildkitd
             in a separate `hive-<id>-build` namespace, and
             `registryCredentialIds` attaches registry credentials for pushes;
-            `agenthive-access` accepts `maxChildren` and `children`, whose shape is `{source: any|templates, templates: [template-id, ...]}`; `templates` mode requires at least one template available to the agent owner. `registry` is an in-namespace unauthenticated registry;
+            `buildkit.buildEgressPresets` selects presets for the build namespace only. The buildkit fleet settings `defaultBuildEgressPresets` (default `["internet-only"]`) and `ownersMayChangeBuildEgress` (default `false`) control its default and owner edits. Required presets do not apply to build namespaces. `agenthive-access` accepts `maxChildren`, `children`, and `childEgressPresets`; the child list defaults to the parent's chosen egress presets and bounds child selections made through its instance key. `children` has shape `{source: any|templates, templates: [template-id, ...]}`; `templates` mode requires at least one template available to the agent owner. `registry` is an in-namespace unauthenticated registry;
             `k8s-sandbox` grants the scoped sandbox role; `k8s-awareness`
             adds a skill. Example:
             `{"toolbox": {}, "browser": {"web": {"external": true, "host": "b.example.com"}}, "buildkit": {"registryCredentialIds": ["<credential-id>"]}}`.
@@ -10795,7 +10806,7 @@ components:
       additionalProperties: false
     EgressPreset:
       type: object
-      description: Reusable additions to the egress allowed for an agent.
+      description: Reusable additions to the egress allowed for an agent. Deletion returns 409 with each reference kind, including buildEgress, childrenLists, and fleetDefault.
       properties:
         name: { type: string }
         displayName: { type: string }

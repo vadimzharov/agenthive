@@ -1,0 +1,81 @@
+package apiserver
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+
+	"github.com/vadimzharov/agenthive/internal/instances"
+)
+
+func (s *Server) validateBuildEgressOverride(w http.ResponseWriter, r *http.Request, caps map[string]json.RawMessage) bool {
+	raw, enabled := caps["buildkit"]
+	if !enabled || len(raw) == 0 {
+		return true
+	}
+	var settings map[string]json.RawMessage
+	if json.Unmarshal(raw, &settings) != nil {
+		return true
+	} // provisioner returns the structured validation error
+	if _, specified := settings["buildEgressPresets"]; !specified {
+		return true
+	}
+	identity := identityFromContext(r.Context())
+	if identity.Role == "admin" {
+		return true
+	}
+	_, allowed, err := s.agentSettings.BuildEgressFleetSettings(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return false
+	}
+	if !allowed {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "owners may not change build egress presets"})
+		return false
+	}
+	return true
+}
+
+// applyChildEgressPolicy limits instance-key creates to the parent's configured
+// child list. The API key identity carries the parent instance ID; resolution
+// is backed by provisionerInstanceKeyResolver (instance_key_resolver.go).
+func (s *Server) applyChildEgressPolicy(w http.ResponseWriter, r *http.Request, req *instances.CreateRequest) bool {
+	parent, err := s.provisioner.GetStoredSpecByID(r.Context(), req.ParentID)
+	if err != nil {
+		writeError(w, http.StatusForbidden, err)
+		return false
+	}
+	raw, enabled := parent.Capabilities["agenthive-access"]
+	if !enabled {
+		writeError(w, http.StatusForbidden, fmt.Errorf("parent agent does not have agenthive-access enabled"))
+		return false
+	}
+	var config struct {
+		ChildEgressPresets []string `json:"childEgressPresets"`
+	}
+	_ = json.Unmarshal(raw, &config)
+	allowed := config.ChildEgressPresets
+	if allowed == nil {
+		allowed = parent.EgressPresets
+	}
+	if req.EgressPresets == nil {
+		selected := append([]string(nil), allowed...)
+		req.EgressPresets = &selected
+		return true
+	}
+	allowedSet := make(map[string]bool, len(allowed))
+	for _, name := range allowed {
+		allowedSet[name] = true
+	}
+	var rejected []string
+	for _, name := range *req.EgressPresets {
+		if !allowedSet[name] {
+			rejected = append(rejected, name)
+		}
+	}
+	if len(rejected) != 0 {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "child egress presets are outside the parent's allowed list", "presets": rejected})
+		return false
+	}
+	return true
+}

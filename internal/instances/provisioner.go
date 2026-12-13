@@ -690,6 +690,30 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	if err != nil {
 		return nil, err
 	}
+	if raw, enabled := spec.Capabilities["buildkit"]; enabled {
+		var config map[string]json.RawMessage
+		if len(raw) > 0 && string(raw) != "null" {
+			_ = json.Unmarshal(raw, &config)
+		}
+		if _, specified := config["buildEgressPresets"]; !specified {
+			defaults, _, settingsErr := p.agentSettings.BuildEgressFleetSettings(ctx)
+			if settingsErr != nil {
+				return nil, settingsErr
+			}
+			encoded, _ := json.Marshal(defaults)
+			config["buildEgressPresets"] = encoded
+		}
+		var selected []string
+		if value := config["buildEgressPresets"]; len(value) > 0 {
+			_ = json.Unmarshal(value, &selected)
+		}
+		if err := p.validateEgressPresetSelection(ctx, selected); err != nil {
+			return nil, err
+		}
+		encoded, _ := json.Marshal(config)
+		spec.Capabilities["buildkit"] = encoded
+	}
+	defaultChildEgressPresets(&spec)
 	if _, err := syncTerminalTTYIngressHost(agentType, &req.IngressHost, req.Capabilities, nil); err != nil {
 		return nil, err
 	}
@@ -1480,6 +1504,7 @@ func (p *Provisioner) CheckUpdateAvailable(ctx context.Context, id string, req U
 		}
 		normalizeCapabilities(&proposed)
 	}
+	defaultChildEgressPresets(&proposed)
 	if err := p.validateAgentHiveAccessSettings(ctx, proposed.Capabilities); err != nil {
 		return checkCreateWarnings{}, err
 	}
@@ -2760,6 +2785,16 @@ func (p *Provisioner) validateAgentHiveAccessSettings(ctx context.Context, capab
 	}
 	for key := range settings {
 		if key != "maxChildren" {
+			if key == "childEgressPresets" {
+				var names []string
+				if err := json.Unmarshal(settings[key], &names); err != nil {
+					return fmt.Errorf("agenthive-access childEgressPresets must be an array of names")
+				}
+				if err := p.validateEgressPresetSelection(ctx, names); err != nil {
+					return err
+				}
+				continue
+			}
 			if key == "children" {
 				var children struct {
 					Source    string   `json:"source"`

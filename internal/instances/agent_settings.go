@@ -2245,6 +2245,8 @@ func (s *AgentSettingsStore) PatchCapabilityFleetSettings(ctx context.Context, p
 		"capability.agenthive-access.maxChildrenLimit":   true,
 		"capability.agenthive-access.finishedChildTTL":   true,
 		"capability.agenthive-access.apiURL":             true,
+		"capability.buildkit.defaultBuildEgressPresets":  true,
+		"capability.buildkit.ownersMayChangeBuildEgress": true,
 	}
 	for key := range patches {
 		if !allowed[key] {
@@ -2256,6 +2258,23 @@ func (s *AgentSettingsStore) PatchCapabilityFleetSettings(ctx context.Context, p
 			data[key] = value
 		}
 	})
+}
+
+// BuildEgressFleetSettings returns the configured build-only preset defaults
+// and owner override flag. Unset values preserve the documented defaults.
+func (s *AgentSettingsStore) BuildEgressFleetSettings(ctx context.Context) ([]string, bool, error) {
+	data, err := s.rawOverrides(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	defaults := []string{"internet-only"}
+	if raw := data["capability.buildkit.defaultBuildEgressPresets"]; raw != "" {
+		if err := json.Unmarshal([]byte(raw), &defaults); err != nil {
+			return nil, false, fmt.Errorf("decoding build egress defaults: %w", err)
+		}
+	}
+	owners := data["capability.buildkit.ownersMayChangeBuildEgress"] == "true"
+	return defaults, owners, nil
 }
 
 // GetExtensionFleetSettings returns the fleet settings for an extension

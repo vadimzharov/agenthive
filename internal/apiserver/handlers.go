@@ -485,8 +485,14 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 	if !s.checkInstanceKeyTemplateCreate(w, r, req) {
 		return
 	}
+	if !s.validateBuildEgressOverride(w, r, req.Capabilities) {
+		return
+	}
 	if id := identityFromContext(r.Context()); id.APIKeyScope == "instance" {
 		req.ParentID = id.Instance
+		if !s.applyChildEgressPolicy(w, r, &req) {
+			return
+		}
 	}
 	if resolveCredentialRequestNames(w, r, s.creds, nil, &req.SSHCredentialID, &req.SSHCredentialName, &req.EnvCredentialIDs, &req.EnvCredentialNames, &req.DockerConfigCredentialIDs, &req.DockerConfigCredentialNames, &req.FileCredentialIDs, &req.FileCredentialNames) != nil {
 		return
@@ -558,8 +564,14 @@ func (s *Server) handleCheckCreate(w http.ResponseWriter, r *http.Request) {
 	if !s.checkInstanceKeyTemplateCreate(w, r, req) {
 		return
 	}
+	if !s.validateBuildEgressOverride(w, r, req.Capabilities) {
+		return
+	}
 	if id := identityFromContext(r.Context()); id.APIKeyScope == "instance" {
 		req.ParentID = id.Instance
+		if !s.applyChildEgressPolicy(w, r, &req) {
+			return
+		}
 	}
 	if resolveCredentialRequestNames(w, r, s.creds, nil, &req.SSHCredentialID, &req.SSHCredentialName, &req.EnvCredentialIDs, &req.EnvCredentialNames, &req.DockerConfigCredentialIDs, &req.DockerConfigCredentialNames, &req.FileCredentialIDs, &req.FileCredentialNames) != nil {
 		return
@@ -2974,6 +2986,10 @@ func (s *Server) buildCapabilityFleetValues(ctx context.Context, c *instances.Ca
 		values["label"] = labels.BrowserLabel
 
 	case "buildkit":
+		buildDefaults, ownersMayChange, err := s.agentSettings.BuildEgressFleetSettings(ctx)
+		if err != nil {
+			return nil, err
+		}
 		isolation, err := s.agentSettings.GetBuildkitIsolationSettings(ctx)
 		if err != nil {
 			return nil, err
@@ -2986,6 +3002,8 @@ func (s *Server) buildCapabilityFleetValues(ctx context.Context, c *instances.Ca
 		values["isolation"] = isolation.Isolation
 		values["userNamespace"] = isolation.UserNamespace
 		values["runtimeClassName"] = isolation.RuntimeClassName
+		values["defaultBuildEgressPresets"] = buildDefaults
+		values["ownersMayChangeBuildEgress"] = ownersMayChange
 		values["label"] = labels.BuildkitLabel
 
 	case "registry":

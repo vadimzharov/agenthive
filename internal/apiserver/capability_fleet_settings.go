@@ -2,13 +2,16 @@ package apiserver
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/instances"
+	"k8s.io/apimachinery/pkg/types"
 )
 
 const (
@@ -48,6 +51,10 @@ func fleetBool(configKey string) capabilityFleetRule {
 	return capabilityFleetRule{kind: "bool", configKey: configKey}
 }
 
+func fleetStringArray(configKey string) capabilityFleetRule {
+	return capabilityFleetRule{kind: "stringArray", configKey: configKey}
+}
+
 func fleetInteger(configKey string) capabilityFleetRule {
 	return capabilityFleetRule{kind: "integer", configKey: configKey}
 }
@@ -81,6 +88,8 @@ var capabilityFleetRules = map[string]map[string]capabilityFleetRule{
 		"label": fleetString("harness.labels.browser"),
 	},
 	"buildkit": {
+		"defaultBuildEgressPresets":  fleetStringArray("capability.buildkit.defaultBuildEgressPresets"),
+		"ownersMayChangeBuildEgress": fleetBool("capability.buildkit.ownersMayChangeBuildEgress"),
 		"image": fleetTypedObject("image", map[string]capabilityFleetRule{
 			"repository":     fleetString("harness.buildkit.repository"),
 			"tag":            fleetString("harness.buildkit.tag"),
@@ -214,6 +223,13 @@ func (s *Server) applyCapabilityFleetSettings(ctx context.Context, c *instances.
 		}
 		setCapabilityFleetValue(effective, path, value)
 	}
+	if id == "buildkit" {
+		if names, ok := changes["defaultBuildEgressPresets"].([]string); ok {
+			if err := s.validateBuildPresetNames(ctx, names); err != nil {
+				return fleetValidationError(id, "defaultBuildEgressPresets", err.Error())
+			}
+		}
+	}
 	if id == "agenthive-access" {
 		defaultCount, _ := effective["defaultMaxChildren"].(int)
 		limit, _ := effective["maxChildrenLimit"].(int)
@@ -290,6 +306,27 @@ func (s *Server) applyCapabilityFleetSettings(ctx context.Context, c *instances.
 	return nil
 }
 
+func (s *Server) validateBuildPresetNames(ctx context.Context, names []string) error {
+	if s.definitionClient == nil && len(names) > 0 {
+		return fmt.Errorf("egress preset storage is unavailable")
+	}
+	seen := map[string]bool{}
+	for _, name := range names {
+		if seen[name] {
+			return fmt.Errorf("duplicate egress preset %q", name)
+		}
+		seen[name] = true
+		var preset v1alpha1.EgressPreset
+		if err := s.definitionClient.Get(ctx, types.NamespacedName{Namespace: s.agentSettings.Namespace(), Name: name}, &preset); err != nil {
+			return fmt.Errorf("unknown egress preset %q", name)
+		}
+		if preset.Spec.Attach == "required" {
+			return fmt.Errorf("required preset %q cannot be a build default", name)
+		}
+	}
+	return nil
+}
+
 func parseCapabilityFleetValue(capability, key string, rule capabilityFleetRule, value interface{}, patches map[string]string, changes map[string]interface{}) error {
 	if rule.kind == "object" || rule.kind == "image" || rule.kind == "resources" || rule.kind == "quota" {
 		object, ok := value.(map[string]interface{})
@@ -336,6 +373,22 @@ func parseCapabilityFleetValue(capability, key string, rule capabilityFleetRule,
 		}
 		patches[rule.configKey] = fmt.Sprint(boolean)
 		changes[key] = boolean
+	case "stringArray":
+		items, ok := value.([]interface{})
+		if !ok {
+			return fleetValidationError(capability, key, "must be an array of preset names")
+		}
+		names := make([]string, 0, len(items))
+		for _, item := range items {
+			name, ok := item.(string)
+			if !ok || name == "" {
+				return fleetValidationError(capability, key, "must contain only non-empty strings")
+			}
+			names = append(names, name)
+		}
+		encoded, _ := json.Marshal(names)
+		patches[rule.configKey] = string(encoded)
+		changes[key] = names
 	case "integer":
 		number, ok := value.(float64)
 		if !ok || number != float64(int(number)) || number < 1 || number > 100 {

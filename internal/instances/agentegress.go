@@ -69,6 +69,24 @@ type EgressPresetSelectionError struct{ Message string }
 
 func (e EgressPresetSelectionError) Error() string { return e.Message }
 
+func defaultChildEgressPresets(spec *StoredSpec) {
+	raw, enabled := spec.Capabilities["agenthive-access"]
+	if !enabled {
+		return
+	}
+	var config map[string]json.RawMessage
+	_ = json.Unmarshal(raw, &config)
+	if config == nil {
+		config = map[string]json.RawMessage{}
+	}
+	if _, exists := config["childEgressPresets"]; !exists {
+		encoded, _ := json.Marshal(spec.EgressPresets)
+		config["childEgressPresets"] = encoded
+	}
+	encoded, _ := json.Marshal(config)
+	spec.Capabilities["agenthive-access"] = encoded
+}
+
 // ReconcileAgentEgress applies current mode and preset rules to one stored agent.
 func (p *Provisioner) ReconcileAgentEgress(ctx context.Context, id string) error {
 	spec, err := p.store.GetByID(ctx, id)

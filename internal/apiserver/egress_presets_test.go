@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	apix "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	networkingv1 "k8s.io/api/networking/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -40,16 +41,20 @@ func TestDeleteEgressPresetInUseReturnsAgentNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	preset := &v1alpha1.EgressPreset{ObjectMeta: metav1.ObjectMeta{Name: "internet", Namespace: "agenthive"}, Spec: v1alpha1.EgressPresetSpec{Attach: "optional"}}
-	agent := &v1alpha1.AgentInstance{ObjectMeta: metav1.ObjectMeta{Name: "agent-1", Namespace: "agenthive"}, Spec: v1alpha1.AgentInstanceSpec{Name: "my-agent", EgressPresets: []string{"internet"}}}
+	agent := &v1alpha1.AgentInstance{ObjectMeta: metav1.ObjectMeta{Name: "agent-1", Namespace: "agenthive"}, Spec: v1alpha1.AgentInstanceSpec{Name: "my-agent", EgressPresets: []string{"internet"}, Capabilities: map[string]apix.JSON{
+		"buildkit": {Raw: []byte(`{"buildEgressPresets":["internet"]}`)},
+		"agenthive-access": {Raw: []byte(`{"childEgressPresets":["internet"]}`)},
+	}}}
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(preset, agent).Build()
 	s := newCatalogTestServer(t).Server
 	s.SetDefinitionClient(c)
+	if err := s.agentSettings.PatchCapabilityFleetSettings(context.Background(), map[string]string{"capability.buildkit.defaultBuildEgressPresets": `[]`}); err != nil { t.Fatal(err) }
 	s.authMode = AuthModeProxy
 	s.authenticator = definitionTestAuth{role: "admin"}
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodDelete, "/api/egress-presets/internet", nil)
 	s.mux.ServeHTTP(rec, req)
-	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"agents":["my-agent"]`) {
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"agents":["my-agent"]`) || !strings.Contains(rec.Body.String(), `"buildEgress":["my-agent"]`) || !strings.Contains(rec.Body.String(), `"childrenLists":["my-agent"]`) || !strings.Contains(rec.Body.String(), `"fleetDefault":false`) {
 		t.Fatalf("in-use response = %d %s", rec.Code, rec.Body.String())
 	}
 	var stillThere v1alpha1.EgressPreset
