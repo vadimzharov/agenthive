@@ -140,6 +140,11 @@ func BuildObjects(in Input) ([]*networkingv1.NetworkPolicy, []*unstructured.Unst
 	for name := range capabilityRules {
 		capabilityNames = append(capabilityNames, name)
 	}
+	for name := range ciliumByCapability {
+		if _, exists := capabilityRules[name]; !exists {
+			capabilityNames = append(capabilityNames, name)
+		}
+	}
 	sort.Strings(capabilityNames)
 	for _, name := range capabilityNames {
 		policies = append(policies, policy(in.Namespace, "allow-egress-cap-"+name, capabilityRules[name], map[string]string{CapabilityLabel: name}))
