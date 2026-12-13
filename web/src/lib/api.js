@@ -344,6 +344,7 @@ export const api = {
 
   getCapabilityNamespaceDefaults: () => request("/api/settings/capability-namespace-defaults"),
   getNetworkPolicySettings: () => request("/api/settings/network-policy"),
+  getAgentEgressSettings: () => request("/api/settings/agent-egress"),
   setNetworkPolicySettings: (payload) => request("/api/settings/network-policy", {
     method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
   }),
