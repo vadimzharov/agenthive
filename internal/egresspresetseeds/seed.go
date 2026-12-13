@@ -10,6 +10,7 @@ import (
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/crdseed"
 	networkingv1 "k8s.io/api/networking/v1"
+	apiMeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -52,7 +53,7 @@ func Seed(ctx context.Context, c client.Client, namespace string) error {
 }
 
 func seedOne(ctx context.Context, c client.Client, desired *v1alpha1.EgressPreset) error {
-	return crdseed.SeedOne(ctx, c, desired, hash(desired.Spec), crdseed.Accessors[*v1alpha1.EgressPreset]{
+	if err := crdseed.SeedOne(ctx, c, desired, hash(desired.Spec), crdseed.Accessors[*v1alpha1.EgressPreset]{
 		SpecHash:                   func(p *v1alpha1.EgressPreset) (string, error) { return hash(p.Spec), nil },
 		SpecValue:                  func(p *v1alpha1.EgressPreset) any { return p.Spec },
 		SetSpec:                    func(dst, src *v1alpha1.EgressPreset) { dst.Spec = src.Spec },
@@ -61,7 +62,20 @@ func seedOne(ctx context.Context, c client.Client, desired *v1alpha1.EgressPrese
 		Newer:                      func(p *v1alpha1.EgressPreset) bool { return p.Status.NewerBuiltInAvailable },
 		SetNewer:                   func(p *v1alpha1.EgressPreset, v bool) { p.Status.NewerBuiltInAvailable = v },
 		IncrementBuiltInGeneration: func(*v1alpha1.EgressPreset) {},
-	})
+	}); err != nil {
+		return err
+	}
+	var live v1alpha1.EgressPreset
+	key := types.NamespacedName{Namespace: desired.Namespace, Name: desired.Name}
+	if err := c.Get(ctx, key, &live); err != nil {
+		return err
+	}
+	condition := metav1.Condition{Type: "Valid", Status: metav1.ConditionTrue, Reason: "Validated", Message: "Egress preset is valid", ObservedGeneration: live.Generation}
+	if apiMeta.FindStatusCondition(live.Status.Conditions, "Valid") != nil && apiMeta.IsStatusConditionTrue(live.Status.Conditions, "Valid") && apiMeta.FindStatusCondition(live.Status.Conditions, "Valid").ObservedGeneration == live.Generation {
+		return nil
+	}
+	apiMeta.SetStatusCondition(&live.Status.Conditions, condition)
+	return c.Status().Update(ctx, &live)
 }
 
 // Reset restores one built-in preset to the embedded version and reconciles

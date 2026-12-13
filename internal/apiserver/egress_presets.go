@@ -12,6 +12,7 @@ import (
 	"github.com/vadimzharov/agenthive/internal/egresspresetseeds"
 	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	apiMeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/validation"
@@ -82,6 +83,10 @@ func (s *Server) handleCreateEgressPreset(w http.ResponseWriter, r *http.Request
 		}
 		return
 	}
+	if err := setEgressPresetValid(r.Context(), c, &item); err != nil {
+		writeError(w, 500, err)
+		return
+	}
 	s.reconcileEgressPresets(r.Context())
 	warnings, err := s.egressPresetWarnings(r.Context(), &item)
 	if err != nil {
@@ -121,6 +126,10 @@ func (s *Server) handleUpdateEgressPreset(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if err := c.Update(r.Context(), &item); err != nil {
+		writeError(w, 500, err)
+		return
+	}
+	if err := setEgressPresetValid(r.Context(), c, &item); err != nil {
 		writeError(w, 500, err)
 		return
 	}
@@ -252,6 +261,19 @@ func validateEgressPreset(r *http.Request, c client.Client, p *v1alpha1.EgressPr
 type egressPresetResponse struct {
 	Preset   v1alpha1.EgressPreset `json:"preset"`
 	Warnings []string              `json:"warnings"`
+}
+
+func setEgressPresetValid(ctx context.Context, c client.Client, item *v1alpha1.EgressPreset) error {
+	var live v1alpha1.EgressPreset
+	if err := c.Get(ctx, types.NamespacedName{Namespace: item.Namespace, Name: item.Name}, &live); err != nil {
+		return err
+	}
+	apiMeta.SetStatusCondition(&live.Status.Conditions, metav1.Condition{Type: "Valid", Status: metav1.ConditionTrue, Reason: "Validated", Message: "Egress preset is valid", ObservedGeneration: live.Generation})
+	if err := c.Status().Update(ctx, &live); err != nil {
+		return err
+	}
+	*item = live
+	return nil
 }
 
 func (s *Server) egressPresetWarnings(ctx context.Context, preset *v1alpha1.EgressPreset) ([]string, error) {
