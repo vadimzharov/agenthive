@@ -13,3 +13,13 @@ test("examples are valid Kubernetes egress rule structures", () => {
   assert.deepEqual(Object.keys(examples), ["IP range", "Namespace", "Namespace + pods"]);
   assert.ok(examples["Namespace + pods"].to[0].podSelector);
 });
+
+test("one line per destination; empty selectors mean every namespace or pod", () => {
+  assert.deepEqual(summarizeEgressRules([{ to: [{ ipBlock: { cidr: "192.0.2.0/24" } }, { namespaceSelector: {} }] }]), [
+    "→ IP range 192.0.2.0/24 · all ports",
+    "→ every namespace · all ports",
+  ]);
+  assert.equal(egressRuleSummary({ to: [{ namespaceSelector: { matchLabels: { "kubernetes.io/metadata.name": "gitea" } }, podSelector: { matchLabels: { app: "gitea" } } }], ports: [{ protocol: "TCP", port: 3000 }] }), "→ namespace gitea · pods with app=gitea · TCP 3000");
+  assert.equal(egressRuleSummary({ to: [{ podSelector: {} }] }), "→ every pod in the agent's namespace · all ports");
+  assert.equal(egressRuleSummary({ ports: [{ protocol: "UDP", port: 53 }] }), "→ all destinations · UDP 53");
+});

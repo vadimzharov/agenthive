@@ -13,7 +13,7 @@ import {
   SelectValue,
 } from "../ui/select";
 import { ConfirmDialog } from "../ui/confirm-dialog";
-import { egressRuleSummary, ruleExamples } from "./egressRuleSummary";
+import { summarizeEgressRules, ruleExamples } from "./egressRuleSummary";
 
 function getSpec(preset) { return preset?.spec || preset || {}; }
 function getName(preset) { return preset?.metadata?.name || preset?.name || ""; }
@@ -44,7 +44,7 @@ export function EgressPresetEditor({ preset, onCancel, onSave }) {
   }
 
   const summaries = useMemo(
-    () => (Array.isArray(rules) ? rules.map(egressRuleSummary) : []),
+    () => (Array.isArray(rules) ? summarizeEgressRules(rules) : []),
     [rulesText],
   );
 

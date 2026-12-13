@@ -5,24 +5,44 @@ function portLabel(ports = []) {
   return ports.map(({ protocol, port, endPort }) => `${protocol || "TCP"} ${port}${endPort ? `-${endPort}` : ""}`).join(", ");
 }
 
-export function egressRuleSummary(rule = {}) {
-  const peer = rule.to?.[0] || {};
-  let target = "all destinations";
+function selectorLabel(selector, every, one) {
+  if (!selector) return null;
+  const labels = selector.matchLabels || {};
+  const expressions = selector.matchExpressions || [];
+  if (!Object.keys(labels).length && !expressions.length) return every;
+  if (labels["kubernetes.io/metadata.name"] && Object.keys(labels).length === 1 && !expressions.length) {
+    return `${one} ${labels["kubernetes.io/metadata.name"]}`;
+  }
+  const parts = Object.entries(labels).map(([k, v]) => `${k}=${v}`);
+  expressions.forEach(({ key, operator, values = [] }) => parts.push(`${key} ${operator}${values.length ? ` ${values.join(",")}` : ""}`));
+  return `${one}s with ${parts.join(", ")}`;
+}
+
+function peerTarget(peer = {}) {
   if (peer.ipBlock) {
     const except = peer.ipBlock.except || [];
-    target = `IP range ${peer.ipBlock.cidr}${except.length ? `, except ${except.length} private ranges` : ""}`;
-  } else if (peer.namespaceSelector || peer.podSelector) {
-    const labels = peer.namespaceSelector?.matchLabels || {};
-    const namespace = labels["kubernetes.io/metadata.name"] || Object.entries(labels)[0]?.[1] || "selected namespaces";
-    target = `namespace ${namespace}`;
-    const podLabels = peer.podSelector?.matchLabels || {};
-    if (Object.keys(podLabels).length) target += ` · pods ${Object.entries(podLabels).map(([k, v]) => `${k}=${v}`).join(", ")}`;
+    return `IP range ${peer.ipBlock.cidr}${except.length ? `, except ${except.length} private ranges` : ""}`;
   }
-  return `→ ${target} · ${portLabel(rule.ports)}`;
+  const namespaces = selectorLabel(peer.namespaceSelector, "every namespace", "namespace");
+  const pods = selectorLabel(peer.podSelector, "every pod", "pod");
+  if (namespaces && pods) return pods === "every pod" ? namespaces : `${namespaces} · ${pods}`;
+  if (namespaces) return namespaces;
+  if (pods) return `${pods} in the agent's namespace`;
+  return "all destinations";
+}
+
+// egressRuleLines returns one summary line per destination of a rule.
+export function egressRuleLines(rule = {}) {
+  const peers = rule.to?.length ? rule.to : [{}];
+  return peers.map((peer) => `→ ${peerTarget(peer)} · ${portLabel(rule.ports)}`);
+}
+
+export function egressRuleSummary(rule = {}) {
+  return egressRuleLines(rule).join("\n");
 }
 
 export function summarizeEgressRules(rules = []) {
-  return rules.map(egressRuleSummary);
+  return rules.flatMap(egressRuleLines);
 }
 
 export function ruleExamples() {
