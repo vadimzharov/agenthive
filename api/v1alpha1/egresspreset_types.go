@@ -44,6 +44,7 @@ type EgressPresetSpec struct {
 	Egress []networkingv1.NetworkPolicyEgressRule `json:"egress,omitempty"`
 	// Hosts contains Cilium FQDN egress allowances.
 	// +kubebuilder:validation:MaxItems=16
+	// +kubebuilder:validation:XValidation:rule="self.map(h, size(h.names)).sum() <= 128",message="hosts supports at most 128 names total"
 	Hosts []EgressPresetHost `json:"hosts,omitempty"`
 }
 
@@ -51,7 +52,10 @@ type EgressPresetSpec struct {
 type EgressPresetHost struct {
 	// +kubebuilder:validation:MinItems=1
 	// +kubebuilder:validation:MaxItems=32
-	Names []string                         `json:"names"`
+	// +kubebuilder:validation:items:Pattern=`^(\*\.)?([a-z0-9]([-a-z0-9]*[a-z0-9])?\.)*[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
+	Names []string `json:"names"`
+	// +kubebuilder:validation:MaxItems=32
+	// +kubebuilder:validation:XValidation:rule="self.all(p, !has(p.endPort) && (!has(p.port) || (type(p.port) == int && p.port >= 1 && p.port <= 65535)))",message="host ports must be single numeric ports from 1 to 65535"
 	Ports []networkingv1.NetworkPolicyPort `json:"ports,omitempty"`
 }
 

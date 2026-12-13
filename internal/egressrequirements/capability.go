@@ -3,11 +3,14 @@ package egressrequirements
 import (
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/netip"
 	"sort"
+	"strings"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/validation"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 )
@@ -64,6 +67,24 @@ func ForCapability(def *v1alpha1.AgentCapability, ctx AgentContext) ([]Requireme
 			}
 		}
 		for _, declared := range agent.Egress {
+			if len(declared.To.Hosts) > 0 {
+				for _, host := range declared.To.Hosts {
+					if err := validateHost(host); err != nil {
+						return nil, fmt.Errorf("capability %q: %w", capability, err)
+					}
+					target := Target{Kind: HostTarget, Host: host}
+					ports := make([]Port, 0, len(declared.Ports))
+					for _, p := range declared.Ports {
+						protocol := corev1.Protocol(p.Protocol)
+						if p.Port < 1 || p.Port > 65535 || (protocol != corev1.ProtocolTCP && protocol != corev1.ProtocolUDP && protocol != corev1.ProtocolSCTP) {
+							return nil, fmt.Errorf("capability %q has an invalid egress port", capability)
+						}
+						ports = append(ports, Port{Protocol: protocol, Port: p.Port})
+					}
+					requirements = append(requirements, Requirement{Capability: capability, Workload: AgentWorkload, Target: target, Ports: ports})
+				}
+				continue
+			}
 			target, err := normalizeTarget(declared.To)
 			if err != nil {
 				return nil, fmt.Errorf("capability %q: %w", capability, err)
@@ -80,6 +101,18 @@ func ForCapability(def *v1alpha1.AgentCapability, ctx AgentContext) ([]Requireme
 		}
 	}
 	return normalizeRequirements(requirements)
+}
+
+func validateHost(host string) error {
+	wild := strings.HasPrefix(host, "*.")
+	plain := strings.TrimPrefix(host, "*.")
+	if (strings.Contains(host, "*") && !wild) || len(validation.IsDNS1123Subdomain(plain)) > 0 {
+		return fmt.Errorf("invalid host name %q", host)
+	}
+	if net.ParseIP(plain) != nil {
+		return fmt.Errorf("host name %q is an IP literal", host)
+	}
+	return nil
 }
 
 func normalizeTarget(in v1alpha1.EgressTarget) (Target, error) {
@@ -124,8 +157,13 @@ func normalizeTarget(in v1alpha1.EgressTarget) (Target, error) {
 			return Target{}, fmt.Errorf("invalid CIDR target %q", in.CIDR)
 		}
 		return Target{Kind: CIDRTarget, CIDR: &prefix}, nil
+	case len(in.Hosts) == 1:
+		if err := validateHost(in.Hosts[0]); err != nil {
+			return Target{}, err
+		}
+		return Target{Kind: HostTarget, Host: in.Hosts[0]}, nil
 	default:
-		return Target{}, fmt.Errorf("hosts target is reserved until hostname egress support is available")
+		return Target{}, fmt.Errorf("host targets must specify exactly one name")
 	}
 }
 

@@ -805,18 +805,32 @@ func (p *Provisioner) CheckCiliumCRD(ctx context.Context) {
 		return
 	}
 	apiResources, err := discoveryClient.ServerResourcesForGroupVersion("cilium.io/v2")
-	if err != nil {
-		log.Printf("network policy: Cilium CRD not available (cluster may not have Cilium): %v", err)
-		p.ciliumCRDExists.Store(false)
+	confirmed, available := ciliumDiscoveryState(apiResources, err, p.ciliumCRDExists.Load())
+	if !confirmed {
+		log.Printf("network policy: Cilium discovery failed; keeping last known state: %v", err)
 		return
 	}
-	for _, r := range apiResources.APIResources {
-		if r.Name == "ciliumnetworkpolicies" {
-			log.Printf("network policy: CiliumNetworkPolicy CRD found, Gateway add-on enabled (auto)")
-			p.ciliumCRDExists.Store(true)
-			return
+	p.ciliumCRDExists.Store(available)
+	p.ciliumDiscoveryKnown.Store(true)
+	if available {
+		log.Printf("network policy: CiliumNetworkPolicy resource found")
+	} else {
+		log.Printf("network policy: CiliumNetworkPolicy resource is absent")
+	}
+}
+
+// ciliumDiscoveryState distinguishes confirmed absence from transient errors.
+func ciliumDiscoveryState(resources *metav1.APIResourceList, err error, previous bool) (confirmed, available bool) {
+	if err != nil {
+		if apierrors.IsNotFound(err) {
+			return true, false
+		}
+		return false, previous
+	}
+	for _, resource := range resources.APIResources {
+		if resource.Name == "ciliumnetworkpolicies" {
+			return true, true
 		}
 	}
-	log.Printf("network policy: CiliumNetworkPolicy CRD not found, Gateway add-on disabled")
-	p.ciliumCRDExists.Store(false)
+	return true, false
 }

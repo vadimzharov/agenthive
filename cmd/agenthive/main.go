@@ -493,11 +493,24 @@ func run() error {
 	// Check for Cilium CRD and reconcile network policies (issue #229).
 	go func() {
 		provisioner.CheckCiliumCRD(ctx)
+		provisioner.RefreshEgressPresetValidity(ctx)
 		if _, _, err := provisioner.NetworkPolicySettings(ctx); err != nil {
 			log.Printf("network policy settings startup: %v", err)
 		}
 		provisioner.ReconcileNetworkPolicies(ctx)
 		provisioner.MigrateLegacySandboxBindings(ctx)
+		ticker := time.NewTicker(time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				provisioner.CheckCiliumCRD(ctx)
+				provisioner.RefreshEgressPresetValidity(ctx)
+				provisioner.ReconcileAllAgentEgress(ctx)
+			}
+		}
 	}()
 
 	errCh := make(chan error, 2)
