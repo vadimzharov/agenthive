@@ -462,6 +462,12 @@ func (s *Server) routes() {
 	s.route("PUT /api/settings/routing", admin, s.handleSetRoutingSettings)
 	s.route("GET /api/settings/network-policy", admin, s.handleGetNetworkPolicySettings)
 	s.route("PUT /api/settings/network-policy", admin, s.handleSetNetworkPolicySettings)
+	s.route("GET /api/egress-presets", user, s.handleListEgressPresets)
+	s.route("GET /api/egress-presets/{name}", user, s.handleGetEgressPreset)
+	s.route("POST /api/egress-presets", admin, s.handleCreateEgressPreset)
+	s.route("PUT /api/egress-presets/{name}", admin, s.handleUpdateEgressPreset)
+	s.route("DELETE /api/egress-presets/{name}", admin, s.handleDeleteEgressPreset)
+	s.route("POST /api/egress-presets/{name}/reset", admin, s.handleResetEgressPreset)
 
 	s.route("GET /api/settings/capability-namespace-defaults", admin, s.handleGetCapabilityNamespaceDefaults)
 	s.route("PUT /api/settings/capability-namespace-defaults", admin, s.handleSetCapabilityNamespaceDefaults)
