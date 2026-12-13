@@ -308,6 +308,7 @@ export function NetworkPage() {
           </span>
         }
         confirmLabel="Close"
+        hideCancel
         destructive={false}
         onConfirm={async () => setDeleteConflict(null)}
       />

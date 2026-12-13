@@ -17,7 +17,7 @@ import { egressRuleSummary, ruleExamples } from "./egressRuleSummary";
 
 function getSpec(preset) { return preset?.spec || preset || {}; }
 function getName(preset) { return preset?.metadata?.name || preset?.name || ""; }
-function getStatus(preset) { return preset?.status || preset || {}; }
+function getStatus(preset) { return preset?.preset?.status || preset?.status || preset?.preset || preset || {}; }
 
 export function EgressPresetEditor({ preset, onCancel, onSave }) {
   const source = getSpec(preset);

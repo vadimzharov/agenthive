@@ -69,7 +69,7 @@ export function EgressPresetsTable({ presets, onEdit, onDelete, onReset }) {
                   </div>
                 </Td>
                 <Td>
-                  <span className="rounded border border-border px-2 py-1 text-xs capitalize">
+                  <span className={`rounded border px-2 py-1 text-xs uppercase ${spec.attach === "required" ? "border-amber-500/40 bg-amber-500/10 text-amber-500" : spec.attach === "default" ? "border-blue-500/40 bg-blue-500/10 text-blue-400" : "border-border bg-muted/30 text-muted-foreground"}`}>
                     {spec.attach || "optional"}
                   </span>
                 </Td>
