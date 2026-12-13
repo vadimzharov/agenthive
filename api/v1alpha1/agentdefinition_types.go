@@ -28,11 +28,15 @@ type AgentDefinitionList struct {
 }
 
 type AgentDefinitionSpec struct {
-	DisplayName string                      `json:"displayName"`
-	HiveLabel   string                      `json:"hiveLabel,omitempty"`
-	Summary     string                      `json:"summary"`
-	Hint        string                      `json:"hint,omitempty"`
-	Description string                      `json:"description,omitempty"`
+	// +kubebuilder:validation:MinLength=1
+	DisplayName string `json:"displayName"`
+	// +kubebuilder:validation:MaxLength=6
+	HiveLabel string `json:"hiveLabel,omitempty"`
+	// +kubebuilder:validation:MinLength=1
+	Summary     string `json:"summary"`
+	Hint        string `json:"hint,omitempty"`
+	Description string `json:"description,omitempty"`
+	// +kubebuilder:validation:MaxLength=8192
 	Icon        string                      `json:"icon,omitempty"`
 	Adapter     string                      `json:"adapter,omitempty"`
 	Install     AgentInstallSpec            `json:"install"`
@@ -46,9 +50,13 @@ type AgentDefinitionSpec struct {
 	Interactive *AgentInteractiveSpec       `json:"interactive,omitempty"`
 	Task        *AgentTaskSpec              `json:"task,omitempty"`
 	Resources   corev1.ResourceRequirements `json:"resources,omitempty"`
-	Modes       []string                    `json:"modes"`
+	// +listType=atomic
+	// +kubebuilder:validation:items:Enum=persistent;task
+	// +kubebuilder:validation:MinItems=1
+	Modes []string `json:"modes"`
 }
 
+// +kubebuilder:validation:XValidation:rule="(has(self.image) && !has(self.npm) && !has(self.baseImage)) || (!has(self.image) && has(self.npm) && has(self.baseImage))",message="specify exactly one of image or npm, and npm requires baseImage"
 type AgentInstallSpec struct {
 	Image          string        `json:"image,omitempty"`
 	PullCredential string        `json:"pullCredential,omitempty"`
@@ -56,8 +64,13 @@ type AgentInstallSpec struct {
 	BaseImage      string        `json:"baseImage,omitempty"`
 }
 type AgentNPMSpec struct {
-	Package       string `json:"package"`
-	Version       string `json:"version"`
+	// +kubebuilder:validation:MinLength=1
+	Package string `json:"package"`
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:Pattern=`^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$`
+	Version string `json:"version"`
+	// +kubebuilder:validation:Pattern=`^sha512-[A-Za-z0-9+/]{86}==$`
+	// +required
 	Integrity     string `json:"integrity,omitempty"`
 	IgnoreScripts bool   `json:"ignoreScripts,omitempty"`
 	Bin           string `json:"bin,omitempty"`
@@ -67,10 +80,12 @@ type AgentUserSpec struct {
 	Home string `json:"home"`
 }
 type AgentPathsSpec struct {
-	Config      string `json:"config"`
-	Data        string `json:"data"`
-	Uploads     string `json:"uploads"`
-	Skills      string `json:"skills,omitempty"`
+	Config  string `json:"config"`
+	Data    string `json:"data"`
+	Uploads string `json:"uploads"`
+	Skills  string `json:"skills,omitempty"`
+	// +kubebuilder:validation:Enum=folder;files
+	// +kubebuilder:default=folder
 	SkillsMount string `json:"skillsMount,omitempty"`
 }
 type AgentSaveConfigSpec struct {
@@ -84,7 +99,8 @@ type AgentEnvSpec struct {
 	OmitEmpty bool   `json:"omitEmpty,omitempty"`
 }
 type AgentFileSpec struct {
-	Path        string `json:"path"`
+	Path string `json:"path"`
+	// +kubebuilder:validation:Enum=overlay;seed;replace
 	Mode        string `json:"mode"`
 	Content     string `json:"content,omitempty"`
 	FromAdapter bool   `json:"fromAdapter,omitempty"`
@@ -112,7 +128,10 @@ type AgentTaskSpec struct {
 	Session *AgentTaskSessionSpec `json:"session,omitempty"`
 	Output  string                `json:"output,omitempty"`
 }
+
+// +kubebuilder:validation:XValidation:rule="(has(self.generate) ? 1 : 0) + (has(self.fromOutput) ? 1 : 0) + ((has(self.fromAdapter) && self.fromAdapter) ? 1 : 0) == 1",message="session must specify exactly one capture method"
 type AgentTaskSessionSpec struct {
+	// +kubebuilder:validation:Enum=uuid
 	Generate    string             `json:"generate,omitempty"`
 	FromOutput  string             `json:"fromOutput,omitempty"`
 	FromAdapter bool               `json:"fromAdapter,omitempty"`
@@ -120,8 +139,11 @@ type AgentTaskSessionSpec struct {
 	ResumeArgs  *AgentTaskArgsSpec `json:"resumeArgs,omitempty"`
 }
 type AgentTaskArgsSpec struct {
-	Position string   `json:"position,omitempty"`
-	Args     []string `json:"args,omitempty"`
+	// +kubebuilder:validation:Enum=end;afterFirst
+	// +kubebuilder:default=end
+	Position string `json:"position,omitempty"`
+	// +required
+	Args []string `json:"args,omitempty"`
 }
 type AgentDefinitionStatus struct {
 	Conditions            []metav1.Condition `json:"conditions,omitempty"`
