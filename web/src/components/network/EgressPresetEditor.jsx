@@ -13,13 +13,19 @@ import {
   SelectValue,
 } from "../ui/select";
 import { ConfirmDialog } from "../ui/confirm-dialog";
-import { summarizeEgressRules, ruleExamples } from "./egressRuleSummary";
+import {
+  summarizeEgressRules,
+  summarizeHosts,
+  ruleExamples,
+  hostExample,
+  validateHostsLimits,
+} from "./egressRuleSummary";
 
 function getSpec(preset) { return preset?.spec || preset || {}; }
 function getName(preset) { return preset?.metadata?.name || preset?.name || ""; }
 function getStatus(preset) { return preset?.preset?.status || preset?.status || preset?.preset || preset || {}; }
 
-export function EgressPresetEditor({ preset, onCancel, onSave }) {
+export function EgressPresetEditor({ preset, onCancel, onSave, ciliumAvailable }) {
   const source = getSpec(preset);
   const initialName = getName(preset);
   const [name, setName] = useState(initialName);
@@ -28,6 +34,9 @@ export function EgressPresetEditor({ preset, onCancel, onSave }) {
   const [attach, setAttach] = useState(source.attach || "optional");
   const [rulesText, setRulesText] = useState(
     YAML.stringify(source.egress || []),
+  );
+  const [hostsText, setHostsText] = useState(
+    YAML.stringify(source.hosts || []),
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -43,10 +52,31 @@ export function EgressPresetEditor({ preset, onCancel, onSave }) {
     /* Shown below with parser details. */
   }
 
+  let hosts = null;
+  try {
+    // An empty box means no host names.
+    hosts = YAML.parse(hostsText) ?? [];
+  } catch {
+    /* Shown below with parser details. */
+  }
+
   const summaries = useMemo(
-    () => (Array.isArray(rules) ? summarizeEgressRules(rules) : []),
-    [rulesText],
+    () => [
+      ...(Array.isArray(rules) ? summarizeEgressRules(rules) : []),
+      ...(ciliumAvailable && Array.isArray(hosts) ? summarizeHosts(hosts) : []),
+    ],
+    [rulesText, hostsText, ciliumAvailable],
   );
+
+  const hostErrors = useMemo(() => {
+    if (!Array.isArray(hosts)) return [];
+    if (!ciliumAvailable) {
+      // Never drop an existing preset's host names silently: the server
+      // refuses them without Cilium, so the admin removes them explicitly.
+      return hosts.length ? ["This preset has host names, which need Cilium. Remove them to save it."] : [];
+    }
+    return validateHostsLimits(hosts);
+  }, [hostsText, ciliumAvailable]);
 
   useEffect(() => {
     setResult(null);
@@ -60,6 +90,9 @@ export function EgressPresetEditor({ preset, onCancel, onSave }) {
       if (!Array.isArray(rules)) {
         throw new Error("Egress rules must be a YAML list.");
       }
+      if (!Array.isArray(hosts)) {
+        throw new Error("Host rules must be a YAML list or empty.");
+      }
       const payload = {
         metadata: { name },
         spec: {
@@ -67,6 +100,7 @@ export function EgressPresetEditor({ preset, onCancel, onSave }) {
           description,
           attach: nextAttach,
           egress: rules,
+          hosts,
         },
       };
       const saved = await onSave(initialName, payload);
@@ -174,6 +208,64 @@ export function EgressPresetEditor({ preset, onCancel, onSave }) {
             </div>
           </div>
 
+          <div className="space-y-2">
+            <div className="rounded-lg border border-border p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <label className="text-sm font-medium">Host names</label>
+                    <span className="rounded bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-600">Cilium only</span>
+                  </div>
+                  {ciliumAvailable ? (
+                    <p className="text-xs text-muted-foreground">
+                      Enforced by Cilium, detected on this cluster. Rendered as a CiliumNetworkPolicy with <code className="text-[10px]">toFQDNs</code>.
+                    </p>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">
+                      Host names need Cilium, which isn&apos;t detected on this cluster.
+                    </p>
+                  )}
+                </div>
+                {!ciliumAvailable && Array.isArray(hosts) && hosts.length > 0 && (
+                  <Button type="button" variant="secondary" size="sm" onClick={() => setHostsText("[]")}>
+                    Remove host names
+                  </Button>
+                )}
+                {ciliumAvailable && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() =>
+                      setHostsText((old) =>
+                        YAML.stringify([
+                          ...(YAML.parse(old) || []),
+                          hostExample(),
+                        ]),
+                      )
+                    }
+                  >
+                    Host name example
+                  </Button>
+                )}
+              </div>
+              <Textarea
+                rows={6}
+                value={hostsText}
+                onChange={(e) => setHostsText(e.target.value)}
+                disabled={!ciliumAvailable}
+                spellCheck="false"
+                placeholder={ciliumAvailable ? "- names: [api.github.com, &quot;*.githubusercontent.com&quot;]\n  ports: [{protocol: TCP, port: 443}]" : "Host names require Cilium"}
+                className="min-h-[8rem] font-mono text-xs"
+              />
+              {ciliumAvailable && (
+                <p className="mt-1 text-xs text-muted-foreground">
+                  <code className="text-[10px]">*.example.com</code> matches one label (<code className="text-[10px]">api.example.com</code>), not <code className="text-[10px]">a.b.example.com</code> or <code className="text-[10px]">example.com</code>.
+                </p>
+              )}
+            </div>
+          </div>
+
           <div className="min-h-5 text-sm">
             {error && (
               <p role="alert" className="text-destructive">
@@ -190,6 +282,18 @@ export function EgressPresetEditor({ preset, onCancel, onSave }) {
                 Egress rules must be a YAML list.
               </p>
             )}
+            {ciliumAvailable && hosts === null && hostsText && (
+              <p className="text-destructive">
+                Invalid YAML in host names. Fix the syntax to see a summary.
+              </p>
+            )}
+            {hostErrors.length > 0 && (
+              <ul className="list-disc pl-4 text-destructive">
+                {hostErrors.map((e, i) => (
+                  <li key={i}>{e}</li>
+                ))}
+              </ul>
+            )}
           </div>
 
           <div className="flex justify-end gap-2 border-t border-border pt-4">
@@ -198,7 +302,7 @@ export function EgressPresetEditor({ preset, onCancel, onSave }) {
             </Button>
             <Button
               onClick={() => setSaveConfirm(true)}
-              disabled={saving || !name.trim() || !displayName.trim()}
+              disabled={saving || !name.trim() || !displayName.trim() || hostErrors.length > 0}
             >
               {saving ? "Saving…" : "Save preset"}
             </Button>
