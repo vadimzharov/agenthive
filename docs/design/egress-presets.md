@@ -6,6 +6,14 @@ issue #100). The core model and the capability guarantee are
 2026-12-11, and the npm question was settled the same day (A4). No code
 exists yet.
 
+**Withdrawn (2026-12-13, see #958):** A4 (the agent CLI cache) and the
+[agent CLI cache](#the-agent-cli-cache) section are withdrawn. The
+implementation does not use a dedicated CLI cache pod; npm installs
+follow the agent's egress presets instead. `install.npm` agents
+(Claude Code, Codex, pi) need a preset reaching the npm registry under
+Restricted; image-based agents do not. See [Build
+egress](#build-egress-d8) and the open question #958.
+
 **Conclusion so far:** admins define **egress presets**: named,
 reusable lists of NetworkPolicy egress allow rules, stored as
 `EgressPreset` objects. A fleet switch, **Agent egress: Open /
@@ -616,9 +624,12 @@ Agreed with the maintainer on 2026-12-11:
 - **A3. The split between internal connections and outside traffic**:
   only internal connections are guaranteed; outside traffic follows the
   presets.
-- **A4. An agent CLI cache that holds, not proxies**: a fleet pod serves
+- **A4. ~~An agent CLI cache that holds, not proxies~~**: ~~a fleet pod serves
   only the pinned agent CLIs and their dependencies; agents reach it as
-  an internal connection; the npm registry setting becomes its upstream.
+  an internal connection; the npm registry setting becomes its upstream.~~
+  **Withdrawn (2026-12-13, see #958).** npm installs follow the agent's
+  egress presets; `install.npm` agents need a preset reaching the npm
+  registry under Restricted.
 
 Decided with the maintainer on 2026-12-11:
 

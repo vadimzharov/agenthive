@@ -511,6 +511,20 @@ per namespace to allow the host-network Gateway proxy. Standard
 `NetworkPolicy` objects require a CNI that enforces them (Calico, Cilium,
 kube-router).
 
+**Egress presets.** The `EgressPreset` CRD stores named, reusable lists of
+egress allow rules. The fleet **Agent egress** switch (Open or Restricted,
+stored in `NetworkPolicySetting.AgentEgress`) controls whether agents get
+egress policies. Under Restricted, `agentegress.go:applyEgress` writes per
+agent a default-deny, DNS allow, capability allow policies, and preset
+policies. Each capability's `agent.egress` entries become separate allow
+policies (not mergeable into presets). The policy builder
+(`egresspolicy/builder.go`) produces standard `NetworkPolicy` objects for
+all CNIs and `CiliumNetworkPolicy` objects for host-name rules and
+`kube-apiserver` entity rules. Preset changes apply live via
+`ReconcileAllAgentEgress` after every preset mutation. Built-in presets
+(**Internet only**, **Unrestricted**) are seeded at startup by
+`egresspresetseeds/seed.go`.
+
 ### AgentHive access and child agents
 
 The core `agenthive-access` capability gives an agent an instance-scoped

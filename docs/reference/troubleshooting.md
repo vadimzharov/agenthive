@@ -265,3 +265,18 @@ runtime does not enable them for the BuildKit daemon.
 fleet settings, then retry the build. This setting requires Kubernetes 1.33
 or newer and runtime support when enabled. See
 [The Harness page](../admin/harness-page.md#buildkit-isolation).
+
+## An agent cannot reach a service after enabling Restricted egress
+
+**What you see:** An agent with egress enabled shows **Restricted** but
+cannot connect to a service it used to reach (an LLM API, a git remote,
+an internal registry).
+
+**Why:** Under **Restricted**, agents can only reach destinations allowed
+by their presets and their capability's internal connections. A service
+that was reachable before needs a matching preset rule.
+
+**What to do:** Check which presets the agent has. If none allow the
+destination, create or edit a preset to add the required rule (an IP
+range, a namespace selector, or a host name on Cilium), and attach it to
+the agent. See [Agent egress presets](../admin/network.md#agent-egress-presets).
