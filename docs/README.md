@@ -67,6 +67,7 @@ folder is for, the style and terminology rules, and how to check a change.
 | [Glossary](reference/glossary.md) | Plain-language definitions of AgentHive and Kubernetes terms used across the guides. |
 | [Development](development.md) | Running from source, repo layout, frontend stack. |
 | [Known gaps](roadmap.md) | Accepted limitations and the natural next steps. |
+| [Design: webhooks](design/webhooks.md) | Draft (#678): start agent work from GitHub, GitLab, Alertmanager or any other system. |
 | [Design: CRDs and a reconcile loop](design/operator.md) | Proposal (#135): move instance state to CRDs with a controller, keep Helm and no external DB. |
 
 Also in the repo root:
