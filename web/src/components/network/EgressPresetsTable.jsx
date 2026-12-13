@@ -5,6 +5,7 @@ import { Table, Thead, Th, Tbody, Tr, Td } from "../ui/table";
 import {
   presetCondition,
   presetIsInvalid,
+  presetHasHosts,
   presetRuleSummaries,
   presetUsers,
 } from "./egressPresetHelpers";
@@ -40,6 +41,7 @@ export function EgressPresetsTable({ presets, onEdit, onDelete, onReset }) {
             const spec = preset.spec || preset;
             const invalid = presetIsInvalid(preset);
             const condition = presetCondition(preset);
+            const hasHosts = presetHasHosts(preset);
             const users = presetUsers(preset);
             const summaries = presetRuleSummaries(preset);
 
@@ -49,6 +51,7 @@ export function EgressPresetsTable({ presets, onEdit, onDelete, onReset }) {
                   <div className="font-medium">
                     {spec.displayName || name}
                     {preset.status?.seededHash && <span className="ml-2 rounded border border-sky-500/40 px-1.5 py-0.5 text-[10px] uppercase text-sky-500">Built-in</span>}
+                    {hasHosts && <span className="ml-1 rounded border border-emerald-500/40 px-1.5 py-0.5 text-[10px] uppercase text-emerald-600">Cilium</span>}
                     {invalid && (
                       <span className="ml-1 rounded border border-destructive/40 px-1.5 py-0.5 text-[10px] uppercase text-destructive">
                         Invalid
@@ -89,7 +92,7 @@ export function EgressPresetsTable({ presets, onEdit, onDelete, onReset }) {
                       </>
                     ) : (
                       <span className="text-muted-foreground">
-                        No standard rules
+                        No rules
                       </span>
                     )}
                   </div>

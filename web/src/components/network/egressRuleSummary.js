@@ -53,4 +53,92 @@ export function ruleExamples() {
   };
 }
 
+// Host name example for the "Host name example" button.
+export function hostExample() {
+  return {
+    names: ["api.github.com", "*.githubusercontent.com"],
+    ports: [{ protocol: "TCP", port: 443 }],
+  };
+}
+
+// summarizeHosts returns one summary line per host group, each line
+// listing the host names and the ports.  Each line carries the
+// "(host name, Cilium)" marker so the table and picker can identify
+// host-name rules.
+export function summarizeHosts(hosts = []) {
+  return hosts.flatMap(({ names, ports }) => {
+    if (!names?.length) return [];
+    const portsLabel = portLabel(ports);
+    return [`→ ${names.join(", ")} (host name, Cilium) · ${portsLabel}`];
+  });
+}
+
+// Host name validation (client-side). Returns an error string, or "" when
+// the name is valid. Mirrors the server's pattern (#887): lowercase DNS
+// labels, optionally one leading "*." that matches exactly one label. The
+// server only warns (on save) about very broad wildcards such as "*.com".
+const LABEL = "[a-z0-9]([-a-z0-9]*[a-z0-9])?";
+const HOST_RE = new RegExp(`^(\\*\\.)?(${LABEL}\\.)*${LABEL}$`);
+
+export function validateHostName(name) {
+  if (typeof name !== "string" || !name) return "Enter a host name.";
+  if (/^\d+(\.\d+){3}$/.test(name) || name.includes(":")) {
+    return "IP addresses aren't host names: use an IP range rule instead.";
+  }
+  if (name.includes("*") && (!name.startsWith("*.") || name.indexOf("*", 1) !== -1)) {
+    return "A wildcard must be one leading *. (for example *.example.com).";
+  }
+  if (!HOST_RE.test(name)) {
+    return "Use lowercase letters, digits, hyphens and dots (no leading, trailing or double dots).";
+  }
+  return "";
+}
+
+function validatePort(port) {
+  if (port?.endPort != null) return "Host rules take single ports, not ranges.";
+  const n = port?.port;
+  if (!Number.isInteger(n) || n < 1 || n > 65535) return "Ports must be numbers from 1 to 65535.";
+  if (port.protocol && !["TCP", "UDP", "SCTP"].includes(port.protocol)) return "Protocol must be TCP, UDP or SCTP.";
+  return "";
+}
+
+// validateHostsGroup checks a single host group against the limits and
+// returns [{name, error}] for invalid entries, or [] when valid.
+const MAX_GROUPS = 16;
+const MAX_NAMES_PER_GROUP = 32;
+const MAX_TOTAL_NAMES = 128;
+const MAX_PORTS_PER_GROUP = 32;
+
+export function validateHostsLimits(hosts) {
+  if (!Array.isArray(hosts)) return [];
+  const errors = [];
+  if (hosts.length > MAX_GROUPS) {
+    errors.push(`Maximum ${MAX_GROUPS} host groups allowed.`);
+  }
+  let totalNames = 0;
+  for (const group of hosts) {
+    const names = group.names || [];
+    const ports = group.ports || [];
+    if (names.length > MAX_NAMES_PER_GROUP) {
+      errors.push(`Maximum ${MAX_NAMES_PER_GROUP} names per group.`);
+    }
+    if (ports.length > MAX_PORTS_PER_GROUP) {
+      errors.push(`Maximum ${MAX_PORTS_PER_GROUP} ports per group.`);
+    }
+    for (const name of names) {
+      const err = validateHostName(name);
+      if (err) errors.push(`"${name}": ${err}`);
+    }
+    for (const port of ports) {
+      const err = validatePort(port);
+      if (err) errors.push(err);
+    }
+    totalNames += names.length;
+  }
+  if (totalNames > MAX_TOTAL_NAMES) {
+    errors.push(`Maximum ${MAX_TOTAL_NAMES} host names across all groups.`);
+  }
+  return errors;
+}
+
 export { PRIVATE_RANGES };
