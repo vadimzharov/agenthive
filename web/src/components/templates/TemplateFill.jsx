@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from "react";
 import { Button } from "../ui/button";
 import { TagsField } from "../instance-dialog/TagsField.jsx";
 import { gatewayToPreselect } from "./templateUse.js";
+import { withDefaultCapabilities } from "./templateForm.js";
 
 function CredentialNeedPicker({ need, credentials, value, onChange, showError }) {
   const matches = credentials.filter((credential) => credential.kind === need.kind && (need.kind === "env" ? need.anyKeys?.some((key) => credential.envKeys?.includes(key)) : need.kind === "file" ? credential.envVar === need.envVar : true));
@@ -33,7 +34,7 @@ function GatewayField({ gateways, value, onChange }) {
 }
 
 function FixedTemplateSummary({ fixed, hasOpenCredentials, reposOpen, tagsOpen }) {
-  return <section className="rounded-lg border border-border p-3"><h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Fixed by the template</h4><dl className="grid grid-cols-[8rem_1fr] gap-y-1 text-xs"><dt>Agent</dt><dd>{fixed.agentType || "—"} · {fixed.mode || "persistent"}</dd><dt>Capabilities</dt><dd>{Object.keys(fixed.capabilities || {}).join(", ") || "None"}</dd><dt>Credentials and setup</dt><dd>{hasOpenCredentials ? "Open credentials can be selected above; remaining setup is applied as saved." : "Template settings are applied as saved."} Credential values are never shown here.</dd><dt>Repositories</dt><dd>{reposOpen ? "Chosen above" : (fixed.repos || []).map((repo) => repo.url).join(", ") || "None"}</dd>{!tagsOpen && <><dt>Tags</dt><dd>{(fixed.tags || []).join(", ") || "None"}</dd></>}</dl></section>;
+  return <section className="rounded-lg border border-border p-3"><h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Fixed by the template</h4><dl className="grid grid-cols-[8rem_1fr] gap-y-1 text-xs"><dt>Agent</dt><dd>{fixed.agentType || "—"} · {fixed.mode || "persistent"}</dd><dt>Capabilities</dt><dd>{Object.keys(withDefaultCapabilities(fixed).capabilities).join(", ") || "None"}</dd><dt>Credentials and setup</dt><dd>{hasOpenCredentials ? "Open credentials can be selected above; remaining setup is applied as saved." : "Template settings are applied as saved."} Credential values are never shown here.</dd><dt>Repositories</dt><dd>{reposOpen ? "Chosen above" : (fixed.repos || []).map((repo) => repo.url).join(", ") || "None"}</dd>{!tagsOpen && <><dt>Tags</dt><dd>{(fixed.tags || []).join(", ") || "None"}</dd></>}</dl></section>;
 }
 
 export function TemplateFill({ template, name, onNameChange, values, onValuesChange, onChangeTemplate, reason = "", nameError = "", credentials = [], gateways = [], showRequiredErrors = false }) {

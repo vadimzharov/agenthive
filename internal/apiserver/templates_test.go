@@ -578,3 +578,15 @@ func TestUsedByOrEmptyNeverNull(t *testing.T) {
 		t.Fatalf("usedByOrEmpty(nil) = %s, want []", out)
 	}
 }
+
+func TestTemplatesAreSortedByName(t *testing.T) {
+	out := []templateResponse{{ID: "3", Name: "Orchestrator"}, {ID: "2", Name: "go-fixer"}, {ID: "1", Name: "Orchestrator"}, {ID: "4", Name: "AgentHive helper"}}
+	sortTemplates(out)
+	var ids string
+	for _, item := range out {
+		ids += item.ID
+	}
+	if ids != "4213" {
+		t.Fatalf("order=%s want 4213", ids)
+	}
+}

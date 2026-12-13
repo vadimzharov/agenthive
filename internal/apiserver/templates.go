@@ -917,8 +917,22 @@ func (s *Server) handleListTemplates(w http.ResponseWriter, r *http.Request) {
 			out = append(out, item)
 		}
 	}
+	sortTemplates(out)
 	writeJSON(w, 200, out)
 }
+
+// sortTemplates orders templates by name, then ID. The cache returns them in
+// random order.
+func sortTemplates(out []templateResponse) {
+	sort.Slice(out, func(i, j int) bool {
+		a, b := strings.ToLower(out[i].Name), strings.ToLower(out[j].Name)
+		if a != b {
+			return a < b
+		}
+		return out[i].ID < out[j].ID
+	})
+}
+
 func (s *Server) handleGetTemplate(w http.ResponseWriter, r *http.Request) {
 	if !s.templateClientOrFail(w) {
 		return

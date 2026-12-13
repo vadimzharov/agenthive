@@ -36,7 +36,7 @@ function OpenFieldMode({ field, title, help, value, onChange, form, setForm, rep
 }
 
 export function ParametersStep({ value = {}, onChange, form, setForm, repoRows = form.repos, setRepoRows = (rows) => setForm((state) => ({ ...state, repos: rows })), credentialNeeds = [], onCredentialNeedsChange = () => {}, gatewayOpen = false, onGatewayOpenChange = () => {} }) {
-  const fields = [["taskInstructions", "Task instructions", "What the task agent should do."], ["repos", "Repositories", "The SSH key stays fixed from the Credentials step."], ["tags", "Tags", "Added to the template's tags."]];
+  const fields = [["taskInstructions", "Task instructions", "What the task agent should do."], ["repos", "Repositories", "The SSH key comes from the Credentials step, unless you open it below."], ["tags", "Tags", "Added to the template's tags."]];
   return <div className="space-y-4">
     {fields.map(([field, title, help]) => <OpenFieldMode key={field} field={field} title={title} help={help} value={value} onChange={onChange} form={form} setForm={setForm} repoRows={repoRows} setRepoRows={setRepoRows}/>)}
     <CredentialNeedsEditor needs={credentialNeeds} onChange={onCredentialNeedsChange}/>

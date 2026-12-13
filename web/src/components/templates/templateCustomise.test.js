@@ -15,4 +15,5 @@ test("customising carries open values over fixed values without duplicates", () 
   assert.deepEqual(result.overrides.envCredentialNames, ["Shared"]);
   assert.deepEqual(result.registryCredentialIds, ["fixed-registry", "registry"]);
   assert.equal(result.overrides.llmSetDefault, true);
+  assert.equal(result.overrides.llmModels, "model");
 });
