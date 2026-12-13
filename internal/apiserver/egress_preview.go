@@ -10,6 +10,7 @@ import (
 	"sort"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/egressrequirements"
 	"github.com/vadimzharov/agenthive/internal/instances"
 	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -53,6 +54,30 @@ func (s *Server) handlePreviewNetworkPolicy(w http.ResponseWriter, r *http.Reque
 		writeError(w, 500, err)
 		return
 	}
+	presetRules := map[string][]networkingv1.NetworkPolicyEgressRule{}
+	presetAttach := map[string]string{}
+	if s.definitionClient != nil {
+		var all v1alpha1.EgressPresetList
+		if err := s.definitionClient.List(r.Context(), &all, client.InNamespace(s.definitionNS)); err != nil {
+			writeError(w, 500, err)
+			return
+		}
+		for _, preset := range all.Items {
+			presetRules[preset.Name] = preset.Spec.Egress
+			presetAttach[preset.Name] = preset.Spec.Attach
+		}
+	}
+	npmRegistry := "https://registry.npmjs.org"
+	if s.agentSettings != nil {
+		configured, e := s.agentSettings.GetNPMRegistry(r.Context())
+		if e != nil {
+			writeError(w, 500, e)
+			return
+		}
+		if configured != "" {
+			npmRegistry = configured
+		}
+	}
 	current, _, err := s.provisioner.NetworkPolicySettings(r.Context())
 	if err != nil {
 		writeError(w, 500, err)
@@ -75,38 +100,94 @@ func (s *Server) handlePreviewNetworkPolicy(w http.ResponseWriter, r *http.Reque
 		for _, repo := range i.Spec.Repos {
 			urls = append(urls, repo.URL)
 		}
-		for _, raw := range urls {
+		endpoints := append([]string{}, urls...)
+		if s.agentSettings != nil {
+			llm, e := s.agentSettings.GetLLMEndpoints(r.Context())
+			if e != nil {
+				writeError(w, 500, e)
+				return
+			}
+			for _, endpoint := range llm {
+				endpoints = append(endpoints, endpoint.BaseURL)
+			}
+		}
+		for _, raw := range endpoints {
 			u, e := url.Parse(raw)
 			if e != nil {
 				continue
 			}
 			host := u.Hostname()
 			ip, e := netip.ParseAddr(host)
-			if e == nil && (ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast()) {
-				warnings = append(warnings, map[string]any{"agent": previewAgent(i), "reason": "repository remote resolves to a private address not allowed by the effective egress presets"})
+			allowedNames := append([]string{}, i.EffectiveEgressPresets...)
+			if req.AgentEgress == "restricted" {
+				for name, attach := range presetAttach {
+					if attach == "required" || attach == "default" {
+						allowedNames = append(allowedNames, name)
+					}
+				}
+			}
+			if e == nil && (ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast()) && !presetAllowsIP(ip, allowedNames, presetRules) {
+				warnings = append(warnings, map[string]any{"agent": previewAgent(i), "reason": "repository or LLM endpoint resolves to a private address not allowed by the effective egress presets"})
 				break
 			}
 		}
-		if req.AgentEgress == "restricted" && len(i.EffectiveEgressPresets) == 0 && (i.Spec.AgentType == instances.AgentClaude || i.Spec.AgentType == instances.AgentCodex || string(i.Spec.AgentType) == "pi") {
+		allowedNames := append([]string{}, i.EffectiveEgressPresets...)
+		if req.AgentEgress == "restricted" {
+			for name, attach := range presetAttach {
+				if attach == "required" || attach == "default" {
+					allowedNames = append(allowedNames, name)
+				}
+			}
+		}
+		npmIP := netip.MustParseAddr("1.1.1.1")
+		if u, e := url.Parse(npmRegistry); e == nil && u.Hostname() != "" {
+			if ip, parseErr := netip.ParseAddr(u.Hostname()); parseErr == nil {
+				npmIP = ip
+			}
+		}
+		npmAllowed := presetAllowsIP(npmIP, allowedNames, presetRules)
+		if req.AgentEgress == "restricted" && !npmAllowed && (i.Spec.AgentType == instances.AgentClaude || i.Spec.AgentType == instances.AgentCodex || string(i.Spec.AgentType) == "pi") {
 			warnings = append(warnings, map[string]any{"agent": previewAgent(i), "reason": "agent installs from npm at startup and no effective preset reaches the configured npm registry"})
 		}
 	}
 	sort.Slice(changed, func(a, b int) bool { return changed[a].ID < changed[b].ID })
 	defaults := []string{}
-	if req.AgentEgress == "restricted" && current.AgentEgress != "restricted" && s.definitionClient != nil {
-		var presets v1alpha1.EgressPresetList
-		if err := s.definitionClient.List(r.Context(), &presets, client.InNamespace(s.definitionNS)); err != nil {
-			writeError(w, 500, err)
-			return
-		}
-		for _, p := range presets.Items {
-			if p.Spec.Attach == "default" {
-				defaults = append(defaults, p.Name)
+	if req.AgentEgress == "restricted" && current.AgentEgress != "restricted" {
+		for name, attach := range presetAttach {
+			if attach == "default" {
+				defaults = append(defaults, name)
 			}
 		}
 		sort.Strings(defaults)
 	}
 	writeJSON(w, 200, map[string]any{"changedAgents": changed, "defaultPresetsAdded": defaults, "warnings": warnings})
+}
+
+func presetAllowsIP(ip netip.Addr, names []string, presets map[string][]networkingv1.NetworkPolicyEgressRule) bool {
+	for _, name := range names {
+		for _, rule := range presets[name] {
+			for _, peer := range rule.To {
+				if peer.IPBlock == nil {
+					continue
+				}
+				prefix, err := netip.ParsePrefix(peer.IPBlock.CIDR)
+				if err != nil || !prefix.Contains(ip) {
+					continue
+				}
+				allowed := true
+				for _, excluded := range peer.IPBlock.Except {
+					if p, e := netip.ParsePrefix(excluded); e == nil && p.Contains(ip) {
+						allowed = false
+						break
+					}
+				}
+				if allowed {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 func (s *Server) handlePreviewEgressPreset(w http.ResponseWriter, r *http.Request) {
@@ -234,6 +315,15 @@ func (s *Server) handleInstanceNetwork(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeError(w, 500, err)
 		return
+	}
+	if requirements == nil {
+		requirements = []egressrequirements.Requirement{}
+	}
+	if build.BuildEgressPresets == nil {
+		build.BuildEgressPresets = []string{}
+	}
+	if access.ChildEgressPresets == nil {
+		access.ChildEgressPresets = []string{}
 	}
 	namespaces := map[string]any{}
 	for _, ns := range []string{spec.Namespace, spec.Namespace + "-build", spec.Namespace + "-sandbox"} {

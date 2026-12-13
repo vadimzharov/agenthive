@@ -160,7 +160,11 @@ paths:
                   properties:
                     attach: {type: string, enum: [required, default, optional]}
       responses:
-        "200": {description: Affected agents and warnings}
+        "200":
+          description: Affected agents and warnings
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/EgressPresetPreview"}
         "400": {description: Invalid request}
         "401": {description: Request failed}
         "403": {description: Request failed}
@@ -1691,7 +1695,11 @@ paths:
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       responses:
-        "200": {description: "Effective mode, presets, policies and capability requirements"}
+        "200":
+          description: Effective mode, presets, policies and capability requirements
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/InstanceNetwork"}
         "401": {description: Request failed}
         "403": {description: Request failed}
         "404": {description: Not found}
@@ -6240,7 +6248,11 @@ paths:
                   items: {$ref: "#/components/schemas/NetworkPolicyPeer"}
                 agentEgress: {type: string, enum: [open, restricted]}
       responses:
-        "200": {description: "Changed agents, default presets and likely access warnings"}
+        "200":
+          description: "Changed agents, default presets and likely access warnings"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/NetworkPolicyPreview"}
         "400": {description: Invalid request}
         "401": {description: Request failed}
         "403": {description: Request failed}
@@ -10981,6 +10993,70 @@ components:
                       error: { type: string }
                     required: [namespace, error]
               required: [namespaces, failed]
+
+    EgressPreviewAgent:
+      type: object
+      properties:
+        id: {type: string}
+        name: {type: string}
+        owner: {type: string}
+      required: [id, name, owner]
+    NetworkPolicyPreview:
+      type: object
+      properties:
+        changedAgents:
+          type: array
+          items: {$ref: "#/components/schemas/EgressPreviewAgent"}
+        defaultPresetsAdded: {type: array, items: {type: string}}
+        warnings:
+          type: array
+          items:
+            type: object
+            properties:
+              agent: {$ref: "#/components/schemas/EgressPreviewAgent"}
+              reason: {type: string}
+            required: [agent, reason]
+      required: [changedAgents, defaultPresetsAdded, warnings]
+    EgressPresetPreview:
+      type: object
+      properties:
+        affectedAgents:
+          type: array
+          items:
+            type: object
+            properties:
+              agent: {$ref: "#/components/schemas/EgressPreviewAgent"}
+              policiesAdded: {type: array, items: {type: string}}
+              policiesRemoved: {type: array, items: {type: string}}
+            required: [agent, policiesAdded, policiesRemoved]
+        warnings: {type: array, items: {type: string}}
+      required: [affectedAgents, warnings]
+    InstanceNetwork:
+      type: object
+      properties:
+        mode: {type: string, enum: [open, restricted]}
+        effectivePresets:
+          type: array
+          items:
+            type: object
+            properties:
+              name: {type: string}
+              source: {type: string, enum: [required, default, chosen]}
+            required: [name, source]
+        buildEgress: {type: array, items: {type: string}}
+        childrenList: {type: array, items: {type: string}}
+        requirements:
+          type: array
+          items: {type: object, additionalProperties: true}
+        namespaces:
+          type: object
+          additionalProperties:
+            type: object
+            properties:
+              policies: {type: array, items: {type: object, additionalProperties: true}}
+              EgressPoliciesApplied: {type: [object, "null"], additionalProperties: true}
+        ciliumAvailable: {type: boolean}
+      required: [mode, effectivePresets, buildEgress, childrenList, requirements, namespaces, ciliumAvailable]
 
     RoutingSettings:
       type: object
