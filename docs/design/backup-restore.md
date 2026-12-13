@@ -13,8 +13,8 @@ can run on a schedule. To recover, the admin installs AgentHive again,
 uploads the file, checks a preview and confirms. Agents that kept running
 are **connected** again without a restart. Agents whose namespace is gone
 are listed as **Not deployed** until someone starts them, with empty
-volumes. The rule behind most of this note: **restoring a record never
-deletes, restarts or changes a running agent.**
+volumes. The rule behind most of this note: **a
+restore never deletes or restarts a running agent.**
 
 ## Contents
 
@@ -129,9 +129,9 @@ These came up while writing the note. Each has a proposed answer.
    after the backup was made works again after the restore. *Proposed:* restore
    them, say so in the preview with the backup's age, and offer **Leave out
    API keys**.
-4. **Who can start a restored agent:** you said the admin. *Proposed:* the
-   owner too, as with **Start** today. Otherwise an admin has to start every
-   user's agents.
+4. **Who can start a restored agent:** decision 5 was agreed with "the admin
+   starts them". *Proposed:* the owner too, as with **Start** today. Otherwise
+   an admin has to start every user's agents.
 5. **Storage classes:** an agent's storage class can't be changed after it's
    created, and another cluster may not have it. *Proposed:* the preview asks
    for a replacement for each missing class. It applies only to agents that
@@ -286,8 +286,8 @@ is refused, with the list of what was found.
    built-in that the new install created is replaced by the backup's version.
    The markers are replaced too, so migrations run for the restored data and
    not for the empty install. If the backup has no secret values, its
-   credentials get an empty Secret and are marked **Needs a value**, and the
-   admin account of the new install is kept.
+   credentials are marked **Needs a value**, and the admin account of the new
+   install is kept.
 5. **Restart.** AgentHive exits and Kubernetes starts it again. The normal
    startup migrates the data and updates unedited built-ins.
 6. **Connect** the agents, as described below, and resume the cleanups.
@@ -341,6 +341,15 @@ after the record was last updated, the agent was edited after the backup was
 made. It's connected as it is, and marked **Settings may be out of date**.
 The next edit applies the restored settings, so the owner should check them
 first.
+
+**Credentials without a value.** Connected agents keep working with the copies
+in their own namespace. An edit, update or start copies credentials from the
+library again, so it must be refused while one of the agent's credentials
+**Needs a value**. Otherwise it would replace a working key with an empty one.
+
+**What does change.** As at every startup, AgentHive applies the fleet's
+network policies and publishes its CA to the agents' namespaces, now from the
+restored settings. Neither restarts a pod. Both skip records on hold.
 
 **A task that was running** continues in the pod, but its request and output
 objects are gone. It's shown as interrupted.
@@ -480,11 +489,13 @@ On the test cluster, and a second one for the first case:
    child again. Measure the certificate gap.
 3. **Interrupted.** Kill the pod during step 4, then finish the restore.
    No agent namespace is touched.
-4. **Newer agents.** Edit one agent and create another after the backup. The
+4. **No secret values.** Restore such a backup next to running agents: they
+   keep their credentials, and an edit is refused until the value is entered.
+5. **Newer agents.** Edit one agent and create another after the backup. The
    first is marked, the second is listed as unknown, and both keep running.
-5. **Refusals:** a wrong passphrase, a cut-off file, a newer `dataVersion`, an
+6. **Refusals:** a wrong passphrase, a cut-off file, a newer `dataVersion`, an
    install that isn't empty, a user, an API key.
-6. **Secrets.** Search the logs, API responses and the disk for known secret
+7. **Secrets.** Search the logs, API responses and the disk for known secret
    values. Run a backup and a restore at the default memory limit.
 
 ## Later ideas
