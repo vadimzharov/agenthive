@@ -182,7 +182,17 @@ to select presets for the build namespace only. The buildkit fleet settings
 `defaultBuildEgressPresets` (default `["internet-only"]`) and
 `ownersMayChangeBuildEgress` (default `false`) control the default and
 whether owners can edit it. Required presets do not apply to build
-namespaces. The `agenthive-access` capability accepts `childEgressPresets`
+namespaces.
+
+Pulling base images under **Restricted** needs more than build egress.
+BuildKit's client (`buildctl` in the agent pod) fetches the registry's
+access token itself; buildkitd then downloads the image. So the agent's own
+presets must also allow the registry's token server, for example
+`auth.docker.io` on TCP 443 for Docker Hub (the token server is named in the
+registry's `WWW-Authenticate` response). Without it, a `FROM` pull stops at
+"failed to authorize".
+
+The `agenthive-access` capability accepts `childEgressPresets`
 to bound which presets children created through the instance key may use.
 
 To inspect an agent's effective network policies, use

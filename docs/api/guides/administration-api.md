@@ -194,44 +194,45 @@ to choose presets for their agents. See the
 Kubernetes CRD fields and `kubectl` examples.
 
 **List presets:** `GET /api/egress-presets` returns an array of
-`EgressPreset` objects. Each preset includes `name`, `displayName`,
-`description`, `attach` (`required`, `default`, or `optional`), the
-`egress` rules, optional `hosts` (Cilium-only), `conditions`,
-`newerBuiltInAvailable`, and usage fields (`usedBy`, `usedByBuildEgress`,
-`usedByChildrenLists`, `usedBySettings`). Read-only API keys may list presets.
+`EgressPreset` objects in their Kubernetes shape: `metadata.name`, `spec`
+(`displayName`, `description`, `attach` (`required`, `default` or
+`optional`), the `egress` rules and the optional, Cilium-only `hosts`), and
+`status.conditions`. Each preset also carries the usage fields `usedBy`,
+`usedByBuildEgress`, `usedByChildrenLists` and `usedBySettings` (lists, left
+out when empty). Read-only API keys may list presets.
 
 **Create a preset:** `POST /api/egress-presets` (admin only). The request
-body is an `EgressPreset` object. Returns `201` with an
+body is an `EgressPreset` object: `metadata.name` and `spec`. Returns `201` with an
 `EgressPresetResponse` containing the created preset and any validation
 `warnings`. Returns `409` if the name already exists, `422` for invalid
-rules (such as host names without Cilium), and `400` for malformed input.
+rules (such as host names without Cilium), `503` with host names while
+AgentHive hasn't yet found out whether Cilium is installed, and `400` for
+malformed input.
 
 ```sh
 curl -sS -X POST "$AH/api/egress-presets" \
   -H "Authorization: Bearer $AH_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{
-    "name": "internal-git",
-    "displayName": "Internal Git server",
-    "description": "Git server in the dev namespace on TCP 443.",
-    "attach": "optional",
-    "egress": [
-      {
-        "to": [
-          {
-            "namespaceSelector": {
-              "matchLabels": {
-                "kubernetes.io/metadata.name": "dev"
-              }
-            },
-            "podSelector": {
-              "matchLabels": { "app": "gitlab" }
+    "metadata": { "name": "internal-git" },
+    "spec": {
+      "displayName": "Internal Git server",
+      "description": "Git server in the dev namespace on TCP 443.",
+      "attach": "optional",
+      "egress": [
+        {
+          "to": [
+            {
+              "namespaceSelector": {
+                "matchLabels": { "kubernetes.io/metadata.name": "dev" }
+              },
+              "podSelector": { "matchLabels": { "app": "gitlab" } }
             }
-          }
-        ],
-        "ports": [{ "port": 443, "protocol": "TCP" }]
-      }
-    ]
+          ],
+          "ports": [{ "port": 443, "protocol": "TCP" }]
+        }
+      ]
+    }
   }'
 ```
 

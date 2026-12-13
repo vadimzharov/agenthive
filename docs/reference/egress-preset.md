@@ -117,9 +117,13 @@ spec:
 ```
 
 Host name rules only match connections the agent makes after a DNS lookup;
-connections to raw IP addresses are not affected. At most 16 host groups
-with 128 names total are allowed. Each name must match lowercase letters,
-digits, hyphens and dots.
+connections to raw IP addresses are not affected. A preset may have at most
+16 host groups, 32 ports per group and 128 names in total; each port is a
+single port (no ranges). Names are lowercase letters, digits, hyphens and
+dots; a leading `*.` matches exactly one label (`*.example.com` matches
+`api.example.com`, not `a.b.example.com`), and IP addresses are not
+accepted. If AgentHive hasn't yet found out whether Cilium is installed, a
+save with host names returns `503`; retry after a minute.
 
 ### Built-in presets
 
@@ -153,10 +157,13 @@ Deleting a preset that is in use returns `409` with the list of references
 Creating or updating a preset validates the rules by creating a real
 Kubernetes NetworkPolicy. AgentHive also performs its own checks:
 
-- **Rejected**: deny rules (presets are allow-only), host names without Cilium.
-- **Warning** (save still allowed): IP ranges covering private addresses on
-  Cilium, peers matching agent namespaces (`hive-*`) or all namespaces
-  (`{}`), empty `to` (all destinations).
+- **Rejected**: rules Kubernetes itself rejects, invalid host names or
+  ports, and host names without Cilium.
+- **Warning** (save still allowed): IP ranges that include private ranges
+  on Cilium (they never match cluster pods or nodes there), namespace
+  selectors that can include `hive-*` agent namespaces, a peer that selects
+  every pod in every namespace, an empty `to` list or empty peer (every
+  destination), and very broad wildcards such as `*.com`.
 
 The `EgressPresetResponse` wraps the preset with a `warnings` array
 containing any validation messages.
