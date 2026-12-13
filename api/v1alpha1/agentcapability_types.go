@@ -328,6 +328,12 @@ type AgentSpec struct {
 	// +listType=atomic
 	Access []AccessEntry `json:"access,omitempty"`
 
+	// Egress declares destinations this capability needs under restricted egress.
+	// +optional
+	// +listType=atomic
+	// +kubebuilder:validation:MaxItems=32
+	Egress []EgressEntry `json:"egress,omitempty"`
+
 	// Role is the RBAC role for the agent in the capability's namespace.
 	// +optional
 	Role *RoleSpec `json:"role,omitempty"`
@@ -364,6 +370,60 @@ type AgentSpec struct {
 	// +optional
 	// +listType=atomic
 	Surfaces []SurfaceSpec `json:"surfaces,omitempty"`
+}
+
+// EgressEntry declares one destination and the ports the agent may reach.
+type EgressEntry struct {
+	// To identifies exactly one destination kind.
+	// +required
+	To EgressTarget `json:"to"`
+	// Ports are the allowed destination ports.
+	// +required
+	// +listType=atomic
+	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:MaxItems=16
+	Ports []EgressPort `json:"ports"`
+}
+
+// EgressTarget identifies a single egress destination.
+type EgressTarget struct {
+	// KubeAPIServer allows the Kubernetes API server.
+	// +optional
+	KubeAPIServer *KubeAPIServerTarget `json:"kubeAPIServer,omitempty"`
+	// Selector targets pods selected within selected namespaces.
+	// +optional
+	Selector *EgressSelector `json:"selector,omitempty"`
+	// CIDR is an IP network in CIDR notation.
+	// +optional
+	CIDR string `json:"cidr,omitempty"`
+	// Hosts is reserved for hostname policies and is rejected until #887.
+	// +optional
+	Hosts []string `json:"hosts,omitempty"`
+}
+
+// KubeAPIServerTarget is an empty marker object for the Kubernetes API target.
+type KubeAPIServerTarget struct{}
+
+// EgressSelector selects namespaces and optionally pods within them.
+type EgressSelector struct {
+	// NamespaceSelector must select at least one namespace label.
+	// +required
+	NamespaceSelector metav1.LabelSelector `json:"namespaceSelector"`
+	// PodSelector optionally limits matching pods.
+	// +optional
+	PodSelector *metav1.LabelSelector `json:"podSelector,omitempty"`
+}
+
+// EgressPort is one allowed transport protocol and destination port.
+type EgressPort struct {
+	// Protocol is TCP, UDP, or SCTP.
+	// +required
+	Protocol string `json:"protocol"`
+	// Port is in the range 1-65535.
+	// +required
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=65535
+	Port int32 `json:"port"`
 }
 
 // EnvEntry is an environment variable for the agent container.
