@@ -288,7 +288,7 @@ func TestOpenAPIDocumentedResponsePoliciesMatchHandlers(t *testing.T) {
 		"GET /api/egress-presets/{name}":            {"200", "401", "403", "404", "500"},
 		"POST /api/egress-presets":                  {"201", "400", "401", "403", "409", "415", "422", "500"},
 		"PUT /api/egress-presets/{name}":            {"200", "400", "401", "403", "404", "415", "422", "500"},
-		"DELETE /api/egress-presets/{name}":         {"204", "401", "403", "404", "500"},
+		"DELETE /api/egress-presets/{name}":         {"204", "401", "403", "404", "409", "500"},
 		"POST /api/egress-presets/{name}/reset":     {"200", "401", "403", "404", "500"},
 		"POST /api/egress-presets/{name}/preview":   {"200", "400", "401", "403", "415", "422", "500", "503"},
 		"GET /api/instances/{id}/network":           {"200", "401", "403", "404", "500"},
