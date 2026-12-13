@@ -13,16 +13,6 @@ function sourceLabel(source) {
   }
 }
 
-// Source pill class for a preset's origin.
-function sourcePillClass(source) {
-  switch (source) {
-    case "required": return "border-emerald-500/50 text-emerald-400";
-    case "default": return "border-sky-500/50 text-sky-400";
-    case "chosen": return "";
-    default: return "";
-  }
-}
-
 // Renders a single rule row (arrow, description, source label).
 function RuleRow({ what, source }) {
   return (
@@ -63,10 +53,10 @@ function NamespaceBlock({ title, namespace, subtitle, children }) {
   );
 }
 
-// Renders the apply status for a namespace.
-function ApplyStatus({ condition }) {
-  if (!condition) return null;
-  if (condition.status === "True") {
+// Renders the top-level apply status.
+function ApplyStatus({ applied }) {
+  if (!applied) return null;
+  if (applied.status === "True") {
     return (
       <div className="flex items-center gap-2 px-4 py-2 text-xs text-emerald-400 border-t border-border">
         <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-400" />
@@ -77,7 +67,7 @@ function ApplyStatus({ condition }) {
   return (
     <div className="flex items-center gap-2 px-4 py-2 text-xs text-red-300 border-t border-border">
       <span className="inline-block h-1.5 w-1.5 rounded-full bg-red-400" />
-      {condition.message || "Failed"} — retrying
+      {applied.message || "Failed"} — retrying
     </div>
   );
 }
@@ -98,9 +88,52 @@ function OpenMessage({ onEdit }) {
   );
 }
 
+/* ---- Requirement formatting helpers (testable) ---- */
+
+// Format a single requirement target into a readable string.
+export function formatRequirementTarget(target) {
+  if (!target) return "all destinations";
+  if (target.kind === "kube-apiserver") return "Kubernetes API server";
+  if (target.kind === "selector") {
+    const ns = target.namespaceSelector;
+    const pod = target.podSelector;
+    if (ns && pod) return `${ns} · ${pod}`;
+    if (ns) return ns;
+    if (pod) return `${pod} in the agent's namespace`;
+    return "selected pods";
+  }
+  if (target.kind === "cidr") return `IP range ${target.cidr}`;
+  if (target.kind === "host") return target.host;
+  return "unknown";
+}
+
+// Format ports array into a readable string like "TCP 6443".
+export function formatPorts(ports) {
+  if (!ports?.length) return "";
+  return ports.map((p) => `${p.protocol || "TCP"} ${p.port}`).join(", ");
+}
+
+// Format a full requirement into { what, source } for a RuleRow.
+export function formatRequirement(req) {
+  const target = formatRequirementTarget(req.target);
+  const ports = formatPorts(req.ports);
+  const what = `${target}${ports ? ` · ${ports}` : ""}`;
+  const source = req.capability || "";
+  return { what, source };
+}
+
+/* ---- Restricted content ---- */
+
 // Renders the Restricted-mode content.
-function RestrictedContent({ network, presets, onEdit }) {
-  const { namespaces = {}, effectivePresets = [], buildEgress = [], childrenList = [], requirements = [] } = network;
+function RestrictedContent({ network, presets, capabilities, onEdit }) {
+  const {
+    namespaces = [],
+    effectivePresets = [],
+    buildEgress = [],
+    childrenList = [],
+    requirements = [],
+    applied,
+  } = network;
 
   // Build a lookup for preset summaries.
   const presetSummaries = {};
@@ -120,45 +153,12 @@ function RestrictedContent({ network, presets, onEdit }) {
   const agentRequirements = requirements.filter((r) => r.workload === "agent" || !r.workload);
   const buildRequirements = requirements.filter((r) => r.workload === "buildkit");
 
-  // Format a requirement into a readable string.
-  function formatRequirement(req) {
-    const cap = req.capability || "";
-    const target = formatTarget(req.target);
-    const ports = formatPorts(req.ports);
-    return { what: `${target}${ports ? ` · ${ports}` : ""}`, source: cap };
-  }
-
-  function formatTarget(target) {
-    if (!target) return "all destinations";
-    if (target.kind === "kube-apiserver") return "Kubernetes API server";
-    if (target.kind === "selector") {
-      const ns = target.namespaceSelector;
-      const pod = target.podSelector;
-      if (ns && pod) return `${ns} · ${pod}`;
-      if (ns) return ns;
-      if (pod) return `${pod} in the agent's namespace`;
-    }
-    if (target.kind === "cidr") return `IP range ${target.cidr}`;
-    if (target.kind === "host") return target.host;
-    return "unknown";
-  }
-
-  function formatPorts(ports) {
-    if (!ports?.length) return "";
-    return ports.map((p) => `${p.protocol || "TCP"} ${p.port}`).join(", ");
-  }
-
-  // Agent namespace.
-  const agentNs = network.instance?.spec?.namespace || "";
-  const agentNsData = namespaces[agentNs] || {};
-
-  // Sandbox namespace.
-  const sandboxNs = agentNs + "-sandbox";
-  const sandboxNsData = namespaces[sandboxNs] || {};
-
-  // Build namespace.
-  const buildNs = agentNs + "-build";
-  const buildNsData = namespaces[buildNs] || {};
+  // Map role-based namespaces from the new list shape.
+  const nsMap = new Map();
+  (namespaces || []).forEach((ns) => nsMap.set(ns.role, ns));
+  const agentNs = nsMap.get("agent");
+  const sandboxNs = nsMap.get("sandbox");
+  const buildNs = nsMap.get("build");
 
   // Format preset rows for a group.
   function presetRows(presetList, showSummary = true) {
@@ -209,6 +209,9 @@ function RestrictedContent({ network, presets, onEdit }) {
     ));
   }
 
+  const hasBuildkit = capabilities?.buildkit != null;
+  const hasAgenthiveAccess = capabilities?.["agenthive-access"] != null;
+
   return (
     <div className="space-y-4">
       {/* Info banner */}
@@ -227,7 +230,7 @@ function RestrictedContent({ network, presets, onEdit }) {
       </div>
 
       {/* Agent namespace */}
-      <NamespaceBlock title="Agent" namespace={agentNs} subtitle="the agent pod, task Jobs, the clone Job">
+      <NamespaceBlock title="Agent" namespace={agentNs?.name} subtitle="the agent pod, task Jobs, the clone Job">
         <RuleGroup title="Internal connections" description="What its capabilities need. Always allowed.">
           {agentRequirements.map((req, i) => {
             const { what, source } = formatRequirement(req);
@@ -244,11 +247,11 @@ function RestrictedContent({ network, presets, onEdit }) {
             {presetRows(chosenPresets)}
           </RuleGroup>
         )}
-        <ApplyStatus condition={agentNsData.egressPoliciesApplied || agentNsData.EgressPoliciesApplied} />
+        <ApplyStatus applied={applied} />
       </NamespaceBlock>
 
       {/* Sandbox namespace */}
-      <NamespaceBlock title="Sandbox" namespace={sandboxNs} subtitle="workloads the agent deploys">
+      <NamespaceBlock title="Sandbox" namespace={sandboxNs?.name} subtitle="workloads the agent deploys">
         <RuleGroup title="Internal connections">
           <RuleRow what="pods in this namespace" source="same namespace" />
           <RuleRow what="cluster DNS · UDP/TCP 53" source="every agent" />
@@ -256,12 +259,11 @@ function RestrictedContent({ network, presets, onEdit }) {
         <RuleGroup title="Presets" description="The same as the agent's.">
           {presetRows([...requiredPresets, ...chosenPresets], false)}
         </RuleGroup>
-        <ApplyStatus condition={sandboxNsData.egressPoliciesApplied || sandboxNsData.EgressPoliciesApplied} />
       </NamespaceBlock>
 
       {/* Build namespace (only if agent has buildkit) */}
-      {network.instance?.spec?.capabilities?.buildkit != null && (
-        <NamespaceBlock title="Build" namespace={buildNs} subtitle="BuildKit: base images and RUN steps">
+      {hasBuildkit && (
+        <NamespaceBlock title="Build" namespace={buildNs?.name} subtitle="BuildKit: base images and RUN steps">
           <RuleGroup title="Internal connections">
             <RuleRow what="cluster DNS · UDP/TCP 53" source="every agent" />
             {buildRequirements.map((req, i) => {
@@ -272,12 +274,11 @@ function RestrictedContent({ network, presets, onEdit }) {
           <RuleGroup title="Build egress" description="Reachable by the agent through RUN steps.">
             {buildEgressRows()}
           </RuleGroup>
-          <ApplyStatus condition={buildNsData.egressPoliciesApplied || buildNsData.EgressPoliciesApplied} />
         </NamespaceBlock>
       )}
 
       {/* Children list (only if agent has agenthive-access) */}
-      {network.instance?.spec?.capabilities?.["agenthive-access"] != null && (
+      {hasAgenthiveAccess && (
         <div className="rounded-lg border border-border bg-card px-4 py-3 text-xs">
           <div className="mb-2 font-medium text-[12.5px]">Egress presets children may use</div>
           {childrenRows()}
@@ -301,7 +302,7 @@ export function AgentNetworkTab({ instance, onEdit }) {
     ])
       .then(([net, presets]) => {
         if (live) {
-          setNetwork({ ...net, instance });
+          setNetwork(net);
           setPresets(presets || []);
           setError("");
         }
@@ -330,5 +331,5 @@ export function AgentNetworkTab({ instance, onEdit }) {
     return <OpenMessage onEdit={onEdit} />;
   }
 
-  return <RestrictedContent network={network} presets={presets} onEdit={onEdit} />;
+  return <RestrictedContent network={network} presets={presets} capabilities={instance.spec.capabilities} onEdit={onEdit} />;
 }
