@@ -168,6 +168,111 @@ transition timestamps. It never returns certificate or private-key data.
 Both endpoints require admin access; API keys must be writable admin keys.
 See the [API reference](../index.md) for complete schemas and responses.
 
+### Agent egress
+
+`GET /api/settings/agent-egress` returns the fleet-wide agent egress settings:
+`agentEgress` (`open` or `restricted`), `cilium` (whether Cilium is detected),
+`defaultBuildEgressPresets` (preset names for build namespaces), and
+`ownersMayChangeBuildEgress` (whether owners can override build egress).
+This endpoint is available to all signed-in users.
+
+The agent egress switch is also part of the network policy settings.
+`PUT /api/settings/network-policy` accepts `agentEgress` alongside `mode`
+and `ingressFrom`. Setting `agentEgress` to `restricted` applies a
+default-deny egress policy to every agent, with capability requirements
+and presets as the only allowed destinations. See the
+[egress preset reference](../../reference/egress-preset.md) for how
+presets work, and [Network isolation](../../admin/network.md) for
+the admin-facing Network page.
+
+## Egress presets
+
+Egress presets are reusable lists of egress rules. Only administrators can
+create, update, and delete them. All signed-in users can read the catalog
+to choose presets for their agents. See the
+[egress preset reference](../../reference/egress-preset.md) for the
+Kubernetes CRD fields and `kubectl` examples.
+
+**List presets:** `GET /api/egress-presets` returns an array of
+`EgressPreset` objects in their Kubernetes shape: `metadata.name`, `spec`
+(`displayName`, `description`, `attach` (`required`, `default` or
+`optional`), the `egress` rules and the optional, Cilium-only `hosts`), and
+`status.conditions`. Each preset also carries the usage fields `usedBy`,
+`usedByBuildEgress`, `usedByChildrenLists` and `usedBySettings` (lists, left
+out when empty). Read-only API keys may list presets.
+
+**Create a preset:** `POST /api/egress-presets` (admin only). The request
+body is an `EgressPreset` object: `metadata.name` and `spec`. Returns `201` with an
+`EgressPresetResponse` containing the created preset and any validation
+`warnings`. Returns `409` if the name already exists, `422` for invalid
+rules (such as host names without Cilium), `503` with host names while
+AgentHive hasn't yet found out whether Cilium is installed, and `400` for
+malformed input.
+
+```sh
+curl -sS -X POST "$AH/api/egress-presets" \
+  -H "Authorization: Bearer $AH_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "metadata": { "name": "internal-git" },
+    "spec": {
+      "displayName": "Internal Git server",
+      "description": "Git server in the dev namespace on TCP 443.",
+      "attach": "optional",
+      "egress": [
+        {
+          "to": [
+            {
+              "namespaceSelector": {
+                "matchLabels": { "kubernetes.io/metadata.name": "dev" }
+              },
+              "podSelector": { "matchLabels": { "app": "gitlab" } }
+            }
+          ],
+          "ports": [{ "port": 443, "protocol": "TCP" }]
+        }
+      ]
+    }
+  }'
+```
+
+**Get a preset:** `GET /api/egress-presets/{name}` returns the preset.
+Returns `404` if not found.
+
+**Update a preset:** `PUT /api/egress-presets/{name}` (admin only).
+Returns `200` with the updated preset and warnings. Changes apply live
+to affected agents without a restart. Returns `404` if not found, `422`
+for invalid rules.
+
+**Preview a preset change:** `POST /api/egress-presets/{name}/preview`
+(admin only) shows which agents would be affected. The request body can
+be a full `EgressPreset` or just `{"attach": "required"}` to preview
+only an attach-mode change. The response is an `EgressPresetPreview`
+with `affectedAgents` (each with `agent`, `policiesAdded`,
+`policiesRemoved`) and `warnings`. Returns `503` when the network policy
+controller is not ready.
+
+**Delete a preset:** `DELETE /api/egress-presets/{name}` (admin only).
+Returns `204` on success. Returns `409` if the preset is in use, with
+the response listing `agents`, `buildEgress`, `childrenLists`, and
+`fleetDefault` references. Returns `404` if not found.
+
+**Reset a built-in preset:** `POST /api/egress-presets/{name}/reset`
+(admin only) restores a built-in preset to its original contents.
+Returns `200` with the reset preset, or `404` for non-built-in presets.
+
+### Network policy preview
+
+`POST /api/settings/network-policy/preview` (admin only) shows which
+agents would change if the network policy settings were applied. The
+request body is a `SetNetworkPolicySettings` object (`mode`,
+`ingressFrom`, and optionally `agentEgress`). The response is a
+`NetworkPolicyPreview` with `changedAgents` (agents whose policies would
+change), `defaultPresetsAdded` (preset names attached to existing agents
+when switching to restricted egress), and `warnings` (agents likely to
+lose access they use today). Returns `503` when the controller is not
+ready.
+
 ## Credentials and ownership
 
 ### Child agent limits
