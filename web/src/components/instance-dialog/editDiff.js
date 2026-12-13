@@ -7,6 +7,7 @@ const STEP_LABELS = {
   capabilities: "Capabilities",
   skills: "Skills",
   credentials: "Credentials",
+  network: "Network",
 };
 
 function same(left, right) {

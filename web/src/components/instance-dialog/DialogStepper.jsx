@@ -11,6 +11,7 @@ export const DIALOG_STEPS = [
   { id: "caps", label: "Capabilities", sub: "from the catalog" },
   { id: "skills", label: "Skills", sub: "built-in + library" },
   { id: "creds", label: "Credentials", sub: "keys, env secrets" },
+  { id: "network", label: "Network", sub: "egress presets" },
   { id: "review", label: "Review", sub: "summary" },
 ];
 

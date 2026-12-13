@@ -54,6 +54,7 @@ import { TemplateFill } from "./templates/TemplateFill.jsx";
 import { buildTemplateDeployBody, initialTemplateParameters, missingRequiredTemplateCredentials, templateUseReason } from "./templates/templateUse.js";
 import { customiseTemplate } from "./templates/templateCustomise.js";
 import { SaveAsTemplateDialog } from "./templates/SaveAsTemplateDialog.jsx";
+import { NetworkStep } from "./instance-dialog/NetworkStep";
 
 const NONE = "__none__";
 // Sentinel for the LLM gateway endpoint picker's "type it myself" choice --
@@ -261,6 +262,9 @@ const EMPTY_FORM = {
   nodeSelectorRows: [],
   tolerations: [],
   customSkills: [],
+  egressPresets: [],
+  buildEgressPresets: [],
+  childEgressPresets: [],
 };
 
 export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate, onApplyingInBackground, user, templateMode, initialTemplate }) {
@@ -343,6 +347,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   // warning in the dialog even when the instance hasn't been saved yet.
   const [buildkitIsolationSetting, setBuildkitIsolationSetting] = useState("");
   const [catalog, setCatalog] = useState([]);
+  // Egress presets and network policy settings for the Network step (#885).
+  const [egressPresets, setEgressPresets] = useState([]);
+  const [agentEgress, setAgentEgress] = useState("open");
   const [agentDefinitions, setAgentDefinitions] = useState([]);
   const [resourceDefaults, setResourceDefaults] = useState([]);
   const [capabilities, setCapabilities] = useState({});
@@ -567,6 +574,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         }
       })
       .catch(() => setCatalog([]));
+    // Egress presets catalog and network policy mode for the Network step.
+    api.listEgressPresets().then((presets) => setEgressPresets(presets || [])).catch(() => setEgressPresets([]));
+    api.getNetworkPolicySettings().then((s) => setAgentEgress(s.agentEgress || "open")).catch(() => setAgentEgress("open"));
 
     if (instance) {
       const s = instance.spec;
@@ -816,6 +826,10 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       payload.capabilities = createCapabilitiesPayload(dropBuiltInCapabilities(capabilities, catalog, form.agentType));
     } else {
       payload.capabilities = updateCapabilitiesPayload(capabilitiesBaseline, dropBuiltInCapabilities(capabilities, catalog, form.agentType), form.agentType);
+    }
+    // Egress presets (#885): only sent when agent egress is Restricted.
+    if (agentEgress === "restricted") {
+      payload.egressPresets = form.egressPresets.length > 0 ? form.egressPresets : undefined;
     }
     if (forCreate) {
       payload.name = form.name;
@@ -1093,6 +1107,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     { id: "caps", label: "Capabilities", sub: "what runs alongside", sections: [], stepperId: "caps" },
     { id: "skills", label: "Skills", sub: "library skills", sections: ["customSkills"], stepperId: "skills" },
     { id: "creds", label: "Credentials", sub: "keys, env secrets", sections: ["secrets"], stepperId: "creds" },
+    ...(agentEgress === "restricted" ? [{ id: "network", label: "Network", sub: "egress presets", sections: [], stepperId: "network" }] : []),
     ...(templateMode ? [{ id: "parameters", label: "Parameters", sub: "what deployers fill", sections: [], stepperId: "parameters" }] : []),
     { id: "review", label: "Review", sub: "summary", sections: [], stepperId: "review" },
   ];
@@ -1131,11 +1146,13 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const stepChanged = (index) => {
     if (!instance) return false;
     const spec = instance.spec;
-    if (index === 0) return (allowNodeScheduling ? JSON.stringify(nodeSchedulingPayload(true, form.nodeSelectorRows, form.tolerations)) !== JSON.stringify(nodeSchedulingPayload(true, Object.entries(spec.nodeSelector || {}).map(([key, value]) => ({ key, value })), spec.tolerations || [])) : Object.keys(spec.nodeSelector || {}).length > 0 || (spec.tolerations || []).length > 0) || tagsChanged(form.tags, spec.tags || []) || form.readOnlyRootFilesystem !== (spec.readOnlyRootFilesystem === true) || form.runtimeClassName !== (spec.runtimeClassName || NONE) || form.imageRepository !== (spec.imageRepository || "") || form.imageTag !== (spec.imageTag || "") || form.toolsImageRepository !== (spec.toolsImageRepository || "") || form.toolsImageTag !== (spec.toolsImageTag || "") || form.storageConfigSize !== (spec.storageConfigSize || "") || form.storageDataSize !== (spec.storageDataSize || "") || form.storageWorkspaceSize !== (spec.storageWorkspaceSize || "") || form.resourceRequestsCpu !== (spec.resourceRequestsCpu || "") || form.resourceRequestsMemory !== (spec.resourceRequestsMemory || "") || form.resourceLimitsMemory !== (spec.resourceLimitsMemory || "") || form.volumeRetentionPolicy !== (spec.volumeRetentionPolicy || "") || (!opencodeReadOnly && (form.llmBaseUrl !== (spec.llmBaseUrl || "") || form.llmModels !== (spec.llmModels || []).join("\n") || form.opencodeConfigJson !== (spec.opencodeConfigJson || "")));
-    if (index === 1) return false;
-    if (index === 2) return JSON.stringify(Object.keys(capabilities).sort()) !== JSON.stringify(Object.keys(capabilitiesBaseline).sort()) || JSON.stringify(updateCapabilitiesPayload(capabilitiesBaseline, capabilities, form.agentType)) !== JSON.stringify({});
-    if (index === 3) return JSON.stringify([...form.customSkills].sort()) !== JSON.stringify([...(spec.customSkills || [])].sort());
-    if (index === 4) return JSON.stringify([...form.fileCredentialIds].sort()) !== JSON.stringify([...(spec.fileCredentialIds || spec.fileCredentialNames || [])].sort()) || form.sshCredentialId !== (spec.sshCredentialId || spec.sshCredentialName || NONE) || JSON.stringify([...form.envCredentialIds].sort()) !== JSON.stringify([...(spec.envCredentialIds || spec.envCredentialNames || [])].sort()) || JSON.stringify(form.customEnv || []) !== JSON.stringify((spec.env || []).map(({ name, value }) => ({ name, value }))) || JSON.stringify([...registryCredentialIds].sort()) !== JSON.stringify([...(spec.capabilities?.buildkit?.registryCredentialIds || [])].sort());
+    const step = STEPS[index];
+    if (step.id === "agent") return (allowNodeScheduling ? JSON.stringify(nodeSchedulingPayload(true, form.nodeSelectorRows, form.tolerations)) !== JSON.stringify(nodeSchedulingPayload(true, Object.entries(spec.nodeSelector || {}).map(([key, value]) => ({ key, value })), spec.tolerations || [])) : Object.keys(spec.nodeSelector || {}).length > 0 || (spec.tolerations || []).length > 0) || tagsChanged(form.tags, spec.tags || []) || form.readOnlyRootFilesystem !== (spec.readOnlyRootFilesystem === true) || form.runtimeClassName !== (spec.runtimeClassName || NONE) || form.imageRepository !== (spec.imageRepository || "") || form.imageTag !== (spec.imageTag || "") || form.toolsImageRepository !== (spec.toolsImageRepository || "") || form.toolsImageTag !== (spec.toolsImageTag || "") || form.storageConfigSize !== (spec.storageConfigSize || "") || form.storageDataSize !== (spec.storageDataSize || "") || form.storageWorkspaceSize !== (spec.storageWorkspaceSize || "") || form.resourceRequestsCpu !== (spec.resourceRequestsCpu || "") || form.resourceRequestsMemory !== (spec.resourceRequestsMemory || "") || form.resourceLimitsMemory !== (spec.resourceLimitsMemory || "") || form.volumeRetentionPolicy !== (spec.volumeRetentionPolicy || "") || (!opencodeReadOnly && (form.llmBaseUrl !== (spec.llmBaseUrl || "") || form.llmModels !== (spec.llmModels || []).join("\n") || form.opencodeConfigJson !== (spec.opencodeConfigJson || "")));
+    if (step.id === "repos") return false;
+    if (step.id === "caps") return JSON.stringify(Object.keys(capabilities).sort()) !== JSON.stringify(Object.keys(capabilitiesBaseline).sort()) || JSON.stringify(updateCapabilitiesPayload(capabilitiesBaseline, capabilities, form.agentType)) !== JSON.stringify({});
+    if (step.id === "skills") return JSON.stringify([...form.customSkills].sort()) !== JSON.stringify([...(spec.customSkills || [])].sort());
+    if (step.id === "creds") return JSON.stringify([...form.fileCredentialIds].sort()) !== JSON.stringify([...(spec.fileCredentialIds || spec.fileCredentialNames || [])].sort()) || form.sshCredentialId !== (spec.sshCredentialId || spec.sshCredentialName || NONE) || JSON.stringify([...form.envCredentialIds].sort()) !== JSON.stringify([...(spec.envCredentialIds || spec.envCredentialNames || [])].sort()) || JSON.stringify(form.customEnv || []) !== JSON.stringify((spec.env || []).map(({ name, value }) => ({ name, value }))) || JSON.stringify([...registryCredentialIds].sort()) !== JSON.stringify([...(spec.capabilities?.buildkit?.registryCredentialIds || [])].sort());
+    if (step.id === "network") return JSON.stringify([...form.egressPresets].sort()) !== JSON.stringify([...(spec.egressPresets || [])].sort()) || JSON.stringify([...form.buildEgressPresets].sort()) !== JSON.stringify([...(spec.capabilities?.buildkit?.buildEgressPresets || [])].sort()) || JSON.stringify([...form.childEgressPresets].sort()) !== JSON.stringify([...(spec.capabilities?.["agenthive-access"]?.childEgressPresets || [])].sort());
     return false;
   };
   const hasChanges = STEPS.some((_, i) => stepChanged(i));
@@ -1219,6 +1236,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     caps: "What gets deployed next to the agent. Add one from the catalog, configure it here, then add another. Each one is a hex in the preview.",
     skills: <>Instructions the agent can read, one <code className="rounded bg-muted px-1 text-[12px]">SKILL.md</code> each. <b className="font-semibold text-foreground">View</b> shows exactly what the agent will get.</>,
     creds: "Attach saved credentials. Values are write-only: only names and variable names are ever shown.",
+    network: "Choose which egress presets this agent gets. Your admin defines the presets; you pick from them. Internal connections (DNS, capability endpoints) are always allowed.",
     parameters: "Choose which fields people (and orchestrators) fill in when they use this template. Everything else is fixed.",
     review: editingName
       ? "Everything this agent has. Jump to any part to change it; Save is available from every step."
@@ -1310,6 +1328,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       (form.sshCredentialId !== NONE ? 1 : 0) +
       form.envCredentialIds.length +
       registryCredentialIds.length + form.fileCredentialIds.length,
+    egressPresets: agentEgress === "restricted" ? form.egressPresets : undefined,
   };
 
   return (
@@ -1387,6 +1406,12 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     {editingName && (form.resourceRequestsCpu !== (instance.spec.resourceRequestsCpu || "") || form.resourceRequestsMemory !== (instance.spec.resourceRequestsMemory || "") || form.resourceLimitsMemory !== (instance.spec.resourceLimitsMemory || "")) && (
                       <Callout tone="info">Saving CPU or memory changes marks the agent Restart pending. Restart the agent to apply the new resources.</Callout>
                     )}
+                    {editingName && agentEgress === "restricted" && hasChanges && STEPS.every((_, i) => {
+                      if (i === STEPS.findIndex((s) => s.id === "network")) return false;
+                      return !stepChanged(i);
+                    }) && (
+                      <Callout tone="info">Only network changed. Applies immediately; no restart needed.</Callout>
+                    )}
                     {templateMode && <div className="mb-3 rounded-[10px] border border-border p-3">
                       <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Parameters</h4>
                       {[
@@ -1456,6 +1481,11 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                           step: 4,
                         },
                         { label: `Environment variables · ${(form.customEnv || []).length}`, chips: (form.customEnv || []).map(({ name }) => name), step: 4 },
+                        ...(agentEgress === "restricted" ? [{
+                          label: "Network",
+                          chips: form.egressPresets.map((name) => egressPresets.find((p) => (p.metadata?.name || p.name) === name)?.spec?.displayName || name),
+                          step: STEPS.findIndex((s) => s.id === "network"),
+                        }] : []),
                         {
                           label: "Pod security",
                           value: <span className="flex flex-wrap items-center gap-1.5"><Pill className={podSecurity.level === "restricted" ? "border-emerald-500/60 text-emerald-400" : "border-amber-500/60 text-amber-300"}>{podSecurity.level}</Pill>{podSecurity.reason ? `the ${podSecurity.reason}` : "the default for agents"}</span>,
@@ -1502,6 +1532,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                             fileCredentialIds: instance.spec.fileCredentialNames || instance.spec.fileCredentialIds || [],
                             customEnv: (instance.spec.env || []).map(({ name, value }) => ({ name, value })),
                           },
+                          ...(agentEgress === "restricted" ? { network: { egressPresets: instance.spec.egressPresets || [], buildEgressPresets: instance.spec.capabilities?.buildkit?.buildEgressPresets || [], childEgressPresets: instance.spec.capabilities?.["agenthive-access"]?.childEgressPresets || [] } } : {}),
                         },
                         current: {
                           agent: {
@@ -1519,11 +1550,13 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                             fileCredentialIds: form.fileCredentialNames,
                             customEnv: form.customEnv,
                           },
+                          ...(agentEgress === "restricted" ? { network: { egressPresets: form.egressPresets, buildEgressPresets: form.buildEgressPresets, childEgressPresets: form.childEgressPresets } } : {}),
                         },
                         labels: {
                           agent: { runtimeClassName: "Runtime class", llmBaseUrl: "LLM endpoint", llmModels: "Models", serverPassword: "Server password", nodeSelector: "Node selector", tolerations: "Tolerations" },
                           skills: { customSkills: "Custom skills" },
                           credentials: { sshCredentialId: "SSH key", envCredentialIds: "Env secrets", fileCredentialIds: "Files" },
+                          network: { egressPresets: "Egress presets", buildEgressPresets: "Build egress", childEgressPresets: "Children egress" },
                         },
                         capabilityCatalog: catalog,
                       });
@@ -1983,6 +2016,24 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                   />
                 )}
 
+                {STEPS[activeStep]?.id === "network" && (
+                  <NetworkStep
+                    presets={egressPresets}
+                    selected={form.egressPresets}
+                    onChange={(presets) => setForm((f) => ({ ...f, egressPresets: presets }))}
+                    buildEgressPresets={egressPresets}
+                    buildEgressSelected={form.buildEgressPresets}
+                    buildEgressOnChange={(presets) => setForm((f) => ({ ...f, buildEgressPresets: presets }))}
+                    buildEgressDisabled={!isAdmin}
+                    childEgressPresets={egressPresets}
+                    childEgressSelected={form.childEgressPresets}
+                    childEgressOnChange={(presets) => setForm((f) => ({ ...f, childEgressPresets: presets }))}
+                    hasBuildkit={!!capabilities.buildkit}
+                    hasAgenthiveAccess={!!capabilities["agenthive-access"]}
+                    isAdmin={isAdmin}
+                    capabilityNames={Object.keys(capabilities).map((id) => catalog.find((c) => c.id === id)?.displayName || id)}
+                  />
+                )}
 
                 {showAdvanced && sectionShown("opencodeJson") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">opencode.json</h4>}
                 {showAdvanced && sectionShown("opencodeJson") && (
