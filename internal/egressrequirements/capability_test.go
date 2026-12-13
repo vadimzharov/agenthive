@@ -56,6 +56,7 @@ func expectedSeedRequirements(id string) []Requirement {
 		for _, prefix := range prefixes {
 			out = append(out, Requirement{Capability: "telegram", Workload: AgentWorkload, Target: Target{Kind: CIDRTarget, CIDR: ptrPrefix(prefix)}, Ports: []Port{{Protocol: corev1.ProtocolTCP, Port: 443}}})
 		}
+		out = append(out, Requirement{Capability: "telegram", Workload: AgentWorkload, Target: Target{Kind: HostTarget, Host: "api.telegram.org"}, Ports: []Port{{Protocol: corev1.ProtocolTCP, Port: 443}}})
 		return out
 	}
 	return nil

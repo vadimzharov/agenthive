@@ -2,6 +2,7 @@ package apiserver
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -11,9 +12,62 @@ import (
 	networkingv1 "k8s.io/api/networking/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/util/intstr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
+
+func TestValidateEgressPresetHostLimits(t *testing.T) {
+	validNames := func(start, n int) []string {
+		out := make([]string, n)
+		for i := range out {
+			out[i] = fmt.Sprintf("host-%03d.example.com", start+i)
+		}
+		return out
+	}
+	tests := []struct {
+		name  string
+		hosts []v1alpha1.EgressPresetHost
+		want  string
+	}{
+		{"group count", make([]v1alpha1.EgressPresetHost, 17), "at most 16 groups"},
+		{"names per group", []v1alpha1.EgressPresetHost{{Names: validNames(0, 33)}}, "1 to 32 names"},
+		{"total names", []v1alpha1.EgressPresetHost{{Names: validNames(0, 32)}, {Names: validNames(32, 32)}, {Names: validNames(64, 32)}, {Names: validNames(96, 32)}, {Names: validNames(128, 1)}}, "at most 128 names total"},
+		{"ports per group", []v1alpha1.EgressPresetHost{{Names: []string{"example.com"}, Ports: make([]networkingv1.NetworkPolicyPort, 33)}}, "at most 32 ports"},
+		{"port range", []v1alpha1.EgressPresetHost{{Names: []string{"example.com"}, Ports: []networkingv1.NetworkPolicyPort{{Port: func() *intstr.IntOrString { v := intstr.FromInt(80); return &v }(), EndPort: func() *int32 { v := int32(90); return &v }()}}}}, "single ports"},
+		{"invalid wildcard", []v1alpha1.EgressPresetHost{{Names: []string{"**.example.com"}}}, "invalid host name"},
+	}
+	c := fake.NewClientBuilder().Build()
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			item := &v1alpha1.EgressPreset{ObjectMeta: metav1.ObjectMeta{Name: "hosts", Namespace: "agenthive"}, Spec: v1alpha1.EgressPresetSpec{Attach: "optional", Hosts: tt.hosts}}
+			err := (&Server{}).validateEgressPreset(httptest.NewRequest(http.MethodPost, "/", nil), c, item)
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("error=%v, want containing %q", err, tt.want)
+			}
+		})
+	}
+}
+
+func TestSetEgressPresetValidUpdatesCreatedObject(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	preset := &v1alpha1.EgressPreset{ObjectMeta: metav1.ObjectMeta{Name: "hosts", Namespace: "agenthive", Generation: 2}}
+	c := fake.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(&v1alpha1.EgressPreset{}).WithObjects(preset).Build()
+
+	if err := setEgressPresetValid(context.Background(), c, preset); err != nil {
+		t.Fatal(err)
+	}
+	var got v1alpha1.EgressPreset
+	if err := c.Get(context.Background(), client.ObjectKeyFromObject(preset), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Status.Conditions) != 1 || got.Status.Conditions[0].Type != "Valid" || got.Status.Conditions[0].Status != metav1.ConditionTrue || got.Status.Conditions[0].ObservedGeneration != 2 {
+		t.Fatalf("unexpected validity conditions: %#v", got.Status.Conditions)
+	}
+}
 
 func TestWarningsForEgressPreset(t *testing.T) {
 	preset := &v1alpha1.EgressPreset{Spec: v1alpha1.EgressPresetSpec{Egress: []networkingv1.NetworkPolicyEgressRule{

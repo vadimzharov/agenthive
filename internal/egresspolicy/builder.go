@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"net/netip"
 	"sort"
+	"strings"
 
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/egressrequirements"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
@@ -26,6 +28,7 @@ const (
 type Input struct {
 	Namespace            string
 	Presets              map[string][]networkingv1.NetworkPolicyEgressRule
+	PresetHosts          map[string][]v1alpha1.EgressPresetHost
 	Capabilities         []egressrequirements.Requirement
 	DNSNamespaceSelector *metav1.LabelSelector
 	DNSPodSelector       *metav1.LabelSelector
@@ -61,6 +64,7 @@ func BuildObjects(in Input) ([]*networkingv1.NetworkPolicy, []*unstructured.Unst
 	}
 	capabilityRules := map[string][]networkingv1.NetworkPolicyEgressRule{}
 	ciliumByCapability := map[string][]any{}
+	ciliumCapabilityDNS := map[string]bool{}
 	for _, req := range in.Capabilities {
 		if req.Workload != egressrequirements.AgentWorkload {
 			continue
@@ -95,6 +99,32 @@ func BuildObjects(in Input) ([]*networkingv1.NetworkPolicy, []*unstructured.Unst
 			}
 			continue
 		}
+		if req.Target.Kind == egressrequirements.HostTarget {
+			if in.Cilium {
+				if !ciliumCapabilityDNS[req.Capability] {
+					ciliumByCapability[req.Capability] = append(ciliumByCapability[req.Capability], dnsProxyEntry())
+					ciliumCapabilityDNS[req.Capability] = true
+				}
+				host := map[string]any{"matchName": req.Target.Host}
+				if strings.HasPrefix(req.Target.Host, "*.") {
+					host = map[string]any{"matchPattern": req.Target.Host}
+				}
+				entry := map[string]any{"toFQDNs": []any{host}}
+				if len(req.Ports) > 0 {
+					ports := []any{}
+					for _, p := range req.Ports {
+						protocol := p.Protocol
+						if protocol == "" {
+							protocol = corev1.ProtocolTCP
+						}
+						ports = append(ports, map[string]any{"port": fmt.Sprint(p.Port), "protocol": string(protocol)})
+					}
+					entry["toPorts"] = []any{map[string]any{"ports": ports}}
+				}
+				ciliumByCapability[req.Capability] = append(ciliumByCapability[req.Capability], entry)
+			}
+			continue
+		}
 		peer, err := requirementPeer(req)
 		if err != nil {
 			return nil, nil, err
@@ -109,6 +139,11 @@ func BuildObjects(in Input) ([]*networkingv1.NetworkPolicy, []*unstructured.Unst
 	capabilityNames := make([]string, 0, len(capabilityRules))
 	for name := range capabilityRules {
 		capabilityNames = append(capabilityNames, name)
+	}
+	for name := range ciliumByCapability {
+		if _, exists := capabilityRules[name]; !exists {
+			capabilityNames = append(capabilityNames, name)
+		}
 	}
 	sort.Strings(capabilityNames)
 	for _, name := range capabilityNames {
@@ -132,6 +167,9 @@ func BuildObjects(in Input) ([]*networkingv1.NetworkPolicy, []*unstructured.Unst
 	sort.Strings(keys)
 	for _, name := range keys {
 		policies = append(policies, policy(in.Namespace, "allow-egress-preset-"+name, in.Presets[name], map[string]string{PresetLabel: name}))
+		if in.Cilium && len(in.PresetHosts[name]) > 0 {
+			ciliumPolicies = append(ciliumPolicies, hostPolicies(in.Namespace, name, in.PresetHosts[name])...)
+		}
 	}
 	if in.SandboxNamespace != "" {
 		policies = append(policies,
@@ -142,9 +180,53 @@ func BuildObjects(in Input) ([]*networkingv1.NetworkPolicy, []*unstructured.Unst
 		}
 		for _, name := range keys {
 			policies = append(policies, policy(in.SandboxNamespace, "allow-egress-preset-"+name, in.Presets[name], map[string]string{PresetLabel: name}))
+			if in.Cilium && len(in.PresetHosts[name]) > 0 {
+				ciliumPolicies = append(ciliumPolicies, hostPolicies(in.SandboxNamespace, name, in.PresetHosts[name])...)
+			}
 		}
 	}
+	// Buildkit host policies belong beside the agent and sandbox host-policy
+	// assembly above once build-egress preset selection is integrated.
 	return policies, ciliumPolicies, nil
+}
+
+// hostPolicies builds the Cilium DNS-proxy allowance and one FQDN policy
+// entry per declared host group. It is kept separate from standard policy
+// assembly to keep host support additive.
+func hostPolicies(namespace, preset string, groups []v1alpha1.EgressPresetHost) []*unstructured.Unstructured {
+	result := []*unstructured.Unstructured{}
+	egress := []any{dnsProxyEntry()}
+	for _, group := range groups {
+		names := make([]any, 0, len(group.Names))
+		for _, name := range group.Names {
+			if strings.HasPrefix(name, "*.") {
+				names = append(names, map[string]any{"matchPattern": name})
+			} else {
+				names = append(names, map[string]any{"matchName": name})
+			}
+		}
+		entry := map[string]any{"toFQDNs": names}
+		if len(group.Ports) > 0 {
+			ports := make([]any, 0, len(group.Ports))
+			for _, p := range group.Ports {
+				protocol := corev1.ProtocolTCP
+				if p.Protocol != nil {
+					protocol = *p.Protocol
+				}
+				if p.Port != nil {
+					ports = append(ports, map[string]any{"port": p.Port.String(), "protocol": string(protocol)})
+				}
+			}
+			entry["toPorts"] = []any{map[string]any{"ports": ports}}
+		}
+		egress = append(egress, entry)
+	}
+	result = append(result, &unstructured.Unstructured{Object: map[string]any{"apiVersion": "cilium.io/v2", "kind": "CiliumNetworkPolicy", "metadata": map[string]any{"name": "allow-egress-preset-" + preset + "-hosts", "namespace": namespace, "labels": map[string]any{ManagedLabel: ManagedValue, "app.kubernetes.io/managed-by": "agenthive", PresetLabel: preset}}, "spec": map[string]any{"endpointSelector": map[string]any{}, "egress": egress}}})
+	return result
+}
+
+func dnsProxyEntry() map[string]any {
+	return map[string]any{"toEndpoints": []any{map[string]any{"matchLabels": map[string]any{"k8s:io.kubernetes.pod.namespace": "kube-system", "k8s:k8s-app": "kube-dns"}}}, "toPorts": []any{map[string]any{"ports": []any{map[string]any{"port": "53", "protocol": "UDP"}, map[string]any{"port": "53", "protocol": "TCP"}}, "rules": map[string]any{"dns": []any{map[string]any{"matchPattern": "*"}}}}}}
 }
 
 func policy(ns, name string, egress []networkingv1.NetworkPolicyEgressRule, extra map[string]string) *networkingv1.NetworkPolicy {
