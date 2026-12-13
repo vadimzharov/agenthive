@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../lib/api";
-import { Bot, Settings, KeyRound, Archive, Terminal, Wrench, GitBranch, ListChecks, LogOut, Key, ArrowDownCircle, Menu, X, Circle, BookOpen, FileText, PanelLeftClose, PanelLeftOpen, Images, LayoutTemplate } from "lucide-react";
+import { Bot, Settings, KeyRound, Archive, Terminal, Wrench, GitBranch, ListChecks, LogOut, Key, ArrowDownCircle, Menu, X, Circle, BookOpen, FileText, PanelLeftClose, PanelLeftOpen, Images, LayoutTemplate, Network } from "lucide-react";
 import { cn, describeUpdate } from "../lib/utils";
 import { DOCS } from "../lib/docsLinks";
 
@@ -52,6 +52,7 @@ const NAV_ITEMS = [
   { id: "repositories", label: "Repositories", icon: GitBranch },
   { id: "saved-configs", label: "Saved configs", icon: Archive },
   { id: "settings", label: "Settings", icon: Settings, adminOnly: true },
+  { id: "network", label: "Network", icon: Network, adminOnly: true },
 ];
 
 // "Agents" isn't a flat nav item like Settings/Credentials -- it's a
