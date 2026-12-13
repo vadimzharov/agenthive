@@ -126,25 +126,186 @@ Things to know:
   Allow the authenticating proxy's own pods instead (oauth2-proxy as the
   upstream), or leave this off.
 
-## Outbound traffic is open
+## Agent egress presets
 
-The policies above only control who can connect **to** agents. An agent
-can connect **out** to anything its cluster's network allows: the internet,
-other services in the cluster, the Kubernetes API server, your cloud's
-metadata service. That's deliberate: agents need git remotes, package
-registries and LLM APIs, and a safe allowlist for those depends on your
-cluster and providers.
+The **Network** page (admins only) controls both ingress and the fleet-wide
+egress policy. By default, AgentHive does not restrict outbound traffic:
+agents can connect anywhere their cluster network allows. The **Agent
+egress** switch on the **Network** page changes that.
 
-Claude Code, Codex and pi agents also download their CLI from the npm registry
-when they start for the first time after an upgrade (and task agents on
-every run), from `registry.npmjs.org` by default. If agents can't reach it,
-set an internal mirror with the **npm registry** setting
-(`PUT /api/settings/npm-registry`), or point the agent definition at an
-image that already contains the CLI. Without registry access the pod stays
-in `Init:Error` and the agent's status shows npm's error.
+### Agent egress: Open and Restricted
 
-Consider adding your own egress NetworkPolicy, at least to block the cloud
-metadata address (`169.254.169.254`) and the Kubernetes API server, so a
-compromised agent can't easily reach cluster or cloud credentials. Any
-credential you attach to an agent can be used wherever the agent can
-connect; see the [security model](../concepts/security-model.md).
+The **Agent egress** toggle has two modes:
+
+- **Open** (the default): no egress policies on any agent. Agents can
+  connect out to anything their cluster's network allows, including the
+  internet, other services in the cluster, the Kubernetes API server, and
+  your cloud's metadata service. Presets are kept but not applied, and
+  owners do not see a preset picker in the create and edit dialogs.
+
+- **Restricted**: every agent gets a default-deny egress policy, DNS
+  access, the connections its capabilities need, and its egress presets.
+  An agent with no presets keeps only its internal connections.
+
+Under **Restricted**, the agent namespace (`hive-<id>`) and the sandbox
+namespace (`hive-<id>-sandbox`) receive the same egress rules: default-deny,
+DNS, same-namespace traffic, capability internal connections, and the agent's
+presets. The build namespace (`hive-<id>-build`) uses a separate **build
+egress** selection (not yet available; see [Build egress](#build-egress)).
+
+### Capabilities keep their internal connections
+
+Whatever presets an agent has, every capability it has keeps working.
+AgentHive writes each capability's required connections as separate allow
+policies that presets cannot remove. These **internal connections** are
+fixed destinations AgentHive knows exactly:
+
+- DNS (cluster DNS on port 53 UDP/TCP)
+- Agent to its buildkitd (TCP 1234, when Docker build is enabled)
+- Agent to its container registry (TCP 5000, when Container registry is enabled)
+- Agent to kube-apiserver (TCP 6443, when k8s-sandbox or k8s-awareness is enabled)
+- Agent to AgentHive API (TCP 8443, when AgentHive access is enabled)
+- Agent to its sandbox namespace (when k8s-sandbox is enabled)
+
+A capability's **outside traffic** -- destinations the agent or user picks,
+such as websites in the browser, `FROM` base images in a Docker build, or
+workloads the agent deploys in the sandbox -- is governed by the presets
+like the agent's own traffic.
+
+### Built-in presets
+
+AgentHive seeds two built-in presets:
+
+- **Internet only** (attach: Optional): allows `0.0.0.0/0` and `::/0`
+  except private ranges (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`),
+  link-local (`169.254.0.0/16`), and carrier-grade NAT (`100.64.0.0/10`).
+  This reaches public internet services while blocking internal addresses,
+  cloud metadata, and other agents.
+
+- **Unrestricted** (attach: Optional): allows `0.0.0.0/0` and `::/0`
+  with no exceptions. On Cilium this still does not reach cluster pods
+  or nodes (use a namespace or pod selector for in-cluster services).
+
+Unchanged built-in presets update with AgentHive. An admin-edited preset
+shows **Newer built-in available** with a **Reset to built-in** button.
+
+### Attach modes
+
+Each preset has an **Attach mode**, effective while the switch is
+Restricted:
+
+| Attach | What it does |
+|---|---|
+| **Required** | Every agent receives this preset; owners can't remove it. Making a preset Required attaches it to every existing agent immediately. |
+| **Default** | New agents start with this preset selected; owners can remove it. |
+| **Optional** | Owners can choose whether to add this preset. Not attached to existing agents automatically. |
+
+Required presets are applied by AgentHive, not stored on the agent. Making
+a preset Required reaches every agent without rewriting them; making it
+Optional again removes it from agents that did not choose it themselves.
+
+### Writing rules
+
+Admins write preset rules as YAML (a list of Kubernetes
+`NetworkPolicyEgressRule` objects). The preset editor provides example
+buttons for common patterns:
+
+- **IP range**: an `ipBlock` with a CIDR and optional `except` list
+- **Namespace**: a `namespaceSelector` matching pods in a namespace
+- **Namespace + pods**: a `namespaceSelector` combined with a `podSelector`
+
+Example: allowing an in-cluster LLM gateway:
+
+```yaml
+- to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: litellm
+  ports:
+    - port: 4000
+      protocol: TCP
+```
+
+Example: allowing public internet except private ranges (same as the
+**Internet only** built-in):
+
+```yaml
+- to:
+    - ipBlock:
+        cidr: 0.0.0.0/0
+        except:
+          - 10.0.0.0/8
+          - 172.16.0.0/12
+          - 192.168.0.0/16
+          - 169.254.0.0/16
+          - 100.64.0.0/10
+    - ipBlock:
+        cidr: ::/0
+        except:
+          - fc00::/7
+          - fe80::/10
+```
+
+On Cilium, IP-block rules never reach cluster pods or nodes -- use a
+namespace or pod selector for in-cluster services.
+
+### Live apply and per-agent status
+
+Saving a preset, or changing its Attach mode, applies to the affected
+agents immediately, after a confirmation listing them and the changes.
+No agent restart is needed. Partial failures are listed per agent and
+retried at the next AgentHive start and the next save.
+
+When only presets change in an agent edit, **Save** applies them
+immediately with no restart.
+
+### Cilium specifics
+
+**Host-name rules** are available when Cilium is detected (the
+CiliumNetworkPolicy CRD is installed). The preset editor has a separate
+**Host names** block (YAML) for Cilium-only rules:
+
+```yaml
+- names: [github.com, "*.github.com", "*.githubusercontent.com", api.anthropic.com]
+  ports: [443]
+```
+
+Wildcard entries use `*.` prefix (one-label wildcard, e.g.
+`*.githubusercontent.com`). Host names must match DNS-1123 labels
+(lowercase letters, digits, and hyphens); at most 32 names per group,
+16 groups per preset, 128 names total.
+
+On a cluster without Cilium, host-name rules are refused on save and the
+preset editor shows them as unavailable. If Cilium is removed after a
+preset with host names is saved, the preset is marked **Invalid: host
+names need Cilium (not detected)**; its host rules stop applying, and it
+cannot be newly attached.
+
+The **Network** page shows a Cilium detection status line next to the
+egress switch.
+
+### What egress presets don't stop
+
+Egress presets control where the agent can initiate new connections. They
+do not prevent:
+
+- **Connections from outside to the agent** -- those are controlled by
+  ingress policies (see [Keep users' agents apart](#keep-users-agents-apart)).
+- **Pod image pulls** -- the kubelet pulls container images on the node,
+  outside NetworkPolicy scope.
+- **DNS lookups** -- DNS is always allowed so agents can resolve names.
+  (On Cilium, strict DNS that limits lookups to preset host names is a
+  later addition.)
+
+### Open connections
+
+On Cilium, connections the new rules don't allow are cut within seconds;
+with other network plugins, existing connections may continue until they
+close.
+
+### Build egress
+
+The build namespace (`hive-<id>-build`) uses a separate **build egress**
+selection from the same preset catalog, because builds need broad and
+changing access (base images, package downloads in `RUN` steps). Not yet
+available; see [issue #979](https://github.com/vadimzharov/agenthive/issues/979).
