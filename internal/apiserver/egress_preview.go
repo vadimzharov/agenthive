@@ -10,11 +10,13 @@ import (
 	"sort"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/egresspolicy"
 	"github.com/vadimzharov/agenthive/internal/egressrequirements"
 	"github.com/vadimzharov/agenthive/internal/instances"
 	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
@@ -307,7 +309,7 @@ func (s *Server) handleInstanceNetwork(w http.ResponseWriter, r *http.Request) {
 				source = "default"
 			}
 			if source != "" {
-				effective = append(effective, map[string]string{"name": p.Name, "source": source})
+				effective = append(effective, map[string]string{"name": p.Name, "displayName": p.Spec.DisplayName, "source": source})
 			}
 		}
 	}
@@ -325,8 +327,9 @@ func (s *Server) handleInstanceNetwork(w http.ResponseWriter, r *http.Request) {
 	if access.ChildEgressPresets == nil {
 		access.ChildEgressPresets = []string{}
 	}
-	namespaces := map[string]any{}
-	for _, ns := range []string{spec.Namespace, spec.Namespace + "-build", spec.Namespace + "-sandbox"} {
+	namespaces := make([]map[string]any, 0, 3)
+	for _, entry := range []struct{ role, name string }{{"agent", spec.Namespace}, {"build", spec.Namespace + "-build"}, {"sandbox", spec.Namespace + "-sandbox"}} {
+		ns := entry.name
 		items := []networkingv1.NetworkPolicy{}
 		list, e := s.provisioner.KubernetesClient().NetworkingV1().NetworkPolicies(ns).List(r.Context(), metav1.ListOptions{})
 		if e == nil {
@@ -337,13 +340,50 @@ func (s *Server) handleInstanceNetwork(w http.ResponseWriter, r *http.Request) {
 		}
 		policies := make([]map[string]any, 0, len(items))
 		for _, p := range items {
-			if p.Labels["app.kubernetes.io/managed-by"] == "agenthive" {
-				policies = append(policies, map[string]any{"name": p.Name, "namespace": ns, "spec": p.Spec})
+			if p.Labels[egresspolicy.ManagedLabel] == egresspolicy.ManagedValue {
+				policies = append(policies, map[string]any{"name": p.Name, "kind": "NetworkPolicy"})
 			}
 		}
-		namespaces[ns] = map[string]any{"policies": policies, "EgressPoliciesApplied": condition(inst, "EgressPoliciesApplied")}
+		if s.definitionClient != nil {
+			var cnps unstructured.UnstructuredList
+			cnps.SetAPIVersion("cilium.io/v2")
+			cnps.SetKind("CiliumNetworkPolicyList")
+			if e := s.definitionClient.List(r.Context(), &cnps, client.InNamespace(ns)); e == nil {
+				for _, obj := range cnps.Items {
+					if obj.GetLabels()[egresspolicy.ManagedLabel] == egresspolicy.ManagedValue {
+						policies = append(policies, map[string]any{"name": obj.GetName(), "kind": "CiliumNetworkPolicy"})
+					}
+				}
+			}
+		}
+		namespaces = append(namespaces, map[string]any{"role": entry.role, "name": ns, "policies": policies})
 	}
-	writeJSON(w, 200, map[string]any{"mode": setting.AgentEgress, "effectivePresets": effective, "buildEgress": build.BuildEgressPresets, "childrenList": access.ChildEgressPresets, "requirements": requirements, "namespaces": namespaces, "ciliumAvailable": available})
+	writeJSON(w, 200, map[string]any{"mode": setting.AgentEgress, "effectivePresets": effective, "buildEgress": build.BuildEgressPresets, "childrenList": access.ChildEgressPresets, "requirements": networkRequirements(requirements), "namespaces": namespaces, "applied": condition(inst, "EgressPoliciesApplied"), "ciliumAvailable": available})
+}
+
+func networkRequirements(requirements []egressrequirements.Requirement) []map[string]any {
+	out := make([]map[string]any, 0, len(requirements))
+	for _, r := range requirements {
+		target := map[string]any{"kind": r.Target.Kind}
+		if r.Target.Host != "" {
+			target["host"] = r.Target.Host
+		}
+		if r.Target.CIDR != nil {
+			target["cidr"] = r.Target.CIDR.String()
+		}
+		if r.Target.NamespaceSelector != nil {
+			target["namespaceSelector"] = r.Target.NamespaceSelector
+		}
+		if r.Target.PodSelector != nil {
+			target["podSelector"] = r.Target.PodSelector
+		}
+		ports := make([]map[string]any, 0, len(r.Ports))
+		for _, p := range r.Ports {
+			ports = append(ports, map[string]any{"protocol": p.Protocol, "port": p.Port})
+		}
+		out = append(out, map[string]any{"capability": r.Capability, "workload": r.Workload, "target": target, "ports": ports})
+	}
+	return out
 }
 
 func condition(i *instances.Instance, typ string) any {

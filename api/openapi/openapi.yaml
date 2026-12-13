@@ -11102,22 +11102,45 @@ components:
             type: object
             properties:
               name: {type: string}
+              displayName: {type: string}
               source: {type: string, enum: [required, default, chosen]}
-            required: [name, source]
+            required: [name, displayName, source]
         buildEgress: {type: array, items: {type: string}}
         childrenList: {type: array, items: {type: string}}
         requirements:
           type: array
-          items: {type: object, additionalProperties: true}
-        namespaces:
-          type: object
-          additionalProperties:
+          items:
             type: object
             properties:
-              policies: {type: array, items: {type: object, additionalProperties: true}}
-              EgressPoliciesApplied: {type: [object, "null"], additionalProperties: true}
+              capability: {type: string}
+              workload: {type: string}
+              target: {type: object, additionalProperties: true}
+              ports: {type: array, items: {type: object, additionalProperties: true}}
+            required: [capability, workload, target, ports]
+        namespaces:
+          type: array
+          items:
+            type: object
+            properties:
+              role: {type: string, enum: [agent, sandbox, build]}
+              name: {type: string}
+              policies:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    name: {type: string}
+                    kind: {type: string, enum: [NetworkPolicy, CiliumNetworkPolicy]}
+                  required: [name, kind]
+            required: [role, name, policies]
+        applied:
+          type: [object, "null"]
+          properties:
+            status: {type: string}
+            reason: {type: string}
+            message: {type: string}
         ciliumAvailable: {type: boolean}
-      required: [mode, effectivePresets, buildEgress, childrenList, requirements, namespaces, ciliumAvailable]
+      required: [mode, effectivePresets, buildEgress, childrenList, requirements, namespaces, applied, ciliumAvailable]
 
     RoutingSettings:
       type: object
