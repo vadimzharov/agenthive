@@ -90,6 +90,33 @@ func TestHostPresetBuildsCiliumFQDNPolicy(t *testing.T) {
 	_ = dnsRules // DNS proxy rule is kept in the first egress entry.
 }
 
+func TestCapabilityHostCiliumPolicyIncludesDNSProxy(t *testing.T) {
+	req := egressrequirements.Requirement{Capability: "telegram", Workload: egressrequirements.AgentWorkload, Target: egressrequirements.Target{Kind: egressrequirements.HostTarget, Host: "api.telegram.org"}, Ports: []egressrequirements.Port{{Protocol: corev1.ProtocolTCP, Port: 443}}}
+	_, policies, err := BuildObjects(Input{Namespace: "hive-test", Cilium: true, Capabilities: []egressrequirements.Requirement{req}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(policies) != 1 {
+		t.Fatalf("Cilium policies = %d", len(policies))
+	}
+	egress, _, err := unstructured.NestedSlice(policies[0].Object, "spec", "egress")
+	if err != nil || len(egress) != 2 {
+		t.Fatalf("egress = %#v, err=%v", egress, err)
+	}
+	dns := egress[0].(map[string]any)
+	toPorts, _, _ := unstructured.NestedSlice(dns, "toPorts")
+	rules := toPorts[0].(map[string]any)["rules"].(map[string]any)
+	dnsRules := rules["dns"].([]any)
+	if dnsRules[0].(map[string]any)["matchPattern"] != "*" {
+		t.Fatalf("DNS rule = %#v", dnsRules)
+	}
+	host := egress[1].(map[string]any)
+	fqdns, _, _ := unstructured.NestedSlice(host, "toFQDNs")
+	if fqdns[0].(map[string]any)["matchName"] != "api.telegram.org" {
+		t.Fatalf("host rule = %#v", host)
+	}
+}
+
 func TestRestrictedAgentCapabilitySeedPolicies(t *testing.T) {
 	ctx := egressrequirements.AgentContext{CapabilityNamespaces: map[string]string{
 		"sandbox": "hive-test-sandbox", "registry": "hive-test-registry",

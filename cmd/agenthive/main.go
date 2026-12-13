@@ -506,9 +506,10 @@ func run() error {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				provisioner.CheckCiliumCRD(ctx)
-				provisioner.RefreshEgressPresetValidity(ctx)
-				provisioner.ReconcileAllAgentEgress(ctx)
+				if provisioner.CheckCiliumCRD(ctx) {
+					provisioner.RefreshEgressPresetValidity(ctx)
+					provisioner.ReconcileAllAgentEgress(ctx)
+				}
 			}
 		}
 	}()

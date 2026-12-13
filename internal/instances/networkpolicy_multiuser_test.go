@@ -23,6 +23,9 @@ import (
 )
 
 func TestCiliumDiscoveryTransitions(t *testing.T) {
+	if !ciliumStateChanged(false, false, false) || ciliumStateChanged(true, true, true) || !ciliumStateChanged(true, true, false) {
+		t.Fatal("Cilium discovery change detection is incorrect")
+	}
 	present := &metav1.APIResourceList{APIResources: []metav1.APIResource{{Name: "ciliumnetworkpolicies"}}}
 	absent := &metav1.APIResourceList{APIResources: []metav1.APIResource{{Name: "ciliumendpoints"}}}
 	available := false

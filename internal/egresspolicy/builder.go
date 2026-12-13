@@ -64,6 +64,7 @@ func BuildObjects(in Input) ([]*networkingv1.NetworkPolicy, []*unstructured.Unst
 	}
 	capabilityRules := map[string][]networkingv1.NetworkPolicyEgressRule{}
 	ciliumByCapability := map[string][]any{}
+	ciliumCapabilityDNS := map[string]bool{}
 	for _, req := range in.Capabilities {
 		if req.Workload != egressrequirements.AgentWorkload {
 			continue
@@ -100,6 +101,10 @@ func BuildObjects(in Input) ([]*networkingv1.NetworkPolicy, []*unstructured.Unst
 		}
 		if req.Target.Kind == egressrequirements.HostTarget {
 			if in.Cilium {
+				if !ciliumCapabilityDNS[req.Capability] {
+					ciliumByCapability[req.Capability] = append(ciliumByCapability[req.Capability], dnsProxyEntry())
+					ciliumCapabilityDNS[req.Capability] = true
+				}
 				host := map[string]any{"matchName": req.Target.Host}
 				if strings.HasPrefix(req.Target.Host, "*.") {
 					host = map[string]any{"matchPattern": req.Target.Host}
@@ -185,8 +190,7 @@ func BuildObjects(in Input) ([]*networkingv1.NetworkPolicy, []*unstructured.Unst
 // assembly to keep host support additive.
 func hostPolicies(namespace, preset string, groups []v1alpha1.EgressPresetHost) []*unstructured.Unstructured {
 	result := []*unstructured.Unstructured{}
-	dns := map[string]any{"toEndpoints": []any{map[string]any{"matchLabels": map[string]any{"k8s:io.kubernetes.pod.namespace": "kube-system", "k8s:k8s-app": "kube-dns"}}}, "toPorts": []any{map[string]any{"ports": []any{map[string]any{"port": "53", "protocol": "UDP"}, map[string]any{"port": "53", "protocol": "TCP"}}, "rules": map[string]any{"dns": []any{map[string]any{"matchPattern": "*"}}}}}}
-	egress := []any{dns}
+	egress := []any{dnsProxyEntry()}
 	for _, group := range groups {
 		names := make([]any, 0, len(group.Names))
 		for _, name := range group.Names {
@@ -214,6 +218,10 @@ func hostPolicies(namespace, preset string, groups []v1alpha1.EgressPresetHost) 
 	}
 	result = append(result, &unstructured.Unstructured{Object: map[string]any{"apiVersion": "cilium.io/v2", "kind": "CiliumNetworkPolicy", "metadata": map[string]any{"name": "allow-egress-preset-" + preset + "-hosts", "namespace": namespace, "labels": map[string]any{ManagedLabel: ManagedValue, "app.kubernetes.io/managed-by": "agenthive", PresetLabel: preset}}, "spec": map[string]any{"endpointSelector": map[string]any{}, "egress": egress}}})
 	return result
+}
+
+func dnsProxyEntry() map[string]any {
+	return map[string]any{"toEndpoints": []any{map[string]any{"matchLabels": map[string]any{"k8s:io.kubernetes.pod.namespace": "kube-system", "k8s:k8s-app": "kube-dns"}}}, "toPorts": []any{map[string]any{"ports": []any{map[string]any{"port": "53", "protocol": "UDP"}, map[string]any{"port": "53", "protocol": "TCP"}}, "rules": map[string]any{"dns": []any{map[string]any{"matchPattern": "*"}}}}}}
 }
 
 func policy(ns, name string, egress []networkingv1.NetworkPolicyEgressRule, extra map[string]string) *networkingv1.NetworkPolicy {

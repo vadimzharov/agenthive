@@ -28,6 +28,12 @@ func (s *Server) reconcileEgressPresets(ctx context.Context) {
 	}
 }
 
+type ciliumAvailabilityUnknownError struct{}
+
+func (ciliumAvailabilityUnknownError) Error() string {
+	return "Cilium availability is not known yet; retry"
+}
+
 func (s *Server) egressClient(w http.ResponseWriter) (client.Client, string, bool) {
 	if s.definitionClient == nil {
 		writeError(w, http.StatusServiceUnavailable, fmt.Errorf("egress preset storage is unavailable"))
@@ -75,7 +81,11 @@ func (s *Server) handleCreateEgressPreset(w http.ResponseWriter, r *http.Request
 	}
 	item.Namespace = ns
 	if err := s.validateEgressPreset(r, c, &item); err != nil {
-		writeError(w, 422, err)
+		status := http.StatusUnprocessableEntity
+		if _, ok := err.(ciliumAvailabilityUnknownError); ok {
+			status = http.StatusServiceUnavailable
+		}
+		writeError(w, status, err)
 		return
 	}
 	if err := c.Create(r.Context(), &item); err != nil {
@@ -125,7 +135,11 @@ func (s *Server) handleUpdateEgressPreset(w http.ResponseWriter, r *http.Request
 	item.ObjectMeta = old.ObjectMeta
 	item.Namespace = ns
 	if err := s.validateEgressPreset(r, c, &item); err != nil {
-		writeError(w, 422, err)
+		status := http.StatusUnprocessableEntity
+		if _, ok := err.(ciliumAvailabilityUnknownError); ok {
+			status = http.StatusServiceUnavailable
+		}
+		writeError(w, status, err)
 		return
 	}
 	if err := c.Update(r.Context(), &item); err != nil {
@@ -279,11 +293,14 @@ func (s *Server) validateEgressPreset(r *http.Request, c client.Client, p *v1alp
 	}
 	if totalHosts > 0 {
 		if s.provisioner == nil {
-			return fmt.Errorf("host names need Cilium (not detected)")
+			return ciliumAvailabilityUnknownError{}
 		}
 		_, available, err := s.provisioner.NetworkPolicySettings(r.Context())
 		if err != nil {
 			return fmt.Errorf("checking Cilium availability: %w", err)
+		}
+		if !s.provisioner.CiliumDiscoveryKnown() {
+			return ciliumAvailabilityUnknownError{}
 		}
 		if !available {
 			return fmt.Errorf("host names need Cilium (not detected)")
@@ -376,9 +393,6 @@ func warningsForEgressPreset(preset *v1alpha1.EgressPreset, cilium bool) []strin
 		for _, name := range group.Names {
 			if strings.HasPrefix(name, "*.") && !strings.Contains(strings.TrimPrefix(name, "*."), ".") {
 				warnings["A wildcard such as *.com is very broad."] = true
-			}
-			if net.ParseIP(strings.TrimPrefix(name, "*.")) != nil {
-				warnings["Host names that are IP literals should be expressed as an IP range."] = true
 			}
 		}
 	}
