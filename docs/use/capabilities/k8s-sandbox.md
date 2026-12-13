@@ -48,6 +48,10 @@ ClusterRoles, so the agent can't escalate its own privileges.
   storage, 10 PVCs by default.
 - The sandbox can reach the agent's namespace (`reachAgent: true`), so
   deployed workloads can communicate with the agent.
+- Under **Restricted** egress, the sandbox namespace receives the same
+  egress presets as the agent namespace. The capability's internal
+  connections (agent to kube-apiserver, agent to sandbox namespace) are
+  always allowed.
 - When AgentHive metrics are enabled, CPU and memory usage from all sandbox
   pods is summed into one Sandbox series on the agent's Metrics tab. Its limit
   line comes from the sandbox ResourceQuota; see [agent metrics](../agent-page.md#metrics).

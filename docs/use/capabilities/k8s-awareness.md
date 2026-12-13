@@ -33,6 +33,12 @@ The skill explains:
 - **Mode**: persistent and task
 - **Toolbox**: no
 
+## Egress
+
+This capability declares no egress requirements. It adds no network
+access, only informational skill text. The agent reaches the
+kube-apiserver only if the k8s-sandbox capability is also enabled.
+
 ## Fleet settings
 
 The Hive label (default: `K8S`) is configurable on the Harness page under

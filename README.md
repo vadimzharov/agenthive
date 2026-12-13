@@ -70,8 +70,9 @@ Every agent gets the guardrails Kubernetes offers, without any setup:
 - **Optional gVisor or Kata** through a RuntimeClass, when you want a
   stronger boundary than containers.
 
-Outbound traffic stays open so agents can reach their LLM and git hosts.
-Add an egress policy that fits your cluster, and use a CNI that enforces
+Outbound traffic is open by default so agents can reach their LLM and git
+hosts. The **Agent egress** switch on the **Network** page can restrict
+outbound traffic with egress presets. Use a CNI that enforces
 NetworkPolicies. The [security model](https://vadimzharov.github.io/agenthive/concepts/security-model/) covers these points
 and the rest of the threat model.
 

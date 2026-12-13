@@ -94,6 +94,17 @@ The Telegram capability has one fleet setting: **Hive label** (default
 `TG`, up to 6 characters). Administrators can change it on the Harness page
 under **Capabilities → Telegram → Fleet settings**.
 
+## Egress
+
+The Telegram capability declares egress to `api.telegram.org` (TCP 443)
+and Telegram's published IP address ranges (TCP 443).
+These connections are internal to the capability: they are always allowed
+under **Restricted** egress, regardless of the agent's presets.
+
+If you upgrade an existing install and the Telegram capability was edited
+before the upgrade, use **Reset to built-in** on the Harness page to get
+the host rule.
+
 ## See also
 
 - [Credentials](../credentials.md): creating environment credentials

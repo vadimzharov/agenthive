@@ -43,6 +43,8 @@ Verify with `crane ls "$REGISTRY_HOST"/<repo> --insecure`.
 - NetworkPolicy enforcement is CNI-dependent. On a non-enforcing CNI
   (plain Flannel), the policies are silently a no-op.
 - The registry namespace uses `restricted` Pod Security Admission.
+- Under **Restricted** egress, the agent's internal connection to its
+  registry (TCP 5000) is always allowed through a dedicated allow policy.
 - This is not a general-purpose registry. It only holds what gets pushed
   to it during the agent's lifetime.
 

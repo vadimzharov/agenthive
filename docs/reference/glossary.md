@@ -29,6 +29,9 @@ A CustomResourceDefinition (CRD) extends the Kubernetes API with a new resource 
 ### Kubernetes Deployment {#kubernetes-deployment}
 A Kubernetes Deployment manages a workload whose pods can be replaced as needed. AgentHive itself runs as a Deployment in its control-plane namespace. See [Install AgentHive](../admin/install.md#install).
 
+### Egress preset {#egress-preset}
+An egress preset is a named, reusable list of outbound network allow rules. Admins create presets on the Network page; agents attach presets under the fleet **Agent egress** setting. See [Agent egress presets](../admin/network.md#agent-egress-presets).
+
 ### Env bundle {#env-bundle}
 An env bundle is a named set of environment variables that can be attached to an agent. Use one to provide settings or authentication values to tools running in the agent. See [Credentials, repositories and saved configs](../use/credentials.md#credentials).
 

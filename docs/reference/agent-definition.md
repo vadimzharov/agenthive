@@ -107,6 +107,27 @@ Available template data:
 | `llm.env` | Empty | Additional environment entries rendered with the template data above. |
 | `setup` | Empty | Shell script run during startup before the agent command. |
 
+## Declared egress
+
+A capability definition can declare the outbound connections its agent
+needs. These are **internal connections**: always allowed under **Restricted**
+egress, regardless of the agent's presets. The `agent.egress` field lists
+them:
+
+| Field | Meaning |
+|---|---|
+| `agent.egress[].to.kubeAPIServer` | Allow the agent to reach the kube-apiserver. Requires a port. |
+| `agent.egress[].to.selector` | A namespace selector (and optional pod selector) for in-cluster services. |
+| `agent.egress[].to.cidr` | A CIDR block for external services. |
+| `agent.egress[].to.hosts` | Host names (Cilium only). One or more DNS names per entry. |
+| `agent.egress[].ports[]` | Required. One or more `{protocol, port}` entries. |
+
+Exactly one target kind (`kubeAPIServer`, `selector`, `cidr`, or `hosts`)
+must be set per entry. Host names are enforced by Cilium's `toFQDNs` and
+are skipped on non-Cilium clusters. The Telegram capability, for example,
+declares `api.telegram.org` plus 13 CIDR blocks. The k8s-awareness
+capability declares no egress.
+
 Environment entries under `env` and `llm.env` are rendered from template
 data. The gateway key itself is supplied from the attached credential and is
 not exposed by definition reads.

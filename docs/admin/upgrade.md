@@ -246,6 +246,18 @@ Toolbox**, clear **Tools provided** on every toolbox entry, and save. Older
 versions cannot read catalogs that contain command lists, so leaving any
 list populated prevents agents from being created after rollback.
 
+### Egress presets
+
+The first upgrade that includes egress presets adds the **EgressPreset**
+CRD and seeds two built-in presets (**Internet only**, **Unrestricted**),
+both Optional. The **Network** page gains the **Agent egress** switch
+(Open by default) and the **Egress presets** section. Existing agents are
+unaffected: the switch starts on **Open**, so no egress policies are
+applied until an admin switches to **Restricted**.
+
+The AgentHive role gets access to `agenthive.io/egresspresets`. If you
+manage the chart's RBAC yourself, add it, or the presets are not created.
+
 ## Back up
 
 ### Agent metrics history

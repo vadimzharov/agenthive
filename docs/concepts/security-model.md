@@ -66,11 +66,11 @@ These are deliberate trade-offs, or limits you should plan for:
   environment variables in the agent's container, so the agent, and any
   command it runs, can read them. Attach only what the job needs, and
   prefer narrow, short-lived tokens.
-- **It can connect out to anywhere.** AgentHive limits incoming
+- **It can connect out to anywhere by default.** AgentHive limits incoming
   connections, not outgoing ones: agents need git, package registries and
-  LLM APIs. Add an egress policy for your cluster, at least for your cloud's
-  metadata service and the Kubernetes API server. See
-  [Network isolation](../admin/network.md#outbound-traffic-is-open).
+  LLM APIs. The **Agent egress** switch on the **Network** page can
+  restrict outbound traffic with egress presets. See
+  [Agent egress presets](../admin/network.md#agent-egress-presets).
 - **Network rules depend on your cluster.** NetworkPolicies only work if
   your cluster's network plugin enforces them. Plain flannel doesn't.
 - **The browser runs without Chromium's own sandbox.** That sandbox needs
