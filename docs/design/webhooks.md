@@ -522,6 +522,7 @@ On k8s03, besides unit tests:
 - Bad, missing and empty signatures; an unknown ID; an old timestamp; all
   `401`.
 - Concurrent deliveries at `maxRunning: 1` start exactly one agent.
+- Creating an agent from a template answers well within GitHub's 10 seconds.
 - A hung agent is stopped at its time limit and frees its slot.
 - On the separate port, `/`, `/api/version` and `/docs` aren't served.
 - With `auth.networkPolicy.enabled` and Cilium's Gateway, the endpoint is
