@@ -386,6 +386,7 @@ type EgressEntry struct {
 }
 
 // EgressTarget identifies a single egress destination.
+// +kubebuilder:validation:XValidation:rule="(has(self.kubeAPIServer) ? 1 : 0) + (has(self.selector) ? 1 : 0) + (has(self.cidr) ? 1 : 0) + (has(self.hosts) && size(self.hosts) > 0 ? 1 : 0) == 1",message="exactly one target kind must be set"
 type EgressTarget struct {
 	// KubeAPIServer allows the Kubernetes API server.
 	// +optional
@@ -418,6 +419,7 @@ type EgressSelector struct {
 type EgressPort struct {
 	// Protocol is TCP, UDP, or SCTP.
 	// +required
+	// +kubebuilder:validation:Enum=TCP;UDP;SCTP
 	Protocol string `json:"protocol"`
 	// Port is in the range 1-65535.
 	// +required
