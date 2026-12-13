@@ -59,6 +59,8 @@ func BuildObjects(in Input) ([]*networkingv1.NetworkPolicy, []*unstructured.Unst
 		}}, nil))
 		policies[len(policies)-1].Name = "allow-egress-base"
 	}
+	capabilityRules := map[string][]networkingv1.NetworkPolicyEgressRule{}
+	ciliumByCapability := map[string][]any{}
 	for _, req := range in.Capabilities {
 		if req.Workload != egressrequirements.AgentWorkload {
 			continue
@@ -75,8 +77,7 @@ func BuildObjects(in Input) ([]*networkingv1.NetworkPolicy, []*unstructured.Unst
 			for _, p := range req.Ports {
 				rule.Ports = append(rule.Ports, port(p.Protocol, p.Port))
 			}
-			name := "allow-egress-cap-" + req.Capability
-			policies = append(policies, policy(in.Namespace, name, []networkingv1.NetworkPolicyEgressRule{rule}, map[string]string{CapabilityLabel: req.Capability}))
+			capabilityRules[req.Capability] = append(capabilityRules[req.Capability], rule)
 			if in.Cilium {
 				ports := make([]any, 0, len(req.Ports))
 				for _, p := range req.Ports {
@@ -90,11 +91,7 @@ func BuildObjects(in Input) ([]*networkingv1.NetworkPolicy, []*unstructured.Unst
 				if len(ports) > 0 {
 					toPorts = append(toPorts, map[string]any{"ports": ports})
 				}
-				ciliumPolicies = append(ciliumPolicies, &unstructured.Unstructured{Object: map[string]any{
-					"apiVersion": "cilium.io/v2", "kind": "CiliumNetworkPolicy",
-					"metadata": map[string]any{"name": name, "namespace": in.Namespace, "labels": map[string]any{ManagedLabel: ManagedValue, "app.kubernetes.io/managed-by": "agenthive", CapabilityLabel: req.Capability}},
-					"spec":     map[string]any{"endpointSelector": map[string]any{}, "egress": []any{map[string]any{"toEntities": []any{"kube-apiserver"}, "toPorts": toPorts}}},
-				}})
+				ciliumByCapability[req.Capability] = append(ciliumByCapability[req.Capability], map[string]any{"toEntities": []any{"kube-apiserver"}, "toPorts": toPorts})
 			}
 			continue
 		}
@@ -106,9 +103,27 @@ func BuildObjects(in Input) ([]*networkingv1.NetworkPolicy, []*unstructured.Unst
 		for _, p := range req.Ports {
 			ports = append(ports, port(p.Protocol, p.Port))
 		}
-		name := "allow-egress-cap-" + req.Capability
 		rule := networkingv1.NetworkPolicyEgressRule{To: []networkingv1.NetworkPolicyPeer{peer}, Ports: ports}
-		policies = append(policies, policy(in.Namespace, name, []networkingv1.NetworkPolicyEgressRule{rule}, map[string]string{"agenthive.io/capability": req.Capability}))
+		capabilityRules[req.Capability] = append(capabilityRules[req.Capability], rule)
+	}
+	capabilityNames := make([]string, 0, len(capabilityRules))
+	for name := range capabilityRules {
+		capabilityNames = append(capabilityNames, name)
+	}
+	sort.Strings(capabilityNames)
+	for _, name := range capabilityNames {
+		policies = append(policies, policy(in.Namespace, "allow-egress-cap-"+name, capabilityRules[name], map[string]string{CapabilityLabel: name}))
+	}
+	for _, name := range capabilityNames {
+		egress := ciliumByCapability[name]
+		if len(egress) == 0 {
+			continue
+		}
+		ciliumPolicies = append(ciliumPolicies, &unstructured.Unstructured{Object: map[string]any{
+			"apiVersion": "cilium.io/v2", "kind": "CiliumNetworkPolicy",
+			"metadata": map[string]any{"name": "allow-egress-cap-" + name, "namespace": in.Namespace, "labels": map[string]any{ManagedLabel: ManagedValue, "app.kubernetes.io/managed-by": "agenthive", CapabilityLabel: name}},
+			"spec":     map[string]any{"endpointSelector": map[string]any{}, "egress": egress},
+		}})
 	}
 	keys := make([]string, 0, len(in.Presets))
 	for name := range in.Presets {

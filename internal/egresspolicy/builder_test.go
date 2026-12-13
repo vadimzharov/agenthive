@@ -4,11 +4,14 @@ import (
 	"net/netip"
 	"testing"
 
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/capabilityseeds"
 	"github.com/vadimzharov/agenthive/internal/egressrequirements"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"sigs.k8s.io/yaml"
 )
 
 func TestBuildRestrictedPolicies(t *testing.T) {
@@ -47,6 +50,74 @@ func TestBuildRestrictedPolicies(t *testing.T) {
 	}
 	if got := byName["allow-egress-preset-internet"].Spec.Egress[0].To[0].IPBlock.Except; len(got) != 1 || got[0] != "10.0.0.0/8" {
 		t.Fatalf("preset rule lost: %#v", got)
+	}
+}
+
+func TestRestrictedAgentCapabilitySeedPolicies(t *testing.T) {
+	ctx := egressrequirements.AgentContext{CapabilityNamespaces: map[string]string{
+		"sandbox": "hive-test-sandbox", "registry": "hive-test-registry",
+	}}
+	var requirements []egressrequirements.Requirement
+	seeds := map[string]capabilityseeds.Seed{}
+	for _, seed := range capabilityseeds.Seeds() {
+		seeds[seed.ID] = seed
+	}
+	for _, id := range []string{"k8s-sandbox", "registry", "telegram"} {
+		seed, ok := seeds[id]
+		if !ok {
+			t.Fatalf("missing capability seed %q", id)
+		}
+		var def v1alpha1.AgentCapability
+		if err := yaml.Unmarshal([]byte(seed.YAML), &def); err != nil {
+			t.Fatal(err)
+		}
+		items, err := egressrequirements.ForCapability(&def, ctx)
+		if err != nil {
+			t.Fatalf("%s requirements: %v", id, err)
+		}
+		requirements = append(requirements, items...)
+	}
+	policies, cnps, err := BuildObjects(Input{Namespace: "hive-test", Capabilities: requirements, KubeAPIServerIPs: []netip.Prefix{netip.MustParsePrefix("192.0.2.10/32")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cnps) != 0 {
+		t.Fatalf("Cilium off produced Cilium policies: %d", len(cnps))
+	}
+	byName := map[string]*networkingv1.NetworkPolicy{}
+	for _, policy := range policies {
+		if byName[policy.Name] != nil {
+			t.Fatalf("duplicate policy name %q", policy.Name)
+		}
+		byName[policy.Name] = policy
+	}
+	for _, name := range []string{"allow-egress-cap-sandbox", "allow-egress-cap-registry", "allow-egress-cap-telegram"} {
+		if byName[name] == nil {
+			t.Fatalf("missing policy %q", name)
+		}
+	}
+	sandbox := byName["allow-egress-cap-sandbox"]
+	hasSandbox, hasAPI := false, false
+	for _, rule := range sandbox.Spec.Egress {
+		for _, peer := range rule.To {
+			if peer.NamespaceSelector != nil && peer.NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"] == "hive-test-sandbox" {
+				hasSandbox = true
+			}
+			if peer.IPBlock != nil && peer.IPBlock.CIDR == "192.0.2.10/32" {
+				hasAPI = true
+			}
+		}
+	}
+	if !hasSandbox || !hasAPI {
+		t.Fatalf("unexpected sandbox peers: %#v", sandbox.Spec.Egress)
+	}
+	registry := byName["allow-egress-cap-registry"]
+	if len(registry.Spec.Egress) != 1 || registry.Spec.Egress[0].To[0].NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"] != "hive-test-registry" {
+		t.Fatalf("unexpected registry peers: %#v", registry.Spec.Egress)
+	}
+	telegram := byName["allow-egress-cap-telegram"]
+	if len(telegram.Spec.Egress) != 14 || telegram.Spec.Egress[0].To[0].IPBlock == nil {
+		t.Fatalf("unexpected telegram CIDR rules: %d", len(telegram.Spec.Egress))
 	}
 }
 

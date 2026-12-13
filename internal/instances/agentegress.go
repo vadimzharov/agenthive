@@ -3,6 +3,9 @@ package instances
 import (
 	"context"
 	"fmt"
+	"net"
+	"net/netip"
+	"net/url"
 	"sort"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
@@ -18,9 +21,48 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// capabilityRequirements is the extension point for #884. Keep extension
-// declarations out of the core policy builder until that contract lands.
-var capabilityRequirements = func(context.Context, StoredSpec) []egressrequirements.Requirement { return nil } // TODO(#884)
+func (p *Provisioner) capabilityEgressRequirements(ctx context.Context, spec StoredSpec) ([]egressrequirements.Requirement, error) {
+	if p.extensionRenderer == nil {
+		return nil, nil
+	}
+	ctxForCapabilities := egressrequirements.AgentContext{
+		AgentNamespace:       spec.Namespace,
+		BuildNamespace:       spec.Namespace + "-build",
+		CapabilityNamespaces: map[string]string{},
+	}
+	for id, raw := range spec.Capabilities {
+		if raw == nil || string(raw) == "null" || isHardcodedCatalogID(id) {
+			continue
+		}
+		def, err := p.extensionRenderer.GetCapabilityCR(ctx, id)
+		if err != nil {
+			return nil, fmt.Errorf("loading capability %q egress requirements: %w", id, err)
+		}
+		shortName := def.Spec.ShortName
+		if shortName == "" {
+			shortName = id
+		}
+		if def.Spec.Namespace != nil {
+			ctxForCapabilities.CapabilityNamespaces[shortName] = capabilityNamespaceName(spec.Namespace, shortName)
+		}
+	}
+	var requirements []egressrequirements.Requirement
+	for id, raw := range spec.Capabilities {
+		if raw == nil || string(raw) == "null" || isHardcodedCatalogID(id) {
+			continue
+		}
+		def, err := p.extensionRenderer.GetCapabilityCR(ctx, id)
+		if err != nil {
+			return nil, fmt.Errorf("loading capability %q egress requirements: %w", id, err)
+		}
+		items, err := egressrequirements.ForCapability(def, ctxForCapabilities)
+		if err != nil {
+			return nil, err
+		}
+		requirements = append(requirements, items...)
+	}
+	return requirements, nil
+}
 
 type EgressPresetSelectionError struct{ Message string }
 
@@ -168,11 +210,27 @@ func (p *Provisioner) applyEgress(ctx context.Context, spec StoredSpec) error {
 			}
 		}
 		dnsNS, dnsPods := &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": "kube-system"}}, &metav1.LabelSelector{MatchLabels: map[string]string{"k8s-app": "kube-dns"}}
-		requirements := capabilityRequirements(ctx, spec)
+		requirements, err := p.capabilityEgressRequirements(ctx, spec)
+		if err != nil {
+			return err
+		}
 		if _, enabled := spec.Capabilities["agenthive-access"]; enabled {
 			requirements = append(requirements, egressrequirements.Requirement{Capability: "agenthive-access", Workload: egressrequirements.AgentWorkload, Target: egressrequirements.Target{Kind: egressrequirements.SelectorTarget, NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": p.cfg.AgentHiveNamespace}}, PodSelector: &metav1.LabelSelector{}}, Ports: []egressrequirements.Port{{Protocol: "TCP", Port: 8080}}})
 		}
-		input := egresspolicy.Input{Namespace: spec.Namespace, Presets: presets, DNSNamespaceSelector: dnsNS, DNSPodSelector: dnsPods, Capabilities: requirements}
+		var apiServerIPs []netip.Prefix
+		for _, requirement := range requirements {
+			if requirement.Target.Kind == egressrequirements.KubeAPIServerTarget {
+				if p.restConfig == nil {
+					return fmt.Errorf("capability %q requires kube-apiserver access but the Kubernetes API endpoint is unavailable", requirement.Capability)
+				}
+				apiServerIPs, err = resolveKubeAPIServerIPs(ctx, p.restConfig.Host)
+				if err != nil {
+					return fmt.Errorf("resolving kube-apiserver endpoint: %w", err)
+				}
+				break
+			}
+		}
+		input := egresspolicy.Input{Namespace: spec.Namespace, Presets: presets, DNSNamespaceSelector: dnsNS, DNSPodSelector: dnsPods, Capabilities: requirements, KubeAPIServerIPs: apiServerIPs, Cilium: p.ciliumCRDExists.Load()}
 		if _, err := p.k8s.CoreV1().Namespaces().Get(ctx, spec.Namespace+"-sandbox", metav1.GetOptions{}); err == nil {
 			input.SandboxNamespace = spec.Namespace + "-sandbox"
 		}
@@ -257,4 +315,44 @@ func (p *Provisioner) applyEgress(ctx context.Context, spec StoredSpec) error {
 		})
 	}
 	return nil
+}
+
+func resolveKubeAPIServerIPs(ctx context.Context, host string) ([]netip.Prefix, error) {
+	parsed, err := url.Parse(host)
+	if err != nil {
+		return nil, err
+	}
+	name := parsed.Hostname()
+	if name == "" {
+		name = host
+	}
+	if address, err := netip.ParseAddr(name); err == nil {
+		bits := 128
+		if address.Is4() {
+			bits = 32
+		}
+		return []netip.Prefix{netip.PrefixFrom(address, bits)}, nil
+	}
+	addresses, err := net.DefaultResolver.LookupNetIP(ctx, "ip", name)
+	if err != nil {
+		return nil, err
+	}
+	seen := map[netip.Addr]bool{}
+	prefixes := make([]netip.Prefix, 0, len(addresses))
+	for _, address := range addresses {
+		address = address.Unmap()
+		if seen[address] {
+			continue
+		}
+		seen[address] = true
+		bits := 128
+		if address.Is4() {
+			bits = 32
+		}
+		prefixes = append(prefixes, netip.PrefixFrom(address, bits))
+	}
+	if len(prefixes) == 0 {
+		return nil, fmt.Errorf("endpoint %q resolved to no IP addresses", name)
+	}
+	return prefixes, nil
 }
