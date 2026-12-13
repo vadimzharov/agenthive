@@ -64,10 +64,9 @@ facts in the code shape the design:
    `status` when an `AgentInstance` is created. Without `status.createdAt`,
    `Reconcile` (`internal/instances/reconcile.go`) takes the record for a
    create that never finished, and `applyCreate` removes what it finds in
-   `hive-<id>` before it starts over. A throwaway unit test on `main`
-   confirmed that a re-created record with an existing namespace goes
-   straight to the step "Clean up earlier attempt". That step uninstalls the
-   Helm release and deletes the namespace.
+   `hive-<id>` before it starts over: it uninstalls the Helm release and
+   deletes the namespace. Reproduced on the test cluster (#990): the agent
+   came back with empty volumes, and its data was lost.
 2. **Without the `agenthive.io/request` annotation** the same record is
    handled as an edit instead: nothing is deleted, but the agent is rendered
    and applied again, which can restart it.
@@ -352,12 +351,26 @@ be measured. The overlap proposed in #684 helps when AgentHive still has the
 old CA's private key. Here the key is lost, so a short gap remains. The report
 tells the admin about it. Restoring on another cluster has no gap.
 
-### A guard that doesn't need this feature
+### Records restored with `kubectl`
 
-Fact 1 above also affects anyone who restores records with `kubectl` (#988).
-A small fix closes it: **a namespace that is older than its record can't come
-from that record's own create.** In that case the controller should refuse
-with an error instead of cleaning up. This should ship first, on its own.
+Fact 1 above also affects anyone who re-creates records with `kubectl`,
+without this feature. #990 fixes that on its own and ships first: **the
+controller adopts the existing namespace** *(maintainer)* instead of cleaning
+it up.
+
+- **When:** the record was never initialized, and its namespace exists, isn't
+  being deleted and carries the record's ID. Only the controller creates
+  agent namespaces, and only after it has initialized the record. So such a
+  namespace can't come from that record's own create.
+- **What happens:** the record gets the status of an existing agent and takes
+  the normal update path. The volumes and their data are kept. The settings
+  in the record are applied again, **which can restart the agent**.
+- The controller logs the adoption and records it as an event or condition,
+  so that an admin can see it.
+
+Adopting isn't the same as **connecting**. A restore from a backup file puts
+its records on hold, so they never reach this path, and connecting applies
+nothing and restarts nothing.
 
 ## Agents that are not deployed
 
@@ -460,17 +473,17 @@ has to say this plainly.
 
 Each phase gets its own child issue of #985:
 
-0. **Guard** against cleaning up a namespace older than its record. Small,
-   independent, and can ship before v0.9.0.
-1. **Archive and command:** the registry, `agenthive backup`, `inspect`, the
-   read-only service account and the CronJob example.
-2. **Restore engine:** hold, connect, **Not deployed**, the paused cleanups,
-   resuming after a failure.
-3. **API** and audit.
-4. **UI**, after mockups.
-5. **Docs and release test:** a recovery guide for both cases (including a
-   control-plane namespace stuck in `Terminating`), the security and storage
-   reference, the OpenAPI spec, and a row in the
+0. **Adopt** the namespace of a record that was re-created with `kubectl`
+   (#990). Small, independent, and planned for v0.8.5.
+1. **Archive and command** (#993): the registry, `agenthive backup`,
+   `inspect`, the read-only service account and the CronJob example.
+2. **Restore engine** (#994): hold, connect, **Not deployed**, the paused
+   cleanups, resuming after a failure.
+3. **API** (#995) and audit.
+4. **UI** (#996), after mockups.
+5. **Docs and release test** (#997): a recovery guide for both cases
+   (including a control-plane namespace stuck in `Terminating`), the security
+   and storage reference, the OpenAPI spec, and a row in the
    [release matrix](../release-testing.md).
 
 Phase 1 is useful alone: scheduled backups can start before restore exists.
@@ -517,7 +530,8 @@ On the test cluster, and a second one for the first case:
 ## Alternatives considered
 
 - **`kubectl get -o yaml` and `kubectl apply`.** Can delete running agents
-  (fact 1) and leaves Secrets in plain text.
+  until #990 is fixed (fact 1), can restart them after that, and leaves
+  Secrets in plain text.
 - **Velero or an etcd snapshot.** Good for a whole cluster, and the docs
   should mention them. Both need cluster-level access, and restored records
   hit fact 1 unless the tool also restores `status`.
