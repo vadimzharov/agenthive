@@ -1,10 +1,9 @@
 # Design note: backing up and restoring AgentHive's configuration
 
-Status: **proposed** (tracking issue #985, v0.9.0). Decisions marked
-*(maintainer)* were agreed on 2026-12-13. The others are proposed here and
-need a review; the ones that matter most are under
-[For the maintainer to confirm](#for-the-maintainer-to-confirm). No code
-exists yet.
+Status: **agreed** with the maintainer on 2026-12-13 (tracking issue #985,
+v0.9.0). Decisions marked *(maintainer)* were made explicitly; the others
+were proposed in this note. No code exists yet; the work is split into the
+phases under [Phasing](#phasing).
 
 **Conclusion:** an admin downloads one **encrypted file** that holds
 AgentHive's configuration: settings, users, credentials, definitions,
@@ -21,7 +20,6 @@ restore never deletes or restarts a running agent.**
 - [Goals and non-goals](#goals-and-non-goals)
 - [Where things stand today](#where-things-stand-today)
 - [Decisions](#decisions)
-- [For the maintainer to confirm](#for-the-maintainer-to-confirm)
 - [What a backup contains](#what-a-backup-contains)
 - [The archive](#the-archive)
 - [Making a backup](#making-a-backup)
@@ -100,7 +98,7 @@ facts in the code shape the design:
 | 2 | Encryption | **A passphrase** *(maintainer)*, in the [`age`](https://age-encryption.org) format. AgentHive never stores it. |
 | 3 | Where backups go | **Download and upload in the UI, plus a command** that admins can schedule *(maintainer)*. No built-in S3 client. |
 | 4 | Where you can restore | **An empty install**, next to agents that may still be running *(maintainer)*. |
-| 5 | Agents without a namespace | **Restored, not started** *(maintainer)*. |
+| 5 | Agents without a namespace | **Restored, not started** *(maintainer)*. The agent's owner or an admin starts them, see decision 16. |
 | 6 | Agent passwords | **Generated again when the namespace is lost** *(maintainer)*. Connected agents keep theirs, which are in their own namespace. |
 | 7 | Signing keys and internal TLS | **Generated again** *(maintainer)*. See [the certificate gap](#the-certificate-gap). |
 | 8 | Archive format | **Shared with #703** *(maintainer)*: same container, encryption and manifest. |
@@ -108,34 +106,11 @@ facts in the code shape the design:
 | 10 | When agents are connected | **After a restart**, so that migrations and built-ins are in place first. |
 | 11 | API keys | **Refused on all backup and restore routes**, whatever their scope. A script uses the command. |
 | 12 | Agents' own keys (`agenthive-access`) | **Not in the backup.** AgentHive registers the key it finds in the agent's namespace, or issues one when the agent is created. |
-
-## For the maintainer to confirm
-
-These came up while writing the note. Each has a proposed answer.
-
-1. **A backup gives admins something new: users' credential values.** Today
-   an admin can't read another user's personal credential, or even attach
-   it to an agent. Whoever makes a backup picks the passphrase, so they can
-   decrypt all of them. Anyone who takes over an admin's session can too.
-   *Proposed:* allow it, because recovery needs it and cluster admins can
-   read the Secrets anyway. Add a chart value,
-   `backup.ui.secretValues: false`, for installs where AgentHive admins
-   must not see users' credentials. Full backups then need the command, and
-   therefore cluster access.
-2. **`auth.mode: none`:** everyone who reaches the UI is an admin. *Proposed:*
-   the UI makes backups **without** secret values in this mode. The command
-   can still make a full one.
-3. **Old keys and users come back.** An API key revoked, or a user removed,
-   after the backup was made works again after the restore. *Proposed:* restore
-   them, say so in the preview with the backup's age, and offer **Leave out
-   API keys**.
-4. **Who can start a restored agent:** decision 5 was agreed with "the admin
-   starts them". *Proposed:* the owner too, as with **Start** today. Otherwise
-   an admin has to start every user's agents.
-5. **Storage classes:** an agent's storage class can't be changed after it's
-   created, and another cluster may not have it. *Proposed:* the preview asks
-   for a replacement for each missing class. It applies only to agents that
-   aren't deployed and to the fleet default.
+| 13 | Admins and other users' credential values | **A full backup can be made in the UI** *(maintainer)*, although it lets an admin decrypt values that AgentHive doesn't show them today. A chart value turns this off. See [who can read the values](#who-can-read-the-values). |
+| 14 | `auth.mode: none` | **UI backups leave out secret values** *(maintainer)*, because everyone who reaches the UI is an admin. The command can still make a full backup. |
+| 15 | API keys revoked and users removed after the backup | **They come back with the restore** *(maintainer)*. The preview says so, with the backup's age, and offers **Leave out API keys**. |
+| 16 | Who can start a restored agent | **Its owner or an admin** *(maintainer)*, as with **Start** today. Otherwise an admin would have to start every user's agents. |
+| 17 | Storage classes that the cluster doesn't have | **The preview asks for a replacement** for each one *(maintainer)*. It applies only to agents that aren't deployed and to the fleet default. |
 
 ## What a backup contains
 
@@ -234,6 +209,11 @@ memory only, for at most 60 seconds until the download starts. If something
 fails midway, the server aborts the connection, so a partial file isn't
 taken for a complete one.
 
+**Include secret values** isn't available in the UI when `auth.mode` is
+`none`, or when the chart value `backup.ui.secretValues` is `false` (the
+default is `true`). The server enforces both, so the API refuses the option
+too. The command isn't affected: it needs cluster access.
+
 **With the command,** which is in the AgentHive image and writes the same
 file:
 
@@ -275,9 +255,14 @@ is refused, with the list of what was found.
      to something else);
    - `hive-*` namespaces that the backup doesn't know: agents created after
      it was made. They keep running, unmanaged, and are never touched;
-   - differences that need a decision or a warning: missing storage classes
-     or runtime classes, another `auth.mode` (owners would no longer match
-     and have to be moved), another namespace or service name.
+   - a warning that API keys revoked and users removed since the backup will
+     work again, with the option **Leave out API keys**;
+   - each storage class that this cluster doesn't have, with a choice of
+     replacement. An agent's storage class can't be changed after it's
+     created, so this is the moment to choose. Connected agents keep theirs;
+   - other differences: missing runtime classes, another `auth.mode` (owners
+     would no longer match and have to be moved), another namespace or
+     service name.
 3. **Confirm.** The admin enters the passphrase again. AgentHive writes its
    state to a ConfigMap, `agenthive-restore`, and from then on:
    - every other changing request gets `503` with the reason;
@@ -379,7 +364,7 @@ with an error instead of cleaning up. This should ship first, on its own.
 A new phase, **Not deployed**: "Restored from a backup. Its volumes were not
 restored." The agent has a record and a name, and nothing in the cluster.
 
-- **Start** runs the normal create: a new namespace, empty volumes, the
+- **Start**, for the owner or an admin, runs the normal create: a new namespace, empty volumes, the
   repositories cloned again, new passwords and a new agent key. For a task
   agent it runs the task again, and the button says so.
 - If the agent was created from a saved config that isn't in the install,
@@ -442,10 +427,26 @@ Mockups come before the UI work, as for earlier features.
 | Who | Can | Can't |
 |---|---|---|
 | Someone who finds a backup file | Try to guess the passphrase offline | Read or change anything without it |
-| An AgentHive admin | Read every credential value in a backup they made ([question 1](#for-the-maintainer-to-confirm)) | Do it without an audit line |
+| An AgentHive admin | Read every credential value in a backup they made, unless `backup.ui.secretValues` is `false` | Do it without an audit line |
 | A user, or any API key | Nothing here | Make, download or restore a backup |
 | The copy step of a scheduled backup | See the encrypted file | Reach Kubernetes or the passphrase |
 | Someone with a crafted backup file | Nothing without an admin who enters its passphrase | Use more memory than allowed, or write kinds outside the registry |
+
+### Who can read the values
+
+Today an admin can't read another user's personal credential, or even attach
+it to an agent. A full backup changes that: whoever makes it picks the
+passphrase, so they can decrypt every value in it. So can anyone who takes
+over an admin's session.
+
+This is accepted because recovery needs the values: without them, every user
+has to enter every credential again. Anyone who can read Secrets in
+AgentHive's namespace can read them already. Where AgentHive admins must not
+see users' credentials, set `backup.ui.secretValues: false`. Full backups
+then need the command, and therefore cluster access. The security reference
+has to say this plainly.
+
+### Other rules
 
 - **A restore trusts its file.** Restored definitions and records decide
   which images run and with which rights. The preview shows edited and
@@ -457,7 +458,7 @@ Mockups come before the UI work, as for earlier features.
 
 ## Phasing
 
-Proposed child issues, filed once this note is agreed:
+Each phase gets its own child issue of #985:
 
 0. **Guard** against cleaning up a namespace older than its record. Small,
    independent, and can ship before v0.9.0.
@@ -494,8 +495,13 @@ On the test cluster, and a second one for the first case:
 5. **Newer agents.** Edit one agent and create another after the backup. The
    first is marked, the second is listed as unknown, and both keep running.
 6. **Refusals:** a wrong passphrase, a cut-off file, a newer `dataVersion`, an
-   install that isn't empty, a user, an API key.
-7. **Secrets.** Search the logs, API responses and the disk for known secret
+   install that isn't empty, a user, an API key. With `auth.mode: none`, and
+   with `backup.ui.secretValues: false`, the API refuses a backup with secret
+   values.
+7. **Restore choices.** Restore with a storage class that the cluster doesn't
+   have and pick a replacement. Restore with **Leave out API keys**: an old
+   key is refused. An owner who isn't an admin starts their restored agent.
+8. **Secrets.** Search the logs, API responses and the disk for known secret
    values. Run a backup and a restore at the default memory limit.
 
 ## Later ideas
