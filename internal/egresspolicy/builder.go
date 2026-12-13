@@ -175,6 +175,8 @@ func BuildObjects(in Input) ([]*networkingv1.NetworkPolicy, []*unstructured.Unst
 			}
 		}
 	}
+	// Buildkit host policies belong beside the agent and sandbox host-policy
+	// assembly above once build-egress preset selection is integrated.
 	return policies, ciliumPolicies, nil
 }
 
