@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"net/netip"
 	"regexp"
 	"sort"
 	"strings"
@@ -294,6 +295,79 @@ func validateSpec(spec v1alpha1.AgentCapabilitySpec) []string {
 			if platformenv.IsManaged(env.Name) {
 				errs = append(errs, fmt.Sprintf("environment variable %q is managed by AgentHive", env.Name))
 			}
+		}
+		if len(spec.Agent.Egress) > 32 {
+			errs = append(errs, "agent.egress may contain at most 32 entries")
+		}
+		seenEgress := map[string]bool{}
+		for i, entry := range spec.Agent.Egress {
+			where := fmt.Sprintf("agent.egress[%d]", i)
+			targetJSON, _ := json.Marshal(entry.To)
+			kindCount := 0
+			if entry.To.KubeAPIServer != nil {
+				kindCount++
+			}
+			if entry.To.Selector != nil {
+				kindCount++
+			}
+			if strings.TrimSpace(entry.To.CIDR) != "" {
+				kindCount++
+			}
+			if len(entry.To.Hosts) > 0 {
+				kindCount++
+				errs = append(errs, where+" hosts are reserved until hostname egress support is available")
+			}
+			if kindCount != 1 {
+				errs = append(errs, where+" must specify exactly one target kind")
+			}
+			if entry.To.CIDR != "" {
+				prefix, err := netip.ParsePrefix(entry.To.CIDR)
+				if err != nil || prefix != prefix.Masked() {
+					errs = append(errs, where+" cidr must be a valid canonical network prefix")
+				}
+			}
+			if selector := entry.To.Selector; selector != nil {
+				ns := selector.NamespaceSelector
+				if len(ns.MatchLabels) == 0 && len(ns.MatchExpressions) == 0 {
+					errs = append(errs, where+" selector requires a non-empty namespaceSelector")
+				}
+				if _, err := metav1.LabelSelectorAsSelector(&ns); err != nil {
+					errs = append(errs, where+" selector has an invalid namespaceSelector: "+err.Error())
+				}
+				if selector.PodSelector != nil {
+					if _, err := metav1.LabelSelectorAsSelector(selector.PodSelector); err != nil {
+						errs = append(errs, where+" selector has an invalid podSelector: "+err.Error())
+					}
+				}
+			}
+			if len(entry.Ports) == 0 || len(entry.Ports) > 16 {
+				errs = append(errs, where+" ports must contain between 1 and 16 entries")
+			}
+			portsSeen := map[string]bool{}
+			for _, port := range entry.Ports {
+				if port.Port < 1 || port.Port > 65535 {
+					errs = append(errs, where+" port must be between 1 and 65535")
+				}
+				if port.Protocol != "TCP" && port.Protocol != "UDP" && port.Protocol != "SCTP" {
+					errs = append(errs, where+" protocol must be TCP, UDP, or SCTP")
+				}
+				key := fmt.Sprintf("%s/%d", port.Protocol, port.Port)
+				if portsSeen[key] {
+					errs = append(errs, where+" contains duplicate ports")
+				}
+				portsSeen[key] = true
+			}
+			if entry.To.KubeAPIServer != nil && (len(entry.Ports) != 1 || entry.Ports[0].Protocol != "TCP" || entry.Ports[0].Port != 6443) {
+				errs = append(errs, where+" kubeAPIServer target requires only TCP port 6443")
+			}
+			key := string(targetJSON)
+			for _, port := range entry.Ports {
+				key += fmt.Sprintf("|%s/%d", port.Protocol, port.Port)
+			}
+			if seenEgress[key] {
+				errs = append(errs, where+" duplicates another egress requirement")
+			}
+			seenEgress[key] = true
 		}
 	}
 	// Validate secret names are unique.

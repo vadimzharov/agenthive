@@ -27,6 +27,11 @@ jobs:
         uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: go.mod
+      - name: Check generated API files
+        run: |
+          go install sigs.k8s.io/controller-tools/cmd/controller-gen@v0.23.0
+          go generate ./api/...
+          git diff --exit-code -- api charts/agenthive/templates/crds
       - name: Build, vet, format, test
         run: |
           export CGO_ENABLED=0

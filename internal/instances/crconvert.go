@@ -82,6 +82,7 @@ func specToCR(spec StoredSpec, namespace string) *v1alpha1.AgentInstance {
 			Labels:    recordLabels(spec),
 		},
 		Spec: v1alpha1.AgentInstanceSpec{
+			EgressPresets:               append([]string(nil), spec.EgressPresets...),
 			ParentID:                    spec.ParentID,
 			Template:                    spec.Template,
 			VolumeClaimNames:            cloneStringMap(spec.VolumeClaimNames),
@@ -185,6 +186,7 @@ func crToSpec(cr *v1alpha1.AgentInstance) StoredSpec {
 	capabilities := crCapabilitiesToStoredSpec(s.Capabilities)
 
 	spec := StoredSpec{
+		EgressPresets:               append([]string(nil), s.EgressPresets...),
 		Tags:                        tagsFromLabels(cr.Labels),
 		VolumeClaimNames:            cloneStringMap(s.VolumeClaimNames),
 		ParentID:                    s.ParentID,

@@ -51,6 +51,9 @@ const networkPolicySettingKey = "global.networkPolicy"
 type NetworkPolicySetting struct {
 	Mode        string              `json:"mode"`
 	IngressFrom []NetworkPolicyPeer `json:"ingressFrom"`
+	// AgentEgress controls outbound policy generation independently of ingress.
+	// Missing values retain the historical open behavior.
+	AgentEgress string `json:"agentEgress,omitempty"`
 }
 
 func (s *AgentSettingsStore) GetNetworkPolicySetting(ctx context.Context) (*NetworkPolicySetting, error) {
@@ -62,6 +65,9 @@ func (s *AgentSettingsStore) GetNetworkPolicySetting(ctx context.Context) (*Netw
 		var setting NetworkPolicySetting
 		if err := json.Unmarshal([]byte(raw), &setting); err != nil {
 			return nil, fmt.Errorf("decoding network policy setting: %w", err)
+		}
+		if setting.AgentEgress == "" {
+			setting.AgentEgress = "open"
 		}
 		return &setting, nil
 	}

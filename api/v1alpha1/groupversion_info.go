@@ -18,8 +18,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 )
 
-//go:generate controller-gen object paths=./...
-//go:generate controller-gen crd paths=./... output:crd:artifacts:config=../../charts/agenthive/templates/crds
+//go:generate sh ../../hack/gen-crds.sh
 
 // GroupVersion is the API group and version of every type in this package.
 var GroupVersion = schema.GroupVersion{Group: "agenthive.io", Version: "v1alpha1"}
@@ -32,7 +31,7 @@ var (
 )
 
 func addKnownTypes(scheme *runtime.Scheme) error {
-	scheme.AddKnownTypes(GroupVersion, &AgentInstance{}, &AgentInstanceList{}, &AgentCapability{}, &AgentCapabilityList{}, &AgentDefinition{}, &AgentDefinitionList{}, &AgentTemplate{}, &AgentTemplateList{})
+	scheme.AddKnownTypes(GroupVersion, &AgentInstance{}, &AgentInstanceList{}, &AgentCapability{}, &AgentCapabilityList{}, &AgentDefinition{}, &AgentDefinitionList{}, &AgentTemplate{}, &AgentTemplateList{}, &EgressPreset{}, &EgressPresetList{})
 	metav1.AddToGroupVersion(scheme, GroupVersion)
 	return nil
 }

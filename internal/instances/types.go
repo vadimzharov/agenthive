@@ -37,6 +37,7 @@ import (
 // the library's Secret, not even transiently in a request this package
 // handles).
 type StoredSpec struct {
+	EgressPresets []string `json:"egressPresets,omitempty"`
 	// Tags are user-assigned labels stored on AgentInstance metadata.
 	Tags []string `json:"tags,omitempty"`
 	// ParentID links child instances to the orchestrator that created them.
@@ -606,6 +607,7 @@ type Toleration struct {
 // StoredSpec plus the secret material that only ever flows through to a
 // Kubernetes Secret, never into AgentHive's own store.
 type CreateRequest struct {
+	EgressPresets *[]string `json:"egressPresets,omitempty"`
 	// TemplateOpenSSH and TemplateOpenEnvKeys are set only by template save validation.
 	// They are excluded from JSON so API callers cannot bypass setup checks.
 	TemplateOpenSSH     bool     `json:"-"`
@@ -802,7 +804,8 @@ type CreateRequest struct {
 // present/absent distinction instead (see their own comments) so a
 // multi-select UI can unambiguously detach everything, not just add.
 type UpdateRequest struct {
-	TaskHandoff *TaskHandoffRequest `json:"taskHandoff,omitempty"`
+	EgressPresets *[]string           `json:"egressPresets,omitempty"`
+	TaskHandoff   *TaskHandoffRequest `json:"taskHandoff,omitempty"`
 	// nil keeps existing tags; an empty list clears them.
 	Tags []string `json:"tags"`
 	// nil keeps existing values; non-nil replaces them, including an empty list.
@@ -940,19 +943,20 @@ const (
 // Instance is what the API returns: the stored desired config plus live
 // status.
 type Instance struct {
-	TaskHandoff         *TaskModeHandoffSummary   `json:"taskHandoff,omitempty"`
-	Spec                StoredSpec                `json:"spec"`
-	SystemTags          []string                  `json:"systemTags"`
-	ChildCount          int                       `json:"childCount"`
-	Volumes             map[string]InstanceVolume `json:"volumes,omitempty"`
-	CredentialRefs      []CredentialReference     `json:"credentialRefs,omitempty"`
-	ActiveTask          *TaskSummary              `json:"activeTask,omitempty"`
-	Phase               Phase                     `json:"phase"`
-	Message             string                    `json:"message,omitempty"`
-	URL                 string                    `json:"url,omitempty"`
-	CodeServerURL       string                    `json:"codeServerUrl,omitempty"`
-	BrowserURL          string                    `json:"browserUrl,omitempty"`
-	OpencodeTerminalURL string                    `json:"opencodeTerminalUrl,omitempty"`
+	EffectiveEgressPresets []string                  `json:"effectiveEgressPresets,omitempty"`
+	TaskHandoff            *TaskModeHandoffSummary   `json:"taskHandoff,omitempty"`
+	Spec                   StoredSpec                `json:"spec"`
+	SystemTags             []string                  `json:"systemTags"`
+	ChildCount             int                       `json:"childCount"`
+	Volumes                map[string]InstanceVolume `json:"volumes,omitempty"`
+	CredentialRefs         []CredentialReference     `json:"credentialRefs,omitempty"`
+	ActiveTask             *TaskSummary              `json:"activeTask,omitempty"`
+	Phase                  Phase                     `json:"phase"`
+	Message                string                    `json:"message,omitempty"`
+	URL                    string                    `json:"url,omitempty"`
+	CodeServerURL          string                    `json:"codeServerUrl,omitempty"`
+	BrowserURL             string                    `json:"browserUrl,omitempty"`
+	OpencodeTerminalURL    string                    `json:"opencodeTerminalUrl,omitempty"`
 	// SurfaceURLs lists the exposed surfaces of extension capabilities
 	// (code-server, web-share, ...), generically; see SurfaceURL.
 	SurfaceURLs []SurfaceURL `json:"surfaceUrls,omitempty"`

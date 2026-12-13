@@ -29,6 +29,12 @@ var instanceAllowedPatterns = func() map[string]bool {
 }()
 
 var readOnlyAllowedPatterns = map[string]bool{
+	"GET /api/egress-presets":                          true,
+	"GET /api/egress-presets/{name}":                   true,
+	"POST /api/egress-presets":                         false,
+	"PUT /api/egress-presets/{name}":                   false,
+	"DELETE /api/egress-presets/{name}":                false,
+	"POST /api/egress-presets/{name}/reset":            false,
 	"GET /test":                                        false,
 	"POST /test":                                       false,
 	"PUT /test":                                        false,

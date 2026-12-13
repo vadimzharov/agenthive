@@ -44,6 +44,7 @@ func fullSpec() StoredSpec {
 	updated := created.Add(time.Hour)
 	done := updated.Add(time.Minute)
 	spec := StoredSpec{
+		EgressPresets:      []string{"internet-only"},
 		Tags:               []string{"experimental", "team:payments"},
 		ParentID:           "bdfghjklmnpq",
 		Template:           "review-template",

@@ -499,6 +499,11 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, instances.ErrAlreadyExists), errors.Is(err, instances.ErrNamespaceTaken), errors.Is(err, instances.ErrSandboxNamespaceExists), errors.Is(err, instances.ErrChildLimit), errors.Is(err, instances.ErrDeleting):
 		writeError(w, http.StatusConflict, err)
 	default:
+		var presetErr instances.EgressPresetSelectionError
+		if errors.As(err, &presetErr) {
+			writeError(w, http.StatusUnprocessableEntity, err)
+			return
+		}
 		var fgErr *instances.FieldGatedError
 		if errors.As(err, &fgErr) {
 			writeJSON(w, http.StatusForbidden, map[string]any{"error": err.Error(), "fields": fgErr.Fields})
@@ -649,6 +654,11 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, instances.ErrSandboxNamespaceExists), errors.Is(err, instances.ErrSandboxNamespaceTerminating), errors.Is(err, instances.ErrProvisioning):
 		writeError(w, http.StatusConflict, err)
 	default:
+		var presetErr instances.EgressPresetSelectionError
+		if errors.As(err, &presetErr) {
+			writeError(w, http.StatusUnprocessableEntity, err)
+			return
+		}
 		var fgErr *instances.FieldGatedError
 		if errors.As(err, &fgErr) {
 			writeJSON(w, http.StatusForbidden, map[string]any{"error": err.Error(), "fields": fgErr.Fields})
@@ -2109,6 +2119,7 @@ func (s *Server) handleSetNetworkPolicySettings(w http.ResponseWriter, r *http.R
 	var body struct {
 		Mode        *string                        `json:"mode"`
 		IngressFrom *[]instances.NetworkPolicyPeer `json:"ingressFrom"`
+		AgentEgress *string                        `json:"agentEgress"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeError(w, http.StatusBadRequest, err)
@@ -2118,7 +2129,13 @@ func (s *Server) handleSetNetworkPolicySettings(w http.ResponseWriter, r *http.R
 		writeError(w, http.StatusBadRequest, fmt.Errorf("mode and ingressFrom are required"))
 		return
 	}
-	req := instances.NetworkPolicySetting{Mode: *body.Mode, IngressFrom: *body.IngressFrom}
+	agentEgress := "open"
+	if body.AgentEgress != nil {
+		agentEgress = *body.AgentEgress
+	} else if current, _, err := s.provisioner.NetworkPolicySettings(r.Context()); err == nil {
+		agentEgress = current.AgentEgress
+	}
+	req := instances.NetworkPolicySetting{Mode: *body.Mode, IngressFrom: *body.IngressFrom, AgentEgress: agentEgress}
 	count, failed, err := s.provisioner.SetNetworkPolicySettings(r.Context(), req)
 	if err != nil {
 		var validation instances.NetworkPolicyValidationError

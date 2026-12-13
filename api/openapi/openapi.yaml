@@ -40,6 +40,109 @@ info:
     excluded.
 
 paths:
+  /api/egress-presets:
+    get:
+      operationId: listEgressPresets
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: true
+      summary: List egress presets
+      tags: [Egress presets]
+      responses:
+        "200": {description: Presets}
+        "401": {description: Request failed}
+        "403": {description: Request failed}
+        "500": {description: Request failed}
+    post:
+      operationId: createEgressPreset
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Create an egress preset
+      tags: [Egress presets]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/EgressPreset"}
+      responses:
+        "201":
+          description: Created with validation warnings, when applicable.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/EgressPresetResponse"}
+        "401": {description: Request failed}
+        "403": {description: Request failed}
+        "409": {description: Request failed}
+        "415": {description: Request failed}
+        "500": {description: Request failed}
+        "400": {description: Invalid request}
+        "422": {description: Invalid preset}
+  /api/egress-presets/{name}:
+    parameters:
+      - {name: name, in: path, required: true, schema: {type: string}}
+    get:
+      operationId: getEgressPreset
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: true
+      summary: Get an egress preset
+      tags: [Egress presets]
+      responses:
+        "200": {description: Preset}
+        "401": {description: Request failed}
+        "403": {description: Request failed}
+        "500": {description: Request failed}
+        "404": {description: Not found}
+    put:
+      operationId: updateEgressPreset
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Update an egress preset
+      tags: [Egress presets]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/EgressPreset"}
+      responses:
+        "200":
+          description: Updated with validation warnings, when applicable.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/EgressPresetResponse"}
+        "400": {description: Request failed}
+        "401": {description: Request failed}
+        "403": {description: Request failed}
+        "404": {description: Request failed}
+        "415": {description: Request failed}
+        "500": {description: Request failed}
+        "422": {description: Invalid preset}
+    delete:
+      operationId: deleteEgressPreset
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Delete an egress preset
+      tags: [Egress presets]
+      responses:
+        "204": {description: Deleted}
+        "401": {description: Request failed}
+        "403": {description: Request failed}
+        "404": {description: Request failed}
+        "500": {description: Request failed}
+        "409": {description: Preset is in use}
+  /api/egress-presets/{name}/reset:
+    post:
+      operationId: resetEgressPreset
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Reset a built-in egress preset
+      tags: [Egress presets]
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+      responses:
+        "200": {description: Reset preset}
+        "401": {description: Request failed}
+        "403": {description: Request failed}
+        "500": {description: Request failed}
+        "404": {description: Not found}
   /readyz:
     get:
       operationId: readiness
@@ -74,7 +177,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/AgentDefinitionValidation'}
-        "400": {$ref: "#/components/responses/BadRequest"}
+        "400": {description: Invalid request}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
   /api/agent-definitions/{id}:
@@ -96,7 +199,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/AgentDefinitionAdminResponse'}
-        "404": {$ref: "#/components/responses/NotFound"}
+        "404": {description: Not found}
     put:
       operationId: updateAgentDefinition
       x-agenthive-access-level: admin
@@ -115,8 +218,8 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/AgentDefinitionAdminResponse'}
-        "400": {$ref: "#/components/responses/BadRequest"}
-        "404": {$ref: "#/components/responses/NotFound"}
+        "400": {description: Invalid request}
+        "404": {description: Not found}
     delete:
       operationId: deleteAgentDefinition
       x-agenthive-access-level: admin
@@ -137,7 +240,7 @@ paths:
                     required: [error]
                     properties:
                       error: {type: string, example: "agent definition was modified concurrently, retry"}
-        "404": {$ref: "#/components/responses/NotFound"}
+        "404": {description: Not found}
   /api/agent-definitions/{id}/reset:
     parameters:
       - name: id
@@ -157,7 +260,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/AgentDefinitionAdminResponse'}
-        "404": {$ref: "#/components/responses/NotFound"}
+        "404": {description: Not found}
   /api/agent-definitions/admin:
     get:
       operationId: listAdminAgentDefinitions
@@ -215,7 +318,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/AgentDefinitionAdminResponse'}
-        "400": {$ref: "#/components/responses/BadRequest"}
+        "400": {description: Invalid request}
         "409": {description: Definition id already exists}
   /healthz:
     get:
@@ -719,7 +822,7 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/ImageRecipe"}
-        "400": {$ref: "#/components/responses/BadRequest"}
+        "400": {description: Invalid request}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "409": {$ref: "#/components/responses/Conflict"}
@@ -748,7 +851,7 @@ paths:
               schema: {$ref: "#/components/schemas/ImageRecipe"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
-        "404": {$ref: "#/components/responses/NotFound"}
+        "404": {description: Not found}
         "500": {$ref: "#/components/responses/InternalError"}
     put:
       operationId: updateImageRecipe
@@ -775,10 +878,10 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/ImageRecipe"}
-        "400": {$ref: "#/components/responses/BadRequest"}
+        "400": {description: Invalid request}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
-        "404": {$ref: "#/components/responses/NotFound"}
+        "404": {description: Not found}
         "500": {$ref: "#/components/responses/InternalError"}
     delete:
       operationId: deleteImageRecipe
@@ -798,7 +901,7 @@ paths:
         "204": {description: Image build recipe deleted.}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
-        "404": {$ref: "#/components/responses/NotFound"}
+        "404": {description: Not found}
         "500": {$ref: "#/components/responses/InternalError"}
 
   /api/images/recipes/{name}/reset:
@@ -824,7 +927,7 @@ paths:
               schema: {$ref: "#/components/schemas/ImageRecipe"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
-        "404": {$ref: "#/components/responses/NotFound"}
+        "404": {description: Not found}
         "500": {$ref: "#/components/responses/InternalError"}
 
   /api/images/recipes/{name}/build:
@@ -850,10 +953,10 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/ImageBuild"}
-        "400": {$ref: "#/components/responses/BadRequest"}
+        "400": {description: Invalid request}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
-        "404": {$ref: "#/components/responses/NotFound"}
+        "404": {description: Not found}
         "409": {$ref: "#/components/responses/Conflict"}
   /api/images/builds:
     get:
@@ -894,7 +997,7 @@ paths:
               schema: {$ref: "#/components/schemas/ImageBuild"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
-        "404": {$ref: "#/components/responses/NotFound"}
+        "404": {description: Not found}
   /api/images/builds/{id}/logs:
     get:
       operationId: getImageBuildLogs
@@ -916,7 +1019,7 @@ paths:
         "200": {description: Build pod log stream, content: {text/plain: {schema: {type: string}}}}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
-        "404": {$ref: "#/components/responses/NotFound"}
+        "404": {description: Not found}
   /api/images/builds/{id}/cancel:
     post:
       operationId: cancelImageBuild
@@ -938,7 +1041,7 @@ paths:
               schema: {$ref: "#/components/schemas/ImageBuild"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
-        "404": {$ref: "#/components/responses/NotFound"}
+        "404": {description: Not found}
         "409": {$ref: "#/components/responses/Conflict"}
 
   /api/settings/image-build-target:
@@ -980,7 +1083,7 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/ImageBuildTarget"}
-        "400": {$ref: "#/components/responses/BadRequest"}
+        "400": {description: Invalid request}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "500": {$ref: "#/components/responses/InternalError"}
@@ -1002,7 +1105,7 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/ImageBuildTargetCheckResponse"}
-        "400": {$ref: "#/components/responses/BadRequest"}
+        "400": {description: Invalid request}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
 
@@ -3430,10 +3533,10 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/AgentTemplate"}
-        "400": {$ref: "#/components/responses/BadRequest"}
+        "400": {description: Invalid request}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
-        "404": {$ref: "#/components/responses/NotFound"}
+        "404": {description: Not found}
         "409": {$ref: "#/components/responses/Conflict"}
   /api/instances/{id}/save-config:
     post:
@@ -5521,10 +5624,10 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/CapabilityInfo"}
-        "400": {$ref: "#/components/responses/BadRequest"}
+        "400": {description: Invalid request}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
-        "404": {$ref: "#/components/responses/NotFound"}
+        "404": {description: Not found}
         "500": {$ref: "#/components/responses/InternalError"}
 
   /api/agent-resource-defaults:
@@ -5812,7 +5915,7 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/StorageDefaults"}
-        "400": {$ref: "#/components/responses/BadRequest"}
+        "400": {description: Invalid request}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "415": {$ref: "#/components/responses/UnsupportedMediaType"}
@@ -7118,6 +7221,7 @@ components:
         env: {type: array, items: {$ref: "#/components/schemas/EnvEntry"}}
         envFromCredential: {type: array, items: {$ref: "#/components/schemas/EnvFromCredentialEntry"}}
         access: {type: array, items: {$ref: "#/components/schemas/AccessEntry"}}
+        egress: {type: array, items: {$ref: "#/components/schemas/EgressEntry"}, maxItems: 32}
         role: {$ref: "#/components/schemas/RoleSpec"}
         serviceAccountToken: {type: boolean}
         initContainers: {type: array, items: {$ref: "#/components/schemas/ContainerSpec"}}
@@ -7146,6 +7250,43 @@ components:
       properties:
         port: {type: integer}
         from: {type: array, items: {type: string}}
+
+    EgressEntry:
+      type: object
+      properties:
+        to: {$ref: "#/components/schemas/EgressTarget"}
+        ports:
+          type: array
+          minItems: 1
+          maxItems: 16
+          items: {$ref: "#/components/schemas/EgressPort"}
+      required: [to, ports]
+
+    EgressTarget:
+      type: object
+      properties:
+        kubeAPIServer: {$ref: "#/components/schemas/KubeAPIServerTarget"}
+        selector: {$ref: "#/components/schemas/EgressSelector"}
+        cidr: {type: string}
+        hosts: {type: array, items: {type: string}}
+
+    KubeAPIServerTarget:
+      type: object
+      additionalProperties: false
+
+    EgressSelector:
+      type: object
+      properties:
+        namespaceSelector: {$ref: "#/components/schemas/LabelSelector"}
+        podSelector: {$ref: "#/components/schemas/LabelSelector"}
+      required: [namespaceSelector]
+
+    EgressPort:
+      type: object
+      properties:
+        protocol: {type: string, enum: [TCP, UDP, SCTP]}
+        port: {type: integer, minimum: 1, maximum: 65535}
+      required: [protocol, port]
 
     RoleSpec:
       type: object
@@ -7851,6 +7992,10 @@ components:
           items:
             type: string
           description: Names of custom skills to mount.
+        egressPresets:
+          type: [array, 'null']
+          items: { type: string }
+          description: Optional egress preset names to attach to this agent.
         capabilities:
           type: object
           additionalProperties: true
@@ -8096,6 +8241,10 @@ components:
           description: >
             Go type is `[]string` (no omitempty). Present (including `[]`)
             replaces the full set; absent keeps existing.
+        egressPresets:
+          type: [array, 'null']
+          items: { type: string }
+          description: Optional egress preset names. Omitted keeps the current selection; an empty list clears it.
         capabilities:
           type: object
           additionalProperties: true
@@ -8487,6 +8636,10 @@ components:
         identifies the parent. `childCount` is the number of direct children
         visible to the caller.
       properties:
+        effectiveEgressPresets:
+          type: array
+          items: { type: string }
+          description: Selected presets plus every currently Required preset.
         spec:
           $ref: "#/components/schemas/StoredSpec"
         systemTags:
@@ -8675,6 +8828,10 @@ components:
         The stored desired configuration for an instance, embedded under
         `spec` in the Instance response.
       properties:
+        egressPresets:
+          type: array
+          items: { type: string }
+          description: Agent selected optional egress presets; Required presets are computed.
         name:
           type: string
         id:
@@ -10636,6 +10793,55 @@ components:
         podSelector: { $ref: "#/components/schemas/LabelSelector" }
         ipBlock: { $ref: "#/components/schemas/IPBlock" }
       additionalProperties: false
+    EgressPreset:
+      type: object
+      description: Reusable additions to the egress allowed for an agent.
+      properties:
+        name: { type: string }
+        displayName: { type: string }
+        description: { type: string }
+        attach: { type: string, enum: [required, default, optional] }
+        egress:
+          type: array
+          items: { $ref: "#/components/schemas/NetworkPolicyEgressRule" }
+        hosts:
+          type: array
+          items:
+            type: object
+            properties:
+              names: { type: array, items: { type: string } }
+              ports: { type: array, items: { type: object } }
+        conditions:
+          type: array
+          items: { $ref: "#/components/schemas/KubernetesCondition" }
+        newerBuiltInAvailable: { type: boolean }
+      required: [name, displayName, attach]
+      additionalProperties: false
+    EgressPresetResponse:
+      type: object
+      properties:
+        preset: { $ref: "#/components/schemas/EgressPreset" }
+        warnings:
+          type: array
+          items: { type: string }
+      required: [preset, warnings]
+      additionalProperties: false
+    NetworkPolicyEgressRule:
+      type: object
+      properties:
+        to:
+          type: array
+          items: { $ref: "#/components/schemas/NetworkPolicyPeer" }
+        ports:
+          type: array
+          items:
+            type: object
+            properties:
+              protocol: { type: string, enum: [TCP, UDP, SCTP] }
+              port: { oneOf: [{ type: integer }, { type: string }] }
+              endPort: { type: integer }
+            additionalProperties: false
+      additionalProperties: false
     LabelSelector:
       type: object
       properties:
@@ -10656,6 +10862,7 @@ components:
         ingressFrom:
           type: array
           items: { $ref: "#/components/schemas/NetworkPolicyPeer" }
+        agentEgress: { type: string, enum: [open, restricted], default: open }
       required: [mode, ingressFrom]
       additionalProperties: false
     NetworkPolicySettings:
