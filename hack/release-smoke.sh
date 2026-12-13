@@ -3217,6 +3217,8 @@ v0.5.2")
     # ---- sandbox row self-tests (full run_capability_row with fake kubectl) ----
     # These test the sandbox row's flow: good case, browser-missing→FAIL,
     # token-in-browser→FAIL, exec-error-in-agent→FAIL.
+    # Note: exec_check_file runs kubectl inside $() so kubectl overrides cannot
+    # use global counter vars — match on container name via arguments instead.
     RESULTS=()
     FAILURES=0
     CURRENT_ROW=create-sandbox
@@ -3225,23 +3227,21 @@ v0.5.2")
     printf '{"prefix":"st-sandbox","ids":[]}\n' >"$STATE_PATH"
     CREATE_FAILURE_FILE=$(mktemp "${TMPDIR:-/tmp}/release-smoke-sandbox-fail.XXXXXX")
 
-    # Good case: sandbox ns exists, agent token present, browser token absent.
-    _sandbox_exec_call=0
-    kubectl() {
-        if [[ "$1" == "get" && "$2" == "namespace" ]]; then
-            return 0
-        elif [[ "$1" == "get" && "$2" == "pods" ]]; then
-            printf 'sandbox-agent-0'
-            return 0
-        elif [[ "$1" == "exec" ]]; then
-            _sandbox_exec_call=$((_sandbox_exec_call + 1))
-            case "$_sandbox_exec_call" in
-                1) return 0 ;; # agent: test -f → 0 (present)
-                2) return 1 ;; # browser: test -f → 1 (absent)
+    _sandbox_kubectl() {
+        if [[ "$1" == "get" && "$2" == "namespace" ]]; then return 0; fi
+        if [[ "$1" == "get" && "$2" == "pods" ]]; then printf 'sandbox-agent-0'; return 0; fi
+        if [[ "$1" == "exec" ]]; then
+            # Find -c <container> arg
+            local c=""
+            shift; while (($#)); do if [[ "$1" == "-c" ]]; then c="$2"; shift 2; else shift; fi; done
+            case "$c" in
+                agent) return 0 ;; # present
+                browser) return 1 ;; # absent
             esac
         fi
         return 0
     }
+    kubectl() { _sandbox_kubectl "$@"; }
     create_instance() { printf '{"spec":{"id":"st-sb-1","name":"test"}}'; return 0; }
     check_health() { return 0; }
     cleanup_row_ids() { return 0; }
@@ -3255,19 +3255,20 @@ v0.5.2")
 
     # Negative: browser container missing → exec error → FAIL
     RESULTS=(); FAILURES=0
-    _sandbox_exec_call=0
-    kubectl() {
+    _sandbox_kubectl() {
         if [[ "$1" == "get" && "$2" == "namespace" ]]; then return 0; fi
         if [[ "$1" == "get" && "$2" == "pods" ]]; then printf 'sandbox-agent-0'; return 0; fi
         if [[ "$1" == "exec" ]]; then
-            _sandbox_exec_call=$((_sandbox_exec_call + 1))
-            case "$_sandbox_exec_call" in
-                1) return 0 ;; # agent: present
-                2) printf 'error: container "browser" is not valid: container browser not found' >&2; return 127 ;; # browser: exec error
+            local c=""
+            shift; while (($#)); do if [[ "$1" == "-c" ]]; then c="$2"; shift 2; else shift; fi; done
+            case "$c" in
+                agent) return 0 ;;
+                browser) printf 'error: container "browser" is not valid: container browser not found' >&2; return 127 ;;
             esac
         fi
         return 0
     }
+    kubectl() { _sandbox_kubectl "$@"; }
     run_capability_row create-sandbox k8s-sandbox
     [[ "${RESULTS[0]}" == *'| create-sandbox | FAIL |'* ]] && {
         printf 'PASS sandbox row: browser container missing → FAIL\n'
@@ -3278,19 +3279,20 @@ v0.5.2")
 
     # Negative: token present in browser → FAIL
     RESULTS=(); FAILURES=0
-    _sandbox_exec_call=0
-    kubectl() {
+    _sandbox_kubectl() {
         if [[ "$1" == "get" && "$2" == "namespace" ]]; then return 0; fi
         if [[ "$1" == "get" && "$2" == "pods" ]]; then printf 'sandbox-agent-0'; return 0; fi
         if [[ "$1" == "exec" ]]; then
-            _sandbox_exec_call=$((_sandbox_exec_call + 1))
-            case "$_sandbox_exec_call" in
-                1) return 0 ;; # agent: present
-                2) return 0 ;; # browser: present (should be absent)
+            local c=""
+            shift; while (($#)); do if [[ "$1" == "-c" ]]; then c="$2"; shift 2; else shift; fi; done
+            case "$c" in
+                agent) return 0 ;;
+                browser) return 0 ;; # present (should be absent)
             esac
         fi
         return 0
     }
+    kubectl() { _sandbox_kubectl "$@"; }
     run_capability_row create-sandbox k8s-sandbox
     [[ "${RESULTS[0]}" == *'| create-sandbox | FAIL |'* ]] && {
         printf 'PASS sandbox row: token in browser → FAIL\n'
@@ -3301,8 +3303,7 @@ v0.5.2")
 
     # Negative: exec error in agent container → FAIL (not "no token")
     RESULTS=(); FAILURES=0
-    _sandbox_exec_call=0
-    kubectl() {
+    _sandbox_kubectl() {
         if [[ "$1" == "get" && "$2" == "namespace" ]]; then return 0; fi
         if [[ "$1" == "get" && "$2" == "pods" ]]; then printf 'sandbox-agent-0'; return 0; fi
         if [[ "$1" == "exec" ]]; then
@@ -3310,6 +3311,7 @@ v0.5.2")
         fi
         return 0
     }
+    kubectl() { _sandbox_kubectl "$@"; }
     run_capability_row create-sandbox k8s-sandbox
     [[ "${RESULTS[0]}" == *'| create-sandbox | FAIL |'* ]] && {
         printf 'PASS sandbox row: exec error in agent → FAIL\n'
