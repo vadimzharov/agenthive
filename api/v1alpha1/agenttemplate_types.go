@@ -39,7 +39,9 @@ type AgentTemplateSpec struct {
 	Shared      bool   `json:"shared,omitempty"`
 	Description string `json:"description,omitempty"`
 	// +kubebuilder:pruning:PreserveUnknownFields
-	Instance   apiextensionsv1.JSON     `json:"instance"`
+	// +kubebuilder:validation:Type=object
+	Instance apiextensionsv1.JSON `json:"instance"`
+	// +kubebuilder:validation:MaxItems=5
 	Parameters []AgentTemplateParameter `json:"parameters,omitempty"`
 	UpdatedBy  string                   `json:"updatedBy,omitempty"`
 	UpdatedAt  *metav1.Time             `json:"updatedAt,omitempty"`
@@ -53,6 +55,8 @@ type AgentTemplateParameter struct {
 	Allowed  []AgentTemplateAllowedValue `json:"allowed,omitempty"`
 	// +listType=map
 	// +listMapKey=id
+	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:MaxItems=10
 	Needs []AgentTemplateCredentialNeed `json:"needs,omitempty"`
 }
 
@@ -70,6 +74,7 @@ type AgentTemplateCredentialNeed struct {
 	Kind string `json:"kind"`
 	// +kubebuilder:validation:items:MinLength=1
 	// +kubebuilder:validation:items:MaxLength=253
+	// +kubebuilder:validation:MaxItems=20
 	// +listType=atomic
 	AnyKeys []string `json:"anyKeys,omitempty"`
 	// +kubebuilder:validation:MaxLength=253

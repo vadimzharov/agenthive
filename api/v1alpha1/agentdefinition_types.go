@@ -52,6 +52,7 @@ type AgentDefinitionSpec struct {
 	Resources   corev1.ResourceRequirements `json:"resources,omitempty"`
 	// +listType=atomic
 	// +kubebuilder:validation:items:Enum=persistent;task
+	// +kubebuilder:validation:MinItems=1
 	Modes []string `json:"modes"`
 }
 
@@ -69,6 +70,7 @@ type AgentNPMSpec struct {
 	// +kubebuilder:validation:Pattern=`^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$`
 	Version string `json:"version"`
 	// +kubebuilder:validation:Pattern=`^sha512-[A-Za-z0-9+/]{86}==$`
+	// +required
 	Integrity     string `json:"integrity,omitempty"`
 	IgnoreScripts bool   `json:"ignoreScripts,omitempty"`
 	Bin           string `json:"bin,omitempty"`
@@ -139,8 +141,9 @@ type AgentTaskSessionSpec struct {
 type AgentTaskArgsSpec struct {
 	// +kubebuilder:validation:Enum=end;afterFirst
 	// +kubebuilder:default=end
-	Position string   `json:"position,omitempty"`
-	Args     []string `json:"args,omitempty"`
+	Position string `json:"position,omitempty"`
+	// +required
+	Args []string `json:"args,omitempty"`
 }
 type AgentDefinitionStatus struct {
 	Conditions            []metav1.Condition `json:"conditions,omitempty"`

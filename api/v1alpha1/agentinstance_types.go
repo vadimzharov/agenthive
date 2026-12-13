@@ -53,14 +53,6 @@ type AgentInstanceList struct {
 //
 // Fields that only Create can set are immutable here too.
 //
-// +kubebuilder:validation:XValidation:rule="has(self.mode) == has(oldSelf.mode) && (!has(self.mode) || self.mode == oldSelf.mode)",message="mode is immutable"
-// +kubebuilder:validation:XValidation:rule="has(self.workloadName) == has(oldSelf.workloadName) && (!has(self.workloadName) || self.workloadName == oldSelf.workloadName)",message="workloadName is immutable"
-// +kubebuilder:validation:XValidation:rule="has(self.storageClassName) == has(oldSelf.storageClassName) && (!has(self.storageClassName) || self.storageClassName == oldSelf.storageClassName)",message="storageClassName is immutable"
-// +kubebuilder:validation:XValidation:rule="has(self.taskInstructions) == has(oldSelf.taskInstructions) && (!has(self.taskInstructions) || self.taskInstructions == oldSelf.taskInstructions || (has(self.taskRun) ? self.taskRun : 0) > (has(oldSelf.taskRun) ? oldSelf.taskRun : 0))",message="taskInstructions can only change on a new task run"
-// +kubebuilder:validation:XValidation:rule="has(self.restoredConfigFrom) == has(oldSelf.restoredConfigFrom) && (!has(self.restoredConfigFrom) || self.restoredConfigFrom == oldSelf.restoredConfigFrom)",message="restoredConfigFrom is immutable"
-// +kubebuilder:validation:XValidation:rule="has(self.repos) == has(oldSelf.repos) && (!has(self.repos) || self.repos == oldSelf.repos)",message="repos is immutable"
-// +kubebuilder:validation:XValidation:rule="(has(self.cloneIntoSubdir) && self.cloneIntoSubdir) == (has(oldSelf.cloneIntoSubdir) && oldSelf.cloneIntoSubdir)",message="cloneIntoSubdir is immutable"
-// +kubebuilder:validation:XValidation:rule="self.namespace == 'hive-' + self.id",message="namespace must be hive-<id>"
 // EnvVarSpec stores an explicit custom environment variable.
 type EnvVarSpec struct {
 	Name  string `json:"name"`
@@ -76,6 +68,14 @@ type TolerationSpec struct {
 	TolerationSeconds *int64 `json:"tolerationSeconds,omitempty"`
 }
 
+// +kubebuilder:validation:XValidation:rule="has(self.mode) == has(oldSelf.mode) && (!has(self.mode) || self.mode == oldSelf.mode)",message="mode is immutable"
+// +kubebuilder:validation:XValidation:rule="has(self.workloadName) == has(oldSelf.workloadName) && (!has(self.workloadName) || self.workloadName == oldSelf.workloadName)",message="workloadName is immutable"
+// +kubebuilder:validation:XValidation:rule="has(self.storageClassName) == has(oldSelf.storageClassName) && (!has(self.storageClassName) || self.storageClassName == oldSelf.storageClassName)",message="storageClassName is immutable"
+// +kubebuilder:validation:XValidation:rule="has(self.taskInstructions) == has(oldSelf.taskInstructions) && (!has(self.taskInstructions) || self.taskInstructions == oldSelf.taskInstructions || (has(self.taskRun) ? self.taskRun : 0) > (has(oldSelf.taskRun) ? oldSelf.taskRun : 0))",message="taskInstructions can only change on a new task run"
+// +kubebuilder:validation:XValidation:rule="has(self.restoredConfigFrom) == has(oldSelf.restoredConfigFrom) && (!has(self.restoredConfigFrom) || self.restoredConfigFrom == oldSelf.restoredConfigFrom)",message="restoredConfigFrom is immutable"
+// +kubebuilder:validation:XValidation:rule="has(self.repos) == has(oldSelf.repos) && (!has(self.repos) || self.repos == oldSelf.repos)",message="repos is immutable"
+// +kubebuilder:validation:XValidation:rule="(has(self.cloneIntoSubdir) && self.cloneIntoSubdir) == (has(oldSelf.cloneIntoSubdir) && oldSelf.cloneIntoSubdir)",message="cloneIntoSubdir is immutable"
+// +kubebuilder:validation:XValidation:rule="self.namespace == 'hive-' + self.id",message="namespace must be hive-<id>"
 type AgentInstanceSpec struct {
 	// ParentID is the immutable ID of the orchestrator that created this child.
 	// +optional
@@ -297,14 +297,17 @@ type AgentInstanceSpec struct {
 
 // TaskModeHandoffRequest configures the task-mode handoff contract.
 type TaskModeHandoffRequest struct {
-	Enabled *bool  `json:"enabled,omitempty"`
+	Enabled *bool `json:"enabled,omitempty"`
+	// +kubebuilder:validation:MaxLength=2048
 	Request string `json:"request,omitempty"`
 }
 
 // TaskHandoffSummary is the compact handoff result for the current run.
 type TaskHandoffSummary struct {
-	Run     int    `json:"run"`
-	State   string `json:"state"`
+	Run int `json:"run"`
+	// +kubebuilder:validation:Enum=pending;submitted;missing;invalid;disabled
+	State string `json:"state"`
+	// +kubebuilder:validation:Enum=unspecified;completed;partial;blocked;failed
 	Outcome string `json:"outcome"`
 }
 
@@ -483,7 +486,9 @@ type AgentTaskRecord struct {
 }
 
 type AgentTaskHandoffSummary struct {
-	State   string `json:"state"`
+	// +kubebuilder:validation:Enum=pending;submitted;missing;invalid;disabled
+	State string `json:"state"`
+	// +kubebuilder:validation:Enum=unspecified;completed;partial;blocked;failed
 	Outcome string `json:"outcome"`
 }
 

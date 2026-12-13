@@ -46,6 +46,7 @@ spec:
               description:
                 type: string
               instance:
+                type: object
                 x-kubernetes-preserve-unknown-fields: true
               name:
                 minLength: 1
@@ -85,6 +86,7 @@ spec:
                               maxLength: 253
                               minLength: 1
                               type: string
+                            maxItems: 20
                             type: array
                             x-kubernetes-list-type: atomic
                           envVar:
@@ -121,8 +123,10 @@ spec:
                             is only valid for file needs
                           rule: 'self.kind == ''env'' ? has(self.anyKeys) && size(self.anyKeys)
                             > 0 && !has(self.envVar) : self.kind == ''file'' ? has(self.envVar)
-                            && self.envVar != '''' && !has(self.anyKeys) : !has(self.anyKeys)
+                            && self.envVar != ” && !has(self.anyKeys) : !has(self.anyKeys)
                             && !has(self.envVar)'
+                      maxItems: 10
+                      minItems: 1
                       type: array
                       x-kubernetes-list-map-keys:
                       - id
@@ -135,6 +139,7 @@ spec:
                   x-kubernetes-validations:
                   - message: needs is only valid for credentials
                     rule: '!has(self.needs) || self.field == ''credentials'''
+                maxItems: 5
                 type: array
               shared:
                 type: boolean

@@ -123,34 +123,6 @@ spec:
                   - name
                   - value
                   type: object
-                  x-kubernetes-validations:
-                  - message: mode is immutable
-                    rule: has(self.mode) == has(oldSelf.mode) && (!has(self.mode)
-                      || self.mode == oldSelf.mode)
-                  - message: workloadName is immutable
-                    rule: has(self.workloadName) == has(oldSelf.workloadName) && (!has(self.workloadName)
-                      || self.workloadName == oldSelf.workloadName)
-                  - message: storageClassName is immutable
-                    rule: has(self.storageClassName) == has(oldSelf.storageClassName)
-                      && (!has(self.storageClassName) || self.storageClassName ==
-                      oldSelf.storageClassName)
-                  - message: taskInstructions can only change on a new task run
-                    rule: 'has(self.taskInstructions) == has(oldSelf.taskInstructions)
-                      && (!has(self.taskInstructions) || self.taskInstructions ==
-                      oldSelf.taskInstructions || (has(self.taskRun) ? self.taskRun
-                      : 0) > (has(oldSelf.taskRun) ? oldSelf.taskRun : 0))'
-                  - message: restoredConfigFrom is immutable
-                    rule: has(self.restoredConfigFrom) == has(oldSelf.restoredConfigFrom)
-                      && (!has(self.restoredConfigFrom) || self.restoredConfigFrom
-                      == oldSelf.restoredConfigFrom)
-                  - message: repos is immutable
-                    rule: has(self.repos) == has(oldSelf.repos) && (!has(self.repos)
-                      || self.repos == oldSelf.repos)
-                  - message: cloneIntoSubdir is immutable
-                    rule: (has(self.cloneIntoSubdir) && self.cloneIntoSubdir) == (has(oldSelf.cloneIntoSubdir)
-                      && oldSelf.cloneIntoSubdir)
-                  - message: namespace must be hive-<id>
-                    rule: self.namespace == 'hive-' + self.id
                 type: array
                 x-kubernetes-list-type: atomic
               envCredentialIds:
@@ -305,6 +277,7 @@ spec:
                   enabled:
                     type: boolean
                   request:
+                    maxLength: 2048
                     type: string
                 type: object
               taskInstructions:
@@ -385,6 +358,32 @@ spec:
             - name
             - namespace
             type: object
+            x-kubernetes-validations:
+            - message: mode is immutable
+              rule: has(self.mode) == has(oldSelf.mode) && (!has(self.mode) || self.mode
+                == oldSelf.mode)
+            - message: workloadName is immutable
+              rule: has(self.workloadName) == has(oldSelf.workloadName) && (!has(self.workloadName)
+                || self.workloadName == oldSelf.workloadName)
+            - message: storageClassName is immutable
+              rule: has(self.storageClassName) == has(oldSelf.storageClassName) &&
+                (!has(self.storageClassName) || self.storageClassName == oldSelf.storageClassName)
+            - message: taskInstructions can only change on a new task run
+              rule: 'has(self.taskInstructions) == has(oldSelf.taskInstructions) &&
+                (!has(self.taskInstructions) || self.taskInstructions == oldSelf.taskInstructions
+                || (has(self.taskRun) ? self.taskRun : 0) > (has(oldSelf.taskRun)
+                ? oldSelf.taskRun : 0))'
+            - message: restoredConfigFrom is immutable
+              rule: has(self.restoredConfigFrom) == has(oldSelf.restoredConfigFrom)
+                && (!has(self.restoredConfigFrom) || self.restoredConfigFrom == oldSelf.restoredConfigFrom)
+            - message: repos is immutable
+              rule: has(self.repos) == has(oldSelf.repos) && (!has(self.repos) ||
+                self.repos == oldSelf.repos)
+            - message: cloneIntoSubdir is immutable
+              rule: (has(self.cloneIntoSubdir) && self.cloneIntoSubdir) == (has(oldSelf.cloneIntoSubdir)
+                && oldSelf.cloneIntoSubdir)
+            - message: namespace must be hive-<id>
+              rule: self.namespace == 'hive-' + self.id
           status:
             description: |-
               AgentInstanceStatus is the observed state, written by AgentHive (the
@@ -743,10 +742,22 @@ spec:
                   summary.
                 properties:
                   outcome:
+                    enum:
+                    - unspecified
+                    - completed
+                    - partial
+                    - blocked
+                    - failed
                     type: string
                   run:
                     type: integer
                   state:
+                    enum:
+                    - pending
+                    - submitted
+                    - missing
+                    - invalid
+                    - disabled
                     type: string
                 required:
                 - outcome
@@ -786,8 +797,20 @@ spec:
                     handoff:
                       properties:
                         outcome:
+                          enum:
+                          - unspecified
+                          - completed
+                          - partial
+                          - blocked
+                          - failed
                           type: string
                         state:
+                          enum:
+                          - pending
+                          - submitted
+                          - missing
+                          - invalid
+                          - disabled
                           type: string
                       required:
                       - outcome
