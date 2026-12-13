@@ -158,6 +158,45 @@ Changing only `tags` updates the AgentInstance metadata labels without
 changing the agent's pod template, restarting it, or creating a Helm
 revision.
 
+### Egress presets
+
+When the agent egress switch is **Restricted**, agents are limited to
+their capability requirements and their egress presets. Create and update
+requests accept `egressPresets`, an array of preset names the owner
+chooses. Required presets are added automatically and are not stored on
+the agent. The instance response includes `effectiveEgressPresets`,
+which is the union of the agent's chosen presets and all currently
+Required presets.
+
+On create, omit `egressPresets` to use only the Required presets (the
+Default presets are preselected in the UI but not sent by the API unless
+explicitly requested). On update, omit the field to keep the current
+selection, or send an empty array to clear it.
+
+For an instance-key child, omitting `egressPresets` inherits the parent's
+`childEgressPresets` list. Supplied names must be within that list;
+presets outside it return `422`. Required presets still apply separately.
+
+The `buildkit` capability accepts `buildEgressPresets` under its settings
+to select presets for the build namespace only. The buildkit fleet settings
+`defaultBuildEgressPresets` (default `["internet-only"]`) and
+`ownersMayChangeBuildEgress` (default `false`) control the default and
+whether owners can edit it. Required presets do not apply to build
+namespaces. The `agenthive-access` capability accepts `childEgressPresets`
+to bound which presets children created through the instance key may use.
+
+To inspect an agent's effective network policies, use
+`GET /api/instances/{id}/network`. The response includes `mode`
+(`open` or `restricted`), `effectivePresets` (with `source` indicating
+`required`, `default`, or `chosen`), `buildEgress`, `childrenList`,
+`requirements` (capability network requirements), and `namespaces`
+(Kubernetes NetworkPolicy objects per namespace role).
+
+See the [egress preset reference](../../reference/egress-preset.md) for
+how presets work, and the
+[administration API guide](administration-api.md#egress-presets) for
+preset management endpoints.
+
 ### Instance keys and child creation
 
 An instance key is scoped to its parent and direct children. The key can

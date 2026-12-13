@@ -68,6 +68,7 @@ nav:
       - Security reference: reference/security.md
       - Storage: reference/storage.md
       - AgentDefinition: reference/agent-definition.md
+      - Egress preset: reference/egress-preset.md
       - Agent environment variables: reference/agent-environment.md
       - Chart values: reference/chart-values.md
       - Troubleshooting: reference/troubleshooting.md
