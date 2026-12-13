@@ -1,5 +1,6 @@
 /agenthive
 *.tmp
+*.test-tmp.mjs
 web/dist/
 web/node_modules/
 docs-site/
