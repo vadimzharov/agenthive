@@ -134,21 +134,18 @@ export function EgressPresetEditor({ preset, onCancel, onSave }) {
           </Field>
 
           <Field label="Attach mode">
-            <Select value={attach} onValueChange={changeAttach}>
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="required">Required</SelectItem>
-                <SelectItem value="default">Default</SelectItem>
-                <SelectItem value="optional">Optional</SelectItem>
-              </SelectContent>
-            </Select>
+            <div className="inline-flex rounded-md border border-border p-1" role="group" aria-label="Attach mode">
+              {["required", "default", "optional"].map((mode) => (
+                <Button key={mode} type="button" size="sm" variant={attach === mode ? "default" : "ghost"} onClick={() => changeAttach(mode)}>{mode[0].toUpperCase() + mode.slice(1)}</Button>
+              ))}
+            </div>
+            <p className="mt-2 text-xs text-muted-foreground">{attach === "required" ? "Every agent receives this preset; owners can't remove it." : attach === "default" ? "New agents start with this preset selected; owners can remove it." : "Owners can choose whether to add this preset."}</p>
           </Field>
 
           <div className="space-y-2">
+            <div className="rounded-lg border border-border p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <label className="text-sm font-medium">Egress rules (YAML)</label>
+              <div><label className="text-sm font-medium">Rules</label><p className="text-xs text-muted-foreground">Standard Kubernetes NetworkPolicy, any network plugin</p></div>
               <div className="flex gap-1">
                 {Object.entries(ruleExamples()).map(([label, example]) => (
                   <Button
@@ -165,7 +162,7 @@ export function EgressPresetEditor({ preset, onCancel, onSave }) {
                       )
                     }
                   >
-                    Insert {label.toLowerCase()}
+                    Insert example: {label}
                   </Button>
                 ))}
               </div>
@@ -177,6 +174,7 @@ export function EgressPresetEditor({ preset, onCancel, onSave }) {
               spellCheck="false"
               className="min-h-72 font-mono text-xs"
             />
+            </div>
           </div>
 
           <div className="min-h-5 text-sm">
@@ -283,9 +281,6 @@ export function EgressPresetEditor({ preset, onCancel, onSave }) {
             )}
           </div>
 
-          <div className="mt-5 rounded-md border border-dashed border-border p-3 text-xs text-muted-foreground">
-            Host name rules will be available in a future version.
-          </div>
         </Card>
       </div>
 
@@ -320,19 +315,17 @@ export function EgressPresetEditor({ preset, onCancel, onSave }) {
 function getAttachModeDescription(current, next) {
   if (next === "required") {
     return (
-      "Every agent gets this preset, now. Owners can't remove it. " +
-      "Agents that already have it are unaffected."
+      "Every agent gets this preset now."
     );
   }
   if (next === "default") {
     return (
-      "New agents will have this preset preselected. Existing agents are unaffected."
+      "New agents only: this preset is preselected."
     );
   }
   if (current === "required" && (next === "optional" || next === "default")) {
     return (
-      "Removed from agents that didn't choose it explicitly. " +
-      "Agents whose owner selected it keep it."
+      "Removed from agents that didn't choose it explicitly."
     );
   }
   return `Changing this preset to ${next} affects which agents receive it. Continue?`;

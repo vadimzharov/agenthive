@@ -20,6 +20,7 @@ export function NetworkPage() {
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleteConflict, setDeleteConflict] = useState(null);
   const [egressTarget, setEgressTarget] = useState(null);
+  const [egressDraft, setEgressDraft] = useState(null);
   const [notice, setNotice] = useState("");
 
   const refresh = useCallback(async () => {
@@ -170,6 +171,7 @@ export function NetworkPage() {
         </div>
       )}
 
+      <div className="grid gap-4 lg:grid-cols-2">
       <IngressCard />
 
       <Card className="overflow-hidden">
@@ -177,10 +179,12 @@ export function NetworkPage() {
           <div>
             <h3 className="text-sm font-semibold">Agent egress</h3>
             <p className="mt-1 text-xs text-muted-foreground">
-              Choose whether agents can reach destinations outside their
-              namespace and declared requirements.
+              Where agents may connect to. Applies to every agent’s namespace, its sandbox and its build namespace.
             </p>
           </div>
+          <span className="rounded border border-border px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{egressMode}</span>
+        </div>
+        <div className="px-5 py-4">
           <div
             className="inline-flex rounded-md border border-border p-1"
             role="group"
@@ -190,9 +194,9 @@ export function NetworkPage() {
               <Button
                 key={mode}
                 size="sm"
-                variant={egressMode === mode ? "default" : "ghost"}
+                variant={(egressDraft || egressMode) === mode ? "default" : "ghost"}
                 disabled={!egressAvailable || loading}
-                onClick={() => mode !== egressMode && setEgressTarget(mode)}
+                onClick={() => setEgressDraft(mode)}
               >
                 {mode === "open" ? (
                   <Shield className="h-4 w-4" />
@@ -203,8 +207,10 @@ export function NetworkPage() {
               </Button>
             ))}
           </div>
+        <div className="mt-3 text-xs text-muted-foreground">
+          {(egressDraft || egressMode) === "open" ? "Agents can connect anywhere their cluster network allows. Presets below are kept but not applied, and owners don’t see the preset picker." : "Agents can connect only to internal services and destinations allowed by their presets."}
         </div>
-        <div className="px-5 py-4 text-sm">
+        <div className="mt-4 space-y-2 text-xs text-muted-foreground">
           {loading ? (
             <span className="text-muted-foreground">
               Loading network settings…
@@ -222,20 +228,22 @@ export function NetworkPage() {
                     : "bg-muted-foreground"
                 }`}
               />
-              {network.ciliumAvailable
-                ? "Cilium is available."
-                : "Cilium is not available; standard Kubernetes network policies will be used."}
+              {network.ciliumAvailable ? "Cilium detected: host-name rules available." : "Cilium not detected: host-name rules unavailable."}
             </span>
           )}
+          <p className="mt-2">Applies under every sign-in mode, including <code>auth.mode: none</code>.</p>
+        </div>
+        <div className="mt-4 flex justify-end"><Button disabled={!egressAvailable || loading || (egressDraft || egressMode) === egressMode} onClick={() => setEgressTarget(egressDraft || egressMode)}>Save</Button></div>
         </div>
       </Card>
+      </div>
 
       <section className="space-y-3">
         <div className="flex items-center justify-between gap-3">
           <div>
-            <h3 className="text-sm font-semibold">Egress presets</h3>
+            <h3 className="text-sm font-semibold">Egress presets ({sortedPresets.length} presets)</h3>
             <p className="mt-1 text-xs text-muted-foreground">
-              Reusable destination rules attached to agents.
+              Required presets apply to every agent; Default presets apply to new and existing agents; Optional presets are chosen by owners.
             </p>
           </div>
           <Button
@@ -318,6 +326,8 @@ function getRestrictedDescription(presets) {
 
   if (defaultPresets.length > 0) {
     text += `Default presets added to existing agents: ${defaultPresets.join(", ")}. `;
+  } else {
+    text += "There are no Default presets. ";
   }
 
   text +=
