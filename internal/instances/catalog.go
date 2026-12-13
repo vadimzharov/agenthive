@@ -308,6 +308,7 @@ func (c CatalogCapability) DescribeForCatalog(isAdmin bool, gating UserFieldGati
 		info.Skill = &SkillInfo{Name: "buildkitd"}
 		info.Settings = []SettingSchema{
 			{Key: "registryCredentialIds", Type: "credentialRefs", CredentialType: "registry", Label: "Registry credentials"},
+			{Key: "buildEgressPresets", Type: "stringArray", Default: json.RawMessage(`[]`), Label: "Build egress presets", Help: "Egress presets applied only to the build namespace."},
 		}
 		info.FleetSettings = []SettingSchema{
 			{Key: "image", Type: "image", Default: json.RawMessage(`{"repository":"` + defaultBuildkitRepository + `","tag":"` + defaultBuildkitTag + `"}`)},
@@ -316,6 +317,8 @@ func (c CatalogCapability) DescribeForCatalog(isAdmin bool, gating UserFieldGati
 			{Key: "userNamespace", Type: "bool", Default: json.RawMessage("true")},
 			{Key: "runtimeClassName", Type: "string", Label: "Runtime class (kata)"},
 			{Key: "label", Type: "string", Default: json.RawMessage(`"` + defaultBuildkitLabel + `"`), Label: "Hive label", Max: intPtr(maxHexLabelLen)},
+			{Key: "defaultBuildEgressPresets", Type: "stringArray", Default: json.RawMessage(`["internet-only"]`), Label: "Default build egress presets"},
+			{Key: "ownersMayChangeBuildEgress", Type: "bool", Default: json.RawMessage(`false`), Label: "Allow owners to change build egress"},
 		}
 
 	case "k8s-sandbox":
@@ -340,6 +343,7 @@ func (c CatalogCapability) DescribeForCatalog(isAdmin bool, gating UserFieldGati
 		info.Settings = []SettingSchema{
 			{Key: "maxChildren", Type: "integer", Default: json.RawMessage("3"), Label: "Max concurrent children", Min: intPtr(1), Max: intPtr(100)},
 			{Key: "children", Type: "object", Default: json.RawMessage(`{"source":"any","templates":[]}`), Label: "Children can be created"},
+			{Key: "childEgressPresets", Type: "stringArray", Label: "Child egress presets", Help: "Preset names child agents created with this agent's API key may select. Defaults to this agent's chosen presets."},
 		}
 		info.FleetSettings = []SettingSchema{
 			{Key: "defaultMaxChildren", Type: "integer", Default: json.RawMessage("3"), Label: "Default max children", Help: "Used when an agent does not set its own child limit.", Min: intPtr(1), Max: intPtr(10)},

@@ -501,12 +501,22 @@ func TestNodeSchedulingUpdateAvailableRoundTrip(t *testing.T) {
 }
 
 func TestAgentEgressPresetSelectionDoesNotAffectFingerprint(t *testing.T) {
-	base := StoredSpec{AgentType: AgentOpenCode, Mode: "persistent"}
+	base := StoredSpec{AgentType: AgentOpenCode, Mode: "persistent", Capabilities: map[string]json.RawMessage{"buildkit": json.RawMessage(`{"buildEgressPresets":[]}`)}}
 	selected := base
 	selected.EgressPresets = []string{"internet-only"}
 	before := computeRenderedWith(base, renderInputs{})
+	base.RenderedWithCR = &v1alpha1.RenderedWithStatus{AgentHiveVersion: before.AgentHiveVersion, ChartHash: before.ChartHash, HarnessHashes: before.HarnessHashes}
 	after := computeRenderedWith(selected, renderInputs{})
 	if !reflect.DeepEqual(before, after) {
 		t.Fatalf("egress-only change altered rendered fingerprint: before=%#v after=%#v", before, after)
+	}
+	selected.Capabilities = map[string]json.RawMessage{"buildkit": json.RawMessage(`{"buildEgressPresets":["internet-only"]}`)}
+	after = computeRenderedWith(selected, renderInputs{})
+	if !reflect.DeepEqual(before, after) {
+		t.Fatalf("build egress-only change altered rendered fingerprint: before=%#v after=%#v", before, after)
+	}
+	selected.RenderedWithCR = base.RenderedWithCR
+	if update := computeUpdateAvailable(selected, renderInputs{}, nil, before.ChartHash); update != nil {
+		t.Fatalf("build egress-only change reported Update available: %+v", update)
 	}
 }

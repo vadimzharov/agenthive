@@ -415,6 +415,14 @@ func TestBuildkitNetworkPolicyPeers(t *testing.T) {
 		if len(np.Spec.Ingress) != 1 {
 			t.Fatalf("expected 1 ingress rule, got %d", len(np.Spec.Ingress))
 		}
+		if len(np.Spec.Egress) != 0 {
+			t.Errorf("buildkitd NetworkPolicy has %d egress rules; egress must be controlled by AgentHive policies", len(np.Spec.Egress))
+		}
+		for _, policyType := range np.Spec.PolicyTypes {
+			if policyType == networkingv1.PolicyTypeEgress {
+				t.Error("buildkitd NetworkPolicy declares Egress; egress must be controlled by AgentHive policies")
+			}
+		}
 		rule := np.Spec.Ingress[0]
 		if len(rule.From) != 1 {
 			t.Fatalf("expected 1 from peer, got %d", len(rule.From))

@@ -59,3 +59,16 @@ func TestRegistryCredentialIDsCanBeClearedFromBuildkit(t *testing.T) {
 		t.Fatalf("cleared ids = %v, %v, %v", ids, found, err)
 	}
 }
+
+func TestStringArrayCapabilitySettingsRequireStringArrays(t *testing.T) {
+	setting := SettingSchema{Type: "stringArray"}
+	if err := validateSettingValue(setting, json.RawMessage(`[]`)); err != nil {
+		t.Fatalf("empty array rejected: %v", err)
+	}
+	if err := validateSettingValue(setting, json.RawMessage(`null`)); err == nil {
+		t.Fatal("null string array accepted")
+	}
+	if err := validateSettingValue(setting, json.RawMessage(`"internet-only"`)); err == nil {
+		t.Fatal("scalar string accepted as array")
+	}
+}

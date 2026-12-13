@@ -30,6 +30,7 @@ PF_PID_FILE=""
 STATE_PATH=""
 SETTINGS_BACKUP_FILE=""
 SETTINGS_REMOVED_KEYS_FILE=""
+NETWORK_POLICY_BACKUP_FILE=""
 CUSTOM_SKILL_BACKUP_FILE=""
 CUSTOM_SKILL_EXISTED=unknown
 FAILURES=0
@@ -240,7 +241,6 @@ cleanup() {
         rm -f "$CUSTOM_SKILL_BACKUP_FILE"
         CUSTOM_SKILL_BACKUP_FILE=""
     fi
-    stop_port_forward
     [[ -z "$CREATE_FAILURE_FILE" ]] || rm -f "$CREATE_FAILURE_FILE"
     # Restore settings if a backup exists (from a partially-run empty-settings row).
     if [[ -n "$SETTINGS_BACKUP_FILE" && -f "$SETTINGS_BACKUP_FILE" ]]; then
@@ -253,6 +253,18 @@ cleanup() {
         SETTINGS_BACKUP_FILE=""
         SETTINGS_REMOVED_KEYS_FILE=""
     fi
+    if [[ -n "$NETWORK_POLICY_BACKUP_FILE" && -f "$NETWORK_POLICY_BACKUP_FILE" && -n "$AH" ]]; then
+        local network_code
+        network_code=$(ah_curl_wait -o /dev/null -w '%{http_code}' -X PUT "$AH/api/settings/network-policy" -H 'Content-Type: application/json' --data-binary "@$NETWORK_POLICY_BACKUP_FILE" 2>/dev/null || true)
+        if [[ "$network_code" != 200 ]]; then
+            printf 'WARNING: network policy settings were not restored; backup kept (mode 600): %s\n' "$NETWORK_POLICY_BACKUP_FILE" >&2
+            status=1
+        else
+            rm -f "$NETWORK_POLICY_BACKUP_FILE"
+        fi
+        NETWORK_POLICY_BACKUP_FILE=""
+    fi
+    stop_port_forward
     return "$status"
 }
 
@@ -1246,6 +1258,17 @@ run_all_caps_row() {
 
     payload=$(jq -n --arg name "$PREFIX-$row" --arg agent "$agent" --argjson caps "$caps_obj" \
         '{name:$name, agentType:$agent, capabilities:$caps}')
+    if [[ "${3:-}" == restricted-no-presets ]]; then
+        local restricted_ssh_id
+        restricted_ssh_id=$(credential_id "$SSH_CREDENTIAL" ssh) || restricted_ssh_id=""
+        if [[ -z "$restricted_ssh_id" ]]; then
+            fail_row "$row" "$((SECONDS-start))s" "SSH credential '$SSH_CREDENTIAL' not found"
+            return 0
+        fi
+        # The API omits an empty egressPresets field from the stored spec
+        # (omitempty); leave it out so the returned spec matches this request.
+        payload=$(jq -c --arg ssh "$restricted_ssh_id" '. + {repos:[{url:"git@github.com:vadimzharov/agenthive.git"}],sshCredentialId:$ssh} | if .capabilities.buildkit then .capabilities.buildkit.buildEgressPresets=[] else . end' <<<"$payload")
+    fi
 
     if ! instance=$(create_instance "$payload"); then
         fail_row "$row" "$((SECONDS-start))s" "$(create_failure_detail 'create, wait, or spec check failed')"
@@ -1254,6 +1277,18 @@ run_all_caps_row() {
     fi
 
     id=$(jq -r '.spec.id' <<<"$instance")
+
+    if [[ "${3:-}" == restricted-no-presets ]]; then
+        local current_policy restricted_policy policy_code
+        current_policy=$(ah_curl_short "$AH/api/settings/network-policy") || current_policy="{}"
+        restricted_policy=$(jq -c '{mode:(.mode // "open"),ingressFrom:(.ingressFrom // []),agentEgress:"restricted"}' <<<"$current_policy")
+        policy_code=$(ah_curl_wait -o /dev/null -w '%{http_code}' -X PUT "$AH/api/settings/network-policy" -H 'Content-Type: application/json' --data "$restricted_policy" || true)
+        if [[ "$policy_code" != 200 ]]; then
+            fail_row "$row" "$((SECONDS-start))s" "could not switch network policy to Restricted after clone (HTTP $policy_code)"
+            cleanup_row_ids "$row"
+            return 0
+        fi
+    fi
 
     # First health check (immediately after Running)
     local health_detail
@@ -1273,10 +1308,50 @@ run_all_caps_row() {
         return 0
     fi
 
-    detail="caps: $(jq -r 'join(",")' <<<"$cap_ids")"
+    if [[ "${3:-}" == restricted-no-presets ]]; then
+        local restricted_pod workload reg_host restricted_checks
+        workload=$(jq -r '.spec.workloadName // empty' <<<"$instance")
+        restricted_pod="${workload}-0"
+        restricted_checks=""
+        if check_clone "$id"; then restricted_checks+="clone=PASS, "; else fail_row "$row" "$((SECONDS-start))s" 'clone=FAIL (repo directory/git status)'; cleanup_row_ids "$row"; return 0; fi
+        if kubectl exec -n "hive-$id" "$restricted_pod" -c agent -- sh -c 'code=$(curl -sS -m 5 -o /dev/null -w "%{http_code}" http://127.0.0.1:7681/ 2>/dev/null || true); [[ "$code" == 401 || "$code" == 200 || "$code" == 204 ]]' >/dev/null 2>&1; then restricted_checks+="terminal=PASS, "; else fail_row "$row" "$((SECONDS-start))s" 'terminal=FAIL (ttyd port 7681)'; cleanup_row_ids "$row"; return 0; fi
+        if kubectl exec -n "hive-$id" "$restricted_pod" -c agent -- sh -c 'curl -fsS -m 5 http://127.0.0.1:9222/json/version >/dev/null' >/dev/null 2>&1; then restricted_checks+="browser=PASS, "; else fail_row "$row" "$((SECONDS-start))s" 'browser=FAIL (CDP /json/version)'; cleanup_row_ids "$row"; return 0; fi
+        if kubectl exec -n "hive-$id" "$restricted_pod" -c agent -- sh -c 't=$(cat /var/run/secrets/kubernetes.io/serviceaccount/token) && curl -fsSk -m 5 -H "Authorization: Bearer $t" https://kubernetes.default.svc/api/v1/namespaces/hive-'"$id"'-sandbox/pods >/dev/null' >/dev/null 2>&1; then restricted_checks+="sandbox-kubectl=PASS, "; else fail_row "$row" "$((SECONDS-start))s" 'sandbox-kubectl=FAIL'; cleanup_row_ids "$row"; return 0; fi
+        reg_host=$(kubectl exec -n "hive-$id" "$restricted_pod" -c agent -- printenv REGISTRY_HOST 2>/dev/null || true)
+        if [[ -n "$reg_host" ]] && kubectl exec -n "hive-$id" "$restricted_pod" -c agent -- sh -c 'set -eu; d=$(mktemp -d); trap "rm -rf $d" EXIT; printf smoke >"$d/file"; printf "FROM scratch\\nCOPY file /file\\n" >"$d/Dockerfile"; buildctl --addr "$BUILDKIT_HOST" build --frontend dockerfile.v0 --local context="$d" --local dockerfile="$d" --output "type=image,name=$REGISTRY_HOST/restricted-smoke:check,push=true,registry.insecure=true"' >/dev/null 2>&1; then restricted_checks+="registry-push=PASS, scratch-build=PASS, "; else fail_row "$row" "$((SECONDS-start))s" 'registry-push/scratch-build=FAIL'; cleanup_row_ids "$row"; return 0; fi
+        if kubectl exec -n "hive-$id" "$restricted_pod" -c agent -- sh -c 'if curl -fsS -m 5 https://example.com >/dev/null 2>&1; then exit 1; else exit 0; fi' >/dev/null 2>&1; then restricted_checks+="external-curl=FAIL-closed"; else fail_row "$row" "$((SECONDS-start))s" 'external-curl=FAIL (example.com unexpectedly reachable)'; cleanup_row_ids "$row"; return 0; fi
+        detail="$restricted_checks; "
+    else
+        detail=""
+    fi
+
+    detail+="caps: $(jq -r 'join(",")' <<<"$cap_ids")"
     [[ -n "$skipped" ]] && detail+="$skipped"
     pass_row "$row" "$((SECONDS-start))s" "phase=Running, health OK, $detail"
     cleanup_row_ids "$row"
+}
+
+run_restricted_no_presets_row() {
+    local start=$SECONDS row=restricted-no-presets response code
+    NETWORK_POLICY_BACKUP_FILE=$(mktemp "${TMPDIR:-/tmp}/release-smoke-network.XXXXXX")
+    chmod 600 "$NETWORK_POLICY_BACKUP_FILE"
+    if ! response=$(ah_curl_short "$AH/api/settings/network-policy"); then
+        fail_row "$row" "$((SECONDS-start))s" 'could not read network policy settings'
+        rm -f "$NETWORK_POLICY_BACKUP_FILE"; NETWORK_POLICY_BACKUP_FILE=""; return 0
+    fi
+    jq '{mode,ingressFrom:(.ingressFrom // []),agentEgress:"open"}' <<<"$response" >"$NETWORK_POLICY_BACKUP_FILE"
+    code=$(ah_curl_wait -o /dev/null -w '%{http_code}' -X PUT "$AH/api/settings/network-policy" -H 'Content-Type: application/json' --data-binary "@$NETWORK_POLICY_BACKUP_FILE" || true)
+    if [[ "$code" != 200 ]]; then
+        fail_row "$row" "$((SECONDS-start))s" "could not set Open before preparing the clone (HTTP $code)"
+    else
+        run_all_caps_row "$row" opencode restricted-no-presets
+    fi
+    code=$(ah_curl_wait -o /dev/null -w '%{http_code}' -X PUT "$AH/api/settings/network-policy" -H 'Content-Type: application/json' --data-binary "@$NETWORK_POLICY_BACKUP_FILE" || true)
+    if [[ "$code" != 200 ]]; then
+        fail_row "$row" "$((SECONDS-start))s" 'could not restore network policy settings'
+    else
+        rm -f "$NETWORK_POLICY_BACKUP_FILE"; NETWORK_POLICY_BACKUP_FILE=""
+    fi
 }
 
 http_route_has_surface() {
@@ -2570,6 +2645,7 @@ run_row() {
         edit-restart) run_edit_restart ;;
         stop-start) run_stop_start ;;
         create-empty-settings) run_empty_settings_row ;;
+        restricted-no-presets) run_restricted_no_presets_row ;;
         upgrade-rerender) run_upgrade_rerender ;;
         update-all) run_update_all ;;
         auth-none) run_auth_rows none ;;
@@ -3733,7 +3809,7 @@ main() {
     # Full run (PHASE=all).
     local row
     if [[ "$ROWS" == all ]]; then
-        ROWS='create-opencode-browser-off,create-opencode-browser-on,create-claude-browser-off,create-claude-browser-on,create-codex-browser-off,create-codex-browser-on,create-pi-browser-off,create-pi-browser-on,create-buildkit,create-registry,create-sandbox,create-telegram,create-codeserver,create-terminal,create-task,edit-restart,stop-start,create-empty-settings,upgrade-rerender,update-all,auth-none,auth-local,delete'
+        ROWS='create-opencode-browser-off,create-opencode-browser-on,create-claude-browser-off,create-claude-browser-on,create-codex-browser-off,create-codex-browser-on,create-pi-browser-off,create-pi-browser-on,create-buildkit,create-registry,create-sandbox,create-telegram,create-codeserver,create-terminal,create-task,edit-restart,stop-start,create-empty-settings,restricted-no-presets,upgrade-rerender,update-all,auth-none,auth-local,delete'
     fi
     IFS=, read -r -a selected <<<"$ROWS"
     for row in "${selected[@]}"; do

@@ -2,7 +2,7 @@
 # NetworkPolicy in the build namespace (hive-<id>-build):
 # - Default deny all ingress
 # - Allow ingress to :1234 only from agent pods in hive-<id>
-# - Allow egress for buildkitd (registries, etc.)
+# - Egress is controlled by AgentHive's build-namespace policies.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -14,7 +14,6 @@ spec:
       app: {{ .Release.Name }}-buildkitd
   policyTypes:
     - Ingress
-    - Egress
   ingress:
     - from:
         - namespaceSelector:
@@ -26,6 +25,4 @@ spec:
       ports:
         - port: 1234
           protocol: TCP
-  egress:
-    - {}
 {{- end }}

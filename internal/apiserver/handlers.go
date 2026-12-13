@@ -485,8 +485,14 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 	if !s.checkInstanceKeyTemplateCreate(w, r, req) {
 		return
 	}
+	if !s.validateBuildEgressOverride(w, r, req.Capabilities) {
+		return
+	}
 	if id := identityFromContext(r.Context()); id.APIKeyScope == "instance" {
 		req.ParentID = id.Instance
+		if !s.applyChildEgressPolicy(w, r, &req) {
+			return
+		}
 	}
 	if resolveCredentialRequestNames(w, r, s.creds, nil, &req.SSHCredentialID, &req.SSHCredentialName, &req.EnvCredentialIDs, &req.EnvCredentialNames, &req.DockerConfigCredentialIDs, &req.DockerConfigCredentialNames, &req.FileCredentialIDs, &req.FileCredentialNames) != nil {
 		return
@@ -558,8 +564,14 @@ func (s *Server) handleCheckCreate(w http.ResponseWriter, r *http.Request) {
 	if !s.checkInstanceKeyTemplateCreate(w, r, req) {
 		return
 	}
+	if !s.validateBuildEgressOverride(w, r, req.Capabilities) {
+		return
+	}
 	if id := identityFromContext(r.Context()); id.APIKeyScope == "instance" {
 		req.ParentID = id.Instance
+		if !s.applyChildEgressPolicy(w, r, &req) {
+			return
+		}
 	}
 	if resolveCredentialRequestNames(w, r, s.creds, nil, &req.SSHCredentialID, &req.SSHCredentialName, &req.EnvCredentialIDs, &req.EnvCredentialNames, &req.DockerConfigCredentialIDs, &req.DockerConfigCredentialNames, &req.FileCredentialIDs, &req.FileCredentialNames) != nil {
 		return
@@ -598,6 +610,9 @@ func (s *Server) handleCheckUpdate(w http.ResponseWriter, r *http.Request) {
 	if req.Capabilities != nil && !s.validateAndNormalizeChildren(w, r, req.Capabilities, spec.Owner) {
 		return
 	}
+	if !s.validateBuildEgressOverride(w, r, req.Capabilities) {
+		return
+	}
 	sshID, sshName := stringValue(req.SSHCredentialID), stringValue(req.SSHCredentialName)
 	if resolveCredentialRequestNames(w, r, s.creds, attachedCredentialIDs(spec), &sshID, &sshName, &req.EnvCredentialIDs, &req.EnvCredentialNames, &req.DockerConfigCredentialIDs, &req.DockerConfigCredentialNames, &req.FileCredentialIDs, &req.FileCredentialNames) != nil {
 		return
@@ -634,6 +649,9 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Capabilities != nil && !s.validateAndNormalizeChildren(w, r, req.Capabilities, spec.Owner) {
+		return
+	}
+	if !s.validateBuildEgressOverride(w, r, req.Capabilities) {
 		return
 	}
 	sshID, sshName := stringValue(req.SSHCredentialID), stringValue(req.SSHCredentialName)
@@ -2023,6 +2041,27 @@ func (s *Server) handleSetDomainSettings(w http.ResponseWriter, r *http.Request)
 	s.handleGetDomainSettings(w, r)
 }
 
+type agentEgressSettingsResponse struct {
+	AgentEgress                string   `json:"agentEgress"`
+	Cilium                     bool     `json:"cilium"`
+	DefaultBuildEgressPresets  []string `json:"defaultBuildEgressPresets"`
+	OwnersMayChangeBuildEgress bool     `json:"ownersMayChangeBuildEgress"`
+}
+
+func (s *Server) handleGetAgentEgressSettings(w http.ResponseWriter, r *http.Request) {
+	setting, cilium, err := s.provisioner.NetworkPolicySettings(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	defaults, ownersMayChange, err := s.agentSettings.BuildEgressFleetSettings(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, agentEgressSettingsResponse{AgentEgress: setting.AgentEgress, Cilium: cilium, DefaultBuildEgressPresets: defaults, OwnersMayChangeBuildEgress: ownersMayChange})
+}
+
 type nodeSchedulingSettings struct {
 	AllowNodeScheduling bool `json:"allowNodeScheduling"`
 }
@@ -2916,7 +2955,11 @@ func (s *Server) handleSetCapabilityFleetSettings(w http.ResponseWriter, r *http
 		if err := s.setExtensionFleetValues(r.Context(), cap, req.Values); err != nil {
 			var validationErr *capabilityFleetValidationError
 			if errors.As(err, &validationErr) {
-				writeError(w, http.StatusBadRequest, err)
+				status := http.StatusBadRequest
+				if validationErr.unprocessable {
+					status = http.StatusUnprocessableEntity
+				}
+				writeError(w, status, err)
 				return
 			}
 			writeError(w, http.StatusInternalServerError, err)
@@ -2929,7 +2972,11 @@ func (s *Server) handleSetCapabilityFleetSettings(w http.ResponseWriter, r *http
 	if err := s.applyCapabilityFleetSettings(r.Context(), c, req.Values); err != nil {
 		var validationErr *capabilityFleetValidationError
 		if errors.As(err, &validationErr) {
-			writeError(w, http.StatusBadRequest, err)
+			status := http.StatusBadRequest
+			if validationErr.unprocessable {
+				status = http.StatusUnprocessableEntity
+			}
+			writeError(w, status, err)
 			return
 		}
 		writeError(w, http.StatusInternalServerError, err)
@@ -2974,6 +3021,10 @@ func (s *Server) buildCapabilityFleetValues(ctx context.Context, c *instances.Ca
 		values["label"] = labels.BrowserLabel
 
 	case "buildkit":
+		buildDefaults, ownersMayChange, err := s.agentSettings.BuildEgressFleetSettings(ctx)
+		if err != nil {
+			return nil, err
+		}
 		isolation, err := s.agentSettings.GetBuildkitIsolationSettings(ctx)
 		if err != nil {
 			return nil, err
@@ -2986,6 +3037,8 @@ func (s *Server) buildCapabilityFleetValues(ctx context.Context, c *instances.Ca
 		values["isolation"] = isolation.Isolation
 		values["userNamespace"] = isolation.UserNamespace
 		values["runtimeClassName"] = isolation.RuntimeClassName
+		values["defaultBuildEgressPresets"] = buildDefaults
+		values["ownersMayChangeBuildEgress"] = ownersMayChange
 		values["label"] = labels.BuildkitLabel
 
 	case "registry":

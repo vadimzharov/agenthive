@@ -184,6 +184,11 @@ export function SchemaRenderer({ schema = [], values = {}, onChange, disabled = 
           return <Field key={setting.key} label={<>{label}{flags}{schemaHint && <span className="ml-1">{schemaHint}</span>}</>} hint={hint}><Textarea value={value || ""} disabled={fieldDisabled} onChange={(event) => update(setting.key, event.target.value)} /></Field>;
         }
 
+        if (setting.type === "stringArray") {
+          const items = Array.isArray(value) ? value : [];
+          return <Field key={setting.key} label={<>{label}{flags}{schemaHint && <span className="ml-1">{schemaHint}</span>}</>} hint={[hint, "Enter one name per line."].filter(Boolean).join(" ")}><Textarea value={items.join("\n")} disabled={fieldDisabled} onChange={(event) => update(setting.key, event.target.value.split("\n").map((item) => item.trim()).filter(Boolean))} /></Field>;
+        }
+
         return (
           <Field key={setting.key} label={<>{label}{flags}{schemaHint && <span className="ml-1">{schemaHint}</span>}</>} hint={hint}>
             <Input value={value ?? ""} disabled={fieldDisabled} maxLength={setting.max || undefined} pattern={setting.pattern || undefined} onChange={(event) => update(setting.key, event.target.value)} />

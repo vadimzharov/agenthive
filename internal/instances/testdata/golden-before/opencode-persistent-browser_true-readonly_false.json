@@ -351,9 +351,6 @@
       "namespace": "hive-bcdfghjklmnp-build"
     },
     "spec": {
-      "egress": [
-        {}
-      ],
       "ingress": [
         {
           "from": [
@@ -384,8 +381,7 @@
         }
       },
       "policyTypes": [
-        "Ingress",
-        "Egress"
+        "Ingress"
       ]
     }
   },

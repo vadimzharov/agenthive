@@ -2,93 +2,179 @@ package instances
 
 import (
 	"context"
-	"errors"
+	"encoding/json"
 	"testing"
 
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	apiMeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/client-go/kubernetes/fake"
-	ktesting "k8s.io/client-go/testing"
+	k8sfake "k8s.io/client-go/kubernetes/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
-func TestApplyEgressRestrictedThenOpen(t *testing.T) {
-	ctx := context.Background()
-	k8s := fake.NewSimpleClientset(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "hive-agent"}}, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "hive-agent-sandbox"}})
-	p := &Provisioner{k8s: k8s}
-	spec := StoredSpec{ID: "agent", Namespace: "hive-agent"}
-	p.networkPolicySetting.Store(&NetworkPolicySetting{AgentEgress: "open"})
-	if err := p.applyEgress(ctx, spec); err != nil {
-		t.Fatal(err)
-	}
-	p.networkPolicySetting.Store(&NetworkPolicySetting{AgentEgress: "restricted"})
-	if err := p.applyEgress(ctx, spec); err != nil {
-		t.Fatal(err)
-	}
-	for _, ns := range []string{"hive-agent", "hive-agent-sandbox"} {
-		list, err := k8s.NetworkingV1().NetworkPolicies(ns).List(ctx, metav1.ListOptions{LabelSelector: "agenthive.io/egress-policy=true"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(list.Items) != 3 {
-			t.Fatalf("%s: got %d policies, want deny, same-namespace and DNS", ns, len(list.Items))
-		}
-	}
-	p.networkPolicySetting.Store(&NetworkPolicySetting{AgentEgress: "open"})
-	if err := p.applyEgress(ctx, spec); err != nil {
-		t.Fatal(err)
-	}
-	for _, ns := range []string{"hive-agent", "hive-agent-sandbox"} {
-		list, err := k8s.NetworkingV1().NetworkPolicies(ns).List(ctx, metav1.ListOptions{LabelSelector: "agenthive.io/egress-policy=true"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(list.Items) != 0 {
-			t.Fatalf("%s: Open left %d egress policies", ns, len(list.Items))
-		}
+func TestEgressPoliciesFailed(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		conditions []metav1.Condition
+		want       bool
+	}{
+		{name: "missing", want: false},
+		{name: "success", conditions: []metav1.Condition{{Type: "EgressPoliciesApplied", Status: metav1.ConditionTrue}}, want: false},
+		{name: "failed", conditions: []metav1.Condition{{Type: "EgressPoliciesApplied", Status: metav1.ConditionFalse}}, want: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := egressPoliciesFailed(tc.conditions); got != tc.want {
+				t.Fatalf("got %t, want %t", got, tc.want)
+			}
+		})
 	}
 }
 
-func TestEgressApplyFailureSetsConditionAndRetries(t *testing.T) {
+func TestRemoveBuildkitdPolicyEgress(t *testing.T) {
+	policy := &networkingv1.NetworkPolicy{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "hive-test-build", Name: "hive-test-buildkitd-network-policy"},
+		Spec: networkingv1.NetworkPolicySpec{
+			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress, networkingv1.PolicyTypeEgress},
+			Ingress:     []networkingv1.NetworkPolicyIngressRule{{}},
+			Egress:      []networkingv1.NetworkPolicyEgressRule{{}},
+		},
+	}
+	kube := k8sfake.NewSimpleClientset(policy)
+	p := NewProvisioner(kube, nil, nil, nil, nil, nil, nil, nil, ProvisionerConfig{}, nil)
+	if err := p.removeBuildkitdPolicyEgress(context.Background(), policy.Namespace, policy.Name); err != nil {
+		t.Fatal(err)
+	}
+	got, err := kube.NetworkingV1().NetworkPolicies(policy.Namespace).Get(context.Background(), policy.Name, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Spec.Egress) != 0 || len(got.Spec.PolicyTypes) != 1 || got.Spec.PolicyTypes[0] != networkingv1.PolicyTypeIngress {
+		t.Fatalf("policy after patch = types %v, egress %v; want ingress only", got.Spec.PolicyTypes, got.Spec.Egress)
+	}
+	if len(got.Spec.Ingress) != 1 {
+		t.Fatalf("ingress rules changed: %v", got.Spec.Ingress)
+	}
+}
+
+func TestBuildEgressSelectionRejectsRequiredPreset(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	optional := &v1alpha1.EgressPreset{ObjectMeta: metav1.ObjectMeta{Namespace: "agenthive", Name: "optional"}, Spec: v1alpha1.EgressPresetSpec{Attach: "optional"}}
+	required := &v1alpha1.EgressPreset{ObjectMeta: metav1.ObjectMeta{Namespace: "agenthive", Name: "required"}, Spec: v1alpha1.EgressPresetSpec{Attach: "required"}}
+	p := NewProvisioner(nil, nil, nil, nil, nil, nil, nil, nil, ProvisionerConfig{}, nil)
+	p.SetDefinitionClient(fake.NewClientBuilder().WithScheme(scheme).WithObjects(optional, required).Build(), "agenthive")
+	if err := p.validateBuildEgressPresetSelection(context.Background(), []string{"optional"}); err != nil {
+		t.Fatalf("optional build preset rejected: %v", err)
+	}
+	if err := p.validateBuildEgressPresetSelection(context.Background(), []string{"required"}); err == nil {
+		t.Fatal("required preset accepted for build egress")
+	}
+	effective := p.effectiveEgressPresetNames(context.Background(), StoredSpec{EgressPresets: []string{"optional"}})
+	if len(effective) != 2 || effective[0] != "optional" || effective[1] != "required" {
+		t.Fatalf("required preset not included for child agent: %v", effective)
+	}
+}
+
+func TestBuildkitClientEgressRequirement(t *testing.T) {
+	req := buildkitClientEgressRequirement("hive-test")
+	if req.Capability != "buildkit" || req.Workload != "agent" {
+		t.Fatalf("requirement source = %q/%q, want buildkit/agent", req.Capability, req.Workload)
+	}
+	if got := req.Target.NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"]; got != "hive-test-build" {
+		t.Fatalf("namespace selector = %q", got)
+	}
+	if got := req.Target.PodSelector.MatchLabels["app"]; got != "hive-test-buildkitd" {
+		t.Fatalf("pod selector = %q", got)
+	}
+	if len(req.Ports) != 1 || req.Ports[0].Protocol != corev1.ProtocolTCP || req.Ports[0].Port != 1234 {
+		t.Fatalf("ports = %#v, want TCP/1234", req.Ports)
+	}
+}
+
+func TestSelectedBuildEgressPresetsIncludesRulesAndHosts(t *testing.T) {
+	preset := v1alpha1.EgressPreset{
+		ObjectMeta: metav1.ObjectMeta{Name: "build-internet"},
+		Spec: v1alpha1.EgressPresetSpec{
+			Egress: []networkingv1.NetworkPolicyEgressRule{{}},
+			Hosts:  []v1alpha1.EgressPresetHost{{Names: []string{"registry.example.test"}}},
+		},
+	}
+	rules, hosts := selectedBuildEgressPresets([]string{"build-internet"}, []v1alpha1.EgressPreset{preset}, true)
+	if len(rules["build-internet"]) != 1 || len(hosts["build-internet"]) != 1 {
+		t.Fatalf("selected build preset rules/hosts = %#v / %#v", rules, hosts)
+	}
+	withoutCiliumRules, withoutCiliumHosts := selectedBuildEgressPresets([]string{"build-internet"}, []v1alpha1.EgressPreset{preset}, false)
+	if len(withoutCiliumRules["build-internet"]) != 1 || len(withoutCiliumHosts) != 0 {
+		t.Fatalf("without-Cilium build rules/hosts = %#v / %#v", withoutCiliumRules, withoutCiliumHosts)
+	}
+}
+
+func TestDefaultChildEgressPresetsUsesChosenPresets(t *testing.T) {
+	spec := StoredSpec{EgressPresets: []string{"chosen"}, Capabilities: map[string]json.RawMessage{"agenthive-access": json.RawMessage(`{"maxChildren":3}`)}}
+	defaultChildEgressPresets(&spec)
+	var got struct {
+		Presets []string `json:"childEgressPresets"`
+	}
+	if err := json.Unmarshal(spec.Capabilities["agenthive-access"], &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Presets) != 1 || got.Presets[0] != "chosen" {
+		t.Fatalf("child egress defaults = %v", got.Presets)
+	}
+}
+
+func TestReconcileAllAndRetryFailedAgentEgress(t *testing.T) {
 	ctx := context.Background()
-	k8s := fake.NewSimpleClientset(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "hive-agent"}})
-	store := NewStore(k8s, newFakeDynamic(), "agenthive")
-	spec := StoredSpec{ID: "agent", Name: "agent", Namespace: "hive-agent"}
-	if err := store.Reserve(ctx, spec, "request"); err != nil {
-		t.Fatal(err)
-	}
-	p := &Provisioner{k8s: k8s, store: store}
-	p.networkPolicySetting.Store(&NetworkPolicySetting{AgentEgress: "restricted"})
-	failOnce := true
-	k8s.PrependReactor("create", "networkpolicies", func(ktesting.Action) (bool, runtime.Object, error) {
-		if failOnce {
-			failOnce = false
-			return true, nil, errors.New("injected policy write failure")
+	kube := k8sfake.NewSimpleClientset()
+	store := NewStore(kube, newFakeDynamic(), "agenthive")
+	for _, id := range []string{"healthyaaaaa", "failedbbbbbb"} {
+		if err := store.Reserve(ctx, StoredSpec{Name: id, ID: id, Namespace: instanceNamespace(id)}, "r-"+id); err != nil {
+			t.Fatal(err)
 		}
-		return false, nil, nil
-	})
-	failures := p.ReconcileAllAgentEgress(ctx)
-	if len(failures) != 1 {
-		t.Fatalf("first reconcile failures = %#v, want one", failures)
 	}
-	cr, err := store.GetCR(ctx, spec.ID)
-	if err != nil {
-		t.Fatal(err)
+	setCondition := func(id string, status metav1.ConditionStatus, reason string) {
+		t.Helper()
+		if err := store.UpdateStatus(ctx, id, func(s *v1alpha1.AgentInstanceStatus) {
+			apiMeta.SetStatusCondition(&s.Conditions, metav1.Condition{Type: "EgressPoliciesApplied", Status: status, Reason: reason})
+		}); err != nil {
+			t.Fatal(err)
+		}
 	}
-	condition := apiMeta.FindStatusCondition(cr.Status.Conditions, "EgressPoliciesApplied")
-	if condition == nil || condition.Status != metav1.ConditionFalse {
-		t.Fatalf("failure condition = %#v", condition)
+	reason := func(id string) string {
+		t.Helper()
+		spec, err := store.GetByID(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c := apiMeta.FindStatusCondition(spec.Conditions, "EgressPoliciesApplied"); c != nil {
+			return c.Reason
+		}
+		return ""
 	}
-	if err := p.applyEgress(ctx, spec); err != nil {
-		t.Fatalf("retry apply: %v", err)
+	setCondition("healthyaaaaa", metav1.ConditionTrue, "Earlier")
+	setCondition("failedbbbbbb", metav1.ConditionFalse, "ApplyFailed")
+	p := NewProvisioner(kube, nil, nil, nil, nil, nil, nil, nil, ProvisionerConfig{}, nil)
+	p.store = store
+
+	if failures := p.RetryFailedAgentEgress(ctx); len(failures) != 0 {
+		t.Fatalf("retry failures: %v", failures)
 	}
-	cr, err = store.GetCR(ctx, spec.ID)
-	if err != nil {
-		t.Fatal(err)
+	if got := reason("failedbbbbbb"); got != "Reconciled" {
+		t.Fatalf("failed agent after retry: reason %q, want Reconciled", got)
 	}
-	condition = apiMeta.FindStatusCondition(cr.Status.Conditions, "EgressPoliciesApplied")
-	if condition == nil || condition.Status != metav1.ConditionTrue {
-		t.Fatalf("retry condition = %#v", condition)
+	if got := reason("healthyaaaaa"); got != "Earlier" {
+		t.Fatalf("retry touched a healthy agent: reason %q", got)
+	}
+
+	if failures := p.ReconcileAllAgentEgress(ctx); len(failures) != 0 {
+		t.Fatalf("reconcile failures: %v", failures)
+	}
+	if got := reason("healthyaaaaa"); got != "Reconciled" {
+		t.Fatalf("preset change did not reach a healthy agent: reason %q", got)
 	}
 }
