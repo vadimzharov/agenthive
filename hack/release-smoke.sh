@@ -30,6 +30,7 @@ PF_PID_FILE=""
 STATE_PATH=""
 SETTINGS_BACKUP_FILE=""
 SETTINGS_REMOVED_KEYS_FILE=""
+NETWORK_POLICY_BACKUP_FILE=""
 CUSTOM_SKILL_BACKUP_FILE=""
 CUSTOM_SKILL_EXISTED=unknown
 FAILURES=0
@@ -240,7 +241,6 @@ cleanup() {
         rm -f "$CUSTOM_SKILL_BACKUP_FILE"
         CUSTOM_SKILL_BACKUP_FILE=""
     fi
-    stop_port_forward
     [[ -z "$CREATE_FAILURE_FILE" ]] || rm -f "$CREATE_FAILURE_FILE"
     # Restore settings if a backup exists (from a partially-run empty-settings row).
     if [[ -n "$SETTINGS_BACKUP_FILE" && -f "$SETTINGS_BACKUP_FILE" ]]; then
@@ -253,6 +253,18 @@ cleanup() {
         SETTINGS_BACKUP_FILE=""
         SETTINGS_REMOVED_KEYS_FILE=""
     fi
+    if [[ -n "$NETWORK_POLICY_BACKUP_FILE" && -f "$NETWORK_POLICY_BACKUP_FILE" && -n "$AH" ]]; then
+        local network_code
+        network_code=$(ah_curl_wait -o /dev/null -w '%{http_code}' -X PUT "$AH/api/settings/network-policy" -H 'Content-Type: application/json' --data-binary "@$NETWORK_POLICY_BACKUP_FILE" 2>/dev/null || true)
+        if [[ "$network_code" != 200 ]]; then
+            printf 'WARNING: network policy settings were not restored; backup kept (mode 600): %s\n' "$NETWORK_POLICY_BACKUP_FILE" >&2
+            status=1
+        else
+            rm -f "$NETWORK_POLICY_BACKUP_FILE"
+        fi
+        NETWORK_POLICY_BACKUP_FILE=""
+    fi
+    stop_port_forward
     return "$status"
 }
 
@@ -1246,6 +1258,9 @@ run_all_caps_row() {
 
     payload=$(jq -n --arg name "$PREFIX-$row" --arg agent "$agent" --argjson caps "$caps_obj" \
         '{name:$name, agentType:$agent, capabilities:$caps}')
+    if [[ "${3:-}" == restricted-no-presets ]]; then
+        payload=$(jq -c '. + {egressPresets:[]} | if .capabilities.buildkit then .capabilities.buildkit.buildEgressPresets=[] else . end' <<<"$payload")
+    fi
 
     if ! instance=$(create_instance "$payload"); then
         fail_row "$row" "$((SECONDS-start))s" "$(create_failure_detail 'create, wait, or spec check failed')"
@@ -1277,6 +1292,30 @@ run_all_caps_row() {
     [[ -n "$skipped" ]] && detail+="$skipped"
     pass_row "$row" "$((SECONDS-start))s" "phase=Running, health OK, $detail"
     cleanup_row_ids "$row"
+}
+
+run_restricted_no_presets_row() {
+    local start=$SECONDS row=restricted-no-presets current response code
+    NETWORK_POLICY_BACKUP_FILE=$(mktemp "${TMPDIR:-/tmp}/release-smoke-network.XXXXXX")
+    chmod 600 "$NETWORK_POLICY_BACKUP_FILE"
+    if ! response=$(ah_curl_short "$AH/api/settings/network-policy"); then
+        fail_row "$row" "$((SECONDS-start))s" 'could not read network policy settings'
+        rm -f "$NETWORK_POLICY_BACKUP_FILE"; NETWORK_POLICY_BACKUP_FILE=""; return 0
+    fi
+    jq '{mode:"open",ingressFrom:(.ingressFrom // []),agentEgress:"open"}' <<<"$response" >"$NETWORK_POLICY_BACKUP_FILE"
+    current=$(jq -c '{mode:"restricted",ingressFrom:(.ingressFrom // []),agentEgress:"restricted"}' "$NETWORK_POLICY_BACKUP_FILE")
+    code=$(ah_curl_wait -o /dev/null -w '%{http_code}' -X PUT "$AH/api/settings/network-policy" -H 'Content-Type: application/json' --data "$current" || true)
+    if [[ "$code" != 200 ]]; then
+        fail_row "$row" "$((SECONDS-start))s" "could not switch network policy to Restricted (HTTP $code)"
+    else
+        run_all_caps_row "$row" opencode restricted-no-presets
+    fi
+    code=$(ah_curl_wait -o /dev/null -w '%{http_code}' -X PUT "$AH/api/settings/network-policy" -H 'Content-Type: application/json' --data-binary "@$NETWORK_POLICY_BACKUP_FILE" || true)
+    if [[ "$code" != 200 ]]; then
+        fail_row "$row" "$((SECONDS-start))s" 'could not restore network policy settings'
+    else
+        rm -f "$NETWORK_POLICY_BACKUP_FILE"; NETWORK_POLICY_BACKUP_FILE=""
+    fi
 }
 
 http_route_has_surface() {
@@ -2570,6 +2609,7 @@ run_row() {
         edit-restart) run_edit_restart ;;
         stop-start) run_stop_start ;;
         create-empty-settings) run_empty_settings_row ;;
+        restricted-no-presets) run_restricted_no_presets_row ;;
         upgrade-rerender) run_upgrade_rerender ;;
         update-all) run_update_all ;;
         auth-none) run_auth_rows none ;;
@@ -3733,7 +3773,7 @@ main() {
     # Full run (PHASE=all).
     local row
     if [[ "$ROWS" == all ]]; then
-        ROWS='create-opencode-browser-off,create-opencode-browser-on,create-claude-browser-off,create-claude-browser-on,create-codex-browser-off,create-codex-browser-on,create-pi-browser-off,create-pi-browser-on,create-buildkit,create-registry,create-sandbox,create-telegram,create-codeserver,create-terminal,create-task,edit-restart,stop-start,create-empty-settings,upgrade-rerender,update-all,auth-none,auth-local,delete'
+        ROWS='create-opencode-browser-off,create-opencode-browser-on,create-claude-browser-off,create-claude-browser-on,create-codex-browser-off,create-codex-browser-on,create-pi-browser-off,create-pi-browser-on,create-buildkit,create-registry,create-sandbox,create-telegram,create-codeserver,create-terminal,create-task,edit-restart,stop-start,create-empty-settings,restricted-no-presets,upgrade-rerender,update-all,auth-none,auth-local,delete'
     fi
     IFS=, read -r -a selected <<<"$ROWS"
     for row in "${selected[@]}"; do

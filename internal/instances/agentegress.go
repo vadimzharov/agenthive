@@ -65,6 +65,16 @@ func (p *Provisioner) capabilityEgressRequirements(ctx context.Context, spec Sto
 	return requirements, nil
 }
 
+// EgressRequirements returns the declared egress requirements for an agent's
+// selected extension capabilities, for read-only network diagnostics.
+func (p *Provisioner) EgressRequirements(ctx context.Context, id string) ([]egressrequirements.Requirement, error) {
+	spec, err := p.store.GetByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return p.capabilityEgressRequirements(ctx, *spec)
+}
+
 type EgressPresetSelectionError struct{ Message string }
 
 func (e EgressPresetSelectionError) Error() string { return e.Message }
