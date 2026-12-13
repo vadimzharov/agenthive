@@ -509,6 +509,8 @@ func run() error {
 				if provisioner.CheckCiliumCRD(ctx) {
 					provisioner.RefreshEgressPresetValidity(ctx)
 					provisioner.ReconcileAllAgentEgress(ctx)
+				} else {
+					provisioner.RetryFailedAgentEgress(ctx)
 				}
 			}
 		}

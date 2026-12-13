@@ -8,6 +8,7 @@ import (
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
+	apiMeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	k8sfake "k8s.io/client-go/kubernetes/fake"
@@ -124,5 +125,56 @@ func TestDefaultChildEgressPresetsUsesChosenPresets(t *testing.T) {
 	}
 	if len(got.Presets) != 1 || got.Presets[0] != "chosen" {
 		t.Fatalf("child egress defaults = %v", got.Presets)
+	}
+}
+
+func TestReconcileAllAndRetryFailedAgentEgress(t *testing.T) {
+	ctx := context.Background()
+	kube := k8sfake.NewSimpleClientset()
+	store := NewStore(kube, newFakeDynamic(), "agenthive")
+	for _, id := range []string{"healthyaaaaa", "failedbbbbbb"} {
+		if err := store.Reserve(ctx, StoredSpec{Name: id, ID: id, Namespace: instanceNamespace(id)}, "r-"+id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setCondition := func(id string, status metav1.ConditionStatus, reason string) {
+		t.Helper()
+		if err := store.UpdateStatus(ctx, id, func(s *v1alpha1.AgentInstanceStatus) {
+			apiMeta.SetStatusCondition(&s.Conditions, metav1.Condition{Type: "EgressPoliciesApplied", Status: status, Reason: reason})
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reason := func(id string) string {
+		t.Helper()
+		spec, err := store.GetByID(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c := apiMeta.FindStatusCondition(spec.Conditions, "EgressPoliciesApplied"); c != nil {
+			return c.Reason
+		}
+		return ""
+	}
+	setCondition("healthyaaaaa", metav1.ConditionTrue, "Earlier")
+	setCondition("failedbbbbbb", metav1.ConditionFalse, "ApplyFailed")
+	p := NewProvisioner(kube, nil, nil, nil, nil, nil, nil, nil, ProvisionerConfig{}, nil)
+	p.store = store
+
+	if failures := p.RetryFailedAgentEgress(ctx); len(failures) != 0 {
+		t.Fatalf("retry failures: %v", failures)
+	}
+	if got := reason("failedbbbbbb"); got != "Reconciled" {
+		t.Fatalf("failed agent after retry: reason %q, want Reconciled", got)
+	}
+	if got := reason("healthyaaaaa"); got != "Earlier" {
+		t.Fatalf("retry touched a healthy agent: reason %q", got)
+	}
+
+	if failures := p.ReconcileAllAgentEgress(ctx); len(failures) != 0 {
+		t.Fatalf("reconcile failures: %v", failures)
+	}
+	if got := reason("healthyaaaaa"); got != "Reconciled" {
+		t.Fatalf("preset change did not reach a healthy agent: reason %q", got)
 	}
 }

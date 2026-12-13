@@ -109,15 +109,27 @@ func (p *Provisioner) ReconcileAgentEgress(ctx context.Context, id string) error
 	return p.applyEgress(ctx, *spec)
 }
 
-// ReconcileAllAgentEgress continues after per-agent failures.
+// ReconcileAllAgentEgress applies the current mode and presets to every agent
+// (after a preset or Cilium change) and continues after per-agent failures.
 func (p *Provisioner) ReconcileAllAgentEgress(ctx context.Context) []NetworkPolicyFailure {
-	items, err := p.store.List(ctx)
+	return p.reconcileAgentEgress(ctx, false)
+}
+
+// RetryFailedAgentEgress re-applies egress only to agents whose last apply
+// failed (EgressPoliciesApplied=False). It runs every minute; a success sets
+// the condition back to True.
+func (p *Provisioner) RetryFailedAgentEgress(ctx context.Context) []NetworkPolicyFailure {
+	return p.reconcileAgentEgress(ctx, true)
+}
+
+func (p *Provisioner) reconcileAgentEgress(ctx context.Context, failedOnly bool) []NetworkPolicyFailure {
+	items, err := p.store.ListSpecs(ctx)
 	if err != nil {
 		return []NetworkPolicyFailure{{Error: err.Error()}}
 	}
 	var failures []NetworkPolicyFailure
 	for _, spec := range items {
-		if !egressPoliciesFailed(spec.Conditions) {
+		if failedOnly && !egressPoliciesFailed(spec.Conditions) {
 			continue
 		}
 		if err := p.applyEgress(ctx, spec); err != nil {
