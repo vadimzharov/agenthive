@@ -137,7 +137,7 @@ function RestrictedContent({ network, presets, capabilities, onEdit }) {
           key={p.name}
           what={
             <span>
-              <strong>{p.name}</strong>
+              <strong>{p.displayName || p.name}</strong>
               {summary && <span className="text-muted-foreground"> {summary}</span>}
               {invalid && <span className="text-red-400 ml-2">(invalid)</span>}
             </span>

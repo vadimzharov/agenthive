@@ -15,22 +15,22 @@ test("formatRequirementTarget: kube-apiserver", () => {
 
 test("formatRequirementTarget: selector with ns and pod", () => {
   assert.strictEqual(
-    formatRequirementTarget({ kind: "selector", namespaceSelector: "monitoring", podSelector: "app=metrics" }),
-    "monitoring · app=metrics"
+    formatRequirementTarget({ kind: "selector", namespaceSelector: { matchLabels: { "kubernetes.io/metadata.name": "monitoring" } }, podSelector: { matchLabels: { app: "metrics" } } }),
+    "namespace monitoring · pods with app=metrics"
   );
 });
 
 test("formatRequirementTarget: selector ns only", () => {
   assert.strictEqual(
-    formatRequirementTarget({ kind: "selector", namespaceSelector: "kube-system" }),
-    "kube-system"
+    formatRequirementTarget({ kind: "selector", namespaceSelector: { matchLabels: { "kubernetes.io/metadata.name": "hive-abc-sandbox" } } }),
+    "namespace hive-abc-sandbox"
   );
 });
 
 test("formatRequirementTarget: selector pod only", () => {
   assert.strictEqual(
-    formatRequirementTarget({ kind: "selector", podSelector: "app=coredns" }),
-    "app=coredns in the agent's namespace"
+    formatRequirementTarget({ kind: "selector", podSelector: { matchLabels: { app: "coredns" } } }),
+    "pods with app=coredns in the agent's namespace"
   );
 });
 
@@ -111,11 +111,11 @@ test("formatRequirement: selector target without ports", () => {
   const req = {
     capability: "k8s-sandbox",
     workload: "agent",
-    target: { kind: "selector", namespaceSelector: "monitoring", podSelector: "app=prometheus" },
+    target: { kind: "selector", namespaceSelector: { matchLabels: { "kubernetes.io/metadata.name": "monitoring" } }, podSelector: { matchLabels: { app: "prometheus" } } },
     ports: [],
   };
   assert.deepStrictEqual(formatRequirement(req), {
-    what: "monitoring · app=prometheus",
+    what: "namespace monitoring · pods with app=prometheus",
     source: "k8s-sandbox",
   });
 });

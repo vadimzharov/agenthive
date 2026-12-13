@@ -1,12 +1,14 @@
 // Requirement formatting helpers for the agent Network tab.
 
+import { selectorLabel } from "../network/egressRuleSummary.js";
+
 // Format a single requirement target into a readable string.
 export function formatRequirementTarget(target) {
   if (!target) return "all destinations";
   if (target.kind === "kube-apiserver") return "Kubernetes API server";
   if (target.kind === "selector") {
-    const ns = target.namespaceSelector;
-    const pod = target.podSelector;
+    const ns = selectorLabel(target.namespaceSelector, "every namespace", "namespace");
+    const pod = selectorLabel(target.podSelector, "every pod", "pod");
     if (ns && pod) return `${ns} · ${pod}`;
     if (ns) return ns;
     if (pod) return `${pod} in the agent's namespace`;
