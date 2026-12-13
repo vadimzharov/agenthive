@@ -582,9 +582,18 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       .catch(() => setCatalog([]));
     // Egress presets catalog and network policy mode for the Network step.
     api.listEgressPresets().then((presets) => setEgressPresets(presets || [])).catch(() => setEgressPresets([]));
-    api.getNetworkPolicySettings().then((s) => setAgentEgress(s.agentEgress || "open")).catch(() => setAgentEgress("open"));
-    // Buildkit fleet settings for build egress gating and defaults (#885).
-    api.getCapabilityFleetSettings("buildkit").then((s) => setBuildkitFleetSettings(s)).catch(() => setBuildkitFleetSettings(null));
+    // Agent egress mode and the build egress defaults (#885). The
+    // network-policy and fleet-settings routes are admin-only, so every
+    // user reads the user-readable summary instead.
+    api.getAgentEgressSettings()
+      .then((s) => {
+        setAgentEgress(s.agentEgress || "open");
+        setBuildkitFleetSettings({ values: { defaultBuildEgressPresets: s.defaultBuildEgressPresets || [], ownersMayChangeBuildEgress: s.ownersMayChangeBuildEgress === true } });
+      })
+      .catch(() => {
+        setAgentEgress("open");
+        setBuildkitFleetSettings(null);
+      });
 
     if (instance) {
       const s = instance.spec;
