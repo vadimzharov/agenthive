@@ -39,6 +39,11 @@ export function parseLocation(location) {
     return { type: "agent", id, tab };
   }
 
+  // /network
+  if (segments.length === 1 && segments[0] === "network") {
+    return { type: "network" };
+  }
+
   // /settings
   if (segments.length === 1 && segments[0] === "settings") {
     return { type: "settings" };
@@ -105,6 +110,8 @@ export function pathForView(view) {
       const tab = view.tab || "terminal";
       return `/agents/${id}/${tab}`;
     }
+    case "network":
+      return "/network";
     case "settings":
       return "/settings";
     case "credentials":

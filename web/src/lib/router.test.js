@@ -61,6 +61,11 @@ test("parseLocation: /settings → settings view", () => {
   assert.deepEqual(parseLocation("/settings"), { type: "settings" });
 });
 
+test("parseLocation and pathForView: /network", () => {
+  assert.deepEqual(parseLocation("/network"), { type: "network" });
+  assert.equal(pathForView({ type: "network" }), "/network");
+});
+
 test("parseLocation: /credentials → credentials view", () => {
   assert.deepEqual(parseLocation("/credentials"), { type: "credentials" });
 });

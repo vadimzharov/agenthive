@@ -15,6 +15,7 @@ export function ConfirmDialog({
   cancelLabel = "Cancel",
   destructive = true,
   confirmDisabled = false,
+  hideCancel = false,
   onConfirm,
 }) {
   const [pending, setPending] = useState(false);
@@ -47,9 +48,9 @@ export function ConfirmDialog({
           </DialogBody>
         )}
         <DialogFooter>
-          <Button type="button" variant="secondary" onClick={() => onOpenChange(false)} disabled={pending}>
+          {!hideCancel && <Button type="button" variant="secondary" onClick={() => onOpenChange(false)} disabled={pending}>
             {cancelLabel}
-          </Button>
+          </Button>}
           <Button
             type="button"
             variant={destructive ? "danger" : "default"}

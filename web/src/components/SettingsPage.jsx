@@ -11,7 +11,6 @@ import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from ".
 import { api } from "../lib/api";
 import { DOCS } from "../lib/docsLinks";
 import { ownerLabel } from "../lib/owner";
-import { NetworkPolicyTile } from "./NetworkPolicyTile";
 
 // Each settings concern gets its own <SettingsTile> below, stacked in this
 // page -- AgentImagesTile is the first; a future one (e.g. quotas,
@@ -31,7 +30,9 @@ export function SettingsPage() {
         <AgentResourcesTile />
         <DomainTile />
         <RoutingTile />
-        <NetworkPolicyTile />
+        <SettingsTile title="Network" description="Configure fleet ingress, agent egress, and reusable egress presets.">
+          <a href="/network" className="inline-flex h-9 items-center rounded-md bg-accent px-4 text-sm font-medium text-accent-foreground hover:bg-accent/90">Open Network settings</a>
+        </SettingsTile>
         <StorageClassTile />
         <StorageDefaultsTile />
         <LLMEndpointsTile />
