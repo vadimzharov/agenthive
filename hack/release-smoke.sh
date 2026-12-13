@@ -1281,7 +1281,7 @@ run_all_caps_row() {
     if [[ "${3:-}" == restricted-no-presets ]]; then
         local current_policy restricted_policy policy_code
         current_policy=$(ah_curl_short "$AH/api/settings/network-policy") || current_policy="{}"
-        restricted_policy=$(jq -c '{mode:"restricted",ingressFrom:(.ingressFrom // []),agentEgress:"restricted"}' <<<"$current_policy")
+        restricted_policy=$(jq -c '{mode:(.mode // "open"),ingressFrom:(.ingressFrom // []),agentEgress:"restricted"}' <<<"$current_policy")
         policy_code=$(ah_curl_wait -o /dev/null -w '%{http_code}' -X PUT "$AH/api/settings/network-policy" -H 'Content-Type: application/json' --data "$restricted_policy" || true)
         if [[ "$policy_code" != 200 ]]; then
             fail_row "$row" "$((SECONDS-start))s" "could not switch network policy to Restricted after clone (HTTP $policy_code)"
