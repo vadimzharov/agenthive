@@ -109,6 +109,13 @@ spec:
                 items:
                   type: string
                 type: array
+              egressPresets:
+                description: EgressPresets contains optional egress preset names selected
+                  for this agent.
+                items:
+                  type: string
+                maxItems: 64
+                type: array
               env:
                 description: Env is the ordered list of user supplied non-secret variables.
                 items:

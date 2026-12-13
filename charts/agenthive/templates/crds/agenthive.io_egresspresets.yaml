@@ -365,6 +365,8 @@ spec:
                 type: array
               newerBuiltInAvailable:
                 type: boolean
+              seededHash:
+                type: string
             type: object
         required:
         - spec

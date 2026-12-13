@@ -143,6 +143,11 @@ func (s *Server) handleDeleteEgressPreset(w http.ResponseWriter, r *http.Request
 		return
 	}
 	item := &v1alpha1.EgressPreset{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: r.PathValue("name")}}
+	var agents v1alpha1.AgentInstanceList
+	if err := c.List(r.Context(), &agents, client.InNamespace(ns)); err != nil { writeError(w, 500, err); return }
+	var users []string
+	for _, agent := range agents.Items { for _, selected := range agent.Spec.EgressPresets { if selected == item.Name { users = append(users, agent.Spec.Name); break } } }
+	if len(users) > 0 { writeJSON(w, http.StatusConflict, map[string]any{"error":"egress preset is in use", "agents":users}); return }
 	if err := c.Delete(r.Context(), item); err != nil {
 		if apierrors.IsNotFound(err) {
 			writeError(w, 404, err)

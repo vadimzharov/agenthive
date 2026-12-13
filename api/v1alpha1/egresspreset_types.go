@@ -56,4 +56,5 @@ type EgressPresetHost struct {
 type EgressPresetStatus struct {
 	Conditions            []metav1.Condition `json:"conditions,omitempty"`
 	NewerBuiltInAvailable bool               `json:"newerBuiltInAvailable,omitempty"`
+	SeededHash            string             `json:"seededHash,omitempty"`
 }

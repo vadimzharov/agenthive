@@ -44,6 +44,7 @@ import (
 	"github.com/vadimzharov/agenthive/internal/builtintemplates"
 	"github.com/vadimzharov/agenthive/internal/capabilityseeds"
 	"github.com/vadimzharov/agenthive/internal/credentials"
+	"github.com/vadimzharov/agenthive/internal/egresspresetseeds"
 	"github.com/vadimzharov/agenthive/internal/helmutil"
 	"github.com/vadimzharov/agenthive/internal/imagebuilds"
 	"github.com/vadimzharov/agenthive/internal/instances"
@@ -267,6 +268,9 @@ func run() error {
 	}
 	if err := capabilityseeds.SeedCapabilities(context.Background(), seedClient, storeNamespace); err != nil {
 		return fmt.Errorf("seeding capabilities: %w", err)
+	}
+	if err := egresspresetseeds.Seed(context.Background(), seedClient, storeNamespace); err != nil {
+		return fmt.Errorf("seeding egress presets: %w", err)
 	}
 	if err := agentSettings.DropMatchingHarnessSkillOverrides(context.Background()); err != nil {
 		log.Printf("warning: dropping matching core skill overrides: %v", err)
