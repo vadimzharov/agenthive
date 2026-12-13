@@ -31,6 +31,8 @@ type Input struct {
 	DNSPodSelector       *metav1.LabelSelector
 	KubeAPIServerIPs     []netip.Prefix
 	SandboxNamespace     string
+	BuildNamespace       string
+	BuildPresets         map[string][]networkingv1.NetworkPolicyEgressRule
 	Cilium               bool
 }
 
@@ -133,6 +135,38 @@ func BuildObjects(in Input) ([]*networkingv1.NetworkPolicy, []*unstructured.Unst
 	for _, name := range keys {
 		policies = append(policies, policy(in.Namespace, "allow-egress-preset-"+name, in.Presets[name], map[string]string{PresetLabel: name}))
 	}
+	if in.BuildNamespace != "" {
+		policies = append(policies, policy(in.BuildNamespace, "default-deny-egress", nil, nil))
+		if in.DNSNamespaceSelector != nil && in.DNSPodSelector != nil {
+			policies = append(policies, policy(in.BuildNamespace, "allow-egress-base", []networkingv1.NetworkPolicyEgressRule{{To: []networkingv1.NetworkPolicyPeer{{NamespaceSelector: in.DNSNamespaceSelector, PodSelector: in.DNSPodSelector}}, Ports: []networkingv1.NetworkPolicyPort{port(corev1.ProtocolUDP, 53), port(corev1.ProtocolTCP, 53)}}}, nil))
+		}
+		buildRules := map[string][]networkingv1.NetworkPolicyEgressRule{}
+		for _, req := range in.Capabilities {
+			if req.Workload != egressrequirements.BuildkitWorkload {
+				continue
+			}
+			peer, err := requirementPeer(req)
+			if err != nil {
+				return nil, nil, err
+			}
+			ports := make([]networkingv1.NetworkPolicyPort, 0, len(req.Ports))
+			for _, p := range req.Ports {
+				ports = append(ports, port(p.Protocol, p.Port))
+			}
+			buildRules[req.Capability] = append(buildRules[req.Capability], networkingv1.NetworkPolicyEgressRule{To: []networkingv1.NetworkPolicyPeer{peer}, Ports: ports})
+		}
+		for _, name := range sortedRuleNames(buildRules) {
+			policies = append(policies, policy(in.BuildNamespace, "allow-egress-cap-"+name, buildRules[name], map[string]string{CapabilityLabel: name}))
+		}
+		buildPresetNames := make([]string, 0, len(in.BuildPresets))
+		for name := range in.BuildPresets {
+			buildPresetNames = append(buildPresetNames, name)
+		}
+		sort.Strings(buildPresetNames)
+		for _, name := range buildPresetNames {
+			policies = append(policies, policy(in.BuildNamespace, "allow-egress-preset-"+name, in.BuildPresets[name], map[string]string{PresetLabel: name}))
+		}
+	}
 	if in.SandboxNamespace != "" {
 		policies = append(policies,
 			policy(in.SandboxNamespace, "default-deny-egress", nil, nil),
@@ -145,6 +179,15 @@ func BuildObjects(in Input) ([]*networkingv1.NetworkPolicy, []*unstructured.Unst
 		}
 	}
 	return policies, ciliumPolicies, nil
+}
+
+func sortedRuleNames(m map[string][]networkingv1.NetworkPolicyEgressRule) []string {
+	names := make([]string, 0, len(m))
+	for name := range m {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
 }
 
 func policy(ns, name string, egress []networkingv1.NetworkPolicyEgressRule, extra map[string]string) *networkingv1.NetworkPolicy {

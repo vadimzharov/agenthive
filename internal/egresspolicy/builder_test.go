@@ -176,3 +176,24 @@ func TestBuildRequiresNamespaceAndRejectsInvalidCapabilityTarget(t *testing.T) {
 		t.Fatal("invalid target succeeded")
 	}
 }
+
+func TestBuildNamespaceUsesOnlyBuildPresets(t *testing.T) {
+	policies, err := Build(Input{Namespace: "hive-test", BuildNamespace: "hive-test-build", Presets: map[string][]networkingv1.NetworkPolicyEgressRule{"agent-only": {{To: []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "192.0.2.0/24"}}}}}}, BuildPresets: map[string][]networkingv1.NetworkPolicyEgressRule{"build-only": {{To: []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "198.51.100.0/24"}}}}}}, Capabilities: []egressrequirements.Requirement{{Capability: "registry", Workload: egressrequirements.BuildkitWorkload, Target: egressrequirements.Target{Kind: egressrequirements.CIDRTarget, CIDR: func() *netip.Prefix { p := netip.MustParsePrefix("203.0.113.0/24"); return &p }()}, Ports: []egressrequirements.Port{{Protocol: corev1.ProtocolTCP, Port: 443}}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	byName := map[string]*networkingv1.NetworkPolicy{}
+	for _, p := range policies {
+		if p.Namespace == "hive-test-build" {
+			byName[p.Name] = p
+		}
+	}
+	for _, name := range []string{"default-deny-egress", "allow-egress-base", "allow-egress-preset-build-only", "allow-egress-cap-registry"} {
+		if byName[name] == nil {
+			t.Errorf("missing build policy %s", name)
+		}
+	}
+	if byName["allow-egress-preset-agent-only"] != nil || byName["allow-egress-same-namespace"] != nil {
+		t.Fatal("agent-only policy leaked into build namespace")
+	}
+}

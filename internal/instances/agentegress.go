@@ -2,6 +2,7 @@ package instances
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net"
 	"net/netip"
@@ -230,7 +231,25 @@ func (p *Provisioner) applyEgress(ctx context.Context, spec StoredSpec) error {
 				break
 			}
 		}
-		input := egresspolicy.Input{Namespace: spec.Namespace, Presets: presets, DNSNamespaceSelector: dnsNS, DNSPodSelector: dnsPods, Capabilities: requirements, KubeAPIServerIPs: apiServerIPs, Cilium: p.ciliumCRDExists.Load()}
+		buildPresets := map[string][]networkingv1.NetworkPolicyEgressRule{}
+		if raw := spec.Capabilities["buildkit"]; len(raw) > 0 {
+			var config struct {
+				BuildEgressPresets []string `json:"buildEgressPresets"`
+			}
+			if err := json.Unmarshal(raw, &config); err != nil {
+				return fmt.Errorf("decoding buildkit egress presets: %w", err)
+			}
+			for _, name := range config.BuildEgressPresets {
+				if rules, ok := presets[name]; ok {
+					buildPresets[name] = rules
+				}
+			}
+		}
+		buildNamespace := ""
+		if rawBuildkit := spec.Capabilities["buildkit"]; len(rawBuildkit) > 0 && string(rawBuildkit) != "null" {
+			buildNamespace = spec.Namespace + "-build"
+		}
+		input := egresspolicy.Input{Namespace: spec.Namespace, Presets: presets, BuildNamespace: buildNamespace, BuildPresets: buildPresets, DNSNamespaceSelector: dnsNS, DNSPodSelector: dnsPods, Capabilities: requirements, KubeAPIServerIPs: apiServerIPs, Cilium: p.ciliumCRDExists.Load()}
 		if _, err := p.k8s.CoreV1().Namespaces().Get(ctx, spec.Namespace+"-sandbox", metav1.GetOptions{}); err == nil {
 			input.SandboxNamespace = spec.Namespace + "-sandbox"
 		}
@@ -258,7 +277,7 @@ func (p *Provisioner) applyEgress(ctx context.Context, spec StoredSpec) error {
 			return fmt.Errorf("upserting egress policy %s: %w", key, err)
 		}
 	}
-	for _, ns := range []string{spec.Namespace, spec.Namespace + "-sandbox"} {
+	for _, ns := range []string{spec.Namespace, spec.Namespace + "-sandbox", spec.Namespace + "-build"} {
 		items, err := p.k8s.NetworkingV1().NetworkPolicies(ns).List(ctx, metav1.ListOptions{LabelSelector: egresspolicy.ManagedLabel + "=" + egresspolicy.ManagedValue})
 		if err != nil {
 			if apierrors.IsNotFound(err) {
@@ -276,7 +295,7 @@ func (p *Provisioner) applyEgress(ctx context.Context, spec StoredSpec) error {
 	}
 	if p.dyn != nil && p.ciliumCRDExists.Load() {
 		resource := p.dyn.Resource(schema.GroupVersionResource{Group: "cilium.io", Version: "v2", Resource: "ciliumnetworkpolicies"})
-		for _, ns := range []string{spec.Namespace, spec.Namespace + "-sandbox"} {
+		for _, ns := range []string{spec.Namespace, spec.Namespace + "-sandbox", spec.Namespace + "-build"} {
 			list, err := resource.Namespace(ns).List(ctx, metav1.ListOptions{LabelSelector: egresspolicy.ManagedLabel + "=" + egresspolicy.ManagedValue})
 			if err != nil {
 				if apierrors.IsNotFound(err) {
