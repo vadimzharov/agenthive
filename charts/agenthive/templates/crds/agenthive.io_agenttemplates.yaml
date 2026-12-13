@@ -123,7 +123,7 @@ spec:
                             is only valid for file needs
                           rule: 'self.kind == ''env'' ? has(self.anyKeys) && size(self.anyKeys)
                             > 0 && !has(self.envVar) : self.kind == ''file'' ? has(self.envVar)
-                            && self.envVar != ” && !has(self.anyKeys) : !has(self.anyKeys)
+                            && size(self.envVar) > 0 && !has(self.anyKeys) : !has(self.anyKeys)
                             && !has(self.envVar)'
                       maxItems: 10
                       minItems: 1

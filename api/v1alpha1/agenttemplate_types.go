@@ -61,7 +61,7 @@ type AgentTemplateParameter struct {
 }
 
 // AgentTemplateCredentialNeed describes a credential a template deployer may provide.
-// +kubebuilder:validation:XValidation:rule="self.kind == 'env' ? has(self.anyKeys) && size(self.anyKeys) > 0 && !has(self.envVar) : self.kind == 'file' ? has(self.envVar) && self.envVar != ” && !has(self.anyKeys) : !has(self.anyKeys) && !has(self.envVar)",message="anyKeys is only valid for env needs and envVar is only valid for file needs"
+// +kubebuilder:validation:XValidation:rule="self.kind == 'env' ? has(self.anyKeys) && size(self.anyKeys) > 0 && !has(self.envVar) : self.kind == 'file' ? has(self.envVar) && size(self.envVar) > 0 && !has(self.anyKeys) : !has(self.anyKeys) && !has(self.envVar)",message="anyKeys is only valid for env needs and envVar is only valid for file needs"
 type AgentTemplateCredentialNeed struct {
 	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:MaxLength=40
