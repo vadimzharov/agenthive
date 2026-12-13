@@ -44,6 +44,7 @@ paths:
     get:
       operationId: listEgressPresets
       x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: true
       summary: List egress presets
       tags: [Egress presets]
       responses:
@@ -54,6 +55,7 @@ paths:
     post:
       operationId: createEgressPreset
       x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
       summary: Create an egress preset
       tags: [Egress presets]
       requestBody:
@@ -76,6 +78,7 @@ paths:
     get:
       operationId: getEgressPreset
       x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: true
       summary: Get an egress preset
       tags: [Egress presets]
       responses:
@@ -87,6 +90,7 @@ paths:
     put:
       operationId: updateEgressPreset
       x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
       summary: Update an egress preset
       tags: [Egress presets]
       requestBody:
@@ -106,6 +110,7 @@ paths:
     delete:
       operationId: deleteEgressPreset
       x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
       summary: Delete an egress preset
       tags: [Egress presets]
       responses:
@@ -119,6 +124,7 @@ paths:
     post:
       operationId: resetEgressPreset
       x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
       summary: Reset a built-in egress preset
       tags: [Egress presets]
       parameters:
