@@ -339,6 +339,12 @@ func validateSettingValue(schema SettingSchema, raw json.RawMessage) error {
 	case "credentialRefs":
 		var ids []string
 		return json.Unmarshal(raw, &ids)
+	case "stringArray":
+		var names []string
+		if string(raw) == "null" {
+			return fmt.Errorf("must be an array of strings")
+		}
+		return json.Unmarshal(raw, &names)
 	case "surface":
 		var surface map[string]interface{}
 		if err := json.Unmarshal(raw, &surface); err != nil {

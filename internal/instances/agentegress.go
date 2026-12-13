@@ -158,6 +158,19 @@ func (p *Provisioner) validateEgressPresetSelection(ctx context.Context, names [
 	return nil
 }
 
+func (p *Provisioner) validateBuildEgressPresetSelection(ctx context.Context, names []string) error {
+	if err := p.validateEgressPresetSelection(ctx, names); err != nil {
+		return err
+	}
+	for _, name := range names {
+		var preset v1alpha1.EgressPreset
+		if p.definitionClient != nil && p.definitionClient.Get(ctx, types.NamespacedName{Namespace: p.definitionNS, Name: name}, &preset) == nil && preset.Spec.Attach == "required" {
+			return EgressPresetSelectionError{Message: fmt.Sprintf("required egress preset %q cannot be selected for build egress", name)}
+		}
+	}
+	return nil
+}
+
 func (p *Provisioner) optionalEgressPresetNames(ctx context.Context, names []string) []string {
 	if p.definitionClient == nil {
 		return names

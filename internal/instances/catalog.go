@@ -343,6 +343,7 @@ func (c CatalogCapability) DescribeForCatalog(isAdmin bool, gating UserFieldGati
 		info.Settings = []SettingSchema{
 			{Key: "maxChildren", Type: "integer", Default: json.RawMessage("3"), Label: "Max concurrent children", Min: intPtr(1), Max: intPtr(100)},
 			{Key: "children", Type: "object", Default: json.RawMessage(`{"source":"any","templates":[]}`), Label: "Children can be created"},
+			{Key: "childEgressPresets", Type: "stringArray", Label: "Child egress presets", Help: "Preset names child agents created with this agent's API key may select. Defaults to this agent's chosen presets."},
 		}
 		info.FleetSettings = []SettingSchema{
 			{Key: "defaultMaxChildren", Type: "integer", Default: json.RawMessage("3"), Label: "Default max children", Help: "Used when an agent does not set its own child limit.", Min: intPtr(1), Max: intPtr(10)},

@@ -610,6 +610,9 @@ func (s *Server) handleCheckUpdate(w http.ResponseWriter, r *http.Request) {
 	if req.Capabilities != nil && !s.validateAndNormalizeChildren(w, r, req.Capabilities, spec.Owner) {
 		return
 	}
+	if !s.validateBuildEgressOverride(w, r, req.Capabilities) {
+		return
+	}
 	sshID, sshName := stringValue(req.SSHCredentialID), stringValue(req.SSHCredentialName)
 	if resolveCredentialRequestNames(w, r, s.creds, attachedCredentialIDs(spec), &sshID, &sshName, &req.EnvCredentialIDs, &req.EnvCredentialNames, &req.DockerConfigCredentialIDs, &req.DockerConfigCredentialNames, &req.FileCredentialIDs, &req.FileCredentialNames) != nil {
 		return
@@ -2928,7 +2931,11 @@ func (s *Server) handleSetCapabilityFleetSettings(w http.ResponseWriter, r *http
 		if err := s.setExtensionFleetValues(r.Context(), cap, req.Values); err != nil {
 			var validationErr *capabilityFleetValidationError
 			if errors.As(err, &validationErr) {
-				writeError(w, http.StatusBadRequest, err)
+				status := http.StatusBadRequest
+				if strings.Contains(validationErr.message, "unknown egress preset") || strings.Contains(validationErr.message, "duplicate egress preset") {
+					status = http.StatusUnprocessableEntity
+				}
+				writeError(w, status, err)
 				return
 			}
 			writeError(w, http.StatusInternalServerError, err)
@@ -2941,7 +2948,11 @@ func (s *Server) handleSetCapabilityFleetSettings(w http.ResponseWriter, r *http
 	if err := s.applyCapabilityFleetSettings(r.Context(), c, req.Values); err != nil {
 		var validationErr *capabilityFleetValidationError
 		if errors.As(err, &validationErr) {
-			writeError(w, http.StatusBadRequest, err)
+			status := http.StatusBadRequest
+			if strings.Contains(validationErr.message, "unknown egress preset") || strings.Contains(validationErr.message, "duplicate egress preset") {
+				status = http.StatusUnprocessableEntity
+			}
+			writeError(w, status, err)
 			return
 		}
 		writeError(w, http.StatusInternalServerError, err)

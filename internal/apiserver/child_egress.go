@@ -58,24 +58,35 @@ func (s *Server) applyChildEgressPolicy(w http.ResponseWriter, r *http.Request, 
 	if allowed == nil {
 		allowed = parent.EgressPresets
 	}
-	if req.EgressPresets == nil {
+	selected, rejected := childEgressSelection(req.EgressPresets, allowed)
+	if len(rejected) != 0 {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "child egress presets are outside the parent's allowed list", "presets": rejected})
+		return false
+	}
+	req.EgressPresets = selected
+	return true
+}
+
+func childEgressSelection(requested *[]string, allowed []string) (*[]string, []string) {
+	if requested == nil {
 		selected := append([]string(nil), allowed...)
-		req.EgressPresets = &selected
-		return true
+		if selected == nil {
+			selected = []string{}
+		}
+		return &selected, nil
 	}
 	allowedSet := make(map[string]bool, len(allowed))
 	for _, name := range allowed {
 		allowedSet[name] = true
 	}
 	var rejected []string
-	for _, name := range *req.EgressPresets {
+	for _, name := range *requested {
 		if !allowedSet[name] {
 			rejected = append(rejected, name)
 		}
 	}
 	if len(rejected) != 0 {
-		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "child egress presets are outside the parent's allowed list", "presets": rejected})
-		return false
+		return nil, rejected
 	}
-	return true
+	return requested, nil
 }

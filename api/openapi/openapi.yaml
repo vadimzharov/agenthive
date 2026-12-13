@@ -5439,6 +5439,14 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "422":
+          description: Build egress defaults contain an unknown, duplicate, or required-only preset.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error: { type: string }
         "404":
           $ref: "#/components/responses/NotFound"
         "415":
@@ -6868,15 +6876,16 @@ components:
       description: >
         Describes one fleet or per-instance setting for a capability.
         The `type` field determines the expected JSON type of the value.
-        For enum types, `values` lists the allowed options. For string
-        types, `min`/`max` constrain the length.
+        For enum types, `values` lists the allowed options. `stringArray`
+        represents an array of strings. For string types, `min`/`max constrain
+        the length.
       properties:
         key:
           type: string
           description: Setting key name.
         type:
           type: string
-          description: JSON type of the value (e.g. `string`, `integer`, `boolean`, `enum`, `object`).
+          description: JSON type of the value (e.g. `string`, `stringArray`, `integer`, `boolean`, `enum`, `object`).
         default:
           description: >
             Default value for the setting. May be any JSON value: string,
@@ -11664,6 +11673,14 @@ components:
             default: BK
             label: Hive label
             max: 6
+          - key: defaultBuildEgressPresets
+            type: stringArray
+            default: [internet-only]
+            label: Default build egress presets
+          - key: ownersMayChangeBuildEgress
+            type: bool
+            default: false
+            label: Allow owners to change build egress
         values:
           image: {repository: moby/buildkit, tag: latest}
           resources:
@@ -11673,6 +11690,8 @@ components:
           userNamespace: true
           runtimeClassName: ""
           label: BK
+          defaultBuildEgressPresets: [internet-only]
+          ownersMayChangeBuildEgress: false
 
     FleetSettingsK8sSandboxCustom:
       summary: K8s-sandbox fleet settings with defaults

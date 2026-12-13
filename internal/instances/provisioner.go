@@ -696,18 +696,20 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 			_ = json.Unmarshal(raw, &config)
 		}
 		if _, specified := config["buildEgressPresets"]; !specified {
-			defaults, _, settingsErr := p.agentSettings.BuildEgressFleetSettings(ctx)
-			if settingsErr != nil {
-				return nil, settingsErr
+			if p.agentSettings != nil && p.definitionClient != nil {
+				defaults, _, settingsErr := p.agentSettings.BuildEgressFleetSettings(ctx)
+				if settingsErr != nil {
+					return nil, settingsErr
+				}
+				encoded, _ := json.Marshal(defaults)
+				config["buildEgressPresets"] = encoded
 			}
-			encoded, _ := json.Marshal(defaults)
-			config["buildEgressPresets"] = encoded
 		}
 		var selected []string
 		if value := config["buildEgressPresets"]; len(value) > 0 {
 			_ = json.Unmarshal(value, &selected)
 		}
-		if err := p.validateEgressPresetSelection(ctx, selected); err != nil {
+		if err := p.validateBuildEgressPresetSelection(ctx, selected); err != nil {
 			return nil, err
 		}
 		encoded, _ := json.Marshal(config)
@@ -1505,6 +1507,17 @@ func (p *Provisioner) CheckUpdateAvailable(ctx context.Context, id string, req U
 		normalizeCapabilities(&proposed)
 	}
 	defaultChildEgressPresets(&proposed)
+	if raw := proposed.Capabilities["buildkit"]; len(raw) > 0 && string(raw) != "null" {
+		var buildkit struct {
+			BuildEgressPresets []string `json:"buildEgressPresets"`
+		}
+		if err := json.Unmarshal(raw, &buildkit); err != nil {
+			return checkCreateWarnings{}, fmt.Errorf("decoding buildkit egress presets: %w", err)
+		}
+		if err := p.validateBuildEgressPresetSelection(ctx, buildkit.BuildEgressPresets); err != nil {
+			return checkCreateWarnings{}, err
+		}
+	}
 	if err := p.validateAgentHiveAccessSettings(ctx, proposed.Capabilities); err != nil {
 		return checkCreateWarnings{}, err
 	}
@@ -2016,6 +2029,18 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	if err != nil {
 		return nil, err
 	}
+	if raw := spec.Capabilities["buildkit"]; len(raw) > 0 && string(raw) != "null" {
+		var buildkit struct {
+			BuildEgressPresets []string `json:"buildEgressPresets"`
+		}
+		if err := json.Unmarshal(raw, &buildkit); err != nil {
+			return nil, fmt.Errorf("decoding buildkit egress presets: %w", err)
+		}
+		if err := p.validateBuildEgressPresetSelection(ctx, buildkit.BuildEgressPresets); err != nil {
+			return nil, err
+		}
+	}
+	defaultChildEgressPresets(&spec)
 	// Apply default host for claude/codex TTY when the user requested
 	// external:true without an explicit host — same pattern as opencode's
 	// terminal in applyUpdateDefaultHosts.
@@ -2787,6 +2812,9 @@ func (p *Provisioner) validateAgentHiveAccessSettings(ctx context.Context, capab
 		if key != "maxChildren" {
 			if key == "childEgressPresets" {
 				var names []string
+				if string(settings[key]) == "null" {
+					return fmt.Errorf("agenthive-access childEgressPresets must be an array of names")
+				}
 				if err := json.Unmarshal(settings[key], &names); err != nil {
 					return fmt.Errorf("agenthive-access childEgressPresets must be an array of names")
 				}
