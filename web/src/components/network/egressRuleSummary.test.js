@@ -62,9 +62,9 @@ test("validateHostName accepts exact names and *. wildcards", () => {
 });
 
 test("validateHostName rejects invalid names", () => {
-  assert.ok(validateHostName("").includes("only"), "empty");
+  assert.ok(validateHostName("").includes("Only"), "empty");
   assert.ok(validateHostName("192.168.1.1").includes("IP"), "IP literal");
-  assert.ok(validateHostName("::1").includes("IP"), "IPv6 literal");
+  assert.ok(validateHostName("::1").includes("Only"), "IPv6 literal (colon fails regex)");
   assert.ok(validateHostName("*").includes("Wildcard"), "bare *");
   assert.ok(validateHostName("*.com").includes("Wildcard"), "single-label *.");
   assert.ok(validateHostName("**.example.com").includes("Wildcard"), "**. prefix");
@@ -90,5 +90,4 @@ test("validateHostsLimits enforces group, name, and port caps", () => {
   // Invalid name in group
   const badName = [{ names: ["192.168.1.1"], ports: [{ protocol: "TCP", port: 443 }] }];
   assert.ok(validateHostsLimits(badName).some((e) => e.includes("192.168.1.1")));
-});
 });

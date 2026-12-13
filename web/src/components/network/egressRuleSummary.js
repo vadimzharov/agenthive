@@ -88,10 +88,13 @@ export function validateHostName(name) {
     if (!name.startsWith("*.") || name.indexOf("*", 1) !== -1) {
       return "Wildcard must be exactly '*.example.com' (one leading *., no bare *).";
     }
-    // The remainder after "*." must be a valid DNS name.
+    // The remainder after "*." must be a valid DNS name with at least two labels.
     const rest = name.slice(2);
     if (!rest || rest.startsWith("-") || rest.endsWith("-")) {
       return "Domain after *. must not start or end with a hyphen.";
+    }
+    if (!rest.includes(".")) {
+      return "Wildcard *. must be followed by a domain with at least two labels (e.g. *.example.com, not *.com).";
     }
     return "";
   }
