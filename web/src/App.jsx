@@ -325,7 +325,7 @@ export default function App() {
     const instance = instances.find((i) => i.spec.id === view.id);
     if (!instance) return;
     const hasBrowser = instance.spec.capabilities?.browser != null;
-    const availableTabs = ["terminal", "shell", ...(instance.spec.mode === "persistent" ? ["files"] : []), ...(hasBrowser ? ["browser"] : []), ...(instance.spec.mode !== "task" ? ["tasks"] : []), "status", "metrics"];
+    const availableTabs = ["terminal", "shell", ...(instance.spec.mode === "persistent" ? ["files"] : []), ...(hasBrowser ? ["browser"] : []), ...(instance.spec.mode !== "task" ? ["tasks"] : []), "status", "metrics", "network"];
     const isFinishedTask = instance.spec.mode === "task" && (instance.taskStatus === "Succeeded" || instance.taskStatus === "Failed");
     const resolved = resolveTab(view, availableTabs, instance.spec.mode === "task", isFinishedTask);
     if (resolved.tab !== view.tab) {
@@ -363,7 +363,7 @@ export default function App() {
     const instance = instances.find((i) => i.spec.id === activeView.id);
     // Resolve tab: unknown tab or unavailable tab (e.g. browser off) → default.
     const hasBrowser = instance?.spec.capabilities?.browser != null;
-    const availableTabs = ["terminal", "shell", ...(instance?.spec.mode === "persistent" ? ["files"] : []), ...(hasBrowser ? ["browser"] : []), ...(instance?.spec.mode !== "task" ? ["tasks"] : []), "status", "metrics"];
+    const availableTabs = ["terminal", "shell", ...(instance?.spec.mode === "persistent" ? ["files"] : []), ...(hasBrowser ? ["browser"] : []), ...(instance?.spec.mode !== "task" ? ["tasks"] : []), "status", "metrics", "network"];
     const resolved = resolveTab(activeView, availableTabs, instance?.spec.mode === "task", instance?.taskStatus === "Succeeded" || instance?.taskStatus === "Failed");
     page = (
       <AgentPage
