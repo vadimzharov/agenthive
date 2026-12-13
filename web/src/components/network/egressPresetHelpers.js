@@ -1,6 +1,6 @@
 import { summarizeEgressRules, summarizeHosts } from "./egressRuleSummary.js";
 
-export function presetCondition(preset) { return (preset.status?.conditions || []).find((condition) => condition.type === "Valid"); }
+export function presetCondition(preset) { return (preset?.status?.conditions || []).find((condition) => condition.type === "Valid"); }
 export function presetIsInvalid(preset) { return presetCondition(preset)?.status === "False"; }
 // presetHasHosts returns true when the preset has host-name rules.
 export function presetHasHosts(preset) { return (preset.spec?.hosts || []).length > 0; }

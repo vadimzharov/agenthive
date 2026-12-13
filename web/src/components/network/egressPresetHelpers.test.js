@@ -31,3 +31,7 @@ test("presetHasHosts and presetRuleSummaries include host groups", () => {
   assert.ok(summaries[0].includes("203.0.113.0/24"));
   assert.ok(summaries[1].includes("host name, Cilium"));
 });
+
+test("presetIsInvalid tolerates a preset missing from the catalog", () => {
+  assert.equal(presetIsInvalid(undefined), false);
+});

@@ -109,7 +109,7 @@ function RestrictedContent({ network, presets, capabilities, onEdit }) {
       ...summarizeEgressRules(p.spec?.egress || []),
       ...summarizeHosts(p.spec?.hosts || []),
     ];
-    presetSummaries[p.name] = lines;
+    presetSummaries[p.metadata?.name] = lines;
   });
 
   // Separate effective presets by source.
@@ -131,7 +131,7 @@ function RestrictedContent({ network, presets, capabilities, onEdit }) {
   function presetRows(presetList, showSummary = true) {
     return presetList.map((p) => {
       const summary = showSummary && presetSummaries[p.name]?.[0];
-      const invalid = presetIsInvalid(presets?.find((pp) => pp.name === p.name));
+      const invalid = presetIsInvalid(presets?.find((pp) => pp.metadata?.name === p.name));
       return (
         <RuleRow
           key={p.name}
