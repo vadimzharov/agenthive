@@ -283,7 +283,9 @@ There is no supported way to restore it yet
     never finished, deletes the agent's namespace (with its volumes, unless
     their reclaim policy is `Retain`) and creates the agent again from
     scratch. Deleting the live records first, to replace them from the file,
-    is no safer: deleting a record deletes its agent.
+    is no safer: deleting a record deletes its agent, and while AgentHive
+    runs, removing the record's finalizer first doesn't stop that (the
+    controller adds it back).
 
 ### Agent metrics history
 

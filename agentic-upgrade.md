@@ -639,7 +639,9 @@ or `kubectl apply` of a saved `agi-backup.yaml`) while the agents'
 Kubernetes drops the saved `status` when it creates a record, so AgentHive
 treats the record as a create that never finished: it deletes the agent's
 namespace, with its volumes unless their reclaim policy is `Retain`, and
-creates the agent again from scratch. Deleting a record deletes its agent.
+creates the agent again from scratch. Deleting a record deletes its agent;
+removing its `agenthive.io/teardown` finalizer first doesn't help while
+AgentHive runs, because the controller adds it back at once.
 There is no supported restore procedure yet (issue #985). If the user asks
 for one, stop and explain this instead; use the backup only to read what
 each agent was configured with.
