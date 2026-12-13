@@ -36,6 +36,7 @@ type Input struct {
 	SandboxNamespace     string
 	BuildNamespace       string
 	BuildPresets         map[string][]networkingv1.NetworkPolicyEgressRule
+	BuildPresetHosts     map[string][]v1alpha1.EgressPresetHost
 	Cilium               bool
 }
 
@@ -203,6 +204,9 @@ func BuildObjects(in Input) ([]*networkingv1.NetworkPolicy, []*unstructured.Unst
 		sort.Strings(buildPresetNames)
 		for _, name := range buildPresetNames {
 			policies = append(policies, policy(in.BuildNamespace, "allow-egress-preset-"+name, in.BuildPresets[name], map[string]string{PresetLabel: name}))
+			if in.Cilium && len(in.BuildPresetHosts[name]) > 0 {
+				ciliumPolicies = append(ciliumPolicies, hostPolicies(in.BuildNamespace, name, in.BuildPresetHosts[name])...)
+			}
 		}
 	}
 	if in.SandboxNamespace != "" {
@@ -219,8 +223,6 @@ func BuildObjects(in Input) ([]*networkingv1.NetworkPolicy, []*unstructured.Unst
 			}
 		}
 	}
-	// Buildkit host policies belong beside the agent and sandbox host-policy
-	// assembly above once build-egress preset selection is integrated.
 	return policies, ciliumPolicies, nil
 }
 

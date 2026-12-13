@@ -26,6 +26,33 @@ func setupEgressPreviewServer(t *testing.T) *testServer {
 	return ts
 }
 
+func TestGetAgentEgressSettingsUserReadableAndUnauthenticatedDenied(t *testing.T) {
+	ts := newCatalogTestServer(t)
+	resp := ts.do(http.MethodGet, "/api/settings/agent-egress", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("authenticated user status=%d", resp.StatusCode)
+	}
+	var got map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"agentEgress", "cilium", "defaultBuildEgressPresets", "ownersMayChangeBuildEgress"} {
+		if _, ok := got[key]; !ok {
+			t.Errorf("missing %q in response: %v", key, got)
+		}
+	}
+	if _, ok := got["ingressFrom"]; ok {
+		t.Errorf("response unexpectedly includes ingress data: %v", got)
+	}
+
+	ts.authMode = "fake"
+	ts.authenticator = &fakeAuthenticator{id: Identity{}}
+	denied := ts.do(http.MethodGet, "/api/settings/agent-egress", nil)
+	if denied.StatusCode != http.StatusUnauthorized {
+		t.Errorf("unauthenticated status=%d, want %d", denied.StatusCode, http.StatusUnauthorized)
+	}
+}
+
 func TestEgressPresetPreviewAcceptsAttachOnlyAndNewPreset(t *testing.T) {
 	ts := newCatalogTestServer(t)
 	if err := ts.agentSettings.SetNetworkPolicySetting(context.Background(), instances.NetworkPolicySetting{Mode: "open", AgentEgress: "restricted", IngressFrom: []instances.NetworkPolicyPeer{}}); err != nil {

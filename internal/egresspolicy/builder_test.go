@@ -262,3 +262,35 @@ func TestBuildNamespaceUsesOnlyBuildPresets(t *testing.T) {
 		t.Fatal("agent-only policy leaked into build namespace")
 	}
 }
+
+func TestBuildNamespaceHostPresetEgressBuildsCiliumPolicy(t *testing.T) {
+	_, policies, err := BuildObjects(Input{
+		Namespace:        "hive-test",
+		BuildNamespace:   "hive-test-build",
+		Cilium:           true,
+		BuildPresets:     map[string][]networkingv1.NetworkPolicyEgressRule{"docker-hub": nil},
+		BuildPresetHosts: map[string][]v1alpha1.EgressPresetHost{"docker-hub": {{Names: []string{"registry-1.docker.io"}, Ports: []networkingv1.NetworkPolicyPort{{Protocol: func() *corev1.Protocol { p := corev1.ProtocolTCP; return &p }(), Port: func() *intstr.IntOrString { p := intstr.FromInt(443); return &p }()}}}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(policies) != 1 {
+		t.Fatalf("Cilium policies = %d, want 1", len(policies))
+	}
+	got := policies[0]
+	if got.GetNamespace() != "hive-test-build" || got.GetName() != "allow-egress-preset-docker-hub-hosts" || got.GetLabels()[PresetLabel] != "docker-hub" {
+		t.Fatalf("metadata = %#v", got.Object["metadata"])
+	}
+	egress, found, err := unstructured.NestedSlice(got.Object, "spec", "egress")
+	if err != nil || !found || len(egress) != 2 {
+		t.Fatalf("egress = %#v, found=%v, err=%v", egress, found, err)
+	}
+	fqdns, found, err := unstructured.NestedSlice(egress[1].(map[string]any), "toFQDNs")
+	if err != nil || !found || fqdns[0].(map[string]any)["matchName"] != "registry-1.docker.io" {
+		t.Fatalf("toFQDNs = %#v, found=%v, err=%v", fqdns, found, err)
+	}
+	ports, found, err := unstructured.NestedSlice(egress[1].(map[string]any), "toPorts")
+	if err != nil || !found || len(ports) != 1 {
+		t.Fatalf("toPorts = %#v, found=%v, err=%v", ports, found, err)
+	}
+}
