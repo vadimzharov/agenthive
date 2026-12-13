@@ -14,6 +14,7 @@ import (
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/egresspolicy"
 	"github.com/vadimzharov/agenthive/internal/egressrequirements"
+	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	apiMeta "k8s.io/apimachinery/pkg/api/meta"
@@ -251,6 +252,42 @@ func (p *Provisioner) effectiveEgressPresetNames(ctx context.Context, spec Store
 	return out
 }
 
+func buildkitClientEgressRequirement(namespace string) egressrequirements.Requirement {
+	return egressrequirements.Requirement{
+		Capability: "buildkit",
+		Workload:   egressrequirements.AgentWorkload,
+		Target: egressrequirements.Target{
+			Kind: egressrequirements.SelectorTarget,
+			NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{
+				"kubernetes.io/metadata.name": namespace + "-build",
+			}},
+			PodSelector: &metav1.LabelSelector{MatchLabels: map[string]string{
+				"app": namespace + "-buildkitd",
+			}},
+		},
+		Ports: []egressrequirements.Port{{Protocol: corev1.ProtocolTCP, Port: 1234}},
+	}
+}
+
+func selectedBuildEgressPresets(names []string, presets []v1alpha1.EgressPreset, cilium bool) (map[string][]networkingv1.NetworkPolicyEgressRule, map[string][]v1alpha1.EgressPresetHost) {
+	selected := make(map[string]bool, len(names))
+	for _, name := range names {
+		selected[name] = true
+	}
+	rules := make(map[string][]networkingv1.NetworkPolicyEgressRule, len(names))
+	hosts := make(map[string][]v1alpha1.EgressPresetHost, len(names))
+	for _, preset := range presets {
+		if !selected[preset.Name] {
+			continue
+		}
+		rules[preset.Name] = preset.Spec.Egress
+		if cilium {
+			hosts[preset.Name] = preset.Spec.Hosts
+		}
+	}
+	return rules, hosts
+}
+
 func (p *Provisioner) applyEgress(ctx context.Context, spec StoredSpec) error {
 	setting := p.networkPolicySetting.Load()
 	mode := "open"
@@ -263,11 +300,13 @@ func (p *Provisioner) applyEgress(ctx context.Context, spec StoredSpec) error {
 	if mode == "restricted" {
 		presets := map[string][]networkingv1.NetworkPolicyEgressRule{}
 		presetHosts := map[string][]v1alpha1.EgressPresetHost{}
+		var allPresets []v1alpha1.EgressPreset
 		if p.definitionClient != nil {
 			var all v1alpha1.EgressPresetList
 			if err := p.definitionClient.List(ctx, &all, client.InNamespace(p.definitionNS)); err != nil {
 				return err
 			}
+			allPresets = all.Items
 			selected := map[string]bool{}
 			for _, name := range spec.EgressPresets {
 				selected[name] = true
@@ -308,12 +347,13 @@ func (p *Provisioner) applyEgress(ctx context.Context, spec StoredSpec) error {
 			}
 		}
 		if _, buildkitEnabled := spec.Capabilities["buildkit"]; buildkitEnabled {
+			requirements = append(requirements, buildkitClientEgressRequirement(spec.Namespace))
 			if _, registryEnabled := spec.Capabilities["registry"]; registryEnabled {
 				registryNS := capabilityNamespaceName(spec.Namespace, "registry")
 				requirements = append(requirements, egressrequirements.Requirement{Capability: "buildkit-registry", Workload: egressrequirements.BuildkitWorkload, Target: egressrequirements.Target{Kind: egressrequirements.SelectorTarget, NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": registryNS}}, PodSelector: &metav1.LabelSelector{}}, Ports: []egressrequirements.Port{{Protocol: "TCP", Port: 5000}}})
 			}
 		}
-		buildPresets := map[string][]networkingv1.NetworkPolicyEgressRule{}
+		buildPresetNames := []string{}
 		if raw := spec.Capabilities["buildkit"]; len(raw) > 0 {
 			var config struct {
 				BuildEgressPresets []string `json:"buildEgressPresets"`
@@ -321,17 +361,14 @@ func (p *Provisioner) applyEgress(ctx context.Context, spec StoredSpec) error {
 			if err := json.Unmarshal(raw, &config); err != nil {
 				return fmt.Errorf("decoding buildkit egress presets: %w", err)
 			}
-			for _, name := range config.BuildEgressPresets {
-				if rules, ok := presets[name]; ok {
-					buildPresets[name] = rules
-				}
-			}
+			buildPresetNames = config.BuildEgressPresets
 		}
+		buildPresets, buildPresetHosts := selectedBuildEgressPresets(buildPresetNames, allPresets, p.ciliumCRDExists.Load())
 		buildNamespace := ""
 		if rawBuildkit := spec.Capabilities["buildkit"]; len(rawBuildkit) > 0 && string(rawBuildkit) != "null" {
 			buildNamespace = spec.Namespace + "-build"
 		}
-		input := egresspolicy.Input{Namespace: spec.Namespace, Presets: presets, PresetHosts: presetHosts, BuildNamespace: buildNamespace, BuildPresets: buildPresets, DNSNamespaceSelector: dnsNS, DNSPodSelector: dnsPods, Capabilities: requirements, KubeAPIServerIPs: apiServerIPs, Cilium: p.ciliumCRDExists.Load()}
+		input := egresspolicy.Input{Namespace: spec.Namespace, Presets: presets, PresetHosts: presetHosts, BuildNamespace: buildNamespace, BuildPresets: buildPresets, BuildPresetHosts: buildPresetHosts, DNSNamespaceSelector: dnsNS, DNSPodSelector: dnsPods, Capabilities: requirements, KubeAPIServerIPs: apiServerIPs, Cilium: p.ciliumCRDExists.Load()}
 
 		if _, err := p.k8s.CoreV1().Namespaces().Get(ctx, spec.Namespace+"-sandbox", metav1.GetOptions{}); err == nil {
 			input.SandboxNamespace = spec.Namespace + "-sandbox"
