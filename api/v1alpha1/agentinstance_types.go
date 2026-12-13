@@ -76,6 +76,10 @@ type TolerationSpec struct {
 //
 // Fields that only Create can set are immutable here too.
 type AgentInstanceSpec struct {
+	// EgressPresets contains optional egress preset names selected for this agent.
+	// +optional
+	// +kubebuilder:validation:MaxItems=64
+	EgressPresets []string `json:"egressPresets,omitempty"`
 	// ParentID is the immutable ID of the orchestrator that created this child.
 	// +optional
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="parentId is immutable"

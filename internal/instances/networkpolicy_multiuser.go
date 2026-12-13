@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	apiMeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -188,9 +189,19 @@ func (p *Provisioner) ensureNetworkPoliciesForSpecUnlocked(ctx context.Context, 
 		configured = setting.Mode
 	}
 	if exposedPortsMode(p.cfg.AuthMode, configured) == "restricted" || exposedPortsMode(p.cfg.AuthMode, configured) == "restricted-cilium" {
-		return p.ensureNetworkPoliciesRestrictedPorts(ctx, spec.Namespace, spec.workloadName(), ports)
+		err = p.ensureNetworkPoliciesRestrictedPorts(ctx, spec.Namespace, spec.workloadName(), ports)
+	} else {
+		err = p.ensureNetworkPoliciesOpenPorts(ctx, spec.Namespace, spec.workloadName(), ports)
 	}
-	return p.ensureNetworkPoliciesOpenPorts(ctx, spec.Namespace, spec.workloadName(), ports)
+	if err == nil {
+		err = p.applyEgress(ctx, spec)
+	}
+	if err != nil && p.store != nil {
+		_ = p.store.UpdateStatus(ctx, spec.ID, func(status *v1alpha1.AgentInstanceStatus) {
+			apiMeta.SetStatusCondition(&status.Conditions, metav1.Condition{Type: "EgressPoliciesApplied", Status: metav1.ConditionFalse, Reason: "ApplyFailed", Message: err.Error(), ObservedGeneration: status.ObservedGeneration})
+		})
+	}
+	return err
 }
 
 // NetworkPolicySettings initializes the persisted policy from chart defaults
@@ -263,6 +274,12 @@ func (p *Provisioner) SetNetworkPolicySettings(ctx context.Context, setting Netw
 	if setting.Mode != "open" && setting.Mode != "restricted" && setting.Mode != "restricted-cilium" {
 		return 0, nil, NetworkPolicyValidationError{fmt.Errorf("mode must be open, restricted, or restricted-cilium")}
 	}
+	if setting.AgentEgress == "" {
+		setting.AgentEgress = "open"
+	}
+	if setting.AgentEgress != "open" && setting.AgentEgress != "restricted" {
+		return 0, nil, NetworkPolicyValidationError{fmt.Errorf("agentEgress must be open or restricted")}
+	}
 	if setting.Mode == "restricted-cilium" {
 		if !p.ciliumCRDExists.Load() {
 			return 0, nil, NetworkPolicyValidationError{fmt.Errorf("restricted-cilium requires the CiliumNetworkPolicy CRD")}
@@ -279,11 +296,25 @@ func (p *Provisioner) SetNetworkPolicySettings(ctx context.Context, setting Netw
 			return 0, nil, err
 		}
 	}
+	previous := p.networkPolicySetting.Load()
 	if err := p.agentSettings.SetNetworkPolicySetting(ctx, setting); err != nil {
 		return 0, nil, err
 	}
 	p.networkPolicySetting.Store(&setting)
 	p.networkPolicyInitialized.Store(true)
+	if setting.AgentEgress == "restricted" && (previous == nil || previous.AgentEgress != "restricted") && p.store != nil {
+		if agents, err := p.store.List(ctx); err == nil {
+			defaults := p.defaultEgressPresetNames(ctx)
+			for _, agent := range agents {
+				if len(agent.EgressPresets) == 0 && len(defaults) > 0 {
+					agent.EgressPresets = append([]string(nil), defaults...)
+					if err := p.store.SaveSpec(ctx, agent, ""); err != nil {
+						log.Printf("egress defaults: instance %q: %v", agent.Name, err)
+					}
+				}
+			}
+		}
+	}
 	return p.reconcileNetworkPolicies(ctx)
 }
 

@@ -235,6 +235,12 @@ var goldenRoutes = []struct {
 	level     AccessLevel
 	sensitive bool
 }{
+	{"GET /api/egress-presets", user, false},
+	{"GET /api/egress-presets/{name}", user, false},
+	{"POST /api/egress-presets", admin, false},
+	{"PUT /api/egress-presets/{name}", admin, false},
+	{"DELETE /api/egress-presets/{name}", admin, false},
+	{"POST /api/egress-presets/{name}/reset", admin, false},
 	{"GET /healthz", public, false},
 	{"GET /readyz", public, false},
 	{"GET /docs", public, false},
