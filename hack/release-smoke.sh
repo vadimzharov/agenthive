@@ -698,27 +698,31 @@ check_spec_subset() {
     ' <<<"$response" >/dev/null 2>&1
 }
 
-# exec_check_file runs `test -f <path>` inside a container via kubectl exec
-# and returns one of three outcomes:
-#   "present"  — the file exists (test -f returned 0)
-#   "absent"   — the file does not exist (test -f returned 1)
+# exec_check_file runs a marker-based file check inside a container via
+# kubectl exec and returns one of three outcomes:
+#   "present"  — the file exists (container printed AH_FILE_PRESENT)
+#   "absent"   — the file does not exist (container printed AH_FILE_ABSENT)
 #   "error:<msg>" — the exec itself failed (container missing, pod not
-#                   running, kubectl error, or exit code other than 0/1)
+#                   running, kubectl error, or the output is neither marker)
+# The marker approach avoids conflating exit code 1 (file absent) with exit
+# code 1 from kubectl exec failures (e.g. "container X is not valid").
 # Args: <namespace> <pod> <container> <path>
 exec_check_file() {
     local ns=$1 pod=$2 container=$3 path=$4
-    local output rc
-    output=$(kubectl exec -n "$ns" "$pod" -c "$container" -- test -f "$path" 2>&1) && rc=0 || rc=$?
-    if [[ $rc -eq 0 ]]; then
-        printf 'present'
-    elif [[ $rc -eq 1 ]]; then
-        printf 'absent'
-    else
-        # Sanitise the error message (remove paths, truncate).
-        local msg
-        msg=$(printf '%s' "$output" | sed -E 's|/[^ ]*|/path|g' | tr '\n' ' ' | cut -c1-120)
-        printf 'error:%s' "$msg"
-    fi
+    local out
+    out=$(kubectl exec -n "$ns" "$pod" -c "$container" -- sh -c \
+        'if [ -f "$1" ]; then echo AH_FILE_PRESENT; else echo AH_FILE_ABSENT; fi' \
+        sh "$path" 2>&1)
+    case "$out" in
+        AH_FILE_PRESENT) printf 'present' ;;
+        AH_FILE_ABSENT)  printf 'absent' ;;
+        *)
+            # Sanitise the error message (remove paths, truncate).
+            local msg
+            msg=$(printf '%s' "$out" | sed -E 's|/[^ ]*|/path|g' | tr '\n' ' ' | cut -c1-120)
+            printf 'error:%s' "$msg"
+            ;;
+    esac
 }
 
 check_psa() {
@@ -1021,10 +1025,11 @@ run_capability_row() {
         registry) capability=registry ;;
         terminal) capability=terminal ;;
         web-share) capability=web-share ;;
+        telegram) capability=telegram ;;
         *) fail_row "$row" "$((SECONDS-start))s" "unknown capability selector $field"; return 0 ;;
     esac
     local extra_caps='{}'
-    [[ "$field" == "k8s-sandbox" ]] && extra_caps='{"browser":{"web":{"external":true}}}'
+    [[ "$field" == "k8s-sandbox" ]] && extra_caps='{"browser":{}}'
     payload=$(jq -n --arg name "$PREFIX-$row" --arg agent "$agent" --arg capability "$capability" --argjson extra "$extra_caps" \
         '{name:$name,agentType:$agent,capabilities:({toolbox:{},($capability):{}} + $extra)}')
     if ! instance=$(create_instance "$payload"); then
@@ -1134,6 +1139,19 @@ run_capability_row() {
             ;;
         web-share)
             # No special per-capability check beyond phase=Running and health.
+            ;;
+        telegram)
+            # Check the Telegram skill ConfigMap is mounted in the agent pod.
+            local telegram_pod
+            telegram_pod=$(kubectl get pods -n "hive-$id" -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
+            if [[ -n "$telegram_pod" ]]; then
+                if ! kubectl exec -n "hive-$id" "$telegram_pod" -c agent -- sh -c \
+                    'test -d /home/opencode/.config/opencode/skills/telegram && echo ok' >/dev/null 2>&1; then
+                    fail_row "$row" "$((SECONDS-start))s" 'telegram skill directory not mounted in agent'
+                    cleanup_row_ids "$row"
+                    return 0
+                fi
+            fi
             ;;
     esac
     if ! check_health "$id"; then
@@ -1368,6 +1386,54 @@ check_pod_stable_health() {
         return 1
     fi
     return 0
+}
+
+run_telegram_row() {
+    local row=$1 start=$SECONDS cred_id instance id telegram_pod
+
+    # Create a throwaway env credential with dummy Telegram values.
+    local cred_name="${PREFIX}-telegram-cred"
+    local cred_payload
+    cred_payload=$(jq -n --arg name "$cred_name" \
+        '{name:$name,kind:"env",envValues:{TELEGRAM_BOT_TOKEN:"smoke-test-token",TELEGRAM_CHAT_ID:"smoke-test-chat"}}')
+    cred_id=$(ah_curl_wait -X POST "$AH/api/credentials" \
+        -H 'Content-Type: application/json' --data-binary "$cred_payload" \
+        2>/dev/null | jq -r '.id // empty')
+    if [[ -z "$cred_id" ]]; then
+        fail_row "$row" "$((SECONDS-start))s" 'could not create Telegram env credential'
+        return 0
+    fi
+    register_id "$cred_id"
+
+    # Create an opencode agent with toolbox + telegram and the credential.
+    local payload
+    payload=$(jq -n --arg name "$PREFIX-$row" --arg cred "$cred_id" \
+        '{name:$name,agentType:"opencode",capabilities:{toolbox:{},telegram:{}},envCredentialIds:[$cred]}')
+    if ! instance=$(create_instance "$payload"); then
+        fail_row "$row" "$((SECONDS-start))s" "$(create_failure_detail 'create, wait, or spec check failed')"
+        cleanup_row_ids "$row"
+        return 0
+    fi
+    id=$(jq -r '.spec.id' <<<"$instance")
+    if ! check_health "$id"; then
+        fail_row "$row" "$((SECONDS-start))s" "initial health check failed: $(check_health "$id" 2>&1 || true)"
+        cleanup_row_ids "$row"
+        return 0
+    fi
+
+    # Check the Telegram skill is mounted in the agent pod.
+    telegram_pod=$(kubectl get pods -n "hive-$id" -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
+    if [[ -n "$telegram_pod" ]]; then
+        if ! kubectl exec -n "hive-$id" "$telegram_pod" -c agent -- sh -c \
+            'test -d /home/opencode/.config/opencode/skills/telegram && echo ok' >/dev/null 2>&1; then
+            fail_row "$row" "$((SECONDS-start))s" 'telegram skill directory not mounted in agent'
+            cleanup_row_ids "$row"
+            return 0
+        fi
+    fi
+
+    pass_row "$row" "$((SECONDS-start))s" 'phase=Running, telegram skill mounted'
+    cleanup_row_ids "$row"
 }
 
 run_codeserver_row() {
@@ -2496,6 +2562,7 @@ run_row() {
          create-terminal) run_capability_row "$row_name" terminal ;;
          create-registry) run_capability_row "$row_name" registry ;;
          create-web-share) run_capability_row "$row_name" web-share ;;
+          create-telegram) run_telegram_row "$row_name" ;;
          create-opencode-all-caps) run_all_caps_row "$row_name" opencode ;;
          create-claude-all-caps) run_all_caps_row "$row_name" claude ;;
          create-codex-all-caps) run_all_caps_row "$row_name" codex ;;
@@ -3184,17 +3251,18 @@ v0.5.2")
     unset -f sleep
 
     # ---- exec_check_file self-tests ----
-    # Simulate exec via kubectl override.
-    # Case 1: file present (test -f returns 0)
-    kubectl() { [[ "$*" == *"test -f /path/to/token"* ]] && return 0; return 0; }
+    # Simulate exec via kubectl override. The real exec_check_file captures
+    # stdout+stderr (2>&1) and matches on the marker string.
+    # Case 1: file present (container prints AH_FILE_PRESENT)
+    kubectl() { printf 'AH_FILE_PRESENT'; return 0; }
     assert_eq 'exec_check_file: file present' present "$(exec_check_file ns pod agent /path/to/token)"
 
-    # Case 2: file absent (test -f returns 1)
-    kubectl() { [[ "$*" == *"test -f /path/to/token"* ]] && return 1; return 0; }
+    # Case 2: file absent (container prints AH_FILE_ABSENT)
+    kubectl() { printf 'AH_FILE_ABSENT'; return 0; }
     assert_eq 'exec_check_file: file absent' absent "$(exec_check_file ns pod browser /path/to/token)"
 
-    # Case 3: exec error (exit code 127 — container not valid)
-    kubectl() { printf 'error: container "browser" is not valid: container browser not found' >&2; return 127; }
+    # Case 3: exec error — realistic: rc=1 with "container not valid" on stderr
+    kubectl() { printf 'error: container "browser" is not valid for pod "test-pod"' >&2; return 1; }
     local _ecf_result
     _ecf_result=$(exec_check_file ns pod browser /path/to/token)
     [[ "$_ecf_result" == error:* ]] && {
@@ -3204,7 +3272,7 @@ v0.5.2")
         selftest_fail "exec_check_file: exec error not detected, got: $_ecf_result"
     }
 
-    # Case 4: exec error (exit code 126 — permission denied)
+    # Case 4: exec error (non-marker output with exit 126 — permission denied)
     kubectl() { printf 'permission denied' >&2; return 126; }
     _ecf_result=$(exec_check_file ns pod agent /path/to/token)
     [[ "$_ecf_result" == error:* ]] && {
@@ -3231,13 +3299,17 @@ v0.5.2")
         if [[ "$1" == "get" && "$2" == "namespace" ]]; then return 0; fi
         if [[ "$1" == "get" && "$2" == "pods" ]]; then printf 'sandbox-agent-0'; return 0; fi
         if [[ "$1" == "exec" ]]; then
-            # Find -c <container> arg
+            # Find -c <container> arg (stop at -- which separates kubectl flags from command).
             local c=""
-            shift; while (($#)); do if [[ "$1" == "-c" ]]; then c="$2"; shift 2; else shift; fi; done
+            shift; while (($#)); do
+                [[ "$1" == "--" ]] && break
+                if [[ "$1" == "-c" ]]; then c="$2"; shift 2; else shift; fi
+            done
             case "$c" in
-                agent) return 0 ;; # present
-                browser) return 1 ;; # absent
+                agent) printf 'AH_FILE_PRESENT' ;; # present
+                browser) printf 'AH_FILE_ABSENT' ;; # absent
             esac
+            return 0
         fi
         return 0
     }
@@ -3260,10 +3332,13 @@ v0.5.2")
         if [[ "$1" == "get" && "$2" == "pods" ]]; then printf 'sandbox-agent-0'; return 0; fi
         if [[ "$1" == "exec" ]]; then
             local c=""
-            shift; while (($#)); do if [[ "$1" == "-c" ]]; then c="$2"; shift 2; else shift; fi; done
+            shift; while (($#)); do
+                [[ "$1" == "--" ]] && break
+                if [[ "$1" == "-c" ]]; then c="$2"; shift 2; else shift; fi
+            done
             case "$c" in
-                agent) return 0 ;;
-                browser) printf 'error: container "browser" is not valid: container browser not found' >&2; return 127 ;;
+                agent) printf 'AH_FILE_PRESENT'; return 0 ;;
+                browser) printf 'error: container "browser" is not valid: container browser not found' >&2; return 1 ;;
             esac
         fi
         return 0
@@ -3284,11 +3359,15 @@ v0.5.2")
         if [[ "$1" == "get" && "$2" == "pods" ]]; then printf 'sandbox-agent-0'; return 0; fi
         if [[ "$1" == "exec" ]]; then
             local c=""
-            shift; while (($#)); do if [[ "$1" == "-c" ]]; then c="$2"; shift 2; else shift; fi; done
+            shift; while (($#)); do
+                [[ "$1" == "--" ]] && break
+                if [[ "$1" == "-c" ]]; then c="$2"; shift 2; else shift; fi
+            done
             case "$c" in
-                agent) return 0 ;;
-                browser) return 0 ;; # present (should be absent)
+                agent) printf 'AH_FILE_PRESENT' ;;
+                browser) printf 'AH_FILE_PRESENT' ;; # present (should be absent)
             esac
+            return 0
         fi
         return 0
     }
@@ -3307,7 +3386,7 @@ v0.5.2")
         if [[ "$1" == "get" && "$2" == "namespace" ]]; then return 0; fi
         if [[ "$1" == "get" && "$2" == "pods" ]]; then printf 'sandbox-agent-0'; return 0; fi
         if [[ "$1" == "exec" ]]; then
-            printf 'error: pod sandbox-agent-0 is not running' >&2; return 128
+            printf 'error: pod sandbox-agent-0 is not running' >&2; return 1
         fi
         return 0
     }
@@ -3654,7 +3733,7 @@ main() {
     # Full run (PHASE=all).
     local row
     if [[ "$ROWS" == all ]]; then
-        ROWS='create-opencode-browser-off,create-opencode-browser-on,create-claude-browser-off,create-claude-browser-on,create-codex-browser-off,create-codex-browser-on,create-pi-browser-off,create-pi-browser-on,create-buildkit,create-registry,create-sandbox,create-codeserver,create-terminal,create-task,edit-restart,stop-start,create-empty-settings,upgrade-rerender,update-all,auth-none,auth-local,delete'
+        ROWS='create-opencode-browser-off,create-opencode-browser-on,create-claude-browser-off,create-claude-browser-on,create-codex-browser-off,create-codex-browser-on,create-pi-browser-off,create-pi-browser-on,create-buildkit,create-registry,create-sandbox,create-telegram,create-codeserver,create-terminal,create-task,edit-restart,stop-start,create-empty-settings,upgrade-rerender,update-all,auth-none,auth-local,delete'
     fi
     IFS=, read -r -a selected <<<"$ROWS"
     for row in "${selected[@]}"; do
