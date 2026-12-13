@@ -1288,7 +1288,24 @@ run_all_caps_row() {
         return 0
     fi
 
-    detail="caps: $(jq -r 'join(",")' <<<"$cap_ids")"
+    if [[ "${3:-}" == restricted-no-presets ]]; then
+        local restricted_pod workload reg_host restricted_checks
+        workload=$(jq -r '.spec.workloadName // empty' <<<"$instance")
+        restricted_pod="${workload}-0"
+        restricted_checks=""
+        if check_clone "$id"; then restricted_checks+="clone=PASS, "; else fail_row "$row" "$((SECONDS-start))s" 'clone=FAIL (repo directory/git status)'; cleanup_row_ids "$row"; return 0; fi
+        if kubectl exec -n "hive-$id" "$restricted_pod" -c agent -- sh -c 'curl -fsS -m 5 http://127.0.0.1:7681/ >/dev/null' >/dev/null 2>&1; then restricted_checks+="terminal=PASS, "; else fail_row "$row" "$((SECONDS-start))s" 'terminal=FAIL (ttyd port 7681)'; cleanup_row_ids "$row"; return 0; fi
+        if kubectl exec -n "hive-$id" "$restricted_pod" -c browser -- sh -c 'curl -fsS -m 5 http://127.0.0.1:9222/json/version >/dev/null' >/dev/null 2>&1; then restricted_checks+="browser=PASS, "; else fail_row "$row" "$((SECONDS-start))s" 'browser=FAIL (CDP /json/version)'; cleanup_row_ids "$row"; return 0; fi
+        if kubectl exec -n "hive-$id" "$restricted_pod" -c agent -- sh -c 't=$(cat /var/run/secrets/kubernetes.io/serviceaccount/token) && curl -fsSk -m 5 -H "Authorization: Bearer $t" https://kubernetes.default.svc/api/v1/namespaces/hive-'"$id"'-sandbox/pods >/dev/null' >/dev/null 2>&1; then restricted_checks+="sandbox-kubectl=PASS, "; else fail_row "$row" "$((SECONDS-start))s" 'sandbox-kubectl=FAIL'; cleanup_row_ids "$row"; return 0; fi
+        reg_host=$(kubectl exec -n "hive-$id" "$restricted_pod" -c agent -- printenv REGISTRY_HOST 2>/dev/null || true)
+        if [[ -n "$reg_host" ]] && kubectl exec -n "hive-$id" "$restricted_pod" -c agent -- sh -c 'set -eu; d=$(mktemp -d); trap "rm -rf $d" EXIT; printf smoke >"$d/file"; printf "FROM scratch\\nCOPY file /file\\n" >"$d/Dockerfile"; buildctl --addr "$BUILDKIT_HOST" build --frontend dockerfile.v0 --local context="$d" --local dockerfile="$d" --output "type=image,name=$REGISTRY_HOST/restricted-smoke:check,push=true,registry.insecure=true"' >/dev/null 2>&1; then restricted_checks+="registry-push=PASS, scratch-build=PASS, "; else fail_row "$row" "$((SECONDS-start))s" 'registry-push/scratch-build=FAIL'; cleanup_row_ids "$row"; return 0; fi
+        if kubectl exec -n "hive-$id" "$restricted_pod" -c agent -- sh -c 'if curl -fsS -m 5 https://example.com >/dev/null 2>&1; then exit 1; else exit 0; fi' >/dev/null 2>&1; then restricted_checks+="external-curl=FAIL-closed"; else fail_row "$row" "$((SECONDS-start))s" 'external-curl=FAIL (example.com unexpectedly reachable)'; cleanup_row_ids "$row"; return 0; fi
+        detail="$restricted_checks; "
+    else
+        detail=""
+    fi
+
+    detail+="caps: $(jq -r 'join(",")' <<<"$cap_ids")"
     [[ -n "$skipped" ]] && detail+="$skipped"
     pass_row "$row" "$((SECONDS-start))s" "phase=Running, health OK, $detail"
     cleanup_row_ids "$row"
