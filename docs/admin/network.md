@@ -252,10 +252,8 @@ namespace or pod selector for in-cluster services.
 
 Saving a preset, or changing its Attach mode, applies to the affected
 agents immediately, after a confirmation listing them and the changes.
-No agent restart is needed. Partial failures are listed per agent. AgentHive retries every minute
-(`cmd/agenthive/main.go:511`, calling
-`ReconcileAllAgentEgress`), and the agent's status shows the failure
-(`internal/instances/agentegress.go:92`).
+No agent restart is needed. If applying fails for an agent, the agent's
+status shows the failure and AgentHive keeps retrying it in the background.
 
 When only presets change in an agent edit, **Save** applies them
 immediately with no restart.
@@ -282,8 +280,7 @@ letters, digits, and hyphens; at most 32 names per group,
 On a cluster without Cilium, host-name rules are refused on save and the
 preset editor shows them as unavailable. If Cilium is removed after a preset with host names is saved, the preset
 is marked **Invalid: host names need Cilium (not detected)**; its host
-rules stop applying, and it cannot be newly attached
-(`internal/instances/agentegress.go:168`).
+rules stop applying, and it cannot be newly attached.
 
 The **Network** page shows a Cilium detection status line next to the
 egress switch.
