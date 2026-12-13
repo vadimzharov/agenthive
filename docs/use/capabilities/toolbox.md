@@ -28,6 +28,8 @@ capability** and select **Toolbox**.
 
 **Configure** on the Toolbox row lets you pick:
 
+![Toolbox image picker listing the tools that Developer, Minimal and Kubernetes include](../../images/toolbox-image-picker.png)
+
 - **Toolbox image**: from the images an admin configured on
   [the Harness page](../../admin/harness-page.md#toolbox).
 - **Delivery method**:

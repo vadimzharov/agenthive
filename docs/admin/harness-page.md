@@ -175,7 +175,7 @@ these marks the affected agents Update available."
 
 ## Toolbox
 
-![Toolbox tab — images table and Agent runtime](../images/harness-toolbox.png)
+![Toolbox tab with the Developer, Minimal and Kubernetes images and the tools each provides](../images/harness-toolbox.png)
 
 The **Toolbox** tab shows the agent-tools images table: Name, Repository,
 Tag, Description (shown to owners), **Tools provided**, Used by (number of

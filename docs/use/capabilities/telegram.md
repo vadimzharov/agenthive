@@ -57,6 +57,8 @@ step. The agent must have both the Telegram capability and the credential
 attached; creating or saving without the required keys is refused with an
 error that names the missing keys.
 
+![Capabilities step with Telegram added and the two missing credential keys named on its row](../../images/telegram-capability.png)
+
 Detaching the credential from an agent that still has Telegram is refused
 too. Remove the capability in the same edit, or before it.
 

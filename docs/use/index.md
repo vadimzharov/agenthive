@@ -93,6 +93,10 @@ Choose the mode first:
 - **Task**: you give it instructions, it runs to completion, and you read
   the output.
 
+### Start from a built-in template
+
+To start quickly, choose **From template** instead of **Blank** and pick one of the four built-in templates: **Developer** (an opencode agent for a repository), **Orchestrator** (a Claude Code agent that creates child agents), **K8s triage** (a read-only Kubernetes investigation task), or **AgentHive helper** (an agent that answers questions from this install's documentation). Fill in the open fields the template asks for and click **Create**. See [Templates](templates.md#built-in-templates) for details.
+
 ## Work with your agents
 
 - [Agents and the Hive view](agents.md): the list of your agents, what
