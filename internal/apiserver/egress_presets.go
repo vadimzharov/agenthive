@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"net/http"
 	"net/netip"
+	"sort"
 	"strings"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/egresspresetseeds"
 	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -20,32 +22,6 @@ func (s *Server) reconcileEgressPresets(ctx context.Context) {
 	if s.provisioner != nil {
 		s.provisioner.ReconcileAllAgentEgress(ctx)
 	}
-}
-
-func builtInEgressPreset(name, namespace string) *v1alpha1.EgressPreset {
-	var cidrs []string
-	switch name {
-	case "unrestricted":
-		cidrs = []string{"0.0.0.0/0", "::/0"}
-	case "internet-only":
-		cidrs = []string{"0.0.0.0/0", "::/0"}
-	default:
-		return nil
-	}
-	for i, cidr := range cidrs {
-		except := []string(nil)
-		if name == "internet-only" && i == 0 {
-			except = []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "169.254.0.0/16"}
-		}
-		if name == "internet-only" && i == 1 {
-			except = []string{"fc00::/7", "fe80::/10"}
-		}
-		returnPreset := &v1alpha1.EgressPreset{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name}, Spec: v1alpha1.EgressPresetSpec{DisplayName: map[string]string{"internet-only": "Internet only", "unrestricted": "Unrestricted"}[name], Attach: "optional", Egress: []networkingv1.NetworkPolicyEgressRule{{To: []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: cidr, Except: except}}}}}}}
-		if i == 0 {
-			return returnPreset
-		}
-	}
-	return nil
 }
 
 func (s *Server) egressClient(w http.ResponseWriter) (client.Client, string, bool) {
@@ -107,7 +83,12 @@ func (s *Server) handleCreateEgressPreset(w http.ResponseWriter, r *http.Request
 		return
 	}
 	s.reconcileEgressPresets(r.Context())
-	writeJSON(w, 201, item)
+	warnings, err := s.egressPresetWarnings(r.Context(), &item)
+	if err != nil {
+		writeError(w, 500, err)
+		return
+	}
+	writeJSON(w, 201, egressPresetResponse{Preset: item, Warnings: warnings})
 }
 func (s *Server) handleUpdateEgressPreset(w http.ResponseWriter, r *http.Request) {
 	var item v1alpha1.EgressPreset
@@ -144,7 +125,12 @@ func (s *Server) handleUpdateEgressPreset(w http.ResponseWriter, r *http.Request
 		return
 	}
 	s.reconcileEgressPresets(r.Context())
-	writeJSON(w, 200, item)
+	warnings, err := s.egressPresetWarnings(r.Context(), &item)
+	if err != nil {
+		writeError(w, 500, err)
+		return
+	}
+	writeJSON(w, 200, egressPresetResponse{Preset: item, Warnings: warnings})
 }
 func (s *Server) handleDeleteEgressPreset(w http.ResponseWriter, r *http.Request) {
 	c, ns, ok := s.egressClient(w)
@@ -203,13 +189,16 @@ func (s *Server) handleResetEgressPreset(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	desired := builtInEgressPreset(r.PathValue("name"), ns)
-	if desired == nil {
+	name := r.PathValue("name")
+	known := false
+	for _, builtin := range egresspresetseeds.Builtins(ns) {
+		known = known || builtin.Name == name
+	}
+	if !known {
 		writeError(w, 404, fmt.Errorf("no built-in egress preset named %q", r.PathValue("name")))
 		return
 	}
-	var live v1alpha1.EgressPreset
-	if err := c.Get(r.Context(), types.NamespacedName{Namespace: ns, Name: desired.Name}, &live); err != nil {
+	if err := egresspresetseeds.Reset(r.Context(), c, ns, name); err != nil {
 		if apierrors.IsNotFound(err) {
 			writeError(w, 404, err)
 		} else {
@@ -217,9 +206,13 @@ func (s *Server) handleResetEgressPreset(w http.ResponseWriter, r *http.Request)
 		}
 		return
 	}
-	live.Spec = desired.Spec
-	if err := c.Update(r.Context(), &live); err != nil {
-		writeError(w, 500, err)
+	var live v1alpha1.EgressPreset
+	if err := c.Get(r.Context(), types.NamespacedName{Namespace: ns, Name: name}, &live); err != nil {
+		if apierrors.IsNotFound(err) {
+			writeError(w, 404, err)
+		} else {
+			writeError(w, 500, err)
+		}
 		return
 	}
 	s.reconcileEgressPresets(r.Context())
@@ -237,9 +230,6 @@ func validateEgressPreset(r *http.Request, c client.Client, p *v1alpha1.EgressPr
 		return fmt.Errorf("hosts are reserved until Cilium FQDN support is available")
 	}
 	for _, rule := range p.Spec.Egress {
-		if len(rule.To) == 0 {
-			return fmt.Errorf("egress rules must specify at least one destination")
-		}
 		for _, peer := range rule.To {
 			if peer.IPBlock != nil {
 				prefix, err := netip.ParsePrefix(peer.IPBlock.CIDR)
@@ -257,4 +247,88 @@ func validateEgressPreset(r *http.Request, c client.Client, p *v1alpha1.EgressPr
 	}
 	probe := &networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Name: "egress-preset-validation", Namespace: p.Namespace}, Spec: networkingv1.NetworkPolicySpec{PodSelector: metav1.LabelSelector{}, PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeEgress}, Egress: p.Spec.Egress}}
 	return c.Create(r.Context(), probe, &client.CreateOptions{DryRun: []string{metav1.DryRunAll}})
+}
+
+type egressPresetResponse struct {
+	Preset   v1alpha1.EgressPreset `json:"preset"`
+	Warnings []string              `json:"warnings"`
+}
+
+func (s *Server) egressPresetWarnings(ctx context.Context, preset *v1alpha1.EgressPreset) ([]string, error) {
+	_, cilium, err := s.provisioner.NetworkPolicySettings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return warningsForEgressPreset(preset, cilium), nil
+}
+
+func warningsForEgressPreset(preset *v1alpha1.EgressPreset, cilium bool) []string {
+	warnings := map[string]bool{}
+	private := []netip.Prefix{}
+	if cilium {
+		for _, cidr := range []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "169.254.0.0/16", "fc00::/7", "fe80::/10"} {
+			p, _ := netip.ParsePrefix(cidr)
+			private = append(private, p)
+		}
+	}
+	for _, rule := range preset.Spec.Egress {
+		if len(rule.To) == 0 {
+			warnings["An empty to list allows egress to every destination."] = true
+		}
+		for _, peer := range rule.To {
+			if peer.IPBlock != nil && cilium {
+				if p, e := netip.ParsePrefix(peer.IPBlock.CIDR); e == nil {
+					for _, restricted := range private {
+						if p.Contains(restricted.Addr()) || restricted.Contains(p.Addr()) {
+							warnings["On Cilium, IP ranges never match cluster pods or nodes."] = true
+							break
+						}
+					}
+				}
+			}
+			if peer.NamespaceSelector != nil {
+				if namespaceSelectorMaySelectHive(peer.NamespaceSelector) {
+					warnings["This namespace selector can include hive-* agent namespaces."] = true
+				}
+				if len(peer.NamespaceSelector.MatchLabels) == 0 && len(peer.NamespaceSelector.MatchExpressions) == 0 && peer.PodSelector == nil {
+					warnings["This peer selects every pod in every namespace."] = true
+				}
+			}
+			if peer.NamespaceSelector == nil && peer.PodSelector == nil && peer.IPBlock == nil {
+				warnings["An empty peer selects every destination."] = true
+			}
+		}
+	}
+	out := make([]string, 0, len(warnings))
+	for warning := range warnings {
+		out = append(out, warning)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func namespaceSelectorMaySelectHive(selector *metav1.LabelSelector) bool {
+	const nameLabel = "kubernetes.io/metadata.name"
+	if exact, ok := selector.MatchLabels[nameLabel]; ok {
+		return strings.HasPrefix(exact, "hive-")
+	}
+	for _, expression := range selector.MatchExpressions {
+		if expression.Key != nameLabel {
+			continue
+		}
+		switch expression.Operator {
+		case metav1.LabelSelectorOpIn:
+			for _, value := range expression.Values {
+				if strings.HasPrefix(value, "hive-") {
+					return true
+				}
+			}
+			return false
+		case metav1.LabelSelectorOpDoesNotExist:
+			return false // namespace name is a standard namespace label
+		case metav1.LabelSelectorOpNotIn, metav1.LabelSelectorOpExists:
+			return true
+		}
+	}
+	return true
 }

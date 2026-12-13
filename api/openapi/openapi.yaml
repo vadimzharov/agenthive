@@ -64,7 +64,11 @@ paths:
           application/json:
             schema: {$ref: "#/components/schemas/EgressPreset"}
       responses:
-        "201": {description: Created}
+        "201":
+          description: Created with validation warnings, when applicable.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/EgressPresetResponse"}
         "401": {description: Request failed}
         "403": {description: Request failed}
         "409": {description: Request failed}
@@ -99,7 +103,11 @@ paths:
           application/json:
             schema: {$ref: "#/components/schemas/EgressPreset"}
       responses:
-        "200": {description: Updated}
+        "200":
+          description: Updated with validation warnings, when applicable.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/EgressPresetResponse"}
         "400": {description: Request failed}
         "401": {description: Request failed}
         "403": {description: Request failed}
@@ -10808,6 +10816,15 @@ components:
           items: { $ref: "#/components/schemas/KubernetesCondition" }
         newerBuiltInAvailable: { type: boolean }
       required: [name, displayName, attach]
+      additionalProperties: false
+    EgressPresetResponse:
+      type: object
+      properties:
+        preset: { $ref: "#/components/schemas/EgressPreset" }
+        warnings:
+          type: array
+          items: { type: string }
+      required: [preset, warnings]
       additionalProperties: false
     NetworkPolicyEgressRule:
       type: object
