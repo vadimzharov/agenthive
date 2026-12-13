@@ -10,6 +10,7 @@ import (
 	networkingv1 "k8s.io/api/networking/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	k8sfake "k8s.io/client-go/kubernetes/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
@@ -28,6 +29,32 @@ func TestEgressPoliciesFailed(t *testing.T) {
 				t.Fatalf("got %t, want %t", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestRemoveBuildkitdPolicyEgress(t *testing.T) {
+	policy := &networkingv1.NetworkPolicy{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "hive-test-build", Name: "hive-test-buildkitd-network-policy"},
+		Spec: networkingv1.NetworkPolicySpec{
+			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress, networkingv1.PolicyTypeEgress},
+			Ingress:     []networkingv1.NetworkPolicyIngressRule{{}},
+			Egress:      []networkingv1.NetworkPolicyEgressRule{{}},
+		},
+	}
+	kube := k8sfake.NewSimpleClientset(policy)
+	p := NewProvisioner(kube, nil, nil, nil, nil, nil, nil, nil, ProvisionerConfig{}, nil)
+	if err := p.removeBuildkitdPolicyEgress(context.Background(), policy.Namespace, policy.Name); err != nil {
+		t.Fatal(err)
+	}
+	got, err := kube.NetworkingV1().NetworkPolicies(policy.Namespace).Get(context.Background(), policy.Name, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Spec.Egress) != 0 || len(got.Spec.PolicyTypes) != 1 || got.Spec.PolicyTypes[0] != networkingv1.PolicyTypeIngress {
+		t.Fatalf("policy after patch = types %v, egress %v; want ingress only", got.Spec.PolicyTypes, got.Spec.Egress)
+	}
+	if len(got.Spec.Ingress) != 1 {
+		t.Fatalf("ingress rules changed: %v", got.Spec.Ingress)
 	}
 }
 

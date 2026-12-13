@@ -310,6 +310,11 @@ func (p *Provisioner) applyEgress(ctx context.Context, spec StoredSpec) error {
 	wantedCNP := map[string]*unstructured.Unstructured{}
 	unappliedHostCapabilities := map[string]bool{}
 	if mode == "restricted" {
+		if len(spec.Capabilities["buildkit"]) > 0 && string(spec.Capabilities["buildkit"]) != "null" {
+			if err := p.removeBuildkitdPolicyEgress(ctx, spec.Namespace+"-build", spec.Namespace+"-buildkitd-network-policy"); err != nil {
+				return err
+			}
+		}
 		presets := map[string][]networkingv1.NetworkPolicyEgressRule{}
 		presetHosts := map[string][]v1alpha1.EgressPresetHost{}
 		var allPresets []v1alpha1.EgressPreset
@@ -475,6 +480,49 @@ func (p *Provisioner) applyEgress(ctx context.Context, spec StoredSpec) error {
 		})
 	}
 	return nil
+}
+
+// removeBuildkitdPolicyEgress removes the chart's legacy allow-all egress rule
+// when Restricted mode is applied. NetworkPolicies are additive, so leaving
+// that rule in place would bypass the build namespace's selected presets.
+func (p *Provisioner) removeBuildkitdPolicyEgress(ctx context.Context, namespace, name string) error {
+	policies := p.k8s.NetworkingV1().NetworkPolicies(namespace)
+	policy, err := policies.Get(ctx, name, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if len(policy.Spec.Egress) == 0 && !containsPolicyType(policy.Spec.PolicyTypes, networkingv1.PolicyTypeEgress) {
+		return nil
+	}
+	policy.Spec.Egress = nil
+	policy.Spec.PolicyTypes = filterPolicyType(policy.Spec.PolicyTypes, networkingv1.PolicyTypeEgress)
+	if _, err := policies.Update(ctx, policy, metav1.UpdateOptions{}); err != nil {
+		return fmt.Errorf("removing legacy buildkitd egress policy %s/%s: %w", namespace, name, err)
+	}
+	log.Printf("removed legacy allow-all egress from buildkitd NetworkPolicy %s/%s", namespace, name)
+	return nil
+}
+
+func containsPolicyType(types []networkingv1.PolicyType, want networkingv1.PolicyType) bool {
+	for _, typ := range types {
+		if typ == want {
+			return true
+		}
+	}
+	return false
+}
+
+func filterPolicyType(types []networkingv1.PolicyType, omit networkingv1.PolicyType) []networkingv1.PolicyType {
+	filtered := make([]networkingv1.PolicyType, 0, len(types))
+	for _, typ := range types {
+		if typ != omit {
+			filtered = append(filtered, typ)
+		}
+	}
+	return filtered
 }
 
 func resolveKubeAPIServerIPs(ctx context.Context, host string) ([]netip.Prefix, error) {
