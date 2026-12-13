@@ -39,7 +39,11 @@ export function EgressPresetsTable({ presets, onEdit, onDelete, onReset }) {
             const spec = preset.spec || preset;
             const invalid = presetIsInvalid(preset);
             const condition = presetCondition(preset);
-            const users = preset.usedBy || preset.agents || [];
+            const users = Array.isArray(preset.usedBy)
+              ? preset.usedBy
+              : Array.isArray(preset.agents)
+                ? preset.agents
+                : null;
             const summaries = presetRuleSummaries(preset);
 
             return (
@@ -94,7 +98,11 @@ export function EgressPresetsTable({ presets, onEdit, onDelete, onReset }) {
                   </div>
                 </Td>
                 <Td className="text-sm text-muted-foreground">
-                  {users.length ? users.join(", ") : "—"}
+                  {users === null
+                    ? "Not reported"
+                    : users.length
+                      ? users.join(", ")
+                      : "—"}
                 </Td>
                 <Td>
                   <div className="flex justify-end gap-1">
