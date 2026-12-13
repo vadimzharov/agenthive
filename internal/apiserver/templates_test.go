@@ -15,10 +15,12 @@ import (
 	"github.com/vadimzharov/agenthive/internal/credentials"
 	"github.com/vadimzharov/agenthive/internal/instances"
 	corev1 "k8s.io/api/core/v1"
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/yaml"
 )
 
 func TestTemplateDecodeRejectsInvalidShape(t *testing.T) {
@@ -63,13 +65,38 @@ func TestTemplateCredentialNeedCRDBoundsAndDecoderBounds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, bound := range []string{"maxItems: 5", "maxItems: 10", "maxItems: 20", "maxLength: 40", "maxLength: 80", "maxLength: 253", "maxLength: 300", "pattern: '^[a-z0-9][a-z0-9-]*$'"} {
-		if !strings.Contains(string(crd), bound) {
-			t.Errorf("CRD is missing %q", bound)
+	var definition apiextensionsv1.CustomResourceDefinition
+	if err := yaml.Unmarshal(crd, &definition); err != nil {
+		t.Fatal(err)
+	}
+	props := definition.Spec.Versions[0].Schema.OpenAPIV3Schema.Properties["spec"].Properties
+	parameters := props["parameters"]
+	if parameters.MaxItems == nil || *parameters.MaxItems != 5 {
+		t.Error("CRD does not cap parameters at five")
+	}
+	parameterProps := parameters.Items.Schema.Properties
+	needs := parameterProps["needs"]
+	if needs.MinItems == nil || *needs.MinItems != 1 || needs.MaxItems == nil || *needs.MaxItems != 10 {
+		t.Error("CRD does not bound credential needs to 1..10")
+	}
+	needProps := needs.Items.Schema.Properties
+	assertLength := func(name string, min, max int64) {
+		t.Helper()
+		p := needProps[name]
+		if (min > 0 && (p.MinLength == nil || *p.MinLength != min)) || p.MaxLength == nil || *p.MaxLength != max {
+			t.Errorf("CRD field %s length bounds = (%v, %v), want (%d, %d)", name, p.MinLength, p.MaxLength, min, max)
 		}
 	}
-	if !strings.Contains(string(crd), "items: {type: string, minLength: 1, maxLength: 253}") {
-		t.Fatal("CRD does not bound each credential key name")
+	assertLength("id", 1, 40)
+	assertLength("label", 1, 80)
+	assertLength("envVar", 0, 253)
+	assertLength("help", 0, 300)
+	if got := needProps["id"].Pattern; got != "^[a-z0-9][a-z0-9-]*$" {
+		t.Errorf("CRD id pattern = %q", got)
+	}
+	anyKeys := needProps["anyKeys"]
+	if anyKeys.MaxItems == nil || *anyKeys.MaxItems != 20 || anyKeys.Items.Schema.MinLength == nil || *anyKeys.Items.Schema.MinLength != 1 || anyKeys.Items.Schema.MaxLength == nil || *anyKeys.Items.Schema.MaxLength != 253 {
+		t.Error("CRD does not bound each credential key name and list length")
 	}
 	cases := []string{
 		`{"name":"x","instance":{"agentType":"claude"},"parameters":[{"field":"credentials","needs":[{"id":"Bad_ID","label":"Key","kind":"env","anyKeys":["K"]}]}]}`,
