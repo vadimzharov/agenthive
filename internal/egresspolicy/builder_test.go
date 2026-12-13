@@ -92,7 +92,7 @@ func TestHostPresetBuildsCiliumFQDNPolicy(t *testing.T) {
 
 func TestCapabilityHostCiliumPolicyIncludesDNSProxy(t *testing.T) {
 	req := egressrequirements.Requirement{Capability: "telegram", Workload: egressrequirements.AgentWorkload, Target: egressrequirements.Target{Kind: egressrequirements.HostTarget, Host: "api.telegram.org"}, Ports: []egressrequirements.Port{{Protocol: corev1.ProtocolTCP, Port: 443}}}
-	cidr := egressrequirements.Requirement{Capability: "telegram", Workload: egressrequirements.AgentWorkload, Target: egressrequirements.Target{Kind: egressrequirements.CIDRTarget, CIDRs: []netip.Prefix{netip.MustParsePrefix("192.0.2.1/32")}}, Ports: []egressrequirements.Port{{Protocol: corev1.ProtocolTCP, Port: 443}}}
+	cidr := egressrequirements.Requirement{Capability: "telegram", Workload: egressrequirements.AgentWorkload, Target: egressrequirements.Target{Kind: egressrequirements.CIDRTarget, CIDR: func() *netip.Prefix { p := netip.MustParsePrefix("192.0.2.1/32"); return &p }()}, Ports: []egressrequirements.Port{{Protocol: corev1.ProtocolTCP, Port: 443}}}
 	_, policies, err := BuildObjects(Input{Namespace: "hive-test", Cilium: true, Capabilities: []egressrequirements.Requirement{req, cidr}})
 	if err != nil {
 		t.Fatal(err)
