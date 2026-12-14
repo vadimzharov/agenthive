@@ -13,6 +13,12 @@ export const TIMEOUT_OPTIONS = [
 // Default timeout: 60 minutes.
 export const DEFAULT_TIMEOUT = 3600;
 
+export function taskSourceLabel(requestedBy) {
+  return typeof requestedBy === "string" && requestedBy.startsWith("webhook:")
+    ? "Started by webhook"
+    : "";
+}
+
 // Task status colors for chips and badges.
 export const STATUS_STYLES = {
   Queued: "bg-zinc-800 text-zinc-300",

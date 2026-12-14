@@ -4,7 +4,7 @@ import { Button } from "./ui/button";
 import { api } from "../lib/api";
 import { formatDuration, formatShortTime, formatLocalTime } from "../lib/taskTimes";
 import { DOCS } from "../lib/docsLinks";
-import { STATUS_STYLES, formatTaskDuration, stripAnsi } from "../lib/taskHelpers";
+import { STATUS_STYLES, formatTaskDuration, stripAnsi, taskSourceLabel } from "../lib/taskHelpers";
 import { canContinueTask } from "../lib/taskActions";
 import { HandoffBadge, HandoffPanel } from "./handoffs/HandoffPanel";
 
@@ -231,6 +231,7 @@ export function TasksTab({ instance, onRunTask, onRefresh, definition }) {
                   <Clock className="h-3 w-3 text-zinc-400 shrink-0" />
                   <span className="text-xs font-medium truncate">{task.preview || task.id.slice(0, 8)}</span>
                   <HandoffBadge handoff={task.handoff} />
+                  {taskSourceLabel(task.requestedBy) && <span className="text-[10px] text-accent">Started by webhook</span>}
                 </div>
                 <div className="flex items-center justify-between mt-1">
                   <span className="text-[10px] text-muted-foreground">
@@ -273,6 +274,7 @@ export function TasksTab({ instance, onRunTask, onRefresh, definition }) {
                     {statusIcon}
                   <span className="text-xs font-medium truncate">{task.preview || task.id.slice(0, 8)}</span>
                   <HandoffBadge handoff={task.handoff} />
+                  {taskSourceLabel(task.requestedBy) && <span className="text-[10px] text-accent">Started by webhook</span>}
                   </div>
                   {task.continuedFrom && <button type="button" className="ml-5 block text-[10px] text-accent hover:underline" onClick={(e) => { e.stopPropagation(); const parent = tasks.find((item) => item.id === task.continuedFrom); if (parent) handleSelectTask(parent); }}>Continued from {task.continuedFrom.slice(0, 8)}</button>}
                   <div className="flex items-center justify-between mt-1">
