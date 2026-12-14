@@ -44,6 +44,7 @@ helm upgrade agenthive ... -n $AH_NAMESPACE --reuse-values --set auth.mode=local
 export ADMIN_PASSWORD=$($KUBECTL -n $AH_NAMESPACE get secret agenthive-initial-admin -o jsonpath='{.data.password}' | base64 -d)
 $S/seed.sh local                 # 3. users alice and bob, credentials, repositories, skills, agents
 node $S/capture.mjs local        # 4. pages, the create dialog, the agent page, Harness
+node $S/capture.mjs local new-env-bundle settings-agent-resources api-keys
 
 $S/seed.sh queue-tasks           # 5. a long task running on web-app, one queued, one cancelled
 node $S/capture.mjs tasks        #    within the long task's 150 seconds
@@ -62,6 +63,8 @@ $S/seed.sh templates && node $S/capture.mjs templates           # 8. Agent Templ
 
 helm upgrade ... --reuse-values --set auth.mode=none             # 9. back to none mode
 node $S/capture.mjs none 10-none-mode                            # 10.
+node $S/capture.mjs images               # Images recipes and editor (auth.mode=none)
+node $S/capture.mjs none harness-image-override # Harness agent image override
 ```
 
 `node capture.mjs <phase> <shot> ...` retakes single shots. `seed.sh call
@@ -71,6 +74,10 @@ web-app's remote browser between tries).
 
 Look at every PNG before committing: the guard only knows the strings you
 gave it.
+
+The v0.8.5 UI shots are scripted above: `images-recipes`,
+`images-recipe-editor`, `harness-image-override`, `new-env-bundle`,
+`settings-agent-resources`, and `api-keys`.
 
 ## Not scripted
 
