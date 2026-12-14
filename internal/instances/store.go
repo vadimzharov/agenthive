@@ -516,7 +516,7 @@ func (s *Store) ListWebhookSpecs(ctx context.Context, webhookID string) ([]Store
 // MarkWebhookProvisionFailed records a terminal task state when reconciliation
 // has failed before the task Job could report its own status.
 func (s *Store) MarkWebhookProvisionFailed(ctx context.Context, id string, at time.Time) error {
-	cr, err := s.getCR(ctx, id)
+	cr, err := s.GetCR(ctx, id)
 	if err != nil {
 		return err
 	}

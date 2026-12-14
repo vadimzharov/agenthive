@@ -25,6 +25,8 @@ func (p *Provisioner) SweepWebhookAgents(ctx context.Context, webhookID string, 
 		if spec.StatusPhase == "Failed" && spec.TaskStatus != "Failed" {
 			if err := p.store.MarkWebhookProvisionFailed(ctx, spec.ID, now); err == nil {
 				timedOut = append(timedOut, spec.ID)
+			} else {
+				log.Printf("webhook cleanup: recording failed provisioning for %s: %v", spec.ID, err)
 			}
 		}
 		if spec.TaskStatus == "Failed" && spec.TaskTimeoutSeconds > 0 && p.taskJobExceededDeadline(ctx, spec) {

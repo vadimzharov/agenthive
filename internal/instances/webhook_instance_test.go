@@ -52,6 +52,18 @@ func TestWebhookSweepCompletesFailedProvisioning(t *testing.T) {
 	if _, err := p.store.updateStatus(ctx, cr); err != nil {
 		t.Fatal(err)
 	}
+	if check, err := p.store.GetByID(ctx, spec.ID); err != nil || check.StatusPhase != "Failed" {
+		t.Fatalf("failed phase was not available to sweep: status=%v phase=%q err=%v", check, func() string {
+			if check == nil {
+				return ""
+			}
+			return check.StatusPhase
+		}(), err)
+	}
+	listed, err := p.store.ListWebhookSpecs(ctx, spec.WebhookID)
+	if err != nil || len(listed) != 1 || listed[0].StatusPhase != "Failed" || listed[0].TaskStatus != "Running" {
+		t.Fatalf("failed webhook record missing from sweep list: records=%+v err=%v", listed, err)
+	}
 	finishedAt := time.Now().UTC()
 	p.SweepWebhookAgents(ctx, spec.WebhookID, finishedAt)
 	got, err := p.store.GetByID(ctx, spec.ID)
