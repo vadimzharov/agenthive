@@ -871,10 +871,14 @@ type UpdateRequest struct {
 	// with the previous plain string (where "" meant "keep current").
 	IngressHost *string `json:"ingressHost,omitempty"`
 
-	ResourceRequestsCPU    string `json:"resourceRequestsCpu"`
-	ResourceRequestsMemory string `json:"resourceRequestsMemory"`
-	ResourceLimitsMemory   string `json:"resourceLimitsMemory"`
-	ResourceLimitsCPU      string `json:"resourceLimitsCpu"`
+	ResourceRequestsCPU           string `json:"resourceRequestsCpu"`
+	ResourceRequestsMemory        string `json:"resourceRequestsMemory"`
+	ResourceLimitsMemory          string `json:"resourceLimitsMemory"`
+	ResourceLimitsCPU             string `json:"resourceLimitsCpu"`
+	resourceRequestsCPUPresent    bool
+	resourceRequestsMemoryPresent bool
+	resourceLimitsCPUPresent      bool
+	resourceLimitsMemoryPresent   bool
 
 	ServerPassword string `json:"serverPassword,omitempty"`
 
@@ -914,6 +918,13 @@ type UpdateRequest struct {
 	// id. On update, a key with an object merges that capability's settings;
 	// a key with `null` removes the capability entirely.
 	Capabilities map[string]json.RawMessage `json:"capabilities,omitempty"`
+}
+
+func updateResourceField(value, current string, present bool) string {
+	if present {
+		return value
+	}
+	return firstNonEmpty(value, current)
 }
 
 // Phase is the coarse lifecycle state reported to the UI. Always computed

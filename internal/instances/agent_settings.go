@@ -161,11 +161,60 @@ type AgentSettingsStore struct {
 	// instanceDefaults.runtimeImage -- see SetDefaultRuntimeImage.
 	defaultRuntimeRepository string
 	defaultRuntimeTag        string
+	defaultAgentResources    string
 }
 
 // SetDefinitionClient makes seeded, validated definitions the default source
 // for built-in agent images and resource requests.
 func (s *AgentSettingsStore) SetDefinitionClient(c client.Client) { s.definitions = c }
+
+func (s *AgentSettingsStore) SetDefaultAgentResourcesJSON(raw string) {
+	s.defaultAgentResources = strings.TrimSpace(raw)
+}
+
+// SeedAgentDefinitionResources applies chart values once; after the key
+// exists, the live ConfigMap is the authoritative source.
+func (s *AgentSettingsStore) SeedAgentDefinitionResources(ctx context.Context) error {
+	if s.defaultAgentResources == "" {
+		return nil
+	}
+	seed := map[string]AgentDefinitionResources{}
+	if err := json.Unmarshal([]byte(s.defaultAgentResources), &seed); err != nil {
+		return fmt.Errorf("decoding chart agent resource defaults: %w", err)
+	}
+	for id, value := range seed {
+		for name, q := range map[string]string{"requestsCpu": value.RequestsCPU, "requestsMemory": value.RequestsMemory, "limitsCpu": value.LimitsCPU, "limitsMemory": value.LimitsMemory} {
+			if q != "" {
+				if _, err := resource.ParseQuantity(q); err != nil {
+					return fmt.Errorf("chart agent resource default %s.%s: %w", id, name, err)
+				}
+			}
+		}
+		if s.definitions != nil {
+			var d v1alpha1.AgentDefinition
+			if err := s.definitions.Get(ctx, types.NamespacedName{Namespace: s.namespace, Name: id}, &d); apierrors.IsNotFound(err) {
+				log.Printf("agent resource defaults: retaining chart seed for unknown definition %q", id)
+			} else if err != nil {
+				return err
+			}
+		}
+	}
+	return s.updateConfigMapDataWithError(ctx, func(data map[string]string) error {
+		if data[agentDefinitionSettingsKey] != "" {
+			return nil
+		}
+		all := map[string]AgentDefinitionSettings{}
+		for id, resources := range seed {
+			all[id] = AgentDefinitionSettings{Resources: resources}
+		}
+		raw, err := json.Marshal(all)
+		if err != nil {
+			return err
+		}
+		data[agentDefinitionSettingsKey] = string(raw)
+		return nil
+	})
+}
 
 func (s *AgentSettingsStore) definitionDefaults(ctx context.Context, t AgentType) (image, tag, cpu, memory, limit string, display string) {
 	d, ok := agentseeds.CanonicalSeed(string(t))
@@ -444,6 +493,23 @@ func (s *AgentSettingsStore) GetResourceDefaults(ctx context.Context, agentType 
 // panel's Agent resources tile fetches in one call.
 func (s *AgentSettingsStore) GetAllResourceDefaults(ctx context.Context) ([]AgentResourceDefault, error) {
 	types := s.settingAgentTypes()
+	if s.definitions != nil {
+		var defs v1alpha1.AgentDefinitionList
+		if err := s.definitions.List(ctx, &defs, client.InNamespace(s.namespace)); err != nil {
+			return nil, err
+		}
+		seen := map[AgentType]bool{}
+		for _, t := range types {
+			seen[t] = true
+		}
+		for _, d := range defs.Items {
+			id := AgentType(d.Name)
+			if !seen[id] {
+				types = append(types, id)
+				seen[id] = true
+			}
+		}
+	}
 	out := make([]AgentResourceDefault, 0, len(types))
 	definitionSettings, err := s.GetAgentDefinitionSettings(ctx)
 	if err != nil {
@@ -506,6 +572,28 @@ func (s *AgentSettingsStore) GetAgentDefinitionResourceSettings(ctx context.Cont
 		return AgentDefinitionResources{}, err
 	}
 	return all[id].Resources, nil
+}
+
+// GetEffectiveDefinitionResources returns fleet overrides over the selected
+// definition's resource block. Empty fields fall through independently.
+func (s *AgentSettingsStore) GetEffectiveDefinitionResources(ctx context.Context, id string) (AgentDefinitionResources, error) {
+	base := AgentDefinitionResources{}
+	if s.definitions != nil {
+		var d v1alpha1.AgentDefinition
+		if err := s.definitions.Get(ctx, types.NamespacedName{Namespace: s.namespace, Name: id}, &d); err == nil {
+			base = AgentDefinitionResources{RequestsCPU: quantityText(d.Spec.Resources.Requests, corev1.ResourceCPU), RequestsMemory: quantityText(d.Spec.Resources.Requests, corev1.ResourceMemory), LimitsCPU: quantityText(d.Spec.Resources.Limits, corev1.ResourceCPU), LimitsMemory: quantityText(d.Spec.Resources.Limits, corev1.ResourceMemory)}
+		}
+	} else {
+		_, _, base.RequestsCPU, base.RequestsMemory, base.LimitsMemory, _ = s.definitionDefaults(ctx, AgentType(id))
+	}
+	base.RequestsCPU = firstNonEmpty(base.RequestsCPU, defaultAgentRequestsCPU)
+	base.RequestsMemory = firstNonEmpty(base.RequestsMemory, defaultAgentRequestsMemory)
+	base.LimitsMemory = firstNonEmpty(base.LimitsMemory, defaultAgentLimitsMemory)
+	fleet, err := s.GetAgentDefinitionResourceSettings(ctx, id)
+	if err != nil {
+		return AgentDefinitionResources{}, err
+	}
+	return AgentDefinitionResources{RequestsCPU: firstNonEmpty(fleet.RequestsCPU, base.RequestsCPU), RequestsMemory: firstNonEmpty(fleet.RequestsMemory, base.RequestsMemory), LimitsCPU: firstNonEmpty(fleet.LimitsCPU, base.LimitsCPU), LimitsMemory: firstNonEmpty(fleet.LimitsMemory, base.LimitsMemory)}, nil
 }
 
 // SetResourceDefaults saves one agent type's resource override -- same

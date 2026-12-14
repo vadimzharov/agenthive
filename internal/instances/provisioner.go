@@ -560,12 +560,15 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	if err := p.checkRuntimeImage(ctx); err != nil {
 		return nil, err
 	}
-	_, _, _, err = p.agentSettings.GetResourceDefaults(ctx, agentType)
+	defaultResources, err := p.agentSettings.GetEffectiveDefinitionResources(ctx, string(agentType))
 	if err != nil {
 		return nil, fmt.Errorf("resolving default resources for agentType %q: %w", agentType, err)
 	}
-	if err := validateMemoryRequestLimit(req.ResourceRequestsMemory, req.ResourceLimitsMemory); err != nil {
+	if err := validateMemoryRequestLimit(firstNonEmpty(req.ResourceRequestsMemory, defaultResources.RequestsMemory), firstNonEmpty(req.ResourceLimitsMemory, defaultResources.LimitsMemory)); err != nil {
 		return nil, err
+	}
+	if err := validateMemoryRequestLimit(firstNonEmpty(req.ResourceRequestsCPU, defaultResources.RequestsCPU), firstNonEmpty(req.ResourceLimitsCPU, defaultResources.LimitsCPU)); err != nil {
+		return nil, fmt.Errorf("CPU request/limit: %w", err)
 	}
 	domain, err := p.agentSettings.GetDomain(ctx)
 	if err != nil {
@@ -1269,7 +1272,7 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 	if err := p.validateAgentDefinitionMode(ctx, checkAgentType, firstNonEmpty(req.Mode, "persistent")); err != nil {
 		return checkCreateWarnings{}, err
 	}
-	_, _, defaultLimit, err := p.agentSettings.GetResourceDefaults(ctx, checkAgentType)
+	defaultResources, err := p.agentSettings.GetEffectiveDefinitionResources(ctx, string(checkAgentType))
 	if err != nil {
 		return checkCreateWarnings{}, fmt.Errorf("resolving default resources for agentType %q: %w", checkAgentType, err)
 	}
@@ -1311,10 +1314,10 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 	if err := validateQuantities(createQuantityFields(req)); err != nil {
 		return checkCreateWarnings{}, err
 	}
-	if err := validateMemoryRequestLimit(req.ResourceRequestsMemory, firstNonEmpty(req.ResourceLimitsMemory, defaultLimit)); err != nil {
+	if err := validateMemoryRequestLimit(firstNonEmpty(req.ResourceRequestsMemory, defaultResources.RequestsMemory), firstNonEmpty(req.ResourceLimitsMemory, defaultResources.LimitsMemory)); err != nil {
 		return checkCreateWarnings{}, err
 	}
-	if err := validateMemoryRequestLimit(req.ResourceRequestsCPU, firstNonEmpty(req.ResourceLimitsCPU, "")); err != nil {
+	if err := validateMemoryRequestLimit(firstNonEmpty(req.ResourceRequestsCPU, defaultResources.RequestsCPU), firstNonEmpty(req.ResourceLimitsCPU, defaultResources.LimitsCPU)); err != nil {
 		return checkCreateWarnings{}, fmt.Errorf("CPU request/limit: %w", err)
 	}
 	toolsRepository, toolsTag, err := p.agentSettings.GetToolsImage(ctx)
@@ -1483,12 +1486,15 @@ func (p *Provisioner) CheckUpdateAvailable(ctx context.Context, id string, req U
 			return checkCreateWarnings{}, err
 		}
 	}
-	defaultLimit, err := p.effectiveDefaultMemoryLimit(ctx, existing.AgentType)
+	defaultResources, err := p.agentSettings.GetEffectiveDefinitionResources(ctx, string(existing.AgentType))
 	if err != nil {
 		return checkCreateWarnings{}, err
 	}
-	if err := validateMemoryRequestLimit(firstNonEmpty(req.ResourceRequestsMemory, existing.ResourceRequestsMemory), firstNonEmpty(firstNonEmpty(req.ResourceLimitsMemory, existing.ResourceLimitsMemory), defaultLimit)); err != nil {
+	if err := validateMemoryRequestLimit(firstNonEmpty(updateResourceField(req.ResourceRequestsMemory, existing.ResourceRequestsMemory, req.resourceRequestsMemoryPresent), defaultResources.RequestsMemory), firstNonEmpty(updateResourceField(req.ResourceLimitsMemory, existing.ResourceLimitsMemory, req.resourceLimitsMemoryPresent), defaultResources.LimitsMemory)); err != nil {
 		return checkCreateWarnings{}, err
+	}
+	if err := validateMemoryRequestLimit(firstNonEmpty(updateResourceField(req.ResourceRequestsCPU, existing.ResourceRequestsCPU, req.resourceRequestsCPUPresent), defaultResources.RequestsCPU), firstNonEmpty(updateResourceField(req.ResourceLimitsCPU, existing.ResourceLimitsCPU, req.resourceLimitsCPUPresent), defaultResources.LimitsCPU)); err != nil {
+		return checkCreateWarnings{}, fmt.Errorf("CPU request/limit: %w", err)
 	}
 	if err := p.validateUpdateGating(ctx, req, existing); err != nil {
 		return checkCreateWarnings{}, err
@@ -1841,12 +1847,15 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 			return nil, err
 		}
 	}
-	defaultLimit, err := p.effectiveDefaultMemoryLimit(ctx, existing.AgentType)
+	defaultResources, err := p.agentSettings.GetEffectiveDefinitionResources(ctx, string(existing.AgentType))
 	if err != nil {
 		return nil, err
 	}
-	if err := validateMemoryRequestLimit(firstNonEmpty(req.ResourceRequestsMemory, existing.ResourceRequestsMemory), firstNonEmpty(firstNonEmpty(req.ResourceLimitsMemory, existing.ResourceLimitsMemory), defaultLimit)); err != nil {
+	if err := validateMemoryRequestLimit(firstNonEmpty(updateResourceField(req.ResourceRequestsMemory, existing.ResourceRequestsMemory, req.resourceRequestsMemoryPresent), defaultResources.RequestsMemory), firstNonEmpty(updateResourceField(req.ResourceLimitsMemory, existing.ResourceLimitsMemory, req.resourceLimitsMemoryPresent), defaultResources.LimitsMemory)); err != nil {
 		return nil, err
+	}
+	if err := validateMemoryRequestLimit(firstNonEmpty(updateResourceField(req.ResourceRequestsCPU, existing.ResourceRequestsCPU, req.resourceRequestsCPUPresent), defaultResources.RequestsCPU), firstNonEmpty(updateResourceField(req.ResourceLimitsCPU, existing.ResourceLimitsCPU, req.resourceLimitsCPUPresent), defaultResources.LimitsCPU)); err != nil {
+		return nil, fmt.Errorf("CPU request/limit: %w", err)
 	}
 
 	spec := *existing
@@ -1934,10 +1943,10 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	if err := p.applyUpdateDefaultHosts(ctx, existing, &spec); err != nil {
 		return nil, err
 	}
-	spec.ResourceRequestsCPU = firstNonEmpty(req.ResourceRequestsCPU, spec.ResourceRequestsCPU)
-	spec.ResourceRequestsMemory = firstNonEmpty(req.ResourceRequestsMemory, spec.ResourceRequestsMemory)
-	spec.ResourceLimitsMemory = firstNonEmpty(req.ResourceLimitsMemory, spec.ResourceLimitsMemory)
-	spec.ResourceLimitsCPU = firstNonEmpty(req.ResourceLimitsCPU, spec.ResourceLimitsCPU)
+	spec.ResourceRequestsCPU = updateResourceField(req.ResourceRequestsCPU, spec.ResourceRequestsCPU, req.resourceRequestsCPUPresent)
+	spec.ResourceRequestsMemory = updateResourceField(req.ResourceRequestsMemory, spec.ResourceRequestsMemory, req.resourceRequestsMemoryPresent)
+	spec.ResourceLimitsMemory = updateResourceField(req.ResourceLimitsMemory, spec.ResourceLimitsMemory, req.resourceLimitsMemoryPresent)
+	spec.ResourceLimitsCPU = updateResourceField(req.ResourceLimitsCPU, spec.ResourceLimitsCPU, req.resourceLimitsCPUPresent)
 	existingIDs := map[string]bool{}
 	if existing.SSHCredentialID != "" {
 		existingIDs[existing.SSHCredentialID] = true
@@ -3932,15 +3941,7 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 			"data":      map[string]interface{}{"size": spec.StorageDataSize, "claimName": volumeClaimName(spec, "data")},
 			"workspace": map[string]interface{}{"size": spec.StorageWorkspaceSize, "claimName": volumeClaimName(spec, "workspace")},
 		},
-		"resources": map[string]interface{}{
-			"requests": map[string]interface{}{
-				"cpu":    spec.ResourceRequestsCPU,
-				"memory": spec.ResourceRequestsMemory,
-			},
-			"limits": map[string]interface{}{
-				"memory": spec.ResourceLimitsMemory,
-			},
-		},
+		"resources": agentValues["resources"],
 		// Agent-type-agnostic, unlike buildOpencodeConfigJSON which only
 		// opencode's branch consumes: the Claude branch reads this block
 		// directly (ANTHROPIC_BASE_URL, and ANTHROPIC_MODEL from the

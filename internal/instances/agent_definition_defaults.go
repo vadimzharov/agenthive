@@ -2,8 +2,10 @@ package instances
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
+	"reflect"
 	"strings"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
@@ -75,6 +77,43 @@ func (s *AgentSettingsStore) MigrateLegacyAgentDefaults(ctx context.Context) err
 	if data[agentDefaultsMigratedKey] == "true" {
 		return nil
 	}
+	definitionSettings, err := s.GetAgentDefinitionSettings(ctx)
+	if err != nil {
+		return err
+	}
+	// Preserve the old ConfigMap resource keys in the shared setting before
+	// touching any definition, so an interrupted migration is repeatable.
+	for _, seed := range agentseeds.Seeds() {
+		id := seed.ID
+		values := definitionSettings[id].Resources
+		for _, field := range []struct {
+			key    string
+			target *string
+		}{
+			{id + ".resources.requestsCpu", &values.RequestsCPU},
+			{id + ".resources.requestsMemory", &values.RequestsMemory},
+			{id + ".resources.limitsMemory", &values.LimitsMemory},
+		} {
+			if valuestr := data[field.key]; valuestr != "" && *field.target == "" {
+				if _, e := resource.ParseQuantity(valuestr); e == nil {
+					*field.target = valuestr
+				} else {
+					log.Printf("agent defaults migration: ignoring invalid legacy value for %s", field.key)
+				}
+			}
+		}
+		definitionSettings[id] = AgentDefinitionSettings{Resources: values, Image: definitionSettings[id].Image}
+	}
+	if err := s.updateConfigMapDataWithError(ctx, func(cm map[string]string) error {
+		raw, e := json.Marshal(definitionSettings)
+		if e != nil {
+			return e
+		}
+		cm[agentDefinitionSettingsKey] = string(raw)
+		return nil
+	}); err != nil {
+		return err
+	}
 	for _, seed := range agentseeds.Seeds() {
 		t := AgentType(seed.ID)
 		var live v1alpha1.AgentDefinition
@@ -83,6 +122,44 @@ func (s *AgentSettingsStore) MigrateLegacyAgentDefaults(ctx context.Context) err
 				continue
 			}
 			return err
+		}
+		// Only move a built-in spec.resources block when every other spec
+		// field still matches the embedded seed. Definitions with other edits
+		// remain untouched for the administrator to review manually.
+		if canonical, ok := agentseeds.CanonicalSeed(string(t)); ok {
+			withoutResources := live.Spec
+			withoutResources.Resources = canonical.Spec.Resources
+			if reflect.DeepEqual(withoutResources, canonical.Spec) && !reflect.DeepEqual(live.Spec.Resources, canonical.Spec.Resources) {
+				values := definitionSettings[string(t)].Resources
+				setResourceValue := func(target *string, list corev1.ResourceList, name corev1.ResourceName) {
+					if *target == "" {
+						if q, ok := list[name]; ok {
+							*target = q.String()
+						}
+					}
+				}
+				setResourceValue(&values.RequestsCPU, live.Spec.Resources.Requests, corev1.ResourceCPU)
+				setResourceValue(&values.RequestsMemory, live.Spec.Resources.Requests, corev1.ResourceMemory)
+				setResourceValue(&values.LimitsCPU, live.Spec.Resources.Limits, corev1.ResourceCPU)
+				setResourceValue(&values.LimitsMemory, live.Spec.Resources.Limits, corev1.ResourceMemory)
+				definitionSettings[string(t)] = AgentDefinitionSettings{Resources: values, Image: definitionSettings[string(t)].Image}
+				if err := s.updateConfigMapDataWithError(ctx, func(cm map[string]string) error {
+					raw, e := json.Marshal(definitionSettings)
+					if e != nil {
+						return e
+					}
+					cm[agentDefinitionSettingsKey] = string(raw)
+					return nil
+				}); err != nil {
+					return err
+				}
+				if err := s.updateBuiltInDefinition(ctx, t, func(d *v1alpha1.AgentDefinition) { d.Spec.Resources = canonical.Spec.Resources }); err != nil {
+					return err
+				}
+				log.Printf("agent resource migration: migrated definition %s", t)
+			} else if !reflect.DeepEqual(live.Spec.Resources, canonical.Spec.Resources) {
+				log.Printf("agent resource migration: skipped definition %s with other edits", t)
+			}
 		}
 		repo, rok := data[string(t)+".repository"]
 		tag, tok := data[string(t)+".tag"]
@@ -113,49 +190,6 @@ func (s *AgentSettingsStore) MigrateLegacyAgentDefaults(ctx context.Context) err
 				}); err != nil {
 					return err
 				}
-			}
-		}
-		for _, field := range []struct {
-			key    string
-			target corev1.ResourceName
-			limits bool
-		}{
-			{string(t) + ".resources.requestsCpu", corev1.ResourceCPU, false},
-			{string(t) + ".resources.requestsMemory", corev1.ResourceMemory, false},
-			{string(t) + ".resources.limitsMemory", corev1.ResourceMemory, true},
-		} {
-			v := data[field.key]
-			if v == "" {
-				continue
-			}
-			var old resource.Quantity
-			if field.limits {
-				old = live.Spec.Resources.Limits[field.target]
-			} else {
-				old = live.Spec.Resources.Requests[field.target]
-			}
-			q, e := resource.ParseQuantity(v)
-			if e != nil {
-				log.Printf("agent defaults migration: ignoring invalid legacy value for %s: %v", field.key, e)
-				continue
-			}
-			if q.Cmp(old) == 0 {
-				continue
-			}
-			if err := s.updateBuiltInDefinition(ctx, t, func(d *v1alpha1.AgentDefinition) {
-				if field.limits {
-					if d.Spec.Resources.Limits == nil {
-						d.Spec.Resources.Limits = corev1.ResourceList{}
-					}
-					d.Spec.Resources.Limits[field.target] = q
-				} else {
-					if d.Spec.Resources.Requests == nil {
-						d.Spec.Resources.Requests = corev1.ResourceList{}
-					}
-					d.Spec.Resources.Requests[field.target] = q
-				}
-			}); err != nil {
-				return err
 			}
 		}
 	}

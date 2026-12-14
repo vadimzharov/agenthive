@@ -111,8 +111,17 @@ func (p *Provisioner) buildAgentValues(ctx context.Context, spec StoredSpec) (ma
 	if resources.Requests == nil {
 		resources.Requests = corev1.ResourceList{}
 	}
+	if _, ok := resources.Requests[corev1.ResourceCPU]; !ok {
+		resources.Requests[corev1.ResourceCPU] = resource.MustParse(defaultAgentRequestsCPU)
+	}
+	if _, ok := resources.Requests[corev1.ResourceMemory]; !ok {
+		resources.Requests[corev1.ResourceMemory] = resource.MustParse(defaultAgentRequestsMemory)
+	}
 	if resources.Limits == nil {
 		resources.Limits = corev1.ResourceList{}
+	}
+	if _, ok := resources.Limits[corev1.ResourceMemory]; !ok {
+		resources.Limits[corev1.ResourceMemory] = resource.MustParse(defaultAgentLimitsMemory)
 	}
 	fleet := AgentDefinitionResources{}
 	if p.agentSettings != nil {
@@ -121,23 +130,39 @@ func (p *Provisioner) buildAgentValues(ctx context.Context, spec StoredSpec) (ma
 			return nil, fmt.Errorf("reading resource defaults for %q: %w", spec.AgentType, err)
 		}
 	}
-	setResource := func(list corev1.ResourceList, name corev1.ResourceName, fleetValue, instanceValue string) {
-		value := firstNonEmpty(fleetValue, "")
-		if value != "" {
-			if q, e := resource.ParseQuantity(value); e == nil {
-				list[name] = q
-			}
+	setResource := func(isLimit bool, name corev1.ResourceName, definition, fleetValue, instanceValue string) {
+		value := firstNonEmpty(instanceValue, fleetValue, definition)
+		if value == "" {
+			return
 		}
-		if instanceValue != "" {
-			if q, e := resource.ParseQuantity(instanceValue); e == nil {
-				list[name] = q
-			}
+		q, e := resource.ParseQuantity(value)
+		if e != nil {
+			return
+		}
+		list := resources.Requests
+		if isLimit {
+			list = resources.Limits
+		}
+		if list == nil {
+			list = corev1.ResourceList{}
+		}
+		list[name] = q
+		if isLimit {
+			resources.Limits = list
+		} else {
+			resources.Requests = list
 		}
 	}
-	setResource(resources.Requests, corev1.ResourceCPU, fleet.RequestsCPU, spec.ResourceRequestsCPU)
-	setResource(resources.Requests, corev1.ResourceMemory, fleet.RequestsMemory, spec.ResourceRequestsMemory)
-	setResource(resources.Limits, corev1.ResourceCPU, fleet.LimitsCPU, spec.ResourceLimitsCPU)
-	setResource(resources.Limits, corev1.ResourceMemory, fleet.LimitsMemory, spec.ResourceLimitsMemory)
+	resourceText := func(list corev1.ResourceList, name corev1.ResourceName) string {
+		if q, ok := list[name]; ok {
+			return q.String()
+		}
+		return ""
+	}
+	setResource(false, corev1.ResourceCPU, resourceText(s.Resources.Requests, corev1.ResourceCPU), fleet.RequestsCPU, spec.ResourceRequestsCPU)
+	setResource(false, corev1.ResourceMemory, resourceText(s.Resources.Requests, corev1.ResourceMemory), fleet.RequestsMemory, spec.ResourceRequestsMemory)
+	setResource(true, corev1.ResourceCPU, resourceText(s.Resources.Limits, corev1.ResourceCPU), fleet.LimitsCPU, spec.ResourceLimitsCPU)
+	setResource(true, corev1.ResourceMemory, resourceText(s.Resources.Limits, corev1.ResourceMemory), fleet.LimitsMemory, spec.ResourceLimitsMemory)
 	repo, tag := "", ""
 	if parts := strings.SplitN(s.Install.Image, ":", 2); len(parts) == 2 {
 		repo, tag = parts[0], parts[1]
@@ -200,15 +225,34 @@ func (p *Provisioner) buildAgentValues(ctx context.Context, spec StoredSpec) (ma
 		}
 		cliBin = s.Paths.Data + "/agent-cli/" + n.Package + "@" + n.Version + "/bin"
 	}
-	return map[string]interface{}{
+	values := map[string]interface{}{
 		"image": map[string]interface{}{"repository": repo, "tag": tag},
 		"user":  map[string]interface{}{"name": s.User.Name, "home": s.User.Home},
 		"paths": map[string]interface{}{"config": s.Paths.Config, "data": s.Paths.Data, "uploads": s.Paths.Uploads, "skills": s.Paths.Skills, "skillsMount": s.Paths.SkillsMount},
 		"env":   env, "llm": llm, "files": files, "interactive": interactive,
-		"task": map[string]interface{}{"command": shellCommand(s.Task.Command)}, "setupScript": s.Setup, "resources": resources,
+		"task": map[string]interface{}{"command": shellCommand(s.Task.Command)}, "setupScript": s.Setup,
 		"cli":    cli,
 		"cliBin": cliBin,
-	}, nil
+	}
+	if len(resources.Requests) > 0 || len(resources.Limits) > 0 {
+		resourceValues := map[string]interface{}{}
+		if len(resources.Requests) > 0 {
+			requestValues := map[string]string{}
+			for name, q := range resources.Requests {
+				requestValues[string(name)] = q.String()
+			}
+			resourceValues["requests"] = requestValues
+		}
+		if len(resources.Limits) > 0 {
+			limitValues := map[string]string{}
+			for name, q := range resources.Limits {
+				limitValues[string(name)] = q.String()
+			}
+			resourceValues["limits"] = limitValues
+		}
+		values["resources"] = resourceValues
+	}
+	return values, nil
 }
 
 func stringsToInterfaces(in []string) []interface{} {

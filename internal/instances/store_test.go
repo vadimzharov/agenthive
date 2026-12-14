@@ -68,7 +68,7 @@ func fullSpec() StoredSpec {
 		K8sSandboxEnabled: true, K8sSandboxNamespace: "hive-bcdfghjklmnp-sandbox", K8sAwarenessEnabled: true,
 		Repos:           []RepoSpec{{URL: "https://example.com/a.git", Ref: "main"}, {URL: "https://example.com/b.git"}},
 		CloneIntoSubdir: true, RestoredConfigFrom: "saved-1", RestoredConfigFromID: "bcdfghjklmnp",
-		ResourceRequestsCPU: "100m", ResourceRequestsMemory: "256Mi", ResourceLimitsMemory: "1Gi",
+		ResourceRequestsCPU: "100m", ResourceRequestsMemory: "256Mi", ResourceLimitsMemory: "1Gi", ResourceLimitsCPU: "2",
 		Env:               []EnvVar{{Name: "USER_FLAG", Value: "enabled"}},
 		SSHCredentialName: "ssh", SSHCredentialID: "qrstvwxz2456", EnvCredentialNames: []string{"env1"}, EnvCredentialIDs: []string{"bcdfghjklmnp"}, FileCredentialNames: []string{"file1"}, FileCredentialIDs: []string{"fghjklmnp123"}, DockerConfigCredentialNames: []string{"dc1"}, DockerConfigCredentialIDs: []string{"qrstvwxz2456"},
 		CustomSkills: []string{"s1"}, AppliedCustomSkills: map[string]string{"s1": "hash"},

@@ -60,10 +60,10 @@ func updateQuantityFields(req UpdateRequest, existing *StoredSpec) map[string]st
 		"storageConfigSize":      firstNonEmpty(req.StorageConfigSize, existing.StorageConfigSize),
 		"storageDataSize":        firstNonEmpty(req.StorageDataSize, existing.StorageDataSize),
 		"storageWorkspaceSize":   firstNonEmpty(req.StorageWorkspaceSize, existing.StorageWorkspaceSize),
-		"resourceRequestsCpu":    firstNonEmpty(req.ResourceRequestsCPU, existing.ResourceRequestsCPU),
-		"resourceRequestsMemory": firstNonEmpty(req.ResourceRequestsMemory, existing.ResourceRequestsMemory),
-		"resourceLimitsMemory":   firstNonEmpty(req.ResourceLimitsMemory, existing.ResourceLimitsMemory),
-		"resourceLimitsCpu":      firstNonEmpty(req.ResourceLimitsCPU, existing.ResourceLimitsCPU),
+		"resourceRequestsCpu":    updateResourceField(req.ResourceRequestsCPU, existing.ResourceRequestsCPU, req.resourceRequestsCPUPresent),
+		"resourceRequestsMemory": updateResourceField(req.ResourceRequestsMemory, existing.ResourceRequestsMemory, req.resourceRequestsMemoryPresent),
+		"resourceLimitsMemory":   updateResourceField(req.ResourceLimitsMemory, existing.ResourceLimitsMemory, req.resourceLimitsMemoryPresent),
+		"resourceLimitsCpu":      updateResourceField(req.ResourceLimitsCPU, existing.ResourceLimitsCPU, req.resourceLimitsCPUPresent),
 	}
 }
 
