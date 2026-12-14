@@ -612,14 +612,16 @@ func TestReconcileAdoptsExistingNamespaceForUninitializedRecord(t *testing.T) {
 		name        string
 		mode        string
 		wantTaskRun int
+		sandbox     bool
 	}{
 		{name: "persistent agent"},
 		{name: "task agent", mode: "task", wantTaskRun: 1},
+		{name: "agent with sandbox", sandbox: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			p, client := newReconcileTestProvisioner(t)
-			spec := StoredSpec{Name: "restored", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: AgentClaude, Mode: tt.mode, TaskRun: tt.wantTaskRun}
+			spec := StoredSpec{Name: "restored", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: AgentClaude, Mode: tt.mode, TaskRun: tt.wantTaskRun, K8sSandboxEnabled: tt.sandbox}
 			cr := specToCR(spec, storeTestNS)
 			cr.Status = v1alpha1.AgentInstanceStatus{}
 			cr.Annotations = map[string]string{requestAnnotation: "restored-request"}
@@ -635,6 +637,12 @@ func TestReconcileAdoptsExistingNamespaceForUninitializedRecord(t *testing.T) {
 			if _, err = client.CoreV1().Namespaces().Create(ctx, ns, metav1.CreateOptions{}); err != nil {
 				t.Fatal(err)
 			}
+			if tt.sandbox {
+				sandbox := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: spec.sandboxNamespace(), Labels: map[string]string{instanceIDLabel: spec.ID, "agenthive.io/capability": "k8s-sandbox"}}}
+				if _, err = client.CoreV1().Namespaces().Create(ctx, sandbox, metav1.CreateOptions{}); err != nil {
+					t.Fatal(err)
+				}
+			}
 			before := len(client.Actions())
 			if err := reconcileOnce(t, p, spec.ID); err != nil {
 				t.Fatal(err)
@@ -645,6 +653,13 @@ func TestReconcileAdoptsExistingNamespaceForUninitializedRecord(t *testing.T) {
 			}
 			if got.Status.Provisioning || got.Status.CreatedAt == nil {
 				t.Fatalf("status = %+v, want adopted existing record", got.Status)
+			}
+			wantSandbox := ""
+			if tt.sandbox {
+				wantSandbox = spec.sandboxNamespace()
+			}
+			if got.Status.SandboxNamespace != wantSandbox {
+				t.Fatalf("SandboxNamespace = %q, want %q", got.Status.SandboxNamespace, wantSandbox)
 			}
 			if tt.mode == "task" && (got.Status.ObservedTaskRun != tt.wantTaskRun || got.Status.TaskStatus != "") {
 				t.Fatalf("task status = %q, observed run = %d; adoption must observe existing Job without rerunning it", got.Status.TaskStatus, got.Status.ObservedTaskRun)
