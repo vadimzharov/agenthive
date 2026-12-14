@@ -2,10 +2,11 @@
 
 `seed.sh` fills a throwaway AgentHive install with demo data, and
 `capture.mjs` takes the screenshots in `docs/images/` from it with
-Playwright (from `web/node_modules`; run `npm ci` in `web/` first). Every
-shot is taken at 1440×900 in the app's dark theme. Before each shot the
-page is masked (the gateway URL, the demo repository and anything in
-`MASK`), and a shot is refused if the page still matches `FORBID`.
+Playwright (from `web/node_modules`; run `npm ci` in `web/` first). Shots use a
+1440×900 viewport in the app's dark theme; the Webhooks editor is captured as a
+wide full-page image to preserve its existing crop. Before each shot the page
+is masked (the gateway URL, the demo repository and anything in `MASK`), and a
+shot is refused if the page still matches `FORBID`.
 
 Use a cluster nobody else uses: the procedure creates users, agents and
 fleet settings, and edits and deletes some of them.
