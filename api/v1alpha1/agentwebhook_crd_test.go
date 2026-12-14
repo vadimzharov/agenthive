@@ -37,6 +37,9 @@ func TestAgentWebhookCRDValidationsAndDefaults(t *testing.T) {
 	validate := func(obj map[string]interface{}) bool {
 		t.Helper()
 		errs, _ := validator.Validate(context.Background(), field.NewPath(""), structural, obj, nil, 100000)
+		if len(errs) > 0 {
+			t.Logf("CRD validation errors: %v", errs)
+		}
 		return len(errs) == 0
 	}
 	if !validate(base) {
@@ -49,6 +52,25 @@ func TestAgentWebhookCRDValidationsAndDefaults(t *testing.T) {
 	filter := map[string]interface{}{"spec": map[string]interface{}{"name": "issue-agent", "owner": "local:alice", "enabled": true, "auth": map[string]interface{}{"type": "token", "header": "X-Token"}, "prompt": "Investigate", "target": map[string]interface{}{"agent": map[string]interface{}{"id": "agent-id"}}, "filters": []interface{}{map[string]interface{}{"header": "X-Event", "path": "event", "in": []interface{}{"issues"}}}}}
 	if validate(filter) {
 		t.Fatal("filter with both selectors passed CEL validation")
+	}
+	for _, tc := range []struct {
+		name   string
+		filter map[string]interface{}
+		valid  bool
+	}{
+		{"in", map[string]interface{}{"header": "X-Event", "in": []interface{}{"issues"}}, true},
+		{"notIn", map[string]interface{}{"header": "X-Event", "notIn": []interface{}{"push"}}, true},
+		{"neither operator", map[string]interface{}{"header": "X-Event"}, false},
+		{"both operators", map[string]interface{}{"header": "X-Event", "in": []interface{}{"issues"}, "notIn": []interface{}{"push"}}, false},
+		{"empty in", map[string]interface{}{"header": "X-Event", "in": []interface{}{}}, false},
+		{"empty notIn", map[string]interface{}{"header": "X-Event", "notIn": []interface{}{}}, false},
+	} {
+		t.Run("filter operators/"+tc.name, func(t *testing.T) {
+			obj := map[string]interface{}{"spec": map[string]interface{}{"name": "issue-agent", "owner": "local:alice", "enabled": true, "auth": map[string]interface{}{"type": "token", "header": "X-Token"}, "prompt": "Investigate", "target": map[string]interface{}{"agent": map[string]interface{}{"id": "agent-id"}}, "filters": []interface{}{tc.filter}}}
+			if got := validate(obj); got != tc.valid {
+				t.Fatalf("filter valid=%t, want %t", got, tc.valid)
+			}
+		})
 	}
 	props := crd.Spec.Versions[0].Schema.OpenAPIV3Schema.Properties["spec"].Properties
 	if got := props["maxPerHour"].Default; got == nil || string(got.Raw) != "20" {

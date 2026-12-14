@@ -55,8 +55,8 @@ type AgentWebhookTemplateTarget struct {
 }
 
 // +kubebuilder:validation:XValidation:rule="has(self.header) != has(self.path)",message="exactly one of header or path is required"
-// +kubebuilder:validation:XValidation:rule="has(self.in) != has(self.notIn)",message="exactly one of in or notIn is required"
-// +kubebuilder:validation:XValidation:rule="(has(self.in) && size(self.in) > 0) || (has(self.notIn) && size(self.notIn) > 0)",message="in or notIn must be non-empty"
+// +kubebuilder:validation:XValidation:rule="has(self.__in__) != has(self.notIn)",message="exactly one of in or notIn is required"
+// +kubebuilder:validation:XValidation:rule="(has(self.__in__) && size(self.__in__) > 0) || (has(self.notIn) && size(self.notIn) > 0)",message="in or notIn must be non-empty"
 type AgentWebhookFilter struct {
 	Header string   `json:"header,omitempty"`
 	Path   string   `json:"path,omitempty"`
