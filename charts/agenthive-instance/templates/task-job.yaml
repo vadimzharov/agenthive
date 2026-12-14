@@ -207,7 +207,7 @@ spec:
         # matching comment in statefulset.yaml. In task mode the entrypoint
         # runs the definition's task command once and exits.
         - name: agent
-          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          image: {{ include "agenthive-instance.agentImage" . | quote }}
           command:
             - {{ include "agenthive-instance.tini" . }}
             - "--"

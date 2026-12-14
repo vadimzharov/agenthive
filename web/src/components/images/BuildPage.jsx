@@ -3,7 +3,7 @@ import { Button } from "../ui/button";
 import { Card } from "../ui/card";
 import { ConfirmDialog } from "../ui/confirm-dialog";
 import { api } from "../../lib/api";
-import { buildDigestReference, buildOwnerLabel, buildTagReference, dockerfileLineFromError, formatBuildDuration } from "./buildLogic.js";
+import { agentOverridePayload, buildDigestReference, buildOwnerLabel, buildTagReference, dockerfileLineFromError, formatBuildDuration } from "./buildLogic.js";
 
 const ACTIVE = new Set(["Pending", "Running"]);
 
@@ -13,6 +13,8 @@ export function BuildPage({ id, onBack, onBuildAgain, onOpenRecipe, onAddToCatal
   const [logMessage, setLogMessage] = useState("");
   const [cancelOpen, setCancelOpen] = useState(false);
   const [error, setError] = useState("");
+  const [definition, setDefinition] = useState(null);
+  const [overrideBusy, setOverrideBusy] = useState(false);
   const logBox = useRef(null);
   const pinnedToBottom = useRef(true);
 
@@ -53,6 +55,11 @@ export function BuildPage({ id, onBack, onBuildAgain, onOpenRecipe, onAddToCatal
   }, [id]);
 
   useEffect(() => {
+    if (!build?.definitionID) return;
+    api.getAgentDefinition(build.definitionID).then((result) => setDefinition(result.definition)).catch(() => setDefinition(null));
+  }, [build?.definitionID]);
+
+  useEffect(() => {
     if (pinnedToBottom.current && logBox.current) logBox.current.scrollTop = logBox.current.scrollHeight;
   }, [logs]);
 
@@ -62,6 +69,18 @@ export function BuildPage({ id, onBack, onBuildAgain, onOpenRecipe, onAddToCatal
   const line = dockerfileLineFromError(build.error);
   const openRecipe = () => onOpenRecipe(build.recipe, line);
   const copy = async (value) => { try { await navigator.clipboard.writeText(value); } catch { setError("Clipboard access was denied."); } };
+  async function useAsOverride() {
+    const payload = agentOverridePayload(build);
+    if (!payload) return;
+    setOverrideBusy(true);
+    try {
+      await api.putAgentImageOverride(build.definitionID, payload);
+      setLogMessage(`Image override saved for ${build.definitionID}.`);
+    } catch (err) { setError(err.message); }
+    finally { setOverrideBusy(false); }
+  }
+  const builtVersion = build.cliVersion || build.CLIVersion;
+  const pinnedVersion = definition?.spec?.install?.npm?.version;
 
   return (
     <div className="space-y-4">
@@ -87,8 +106,11 @@ export function BuildPage({ id, onBack, onBuildAgain, onOpenRecipe, onAddToCatal
             <Button variant="secondary" onClick={() => copy(tagRef)}>Copy tag reference</Button>
             {digestRef && <Button variant="secondary" onClick={() => copy(digestRef)}>Copy digest reference</Button>}
             <Button variant="secondary" onClick={() => onAddToCatalog(build)}>Add to toolbox catalog</Button>
+            {build.definitionID && build.reference?.includes("@sha256:") && <Button onClick={useAsOverride} disabled={overrideBusy}>{overrideBusy ? "Saving…" : `Use for ${build.definitionID}`}</Button>}
           </>}
         </div>
+        {build.definitionID && builtVersion && pinnedVersion && builtVersion !== pinnedVersion && <p role="alert" className="text-sm text-amber-700">This image contains CLI {builtVersion}, while the definition currently pins {pinnedVersion}.</p>}
+        {build.definitionID && !builtVersion && <p className="text-sm text-muted-foreground">CLI version unknown.</p>}
       </Card>
       <Card className="overflow-hidden">
         <div className="border-b border-border px-4 py-2 text-xs font-semibold">Build logs</div>

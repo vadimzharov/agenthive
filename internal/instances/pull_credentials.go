@@ -40,6 +40,9 @@ func pullCredentialsFor(spec StoredSpec, inputs renderInputs) map[string][]strin
 	ns := spec.Namespace
 	add(ns, inputs.agentPullCredential)
 	add(ns, inputs.runtimeImage.PullCredential)
+	if image := inputs.agentDefinitionSettings[string(spec.AgentType)].Image; image != nil {
+		add(ns, image.CredentialID)
+	}
 	if !spec.ToolboxDisabled {
 		add(ns, inputs.toolboxPullCredentials[spec.ToolsImageRepository+":"+spec.ToolsImageTag])
 	}

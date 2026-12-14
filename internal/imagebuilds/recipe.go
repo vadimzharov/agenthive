@@ -24,13 +24,14 @@ type BaseToolbox struct {
 }
 
 type Recipe struct {
-	Name        string      `json:"name"`
-	Description string      `json:"description"`
-	Repository  string      `json:"repository"`
-	Dockerfile  string      `json:"dockerfile"`
-	BaseToolbox BaseToolbox `json:"baseToolbox"`
-	BuiltIn     bool        `json:"builtIn,omitempty"`
-	Edited      bool        `json:"edited,omitempty"`
+	Name         string      `json:"name"`
+	Description  string      `json:"description"`
+	Repository   string      `json:"repository"`
+	Dockerfile   string      `json:"dockerfile"`
+	BaseToolbox  BaseToolbox `json:"baseToolbox"`
+	BuiltIn      bool        `json:"builtIn,omitempty"`
+	Edited       bool        `json:"edited,omitempty"`
+	DefinitionID string      `json:"definitionID,omitempty"` // agent definition this recipe builds for (e.g. "claude")
 }
 
 var repositorySegmentPattern = regexp.MustCompile(`^[a-z0-9]+(?:[._-][a-z0-9]+)*$`)

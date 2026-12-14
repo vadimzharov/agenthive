@@ -3245,11 +3245,17 @@ func (p *Provisioner) specRenderInputs(ctx context.Context, spec StoredSpec, sha
 	in.capabilityHashes = p.computeCapabilityHashes(ctx, spec)
 	if definition, err := p.agentDefinition(ctx, spec.AgentType); err == nil && definition != nil {
 		in.agentPullCredential = definition.Spec.Install.PullCredential
+		if setting, ok := shared.agentDefinitionSettings[string(spec.AgentType)]; ok && setting.Image != nil && setting.Image.CredentialID != "" {
+			in.agentPullCredential = setting.Image.CredentialID
+		}
 	}
 	in.extensionPullCredentials = p.extensionPullCredentials(ctx, spec)
 	if _, ok := p.creds.(CredentialMetadataReader); ok {
 		in.credentialStamps = maps.Clone(shared.credentialStamps)
 		ids := append([]string{}, credentialRefs(spec.EnvCredentialIDs, spec.EnvCredentialNames)...)
+		if in.agentPullCredential != "" {
+			ids = append(ids, in.agentPullCredential)
+		}
 		ids = append(ids, credentialRefs(spec.DockerConfigCredentialIDs, spec.DockerConfigCredentialNames)...)
 		if id := firstNonEmpty(spec.SSHCredentialID, spec.SSHCredentialName); id != "" {
 			ids = append(ids, id)
@@ -3889,7 +3895,7 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 	if (definition != nil && definition.Spec.Adapter == "opencode") || (definition == nil && spec.AgentType == AgentOpenCode) {
 		opencodeConfigJSON = spec.OpencodeConfigJSON
 	}
-	imageRepository, imageTag, err := p.effectiveAgentImage(ctx, spec)
+	imageRepository, imageTag, imageDigest, err := p.effectiveAgentImage(ctx, spec, inputs.agentDefinitionSettings)
 	if err != nil {
 		return nil, err
 	}
@@ -3924,6 +3930,7 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 		"image": map[string]interface{}{
 			"repository": imageRepository,
 			"tag":        imageTag,
+			"digest":     imageDigest,
 		},
 		"toolsImage": map[string]interface{}{
 			"repository": spec.ToolsImageRepository,
@@ -4854,17 +4861,21 @@ var legacyDefaultImages = map[AgentType]string{
 // effectiveAgentImage is the image the agent container runs: the instance's
 // own override, else the definition's image (an npm definition's base image)
 // with any admin default override (Settings, AgentSettingsStore.Get).
-func (p *Provisioner) effectiveAgentImage(ctx context.Context, spec StoredSpec) (string, string, error) {
+func (p *Provisioner) effectiveAgentImage(ctx context.Context, spec StoredSpec, definitionSettings map[string]AgentDefinitionSettings) (string, string, string, error) {
 	repo, tag := spec.ImageRepository, spec.ImageTag
 	if repo != "" && repo+":"+tag != legacyDefaultImages[spec.AgentType] {
-		return repo, tag, nil
+		return repo, tag, "", nil
+	}
+	if image := definitionSettings[string(spec.AgentType)].Image; image != nil && image.Reference != "" {
+		repo, tag, digest := splitDigestImageReference(image.Reference)
+		return repo, tag, digest, nil
 	}
 	if p.agentSettings == nil {
-		return repo, tag, nil
+		return repo, tag, "", nil
 	}
 	defaultRepo, defaultTag, err := p.agentSettings.Get(ctx, spec.AgentType)
 	if err != nil {
-		return "", "", fmt.Errorf("resolving default image for agentType %q: %w", spec.AgentType, err)
+		return "", "", "", fmt.Errorf("resolving default image for agentType %q: %w", spec.AgentType, err)
 	}
-	return defaultRepo, defaultTag, nil
+	return defaultRepo, defaultTag, "", nil
 }

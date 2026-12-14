@@ -2,6 +2,7 @@ package instances
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"slices"
 	"strings"
@@ -257,6 +258,54 @@ func TestResourceDefaultsRenderInStatefulSetAndTaskJob(t *testing.T) {
 		}
 	}
 	t.Fatal("rendered StatefulSet not found")
+}
+
+func TestAgentImageOverrideRendersDigestAndSkipsCLIInit(t *testing.T) {
+	for _, mode := range []string{"persistent", "task"} {
+		for _, override := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/override=%t", mode, override), func(t *testing.T) {
+				values := baseValues()
+				values["mode"] = mode
+				values["image"] = map[string]interface{}{"repository": "registry.example:5000/team/claude", "tag": "node", "digest": ""}
+				cli := interface{}(map[string]interface{}{"package": "@example/claude", "version": "1.2.3", "integrity": "sha512-test", "bin": "claude", "baseImage": "node:22-alpine"})
+				wantImage, wantInit := "registry.example:5000/team/claude:node", true
+				if override {
+					values["image"] = map[string]interface{}{"repository": "registry.example:5000/team/claude", "tag": "", "digest": "sha256:abcdef"}
+					cli, wantImage, wantInit = nil, "registry.example:5000/team/claude@sha256:abcdef", false
+				}
+				values["agent"] = map[string]interface{}{"interactive": map[string]interface{}{"kind": "terminal"}, "paths": map[string]interface{}{"data": "/home/agent/.local/share"}, "cli": cli, "cliBin": "/home/agent/.local/share/agent-cli/@example/claude@1.2.3/bin"}
+				manifests := renderInstanceChart(t, values)
+				var pod corev1.PodSpec
+				found := false
+				for _, manifest := range manifests {
+					if strings.Contains(manifest, "kind: StatefulSet") {
+						var obj appsv1.StatefulSet
+						if err := yaml.Unmarshal([]byte(manifest), &obj); err != nil {
+							t.Fatal(err)
+						}
+						pod, found = obj.Spec.Template.Spec, true
+					}
+					if strings.Contains(manifest, "kind: Job") && mode == "task" {
+						var obj batchv1.Job
+						if err := yaml.Unmarshal([]byte(manifest), &obj); err != nil {
+							t.Fatal(err)
+						}
+						pod, found = obj.Spec.Template.Spec, true
+					}
+				}
+				if !found {
+					t.Fatal("rendered workload not found")
+				}
+				main := containerByName(pod, "agent")
+				if main == nil || main.Image != wantImage {
+					t.Fatalf("agent image = %#v", main)
+				}
+				if got := containerByName(pod, "agent-cli-install") != nil; got != wantInit {
+					t.Fatalf("agent-cli-install present = %t, want %t", got, wantInit)
+				}
+			})
+		}
+	}
 }
 
 // TestSecurityTokenAutomountDefault: without k8s-sandbox,

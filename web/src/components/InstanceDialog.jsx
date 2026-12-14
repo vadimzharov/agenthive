@@ -2079,6 +2079,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                 )}
 
                 {STEPS[activeStep]?.id === "network" && (
+                  <>
+                  {activeDefinition?.install?.npm && <p className="mb-3 rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-sm">This agent installs its CLI from npm when it starts. Under Restricted egress, select a preset that reaches your npm registry, or ask an administrator to apply an agent image override from the <a className="underline" href="/images">Images page</a>.</p>}
                   <NetworkStep
                     presets={egressPresets}
                     selected={form.egressPresets}
@@ -2096,6 +2098,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     ownersMayChangeBuildEgress={buildkitFleetSettings?.values?.ownersMayChangeBuildEgress === true}
                     capabilityNames={Object.keys(capabilities).map((id) => catalog.find((c) => c.id === id)?.displayName || id)}
                   />
+                  </>
                 )}
 
                 {showAdvanced && sectionShown("opencodeJson") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">opencode.json</h4>}
