@@ -600,6 +600,11 @@ func run() error {
 				httpErr = err
 			}
 		}
+		if webhookServer != nil {
+			if err := webhookServer.Shutdown(shutdownCtx); httpErr == nil {
+				httpErr = err
+			}
+		}
 		return httpErr
 	}
 	return nil
