@@ -1,0 +1,17 @@
+{{- $webhooks := .Values.webhooks | default dict -}}
+{{- $route := $webhooks.httpRoute | default dict -}}
+{{- $ingress := $webhooks.ingress | default dict -}}
+{{- if or $route.enabled $ingress.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: agenthive-webhooks
+  namespace: {{ .Release.Namespace }}
+spec:
+  selector:
+    app: agenthive
+  ports:
+    - name: webhooks
+      port: 8090
+      targetPort: webhooks
+{{- end }}

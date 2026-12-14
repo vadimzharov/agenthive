@@ -255,6 +255,25 @@ httpRoute:
   #    namespace: gateway-system
   #    sectionName: https
 
+# Optional isolated webhook endpoint. Either route creates a dedicated
+# listener and Service that expose only POST /hooks/{id}.
+webhooks:
+  httpRoute:
+    enabled: false
+    host: ""
+    labels: {}
+    annotations: {}
+    parentRefs: []
+  ingress:
+    enabled: false
+    className: ""
+    host: ""
+    labels: {}
+    annotations: {}
+    tls:
+      enabled: false
+      secretName: ""
+
 # RBAC: see templates/clusterrole.yaml for exactly what's granted and why.
 # This is a ClusterRole/ClusterRoleBinding (not a Role scoped to one
 # namespace) because AgentHive's whole job is creating and managing

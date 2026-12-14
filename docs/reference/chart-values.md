@@ -190,6 +190,23 @@ or Kubernetes Secret and key in the AgentHive namespace. See
 | `httpRoute.annotations` | `{}` |
 | `httpRoute.parentRefs` | `[]` |
 
+### `webhooks`
+
+| Value | Default |
+|---|---|
+| `webhooks.httpRoute.enabled` | `false` |
+| `webhooks.httpRoute.host` | *(empty)* |
+| `webhooks.httpRoute.labels` | `{}` |
+| `webhooks.httpRoute.annotations` | `{}` |
+| `webhooks.httpRoute.parentRefs` | `[]` |
+| `webhooks.ingress.enabled` | `false` |
+| `webhooks.ingress.className` | *(empty)* |
+| `webhooks.ingress.host` | *(empty)* |
+| `webhooks.ingress.labels` | `{}` |
+| `webhooks.ingress.annotations` | `{}` |
+| `webhooks.ingress.tls.enabled` | `false` |
+| `webhooks.ingress.tls.secretName` | *(empty)* |
+
 ### `serviceAccount`
 
 | Value | Default |

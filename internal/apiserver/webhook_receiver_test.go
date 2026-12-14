@@ -204,6 +204,23 @@ func TestWebhookReceiverUnavailableInNoneModeThroughMux(t *testing.T) {
 	}
 }
 
+func TestDedicatedWebhookHandlerIsNarrowAndUsesSameNoneModeGuard(t *testing.T) {
+	s := webhookTestServer(t)
+	for _, path := range []string{"/", "/api/version", "/docs", "/hooks/id"} {
+		rec := httptest.NewRecorder()
+		s.WebhookHandler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("GET %s status=%d want 404", path, rec.Code)
+		}
+	}
+	s.authMode = AuthModeNone
+	rec := httptest.NewRecorder()
+	s.WebhookHandler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/hooks/id", strings.NewReader(`{}`)))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("none-mode status=%d want 404", rec.Code)
+	}
+}
+
 func TestWebhookHistoryAndIgnoredStatusCaps(t *testing.T) {
 	s := webhookTestServer(t)
 	const id = "wh-status-caps"
