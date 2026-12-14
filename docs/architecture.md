@@ -750,19 +750,16 @@ environment variables to shell commands, and sets `tui.alternate_screen = "never
 
 ### Per-agent-type default image
 
-**Settings panel: admin-overridable per-agent-type default image,
-stored on the built-in definitions.** Picking an agent type in the
-create form used to leave the Image fields blank, forcing you to type
-the right repository/tag by hand every time. The **Settings** page's
-**Agent images** and **Agent resources** tiles now read and write the
-built-in agent definitions (AgentDefinition custom resources) instead
-of flat keys in a ConfigMap. `internal/instances/agent_definition_defaults.go`
-handles the one-time migration: on first start after the change, any
-legacy image or resource overrides move onto the corresponding
-definitions, and the old ConfigMap keys are removed. Saving a different
-image marks the definition **Version pinned**; saving different
-resources marks it **Edited**. Leaving a field empty resets that value
-to the built-in one. The create form auto-fills Repository/Tag from
+**Settings panel: admin-overridable image and resource defaults.**
+Picking an agent type in the create form used to leave the Image fields
+blank, forcing you to type the right repository/tag by hand every time.
+The **Agent images** tile manages image defaults, while **Agent resources**
+stores four per-definition CPU and memory values in the `agent-settings`
+ConfigMap. Resource values are merged with definition resources when an agent
+is rendered and do not mark the definition as edited. A one-time migration
+moves resource-only built-in definition edits into settings and leaves
+definitions with other edits intact for manual migration. The create form
+auto-fills Repository/Tag from
 these defaults when an agent type is picked.
 
 ### Vendor images plus the agent-tools toolbox
