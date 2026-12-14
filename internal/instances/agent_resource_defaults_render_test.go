@@ -64,6 +64,12 @@ func TestAgentResourceFingerprintTracksEffectiveValues(t *testing.T) {
 	if base["agentResources"] == changed["agentResources"] {
 		t.Fatal("fleet resource change did not change the definition's effective resource fingerprint")
 	}
+	if reasons := ComputeUpdateReasons(&RenderedWith{HarnessHashes: base}, "chart", changed); len(reasons) != 1 || reasons[0] != "agent resources" {
+		t.Fatalf("recorded effective resource change reasons = %v", reasons)
+	}
+	if reasons := ComputeUpdateReasons(&RenderedWith{HarnessHashes: map[string]string{}}, "chart", changed); len(reasons) != 0 {
+		t.Fatalf("pre-fingerprint agent reasons = %v", reasons)
+	}
 
 	unrelated := renderHashes(StoredSpec{AgentType: AgentClaude}, renderInputs{agentDefinitionSettings: settingsA})
 	unrelatedChanged := renderHashes(StoredSpec{AgentType: AgentClaude}, renderInputs{agentDefinitionSettings: settingsB})
@@ -76,5 +82,8 @@ func TestAgentResourceFingerprintTracksEffectiveValues(t *testing.T) {
 	withoutSetting := renderHashes(overridden, renderInputs{agentDefinitionSettings: settingsA})
 	if withSetting["agentResources"] != withoutSetting["agentResources"] {
 		t.Fatal("fleet setting changed an agent that overrides every effective resource field")
+	}
+	if reasons := ComputeUpdateReasons(&RenderedWith{HarnessHashes: withoutSetting}, "chart", withSetting); len(reasons) != 0 {
+		t.Fatalf("fleet setting changed update reasons for agent with explicit overrides: %v", reasons)
 	}
 }
