@@ -13,3 +13,8 @@ export function lastDeliveryStatus(webhook) {
 export function visibleDeliveries(history) {
   return (history || []).filter((delivery) => delivery.result !== "ignored");
 }
+
+export function webhookEnabledUpdate(webhook, enabled) {
+  const { name, description, auth, filters, variables, prompt, repositories, target, duplicates, maxPerHour } = webhook;
+  return { name, description, enabled, auth, filters, variables, prompt, repositories, target, duplicates, maxPerHour };
+}

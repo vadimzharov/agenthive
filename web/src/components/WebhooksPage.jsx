@@ -18,7 +18,7 @@ import { WebhookHistory } from "./WebhookHistory";
 import { api } from "../lib/api";
 import { DOCS } from "../lib/docsLinks";
 import { cn } from "../lib/utils";
-import { DELIVERY_BADGE, lastDeliveryStatus } from "../lib/webhookList";
+import { DELIVERY_BADGE, lastDeliveryStatus, webhookEnabledUpdate } from "../lib/webhookList";
 
 
 function formatTime(iso) {
@@ -71,7 +71,7 @@ export function WebhooksPage({ user, onNavigate }) {
 
   const handleToggle = async (webhook) => {
     try {
-      await api.updateWebhook(webhook.id, { ...webhook, enabled: !webhook.enabled });
+      await api.updateWebhook(webhook.id, webhookEnabledUpdate(webhook, !webhook.enabled));
       refresh();
     } catch (err) {
       setError(err.message);
@@ -119,9 +119,11 @@ export function WebhooksPage({ user, onNavigate }) {
             </a>
           </p>
         </div>
-        <Button onClick={() => onNavigate({ type: "webhook-detail", id: "new" })}>
-          <Plus className="h-4 w-4" /> New webhook
-        </Button>
+        {!isAdmin && (
+          <Button onClick={() => onNavigate({ type: "webhook-detail", id: "new" })}>
+            <Plus className="h-4 w-4" /> New webhook
+          </Button>
+        )}
       </div>
 
       {error && (
@@ -222,24 +224,25 @@ export function WebhooksPage({ user, onNavigate }) {
                       <Checkbox
                         checked={wh.enabled}
                         onChange={() => handleToggle(wh)}
-                        disabled={!isOwner && isAdmin}
                         onClick={(e) => e.stopPropagation()}
                       />
                     </Td>
                     <Td>
                       <div className="flex items-center gap-1 justify-end">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="h-7 w-7 p-0"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onNavigate({ type: "webhook-detail", id: wh.id });
-                          }}
-                          title="Edit"
-                        >
-                          <Pencil className="h-3.5 w-3.5" />
-                        </Button>
+                        {!isAdmin && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 w-7 p-0"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onNavigate({ type: "webhook-detail", id: wh.id });
+                            }}
+                            title="Edit"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </Button>
+                        )}
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
                             <Button
@@ -252,11 +255,15 @@ export function WebhooksPage({ user, onNavigate }) {
                             </Button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end">
-                            <DropdownMenuItem onClick={() => setRotateTarget(wh)}>
-                              <KeyRound className="h-3.5 w-3.5 mr-2" />
-                              Rotate secret
-                            </DropdownMenuItem>
-                            <DropdownMenuSeparator />
+                            {!isAdmin && (
+                              <>
+                                <DropdownMenuItem onClick={() => setRotateTarget(wh)}>
+                                  <KeyRound className="h-3.5 w-3.5 mr-2" />
+                                  Rotate secret
+                                </DropdownMenuItem>
+                                <DropdownMenuSeparator />
+                              </>
+                            )}
                             <DropdownMenuItem
                               className="text-destructive"
                               onClick={() => setDeleteTarget(wh)}
