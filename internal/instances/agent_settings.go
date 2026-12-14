@@ -185,8 +185,10 @@ func (s *AgentSettingsStore) SeedAgentDefinitionResources(ctx context.Context) e
 	for id, value := range seed {
 		for name, q := range map[string]string{"requestsCpu": value.RequestsCPU, "requestsMemory": value.RequestsMemory, "limitsCpu": value.LimitsCPU, "limitsMemory": value.LimitsMemory} {
 			if q != "" {
-				if _, err := resource.ParseQuantity(q); err != nil {
+				if parsed, err := resource.ParseQuantity(q); err != nil {
 					return fmt.Errorf("chart agent resource default %s.%s: %w", id, name, err)
+				} else if parsed.Sign() <= 0 {
+					return fmt.Errorf("chart agent resource default %s.%s must be positive", id, name)
 				}
 			}
 		}
@@ -417,6 +419,7 @@ type AgentResourceDefault struct {
 
 type AgentResourceDefaultRequest struct {
 	AgentType      AgentType `json:"agentType"`
+	DisplayName    string    `json:"displayName,omitempty"`
 	RequestsCPU    *string   `json:"requestsCpu,omitempty"`
 	RequestsMemory *string   `json:"requestsMemory,omitempty"`
 	LimitsCPU      *string   `json:"limitsCpu,omitempty"`
@@ -615,8 +618,10 @@ func (s *AgentSettingsStore) SetDefinitionResourceDefaults(ctx context.Context, 
 	}
 	for field, value := range map[string]string{"requestsCpu": values.RequestsCPU, "requestsMemory": values.RequestsMemory, "limitsCpu": values.LimitsCPU, "limitsMemory": values.LimitsMemory} {
 		if value != "" {
-			if _, err := resource.ParseQuantity(value); err != nil {
+			if parsed, err := resource.ParseQuantity(value); err != nil {
 				return fmt.Errorf("invalid %s: %w", field, err)
+			} else if parsed.Sign() <= 0 {
+				return fmt.Errorf("invalid %s: must be positive", field)
 			}
 		}
 	}
@@ -675,8 +680,10 @@ func (s *AgentSettingsStore) PatchDefinitionResourceDefaults(ctx context.Context
 		}
 		for field, value := range map[string]string{"requestsCpu": setting.Resources.RequestsCPU, "requestsMemory": setting.Resources.RequestsMemory, "limitsCpu": setting.Resources.LimitsCPU, "limitsMemory": setting.Resources.LimitsMemory} {
 			if value != "" {
-				if _, err := resource.ParseQuantity(value); err != nil {
+				if parsed, err := resource.ParseQuantity(value); err != nil {
 					return fmt.Errorf("invalid %s: %w", field, err)
+				} else if parsed.Sign() <= 0 {
+					return fmt.Errorf("invalid %s: must be positive", field)
 				}
 			}
 		}

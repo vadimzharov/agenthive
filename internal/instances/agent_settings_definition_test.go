@@ -63,3 +63,34 @@ func TestDefinitionBackedAgentSettingsEnumerateSeededDefinitions(t *testing.T) {
 	}
 	t.Fatal("pi missing from resource defaults")
 }
+
+func TestChartAgentResourceDefaultsSeedOnlyOnceAndKeepUnknownIDs(t *testing.T) {
+	p := seededDefinitions(t)
+	settings := NewAgentSettingsStore(k8sfake.NewSimpleClientset(), "agenthive")
+	settings.SetDefinitionClient(p.definitionClient)
+	settings.SetDefaultAgentResourcesJSON(`{"opencode":{"requestsCpu":"500m","limitsCpu":"2"},"future-agent":{"requestsMemory":"1Gi"}}`)
+	if err := settings.SeedAgentDefinitionResources(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	seeded, err := settings.GetAgentDefinitionSettings(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if seeded["opencode"].Resources.RequestsCPU != "500m" || seeded["opencode"].Resources.LimitsCPU != "2" || seeded["future-agent"].Resources.RequestsMemory != "1Gi" {
+		t.Fatalf("chart resources were not seeded: %#v", seeded)
+	}
+	if err := settings.SetDefinitionResourceDefaults(context.Background(), AgentOpenCode, AgentDefinitionResources{RequestsCPU: "750m"}); err != nil {
+		t.Fatal(err)
+	}
+	settings.SetDefaultAgentResourcesJSON(`{"opencode":{"requestsCpu":"900m"}}`)
+	if err := settings.SeedAgentDefinitionResources(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	seeded, err = settings.GetAgentDefinitionSettings(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if seeded["opencode"].Resources.RequestsCPU != "750m" || seeded["future-agent"].Resources.RequestsMemory != "1Gi" {
+		t.Fatalf("second seed replaced live settings or dropped unknown ID: %#v", seeded)
+	}
+}

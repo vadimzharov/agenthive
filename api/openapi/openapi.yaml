@@ -11654,6 +11654,7 @@ components:
           ingressHost: ""
           resourceRequestsCpu: 250m
           resourceRequestsMemory: 512Mi
+          resourceLimitsCpu: "2"
           resourceLimitsMemory: 1Gi
           deletionProtection: false
           createdAt: "2026-01-02T03:04:05Z"
@@ -12089,6 +12090,7 @@ components:
         - agentType: opencode
           requestsCpu: 500m
           requestsMemory: 1Gi
+          limitsCpu: "2"
           limitsMemory: 4Gi
         - agentType: claude
           requestsCpu: "1"
@@ -12106,6 +12108,7 @@ components:
           displayName: opencode
           requestsCpu: 500m
           requestsMemory: 1Gi
+          limitsCpu: "2"
           limitsMemory: 4Gi
         - agentType: claude
           displayName: Claude Code
