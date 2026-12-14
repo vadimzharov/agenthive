@@ -8,6 +8,8 @@ the agent, or pick repositories.
 
 Webhooks are unavailable when sign-in is turned off (see [Sign-in](../admin/sign-in.md)), because there is no owner to act for.
 
+![Empty Webhooks page before any webhook has been created](../images/webhooks-list.png)
+
 ## Creating a webhook
 
 1. Go to the **Webhooks** page and click **New webhook**.
@@ -19,36 +21,20 @@ Webhooks are unavailable when sign-in is turned off (see [Sign-in](../admin/sign
    - **Filters**: conditions every request must match. A filter reads a header or a path in the JSON body and checks it against a list of values. All filters must match.
    - **Variables**: small, typed values extracted from the request and inserted into the prompt. Types are **number** (a whole number), **choice** (one of a fixed list), or **pattern** (a regular expression with a restricted character set).
    - **Prompt**: fixed text with `{{variable}}` placeholders. AgentHive appends a safety note reminding the agent that content it reads may be from strangers.
-   - **Runs**: target either an existing persistent agent (**task on this agent**) or a template (**new agent from template**).
+   - **Runs**: target either an existing persistent agent (**Task on a persistent agent**) or a template (**New agent from template**).
    - **Limits**: maximum starts per hour (default 20, range 1–120).
 4. Use the **Try it** panel next to the form: paste a sample request or pick one of the preset samples. The panel shows which filters match, what values the variables resolve to, and the final prompt the agent would receive.
-5. Click **Create**. You'll see the webhook URL and the secret (shown once).
+5. Click **Create**. The URL and generated secret appear once. Copy the
+   secret before closing the dialog; AgentHive will not show it again.
 
 ## Connecting any system
 
-Every webhook has a URL like `https://your-agenthive/hooks/<webhook-id>`.
-Send a POST request with `Content-Type: application/json` and the JSON body.
-Sign it using the authentication scheme you configured:
+After you create a webhook, copy its URL into the sender's webhook settings and
+set the same authentication method and secret there. Choose the matching
+content type and event types in the sender. For scripts and signed request
+examples, see the [webhook API guide](../api/guides/webhooks.md).
 
-**HMAC-SHA256 (GitHub's scheme):**
-
-```sh
-URL='https://your-agenthive/hooks/<webhook-id>'
-SECRET='<webhook-secret>'
-printf '%s' '{"issue":{"number":42}}' > body.json
-SIG=$(openssl dgst -sha256 -hmac "$SECRET" body.json | awk '{print $2}')
-curl -X POST "$URL" -H 'Content-Type: application/json' \
-  -H "X-Hub-Signature-256: sha256=$SIG" --data-binary @body.json
-```
-
-**Standard Webhooks (GitLab's scheme):** the secret is `whsec_` followed by
-base64. The signature covers `webhook-id.timestamp.rawBody`.
-
-**Token (Alertmanager's scheme):** send the secret in a header, for example
-`Authorization: Bearer <secret>`.
-
-See the [API guide](../api/guides/webhooks.md) for complete curl examples for
-each scheme.
+![Webhook editor with the GitHub preset and Try it panel](../images/webhooks-editor.png)
 
 ## Recipe: GitHub
 
@@ -76,53 +62,38 @@ GitLab generates its own signing token, so you create the webhook first, then
 paste the token GitLab gives you.
 
 1. On the **Webhooks** page, click **New webhook** and choose **GitLab**.
-2. Choose **Paste** for the secret (leave it empty for now), configure your
-   filters and prompt, then click **Create**. The webhook will show **Needs
-   secret** until you add one.
+2. Choose **Paste** for the secret and leave it empty. Configure your filters
+   and prompt, then click **Create**. The list shows **NEEDS SECRET**
+   until you add the token.
 3. In your GitLab project, go to **Settings > Webhooks**:
    - **URL**: paste the AgentHive webhook URL
    - **Signing token**: select **Generate signing token** and copy it. GitLab sends the signing token in the Standard Webhooks signature headers.
    - **Trigger**: select the events you want (Issues, Pipelines, etc.)
    - Uncheck **Enable SSL verification** only if your AgentHive uses a
      self-signed certificate
-4. Save the webhook in GitLab, then go back to AgentHive, click **Rotate
-   secret** on your webhook, choose **Paste**, and paste the GitLab signing
-   token. The webhook is now live.
+4. Save the webhook in GitLab. In AgentHive, open the webhook's **…** menu,
+   choose **Rotate secret**, choose **Paste secret**, and paste the GitLab signing
+   token. The webhook is now ready to receive events.
 
 ## Recipe: Alertmanager
 
 1. On the **Webhooks** page, click **New webhook** and choose **Alertmanager**.
-2. The form is pre-filled with Bearer token auth and a filter on
-   `status: firing`.
+2. The form is pre-filled with Bearer token authentication, a filter for firing
+   alerts, and duplicate detection using the alert group's key.
 3. Configure the prompt (for example: `Investigate the {{alertname}} alert
    and take corrective action.`).
-4. In your Alertmanager configuration, add a receiver:
+4. Connect Alertmanager using the receiver configuration in the [webhook API guide](../api/guides/webhooks.md).
 
-   ```yaml
-   receivers:
-     - name: 'agenthive'
-       webhook_configs:
-         - url: 'https://your-agenthive/hooks/<webhook-id>'
-           http_config:
-             bearer_token: '<webhook-secret>'
-   ```
 
 5. Route alerts to it:
 
-   ```yaml
-   route:
-     receiver: 'agenthive'
-     group_by: ['alertname']
-     group_wait: 30s
-     group_interval: 5m
-   ```
 
 ## Paste a request (Anything else)
 
 For systems without a preset, choose **Anything else** and configure the form
 manually:
 
-1. Set the **auth** type, header, and prefix to match your system's signing
+1. Set the **Auth type**, header, and prefix to match your system's signing
    scheme.
 2. Add **filters** that match the events you care about.
 3. Add **variables** to extract values from the request.
@@ -135,19 +106,23 @@ Click a webhook row to expand its **delivery history**. It shows:
 
 - **Deliveries**: recent starts, rejections, and failures — with the time,
   result, variable values, reason, and links to the agent and task.
-- **Ignored**: requests that didn't match a filter — showing which filter
-  failed and the value it saw. This helps you tune filters.
+- **Ignored**: requests that didn't match a filter — showing the first filter
+  that failed and the value it saw. Each ignored request adds one row. This
+  helps you tune filters.
 
 **Common problems:**
 
 - **NEEDS SECRET**: the webhook was created without a secret (the GitLab
-  flow). Add one with **Rotate secret > Paste**.
+  flow). Add one with **Rotate secret**, then choose **Paste secret**.
 - **rejected — invalid credentials**: the signature or token is wrong.
   Check the header name, prefix, and encoding match the platform.
 - **rejected — rate limit exceeded**: the webhook hit `maxPerHour`. Increase
   it or check why requests are repeating.
 - **ignored**: a filter didn't match. Check the **Ignored** tab to see which
   filter failed and what value the request had.
+
+Admins see another owner's webhook with the owner under its name. They can
+disable or delete it, but cannot edit its settings or rotate its secret.
 
 ## Security: author filters
 
