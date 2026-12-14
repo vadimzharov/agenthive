@@ -388,7 +388,7 @@ func (s *Server) startWebhookTemplateTask(w http.ResponseWriter, r *http.Request
 	}
 	running := 0
 	for _, inst := range list.Items {
-		if inst.Status.TaskStatus != "Succeeded" && inst.Status.TaskStatus != "Failed" {
+		if !webhookAgentFinished(inst) {
 			running++
 		}
 	}
@@ -424,6 +424,13 @@ func (s *Server) startWebhookTemplateTask(w http.ResponseWriter, r *http.Request
 		}
 	})
 	writeJSON(w, http.StatusAccepted, webhookResponse{Result: "started", AgentID: created.Spec.ID})
+}
+
+func webhookAgentFinished(instance v1alpha1.AgentInstance) bool {
+	if instance.Status.TaskStatus == "Succeeded" || instance.Status.TaskStatus == "Failed" {
+		return true
+	}
+	return !instance.Status.Provisioning && (instance.Status.WorkloadPhase == "Succeeded" || instance.Status.WorkloadPhase == "Failed")
 }
 
 func ownerRequest(r *http.Request, owner, role string) *http.Request {

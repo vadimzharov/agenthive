@@ -275,6 +275,25 @@ func TestWebhookTemplateTargetEligibility(t *testing.T) {
 	}
 }
 
+func TestWebhookAgentFinishedReleasesSlot(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status v1alpha1.AgentInstanceStatus
+		want   bool
+	}{
+		{name: "provisioning counts", status: v1alpha1.AgentInstanceStatus{Provisioning: true, WorkloadPhase: "Failed"}, want: false},
+		{name: "failed apply releases", status: v1alpha1.AgentInstanceStatus{WorkloadPhase: "Failed"}, want: true},
+		{name: "failed task releases", status: v1alpha1.AgentInstanceStatus{TaskStatus: "Failed"}, want: true},
+		{name: "running counts", status: v1alpha1.AgentInstanceStatus{WorkloadPhase: "Running", TaskStatus: "Running"}, want: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := webhookAgentFinished(v1alpha1.AgentInstance{Status: tc.status}); got != tc.want {
+				t.Fatalf("finished=%t want=%t", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestWebhookWarnings(t *testing.T) {
 	s := webhookTestServer(t)
 	s.addInstance(t, "alice-agent", "bcdfghjklmnp", "local:alice")
