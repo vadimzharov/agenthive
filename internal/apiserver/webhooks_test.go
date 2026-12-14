@@ -80,6 +80,14 @@ func TestWebhookSecretIsWriteOnlyAndTestDoesNotPersist(t *testing.T) {
 	if strings.Contains(logs.String(), pasted) {
 		t.Fatal("secret appeared in audit output")
 	}
+	update := `{"name":"issue-agent","enabled":true,"auth":{"type":"token","header":"X-Token"},"filters":[{"path":"action","in":["labeled"]}],"prompt":"Handle issue #{{issue}}","variables":{"issue":{"path":"issue.number","type":"number"}},"target":{"agent":{"id":"bcdfghjklmnp"}}}`
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPut, "/api/webhooks/"+result.ID, strings.NewReader(update))
+	req.Header.Set("Content-Type", "application/json")
+	s.mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("update status=%d body=%s", rec.Code, rec.Body.String())
+	}
 	rec = httptest.NewRecorder()
 	req = httptest.NewRequest(http.MethodPost, "/api/webhooks/"+result.ID+"/rotate-secret", strings.NewReader(`{"generateSecret":true}`))
 	req.Header.Set("Content-Type", "application/json")
@@ -132,6 +140,26 @@ func TestWebhookSecretIsWriteOnlyAndTestDoesNotPersist(t *testing.T) {
 	}
 	if len(obj.Status.History) != 0 || obj.Status.Started != 0 {
 		t.Fatalf("dry-run persisted history/counters: %+v", obj.Status)
+	}
+	rec = httptest.NewRecorder()
+	s.mux.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/api/webhooks/"+result.ID, nil))
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("delete status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	wantActions := map[string]bool{"POST /api/webhooks": false, "PUT /api/webhooks/{id}": false, "DELETE /api/webhooks/{id}": false, "POST /api/webhooks/{id}/rotate-secret": false, "POST /api/webhooks/{id}/test": false}
+	for _, line := range strings.Split(strings.TrimSpace(logs.String()), "\n") {
+		var record AuditRecord
+		if err := json.Unmarshal([]byte(line), &record); err != nil {
+			t.Fatalf("invalid audit record: %v", err)
+		}
+		if _, wanted := wantActions[record.Action]; wanted && record.Target.ID == result.ID {
+			wantActions[record.Action] = true
+		}
+	}
+	for action, found := range wantActions {
+		if !found {
+			t.Errorf("missing audit record for %s targeting webhook %s", action, result.ID)
+		}
 	}
 }
 
