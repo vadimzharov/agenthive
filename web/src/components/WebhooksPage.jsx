@@ -223,7 +223,7 @@ export function WebhooksPage({ user, onNavigate }) {
                     <Td className="text-center">
                       <Checkbox
                         checked={wh.enabled}
-                        onChange={() => handleToggle(wh)}
+                        onCheckedChange={() => handleToggle(wh)}
                         onClick={(e) => e.stopPropagation()}
                       />
                     </Td>
