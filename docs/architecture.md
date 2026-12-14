@@ -243,12 +243,12 @@ requires the completion marker when AgentInstances exist; startup also stops
 with a clear error if the marker is missing. Fresh installs and clusters with
 no AgentInstances are exempt, and startup writes the marker. Rollback below
 v0.7.0 after this schema change is unsupported: roll forward. Re-creating
-records from a `kubectl` backup is unsafe while their namespaces exist: the
-API server drops `status` on create, the controller initializes the record
-as a create that never finished, and `applyCreate` tears down the existing
-`hive-<id>` namespace as the remains of a failed attempt before creating the
-agent again. A supported restore is
-[#985](https://github.com/vadimzharov/agenthive/issues/985).
+records from a `kubectl` backup used to tear down a live `hive-<id>` namespace
+because Kubernetes drops `status` on create. From v0.8.5, the controller
+adopts the namespace when its instance ID matches the re-created record and
+updates the agent; earlier releases still delete it. If the namespace is
+already gone, the record creates a fresh agent. A record backup alone is not
+a complete restore ([#985](https://github.com/vadimzharov/agenthive/issues/985)).
 
 The REST API continues to accept legacy flat capability fields as aliases,
 but `spec.capabilities` is the stored form. Direct custom-resource writers
