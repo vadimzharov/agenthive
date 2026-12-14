@@ -37,9 +37,8 @@ pin can be cleared with **Use built-in version**.
 
 Edited and version-pin status refreshes when a definition is saved or reset.
 Changes made directly to the AgentDefinition resource are reflected after its
-controller reconciles. Image and resource defaults saved on the **Settings**
-page appear here as **Version pinned** or **Edited** respectively; **Reset to
-built-in** reverts them to the shipped values.
+controller reconciles. Fleet resource defaults are managed separately on
+**Settings → Agent resources** and do not mark a definition as edited.
 
 If an edited built-in definition becomes invalid, agents using it render from
 the shipped built-in definition, and the **Agents** tab shows the validation

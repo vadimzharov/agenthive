@@ -633,18 +633,15 @@ v0.4.0 isn't possible; rolling back to v0.4.0 itself still works.
 **Rolling back below v0.7.0 after its CRD or volume migration** is
 unsupported. Roll forward instead.
 
-**Never re-create `AgentInstance` records from a backup** (`kubectl create`
-or `kubectl apply` of a saved `agi-backup.yaml`) while the agents'
-`hive-<id>` namespaces exist, and never delete live records to replace them.
-Kubernetes drops the saved `status` when it creates a record, so AgentHive
-treats the record as a create that never finished: it deletes the agent's
-namespace, with its volumes unless their reclaim policy is `Retain`, and
-creates the agent again from scratch. Deleting a record deletes its agent;
-removing its `agenthive.io/teardown` finalizer first doesn't help while
-AgentHive runs, because the controller adds it back at once.
-There is no supported restore procedure yet (issue #985). If the user asks
-for one, stop and explain this instead; use the backup only to read what
-each agent was configured with.
+From v0.8.5, re-creating an `AgentInstance` record from a backup while its
+original `hive-<id>` namespace exists makes the controller adopt that
+namespace and update the agent. Releases before v0.8.5 delete the namespace
+in this situation. If the namespace is already gone, the record creates a
+fresh agent; the record backup does not restore its data or the other
+resources needed for a complete restore (issue #985). Deleting a live record
+to replace it still deletes its agent; removing its
+`agenthive.io/teardown` finalizer first doesn't help while AgentHive runs,
+because the controller adds it back at once.
 
 Common problems:
 

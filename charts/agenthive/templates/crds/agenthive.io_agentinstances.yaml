@@ -237,6 +237,8 @@ spec:
                   type: object
                 type: array
                 x-kubernetes-list-type: atomic
+              resourceLimitsCpu:
+                type: string
               resourceLimitsMemory:
                 type: string
               resourceRequestsCpu:

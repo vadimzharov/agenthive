@@ -141,6 +141,14 @@ replicas: 1
 # applies until an admin saves the matching page in the UI (Harness /
 # Settings -> Routing), which then wins.
 instanceDefaults:
+  # Per-definition CPU/memory defaults. Seeded into agent-settings only
+  # when that live setting is first initialized; later chart upgrades do
+  # not replace admin edits.
+  agentResources: {}
+  #  opencode:
+  #    requestsCpu: 250m
+  #    requestsMemory: 512Mi
+  #    limitsMemory: 2Gi
   # The shared "agent-tools" toolbox image (agents/agent-tools/Dockerfile)
   # copied into every agent pod. Seeds the Harness page's catalog on first
   # use. Versioned independently of AgentHive itself (git tags

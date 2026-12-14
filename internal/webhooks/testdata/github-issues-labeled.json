@@ -1,0 +1,12 @@
+{
+  "action": "labeled",
+  "issue": {
+    "number": 42,
+    "title": "Update the README",
+    "user": {"login": "octo-user"},
+    "labels": [{"name": "agent"}]
+  },
+  "label": {"name": "agent"},
+  "repository": {"full_name": "example/project"},
+  "sender": {"login": "maintainer"}
+}

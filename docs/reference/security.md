@@ -288,6 +288,33 @@ When the proxy-only `auth.networkPolicy` is enabled, the policy admits
 AgentHive access agents on port 8443 through their marked namespaces in
 addition to the configured proxy peers; arbitrary agents remain blocked.
 
+## Webhook definitions {#webhook-definitions}
+
+Webhook definitions are namespaced `AgentWebhook` custom resources in
+AgentHive's own namespace. Their authentication secrets are stored separately
+as Kubernetes Secrets with an owner reference to the definition. Secret
+values are write-only: create and rotation return a generated value once when
+AgentHive generated it, while pasted values are never echoed. Definition
+summaries expose only whether a secret exists. The webhook audit record
+contains the actor, action, status, definition ID and reason, never event
+bodies, headers or secret values. See the [webhook API guide](../api/guides/webhooks.md)
+for management behavior.
+
+Owners can read and change their definitions. Administrators can see all
+definitions and may disable or delete another owner's definition. They cannot
+change its prompt, filters, target or secret, and cannot run its dry-run test.
+Instance-scoped API keys cannot use webhook management routes. The routes
+return `404` when `auth.mode=none`; webhook management is available only with
+an authenticated mode.
+
+The chart grants CRUD access to `agentwebhooks` in its `agenthive` namespaced
+Role. The AgentHive service account uses its existing ClusterRole to create,
+update, read and delete Kubernetes Secrets. If an installation manages
+AgentHive RBAC externally, add the `agentwebhooks` rule to the namespaced
+Role before upgrading to a version that manages webhook definitions. Restrict
+Kubernetes access to the AgentHive namespace because a Kubernetes
+administrator can read webhook secrets directly.
+
 ## Agent tags
 
 User tags are visible to callers who can see the corresponding agent.

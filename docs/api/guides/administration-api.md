@@ -32,19 +32,22 @@ persistent and task workloads. Render failures use the `render.persistent` or
 writes them. Template references to missing map keys are reported as render
 errors.
 
-`/api/agent-defaults` and `/api/agent-resource-defaults` remain available for
-compatibility and are deprecated. Their GET responses show the image and
-resource values stored on the valid built-in agent definitions; PUT updates
-those definitions. For npm based definitions, the image repository and tag
-refer to `install.baseImage`, while the npm package and version remain intact.
-Sending an empty image repository or tag resets that field to the built-in
-value. Sending an empty resource field resets it to the built-in resource
-value. Use `/api/agent-definitions` for new integrations; these compatibility
-endpoints remain deprecated.
-On startup, legacy image and resource overrides in `agent-settings` are
-migrated to built-in definitions and then removed from that ConfigMap. A
-migrated image appears as a version pin in definition status. Existing agent
-instances keep their saved values.
+`/api/agent-resource-defaults` reads and updates fleet resource values keyed by
+agent definition ID, including custom definitions. Each of the four CPU and
+memory request and limit fields falls back independently when sent as an empty
+string. These values are stored outside the AgentDefinition and combined with
+the definition's `spec.resources` when an agent is rendered. The GET response
+includes both effective values and saved fleet overrides; a deleted definition
+with saved resources is returned with `orphan: true`, and an entry can be
+removed with `remove: true`.
+
+`/api/agent-defaults` continues to manage the legacy image defaults. For npm
+based definitions, the image repository and tag refer to `install.baseImage`,
+while the npm package and version remain intact. Use `/api/agent-definitions`
+for definition metadata and validation. On startup, resource-only edits to a
+built-in definition migrate into the shared settings; definitions with other
+edits are left untouched for an administrator to migrate manually. Existing
+agents keep their saved resource values.
 
 ## Pull credentials
 

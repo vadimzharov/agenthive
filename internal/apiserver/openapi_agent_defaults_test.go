@@ -62,7 +62,7 @@ func TestOpenAPIAgentDefaultsExamplesMatchHandlersAndSources(t *testing.T) {
 		t.Errorf("PUT agent defaults response = %#v, want %#v", imageUpdated, wantImageUpdated)
 	}
 
-	resourceRequest := exampleValue[[]instances.AgentResourceDefault](t, doc, "AgentResourceDefaultsUpdate")
+	resourceRequest := exampleValue[[]instances.AgentResourceDefaultRequest](t, doc, "AgentResourceDefaultsUpdate")
 	resourceRequestWire := omitField(t, resourceRequest, "displayName")
 	resourceRequestJSON, err := json.Marshal(resourceRequestWire)
 	if err != nil {
@@ -275,7 +275,7 @@ func decodeCatalogResponse(t *testing.T, response *httptest.ResponseRecorder, va
 	}
 }
 
-func TestAgentDefaultPUTPartialFieldsResetOmittedValues(t *testing.T) {
+func TestAgentResourcePUTPartialFieldsPreserveOmittedValuesAndClearExplicitly(t *testing.T) {
 	server := newCatalogTestServer(t)
 	ctx := context.Background()
 
@@ -303,7 +303,12 @@ func TestAgentDefaultPUTPartialFieldsResetOmittedValues(t *testing.T) {
 	resourcePut := doCatalogRequest(server, http.MethodPut, "/api/agent-resource-defaults", json.RawMessage(`[{"agentType":"opencode","requestsCpu":"2"}]`))
 	var updatedResources []instances.AgentResourceDefault
 	decodeCatalogResponse(t, resourcePut, &updatedResources)
-	if updatedResources[0].RequestsCPU != "2" || updatedResources[0].RequestsMemory != "512Mi" || updatedResources[0].LimitsMemory != "2Gi" {
-		t.Errorf("partial resource update = %#v, want 2/512Mi/2Gi with omitted fields reset", updatedResources[0])
+	if updatedResources[0].RequestsCPU != "2" || updatedResources[0].RequestsMemory != "4Gi" || updatedResources[0].LimitsMemory != "8Gi" {
+		t.Errorf("partial resource update = %#v, want 2/4Gi/8Gi with omitted fields preserved", updatedResources[0])
+	}
+	resourcePut = doCatalogRequest(server, http.MethodPut, "/api/agent-resource-defaults", json.RawMessage(`[{"agentType":"opencode","requestsMemory":""}]`))
+	decodeCatalogResponse(t, resourcePut, &updatedResources)
+	if updatedResources[0].RequestsCPU != "2" || updatedResources[0].RequestsMemory != "512Mi" || updatedResources[0].LimitsMemory != "8Gi" {
+		t.Errorf("explicitly cleared resource field = %#v, want definition fallback and other overrides preserved", updatedResources[0])
 	}
 }

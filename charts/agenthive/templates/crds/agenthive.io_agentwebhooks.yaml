@@ -1,0 +1,258 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.23.0
+    helm.sh/resource-policy: keep
+  name: agentwebhooks.agenthive.io
+spec:
+  group: agenthive.io
+  names:
+    categories:
+    - agenthive
+    kind: AgentWebhook
+    listKind: AgentWebhookList
+    plural: agentwebhooks
+    shortNames:
+    - ahw
+    singular: agentwebhook
+  scope: Namespaced
+  versions:
+  - name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          AgentWebhook stores an owner's checked, fixed definition for starting work.
+          Secret material is stored in a separately owned Secret.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            properties:
+              auth:
+                properties:
+                  encoding:
+                    type: string
+                  header:
+                    type: string
+                  prefix:
+                    type: string
+                  type:
+                    type: string
+                required:
+                - header
+                - type
+                type: object
+              description:
+                type: string
+              duplicates:
+                properties:
+                  header:
+                    type: string
+                  path:
+                    type: string
+                  window:
+                    default: 24h
+                    type: string
+                type: object
+                x-kubernetes-validations:
+                - message: exactly one of header or path is required
+                  rule: has(self.header) != has(self.path)
+              enabled:
+                type: boolean
+              filters:
+                items:
+                  properties:
+                    header:
+                      type: string
+                    in:
+                      items:
+                        type: string
+                      minItems: 1
+                      type: array
+                    notIn:
+                      items:
+                        type: string
+                      minItems: 1
+                      type: array
+                    path:
+                      type: string
+                  type: object
+                  x-kubernetes-validations:
+                  - message: exactly one of header or path is required
+                    rule: has(self.header) != has(self.path)
+                  - message: exactly one of in or notIn is required
+                    rule: has(self.__in__) != has(self.notIn)
+                type: array
+              maxPerHour:
+                default: 20
+                format: int32
+                maximum: 120
+                minimum: 1
+                type: integer
+              name:
+                maxLength: 54
+                minLength: 1
+                pattern: ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$
+                type: string
+              owner:
+                type: string
+              prompt:
+                type: string
+              repositories:
+                items:
+                  properties:
+                    branch:
+                      type: string
+                    url:
+                      type: string
+                  required:
+                  - url
+                  type: object
+                type: array
+              target:
+                properties:
+                  agent:
+                    properties:
+                      id:
+                        type: string
+                      timeoutSeconds:
+                        default: 3600
+                        format: int32
+                        maximum: 86400
+                        minimum: 60
+                        type: integer
+                    required:
+                    - id
+                    type: object
+                  template:
+                    properties:
+                      deleteFinishedAfter:
+                        default: 24h
+                        type: string
+                      id:
+                        type: string
+                      maxRunning:
+                        default: 3
+                        format: int32
+                        maximum: 10
+                        minimum: 1
+                        type: integer
+                      parameters:
+                        type: object
+                        x-kubernetes-preserve-unknown-fields: true
+                      timeoutSeconds:
+                        default: 3600
+                        format: int32
+                        maximum: 86400
+                        minimum: 60
+                        type: integer
+                    required:
+                    - id
+                    type: object
+                type: object
+                x-kubernetes-validations:
+                - message: exactly one target is required
+                  rule: has(self.agent) != has(self.template)
+              variables:
+                additionalProperties:
+                  properties:
+                    default:
+                      type: string
+                    path:
+                      type: string
+                    pattern:
+                      type: string
+                    type:
+                      type: string
+                    values:
+                      items:
+                        type: string
+                      type: array
+                  required:
+                  - path
+                  - type
+                  type: object
+                type: object
+            required:
+            - auth
+            - enabled
+            - name
+            - owner
+            - prompt
+            - target
+            type: object
+          status:
+            properties:
+              authFailures:
+                format: int64
+                type: integer
+              history:
+                items:
+                  properties:
+                    agentId:
+                      type: string
+                    reason:
+                      type: string
+                    result:
+                      type: string
+                    taskId:
+                      type: string
+                    time:
+                      format: date-time
+                      type: string
+                    variables:
+                      additionalProperties:
+                        type: string
+                      type: object
+                  required:
+                  - result
+                  - time
+                  type: object
+                type: array
+              ignored:
+                items:
+                  properties:
+                    filter:
+                      format: int32
+                      type: integer
+                    time:
+                      format: date-time
+                      type: string
+                    value:
+                      type: string
+                  required:
+                  - filter
+                  - time
+                  type: object
+                type: array
+              lastAuthFailure:
+                format: date-time
+                type: string
+              started:
+                format: int64
+                type: integer
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

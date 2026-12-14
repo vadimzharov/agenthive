@@ -4495,6 +4495,95 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /api/webhooks:
+    get:
+      operationId: listWebhooks
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: true
+      summary: List webhooks
+      tags: [Webhooks]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      responses:
+        "200":
+          description: Visible webhook summaries as a bare array.
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/AgentWebhook'}}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+    post:
+      operationId: createWebhook
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Create a webhook
+      tags: [Webhooks]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AgentWebhookRequest'}
+      responses:
+        "201":
+          description: Created. A generated secret is returned once; a pasted secret is never returned.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AgentWebhookCreateResponse'}
+        "422": {description: Validation failed}
+  /api/webhooks/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    get:
+      operationId: getWebhook
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: true
+      summary: Get a webhook
+      tags: [Webhooks]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      responses:
+        "200": {description: Webhook summary, content: {application/json: {schema: {$ref: '#/components/schemas/AgentWebhook'}}}}
+        "404": {$ref: '#/components/responses/NotFound'}
+    put:
+      operationId: updateWebhook
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Replace webhook configuration
+      tags: [Webhooks]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/AgentWebhookRequest'}}}}
+      responses:
+        "200": {description: Updated webhook, content: {application/json: {schema: {$ref: '#/components/schemas/AgentWebhookCreateResponse'}}}}
+        "404": {$ref: '#/components/responses/NotFound'}
+    delete:
+      operationId: deleteWebhook
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Delete webhook and its secret
+      tags: [Webhooks]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      responses: {"204": {description: Deleted}, "404": {$ref: '#/components/responses/NotFound'}}
+  /api/webhooks/{id}/rotate-secret:
+    post:
+      operationId: rotateWebhookSecret
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Replace a webhook secret
+      tags: [Webhooks]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/WebhookSecretRequest'}}}}
+      responses: {"200": {description: Updated webhook summary; generated secret is included once, "content": {application/json: {schema: {$ref: '#/components/schemas/AgentWebhookCreateResponse'}}}}, "404": {$ref: '#/components/responses/NotFound'}}
+  /api/webhooks/{id}/test:
+    post:
+      operationId: testWebhook
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Dry-run webhook filters and prompt rendering
+      description: Does not write delivery history or counters. Validation errors omit the prompt.
+      tags: [Webhooks]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+      requestBody: {required: true, description: Sample headers and a JSON body in payload, content: {application/json: {schema: {type: object, required: [payload], properties: {headers: {type: object, additionalProperties: {type: string}}, payload: {type: object, additionalProperties: true}}}}}}
+      responses: {"200": {description: "Filter outcomes, values and rendered prompt"}, "400": {description: Invalid JSON or non-object payload}, "422": {description: Invalid or missing variable values}}
   /api/templates:
     get:
       operationId: listTemplates
@@ -5725,20 +5814,17 @@ paths:
 
   /api/agent-resource-defaults:
     get:
-      deprecated: true
       operationId: getAgentResourceDefaults
       x-agenthive-access-level: user
       x-agenthive-read-only-api-key-allowed: true
       summary: List agent resource defaults
       description: >
-        Returns the effective default CPU and memory settings for every known
-        agent type. Each entry includes the agent type, display name, and the
-        requests and limits for CPU and memory. The values reflect any admin
-        resource values stored on valid built-in AgentDefinitions. Read-only
-        API keys can call this endpoint. Legacy ConfigMap overrides are
-        migrated to definitions on startup. Empty resource fields reset to
-        the built-in definition value. This endpoint remains deprecated in
-        favor of `/api/agent-definitions`.
+        Returns effective CPU and memory resources for every current agent
+        definition, keyed by its ID in `agentType`. Each field uses its saved
+        fleet override when present, otherwise the definition's `spec.resources`
+        value. Read-only API keys can call this endpoint. Legacy ConfigMap
+        overrides and built-in resource-only edits are migrated into the
+        shared settings layer on startup.
 
       tags:
         - Settings
@@ -5765,22 +5851,23 @@ paths:
           $ref: "#/components/responses/InternalError"
 
     put:
-      deprecated: true
       operationId: setAgentResourceDefaults
       x-agenthive-access-level: admin
       x-agenthive-read-only-api-key-allowed: false
       summary: Update agent resource defaults
       description: >
-        Updates resources on built-in AgentDefinitions for one or more agent types in a single
-        call. Entries are processed sequentially and independently; the
+        Updates per-definition resource settings without editing AgentDefinitions.
+        Built-in and custom definition IDs are accepted. Entries are processed
+        sequentially and independently; the
         request is not transactional. If a later entry is invalid, earlier
         entries may already have been persisted when the handler returns `400`,
         and later entries are not processed. After an error, GET this endpoint
         to inspect the effective values before retrying. An unknown `agentType`
-        returns `400`. `displayName` is accepted but ignored and may be omitted;
-        only `requestsCpu`, `requestsMemory`, and `limitsMemory` are persisted.
-        Empty resource values reset to the built-in definition value. This
-        endpoint remains deprecated in favor of `/api/agent-definitions`.
+        returns `400`. `displayName` is accepted but ignored and may be omitted.
+        Supplied resource fields are patched; omitted fields remain unchanged.
+        An explicit empty string clears that override and falls back to the
+        matching definition resource field. Supported fields are
+        `requestsCpu`, `requestsMemory`, `limitsCpu`, and `limitsMemory`.
         Returns all effective resource defaults on success.
 
       tags:
@@ -8076,6 +8163,9 @@ components:
         resourceLimitsMemory:
           type: string
           description: Agent container memory limit (e.g. `1Gi`).
+        resourceLimitsCpu:
+          type: string
+          description: Agent container CPU limit (e.g. `1`). Omitted means no CPU limit.
         serverPassword:
           type: string
           writeOnly: true
@@ -8321,6 +8411,9 @@ components:
         resourceLimitsMemory:
           type: string
           description: Agent container memory limit.
+        resourceLimitsCpu:
+          type: string
+          description: Agent container CPU limit. Omitted means no CPU limit.
         serverPassword:
           type: string
           writeOnly: true
@@ -8906,7 +8999,7 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/KubernetesCondition"
-          description: Detailed controller conditions (Applied, Ready).
+          description: Detailed controller conditions (Applied, Adopted, Ready).
         hostConflicts:
           type: array
           items:
@@ -9077,6 +9170,8 @@ components:
         resourceRequestsMemory:
           type: string
         resourceLimitsMemory:
+          type: string
+        resourceLimitsCpu:
           type: string
         sshCredentialName:
           type: string
@@ -9595,32 +9690,32 @@ components:
           description: Capability's own namespace.
 
     KubernetesCondition:
-       type: object
-       description: >
-         Standard Kubernetes condition from `metav1.Condition`. Represents
-         detailed controller state (Applied, Ready).
-       properties:
-         type:
-           type: string
-           description: "Condition type (e.g. Applied, Ready)."
-         status:
-           type: string
-           description: "True, False, or Unknown."
-         lastTransitionTime:
-           type: string
-           format: date-time
-         reason:
-           type: string
-         message:
-           type: string
-         observedGeneration:
-           type: integer
-       required:
-         - type
-         - status
-         - lastTransitionTime
-         - reason
-         - message
+      type: object
+      description: >
+        Standard Kubernetes condition from `metav1.Condition`. Represents
+        detailed controller state (Applied, Adopted, Ready).
+      properties:
+        type:
+          type: string
+          description: "Condition type (e.g. Applied, Adopted, Ready)."
+        status:
+          type: string
+          description: "True, False, or Unknown."
+        lastTransitionTime:
+          type: string
+          format: date-time
+        reason:
+          type: string
+        message:
+          type: string
+        observedGeneration:
+          type: integer
+      required:
+        - type
+        - status
+        - lastTransitionTime
+        - reason
+        - message
 
     InstancePasswords:
       type: object
@@ -9695,6 +9790,100 @@ components:
             surface's password under `surfaces.<capability>.<key>`.
       required: [capability, key, label, url, password]
 
+    AgentWebhookRequest:
+      type: object
+      additionalProperties: false
+      required: [name, enabled, auth, prompt, target]
+      properties:
+        name: {type: string, maxLength: 54, pattern: '^[a-z0-9]([a-z0-9-]*[a-z0-9])?$'}
+        description: {type: string}
+        enabled: {type: boolean}
+        auth: {$ref: '#/components/schemas/WebhookAuth'}
+        filters: {type: array, items: {$ref: '#/components/schemas/WebhookFilter'}}
+        variables: {type: object, additionalProperties: {$ref: '#/components/schemas/WebhookVariable'}}
+        prompt: {type: string, maxLength: 65536}
+        repositories: {type: array, items: {type: object, required: [url], properties: {url: {type: string}, branch: {type: string}}}}
+        target: {$ref: '#/components/schemas/WebhookTarget'}
+        duplicates: {type: object, properties: {header: {type: string}, path: {type: string}, window: {type: string}}}
+        maxPerHour: {type: integer, minimum: 1, maximum: 120, default: 20}
+        secret: {type: string, writeOnly: true}
+        generateSecret: {type: boolean}
+    AgentWebhookCreateResponse:
+      allOf:
+        - {$ref: '#/components/schemas/AgentWebhook'}
+        - type: object
+          properties:
+            secret: {type: string, description: Generated secret returned once only.}
+    AgentWebhook:
+      allOf:
+        - {$ref: '#/components/schemas/AgentWebhookRequest'}
+        - type: object
+          properties:
+            id: {type: string}
+            owner: {type: string}
+            path: {type: string}
+            warnings: {type: array, items: {type: string}}
+            hasSecret: {type: boolean}
+    WebhookAuth:
+      type: object
+      required: [type]
+      description: header is required for hmac-sha256 and token; standard-webhooks uses its standard header names.
+      properties:
+        type: {type: string, enum: [hmac-sha256, standard-webhooks, token]}
+        header: {type: string}
+        prefix: {type: string}
+        encoding: {type: string, enum: [hex, base64], default: hex}
+    WebhookTarget:
+      oneOf:
+        - {$ref: '#/components/schemas/WebhookAgentTarget'}
+        - {$ref: '#/components/schemas/WebhookTemplateTarget'}
+    WebhookAgentTarget:
+      type: object
+      additionalProperties: false
+      required: [agent]
+      properties:
+        agent:
+          type: object
+          required: [id]
+          properties:
+            id: {type: string}
+            timeoutSeconds: {type: integer, minimum: 60, maximum: 86400, default: 3600}
+    WebhookTemplateTarget:
+      type: object
+      additionalProperties: false
+      required: [template]
+      properties:
+        template:
+          type: object
+          required: [id]
+          properties:
+            id: {type: string}
+            parameters: {type: object, additionalProperties: true}
+            maxRunning: {type: integer, minimum: 1, maximum: 10, default: 3}
+            timeoutSeconds: {type: integer, minimum: 60, maximum: 86400, default: 3600}
+            deleteFinishedAfter: {type: string, default: 24h}
+    WebhookFilter:
+      type: object
+      description: Exactly one selector; in or notIn values are compared as text.
+      properties:
+        header: {type: string}
+        path: {type: string}
+        in: {type: array, items: {type: string}}
+        notIn: {type: array, items: {type: string}}
+    WebhookVariable:
+      type: object
+      required: [path, type]
+      properties:
+        path: {type: string}
+        type: {type: string, enum: [number, choice, pattern]}
+        values: {type: array, items: {type: string}}
+        pattern: {type: string}
+        default: {type: string}
+    WebhookSecretRequest:
+      type: object
+      properties:
+        secret: {type: string, writeOnly: true}
+        generateSecret: {type: boolean}
     AgentTemplateRequest:
       type: object
       additionalProperties: false
@@ -10626,9 +10815,9 @@ components:
     AgentResourceDefault:
       type: object
       description: >
-        One agent type's effective default CPU and memory settings — an admin
-        override if one has been saved, otherwise the hardcoded fallback
-        (250m CPU, 512Mi request memory, 2Gi limit memory). This response
+        One definition's effective CPU and memory settings — a fleet override
+        if one has been saved for that field, otherwise its definition resource
+        value. This response
         shape always includes `displayName`; PUT request entries use
         `AgentResourceDefaultRequest`, where that ignored field is optional.
       properties:
@@ -10647,6 +10836,24 @@ components:
         limitsMemory:
           type: string
           description: Memory limit (e.g. `2Gi`, `4Gi`).
+        limitsCpu:
+          type: string
+          description: CPU limit (e.g. `1`, `1500m`); empty inherits the definition.
+        fleetRequestsCpu:
+          type: string
+          description: Saved fleet override for the CPU request, or empty when using the definition value.
+        fleetRequestsMemory:
+          type: string
+          description: Saved fleet override for the memory request, or empty when using the definition value.
+        fleetLimitsCpu:
+          type: string
+          description: Saved fleet override for the CPU limit, or empty when using the definition value.
+        fleetLimitsMemory:
+          type: string
+          description: Saved fleet override for the memory limit, or empty when using the definition value.
+        orphan:
+          type: boolean
+          description: True when the definition was deleted and this saved resource entry can be removed.
       required:
         - agentType
         - displayName
@@ -10739,9 +10946,8 @@ components:
         One agent type's CPU and memory override in a PUT request.
         `displayName` is accepted but ignored by the handler and may be
         omitted; only the resource fields are persisted. Omitting any resource
-        field saves an empty string, which causes the getter to fall back to
-        the hardcoded fallback for that field — effectively resetting the
-        override for the omitted field while leaving other fields unchanged.
+        field leaves that field unchanged. Send an explicit empty string to
+        clear that field and inherit the definition resource value.
       properties:
         agentType:
           type: string
@@ -10752,18 +10958,26 @@ components:
         requestsCpu:
           type: string
           description: >
-            CPU request. Omitting this field resets the value to the
-            hardcoded fallback (250m).
+            CPU request. Omit to preserve the current override; send an empty
+            string to clear it and inherit the definition value.
         requestsMemory:
           type: string
           description: >
-            Memory request. Omitting this field resets the value to the
-            hardcoded fallback (512Mi).
+            Memory request. Omit to preserve the current override; send an
+            empty string to clear it and inherit the definition value.
         limitsMemory:
           type: string
           description: >
-            Memory limit. Omitting this field resets the value to the
-            hardcoded fallback (2Gi).
+            Memory limit. Omit to preserve the current override; send an
+            empty string to clear it and inherit the definition value.
+        limitsCpu:
+          type: string
+          description: >
+            CPU limit. Omit to preserve the current override; send an empty
+            string to clear it and inherit the definition value.
+        remove:
+          type: boolean
+          description: Remove a deleted definition's orphan resource entry.
       required: [agentType]
 
     StorageClassOption:
@@ -11639,6 +11853,7 @@ components:
           ingressHost: ""
           resourceRequestsCpu: 250m
           resourceRequestsMemory: 512Mi
+          resourceLimitsCpu: "2"
           resourceLimitsMemory: 1Gi
           deletionProtection: false
           createdAt: "2026-01-02T03:04:05Z"
@@ -12074,6 +12289,7 @@ components:
         - agentType: opencode
           requestsCpu: 500m
           requestsMemory: 1Gi
+          limitsCpu: "2"
           limitsMemory: 4Gi
         - agentType: claude
           requestsCpu: "1"
@@ -12091,17 +12307,28 @@ components:
           displayName: opencode
           requestsCpu: 500m
           requestsMemory: 1Gi
+          limitsCpu: "2"
           limitsMemory: 4Gi
+          fleetRequestsCpu: 500m
+          fleetRequestsMemory: 1Gi
+          fleetLimitsCpu: "2"
+          fleetLimitsMemory: 4Gi
         - agentType: claude
           displayName: Claude Code
           requestsCpu: "1"
           requestsMemory: 2Gi
           limitsMemory: 8Gi
+          fleetRequestsCpu: "1"
+          fleetRequestsMemory: 2Gi
+          fleetLimitsMemory: 8Gi
         - agentType: codex
           displayName: Codex CLI
           requestsCpu: 500m
           requestsMemory: 1Gi
           limitsMemory: 4Gi
+          fleetRequestsCpu: 500m
+          fleetRequestsMemory: 1Gi
+          fleetLimitsMemory: 4Gi
 
     AgentImageDefaultsUpdatePartial:
       summary: Partial update — only opencode gets a repository; tag omitted resets to profile default
@@ -12128,7 +12355,7 @@ components:
           tag: 22-alpine
 
     AgentResourceDefaultsUpdatePartial:
-      summary: Partial update — only opencode gets a new CPU; memory fields omitted reset to fallback
+      summary: Partial update — only opencode gets a new CPU; omitted memory fields are preserved
       value:
         - agentType: opencode
           requestsCpu: 750m
@@ -12136,7 +12363,7 @@ components:
           limitsMemory: 4Gi
 
     AgentResourceDefaultsUpdatedPartial:
-      summary: Effective defaults after partial update — opencode memory reset, claude CPU/memory preserved
+      summary: Effective defaults after partial update — omitted opencode and claude fields remain unchanged
       value:
         - agentType: opencode
           displayName: opencode

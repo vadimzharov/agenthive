@@ -1645,14 +1645,14 @@ func (s *Server) handleGetAgentResourceDefaults(w http.ResponseWriter, r *http.R
 // handleSetAgentDefaults: the Settings panel sends back every row it
 // showed, each entry validated and saved independently.
 func (s *Server) handleSetAgentResourceDefaults(w http.ResponseWriter, r *http.Request) {
-	var req []instances.AgentResourceDefault
+	var req []instances.AgentResourceDefaultRequest
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
 
 	for _, entry := range req {
-		if err := s.agentSettings.SetResourceDefaults(r.Context(), entry.AgentType, entry.RequestsCPU, entry.RequestsMemory, entry.LimitsMemory); err != nil {
+		if err := s.agentSettings.PatchDefinitionResourceDefaults(r.Context(), entry.AgentType, entry); err != nil {
 			writeError(w, http.StatusBadRequest, fmt.Errorf("%s: %w", entry.AgentType, err))
 			return
 		}

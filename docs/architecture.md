@@ -243,12 +243,12 @@ requires the completion marker when AgentInstances exist; startup also stops
 with a clear error if the marker is missing. Fresh installs and clusters with
 no AgentInstances are exempt, and startup writes the marker. Rollback below
 v0.7.0 after this schema change is unsupported: roll forward. Re-creating
-records from a `kubectl` backup is unsafe while their namespaces exist: the
-API server drops `status` on create, the controller initializes the record
-as a create that never finished, and `applyCreate` tears down the existing
-`hive-<id>` namespace as the remains of a failed attempt before creating the
-agent again. A supported restore is
-[#985](https://github.com/vadimzharov/agenthive/issues/985).
+records from a `kubectl` backup used to tear down a live `hive-<id>` namespace
+because Kubernetes drops `status` on create. From v0.8.5, the controller
+adopts the namespace when its instance ID matches the re-created record and
+updates the agent; earlier releases still delete it. If the namespace is
+already gone, the record creates a fresh agent. A record backup alone is not
+a complete restore ([#985](https://github.com/vadimzharov/agenthive/issues/985)).
 
 The REST API continues to accept legacy flat capability fields as aliases,
 but `spec.capabilities` is the stored form. Direct custom-resource writers
@@ -750,19 +750,16 @@ environment variables to shell commands, and sets `tui.alternate_screen = "never
 
 ### Per-agent-type default image
 
-**Settings panel: admin-overridable per-agent-type default image,
-stored on the built-in definitions.** Picking an agent type in the
-create form used to leave the Image fields blank, forcing you to type
-the right repository/tag by hand every time. The **Settings** page's
-**Agent images** and **Agent resources** tiles now read and write the
-built-in agent definitions (AgentDefinition custom resources) instead
-of flat keys in a ConfigMap. `internal/instances/agent_definition_defaults.go`
-handles the one-time migration: on first start after the change, any
-legacy image or resource overrides move onto the corresponding
-definitions, and the old ConfigMap keys are removed. Saving a different
-image marks the definition **Version pinned**; saving different
-resources marks it **Edited**. Leaving a field empty resets that value
-to the built-in one. The create form auto-fills Repository/Tag from
+**Settings panel: admin-overridable image and resource defaults.**
+Picking an agent type in the create form used to leave the Image fields
+blank, forcing you to type the right repository/tag by hand every time.
+The **Agent images** tile manages image defaults, while **Agent resources**
+stores four per-definition CPU and memory values in the `agent-settings`
+ConfigMap. Resource values are merged with definition resources when an agent
+is rendered and do not mark the definition as edited. A one-time migration
+moves resource-only built-in definition edits into settings and leaves
+definitions with other edits intact for manual migration. The create form
+auto-fills Repository/Tag from
 these defaults when an agent type is picked.
 
 ### Vendor images plus the agent-tools toolbox
