@@ -148,6 +148,25 @@ func selectPath(root any, path string) (any, bool, bool, error) {
 	return current[0], true, false, nil
 }
 
+// ResolvePath extracts scalar JSON values from a path. A wildcard can return
+// multiple values; objects and arrays are never converted to text.
+func ResolvePath(body []byte, path string) ([]string, bool, error) {
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.UseNumber()
+	var root any
+	if err := dec.Decode(&root); err != nil {
+		return nil, false, fmt.Errorf("invalid JSON body: %w", err)
+	}
+	if _, ok := root.(map[string]any); !ok {
+		return nil, false, fmt.Errorf("body must be a JSON object")
+	}
+	v, found, wildcard, err := selectPath(root, path)
+	if err != nil || !found {
+		return nil, found, err
+	}
+	return scalarValues(v, wildcard), true, nil
+}
+
 type pathStep struct {
 	kind  byte
 	key   string

@@ -93,9 +93,15 @@ spec:
                     rule: has(self.header) != has(self.path)
                 type: array
               maxPerHour:
+                default: 20
                 format: int32
+                maximum: 120
+                minimum: 1
                 type: integer
               name:
+                maxLength: 54
+                minLength: 1
+                pattern: ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$
                 type: string
               owner:
                 type: string
@@ -119,7 +125,10 @@ spec:
                       id:
                         type: string
                       timeoutSeconds:
+                        default: 3600
                         format: int32
+                        maximum: 86400
+                        minimum: 60
                         type: integer
                     required:
                     - id
@@ -127,18 +136,25 @@ spec:
                   template:
                     properties:
                       deleteFinishedAfter:
+                        default: 24h
                         type: string
                       id:
                         type: string
                       maxRunning:
+                        default: 3
                         format: int32
+                        maximum: 10
+                        minimum: 1
                         type: integer
                       parameters:
                         additionalProperties:
                           type: string
                         type: object
                       timeoutSeconds:
+                        default: 3600
                         format: int32
+                        maximum: 86400
+                        minimum: 60
                         type: integer
                     required:
                     - id

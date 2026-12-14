@@ -28,15 +28,25 @@ type AgentWebhookTarget struct {
 	Template *AgentWebhookTemplateTarget `json:"template,omitempty"`
 }
 type AgentWebhookAgentTarget struct {
-	ID             string `json:"id"`
-	TimeoutSeconds int32  `json:"timeoutSeconds,omitempty"`
+	ID string `json:"id"`
+	// +kubebuilder:default=3600
+	// +kubebuilder:validation:Minimum=60
+	// +kubebuilder:validation:Maximum=86400
+	TimeoutSeconds int32 `json:"timeoutSeconds,omitempty"`
 }
 type AgentWebhookTemplateTarget struct {
-	ID                  string            `json:"id"`
-	Parameters          map[string]string `json:"parameters,omitempty"`
-	MaxRunning          int32             `json:"maxRunning,omitempty"`
-	TimeoutSeconds      int32             `json:"timeoutSeconds,omitempty"`
-	DeleteFinishedAfter string            `json:"deleteFinishedAfter,omitempty"`
+	ID         string            `json:"id"`
+	Parameters map[string]string `json:"parameters,omitempty"`
+	// +kubebuilder:default=3
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=10
+	MaxRunning int32 `json:"maxRunning,omitempty"`
+	// +kubebuilder:default=3600
+	// +kubebuilder:validation:Minimum=60
+	// +kubebuilder:validation:Maximum=86400
+	TimeoutSeconds int32 `json:"timeoutSeconds,omitempty"`
+	// +kubebuilder:default="24h"
+	DeleteFinishedAfter string `json:"deleteFinishedAfter,omitempty"`
 }
 
 // +kubebuilder:validation:XValidation:rule="has(self.header) != has(self.path)",message="exactly one of header or path is required"
@@ -70,6 +80,9 @@ type AgentWebhookDuplicates struct {
 }
 
 type AgentWebhookSpec struct {
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=54
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`
 	Name         string                          `json:"name"`
 	Description  string                          `json:"description,omitempty"`
 	Owner        string                          `json:"owner"`
@@ -81,7 +94,10 @@ type AgentWebhookSpec struct {
 	Repositories []AgentWebhookRepository        `json:"repositories,omitempty"`
 	Target       AgentWebhookTarget              `json:"target"`
 	Duplicates   *AgentWebhookDuplicates         `json:"duplicates,omitempty"`
-	MaxPerHour   int32                           `json:"maxPerHour,omitempty"`
+	// +kubebuilder:default=20
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=120
+	MaxPerHour int32 `json:"maxPerHour,omitempty"`
 }
 type AgentWebhookStatus struct {
 	History         []AgentWebhookDelivery        `json:"history,omitempty"`

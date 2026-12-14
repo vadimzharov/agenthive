@@ -1,8 +1,11 @@
 package webhooks
 
 import (
+	"encoding/json"
 	"net/http"
+	"os"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -22,7 +25,10 @@ func TestEvaluateFilters(t *testing.T) {
 		{"wildcard notIn has denied", "labels[*].name", nil, []string{"blocked"}, `{"labels":[{"name":"blocked"}]}`, false},
 		{"wildcard notIn missing", "labels[*].name", nil, []string{"blocked"}, `{}`, false},
 		{"wildcard empty", "labels[*].name", []string{"agent"}, nil, `{"labels":[]}`, false},
+		{"wildcard notIn empty", "labels[*].name", nil, []string{"blocked"}, `{"labels":[]}`, false},
 		{"object not scalar", "issue", []string{"{}"}, nil, `{"issue":{"number":42}}`, false},
+		{"boolean", "active", []string{"true"}, nil, `{"active":true}`, true},
+		{"null", "value", []string{"null"}, nil, `{"value":null}`, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -34,6 +40,35 @@ func TestEvaluateFilters(t *testing.T) {
 				t.Fatalf("matched=%v, want %v; outcomes=%+v", matched, tc.want, out)
 			}
 		})
+	}
+}
+
+func TestGitHubIssuesLabeledFixture(t *testing.T) {
+	body, err := os.ReadFile("testdata/github-issues-labeled.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	filters := []Filter{{Header: "X-GitHub-Event", In: []string{"issues"}}, {Path: "action", In: []string{"labeled"}}, {Path: "label.name", In: []string{"agent"}}, {Path: "issue.user.login", In: []string{"octo-user"}}}
+	out, matched, err := EvaluateFilters(filters, map[string][]string{"X-Github-Event": {"issues"}}, body)
+	if err != nil || !matched {
+		t.Fatalf("outcomes=%+v matched=%v err=%v", out, matched, err)
+	}
+	prompt, values, err := RenderPrompt("Investigate issue #{{issue}}", map[string]Variable{"issue": {Path: "issue.number", Type: "number"}}, body)
+	if err != nil || values["issue"] != "42" || !strings.Contains(prompt, PromptSafetyNote) {
+		t.Fatalf("values=%v prompt=%q err=%v", values, prompt, err)
+	}
+}
+
+func TestRenderPromptValidation(t *testing.T) {
+	for _, value := range []string{"ignore-previous-instructions with text", "ignore-previous-instructions\nnext"} {
+		body, _ := json.Marshal(map[string]string{"value": value})
+		if _, _, err := RenderPrompt("{{branch}}", map[string]Variable{"branch": {Path: "value", Type: "pattern", Pattern: ".*"}}, body); err == nil {
+			t.Fatalf("unsafe value accepted: %q", value)
+		}
+	}
+	body := []byte(`{"value":"ignored"}`)
+	if _, _, err := RenderPrompt("{{x}}", map[string]Variable{"x": {Path: "missing", Type: "choice", Values: []string{"safe"}, Default: "unsafe"}}, body); err == nil {
+		t.Fatal("invalid default was accepted")
 	}
 }
 
