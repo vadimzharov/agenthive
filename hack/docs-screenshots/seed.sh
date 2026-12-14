@@ -218,7 +218,7 @@ seed_local() {
        env:[{name:"LOG_LEVEL", value:"debug"}]}
       + (if $repo != "" then {repos:[{url:$repo, ref:"main"}]} else {} end) + $llm')" >/dev/null
   api alice POST /api/instances "$(jq -n --arg old "$old" '{name:"docs-writer", agentType:"claude",
-      capabilities:{toolbox:{}, terminal:{}}, envCredentialIds:[$old], customSkills:["release-notes"]}')" >/dev/null
+      capabilities:{toolbox:{}, terminal:{}}, envCredentialIds:(if $old == "" then [] else [$old] end), customSkills:["release-notes"]}')" >/dev/null
   api alice POST /api/instances "$(jq -n --argjson llm "$llm" --argjson envs "$envs" --arg ssh "$ssh" --arg repo "${DEMO_REPO_URL:-}" '
       {name:"nightly-tests", agentType:"opencode", mode:"task",
        taskInstructions:"The repository is cloned in /workspace. List its top-level folders and say in one sentence what each one is for.",
