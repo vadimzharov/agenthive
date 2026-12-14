@@ -259,6 +259,46 @@ func TestResourceDefaultsRenderInStatefulSetAndTaskJob(t *testing.T) {
 	t.Fatal("rendered StatefulSet not found")
 }
 
+func TestAgentImageOverrideRendersDigestAndSkipsCLIInit(t *testing.T) {
+	for _, mode := range []string{"persistent", "task"} {
+		t.Run(mode, func(t *testing.T) {
+			values := baseValues()
+			values["mode"] = mode
+			values["image"] = map[string]interface{}{"repository": "registry.example:5000/team/claude", "tag": "", "digest": "sha256:abcdef"}
+			values["agent"] = map[string]interface{}{"interactive": map[string]interface{}{"kind": "terminal"}, "cli": nil, "cliBin": ""}
+			manifests := renderInstanceChart(t, values)
+			var pod corev1.PodSpec
+			found := false
+			for _, manifest := range manifests {
+				if strings.Contains(manifest, "kind: StatefulSet") {
+					var obj appsv1.StatefulSet
+					if err := yaml.Unmarshal([]byte(manifest), &obj); err != nil {
+						t.Fatal(err)
+					}
+					pod, found = obj.Spec.Template.Spec, true
+				}
+				if strings.Contains(manifest, "kind: Job") && mode == "task" {
+					var obj batchv1.Job
+					if err := yaml.Unmarshal([]byte(manifest), &obj); err != nil {
+						t.Fatal(err)
+					}
+					pod, found = obj.Spec.Template.Spec, true
+				}
+			}
+			if !found {
+				t.Fatal("rendered workload not found")
+			}
+			main := containerByName(pod, "agent")
+			if main == nil || main.Image != "registry.example:5000/team/claude@sha256:abcdef" {
+				t.Fatalf("agent image = %#v", main)
+			}
+			if containerByName(pod, "agent-cli-install") != nil {
+				t.Fatal("override workload rendered the npm CLI init container")
+			}
+		})
+	}
+}
+
 // TestSecurityTokenAutomountDefault: without k8s-sandbox,
 // automountServiceAccountToken is false on StatefulSet and task Job pod specs.
 func TestSecurityTokenAutomountDefault(t *testing.T) {

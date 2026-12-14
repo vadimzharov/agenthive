@@ -210,21 +210,26 @@ func (p *Provisioner) buildAgentValuesWithResources(ctx context.Context, spec St
 	// npm definitions (#640): an init container installs the pinned CLI onto
 	// the data volume; its bin/ goes on PATH. The pod runs the base image.
 	var cli map[string]interface{}
+	valuesDigest := ""
 	cliBin := ""
 	if n := s.Install.NPM; n != nil {
 		var imageOverride *AgentDefinitionImage
 		if p.agentSettings != nil {
-			if all, err := p.agentSettings.GetAgentDefinitionSettings(ctx); err == nil {
-				imageOverride = all[string(spec.AgentType)].Image
+			all, err := p.agentSettings.GetAgentDefinitionSettings(ctx)
+			if err != nil {
+				return nil, fmt.Errorf("reading image override for %q: %w", spec.AgentType, err)
 			}
+			imageOverride = all[string(spec.AgentType)].Image
 		}
 		if imageOverride != nil {
-			ref := strings.SplitN(imageOverride.Reference, "@", 2)[0]
-			if parts := strings.SplitN(ref, ":", 2); len(parts) == 2 {
-				repo, tag = parts[0], parts[1]+"@"+strings.SplitN(imageOverride.Reference, "@", 2)[1]
-			} else {
-				repo, tag = ref, "@"+strings.SplitN(imageOverride.Reference, "@", 2)[1]
+			ref := imageOverride.Reference
+			name, digest, _ := strings.Cut(ref, "@")
+			lastSlash, lastColon := strings.LastIndex(name, "/"), strings.LastIndex(name, ":")
+			repo, tag = name, ""
+			if lastColon > lastSlash {
+				repo, tag = name[:lastColon], name[lastColon+1:]
 			}
+			valuesDigest = digest
 		} else {
 			if parts := strings.SplitN(s.Install.BaseImage, ":", 2); len(parts) == 2 {
 				repo, tag = parts[0], parts[1]
@@ -251,7 +256,7 @@ func (p *Provisioner) buildAgentValuesWithResources(ctx context.Context, spec St
 		}
 	}
 	values := map[string]interface{}{
-		"image": map[string]interface{}{"repository": repo, "tag": tag},
+		"image": map[string]interface{}{"repository": repo, "tag": tag, "digest": valuesDigest},
 		"user":  map[string]interface{}{"name": s.User.Name, "home": s.User.Home},
 		"paths": map[string]interface{}{"config": s.Paths.Config, "data": s.Paths.Data, "uploads": s.Paths.Uploads, "skills": s.Paths.Skills, "skillsMount": s.Paths.SkillsMount},
 		"env":   env, "llm": llm, "files": files, "interactive": interactive,
