@@ -9819,12 +9819,13 @@ components:
             hasSecret: {type: boolean}
     WebhookAuth:
       type: object
-      required: [type, header]
+      required: [type]
+      description: header is required for hmac-sha256 and token; standard-webhooks uses its standard header names.
       properties:
         type: {type: string, enum: [hmac-sha256, standard-webhooks, token]}
         header: {type: string}
         prefix: {type: string}
-        encoding: {type: string, enum: [hex, base64]}
+        encoding: {type: string, enum: [hex, base64], default: hex}
     WebhookTarget:
       oneOf:
         - {$ref: '#/components/schemas/WebhookAgentTarget'}
