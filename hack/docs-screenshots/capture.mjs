@@ -41,8 +41,9 @@ const tile = (p, title) => p.locator("h3", { hasText: new RegExp(`^${title}$`) }
 const settingsPage = async (p) => { await p.goto("/"); await p.locator("aside, nav").getByText("Settings", { exact: true }).first().click(); await sleep(2500); };
 const api = async (p, method, path, body) => p.evaluate(async ([m, u, b]) => {
   const r = await fetch(u, { method: m, headers: { "Content-Type": "application/json" }, body: b ? JSON.stringify(b) : undefined });
-  if (!r.ok) throw new Error(`${m} ${u}: ${r.status} ${await r.text()}`);
-  return r.json();
+  const text = await r.text();
+  if (!r.ok) throw new Error(`${m} ${u}: ${r.status} ${text}`);
+  return text ? JSON.parse(text) : null;
 }, [method, path, body]);
 const createScreenshotWebhooks = async (p) => {
   const agents = await api(p, "GET", "/api/instances");
