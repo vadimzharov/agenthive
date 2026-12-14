@@ -148,6 +148,14 @@ func TestWebhookRoutesAreHiddenWhenAuthDisabled(t *testing.T) {
 
 func TestWebhookTargetRoleUsesPersonalKeyRights(t *testing.T) {
 	s := newOwnershipTestServer(t)
+	local := &fakeLocalAuth{role: "admin", known: true}
+	if role, ok := resolveOwnerRole(AuthModeLocal, "local:owner", "", "", false, local, nil); !ok || role != "admin" {
+		t.Fatalf("local admin role=%q ok=%v", role, ok)
+	}
+	local.role, local.known = "user", true
+	if role, ok := resolveOwnerRole(AuthModeLocal, "local:owner", "", "", false, local, nil); !ok || role != "user" {
+		t.Fatalf("local user role=%q ok=%v", role, ok)
+	}
 	s.authMode = AuthModeOIDC
 	s.configuredAdminUsers = []string{"known-admin@example.invalid"}
 	if got := s.webhookOwnerRole("jwt:https://identity.invalid#subject-from-admin-group"); got != "user" {

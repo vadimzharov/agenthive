@@ -522,25 +522,11 @@ func parseWebhookDuration(value string) (time.Duration, error) {
 }
 
 func (s *Server) webhookOwnerRole(subject string) string {
-	if s.authMode == AuthModeLocal && s.localAuth != nil {
-		if role, ok := s.localAuth.RoleForSubject(subject); ok {
-			return role
-		}
+	role, ok := resolveOwnerRole(s.authMode, subject, "", "", false, s.localAuth, s.configuredAdminUsers)
+	if !ok {
 		return "user"
 	}
-	if s.authMode == AuthModeOIDC && s.oidcAuth != nil {
-		if role, ok := s.oidcAuth.RoleForSubject(subject); ok {
-			return role
-		}
-	}
-	principal := subject
-	if i := strings.LastIndex(principal, "#"); i >= 0 {
-		principal = principal[i+1:]
-	}
-	if strings.HasPrefix(principal, "header:") {
-		principal = strings.TrimPrefix(principal, "header:")
-	}
-	return computeProxyRole(principal, "", nil, nil, s.configuredAdminUsers)
+	return role
 }
 
 func (s *Server) webhookAdminForeign(r *http.Request, obj v1alpha1.AgentWebhook) bool {

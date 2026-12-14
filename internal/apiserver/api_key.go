@@ -190,25 +190,31 @@ func ownerValidForMode(owner string, authMode AuthMode, proxyTrust, proxyIssuer 
 }
 
 func (a *APIKeyAuthenticator) resolveRole(key *apikeys.Key) (string, bool) {
-	if a.authMode == AuthModeProxy || a.authMode == AuthModeOIDC {
-		subject := key.ProxySubject
+	return resolveOwnerRole(a.authMode, key.Owner, key.ProxySubject, key.OwnerEmail, key.OwnerEmailVerified, a.roleRes, a.adminUsers)
+}
+
+// resolveOwnerRole is the single source of current owner roles for personal API keys
+// and owner-scoped webhook validation.
+func resolveOwnerRole(mode AuthMode, owner, proxySubject, ownerEmail string, emailVerified bool, roleRes subjectRoleResolver, adminUsers []string) (string, bool) {
+	if mode == AuthModeProxy || mode == AuthModeOIDC {
+		subject := proxySubject
 		if subject == "" {
-			if strings.HasPrefix(key.Owner, "header:") {
-				subject = strings.TrimPrefix(key.Owner, "header:")
-			} else if strings.HasPrefix(key.Owner, "jwt:") {
-				if i := strings.LastIndex(key.Owner, "#"); i >= 0 {
-					subject = key.Owner[i+1:]
+			if strings.HasPrefix(owner, "header:") {
+				subject = strings.TrimPrefix(owner, "header:")
+			} else if strings.HasPrefix(owner, "jwt:") {
+				if i := strings.LastIndex(owner, "#"); i >= 0 {
+					subject = owner[i+1:]
 				}
 			}
 		}
-		roleEmail := key.OwnerEmail
-		if a.authMode == AuthModeOIDC && !key.OwnerEmailVerified {
+		roleEmail := ownerEmail
+		if mode == AuthModeOIDC && !emailVerified {
 			roleEmail = ""
 		}
-		return computeProxyRole(subject, roleEmail, nil, nil, a.adminUsers), true
+		return computeProxyRole(subject, roleEmail, nil, nil, adminUsers), true
 	}
-	if a.roleRes != nil {
-		return a.roleRes.RoleForSubject(key.Owner)
+	if roleRes != nil {
+		return roleRes.RoleForSubject(owner)
 	}
 	return "user", true
 }
