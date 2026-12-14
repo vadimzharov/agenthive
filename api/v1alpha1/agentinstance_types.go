@@ -84,6 +84,18 @@ type AgentInstanceSpec struct {
 	// +optional
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="parentId is immutable"
 	ParentID string `json:"parentId,omitempty"`
+	// WebhookID is the immutable ID of the webhook that created this instance.
+	// +optional
+	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="webhookId is immutable"
+	WebhookID string `json:"webhookId,omitempty"`
+	// TaskTimeoutSeconds sets the task Job active deadline; zero leaves it unset.
+	// +optional
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=86400
+	TaskTimeoutSeconds int32 `json:"taskTimeoutSeconds,omitempty"`
+	// WebhookDeleteAfter is the retention interval from task completion.
+	// +optional
+	WebhookDeleteAfter string `json:"webhookDeleteAfter,omitempty"`
 	// Template is a display-only template name recorded at creation.
 	Template string `json:"template,omitempty"`
 

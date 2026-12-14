@@ -8982,6 +8982,9 @@ components:
           type: array
           items: { type: string }
           description: Selected presets plus every currently Required preset.
+        webhookId:
+          type: string
+          description: ID of the webhook that created this task agent, when applicable.
         spec:
           $ref: "#/components/schemas/StoredSpec"
         systemTags:

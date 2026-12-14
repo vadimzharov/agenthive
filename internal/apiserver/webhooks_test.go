@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
 	"net/http/httptest"
@@ -16,10 +17,12 @@ import (
 	v1alpha1 "github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/instances"
 	corev1 "k8s.io/api/core/v1"
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/validation"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
@@ -233,6 +236,96 @@ func TestWebhookDurationDefaultsAndLimits(t *testing.T) {
 				t.Fatalf("accepted duplicates.window=%s", value)
 			}
 		})
+	}
+}
+
+func TestWebhookTemplateTargetEligibility(t *testing.T) {
+	s := webhookTestServer(t)
+	params := []v1alpha1.AgentTemplateParameter{{Field: "taskInstructions"}, {Field: "repos", Allowed: []v1alpha1.AgentTemplateAllowedValue{{URL: "https://example.com/repo.git", Branch: "main"}}}}
+	tpl := &v1alpha1.AgentTemplate{ObjectMeta: metav1.ObjectMeta{Name: "tpl-target", Namespace: ownershipTestNS}, Spec: v1alpha1.AgentTemplateSpec{
+		Name: "task-template", Owner: "local:alice", Instance: apiextensionsv1.JSON{Raw: []byte(`{"mode":"task"}`)}, Parameters: params,
+	}}
+	if err := s.templateClient.Create(context.Background(), tpl); err != nil {
+		t.Fatal(err)
+	}
+	req := &webhookRequest{AgentWebhookSpec: v1alpha1.AgentWebhookSpec{
+		Owner: "local:alice", Repositories: []v1alpha1.AgentWebhookRepository{{URL: "https://example.com/repo.git", Branch: "main"}},
+		Target: v1alpha1.AgentWebhookTarget{Template: &v1alpha1.AgentWebhookTemplateTarget{ID: "target"}},
+	}}
+	r := httptest.NewRequest(http.MethodPost, "/", nil).WithContext(withIdentity(context.Background(), Identity{Subject: "local:alice", Role: "user"}, "user"))
+	if err := s.validateWebhookTarget(r, req); err == nil || !strings.Contains(err.Error(), "SSH key") {
+		t.Fatalf("repository target without SSH credential accepted: %v", err)
+	}
+	req.Repositories[0].Branch = "main"
+	tpl.Spec.Instance.Raw = []byte(`{"mode":"task","sshCredentialId":"credential-id"}`)
+	if err := s.templateClient.Update(context.Background(), tpl); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.validateWebhookTarget(r, req); err != nil {
+		t.Fatalf("eligible template rejected: %v", err)
+	}
+	req.Repositories[0].Branch = "other"
+	if err := s.validateWebhookTarget(r, req); err == nil || !strings.Contains(err.Error(), "allowed list") {
+		t.Fatalf("disallowed repository accepted: %v", err)
+	}
+	tpl.Spec.Instance.Raw = []byte(`{"mode":"persistent"}`)
+	if err := s.templateClient.Update(context.Background(), tpl); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.validateWebhookTarget(r, req); err == nil || !strings.Contains(err.Error(), "task mode") {
+		t.Fatalf("persistent template accepted: %v", err)
+	}
+}
+
+func TestWebhookAgentFinishedReleasesSlot(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status v1alpha1.AgentInstanceStatus
+		want   bool
+	}{
+		{name: "provisioning counts", status: v1alpha1.AgentInstanceStatus{Provisioning: true, WorkloadPhase: "Failed"}, want: false},
+		{name: "failed apply releases", status: v1alpha1.AgentInstanceStatus{WorkloadPhase: "Failed"}, want: true},
+		{name: "failed provisioning releases", status: v1alpha1.AgentInstanceStatus{Phase: "Failed", TaskStatus: "Running"}, want: true},
+		{name: "failed task releases", status: v1alpha1.AgentInstanceStatus{TaskStatus: "Failed"}, want: true},
+		{name: "running counts", status: v1alpha1.AgentInstanceStatus{WorkloadPhase: "Running", TaskStatus: "Running"}, want: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := webhookAgentFinished(v1alpha1.AgentInstance{Status: tc.status}); got != tc.want {
+				t.Fatalf("finished=%t want=%t", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestWebhookTemplateCreateFailureStatus(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+		want int
+	}{
+		{"capacity can pass on retry", errors.New("temporarily unavailable"), http.StatusServiceUnavailable},
+		{"quota requires correction", errors.New("resource quota exceeded"), http.StatusConflict},
+		{"missing owner credential requires correction", errors.New("ssh credential \"build-key\" does not exist -- detach it or recreate it"), http.StatusConflict},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, _ := webhookTemplateCreateFailure(tc.err)
+			if got != tc.want {
+				t.Fatalf("status=%d want=%d", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestWebhookCapacityCountsRecentStartsWhenReaderIsStale(t *testing.T) {
+	now := time.Now()
+	// The uncached list has not observed the instance from the first start yet.
+	var staleList []v1alpha1.AgentInstance
+	starts := []time.Time{now.Add(-10 * time.Second)}
+	if got := webhookRunningAgentCount(staleList, starts, now); got != 1 {
+		t.Fatalf("running=%d after first start with stale reader, want 1", got)
+	}
+	if got := webhookRunningAgentCount(staleList, append(starts, now), now); got != 2 {
+		t.Fatalf("running=%d after second start, want 2", got)
 	}
 }
 
@@ -575,4 +668,43 @@ func TestWebhookDayDurations(t *testing.T) {
 
 func clientKey(id string) types.NamespacedName {
 	return types.NamespacedName{Name: "wh-" + id, Namespace: ownershipTestNS}
+}
+
+// namespaceRequiredReader fails a cluster-wide List, as the API server does
+// for a ServiceAccount whose list access comes from a namespaced Role.
+type namespaceRequiredReader struct {
+	client.Reader
+	namespaces []string
+}
+
+func (r *namespaceRequiredReader) List(ctx context.Context, list client.ObjectList, opts ...client.ListOption) error {
+	o := &client.ListOptions{}
+	o.ApplyOptions(opts)
+	r.namespaces = append(r.namespaces, o.Namespace)
+	if o.Namespace == "" {
+		return errors.New("forbidden: cluster-scope list")
+	}
+	return r.Reader.List(ctx, list, opts...)
+}
+
+func TestListWebhookAgentsStaysInAgentHiveNamespace(t *testing.T) {
+	s := webhookTestServer(t)
+	labels := map[string]string{"agenthive.io/webhook": "wh-1"}
+	for _, ns := range []string{ownershipTestNS, "elsewhere"} {
+		if err := s.templateClient.Create(context.Background(), &v1alpha1.AgentInstance{ObjectMeta: metav1.ObjectMeta{Name: "a", Namespace: ns, Labels: labels}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reader := &namespaceRequiredReader{Reader: s.templateClient}
+	s.webhookStatusReader = reader
+	agents, err := s.listWebhookAgents(context.Background(), "wh-1")
+	if err != nil {
+		t.Fatalf("listWebhookAgents: %v", err)
+	}
+	if len(agents) != 1 || agents[0].Namespace != ownershipTestNS {
+		t.Fatalf("agents = %+v, want only the one in %s", agents, ownershipTestNS)
+	}
+	if len(reader.namespaces) != 1 || reader.namespaces[0] != ownershipTestNS {
+		t.Fatalf("list namespaces = %v, want [%s]", reader.namespaces, ownershipTestNS)
+	}
 }

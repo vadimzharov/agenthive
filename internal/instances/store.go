@@ -494,6 +494,42 @@ func (s *Store) ListSpecs(ctx context.Context) ([]StoredSpec, error) {
 	return s.list(ctx, false)
 }
 
+// ListWebhookSpecs returns only instances carrying the webhook association label.
+func (s *Store) ListWebhookSpecs(ctx context.Context, webhookID string) ([]StoredSpec, error) {
+	list, err := s.crs().List(ctx, metav1.ListOptions{LabelSelector: "agenthive.io/webhook=" + webhookID})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]StoredSpec, 0, len(list.Items))
+	for i := range list.Items {
+		cr, err := fromUnstructured(&list.Items[i])
+		if err != nil {
+			log.Printf("store: skipping webhook instance: %v", err)
+			continue
+		}
+		out = append(out, crToSpec(cr))
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, nil
+}
+
+// MarkWebhookProvisionFailed records a terminal task state when reconciliation
+// has failed before the task Job could report its own status.
+func (s *Store) MarkWebhookProvisionFailed(ctx context.Context, id string, at time.Time) error {
+	cr, err := s.GetCR(ctx, id)
+	if err != nil {
+		return err
+	}
+	if cr.Status.TaskStatus == "Failed" && cr.Status.TaskCompletedAt != nil {
+		return nil
+	}
+	cr.Status.TaskStatus = "Failed"
+	completed := metav1.NewTime(at)
+	cr.Status.TaskCompletedAt = &completed
+	_, err = s.updateStatus(ctx, cr)
+	return err
+}
+
 func (s *Store) list(ctx context.Context, includeTaskOutputs bool) ([]StoredSpec, error) {
 	list, err := s.crs().List(ctx, metav1.ListOptions{})
 	if err != nil {
