@@ -22,3 +22,7 @@ export function webhookEnabledUpdate(webhook, enabled) {
 export function canManageWebhook(user, webhook) {
   return Boolean(user?.subject && webhook?.owner === user.subject);
 }
+
+export function webhookSecretRotationRequest(generate, pastedSecret) {
+  return generate ? { generateSecret: true } : { secret: pastedSecret };
+}

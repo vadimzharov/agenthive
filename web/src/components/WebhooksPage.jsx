@@ -18,7 +18,7 @@ import { WebhookHistory } from "./WebhookHistory";
 import { api } from "../lib/api";
 import { DOCS } from "../lib/docsLinks";
 import { cn } from "../lib/utils";
-import { canManageWebhook, DELIVERY_BADGE, lastDeliveryStatus, webhookEnabledUpdate } from "../lib/webhookList";
+import { canManageWebhook, DELIVERY_BADGE, lastDeliveryStatus, webhookEnabledUpdate, webhookSecretRotationRequest } from "../lib/webhookList";
 
 
 function formatTime(iso) {
@@ -89,10 +89,10 @@ export function WebhooksPage({ user, onNavigate }) {
     }
   };
 
-  const handleRotate = async (generate) => {
+  const handleRotate = async (generate, pastedSecret) => {
     if (!rotateTarget) return;
     try {
-      const result = await api.rotateWebhookSecret(rotateTarget.id, { generateSecret: generate });
+      const result = await api.rotateWebhookSecret(rotateTarget.id, webhookSecretRotationRequest(generate, pastedSecret));
       setSecretResult({ webhookId: rotateTarget.id, secret: result.secret });
       setRotateTarget(null);
       refresh();

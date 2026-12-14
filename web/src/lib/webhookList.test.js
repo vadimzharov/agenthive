@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { canManageWebhook, DELIVERY_BADGE, lastDeliveryStatus, visibleDeliveries, webhookEnabledUpdate } from "./webhookList.js";
+import { canManageWebhook, DELIVERY_BADGE, lastDeliveryStatus, visibleDeliveries, webhookEnabledUpdate, webhookSecretRotationRequest } from "./webhookList.js";
 
 test("delivery badges cover the visible statuses", () => {
   for (const status of ["started", "rejected", "failed"]) {
@@ -33,4 +33,9 @@ test("only the webhook owner can edit or rotate its secret", () => {
   assert.equal(canManageWebhook(owner, webhook), true);
   assert.equal(canManageWebhook({ subject: "another-user", role: "admin" }, webhook), false);
   assert.equal(canManageWebhook({ subject: "another-user", role: "user" }, webhook), false);
+});
+
+test("secret rotation sends either generateSecret or the pasted secret", () => {
+  assert.deepEqual(webhookSecretRotationRequest(true, "ignored"), { generateSecret: true });
+  assert.deepEqual(webhookSecretRotationRequest(false, "paste-me"), { secret: "paste-me" });
 });
