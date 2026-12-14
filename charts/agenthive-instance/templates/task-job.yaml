@@ -37,6 +37,9 @@ metadata:
     agenthive.io/live-labels: "1"
 spec:
   backoffLimit: 0
+  {{- with .Values.task.timeoutSeconds }}
+  activeDeadlineSeconds: {{ . }}
+  {{- end }}
   template:
     metadata:
       annotations:

@@ -618,6 +618,9 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	spec := StoredSpec{
 		Tags:                   req.Tags,
 		ParentID:               req.ParentID,
+		WebhookID:              req.WebhookID,
+		TaskTimeoutSeconds:     req.TaskTimeoutSeconds,
+		WebhookDeleteAfter:     req.WebhookDeleteAfter,
 		Template:               req.Template,
 		DeletionProtection:     req.DeletionProtection,
 		Name:                   req.Name,
@@ -3348,7 +3351,7 @@ func (p *Provisioner) toInstanceWithLibraryAndFingerprint(ctx context.Context, s
 	}
 	readClient := reader.Client()
 	phase, msg := computeStatus(ctx, readClient, spec)
-	inst := &Instance{Spec: spec, SystemTags: systemTags(spec, ctx), Phase: phase, Message: msg}
+	inst := &Instance{WebhookID: spec.WebhookID, Spec: spec, SystemTags: systemTags(spec, ctx), Phase: phase, Message: msg}
 	inst.EffectiveEgressPresets = p.effectiveEgressPresetNames(ctx, spec)
 	var instancePVCs *corev1.PersistentVolumeClaimList
 	if firstNonEmpty(spec.Mode, "persistent") == "persistent" && p.k8s != nil {
@@ -4019,6 +4022,7 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 			"handoffMaxBytes": handoffLimit,
 			"jobName":         spec.taskJobName(),
 			"run":             EffectiveTaskRun(spec.TaskRun),
+			"timeoutSeconds":  spec.TaskTimeoutSeconds,
 		}
 	}
 

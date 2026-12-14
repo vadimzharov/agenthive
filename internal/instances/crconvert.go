@@ -84,6 +84,9 @@ func specToCR(spec StoredSpec, namespace string) *v1alpha1.AgentInstance {
 		Spec: v1alpha1.AgentInstanceSpec{
 			EgressPresets:               append([]string(nil), spec.EgressPresets...),
 			ParentID:                    spec.ParentID,
+			WebhookID:                   spec.WebhookID,
+			TaskTimeoutSeconds:          spec.TaskTimeoutSeconds,
+			WebhookDeleteAfter:          spec.WebhookDeleteAfter,
 			Template:                    spec.Template,
 			VolumeClaimNames:            cloneStringMap(spec.VolumeClaimNames),
 			Name:                        spec.Name,
@@ -191,6 +194,9 @@ func crToSpec(cr *v1alpha1.AgentInstance) StoredSpec {
 		Tags:                        tagsFromLabels(cr.Labels),
 		VolumeClaimNames:            cloneStringMap(s.VolumeClaimNames),
 		ParentID:                    s.ParentID,
+		WebhookID:                   s.WebhookID,
+		TaskTimeoutSeconds:          s.TaskTimeoutSeconds,
+		WebhookDeleteAfter:          s.WebhookDeleteAfter,
 		Template:                    s.Template,
 		DeletionProtection:          cr.Annotations[deletionProtectionAnnotation] == "true",
 		Name:                        s.Name,
@@ -386,6 +392,9 @@ func recordLabels(spec StoredSpec) map[string]string {
 	}
 	if spec.ParentID != "" {
 		labels["agenthive.io/parent"] = spec.ParentID
+	}
+	if spec.WebhookID != "" {
+		labels["agenthive.io/webhook"] = spec.WebhookID
 	}
 	for _, tag := range spec.Tags {
 		key, value, hasValue := strings.Cut(tag, ":")

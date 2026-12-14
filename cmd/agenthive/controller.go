@@ -40,6 +40,8 @@ func (r workspaceReaperRunnable) NeedLeaderElection() bool { return true }
 type childCleanupRunnable struct {
 	provisioner *instances.Provisioner
 	audit       *apiserver.AuditLogger
+	client      client.Client
+	namespace   string
 	interval    time.Duration
 	now         func() time.Time
 }
@@ -60,6 +62,18 @@ func (r childCleanupRunnable) Start(ctx context.Context) error {
 		case <-ctx.Done():
 			return nil
 		case <-ticker.C:
+			if r.client != nil {
+				var hooks v1alpha1.AgentWebhookList
+				if err := r.client.List(ctx, &hooks, client.InNamespace(r.namespace)); err != nil {
+					log.Printf("webhook cleanup: listing webhooks: %v", err)
+				} else {
+					for _, hook := range hooks.Items {
+						if hook.Spec.Target.Template != nil {
+							r.provisioner.SweepWebhookAgents(ctx, hook.Name, now().UTC())
+						}
+					}
+				}
+			}
 			for _, result := range r.provisioner.SweepChildInstances(ctx, now().UTC()) {
 				if r.audit == nil {
 					continue

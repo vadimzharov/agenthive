@@ -12,12 +12,14 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	v1alpha1 "github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/actor"
 	"github.com/vadimzharov/agenthive/internal/instances"
 	webhookeval "github.com/vadimzharov/agenthive/internal/webhooks"
 	corev1 "k8s.io/api/core/v1"
@@ -228,6 +230,10 @@ func (s *Server) handleWebhookDelivery(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 409, errors.New("webhook owner is no longer available"))
 		return
 	}
+	if obj.Spec.Target.Template != nil {
+		s.startWebhookTemplateTask(w, r, ctx, obj, id, prompt, values, key, hasKey, ownerRole)
+		return
+	}
 	specs, err := s.provisioner.Specs(ctx)
 	if err != nil {
 		s.recordWebhook(ctx, id, "rejected", "target unavailable", values, "", "", false)
@@ -272,6 +278,16 @@ func (s *Server) handleWebhookDelivery(w http.ResponseWriter, r *http.Request) {
 	if err := s.mutateWebhookStatus(ctx, id, func(st *v1alpha1.AgentWebhookStatus) {
 		st.Started++
 		st.StartedTimes = append(st.StartedTimes, now)
+		starts := st.StartedTimes[:0]
+		for _, started := range st.StartedTimes {
+			if now.Sub(started) < time.Hour {
+				starts = append(starts, started)
+			}
+		}
+		st.StartedTimes = starts
+		if len(st.StartedTimes) > 500 {
+			st.StartedTimes = st.StartedTimes[len(st.StartedTimes)-500:]
+		}
 		keep := st.StartedTimes[:0]
 		for _, t := range st.StartedTimes {
 			if time.Since(t.Time) < time.Hour {
@@ -303,6 +319,126 @@ func webhookTaskStartFailure(err error) (int, string) {
 		return http.StatusConflict, "task repositories or request are invalid"
 	}
 	return http.StatusServiceUnavailable, "target agent is unavailable"
+}
+
+func (s *Server) startWebhookTemplateTask(w http.ResponseWriter, r *http.Request, ctx context.Context, hook *v1alpha1.AgentWebhook, webhookID, prompt string, variables map[string]string, key string, hasKey bool, ownerRole string) {
+	target := hook.Spec.Target.Template
+	if target == nil || s.templateClient == nil {
+		writeError(w, http.StatusConflict, errors.New("webhook template target is unavailable"))
+		return
+	}
+	tpl, err := s.getTemplate(ctx, "tpl-"+target.ID)
+	if err != nil || !s.templateVisible(ownerRequest(r, hook.Spec.Owner, ownerRole), *tpl) {
+		s.recordWebhook(ctx, webhookID, "rejected", "template or owner rights unavailable", variables, "", "", false)
+		writeError(w, http.StatusConflict, errors.New("webhook template or owner rights are no longer valid"))
+		return
+	}
+	var fixed instances.CreateRequest
+	if err := json.Unmarshal(tpl.Spec.Instance.Raw, &fixed); err != nil || fixed.Mode != "task" || fixed.VolumeRetentionPolicy == "retain" || !templateParameterOpen(tpl.Spec.Parameters, "taskInstructions") {
+		s.recordWebhook(ctx, webhookID, "rejected", "template is not eligible for webhook task agents", variables, "", "", false)
+		writeError(w, http.StatusConflict, errors.New("template is no longer eligible for webhook task agents"))
+		return
+	}
+	parameters := map[string]json.RawMessage{}
+	if len(target.Parameters.Raw) > 0 && string(target.Parameters.Raw) != "null" {
+		if err := json.Unmarshal(target.Parameters.Raw, &parameters); err != nil || parameters == nil {
+			writeError(w, http.StatusConflict, errors.New("webhook template parameters are invalid"))
+			return
+		}
+	}
+	if raw, err := json.Marshal(prompt); err == nil {
+		parameters["taskInstructions"] = raw
+	}
+	if len(hook.Spec.Repositories) > 0 {
+		if !templateParameterOpen(tpl.Spec.Parameters, "repos") {
+			s.recordWebhook(ctx, webhookID, "rejected", "template does not allow webhook repositories", variables, "", "", false)
+			writeError(w, http.StatusConflict, errors.New("template does not allow webhook repositories"))
+			return
+		}
+		repos := make([]instances.RepoSpec, len(hook.Spec.Repositories))
+		for i, repo := range hook.Spec.Repositories {
+			repos[i] = instances.RepoSpec{URL: repo.URL, Ref: repo.Branch}
+		}
+		parameters["repos"], _ = json.Marshal(repos)
+	}
+	name, err := instances.NewID()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, errors.New("could not allocate task agent name"))
+		return
+	}
+	instanceName := "wh-task-" + name
+	deployBody, _ := json.Marshal(map[string]any{"name": instanceName, "templateId": target.ID, "parameters": parameters})
+	ownerCtx := instances.WithActor(ctx, hook.Spec.Owner)
+	ownerCtx = actor.WithRole(ownerCtx, ownerRole)
+	ownerCtx = withIdentity(ownerCtx, Identity{Subject: hook.Spec.Owner, Role: ownerRole, Via: "webhook"}, ownerRole)
+	deployReq := r.Clone(ownerCtx)
+	deployReq.Body = io.NopCloser(strings.NewReader(string(deployBody)))
+	deployRec := httptest.NewRecorder()
+	createReq, ok := s.decodeCreateRequest(deployRec, deployReq)
+	if !ok {
+		reason := "webhook template validation failed"
+		s.recordWebhook(ctx, webhookID, "rejected", reason, variables, "", "", false)
+		writeError(w, http.StatusConflict, errors.New(reason))
+		return
+	}
+	list := &v1alpha1.AgentInstanceList{}
+	if err := s.templateClient.List(ctx, list, client.MatchingLabels{"agenthive.io/webhook": webhookID}); err != nil {
+		writeError(w, http.StatusServiceUnavailable, errors.New("webhook capacity is unavailable"))
+		return
+	}
+	running := 0
+	for _, inst := range list.Items {
+		if inst.Status.TaskStatus != "Succeeded" && inst.Status.TaskStatus != "Failed" {
+			running++
+		}
+	}
+	if running >= int(target.MaxRunning) {
+		s.recordWebhook(ctx, webhookID, "rejected", "webhook capacity reached", variables, "", "", false)
+		writeError(w, http.StatusServiceUnavailable, errors.New("webhook task-agent capacity reached"))
+		return
+	}
+	createReq.WebhookID = webhookID
+	createReq.TaskTimeoutSeconds = target.TimeoutSeconds
+	createReq.WebhookDeleteAfter = target.DeleteFinishedAfter
+	createCtx := instances.WithActor(ownerCtx, hook.Spec.Owner)
+	created, err := s.provisioner.Create(createCtx, createReq, false)
+	if err != nil {
+		s.recordWebhook(ctx, webhookID, "rejected", "template task agent could not be created", variables, "", "", false)
+		writeError(w, http.StatusServiceUnavailable, errors.New("webhook task agent could not be created"))
+		return
+	}
+	now := metav1.Now()
+	s.rememberWebhookDelivery(webhookID, key, hasKey, created.Spec.ID, "", now.Time)
+	_ = s.mutateWebhookStatus(ctx, webhookID, func(st *v1alpha1.AgentWebhookStatus) {
+		st.Started++
+		st.StartedTimes = append(st.StartedTimes, now)
+		st.History = append(st.History, v1alpha1.AgentWebhookDelivery{Time: now, Result: "started", Variables: variables, AgentID: created.Spec.ID})
+		if len(st.History) > 50 {
+			st.History = st.History[len(st.History)-50:]
+		}
+		if hasKey {
+			st.DuplicateKeys = append(st.DuplicateKeys, v1alpha1.AgentWebhookDuplicateKey{Hash: key, Time: now, AgentID: created.Spec.ID})
+			if len(st.DuplicateKeys) > 500 {
+				st.DuplicateKeys = st.DuplicateKeys[len(st.DuplicateKeys)-500:]
+			}
+		}
+	})
+	writeJSON(w, http.StatusAccepted, webhookResponse{Result: "started", AgentID: created.Spec.ID})
+}
+
+func ownerRequest(r *http.Request, owner, role string) *http.Request {
+	ctx := instances.WithActor(r.Context(), owner)
+	ctx = actor.WithRole(ctx, role)
+	return r.WithContext(withIdentity(ctx, Identity{Subject: owner, Role: role, Via: "webhook"}, role))
+}
+
+func templateParameterOpen(parameters []v1alpha1.AgentTemplateParameter, field string) bool {
+	for _, parameter := range parameters {
+		if parameter.Field == field {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Server) webhookReader() client.Reader {

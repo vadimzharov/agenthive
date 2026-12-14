@@ -1093,6 +1093,10 @@ detached from every agent first, removes the source.
   it is turned off. A Kubernetes administrator can still delete the
   `AgentInstance` resource or its namespace directly; the teardown finalizer
   handles cleanup but does not enforce this API setting.
+- **Webhook task agents run as their webhook owner.** Template visibility,
+  credential access and create-field restrictions are checked again for each
+  delivery. Webhook-created task agents carry a webhook label for capacity and
+  cleanup checks; they never inherit a persistent agent's parent relationship.
 - **Retained volumes outlive the instance's access controls.** A retained
   PV is a cluster-scoped object holding everything the agent had: the
   workspace, session history, and the agent's config directory, which can

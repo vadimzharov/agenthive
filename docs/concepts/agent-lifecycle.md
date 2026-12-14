@@ -93,6 +93,8 @@ Restart's targets are determined from workload revisions and the Secret/ConfigMa
 
 Task mode is a one-shot Job, not a persistent agent StatefulSet. It does not report `updateAvailable` or Restart pending, and the Update operation rejects task-mode instances. Each new task create renders with the then-current chart and settings; an existing completed or running Job is not retroactively updated (`internal/instances/provisioner.go`, `internal/instances/fingerprint.go`, `charts/agenthive-instance/templates/task-job.yaml`).
 
+Task agents created by a webhook have a bounded Job deadline, measured from Job creation, and a completion-relative retention period. AgentHive removes finished webhook agents after that period unless deletion protection is enabled. Ordinary task agents have no Job deadline or webhook cleanup metadata. Webhook agents are marked with their webhook ID, which is also returned as `webhookId` by the instance API.
+
 ## 7. Troubleshooting
 
 - **`reconcileError` / API `applyError`:** inspect `GET /api/instances/{id}` (or the list) for `applyError`, `phase`, `steps`, `requestId` and `observedRequestId`. The controller records the failed step and retries with backoff; fix the cause with an edit or correct the dependency, then watch status until the request is observed (`internal/instances/reconcile.go`, `internal/instances/types.go`).

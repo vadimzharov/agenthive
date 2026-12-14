@@ -43,11 +43,11 @@ type StoredSpec struct {
 	// ParentID links child instances to the orchestrator that created them.
 	ParentID string `json:"parentId,omitempty"`
 	// WebhookID associates one-shot task agents with their creating webhook.
-	WebhookID string `json:"webhookId,omitempty"`
+	WebhookID string `json:"-"`
 	// TaskTimeoutSeconds bounds a task Job from Job creation; zero means no deadline.
-	TaskTimeoutSeconds int32 `json:"taskTimeoutSeconds,omitempty"`
+	TaskTimeoutSeconds int32 `json:"-"`
 	// WebhookDeleteAfter is the completion-relative cleanup interval for webhook agents.
-	WebhookDeleteAfter string `json:"webhookDeleteAfter,omitempty"`
+	WebhookDeleteAfter string `json:"-"`
 	// Template is the display name of the template used at creation time.
 	// It is informational only and never consulted for behavior.
 	Template string `json:"template,omitempty"`
@@ -967,6 +967,7 @@ const (
 // Instance is what the API returns: the stored desired config plus live
 // status.
 type Instance struct {
+	WebhookID              string                    `json:"webhookId,omitempty"`
 	EffectiveEgressPresets []string                  `json:"effectiveEgressPresets,omitempty"`
 	TaskHandoff            *TaskModeHandoffSummary   `json:"taskHandoff,omitempty"`
 	Spec                   StoredSpec                `json:"spec"`

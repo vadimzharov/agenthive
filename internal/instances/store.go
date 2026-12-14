@@ -494,6 +494,25 @@ func (s *Store) ListSpecs(ctx context.Context) ([]StoredSpec, error) {
 	return s.list(ctx, false)
 }
 
+// ListWebhookSpecs returns only instances carrying the webhook association label.
+func (s *Store) ListWebhookSpecs(ctx context.Context, webhookID string) ([]StoredSpec, error) {
+	list, err := s.crs().List(ctx, metav1.ListOptions{LabelSelector: "agenthive.io/webhook=" + webhookID})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]StoredSpec, 0, len(list.Items))
+	for i := range list.Items {
+		cr, err := fromUnstructured(&list.Items[i])
+		if err != nil {
+			log.Printf("store: skipping webhook instance: %v", err)
+			continue
+		}
+		out = append(out, crToSpec(cr))
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, nil
+}
+
 func (s *Store) list(ctx context.Context, includeTaskOutputs bool) ([]StoredSpec, error) {
 	list, err := s.crs().List(ctx, metav1.ListOptions{})
 	if err != nil {

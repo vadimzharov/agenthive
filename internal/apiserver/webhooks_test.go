@@ -16,6 +16,7 @@ import (
 	v1alpha1 "github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/instances"
 	corev1 "k8s.io/api/core/v1"
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
@@ -233,6 +234,44 @@ func TestWebhookDurationDefaultsAndLimits(t *testing.T) {
 				t.Fatalf("accepted duplicates.window=%s", value)
 			}
 		})
+	}
+}
+
+func TestWebhookTemplateTargetEligibility(t *testing.T) {
+	s := webhookTestServer(t)
+	params := []v1alpha1.AgentTemplateParameter{{Field: "taskInstructions"}, {Field: "repos", Allowed: []v1alpha1.AgentTemplateAllowedValue{{URL: "https://example.com/repo.git", Branch: "main"}}}}
+	tpl := &v1alpha1.AgentTemplate{ObjectMeta: metav1.ObjectMeta{Name: "tpl-target", Namespace: ownershipTestNS}, Spec: v1alpha1.AgentTemplateSpec{
+		Name: "task-template", Owner: "local:alice", Instance: apiextensionsv1.JSON{Raw: []byte(`{"mode":"task"}`)}, Parameters: params,
+	}}
+	if err := s.templateClient.Create(context.Background(), tpl); err != nil {
+		t.Fatal(err)
+	}
+	req := &webhookRequest{AgentWebhookSpec: v1alpha1.AgentWebhookSpec{
+		Owner: "local:alice", Repositories: []v1alpha1.AgentWebhookRepository{{URL: "https://example.com/repo.git", Branch: "main"}},
+		Target: v1alpha1.AgentWebhookTarget{Template: &v1alpha1.AgentWebhookTemplateTarget{ID: "target"}},
+	}}
+	r := httptest.NewRequest(http.MethodPost, "/", nil).WithContext(withIdentity(context.Background(), Identity{Subject: "local:alice", Role: "user"}, "user"))
+	if err := s.validateWebhookTarget(r, req); err == nil || !strings.Contains(err.Error(), "SSH key") {
+		t.Fatalf("repository target without SSH credential accepted: %v", err)
+	}
+	req.Repositories[0].Branch = "main"
+	tpl.Spec.Instance.Raw = []byte(`{"mode":"task","sshCredentialId":"credential-id"}`)
+	if err := s.templateClient.Update(context.Background(), tpl); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.validateWebhookTarget(r, req); err != nil {
+		t.Fatalf("eligible template rejected: %v", err)
+	}
+	req.Repositories[0].Branch = "other"
+	if err := s.validateWebhookTarget(r, req); err == nil || !strings.Contains(err.Error(), "allowed list") {
+		t.Fatalf("disallowed repository accepted: %v", err)
+	}
+	tpl.Spec.Instance.Raw = []byte(`{"mode":"persistent"}`)
+	if err := s.templateClient.Update(context.Background(), tpl); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.validateWebhookTarget(r, req); err == nil || !strings.Contains(err.Error(), "task mode") {
+		t.Fatalf("persistent template accepted: %v", err)
 	}
 }
 
