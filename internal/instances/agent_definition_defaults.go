@@ -159,6 +159,8 @@ func (s *AgentSettingsStore) MigrateLegacyAgentDefaults(ctx context.Context) err
 				log.Printf("agent resource migration: migrated definition %s", t)
 			} else if !reflect.DeepEqual(live.Spec.Resources, canonical.Spec.Resources) {
 				log.Printf("agent resource migration: skipped definition %s with other edits", t)
+			} else {
+				log.Printf("agent resource migration: skipped definition %s with unchanged resources", t)
 			}
 		}
 		repo, rok := data[string(t)+".repository"]
