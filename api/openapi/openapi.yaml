@@ -12126,16 +12126,26 @@ components:
           requestsMemory: 1Gi
           limitsCpu: "2"
           limitsMemory: 4Gi
+          fleetRequestsCpu: 500m
+          fleetRequestsMemory: 1Gi
+          fleetLimitsCpu: "2"
+          fleetLimitsMemory: 4Gi
         - agentType: claude
           displayName: Claude Code
           requestsCpu: "1"
           requestsMemory: 2Gi
           limitsMemory: 8Gi
+          fleetRequestsCpu: "1"
+          fleetRequestsMemory: 2Gi
+          fleetLimitsMemory: 8Gi
         - agentType: codex
           displayName: Codex CLI
           requestsCpu: 500m
           requestsMemory: 1Gi
           limitsMemory: 4Gi
+          fleetRequestsCpu: 500m
+          fleetRequestsMemory: 1Gi
+          fleetLimitsMemory: 4Gi
 
     AgentImageDefaultsUpdatePartial:
       summary: Partial update — only opencode gets a repository; tag omitted resets to profile default

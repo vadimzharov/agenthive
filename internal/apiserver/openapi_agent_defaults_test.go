@@ -62,7 +62,7 @@ func TestOpenAPIAgentDefaultsExamplesMatchHandlersAndSources(t *testing.T) {
 		t.Errorf("PUT agent defaults response = %#v, want %#v", imageUpdated, wantImageUpdated)
 	}
 
-	resourceRequest := exampleValue[[]instances.AgentResourceDefault](t, doc, "AgentResourceDefaultsUpdate")
+	resourceRequest := exampleValue[[]instances.AgentResourceDefaultRequest](t, doc, "AgentResourceDefaultsUpdate")
 	resourceRequestWire := omitField(t, resourceRequest, "displayName")
 	resourceRequestJSON, err := json.Marshal(resourceRequestWire)
 	if err != nil {
