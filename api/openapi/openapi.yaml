@@ -5814,20 +5814,17 @@ paths:
 
   /api/agent-resource-defaults:
     get:
-      deprecated: true
       operationId: getAgentResourceDefaults
       x-agenthive-access-level: user
       x-agenthive-read-only-api-key-allowed: true
       summary: List agent resource defaults
       description: >
-        Returns the effective default CPU and memory settings for every known
-        agent type. Each entry includes the agent type, display name, and the
-        requests and limits for CPU and memory. The values reflect any admin
-        resource values stored on valid built-in AgentDefinitions. Read-only
-        API keys can call this endpoint. Legacy ConfigMap overrides are
-        migrated to definitions on startup. Empty resource fields reset to
-        the built-in definition value. This endpoint remains deprecated in
-        favor of `/api/agent-definitions`.
+        Returns effective CPU and memory resources for every current agent
+        definition, keyed by its ID in `agentType`. Each field uses its saved
+        fleet override when present, otherwise the definition's `spec.resources`
+        value. Read-only API keys can call this endpoint. Legacy ConfigMap
+        overrides and built-in resource-only edits are migrated into the
+        shared settings layer on startup.
 
       tags:
         - Settings
@@ -5854,22 +5851,23 @@ paths:
           $ref: "#/components/responses/InternalError"
 
     put:
-      deprecated: true
       operationId: setAgentResourceDefaults
       x-agenthive-access-level: admin
       x-agenthive-read-only-api-key-allowed: false
       summary: Update agent resource defaults
       description: >
-        Updates resources on built-in AgentDefinitions for one or more agent types in a single
-        call. Entries are processed sequentially and independently; the
+        Updates per-definition resource settings without editing AgentDefinitions.
+        Built-in and custom definition IDs are accepted. Entries are processed
+        sequentially and independently; the
         request is not transactional. If a later entry is invalid, earlier
         entries may already have been persisted when the handler returns `400`,
         and later entries are not processed. After an error, GET this endpoint
         to inspect the effective values before retrying. An unknown `agentType`
-        returns `400`. `displayName` is accepted but ignored and may be omitted;
-        only `requestsCpu`, `requestsMemory`, and `limitsMemory` are persisted.
-        Empty resource values reset to the built-in definition value. This
-        endpoint remains deprecated in favor of `/api/agent-definitions`.
+        returns `400`. `displayName` is accepted but ignored and may be omitted.
+        Supplied resource fields are patched; omitted fields remain unchanged.
+        An explicit empty string clears that override and falls back to the
+        matching definition resource field. Supported fields are
+        `requestsCpu`, `requestsMemory`, `limitsCpu`, and `limitsMemory`.
         Returns all effective resource defaults on success.
 
       tags:
@@ -8165,6 +8163,9 @@ components:
         resourceLimitsMemory:
           type: string
           description: Agent container memory limit (e.g. `1Gi`).
+        resourceLimitsCpu:
+          type: string
+          description: Agent container CPU limit (e.g. `1`). Omitted means no CPU limit.
         serverPassword:
           type: string
           writeOnly: true
@@ -8410,6 +8411,9 @@ components:
         resourceLimitsMemory:
           type: string
           description: Agent container memory limit.
+        resourceLimitsCpu:
+          type: string
+          description: Agent container CPU limit. Omitted means no CPU limit.
         serverPassword:
           type: string
           writeOnly: true
@@ -9166,6 +9170,8 @@ components:
         resourceRequestsMemory:
           type: string
         resourceLimitsMemory:
+          type: string
+        resourceLimitsCpu:
           type: string
         sshCredentialName:
           type: string
@@ -10809,9 +10815,9 @@ components:
     AgentResourceDefault:
       type: object
       description: >
-        One agent type's effective default CPU and memory settings — an admin
-        override if one has been saved, otherwise the hardcoded fallback
-        (250m CPU, 512Mi request memory, 2Gi limit memory). This response
+        One definition's effective CPU and memory settings — a fleet override
+        if one has been saved for that field, otherwise its definition resource
+        value. This response
         shape always includes `displayName`; PUT request entries use
         `AgentResourceDefaultRequest`, where that ignored field is optional.
       properties:
@@ -10830,6 +10836,24 @@ components:
         limitsMemory:
           type: string
           description: Memory limit (e.g. `2Gi`, `4Gi`).
+        limitsCpu:
+          type: string
+          description: CPU limit (e.g. `1`, `1500m`); empty inherits the definition.
+        fleetRequestsCpu:
+          type: string
+          description: Saved fleet override for the CPU request, or empty when using the definition value.
+        fleetRequestsMemory:
+          type: string
+          description: Saved fleet override for the memory request, or empty when using the definition value.
+        fleetLimitsCpu:
+          type: string
+          description: Saved fleet override for the CPU limit, or empty when using the definition value.
+        fleetLimitsMemory:
+          type: string
+          description: Saved fleet override for the memory limit, or empty when using the definition value.
+        orphan:
+          type: boolean
+          description: True when the definition was deleted and this saved resource entry can be removed.
       required:
         - agentType
         - displayName
@@ -10922,9 +10946,8 @@ components:
         One agent type's CPU and memory override in a PUT request.
         `displayName` is accepted but ignored by the handler and may be
         omitted; only the resource fields are persisted. Omitting any resource
-        field saves an empty string, which causes the getter to fall back to
-        the hardcoded fallback for that field — effectively resetting the
-        override for the omitted field while leaving other fields unchanged.
+        field leaves that field unchanged. Send an explicit empty string to
+        clear that field and inherit the definition resource value.
       properties:
         agentType:
           type: string
@@ -10935,18 +10958,26 @@ components:
         requestsCpu:
           type: string
           description: >
-            CPU request. Omitting this field resets the value to the
-            hardcoded fallback (250m).
+            CPU request. Omit to preserve the current override; send an empty
+            string to clear it and inherit the definition value.
         requestsMemory:
           type: string
           description: >
-            Memory request. Omitting this field resets the value to the
-            hardcoded fallback (512Mi).
+            Memory request. Omit to preserve the current override; send an
+            empty string to clear it and inherit the definition value.
         limitsMemory:
           type: string
           description: >
-            Memory limit. Omitting this field resets the value to the
-            hardcoded fallback (2Gi).
+            Memory limit. Omit to preserve the current override; send an
+            empty string to clear it and inherit the definition value.
+        limitsCpu:
+          type: string
+          description: >
+            CPU limit. Omit to preserve the current override; send an empty
+            string to clear it and inherit the definition value.
+        remove:
+          type: boolean
+          description: Remove a deleted definition's orphan resource entry.
       required: [agentType]
 
     StorageClassOption:
@@ -11822,6 +11853,7 @@ components:
           ingressHost: ""
           resourceRequestsCpu: 250m
           resourceRequestsMemory: 512Mi
+          resourceLimitsCpu: "2"
           resourceLimitsMemory: 1Gi
           deletionProtection: false
           createdAt: "2026-01-02T03:04:05Z"
@@ -12257,6 +12289,7 @@ components:
         - agentType: opencode
           requestsCpu: 500m
           requestsMemory: 1Gi
+          limitsCpu: "2"
           limitsMemory: 4Gi
         - agentType: claude
           requestsCpu: "1"
@@ -12274,17 +12307,28 @@ components:
           displayName: opencode
           requestsCpu: 500m
           requestsMemory: 1Gi
+          limitsCpu: "2"
           limitsMemory: 4Gi
+          fleetRequestsCpu: 500m
+          fleetRequestsMemory: 1Gi
+          fleetLimitsCpu: "2"
+          fleetLimitsMemory: 4Gi
         - agentType: claude
           displayName: Claude Code
           requestsCpu: "1"
           requestsMemory: 2Gi
           limitsMemory: 8Gi
+          fleetRequestsCpu: "1"
+          fleetRequestsMemory: 2Gi
+          fleetLimitsMemory: 8Gi
         - agentType: codex
           displayName: Codex CLI
           requestsCpu: 500m
           requestsMemory: 1Gi
           limitsMemory: 4Gi
+          fleetRequestsCpu: 500m
+          fleetRequestsMemory: 1Gi
+          fleetLimitsMemory: 4Gi
 
     AgentImageDefaultsUpdatePartial:
       summary: Partial update — only opencode gets a repository; tag omitted resets to profile default
@@ -12311,7 +12355,7 @@ components:
           tag: 22-alpine
 
     AgentResourceDefaultsUpdatePartial:
-      summary: Partial update — only opencode gets a new CPU; memory fields omitted reset to fallback
+      summary: Partial update — only opencode gets a new CPU; omitted memory fields are preserved
       value:
         - agentType: opencode
           requestsCpu: 750m
@@ -12319,7 +12363,7 @@ components:
           limitsMemory: 4Gi
 
     AgentResourceDefaultsUpdatedPartial:
-      summary: Effective defaults after partial update — opencode memory reset, claude CPU/memory preserved
+      summary: Effective defaults after partial update — omitted opencode and claude fields remain unchanged
       value:
         - agentType: opencode
           displayName: opencode

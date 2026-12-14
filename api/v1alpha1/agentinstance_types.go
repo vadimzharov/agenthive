@@ -256,6 +256,8 @@ type AgentInstanceSpec struct {
 	ResourceRequestsMemory string `json:"resourceRequestsMemory,omitempty"`
 	// +optional
 	ResourceLimitsMemory string `json:"resourceLimitsMemory,omitempty"`
+	// +optional
+	ResourceLimitsCPU string `json:"resourceLimitsCpu,omitempty"`
 
 	// ---- References (IDs are stable; names remain for display) ----
 

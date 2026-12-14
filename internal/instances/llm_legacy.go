@@ -86,5 +86,13 @@ func (r *UpdateRequest) UnmarshalJSON(data []byte) error {
 	if r.LLMModels == nil && aux.legacyLLMFields.Models != nil {
 		r.LLMModels = aux.legacyLLMFields.Models
 	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+	_, r.resourceRequestsCPUPresent = fields["resourceRequestsCpu"]
+	_, r.resourceRequestsMemoryPresent = fields["resourceRequestsMemory"]
+	_, r.resourceLimitsCPUPresent = fields["resourceLimitsCpu"]
+	_, r.resourceLimitsMemoryPresent = fields["resourceLimitsMemory"]
 	return nil
 }

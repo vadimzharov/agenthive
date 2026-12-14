@@ -63,3 +63,69 @@ func TestDefinitionBackedAgentSettingsEnumerateSeededDefinitions(t *testing.T) {
 	}
 	t.Fatal("pi missing from resource defaults")
 }
+
+func TestChartAgentResourceDefaultsSeedOnlyOnceAndKeepUnknownIDs(t *testing.T) {
+	p := seededDefinitions(t)
+	settings := NewAgentSettingsStore(k8sfake.NewSimpleClientset(), "agenthive")
+	settings.SetDefinitionClient(p.definitionClient)
+	settings.SetDefaultAgentResourcesJSON(`{"opencode":{"requestsCpu":"500m","limitsCpu":"2"},"future-agent":{"requestsMemory":"1Gi"}}`)
+	if err := settings.SeedAgentDefinitionResources(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	seeded, err := settings.GetAgentDefinitionSettings(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if seeded["opencode"].Resources.RequestsCPU != "500m" || seeded["opencode"].Resources.LimitsCPU != "2" || seeded["future-agent"].Resources.RequestsMemory != "1Gi" {
+		t.Fatalf("chart resources were not seeded: %#v", seeded)
+	}
+	if err := settings.SetDefinitionResourceDefaults(context.Background(), AgentOpenCode, AgentDefinitionResources{RequestsCPU: "750m"}); err != nil {
+		t.Fatal(err)
+	}
+	settings.SetDefaultAgentResourcesJSON(`{"opencode":{"requestsCpu":"900m"}}`)
+	if err := settings.SeedAgentDefinitionResources(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	seeded, err = settings.GetAgentDefinitionSettings(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if seeded["opencode"].Resources.RequestsCPU != "750m" || seeded["future-agent"].Resources.RequestsMemory != "1Gi" {
+		t.Fatalf("second seed replaced live settings or dropped unknown ID: %#v", seeded)
+	}
+}
+
+func TestDeletedDefinitionResourceSettingIsRemovableOrphan(t *testing.T) {
+	p := seededDefinitions(t)
+	settings := NewAgentSettingsStore(k8sfake.NewSimpleClientset(), "agenthive")
+	settings.SetDefinitionClient(p.definitionClient)
+	settings.SetDefaultAgentResourcesJSON(`{"deleted-agent":{"requestsCpu":"500m"}}`)
+	if err := settings.SeedAgentDefinitionResources(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := settings.GetAllResourceDefaults(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, row := range rows {
+		if row.AgentType == "deleted-agent" && row.Orphan {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("deleted definition's saved settings were not listed as an orphan")
+	}
+	if err := settings.PatchDefinitionResourceDefaults(context.Background(), "deleted-agent", AgentResourceDefaultRequest{Remove: true}); err != nil {
+		t.Fatal(err)
+	}
+	rows, err = settings.GetAllResourceDefaults(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range rows {
+		if row.AgentType == "deleted-agent" {
+			t.Fatal("removed orphan setting is still listed")
+		}
+	}
+}

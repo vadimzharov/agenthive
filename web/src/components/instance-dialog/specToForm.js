@@ -21,6 +21,7 @@ export function specToForm(s, emptyForm, none = "__none__") {
     storageWorkspaceSize: s.storageWorkspaceSize || "",
     resourceRequestsCpu: s.resourceRequestsCpu || "",
     resourceRequestsMemory: s.resourceRequestsMemory || "",
+    resourceLimitsCpu: s.resourceLimitsCpu || "",
     resourceLimitsMemory: s.resourceLimitsMemory || "",
     volumeRetentionPolicy: s.volumeRetentionPolicy || "",
     ingressHost: s.ingressHost || "",
