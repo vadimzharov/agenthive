@@ -116,6 +116,14 @@ type AgentWebhookStatus struct {
 	Started         int64                         `json:"started,omitempty"`
 	AuthFailures    int64                         `json:"authFailures,omitempty"`
 	LastAuthFailure *metav1.Time                  `json:"lastAuthFailure,omitempty"`
+	DuplicateKeys   []AgentWebhookDuplicateKey    `json:"duplicateKeys,omitempty"`
+	StartedTimes    []metav1.Time                 `json:"startedTimes,omitempty"`
+}
+type AgentWebhookDuplicateKey struct {
+	Hash    string      `json:"hash"`
+	Time    metav1.Time `json:"time"`
+	TaskID  string      `json:"taskId,omitempty"`
+	AgentID string      `json:"agentId,omitempty"`
 }
 type AgentWebhookDelivery struct {
 	Time      metav1.Time       `json:"time"`

@@ -1396,6 +1396,12 @@ func (in *AgentWebhookStatus) DeepCopyInto(out *AgentWebhookStatus) {
 			(*in)[i].DeepCopyInto(&(*out)[i])
 		}
 	}
+	if in.DuplicateKeys != nil {
+		out.DuplicateKeys = append([]AgentWebhookDuplicateKey(nil), in.DuplicateKeys...)
+	}
+	if in.StartedTimes != nil {
+		out.StartedTimes = append([]v1.Time(nil), in.StartedTimes...)
+	}
 	if in.LastAuthFailure != nil {
 		in, out := &in.LastAuthFailure, &out.LastAuthFailure
 		*out = (*in).DeepCopy()

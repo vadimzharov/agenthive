@@ -98,6 +98,8 @@ type Server struct {
 	browserAuthMu   sync.Mutex
 	browserAuth     map[string]browserAuthEntry
 	sessionsLocksMu sync.Mutex
+	webhookLocksMu  sync.Mutex
+	webhookLocks    map[string]*sync.Mutex
 	sessionsLocks   map[string]*sync.Mutex
 	readWaits       waitLimiter
 	instanceWaitHub instanceWaitHub
@@ -434,6 +436,7 @@ func (s *Server) routes() {
 	s.route("DELETE /api/webhooks/{id}", user, s.handleDeleteWebhook)
 	s.route("POST /api/webhooks/{id}/rotate-secret", user, s.handleRotateWebhookSecret)
 	s.route("POST /api/webhooks/{id}/test", user, s.handleTestWebhook)
+	s.routeWebhookReceiver("POST /hooks/{id}", s.handleWebhookDelivery)
 
 	s.route("GET /api/agent-defaults", user, s.handleGetAgentDefaults)
 	s.route("PUT /api/agent-defaults", admin, s.handleSetAgentDefaults)

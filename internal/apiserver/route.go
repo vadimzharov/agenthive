@@ -41,6 +41,45 @@ func (s *Server) routeRaw(pattern string, level AccessLevel, handler http.Handle
 	s.mux.Handle(pattern, s.makeMiddleware(pattern, level, false, readOnlyAllowed, instanceAllowed, handler, true))
 }
 
+// routeWebhookReceiver registers the signed sender-facing endpoint. Its
+// credentials are verified by the handler against the exact raw body.
+func (s *Server) routeWebhookReceiver(pattern string, handler http.HandlerFunc) {
+	s.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
+		if s.authMode == AuthModeNone {
+			writeError(w, http.StatusNotFound, errors.New("not found"))
+			return
+		}
+		ctx := withRequestID(r.Context(), generateRequestID())
+		id := r.PathValue("id")
+		ctx = actor.With(ctx, "webhook:"+id)
+		ctx = withResourceTargetHolder(ctx)
+		r = r.WithContext(ctx)
+		cw := &webhookAuditResponseWriter{ResponseWriter: w, status: http.StatusOK}
+		handler(cw, r)
+		if s.auditLogger != nil {
+			rec := AuditRecord{RequestID: requestIDFromContext(ctx), Client: r.RemoteAddr, Action: "webhook.delivery", Status: cw.status}
+			rec.Actor.Subject, rec.Actor.Role, rec.Actor.Via = "webhook:"+id, "webhook", "webhook"
+			rec.Target.Kind, rec.Target.ID = "webhook", strings.TrimPrefix(id, "wh-")
+			if target := resourceTargetFromContext(ctx); target != nil {
+				rec.Target.Owner = target.owner
+				rec.Reason = target.reason
+			}
+			s.auditLogger.Log(rec)
+		}
+	})
+}
+
+type webhookAuditResponseWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *webhookAuditResponseWriter) WriteHeader(status int) {
+	w.status = status
+	w.ResponseWriter.WriteHeader(status)
+}
+func (w *webhookAuditResponseWriter) Write(b []byte) (int, error) { return w.ResponseWriter.Write(b) }
+
 // route registers a route with the given access level.
 // Panics if level is levelUnset (zero value).
 func (s *Server) route(pattern string, level AccessLevel, handler http.HandlerFunc) {
