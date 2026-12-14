@@ -91,15 +91,15 @@ def("tags", null, "agent-page-tags", async (p) => {
 def("none", null, "harness-image-override", async (p) => {
   const old = await api(p, "GET", "/api/agent-image-overrides");
   try {
-    await api(p, "PUT", "/api/agent-image-overrides/opencode", {
-      reference: `registry.example.com/agent-tools/opencode@sha256:${"a".repeat(64)}`,
+    await api(p, "PUT", "/api/agent-image-overrides/claude", {
+      reference: `registry.example.com/agent-images/claude@sha256:${"a".repeat(64)}`,
     });
     await harness(p, "Agents");
-    await p.locator("main").getByRole("button", { name: /OpenCode/ }).first().click(); await sleep(1500);
+    await p.locator("main").getByRole("button", { name: /Claude Code/ }).first().click(); await sleep(1500);
     await shoot(p, img("harness-image-override"));
   } finally {
-    if (old.opencode) await api(p, "PUT", "/api/agent-image-overrides/opencode", old.opencode);
-    else await api(p, "DELETE", "/api/agent-image-overrides/opencode");
+    if (old.claude) await api(p, "PUT", "/api/agent-image-overrides/claude", old.claude);
+    else await api(p, "DELETE", "/api/agent-image-overrides/claude");
   }
 });
 
