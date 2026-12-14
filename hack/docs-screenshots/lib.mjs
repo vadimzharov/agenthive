@@ -12,6 +12,15 @@ export const VIEWPORT = { width: 1440, height: 900 };
 // from the environment so the script itself holds nothing real.
 export function maskPairs() {
   const pairs = [];
+  // Demo image fixtures never need to publish a registry path.
+  for (const path of [
+    "registry.example.com/team/claude-code",
+    "registry.example.com/team/codex-cli",
+    "registry.example.com/team/agent-tools-extended",
+    "registry.example.com/team/agent-tools",
+    "registry.example.com/team/pi-agent",
+    `registry.example.com/agent-images/claude@sha256:${"a".repeat(64)}`,
+  ]) pairs.push([path, "example image"]);
   if (process.env.LLM_BASE_URL) pairs.push([process.env.LLM_BASE_URL, "https://llm-gateway.example.com/v1"]);
   if (process.env.DEMO_REPO_URL) pairs.push([process.env.DEMO_REPO_URL, "git@github.com:example-org/web-app.git"]);
   for (const p of (process.env.MASK || "").split(",").filter(Boolean)) {
