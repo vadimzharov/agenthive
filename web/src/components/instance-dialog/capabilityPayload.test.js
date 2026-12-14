@@ -70,6 +70,17 @@ test("createCapabilitiesPayload sends clean map", () => {
   );
 });
 
+test("task-mode create payload omits the unsupported terminal capability", () => {
+  assert.deepStrictEqual(
+    createCapabilitiesPayload({ toolbox: {}, terminal: {}, browser: {} }, "task"),
+    { toolbox: {}, browser: {} }
+  );
+  assert.deepStrictEqual(
+    createCapabilitiesPayload({ toolbox: {}, terminal: {} }, "persistent"),
+    { toolbox: {}, terminal: {} }
+  );
+});
+
 test("createCapabilitiesPayload filters passwordSet and empty password", () => {
   assert.deepStrictEqual(
     createCapabilitiesPayload({
