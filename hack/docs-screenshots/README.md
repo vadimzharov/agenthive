@@ -45,6 +45,7 @@ export ADMIN_PASSWORD=$($KUBECTL -n $AH_NAMESPACE get secret agenthive-initial-a
 $S/seed.sh local                 # 3. users alice and bob, credentials, repositories, skills, agents
 node $S/capture.mjs local        # 4. pages, the create dialog, the agent page, Harness
 node $S/capture.mjs local new-env-bundle settings-agent-resources api-keys
+node $S/capture.mjs webhooks     # Webhooks list and editor with demo-only data
 
 $S/seed.sh queue-tasks           # 5. a long task running on web-app, one queued, one cancelled
 node $S/capture.mjs tasks        #    within the long task's 150 seconds

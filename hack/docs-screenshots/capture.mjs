@@ -18,7 +18,7 @@ const PW = process.env.DEMO_PASSWORD;
 const ADMIN_PW = process.env.ADMIN_PASSWORD;
 const img = (n) => `${OUT}${n}.png`;
 
-const shots = { none: {}, tags: {}, local: {}, images: {}, tasks: {}, "tasks-done": {}, unshared: {}, deleted: {}, "skill-edited": {}, access: {}, templates: {} };
+const shots = { none: {}, tags: {}, local: {}, webhooks: {}, images: {}, tasks: {}, "tasks-done": {}, unshared: {}, deleted: {}, "skill-edited": {}, access: {}, templates: {} };
 const def = (phase, user, name, fn) => { shots[phase][name] = { user, fn }; };
 
 // ---------------------------------------------------------------- none
@@ -44,6 +44,35 @@ const api = async (p, method, path, body) => p.evaluate(async ([m, u, b]) => {
   if (!r.ok) throw new Error(`${m} ${u}: ${r.status} ${await r.text()}`);
   return r.json();
 }, [method, path, body]);
+const createScreenshotWebhooks = async (p) => {
+  const agents = await api(p, "GET", "/api/instances");
+  const agent = agents.find((item) => item.spec.name === "web-app");
+  if (!agent) throw new Error("demo agent web-app is missing");
+  const specs = [
+    ["docs-review", "Review a pull request", "Review the pull request and report actionable findings."],
+    ["issue-summary", "Summarize an issue", "Summarize the issue and list its open questions."],
+    ["deploy-alert", "Investigate a deployment alert", "Check the alert and report likely causes."],
+  ];
+  const created = [];
+  try {
+    for (const [name, description, prompt] of specs) {
+      const webhook = await api(p, "POST", "/api/webhooks", {
+        name, description, enabled: true,
+        auth: { type: "hmac-sha256", header: "X-Hub-Signature-256", prefix: "sha256=", encoding: "hex" },
+        prompt, target: { agent: { id: agent.spec.id, timeoutSeconds: 3600 } },
+        maxPerHour: 20, secret: "example-only-webhook-secret",
+      });
+      created.push(webhook.id);
+    }
+    return created;
+  } catch (error) {
+    for (const id of created) await api(p, "DELETE", `/api/webhooks/${id}`);
+    throw error;
+  }
+};
+const removeScreenshotWebhooks = async (p, ids) => {
+  for (const id of ids) await api(p, "DELETE", `/api/webhooks/${id}`);
+};
 def("tags", null, "settings-network-policy", async (p) => {
   // Restricted with no peers shows the no-peers warning and, in auth.mode=none,
   // the notice that the restriction is ignored. The setting is put back after.
@@ -450,6 +479,23 @@ def("local", "admin", "harness-namespace-defaults", async (p) => {
   await shoot(p, img("harness-namespace-defaults"), { locator: topDialog(p), pad: 0 }); await closeDialogs(p);
 });
 def("local", "admin", "harness-toolbox", async (p) => { await harness(p, "Toolbox"); await shoot(p, img("harness-toolbox")); });
+
+// Webhooks are available in local mode. Fixtures are created with a fake
+// write-only secret, then removed even if either screenshot fails.
+def("webhooks", "alice", "webhooks-list", async (p) => {
+  const ids = await createScreenshotWebhooks(p);
+  try { await nav(p, "Webhooks"); await shoot(p, img("webhooks-list")); }
+  finally { await removeScreenshotWebhooks(p, ids); }
+});
+def("webhooks", "alice", "webhooks-editor", async (p) => {
+  const ids = await createScreenshotWebhooks(p);
+  try {
+    await nav(p, "Webhooks");
+    const row = p.locator("tr").filter({ hasText: "docs-review" }).first();
+    await row.locator('button[title="Edit"]').click(); await sleep(1500);
+    await shoot(p, img("webhooks-editor"));
+  } finally { await removeScreenshotWebhooks(p, ids); }
+});
 
 // ---------------------------------------------------------------- tasks on a persistent agent
 // Run `seed.sh queue-tasks` first: these need a running task, a queued one
