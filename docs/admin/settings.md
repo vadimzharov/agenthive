@@ -4,13 +4,11 @@ The **Settings** page (admins only) holds fleet-wide settings.
 
 ![Settings page](../images/settings.png)
 
-- **Agent images** and **Agent resources**: defaults per agent type,
-  stored on the built-in agent definitions. Saving a different image
-  marks the definition **Version pinned**; saving different resources
-  marks it **Edited** on the **Harness** page's **Agents** tab. Leaving
-  a field empty resets that value to the built-in one. **Reset to
-  built-in** on the **Agents** tab undoes both. Existing overrides
-  migrate to the definitions automatically on upgrade.
+- **Agent images** and **Agent resources**: fleet defaults for each agent
+  definition. Resource values can be set independently for CPU request,
+  memory request, CPU limit and memory limit. Empty values fall through to
+  the definition's resource values. Deleted definitions with saved resources
+  remain listed until an admin selects **Remove**.
 - **Task handoff size**: maximum Markdown report size for tasks started
   afterward. Choose 8 KiB (the default) or 16 KiB. An oversized report is
   marked invalid and its body is not shown.

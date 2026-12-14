@@ -164,6 +164,10 @@ spec:
             - name: AGENTHIVE_DEFAULT_GATEWAY_PARENT_REFS
               value: {{ toJson . | quote }}
             {{- end }}
+            {{- with .Values.instanceDefaults.agentResources }}
+            - name: AGENTHIVE_DEFAULT_AGENT_RESOURCES
+              value: {{ toJson . | quote }}
+            {{- end }}
             # Auth mode (issue #223) -- validated at render time in _helpers.tpl.
             # auth.* and networkPolicy.* are read through `default dict`:
             # `helm upgrade --reuse-values` from a chart without them renders

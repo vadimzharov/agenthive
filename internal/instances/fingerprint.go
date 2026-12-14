@@ -17,6 +17,7 @@ import (
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/charts"
 	"github.com/vadimzharov/agenthive/internal/version"
+	corev1 "k8s.io/api/core/v1"
 )
 
 // ChartHash returns the deterministic hash of the embedded instance chart,
@@ -27,6 +28,13 @@ func ChartHash() string {
 		chartHashValue = hashChartFS(charts.AgentHiveInstanceFS)
 	})
 	return chartHashValue
+}
+
+func quantityText(values corev1.ResourceList, name corev1.ResourceName) string {
+	if q, ok := values[name]; ok {
+		return q.String()
+	}
+	return ""
 }
 
 var (
@@ -353,10 +361,8 @@ func ComputeUpdateReasons(renderedWith *RenderedWith, currentChartHash string, c
 	}
 	sort.Strings(keys)
 	for _, k := range keys {
-		if strings.HasPrefix(k, "credentialStamp.") {
-			if _, recorded := renderedWith.HarnessHashes[k]; !recorded {
-				continue
-			}
+		if skipUnrecordedFingerprintKey(k, renderedWith.HarnessHashes) {
+			continue
 		}
 		oldVal := renderedWith.HarnessHashes[k]
 		newVal := currentHarnessHashes[k]
@@ -386,10 +392,8 @@ func computeUpdateReasonsFromCR(renderedWith *v1alpha1.RenderedWithStatus, curre
 	}
 	sort.Strings(keys)
 	for _, k := range keys {
-		if strings.HasPrefix(k, "credentialStamp.") {
-			if _, recorded := renderedWith.HarnessHashes[k]; !recorded {
-				continue
-			}
+		if skipUnrecordedFingerprintKey(k, renderedWith.HarnessHashes) {
+			continue
 		}
 		oldVal := renderedWith.HarnessHashes[k]
 		newVal := currentHarnessHashes[k]
@@ -398,6 +402,16 @@ func computeUpdateReasonsFromCR(renderedWith *v1alpha1.RenderedWithStatus, curre
 		}
 	}
 	return reasons
+}
+
+// New additive fingerprints are ignored for agents rendered before the key
+// existed. Once recorded, changes to these values are tracked normally.
+func skipUnrecordedFingerprintKey(key string, recorded map[string]string) bool {
+	if strings.HasPrefix(key, "credentialStamp.") || key == "agentResources" {
+		_, exists := recorded[key]
+		return !exists
+	}
+	return false
 }
 
 func hashKeyToReason(key string) string {
@@ -412,6 +426,8 @@ func hashKeyToReason(key string) string {
 		return "buildkit isolation"
 	case key == "agentDefinition":
 		return "agent definition changed"
+	case key == "agentResources":
+		return "agent resources"
 	case key == "nodeScheduling":
 		return "node scheduling"
 	case strings.HasPrefix(key, "capability."):
@@ -468,7 +484,8 @@ type renderInputs struct {
 	npmRegistry string
 	// allowNodeScheduling controls whether nodeSelector/tolerations are
 	// rendered (issue #793). When false, effective values are empty.
-	allowNodeScheduling bool
+	allowNodeScheduling     bool
+	agentDefinitionSettings map[string]AgentDefinitionSettings
 }
 
 func (p *Provisioner) loadRenderInputs(ctx context.Context) (renderInputs, error) {
@@ -482,6 +499,9 @@ func (p *Provisioner) loadRenderInputs(ctx context.Context) (renderInputs, error
 	}
 	if inputs.capResources, err = p.agentSettings.GetHarnessCapabilityResources(ctx); err != nil {
 		return renderInputs{}, fmt.Errorf("resolving harness capability resources: %w", err)
+	}
+	if inputs.agentDefinitionSettings, err = p.agentSettings.GetAgentDefinitionSettings(ctx); err != nil {
+		return renderInputs{}, fmt.Errorf("resolving agent definition settings: %w", err)
 	}
 	if inputs.runtimeImage, err = p.agentSettings.GetRuntimeImage(ctx); err != nil {
 		return renderInputs{}, fmt.Errorf("resolving runtime image: %w", err)
@@ -518,6 +538,24 @@ func (p *Provisioner) loadRenderInputs(ctx context.Context) (renderInputs, error
 // for one side can't be missing from the other.
 func renderHashes(spec StoredSpec, inputs renderInputs) map[string]string {
 	hashes := HarnessHashesFromSpec(spec, inputs.harness, inputs.capResources, inputs.runtimeImage, inputs.routing, inputs.builtinSkills, inputs.buildkitIsolation)
+	if definition := agentSpecFor(spec.AgentType); definition != nil && inputs.agentDefinitionSettings != nil {
+		fleet := inputs.agentDefinitionSettings[string(spec.AgentType)].Resources
+		resolved := []string{}
+		for _, field := range []struct {
+			name           string
+			fromDefinition string
+			fleet          string
+			instance       string
+		}{
+			{"requests.cpu", quantityText(definition.Resources.Requests, corev1.ResourceCPU), fleet.RequestsCPU, spec.ResourceRequestsCPU},
+			{"requests.memory", quantityText(definition.Resources.Requests, corev1.ResourceMemory), fleet.RequestsMemory, spec.ResourceRequestsMemory},
+			{"limits.cpu", quantityText(definition.Resources.Limits, corev1.ResourceCPU), fleet.LimitsCPU, spec.ResourceLimitsCPU},
+			{"limits.memory", quantityText(definition.Resources.Limits, corev1.ResourceMemory), fleet.LimitsMemory, spec.ResourceLimitsMemory},
+		} {
+			resolved = append(resolved, field.name+"="+firstNonEmpty(field.instance, field.fleet, field.fromDefinition))
+		}
+		hashes["agentResources"] = harnessHashOf([]byte(strings.Join(resolved, "\n")))
+	}
 	// Add capability definition hashes for extension capabilities (#325).
 	if inputs.capabilityHashes != nil {
 		for id, hash := range inputs.capabilityHashes {

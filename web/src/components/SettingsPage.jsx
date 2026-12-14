@@ -9,6 +9,7 @@ import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from ".
 import { Checkbox } from "./ui/checkbox";
 import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from "./ui/dialog";
 import { api } from "../lib/api";
+import { RESOURCE_FIELDS, resourceTileRows, resourceTileSavePayload } from "../lib/agentResourceDefaults";
 import { DOCS } from "../lib/docsLinks";
 import { ownerLabel } from "../lib/owner";
 
@@ -682,28 +683,21 @@ function AgentResourcesTile() {
   useEffect(() => {
     api
       .getAgentResourceDefaults()
-      .then(setRows)
+      .then((items) => setRows(resourceTileRows(items)))
       .catch((err) => setError(`Failed to load: ${err.message}`))
       .finally(() => setLoading(false));
   }, []);
 
   function updateRow(agentType, field, value) {
     setJustSaved(false);
-    setRows((rs) => rs.map((r) => (r.agentType === agentType ? { ...r, [field]: value } : r)));
+    setRows((rs) => rs.map((r) => (r.agentType === agentType ? { ...r, values: { ...r.values, [field]: value } } : r)));
   }
 
   async function handleSave() {
     setError("");
     setSaving(true);
     try {
-      await api.setAgentResourceDefaults(
-        rows.map((r) => ({
-          agentType: r.agentType,
-          requestsCpu: r.requestsCpu.trim(),
-          requestsMemory: r.requestsMemory.trim(),
-          limitsMemory: r.limitsMemory.trim(),
-        }))
-      );
+      await api.setAgentResourceDefaults(resourceTileSavePayload(rows));
       setJustSaved(true);
     } catch (err) {
       setError(err.message);
@@ -715,7 +709,7 @@ function AgentResourcesTile() {
   return (
     <SettingsTile
       title="Agent resources"
-      description="Default CPU/memory per agent type for the main agent container, used whenever a new instance doesn't override them itself. Doesn't affect instances already created."
+      description="Set fleet defaults for every built-in and custom definition. New agents inherit these values; existing agents follow them after you clear their per-agent override and restart."
       footer={
         <>
           <Button onClick={handleSave} disabled={saving || loading}>
@@ -735,28 +729,21 @@ function AgentResourcesTile() {
               <Th>Agent</Th>
               <Th>CPU request</Th>
               <Th>Memory request</Th>
+              <Th>CPU limit</Th>
               <Th>Memory limit</Th>
+              <Th></Th>
             </Tr>
           </Thead>
           <Tbody>
             {rows.map((r) => (
               <Tr key={r.agentType}>
-                <Td className="font-medium whitespace-nowrap">{r.displayName}</Td>
-                <Td>
-                  <Input value={r.requestsCpu} onChange={(e) => updateRow(r.agentType, "requestsCpu", e.target.value)} />
-                </Td>
-                <Td>
-                  <Input
-                    value={r.requestsMemory}
-                    onChange={(e) => updateRow(r.agentType, "requestsMemory", e.target.value)}
-                  />
-                </Td>
-                <Td>
-                  <Input
-                    value={r.limitsMemory}
-                    onChange={(e) => updateRow(r.agentType, "limitsMemory", e.target.value)}
-                  />
-                </Td>
+                <Td className="font-medium whitespace-nowrap">{r.displayName}{r.orphan && <span className="ml-2 text-xs text-muted-foreground">Deleted definition</span>}</Td>
+                {RESOURCE_FIELDS.map((f) => (
+                  <Td key={f.key}>
+                    <Input aria-label={`${r.displayName} ${f.label}`} disabled={r.orphan} placeholder={r.placeholders[f.key]} value={r.values[f.key]} onChange={(e) => updateRow(r.agentType, f.key, e.target.value)} />
+                  </Td>
+                ))}
+                <Td>{r.orphan && <Button variant="secondary" onClick={async () => { setError(""); try { await api.setAgentResourceDefaults([{ agentType: r.agentType, remove: true }]); setRows((current) => current.filter((item) => item.agentType !== r.agentType)); } catch (err) { setError(err.message); } }}>Remove</Button>}</Td>
               </Tr>
             ))}
           </Tbody>

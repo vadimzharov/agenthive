@@ -139,6 +139,7 @@ func TestTaskModeHandoffRetentionAndRunsAreImmutable(t *testing.T) {
 // into Repos).
 func TestCRConversionRoundTrip(t *testing.T) {
 	want := fullSpec()
+	want.ResourceLimitsCPU = "2"
 	got := crToSpec(specToCR(want, storeTestNS))
 	if !reflect.DeepEqual(got, want) {
 		gj, _ := json.MarshalIndent(got, "", " ")

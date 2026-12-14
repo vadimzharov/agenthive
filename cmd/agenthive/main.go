@@ -194,6 +194,7 @@ func run() error {
 		log.Printf("warning: seeding shipped toolbox catalog entries: %v", err)
 	}
 	agentSettings.SetDefaultRuntimeImage(os.Getenv("AGENTHIVE_DEFAULT_RUNTIME_IMAGE_REPOSITORY"), os.Getenv("AGENTHIVE_DEFAULT_RUNTIME_IMAGE_TAG"))
+	agentSettings.SetDefaultAgentResourcesJSON(os.Getenv("AGENTHIVE_DEFAULT_AGENT_RESOURCES"))
 	cfg := instances.DefaultConfig()
 	if raw := os.Getenv("AGENTHIVE_DEFAULT_GATEWAY_PARENT_REFS"); raw != "" {
 		if err := json.Unmarshal([]byte(raw), &cfg.GatewayParentRefs); err != nil {
@@ -279,6 +280,9 @@ func run() error {
 	// dedicated to seed writes before the cache starts.
 	provisioner.SetDefinitionClient(mgr.GetClient(), storeNamespace)
 	agentSettings.SetDefinitionClient(mgr.GetClient())
+	if err := agentSettings.SeedAgentDefinitionResources(context.Background()); err != nil {
+		log.Printf("warning: seeding chart agent resource defaults: %v", err)
+	}
 	if err := agentseeds.SetupValidator(mgr); err != nil {
 		return fmt.Errorf("setting up the AgentDefinition validator: %w", err)
 	}

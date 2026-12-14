@@ -241,6 +241,10 @@ what will change. Common reasons:
   previous AgentHive version;
 - **agent definition changed**: its definition was edited or reset, or its
   CLI version pin changed. Update applies the definition to the agent;
+- **agent resources**: the effective CPU or memory request or limit changed
+  for this definition. Agents whose own values override the changed defaults
+  are unaffected. Agents rendered before resource fingerprints were introduced
+  begin tracking fleet resource changes after their next re-render;
 - **buildkit isolation**: the fleet's buildkit isolation mode changed on
   the Harness page;
 - **buildkit certificate expires soon**: the mTLS certificate for buildkitd
