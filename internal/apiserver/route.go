@@ -74,6 +74,9 @@ func (s *Server) routeWebhookReceiver(pattern string, handler http.HandlerFunc) 
 	s.mux.Handle(pattern, receiver)
 	if s.webhookMux == nil {
 		s.webhookMux = http.NewServeMux()
+		s.webhookMux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
+			writeError(w, http.StatusNotFound, errors.New("not found"))
+		})
 	}
 	s.webhookMux.Handle(pattern, receiver)
 }

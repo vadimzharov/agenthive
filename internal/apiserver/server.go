@@ -288,7 +288,13 @@ func (s *Server) WebhookHandler() http.Handler {
 	if s.webhookMux == nil {
 		return http.NotFoundHandler()
 	}
-	return withLogging(s.webhookMux)
+	return withLogging(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeError(w, http.StatusNotFound, errors.New("not found"))
+			return
+		}
+		s.webhookMux.ServeHTTP(w, r)
+	}))
 }
 
 // SetWebhookPublicHost configures the externally reachable HTTPS hostname.
