@@ -2,3 +2,7 @@
 export function modeHasUsers(authMode) {
   return authMode === "local" || authMode === "proxy" || authMode === "oidc";
 }
+
+export function navItemVisible(item, authMode, isAdmin) {
+  return (!item.adminOnly || isAdmin) && (!item.authOnly || modeHasUsers(authMode));
+}
