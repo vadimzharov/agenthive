@@ -362,8 +362,39 @@ type AgentResourceDefault struct {
 	DisplayName    string    `json:"displayName"`
 	RequestsCPU    string    `json:"requestsCpu"`
 	RequestsMemory string    `json:"requestsMemory"`
+	LimitsCPU      string    `json:"limitsCpu,omitempty"`
 	LimitsMemory   string    `json:"limitsMemory"`
 }
+
+type AgentResourceDefaultRequest struct {
+	AgentType      AgentType `json:"agentType"`
+	RequestsCPU    *string   `json:"requestsCpu,omitempty"`
+	RequestsMemory *string   `json:"requestsMemory,omitempty"`
+	LimitsCPU      *string   `json:"limitsCpu,omitempty"`
+	LimitsMemory   *string   `json:"limitsMemory,omitempty"`
+}
+
+// AgentDefinitionSettings keeps definition-level overrides outside the
+// definition so built-in seed updates cannot overwrite operator policy.
+type AgentDefinitionSettings struct {
+	Resources AgentDefinitionResources `json:"resources,omitempty"`
+	Image     *AgentDefinitionImage    `json:"image,omitempty"` // Reserved for #958.
+}
+
+type AgentDefinitionResources struct {
+	RequestsCPU    string `json:"requestsCpu,omitempty"`
+	RequestsMemory string `json:"requestsMemory,omitempty"`
+	LimitsCPU      string `json:"limitsCpu,omitempty"`
+	LimitsMemory   string `json:"limitsMemory,omitempty"`
+}
+
+type AgentDefinitionImage struct {
+	Repository string `json:"repository"`
+	Tag        string `json:"tag,omitempty"`
+	Credential string `json:"credential,omitempty"`
+}
+
+const agentDefinitionSettingsKey = "agent.definitionSettings"
 
 // Hardcoded fallback when no admin override is saved -- same literals
 // every instance got before this was overridable (see
@@ -380,11 +411,21 @@ const (
 // new instance of that type, not just in what Settings displays.
 func (s *AgentSettingsStore) GetResourceDefaults(ctx context.Context, agentType AgentType) (requestsCPU, requestsMemory, limitsMemory string, err error) {
 	_, _, requestsCPU, requestsMemory, limitsMemory, _ = s.definitionDefaults(ctx, agentType)
-	if s.definitions == nil {
-		data, err := s.rawOverrides(ctx)
-		if err != nil {
-			return "", "", "", err
+	data, err := s.rawOverrides(ctx)
+	if err != nil {
+		return "", "", "", err
+	}
+	if raw := data[agentDefinitionSettingsKey]; raw != "" {
+		var all map[string]AgentDefinitionSettings
+		if err := json.Unmarshal([]byte(raw), &all); err != nil {
+			return "", "", "", fmt.Errorf("decoding agent definition settings: %w", err)
 		}
+		v := all[string(agentType)].Resources
+		requestsCPU = firstNonEmpty(v.RequestsCPU, requestsCPU)
+		requestsMemory = firstNonEmpty(v.RequestsMemory, requestsMemory)
+		limitsMemory = firstNonEmpty(v.LimitsMemory, limitsMemory)
+	}
+	if s.definitions == nil {
 		if data[string(agentType)+".resources.requestsCpu"] != "" {
 			requestsCPU = data[string(agentType)+".resources.requestsCpu"]
 		}
@@ -404,6 +445,10 @@ func (s *AgentSettingsStore) GetResourceDefaults(ctx context.Context, agentType 
 func (s *AgentSettingsStore) GetAllResourceDefaults(ctx context.Context) ([]AgentResourceDefault, error) {
 	types := s.settingAgentTypes()
 	out := make([]AgentResourceDefault, 0, len(types))
+	definitionSettings, err := s.GetAgentDefinitionSettings(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var legacy map[string]string
 	if s.definitions == nil {
 		var err error
@@ -414,6 +459,10 @@ func (s *AgentSettingsStore) GetAllResourceDefaults(ctx context.Context) ([]Agen
 	}
 	for _, t := range types {
 		_, _, requestsCPU, requestsMemory, limitsMemory, display := s.definitionDefaults(ctx, t)
+		setting := definitionSettings[string(t)].Resources
+		requestsCPU = firstNonEmpty(setting.RequestsCPU, requestsCPU)
+		requestsMemory = firstNonEmpty(setting.RequestsMemory, requestsMemory)
+		limitsMemory = firstNonEmpty(setting.LimitsMemory, limitsMemory)
 		if legacy != nil {
 			if legacy[string(t)+".resources.requestsCpu"] != "" {
 				requestsCPU = legacy[string(t)+".resources.requestsCpu"]
@@ -430,60 +479,75 @@ func (s *AgentSettingsStore) GetAllResourceDefaults(ctx context.Context) ([]Agen
 			DisplayName:    display,
 			RequestsCPU:    requestsCPU,
 			RequestsMemory: requestsMemory,
+			LimitsCPU:      setting.LimitsCPU,
 			LimitsMemory:   limitsMemory,
 		})
 	}
 	return out, nil
 }
 
+func (s *AgentSettingsStore) GetAgentDefinitionSettings(ctx context.Context) (map[string]AgentDefinitionSettings, error) {
+	data, err := s.rawOverrides(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]AgentDefinitionSettings{}
+	if raw := data[agentDefinitionSettingsKey]; raw != "" {
+		if err := json.Unmarshal([]byte(raw), &out); err != nil {
+			return nil, fmt.Errorf("decoding agent definition settings: %w", err)
+		}
+	}
+	return out, nil
+}
+
+func (s *AgentSettingsStore) GetAgentDefinitionResourceSettings(ctx context.Context, id string) (AgentDefinitionResources, error) {
+	all, err := s.GetAgentDefinitionSettings(ctx)
+	if err != nil {
+		return AgentDefinitionResources{}, err
+	}
+	return all[id].Resources, nil
+}
+
 // SetResourceDefaults saves one agent type's resource override -- same
 // create-ConfigMap-if-missing-else-update shape as Set.
 func (s *AgentSettingsStore) SetResourceDefaults(ctx context.Context, agentType AgentType, requestsCPU, requestsMemory, limitsMemory string) error {
+	return s.SetDefinitionResourceDefaults(ctx, agentType, AgentDefinitionResources{RequestsCPU: requestsCPU, RequestsMemory: requestsMemory, LimitsMemory: limitsMemory})
+}
+
+func (s *AgentSettingsStore) SetDefinitionResourceDefaults(ctx context.Context, agentType AgentType, values AgentDefinitionResources) error {
 	if s.definitions == nil {
 		if _, ok := agentseeds.CanonicalSeed(string(agentType)); !ok {
 			return fmt.Errorf("unknown agentType %q", agentType)
 		}
-	} else if _, ok := agentseeds.CanonicalSeed(string(agentType)); !ok {
-		return fmt.Errorf("unknown built-in agentType %q", agentType)
+	} else {
+		var d v1alpha1.AgentDefinition
+		if err := s.definitions.Get(ctx, types.NamespacedName{Namespace: s.namespace, Name: string(agentType)}, &d); err != nil {
+			return fmt.Errorf("unknown agentType %q: %w", agentType, err)
+		}
 	}
-	if s.definitions == nil {
-		return s.updateConfigMapData(ctx, func(data map[string]string) {
-			data[string(agentType)+".resources.requestsCpu"] = requestsCPU
-			data[string(agentType)+".resources.requestsMemory"] = requestsMemory
-			data[string(agentType)+".resources.limitsMemory"] = limitsMemory
-		})
-	}
-	for field, value := range map[string]string{"requestsCpu": requestsCPU, "requestsMemory": requestsMemory, "limitsMemory": limitsMemory} {
+	for field, value := range map[string]string{"requestsCpu": values.RequestsCPU, "requestsMemory": values.RequestsMemory, "limitsCpu": values.LimitsCPU, "limitsMemory": values.LimitsMemory} {
 		if value != "" {
 			if _, err := resource.ParseQuantity(value); err != nil {
 				return fmt.Errorf("invalid %s: %w", field, err)
 			}
 		}
 	}
-
-	return s.updateBuiltInDefinition(ctx, agentType, func(d *v1alpha1.AgentDefinition) {
-		canonical, _ := agentseeds.CanonicalSeed(string(agentType))
-		if d.Spec.Resources.Requests == nil {
-			d.Spec.Resources.Requests = corev1.ResourceList{}
-		}
-		if d.Spec.Resources.Limits == nil {
-			d.Spec.Resources.Limits = corev1.ResourceList{}
-		}
-		set := func(list, seed corev1.ResourceList, name corev1.ResourceName, value string) {
-			if value == "" {
-				if q, ok := seed[name]; ok {
-					list[name] = q
-				} else {
-					delete(list, name)
-				}
-				return
+	return s.updateConfigMapDataWithError(ctx, func(data map[string]string) error {
+		all := map[string]AgentDefinitionSettings{}
+		if raw := data[agentDefinitionSettingsKey]; raw != "" {
+			if err := json.Unmarshal([]byte(raw), &all); err != nil {
+				return err
 			}
-			q, _ := resource.ParseQuantity(value)
-			list[name] = q
 		}
-		set(d.Spec.Resources.Requests, canonical.Spec.Resources.Requests, corev1.ResourceCPU, requestsCPU)
-		set(d.Spec.Resources.Requests, canonical.Spec.Resources.Requests, corev1.ResourceMemory, requestsMemory)
-		set(d.Spec.Resources.Limits, canonical.Spec.Resources.Limits, corev1.ResourceMemory, limitsMemory)
+		setting := all[string(agentType)]
+		setting.Resources = values // image and any future fields are preserved only when omitted by this API in #958.
+		all[string(agentType)] = setting
+		raw, err := json.Marshal(all)
+		if err != nil {
+			return err
+		}
+		data[agentDefinitionSettingsKey] = string(raw)
+		return nil
 	})
 }
 

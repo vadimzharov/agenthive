@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	"path"
 	"regexp"
 	"strings"
@@ -105,6 +107,37 @@ func (p *Provisioner) buildAgentValues(ctx context.Context, spec StoredSpec) (ma
 		return nil, err
 	}
 	s := d.Spec
+	resources := s.Resources.DeepCopy()
+	if resources.Requests == nil {
+		resources.Requests = corev1.ResourceList{}
+	}
+	if resources.Limits == nil {
+		resources.Limits = corev1.ResourceList{}
+	}
+	fleet := AgentDefinitionResources{}
+	if p.agentSettings != nil {
+		fleet, err = p.agentSettings.GetAgentDefinitionResourceSettings(ctx, string(spec.AgentType))
+		if err != nil {
+			return nil, fmt.Errorf("reading resource defaults for %q: %w", spec.AgentType, err)
+		}
+	}
+	setResource := func(list corev1.ResourceList, name corev1.ResourceName, fleetValue, instanceValue string) {
+		value := firstNonEmpty(fleetValue, "")
+		if value != "" {
+			if q, e := resource.ParseQuantity(value); e == nil {
+				list[name] = q
+			}
+		}
+		if instanceValue != "" {
+			if q, e := resource.ParseQuantity(instanceValue); e == nil {
+				list[name] = q
+			}
+		}
+	}
+	setResource(resources.Requests, corev1.ResourceCPU, fleet.RequestsCPU, spec.ResourceRequestsCPU)
+	setResource(resources.Requests, corev1.ResourceMemory, fleet.RequestsMemory, spec.ResourceRequestsMemory)
+	setResource(resources.Limits, corev1.ResourceCPU, fleet.LimitsCPU, spec.ResourceLimitsCPU)
+	setResource(resources.Limits, corev1.ResourceMemory, fleet.LimitsMemory, spec.ResourceLimitsMemory)
 	repo, tag := "", ""
 	if parts := strings.SplitN(s.Install.Image, ":", 2); len(parts) == 2 {
 		repo, tag = parts[0], parts[1]
@@ -172,7 +205,7 @@ func (p *Provisioner) buildAgentValues(ctx context.Context, spec StoredSpec) (ma
 		"user":  map[string]interface{}{"name": s.User.Name, "home": s.User.Home},
 		"paths": map[string]interface{}{"config": s.Paths.Config, "data": s.Paths.Data, "uploads": s.Paths.Uploads, "skills": s.Paths.Skills, "skillsMount": s.Paths.SkillsMount},
 		"env":   env, "llm": llm, "files": files, "interactive": interactive,
-		"task": map[string]interface{}{"command": shellCommand(s.Task.Command)}, "setupScript": s.Setup, "resources": s.Resources,
+		"task": map[string]interface{}{"command": shellCommand(s.Task.Command)}, "setupScript": s.Setup, "resources": resources,
 		"cli":    cli,
 		"cliBin": cliBin,
 	}, nil

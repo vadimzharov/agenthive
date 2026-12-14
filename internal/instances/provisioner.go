@@ -560,11 +560,11 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	if err := p.checkRuntimeImage(ctx); err != nil {
 		return nil, err
 	}
-	defaultResourceRequestsCPU, defaultResourceRequestsMemory, defaultResourceLimitsMemory, err := p.agentSettings.GetResourceDefaults(ctx, agentType)
+	_, _, _, err = p.agentSettings.GetResourceDefaults(ctx, agentType)
 	if err != nil {
 		return nil, fmt.Errorf("resolving default resources for agentType %q: %w", agentType, err)
 	}
-	if err := validateMemoryRequestLimit(req.ResourceRequestsMemory, firstNonEmpty(req.ResourceLimitsMemory, defaultResourceLimitsMemory)); err != nil {
+	if err := validateMemoryRequestLimit(req.ResourceRequestsMemory, req.ResourceLimitsMemory); err != nil {
 		return nil, err
 	}
 	domain, err := p.agentSettings.GetDomain(ctx)
@@ -643,9 +643,10 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		CloneIntoSubdir:             req.CloneIntoSubdir && len(repos) > 0,
 		Mode:                        mode,
 		TaskHandoff:                 req.TaskHandoff,
-		ResourceRequestsCPU:         firstNonEmpty(req.ResourceRequestsCPU, defaultResourceRequestsCPU),
-		ResourceRequestsMemory:      firstNonEmpty(req.ResourceRequestsMemory, defaultResourceRequestsMemory),
-		ResourceLimitsMemory:        firstNonEmpty(req.ResourceLimitsMemory, defaultResourceLimitsMemory),
+		ResourceRequestsCPU:         req.ResourceRequestsCPU,
+		ResourceRequestsMemory:      req.ResourceRequestsMemory,
+		ResourceLimitsMemory:        req.ResourceLimitsMemory,
+		ResourceLimitsCPU:           req.ResourceLimitsCPU,
 		SSHCredentialName:           req.SSHCredentialName,
 		SSHCredentialID:             req.SSHCredentialID,
 		EnvCredentialNames:          req.EnvCredentialNames,
@@ -1268,7 +1269,7 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 	if err := p.validateAgentDefinitionMode(ctx, checkAgentType, firstNonEmpty(req.Mode, "persistent")); err != nil {
 		return checkCreateWarnings{}, err
 	}
-	defaultCPU, defaultMemory, defaultLimit, err := p.agentSettings.GetResourceDefaults(ctx, checkAgentType)
+	_, _, defaultLimit, err := p.agentSettings.GetResourceDefaults(ctx, checkAgentType)
 	if err != nil {
 		return checkCreateWarnings{}, fmt.Errorf("resolving default resources for agentType %q: %w", checkAgentType, err)
 	}
@@ -1278,9 +1279,10 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 		Env: req.Env, EnvCredentialIDs: envIDs, EnvCredentialNames: req.EnvCredentialNames,
 		FileCredentialIDs: fileIDs, FileCredentialNames: fileNames,
 		Capabilities:           req.Capabilities,
-		ResourceRequestsCPU:    firstNonEmpty(req.ResourceRequestsCPU, defaultCPU),
-		ResourceRequestsMemory: firstNonEmpty(req.ResourceRequestsMemory, defaultMemory),
-		ResourceLimitsMemory:   firstNonEmpty(req.ResourceLimitsMemory, defaultLimit),
+		ResourceRequestsCPU:    req.ResourceRequestsCPU,
+		ResourceRequestsMemory: req.ResourceRequestsMemory,
+		ResourceLimitsMemory:   req.ResourceLimitsMemory,
+		ResourceLimitsCPU:      req.ResourceLimitsCPU,
 	}
 	envCheckSpec.BrowserEnabled = capabilityMapEnables(req.Capabilities, "browser")
 	envCheckSpec.BrowserHeadlessEnabled = capabilityMapEnables(req.Capabilities, "browser-headless")
@@ -1311,6 +1313,9 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 	}
 	if err := validateMemoryRequestLimit(req.ResourceRequestsMemory, firstNonEmpty(req.ResourceLimitsMemory, defaultLimit)); err != nil {
 		return checkCreateWarnings{}, err
+	}
+	if err := validateMemoryRequestLimit(req.ResourceRequestsCPU, firstNonEmpty(req.ResourceLimitsCPU, "")); err != nil {
+		return checkCreateWarnings{}, fmt.Errorf("CPU request/limit: %w", err)
 	}
 	toolsRepository, toolsTag, err := p.agentSettings.GetToolsImage(ctx)
 	if err != nil {
@@ -1932,6 +1937,7 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	spec.ResourceRequestsCPU = firstNonEmpty(req.ResourceRequestsCPU, spec.ResourceRequestsCPU)
 	spec.ResourceRequestsMemory = firstNonEmpty(req.ResourceRequestsMemory, spec.ResourceRequestsMemory)
 	spec.ResourceLimitsMemory = firstNonEmpty(req.ResourceLimitsMemory, spec.ResourceLimitsMemory)
+	spec.ResourceLimitsCPU = firstNonEmpty(req.ResourceLimitsCPU, spec.ResourceLimitsCPU)
 	existingIDs := map[string]bool{}
 	if existing.SSHCredentialID != "" {
 		existingIDs[existing.SSHCredentialID] = true

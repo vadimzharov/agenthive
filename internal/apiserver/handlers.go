@@ -1645,14 +1645,31 @@ func (s *Server) handleGetAgentResourceDefaults(w http.ResponseWriter, r *http.R
 // handleSetAgentDefaults: the Settings panel sends back every row it
 // showed, each entry validated and saved independently.
 func (s *Server) handleSetAgentResourceDefaults(w http.ResponseWriter, r *http.Request) {
-	var req []instances.AgentResourceDefault
+	var req []instances.AgentResourceDefaultRequest
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
 
 	for _, entry := range req {
-		if err := s.agentSettings.SetResourceDefaults(r.Context(), entry.AgentType, entry.RequestsCPU, entry.RequestsMemory, entry.LimitsMemory); err != nil {
+		current, err := s.agentSettings.GetAgentDefinitionResourceSettings(r.Context(), string(entry.AgentType))
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+		if entry.RequestsCPU != nil {
+			current.RequestsCPU = *entry.RequestsCPU
+		}
+		if entry.RequestsMemory != nil {
+			current.RequestsMemory = *entry.RequestsMemory
+		}
+		if entry.LimitsCPU != nil {
+			current.LimitsCPU = *entry.LimitsCPU
+		}
+		if entry.LimitsMemory != nil {
+			current.LimitsMemory = *entry.LimitsMemory
+		}
+		if err := s.agentSettings.SetDefinitionResourceDefaults(r.Context(), entry.AgentType, current); err != nil {
 			writeError(w, http.StatusBadRequest, fmt.Errorf("%s: %w", entry.AgentType, err))
 			return
 		}

@@ -51,6 +51,7 @@ func createQuantityFields(req CreateRequest) map[string]string {
 		"resourceRequestsCpu":    req.ResourceRequestsCPU,
 		"resourceRequestsMemory": req.ResourceRequestsMemory,
 		"resourceLimitsMemory":   req.ResourceLimitsMemory,
+		"resourceLimitsCpu":      req.ResourceLimitsCPU,
 	}
 }
 
@@ -62,6 +63,7 @@ func updateQuantityFields(req UpdateRequest, existing *StoredSpec) map[string]st
 		"resourceRequestsCpu":    firstNonEmpty(req.ResourceRequestsCPU, existing.ResourceRequestsCPU),
 		"resourceRequestsMemory": firstNonEmpty(req.ResourceRequestsMemory, existing.ResourceRequestsMemory),
 		"resourceLimitsMemory":   firstNonEmpty(req.ResourceLimitsMemory, existing.ResourceLimitsMemory),
+		"resourceLimitsCpu":      firstNonEmpty(req.ResourceLimitsCPU, existing.ResourceLimitsCPU),
 	}
 }
 

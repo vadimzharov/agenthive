@@ -8076,6 +8076,9 @@ components:
         resourceLimitsMemory:
           type: string
           description: Agent container memory limit (e.g. `1Gi`).
+        resourceLimitsCpu:
+          type: string
+          description: Agent container CPU limit (e.g. `1`). Omitted means no CPU limit.
         serverPassword:
           type: string
           writeOnly: true
@@ -8321,6 +8324,9 @@ components:
         resourceLimitsMemory:
           type: string
           description: Agent container memory limit.
+        resourceLimitsCpu:
+          type: string
+          description: Agent container CPU limit. Omitted means no CPU limit.
         serverPassword:
           type: string
           writeOnly: true
@@ -9077,6 +9083,8 @@ components:
         resourceRequestsMemory:
           type: string
         resourceLimitsMemory:
+          type: string
+        resourceLimitsCpu:
           type: string
         sshCredentialName:
           type: string
@@ -10647,6 +10655,9 @@ components:
         limitsMemory:
           type: string
           description: Memory limit (e.g. `2Gi`, `4Gi`).
+        limitsCpu:
+          type: string
+          description: CPU limit (e.g. `1`, `1500m`); empty inherits the definition.
       required:
         - agentType
         - displayName
@@ -10764,6 +10775,10 @@ components:
           description: >
             Memory limit. Omitting this field resets the value to the
             hardcoded fallback (2Gi).
+        limitsCpu:
+          type: string
+          description: >
+            CPU limit. Omitting this field removes the fleet CPU limit.
       required: [agentType]
 
     StorageClassOption:
