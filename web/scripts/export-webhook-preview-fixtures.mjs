@@ -11,7 +11,7 @@ const fixtures = Object.entries(WEBHOOK_PRESETS).map(([key, preset]) => ({
     auth: preset.auth,
     filters: preset.filters,
     variables: preset.variables,
-    prompt: preset.prompt || "Review this event.",
+    prompt: preset.prompt,
   },
   sample: Object.values(preset.samples)[0],
 }));

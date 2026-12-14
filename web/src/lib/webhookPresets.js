@@ -185,8 +185,10 @@ export const WEBHOOK_PRESETS = {
     },
     duplicates: null,
     filters: [],
-    variables: {},
-    prompt: "",
+    variables: {
+      version: { path: "version", type: "pattern", pattern: "[0-9.]+" },
+    },
+    prompt: "Review deployment version {{version}}.",
     authorFilterIndex: null,
     samples: {
       "Example request": {

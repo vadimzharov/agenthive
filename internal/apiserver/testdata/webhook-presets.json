@@ -172,8 +172,14 @@
         "encoding": "hex"
       },
       "filters": [],
-      "variables": {},
-      "prompt": "Review this event."
+      "variables": {
+        "version": {
+          "path": "version",
+          "type": "pattern",
+          "pattern": "[0-9.]+"
+        }
+      },
+      "prompt": "Review deployment version {{version}}."
     },
     "sample": {
       "event": "deploy",
