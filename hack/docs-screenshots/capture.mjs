@@ -29,7 +29,7 @@ def("none", null, "10-none-mode", async (p) => {
 
 // The Harness Agents tab with the built-in definitions and the claude one open
 // (#800). Needs no seed data, so it runs in the none phase.
-def("none", null, "harness-agents", async (p) => {
+def("local", "admin", "harness-agents", async (p) => {
   await nav(p, "Harness");
   await p.locator("main").getByRole("button", { name: "Agents", exact: true }).first().click(); await sleep(1500);
   await p.locator("main").getByRole("button", { name: /Claude Code/ }).first().click(); await sleep(1500);
@@ -105,7 +105,7 @@ def("tags", null, "settings-node-scheduling", async (p) => {
     await api(p, "PUT", "/api/settings/node-scheduling", { allowNodeScheduling: before.allowNodeScheduling === true });
   }
 });
-def("tags", null, "agents-tag-filter", async (p) => {
+def("local", "admin", "agents-tag-filter", async (p) => {
   await p.goto("/?"); await sleep(2500);
   const bar = p.getByRole("region", { name: "Filter agents" });
   await bar.getByRole("button", { name: "All tags", exact: true }).click(); await sleep(500);
@@ -119,7 +119,7 @@ def("tags", null, "agent-page-tags", async (p) => {
 });
 
 // v0.8.5 screenshots for the Images sidebar icon and agent image overrides.
-def("none", null, "harness-image-override", async (p) => {
+def("local", "admin", "harness-image-override", async (p) => {
   const old = await api(p, "GET", "/api/agent-image-overrides");
   try {
     await api(p, "PUT", "/api/agent-image-overrides/claude", {
@@ -143,7 +143,7 @@ const imageDemo = async (p) => {
   });
   return async () => api(p, "PUT", "/api/settings/image-build-target", target);
 };
-def("images", null, "images-recipes", async (p) => {
+def("images", "admin", "images-recipes", async (p) => {
   const restoreTarget = await imageDemo(p);
   try {
     await nav(p, "Images");
@@ -151,7 +151,7 @@ def("images", null, "images-recipes", async (p) => {
     await shoot(p, img("images-recipes"));
   } finally { await restoreTarget(); }
 });
-def("images", null, "images-recipe-editor", async (p) => {
+def("images", "admin", "images-recipe-editor", async (p) => {
   const restoreTarget = await imageDemo(p);
   try {
     await nav(p, "Images");
