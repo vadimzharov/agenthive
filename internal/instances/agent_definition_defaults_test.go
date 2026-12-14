@@ -187,7 +187,7 @@ func TestMigrateInvalidLegacyValueAndEqualValues(t *testing.T) {
 func TestMigrationMarkerSkipsAllWrites(t *testing.T) {
 	ctx := context.Background()
 	var configMapWrites, definitionWrites int
-	kube := fake.NewSimpleClientset(&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: agentSettingsConfigMapName, Namespace: storeTestNS}, Data: map[string]string{agentDefaultsMigratedKey: "true"}})
+	kube := fake.NewSimpleClientset(&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: agentSettingsConfigMapName, Namespace: storeTestNS}, Data: map[string]string{agentDefaultsMigratedKey: "true", agentResourceDefaultsMigratedKey: "true"}})
 	kube.PrependReactor("update", "configmaps", func(action k8stesting.Action) (bool, runtime.Object, error) {
 		configMapWrites++
 		return false, nil, nil
