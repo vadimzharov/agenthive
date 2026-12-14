@@ -121,6 +121,12 @@ func shouldAudit(r *http.Request, sensitiveRead bool, status int) bool {
 // makeMiddleware builds the middleware chain for a route.
 func (s *Server) makeMiddleware(pattern string, level AccessLevel, sensitiveRead, readOnlyAllowed, instanceAllowed bool, handler http.HandlerFunc, rawBody ...bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(pattern, "GET /api/webhooks") || strings.HasPrefix(pattern, "POST /api/webhooks") || strings.HasPrefix(pattern, "PUT /api/webhooks") || strings.HasPrefix(pattern, "DELETE /api/webhooks") {
+			if s.authMode == AuthModeNone {
+				writeError(w, http.StatusNotFound, errors.New("not found"))
+				return
+			}
+		}
 		if strings.HasPrefix(r.URL.Path, "/api/") && s.definitionsReadySet.Load() && !s.definitionsReady.Load() {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "starting: agent definitions not loaded yet"})
 			return
@@ -485,6 +491,21 @@ func (s *Server) auditRecord(r *http.Request, pattern string, id Identity, role 
 			if h := apiKeyTargetFromContext(r.Context()); h != nil && h.id != "" {
 				targetID = h.id
 			}
+		}
+	case strings.HasPrefix(path, "/api/webhooks"):
+		targetKind = "webhook"
+		targetID = r.PathValue("id")
+		if strings.HasPrefix(targetID, "wh-") {
+			targetID = strings.TrimPrefix(targetID, "wh-")
+		}
+		if h := resourceTargetFromContext(r.Context()); h != nil {
+			if h.id != "" {
+				targetID = h.id
+			}
+			if h.owner != "" {
+				rec.Target.Owner = h.owner
+			}
+			rec.Reason = h.reason
 		}
 	}
 

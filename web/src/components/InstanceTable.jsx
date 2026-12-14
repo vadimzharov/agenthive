@@ -53,7 +53,7 @@ export function InstanceTable({ instances, loading, error, onEdit, onDelete, onR
         <Tr>
           <Th>Name</Th>
           <Th>Agent</Th>
-          <Th>Phase</Th>
+          <Th className="min-w-[16rem]">Phase</Th>
           <Th>Connections</Th>
           {metricsRows && <><Th className="whitespace-nowrap">CPU · last hour</Th><Th className="whitespace-nowrap">Memory · now / limit</Th></>}
           <Th></Th>
@@ -396,7 +396,7 @@ function TaskTimeLine({ inst }) {
   const line = taskCompactLine(startedAt, completedAt, inst.phase);
 
   if (!line) return null;
-  return <div className="mt-1 text-xs text-muted-foreground">{line}</div>;
+  return <div className="mt-1 truncate text-xs text-muted-foreground tabular-nums whitespace-nowrap" title={line}>{line}</div>;
 }
 
 // Under the phase pill (issue #42): while a change is applied, a progress

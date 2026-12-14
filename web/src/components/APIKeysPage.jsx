@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from ".
 import { ConfirmDialog } from "./ui/confirm-dialog";
 import { api } from "../lib/api";
 import { ownerLabel } from "../lib/owner";
+import { modeHasUsers } from "../lib/authModes";
 
 const DEFAULT_EXPIRY_DAYS = 30;
 const MAX_EXPIRY_DAYS = 90;
@@ -107,7 +108,7 @@ export function APIKeysPage({ user, authMode }) {
     await refresh();
   }
 
-  if (authMode !== "local" && authMode !== "proxy") return null;
+  if (!modeHasUsers(authMode)) return null;
 
   return (
     <div>

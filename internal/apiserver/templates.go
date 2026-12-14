@@ -1297,6 +1297,17 @@ func (s *Server) handleDeleteTemplate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, errors.New(templateDeleteConflictMessage(used, hidden)))
 		return
 	}
+	var webhooks v1alpha1.AgentWebhookList
+	if err := s.templateClient.List(r.Context(), &webhooks, client.InNamespace(s.definitionNS)); err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	for _, hook := range webhooks.Items {
+		if hook.Spec.Target.Template != nil && hook.Spec.Target.Template.ID == strings.TrimPrefix(t.Name, "tpl-") {
+			writeError(w, http.StatusConflict, errors.New("template is used by a webhook"))
+			return
+		}
+	}
 	if err := s.templateClient.Delete(r.Context(), t); err != nil {
 		writeError(w, 500, err)
 		return

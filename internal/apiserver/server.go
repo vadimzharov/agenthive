@@ -427,6 +427,13 @@ func (s *Server) routes() {
 	s.route("DELETE /api/templates/{id}", user, s.handleDeleteTemplate)
 	s.route("POST /api/templates/{id}/reset", user, s.handleResetTemplate)
 	s.route("PUT /api/templates/{id}/hidden", user, s.handleSetTemplateHidden)
+	s.route("GET /api/webhooks", user, s.handleListWebhooks)
+	s.route("POST /api/webhooks", user, s.handleCreateWebhook)
+	s.route("GET /api/webhooks/{id}", user, s.handleGetWebhook)
+	s.route("PUT /api/webhooks/{id}", user, s.handleUpdateWebhook)
+	s.route("DELETE /api/webhooks/{id}", user, s.handleDeleteWebhook)
+	s.route("POST /api/webhooks/{id}/rotate-secret", user, s.handleRotateWebhookSecret)
+	s.route("POST /api/webhooks/{id}/test", user, s.handleTestWebhook)
 
 	s.route("GET /api/agent-defaults", user, s.handleGetAgentDefaults)
 	s.route("PUT /api/agent-defaults", admin, s.handleSetAgentDefaults)

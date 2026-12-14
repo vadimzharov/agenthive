@@ -4495,6 +4495,95 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /api/webhooks:
+    get:
+      operationId: listWebhooks
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: true
+      summary: List webhooks
+      tags: [Webhooks]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      responses:
+        "200":
+          description: Visible webhook summaries as a bare array.
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/AgentWebhook'}}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+    post:
+      operationId: createWebhook
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Create a webhook
+      tags: [Webhooks]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AgentWebhookRequest'}
+      responses:
+        "201":
+          description: Created. A generated secret is returned once; a pasted secret is never returned.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AgentWebhookCreateResponse'}
+        "422": {description: Validation failed}
+  /api/webhooks/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    get:
+      operationId: getWebhook
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: true
+      summary: Get a webhook
+      tags: [Webhooks]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      responses:
+        "200": {description: Webhook summary, content: {application/json: {schema: {$ref: '#/components/schemas/AgentWebhook'}}}}
+        "404": {$ref: '#/components/responses/NotFound'}
+    put:
+      operationId: updateWebhook
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Replace webhook configuration
+      tags: [Webhooks]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/AgentWebhookRequest'}}}}
+      responses:
+        "200": {description: Updated webhook, content: {application/json: {schema: {$ref: '#/components/schemas/AgentWebhookCreateResponse'}}}}
+        "404": {$ref: '#/components/responses/NotFound'}
+    delete:
+      operationId: deleteWebhook
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Delete webhook and its secret
+      tags: [Webhooks]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      responses: {"204": {description: Deleted}, "404": {$ref: '#/components/responses/NotFound'}}
+  /api/webhooks/{id}/rotate-secret:
+    post:
+      operationId: rotateWebhookSecret
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Replace a webhook secret
+      tags: [Webhooks]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/WebhookSecretRequest'}}}}
+      responses: {"200": {description: Updated webhook summary; generated secret is included once, "content": {application/json: {schema: {$ref: '#/components/schemas/AgentWebhookCreateResponse'}}}}, "404": {$ref: '#/components/responses/NotFound'}}
+  /api/webhooks/{id}/test:
+    post:
+      operationId: testWebhook
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Dry-run webhook filters and prompt rendering
+      description: Does not write delivery history or counters. Validation errors omit the prompt.
+      tags: [Webhooks]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+      requestBody: {required: true, description: Sample headers and a JSON body in payload, content: {application/json: {schema: {type: object, required: [payload], properties: {headers: {type: object, additionalProperties: {type: string}}, payload: {type: object, additionalProperties: true}}}}}}
+      responses: {"200": {description: "Filter outcomes, values and rendered prompt"}, "400": {description: Invalid JSON or non-object payload}, "422": {description: Invalid or missing variable values}}
   /api/templates:
     get:
       operationId: listTemplates
@@ -8910,7 +8999,7 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/KubernetesCondition"
-          description: Detailed controller conditions (Applied, Ready).
+          description: Detailed controller conditions (Applied, Adopted, Ready).
         hostConflicts:
           type: array
           items:
@@ -9601,32 +9690,32 @@ components:
           description: Capability's own namespace.
 
     KubernetesCondition:
-       type: object
-       description: >
-         Standard Kubernetes condition from `metav1.Condition`. Represents
-         detailed controller state (Applied, Ready).
-       properties:
-         type:
-           type: string
-           description: "Condition type (e.g. Applied, Ready)."
-         status:
-           type: string
-           description: "True, False, or Unknown."
-         lastTransitionTime:
-           type: string
-           format: date-time
-         reason:
-           type: string
-         message:
-           type: string
-         observedGeneration:
-           type: integer
-       required:
-         - type
-         - status
-         - lastTransitionTime
-         - reason
-         - message
+      type: object
+      description: >
+        Standard Kubernetes condition from `metav1.Condition`. Represents
+        detailed controller state (Applied, Adopted, Ready).
+      properties:
+        type:
+          type: string
+          description: "Condition type (e.g. Applied, Adopted, Ready)."
+        status:
+          type: string
+          description: "True, False, or Unknown."
+        lastTransitionTime:
+          type: string
+          format: date-time
+        reason:
+          type: string
+        message:
+          type: string
+        observedGeneration:
+          type: integer
+      required:
+        - type
+        - status
+        - lastTransitionTime
+        - reason
+        - message
 
     InstancePasswords:
       type: object
@@ -9701,6 +9790,100 @@ components:
             surface's password under `surfaces.<capability>.<key>`.
       required: [capability, key, label, url, password]
 
+    AgentWebhookRequest:
+      type: object
+      additionalProperties: false
+      required: [name, enabled, auth, prompt, target]
+      properties:
+        name: {type: string, maxLength: 54, pattern: '^[a-z0-9]([a-z0-9-]*[a-z0-9])?$'}
+        description: {type: string}
+        enabled: {type: boolean}
+        auth: {$ref: '#/components/schemas/WebhookAuth'}
+        filters: {type: array, items: {$ref: '#/components/schemas/WebhookFilter'}}
+        variables: {type: object, additionalProperties: {$ref: '#/components/schemas/WebhookVariable'}}
+        prompt: {type: string, maxLength: 65536}
+        repositories: {type: array, items: {type: object, required: [url], properties: {url: {type: string}, branch: {type: string}}}}
+        target: {$ref: '#/components/schemas/WebhookTarget'}
+        duplicates: {type: object, properties: {header: {type: string}, path: {type: string}, window: {type: string}}}
+        maxPerHour: {type: integer, minimum: 1, maximum: 120, default: 20}
+        secret: {type: string, writeOnly: true}
+        generateSecret: {type: boolean}
+    AgentWebhookCreateResponse:
+      allOf:
+        - {$ref: '#/components/schemas/AgentWebhook'}
+        - type: object
+          properties:
+            secret: {type: string, description: Generated secret returned once only.}
+    AgentWebhook:
+      allOf:
+        - {$ref: '#/components/schemas/AgentWebhookRequest'}
+        - type: object
+          properties:
+            id: {type: string}
+            owner: {type: string}
+            path: {type: string}
+            warnings: {type: array, items: {type: string}}
+            hasSecret: {type: boolean}
+    WebhookAuth:
+      type: object
+      required: [type]
+      description: header is required for hmac-sha256 and token; standard-webhooks uses its standard header names.
+      properties:
+        type: {type: string, enum: [hmac-sha256, standard-webhooks, token]}
+        header: {type: string}
+        prefix: {type: string}
+        encoding: {type: string, enum: [hex, base64], default: hex}
+    WebhookTarget:
+      oneOf:
+        - {$ref: '#/components/schemas/WebhookAgentTarget'}
+        - {$ref: '#/components/schemas/WebhookTemplateTarget'}
+    WebhookAgentTarget:
+      type: object
+      additionalProperties: false
+      required: [agent]
+      properties:
+        agent:
+          type: object
+          required: [id]
+          properties:
+            id: {type: string}
+            timeoutSeconds: {type: integer, minimum: 60, maximum: 86400, default: 3600}
+    WebhookTemplateTarget:
+      type: object
+      additionalProperties: false
+      required: [template]
+      properties:
+        template:
+          type: object
+          required: [id]
+          properties:
+            id: {type: string}
+            parameters: {type: object, additionalProperties: true}
+            maxRunning: {type: integer, minimum: 1, maximum: 10, default: 3}
+            timeoutSeconds: {type: integer, minimum: 60, maximum: 86400, default: 3600}
+            deleteFinishedAfter: {type: string, default: 24h}
+    WebhookFilter:
+      type: object
+      description: Exactly one selector; in or notIn values are compared as text.
+      properties:
+        header: {type: string}
+        path: {type: string}
+        in: {type: array, items: {type: string}}
+        notIn: {type: array, items: {type: string}}
+    WebhookVariable:
+      type: object
+      required: [path, type]
+      properties:
+        path: {type: string}
+        type: {type: string, enum: [number, choice, pattern]}
+        values: {type: array, items: {type: string}}
+        pattern: {type: string}
+        default: {type: string}
+    WebhookSecretRequest:
+      type: object
+      properties:
+        secret: {type: string, writeOnly: true}
+        generateSecret: {type: boolean}
     AgentTemplateRequest:
       type: object
       additionalProperties: false

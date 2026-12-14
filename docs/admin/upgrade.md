@@ -83,8 +83,8 @@ helm upgrade agenthive oci://ghcr.io/vadimzharov/charts/agenthive \
 > v0.6.8 or later first and let its capability migration finish before
 > upgrading to v0.7.0. Back up the AgentInstances before that migration:
 > `kubectl get agi -A -o yaml > agi-backup.yaml`. Keep it as a record of
-> each agent's settings: re-creating records from it can delete running
-> agents (see [AgentInstance records](#agentinstance-backup)). v0.6.8 writes the
+> each agent's settings: releases before v0.8.5 can delete running agents
+> when records are re-created from it (see [AgentInstance records](#agentinstance-backup)). v0.6.8 writes the
 > `agenthive-capability-migration` completion marker after its migration.
 > Without the marker, the v0.7.0 chart refuses to render the CRD change, and
 > the AgentHive pod refuses to start. Fresh installs and installs with no
@@ -96,8 +96,8 @@ helm upgrade agenthive oci://ghcr.io/vadimzharov/charts/agenthive \
 > volumes and data are kept and the pod keeps running during migration; the
 > agent then shows **Restart pending**. Task agents are unaffected. Once an
 > agent's volumes have migrated, rolling AgentHive back below v0.7.0 is
-> unsupported: roll forward. Don't re-create records from the pre-upgrade
-> AgentInstance backup (see [AgentInstance records](#agentinstance-backup)).
+> unsupported: roll forward. Releases before v0.8.5 can delete agents when
+> records are re-created from the pre-upgrade AgentInstance backup (see [AgentInstance records](#agentinstance-backup)).
 
 - Prefer `-f <your values file>` over `--reuse-values`. `--reuse-values`
   keeps every value from the previous install, including old image
@@ -283,19 +283,22 @@ manage the chart's RBAC yourself, add it, or the presets are not created.
 `kubectl get agi -A -o yaml > agi-backup.yaml` saves every agent's record:
 its settings, owner and capabilities. Use the file to see what an agent was
 configured with, or to recreate one by hand through the UI or the API.
-There is no supported way to restore it yet
-([#985](https://github.com/vadimzharov/agenthive/issues/985)).
+This file is an inventory, not a complete restore: it doesn't include
+agent volumes or the other resources needed to restore an installation
+([#985](https://github.com/vadimzharov/agenthive/issues/985)). From v0.8.5,
+if a record is re-created while its original namespace still exists, the
+controller adopts that namespace and updates the agent. Earlier releases
+delete the namespace in this situation. If the namespace is already gone,
+the record creates a fresh agent; this does not restore the old data.
 
-!!! warning "Don't re-create AgentInstance records from a backup"
-    Don't `kubectl create` or `kubectl apply` records from the file while
-    the agents' `hive-<id>` namespaces exist. Kubernetes drops the saved
-    `status` when it creates a record. AgentHive then sees a create that
-    never finished, deletes the agent's namespace (with its volumes, unless
-    their reclaim policy is `Retain`) and creates the agent again from
-    scratch. Deleting the live records first, to replace them from the file,
-    is no safer: deleting a record deletes its agent, and while AgentHive
-    runs, removing the record's finalizer first doesn't stop that (the
-    controller adds it back).
+!!! warning "A record backup does not restore an agent"
+    From v0.8.5, re-creating a record while its original `hive-<id>`
+    namespace still exists makes the controller adopt that namespace and
+    update the agent. Releases before v0.8.5 instead delete the namespace
+    and may delete its data. If the namespace is already gone, the record
+    creates a fresh agent. Deleting a live record to replace it still
+    deletes its agent; while AgentHive runs, removing the record's finalizer
+    first doesn't stop that because the controller adds it back.
 
 ### Agent metrics history
 

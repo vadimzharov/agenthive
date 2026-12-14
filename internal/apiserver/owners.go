@@ -9,7 +9,9 @@ import (
 	"strings"
 	"time"
 
+	v1alpha1 "github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/instances"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 // OwnerSummary is one owner subject in GET /api/owners: what it owns, and
@@ -31,6 +33,7 @@ type OwnerSummary struct {
 	Credentials  int  `json:"credentials"`
 	Repositories int  `json:"repositories"`
 	SavedConfigs int  `json:"savedConfigs"`
+	Webhooks     int  `json:"webhooks"`
 }
 
 // canSignIn reports whether a subject could belong to someone signing in
@@ -114,6 +117,16 @@ func (s *Server) handleListOwners(w http.ResponseWriter, r *http.Request) {
 	for _, c := range cfgs {
 		get(c.Owner).SavedConfigs++
 	}
+	if s.templateClient != nil {
+		var hooks v1alpha1.AgentWebhookList
+		if err := s.templateClient.List(ctx, &hooks, client.InNamespace(s.definitionNS)); err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+		for _, hook := range hooks.Items {
+			get(hook.Spec.Owner).Webhooks++
+		}
+	}
 	known, err := s.knownUsers.List(ctx)
 	if err != nil {
 		log.Printf("owners: listing known users: %v", err)
@@ -128,7 +141,7 @@ func (s *Server) handleListOwners(w http.ResponseWriter, r *http.Request) {
 	out := make([]OwnerSummary, 0, len(byOwner))
 	for _, o := range byOwner {
 		o.CanSignIn = s.canSignIn(o.Subject)
-		if !o.CanSignIn && o.Instances+o.Credentials+o.Repositories+o.SavedConfigs == 0 {
+		if !o.CanSignIn && o.Instances+o.Credentials+o.Repositories+o.SavedConfigs+o.Webhooks == 0 {
 			continue // an old identity with nothing left to move
 		}
 		out = append(out, *o)
@@ -145,10 +158,11 @@ type RekeyResult struct {
 	Credentials  []string `json:"credentials"`
 	Repositories []string `json:"repositories"`
 	SavedConfigs []string `json:"savedConfigs"`
+	Webhooks     []string `json:"webhooks"`
 }
 
 func (r *RekeyResult) empty() bool {
-	return len(r.Instances)+len(r.Credentials)+len(r.Repositories)+len(r.SavedConfigs) == 0
+	return len(r.Instances)+len(r.Credentials)+len(r.Repositories)+len(r.SavedConfigs)+len(r.Webhooks) == 0
 }
 
 func nonNil(v []string) []string {
@@ -161,6 +175,7 @@ func nonNil(v []string) []string {
 func (r *RekeyResult) normalize() {
 	r.Instances, r.Credentials = nonNil(r.Instances), nonNil(r.Credentials)
 	r.Repositories, r.SavedConfigs = nonNil(r.Repositories), nonNil(r.SavedConfigs)
+	r.Webhooks = nonNil(r.Webhooks)
 }
 
 // handleRekeyOwner moves every instance, credential, repository and saved
@@ -285,6 +300,43 @@ func (s *Server) rekeyAll(r *http.Request, from, to string, dryRun bool) (RekeyR
 	conflicts.SavedConfigs = clash
 	if err != nil || len(clash) > 0 && !dryRun {
 		return moved, conflicts, err
+	}
+	if s.templateClient != nil {
+		var hooks v1alpha1.AgentWebhookList
+		if err := s.templateClient.List(ctx, &hooks, client.InNamespace(s.definitionNS)); err != nil {
+			return moved, conflicts, err
+		}
+		fromNames, toNames := map[string]bool{}, map[string]bool{}
+		for i := range hooks.Items {
+			hook := &hooks.Items[i]
+			owner := instances.EffectiveOwner(hook.Spec.Owner)
+			if owner == instances.EffectiveOwner(from) {
+				fromNames[strings.ToLower(hook.Spec.Name)] = true
+				moved.Webhooks = append(moved.Webhooks, hook.Spec.Name)
+			}
+			if owner == instances.EffectiveOwner(to) {
+				toNames[strings.ToLower(hook.Spec.Name)] = true
+			}
+		}
+		for name := range fromNames {
+			if toNames[name] {
+				conflicts.Webhooks = append(conflicts.Webhooks, name)
+			}
+		}
+		if len(conflicts.Webhooks) > 0 && !dryRun {
+			return moved, conflicts, nil
+		}
+		if len(moved.Webhooks) > 0 && !dryRun {
+			for i := range hooks.Items {
+				hook := &hooks.Items[i]
+				if instances.EffectiveOwner(hook.Spec.Owner) == instances.EffectiveOwner(from) {
+					hook.Spec.Owner = to
+					if err := s.templateClient.Update(ctx, hook); err != nil {
+						return moved, conflicts, err
+					}
+				}
+			}
+		}
 	}
 	names, clash, err := s.provisioner.RekeyOwner(ctx, from, to, dryRun)
 	moved.Instances = names
