@@ -1,6 +1,9 @@
 package v1alpha1
 
-import metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+import (
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+)
 
 // AgentWebhook stores an owner's checked, fixed definition for starting work.
 // Secret material is stored in a separately owned Secret.
@@ -35,8 +38,10 @@ type AgentWebhookAgentTarget struct {
 	TimeoutSeconds int32 `json:"timeoutSeconds,omitempty"`
 }
 type AgentWebhookTemplateTarget struct {
-	ID         string            `json:"id"`
-	Parameters map[string]string `json:"parameters,omitempty"`
+	ID string `json:"id"`
+	// +kubebuilder:pruning:PreserveUnknownFields
+	// +kubebuilder:validation:Type=object
+	Parameters apiextensionsv1.JSON `json:"parameters,omitempty"`
 	// +kubebuilder:default=3
 	// +kubebuilder:validation:Minimum=1
 	// +kubebuilder:validation:Maximum=10

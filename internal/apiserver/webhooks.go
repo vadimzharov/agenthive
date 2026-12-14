@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"regexp"
 	"strings"
 	"time"
@@ -538,7 +539,70 @@ func (s *Server) validateWebhookTarget(r *http.Request, req webhookRequest) erro
 	if create.VolumeRetentionPolicy == "retain" {
 		return errors.New("target template cannot retain volumes")
 	}
-	if len(req.Repositories) > 0 && create.SSHCredentialID == "" {
+	provided := map[string]json.RawMessage{}
+	if len(req.Target.Template.Parameters.Raw) > 0 {
+		if err := json.Unmarshal(req.Target.Template.Parameters.Raw, &provided); err != nil || provided == nil {
+			return errors.New("target.template.parameters must be an object")
+		}
+	}
+	for field, raw := range provided {
+		p, ok := open[field]
+		if !ok {
+			return fmt.Errorf("target.template.parameters includes undeclared field %q", field)
+		}
+		if field == "taskInstructions" {
+			return errors.New("target.template.parameters cannot set taskInstructions; the webhook prompt supplies it")
+		}
+		if field == "repos" && len(req.Repositories) > 0 {
+			return errors.New("repositories must be set in one place: webhook repositories or template parameters")
+		}
+		switch field {
+		case "repos":
+			var repos []instances.RepoSpec
+			if json.Unmarshal(raw, &repos) != nil {
+				return errors.New("target.template.parameters.repos must be a list")
+			}
+			for _, repo := range repos {
+				if err := instances.ValidateSSHRepoURL(repo.URL); err != nil {
+					return err
+				}
+				if len(p.Allowed) > 0 {
+					allowed := false
+					for _, a := range p.Allowed {
+						if instances.RepoURLKey(a.URL) == instances.RepoURLKey(repo.URL) && (a.Branch == "" || a.Branch == repo.Ref) {
+							allowed = true
+						}
+					}
+					if !allowed {
+						return fmt.Errorf("repository %q is outside the template's allowed list", repo.URL)
+					}
+				}
+			}
+		case "tags":
+			var tags []string
+			if json.Unmarshal(raw, &tags) != nil {
+				return errors.New("target.template.parameters.tags must be a list of strings")
+			}
+		case "credentials":
+			recorder := httptest.NewRecorder()
+			if !applyTemplateCredentials(recorder, r, s.creds, tpl.Spec.Parameters, raw, &create) {
+				return errors.New("target.template.parameters.credentials are invalid")
+			}
+		case "llmGateway":
+			recorder := httptest.NewRecorder()
+			if !s.applyTemplateGateway(recorder, r, raw, &create) {
+				return errors.New("target.template.parameters.llmGateway is invalid")
+			}
+		}
+	}
+	for field, p := range open {
+		if p.Required && field != "taskInstructions" && !(field == "repos" && len(req.Repositories) > 0) {
+			if _, ok := provided[field]; !ok {
+				return fmt.Errorf("target.template.parameters must provide required field %q", field)
+			}
+		}
+	}
+	if (len(req.Repositories) > 0 || len(create.Repos) > 0 || create.RepoURL != "") && create.SSHCredentialID == "" {
 		return errors.New("target template needs an SSH key to use webhook repositories")
 	}
 	return nil
