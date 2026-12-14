@@ -18,10 +18,28 @@ import (
 	ktesting "k8s.io/client-go/testing"
 )
 
-type listMetadataReaderStub struct{ CredentialReader }
+type listMetadataReaderStub struct {
+	CredentialReader
+	metadata []CredentialMetadata
+}
 
 func (listMetadataReaderStub) CredentialByID(context.Context, string) (CredentialMetadata, bool, error) {
 	return CredentialMetadata{}, false, nil
+}
+
+func (r listMetadataReaderStub) CredentialMetadataList(context.Context) ([]CredentialMetadata, error) {
+	return r.metadata, nil
+}
+
+func TestImageOverrideCredentialStampIsIncludedInRenderInputs(t *testing.T) {
+	updated := time.Date(2026, 12, 14, 0, 0, 0, 0, time.UTC)
+	reader := listMetadataReaderStub{metadata: []CredentialMetadata{{ID: "pull-id", Name: "private-registry", UpdatedAt: updated}}}
+	p := &Provisioner{creds: reader}
+	settings := map[string]AgentDefinitionSettings{string(AgentClaude): {Image: &AgentDefinitionImage{Reference: "registry.example/claude@sha256:abcdef", CredentialID: "pull-id"}}}
+	inputs := p.specRenderInputs(context.Background(), StoredSpec{AgentType: AgentClaude}, renderInputs{agentDefinitionSettings: settings}, map[string]CredentialMetadata{"pull-id": reader.metadata[0]})
+	if got, want := inputs.credentialStamps["pull-id.private-registry"], updated.Format(time.RFC3339Nano); got != want {
+		t.Fatalf("override credential stamp = %q, want %q", got, want)
+	}
 }
 
 func TestFormatInstancesPreservesOrderAndLimitsConcurrency(t *testing.T) {
