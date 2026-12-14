@@ -8,9 +8,11 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	v1alpha1 "github.com/vadimzharov/agenthive/api/v1alpha1"
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -94,6 +96,21 @@ func TestWebhookSecretIsWriteOnlyAndTestDoesNotPersist(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "This task was started by a webhook") || strings.Contains(rec.Body.String(), pasted) {
 		t.Fatalf("dry-run response status=%d body=%s", rec.Code, rec.Body.String())
 	}
+	var dryRun map[string]json.RawMessage
+	if err := json.Unmarshal(rec.Body.Bytes(), &dryRun); err != nil {
+		t.Fatal(err)
+	}
+	var warnings []string
+	if err := json.Unmarshal(dryRun["warnings"], &warnings); err != nil || len(warnings) == 0 {
+		t.Fatalf("missing author-filter warning: %s", rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/api/webhooks/"+result.ID+"/test", strings.NewReader(`{"payload":{"action":"labeled","issue":{}}}`))
+	req.Header.Set("Content-Type", "application/json")
+	s.mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnprocessableEntity || strings.Contains(rec.Body.String(), "\"prompt\"") {
+		t.Fatalf("invalid variable result leaked a prompt or wrong status: %d %s", rec.Code, rec.Body.String())
+	}
 	obj := &v1alpha1.AgentWebhook{}
 	if err := s.templateClient.Get(context.Background(), clientKey(result.ID), obj); err != nil {
 		t.Fatal(err)
@@ -110,6 +127,61 @@ func TestWebhookRoutesAreHiddenWhenAuthDisabled(t *testing.T) {
 		s.mux.ServeHTTP(rec, httptest.NewRequest(tc.method, tc.path, nil))
 		if rec.Code != http.StatusNotFound {
 			t.Errorf("%s %s: status=%d want 404", tc.method, tc.path, rec.Code)
+		}
+	}
+}
+
+func TestWebhookTargetRoleUsesPersonalKeyRights(t *testing.T) {
+	s := newOwnershipTestServer(t)
+	s.authMode = AuthModeOIDC
+	s.configuredAdminUsers = []string{"known-admin@example.invalid"}
+	if got := s.webhookOwnerRole("jwt:https://identity.invalid#subject-from-admin-group"); got != "user" {
+		t.Fatalf("identity-provider group role carried into webhook: %q", got)
+	}
+	if got := s.webhookOwnerRole("known-admin@example.invalid"); got != "admin" {
+		t.Fatalf("configured admin role=%q want admin", got)
+	}
+}
+
+func TestWebhookOwnerRekeyMovesObjectWithoutChangingConfiguration(t *testing.T) {
+	s := webhookTestServer(t)
+	hook := &v1alpha1.AgentWebhook{ObjectMeta: metav1.ObjectMeta{Name: "wh-rekey123456", Namespace: ownershipTestNS}, Spec: v1alpha1.AgentWebhookSpec{Name: "rekey-hook", Owner: "local:alice", Prompt: "review", Enabled: true}}
+	if err := s.templateClient.Create(context.Background(), hook); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/owners/rekey", nil)
+	planned, conflicts, err := s.rekeyAll(req, "local:alice", "jwt:https://identity.invalid#alice", true)
+	if err != nil || !conflicts.empty() || len(planned.Webhooks) != 1 {
+		t.Fatalf("plan=%+v conflicts=%+v err=%v", planned, conflicts, err)
+	}
+	got := &v1alpha1.AgentWebhook{}
+	if err := s.templateClient.Get(context.Background(), types.NamespacedName{Name: hook.Name, Namespace: ownershipTestNS}, got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Spec.Owner != "local:alice" {
+		t.Fatal("dry-run changed webhook owner")
+	}
+	moved, conflicts, err := s.rekeyAll(req, "local:alice", "jwt:https://identity.invalid#alice", false)
+	if err != nil || !conflicts.empty() || len(moved.Webhooks) != 1 {
+		t.Fatalf("moved=%+v conflicts=%+v err=%v", moved, conflicts, err)
+	}
+	if err := s.templateClient.Get(context.Background(), types.NamespacedName{Name: hook.Name, Namespace: ownershipTestNS}, got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Spec.Owner != "jwt:https://identity.invalid#alice" || got.Spec.Prompt != "review" {
+		t.Fatalf("rekey result mutated configuration: %+v", got.Spec)
+	}
+}
+
+func TestWebhookDayDurations(t *testing.T) {
+	for _, tc := range []struct {
+		value string
+		want  time.Duration
+		bad   bool
+	}{{"1h", time.Hour, false}, {"30d", 30 * 24 * time.Hour, false}, {"7d", 7 * 24 * time.Hour, false}, {"0d", 0, true}, {"8d", 8 * 24 * time.Hour, false}, {"nonsense", 0, true}} {
+		got, err := parseWebhookDuration(tc.value)
+		if (err != nil) != tc.bad || (!tc.bad && got != tc.want) {
+			t.Errorf("parseWebhookDuration(%q)=%v,%v", tc.value, got, err)
 		}
 	}
 }

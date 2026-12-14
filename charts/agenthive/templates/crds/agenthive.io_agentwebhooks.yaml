@@ -68,8 +68,12 @@ spec:
                   path:
                     type: string
                   window:
+                    default: 24h
                     type: string
                 type: object
+                x-kubernetes-validations:
+                - message: exactly one of header or path is required
+                  rule: has(self.header) != has(self.path)
               enabled:
                 type: boolean
               filters:
@@ -147,9 +151,8 @@ spec:
                         minimum: 1
                         type: integer
                       parameters:
-                        additionalProperties:
-                          type: string
                         type: object
+                        x-kubernetes-preserve-unknown-fields: true
                       timeoutSeconds:
                         default: 3600
                         format: int32

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -111,7 +112,7 @@ func (s *Server) handleCreateWebhook(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 422, err)
 		return
 	}
-	if err := s.validateWebhookTarget(r, req); err != nil {
+	if err := s.validateWebhookTarget(r, &req); err != nil {
 		writeError(w, 422, err)
 		return
 	}
@@ -194,7 +195,7 @@ func (s *Server) handleUpdateWebhook(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 422, err)
 		return
 	}
-	if err := s.validateWebhookTarget(r, req); err != nil {
+	if err := s.validateWebhookTarget(r, &req); err != nil {
 		writeError(w, 422, err)
 		return
 	}
@@ -323,16 +324,16 @@ func (s *Server) handleTestWebhook(w http.ResponseWriter, r *http.Request) {
 	for k, v := range req.Headers {
 		headers[http.CanonicalHeaderKey(k)] = []string{v}
 	}
+	warnings := s.webhookOut(*obj, false).Warnings
 	filters := make([]webhookeval.Filter, 0, len(obj.Spec.Filters))
 	for _, f := range obj.Spec.Filters {
 		filters = append(filters, webhookeval.Filter{Header: f.Header, Path: f.Path, In: f.In, NotIn: f.NotIn})
 	}
 	outcomes, matched, err := webhookeval.EvaluateFilters(filters, headers, req.Payload)
 	if err != nil {
-		writeJSON(w, 422, map[string]any{"error": err.Error(), "outcomes": outcomes})
+		writeJSON(w, 422, map[string]any{"error": err.Error(), "outcomes": outcomes, "warnings": warnings})
 		return
 	}
-	warnings := s.webhookOut(*obj, false).Warnings
 	if !matched {
 		writeJSON(w, 200, map[string]any{"matched": false, "outcomes": outcomes, "warnings": warnings})
 		return
@@ -376,8 +377,16 @@ func validateWebhook(req *webhookRequest) error {
 	if req.Auth.Type != "hmac-sha256" && req.Auth.Type != "standard-webhooks" && req.Auth.Type != "token" {
 		return errors.New("auth.type is invalid")
 	}
-	if req.Auth.Header == "" {
+	if req.Auth.Type != "standard-webhooks" && req.Auth.Header == "" {
 		return errors.New("auth.header is required")
+	}
+	if req.Auth.Type == "hmac-sha256" {
+		if req.Auth.Encoding == "" {
+			req.Auth.Encoding = "hex"
+		}
+		if req.Auth.Encoding != "hex" && req.Auth.Encoding != "base64" {
+			return errors.New("auth.encoding must be hex or base64")
+		}
 	}
 	if (req.Target.Agent == nil) == (req.Target.Template == nil) {
 		return errors.New("exactly one target is required")
@@ -412,7 +421,7 @@ func validateWebhook(req *webhookRequest) error {
 		if t.DeleteFinishedAfter == "" {
 			t.DeleteFinishedAfter = "24h"
 		}
-		d, err := time.ParseDuration(t.DeleteFinishedAfter)
+		d, err := parseWebhookDuration(t.DeleteFinishedAfter)
 		if err != nil || d < time.Hour || d > 30*24*time.Hour {
 			return errors.New("target.template.deleteFinishedAfter must be from 1h to 30d")
 		}
@@ -448,7 +457,35 @@ func validateWebhook(req *webhookRequest) error {
 			return fmt.Errorf("repositories: %w", err)
 		}
 	}
+	if d := req.Duplicates; d != nil {
+		if (d.Header == "") == (d.Path == "") {
+			return errors.New("duplicates requires exactly one of header or path")
+		}
+		if d.Window == "" {
+			d.Window = "24h"
+		}
+		duration, err := parseWebhookDuration(d.Window)
+		if err != nil || duration <= 0 || duration > 7*24*time.Hour {
+			return errors.New("duplicates.window must be greater than zero and at most 7d")
+		}
+		if d.Path != "" {
+			if _, _, err := webhookeval.ResolvePath([]byte(`{}`), d.Path); err != nil {
+				return fmt.Errorf("duplicates.path: %w", err)
+			}
+		}
+	}
 	return nil
+}
+
+func parseWebhookDuration(value string) (time.Duration, error) {
+	if strings.HasSuffix(value, "d") {
+		days, err := strconv.ParseInt(strings.TrimSuffix(value, "d"), 10, 64)
+		if err != nil || days <= 0 || days > 3650 {
+			return 0, errors.New("invalid day duration")
+		}
+		return time.Duration(days) * 24 * time.Hour, nil
+	}
+	return time.ParseDuration(value)
 }
 
 func (s *Server) webhookOwnerRole(subject string) string {
@@ -468,7 +505,7 @@ func (s *Server) webhookOwnerRole(subject string) string {
 	return computeProxyRole(principal, "", nil, nil, s.configuredAdminUsers)
 }
 
-func (s *Server) validateWebhookTarget(r *http.Request, req webhookRequest) error {
+func (s *Server) validateWebhookTarget(r *http.Request, req *webhookRequest) error {
 	owner := instances.EffectiveOwner(identityFromContext(r.Context()).Subject)
 	role := s.webhookOwnerRole(owner)
 	if req.Target.Agent != nil {
@@ -523,11 +560,14 @@ func (s *Server) validateWebhookTarget(r *http.Request, req webhookRequest) erro
 			return errors.New("target template must leave Repositories open when webhook repositories are set")
 		}
 		if len(p.Allowed) > 0 {
-			for _, repo := range req.Repositories {
+			for i, repo := range req.Repositories {
 				allowed := false
 				for _, a := range p.Allowed {
-					if a.URL == repo.URL && (a.Branch == "" || a.Branch == repo.Branch) {
+					if instances.RepoURLKey(a.URL) == instances.RepoURLKey(repo.URL) && (a.Branch == "" || repo.Branch == "" || a.Branch == repo.Branch) {
 						allowed = true
+						if a.Branch != "" {
+							req.Repositories[i].Branch = a.Branch
+						}
 					}
 				}
 				if !allowed {
@@ -562,15 +602,18 @@ func (s *Server) validateWebhookTarget(r *http.Request, req webhookRequest) erro
 			if json.Unmarshal(raw, &repos) != nil {
 				return errors.New("target.template.parameters.repos must be a list")
 			}
-			for _, repo := range repos {
+			for i, repo := range repos {
 				if err := instances.ValidateSSHRepoURL(repo.URL); err != nil {
 					return err
 				}
 				if len(p.Allowed) > 0 {
 					allowed := false
 					for _, a := range p.Allowed {
-						if instances.RepoURLKey(a.URL) == instances.RepoURLKey(repo.URL) && (a.Branch == "" || a.Branch == repo.Ref) {
+						if instances.RepoURLKey(a.URL) == instances.RepoURLKey(repo.URL) && (a.Branch == "" || repo.Ref == "" || a.Branch == repo.Ref) {
 							allowed = true
+							if a.Branch != "" {
+								repos[i].Ref = a.Branch
+							}
 						}
 					}
 					if !allowed {
@@ -578,11 +621,17 @@ func (s *Server) validateWebhookTarget(r *http.Request, req webhookRequest) erro
 					}
 				}
 			}
+			create.Repos = repos
 		case "tags":
 			var tags []string
 			if json.Unmarshal(raw, &tags) != nil {
 				return errors.New("target.template.parameters.tags must be a list of strings")
 			}
+			canonical, err := instances.ValidateTags(tags)
+			if err != nil {
+				return fmt.Errorf("target.template.parameters.tags: %w", err)
+			}
+			create.Tags = canonical
 		case "credentials":
 			recorder := httptest.NewRecorder()
 			if !applyTemplateCredentials(recorder, r, s.creds, tpl.Spec.Parameters, raw, &create) {

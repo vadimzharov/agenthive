@@ -78,9 +78,12 @@ type AgentWebhookAuth struct {
 	Prefix   string `json:"prefix,omitempty"`
 	Encoding string `json:"encoding,omitempty"`
 }
+
+// +kubebuilder:validation:XValidation:rule="has(self.header) != has(self.path)",message="exactly one of header or path is required"
 type AgentWebhookDuplicates struct {
 	Header string `json:"header,omitempty"`
 	Path   string `json:"path,omitempty"`
+	// +kubebuilder:default="24h"
 	Window string `json:"window,omitempty"`
 }
 
