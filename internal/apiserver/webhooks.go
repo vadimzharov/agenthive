@@ -381,6 +381,68 @@ func (s *Server) handleTestWebhook(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"matched": true, "outcomes": outcomes, "values": values, "prompt": prompt, "warnings": warnings})
 }
 
+func (s *Server) handlePreviewWebhook(w http.ResponseWriter, r *http.Request) {
+	if s.authMode == AuthModeNone {
+		writeError(w, 404, errors.New("not found"))
+		return
+	}
+	if !s.webhooksClientOK(w) {
+		return
+	}
+	var req struct {
+		Spec    webhookRequest    `json:"spec"`
+		Headers map[string]string `json:"headers"`
+		Payload json.RawMessage   `json:"payload"`
+	}
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&req); err != nil {
+		writeError(w, 400, err)
+		return
+	}
+	var sample map[string]json.RawMessage
+	if len(req.Payload) == 0 || json.Unmarshal(req.Payload, &sample) != nil || sample == nil {
+		writeError(w, 400, errors.New("payload must be a JSON object"))
+		return
+	}
+	req.Spec.Owner = instances.EffectiveOwner(identityFromContext(r.Context()).Subject)
+	if err := validateWebhook(&req.Spec); err != nil {
+		writeError(w, 422, err)
+		return
+	}
+	headers := map[string][]string{}
+	for k, v := range req.Headers {
+		headers[http.CanonicalHeaderKey(k)] = []string{v}
+	}
+	warnings := []string{}
+	if !webhookHasAuthorFilter(req.Spec.Filters) {
+		warnings = append(warnings, "No author filter is configured; requests from any sender matching the other filters can start work.")
+	}
+	filters := make([]webhookeval.Filter, 0, len(req.Spec.Filters))
+	for _, f := range req.Spec.Filters {
+		filters = append(filters, webhookeval.Filter{Header: f.Header, Path: f.Path, In: f.In, NotIn: f.NotIn})
+	}
+	outcomes, matched, err := webhookeval.EvaluateFilters(filters, headers, req.Payload)
+	if err != nil {
+		writeJSON(w, 400, map[string]any{"error": err.Error(), "outcomes": outcomes, "warnings": warnings})
+		return
+	}
+	if !matched {
+		writeJSON(w, 200, map[string]any{"matched": false, "outcomes": outcomes, "warnings": warnings})
+		return
+	}
+	variables := map[string]webhookeval.Variable{}
+	for name, v := range req.Spec.Variables {
+		variables[name] = webhookeval.Variable{Path: v.Path, Type: v.Type, Values: v.Values, Pattern: v.Pattern, Default: v.Default}
+	}
+	prompt, values, err := webhookeval.RenderPrompt(req.Spec.Prompt, variables, req.Payload)
+	if err != nil {
+		writeJSON(w, 422, map[string]any{"error": err.Error(), "outcomes": outcomes, "warnings": warnings})
+		return
+	}
+	writeJSON(w, 200, map[string]any{"matched": true, "outcomes": outcomes, "values": values, "prompt": prompt, "warnings": warnings})
+}
+
 func decodeWebhookRequest(w http.ResponseWriter, r *http.Request) (webhookRequest, bool) {
 	var req webhookRequest
 	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
