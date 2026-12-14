@@ -280,7 +280,7 @@ func (s *Server) handleWebhookDelivery(w http.ResponseWriter, r *http.Request) {
 		st.StartedTimes = append(st.StartedTimes, now)
 		starts := st.StartedTimes[:0]
 		for _, started := range st.StartedTimes {
-			if now.Sub(started) < time.Hour {
+			if now.Sub(started.Time) < time.Hour {
 				starts = append(starts, started)
 			}
 		}
