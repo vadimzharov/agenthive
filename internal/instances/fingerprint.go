@@ -407,7 +407,7 @@ func computeUpdateReasonsFromCR(renderedWith *v1alpha1.RenderedWithStatus, curre
 // New additive fingerprints are ignored for agents rendered before the key
 // existed. Once recorded, changes to these values are tracked normally.
 func skipUnrecordedFingerprintKey(key string, recorded map[string]string) bool {
-	if strings.HasPrefix(key, "credentialStamp.") || key == "agentResources" {
+	if strings.HasPrefix(key, "credentialStamp.") || key == "agentResources" || key == "agentImageOverride" {
 		_, exists := recorded[key]
 		return !exists
 	}

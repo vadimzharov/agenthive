@@ -3245,6 +3245,9 @@ func (p *Provisioner) specRenderInputs(ctx context.Context, spec StoredSpec, sha
 	in.capabilityHashes = p.computeCapabilityHashes(ctx, spec)
 	if definition, err := p.agentDefinition(ctx, spec.AgentType); err == nil && definition != nil {
 		in.agentPullCredential = definition.Spec.Install.PullCredential
+		if setting, ok := shared.agentDefinitionSettings[string(spec.AgentType)]; ok && setting.Image != nil && setting.Image.CredentialID != "" {
+			in.agentPullCredential = setting.Image.CredentialID
+		}
 	}
 	in.extensionPullCredentials = p.extensionPullCredentials(ctx, spec)
 	if _, ok := p.creds.(CredentialMetadataReader); ok {
