@@ -344,6 +344,54 @@ func TestWebhookConcurrentDuplicateStartsOneTask(t *testing.T) {
 	}
 }
 
+func TestWebhookMaxPerHourCountsPersistedAndInMemoryStartsOnce(t *testing.T) {
+	s := webhookTestServer(t)
+	const objectName = "wh-rate-limit-hook"
+	s.addInstance(t, "persistent-agent", "bcdfghjklmnp", "local:alice")
+	obj := &v1alpha1.AgentWebhook{
+		ObjectMeta: metav1.ObjectMeta{Name: objectName, Namespace: ownershipTestNS},
+		Spec: v1alpha1.AgentWebhookSpec{
+			Name: "rate-limit-hook", Owner: "local:alice", Enabled: true,
+			Auth:       v1alpha1.AgentWebhookAuth{Type: "token", Header: "X-Token"},
+			Target:     v1alpha1.AgentWebhookTarget{Agent: &v1alpha1.AgentWebhookAgentTarget{ID: "bcdfghjklmnp"}},
+			MaxPerHour: 3,
+			Duplicates: &v1alpha1.AgentWebhookDuplicates{Header: "X-Event-ID", Window: "1h"},
+		},
+	}
+	if err := s.templateClient.Create(context.Background(), obj); err != nil {
+		t.Fatal(err)
+	}
+	sec := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: objectName, Namespace: ownershipTestNS}, Data: map[string][]byte{"secret": []byte("test-secret")}}
+	if err := s.templateClient.Create(context.Background(), sec); err != nil {
+		t.Fatal(err)
+	}
+	starts := 0
+	s.webhookTaskStarter = webhookTaskStarterFunc(func(context.Context, string, instances.TaskRequest) (instances.TaskRecord, error) {
+		starts++
+		return instances.TaskRecord{ID: fmt.Sprintf("task-%d", starts), Status: "Queued"}, nil
+	})
+	for i, want := range []int{http.StatusAccepted, http.StatusAccepted, http.StatusAccepted, http.StatusTooManyRequests} {
+		req := httptest.NewRequest(http.MethodPost, "/hooks/rate-limit-hook", strings.NewReader(`{"event":42}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Token", "test-secret")
+		req.Header.Set("X-Event-ID", fmt.Sprintf("event-%d", i))
+		rec := httptest.NewRecorder()
+		s.mux.ServeHTTP(rec, req)
+		if rec.Code != want {
+			stored := &v1alpha1.AgentWebhook{}
+			_ = s.templateClient.Get(context.Background(), types.NamespacedName{Namespace: ownershipTestNS, Name: objectName}, stored)
+			t.Fatalf("delivery %d status=%d want %d body=%s max=%d started=%d times=%d recent=%d", i+1, rec.Code, want, rec.Body.String(), stored.Spec.MaxPerHour, stored.Status.Started, len(stored.Status.StartedTimes), len(s.recentWebhookDeliveries(objectName, time.Now()).starts))
+		}
+	}
+	stored := &v1alpha1.AgentWebhook{}
+	if err := s.templateClient.Get(context.Background(), types.NamespacedName{Namespace: ownershipTestNS, Name: objectName}, stored); err != nil {
+		t.Fatal(err)
+	}
+	if starts != 3 || stored.Status.Started != 3 || len(stored.Status.StartedTimes) != 3 {
+		t.Fatalf("starts=%d persisted=%d times=%d, want three", starts, stored.Status.Started, len(stored.Status.StartedTimes))
+	}
+}
+
 func TestWebhookTokenAndMalformedSignatures(t *testing.T) {
 	h := make(http.Header)
 	h.Set("X-Token", "Bearer secret")

@@ -213,7 +213,7 @@ func (s *Server) handleWebhookDelivery(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 422, errors.New("webhook variables did not validate"))
 		return
 	}
-	if obj.Spec.MaxPerHour > 0 && countRecentWebhookStarts(obj.Status.StartedTimes, time.Now())+len(recent.starts) >= int(obj.Spec.MaxPerHour) {
+	if obj.Spec.MaxPerHour > 0 && countRecentWebhookStartsWithMemory(obj.Status.StartedTimes, recent.starts, time.Now()) >= int(obj.Spec.MaxPerHour) {
 		s.recordWebhook(ctx, id, "rejected", "rate limit exceeded", values, "", "", false)
 		writeError(w, 429, errors.New("webhook rate limit exceeded"))
 		return
@@ -268,7 +268,7 @@ func (s *Server) handleWebhookDelivery(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := metav1.Now()
-	s.rememberWebhookStart(id, key, hasKey, obj.Spec.Target.Agent.ID, record.ID, now.Time)
+	s.rememberWebhookDelivery(id, key, hasKey, obj.Spec.Target.Agent.ID, record.ID, now.Time)
 	if err := s.mutateWebhookStatus(ctx, id, func(st *v1alpha1.AgentWebhookStatus) {
 		st.Started++
 		st.StartedTimes = append(st.StartedTimes, now)
@@ -335,7 +335,7 @@ func (s *Server) recentWebhookDeliveries(id string, now time.Time) webhookRecent
 	return entry
 }
 
-func (s *Server) rememberWebhookStart(id, key string, hasKey bool, agent, task string, at time.Time) {
+func (s *Server) rememberWebhookDelivery(id, key string, hasKey bool, agent, task string, at time.Time) {
 	s.webhookRecentMu.Lock()
 	defer s.webhookRecentMu.Unlock()
 	if s.webhookRecent == nil {
@@ -448,6 +448,33 @@ func countRecentWebhookStarts(v []metav1.Time, now time.Time) int {
 		}
 	}
 	return n
+}
+func countRecentWebhookStartsWithMemory(persisted []metav1.Time, recent []time.Time, now time.Time) int {
+	persistedBySecond := make(map[int64]int, len(persisted))
+	recentBySecond := make(map[int64]int, len(recent))
+	for _, t := range persisted {
+		if now.Sub(t.Time) < time.Hour {
+			persistedBySecond[t.Unix()]++
+		}
+	}
+	for _, t := range recent {
+		if now.Sub(t) < time.Hour {
+			recentBySecond[t.Unix()]++
+		}
+	}
+	count := 0
+	for second, persistedCount := range persistedBySecond {
+		if recentCount := recentBySecond[second]; recentCount > persistedCount {
+			count += recentCount
+		} else {
+			count += persistedCount
+		}
+		delete(recentBySecond, second)
+	}
+	for _, recentCount := range recentBySecond {
+		count += recentCount
+	}
+	return count
 }
 func (s *Server) authFailure(ctx context.Context, id string) {
 	s.coalesceWebhookStatus(ctx, id, 1, nil)
