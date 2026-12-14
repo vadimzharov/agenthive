@@ -42,6 +42,12 @@ type StoredSpec struct {
 	Tags []string `json:"tags,omitempty"`
 	// ParentID links child instances to the orchestrator that created them.
 	ParentID string `json:"parentId,omitempty"`
+	// WebhookID associates one-shot task agents with their creating webhook.
+	WebhookID string `json:"webhookId,omitempty"`
+	// TaskTimeoutSeconds bounds a task Job from Job creation; zero means no deadline.
+	TaskTimeoutSeconds int32 `json:"taskTimeoutSeconds,omitempty"`
+	// WebhookDeleteAfter is the completion-relative cleanup interval for webhook agents.
+	WebhookDeleteAfter string `json:"webhookDeleteAfter,omitempty"`
 	// Template is the display name of the template used at creation time.
 	// It is informational only and never consulted for behavior.
 	Template string `json:"template,omitempty"`
@@ -608,7 +614,11 @@ type Toleration struct {
 // StoredSpec plus the secret material that only ever flows through to a
 // Kubernetes Secret, never into AgentHive's own store.
 type CreateRequest struct {
-	EgressPresets *[]string `json:"egressPresets,omitempty"`
+	// Webhook lifecycle fields are set only by the webhook receiver, never by API clients.
+	WebhookID          string    `json:"-"`
+	TaskTimeoutSeconds int32     `json:"-"`
+	WebhookDeleteAfter string    `json:"-"`
+	EgressPresets      *[]string `json:"egressPresets,omitempty"`
 	// TemplateOpenSSH and TemplateOpenEnvKeys are set only by template save validation.
 	// They are excluded from JSON so API callers cannot bypass setup checks.
 	TemplateOpenSSH     bool     `json:"-"`
