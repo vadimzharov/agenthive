@@ -94,3 +94,38 @@ func TestChartAgentResourceDefaultsSeedOnlyOnceAndKeepUnknownIDs(t *testing.T) {
 		t.Fatalf("second seed replaced live settings or dropped unknown ID: %#v", seeded)
 	}
 }
+
+func TestDeletedDefinitionResourceSettingIsRemovableOrphan(t *testing.T) {
+	p := seededDefinitions(t)
+	settings := NewAgentSettingsStore(k8sfake.NewSimpleClientset(), "agenthive")
+	settings.SetDefinitionClient(p.definitionClient)
+	settings.SetDefaultAgentResourcesJSON(`{"deleted-agent":{"requestsCpu":"500m"}}`)
+	if err := settings.SeedAgentDefinitionResources(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := settings.GetAllResourceDefaults(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, row := range rows {
+		if row.AgentType == "deleted-agent" && row.Orphan {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("deleted definition's saved settings were not listed as an orphan")
+	}
+	if err := settings.PatchDefinitionResourceDefaults(context.Background(), "deleted-agent", AgentResourceDefaultRequest{Remove: true}); err != nil {
+		t.Fatal(err)
+	}
+	rows, err = settings.GetAllResourceDefaults(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range rows {
+		if row.AgentType == "deleted-agent" {
+			t.Fatal("removed orphan setting is still listed")
+		}
+	}
+}
