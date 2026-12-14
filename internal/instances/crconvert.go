@@ -260,6 +260,7 @@ func crToSpec(cr *v1alpha1.AgentInstance) StoredSpec {
 		RequestID:                   cr.Annotations[requestAnnotation],
 		ObservedRequest:             st.ObservedRequest,
 		WorkloadPhase:               st.WorkloadPhase,
+		StatusPhase:                 st.Phase,
 		WorkloadMessage:             st.WorkloadMessage,
 		Steps:                       st.Steps,
 		StepsRequest:                st.StepsRequest,

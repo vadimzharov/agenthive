@@ -22,6 +22,11 @@ func (p *Provisioner) SweepWebhookAgents(ctx context.Context, webhookID string, 
 	}
 	var timedOut []string
 	for _, spec := range specs {
+		if spec.StatusPhase == "Failed" && spec.TaskStatus != "Failed" {
+			if err := p.store.MarkWebhookProvisionFailed(ctx, spec.ID, now); err == nil {
+				timedOut = append(timedOut, spec.ID)
+			}
+		}
 		if spec.TaskStatus == "Failed" && spec.TaskTimeoutSeconds > 0 && p.taskJobExceededDeadline(ctx, spec) {
 			timedOut = append(timedOut, spec.ID)
 		}

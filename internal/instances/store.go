@@ -513,6 +513,23 @@ func (s *Store) ListWebhookSpecs(ctx context.Context, webhookID string) ([]Store
 	return out, nil
 }
 
+// MarkWebhookProvisionFailed records a terminal task state when reconciliation
+// has failed before the task Job could report its own status.
+func (s *Store) MarkWebhookProvisionFailed(ctx context.Context, id string, at time.Time) error {
+	cr, err := s.getCR(ctx, id)
+	if err != nil {
+		return err
+	}
+	if cr.Status.TaskStatus == "Failed" && cr.Status.TaskCompletedAt != nil {
+		return nil
+	}
+	cr.Status.TaskStatus = "Failed"
+	completed := metav1.NewTime(at)
+	cr.Status.TaskCompletedAt = &completed
+	_, err = s.updateStatus(ctx, cr)
+	return err
+}
+
 func (s *Store) list(ctx context.Context, includeTaskOutputs bool) ([]StoredSpec, error) {
 	list, err := s.crs().List(ctx, metav1.ListOptions{})
 	if err != nil {

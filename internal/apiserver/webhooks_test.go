@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
 	"net/http/httptest"
@@ -283,12 +284,31 @@ func TestWebhookAgentFinishedReleasesSlot(t *testing.T) {
 	}{
 		{name: "provisioning counts", status: v1alpha1.AgentInstanceStatus{Provisioning: true, WorkloadPhase: "Failed"}, want: false},
 		{name: "failed apply releases", status: v1alpha1.AgentInstanceStatus{WorkloadPhase: "Failed"}, want: true},
+		{name: "failed provisioning releases", status: v1alpha1.AgentInstanceStatus{Phase: "Failed", TaskStatus: "Running"}, want: true},
 		{name: "failed task releases", status: v1alpha1.AgentInstanceStatus{TaskStatus: "Failed"}, want: true},
 		{name: "running counts", status: v1alpha1.AgentInstanceStatus{WorkloadPhase: "Running", TaskStatus: "Running"}, want: false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := webhookAgentFinished(v1alpha1.AgentInstance{Status: tc.status}); got != tc.want {
 				t.Fatalf("finished=%t want=%t", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestWebhookTemplateCreateFailureStatus(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+		want int
+	}{
+		{"capacity can pass on retry", errors.New("temporarily unavailable"), http.StatusServiceUnavailable},
+		{"quota requires correction", errors.New("resource quota exceeded"), http.StatusConflict},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, _ := webhookTemplateCreateFailure(tc.err)
+			if got != tc.want {
+				t.Fatalf("status=%d want=%d", got, tc.want)
 			}
 		})
 	}

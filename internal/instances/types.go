@@ -496,6 +496,7 @@ type StoredSpec struct {
 	// WorkloadPhase/Message, Steps and Conditions are the controller's
 	// view (status), for the API's instance view (issue #141).
 	WorkloadPhase   string                       `json:"-"`
+	StatusPhase     string                       `json:"-"`
 	WorkloadMessage string                       `json:"-"`
 	Steps           []v1alpha1.Step              `json:"-"`
 	StepsRequest    string                       `json:"-"`

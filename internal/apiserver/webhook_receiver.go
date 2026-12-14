@@ -321,6 +321,19 @@ func webhookTaskStartFailure(err error) (int, string) {
 	return http.StatusServiceUnavailable, "target agent is unavailable"
 }
 
+func webhookTemplateCreateFailure(err error) (int, string) {
+	if apierrors.IsInvalid(err) || apierrors.IsForbidden(err) || apierrors.IsBadRequest(err) {
+		return http.StatusConflict, "template task agent is not permitted by current settings"
+	}
+	message := strings.ToLower(err.Error())
+	for _, permanent := range []string{"quota", "field is disabled", "not authorized", "credential rights", "not permitted"} {
+		if strings.Contains(message, permanent) {
+			return http.StatusConflict, "template task agent is not permitted by current settings"
+		}
+	}
+	return http.StatusServiceUnavailable, "webhook task agent could not be created"
+}
+
 func (s *Server) startWebhookTemplateTask(w http.ResponseWriter, r *http.Request, ctx context.Context, hook *v1alpha1.AgentWebhook, webhookID, prompt string, variables map[string]string, key string, hasKey bool, ownerRole string) {
 	target := hook.Spec.Target.Template
 	if target == nil || s.templateClient == nil {
@@ -382,13 +395,18 @@ func (s *Server) startWebhookTemplateTask(w http.ResponseWriter, r *http.Request
 		return
 	}
 	list := &v1alpha1.AgentInstanceList{}
-	if err := s.templateClient.List(ctx, list, client.MatchingLabels{"agenthive.io/webhook": webhookID}); err != nil {
+	if err := s.webhookReader().List(ctx, list, client.MatchingLabels{"agenthive.io/webhook": webhookID}); err != nil {
 		writeError(w, http.StatusServiceUnavailable, errors.New("webhook capacity is unavailable"))
 		return
 	}
 	running := 0
 	for _, inst := range list.Items {
 		if !webhookAgentFinished(inst) {
+			running++
+		}
+	}
+	for _, started := range recent.starts {
+		if time.Since(started) < time.Minute {
 			running++
 		}
 	}
@@ -404,7 +422,8 @@ func (s *Server) startWebhookTemplateTask(w http.ResponseWriter, r *http.Request
 	created, err := s.provisioner.Create(createCtx, createReq, false)
 	if err != nil {
 		s.recordWebhook(ctx, webhookID, "rejected", "template task agent could not be created", variables, "", "", false)
-		writeError(w, http.StatusServiceUnavailable, errors.New("webhook task agent could not be created"))
+		status, reason := webhookTemplateCreateFailure(err)
+		writeError(w, status, errors.New(reason))
 		return
 	}
 	now := metav1.Now()
@@ -427,6 +446,9 @@ func (s *Server) startWebhookTemplateTask(w http.ResponseWriter, r *http.Request
 }
 
 func webhookAgentFinished(instance v1alpha1.AgentInstance) bool {
+	if instance.Status.Phase == "Failed" {
+		return true
+	}
 	if instance.Status.TaskStatus == "Succeeded" || instance.Status.TaskStatus == "Failed" {
 		return true
 	}

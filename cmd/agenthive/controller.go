@@ -78,7 +78,7 @@ func (r childCleanupRunnable) Start(ctx context.Context) error {
 								for i := len(current.Status.History) - 1; i >= 0; i-- {
 									if current.Status.History[i].AgentID == agentID && current.Status.History[i].Result == "started" {
 										current.Status.History[i].Result = "failed"
-										current.Status.History[i].Reason = "time limit"
+										current.Status.History[i].Reason = "could not start or exceeded time limit"
 										changed = true
 										break
 									}
