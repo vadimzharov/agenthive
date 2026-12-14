@@ -87,6 +87,32 @@ definition ID on first initialization. After initialization, values saved in
 **Settings → Agent resources** are authoritative and chart upgrades do not
 replace them.
 
+### Optional dedicated webhook hostname
+
+The chart can publish webhooks through a separate hostname while the UI
+continues using its existing route. Configure exactly one of
+`webhooks.httpRoute` or `webhooks.ingress`, with its own HTTPS hostname.
+The chart creates a separate Service on port `8090`; that listener serves
+only signed `POST /hooks/{id}` requests. For example, attach it to a Gateway
+with TLS enabled on the selected listener:
+
+```yaml
+webhooks:
+  httpRoute:
+    enabled: true
+    host: hooks.example.com
+    parentRefs:
+      - name: public-gateway
+        namespace: gateway-system
+        sectionName: https
+```
+
+The HTTPRoute matches `POST` and `/hooks/`. Ingress routes `/hooks/` to the
+isolated Service; the receiver enforces POST for every controller. If
+`auth.networkPolicy.enabled` is also set, the policy admits TCP 8090 from
+any source so the Gateway can connect. Use an internet-facing route only
+with HTTPS at the Gateway or Ingress.
+
 **File uploads.** Users can upload files up to `uploads.maxFileSize` per
 file (default `50Mi`). This limit applies to terminal drops and the Files
 tab. If AgentHive is behind an ingress controller, set its request-body

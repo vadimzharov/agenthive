@@ -68,6 +68,9 @@ export const api = {
   listImageBuilds: () => request("/api/images/builds"),
   getImageBuild: (id) => request(`/api/images/builds/${encodeURIComponent(id)}`),
   cancelImageBuild: (id) => request(`/api/images/builds/${encodeURIComponent(id)}/cancel`, { method: "POST" }),
+  getAgentImageOverrides: () => request("/api/agent-image-overrides"),
+  putAgentImageOverride: (id, payload) => request(`/api/agent-image-overrides/${encodeURIComponent(id)}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }),
+  deleteAgentImageOverride: (id) => request(`/api/agent-image-overrides/${encodeURIComponent(id)}`, { method: "DELETE" }),
   getImageBuildTarget: () => request("/api/settings/image-build-target"),
   setImageBuildTarget: (payload) => request("/api/settings/image-build-target", {
     method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),

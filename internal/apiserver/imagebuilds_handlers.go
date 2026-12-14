@@ -18,6 +18,7 @@ import (
 	"github.com/vadimzharov/agenthive/internal/imagebuilds"
 	"github.com/vadimzharov/agenthive/internal/instances"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
@@ -96,6 +97,37 @@ func (s *Server) handleStartImageBuild(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
+	// For agent recipes, resolve build args from the live AgentDefinition
+	buildArgs := map[string]string{}
+	var buildDefID, buildCLIVersion string
+	if recipe.DefinitionID != "" {
+		def, defErr := s.getDefinition(r.Context(), recipe.DefinitionID)
+		if defErr != nil {
+			if apierrors.IsNotFound(defErr) {
+				writeError(w, http.StatusUnprocessableEntity, fmt.Errorf("AgentDefinition %q not found", recipe.DefinitionID))
+			} else {
+				writeError(w, http.StatusInternalServerError, defErr)
+			}
+			return
+		}
+		if def.Spec.Install.NPM == nil {
+			writeError(w, http.StatusUnprocessableEntity, fmt.Errorf("AgentDefinition %q does not use install.npm", recipe.DefinitionID))
+			return
+		}
+		npm := def.Spec.Install.NPM
+		buildArgs["AGENT_BASE_IMAGE"] = def.Spec.Install.BaseImage
+		buildArgs["AGENT_PACKAGE"] = npm.Package
+		buildArgs["AGENT_VERSION"] = npm.Version
+		if npm.Integrity != "" {
+			buildArgs["AGENT_INTEGRITY"] = npm.Integrity
+		}
+		buildArgs["AGENT_IGNORE_SCRIPTS"] = fmt.Sprintf("%v", npm.IgnoreScripts)
+		if npm.Bin != "" {
+			buildArgs["AGENT_BIN"] = npm.Bin
+		}
+		buildDefID = recipe.DefinitionID
+		buildCLIVersion = npm.Version
+	}
 	pullID := buildBasePullCredential(recipe.BaseToolbox, catalogEntries)
 	dockerConfig, err := imagebuilds.MergeBuildCredentials(r.Context(), s.creds, target.Credential, pullID)
 	if err != nil {
@@ -116,7 +148,7 @@ func (s *Server) handleStartImageBuild(w http.ResponseWriter, r *http.Request) {
 	if buildkitTag == "" {
 		buildkitTag = "latest"
 	}
-	record, err := s.imageBuilds.Start(r.Context(), imagebuilds.JobInput{Recipe: recipe, BuildTarget: target.Registry, BaseImage: base, DockerConfigJSON: dockerConfig, BuildKitImage: images.BuildkitRepository + ":" + buildkitTag, UserNamespace: &buildkitIsolation.UserNamespace, Build: imagebuilds.BuildRecord{Tag: tag}}, actor.From(r.Context()))
+	record, err := s.imageBuilds.Start(r.Context(), imagebuilds.JobInput{Recipe: recipe, BuildTarget: target.Registry, BaseImage: base, DockerConfigJSON: dockerConfig, BuildKitImage: images.BuildkitRepository + ":" + buildkitTag, UserNamespace: &buildkitIsolation.UserNamespace, BuildArgs: buildArgs, Build: imagebuilds.BuildRecord{Tag: tag, DefinitionID: buildDefID, CLIVersion: buildCLIVersion}}, actor.From(r.Context()))
 	if err != nil {
 		status := http.StatusInternalServerError
 		if err.Error() == "build target is not configured" {

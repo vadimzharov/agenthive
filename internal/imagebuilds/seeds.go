@@ -7,6 +7,9 @@ import (
 const (
 	ExtendDefaultToolboxSeed = "extend-default-toolbox"
 	FullAgentToolsSeed       = "full-agent-tools"
+	ClaudeCodeAgentSeed      = "claude-code-agent"
+	CodexAgentSeed           = "codex-agent"
+	PiAgentSeed              = "pi-agent"
 )
 
 //go:embed seed_extend_toolbox.Dockerfile
@@ -14,6 +17,9 @@ var extendDefaultToolboxDockerfile string
 
 //go:embed seed_full_agent_tools.Dockerfile
 var fullAgentToolsDockerfile string
+
+//go:embed seed_agent_recipe.Dockerfile
+var agentRecipeDockerfile string
 
 func Seeds() []Recipe {
 	return []Recipe{
@@ -30,6 +36,27 @@ func Seeds() []Recipe {
 			Repository:  "agent-tools",
 			Dockerfile:  fullAgentToolsDockerfile,
 			BaseToolbox: BaseToolbox{Source: BaseToolboxBuiltin},
+		},
+		{
+			Name:         ClaudeCodeAgentSeed,
+			Description:  "Claude Code agent image. Build args are taken from the Claude Code AgentDefinition at build time (package, version, integrity, base image).",
+			Repository:   "claude-code",
+			Dockerfile:   agentRecipeDockerfile,
+			DefinitionID: "claude",
+		},
+		{
+			Name:         CodexAgentSeed,
+			Description:  "Codex CLI agent image. Build args are taken from the Codex CLI AgentDefinition at build time (package, version, integrity, base image).",
+			Repository:   "codex-cli",
+			Dockerfile:   agentRecipeDockerfile,
+			DefinitionID: "codex",
+		},
+		{
+			Name:         PiAgentSeed,
+			Description:  "pi agent image. Build args are taken from the pi AgentDefinition at build time (package, version, integrity, base image).",
+			Repository:   "pi-agent",
+			Dockerfile:   agentRecipeDockerfile,
+			DefinitionID: "pi",
 		},
 	}
 }

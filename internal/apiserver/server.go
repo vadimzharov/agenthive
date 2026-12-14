@@ -52,6 +52,8 @@ type Server struct {
 	docsDir                string
 	docsDirWarn            sync.Once
 	mux                    *http.ServeMux
+	webhookMux             *http.ServeMux
+	webhookPublicHost      string
 	// capabilityClient is the controller-runtime client used to list
 	// AgentCapability CRs for the catalog. Nil if not set (pre-#325).
 	capabilityClient    capabilityClient
@@ -281,6 +283,23 @@ func (s *Server) Handler() http.Handler {
 	return withLogging(s.mux)
 }
 
+// WebhookHandler exposes only the signed webhook receiver for a dedicated listener.
+func (s *Server) WebhookHandler() http.Handler {
+	if s.webhookMux == nil {
+		return http.NotFoundHandler()
+	}
+	return withLogging(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeError(w, http.StatusNotFound, errors.New("not found"))
+			return
+		}
+		s.webhookMux.ServeHTTP(w, r)
+	}))
+}
+
+// SetWebhookPublicHost configures the externally reachable HTTPS hostname.
+func (s *Server) SetWebhookPublicHost(host string) { s.webhookPublicHost = strings.TrimSpace(host) }
+
 // SetAgentDefinitionsReady gates API traffic until the initial built-in seed pass completes.
 func (s *Server) SetAgentDefinitionsReady(ready bool) {
 	s.definitionsReady.Store(ready)
@@ -457,6 +476,9 @@ func (s *Server) routes() {
 	s.route("PUT /api/agent-defaults", admin, s.handleSetAgentDefaults)
 	s.route("GET /api/agent-resource-defaults", user, s.handleGetAgentResourceDefaults)
 	s.route("PUT /api/agent-resource-defaults", admin, s.handleSetAgentResourceDefaults)
+	s.route("GET /api/agent-image-overrides", admin, s.handleGetAgentImageOverrides)
+	s.route("PUT /api/agent-image-overrides/{definitionID}", admin, s.handlePutAgentImageOverride)
+	s.route("DELETE /api/agent-image-overrides/{definitionID}", admin, s.handleDeleteAgentImageOverride)
 	s.route("GET /api/storage-defaults", user, s.handleGetStorageDefaults)
 	s.route("PUT /api/storage-defaults", admin, s.handleSetStorageDefaults)
 

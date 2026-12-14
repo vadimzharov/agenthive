@@ -29,6 +29,18 @@ func TestShArg(t *testing.T) {
 	}
 }
 
+func TestSplitDigestImageReference(t *testing.T) {
+	for _, tc := range []struct{ ref, repository, tag, digest string }{
+		{"registry.example:5000/team/claude@sha256:abcdef", "registry.example:5000/team/claude", "", "sha256:abcdef"},
+		{"registry.example:5000/team/claude:2.1@sha256:abcdef", "registry.example:5000/team/claude", "2.1", "sha256:abcdef"},
+	} {
+		repository, tag, digest := splitDigestImageReference(tc.ref)
+		if repository != tc.repository || tag != tc.tag || digest != tc.digest {
+			t.Errorf("splitDigestImageReference(%q) = (%q, %q, %q)", tc.ref, repository, tag, digest)
+		}
+	}
+}
+
 func TestAgentFileConfigMapKey(t *testing.T) {
 	a := agentFileConfigMapKey("/home/agent/.config/a file.toml")
 	b := agentFileConfigMapKey("/home/agent/.config/sub/a file.toml")

@@ -300,6 +300,13 @@ spec:
                   compatibility. Incremented by the rerun endpoint (issue #194). The controller uses it to distinguish
                   a new Job from the previous one and avoid stale-result races.
                 type: integer
+              taskTimeoutSeconds:
+                description: TaskTimeoutSeconds sets the task Job active deadline;
+                  zero leaves it unset.
+                format: int32
+                maximum: 86400
+                minimum: 0
+                type: integer
               template:
                 description: Template is a display-only template name recorded at
                   creation.
@@ -355,6 +362,17 @@ spec:
                 - delete
                 - retain
                 type: string
+              webhookDeleteAfter:
+                description: WebhookDeleteAfter is the retention interval from task
+                  completion.
+                type: string
+              webhookId:
+                description: WebhookID is the immutable ID of the webhook that created
+                  this instance.
+                type: string
+                x-kubernetes-validations:
+                - message: webhookId is immutable
+                  rule: self == oldSelf
               workloadName:
                 description: |-
                   WorkloadName is the agent StatefulSet's name. Empty means the

@@ -3,6 +3,10 @@
 {{- $certManager := $internal.certManager | default dict -}}
 {{- $certManagerEnabled := and (hasKey $certManager "issuerRef") (not (empty $certManager.issuerRef)) -}}
 {{- $metrics := .Values.metrics | default dict -}}
+{{- $webhooks := .Values.webhooks | default dict -}}
+{{- $webhookRoute := $webhooks.httpRoute | default dict -}}
+{{- $webhookIngress := $webhooks.ingress | default dict -}}
+{{- $webhookEnabled := or $webhookRoute.enabled $webhookIngress.enabled -}}
 {{- $metricsSource := $metrics.source | default "metrics-server" -}}
 {{- if ne $metricsSource "metrics-server" -}}
 {{- fail "metrics.source must be metrics-server" -}}
@@ -93,7 +97,17 @@ spec:
             - name: https
               containerPort: 8443
             {{- end }}
+            {{- if $webhookEnabled }}
+            - name: webhooks
+              containerPort: 8090
+            {{- end }}
           env:
+            {{- if $webhookEnabled }}
+            - name: AGENTHIVE_WEBHOOK_LISTEN
+              value: ":8090"
+            - name: AGENTHIVE_WEBHOOK_PUBLIC_HOST
+              value: {{ (ternary $webhookRoute.host $webhookIngress.host $webhookRoute.enabled) | quote }}
+            {{- end }}
             {{- if $metrics.enabled }}
             - name: AGENTHIVE_METRICS_ENABLED
               value: "true"

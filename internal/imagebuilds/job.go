@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"regexp"
 	"runtime"
+	"sort"
 	"strings"
 	"time"
 
@@ -36,6 +37,9 @@ type JobInput struct {
 	PullCredential   string
 	DockerConfigJSON string
 	BuildKitImage    string
+	// BuildArgs are passed to the build as --opt=build-arg:KEY=VALUE.
+	// For agent recipes these carry package, version, integrity, etc.
+	BuildArgs map[string]string
 	// UserNamespace controls pod user namespaces for the rootless BuildKit Job.
 	// nil preserves the original enabled behavior for existing callers.
 	UserNamespace *bool
@@ -121,6 +125,24 @@ func BuildJobObjects(in JobInput) (*batchv1.Job, *corev1.ConfigMap, *corev1.Secr
 	args := []string{"build", "--frontend=dockerfile.v0", "--local=context=/workspace", "--local=dockerfile=/workspace", "--opt=filename=Dockerfile"}
 	if in.BaseImage != "" {
 		args = append(args, "--opt=build-arg:TOOLBOX_IMAGE="+in.BaseImage)
+	}
+	// Sort build arg keys for reproducible Job specs
+	if len(in.BuildArgs) > 0 {
+		keys := make([]string, 0, len(in.BuildArgs))
+		for k := range in.BuildArgs {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			args = append(args, "--opt=build-arg:"+k+"="+in.BuildArgs[k])
+		}
+	}
+	// Agent recipe labels (BuildKit uses colon separator: --opt=label:<key>=<value>)
+	if in.Recipe.DefinitionID != "" {
+		args = append(args, "--opt=label:agenthive.io/agent-definition="+in.Recipe.DefinitionID)
+	}
+	if in.Build.CLIVersion != "" {
+		args = append(args, "--opt=label:agenthive.io/agent-cli-version="+in.Build.CLIVersion)
 	}
 	args = append(args, "--output=type=image,name="+imageName+",push=true", "--metadata-file=/tmp/build-metadata.json")
 	userNamespace := in.UserNamespace == nil || *in.UserNamespace

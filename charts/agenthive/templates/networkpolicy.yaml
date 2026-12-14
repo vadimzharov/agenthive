@@ -1,5 +1,8 @@
 {{- if and (eq (include "agenthive.authMode" .) "proxy") ((.Values.auth | default dict).networkPolicy | default dict).enabled }}
 {{- $from := ((.Values.auth | default dict).networkPolicy | default dict).from | default list }}
+{{- $webhooks := .Values.webhooks | default dict -}}
+{{- $webhookRoute := $webhooks.httpRoute | default dict -}}
+{{- $webhookIngress := $webhooks.ingress | default dict -}}
 {{- if eq (len $from) 0 }}
 {{- fail "auth.networkPolicy.from must not be empty when auth.networkPolicy.enabled is true (would deny all ingress)" }}
 {{- end }}
@@ -23,6 +26,12 @@ spec:
         - port: 8443
           protocol: TCP
         {{- end }}
+    {{- if or $webhookRoute.enabled $webhookIngress.enabled }}
+    # Gateway/Ingress reaches the isolated, signature-authenticated listener.
+    - ports:
+        - port: 8090
+          protocol: TCP
+    {{- end }}
     {{- if eq (include "agenthive.internalTLSEnabled" .) "true" }}
     - from:
         - namespaceSelector:

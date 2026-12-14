@@ -155,6 +155,13 @@ are missing or ambiguous.
    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
    ```
 
+   **Optional webhook hostname.** If the user plans to receive signed
+   webhooks, offer a separate HTTPS hostname using
+   `webhooks.httpRoute` or `webhooks.ingress`. Ask for its hostname and,
+   for an HTTPRoute, the Gateway name, namespace and HTTPS listener. It
+   routes only to the isolated webhook Service on port 8090; leave both
+   webhook route values disabled if the user does not request it.
+
 6. **Access control.** If exposing via Ingress or HTTPRoute: *"AgentHive
     has no login in `auth.mode=none`. What will protect this URL? Options:
     (a) `auth.mode=local` for built-in accounts (bcrypt htpasswd, login page,
@@ -302,6 +309,16 @@ httpRoute:
     - name: main-gateway
       namespace: gateway-system
       sectionName: https
+
+# Optional, separate webhook hostname. Keep disabled unless requested.
+webhooks:
+  httpRoute:
+    enabled: false
+    host: hooks.example.com
+    parentRefs:
+      - name: public-gateway
+        namespace: gateway-system
+        sectionName: https
 
 # Multi-user network isolation (only effective with auth.mode=local/proxy):
 networkPolicy:

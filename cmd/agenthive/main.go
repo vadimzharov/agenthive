@@ -314,6 +314,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	srv.SetWebhookPublicHost(os.Getenv("AGENTHIVE_WEBHOOK_PUBLIC_HOST"))
 	metricsEnabled := strings.EqualFold(os.Getenv("AGENTHIVE_METRICS_ENABLED"), "true")
 	metricsInterval := time.Minute
 	if raw := os.Getenv("AGENTHIVE_METRICS_INTERVAL"); raw != "" {
@@ -347,7 +348,7 @@ func run() error {
 	if err := mgr.Add(workspaceReaperRunnable{provisioner: provisioner}); err != nil {
 		return fmt.Errorf("registering workspace reaper: %w", err)
 	}
-	if err := mgr.Add(childCleanupRunnable{provisioner: provisioner, audit: srv.AuditLogger()}); err != nil {
+	if err := mgr.Add(childCleanupRunnable{provisioner: provisioner, audit: srv.AuditLogger(), client: mgr.GetClient(), namespace: storeNamespace}); err != nil {
 		return fmt.Errorf("registering child cleanup sweep: %w", err)
 	}
 	srv.SetKnownUsers(apiserver.NewKnownUsers(clientset, storeNamespace))
@@ -411,6 +412,11 @@ func run() error {
 		Addr:              addr,
 		Handler:           srv.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
+	}
+	webhookAddr := strings.TrimSpace(os.Getenv("AGENTHIVE_WEBHOOK_LISTEN"))
+	var webhookServer *http.Server
+	if webhookAddr != "" {
+		webhookServer = &http.Server{Addr: webhookAddr, Handler: srv.WebhookHandler(), ReadHeaderTimeout: 10 * time.Second}
 	}
 
 	tlsEnabled := strings.EqualFold(os.Getenv("AGENTHIVE_INTERNAL_TLS_ENABLED"), "true")
@@ -521,11 +527,17 @@ func run() error {
 		}
 	}()
 
-	errCh := make(chan error, 2)
+	errCh := make(chan error, 3)
 	go func() {
 		log.Printf("AgentHive %s listening on %s (web dir: %s, store namespace: %s, saved configs: %s)", version.Version, addr, webDir, storeNamespace, savedConfigsDir)
 		errCh <- httpServer.ListenAndServe()
 	}()
+	if webhookServer != nil {
+		go func() {
+			log.Printf("AgentHive webhook listener on %s", webhookAddr)
+			errCh <- webhookServer.ListenAndServe()
+		}()
+	}
 	go func() {
 		if err := seedDefinitionsUntilAvailable(ctx, seedClient, storeNamespace); err != nil {
 			log.Printf("agent definition seeding stopped: %v", err)
@@ -585,6 +597,11 @@ func run() error {
 		httpErr := httpServer.Shutdown(shutdownCtx)
 		if tlsServer != nil {
 			if err := tlsServer.Shutdown(shutdownCtx); httpErr == nil {
+				httpErr = err
+			}
+		}
+		if webhookServer != nil {
+			if err := webhookServer.Shutdown(shutdownCtx); httpErr == nil {
 				httpErr = err
 			}
 		}

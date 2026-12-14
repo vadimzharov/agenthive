@@ -40,6 +40,8 @@ func (r workspaceReaperRunnable) NeedLeaderElection() bool { return true }
 type childCleanupRunnable struct {
 	provisioner *instances.Provisioner
 	audit       *apiserver.AuditLogger
+	client      client.Client
+	namespace   string
 	interval    time.Duration
 	now         func() time.Time
 }
@@ -60,6 +62,37 @@ func (r childCleanupRunnable) Start(ctx context.Context) error {
 		case <-ctx.Done():
 			return nil
 		case <-ticker.C:
+			if r.client != nil {
+				var hooks v1alpha1.AgentWebhookList
+				if err := r.client.List(ctx, &hooks, client.InNamespace(r.namespace)); err != nil {
+					log.Printf("webhook cleanup: listing webhooks: %v", err)
+				} else {
+					for _, hook := range hooks.Items {
+						if hook.Spec.Target.Template != nil {
+							for _, agentID := range r.provisioner.SweepWebhookAgents(ctx, hook.Name, now().UTC()) {
+								current := &v1alpha1.AgentWebhook{}
+								if err := r.client.Get(ctx, client.ObjectKeyFromObject(&hook), current); err != nil {
+									continue
+								}
+								changed := false
+								for i := len(current.Status.History) - 1; i >= 0; i-- {
+									if current.Status.History[i].AgentID == agentID && current.Status.History[i].Result == "started" {
+										current.Status.History[i].Result = "failed"
+										current.Status.History[i].Reason = "could not start or exceeded time limit"
+										changed = true
+										break
+									}
+								}
+								if changed {
+									if err := r.client.Status().Update(ctx, current); err != nil {
+										log.Printf("webhook cleanup: recording timeout for %s: %v", agentID, err)
+									}
+								}
+							}
+						}
+					}
+				}
+			}
 			for _, result := range r.provisioner.SweepChildInstances(ctx, now().UTC()) {
 				if r.audit == nil {
 					continue

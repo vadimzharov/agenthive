@@ -1,6 +1,7 @@
 package apiserver
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -201,6 +202,113 @@ func TestWebhookReceiverUnavailableInNoneModeThroughMux(t *testing.T) {
 	s.mux.ServeHTTP(rec, req)
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("status=%d want 404", rec.Code)
+	}
+}
+
+func TestDedicatedWebhookHandlerIsNarrowAndUsesSameNoneModeGuard(t *testing.T) {
+	s := webhookTestServer(t)
+	for _, path := range []string{"/", "/api/version", "/docs", "/hooks/id"} {
+		rec := httptest.NewRecorder()
+		s.WebhookHandler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("GET %s status=%d want 404", path, rec.Code)
+		}
+	}
+	s.authMode = AuthModeNone
+	rec := httptest.NewRecorder()
+	s.WebhookHandler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/hooks/id", strings.NewReader(`{}`)))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("none-mode status=%d want 404", rec.Code)
+	}
+}
+
+func TestWebhookReceiverSameResultOnBothHandlers(t *testing.T) {
+	s := webhookTestServer(t)
+	const id = "wh-handler-parity"
+	s.addInstance(t, "parity-agent", "bcdfghjklmnp", "local:alice")
+	obj := &v1alpha1.AgentWebhook{ObjectMeta: metav1.ObjectMeta{Name: id, Namespace: ownershipTestNS}, Spec: v1alpha1.AgentWebhookSpec{
+		Name: "handler-parity", Owner: "local:alice", Enabled: true,
+		Auth:       v1alpha1.AgentWebhookAuth{Type: "token", Header: "X-Token"},
+		Target:     v1alpha1.AgentWebhookTarget{Agent: &v1alpha1.AgentWebhookAgentTarget{ID: "bcdfghjklmnp"}},
+		Duplicates: &v1alpha1.AgentWebhookDuplicates{Header: "X-Event-ID", Window: "1h"},
+	}}
+	if err := s.templateClient.Create(context.Background(), obj); err != nil {
+		t.Fatal(err)
+	}
+	sec := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: id, Namespace: ownershipTestNS}, Data: map[string][]byte{"secret": []byte("test-secret")}}
+	if err := s.templateClient.Create(context.Background(), sec); err != nil {
+		t.Fatal(err)
+	}
+	s.webhookTaskStarter = webhookTaskStarterFunc(func(context.Context, string, instances.TaskRequest) (instances.TaskRecord, error) {
+		return instances.TaskRecord{ID: "task-parity", Status: "Queued"}, nil
+	})
+	var audit bytes.Buffer
+	s.auditLogger = NewAuditLogger(&audit)
+
+	type deliveryResult struct {
+		status int
+		body   string
+		audit  AuditRecord
+	}
+	deliver := func(handler http.Handler, eventID, token string) deliveryResult {
+		audit.Reset()
+		req := httptest.NewRequest(http.MethodPost, "/hooks/handler-parity", strings.NewReader(`{"event":42}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Token", token)
+		req.Header.Set("X-Event-ID", eventID)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		lines := strings.Split(strings.TrimSpace(audit.String()), "\n")
+		if len(lines) != 1 || lines[0] == "" {
+			t.Fatalf("audit records=%d, want exactly one: %q", len(lines), audit.String())
+		}
+		var record AuditRecord
+		if err := json.Unmarshal([]byte(lines[0]), &record); err != nil {
+			t.Fatalf("decode audit record: %v", err)
+		}
+		return deliveryResult{status: rec.Code, body: rec.Body.String(), audit: record}
+	}
+	assertSameAudit := func(a, b AuditRecord) {
+		t.Helper()
+		if a.Actor != b.Actor || a.Action != b.Action || a.Target != b.Target {
+			t.Fatalf("audit records differ: first actor=%+v action=%q target=%+v; second actor=%+v action=%q target=%+v", a.Actor, a.Action, a.Target, b.Actor, b.Action, b.Target)
+		}
+		if a.Action != "webhook.delivery" {
+			t.Fatalf("audit action=%q want webhook.delivery", a.Action)
+		}
+	}
+
+	mainOK := deliver(s.Handler(), "success-main", "test-secret")
+	dedicatedOK := deliver(s.WebhookHandler(), "success-dedicated", "test-secret")
+	if mainOK.status != http.StatusAccepted || dedicatedOK.status != mainOK.status {
+		t.Fatalf("success statuses main=%d dedicated=%d, want both 202", mainOK.status, dedicatedOK.status)
+	}
+	if mainOK.body != dedicatedOK.body {
+		t.Fatalf("success response bodies differ: main=%q dedicated=%q", mainOK.body, dedicatedOK.body)
+	}
+	assertSameAudit(mainOK.audit, dedicatedOK.audit)
+	if mainOK.audit.Actor.Subject != "webhook:handler-parity" || mainOK.audit.Target.Kind != "webhook" || mainOK.audit.Target.ID != "handler-parity" {
+		t.Fatalf("unexpected webhook audit actor/target: actor=%+v target=%+v", mainOK.audit.Actor, mainOK.audit.Target)
+	}
+
+	mainBad := deliver(s.Handler(), "bad-main", "wrong-secret")
+	dedicatedBad := deliver(s.WebhookHandler(), "bad-dedicated", "wrong-secret")
+	if mainBad.status != http.StatusUnauthorized || dedicatedBad.status != mainBad.status {
+		t.Fatalf("bad signature statuses main=%d dedicated=%d, want both 401", mainBad.status, dedicatedBad.status)
+	}
+	if mainBad.body != dedicatedBad.body {
+		t.Fatalf("bad signature response bodies differ: main=%q dedicated=%q", mainBad.body, dedicatedBad.body)
+	}
+	assertSameAudit(mainBad.audit, dedicatedBad.audit)
+
+	audit.Reset()
+	rec := httptest.NewRecorder()
+	s.WebhookHandler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/hooks/handler-parity", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("dedicated GET status=%d want 404", rec.Code)
+	}
+	if audit.Len() != 0 {
+		t.Fatalf("dedicated GET emitted an audit record: %q", audit.String())
 	}
 }
 

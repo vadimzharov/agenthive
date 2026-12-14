@@ -336,6 +336,9 @@ func goldenBeforeValues(t *testing.T, agent AgentType, mode string, browser, rea
 	t.Helper()
 	p, _ := newTestProvisionerNP(t, "none", "open", "auto", false)
 	spec := fullSpec()
+	// This fixture represents an ordinary task agent, which has no webhook
+	// deadline. Webhook-specific render behavior is covered separately.
+	spec.TaskTimeoutSeconds = 0
 	spec.AgentType = agent
 	spec.WorkloadName = string(agent) + "-dev"
 	spec.Mode = mode

@@ -126,6 +126,16 @@ Things to know:
   Allow the authenticating proxy's own pods instead (oauth2-proxy as the
   upstream), or leave this off.
 
+**Dedicated webhook route.** When `webhooks.httpRoute.enabled` or
+`webhooks.ingress.enabled` is set, the chart adds a separate ingress rule
+for TCP 8090 without a source selector. This deliberate exception lets a
+host-network Gateway reach the isolated webhook listener even though
+standard NetworkPolicy peers cannot select it. The listener uses the same
+request ID, audit and auth-mode checks as the main endpoint, and serves
+only the signature-authenticated `POST /hooks/{id}` handler. The Gateway
+to Service hop is plain HTTP; terminate public HTTPS at the Gateway or
+Ingress and keep the cluster network trusted.
+
 ## Agent egress presets
 
 The **Network** page (admins only) controls both ingress and the fleet-wide
@@ -146,6 +156,12 @@ The **Agent egress** toggle has two modes:
 - **Restricted**: every agent gets a default-deny egress policy, DNS
   access, the connections its capabilities need, and its egress presets.
   An agent with no presets keeps only its internal connections.
+
+Claude Code, Codex CLI, and pi definitions normally install their pinned npm
+package when the agent starts. Under **Restricted**, select an egress preset
+that allows the configured npm registry. An administrator can instead build
+and apply a digest-pinned image override from the [Images page](images.md#agent-images);
+the CLI then comes from the image and does not need npm access at startup.
 
 Under **Restricted**, the agent namespace (`hive-<id>`) and the sandbox
 namespace (`hive-<id>-sandbox`) receive the same egress rules: default-deny,

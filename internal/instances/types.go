@@ -42,6 +42,12 @@ type StoredSpec struct {
 	Tags []string `json:"tags,omitempty"`
 	// ParentID links child instances to the orchestrator that created them.
 	ParentID string `json:"parentId,omitempty"`
+	// WebhookID associates one-shot task agents with their creating webhook.
+	WebhookID string `json:"-"`
+	// TaskTimeoutSeconds bounds a task Job from Job creation; zero means no deadline.
+	TaskTimeoutSeconds int32 `json:"-"`
+	// WebhookDeleteAfter is the completion-relative cleanup interval for webhook agents.
+	WebhookDeleteAfter string `json:"-"`
 	// Template is the display name of the template used at creation time.
 	// It is informational only and never consulted for behavior.
 	Template string `json:"template,omitempty"`
@@ -490,6 +496,7 @@ type StoredSpec struct {
 	// WorkloadPhase/Message, Steps and Conditions are the controller's
 	// view (status), for the API's instance view (issue #141).
 	WorkloadPhase   string                       `json:"-"`
+	StatusPhase     string                       `json:"-"`
 	WorkloadMessage string                       `json:"-"`
 	Steps           []v1alpha1.Step              `json:"-"`
 	StepsRequest    string                       `json:"-"`
@@ -608,7 +615,11 @@ type Toleration struct {
 // StoredSpec plus the secret material that only ever flows through to a
 // Kubernetes Secret, never into AgentHive's own store.
 type CreateRequest struct {
-	EgressPresets *[]string `json:"egressPresets,omitempty"`
+	// Webhook lifecycle fields are set only by the webhook receiver, never by API clients.
+	WebhookID          string    `json:"-"`
+	TaskTimeoutSeconds int32     `json:"-"`
+	WebhookDeleteAfter string    `json:"-"`
+	EgressPresets      *[]string `json:"egressPresets,omitempty"`
 	// TemplateOpenSSH and TemplateOpenEnvKeys are set only by template save validation.
 	// They are excluded from JSON so API callers cannot bypass setup checks.
 	TemplateOpenSSH     bool     `json:"-"`
@@ -957,6 +968,7 @@ const (
 // Instance is what the API returns: the stored desired config plus live
 // status.
 type Instance struct {
+	WebhookID              string                    `json:"webhookId,omitempty"`
 	EffectiveEgressPresets []string                  `json:"effectiveEgressPresets,omitempty"`
 	TaskHandoff            *TaskModeHandoffSummary   `json:"taskHandoff,omitempty"`
 	Spec                   StoredSpec                `json:"spec"`
