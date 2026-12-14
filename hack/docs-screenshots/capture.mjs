@@ -157,14 +157,14 @@ def("local", "alice", "credentials", async (p) => { await nav(p, "Credentials");
 def("local", "alice", "new-env-bundle", async (p) => {
   await nav(p, "Credentials"); await p.getByRole("button", { name: "New env bundle" }).click(); await sleep(500);
   const d = D(p);
-  const fields = d.locator("input");
+  const fields = d.locator('input:not([type="checkbox"])');
   await fields.nth(0).fill("service-settings");
   await fields.nth(1).fill("Environment settings for service agents");
   await fields.nth(2).fill("APP_ENV");
   await fields.nth(3).fill("staging");
   await d.getByRole("button", { name: "Add row" }).click();
-  await fields.nth(5).fill("LOG_LEVEL");
-  await fields.nth(6).fill("debug");
+  await fields.nth(4).fill("LOG_LEVEL");
+  await fields.nth(5).fill("debug");
   await shoot(p, img("new-env-bundle"), { locator: d, pad: 0 });
   await closeDialogs(p);
 });
