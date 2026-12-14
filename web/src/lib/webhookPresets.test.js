@@ -12,7 +12,9 @@ describe("webhook presets", () => {
 
     test(`${key}: auth has required fields`, () => {
       assert.ok(preset.auth.type, `${key}.auth.type is required`);
-      assert.ok(preset.auth.header, `${key}.auth.header is required`);
+      if (preset.auth.type !== "standard-webhooks") {
+        assert.ok(preset.auth.header, `${key}.auth.header is required`);
+      }
     });
 
     test(`${key}: authorFilterIndex is within bounds or null`, () => {
@@ -113,6 +115,8 @@ describe("webhook presets", () => {
         `${key}.duplicates must have exactly one of header or path`
       );
       assert.ok(d.window, `${key}.duplicates.window is required`);
+      assert.notEqual(d.header?.toLowerCase(), preset.auth.header?.toLowerCase(), `${key} must not deduplicate by its auth header`);
+      assert.notEqual(d.header?.toLowerCase(), "authorization", `${key} must not deduplicate by Authorization`);
     });
   }
 });

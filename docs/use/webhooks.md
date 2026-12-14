@@ -6,8 +6,7 @@ request. You write the prompt in advance. A request can only fill in small,
 checked values such as an issue number; it can never pass free text, choose
 the agent, or pick repositories.
 
-Webhooks are unavailable in `auth.mode: none`, because there is no owner to
-act for.
+Webhooks are unavailable when sign-in is turned off (see [Sign-in](../admin/sign-in.md)), because there is no owner to act for.
 
 ## Creating a webhook
 

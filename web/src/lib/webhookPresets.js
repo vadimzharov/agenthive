@@ -4,7 +4,7 @@
 // Auth and filter conventions follow each vendor's documentation:
 //
 //   GitHub: https://docs.github.com/en/webhooks/using-webhooks/validating-webhook-deliveries
-//   GitLab: https://docs.gitlab.com/user/project/integrations/webhooks/
+//   GitLab: https://docs.gitlab.com/user/project/integrations/webhooks/ ("Signing tokens" and "Delivery headers")
 //   Alertmanager: https://prometheus.io/docs/alerting/latest/configuration/
 
 export const WEBHOOK_PRESETS = {
@@ -72,13 +72,14 @@ export const WEBHOOK_PRESETS = {
   gitlab: {
     label: "GitLab",
     description: "Failed pipelines, issues, merge requests",
+    // GitLab's "Signing tokens" section documents webhook-id as the message ID
+    // used in the signed payload; retries reuse that event ID. The standard-webhooks
+    // verifier reads fixed webhook-id/timestamp/signature headers, not auth.header.
     auth: {
       type: "standard-webhooks",
-      header: "webhook-signature",
-      prefix: "",
     },
     duplicates: {
-      header: "X-Gitlab-Token",
+      header: "webhook-id",
       window: "24h",
     },
     filters: [
