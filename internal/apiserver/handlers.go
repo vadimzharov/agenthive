@@ -1661,6 +1661,51 @@ func (s *Server) handleSetAgentResourceDefaults(w http.ResponseWriter, r *http.R
 	s.handleGetAgentResourceDefaults(w, r)
 }
 
+func (s *Server) handleGetAgentImageOverrides(w http.ResponseWriter, r *http.Request) {
+	all, err := s.agentSettings.GetAgentDefinitionSettings(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	out := map[string]instances.AgentDefinitionImage{}
+	for id, entry := range all {
+		if entry.Image != nil {
+			out[id] = *entry.Image
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) handlePutAgentImageOverride(w http.ResponseWriter, r *http.Request) {
+	var image instances.AgentDefinitionImage
+	if err := decodeJSON(r, &image); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if image.CredentialID != "" {
+		if err := s.adminOwnedPullCredential(r.Context(), image.CredentialID); err != nil {
+			writeError(w, http.StatusUnprocessableEntity, err)
+			return
+		}
+	}
+	if err := s.agentSettings.SetDefinitionImageOverride(r.Context(), instances.AgentType(r.PathValue("definitionID")), &image); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err)
+		return
+	}
+	log.Printf("audit: agent image override set actor=%q definition=%q build=%q", identityFromContext(r.Context()).Subject, r.PathValue("definitionID"), image.BuildID)
+	s.handleGetAgentImageOverrides(w, r)
+}
+
+func (s *Server) handleDeleteAgentImageOverride(w http.ResponseWriter, r *http.Request) {
+	id := instances.AgentType(r.PathValue("definitionID"))
+	if err := s.agentSettings.SetDefinitionImageOverride(r.Context(), id, nil); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err)
+		return
+	}
+	log.Printf("audit: agent image override removed actor=%q definition=%q", identityFromContext(r.Context()).Subject, id)
+	s.handleGetAgentImageOverrides(w, r)
+}
+
 func (s *Server) handleListHarnessToolImages(w http.ResponseWriter, r *http.Request) {
 	images, err := s.agentSettings.GetHarnessToolImages(r.Context())
 	if err != nil {

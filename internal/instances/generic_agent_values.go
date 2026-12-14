@@ -212,24 +212,43 @@ func (p *Provisioner) buildAgentValuesWithResources(ctx context.Context, spec St
 	var cli map[string]interface{}
 	cliBin := ""
 	if n := s.Install.NPM; n != nil {
-		if parts := strings.SplitN(s.Install.BaseImage, ":", 2); len(parts) == 2 {
-			repo, tag = parts[0], parts[1]
-		} else {
-			repo, tag = s.Install.BaseImage, ""
-		}
-		bin := n.Bin
-		if bin == "" && s.Interactive != nil {
-			if t := s.Interactive.Terminal; t != nil && len(t.Command) > 0 {
-				bin = t.Command[0]
-			} else if w := s.Interactive.Web; w != nil && len(w.Command) > 0 {
-				bin = w.Command[0]
+		var imageOverride *AgentDefinitionImage
+		if p.agentSettings != nil {
+			if all, err := p.agentSettings.GetAgentDefinitionSettings(ctx); err == nil {
+				imageOverride = all[string(spec.AgentType)].Image
 			}
 		}
-		cli = map[string]interface{}{
-			"package": n.Package, "version": n.Version, "integrity": n.Integrity,
-			"ignoreScripts": n.IgnoreScripts, "bin": bin, "baseImage": s.Install.BaseImage,
+		if imageOverride != nil {
+			ref := strings.SplitN(imageOverride.Reference, "@", 2)[0]
+			if parts := strings.SplitN(ref, ":", 2); len(parts) == 2 {
+				repo, tag = parts[0], parts[1]+"@"+strings.SplitN(imageOverride.Reference, "@", 2)[1]
+			} else {
+				repo, tag = ref, "@"+strings.SplitN(imageOverride.Reference, "@", 2)[1]
+			}
+		} else {
+			if parts := strings.SplitN(s.Install.BaseImage, ":", 2); len(parts) == 2 {
+				repo, tag = parts[0], parts[1]
+			} else {
+				repo, tag = s.Install.BaseImage, ""
+			}
+			bin := n.Bin
+			if bin == "" && s.Interactive != nil {
+				if t := s.Interactive.Terminal; t != nil && len(t.Command) > 0 {
+					bin = t.Command[0]
+				} else if w := s.Interactive.Web; w != nil && len(w.Command) > 0 {
+					bin = w.Command[0]
+				}
+			}
+			cli = map[string]interface{}{
+				"package": n.Package, "version": n.Version, "integrity": n.Integrity,
+				"ignoreScripts": n.IgnoreScripts, "bin": bin, "baseImage": s.Install.BaseImage,
+			}
+			cliBin = s.Paths.Data + "/agent-cli/" + n.Package + "@" + n.Version + "/bin"
 		}
-		cliBin = s.Paths.Data + "/agent-cli/" + n.Package + "@" + n.Version + "/bin"
+		if imageOverride != nil {
+			cli = nil
+			cliBin = ""
+		}
 	}
 	values := map[string]interface{}{
 		"image": map[string]interface{}{"repository": repo, "tag": tag},

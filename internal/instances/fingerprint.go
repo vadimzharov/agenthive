@@ -539,6 +539,11 @@ func (p *Provisioner) loadRenderInputs(ctx context.Context) (renderInputs, error
 func renderHashes(spec StoredSpec, inputs renderInputs) map[string]string {
 	hashes := HarnessHashesFromSpec(spec, inputs.harness, inputs.capResources, inputs.runtimeImage, inputs.routing, inputs.builtinSkills, inputs.buildkitIsolation)
 	if definition := agentSpecFor(spec.AgentType); definition != nil && inputs.agentDefinitionSettings != nil {
+		if image := inputs.agentDefinitionSettings[string(spec.AgentType)].Image; image != nil {
+			hashes["agentImageOverride"] = harnessHashOf([]byte(image.Reference + "\n" + image.CredentialID))
+		} else {
+			hashes["agentImageOverride"] = harnessHashOf(nil)
+		}
 		fleet := inputs.agentDefinitionSettings[string(spec.AgentType)].Resources
 		resolved := []string{}
 		for _, field := range []struct {
