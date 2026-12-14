@@ -315,7 +315,7 @@ func (s *Server) recentWebhookDeliveries(id string, now time.Time) webhookRecent
 	entry := s.webhookRecent[id]
 	keys := entry.keys[:0]
 	for _, v := range entry.keys {
-		if now.Sub(v.Time.Time) < 24*time.Hour {
+		if now.Sub(v.Time.Time) < 7*24*time.Hour {
 			keys = append(keys, v)
 		}
 	}
