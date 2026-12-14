@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { addWebhookAuthorFilter, shouldRunWebhookPreview, shouldShowWebhookLoading, webhookFormToSpec, webhookToForm } from "./webhookForm.js";
+import { addWebhookAuthorFilter, nextWebhookVariableName, renameWebhookVariable, shouldRunWebhookPreview, shouldShowWebhookLoading, webhookFormToSpec, webhookToForm } from "./webhookForm.js";
 import { WEBHOOK_PRESETS } from "./webhookPresets.js";
 
 test("new webhook forms render before loading saved data", () => {
@@ -41,4 +41,26 @@ test("author-filter shortcut restores the preset row or adds a sender path for c
   assert.deepEqual(addWebhookAuthorFilter(current, "github", WEBHOOK_PRESETS).at(-1), { ...WEBHOOK_PRESETS.github.filters[3], notIn: [] });
   assert.deepEqual(addWebhookAuthorFilter([], "custom", WEBHOOK_PRESETS)[0], { path: "sender", in: [], notIn: [] });
   assert.equal(current.length, 1);
+});
+
+test("nextWebhookVariableName skips names in use", () => {
+  assert.equal(nextWebhookVariableName({}), "var1");
+  assert.equal(nextWebhookVariableName({ var1: {}, var2: {} }), "var3");
+});
+
+test("renameWebhookVariable keeps order and rewrites the prompt", () => {
+  const spec = { prompt: "Fix #{{var1}} on {{branch}}; see {{var1}}.", variables: { branch: { path: "ref" }, var1: { name: "var1", path: "issue.number" } } };
+  const { spec: out, error } = renameWebhookVariable(spec, "var1", " issue ");
+  assert.equal(error, undefined);
+  assert.deepEqual(Object.keys(out.variables), ["branch", "issue"]);
+  assert.deepEqual(out.variables.issue, { name: "issue", path: "issue.number" });
+  assert.equal(out.prompt, "Fix #{{issue}} on {{branch}}; see {{issue}}.");
+});
+
+test("renameWebhookVariable rejects invalid and duplicate names", () => {
+  const spec = { prompt: "", variables: { a: {}, b: {} } };
+  assert.match(renameWebhookVariable(spec, "a", "1x").error, /letter first/);
+  assert.match(renameWebhookVariable(spec, "a", "has-dash").error, /letter first/);
+  assert.match(renameWebhookVariable(spec, "a", "b").error, /already exists/);
+  assert.equal(renameWebhookVariable(spec, "a", "a").spec, spec);
 });

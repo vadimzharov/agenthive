@@ -11,7 +11,7 @@ import { WebhookSecretDialog } from "./WebhookSecretDialog";
 import { api } from "../lib/api";
 import { WEBHOOK_PRESETS } from "../lib/webhookPresets";
 import { cn } from "../lib/utils";
-import { addWebhookAuthorFilter, shouldRunWebhookPreview, shouldShowWebhookLoading, webhookFormToSpec, webhookToForm } from "../lib/webhookForm";
+import { addWebhookAuthorFilter, nextWebhookVariableName, renameWebhookVariable, shouldRunWebhookPreview, shouldShowWebhookLoading, webhookFormToSpec, webhookToForm } from "../lib/webhookForm";
 
 const AUTH_TYPES = [
   { value: "hmac-sha256", label: "HMAC-SHA256" },
@@ -151,12 +151,20 @@ export function WebhookForm({ webhookId, user, onNavigate, onCreated }) {
   }, []);
 
   const addVariable = useCallback(() => {
-    const name = `var_${Date.now()}`;
     setSpec((prev) => {
+      const name = nextWebhookVariableName(prev.variables);
       const vars = { ...prev.variables, [name]: { ...EMPTY_VARIABLE, name } };
       return { ...prev, variables: vars };
     });
   }, []);
+
+  // Renaming re-keys the variable (the spec's map is keyed by name), so the
+  // name input commits on blur or Enter rather than on every keystroke.
+  const renameVariable = useCallback((oldName, newName) => {
+    const result = renameWebhookVariable(spec, oldName, newName);
+    if (result.spec && result.spec !== spec) setSpec(result.spec);
+    return result.error;
+  }, [spec]);
 
   const updateVariable = useCallback((name, field, value) => {
     setSpec((prev) => {
@@ -475,11 +483,7 @@ export function WebhookForm({ webhookId, user, onNavigate, onCreated }) {
           {Object.entries(spec.variables).map(([name, v]) => (
             <div key={name} className="mb-3 grid min-w-0 grid-cols-1 items-start gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
               <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-3">
-                <Input
-                  placeholder="Name"
-                  value={name}
-                  disabled
-                />
+                <VariableNameInput name={name} onRename={renameVariable} />
                 <Input
                   placeholder="Path"
                   value={v.path}
@@ -686,6 +690,31 @@ export function WebhookForm({ webhookId, user, onNavigate, onCreated }) {
         onClose={() => setSecret(null)}
       />
     )}
+    </div>
+  );
+}
+
+function VariableNameInput({ name, onRename }) {
+  const [draft, setDraft] = useState(name);
+  const [error, setError] = useState("");
+  useEffect(() => { setDraft(name); setError(""); }, [name]);
+  const commit = () => {
+    if (draft === name) return;
+    const err = onRename(name, draft);
+    if (err) setError(err);
+  };
+  return (
+    <div className="min-w-0">
+      <Input
+        aria-label="Variable name"
+        placeholder="Name"
+        value={draft}
+        onChange={(e) => { setDraft(e.target.value); setError(""); }}
+        onBlur={commit}
+        onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commit(); } }}
+        className={cn(error && "border-destructive")}
+      />
+      {error && <p className="mt-1 text-xs text-destructive">{error}</p>}
     </div>
   );
 }
