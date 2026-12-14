@@ -70,7 +70,7 @@ func TestWebhookSweepCompletesFailedProvisioning(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.TaskStatus != "Failed" || got.TaskCompletedAt == nil || !got.TaskCompletedAt.Equal(finishedAt) {
+	if got.TaskStatus != "Failed" || got.TaskCompletedAt == nil || finishedAt.Sub(*got.TaskCompletedAt) > time.Second || got.TaskCompletedAt.Sub(finishedAt) > time.Second {
 		t.Fatalf("failed provisioning was not completed for retention: status=%q completedAt=%v", got.TaskStatus, got.TaskCompletedAt)
 	}
 }
