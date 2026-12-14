@@ -169,10 +169,11 @@ func (s *Server) handleWebhookDelivery(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !matched {
-		ignored := make([]v1alpha1.AgentWebhookIgnoredDelivery, 0, len(outcomes))
+		ignored := make([]v1alpha1.AgentWebhookIgnoredDelivery, 0, 1)
 		for _, o := range outcomes {
 			if !o.Matched {
 				ignored = append(ignored, v1alpha1.AgentWebhookIgnoredDelivery{Time: metav1.Now(), Filter: int32(o.Index), Value: o.Value})
+				break
 			}
 		}
 		s.coalesceWebhookStatus(ctx, id, 0, ignored)

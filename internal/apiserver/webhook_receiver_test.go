@@ -112,7 +112,11 @@ func TestWebhookDeliveryEarlyStatuses(t *testing.T) {
 				spec := v1alpha1.AgentWebhookSpec{Name: "receiver-test", Owner: "local:alice", Enabled: tc.enabled, Auth: v1alpha1.AgentWebhookAuth{Type: "token", Header: "X-Token"}, Target: v1alpha1.AgentWebhookTarget{Agent: &v1alpha1.AgentWebhookAgentTarget{ID: "bcdfghjklmnp"}}}
 				status := v1alpha1.AgentWebhookStatus{}
 				if tc.filter {
-					spec.Filters = []v1alpha1.AgentWebhookFilter{{Path: "event", In: []string{"match"}}}
+					spec.Filters = []v1alpha1.AgentWebhookFilter{
+						{Path: "event", In: []string{"match"}},
+						{Path: "action", In: []string{"create"}},
+						{Path: "kind", In: []string{"issue"}},
+					}
 				}
 				if tc.duplicate {
 					spec.Duplicates = &v1alpha1.AgentWebhookDuplicates{Header: "X-Event-ID", Window: "1h"}
@@ -155,6 +159,15 @@ func TestWebhookDeliveryEarlyStatuses(t *testing.T) {
 			s.mux.ServeHTTP(rec, req)
 			if rec.Code != tc.want {
 				t.Fatalf("status=%d want %d body=%s", rec.Code, tc.want, rec.Body.String())
+			}
+			if tc.name == "ignored" {
+				stored := &v1alpha1.AgentWebhook{}
+				if err := s.templateClient.Get(context.Background(), types.NamespacedName{Name: id, Namespace: ownershipTestNS}, stored); err != nil {
+					t.Fatal(err)
+				}
+				if len(stored.Status.Ignored) != 1 || stored.Status.Ignored[0].Filter != 0 {
+					t.Fatalf("ignored entries = %+v, want one entry for filter 0", stored.Status.Ignored)
+				}
 			}
 		})
 	}
