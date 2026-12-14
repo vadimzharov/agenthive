@@ -13,6 +13,8 @@ import { RepositoriesPage } from "./components/RepositoriesPage";
 import { HarnessPage } from "./components/HarnessPage";
 import { ImagesPage } from "./components/images/ImagesPage";
 import { TemplatesPage } from "./components/templates/TemplatesPage";
+import { WebhooksPage } from "./components/WebhooksPage";
+import { WebhookForm } from "./components/WebhookForm";
 import { LoginPage } from "./components/LoginPage";
 import { OIDCLoginPage } from "./components/OIDCLoginPage";
 import { Button } from "./components/ui/button";
@@ -395,6 +397,10 @@ export default function App() {
     page = <CredentialsPage user={user} authMode={authMode} />;
   } else if (activeView.type === "templates") {
     page = <TemplatesPage user={user} onCreate={handleCreate} />;
+  } else if (activeView.type === "webhooks") {
+    page = <WebhooksPage user={user} onNavigate={navigate} />;
+  } else if (activeView.type === "webhook-detail") {
+    page = <WebhookForm webhookId={activeView.id} user={user} onNavigate={navigate} />;
   } else if (activeView.type === "api-keys") {
     page = <APIKeysPage user={user} authMode={authMode} />;
   } else if (activeView.type === "repositories") {
