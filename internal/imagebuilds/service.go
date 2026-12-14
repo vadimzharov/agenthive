@@ -49,7 +49,7 @@ func (s *Service) Start(ctx context.Context, in JobInput, user string) (BuildRec
 	id := NewBuildRecordID(now)
 	jobName := "image-build-" + strings.ToLower(id)
 	in.Now = now
-	in.Build = BuildRecord{ID: id, Recipe: in.Recipe.Name, Tag: in.Build.Tag, Status: BuildPending, StartedBy: user, StartedAt: now.Format(time.RFC3339Nano), JobName: jobName}
+	in.Build = BuildRecord{ID: id, Recipe: in.Recipe.Name, Tag: in.Build.Tag, Status: BuildPending, StartedBy: user, StartedAt: now.Format(time.RFC3339Nano), JobName: jobName, DefinitionID: in.Build.DefinitionID, CLIVersion: in.Build.CLIVersion}
 	job, cm, secret, err := BuildJobObjects(in)
 	if err != nil {
 		return BuildRecord{}, err
