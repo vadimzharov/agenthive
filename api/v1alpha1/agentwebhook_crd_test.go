@@ -33,14 +33,20 @@ func TestAgentWebhookCRDValidationsAndDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	validator := celvalidation.NewValidator(structural, true, celconfig.PerCallLimit)
+	openAPISchemaValidator, _, err := openapivalidation.NewSchemaValidator(&internal)
+	if err != nil {
+		t.Fatal(err)
+	}
 	base := map[string]interface{}{"spec": map[string]interface{}{"name": "issue-agent", "owner": "local:alice", "enabled": true, "auth": map[string]interface{}{"type": "token", "header": "X-Token"}, "prompt": "Investigate", "target": map[string]interface{}{"agent": map[string]interface{}{"id": "agent-id"}}}}
 	validate := func(obj map[string]interface{}) bool {
 		t.Helper()
-		errs, _ := validator.Validate(context.Background(), field.NewPath(""), structural, obj, nil, 100000)
-		if len(errs) > 0 {
-			t.Logf("CRD validation errors: %v", errs)
+		fullObj := map[string]interface{}{"apiVersion": "agenthive.io/v1alpha1", "kind": "AgentWebhook", "metadata": map[string]interface{}{"name": "test"}, "spec": obj["spec"]}
+		errs, _ := validator.Validate(context.Background(), field.NewPath(""), structural, fullObj, nil, 100000)
+		openAPIErrs := openAPISchemaValidator.Validate(fullObj).Errors
+		if len(errs)+len(openAPIErrs) > 0 {
+			t.Logf("CRD validation errors: CEL=%v OpenAPI=%v", errs, openAPIErrs)
 		}
-		return len(errs) == 0
+		return len(errs) == 0 && len(openAPIErrs) == 0
 	}
 	if !validate(base) {
 		t.Fatal("valid AgentWebhook rejected by generated CRD")
