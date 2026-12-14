@@ -15,3 +15,4 @@ Use the API guides for client conventions, authentication, instance workflows, t
 - [Scripting example](guides/scripting-example.md)
 - [Terminal, browser, shell and logs](guides/terminal-browser-shell-logs.md)
 - [Administration API](guides/administration-api.md)
+- [Webhook definitions](guides/webhooks.md)
