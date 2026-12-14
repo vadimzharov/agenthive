@@ -307,6 +307,49 @@ func TestMigrateDefinitionResourcesOnlyWhenOtherwiseUnedited(t *testing.T) {
 	}
 }
 
+func TestMigrateDefinitionResourcesWhenLegacyMarkerAlreadyExists(t *testing.T) {
+	ctx := context.Background()
+	scheme := runtime.NewScheme()
+	_ = v1alpha1.AddToScheme(scheme)
+	defs := ctrlfake.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(&v1alpha1.AgentDefinition{}).Build()
+	if err := agentseeds.SeedDefinitions(ctx, defs, storeTestNS); err != nil {
+		t.Fatal(err)
+	}
+	var claude v1alpha1.AgentDefinition
+	if err := defs.Get(ctx, types.NamespacedName{Namespace: storeTestNS, Name: "claude"}, &claude); err != nil {
+		t.Fatal(err)
+	}
+	claude.Spec.Resources.Requests[corev1.ResourceCPU] = resource.MustParse("50m")
+	claude.Spec.Resources.Requests[corev1.ResourceMemory] = resource.MustParse("256Mi")
+	if err := defs.Update(ctx, &claude); err != nil {
+		t.Fatal(err)
+	}
+	kube := fake.NewSimpleClientset(&corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Name: agentSettingsConfigMapName, Namespace: storeTestNS},
+		Data:       map[string]string{agentDefaultsMigratedKey: "true"},
+	})
+	settings := NewAgentSettingsStore(kube, storeTestNS)
+	settings.SetDefinitionClient(defs)
+	if err := settings.MigrateLegacyAgentDefaults(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := defs.Get(ctx, types.NamespacedName{Namespace: storeTestNS, Name: "claude"}, &claude); err != nil {
+		t.Fatal(err)
+	}
+	seed, _ := agentseeds.CanonicalSeed("claude")
+	if got, want := quantityText(claude.Spec.Resources.Requests, corev1.ResourceCPU), quantityText(seed.Spec.Resources.Requests, corev1.ResourceCPU); got != want {
+		t.Fatalf("claude CPU request was not reset to the seed: got %q want %q", got, want)
+	}
+	resources, err := settings.GetAgentDefinitionResourceSettings(ctx, "claude")
+	if err != nil || resources.RequestsCPU != "50m" || resources.RequestsMemory != "256Mi" {
+		t.Fatalf("migrated resources=%+v err=%v", resources, err)
+	}
+	cm, err := kube.CoreV1().ConfigMaps(storeTestNS).Get(ctx, agentSettingsConfigMapName, metav1.GetOptions{})
+	if err != nil || cm.Data[agentResourceDefaultsMigratedKey] != "true" {
+		t.Fatalf("resource migration marker missing: cm=%+v err=%v", cm, err)
+	}
+}
+
 func TestDefinitionUpdateRetriesConflict(t *testing.T) {
 	ctx := context.Background()
 	scheme := runtime.NewScheme()

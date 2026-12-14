@@ -20,6 +20,7 @@ import (
 )
 
 const agentDefaultsMigratedKey = "agentDefaults.migratedToDefinitions"
+const agentResourceDefaultsMigratedKey = "agentResources.migratedToSettings"
 
 func splitImageTag(image string) (string, string) {
 	colon := strings.LastIndex(image, ":")
@@ -74,7 +75,7 @@ func (s *AgentSettingsStore) MigrateLegacyAgentDefaults(ctx context.Context) err
 	if err != nil {
 		return err
 	}
-	if data[agentDefaultsMigratedKey] == "true" {
+	if data[agentDefaultsMigratedKey] == "true" && data[agentResourceDefaultsMigratedKey] == "true" {
 		return nil
 	}
 	definitionSettings, err := s.GetAgentDefinitionSettings(ctx)
@@ -216,6 +217,7 @@ func (s *AgentSettingsStore) MigrateLegacyAgentDefaults(ctx context.Context) err
 			}
 		}
 		cm.Data[agentDefaultsMigratedKey] = "true"
+		cm.Data[agentResourceDefaultsMigratedKey] = "true"
 		_, err = s.client.CoreV1().ConfigMaps(s.namespace).Update(ctx, cm, metav1.UpdateOptions{})
 		return err
 	})
