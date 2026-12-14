@@ -201,11 +201,14 @@ def("local", "alice", "new-env-bundle", async (p) => {
 });
 def("local", "admin", "api-keys", async (p) => {
   await nav(p, "API keys");
-  await p.getByRole("button", { name: "Create key" }).click(); await sleep(400);
-  const d = D(p);
-  await d.locator("input").first().fill("docs-example");
-  await d.getByRole("button", { name: "Create key", exact: true }).click(); await sleep(800);
-  await d.getByRole("button", { name: "Done", exact: true }).click(); await sleep(900);
+  const existing = await api(p, "GET", "/api/auth/keys");
+  if (!existing.some((key) => key.name === "docs-example")) {
+    await p.getByRole("button", { name: "Create key" }).click(); await sleep(400);
+    const d = D(p);
+    await d.locator("input").first().fill("docs-example");
+    await d.getByRole("button", { name: "Create key", exact: true }).click(); await sleep(800);
+    await d.getByRole("button", { name: "Done", exact: true }).click(); await sleep(900);
+  }
   await shoot(p, img("api-keys"));
 });
 def("local", "alice", "alice-credentials", async (p) => { await nav(p, "Credentials"); await shoot(p, img("alice-credentials")); });
