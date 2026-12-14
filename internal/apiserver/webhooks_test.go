@@ -3,6 +3,7 @@ package apiserver
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"log"
 	"net/http"
@@ -32,6 +33,39 @@ func TestWebhookGeneratedIDsAreDNSNames(t *testing.T) {
 		if problems := validation.IsDNS1123Subdomain(name); len(problems) != 0 {
 			t.Fatalf("generated ID %q is invalid: %v", name, problems)
 		}
+	}
+}
+
+func TestWebhookGeneratedSecretFormats(t *testing.T) {
+	for _, tc := range []struct {
+		authType string
+		prefixed bool
+	}{
+		{authType: "hmac-sha256"},
+		{authType: "token"},
+		{authType: "standard-webhooks", prefixed: true},
+	} {
+		t.Run(tc.authType, func(t *testing.T) {
+			secret, ok := generateWebhookSecret(tc.authType)
+			if !ok {
+				t.Fatal("failed to generate secret")
+			}
+			if got := strings.HasPrefix(secret, "whsec_"); got != tc.prefixed {
+				t.Fatalf("whsec_ prefix=%t, want %t", got, tc.prefixed)
+			}
+			encoded := secret
+			if tc.prefixed {
+				encoded = strings.TrimPrefix(encoded, "whsec_")
+			}
+			decode := base64.RawURLEncoding.DecodeString
+			if tc.prefixed {
+				decode = base64.StdEncoding.DecodeString
+			}
+			decoded, err := decode(encoded)
+			if err != nil || len(decoded) != 32 {
+				t.Fatalf("generated secret is not 32-byte standard Base64: err=%v length=%d", err, len(decoded))
+			}
+		})
 	}
 }
 

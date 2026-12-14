@@ -149,7 +149,7 @@ func (s *Server) handleCreateWebhook(w http.ResponseWriter, r *http.Request) {
 	obj := v1alpha1.AgentWebhook{ObjectMeta: metav1.ObjectMeta{Name: id, Namespace: s.definitionNS, OwnerReferences: nil}, Spec: req.AgentWebhookSpec}
 	generated := ""
 	if req.GenerateSecret {
-		generated, ok = generateWebhookSecret()
+		generated, ok = generateWebhookSecret(req.Auth.Type)
 		if !ok {
 			writeError(w, 500, errors.New("could not generate secret"))
 			return
@@ -230,7 +230,7 @@ func (s *Server) handleUpdateWebhook(w http.ResponseWriter, r *http.Request) {
 	generated := ""
 	replacement := req.Secret
 	if req.GenerateSecret {
-		generated, ok = generateWebhookSecret()
+		generated, ok = generateWebhookSecret(req.Auth.Type)
 		if !ok {
 			writeError(w, 500, errors.New("could not generate secret"))
 			return
@@ -300,7 +300,7 @@ func (s *Server) handleRotateWebhookSecret(w http.ResponseWriter, r *http.Reques
 	}
 	secret := req.Secret
 	if req.GenerateSecret {
-		secret, ok = generateWebhookSecret()
+		secret, ok = generateWebhookSecret(obj.Spec.Auth.Type)
 		if !ok {
 			writeError(w, 500, errors.New("could not generate secret"))
 			return
@@ -688,10 +688,13 @@ func (s *Server) validateWebhookTarget(r *http.Request, req *webhookRequest) err
 	}
 	return nil
 }
-func generateWebhookSecret() (string, bool) {
+func generateWebhookSecret(authType string) (string, bool) {
 	b := make([]byte, 32)
 	if _, e := rand.Read(b); e != nil {
 		return "", false
+	}
+	if authType == "standard-webhooks" {
+		return "whsec_" + base64.StdEncoding.EncodeToString(b), true
 	}
 	return base64.RawURLEncoding.EncodeToString(b), true
 }
