@@ -4571,7 +4571,7 @@ paths:
       security: [{cookieAuth: []}, {apiKeyAuth: []}]
       parameters: [{name: id, in: path, required: true, schema: {type: string}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/WebhookSecretRequest'}}}}
-      responses: {"200": {description: Rotated; generated secrets are returned once}, "404": {$ref: '#/components/responses/NotFound'}}
+      responses: {"200": {description: Updated webhook summary; generated secret is included once, "content": {application/json: {schema: {$ref: '#/components/schemas/AgentWebhookCreateResponse'}}}}, "404": {$ref: '#/components/responses/NotFound'}}
   /api/webhooks/{id}/test:
     post:
       operationId: testWebhook
@@ -4582,8 +4582,8 @@ paths:
       tags: [Webhooks]
       security: [{cookieAuth: []}, {apiKeyAuth: []}]
       parameters: [{name: id, in: path, required: true, schema: {type: string}}]
-      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [payload], properties: {headers: {type: object, additionalProperties: {type: string}}, payload: {type: object, additionalProperties: true}}}}}}
-      responses: {"200": {description: "Filter outcomes, values and rendered prompt"}, "422": {description: "Invalid payload or variable"}}
+      requestBody: {required: true, description: Sample headers and a JSON body in payload, content: {application/json: {schema: {type: object, required: [payload], properties: {headers: {type: object, additionalProperties: {type: string}}, payload: {type: object, additionalProperties: true}}}}}}
+      responses: {"200": {description: "Filter outcomes, values and rendered prompt"}, "400": {description: Invalid JSON or non-object payload}, "422": {description: Invalid or missing variable values}}
   /api/templates:
     get:
       operationId: listTemplates
@@ -9803,10 +9803,11 @@ components:
         secret: {type: string, writeOnly: true}
         generateSecret: {type: boolean}
     AgentWebhookCreateResponse:
-      type: object
-      properties:
-        webhook: {$ref: '#/components/schemas/AgentWebhook'}
-        secret: {type: string, description: Generated secret returned once only.}
+      allOf:
+        - {$ref: '#/components/schemas/AgentWebhook'}
+        - type: object
+          properties:
+            secret: {type: string, description: Generated secret returned once only.}
     AgentWebhook:
       allOf:
         - {$ref: '#/components/schemas/AgentWebhookRequest'}

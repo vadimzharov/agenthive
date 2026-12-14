@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // Filter is a condition on a request header or a JSON body path. Exactly one
@@ -250,7 +251,11 @@ func scalar(v any) (string, bool) {
 }
 func truncate(s string, n int) string {
 	if len(s) > n {
-		return s[:n]
+		end := n
+		for end > 0 && !utf8.RuneStart(s[end]) {
+			end--
+		}
+		return s[:end]
 	}
 	return s
 }

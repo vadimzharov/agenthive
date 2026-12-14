@@ -28,6 +28,9 @@ func RenderPrompt(template string, variables map[string]Variable, body []byte) (
 	}
 	values := make(map[string]string, len(variables))
 	for name, v := range variables {
+		if strings.Contains(v.Path, "[*]") {
+			return "", nil, fmt.Errorf("variables.%s.path: [*] is supported only in filters", name)
+		}
 		found, ok, err := ResolvePath(body, v.Path)
 		if err != nil {
 			return "", nil, fmt.Errorf("variables.%s: %w", name, err)
@@ -44,35 +47,8 @@ func RenderPrompt(template string, variables map[string]Variable, body []byte) (
 		if value == "" {
 			return "", nil, fmt.Errorf("variables.%s: value is missing or empty", name)
 		}
-		switch v.Type {
-		case "number":
-			if len(value) > 15 {
-				return "", nil, fmt.Errorf("variables.%s: number must contain at most 15 digits", name)
-			}
-			if _, err := strconv.ParseUint(value, 10, 64); err != nil {
-				return "", nil, fmt.Errorf("variables.%s: expected a non-negative whole number", name)
-			}
-		case "choice":
-			found := false
-			for _, choice := range v.Values {
-				if value == choice {
-					found = true
-					break
-				}
-			}
-			if !found {
-				return "", nil, fmt.Errorf("variables.%s: value is not an allowed choice", name)
-			}
-		case "pattern":
-			if len(value) > 100 || !safePatternValue.MatchString(value) {
-				return "", nil, fmt.Errorf("variables.%s: value contains unsupported characters or exceeds 100 characters", name)
-			}
-			re, err := regexp.Compile("^(" + v.Pattern + ")$")
-			if err != nil || !re.MatchString(value) {
-				return "", nil, fmt.Errorf("variables.%s: value does not match the configured pattern", name)
-			}
-		default:
-			return "", nil, fmt.Errorf("variables.%s: unsupported variable type", name)
+		if err := validateVariableValue(name, value, v); err != nil {
+			return "", nil, err
 		}
 		values[name] = value
 	}
@@ -98,6 +74,9 @@ func ValidateDefinition(template string, variables map[string]Variable) error {
 		}
 		if _, err := parsePath(v.Path); err != nil {
 			return fmt.Errorf("variables.%s.path: %w", name, err)
+		}
+		if strings.Contains(v.Path, "[*]") {
+			return fmt.Errorf("variables.%s.path: [*] is supported only in filters", name)
 		}
 		switch v.Type {
 		case "number":

@@ -11,12 +11,27 @@ import (
 	"time"
 
 	v1alpha1 "github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/instances"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/validation"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
+
+func TestWebhookGeneratedIDsAreDNSNames(t *testing.T) {
+	for i := 0; i < 1000; i++ {
+		raw, err := instances.NewID()
+		if err != nil {
+			t.Fatal(err)
+		}
+		name := "wh-" + raw
+		if problems := validation.IsDNS1123Subdomain(name); len(problems) != 0 {
+			t.Fatalf("generated ID %q is invalid: %v", name, problems)
+		}
+	}
+}
 
 func webhookTestServer(t *testing.T) *ownershipTestServer {
 	t.Helper()

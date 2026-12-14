@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestEvaluateFilters(t *testing.T) {
@@ -69,6 +70,20 @@ func TestRenderPromptValidation(t *testing.T) {
 	body := []byte(`{"value":"ignored"}`)
 	if _, _, err := RenderPrompt("{{x}}", map[string]Variable{"x": {Path: "missing", Type: "choice", Values: []string{"safe"}, Default: "unsafe"}}, body); err == nil {
 		t.Fatal("invalid default was accepted")
+	}
+}
+
+func TestVariablePathsRejectWildcard(t *testing.T) {
+	err := ValidateDefinition("{{item}}", map[string]Variable{"item": {Path: "items[*].name", Type: "choice", Values: []string{"x"}}})
+	if err == nil || !strings.Contains(err.Error(), "[*]") {
+		t.Fatalf("wildcard variable path error=%v", err)
+	}
+}
+
+func TestTruncatePreservesUTF8(t *testing.T) {
+	got := truncate("ab界z", 4)
+	if !utf8.ValidString(got) || got != "ab" {
+		t.Fatalf("truncate=%q valid=%v", got, utf8.ValidString(got))
 	}
 }
 

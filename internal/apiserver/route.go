@@ -492,6 +492,21 @@ func (s *Server) auditRecord(r *http.Request, pattern string, id Identity, role 
 				targetID = h.id
 			}
 		}
+	case strings.HasPrefix(path, "/api/webhooks"):
+		targetKind = "webhook"
+		targetID = r.PathValue("id")
+		if strings.HasPrefix(targetID, "wh-") {
+			targetID = strings.TrimPrefix(targetID, "wh-")
+		}
+		if h := resourceTargetFromContext(r.Context()); h != nil {
+			if h.id != "" {
+				targetID = h.id
+			}
+			if h.owner != "" {
+				rec.Target.Owner = h.owner
+			}
+			rec.Reason = h.reason
+		}
 	}
 
 	if targetKind != "" {

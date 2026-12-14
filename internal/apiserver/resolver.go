@@ -182,6 +182,7 @@ type resourceTargetHolder struct {
 	name      string
 	owner     string
 	crossUser bool
+	reason    string
 }
 
 func withResourceTargetHolder(ctx context.Context) context.Context {

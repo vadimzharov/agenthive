@@ -9,12 +9,14 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	v1alpha1 "github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/builtintemplates"
 	"github.com/vadimzharov/agenthive/internal/instances"
 	webhookeval "github.com/vadimzharov/agenthive/internal/webhooks"
 	corev1 "k8s.io/api/core/v1"
@@ -135,12 +137,15 @@ func (s *Server) handleCreateWebhook(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 409, errors.New("owner webhook limit reached"))
 		return
 	}
-	idBytes := make([]byte, 9)
-	if _, err := rand.Read(idBytes); err != nil {
+	id, err := instances.NewID()
+	if err != nil {
 		writeError(w, 500, err)
 		return
 	}
-	id := "wh-" + strings.ToLower(base64.RawURLEncoding.EncodeToString(idBytes))
+	id = "wh-" + id
+	if h := resourceTargetFromContext(r.Context()); h != nil {
+		h.kind, h.id, h.owner, h.reason = "webhook", strings.TrimPrefix(id, "wh-"), req.Owner, "webhook created"
+	}
 	obj := v1alpha1.AgentWebhook{ObjectMeta: metav1.ObjectMeta{Name: id, Namespace: s.definitionNS, OwnerReferences: nil}, Spec: req.AgentWebhookSpec}
 	generated := ""
 	if req.GenerateSecret {
@@ -168,11 +173,7 @@ func (s *Server) handleCreateWebhook(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	result := s.webhookOut(obj, generated != "")
-	if generated != "" && req.GenerateSecret {
-		writeJSON(w, 201, map[string]any{"webhook": result, "secret": generated})
-	} else {
-		writeJSON(w, 201, result)
-	}
+	writeWebhookResponse(w, 201, result, generated, req.GenerateSecret)
 }
 func (s *Server) handleUpdateWebhook(w http.ResponseWriter, r *http.Request) {
 	if s.authMode == AuthModeNone {
@@ -191,13 +192,25 @@ func (s *Server) handleUpdateWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.Owner = obj.Spec.Owner
+	adminForeign := s.webhookAdminForeign(r, *obj)
+	if adminForeign {
+		candidate := req.AgentWebhookSpec
+		candidate.Owner = obj.Spec.Owner
+		candidate.Enabled = obj.Spec.Enabled
+		if !reflect.DeepEqual(candidate, obj.Spec) || req.Secret != "" || req.GenerateSecret {
+			writeError(w, 403, errors.New("admins may only change enabled on another owner's webhook"))
+			return
+		}
+	}
 	if err := validateWebhook(&req); err != nil {
 		writeError(w, 422, err)
 		return
 	}
-	if err := s.validateWebhookTarget(r, &req); err != nil {
-		writeError(w, 422, err)
-		return
+	if !adminForeign {
+		if err := s.validateWebhookTarget(r, &req); err != nil {
+			writeError(w, 422, err)
+			return
+		}
 	}
 	var existing v1alpha1.AgentWebhookList
 	if err := s.templateClient.List(r.Context(), &existing, client.InNamespace(s.definitionNS)); err != nil {
@@ -211,6 +224,9 @@ func (s *Server) handleUpdateWebhook(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	obj.Spec = req.AgentWebhookSpec
+	if h := resourceTargetFromContext(r.Context()); h != nil {
+		h.kind, h.id, h.owner, h.reason = "webhook", strings.TrimPrefix(obj.Name, "wh-"), obj.Spec.Owner, "webhook updated"
+	}
 	generated := ""
 	replacement := req.Secret
 	if req.GenerateSecret {
@@ -232,11 +248,7 @@ func (s *Server) handleUpdateWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := s.webhookOut(*obj, false)
-	if req.GenerateSecret {
-		writeJSON(w, 200, map[string]any{"webhook": out, "secret": generated})
-	} else {
-		writeJSON(w, 200, out)
-	}
+	writeWebhookResponse(w, 200, out, generated, req.GenerateSecret)
 }
 func (s *Server) handleDeleteWebhook(w http.ResponseWriter, r *http.Request) {
 	if s.authMode == AuthModeNone {
@@ -254,6 +266,9 @@ func (s *Server) handleDeleteWebhook(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 500, err)
 		return
 	}
+	if h := resourceTargetFromContext(r.Context()); h != nil {
+		h.kind, h.id, h.owner, h.reason = "webhook", strings.TrimPrefix(obj.Name, "wh-"), obj.Spec.Owner, "webhook deleted"
+	}
 	_ = s.templateClient.Delete(r.Context(), &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: obj.Name, Namespace: s.definitionNS}})
 	w.WriteHeader(204)
 }
@@ -267,6 +282,10 @@ func (s *Server) handleRotateWebhookSecret(w http.ResponseWriter, r *http.Reques
 	}
 	obj, ok := s.webhookForCaller(w, r)
 	if !ok {
+		return
+	}
+	if s.webhookAdminForeign(r, *obj) {
+		writeError(w, 403, errors.New("admins cannot rotate another owner's webhook secret"))
 		return
 	}
 	var req struct {
@@ -291,11 +310,10 @@ func (s *Server) handleRotateWebhookSecret(w http.ResponseWriter, r *http.Reques
 		writeError(w, 500, err)
 		return
 	}
-	if req.GenerateSecret {
-		writeJSON(w, 200, map[string]any{"webhook": s.webhookOut(*obj, false), "secret": secret})
-	} else {
-		writeJSON(w, 200, s.webhookOut(*obj, false))
+	if h := resourceTargetFromContext(r.Context()); h != nil {
+		h.kind, h.id, h.owner, h.reason = "webhook", strings.TrimPrefix(obj.Name, "wh-"), obj.Spec.Owner, "webhook secret rotated"
 	}
+	writeWebhookResponse(w, 200, s.webhookOut(*obj, false), secret, req.GenerateSecret)
 }
 
 func (s *Server) handleTestWebhook(w http.ResponseWriter, r *http.Request) {
@@ -310,6 +328,13 @@ func (s *Server) handleTestWebhook(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if h := resourceTargetFromContext(r.Context()); h != nil {
+		h.kind, h.id, h.owner, h.reason = "webhook", strings.TrimPrefix(obj.Name, "wh-"), obj.Spec.Owner, "webhook test dry-run"
+	}
+	if s.webhookAdminForeign(r, *obj) {
+		writeError(w, 403, errors.New("admins cannot test another owner's webhook"))
+		return
+	}
 	var req struct {
 		Headers map[string]string `json:"headers"`
 		Payload json.RawMessage   `json:"payload"`
@@ -318,6 +343,11 @@ func (s *Server) handleTestWebhook(w http.ResponseWriter, r *http.Request) {
 	d.DisallowUnknownFields()
 	if err := d.Decode(&req); err != nil {
 		writeError(w, 400, err)
+		return
+	}
+	var sample map[string]json.RawMessage
+	if len(req.Payload) == 0 || json.Unmarshal(req.Payload, &sample) != nil || sample == nil {
+		writeError(w, 400, errors.New("payload must be a JSON object"))
 		return
 	}
 	headers := map[string][]string{}
@@ -331,7 +361,7 @@ func (s *Server) handleTestWebhook(w http.ResponseWriter, r *http.Request) {
 	}
 	outcomes, matched, err := webhookeval.EvaluateFilters(filters, headers, req.Payload)
 	if err != nil {
-		writeJSON(w, 422, map[string]any{"error": err.Error(), "outcomes": outcomes, "warnings": warnings})
+		writeJSON(w, 400, map[string]any{"error": err.Error(), "outcomes": outcomes, "warnings": warnings})
 		return
 	}
 	if !matched {
@@ -446,6 +476,9 @@ func validateWebhook(req *webhookRequest) error {
 		if (len(f.In) > 0) == (len(f.NotIn) > 0) {
 			return fmt.Errorf("filters[%d] requires exactly one of in or notIn", i)
 		}
+		if len(f.In) == 0 && len(f.NotIn) == 0 {
+			return fmt.Errorf("filters[%d] requires a non-empty in or notIn", i)
+		}
 		if len(f.Path) > 0 {
 			if _, _, err := webhookeval.ResolvePath([]byte(`{}`), f.Path); err != nil {
 				return fmt.Errorf("filters[%d].path: %w", i, err)
@@ -495,6 +528,11 @@ func (s *Server) webhookOwnerRole(subject string) string {
 		}
 		return "user"
 	}
+	if s.authMode == AuthModeOIDC && s.oidcAuth != nil {
+		if role, ok := s.oidcAuth.RoleForSubject(subject); ok {
+			return role
+		}
+	}
 	principal := subject
 	if i := strings.LastIndex(principal, "#"); i >= 0 {
 		principal = principal[i+1:]
@@ -505,8 +543,12 @@ func (s *Server) webhookOwnerRole(subject string) string {
 	return computeProxyRole(principal, "", nil, nil, s.configuredAdminUsers)
 }
 
+func (s *Server) webhookAdminForeign(r *http.Request, obj v1alpha1.AgentWebhook) bool {
+	return roleFromContext(r.Context()) == "admin" && instances.EffectiveOwner(obj.Spec.Owner) != instances.EffectiveOwner(identityFromContext(r.Context()).Subject)
+}
+
 func (s *Server) validateWebhookTarget(r *http.Request, req *webhookRequest) error {
-	owner := instances.EffectiveOwner(identityFromContext(r.Context()).Subject)
+	owner := instances.EffectiveOwner(req.Owner)
 	role := s.webhookOwnerRole(owner)
 	if req.Target.Agent != nil {
 		id := req.Target.Agent.ID
@@ -537,7 +579,7 @@ func (s *Server) validateWebhookTarget(r *http.Request, req *webhookRequest) err
 	if err := s.templateClient.Get(r.Context(), types.NamespacedName{Name: "tpl-" + req.Target.Template.ID, Namespace: s.definitionNS}, tpl); err != nil {
 		return errors.New("target template was not found")
 	}
-	if role != "admin" && instances.EffectiveOwner(tpl.Spec.Owner) != owner {
+	if !(role == "admin" || tpl.Spec.Shared || builtintemplates.IsBuiltIn(tpl) || instances.EffectiveOwner(tpl.Spec.Owner) == owner) {
 		return errors.New("target template is not available to this webhook owner")
 	}
 	var create instances.CreateRequest
@@ -688,6 +730,24 @@ func (s *Server) webhookOut(obj v1alpha1.AgentWebhook, hasSecret bool) webhookSu
 		warnings = append(warnings, "No author filter is configured; requests from any sender matching the other filters can start work.")
 	}
 	return webhookSummary{ID: strings.TrimPrefix(obj.Name, "wh-"), Name: obj.Spec.Name, Description: obj.Spec.Description, Owner: obj.Spec.Owner, Enabled: obj.Spec.Enabled, Auth: obj.Spec.Auth, Filters: obj.Spec.Filters, Variables: obj.Spec.Variables, Prompt: obj.Spec.Prompt, Repositories: obj.Spec.Repositories, Target: obj.Spec.Target, Duplicates: obj.Spec.Duplicates, MaxPerHour: maxInt32(obj.Spec.MaxPerHour, 20), Path: "/hooks/" + strings.TrimPrefix(obj.Name, "wh-"), Warnings: warnings, HasSecret: hasSecret}
+}
+func writeWebhookResponse(w http.ResponseWriter, status int, summary webhookSummary, secret string, generated bool) {
+	if !generated {
+		writeJSON(w, status, summary)
+		return
+	}
+	data, err := json.Marshal(summary)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	var response map[string]any
+	if err := json.Unmarshal(data, &response); err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	response["secret"] = secret
+	writeJSON(w, status, response)
 }
 func maxInt32(a, b int32) int32 {
 	if a > b {
