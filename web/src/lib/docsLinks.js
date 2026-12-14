@@ -27,4 +27,5 @@ export const DOCS = {
   savedConfigs: "/docs/use/credentials/#saved-configs",
   settingsPage: "/docs/admin/settings/",
   tasksOnPersistentAgents: "/docs/use/tasks/#tasks-on-persistent-agents",
+  webhooks: "/docs/use/webhooks/",
 };

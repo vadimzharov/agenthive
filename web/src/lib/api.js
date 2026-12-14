@@ -588,4 +588,34 @@ export const api = {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ maxBytes }),
   }),
+
+  // Webhooks (issue #968)
+  listWebhooks: () => request("/api/webhooks"),
+  getWebhook: (id) => request(`/api/webhooks/${encodeURIComponent(id)}`),
+  createWebhook: (payload) => request("/api/webhooks", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  }),
+  updateWebhook: (id, payload) => request(`/api/webhooks/${encodeURIComponent(id)}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  }),
+  deleteWebhook: (id) => request(`/api/webhooks/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  rotateWebhookSecret: (id, payload) => request(`/api/webhooks/${encodeURIComponent(id)}/rotate-secret`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  }),
+  testWebhook: (id, payload) => request(`/api/webhooks/${encodeURIComponent(id)}/test`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  }),
+  previewWebhook: (payload) => request("/api/webhooks/preview", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  }),
 };
