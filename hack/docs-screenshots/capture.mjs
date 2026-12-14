@@ -160,6 +160,7 @@ def("local", "alice", "new-env-bundle", async (p) => {
   const fields = d.locator('input:not([type="checkbox"])');
   await fields.nth(0).fill("service-settings");
   await fields.nth(1).fill("Environment settings for service agents");
+  await d.getByRole("button", { name: "Add row" }).click();
   await fields.nth(2).fill("APP_ENV");
   await fields.nth(3).fill("staging");
   await d.getByRole("button", { name: "Add row" }).click();
