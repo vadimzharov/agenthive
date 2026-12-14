@@ -25,6 +25,7 @@ export const WEBHOOK_PRESETS = {
       { header: "X-GitHub-Event", in: ["issues"] },
       { path: "action", in: ["labeled"] },
       { path: "label.name", in: ["agent"] },
+      { path: "issue.user.login", in: [""] },
     ],
     variables: {
       issue: { path: "issue.number", type: "number" },
@@ -83,6 +84,7 @@ export const WEBHOOK_PRESETS = {
     filters: [
       { header: "X-Gitlab-Event", in: ["Issue Hook"] },
       { path: "object_attributes.state", in: ["opened"] },
+      { path: "user.username", in: [""] },
     ],
     variables: {
       issue: { path: "object_attributes.iid", type: "number" },
