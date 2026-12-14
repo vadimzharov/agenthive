@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../lib/api";
-import { Bot, Settings, KeyRound, Archive, Terminal, Wrench, GitBranch, ListChecks, LogOut, Key, ArrowDownCircle, Menu, X, Circle, BookOpen, FileText, PanelLeftClose, PanelLeftOpen, Images, LayoutTemplate, Network } from "lucide-react";
+import { Bot, Settings, KeyRound, Archive, Terminal, Wrench, GitBranch, ListChecks, LogOut, Key, ArrowDownCircle, Menu, X, Circle, BookOpen, FileText, PanelLeftClose, PanelLeftOpen, Container, LayoutTemplate, Network } from "lucide-react";
 import { cn, describeUpdate } from "../lib/utils";
 import { DOCS } from "../lib/docsLinks";
 
@@ -46,7 +46,7 @@ function BeeMark({ className }) {
 const NAV_ITEMS = [
   { id: "templates", label: "Templates", icon: LayoutTemplate },
   { id: "harness", label: "Harness", icon: Wrench, adminOnly: true },
-  { id: "images", label: "Images", icon: Images, adminOnly: true },
+  { id: "images", label: "Images", icon: Container, adminOnly: true },
   { id: "credentials", label: "Credentials", icon: KeyRound },
   { id: "api-keys", label: "API keys", icon: Key, authOnly: true },
   { id: "repositories", label: "Repositories", icon: GitBranch },
