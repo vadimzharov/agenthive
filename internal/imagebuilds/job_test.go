@@ -301,10 +301,10 @@ func TestBuildJobObjectsAgentLabels(t *testing.T) {
 		t.Fatal(err)
 	}
 	cmd := job.Spec.Template.Spec.Containers[0].Command[2]
-	if !strings.Contains(cmd, "--opt=label=agenthive.io/agent-definition=claude") {
+	if !strings.Contains(cmd, "--opt=label:agenthive.io/agent-definition=claude") {
 		t.Errorf("missing agent-definition label: %s", cmd)
 	}
-	if !strings.Contains(cmd, "--opt=label=agenthive.io/agent-cli-version=2.1.0") {
+	if !strings.Contains(cmd, "--opt=label:agenthive.io/agent-cli-version=2.1.0") {
 		t.Errorf("missing agent-cli-version label: %s", cmd)
 	}
 }
@@ -382,7 +382,7 @@ func TestAgentRecipeDockerfileHasRequiredArgs(t *testing.T) {
 		t.Fatalf("seed not found")
 	}
 	dockerfile := recipe.Dockerfile
-	requiredArgs := []string{"AGENT_BASE_IMAGE", "AGENT_PACKAGE", "AGENT_VERSION", "AGENT_INTEGRITY", "AGENT_IGNORE_SCRIPTS"}
+	requiredArgs := []string{"AGENT_BASE_IMAGE", "AGENT_PACKAGE", "AGENT_VERSION", "AGENT_INTEGRITY", "AGENT_IGNORE_SCRIPTS", "AGENT_BIN"}
 	for _, arg := range requiredArgs {
 		if !strings.Contains(dockerfile, "ARG "+arg) {
 			t.Errorf("Dockerfile missing ARG %s", arg)
@@ -396,13 +396,20 @@ func TestAgentRecipeDockerfileHasRequiredArgs(t *testing.T) {
 	if !strings.Contains(dockerfile, "npm pack") {
 		t.Error("Dockerfile missing npm pack")
 	}
-	// Verify npm install -g from tarball
+	// Verify npm install -g from tarball (no --prefix, lands in /usr/local/bin)
 	if !strings.Contains(dockerfile, "install -g") {
 		t.Error("Dockerfile missing npm install -g")
+	}
+	if strings.Contains(dockerfile, "--prefix") {
+		t.Error("Dockerfile must not use --prefix (AgentHive sets PATH)")
 	}
 	// Verify no postinstall hack
 	if strings.Contains(dockerfile, "npm run postinstall") {
 		t.Error("Dockerfile must not run postinstall separately")
+	}
+	// Verify no ENV PATH (AgentHive sets PATH itself)
+	if strings.Contains(dockerfile, "ENV PATH") {
+		t.Error("Dockerfile must not set ENV PATH")
 	}
 }
 
