@@ -55,6 +55,28 @@ func TestWebhookSignatureVectors(t *testing.T) {
 	}
 }
 
+func TestWebhookTaskStartFailureMapping(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		err    error
+		status int
+		reason string
+	}{
+		{"invalid repositories", fmt.Errorf("%w: repository invalid", instances.ErrTaskInvalid), http.StatusConflict, "task repositories or request are invalid"},
+		{"queue full", fmt.Errorf("%w: task queue is full", instances.ErrTaskConflict), http.StatusServiceUnavailable, "target agent is unavailable"},
+		{"stopped", fmt.Errorf("%w: agent stopped", instances.ErrTaskConflict), http.StatusServiceUnavailable, "target agent is unavailable"},
+		{"starting", fmt.Errorf("%w: agent is not Running", instances.ErrTaskConflict), http.StatusServiceUnavailable, "target agent is unavailable"},
+		{"restarting", fmt.Errorf("%w: agent is restarting", instances.ErrTaskConflict), http.StatusServiceUnavailable, "target agent is unavailable"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			status, reason := webhookTaskStartFailure(tc.err)
+			if status != tc.status || reason != tc.reason {
+				t.Fatalf("got (%d,%q), want (%d,%q)", status, reason, tc.status, tc.reason)
+			}
+		})
+	}
+}
+
 func TestWebhookDeliveryEarlyStatuses(t *testing.T) {
 	for _, tc := range []struct {
 		name        string

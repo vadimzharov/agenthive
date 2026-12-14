@@ -259,10 +259,7 @@ func (s *Server) handleWebhookDelivery(w http.ResponseWriter, r *http.Request) {
 	}
 	record, err := starter.StartTask(taskCtx, obj.Spec.Target.Agent.ID, instances.TaskRequest{Instructions: prompt, Repos: repos, TimeoutSeconds: int(obj.Spec.Target.Agent.TimeoutSeconds)})
 	if err != nil {
-		status, reason := http.StatusServiceUnavailable, "target agent is unavailable"
-		if errors.Is(err, instances.ErrTaskInvalid) {
-			status, reason = http.StatusConflict, "task repositories or request are invalid"
-		}
+		status, reason := webhookTaskStartFailure(err)
 		s.recordWebhook(ctx, id, "rejected", reason, values, "", "", false)
 		writeError(w, status, errors.New(reason))
 		return
@@ -296,6 +293,13 @@ func (s *Server) handleWebhookDelivery(w http.ResponseWriter, r *http.Request) {
 		target.reason = "delivery started"
 	}
 	writeJSON(w, 202, webhookResponse{Result: "started", AgentID: obj.Spec.Target.Agent.ID, TaskID: record.ID})
+}
+
+func webhookTaskStartFailure(err error) (int, string) {
+	if errors.Is(err, instances.ErrTaskInvalid) {
+		return http.StatusConflict, "task repositories or request are invalid"
+	}
+	return http.StatusServiceUnavailable, "target agent is unavailable"
 }
 
 func (s *Server) webhookReader() client.Reader {
