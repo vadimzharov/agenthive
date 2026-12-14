@@ -48,8 +48,8 @@ func TestWebhookChartDisabledByDefault(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name := range out {
-		if strings.Contains(name, "webhook-") {
+	for name, doc := range out {
+		if strings.Contains(name, "webhook-") && strings.TrimSpace(doc) != "" {
 			t.Errorf("unexpected webhook resource %s", name)
 		}
 	}
@@ -122,7 +122,7 @@ func TestWebhookChartRejectsConflictingRoutes(t *testing.T) {
 
 func TestWebhookNetworkPolicyAllows8090Separately(t *testing.T) {
 	out, err := renderWebhookChart(t, map[string]any{
-		"auth":     map[string]any{"mode": "proxy", "networkPolicy": map[string]any{"enabled": true, "from": []any{map[string]any{"namespaceSelector": map[string]any{"matchLabels": map[string]any{"role": "proxy"}}}}}},
+		"auth":     map[string]any{"mode": "proxy", "proxy": map[string]any{"trust": "sharedSecret"}, "networkPolicy": map[string]any{"enabled": true, "from": []any{map[string]any{"namespaceSelector": map[string]any{"matchLabels": map[string]any{"role": "proxy"}}}}}},
 		"webhooks": map[string]any{"httpRoute": map[string]any{"enabled": true, "host": "hooks.example.com", "parentRefs": []any{map[string]any{"name": "gateway"}}}},
 	})
 	if err != nil {
