@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -308,6 +309,12 @@ func TestWebhookSecretSentinelLifecycle(t *testing.T) {
 	s.addInstance(t, "alice-agent", "bcdfghjklmnp", "local:alice")
 	var logs bytes.Buffer
 	s.auditLogger = NewAuditLogger(&logs)
+	// The process log too: a handler that logged a request body would leak
+	// the secret there even with a clean audit record.
+	var procLogs bytes.Buffer
+	prevOut := log.Writer()
+	log.SetOutput(&procLogs)
+	t.Cleanup(func() { log.SetOutput(prevOut) })
 	secrets := []string{"S1-webhook-pasted", "S2-webhook-replacement", "S3-webhook-rotated"}
 	responses := make([]string, 0, 10)
 	create := func(name, secret string, generate bool) (webhookSummary, string) {
@@ -390,6 +397,9 @@ func TestWebhookSecretSentinelLifecycle(t *testing.T) {
 		if strings.Contains(logs.String(), pasted) {
 			t.Errorf("pasted sentinel %q appeared in captured audit output", pasted)
 		}
+		if strings.Contains(procLogs.String(), pasted) {
+			t.Errorf("pasted sentinel %q appeared in the process log", pasted)
+		}
 	}
 	for i, generated := range []string{g1, g2} {
 		responseIndex := 1
@@ -409,6 +419,9 @@ func TestWebhookSecretSentinelLifecycle(t *testing.T) {
 		}
 		if strings.Contains(logs.String(), generated) {
 			t.Error("generated sentinel appeared in captured audit output")
+		}
+		if strings.Contains(procLogs.String(), generated) {
+			t.Error("generated sentinel appeared in the process log")
 		}
 	}
 }
