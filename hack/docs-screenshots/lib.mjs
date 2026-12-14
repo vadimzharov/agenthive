@@ -12,6 +12,17 @@ export const VIEWPORT = { width: 1440, height: 900 };
 // from the environment so the script itself holds nothing real.
 export function maskPairs() {
   const pairs = [];
+  // Demo image fixtures never need to publish a registry path.
+  for (const path of [
+    "registry.example.com/team/claude-code",
+    "registry.example.com/team/codex-cli",
+    "registry.example.com/team/agent-tools-extended",
+    "registry.example.com/team/agent-tools",
+    "registry.example.com/team/pi-agent",
+    `registry.example.com/agent-images/claude@sha256:${"a".repeat(64)}`,
+  ]) pairs.push([path, "example image"]);
+  pairs.push(["registry.example.com", "example registry"]);
+  pairs.push(["ghcr.io/anomalyco/opencode", "example image"]);
   if (process.env.LLM_BASE_URL) pairs.push([process.env.LLM_BASE_URL, "https://llm-gateway.example.com/v1"]);
   if (process.env.DEMO_REPO_URL) pairs.push([process.env.DEMO_REPO_URL, "git@github.com:example-org/web-app.git"]);
   for (const p of (process.env.MASK || "").split(",").filter(Boolean)) {
@@ -50,7 +61,8 @@ export async function newUserPage(browser, baseURL, user, password) {
 export async function mask(page) {
   const pairs = maskPairs();
   await page.evaluate((pairs) => {
-    const swap = (s) => pairs.reduce((acc, [a, b]) => acc.split(a).join(b), s);
+    const swap = (s) => pairs.reduce((acc, [a, b]) => acc.split(a).join(b), s)
+      .replace(/ghcr\.io\/vadimzharov\/[^\s"'<>]+/g, "example image");
     const roots = [document, ...[...document.querySelectorAll("iframe")].map((f) => { try { return f.contentDocument; } catch { return null; } }).filter(Boolean)];
     for (const root of roots) {
       const w = root.createTreeWalker(root.body || root, NodeFilter.SHOW_TEXT);

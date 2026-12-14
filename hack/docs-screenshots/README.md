@@ -2,10 +2,11 @@
 
 `seed.sh` fills a throwaway AgentHive install with demo data, and
 `capture.mjs` takes the screenshots in `docs/images/` from it with
-Playwright (from `web/node_modules`; run `npm ci` in `web/` first). Every
-shot is taken at 1440×900 in the app's dark theme. Before each shot the
-page is masked (the gateway URL, the demo repository and anything in
-`MASK`), and a shot is refused if the page still matches `FORBID`.
+Playwright (from `web/node_modules`; run `npm ci` in `web/` first). Shots use a
+1440×900 viewport in the app's dark theme; the Webhooks editor is captured as a
+wide full-page image to preserve its existing crop. Before each shot the page
+is masked (the gateway URL, the demo repository and anything in `MASK`), and a
+shot is refused if the page still matches `FORBID`.
 
 Use a cluster nobody else uses: the procedure creates users, agents and
 fleet settings, and edits and deletes some of them.
@@ -44,6 +45,9 @@ helm upgrade agenthive ... -n $AH_NAMESPACE --reuse-values --set auth.mode=local
 export ADMIN_PASSWORD=$($KUBECTL -n $AH_NAMESPACE get secret agenthive-initial-admin -o jsonpath='{.data.password}' | base64 -d)
 $S/seed.sh local                 # 3. users alice and bob, credentials, repositories, skills, agents
 node $S/capture.mjs local        # 4. pages, the create dialog, the agent page, Harness
+node $S/capture.mjs local new-env-bundle settings-agent-resources api-keys harness-agents harness-image-override agents-tag-filter
+node $S/capture.mjs webhooks     # Webhooks list and editor with demo-only data
+node $S/capture.mjs images       # Images recipes and editor (auth.mode=local)
 
 $S/seed.sh queue-tasks           # 5. a long task running on web-app, one queued, one cancelled
 node $S/capture.mjs tasks        #    within the long task's 150 seconds
@@ -71,6 +75,10 @@ web-app's remote browser between tries).
 
 Look at every PNG before committing: the guard only knows the strings you
 gave it.
+
+The v0.8.5 UI shots are scripted above: `images-recipes`,
+`images-recipe-editor`, `harness-image-override`, `new-env-bundle`,
+`settings-agent-resources`, and `api-keys`.
 
 ## Not scripted
 

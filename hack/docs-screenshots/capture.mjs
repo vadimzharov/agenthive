@@ -18,7 +18,7 @@ const PW = process.env.DEMO_PASSWORD;
 const ADMIN_PW = process.env.ADMIN_PASSWORD;
 const img = (n) => `${OUT}${n}.png`;
 
-const shots = { none: {}, tags: {}, local: {}, tasks: {}, "tasks-done": {}, unshared: {}, deleted: {}, "skill-edited": {}, access: {}, templates: {} };
+const shots = { none: {}, tags: {}, local: {}, webhooks: {}, images: {}, tasks: {}, "tasks-done": {}, unshared: {}, deleted: {}, "skill-edited": {}, access: {}, templates: {} };
 const def = (phase, user, name, fn) => { shots[phase][name] = { user, fn }; };
 
 // ---------------------------------------------------------------- none
@@ -29,7 +29,7 @@ def("none", null, "10-none-mode", async (p) => {
 
 // The Harness Agents tab with the built-in definitions and the claude one open
 // (#800). Needs no seed data, so it runs in the none phase.
-def("none", null, "harness-agents", async (p) => {
+def("local", "admin", "harness-agents", async (p) => {
   await nav(p, "Harness");
   await p.locator("main").getByRole("button", { name: "Agents", exact: true }).first().click(); await sleep(1500);
   await p.locator("main").getByRole("button", { name: /Claude Code/ }).first().click(); await sleep(1500);
@@ -41,9 +41,39 @@ const tile = (p, title) => p.locator("h3", { hasText: new RegExp(`^${title}$`) }
 const settingsPage = async (p) => { await p.goto("/"); await p.locator("aside, nav").getByText("Settings", { exact: true }).first().click(); await sleep(2500); };
 const api = async (p, method, path, body) => p.evaluate(async ([m, u, b]) => {
   const r = await fetch(u, { method: m, headers: { "Content-Type": "application/json" }, body: b ? JSON.stringify(b) : undefined });
-  if (!r.ok) throw new Error(`${m} ${u}: ${r.status} ${await r.text()}`);
-  return r.json();
+  const text = await r.text();
+  if (!r.ok) throw new Error(`${m} ${u}: ${r.status} ${text}`);
+  return text ? JSON.parse(text) : null;
 }, [method, path, body]);
+const createScreenshotWebhooks = async (p) => {
+  const agents = await api(p, "GET", "/api/instances");
+  const agent = agents.find((item) => item.spec.name === "web-app");
+  if (!agent) throw new Error("demo agent web-app is missing");
+  const specs = [
+    ["docs-review", "Review a pull request", "Review the pull request and report actionable findings."],
+    ["issue-summary", "Summarize an issue", "Summarize the issue and list its open questions."],
+    ["deploy-alert", "Investigate a deployment alert", "Check the alert and report likely causes."],
+  ];
+  const created = [];
+  try {
+    for (const [name, description, prompt] of specs) {
+      const webhook = await api(p, "POST", "/api/webhooks", {
+        name, description, enabled: true,
+        auth: { type: "hmac-sha256", header: "X-Hub-Signature-256", prefix: "sha256=", encoding: "hex" },
+        prompt, target: { agent: { id: agent.spec.id, timeoutSeconds: 3600 } },
+        maxPerHour: 20, secret: "example-only-webhook-secret",
+      });
+      created.push(webhook.id);
+    }
+    return created;
+  } catch (error) {
+    for (const id of created) await api(p, "DELETE", `/api/webhooks/${id}`);
+    throw error;
+  }
+};
+const removeScreenshotWebhooks = async (p, ids) => {
+  for (const id of ids) await api(p, "DELETE", `/api/webhooks/${id}`);
+};
 def("tags", null, "settings-network-policy", async (p) => {
   // Restricted with no peers shows the no-peers warning and, in auth.mode=none,
   // the notice that the restriction is ignored. The setting is put back after.
@@ -75,16 +105,63 @@ def("tags", null, "settings-node-scheduling", async (p) => {
     await api(p, "PUT", "/api/settings/node-scheduling", { allowNodeScheduling: before.allowNodeScheduling === true });
   }
 });
-def("tags", null, "agents-tag-filter", async (p) => {
+def("local", "admin", "agents-tag-filter", async (p) => {
   await p.goto("/?"); await sleep(2500);
-  const bar = p.getByRole("region", { name: "Tag filters" });
-  await bar.getByRole("button", { name: /^team:payments/ }).first().click(); await sleep(1500);
+  const bar = p.getByRole("region", { name: "Filter agents" });
+  await bar.getByRole("button", { name: "All tags", exact: true }).click(); await sleep(500);
+  await p.getByRole("option", { name: /team:payments/ }).first().click(); await sleep(1500);
   await shoot(p, img("agents-tag-filter"));
-  await bar.getByRole("button", { name: "Clear tags" }).click(); await sleep(800);
+  await bar.getByRole("button", { name: "Clear filters" }).click(); await sleep(800);
 });
 def("tags", null, "agent-page-tags", async (p) => {
   await openAgent(p, "web-app");
   await shoot(p, img("agent-page-tags"), { clip: { x: SIDEBAR, y: 0, width: VIEWPORT.width - SIDEBAR, height: 96 } });
+});
+
+// v0.8.5 screenshots for the Images sidebar icon and agent image overrides.
+def("local", "admin", "harness-image-override", async (p) => {
+  const old = await api(p, "GET", "/api/agent-image-overrides");
+  try {
+    await api(p, "PUT", "/api/agent-image-overrides/claude", {
+      reference: `registry.example.com/agent-images/claude@sha256:${"a".repeat(64)}`,
+    });
+    await harness(p, "Agents");
+    await p.locator("main").getByRole("button", { name: /Claude Code/ }).first().click(); await sleep(1500);
+    await shoot(p, img("harness-image-override"));
+  } finally {
+    if (old.claude) await api(p, "PUT", "/api/agent-image-overrides/claude", old.claude);
+    else await api(p, "DELETE", "/api/agent-image-overrides/claude");
+  }
+});
+
+// Screenshots for the v0.8.5 Images page and recipe editor. The edited line
+// is local browser state only; no recipe is saved.
+const imageDemo = async (p) => {
+  const target = await api(p, "GET", "/api/settings/image-build-target");
+  await api(p, "PUT", "/api/settings/image-build-target", {
+    registry: "registry.example.com/team", credential: "",
+  });
+  return async () => api(p, "PUT", "/api/settings/image-build-target", target);
+};
+def("images", "admin", "images-recipes", async (p) => {
+  const restoreTarget = await imageDemo(p);
+  try {
+    await nav(p, "Images");
+    await p.getByRole("tab", { name: "Recipes" }).click(); await sleep(1200);
+    await shoot(p, img("images-recipes"));
+  } finally { await restoreTarget(); }
+});
+def("images", "admin", "images-recipe-editor", async (p) => {
+  const restoreTarget = await imageDemo(p);
+  try {
+    await nav(p, "Images");
+    await p.getByRole("tab", { name: "Recipes" }).click(); await sleep(1200);
+    await p.getByRole("button", { name: /full-agent-tools/ }).first().click(); await sleep(1000);
+    const editor = p.locator("textarea").first();
+    const dockerfile = await editor.inputValue();
+    await editor.fill(`${dockerfile}\n# Example customization\nRUN echo ready`); await sleep(500);
+    await shoot(p, img("images-recipe-editor"));
+  } finally { await restoreTarget(); }
 });
 
 // ---------------------------------------------------------------- local
@@ -107,12 +184,44 @@ def("local", "admin", "admin-hive-filter-bob", async (p) => {
   await tableView(p); await p.getByLabel("Filter by owner").selectOption({ index: 0 }); await sleep(800);
 });
 def("local", "alice", "credentials", async (p) => { await nav(p, "Credentials"); await shoot(p, img("credentials")); });
+def("local", "alice", "new-env-bundle", async (p) => {
+  await nav(p, "Credentials"); await p.getByRole("button", { name: "New env bundle" }).click(); await sleep(500);
+  const d = D(p);
+  const fields = d.locator('input:not([type="checkbox"])');
+  await fields.nth(0).fill("service-settings");
+  await fields.nth(1).fill("Environment settings for service agents");
+  await d.getByRole("button", { name: "Add row" }).click();
+  await fields.nth(2).fill("APP_ENV");
+  await fields.nth(3).fill("staging");
+  await d.getByRole("button", { name: "Add row" }).click();
+  await fields.nth(4).fill("LOG_LEVEL");
+  await fields.nth(5).fill("debug");
+  await shoot(p, img("new-env-bundle"), { locator: d, pad: 0 });
+  await closeDialogs(p);
+});
+def("local", "admin", "api-keys", async (p) => {
+  await nav(p, "API keys");
+  const existing = await api(p, "GET", "/api/auth/keys");
+  if (!existing.some((key) => key.name === "docs-example")) {
+    await p.getByRole("button", { name: "Create key" }).click(); await sleep(400);
+    const d = D(p);
+    await d.locator("input").first().fill("docs-example");
+    await d.getByRole("button", { name: "Create key", exact: true }).click(); await sleep(800);
+    await d.getByRole("button", { name: "Done", exact: true }).click(); await sleep(900);
+  }
+  await shoot(p, img("api-keys"));
+});
 def("local", "alice", "alice-credentials", async (p) => { await nav(p, "Credentials"); await shoot(p, img("alice-credentials")); });
 def("local", "admin", "admin-credentials", async (p) => { await nav(p, "Credentials"); await shoot(p, img("admin-credentials")); });
 def("local", "alice", "repositories", async (p) => { await nav(p, "Repositories"); await shoot(p, img("repositories")); });
 def("local", "alice", "alice-saved-configs", async (p) => { await nav(p, "Saved configs"); await shoot(p, img("alice-saved-configs")); });
 def("local", "admin", "admin-saved-configs", async (p) => { await nav(p, "Saved configs"); await shoot(p, img("admin-saved-configs")); });
 def("local", "admin", "settings", async (p) => { await nav(p, "Settings"); await shoot(p, img("settings")); });
+def("local", "admin", "settings-agent-resources", async (p) => {
+  await settingsPage(p);
+  const t = tile(p, "Agent resources"); await t.scrollIntoViewIfNeeded(); await sleep(800);
+  await shoot(p, img("settings-agent-resources"), { locator: t });
+});
 def("local", "admin", "harness", async (p) => { await nav(p, "Harness"); await shoot(p, img("harness")); });
 def("local", "admin", "09-banner-bob", async (p) => { await openAgent(p, "bob-reviewer"); await shoot(p, img("09-banner-bob"), { clip: top() }); });
 def("local", "admin", "08-banner-unowned", async (p) => { await openAgent(p, "shared-builder"); await shoot(p, img("08-banner-unowned"), { clip: top() }); });
@@ -374,6 +483,25 @@ def("local", "admin", "harness-namespace-defaults", async (p) => {
   await shoot(p, img("harness-namespace-defaults"), { locator: topDialog(p), pad: 0 }); await closeDialogs(p);
 });
 def("local", "admin", "harness-toolbox", async (p) => { await harness(p, "Toolbox"); await shoot(p, img("harness-toolbox")); });
+
+// Webhooks are available in local mode. Fixtures are created with a fake
+// write-only secret, then removed even if either screenshot fails.
+def("webhooks", "alice", "webhooks-list", async (p) => {
+  const ids = await createScreenshotWebhooks(p);
+  try { await nav(p, "Webhooks"); await shoot(p, img("webhooks-list")); }
+  finally { await removeScreenshotWebhooks(p, ids); }
+});
+def("webhooks", "alice", "webhooks-editor", async (p) => {
+  const ids = await createScreenshotWebhooks(p);
+  try {
+    await nav(p, "Webhooks");
+    const row = p.locator("tr").filter({ hasText: "docs-review" }).first();
+    await row.locator('button[title="Edit"]').click(); await sleep(1500);
+    // Preserve the original full-form capture's wide full-page crop.
+    await p.setViewportSize({ width: 1905, height: 900 });
+    await shoot(p, img("webhooks-editor"), { fullPage: true });
+  } finally { await removeScreenshotWebhooks(p, ids); }
+});
 
 // ---------------------------------------------------------------- tasks on a persistent agent
 // Run `seed.sh queue-tasks` first: these need a running task, a queued one

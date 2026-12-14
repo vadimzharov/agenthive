@@ -47,6 +47,8 @@ at agent startup while keeping the definition's setup and other behavior.
 The displayed warning identifies when the image's recorded CLI version
 differs from the current definition pin.
 
+![Harness agent definition with a digest-pinned image override](../images/harness-image-override.png)
+
 If an edited built-in definition becomes invalid, agents using it render from
 the shipped built-in definition, and the **Agents** tab shows the validation
 reason. An invalid custom definition cannot render its agents and is omitted

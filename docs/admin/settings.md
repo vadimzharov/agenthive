@@ -9,6 +9,9 @@ The **Settings** page (admins only) holds fleet-wide settings.
   memory request, CPU limit and memory limit. Empty values fall through to
   the definition's resource values. Deleted definitions with saved resources
   remain listed until an admin selects **Remove**.
+
+  ![Settings → Agent resources tile](../images/settings-agent-resources.png)
+
 - **Task handoff size**: maximum Markdown report size for tasks started
   afterward. Choose 8 KiB (the default) or 16 KiB. An oversized report is
   marked invalid and its body is not shown.
