@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -47,6 +48,80 @@ func webhookTestServer(t *testing.T) *ownershipTestServer {
 	s.authMode = AuthModeLocal
 	s.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:alice", Role: "user", Via: "local"}}
 	return s
+}
+
+func webhookRequestAs(s *ownershipTestServer, subject, role, method, path, body string) *httptest.ResponseRecorder {
+	s.authenticator = &fakeAuthenticator{id: Identity{Subject: subject, Role: role, Via: "local"}}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	s.mux.ServeHTTP(rec, req)
+	return rec
+}
+
+func seededWebhook(name string, enabled bool) string {
+	return `{"name":"` + name + `","enabled":` + strconv.FormatBool(enabled) + `,"auth":{"type":"token","header":"X-Token"},"prompt":"Review","target":{"agent":{"id":"bcdfghjklmnp"}}}`
+}
+
+func TestWebhookForeignAdminMatrix(t *testing.T) {
+	s := webhookTestServer(t)
+	s.addInstance(t, "alice-agent", "bcdfghjklmnp", "local:alice")
+	create := webhookRequestAs(s, "local:alice", "user", http.MethodPost, "/api/webhooks", seededWebhook("review-hook", true))
+	if create.Code != http.StatusCreated {
+		t.Fatalf("create status=%d body=%s", create.Code, create.Body.String())
+	}
+	var summary webhookSummary
+	if err := json.Unmarshal(create.Body.Bytes(), &summary); err != nil {
+		t.Fatal(err)
+	}
+	path := "/api/webhooks/" + summary.ID
+	if got := webhookRequestAs(s, "local:admin", "admin", http.MethodGet, path, ""); got.Code != http.StatusOK {
+		t.Fatalf("admin GET status=%d body=%s", got.Code, got.Body.String())
+	}
+	list := webhookRequestAs(s, "local:admin", "admin", http.MethodGet, "/api/webhooks", "")
+	if list.Code != http.StatusOK || !strings.Contains(list.Body.String(), summary.ID) {
+		t.Fatalf("admin list status=%d body=%s", list.Code, list.Body.String())
+	}
+	if got := webhookRequestAs(s, "local:admin", "admin", http.MethodPut, path, seededWebhook("review-hook", false)); got.Code != http.StatusOK {
+		t.Fatalf("admin enabled-only PUT status=%d body=%s", got.Code, got.Body.String())
+	}
+	promptChange := strings.Replace(seededWebhook("review-hook", false), `"prompt":"Review"`, `"prompt":"Changed"`, 1)
+	if got := webhookRequestAs(s, "local:admin", "admin", http.MethodPut, path, promptChange); got.Code != http.StatusForbidden {
+		t.Fatalf("admin prompt PUT status=%d body=%s", got.Code, got.Body.String())
+	}
+	if got := webhookRequestAs(s, "local:admin", "admin", http.MethodPost, path+"/rotate-secret", `{"generateSecret":true}`); got.Code != http.StatusForbidden {
+		t.Fatalf("admin rotate status=%d body=%s", got.Code, got.Body.String())
+	}
+	if got := webhookRequestAs(s, "local:admin", "admin", http.MethodPost, path+"/test", `{"payload":{}}`); got.Code != http.StatusForbidden {
+		t.Fatalf("admin test status=%d body=%s", got.Code, got.Body.String())
+	}
+	if got := webhookRequestAs(s, "local:alice", "user", http.MethodPut, path, strings.Replace(seededWebhook("review-hook", false), `"prompt":"Review"`, `"prompt":"Alice changed"`, 1)); got.Code != http.StatusOK {
+		t.Fatalf("owner PUT status=%d body=%s", got.Code, got.Body.String())
+	}
+	if got := webhookRequestAs(s, "local:alice", "user", http.MethodPost, path+"/rotate-secret", `{"generateSecret":true}`); got.Code != http.StatusOK {
+		t.Fatalf("owner rotate status=%d body=%s", got.Code, got.Body.String())
+	}
+	if got := webhookRequestAs(s, "local:admin", "admin", http.MethodDelete, path, ""); got.Code != http.StatusNoContent {
+		t.Fatalf("admin delete status=%d body=%s", got.Code, got.Body.String())
+	}
+}
+
+func TestWebhookOwnerLimit(t *testing.T) {
+	s := webhookTestServer(t)
+	s.addInstance(t, "alice-agent", "bcdfghjklmnp", "local:alice")
+	for i := 0; i < 21; i++ {
+		body := seededWebhook("hook-"+strconv.Itoa(i), true)
+		rec := webhookRequestAs(s, "local:alice", "user", http.MethodPost, "/api/webhooks", body)
+		want := http.StatusCreated
+		if i == 20 {
+			want = http.StatusConflict
+		}
+		if rec.Code != want {
+			t.Fatalf("create #%d status=%d want=%d body=%s", i+1, rec.Code, want, rec.Body.String())
+		}
+	}
 }
 
 func TestWebhookSecretIsWriteOnlyAndTestDoesNotPersist(t *testing.T) {
