@@ -388,6 +388,7 @@ type StoredSpec struct {
 	ResourceRequestsCPU    string `json:"resourceRequestsCpu"`
 	ResourceRequestsMemory string `json:"resourceRequestsMemory"`
 	ResourceLimitsMemory   string `json:"resourceLimitsMemory"`
+	ResourceLimitsCPU      string `json:"resourceLimitsCpu"`
 
 	// Credential IDs are stable references; names are retained for display
 	// and compatibility with existing clients. Empty means "none attached".
@@ -741,6 +742,7 @@ type CreateRequest struct {
 	ResourceRequestsCPU    string `json:"resourceRequestsCpu"`
 	ResourceRequestsMemory string `json:"resourceRequestsMemory"`
 	ResourceLimitsMemory   string `json:"resourceLimitsMemory"`
+	ResourceLimitsCPU      string `json:"resourceLimitsCpu"`
 
 	// ServerPassword is opencode's own HTTP basic-auth password (thin
 	// guard, see charts/agenthive-instance/values.yaml). Left empty, the
@@ -872,6 +874,7 @@ type UpdateRequest struct {
 	ResourceRequestsCPU    string `json:"resourceRequestsCpu"`
 	ResourceRequestsMemory string `json:"resourceRequestsMemory"`
 	ResourceLimitsMemory   string `json:"resourceLimitsMemory"`
+	ResourceLimitsCPU      string `json:"resourceLimitsCpu"`
 
 	ServerPassword string `json:"serverPassword,omitempty"`
 
