@@ -251,7 +251,7 @@ func TestWebhookConcurrentDuplicateStartsOneTask(t *testing.T) {
 	s := webhookTestServer(t)
 	const id = "wh-concurrent-hook"
 	s.addInstance(t, "persistent-agent", "bcdfghjklmnp", "local:alice")
-	obj := &v1alpha1.AgentWebhook{ObjectMeta: metav1.ObjectMeta{Name: id, Namespace: ownershipTestNS}, Spec: v1alpha1.AgentWebhookSpec{Name: "concurrent-hook", Owner: "local:alice", Enabled: true, Auth: v1alpha1.AgentWebhookAuth{Type: "token", Header: "X-Token"}, Prompt: "Run {{event}}", Variables: map[string]v1alpha1.AgentWebhookVariable{"event": {Path: "event", Type: "number"}}, Target: v1alpha1.AgentWebhookTarget{Agent: &v1alpha1.AgentWebhookAgentTarget{ID: "bcdfghjklmnp"}}, Duplicates: &v1alpha1.AgentWebhookDuplicates{Header: "X-Event-ID", Window: "1h"}}}
+	obj := &v1alpha1.AgentWebhook{ObjectMeta: metav1.ObjectMeta{Name: id, Namespace: ownershipTestNS}, Spec: v1alpha1.AgentWebhookSpec{Name: "concurrent-hook", Owner: "local:alice", Enabled: true, Auth: v1alpha1.AgentWebhookAuth{Type: "token", Header: "X-Token"}, Prompt: "Run {{event}}", Variables: map[string]v1alpha1.AgentWebhookVariable{"event": {Path: "event", Type: "number"}}, Target: v1alpha1.AgentWebhookTarget{Agent: &v1alpha1.AgentWebhookAgentTarget{ID: "bcdfghjklmnp"}}, MaxPerHour: 1, Duplicates: &v1alpha1.AgentWebhookDuplicates{Header: "X-Event-ID", Window: "1h"}}}
 	if err := s.templateClient.Create(context.Background(), obj); err != nil {
 		t.Fatal(err)
 	}
@@ -332,6 +332,15 @@ func TestWebhookConcurrentDuplicateStartsOneTask(t *testing.T) {
 	}
 	if len(stored.Status.DuplicateKeys) != 1 || len(stored.Status.DuplicateKeys[0].Hash) != 64 || stored.Status.DuplicateKeys[0].Hash == "event-1" {
 		t.Fatalf("duplicate key was not stored as a short hash: %+v", stored.Status.DuplicateKeys)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/hooks/"+id, strings.NewReader(`{"event":43}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Token", "test-secret")
+	req.Header.Set("X-Event-ID", "event-2")
+	rec := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("stale-reader hourly limit status=%d want 429 body=%s", rec.Code, rec.Body.String())
 	}
 }
 
