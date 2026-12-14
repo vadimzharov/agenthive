@@ -265,7 +265,7 @@ paths:
         "400": {description: Invalid request}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
-        "422": {description: Invalid definition, reference, or pull credential}
+        "422": {description: "Invalid definition, reference, or pull credential"}
     delete:
       operationId: deleteAgentImageOverride
       x-agenthive-access-level: admin

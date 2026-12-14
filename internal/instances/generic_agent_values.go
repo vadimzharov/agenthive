@@ -31,6 +31,19 @@ func shellCommand(args []string) string {
 	return strings.Join(parts, " ")
 }
 
+// splitDigestImageReference separates a registry reference without mistaking
+// a port colon for a tag separator. The chart renders the digest independently
+// so digest-only references do not become the invalid "repo:@sha256:...".
+func splitDigestImageReference(ref string) (repository, tag, digest string) {
+	name, digest, _ := strings.Cut(ref, "@")
+	lastSlash, lastColon := strings.LastIndex(name, "/"), strings.LastIndex(name, ":")
+	repository, tag = name, ""
+	if lastColon > lastSlash {
+		repository, tag = name[:lastColon], name[lastColon+1:]
+	}
+	return repository, tag, digest
+}
+
 var agentFileKeySafe = regexp.MustCompile(`[^-._a-zA-Z0-9]+`)
 
 func agentFileConfigMapKey(filePath string) string {
@@ -222,14 +235,7 @@ func (p *Provisioner) buildAgentValuesWithResources(ctx context.Context, spec St
 			imageOverride = all[string(spec.AgentType)].Image
 		}
 		if imageOverride != nil {
-			ref := imageOverride.Reference
-			name, digest, _ := strings.Cut(ref, "@")
-			lastSlash, lastColon := strings.LastIndex(name, "/"), strings.LastIndex(name, ":")
-			repo, tag = name, ""
-			if lastColon > lastSlash {
-				repo, tag = name[:lastColon], name[lastColon+1:]
-			}
-			valuesDigest = digest
+			repo, tag, valuesDigest = splitDigestImageReference(imageOverride.Reference)
 		} else {
 			if parts := strings.SplitN(s.Install.BaseImage, ":", 2); len(parts) == 2 {
 				repo, tag = parts[0], parts[1]
