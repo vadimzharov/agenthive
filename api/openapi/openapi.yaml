@@ -10750,9 +10750,8 @@ components:
         One agent type's CPU and memory override in a PUT request.
         `displayName` is accepted but ignored by the handler and may be
         omitted; only the resource fields are persisted. Omitting any resource
-        field saves an empty string, which causes the getter to fall back to
-        the hardcoded fallback for that field — effectively resetting the
-        override for the omitted field while leaving other fields unchanged.
+        field leaves that field unchanged. Send an explicit empty string to
+        clear that field and inherit the definition resource value.
       properties:
         agentType:
           type: string
@@ -10763,22 +10762,23 @@ components:
         requestsCpu:
           type: string
           description: >
-            CPU request. Omitting this field resets the value to the
-            hardcoded fallback (250m).
+            CPU request. Omit to preserve the current override; send an empty
+            string to clear it and inherit the definition value.
         requestsMemory:
           type: string
           description: >
-            Memory request. Omitting this field resets the value to the
-            hardcoded fallback (512Mi).
+            Memory request. Omit to preserve the current override; send an
+            empty string to clear it and inherit the definition value.
         limitsMemory:
           type: string
           description: >
-            Memory limit. Omitting this field resets the value to the
-            hardcoded fallback (2Gi).
+            Memory limit. Omit to preserve the current override; send an
+            empty string to clear it and inherit the definition value.
         limitsCpu:
           type: string
           description: >
-            CPU limit. Omitting this field removes the fleet CPU limit.
+            CPU limit. Omit to preserve the current override; send an empty
+            string to clear it and inherit the definition value.
       required: [agentType]
 
     StorageClassOption:
@@ -12143,7 +12143,7 @@ components:
           tag: 22-alpine
 
     AgentResourceDefaultsUpdatePartial:
-      summary: Partial update — only opencode gets a new CPU; memory fields omitted reset to fallback
+      summary: Partial update — only opencode gets a new CPU; omitted memory fields are preserved
       value:
         - agentType: opencode
           requestsCpu: 750m
@@ -12151,7 +12151,7 @@ components:
           limitsMemory: 4Gi
 
     AgentResourceDefaultsUpdatedPartial:
-      summary: Effective defaults after partial update — opencode memory reset, claude CPU/memory preserved
+      summary: Effective defaults after partial update — omitted opencode and claude fields remain unchanged
       value:
         - agentType: opencode
           displayName: opencode

@@ -10,6 +10,7 @@ import (
 	"github.com/vadimzharov/agenthive/internal/agentseeds"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -66,9 +67,9 @@ func TestMigrateLegacyAgentDefaults(t *testing.T) {
 	if actual != "example/claude:"+seedTag {
 		t.Fatalf("repository migration did not preserve tag: %q", actual)
 	}
-	gotCPU := d.Spec.Resources.Requests[corev1.ResourceCPU]
-	if got := gotCPU.String(); got != "1" {
-		t.Fatalf("cpu = %q", got)
+	resources, err := settings.GetAgentDefinitionResourceSettings(ctx, "opencode")
+	if err != nil || resources.RequestsCPU != "1" {
+		t.Fatalf("migrated resource defaults = %+v, err=%v", resources, err)
 	}
 	cm, err := kube.CoreV1().ConfigMaps(storeTestNS).Get(ctx, agentSettingsConfigMapName, metav1.GetOptions{})
 	if err != nil {
@@ -234,9 +235,74 @@ func TestMigrateLegacyOverridesTagOnlyAndResourceLimit(t *testing.T) {
 	if !strings.HasSuffix(d.Spec.Install.Image, ":v77") || originalTag == "v77" {
 		t.Fatalf("tag-only migration = %q", d.Spec.Install.Image)
 	}
-	gotLimit := d.Spec.Resources.Limits[corev1.ResourceMemory]
-	if got := gotLimit.String(); got != "7Gi" {
-		t.Fatalf("memory limit = %q", got)
+	resources, err := settings.GetAgentDefinitionResourceSettings(ctx, "opencode")
+	if err != nil || resources.LimitsMemory != "7Gi" {
+		t.Fatalf("migrated resource defaults = %+v, err=%v", resources, err)
+	}
+	if got := quantityText(d.Spec.Resources.Limits, corev1.ResourceMemory); got != "2Gi" {
+		t.Fatalf("legacy setting modified definition resource block: %q", got)
+	}
+}
+
+func TestMigrateDefinitionResourcesOnlyWhenOtherwiseUnedited(t *testing.T) {
+	ctx := context.Background()
+	scheme := runtime.NewScheme()
+	_ = v1alpha1.AddToScheme(scheme)
+	defs := ctrlfake.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(&v1alpha1.AgentDefinition{}).Build()
+	if err := agentseeds.SeedDefinitions(ctx, defs, storeTestNS); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"opencode", "claude"} {
+		var d v1alpha1.AgentDefinition
+		if err := defs.Get(ctx, types.NamespacedName{Namespace: storeTestNS, Name: id}, &d); err != nil {
+			t.Fatal(err)
+		}
+		if d.Spec.Resources.Requests == nil {
+			d.Spec.Resources.Requests = corev1.ResourceList{}
+		}
+		q := resource.MustParse("900m")
+		if id == "claude" {
+			q = resource.MustParse("800m")
+			d.Spec.Summary = "operator edit"
+		}
+		d.Spec.Resources.Requests[corev1.ResourceCPU] = q
+		if err := defs.Update(ctx, &d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	settings := NewAgentSettingsStore(fake.NewSimpleClientset(), storeTestNS)
+	settings.SetDefinitionClient(defs)
+	if err := settings.MigrateLegacyAgentDefaults(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var opencode, claude v1alpha1.AgentDefinition
+	if err := defs.Get(ctx, types.NamespacedName{Namespace: storeTestNS, Name: "opencode"}, &opencode); err != nil {
+		t.Fatal(err)
+	}
+	if err := defs.Get(ctx, types.NamespacedName{Namespace: storeTestNS, Name: "claude"}, &claude); err != nil {
+		t.Fatal(err)
+	}
+	seed, _ := agentseeds.CanonicalSeed("opencode")
+	if got := quantityText(opencode.Spec.Resources.Requests, corev1.ResourceCPU); got != quantityText(seed.Spec.Resources.Requests, corev1.ResourceCPU) {
+		t.Fatalf("opencode resource block not reset: %q", got)
+	}
+	resources, err := settings.GetAgentDefinitionResourceSettings(ctx, "opencode")
+	if err != nil || resources.RequestsCPU != "900m" {
+		t.Fatalf("opencode setting=%+v err=%v", resources, err)
+	}
+	if got := quantityText(claude.Spec.Resources.Requests, corev1.ResourceCPU); got != "800m" || claude.Spec.Summary != "operator edit" {
+		t.Fatalf("edited claude definition was changed: cpu=%q summary=%q", got, claude.Spec.Summary)
+	}
+	resources, err = settings.GetAgentDefinitionResourceSettings(ctx, "claude")
+	if err != nil || resources.RequestsCPU != "" {
+		t.Fatalf("edited claude resources unexpectedly migrated: %+v err=%v", resources, err)
+	}
+	if err := settings.MigrateLegacyAgentDefaults(ctx); err != nil {
+		t.Fatal(err)
+	}
+	resources, err = settings.GetAgentDefinitionResourceSettings(ctx, "opencode")
+	if err != nil || resources.RequestsCPU != "900m" {
+		t.Fatalf("second migration changed setting: %+v err=%v", resources, err)
 	}
 }
 

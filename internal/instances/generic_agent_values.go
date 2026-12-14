@@ -201,6 +201,7 @@ func (p *Provisioner) buildAgentValues(ctx context.Context, spec StoredSpec) (ma
 			interactive = map[string]interface{}{"kind": "terminal", "command": shellCommand(x.Command), "terminal": nil}
 		}
 	}
+	// #958: resolve the per-definition image override here, before the npm flow branches.
 	// npm definitions (#640): an init container installs the pinned CLI onto
 	// the data volume; its bin/ goes on PATH. The pod runs the base image.
 	var cli map[string]interface{}
@@ -237,14 +238,14 @@ func (p *Provisioner) buildAgentValues(ctx context.Context, spec StoredSpec) (ma
 	if len(resources.Requests) > 0 || len(resources.Limits) > 0 {
 		resourceValues := map[string]interface{}{}
 		if len(resources.Requests) > 0 {
-			requestValues := map[string]string{}
+			requestValues := map[string]interface{}{}
 			for name, q := range resources.Requests {
 				requestValues[string(name)] = q.String()
 			}
 			resourceValues["requests"] = requestValues
 		}
 		if len(resources.Limits) > 0 {
-			limitValues := map[string]string{}
+			limitValues := map[string]interface{}{}
 			for name, q := range resources.Limits {
 				limitValues[string(name)] = q.String()
 			}

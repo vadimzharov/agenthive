@@ -163,6 +163,98 @@ func TestSecurityPodLevelSeccomp(t *testing.T) {
 	}
 }
 
+func TestResourceDefaultsRenderInStatefulSetAndTaskJob(t *testing.T) {
+	for _, mode := range []string{"persistent", "task"} {
+		t.Run(mode, func(t *testing.T) {
+			p, _ := newTestProvisionerNP(t, "none", "open", "auto", false)
+			ctx := context.Background()
+			fleet := AgentDefinitionResources{RequestsCPU: "500m", RequestsMemory: "1Gi", LimitsCPU: "2", LimitsMemory: "3Gi"}
+			if err := p.agentSettings.SetDefinitionResourceDefaults(ctx, AgentOpenCode, fleet); err != nil {
+				t.Fatal(err)
+			}
+			spec := fullSpec()
+			spec.AgentType, spec.Mode = AgentOpenCode, mode
+			spec.WorkloadName = "opencode-01"
+			spec.ResourceRequestsMemory = "2Gi"
+			spec.ResourceRequestsCPU = ""
+			spec.ResourceLimitsMemory = ""
+			spec.ResourceLimitsCPU = "3"
+			inputs := renderInputs{harness: HarnessCapabilityImages{}, runtimeImage: RuntimeImage{Repository: "example/runtime", Tag: "test"}, builtinSkills: map[string]HarnessSkill{}}
+			capResources, err := p.agentSettings.GetHarnessCapabilityResources(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			inputs.capResources = capResources
+			values, err := p.buildValues(ctx, spec, inputs, "password", "browser-password", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			manifests := renderInstanceChart(t, values)
+			var got corev1.ResourceRequirements
+			found := false
+			for _, manifest := range manifests {
+				if mode == "persistent" && strings.Contains(manifest, "kind: StatefulSet") {
+					var sts appsv1.StatefulSet
+					if err := yaml.Unmarshal([]byte(manifest), &sts); err != nil {
+						t.Fatal(err)
+					}
+					got = sts.Spec.Template.Spec.Containers[0].Resources
+					found = true
+				}
+				if mode == "task" && strings.Contains(manifest, "kind: Job") && strings.Contains(manifest, "agenthive.io/role: agent") {
+					var job batchv1.Job
+					if err := yaml.Unmarshal([]byte(manifest), &job); err != nil {
+						t.Fatal(err)
+					}
+					got = job.Spec.Template.Spec.Containers[0].Resources
+					found = true
+				}
+			}
+			if !found {
+				t.Fatal("rendered agent workload not found")
+			}
+			for name, want := range map[corev1.ResourceName]string{corev1.ResourceCPU: "500m", corev1.ResourceMemory: "2Gi"} {
+				if actual := quantityText(got.Requests, name); actual != want {
+					t.Errorf("request %s=%q, want %q", name, actual, want)
+				}
+			}
+			for name, want := range map[corev1.ResourceName]string{corev1.ResourceCPU: "3", corev1.ResourceMemory: "3Gi"} {
+				if actual := quantityText(got.Limits, name); actual != want {
+					t.Errorf("limit %s=%q, want %q", name, actual, want)
+				}
+			}
+		})
+	}
+
+	p, _ := newTestProvisionerNP(t, "none", "open", "auto", false)
+	inputs := renderInputs{harness: HarnessCapabilityImages{}, runtimeImage: RuntimeImage{Repository: "example/runtime", Tag: "test"}, builtinSkills: map[string]HarnessSkill{}}
+	capResources, err := p.agentSettings.GetHarnessCapabilityResources(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	inputs.capResources = capResources
+	spec := fullSpec()
+	spec.AgentType, spec.Mode, spec.BrowserEnabled, spec.BuildkitEnabled = AgentOpenCode, "persistent", false, false
+	spec.WorkloadName = "opencode-01"
+	values, err := p.buildValues(context.Background(), spec, inputs, "password", "browser-password", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, manifest := range renderInstanceChart(t, values) {
+		if strings.Contains(manifest, "kind: StatefulSet") {
+			var sts appsv1.StatefulSet
+			if err := yaml.Unmarshal([]byte(manifest), &sts); err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := sts.Spec.Template.Spec.Containers[0].Resources.Limits[corev1.ResourceCPU]; ok {
+				t.Fatal("CPU limit should be absent when no layer supplies one")
+			}
+			return
+		}
+	}
+	t.Fatal("rendered StatefulSet not found")
+}
+
 // TestSecurityTokenAutomountDefault: without k8s-sandbox,
 // automountServiceAccountToken is false on StatefulSet and task Job pod specs.
 func TestSecurityTokenAutomountDefault(t *testing.T) {
