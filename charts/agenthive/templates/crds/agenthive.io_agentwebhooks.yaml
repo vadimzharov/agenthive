@@ -203,6 +203,23 @@ spec:
               authFailures:
                 format: int64
                 type: integer
+              duplicateKeys:
+                items:
+                  properties:
+                    agentId:
+                      type: string
+                    hash:
+                      type: string
+                    taskId:
+                      type: string
+                    time:
+                      format: date-time
+                      type: string
+                  required:
+                  - hash
+                  - time
+                  type: object
+                type: array
               history:
                 items:
                   properties:
@@ -248,6 +265,11 @@ spec:
               started:
                 format: int64
                 type: integer
+              startedTimes:
+                items:
+                  format: date-time
+                  type: string
+                type: array
             type: object
         required:
         - spec

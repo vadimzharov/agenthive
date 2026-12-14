@@ -244,6 +244,7 @@ var goldenRoutes = []struct {
 	{"POST /api/egress-presets/{name}/preview", admin, false},
 	{"GET /healthz", public, false},
 	{"GET /readyz", public, false},
+	{"POST /hooks/{id}", public, false},
 	{"GET /docs", public, false},
 	{"GET /docs/{path...}", public, false},
 	{"GET /api/version", public, false},
