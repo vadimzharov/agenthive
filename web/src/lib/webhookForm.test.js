@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { addWebhookAuthorFilter, nextWebhookVariableName, renameWebhookVariable, shouldRunWebhookPreview, shouldShowWebhookLoading, webhookFormToSpec, webhookToForm } from "./webhookForm.js";
+import { addWebhookAuthorFilter, nextWebhookVariableName, renameWebhookVariable, webhookVariablesForAPI, shouldRunWebhookPreview, shouldShowWebhookLoading, webhookFormToSpec, webhookToForm } from "./webhookForm.js";
 import { WEBHOOK_PRESETS } from "./webhookPresets.js";
 
 test("new webhook forms render before loading saved data", () => {
@@ -53,7 +53,7 @@ test("renameWebhookVariable keeps order and rewrites the prompt", () => {
   const { spec: out, error } = renameWebhookVariable(spec, "var1", " issue ");
   assert.equal(error, undefined);
   assert.deepEqual(Object.keys(out.variables), ["branch", "issue"]);
-  assert.deepEqual(out.variables.issue, { name: "issue", path: "issue.number" });
+  assert.deepEqual(out.variables.issue, { name: "var1", path: "issue.number" });
   assert.equal(out.prompt, "Fix #{{issue}} on {{branch}}; see {{issue}}.");
 });
 
@@ -63,4 +63,15 @@ test("renameWebhookVariable rejects invalid and duplicate names", () => {
   assert.match(renameWebhookVariable(spec, "a", "has-dash").error, /letter first/);
   assert.match(renameWebhookVariable(spec, "a", "b").error, /already exists/);
   assert.equal(renameWebhookVariable(spec, "a", "a").spec, spec);
+});
+
+test("variables sent to the API carry only server fields", () => {
+  const form = { var1: { name: "var1", path: "env", type: "choice", values: ["dev", "prod"], pattern: "", default: "" }, build: { path: "n", type: "number", values: [], pattern: "x", default: "" }, tag: { path: "t", type: "pattern", values: ["a"], pattern: "[a-z]+", default: "v1" } };
+  assert.deepEqual(webhookVariablesForAPI(form), {
+    var1: { path: "env", type: "choice", values: ["dev", "prod"] },
+    build: { path: "n", type: "number" },
+    tag: { path: "t", type: "pattern", pattern: "[a-z]+", default: "v1" },
+  });
+  const spec = webhookFormToSpec({ name: "h", variables: form }, "generate", "");
+  assert.equal(Object.values(spec.variables).some((v) => "name" in v), false);
 });

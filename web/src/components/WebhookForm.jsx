@@ -11,7 +11,7 @@ import { WebhookSecretDialog } from "./WebhookSecretDialog";
 import { api } from "../lib/api";
 import { WEBHOOK_PRESETS } from "../lib/webhookPresets";
 import { cn } from "../lib/utils";
-import { addWebhookAuthorFilter, nextWebhookVariableName, renameWebhookVariable, shouldRunWebhookPreview, shouldShowWebhookLoading, webhookFormToSpec, webhookToForm } from "../lib/webhookForm";
+import { addWebhookAuthorFilter, nextWebhookVariableName, renameWebhookVariable, webhookVariablesForAPI, shouldRunWebhookPreview, shouldShowWebhookLoading, webhookFormToSpec, webhookToForm } from "../lib/webhookForm";
 
 const AUTH_TYPES = [
   { value: "hmac-sha256", label: "HMAC-SHA256" },
@@ -31,7 +31,7 @@ const TARGET_TYPES = [
 ];
 
 const EMPTY_FILTER = { header: "", path: "", in: [], notIn: [] };
-const EMPTY_VARIABLE = { name: "", path: "", type: "number", values: [], pattern: "", default: "" };
+const EMPTY_VARIABLE = { path: "", type: "number", values: [], pattern: "", default: "" };
 
 function OptionSelect({ value, onChange, options }) {
   return (
@@ -153,7 +153,7 @@ export function WebhookForm({ webhookId, user, onNavigate, onCreated }) {
   const addVariable = useCallback(() => {
     setSpec((prev) => {
       const name = nextWebhookVariableName(prev.variables);
-      const vars = { ...prev.variables, [name]: { ...EMPTY_VARIABLE, name } };
+      const vars = { ...prev.variables, [name]: { ...EMPTY_VARIABLE } };
       return { ...prev, variables: vars };
     });
   }, []);
@@ -248,7 +248,7 @@ export function WebhookForm({ webhookId, user, onNavigate, onCreated }) {
           enabled: true,
           auth: spec.auth,
           filters: spec.filters,
-          variables: spec.variables,
+          variables: webhookVariablesForAPI(spec.variables),
           prompt: spec.prompt,
           target: spec.target,
           duplicates: spec.duplicates,

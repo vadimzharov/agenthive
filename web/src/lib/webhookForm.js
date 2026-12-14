@@ -18,9 +18,26 @@ export function webhookToForm(webhook) {
   };
 }
 
+// webhookVariablesForAPI keeps only the fields the server accepts for a
+// variable (api/v1alpha1 AgentWebhookVariable). The server rejects unknown
+// fields, so form-only state such as a variable's name must not be sent:
+// the name is the map key.
+export function webhookVariablesForAPI(variables) {
+  const out = {};
+  for (const [key, v] of Object.entries(variables || {})) {
+    const clean = { path: v.path || "", type: v.type || "number" };
+    if (v.type === "choice" && v.values?.length) clean.values = v.values;
+    if (v.type === "pattern" && v.pattern) clean.pattern = v.pattern;
+    if (v.default) clean.default = v.default;
+    out[key] = clean;
+  }
+  return out;
+}
+
 export function webhookFormToSpec(spec, secretMode, pasteSecret) {
   return {
     ...spec,
+    variables: webhookVariablesForAPI(spec.variables),
     generateSecret: secretMode === "generate",
     ...(secretMode === "paste" && pasteSecret ? { secret: pasteSecret } : {}),
   };
@@ -68,7 +85,7 @@ export function renameWebhookVariable(spec, oldName, newName) {
   }
   const variables = {};
   for (const [key, value] of Object.entries(spec.variables || {})) {
-    if (key === oldName) variables[name] = { ...value, name };
+    if (key === oldName) variables[name] = value;
     else variables[key] = value;
   }
   const prompt = (spec.prompt || "").split(`{{${oldName}}}`).join(`{{${name}}}`);
