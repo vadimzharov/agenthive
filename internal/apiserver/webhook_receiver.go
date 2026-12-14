@@ -399,17 +399,7 @@ func (s *Server) startWebhookTemplateTask(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusServiceUnavailable, errors.New("webhook capacity is unavailable"))
 		return
 	}
-	running := 0
-	for _, inst := range list.Items {
-		if !webhookAgentFinished(inst) {
-			running++
-		}
-	}
-	for _, started := range recent.starts {
-		if time.Since(started) < time.Minute {
-			running++
-		}
-	}
+	running := webhookRunningAgentCount(list.Items, recent.starts, time.Now())
 	if running >= int(target.MaxRunning) {
 		s.recordWebhook(ctx, webhookID, "rejected", "webhook capacity reached", variables, "", "", false)
 		writeError(w, http.StatusServiceUnavailable, errors.New("webhook task-agent capacity reached"))
@@ -443,6 +433,21 @@ func (s *Server) startWebhookTemplateTask(w http.ResponseWriter, r *http.Request
 		}
 	})
 	writeJSON(w, http.StatusAccepted, webhookResponse{Result: "started", AgentID: created.Spec.ID})
+}
+
+func webhookRunningAgentCount(instancesList []v1alpha1.AgentInstance, recentStarts []time.Time, now time.Time) int {
+	running := 0
+	for _, inst := range instancesList {
+		if !webhookAgentFinished(inst) {
+			running++
+		}
+	}
+	for _, started := range recentStarts {
+		if now.Sub(started) >= 0 && now.Sub(started) < time.Minute {
+			running++
+		}
+	}
+	return running
 }
 
 func webhookAgentFinished(instance v1alpha1.AgentInstance) bool {

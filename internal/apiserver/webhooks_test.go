@@ -314,6 +314,19 @@ func TestWebhookTemplateCreateFailureStatus(t *testing.T) {
 	}
 }
 
+func TestWebhookCapacityCountsRecentStartsWhenReaderIsStale(t *testing.T) {
+	now := time.Now()
+	// The uncached list has not observed the instance from the first start yet.
+	var staleList []v1alpha1.AgentInstance
+	starts := []time.Time{now.Add(-10 * time.Second)}
+	if got := webhookRunningAgentCount(staleList, starts, now); got != 1 {
+		t.Fatalf("running=%d after first start with stale reader, want 1", got)
+	}
+	if got := webhookRunningAgentCount(staleList, append(starts, now), now); got != 2 {
+		t.Fatalf("running=%d after second start, want 2", got)
+	}
+}
+
 func TestWebhookWarnings(t *testing.T) {
 	s := webhookTestServer(t)
 	s.addInstance(t, "alice-agent", "bcdfghjklmnp", "local:alice")
