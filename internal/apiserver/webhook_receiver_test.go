@@ -168,6 +168,42 @@ func TestWebhookUnknownIDsDoNotAllocateAuthFailureState(t *testing.T) {
 	}
 }
 
+func TestWebhookReceiverUnavailableInNoneModeThroughMux(t *testing.T) {
+	s := webhookTestServer(t)
+	s.authMode = AuthModeNone
+	req := httptest.NewRequest(http.MethodPost, "/hooks/no-auth", strings.NewReader(`{}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status=%d want 404", rec.Code)
+	}
+}
+
+func TestWebhookHistoryAndIgnoredStatusCaps(t *testing.T) {
+	s := webhookTestServer(t)
+	const id = "wh-status-caps"
+	obj := &v1alpha1.AgentWebhook{ObjectMeta: metav1.ObjectMeta{Name: id, Namespace: ownershipTestNS}}
+	if err := s.templateClient.Create(context.Background(), obj); err != nil {
+		t.Fatal(err)
+	}
+	rows := make([]v1alpha1.AgentWebhookIgnoredDelivery, 12)
+	for i := range rows {
+		rows[i] = v1alpha1.AgentWebhookIgnoredDelivery{Filter: int32(i), Value: fmt.Sprint(i)}
+	}
+	s.flushCoalescedWebhookStatus(context.Background(), id, 0, rows)
+	for i := 0; i < 55; i++ {
+		s.recordWebhook(context.Background(), id, "rejected", fmt.Sprint(i), nil, "", "", false)
+	}
+	stored := &v1alpha1.AgentWebhook{}
+	if err := s.templateClient.Get(context.Background(), types.NamespacedName{Namespace: ownershipTestNS, Name: id}, stored); err != nil {
+		t.Fatal(err)
+	}
+	if len(stored.Status.Ignored) != 10 || len(stored.Status.History) != 50 {
+		t.Fatalf("ignored=%d history=%d", len(stored.Status.Ignored), len(stored.Status.History))
+	}
+}
+
 type webhookTaskStarterFunc func(context.Context, string, instances.TaskRequest) (instances.TaskRecord, error)
 
 func (f webhookTaskStarterFunc) StartTask(ctx context.Context, id string, req instances.TaskRequest) (instances.TaskRecord, error) {
