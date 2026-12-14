@@ -1,6 +1,6 @@
 # Webhook definitions
 
-The webhook API manages saved definitions that can later start agent work from an external event. This release provides definition management and a dry-run endpoint; event delivery is planned for #965.
+The webhook API manages saved definitions and receives signed events that start work on a persistent agent.
 
 ## Authentication and access
 
@@ -43,3 +43,62 @@ The test request has `headers` and a sample JSON object in `payload`. It returns
 Name collisions and the limit of 20 definitions per owner return `409`. Invalid definitions and invalid target settings return `422`. A caller who cannot access a definition receives `404`; an administrator attempting a forbidden change to another owner's definition receives `403`.
 
 See the [interactive API reference](../index.md) for complete request schemas and responses. The API audit log records webhook actions with the definition ID, actor, status, and reason; it excludes request bodies, headers, and secret values.
+
+## Deliver an event
+
+Send the exact JSON bytes that you sign to `POST /hooks/{id}` with
+`Content-Type: application/json`. The URL contains the webhook ID, never its
+secret. The receiver verifies the raw body before parsing it. Requests are
+limited to 1 MiB and must finish reading within 10 seconds. In `auth.mode=none`,
+the endpoint returns `404`.
+
+The response is `202` with `result: started` and agent/task IDs when queued;
+`200` with `result: ignored` when filters do not match; or `200` with
+`result: duplicate` and the first task IDs for a duplicate. Failures use
+`400` for invalid JSON, `401` for missing/invalid credentials, `403` for a
+disabled definition, `408` for a body read timeout, `413` for an oversized
+body, `415` for another content type, `422` for invalid variables, `429` for
+the hourly limit, `409` when the owner's current rights or target changed,
+and `503` when the target cannot accept work.
+
+For these examples, set `URL`, `ID`, and `SECRET` to the saved endpoint
+values. `body.json` must contain the exact bytes sent:
+
+```sh
+printf '%s' '{"issue":{"number":42}}' > body.json
+```
+
+For `hmac-sha256` with hex encoding and no prefix:
+
+```sh
+SIG=$(openssl dgst -sha256 -hmac "$SECRET" body.json | awk '{print $2}')
+curl -X POST "$URL/hooks/$ID" -H 'Content-Type: application/json' \
+  -H "X-Webhook-Signature: $SIG" --data-binary @body.json
+```
+
+For `token`, configure the definition header as `X-Webhook-Token` and its
+prefix as `Bearer ` (or leave the prefix empty):
+
+```sh
+curl -X POST "$URL/hooks/$ID" -H 'Content-Type: application/json' \
+  -H "X-Webhook-Token: Bearer $SECRET" --data-binary @body.json
+```
+
+For `standard-webhooks`, the secret is `whsec_` followed by base64. The
+signature covers `webhook-id.timestamp.rawBody`, and the timestamp must be
+within five minutes:
+
+```sh
+WH_ID=$(openssl rand -hex 16)
+TS=$(date +%s)
+KEY_HEX=$(printf '%s' "${SECRET#whsec_}" | openssl base64 -d -A | od -An -tx1 | tr -d ' \n')
+SIG=$({ printf '%s.%s.' "$WH_ID" "$TS"; cat body.json; } | \
+  openssl dgst -sha256 -mac HMAC -macopt hexkey:"$KEY_HEX" -binary | openssl base64 -A)
+curl -X POST "$URL/hooks/$ID" -H 'Content-Type: application/json' \
+  -H "webhook-id: $WH_ID" -H "webhook-timestamp: $TS" \
+  -H "webhook-signature: v1,$SIG" --data-binary @body.json
+```
+
+Delivery history contains safe outcomes, validated variable values, and task
+links. It never stores the request body, signature, duplicate key, or secret.
+Only started deliveries count toward duplicate suppression and `maxPerHour`.

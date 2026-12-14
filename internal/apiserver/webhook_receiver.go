@@ -1,7 +1,6 @@
 package apiserver
 
 import (
-	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -28,6 +27,10 @@ import (
 
 const webhookBodyLimit = 1 << 20
 
+type webhookTaskStarter interface {
+	StartTask(context.Context, string, instances.TaskRequest) (instances.TaskRecord, error)
+}
+
 type webhookResponse struct {
 	Result  string `json:"result"`
 	Reason  string `json:"reason,omitempty"`
@@ -43,6 +46,37 @@ func deliveryOutcome(status int) string {
 		return "ignored or duplicate"
 	default:
 		return "rejected"
+	}
+}
+
+func deliveryAuditReason(status int) string {
+	switch status {
+	case 200:
+		return "delivery ignored or duplicate"
+	case 202:
+		return "task queued"
+	case 400:
+		return "invalid JSON body"
+	case 401:
+		return "invalid webhook credentials"
+	case 403:
+		return "webhook disabled"
+	case 408:
+		return "request body read timed out"
+	case 409:
+		return "owner rights or target unavailable"
+	case 413:
+		return "request body too large"
+	case 415:
+		return "unsupported content type"
+	case 422:
+		return "webhook variables rejected"
+	case 429:
+		return "webhook rate limit exceeded"
+	case 503:
+		return "target unavailable"
+	default:
+		return "delivery rejected"
 	}
 }
 
@@ -64,7 +98,7 @@ func (s *Server) handleWebhookDelivery(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	controller := http.NewResponseController(w)
-	_ = controller.SetReadDeadline(time.Now().Add(10 * time.Second))
+	_ = controller.SetReadDeadline(time.Now().Add(6 * time.Second))
 	r.Body = http.MaxBytesReader(w, r.Body, webhookBodyLimit)
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
@@ -80,7 +114,7 @@ func (s *Server) handleWebhookDelivery(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 415, errors.New("Content-Type must be application/json"))
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
 	id := r.PathValue("id")
 	obj := &v1alpha1.AgentWebhook{}
@@ -105,9 +139,7 @@ func (s *Server) handleWebhookDelivery(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var payload map[string]any
-	dec := json.NewDecoder(bytes.NewReader(body))
-	dec.UseNumber()
-	if err := dec.Decode(&payload); err != nil || payload == nil {
+	if err := json.Unmarshal(body, &payload); err != nil || payload == nil {
 		s.recordWebhook(ctx, id, "rejected", "body must be a JSON object", nil, "", "", false)
 		writeError(w, 400, errors.New("body must be a JSON object"))
 		return
@@ -123,16 +155,13 @@ func (s *Server) handleWebhookDelivery(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !matched {
+		ignored := make([]v1alpha1.AgentWebhookIgnoredDelivery, 0, len(outcomes))
 		for _, o := range outcomes {
 			if !o.Matched {
-				_ = s.mutateWebhookStatus(ctx, id, func(st *v1alpha1.AgentWebhookStatus) {
-					st.Ignored = append(st.Ignored, v1alpha1.AgentWebhookIgnoredDelivery{Time: metav1.Now(), Filter: int32(o.Index), Value: o.Value})
-					if len(st.Ignored) > 10 {
-						st.Ignored = st.Ignored[len(st.Ignored)-10:]
-					}
-				})
+				ignored = append(ignored, v1alpha1.AgentWebhookIgnoredDelivery{Time: metav1.Now(), Filter: int32(o.Index), Value: o.Value})
 			}
 		}
+		s.coalesceWebhookStatus(ctx, id, 0, ignored)
 		if target != nil {
 			target.reason = "delivery ignored"
 		}
@@ -142,6 +171,12 @@ func (s *Server) handleWebhookDelivery(w http.ResponseWriter, r *http.Request) {
 	lock := s.webhookLock(id)
 	lock.Lock()
 	defer lock.Unlock()
+	// A concurrent delivery may have committed while this request waited.
+	// Re-fetch status under the per-webhook lock before duplicate/rate checks.
+	if err := s.templateClient.Get(ctx, types.NamespacedName{Namespace: s.definitionNS, Name: id}, obj); err != nil {
+		writeError(w, 503, errors.New("webhook state is unavailable"))
+		return
+	}
 	key, hasKey := webhookDuplicateKey(obj.Spec.Duplicates, r.Header, body)
 	if hasKey {
 		for _, old := range obj.Status.DuplicateKeys {
@@ -169,7 +204,16 @@ func (s *Server) handleWebhookDelivery(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 429, errors.New("webhook rate limit exceeded"))
 		return
 	}
-	ownerRole := s.webhookOwnerRole(obj.Spec.Owner)
+	var roleResolver subjectRoleResolver
+	if s.localAuth != nil {
+		roleResolver = s.localAuth
+	}
+	ownerRole, ownerExists := resolveOwnerRole(s.authMode, obj.Spec.Owner, "", "", false, roleResolver, s.configuredAdminUsers)
+	if !ownerExists {
+		s.recordWebhook(ctx, id, "rejected", "webhook owner no longer exists", values, "", "", false)
+		writeError(w, 409, errors.New("webhook owner is no longer available"))
+		return
+	}
 	specs, err := s.provisioner.Specs(ctx)
 	if err != nil {
 		s.recordWebhook(ctx, id, "rejected", "target unavailable", values, "", "", false)
@@ -198,7 +242,11 @@ func (s *Server) handleWebhookDelivery(w http.ResponseWriter, r *http.Request) {
 		repos[i] = instances.RepoSpec{URL: v.URL, Ref: v.Branch}
 	}
 	taskCtx := instances.WithActor(ctx, "webhook:"+id)
-	record, err := s.provisioner.StartTask(taskCtx, obj.Spec.Target.Agent.ID, instances.TaskRequest{Instructions: prompt, Repos: repos, TimeoutSeconds: int(obj.Spec.Target.Agent.TimeoutSeconds)})
+	starter := webhookTaskStarter(s.provisioner)
+	if s.webhookTaskStarter != nil {
+		starter = s.webhookTaskStarter
+	}
+	record, err := starter.StartTask(taskCtx, obj.Spec.Target.Agent.ID, instances.TaskRequest{Instructions: prompt, Repos: repos, TimeoutSeconds: int(obj.Spec.Target.Agent.TimeoutSeconds)})
 	if err != nil {
 		s.recordWebhook(ctx, id, "rejected", "target could not accept task", values, "", "", false)
 		writeError(w, 503, errors.New("target could not accept task"))
@@ -233,13 +281,23 @@ func (s *Server) handleWebhookDelivery(w http.ResponseWriter, r *http.Request) {
 }
 
 func verifyWebhookSignature(auth v1alpha1.AgentWebhookAuth, secret string, h http.Header, body []byte, now time.Time) bool {
-	value := strings.TrimSpace(h.Get(auth.Header))
+	headerName := auth.Header
+	if auth.Type == "standard-webhooks" {
+		headerName = "webhook-signature"
+	}
+	value := strings.TrimSpace(h.Get(headerName))
 	if value == "" || secret == "" {
 		return false
 	}
 	switch auth.Type {
 	case "token":
-		return hmac.Equal([]byte(strings.TrimPrefix(value, auth.Prefix)), []byte(secret))
+		if auth.Prefix != "" {
+			if !strings.HasPrefix(value, auth.Prefix) {
+				return false
+			}
+			value = strings.TrimPrefix(value, auth.Prefix)
+		}
+		return hmac.Equal([]byte(value), []byte(secret))
 	case "hmac-sha256":
 		mac := hmac.New(sha256.New, []byte(secret))
 		mac.Write(body)
@@ -256,6 +314,9 @@ func verifyWebhookSignature(auth v1alpha1.AgentWebhookAuth, secret string, h htt
 		}
 		key := strings.TrimPrefix(secret, "whsec_")
 		decoded, e := base64.StdEncoding.DecodeString(key)
+		if e != nil {
+			decoded, e = base64.RawStdEncoding.DecodeString(key)
+		}
 		if e != nil {
 			return false
 		}
@@ -314,10 +375,86 @@ func countRecentWebhookStarts(v []metav1.Time, now time.Time) int {
 	return n
 }
 func (s *Server) authFailure(ctx context.Context, id string) {
+	s.coalesceWebhookStatus(ctx, id, 1, nil)
+}
+
+// coalesceWebhookStatus batches auth-only and ignored-delivery status writes
+// to at most one update per webhook every ten seconds.
+func (s *Server) coalesceWebhookStatus(ctx context.Context, id string, authFailures int64, ignored []v1alpha1.AgentWebhookIgnoredDelivery) {
+	s.webhookCoalesceMu.Lock()
+	if s.webhookPendingAuth == nil {
+		s.webhookPendingAuth = map[string]int64{}
+	}
+	if s.webhookPendingIgnored == nil {
+		s.webhookPendingIgnored = map[string][]v1alpha1.AgentWebhookIgnoredDelivery{}
+	}
+	if s.webhookLastStatusWrite == nil {
+		s.webhookLastStatusWrite = map[string]time.Time{}
+	}
+	if s.webhookFlushScheduled == nil {
+		s.webhookFlushScheduled = map[string]bool{}
+	}
+	s.webhookPendingAuth[id] += authFailures
+	s.webhookPendingIgnored[id] = append(s.webhookPendingIgnored[id], ignored...)
+	delay := 10*time.Second - time.Since(s.webhookLastStatusWrite[id])
+	if s.webhookLastStatusWrite[id].IsZero() || delay <= 0 {
+		auth, rows := s.takeCoalescedWebhookStatusLocked(id)
+		s.webhookLastStatusWrite[id] = time.Now()
+		s.webhookFlushScheduled[id] = false
+		s.webhookCoalesceMu.Unlock()
+		s.flushCoalescedWebhookStatus(ctx, id, auth, rows)
+		return
+	}
+	if !s.webhookFlushScheduled[id] {
+		s.webhookFlushScheduled[id] = true
+		time.AfterFunc(delay, func() { s.flushScheduledWebhookStatus(id) })
+	}
+	s.webhookCoalesceMu.Unlock()
+}
+
+func (s *Server) takeCoalescedWebhookStatusLocked(id string) (int64, []v1alpha1.AgentWebhookIgnoredDelivery) {
+	auth, rows := s.webhookPendingAuth[id], s.webhookPendingIgnored[id]
+	delete(s.webhookPendingAuth, id)
+	delete(s.webhookPendingIgnored, id)
+	return auth, rows
+}
+
+func (s *Server) flushScheduledWebhookStatus(id string) {
+	s.webhookCoalesceMu.Lock()
+	s.webhookFlushScheduled[id] = false
+	if s.webhookPendingAuth[id] == 0 && len(s.webhookPendingIgnored[id]) == 0 {
+		s.webhookCoalesceMu.Unlock()
+		return
+	}
+	delay := 10*time.Second - time.Since(s.webhookLastStatusWrite[id])
+	if delay > 0 {
+		s.webhookFlushScheduled[id] = true
+		time.AfterFunc(delay, func() { s.flushScheduledWebhookStatus(id) })
+		s.webhookCoalesceMu.Unlock()
+		return
+	}
+	auth, rows := s.takeCoalescedWebhookStatusLocked(id)
+	s.webhookLastStatusWrite[id] = time.Now()
+	s.webhookCoalesceMu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	s.flushCoalescedWebhookStatus(ctx, id, auth, rows)
+}
+
+func (s *Server) flushCoalescedWebhookStatus(ctx context.Context, id string, auth int64, rows []v1alpha1.AgentWebhookIgnoredDelivery) {
+	if auth == 0 && len(rows) == 0 {
+		return
+	}
 	_ = s.mutateWebhookStatus(ctx, id, func(st *v1alpha1.AgentWebhookStatus) {
-		st.AuthFailures++
-		now := metav1.Now()
-		st.LastAuthFailure = &now
+		if auth > 0 {
+			st.AuthFailures += auth
+			now := metav1.Now()
+			st.LastAuthFailure = &now
+		}
+		st.Ignored = append(st.Ignored, rows...)
+		if len(st.Ignored) > 10 {
+			st.Ignored = st.Ignored[len(st.Ignored)-10:]
+		}
 	})
 }
 func (s *Server) recordWebhook(ctx context.Context, id, result, reason string, values map[string]string, agent, task string, started bool) {

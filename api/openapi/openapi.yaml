@@ -4584,6 +4584,41 @@ paths:
       parameters: [{name: id, in: path, required: true, schema: {type: string}}]
       requestBody: {required: true, description: Sample headers and a JSON body in payload, content: {application/json: {schema: {type: object, required: [payload], properties: {headers: {type: object, additionalProperties: {type: string}}, payload: {type: object, additionalProperties: true}}}}}}
       responses: {"200": {description: "Filter outcomes, values and rendered prompt"}, "400": {description: Invalid JSON or non-object payload}, "422": {description: Invalid or missing variable values}}
+  /hooks/{id}:
+    post:
+      operationId: deliverWebhook
+      x-agenthive-access-level: public
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Deliver a signed event to a webhook
+      description: Verifies the configured credential against the exact raw request body before parsing JSON. Returns 404 when auth.mode is none.
+      tags: [Webhooks]
+      security: []
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - {name: X-Webhook-Signature, in: header, required: false, schema: {type: string}, description: Configured HMAC header.}
+        - {name: X-Webhook-Token, in: header, required: false, schema: {type: string}, description: Configured token header.}
+        - {name: webhook-id, in: header, required: false, schema: {type: string}}
+        - {name: webhook-timestamp, in: header, required: false, schema: {type: string}}
+        - {name: webhook-signature, in: header, required: false, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: true}
+      responses:
+        "200": {description: Ignored by filters or a duplicate event.}
+        "202": {description: Task queued on the persistent agent.}
+        "400": {description: Invalid JSON object.}
+        "401": {description: Unknown webhook or invalid credentials.}
+        "403": {description: Webhook disabled.}
+        "404": {description: Webhooks unavailable in auth.mode none.}
+        "408": {description: Request body read timed out.}
+        "409": {description: Owner rights or target are no longer valid.}
+        "413": {description: Request body exceeds 1 MiB.}
+        "415": {description: Content-Type must be application/json.}
+        "422": {description: Webhook variables failed validation.}
+        "429": {description: maxPerHour limit reached.}
+        "503": {description: Target agent cannot accept work.}
   /api/templates:
     get:
       operationId: listTemplates

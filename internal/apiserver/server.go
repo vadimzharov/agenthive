@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/vadimzharov/agenthive/api/openapi"
+	v1alpha1 "github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/apikeys"
 	"github.com/vadimzharov/agenthive/internal/credentials"
 	"github.com/vadimzharov/agenthive/internal/imagebuilds"
@@ -38,6 +39,7 @@ import (
 
 type Server struct {
 	provisioner            *instances.Provisioner
+	webhookTaskStarter     webhookTaskStarter
 	sessionCommandExecutor sessionCommandExecutor
 	uploadFile             instanceFileUploader
 	creds                  *credentials.Manager
@@ -95,14 +97,19 @@ type Server struct {
 
 	// Cached webauth session cookies for each instance's browser
 	// sidecar, keyed by instance name -- see browser.go.
-	browserAuthMu   sync.Mutex
-	browserAuth     map[string]browserAuthEntry
-	sessionsLocksMu sync.Mutex
-	webhookLocksMu  sync.Mutex
-	webhookLocks    map[string]*sync.Mutex
-	sessionsLocks   map[string]*sync.Mutex
-	readWaits       waitLimiter
-	instanceWaitHub instanceWaitHub
+	browserAuthMu          sync.Mutex
+	browserAuth            map[string]browserAuthEntry
+	sessionsLocksMu        sync.Mutex
+	webhookLocksMu         sync.Mutex
+	webhookLocks           map[string]*sync.Mutex
+	webhookCoalesceMu      sync.Mutex
+	webhookPendingAuth     map[string]int64
+	webhookPendingIgnored  map[string][]v1alpha1.AgentWebhookIgnoredDelivery
+	webhookLastStatusWrite map[string]time.Time
+	webhookFlushScheduled  map[string]bool
+	sessionsLocks          map[string]*sync.Mutex
+	readWaits              waitLimiter
+	instanceWaitHub        instanceWaitHub
 }
 
 var openAPISpecOnce sync.Once

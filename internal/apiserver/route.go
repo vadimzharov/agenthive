@@ -44,6 +44,7 @@ func (s *Server) routeRaw(pattern string, level AccessLevel, handler http.Handle
 // routeWebhookReceiver registers the signed sender-facing endpoint. Its
 // credentials are verified by the handler against the exact raw body.
 func (s *Server) routeWebhookReceiver(pattern string, handler http.HandlerFunc) {
+	s.routeEntries = append(s.routeEntries, routeEntry{pattern: pattern, level: public, handler: handler})
 	s.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 		if s.authMode == AuthModeNone {
 			writeError(w, http.StatusNotFound, errors.New("not found"))
@@ -60,9 +61,12 @@ func (s *Server) routeWebhookReceiver(pattern string, handler http.HandlerFunc) 
 			rec := AuditRecord{RequestID: requestIDFromContext(ctx), Client: r.RemoteAddr, Action: "webhook.delivery", Status: cw.status}
 			rec.Actor.Subject, rec.Actor.Role, rec.Actor.Via = "webhook:"+id, "webhook", "webhook"
 			rec.Target.Kind, rec.Target.ID = "webhook", strings.TrimPrefix(id, "wh-")
+			rec.Reason = deliveryAuditReason(cw.status)
 			if target := resourceTargetFromContext(ctx); target != nil {
 				rec.Target.Owner = target.owner
-				rec.Reason = target.reason
+				if target.reason != "" {
+					rec.Reason = target.reason
+				}
 			}
 			s.auditLogger.Log(rec)
 		}
@@ -73,6 +77,8 @@ type webhookAuditResponseWriter struct {
 	http.ResponseWriter
 	status int
 }
+
+func (w *webhookAuditResponseWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 func (w *webhookAuditResponseWriter) WriteHeader(status int) {
 	w.status = status

@@ -79,7 +79,7 @@ func webhookTestServer(t *testing.T) *ownershipTestServer {
 	if err := corev1.AddToScheme(scheme); err != nil {
 		t.Fatal(err)
 	}
-	s.SetTemplateClient(fake.NewClientBuilder().WithScheme(scheme).Build(), ownershipTestNS)
+	s.SetTemplateClient(fake.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(&v1alpha1.AgentWebhook{}).Build(), ownershipTestNS)
 	s.authMode = AuthModeLocal
 	s.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:alice", Role: "user", Via: "local"}}
 	return s
@@ -462,7 +462,7 @@ func TestWebhookSecretSentinelLifecycle(t *testing.T) {
 
 func TestWebhookRoutesAreHiddenWhenAuthDisabled(t *testing.T) {
 	s := newOwnershipTestServer(t)
-	for _, tc := range []struct{ method, path string }{{"GET", "/api/webhooks"}, {"POST", "/api/webhooks"}, {"GET", "/api/webhooks/id"}, {"PUT", "/api/webhooks/id"}, {"DELETE", "/api/webhooks/id"}, {"POST", "/api/webhooks/id/test"}, {"POST", "/api/webhooks/id/rotate-secret"}} {
+	for _, tc := range []struct{ method, path string }{{"GET", "/api/webhooks"}, {"POST", "/api/webhooks"}, {"GET", "/api/webhooks/id"}, {"PUT", "/api/webhooks/id"}, {"DELETE", "/api/webhooks/id"}, {"POST", "/api/webhooks/id/test"}, {"POST", "/api/webhooks/id/rotate-secret"}, {"POST", "/hooks/id"}} {
 		rec := httptest.NewRecorder()
 		s.mux.ServeHTTP(rec, httptest.NewRequest(tc.method, tc.path, nil))
 		if rec.Code != http.StatusNotFound {
