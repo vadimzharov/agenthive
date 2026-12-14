@@ -1,9 +1,11 @@
 package instances
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"helm.sh/helm/v3/pkg/chart/loader"
 	"helm.sh/helm/v3/pkg/chartutil"
@@ -32,6 +34,32 @@ func TestWebhookInstanceMetadataRoundTrip(t *testing.T) {
 	}
 	if response["webhookId"] != want.WebhookID || strings.Contains(string(encoded), "taskTimeoutSeconds") {
 		t.Fatalf("unexpected public instance fields: %s", encoded)
+	}
+}
+
+func TestWebhookSweepCompletesFailedProvisioning(t *testing.T) {
+	ctx := context.Background()
+	p, _ := newTestProvisionerNP(t, "none", "open", "auto", false)
+	spec := StoredSpec{ID: "bcdfghjklmnp", Name: "webhook-task", Namespace: "hive-bcdfghjklmnp", Owner: "local:alice", Mode: "task", TaskStatus: "Running", WebhookID: "wh-test"}
+	if err := p.store.Reserve(ctx, spec, "request"); err != nil {
+		t.Fatal(err)
+	}
+	cr, err := p.store.GetCR(ctx, spec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cr.Status.Phase = "Failed"
+	if _, err := p.store.updateStatus(ctx, cr); err != nil {
+		t.Fatal(err)
+	}
+	finishedAt := time.Now().UTC()
+	p.SweepWebhookAgents(ctx, spec.WebhookID, finishedAt)
+	got, err := p.store.GetByID(ctx, spec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.TaskStatus != "Failed" || got.TaskCompletedAt == nil || !got.TaskCompletedAt.Equal(finishedAt) {
+		t.Fatalf("failed provisioning was not completed for retention: status=%q completedAt=%v", got.TaskStatus, got.TaskCompletedAt)
 	}
 }
 
