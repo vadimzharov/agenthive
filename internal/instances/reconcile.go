@@ -13,6 +13,7 @@ import (
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	apiMeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/util/workqueue"
@@ -135,6 +136,38 @@ func (r *instanceReconciler) Reconcile(ctx context.Context, req reconcile.Reques
 	if st.CreatedAt == nil && request != "" {
 		if age := time.Since(cr.CreationTimestamp.Time); age < uninitializedGrace {
 			return reconcile.Result{RequeueAfter: time.Second}, nil
+		}
+		// A restored record has no status, but its namespace may still hold
+		// the agent created by the original record. Adopt only that namespace.
+		ns, nsErr := p.k8s.CoreV1().Namespaces().Get(ctx, cr.Spec.Namespace, metav1.GetOptions{})
+		if nsErr != nil && !apierrors.IsNotFound(nsErr) {
+			return reconcile.Result{}, nsErr
+		}
+		if nsErr == nil && ns.DeletionTimestamp != nil {
+			return reconcile.Result{RequeueAfter: namespaceGoneRequeue}, nil
+		}
+		if nsErr == nil && ns.Labels[instanceIDLabel] == cr.Name {
+			log.Printf("controller: instance %q (%s): adopting the existing namespace of a re-created record", cr.Spec.Name, cr.Name)
+			created := cr.CreationTimestamp
+			sandboxNamespace := ""
+			spec := crToSpec(cr)
+			if spec.K8sSandboxEnabled {
+				if sandbox, getErr := p.k8s.CoreV1().Namespaces().Get(ctx, spec.sandboxNamespace(), metav1.GetOptions{}); getErr == nil && sandbox.Labels[instanceIDLabel] == cr.Name && sandbox.Labels["agenthive.io/capability"] == "k8s-sandbox" {
+					sandboxNamespace = sandbox.Name
+				} else if getErr != nil && !apierrors.IsNotFound(getErr) {
+					return reconcile.Result{}, getErr
+				}
+			}
+			err := p.store.UpdateStatus(ctx, cr.Name, func(s *v1alpha1.AgentInstanceStatus) {
+				s.Provisioning = false
+				s.CreatedAt = &created
+				s.SandboxNamespace = sandboxNamespace
+				if cr.Spec.Mode == "task" {
+					s.ObservedTaskRun = EffectiveTaskRun(crToSpec(cr).TaskRun)
+				}
+				apiMeta.SetStatusCondition(&s.Conditions, metav1.Condition{Type: "Adopted", Status: metav1.ConditionTrue, Reason: "ExistingNamespace", Message: "Adopted the existing agent namespace after the record was re-created", ObservedGeneration: cr.Generation})
+			})
+			return reconcile.Result{Requeue: true}, err
 		}
 		log.Printf("controller: instance %q (%s): its record was never initialized; initializing it as a create", cr.Spec.Name, cr.Name)
 		created := cr.CreationTimestamp
