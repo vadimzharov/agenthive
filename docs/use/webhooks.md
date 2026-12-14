@@ -8,7 +8,7 @@ the agent, or pick repositories.
 
 Webhooks are unavailable when sign-in is turned off (see [Sign-in](../admin/sign-in.md)), because there is no owner to act for.
 
-![Empty Webhooks page before any webhook has been created](../images/webhooks-list.png)
+![Webhooks list with three example webhooks](../images/webhooks-list.png)
 
 ## Creating a webhook
 
