@@ -105,19 +105,32 @@ def("none", null, "harness-image-override", async (p) => {
 
 // Screenshots for the v0.8.5 Images page and recipe editor. The edited line
 // is local browser state only; no recipe is saved.
+const imageDemo = async (p) => {
+  const target = await api(p, "GET", "/api/settings/image-build-target");
+  await api(p, "PUT", "/api/settings/image-build-target", {
+    registry: "registry.example.com/team", credential: "",
+  });
+  return async () => api(p, "PUT", "/api/settings/image-build-target", target);
+};
 def("images", null, "images-recipes", async (p) => {
-  await nav(p, "Images");
-  await p.getByRole("tab", { name: "Recipes" }).click(); await sleep(1200);
-  await shoot(p, img("images-recipes"));
+  const restoreTarget = await imageDemo(p);
+  try {
+    await nav(p, "Images");
+    await p.getByRole("tab", { name: "Recipes" }).click(); await sleep(1200);
+    await shoot(p, img("images-recipes"));
+  } finally { await restoreTarget(); }
 });
 def("images", null, "images-recipe-editor", async (p) => {
-  await nav(p, "Images");
-  await p.getByRole("tab", { name: "Recipes" }).click(); await sleep(1200);
-  await p.getByRole("button", { name: /full-agent-tools/ }).first().click(); await sleep(1000);
-  const editor = p.locator("textarea").first();
-  const dockerfile = await editor.inputValue();
-  await editor.fill(`${dockerfile}\n# Example customization\nRUN echo ready`); await sleep(500);
-  await shoot(p, img("images-recipe-editor"));
+  const restoreTarget = await imageDemo(p);
+  try {
+    await nav(p, "Images");
+    await p.getByRole("tab", { name: "Recipes" }).click(); await sleep(1200);
+    await p.getByRole("button", { name: /full-agent-tools/ }).first().click(); await sleep(1000);
+    const editor = p.locator("textarea").first();
+    const dockerfile = await editor.inputValue();
+    await editor.fill(`${dockerfile}\n# Example customization\nRUN echo ready`); await sleep(500);
+    await shoot(p, img("images-recipe-editor"));
+  } finally { await restoreTarget(); }
 });
 
 // ---------------------------------------------------------------- local
