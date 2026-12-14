@@ -12,6 +12,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	apiMeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes/fake"
@@ -602,6 +603,89 @@ func TestReconcileWaitsForNewRecordStatus(t *testing.T) {
 	got, _ := p.store.GetCR(ctx, old.ID)
 	if !got.Status.Provisioning || got.Status.CreatedAt == nil {
 		t.Fatalf("status = %+v, want an initialized create", got.Status)
+	}
+}
+
+func TestReconcileAdoptsExistingNamespaceForUninitializedRecord(t *testing.T) {
+	ctx := context.Background()
+	tests := []struct {
+		name        string
+		mode        string
+		wantTaskRun int
+	}{
+		{name: "persistent agent"},
+		{name: "task agent", mode: "task", wantTaskRun: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p, client := newReconcileTestProvisioner(t)
+			spec := StoredSpec{Name: "restored", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: AgentClaude, Mode: tt.mode, TaskRun: tt.wantTaskRun}
+			cr := specToCR(spec, storeTestNS)
+			cr.Status = v1alpha1.AgentInstanceStatus{}
+			cr.Annotations = map[string]string{requestAnnotation: "restored-request"}
+			cr.CreationTimestamp = metav1.NewTime(time.Now().Add(-2 * time.Minute))
+			u, err := toUnstructured(cr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err = p.store.crs().Create(ctx, u, metav1.CreateOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: spec.Namespace, Labels: map[string]string{instanceIDLabel: spec.ID}}}
+			if _, err = client.CoreV1().Namespaces().Create(ctx, ns, metav1.CreateOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			before := len(client.Actions())
+			if err := reconcileOnce(t, p, spec.ID); err != nil {
+				t.Fatal(err)
+			}
+			got, err := p.store.GetCR(ctx, spec.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Status.Provisioning || got.Status.CreatedAt == nil {
+				t.Fatalf("status = %+v, want adopted existing record", got.Status)
+			}
+			if tt.mode == "task" && (got.Status.ObservedTaskRun != tt.wantTaskRun || got.Status.TaskStatus != "") {
+				t.Fatalf("task status = %q, observed run = %d; adoption must observe existing Job without rerunning it", got.Status.TaskStatus, got.Status.ObservedTaskRun)
+			}
+			conditions := got.Status.Conditions
+			if apiMeta.FindStatusCondition(conditions, "Adopted") == nil {
+				t.Fatalf("conditions = %+v, want Adopted", conditions)
+			}
+			for _, action := range client.Actions()[before:] {
+				if action.GetVerb() == "delete" && action.GetResource().Resource == "namespaces" {
+					t.Fatalf("adoption deleted namespace: %#v", action)
+				}
+			}
+		})
+	}
+}
+
+func TestReconcileRequeuesTerminatingNamespaceForUninitializedRecord(t *testing.T) {
+	p, client := newReconcileTestProvisioner(t)
+	ctx := context.Background()
+	spec := StoredSpec{Name: "restored", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp"}
+	cr := specToCR(spec, storeTestNS)
+	cr.Status = v1alpha1.AgentInstanceStatus{}
+	cr.Annotations = map[string]string{requestAnnotation: "restore"}
+	cr.CreationTimestamp = metav1.NewTime(time.Now().Add(-2 * time.Minute))
+	u, _ := toUnstructured(cr)
+	if _, err := p.store.crs().Create(ctx, u, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	deleting := metav1.Now()
+	_, err := client.CoreV1().Namespaces().Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: spec.Namespace, DeletionTimestamp: &deleting}}, metav1.CreateOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := (&instanceReconciler{p: p}).Reconcile(ctx, reconcile.Request{NamespacedName: types.NamespacedName{Namespace: storeTestNS, Name: spec.ID}})
+	if err != nil || res.RequeueAfter == 0 {
+		t.Fatalf("Reconcile = %+v, %v; want delayed requeue", res, err)
+	}
+	got, _ := p.store.GetCR(ctx, spec.ID)
+	if got.Status.CreatedAt != nil || got.Status.Provisioning {
+		t.Fatalf("status = %+v; terminating namespace must not initialize the record", got.Status)
 	}
 }
 
