@@ -469,6 +469,7 @@ func (s *Server) routes() {
 	s.route("DELETE /api/webhooks/{id}", user, s.handleDeleteWebhook)
 	s.route("POST /api/webhooks/{id}/rotate-secret", user, s.handleRotateWebhookSecret)
 	s.route("POST /api/webhooks/{id}/test", user, s.handleTestWebhook)
+	s.route("POST /api/webhooks/preview", user, s.handlePreviewWebhook)
 	s.routeWebhookReceiver("POST /hooks/{id}", s.handleWebhookDelivery)
 
 	s.route("GET /api/agent-defaults", user, s.handleGetAgentDefaults)

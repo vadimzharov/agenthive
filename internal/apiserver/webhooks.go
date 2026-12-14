@@ -357,29 +357,114 @@ func (s *Server) handleTestWebhook(w http.ResponseWriter, r *http.Request) {
 		headers[http.CanonicalHeaderKey(k)] = []string{v}
 	}
 	warnings := s.webhookOut(*obj, false).Warnings
-	filters := make([]webhookeval.Filter, 0, len(obj.Spec.Filters))
-	for _, f := range obj.Spec.Filters {
-		filters = append(filters, webhookeval.Filter{Header: f.Header, Path: f.Path, In: f.In, NotIn: f.NotIn})
+	result, status := evaluateWebhook(webhookRequest{AgentWebhookSpec: obj.Spec}, headers, req.Payload, warnings)
+	writeJSON(w, status, result)
+}
+
+func webhookEvaluationWarnings(spec webhookRequest) []string {
+	if webhookHasAuthorFilter(spec.Filters) {
+		return nil
 	}
-	outcomes, matched, err := webhookeval.EvaluateFilters(filters, headers, req.Payload)
-	if err != nil {
-		writeJSON(w, 400, map[string]any{"error": err.Error(), "outcomes": outcomes, "warnings": warnings})
-		return
+	return []string{"No author filter is configured; requests from any sender matching the other filters can start work."}
+}
+
+// validateWebhookEvaluation checks only fields consumed by filters/variables/prompt evaluation.
+func validateWebhookEvaluation(req *webhookRequest) error {
+	if strings.TrimSpace(req.Prompt) == "" {
+		return errors.New("prompt is required")
 	}
-	if !matched {
-		writeJSON(w, 200, map[string]any{"matched": false, "outcomes": outcomes, "warnings": warnings})
-		return
+	if len(req.Prompt) > 65536 {
+		return errors.New("prompt exceeds 64 KiB")
 	}
-	variables := map[string]webhookeval.Variable{}
-	for name, v := range obj.Spec.Variables {
+	if len(req.Filters) > 100 {
+		return errors.New("filters exceeds limit")
+	}
+	if len(req.Variables) > 20 {
+		return errors.New("variables allows at most 20 fields")
+	}
+	variables := make(map[string]webhookeval.Variable, len(req.Variables))
+	for name, v := range req.Variables {
 		variables[name] = webhookeval.Variable{Path: v.Path, Type: v.Type, Values: v.Values, Pattern: v.Pattern, Default: v.Default}
 	}
-	prompt, values, err := webhookeval.RenderPrompt(obj.Spec.Prompt, variables, req.Payload)
+	if err := webhookeval.ValidateDefinition(req.Prompt, variables); err != nil {
+		return err
+	}
+	for i, f := range req.Filters {
+		if (f.Header == "") == (f.Path == "") {
+			return fmt.Errorf("filters[%d] requires exactly one of header or path", i)
+		}
+		if (len(f.In) > 0) == (len(f.NotIn) > 0) {
+			return fmt.Errorf("filters[%d] requires exactly one of in or notIn", i)
+		}
+		if len(f.Path) > 0 {
+			if _, _, err := webhookeval.ResolvePath([]byte(`{}`), f.Path); err != nil {
+				return fmt.Errorf("filters[%d].path: %w", i, err)
+			}
+		}
+	}
+	return nil
+}
+
+// evaluateWebhook is shared by the saved-webhook test endpoint and the editor preview.
+func evaluateWebhook(spec webhookRequest, headers map[string][]string, payload json.RawMessage, warnings []string) (map[string]any, int) {
+	filters := make([]webhookeval.Filter, 0, len(spec.Filters))
+	for _, f := range spec.Filters {
+		filters = append(filters, webhookeval.Filter{Header: f.Header, Path: f.Path, In: f.In, NotIn: f.NotIn})
+	}
+	outcomes, matched, err := webhookeval.EvaluateFilters(filters, headers, payload)
 	if err != nil {
-		writeJSON(w, 422, map[string]any{"error": err.Error(), "outcomes": outcomes, "warnings": warnings})
+		return map[string]any{"error": err.Error(), "outcomes": outcomes, "warnings": warnings}, 400
+	}
+	if !matched {
+		return map[string]any{"matched": false, "outcomes": outcomes, "warnings": warnings}, 200
+	}
+	variables := make(map[string]webhookeval.Variable, len(spec.Variables))
+	for name, v := range spec.Variables {
+		variables[name] = webhookeval.Variable{Path: v.Path, Type: v.Type, Values: v.Values, Pattern: v.Pattern, Default: v.Default}
+	}
+	prompt, values, err := webhookeval.RenderPrompt(spec.Prompt, variables, payload)
+	if err != nil {
+		return map[string]any{"error": err.Error(), "outcomes": outcomes, "warnings": warnings}, 422
+	}
+	return map[string]any{"matched": true, "outcomes": outcomes, "values": values, "prompt": prompt, "warnings": warnings}, 200
+}
+
+func (s *Server) handlePreviewWebhook(w http.ResponseWriter, r *http.Request) {
+	if s.authMode == AuthModeNone {
+		writeError(w, 404, errors.New("not found"))
 		return
 	}
-	writeJSON(w, 200, map[string]any{"matched": true, "outcomes": outcomes, "values": values, "prompt": prompt, "warnings": warnings})
+	if !s.webhooksClientOK(w) {
+		return
+	}
+	var req struct {
+		Spec    webhookRequest    `json:"spec"`
+		Headers map[string]string `json:"headers"`
+		Payload json.RawMessage   `json:"payload"`
+	}
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&req); err != nil {
+		writeError(w, 400, err)
+		return
+	}
+	var sample map[string]json.RawMessage
+	if len(req.Payload) == 0 || json.Unmarshal(req.Payload, &sample) != nil || sample == nil {
+		writeError(w, 400, errors.New("payload must be a JSON object"))
+		return
+	}
+	req.Spec.Owner = instances.EffectiveOwner(identityFromContext(r.Context()).Subject)
+	if err := validateWebhookEvaluation(&req.Spec); err != nil {
+		writeError(w, 422, err)
+		return
+	}
+	headers := map[string][]string{}
+	for k, v := range req.Headers {
+		headers[http.CanonicalHeaderKey(k)] = []string{v}
+	}
+	warnings := webhookEvaluationWarnings(req.Spec)
+	result, status := evaluateWebhook(req.Spec, headers, req.Payload, warnings)
+	writeJSON(w, status, result)
 }
 
 func decodeWebhookRequest(w http.ResponseWriter, r *http.Request) (webhookRequest, bool) {
@@ -458,34 +543,8 @@ func validateWebhook(req *webhookRequest) error {
 			return errors.New("target.template.deleteFinishedAfter must be from 1h to 30d")
 		}
 	}
-	if len(req.Filters) > 100 {
-		return errors.New("filters exceeds limit")
-	}
-	if len(req.Variables) > 20 {
-		return errors.New("variables allows at most 20 fields")
-	}
-	variables := make(map[string]webhookeval.Variable, len(req.Variables))
-	for name, v := range req.Variables {
-		variables[name] = webhookeval.Variable{Path: v.Path, Type: v.Type, Values: v.Values, Pattern: v.Pattern, Default: v.Default}
-	}
-	if err := webhookeval.ValidateDefinition(req.Prompt, variables); err != nil {
+	if err := validateWebhookEvaluation(req); err != nil {
 		return err
-	}
-	for i, f := range req.Filters {
-		if (f.Header == "") == (f.Path == "") {
-			return fmt.Errorf("filters[%d] requires exactly one of header or path", i)
-		}
-		if (len(f.In) > 0) == (len(f.NotIn) > 0) {
-			return fmt.Errorf("filters[%d] requires exactly one of in or notIn", i)
-		}
-		if len(f.In) == 0 && len(f.NotIn) == 0 {
-			return fmt.Errorf("filters[%d] requires a non-empty in or notIn", i)
-		}
-		if len(f.Path) > 0 {
-			if _, _, err := webhookeval.ResolvePath([]byte(`{}`), f.Path); err != nil {
-				return fmt.Errorf("filters[%d].path: %w", i, err)
-			}
-		}
 	}
 	for _, repo := range req.Repositories {
 		if err := instances.ValidateSSHRepoURL(repo.URL); err != nil {

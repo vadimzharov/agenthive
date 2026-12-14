@@ -169,10 +169,11 @@ func (s *Server) handleWebhookDelivery(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !matched {
-		ignored := make([]v1alpha1.AgentWebhookIgnoredDelivery, 0, len(outcomes))
+		ignored := make([]v1alpha1.AgentWebhookIgnoredDelivery, 0, 1)
 		for _, o := range outcomes {
 			if !o.Matched {
 				ignored = append(ignored, v1alpha1.AgentWebhookIgnoredDelivery{Time: metav1.Now(), Filter: int32(o.Index), Value: o.Value})
+				break
 			}
 		}
 		s.coalesceWebhookStatus(ctx, id, 0, ignored)
@@ -326,7 +327,7 @@ func webhookTemplateCreateFailure(err error) (int, string) {
 		return http.StatusConflict, "template task agent is not permitted by current settings"
 	}
 	message := strings.ToLower(err.Error())
-	for _, permanent := range []string{"quota", "field is disabled", "not authorized", "credential rights", "not permitted", "credential \"", "credential ", "does not exist", "of kind", "ambiguous"} {
+	for _, permanent := range []string{"quota", "field is disabled", "not authorized", "credential rights", "not permitted", "credential \"", "credential ", "does not exist", "of kind", "ambiguous", "not supported for mode", "requires kubernetes"} {
 		if strings.Contains(message, permanent) {
 			return http.StatusConflict, "template task agent is not permitted by current settings"
 		}
@@ -412,6 +413,7 @@ func (s *Server) startWebhookTemplateTask(w http.ResponseWriter, r *http.Request
 	createCtx := instances.WithActor(ownerCtx, hook.Spec.Owner)
 	created, err := s.provisioner.Create(createCtx, createReq, false)
 	if err != nil {
+		log.Printf("webhook %s: creating template task agent: %v", webhookID, err)
 		s.recordWebhook(ctx, webhookID, "rejected", "template task agent could not be created", variables, "", "", false)
 		status, reason := webhookTemplateCreateFailure(err)
 		writeError(w, status, errors.New(reason))

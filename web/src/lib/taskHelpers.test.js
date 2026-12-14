@@ -1,6 +1,11 @@
 import { test } from "node:test";
 import strict from "node:assert/strict";
-import { taskChipText, taskChipCompactText, restartTaskWarning, validateInstructions, MAX_INSTRUCTIONS, TIMEOUT_OPTIONS, DEFAULT_TIMEOUT, taskActions, formatTaskDuration, STATUS_STYLES, stripAnsi } from "./taskHelpers.js";
+import { taskChipText, taskChipCompactText, restartTaskWarning, validateInstructions, MAX_INSTRUCTIONS, TIMEOUT_OPTIONS, DEFAULT_TIMEOUT, taskActions, formatTaskDuration, STATUS_STYLES, stripAnsi, taskSourceLabel } from "./taskHelpers.js";
+
+test("task source identifies webhook-started tasks", () => {
+  strict.equal(taskSourceLabel("webhook: deploy-hook"), "Started by webhook");
+  strict.equal(taskSourceLabel("local:admin"), "");
+});
 
 test("taskChipText: running task with elapsed time", () => {
   const startedAt = new Date(Date.now() - 12 * 60 * 1000).toISOString();

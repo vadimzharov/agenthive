@@ -283,6 +283,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
           <div className="min-w-[6rem] max-w-56 shrink-0 truncate">
             <span className="font-medium text-sm" title={name}>{name}</span>
             {instance.spec.template && <span className="block truncate text-[11px] text-muted-foreground">from template {instance.spec.template}</span>}
+            {instance.spec.webhookId && <span className="block truncate text-[11px] text-accent">Started by webhook</span>}
           </div>
           <ModeIcon instance={instance} />
           {instance.spec.namespace && (

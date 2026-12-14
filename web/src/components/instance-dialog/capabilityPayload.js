@@ -64,9 +64,11 @@ export function dropBuiltInCapabilities(selected, catalog, agentType) {
   return result;
 }
 
-export function createCapabilitiesPayload(selected) {
+export function createCapabilitiesPayload(selected, mode = "persistent") {
   return Object.fromEntries(
-    Object.entries(selected || {}).map(([id, settings]) => [id, cleanSettings(settings)])
+    Object.entries(selected || {})
+      .filter(([id]) => !(mode === "task" && id === "terminal"))
+      .map(([id, settings]) => [id, cleanSettings(settings)])
   );
 }
 

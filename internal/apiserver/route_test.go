@@ -242,6 +242,7 @@ var goldenRoutes = []struct {
 	{"DELETE /api/egress-presets/{name}", admin, false},
 	{"POST /api/egress-presets/{name}/reset", admin, false},
 	{"POST /api/egress-presets/{name}/preview", admin, false},
+	{"POST /api/webhooks/preview", user, false},
 	{"GET /healthz", public, false},
 	{"GET /readyz", public, false},
 	{"POST /hooks/{id}", public, false},

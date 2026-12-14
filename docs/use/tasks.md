@@ -119,6 +119,7 @@ agent's table row, or **Run task** on the Tasks tab. The row action is
 available only for persistent agents, and only while the agent is Running.
 Tasks inherit the agent's environment variables, including custom variables
 and attached environment credentials.
+Tasks started by a webhook are marked **Started by webhook** in the task list.
 
 ![Run task dialog with instructions, working directory and timeout](../images/tasks-01-run-dialog.png)
 

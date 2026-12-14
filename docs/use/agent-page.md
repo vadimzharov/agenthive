@@ -7,6 +7,7 @@ Click an agent under **Agents** in the sidebar, or its name in the
 
 Persistent agents open on **TTY**. Task agents open on **Output**; see
 [Tasks](tasks.md#output-tab) for their tabs.
+Task agents created from a webhook show **Started by webhook** below the name.
 
 On a task agent's **Output** tab, the **Handoff** report appears above the
 run output when available. It includes the outcome, artifact links, and a

@@ -1,6 +1,20 @@
 import React from "react";
 import { cn } from "../../lib/utils";
 
+export function Badge({ className, children, ...props }) {
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium",
+        className
+      )}
+      {...props}
+    >
+      {children}
+    </span>
+  );
+}
+
 const PHASE_STYLES = {
   Running: "bg-emerald-950 text-emerald-300",
   Provisioning: "bg-sky-950 text-sky-300",

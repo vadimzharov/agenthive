@@ -83,6 +83,16 @@ export function parseLocation(location) {
   if (segments.length === 1 && segments[0] === "harness") {
     return { type: "harness" };
   }
+
+  // /webhooks
+  if (segments.length === 1 && segments[0] === "webhooks") {
+    return { type: "webhooks" };
+  }
+
+  // /webhooks/<id>
+  if (segments.length === 2 && segments[0] === "webhooks") {
+    return { type: "webhook-detail", id: decodeURIComponent(segments[1]) };
+  }
   if (segments.length === 1 && segments[0] === "images") {
     return { type: "images" };
   }
@@ -128,6 +138,10 @@ export function pathForView(view) {
       return `/saved-configs/${encodeURIComponent(view.name)}/files`;
     case "harness":
       return "/harness";
+    case "webhooks":
+      return "/webhooks";
+    case "webhook-detail":
+      return `/webhooks/${encodeURIComponent(view.id)}`;
     case "images":
       return "/images";
     case "image-build":

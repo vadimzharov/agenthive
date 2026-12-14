@@ -858,7 +858,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       payload.ingressHost = form.ingressHost;
     }
     if (forCreate) {
-      payload.capabilities = createCapabilitiesPayload(dropBuiltInCapabilities(capabilities, catalog, form.agentType));
+      payload.capabilities = createCapabilitiesPayload(dropBuiltInCapabilities(capabilities, catalog, form.agentType), form.mode);
     } else {
       payload.capabilities = updateCapabilitiesPayload(capabilitiesBaseline, dropBuiltInCapabilities(capabilities, catalog, form.agentType), form.agentType);
     }

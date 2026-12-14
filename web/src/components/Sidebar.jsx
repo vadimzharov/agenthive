@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../lib/api";
-import { Bot, Settings, KeyRound, Archive, Terminal, Wrench, GitBranch, ListChecks, LogOut, Key, ArrowDownCircle, Menu, X, Circle, BookOpen, FileText, PanelLeftClose, PanelLeftOpen, Container, LayoutTemplate, Network } from "lucide-react";
+import { Bot, Settings, KeyRound, Archive, Terminal, Wrench, GitBranch, ListChecks, LogOut, Key, ArrowDownCircle, Menu, X, Circle, BookOpen, FileText, PanelLeftClose, PanelLeftOpen, Container, LayoutTemplate, Network, Webhook } from "lucide-react";
 import { cn, describeUpdate } from "../lib/utils";
 import { DOCS } from "../lib/docsLinks";
-import { modeHasUsers } from "../lib/authModes";
+import { navItemVisible } from "../lib/authModes";
 
 // The brand mark: a hollow hex cell with a small honeycomb cluster inside
 // it (one cell lit -- the active agent -- two dormant), plus a pair of
@@ -46,6 +46,7 @@ function BeeMark({ className }) {
 
 const NAV_ITEMS = [
   { id: "templates", label: "Templates", icon: LayoutTemplate },
+  { id: "webhooks", label: "Webhooks", icon: Webhook, authOnly: true },
   { id: "harness", label: "Harness", icon: Wrench, adminOnly: true },
   { id: "images", label: "Images", icon: Container, adminOnly: true },
   { id: "credentials", label: "Credentials", icon: KeyRound },
@@ -177,7 +178,7 @@ function SidebarContent({ active, onNavigate, instances, user, onLogout, isAdmin
         })}
 
         <div className="pt-2 space-y-1">
-          {NAV_ITEMS.filter((item) => (!item.adminOnly || isAdmin) && (!item.authOnly || modeHasUsers(authMode))).map(({ id, label, icon: Icon }) => (
+          {NAV_ITEMS.filter((item) => navItemVisible(item, authMode, isAdmin)).map(({ id, label, icon: Icon }) => (
             <button
               key={id}
               type="button"
