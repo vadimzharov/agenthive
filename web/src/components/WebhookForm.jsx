@@ -473,8 +473,8 @@ export function WebhookForm({ webhookId, user, onNavigate, onCreated }) {
             </Button>
           </div>
           {Object.entries(spec.variables).map(([name, v]) => (
-            <div key={name} className="flex gap-2 mb-2 items-start">
-              <div className="flex-1 grid grid-cols-3 gap-2">
+            <div key={name} className="mb-3 grid min-w-0 grid-cols-1 items-start gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
+              <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-3">
                 <Input
                   placeholder="Name"
                   value={name}
@@ -489,6 +489,7 @@ export function WebhookForm({ webhookId, user, onNavigate, onCreated }) {
               </div>
               {v.type === "choice" && (
                 <Input
+                  className="min-w-0 sm:col-start-1"
                   placeholder="Allowed values"
                   value={(v.values || []).join(", ")}
                   onChange={(e) => updateVariable(name, "values", e.target.value.split(",").map(s => s.trim()).filter(Boolean))}
@@ -496,12 +497,13 @@ export function WebhookForm({ webhookId, user, onNavigate, onCreated }) {
               )}
               {v.type === "pattern" && (
                 <Input
+                  className="min-w-0 sm:col-start-1"
                   placeholder="Regex pattern"
                   value={v.pattern}
                   onChange={(e) => updateVariable(name, "pattern", e.target.value)}
                 />
               )}
-              <Button variant="ghost" size="sm" onClick={() => removeVariable(name)} className="text-muted-foreground">
+              <Button variant="ghost" size="sm" onClick={() => removeVariable(name)} className="text-muted-foreground sm:row-start-1 sm:col-start-2">
                 <Trash2 className="h-3.5 w-3.5" />
               </Button>
             </div>
