@@ -27,17 +27,19 @@ const (
 var ErrBuildNotFound = errors.New("image build not found")
 
 type BuildRecord struct {
-	ID          string `json:"id"`
-	Recipe      string `json:"recipe"`
-	Tag         string `json:"tag"`
-	Reference   string `json:"reference"`
-	Status      string `json:"status"`
-	Error       string `json:"error,omitempty"`
-	StartedBy   string `json:"startedBy"`
-	CancelledBy string `json:"cancelledBy,omitempty"`
-	StartedAt   string `json:"startedAt"`
-	FinishedAt  string `json:"finishedAt,omitempty"`
-	JobName     string `json:"jobName"`
+	ID           string `json:"id"`
+	Recipe       string `json:"recipe"`
+	Tag          string `json:"tag"`
+	Reference    string `json:"reference"`
+	Status       string `json:"status"`
+	Error        string `json:"error,omitempty"`
+	StartedBy    string `json:"startedBy"`
+	CancelledBy  string `json:"cancelledBy,omitempty"`
+	StartedAt    string `json:"startedAt"`
+	FinishedAt   string `json:"finishedAt,omitempty"`
+	JobName      string `json:"jobName"`
+	DefinitionID string `json:"definitionID,omitempty"`  // agent definition ID this build targets (agent recipes only)
+	CLIVersion   string `json:"cliVersion,omitempty"`    // CLI version baked into the image (agent recipes only)
 }
 
 type HistoryStore struct {
