@@ -238,6 +238,116 @@ func TestWebhookSecretIsWriteOnlyAndTestDoesNotPersist(t *testing.T) {
 	}
 }
 
+func TestWebhookSecretSentinelLifecycle(t *testing.T) {
+	s := webhookTestServer(t)
+	s.addInstance(t, "alice-agent", "bcdfghjklmnp", "local:alice")
+	var logs bytes.Buffer
+	s.auditLogger = NewAuditLogger(&logs)
+	secrets := []string{"S1-webhook-pasted", "S2-webhook-replacement", "S3-webhook-rotated"}
+	responses := make([]string, 0, 10)
+	create := func(name, secret string, generate bool) (webhookSummary, string) {
+		body := strings.TrimSuffix(seededWebhook(name, true), "}")
+		if generate {
+			body += `,"generateSecret":true}`
+		} else {
+			body += `,"secret":"` + secret + `"}`
+		}
+		rec := webhookRequestAs(s, "local:alice", "user", http.MethodPost, "/api/webhooks", body)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("create status=%d body=%s", rec.Code, rec.Body.String())
+		}
+		responses = append(responses, rec.Body.String())
+		var summary webhookSummary
+		if err := json.Unmarshal(rec.Body.Bytes(), &summary); err != nil {
+			t.Fatal(err)
+		}
+		var envelope map[string]json.RawMessage
+		if err := json.Unmarshal(rec.Body.Bytes(), &envelope); err != nil {
+			t.Fatal(err)
+		}
+		var generated string
+		_ = json.Unmarshal(envelope["secret"], &generated)
+		return summary, generated
+	}
+	first, _ := create("first-hook", secrets[0], false)
+	second, g1 := create("second-hook", "", true)
+	if g1 == "" {
+		t.Fatal("generated create response omitted its secret")
+	}
+	update := strings.TrimSuffix(seededWebhook("first-hook", true), "}") + `,"secret":"` + secrets[1] + `"}`
+	rec := webhookRequestAs(s, "local:alice", "user", http.MethodPut, "/api/webhooks/"+first.ID, update)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("replacement PUT status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	responses = append(responses, rec.Body.String())
+	rec = webhookRequestAs(s, "local:alice", "user", http.MethodPost, "/api/webhooks/"+first.ID+"/rotate-secret", `{"secret":"`+secrets[2]+`"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("pasted rotation status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	responses = append(responses, rec.Body.String())
+	rec = webhookRequestAs(s, "local:alice", "user", http.MethodPost, "/api/webhooks/"+first.ID+"/rotate-secret", `{"generateSecret":true}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("generated rotation status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	responses = append(responses, rec.Body.String())
+	var rotateEnvelope map[string]json.RawMessage
+	if err := json.Unmarshal(rec.Body.Bytes(), &rotateEnvelope); err != nil {
+		t.Fatal(err)
+	}
+	var g2 string
+	_ = json.Unmarshal(rotateEnvelope["secret"], &g2)
+	if g2 == "" {
+		t.Fatal("generated rotation response omitted its secret")
+	}
+	rec = webhookRequestAs(s, "local:alice", "user", http.MethodPost, "/api/webhooks/"+first.ID+"/test", `{"payload":{}}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("test status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	responses = append(responses, rec.Body.String())
+	for _, id := range []string{first.ID, second.ID} {
+		rec = webhookRequestAs(s, "local:alice", "user", http.MethodGet, "/api/webhooks/"+id, "")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s status=%d", id, rec.Code)
+		}
+		responses = append(responses, rec.Body.String())
+	}
+	rec = webhookRequestAs(s, "local:alice", "user", http.MethodGet, "/api/webhooks", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	responses = append(responses, rec.Body.String())
+	for _, pasted := range secrets {
+		for _, response := range responses {
+			if strings.Contains(response, pasted) {
+				t.Errorf("pasted sentinel %q appeared in response %s", pasted, response)
+			}
+		}
+		if strings.Contains(logs.String(), pasted) {
+			t.Errorf("pasted sentinel %q appeared in captured audit output", pasted)
+		}
+	}
+	for i, generated := range []string{g1, g2} {
+		responseIndex := 1
+		if i == 1 {
+			responseIndex = 4
+		}
+		occurrences := 0
+		for j, response := range responses {
+			count := strings.Count(response, generated)
+			occurrences += count
+			if j != responseIndex && count != 0 {
+				t.Errorf("generated secret appeared in response %d instead of only response %d", j, responseIndex)
+			}
+		}
+		if occurrences != 1 {
+			t.Errorf("generated secret appeared %d times in responses, want exactly once", occurrences)
+		}
+		if strings.Contains(logs.String(), generated) {
+			t.Error("generated sentinel appeared in captured audit output")
+		}
+	}
+}
+
 func TestWebhookRoutesAreHiddenWhenAuthDisabled(t *testing.T) {
 	s := newOwnershipTestServer(t)
 	for _, tc := range []struct{ method, path string }{{"GET", "/api/webhooks"}, {"POST", "/api/webhooks"}, {"GET", "/api/webhooks/id"}, {"PUT", "/api/webhooks/id"}, {"DELETE", "/api/webhooks/id"}, {"POST", "/api/webhooks/id/test"}, {"POST", "/api/webhooks/id/rotate-secret"}} {
