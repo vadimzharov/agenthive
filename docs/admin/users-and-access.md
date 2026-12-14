@@ -136,6 +136,8 @@ In `auth.mode=none` everyone is admin, so field gating has no effect.
 
 ## API keys
 
+![API keys page with a documentation example key](../images/api-keys.png)
+
 The **API keys** page is available in `auth.mode=local`, `auth.mode=oidc` and
 `auth.mode=proxy` (both for admins and non-admin users). In `auth.mode=none`
 the page is hidden and API key routes return 404.

@@ -40,6 +40,8 @@ existing values stay hidden and unchanged until you type over them,
 removing a row removes that key, and pasted `KEY=VALUE` lines split at the
 first `=`.
 
+![The environment bundle editor with monospace key and value fields](../images/new-env-bundle.png)
+
 Environment credentials cannot use names AgentHive sets itself, such as
 `HOME` and `PATH`. If an older credential contains a reserved name, the
 Credentials page flags it; agents using it cannot be edited until you remove

@@ -18,7 +18,7 @@ const PW = process.env.DEMO_PASSWORD;
 const ADMIN_PW = process.env.ADMIN_PASSWORD;
 const img = (n) => `${OUT}${n}.png`;
 
-const shots = { none: {}, tags: {}, local: {}, tasks: {}, "tasks-done": {}, unshared: {}, deleted: {}, "skill-edited": {}, access: {}, templates: {} };
+const shots = { none: {}, tags: {}, local: {}, images: {}, tasks: {}, "tasks-done": {}, unshared: {}, deleted: {}, "skill-edited": {}, access: {}, templates: {} };
 const def = (phase, user, name, fn) => { shots[phase][name] = { user, fn }; };
 
 // ---------------------------------------------------------------- none
@@ -87,6 +87,39 @@ def("tags", null, "agent-page-tags", async (p) => {
   await shoot(p, img("agent-page-tags"), { clip: { x: SIDEBAR, y: 0, width: VIEWPORT.width - SIDEBAR, height: 96 } });
 });
 
+// v0.8.5 screenshots for the Images sidebar icon and agent image overrides.
+def("none", null, "harness-image-override", async (p) => {
+  const old = await api(p, "GET", "/api/agent-image-overrides");
+  try {
+    await api(p, "PUT", "/api/agent-image-overrides/opencode", {
+      reference: `registry.example.com/agent-tools/opencode@sha256:${"a".repeat(64)}`,
+    });
+    await harness(p, "Agents");
+    await p.locator("main").getByRole("button", { name: /OpenCode/ }).first().click(); await sleep(1500);
+    await shoot(p, img("harness-image-override"));
+  } finally {
+    if (old.opencode) await api(p, "PUT", "/api/agent-image-overrides/opencode", old.opencode);
+    else await api(p, "DELETE", "/api/agent-image-overrides/opencode");
+  }
+});
+
+// Screenshots for the v0.8.5 Images page and recipe editor. The edited line
+// is local browser state only; no recipe is saved.
+def("images", null, "images-recipes", async (p) => {
+  await nav(p, "Images");
+  await p.getByRole("tab", { name: "Recipes" }).click(); await sleep(1200);
+  await shoot(p, img("images-recipes"));
+});
+def("images", null, "images-recipe-editor", async (p) => {
+  await nav(p, "Images");
+  await p.getByRole("tab", { name: "Recipes" }).click(); await sleep(1200);
+  await p.getByRole("button", { name: /full-agent-tools/ }).first().click(); await sleep(1000);
+  const editor = p.locator("textarea").first();
+  const dockerfile = await editor.inputValue();
+  await editor.fill(`${dockerfile}\n# Example customization\nRUN echo ready`); await sleep(500);
+  await shoot(p, img("images-recipe-editor"));
+});
+
 // ---------------------------------------------------------------- local
 const home = async (p) => { await p.goto("/"); await sleep(2500); };
 const ownerFilter = async (p, label) => { await p.getByLabel("Filter by owner").selectOption({ label: label === "bob" ? "local:bob" : label }); await sleep(1500); };
@@ -107,12 +140,39 @@ def("local", "admin", "admin-hive-filter-bob", async (p) => {
   await tableView(p); await p.getByLabel("Filter by owner").selectOption({ index: 0 }); await sleep(800);
 });
 def("local", "alice", "credentials", async (p) => { await nav(p, "Credentials"); await shoot(p, img("credentials")); });
+def("local", "alice", "new-env-bundle", async (p) => {
+  await nav(p, "Credentials"); await p.getByRole("button", { name: "New env bundle" }).click(); await sleep(500);
+  const d = D(p);
+  await d.getByLabel("Name").fill("service-settings");
+  await d.getByLabel("Description").fill("Environment settings for service agents");
+  await d.getByLabel("Environment key").first().fill("APP_ENV");
+  await d.getByLabel("Environment value").first().fill("staging");
+  await d.getByRole("button", { name: "Add row" }).click();
+  await d.getByLabel("Environment key").nth(1).fill("LOG_LEVEL");
+  await d.getByLabel("Environment value").nth(1).fill("debug");
+  await shoot(p, img("new-env-bundle"), { locator: d, pad: 0 });
+  await closeDialogs(p);
+});
+def("local", "admin", "api-keys", async (p) => {
+  await nav(p, "API keys");
+  await p.getByRole("button", { name: "Create key" }).click(); await sleep(400);
+  const d = D(p);
+  await d.getByLabel("Name").fill("docs-example");
+  await d.getByRole("button", { name: "Create key", exact: true }).click(); await sleep(800);
+  await d.getByRole("button", { name: "Done", exact: true }).click(); await sleep(900);
+  await shoot(p, img("api-keys"));
+});
 def("local", "alice", "alice-credentials", async (p) => { await nav(p, "Credentials"); await shoot(p, img("alice-credentials")); });
 def("local", "admin", "admin-credentials", async (p) => { await nav(p, "Credentials"); await shoot(p, img("admin-credentials")); });
 def("local", "alice", "repositories", async (p) => { await nav(p, "Repositories"); await shoot(p, img("repositories")); });
 def("local", "alice", "alice-saved-configs", async (p) => { await nav(p, "Saved configs"); await shoot(p, img("alice-saved-configs")); });
 def("local", "admin", "admin-saved-configs", async (p) => { await nav(p, "Saved configs"); await shoot(p, img("admin-saved-configs")); });
 def("local", "admin", "settings", async (p) => { await nav(p, "Settings"); await shoot(p, img("settings")); });
+def("local", "admin", "settings-agent-resources", async (p) => {
+  await settingsPage(p);
+  const t = tile(p, "Agent resources"); await t.scrollIntoViewIfNeeded(); await sleep(800);
+  await shoot(p, img("settings-agent-resources"), { locator: t });
+});
 def("local", "admin", "harness", async (p) => { await nav(p, "Harness"); await shoot(p, img("harness")); });
 def("local", "admin", "09-banner-bob", async (p) => { await openAgent(p, "bob-reviewer"); await shoot(p, img("09-banner-bob"), { clip: top() }); });
 def("local", "admin", "08-banner-unowned", async (p) => { await openAgent(p, "shared-builder"); await shoot(p, img("08-banner-unowned"), { clip: top() }); });
