@@ -82,6 +82,11 @@ HTTPRoutes attach to, for their [external URLs](../use/external-urls.md).
 Leave it empty and agents use Ingress. **Settings → Routing** in the UI
 overrides it.
 
+`instanceDefaults.agentResources` can seed resource defaults by agent
+definition ID on first initialization. After initialization, values saved in
+**Settings → Agent resources** are authoritative and chart upgrades do not
+replace them.
+
 **File uploads.** Users can upload files up to `uploads.maxFileSize` per
 file (default `50Mi`). This limit applies to terminal drops and the Files
 tab. If AgentHive is behind an ingress controller, set its request-body

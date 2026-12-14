@@ -333,17 +333,20 @@ changed after creation.
 
 ![The Resources part of Advanced, with a memory request above the limit](../images/new-instance-resources.png)
 
-Under **Advanced → Resources**, set a CPU request, memory request and memory
-limit for the agent's main container. A request tells Kubernetes what amount
+Under **Advanced → Resources**, set a CPU request, memory request, CPU limit
+and memory limit for the agent's main container. A request tells Kubernetes what amount
 to plan for when choosing a node for the agent. The memory limit caps how much
 memory the agent can use; exceeding it can cause the container to be stopped.
 All [terminal tabs](agent-page.md#terminal-tabs) on the agent page run in
 this container and share the limit.
 
-Leave a field empty to use the selected agent type's default, shown as the
-placeholder. Admins can change these defaults in **Settings → Agent
-resources**; changes there apply to new agents, not agents that already
-exist. The memory request can't be higher than the memory limit. A namespace
+Leave a field empty to follow the fleet default and then the definition's
+resource value. The placeholder shows the effective value and whether it comes
+from fleet settings or the definition. Admins can change fleet values for each
+built-in or custom definition in **Settings → Agent resources**. Existing
+agents keep their saved resource values until those fields are cleared. The
+memory request can't be higher than the memory limit; when set, the CPU request
+can't be higher than the CPU limit. A namespace
 quota can still prevent an agent from starting; check **Harness → Namespace
 defaults** if it can't be scheduled.
 

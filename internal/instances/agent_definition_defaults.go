@@ -158,7 +158,7 @@ func (s *AgentSettingsStore) MigrateLegacyAgentDefaults(ctx context.Context) err
 				}
 				log.Printf("agent resource migration: migrated definition %s", t)
 			} else if !reflect.DeepEqual(live.Spec.Resources, canonical.Spec.Resources) {
-				log.Printf("agent resource migration: skipped definition %s with other edits", t)
+				log.Printf("agent resource migration: skipped definition %s with other edits; copy its resource values to Settings → Agent resources, then Reset to built-in", t)
 			} else {
 				log.Printf("agent resource migration: skipped definition %s with unchanged resources", t)
 			}

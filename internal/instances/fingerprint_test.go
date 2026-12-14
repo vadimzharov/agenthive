@@ -223,6 +223,23 @@ func TestCredentialUpdateFingerprintAndLegacyCompatibility(t *testing.T) {
 	}
 }
 
+func TestAgentResourcesFingerprintLegacyCompatibility(t *testing.T) {
+	current := map[string]string{"runtimeImage": "runtime", "agentResources": "new"}
+	legacy := &RenderedWith{HarnessHashes: map[string]string{"runtimeImage": "runtime"}}
+	if reasons := ComputeUpdateReasons(legacy, "chart", current); len(reasons) != 0 {
+		t.Fatalf("legacy fingerprint reasons = %v", reasons)
+	}
+	current["agentResources"] = "changed"
+	legacy.HarnessHashes["agentResources"] = "old"
+	if reasons := ComputeUpdateReasons(legacy, "chart", current); len(reasons) != 1 || reasons[0] != "agentResources" {
+		t.Fatalf("recorded resource change reasons = %v", reasons)
+	}
+	cr := &v1alpha1.RenderedWithStatus{HarnessHashes: map[string]string{"runtimeImage": "runtime"}}
+	if reasons := computeUpdateReasonsFromCR(cr, "chart", current); len(reasons) != 0 {
+		t.Fatalf("legacy CR fingerprint reasons = %v", reasons)
+	}
+}
+
 func TestUpdateAvailableSettingsUnavailableDoesNotReportDriftCategories(t *testing.T) {
 	stored := &v1alpha1.RenderedWithStatus{
 		ChartHash:     "old-chart",

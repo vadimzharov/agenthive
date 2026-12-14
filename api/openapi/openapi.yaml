@@ -10656,6 +10656,21 @@ components:
         limitsCpu:
           type: string
           description: CPU limit (e.g. `1`, `1500m`); empty inherits the definition.
+        fleetRequestsCpu:
+          type: string
+          description: Saved fleet override for the CPU request, or empty when using the definition value.
+        fleetRequestsMemory:
+          type: string
+          description: Saved fleet override for the memory request, or empty when using the definition value.
+        fleetLimitsCpu:
+          type: string
+          description: Saved fleet override for the CPU limit, or empty when using the definition value.
+        fleetLimitsMemory:
+          type: string
+          description: Saved fleet override for the memory limit, or empty when using the definition value.
+        orphan:
+          type: boolean
+          description: True when the definition was deleted and this saved resource entry can be removed.
       required:
         - agentType
         - displayName
@@ -10777,6 +10792,9 @@ components:
           description: >
             CPU limit. Omit to preserve the current override; send an empty
             string to clear it and inherit the definition value.
+        remove:
+          type: boolean
+          description: Remove a deleted definition's orphan resource entry.
       required: [agentType]
 
     StorageClassOption:

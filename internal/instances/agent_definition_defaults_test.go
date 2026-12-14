@@ -264,6 +264,7 @@ func TestMigrateDefinitionResourcesOnlyWhenOtherwiseUnedited(t *testing.T) {
 		if id == "claude" {
 			q = resource.MustParse("800m")
 			d.Spec.Summary = "operator edit"
+			d.Spec.Install.Image = "example.com/custom-agent:v9"
 		}
 		d.Spec.Resources.Requests[corev1.ResourceCPU] = q
 		if err := defs.Update(ctx, &d); err != nil {
@@ -290,8 +291,8 @@ func TestMigrateDefinitionResourcesOnlyWhenOtherwiseUnedited(t *testing.T) {
 	if err != nil || resources.RequestsCPU != "900m" {
 		t.Fatalf("opencode setting=%+v err=%v", resources, err)
 	}
-	if got := quantityText(claude.Spec.Resources.Requests, corev1.ResourceCPU); got != "800m" || claude.Spec.Summary != "operator edit" {
-		t.Fatalf("edited claude definition was changed: cpu=%q summary=%q", got, claude.Spec.Summary)
+	if got := quantityText(claude.Spec.Resources.Requests, corev1.ResourceCPU); got != "800m" || claude.Spec.Summary != "operator edit" || claude.Spec.Install.Image != "example.com/custom-agent:v9" {
+		t.Fatalf("edited claude definition was changed: cpu=%q summary=%q image=%q", got, claude.Spec.Summary, claude.Spec.Install.Image)
 	}
 	resources, err = settings.GetAgentDefinitionResourceSettings(ctx, "claude")
 	if err != nil || resources.RequestsCPU != "" {

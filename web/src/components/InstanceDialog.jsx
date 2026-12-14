@@ -9,6 +9,7 @@ import { Button } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";
 import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from "./ui/select";
 import { api } from "../lib/api";
+import { resourcePayload } from "./instance-dialog/resourcePayload";
 import { StepList } from "./InstanceStatus";
 import { CapabilitiesStep } from "./instance-dialog/CapabilitiesStep";
 import { missingToolReason } from "./instance-dialog/toolboxCompatibility.js";
@@ -241,6 +242,7 @@ const EMPTY_FORM = {
   storageWorkspaceSize: "",
   resourceRequestsCpu: "",
   resourceRequestsMemory: "",
+  resourceLimitsCpu: "",
   resourceLimitsMemory: "",
   volumeRetentionPolicy: "",
   // [{ key, url, ref, savedId? }] -- see instance-dialog/RepositoriesStep.jsx (issue #22).
@@ -836,9 +838,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       storageConfigSize: form.storageConfigSize,
       storageDataSize: form.storageDataSize,
       storageWorkspaceSize: form.storageWorkspaceSize,
-      resourceRequestsCpu: form.resourceRequestsCpu,
-      resourceRequestsMemory: form.resourceRequestsMemory,
-      resourceLimitsMemory: form.resourceLimitsMemory,
+      ...resourcePayload(form),
       volumeRetentionPolicy: form.volumeRetentionPolicy,
       serverPassword: form.serverPassword,
       opencodeConfigJson: form.opencodeConfigJson,
@@ -1174,11 +1174,13 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const showAdvanced = advancedOpen || !!opencodeJsonError;
   const resourceDefault = resourceDefaults.find((row) => row.agentType === form.agentType) || {};
   const resourceErrors = [
-    ...[["CPU request", form.resourceRequestsCpu], ["Memory request", form.resourceRequestsMemory], ["Memory limit", form.resourceLimitsMemory]]
+    ...[["CPU request", form.resourceRequestsCpu], ["Memory request", form.resourceRequestsMemory], ["CPU limit", form.resourceLimitsCpu], ["Memory limit", form.resourceLimitsMemory]]
       .filter(([, value]) => value && (!isKubernetesQuantity(value) || compareKubernetesQuantities(value, "0") <= 0))
       .map(([label]) => `${label} must be a positive Kubernetes quantity`),
     form.resourceRequestsMemory && form.resourceLimitsMemory && compareKubernetesQuantities(form.resourceRequestsMemory, form.resourceLimitsMemory) > 0
       ? "Memory request must be less than or equal to memory limit" : "",
+    form.resourceRequestsCpu && form.resourceLimitsCpu && compareKubernetesQuantities(form.resourceRequestsCpu, form.resourceLimitsCpu) > 0
+      ? "CPU request must be less than or equal to CPU limit" : "",
   ].filter(Boolean);
   const volumeInfo = (role) => {
     const stored = instance?.volumes?.[role];
@@ -1206,7 +1208,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     if (!instance) return false;
     const spec = instance.spec;
     const step = STEPS[index];
-    if (step.id === "agent") return (allowNodeScheduling ? JSON.stringify(nodeSchedulingPayload(true, form.nodeSelectorRows, form.tolerations)) !== JSON.stringify(nodeSchedulingPayload(true, Object.entries(spec.nodeSelector || {}).map(([key, value]) => ({ key, value })), spec.tolerations || [])) : Object.keys(spec.nodeSelector || {}).length > 0 || (spec.tolerations || []).length > 0) || tagsChanged(form.tags, spec.tags || []) || form.readOnlyRootFilesystem !== (spec.readOnlyRootFilesystem === true) || form.runtimeClassName !== (spec.runtimeClassName || NONE) || form.imageRepository !== (spec.imageRepository || "") || form.imageTag !== (spec.imageTag || "") || form.toolsImageRepository !== (spec.toolsImageRepository || "") || form.toolsImageTag !== (spec.toolsImageTag || "") || form.storageConfigSize !== (spec.storageConfigSize || "") || form.storageDataSize !== (spec.storageDataSize || "") || form.storageWorkspaceSize !== (spec.storageWorkspaceSize || "") || form.resourceRequestsCpu !== (spec.resourceRequestsCpu || "") || form.resourceRequestsMemory !== (spec.resourceRequestsMemory || "") || form.resourceLimitsMemory !== (spec.resourceLimitsMemory || "") || form.volumeRetentionPolicy !== (spec.volumeRetentionPolicy || "") || (!opencodeReadOnly && (form.llmBaseUrl !== (spec.llmBaseUrl || "") || form.llmModels !== (spec.llmModels || []).join("\n") || form.opencodeConfigJson !== (spec.opencodeConfigJson || "")));
+    if (step.id === "agent") return (allowNodeScheduling ? JSON.stringify(nodeSchedulingPayload(true, form.nodeSelectorRows, form.tolerations)) !== JSON.stringify(nodeSchedulingPayload(true, Object.entries(spec.nodeSelector || {}).map(([key, value]) => ({ key, value })), spec.tolerations || [])) : Object.keys(spec.nodeSelector || {}).length > 0 || (spec.tolerations || []).length > 0) || tagsChanged(form.tags, spec.tags || []) || form.readOnlyRootFilesystem !== (spec.readOnlyRootFilesystem === true) || form.runtimeClassName !== (spec.runtimeClassName || NONE) || form.imageRepository !== (spec.imageRepository || "") || form.imageTag !== (spec.imageTag || "") || form.toolsImageRepository !== (spec.toolsImageRepository || "") || form.toolsImageTag !== (spec.toolsImageTag || "") || form.storageConfigSize !== (spec.storageConfigSize || "") || form.storageDataSize !== (spec.storageDataSize || "") || form.storageWorkspaceSize !== (spec.storageWorkspaceSize || "") || form.resourceRequestsCpu !== (spec.resourceRequestsCpu || "") || form.resourceRequestsMemory !== (spec.resourceRequestsMemory || "") || form.resourceLimitsCpu !== (spec.resourceLimitsCpu || "") || form.resourceLimitsMemory !== (spec.resourceLimitsMemory || "") || form.volumeRetentionPolicy !== (spec.volumeRetentionPolicy || "") || (!opencodeReadOnly && (form.llmBaseUrl !== (spec.llmBaseUrl || "") || form.llmModels !== (spec.llmModels || []).join("\n") || form.opencodeConfigJson !== (spec.opencodeConfigJson || "")));
     if (step.id === "repos") return false;
     if (step.id === "caps") return JSON.stringify(Object.keys(capabilities).sort()) !== JSON.stringify(Object.keys(capabilitiesBaseline).sort()) || JSON.stringify(updateCapabilitiesPayload(capabilitiesBaseline, capabilities, form.agentType)) !== JSON.stringify({});
     if (step.id === "skills") return JSON.stringify([...form.customSkills].sort()) !== JSON.stringify([...(spec.customSkills || [])].sort());
@@ -1462,7 +1464,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         Saving also applies pending updates ({instance.updateAvailable.reasons.join(", ")}). The agent will show Restart pending afterwards.
                       </Callout>
                     )}
-                    {editingName && (form.resourceRequestsCpu !== (instance.spec.resourceRequestsCpu || "") || form.resourceRequestsMemory !== (instance.spec.resourceRequestsMemory || "") || form.resourceLimitsMemory !== (instance.spec.resourceLimitsMemory || "")) && (
+                    {editingName && (form.resourceRequestsCpu !== (instance.spec.resourceRequestsCpu || "") || form.resourceRequestsMemory !== (instance.spec.resourceRequestsMemory || "") || form.resourceLimitsCpu !== (instance.spec.resourceLimitsCpu || "") || form.resourceLimitsMemory !== (instance.spec.resourceLimitsMemory || "")) && (
                       <Callout tone="info">Saving CPU or memory changes marks the agent Restart pending. Restart the agent to apply the new resources.</Callout>
                     )}
                     {editingName && agentEgress === "restricted" && hasChanges && STEPS.every((_, i) => {
@@ -1950,15 +1952,16 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     {editingName && <p className="text-xs text-muted-foreground">Volumes can grow, not shrink. Growing needs a StorageClass that allows volume expansion.</p>}
                     {storageErrors.map((message) => <p key={message} className="text-xs text-destructive">{message}</p>)}
                     <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mt-5 mb-2">Resources</p>
-                    <p className="text-xs text-muted-foreground mb-2">Leave a field empty to use the current {form.agentType} default. Resource changes mark the agent Restart pending; restart the agent to apply them.</p>
+                    <p className="text-xs text-muted-foreground mb-2">Leave a field empty to follow the fleet default, then the definition default. Placeholders show the effective value and its source. Resource changes mark the agent Restart pending; restart the agent to apply them.</p>
                     <Field label="CPU request">
-                      <Input placeholder={resourceDefault.requestsCpu || "Loading default…"} value={form.resourceRequestsCpu} onChange={(e) => setForm((f) => ({ ...f, resourceRequestsCpu: e.target.value }))} />
+                      <Input placeholder={`${resourceDefault.requestsCpu || "Loading default…"} (${resourceDefault.fleetRequestsCpu ? "fleet" : "definition"})`} value={form.resourceRequestsCpu} onChange={(e) => setForm((f) => ({ ...f, resourceRequestsCpu: e.target.value }))} />
                     </Field>
                     <Field label="Memory request">
-                      <Input placeholder={resourceDefault.requestsMemory || "Loading default…"} value={form.resourceRequestsMemory} onChange={(e) => setForm((f) => ({ ...f, resourceRequestsMemory: e.target.value }))} />
+                      <Input placeholder={`${resourceDefault.requestsMemory || "Loading default…"} (${resourceDefault.fleetRequestsMemory ? "fleet" : "definition"})`} value={form.resourceRequestsMemory} onChange={(e) => setForm((f) => ({ ...f, resourceRequestsMemory: e.target.value }))} />
                     </Field>
+                    <Field label="CPU limit"><Input placeholder={`${resourceDefault.limitsCpu || "Not set"} (${resourceDefault.fleetLimitsCpu ? "fleet" : "definition"})`} value={form.resourceLimitsCpu} onChange={(e) => setForm((f) => ({ ...f, resourceLimitsCpu: e.target.value }))} /></Field>
                     <Field label="Memory limit" hint="The namespace quota may limit the memory available to this agent. Check Harness → Namespace defaults if the pod cannot schedule.">
-                      <Input placeholder={resourceDefault.limitsMemory || "Loading default…"} value={form.resourceLimitsMemory} onChange={(e) => setForm((f) => ({ ...f, resourceLimitsMemory: e.target.value }))} />
+                      <Input placeholder={`${resourceDefault.limitsMemory || "Loading default…"} (${resourceDefault.fleetLimitsMemory ? "fleet" : "definition"})`} value={form.resourceLimitsMemory} onChange={(e) => setForm((f) => ({ ...f, resourceLimitsMemory: e.target.value }))} />
                     </Field>
                     {resourceErrors.map((message) => <p key={message} className="text-xs text-destructive">{message}</p>)}
                     <Field

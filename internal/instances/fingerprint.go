@@ -361,10 +361,8 @@ func ComputeUpdateReasons(renderedWith *RenderedWith, currentChartHash string, c
 	}
 	sort.Strings(keys)
 	for _, k := range keys {
-		if strings.HasPrefix(k, "credentialStamp.") {
-			if _, recorded := renderedWith.HarnessHashes[k]; !recorded {
-				continue
-			}
+		if skipUnrecordedFingerprintKey(k, renderedWith.HarnessHashes) {
+			continue
 		}
 		oldVal := renderedWith.HarnessHashes[k]
 		newVal := currentHarnessHashes[k]
@@ -394,10 +392,8 @@ func computeUpdateReasonsFromCR(renderedWith *v1alpha1.RenderedWithStatus, curre
 	}
 	sort.Strings(keys)
 	for _, k := range keys {
-		if strings.HasPrefix(k, "credentialStamp.") {
-			if _, recorded := renderedWith.HarnessHashes[k]; !recorded {
-				continue
-			}
+		if skipUnrecordedFingerprintKey(k, renderedWith.HarnessHashes) {
+			continue
 		}
 		oldVal := renderedWith.HarnessHashes[k]
 		newVal := currentHarnessHashes[k]
@@ -406,6 +402,16 @@ func computeUpdateReasonsFromCR(renderedWith *v1alpha1.RenderedWithStatus, curre
 		}
 	}
 	return reasons
+}
+
+// New additive fingerprints are ignored for agents rendered before the key
+// existed. Once recorded, changes to these values are tracked normally.
+func skipUnrecordedFingerprintKey(key string, recorded map[string]string) bool {
+	if strings.HasPrefix(key, "credentialStamp.") || key == "agentResources" {
+		_, exists := recorded[key]
+		return !exists
+	}
+	return false
 }
 
 func hashKeyToReason(key string) string {

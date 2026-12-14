@@ -88,6 +88,12 @@ page (**Agents**), or point a definition at their own image; see
 in a running agent, open its **Bash** tab and run `claude --version`,
 `codex --version` or `opencode --version`.
 
+Resource defaults are stored separately from definitions in **Settings →
+Agent resources**. Each CPU or memory request or limit falls through
+independently from an agent's saved override to the fleet value and then the
+definition value. A changed effective value makes matching rendered agents
+show **Update available**.
+
 **Entrypoint behavior.** A single generic entrypoint runs the command
 configured by the selected definition directly as UID 1000 (non-root). It
 does not have a root phase — no user creation — the container starts as the

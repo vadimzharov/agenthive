@@ -20,6 +20,16 @@ keeping logins, session history, files and hostnames.
 
 ## Upgrade
 
+**Agent resource defaults.** A one-time migration moves built-in definitions
+that differ from their shipped version only in resource values into **Settings
+→ Agent resources**, then restores the shipped definition. Definitions with
+other edits stay unchanged; copy their resource values to that Settings page,
+then select **Reset to built-in** on the **Harness → Agents** tab. Existing
+agents keep their saved per-agent resource values as overrides. Clearing a
+field in the edit dialog makes that agent follow the fleet default. Fleet CPU
+limits can affect an older agent until it is re-rendered; resource changes
+then appear as **Update available**.
+
 Edited core capability skills are kept on upgrade. The catalog flags
 **Newer built-in available** when the bundled skill has changed; review the
 difference and re-edit your version or revert to the built-in skill.

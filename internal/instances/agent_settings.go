@@ -409,12 +409,17 @@ func (s *AgentSettingsStore) Set(ctx context.Context, agentType AgentType, repos
 // already has (no ResourceLimitsCPU exists anywhere for the main agent
 // container).
 type AgentResourceDefault struct {
-	AgentType      AgentType `json:"agentType"`
-	DisplayName    string    `json:"displayName"`
-	RequestsCPU    string    `json:"requestsCpu"`
-	RequestsMemory string    `json:"requestsMemory"`
-	LimitsCPU      string    `json:"limitsCpu,omitempty"`
-	LimitsMemory   string    `json:"limitsMemory"`
+	AgentType           AgentType `json:"agentType"`
+	DisplayName         string    `json:"displayName"`
+	RequestsCPU         string    `json:"requestsCpu"`
+	RequestsMemory      string    `json:"requestsMemory"`
+	LimitsCPU           string    `json:"limitsCpu,omitempty"`
+	LimitsMemory        string    `json:"limitsMemory"`
+	Orphan              bool      `json:"orphan,omitempty"`
+	FleetRequestsCPU    string    `json:"fleetRequestsCpu,omitempty"`
+	FleetRequestsMemory string    `json:"fleetRequestsMemory,omitempty"`
+	FleetLimitsCPU      string    `json:"fleetLimitsCpu,omitempty"`
+	FleetLimitsMemory   string    `json:"fleetLimitsMemory,omitempty"`
 }
 
 type AgentResourceDefaultRequest struct {
@@ -424,6 +429,7 @@ type AgentResourceDefaultRequest struct {
 	RequestsMemory *string   `json:"requestsMemory,omitempty"`
 	LimitsCPU      *string   `json:"limitsCpu,omitempty"`
 	LimitsMemory   *string   `json:"limitsMemory,omitempty"`
+	Remove         bool      `json:"remove,omitempty"`
 }
 
 // AgentDefinitionSettings keeps definition-level overrides outside the
@@ -528,6 +534,10 @@ func (s *AgentSettingsStore) GetAllResourceDefaults(ctx context.Context) ([]Agen
 	}
 	for _, t := range types {
 		_, _, requestsCPU, requestsMemory, limitsMemory, display := s.definitionDefaults(ctx, t)
+		effective, effectiveErr := s.GetEffectiveDefinitionResources(ctx, string(t))
+		if effectiveErr != nil {
+			return nil, effectiveErr
+		}
 		setting := definitionSettings[string(t)].Resources
 		requestsCPU = firstNonEmpty(setting.RequestsCPU, requestsCPU)
 		requestsMemory = firstNonEmpty(setting.RequestsMemory, requestsMemory)
@@ -544,13 +554,26 @@ func (s *AgentSettingsStore) GetAllResourceDefaults(ctx context.Context) ([]Agen
 			}
 		}
 		out = append(out, AgentResourceDefault{
-			AgentType:      t,
-			DisplayName:    display,
-			RequestsCPU:    requestsCPU,
-			RequestsMemory: requestsMemory,
-			LimitsCPU:      setting.LimitsCPU,
-			LimitsMemory:   limitsMemory,
+			AgentType:           t,
+			DisplayName:         display,
+			RequestsCPU:         requestsCPU,
+			RequestsMemory:      requestsMemory,
+			LimitsCPU:           effective.LimitsCPU,
+			LimitsMemory:        limitsMemory,
+			FleetRequestsCPU:    setting.RequestsCPU,
+			FleetRequestsMemory: setting.RequestsMemory,
+			FleetLimitsCPU:      setting.LimitsCPU,
+			FleetLimitsMemory:   setting.LimitsMemory,
 		})
+	}
+	known := map[string]bool{}
+	for _, row := range out {
+		known[string(row.AgentType)] = true
+	}
+	for id := range definitionSettings {
+		if !known[id] {
+			out = append(out, AgentResourceDefault{AgentType: AgentType(id), DisplayName: id, Orphan: true})
+		}
 	}
 	return out, nil
 }
@@ -648,6 +671,23 @@ func (s *AgentSettingsStore) SetDefinitionResourceDefaults(ctx context.Context, 
 // The JSON map is read inside the ConfigMap retry callback so concurrent
 // resource or image updates for a definition cannot erase one another.
 func (s *AgentSettingsStore) PatchDefinitionResourceDefaults(ctx context.Context, id AgentType, patch AgentResourceDefaultRequest) error {
+	if patch.Remove {
+		return s.updateConfigMapDataWithError(ctx, func(data map[string]string) error {
+			all := map[string]AgentDefinitionSettings{}
+			if raw := data[agentDefinitionSettingsKey]; raw != "" {
+				if err := json.Unmarshal([]byte(raw), &all); err != nil {
+					return err
+				}
+			}
+			delete(all, string(id))
+			raw, err := json.Marshal(all)
+			if err != nil {
+				return err
+			}
+			data[agentDefinitionSettingsKey] = string(raw)
+			return nil
+		})
+	}
 	if s.definitions == nil {
 		if _, ok := agentseeds.CanonicalSeed(string(id)); !ok {
 			return fmt.Errorf("unknown agentType %q", id)
