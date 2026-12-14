@@ -103,8 +103,9 @@ Toolbox row when creating an agent.
 ## Agent images
 
 The Recipes tab includes image recipes for Claude Code, Codex CLI, and pi.
-Each builds the CLI version pinned by its current agent definition and checks
-the npm package integrity before installing it. A successful build records
+Each build takes its package, pinned version, integrity, script setting, and
+Node.js base image from that agent definition, then checks the npm package
+integrity before installing it. A successful build records
 its definition and CLI version. Choose **Use for <agent>** on the build page
 to set that build as the definition's image override. The image reference is
 pinned by digest. If the definition's pinned version changes, build and apply
