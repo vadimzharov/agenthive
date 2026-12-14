@@ -18,3 +18,7 @@ export function webhookEnabledUpdate(webhook, enabled) {
   const { name, description, auth, filters, variables, prompt, repositories, target, duplicates, maxPerHour } = webhook;
   return { name, description, enabled, auth, filters, variables, prompt, repositories, target, duplicates, maxPerHour };
 }
+
+export function canManageWebhook(user, webhook) {
+  return Boolean(user?.subject && webhook?.owner === user.subject);
+}

@@ -18,7 +18,7 @@ import { WebhookHistory } from "./WebhookHistory";
 import { api } from "../lib/api";
 import { DOCS } from "../lib/docsLinks";
 import { cn } from "../lib/utils";
-import { DELIVERY_BADGE, lastDeliveryStatus, webhookEnabledUpdate } from "../lib/webhookList";
+import { canManageWebhook, DELIVERY_BADGE, lastDeliveryStatus, webhookEnabledUpdate } from "../lib/webhookList";
 
 
 function formatTime(iso) {
@@ -183,7 +183,7 @@ export function WebhooksPage({ user, onNavigate }) {
               const status = lastDeliveryStatus(wh);
               const last = wh.status?.history?.[0] || null;
               const isOwner = wh.owner === user?.subject;
-              const canEdit = isOwner || isAdmin;
+              const canEdit = canManageWebhook(user, wh);
 
               return (
                 <React.Fragment key={wh.id}>
@@ -229,7 +229,7 @@ export function WebhooksPage({ user, onNavigate }) {
                     </Td>
                     <Td>
                       <div className="flex items-center gap-1 justify-end">
-                        {!isAdmin && (
+                        {canEdit && (
                           <Button
                             variant="ghost"
                             size="sm"
@@ -255,7 +255,7 @@ export function WebhooksPage({ user, onNavigate }) {
                             </Button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end">
-                            {!isAdmin && (
+                            {canEdit && (
                               <>
                                 <DropdownMenuItem onClick={() => setRotateTarget(wh)}>
                                   <KeyRound className="h-3.5 w-3.5 mr-2" />
