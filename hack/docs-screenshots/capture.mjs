@@ -497,7 +497,9 @@ def("webhooks", "alice", "webhooks-editor", async (p) => {
     await nav(p, "Webhooks");
     const row = p.locator("tr").filter({ hasText: "docs-review" }).first();
     await row.locator('button[title="Edit"]').click(); await sleep(1500);
-    await shoot(p, img("webhooks-editor"));
+    // Preserve the original full-form capture's wide full-page crop.
+    await p.setViewportSize({ width: 1905, height: 900 });
+    await shoot(p, img("webhooks-editor"), { fullPage: true });
   } finally { await removeScreenshotWebhooks(p, ids); }
 });
 
