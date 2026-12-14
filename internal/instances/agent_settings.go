@@ -447,9 +447,10 @@ type AgentDefinitionResources struct {
 }
 
 type AgentDefinitionImage struct {
-	Repository string `json:"repository"`
-	Tag        string `json:"tag,omitempty"`
-	Credential string `json:"credential,omitempty"`
+	Reference    string `json:"reference"`
+	CredentialID string `json:"credentialId,omitempty"`
+	CLIVersion   string `json:"cliVersion,omitempty"`
+	BuildID      string `json:"buildId,omitempty"`
 }
 
 const agentDefinitionSettingsKey = "agent.definitionSettings"
@@ -728,6 +729,48 @@ func (s *AgentSettingsStore) PatchDefinitionResourceDefaults(ctx context.Context
 			}
 		}
 		all[string(id)] = setting
+		raw, err := json.Marshal(all)
+		if err != nil {
+			return err
+		}
+		data[agentDefinitionSettingsKey] = string(raw)
+		return nil
+	})
+}
+
+// SetDefinitionImageOverride atomically changes only the image field, preserving
+// resource settings and any concurrently updated definition entries.
+func (s *AgentSettingsStore) SetDefinitionImageOverride(ctx context.Context, id AgentType, image *AgentDefinitionImage) error {
+	if image != nil {
+		if !strings.Contains(image.Reference, "@sha256:") || len(strings.SplitN(image.Reference, "@sha256:", 2)[1]) != 64 {
+			return fmt.Errorf("image reference must be pinned by a sha256 digest")
+		}
+	}
+	if s.definitions != nil {
+		var d v1alpha1.AgentDefinition
+		if err := s.definitions.Get(ctx, types.NamespacedName{Namespace: s.namespace, Name: string(id)}, &d); err != nil {
+			return fmt.Errorf("unknown definition %q: %w", id, err)
+		}
+		if d.Spec.Install.NPM == nil {
+			return fmt.Errorf("definition %q does not use install.npm", id)
+		}
+	} else if _, ok := agentseeds.CanonicalSeed(string(id)); !ok {
+		return fmt.Errorf("unknown definition %q", id)
+	}
+	return s.updateConfigMapDataWithError(ctx, func(data map[string]string) error {
+		all := map[string]AgentDefinitionSettings{}
+		if raw := data[agentDefinitionSettingsKey]; raw != "" {
+			if err := json.Unmarshal([]byte(raw), &all); err != nil {
+				return err
+			}
+		}
+		entry := all[string(id)]
+		entry.Image = image
+		if entry.Resources == (AgentDefinitionResources{}) && image == nil {
+			delete(all, string(id))
+		} else {
+			all[string(id)] = entry
+		}
 		raw, err := json.Marshal(all)
 		if err != nil {
 			return err

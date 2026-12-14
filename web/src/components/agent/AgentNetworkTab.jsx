@@ -260,17 +260,20 @@ export function AgentNetworkTab({ instance, onEdit }) {
   const [presets, setPresets] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [usesNpm, setUsesNpm] = useState(false);
 
   useEffect(() => {
     let live = true;
     Promise.all([
       api.getInstanceNetwork(instance.spec.id).catch((err) => { throw err; }),
       api.listEgressPresets().catch(() => []),
+      api.getAgentDefinitions().catch(() => []),
     ])
-      .then(([net, presets]) => {
+      .then(([net, presets, definitions]) => {
         if (live) {
           setNetwork(net);
           setPresets(presets || []);
+          setUsesNpm((definitions || []).some((definition) => definition.agentType === instance.spec.agentType && definition.install?.npm));
           setError("");
         }
       })
@@ -279,7 +282,7 @@ export function AgentNetworkTab({ instance, onEdit }) {
       })
       .finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
-  }, [instance.spec.id]);
+  }, [instance.spec.id, instance.spec.agentType]);
 
   if (loading) {
     return <p className="py-6 text-sm text-muted-foreground">Loading…</p>;
@@ -298,5 +301,5 @@ export function AgentNetworkTab({ instance, onEdit }) {
     return <OpenMessage onEdit={onEdit} />;
   }
 
-  return <RestrictedContent network={network} presets={presets} capabilities={instance.spec.capabilities} onEdit={onEdit} />;
+  return <><RestrictedContent network={network} presets={presets} capabilities={instance.spec.capabilities} onEdit={onEdit} />{usesNpm && <p className="mt-3 rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-sm">This agent's CLI is installed from npm at startup. If no allowed registry route is available, an administrator can use a digest-pinned agent image from the <a href="/images" className="underline">Images page</a>.</p>}</>;
 }

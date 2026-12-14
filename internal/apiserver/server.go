@@ -456,6 +456,9 @@ func (s *Server) routes() {
 	s.route("PUT /api/agent-defaults", admin, s.handleSetAgentDefaults)
 	s.route("GET /api/agent-resource-defaults", user, s.handleGetAgentResourceDefaults)
 	s.route("PUT /api/agent-resource-defaults", admin, s.handleSetAgentResourceDefaults)
+	s.route("GET /api/agent-image-overrides", admin, s.handleGetAgentImageOverrides)
+	s.route("PUT /api/agent-image-overrides/{definitionID}", admin, s.handlePutAgentImageOverride)
+	s.route("DELETE /api/agent-image-overrides/{definitionID}", admin, s.handleDeleteAgentImageOverride)
 	s.route("GET /api/storage-defaults", user, s.handleGetStorageDefaults)
 	s.route("PUT /api/storage-defaults", admin, s.handleSetStorageDefaults)
 

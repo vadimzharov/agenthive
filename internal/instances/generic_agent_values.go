@@ -31,6 +31,19 @@ func shellCommand(args []string) string {
 	return strings.Join(parts, " ")
 }
 
+// splitDigestImageReference separates a registry reference without mistaking
+// a port colon for a tag separator. The chart renders the digest independently
+// so digest-only references do not become the invalid "repo:@sha256:...".
+func splitDigestImageReference(ref string) (repository, tag, digest string) {
+	name, digest, _ := strings.Cut(ref, "@")
+	lastSlash, lastColon := strings.LastIndex(name, "/"), strings.LastIndex(name, ":")
+	repository, tag = name, ""
+	if lastColon > lastSlash {
+		repository, tag = name[:lastColon], name[lastColon+1:]
+	}
+	return repository, tag, digest
+}
+
 var agentFileKeySafe = regexp.MustCompile(`[^-._a-zA-Z0-9]+`)
 
 func agentFileConfigMapKey(filePath string) string {
@@ -210,29 +223,46 @@ func (p *Provisioner) buildAgentValuesWithResources(ctx context.Context, spec St
 	// npm definitions (#640): an init container installs the pinned CLI onto
 	// the data volume; its bin/ goes on PATH. The pod runs the base image.
 	var cli map[string]interface{}
+	valuesDigest := ""
 	cliBin := ""
 	if n := s.Install.NPM; n != nil {
-		if parts := strings.SplitN(s.Install.BaseImage, ":", 2); len(parts) == 2 {
-			repo, tag = parts[0], parts[1]
-		} else {
-			repo, tag = s.Install.BaseImage, ""
-		}
-		bin := n.Bin
-		if bin == "" && s.Interactive != nil {
-			if t := s.Interactive.Terminal; t != nil && len(t.Command) > 0 {
-				bin = t.Command[0]
-			} else if w := s.Interactive.Web; w != nil && len(w.Command) > 0 {
-				bin = w.Command[0]
+		var imageOverride *AgentDefinitionImage
+		if p.agentSettings != nil {
+			all, err := p.agentSettings.GetAgentDefinitionSettings(ctx)
+			if err != nil {
+				return nil, fmt.Errorf("reading image override for %q: %w", spec.AgentType, err)
 			}
+			imageOverride = all[string(spec.AgentType)].Image
 		}
-		cli = map[string]interface{}{
-			"package": n.Package, "version": n.Version, "integrity": n.Integrity,
-			"ignoreScripts": n.IgnoreScripts, "bin": bin, "baseImage": s.Install.BaseImage,
+		if imageOverride != nil {
+			repo, tag, valuesDigest = splitDigestImageReference(imageOverride.Reference)
+		} else {
+			if parts := strings.SplitN(s.Install.BaseImage, ":", 2); len(parts) == 2 {
+				repo, tag = parts[0], parts[1]
+			} else {
+				repo, tag = s.Install.BaseImage, ""
+			}
+			bin := n.Bin
+			if bin == "" && s.Interactive != nil {
+				if t := s.Interactive.Terminal; t != nil && len(t.Command) > 0 {
+					bin = t.Command[0]
+				} else if w := s.Interactive.Web; w != nil && len(w.Command) > 0 {
+					bin = w.Command[0]
+				}
+			}
+			cli = map[string]interface{}{
+				"package": n.Package, "version": n.Version, "integrity": n.Integrity,
+				"ignoreScripts": n.IgnoreScripts, "bin": bin, "baseImage": s.Install.BaseImage,
+			}
+			cliBin = s.Paths.Data + "/agent-cli/" + n.Package + "@" + n.Version + "/bin"
 		}
-		cliBin = s.Paths.Data + "/agent-cli/" + n.Package + "@" + n.Version + "/bin"
+		if imageOverride != nil {
+			cli = nil
+			cliBin = ""
+		}
 	}
 	values := map[string]interface{}{
-		"image": map[string]interface{}{"repository": repo, "tag": tag},
+		"image": map[string]interface{}{"repository": repo, "tag": tag, "digest": valuesDigest},
 		"user":  map[string]interface{}{"name": s.User.Name, "home": s.User.Home},
 		"paths": map[string]interface{}{"config": s.Paths.Config, "data": s.Paths.Data, "uploads": s.Paths.Uploads, "skills": s.Paths.Skills, "skillsMount": s.Paths.SkillsMount},
 		"env":   env, "llm": llm, "files": files, "interactive": interactive,
