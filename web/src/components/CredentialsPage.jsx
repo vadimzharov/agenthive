@@ -382,7 +382,7 @@ export function CredentialsPage({ user, authMode }) {
       </Dialog>
 
       <Dialog open={activeForm === "env"} onOpenChange={(v) => !v && setActiveForm(null)}>
-        <DialogContent>
+        <DialogContent size="lg">
           <DialogHeader title={editTarget ? `Edit env bundle: ${editTarget.name}` : "New env bundle"} />
           <form onSubmit={submitEnv}>
             <DialogBody>
@@ -400,12 +400,14 @@ export function CredentialsPage({ user, authMode }) {
               <Field label="Description" hint="Optional. Help agents and people recognize when to use this credential."><Input maxLength={500} placeholder="GitHub token for worker agents: push branches, open PRs" value={envForm.description} onChange={(e) => setEnvForm((f) => ({ ...f, description: e.target.value }))} /></Field>
               <Field label="Environment keys and values" hint={editTarget ? "Existing values are hidden. Leave a row unchanged to keep it; removing a row deletes that key." : "Paste KEY=VALUE lines to add rows. Values are hidden after save."}>
                 {(envForm.rows || []).map((row, index) => <div className="flex gap-2 mb-2" key={index}>
-                  <Input aria-label="Environment key" value={row.key} onPaste={(e) => { const raw = e.clipboardData.getData("text"); if (!/[\r\n=]/.test(raw)) return; e.preventDefault(); try { parseEnvPaste(raw); setEnvForm((f) => ({ ...f, rows: insertPastedRows(f.rows || [], index, raw) })); setError(""); } catch (err) { setError(err.message); } }} onChange={(e) => setEnvForm((f) => ({ ...f, rows: f.rows.map((r,i) => i===index ? { ...r,key:e.target.value } : r) }))} />
-                  <Input aria-label="Environment value" type={showTyped ? "text" : "password"} placeholder={row.unchanged ? "•••••••• (unchanged)" : "Value"} value={row.value} onChange={(e) => setEnvForm((f) => ({ ...f, rows: f.rows.map((r,i) => i===index ? { ...r,value:e.target.value,unchanged:false } : r) }))} />
-                  <Button type="button" variant="secondary" onClick={() => setEnvForm((f) => ({ ...f, rows: f.rows.filter((_,i) => i!==index) }))}>Remove</Button>
+                  <Input aria-label="Environment key" value={row.key} onPaste={(e) => { const raw = e.clipboardData.getData("text"); if (!/[\r\n=]/.test(raw)) return; e.preventDefault(); try { parseEnvPaste(raw); setEnvForm((f) => ({ ...f, rows: insertPastedRows(f.rows || [], index, raw) })); setError(""); } catch (err) { setError(err.message); } }} onChange={(e) => setEnvForm((f) => ({ ...f, rows: f.rows.map((r,i) => i===index ? { ...r,key:e.target.value } : r) }))} className="flex-1 min-w-0 font-mono" />
+                  <Input aria-label="Environment value" type={showTyped ? "text" : "password"} placeholder={row.unchanged ? "•••••••• (unchanged)" : "Value"} value={row.value} onChange={(e) => setEnvForm((f) => ({ ...f, rows: f.rows.map((r,i) => i===index ? { ...r,value:e.target.value,unchanged:false } : r) }))} className="flex-[2] min-w-0 font-mono" />
+                  <Button type="button" variant="ghost" size="icon" aria-label="Remove row" title="Remove row" onClick={() => setEnvForm((f) => ({ ...f, rows: f.rows.filter((_,i) => i!==index) }))}><Trash2 className="h-4 w-4" /></Button>
                 </div>)}
-                <div className="flex gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <Button type="button" variant="secondary" onClick={() => setEnvForm((f) => ({ ...f, rows: [...(f.rows || []), { key:"", value:"", unchanged:false }] }))}>Add row</Button>
+                </div>
+                <div className="flex flex-wrap items-center gap-4">
                   <span className="text-xs text-muted-foreground">Paste KEY=VALUE lines into a key field to add rows.</span>
                   <label className="text-xs flex items-center gap-1"><Checkbox checked={showTyped} onCheckedChange={(v)=>setShowTyped(v === true)} /> Show values while typing</label>
                 </div>
