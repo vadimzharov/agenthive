@@ -5,17 +5,26 @@ import (
 	"log"
 	"sort"
 	"time"
+
+	batchv1 "k8s.io/api/batch/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 const maxFinishedWebhookAgents = 20
 
 // SweepWebhookAgents removes expired or excess finished agents for one webhook.
 // The store query is label-selected so unrelated instances are never scanned.
-func (p *Provisioner) SweepWebhookAgents(ctx context.Context, webhookID string, now time.Time) {
+func (p *Provisioner) SweepWebhookAgents(ctx context.Context, webhookID string, now time.Time) []string {
 	specs, err := p.store.ListWebhookSpecs(ctx, webhookID)
 	if err != nil {
 		log.Printf("webhook cleanup: listing agents for %s: %v", webhookID, err)
-		return
+		return nil
+	}
+	var timedOut []string
+	for _, spec := range specs {
+		if spec.TaskStatus == "Failed" && spec.TaskTimeoutSeconds > 0 && p.taskJobExceededDeadline(ctx, spec) {
+			timedOut = append(timedOut, spec.ID)
+		}
 	}
 	finished := make([]StoredSpec, 0, len(specs))
 	for _, spec := range specs {
@@ -53,7 +62,7 @@ func (p *Provisioner) SweepWebhookAgents(ctx context.Context, webhookID string, 
 		remaining = append(remaining, spec)
 	}
 	if len(remaining) <= maxFinishedWebhookAgents {
-		return
+		return timedOut
 	}
 	excess := len(remaining) - maxFinishedWebhookAgents
 	for _, spec := range remaining {
@@ -67,4 +76,21 @@ func (p *Provisioner) SweepWebhookAgents(ctx context.Context, webhookID string, 
 		remove(spec, "finished-agent cap")
 		excess--
 	}
+	return timedOut
+}
+
+func (p *Provisioner) taskJobExceededDeadline(ctx context.Context, spec StoredSpec) bool {
+	if p.k8s == nil {
+		return false
+	}
+	job, err := p.k8s.BatchV1().Jobs(spec.Namespace).Get(ctx, spec.taskJobName(), metav1.GetOptions{})
+	if err != nil {
+		return false
+	}
+	for _, condition := range job.Status.Conditions {
+		if condition.Type == batchv1.JobFailed && condition.Status == "True" && condition.Reason == "DeadlineExceeded" {
+			return true
+		}
+	}
+	return false
 }

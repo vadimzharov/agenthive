@@ -69,7 +69,26 @@ func (r childCleanupRunnable) Start(ctx context.Context) error {
 				} else {
 					for _, hook := range hooks.Items {
 						if hook.Spec.Target.Template != nil {
-							r.provisioner.SweepWebhookAgents(ctx, hook.Name, now().UTC())
+							for _, agentID := range r.provisioner.SweepWebhookAgents(ctx, hook.Name, now().UTC()) {
+								current := &v1alpha1.AgentWebhook{}
+								if err := r.client.Get(ctx, client.ObjectKeyFromObject(&hook), current); err != nil {
+									continue
+								}
+								changed := false
+								for i := len(current.Status.History) - 1; i >= 0; i-- {
+									if current.Status.History[i].AgentID == agentID && current.Status.History[i].Result == "started" {
+										current.Status.History[i].Result = "failed"
+										current.Status.History[i].Reason = "time limit"
+										changed = true
+										break
+									}
+								}
+								if changed {
+									if err := r.client.Status().Update(ctx, current); err != nil {
+										log.Printf("webhook cleanup: recording timeout for %s: %v", agentID, err)
+									}
+								}
+							}
 						}
 					}
 				}
