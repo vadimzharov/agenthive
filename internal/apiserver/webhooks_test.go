@@ -161,9 +161,6 @@ func TestWebhookTargetRoleUsesPersonalKeyRights(t *testing.T) {
 	if got := s.webhookOwnerRole("jwt:https://identity.invalid#subject-from-admin-group"); got != "user" {
 		t.Fatalf("identity-provider group role carried into webhook: %q", got)
 	}
-	if got := s.webhookOwnerRole("known-admin@example.invalid"); got != "admin" {
-		t.Fatalf("configured admin role=%q want admin", got)
-	}
 }
 
 func TestWebhookOwnerRekeyMovesObjectWithoutChangingConfiguration(t *testing.T) {

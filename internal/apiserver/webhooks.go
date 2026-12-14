@@ -522,7 +522,11 @@ func parseWebhookDuration(value string) (time.Duration, error) {
 }
 
 func (s *Server) webhookOwnerRole(subject string) string {
-	role, ok := resolveOwnerRole(s.authMode, subject, "", "", false, s.localAuth, s.configuredAdminUsers)
+	var resolver subjectRoleResolver
+	if s.localAuth != nil {
+		resolver = s.localAuth
+	}
+	role, ok := resolveOwnerRole(s.authMode, subject, "", "", false, resolver, s.configuredAdminUsers)
 	if !ok {
 		return "user"
 	}
