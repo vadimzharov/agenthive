@@ -21,6 +21,8 @@ export function maskPairs() {
     "registry.example.com/team/pi-agent",
     `registry.example.com/agent-images/claude@sha256:${"a".repeat(64)}`,
   ]) pairs.push([path, "example image"]);
+  pairs.push(["registry.example.com", "example registry"]);
+  pairs.push(["ghcr.io/anomalyco/opencode", "example image"]);
   if (process.env.LLM_BASE_URL) pairs.push([process.env.LLM_BASE_URL, "https://llm-gateway.example.com/v1"]);
   if (process.env.DEMO_REPO_URL) pairs.push([process.env.DEMO_REPO_URL, "git@github.com:example-org/web-app.git"]);
   for (const p of (process.env.MASK || "").split(",").filter(Boolean)) {
