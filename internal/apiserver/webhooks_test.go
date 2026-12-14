@@ -304,6 +304,7 @@ func TestWebhookTemplateCreateFailureStatus(t *testing.T) {
 	}{
 		{"capacity can pass on retry", errors.New("temporarily unavailable"), http.StatusServiceUnavailable},
 		{"quota requires correction", errors.New("resource quota exceeded"), http.StatusConflict},
+		{"missing owner credential requires correction", errors.New("ssh credential \"build-key\" does not exist -- detach it or recreate it"), http.StatusConflict},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, _ := webhookTemplateCreateFailure(tc.err)

@@ -326,7 +326,7 @@ func webhookTemplateCreateFailure(err error) (int, string) {
 		return http.StatusConflict, "template task agent is not permitted by current settings"
 	}
 	message := strings.ToLower(err.Error())
-	for _, permanent := range []string{"quota", "field is disabled", "not authorized", "credential rights", "not permitted"} {
+	for _, permanent := range []string{"quota", "field is disabled", "not authorized", "credential rights", "not permitted", "credential \"", "credential ", "does not exist", "of kind", "ambiguous"} {
 		if strings.Contains(message, permanent) {
 			return http.StatusConflict, "template task agent is not permitted by current settings"
 		}
