@@ -152,11 +152,11 @@ export function AgentDefinitionsSection({ instances = [], onDirtyChange, onNavig
     try { await api.deleteAgentImageOverride(selectedId); setImageOverride(null); setNotice("Image override removed."); }
     catch (error) { setNotice(error.message); }
   }
-  const imageVersionWarning = agentOverrideVersionWarning(imageOverride, editorSpec?.install?.npm?.version);
   const dirty = document !== baseline;
   useEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
   const parsed = parseEditor();
   const editorSpec = parsed.value?.spec;
+  const imageVersionWarning = agentOverrideVersionWarning(imageOverride, editorSpec?.install?.npm?.version);
   const specText = editorSpec ? yamlFor(editorSpec) : "";
   const builtInText = current?.builtIn ? yamlFor(current.builtIn) : "";
 

@@ -16,6 +16,7 @@ test("only digest pinned agent builds can be applied", () => {
 
 test("override version warning handles mismatch and unknown versions", () => {
   assert.equal(agentOverrideVersionWarning({ cliVersion: "1" }, "2"), "Image contains CLI 1; definition pins 2.");
+  assert.equal(agentOverrideVersionWarning({ cliVersion: "2.1.337" }, "999.0.0"), "Image contains CLI 2.1.337; definition pins 999.0.0.");
   assert.equal(agentOverrideVersionWarning({}, "2"), "version unknown");
   assert.equal(agentOverrideVersionWarning({ cliVersion: "2" }, "2"), "");
 });
