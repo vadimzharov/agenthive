@@ -426,6 +426,8 @@ func hashKeyToReason(key string) string {
 		return "buildkit isolation"
 	case key == "agentDefinition":
 		return "agent definition changed"
+	case key == "agentResources":
+		return "agent resources"
 	case key == "nodeScheduling":
 		return "node scheduling"
 	case strings.HasPrefix(key, "capability."):

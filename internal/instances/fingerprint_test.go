@@ -231,7 +231,7 @@ func TestAgentResourcesFingerprintLegacyCompatibility(t *testing.T) {
 	}
 	current["agentResources"] = "changed"
 	legacy.HarnessHashes["agentResources"] = "old"
-	if reasons := ComputeUpdateReasons(legacy, "chart", current); len(reasons) != 1 || reasons[0] != "agentResources" {
+	if reasons := ComputeUpdateReasons(legacy, "chart", current); len(reasons) != 1 || reasons[0] != "agent resources" {
 		t.Fatalf("recorded resource change reasons = %v", reasons)
 	}
 	cr := &v1alpha1.RenderedWithStatus{HarnessHashes: map[string]string{"runtimeImage": "runtime"}}
