@@ -1024,6 +1024,9 @@ access to specific resource types. Key rules:
   environment credentials, server auth, buildkit TLS certificates, and
   Helm release storage across all namespaces.
 - **ConfigMaps:** full CRUD — desired-state Store and chart ConfigMaps.
+- **AgentInstances:** list only — the webhook capacity check uses an
+  uncached, label-filtered list so a just-started webhook agent counts
+  before the controller cache observes it.
 - **Workloads** (Kubernetes StatefulSets, Deployments, Jobs, Pods): full CRUD plus
   `pods/log` and `pods/exec` — manages instance pods, clone hooks, task
   jobs, and the raw container shell feature.

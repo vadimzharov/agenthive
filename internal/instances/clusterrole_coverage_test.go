@@ -311,6 +311,16 @@ func TestClusterRoleReadOnlyStopPreview(t *testing.T) {
 	}
 }
 
+// TestClusterRoleWebhookCapacityReader grants only list access to
+// AgentInstances cluster-wide for the webhook's uncached capacity check.
+func TestClusterRoleWebhookCapacityReader(t *testing.T) {
+	cr := renderAgentHiveChartClusterRole(t)
+	verbs := findRuleVerbs(t, &cr, "agenthive.io", "agentinstances")
+	if len(verbs) != 1 || !slices.Contains(verbs, "list") {
+		t.Fatalf("agentinstances ClusterRole verbs = %v, want only [list]", verbs)
+	}
+}
+
 // findRuleVerbs returns the verbs granted for a given (apiGroup, resource)
 // in the ClusterRole. resourceNames-restricted rules are excluded (they
 // only apply to named objects, not all objects of that kind).

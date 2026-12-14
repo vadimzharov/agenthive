@@ -37,6 +37,12 @@ rules:
   - apiGroups: ["agenthive.io"]
     resources: ["egresspresets/status"]
     verbs: ["get", "update", "patch"]
+  # Webhook template capacity checks use the uncached API reader so a new
+  # AgentInstance is counted immediately, before the controller cache sees it.
+  # The handler filters this cluster-wide list by agenthive.io/webhook.
+  - apiGroups: ["agenthive.io"]
+    resources: ["agentinstances"]
+    verbs: ["list"]
   - apiGroups: ["networking.k8s.io"]
     resources: ["networkpolicies"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
