@@ -37,6 +37,7 @@ folder is for, the style and terminology rules, and how to check a change.
 | [Settings](admin/settings.md) | The fleet-wide Settings page. |
 | [Create and edit an agent](use/create-edit-agent.md) | Step-by-step guide to creating and editing agents, modes, capabilities, credentials and storage. |
 | [API reference](api/index.md) | Interactive route reference; API client guides are under `api/guides/`. |
+| [Webhook definitions](api/guides/webhooks.md) | Manage webhook definitions, write-only secrets, filters, variables, and dry-run tests through the API. |
 | [Security model](concepts/security-model.md) | What keeps an agent contained and what it can still do, in plain language. |
 | [Agents](concepts/agents.md) | Agent types, modes, saved configs, and what persists. |
 | [Security reference](reference/security.md) | Auth internals, access control, privileges, RBAC and compromise impact, network policies, API keys, audit log. |
