@@ -38,8 +38,8 @@ type BuildRecord struct {
 	StartedAt    string `json:"startedAt"`
 	FinishedAt   string `json:"finishedAt,omitempty"`
 	JobName      string `json:"jobName"`
-	DefinitionID string `json:"definitionID,omitempty"`  // agent definition ID this build targets (agent recipes only)
-	CLIVersion   string `json:"cliVersion,omitempty"`    // CLI version baked into the image (agent recipes only)
+	DefinitionID string `json:"definitionID,omitempty"` // agent definition ID this build targets (agent recipes only)
+	CLIVersion   string `json:"cliVersion,omitempty"`   // CLI version baked into the image (agent recipes only)
 }
 
 type HistoryStore struct {

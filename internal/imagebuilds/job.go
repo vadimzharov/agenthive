@@ -38,7 +38,7 @@ type JobInput struct {
 	BuildKitImage    string
 	// BuildArgs are passed to the build as --opt=build-arg:KEY=VALUE.
 	// For agent recipes these carry package, version, integrity, etc.
-	BuildArgs       map[string]string
+	BuildArgs map[string]string
 	// UserNamespace controls pod user namespaces for the rootless BuildKit Job.
 	// nil preserves the original enabled behavior for existing callers.
 	UserNamespace *bool
