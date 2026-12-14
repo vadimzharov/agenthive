@@ -8906,7 +8906,7 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/KubernetesCondition"
-          description: Detailed controller conditions (Applied, Ready).
+          description: Detailed controller conditions (Applied, Adopted, Ready).
         hostConflicts:
           type: array
           items:
@@ -9596,13 +9596,13 @@ components:
 
     KubernetesCondition:
        type: object
-       description: >
+         description: >
          Standard Kubernetes condition from `metav1.Condition`. Represents
-         detailed controller state (Applied, Ready).
+         detailed controller state (Applied, Adopted, Ready).
        properties:
          type:
            type: string
-           description: "Condition type (e.g. Applied, Ready)."
+           description: "Condition type (e.g. Applied, Adopted, Ready)."
          status:
            type: string
            description: "True, False, or Unknown."
