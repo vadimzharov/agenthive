@@ -1,11 +1,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { shouldShowWebhookLoading, webhookFormToSpec, webhookToForm } from "./webhookForm.js";
+import { shouldRunWebhookPreview, shouldShowWebhookLoading, webhookFormToSpec, webhookToForm } from "./webhookForm.js";
 
 test("new webhook forms render before loading saved data", () => {
   assert.equal(shouldShowWebhookLoading(true, true), false);
   assert.equal(shouldShowWebhookLoading(false, true), true);
   assert.equal(shouldShowWebhookLoading(false, false), false);
+});
+
+test("preset selection does not preview an incomplete new webhook", () => {
+  assert.equal(shouldRunWebhookPreview(true, null), false);
+  assert.equal(shouldRunWebhookPreview(true, "github"), true);
+  assert.equal(shouldRunWebhookPreview(false, null), true);
 });
 
 test("webhook form conversions preserve template parameters and secret-needed state", () => {

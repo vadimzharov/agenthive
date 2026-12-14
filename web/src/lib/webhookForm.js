@@ -29,3 +29,7 @@ export function webhookFormToSpec(spec, secretMode, pasteSecret) {
 export function shouldShowWebhookLoading(isNew, loading) {
   return !isNew && loading;
 }
+
+export function shouldRunWebhookPreview(isNew, preset) {
+  return !isNew || Boolean(preset);
+}

@@ -10,7 +10,7 @@ import { Select } from "./ui/select";
 import { api } from "../lib/api";
 import { WEBHOOK_PRESETS } from "../lib/webhookPresets";
 import { cn } from "../lib/utils";
-import { shouldShowWebhookLoading, webhookFormToSpec, webhookToForm } from "../lib/webhookForm";
+import { shouldRunWebhookPreview, shouldShowWebhookLoading, webhookFormToSpec, webhookToForm } from "../lib/webhookForm";
 
 const AUTH_TYPES = [
   { value: "hmac-sha256", label: "HMAC-SHA256" },
@@ -203,6 +203,7 @@ export function WebhookForm({ webhookId, user, onNavigate, onCreated }) {
   }, []);
 
   const runPreview = useCallback(async () => {
+    if (!shouldRunWebhookPreview(isNew, preset)) return;
     setTryItLoading(true);
     setTryItError("");
     setTryItResult(null);
@@ -244,7 +245,7 @@ export function WebhookForm({ webhookId, user, onNavigate, onCreated }) {
     } finally {
       setTryItLoading(false);
     }
-  }, [tryItPayload, tryItHeaders, spec]);
+  }, [isNew, preset, tryItPayload, tryItHeaders, spec]);
 
   // Debounced preview
   useEffect(() => {
