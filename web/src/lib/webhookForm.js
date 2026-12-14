@@ -25,3 +25,7 @@ export function webhookFormToSpec(spec, secretMode, pasteSecret) {
     ...(secretMode === "paste" && pasteSecret ? { secret: pasteSecret } : {}),
   };
 }
+
+export function shouldShowWebhookLoading(isNew, loading) {
+  return !isNew && loading;
+}

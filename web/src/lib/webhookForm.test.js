@@ -1,6 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { webhookFormToSpec, webhookToForm } from "./webhookForm.js";
+import { shouldShowWebhookLoading, webhookFormToSpec, webhookToForm } from "./webhookForm.js";
+
+test("new webhook forms render before loading saved data", () => {
+  assert.equal(shouldShowWebhookLoading(true, true), false);
+  assert.equal(shouldShowWebhookLoading(false, true), true);
+  assert.equal(shouldShowWebhookLoading(false, false), false);
+});
 
 test("webhook form conversions preserve template parameters and secret-needed state", () => {
   const original = {

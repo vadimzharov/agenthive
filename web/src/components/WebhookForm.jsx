@@ -10,7 +10,7 @@ import { Select } from "./ui/select";
 import { api } from "../lib/api";
 import { WEBHOOK_PRESETS } from "../lib/webhookPresets";
 import { cn } from "../lib/utils";
-import { webhookFormToSpec, webhookToForm } from "../lib/webhookForm";
+import { shouldShowWebhookLoading, webhookFormToSpec, webhookToForm } from "../lib/webhookForm";
 
 const AUTH_TYPES = [
   { value: "hmac-sha256", label: "HMAC-SHA256" },
@@ -278,7 +278,7 @@ export function WebhookForm({ webhookId, user, onNavigate, onCreated }) {
     }
   };
 
-  if (loading) return <div className="text-muted-foreground">Loading…</div>;
+  if (shouldShowWebhookLoading(isNew, loading)) return <div className="text-muted-foreground">Loading…</div>;
 
   // Preset selection step (new webhooks only)
   if (isNew && !preset) {
