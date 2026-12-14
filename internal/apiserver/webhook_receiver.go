@@ -255,7 +255,7 @@ func (s *Server) handleWebhookDelivery(w http.ResponseWriter, r *http.Request) {
 	for i, v := range obj.Spec.Repositories {
 		repos[i] = instances.RepoSpec{URL: v.URL, Ref: v.Branch}
 	}
-	taskCtx := instances.WithActor(ctx, "webhook:"+id)
+	taskCtx := instances.WithActor(ctx, "webhook: "+obj.Spec.Name)
 	starter := webhookTaskStarter(s.provisioner)
 	if s.webhookTaskStarter != nil {
 		starter = s.webhookTaskStarter

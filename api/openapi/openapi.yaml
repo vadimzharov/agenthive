@@ -9859,6 +9859,40 @@ components:
             path: {type: string}
             warnings: {type: array, items: {type: string}}
             hasSecret: {type: boolean}
+            status: {$ref: '#/components/schemas/WebhookStatus'}
+    WebhookStatus:
+      type: object
+      description: Delivery history and counters. Duplicate keys are stored only as short hashes; raw delivery keys are never returned.
+      properties:
+        history: {type: array, items: {$ref: '#/components/schemas/WebhookDelivery'}}
+        ignored: {type: array, items: {$ref: '#/components/schemas/WebhookIgnoredDelivery'}}
+        started: {type: integer, format: int64}
+        authFailures: {type: integer, format: int64}
+        lastAuthFailure: {type: string, format: date-time}
+        duplicateKeys: {type: array, items: {$ref: '#/components/schemas/WebhookDuplicateKey'}}
+        startedTimes: {type: array, items: {type: string, format: date-time}}
+    WebhookDelivery:
+      type: object
+      properties:
+        time: {type: string, format: date-time}
+        result: {type: string}
+        reason: {type: string}
+        variables: {type: object, additionalProperties: {type: string}}
+        agentId: {type: string}
+        taskId: {type: string}
+    WebhookIgnoredDelivery:
+      type: object
+      properties:
+        time: {type: string, format: date-time}
+        filter: {type: integer, format: int32}
+        value: {type: string}
+    WebhookDuplicateKey:
+      type: object
+      properties:
+        hash: {type: string, description: Short hash of the raw delivery key; the raw value is never returned.}
+        time: {type: string, format: date-time}
+        taskId: {type: string}
+        agentId: {type: string}
     WebhookAuth:
       type: object
       required: [type]

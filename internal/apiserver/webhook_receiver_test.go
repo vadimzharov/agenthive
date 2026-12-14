@@ -312,7 +312,7 @@ func TestWebhookConcurrentDuplicateStartsOneTask(t *testing.T) {
 	if starts != 1 {
 		t.Fatalf("task starts=%d, want 1", starts)
 	}
-	if len(actors) != 1 || actors[0] != "webhook:"+id {
+	if len(actors) != 1 || actors[0] != "webhook: concurrent-hook" {
 		t.Fatalf("task actors=%v", actors)
 	}
 	var responseBody webhookResponse

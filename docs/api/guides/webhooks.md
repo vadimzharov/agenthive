@@ -40,6 +40,13 @@ Create and update return the definition summary. A generated secret is included 
 
 The test request has `headers` and a sample JSON object in `payload`. It returns whether all filters matched, per-filter outcomes, resolved values, and the rendered prompt. It does not change delivery history or counters. Malformed JSON or a non-object payload returns `400`; missing or invalid variable values return `422`. The test endpoint does not verify the configured authentication secret.
 
+`GET /api/webhooks/{id}` includes a `status` object with recent delivery
+history, ignored deliveries, start and authentication-failure counters, the
+last authentication-failure time, duplicate-key hashes, and start times.
+History and ignored entries are bounded. Duplicate keys are returned only as
+short hashes; raw delivery keys, request bodies, signatures, and secrets are
+never returned.
+
 Name collisions and the limit of 20 definitions per owner return `409`. Invalid definitions and invalid target settings return `422`. A caller who cannot access a definition receives `404`; an administrator attempting a forbidden change to another owner's definition receives `403`.
 
 See the [interactive API reference](../index.md) for complete request schemas and responses. The API audit log records webhook actions with the definition ID, actor, status, and reason; it excludes request bodies, headers, and secret values.

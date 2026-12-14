@@ -100,6 +100,48 @@ func seededWebhook(name string, enabled bool) string {
 	return `{"name":"` + name + `","enabled":` + strconv.FormatBool(enabled) + `,"auth":{"type":"token","header":"X-Token"},"prompt":"Review","target":{"agent":{"id":"bcdfghjklmnp"}}}`
 }
 
+func TestGetWebhookIncludesDeliveryStatus(t *testing.T) {
+	s := webhookTestServer(t)
+	now := metav1.Now()
+	obj := &v1alpha1.AgentWebhook{
+		ObjectMeta: metav1.ObjectMeta{Name: "wh-status-hook", Namespace: ownershipTestNS},
+		Spec: v1alpha1.AgentWebhookSpec{
+			Name: "status-hook", Owner: "local:alice", Enabled: true,
+			Auth:   v1alpha1.AgentWebhookAuth{Type: "token", Header: "X-Token"},
+			Prompt: "Review", Target: v1alpha1.AgentWebhookTarget{Agent: &v1alpha1.AgentWebhookAgentTarget{ID: "bcdfghjklmnp"}},
+		},
+		Status: v1alpha1.AgentWebhookStatus{
+			Started: 2, AuthFailures: 3, LastAuthFailure: &now,
+			History:       []v1alpha1.AgentWebhookDelivery{{Time: now, Result: "started", Variables: map[string]string{"number": "42"}, AgentID: "bcdfghjklmnp", TaskID: "task-1"}},
+			Ignored:       []v1alpha1.AgentWebhookIgnoredDelivery{{Time: now, Filter: 0, Value: "pull_request"}},
+			DuplicateKeys: []v1alpha1.AgentWebhookDuplicateKey{{Hash: "short-hash", Time: now, AgentID: "bcdfghjklmnp", TaskID: "task-1"}},
+			StartedTimes:  []metav1.Time{now},
+		},
+	}
+	if err := s.templateClient.Create(context.Background(), obj); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.templateClient.Status().Update(context.Background(), obj); err != nil {
+		t.Fatal(err)
+	}
+	rec := webhookRequestAs(s, "local:alice", "user", http.MethodGet, "/api/webhooks/status-hook", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var response struct {
+		Status v1alpha1.AgentWebhookStatus `json:"status"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	if response.Status.Started != 2 || response.Status.AuthFailures != 3 || response.Status.LastAuthFailure == nil || len(response.Status.History) != 1 || len(response.Status.Ignored) != 1 || len(response.Status.DuplicateKeys) != 1 || len(response.Status.StartedTimes) != 1 {
+		t.Fatalf("GET status omitted delivery state: %+v", response.Status)
+	}
+	if strings.Contains(rec.Body.String(), `"secret"`) {
+		t.Fatalf("GET response exposed a secret field: %s", rec.Body.String())
+	}
+}
+
 func TestWebhookForeignAdminMatrix(t *testing.T) {
 	s := webhookTestServer(t)
 	s.addInstance(t, "alice-agent", "bcdfghjklmnp", "local:alice")
