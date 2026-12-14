@@ -120,6 +120,47 @@ func TestWebhookChartRejectsConflictingRoutes(t *testing.T) {
 	}
 }
 
+func TestWebhookChartRequiresRouteHostAndParent(t *testing.T) {
+	cases := []struct {
+		name  string
+		route map[string]any
+		want  string
+	}{
+		{"missing host", map[string]any{"enabled": true, "parentRefs": []any{map[string]any{"name": "gateway"}}}, "webhooks.httpRoute.host is required"},
+		{"missing parent", map[string]any{"enabled": true, "host": "hooks.example.com"}, "webhooks.httpRoute.parentRefs is required"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := renderWebhookChart(t, map[string]any{"webhooks": map[string]any{"httpRoute": tc.route}})
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("expected %q, got %v", tc.want, err)
+			}
+		})
+	}
+}
+
+func TestWebhookIngressRendersPathClassLabelsAndTLS(t *testing.T) {
+	out, err := renderWebhookChart(t, map[string]any{"webhooks": map[string]any{"ingress": map[string]any{
+		"enabled": true, "host": "hooks.example.com", "className": "public", "labels": map[string]any{"team": "platform"}, "annotations": map[string]any{"example.com/setting": "value"},
+		"tls": map[string]any{"enabled": true, "secretName": "webhook-tls"},
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ingress networkingv1.Ingress
+	renderedBySuffix(t, out, "/webhook-ingress.yaml", &ingress)
+	if ingress.Spec.IngressClassName == nil || *ingress.Spec.IngressClassName != "public" || ingress.Labels["team"] != "platform" || ingress.Annotations["example.com/setting"] != "value" {
+		t.Fatalf("Ingress metadata/class not passed through: %#v", ingress)
+	}
+	if len(ingress.Spec.TLS) != 1 || ingress.Spec.TLS[0].SecretName != "webhook-tls" || ingress.Spec.Rules[0].Host != "hooks.example.com" {
+		t.Fatalf("Ingress host/TLS not rendered: %#v", ingress.Spec)
+	}
+	path := ingress.Spec.Rules[0].HTTP.Paths[0]
+	if path.Path != "/hooks/" || path.PathType == nil || *path.PathType != networkingv1.PathTypePrefix || path.Backend.Service.Name != "agenthive-webhooks" || path.Backend.Service.Port.Number != 8090 {
+		t.Fatalf("unexpected webhook Ingress path/backend: %#v", path)
+	}
+}
+
 func TestWebhookNetworkPolicyAllows8090Separately(t *testing.T) {
 	out, err := renderWebhookChart(t, map[string]any{
 		"auth":     map[string]any{"mode": "proxy", "proxy": map[string]any{"trust": "sharedSecret", "adminUsers": []any{"admin"}}, "networkPolicy": map[string]any{"enabled": true, "from": []any{map[string]any{"namespaceSelector": map[string]any{"matchLabels": map[string]any{"role": "proxy"}}}}}},
@@ -131,6 +172,7 @@ func TestWebhookNetworkPolicyAllows8090Separately(t *testing.T) {
 	var policy networkingv1.NetworkPolicy
 	renderedBySuffix(t, out, "/networkpolicy.yaml", &policy)
 	found := false
+	mainPortRestricted, tlsPortRestricted := false, false
 	for _, rule := range policy.Spec.Ingress {
 		for _, port := range rule.Ports {
 			if port.Port != nil && port.Port.IntVal == 8090 {
@@ -139,9 +181,18 @@ func TestWebhookNetworkPolicyAllows8090Separately(t *testing.T) {
 					t.Fatal("8090 rule unexpectedly has a source selector")
 				}
 			}
+			if len(rule.From) > 0 && port.Port != nil && port.Port.IntVal == 8080 {
+				mainPortRestricted = true
+			}
+			if len(rule.From) > 0 && port.Port != nil && port.Port.IntVal == 8443 {
+				tlsPortRestricted = true
+			}
 		}
 	}
 	if !found {
 		t.Fatal("NetworkPolicy does not allow TCP 8090")
+	}
+	if !mainPortRestricted || !tlsPortRestricted {
+		t.Fatalf("main listener restrictions not preserved: 8080=%v 8443=%v", mainPortRestricted, tlsPortRestricted)
 	}
 }
