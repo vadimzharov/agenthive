@@ -4644,18 +4644,18 @@ paths:
        parameters: [{name: id, in: path, required: true, schema: {type: string}}]
        requestBody: {required: true, description: Sample headers and a JSON body in payload, content: {application/json: {schema: {type: object, required: [payload], properties: {headers: {type: object, additionalProperties: {type: string}}, payload: {type: object, additionalProperties: true}}}}}}
        responses: {"200": {description: "Filter outcomes, values and rendered prompt"}, "400": {description: Invalid JSON or non-object payload}, "422": {description: Invalid or missing variable values}}
-   /api/webhooks/preview:
+  /api/webhooks/preview:
     post:
-       operationId: previewWebhook
-       x-agenthive-access-level: user
-       x-agenthive-read-only-api-key-allowed: false
-       summary: Preview webhook evaluation without a saved webhook
-       description: Takes a webhook spec (without a secret) plus sample headers and payload. Returns filter outcomes, variable values, and the rendered prompt. Same scopes as create; no side effects. Body limited to 1 MiB.
-       tags: [Webhooks]
-       security: [{cookieAuth: []}, {apiKeyAuth: []}]
-       requestBody: {required: true, content: {application/json: {schema: {type: object, required: [spec, payload], properties: {spec: {$ref: '#/components/schemas/AgentWebhookRequest'}, headers: {type: object, additionalProperties: {type: string}}, payload: {type: object, additionalProperties: true}}}}}}
-       responses: {"200": {description: "Filter outcomes, values and rendered prompt"}, "400": {description: Invalid JSON or non-object payload}, "422": {description: Invalid spec or missing variable values}}
-   /hooks/{id}:
+      operationId: previewWebhook
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Preview webhook evaluation without a saved webhook
+      description: Takes a webhook spec (without a secret) plus sample headers and payload. Returns filter outcomes, variable values, and the rendered prompt. Same scopes as create; no side effects. Body limited to 1 MiB.
+      tags: [Webhooks]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [spec, payload], properties: {spec: {$ref: '#/components/schemas/AgentWebhookRequest'}, headers: {type: object, additionalProperties: {type: string}}, payload: {type: object, additionalProperties: true}}}}}}
+      responses: {"200": {description: "Filter outcomes, values and rendered prompt"}, "400": {description: Invalid JSON or non-object payload}, "422": {description: Invalid spec or missing variable values}}
+  /hooks/{id}:
     post:
       operationId: deliverWebhook
       x-agenthive-access-level: public
