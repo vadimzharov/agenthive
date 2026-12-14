@@ -185,6 +185,10 @@ func TestResourceDefaultsRenderInStatefulSetAndTaskJob(t *testing.T) {
 				t.Fatal(err)
 			}
 			inputs.capResources = capResources
+			inputs.agentDefinitionSettings, err = p.agentSettings.GetAgentDefinitionSettings(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
 			values, err := p.buildValues(ctx, spec, inputs, "password", "browser-password", nil)
 			if err != nil {
 				t.Fatal(err)

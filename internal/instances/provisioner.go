@@ -3867,7 +3867,11 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 	// don't support it rather than mount a ConfigMap nothing reads.
 	var opencodeConfigJSON string
 	profile := p.agentProfile(ctx, spec.AgentType)
-	agentValues, agentValuesErr := p.buildAgentValues(ctx, spec)
+	fleetResources := AgentDefinitionResources{}
+	if inputs.agentDefinitionSettings != nil {
+		fleetResources = inputs.agentDefinitionSettings[string(spec.AgentType)].Resources
+	}
+	agentValues, agentValuesErr := p.buildAgentValuesWithResources(ctx, spec, fleetResources)
 	if agentValuesErr != nil {
 		return nil, agentValuesErr
 	}

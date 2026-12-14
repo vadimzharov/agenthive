@@ -1652,24 +1652,7 @@ func (s *Server) handleSetAgentResourceDefaults(w http.ResponseWriter, r *http.R
 	}
 
 	for _, entry := range req {
-		current, err := s.agentSettings.GetAgentDefinitionResourceSettings(r.Context(), string(entry.AgentType))
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, err)
-			return
-		}
-		if entry.RequestsCPU != nil {
-			current.RequestsCPU = *entry.RequestsCPU
-		}
-		if entry.RequestsMemory != nil {
-			current.RequestsMemory = *entry.RequestsMemory
-		}
-		if entry.LimitsCPU != nil {
-			current.LimitsCPU = *entry.LimitsCPU
-		}
-		if entry.LimitsMemory != nil {
-			current.LimitsMemory = *entry.LimitsMemory
-		}
-		if err := s.agentSettings.SetDefinitionResourceDefaults(r.Context(), entry.AgentType, current); err != nil {
+		if err := s.agentSettings.PatchDefinitionResourceDefaults(r.Context(), entry.AgentType, entry); err != nil {
 			writeError(w, http.StatusBadRequest, fmt.Errorf("%s: %w", entry.AgentType, err))
 			return
 		}

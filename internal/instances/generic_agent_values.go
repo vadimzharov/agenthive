@@ -97,6 +97,18 @@ func renderDefinitionString(raw string, context map[string]interface{}) (string,
 }
 
 func (p *Provisioner) buildAgentValues(ctx context.Context, spec StoredSpec) (map[string]interface{}, error) {
+	fleet := AgentDefinitionResources{}
+	if p.agentSettings != nil {
+		var err error
+		fleet, err = p.agentSettings.GetAgentDefinitionResourceSettings(ctx, string(spec.AgentType))
+		if err != nil {
+			return nil, fmt.Errorf("reading resource defaults for %q: %w", spec.AgentType, err)
+		}
+	}
+	return p.buildAgentValuesWithResources(ctx, spec, fleet)
+}
+
+func (p *Provisioner) buildAgentValuesWithResources(ctx context.Context, spec StoredSpec, fleet AgentDefinitionResources) (map[string]interface{}, error) {
 	if spec.AgentType == "" {
 		// Records from before agentType existed are opencode agents
 		// (resolveAgentType's default).
@@ -122,13 +134,6 @@ func (p *Provisioner) buildAgentValues(ctx context.Context, spec StoredSpec) (ma
 	}
 	if _, ok := resources.Limits[corev1.ResourceMemory]; !ok {
 		resources.Limits[corev1.ResourceMemory] = resource.MustParse(defaultAgentLimitsMemory)
-	}
-	fleet := AgentDefinitionResources{}
-	if p.agentSettings != nil {
-		fleet, err = p.agentSettings.GetAgentDefinitionResourceSettings(ctx, string(spec.AgentType))
-		if err != nil {
-			return nil, fmt.Errorf("reading resource defaults for %q: %w", spec.AgentType, err)
-		}
 	}
 	setResource := func(isLimit bool, name corev1.ResourceName, definition, fleetValue, instanceValue string) {
 		value := firstNonEmpty(instanceValue, fleetValue, definition)

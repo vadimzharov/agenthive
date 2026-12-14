@@ -639,6 +639,57 @@ func (s *AgentSettingsStore) SetDefinitionResourceDefaults(ctx context.Context, 
 	})
 }
 
+// PatchDefinitionResourceDefaults atomically patches only supplied fields.
+// The JSON map is read inside the ConfigMap retry callback so concurrent
+// resource or image updates for a definition cannot erase one another.
+func (s *AgentSettingsStore) PatchDefinitionResourceDefaults(ctx context.Context, id AgentType, patch AgentResourceDefaultRequest) error {
+	if s.definitions == nil {
+		if _, ok := agentseeds.CanonicalSeed(string(id)); !ok {
+			return fmt.Errorf("unknown agentType %q", id)
+		}
+	} else {
+		var d v1alpha1.AgentDefinition
+		if err := s.definitions.Get(ctx, types.NamespacedName{Namespace: s.namespace, Name: string(id)}, &d); err != nil {
+			return fmt.Errorf("unknown agentType %q: %w", id, err)
+		}
+	}
+	return s.updateConfigMapDataWithError(ctx, func(data map[string]string) error {
+		all := map[string]AgentDefinitionSettings{}
+		if raw := data[agentDefinitionSettingsKey]; raw != "" {
+			if err := json.Unmarshal([]byte(raw), &all); err != nil {
+				return err
+			}
+		}
+		setting := all[string(id)]
+		if patch.RequestsCPU != nil {
+			setting.Resources.RequestsCPU = *patch.RequestsCPU
+		}
+		if patch.RequestsMemory != nil {
+			setting.Resources.RequestsMemory = *patch.RequestsMemory
+		}
+		if patch.LimitsCPU != nil {
+			setting.Resources.LimitsCPU = *patch.LimitsCPU
+		}
+		if patch.LimitsMemory != nil {
+			setting.Resources.LimitsMemory = *patch.LimitsMemory
+		}
+		for field, value := range map[string]string{"requestsCpu": setting.Resources.RequestsCPU, "requestsMemory": setting.Resources.RequestsMemory, "limitsCpu": setting.Resources.LimitsCPU, "limitsMemory": setting.Resources.LimitsMemory} {
+			if value != "" {
+				if _, err := resource.ParseQuantity(value); err != nil {
+					return fmt.Errorf("invalid %s: %w", field, err)
+				}
+			}
+		}
+		all[string(id)] = setting
+		raw, err := json.Marshal(all)
+		if err != nil {
+			return err
+		}
+		data[agentDefinitionSettingsKey] = string(raw)
+		return nil
+	})
+}
+
 // GetStorageClassName returns the fleet-wide StorageClass override, or ""
 // if none is saved (meaning: use the cluster's own default StorageClass).
 // Used by Provisioner.buildValues on every Create/Update so a saved
