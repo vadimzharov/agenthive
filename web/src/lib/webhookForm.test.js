@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { shouldRunWebhookPreview, shouldShowWebhookLoading, webhookFormToSpec, webhookToForm } from "./webhookForm.js";
+import { addWebhookAuthorFilter, shouldRunWebhookPreview, shouldShowWebhookLoading, webhookFormToSpec, webhookToForm } from "./webhookForm.js";
+import { WEBHOOK_PRESETS } from "./webhookPresets.js";
 
 test("new webhook forms render before loading saved data", () => {
   assert.equal(shouldShowWebhookLoading(true, true), false);
@@ -33,4 +34,11 @@ test("agent form conversions preserve fixed target parameters", () => {
   const converted = webhookToForm(original);
   assert.equal(converted.targetType, "agent");
   assert.deepEqual(webhookFormToSpec(converted.spec, "generate", "").target, original.target);
+});
+
+test("author-filter shortcut restores the preset row or adds a sender path for custom", () => {
+  const current = [{ path: "action", in: ["opened"] }];
+  assert.deepEqual(addWebhookAuthorFilter(current, "github", WEBHOOK_PRESETS).at(-1), { ...WEBHOOK_PRESETS.github.filters[3], notIn: [] });
+  assert.deepEqual(addWebhookAuthorFilter([], "custom", WEBHOOK_PRESETS)[0], { path: "sender", in: [], notIn: [] });
+  assert.equal(current.length, 1);
 });

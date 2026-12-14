@@ -33,3 +33,11 @@ export function shouldShowWebhookLoading(isNew, loading) {
 export function shouldRunWebhookPreview(isNew, preset) {
   return !isNew || Boolean(preset);
 }
+
+export function addWebhookAuthorFilter(filters, preset, presets) {
+  const authorFilter = presets[preset]?.authorFilterIndex;
+  const filter = Number.isInteger(authorFilter)
+    ? { ...presets[preset].filters[authorFilter], in: [...(presets[preset].filters[authorFilter].in || [])], notIn: [...(presets[preset].filters[authorFilter].notIn || [])] }
+    : { path: "sender", in: [], notIn: [] };
+  return [...filters, filter];
+}

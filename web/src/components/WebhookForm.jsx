@@ -11,7 +11,7 @@ import { WebhookSecretDialog } from "./WebhookSecretDialog";
 import { api } from "../lib/api";
 import { WEBHOOK_PRESETS } from "../lib/webhookPresets";
 import { cn } from "../lib/utils";
-import { shouldRunWebhookPreview, shouldShowWebhookLoading, webhookFormToSpec, webhookToForm } from "../lib/webhookForm";
+import { addWebhookAuthorFilter, shouldRunWebhookPreview, shouldShowWebhookLoading, webhookFormToSpec, webhookToForm } from "../lib/webhookForm";
 
 const AUTH_TYPES = [
   { value: "hmac-sha256", label: "HMAC-SHA256" },
@@ -343,7 +343,10 @@ export function WebhookForm({ webhookId, user, onNavigate, onCreated }) {
         )}
 
         {warnings.map((w, i) => (
-          <div key={i} className="p-3 rounded-lg border border-amber-900/50 bg-amber-950/30 text-amber-300 text-sm">{w}</div>
+          <div key={i} className="p-3 rounded-lg border border-amber-900/50 bg-amber-950/30 text-amber-300 text-sm flex items-center justify-between gap-3">
+            <span>{w}</span>
+            <Button type="button" size="sm" variant="outline" onClick={() => setSpec((prev) => ({ ...prev, filters: addWebhookAuthorFilter(prev.filters || [], preset, WEBHOOK_PRESETS) }))}>Add author filter</Button>
+          </div>
         ))}
 
         {/* Name */}

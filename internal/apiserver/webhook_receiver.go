@@ -413,6 +413,7 @@ func (s *Server) startWebhookTemplateTask(w http.ResponseWriter, r *http.Request
 	createCtx := instances.WithActor(ownerCtx, hook.Spec.Owner)
 	created, err := s.provisioner.Create(createCtx, createReq, false)
 	if err != nil {
+		log.Printf("webhook %s: creating template task agent: %v", webhookID, err)
 		s.recordWebhook(ctx, webhookID, "rejected", "template task agent could not be created", variables, "", "", false)
 		status, reason := webhookTemplateCreateFailure(err)
 		writeError(w, status, errors.New(reason))
