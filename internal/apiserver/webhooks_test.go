@@ -359,6 +359,19 @@ func TestWebhookWarnings(t *testing.T) {
 	}
 }
 
+func TestWebhookURLUsesConfiguredHostOnly(t *testing.T) {
+	s := webhookTestServer(t)
+	obj := v1alpha1.AgentWebhook{ObjectMeta: metav1.ObjectMeta{Name: "wh-example"}}
+	if got := s.webhookOut(obj, true); got.Path != "/hooks/example" || got.URL != "" {
+		t.Fatalf("without public host got path=%q url=%q", got.Path, got.URL)
+	}
+	s.SetWebhookPublicHost("hooks.example.com")
+	got := s.webhookOut(obj, true)
+	if got.Path != "/hooks/example" || got.URL != "https://hooks.example.com/hooks/example" {
+		t.Fatalf("with public host got path=%q url=%q", got.Path, got.URL)
+	}
+}
+
 func TestWebhookSecretIsWriteOnlyAndTestDoesNotPersist(t *testing.T) {
 	s := webhookTestServer(t)
 	s.addInstance(t, "existing", "bcdfghjklmnp", "local:alice")

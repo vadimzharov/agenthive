@@ -45,7 +45,7 @@ func (s *Server) routeRaw(pattern string, level AccessLevel, handler http.Handle
 // credentials are verified by the handler against the exact raw body.
 func (s *Server) routeWebhookReceiver(pattern string, handler http.HandlerFunc) {
 	s.routeEntries = append(s.routeEntries, routeEntry{pattern: pattern, level: public, handler: handler})
-	s.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
+	receiver := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if s.authMode == AuthModeNone {
 			writeError(w, http.StatusNotFound, errors.New("not found"))
 			return
@@ -71,6 +71,14 @@ func (s *Server) routeWebhookReceiver(pattern string, handler http.HandlerFunc) 
 			s.auditLogger.Log(rec)
 		}
 	})
+	s.mux.Handle(pattern, receiver)
+	if s.webhookMux == nil {
+		s.webhookMux = http.NewServeMux()
+		s.webhookMux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
+			writeError(w, http.StatusNotFound, errors.New("not found"))
+		})
+	}
+	s.webhookMux.Handle(pattern, receiver)
 }
 
 type webhookAuditResponseWriter struct {
