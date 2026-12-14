@@ -16,6 +16,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 func TestWebhookSignatureVectors(t *testing.T) {
@@ -210,6 +211,19 @@ func (f webhookTaskStarterFunc) StartTask(ctx context.Context, id string, req in
 	return f(ctx, id, req)
 }
 
+type staleWebhookReader struct {
+	client.Reader
+	webhook *v1alpha1.AgentWebhook
+}
+
+func (r staleWebhookReader) Get(_ context.Context, _ types.NamespacedName, out client.Object, _ ...client.GetOption) error {
+	if dst, ok := out.(*v1alpha1.AgentWebhook); ok {
+		*dst = *r.webhook.DeepCopy()
+		return nil
+	}
+	return errors.New("unexpected uncached read type")
+}
+
 func TestWebhookConcurrentDuplicateStartsOneTask(t *testing.T) {
 	s := webhookTestServer(t)
 	const id = "wh-concurrent-hook"
@@ -218,6 +232,7 @@ func TestWebhookConcurrentDuplicateStartsOneTask(t *testing.T) {
 	if err := s.templateClient.Create(context.Background(), obj); err != nil {
 		t.Fatal(err)
 	}
+	s.SetWebhookStatusReader(staleWebhookReader{Reader: s.templateClient, webhook: obj.DeepCopy()})
 	sec := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: id, Namespace: ownershipTestNS}, Data: map[string][]byte{"secret": []byte("test-secret")}}
 	if err := s.templateClient.Create(context.Background(), sec); err != nil {
 		t.Fatal(err)
