@@ -125,6 +125,13 @@ var ErrChildLimit = errors.New("concurrent child limit reached")
 
 func (p *Provisioner) SetInstanceKeyStore(store *apikeys.Store) { p.instanceKeys = store }
 
+func (p *Provisioner) effectiveAgentResourceDefaults(ctx context.Context, id AgentType) (AgentDefinitionResources, error) {
+	if p.agentSettings == nil {
+		return AgentDefinitionResources{RequestsCPU: defaultAgentRequestsCPU, RequestsMemory: defaultAgentRequestsMemory, LimitsMemory: defaultAgentLimitsMemory}, nil
+	}
+	return p.agentSettings.GetEffectiveDefinitionResources(ctx, string(id))
+}
+
 func (p *Provisioner) SetInstanceKeyAudit(fn func(context.Context, string, StoredSpec, string, string, error)) {
 	p.instanceKeyAudit = fn
 }
@@ -1486,7 +1493,7 @@ func (p *Provisioner) CheckUpdateAvailable(ctx context.Context, id string, req U
 			return checkCreateWarnings{}, err
 		}
 	}
-	defaultResources, err := p.agentSettings.GetEffectiveDefinitionResources(ctx, string(existing.AgentType))
+	defaultResources, err := p.effectiveAgentResourceDefaults(ctx, existing.AgentType)
 	if err != nil {
 		return checkCreateWarnings{}, err
 	}
@@ -1847,7 +1854,7 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 			return nil, err
 		}
 	}
-	defaultResources, err := p.agentSettings.GetEffectiveDefinitionResources(ctx, string(existing.AgentType))
+	defaultResources, err := p.effectiveAgentResourceDefaults(ctx, existing.AgentType)
 	if err != nil {
 		return nil, err
 	}
