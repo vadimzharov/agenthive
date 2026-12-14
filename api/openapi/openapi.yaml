@@ -9596,7 +9596,7 @@ components:
 
     KubernetesCondition:
        type: object
-         description: >
+       description: >
          Standard Kubernetes condition from `metav1.Condition`. Represents
          detailed controller state (Applied, Adopted, Ready).
        properties:
