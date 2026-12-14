@@ -77,10 +77,11 @@ def("tags", null, "settings-node-scheduling", async (p) => {
 });
 def("tags", null, "agents-tag-filter", async (p) => {
   await p.goto("/?"); await sleep(2500);
-  const bar = p.getByRole("region", { name: "Tag filters" });
-  await bar.getByRole("button", { name: /^team:payments/ }).first().click(); await sleep(1500);
+  const bar = p.getByRole("region", { name: "Filter agents" });
+  await bar.getByRole("button", { name: "All tags", exact: true }).click(); await sleep(500);
+  await p.getByRole("option", { name: /team:payments/ }).first().click(); await sleep(1500);
   await shoot(p, img("agents-tag-filter"));
-  await bar.getByRole("button", { name: "Clear tags" }).click(); await sleep(800);
+  await bar.getByRole("button", { name: "Clear filters" }).click(); await sleep(800);
 });
 def("tags", null, "agent-page-tags", async (p) => {
   await openAgent(p, "web-app");
