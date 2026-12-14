@@ -157,6 +157,12 @@ The **Agent egress** toggle has two modes:
   access, the connections its capabilities need, and its egress presets.
   An agent with no presets keeps only its internal connections.
 
+Claude Code, Codex CLI, and pi definitions normally install their pinned npm
+package when the agent starts. Under **Restricted**, select an egress preset
+that allows the configured npm registry. An administrator can instead build
+and apply a digest-pinned image override from the [Images page](images.md#agent-images);
+the CLI then comes from the image and does not need npm access at startup.
+
 Under **Restricted**, the agent namespace (`hive-<id>`) and the sandbox
 namespace (`hive-<id>-sandbox`) receive the same egress rules: default-deny,
 DNS, same-namespace traffic, capability internal connections, and the agent's

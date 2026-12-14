@@ -166,7 +166,7 @@ spec:
         # can run the same terminal alongside it. The port is named "http"
         # either way: templates/service.yaml references it by name.
         - name: agent
-          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          image: {{ include "agenthive-instance.agentImage" . | quote }}
           # The vendor image's own ENTRYPOINT/CMD knows nothing about
           # ttyd/tmux or AgentHive -- run the injected entrypoint script,
           # with the injected tini as PID 1 so it reaps zombie processes.

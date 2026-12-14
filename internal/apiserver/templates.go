@@ -1235,6 +1235,22 @@ func (s *Server) handleUpdateTemplate(w http.ResponseWriter, r *http.Request) {
 	if !s.validateTemplateCreate(w, r, req) {
 		return
 	}
+	var referencingWebhooks v1alpha1.AgentWebhookList
+	if err := s.templateClient.List(r.Context(), &referencingWebhooks, client.InNamespace(s.definitionNS)); err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	var candidate instances.CreateRequest
+	_ = json.Unmarshal(req.Instance, &candidate)
+	for _, hook := range referencingWebhooks.Items {
+		if hook.Spec.Target.Template == nil || hook.Spec.Target.Template.ID != strings.TrimPrefix(t.Name, "tpl-") {
+			continue
+		}
+		if candidate.Mode != "task" || candidate.VolumeRetentionPolicy == "retain" || !templateParameterOpen(req.Parameters, "taskInstructions") || len(hook.Spec.Repositories) > 0 && !templateParameterOpen(req.Parameters, "repos") {
+			writeError(w, http.StatusConflict, fmt.Errorf("template edit would make it unusable by webhook %q", hook.Spec.Name))
+			return
+		}
+	}
 	oldName := t.Spec.Name
 	if !strings.EqualFold(strings.TrimSpace(oldName), strings.TrimSpace(req.Name)) {
 		if err := s.claimTemplateName(r.Context(), t.Spec.Owner, req.Name, t.Name); err != nil {
@@ -1302,11 +1318,16 @@ func (s *Server) handleDeleteTemplate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
+	var names []string
 	for _, hook := range webhooks.Items {
 		if hook.Spec.Target.Template != nil && hook.Spec.Target.Template.ID == strings.TrimPrefix(t.Name, "tpl-") {
-			writeError(w, http.StatusConflict, errors.New("template is used by a webhook"))
-			return
+			names = append(names, hook.Spec.Name)
 		}
+	}
+	if len(names) > 0 {
+		sort.Strings(names)
+		writeError(w, http.StatusConflict, fmt.Errorf("template is used by webhooks: %s", strings.Join(names, ", ")))
+		return
 	}
 	if err := s.templateClient.Delete(r.Context(), t); err != nil {
 		writeError(w, 500, err)

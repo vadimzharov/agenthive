@@ -54,3 +54,15 @@ export function catalogPrefill(build, repository, digest = false) {
     sourceBuild: build.id,
   };
 }
+
+export function agentOverridePayload(build) {
+  if (!build?.definitionID || !String(build.reference || "").includes("@sha256:")) return null;
+  return { reference: build.reference, cliVersion: build.cliVersion || build.CLIVersion || "", buildId: build.id };
+}
+
+export function agentOverrideVersionWarning(override, pinnedVersion) {
+  if (!override?.cliVersion) return "version unknown";
+  return pinnedVersion && override.cliVersion !== pinnedVersion
+    ? `Image contains CLI ${override.cliVersion}; definition pins ${pinnedVersion}.`
+    : "";
+}

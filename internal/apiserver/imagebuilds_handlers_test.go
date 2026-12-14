@@ -10,10 +10,15 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/actor"
 	"github.com/vadimzharov/agenthive/internal/credentials"
 	"github.com/vadimzharov/agenthive/internal/imagebuilds"
 	"github.com/vadimzharov/agenthive/internal/instances"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
 func imageBuildAdminContext() context.Context {
@@ -313,5 +318,171 @@ func TestNormalizeRegistryServer(t *testing.T) {
 				t.Fatalf("normalizeRegistryServer(%q) = %q, want %q", tc.input, got, tc.want)
 			}
 		})
+	}
+}
+
+func TestStartImageBuildAgentRecipeFillsBuildArgs(t *testing.T) {
+	scheme := runtime.NewScheme()
+	_ = clientgoscheme.AddToScheme(scheme)
+	_ = v1alpha1.AddToScheme(scheme)
+	def := &v1alpha1.AgentDefinition{
+		ObjectMeta: metav1.ObjectMeta{Name: "claude", Namespace: testNS},
+		Spec: v1alpha1.AgentDefinitionSpec{
+			DisplayName: "Claude Code",
+			Summary:     "test",
+			Install: v1alpha1.AgentInstallSpec{
+				NPM: &v1alpha1.AgentNPMSpec{
+					Package:       "@anthropic-ai/claude-code",
+					Version:       "2.1.0",
+					Integrity:     "sha512-abc123",
+					IgnoreScripts: false,
+					Bin:           "claude",
+				},
+				BaseImage: "node:22-alpine",
+			},
+			Modes: []string{"persistent"},
+		},
+	}
+	ctrlClient := fakeclient.NewClientBuilder().WithScheme(scheme).WithObjects(def).Build()
+
+	s := newTestServer(t)
+	s.definitionClient = ctrlClient
+	s.definitionNS = testNS
+	s.imageRecipes = imagebuilds.NewStore(s.k8s, testNS)
+	if err := s.imageRecipes.Seed(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	s.agentSettings = instances.NewAgentSettingsStore(s.k8s, testNS)
+	s.agentSettings.SetDefaultToolsImage("registry.example.com/tools", "v1")
+	s.creds = credentials.NewManager(s.k8s, testNS)
+	pushCred, err := s.creds.Create(context.Background(), credentials.CreateRequest{Name: "push", Kind: credentials.KindRegistry, RegistryServer: "https://registry.example.com", RegistryUsername: "u", RegistryPassword: "p"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = pushCred
+	if err := s.agentSettings.SetImageBuildTarget(context.Background(), instances.ImageBuildTarget{Registry: "https://registry.example.com/team", Credential: pushCred.ID}); err != nil {
+		t.Fatal(err)
+	}
+	s.agentSettings.SetDefaultToolsImage("registry.example.com/tools", "v1")
+	s.imageBuilds = imagebuilds.NewService(s.k8s, testNS)
+
+	recipeName := imagebuilds.ClaudeCodeAgentSeed
+	req := httptest.NewRequest(http.MethodPost, "/api/images/recipes/"+recipeName+"/build", strings.NewReader(`{}`)).WithContext(imageBuildAdminContext())
+	req.SetPathValue("name", recipeName)
+	res := httptest.NewRecorder()
+	s.handleStartImageBuild(res, req)
+	if res.Code != http.StatusAccepted {
+		t.Fatalf("status=%d body=%s", res.Code, res.Body.String())
+	}
+	var record imagebuilds.BuildRecord
+	if err := json.Unmarshal(res.Body.Bytes(), &record); err != nil {
+		t.Fatal(err)
+	}
+	if record.DefinitionID != "claude" {
+		t.Errorf("DefinitionID = %q, want claude", record.DefinitionID)
+	}
+	if record.CLIVersion != "2.1.0" {
+		t.Errorf("CLIVersion = %q, want 2.1.0", record.CLIVersion)
+	}
+	// Check the Job was created with the right build args
+	job, err := s.k8s.BatchV1().Jobs(imagebuilds.BuildNamespace).Get(context.Background(), record.JobName, metav1.GetOptions{})
+	if err != nil {
+		t.Fatalf("getting job %s: %v", record.JobName, err)
+	}
+	cmd := job.Spec.Template.Spec.Containers[0].Command[2]
+	for _, want := range []string{
+		"--opt=build-arg:AGENT_BASE_IMAGE=node:22-alpine",
+		"--opt=build-arg:AGENT_PACKAGE=@anthropic-ai/claude-code",
+		"--opt=build-arg:AGENT_VERSION=2.1.0",
+		"--opt=build-arg:AGENT_INTEGRITY=sha512-abc123",
+		"--opt=build-arg:AGENT_IGNORE_SCRIPTS=false",
+		"--opt=build-arg:AGENT_BIN=claude",
+		"--opt=label:agenthive.io/agent-definition=claude",
+		"--opt=label:agenthive.io/agent-cli-version=2.1.0",
+	} {
+		if !strings.Contains(cmd, want) {
+			t.Errorf("Job command missing %q", want)
+		}
+	}
+}
+
+func TestStartImageBuildAgentRecipe422WhenDefinitionMissing(t *testing.T) {
+	scheme := runtime.NewScheme()
+	_ = clientgoscheme.AddToScheme(scheme)
+	_ = v1alpha1.AddToScheme(scheme)
+	ctrlClient := fakeclient.NewClientBuilder().WithScheme(scheme).Build()
+
+	s := newTestServer(t)
+	s.definitionClient = ctrlClient
+	s.definitionNS = testNS
+	s.imageRecipes = imagebuilds.NewStore(s.k8s, testNS)
+	if err := s.imageRecipes.Seed(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	s.agentSettings = instances.NewAgentSettingsStore(s.k8s, testNS)
+	s.creds = credentials.NewManager(s.k8s, testNS)
+	pushCred, err := s.creds.Create(context.Background(), credentials.CreateRequest{Name: "push", Kind: credentials.KindRegistry, RegistryServer: "https://registry.example.com", RegistryUsername: "u", RegistryPassword: "p"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.agentSettings.SetImageBuildTarget(context.Background(), instances.ImageBuildTarget{Registry: "https://registry.example.com/team", Credential: pushCred.ID}); err != nil {
+		t.Fatal(err)
+	}
+	s.agentSettings.SetDefaultToolsImage("registry.example.com/tools", "v1")
+	s.imageBuilds = imagebuilds.NewService(s.k8s, testNS)
+
+	recipeName := imagebuilds.ClaudeCodeAgentSeed
+	req := httptest.NewRequest(http.MethodPost, "/api/images/recipes/"+recipeName+"/build", strings.NewReader(`{}`)).WithContext(imageBuildAdminContext())
+	req.SetPathValue("name", recipeName)
+	res := httptest.NewRecorder()
+	s.handleStartImageBuild(res, req)
+	if res.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status=%d body=%s", res.Code, res.Body.String())
+	}
+}
+
+func TestStartImageBuildAgentRecipe422WhenNoNPM(t *testing.T) {
+	scheme := runtime.NewScheme()
+	_ = clientgoscheme.AddToScheme(scheme)
+	_ = v1alpha1.AddToScheme(scheme)
+	def := &v1alpha1.AgentDefinition{
+		ObjectMeta: metav1.ObjectMeta{Name: "claude", Namespace: testNS},
+		Spec: v1alpha1.AgentDefinitionSpec{
+			DisplayName: "Claude Code",
+			Summary:     "test",
+			Install: v1alpha1.AgentInstallSpec{
+				Image: "some/image:latest",
+			},
+			Modes: []string{"persistent"},
+		},
+	}
+	ctrlClient := fakeclient.NewClientBuilder().WithScheme(scheme).WithObjects(def).Build()
+
+	s := newTestServer(t)
+	s.definitionClient = ctrlClient
+	s.definitionNS = testNS
+	s.imageRecipes = imagebuilds.NewStore(s.k8s, testNS)
+	if err := s.imageRecipes.Seed(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	s.agentSettings = instances.NewAgentSettingsStore(s.k8s, testNS)
+	s.creds = credentials.NewManager(s.k8s, testNS)
+	pushCred, err := s.creds.Create(context.Background(), credentials.CreateRequest{Name: "push", Kind: credentials.KindRegistry, RegistryServer: "https://registry.example.com", RegistryUsername: "u", RegistryPassword: "p"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.agentSettings.SetImageBuildTarget(context.Background(), instances.ImageBuildTarget{Registry: "https://registry.example.com/team", Credential: pushCred.ID}); err != nil {
+		t.Fatal(err)
+	}
+	s.agentSettings.SetDefaultToolsImage("registry.example.com/tools", "v1")
+	s.imageBuilds = imagebuilds.NewService(s.k8s, testNS)
+
+	recipeName := imagebuilds.ClaudeCodeAgentSeed
+	req := httptest.NewRequest(http.MethodPost, "/api/images/recipes/"+recipeName+"/build", strings.NewReader(`{}`)).WithContext(imageBuildAdminContext())
+	req.SetPathValue("name", recipeName)
+	res := httptest.NewRecorder()
+	s.handleStartImageBuild(res, req)
+	if res.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status=%d body=%s", res.Code, res.Body.String())
 	}
 }

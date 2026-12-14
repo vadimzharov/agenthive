@@ -283,3 +283,47 @@ func TestStoreListSorts(t *testing.T) {
 		t.Errorf("not sorted: %v, %v", all[0].Name, all[1].Name)
 	}
 }
+
+func TestSeedAddsMissingAgentRecipes(t *testing.T) {
+	// Simulates an upgrade: existing ConfigMap has only the two original
+	// toolbox recipes, but Seeds() now also returns agent recipes.
+	ns := "agenthive"
+	k8s := fake.NewSimpleClientset(&corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Name: ImageRecipesConfigMapName, Namespace: ns, ResourceVersion: "1"},
+		Data: map[string]string{
+			"extend-default-toolbox": `{"name":"extend-default-toolbox","description":"old","repository":"agent-tools-extended","dockerfile":"FROM x","baseToolbox":{"source":"builtin"}}`,
+			"full-agent-tools":       `{"name":"full-agent-tools","description":"old","repository":"agent-tools","dockerfile":"FROM y","baseToolbox":{"source":"builtin"}}`,
+		},
+	})
+	store := NewStore(k8s, ns)
+	ctx := context.Background()
+	if err := store.Seed(ctx); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	all, err := store.List(ctx)
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	byName := make(map[string]Recipe, len(all))
+	for _, r := range all {
+		byName[r.Name] = r
+	}
+	// Original recipes preserved
+	if _, ok := byName["extend-default-toolbox"]; !ok {
+		t.Error("missing extend-default-toolbox")
+	}
+	if _, ok := byName["full-agent-tools"]; !ok {
+		t.Error("missing full-agent-tools")
+	}
+	// New agent recipes added
+	for _, want := range []string{ClaudeCodeAgentSeed, CodexAgentSeed, PiAgentSeed} {
+		r, ok := byName[want]
+		if !ok {
+			t.Errorf("missing agent recipe %q after seed", want)
+			continue
+		}
+		if r.DefinitionID == "" {
+			t.Errorf("%q has empty DefinitionID", want)
+		}
+	}
+}

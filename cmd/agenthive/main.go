@@ -348,7 +348,7 @@ func run() error {
 	if err := mgr.Add(workspaceReaperRunnable{provisioner: provisioner}); err != nil {
 		return fmt.Errorf("registering workspace reaper: %w", err)
 	}
-	if err := mgr.Add(childCleanupRunnable{provisioner: provisioner, audit: srv.AuditLogger()}); err != nil {
+	if err := mgr.Add(childCleanupRunnable{provisioner: provisioner, audit: srv.AuditLogger(), client: mgr.GetClient(), namespace: storeNamespace}); err != nil {
 		return fmt.Errorf("registering child cleanup sweep: %w", err)
 	}
 	srv.SetKnownUsers(apiserver.NewKnownUsers(clientset, storeNamespace))

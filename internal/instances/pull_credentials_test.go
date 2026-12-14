@@ -17,12 +17,13 @@ import (
 func TestPullCredentialsFor(t *testing.T) {
 	base := StoredSpec{
 		ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", WorkloadName: "hive-bcdfghjklmnp",
-		ToolsImageRepository: "tools", ToolsImageTag: "v1", BuildkitEnabled: true,
+		AgentType: AgentClaude, ToolsImageRepository: "tools", ToolsImageTag: "v1", BuildkitEnabled: true,
 		BrowserEnabled: true, BrowserHeadlessEnabled: true,
 		Capabilities: map[string]json.RawMessage{"registry": json.RawMessage(`{}`), "code-server": json.RawMessage(`{}`)},
 	}
 	inputs := renderInputs{
 		agentPullCredential:      "same",
+		agentDefinitionSettings:  map[string]AgentDefinitionSettings{string(AgentClaude): {Image: &AgentDefinitionImage{CredentialID: "agent-image"}}},
 		runtimeImage:             RuntimeImage{PullCredential: "runtime"},
 		toolboxPullCredentials:   map[string]string{"tools:v1": "same"},
 		harness:                  HarnessCapabilityImages{BuildkitPullCredential: "build", BrowserPullCredential: "browser", BrowserHeadlessPullCredential: "headless", RegistryPullCredential: "registry", CodeServerPullCredential: "code-server"},
@@ -39,7 +40,7 @@ func TestPullCredentialsFor(t *testing.T) {
 			spec:   base,
 			inputs: inputs,
 			want: map[string][]string{
-				base.Namespace:               {"browser", "code-server", "headless", "runtime", "same"},
+				base.Namespace:               {"agent-image", "browser", "code-server", "headless", "runtime", "same"},
 				base.buildNamespace():        {"build"},
 				"hive-bcdfghjklmnp-registry": {"registry"},
 				"hive-bcdfghjklmnp-share":    {"extension"},
@@ -157,6 +158,32 @@ func TestBuildValuesExposePullSecretNamesOnlyWhenNeeded(t *testing.T) {
 	}
 	if _, exists := values["imagePullSecrets"]; exists {
 		t.Fatal("empty pull credentials changed rendered values")
+	}
+}
+
+func TestBuildValuesApplyDefinitionImageOverrideAndPullCredential(t *testing.T) {
+	p, _ := newReconcileTestProvisioner(t)
+	spec := StoredSpec{
+		ID: "bcdfghjklmnp", Name: "agent", Namespace: "hive-bcdfghjklmnp", WorkloadName: "hive-bcdfghjklmnp",
+		AgentType: AgentClaude, ImageRepository: "node", ImageTag: "22-alpine", Mode: "persistent",
+	}
+	inputs := renderInputs{
+		runtimeImage: RuntimeImage{Repository: "runtime", Tag: "v1"},
+		agentDefinitionSettings: map[string]AgentDefinitionSettings{
+			string(AgentClaude): {Image: &AgentDefinitionImage{Reference: "registry.example:5000/team/claude@sha256:abcdef", CredentialID: "image-pull"}},
+		},
+	}
+	values, err := p.buildValues(context.Background(), spec, inputs, "", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	image := values["image"].(map[string]interface{})
+	if image["repository"] != "registry.example:5000/team/claude" || image["tag"] != "" || image["digest"] != "sha256:abcdef" {
+		t.Fatalf("rendered image = %#v", image)
+	}
+	wantPullSecret := []map[string]string{{"name": pullSecretName(spec.releaseName(), "image-pull")}}
+	if got := values["imagePullSecrets"]; !reflect.DeepEqual(got, wantPullSecret) {
+		t.Fatalf("imagePullSecrets = %#v, want %#v", got, wantPullSecret)
 	}
 }
 
