@@ -308,6 +308,8 @@ func TestWebhookTemplateCreateFailureStatus(t *testing.T) {
 		{"capacity can pass on retry", errors.New("temporarily unavailable"), http.StatusServiceUnavailable},
 		{"quota requires correction", errors.New("resource quota exceeded"), http.StatusConflict},
 		{"missing owner credential requires correction", errors.New("ssh credential \"build-key\" does not exist -- detach it or recreate it"), http.StatusConflict},
+		{"task-mode terminal requires a template change", errors.New(`opencodeTerminalEnabled is not supported for mode "task" -- a one-shot Job has no persistent UI to expose`), http.StatusConflict},
+		{"task-mode browser on an old cluster requires an upgrade", errors.New(`browserEnabled requires Kubernetes >= 1.29 for task mode (native sidecars); your cluster runs v1.28.0`), http.StatusConflict},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, _ := webhookTemplateCreateFailure(tc.err)
