@@ -335,6 +335,7 @@ func webhookTemplateCreateFailure(err error) (int, string) {
 }
 
 func (s *Server) startWebhookTemplateTask(w http.ResponseWriter, r *http.Request, ctx context.Context, hook *v1alpha1.AgentWebhook, webhookID, prompt string, variables map[string]string, key string, hasKey bool, ownerRole string) {
+	recent := s.recentWebhookDeliveries(webhookID, time.Now())
 	target := hook.Spec.Target.Template
 	if target == nil || s.templateClient == nil {
 		writeError(w, http.StatusConflict, errors.New("webhook template target is unavailable"))
