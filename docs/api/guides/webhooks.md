@@ -61,16 +61,17 @@ body, `415` for another content type, `422` for invalid variables, `429` for
 the hourly limit, `409` when the owner's current rights or target changed,
 and `503` when the target cannot accept work.
 
-For these examples, set `URL`, `ID`, and `SECRET` to the saved endpoint
-values. `body.json` must contain the exact bytes sent:
-
-```sh
-printf '%s' '{"issue":{"number":42}}' > body.json
-```
+Each example is a complete shell script. Replace the three placeholder
+values with the saved endpoint URL, webhook ID, and secret. The body file
+contains the exact bytes that are signed and sent.
 
 For `hmac-sha256` with hex encoding and no prefix:
 
 ```sh
+URL='https://agenthive.example'
+ID='webhook-id'
+SECRET='saved-secret'
+printf '%s' '{"issue":{"number":42}}' > body.json
 SIG=$(openssl dgst -sha256 -hmac "$SECRET" body.json | awk '{print $2}')
 curl -X POST "$URL/hooks/$ID" -H 'Content-Type: application/json' \
   -H "X-Webhook-Signature: $SIG" --data-binary @body.json
@@ -80,6 +81,10 @@ For `token`, configure the definition header as `X-Webhook-Token` and its
 prefix as `Bearer ` (or leave the prefix empty):
 
 ```sh
+URL='https://agenthive.example'
+ID='webhook-id'
+SECRET='saved-secret'
+printf '%s' '{"issue":{"number":42}}' > body.json
 curl -X POST "$URL/hooks/$ID" -H 'Content-Type: application/json' \
   -H "X-Webhook-Token: Bearer $SECRET" --data-binary @body.json
 ```
@@ -89,6 +94,10 @@ signature covers `webhook-id.timestamp.rawBody`, and the timestamp must be
 within five minutes:
 
 ```sh
+URL='https://agenthive.example'
+ID='webhook-id'
+SECRET='whsec_saved-base64-secret'
+printf '%s' '{"issue":{"number":42}}' > body.json
 WH_ID=$(openssl rand -hex 16)
 TS=$(date +%s)
 KEY_HEX=$(printf '%s' "${SECRET#whsec_}" | openssl base64 -d -A | od -An -tx1 | tr -d ' \n')

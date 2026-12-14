@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -23,6 +24,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 const webhookBodyLimit = 1 << 20
@@ -36,6 +38,11 @@ type webhookResponse struct {
 	Reason  string `json:"reason,omitempty"`
 	AgentID string `json:"agentId,omitempty"`
 	TaskID  string `json:"taskId,omitempty"`
+}
+
+type webhookRecentDeliveries struct {
+	keys   []v1alpha1.AgentWebhookDuplicateKey
+	starts []time.Time
 }
 
 func deliveryOutcome(status int) string {
@@ -119,7 +126,9 @@ func (s *Server) handleWebhookDelivery(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	obj := &v1alpha1.AgentWebhook{}
 	if err := s.templateClient.Get(ctx, types.NamespacedName{Namespace: s.definitionNS, Name: id}, obj); err != nil {
-		s.authFailure(ctx, id)
+		if !apierrors.IsNotFound(err) {
+			s.authFailure(ctx, id)
+		}
 		writeError(w, 401, errors.New("invalid webhook credentials"))
 		return
 	}
@@ -173,13 +182,15 @@ func (s *Server) handleWebhookDelivery(w http.ResponseWriter, r *http.Request) {
 	defer lock.Unlock()
 	// A concurrent delivery may have committed while this request waited.
 	// Re-fetch status under the per-webhook lock before duplicate/rate checks.
-	if err := s.templateClient.Get(ctx, types.NamespacedName{Namespace: s.definitionNS, Name: id}, obj); err != nil {
+	if err := s.webhookReader().Get(ctx, types.NamespacedName{Namespace: s.definitionNS, Name: id}, obj); err != nil {
 		writeError(w, 503, errors.New("webhook state is unavailable"))
 		return
 	}
 	key, hasKey := webhookDuplicateKey(obj.Spec.Duplicates, r.Header, body)
+	recent := s.recentWebhookDeliveries(id, time.Now())
 	if hasKey {
-		for _, old := range obj.Status.DuplicateKeys {
+		allKeys := append(append([]v1alpha1.AgentWebhookDuplicateKey(nil), obj.Status.DuplicateKeys...), recent.keys...)
+		for _, old := range allKeys {
 			if old.Hash == key && time.Since(old.Time.Time) < mustWebhookDuration(obj.Spec.Duplicates.Window) {
 				if target != nil {
 					target.reason = "delivery duplicate"
@@ -199,7 +210,7 @@ func (s *Server) handleWebhookDelivery(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 422, errors.New("webhook variables did not validate"))
 		return
 	}
-	if obj.Spec.MaxPerHour > 0 && countRecentWebhookStarts(obj.Status.StartedTimes, time.Now()) >= int(obj.Spec.MaxPerHour) {
+	if obj.Spec.MaxPerHour > 0 && countRecentWebhookStarts(obj.Status.StartedTimes, time.Now())+len(recent.starts) >= int(obj.Spec.MaxPerHour) {
 		s.recordWebhook(ctx, id, "rejected", "rate limit exceeded", values, "", "", false)
 		writeError(w, 429, errors.New("webhook rate limit exceeded"))
 		return
@@ -248,13 +259,18 @@ func (s *Server) handleWebhookDelivery(w http.ResponseWriter, r *http.Request) {
 	}
 	record, err := starter.StartTask(taskCtx, obj.Spec.Target.Agent.ID, instances.TaskRequest{Instructions: prompt, Repos: repos, TimeoutSeconds: int(obj.Spec.Target.Agent.TimeoutSeconds)})
 	if err != nil {
-		s.recordWebhook(ctx, id, "rejected", "target could not accept task", values, "", "", false)
-		writeError(w, 503, errors.New("target could not accept task"))
+		status, reason := http.StatusServiceUnavailable, "target agent is unavailable"
+		if errors.Is(err, instances.ErrTaskInvalid) {
+			status, reason = http.StatusConflict, "task repositories or request are invalid"
+		}
+		s.recordWebhook(ctx, id, "rejected", reason, values, "", "", false)
+		writeError(w, status, errors.New(reason))
 		return
 	}
-	_ = s.mutateWebhookStatus(ctx, id, func(st *v1alpha1.AgentWebhookStatus) {
+	now := metav1.Now()
+	s.rememberWebhookStart(id, key, hasKey, obj.Spec.Target.Agent.ID, record.ID, now.Time)
+	if err := s.mutateWebhookStatus(ctx, id, func(st *v1alpha1.AgentWebhookStatus) {
 		st.Started++
-		now := metav1.Now()
 		st.StartedTimes = append(st.StartedTimes, now)
 		keep := st.StartedTimes[:0]
 		for _, t := range st.StartedTimes {
@@ -273,11 +289,63 @@ func (s *Server) handleWebhookDelivery(w http.ResponseWriter, r *http.Request) {
 				st.DuplicateKeys = st.DuplicateKeys[len(st.DuplicateKeys)-500:]
 			}
 		}
-	})
+	}); err != nil {
+		log.Printf("webhook %s started a task but status update failed: %v", id, err)
+	}
 	if target != nil {
 		target.reason = "delivery started"
 	}
 	writeJSON(w, 202, webhookResponse{Result: "started", AgentID: obj.Spec.Target.Agent.ID, TaskID: record.ID})
+}
+
+func (s *Server) webhookReader() client.Reader {
+	if s.webhookStatusReader != nil {
+		return s.webhookStatusReader
+	}
+	return s.templateClient
+}
+
+func (s *Server) recentWebhookDeliveries(id string, now time.Time) webhookRecentDeliveries {
+	s.webhookRecentMu.Lock()
+	defer s.webhookRecentMu.Unlock()
+	entry := s.webhookRecent[id]
+	keys := entry.keys[:0]
+	for _, v := range entry.keys {
+		if now.Sub(v.Time.Time) < 24*time.Hour {
+			keys = append(keys, v)
+		}
+	}
+	starts := entry.starts[:0]
+	for _, v := range entry.starts {
+		if now.Sub(v) < time.Hour {
+			starts = append(starts, v)
+		}
+	}
+	entry.keys, entry.starts = keys, starts
+	if s.webhookRecent != nil {
+		s.webhookRecent[id] = entry
+	}
+	return entry
+}
+
+func (s *Server) rememberWebhookStart(id, key string, hasKey bool, agent, task string, at time.Time) {
+	s.webhookRecentMu.Lock()
+	defer s.webhookRecentMu.Unlock()
+	if s.webhookRecent == nil {
+		s.webhookRecent = map[string]webhookRecentDeliveries{}
+	}
+	entry := s.webhookRecent[id]
+	entry.starts = append(entry.starts, at)
+	if len(entry.starts) > 500 {
+		entry.starts = entry.starts[len(entry.starts)-500:]
+	}
+	if hasKey {
+		entry.keys = append(entry.keys, v1alpha1.AgentWebhookDuplicateKey{Hash: key, Time: metav1.NewTime(at), AgentID: agent, TaskID: task})
+		if len(entry.keys) > 500 {
+			entry.keys = entry.keys[len(entry.keys)-500:]
+		}
+	}
+	s.webhookRecent[id] = entry
 }
 
 func verifyWebhookSignature(auth v1alpha1.AgentWebhookAuth, secret string, h http.Header, body []byte, now time.Time) bool {
@@ -471,17 +539,15 @@ func (s *Server) recordWebhook(ctx context.Context, id, result, reason string, v
 func (s *Server) mutateWebhookStatus(ctx context.Context, id string, fn func(*v1alpha1.AgentWebhookStatus)) error {
 	for i := 0; i < 5; i++ {
 		obj := &v1alpha1.AgentWebhook{}
-		if e := s.templateClient.Get(ctx, types.NamespacedName{Namespace: s.definitionNS, Name: id}, obj); e != nil {
+		if e := s.webhookReader().Get(ctx, types.NamespacedName{Namespace: s.definitionNS, Name: id}, obj); e != nil {
 			return e
 		}
-		before := obj.DeepCopy()
 		fn(&obj.Status)
 		if e := s.templateClient.Status().Update(ctx, obj); e == nil {
 			return nil
 		} else if !apierrors.IsConflict(e) {
 			return e
 		}
-		_ = before
 	}
 	return fmt.Errorf("webhook status conflict retries exhausted")
 }

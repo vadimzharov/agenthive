@@ -3,6 +3,7 @@ package apiserver
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -146,6 +147,24 @@ func TestWebhookDeliveryReadFailure(t *testing.T) {
 	s.mux.ServeHTTP(rec, req)
 	if rec.Code != 408 {
 		t.Fatalf("status=%d want 408", rec.Code)
+	}
+}
+
+func TestWebhookUnknownIDsDoNotAllocateAuthFailureState(t *testing.T) {
+	s := webhookTestServer(t)
+	for i := 0; i < 10000; i++ {
+		req := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/hooks/random-%d", i), strings.NewReader(`{}`))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		s.mux.ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("status=%d for unknown id", rec.Code)
+		}
+	}
+	s.webhookCoalesceMu.Lock()
+	defer s.webhookCoalesceMu.Unlock()
+	if len(s.webhookPendingAuth) != 0 || len(s.webhookLastStatusWrite) != 0 || len(s.webhookFlushScheduled) != 0 {
+		t.Fatalf("unknown IDs allocated maps: auth=%d last=%d scheduled=%d", len(s.webhookPendingAuth), len(s.webhookLastStatusWrite), len(s.webhookFlushScheduled))
 	}
 }
 

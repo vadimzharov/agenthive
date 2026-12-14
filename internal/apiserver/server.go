@@ -102,6 +102,9 @@ type Server struct {
 	sessionsLocksMu        sync.Mutex
 	webhookLocksMu         sync.Mutex
 	webhookLocks           map[string]*sync.Mutex
+	webhookStatusReader    client.Reader
+	webhookRecentMu        sync.Mutex
+	webhookRecent          map[string]webhookRecentDeliveries
 	webhookCoalesceMu      sync.Mutex
 	webhookPendingAuth     map[string]int64
 	webhookPendingIgnored  map[string][]v1alpha1.AgentWebhookIgnoredDelivery
@@ -195,7 +198,11 @@ func (s *Server) SetDefinitionClient(c client.Client, namespace ...string) {
 // SetTemplateClient configures the namespaced AgentTemplate store.
 func (s *Server) SetTemplateClient(c client.Client, namespace string) {
 	s.templateClient, s.definitionNS = c, namespace
+	s.webhookStatusReader = c
 }
+
+// SetWebhookStatusReader configures an uncached reader for webhook status.
+func (s *Server) SetWebhookStatusReader(r client.Reader) { s.webhookStatusReader = r }
 
 // capabilityClient is the subset of controller-runtime client.Client needed
 // for listing AgentCapability objects.
