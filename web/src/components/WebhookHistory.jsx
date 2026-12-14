@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Table, Thead, Th, Tbody, Tr, Td } from "./ui/table";
 import { Badge } from "./ui/badge";
 import { cn } from "../lib/utils";
+import { visibleDeliveries } from "../lib/webhookList";
 
 const RESULT_BADGE = {
   started: "bg-emerald-950 text-emerald-300",
@@ -16,7 +17,7 @@ function formatTime(iso) {
 }
 
 export function WebhookHistory({ webhook, onNavigate }) {
-  const history = webhook.status?.history || [];
+  const history = visibleDeliveries(webhook.status?.history);
   const ignored = webhook.status?.ignored || [];
   const [tab, setTab] = useState("deliveries");
 

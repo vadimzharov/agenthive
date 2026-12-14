@@ -1,0 +1,18 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { DELIVERY_BADGE, lastDeliveryStatus, visibleDeliveries } from "./webhookList.js";
+
+test("delivery badges cover the visible statuses", () => {
+  for (const status of ["started", "rejected", "failed"]) {
+    assert.equal(lastDeliveryStatus({ hasSecret: true, status: { history: [{ result: status }] } }), status);
+    assert.ok(DELIVERY_BADGE[status]);
+  }
+  assert.equal(lastDeliveryStatus({ hasSecret: false, status: { history: [] } }), "needs secret");
+  assert.ok(DELIVERY_BADGE["needs secret"]);
+});
+
+test("ignored entries are not shown in the delivery list", () => {
+  const webhook = { status: { history: [{ result: "started" }, { result: "ignored" }, { result: "failed" }] } };
+  assert.deepEqual(visibleDeliveries(webhook.status.history).map((x) => x.result), ["started", "failed"]);
+  assert.equal(lastDeliveryStatus({ hasSecret: true, status: { history: [{ result: "ignored" }] } }), null);
+});

@@ -8,6 +8,8 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
 	"strconv"
 	"strings"
 	"testing"
@@ -575,4 +577,60 @@ func TestWebhookDayDurations(t *testing.T) {
 
 func clientKey(id string) types.NamespacedName {
 	return types.NamespacedName{Name: "wh-" + id, Namespace: ownershipTestNS}
+}
+
+func TestWebhookPreviewValidatesOnlyEvaluationFields(t *testing.T) {
+	s := webhookTestServer(t)
+	body := `{"spec":{"filters":[{"path":"action","in":["labeled"]}],"variables":{"issue":{"path":"issue.number","type":"number"}},"prompt":"Review issue #{{issue}}"},"payload":{"action":"labeled","issue":{"number":42}}}`
+	rec := webhookRequestAs(s, "local:alice", "user", http.MethodPost, "/api/webhooks/preview", body)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"matched":true`) {
+		t.Fatalf("incomplete preview spec status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	badFilter := `{"spec":{"filters":[{"path":"action"}],"prompt":"Review"},"payload":{"action":"labeled"}}`
+	rec = webhookRequestAs(s, "local:alice", "user", http.MethodPost, "/api/webhooks/preview", badFilter)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("bad filter status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	oversized := `{"spec":{"prompt":"Review"},"payload":` + strings.Repeat(" ", (1<<20)) + `{}}`
+	rec = webhookRequestAs(s, "local:alice", "user", http.MethodPost, "/api/webhooks/preview", oversized)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("oversized preview status=%d", rec.Code)
+	}
+	s.authMode = AuthModeNone
+	rec = webhookRequestAs(s, "local:alice", "user", http.MethodPost, "/api/webhooks/preview", body)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("none-mode preview status=%d", rec.Code)
+	}
+}
+
+func TestWebhookPresetPreviewFixtures(t *testing.T) {
+	cmd := exec.Command("node", "../../web/scripts/export-webhook-preview-fixtures.mjs", "--check")
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("preset fixture check: %v: %s", err, output)
+	}
+	data, err := os.ReadFile("testdata/webhook-presets.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixtures []struct {
+		Key    string          `json:"key"`
+		Spec   json.RawMessage `json:"spec"`
+		Sample json.RawMessage `json:"sample"`
+	}
+	if err := json.Unmarshal(data, &fixtures); err != nil {
+		t.Fatal(err)
+	}
+	if len(fixtures) == 0 {
+		t.Fatal("no webhook presets in fixture")
+	}
+	s := webhookTestServer(t)
+	for _, fixture := range fixtures {
+		t.Run(fixture.Key, func(t *testing.T) {
+			body, _ := json.Marshal(map[string]any{"spec": fixture.Spec, "payload": fixture.Sample})
+			rec := webhookRequestAs(s, "local:alice", "user", http.MethodPost, "/api/webhooks/preview", string(body))
+			if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"matched":true`) {
+				t.Fatalf("preset sample preview status=%d body=%s", rec.Code, rec.Body.String())
+			}
+		})
+	}
 }

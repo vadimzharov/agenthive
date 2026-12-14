@@ -144,6 +144,7 @@ var readOnlyAllowedPatterns = map[string]bool{
 	"DELETE /api/webhooks/{id}":                        false,
 	"POST /api/webhooks/{id}/rotate-secret":            false,
 	"POST /api/webhooks/{id}/test":                     false,
+	"POST /api/webhooks/preview":                       false,
 	"POST /hooks/{id}":                                 false,
 	"PUT /api/templates/{id}":                          false,
 	"DELETE /api/templates/{id}":                       false,

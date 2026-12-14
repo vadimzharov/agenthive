@@ -10,6 +10,7 @@ import { Select } from "./ui/select";
 import { api } from "../lib/api";
 import { WEBHOOK_PRESETS } from "../lib/webhookPresets";
 import { cn } from "../lib/utils";
+import { webhookFormToSpec, webhookToForm } from "../lib/webhookForm";
 
 const AUTH_TYPES = [
   { value: "hmac-sha256", label: "HMAC-SHA256" },
@@ -74,24 +75,10 @@ export function WebhookForm({ webhookId, user, onNavigate, onCreated }) {
   const loadExisting = useCallback(async () => {
     try {
       const wh = await api.getWebhook(webhookId);
-      const s = {
-        name: wh.name,
-        description: wh.description || "",
-        enabled: wh.enabled,
-        auth: wh.auth,
-        filters: wh.filters || [],
-        variables: wh.variables || {},
-        prompt: wh.prompt,
-        repositories: wh.repositories || [],
-        target: wh.target,
-        duplicates: wh.duplicates,
-        maxPerHour: wh.maxPerHour || 20,
-      };
+      const { spec: s, targetType: loadedTargetType, secretMode: loadedSecretMode } = webhookToForm(wh);
       setSpec(s);
-      setTargetType(wh.target.agent ? "agent" : "template");
-      if (wh.target.template) {
-        setTargetType("template");
-      }
+      setSecretMode(loadedSecretMode);
+      setTargetType(loadedTargetType);
     } catch (err) {
       setError(`Failed to load webhook: ${err.message}`);
     } finally {
@@ -272,11 +259,7 @@ export function WebhookForm({ webhookId, user, onNavigate, onCreated }) {
     setSaving(true);
     setError("");
     try {
-      const payload = {
-        ...spec,
-        generateSecret: secretMode === "generate",
-        ...(secretMode === "paste" && { secret: pasteSecret }),
-      };
+      const payload = webhookFormToSpec(spec, secretMode, pasteSecret);
       let result;
       if (isNew) {
         result = await api.createWebhook(payload);

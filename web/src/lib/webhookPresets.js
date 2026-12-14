@@ -72,9 +72,10 @@ export const WEBHOOK_PRESETS = {
   gitlab: {
     label: "GitLab",
     description: "Failed pipelines, issues, merge requests",
-    // GitLab's "Signing tokens" section documents webhook-id as the message ID
-    // used in the signed payload; retries reuse that event ID. The standard-webhooks
-    // verifier reads fixed webhook-id/timestamp/signature headers, not auth.header.
+    // GitLab's "Signing tokens" section documents webhook-id, webhook-timestamp,
+    // and webhook-signature: v1,…; its signing token is whsec_ plus base64.
+    // The ID is the signed message ID used to recognize retries. The standard-
+    // webhooks verifier reads fixed headers, so auth.header is intentionally absent.
     auth: {
       type: "standard-webhooks",
     },

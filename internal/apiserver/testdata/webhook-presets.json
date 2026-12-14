@@ -1,0 +1,184 @@
+[
+  {
+    "key": "github",
+    "spec": {
+      "auth": {
+        "type": "hmac-sha256",
+        "header": "X-Hub-Signature-256",
+        "prefix": "sha256=",
+        "encoding": "hex"
+      },
+      "filters": [
+        {
+          "header": "X-GitHub-Event",
+          "in": [
+            "issues"
+          ]
+        },
+        {
+          "path": "action",
+          "in": [
+            "labeled"
+          ]
+        },
+        {
+          "path": "label.name",
+          "in": [
+            "agent"
+          ]
+        },
+        {
+          "path": "issue.user.login",
+          "in": [
+            ""
+          ]
+        }
+      ],
+      "variables": {
+        "issue": {
+          "path": "issue.number",
+          "type": "number"
+        }
+      },
+      "prompt": "Investigate issue #{{issue}} of this repository and open a pull request with a fix. Comment on the issue with a link to it."
+    },
+    "sample": {
+      "action": "labeled",
+      "issue": {
+        "number": 42,
+        "title": "Fix login timeout",
+        "user": {
+          "login": "alice"
+        },
+        "labels": [
+          {
+            "name": "agent"
+          }
+        ]
+      },
+      "repository": {
+        "full_name": "alice/app"
+      },
+      "sender": {
+        "login": "alice"
+      },
+      "label": {
+        "name": "agent"
+      }
+    }
+  },
+  {
+    "key": "gitlab",
+    "spec": {
+      "auth": {
+        "type": "standard-webhooks"
+      },
+      "filters": [
+        {
+          "header": "X-Gitlab-Event",
+          "in": [
+            "Issue Hook"
+          ]
+        },
+        {
+          "path": "object_attributes.state",
+          "in": [
+            "opened"
+          ]
+        },
+        {
+          "path": "user.username",
+          "in": [
+            ""
+          ]
+        }
+      ],
+      "variables": {
+        "issue": {
+          "path": "object_attributes.iid",
+          "type": "number"
+        }
+      },
+      "prompt": "Investigate issue #{{issue}} and propose a fix."
+    },
+    "sample": {
+      "object_kind": "issue",
+      "event_type": "issue",
+      "object_attributes": {
+        "iid": 42,
+        "title": "Memory leak in parser",
+        "state": "opened"
+      },
+      "user": {
+        "username": "alice"
+      },
+      "project": {
+        "path_with_namespace": "alice/app"
+      }
+    }
+  },
+  {
+    "key": "alertmanager",
+    "spec": {
+      "auth": {
+        "type": "token",
+        "header": "Authorization",
+        "prefix": "Bearer "
+      },
+      "filters": [
+        {
+          "path": "status",
+          "in": [
+            "firing"
+          ]
+        }
+      ],
+      "variables": {
+        "alertname": {
+          "path": "commonLabels.alertname",
+          "type": "pattern",
+          "pattern": "[a-zA-Z0-9_-]+"
+        }
+      },
+      "prompt": "Investigate the {{alertname}} alert and take corrective action."
+    },
+    "sample": {
+      "status": "firing",
+      "groupKey": "alertname:HighCPU",
+      "commonLabels": {
+        "alertname": "HighCPU",
+        "severity": "critical"
+      },
+      "alerts": [
+        {
+          "labels": {
+            "alertname": "HighCPU",
+            "instance": "node-1"
+          },
+          "annotations": {
+            "summary": "CPU usage above 90%"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "key": "custom",
+    "spec": {
+      "auth": {
+        "type": "hmac-sha256",
+        "header": "X-Webhook-Signature",
+        "prefix": "",
+        "encoding": "hex"
+      },
+      "filters": [],
+      "variables": {},
+      "prompt": "Review this event."
+    },
+    "sample": {
+      "event": "deploy",
+      "environment": "production",
+      "version": "1.2.3"
+    }
+  }
+]

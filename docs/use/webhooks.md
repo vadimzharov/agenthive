@@ -12,7 +12,7 @@ Webhooks are unavailable when sign-in is turned off (see [Sign-in](../admin/sign
 
 1. Go to the **Webhooks** page and click **New webhook**.
 2. Choose a preset: **GitHub**, **GitLab**, **Alertmanager**, or **Anything else**. The preset only fills in the form with sensible defaults.
-3. Fill in the **one-page editor**:
+3. Fill in the one-page editor:
 
    - **Sender**: authentication type, header, and prefix. The preset pre-fills these from the platform's documentation.
    - **Secret**: generate one, or paste one the platform provides (GitLab generates its own signing token).
@@ -81,7 +81,7 @@ paste the token GitLab gives you.
    secret** until you add one.
 3. In your GitLab project, go to **Settings > Webhooks**:
    - **URL**: paste the AgentHive webhook URL
-   - **Secret token**: GitLab generates a signing token — copy it
+   - **Signing token**: select **Generate signing token** and copy it. GitLab sends the signing token in the Standard Webhooks signature headers.
    - **Trigger**: select the events you want (Issues, Pipelines, etc.)
    - Uncheck **Enable SSL verification** only if your AgentHive uses a
      self-signed certificate

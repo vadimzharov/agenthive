@@ -18,21 +18,8 @@ import { WebhookHistory } from "./WebhookHistory";
 import { api } from "../lib/api";
 import { DOCS } from "../lib/docsLinks";
 import { cn } from "../lib/utils";
+import { DELIVERY_BADGE, lastDeliveryStatus } from "../lib/webhookList";
 
-const DELIVERY_BADGE = {
-  started: "bg-emerald-950 text-emerald-300",
-  rejected: "bg-red-950 text-red-300",
-  failed: "bg-red-950 text-red-300",
-  "needs secret": "bg-amber-950 text-amber-300",
-};
-
-function lastDeliveryStatus(webhook) {
-  const s = webhook.status;
-  if (!webhook.hasSecret) return "needs secret";
-  if (!s.history || s.history.length === 0) return null;
-  const last = s.history[0];
-  return last.result || null;
-}
 
 function formatTime(iso) {
   if (!iso) return "";

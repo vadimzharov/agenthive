@@ -1,0 +1,24 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { webhookFormToSpec, webhookToForm } from "./webhookForm.js";
+
+test("webhook form conversions preserve template parameters and secret-needed state", () => {
+  const original = {
+    id: "wh-test", name: "template-hook", enabled: true, auth: { type: "token", header: "Authorization" },
+    prompt: "Review", maxPerHour: 10, hasSecret: false,
+    target: { template: { id: "template-1", parameters: { model: "gpt" }, maxRunning: 2, timeoutSeconds: 600, deleteFinishedAfter: "2h" } },
+  };
+  const { spec, targetType, secretMode } = webhookToForm(original);
+  assert.equal(targetType, "template");
+  assert.equal(secretMode, "paste");
+  assert.deepEqual(spec.target, original.target);
+  assert.deepEqual(webhookFormToSpec(spec, secretMode, ""), { ...spec, generateSecret: false });
+  assert.deepEqual(webhookFormToSpec(spec, "paste", "whsec_example").secret, "whsec_example");
+});
+
+test("agent form conversions preserve fixed target parameters", () => {
+  const original = { name: "agent-hook", enabled: true, auth: {}, prompt: "Review", target: { agent: { id: "agent-1", timeoutSeconds: 900 } } };
+  const converted = webhookToForm(original);
+  assert.equal(converted.targetType, "agent");
+  assert.deepEqual(webhookFormToSpec(converted.spec, "generate", "").target, original.target);
+});
