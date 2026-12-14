@@ -278,7 +278,7 @@ export function NetworkPage() {
         title={`Set agent egress to ${egressTarget}?`}
         description={
           egressTarget === "restricted"
-            ? getRestrictedDescription(presets)
+            ? <span>{getRestrictedDescription(presets)} npm-installed agents need an allowed route to their package registry during startup. An administrator can build an agent image to avoid that startup download; see the <a className="underline" href="/images">Images page</a>.</span>
             : getOpenDescription()
         }
         confirmLabel="Apply"

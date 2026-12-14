@@ -100,6 +100,22 @@ image for agents created later. It does not change the default toolbox or
 agents that already exist. To use it, select its catalog entry on the
 Toolbox row when creating an agent.
 
+## Agent images
+
+The Recipes tab includes image recipes for Claude Code, Codex CLI, and pi.
+Each builds the CLI version pinned by its current agent definition and checks
+the npm package integrity before installing it. A successful build records
+its definition and CLI version. Choose **Use for <agent>** on the build page
+to set that build as the definition's image override. The image reference is
+pinned by digest. If the definition's pinned version changes, build and apply
+a new image; a version warning identifies a mismatch.
+
+An override replaces npm installation at agent startup: the CLI comes from
+the image and is available on the agent's PATH. The rest of the definition,
+including setup commands, still applies. Remove the override from the
+definition view in **Harness** to return to npm installation. A private image
+can use a pull-only registry credential.
+
 Use a **pull-only** registry credential for a private image. AgentHive copies
 the selected pull credential into every agent namespace that uses the image,
 so it should not have permission to push. See [Registry pull credentials on

@@ -40,6 +40,13 @@ Changes made directly to the AgentDefinition resource are reflected after its
 controller reconciles. Fleet resource defaults are managed separately on
 **Settings → Agent resources** and do not mark a definition as edited.
 
+For npm-based definitions, this view also shows an active agent image
+override and provides **Remove** to clear it. An override uses a
+digest-pinned image built on the Images page; it replaces npm installation
+at agent startup while keeping the definition's setup and other behavior.
+The displayed warning identifies when the image's recorded CLI version
+differs from the current definition pin.
+
 If an edited built-in definition becomes invalid, agents using it render from
 the shipped built-in definition, and the **Agents** tab shows the validation
 reason. An invalid custom definition cannot render its agents and is omitted

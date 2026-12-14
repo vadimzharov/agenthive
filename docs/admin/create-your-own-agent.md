@@ -93,6 +93,14 @@ access to that registry during installation. AgentHive runs the package and
 commands from your definition inside each agent pod, so review and pin these
 inputs carefully (see the [security reference](../reference/security.md)).
 
+For Claude Code, Codex CLI, and pi, administrators can instead build an agent
+image from the built-in recipe and set it as the definition's image override
+on the [Images page](images.md#agent-images). The image build verifies the
+pinned package integrity. The CLI is then available on PATH without an npm
+download when the agent starts. This can support **Restricted** egress when
+the agent has no route to npm. Changing the definition's pinned CLI version
+requires building and applying a new override.
+
 ## Define the agent's behavior
 
 Set `modes` to `persistent`, `task`, or both. `interactive.terminal.command`

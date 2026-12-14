@@ -70,6 +70,12 @@ npm-installed agents (Claude Code, Codex, pi) need a preset that reaches
 the npm registry; image-based agents (opencode) do not. See
 [Agent egress presets](../admin/network.md#agent-egress-presets).
 
+Admins can build a digest-pinned agent image from the Images page and apply it
+as an override to an npm-based definition. The CLI then comes from that image,
+so the agent pod does not need to reach npm during startup. This is useful
+under Restricted egress when no npm registry preset is appropriate. The
+definition's setup and other behavior still apply. See [Agent images](../admin/images.md#agent-images).
+
 The AgentHive runtime image (tini, ttyd, tmux, su-exec) is separate from the
 agent image and attached to every agent pod. By default, an init container
 copies its files into a shared volume before the agent starts. If **Image

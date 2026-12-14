@@ -24,6 +24,16 @@ The administration read and catalog responses include `origin` (`built-in` or
 Writes and resets refresh these fields before responding. Direct changes to an
 AgentDefinition resource are reflected after the definition controller
 reconciles it.
+
+`GET /api/agent-image-overrides` lists overrides by definition ID. Admins can
+set one with `PUT /api/agent-image-overrides/{definitionID}` and remove it
+with `DELETE` on that path. The PUT body contains a digest-pinned `reference`
+and optional `credentialId`, `cliVersion`, and `buildId`. Only definitions
+using `install.npm` accept overrides, and a credential must be a registry
+credential the admin may use. Settings are stored separately from the
+definition, so writes preserve other per-definition settings. Set and remove
+operations are audit logged. Builds selected on the Images page populate the
+CLI version and build ID metadata.
 Validation returns `valid`, field-path `errors`, and `warnings`; create and
 update return the same structured diagnostics with status `400` when validation
 fails. Validation also performs CPU-only Helm chart render checks for both

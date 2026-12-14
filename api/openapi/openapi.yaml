@@ -224,6 +224,60 @@ paths:
         "400": {description: Invalid request}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
+  /api/agent-image-overrides:
+    get:
+      operationId: listAgentImageOverrides
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: List per-definition agent image overrides
+      tags: [Agents]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      responses:
+        "200":
+          description: Overrides keyed by agent definition ID.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {$ref: '#/components/schemas/AgentImageOverride'}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+  /api/agent-image-overrides/{definitionID}:
+    parameters:
+      - name: definitionID
+        in: path
+        required: true
+        schema: {type: string}
+    put:
+      operationId: setAgentImageOverride
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Set a digest-pinned image override for an npm definition
+      tags: [Agents]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AgentImageOverride'}
+      responses:
+        "200": {description: Saved overrides keyed by definition ID}
+        "400": {description: Invalid request}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "422": {description: Invalid definition, reference, or pull credential}
+    delete:
+      operationId: deleteAgentImageOverride
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Remove an agent image override
+      tags: [Agents]
+      security: [{cookieAuth: []}, {apiKeyAuth: []}]
+      responses:
+        "200": {description: Saved overrides keyed by definition ID}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "422": {description: Could not update override settings}
   /api/agent-definitions/{id}:
     parameters:
       - name: id
@@ -6837,6 +6891,14 @@ components:
       description: API key for `auth.mode=local` or `auth.mode=proxy`.
 
   schemas:
+    AgentImageOverride:
+      type: object
+      required: [reference]
+      properties:
+        reference: {type: string, pattern: '.+@sha256:[a-f0-9]{64}$'}
+        credentialId: {type: string}
+        cliVersion: {type: string}
+        buildId: {type: string}
     AgentDefinition:
       type: object
       required: [metadata, spec]

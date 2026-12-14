@@ -4,6 +4,7 @@ import { Button } from "./ui/button";
 import { Card } from "./ui/card";
 import { api } from "../lib/api";
 import { PullCredentialSelect } from "./PullCredentialSelect";
+import { agentOverrideVersionWarning } from "./images/buildLogic.js";
 
 const freshDefinition = (id) => ({
   apiVersion: "agenthive.io/v1alpha1",
@@ -27,6 +28,7 @@ export function AgentDefinitionsSection({ instances = [], onDirtyChange, onNavig
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [isNew, setIsNew] = useState(false);
+  const [imageOverride, setImageOverride] = useState(null);
 
   const reload = useCallback(async (select = selectedId) => {
     const items = await api.getAdminAgentDefinitions();
@@ -142,6 +144,15 @@ export function AgentDefinitionsSection({ instances = [], onDirtyChange, onNavig
   }
 
   const current = definitions.find((item) => item.definition?.metadata?.name === selectedId);
+  useEffect(() => {
+    if (!selectedId) { setImageOverride(null); return; }
+    api.getAgentImageOverrides().then((all) => setImageOverride(all?.[selectedId] || null)).catch(() => setImageOverride(null));
+  }, [selectedId]);
+  async function removeImageOverride() {
+    try { await api.deleteAgentImageOverride(selectedId); setImageOverride(null); setNotice("Image override removed."); }
+    catch (error) { setNotice(error.message); }
+  }
+  const imageVersionWarning = agentOverrideVersionWarning(imageOverride, editorSpec?.install?.npm?.version);
   const dirty = document !== baseline;
   useEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
   const parsed = parseEditor();
@@ -185,6 +196,12 @@ export function AgentDefinitionsSection({ instances = [], onDirtyChange, onNavig
             </>}
             {(!current || current.origin === "custom") && !isNew && <Button type="button" variant="destructive" onClick={remove} disabled={busy}>Delete</Button>}
           </div>
+          {imageOverride && <div className="rounded-md border border-border p-3 text-sm">
+            <p className="font-medium">Agent image override</p>
+            <p className="mt-1 break-all font-mono text-xs">{imageOverride.reference}</p>
+            {imageVersionWarning && <p className="mt-1 text-amber-700">{imageVersionWarning}</p>}
+            <Button type="button" variant="outline" className="mt-2" onClick={removeImageOverride}>Remove</Button>
+          </div>}
           {editorSpec?.install?.image && <PullCredentialSelect value={editorSpec.install.pullCredential || ""} onChange={updateInstallPullCredential} onCreateClick={onNavigate} />}
           <label htmlFor="agent-definition-yaml" className="block text-sm font-medium">Definition YAML</label>
           <textarea id="agent-definition-yaml" aria-label="Agent definition YAML" spellCheck="false" value={document} onChange={(event) => { setDocument(event.target.value); setErrors([]); }} className="min-h-[32rem] w-full rounded-md border border-border bg-background p-3 font-mono text-xs leading-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent" />
