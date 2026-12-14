@@ -163,8 +163,8 @@ def("local", "alice", "new-env-bundle", async (p) => {
   await fields.nth(2).fill("APP_ENV");
   await fields.nth(3).fill("staging");
   await d.getByRole("button", { name: "Add row" }).click();
-  await fields.nth(4).fill("LOG_LEVEL");
-  await fields.nth(5).fill("debug");
+  await fields.nth(5).fill("LOG_LEVEL");
+  await fields.nth(6).fill("debug");
   await shoot(p, img("new-env-bundle"), { locator: d, pad: 0 });
   await closeDialogs(p);
 });
