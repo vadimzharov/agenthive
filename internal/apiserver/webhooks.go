@@ -123,6 +123,10 @@ func (s *Server) handleCreateWebhook(w http.ResponseWriter, r *http.Request) {
 	for _, x := range list.Items {
 		if instances.EffectiveOwner(x.Spec.Owner) == req.Owner {
 			count++
+			if strings.EqualFold(strings.TrimSpace(x.Spec.Name), strings.TrimSpace(req.Name)) {
+				writeError(w, 409, errors.New("webhook name is already in use by this owner"))
+				return
+			}
 		}
 	}
 	if count >= 20 {
@@ -192,6 +196,17 @@ func (s *Server) handleUpdateWebhook(w http.ResponseWriter, r *http.Request) {
 	if err := s.validateWebhookTarget(r, req); err != nil {
 		writeError(w, 422, err)
 		return
+	}
+	var existing v1alpha1.AgentWebhookList
+	if err := s.templateClient.List(r.Context(), &existing, client.InNamespace(s.definitionNS)); err != nil {
+		writeError(w, 500, err)
+		return
+	}
+	for _, x := range existing.Items {
+		if x.Name != obj.Name && instances.EffectiveOwner(x.Spec.Owner) == instances.EffectiveOwner(obj.Spec.Owner) && strings.EqualFold(strings.TrimSpace(x.Spec.Name), strings.TrimSpace(req.Name)) {
+			writeError(w, 409, errors.New("webhook name is already in use by this owner"))
+			return
+		}
 	}
 	obj.Spec = req.AgentWebhookSpec
 	generated := ""
@@ -404,12 +419,27 @@ func validateWebhook(req *webhookRequest) error {
 	if len(req.Filters) > 100 {
 		return errors.New("filters exceeds limit")
 	}
+	if len(req.Variables) > 20 {
+		return errors.New("variables allows at most 20 fields")
+	}
+	variables := make(map[string]webhookeval.Variable, len(req.Variables))
+	for name, v := range req.Variables {
+		variables[name] = webhookeval.Variable{Path: v.Path, Type: v.Type, Values: v.Values, Pattern: v.Pattern, Default: v.Default}
+	}
+	if err := webhookeval.ValidateDefinition(req.Prompt, variables); err != nil {
+		return err
+	}
 	for i, f := range req.Filters {
 		if (f.Header == "") == (f.Path == "") {
 			return fmt.Errorf("filters[%d] requires exactly one of header or path", i)
 		}
 		if (len(f.In) > 0) == (len(f.NotIn) > 0) {
 			return fmt.Errorf("filters[%d] requires exactly one of in or notIn", i)
+		}
+		if len(f.Path) > 0 {
+			if _, _, err := webhookeval.ResolvePath([]byte(`{}`), f.Path); err != nil {
+				return fmt.Errorf("filters[%d].path: %w", i, err)
+			}
 		}
 	}
 	for _, repo := range req.Repositories {
