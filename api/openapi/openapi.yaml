@@ -8906,7 +8906,7 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/KubernetesCondition"
-          description: Detailed controller conditions (Applied, Ready).
+          description: Detailed controller conditions (Applied, Adopted, Ready).
         hostConflicts:
           type: array
           items:
@@ -9595,32 +9595,32 @@ components:
           description: Capability's own namespace.
 
     KubernetesCondition:
-       type: object
-       description: >
-         Standard Kubernetes condition from `metav1.Condition`. Represents
-         detailed controller state (Applied, Ready).
-       properties:
-         type:
-           type: string
-           description: "Condition type (e.g. Applied, Ready)."
-         status:
-           type: string
-           description: "True, False, or Unknown."
-         lastTransitionTime:
-           type: string
-           format: date-time
-         reason:
-           type: string
-         message:
-           type: string
-         observedGeneration:
-           type: integer
-       required:
-         - type
-         - status
-         - lastTransitionTime
-         - reason
-         - message
+      type: object
+      description: >
+        Standard Kubernetes condition from `metav1.Condition`. Represents
+        detailed controller state (Applied, Adopted, Ready).
+      properties:
+        type:
+          type: string
+          description: "Condition type (e.g. Applied, Adopted, Ready)."
+        status:
+          type: string
+          description: "True, False, or Unknown."
+        lastTransitionTime:
+          type: string
+          format: date-time
+        reason:
+          type: string
+        message:
+          type: string
+        observedGeneration:
+          type: integer
+      required:
+        - type
+        - status
+        - lastTransitionTime
+        - reason
+        - message
 
     InstancePasswords:
       type: object
