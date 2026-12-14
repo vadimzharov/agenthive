@@ -237,9 +237,7 @@ paths:
           description: Overrides keyed by agent definition ID.
           content:
             application/json:
-              schema:
-                type: object
-                additionalProperties: {$ref: '#/components/schemas/AgentImageOverride'}
+              schema: {$ref: '#/components/schemas/AgentImageOverrides'}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
   /api/agent-image-overrides/{definitionID}:
@@ -261,7 +259,11 @@ paths:
           application/json:
             schema: {$ref: '#/components/schemas/AgentImageOverride'}
       responses:
-        "200": {description: Saved overrides keyed by definition ID}
+        "200":
+          description: Saved overrides keyed by definition ID.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AgentImageOverrides'}
         "400": {description: Invalid request}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
@@ -274,7 +276,11 @@ paths:
       tags: [Agents]
       security: [{cookieAuth: []}, {apiKeyAuth: []}]
       responses:
-        "200": {description: Saved overrides keyed by definition ID}
+        "200":
+          description: Saved overrides keyed by definition ID.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AgentImageOverrides'}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "422": {description: Could not update override settings}
@@ -6891,6 +6897,9 @@ components:
       description: API key for `auth.mode=local` or `auth.mode=proxy`.
 
   schemas:
+    AgentImageOverrides:
+      type: object
+      additionalProperties: {$ref: '#/components/schemas/AgentImageOverride'}
     AgentImageOverride:
       type: object
       required: [reference]
