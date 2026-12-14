@@ -6,7 +6,7 @@ import { Field } from "./ui/label";
 import { Button } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";
 import { Badge } from "./ui/badge";
-import { Select } from "./ui/select";
+
 import { api } from "../lib/api";
 import { WEBHOOK_PRESETS } from "../lib/webhookPresets";
 import { cn } from "../lib/utils";
@@ -31,6 +31,14 @@ const TARGET_TYPES = [
 
 const EMPTY_FILTER = { header: "", path: "", in: [], notIn: [] };
 const EMPTY_VARIABLE = { name: "", path: "", type: "number", values: [], pattern: "", default: "" };
+
+function OptionSelect({ value, onChange, options }) {
+  return (
+    <select className="h-9 w-full rounded-md border border-border bg-transparent px-3 py-1 text-sm" value={value} onChange={(event) => onChange(event.target.value)}>
+      {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+    </select>
+  );
+}
 
 function emptySpec() {
   return {
@@ -354,11 +362,7 @@ export function WebhookForm({ webhookId, user, onNavigate, onCreated }) {
           <h3 className="font-semibold text-sm mb-3">Sender</h3>
           <div className="grid grid-cols-2 gap-3">
             <Field label="Auth type">
-              <Select
-                value={spec.auth.type}
-                onChange={(v) => updateAuth("type", v)}
-                options={AUTH_TYPES}
-              />
+              <OptionSelect value={spec.auth.type} onChange={(v) => updateAuth("type", v)} options={AUTH_TYPES} />
             </Field>
             {spec.auth.type !== "standard-webhooks" && (
               <Field label="Header">
@@ -380,11 +384,7 @@ export function WebhookForm({ webhookId, user, onNavigate, onCreated }) {
             )}
             {spec.auth.type === "hmac-sha256" && (
               <Field label="Encoding">
-                <Select
-                  value={spec.auth.encoding || "hex"}
-                  onChange={(v) => updateAuth("encoding", v)}
-                  options={[{ value: "hex", label: "Hex" }, { value: "base64", label: "Base64" }]}
-                />
+                <OptionSelect value={spec.auth.encoding || "hex"} onChange={(v) => updateAuth("encoding", v)} options={[{ value: "hex", label: "Hex" }, { value: "base64", label: "Base64" }]} />
               </Field>
             )}
           </div>
@@ -474,11 +474,7 @@ export function WebhookForm({ webhookId, user, onNavigate, onCreated }) {
                   value={v.path}
                   onChange={(e) => updateVariable(name, "path", e.target.value)}
                 />
-                <Select
-                  value={v.type}
-                  onChange={(val) => updateVariable(name, "type", val)}
-                  options={VAR_TYPES}
-                />
+                <OptionSelect value={v.type} onChange={(val) => updateVariable(name, "type", val)} options={VAR_TYPES} />
               </div>
               {v.type === "choice" && (
                 <Input
@@ -529,26 +525,20 @@ export function WebhookForm({ webhookId, user, onNavigate, onCreated }) {
 
           {targetType === "agent" && (
             <Field label="Agent">
-              <Select
+              <OptionSelect
                 value={targetAgent?.id || ""}
                 onChange={(v) => setTarget("agent", v)}
-                options={[
-                  { value: "", label: "Select an agent…" },
-                  ...agents.map((a) => ({ value: a.spec.id, label: a.spec.name })),
-                ]}
+                options={[{ value: "", label: "Select an agent…" }, ...agents.map((a) => ({ value: a.spec.id, label: a.spec.name }))]}
               />
             </Field>
           )}
 
           {targetType === "template" && (
             <Field label="Template">
-              <Select
+              <OptionSelect
                 value={targetTemplate?.id || ""}
                 onChange={(v) => setTarget("template", v)}
-                options={[
-                  { value: "", label: "Select a template…" },
-                  ...templates.map((t) => ({ value: t.id, label: t.name })),
-                ]}
+                options={[{ value: "", label: "Select a template…" }, ...templates.map((t) => ({ value: t.id, label: t.name }))]}
               />
             </Field>
           )}
