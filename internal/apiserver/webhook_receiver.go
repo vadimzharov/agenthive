@@ -395,12 +395,12 @@ func (s *Server) startWebhookTemplateTask(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusConflict, errors.New(reason))
 		return
 	}
-	list := &v1alpha1.AgentInstanceList{}
-	if err := s.webhookReader().List(ctx, list, client.MatchingLabels{"agenthive.io/webhook": webhookID}); err != nil {
+	agents, err := s.listWebhookAgents(ctx, webhookID)
+	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, errors.New("webhook capacity is unavailable"))
 		return
 	}
-	running := webhookRunningAgentCount(list.Items, recent.starts, time.Now())
+	running := webhookRunningAgentCount(agents, recent.starts, time.Now())
 	if running >= int(target.MaxRunning) {
 		s.recordWebhook(ctx, webhookID, "rejected", "webhook capacity reached", variables, "", "", false)
 		writeError(w, http.StatusServiceUnavailable, errors.New("webhook task-agent capacity reached"))
@@ -474,6 +474,18 @@ func templateParameterOpen(parameters []v1alpha1.AgentTemplateParameter, field s
 		}
 	}
 	return false
+}
+
+// listWebhookAgents lists the AgentInstances a webhook started, through the
+// uncached reader so an agent created a moment ago is counted. The list is
+// scoped to AgentHive's own namespace: the chart's namespaced Role grants
+// list there, and AgentInstances live nowhere else.
+func (s *Server) listWebhookAgents(ctx context.Context, webhookID string) ([]v1alpha1.AgentInstance, error) {
+	list := &v1alpha1.AgentInstanceList{}
+	if err := s.webhookReader().List(ctx, list, client.InNamespace(s.definitionNS), client.MatchingLabels{"agenthive.io/webhook": webhookID}); err != nil {
+		return nil, err
+	}
+	return list.Items, nil
 }
 
 func (s *Server) webhookReader() client.Reader {

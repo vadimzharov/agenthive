@@ -22,6 +22,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/validation"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
@@ -667,4 +668,43 @@ func TestWebhookDayDurations(t *testing.T) {
 
 func clientKey(id string) types.NamespacedName {
 	return types.NamespacedName{Name: "wh-" + id, Namespace: ownershipTestNS}
+}
+
+// namespaceRequiredReader fails a cluster-wide List, as the API server does
+// for a ServiceAccount whose list access comes from a namespaced Role.
+type namespaceRequiredReader struct {
+	client.Reader
+	namespaces []string
+}
+
+func (r *namespaceRequiredReader) List(ctx context.Context, list client.ObjectList, opts ...client.ListOption) error {
+	o := &client.ListOptions{}
+	o.ApplyOptions(opts)
+	r.namespaces = append(r.namespaces, o.Namespace)
+	if o.Namespace == "" {
+		return errors.New("forbidden: cluster-scope list")
+	}
+	return r.Reader.List(ctx, list, opts...)
+}
+
+func TestListWebhookAgentsStaysInAgentHiveNamespace(t *testing.T) {
+	s := webhookTestServer(t)
+	labels := map[string]string{"agenthive.io/webhook": "wh-1"}
+	for _, ns := range []string{ownershipTestNS, "elsewhere"} {
+		if err := s.templateClient.Create(context.Background(), &v1alpha1.AgentInstance{ObjectMeta: metav1.ObjectMeta{Name: "a", Namespace: ns, Labels: labels}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reader := &namespaceRequiredReader{Reader: s.templateClient}
+	s.webhookStatusReader = reader
+	agents, err := s.listWebhookAgents(context.Background(), "wh-1")
+	if err != nil {
+		t.Fatalf("listWebhookAgents: %v", err)
+	}
+	if len(agents) != 1 || agents[0].Namespace != ownershipTestNS {
+		t.Fatalf("agents = %+v, want only the one in %s", agents, ownershipTestNS)
+	}
+	if len(reader.namespaces) != 1 || reader.namespaces[0] != ownershipTestNS {
+		t.Fatalf("list namespaces = %v, want [%s]", reader.namespaces, ownershipTestNS)
+	}
 }
