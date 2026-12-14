@@ -27,6 +27,18 @@ func (listMetadataReaderStub) CredentialByID(context.Context, string) (Credentia
 	return CredentialMetadata{}, false, nil
 }
 
+func (listMetadataReaderStub) CredentialByName(context.Context, string) (CredentialMetadata, bool, error) {
+	return CredentialMetadata{}, false, nil
+}
+
+func (listMetadataReaderStub) ResolveCredentialName(context.Context, string, []string) (CredentialMetadata, bool, error) {
+	return CredentialMetadata{}, false, nil
+}
+
+func (listMetadataReaderStub) AccessibleCredentialIDs(context.Context, string) ([]string, error) {
+	return nil, nil
+}
+
 func (r listMetadataReaderStub) CredentialMetadataList(context.Context) ([]CredentialMetadata, error) {
 	return r.metadata, nil
 }
