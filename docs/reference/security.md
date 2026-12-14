@@ -298,7 +298,15 @@ AgentHive generated it, while pasted values are never echoed. Definition
 summaries expose only whether a secret exists. The webhook audit record
 contains the actor, action, status, definition ID and reason, never event
 bodies, headers or secret values. See the [webhook API guide](../api/guides/webhooks.md)
-for management behavior.
+for management behavior and delivery details. The sender-facing
+`POST /hooks/{id}` endpoint uses its configured token or raw-body signature as
+the credential and is available only when AgentHive has an authenticated owner
+context (`auth.mode` is not `none`). In proxy mode, expose only the
+`POST /hooks/*` route without proxy sign-in; keep webhook management routes
+protected.
+Delivery history stores validated variable values and task identifiers, never
+the payload, signature, duplicate key or secret. Webhooks run as their saved
+owner after AgentHive rechecks that owner's current role and target access.
 
 Owners can read and change their definitions. Administrators can see all
 definitions and may disable or delete another owner's definition. They cannot

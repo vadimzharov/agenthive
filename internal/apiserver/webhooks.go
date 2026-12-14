@@ -48,6 +48,7 @@ type webhookSummary struct {
 	Path         string                                   `json:"path"`
 	Warnings     []string                                 `json:"warnings"`
 	HasSecret    bool                                     `json:"hasSecret"`
+	Status       v1alpha1.AgentWebhookStatus              `json:"status"`
 }
 
 var webhookNameRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
@@ -722,7 +723,7 @@ func (s *Server) webhookOut(obj v1alpha1.AgentWebhook, hasSecret bool) webhookSu
 	if !webhookHasAuthorFilter(obj.Spec.Filters) {
 		warnings = append(warnings, "No author filter is configured; requests from any sender matching the other filters can start work.")
 	}
-	return webhookSummary{ID: strings.TrimPrefix(obj.Name, "wh-"), Name: obj.Spec.Name, Description: obj.Spec.Description, Owner: obj.Spec.Owner, Enabled: obj.Spec.Enabled, Auth: obj.Spec.Auth, Filters: obj.Spec.Filters, Variables: obj.Spec.Variables, Prompt: obj.Spec.Prompt, Repositories: obj.Spec.Repositories, Target: obj.Spec.Target, Duplicates: obj.Spec.Duplicates, MaxPerHour: maxInt32(obj.Spec.MaxPerHour, 20), Path: "/hooks/" + strings.TrimPrefix(obj.Name, "wh-"), Warnings: warnings, HasSecret: hasSecret}
+	return webhookSummary{ID: strings.TrimPrefix(obj.Name, "wh-"), Name: obj.Spec.Name, Description: obj.Spec.Description, Owner: obj.Spec.Owner, Enabled: obj.Spec.Enabled, Auth: obj.Spec.Auth, Filters: obj.Spec.Filters, Variables: obj.Spec.Variables, Prompt: obj.Spec.Prompt, Repositories: obj.Spec.Repositories, Target: obj.Spec.Target, Duplicates: obj.Spec.Duplicates, MaxPerHour: maxInt32(obj.Spec.MaxPerHour, 20), Path: "/hooks/" + strings.TrimPrefix(obj.Name, "wh-"), Warnings: warnings, HasSecret: hasSecret, Status: obj.Status}
 }
 func writeWebhookResponse(w http.ResponseWriter, status int, summary webhookSummary, secret string, generated bool) {
 	if !generated {

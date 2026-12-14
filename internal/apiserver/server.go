@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/vadimzharov/agenthive/api/openapi"
+	v1alpha1 "github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/apikeys"
 	"github.com/vadimzharov/agenthive/internal/credentials"
 	"github.com/vadimzharov/agenthive/internal/imagebuilds"
@@ -38,6 +39,7 @@ import (
 
 type Server struct {
 	provisioner            *instances.Provisioner
+	webhookTaskStarter     webhookTaskStarter
 	sessionCommandExecutor sessionCommandExecutor
 	uploadFile             instanceFileUploader
 	creds                  *credentials.Manager
@@ -95,12 +97,22 @@ type Server struct {
 
 	// Cached webauth session cookies for each instance's browser
 	// sidecar, keyed by instance name -- see browser.go.
-	browserAuthMu   sync.Mutex
-	browserAuth     map[string]browserAuthEntry
-	sessionsLocksMu sync.Mutex
-	sessionsLocks   map[string]*sync.Mutex
-	readWaits       waitLimiter
-	instanceWaitHub instanceWaitHub
+	browserAuthMu          sync.Mutex
+	browserAuth            map[string]browserAuthEntry
+	sessionsLocksMu        sync.Mutex
+	webhookLocksMu         sync.Mutex
+	webhookLocks           map[string]*sync.Mutex
+	webhookStatusReader    client.Reader
+	webhookRecentMu        sync.Mutex
+	webhookRecent          map[string]webhookRecentDeliveries
+	webhookCoalesceMu      sync.Mutex
+	webhookPendingAuth     map[string]int64
+	webhookPendingIgnored  map[string][]v1alpha1.AgentWebhookIgnoredDelivery
+	webhookLastStatusWrite map[string]time.Time
+	webhookFlushScheduled  map[string]bool
+	sessionsLocks          map[string]*sync.Mutex
+	readWaits              waitLimiter
+	instanceWaitHub        instanceWaitHub
 }
 
 var openAPISpecOnce sync.Once
@@ -186,7 +198,11 @@ func (s *Server) SetDefinitionClient(c client.Client, namespace ...string) {
 // SetTemplateClient configures the namespaced AgentTemplate store.
 func (s *Server) SetTemplateClient(c client.Client, namespace string) {
 	s.templateClient, s.definitionNS = c, namespace
+	s.webhookStatusReader = c
 }
+
+// SetWebhookStatusReader configures an uncached reader for webhook status.
+func (s *Server) SetWebhookStatusReader(r client.Reader) { s.webhookStatusReader = r }
 
 // capabilityClient is the subset of controller-runtime client.Client needed
 // for listing AgentCapability objects.
@@ -434,6 +450,7 @@ func (s *Server) routes() {
 	s.route("DELETE /api/webhooks/{id}", user, s.handleDeleteWebhook)
 	s.route("POST /api/webhooks/{id}/rotate-secret", user, s.handleRotateWebhookSecret)
 	s.route("POST /api/webhooks/{id}/test", user, s.handleTestWebhook)
+	s.routeWebhookReceiver("POST /hooks/{id}", s.handleWebhookDelivery)
 
 	s.route("GET /api/agent-defaults", user, s.handleGetAgentDefaults)
 	s.route("PUT /api/agent-defaults", admin, s.handleSetAgentDefaults)

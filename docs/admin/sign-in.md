@@ -127,6 +127,12 @@ rotating the value.
 
 Whatever proxy you use:
 
+- **Let webhook deliveries through without sign-in.** Add a public route for
+  `POST /hooks/*`; the configured webhook signature or token authenticates
+  each request. Keep `/api/webhooks` behind normal sign-in because it manages
+  definitions and secrets. In oauth2-proxy, use
+  `--skip-auth-route=POST=^/hooks/` (the option accepts `method=path_regex`).
+  For Pomerium, create a path-scoped public route for `/hooks/*`.
 - **Let the terminal and browser frames through.** The agent page's TTY,
   Bash and Browser tabs load in frames whose requests carry a short-lived
   token in the path instead of a login. The proxy must not require a login
@@ -156,6 +162,7 @@ upstream, or through your ingress's `auth_request`) with:
   (`auth.proxy.jwt.audience` is the client ID);
 - `--skip-auth-route=GET=^/api/instances/[^/]+/(terminal|browser)/t/`: the
   terminal and browser frames;
+- `--skip-auth-route=POST=^/hooks/`: signed webhook deliveries;
 - `--api-route=^/api/`: `401` for API calls instead of a redirect;
 - `--cookie-refresh` shorter than the ID token's lifetime (e.g. `50m` for a
   1-hour token), since AgentHive rejects an expired token;
