@@ -40,5 +40,5 @@ RUN set -eux; \
     npm "$@" "$tarball" 2>&1; \
     rm -rf "$work"; \
     if [ -n "${AGENT_BIN:-}" ]; then \
-        command -v "${AGENT_BIN}" || fail "binary ${AGENT_BIN} not found on PATH"
+        command -v "${AGENT_BIN}" || fail "binary ${AGENT_BIN} not found on PATH"; \
     fi

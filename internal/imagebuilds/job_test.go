@@ -455,3 +455,43 @@ func TestSeedByNameAgentRecipes(t *testing.T) {
 		}
 	}
 }
+
+// TestAgentRecipeDockerfileInstructions checks the agent recipe's structure
+// the way a Dockerfile parser sees it: every line inside an instruction
+// continues with a trailing backslash until the last, so each logical line
+// starts with a known instruction (a missing "\" turns a shell keyword such
+// as "fi" into an unknown instruction and fails every build).
+func TestAgentRecipeDockerfileInstructions(t *testing.T) {
+	known := map[string]bool{"ARG": true, "FROM": true, "RUN": true, "ENV": true, "USER": true, "WORKDIR": true, "COPY": true, "LABEL": true}
+	for _, name := range []string{ClaudeCodeAgentSeed, CodexAgentSeed, PiAgentSeed} {
+		recipe, ok := SeedByName(name)
+		if !ok {
+			t.Fatalf("seed %q not found", name)
+		}
+		continued := false
+		var instructions []string
+		for i, line := range strings.Split(recipe.Dockerfile, "\n") {
+			trimmed := strings.TrimSpace(line)
+			if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+				if continued && trimmed == "" {
+					t.Errorf("%s line %d: blank line inside a continued instruction", name, i+1)
+				}
+				continue
+			}
+			if !continued {
+				word := strings.Fields(trimmed)[0]
+				if !known[strings.ToUpper(word)] {
+					t.Errorf("%s line %d: %q is not a Dockerfile instruction (missing \\ on the line before?)", name, i+1, word)
+				}
+				instructions = append(instructions, strings.ToUpper(word))
+			}
+			continued = strings.HasSuffix(trimmed, "\\")
+		}
+		if continued {
+			t.Errorf("%s: last instruction ends with a dangling \\", name)
+		}
+		if len(instructions) == 0 || instructions[len(instructions)-1] != "RUN" {
+			t.Errorf("%s: instructions %v, want the install RUN last", name, instructions)
+		}
+	}
+}
