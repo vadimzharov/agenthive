@@ -6,6 +6,7 @@ import { Field } from "./ui/label";
 import { Button } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";
 import { Badge } from "./ui/badge";
+import { WebhookSecretDialog } from "./WebhookSecretDialog";
 
 import { api } from "../lib/api";
 import { WEBHOOK_PRESETS } from "../lib/webhookPresets";
@@ -63,6 +64,7 @@ export function WebhookForm({ webhookId, user, onNavigate, onCreated }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [secret, setSecret] = useState(null);
+  const [secretWebhookId, setSecretWebhookId] = useState("");
   const [preset, setPreset] = useState(null);
   const [agents, setAgents] = useState([]);
   const [templates, setTemplates] = useState([]);
@@ -272,12 +274,18 @@ export function WebhookForm({ webhookId, user, onNavigate, onCreated }) {
       let result;
       if (isNew) {
         result = await api.createWebhook(payload);
-        if (result.secret) setSecret(result.secret);
+        if (result.secret) {
+          setSecret(result.secret);
+          setSecretWebhookId(result.id);
+        }
         onNavigate({ type: "webhook-detail", id: result.id });
         onCreated?.(result);
       } else {
         result = await api.updateWebhook(webhookId, payload);
-        if (result.secret) setSecret(result.secret);
+        if (result.secret) {
+          setSecret(result.secret);
+          setSecretWebhookId(webhookId);
+        }
         onNavigate({ type: "webhooks" });
       }
     } catch (err) {
@@ -666,6 +674,13 @@ export function WebhookForm({ webhookId, user, onNavigate, onCreated }) {
           </div>
         )}
       </div>
+      {secret && (
+      <WebhookSecretDialog
+        secret={secret}
+        webhookId={secretWebhookId}
+        onClose={() => setSecret(null)}
+      />
+    )}
     </div>
   );
 }
