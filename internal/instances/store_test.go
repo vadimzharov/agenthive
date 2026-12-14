@@ -54,7 +54,7 @@ func fullSpec() StoredSpec {
 		VolumeClaimNames:   map[string]string{"config": "cfg", "data": "dat", "workspace": "wsp"},
 		DeletionProtection: true,
 		Name:               "dev", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp",
-		Provisioning: true, AgentType: AgentClaude, WorkloadName: "claude-dev",
+		Provisioning: true, StatusPhase: "Running", AgentType: AgentClaude, WorkloadName: "claude-dev",
 		RuntimeClassName: "kata", ReadOnlyRootFilesystem: true,
 		NodeSelector: map[string]string{"workload": "agents"}, Tolerations: []Toleration{{Key: "workload", Operator: "Equal", Value: "agents", Effect: "NoSchedule"}},
 		ImageRepository: "repo/img", ImageTag: "v1",
