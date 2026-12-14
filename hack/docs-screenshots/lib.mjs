@@ -23,6 +23,7 @@ export function maskPairs() {
   ]) pairs.push([path, "example image"]);
   pairs.push(["registry.example.com", "example registry"]);
   pairs.push(["ghcr.io/anomalyco/opencode", "example image"]);
+  pairs.push(["ghcr.io/vadimzharov/", "example image"]);
   if (process.env.LLM_BASE_URL) pairs.push([process.env.LLM_BASE_URL, "https://llm-gateway.example.com/v1"]);
   if (process.env.DEMO_REPO_URL) pairs.push([process.env.DEMO_REPO_URL, "git@github.com:example-org/web-app.git"]);
   for (const p of (process.env.MASK || "").split(",").filter(Boolean)) {
