@@ -9,6 +9,7 @@ import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from ".
 import { Checkbox } from "./ui/checkbox";
 import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from "./ui/dialog";
 import { api } from "../lib/api";
+import { RESOURCE_FIELDS, resourceTileRows, resourceTileSavePayload } from "../lib/agentResourceDefaults";
 import { DOCS } from "../lib/docsLinks";
 import { ownerLabel } from "../lib/owner";
 
@@ -599,7 +600,7 @@ function AgentImagesTile() {
   useEffect(() => {
     api
       .getAgentDefaults()
-      .then((items) => setRows(items.map((r) => ({ ...r, requestsCpu: r.fleetRequestsCpu || "", requestsMemory: r.fleetRequestsMemory || "", limitsCpu: r.fleetLimitsCpu || "", limitsMemory: r.fleetLimitsMemory || "" }))))
+      .then(setRows)
       .catch((err) => setError(`Failed to load: ${err.message}`))
       .finally(() => setLoading(false));
   }, []);
@@ -682,29 +683,21 @@ function AgentResourcesTile() {
   useEffect(() => {
     api
       .getAgentResourceDefaults()
-      .then(setRows)
+      .then((items) => setRows(resourceTileRows(items)))
       .catch((err) => setError(`Failed to load: ${err.message}`))
       .finally(() => setLoading(false));
   }, []);
 
   function updateRow(agentType, field, value) {
     setJustSaved(false);
-    setRows((rs) => rs.map((r) => (r.agentType === agentType ? { ...r, [field]: value } : r)));
+    setRows((rs) => rs.map((r) => (r.agentType === agentType ? { ...r, values: { ...r.values, [field]: value } } : r)));
   }
 
   async function handleSave() {
     setError("");
     setSaving(true);
     try {
-      await api.setAgentResourceDefaults(
-        rows.filter((r) => !r.orphan).map((r) => ({
-          agentType: r.agentType,
-          requestsCpu: r.requestsCpu.trim(),
-          requestsMemory: r.requestsMemory.trim(),
-          limitsCpu: r.limitsCpu.trim(),
-          limitsMemory: r.limitsMemory.trim(),
-        }))
-      );
+      await api.setAgentResourceDefaults(resourceTileSavePayload(rows));
       setJustSaved(true);
     } catch (err) {
       setError(err.message);
@@ -745,25 +738,12 @@ function AgentResourcesTile() {
             {rows.map((r) => (
               <Tr key={r.agentType}>
                 <Td className="font-medium whitespace-nowrap">{r.displayName}{r.orphan && <span className="ml-2 text-xs text-muted-foreground">Deleted definition</span>}</Td>
-                <Td>
-                  <Input disabled={r.orphan} placeholder={`${r.requestsCpu} (${r.fleetRequestsCpu ? "fleet" : "definition"})`} value={r.requestsCpu} onChange={(e) => updateRow(r.agentType, "requestsCpu", e.target.value)} />
-                </Td>
-                <Td>
-                  <Input
-                    disabled={r.orphan} placeholder={`${r.requestsMemory} (${r.fleetRequestsMemory ? "fleet" : "definition"})`} value={r.requestsMemory}
-                    onChange={(e) => updateRow(r.agentType, "requestsMemory", e.target.value)}
-                  />
-                </Td>
-                <Td><Input disabled={r.orphan} placeholder={`${r.limitsCpu || "not set"} (${r.fleetLimitsCpu ? "fleet" : "definition"})`} value={r.limitsCpu} onChange={(e) => updateRow(r.agentType, "limitsCpu", e.target.value)} /></Td>
-                <Td>
-                  <Input
-                    disabled={r.orphan}
-                    placeholder={`${r.limitsMemory} (${r.fleetLimitsMemory ? "fleet" : "definition"})`}
-                    value={r.limitsMemory}
-                    onChange={(e) => updateRow(r.agentType, "limitsMemory", e.target.value)}
-                  />
-                </Td>
-                <Td>{r.orphan && <Button variant="secondary" onClick={async () => { await api.setAgentResourceDefaults([{ agentType: r.agentType, remove: true }]); setRows((current) => current.filter((item) => item.agentType !== r.agentType)); }}>Remove</Button>}</Td>
+                {RESOURCE_FIELDS.map((f) => (
+                  <Td key={f.key}>
+                    <Input aria-label={`${r.displayName} ${f.label}`} disabled={r.orphan} placeholder={r.placeholders[f.key]} value={r.values[f.key]} onChange={(e) => updateRow(r.agentType, f.key, e.target.value)} />
+                  </Td>
+                ))}
+                <Td>{r.orphan && <Button variant="secondary" onClick={async () => { setError(""); try { await api.setAgentResourceDefaults([{ agentType: r.agentType, remove: true }]); setRows((current) => current.filter((item) => item.agentType !== r.agentType)); } catch (err) { setError(err.message); } }}>Remove</Button>}</Td>
               </Tr>
             ))}
           </Tbody>
