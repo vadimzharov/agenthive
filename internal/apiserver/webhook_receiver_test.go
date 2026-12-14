@@ -144,7 +144,7 @@ func TestWebhookDeliveryEarlyStatuses(t *testing.T) {
 					}
 				}
 			}
-			req := httptest.NewRequest(http.MethodPost, "/hooks/"+id, strings.NewReader(tc.body))
+			req := httptest.NewRequest(http.MethodPost, "/hooks/"+strings.TrimPrefix(id, "wh-"), strings.NewReader(tc.body))
 			req.Header.Set("Content-Type", tc.contentType)
 			req.Header.Set("X-Token", "test-secret")
 			if tc.duplicate {

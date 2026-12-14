@@ -124,6 +124,9 @@ func (s *Server) handleWebhookDelivery(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
 	id := r.PathValue("id")
+	if !strings.HasPrefix(id, "wh-") {
+		id = "wh-" + id
+	}
 	obj := &v1alpha1.AgentWebhook{}
 	if err := s.templateClient.Get(ctx, types.NamespacedName{Namespace: s.definitionNS, Name: id}, obj); err != nil {
 		if !apierrors.IsNotFound(err) {
