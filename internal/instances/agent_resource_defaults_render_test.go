@@ -67,7 +67,13 @@ func TestAgentResourceFingerprintTracksEffectiveValues(t *testing.T) {
 	if reasons := ComputeUpdateReasons(&RenderedWith{HarnessHashes: base}, "chart", changed); len(reasons) != 1 || reasons[0] != "agent resources" {
 		t.Fatalf("recorded effective resource change reasons = %v", reasons)
 	}
-	if reasons := ComputeUpdateReasons(&RenderedWith{HarnessHashes: map[string]string{}}, "chart", changed); len(reasons) != 0 {
+	preFingerprint := make(map[string]string, len(base))
+	for key, value := range base {
+		if key != "agentResources" {
+			preFingerprint[key] = value
+		}
+	}
+	if reasons := ComputeUpdateReasons(&RenderedWith{HarnessHashes: preFingerprint}, "chart", changed); len(reasons) != 0 {
 		t.Fatalf("pre-fingerprint agent reasons = %v", reasons)
 	}
 
