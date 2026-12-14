@@ -9,6 +9,7 @@ import (
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	"k8s.io/apiextensions-apiserver/pkg/apiserver/schema"
 	celvalidation "k8s.io/apiextensions-apiserver/pkg/apiserver/schema/cel"
+	openapivalidation "k8s.io/apiextensions-apiserver/pkg/apiserver/validation"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	celconfig "k8s.io/apiserver/pkg/apis/cel"
 	"sigs.k8s.io/yaml"
@@ -52,5 +53,94 @@ func TestAgentWebhookCRDValidationsAndDefaults(t *testing.T) {
 	props := crd.Spec.Versions[0].Schema.OpenAPIV3Schema.Properties["spec"].Properties
 	if got := props["maxPerHour"].Default; got == nil || string(got.Raw) != "20" {
 		t.Fatalf("maxPerHour default=%v want 20", got)
+	}
+}
+
+func TestAgentWebhookCRDLimits(t *testing.T) {
+	raw, err := os.ReadFile("../../charts/agenthive/templates/crds/agenthive.io_agentwebhooks.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var crd apiextensionsv1.CustomResourceDefinition
+	if err := yaml.Unmarshal(raw, &crd); err != nil {
+		t.Fatal(err)
+	}
+	props := crd.Spec.Versions[0].Schema.OpenAPIV3Schema.Properties["spec"].Properties
+	assertDefault := func(schema apiextensionsv1.JSONSchemaProps, want string) {
+		t.Helper()
+		if schema.Default == nil || string(schema.Default.Raw) != want {
+			t.Fatalf("default=%v want %s", schema.Default, want)
+		}
+	}
+	assertDefault(props["maxPerHour"], "20")
+	assertDefault(props["duplicates"].Properties["window"], `"24h"`)
+	target := props["target"].Properties
+	assertDefault(target["agent"].Properties["timeoutSeconds"], "3600")
+	assertDefault(target["template"].Properties["maxRunning"], "3")
+	assertDefault(target["template"].Properties["timeoutSeconds"], "3600")
+	assertDefault(target["template"].Properties["deleteFinishedAfter"], `"24h"`)
+
+	var internal apiextensions.JSONSchemaProps
+	if err := apiextensionsv1.Convert_v1_JSONSchemaProps_To_apiextensions_JSONSchemaProps(crd.Spec.Versions[0].Schema.OpenAPIV3Schema, &internal, nil); err != nil {
+		t.Fatal(err)
+	}
+	structural, err := schema.NewStructural(&internal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	validator := celvalidation.NewValidator(structural, true, celconfig.PerCallLimit)
+	openAPISchemaValidator, _, err := openapivalidation.NewSchemaValidator(&internal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	valid := func(spec map[string]interface{}) bool {
+		t.Helper()
+		obj := map[string]interface{}{"apiVersion": "agenthive.io/v1alpha1", "kind": "AgentWebhook", "metadata": map[string]interface{}{"name": "test"}, "spec": spec}
+		errs, _ := validator.Validate(context.Background(), field.NewPath(""), structural, obj, nil, 100000)
+		return len(errs) == 0 && len(openAPISchemaValidator.Validate(obj).Errors) == 0
+	}
+	base := func() map[string]interface{} {
+		return map[string]interface{}{"name": "hook", "owner": "local:alice", "enabled": true, "auth": map[string]interface{}{"type": "token", "header": "X-Token"}, "prompt": "Review", "target": map[string]interface{}{"template": map[string]interface{}{"id": "tpl"}}}
+	}
+	for _, tc := range []struct {
+		name string
+		edit func(map[string]interface{})
+	}{
+		{"maxRunning below", func(s map[string]interface{}) {
+			s["target"].(map[string]interface{})["template"].(map[string]interface{})["maxRunning"] = int64(0)
+		}},
+		{"maxRunning above", func(s map[string]interface{}) {
+			s["target"].(map[string]interface{})["template"].(map[string]interface{})["maxRunning"] = int64(11)
+		}},
+		{"template timeout below", func(s map[string]interface{}) {
+			s["target"].(map[string]interface{})["template"].(map[string]interface{})["timeoutSeconds"] = int64(59)
+		}},
+		{"template timeout above", func(s map[string]interface{}) {
+			s["target"].(map[string]interface{})["template"].(map[string]interface{})["timeoutSeconds"] = int64(86401)
+		}},
+		{"maxPerHour below", func(s map[string]interface{}) { s["maxPerHour"] = int64(0) }},
+		{"maxPerHour above", func(s map[string]interface{}) { s["maxPerHour"] = int64(121) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			spec := base()
+			tc.edit(spec)
+			if valid(spec) {
+				t.Fatal("out-of-range spec accepted")
+			}
+		})
+	}
+	for _, tc := range []struct {
+		name  string
+		value int64
+	}{
+		{"agent timeout below", 59}, {"agent timeout above", 86401},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			spec := base()
+			spec["target"] = map[string]interface{}{"agent": map[string]interface{}{"id": "agent-id", "timeoutSeconds": tc.value}}
+			if valid(spec) {
+				t.Fatal("out-of-range spec accepted")
+			}
+		})
 	}
 }

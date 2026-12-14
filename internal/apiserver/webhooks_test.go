@@ -124,6 +124,71 @@ func TestWebhookOwnerLimit(t *testing.T) {
 	}
 }
 
+func TestWebhookDurationDefaultsAndLimits(t *testing.T) {
+	base := func() webhookRequest {
+		return webhookRequest{AgentWebhookSpec: v1alpha1.AgentWebhookSpec{
+			Name: "duration-hook", Enabled: true, Auth: v1alpha1.AgentWebhookAuth{Type: "token", Header: "X-Token"},
+			Prompt: "Review", Target: v1alpha1.AgentWebhookTarget{Template: &v1alpha1.AgentWebhookTemplateTarget{ID: "tpl"}},
+		}}
+	}
+	req := base()
+	req.Duplicates = &v1alpha1.AgentWebhookDuplicates{Header: "X-Event-ID"}
+	if err := validateWebhook(&req); err != nil {
+		t.Fatal(err)
+	}
+	if req.Target.Template.MaxRunning != 3 || req.Target.Template.TimeoutSeconds != 3600 || req.Target.Template.DeleteFinishedAfter != "24h" || req.MaxPerHour != 20 || req.Duplicates.Window != "24h" {
+		t.Fatalf("unexpected defaults: %+v", req.AgentWebhookSpec)
+	}
+	for _, value := range []string{"30m", "31d"} {
+		t.Run("deleteFinishedAfter_"+value, func(t *testing.T) {
+			testReq := base()
+			testReq.Target.Template.DeleteFinishedAfter = value
+			if err := validateWebhook(&testReq); err == nil {
+				t.Fatalf("accepted deleteFinishedAfter=%s", value)
+			}
+		})
+	}
+	for _, value := range []string{"8d"} {
+		t.Run("duplicates_window_"+value, func(t *testing.T) {
+			testReq := base()
+			testReq.Duplicates = &v1alpha1.AgentWebhookDuplicates{Header: "X-Event-ID", Window: value}
+			if err := validateWebhook(&testReq); err == nil {
+				t.Fatalf("accepted duplicates.window=%s", value)
+			}
+		})
+	}
+}
+
+func TestWebhookWarnings(t *testing.T) {
+	s := webhookTestServer(t)
+	s.addInstance(t, "alice-agent", "bcdfghjklmnp", "local:alice")
+	warning := "No author filter is configured; requests from any sender matching the other filters can start work."
+	noAuthor := seededWebhook("warning-hook", true)
+	created := webhookRequestAs(s, "local:alice", "user", http.MethodPost, "/api/webhooks", noAuthor)
+	if created.Code != http.StatusCreated || !strings.Contains(created.Body.String(), warning) {
+		t.Fatalf("create warning absent: status=%d body=%s", created.Code, created.Body.String())
+	}
+	var createdSummary webhookSummary
+	if err := json.Unmarshal(created.Body.Bytes(), &createdSummary); err != nil {
+		t.Fatal(err)
+	}
+	path := "/api/webhooks/" + createdSummary.ID
+	updated := webhookRequestAs(s, "local:alice", "user", http.MethodPut, path, noAuthor)
+	if updated.Code != http.StatusOK || !strings.Contains(updated.Body.String(), warning) {
+		t.Fatalf("PUT warning absent: status=%d body=%s", updated.Code, updated.Body.String())
+	}
+	tested := webhookRequestAs(s, "local:alice", "user", http.MethodPost, path+"/test", `{"payload":{}}`)
+	if tested.Code != http.StatusOK || !strings.Contains(tested.Body.String(), warning) {
+		t.Fatalf("test warning absent: status=%d body=%s", tested.Code, tested.Body.String())
+	}
+
+	withAuthor := strings.TrimSuffix(seededWebhook("author-hook", true), "}") + `,"filters":[{"path":"issue.user.login","in":["alice"]}]}`
+	authored := webhookRequestAs(s, "local:alice", "user", http.MethodPost, "/api/webhooks", withAuthor)
+	if authored.Code != http.StatusCreated || !strings.Contains(authored.Body.String(), `"warnings":[]`) {
+		t.Fatalf("author filter should return warnings:[]; status=%d body=%s", authored.Code, authored.Body.String())
+	}
+}
+
 func TestWebhookSecretIsWriteOnlyAndTestDoesNotPersist(t *testing.T) {
 	s := webhookTestServer(t)
 	s.addInstance(t, "existing", "bcdfghjklmnp", "local:alice")
