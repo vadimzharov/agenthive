@@ -2,6 +2,7 @@ package apiserver
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -228,7 +229,7 @@ func TestWebhookConcurrentDuplicateStartsOneTask(t *testing.T) {
 	s := webhookTestServer(t)
 	const id = "wh-concurrent-hook"
 	s.addInstance(t, "persistent-agent", "bcdfghjklmnp", "local:alice")
-	obj := &v1alpha1.AgentWebhook{ObjectMeta: metav1.ObjectMeta{Name: id, Namespace: ownershipTestNS}, Spec: v1alpha1.AgentWebhookSpec{Name: "concurrent-hook", Owner: "local:alice", Enabled: true, Auth: v1alpha1.AgentWebhookAuth{Type: "token", Header: "X-Token"}, Prompt: "Run", Target: v1alpha1.AgentWebhookTarget{Agent: &v1alpha1.AgentWebhookAgentTarget{ID: "bcdfghjklmnp"}}, Duplicates: &v1alpha1.AgentWebhookDuplicates{Header: "X-Event-ID", Window: "1h"}}}
+	obj := &v1alpha1.AgentWebhook{ObjectMeta: metav1.ObjectMeta{Name: id, Namespace: ownershipTestNS}, Spec: v1alpha1.AgentWebhookSpec{Name: "concurrent-hook", Owner: "local:alice", Enabled: true, Auth: v1alpha1.AgentWebhookAuth{Type: "token", Header: "X-Token"}, Prompt: "Run {{event}}", Variables: map[string]v1alpha1.AgentWebhookVariable{"event": {Path: "event", Type: "number"}}, Target: v1alpha1.AgentWebhookTarget{Agent: &v1alpha1.AgentWebhookAgentTarget{ID: "bcdfghjklmnp"}}, Duplicates: &v1alpha1.AgentWebhookDuplicates{Header: "X-Event-ID", Window: "1h"}}}
 	if err := s.templateClient.Create(context.Background(), obj); err != nil {
 		t.Fatal(err)
 	}
@@ -248,28 +249,36 @@ func TestWebhookConcurrentDuplicateStartsOneTask(t *testing.T) {
 		return instances.TaskRecord{ID: "task-1", Status: "Queued"}, nil
 	})
 	start := make(chan struct{})
-	codes := make(chan int, 2)
+	type response struct {
+		code int
+		body string
+	}
+	codes := make(chan response, 2)
 	var wg sync.WaitGroup
 	for i := 0; i < 2; i++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			<-start
-			req := httptest.NewRequest(http.MethodPost, "/hooks/"+id, strings.NewReader(`{"event":"same"}`))
+			req := httptest.NewRequest(http.MethodPost, "/hooks/"+id, strings.NewReader(`{"event":42}`))
 			req.Header.Set("Content-Type", "application/json")
 			req.Header.Set("X-Token", "test-secret")
 			req.Header.Set("X-Event-ID", "event-1")
 			rec := httptest.NewRecorder()
 			s.mux.ServeHTTP(rec, req)
-			codes <- rec.Code
+			codes <- response{code: rec.Code, body: rec.Body.String()}
 		}()
 	}
 	close(start)
 	wg.Wait()
 	close(codes)
 	got := map[int]int{}
-	for code := range codes {
-		got[code]++
+	var startedBody string
+	for result := range codes {
+		got[result.code]++
+		if result.code == http.StatusAccepted {
+			startedBody = result.body
+		}
 	}
 	if got[202] != 1 || got[200] != 1 {
 		stored := &v1alpha1.AgentWebhook{}
@@ -283,6 +292,24 @@ func TestWebhookConcurrentDuplicateStartsOneTask(t *testing.T) {
 	}
 	if len(actors) != 1 || actors[0] != "webhook:"+id {
 		t.Fatalf("task actors=%v", actors)
+	}
+	var responseBody webhookResponse
+	if err := json.Unmarshal([]byte(startedBody), &responseBody); err != nil || responseBody.AgentID != "bcdfghjklmnp" || responseBody.TaskID != "task-1" {
+		t.Fatalf("202 response=%q err=%v", startedBody, err)
+	}
+	stored := &v1alpha1.AgentWebhook{}
+	if err := s.templateClient.Get(context.Background(), types.NamespacedName{Namespace: ownershipTestNS, Name: id}, stored); err != nil {
+		t.Fatal(err)
+	}
+	if stored.Status.Started != 1 || len(stored.Status.StartedTimes) != 1 || len(stored.Status.History) != 1 {
+		t.Fatalf("started=%d times=%d history=%d", stored.Status.Started, len(stored.Status.StartedTimes), len(stored.Status.History))
+	}
+	h := stored.Status.History[0]
+	if h.Result != "started" || h.AgentID != responseBody.AgentID || h.TaskID != responseBody.TaskID || h.Variables["event"] != "42" {
+		t.Fatalf("history=%+v", h)
+	}
+	if len(stored.Status.DuplicateKeys) != 1 || len(stored.Status.DuplicateKeys[0].Hash) != 64 || stored.Status.DuplicateKeys[0].Hash == "event-1" {
+		t.Fatalf("duplicate key was not stored as a short hash: %+v", stored.Status.DuplicateKeys)
 	}
 }
 
