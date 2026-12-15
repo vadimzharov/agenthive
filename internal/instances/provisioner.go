@@ -1707,10 +1707,12 @@ func (p *Provisioner) waitForVolumeResize(ctx context.Context, spec StoredSpec) 
 // resupplied, and re-runs Helm (an upgrade in place). Changes that alter
 // the pod template (image tag, capabilities, resources) roll the pod
 // right away. Changes that only rewrite a Secret/ConfigMap's contents
-// (credentials, passwords, opencode.json, skills) do NOT -- the running
-// pod keeps its old values, and the returned Instance reports
-// RestartPending until the admin calls Restart (see restart.go, issue
-// #48).
+// (credentials, passwords, skills) do NOT -- the running pod keeps its
+// old values, and the returned Instance reports RestartPending until the
+// admin calls Restart (see restart.go, issue #48). The opencode.json seed
+// is also stored in a ConfigMap but is the agent's own writable file on
+// the config volume (since #812); the agent edits it directly and
+// restarts itself to pick up changes.
 func storedSpecsEqual(left, right StoredSpec) bool {
 	normalizeEmptyCollections := func(spec *StoredSpec) {
 		value := reflect.ValueOf(spec).Elem()
