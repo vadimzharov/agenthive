@@ -152,7 +152,7 @@ func (s *Server) handleListOwners(w http.ResponseWriter, r *http.Request) {
 	out := make([]OwnerSummary, 0, len(byOwner))
 	for _, o := range byOwner {
 		role, _ := resolveOwnerRole(s.authMode, o.Subject, "", "", false, s.ownerRoleResolver(), s.configuredAdminUsers)
-		if role != "admin" {
+		if s.authMode != AuthModeNone && role != "admin" {
 			if s.agentSettings == nil {
 				o.AgentLimit = nil
 			} else {
