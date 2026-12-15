@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -12,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -40,6 +43,7 @@ type OIDCConfig struct {
 	AdminUsers           []string
 	AllowedGroups        []string
 	AllowedEmailDomains  []string
+	CABundleFile         string
 }
 
 type OIDCAuthenticator struct {
@@ -50,6 +54,7 @@ type OIDCAuthenticator struct {
 	sessionKey     []byte
 	discoveryMu    sync.RWMutex
 	discoveryReady bool
+	httpClient     *http.Client
 }
 
 type oidcState struct {
@@ -66,6 +71,26 @@ func isLocalHostname(host string) bool {
 	}
 	ip := net.ParseIP(host)
 	return ip != nil && ip.IsLoopback()
+}
+
+func buildOIDCClient(bundleFile string) (*http.Client, error) {
+	if bundleFile == "" {
+		return nil, nil
+	}
+	data, err := os.ReadFile(bundleFile)
+	if err != nil {
+		return nil, fmt.Errorf("reading OIDC CA bundle %s: %w", bundleFile, err)
+	}
+	pool, err := x509.SystemCertPool()
+	if err != nil {
+		pool = x509.NewCertPool()
+	}
+	if !pool.AppendCertsFromPEM(data) {
+		return nil, fmt.Errorf("OIDC CA bundle %s contains no PEM certificates", bundleFile)
+	}
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.TLSClientConfig = &tls.Config{RootCAs: pool}
+	return &http.Client{Transport: transport}, nil
 }
 
 func NewOIDCAuthenticator(ctx context.Context, config OIDCConfig, sessionKey []byte) (*OIDCAuthenticator, error) {
@@ -101,8 +126,12 @@ func NewOIDCAuthenticator(ctx context.Context, config OIDCConfig, sessionKey []b
 	if !config.LocalAccountsEnabled && len(config.AdminGroups) == 0 && len(config.AdminUsers) == 0 {
 		return nil, errors.New("auth.oidc.adminGroups or auth.oidc.adminUsers must contain at least one administrator")
 	}
+	httpClient, err := buildOIDCClient(config.CABundleFile)
+	if err != nil {
+		return nil, err
+	}
 	auth := &OIDCAuthenticator{
-		config: config,
+		config:     config,
 		oauth: oauth2.Config{
 			ClientID:     config.ClientID,
 			ClientSecret: config.ClientSecret,
@@ -110,6 +139,7 @@ func NewOIDCAuthenticator(ctx context.Context, config OIDCConfig, sessionKey []b
 			Scopes:       config.Scopes,
 		},
 		sessionKey: sessionKey,
+		httpClient: httpClient,
 	}
 	go auth.discoverWithBackoff(ctx)
 	return auth, nil
@@ -140,7 +170,11 @@ func (a *OIDCAuthenticator) discoverWithBackoff(ctx context.Context) {
 }
 
 func (a *OIDCAuthenticator) discover(ctx context.Context) error {
-	provider, err := oidc.NewProvider(ctx, a.config.IssuerURL)
+	ctx2 := ctx
+	if a.httpClient != nil {
+		ctx2 = oidc.ClientContext(ctx, a.httpClient)
+	}
+	provider, err := oidc.NewProvider(ctx2, a.config.IssuerURL)
 	if err != nil {
 		return fmt.Errorf("OIDC discovery failed: %w", err)
 	}
@@ -234,8 +268,10 @@ func (a *OIDCAuthenticator) HandleCallback(w http.ResponseWriter, r *http.Reques
 		a.callbackErrorCode(w, "failed", "The identity provider did not return an authorization code.", "", "", "")
 		return
 	}
-	client := oauth2.NewClient(r.Context(), nil)
-	ctx := context.WithValue(r.Context(), oauth2.HTTPClient, client)
+	ctx := r.Context()
+	if a.httpClient != nil {
+		ctx = context.WithValue(ctx, oauth2.HTTPClient, a.httpClient)
+	}
 	token, err := oauth.Exchange(ctx, code, oauth2.VerifierOption(flow.Verifier))
 	if err != nil {
 		a.callbackErrorCode(w, "failed", "The authorization code could not be exchanged.", "", "", "")
@@ -246,7 +282,7 @@ func (a *OIDCAuthenticator) HandleCallback(w http.ResponseWriter, r *http.Reques
 		a.callbackErrorCode(w, "failed", "The identity provider did not return an ID token.", "", "", "")
 		return
 	}
-	idToken, err := verifier.Verify(r.Context(), rawIDToken)
+	idToken, err := verifier.Verify(ctx, rawIDToken)
 	if err != nil {
 		a.callbackErrorCode(w, "failed", "The ID token could not be verified.", "", "", "")
 		return
