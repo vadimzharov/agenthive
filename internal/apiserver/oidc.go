@@ -271,7 +271,7 @@ func (a *OIDCAuthenticator) HandleCallback(w http.ResponseWriter, r *http.Reques
 	}
 	cookieValue, err := a.mintSession(identity)
 	if err != nil {
-		a.callbackErrorCode(w, r, "failed", "Could not create a sign-in session.", "", "", "")
+		a.callbackErrorCode(w, r, "failed", "Could not create a sign-in session.", "", "", getStringClaim(claims, a.config.Claims.Subject))
 		return
 	}
 	http.SetCookie(w, &http.Cookie{Name: "agenthive-session", Value: cookieValue, Path: "/", MaxAge: int(a.config.SessionTTL.Seconds()), HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
