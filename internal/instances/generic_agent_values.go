@@ -267,8 +267,9 @@ func (p *Provisioner) buildAgentValuesWithResources(ctx context.Context, spec St
 		"paths": map[string]interface{}{"config": s.Paths.Config, "data": s.Paths.Data, "uploads": s.Paths.Uploads, "skills": s.Paths.Skills, "skillsMount": s.Paths.SkillsMount},
 		"env":   env, "llm": llm, "files": files, "interactive": interactive,
 		"task": map[string]interface{}{"command": shellCommand(s.Task.Command)}, "setupScript": s.Setup,
-		"cli":    cli,
-		"cliBin": cliBin,
+		"cli":       cli,
+		"cliBin":    cliBin,
+		"extraPath": stringsToInterfaces(s.Install.ExtraPath),
 	}
 	if len(resources.Requests) > 0 || len(resources.Limits) > 0 {
 		resourceValues := map[string]interface{}{}

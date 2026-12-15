@@ -131,6 +131,17 @@ spec:
                     type: object
                   pullCredential:
                     type: string
+                  extraPath:
+                    type: array
+                    maxItems: 10
+                    items:
+                      type: string
+                      maxLength: 256
+                      pattern: ^/[^:\\s$`]*$
+                      x-kubernetes-validations:
+                      - rule: '!self.split(''/'').exists(p, p == ''..'')'
+                        message: path must not contain '..' segments
+                    x-kubernetes-list-type: atomic
                 type: object
                 x-kubernetes-validations:
                 - message: specify exactly one of image or npm, and npm requires baseImage
