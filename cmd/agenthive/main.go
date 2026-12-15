@@ -94,6 +94,9 @@ func run() error {
 	}
 	var oidcConfig apiserver.OIDCConfig
 	localEnabled := os.Getenv("AGENTHIVE_LOCAL_AUTH_ENABLED") == "true"
+	if err := validateLocalAuthMode(authMode, localEnabled); err != nil {
+		return err
+	}
 	if authMode == apiserver.AuthModeOIDC {
 		var err error
 		oidcConfig, err = oidcConfigFromEnv()
@@ -611,6 +614,13 @@ func run() error {
 			}
 		}
 		return httpErr
+	}
+	return nil
+}
+
+func validateLocalAuthMode(mode apiserver.AuthMode, enabled bool) error {
+	if enabled && mode != apiserver.AuthModeOIDC && mode != apiserver.AuthModeLocal {
+		return fmt.Errorf("AGENTHIVE_LOCAL_AUTH_ENABLED=true requires AGENTHIVE_AUTH_MODE=oidc or local (got %q)", mode)
 	}
 	return nil
 }

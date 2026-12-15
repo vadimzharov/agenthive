@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/vadimzharov/agenthive/internal/apiserver"
 	"github.com/vadimzharov/agenthive/internal/instances"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -19,6 +20,22 @@ import (
 )
 
 const testNS = "agenthive"
+
+func TestValidateLocalAuthMode(t *testing.T) {
+	for _, mode := range []apiserver.AuthMode{apiserver.AuthModeNone, apiserver.AuthModeProxy} {
+		if err := validateLocalAuthMode(mode, true); err == nil {
+			t.Errorf("mode %q with local auth enabled should fail", mode)
+		}
+	}
+	for _, mode := range []apiserver.AuthMode{apiserver.AuthModeLocal, apiserver.AuthModeOIDC} {
+		if err := validateLocalAuthMode(mode, true); err != nil {
+			t.Errorf("mode %q with local auth enabled: %v", mode, err)
+		}
+	}
+	if err := validateLocalAuthMode(apiserver.AuthModeNone, false); err != nil {
+		t.Fatalf("disabled local auth should allow none mode: %v", err)
+	}
+}
 
 func TestCapabilityMarkerStartupGateStates(t *testing.T) {
 	for _, marker := range []bool{false, true} {
