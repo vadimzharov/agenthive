@@ -18,8 +18,8 @@ func ReadRotationPolicy(lookup func(string) (string, bool)) (RotationPolicy, boo
 		name   string
 		target *time.Duration
 	}{
-		{"AGENTHIVE_TLS_CA_VALIDITY", &p.CAValidity}, {"AGENTHIVE_TLS_CA_RENEW_BEFORE", &p.RenewBefore},
-		{"AGENTHIVE_TLS_SWITCH_GRACE", &p.Grace}, {"AGENTHIVE_TLS_SWITCH_RETIRE_AFTER", &p.Retire},
+		{"AGENTHIVE_INTERNAL_TLS_CA_VALIDITY", &p.CAValidity}, {"AGENTHIVE_INTERNAL_TLS_CA_RENEW_BEFORE", &p.RenewBefore},
+		{"AGENTHIVE_INTERNAL_TLS_SWITCH_GRACE", &p.Grace}, {"AGENTHIVE_INTERNAL_TLS_SWITCH_RETIRE", &p.Retire},
 	} {
 		value, ok := lookup(item.name)
 		if !ok {
@@ -31,6 +31,9 @@ func ReadRotationPolicy(lookup func(string) (string, bool)) (RotationPolicy, boo
 			return RotationPolicy{}, set, fmt.Errorf("%s must be a positive Go duration", item.name)
 		}
 		*item.target = d
+	}
+	if p.RenewBefore >= p.CAValidity {
+		return RotationPolicy{}, set, fmt.Errorf("AGENTHIVE_INTERNAL_TLS_CA_RENEW_BEFORE must be less than AGENTHIVE_INTERNAL_TLS_CA_VALIDITY")
 	}
 	return p, set, nil
 }
