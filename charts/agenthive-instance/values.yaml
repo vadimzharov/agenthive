@@ -712,7 +712,14 @@ skills:
       ```
 
       To continue the same conversation, add `"continueTask": "<previous task id>"`.
-      Persistent children are never cleaned up for you, so delete them when done.
+      Without `workdir`, each task runs in its own
+      `/workspace/tasks/<task-id>` directory, not in the repository. Set
+      `"workdir": "/workspace/<repo>"` to run a task inside the cloned
+      repository. Persistent children count toward your child limit even
+      when idle; one task runs at a time, and up to 10 wait. Deleting the
+      parent deletes all its children. Persistent children are never
+      cleaned up for you: delete them when you're done, unless the user
+      asked you to keep them.
 
       ## When a call fails
 
@@ -1287,62 +1294,48 @@ skills:
       await browser.disconnect();   // disconnect, never browser.close()
       ```
 
-  # Issue #67. Not a capability toggle: buildValues enables this only for
-  # opencode instances that actually have a managed opencode.json (custom
-  # JSON from the Edit dialog and/or LLM provider settings) -- that file
-  # is a read-only subPath mount from the generic agent-files ConfigMap, and
-  # without this the agent just sees a failed write with no explanation.
+  # Issue #67 (updated #1019). Not a capability toggle: buildValues enables
+  # this only for opencode instances that actually have a managed
+  # opencode.json (custom JSON from the Edit dialog and/or LLM provider
+  # settings). Since #812 the file is the agent's own writable file on the
+  # config volume, kept across restarts. The Edit dialog shows it read-only.
   opencode-config:
     enabled: false
     content: |
       ---
       name: opencode-config
-      description: In this AgentHive environment ~/.config/opencode/opencode.json is read-only and managed outside the pod -- use this BEFORE editing or proposing any change to opencode.json or opencode settings (providers, models, MCP servers, agents, permissions, instructions, theme), and whenever writing opencode.json fails. Takes precedence over customize-opencode's advice to edit the global file.
+      description: In this AgentHive environment ~/.config/opencode/opencode.json is the agent's own writable file, kept across restarts -- use this when editing or proposing changes to opencode.json or opencode settings (providers, models, MCP servers, agents, permissions, instructions, theme). Takes precedence over customize-opencode's advice to edit the global file.
       ---
 
-      opencode's global config file, `~/.config/opencode/opencode.json`,
-      is managed by AgentHive, the platform this environment runs on. It's
-      mounted read-only: writing it fails, and there's no permission or
-      flag that changes that. Don't try to work around it (copying the
-      file elsewhere, pointing `OPENCODE_CONFIG` at a writable copy,
-      editing it with root) -- the next restart replaces it anyway.
-      opencode's built-in `customize-opencode` skill is still the right
-      reference for config *shapes*, but its advice to edit the global
-      file directly doesn't apply here; follow this skill for *where* a
-      change goes.
+      `~/.config/opencode/opencode.json` is this agent's own config file,
+      writable and persistent (kept across restarts). AgentHive seeds it on
+      creation from the **LLM provider** settings; after that, the agent
+      owns it. The Edit dialog in AgentHive shows the stored seed
+      read-only; changes are made by editing the file inside the agent.
 
-      Reading it is fine: `cat ~/.config/opencode/opencode.json` shows
-      exactly what's in effect.
+      opencode reads this file only when it starts. After editing it, ask
+      the user to **Stop** and then **Start** the agent for the change to
+      take effect. That ends the current session.
 
-      ## How a change actually gets made
+      opencode's built-in `customize-opencode` skill is the right reference
+      for config *shapes* (what keys exist, what their values look like).
+      Follow it for the exact shape of each setting.
 
-      1. **Ask the user to edit it in AgentHive.** It's edited in the
-         AgentHive UI: **Agents → this instance → Edit → opencode.json**.
-         Give the user the complete, valid JSON to paste -- start from the
-         current file and show the full result (or the exact keys to add),
-         not a vague description.
-      2. **Check every key's shape first.** The editor only checks that
-         it's valid JSON, but opencode refuses to start on an invalid
-         config, and a broken global config here means the agent doesn't
-         come back after Restart until an admin fixes it. Load the
-         `customize-opencode` skill for the exact shape (e.g. an MCP
-         server is `"mcp": {"<name>": {"type": "remote", "url": "..."}}`
-         or `{"type": "local", "command": [...]}`), or fetch the schema
-         at https://opencode.ai/config.json when unsure.
-      3. **Saving doesn't restart anything.** The instance is marked
-         **Restart pending** in the agent list, and the change reaches this
-         file only after the user presses **Restart**. That restarts this
-         whole environment, ending the current session -- say so, so the
-         user can pick a good moment.
+      ## Editing the file safely
 
-      On Create, AgentHive seeds these keys from the **LLM provider**
-      section. After creation, the agent owns its opencode.json:
-
-      - `provider.llm` is initially built from the LLM provider settings.
-        Update requests cannot change those values; edit the file from the
-        agent's TTY to change the live configuration.
-      - `model` may be filled in from the selected default model, but only
-        when opencode.json doesn't set `"model"` itself.
+      1. **Read the current file first.** `cat ~/.config/opencode/opencode.json`
+         shows what's in effect.
+      2. **Keep a backup before editing.** Copy the file to a backup name
+         (e.g. `cp ~/.config/opencode/opencode.json
+         ~/.config/opencode/opencode.json.bak`) before making changes.
+         If the edit breaks the file, you can restore it.
+      3. **Validate JSON before saving.** opencode refuses to start with
+         invalid JSON, and a broken file will crash-loop the agent. Check
+         every key's shape with the `customize-opencode` skill or the
+         schema at https://opencode.ai/config.json. Test with
+         `python3 -m json.tool` or `jq .` before writing.
+      4. **Tell the user to restart.** After a successful edit, ask the user
+         to **Stop** and **Start** the agent from the AgentHive UI.
 
       API keys never go in this file. They're env credentials attached to
       the instance (for the LLM gateway, one named exactly `LLM_API_KEY`,
@@ -1360,7 +1353,7 @@ skills:
         repo, for everyone who uses it.
       - Never put secrets in it; use `{env:VAR}` references instead.
       - opencode reads config at startup, so it takes effect only after
-        opencode restarts (the same Restart in the AgentHive UI).
+        the agent is restarted (**Stop** then **Start**).
 
   # Issue #67, Codex counterpart of opencode-config above: enabled by
   # buildValues for every Codex instance. The system config disables its

@@ -6,6 +6,7 @@ import { Button } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";
 import { api } from "../lib/api";
 import { cn, formatRelativeTime } from "../lib/utils";
+import { createFailureBanner, createFailureDetail, hintFor, retryFailureText } from "./statusErrors";
 
 // Negative-polarity conditions: True means something is wrong.
 const NEGATIVE_CONDITIONS = new Set(["HostConflict"]);
@@ -131,26 +132,7 @@ export const REASON_TONE = {
   progress: "text-sky-300/90",
 };
 
-// A hint for errors we recognise: git's (a failed clone) and Kubernetes'
-// container/pod reasons.
-const HINTS = [
-  [/Permission denied \(publickey\)/i, "The host doesn't accept the SSH key. Check that the SSH credential attached to this agent has read access to the repository (as a deploy key or a user key)."],
-  [/Host key verification failed/i, "The host's SSH key isn't trusted. Check the known_hosts of the SSH credential attached to this agent."],
-  [/Remote branch .* not found|couldn't find remote ref/i, "The branch or tag (ref) doesn't exist in this repository."],
-  [/Repository not found|repository '.*' not found|does not appear to be a git repository/i, "Check the URL, and that the credential can read the repository: a private repository looks \"not found\" without access."],
-  [/could not read Username|Authentication failed|returned error: 40[13]/i, "The host asked for credentials. Use an SSH URL with an SSH credential, or a credential with access to this repository."],
-  [/Could not resolve host|Connection timed out|Network is unreachable|Connection refused/i, "The host couldn't be reached. Check the URL, and that the cluster (and this agent's network policies) allow the connection."],
-  [/ImagePullBackOff|ErrImagePull|InvalidImageName/, "The image can't be pulled. Check the image and tag (Edit, or the Harness page) and that the cluster can pull from that registry."],
-  [/OOMKilled/, "The container ran out of memory. Raise its memory limit."],
-  [/CrashLoopBackOff/, "The container keeps exiting. Its last log lines are below. Open Shell to look around, or Edit to change its config."],
-  [/Unschedulable/, "No node can run the pod (resources, a volume that can't bind, node selectors). The message says which."],
-];
-
-export function hintFor(text) {
-  if (!text) return "";
-  const hit = HINTS.find(([re]) => re.test(text));
-  return hit ? hit[1] : "";
-}
+export { hintFor };
 
 export function StepList({ steps, compact = false }) {
   if (!steps?.length) return null;
@@ -260,6 +242,9 @@ export function InstanceStatusPanel({ instance, onEdit, editDisabledReason, onDe
   // the next attempt running while the last one's error stands.
   const createFailed = instance.phase === "Failed" && progress?.step.state === "Failed";
   const createRetrying = instance.phase === "Failed" && instance.spec.provisioning && !createFailed;
+  const createDetail = createFailureDetail(progress?.step);
+  const bannerError = createDetail || instance.applyError || "";
+  const bannerHint = hintFor(bannerError);
   const banner = createFailed || createRetrying ? null : diagnosis(instance, workloadPod);
   const stepsTitle = instance.phase === "Provisioning" || createFailed || createRetrying ? "Creating" : "Latest change";
 
@@ -326,10 +311,8 @@ export function InstanceStatusPanel({ instance, onEdit, editDisabledReason, onDe
               <div className="min-w-0 flex-1 text-sm">
                 {createFailed ? (
                   <>
-                    <div className="font-medium text-red-200">
-                      Creating failed at "{progress.step.name}"
-                      {progress.step.items?.some((i) => i.state === "Failed") && ": a repository couldn't be cloned"}
-                    </div>
+                    <div className="font-medium text-red-200">{createFailureBanner(progress.step)}</div>
+                    {bannerHint && <div className="mt-1 text-xs text-red-100/70">Hint: {bannerHint}</div>}
                     <div className="mt-0.5 text-xs text-red-100/70">
                       AgentHive keeps retrying, but most failures won't fix themselves. Edit the agent to fix it, or delete it.
                     </div>
@@ -337,7 +320,8 @@ export function InstanceStatusPanel({ instance, onEdit, editDisabledReason, onDe
                 ) : (
                   <>
                     <div className="font-medium text-red-200">Creating failed. AgentHive is retrying it now</div>
-                    <div className="mt-0.5 text-xs text-red-100/70 break-words">The last attempt failed: {instance.applyError}</div>
+                    <div className="mt-0.5 text-xs text-red-100/70 break-words">{retryFailureText(instance.applyError)}</div>
+                    {bannerHint && <div className="mt-1 text-xs text-red-100/70">Hint: {bannerHint}</div>}
                   </>
                 )}
               </div>

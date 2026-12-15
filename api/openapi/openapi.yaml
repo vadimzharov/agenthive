@@ -9114,6 +9114,10 @@ components:
           type: string
           description: >
             Why the last apply attempt failed (controller keeps retrying).
+            For repository clone failures, includes the repository URL and
+            Git's diagnostic when the clone report is available; credentials
+            embedded in HTTPS URLs are redacted. Otherwise includes the
+            fallback install error.
         steps:
           type: array
           items:
