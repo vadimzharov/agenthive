@@ -10,14 +10,16 @@ import { initialMetricsRange } from "../../lib/metrics.js";
 let cachedMetricsTab = null;
 async function loadMetricsTab() {
   if (cachedMetricsTab) return cachedMetricsTab;
-  const chartBundle = new URL("./.MetricsChart.test-tmp.mjs", import.meta.url);
+  // Its own copy of the chart: MetricsChart.test.js writes and deletes
+  // .MetricsChart.test-tmp.mjs, and the two files run in parallel.
+  const chartBundle = new URL("./.MetricsTab-chart.test-tmp.mjs", import.meta.url);
   const tabBundle = new URL("./.MetricsTab.test-tmp.mjs", import.meta.url);
   const chartSource = await readFile(new URL("./MetricsChart.jsx", import.meta.url), "utf8");
   const chartTransformed = await transformWithOxc(chartSource, "MetricsChart.jsx", { lang: "jsx", jsx: { runtime: "automatic" } });
   await writeFile(chartBundle, chartTransformed.code);
   const tabSource = await readFile(new URL("./MetricsTab.jsx", import.meta.url), "utf8");
   const tabTransformed = await transformWithOxc(tabSource, "MetricsTab.jsx", { lang: "jsx", jsx: { runtime: "automatic" } });
-  const tabCode = tabTransformed.code.replace('./MetricsChart.jsx', './.MetricsChart.test-tmp.mjs');
+  const tabCode = tabTransformed.code.replace('./MetricsChart.jsx', './.MetricsTab-chart.test-tmp.mjs');
   await writeFile(tabBundle, tabCode);
   const mod = await import(`${pathToFileURL(tabBundle.pathname).href}?test=${Date.now()}`);
   cachedMetricsTab = mod;
