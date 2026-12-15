@@ -73,6 +73,7 @@ or Kubernetes Secret and key in the AgentHive namespace. See
 | `auth.oidc.claims.email` | `email` |
 | `auth.oidc.claims.name` | `name` |
 | `auth.oidc.claims.groups` | `groups` |
+| `auth.oidc.caBundleKey` | *(empty)* |
 | `auth.networkPolicy.enabled` | `false` |
 | `auth.networkPolicy.from` | `[]` |
 
