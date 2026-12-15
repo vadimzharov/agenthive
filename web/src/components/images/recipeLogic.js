@@ -34,3 +34,7 @@ export function baseToolboxPayload(source, values = {}) {
     };
   return { source: "builtin" };
 }
+
+export function baseToolboxSourceValue(source) {
+  return source === "" ? "none" : source || "builtin";
+}
