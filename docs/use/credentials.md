@@ -27,9 +27,11 @@ using the AgentHive access capability and people can recognize, such as
 `GitHub token for worker agents: push branches, open PRs`. Descriptions can be
 up to 500 characters.
 
-**Access filter:** the **Access** control above the table lets you narrow the
-list to **All**, **Shared**, or **Personal** credentials. The choice is
-remembered per user in this browser.
+**Access** and **Kind** filters above the table work together. Access narrows
+the list to **All**, **Shared**, or **Personal** credentials; Kind narrows it
+to **All**, **SSH**, **Env**, **File**, or **Registry**. Both choices are
+remembered per user in this browser. If no credentials match both filters,
+the table says so.
 
 **Edit** replaces credential material. Every field opens empty (stored
 values are never shown), and a field you leave blank keeps its stored

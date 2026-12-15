@@ -97,7 +97,7 @@ export function BuildPage({ id, onBack, onBuildAgain, onOpenRecipe, onAddToCatal
           {build.status === "Succeeded" && <>
             <Button variant="secondary" onClick={() => copy(tagRef)}>Copy tag reference</Button>
             {digestRef && <Button variant="secondary" onClick={() => copy(digestRef)}>Copy digest reference</Button>}
-            <Button variant="secondary" onClick={() => onAddToCatalog(build)}>Add to toolbox catalog</Button>
+            <Button variant="secondary" onClick={() => onAddToCatalog(build)}>Add to toolbox images</Button>
             {build.definitionID && build.reference?.includes("@sha256:") && <Button onClick={useAsOverride} disabled={overrideBusy}>{overrideBusy ? "Saving…" : `Use for ${build.definitionID}`}</Button>}
           </>}
         </div>
