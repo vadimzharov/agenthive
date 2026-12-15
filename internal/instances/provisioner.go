@@ -870,15 +870,20 @@ func (p *Provisioner) lockOwnerQuota(owner string) func() {
 }
 
 func (p *Provisioner) OwnerAgentUsage(ctx context.Context, owner string) (int, error) {
-	specs, err := p.store.List(ctx)
+	usage, err := p.OwnerAgentUsageByOwner(ctx)
 	if err != nil {
-		return 0, fmt.Errorf("counting owner agents: %w", err)
+		return 0, err
 	}
-	count := 0
+	return usage[EffectiveOwner(owner)], nil
+}
+
+func (p *Provisioner) OwnerAgentUsageByOwner(ctx context.Context) (map[string]int, error) {
+	specs, err := p.store.ListSpecs(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("counting owner agents: %w", err)
+	}
+	usage := map[string]int{}
 	for _, spec := range specs {
-		if EffectiveOwner(spec.Owner) != EffectiveOwner(owner) {
-			continue
-		}
 		if spec.Mode == "task" && (spec.TaskStatus == "Succeeded" || spec.TaskStatus == "Failed") {
 			continue
 		}
@@ -887,11 +892,11 @@ func (p *Provisioner) OwnerAgentUsage(ctx context.Context, owner string) (int, e
 			continue
 		}
 		if err != nil {
-			return 0, fmt.Errorf("checking owner agent deletion state: %w", err)
+			return nil, fmt.Errorf("checking owner agent deletion state: %w", err)
 		}
-		count++
+		usage[EffectiveOwner(spec.Owner)]++
 	}
-	return count, nil
+	return usage, nil
 }
 
 func (p *Provisioner) checkOwnerQuota(ctx context.Context, owner string) error {

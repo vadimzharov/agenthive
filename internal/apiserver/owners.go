@@ -95,6 +95,11 @@ func (s *Server) handleListOwners(w http.ResponseWriter, r *http.Request) {
 	for _, sp := range specs {
 		get(sp.Owner).Instances++
 	}
+	quotaUsage, err := s.provisioner.OwnerAgentUsageByOwner(ctx)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
 	if s.creds != nil {
 		creds, err := s.creds.List(ctx)
 		if err != nil {
@@ -159,12 +164,7 @@ func (s *Server) handleListOwners(w http.ResponseWriter, r *http.Request) {
 				o.AgentLimit = limit
 			}
 		}
-		used, err := s.provisioner.OwnerAgentUsage(ctx, o.Subject)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, err)
-			return
-		}
-		o.AgentsUsed = used
+		o.AgentsUsed = quotaUsage[o.Subject]
 		o.CanSignIn = s.canSignIn(o.Subject)
 		if !o.CanSignIn && o.Instances+o.Credentials+o.Repositories+o.SavedConfigs+o.Webhooks == 0 {
 			continue // an old identity with nothing left to move
