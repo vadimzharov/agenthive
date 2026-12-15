@@ -5,8 +5,8 @@ ARG CODE_SERVER_VERSION=4.150.0
 LABEL org.opencontainers.image.licenses="MIT"
 
 RUN apk add --no-cache bash ca-certificates libc6-compat libstdc++ nodejs npm tini \
-    && apk add --no-cache --virtual .build-deps build-base krb5-dev python3 \
-    && CFLAGS="-fno-lto" CXXFLAGS="-fno-lto" LDFLAGS="-fno-lto" \
+    && apk add --no-cache --virtual .build-deps build-base krb5-dev nodejs-dev python3 \
+    && CFLAGS="-fno-lto" CXXFLAGS="-fno-lto" LDFLAGS="-fno-lto" npm_config_nodedir=/usr \
        npm install --global "code-server@${CODE_SERVER_VERSION}" \
     && apk del .build-deps \
     && addgroup -g 1000 coder \
