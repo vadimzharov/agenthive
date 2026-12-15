@@ -287,6 +287,33 @@ func TestOwnerValidForModeFailClosed(t *testing.T) {
 	}
 }
 
+func TestAPIKeyAuthenticatorCombinedOwnerPrefixes(t *testing.T) {
+	issuer := "https://idp.example"
+	auth := &APIKeyAuthenticator{
+		roleRes:      &fakeLocalAuth{role: "admin", known: true},
+		authMode:     AuthModeOIDC,
+		proxyIssuer:  issuer,
+		localAndOIDC: true,
+		adminUsers:   []string{"admin@example.com"},
+	}
+	for _, owner := range []string{"local:alice", "jwt:" + issuer + "#alice"} {
+		if !auth.ownerValidForMode(owner) {
+			t.Errorf("combined auth rejected owner %q", owner)
+		}
+	}
+	if auth.ownerValidForMode("jwt:https://other.example#alice") {
+		t.Fatal("combined auth accepted an OIDC owner from another issuer")
+	}
+	role, known := auth.resolveRole(&apikeys.Key{Owner: "local:alice"})
+	if !known || role != "admin" {
+		t.Fatalf("local API key role = %q, known %v; want admin/known", role, known)
+	}
+	role, known = auth.resolveRole(&apikeys.Key{Owner: "jwt:" + issuer + "#alice", OwnerEmail: "admin@example.com", OwnerEmailVerified: true})
+	if !known || role != "admin" {
+		t.Fatalf("OIDC API key role = %q, known %v; want admin/known", role, known)
+	}
+}
+
 func TestAPIKeyAuthenticatorUnknownOwner(t *testing.T) {
 	store, _ := newTestKeyStore(t)
 
