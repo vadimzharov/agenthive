@@ -274,6 +274,13 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const editingId = instance && !templateMode ? instance.spec.id : null;
   const editingName = instance && !templateMode ? instance.spec.name : null;
   const [form, setForm] = useState(EMPTY_FORM);
+  const [quota, setQuota] = useState(null);
+  useEffect(() => {
+    if (!open || editingName || templateMode) return;
+    let live = true;
+    api.getQuota().then((value) => { if (live) setQuota(value); }).catch(() => { if (live) setQuota(null); });
+    return () => { live = false; };
+  }, [open, editingName, templateMode]);
   const initialFormRef = useRef(EMPTY_FORM);
   const [creds, setCreds] = useState([]);
   // null until loaded: "missing" is only known once the library list is in.
@@ -2319,6 +2326,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
             )}
             {activeStep > 0 && <Button type="button" variant="secondary" onClick={() => goToStep(activeStep - 1)} className="h-9 px-2.5 text-[13px] sm:h-10 sm:px-4 sm:text-sm"><ArrowLeft className="h-3 w-3" /> Back</Button>}
             {activeStep < STEPS.length - 1 && <Button type="button" variant="secondary" onClick={() => goToStep(activeStep + 1)} className="h-9 px-2.5 text-[13px] sm:h-10 sm:px-4 sm:text-sm"><span className="sm:hidden">Next</span><span className="hidden sm:inline">Next: {STEPS[activeStep + 1].label}</span> <ArrowRight className="h-3 w-3" /></Button>}
+            {!editingName && !templateMode && quota?.limit != null && <span className="mr-auto text-xs text-muted-foreground">{quota.used} / {quota.limit} agents{quota.limit === 0 ? ": you can't create agents" : ""}</span>}
             <Button type="submit" disabled={submitting || !!opencodeJsonError || blocked || (!templateMode && editingName && !hasChanges)} title={blocked ? blockingMessage : !templateMode && editingName && !hasChanges ? "No changes to save" : undefined} className="ml-auto h-9 px-3 text-[13px] sm:ml-0 sm:h-10 sm:px-4 sm:text-sm">
               {submitting
                 ? templateMode ? "Saving…" : editingName
