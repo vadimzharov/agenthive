@@ -14,5 +14,5 @@ test("a Provisioning agent without a ready pod waits with the reason", () => {
 });
 
 test("a finished task keeps the finished message", () => {
-  assert.match(agentReadyState({ phase: "Succeeded", agentReady: false }).message, /This task has finished/);
+  assert.equal(agentReadyState({ phase: "Succeeded", agentReady: false }).message, "This task has finished -- its container is no longer running.");
 });
