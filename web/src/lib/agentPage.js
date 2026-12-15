@@ -2,5 +2,5 @@
 // dialog. Used by both AgentPage and AgentsPage so the logic is
 // consistent (issue #1017, item 4).
 export function shouldShowRestartAfterSave(updated) {
-  return updated?.restartPending && updated.spec?.mode !== "task";
+  return !!(updated?.restartPending && updated.spec?.mode != null && updated.spec.mode !== "task");
 }
