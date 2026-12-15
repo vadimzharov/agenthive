@@ -413,10 +413,16 @@ func validateDefinitionDraft(d *v1alpha1.AgentDefinition) definitionValidation {
 	} else {
 		path := "spec"
 		msg := err.Error()
-		for field, prefix := range map[string]string{"displayName": "displayName", "summary": "summary", "icon": "icon", "install": "install", "paths.config": "config path", "files": "file", "task": "task", "adapter": "adapter"} {
-			if strings.Contains(strings.ToLower(msg), strings.ToLower(prefix)) {
-				path = "spec." + field
-				break
+		if start := strings.Index(msg, "spec.install.extraPath["); start >= 0 {
+			if end := strings.Index(msg[start:], " "); end >= 0 {
+				path = msg[start : start+end]
+			}
+		} else {
+			for field, prefix := range map[string]string{"displayName": "displayName", "summary": "summary", "icon": "icon", "install": "install", "paths.config": "config path", "files": "file", "task": "task", "adapter": "adapter"} {
+				if strings.Contains(strings.ToLower(msg), strings.ToLower(prefix)) {
+					path = "spec." + field
+					break
+				}
 			}
 		}
 		return definitionValidation{Valid: false, Errors: []definitionDiagnostic{{Path: path, Message: msg}}, Warnings: []definitionDiagnostic{}}

@@ -144,3 +144,75 @@ func TestAgenthivePathMountedAllAgents(t *testing.T) {
 		}
 	}
 }
+
+func TestExtraPathRendersInPathForStatefulSetAndTaskJob(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.CopyFS(dir, charts.AgentHiveInstanceFS); err != nil {
+		t.Fatal(err)
+	}
+	chart, err := loader.LoadDir(dir + "/agenthive-instance")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		mode    string
+		toolbox bool
+	}{{"persistent", false}, {"persistent", true}, {"task", false}, {"task", true}} {
+		raw := map[string]interface{}{
+			"agentType": "opencode", "mode": tc.mode,
+			"agent":            map[string]interface{}{"extraPath": []interface{}{"/opt/hermes/bin", "/opt/hermes/.venv/bin"}},
+			"runtimeImage":     map[string]interface{}{"repository": "example/runtime", "tag": "test"},
+			"toolbox":          map[string]interface{}{"enabled": tc.toolbox},
+			"opencodeTerminal": map[string]interface{}{"enabled": false},
+			"buildkit":         map[string]interface{}{"enabled": true, "namespace": "test-build"},
+		}
+		if tc.mode == "task" {
+			raw["task"] = map[string]interface{}{"instructions": "probe"}
+		}
+		values, err := chartutil.ToRenderValues(chart, withAgentValues(raw), chartutil.ReleaseOptions{Name: "test", Namespace: "default"}, nil)
+		if err != nil {
+			t.Fatalf("%s/%t: %v", tc.mode, tc.toolbox, err)
+		}
+		rendered, err := engine.Render(chart, values)
+		if err != nil {
+			t.Fatalf("%s/%t: %v", tc.mode, tc.toolbox, err)
+		}
+		for name, manifest := range rendered {
+			if !strings.HasSuffix(name, workloadTemplate(tc.mode)) {
+				continue
+			}
+			var containers []corev1.Container
+			if tc.mode == "persistent" {
+				var obj appsv1.StatefulSet
+				if err := yaml.Unmarshal([]byte(manifest), &obj); err != nil {
+					t.Fatal(err)
+				}
+				containers = obj.Spec.Template.Spec.Containers
+			} else {
+				var obj batchv1.Job
+				if err := yaml.Unmarshal([]byte(manifest), &obj); err != nil {
+					t.Fatal(err)
+				}
+				containers = obj.Spec.Template.Spec.Containers
+			}
+			for _, c := range containers {
+				if c.Name != "agent" {
+					continue
+				}
+				for _, name := range []string{"PATH", "AGENTHIVE_PATH"} {
+					value := ""
+					for _, e := range c.Env {
+						if e.Name == name {
+							value = e.Value
+						}
+					}
+					for _, entry := range []string{"/opt/hermes/bin", "/opt/hermes/.venv/bin"} {
+						if !strings.Contains(value, entry) {
+							t.Errorf("%s/%t %s missing %s: %s", tc.mode, tc.toolbox, name, entry, value)
+						}
+					}
+				}
+			}
+		}
+	}
+}

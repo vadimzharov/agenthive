@@ -52,11 +52,26 @@ valid again.
 the validation reason, and correct the YAML. For an edited built-in
 definition, **Reset to built-in** restores the shipped version.
 
+## An image-based agent says "command not found"
+
+**What you see:** The agent cannot start its CLI or a command installed in its
+image, and reports `command not found`.
+
+**Why:** AgentHive sets the container's `PATH`; an image's own `ENV PATH` is
+not retained. A CLI installed in a nonstandard directory may therefore be
+missing from the executable search path.
+
+**What to do:** Add the CLI's directory to `install.extraPath` in the agent
+definition, such as `/opt/hermes/bin`, then update agents that show **Update
+available**. See [Create your own agent](../admin/create-your-own-agent.md#start-from-a-built-in-definition).
+
 ## A repository clone fails
 
 **What you see:** The phase is **Failed**, or the status line starts with
 `clone` and shows a Git error such as `Permission denied (publickey)`,
-`Host key verification failed`, `Repository not found`, or `Remote branch … not found`.
+`Host key verification failed`, `REMOTE HOST IDENTIFICATION HAS CHANGED`,
+`Repository not found`, or `Remote branch … not found`. While AgentHive
+retries a failed create, its last clone error and a hint remain in the banner.
 
 **Why:** Git could not authenticate to the repository, trust its SSH host,
 find the repository, or find the requested branch or tag.
@@ -67,6 +82,11 @@ that can read the repository and trusts its host. Choose **Edit & retry** to
 correct the settings and try creation again. See
 [Create and edit an agent](../use/create-edit-agent.md#step-2-repositories)
 and [Credentials](../use/credentials.md).
+
+If the error says the remote host identification has changed, compare the
+server's current SSH host key with the credential's `known_hosts` entry. If
+the server's key changed, update that entry. If the server key is expected,
+check that the cluster nodes' DNS resolves the host to the intended server.
 
 ## Local sign-in fails over plain HTTP
 

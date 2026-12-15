@@ -25,6 +25,13 @@ dialog; the chips themselves are not an editor. See
 
 ![The Tags line under the agent page header, with the chips experimental and team:payments](../images/agent-page-tags.png)
 
+**Edit** in the page header opens the same edit dialog as the Agents
+table. It's visible on every tab and uses the same permission rules: you
+can edit an agent if you own it, you're an admin, or authentication is
+disabled. After saving a change that needs a restart, the page opens the
+restart confirmation directly instead of just closing the dialog. See
+[Restart pending](agents.md#restart-pending).
+
 | Tab | What it is |
 |---|---|
 | **TTY** | The agent's own terminal, with no extra login. |
@@ -230,7 +237,9 @@ seconds:
   its previous run), or hostname conflict details when the cause is a host
   collision;
 - for a failed create, which step failed, each repository's clone result
-  with git's error, and **Edit & retry** and **Delete** buttons;
+  with git's error and a hint for common problems; while AgentHive retries,
+  the last failure and its hint remain visible. Use **Edit & retry** to
+  correct the settings, or **Delete** to remove the agent;
 - the latest change's steps, with how long each took, and conditions:
   **Applied** (the agent's settings are applied), **Ready** (its pod, or
   task, is up), and **HostConflict** (a hostname collides with another

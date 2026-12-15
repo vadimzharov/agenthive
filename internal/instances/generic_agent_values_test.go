@@ -147,6 +147,26 @@ func TestBuildAgentValuesFromSeededDefinitions(t *testing.T) {
 	}
 }
 
+func TestBuildAgentValuesAllowsPersistentDefinitionWithoutTask(t *testing.T) {
+	ctx := context.Background()
+	p := seededDefinitions(t)
+	var definition v1alpha1.AgentDefinition
+	if err := p.definitionClient.Get(ctx, types.NamespacedName{Namespace: "agenthive", Name: string(AgentOpenCode)}, &definition); err != nil {
+		t.Fatal(err)
+	}
+	definition.Spec.Task = nil
+	if err := p.definitionClient.Update(ctx, &definition); err != nil {
+		t.Fatal(err)
+	}
+	values, err := p.buildAgentValues(ctx, StoredSpec{AgentType: AgentOpenCode})
+	if err != nil {
+		t.Fatalf("render persistent-only definition: %v", err)
+	}
+	if got := values["task"].(map[string]interface{})["command"]; got != "" {
+		t.Fatalf("task command for definition without task = %v, want empty", got)
+	}
+}
+
 func TestPiDefinitionProvidesSaveConfigProfile(t *testing.T) {
 	p := seededDefinitions(t)
 	profile := p.agentProfile(context.Background(), AgentType("pi"))

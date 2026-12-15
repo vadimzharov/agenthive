@@ -2,6 +2,7 @@ package builtintemplates
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -11,6 +12,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/yaml"
 )
 
 func TestSeedTemplatesCreateEditHiddenRestartAndReset(t *testing.T) {
@@ -88,6 +90,28 @@ func TestBuiltInSeedCredentialKeysAndTriagePrompt(t *testing.T) {
 	}
 }
 
+func TestPersistentOpencodeBuiltInSeedsIncludeTerminal(t *testing.T) {
+	for _, seed := range Seeds() {
+		var template v1alpha1.AgentTemplate
+		if err := yaml.Unmarshal([]byte(seed.YAML), &template); err != nil {
+			t.Fatalf("parse %s: %v", seed.ID, err)
+		}
+		var instance struct {
+			AgentType    string                     `json:"agentType"`
+			Mode         string                     `json:"mode"`
+			Capabilities map[string]json.RawMessage `json:"capabilities"`
+		}
+		if err := json.Unmarshal(template.Spec.Instance.Raw, &instance); err != nil {
+			t.Fatalf("parse instance for %s: %v", seed.ID, err)
+		}
+		if instance.AgentType == "opencode" && instance.Mode == "persistent" {
+			if _, ok := instance.Capabilities["terminal"]; !ok {
+				t.Errorf("persistent opencode seed %s has no terminal capability", seed.ID)
+			}
+		}
+	}
+}
+
 func seedByID(t *testing.T, id string) Seed {
 	t.Helper()
 	for _, seed := range Seeds() {
@@ -156,4 +180,45 @@ func TestSeedTemplatesUpgradePreservesEditsAndMarksNewerDefault(t *testing.T) {
 	if edited.Spec.Description != "admin customization" || !edited.Status.NewerBuiltInAvailable {
 		t.Fatalf("edited template was overwritten or not marked newer: desc=%q status=%+v", edited.Spec.Description, edited.Status)
 	}
+}
+
+func TestHelperTemplateUpgradeAddsTerminal(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	seed := seedByID(t, "agenthive-helper")
+	var desired v1alpha1.AgentTemplate
+	if err := yaml.Unmarshal([]byte(seed.YAML), &desired); err != nil {
+		t.Fatal(err)
+	}
+	var instance map[string]any
+	if err := json.Unmarshal(desired.Spec.Instance.Raw, &instance); err != nil {
+		t.Fatal(err)
+	}
+	caps := instance["capabilities"].(map[string]any)
+	delete(caps, "terminal") // installed spec from before the terminal capability was seeded
+	oldRaw, err := json.Marshal(instance)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := desired.DeepCopy()
+	old.Spec.Instance.Raw = oldRaw
+	oldHash := specHash(old)
+	old.Annotations = map[string]string{BuiltInAnnotation: "true", crdseed.SeededSpecHashAnnotation: oldHash, crdseed.SeededSpecHashSourceAnnotation: "live"}
+	old.Status.SeededHash = "previous-seed-hash"
+	fakeClient := fake.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(&v1alpha1.AgentTemplate{}).WithObjects(old).Build()
+	if err := SeedTemplates(ctx, fakeClient, "agenthive"); err != nil {
+		t.Fatal(err)
+	}
+	var upgraded v1alpha1.AgentTemplate
+	key := client.ObjectKey{Namespace: "agenthive", Name: desired.Name}
+	if err := fakeClient.Get(ctx, key, &upgraded); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(upgraded.Spec.Instance.Raw), `"terminal"`) {
+		t.Fatalf("unedited old helper did not gain terminal: %s", upgraded.Spec.Instance.Raw)
+	}
+
 }
