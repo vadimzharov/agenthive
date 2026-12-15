@@ -81,6 +81,24 @@ func TestParseHtpasswd(t *testing.T) {
 	}
 }
 
+func TestSessionTypeRoutesSignedCookies(t *testing.T) {
+	key := []byte("01234567890123456789012345678901")
+	local := mintSession("alice", "fingerprint", key)
+	if got := sessionType(local, key); got != "local" {
+		t.Fatalf("local session type = %q, want local", got)
+	}
+	oidc, err := mintOIDCSession(Identity{Subject: "jwt:https://issuer.example#alice", Role: "user"}, time.Hour, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := sessionType(oidc, key); got != "oidc" {
+		t.Fatalf("OIDC session type = %q, want oidc", got)
+	}
+	if got := sessionType(local, []byte("wrong signing key")); got != "" {
+		t.Fatalf("invalid signature type = %q, want empty", got)
+	}
+}
+
 func TestParseHtpasswdEmpty(t *testing.T) {
 	users, _ := parseHtpasswd([]byte(""), map[string]struct{}{})
 	if len(users) != 0 {
