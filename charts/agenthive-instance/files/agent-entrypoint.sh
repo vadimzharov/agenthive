@@ -53,7 +53,28 @@ if [ "$agent_kind" = web ]; then
             ttyd --writable -t rendererType=dom -t macOptionClickForcesSelection=true -a -p 7681 /etc/agent-entrypoint/agenthive-session &
         fi
     fi
-    agent_interactive
+    # Supervisor loop (#1018): runs agent_interactive_child in the
+    # background, so the shell stays alive to restart the process on
+    # SIGHUP. PID file lets the API detect the new entrypoint and send
+    # the signal. TERM/INT forward to the child (and ttyd) then exit.
+    _supervisor_pid_file="/tmp/agenthive-supervisor.pid"
+    echo $$ > "$_supervisor_pid_file"
+    _restart_requested=0
+    trap '_restart_requested=1; kill -TERM "$child" 2>/dev/null || true' HUP
+    trap 'kill -TERM "$child" 2>/dev/null || true; kill -TERM 0 2>/dev/null || true; exit 143' TERM INT
+    while true; do
+        agent_interactive_child
+        rc=$?
+        # wait returns early when a trapped signal fires; loop until the
+        # child is really gone.
+        while kill -0 "$child" 2>/dev/null; do sleep 0.1; done
+        if [ "$_restart_requested" -ne 0 ]; then
+            _restart_requested=0
+            continue
+        fi
+        rm -f "$_supervisor_pid_file"
+        exit "$rc"
+    done
 fi
 if [ -n "${TTYD_CREDENTIAL:-}" ]; then
     exec ttyd --writable -t rendererType=dom -t macOptionClickForcesSelection=true -a -c "$TTYD_CREDENTIAL" /etc/agent-entrypoint/agenthive-session
