@@ -1,9 +1,11 @@
 package instances
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"strings"
 )
 
@@ -15,6 +17,56 @@ const agentQuotaSettingKey = "global.agentQuota"
 type AgentQuotaSettings struct {
 	DefaultLimit *int            `json:"defaultLimit"`
 	Overrides    map[string]*int `json:"overrides"`
+}
+
+func (s *AgentQuotaSettings) UnmarshalJSON(data []byte) error {
+	var raw struct {
+		DefaultLimit *int            `json:"defaultLimit"`
+		Overrides    json.RawMessage `json:"overrides"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	settings := AgentQuotaSettings{DefaultLimit: raw.DefaultLimit, Overrides: map[string]*int{}}
+	if len(raw.Overrides) > 0 && !bytes.Equal(bytes.TrimSpace(raw.Overrides), []byte("null")) {
+		decoder := json.NewDecoder(bytes.NewReader(raw.Overrides))
+		token, err := decoder.Token()
+		if err != nil {
+			return err
+		}
+		if delim, ok := token.(json.Delim); !ok || delim != '{' {
+			return fmt.Errorf("overrides must be an object or null")
+		}
+		seen := map[string]bool{}
+		for decoder.More() {
+			token, err := decoder.Token()
+			if err != nil {
+				return err
+			}
+			subject, ok := token.(string)
+			if !ok {
+				return fmt.Errorf("override subject must be a string")
+			}
+			normalized := strings.TrimSpace(subject)
+			if seen[normalized] {
+				return fmt.Errorf("duplicate override subject %q", normalized)
+			}
+			seen[normalized] = true
+			var limit *int
+			if err := decoder.Decode(&limit); err != nil {
+				return err
+			}
+			settings.Overrides[subject] = limit
+		}
+		if _, err := decoder.Token(); err != nil {
+			return err
+		}
+		if err := decoder.Decode(new(any)); err != io.EOF {
+			return fmt.Errorf("unexpected data after overrides")
+		}
+	}
+	*s = settings
+	return nil
 }
 
 func ValidateAgentQuotaSettings(value AgentQuotaSettings) error {

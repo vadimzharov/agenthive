@@ -383,11 +383,14 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		return nil, err
 	}
 	owner := EffectiveOwner(ActorFrom(ctx))
+	quotaRelease := func() {}
 	if actor.RoleFrom(ctx) != "admin" {
 		// Always acquire the owner quota lock before the parent child lock.
 		// This is the global lock order for create paths.
-		releaseQuota := p.lockOwnerQuota(owner)
-		defer releaseQuota()
+		release := p.lockOwnerQuota(owner)
+		var releaseOnce sync.Once
+		quotaRelease = func() { releaseOnce.Do(release) }
+		defer quotaRelease()
 		if err := p.checkOwnerQuota(ctx, owner); err != nil {
 			return nil, err
 		}
@@ -824,6 +827,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		_ = p.store.DeletePendingCredentials(context.WithoutCancel(ctx), spec.ID)
 		return nil, err
 	}
+	quotaRelease()
 	if !pw.empty() {
 		if cr, err := p.store.GetCR(ctx, spec.ID); err == nil {
 			if err := p.store.OwnPendingCredentials(ctx, cr); err != nil {

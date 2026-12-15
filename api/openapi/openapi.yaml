@@ -11942,12 +11942,16 @@ components:
           lastSeen: "2026-01-15T10:00:00Z"
           canSignIn: true
           instances: 3
+          agentsUsed: 3
+          agentLimit: null
           credentials: 1
           repositories: 2
           savedConfigs: 1
         - subject: "local:bob"
           canSignIn: true
           instances: 1
+          agentsUsed: 1
+          agentLimit: null
           credentials: 0
           repositories: 0
           savedConfigs: 0
