@@ -454,6 +454,7 @@ export const api = {
   revokeAPIKey: (id) => request(`/api/auth/keys/${encodeURIComponent(id)}`, { method: "DELETE" }),
   getAPIKeyExpirySettings: () => request("/api/settings/api-key-expiry"),
   getInternalTLSStatus: () => request("/api/settings/internal-tls-status"),
+  rotateInternalTLSCA: () => request("/api/settings/internal-tls/rotate", { method: "POST" }),
   setAPIKeyExpirySettings: (payload) =>
     request("/api/settings/api-key-expiry", {
       method: "PUT",

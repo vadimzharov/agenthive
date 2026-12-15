@@ -182,6 +182,13 @@ function APIKeyExpiryTile() {
 function InternalTLSTile() {
   const [status, setStatus] = useState(null);
   const [error, setError] = useState("");
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [rotating, setRotating] = useState(false);
+  const loadStatus = async () => {
+    const value = await api.getInternalTLSStatus();
+    setStatus(value);
+    setError("");
+  };
   useEffect(() => {
     let mounted = true;
     const load = () => api.getInternalTLSStatus().then((value) => { if (mounted) { setStatus(value); setError(""); } }).catch((err) => { if (mounted) setError(err.message); });
@@ -189,9 +196,31 @@ function InternalTLSTile() {
     const timer = setInterval(load, 30000);
     return () => { mounted = false; clearInterval(timer); };
   }, []);
+  const builtIn = status?.activeSource === "builtin" || status?.mode === "built-in";
+  const unavailableReason = status?.rotationUnavailableReason === "cert_manager"
+    ? "cert-manager manages this certificate."
+    : status?.rotationUnavailableReason === "switch_in_progress"
+      ? "A CA switch is in progress."
+      : "";
+  const date = (value) => value ? new Date(value).toLocaleString() : "—";
+  async function rotate() {
+    setRotating(true);
+    setError("");
+    try {
+      await api.rotateInternalTLSCA();
+      setConfirmOpen(false);
+      await loadStatus();
+    } catch (err) {
+      if (err.status === 409) setError(err.message);
+      else setError(err.message);
+    } finally {
+      setRotating(false);
+    }
+  }
   return (
     <SettingsTile title="Internal TLS" description="Certificate source and trust transition status for AgentHive's in-cluster HTTPS endpoint.">
-      {!status && !error ? <p className="text-sm text-muted-foreground">Loading…</p> : error ? <p className="text-sm text-destructive">{error}</p> : (
+      {!status && !error ? <p className="text-sm text-muted-foreground">Loading…</p> : !status ? <p className="text-sm text-destructive">{error}</p> : (
+        <>
         <dl className="grid max-w-2xl grid-cols-2 gap-x-6 gap-y-2 text-sm">
           <dt className="text-muted-foreground">Mode</dt><dd>{status.mode}</dd>
           <dt className="text-muted-foreground">Ready</dt><dd>{status.ready ? "Yes" : "No"}</dd>
@@ -199,10 +228,25 @@ function InternalTLSTile() {
           <dt className="text-muted-foreground">Transition</dt><dd>{status.phase}</dd>
           <dt className="text-muted-foreground">Serving source</dt><dd>{status.activeSource} ({status.activeSecret})</dd>
           <dt className="text-muted-foreground">CA fingerprints</dt><dd className="break-all">{status.oldCAFingerprint || "—"} / {status.newCAFingerprint || status.activeCAFingerprint || "—"}</dd>
-          <dt className="text-muted-foreground">Published</dt><dd>{status.publishedAt || "—"}</dd>
-          <dt className="text-muted-foreground">Retire old CA</dt><dd>{status.retireAt || "—"}</dd>
+          {status.switchInProgress && <><dt className="text-muted-foreground">Switch</dt><dd>CA rotation in progress · {status.phase}</dd></>}
+          <dt className="text-muted-foreground">Published</dt><dd>{date(status.publishedAt)}</dd>
+          <dt className="text-muted-foreground">Retire old CA</dt><dd>{date(status.retireAt)}</dd>
+          {builtIn && <><dt className="text-muted-foreground">CA expires</dt><dd>{date(status.caExpiresAt)}</dd><dt className="text-muted-foreground">Automatic rotation</dt><dd>{date(status.automaticRotationAt)}</dd></>}
         </dl>
+        <div className="mt-4 flex items-center gap-3">
+          <Button onClick={() => setConfirmOpen(true)} disabled={!status.rotationAvailable || rotating}>Rotate CA</Button>
+          {!status.rotationAvailable && unavailableReason && <span className="text-sm text-muted-foreground">{unavailableReason}</span>}
+          {error && <span role="alert" className="text-sm text-destructive">{error}</span>}
+        </div>
+        </>
       )}
+      <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+        <DialogContent>
+          <DialogHeader title="Rotate the in-cluster CA?" />
+          <DialogBody><p className="text-sm text-muted-foreground">AgentHive creates a new CA and serves a certificate from it once every agent namespace has it. Agents trust both CAs until 24 hours after the switch. A long-running program that loaded the CA file before the rotation fails once the new certificate is served, and needs a restart.</p></DialogBody>
+          <DialogFooter><Button variant="secondary" onClick={() => setConfirmOpen(false)}>Cancel</Button><Button onClick={rotate} disabled={rotating}>{rotating ? "Rotating…" : "Rotate CA"}</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
     </SettingsTile>
   );
 }

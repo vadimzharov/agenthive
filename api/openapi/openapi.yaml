@@ -882,10 +882,60 @@ paths:
                     startedAt: "2026-01-01T00:00:00Z"
                     publishedAt: "2026-01-01T00:01:00Z"
                     retireAt: ""
+                    caExpiresAt: "2036-01-01T00:00:00Z"
+                    automaticRotationAt: "2035-01-01T00:00:00Z"
+                    switchInProgress: true
+                    rotationAvailable: false
+                    rotationUnavailableReason: switch_in_progress
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+
+  /api/settings/internal-tls/rotate:
+    post:
+      operationId: rotateInternalTLSCA
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Rotate the built-in internal TLS CA
+      description: Queues a built-in CA replacement. Returns 409 when cert-manager is configured or a CA switch is already in progress. The normal trust overlap and retirement periods apply.
+      tags: [Settings]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "202":
+          description: Replacement CA persisted; transition status.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/InternalTLSStatus"}
+              example:
+                mode: built-in
+                ready: true
+                reason: ""
+                phase: overlap
+                activeSource: builtin
+                activeSecret: agenthive-internal-tls-active
+                activeCAFingerprint: "0123456789abcdef"
+                oldCAFingerprint: "0123456789abcdef"
+                newCAFingerprint: "fedcba9876543210"
+                startedAt: "2026-01-01T00:00:00Z"
+                publishedAt: "2026-01-01T00:00:00Z"
+                retireAt: ""
+                caExpiresAt: "2036-01-01T00:00:00Z"
+                automaticRotationAt: "2035-01-01T00:00:00Z"
+                switchInProgress: true
+                rotationAvailable: false
+                rotationUnavailableReason: switch_in_progress
+        "409":
+          description: Rotation is unavailable.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/InternalTLSRotationConflict"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {description: Rotation controller is unavailable}
 
   /api/images/recipes:
     get:
@@ -7162,6 +7212,17 @@ components:
       required:
         - error
 
+    InternalTLSRotationConflict:
+      type: object
+      properties:
+        error:
+          type: string
+          description: Human-readable explanation that CA rotation is unavailable.
+        reason:
+          type: string
+          enum: [switch_in_progress, cert_manager]
+      required: [error, reason]
+
     CapabilityInfo:
       type: object
       description: >
@@ -8044,7 +8105,12 @@ components:
         startedAt: {type: string}
         publishedAt: {type: string}
         retireAt: {type: string}
-      required: [mode, ready, reason, phase, activeSource, activeSecret, activeCAFingerprint, oldCAFingerprint, newCAFingerprint, startedAt, publishedAt, retireAt]
+        caExpiresAt: {type: string}
+        automaticRotationAt: {type: string}
+        switchInProgress: {type: boolean}
+        rotationAvailable: {type: boolean}
+        rotationUnavailableReason: {type: string, enum: ["", switch_in_progress, cert_manager]}
+      required: [mode, ready, reason, phase, activeSource, activeSecret, activeCAFingerprint, oldCAFingerprint, newCAFingerprint, startedAt, publishedAt, retireAt, caExpiresAt, automaticRotationAt, switchInProgress, rotationAvailable, rotationUnavailableReason]
 
     BaseToolbox:
       type: object

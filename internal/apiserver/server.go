@@ -96,6 +96,7 @@ type Server struct {
 	proxyTokenKey     []byte
 	openAPISpecJSON   string
 	internalTLSStatus func(context.Context) map[string]interface{}
+	internalTLSRotate func(context.Context) (map[string]interface{}, string, error)
 
 	// Cached webauth session cookies for each instance's browser
 	// sidecar, keyed by instance name -- see browser.go.
@@ -392,6 +393,7 @@ func (s *Server) routes() {
 	s.route("GET /api/settings/api-key-expiry", admin, s.handleGetAPIKeyExpirySettings)
 	s.route("PUT /api/settings/api-key-expiry", admin, s.handleSetAPIKeyExpirySettings)
 	s.route("GET /api/settings/internal-tls-status", admin, s.handleGetInternalTLSStatus)
+	s.route("POST /api/settings/internal-tls/rotate", admin, s.handleRotateInternalTLS)
 	s.route("GET /api/metrics/status", user, s.handleMetricsStatus)
 	s.route("GET /api/metrics/summary", userFiltered, s.handleMetricsSummary)
 
@@ -658,9 +660,38 @@ func (s *Server) SetInternalTLSStatus(status func(context.Context) map[string]in
 	s.internalTLSStatus = status
 }
 
+// SetInternalTLSRotation configures the audited administrative CA rotation action.
+func (s *Server) SetInternalTLSRotation(rotate func(context.Context) (map[string]interface{}, string, error)) {
+	s.internalTLSRotate = rotate
+}
+
+func (s *Server) handleRotateInternalTLS(w http.ResponseWriter, r *http.Request) {
+	if s.internalTLSRotate == nil {
+		writeError(w, http.StatusServiceUnavailable, errors.New("internal TLS rotation is unavailable"))
+		return
+	}
+	status, reason, err := s.internalTLSRotate(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	if reason != "" {
+		message := "CA rotation is unavailable"
+		switch reason {
+		case "switch_in_progress":
+			message += ": a CA switch is already in progress"
+		case "cert_manager":
+			message += ": cert-manager manages the in-cluster certificate"
+		}
+		writeJSON(w, http.StatusConflict, map[string]string{"error": message, "reason": reason})
+		return
+	}
+	writeJSON(w, http.StatusAccepted, status)
+}
+
 func (s *Server) handleGetInternalTLSStatus(w http.ResponseWriter, r *http.Request) {
 	if s.internalTLSStatus == nil {
-		writeJSON(w, http.StatusOK, map[string]interface{}{"mode": "built-in", "ready": true, "reason": "", "phase": "stable", "activeSource": "builtin", "activeSecret": "agenthive-internal-tls-active", "activeCAFingerprint": "", "oldCAFingerprint": "", "newCAFingerprint": "", "startedAt": "", "publishedAt": "", "retireAt": ""})
+		writeJSON(w, http.StatusOK, map[string]interface{}{"mode": "built-in", "ready": true, "reason": "", "phase": "stable", "activeSource": "builtin", "activeSecret": "agenthive-internal-tls-active", "activeCAFingerprint": "", "oldCAFingerprint": "", "newCAFingerprint": "", "startedAt": "", "publishedAt": "", "retireAt": "", "caExpiresAt": "", "automaticRotationAt": "", "switchInProgress": false, "rotationAvailable": true, "rotationUnavailableReason": ""})
 		return
 	}
 	writeJSON(w, http.StatusOK, s.internalTLSStatus(r.Context()))

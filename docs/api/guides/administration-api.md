@@ -195,7 +195,19 @@ are retained but the effective mode is open.
 `GET /api/settings/internal-tls-status` reports the in-cluster HTTPS
 certificate source, readiness, transition phase, CA fingerprints and
 transition timestamps. It never returns certificate or private-key data.
-Both endpoints require admin access; API keys must be writable admin keys.
+`POST /api/settings/internal-tls/rotate` starts a built-in CA rotation and
+returns `202` with the updated status. For example:
+
+```sh
+curl -X POST -b "$COOKIE" "$AGENTHIVE_URL/api/settings/internal-tls/rotate"
+```
+
+The route requires admin access and a writable API key when using API-key
+authentication. It returns `409` with reason `switch_in_progress` if another
+CA switch is active, or `cert_manager` when cert-manager manages the
+certificate. In the latter case, cert-manager continues to renew it. The
+normal trust overlap and retirement periods apply to a requested rotation.
+All three endpoints require admin access; API keys must be writable admin keys.
 See the [API reference](../index.md) for complete schemas and responses.
 
 ### Agent egress

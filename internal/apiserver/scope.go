@@ -62,6 +62,7 @@ var readOnlyAllowedPatterns = map[string]bool{
 	"PUT /api/settings/npm-registry":                   false,
 	"PUT /api/settings/api-key-expiry":                 false,
 	"GET /api/settings/internal-tls-status":            false,
+	"POST /api/settings/internal-tls/rotate":           false,
 	"GET /api/metrics/status":                          true,
 	"GET /api/metrics/summary":                         true,
 	"GET /api/instances":                               true,

@@ -57,10 +57,11 @@ including templates, children and webhook deliveries.
 
   ![The Network policy tile in Restricted mode with no peers, showing the no-peers warning and the auth.mode none notice](../images/settings-network-policy.png)
 
-- **Internal TLS**: read-only status of AgentHive's in-cluster HTTPS
-  certificate: its source (built-in or cert-manager), readiness, and any
-  trust transition in progress. It shows fingerprints and transition
-  times, never certificate or key data. See
+- **Internal TLS**: status of AgentHive's in-cluster HTTPS certificate: its
+  source (built-in or cert-manager), readiness, fingerprints, transition
+  phase and times. For the built-in source, the tile also shows the CA
+  expiry and automatic rotation date, and lets administrators start a CA
+  rotation. It never displays certificate or key data. See
   [In-cluster HTTPS](../reference/security.md#in-cluster-https).
 
   ![The Internal TLS tile for the built-in certificate: ready, stable, with the CA fingerprints](../images/settings-internal-tls.png)
