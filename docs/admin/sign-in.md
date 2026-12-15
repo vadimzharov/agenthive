@@ -218,7 +218,30 @@ starts sign-in with the identity provider and returns the user to the page
 they originally requested. The optional `auth.oidc.displayName` value sets
 the name shown on the button.
 
-![The AgentHive sign-in page in OIDC mode, with a Sign in with Pocket ID button](../images/oidc-sign-in-page.png)
+### Issuer behind a private CA
+
+When the identity provider's TLS certificate is signed by a private CA not in
+the system trust store, AgentHive needs the CA bundle to connect:
+
+1. **Add the CA certificate to the same Kubernetes Secret** as the client
+   secret (use a separate key, such as `ca.crt`):
+   ```sh
+   kubectl -n agenthive create secret generic agenthive-oidc \
+     --from-literal=clientSecret='<your-client-secret>' \
+     --from-file=ca.crt=/path/to/ca-bundle.pem
+   ```
+
+2. **Set `auth.oidc.caBundleKey`** to the key name:
+   ```yaml
+   auth:
+     oidc:
+       caBundleKey: ca.crt
+   ```
+
+The bundle is mounted into the AgentHive pod and used only for HTTPS to the
+OIDC issuer (discovery document, JWKS, and token exchange). It does not
+affect other outgoing calls. This setting only applies to OIDC mode; proxy
+mode is not supported.
 
 ### Claims mapping
 
