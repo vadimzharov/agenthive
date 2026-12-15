@@ -211,10 +211,8 @@ list it got and keeps trying; it catches up when the connection is back.
 ### Restart pending
 
 An amber **Restart pending** badge means an edit changed something the
-running pod only reads at startup. After editing from the Agents list, the
-saved agent opens the restart confirmation; on the agent page, saving
-closes the edit dialog and refreshes the page, and you can return to the
-Agents list and click **Restart pending** when you're ready. The
+running pod only reads at startup. After editing from the Agents list or
+the agent page, saving opens the restart confirmation. The
 confirmation lists what hasn't been applied yet and explains that the agent
 pod and its terminal session will be replaced while workspace files are
 kept. Choose **Cancel** to leave the agent running, or **Restart now** to

@@ -25,6 +25,13 @@ dialog; the chips themselves are not an editor. See
 
 ![The Tags line under the agent page header, with the chips experimental and team:payments](../images/agent-page-tags.png)
 
+**Edit** in the page header opens the same edit dialog as the Agents
+table. It's visible on every tab and uses the same permission rules: you
+can edit an agent if you own it, you're an admin, or authentication is
+disabled. After saving a change that needs a restart, the page opens the
+restart confirmation directly instead of just closing the dialog. See
+[Restart pending](agents.md#restart-pending).
+
 | Tab | What it is |
 |---|---|
 | **TTY** | The agent's own terminal, with no extra login. |
