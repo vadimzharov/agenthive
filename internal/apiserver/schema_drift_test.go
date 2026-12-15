@@ -2709,8 +2709,8 @@ func TestSchemaDrift_AuthConfig(t *testing.T) {
 
 	sp := specSchema(t, doc, "AuthConfig")
 
-	if n := len(sp.Properties); n != 2 {
-		t.Errorf("AuthConfig has %d properties, want 2", n)
+	if n := len(sp.Properties); n != 3 {
+		t.Errorf("AuthConfig has %d properties, want 3", n)
 	}
 	if sp.Properties["mode"] == nil {
 		t.Error("AuthConfig is missing 'mode' property")
@@ -2721,13 +2721,20 @@ func TestSchemaDrift_AuthConfig(t *testing.T) {
 		}
 	}
 
-	if !slices.Contains(sp.Required, "mode") {
-		t.Error("AuthConfig must require 'mode'")
+	for _, req := range []string{"mode", "localEnabled"} {
+		if !slices.Contains(sp.Required, req) {
+			t.Errorf("AuthConfig must require %q", req)
+		}
 	}
 	if sp.Properties["oidcDisplayName"] == nil {
 		t.Error("AuthConfig is missing 'oidcDisplayName' property")
 	} else if vt := specTypes(sp.Properties["oidcDisplayName"].Value); vt == nil || !slices.Contains(vt, "string") {
 		t.Errorf("AuthConfig.oidcDisplayName type = %v, want string", vt)
+	}
+	if sp.Properties["localEnabled"] == nil {
+		t.Error("AuthConfig is missing 'localEnabled' property")
+	} else if vt := specTypes(sp.Properties["localEnabled"].Value); vt == nil || !slices.Contains(vt, "boolean") {
+		t.Errorf("AuthConfig.localEnabled type = %v, want boolean", vt)
 	}
 }
 
