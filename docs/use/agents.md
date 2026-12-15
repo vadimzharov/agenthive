@@ -6,6 +6,11 @@ one; see [Create and edit an agent](create-edit-agent.md).
 
 ![Agents table](../images/agents.png)
 
+When an agent quota applies, the page shows your usage as **N / M agents**
+near **New instance**. A zero limit shows **0 / 0 agents: you can't create
+agents**. The count refreshes with the agent list. If usage is at the limit,
+creating an agent is rejected with the server's quota message.
+
 ## Agents table
 
 Each row is one agent. Every agent runs in its own Kubernetes namespace,

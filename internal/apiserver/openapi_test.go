@@ -199,7 +199,7 @@ func TestOpenAPIDocumentedResponsePoliciesMatchHandlers(t *testing.T) {
 	doc := loadOpenAPISpec(t)
 	requirements := map[string][]string{
 		"POST /api/instances":                            {"201", "202", "400", "403", "409", "415", "500", "504"},
-		"POST /api/instances/check":                      {"200", "400", "403", "409", "415"},
+		"POST /api/instances/check":                      {"200", "400", "403", "409", "415", "500"},
 		"POST /api/instances/{id}/files":                 {"201", "400", "401", "403", "404", "409", "411", "413", "415", "500", "507"},
 		"PUT /api/instances/{id}":                        {"200", "202", "400", "403", "404", "409", "415"},
 		"POST /api/instances/{id}/check":                 {"200", "400", "403", "404", "415"},
@@ -246,6 +246,7 @@ func TestOpenAPIDocumentedResponsePoliciesMatchHandlers(t *testing.T) {
 		"POST /api/instances/{id}/save-config": {"201", "400", "403", "404", "409", "415"},
 		"PUT /api/instances/{id}/owner":        {"200", "400", "403", "404", "409", "415"},
 		"GET /api/owners":                      {"200", "403", "500"},
+		"GET /api/quota":                       {"200", "401", "500"},
 		"POST /api/owners/rekey":               {"200", "400", "403", "409", "415", "500"},
 		// API keys
 		"GET /api/auth/keys":                     {"200", "401", "403", "404"},
@@ -266,6 +267,8 @@ func TestOpenAPIDocumentedResponsePoliciesMatchHandlers(t *testing.T) {
 		"PUT /api/settings/routing":                 {"200", "400", "401", "403", "415", "500"},
 		"GET /api/settings/network-policy":          {"200", "401", "403", "500"},
 		"PUT /api/settings/network-policy":          {"200", "400", "401", "403", "415", "500"},
+		"GET /api/settings/agent-quota":             {"200", "401", "403", "500"},
+		"PUT /api/settings/agent-quota":             {"200", "400", "401", "403", "415", "500"},
 		"POST /api/settings/network-policy/preview": {"200", "400", "401", "403", "415", "422", "500"},
 		// Credentials
 		"GET /api/credentials":             {"200"},
@@ -414,6 +417,8 @@ func TestOpenAPILifecycleResponseContracts(t *testing.T) {
 		{"put", "/api/settings/routing", "200", "RoutingSettings"},
 		{"get", "/api/settings/network-policy", "200", "NetworkPolicySettings"},
 		{"put", "/api/settings/network-policy", "200", "NetworkPolicySettings"},
+		{"get", "/api/settings/agent-quota", "200", "AgentQuotaSettings"},
+		{"put", "/api/settings/agent-quota", "200", "AgentQuotaSettings"},
 		// Custom skills
 		{"get", "/api/custom-skills", "200", "array:CustomSkillResponse"},
 		{"post", "/api/custom-skills", "201", "CustomSkillResponse"},
@@ -428,6 +433,7 @@ func TestOpenAPILifecycleResponseContracts(t *testing.T) {
 		{"post", "/api/instances/{id}/save-config", "201", "SavedConfig"},
 		{"put", "/api/instances/{id}/owner", "200", "Instance"},
 		{"post", "/api/owners/rekey", "200", "RekeyOwnerResponse"},
+		{"get", "/api/quota", "200", "AgentQuotaUsage"},
 		{"get", "/api/agent-defaults", "200", "array:AgentImageDefault"},
 		{"put", "/api/agent-defaults", "200", "array:AgentImageDefault"},
 		{"get", "/api/agent-resource-defaults", "200", "array:AgentResourceDefault"},
@@ -1991,6 +1997,8 @@ func TestOpenAPISessionAuthSchemas(t *testing.T) {
 		"subject":      "local:admin",
 		"canSignIn":    true,
 		"instances":    float64(3),
+		"agentsUsed":   float64(3),
+		"agentLimit":   nil,
 		"credentials":  float64(1),
 		"repositories": float64(2),
 		"savedConfigs": float64(1),

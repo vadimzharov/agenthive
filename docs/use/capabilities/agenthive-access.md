@@ -92,3 +92,8 @@ under **Capabilities → AgentHive access → Fleet settings**:
   orchestrator agents
 - [The security reference](../../reference/security.md#instance-api-keys):
   instance-scoped API keys
+
+Child-agent creates also follow the owning user's agent quota. If the quota
+is full, the create request includes the quota explanation. See the
+[API guide](../../api/guides/working-with-agents.md#check-and-create-an-instance)
+for response details.

@@ -323,6 +323,9 @@ func webhookTaskStartFailure(err error) (int, string) {
 }
 
 func webhookTemplateCreateFailure(err error) (int, string) {
+	if errors.Is(err, instances.ErrOwnerQuotaLimit) {
+		return http.StatusServiceUnavailable, err.Error()
+	}
 	if apierrors.IsInvalid(err) || apierrors.IsForbidden(err) || apierrors.IsBadRequest(err) {
 		return http.StatusConflict, "template task agent is not permitted by current settings"
 	}
@@ -414,8 +417,12 @@ func (s *Server) startWebhookTemplateTask(w http.ResponseWriter, r *http.Request
 	created, err := s.provisioner.Create(createCtx, createReq, false)
 	if err != nil {
 		log.Printf("webhook %s: creating template task agent: %v", webhookID, err)
-		s.recordWebhook(ctx, webhookID, "rejected", "template task agent could not be created", variables, "", "", false)
 		status, reason := webhookTemplateCreateFailure(err)
+		historyReason := "template task agent could not be created"
+		if errors.Is(err, instances.ErrOwnerQuotaLimit) {
+			historyReason = reason
+		}
+		s.recordWebhook(ctx, webhookID, "rejected", historyReason, variables, "", "", false)
 		writeError(w, status, errors.New(reason))
 		return
 	}
