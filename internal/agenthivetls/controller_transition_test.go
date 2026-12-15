@@ -412,3 +412,72 @@ func TestStatusFingerprintsActiveCAWithoutReturningBundle(t *testing.T) {
 		t.Fatalf("status exposed certificate material: %s", encoded)
 	}
 }
+
+func TestRequestRotationStartsBuiltinSwitchAndRejectsConflicts(t *testing.T) {
+	ctx := context.Background()
+	client := kubeFake.NewSimpleClientset(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "agents", Labels: map[string]string{ManagedByLabel: ManagedByValue}}})
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	builtin, err := Generate("agenthive", "control", "cluster.local", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.CoreV1().Secrets("control").Create(ctx, builtin, metav1.CreateOptions{})
+	if _, err := EnsureActiveSecret(client, "control", builtin); err != nil {
+		t.Fatal(err)
+	}
+	c := Controller{Client: client, Namespace: "control", Service: "agenthive", ClusterDomain: "cluster.local", Enabled: true, Now: func() time.Time { return now }}
+	_, reason, err := c.RequestRotation(ctx)
+	if err != nil || reason != "" {
+		t.Fatalf("rotation request: reason=%q err=%v", reason, err)
+	}
+	state, err := client.CoreV1().ConfigMaps("control").Get(ctx, switchStateName, metav1.GetOptions{})
+	if err != nil || state.Data["phase"] != string(SwitchOverlap) {
+		t.Fatalf("rotation did not begin overlap: %v %#v", err, state)
+	}
+	active, err := client.CoreV1().Secrets("control").Get(ctx, ActiveSecretName, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(active.Data["tls.crt"]) == string(builtin.Data["tls.crt"]) {
+		t.Fatal("active leaf changed before trust publication grace")
+	}
+	if _, reason, err = c.RequestRotation(ctx); err != nil || reason != "switch_in_progress" {
+		t.Fatalf("second rotation = %q, %v", reason, err)
+	}
+	c.CertManagerEnabled = true
+	if _, reason, err = c.RequestRotation(ctx); err != nil || reason != "cert_manager" {
+		t.Fatalf("cert-manager rotation = %q, %v", reason, err)
+	}
+}
+
+func TestAutomaticRotationDoesNotRepeatDuringSwitch(t *testing.T) {
+	ctx := context.Background()
+	client := kubeFake.NewSimpleClientset(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "agents", Labels: map[string]string{ManagedByLabel: ManagedByValue}}})
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	old, err := GenerateWithCAValidity("agenthive", "control", "cluster.local", now.Add(-9*time.Minute), 10*time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old.Namespace = "control"
+	client.CoreV1().Secrets("control").Create(ctx, old, metav1.CreateOptions{})
+	if _, err := EnsureActiveSecret(client, "control", old); err != nil {
+		t.Fatal(err)
+	}
+	c := Controller{Client: client, Namespace: "control", Service: "agenthive", ClusterDomain: "cluster.local", Enabled: true, CAValidity: 10 * time.Minute, RenewBefore: 2 * time.Minute, GracePeriod: time.Second, RetireAfter: time.Hour, Now: func() time.Time { return now }}
+	c.reconcile(ctx)
+	rotated, err := client.CoreV1().Secrets("control").Get(ctx, SecretName, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstHash := BundleHash(rotated.Data["ca.crt"])
+	state, err := client.CoreV1().ConfigMaps("control").Get(ctx, switchStateName, metav1.GetOptions{})
+	if err != nil || state.Data["phase"] != string(SwitchOverlap) {
+		t.Fatalf("expected overlap, got %v %#v", err, state)
+	}
+	now = now.Add(3 * time.Minute)
+	c.reconcile(ctx)
+	rotated, _ = client.CoreV1().Secrets("control").Get(ctx, SecretName, metav1.GetOptions{})
+	if got := BundleHash(rotated.Data["ca.crt"]); got != firstHash {
+		t.Fatal("automatic CA rotation repeated while switch was in progress")
+	}
+}

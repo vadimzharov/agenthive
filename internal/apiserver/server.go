@@ -680,7 +680,7 @@ func (s *Server) handleRotateInternalTLS(w http.ResponseWriter, r *http.Request)
 
 func (s *Server) handleGetInternalTLSStatus(w http.ResponseWriter, r *http.Request) {
 	if s.internalTLSStatus == nil {
-		writeJSON(w, http.StatusOK, map[string]interface{}{"mode": "built-in", "ready": true, "reason": "", "phase": "stable", "activeSource": "builtin", "activeSecret": "agenthive-internal-tls-active", "activeCAFingerprint": "", "oldCAFingerprint": "", "newCAFingerprint": "", "startedAt": "", "publishedAt": "", "retireAt": ""})
+		writeJSON(w, http.StatusOK, map[string]interface{}{"mode": "built-in", "ready": true, "reason": "", "phase": "stable", "activeSource": "builtin", "activeSecret": "agenthive-internal-tls-active", "activeCAFingerprint": "", "oldCAFingerprint": "", "newCAFingerprint": "", "startedAt": "", "publishedAt": "", "retireAt": "", "caExpiresAt": "", "automaticRotationAt": "", "switchInProgress": false, "rotationAvailable": true, "rotationUnavailableReason": ""})
 		return
 	}
 	writeJSON(w, http.StatusOK, s.internalTLSStatus(r.Context()))

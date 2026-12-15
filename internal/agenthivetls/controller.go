@@ -97,6 +97,7 @@ func (c Controller) reconcileLocked(ctx context.Context) {
 				now = c.Now()
 			}
 			if expiryErr == nil && !now.Add(threshold).Before(expiry) {
+				replacement, genErr := GenerateWithCAValidity(c.Service, c.Namespace, c.ClusterDomain, now, c.caValidity())
 				if genErr != nil {
 					log.Printf("internal TLS: generating replacement CA: %v", genErr)
 					return
