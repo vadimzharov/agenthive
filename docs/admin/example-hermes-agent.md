@@ -18,6 +18,7 @@ spec:
   summary: Hermes Agent by Nous Research — a versatile coding agent.
   install:
     image: "nousresearch/hermes-agent:v1.0.2@sha256:08cb9e4a747055943ab6e7d9c3940c1a622cd032e7bf2f0c63cf9afcb080158a"
+    extraPath: [/opt/hermes/bin, /opt/hermes/.venv/bin]
   user: {name: hermes, home: /opt/data}
   paths:
     config: /opt/data/.hermes
@@ -35,12 +36,6 @@ spec:
       - {name: OPENAI_BASE_URL, value: "{{ .llm.baseUrl }}"}
       - {name: HERMES_INFERENCE_MODEL, value: "{{ .llm.defaultModel }}", omitEmpty: true}
   setup: |
-    # Hermes is installed at /opt/hermes. The agent-entrypoint sets PATH
-    # without /opt/hermes/bin or /opt/hermes/.venv/bin, so prepend them.
-    # System utilities must come before agent-tools (Alpine binaries on
-    # a Debian image) so readlink etc. use glibc.
-    export PATH=/opt/hermes/bin:/opt/hermes/.venv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH}
-
     # Create HERMES_HOME as a subdirectory under the config mount so it
     # is owned by the agent user (the mount root is root-owned).
     mkdir -p "$HERMES_HOME"

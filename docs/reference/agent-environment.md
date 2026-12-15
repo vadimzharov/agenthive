@@ -37,7 +37,7 @@ releases.
 |---|---|
 | `HOME`, `PATH`, `TZ` | Set the agent's home directory, executable search path and time zone. |
 | `AGENT_WORKDIR` | Names the agent's working directory. |
-| `AGENTHIVE_PATH` | Copies the container's `PATH`, which `/etc/profile.d/agenthive-path.sh` restores for login shells. |
+| `AGENTHIVE_PATH` | Contains the agent's configured `PATH`, which `/etc/profile.d/agenthive-path.sh` restores for login shells. |
 | `AGENTHIVE_BUILDKIT_ENABLED` | Tells task agents whether BuildKit is enabled; used while waiting for task dependencies. |
 | `AGENTHIVE_TASK_READINESS_TIMEOUT_SECONDS` | Sets the task workload readiness wait limit. |
 | `AGENT_TASK_INSTRUCTIONS` | Supplies the written instructions to a task agent. |

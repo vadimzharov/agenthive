@@ -54,6 +54,21 @@ definition, **Reset to built-in** restores the shipped version.
 
 ## A repository clone fails
 
+## An image-based agent says "command not found"
+
+**What you see:** The agent cannot start its CLI or a command installed in its
+image, and reports `command not found`.
+
+**Why:** AgentHive sets the container's `PATH`; an image's own `ENV PATH` is
+not retained. A CLI installed in a nonstandard directory may therefore be
+missing from the executable search path.
+
+**What to do:** Add the CLI's directory to `install.extraPath` in the agent
+definition, such as `/opt/hermes/bin`, then update agents that show **Update
+available**. See [Create your own agent](../admin/create-your-own-agent.md#start-from-a-built-in-definition).
+
+## A repository clone fails
+
 **What you see:** The phase is **Failed**, or the status line starts with
 `clone` and shows a Git error such as `Permission denied (publickey)`,
 `Host key verification failed`, `Repository not found`, or `Remote branch … not found`.

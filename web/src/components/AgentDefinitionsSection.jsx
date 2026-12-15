@@ -5,6 +5,7 @@ import { Card } from "./ui/card";
 import { api } from "../lib/api";
 import { PullCredentialSelect } from "./PullCredentialSelect";
 import { agentOverrideVersionWarning } from "./images/buildLogic.js";
+import { yamlWithExtraPath } from "./agentDefinitionPath.js";
 
 const freshDefinition = (id) => ({
   apiVersion: "agenthive.io/v1alpha1",
@@ -80,6 +81,12 @@ export function AgentDefinitionsSection({ instances = [], onDirtyChange, onNavig
     parsed.value.spec.install = { ...parsed.value.spec.install, pullCredential: pullCredential || undefined };
     if (!pullCredential) delete parsed.value.spec.install.pullCredential;
     setDocument(yamlFor(parsed.value));
+    setErrors([]);
+  }
+
+  function updateInstallExtraPath(value) {
+    try { setDocument(yamlWithExtraPath(document, value)); }
+    catch { return; }
     setErrors([]);
   }
 
@@ -203,6 +210,11 @@ export function AgentDefinitionsSection({ instances = [], onDirtyChange, onNavig
             <Button type="button" variant="outline" className="mt-2" onClick={removeImageOverride}>Remove</Button>
           </div>}
           {editorSpec?.install?.image && <PullCredentialSelect value={editorSpec.install.pullCredential || ""} onChange={updateInstallPullCredential} onCreateClick={onNavigate} />}
+          {(editorSpec?.install?.image || (editorSpec?.install?.npm && editorSpec.install.extraPath?.length)) && <div className="space-y-1">
+            <label htmlFor="agent-definition-extra-path" className="block text-sm font-medium">Extra PATH entries</label>
+            <textarea id="agent-definition-extra-path" aria-label="Extra PATH entries" value={(editorSpec.install.extraPath || []).join("\n")} onChange={(event) => updateInstallExtraPath(event.target.value)} rows={3} placeholder="/opt/hermes/bin" className="w-full rounded-md border border-border bg-background p-2 font-mono text-sm" />
+            <p className="text-xs text-muted-foreground">Directories where the image installs its CLI, if they are not in a standard location such as /usr/local/bin. AgentHive sets PATH for the agent, so the image's own ENV PATH is not used. Example: /opt/hermes/bin. <a className="underline" href="/docs/admin/create-your-own-agent/" target="_blank" rel="noreferrer">Learn more</a></p>
+          </div>}
           <label htmlFor="agent-definition-yaml" className="block text-sm font-medium">Definition YAML</label>
           <textarea id="agent-definition-yaml" aria-label="Agent definition YAML" spellCheck="false" value={document} onChange={(event) => { setDocument(event.target.value); setErrors([]); }} className="min-h-[32rem] w-full rounded-md border border-border bg-background p-3 font-mono text-xs leading-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent" />
           {errors.length > 0 && <ul className="space-y-1 rounded-md border border-destructive/50 p-3 text-sm text-destructive" aria-live="polite">{errors.map((error, index) => <li key={`${error.path}-${index}`}><code>{error.path || "definition"}</code>: {error.message}</li>)}</ul>}
