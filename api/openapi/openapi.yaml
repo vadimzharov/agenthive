@@ -931,7 +931,7 @@ paths:
           description: Rotation is unavailable.
           content:
             application/json:
-              schema: {$ref: "#/components/schemas/Error"}
+              schema: {$ref: "#/components/schemas/InternalTLSRotationConflict"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "500": {$ref: "#/components/responses/InternalError"}
@@ -7141,6 +7141,17 @@ components:
           description: Present on field-gating errors; names the gated fields.
       required:
         - error
+
+    InternalTLSRotationConflict:
+      type: object
+      properties:
+        error:
+          type: string
+          description: Human-readable explanation that CA rotation is unavailable.
+        reason:
+          type: string
+          enum: [switch_in_progress, cert_manager]
+      required: [error, reason]
 
     CapabilityInfo:
       type: object

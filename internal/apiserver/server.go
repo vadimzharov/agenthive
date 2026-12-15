@@ -672,7 +672,14 @@ func (s *Server) handleRotateInternalTLS(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if reason != "" {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "rotation_unavailable", "reason": reason})
+		message := "CA rotation is unavailable"
+		switch reason {
+		case "switch_in_progress":
+			message += ": a CA switch is already in progress"
+		case "cert_manager":
+			message += ": cert-manager manages the in-cluster certificate"
+		}
+		writeJSON(w, http.StatusConflict, map[string]string{"error": message, "reason": reason})
 		return
 	}
 	writeJSON(w, http.StatusAccepted, status)

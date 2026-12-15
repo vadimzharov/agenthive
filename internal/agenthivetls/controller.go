@@ -33,7 +33,6 @@ type Controller struct {
 	GracePeriod, RetireAfter          time.Duration
 	CAValidity, RenewBefore           time.Duration
 	Wake                              chan struct{}
-	mu                                *sync.Mutex
 	Now                               func() time.Time
 	statusReason                      string
 }
@@ -55,20 +54,12 @@ func (c Controller) Start(ctx context.Context) {
 }
 
 func (c Controller) reconcile(ctx context.Context) {
-	lock := c.mutex()
-	lock.Lock()
-	defer lock.Unlock()
+	rotationMu.Lock()
+	defer rotationMu.Unlock()
 	c.reconcileLocked(ctx)
 }
 
-var controllerFallbackMu sync.Mutex
-
-func (c Controller) mutex() *sync.Mutex {
-	if c.mu != nil {
-		return c.mu
-	}
-	return &controllerFallbackMu
-}
+var rotationMu sync.Mutex
 
 func (c Controller) reconcileLocked(ctx context.Context) {
 	if !c.Enabled {
@@ -100,25 +91,11 @@ func (c Controller) reconcileLocked(ctx context.Context) {
 				now = c.Now()
 			}
 			if expiryErr == nil && !now.Add(threshold).Before(expiry) {
-				// Persist the current CA before replacing its source Secret. This
-				// seeds durable old-CA state on upgrades predating the switch CM.
-				if state.NewCA != "" {
-					if saveErr := c.saveSwitchState(ctx, state); saveErr != nil {
-						log.Printf("internal TLS: saving pre-rotation state: %v", saveErr)
-						return
-					}
-				}
-				replacement, genErr := GenerateWithCAValidity(c.Service, c.Namespace, c.ClusterDomain, now, c.caValidity())
-				if genErr != nil {
-					log.Printf("internal TLS: generating replacement CA: %v", genErr)
+				sec, _, err = c.beginBuiltinRotation(ctx, sec, state, now)
+				if err != nil {
+					log.Printf("internal TLS: automatic CA rotation: %v", err)
 					return
 				}
-				replacement.ObjectMeta = *sec.ObjectMeta.DeepCopy()
-				if _, genErr = c.Client.CoreV1().Secrets(c.Namespace).Update(ctx, replacement, metav1.UpdateOptions{}); genErr != nil {
-					log.Printf("internal TLS: saving replacement CA: %v", genErr)
-					return
-				}
-				sec = replacement
 			}
 		}
 	}
@@ -143,9 +120,8 @@ func (c Controller) reconcileLocked(ctx context.Context) {
 // RequestRotation persists a replacement built-in CA. Reconcile owns the
 // trust publication and serving transition after this atomic Secret update.
 func (c Controller) RequestRotation(ctx context.Context) (map[string]interface{}, string, error) {
-	lock := c.mutex()
-	lock.Lock()
-	defer lock.Unlock()
+	rotationMu.Lock()
+	defer rotationMu.Unlock()
 	if c.CertManagerEnabled {
 		return nil, "cert_manager", nil
 	}
@@ -156,11 +132,6 @@ func (c Controller) RequestRotation(ctx context.Context) (map[string]interface{}
 	if state.Phase == SwitchOverlap || state.Phase == SwitchRetiring {
 		return nil, "switch_in_progress", nil
 	}
-	if state.NewCA != "" {
-		if err := c.saveSwitchState(ctx, state); err != nil {
-			return nil, "", err
-		}
-	}
 	sec, err := c.Client.CoreV1().Secrets(c.Namespace).Get(ctx, SecretName, metav1.GetOptions{})
 	if err != nil {
 		return nil, "", err
@@ -169,20 +140,8 @@ func (c Controller) RequestRotation(ctx context.Context) (map[string]interface{}
 	if c.Now != nil {
 		now = c.Now()
 	}
-	replacement, err := GenerateWithCAValidity(c.Service, c.Namespace, c.ClusterDomain, now, c.caValidity())
+	_, _, err = c.beginBuiltinRotation(ctx, sec, state, now)
 	if err != nil {
-		return nil, "", err
-	}
-	replacement.ObjectMeta = *sec.ObjectMeta.DeepCopy()
-	if _, err = c.Client.CoreV1().Secrets(c.Namespace).Update(ctx, replacement, metav1.UpdateOptions{}); err != nil {
-		return nil, "", err
-	}
-	oldCA := state.NewCA
-	if oldCA == "" {
-		oldCA = NormalizeBundle(sec.Data["ca.crt"])
-	}
-	pending := SwitchState{Phase: SwitchOverlap, ActiveSource: state.ActiveSource, TargetSource: "builtin", OldCA: oldCA, NewCA: NormalizeBundle(replacement.Data["ca.crt"]), StartedAt: now}
-	if err := c.saveSwitchState(ctx, pending); err != nil {
 		return nil, "", err
 	}
 	if c.Wake != nil {
@@ -192,6 +151,35 @@ func (c Controller) RequestRotation(ctx context.Context) (map[string]interface{}
 		}
 	}
 	return c.Status(ctx), "", nil
+}
+
+// beginBuiltinRotation records the current CA durably before replacing the
+// source Secret, then records the overlap. Callers must hold rotationMu.
+func (c Controller) beginBuiltinRotation(ctx context.Context, sec *corev1.Secret, state SwitchState, now time.Time) (*corev1.Secret, SwitchState, error) {
+	oldCA := state.NewCA
+	if oldCA == "" {
+		oldCA = NormalizeBundle(sec.Data["ca.crt"])
+	}
+	if state.ActiveSource == "" {
+		state.ActiveSource = "builtin"
+	}
+	state.Phase, state.NewCA, state.OldCA = SwitchStable, oldCA, ""
+	if err := c.saveSwitchState(ctx, state); err != nil {
+		return nil, SwitchState{}, fmt.Errorf("saving current CA before replacement: %w", err)
+	}
+	replacement, err := GenerateWithCAValidity(c.Service, c.Namespace, c.ClusterDomain, now, c.caValidity())
+	if err != nil {
+		return nil, SwitchState{}, err
+	}
+	replacement.ObjectMeta = *sec.ObjectMeta.DeepCopy()
+	if _, err := c.Client.CoreV1().Secrets(c.Namespace).Update(ctx, replacement, metav1.UpdateOptions{}); err != nil {
+		return nil, SwitchState{}, fmt.Errorf("saving replacement CA: %w", err)
+	}
+	pending := SwitchState{Phase: SwitchOverlap, ActiveSource: state.ActiveSource, TargetSource: "builtin", OldCA: oldCA, NewCA: NormalizeBundle(replacement.Data["ca.crt"]), StartedAt: now}
+	if err := c.saveSwitchState(ctx, pending); err != nil {
+		return nil, SwitchState{}, fmt.Errorf("saving CA overlap: %w", err)
+	}
+	return replacement, pending, nil
 }
 
 func (c Controller) caValidity() time.Duration {
@@ -412,6 +400,7 @@ func (c Controller) saveSwitchState(ctx context.Context, state SwitchState) erro
 
 // Status returns operational transition metadata without exposing CA or key material.
 func (c Controller) Status(ctx context.Context) map[string]interface{} {
+	// Status intentionally does not acquire rotationMu; RequestRotation calls it while holding that lock.
 	cm, err := c.Client.CoreV1().ConfigMaps(c.Namespace).Get(ctx, switchStateName, metav1.GetOptions{})
 	d := map[string]string{}
 	if err == nil {
