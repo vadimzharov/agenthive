@@ -474,6 +474,9 @@ func (s *Server) auditRecord(r *http.Request, pattern string, id Identity, role 
 		Status:    status,
 		Sensitive: sensitive,
 	}
+	if pattern == "PUT /api/settings/agent-quota" {
+		rec.Action = "settings.agent-quota.update"
+	}
 	rec.Actor.Subject = id.Subject
 	rec.Actor.Role = role
 	rec.Actor.Via = id.Via

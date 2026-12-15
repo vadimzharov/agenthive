@@ -30,6 +30,8 @@ type OwnerSummary struct {
 	// "may": in proxy mode only the IdP knows whether a subject exists.
 	CanSignIn    bool `json:"canSignIn"`
 	Instances    int  `json:"instances"`
+	AgentsUsed   int  `json:"agentsUsed"`
+	AgentLimit   *int `json:"agentLimit"`
 	Credentials  int  `json:"credentials"`
 	Repositories int  `json:"repositories"`
 	SavedConfigs int  `json:"savedConfigs"`
@@ -144,6 +146,25 @@ func (s *Server) handleListOwners(w http.ResponseWriter, r *http.Request) {
 
 	out := make([]OwnerSummary, 0, len(byOwner))
 	for _, o := range byOwner {
+		role, _ := resolveOwnerRole(s.authMode, o.Subject, "", "", false, s.ownerRoleResolver(), s.configuredAdminUsers)
+		if role != "admin" {
+			if s.agentSettings == nil {
+				o.AgentLimit = nil
+			} else {
+				limit, err := s.agentSettings.EffectiveAgentQuota(ctx, o.Subject)
+				if err != nil {
+					writeError(w, http.StatusInternalServerError, err)
+					return
+				}
+				o.AgentLimit = limit
+			}
+		}
+		used, err := s.provisioner.OwnerAgentUsage(ctx, o.Subject)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+		o.AgentsUsed = used
 		o.CanSignIn = s.canSignIn(o.Subject)
 		if !o.CanSignIn && o.Instances+o.Credentials+o.Repositories+o.SavedConfigs+o.Webhooks == 0 {
 			continue // an old identity with nothing left to move

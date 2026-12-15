@@ -470,6 +470,7 @@ func (s *Server) routes() {
 	// of one subject's objects to another (issue #275), e.g. after an
 	// auth.mode switch changed every user's subject.
 	s.route("GET /api/owners", admin, s.handleListOwners)
+	s.route("GET /api/quota", user, s.handleGetQuota)
 	s.route("POST /api/owners/rekey", admin, s.handleRekeyOwner)
 
 	s.route("GET /api/saved-configs", userFiltered, s.handleListSavedConfigs)
@@ -554,6 +555,8 @@ func (s *Server) routes() {
 	s.route("PUT /api/settings/routing", admin, s.handleSetRoutingSettings)
 	s.route("GET /api/settings/network-policy", admin, s.handleGetNetworkPolicySettings)
 	s.route("PUT /api/settings/network-policy", admin, s.handleSetNetworkPolicySettings)
+	s.route("GET /api/settings/agent-quota", admin, s.handleGetAgentQuotaSettings)
+	s.route("PUT /api/settings/agent-quota", admin, s.handleSetAgentQuotaSettings)
 	s.route("POST /api/settings/network-policy/preview", admin, s.handlePreviewNetworkPolicy)
 	s.route("GET /api/egress-presets", user, s.handleListEgressPresets)
 	s.route("GET /api/egress-presets/{name}", user, s.handleGetEgressPreset)
