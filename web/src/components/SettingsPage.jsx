@@ -197,11 +197,11 @@ function InternalTLSTile() {
           <dt className="text-muted-foreground">Retire old CA</dt><dd>{date(status.retireAt)}</dd>
           {builtIn && <><dt className="text-muted-foreground">CA expires</dt><dd>{date(status.caExpiresAt)}</dd><dt className="text-muted-foreground">Automatic rotation</dt><dd>{date(status.automaticRotationAt)}</dd></>}
         </dl>
-        {builtIn && <div className="mt-4 flex items-center gap-3">
+        <div className="mt-4 flex items-center gap-3">
           <Button onClick={() => setConfirmOpen(true)} disabled={!status.rotationAvailable || rotating}>Rotate CA</Button>
           {!status.rotationAvailable && unavailableReason && <span className="text-sm text-muted-foreground">{unavailableReason}</span>}
           {error && <span role="alert" className="text-sm text-destructive">{error}</span>}
-        </div>}
+        </div>
         </>
       )}
       <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
