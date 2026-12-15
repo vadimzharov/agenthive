@@ -436,6 +436,13 @@ func TestSchemaDrift_CreateRequest(t *testing.T) {
 	checkSchemaBidirectional(t, doc, reflect.TypeOf(instances.CreateRequest{}), "CreateRequest", wantRequired, skipTypes, extraInSpec, requiredAliases)
 }
 
+func TestSchemaDrift_AgentQuotaSettingsAndUsage(t *testing.T) {
+	doc := loadSpec(t)
+	// Inputs accept omitted limits/overrides as unlimited defaults.
+	checkSchemaBidirectional(t, doc, reflect.TypeOf(instances.AgentQuotaSettings{}), "AgentQuotaSettings", map[string]bool{}, map[string]bool{"overrides": true}, nil, nil)
+	checkSchemaBidirectional(t, doc, reflect.TypeOf(AgentQuotaUsage{}), "AgentQuotaUsage", map[string]bool{"limit": true, "used": true}, nil, nil, nil)
+}
+
 func TestSchemaDrift_UpdateRequest(t *testing.T) {
 	doc := loadSpec(t)
 

@@ -6,6 +6,11 @@ import (
 	"github.com/vadimzharov/agenthive/internal/instances"
 )
 
+type AgentQuotaUsage struct {
+	Limit *int `json:"limit"`
+	Used  int  `json:"used"`
+}
+
 func (s *Server) ownerRoleResolver() subjectRoleResolver {
 	if s.localAuth != nil && s.oidcAuth != nil {
 		return combinedRoleResolver{local: s.localAuth, oidc: s.oidcAuth}
@@ -64,5 +69,5 @@ func (s *Server) handleGetQuota(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"limit": limit, "used": used})
+	writeJSON(w, http.StatusOK, AgentQuotaUsage{Limit: limit, Used: used})
 }
