@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/vadimzharov/agenthive/internal/actor"
+	dynamicfake "k8s.io/client-go/dynamic/fake"
 	"k8s.io/client-go/kubernetes/fake"
 )
 
@@ -83,6 +84,19 @@ func TestAgentQuotaCountRules(t *testing.T) {
 				t.Fatalf("countsAgainstAgentQuota(%+v) = %t, want %t", tc.spec, got, tc.want)
 			}
 		})
+	}
+}
+
+func TestOwnerAgentUsageReadsCRsWithOneListAndNoGets(t *testing.T) {
+	p, _ := newReconcileTestProvisioner(t)
+	dyn := p.store.dyn.(*dynamicfake.FakeDynamicClient)
+	dyn.ClearActions()
+	if _, err := p.OwnerAgentUsageByOwner(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	actions := dyn.Actions()
+	if len(actions) != 1 || !actions[0].Matches("list", "agentinstances") {
+		t.Fatalf("quota count actions = %#v, want one AgentInstance list and no per-agent gets", actions)
 	}
 }
 
