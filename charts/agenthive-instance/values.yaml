@@ -717,9 +717,9 @@ skills:
       `"workdir": "/workspace/<repo>"` to run a task inside the cloned
       repository. Persistent children count toward your child limit even
       when idle; one task runs at a time, and up to 10 wait. Deleting the
-      parent deletes all its children. You can keep persistent children
-      between your own tasks by telling the orchestrator not to delete
-      them.
+      parent deletes all its children. Persistent children are never
+      cleaned up for you: delete them when you're done, unless the user
+      asked you to keep them.
 
       ## When a call fails
 

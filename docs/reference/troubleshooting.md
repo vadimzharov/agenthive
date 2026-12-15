@@ -186,29 +186,40 @@ tab say the configuration is invalid, for example
 with an invalid file. A common case is a per-model `limit` that sets
 `context` but not `output`: opencode needs both.
 
-**What to do:** The file is the agent's own writable file on the config
-volume, but you cannot edit it from inside the agent while it crash-loops
-(the container keeps restarting). To repair it:
+**What to do:** The file is the agent's own file on its config volume, but
+while opencode crash-loops nothing runs inside the agent's container, so the
+**TTY** and **Bash** tabs can't reach it. Someone with `kubectl` access to the
+agent's namespace (`hive-<id>`, shown on the agent page) repairs it from a
+temporary pod that mounts the same volume:
 
-1. Find the config volume claim name from the agent's **Status** tab
-   (the `config` volume, typically `<namespace>-config`).
-2. Create a temporary pod in the agent's namespace that mounts the config
-   volume, for example:
+1. Find the node the agent pod runs on. The config volume is usually
+   `ReadWriteOnce`, so the temporary pod must run on the same node:
+   ```
+   kubectl get pod -n <namespace> -o wide
+   ```
+2. Start the temporary pod on that node, with the agent's config volume
+   (`<namespace>-config`) mounted at `/mnt`:
    ```
    kubectl run -n <namespace> fix-config --image=alpine --restart=Never \
-     --overrides='{"spec":{"containers":[{"name":"fix","image":"alpine","command":["sh","-c","sleep 300"],"volumeMounts":[{"name":"config","mountPath":"/mnt"}],"securityContext":{"allowPrivilegeEscalation":false,"runAsNonRoot":true,"runAsUser":1000,"capabilities":{"drop":["ALL"]},"seccompProfile":{"type":"RuntimeDefault"}}}],"volumes":[{"name":"config","persistentVolumeClaim":{"claimName":"<config-pvc-name>"}}]}}'
+     --overrides='{"spec":{"nodeName":"<node>","containers":[{"name":"fix","image":"alpine","command":["sh","-c","sleep 600"],"volumeMounts":[{"name":"config","mountPath":"/mnt"}],"securityContext":{"allowPrivilegeEscalation":false,"runAsNonRoot":true,"runAsUser":1000,"capabilities":{"drop":["ALL"]},"seccompProfile":{"type":"RuntimeDefault"}}}],"volumes":[{"name":"config","persistentVolumeClaim":{"claimName":"<namespace>-config"}}]}}'
    ```
-3. Fix the file in the temporary pod:
+3. Fix the file. `/mnt/opencode.json` is the agent's
+   `~/.config/opencode/opencode.json`. If a backup copy exists, restore it;
+   otherwise copy a corrected file in and check it parses:
    ```
-   kubectl exec -n <namespace> fix-config -- sh -c 'echo "{ valid json }" > /mnt/opencode.json'
+   kubectl exec -n <namespace> fix-config -- cp /mnt/opencode.json.bak /mnt/opencode.json
+   # or
+   kubectl cp ./opencode.json <namespace>/fix-config:/mnt/opencode.json
+   kubectl exec -n <namespace> fix-config -- cat /mnt/opencode.json
    ```
 4. Delete the temporary pod: `kubectl delete pod -n <namespace> fix-config`.
-5. The agent will restart with the fixed file on its next crash-loop
-   retry.
+5. The agent starts with the fixed file at its next restart attempt. To skip
+   the back-off wait, **Stop** and **Start** the agent.
 
-To prevent this, always validate `opencode.json` with `jq .` or
-`python3 -m json.tool` before saving, and keep a backup copy before
-editing. See [opencode.json](../use/create-edit-agent.md#opencode-json).
+To avoid this, check the file with `jq . ~/.config/opencode/opencode.json`
+before restarting, and keep a backup copy (`opencode.json.bak`) next to it.
+The built-in `opencode-config` skill tells opencode agents to do both. See
+[opencode.json](../use/create-edit-agent.md#opencode-json).
 
 ## An opencode setting seems to be ignored
 
