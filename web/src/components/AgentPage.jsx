@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { cachedDefinition } from "../lib/agentDefinitions.js";
-import { ArrowLeft, ExternalLink, KeyRound, Check, ShieldAlert, Shield, TriangleAlert, Play } from "lucide-react";
+import { ArrowLeft, ExternalLink, KeyRound, Check, ShieldAlert, Shield, TriangleAlert, Play, Pencil } from "lucide-react";
 import { Button } from "./ui/button";
 import { PhaseBadge } from "./ui/badge";
 import { cn } from "../lib/utils";
@@ -16,6 +16,7 @@ import { UpdateBadge, SkillsOutdatedBadge } from "./InstanceTable";
 import { UpdateDialog } from "./UpdateDialog";
 import { RerunDialog } from "./RerunDialog";
 import { StopStartDialog } from "./StopStartDialog";
+import { RestartDialog } from "./RestartDialog";
 import { ModeIcon } from "./ui/mode-icon";
 import { api } from "../lib/api";
 import { effectiveOwner, ownerLabel } from "../lib/owner";
@@ -59,6 +60,8 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
   // Update confirmation (issue #240)
   const [updateOpen, setUpdateOpen] = useState(false);
   const [rerunOpen, setRerunOpen] = useState(false);
+  // Restart confirmation after an edit that needs a pod restart
+  const [restartTarget, setRestartTarget] = useState(null);
   const [stopStartTarget, setStopStartTarget] = useState(null);
   const [stopStartAction, setStopStartAction] = useState(null);
   // Stable identity: TaskOutputPage re-publishes its header controls whenever
@@ -326,9 +329,14 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
 
         <div className="-m-1 flex min-w-0 justify-end overflow-hidden p-1">
           <div className="flex items-center gap-3">
-            {isStopped && canEdit && (
-              <Button variant="secondary" size="sm" onClick={() => handleStopOrStart("start", instance)}>
-                <Play className="h-3.5 w-3.5" /> Start agent
+           {isStopped && canEdit && (
+               <Button variant="secondary" size="sm" onClick={() => handleStopOrStart("start", instance)}>
+                 <Play className="h-3.5 w-3.5" /> Start agent
+               </Button>
+             )}
+            {canEdit && (
+              <Button variant="ghost" size="sm" onClick={() => setEditOpen(true)} title="Edit">
+                <Pencil className="h-3.5 w-3.5" /> Edit
               </Button>
             )}
             {instance.updateAvailable && (
@@ -447,8 +455,11 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         open={editOpen}
         onOpenChange={setEditOpen}
         instance={instance}
-        onSaved={() => {
+        onSaved={(updated) => {
           setEditOpen(false);
+          if (updated?.restartPending && updated.spec.mode !== "task") {
+            setRestartTarget(updated);
+          }
           onRefresh?.();
         }}
         onApplyingInBackground={() => onRefresh?.()}
@@ -508,6 +519,11 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         onTaskStarted={() => { setRunTaskOpen(false); setRunTaskPrefill(null); onRefresh?.(); }}
         repositories={repositories}
         prefillTask={runTaskPrefill}
+      />
+      <RestartDialog
+        instance={restartTarget}
+        onOpenChange={(v) => !v && setRestartTarget(null)}
+        onRestarted={() => { setRestartTarget(null); onRefresh?.(); }}
       />
     </div>
   );
