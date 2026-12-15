@@ -43,7 +43,7 @@ func TestParseCloneReport(t *testing.T) {
 	if items[1].State != v1alpha1.StepFailed || items[1].Name != "https://***@github.com/acme/web.git" {
 		t.Errorf("item 1 = %+v", items[1])
 	}
-	wantErr := "remote: Repository not found.\nfatal: repository 'https://***@github.com/acme/web.git/' not found"
+	wantErr := "fatal: repository 'https://***@github.com/acme/web.git/' not found"
 	if items[1].Error != wantErr {
 		t.Errorf("item 1 error = %q, want %q", items[1].Error, wantErr)
 	}
@@ -55,6 +55,25 @@ func TestParseCloneReport(t *testing.T) {
 	items = parseCloneReport("garbage\n7 ok\n0 skipped", targets)
 	if items[0].State != v1alpha1.StepSkipped || items[1].State != v1alpha1.StepPending {
 		t.Errorf("items = %+v", items)
+	}
+}
+
+func TestCloneFailureError(t *testing.T) {
+	tests := []struct {
+		name  string
+		items []v1alpha1.StepItem
+		want  string
+	}{
+		{"one failed repo", []v1alpha1.StepItem{{Name: "https://***@github.com/a/missing.git", State: v1alpha1.StepFailed, Error: "fatal: repository not found"}}, "cloning https://***@github.com/a/missing.git: fatal: repository not found"},
+		{"several failed repos", []v1alpha1.StepItem{{Name: "git@github.com:a/one.git", State: v1alpha1.StepFailed, Error: "Host key verification failed."}, {Name: "git@github.com:a/two.git", State: v1alpha1.StepFailed, Error: "Permission denied (publickey)."}}, "cloning git@github.com:a/one.git: Host key verification failed. (and 1 more)"},
+		{"missing report", nil, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := cloneFailureError(tt.items); got != tt.want {
+				t.Fatalf("cloneFailureError() = %q, want %q", got, tt.want)
+			}
+		})
 	}
 }
 

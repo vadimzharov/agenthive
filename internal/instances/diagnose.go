@@ -256,16 +256,62 @@ func parseCloneReport(report string, targets []CloneTarget) []v1alpha1.StepItem 
 	return items
 }
 
+// cloneFailureError gives a failed clone priority over the enclosing Helm
+// hook error. The report is user visible through applyError, so keep it short
+// and use the already-redacted repository names from the step items.
+func cloneFailureError(items []v1alpha1.StepItem) string {
+	var first *v1alpha1.StepItem
+	count := 0
+	for i := range items {
+		if items[i].State != v1alpha1.StepFailed {
+			continue
+		}
+		count++
+		if first == nil {
+			first = &items[i]
+		}
+	}
+	if first == nil {
+		return ""
+	}
+	message := strings.TrimSpace(first.Error)
+	if message == "" {
+		message = "git clone failed"
+	}
+	if len(message) > 300 {
+		message = message[:300] + "…"
+	}
+	result := fmt.Sprintf("cloning %s: %s", redactURLCredentials(first.Name), message)
+	if count > 1 {
+		result += fmt.Sprintf(" (and %d more)", count-1)
+	}
+	return result
+}
+
 // cleanGitError drops the noise from git's output: carriage returns, and
 // the "templates not found" warning the toolbox's git prints on every
 // clone.
 func cleanGitError(s string) string {
 	var lines []string
 	for _, l := range strings.Split(strings.ReplaceAll(s, "\r", ""), "\n") {
+		l = strings.TrimSpace(l)
 		if strings.HasPrefix(l, "warning: templates not found") {
 			continue
 		}
+		if l == "" {
+			continue
+		}
 		lines = append(lines, l)
+	}
+	var useful []string
+	for _, l := range lines {
+		lower := strings.ToLower(l)
+		if strings.HasPrefix(lower, "fatal:") || strings.Contains(lower, "host key") || strings.Contains(lower, "permission denied") {
+			useful = append(useful, l)
+		}
+	}
+	if len(useful) > 0 {
+		lines = useful
 	}
 	return strings.TrimSpace(strings.Join(lines, "\n"))
 }

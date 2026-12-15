@@ -556,6 +556,9 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 			// A clone that failed fails the install (it's a pre-install
 			// hook); say which repository, with git's own error (#42).
 			steps.find(stepRelease).Items = p.cloneItems(ctx, spec)
+			if cloneErr := cloneFailureError(steps.find(stepRelease).Items); cloneErr != "" {
+				return fmt.Errorf("%s", cloneErr)
+			}
 			stuck := p.cloneHookStatus(ctx, spec)
 			if stuck != "" {
 				return fmt.Errorf("installing agenthive-instance release: %w (%s)", err, stuck)
