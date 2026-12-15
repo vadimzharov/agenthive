@@ -2,6 +2,18 @@
 
 The **Settings** page (admins only) holds fleet-wide settings.
 
+### Agent quota
+
+The **Agent quota** tile sets a default number of active agents per user and
+optional owner-specific overrides. Leave a limit blank for unlimited; `0`
+prevents new creates. Admins are never limited, and quotas are off when
+`auth.mode: none`. Persistent agents count even when failed; finished task
+agents and agents being deleted do not. Lowering a limit below current usage
+does not change existing agents, but the owner's next create is rejected
+until usage falls below the limit. Ownership transfers are not blocked by the
+target owner's quota. Limits apply on the server to every create path,
+including templates, children and webhook deliveries.
+
 ![Settings page](../images/settings.png)
 
 - **Agent images** and **Agent resources**: fleet defaults for each agent
@@ -45,10 +57,11 @@ The **Settings** page (admins only) holds fleet-wide settings.
 
   ![The Network policy tile in Restricted mode with no peers, showing the no-peers warning and the auth.mode none notice](../images/settings-network-policy.png)
 
-- **Internal TLS**: read-only status of AgentHive's in-cluster HTTPS
-  certificate: its source (built-in or cert-manager), readiness, and any
-  trust transition in progress. It shows fingerprints and transition
-  times, never certificate or key data. See
+- **Internal TLS**: status of AgentHive's in-cluster HTTPS certificate: its
+  source (built-in or cert-manager), readiness, fingerprints, transition
+  phase and times. For the built-in source, the tile also shows the CA
+  expiry and automatic rotation date, and lets administrators start a CA
+  rotation. It never displays certificate or key data. See
   [In-cluster HTTPS](../reference/security.md#in-cluster-https).
 
   ![The Internal TLS tile for the built-in certificate: ready, stable, with the CA fingerprints](../images/settings-internal-tls.png)

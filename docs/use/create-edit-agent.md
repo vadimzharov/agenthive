@@ -1,5 +1,11 @@
 # Create and edit an agent
 
+When a quota applies, the create dialog shows **N / M agents** beside the
+Create button. If the limit is reached, the dialog stays open with your form
+values and the server's quota error message. See the [administration API
+guide](../api/guides/working-with-agents.md#check-and-create-an-instance) for
+the API response details.
+
 This page walks through the create dialog step by step, explains each
 option, and covers what's different when you edit an agent.
 

@@ -349,7 +349,7 @@ func (s *Server) validateTemplateCreate(w http.ResponseWriter, r *http.Request, 
 	create.Name = "template-check-" + id
 	create.TemplateOpenSSH = templateHasCredentialNeed(req.Parameters, "ssh") && create.SSHCredentialID == ""
 	create.TemplateOpenEnvKeys = templateOpenEnvKeys(req.Parameters)
-	if _, err := s.provisioner.CheckCreateAvailable(r.Context(), create); err != nil {
+	if _, err := s.provisioner.CheckCreateAvailableForTemplate(r.Context(), create); err != nil {
 		var fg *instances.FieldGatedError
 		if errors.As(err, &fg) {
 			writeJSON(w, http.StatusForbidden, map[string]any{"error": err.Error(), "fields": fg.Fields})

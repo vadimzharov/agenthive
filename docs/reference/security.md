@@ -265,6 +265,11 @@ endpoints return 404.
 
 ### Instance keys and child agents {#instance-api-keys}
 
+Agent quotas are enforced server-side on every create path, including API,
+template, child-agent and webhook creates; client-side usage displays are
+informational. Enforcement uses a per-replica in-process lock, consistent
+with AgentHive's single-replica deployment.
+
 The **AgentHive access** capability issues an instance key to an agent that
 can create child agents. The key uses the `instance` scope: it can read the
 issuing agent and manage only its direct children, including creating them,
@@ -826,6 +831,24 @@ Settings tile; this status does not return certificate or key data. The
 AgentHive controller has read-only access to cert-manager `Certificate`
 resources. See [Internal TLS upgrades](../admin/upgrade.md#internal-tls-certificate-source)
 for switching sources and returning to the built-in certificate.
+
+The built-in CA is valid for 10 years. AgentHive starts automatic rotation
+one year before it expires. Administrators can also start a rotation from
+**Settings → Internal TLS → Rotate CA**, or with
+`POST /api/settings/internal-tls/rotate`. Both paths publish the old and new
+CAs for five minutes before switching the serving certificate, then retain
+both CAs for 24 hours before retiring the old CA. Agents that read
+`AGENTHIVE_CA_FILE` for each connection, such as `curl --cacert`, keep working
+throughout. A long-running program that loaded the CA file before the rotation
+started has only the old CA, so its connections fail once the new certificate
+is served (five minutes after publication); restart it, or have it reload the
+file. When cert-manager manages
+the certificate, the route returns `409` (`cert_manager`); cert-manager
+continues to renew it. If the built-in Secret is deleted, AgentHive recreates
+it while retaining the persisted CA in the published trust bundle during the
+recovery overlap. After a CA private key is leaked, rotate the CA. The old CA
+stays in the agents' trust file for 24 hours after the switch, and this
+version has no way to retire it sooner.
 
 ### Capability namespaces and extensions
 

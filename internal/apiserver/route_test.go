@@ -265,6 +265,7 @@ var goldenRoutes = []struct {
 	{"GET /api/settings/task-handoff", user, false},
 	{"PUT /api/settings/task-handoff", admin, false},
 	{"GET /api/settings/internal-tls-status", admin, false},
+	{"POST /api/settings/internal-tls/rotate", admin, false},
 	{"GET /api/metrics/status", user, false},
 	{"GET /api/metrics/summary", userFiltered, false},
 	{"PUT /api/settings/api-key-expiry", admin, false},
@@ -316,6 +317,7 @@ var goldenRoutes = []struct {
 	{"POST /api/instances/{id}/save-as-template", owner, false},
 	{"PUT /api/instances/{id}/owner", admin, false},
 	{"GET /api/owners", admin, false},
+	{"GET /api/quota", user, false},
 	{"POST /api/owners/rekey", admin, false},
 	{"GET /api/saved-configs", userFiltered, false},
 	{"DELETE /api/saved-configs/{id}", owner, false},
@@ -379,6 +381,8 @@ var goldenRoutes = []struct {
 	{"PUT /api/settings/routing", admin, false},
 	{"GET /api/settings/network-policy", admin, false},
 	{"PUT /api/settings/network-policy", admin, false},
+	{"GET /api/settings/agent-quota", admin, false},
+	{"PUT /api/settings/agent-quota", admin, false},
 	{"POST /api/settings/network-policy/preview", admin, false},
 	{"GET /api/settings/capability-namespace-defaults", admin, false},
 	{"PUT /api/settings/capability-namespace-defaults", admin, false},
@@ -432,6 +436,18 @@ func TestReadOnlyScopeRouteAllowlist(t *testing.T) {
 		if !strings.HasPrefix(pattern, "GET ") {
 			t.Errorf("read-only allowlisted route %q is not GET", pattern)
 		}
+	}
+}
+
+func TestReadOnlyAPIKeyQuotaScope(t *testing.T) {
+	id := Identity{Via: "api-key", APIKeyScope: "read-only"}
+	get := httptest.NewRequest(http.MethodGet, "/api/quota", nil)
+	if !scopeEnforcement(get, id, readOnlyAllowedPatterns["GET /api/quota"]) {
+		t.Fatal("read-only key cannot GET its quota")
+	}
+	put := httptest.NewRequest(http.MethodPut, "/api/settings/agent-quota", nil)
+	if scopeEnforcement(put, id, readOnlyAllowedPatterns["PUT /api/settings/agent-quota"]) {
+		t.Fatal("read-only key can PUT agent quota settings")
 	}
 }
 

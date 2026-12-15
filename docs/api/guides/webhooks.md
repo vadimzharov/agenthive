@@ -122,3 +122,6 @@ curl -X POST "$URL/hooks/$ID" -H 'Content-Type: application/json' \
 Delivery history contains safe outcomes, validated variable values, and task
 links. It never stores the request body, signature, duplicate key, or secret.
 Only started deliveries count toward duplicate suppression and `maxPerHour`.
+
+An owner quota rejection for a template delivery also returns `503`. The
+quota reason is included in the webhook delivery history.

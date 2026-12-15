@@ -50,6 +50,11 @@ function sleep(ms, signal) {
 }
 
 export const api = {
+  getQuota: () => request("/api/quota"),
+  getAgentQuotaSettings: () => request("/api/settings/agent-quota"),
+  setAgentQuotaSettings: (body) => request("/api/settings/agent-quota", {
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  }),
   listTemplates: (owner) => request(`/api/templates${owner ? `?owner=${encodeURIComponent(owner)}` : ""}`),
   // Image recipes and builds (issue #843).
   listImageRecipes: () => request("/api/images/recipes"),
@@ -449,6 +454,7 @@ export const api = {
   revokeAPIKey: (id) => request(`/api/auth/keys/${encodeURIComponent(id)}`, { method: "DELETE" }),
   getAPIKeyExpirySettings: () => request("/api/settings/api-key-expiry"),
   getInternalTLSStatus: () => request("/api/settings/internal-tls-status"),
+  rotateInternalTLSCA: () => request("/api/settings/internal-tls/rotate", { method: "POST" }),
   setAPIKeyExpirySettings: (payload) =>
     request("/api/settings/api-key-expiry", {
       method: "PUT",

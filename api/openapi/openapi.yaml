@@ -882,10 +882,60 @@ paths:
                     startedAt: "2026-01-01T00:00:00Z"
                     publishedAt: "2026-01-01T00:01:00Z"
                     retireAt: ""
+                    caExpiresAt: "2036-01-01T00:00:00Z"
+                    automaticRotationAt: "2035-01-01T00:00:00Z"
+                    switchInProgress: true
+                    rotationAvailable: false
+                    rotationUnavailableReason: switch_in_progress
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+
+  /api/settings/internal-tls/rotate:
+    post:
+      operationId: rotateInternalTLSCA
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Rotate the built-in internal TLS CA
+      description: Queues a built-in CA replacement. Returns 409 when cert-manager is configured or a CA switch is already in progress. The normal trust overlap and retirement periods apply.
+      tags: [Settings]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "202":
+          description: Replacement CA persisted; transition status.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/InternalTLSStatus"}
+              example:
+                mode: built-in
+                ready: true
+                reason: ""
+                phase: overlap
+                activeSource: builtin
+                activeSecret: agenthive-internal-tls-active
+                activeCAFingerprint: "0123456789abcdef"
+                oldCAFingerprint: "0123456789abcdef"
+                newCAFingerprint: "fedcba9876543210"
+                startedAt: "2026-01-01T00:00:00Z"
+                publishedAt: "2026-01-01T00:00:00Z"
+                retireAt: ""
+                caExpiresAt: "2036-01-01T00:00:00Z"
+                automaticRotationAt: "2035-01-01T00:00:00Z"
+                switchInProgress: true
+                rotationAvailable: false
+                rotationUnavailableReason: switch_in_progress
+        "409":
+          description: Rotation is unavailable.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/InternalTLSRotationConflict"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {description: Rotation controller is unavailable}
 
   /api/images/recipes:
     get:
@@ -2054,6 +2104,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/instances/{id}/agenthive-access/key:
     get:
@@ -3831,6 +3883,26 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "500":
           $ref: "#/components/responses/InternalError"
+
+  /api/quota:
+    get:
+      operationId: getQuota
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: true
+      summary: Get the signed-in owner's agent usage and limit
+      tags: [Owners]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "200":
+          description: Current owner usage and effective limit; null means unlimited.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentQuotaUsage"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "500": { $ref: "#/components/responses/InternalError" }
 
   /api/owners/rekey:
     post:
@@ -6446,6 +6518,54 @@ paths:
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
         "500": { $ref: "#/components/responses/InternalError" }
 
+  /api/settings/agent-quota:
+    get:
+      operationId: getAgentQuotaSettings
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Get agent quota settings
+      tags: [Settings]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "200":
+          description: Fleet default and owner-specific quota overrides.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentQuotaSettings"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/InternalError" }
+    put:
+      operationId: setAgentQuotaSettings
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Replace agent quota settings
+      tags: [Settings]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AgentQuotaSettings"
+      responses:
+        "200":
+          description: Saved quota settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentQuotaSettings"
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
   /api/settings/network-policy/preview:
     post:
       operationId: previewNetworkPolicySettings
@@ -7091,6 +7211,17 @@ components:
           description: Present on field-gating errors; names the gated fields.
       required:
         - error
+
+    InternalTLSRotationConflict:
+      type: object
+      properties:
+        error:
+          type: string
+          description: Human-readable explanation that CA rotation is unavailable.
+        reason:
+          type: string
+          enum: [switch_in_progress, cert_manager]
+      required: [error, reason]
 
     CapabilityInfo:
       type: object
@@ -7974,7 +8105,12 @@ components:
         startedAt: {type: string}
         publishedAt: {type: string}
         retireAt: {type: string}
-      required: [mode, ready, reason, phase, activeSource, activeSecret, activeCAFingerprint, oldCAFingerprint, newCAFingerprint, startedAt, publishedAt, retireAt]
+        caExpiresAt: {type: string}
+        automaticRotationAt: {type: string}
+        switchInProgress: {type: boolean}
+        rotationAvailable: {type: boolean}
+        rotationUnavailableReason: {type: string, enum: ["", switch_in_progress, cert_manager]}
+      required: [mode, ready, reason, phase, activeSource, activeSecret, activeCAFingerprint, oldCAFingerprint, newCAFingerprint, startedAt, publishedAt, retireAt, caExpiresAt, automaticRotationAt, switchInProgress, rotationAvailable, rotationUnavailableReason]
 
     BaseToolbox:
       type: object
@@ -10715,6 +10851,33 @@ components:
       required:
         - owner
 
+    AgentQuotaSettings:
+      type: object
+      description: Fleet default quota and owner-specific overrides. A null limit means unlimited.
+      properties:
+        defaultLimit:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 10000
+        overrides:
+          type: object
+          additionalProperties:
+            type: [integer, 'null']
+            minimum: 0
+            maximum: 10000
+
+    AgentQuotaUsage:
+      type: object
+      properties:
+        limit:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 10000
+        used:
+          type: integer
+          minimum: 0
+      required: [limit, used]
+
     OwnerSummary:
       type: object
       description: >
@@ -10743,6 +10906,15 @@ components:
           type: integer
           format: int64
           description: Number of instances owned.
+        agentsUsed:
+          type: integer
+          format: int64
+          description: Quota-counted agents; finished task-mode agents and deleting agents are excluded.
+        agentLimit:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 10000
+          description: Effective owner limit; null means unlimited, including for admins.
         credentials:
           type: integer
           format: int64
@@ -10759,6 +10931,8 @@ components:
         - subject
         - canSignIn
         - instances
+        - agentsUsed
+        - agentLimit
         - credentials
         - repositories
         - savedConfigs
@@ -11836,12 +12010,16 @@ components:
           lastSeen: "2026-01-15T10:00:00Z"
           canSignIn: true
           instances: 3
+          agentsUsed: 3
+          agentLimit: null
           credentials: 1
           repositories: 2
           savedConfigs: 1
         - subject: "local:bob"
           canSignIn: true
           instances: 1
+          agentsUsed: 1
+          agentLimit: null
           credentials: 0
           repositories: 0
           savedConfigs: 0

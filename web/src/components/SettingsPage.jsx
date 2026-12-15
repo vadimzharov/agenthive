@@ -17,7 +17,7 @@ import { ownerLabel } from "../lib/owner";
 // page -- AgentImagesTile is the first; a future one (e.g. quotas,
 // notifications) is just another tile added to the list, not a rework of
 // this page.
-export function SettingsPage() {
+export function SettingsPage({ authMode }) {
   return (
     <div>
       <div className="mb-6">
@@ -26,6 +26,7 @@ export function SettingsPage() {
       </div>
 
       <div className="space-y-6">
+        <AgentQuotaTile authMode={authMode} />
         <AgentImagesTile />
         <TaskHandoffTile />
         <AgentResourcesTile />
@@ -46,6 +47,41 @@ export function SettingsPage() {
       </div>
     </div>
   );
+}
+
+function AgentQuotaTile({ authMode }) {
+  const [settings, setSettings] = useState({ defaultLimit: null, overrides: {} });
+  const [owners, setOwners] = useState([]);
+  const [owner, setOwner] = useState("");
+  const [limit, setLimit] = useState("");
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  useEffect(() => {
+    if (authMode === "none") { setLoading(false); return; }
+    Promise.all([api.getAgentQuotaSettings(), api.listOwners()]).then(([value, rows]) => {
+      setSettings({ defaultLimit: value.defaultLimit ?? null, overrides: value.overrides || {} }); setOwners(rows || []);
+    }).catch((err) => setError(err.message)).finally(() => setLoading(false));
+  }, [authMode]);
+  async function save() {
+    setSaving(true); setError(""); setSaved(false);
+    try { setSettings(await api.setAgentQuotaSettings({ defaultLimit: settings.defaultLimit === "" ? null : settings.defaultLimit == null ? null : Number(settings.defaultLimit), overrides: Object.fromEntries(Object.entries(settings.overrides).map(([key, value]) => [key, value === "" ? null : value == null ? null : Number(value)])) })); setSaved(true); }
+    catch (err) { setError(err.message); } finally { setSaving(false); }
+  }
+  function addOverride() {
+    const key = owner.trim(); if (!key) return;
+    setSettings((current) => ({ ...current, overrides: { ...current.overrides, [key]: limit === "" ? null : Number(limit) } })); setOwner(""); setLimit(""); setSaved(false);
+  }
+  return <SettingsTile title="Agent quota" description="Limit how many agents each user can have at once." footer={authMode === "none" ? null : <><Button onClick={save} disabled={saving || loading}>{saving ? "Saving…" : "Save"}</Button>{saved && <span className="text-sm text-muted-foreground">Saved.</span>}{error && <span role="alert" className="text-sm text-destructive">{error}</span>}</>}>
+    {authMode === "none" ? <p className="text-sm text-muted-foreground">Quotas are off when sign-in is off (auth.mode: none).</p> : loading ? <p className="py-4 text-sm text-muted-foreground">Loading…</p> : <div className="space-y-4">
+      <Field label="Default limit" hint="Agents a user may have at once. Admins are never limited. Finished task agents don't count."><Input type="number" min="0" max="10000" value={settings.defaultLimit ?? ""} onChange={(e) => { setSettings((s) => ({ ...s, defaultLimit: e.target.value === "" ? null : e.target.value })); setSaved(false); }}/></Field>
+      <div><p className="mb-2 text-sm font-medium">Overrides</p><Table><Thead><Tr><Th>Owner</Th><Th>Limit</Th><Th>In use</Th><Th /></Tr></Thead><Tbody>{Object.entries(settings.overrides).map(([subject, value]) => <Tr key={subject}><Td><code>{subject}</code></Td><Td><Input aria-label={`Limit for ${subject}`} type="number" min="0" max="10000" value={value ?? ""} onChange={(e) => setSettings((s) => ({ ...s, overrides: { ...s.overrides, [subject]: e.target.value === "" ? null : e.target.value } }))}/></Td><Td>{owners.find((o) => o.subject === subject)?.agentsUsed ?? 0}</Td><Td><Button variant="ghost" onClick={() => setSettings((s) => { const next = { ...s.overrides }; delete next[subject]; return { ...s, overrides: next }; })}>Remove</Button></Td></Tr>)}</Tbody></Table></div>
+      <div className="flex flex-wrap items-end gap-2"><Field label="Owner"><Input list="agent-quota-owners" value={owner} onChange={(e) => setOwner(e.target.value)} placeholder="local:alice"/><datalist id="agent-quota-owners">{owners.map((o) => <option key={o.subject} value={o.subject}>{o.name || o.subject}</option>)}</datalist></Field><Field label="Limit"><Input type="number" min="0" max="10000" value={limit} onChange={(e) => setLimit(e.target.value)} placeholder="Unlimited"/></Field><Button variant="secondary" onClick={addOverride} disabled={!owner.trim()}>Add override</Button></div>
+      <p className="text-xs text-muted-foreground">The owner's subject, for example local:alice. Users who haven't created anything yet aren't in the list.</p>
+      <div><p className="mb-2 text-sm font-medium">Usage</p><Table><Thead><Tr><Th>Owner</Th><Th>Agents used</Th><Th>Limit</Th></Tr></Thead><Tbody>{owners.map((o) => <Tr key={o.subject}><Td>{o.name || o.subject}{o.role === "admin" ? " · admin" : ""}</Td><Td>{o.agentsUsed ?? 0}</Td><Td>{o.role === "admin" ? "admin" : o.agentLimit == null ? "unlimited" : o.agentLimit}</Td></Tr>)}</Tbody></Table></div>
+    </div>}
+  </SettingsTile>;
 }
 
 function TaskHandoffTile() {
@@ -146,6 +182,13 @@ function APIKeyExpiryTile() {
 function InternalTLSTile() {
   const [status, setStatus] = useState(null);
   const [error, setError] = useState("");
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [rotating, setRotating] = useState(false);
+  const loadStatus = async () => {
+    const value = await api.getInternalTLSStatus();
+    setStatus(value);
+    setError("");
+  };
   useEffect(() => {
     let mounted = true;
     const load = () => api.getInternalTLSStatus().then((value) => { if (mounted) { setStatus(value); setError(""); } }).catch((err) => { if (mounted) setError(err.message); });
@@ -153,9 +196,31 @@ function InternalTLSTile() {
     const timer = setInterval(load, 30000);
     return () => { mounted = false; clearInterval(timer); };
   }, []);
+  const builtIn = status?.activeSource === "builtin" || status?.mode === "built-in";
+  const unavailableReason = status?.rotationUnavailableReason === "cert_manager"
+    ? "cert-manager manages this certificate."
+    : status?.rotationUnavailableReason === "switch_in_progress"
+      ? "A CA switch is in progress."
+      : "";
+  const date = (value) => value ? new Date(value).toLocaleString() : "—";
+  async function rotate() {
+    setRotating(true);
+    setError("");
+    try {
+      await api.rotateInternalTLSCA();
+      setConfirmOpen(false);
+      await loadStatus();
+    } catch (err) {
+      if (err.status === 409) setError(err.message);
+      else setError(err.message);
+    } finally {
+      setRotating(false);
+    }
+  }
   return (
     <SettingsTile title="Internal TLS" description="Certificate source and trust transition status for AgentHive's in-cluster HTTPS endpoint.">
-      {!status && !error ? <p className="text-sm text-muted-foreground">Loading…</p> : error ? <p className="text-sm text-destructive">{error}</p> : (
+      {!status && !error ? <p className="text-sm text-muted-foreground">Loading…</p> : !status ? <p className="text-sm text-destructive">{error}</p> : (
+        <>
         <dl className="grid max-w-2xl grid-cols-2 gap-x-6 gap-y-2 text-sm">
           <dt className="text-muted-foreground">Mode</dt><dd>{status.mode}</dd>
           <dt className="text-muted-foreground">Ready</dt><dd>{status.ready ? "Yes" : "No"}</dd>
@@ -163,10 +228,25 @@ function InternalTLSTile() {
           <dt className="text-muted-foreground">Transition</dt><dd>{status.phase}</dd>
           <dt className="text-muted-foreground">Serving source</dt><dd>{status.activeSource} ({status.activeSecret})</dd>
           <dt className="text-muted-foreground">CA fingerprints</dt><dd className="break-all">{status.oldCAFingerprint || "—"} / {status.newCAFingerprint || status.activeCAFingerprint || "—"}</dd>
-          <dt className="text-muted-foreground">Published</dt><dd>{status.publishedAt || "—"}</dd>
-          <dt className="text-muted-foreground">Retire old CA</dt><dd>{status.retireAt || "—"}</dd>
+          {status.switchInProgress && <><dt className="text-muted-foreground">Switch</dt><dd>CA rotation in progress · {status.phase}</dd></>}
+          <dt className="text-muted-foreground">Published</dt><dd>{date(status.publishedAt)}</dd>
+          <dt className="text-muted-foreground">Retire old CA</dt><dd>{date(status.retireAt)}</dd>
+          {builtIn && <><dt className="text-muted-foreground">CA expires</dt><dd>{date(status.caExpiresAt)}</dd><dt className="text-muted-foreground">Automatic rotation</dt><dd>{date(status.automaticRotationAt)}</dd></>}
         </dl>
+        <div className="mt-4 flex items-center gap-3">
+          <Button onClick={() => setConfirmOpen(true)} disabled={!status.rotationAvailable || rotating}>Rotate CA</Button>
+          {!status.rotationAvailable && unavailableReason && <span className="text-sm text-muted-foreground">{unavailableReason}</span>}
+          {error && <span role="alert" className="text-sm text-destructive">{error}</span>}
+        </div>
+        </>
       )}
+      <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+        <DialogContent>
+          <DialogHeader title="Rotate the in-cluster CA?" />
+          <DialogBody><p className="text-sm text-muted-foreground">AgentHive creates a new CA and serves a certificate from it once every agent namespace has it. Agents trust both CAs until 24 hours after the switch. A long-running program that loaded the CA file before the rotation fails once the new certificate is served, and needs a restart.</p></DialogBody>
+          <DialogFooter><Button variant="secondary" onClick={() => setConfirmOpen(false)}>Cancel</Button><Button onClick={rotate} disabled={rotating}>{rotating ? "Rotating…" : "Rotate CA"}</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
     </SettingsTile>
   );
 }

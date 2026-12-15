@@ -320,6 +320,61 @@ func TestWebhookTemplateCreateFailureStatus(t *testing.T) {
 	}
 }
 
+func TestWebhookOwnerQuotaCreateFailureIsRetryableAndPreservesReason(t *testing.T) {
+	err := &instances.OwnerQuotaLimitError{Used: 2, Limit: 2}
+	status, reason := webhookTemplateCreateFailure(err)
+	if status != http.StatusServiceUnavailable {
+		t.Fatalf("status=%d want=%d", status, http.StatusServiceUnavailable)
+	}
+	if reason != "agent quota reached: 2 of 2 agents in use" {
+		t.Fatalf("reason=%q", reason)
+	}
+}
+
+func TestWebhookTemplateDeliveryQuotaRejectionRecordsHistory(t *testing.T) {
+	s := webhookTestServer(t)
+	s.agentSettings = instances.NewAgentSettingsStore(s.k8s, ownershipTestNS)
+	s.provisioner.SetAgentSettings(s.agentSettings)
+	zero := 0
+	if err := s.agentSettings.SetAgentQuotaSettings(context.Background(), instances.AgentQuotaSettings{DefaultLimit: &zero}); err != nil {
+		t.Fatal(err)
+	}
+	tpl := &v1alpha1.AgentTemplate{ObjectMeta: metav1.ObjectMeta{Name: "tpl-quota", Namespace: ownershipTestNS}, Spec: v1alpha1.AgentTemplateSpec{
+		Name: "quota-task", Owner: "local:alice", Instance: apiextensionsv1.JSON{Raw: []byte(`{"mode":"task"}`)},
+		Parameters: []v1alpha1.AgentTemplateParameter{{Field: "taskInstructions"}},
+	}}
+	if err := s.templateClient.Create(context.Background(), tpl); err != nil {
+		t.Fatal(err)
+	}
+	hook := &v1alpha1.AgentWebhook{ObjectMeta: metav1.ObjectMeta{Name: "wh-quota-hook", Namespace: ownershipTestNS}, Spec: v1alpha1.AgentWebhookSpec{
+		Name: "quota-hook", Owner: "local:alice", Enabled: true,
+		Auth: v1alpha1.AgentWebhookAuth{Type: "token", Header: "X-Token"}, Prompt: "Review",
+		Target: v1alpha1.AgentWebhookTarget{Template: &v1alpha1.AgentWebhookTemplateTarget{ID: "quota", MaxRunning: 3}},
+	}}
+	if err := s.templateClient.Create(context.Background(), hook); err != nil {
+		t.Fatal(err)
+	}
+	secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: hook.Name, Namespace: ownershipTestNS}, Data: map[string][]byte{"secret": []byte("test-secret")}}
+	if err := s.templateClient.Create(context.Background(), secret); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/hooks/quota-hook", strings.NewReader(`{}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Token", "test-secret")
+	rec := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "agent quota reached: 0 of 0 agents in use") {
+		t.Fatalf("delivery status=%d body=%s, want 503 with quota reason", rec.Code, rec.Body.String())
+	}
+	stored := &v1alpha1.AgentWebhook{}
+	if err := s.templateClient.Get(context.Background(), types.NamespacedName{Name: hook.Name, Namespace: ownershipTestNS}, stored); err != nil {
+		t.Fatal(err)
+	}
+	if len(stored.Status.History) != 1 || stored.Status.History[0].Result != "rejected" || stored.Status.History[0].Reason != "agent quota reached: 0 of 0 agents in use" {
+		t.Fatalf("webhook history = %+v, want rejected quota reason", stored.Status.History)
+	}
+}
+
 func TestWebhookCapacityCountsRecentStartsWhenReaderIsStale(t *testing.T) {
 	now := time.Now()
 	// The uncached list has not observed the instance from the first start yet.

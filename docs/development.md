@@ -59,6 +59,16 @@ and `/docs/api/` for the REST API reference.
 
 ## Running locally
 
+### Internal TLS rotation timing overrides
+
+Rotation timing can be shortened in tests with these environment variables:
+`AGENTHIVE_INTERNAL_TLS_CA_VALIDITY`,
+`AGENTHIVE_INTERNAL_TLS_CA_RENEW_BEFORE`,
+`AGENTHIVE_INTERNAL_TLS_SWITCH_GRACE`, and
+`AGENTHIVE_INTERNAL_TLS_SWITCH_RETIRE`. Each value is a positive Go duration;
+the renewal threshold must be shorter than CA validity. These are test-only
+overrides, are not chart values, and invalid values prevent startup.
+
 Build the UI once (needs Node; or run the equivalent inside a `node:20-alpine`
 container if you don't have Node locally, same as `Dockerfile`'s build stage
 does):
