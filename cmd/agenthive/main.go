@@ -79,6 +79,12 @@ func run() error {
 	if rotationPolicyErr != nil {
 		return rotationPolicyErr
 	}
+	if _, set := os.LookupEnv("AGENTHIVE_TLS_SWITCH_GRACE"); !set {
+		rotationPolicy.Grace = durationEnv("AGENTHIVE_INTERNAL_TLS_SWITCH_GRACE", rotationPolicy.Grace)
+	}
+	if _, set := os.LookupEnv("AGENTHIVE_TLS_SWITCH_RETIRE_AFTER"); !set {
+		rotationPolicy.Retire = durationEnv("AGENTHIVE_INTERNAL_TLS_SWITCH_RETIRE", rotationPolicy.Retire)
+	}
 	if rotationPolicySet {
 		log.Printf("internal TLS: test-only rotation timing overrides are enabled")
 	}
