@@ -123,7 +123,8 @@ menu with additional actions:
   history; opencode snapshots include config files only. See
   [Saved configs](credentials.md#saved-configs). Disabled while the agent
   is stopped.
-- **Change owner** (admins only) transfers the agent to another user.
+- **Change owner** (admins only) transfers the agent to another user, with
+  suggestions for known owners and free text for any subject.
 - **Delete** removes the agent **and its namespace, including all
   volumes**, unless the agent's
   [volume retention](create-edit-agent.md#volume-retention) is **Retain**.
