@@ -25,6 +25,8 @@ const EMPTY_ENV_FORM = { name: "", description: "", envValuesRaw: "" };
 const EMPTY_REGISTRY_FORM = { name: "", description: "", registryServer: "", registryUsername: "", registryPassword: "" };
 const EMPTY_FILE_FORM = { name: "", fileName: "", contentBase64: "", description: "", envVar: "" };
 
+const CREDENTIAL_KIND_FILTERS = [["all", "All"], ["ssh", "SSH"], ["env", "Env"], ["file", "File"], ["registry", "Registry"]];
+
 export function CredentialsPage({ user, authMode }) {
   const [creds, setCreds] = useState([]);
   const [error, setError] = useState("");
@@ -217,38 +219,48 @@ export function CredentialsPage({ user, authMode }) {
 
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2 mb-3">
         <div className="flex items-center gap-2">
-        <label className="text-sm text-muted-foreground">Access</label>
-        <div className="flex rounded-md border border-border overflow-hidden" role="radiogroup" aria-label="Filter credentials by access">
-          {["all", "shared", "personal"].map((value) => (
-            <button
-              key={value}
-              type="button"
-              role="radio"
-              aria-checked={accessFilter === value}
-              onClick={() => setAccessFilterValue(value)}
-              className={
-                "px-3 py-1 text-sm font-medium cursor-pointer " +
-                (accessFilter === value
-                  ? "bg-accent text-accent-foreground"
-                  : "text-muted-foreground hover:bg-muted")
-              }
-            >
-              {value.charAt(0).toUpperCase() + value.slice(1)}
-            </button>
-          ))}
-        </div>
+          <label className="text-sm text-muted-foreground">Access</label>
+          <div className="flex rounded-md border border-border overflow-hidden" role="radiogroup" aria-label="Filter credentials by access">
+            {["all", "shared", "personal"].map((value) => (
+              <button
+                key={value}
+                type="button"
+                role="radio"
+                aria-checked={accessFilter === value}
+                onClick={() => setAccessFilterValue(value)}
+                className={
+                  "px-3 py-1 text-sm font-medium cursor-pointer " +
+                  (accessFilter === value
+                    ? "bg-accent text-accent-foreground"
+                    : "text-muted-foreground hover:bg-muted")
+                }
+              >
+                {value.charAt(0).toUpperCase() + value.slice(1)}
+              </button>
+            ))}
+          </div>
         </div>
         <div className="flex items-center gap-2">
-        <label className="text-sm text-muted-foreground">Kind</label>
-        <div className="flex rounded-md border border-border overflow-hidden" role="radiogroup" aria-label="Filter credentials by kind">
-          {["all", "ssh", "env", "file", "registry"].map((value) => (
-            <button key={value} type="button" role="radio" aria-checked={kindFilter === value}
-              onClick={() => setKindFilterValue(value)}
-              className={`px-3 py-1 text-sm font-medium cursor-pointer ${kindFilter === value ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-muted"}`}>
-              {value === "all" ? "All" : value === "env" ? "Env" : value.charAt(0).toUpperCase() + value.slice(1)}
-            </button>
-          ))}
-        </div>
+          <label className="text-sm text-muted-foreground">Kind</label>
+          <div className="flex rounded-md border border-border overflow-hidden" role="radiogroup" aria-label="Filter credentials by kind">
+            {CREDENTIAL_KIND_FILTERS.map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                role="radio"
+                aria-checked={kindFilter === value}
+                onClick={() => setKindFilterValue(value)}
+                className={
+                  "px-3 py-1 text-sm font-medium cursor-pointer " +
+                  (kindFilter === value
+                    ? "bg-accent text-accent-foreground"
+                    : "text-muted-foreground hover:bg-muted")
+                }
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -275,7 +287,7 @@ export function CredentialsPage({ user, authMode }) {
             ) : filteredCreds.length === 0 ? (
               <Tr>
                 <Td colSpan={(showOwners ? 7 : 6) + (isAdmin ? 1 : 0)} className="text-muted-foreground">
-                  "No credentials match these filters."
+                  No credentials match these filters.
                 </Td>
               </Tr>
             ) : (
