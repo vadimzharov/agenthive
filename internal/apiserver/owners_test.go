@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/vadimzharov/agenthive/internal/actor"
@@ -278,5 +279,21 @@ func TestListOwnersCountsAndSignIn(t *testing.T) {
 	}
 	if !f.canSignIn(rekeyTo) {
 		t.Fatal("a jwt subject should be able to sign in under proxy jwt")
+	}
+}
+
+func TestCanSignInCombinedLocalAndOIDCSubjects(t *testing.T) {
+	s := newAuthTestServer()
+	s.authMode = AuthModeOIDC
+	s.localAuth = NewLocalAuthenticator(nil, "test", "users", []string{"alice"}, []byte("test-session-key-must-be-32-bytes!!"), nil)
+	s.localAuth.parseAndStore(&corev1.Secret{Data: map[string][]byte{"htpasswd": []byte("alice:$2b$12$abcdefghijklmnopqrstuv1234567890123456789012345678901")}})
+	s.oidcAuth = &OIDCAuthenticator{config: OIDCConfig{IssuerURL: "https://issuer.example"}}
+	for _, tc := range []struct {
+		subject string
+		want    bool
+	}{{"local:alice", true}, {"jwt:https://issuer.example#alice", true}, {"jwt:https://other.example#alice", false}} {
+		if got := s.canSignIn(tc.subject); got != tc.want {
+			t.Errorf("canSignIn(%q) = %v, want %v", tc.subject, got, tc.want)
+		}
 	}
 }
