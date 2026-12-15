@@ -288,6 +288,18 @@ func cloneFailureError(items []v1alpha1.StepItem) string {
 	return result
 }
 
+// cloneInstallError keeps Helm's error as the fallback when the failed
+// clone report is missing or contains no failed repository.
+func cloneInstallError(helmErr error, items []v1alpha1.StepItem, hookStatus string) error {
+	if cloneErr := cloneFailureError(items); cloneErr != "" {
+		return fmt.Errorf("%s", cloneErr)
+	}
+	if hookStatus != "" {
+		return fmt.Errorf("installing agenthive-instance release: %w (%s)", helmErr, hookStatus)
+	}
+	return fmt.Errorf("installing agenthive-instance release: %w", helmErr)
+}
+
 // cleanGitError drops the noise from git's output: carriage returns, and
 // the "templates not found" warning the toolbox's git prints on every
 // clone.

@@ -1,6 +1,7 @@
 package instances
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -74,6 +75,9 @@ func TestCloneFailureError(t *testing.T) {
 				t.Fatalf("cloneFailureError() = %q, want %q", got, tt.want)
 			}
 		})
+	}
+	if got := cloneInstallError(errors.New("helm hook failed"), nil, "").Error(); got != "installing agenthive-instance release: helm hook failed" {
+		t.Fatalf("missing report fallback = %q", got)
 	}
 }
 
