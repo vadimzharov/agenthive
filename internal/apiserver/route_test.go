@@ -1400,20 +1400,24 @@ func TestTokenizedPathIgnoresCallerAuthenticator(t *testing.T) {
 }
 
 func TestLocalTokenRejectedAndAuditedWhenLocalAuthDisabled(t *testing.T) {
-	s := newAuthTestServer()
-	s.authMode = AuthModeProxy
-	buf := &syncBuffer{}
-	s.auditLogger = NewAuditLogger(buf)
-	s.routeSensitive("GET /api/instances/{id}/terminal/", owner, func(w http.ResponseWriter, _ *http.Request) { t.Error("handler must not run") })
-	token := MintProxyToken(s.proxyTokenKey, "inst-test", "local:alice")
-	rec := httptest.NewRecorder()
-	s.Handler().ServeHTTP(rec, httptest.NewRequest("GET", "/api/instances/x/terminal/t/"+token+"/", nil))
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("local token in proxy mode status = %d, want 401", rec.Code)
-	}
-	lines := buf.lines()
-	if len(lines) != 1 || lines[0]["status"] != float64(http.StatusUnauthorized) {
-		t.Fatalf("unauthorized request audit records = %#v, want one status 401 record", lines)
+	for _, mode := range []AuthMode{AuthModeOIDC, AuthModeProxy, AuthModeNone} {
+		t.Run(string(mode), func(t *testing.T) {
+			s := newAuthTestServer()
+			s.authMode = mode
+			buf := &syncBuffer{}
+			s.auditLogger = NewAuditLogger(buf)
+			s.routeSensitive("GET /api/instances/{id}/terminal/", owner, func(w http.ResponseWriter, _ *http.Request) { t.Error("handler must not run") })
+			token := MintProxyToken(s.proxyTokenKey, "inst-test", "local:alice")
+			rec := httptest.NewRecorder()
+			s.Handler().ServeHTTP(rec, httptest.NewRequest("GET", "/api/instances/x/terminal/t/"+token+"/", nil))
+			if rec.Code != http.StatusUnauthorized {
+				t.Fatalf("local token with local auth disabled in %s mode status = %d, want 401", mode, rec.Code)
+			}
+			lines := buf.lines()
+			if len(lines) != 1 || lines[0]["status"] != float64(http.StatusUnauthorized) {
+				t.Fatalf("unauthorized request audit records = %#v, want one status 401 record", lines)
+			}
+		})
 	}
 }
 
