@@ -218,6 +218,8 @@ starts sign-in with the identity provider and returns the user to the page
 they originally requested. The optional `auth.oidc.displayName` value sets
 the name shown on the button.
 
+![The AgentHive sign-in page in OIDC mode, with a Sign in with Pocket ID button](../images/oidc-sign-in-page.png)
+
 ### Issuer behind a private CA
 
 When the identity provider's TLS certificate is signed by a private CA not in
