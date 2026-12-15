@@ -13,7 +13,7 @@ The UI adapts to your role: admins see everything, non-admin users see only
 their own resources. In `auth.mode=none` everyone is an admin and none of
 the multi-user features appear.
 
-### Logging in with local accounts
+### Logging in with local accounts {#logging-in-local-mode}
 
 ![Login page](../images/login.png)
 
