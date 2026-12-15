@@ -32,6 +32,7 @@ type Controller struct {
 	Dynamic                           dynamic.Interface
 	GracePeriod, RetireAfter          time.Duration
 	CAValidity, RenewBefore           time.Duration
+	Wake                              chan struct{}
 	mu                                *sync.Mutex
 	Now                               func() time.Time
 	statusReason                      string
@@ -46,6 +47,8 @@ func (c Controller) Start(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
+			c.reconcile(ctx)
+		case <-c.Wake:
 			c.reconcile(ctx)
 		}
 	}
@@ -174,7 +177,20 @@ func (c Controller) RequestRotation(ctx context.Context) (map[string]interface{}
 	if _, err = c.Client.CoreV1().Secrets(c.Namespace).Update(ctx, replacement, metav1.UpdateOptions{}); err != nil {
 		return nil, "", err
 	}
-	c.reconcileLocked(ctx)
+	oldCA := state.NewCA
+	if oldCA == "" {
+		oldCA = NormalizeBundle(sec.Data["ca.crt"])
+	}
+	pending := SwitchState{Phase: SwitchOverlap, ActiveSource: state.ActiveSource, TargetSource: "builtin", OldCA: oldCA, NewCA: NormalizeBundle(replacement.Data["ca.crt"]), StartedAt: now}
+	if err := c.saveSwitchState(ctx, pending); err != nil {
+		return nil, "", err
+	}
+	if c.Wake != nil {
+		select {
+		case c.Wake <- struct{}{}:
+		default:
+		}
+	}
 	return c.Status(ctx), "", nil
 }
 
