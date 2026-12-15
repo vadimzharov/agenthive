@@ -91,6 +91,11 @@ func TestAgentHiveChartLocalAccountsAlongsideOIDC(t *testing.T) {
 	if envs["AGENTHIVE_LOCAL_AUTH_ENABLED"] != "true" || envs["AGENTHIVE_LOCAL_USERS_SECRET"] != "local-users" {
 		t.Fatalf("rendered local auth env = %#v", envs)
 	}
+	for _, name := range []string{"AGENTHIVE_OIDC_ISSUER_URL", "AGENTHIVE_OIDC_CLIENT_ID", "AGENTHIVE_OIDC_CLIENT_SECRET_FILE", "AGENTHIVE_OIDC_REDIRECT_URL"} {
+		if envs[name] == "" {
+			t.Errorf("rendered combined auth is missing %s", name)
+		}
+	}
 	var role rbacv1.Role
 	if err := yaml.Unmarshal([]byte(out["agenthive/templates/role.yaml"]), &role); err != nil {
 		t.Fatalf("unmarshal Role: %v", err)

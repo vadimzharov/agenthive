@@ -252,7 +252,8 @@ spec:
               value: {{ join "," ($proxy.adminGroups | default $auth.adminGroups | default list) | quote }}
             - name: AGENTHIVE_PROXY_ADMIN_USERS
               value: {{ join "," ($proxy.adminUsers | default $auth.adminUsers | default list) | quote }}
-            {{- else if eq (include "agenthive.authMode" .) "oidc" }}
+            {{- end }}
+            {{- if eq $authMode "oidc" }}
             - name: AGENTHIVE_OIDC_DISPLAY_NAME
               value: {{ $oidc.displayName | default "" | quote }}
             - name: AGENTHIVE_OIDC_ISSUER_URL
