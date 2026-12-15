@@ -341,6 +341,7 @@ func TestWebhookTemplateDeliveryQuotaRejectionRecordsHistory(t *testing.T) {
 	}
 	tpl := &v1alpha1.AgentTemplate{ObjectMeta: metav1.ObjectMeta{Name: "tpl-quota", Namespace: ownershipTestNS}, Spec: v1alpha1.AgentTemplateSpec{
 		Name: "quota-task", Owner: "local:alice", Instance: apiextensionsv1.JSON{Raw: []byte(`{"mode":"task"}`)},
+		Parameters: []v1alpha1.AgentTemplateParameter{{Field: "taskInstructions"}},
 	}}
 	if err := s.templateClient.Create(context.Background(), tpl); err != nil {
 		t.Fatal(err)
@@ -348,7 +349,7 @@ func TestWebhookTemplateDeliveryQuotaRejectionRecordsHistory(t *testing.T) {
 	hook := &v1alpha1.AgentWebhook{ObjectMeta: metav1.ObjectMeta{Name: "wh-quota-hook", Namespace: ownershipTestNS}, Spec: v1alpha1.AgentWebhookSpec{
 		Name: "quota-hook", Owner: "local:alice", Enabled: true,
 		Auth: v1alpha1.AgentWebhookAuth{Type: "token", Header: "X-Token"}, Prompt: "Review",
-		Target: v1alpha1.AgentWebhookTarget{Template: &v1alpha1.AgentWebhookTemplateTarget{ID: "tpl-quota"}},
+		Target: v1alpha1.AgentWebhookTarget{Template: &v1alpha1.AgentWebhookTemplateTarget{ID: "quota"}},
 	}}
 	if err := s.templateClient.Create(context.Background(), hook); err != nil {
 		t.Fatal(err)
