@@ -131,7 +131,7 @@ func NewOIDCAuthenticator(ctx context.Context, config OIDCConfig, sessionKey []b
 		return nil, err
 	}
 	auth := &OIDCAuthenticator{
-		config:     config,
+		config: config,
 		oauth: oauth2.Config{
 			ClientID:     config.ClientID,
 			ClientSecret: config.ClientSecret,
