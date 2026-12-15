@@ -197,6 +197,7 @@ func (s *Server) handleCancelImageBuild(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, item)
 }
 func (s *Server) handleImageBuildLogs(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	item, err := s.imageBuilds.History().Get(r.Context(), r.PathValue("id"))
 	if err != nil {
 		writeError(w, http.StatusNotFound, err)
@@ -204,24 +205,46 @@ func (s *Server) handleImageBuildLogs(w http.ResponseWriter, r *http.Request) {
 	}
 	job, err := s.provisioner.KubernetesClient().BatchV1().Jobs(imagebuilds.BuildNamespace).Get(r.Context(), item.JobName, metav1.GetOptions{})
 	if err != nil || job == nil {
+		if buildLogsNotStarted(item.Status) {
+			writeBuildLogsNotStarted(w)
+			return
+		}
 		writeError(w, http.StatusNotFound, errors.New("build logs expire with the Job"))
 		return
 	}
 	pods, err := s.provisioner.KubernetesClient().CoreV1().Pods(imagebuilds.BuildNamespace).List(r.Context(), metav1.ListOptions{LabelSelector: imagebuilds.BuildIDLabel + "=" + item.ID})
 	if err != nil || len(pods.Items) == 0 {
+		if buildLogsNotStarted(item.Status) {
+			writeBuildLogsNotStarted(w)
+			return
+		}
 		writeError(w, http.StatusNotFound, errors.New("build logs expire with the Job"))
 		return
 	}
 	follow := r.URL.Query().Get("follow") != "false"
 	stream, err := s.provisioner.KubernetesClient().CoreV1().Pods(imagebuilds.BuildNamespace).GetLogs(pods.Items[0].Name, &corev1.PodLogOptions{Container: "buildkit", Follow: follow}).Stream(r.Context())
 	if err != nil {
+		if buildLogsNotStarted(item.Status) {
+			writeBuildLogsNotStarted(w)
+			return
+		}
 		writeError(w, http.StatusNotFound, errors.New("build logs expire with the Job"))
 		return
 	}
 	defer stream.Close()
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
-	_, _ = io.Copy(w, stream)
+	copyFlushing(w, stream)
+}
+
+func buildLogsNotStarted(status string) bool {
+	return status == imagebuilds.BuildPending || status == imagebuilds.BuildRunning
+}
+
+func writeBuildLogsNotStarted(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusConflict)
+	_, _ = io.WriteString(w, `{"error":"build logs are not available yet","code":"build_not_started"}`+"\n")
 }
 
 func (s *Server) handleListImageRecipes(w http.ResponseWriter, r *http.Request) {
