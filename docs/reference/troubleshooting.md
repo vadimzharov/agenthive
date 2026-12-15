@@ -56,7 +56,9 @@ definition, **Reset to built-in** restores the shipped version.
 
 **What you see:** The phase is **Failed**, or the status line starts with
 `clone` and shows a Git error such as `Permission denied (publickey)`,
-`Host key verification failed`, `Repository not found`, or `Remote branch … not found`.
+`Host key verification failed`, `REMOTE HOST IDENTIFICATION HAS CHANGED`,
+`Repository not found`, or `Remote branch … not found`. While AgentHive
+retries a failed create, its last clone error and a hint remain in the banner.
 
 **Why:** Git could not authenticate to the repository, trust its SSH host,
 find the repository, or find the requested branch or tag.
@@ -67,6 +69,11 @@ that can read the repository and trusts its host. Choose **Edit & retry** to
 correct the settings and try creation again. See
 [Create and edit an agent](../use/create-edit-agent.md#step-2-repositories)
 and [Credentials](../use/credentials.md).
+
+If the error says the remote host identification has changed, compare the
+server's current SSH host key with the credential's `known_hosts` entry. If
+the server's key changed, update that entry. If the server key is expected,
+check that the cluster nodes' DNS resolves the host to the intended server.
 
 ## Local sign-in fails over plain HTTP
 
