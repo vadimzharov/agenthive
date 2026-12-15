@@ -100,6 +100,7 @@ func run() error {
 		if err != nil {
 			return err
 		}
+		oidcConfig.LocalAccountsEnabled = localEnabled
 	}
 
 	addr := envOr("LISTEN_ADDR", ":8080")
