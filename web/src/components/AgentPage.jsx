@@ -330,11 +330,11 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
 
         <div className="-m-1 flex min-w-0 justify-end overflow-hidden p-1">
           <div className="flex items-center gap-3">
-           {isStopped && canEdit && (
-               <Button variant="secondary" size="sm" onClick={() => handleStopOrStart("start", instance)}>
-                 <Play className="h-3.5 w-3.5" /> Start agent
-               </Button>
-             )}
+            {isStopped && canEdit && (
+              <Button variant="secondary" size="sm" onClick={() => handleStopOrStart("start", instance)}>
+                <Play className="h-3.5 w-3.5" /> Start agent
+              </Button>
+            )}
             {canEdit && (
               <Button variant="ghost" size="sm" onClick={() => setEditOpen(true)} title="Edit">
                 <Pencil className="h-3.5 w-3.5" /> Edit
