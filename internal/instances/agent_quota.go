@@ -24,8 +24,13 @@ func (s *AgentQuotaSettings) UnmarshalJSON(data []byte) error {
 		DefaultLimit *int            `json:"defaultLimit"`
 		Overrides    json.RawMessage `json:"overrides"`
 	}
-	if err := json.Unmarshal(data, &raw); err != nil {
+	topLevel := json.NewDecoder(bytes.NewReader(data))
+	topLevel.DisallowUnknownFields()
+	if err := topLevel.Decode(&raw); err != nil {
 		return err
+	}
+	if err := topLevel.Decode(new(any)); err != io.EOF {
+		return fmt.Errorf("unexpected data after quota settings")
 	}
 	settings := AgentQuotaSettings{DefaultLimit: raw.DefaultLimit, Overrides: map[string]*int{}}
 	if len(raw.Overrides) > 0 && !bytes.Equal(bytes.TrimSpace(raw.Overrides), []byte("null")) {

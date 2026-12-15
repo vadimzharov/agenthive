@@ -61,6 +61,9 @@ func TestAgentQuotaSettingsRejectDuplicateNormalizedSubjects(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"overrides":{"local:alice":1,"local:alice":2}}`), &settings); err == nil {
 		t.Fatal("duplicate override subject accepted")
 	}
+	if err := json.Unmarshal([]byte(`{"defaultLimit":1,"unexpected":true}`), &settings); err == nil {
+		t.Fatal("unknown quota settings field accepted")
+	}
 }
 
 func TestParallelCreateSerializesAtOwnerQuota(t *testing.T) {
