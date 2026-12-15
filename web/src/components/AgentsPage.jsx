@@ -48,6 +48,12 @@ export function AgentsPage({
   onDismissAgentNotFound,
 }) {
   const [instanceDialogOpen, setInstanceDialogOpen] = useState(false);
+  const [quota, setQuota] = useState(null);
+  useEffect(() => {
+    let live = true;
+    api.getQuota().then((value) => { if (live) setQuota(value); }).catch(() => { if (live) setQuota(null); });
+    return () => { live = false; };
+  }, [instances]);
   const [metricsRows, setMetricsRows] = useState(null);
   useEffect(() => {
     let live = true;
@@ -308,6 +314,7 @@ export function AgentsPage({
             <Plus className="h-4 w-4" /> New instance
           </Button>
         </div>
+        {quota?.limit != null && <p className="mt-2 text-xs text-muted-foreground" aria-live="polite">{quota.used} / {quota.limit} agents{quota.limit === 0 ? ": you can't create agents" : ""}</p>}
       </div>
 
       {createError && (
