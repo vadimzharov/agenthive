@@ -441,6 +441,10 @@ credential's `id`, `name`, `kind` and caller-specific `state` (`available`,
 `notShared` or `deleted`). These are metadata only and never include
 credential values. `notShared` means the credential remains attached and
 does not prevent saving; a deleted credential must be removed before save.
+For admins, `notShared` is judged against both the caller and the agent's
+owner: an owner's personal credential is `available` while editing that
+owner's agent. A credential owned by someone else remains `notShared` unless
+it is shared or otherwise visible to the admin.
 The `volumes` object reports observed persistent claims by role, including
 their claim name, requested size, capacity, StorageClass and whether resize
 is pending.

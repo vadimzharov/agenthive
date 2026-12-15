@@ -103,6 +103,51 @@ func TestCredentialRefsDoNotRepairInvisibleName(t *testing.T) {
 	}
 }
 
+func TestAdminCredentialRefsIncludeAgentOwnerCredentialsOnly(t *testing.T) {
+	metadata := map[string]credentials.CredentialMetadata{
+		"ssh-id":      {ID: "ssh-id", Name: "alice-ssh", Kind: "ssh", Owner: "local:alice"},
+		"env-id":      {ID: "env-id", Name: "alice-env", Kind: "env", Owner: "local:alice"},
+		"file-id":     {ID: "file-id", Name: "alice-file", Kind: "file", Owner: "local:alice"},
+		"registry-id": {ID: "registry-id", Name: "alice-registry", Kind: "registry", Owner: "local:alice"},
+		"other-id":    {ID: "other-id", Name: "other-private", Kind: "env", Owner: "local:bob"},
+		"shared-id":   {ID: "shared-id", Name: "shared", Kind: "env", Owner: "local:bob", Shared: true},
+	}
+	spec := instances.StoredSpec{
+		Owner: "local:alice", SSHCredentialID: "ssh-id",
+		EnvCredentialIDs:   []string{"env-id", "other-id", "shared-id"},
+		EnvCredentialNames: []string{"env-id", "other-id", "shared-id"},
+		FileCredentialIDs:  []string{"file-id"}, FileCredentialNames: []string{"file-id"},
+		DockerConfigCredentialIDs: []string{"registry-id"}, DockerConfigCredentialNames: []string{"registry-id"},
+	}
+	refs := credentialRefsForSpec(spec, metadata, "local:admin", true)
+	want := map[string]instances.CredentialReference{
+		"ssh":       {ID: "ssh-id", Name: "alice-ssh", Kind: "ssh", State: "available"},
+		"env-id":    {ID: "env-id", Name: "alice-env", Kind: "env", State: "available"},
+		"file":      {ID: "file-id", Name: "alice-file", Kind: "file", State: "available"},
+		"registry":  {ID: "registry-id", Name: "alice-registry", Kind: "registry", State: "available"},
+		"other-id":  {ID: "other-id", Name: "other-id", Kind: "env", State: "notShared"},
+		"shared-id": {ID: "shared-id", Name: "shared", Kind: "env", State: "available"},
+	}
+	if len(refs) != len(want) {
+		t.Fatalf("got %d refs, want %d: %#v", len(refs), len(want), refs)
+	}
+	for _, ref := range refs {
+		key := ref.ID
+		if ref.Kind == "ssh" || ref.Kind == "file" || ref.Kind == "registry" {
+			key = ref.Kind
+		}
+		if expected := want[key]; ref != expected {
+			t.Errorf("ref %#v, want %#v", ref, expected)
+		}
+	}
+	userRefs := credentialRefsForSpec(spec, metadata, "local:alice", false)
+	for _, ref := range userRefs {
+		if ref.ID == "env-id" && (ref.State != "available" || ref.Name != "alice-env") {
+			t.Errorf("owner's personal credential ref = %#v", ref)
+		}
+	}
+}
+
 func TestCreateWithEnvCredentialIDsReturnsNameOnGet(t *testing.T) {
 	s := newTestServer(t)
 	ctx := withIdentity(actor.WithRole(actor.With(context.Background(), "local:alice"), "user"), Identity{Subject: "local:alice"}, "user")

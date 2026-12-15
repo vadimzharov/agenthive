@@ -110,6 +110,8 @@ list, the dialog distinguishes a deleted credential from one that's no
 longer shared with you. A deleted credential blocks **Save** until removed.
 A credential that's no longer shared stays attached and doesn't block
 saving; remove it to detach it. The running agent keeps working meanwhile.
+When an admin edits another user's agent, that user's personal credentials
+are recognized as available on their own agent and don't show this note.
 See
 [Missing credentials and skills](create-edit-agent.md#missing-credentials-and-skills).
 
