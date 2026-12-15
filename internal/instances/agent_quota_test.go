@@ -66,6 +66,26 @@ func TestAgentQuotaSettingsRejectDuplicateNormalizedSubjects(t *testing.T) {
 	}
 }
 
+func TestAgentQuotaCountRules(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		spec StoredSpec
+		want bool
+	}{
+		{name: "finished succeeded task", spec: StoredSpec{Mode: "task", TaskStatus: "Succeeded"}},
+		{name: "finished failed task", spec: StoredSpec{Mode: "task", TaskStatus: "Failed"}},
+		{name: "deleting persistent agent", spec: StoredSpec{Mode: "persistent", Deleting: true}},
+		{name: "failed persistent agent", spec: StoredSpec{Mode: "persistent", TaskStatus: "Failed"}, want: true},
+		{name: "running task", spec: StoredSpec{Mode: "task", TaskStatus: "Running"}, want: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := countsAgainstAgentQuota(tc.spec); got != tc.want {
+				t.Fatalf("countsAgainstAgentQuota(%+v) = %t, want %t", tc.spec, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestParallelCreateSerializesAtOwnerQuota(t *testing.T) {
 	p, _ := newReconcileTestProvisioner(t)
 	limit := 2

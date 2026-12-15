@@ -884,15 +884,19 @@ func (p *Provisioner) OwnerAgentUsageByOwner(ctx context.Context) (map[string]in
 	}
 	usage := map[string]int{}
 	for _, spec := range specs {
-		if spec.Mode == "task" && (spec.TaskStatus == "Succeeded" || spec.TaskStatus == "Failed") {
-			continue
-		}
-		if spec.Deleting {
+		if !countsAgainstAgentQuota(spec) {
 			continue
 		}
 		usage[EffectiveOwner(spec.Owner)]++
 	}
 	return usage, nil
+}
+
+func countsAgainstAgentQuota(spec StoredSpec) bool {
+	if spec.Deleting {
+		return false
+	}
+	return spec.Mode != "task" || (spec.TaskStatus != "Succeeded" && spec.TaskStatus != "Failed")
 }
 
 func (p *Provisioner) checkOwnerQuota(ctx context.Context, owner string) error {
