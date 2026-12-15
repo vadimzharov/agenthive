@@ -134,8 +134,8 @@ func (s *Server) routeSensitive(pattern string, level AccessLevel, handler http.
 // Audit: mutating methods (POST/PUT/PATCH/DELETE), sensitive routes,
 // terminal page/WS, browser page/WS, and auth failures (401/403).
 // Do NOT audit plain GET on non-sensitive routes or static assets.
-// Login/logout routes are excluded here because the LocalAuthenticator
-// emits its own audit with the correct target (username) and actor.
+// Login/logout routes are excluded here because the local and OIDC
+// authenticators emit their own records with the correct actor and target.
 func shouldAudit(r *http.Request, sensitiveRead bool, status int) bool {
 	// Skip login/logout — the handler emits its own audit.
 	if r.URL.Path == "/api/auth/login" || r.URL.Path == "/api/auth/logout" {
