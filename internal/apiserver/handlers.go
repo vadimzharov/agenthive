@@ -715,6 +715,33 @@ func (s *Server) handleRestart(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// handleRestartProcess restarts only the agent web process inside a running
+// pod without replacing the pod (#1018). Falls back to 409 when the pod
+// has the old entrypoint, is not a web agent, or has a pending restart.
+func (s *Server) handleRestartProcess(w http.ResponseWriter, r *http.Request) {
+	spec, _, _ := s.instanceFor(w, r)
+	if spec == nil {
+		return
+	}
+	ctx, cancel := detachedContext(r, mutatingHandlerTimeout)
+	defer cancel()
+
+	inst, err := s.provisioner.RestartProcess(ctx, spec.ID)
+	switch {
+	case err == nil:
+		writeJSON(w, http.StatusOK, inst)
+	default:
+		var prun *instances.ProcessRestartUnavailable
+		if errors.As(err, &prun) {
+			writeJSON(w, http.StatusConflict, map[string]string{"error": prun.Error(), "code": "processRestartUnavailable", "reason": prun.Reason})
+		} else if errors.Is(err, instances.ErrNotFound) {
+			writeError(w, http.StatusNotFound, err)
+		} else {
+			writeError(w, http.StatusInternalServerError, err)
+		}
+	}
+}
+
 // handleRerun starts a new run of a finished task-mode instance (issue #194).
 func (s *Server) handleRerun(w http.ResponseWriter, r *http.Request) {
 	spec, _, _ := s.instanceFor(w, r)
