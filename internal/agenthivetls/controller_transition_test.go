@@ -438,7 +438,7 @@ func TestRequestRotationStartsBuiltinSwitchAndRejectsConflicts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(active.Data["tls.crt"]) == string(builtin.Data["tls.crt"]) {
+	if string(active.Data["tls.crt"]) != string(builtin.Data["tls.crt"]) {
 		t.Fatal("active leaf changed before trust publication grace")
 	}
 	if _, reason, err = c.RequestRotation(ctx); err != nil || reason != "switch_in_progress" {
