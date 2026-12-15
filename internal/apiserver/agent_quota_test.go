@@ -62,3 +62,25 @@ func TestGetQuotaReturnsNullForUnlimited(t *testing.T) {
 		t.Fatalf("quota = %+v, want unlimited and 0 used", got)
 	}
 }
+
+func TestCreatePrecheckEnforcesOwnerQuotaAndKeepsErrorText(t *testing.T) {
+	ts := newTestServer(t)
+	settings := instances.NewAgentSettingsStore(ts.k8s, testNS)
+	ts.agentSettings = settings
+	ts.provisioner.SetAgentSettings(settings)
+	zero := 0
+	if err := settings.SetAgentQuotaSettings(context.Background(), instances.AgentQuotaSettings{DefaultLimit: &zero}); err != nil {
+		t.Fatal(err)
+	}
+	id := Identity{Subject: "local:alice", Role: "user", Via: "local"}
+	ctx := withIdentity(actor.WithRole(actor.With(context.Background(), id.Subject), "user"), id, "user")
+	req := httptest.NewRequest(http.MethodPost, "/api/instances/check", strings.NewReader(`{"name":"new-agent","agentType":"claude"}`)).WithContext(ctx)
+	rec := httptest.NewRecorder()
+	ts.handleCheckCreate(rec, req)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("precheck status = %d, want 409: %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "agent quota reached: 0 of 0 agents in use") {
+		t.Fatalf("precheck error = %s", rec.Body.String())
+	}
+}
