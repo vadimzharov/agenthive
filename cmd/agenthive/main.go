@@ -445,7 +445,7 @@ func run() error {
 		return fmt.Errorf("registering internal TLS controller: %w", err)
 	}
 	if tlsEnabled {
-		if _, err := agenthivetls.EnsureSecret(clientset, storeNamespace, tlsManager.Service, tlsManager.ClusterDomain); err != nil {
+		if _, err := agenthivetls.EnsureSecretWithCAValidity(clientset, storeNamespace, tlsManager.Service, tlsManager.ClusterDomain, tlsManager.CAValidity); err != nil {
 			log.Printf("internal TLS unavailable at startup; HTTP remains available: %v", err)
 		} else if builtIn, err := clientset.CoreV1().Secrets(storeNamespace).Get(ctx, agenthivetls.SecretName, metav1.GetOptions{}); err == nil {
 			if _, err := agenthivetls.EnsureActiveSecret(clientset, storeNamespace, builtIn); err != nil {

@@ -107,6 +107,10 @@ func CAExpiry(sec *corev1.Secret) (time.Time, error) {
 
 // EnsureSecret safely creates the Secret once; concurrent starters load the winner.
 func EnsureSecret(client kubernetes.Interface, namespace, service, clusterDomain string) (*corev1.Secret, error) {
+	return EnsureSecretWithCAValidity(client, namespace, service, clusterDomain, CAValidity)
+}
+
+func EnsureSecretWithCAValidity(client kubernetes.Interface, namespace, service, clusterDomain string, caValidity time.Duration) (*corev1.Secret, error) {
 	ctx := context.Background()
 	sec, err := client.CoreV1().Secrets(namespace).Get(ctx, SecretName, metav1.GetOptions{})
 	if err == nil {
@@ -115,7 +119,7 @@ func EnsureSecret(client kubernetes.Interface, namespace, service, clusterDomain
 	if !apierrors.IsNotFound(err) {
 		return nil, fmt.Errorf("get TLS secret: %w", err)
 	}
-	sec, err = Generate(service, namespace, clusterDomain, time.Now())
+	sec, err = GenerateWithCAValidity(service, namespace, clusterDomain, time.Now(), caValidity)
 	if err != nil {
 		return nil, err
 	}

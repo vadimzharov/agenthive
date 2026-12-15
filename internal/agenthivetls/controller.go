@@ -74,7 +74,7 @@ func (c Controller) reconcileLocked(ctx context.Context) {
 	}
 	sec, err := c.Client.CoreV1().Secrets(c.Namespace).Get(ctx, SecretName, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
-		sec, err = EnsureSecret(c.Client, c.Namespace, c.Service, c.ClusterDomain)
+		sec, err = EnsureSecretWithCAValidity(c.Client, c.Namespace, c.Service, c.ClusterDomain, c.caValidity())
 	}
 	if err != nil {
 		log.Printf("internal TLS: reading certificate Secret: %v", err)
@@ -97,6 +97,14 @@ func (c Controller) reconcileLocked(ctx context.Context) {
 				now = c.Now()
 			}
 			if expiryErr == nil && !now.Add(threshold).Before(expiry) {
+				// Persist the current CA before replacing its source Secret. This
+				// seeds durable old-CA state on upgrades predating the switch CM.
+				if state.NewCA != "" {
+					if saveErr := c.saveSwitchState(ctx, state); saveErr != nil {
+						log.Printf("internal TLS: saving pre-rotation state: %v", saveErr)
+						return
+					}
+				}
 				replacement, genErr := GenerateWithCAValidity(c.Service, c.Namespace, c.ClusterDomain, now, c.caValidity())
 				if genErr != nil {
 					log.Printf("internal TLS: generating replacement CA: %v", genErr)
@@ -144,6 +152,11 @@ func (c Controller) RequestRotation(ctx context.Context) (map[string]interface{}
 	}
 	if state.Phase == SwitchOverlap || state.Phase == SwitchRetiring {
 		return nil, "switch_in_progress", nil
+	}
+	if state.NewCA != "" {
+		if err := c.saveSwitchState(ctx, state); err != nil {
+			return nil, "", err
+		}
 	}
 	sec, err := c.Client.CoreV1().Secrets(c.Namespace).Get(ctx, SecretName, metav1.GetOptions{})
 	if err != nil {
