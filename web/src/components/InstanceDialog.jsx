@@ -9,6 +9,7 @@ import { Button } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";
 import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from "./ui/select";
 import { api } from "../lib/api";
+import { quotaLabel } from "../lib/agentQuota.js";
 import { resourcePayload } from "./instance-dialog/resourcePayload";
 import { StepList } from "./InstanceStatus";
 import { CapabilitiesStep } from "./instance-dialog/CapabilitiesStep";
@@ -2326,7 +2327,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
             )}
             {activeStep > 0 && <Button type="button" variant="secondary" onClick={() => goToStep(activeStep - 1)} className="h-9 px-2.5 text-[13px] sm:h-10 sm:px-4 sm:text-sm"><ArrowLeft className="h-3 w-3" /> Back</Button>}
             {activeStep < STEPS.length - 1 && <Button type="button" variant="secondary" onClick={() => goToStep(activeStep + 1)} className="h-9 px-2.5 text-[13px] sm:h-10 sm:px-4 sm:text-sm"><span className="sm:hidden">Next</span><span className="hidden sm:inline">Next: {STEPS[activeStep + 1].label}</span> <ArrowRight className="h-3 w-3" /></Button>}
-            {!editingName && !templateMode && quota?.limit != null && <span className="mr-auto text-xs text-muted-foreground">{quota.used} / {quota.limit} agents{quota.limit === 0 ? ": you can't create agents" : ""}</span>}
+            {!editingName && !templateMode && quotaLabel(quota) && <span className="mr-auto text-xs text-muted-foreground">{quotaLabel(quota)}</span>}
             <Button type="submit" disabled={submitting || !!opencodeJsonError || blocked || (!templateMode && editingName && !hasChanges)} title={blocked ? blockingMessage : !templateMode && editingName && !hasChanges ? "No changes to save" : undefined} className="ml-auto h-9 px-3 text-[13px] sm:ml-0 sm:h-10 sm:px-4 sm:text-sm">
               {submitting
                 ? templateMode ? "Saving…" : editingName
