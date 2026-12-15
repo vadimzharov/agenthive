@@ -23,12 +23,12 @@ func generateCACert(t *testing.T) ([]byte, *rsa.PrivateKey) {
 		t.Fatal(err)
 	}
 	template := &x509.Certificate{
-		SerialNumber:         big.NewInt(1),
-		Subject:              pkix.Name{Organization: []string{"Test CA"}},
-		NotBefore:            time.Now().Add(-time.Hour),
-		NotAfter:             time.Now().Add(time.Hour),
-		KeyUsage:             x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature | x509.KeyUsageCRLSign,
-		IsCA:                 true,
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{Organization: []string{"Test CA"}},
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(time.Hour),
+		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature | x509.KeyUsageCRLSign,
+		IsCA:                  true,
 		BasicConstraintsValid: true,
 	}
 	certDER, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
