@@ -26,6 +26,24 @@ func TestTokenRoundTrip(t *testing.T) {
 	}
 }
 
+func TestCombinedAuthTokenLifetimeUsesSubject(t *testing.T) {
+	key := []byte("test-key-must-be-32-bytes-long!!")
+	for _, tc := range []struct {
+		subject string
+		local   bool
+		want    time.Duration
+	}{{"local:alice", true, ProxyTokenLifetime}, {"local:alice", false, ProxyTokenLifetimeProxyMode}, {"jwt:issuer#alice", true, ProxyTokenLifetimeProxyMode}} {
+		token := mintTokenForIdentity(key, "oidc", "instance", tc.subject, "user", tc.local)
+		claims, err := ValidateProxyToken(key, token)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := time.Until(time.Unix(claims.Expiry, 0)); got < tc.want-time.Second || got > tc.want+time.Second {
+			t.Errorf("subject %q/local %v token lifetime %s, want %s", tc.subject, tc.local, got, tc.want)
+		}
+	}
+}
+
 func TestTokenCompactJSON(t *testing.T) {
 	// Verify the JSON payload uses compact field names (i, s, e).
 	key := []byte("test-key-must-be-32-bytes-long!!")
