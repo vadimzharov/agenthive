@@ -207,7 +207,7 @@ function InternalTLSTile() {
       <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <DialogContent>
           <DialogHeader title="Rotate the in-cluster CA?" />
-          <DialogBody><p className="text-sm text-muted-foreground">AgentHive creates a new CA and serves a certificate from it once every agent namespace has it. Agents trust both CAs until 24 hours after the switch. Programs that read the CA file only once may need a restart after that.</p></DialogBody>
+          <DialogBody><p className="text-sm text-muted-foreground">AgentHive creates a new CA and serves a certificate from it once every agent namespace has it. Agents trust both CAs until 24 hours after the switch. A long-running program that loaded the CA file before the rotation fails once the new certificate is served, and needs a restart.</p></DialogBody>
           <DialogFooter><Button variant="secondary" onClick={() => setConfirmOpen(false)}>Cancel</Button><Button onClick={rotate} disabled={rotating}>{rotating ? "Rotating…" : "Rotate CA"}</Button></DialogFooter>
         </DialogContent>
       </Dialog>

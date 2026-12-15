@@ -832,14 +832,18 @@ one year before it expires. Administrators can also start a rotation from
 **Settings → Internal TLS → Rotate CA**, or with
 `POST /api/settings/internal-tls/rotate`. Both paths publish the old and new
 CAs for five minutes before switching the serving certificate, then retain
-both CAs for 24 hours before retiring the old CA. Programs that read the CA
-file only once may need a restart after the switch. When cert-manager manages
+both CAs for 24 hours before retiring the old CA. Agents that read
+`AGENTHIVE_CA_FILE` for each connection, such as `curl --cacert`, keep working
+throughout. A long-running program that loaded the CA file before the rotation
+started has only the old CA, so its connections fail once the new certificate
+is served (five minutes after publication); restart it, or have it reload the
+file. When cert-manager manages
 the certificate, the route returns `409` (`cert_manager`); cert-manager
 continues to renew it. If the built-in Secret is deleted, AgentHive recreates
 it while retaining the persisted CA in the published trust bundle during the
-recovery overlap. After a CA private key is leaked, rotate the CA; if the old
-CA must stop being trusted before the 24-hour overlap ends, restart agents
-after rotation so they reload the CA file.
+recovery overlap. After a CA private key is leaked, rotate the CA. The old CA
+stays in the agents' trust file for 24 hours after the switch, and this
+version has no way to retire it sooner.
 
 ### Capability namespaces and extensions
 
