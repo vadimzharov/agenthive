@@ -2054,6 +2054,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/instances/{id}/agenthive-access/key:
     get:

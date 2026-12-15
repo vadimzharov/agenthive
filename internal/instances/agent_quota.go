@@ -4,12 +4,15 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
 )
 
 const agentQuotaSettingKey = "global.agentQuota"
+
+var ErrAgentQuotaRead = errors.New("agent quota data could not be read")
 
 // AgentQuotaSettings sets a fleet-wide default and optional owner-specific
 // limits. A nil limit means unlimited; a nil override explicitly clears the

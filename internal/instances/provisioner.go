@@ -905,14 +905,14 @@ func (p *Provisioner) checkOwnerQuota(ctx context.Context, owner string) error {
 	}
 	limit, err := p.agentSettings.EffectiveAgentQuota(ctx, owner)
 	if err != nil {
-		return fmt.Errorf("reading agent quota: %w", err)
+		return fmt.Errorf("%w: reading agent quota settings: %w", ErrAgentQuotaRead, err)
 	}
 	if limit == nil {
 		return nil
 	}
 	used, err := p.OwnerAgentUsage(ctx, owner)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: %w", ErrAgentQuotaRead, err)
 	}
 	if used >= *limit {
 		return &OwnerQuotaLimitError{Used: used, Limit: *limit}

@@ -10,6 +10,8 @@ import (
 
 	"github.com/vadimzharov/agenthive/internal/actor"
 	"github.com/vadimzharov/agenthive/internal/instances"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 func TestAgentQuotaSettingsHandlers(t *testing.T) {
@@ -82,5 +84,27 @@ func TestCreatePrecheckEnforcesOwnerQuotaAndKeepsErrorText(t *testing.T) {
 	}
 	if !strings.Contains(rec.Body.String(), "agent quota reached: 0 of 0 agents in use") {
 		t.Fatalf("precheck error = %s", rec.Body.String())
+	}
+}
+
+func TestCreatePrecheckReportsUnreadableQuotaAsInternalError(t *testing.T) {
+	ts := newTestServer(t)
+	settings := instances.NewAgentSettingsStore(ts.k8s, testNS)
+	ts.agentSettings = settings
+	ts.provisioner.SetAgentSettings(settings)
+	_, err := ts.k8s.CoreV1().ConfigMaps(testNS).Create(context.Background(), &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Name: "agent-settings", Namespace: testNS},
+		Data:       map[string]string{"global.agentQuota": "{"},
+	}, metav1.CreateOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := Identity{Subject: "local:alice", Role: "user", Via: "local"}
+	ctx := withIdentity(actor.WithRole(actor.With(context.Background(), id.Subject), "user"), id, "user")
+	req := httptest.NewRequest(http.MethodPost, "/api/instances/check", strings.NewReader(`{"name":"new-agent","agentType":"claude"}`)).WithContext(ctx)
+	rec := httptest.NewRecorder()
+	ts.handleCheckCreate(rec, req)
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("precheck status = %d, want 500: %s", rec.Code, rec.Body.String())
 	}
 }

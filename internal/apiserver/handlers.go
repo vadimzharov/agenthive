@@ -502,6 +502,8 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 
 	inst, err := s.provisioner.Create(ctx, req, waitRequested(r))
 	switch {
+	case errors.Is(err, instances.ErrAgentQuotaRead):
+		writeError(w, http.StatusInternalServerError, err)
 	case errors.Is(err, instances.ErrAlreadyExists), errors.Is(err, instances.ErrNamespaceTaken), errors.Is(err, instances.ErrSandboxNamespaceExists), errors.Is(err, instances.ErrChildLimit), errors.Is(err, instances.ErrOwnerQuotaLimit), errors.Is(err, instances.ErrDeleting):
 		writeError(w, http.StatusConflict, err)
 	default:
@@ -583,6 +585,8 @@ func (s *Server) handleCheckCreate(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"warnings": warnings.Warnings})
 	case errors.Is(err, instances.ErrAlreadyExists), errors.Is(err, instances.ErrNamespaceTaken), errors.Is(err, instances.ErrSandboxNamespaceExists), errors.Is(err, instances.ErrChildLimit), errors.Is(err, instances.ErrOwnerQuotaLimit), errors.Is(err, instances.ErrDeleting):
 		writeError(w, http.StatusConflict, err)
+	case errors.Is(err, instances.ErrAgentQuotaRead):
+		writeError(w, http.StatusInternalServerError, err)
 	default:
 		var fgErr *instances.FieldGatedError
 		if errors.As(err, &fgErr) {
