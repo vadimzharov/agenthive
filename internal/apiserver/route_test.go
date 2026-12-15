@@ -1377,15 +1377,15 @@ func TestTokenizedPathIgnoresCallerAuthenticator(t *testing.T) {
 		got = identityFromContext(r.Context())
 		w.WriteHeader(http.StatusOK)
 	})
-	token := MintProxyToken(s.proxyTokenKey, "inst-test", "local:alice")
+	token := MintProxyToken(s.proxyTokenKey, "inst-test", "none:")
 
 	rec := httptest.NewRecorder()
 	s.mux.ServeHTTP(rec, httptest.NewRequest("GET", "/api/instances/foo/terminal/t/"+token+"/token", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("valid token, no caller credential: status = %d, want 200", rec.Code)
 	}
-	if got.Subject != "local:alice" || got.Via != "proxy-token" {
-		t.Fatalf("identity = %+v, want subject local:alice via proxy-token", got)
+	if got.Subject != "none:" || got.Via != "proxy-token" {
+		t.Fatalf("identity = %+v, want subject none: via proxy-token", got)
 	}
 	if ra.calls != 0 {
 		t.Fatalf("caller authenticator consulted %d times on a tokenized path, want 0", ra.calls)
