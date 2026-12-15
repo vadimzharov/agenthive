@@ -1525,6 +1525,7 @@ npmRegistry: ""
 # Definition-backed values used by the generic agent workload.
 agent:
   image: { repository: opencode, tag: latest }
+  extraPath: []
   user: { name: opencode, home: /home/opencode }
   paths: { config: /home/opencode/.config/opencode, data: /home/opencode/.local/share/opencode, uploads: /home/opencode/.local/share/opencode/agenthive-uploads, skills: /home/opencode/.config/opencode/skills, skillsMount: folder }
   env: []

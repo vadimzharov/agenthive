@@ -3,9 +3,10 @@ import { Card } from "../ui/card";
 import { Input } from "../ui/input";
 import { Field } from "../ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
+import { baseToolboxSourceValue } from "./recipeLogic.js";
 
 export function BaseToolboxPanel({ recipe, toolboxCatalog, credentials, buildHistory, onChange }) {
-  const source = recipe.baseToolbox?.source ?? "builtin";
+  const source = baseToolboxSourceValue(recipe.baseToolbox?.source);
   const entry = toolboxCatalog.find((item) => item.name === recipe.baseToolbox?.catalogEntry);
   const builtByThisRecipe =
     entry?.sourceBuild &&

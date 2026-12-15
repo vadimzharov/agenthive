@@ -87,7 +87,10 @@ at a time.
 
 The **Builds** tab lists recent builds by recipe, tag, status, starter, start
 time, and duration. Open a row to see its build page, with the current status
-and streamed **Build logs**. While it is running, **Cancel build** stops it.
+and streamed **Build logs**. The page retries when logs are not ready yet or
+the stream disconnects, and replaces its display with the complete log when
+it reconnects. Logs are available while the build's Kubernetes Job is kept
+for 24 hours. While it is running, **Cancel build** stops it.
 After it finishes, choose **Build again** to repeat it or **Open recipe** to
 edit the Dockerfile. When a failure identifies a Dockerfile line, **Open
 recipe** jumps to that line.
@@ -95,8 +98,11 @@ recipe** jumps to that line.
 ![A finished build page with the tag and digest references, its actions, and the build logs](../images/images-build-page.png)
 
 After a successful build, the page shows the image reference by tag and by
-digest, each with a copy action. **Add to toolbox catalog** adds the built
-image for agents created later. It does not change the default toolbox or
+digest, each with a copy action. **Add to toolbox images** adds the built
+image for agents created later. The Builds list offers the same action on
+each succeeded build and marks builds already in the catalog. Names are
+prefilled from the recipe and tag, with a suffix when needed to keep them
+unique. It does not change the default toolbox or
 agents that already exist. To use it, select its catalog entry on the
 Toolbox row when creating an agent.
 

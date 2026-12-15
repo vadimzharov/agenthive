@@ -4,6 +4,7 @@ import { Card } from "../ui/card";
 import { ConfirmDialog } from "../ui/confirm-dialog";
 import { api } from "../../lib/api";
 import { agentOverridePayload, buildDigestReference, buildOwnerLabel, buildTagReference, dockerfileLineFromError, formatBuildDuration } from "./buildLogic.js";
+import { followBuildLogs } from "./buildLogs.js";
 
 const ACTIVE = new Set(["Pending", "Running"]);
 
@@ -17,40 +18,31 @@ export function BuildPage({ id, onBack, onBuildAgain, onOpenRecipe, onAddToCatal
   const [overrideBusy, setOverrideBusy] = useState(false);
   const logBox = useRef(null);
   const pinnedToBottom = useRef(true);
+  const buildStatus = useRef("");
 
   useEffect(() => {
     let disposed = false;
     let controller;
+    buildStatus.current = "Pending";
     async function refreshBuild() {
       try {
         const next = await api.getImageBuild(id);
-        if (!disposed) setBuild(next);
+        if (!disposed) {
+          buildStatus.current = next.status;
+          setBuild(next);
+        }
       } catch (err) { if (!disposed) setError(err.message); }
     }
     refreshBuild();
     const poll = setInterval(refreshBuild, 2000);
-    async function streamLogs() {
-      controller = new AbortController();
-      try {
-        const response = await fetch(`/api/images/builds/${encodeURIComponent(id)}/logs?follow=true`, { signal: controller.signal });
-        if (!response.ok) {
-          const body = await response.json().catch(() => ({}));
-          if (!disposed) setLogMessage(body.error || "Build logs are unavailable.");
-          return;
-        }
-        const reader = response.body.getReader();
-        const decoder = new TextDecoder();
-        while (!disposed) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          const chunk = decoder.decode(value, { stream: true });
-          setLogs((previous) => previous + chunk);
-        }
-      } catch (err) {
-        if (!disposed && err.name !== "AbortError") setLogMessage(err.message);
-      }
-    }
-    streamLogs();
+    controller = new AbortController();
+    followBuildLogs({
+      id,
+      isActive: () => ACTIVE.has(buildStatus.current),
+      onLogs: setLogs,
+      onMessage: setLogMessage,
+      signal: controller.signal,
+    });
     return () => { disposed = true; clearInterval(poll); controller?.abort(); };
   }, [id]);
 
@@ -105,7 +97,7 @@ export function BuildPage({ id, onBack, onBuildAgain, onOpenRecipe, onAddToCatal
           {build.status === "Succeeded" && <>
             <Button variant="secondary" onClick={() => copy(tagRef)}>Copy tag reference</Button>
             {digestRef && <Button variant="secondary" onClick={() => copy(digestRef)}>Copy digest reference</Button>}
-            <Button variant="secondary" onClick={() => onAddToCatalog(build)}>Add to toolbox catalog</Button>
+            <Button variant="secondary" onClick={() => onAddToCatalog(build)}>Add to toolbox images</Button>
             {build.definitionID && build.reference?.includes("@sha256:") && <Button onClick={useAsOverride} disabled={overrideBusy}>{overrideBusy ? "Saving…" : `Use for ${build.definitionID}`}</Button>}
           </>}
         </div>

@@ -5,6 +5,7 @@
 import { effectiveOwner } from "./owner.js";
 
 const VALID_FILTERS = ["all", "shared", "personal"];
+const VALID_KINDS = ["all", "ssh", "env", "file", "registry"];
 
 // Base key; the full key is "<base>.<subject>" so different users don't
 // collide.  subject is the effectiveOwner-normalized value (e.g. "local:alice",
@@ -37,6 +38,29 @@ export function writeCredentialFilter(subject, filter, storage = globalThis.loca
   }
 }
 
+export function credentialKindFilterKey(subject) {
+  return `agenthive.credentials.kindFilter.${effectiveOwner(subject)}`;
+}
+
+export function readCredentialKindFilter(subject, storage = globalThis.localStorage) {
+  try {
+    const value = storage?.getItem(credentialKindFilterKey(subject));
+    if (value && VALID_KINDS.includes(value)) return value;
+  } catch {
+    // Storage may be unavailable.
+  }
+  return "all";
+}
+
+export function writeCredentialKindFilter(subject, filter, storage = globalThis.localStorage) {
+  if (!VALID_KINDS.includes(filter)) return;
+  try {
+    storage?.setItem(credentialKindFilterKey(subject), filter);
+  } catch {
+    // Storage may be unavailable.
+  }
+}
+
 // Filter an array of credential objects by access scope.  "shared" keeps
 // only credentials where shared === true.  "personal" keeps only credentials
 // where shared !== true (including credentials owned by other users that an
@@ -47,4 +71,13 @@ export function filterCredentials(creds, accessFilter) {
   }
   const wantShared = accessFilter === "shared";
   return creds.filter((c) => Boolean(c.shared) === wantShared);
+}
+
+export function filterCredentialsByKind(creds, kindFilter) {
+  if (kindFilter === "all" || !VALID_KINDS.includes(kindFilter)) return creds;
+  return creds.filter((credential) => credential.kind === kindFilter);
+}
+
+export function filterCredentialsByAccessAndKind(creds, accessFilter, kindFilter) {
+  return filterCredentialsByKind(filterCredentials(creds, accessFilter), kindFilter);
 }

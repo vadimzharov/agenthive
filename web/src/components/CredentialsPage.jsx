@@ -13,8 +13,10 @@ import { DOCS } from "../lib/docsLinks";
 import { effectiveOwner, ownerLabel } from "../lib/owner";
 import { insertPastedRows, parseEnvPaste, serializeEnvRows, validateEnvRows } from "../lib/credentialEnv";
 import {
-  filterCredentials,
+  filterCredentialsByAccessAndKind,
+  readCredentialKindFilter,
   readCredentialFilter,
+  writeCredentialKindFilter,
   writeCredentialFilter,
 } from "../lib/credentialsFilter";
 
@@ -22,6 +24,8 @@ const EMPTY_SSH_FORM = { name: "", description: "", sshPrivateKey: "", sshPublic
 const EMPTY_ENV_FORM = { name: "", description: "", envValuesRaw: "" };
 const EMPTY_REGISTRY_FORM = { name: "", description: "", registryServer: "", registryUsername: "", registryPassword: "" };
 const EMPTY_FILE_FORM = { name: "", fileName: "", contentBase64: "", description: "", envVar: "" };
+
+const CREDENTIAL_KIND_FILTERS = [["all", "All"], ["ssh", "SSH"], ["env", "Env"], ["file", "File"], ["registry", "Registry"]];
 
 export function CredentialsPage({ user, authMode }) {
   const [creds, setCreds] = useState([]);
@@ -39,6 +43,7 @@ export function CredentialsPage({ user, authMode }) {
   const [accessFilter, setAccessFilter] = useState(() =>
     readCredentialFilter(user?.subject),
   );
+  const [kindFilter, setKindFilter] = useState(() => readCredentialKindFilter(user?.subject));
   const isAdmin = user?.role === "admin";
   const showOwners = !!authMode && authMode !== "none" && isAdmin;
   const canManage = (credential) => isAdmin || effectiveOwner(credential.owner) === effectiveOwner(user?.subject);
@@ -172,11 +177,16 @@ export function CredentialsPage({ user, authMode }) {
     await refresh();
   }
 
-  const filteredCreds = filterCredentials(creds, accessFilter);
+  const filteredCreds = filterCredentialsByAccessAndKind(creds, accessFilter, kindFilter);
 
   function setAccessFilterValue(value) {
     setAccessFilter(value);
     writeCredentialFilter(user?.subject, value);
+  }
+
+  function setKindFilterValue(value) {
+    setKindFilter(value);
+    writeCredentialKindFilter(user?.subject, value);
   }
 
   return (
@@ -207,26 +217,50 @@ export function CredentialsPage({ user, authMode }) {
       {error && <p role="status" className="text-sm text-destructive mb-3">{error}</p>}
       {notice && <p role="status" className="text-sm text-emerald-600 mb-3">{notice}</p>}
 
-      <div className="flex items-center gap-2 mb-3">
-        <label className="text-sm text-muted-foreground">Access</label>
-        <div className="flex rounded-md border border-border overflow-hidden" role="radiogroup" aria-label="Filter credentials by access">
-          {["all", "shared", "personal"].map((value) => (
-            <button
-              key={value}
-              type="button"
-              role="radio"
-              aria-checked={accessFilter === value}
-              onClick={() => setAccessFilterValue(value)}
-              className={
-                "px-3 py-1 text-sm font-medium cursor-pointer " +
-                (accessFilter === value
-                  ? "bg-accent text-accent-foreground"
-                  : "text-muted-foreground hover:bg-muted")
-              }
-            >
-              {value.charAt(0).toUpperCase() + value.slice(1)}
-            </button>
-          ))}
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2 mb-3">
+        <div className="flex items-center gap-2">
+          <label className="text-sm text-muted-foreground">Access</label>
+          <div className="flex rounded-md border border-border overflow-hidden" role="radiogroup" aria-label="Filter credentials by access">
+            {["all", "shared", "personal"].map((value) => (
+              <button
+                key={value}
+                type="button"
+                role="radio"
+                aria-checked={accessFilter === value}
+                onClick={() => setAccessFilterValue(value)}
+                className={
+                  "px-3 py-1 text-sm font-medium cursor-pointer " +
+                  (accessFilter === value
+                    ? "bg-accent text-accent-foreground"
+                    : "text-muted-foreground hover:bg-muted")
+                }
+              >
+                {value.charAt(0).toUpperCase() + value.slice(1)}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <label className="text-sm text-muted-foreground">Kind</label>
+          <div className="flex rounded-md border border-border overflow-hidden" role="radiogroup" aria-label="Filter credentials by kind">
+            {CREDENTIAL_KIND_FILTERS.map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                role="radio"
+                aria-checked={kindFilter === value}
+                onClick={() => setKindFilterValue(value)}
+                className={
+                  "px-3 py-1 text-sm font-medium cursor-pointer " +
+                  (kindFilter === value
+                    ? "bg-accent text-accent-foreground"
+                    : "text-muted-foreground hover:bg-muted")
+                }
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -253,9 +287,7 @@ export function CredentialsPage({ user, authMode }) {
             ) : filteredCreds.length === 0 ? (
               <Tr>
                 <Td colSpan={(showOwners ? 7 : 6) + (isAdmin ? 1 : 0)} className="text-muted-foreground">
-                  {accessFilter === "shared"
-                    ? "No shared credentials."
-                    : "No personal credentials."}
+                  No credentials match these filters.
                 </Td>
               </Tr>
             ) : (

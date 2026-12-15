@@ -214,6 +214,11 @@ from (tini, tmux, ttyd, and the CLIs), toolbox or not, and the label of
 the Hive map's TOOLS hex. A new runtime image reaches an instance when it's
 next created or edited. Its **Pull credential** field works the same way.
 
+For image-based agent definitions, the editor also has **Extra PATH entries**
+for CLI directories outside standard locations. See
+[Create your own agent](create-your-own-agent.md#start-from-a-built-in-definition)
+for the field's behavior and validation rules.
+
 The **Pull credential** field is also available for capability images in fleet
 settings and for extension images. The picker lists registry credentials
 owned by an admin: your own when you are an admin, credentials created while

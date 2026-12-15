@@ -219,6 +219,10 @@ func (p *Provisioner) buildAgentValuesWithResources(ctx context.Context, spec St
 			interactive = map[string]interface{}{"kind": "terminal", "command": shellCommand(x.Command), "terminal": nil}
 		}
 	}
+	taskCommand := ""
+	if s.Task != nil {
+		taskCommand = shellCommand(s.Task.Command)
+	}
 	// #958: resolve the per-definition image override here, before the npm flow branches.
 	// npm definitions (#640): an init container installs the pinned CLI onto
 	// the data volume; its bin/ goes on PATH. The pod runs the base image.
@@ -266,9 +270,10 @@ func (p *Provisioner) buildAgentValuesWithResources(ctx context.Context, spec St
 		"user":  map[string]interface{}{"name": s.User.Name, "home": s.User.Home},
 		"paths": map[string]interface{}{"config": s.Paths.Config, "data": s.Paths.Data, "uploads": s.Paths.Uploads, "skills": s.Paths.Skills, "skillsMount": s.Paths.SkillsMount},
 		"env":   env, "llm": llm, "files": files, "interactive": interactive,
-		"task": map[string]interface{}{"command": shellCommand(s.Task.Command)}, "setupScript": s.Setup,
-		"cli":    cli,
-		"cliBin": cliBin,
+		"task": map[string]interface{}{"command": taskCommand}, "setupScript": s.Setup,
+		"cli":       cli,
+		"cliBin":    cliBin,
+		"extraPath": stringsToInterfaces(s.Install.ExtraPath),
 	}
 	if len(resources.Requests) > 0 || len(resources.Limits) > 0 {
 		resourceValues := map[string]interface{}{}

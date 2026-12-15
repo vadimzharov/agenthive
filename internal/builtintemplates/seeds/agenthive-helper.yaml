@@ -13,6 +13,7 @@ spec:
       toolbox:
         image: Minimal
       agenthive-docs: {}
+      terminal: {}
   parameters:
     - field: credentials
       needs:

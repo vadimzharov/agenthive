@@ -1111,7 +1111,7 @@ paths:
       x-agenthive-access-level: admin
       x-agenthive-read-only-api-key-allowed: false
       summary: Stream build logs while the Job exists
-      description: Logs expire when Kubernetes removes the build Job. Set follow=false for a snapshot.
+      description: Logs expire when Kubernetes removes the build Job. During Pending or Running, a 409 response with code build_not_started means the log stream is not ready yet. Set follow=false for a snapshot.
       tags: [Images]
       security: [{cookieAuth: []}, {apiKeyAuth: []}]
       parameters:
@@ -1127,6 +1127,7 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {description: Not found}
+        "409": {description: Build is Pending or Running and its log stream has not started yet. The JSON response includes code build_not_started.}
   /api/images/builds/{id}/cancel:
     post:
       operationId: cancelImageBuild
@@ -7017,6 +7018,13 @@ components:
             pullCredential:
               type: string
               description: Optional ID of an eligible registry credential; see pullCandidates on GET /api/credentials.
+            extraPath:
+              type: array
+              maxItems: 10
+              description: Absolute directories appended after the agent CLI bins and before system directories in PATH and AGENTHIVE_PATH.
+              items:
+                type: string
+                maxLength: 256
       additionalProperties: true
     AgentDefinitionCatalogEntry:
       type: object

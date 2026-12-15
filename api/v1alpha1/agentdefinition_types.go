@@ -62,6 +62,13 @@ type AgentInstallSpec struct {
 	PullCredential string        `json:"pullCredential,omitempty"`
 	NPM            *AgentNPMSpec `json:"npm,omitempty"`
 	BaseImage      string        `json:"baseImage,omitempty"`
+	// ExtraPath adds directories after AgentHive's CLI bins and before system directories.
+	// +listType=atomic
+	// +kubebuilder:validation:MaxItems=10
+	// +kubebuilder:validation:items:MaxLength=256
+	// +kubebuilder:validation:items:Pattern="^/[^:\\s$`]*$"
+	// +kubebuilder:validation:items:XValidation:rule="!self.split('/').exists(p, p == '..')",message="path must not contain '..' segments"
+	ExtraPath []string `json:"extraPath,omitempty"`
 }
 type AgentNPMSpec struct {
 	// +kubebuilder:validation:MinLength=1
