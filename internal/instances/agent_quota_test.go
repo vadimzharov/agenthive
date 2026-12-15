@@ -161,6 +161,22 @@ func TestAdminCreateIsUnlimited(t *testing.T) {
 	}
 }
 
+func TestTemplatePreflightDoesNotConsumeOwnerQuota(t *testing.T) {
+	p, _ := newReconcileTestProvisioner(t)
+	zero := 0
+	if err := p.agentSettings.SetAgentQuotaSettings(context.Background(), AgentQuotaSettings{DefaultLimit: &zero}); err != nil {
+		t.Fatal(err)
+	}
+	ctx := actor.WithRole(WithActor(context.Background(), "local:alice"), "user")
+	req := CreateRequest{Name: "template-check", AgentType: "claude"}
+	if _, err := p.CheckCreateAvailable(ctx, req); !errors.Is(err, ErrOwnerQuotaLimit) {
+		t.Fatalf("ordinary preflight error = %v, want owner quota limit", err)
+	}
+	if _, err := p.CheckCreateAvailableForTemplate(ctx, req); err != nil {
+		t.Fatalf("template preflight at quota limit failed: %v", err)
+	}
+}
+
 func TestUserChildCreateUsesOwnerQuota(t *testing.T) {
 	p, _ := newReconcileTestProvisioner(t)
 	limit := 1

@@ -1267,7 +1267,19 @@ func validateCreateSandboxNamespace(requested string) error {
 // there (Store.Reserve), just later than the user would like. Namespace
 // collisions no longer need a pre-flight: namespaces are random.
 func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateRequest) (checkCreateWarnings, error) {
-	if actor.RoleFrom(ctx) != "admin" {
+	return p.checkCreateAvailable(ctx, req, true)
+}
+
+// CheckCreateAvailableForTemplate validates a saved template's create
+// settings without requiring the owner to have an available agent slot.
+// Saving a template does not create an agent; its eventual deployment still
+// goes through CheckCreateAvailable and Create with quota enforcement.
+func (p *Provisioner) CheckCreateAvailableForTemplate(ctx context.Context, req CreateRequest) (checkCreateWarnings, error) {
+	return p.checkCreateAvailable(ctx, req, false)
+}
+
+func (p *Provisioner) checkCreateAvailable(ctx context.Context, req CreateRequest, checkQuota bool) (checkCreateWarnings, error) {
+	if checkQuota && actor.RoleFrom(ctx) != "admin" {
 		if err := p.checkOwnerQuota(ctx, EffectiveOwner(ActorFrom(ctx))); err != nil {
 			return checkCreateWarnings{}, err
 		}
