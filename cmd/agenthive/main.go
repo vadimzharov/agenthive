@@ -75,6 +75,13 @@ func main() {
 }
 
 func run() error {
+	rotationPolicy, rotationPolicySet, rotationPolicyErr := agenthivetls.ReadRotationPolicy(os.LookupEnv)
+	if rotationPolicyErr != nil {
+		return rotationPolicyErr
+	}
+	if rotationPolicySet {
+		log.Printf("internal TLS: test-only rotation timing overrides are enabled")
+	}
 	// Validate auth mode first, before any cluster client or controller setup.
 	authModeEnv := os.Getenv("AGENTHIVE_AUTH_MODE")
 	authMode := apiserver.AuthMode(authModeEnv)
@@ -431,8 +438,9 @@ func run() error {
 	var tlsServer *http.Server
 	var tlsCertMu sync.RWMutex
 	var tlsCert *tls.Certificate
-	tlsManager := agenthivetls.Controller{Client: clientset, Dynamic: dyn, Namespace: storeNamespace, Service: envOr("AGENTHIVE_SERVICE_NAME", "agenthive"), ClusterDomain: envOr("AGENTHIVE_CLUSTER_DOMAIN", "cluster.local"), Enabled: tlsEnabled, CertManagerEnabled: strings.EqualFold(os.Getenv("AGENTHIVE_INTERNAL_TLS_CERT_MANAGER"), "true"), CAConfigMap: caConfigMap, CASecret: caSecret, CAKey: os.Getenv("AGENTHIVE_INTERNAL_TLS_CA_KEY"), GracePeriod: durationEnv("AGENTHIVE_INTERNAL_TLS_SWITCH_GRACE", agenthivetls.SwitchGracePeriod), RetireAfter: durationEnv("AGENTHIVE_INTERNAL_TLS_SWITCH_RETIRE", agenthivetls.SwitchRetireAfter)}
+	tlsManager := agenthivetls.Controller{Client: clientset, Dynamic: dyn, Namespace: storeNamespace, Service: envOr("AGENTHIVE_SERVICE_NAME", "agenthive"), ClusterDomain: envOr("AGENTHIVE_CLUSTER_DOMAIN", "cluster.local"), Enabled: tlsEnabled, CertManagerEnabled: strings.EqualFold(os.Getenv("AGENTHIVE_INTERNAL_TLS_CERT_MANAGER"), "true"), CAConfigMap: caConfigMap, CASecret: caSecret, CAKey: os.Getenv("AGENTHIVE_INTERNAL_TLS_CA_KEY"), GracePeriod: rotationPolicy.Grace, RetireAfter: rotationPolicy.Retire, CAValidity: rotationPolicy.CAValidity, RenewBefore: rotationPolicy.RenewBefore}
 	srv.SetInternalTLSStatus(tlsManager.Status)
+	srv.SetInternalTLSRotation(tlsManager.RequestRotation)
 	if err := mgr.Add(internalTLSRunnable{controller: tlsManager}); err != nil {
 		return fmt.Errorf("registering internal TLS controller: %w", err)
 	}

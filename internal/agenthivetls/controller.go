@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"sync"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -30,6 +31,8 @@ type Controller struct {
 	CAConfigMap, CASecret, CAKey      string
 	Dynamic                           dynamic.Interface
 	GracePeriod, RetireAfter          time.Duration
+	CAValidity, RenewBefore           time.Duration
+	mu                                *sync.Mutex
 	Now                               func() time.Time
 	statusReason                      string
 }
@@ -49,6 +52,22 @@ func (c Controller) Start(ctx context.Context) {
 }
 
 func (c Controller) reconcile(ctx context.Context) {
+	lock := c.mutex()
+	lock.Lock()
+	defer lock.Unlock()
+	c.reconcileLocked(ctx)
+}
+
+var controllerFallbackMu sync.Mutex
+
+func (c Controller) mutex() *sync.Mutex {
+	if c.mu != nil {
+		return c.mu
+	}
+	return &controllerFallbackMu
+}
+
+func (c Controller) reconcileLocked(ctx context.Context) {
 	if !c.Enabled {
 		c.removePublished(ctx)
 		return
@@ -60,6 +79,36 @@ func (c Controller) reconcile(ctx context.Context) {
 	if err != nil {
 		log.Printf("internal TLS: reading certificate Secret: %v", err)
 		return
+	}
+	if !c.CertManagerEnabled {
+		state, stateErr := c.loadSwitchState(ctx, nil)
+		if stateErr != nil {
+			log.Printf("internal TLS: reading rotation state: %v", stateErr)
+			return
+		}
+		if state.Phase == "" {
+			state.Phase = SwitchStable
+		}
+		if state.Phase == SwitchStable {
+			expiry, expiryErr := CAExpiry(sec)
+			threshold := c.renewBefore()
+			now := time.Now()
+			if c.Now != nil {
+				now = c.Now()
+			}
+			if expiryErr == nil && !now.Add(threshold).Before(expiry) {
+				if genErr != nil {
+					log.Printf("internal TLS: generating replacement CA: %v", genErr)
+					return
+				}
+				replacement.ResourceVersion = sec.ResourceVersion
+				if _, genErr = c.Client.CoreV1().Secrets(c.Namespace).Update(ctx, replacement, metav1.UpdateOptions{}); genErr != nil {
+					log.Printf("internal TLS: saving replacement CA: %v", genErr)
+					return
+				}
+				sec = replacement
+			}
+		}
 	}
 	if LeafNeedsRenewal(sec, time.Now()) {
 		if err = RenewLeaf(sec, c.Service, c.Namespace, c.ClusterDomain, time.Now()); err == nil {
@@ -77,6 +126,55 @@ func (c Controller) reconcile(ctx context.Context) {
 	if err = c.reconcileActive(ctx, sec); err != nil {
 		log.Printf("internal TLS: certificate transition: %v", err)
 	}
+}
+
+// RequestRotation persists a replacement built-in CA. Reconcile owns the
+// trust publication and serving transition after this atomic Secret update.
+func (c Controller) RequestRotation(ctx context.Context) (map[string]interface{}, string, error) {
+	lock := c.mutex()
+	lock.Lock()
+	defer lock.Unlock()
+	if c.CertManagerEnabled {
+		return nil, "cert_manager", nil
+	}
+	state, err := c.loadSwitchState(ctx, nil)
+	if err != nil {
+		return nil, "", err
+	}
+	if state.Phase == SwitchOverlap || state.Phase == SwitchRetiring {
+		return nil, "switch_in_progress", nil
+	}
+	sec, err := c.Client.CoreV1().Secrets(c.Namespace).Get(ctx, SecretName, metav1.GetOptions{})
+	if err != nil {
+		return nil, "", err
+	}
+	now := time.Now()
+	if c.Now != nil {
+		now = c.Now()
+	}
+	replacement, err := GenerateWithCAValidity(c.Service, c.Namespace, c.ClusterDomain, now, c.caValidity())
+	if err != nil {
+		return nil, "", err
+	}
+	replacement.ResourceVersion = sec.ResourceVersion
+	if _, err = c.Client.CoreV1().Secrets(c.Namespace).Update(ctx, replacement, metav1.UpdateOptions{}); err != nil {
+		return nil, "", err
+	}
+	c.reconcileLocked(ctx)
+	return c.Status(ctx), "", nil
+}
+
+func (c Controller) caValidity() time.Duration {
+	if c.CAValidity > 0 {
+		return c.CAValidity
+	}
+	return CAValidity
+}
+func (c Controller) renewBefore() time.Duration {
+	if c.RenewBefore > 0 {
+		return c.RenewBefore
+	}
+	return 365 * 24 * time.Hour
 }
 
 const switchStateName = "agenthive-internal-tls-switch"
@@ -315,7 +413,22 @@ func (c Controller) Status(ctx context.Context) map[string]interface{} {
 	if phase == string(SwitchOverlap) {
 		activeCA = d["oldCA"]
 	}
-	return map[string]interface{}{"mode": mode, "ready": d["reason"] == "", "reason": d["reason"], "phase": phase, "activeSource": source, "activeSecret": activeSecret, "activeCAFingerprint": BundleHash([]byte(activeCA)), "oldCAFingerprint": BundleHash([]byte(d["oldCA"])), "newCAFingerprint": BundleHash([]byte(d["newCA"])), "startedAt": timeString(started), "publishedAt": timeString(published), "retireAt": retireAt}
+	caExpiresAt, automaticRotationAt, unavailable := "", "", ""
+	if !c.CertManagerEnabled {
+		if builtin, getErr := c.Client.CoreV1().Secrets(c.Namespace).Get(ctx, SecretName, metav1.GetOptions{}); getErr == nil {
+			if expiry, expiryErr := CAExpiry(builtin); expiryErr == nil {
+				caExpiresAt = expiry.Format(time.RFC3339Nano)
+				automaticRotationAt = expiry.Add(-c.renewBefore()).Format(time.RFC3339Nano)
+			}
+		}
+	} else {
+		unavailable = "cert_manager"
+	}
+	inProgress := phase == string(SwitchOverlap) || phase == string(SwitchRetiring)
+	if inProgress {
+		unavailable = "switch_in_progress"
+	}
+	return map[string]interface{}{"mode": mode, "ready": d["reason"] == "", "reason": d["reason"], "phase": phase, "activeSource": source, "activeSecret": activeSecret, "activeCAFingerprint": BundleHash([]byte(activeCA)), "oldCAFingerprint": BundleHash([]byte(d["oldCA"])), "newCAFingerprint": BundleHash([]byte(d["newCA"])), "startedAt": timeString(started), "publishedAt": timeString(published), "retireAt": retireAt, "caExpiresAt": caExpiresAt, "automaticRotationAt": automaticRotationAt, "switchInProgress": inProgress, "rotationAvailable": unavailable == "", "rotationUnavailableReason": unavailable}
 }
 
 func timeString(t time.Time) string {

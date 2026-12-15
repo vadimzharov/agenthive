@@ -887,6 +887,31 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
+  /api/settings/internal-tls/rotate:
+    post:
+      operationId: rotateInternalTLSCA
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Rotate the built-in internal TLS CA
+      description: Queues a built-in CA replacement. Returns 409 when cert-manager is configured or a CA switch is already in progress. The normal trust overlap and retirement periods apply.
+      tags: [Settings]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "202":
+          description: Replacement CA persisted; transition status.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/InternalTLSStatus"}
+        "409":
+          description: Rotation is unavailable.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+
   /api/images/recipes:
     get:
       operationId: listImageRecipes
@@ -7974,7 +7999,12 @@ components:
         startedAt: {type: string}
         publishedAt: {type: string}
         retireAt: {type: string}
-      required: [mode, ready, reason, phase, activeSource, activeSecret, activeCAFingerprint, oldCAFingerprint, newCAFingerprint, startedAt, publishedAt, retireAt]
+        caExpiresAt: {type: string}
+        automaticRotationAt: {type: string}
+        switchInProgress: {type: boolean}
+        rotationAvailable: {type: boolean}
+        rotationUnavailableReason: {type: string, enum: ["", switch_in_progress, cert_manager]}
+      required: [mode, ready, reason, phase, activeSource, activeSecret, activeCAFingerprint, oldCAFingerprint, newCAFingerprint, startedAt, publishedAt, retireAt, caExpiresAt, automaticRotationAt, switchInProgress, rotationAvailable, rotationUnavailableReason]
 
     BaseToolbox:
       type: object

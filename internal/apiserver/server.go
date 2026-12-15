@@ -96,6 +96,7 @@ type Server struct {
 	proxyTokenKey     []byte
 	openAPISpecJSON   string
 	internalTLSStatus func(context.Context) map[string]interface{}
+	internalTLSRotate func(context.Context) (map[string]interface{}, string, error)
 
 	// Cached webauth session cookies for each instance's browser
 	// sidecar, keyed by instance name -- see browser.go.
@@ -391,6 +392,7 @@ func (s *Server) routes() {
 	s.route("GET /api/settings/api-key-expiry", admin, s.handleGetAPIKeyExpirySettings)
 	s.route("PUT /api/settings/api-key-expiry", admin, s.handleSetAPIKeyExpirySettings)
 	s.route("GET /api/settings/internal-tls-status", admin, s.handleGetInternalTLSStatus)
+	s.route("POST /api/settings/internal-tls/rotate", admin, s.handleRotateInternalTLS)
 	s.route("GET /api/metrics/status", user, s.handleMetricsStatus)
 	s.route("GET /api/metrics/summary", userFiltered, s.handleMetricsSummary)
 
@@ -652,6 +654,28 @@ func (s *Server) handleAuthConfig(w http.ResponseWriter, _ *http.Request) {
 // SetInternalTLSStatus provides the read-only internal TLS controller state.
 func (s *Server) SetInternalTLSStatus(status func(context.Context) map[string]interface{}) {
 	s.internalTLSStatus = status
+}
+
+// SetInternalTLSRotation configures the audited administrative CA rotation action.
+func (s *Server) SetInternalTLSRotation(rotate func(context.Context) (map[string]interface{}, string, error)) {
+	s.internalTLSRotate = rotate
+}
+
+func (s *Server) handleRotateInternalTLS(w http.ResponseWriter, r *http.Request) {
+	if s.internalTLSRotate == nil {
+		writeError(w, http.StatusServiceUnavailable, errors.New("internal TLS rotation is unavailable"))
+		return
+	}
+	status, reason, err := s.internalTLSRotate(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	if reason != "" {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "rotation_unavailable", "reason": reason})
+		return
+	}
+	writeJSON(w, http.StatusAccepted, status)
 }
 
 func (s *Server) handleGetInternalTLSStatus(w http.ResponseWriter, r *http.Request) {
