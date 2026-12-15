@@ -636,7 +636,7 @@ Attach [credentials](credentials.md) from your library:
 |---|---|---|
 | **SSH deploy key** | Clone (and push) repositories. The selector shows "NEEDED TO CLONE YOUR REPOSITORIES" when you added any. | This step |
 | **Environment secrets** | Variables in the agent's environment, e.g. `LLM_API_KEY`, `ANTHROPIC_API_KEY`, `GH_TOKEN`. **Add env secret** attaches another. | This step |
-| **Files** | Up to five files, mounted read-only at `/etc/agenthive/files/<file name>`. If a file credential has an environment variable, its value is the file's path. | This step |
+| **Files** | Up to five files, mounted read-only at `/etc/agenthive/files/<file name>`. Use **Add file** to search and filter your files by All, Mine or Shared. If a file credential has an environment variable, its value is the file's path. | This step |
 | **Registry credentials** | Registry logins for Docker build pushes (persistent agents). | Capabilities → Docker build → **Configure** |
 
 Values are write-only: the dialog shows names, never values. An attached
@@ -661,10 +661,14 @@ the environment variables AgentHive manages, including reserved names.
 
 ![A file credential attached in the Credentials step](../images/new-instance-files.png)
 
-Attach a file credential when a tool needs a file such as a kubeconfig. The
-file is available read-only at `/etc/agenthive/files/<file name>` in the
-agent's containers. If you set an environment variable on the credential,
-AgentHive sets it to that path (for example, `KUBECONFIG`).
+Attach up to five file credentials when tools need files such as a kubeconfig.
+Select **Add file** to search by credential name, file name, environment
+variable or description, and filter the list to **All**, **Mine** or
+**Shared**. Each row shows the credential name, file name, environment
+variable and description. The files are available read-only at
+`/etc/agenthive/files/<file name>` in the agent's containers. If you set an
+environment variable on a credential, AgentHive sets it to that path (for
+example, `KUBECONFIG`).
 
 **Kubernetes sandbox:** if you set `KUBECONFIG`, tools such as `kubectl` use
 that file instead of the sandbox service account. Remove `KUBECONFIG` when
