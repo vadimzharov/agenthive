@@ -32,6 +32,7 @@ nav:
       - Templates: use/templates.md
       - Credentials, repositories and saved configs: use/credentials.md
       - Webhooks: use/webhooks.md
+      - Use from a local coding agent: use/local-coding-agent.md
       - External URLs: use/external-urls.md
       - Capabilities:
           - Overview: use/capabilities/index.md

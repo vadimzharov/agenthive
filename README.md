@@ -116,6 +116,9 @@ can queue tasks too, alongside your interactive session.
 - **AgentHive access**: let an agent create task or persistent child agents,
   follow their work, and clean them up. Children are linked to the parent,
   limited per parent, and deleted with it.
+- **Local coding agent skill**: drive AgentHive from a coding agent on your
+  own machine with a personal API key. See the
+  [local coding agent guide](https://vadimzharov.github.io/agenthive/use/local-coding-agent/).
 - **Node scheduling**: let admins allow users to place each agent on a
   dedicated node pool using node labels and tolerations.
 - **Telegram notifications**: let an agent send messages and files to a
