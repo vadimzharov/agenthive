@@ -67,6 +67,43 @@ func TestAgentHiveChartProxyModeFails(t *testing.T) {
 	}
 }
 
+func TestAgentHiveChartLocalAccountsAlongsideOIDC(t *testing.T) {
+	auth := map[string]any{
+		"mode":  "oidc",
+		"local": map[string]any{"enabled": true, "usersSecret": "local-users"},
+		"oidc":  map[string]any{"issuerURL": "https://idp.example", "clientID": "hive", "existingSecret": "oidc-secret", "redirectURL": "https://hive.example/api/auth/oidc/callback"},
+	}
+	out, err := renderAgentHiveChart(t, auth)
+	if err != nil {
+		t.Fatalf("OIDC plus local accounts without OIDC admin mapping should render: %v", err)
+	}
+	deployment := out["agenthive/templates/deployment.yaml"]
+	if !strings.Contains(deployment, "name: AGENTHIVE_LOCAL_AUTH_ENABLED") || !strings.Contains(deployment, "name: AGENTHIVE_LOCAL_USERS_SECRET") {
+		t.Fatalf("deployment lacks local auth settings:\n%s", deployment)
+	}
+	role := out["agenthive/templates/role.yaml"]
+	if !strings.Contains(role, "resourceNames: [local-users]") {
+		t.Fatalf("role does not grant read access to the configured users Secret:\n%s", role)
+	}
+}
+
+func TestAgentHiveChartLocalAccountsFailRules(t *testing.T) {
+	for _, mode := range []string{"none", "proxy"} {
+		auth := map[string]any{"mode": mode, "local": map[string]any{"enabled": true}}
+		if mode == "proxy" {
+			auth["proxy"] = map[string]any{"trust": "sharedSecret", "sharedSecret": map[string]any{"existingSecret": "proxy-secret"}, "adminUsers": []any{"admin"}}
+		}
+		_, err := renderAgentHiveChart(t, auth)
+		if err == nil || !strings.Contains(err.Error(), "auth.local.enabled can only be used") {
+			t.Errorf("mode %s: err = %v, want local mode validation failure", mode, err)
+		}
+	}
+	auth := map[string]any{"mode": "oidc", "oidc": map[string]any{"issuerURL": "https://idp.example", "clientID": "hive", "existingSecret": "oidc-secret", "redirectURL": "https://hive.example/api/auth/oidc/callback"}}
+	if _, err := renderAgentHiveChart(t, auth); err == nil || !strings.Contains(err.Error(), "at least one of auth.adminGroups or auth.adminUsers") {
+		t.Errorf("OIDC without local accounts: err = %v, want admin mapping failure", err)
+	}
+}
+
 func TestAgentHiveChartProxyNetworkPolicy(t *testing.T) {
 	a := proxyJWTAuth()
 	// One peer = ingress-nginx's controller pods IN the ingress-nginx namespace (AND).
