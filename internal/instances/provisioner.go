@@ -73,6 +73,7 @@ type Provisioner struct {
 	instanceKeys             *apikeys.Store
 	instanceKeyAudit         func(context.Context, string, StoredSpec, string, string, error)
 	childCreateLocks         sync.Map
+	ownerQuotaLocks          sync.Map
 	parentDeletes            sync.Map
 	// extensionRenderer builds podadditions for extension capabilities
 	// from AgentCapability CRs (issue #325). Nil if not set.
@@ -122,6 +123,7 @@ func (p *Provisioner) invalidateInstanceList() {
 }
 
 var ErrChildLimit = errors.New("concurrent child limit reached")
+var ErrOwnerQuotaLimit = errors.New("owner agent quota reached")
 
 func (p *Provisioner) SetInstanceKeyStore(store *apikeys.Store) { p.instanceKeys = store }
 
@@ -379,6 +381,16 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag, err = p.agentSettings.resolveToolboxCatalogName(ctx, req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag)
 	if err != nil {
 		return nil, err
+	}
+	owner := EffectiveOwner(ActorFrom(ctx))
+	if actor.RoleFrom(ctx) != "admin" {
+		// Always acquire the owner quota lock before the parent child lock.
+		// This is the global lock order for create paths.
+		releaseQuota := p.lockOwnerQuota(owner)
+		defer releaseQuota()
+		if err := p.checkOwnerQuota(ctx, owner); err != nil {
+			return nil, err
+		}
 	}
 	if err := p.validateCreateNodeScheduling(ctx, req); err != nil {
 		return nil, err
@@ -836,6 +848,59 @@ func (p *Provisioner) lockChildCreate(ctx context.Context, parentID string) (fun
 	return lock, nil
 }
 
+func (p *Provisioner) lockOwnerQuota(owner string) func() {
+	value, _ := p.ownerQuotaLocks.LoadOrStore(owner, &sync.Mutex{})
+	lock := value.(*sync.Mutex)
+	lock.Lock()
+	return lock.Unlock
+}
+
+func (p *Provisioner) OwnerAgentUsage(ctx context.Context, owner string) (int, error) {
+	specs, err := p.store.List(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("counting owner agents: %w", err)
+	}
+	count := 0
+	for _, spec := range specs {
+		if EffectiveOwner(spec.Owner) != EffectiveOwner(owner) {
+			continue
+		}
+		if spec.Mode == "task" && (spec.TaskStatus == "Succeeded" || spec.TaskStatus == "Failed") {
+			continue
+		}
+		cr, err := p.store.GetCR(ctx, spec.ID)
+		if apierrors.IsNotFound(err) || (err == nil && cr.DeletionTimestamp != nil) {
+			continue
+		}
+		if err != nil {
+			return 0, fmt.Errorf("checking owner agent deletion state: %w", err)
+		}
+		count++
+	}
+	return count, nil
+}
+
+func (p *Provisioner) checkOwnerQuota(ctx context.Context, owner string) error {
+	if p.agentSettings == nil {
+		return nil
+	}
+	limit, err := p.agentSettings.EffectiveAgentQuota(ctx, owner)
+	if err != nil {
+		return fmt.Errorf("reading agent quota: %w", err)
+	}
+	if limit == nil {
+		return nil
+	}
+	used, err := p.OwnerAgentUsage(ctx, owner)
+	if err != nil {
+		return err
+	}
+	if used >= *limit {
+		return fmt.Errorf("%w: agent quota reached: %d of %d agents in use", ErrOwnerQuotaLimit, used, *limit)
+	}
+	return nil
+}
+
 func (p *Provisioner) lockChildMutations(parentID string) func() {
 	lockValue, _ := p.childCreateLocks.LoadOrStore(parentID, &sync.Mutex{})
 	lock := lockValue.(*sync.Mutex)
@@ -1183,6 +1248,11 @@ func validateCreateSandboxNamespace(requested string) error {
 // there (Store.Reserve), just later than the user would like. Namespace
 // collisions no longer need a pre-flight: namespaces are random.
 func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateRequest) (checkCreateWarnings, error) {
+	if actor.RoleFrom(ctx) != "admin" {
+		if err := p.checkOwnerQuota(ctx, EffectiveOwner(ActorFrom(ctx))); err != nil {
+			return checkCreateWarnings{}, err
+		}
+	}
 	var err error
 	req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag, err = p.agentSettings.resolveToolboxCatalogName(ctx, req.Capabilities, req.ToolsImageRepository, req.ToolsImageTag)
 	if err != nil {
