@@ -463,7 +463,7 @@ func TestAutomaticRotationDoesNotRepeatDuringSwitch(t *testing.T) {
 	if _, err := EnsureActiveSecret(client, "control", old); err != nil {
 		t.Fatal(err)
 	}
-	c := Controller{Client: client, Namespace: "control", Service: "agenthive", ClusterDomain: "cluster.local", Enabled: true, CAValidity: 10 * time.Minute, RenewBefore: 2 * time.Minute, GracePeriod: time.Second, RetireAfter: time.Hour, Now: func() time.Time { return now }}
+	c := Controller{Client: client, Namespace: "control", Service: "agenthive", ClusterDomain: "cluster.local", Enabled: true, CAValidity: 10 * time.Minute, RenewBefore: 10 * time.Minute, GracePeriod: time.Second, RetireAfter: time.Hour, Now: func() time.Time { return now }}
 	c.reconcile(ctx)
 	rotated, err := client.CoreV1().Secrets("control").Get(ctx, SecretName, metav1.GetOptions{})
 	if err != nil {
@@ -475,6 +475,11 @@ func TestAutomaticRotationDoesNotRepeatDuringSwitch(t *testing.T) {
 		t.Fatalf("expected overlap, got %v %#v", err, state)
 	}
 	now = now.Add(3 * time.Minute)
+	c.reconcile(ctx)
+	state, err = client.CoreV1().ConfigMaps("control").Get(ctx, switchStateName, metav1.GetOptions{})
+	if err != nil || state.Data["phase"] != string(SwitchRetiring) {
+		t.Fatalf("expected retirement phase, got %v %#v", err, state)
+	}
 	c.reconcile(ctx)
 	rotated, _ = client.CoreV1().Secrets("control").Get(ctx, SecretName, metav1.GetOptions{})
 	if got := BundleHash(rotated.Data["ca.crt"]); got != firstHash {
