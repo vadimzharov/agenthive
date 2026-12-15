@@ -283,3 +283,91 @@ func TestAgentHiveChartNetworkPolicyAccessPeerIsProxyOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestAgentHiveChartOIDCCABundle(t *testing.T) {
+	// With caBundleKey set: env var and volume mount should be present.
+	authWithBundle := map[string]any{
+		"mode": "oidc",
+		"oidc": map[string]any{
+			"issuerURL":      "https://idp.example",
+			"clientID":       "hive",
+			"existingSecret": "oidc-secret",
+			"redirectURL":    "https://hive.example/api/auth/oidc/callback",
+			"caBundleKey":    "ca.crt",
+		},
+		"adminUsers": []any{"admin@example.com"},
+	}
+	out, err := renderAgentHiveChart(t, authWithBundle)
+	if err != nil {
+		t.Fatalf("OIDC with caBundleKey should render: %v", err)
+	}
+	deployment := out["agenthive/templates/deployment.yaml"]
+	var deploy appsv1.Deployment
+	if err := yaml.Unmarshal([]byte(deployment), &deploy); err != nil {
+		t.Fatalf("unmarshal deployment: %v", err)
+	}
+	envs := map[string]string{}
+	for _, env := range deploy.Spec.Template.Spec.Containers[0].Env {
+		envs[env.Name] = env.Value
+	}
+	if envs["AGENTHIVE_OIDC_CA_BUNDLE_FILE"] != "/var/run/secrets/agenthive-oidc/caBundle" {
+		t.Fatalf("CA bundle env = %q, want /var/run/secrets/agenthive-oidc/caBundle", envs["AGENTHIVE_OIDC_CA_BUNDLE_FILE"])
+	}
+	// Check that the volume mounts the caBundle key.
+	foundCA := false
+	for _, vol := range deploy.Spec.Template.Spec.Volumes {
+		if vol.Name == "oidc-client-secret" && vol.Secret != nil {
+			for _, item := range vol.Secret.Items {
+				if item.Key == "ca.crt" && item.Path == "caBundle" {
+					foundCA = true
+				}
+			}
+		}
+	}
+	if !foundCA {
+		t.Fatal("oidc-client-secret volume should mount ca.crt as caBundle")
+	}
+	// Check that no SSL_CERT_FILE or SSL_CERT_DIR env vars are set.
+	for _, name := range []string{"SSL_CERT_FILE", "SSL_CERT_DIR"} {
+		if _, ok := envs[name]; ok {
+			t.Fatalf("should not set %s", name)
+		}
+	}
+
+	// Without caBundleKey: env var and volume mount should be absent.
+	authNoBundle := map[string]any{
+		"mode": "oidc",
+		"oidc": map[string]any{
+			"issuerURL":      "https://idp.example",
+			"clientID":       "hive",
+			"existingSecret": "oidc-secret",
+			"redirectURL":    "https://hive.example/api/auth/oidc/callback",
+		},
+		"adminUsers": []any{"admin@example.com"},
+	}
+	out2, err := renderAgentHiveChart(t, authNoBundle)
+	if err != nil {
+		t.Fatalf("OIDC without caBundleKey should render: %v", err)
+	}
+	var deploy2 appsv1.Deployment
+	if err := yaml.Unmarshal([]byte(out2["agenthive/templates/deployment.yaml"]), &deploy2); err != nil {
+		t.Fatalf("unmarshal deployment: %v", err)
+	}
+	envs2 := map[string]string{}
+	for _, env := range deploy2.Spec.Template.Spec.Containers[0].Env {
+		envs2[env.Name] = env.Value
+	}
+	if _, ok := envs2["AGENTHIVE_OIDC_CA_BUNDLE_FILE"]; ok {
+		t.Fatal("CA bundle env should not be set when caBundleKey is empty")
+	}
+	// Check that the volume does not mount the caBundle key.
+	for _, vol := range deploy2.Spec.Template.Spec.Volumes {
+		if vol.Name == "oidc-client-secret" && vol.Secret != nil {
+			for _, item := range vol.Secret.Items {
+				if item.Path == "caBundle" {
+					t.Fatal("should not mount caBundle key when caBundleKey is empty")
+				}
+			}
+		}
+	}
+}

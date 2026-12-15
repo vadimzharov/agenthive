@@ -64,6 +64,12 @@ not treat OIDC access restrictions as applying to them.
     rate-limited attempts record the target as `{"kind":"user","name":"<username>"}`
     with an empty actor and the appropriate status (`401` or `429`). The
     password never appears in audit output or in the `log` stream.
+- **OIDC auth audit.** Successful callback sign-in and OIDC logout produce
+  audit lines with the resolved identity (`via: oidc`). Callback failures
+  record the `signin_error` reason code, such as `expired`, `provider_error`,
+  or `not_allowed`; the provider's error details are kept out of the audit
+  record. Authorization codes, state, nonce, ID tokens, and cookies are
+  never recorded.
 - **Local auth requires HTTPS** (or `kubectl port-forward` to `localhost`).
     The session cookie is marked `Secure`, so it will not be sent over
     plain HTTP. Without HTTPS the cookie is never delivered and login

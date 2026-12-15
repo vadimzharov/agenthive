@@ -263,6 +263,7 @@ func (s *Server) SetProxyAuth(pa Authenticator) {
 }
 
 func (s *Server) SetOIDCAuth(oa *OIDCAuthenticator) {
+	oa.SetAuditLogger(s.auditLogger)
 	s.oidcAuth = oa
 	s.authMode = AuthModeOIDC
 	s.authenticator = oa

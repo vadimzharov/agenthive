@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -12,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -40,6 +43,7 @@ type OIDCConfig struct {
 	AdminUsers           []string
 	AllowedGroups        []string
 	AllowedEmailDomains  []string
+	CABundleFile         string
 }
 
 type OIDCAuthenticator struct {
@@ -47,9 +51,11 @@ type OIDCAuthenticator struct {
 	oauth          oauth2.Config
 	verifier       *oidc.IDTokenVerifier
 	endSessionURL  string
+	audit          *AuditLogger
 	sessionKey     []byte
 	discoveryMu    sync.RWMutex
 	discoveryReady bool
+	httpClient     *http.Client
 }
 
 type oidcState struct {
@@ -66,6 +72,26 @@ func isLocalHostname(host string) bool {
 	}
 	ip := net.ParseIP(host)
 	return ip != nil && ip.IsLoopback()
+}
+
+func buildOIDCClient(bundleFile string) (*http.Client, error) {
+	if bundleFile == "" {
+		return nil, nil
+	}
+	data, err := os.ReadFile(bundleFile)
+	if err != nil {
+		return nil, fmt.Errorf("reading OIDC CA bundle %s: %w", bundleFile, err)
+	}
+	pool, err := x509.SystemCertPool()
+	if err != nil {
+		pool = x509.NewCertPool()
+	}
+	if !pool.AppendCertsFromPEM(data) {
+		return nil, fmt.Errorf("OIDC CA bundle %s contains no PEM certificates", bundleFile)
+	}
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.TLSClientConfig = &tls.Config{RootCAs: pool}
+	return &http.Client{Transport: transport}, nil
 }
 
 func NewOIDCAuthenticator(ctx context.Context, config OIDCConfig, sessionKey []byte) (*OIDCAuthenticator, error) {
@@ -101,6 +127,10 @@ func NewOIDCAuthenticator(ctx context.Context, config OIDCConfig, sessionKey []b
 	if !config.LocalAccountsEnabled && len(config.AdminGroups) == 0 && len(config.AdminUsers) == 0 {
 		return nil, errors.New("auth.oidc.adminGroups or auth.oidc.adminUsers must contain at least one administrator")
 	}
+	httpClient, err := buildOIDCClient(config.CABundleFile)
+	if err != nil {
+		return nil, err
+	}
 	auth := &OIDCAuthenticator{
 		config: config,
 		oauth: oauth2.Config{
@@ -110,6 +140,7 @@ func NewOIDCAuthenticator(ctx context.Context, config OIDCConfig, sessionKey []b
 			Scopes:       config.Scopes,
 		},
 		sessionKey: sessionKey,
+		httpClient: httpClient,
 	}
 	go auth.discoverWithBackoff(ctx)
 	return auth, nil
@@ -140,7 +171,11 @@ func (a *OIDCAuthenticator) discoverWithBackoff(ctx context.Context) {
 }
 
 func (a *OIDCAuthenticator) discover(ctx context.Context) error {
-	provider, err := oidc.NewProvider(ctx, a.config.IssuerURL)
+	ctx2 := ctx
+	if a.httpClient != nil {
+		ctx2 = oidc.ClientContext(ctx, a.httpClient)
+	}
+	provider, err := oidc.NewProvider(ctx2, a.config.IssuerURL)
 	if err != nil {
 		return fmt.Errorf("OIDC discovery failed: %w", err)
 	}
@@ -176,9 +211,12 @@ func (a *OIDCAuthenticator) Auth(r *http.Request) (Identity, error) {
 	return a.verifySession(cookie.Value)
 }
 
+// SetAuditLogger enables audit records for OIDC sign-in and sign-out.
+func (a *OIDCAuthenticator) SetAuditLogger(audit *AuditLogger) { a.audit = audit }
+
 func (a *OIDCAuthenticator) HandleLogin(w http.ResponseWriter, r *http.Request) {
 	if _, _, _, ready := a.discoverySnapshot(); !ready {
-		a.callbackErrorCode(w, "unavailable", "The identity provider can't be reached right now.", "", "", "")
+		a.callbackErrorCode(w, r, "unavailable", "The identity provider can't be reached right now.", "", "", "")
 		return
 	}
 	state, err := randomURLToken(32)
@@ -207,7 +245,7 @@ func (a *OIDCAuthenticator) HandleCallback(w http.ResponseWriter, r *http.Reques
 	clearOIDCStateCookie(w)
 	oauth, verifier, _, ready := a.discoverySnapshot()
 	if !ready {
-		a.callbackErrorCode(w, "unavailable", "The identity provider can't be reached right now.", "", "", "")
+		a.callbackErrorCode(w, r, "unavailable", "The identity provider can't be reached right now.", "", "", "")
 		return
 	}
 	if providerErr := r.URL.Query().Get("error"); providerErr != "" {
@@ -216,58 +254,60 @@ func (a *OIDCAuthenticator) HandleCallback(w http.ResponseWriter, r *http.Reques
 		if providerDescription != "" {
 			reason += " " + providerDescription
 		}
-		a.callbackErrorCode(w, "provider_error", reason, providerErr, providerDescription, "")
+		a.callbackErrorCode(w, r, "provider_error", reason, providerErr, providerDescription, "")
 		return
 	}
 	stateCookie, err := r.Cookie(oidcStateCookie)
 	if err != nil {
-		a.callbackErrorCode(w, "expired", "Sign-in expired or could not be verified.", "", "", "")
+		a.callbackErrorCode(w, r, "expired", "Sign-in expired or could not be verified.", "", "", "")
 		return
 	}
 	flow, err := a.verifyState(stateCookie.Value)
 	if err != nil || subtle.ConstantTimeCompare([]byte(flow.State), []byte(r.URL.Query().Get("state"))) != 1 {
-		a.callbackErrorCode(w, "expired", "Sign-in expired or could not be verified.", "", "", "")
+		a.callbackErrorCode(w, r, "expired", "Sign-in expired or could not be verified.", "", "", "")
 		return
 	}
 	code := r.URL.Query().Get("code")
 	if code == "" {
-		a.callbackErrorCode(w, "failed", "The identity provider did not return an authorization code.", "", "", "")
+		a.callbackErrorCode(w, r, "failed", "The identity provider did not return an authorization code.", "", "", "")
 		return
 	}
-	client := oauth2.NewClient(r.Context(), nil)
-	ctx := context.WithValue(r.Context(), oauth2.HTTPClient, client)
+	ctx := r.Context()
+	if a.httpClient != nil {
+		ctx = context.WithValue(ctx, oauth2.HTTPClient, a.httpClient)
+	}
 	token, err := oauth.Exchange(ctx, code, oauth2.VerifierOption(flow.Verifier))
 	if err != nil {
-		a.callbackErrorCode(w, "failed", "The authorization code could not be exchanged.", "", "", "")
+		a.callbackErrorCode(w, r, "failed", "The authorization code could not be exchanged.", "", "", "")
 		return
 	}
 	rawIDToken, ok := token.Extra("id_token").(string)
 	if !ok || rawIDToken == "" {
-		a.callbackErrorCode(w, "failed", "The identity provider did not return an ID token.", "", "", "")
+		a.callbackErrorCode(w, r, "failed", "The identity provider did not return an ID token.", "", "", "")
 		return
 	}
-	idToken, err := verifier.Verify(r.Context(), rawIDToken)
+	idToken, err := verifier.Verify(ctx, rawIDToken)
 	if err != nil {
-		a.callbackErrorCode(w, "failed", "The ID token could not be verified.", "", "", "")
+		a.callbackErrorCode(w, r, "failed", "The ID token could not be verified.", "", "", "")
 		return
 	}
 	if subtle.ConstantTimeCompare([]byte(idToken.Nonce), []byte(flow.Nonce)) != 1 {
-		a.callbackErrorCode(w, "expired", "Sign-in expired or could not be verified.", "", "", idToken.Subject)
+		a.callbackErrorCode(w, r, "expired", "Sign-in expired or could not be verified.", "", "", idToken.Subject)
 		return
 	}
 	var claims map[string]interface{}
 	if err := idToken.Claims(&claims); err != nil {
-		a.callbackErrorCode(w, "failed", "The ID token claims could not be read.", "", "", idToken.Subject)
+		a.callbackErrorCode(w, r, "failed", "The ID token claims could not be read.", "", "", idToken.Subject)
 		return
 	}
 	identity, allowed := a.identityFromClaims(claims)
 	if !allowed {
-		a.callbackErrorCode(w, "not_allowed", "Your account is not allowed to sign in to this AgentHive installation.", "", "", getStringClaim(claims, a.config.Claims.Subject))
+		a.callbackErrorCode(w, r, "not_allowed", "Your account is not allowed to sign in to this AgentHive installation.", "", "", getStringClaim(claims, a.config.Claims.Subject))
 		return
 	}
 	cookieValue, err := a.mintSession(identity)
 	if err != nil {
-		a.callbackErrorCode(w, "failed", "Could not create a sign-in session.", "", "", "")
+		a.callbackErrorCode(w, r, "failed", "Could not create a sign-in session.", "", "", getStringClaim(claims, a.config.Claims.Subject))
 		return
 	}
 	http.SetCookie(w, &http.Cookie{Name: "agenthive-session", Value: cookieValue, Path: "/", MaxAge: int(a.config.SessionTTL.Seconds()), HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
@@ -278,10 +318,17 @@ func (a *OIDCAuthenticator) HandleCallback(w http.ResponseWriter, r *http.Reques
 	if returnPath == "" {
 		returnPath = "/"
 	}
+	a.emitAudit(r, identity, http.StatusFound, "", identity.Subject)
 	http.Redirect(w, r, returnPath, http.StatusFound)
 }
 
 func (a *OIDCAuthenticator) HandleLogout(w http.ResponseWriter, r *http.Request) {
+	id := identityFromContext(r.Context())
+	if id.Subject == "" {
+		if cookie, err := r.Cookie("agenthive-session"); err == nil && sessionType(cookie.Value, a.sessionKey) != "local" {
+			id, _ = a.verifySession(cookie.Value)
+		}
+	}
 	clearSessionCookie(w)
 	clearOIDCIDTokenCookie(w)
 	logoutURL := ""
@@ -305,6 +352,21 @@ func (a *OIDCAuthenticator) HandleLogout(w http.ResponseWriter, r *http.Request)
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"logoutURL": logoutURL})
+	a.emitAudit(r, id, http.StatusOK, "", id.Subject)
+}
+
+func (a *OIDCAuthenticator) emitAudit(r *http.Request, id Identity, status int, reason, targetSubject string) {
+	if a.audit == nil {
+		return
+	}
+	rec := AuditRecord{RequestID: requestIDFromContext(r.Context()), Client: r.RemoteAddr, Action: r.Method + " /api/auth/" + strings.TrimPrefix(r.URL.Path, "/api/auth/"), Status: status, Reason: reason}
+	if id.Subject != "" {
+		rec.Actor.Subject, rec.Actor.Role, rec.Actor.Via = id.Subject, id.Role, "oidc"
+	}
+	if targetSubject != "" {
+		rec.Target.Kind, rec.Target.Name = "user", targetSubject
+	}
+	a.audit.Log(rec)
 }
 
 func (a *OIDCAuthenticator) identityFromClaims(claims map[string]interface{}) (Identity, bool) {
@@ -361,8 +423,13 @@ func (a *OIDCAuthenticator) RoleForSubject(subject string) (string, bool) {
 	return "user", true
 }
 
-func (a *OIDCAuthenticator) callbackErrorCode(w http.ResponseWriter, code, reason, providerCode, providerDescription, subject string) {
+func (a *OIDCAuthenticator) callbackErrorCode(w http.ResponseWriter, r *http.Request, code, reason, providerCode, providerDescription, subject string) {
 	log.Printf("oidc: sign-in refused sub=%q reason=%q error=%q error_description=%q", subject, reason, providerCode, providerDescription)
+	targetSubject := ""
+	if subject != "" {
+		targetSubject = "jwt:" + a.config.IssuerURL + "#" + subject
+	}
+	a.emitAudit(r, Identity{}, http.StatusFound, code, targetSubject)
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Location", "/?signin_error="+code)
 	w.WriteHeader(http.StatusFound)

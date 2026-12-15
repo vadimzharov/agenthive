@@ -284,6 +284,10 @@ spec:
               value: {{ join "," ($auth.adminGroups | default $proxy.adminGroups | default list) | quote }}
             - name: AGENTHIVE_OIDC_ADMIN_USERS
               value: {{ join "," ($auth.adminUsers | default $proxy.adminUsers | default list) | quote }}
+            {{- if $oidc.caBundleKey }}
+            - name: AGENTHIVE_OIDC_CA_BUNDLE_FILE
+              value: /var/run/secrets/agenthive-oidc/caBundle
+            {{- end }}
             {{- end }}
           securityContext:
             allowPrivilegeEscalation: false
@@ -337,6 +341,10 @@ spec:
             items:
               - key: clientSecret
                 path: clientSecret
+              {{- if $oidc.caBundleKey }}
+              - key: {{ $oidc.caBundleKey | quote }}
+                path: caBundle
+              {{- end }}
         {{- end }}
         {{- if $metrics.enabled }}
         - name: metrics
