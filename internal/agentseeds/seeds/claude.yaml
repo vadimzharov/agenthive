@@ -12,8 +12,8 @@ spec:
     # postinstall (install.cjs) places the native binary: keep scripts on.
     npm:
       package: "@anthropic-ai/claude-code"
-      version: "2.1.347"
-      integrity: "sha512-+0F1CvWmu5Rdo3tQdp7VdIOksVmgmFeUYgQwncRtxwmFfJ6ZzNaajEw738TXZyKoLzC8BimuZYYqN7JGIpyOGw=="
+      version: "2.1.348"
+      integrity: "sha512-k21/BPgQ1JIJCwVS19sMIf5s5dXYMkbNZC0KFYbGu4BMZxG96jyIOFpLOaGnlPFenXK5DKayWLW1Oc4zissufw=="
       bin: claude
     baseImage: node:22-alpine
   user: {name: claude, home: /home/claude}
