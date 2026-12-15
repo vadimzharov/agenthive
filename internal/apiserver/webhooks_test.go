@@ -320,6 +320,17 @@ func TestWebhookTemplateCreateFailureStatus(t *testing.T) {
 	}
 }
 
+func TestWebhookOwnerQuotaCreateFailureIsRetryableAndPreservesReason(t *testing.T) {
+	err := &instances.OwnerQuotaLimitError{Used: 2, Limit: 2}
+	status, reason := webhookTemplateCreateFailure(err)
+	if status != http.StatusServiceUnavailable {
+		t.Fatalf("status=%d want=%d", status, http.StatusServiceUnavailable)
+	}
+	if reason != "agent quota reached: 2 of 2 agents in use" {
+		t.Fatalf("reason=%q", reason)
+	}
+}
+
 func TestWebhookCapacityCountsRecentStartsWhenReaderIsStale(t *testing.T) {
 	now := time.Now()
 	// The uncached list has not observed the instance from the first start yet.
