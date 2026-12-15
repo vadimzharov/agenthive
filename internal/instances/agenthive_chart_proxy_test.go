@@ -117,6 +117,51 @@ func containsVerb(verbs []string, want string) bool {
 	return false
 }
 
+func TestAgentHiveChartLocalAuthSettingsByMode(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		auth       map[string]any
+		wantLocal  bool
+		wantSecret bool
+	}{
+		{name: "local", auth: map[string]any{"mode": "local", "local": map[string]any{"usersSecret": "local-users"}}, wantSecret: true},
+		{name: "oidc only", auth: map[string]any{"mode": "oidc", "local": map[string]any{"enabled": false}, "oidc": map[string]any{"issuerURL": "https://idp.example", "clientID": "hive", "existingSecret": "oidc-secret", "redirectURL": "https://hive.example/callback"}, "adminUsers": []any{"admin"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := renderAgentHiveChart(t, tc.auth)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var deploy appsv1.Deployment
+			if err := yaml.Unmarshal([]byte(out["agenthive/templates/deployment.yaml"]), &deploy); err != nil {
+				t.Fatal(err)
+			}
+			envs := map[string]string{}
+			for _, env := range deploy.Spec.Template.Spec.Containers[0].Env {
+				envs[env.Name] = env.Value
+			}
+			_, hasEnabled := envs["AGENTHIVE_LOCAL_AUTH_ENABLED"]
+			_, hasUsers := envs["AGENTHIVE_LOCAL_USERS_SECRET"]
+			if hasEnabled != tc.wantLocal || hasUsers != tc.wantSecret {
+				t.Fatalf("local env presence enabled=%v users=%v, want %v/%v", hasEnabled, hasUsers, tc.wantLocal, tc.wantSecret)
+			}
+			var role rbacv1.Role
+			if err := yaml.Unmarshal([]byte(out["agenthive/templates/role.yaml"]), &role); err != nil {
+				t.Fatal(err)
+			}
+			secretRule := false
+			for _, rule := range role.Rules {
+				if len(rule.Resources) > 0 && rule.Resources[0] == "secrets" {
+					secretRule = true
+				}
+			}
+			if secretRule != tc.wantSecret {
+				t.Fatalf("users Secret RBAC present=%v, want %v", secretRule, tc.wantSecret)
+			}
+		})
+	}
+}
+
 func TestAgentHiveChartLocalAccountsFailRules(t *testing.T) {
 	for _, mode := range []string{"none", "proxy"} {
 		auth := map[string]any{"mode": mode, "local": map[string]any{"enabled": true}}
