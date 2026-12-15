@@ -1,6 +1,7 @@
 package apiserver
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
@@ -17,6 +18,128 @@ import (
 
 	jose "github.com/go-jose/go-jose/v4"
 )
+
+func readAuditRecords(t *testing.T, data string) []AuditRecord {
+	t.Helper()
+	var records []AuditRecord
+	for _, line := range strings.Split(strings.TrimSpace(data), "\n") {
+		if line == "" {
+			continue
+		}
+		var record AuditRecord
+		if err := json.Unmarshal([]byte(line), &record); err != nil {
+			t.Fatalf("decode audit line: %v", err)
+		}
+		records = append(records, record)
+	}
+	return records
+}
+
+func TestOIDCAuditCallbackOutcomesAndLogout(t *testing.T) {
+	for _, test := range []struct{ name, reason string }{{"success", ""}, {"expired", "expired"}, {"provider_error", "provider_error"}, {"not_allowed", "not_allowed"}} {
+		t.Run(test.name, func(t *testing.T) {
+			provider := newFakeOIDCProvider(t)
+			var output bytes.Buffer
+			auth := provider.authenticator(t, time.Hour, func() []string {
+				if test.name == "not_allowed" {
+					return []string{"outsiders"}
+				}
+				return nil
+			}(), nil, nil)
+			auth.SetAuditLogger(NewAuditLogger(&output))
+			const authorizationCode = "private-authorization-code"
+			const state = "private-state-value"
+			callback := httptest.NewRequest(http.MethodGet, "/api/auth/oidc/callback?code="+authorizationCode+"&state="+state, nil)
+			if test.name == "success" {
+				flow := oidcState{State: state, Nonce: "nonce-from-flow", Verifier: "verifier", Expiry: time.Now().Add(time.Minute).Unix()}
+				cookie, err := auth.mintState(flow)
+				if err != nil {
+					t.Fatal(err)
+				}
+				callback.AddCookie(&http.Cookie{Name: oidcStateCookie, Value: cookie})
+				provider.tokenNonce = flow.Nonce
+			} else if test.name == "provider_error" {
+				callback = httptest.NewRequest(http.MethodGet, "/api/auth/oidc/callback?error=access_denied", nil)
+			} else if test.name == "not_allowed" {
+				flow := oidcState{State: state, Nonce: "nonce-from-flow", Verifier: "verifier", Expiry: time.Now().Add(time.Minute).Unix()}
+				cookie, err := auth.mintState(flow)
+				if err != nil {
+					t.Fatal(err)
+				}
+				callback.AddCookie(&http.Cookie{Name: oidcStateCookie, Value: cookie})
+				provider.tokenNonce = flow.Nonce
+			}
+			rec := httptest.NewRecorder()
+			auth.HandleCallback(rec, callback)
+			records := readAuditRecords(t, output.String())
+			if len(records) != 1 {
+				t.Fatalf("got %d audit records: %s", len(records), output.String())
+			}
+			got := records[0]
+			if got.Action != "GET /api/auth/oidc/callback" || got.Status != http.StatusFound || got.Reason != test.reason {
+				t.Fatalf("audit record = %#v", got)
+			}
+			if test.name == "success" {
+				if got.Actor.Subject != "jwt:"+provider.issuer+"#user-1" || got.Actor.Role != "user" || got.Actor.Via != "oidc" || got.Target.Kind != "user" || got.Target.Name != got.Actor.Subject {
+					t.Fatalf("success audit record = %#v", got)
+				}
+				var sessionValue string
+				for _, cookie := range rec.Result().Cookies() {
+					if cookie.Name == "agenthive-session" {
+						sessionValue = cookie.Value
+					}
+				}
+				logout := httptest.NewRequest(http.MethodPost, "/api/auth/logout", nil)
+				logout.AddCookie(&http.Cookie{Name: "agenthive-session", Value: sessionValue})
+				auth.HandleLogout(httptest.NewRecorder(), logout)
+				if strings.Contains(output.String(), authorizationCode) || strings.Contains(output.String(), state) || strings.Contains(output.String(), sessionValue) {
+					t.Fatalf("audit output leaked authorization data: %s", output.String())
+				}
+			}
+		})
+	}
+}
+
+func TestOIDCAuditLogoutDispatchInOIDCAndLocalOIDCModes(t *testing.T) {
+	for _, localSession := range []bool{false, true} {
+		t.Run(map[bool]string{false: "oidc-only", true: "local-plus-oidc-local-logout"}[localSession], func(t *testing.T) {
+			provider := newFakeOIDCProvider(t)
+			auth := provider.authenticator(t, time.Hour, nil, nil, nil)
+			var output bytes.Buffer
+			testServer := newTestServer(t)
+			testServer.auditLogger = NewAuditLogger(&output)
+			testServer.routes()
+			testServer.SetOIDCAuth(auth)
+			if localSession {
+				local := NewLocalAuthenticator(testServer.k8s, testNS, "users", nil, auth.sessionKey, testServer.auditLogger)
+				testServer.SetLocalAuth(local)
+				testServer.SetOIDCAuth(auth)
+			}
+			id, _ := auth.identityFromClaims(provider.claims)
+			cookieValue, err := auth.mintSession(id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if localSession {
+				cookieValue = mintSession("alice", "", auth.sessionKey)
+			}
+			request := httptest.NewRequest(http.MethodPost, "/api/auth/logout", nil)
+			request.AddCookie(&http.Cookie{Name: "agenthive-session", Value: cookieValue})
+			rec := httptest.NewRecorder()
+			testServer.Handler().ServeHTTP(rec, request)
+			records := readAuditRecords(t, output.String())
+			if len(records) != 1 {
+				t.Fatalf("got %d audit records: %s", len(records), output.String())
+			}
+			if records[0].Action != "POST /api/auth/logout" || records[0].Status != http.StatusOK && !localSession || localSession && records[0].Status != http.StatusNoContent {
+				t.Fatalf("logout audit record = %#v", records[0])
+			}
+			if !localSession && (records[0].Actor.Subject != id.Subject || records[0].Actor.Via != "oidc") {
+				t.Fatalf("OIDC logout audit record = %#v", records[0])
+			}
+		})
+	}
+}
 
 type fakeOIDCProvider struct {
 	server        *httptest.Server
@@ -169,10 +292,16 @@ func TestOIDCDiscoveryRetriesWithoutBlockingStartup(t *testing.T) {
 	if err != nil {
 		t.Fatalf("startup should not depend on provider availability: %v", err)
 	}
+	var auditOutput bytes.Buffer
+	auth.SetAuditLogger(NewAuditLogger(&auditOutput))
 	login := httptest.NewRecorder()
 	auth.HandleLogin(login, httptest.NewRequest(http.MethodGet, "/api/auth/oidc/login", nil))
 	if login.Code != http.StatusFound || login.Header().Get("Location") != "/?signin_error=unavailable" {
 		t.Fatalf("unavailable login redirect = %d %q", login.Code, login.Header().Get("Location"))
+	}
+	loginRecords := readAuditRecords(t, auditOutput.String())
+	if len(loginRecords) != 1 || loginRecords[0].Action != "GET /api/auth/oidc/login" || loginRecords[0].Reason != "unavailable" || loginRecords[0].Status != http.StatusFound {
+		t.Fatalf("unavailable login audit = %#v", loginRecords)
 	}
 	provider.discoveryUp.Store(true)
 	waitForOIDCDiscovery(t, auth)
@@ -180,6 +309,9 @@ func TestOIDCDiscoveryRetriesWithoutBlockingStartup(t *testing.T) {
 	auth.HandleLogin(login, httptest.NewRequest(http.MethodGet, "/api/auth/oidc/login", nil))
 	if login.Code != http.StatusFound {
 		t.Fatalf("login after discovery status = %d, want redirect", login.Code)
+	}
+	if got := len(readAuditRecords(t, auditOutput.String())); got != 1 {
+		t.Fatalf("normal provider redirect wrote an audit record; got %d", got)
 	}
 }
 
