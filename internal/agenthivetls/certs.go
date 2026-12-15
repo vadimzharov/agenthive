@@ -36,6 +36,15 @@ func DNSNames(service, namespace, clusterDomain string) []string {
 
 // Generate creates a constrained CA and its server certificate in Kubernetes TLS Secret layout.
 func Generate(service, namespace, clusterDomain string, now time.Time) (*corev1.Secret, error) {
+	return GenerateWithCAValidity(service, namespace, clusterDomain, now, CAValidity)
+}
+
+// GenerateWithCAValidity creates a new CA and serving certificate. The leaf
+// validity remains fixed so changing CA rotation policy does not alter it.
+func GenerateWithCAValidity(service, namespace, clusterDomain string, now time.Time, caValidity time.Duration) (*corev1.Secret, error) {
+	if caValidity <= 0 {
+		return nil, fmt.Errorf("CA validity must be positive")
+	}
 	dns := DNSNames(service, namespace, clusterDomain)
 	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -45,7 +54,7 @@ func Generate(service, namespace, clusterDomain string, now time.Time) (*corev1.
 	if err != nil {
 		return nil, err
 	}
-	caT := &x509.Certificate{SerialNumber: serial, Subject: pkix.Name{CommonName: "AgentHive internal CA"}, NotBefore: now.Add(-time.Minute), NotAfter: now.Add(CAValidity), KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageCRLSign | x509.KeyUsageDigitalSignature, BasicConstraintsValid: true, IsCA: true, PermittedDNSDomains: dns, PermittedDNSDomainsCritical: true}
+	caT := &x509.Certificate{SerialNumber: serial, Subject: pkix.Name{CommonName: "AgentHive internal CA"}, NotBefore: now.Add(-time.Minute), NotAfter: now.Add(caValidity), KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageCRLSign | x509.KeyUsageDigitalSignature, BasicConstraintsValid: true, IsCA: true, PermittedDNSDomains: dns, PermittedDNSDomainsCritical: true}
 	caDER, err := x509.CreateCertificate(rand.Reader, caT, caT, &caKey.PublicKey, caKey)
 	if err != nil {
 		return nil, err
@@ -81,6 +90,19 @@ func Generate(service, namespace, clusterDomain string, now time.Time) (*corev1.
 		"ca.crt":  pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDER}),
 		"ca.key":  pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: caKeyDER}),
 	}}, nil
+}
+
+// CAExpiry returns the NotAfter time of the CA certificate in a TLS Secret.
+func CAExpiry(sec *corev1.Secret) (time.Time, error) {
+	block, _ := pem.Decode(sec.Data["ca.crt"])
+	if block == nil {
+		return time.Time{}, fmt.Errorf("TLS Secret has no CA certificate")
+	}
+	cert, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("parse CA certificate: %w", err)
+	}
+	return cert.NotAfter, nil
 }
 
 // EnsureSecret safely creates the Secret once; concurrent starters load the winner.
