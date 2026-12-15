@@ -1,102 +1,44 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { deletionProtectionChanged, onlyDeletionProtectionChanged } from "./deletionProtection.js";
+import { buildEditDiffRows } from "./editDiff.js";
 
-// Deletion protection stepChanged logic (#1010).
-// The stepChanged closure inside InstanceDialog compares
-// form.deletionProtection (boolean) against
-// spec.deletionProtection === true (the API returns true/false,
-// not a boolean form value). These tests verify that comparison
-// directly so the component's Save button correctly enables
-// when only the protection checkbox toggles.
-
-// Replicates the comparison used in stepChanged for the agent step:
-// form.deletionProtection !== (spec.deletionProtection === true)
-const deletionProtectionChanged = (formValue, specValue) =>
-  formValue !== (specValue === true);
-
-test("toggling deletion protection on (spec false → form true) is a change", () => {
-  assert.equal(deletionProtectionChanged(true, false), true);
-  assert.equal(deletionProtectionChanged(true, undefined), true);
+test("deletionProtectionChanged: turning protection on or off is a change", () => {
+  assert.equal(deletionProtectionChanged({ deletionProtection: true }, {}), true);
+  assert.equal(deletionProtectionChanged({ deletionProtection: true }, { deletionProtection: false }), true);
+  assert.equal(deletionProtectionChanged({ deletionProtection: false }, { deletionProtection: true }), true);
 });
 
-test("toggling deletion protection off (spec true → form false) is a change", () => {
-  assert.equal(deletionProtectionChanged(false, true), true);
+test("deletionProtectionChanged: same value is no change, an omitted field means off", () => {
+  assert.equal(deletionProtectionChanged({ deletionProtection: true }, { deletionProtection: true }), false);
+  assert.equal(deletionProtectionChanged({ deletionProtection: false }, {}), false);
+  assert.equal(deletionProtectionChanged({}, { deletionProtection: false }), false);
 });
 
-test("no change when both are true", () => {
-  assert.equal(deletionProtectionChanged(true, true), false);
+test("onlyDeletionProtectionChanged: only the checkbox → the protection endpoint", () => {
+  const initial = { tags: ["a"], deletionProtection: true, imageTag: "" };
+  const form = { ...initial, deletionProtection: false };
+  assert.equal(onlyDeletionProtectionChanged(form, initial, { deletionProtection: true }), true);
 });
 
-test("no change when both are false", () => {
-  assert.equal(deletionProtectionChanged(false, false), false);
-  assert.equal(deletionProtectionChanged(false, undefined), false);
+test("onlyDeletionProtectionChanged: checkbox plus another field → full update", () => {
+  const initial = { tags: ["a"], deletionProtection: false, imageTag: "" };
+  const form = { ...initial, deletionProtection: true, imageTag: "1.2" };
+  assert.equal(onlyDeletionProtectionChanged(form, initial, {}), false);
 });
 
-// --- Submit path tests ---
-// The submit handler (handleSubmit) checks whether ONLY deletion
-// protection changed. If so, it calls api.setDeletionProtection
-// instead of the full update. These tests verify that detection.
-
-const NONE = "__none__";
-const EMPTY_FORM = {
-  tags: [], deletionProtection: false, name: "", agentType: "opencode",
-  runtimeClassName: NONE, readOnlyRootFilesystem: false, mode: "persistent",
-  taskInstructions: "", restoreConfigFrom: NONE, imageRepository: "",
-  imageTag: "", toolsImageRepository: "", toolsImageTag: "",
-  storageConfigSize: "", storageDataSize: "", storageWorkspaceSize: "",
-  resourceRequestsCpu: "", resourceRequestsMemory: "",
-  resourceLimitsCpu: "", resourceLimitsMemory: "", volumeRetentionPolicy: "",
-  repos: [], cloneIntoSubdir: false, ingressHost: "", serverPassword: "",
-  llmBaseUrl: "", llmModels: "", llmSetDefault: false, opencodeConfigJson: "",
-  sshCredentialId: NONE, sshCredentialName: NONE,
-  envCredentialIds: [], envCredentialNames: [],
-  fileCredentialIds: [], fileCredentialNames: [],
-  customEnv: [], nodeSelectorRows: [], tolerations: [],
-  customSkills: [], egressPresets: [], buildEgressPresets: [],
-  childEgressPresets: [],
-};
-
-// Simulates the submit handler's check: strip deletionProtection from
-// both form and initialForm, then compare. If equal, only protection
-// changed.
-const isProtectionOnlyChange = (form, initialForm) => {
-  const current = { ...form, deletionProtection: false };
-  const original = { ...initialForm, deletionProtection: false };
-  return JSON.stringify(current) === JSON.stringify(original);
-};
-
-test("protection-only change: only setDeletionProtection endpoint is called", () => {
-  const spec = { name: "test", deletionProtection: false };
-  const initialForm = { ...EMPTY_FORM, name: "test", deletionProtection: false };
-  const form = { ...initialForm, deletionProtection: true };
-
-  // Only deletionProtection differs
-  assert.equal(isProtectionOnlyChange(form, initialForm), true);
-  assert.equal(form.deletionProtection !== (spec.deletionProtection === true), true);
+test("onlyDeletionProtectionChanged: no protection change → false", () => {
+  const initial = { tags: [], deletionProtection: false };
+  assert.equal(onlyDeletionProtectionChanged({ ...initial }, initial, {}), false);
 });
 
-test("protection + name change: full update path", () => {
-  const initialForm = { ...EMPTY_FORM, name: "test", deletionProtection: false };
-  const form = { ...initialForm, name: "renamed", deletionProtection: true };
-
-  // Both name and protection differ
-  assert.equal(isProtectionOnlyChange(form, initialForm), false);
-});
-
-test("no change at all: Save stays disabled", () => {
-  const initialForm = { ...EMPTY_FORM, name: "test", deletionProtection: false };
-  const form = { ...initialForm };
-
-  assert.equal(isProtectionOnlyChange(form, initialForm), true);
-  // But stepChanged would be false since form matches spec
-  assert.equal(form.deletionProtection !== (false === true), false);
-});
-
-test("turning protection off with no other changes uses protection endpoint", () => {
-  const spec = { name: "test", deletionProtection: true };
-  const initialForm = { ...EMPTY_FORM, name: "test", deletionProtection: true };
-  const form = { ...initialForm, deletionProtection: false };
-
-  assert.equal(isProtectionOnlyChange(form, initialForm), true);
-  assert.equal(form.deletionProtection !== (spec.deletionProtection === true), true);
+test("review step lists a deletion protection change", () => {
+  const rows = buildEditDiffRows({
+    baseline: { agent: { deletionProtection: true } },
+    current: { agent: { deletionProtection: false } },
+    labels: { agent: { deletionProtection: "Deletion protection" } },
+  });
+  assert.deepStrictEqual(rows.map(({ label, before, after }) => ({ label, before, after })), [
+    { label: "Deletion protection", before: "On", after: "Off" },
+  ]);
 });

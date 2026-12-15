@@ -17,6 +17,7 @@ import { HivePreview } from "./instance-dialog/HivePreview";
 import { capabilitiesFromInstance, createCapabilitiesPayload, updateCapabilitiesPayload, dropBuiltInCapabilities } from "./instance-dialog/capabilityPayload";
 import { pruneCapabilities } from "./instance-dialog/capabilityCompat";
 import { buildEditDiffRows } from "./instance-dialog/editDiff";
+import { deletionProtectionChanged, onlyDeletionProtectionChanged } from "./instance-dialog/deletionProtection";
 import { customEnvPayload, validateCustomEnvRows } from "./instance-dialog/customEnv.js";
 import { nodeSchedulingPayload, validateNodeSchedulingRows } from "./instance-dialog/nodeScheduling.js";
 import { NodeSchedulingFields } from "./instance-dialog/NodeSchedulingFields.jsx";
@@ -1025,20 +1026,16 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     const isCreate = !editingName;
     const confirmed = hostWarnings.length > 0; // the user clicked "Create anyway" / "Save anyway"
 
-    if (!isCreate && form.deletionProtection !== (instance.spec.deletionProtection === true)) {
-      const current = { ...form, deletionProtection: false };
-      const original = { ...initialFormRef.current, deletionProtection: false };
-      if (JSON.stringify(current) === JSON.stringify(original)) {
-        setSubmitting(true);
-        try {
-          const updated = await api.setDeletionProtection(editingId, form.deletionProtection);
-          onSaved(updated);
-        } catch (err) {
-          setError(err.message);
-          setSubmitting(false);
-        }
-        return;
+    if (!isCreate && onlyDeletionProtectionChanged(form, initialFormRef.current, instance.spec)) {
+      setSubmitting(true);
+      try {
+        const updated = await api.setDeletionProtection(editingId, form.deletionProtection);
+        onSaved(updated);
+      } catch (err) {
+        setError(err.message);
+        setSubmitting(false);
       }
+      return;
     }
 
     // The precheck is awaited so errors surface before the dialog closes
@@ -1208,7 +1205,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     if (!instance) return false;
     const spec = instance.spec;
     const step = STEPS[index];
-    if (step.id === "agent") return (allowNodeScheduling ? JSON.stringify(nodeSchedulingPayload(true, form.nodeSelectorRows, form.tolerations)) !== JSON.stringify(nodeSchedulingPayload(true, Object.entries(spec.nodeSelector || {}).map(([key, value]) => ({ key, value })), spec.tolerations || [])) : Object.keys(spec.nodeSelector || {}).length > 0 || (spec.tolerations || []).length > 0) || tagsChanged(form.tags, spec.tags || []) || form.deletionProtection !== (spec.deletionProtection === true) || form.readOnlyRootFilesystem !== (spec.readOnlyRootFilesystem === true) || form.runtimeClassName !== (spec.runtimeClassName || NONE) || form.imageRepository !== (spec.imageRepository || "") || form.imageTag !== (spec.imageTag || "") || form.toolsImageRepository !== (spec.toolsImageRepository || "") || form.toolsImageTag !== (spec.toolsImageTag || "") || form.storageConfigSize !== (spec.storageConfigSize || "") || form.storageDataSize !== (spec.storageDataSize || "") || form.storageWorkspaceSize !== (spec.storageWorkspaceSize || "") || form.resourceRequestsCpu !== (spec.resourceRequestsCpu || "") || form.resourceRequestsMemory !== (spec.resourceRequestsMemory || "") || form.resourceLimitsCpu !== (spec.resourceLimitsCpu || "") || form.resourceLimitsMemory !== (spec.resourceLimitsMemory || "") || form.volumeRetentionPolicy !== (spec.volumeRetentionPolicy || "") || (!opencodeReadOnly && (form.llmBaseUrl !== (spec.llmBaseUrl || "") || form.llmModels !== (spec.llmModels || []).join("\n") || form.opencodeConfigJson !== (spec.opencodeConfigJson || "")));
+    if (step.id === "agent") return (allowNodeScheduling ? JSON.stringify(nodeSchedulingPayload(true, form.nodeSelectorRows, form.tolerations)) !== JSON.stringify(nodeSchedulingPayload(true, Object.entries(spec.nodeSelector || {}).map(([key, value]) => ({ key, value })), spec.tolerations || [])) : Object.keys(spec.nodeSelector || {}).length > 0 || (spec.tolerations || []).length > 0) || tagsChanged(form.tags, spec.tags || []) || deletionProtectionChanged(form, spec) || form.readOnlyRootFilesystem !== (spec.readOnlyRootFilesystem === true) || form.runtimeClassName !== (spec.runtimeClassName || NONE) || form.imageRepository !== (spec.imageRepository || "") || form.imageTag !== (spec.imageTag || "") || form.toolsImageRepository !== (spec.toolsImageRepository || "") || form.toolsImageTag !== (spec.toolsImageTag || "") || form.storageConfigSize !== (spec.storageConfigSize || "") || form.storageDataSize !== (spec.storageDataSize || "") || form.storageWorkspaceSize !== (spec.storageWorkspaceSize || "") || form.resourceRequestsCpu !== (spec.resourceRequestsCpu || "") || form.resourceRequestsMemory !== (spec.resourceRequestsMemory || "") || form.resourceLimitsCpu !== (spec.resourceLimitsCpu || "") || form.resourceLimitsMemory !== (spec.resourceLimitsMemory || "") || form.volumeRetentionPolicy !== (spec.volumeRetentionPolicy || "") || (!opencodeReadOnly && (form.llmBaseUrl !== (spec.llmBaseUrl || "") || form.llmModels !== (spec.llmModels || []).join("\n") || form.opencodeConfigJson !== (spec.opencodeConfigJson || "")));
     if (step.id === "repos") return false;
     if (step.id === "caps") return JSON.stringify(Object.keys(capabilities).sort()) !== JSON.stringify(Object.keys(capabilitiesBaseline).sort()) || JSON.stringify(updateCapabilitiesPayload(capabilitiesBaseline, capabilities, form.agentType)) !== JSON.stringify({});
     if (step.id === "skills") return JSON.stringify([...form.customSkills].sort()) !== JSON.stringify([...(spec.customSkills || [])].sort());
@@ -1578,6 +1575,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       const diffRows = buildEditDiffRows({
                         baseline: {
                           agent: {
+                            deletionProtection: instance.spec.deletionProtection === true,
                             runtimeClassName: instance.spec.runtimeClassName || NONE,
                             llmBaseUrl: instance.spec.llmBaseUrl || "",
                             llmModels: (instance.spec.llmModels || []).join("\n"),
@@ -1597,6 +1595,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         },
                         current: {
                           agent: {
+                            deletionProtection: form.deletionProtection === true,
                             runtimeClassName: form.runtimeClassName,
                             llmBaseUrl: form.llmBaseUrl,
                             llmModels: form.llmModels,
@@ -1614,7 +1613,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                           ...(agentEgress === "restricted" ? { network: { egressPresets: form.egressPresets, buildEgressPresets: form.buildEgressPresets, childEgressPresets: form.childEgressPresets } } : {}),
                         },
                         labels: {
-                          agent: { runtimeClassName: "Runtime class", llmBaseUrl: "LLM endpoint", llmModels: "Models", serverPassword: "Server password", nodeSelector: "Node selector", tolerations: "Tolerations" },
+                          agent: { deletionProtection: "Deletion protection", runtimeClassName: "Runtime class", llmBaseUrl: "LLM endpoint", llmModels: "Models", serverPassword: "Server password", nodeSelector: "Node selector", tolerations: "Tolerations" },
                           skills: { customSkills: "Custom skills" },
                           credentials: { sshCredentialId: "SSH key", envCredentialIds: "Env secrets", fileCredentialIds: "Files" },
                           network: { egressPresets: "Egress presets", buildEgressPresets: "Build egress", childEgressPresets: "Children egress" },
