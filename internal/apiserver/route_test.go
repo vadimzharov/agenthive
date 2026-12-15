@@ -1279,8 +1279,9 @@ func TestLocalTokenRejectedAndAuditedWhenLocalAuthDisabled(t *testing.T) {
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("local token in proxy mode status = %d, want 401", rec.Code)
 	}
-	if !strings.Contains(buf.String(), `"status":401`) {
-		t.Fatalf("unauthorized request was not audited: %s", buf.String())
+	lines := buf.lines()
+	if len(lines) != 1 || lines[0]["status"] != float64(http.StatusUnauthorized) {
+		t.Fatalf("unauthorized request audit records = %#v, want one status 401 record", lines)
 	}
 }
 
