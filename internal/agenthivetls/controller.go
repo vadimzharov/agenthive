@@ -113,7 +113,7 @@ func (c Controller) reconcileLocked(ctx context.Context) {
 					log.Printf("internal TLS: generating replacement CA: %v", genErr)
 					return
 				}
-				replacement.ResourceVersion = sec.ResourceVersion
+				replacement.ObjectMeta = *sec.ObjectMeta.DeepCopy()
 				if _, genErr = c.Client.CoreV1().Secrets(c.Namespace).Update(ctx, replacement, metav1.UpdateOptions{}); genErr != nil {
 					log.Printf("internal TLS: saving replacement CA: %v", genErr)
 					return
@@ -173,7 +173,7 @@ func (c Controller) RequestRotation(ctx context.Context) (map[string]interface{}
 	if err != nil {
 		return nil, "", err
 	}
-	replacement.ResourceVersion = sec.ResourceVersion
+	replacement.ObjectMeta = *sec.ObjectMeta.DeepCopy()
 	if _, err = c.Client.CoreV1().Secrets(c.Namespace).Update(ctx, replacement, metav1.UpdateOptions{}); err != nil {
 		return nil, "", err
 	}
