@@ -17,7 +17,7 @@ type AgentQuotaSettings struct {
 	Overrides    map[string]*int `json:"overrides"`
 }
 
-func validateAgentQuotaSettings(value AgentQuotaSettings) error {
+func ValidateAgentQuotaSettings(value AgentQuotaSettings) error {
 	check := func(label string, limit *int) error {
 		if limit != nil && (*limit < 0 || *limit > 10000) {
 			return fmt.Errorf("%s must be between 0 and 10000", label)
@@ -61,14 +61,14 @@ func (s *AgentSettingsStore) GetAgentQuotaSettings(ctx context.Context) (AgentQu
 	if value.Overrides == nil {
 		value.Overrides = map[string]*int{}
 	}
-	if err := validateAgentQuotaSettings(value); err != nil {
+	if err := ValidateAgentQuotaSettings(value); err != nil {
 		return AgentQuotaSettings{}, fmt.Errorf("invalid stored agent quota settings: %w", err)
 	}
 	return value, nil
 }
 
 func (s *AgentSettingsStore) SetAgentQuotaSettings(ctx context.Context, value AgentQuotaSettings) error {
-	if err := validateAgentQuotaSettings(value); err != nil {
+	if err := ValidateAgentQuotaSettings(value); err != nil {
 		return err
 	}
 	if value.Overrides == nil {
