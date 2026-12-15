@@ -10,6 +10,7 @@ import { BuildDialog } from "./BuildDialog";
 import { BuildsTab } from "./BuildsTab";
 import { BuildPage } from "./BuildPage";
 import { AddToolboxDialog } from "./AddToolboxDialog";
+import { mergeToolboxCatalogEntry } from "./buildLogic.js";
 
 function Tabs({ tab, setTab }) {
   return (
@@ -104,7 +105,13 @@ export function ImagesPage({ onNavigate, buildId }) {
     onNavigate({ type: "image-build", id: build.id });
     return build;
   }
-  async function saveToolboxCatalog(rows) {
+  async function saveToolboxCatalog(entry) {
+    const latest = await api.getHarnessToolImages();
+    const rows = mergeToolboxCatalogEntry(latest || [], entry);
+    if (rows === latest) {
+      setToolboxCatalog(latest || []);
+      return;
+    }
     const saved = await api.setHarnessToolImages(rows);
     setToolboxCatalog(saved || rows);
   }
@@ -165,7 +172,7 @@ export function ImagesPage({ onNavigate, buildId }) {
           onNavigate={onNavigate}
         />
       ) : tab === "Builds" ? (
-        <BuildsTab builds={buildHistory} onOpen={(build) => onNavigate({ type: "image-build", id: build.id })} />
+        <BuildsTab builds={buildHistory} catalog={toolboxCatalog} onAddToCatalog={setAddBuild} onOpen={(build) => onNavigate({ type: "image-build", id: build.id })} />
       ) : selected ? (
         <RecipeEditor
           recipe={selected}

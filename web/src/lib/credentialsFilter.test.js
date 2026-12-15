@@ -5,6 +5,10 @@ import {
   readCredentialFilter,
   writeCredentialFilter,
   credentialFilterKey,
+  credentialKindFilterKey,
+  readCredentialKindFilter,
+  writeCredentialKindFilter,
+  filterCredentialsByAccessAndKind,
 } from "./credentialsFilter.js";
 
 // --- filterCredentials ---
@@ -159,4 +163,26 @@ test("writeCredentialFilter persists valid values", () => {
   assert.equal(readCredentialFilter("local:alice", storage), "personal");
   writeCredentialFilter("local:alice", "all", storage);
   assert.equal(readCredentialFilter("local:alice", storage), "all");
+});
+
+test("kind filter combines with access filtering", () => {
+  const creds = [
+    { id: "1", kind: "ssh", shared: true },
+    { id: "2", kind: "env", shared: true },
+    { id: "3", kind: "ssh", shared: false },
+  ];
+  assert.deepEqual(filterCredentialsByAccessAndKind(creds, "shared", "ssh"), [creds[0]]);
+  assert.deepEqual(filterCredentialsByAccessAndKind(creds, "all", "env"), [creds[1]]);
+});
+
+test("kind filter preference is stored per user and validates values", () => {
+  const values = new Map();
+  const storage = { getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) };
+  writeCredentialKindFilter("local:alice", "registry", storage);
+  writeCredentialKindFilter("local:bob", "file", storage);
+  assert.equal(readCredentialKindFilter("local:alice", storage), "registry");
+  assert.equal(readCredentialKindFilter("local:bob", storage), "file");
+  assert.equal(credentialKindFilterKey("local:alice"), "agenthive.credentials.kindFilter.local:alice");
+  writeCredentialKindFilter("local:alice", "invalid", storage);
+  assert.equal(readCredentialKindFilter("local:alice", storage), "registry");
 });
