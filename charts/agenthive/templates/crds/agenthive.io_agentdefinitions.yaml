@@ -106,6 +106,19 @@ spec:
                 properties:
                   baseImage:
                     type: string
+                  extraPath:
+                    description: ExtraPath adds directories after AgentHive's CLI
+                      bins and before system directories.
+                    items:
+                      maxLength: 256
+                      pattern: ^/[^:\s$`]*$
+                      type: string
+                      x-kubernetes-validations:
+                      - message: path must not contain '..' segments
+                        rule: '!self.split(''/'').exists(p, p == ''..'')'
+                    maxItems: 10
+                    type: array
+                    x-kubernetes-list-type: atomic
                   image:
                     type: string
                   npm:
@@ -131,17 +144,6 @@ spec:
                     type: object
                   pullCredential:
                     type: string
-                  extraPath:
-                    type: array
-                    maxItems: 10
-                    items:
-                      type: string
-                      maxLength: 256
-                      pattern: '^/[^:\s$`]*$'
-                      x-kubernetes-validations:
-                      - rule: '!self.split(''/'').exists(p, p == ''..'')'
-                        message: path must not contain '..' segments
-                    x-kubernetes-list-type: atomic
                 type: object
                 x-kubernetes-validations:
                 - message: specify exactly one of image or npm, and npm requires baseImage

@@ -52,8 +52,6 @@ valid again.
 the validation reason, and correct the YAML. For an edited built-in
 definition, **Reset to built-in** restores the shipped version.
 
-## A repository clone fails
-
 ## An image-based agent says "command not found"
 
 **What you see:** The agent cannot start its CLI or a command installed in its

@@ -124,9 +124,9 @@ Alpine Linux (musl libc), while the Hermes image is Debian-based
 (glibc). The toolbox binaries cannot execute on the Hermes image,
 and the Hermes launcher script (`/opt/hermes/bin/hermes`) uses
 `readlink` from the toolbox PATH, which fails. **Do not enable the
-`toolbox` capability** for Hermes agents. The `setup` script works
-around the PATH issue by prepending system paths, but the toolbox
-itself remains unusable.
+`toolbox` capability** for Hermes agents. Without the toolbox, the
+system directories come right after `extraPath` in the agent's PATH, so
+the launcher finds the image's own `readlink`.
 
 **No TUI mode.** Hermes's TUI (`hermes --tui`) requires the Hermes
 gateway service running in the background, which AgentHive does not
