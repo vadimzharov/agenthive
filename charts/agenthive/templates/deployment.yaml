@@ -262,10 +262,6 @@ spec:
               value: {{ $oidc.clientID | quote }}
             - name: AGENTHIVE_OIDC_CLIENT_SECRET_FILE
               value: /var/run/secrets/agenthive-oidc/clientSecret
-            {{- if $oidc.caCertKey }}
-            - name: SSL_CERT_FILE
-              value: /var/run/secrets/agenthive-oidc/ca.crt
-            {{- end }}
             - name: AGENTHIVE_OIDC_REDIRECT_URL
               value: {{ $oidc.redirectURL | quote }}
             - name: AGENTHIVE_OIDC_SCOPES
@@ -341,10 +337,6 @@ spec:
             items:
               - key: clientSecret
                 path: clientSecret
-              {{- if $oidc.caCertKey }}
-              - key: {{ $oidc.caCertKey | quote }}
-                path: ca.crt
-              {{- end }}
         {{- end }}
         {{- if $metrics.enabled }}
         - name: metrics
