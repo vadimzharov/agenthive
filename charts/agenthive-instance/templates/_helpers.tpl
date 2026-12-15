@@ -143,8 +143,8 @@ emptyDir by an initContainer, or mounted as image volumes.
 
 {{/*
 agenthive-instance.toolchainEnv: the env entries every agent container
-shares. Called with (dict "ctx" $ "cliBin" <path>|""): cliBin is the bin/
-of the agent CLI installed from npm (#640), if any.
+shares. Called with (dict "ctx" $ "cliBin" <path>|"" "extraPath" <list>):
+cliBin is the bin/ of the agent CLI installed from npm (#640), if any.
 */}}
 {{- define "agenthive-instance.toolchainEnv" -}}
 {{- $ := .ctx -}}
@@ -155,6 +155,7 @@ of the agent CLI installed from npm (#640), if any.
 {{- $path := list "/opt/agenthive/bin" (printf "%s/bin" $rt) -}}
 {{- /* The agent CLI installed from npm (#640), ahead of the toolbox. */ -}}
 {{- if .cliBin }}{{ $path = append $path .cliBin }}{{ end -}}
+{{- range .extraPath }}{{ $path = append $path . }}{{ end -}}
 {{- if $tb -}}
 {{- $path = append $path (printf "%s/bin" $bin) -}}
 {{- range list "usr/local/sbin" "usr/local/bin" "usr/sbin" "usr/bin" "sbin" "bin" }}{{ $path = append $path (printf "%s/%s" $root .) }}{{ end -}}
