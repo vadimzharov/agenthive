@@ -664,6 +664,13 @@ func TestCombinedAuthServerRoutesSignedSessions(t *testing.T) {
 			t.Errorf("invalid or removed local session status=%d, want 401", code)
 		}
 	}
+	expiredCookie, err := mintOIDCSession(Identity{Subject: "jwt:https://issuer.example#expired", Role: "user"}, -time.Hour, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := request(expiredCookie); code != http.StatusUnauthorized {
+		t.Errorf("expired OIDC session status=%d, want 401", code)
+	}
 	local.parseAndStore(&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "users"}, Data: map[string][]byte{"htpasswd": []byte("alice:" + string(hash))}})
 	if code, _ := request(localCookie); code != http.StatusUnauthorized {
 		t.Errorf("removed local account session status=%d, want 401", code)
@@ -672,15 +679,25 @@ func TestCombinedAuthServerRoutesSignedSessions(t *testing.T) {
 
 func TestLocalAuthNoCookieDoesNotBecomeAnonymous(t *testing.T) {
 	client := fake.NewSimpleClientset()
-	local := NewLocalAuthenticator(client, "test", "users", nil, []byte("test-session-key-must-be-32-bytes!!"), nil)
+	key := []byte("test-session-key-must-be-32-bytes!!")
+	local := NewLocalAuthenticator(client, "test", "users", nil, key, nil)
 	s := newAuthTestServer()
 	s.routes()
 	s.SetLocalAuth(local)
 	s.SetAPIKeyAuth(apikeys.NewStore(client, "test"), nil)
-	rec := httptest.NewRecorder()
-	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/auth/me", nil))
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("protected local route without a cookie status=%d, want 401", rec.Code)
+	for _, cookie := range []string{"", func() string {
+		v, _ := mintOIDCSession(Identity{Subject: "jwt:https://issuer.example#user", Role: "user"}, time.Hour, key)
+		return v
+	}()} {
+		req := httptest.NewRequest(http.MethodGet, "/api/auth/me", nil)
+		if cookie != "" {
+			req.AddCookie(&http.Cookie{Name: "agenthive-session", Value: cookie})
+		}
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("protected local route cookie=%v status=%d, want 401", cookie != "", rec.Code)
+		}
 	}
 }
 
