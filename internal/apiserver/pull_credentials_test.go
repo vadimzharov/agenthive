@@ -11,6 +11,7 @@ import (
 	"github.com/vadimzharov/agenthive/internal/actor"
 	"github.com/vadimzharov/agenthive/internal/credentials"
 	"github.com/vadimzharov/agenthive/internal/instances"
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
@@ -88,6 +89,35 @@ func TestAdminOwnedPullCredentialProxyEmailAndSubject(t *testing.T) {
 		if err := s.adminOwnedPullCredential(adminCtx, create(tc.owner, tc.name)); err != nil {
 			t.Errorf("owner %s rejected: %v", tc.owner, err)
 		}
+	}
+}
+
+func TestAdminOwnedPullCredentialCombinedOwnerPrefixes(t *testing.T) {
+	s := newTestServer(t)
+	s.creds = credentials.NewManager(s.k8s, testNS)
+	s.authMode = AuthModeOIDC
+	s.localAuth = NewLocalAuthenticator(nil, testNS, "users", []string{"admin"}, []byte("test-session-key-must-be-32-bytes!!"), nil)
+	s.localAuth.parseAndStore(&corev1.Secret{Data: map[string][]byte{"htpasswd": []byte("admin:$2b$12$abcdefghijklmnopqrstuv1234567890123456789012345678901")}})
+	s.oidcAuth = &OIDCAuthenticator{config: OIDCConfig{IssuerURL: "https://issuer.example"}}
+	s.configuredAdminUsers = []string{"oidc-admin"}
+	adminCtx := withIdentity(actor.With(context.Background(), "jwt:https://issuer.example#oidc-admin"), Identity{Subject: "jwt:https://issuer.example#oidc-admin"}, "admin")
+	create := func(owner, name string) string {
+		t.Helper()
+		cred, err := s.creds.Create(actor.With(context.Background(), owner), credentials.CreateRequest{Name: name, Kind: credentials.KindRegistry, RegistryServer: "registry.example", RegistryUsername: "user", RegistryPassword: "value"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cred.ID
+	}
+	localID := create("local:admin", "local-owned")
+	oidcID := create("jwt:https://issuer.example#oidc-admin", "oidc-owned")
+	for _, id := range []string{localID, oidcID} {
+		if err := s.adminOwnedPullCredential(adminCtx, id); err != nil {
+			t.Errorf("admin-owned credential %s rejected: %v", id, err)
+		}
+	}
+	if err := s.adminOwnedPullCredential(adminCtx, create("local:alice", "local-user-owned")); err == nil {
+		t.Fatal("regular local user's credential accepted")
 	}
 }
 
