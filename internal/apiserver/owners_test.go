@@ -285,6 +285,34 @@ func TestListOwnersCountsAndSignIn(t *testing.T) {
 	}
 }
 
+func TestListOwnersReportsAuthNoneOwnerAsAdminAndUnlimited(t *testing.T) {
+	f := newRekeyFixture(t)
+	f.authMode = AuthModeNone
+	f.addInstance(t, "none-owner-agent", "stuvwxz24567", "none:")
+	zero := 0
+	if err := f.agentSettings.SetAgentQuotaSettings(context.Background(), instances.AgentQuotaSettings{DefaultLimit: &zero}); err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	f.mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/owners", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var owners []OwnerSummary
+	if err := json.Unmarshal(rec.Body.Bytes(), &owners); err != nil {
+		t.Fatal(err)
+	}
+	for _, owner := range owners {
+		if owner.Subject == "none:" {
+			if owner.AgentsUsed != 1 || owner.AgentLimit != nil {
+				t.Fatalf("none owner quota = used %d limit %v; want 1 and unlimited", owner.AgentsUsed, owner.AgentLimit)
+			}
+			return
+		}
+	}
+	t.Fatalf("none: owner missing from response: %+v", owners)
+}
+
 func TestCanSignInCombinedLocalAndOIDCSubjects(t *testing.T) {
 	s := newAuthTestServer()
 	s.authMode = AuthModeOIDC
