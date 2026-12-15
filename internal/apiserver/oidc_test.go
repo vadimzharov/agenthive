@@ -292,10 +292,16 @@ func TestOIDCDiscoveryRetriesWithoutBlockingStartup(t *testing.T) {
 	if err != nil {
 		t.Fatalf("startup should not depend on provider availability: %v", err)
 	}
+	var auditOutput bytes.Buffer
+	auth.SetAuditLogger(NewAuditLogger(&auditOutput))
 	login := httptest.NewRecorder()
 	auth.HandleLogin(login, httptest.NewRequest(http.MethodGet, "/api/auth/oidc/login", nil))
 	if login.Code != http.StatusFound || login.Header().Get("Location") != "/?signin_error=unavailable" {
 		t.Fatalf("unavailable login redirect = %d %q", login.Code, login.Header().Get("Location"))
+	}
+	loginRecords := readAuditRecords(t, auditOutput.String())
+	if len(loginRecords) != 1 || loginRecords[0].Action != "GET /api/auth/oidc/login" || loginRecords[0].Reason != "unavailable" || loginRecords[0].Status != http.StatusFound {
+		t.Fatalf("unavailable login audit = %#v", loginRecords)
 	}
 	provider.discoveryUp.Store(true)
 	waitForOIDCDiscovery(t, auth)
@@ -303,6 +309,9 @@ func TestOIDCDiscoveryRetriesWithoutBlockingStartup(t *testing.T) {
 	auth.HandleLogin(login, httptest.NewRequest(http.MethodGet, "/api/auth/oidc/login", nil))
 	if login.Code != http.StatusFound {
 		t.Fatalf("login after discovery status = %d, want redirect", login.Code)
+	}
+	if got := len(readAuditRecords(t, auditOutput.String())); got != 1 {
+		t.Fatalf("normal provider redirect wrote an audit record; got %d", got)
 	}
 }
 
