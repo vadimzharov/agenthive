@@ -7,8 +7,10 @@ import (
 	"helm.sh/helm/v3/pkg/chart/loader"
 	"helm.sh/helm/v3/pkg/chartutil"
 	"helm.sh/helm/v3/pkg/engine"
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	"sigs.k8s.io/yaml"
 )
 
@@ -78,13 +80,41 @@ func TestAgentHiveChartLocalAccountsAlongsideOIDC(t *testing.T) {
 		t.Fatalf("OIDC plus local accounts without OIDC admin mapping should render: %v", err)
 	}
 	deployment := out["agenthive/templates/deployment.yaml"]
-	if !strings.Contains(deployment, "name: AGENTHIVE_LOCAL_AUTH_ENABLED") || !strings.Contains(deployment, "name: AGENTHIVE_LOCAL_USERS_SECRET") {
-		t.Fatalf("deployment lacks local auth settings:\n%s", deployment)
+	var deploy appsv1.Deployment
+	if err := yaml.Unmarshal([]byte(deployment), &deploy); err != nil {
+		t.Fatalf("unmarshal deployment: %v", err)
 	}
-	role := out["agenthive/templates/role.yaml"]
-	if !strings.Contains(role, "resourceNames: [local-users]") {
-		t.Fatalf("role does not grant read access to the configured users Secret:\n%s", role)
+	envs := map[string]string{}
+	for _, env := range deploy.Spec.Template.Spec.Containers[0].Env {
+		envs[env.Name] = env.Value
 	}
+	if envs["AGENTHIVE_LOCAL_AUTH_ENABLED"] != "true" || envs["AGENTHIVE_LOCAL_USERS_SECRET"] != "local-users" {
+		t.Fatalf("rendered local auth env = %#v", envs)
+	}
+	var role rbacv1.Role
+	if err := yaml.Unmarshal([]byte(out["agenthive/templates/role.yaml"]), &role); err != nil {
+		t.Fatalf("unmarshal Role: %v", err)
+	}
+	found := false
+	for _, rule := range role.Rules {
+		for _, name := range rule.ResourceNames {
+			if len(rule.APIGroups) > 0 && len(rule.Resources) > 0 && rule.APIGroups[0] == "" && rule.Resources[0] == "secrets" && name == "local-users" && containsVerb(rule.Verbs, "watch") {
+				found = true
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("rendered Role does not grant watch access to local-users Secret: %#v", role.Rules)
+	}
+}
+
+func containsVerb(verbs []string, want string) bool {
+	for _, verb := range verbs {
+		if verb == want {
+			return true
+		}
+	}
+	return false
 }
 
 func TestAgentHiveChartLocalAccountsFailRules(t *testing.T) {

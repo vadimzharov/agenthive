@@ -3,8 +3,10 @@ package apiserver
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -603,6 +605,107 @@ func TestAuthConfigIncludesOIDCDisplayNameOnlyInOIDCMode(t *testing.T) {
 				t.Errorf("localEnabled = %v, want %v", got["localEnabled"], tc.local || tc.mode == AuthModeLocal)
 			}
 		})
+	}
+}
+
+func TestCombinedAuthServerRoutesSignedSessions(t *testing.T) {
+	client := fake.NewSimpleClientset()
+	key := []byte("test-session-key-must-be-32-bytes!!")
+	hash, err := bcrypt.GenerateFromPassword([]byte("test-password"), bcrypt.MinCost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	local := NewLocalAuthenticator(client, "test", "users", []string{"admin"}, key, nil)
+	local.parseAndStore(&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "users"}, Data: map[string][]byte{"htpasswd": []byte("admin:" + string(hash) + "\nalice:" + string(hash))}})
+	oidc := &OIDCAuthenticator{config: OIDCConfig{IssuerURL: "https://issuer.example", ClientID: "hive", AdminGroups: []string{"admins"}}, sessionKey: key, endSessionURL: "https://issuer.example/logout"}
+	s := newAuthTestServer()
+	s.routes()
+	s.SetLocalAuth(local)
+	s.SetOIDCAuth(oidc)
+	s.SetAPIKeyAuth(apikeys.NewStore(client, "test"), nil)
+
+	request := func(cookie string) (int, map[string]string) {
+		req := httptest.NewRequest(http.MethodGet, "/api/auth/me", nil)
+		if cookie != "" {
+			req.AddCookie(&http.Cookie{Name: "agenthive-session", Value: cookie})
+		}
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, req)
+		var body map[string]string
+		_ = json.Unmarshal(rec.Body.Bytes(), &body)
+		return rec.Code, body
+	}
+	fingerprint := fmt.Sprintf("%x", sha256.Sum256(hash))
+	localCookie := mintSession("admin", fingerprint, key)
+	oidcCookie, err := mintOIDCSession(Identity{Subject: "jwt:https://issuer.example#admin", Email: "admin@example.com", Name: "OIDC Admin", Role: "user"}, time.Hour, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, body := request(localCookie); code != http.StatusOK || body["subject"] != "local:admin" || body["via"] != "local" || body["role"] != "admin" {
+		t.Fatalf("local session: status=%d identity=%v", code, body)
+	}
+	if code, body := request(oidcCookie); code != http.StatusOK || body["subject"] != "jwt:https://issuer.example#admin" || body["via"] != "oidc" || body["role"] != "user" {
+		t.Fatalf("OIDC session inherited local admin role: status=%d identity=%v", code, body)
+	}
+	for _, cookie := range []string{"garbage", mintSession("missing", fingerprint, key), mintSession("admin", fingerprint, []byte("wrong signing key"))} {
+		if code, _ := request(cookie); code != http.StatusUnauthorized {
+			t.Errorf("invalid or removed local session status=%d, want 401", code)
+		}
+	}
+	local.parseAndStore(&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "users"}, Data: map[string][]byte{"htpasswd": []byte("alice:" + string(hash))}})
+	if code, _ := request(localCookie); code != http.StatusUnauthorized {
+		t.Errorf("removed local account session status=%d, want 401", code)
+	}
+}
+
+func TestLocalAuthNoCookieDoesNotBecomeAnonymous(t *testing.T) {
+	client := fake.NewSimpleClientset()
+	local := NewLocalAuthenticator(client, "test", "users", nil, []byte("test-session-key-must-be-32-bytes!!"), nil)
+	s := newAuthTestServer()
+	s.routes()
+	s.SetLocalAuth(local)
+	s.SetAPIKeyAuth(apikeys.NewStore(client, "test"), nil)
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/auth/me", nil))
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("protected local route without a cookie status=%d, want 401", rec.Code)
+	}
+}
+
+func TestCombinedAuthLogoutUsesSessionMethod(t *testing.T) {
+	client := fake.NewSimpleClientset()
+	key := []byte("test-session-key-must-be-32-bytes!!")
+	local := NewLocalAuthenticator(client, "test", "users", nil, key, nil)
+	oidc := &OIDCAuthenticator{config: OIDCConfig{ClientID: "hive"}, sessionKey: key, endSessionURL: "https://issuer.example/logout", discoveryReady: true}
+	s := newAuthTestServer()
+	s.routes()
+	s.SetLocalAuth(local)
+	s.SetOIDCAuth(oidc)
+	localCookie := mintSession("admin", "", key)
+	request := func(cookie string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/api/auth/logout", nil)
+		req.AddCookie(&http.Cookie{Name: "agenthive-session", Value: cookie})
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, req)
+		return rec
+	}
+	localResp := request(localCookie)
+	if localResp.Code != http.StatusNoContent || localResp.Header().Get("Location") != "" {
+		t.Fatalf("local logout: status=%d redirect=%q, want local 204 without redirect", localResp.Code, localResp.Header().Get("Location"))
+	}
+	oidcCookie, err := mintOIDCSession(Identity{Subject: "jwt:https://issuer.example#user", Role: "user"}, time.Hour, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oidcResp := request(oidcCookie)
+	var body map[string]string
+	if err := json.Unmarshal(oidcResp.Body.Bytes(), &body); err != nil || body["logoutURL"] != "https://issuer.example/logout?client_id=hive" {
+		t.Fatalf("OIDC logout response=%s err=%v", oidcResp.Body.String(), err)
+	}
+	noCookie := httptest.NewRecorder()
+	s.Handler().ServeHTTP(noCookie, httptest.NewRequest(http.MethodPost, "/api/auth/logout", nil))
+	if err := json.Unmarshal(noCookie.Body.Bytes(), &body); err != nil || body["logoutURL"] == "" {
+		t.Fatalf("combined logout without a cookie should choose OIDC logout: %s err=%v", noCookie.Body.String(), err)
 	}
 }
 
