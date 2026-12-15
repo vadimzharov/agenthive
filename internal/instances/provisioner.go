@@ -125,6 +125,14 @@ func (p *Provisioner) invalidateInstanceList() {
 var ErrChildLimit = errors.New("concurrent child limit reached")
 var ErrOwnerQuotaLimit = errors.New("owner agent quota reached")
 
+type OwnerQuotaLimitError struct{ Used, Limit int }
+
+func (e *OwnerQuotaLimitError) Error() string {
+	return fmt.Sprintf("agent quota reached: %d of %d agents in use", e.Used, e.Limit)
+}
+
+func (e *OwnerQuotaLimitError) Unwrap() error { return ErrOwnerQuotaLimit }
+
 func (p *Provisioner) SetInstanceKeyStore(store *apikeys.Store) { p.instanceKeys = store }
 
 func (p *Provisioner) effectiveAgentResourceDefaults(ctx context.Context, id AgentType) (AgentDefinitionResources, error) {
@@ -902,7 +910,7 @@ func (p *Provisioner) checkOwnerQuota(ctx context.Context, owner string) error {
 		return err
 	}
 	if used >= *limit {
-		return fmt.Errorf("%w: agent quota reached: %d of %d agents in use", ErrOwnerQuotaLimit, used, *limit)
+		return &OwnerQuotaLimitError{Used: used, Limit: *limit}
 	}
 	return nil
 }

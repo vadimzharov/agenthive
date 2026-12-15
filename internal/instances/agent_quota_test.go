@@ -95,6 +95,9 @@ func TestParallelCreateSerializesAtOwnerQuota(t *testing.T) {
 		if result.err == nil {
 			succeeded++
 		} else if errors.Is(result.err, ErrOwnerQuotaLimit) {
+			if result.err.Error() != "agent quota reached: 2 of 2 agents in use" {
+				t.Fatalf("quota error = %q", result.err)
+			}
 			quotaBlocked++
 		} else {
 			t.Fatalf("Create failed unexpectedly: %v", result.err)
