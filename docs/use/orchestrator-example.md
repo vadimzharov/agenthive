@@ -200,3 +200,74 @@ orchestrator itself starts the first three workers within seconds.
 
 For more on child limits, deletion and credential scope, see [AgentHive access](capabilities/agenthive-access.md).
 For the API workflow, see [Delegating to child agents](../api/guides/delegating-to-child-agents.md).
+
+## Example: permanent workers
+
+The example above uses one-shot task-mode workers that are deleted after each
+job. An orchestrator can also create **persistent** child agents that stay
+running and accept multiple tasks. This is useful when a worker needs to
+remember context across tasks, or when setting up a worker is expensive.
+
+### Create the permanent workers
+
+Create a persistent orchestrator (Claude Code or opencode) with the AgentHive
+access capability, then give it this first task:
+
+```text
+Use your AgentHive access skill to create two persistent child agents.
+They are long-lived workers: never delete or recreate them unless I ask.
+
+- dev-worker: Codex. Implements changes and opens pull requests.
+- review-worker: Claude Code. Reviews pull requests, never pushes code.
+
+For both:
+- Attach the repository git@github.com:ORG/REPO.git and an SSH key that can
+  access it.
+- Use a saved config for that agent type, so it is already signed in.
+- Attach the GitHub token. Give them the toolbox and terminal capabilities.
+
+Wait until both are Running. Then give each a small test task: report the
+current branch and the last commit. Tell me the results and which
+credentials you attached.
+```
+
+### Give them work
+
+Once the workers are running, create a new task on the orchestrator:
+
+```text
+Use your existing workers. Find them by name in your list of children.
+Do not create new ones and do not delete them when you finish.
+
+Goal: implement issue #123 in ORG/REPO.
+
+1. Give dev-worker a task to implement it and open a PR. Run the task in the
+   repository folder (set workdir to the cloned repository path), on a new
+   branch from an up-to-date main. Ask for a handoff with the PR link, test
+   results and anything unfinished.
+2. When it finishes, give review-worker a task to review that PR.
+3. If the review finds problems, send them to dev-worker as a continuation of
+   its previous task (use continueTask with the previous task ID). Stop after
+   3 rounds.
+
+Workers can't ask questions: tell them to decide and report what they decided.
+Never merge. At the end, give me the PR link and a short summary.
+```
+
+### Things to know about permanent workers
+
+- **Workers are kept only if the prompt says so.** The built-in AgentHive
+  access skill tells the agent to delete persistent children when it is
+  done. Override this by telling it explicitly to keep them.
+- **Without `workdir`, a task starts in its own directory.** Each task on a
+  persistent worker runs in `/workspace/tasks/<task-id>` by default, not in
+  the repository. Set `workdir` to the repository path so the worker can
+  find the code.
+- **`continueTask` is needed for context.** When a worker must remember the
+  previous task's conversation, pass `continueTask` with the prior task ID.
+  Without it, the new task starts fresh.
+- **Persistent workers count toward the child limit.** Even when idle, they
+  count against **Max concurrent children**. One task runs at a time per
+  worker; up to 10 tasks can wait in the queue.
+- **Deleting the parent deletes its workers.** An agent can only give tasks
+  to agents it created.
