@@ -578,14 +578,18 @@ func TestAuthConfigIncludesOIDCDisplayNameOnlyInOIDCMode(t *testing.T) {
 		local       bool
 	}{
 		{mode: AuthModeLocal},
+		{mode: AuthModeNone},
+		{mode: AuthModeProxy},
 		{mode: AuthModeOIDC, displayName: "Example SSO", wantName: true},
 		{mode: AuthModeOIDC, displayName: "Example SSO", wantName: true, local: true},
 	} {
 		t.Run(string(tc.mode), func(t *testing.T) {
 			s := newAuthTestServer()
 			s.authMode = tc.mode
-			s.oidcAuth = &OIDCAuthenticator{config: OIDCConfig{DisplayName: tc.displayName}}
-			if tc.local {
+			if tc.mode == AuthModeOIDC {
+				s.oidcAuth = &OIDCAuthenticator{config: OIDCConfig{DisplayName: tc.displayName}}
+			}
+			if tc.local || tc.mode == AuthModeLocal {
 				s.localAuth = &LocalAuthenticator{}
 			}
 			rec := httptest.NewRecorder()
@@ -601,8 +605,9 @@ func TestAuthConfigIncludesOIDCDisplayNameOnlyInOIDCMode(t *testing.T) {
 			if exists != tc.wantName || (exists && name != tc.displayName) {
 				t.Errorf("oidcDisplayName = %q (present %v), want %q (present %v)", name, exists, tc.displayName, tc.wantName)
 			}
-			if got["localEnabled"] != tc.local && !(tc.mode == AuthModeLocal && got["localEnabled"] == true) {
-				t.Errorf("localEnabled = %v, want %v", got["localEnabled"], tc.local || tc.mode == AuthModeLocal)
+			wantLocal := tc.local || tc.mode == AuthModeLocal
+			if got["localEnabled"] != wantLocal {
+				t.Errorf("localEnabled = %v, want %v", got["localEnabled"], wantLocal)
 			}
 		})
 	}
@@ -646,6 +651,13 @@ func TestCombinedAuthServerRoutesSignedSessions(t *testing.T) {
 	}
 	if code, body := request(oidcCookie); code != http.StatusOK || body["subject"] != "jwt:https://issuer.example#admin" || body["via"] != "oidc" || body["role"] != "user" {
 		t.Fatalf("OIDC session inherited local admin role: status=%d identity=%v", code, body)
+	}
+	groupAdmin, err := mintOIDCSession(Identity{Subject: "jwt:https://issuer.example#group-admin", Groups: []string{"admins"}, Role: "admin"}, time.Hour, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, body := request(groupAdmin); code != http.StatusOK || body["role"] != "admin" {
+		t.Fatalf("OIDC group-admin session: status=%d identity=%v", code, body)
 	}
 	for _, cookie := range []string{"garbage", mintSession("missing", fingerprint, key), mintSession("admin", fingerprint, []byte("wrong signing key"))} {
 		if code, _ := request(cookie); code != http.StatusUnauthorized {
