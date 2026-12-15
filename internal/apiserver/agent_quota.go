@@ -34,8 +34,12 @@ func (s *Server) handleSetAgentQuotaSettings(w http.ResponseWriter, r *http.Requ
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
-	if err := s.agentSettings.SetAgentQuotaSettings(r.Context(), settings); err != nil {
+	if err := instances.ValidateAgentQuotaSettings(settings); err != nil {
 		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := s.agentSettings.SetAgentQuotaSettings(r.Context(), settings); err != nil {
+		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
 	if target := resourceTargetFromContext(r.Context()); target != nil {
