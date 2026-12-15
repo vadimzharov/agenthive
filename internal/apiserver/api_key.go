@@ -208,9 +208,6 @@ func (a *APIKeyAuthenticator) resolveRole(key *apikeys.Key) (string, bool) {
 // resolveOwnerRole is the single source of current owner roles for personal API keys
 // and owner-scoped webhook validation.
 func resolveOwnerRole(mode AuthMode, owner, proxySubject, ownerEmail string, emailVerified bool, roleRes subjectRoleResolver, adminUsers []string) (string, bool) {
-	if mode == AuthModeNone {
-		return "admin", true
-	}
 	if mode == AuthModeProxy || mode == AuthModeOIDC {
 		subject := proxySubject
 		if subject == "" {

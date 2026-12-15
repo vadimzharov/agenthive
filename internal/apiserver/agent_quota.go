@@ -1,6 +1,7 @@
 package apiserver
 
 import (
+	"fmt"
 	"net/http"
 
 	"github.com/vadimzharov/agenthive/internal/instances"
@@ -39,6 +40,16 @@ func (s *Server) handleSetAgentQuotaSettings(w http.ResponseWriter, r *http.Requ
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
+	normalized := make(map[string]*int, len(settings.Overrides))
+	for subject, limit := range settings.Overrides {
+		owner := instances.EffectiveOwner(subject)
+		if _, exists := normalized[owner]; exists {
+			writeError(w, http.StatusBadRequest, fmt.Errorf("duplicate override owner %q after normalization", owner))
+			return
+		}
+		normalized[owner] = limit
+	}
+	settings.Overrides = normalized
 	if err := instances.ValidateAgentQuotaSettings(settings); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return

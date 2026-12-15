@@ -887,12 +887,8 @@ func (p *Provisioner) OwnerAgentUsageByOwner(ctx context.Context) (map[string]in
 		if spec.Mode == "task" && (spec.TaskStatus == "Succeeded" || spec.TaskStatus == "Failed") {
 			continue
 		}
-		cr, err := p.store.GetCR(ctx, spec.ID)
-		if apierrors.IsNotFound(err) || (err == nil && cr.DeletionTimestamp != nil) {
+		if spec.Deleting {
 			continue
-		}
-		if err != nil {
-			return nil, fmt.Errorf("checking owner agent deletion state: %w", err)
 		}
 		usage[EffectiveOwner(spec.Owner)]++
 	}

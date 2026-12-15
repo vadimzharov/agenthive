@@ -43,6 +43,32 @@ func TestAgentQuotaSettingsHandlers(t *testing.T) {
 	}
 }
 
+func TestAgentQuotaSettingsNormalizeEffectiveOwners(t *testing.T) {
+	ts := newTestServer(t)
+	ts.agentSettings = instances.NewAgentSettingsStore(ts.k8s, testNS)
+	set := httptest.NewRequest(http.MethodPut, "/api/settings/agent-quota", strings.NewReader(`{"overrides":{"":3,"none:":4}}`))
+	set = set.WithContext(actor.WithRole(actor.With(context.Background(), "local:admin"), "admin"))
+	rec := httptest.NewRecorder()
+	ts.handleSetAgentQuotaSettings(rec, set)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("PUT status %d, want 400: %s", rec.Code, rec.Body.String())
+	}
+	set = httptest.NewRequest(http.MethodPut, "/api/settings/agent-quota", strings.NewReader(`{"overrides":{"":3,"local:alice":2}}`))
+	set = set.WithContext(actor.WithRole(actor.With(context.Background(), "local:admin"), "admin"))
+	rec = httptest.NewRecorder()
+	ts.handleSetAgentQuotaSettings(rec, set)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT status %d: %s", rec.Code, rec.Body.String())
+	}
+	var saved instances.AgentQuotaSettings
+	if err := json.Unmarshal(rec.Body.Bytes(), &saved); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := saved.Overrides["none:"]; !ok {
+		t.Fatalf("normalized override missing from response: %+v", saved.Overrides)
+	}
+}
+
 func TestGetQuotaReturnsNullForUnlimited(t *testing.T) {
 	ts := newTestServer(t)
 	ts.agentSettings = instances.NewAgentSettingsStore(ts.k8s, testNS)
@@ -62,6 +88,26 @@ func TestGetQuotaReturnsNullForUnlimited(t *testing.T) {
 	}
 	if got.Limit != nil || got.Used != 0 {
 		t.Fatalf("quota = %+v, want unlimited and 0 used", got)
+	}
+}
+
+func TestAuthModeNoneQuotaIsUnlimited(t *testing.T) {
+	ts := newTestServer(t)
+	ts.agentSettings = instances.NewAgentSettingsStore(ts.k8s, testNS)
+	zero := 0
+	if err := ts.agentSettings.SetAgentQuotaSettings(context.Background(), instances.AgentQuotaSettings{DefaultLimit: &zero}); err != nil {
+		t.Fatal(err)
+	}
+	identity := Identity{Subject: "none:", Role: "admin", Via: "none"}
+	req := httptest.NewRequest(http.MethodGet, "/api/quota", nil).WithContext(withIdentity(context.Background(), identity, "admin"))
+	rec := httptest.NewRecorder()
+	ts.handleGetQuota(rec, req)
+	var got AgentQuotaUsage
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Code != http.StatusOK || got.Limit != nil {
+		t.Fatalf("GET quota status=%d limit=%v, want 200 and unlimited", rec.Code, got.Limit)
 	}
 }
 
