@@ -13,8 +13,10 @@ import { DOCS } from "../lib/docsLinks";
 import { effectiveOwner, ownerLabel } from "../lib/owner";
 import { insertPastedRows, parseEnvPaste, serializeEnvRows, validateEnvRows } from "../lib/credentialEnv";
 import {
-  filterCredentials,
+  filterCredentialsByAccessAndKind,
+  readCredentialKindFilter,
   readCredentialFilter,
+  writeCredentialKindFilter,
   writeCredentialFilter,
 } from "../lib/credentialsFilter";
 
@@ -39,6 +41,7 @@ export function CredentialsPage({ user, authMode }) {
   const [accessFilter, setAccessFilter] = useState(() =>
     readCredentialFilter(user?.subject),
   );
+  const [kindFilter, setKindFilter] = useState(() => readCredentialKindFilter(user?.subject));
   const isAdmin = user?.role === "admin";
   const showOwners = !!authMode && authMode !== "none" && isAdmin;
   const canManage = (credential) => isAdmin || effectiveOwner(credential.owner) === effectiveOwner(user?.subject);
@@ -172,11 +175,16 @@ export function CredentialsPage({ user, authMode }) {
     await refresh();
   }
 
-  const filteredCreds = filterCredentials(creds, accessFilter);
+  const filteredCreds = filterCredentialsByAccessAndKind(creds, accessFilter, kindFilter);
 
   function setAccessFilterValue(value) {
     setAccessFilter(value);
     writeCredentialFilter(user?.subject, value);
+  }
+
+  function setKindFilterValue(value) {
+    setKindFilter(value);
+    writeCredentialKindFilter(user?.subject, value);
   }
 
   return (
@@ -207,7 +215,8 @@ export function CredentialsPage({ user, authMode }) {
       {error && <p role="status" className="text-sm text-destructive mb-3">{error}</p>}
       {notice && <p role="status" className="text-sm text-emerald-600 mb-3">{notice}</p>}
 
-      <div className="flex items-center gap-2 mb-3">
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2 mb-3">
+        <div className="flex items-center gap-2">
         <label className="text-sm text-muted-foreground">Access</label>
         <div className="flex rounded-md border border-border overflow-hidden" role="radiogroup" aria-label="Filter credentials by access">
           {["all", "shared", "personal"].map((value) => (
@@ -227,6 +236,19 @@ export function CredentialsPage({ user, authMode }) {
               {value.charAt(0).toUpperCase() + value.slice(1)}
             </button>
           ))}
+        </div>
+        </div>
+        <div className="flex items-center gap-2">
+        <label className="text-sm text-muted-foreground">Kind</label>
+        <div className="flex rounded-md border border-border overflow-hidden" role="radiogroup" aria-label="Filter credentials by kind">
+          {["all", "ssh", "env", "file", "registry"].map((value) => (
+            <button key={value} type="button" role="radio" aria-checked={kindFilter === value}
+              onClick={() => setKindFilterValue(value)}
+              className={`px-3 py-1 text-sm font-medium cursor-pointer ${kindFilter === value ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-muted"}`}>
+              {value === "all" ? "All" : value === "env" ? "Env" : value.charAt(0).toUpperCase() + value.slice(1)}
+            </button>
+          ))}
+        </div>
         </div>
       </div>
 
@@ -253,9 +275,7 @@ export function CredentialsPage({ user, authMode }) {
             ) : filteredCreds.length === 0 ? (
               <Tr>
                 <Td colSpan={(showOwners ? 7 : 6) + (isAdmin ? 1 : 0)} className="text-muted-foreground">
-                  {accessFilter === "shared"
-                    ? "No shared credentials."
-                    : "No personal credentials."}
+                  "No credentials match these filters."
                 </Td>
               </Tr>
             ) : (
