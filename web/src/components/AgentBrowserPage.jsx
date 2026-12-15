@@ -1,4 +1,5 @@
 import React from "react";
+import { agentReadyState } from "../lib/agentReady.js";
 
 // Embeds an instance's browser sidecar (the in-pod Chromium's noVNC web
 // UI) directly in the dashboard, reverse-proxied by AgentHive's backend
@@ -21,7 +22,8 @@ export function AgentBrowserPage({ instance }) {
   const name = instance.spec.name;
   const id = instance.spec.id;
   const hasBrowser = instance.spec.capabilities?.browser != null;
-  const isRunning = instance.phase === "Running";
+  const readiness = agentReadyState(instance);
+  const isRunning = readiness.ready;
 
   if (!hasBrowser) {
     return (
@@ -38,8 +40,7 @@ export function AgentBrowserPage({ instance }) {
     return (
       <div className="max-w-xl mx-auto px-8 py-8">
         <p className="text-sm text-muted-foreground">
-          Not ready yet (phase: {instance.phase}
-          {instance.message ? ` -- ${instance.message}` : ""}). The browser will load once the pod is running.
+          {readiness.message}
         </p>
       </div>
     );

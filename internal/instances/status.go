@@ -46,6 +46,46 @@ func computeStatus(ctx context.Context, client kubernetes.Interface, spec Stored
 	return phaseFor(spec, live, msg)
 }
 
+// computeAgentReady reports whether the agent's own pod can serve interactive
+// tabs. Capability workloads intentionally do not affect this value.
+func computeAgentReady(ctx context.Context, client kubernetes.Interface, spec StoredSpec) bool {
+	if client == nil || spec.Stopped || spec.Deleting {
+		return false
+	}
+	if spec.Mode == "task" {
+		if spec.TaskStatus == "Succeeded" || spec.TaskStatus == "Failed" {
+			return false
+		}
+		job, err := client.BatchV1().Jobs(spec.Namespace).Get(ctx, spec.taskJobName(), metav1.GetOptions{})
+		if err != nil || job.Status.Active < 1 || job.Status.Succeeded > 0 || job.Status.Failed > 0 {
+			return false
+		}
+		pod := workloadPod(ctx, client, spec)
+		return pod != nil && agentPodReady(pod)
+	}
+	sts, err := client.AppsV1().StatefulSets(spec.Namespace).Get(ctx, spec.workloadName(), metav1.GetOptions{})
+	if err != nil {
+		return false
+	}
+	replicas := int32(1)
+	if sts.Spec.Replicas != nil {
+		replicas = *sts.Spec.Replicas
+	}
+	return replicas > 0 && sts.Status.ReadyReplicas > 0
+}
+
+func agentPodReady(pod *corev1.Pod) bool {
+	if pod == nil || pod.Status.Phase != corev1.PodRunning {
+		return false
+	}
+	for _, condition := range pod.Status.Conditions {
+		if condition.Type == corev1.PodReady {
+			return condition.Status == corev1.ConditionTrue
+		}
+	}
+	return false
+}
+
 // phaseFor combines the record's own state (being created, updated or
 // deleted, a failed change) with the workload's phase. Shared by the API
 // and the controller's status.phase, so both always agree.
