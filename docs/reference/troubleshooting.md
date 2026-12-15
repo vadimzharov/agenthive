@@ -186,9 +186,29 @@ tab say the configuration is invalid, for example
 with an invalid file. A common case is a per-model `limit` that sets
 `context` but not `output`: opencode needs both.
 
-**What to do:** Edit the agent, fix **opencode.json** (add `output` next to
-`context`, or remove the `limit` block), save, and restart the agent. See
-[opencode.json](../use/create-edit-agent.md#opencode-json).
+**What to do:** The file is the agent's own writable file on the config
+volume, but you cannot edit it from inside the agent while it crash-loops
+(the container keeps restarting). To repair it:
+
+1. Find the config volume claim name from the agent's **Status** tab
+   (the `config` volume, typically `<namespace>-config`).
+2. Create a temporary pod in the agent's namespace that mounts the config
+   volume, for example:
+   ```
+   kubectl run -n <namespace> fix-config --image=alpine --restart=Never \
+     --overrides='{"spec":{"containers":[{"name":"fix","image":"alpine","command":["sh","-c","sleep 300"],"volumeMounts":[{"name":"config","mountPath":"/mnt"}],"securityContext":{"allowPrivilegeEscalation":false,"runAsNonRoot":true,"runAsUser":1000,"capabilities":{"drop":["ALL"]},"seccompProfile":{"type":"RuntimeDefault"}}}],"volumes":[{"name":"config","persistentVolumeClaim":{"claimName":"<config-pvc-name>"}}]}}'
+   ```
+3. Fix the file in the temporary pod:
+   ```
+   kubectl exec -n <namespace> fix-config -- sh -c 'echo "{ valid json }" > /mnt/opencode.json'
+   ```
+4. Delete the temporary pod: `kubectl delete pod -n <namespace> fix-config`.
+5. The agent will restart with the fixed file on its next crash-loop
+   retry.
+
+To prevent this, always validate `opencode.json` with `jq .` or
+`python3 -m json.tool` before saving, and keep a backup copy before
+editing. See [opencode.json](../use/create-edit-agent.md#opencode-json).
 
 ## An opencode setting seems to be ignored
 
