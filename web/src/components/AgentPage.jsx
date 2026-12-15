@@ -22,6 +22,7 @@ import { api } from "../lib/api";
 import { effectiveOwner, ownerLabel } from "../lib/owner";
 import { SURFACE_AUTH, surfaceUrls } from "../lib/surfaceAuth";
 import { instanceActions } from "../lib/instanceActions";
+import { shouldShowRestartAfterSave } from "../lib/agentPage.js";
 import { TasksTab } from "./TasksTab";
 import { RunTaskDialog } from "./RunTaskDialog";
 import { taskChipText } from "../lib/taskHelpers";
@@ -457,7 +458,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         instance={instance}
         onSaved={(updated) => {
           setEditOpen(false);
-          if (updated?.restartPending && updated.spec.mode !== "task") {
+          if (shouldShowRestartAfterSave(updated)) {
             setRestartTarget(updated);
           }
           onRefresh?.();
