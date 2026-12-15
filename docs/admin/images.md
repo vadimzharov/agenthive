@@ -87,7 +87,10 @@ at a time.
 
 The **Builds** tab lists recent builds by recipe, tag, status, starter, start
 time, and duration. Open a row to see its build page, with the current status
-and streamed **Build logs**. While it is running, **Cancel build** stops it.
+and streamed **Build logs**. The page retries when logs are not ready yet or
+the stream disconnects, and replaces its display with the complete log when
+it reconnects. Logs are available while the build's Kubernetes Job is kept
+for 24 hours. While it is running, **Cancel build** stops it.
 After it finishes, choose **Build again** to repeat it or **Open recipe** to
 edit the Dockerfile. When a failure identifies a Dockerfile line, **Open
 recipe** jumps to that line.

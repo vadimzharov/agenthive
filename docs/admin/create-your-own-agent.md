@@ -191,10 +191,13 @@ definition with a new ID and home directory.
 
 **Notes on image-based definitions:**
 
-- **PATH:** AgentHive's entrypoint sets its own `PATH` that does not include
-  the image's default directories. If the CLI binary is not in a standard path
-  (`/usr/bin`, `/usr/local/bin`), prepend its directory in the `setup` script
-  with `export PATH=/path/to/bin:$PATH`.
+- **PATH:** If the CLI is installed outside a standard directory such as
+  `/usr/local/bin`, list its directory under `install.extraPath`, for example
+  `extraPath: [/opt/hermes/bin]`. AgentHive appends these entries after its
+  runtime and npm CLI directories and before toolbox and system directories.
+  It also sets `AGENTHIVE_PATH`, so terminal login shells get the same PATH.
+  This avoids a PATH setup script. Kubernetes does not preserve an image's
+  `ENV PATH` when AgentHive sets the container environment.
 - **Toolbox compatibility:** The agent-tools toolbox is Alpine-based (musl libc).
   It is incompatible with Debian-based agent images (glibc). Do not enable the
   `toolbox` capability for agents whose image uses glibc.

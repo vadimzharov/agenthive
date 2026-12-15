@@ -291,6 +291,12 @@ func TestValidateDefinitionRejectsInvalidFields(t *testing.T) {
 			d.Spec.Install.BaseImage = "node:22-alpine"
 		}},
 		{"unsafe-path", func(d *v1alpha1.AgentDefinition) { d.Spec.Paths.Config = "/home/../etc" }},
+		{"extra-path-relative", func(d *v1alpha1.AgentDefinition) { d.Spec.Install.ExtraPath = []string{"opt/cli"} }},
+		{"extra-path-colon", func(d *v1alpha1.AgentDefinition) { d.Spec.Install.ExtraPath = []string{"/opt/cli:/tmp"} }},
+		{"extra-path-expansion", func(d *v1alpha1.AgentDefinition) { d.Spec.Install.ExtraPath = []string{"/opt/$(id)"} }},
+		{"extra-path-parent", func(d *v1alpha1.AgentDefinition) { d.Spec.Install.ExtraPath = []string{"/opt/../bin"} }},
+		{"extra-path-duplicate", func(d *v1alpha1.AgentDefinition) { d.Spec.Install.ExtraPath = []string{"/opt/bin", "/opt/bin"} }},
+		{"extra-path-limit", func(d *v1alpha1.AgentDefinition) { d.Spec.Install.ExtraPath = make([]string, 11) }},
 		{"unknown-adapter", func(d *v1alpha1.AgentDefinition) { d.Spec.Adapter = "arbitrary" }},
 		{"invalid-file-mode", func(d *v1alpha1.AgentDefinition) {
 			d.Spec.Files = []v1alpha1.AgentFileSpec{{Path: "/tmp/x", Mode: "append", Content: "x"}}

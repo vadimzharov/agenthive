@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { baseToolboxPayload, changedLines, validateRecipe } from "./recipeLogic.js";
+import { baseToolboxPayload, baseToolboxSourceValue, changedLines, validateRecipe } from "./recipeLogic.js";
 import { buildOwnerLabel } from "./buildLogic.js";
 
 test("marks added and modified Dockerfile lines", () => {
@@ -23,6 +23,11 @@ test("maps base toolbox form values to API shapes", () => {
     }),
     { source: "image", image: "alpine:3.24", pullCredential: "cred-1" },
   );
+});
+test("maps an empty base toolbox source to the None option", () => {
+  assert.equal(baseToolboxSourceValue(""), "none");
+  assert.equal(baseToolboxSourceValue(undefined), "builtin");
+  assert.equal(baseToolboxSourceValue("builtin"), "builtin");
 });
 test("validates recipe names and repository segments", () => {
   assert.equal(validateRecipe("my-tools", "agent-tools"), "");
