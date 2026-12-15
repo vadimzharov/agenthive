@@ -473,6 +473,37 @@ func TestCrossModeLocalKeyFailsInProxy(t *testing.T) {
 	apiKeyE2EAssertStatus(t, server, http.MethodGet, "/api/instances", "", apiKeyE2EBearer(localKey.Key), http.StatusUnauthorized)
 }
 
+func TestLocalSessionAndAPIKeyInactiveWhenOIDCOnly(t *testing.T) {
+	k8s, dyn, keyStore := newAPIKeyE2EClients(t)
+	localKey := createCrossModeTestKey(t, keyStore, "local:alice", "alice@example.com", "Alice", apikeys.ScopeFull, 30)
+	server := newAPIKeyE2EServer(t, k8s, dyn, keyStore, NewAuditLogger(&bytes.Buffer{}))
+	key := []byte("test-session-key-must-be-32-bytes!!")
+	oidc := &OIDCAuthenticator{config: OIDCConfig{IssuerURL: "https://issuer.example", ClientID: "hive"}, sessionKey: key}
+	server.SetOIDCAuth(oidc)
+	server.SetAPIKeyAuth(keyStore, nil)
+	apiKeyE2EAssertStatus(t, server, http.MethodGet, "/api/auth/me", "", apiKeyE2EBearer(localKey.Key), http.StatusUnauthorized)
+	localCookie := mintSession("alice", "", key)
+	request := httptest.NewRequest(http.MethodGet, "/api/auth/me", nil)
+	request.AddCookie(&http.Cookie{Name: "agenthive-session", Value: localCookie})
+	response := httptest.NewRecorder()
+	server.Handler().ServeHTTP(response, request)
+	if response.Code != http.StatusUnauthorized {
+		t.Fatalf("local session in OIDC-only mode status=%d, want 401", response.Code)
+	}
+	adminCookie, err := mintOIDCSession(Identity{Subject: "jwt:https://issuer.example#admin", Role: "admin"}, time.Hour, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request = httptest.NewRequest(http.MethodGet, "/api/auth/keys", nil)
+	request.AddCookie(&http.Cookie{Name: "agenthive-session", Value: adminCookie})
+	response = httptest.NewRecorder()
+	server.Handler().ServeHTTP(response, request)
+	var keys []*apikeys.Key
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &keys) != nil || len(keys) != 1 || keys[0].Status != "inactive" {
+		t.Fatalf("local key list status=%d keys=%#v body=%s, want inactive", response.Code, keys, response.Body.String())
+	}
+}
+
 // TestCrossModeHeaderKeyFailsInLocal creates a header: key in proxy mode then
 // verifies it returns 401 in local mode.
 func TestCrossModeHeaderKeyFailsInLocal(t *testing.T) {
