@@ -1267,6 +1267,23 @@ func TestTokenizedPathIgnoresCallerAuthenticator(t *testing.T) {
 	}
 }
 
+func TestLocalTokenRejectedAndAuditedWhenLocalAuthDisabled(t *testing.T) {
+	s := newAuthTestServer()
+	s.authMode = AuthModeProxy
+	buf := &syncBuffer{}
+	s.auditLogger = NewAuditLogger(buf)
+	s.routeSensitive("GET /api/instances/{id}/terminal/", owner, func(w http.ResponseWriter, _ *http.Request) { t.Error("handler must not run") })
+	token := MintProxyToken(s.proxyTokenKey, "inst-test", "local:alice")
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, httptest.NewRequest("GET", "/api/instances/x/terminal/t/"+token+"/", nil))
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("local token in proxy mode status = %d, want 401", rec.Code)
+	}
+	if !strings.Contains(buf.String(), `"status":401`) {
+		t.Fatalf("unauthorized request was not audited: %s", buf.String())
+	}
+}
+
 func TestTokenAuthOnlyOnProxyRoutes(t *testing.T) {
 	// A valid token in the path of any other route must not authenticate it.
 	s := newAuthTestServer()
