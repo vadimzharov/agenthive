@@ -111,4 +111,16 @@ func TestParallelCreateSerializesAtOwnerQuota(t *testing.T) {
 	}
 }
 
+func TestAdminCreateIsUnlimited(t *testing.T) {
+	p, _ := newReconcileTestProvisioner(t)
+	zero := 0
+	if err := p.agentSettings.SetAgentQuotaSettings(context.Background(), AgentQuotaSettings{DefaultLimit: &zero}); err != nil {
+		t.Fatal(err)
+	}
+	ctx := actor.WithRole(WithActor(context.Background(), "local:admin"), "admin")
+	if _, err := p.Create(ctx, CreateRequest{Name: "admin-over-limit", AgentType: "claude"}, false); err != nil {
+		t.Fatalf("admin Create at zero quota: %v", err)
+	}
+}
+
 func ptrInt(value int) *int { return &value }
