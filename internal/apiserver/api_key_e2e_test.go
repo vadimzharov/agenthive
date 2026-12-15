@@ -504,6 +504,22 @@ func TestLocalSessionAndAPIKeyInactiveWhenOIDCOnly(t *testing.T) {
 	}
 }
 
+func TestCombinedAuthAcceptsBothAPIKeyOwnerPrefixes(t *testing.T) {
+	k8s, dyn, keyStore := newAPIKeyE2EClients(t)
+	server := newAPIKeyE2EServer(t, k8s, dyn, keyStore, NewAuditLogger(&bytes.Buffer{}))
+	local := NewLocalAuthenticator(k8s, apiKeyE2ENamespace, "users", nil, []byte("test-session-key-must-be-32-bytes!!"), nil)
+	local.parseAndStore(apiKeyE2EUsers(t, "alice"))
+	oidc := &OIDCAuthenticator{config: OIDCConfig{IssuerURL: "https://issuer.example", ClientID: "hive"}, sessionKey: []byte("test-session-key-must-be-32-bytes!!")}
+	server.SetLocalAuth(local)
+	server.SetOIDCAuth(oidc)
+	localKey := createCrossModeTestKey(t, keyStore, "local:alice", "", "local", apikeys.ScopeFull, 30)
+	oidcKey := createCrossModeTestKey(t, keyStore, "jwt:https://issuer.example#alice", "", "oidc", apikeys.ScopeFull, 30)
+	server.SetAPIKeyAuth(keyStore, nil)
+	for _, key := range []*apikeys.Key{localKey, oidcKey} {
+		apiKeyE2EAssertStatus(t, server, http.MethodGet, "/api/auth/me", "", apiKeyE2EBearer(key.Key), http.StatusOK)
+	}
+}
+
 // TestCrossModeHeaderKeyFailsInLocal creates a header: key in proxy mode then
 // verifies it returns 401 in local mode.
 func TestCrossModeHeaderKeyFailsInLocal(t *testing.T) {
