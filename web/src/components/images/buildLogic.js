@@ -41,12 +41,33 @@ export function buildTagReference(reference) {
   return String(reference || "").split("@")[0];
 }
 
-export function catalogPrefill(build, repository, digest = false) {
+export function toolboxImageName(recipe, tag, images = []) {
+  const base = `${recipe}-${tag}`;
+  const used = new Set(images.map((image) => image.name));
+  if (!used.has(base)) return base;
+  let suffix = 2;
+  while (used.has(`${base}-${suffix}`)) suffix += 1;
+  return `${base}-${suffix}`;
+}
+
+export function mergeToolboxCatalogEntry(images, entry) {
+  if (images.some((image) => image.sourceBuild && image.sourceBuild === entry.sourceBuild)) return images;
+  const used = new Set(images.map((image) => image.name));
+  let name = entry.name;
+  if (used.has(name)) {
+    let suffix = 2;
+    while (used.has(`${name}-${suffix}`)) suffix += 1;
+    name = `${name}-${suffix}`;
+  }
+  return [...images, { ...entry, name }];
+}
+
+export function catalogPrefill(build, repository, digest = false, images = []) {
   const ref = digest ? buildDigestReference(build.reference, build.digest) : buildTagReference(build.reference);
   const withoutDigest = ref.split("@")[0];
   const colon = withoutDigest.lastIndexOf(":");
   return {
-    name: build.recipe,
+    name: toolboxImageName(build.recipe, build.tag || "image", images),
     repository: colon >= 0 ? withoutDigest.slice(0, colon) : withoutDigest,
     tag: colon >= 0 ? withoutDigest.slice(colon + 1) : "",
     description: "",

@@ -7,7 +7,7 @@ import { catalogPrefill } from "./buildLogic.js";
 import { PullCredentialSelect } from "../PullCredentialSelect";
 
 export function AddToolboxDialog({ build, images, onClose, onSave }) {
-  const [entry, setEntry] = useState(() => catalogPrefill(build));
+  const [entry, setEntry] = useState(() => catalogPrefill(build, undefined, false, images));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function save(event) {
@@ -15,7 +15,7 @@ export function AddToolboxDialog({ build, images, onClose, onSave }) {
     setBusy(true);
     setError("");
     try {
-      await onSave([...images, { ...entry, name: entry.name.trim(), repository: entry.repository.trim(), tag: entry.tag.trim() }]);
+      await onSave({ ...entry, name: entry.name.trim(), repository: entry.repository.trim(), tag: entry.tag.trim() });
       onClose();
     } catch (err) { setError(err.message); }
     finally { setBusy(false); }
@@ -38,7 +38,7 @@ export function AddToolboxDialog({ build, images, onClose, onSave }) {
           </DialogBody>
           <DialogFooter>
             <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
-            <Button type="submit" disabled={busy}>{busy ? "Saving…" : "Add to catalog"}</Button>
+            <Button type="submit" disabled={busy}>{busy ? "Saving…" : "Add to toolbox images"}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

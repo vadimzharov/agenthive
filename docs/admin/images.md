@@ -95,8 +95,11 @@ recipe** jumps to that line.
 ![A finished build page with the tag and digest references, its actions, and the build logs](../images/images-build-page.png)
 
 After a successful build, the page shows the image reference by tag and by
-digest, each with a copy action. **Add to toolbox catalog** adds the built
-image for agents created later. It does not change the default toolbox or
+digest, each with a copy action. **Add to toolbox images** adds the built
+image for agents created later. The Builds list offers the same action on
+each succeeded build and marks builds already in the catalog. Names are
+prefilled from the recipe and tag, with a suffix when needed to keep them
+unique. It does not change the default toolbox or
 agents that already exist. To use it, select its catalog entry on the
 Toolbox row when creating an agent.
 
