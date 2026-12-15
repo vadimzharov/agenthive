@@ -167,7 +167,10 @@ func (a *OIDCAuthenticator) discoverySnapshot() (oauth2.Config, *oidc.IDTokenVer
 func (a *OIDCAuthenticator) Auth(r *http.Request) (Identity, error) {
 	cookie, err := r.Cookie("agenthive-session")
 	if err != nil {
-		return Identity{}, errors.New("no session cookie")
+		return Identity{}, ErrNotApplicable
+	}
+	if sessionType(cookie.Value, a.sessionKey) == "local" {
+		return Identity{}, ErrNotApplicable
 	}
 	return a.verifySession(cookie.Value)
 }

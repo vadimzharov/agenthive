@@ -598,7 +598,7 @@ func (s *Server) routes() {
 }
 
 func (s *Server) handleAuthConfig(w http.ResponseWriter, _ *http.Request) {
-	config := map[string]string{"mode": string(s.authMode)}
+	config := map[string]interface{}{"mode": string(s.authMode), "localEnabled": s.localAuth != nil}
 	if s.authMode == AuthModeOIDC && s.oidcAuth != nil {
 		config["oidcDisplayName"] = s.oidcAuth.config.DisplayName
 	}

@@ -5,6 +5,9 @@ Fails at render time with a clear message for each validation error.
 {{- define "agenthive.authMode" -}}
 {{- include "agenthive.validateNetworkPolicy" . -}}
 {{- $mode := (.Values.auth | default dict).mode | default "" -}}
+{{- $auth := .Values.auth | default dict -}}
+{{- $local := $auth.local | default dict -}}
+{{- $localEnabled := $local.enabled | default false -}}
 {{- if not $mode -}}
 {{- fail "auth.mode is required: set it to \"none\" (no authentication, everyone is admin), \"local\" (built-in accounts), \"proxy\" (an authenticating proxy), or \"oidc\" (built-in OIDC sign-in)" -}}
 {{- end -}}
@@ -16,6 +19,9 @@ proxy (issue #672): it has no meaning without one, so refuse it instead of
 silently ignoring it. */ -}}
 {{- if and (ne $mode "proxy") (((.Values.auth | default dict).networkPolicy | default dict).enabled) -}}
 {{- fail (printf "auth.networkPolicy.enabled applies only to auth.mode=proxy (it stops requests from bypassing the authenticating proxy); with auth.mode=%s it has no effect. Remove auth.networkPolicy.enabled or set it to false." $mode) -}}
+{{- end -}}
+{{- if and $localEnabled (or (eq $mode "none") (eq $mode "proxy")) -}}
+{{- fail "auth.local.enabled can only be used with auth.mode=oidc or auth.mode=local" -}}
 {{- end -}}
 {{- if eq $mode "proxy" -}}
 {{- include "agenthive.validateProxyMode" . -}}
@@ -40,7 +46,8 @@ Validate OIDC mode configuration. Called from agenthive.authMode.
 {{- $proxy := $auth.proxy | default dict -}}
 {{- $adminGroups := $proxy.adminGroups | default $auth.adminGroups | default list -}}
 {{- $adminUsers := $proxy.adminUsers | default $auth.adminUsers | default list -}}
-{{- if and (or (not $adminGroups) (eq (len $adminGroups) 0)) (or (not $adminUsers) (eq (len $adminUsers) 0)) -}}
+{{- $local := $auth.local | default dict -}}
+{{- if and (not ($local.enabled | default false)) (or (not $adminGroups) (eq (len $adminGroups) 0)) (or (not $adminUsers) (eq (len $adminUsers) 0)) -}}
 {{- fail "at least one of auth.adminGroups or auth.adminUsers must be set for auth.mode=oidc" -}}
 {{- end -}}
 {{- end -}}
