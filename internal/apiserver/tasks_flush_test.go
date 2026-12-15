@@ -16,7 +16,8 @@ type flushCounter struct {
 
 type chunkObserver struct {
 	http.ResponseWriter
-	chunks chan string
+	chunks  chan string
+	flushes chan string
 }
 
 func (w chunkObserver) Write(p []byte) (int, error) {
@@ -31,6 +32,7 @@ func (w chunkObserver) Flush() {
 	if f, ok := w.ResponseWriter.(http.Flusher); ok {
 		f.Flush()
 	}
+	w.flushes <- w.ResponseWriter.(*flushCounter).Body.String()
 }
 
 func (f *flushCounter) Flush() {
@@ -43,8 +45,13 @@ func TestCopyFlushingFlushesEachChunk(t *testing.T) {
 	pr, pw := io.Pipe()
 	rec := &flushCounter{ResponseRecorder: httptest.NewRecorder()}
 	chunks := make(chan string, 2)
+	flushes := make(chan string, 4)
 	done := make(chan struct{})
-	go func() { copyFlushing(chunkObserver{ResponseWriter: rec, chunks: chunks}, pr); close(done) }()
+	go func() {
+		copyFlushing(chunkObserver{ResponseWriter: rec, chunks: chunks, flushes: flushes}, pr)
+		close(done)
+	}()
+	<-flushes // initial flush before waiting for the first chunk
 	_, _ = pw.Write([]byte("tick 1\n"))
 	select {
 	case got := <-chunks:
@@ -53,6 +60,14 @@ func TestCopyFlushingFlushesEachChunk(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("first chunk was not written while the stream remained open")
+	}
+	select {
+	case got := <-flushes:
+		if got != "tick 1\n" {
+			t.Fatalf("flushed body = %q", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("first chunk was not flushed while the stream remained open")
 	}
 	select {
 	case <-done:
