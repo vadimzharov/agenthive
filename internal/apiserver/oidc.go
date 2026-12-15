@@ -27,18 +27,19 @@ const (
 )
 
 type OIDCConfig struct {
-	DisplayName         string
-	IssuerURL           string
-	ClientID            string
-	ClientSecret        string
-	RedirectURL         string
-	Scopes              []string
-	SessionTTL          time.Duration
-	Claims              ClaimConfig
-	AdminGroups         []string
-	AdminUsers          []string
-	AllowedGroups       []string
-	AllowedEmailDomains []string
+	LocalAccountsEnabled bool
+	DisplayName          string
+	IssuerURL            string
+	ClientID             string
+	ClientSecret         string
+	RedirectURL          string
+	Scopes               []string
+	SessionTTL           time.Duration
+	Claims               ClaimConfig
+	AdminGroups          []string
+	AdminUsers           []string
+	AllowedGroups        []string
+	AllowedEmailDomains  []string
 }
 
 type OIDCAuthenticator struct {
@@ -97,7 +98,7 @@ func NewOIDCAuthenticator(ctx context.Context, config OIDCConfig, sessionKey []b
 	if config.Claims.Groups == "" {
 		config.Claims.Groups = "groups"
 	}
-	if len(config.AdminGroups) == 0 && len(config.AdminUsers) == 0 {
+	if !config.LocalAccountsEnabled && len(config.AdminGroups) == 0 && len(config.AdminUsers) == 0 {
 		return nil, errors.New("auth.oidc.adminGroups or auth.oidc.adminUsers must contain at least one administrator")
 	}
 	auth := &OIDCAuthenticator{
@@ -167,7 +168,10 @@ func (a *OIDCAuthenticator) discoverySnapshot() (oauth2.Config, *oidc.IDTokenVer
 func (a *OIDCAuthenticator) Auth(r *http.Request) (Identity, error) {
 	cookie, err := r.Cookie("agenthive-session")
 	if err != nil {
-		return Identity{}, errors.New("no session cookie")
+		return Identity{}, ErrNotApplicable
+	}
+	if sessionType(cookie.Value, a.sessionKey) == "local" {
+		return Identity{}, errors.New("session belongs to another sign-in method")
 	}
 	return a.verifySession(cookie.Value)
 }

@@ -7,7 +7,7 @@ required, with no default:
 |---|---|---|
 | `none` | Nobody signs in; whoever reaches the UI or API is an admin. | Only you can reach AgentHive: a port-forward, a VPN, a home lab. |
 | `local` | Built-in accounts, with a login page. | A small team, no identity provider. |
-| `oidc` | Whoever your identity provider lets through (Keycloak, Dex, Okta, Entra ID, Google, Authentik, ...). | You want single sign-on without deploying a separate proxy. |
+| `oidc` | Whoever your identity provider lets through (Keycloak, Dex, Okta, Entra ID, Google, Authentik, ...). Optionally, local accounts too. | You want single sign-on without deploying a separate proxy. |
 | `proxy` | Whoever your authenticating proxy lets through (oauth2-proxy, Pomerium, Cloudflare Access, ...). | You already have an authenticating proxy in front of other services. |
 
 In `local`, `oidc` and `proxy` mode, AgentHive has users with an **admin** or
@@ -18,7 +18,8 @@ exists.
 
 ## Local accounts {#local-accounts}
 
-With `auth.mode=local`, AgentHive keeps users in a Kubernetes Secret in
+With `auth.mode=local`, or with local accounts enabled alongside OIDC,
+AgentHive keeps users in a Kubernetes Secret in
 htpasswd format, bcrypt hashes only. On first start it creates that Secret
 with one admin user (the first entry of `auth.local.adminUsers`, `admin`
 by default) and a random password, which it stores in the Secret
@@ -61,6 +62,7 @@ restart. Changing a user's password signs them out everywhere.
 |---|---|---|
 | `auth.local.adminUsers` | `[admin]` | Usernames that get the admin role. Only the first is used for the initial admin. |
 | `auth.local.usersSecret` | `agenthive-local-users` | The Secret holding the htpasswd content. |
+| `auth.local.enabled` | `false` | Allow local accounts alongside OIDC. Only applies with `auth.mode=oidc`. |
 
 Sessions last 12 hours. Failed logins are rate-limited per user and IP
 address. See the [security reference](../reference/security.md#local-accounts)
@@ -209,7 +211,9 @@ against the provider's keys, and keeps its own session cookie.
    ```
 
 When signed out, AgentHive shows a sign-in page with a **Sign in with Okta**
-button (or **Sign in with SSO** when `displayName` is empty). The button
+button (or **Sign in with SSO** when `displayName` is empty). Set
+`auth.local.enabled: true` to show the username/password form below the OIDC
+button too. The page labels it **or sign in with a local account**. The button
 starts sign-in with the identity provider and returns the user to the page
 they originally requested. The optional `auth.oidc.displayName` value sets
 the name shown on the button.
@@ -234,7 +238,9 @@ Admins are the members of `auth.adminGroups` (group membership) or the users
 listed in `auth.adminUsers` (case-insensitive). In OIDC mode, an email
 matches only when the ID token has `email_verified: true`; matching the
 user's subject (`sub`) does not require email verification. At least one
-must be set. These values are shared with proxy mode, where the proxy
+must be set unless `auth.local.enabled: true`; local accounts can be used as
+the administrator sign-in when there is no OIDC admin mapping. These values
+are shared with proxy mode, where the proxy
 identity's email or username is matched as provided by the trusted proxy.
 
 If your identity provider does not send `email_verified`, use the user's
@@ -349,6 +355,19 @@ the same issuer preserves identity and API keys. See
 [API keys](users-and-access.md#api-keys).
 
 ### From local to OIDC
+
+To move gradually while keeping local sign-in available, configure OIDC and
+set `auth.local.enabled: true` in the same upgrade. Keep the local users
+Secret and OIDC admin mapping available during the transition. Have each user
+sign in with OIDC, then in **Settings → Owners** move that user's agents and
+other owned resources from `local:<user>` to their OIDC identity. Once all
+users and administrators have moved and can sign in through OIDC, set
+`auth.local.enabled: false` in a later upgrade. Existing local sessions and
+API keys stop working when local auth is disabled.
+
+Local accounts bypass the identity provider's MFA, offboarding and allowed
+groups or domains. Keep them enabled only while needed, and protect their
+passwords accordingly.
 
 1. Register an OIDC client and its redirect URI at your identity provider;
    see [OIDC setup](#setup).

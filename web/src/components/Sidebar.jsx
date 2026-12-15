@@ -204,24 +204,20 @@ function SidebarContent({ active, onNavigate, instances, user, onLogout, isAdmin
               <div className="px-3 py-2 text-sm text-muted-foreground">
                 <span className="truncate block">{user.name || user.email}</span>
               </div>
-            ) : user.mode === "oidc" ? (
-              <button
-                type="button"
-                onClick={() => { onLogout(); onClose?.(); }}
-                className="flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
-              >
-                <LogOut className="h-4 w-4" />
-                <span className="truncate">Sign out</span>
-              </button>
             ) : (
-              <button
-                type="button"
-                onClick={() => { onLogout(); onClose?.(); }}
-                className="flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
-              >
-                <LogOut className="h-4 w-4" />
-                <span className="truncate">{user.name}</span>
-              </button>
+              <>
+                <div className="px-3 py-2 text-sm text-muted-foreground">
+                  <span className="truncate block">{user.name || user.email}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => { onLogout(); onClose?.(); }}
+                  className="flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+                >
+                  <LogOut className="h-4 w-4" />
+                  <span className="truncate">Sign out</span>
+                </button>
+              </>
             )}
           </div>
         )}

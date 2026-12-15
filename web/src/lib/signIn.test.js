@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { oidcLoginURL, oidcReturnPath, oidcSignInError, signInPageType } from "./signIn.js";
+import { logoutRedirect, oidcLoginURL, oidcReturnPath, oidcSignInError, signInOptions, signInPageType } from "./signIn.js";
 
 test("signInPageType selects the signed-out page for each auth mode", () => {
   assert.equal(signInPageType(null, true, "agents"), "loading");
@@ -20,4 +20,19 @@ test("OIDC return path removes only signin_error from path and search", () => {
 
 test("OIDC sign-in error messages use fixed safe copy", () => {
   assert.equal(oidcSignInError("unavailable"), "The identity provider can't be reached right now. Try again in a moment.");
+});
+
+test("sign-in controls follow auth config, including older servers", () => {
+  assert.deepEqual(signInOptions({ mode: "oidc", oidcDisplayName: "Example SSO", localEnabled: true }, true, "agents"), { type: "oidc", showOIDC: true, showLocal: true });
+  assert.deepEqual(signInOptions({ mode: "oidc", oidcDisplayName: "Example SSO", localEnabled: false }, true, "agents"), { type: "oidc", showOIDC: true, showLocal: false });
+  assert.deepEqual(signInOptions({ mode: "oidc" }, true, "agents"), { type: "oidc", showOIDC: true, showLocal: false });
+  assert.deepEqual(signInOptions({ mode: "local" }, true, "agents"), { type: "local", showOIDC: false, showLocal: true });
+  assert.deepEqual(signInOptions({ mode: "proxy" }, true, "agents"), { type: "expired", showOIDC: false, showLocal: false });
+  assert.deepEqual(signInOptions({ mode: "oidc", localEnabled: true }, false, "agents"), { type: null, showOIDC: false, showLocal: false });
+});
+
+test("logout follows a server redirect only when the session requires it", () => {
+  assert.equal(logoutRedirect({ logoutURL: "https://idp.example/logout" }), "https://idp.example/logout");
+  assert.equal(logoutRedirect({}), null);
+  assert.equal(logoutRedirect(null), null);
 });

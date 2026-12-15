@@ -2,6 +2,10 @@
 auth:
   mode: ""
   local:
+    # Enable password accounts alongside OIDC (only for auth.mode=oidc).
+    # Local accounts bypass the identity provider's MFA, offboarding and
+    # allowed groups/domains, so use them only for trusted break-glass access.
+    enabled: false
     # Name of the Kubernetes Secret containing user credentials in
     # htpasswd format (bcrypt only). Created automatically on first
     # start with an initial admin user.

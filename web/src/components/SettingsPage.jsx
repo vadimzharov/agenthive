@@ -1222,7 +1222,7 @@ function MoveOwnerDialog({ from, targets, onClose }) {
                 <Input
                   list="owner-move-targets"
                   value={to}
-                  placeholder="jwt:https://issuer#sub"
+                  placeholder="local:alice or jwt:https://issuer#sub"
                   onChange={(e) => {
                     setTo(e.target.value);
                     setPreview(null);

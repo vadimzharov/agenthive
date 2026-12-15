@@ -99,7 +99,7 @@ func (s *Server) handleInstanceTerminal(w http.ResponseWriter, r *http.Request) 
 	}
 
 	id := identityFromContext(r.Context())
-	token := mintTokenForMode(s.proxyTokenKey, string(s.authMode), spec.ID, id.Subject, roleFromContext(r.Context()))
+	token := mintTokenForIdentity(s.proxyTokenKey, string(s.authMode), spec.ID, id.Subject, roleFromContext(r.Context()), s.localAuth != nil)
 	// Redirect to the ID form even when the caller used the deprecated
 	// name form (/api/instances/<name>/...): the tokenized handler
 	// resolves instances by ID only, so keeping the name in the path

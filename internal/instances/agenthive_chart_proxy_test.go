@@ -7,8 +7,10 @@ import (
 	"helm.sh/helm/v3/pkg/chart/loader"
 	"helm.sh/helm/v3/pkg/chartutil"
 	"helm.sh/helm/v3/pkg/engine"
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	"sigs.k8s.io/yaml"
 )
 
@@ -64,6 +66,121 @@ func TestAgentHiveChartProxyModeFails(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: err = %v, want it to contain %q", tc.name, err, tc.want)
 		}
+	}
+}
+
+func TestAgentHiveChartLocalAccountsAlongsideOIDC(t *testing.T) {
+	auth := map[string]any{
+		"mode":  "oidc",
+		"local": map[string]any{"enabled": true, "usersSecret": "local-users"},
+		"oidc":  map[string]any{"issuerURL": "https://idp.example", "clientID": "hive", "existingSecret": "oidc-secret", "redirectURL": "https://hive.example/api/auth/oidc/callback"},
+	}
+	out, err := renderAgentHiveChart(t, auth)
+	if err != nil {
+		t.Fatalf("OIDC plus local accounts without OIDC admin mapping should render: %v", err)
+	}
+	deployment := out["agenthive/templates/deployment.yaml"]
+	var deploy appsv1.Deployment
+	if err := yaml.Unmarshal([]byte(deployment), &deploy); err != nil {
+		t.Fatalf("unmarshal deployment: %v", err)
+	}
+	envs := map[string]string{}
+	for _, env := range deploy.Spec.Template.Spec.Containers[0].Env {
+		envs[env.Name] = env.Value
+	}
+	if envs["AGENTHIVE_LOCAL_AUTH_ENABLED"] != "true" || envs["AGENTHIVE_LOCAL_USERS_SECRET"] != "local-users" {
+		t.Fatalf("rendered local auth env = %#v", envs)
+	}
+	for _, name := range []string{"AGENTHIVE_OIDC_ISSUER_URL", "AGENTHIVE_OIDC_CLIENT_ID", "AGENTHIVE_OIDC_CLIENT_SECRET_FILE", "AGENTHIVE_OIDC_REDIRECT_URL"} {
+		if envs[name] == "" {
+			t.Errorf("rendered combined auth is missing %s", name)
+		}
+	}
+	var role rbacv1.Role
+	if err := yaml.Unmarshal([]byte(out["agenthive/templates/role.yaml"]), &role); err != nil {
+		t.Fatalf("unmarshal Role: %v", err)
+	}
+	found := false
+	for _, rule := range role.Rules {
+		for _, name := range rule.ResourceNames {
+			if len(rule.APIGroups) > 0 && len(rule.Resources) > 0 && rule.APIGroups[0] == "" && rule.Resources[0] == "secrets" && name == "local-users" && containsVerb(rule.Verbs, "watch") {
+				found = true
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("rendered Role does not grant watch access to local-users Secret: %#v", role.Rules)
+	}
+}
+
+func containsVerb(verbs []string, want string) bool {
+	for _, verb := range verbs {
+		if verb == want {
+			return true
+		}
+	}
+	return false
+}
+
+func TestAgentHiveChartLocalAuthSettingsByMode(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		auth       map[string]any
+		wantLocal  bool
+		wantSecret bool
+	}{
+		{name: "local", auth: map[string]any{"mode": "local", "local": map[string]any{"usersSecret": "local-users"}}, wantSecret: true},
+		{name: "oidc only", auth: map[string]any{"mode": "oidc", "local": map[string]any{"enabled": false}, "oidc": map[string]any{"issuerURL": "https://idp.example", "clientID": "hive", "existingSecret": "oidc-secret", "redirectURL": "https://hive.example/callback"}, "adminUsers": []any{"admin"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := renderAgentHiveChart(t, tc.auth)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var deploy appsv1.Deployment
+			if err := yaml.Unmarshal([]byte(out["agenthive/templates/deployment.yaml"]), &deploy); err != nil {
+				t.Fatal(err)
+			}
+			envs := map[string]string{}
+			for _, env := range deploy.Spec.Template.Spec.Containers[0].Env {
+				envs[env.Name] = env.Value
+			}
+			_, hasEnabled := envs["AGENTHIVE_LOCAL_AUTH_ENABLED"]
+			_, hasUsers := envs["AGENTHIVE_LOCAL_USERS_SECRET"]
+			if hasEnabled != tc.wantLocal || hasUsers != tc.wantSecret {
+				t.Fatalf("local env presence enabled=%v users=%v, want %v/%v", hasEnabled, hasUsers, tc.wantLocal, tc.wantSecret)
+			}
+			var role rbacv1.Role
+			if err := yaml.Unmarshal([]byte(out["agenthive/templates/role.yaml"]), &role); err != nil {
+				t.Fatal(err)
+			}
+			secretRule := false
+			for _, rule := range role.Rules {
+				if len(rule.Resources) > 0 && rule.Resources[0] == "secrets" {
+					secretRule = true
+				}
+			}
+			if secretRule != tc.wantSecret {
+				t.Fatalf("users Secret RBAC present=%v, want %v", secretRule, tc.wantSecret)
+			}
+		})
+	}
+}
+
+func TestAgentHiveChartLocalAccountsFailRules(t *testing.T) {
+	for _, mode := range []string{"none", "proxy"} {
+		auth := map[string]any{"mode": mode, "local": map[string]any{"enabled": true}}
+		if mode == "proxy" {
+			auth["proxy"] = map[string]any{"trust": "sharedSecret", "sharedSecret": map[string]any{"existingSecret": "proxy-secret"}, "adminUsers": []any{"admin"}}
+		}
+		_, err := renderAgentHiveChart(t, auth)
+		if err == nil || !strings.Contains(err.Error(), "auth.local.enabled can only be used") {
+			t.Errorf("mode %s: err = %v, want local mode validation failure", mode, err)
+		}
+	}
+	auth := map[string]any{"mode": "oidc", "oidc": map[string]any{"issuerURL": "https://idp.example", "clientID": "hive", "existingSecret": "oidc-secret", "redirectURL": "https://hive.example/api/auth/oidc/callback"}}
+	if _, err := renderAgentHiveChart(t, auth); err == nil || !strings.Contains(err.Error(), "at least one of auth.adminGroups or auth.adminUsers") {
+		t.Errorf("OIDC without local accounts: err = %v, want admin mapping failure", err)
 	}
 }
 

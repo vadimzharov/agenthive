@@ -225,7 +225,10 @@ func parseHtpasswd(content []byte, adminUsers map[string]struct{}) (map[string][
 func (la *LocalAuthenticator) Auth(r *http.Request) (Identity, error) {
 	cookie, err := r.Cookie("agenthive-session")
 	if err != nil {
-		return Identity{}, errors.New("no session cookie")
+		return Identity{}, ErrNotApplicable
+	}
+	if sessionType(cookie.Value, la.sessionKey) == "oidc" {
+		return Identity{}, errors.New("session belongs to another sign-in method")
 	}
 
 	id, err := la.verifySession(cookie.Value)
@@ -234,6 +237,30 @@ func (la *LocalAuthenticator) Auth(r *http.Request) (Identity, error) {
 	}
 
 	return id, nil
+}
+
+// sessionType identifies a signed cookie before it is handed to an
+// authenticator. Legacy local cookies have username/hash fields and remain
+// classified as local; malformed or invalid cookies are left to fail closed.
+func sessionType(value string, key []byte) string {
+	payload, err := verifySignedSession(value, key)
+	if err != nil {
+		return ""
+	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(payload, &fields) != nil {
+		return ""
+	}
+	var via string
+	_ = json.Unmarshal(fields["v"], &via)
+	if via == "oidc" {
+		return "oidc"
+	}
+	var username string
+	if json.Unmarshal(fields["u"], &username) == nil && username != "" {
+		return "local"
+	}
+	return ""
 }
 
 // HandleLogin handles POST /api/auth/login.

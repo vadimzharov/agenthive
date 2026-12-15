@@ -196,11 +196,15 @@ spec:
 {{- $authMode := include "agenthive.authMode" . }}
             - name: AGENTHIVE_AUTH_MODE
               value: {{ include "agenthive.authMode" . | quote }}
+            {{- if and (eq $authMode "oidc") $local.enabled }}
+            - name: AGENTHIVE_LOCAL_AUTH_ENABLED
+              value: "true"
+            {{- end }}
             - name: AGENTHIVE_NETWORK_POLICY_MODE
               value: {{ $npMode | quote }}
             - name: AGENTHIVE_NETWORK_POLICY_INGRESS_FROM
               value: {{ toJson ($np.ingressFrom | default list) | quote }}
-            {{- if eq (include "agenthive.authMode" .) "local" }}
+            {{- if or (eq $authMode "local") (and (eq $authMode "oidc") $local.enabled) }}
             # Local auth config (issue #224)
             - name: AGENTHIVE_LOCAL_USERS_SECRET
               value: {{ $local.usersSecret | default "agenthive-local-users" | quote }}
@@ -248,7 +252,8 @@ spec:
               value: {{ join "," ($proxy.adminGroups | default $auth.adminGroups | default list) | quote }}
             - name: AGENTHIVE_PROXY_ADMIN_USERS
               value: {{ join "," ($proxy.adminUsers | default $auth.adminUsers | default list) | quote }}
-            {{- else if eq (include "agenthive.authMode" .) "oidc" }}
+            {{- end }}
+            {{- if eq $authMode "oidc" }}
             - name: AGENTHIVE_OIDC_DISPLAY_NAME
               value: {{ $oidc.displayName | default "" | quote }}
             - name: AGENTHIVE_OIDC_ISSUER_URL

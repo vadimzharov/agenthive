@@ -225,7 +225,12 @@ file's comments document every key.
 without it. Accepted values: `none` (no login, everyone is admin),
 `local` (built-in accounts with bcrypt htpasswd), `oidc` (built-in OpenID
 Connect, no proxy needed), or `proxy` (JWT or shared-secret from an
-authenticating proxy). If the user chose `local`, add
+authenticating proxy). OIDC can also enable local accounts with
+`auth.local.enabled: true`; this option is off by default. With this option,
+an OIDC admin mapping is optional because local admins can administer the
+installation. Local accounts bypass the identity provider's MFA, offboarding
+and allowed groups/domains.
+If the user chose `local`, add
 `auth.local.adminUsers` and remind them to read the initial password from
 `agenthive-initial-admin` after the install. If `oidc`, add the OIDC
 config (see [docs/admin/sign-in.md](docs/admin/sign-in.md#oidc-mode) for
@@ -243,6 +248,9 @@ auth:
   # For local mode, uncomment:
   # local:
   #   adminUsers: [admin]       # or a single string: adminUsers: admin
+  # For local accounts alongside OIDC, uncomment (defaults to false):
+  # local:
+  #   enabled: true
   # For OIDC mode, uncomment:
   # oidc:
   #   issuerURL: https://sso.example.com/realms/x

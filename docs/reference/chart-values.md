@@ -41,6 +41,7 @@ or Kubernetes Secret and key in the AgentHive namespace. See
 | Value | Default |
 |---|---|
 | `auth.mode` | *(empty)* |
+| `auth.local.enabled` | `false` |
 | `auth.local.usersSecret` | `agenthive-local-users` |
 | `auth.local.adminUsers` | `[admin]` |
 | `auth.proxy.trust` | *(empty)* |

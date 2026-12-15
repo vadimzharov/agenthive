@@ -93,12 +93,17 @@ func run() error {
 		log.Fatalf("AGENTHIVE_AUTH_MODE=%q is not a valid mode (must be \"none\", \"local\", \"proxy\" or \"oidc\")", authMode)
 	}
 	var oidcConfig apiserver.OIDCConfig
+	localEnabled := os.Getenv("AGENTHIVE_LOCAL_AUTH_ENABLED") == "true"
+	if err := validateLocalAuthMode(authMode, localEnabled); err != nil {
+		return err
+	}
 	if authMode == apiserver.AuthModeOIDC {
 		var err error
 		oidcConfig, err = oidcConfigFromEnv()
 		if err != nil {
 			return err
 		}
+		oidcConfig.LocalAccountsEnabled = localEnabled
 	}
 
 	addr := envOr("LISTEN_ADDR", ":8080")
@@ -360,7 +365,7 @@ func run() error {
 	go srv.ImageBuildService().RunReconciler(ctx)
 
 	// Wire auth mode.
-	if authMode == apiserver.AuthModeLocal {
+	if authMode == apiserver.AuthModeLocal || (authMode == apiserver.AuthModeOIDC && localEnabled) {
 		// Ensure the session signing key Secret exists.
 		sessionKey, err := ensureSessionKey(context.Background(), clientset, storeNamespace)
 		if err != nil {
@@ -385,8 +390,11 @@ func run() error {
 		la.Start(ctx)
 
 		// Wire API key auth (local/proxy/oidc).
-		srv.SetAPIKeyAuth(apiKeyStore, adminUsers)
-	} else if authMode == apiserver.AuthModeProxy {
+		if authMode == apiserver.AuthModeLocal {
+			srv.SetAPIKeyAuth(apiKeyStore, adminUsers)
+		}
+	}
+	if authMode == apiserver.AuthModeProxy {
 		adminUsers, err := wireProxyAuth(ctx, clientset, storeNamespace, srv)
 		if err != nil {
 			return err
@@ -404,7 +412,7 @@ func run() error {
 		}
 		srv.SetOIDCAuth(oidcAuth)
 		srv.SetAPIKeyAuth(apiKeyStore, splitComma(os.Getenv("AGENTHIVE_OIDC_ADMIN_USERS")))
-	} else {
+	} else if authMode != apiserver.AuthModeLocal {
 		srv.SetAuthMode(authMode)
 	}
 
@@ -606,6 +614,13 @@ func run() error {
 			}
 		}
 		return httpErr
+	}
+	return nil
+}
+
+func validateLocalAuthMode(mode apiserver.AuthMode, enabled bool) error {
+	if enabled && mode != apiserver.AuthModeOIDC && mode != apiserver.AuthModeLocal {
+		return fmt.Errorf("AGENTHIVE_LOCAL_AUTH_ENABLED=true requires AGENTHIVE_AUTH_MODE=oidc or local (got %q)", mode)
 	}
 	return nil
 }

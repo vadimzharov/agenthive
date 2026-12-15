@@ -483,7 +483,8 @@ paths:
         user store (htpasswd Secret). On success the server sets the
         `agenthive-session` cookie (HttpOnly, Secure, SameSite=Lax, 12 h
         lifetime) and returns 200 with the caller's subject and role.
-        Only available when `auth.mode=local`; returns 405 in other modes.
+        Available when `auth.mode=local`, and when `auth.mode=oidc` with
+        `auth.local.enabled=true`; returns 405 when local auth is unavailable.
         Rate-limited to 10 failed attempts per minute per (user, IP) and
         30 per minute per user across all IPs. The password never appears
         in audit logs.
@@ -627,11 +628,12 @@ paths:
         Clears the `agenthive-session` cookie. In OIDC mode, also clears the
         `agenthive-oidc-idt` cookie and uses its ID token as the
         identity-provider `id_token_hint` when building the optional logout
-        URL. In `auth.mode=local`, returns
-        204 with no body. In `auth.mode=oidc`, returns 200 with an optional
-        identity-provider `logoutURL` for RP-initiated logout. Public because
-        a logged-in user must be able to reach it. The request body is ignored.
-        Other modes return 405.
+        URL. In OIDC mode with local accounts enabled, the response depends on
+        the session: local sessions return 204 with no redirect, while OIDC
+        sessions return 200 with an optional identity-provider `logoutURL`.
+        In local-only mode it returns 204; in OIDC-only mode it returns 200.
+        Public because a logged-in user must be able to reach it. The request
+        body is ignored. Other modes return 405.
       tags: [Auth]
       responses:
         "200":
@@ -701,7 +703,8 @@ paths:
       summary: Authentication configuration
       description: >
         Returns the current authentication mode (`none`, `local`, `proxy`, or
-        `oidc`). Used by the SPA to determine which login flow to show
+        `oidc`) and whether local sign-in is enabled. Used by the SPA to
+        determine which login flows to show
         before attempting to authenticate. No authentication required.
         Read-only API keys are denied — this endpoint is for unauthenticated
         callers configuring the UI.
@@ -7809,8 +7812,12 @@ components:
         oidcDisplayName:
           type: string
           description: Optional identity provider name for the OIDC sign-in button; present only in OIDC mode.
+        localEnabled:
+          type: boolean
+          description: Whether local username/password sign-in is enabled; true only for OIDC mode with `auth.local.enabled=true`.
       required:
         - mode
+        - localEnabled
 
     APIKey:
       type: object
@@ -11947,6 +11954,7 @@ components:
       summary: Local auth mode
       value:
         mode: local
+        localEnabled: false
 
     EmptyAPIKeyList:
       summary: No API keys

@@ -22,7 +22,19 @@ it up is covered in [Sign-in setup](../admin/sign-in.md).
 
 ### Local accounts {#local-accounts}
 
-- **Local accounts (`auth.mode=local`).** Users are stored in a Kubernetes
+Local accounts can run alone with `auth.mode=local`, or alongside OIDC when
+`auth.mode=oidc` and `auth.local.enabled=true`. In the combined setup, each
+session is bound to the method that issued it: local sessions use the local
+users Secret and OIDC sessions use the identity provider. Disabling local
+accounts invalidates local sessions and API keys while leaving OIDC access
+available.
+
+**Local sign-in is a separate security boundary.** Local accounts bypass the
+identity provider's multi-factor authentication, offboarding and allowed
+groups or email domains. Limit and monitor local accounts accordingly; do
+not treat OIDC access restrictions as applying to them.
+
+- **Local accounts (`auth.mode=local` or OIDC with local accounts enabled).** Users are stored in a Kubernetes
     Secret in htpasswd format (bcrypt only; non-bcrypt hashes are rejected
     at load time). The session cookie (`agenthive-session`) is signed with
     HMAC-SHA256, marked `HttpOnly`, `Secure`, and `SameSite=Lax`, and

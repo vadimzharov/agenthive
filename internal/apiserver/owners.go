@@ -50,6 +50,10 @@ func (s *Server) canSignIn(subject string) bool {
 		_, known := s.localAuth.RoleForSubject(subject)
 		return known
 	case AuthModeOIDC:
+		if strings.HasPrefix(subject, "local:") && s.localAuth != nil {
+			_, known := s.localAuth.RoleForSubject(subject)
+			return known
+		}
 		if s.oidcAuth == nil {
 			return false
 		}

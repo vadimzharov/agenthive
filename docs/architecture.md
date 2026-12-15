@@ -450,9 +450,20 @@ state and nonce, then creates AgentHive's own signed session cookie. OIDC
 subjects reuse `jwt:<issuer>#<sub>`, so moving from proxy-JWT to OIDC with the
 same issuer preserves ownership.
 
+**Local accounts alongside OIDC.** With `auth.local.enabled`, the OIDC
+deployment also accepts local username/password sessions. The session cookie
+records which authenticator issued it, so requests are checked only against
+that method; disabling local auth invalidates local sessions and local API
+keys. Local identities keep their `local:<username>` subject, separate from
+OIDC's `jwt:<issuer>#<sub>` identity, and roles are resolved using the
+matching method's administrator settings. Local accounts bypass the IdP's
+MFA, offboarding and allowed-group/domain restrictions.
+
 **Roles.** Two roles: `admin` and `user`. In `auth.mode=none` every caller
 is `admin`. In `auth.mode=local` admins come from
-`auth.local.adminUsers` (htpasswd has no groups). In `auth.mode=proxy`
+`auth.local.adminUsers` (htpasswd has no groups); in combined OIDC mode,
+local sessions use that list while OIDC sessions use the OIDC admin mapping.
+In `auth.mode=proxy`
 admins come from `auth.adminGroups` (group membership) and
 `auth.adminUsers` (static list, case-insensitive). The legacy keys
 `auth.proxy.adminGroups` and `auth.proxy.adminUsers` still work for proxy

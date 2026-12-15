@@ -137,6 +137,18 @@ func (p *fakeOIDCProvider) authenticator(t *testing.T, ttl time.Duration, allowe
 	return auth
 }
 
+func TestOIDCAdminMappingRequiredUnlessLocalAccountsEnabled(t *testing.T) {
+	provider := newFakeOIDCProvider(t)
+	config := OIDCConfig{IssuerURL: provider.issuer, ClientID: "agenthive", ClientSecret: "client-secret", RedirectURL: "http://localhost/api/auth/oidc/callback"}
+	if _, err := NewOIDCAuthenticator(context.Background(), config, []byte("test-session-key-must-be-32-bytes!!")); err == nil || !strings.Contains(err.Error(), "adminGroups or auth.oidc.adminUsers") {
+		t.Fatalf("without admin mapping, err = %v; want validation error", err)
+	}
+	config.LocalAccountsEnabled = true
+	if _, err := NewOIDCAuthenticator(context.Background(), config, []byte("test-session-key-must-be-32-bytes!!")); err != nil {
+		t.Fatalf("with local accounts enabled, err = %v; want nil", err)
+	}
+}
+
 func waitForOIDCDiscovery(t *testing.T, auth *OIDCAuthenticator) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)

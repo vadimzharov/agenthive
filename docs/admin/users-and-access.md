@@ -13,14 +13,18 @@ The UI adapts to your role: admins see everything, non-admin users see only
 their own resources. In `auth.mode=none` everyone is an admin and none of
 the multi-user features appear.
 
-### Logging in (local mode)
+### Logging in with local accounts {#logging-in-local-mode}
 
 ![Login page](../images/login.png)
 
 With `auth.mode=local`, the first thing you see is the login page. Enter your
 username and password. On first start, AgentHive creates an initial admin
 account; read its credentials from the `agenthive-initial-admin` Secret
-(see [Local accounts](sign-in.md#local-accounts)).
+(see [Local accounts](sign-in.md#local-accounts)). When local accounts are
+enabled alongside OIDC, the same form appears below the identity-provider
+button. Users can choose either sign-in method; their local and OIDC
+identities remain separate until an admin moves their resources in
+**Settings → Owners**.
 
 After logging in, the sidebar shows your username and a **Logout** button.
 

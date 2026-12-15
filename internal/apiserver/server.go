@@ -212,6 +212,41 @@ type capabilityClient interface {
 	client.Client
 }
 
+type combinedRoleResolver struct {
+	local *LocalAuthenticator
+	oidc  *OIDCAuthenticator
+}
+
+type sessionTypeAuthenticator struct {
+	local *LocalAuthenticator
+	oidc  *OIDCAuthenticator
+}
+
+func (a sessionTypeAuthenticator) Auth(r *http.Request) (Identity, error) {
+	cookie, err := r.Cookie("agenthive-session")
+	if err != nil {
+		return Identity{}, ErrNotApplicable
+	}
+	switch sessionType(cookie.Value, a.oidc.sessionKey) {
+	case "local":
+		if a.local == nil {
+			return Identity{}, errors.New("local sign-in is disabled")
+		}
+		return a.local.Auth(r)
+	case "oidc":
+		return a.oidc.Auth(r)
+	default:
+		return Identity{}, errors.New("invalid session cookie")
+	}
+}
+
+func (r combinedRoleResolver) RoleForSubject(subject string) (string, bool) {
+	if strings.HasPrefix(subject, "local:") {
+		return r.local.RoleForSubject(subject)
+	}
+	return r.oidc.RoleForSubject(subject)
+}
+
 // SetLocalAuth sets the LocalAuthenticator for auth.mode=local.
 func (s *Server) SetLocalAuth(la *LocalAuthenticator) {
 	s.localAuth = la
@@ -254,7 +289,9 @@ func (s *Server) SetAPIKeyAuth(store *apikeys.Store, adminUsers []string) {
 	}
 	// Build the chain: API key first, then the existing mode authenticator.
 	var roleResolver subjectRoleResolver
-	if s.localAuth != nil {
+	if s.localAuth != nil && s.oidcAuth != nil {
+		roleResolver = combinedRoleResolver{local: s.localAuth, oidc: s.oidcAuth}
+	} else if s.localAuth != nil {
 		roleResolver = s.localAuth
 	} else if s.oidcAuth != nil {
 		roleResolver = s.oidcAuth
@@ -263,6 +300,9 @@ func (s *Server) SetAPIKeyAuth(store *apikeys.Store, adminUsers []string) {
 	keyAuth.SetInstanceResolver(provisionerInstanceKeyResolver{s.provisioner})
 	s.instanceKeyResolver = provisionerInstanceKeyResolver{s.provisioner}
 	keyAuth.SetAuthMode(s.authMode)
+	if s.localAuth != nil && s.oidcAuth != nil {
+		keyAuth.SetLocalAndOIDC(true)
+	}
 	// Pass proxy trust type and issuer for cross-mode key validation.
 	if s.authMode == AuthModeOIDC && s.oidcAuth != nil {
 		keyAuth.SetProxyConfig("jwt", s.oidcAuth.config.IssuerURL)
@@ -274,8 +314,12 @@ func (s *Server) SetAPIKeyAuth(store *apikeys.Store, adminUsers []string) {
 			keyAuth.SetProxyConfig("sharedSecret", "")
 		}
 	}
+	baseAuthenticator := s.authenticator
+	if s.localAuth != nil && s.oidcAuth != nil {
+		baseAuthenticator = sessionTypeAuthenticator{local: s.localAuth, oidc: s.oidcAuth}
+	}
 	s.authenticator = &AuthenticatorChain{
-		authenticators: []Authenticator{keyAuth, s.authenticator},
+		authenticators: []Authenticator{keyAuth, baseAuthenticator},
 	}
 }
 
@@ -598,7 +642,7 @@ func (s *Server) routes() {
 }
 
 func (s *Server) handleAuthConfig(w http.ResponseWriter, _ *http.Request) {
-	config := map[string]string{"mode": string(s.authMode)}
+	config := map[string]interface{}{"mode": string(s.authMode), "localEnabled": s.localAuth != nil}
 	if s.authMode == AuthModeOIDC && s.oidcAuth != nil {
 		config["oidcDisplayName"] = s.oidcAuth.config.DisplayName
 	}
@@ -915,6 +959,15 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 
 // handleLogout delegates to the LocalAuthenticator.
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
+	if s.oidcAuth != nil && s.localAuth != nil {
+		cookie, err := r.Cookie("agenthive-session")
+		if err == nil && sessionType(cookie.Value, s.oidcAuth.sessionKey) == "local" {
+			s.localAuth.HandleLogout(w, r)
+			return
+		}
+		s.oidcAuth.HandleLogout(w, r)
+		return
+	}
 	if s.oidcAuth != nil {
 		s.oidcAuth.HandleLogout(w, r)
 		return
@@ -967,11 +1020,22 @@ func (s *Server) handleListAPIKeys(w http.ResponseWriter, r *http.Request) {
 	}
 	// Mark keys from a different auth mode as inactive.
 	for _, k := range keys {
-		if k.Status == "active" && !ownerValidForMode(k.Owner, s.apiKeyAuthMode, s.apiKeyProxyTrust, s.apiKeyProxyIssuer) {
+		if k.Status == "active" && !s.apiKeyOwnerValid(k.Owner) {
 			k.Status = "inactive"
 		}
 	}
 	writeJSON(w, http.StatusOK, keys)
+}
+
+func (s *Server) apiKeyOwnerValid(owner string) bool {
+	if s.localAuth != nil && s.oidcAuth != nil {
+		if strings.HasPrefix(owner, "local:") {
+			_, ok := s.localAuth.RoleForSubject(owner)
+			return ok
+		}
+		return ownerValidForMode(owner, AuthModeOIDC, "jwt", s.oidcAuth.config.IssuerURL)
+	}
+	return ownerValidForMode(owner, s.apiKeyAuthMode, s.apiKeyProxyTrust, s.apiKeyProxyIssuer)
 }
 
 func (s *Server) handleRotateInstanceAccessKey(w http.ResponseWriter, r *http.Request) {
