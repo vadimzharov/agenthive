@@ -2,6 +2,21 @@ import React, { useState } from "react";
 import { DOCS } from "../lib/docsLinks";
 
 export function LoginPage({ onLogin, error }) {
+  return (
+    <div className="flex items-center justify-center min-h-[80vh]">
+      <div className="w-full max-w-sm">
+        <div className="text-center mb-8">
+          <h1 className="font-mono text-xl font-bold tracking-tight">AgentHive</h1>
+          <p className="text-sm text-muted-foreground mt-1">Sign in to continue</p>
+        </div>
+        <LoginForm onLogin={onLogin} error={error} />
+        <DocumentationLink />
+      </div>
+    </div>
+  );
+}
+
+export function LoginForm({ onLogin, error }) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
@@ -17,12 +32,6 @@ export function LoginPage({ onLogin, error }) {
   };
 
   return (
-    <div className="flex items-center justify-center min-h-[80vh]">
-      <div className="w-full max-w-sm">
-        <div className="text-center mb-8">
-          <h1 className="font-mono text-xl font-bold tracking-tight">AgentHive</h1>
-          <p className="text-sm text-muted-foreground mt-1">Sign in to continue</p>
-        </div>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label htmlFor="username" className="block text-sm font-medium mb-1">
@@ -63,6 +72,11 @@ export function LoginPage({ onLogin, error }) {
             {loading ? "Signing in..." : "Sign in"}
           </button>
         </form>
+  );
+}
+
+function DocumentationLink() {
+  return (
         <div className="mt-4 text-center">
           <a
             href={DOCS.index}
@@ -73,7 +87,5 @@ export function LoginPage({ onLogin, error }) {
             Documentation
           </a>
         </div>
-      </div>
-    </div>
   );
 }

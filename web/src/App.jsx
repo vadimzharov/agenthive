@@ -22,7 +22,7 @@ import { api } from "./lib/api";
 import { useInstancesPoll } from "./hooks/useInstancesPoll";
 import { parseLocation, pathForView, resolveTab, createRouter } from "./lib/router";
 import { postLoginView } from "./lib/postLoginView.js";
-import { signInPageType } from "./lib/signIn.js";
+import { logoutRedirect, signInOptions } from "./lib/signIn.js";
 import { readSidebarCollapsed, writeSidebarCollapsed } from "./lib/sidebarPreference";
 
 // Instance list lives here, not inside AgentsPage, now that two things
@@ -75,6 +75,7 @@ export default function App() {
   // a 401 shows the local login form only in "local" mode (issue #225).
   const [authMode, setAuthMode] = useState(null);
   const [oidcDisplayName, setOidcDisplayName] = useState("");
+  const [localEnabled, setLocalEnabled] = useState(false);
   const [oidcErrorCode] = useState(() => new URLSearchParams(window.location.search).get("signin_error") || "");
 
   // Check auth on mount (issues #224, #225).
@@ -87,6 +88,7 @@ export default function App() {
       .then((c) => {
         setAuthMode(c.mode);
         setOidcDisplayName(c.oidcDisplayName || "");
+        setLocalEnabled(c.localEnabled === true);
       })
       // Unknown mode: fall back to the "Session expired" prompt, not a blank page.
       .catch(() => setAuthMode(""))
@@ -222,8 +224,9 @@ export default function App() {
     const result = await api.logout();
     setUser(null);
     setPermissionError("");
-    if (result?.logoutURL) {
-      window.location.assign(result.logoutURL);
+    const redirect = logoutRedirect(result);
+    if (redirect) {
+      window.location.assign(redirect);
       return;
     }
     navigate({ type: "login" }, { replace: true });
@@ -336,7 +339,8 @@ export default function App() {
   }, [view.type, view.id, view.tab, instances]);
 
   const activeView = permissionError ? { type: "agents" } : view;
-  const signInPage = signInPageType(authMode, sessionExpired, activeView.type);
+  const signIn = signInOptions({ mode: authMode, localEnabled }, sessionExpired, activeView.type);
+  const signInPage = signIn.type;
 
   // Mobile drawer state (issue #345).
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -349,7 +353,7 @@ export default function App() {
     // Only "local" mode has a login form.
     page = <LoginPage onLogin={handleLogin} error={loginError} />;
   } else if (signInPage === "oidc") {
-    page = <OIDCLoginPage displayName={oidcDisplayName} errorCode={oidcErrorCode} />;
+    page = <OIDCLoginPage displayName={oidcDisplayName} errorCode={oidcErrorCode} localEnabled={signIn.showLocal} onLogin={handleLogin} loginError={loginError} />;
   } else if (signInPage === "expired") {
     // proxy mode: the proxy owns the session -- never a login form here.
     page = (

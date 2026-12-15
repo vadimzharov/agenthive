@@ -6,6 +6,22 @@ export function signInPageType(authMode, sessionExpired, viewType) {
   return sessionExpired ? "expired" : "local";
 }
 
+// Keep auth config interpretation in this module so older servers (which do
+// not send localEnabled) retain their single-method sign-in page.
+export function signInOptions(authConfig, sessionExpired, viewType) {
+  const mode = authConfig?.mode ?? null;
+  const type = signInPageType(mode, sessionExpired, viewType);
+  if (type === "oidc") {
+    const local = mode === "oidc" && authConfig?.localEnabled === true;
+    return { type, showOIDC: true, showLocal: local };
+  }
+  return { type, showOIDC: false, showLocal: type === "local" };
+}
+
+export function logoutRedirect(result) {
+  return typeof result?.logoutURL === "string" && result.logoutURL ? result.logoutURL : null;
+}
+
 export function oidcReturnPath(location) {
   const params = new URLSearchParams(location.search || "");
   params.delete("signin_error");

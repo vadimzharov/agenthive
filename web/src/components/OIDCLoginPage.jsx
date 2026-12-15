@@ -1,8 +1,9 @@
 import React, { useEffect } from "react";
 import { DOCS } from "../lib/docsLinks";
 import { oidcLoginURL, oidcSignInError } from "../lib/signIn.js";
+import { LoginForm } from "./LoginPage.jsx";
 
-export function OIDCLoginPage({ displayName = "", errorCode = "" }) {
+export function OIDCLoginPage({ displayName = "", errorCode = "", localEnabled = false, onLogin, loginError }) {
   const error = oidcSignInError(errorCode);
 
   useEffect(() => {
@@ -31,6 +32,16 @@ export function OIDCLoginPage({ displayName = "", errorCode = "" }) {
             Sign in with {displayName || "SSO"}
           </button>
         </div>
+        {localEnabled && (
+          <>
+            <div className="my-6 flex items-center gap-3 text-xs text-muted-foreground" role="separator">
+              <span className="h-px flex-1 bg-border" />
+              <span>or sign in with a local account</span>
+              <span className="h-px flex-1 bg-border" />
+            </div>
+            <LoginForm onLogin={onLogin} error={loginError} />
+          </>
+        )}
         <div className="mt-4 text-center">
           <a href={DOCS.index} target="_blank" rel="noopener" className="text-sm text-muted-foreground hover:text-foreground transition-colors">
             Documentation
