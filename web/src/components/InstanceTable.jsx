@@ -343,7 +343,6 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
               </p>
               <Field label="Saved config name">
                 <Input
-                  list={`owner-transfer-targets-${inst.spec.id}`}
                   required
                   pattern="[a-z0-9]([a-z0-9\-]*[a-z0-9])?"
                   maxLength={63}
@@ -377,6 +376,7 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
               </p>
               <Field label="New owner">
                 <Input
+                  list={`owner-transfer-targets-${inst.spec.id}`}
                   required
                   value={transferOwner}
                   onChange={(e) => { setTransferOwner(e.target.value); setTransferError(""); }}
