@@ -438,6 +438,18 @@ func TestReadOnlyScopeRouteAllowlist(t *testing.T) {
 	}
 }
 
+func TestReadOnlyAPIKeyQuotaScope(t *testing.T) {
+	id := Identity{Via: "api-key", APIKeyScope: "read-only"}
+	get := httptest.NewRequest(http.MethodGet, "/api/quota", nil)
+	if !scopeEnforcement(get, id, readOnlyAllowedPatterns["GET /api/quota"]) {
+		t.Fatal("read-only key cannot GET its quota")
+	}
+	put := httptest.NewRequest(http.MethodPut, "/api/settings/agent-quota", nil)
+	if scopeEnforcement(put, id, readOnlyAllowedPatterns["PUT /api/settings/agent-quota"]) {
+		t.Fatal("read-only key can PUT agent quota settings")
+	}
+}
+
 func TestRouteEntriesReadOnlyClassification(t *testing.T) {
 	s := &Server{mux: http.NewServeMux(), authenticator: &NoneAuthenticator{}, authMode: AuthModeNone, browserAuth: map[string]browserAuthEntry{}}
 	s.routes()
