@@ -118,8 +118,29 @@ func TestAdminCreateIsUnlimited(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := actor.WithRole(WithActor(context.Background(), "local:admin"), "admin")
-	if _, err := p.Create(ctx, CreateRequest{Name: "admin-over-limit", AgentType: "claude"}, false); err != nil {
+	parent, err := p.Create(ctx, CreateRequest{Name: "admin-over-limit", AgentType: "claude"}, false)
+	if err != nil {
 		t.Fatalf("admin Create at zero quota: %v", err)
+	}
+	if _, err := p.Create(ctx, CreateRequest{Name: "admin-child-over-limit", AgentType: "claude", ParentID: parent.Spec.ID}, false); err != nil {
+		t.Fatalf("admin-owned child Create at zero quota: %v", err)
+	}
+}
+
+func TestUserChildCreateUsesOwnerQuota(t *testing.T) {
+	p, _ := newReconcileTestProvisioner(t)
+	limit := 1
+	if err := p.agentSettings.SetAgentQuotaSettings(context.Background(), AgentQuotaSettings{DefaultLimit: &limit}); err != nil {
+		t.Fatal(err)
+	}
+	parent := StoredSpec{Name: "alice-parent", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: AgentClaude, Mode: "persistent", Owner: "local:alice"}
+	if err := p.store.Reserve(context.Background(), parent, "parent-request"); err != nil {
+		t.Fatal(err)
+	}
+	ctx := actor.WithRole(WithActor(context.Background(), "local:alice"), "user")
+	_, err := p.Create(ctx, CreateRequest{Name: "alice-child", AgentType: "claude", ParentID: parent.ID}, false)
+	if !errors.Is(err, ErrOwnerQuotaLimit) || err.Error() != "agent quota reached: 1 of 1 agents in use" {
+		t.Fatalf("user child create error = %v, want owner's quota conflict", err)
 	}
 }
 
