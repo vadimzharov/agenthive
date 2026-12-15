@@ -901,6 +901,7 @@ func oidcConfigFromEnv() (apiserver.OIDCConfig, error) {
 		AdminUsers:          splitComma(os.Getenv("AGENTHIVE_OIDC_ADMIN_USERS")),
 		AllowedGroups:       splitComma(os.Getenv("AGENTHIVE_OIDC_ALLOWED_GROUPS")),
 		AllowedEmailDomains: splitComma(os.Getenv("AGENTHIVE_OIDC_ALLOWED_EMAIL_DOMAINS")),
+		CABundleFile:        os.Getenv("AGENTHIVE_OIDC_CA_BUNDLE_FILE"),
 	}
 	if config.IssuerURL == "" || config.ClientID == "" || config.ClientSecret == "" || config.RedirectURL == "" {
 		return apiserver.OIDCConfig{}, errors.New("auth.mode=oidc requires AGENTHIVE_OIDC_ISSUER_URL, AGENTHIVE_OIDC_CLIENT_ID, AGENTHIVE_OIDC_CLIENT_SECRET (or AGENTHIVE_OIDC_CLIENT_SECRET_FILE), and AGENTHIVE_OIDC_REDIRECT_URL")
