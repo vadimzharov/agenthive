@@ -183,4 +183,57 @@ func TestOwnershipTransferSucceedsAtTargetOwnerQuota(t *testing.T) {
 	}
 }
 
+func TestOwnerQuotaWinsWhenChildAndOwnerLimitsAreFull(t *testing.T) {
+	p, _ := newReconcileTestProvisioner(t)
+	limit := 2
+	if err := p.agentSettings.SetAgentQuotaSettings(context.Background(), AgentQuotaSettings{DefaultLimit: &limit}); err != nil {
+		t.Fatal(err)
+	}
+	parent := StoredSpec{Name: "quota-parent", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: AgentClaude, Mode: "persistent", Owner: "local:alice", Capabilities: map[string]json.RawMessage{"agenthive-access": json.RawMessage(`{"maxChildren":1}`)}}
+	child := StoredSpec{Name: "quota-child", ID: "bcdfghjklmnpq", Namespace: "hive-bcdfghjklmnpq", AgentType: AgentClaude, Mode: "persistent", Owner: "local:alice", ParentID: parent.ID}
+	if err := p.store.Reserve(context.Background(), parent, "parent-request"); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.store.Reserve(context.Background(), child, "child-request"); err != nil {
+		t.Fatal(err)
+	}
+	ctx := actor.WithRole(WithActor(context.Background(), "local:alice"), "user")
+	_, err := p.Create(ctx, CreateRequest{Name: "third-child", AgentType: "claude", ParentID: parent.ID}, false)
+	if !errors.Is(err, ErrOwnerQuotaLimit) {
+		t.Fatalf("Create error = %v, want owner quota to take precedence over full child limit", err)
+	}
+}
+
+func TestLoweringOwnerQuotaDoesNotTouchAgentsAndBlocksNextCreate(t *testing.T) {
+	p, _ := newReconcileTestProvisioner(t)
+	limit := 2
+	if err := p.agentSettings.SetAgentQuotaSettings(context.Background(), AgentQuotaSettings{DefaultLimit: &limit}); err != nil {
+		t.Fatal(err)
+	}
+	existing := StoredSpec{Name: "existing-over-limit", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: AgentClaude, Mode: "persistent", Owner: "local:alice"}
+	if err := p.store.Reserve(context.Background(), existing, "existing-request"); err != nil {
+		t.Fatal(err)
+	}
+	limit = 0
+	if err := p.agentSettings.SetAgentQuotaSettings(context.Background(), AgentQuotaSettings{DefaultLimit: &limit}); err != nil {
+		t.Fatal(err)
+	}
+	before, err := p.store.GetCR(context.Background(), existing.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := actor.WithRole(WithActor(context.Background(), "local:alice"), "user")
+	_, err = p.Create(ctx, CreateRequest{Name: "blocked-after-lowering", AgentType: "claude"}, false)
+	if !errors.Is(err, ErrOwnerQuotaLimit) {
+		t.Fatalf("Create error = %v, want quota limit", err)
+	}
+	after, err := p.store.GetCR(context.Background(), existing.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before.ResourceVersion != after.ResourceVersion {
+		t.Fatalf("lowering quota touched existing agent: resourceVersion %q -> %q", before.ResourceVersion, after.ResourceVersion)
+	}
+}
+
 func ptrInt(value int) *int { return &value }
