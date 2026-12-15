@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
+	"io"
 	"log"
 	"strconv"
 	"strings"
@@ -21,6 +22,44 @@ import (
 // taskOutputCap bounds a task's captured output (the tail is kept).
 const taskOutputCap = 64 * 1024
 const taskLogCaptureCap = taskOutputCap + 24*1024
+
+// keepLastN reads all of r and returns only the last n bytes. It uses a
+// fixed-size ring buffer so it never holds more than n+maxRead bytes in
+// memory, making it suitable for streaming large pod logs.
+func keepLastN(r io.Reader, n int) ([]byte, error) {
+	if n <= 0 {
+		return nil, nil
+	}
+	buf := make([]byte, n)
+	written := 0
+	pos := 0
+	readBuf := make([]byte, 32*1024)
+	for {
+		nr, err := r.Read(readBuf)
+		if nr > 0 {
+			for i := 0; i < nr; i++ {
+				buf[pos] = readBuf[i]
+				pos = (pos + 1) % n
+			}
+			written += nr
+		}
+		if err != nil {
+			if err == io.EOF {
+				break
+			}
+			return nil, err
+		}
+	}
+	if written <= n {
+		return buf[:written], nil
+	}
+	// Ring is full: data starts at pos.
+	out := make([]byte, n)
+	for i := 0; i < n; i++ {
+		out[i] = buf[(pos+i)%n]
+	}
+	return out, nil
+}
 
 func stripTaskHandoffFrame(output string, limit int) (string, TaskHandoff) {
 	missing := TaskHandoff{State: TaskHandoffMissing, Outcome: TaskHandoffUnspecified, Artifacts: []string{}}
@@ -239,19 +278,22 @@ func (p *Provisioner) captureTaskResult(ctx context.Context, spec StoredSpec) (b
 }
 
 // taskPodLog finds the task Job's own pod (see findTaskPod, status.go)
-// and returns its log, truncated to taskOutputCap.
+// and returns its log, truncated to the last taskLogCaptureCap bytes.
+// It streams the log (without LimitBytes) and keeps only the tail so
+// that the handoff frame at the end of long logs is captured.
 func (p *Provisioner) taskPodLog(ctx context.Context, spec StoredSpec) (string, error) {
 	pod, err := findTaskPod(ctx, p.k8s, spec)
 	if err != nil {
 		return "", err
 	}
-	limit := int64(taskLogCaptureCap)
-	raw, err := p.k8s.CoreV1().Pods(spec.Namespace).GetLogs(pod.Name, &corev1.PodLogOptions{LimitBytes: &limit}).DoRaw(ctx)
+	readCloser, err := p.k8s.CoreV1().Pods(spec.Namespace).GetLogs(pod.Name, &corev1.PodLogOptions{Container: "agent"}).Stream(ctx)
 	if err != nil {
 		return "", fmt.Errorf("fetching pod %q log: %w", pod.Name, err)
 	}
-	if len(raw) > taskLogCaptureCap {
-		raw = raw[len(raw)-taskLogCaptureCap:]
+	defer readCloser.Close()
+	raw, err := keepLastN(readCloser, taskLogCaptureCap)
+	if err != nil {
+		return "", fmt.Errorf("fetching pod %q log: %w", pod.Name, err)
 	}
 	return StripANSI(string(raw)), nil
 }
