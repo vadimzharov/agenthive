@@ -267,6 +267,9 @@ func TestListOwnersCountsAndSignIn(t *testing.T) {
 	if alice.Instances != 1 || alice.Credentials != 2 || alice.Repositories != 1 || alice.SavedConfigs != 2 || alice.CanSignIn {
 		t.Fatalf("local:alice = %+v, want 1/2/1/2 and canSignIn=false under proxy jwt", *alice)
 	}
+	if alice.AgentsUsed != 1 || alice.AgentLimit != nil {
+		t.Fatalf("local:alice quota = used %d, limit %v; want 1 and unlimited", alice.AgentsUsed, alice.AgentLimit)
+	}
 	// After moving everything away, local:alice (known only from what it
 	// owned) no longer appears.
 	if code, out := f.post(t, `{"from":"local:alice","to":"`+rekeyTo+`"}`); code != http.StatusOK {
