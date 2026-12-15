@@ -12,6 +12,11 @@ test("filterPickerItems searches case-insensitively and combines ownership filte
   assert.deepEqual(filterPickerItems(items, "", "Shared", (item) => item.name, () => ""), [items[1]]);
 });
 
+test("filterPickerItems supports picker-specific categories", () => {
+  const skills = [{ name: "Hive skill", hive: true }, { name: "Personal skill", hive: false }];
+  assert.deepEqual(filterPickerItems(skills, "", "On Hive", (item) => item.name, (item) => item.hive ? "On Hive" : ""), [skills[0]]);
+});
+
 test("selectedPickerNames follows the current checked selection, including unchecking", () => {
   assert.deepEqual(selectedPickerNames(items, ["one", "two"], (item) => item.id, (item) => item.name), ["Alpha", "Beta"]);
   assert.deepEqual(selectedPickerNames(items, ["two"], (item) => item.id, (item) => item.name), ["Beta"]);
