@@ -38,6 +38,7 @@ For a guided example, see [Create your own agent](../admin/create-your-own-agent
 | `install.npm.integrity` | Required `sha512-` Subresource Integrity digest. |
 | `install.npm.bin` | Optional executable name. |
 | `install.npm.ignoreScripts` | Optional; defaults to false. When true, npm lifecycle scripts are disabled. |
+| `install.extraPath` | Optional list of at most 10 absolute directories, each at most 256 characters. Entries cannot contain colons, whitespace, expansions, `..` path segments, or duplicates. |
 | `user.name` | Non-root user name expected by the image. |
 | `user.home` | Required normalized absolute path; cannot be `/`. |
 
@@ -49,6 +50,12 @@ the npm registry; image-based agents (opencode) do not. See
 [Agent egress presets](../admin/network.md#agent-egress-presets).
 
 ## Paths and saved config
+
+`install.extraPath` directories are appended after AgentHive's runtime and
+npm CLI bin directories and before toolbox and standard system directories.
+The same PATH is stored in `AGENTHIVE_PATH` for terminal login shells. This is
+useful when an image installs its CLI outside a standard directory; Kubernetes
+does not retain the image's `ENV PATH` after AgentHive sets `PATH`.
 
 | Field | Default | Validation and behavior |
 |---|---|---|

@@ -288,6 +288,26 @@ func ValidateDefinition(d *v1alpha1.AgentDefinition) metav1.Condition {
 }
 func validateSpec(s v1alpha1.AgentDefinitionSpec) []string {
 	var errs []string
+	if len(s.Install.ExtraPath) > 10 {
+		errs = append(errs, "spec.install.extraPath must contain at most 10 entries")
+	}
+	seenExtraPath := map[string]bool{}
+	for i, entry := range s.Install.ExtraPath {
+		field := fmt.Sprintf("spec.install.extraPath[%d]", i)
+		badSegment := false
+		for _, segment := range strings.Split(entry, "/") {
+			if segment == ".." {
+				badSegment = true
+			}
+		}
+		if len(entry) > 256 || !strings.HasPrefix(entry, "/") || strings.ContainsAny(entry, ":\\$` \t\r\n") || badSegment {
+			errs = append(errs, field+" must be an absolute path (up to 256 characters) without colons, whitespace, expansions, or '..' segments")
+		}
+		if seenExtraPath[entry] {
+			errs = append(errs, field+" duplicates an earlier entry")
+		}
+		seenExtraPath[entry] = true
+	}
 	for _, env := range append(append([]v1alpha1.AgentEnvSpec{}, s.Env...), func() []v1alpha1.AgentEnvSpec {
 		if s.LLM != nil {
 			return s.LLM.Env

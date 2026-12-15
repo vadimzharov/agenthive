@@ -7015,6 +7015,13 @@ components:
             pullCredential:
               type: string
               description: Optional ID of an eligible registry credential; see pullCandidates on GET /api/credentials.
+            extraPath:
+              type: array
+              maxItems: 10
+              description: Absolute directories appended after the agent CLI bins and before system directories in PATH and AGENTHIVE_PATH.
+              items:
+                type: string
+                maxLength: 256
       additionalProperties: true
     AgentDefinitionCatalogEntry:
       type: object
@@ -9108,6 +9115,10 @@ components:
           type: string
           description: >
             Why the last apply attempt failed (controller keeps retrying).
+            For repository clone failures, includes the repository URL and
+            Git's diagnostic when the clone report is available; credentials
+            embedded in HTTPS URLs are redacted. Otherwise includes the
+            fallback install error.
         steps:
           type: array
           items:
