@@ -19,6 +19,9 @@ Set these before using the skill:
   out of shell history and logs; never print it)
 - `AGENTHIVE_CA_FILE` — (optional) path to a CA certificate file for a private CA
 
+Never print `AGENTHIVE_API_KEY`, and never run `env`, `printenv` or `set -x`
+in a shell that has it; check it with `[ -n "$AGENTHIVE_API_KEY" ] && echo set`.
+
 <!-- shared:helper -->
 Call the API with this helper. On success it prints only the JSON body; on
 an HTTP error it prints the error body, writes `curl: (22) ... error: <code>`
@@ -224,10 +227,10 @@ asked you to keep them.
 - Give agents you create recognizable names with a prefix such as
   `local-<short task>-`.
 - Delete only agents you created.
-- Before stopping, editing, or deleting an agent you did not create, ask for
-  a separate confirmation. The request to perform the action is not that
-  confirmation. If you cannot ask interactively, refuse the action and say
-  confirmation is required.
+- Never stop, edit or delete an agent you did not create unless the user
+  asked for that specific agent. Don't do it to free quota, to clean up, or
+  as part of another task: list the agents and ask instead. If you can't ask
+  (a non-interactive run), stop and report what you would have done.
 - Run at most 3 agents at once unless the user says otherwise.
 - Delete finished task agents after reading their results.
 - At most five `?wait` requests at once per key, each `?wait=55`, repeated.
