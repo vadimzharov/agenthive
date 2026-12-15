@@ -557,10 +557,7 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 			// hook); say which repository, with git's own error (#42).
 			steps.find(stepRelease).Items = p.cloneItems(ctx, spec)
 			stuck := p.cloneHookStatus(ctx, spec)
-			if stuck != "" {
-				return fmt.Errorf("installing agenthive-instance release: %w (%s)", err, stuck)
-			}
-			return fmt.Errorf("installing agenthive-instance release: %w", err)
+			return cloneInstallError(err, steps.find(stepRelease).Items, stuck)
 		}
 		steps.find(stepRelease).Items = clonedItems(spec)
 		return nil

@@ -237,7 +237,9 @@ seconds:
   its previous run), or hostname conflict details when the cause is a host
   collision;
 - for a failed create, which step failed, each repository's clone result
-  with git's error, and **Edit & retry** and **Delete** buttons;
+  with git's error and a hint for common problems; while AgentHive retries,
+  the last failure and its hint remain visible. Use **Edit & retry** to
+  correct the settings, or **Delete** to remove the agent;
 - the latest change's steps, with how long each took, and conditions:
   **Applied** (the agent's settings are applied), **Ready** (its pod, or
   task, is up), and **HostConflict** (a hostname collides with another
