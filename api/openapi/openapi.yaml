@@ -882,6 +882,11 @@ paths:
                     startedAt: "2026-01-01T00:00:00Z"
                     publishedAt: "2026-01-01T00:01:00Z"
                     retireAt: ""
+                    caExpiresAt: "2036-01-01T00:00:00Z"
+                    automaticRotationAt: "2035-01-01T00:00:00Z"
+                    switchInProgress: true
+                    rotationAvailable: false
+                    rotationUnavailableReason: switch_in_progress
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
