@@ -21,6 +21,10 @@ Set these before using the skill:
 
 Never print `AGENTHIVE_API_KEY`, and never run `env`, `printenv` or `set -x`
 in a shell that has it; check it with `[ -n "$AGENTHIVE_API_KEY" ] && echo set`.
+Do not run environment diagnostics such as `env | grep`, even when filtered,
+to troubleshoot a connection. If the direct check fails or a request returns
+401, stop and report the missing or invalid variable by name; never ask the
+user to paste an API key.
 
 <!-- shared:helper -->
 Call the API with this helper. On success it prints only the JSON body; on
