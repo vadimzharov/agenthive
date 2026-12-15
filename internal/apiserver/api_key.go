@@ -197,7 +197,10 @@ func ownerValidForMode(owner string, authMode AuthMode, proxyTrust, proxyIssuer 
 
 func (a *APIKeyAuthenticator) resolveRole(key *apikeys.Key) (string, bool) {
 	if a.localAndOIDC {
-		return a.roleRes.RoleForSubject(key.Owner)
+		if strings.HasPrefix(key.Owner, "local:") {
+			return a.roleRes.RoleForSubject(key.Owner)
+		}
+		return resolveOwnerRole(AuthModeOIDC, key.Owner, key.ProxySubject, key.OwnerEmail, key.OwnerEmailVerified, nil, a.adminUsers)
 	}
 	return resolveOwnerRole(a.authMode, key.Owner, key.ProxySubject, key.OwnerEmail, key.OwnerEmailVerified, a.roleRes, a.adminUsers)
 }

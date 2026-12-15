@@ -583,7 +583,7 @@ func TestAuthConfigIncludesOIDCDisplayNameOnlyInOIDCMode(t *testing.T) {
 			s.oidcAuth = &OIDCAuthenticator{config: OIDCConfig{DisplayName: tc.displayName}}
 			rec := httptest.NewRecorder()
 			s.handleAuthConfig(rec, httptest.NewRequest(http.MethodGet, "/api/auth/config", nil))
-			var got map[string]string
+			var got map[string]interface{}
 			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 				t.Fatal(err)
 			}
@@ -593,6 +593,9 @@ func TestAuthConfigIncludesOIDCDisplayNameOnlyInOIDCMode(t *testing.T) {
 			name, exists := got["oidcDisplayName"]
 			if exists != tc.wantName || (exists && name != tc.displayName) {
 				t.Errorf("oidcDisplayName = %q (present %v), want %q (present %v)", name, exists, tc.displayName, tc.wantName)
+			}
+			if got["localEnabled"] != false {
+				t.Errorf("localEnabled = %v, want false when local auth is not configured", got["localEnabled"])
 			}
 		})
 	}

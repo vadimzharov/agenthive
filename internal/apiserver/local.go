@@ -252,7 +252,7 @@ func sessionType(value string, key []byte) string {
 		return ""
 	}
 	var via string
-	_ = json.Unmarshal(fields["via"], &via)
+	_ = json.Unmarshal(fields["v"], &via)
 	if via == "oidc" {
 		return "oidc"
 	}
