@@ -259,6 +259,11 @@ endpoints return 404.
 
 ### Instance keys and child agents {#instance-api-keys}
 
+Agent quotas are enforced server-side on every create path, including API,
+template, child-agent and webhook creates; client-side usage displays are
+informational. Enforcement uses a per-replica in-process lock, consistent
+with AgentHive's single-replica deployment.
+
 The **AgentHive access** capability issues an instance key to an agent that
 can create child agents. The key uses the `instance` scope: it can read the
 issuing agent and manage only its direct children, including creating them,

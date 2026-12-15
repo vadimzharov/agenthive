@@ -39,6 +39,13 @@ administrator-configured identity path instead.
 
 ## Check and create an instance
 
+`GET /api/quota` returns the signed-in owner's `used` count and effective
+`limit`; `limit: null` means unlimited. A create rejected because the owner
+has reached their limit returns `409 Conflict` with the quota explanation in
+`error`. The same server-side limit applies to direct, template and child
+creates. Webhook template deliveries rejected by an owner quota return
+`503` and record the quota explanation in delivery history.
+
 Preflight uses the same body as create, runs fast validation, and makes no
 changes. A full API key is required. Success is `200 OK`; validation errors
 are `400`, and name conflicts are `409`. Enabled capability sidecars cannot

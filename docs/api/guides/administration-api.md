@@ -1,5 +1,22 @@
 # Administration API
 
+## Agent quotas
+
+Admins read and replace fleet quota settings with `GET /api/settings/agent-quota`
+and `PUT /api/settings/agent-quota`. The body has `defaultLimit` and an
+`overrides` object keyed by effective owner subject; a `null` limit means
+unlimited. For example:
+
+```sh
+curl -X PUT "$AGENTHIVE_URL/api/settings/agent-quota" \\
+  -H "Authorization: Bearer $AGENTHIVE_API_KEY" \\
+  -H 'Content-Type: application/json' \\
+  -d '{"defaultLimit":5,"overrides":{"local:alice":null}}'
+```
+
+`GET /api/owners` includes `agentsUsed` and `agentLimit` for each owner;
+`agentLimit: null` means unlimited.
+
 ## Agent definitions
 
 `GET /api/agent-definitions` returns a bare JSON array of valid agent definitions for any signed-in user. Each item contains only catalog metadata (`name`, `agentType`, `displayName`, `hiveLabel`, `summary`, optional `hint`, `icon`, and `modes`), a safe install summary, and resource defaults. Invalid definitions are omitted. The response never includes templates, setup scripts, or file contents. `AgentInstance.spec.agentType` is the definition id and may be any id with a `Valid=True` definition. Existing AgentInstance resources need no migration when upgrading.
