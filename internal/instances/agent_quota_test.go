@@ -164,4 +164,23 @@ func TestUserChildCreateUsesOwnerQuota(t *testing.T) {
 	}
 }
 
+func TestOwnershipTransferSucceedsAtTargetOwnerQuota(t *testing.T) {
+	p, _ := newReconcileTestProvisioner(t)
+	zero := 0
+	if err := p.agentSettings.SetAgentQuotaSettings(context.Background(), AgentQuotaSettings{DefaultLimit: &zero}); err != nil {
+		t.Fatal(err)
+	}
+	spec := StoredSpec{Name: "transfer-at-limit", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: AgentClaude, Mode: "persistent", Owner: "local:alice"}
+	if err := p.store.Reserve(context.Background(), spec, "transfer-request"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.TransferOwner(context.Background(), spec.ID, "local:bob"); err != nil {
+		t.Fatalf("transfer to owner at quota limit failed: %v", err)
+	}
+	used, err := p.OwnerAgentUsage(context.Background(), "local:bob")
+	if err != nil || used != 1 {
+		t.Fatalf("target owner's usage = %d, %v; want transfer counted at 1", used, err)
+	}
+}
+
 func ptrInt(value int) *int { return &value }
