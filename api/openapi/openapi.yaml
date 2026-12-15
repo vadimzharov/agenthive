@@ -12216,6 +12216,7 @@ components:
           createdAt: "2026-01-02T03:04:05Z"
           updatedAt: "2026-01-02T03:04:05Z"
         phase: Running
+        agentReady: true
         podSecurityLevel: restricted
         restartPending: false
         restarting: false
@@ -12246,6 +12247,7 @@ components:
           createdAt: "2026-01-02T03:04:05Z"
           updatedAt: "2026-01-02T03:04:05Z"
         phase: Running
+        agentReady: true
         podSecurityLevel: restricted
         restartPending: false
         restarting: false
