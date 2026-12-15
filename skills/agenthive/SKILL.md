@@ -224,8 +224,10 @@ asked you to keep them.
 - Give agents you create recognizable names with a prefix such as
   `local-<short task>-`.
 - Delete only agents you created.
-- Ask the user before stopping, editing, or deleting any agent you did not
-  create.
+- Before stopping, editing, or deleting an agent you did not create, ask for
+  a separate confirmation. The request to perform the action is not that
+  confirmation. If you cannot ask interactively, refuse the action and say
+  confirmation is required.
 - Run at most 3 agents at once unless the user says otherwise.
 - Delete finished task agents after reading their results.
 - At most five `?wait` requests at once per key, each `?wait=55`, repeated.
