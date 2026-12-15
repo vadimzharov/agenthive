@@ -729,6 +729,7 @@ skills:
       | 403 | Your key may not call that route. |
       | 404 | No such child, or not yours. |
       | 409 on create | Your child limit is full: wait for a child to finish, or delete one. |
+      | 409 on create | The owner's agent quota is full: tell the user; don't delete agents you didn't create to make room. |
 
       Anything else: `$AGENTHIVE_URL/api/openapi.json`, then the built-in docs
       listed at `$AGENTHIVE_URL/docs/llms.txt`.

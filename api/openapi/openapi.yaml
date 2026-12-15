@@ -2054,6 +2054,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/instances/{id}/agenthive-access/key:
     get:
@@ -3831,6 +3833,26 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "500":
           $ref: "#/components/responses/InternalError"
+
+  /api/quota:
+    get:
+      operationId: getQuota
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: true
+      summary: Get the signed-in owner's agent usage and limit
+      tags: [Owners]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "200":
+          description: Current owner usage and effective limit; null means unlimited.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentQuotaUsage"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "500": { $ref: "#/components/responses/InternalError" }
 
   /api/owners/rekey:
     post:
@@ -6440,6 +6462,54 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/NetworkPolicySettings"
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+  /api/settings/agent-quota:
+    get:
+      operationId: getAgentQuotaSettings
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Get agent quota settings
+      tags: [Settings]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "200":
+          description: Fleet default and owner-specific quota overrides.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentQuotaSettings"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/InternalError" }
+    put:
+      operationId: setAgentQuotaSettings
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Replace agent quota settings
+      tags: [Settings]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AgentQuotaSettings"
+      responses:
+        "200":
+          description: Saved quota settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentQuotaSettings"
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
@@ -10715,6 +10785,33 @@ components:
       required:
         - owner
 
+    AgentQuotaSettings:
+      type: object
+      description: Fleet default quota and owner-specific overrides. A null limit means unlimited.
+      properties:
+        defaultLimit:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 10000
+        overrides:
+          type: object
+          additionalProperties:
+            type: [integer, 'null']
+            minimum: 0
+            maximum: 10000
+
+    AgentQuotaUsage:
+      type: object
+      properties:
+        limit:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 10000
+        used:
+          type: integer
+          minimum: 0
+      required: [limit, used]
+
     OwnerSummary:
       type: object
       description: >
@@ -10743,6 +10840,15 @@ components:
           type: integer
           format: int64
           description: Number of instances owned.
+        agentsUsed:
+          type: integer
+          format: int64
+          description: Quota-counted agents; finished task-mode agents and deleting agents are excluded.
+        agentLimit:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 10000
+          description: Effective owner limit; null means unlimited, including for admins.
         credentials:
           type: integer
           format: int64
@@ -10759,6 +10865,8 @@ components:
         - subject
         - canSignIn
         - instances
+        - agentsUsed
+        - agentLimit
         - credentials
         - repositories
         - savedConfigs
@@ -11836,12 +11944,16 @@ components:
           lastSeen: "2026-01-15T10:00:00Z"
           canSignIn: true
           instances: 3
+          agentsUsed: 3
+          agentLimit: null
           credentials: 1
           repositories: 2
           savedConfigs: 1
         - subject: "local:bob"
           canSignIn: true
           instances: 1
+          agentsUsed: 1
+          agentLimit: null
           credentials: 0
           repositories: 0
           savedConfigs: 0

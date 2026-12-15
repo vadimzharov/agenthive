@@ -17,7 +17,7 @@ import { ownerLabel } from "../lib/owner";
 // page -- AgentImagesTile is the first; a future one (e.g. quotas,
 // notifications) is just another tile added to the list, not a rework of
 // this page.
-export function SettingsPage() {
+export function SettingsPage({ authMode }) {
   return (
     <div>
       <div className="mb-6">
@@ -26,6 +26,7 @@ export function SettingsPage() {
       </div>
 
       <div className="space-y-6">
+        <AgentQuotaTile authMode={authMode} />
         <AgentImagesTile />
         <TaskHandoffTile />
         <AgentResourcesTile />
@@ -46,6 +47,41 @@ export function SettingsPage() {
       </div>
     </div>
   );
+}
+
+function AgentQuotaTile({ authMode }) {
+  const [settings, setSettings] = useState({ defaultLimit: null, overrides: {} });
+  const [owners, setOwners] = useState([]);
+  const [owner, setOwner] = useState("");
+  const [limit, setLimit] = useState("");
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  useEffect(() => {
+    if (authMode === "none") { setLoading(false); return; }
+    Promise.all([api.getAgentQuotaSettings(), api.listOwners()]).then(([value, rows]) => {
+      setSettings({ defaultLimit: value.defaultLimit ?? null, overrides: value.overrides || {} }); setOwners(rows || []);
+    }).catch((err) => setError(err.message)).finally(() => setLoading(false));
+  }, [authMode]);
+  async function save() {
+    setSaving(true); setError(""); setSaved(false);
+    try { setSettings(await api.setAgentQuotaSettings({ defaultLimit: settings.defaultLimit === "" ? null : settings.defaultLimit == null ? null : Number(settings.defaultLimit), overrides: Object.fromEntries(Object.entries(settings.overrides).map(([key, value]) => [key, value === "" ? null : value == null ? null : Number(value)])) })); setSaved(true); }
+    catch (err) { setError(err.message); } finally { setSaving(false); }
+  }
+  function addOverride() {
+    const key = owner.trim(); if (!key) return;
+    setSettings((current) => ({ ...current, overrides: { ...current.overrides, [key]: limit === "" ? null : Number(limit) } })); setOwner(""); setLimit(""); setSaved(false);
+  }
+  return <SettingsTile title="Agent quota" description="Limit how many agents each user can have at once." footer={authMode === "none" ? null : <><Button onClick={save} disabled={saving || loading}>{saving ? "Saving…" : "Save"}</Button>{saved && <span className="text-sm text-muted-foreground">Saved.</span>}{error && <span role="alert" className="text-sm text-destructive">{error}</span>}</>}>
+    {authMode === "none" ? <p className="text-sm text-muted-foreground">Quotas are off when sign-in is off (auth.mode: none).</p> : loading ? <p className="py-4 text-sm text-muted-foreground">Loading…</p> : <div className="space-y-4">
+      <Field label="Default limit" hint="Agents a user may have at once. Admins are never limited. Finished task agents don't count."><Input type="number" min="0" max="10000" value={settings.defaultLimit ?? ""} onChange={(e) => { setSettings((s) => ({ ...s, defaultLimit: e.target.value === "" ? null : e.target.value })); setSaved(false); }}/></Field>
+      <div><p className="mb-2 text-sm font-medium">Overrides</p><Table><Thead><Tr><Th>Owner</Th><Th>Limit</Th><Th>In use</Th><Th /></Tr></Thead><Tbody>{Object.entries(settings.overrides).map(([subject, value]) => <Tr key={subject}><Td><code>{subject}</code></Td><Td><Input aria-label={`Limit for ${subject}`} type="number" min="0" max="10000" value={value ?? ""} onChange={(e) => setSettings((s) => ({ ...s, overrides: { ...s.overrides, [subject]: e.target.value === "" ? null : e.target.value } }))}/></Td><Td>{owners.find((o) => o.subject === subject)?.agentsUsed ?? 0}</Td><Td><Button variant="ghost" onClick={() => setSettings((s) => { const next = { ...s.overrides }; delete next[subject]; return { ...s, overrides: next }; })}>Remove</Button></Td></Tr>)}</Tbody></Table></div>
+      <div className="flex flex-wrap items-end gap-2"><Field label="Owner"><Input list="agent-quota-owners" value={owner} onChange={(e) => setOwner(e.target.value)} placeholder="local:alice"/><datalist id="agent-quota-owners">{owners.map((o) => <option key={o.subject} value={o.subject}>{o.name || o.subject}</option>)}</datalist></Field><Field label="Limit"><Input type="number" min="0" max="10000" value={limit} onChange={(e) => setLimit(e.target.value)} placeholder="Unlimited"/></Field><Button variant="secondary" onClick={addOverride} disabled={!owner.trim()}>Add override</Button></div>
+      <p className="text-xs text-muted-foreground">The owner's subject, for example local:alice. Users who haven't created anything yet aren't in the list.</p>
+      <div><p className="mb-2 text-sm font-medium">Usage</p><Table><Thead><Tr><Th>Owner</Th><Th>Agents used</Th><Th>Limit</Th></Tr></Thead><Tbody>{owners.map((o) => <Tr key={o.subject}><Td>{o.name || o.subject}{o.role === "admin" ? " · admin" : ""}</Td><Td>{o.agentsUsed ?? 0}</Td><Td>{o.role === "admin" ? "admin" : o.agentLimit == null ? "unlimited" : o.agentLimit}</Td></Tr>)}</Tbody></Table></div>
+    </div>}
+  </SettingsTile>;
 }
 
 function TaskHandoffTile() {

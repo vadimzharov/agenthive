@@ -2,6 +2,18 @@
 
 The **Settings** page (admins only) holds fleet-wide settings.
 
+### Agent quota
+
+The **Agent quota** tile sets a default number of active agents per user and
+optional owner-specific overrides. Leave a limit blank for unlimited; `0`
+prevents new creates. Admins are never limited, and quotas are off when
+`auth.mode: none`. Persistent agents count even when failed; finished task
+agents and agents being deleted do not. Lowering a limit below current usage
+does not change existing agents, but the owner's next create is rejected
+until usage falls below the limit. Ownership transfers are not blocked by the
+target owner's quota. Limits apply on the server to every create path,
+including templates, children and webhook deliveries.
+
 ![Settings page](../images/settings.png)
 
 - **Agent images** and **Agent resources**: fleet defaults for each agent

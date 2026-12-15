@@ -394,7 +394,7 @@ export default function App() {
       />
     );
   } else if (activeView.type === "settings") {
-    page = <SettingsPage />;
+    page = <SettingsPage authMode={authMode} />;
   } else if (activeView.type === "network") {
     page = <NetworkPage />;
   } else if (activeView.type === "credentials") {

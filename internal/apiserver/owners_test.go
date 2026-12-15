@@ -267,6 +267,9 @@ func TestListOwnersCountsAndSignIn(t *testing.T) {
 	if alice.Instances != 1 || alice.Credentials != 2 || alice.Repositories != 1 || alice.SavedConfigs != 2 || alice.CanSignIn {
 		t.Fatalf("local:alice = %+v, want 1/2/1/2 and canSignIn=false under proxy jwt", *alice)
 	}
+	if alice.AgentsUsed != 1 || alice.AgentLimit != nil {
+		t.Fatalf("local:alice quota = used %d, limit %v; want 1 and unlimited", alice.AgentsUsed, alice.AgentLimit)
+	}
 	// After moving everything away, local:alice (known only from what it
 	// owned) no longer appears.
 	if code, out := f.post(t, `{"from":"local:alice","to":"`+rekeyTo+`"}`); code != http.StatusOK {
@@ -280,6 +283,34 @@ func TestListOwnersCountsAndSignIn(t *testing.T) {
 	if !f.canSignIn(rekeyTo) {
 		t.Fatal("a jwt subject should be able to sign in under proxy jwt")
 	}
+}
+
+func TestListOwnersReportsAuthNoneOwnerAsAdminAndUnlimited(t *testing.T) {
+	f := newRekeyFixture(t)
+	f.authMode = AuthModeNone
+	f.addInstance(t, "none-owner-agent", "stuvwxz24567", "none:")
+	zero := 0
+	if err := f.agentSettings.SetAgentQuotaSettings(context.Background(), instances.AgentQuotaSettings{DefaultLimit: &zero}); err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	f.mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/owners", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var owners []OwnerSummary
+	if err := json.Unmarshal(rec.Body.Bytes(), &owners); err != nil {
+		t.Fatal(err)
+	}
+	for _, owner := range owners {
+		if owner.Subject == "none:" {
+			if owner.AgentsUsed != 1 || owner.AgentLimit != nil {
+				t.Fatalf("none owner quota = used %d limit %v; want 1 and unlimited", owner.AgentsUsed, owner.AgentLimit)
+			}
+			return
+		}
+	}
+	t.Fatalf("none: owner missing from response: %+v", owners)
 }
 
 func TestCanSignInCombinedLocalAndOIDCSubjects(t *testing.T) {
