@@ -29,3 +29,26 @@ func TestInternalTLSStatusNeverReturnsCertificateMaterial(t *testing.T) {
 		}
 	}
 }
+
+func TestInternalTLSRotationHandlerReportsStableConflicts(t *testing.T) {
+	for _, reason := range []string{"switch_in_progress", "cert_manager"} {
+		t.Run(reason, func(t *testing.T) {
+			s := &Server{}
+			s.SetInternalTLSRotation(func(context.Context) (map[string]interface{}, string, error) { return nil, reason, nil })
+			r := httptest.NewRecorder()
+			s.handleRotateInternalTLS(r, httptest.NewRequest("POST", "/api/settings/internal-tls/rotate", nil))
+			if r.Code != 409 || !strings.Contains(r.Body.String(), `"reason":"`+reason+`"`) {
+				t.Fatalf("status=%d body=%s", r.Code, r.Body.String())
+			}
+		})
+	}
+	s := &Server{}
+	s.SetInternalTLSRotation(func(context.Context) (map[string]interface{}, string, error) {
+		return map[string]interface{}{"phase": "overlap"}, "", nil
+	})
+	r := httptest.NewRecorder()
+	s.handleRotateInternalTLS(r, httptest.NewRequest("POST", "/api/settings/internal-tls/rotate", nil))
+	if r.Code != 202 {
+		t.Fatalf("success status = %d, body=%s", r.Code, r.Body.String())
+	}
+}

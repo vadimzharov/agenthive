@@ -481,3 +481,38 @@ func TestAutomaticRotationDoesNotRepeatDuringSwitch(t *testing.T) {
 		t.Fatal("automatic CA rotation repeated while switch was in progress")
 	}
 }
+
+func TestDeletedBuiltinSecretUsesPersistedCAOverlap(t *testing.T) {
+	ctx := context.Background()
+	client := kubeFake.NewSimpleClientset(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "agents", Labels: map[string]string{ManagedByLabel: ManagedByValue}}})
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	old, err := Generate("agenthive", "control", "cluster.local", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.CoreV1().Secrets("control").Create(ctx, old, metav1.CreateOptions{})
+	if _, err := EnsureActiveSecret(client, "control", old); err != nil {
+		t.Fatal(err)
+	}
+	state := SwitchState{Phase: SwitchStable, ActiveSource: "builtin", NewCA: NormalizeBundle(old.Data["ca.crt"])}
+	c := Controller{Client: client, Namespace: "control", Service: "agenthive", ClusterDomain: "cluster.local", Enabled: true, GracePeriod: time.Minute, Now: func() time.Time { return now }}
+	if err := c.saveSwitchState(ctx, state); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.CoreV1().Secrets("control").Delete(ctx, SecretName, metav1.DeleteOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	c.reconcile(ctx)
+	stateCM, err := client.CoreV1().ConfigMaps("control").Get(ctx, switchStateName, metav1.GetOptions{})
+	if err != nil || stateCM.Data["phase"] != string(SwitchOverlap) {
+		t.Fatalf("deleted Secret did not begin overlap: %v %#v", err, stateCM)
+	}
+	trust, err := client.CoreV1().ConfigMaps("agents").Get(ctx, CAConfigMapName, metav1.GetOptions{})
+	if err != nil || !strings.Contains(trust.Data["ca.crt"], string(old.Data["ca.crt"])) {
+		t.Fatalf("old CA missing during recovery overlap: %v", err)
+	}
+	newSecret, err := client.CoreV1().Secrets("control").Get(ctx, SecretName, metav1.GetOptions{})
+	if err != nil || BundleHash(newSecret.Data["ca.crt"]) == BundleHash(old.Data["ca.crt"]) {
+		t.Fatal("deleted source Secret was not recreated with a new CA")
+	}
+}

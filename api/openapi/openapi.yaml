@@ -909,6 +909,24 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/InternalTLSStatus"}
+              example:
+                mode: built-in
+                ready: true
+                reason: ""
+                phase: overlap
+                activeSource: builtin
+                activeSecret: agenthive-internal-tls-active
+                activeCAFingerprint: "0123456789abcdef"
+                oldCAFingerprint: "0123456789abcdef"
+                newCAFingerprint: "fedcba9876543210"
+                startedAt: "2026-01-01T00:00:00Z"
+                publishedAt: "2026-01-01T00:00:00Z"
+                retireAt: ""
+                caExpiresAt: "2036-01-01T00:00:00Z"
+                automaticRotationAt: "2035-01-01T00:00:00Z"
+                switchInProgress: true
+                rotationAvailable: false
+                rotationUnavailableReason: switch_in_progress
         "409":
           description: Rotation is unavailable.
           content:
@@ -916,6 +934,8 @@ paths:
               schema: {$ref: "#/components/schemas/Error"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {description: Rotation controller is unavailable}
 
   /api/images/recipes:
     get:
