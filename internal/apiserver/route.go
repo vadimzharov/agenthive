@@ -240,7 +240,7 @@ func (s *Server) makeMiddleware(pattern string, level AccessLevel, sensitiveRead
 			id = Identity{Subject: claims.Subject, Via: "proxy-token"}
 			// Local auth resolves the current role per request; proxy and OIDC
 			// roles are embedded in short-lived tokens.
-			if s.localAuth != nil {
+			if s.localAuth != nil && strings.HasPrefix(claims.Subject, "local:") {
 				role, known := s.localAuth.RoleForSubject(claims.Subject)
 				if !known {
 					writeError(w, http.StatusUnauthorized, errors.New("invalid proxy token"))

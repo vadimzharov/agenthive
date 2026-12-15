@@ -97,9 +97,6 @@ func NewOIDCAuthenticator(ctx context.Context, config OIDCConfig, sessionKey []b
 	if config.Claims.Groups == "" {
 		config.Claims.Groups = "groups"
 	}
-	if len(config.AdminGroups) == 0 && len(config.AdminUsers) == 0 {
-		return nil, errors.New("auth.oidc.adminGroups or auth.oidc.adminUsers must contain at least one administrator")
-	}
 	auth := &OIDCAuthenticator{
 		config: config,
 		oauth: oauth2.Config{
@@ -170,7 +167,7 @@ func (a *OIDCAuthenticator) Auth(r *http.Request) (Identity, error) {
 		return Identity{}, ErrNotApplicable
 	}
 	if sessionType(cookie.Value, a.sessionKey) == "local" {
-		return Identity{}, ErrNotApplicable
+		return Identity{}, errors.New("session belongs to another sign-in method")
 	}
 	return a.verifySession(cookie.Value)
 }

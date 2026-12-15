@@ -153,7 +153,11 @@ func (s *Server) adminOwnedPullCredential(ctx context.Context, id string) error 
 	if owner == instances.EffectiveOwner(actor.From(ctx)) {
 		return nil
 	}
-	if s.authMode == AuthModeLocal {
+	if strings.HasPrefix(owner, "local:") && s.localAuth != nil {
+		if role, known := s.localAuth.RoleForSubject(owner); known && role == "admin" {
+			return nil
+		}
+	} else if s.authMode == AuthModeLocal {
 		for _, admin := range s.configuredAdminUsers {
 			admin = strings.TrimSpace(admin)
 			if !strings.Contains(admin, ":") {

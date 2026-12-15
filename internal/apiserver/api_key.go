@@ -21,6 +21,7 @@ type APIKeyAuthenticator struct {
 	proxyTrust       string // "sharedSecret" or "jwt"
 	proxyIssuer      string // JWT issuer URL (only meaningful when proxyTrust == "jwt")
 	instanceResolver InstanceKeyResolver
+	localAndOIDC     bool
 }
 
 type InstanceKeyResolution struct {
@@ -74,6 +75,8 @@ func (a *APIKeyAuthenticator) SetProxyConfig(trust, issuer string) {
 func (a *APIKeyAuthenticator) SetAuthMode(mode AuthMode) {
 	a.authMode = mode
 }
+
+func (a *APIKeyAuthenticator) SetLocalAndOIDC(enabled bool) { a.localAndOIDC = enabled }
 
 // Auth extracts the API key from the Authorization header and validates it.
 // Returns ErrNotApplicable when the request does not contain an API key
@@ -158,6 +161,9 @@ func (a *APIKeyAuthenticator) RoleForSubject(subject string) (string, bool) {
 // current identity namespace. A key created in one auth mode must not work
 // after switching to a different mode (or a different proxy trust/issuer).
 func (a *APIKeyAuthenticator) ownerValidForMode(owner string) bool {
+	if a.localAndOIDC {
+		return strings.HasPrefix(owner, "local:") || ownerValidForMode(owner, AuthModeOIDC, "jwt", a.proxyIssuer)
+	}
 	return ownerValidForMode(owner, a.authMode, a.proxyTrust, a.proxyIssuer)
 }
 
@@ -190,6 +196,9 @@ func ownerValidForMode(owner string, authMode AuthMode, proxyTrust, proxyIssuer 
 }
 
 func (a *APIKeyAuthenticator) resolveRole(key *apikeys.Key) (string, bool) {
+	if a.localAndOIDC {
+		return a.roleRes.RoleForSubject(key.Owner)
+	}
 	return resolveOwnerRole(a.authMode, key.Owner, key.ProxySubject, key.OwnerEmail, key.OwnerEmailVerified, a.roleRes, a.adminUsers)
 }
 

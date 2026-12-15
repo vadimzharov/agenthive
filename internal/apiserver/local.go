@@ -228,7 +228,7 @@ func (la *LocalAuthenticator) Auth(r *http.Request) (Identity, error) {
 		return Identity{}, ErrNotApplicable
 	}
 	if sessionType(cookie.Value, la.sessionKey) == "oidc" {
-		return Identity{}, ErrNotApplicable
+		return Identity{}, errors.New("session belongs to another sign-in method")
 	}
 
 	id, err := la.verifySession(cookie.Value)
