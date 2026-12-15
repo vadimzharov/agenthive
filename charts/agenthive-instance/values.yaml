@@ -712,7 +712,14 @@ skills:
       ```
 
       To continue the same conversation, add `"continueTask": "<previous task id>"`.
-      Persistent children are never cleaned up for you, so delete them when done.
+      Without `workdir`, each task runs in its own
+      `/workspace/tasks/<task-id>` directory, not in the repository. Set
+      `"workdir": "/workspace/<repo>"` to run a task inside the cloned
+      repository. Persistent children count toward your child limit even
+      when idle; one task runs at a time, and up to 10 wait. Deleting the
+      parent deletes all its children. You can keep persistent children
+      between your own tasks by telling the orchestrator not to delete
+      them.
 
       ## When a call fails
 
