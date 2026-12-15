@@ -31,7 +31,7 @@ func extractSharedBlocks(content string) (map[string]string, []string, []string,
 
 	// Stack-based validation for proper pairing and no nesting.
 	type stackEntry struct {
-		name   string
+		name    string
 		openPos int
 	}
 	var stack []stackEntry
@@ -234,5 +234,3 @@ func TestLocalSkillFrontmatter(t *testing.T) {
 		t.Error("local skill frontmatter must have a description")
 	}
 }
-
-
