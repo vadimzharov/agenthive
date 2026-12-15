@@ -30,7 +30,8 @@ Find your server's version:
 curl -sS https://agenthive.example.com/api/version | jq -r .version
 ```
 
-Then download the matching skill:
+On a release, `GET /api/version` returns the tag; for a development build use
+the matching commit. Then download the matching skill:
 
 ```sh
 VERSION=v0.8.7
@@ -66,7 +67,7 @@ In the shell where you start your coding agent, set:
 
 ```sh
 export AGENTHIVE_URL=https://agenthive.example.com
-read -rs -p "API key: " AGENTHIVE_API_KEY && export AGENTHIVE_API_KEY
+printf 'API key: '; read -rs AGENTHIVE_API_KEY; echo; export AGENTHIVE_API_KEY
 ```
 
 The `read -s` keeps the key out of your shell history and terminal logs.
@@ -80,8 +81,10 @@ export AGENTHIVE_CA_FILE=/path/to/ca.crt
 Check the connection:
 
 ```sh
-curl -sS "$AGENTHIVE_URL/api/version" -H "Authorization: Bearer $AGENTHIVE_API_KEY"
-curl -sS "$AGENTHIVE_URL/api/quota" -H "Authorization: Bearer $AGENTHIVE_API_KEY"
+curl -sS ${AGENTHIVE_CA_FILE:+--cacert "$AGENTHIVE_CA_FILE"} \
+  "$AGENTHIVE_URL/api/version" -H "Authorization: Bearer $AGENTHIVE_API_KEY"
+curl -sS ${AGENTHIVE_CA_FILE:+--cacert "$AGENTHIVE_CA_FILE"} \
+  "$AGENTHIVE_URL/api/quota" -H "Authorization: Bearer $AGENTHIVE_API_KEY"
 ```
 
 ## 4. Example prompts
