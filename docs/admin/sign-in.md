@@ -203,12 +203,19 @@ against the provider's keys, and keeps its own session cookie.
        issuerURL: https://sso.example.com/realms/x
        clientID: agenthive
        existingSecret: agenthive-oidc
+       # Optional: PEM CA bundle key in the same Secret, for a private issuer.
+       # caCertKey: ca.crt
        redirectURL: https://agenthive.example.com/api/auth/oidc/callback
        displayName: Okta # optional; defaults to "SSO" on the sign-in button
        scopes: [openid, email, profile, groups]
      adminGroups: [hive-admins]
      adminUsers: [alice@example.com] # email requires email_verified: true
    ```
+
+For an issuer signed by a private CA, add its PEM bundle to the Secret named by
+`auth.oidc.existingSecret` and set `auth.oidc.caCertKey` to that key. AgentHive
+uses this bundle to verify the issuer's HTTPS certificate. Leave the value
+empty for issuers signed by a CA in the system trust store.
 
 When signed out, AgentHive shows a sign-in page with a **Sign in with Okta**
 button (or **Sign in with SSO** when `displayName` is empty). Set

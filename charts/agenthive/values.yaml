@@ -66,6 +66,9 @@ auth:
     # auth.mode: oidc). The secret is mounted as a file, never exposed as an
     # environment variable.
     existingSecret: ""
+    # Optional key in existingSecret containing a PEM CA bundle for a
+    # private OIDC issuer. Leave empty to use the system trust store.
+    caCertKey: ""
     # Full redirect URI registered with the IdP (required for auth.mode: oidc).
     # Must end with "/api/auth/oidc/callback".
     redirectURL: ""

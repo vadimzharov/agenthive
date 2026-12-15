@@ -73,7 +73,7 @@ func TestAgentHiveChartLocalAccountsAlongsideOIDC(t *testing.T) {
 	auth := map[string]any{
 		"mode":  "oidc",
 		"local": map[string]any{"enabled": true, "usersSecret": "local-users"},
-		"oidc":  map[string]any{"issuerURL": "https://idp.example", "clientID": "hive", "existingSecret": "oidc-secret", "redirectURL": "https://hive.example/api/auth/oidc/callback"},
+		"oidc":  map[string]any{"issuerURL": "https://idp.example", "clientID": "hive", "existingSecret": "oidc-secret", "caCertKey": "ca.crt", "redirectURL": "https://hive.example/api/auth/oidc/callback"},
 	}
 	out, err := renderAgentHiveChart(t, auth)
 	if err != nil {
@@ -91,10 +91,27 @@ func TestAgentHiveChartLocalAccountsAlongsideOIDC(t *testing.T) {
 	if envs["AGENTHIVE_LOCAL_AUTH_ENABLED"] != "true" || envs["AGENTHIVE_LOCAL_USERS_SECRET"] != "local-users" {
 		t.Fatalf("rendered local auth env = %#v", envs)
 	}
-	for _, name := range []string{"AGENTHIVE_OIDC_ISSUER_URL", "AGENTHIVE_OIDC_CLIENT_ID", "AGENTHIVE_OIDC_CLIENT_SECRET_FILE", "AGENTHIVE_OIDC_REDIRECT_URL"} {
+	for _, name := range []string{"AGENTHIVE_OIDC_ISSUER_URL", "AGENTHIVE_OIDC_CLIENT_ID", "AGENTHIVE_OIDC_CLIENT_SECRET_FILE", "AGENTHIVE_OIDC_REDIRECT_URL", "SSL_CERT_FILE"} {
 		if envs[name] == "" {
 			t.Errorf("rendered combined auth is missing %s", name)
 		}
+	}
+	if envs["SSL_CERT_FILE"] != "/var/run/secrets/agenthive-oidc/ca.crt" {
+		t.Errorf("SSL_CERT_FILE = %q, want mounted CA path", envs["SSL_CERT_FILE"])
+	}
+	caMounted := false
+	for _, volume := range deploy.Spec.Template.Spec.Volumes {
+		if volume.Name != "oidc-client-secret" || volume.Secret == nil {
+			continue
+		}
+		for _, item := range volume.Secret.Items {
+			if item.Key == "ca.crt" && item.Path == "ca.crt" {
+				caMounted = true
+			}
+		}
+	}
+	if !caMounted {
+		t.Fatal("OIDC CA bundle key is not mounted at ca.crt")
 	}
 	var role rbacv1.Role
 	if err := yaml.Unmarshal([]byte(out["agenthive/templates/role.yaml"]), &role); err != nil {
