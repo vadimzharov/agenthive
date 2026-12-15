@@ -1,0 +1,20 @@
+FROM alpine:3.22
+
+ARG CODE_SERVER_VERSION=4.150.0
+
+LABEL org.opencontainers.image.licenses="MIT"
+
+RUN apk add --no-cache bash ca-certificates libc6-compat libstdc++ nodejs npm tini \
+    && apk add --no-cache --virtual .build-deps build-base krb5-dev python3 \
+    && npm install --global "code-server@${CODE_SERVER_VERSION}" \
+    && apk del .build-deps \
+    && addgroup -g 1000 coder \
+    && adduser -D -u 1000 -G coder -h /home/coder coder \
+    && mkdir -p /home/coder/.local/share/code-server \
+    && chown -R 1000:1000 /home/coder
+
+USER 1000:1000
+WORKDIR /home/coder
+
+EXPOSE 8080
+ENTRYPOINT ["/sbin/tini", "--", "code-server"]
