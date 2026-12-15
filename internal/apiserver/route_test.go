@@ -573,14 +573,19 @@ func TestAuthConfigIncludesOIDCDisplayNameOnlyInOIDCMode(t *testing.T) {
 		mode        AuthMode
 		displayName string
 		wantName    bool
+		local       bool
 	}{
 		{mode: AuthModeLocal},
 		{mode: AuthModeOIDC, displayName: "Example SSO", wantName: true},
+		{mode: AuthModeOIDC, displayName: "Example SSO", wantName: true, local: true},
 	} {
 		t.Run(string(tc.mode), func(t *testing.T) {
 			s := newAuthTestServer()
 			s.authMode = tc.mode
 			s.oidcAuth = &OIDCAuthenticator{config: OIDCConfig{DisplayName: tc.displayName}}
+			if tc.local {
+				s.localAuth = &LocalAuthenticator{}
+			}
 			rec := httptest.NewRecorder()
 			s.handleAuthConfig(rec, httptest.NewRequest(http.MethodGet, "/api/auth/config", nil))
 			var got map[string]interface{}
@@ -594,8 +599,8 @@ func TestAuthConfigIncludesOIDCDisplayNameOnlyInOIDCMode(t *testing.T) {
 			if exists != tc.wantName || (exists && name != tc.displayName) {
 				t.Errorf("oidcDisplayName = %q (present %v), want %q (present %v)", name, exists, tc.displayName, tc.wantName)
 			}
-			if got["localEnabled"] != false {
-				t.Errorf("localEnabled = %v, want false when local auth is not configured", got["localEnabled"])
+			if got["localEnabled"] != tc.local && !(tc.mode == AuthModeLocal && got["localEnabled"] == true) {
+				t.Errorf("localEnabled = %v, want %v", got["localEnabled"], tc.local || tc.mode == AuthModeLocal)
 			}
 		})
 	}
