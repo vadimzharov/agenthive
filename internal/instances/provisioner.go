@@ -852,6 +852,8 @@ func (p *Provisioner) lockChildCreate(ctx context.Context, parentID string) (fun
 	return lock, nil
 }
 
+// Create lock order is owner quota first, then parent child. Prechecks take
+// neither lock; no create path may acquire these in the reverse order.
 func (p *Provisioner) lockOwnerQuota(owner string) func() {
 	value, _ := p.ownerQuotaLocks.LoadOrStore(owner, &sync.Mutex{})
 	lock := value.(*sync.Mutex)

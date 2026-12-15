@@ -2,6 +2,7 @@ package instances
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 
 	"k8s.io/client-go/kubernetes/fake"
@@ -49,6 +50,13 @@ func TestAgentQuotaSettingsRejectInvalidLimitsAndSubjects(t *testing.T) {
 				t.Fatal("expected validation error")
 			}
 		})
+	}
+}
+
+func TestAgentQuotaSettingsRejectDuplicateNormalizedSubjects(t *testing.T) {
+	var settings AgentQuotaSettings
+	if err := json.Unmarshal([]byte(`{"overrides":{"local:alice":1,"local:alice":2}}`), &settings); err == nil {
+		t.Fatal("duplicate override subject accepted")
 	}
 }
 
