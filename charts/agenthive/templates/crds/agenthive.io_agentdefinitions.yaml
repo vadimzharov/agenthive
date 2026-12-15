@@ -137,7 +137,7 @@ spec:
                     items:
                       type: string
                       maxLength: 256
-                      pattern: ^/[^:\\s$`]*$
+                      pattern: '^/[^:\s$`]*$'
                       x-kubernetes-validations:
                       - rule: '!self.split(''/'').exists(p, p == ''..'')'
                         message: path must not contain '..' segments
