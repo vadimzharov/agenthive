@@ -1994,6 +1994,8 @@ func TestOpenAPISessionAuthSchemas(t *testing.T) {
 		"subject":      "local:admin",
 		"canSignIn":    true,
 		"instances":    float64(3),
+		"agentsUsed":   float64(3),
+		"agentLimit":   nil,
 		"credentials":  float64(1),
 		"repositories": float64(2),
 		"savedConfigs": float64(1),
