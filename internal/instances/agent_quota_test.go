@@ -3,8 +3,11 @@ package instances
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"sync"
 	"testing"
 
+	"github.com/vadimzharov/agenthive/internal/actor"
 	"k8s.io/client-go/kubernetes/fake"
 )
 
@@ -57,6 +60,48 @@ func TestAgentQuotaSettingsRejectDuplicateNormalizedSubjects(t *testing.T) {
 	var settings AgentQuotaSettings
 	if err := json.Unmarshal([]byte(`{"overrides":{"local:alice":1,"local:alice":2}}`), &settings); err == nil {
 		t.Fatal("duplicate override subject accepted")
+	}
+}
+
+func TestParallelCreateSerializesAtOwnerQuota(t *testing.T) {
+	p, _ := newReconcileTestProvisioner(t)
+	limit := 2
+	if err := p.agentSettings.SetAgentQuotaSettings(context.Background(), AgentQuotaSettings{DefaultLimit: &limit}); err != nil {
+		t.Fatal(err)
+	}
+	existing := StoredSpec{Name: "existing", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: AgentClaude, Mode: "persistent", Owner: "local:alice"}
+	if err := p.store.Reserve(context.Background(), existing, "existing-request"); err != nil {
+		t.Fatal(err)
+	}
+	ctx := actor.WithRole(WithActor(context.Background(), "local:alice"), "user")
+	start := make(chan struct{})
+	type result struct{ err error }
+	results := make(chan result, 2)
+	var wg sync.WaitGroup
+	for _, name := range []string{"quota-a", "quota-b"} {
+		wg.Add(1)
+		go func(name string) {
+			defer wg.Done()
+			<-start
+			_, err := p.Create(ctx, CreateRequest{Name: name, AgentType: "claude"}, false)
+			results <- result{err: err}
+		}(name)
+	}
+	close(start)
+	wg.Wait()
+	close(results)
+	succeeded, quotaBlocked := 0, 0
+	for result := range results {
+		if result.err == nil {
+			succeeded++
+		} else if errors.Is(result.err, ErrOwnerQuotaLimit) {
+			quotaBlocked++
+		} else {
+			t.Fatalf("Create failed unexpectedly: %v", result.err)
+		}
+	}
+	if succeeded != 1 || quotaBlocked != 1 {
+		t.Fatalf("successful creates = %d, quota rejections = %d; want one each", succeeded, quotaBlocked)
 	}
 }
 
