@@ -14,8 +14,10 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -243,4 +245,124 @@ func TestOIDCDiscoveryWithCABundleNoBundleSucceedsWithSystemRoots(t *testing.T) 
 		t.Fatalf("NewOIDCAuthenticator without CA bundle: %v", err)
 	}
 	waitForOIDCDiscovery(t, auth)
+}
+
+// TestOIDCCallbackWithCABundle verifies the full login/callback flow succeeds
+// over TLS with a private CA when the CA bundle is provided.
+func TestOIDCCallbackWithCABundle(t *testing.T) {
+	provider, caPEM := newFakeOIDCProviderWithTLS(t)
+
+	tmp := filepath.Join(t.TempDir(), "ca-bundle.pem")
+	if err := os.WriteFile(tmp, caPEM, 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	config := OIDCConfig{
+		IssuerURL:    provider.issuer,
+		ClientID:     "agenthive",
+		ClientSecret: "client-secret",
+		RedirectURL:  "https://agenthive.example.com/api/auth/oidc/callback",
+		AdminUsers:   []string{"admin@example.com"},
+		CABundleFile: tmp,
+	}
+	auth, err := NewOIDCAuthenticator(context.Background(), config, []byte("test-session-key-must-be-32-bytes!!"))
+	if err != nil {
+		t.Fatalf("NewOIDCAuthenticator with CA bundle: %v", err)
+	}
+	waitForOIDCDiscovery(t, auth)
+
+	server := oidcHTTPServer(t, auth)
+
+	// Step 1: Login
+	login := httptest.NewRequest(http.MethodGet, "/api/auth/oidc/login?return=%2Fagents", nil)
+	loginRec := httptest.NewRecorder()
+	server.ServeHTTP(loginRec, login)
+	if loginRec.Code != http.StatusFound {
+		t.Fatalf("login status = %d", loginRec.Code)
+	}
+	loginURL, err := url.Parse(loginRec.Header().Get("Location"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	query := loginURL.Query()
+	if query.Get("nonce") == "" {
+		t.Fatal("login redirect missing nonce")
+	}
+	provider.tokenNonce = query.Get("nonce")
+	stateCookie := loginRec.Result().Cookies()[0]
+
+	// Step 2: Callback
+	callback := httptest.NewRequest(http.MethodGet, "/api/auth/oidc/callback?code=test-code&state="+url.QueryEscape(query.Get("state")), nil)
+	callback.AddCookie(stateCookie)
+	callbackRec := httptest.NewRecorder()
+	server.ServeHTTP(callbackRec, callback)
+	if callbackRec.Code != http.StatusFound || callbackRec.Header().Get("Location") != "/agents" {
+		t.Fatalf("callback status/location = %d %q, body = %s", callbackRec.Code, callbackRec.Header().Get("Location"), callbackRec.Body.String())
+	}
+	var sessionCookie *http.Cookie
+	for _, cookie := range callbackRec.Result().Cookies() {
+		if cookie.Name == "agenthive-session" {
+			sessionCookie = cookie
+		}
+	}
+	if sessionCookie == nil {
+		t.Fatal("callback did not set session cookie")
+	}
+
+	// Step 3: /api/auth/me
+	me := httptest.NewRequest(http.MethodGet, "/api/auth/me", nil)
+	me.AddCookie(sessionCookie)
+	meRec := httptest.NewRecorder()
+	server.ServeHTTP(meRec, me)
+	if meRec.Code != http.StatusOK || !strings.Contains(meRec.Body.String(), `"via":"oidc"`) {
+		t.Fatalf("me status/body = %d %s", meRec.Code, meRec.Body.String())
+	}
+}
+
+// TestOIDCCallbackWithoutCABundleFails verifies that the callback fails when
+// the issuer uses a private CA and no CA bundle is configured (discovery
+// never completes, so login returns unavailable).
+func TestOIDCCallbackWithoutCABundleFails(t *testing.T) {
+	_, caPEM := newFakeOIDCProviderWithTLS(t)
+	_ = caPEM // CA bundle is NOT provided
+
+	config := OIDCConfig{
+		IssuerURL:    "https://127.0.0.1:0", // placeholder; real URL set below
+		ClientID:     "agenthive",
+		ClientSecret: "client-secret",
+		RedirectURL:  "https://agenthive.example.com/api/auth/oidc/callback",
+		AdminUsers:   []string{"admin@example.com"},
+	}
+
+	// Create a new TLS provider and set the issuer URL.
+	provider, _ := newFakeOIDCProviderWithTLS(t)
+	config.IssuerURL = provider.issuer
+
+	auth, err := NewOIDCAuthenticator(context.Background(), config, []byte("test-session-key-must-be-32-bytes!!"))
+	if err != nil {
+		t.Fatalf("NewOIDCAuthenticator: %v", err)
+	}
+
+	// Discovery should fail. Wait briefly.
+	time.Sleep(500 * time.Millisecond)
+	if _, _, _, ready := auth.discoverySnapshot(); ready {
+		t.Fatal("discovery should not succeed without CA bundle")
+	}
+
+	// Login should return unavailable.
+	server := oidcHTTPServer(t, auth)
+	login := httptest.NewRequest(http.MethodGet, "/api/auth/oidc/login", nil)
+	loginRec := httptest.NewRecorder()
+	server.ServeHTTP(loginRec, login)
+	if loginRec.Code != http.StatusFound || loginRec.Header().Get("Location") != "/?signin_error=unavailable" {
+		t.Fatalf("login status/location = %d %q", loginRec.Code, loginRec.Header().Get("Location"))
+	}
+
+	// Callback should also return unavailable.
+	callback := httptest.NewRequest(http.MethodGet, "/api/auth/oidc/callback?code=test-code&state=test", nil)
+	callbackRec := httptest.NewRecorder()
+	server.ServeHTTP(callbackRec, callback)
+	if callbackRec.Code != http.StatusFound || callbackRec.Header().Get("Location") != "/?signin_error=unavailable" {
+		t.Fatalf("callback status/location = %d %q", callbackRec.Code, callbackRec.Header().Get("Location"))
+	}
 }
