@@ -9,11 +9,6 @@ Open issues on GitHub track work that's actually planned.
   delete the credential, create a new one, re-attach. A "rotate in place"
   endpoint (replace a credential's Kubernetes Secret contents, leave its name/
   references alone) would be the natural fix.
-- opencode.json / credential changes applied via Update don't trigger a pod
-  restart -- the `<release>-agent-files` Kubernetes ConfigMap updates
-  immediately, but opencode reads
-  them at startup, not via a live watch. See the doc comment on
-  `charts/agenthive-instance/templates/agent-files-configmap.yaml`.
 - Detaching a credential from an instance (Update with it cleared) doesn't
   delete that instance's now-orphaned ssh/env Kubernetes Secret -- it just stops being
   referenced in Helm values. Harmless (unused, inert) but not cleaned up.
