@@ -28,6 +28,7 @@ tags; prereleases do not.
 The `code-server-vX.Y.Z` stream builds the Alpine code-server image from
 `agents/code-server/` as UID/GID 1000:1000, matching the agent containers and
 shared-volume group. The code-server version is pinned in its Dockerfile.
+Release notes include only commits that touched `agents/code-server/`.
 Stable releases update `:latest`; prereleases do not.
 
 ## Public documentation site
