@@ -56,6 +56,7 @@ var Registry = []Entry{
 	{Kind: "Secret", Resource: secrets, Name: "credential-*", Decision: Secret},
 	{Kind: "Secret", Resource: secrets, Name: "agenthive-local-users", Decision: Secret},
 	{Kind: "Secret", Resource: secrets, Name: "agenthive-key-*", Decision: Secret},
+	{Kind: "Secret", Resource: secrets, Name: "@AgentWebhook", Decision: Secret, Reason: "secret is named after its owning AgentWebhook"},
 	{Kind: "Secret", Resource: secrets, Name: "agenthive-session-key", Decision: LeftOut, Reason: "generated again"},
 	{Kind: "Secret", Resource: secrets, Name: "agenthive-proxy-token-key", Decision: LeftOut, Reason: "generated again"},
 	{Kind: "Secret", Resource: secrets, Name: "agenthive-internal-tls*", Decision: LeftOut, Reason: "generated again"},
