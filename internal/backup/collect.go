@@ -118,7 +118,7 @@ func Collect(ctx context.Context, kube kubernetes.Interface, dyn dynamic.Interfa
 			}
 		}
 		if !ok {
-			if knownChartSecret(name, options.ChartSecretNames) || name == "kube-root-ca.crt" || strings.HasPrefix(name, "sh.helm.release.v1.") {
+			if knownChartSecret(name, options.ChartSecretNames) || strings.HasPrefix(name, "sh.helm.release.v1.") {
 				continue
 			}
 			collection.Warnings = append(collection.Warnings, "unlisted Secret: "+name)

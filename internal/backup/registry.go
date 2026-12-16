@@ -4,9 +4,11 @@ package backup
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 
+	"gopkg.in/yaml.v3"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 )
 
@@ -34,9 +36,9 @@ type Entry struct {
 
 // Registry is the authoritative inventory of AgentHive's stored objects.
 var Registry = []Entry{
-	{Kind: "AgentInstance", Resource: schema.GroupVersionResource{Group: "agenthive.io", Version: "v1alpha1", Resource: "agentinstances"}, Name: "*", Decision: Included, Annotations: []string{"agenthive.io/request"}, StatusFields: []string{"tasks", "taskHandoff"}},
+	{Kind: "AgentInstance", Resource: schema.GroupVersionResource{Group: "agenthive.io", Version: "v1alpha1", Resource: "agentinstances"}, Name: "*", Decision: Included, Annotations: []string{"agenthive.io/request", "agenthive.io/deletion-protection", "agenthive.io/updated-by", "agenthive.io/updated-at"}, StatusFields: []string{"createdAt", "updatedAt", "sandboxNamespace", "appliedCustomSkills", "renderedWith", "buildkitCertExpires", "buildkitIsolation", "observedTaskRun", "taskStatus", "taskStartedAt", "taskCompletedAt", "tasks", "taskHandoff"}},
 	{Kind: "AgentCapability", Resource: schema.GroupVersionResource{Group: "agenthive.io", Version: "v1alpha1", Resource: "agentcapabilities"}, Name: "*", Decision: Included, Annotations: []string{"agenthive.io/seeded-spec-hash", "agenthive.io/seeded-spec-hash-source"}, StatusFields: []string{"seededHash"}},
-	{Kind: "AgentDefinition", Resource: schema.GroupVersionResource{Group: "agenthive.io", Version: "v1alpha1", Resource: "agentdefinitions"}, Name: "*", Decision: Included, Annotations: []string{"agenthive.io/seeded-spec-hash", "agenthive.io/seeded-spec-hash-source"}, StatusFields: []string{"seededHash"}},
+	{Kind: "AgentDefinition", Resource: schema.GroupVersionResource{Group: "agenthive.io", Version: "v1alpha1", Resource: "agentdefinitions"}, Name: "*", Decision: Included, Annotations: []string{"agenthive.io/seeded-spec-hash", "agenthive.io/seeded-spec-hash-source", "agenthive.io/seeded-install-hash"}, StatusFields: []string{"seededHash"}},
 	{Kind: "AgentTemplate", Resource: schema.GroupVersionResource{Group: "agenthive.io", Version: "v1alpha1", Resource: "agenttemplates"}, Name: "*", Decision: Included, Annotations: []string{"agenthive.io/seeded-spec-hash", "agenthive.io/seeded-spec-hash-source", "agenthive.io/built-in-template", "agenthive.io/template-hidden"}, StatusFields: []string{"seededHash"}},
 	{Kind: "AgentWebhook", Resource: schema.GroupVersionResource{Group: "agenthive.io", Version: "v1alpha1", Resource: "agentwebhooks"}, Name: "*", Decision: Included},
 	{Kind: "EgressPreset", Resource: schema.GroupVersionResource{Group: "agenthive.io", Version: "v1alpha1", Resource: "egresspresets"}, Name: "*", Decision: Included, Annotations: []string{"agenthive.io/seeded-spec-hash", "agenthive.io/seeded-spec-hash-source"}, StatusFields: []string{"seededHash"}},
@@ -53,6 +55,7 @@ var Registry = []Entry{
 	{Kind: "ConfigMap", Resource: configMaps, Name: "agenthive-name-*", Decision: LeftOut, Reason: "created again on restore"},
 	{Kind: "ConfigMap", Resource: configMaps, Name: "agenthive-credname-*", Decision: LeftOut, Reason: "created again on restore"},
 	{Kind: "ConfigMap", Resource: configMaps, Name: "agenthive-pending-*", Decision: LeftOut, Reason: "temporary state"},
+	{Kind: "ConfigMap", Resource: configMaps, Name: "kube-root-ca.crt", Decision: LeftOut, Reason: "cluster service-account trust bundle"},
 	{Kind: "Secret", Resource: secrets, Name: "credential-*", Decision: Secret},
 	{Kind: "Secret", Resource: secrets, Name: "agenthive-local-users", Decision: Secret},
 	{Kind: "Secret", Resource: secrets, Name: "agenthive-key-*", Decision: Secret, Reason: "personal API key digests; instance-scoped API keys are excluded", Annotations: []string{"agenthive.io/scope", "agenthive.io/owner-subject", "agenthive.io/owner-email", "agenthive.io/owner-email-verified", "agenthive.io/proxy-subject", "agenthive.io/created-at", "agenthive.io/expires-at", "agenthive.io/key-name", "agenthive.io/key-id"}},
@@ -99,10 +102,19 @@ func ValidateCRDs(dir string) error {
 		if !strings.HasPrefix(name, "agenthive.io_") {
 			continue
 		}
-		resource := strings.TrimSuffix(strings.TrimPrefix(name, "agenthive.io_"), ".yaml")
-		kind := map[string]string{"agentcapabilities": "AgentCapability", "agentdefinitions": "AgentDefinition", "agentinstances": "AgentInstance", "agenttemplates": "AgentTemplate", "agentwebhooks": "AgentWebhook", "egresspresets": "EgressPreset"}[resource]
+		data, err := os.ReadFile(file)
+		if err != nil {
+			return fmt.Errorf("read CRD %s: %w", name, err)
+		}
+		var document map[string]interface{}
+		if err := yaml.Unmarshal(data, &document); err != nil {
+			return fmt.Errorf("parse CRD %s: %w", name, err)
+		}
+		spec, _ := document["spec"].(map[string]interface{})
+		names, _ := spec["names"].(map[string]interface{})
+		kind, _ := names["kind"].(string)
 		if kind == "" {
-			return fmt.Errorf("CRD %s has no kind mapping", name)
+			return fmt.Errorf("CRD %s has no spec.names.kind", name)
 		}
 		if _, ok := Match(kind, "registry-test"); !ok {
 			return fmt.Errorf("CRD %s (%s) has no backup registry entry", name, kind)

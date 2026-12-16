@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/vadimzharov/agenthive/internal/backup/archive"
+	"gopkg.in/yaml.v3"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -26,6 +27,47 @@ const testPassphrase = "this is a sufficiently long test passphrase"
 func TestValidateCRDRegistryCoverage(t *testing.T) {
 	if err := ValidateCRDs(filepath.Join("..", "..", "charts", "agenthive", "templates", "crds")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestAgentInstanceStatusRegistryIsExhaustive(t *testing.T) {
+	path := filepath.Join("..", "..", "charts", "agenthive", "templates", "crds", "agenthive.io_agentinstances.yaml")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var document map[string]interface{}
+	if err := yaml.Unmarshal(data, &document); err != nil {
+		t.Fatal(err)
+	}
+	spec := document["spec"].(map[string]interface{})
+	versions := spec["versions"].([]interface{})
+	version := versions[0].(map[string]interface{})
+	schema := version["schema"].(map[string]interface{})["openAPIV3Schema"].(map[string]interface{})
+	status := schema["properties"].(map[string]interface{})["status"].(map[string]interface{})
+	properties := status["properties"].(map[string]interface{})
+	keep := map[string]bool{}
+	for _, field := range Registry[0].StatusFields {
+		keep[field] = true
+	}
+	observedAgain := map[string]bool{}
+	for _, field := range []string{"activeTask", "capabilities", "conditions", "hostConflicts", "message", "observedGeneration", "observedRequest", "phase", "provisioning", "reconcileError", "replacedStuckPods", "steps", "stepsRequest", "workloadMessage", "workloadPhase"} {
+		observedAgain[field] = true
+	}
+	for field := range properties {
+		if !keep[field] && !observedAgain[field] {
+			t.Errorf("status field %q needs a backup or observed-again decision", field)
+		}
+	}
+	for field := range keep {
+		if _, ok := properties[field]; !ok {
+			t.Errorf("allowlisted status field %q is absent from CRD", field)
+		}
+	}
+	for field := range observedAgain {
+		if _, ok := properties[field]; !ok {
+			t.Errorf("observed-again status field %q is absent from CRD", field)
+		}
 	}
 }
 
@@ -83,7 +125,7 @@ func TestCollectAndArchiveRoundTrip(t *testing.T) {
 	if _, exists := entries["objects/Secret/sh.helm.release.v1.agenthive.v1.json"]; exists {
 		t.Fatal("Helm release Secret was archived")
 	}
-	if _, exists := entries["objects/Secret/kube-root-ca.crt.json"]; exists {
+	if _, exists := entries["objects/ConfigMap/kube-root-ca.crt.json"]; exists {
 		t.Fatal("kube-root-ca.crt was archived")
 	}
 	if _, exists := entries["objects/Secret/agenthive-key-instance.json"]; exists {
@@ -203,16 +245,16 @@ func TestChartSecretNamesComeFromDeployment(t *testing.T) {
 func fakeClients(t *testing.T) (*k8sfake.Clientset, *dynamicfake.FakeDynamicClient, SecretMetadataLister) {
 	t.Helper()
 	configMap := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "agent-settings", Namespace: "agenthive"}, Data: map[string]string{"setting": "enabled"}}
+	rootCA := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "kube-root-ca.crt", Namespace: "agenthive"}, Data: map[string]string{"ca.crt": "root"}}
 	unknown := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "unknown-data", Namespace: "agenthive"}, Data: map[string]string{"other": "value"}}
 	secrets := []*corev1.Secret{
 		{ObjectMeta: metav1.ObjectMeta{Name: "webhook-one", Namespace: "agenthive"}, Data: map[string][]byte{"secret": []byte("webhook-private-value")}},
 		{ObjectMeta: metav1.ObjectMeta{Name: "agenthive-key-personal", Namespace: "agenthive"}, Data: map[string][]byte{"digest": []byte("digest-private-value")}},
 		{ObjectMeta: metav1.ObjectMeta{Name: "agenthive-key-instance", Namespace: "agenthive", Annotations: map[string]string{"agenthive.io/scope": "instance"}}, Data: map[string][]byte{"digest": []byte("instance-key-value")}},
 		{ObjectMeta: metav1.ObjectMeta{Name: "sh.helm.release.v1.agenthive.v1", Namespace: "agenthive"}, Data: map[string][]byte{"release": []byte("helm")}},
-		{ObjectMeta: metav1.ObjectMeta{Name: "kube-root-ca.crt", Namespace: "agenthive"}, Data: map[string][]byte{"ca.crt": []byte("root")}},
 		{ObjectMeta: metav1.ObjectMeta{Name: "chart-credential", Namespace: "agenthive"}, Data: map[string][]byte{"secret": []byte("chart")}},
 	}
-	objects := []runtime.Object{configMap, unknown}
+	objects := []runtime.Object{configMap, rootCA, unknown}
 	for _, secret := range secrets {
 		objects = append(objects, secret)
 	}
