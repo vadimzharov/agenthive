@@ -160,3 +160,8 @@ kubectl get ns -l agenthive.io/instance-id=<your-test-id> -o name
 ```
 
 If BuildKit is enabled for your test instance, use the second command with `hive-<your-test-id>-build`. For a capability namespace, use that command with `hive-<your-test-id>-sandbox` or the applicable `hive-<your-test-id>-<short-name>`. `kubectl get all` is not a complete inventory: it omits ConfigMaps, Secrets, PVCs, NetworkPolicies, quotas, limits, service accounts, CRDs/custom resources and several route kinds. A name-only resource list also does not establish whether optional resources should exist; compare it with the instance's enabled capabilities and settings.
+
+
+### code-server volumes
+
+The code-server capability uses a standalone PVC for its settings, extensions and IDE data. With agent configuration inheritance off, it mounts at `/home/coder/.local/share/code-server`. With inheritance enabled, that PVC is mounted at `$HOME/.local/share/code-server` inside the agent's shared home volume, which is code-server's default user-data path for extensions, logins and settings. The agent's existing home, config and data PVCs remain separate chart volumes; none is a StatefulSet `volumeClaimTemplate`.

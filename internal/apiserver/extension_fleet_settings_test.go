@@ -63,13 +63,13 @@ func TestExtensionFleetSettingsGetAndPut(t *testing.T) {
 	for _, setting := range got.Schema {
 		keys[setting.Key] = true
 	}
-	for _, k := range []string{"image", "resources", "label"} {
+	for _, k := range []string{"image", "resources", "inheritedResources", "label"} {
 		if !keys[k] {
 			t.Errorf("schema missing %q: %+v", k, got.Schema)
 		}
 	}
 	image, ok := got.Values["image"].(map[string]interface{})
-	if !ok || image["repository"] != "codercom/code-server" {
+	if !ok || image["repository"] != "ghcr.io/vadimzharov/agenthive-code-server" {
 		t.Errorf("default image = %#v, want an object with the seed's repository", got.Values["image"])
 	}
 

@@ -297,3 +297,8 @@ namespaces relies on `NetworkPolicy` enforcement, which is CNI-dependent.
 - [The Harness page](../admin/harness-page.md): managing capabilities, toolbox images and skills in the UI.
 - [API reference](../api/index.md): REST API endpoints for instances and settings.
 - [Design](design.md): how the server, controller, per-agent chart, and capabilities fit together.
+
+
+## IDE configuration sharing
+
+The code-server sidecar normally receives only the shared workspace and its own data volume. For Claude Code, Codex and pi, an owner can opt in to **Use the agent’s configuration**. AgentHive then copies the rendered agent environment and read-only tool mounts, plus the home, config and data mounts, into code-server. The setting defaults off. This exception gives IDE users access to the agent's credentials and capabilities, so access to the IDE password must be restricted.

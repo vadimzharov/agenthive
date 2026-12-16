@@ -63,7 +63,7 @@ func TestCodeServerEquivalence(t *testing.T) {
 	spec := StoredSpec{
 		Namespace: ns,
 		Name:      "test",
-		AgentType: AgentOpenCode,
+		AgentType: AgentClaude,
 		Mode:      "persistent",
 		Capabilities: map[string]json.RawMessage{
 			"code-server": json.RawMessage(`{"ide":{"host":"code.example.com","external":true}}`),
@@ -283,9 +283,9 @@ func TestCodeServerEquivalencePostRenderer(t *testing.T) {
 	spec := StoredSpec{
 		Namespace:    ns,
 		Name:         "test",
-		AgentType:    AgentOpenCode,
+		AgentType:    AgentClaude,
 		Mode:         "persistent",
-		WorkloadName: "opencode-01",
+		WorkloadName: "claude-01",
 		Capabilities: map[string]json.RawMessage{
 			"code-server": json.RawMessage(`{"ide":{"host":"code.example.com","external":true}}`),
 		},
@@ -479,9 +479,9 @@ func TestCodeServerServiceSelector(t *testing.T) {
 	spec := StoredSpec{
 		Namespace:    ns,
 		Name:         "test",
-		AgentType:    AgentOpenCode,
+		AgentType:    AgentClaude,
 		Mode:         "persistent",
-		WorkloadName: "opencode-01",
+		WorkloadName: "claude-01",
 		Capabilities: map[string]json.RawMessage{
 			"code-server": json.RawMessage(`{"ide":{"host":"code.example.com","external":true}}`),
 		},
@@ -528,8 +528,8 @@ func TestCodeServerServiceSelector(t *testing.T) {
 
 	// Selector must match the agent pod's labels (app: <workloadName>).
 	selector, _, _ := unstructured.NestedMap(svcObj.Object, "spec", "selector")
-	if selector["app"] != "opencode-01" {
-		t.Errorf("Service selector[app] = %q, want opencode-01", selector["app"])
+	if selector["app"] != "claude-01" {
+		t.Errorf("Service selector[app] = %q, want claude-01", selector["app"])
 	}
 
 	// Ports: targetPort should be the named port "code-server".
@@ -576,4 +576,52 @@ func parseObjectsTest(t *testing.T, stream []byte) []*unstructured.Unstructured 
 		objects = append(objects, &object)
 	}
 	return objects
+}
+
+func TestCodeServerRemainsCompatibleWithOpenCode(t *testing.T) {
+	cap := seededCodeServerCR(t, "agenthive")
+	if got := cap.Spec.Compatibility.AgentTypes; len(got) != 1 || got[0] != "*" {
+		t.Fatalf("code-server agent types = %v, want wildcard compatibility", got)
+	}
+}
+
+func TestCodeServerInheritanceRequiresEmbeddedSpecAndSupportedAgent(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		agent     AgentType
+		edit      bool
+		wantError bool
+	}{
+		{name: "claude allowed", agent: AgentClaude},
+		{name: "codex allowed", agent: AgentCodex},
+		{name: "pi allowed", agent: AgentType("pi")},
+		{name: "opencode denied", agent: AgentOpenCode, wantError: true},
+		{name: "edited definition denied", agent: AgentClaude, edit: true, wantError: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cap := seededCodeServerCR(t, "agenthive")
+			if tc.edit {
+				cap.Spec.DisplayName += " edited"
+			}
+			scheme := runtime.NewScheme()
+			_ = clientgoscheme.AddToScheme(scheme)
+			_ = v1alpha1.AddToScheme(scheme)
+			c := fakeclient.NewClientBuilder().WithScheme(scheme).WithRuntimeObjects(cap).Build()
+			r := NewExtensionRenderer(c, "agenthive")
+			spec := StoredSpec{Namespace: "hive-test", Name: "test", AgentType: tc.agent, Mode: "persistent", Capabilities: map[string]json.RawMessage{"code-server": json.RawMessage(`{"inheritAgentConfig":true,"ide":{"host":"code.example.com","external":true}}`)}}
+			adds, _, errs := r.BuildAdditions(context.Background(), spec, nil, map[string]map[string]string{"code-server": {"surface-ide-password": "ide-secret"}}, RoutingSettings{})
+			if tc.wantError {
+				if len(errs) == 0 {
+					t.Fatal("expected validation error")
+				}
+				return
+			}
+			if len(errs) > 0 {
+				t.Fatalf("BuildAdditions: %v", errs)
+			}
+			if len(adds) != 1 || !adds[0].InheritAgentContainer {
+				t.Fatalf("addition did not authorize inheritance: %#v", adds)
+			}
+		})
+	}
 }

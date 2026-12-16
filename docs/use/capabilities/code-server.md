@@ -18,10 +18,7 @@ Existing agents and saved templates keep their saved exposure setting.
   hostname** for `hive-<id>-code.<domain>`.
 - Leave it empty for no external URL.
 
-**Important**: turning code-server on or off can fail on existing agents
-because it changes the agent's Kubernetes StatefulSet volume claims, which
-are immutable. If the save fails, you may need to delete and recreate the
-agent.
+Turning code-server on or off updates the agent pod and may restart it. Its data stays on its existing persistent volume.
 
 ## How to access it
 
@@ -31,20 +28,21 @@ reach it. The address asks for a password; copy it from the Agents table's
 
 ## Prerequisites
 
-- **Agent type**: all types
+- **Agent type**: all types (agent configuration inheritance is available only for Claude Code, Codex, and pi; OpenCode is excluded pending follow-up #1041)
 - **Mode**: persistent only
 - **Toolbox**: no
 
 ## Security
 
-code-server runs non-root with all capabilities dropped. It only serves
-the VS Code web UI. It shares the agent's workspace PVC, so it can see
-(and potentially modify) the same files the agent works on.
+code-server runs as a non-root user (ID 1000) with all capabilities dropped. It shares the agent's workspace persistent volume, so it can see and modify the same files the agent works on.
+
+In **Configure**, owners may enable **Use the agent’s configuration**. This is off by default and applies only to Claude Code, Codex and pi. OpenCode keeps the existing code-server capability without this setting; support for its configuration model is tracked in follow-up #1041. When enabled, the IDE inherits the agent's environment and credentials, config and home volumes, and read-only tool mounts. IDE users can act with those credentials; protect the IDE password and only enable this for trusted users. The IDE password takes precedence over an agent variable named `PASSWORD`.
+
+Inherited mode uses the separate **Inherited resources** fleet setting (3Gi memory limit by default); otherwise the existing resource setting applies. The code-server data PVC stores extensions, logins and settings at code-server’s default user-data path, `$HOME/.local/share/code-server`. Open VSX egress is permitted for extension installation.
 
 ## Fleet settings
 
-Admins can configure the code-server image and resource limits on the
-Harness page under **Capabilities → code-server IDE → Fleet settings**.
+Admins can configure the code-server image, standard resources, and inherited-mode resources on the Harness page under **Capabilities → code-server IDE → Fleet settings**.
 
 ## See also
 

@@ -50,6 +50,11 @@ func expectedSeedRequirements(id string) []Requirement {
 			{Capability: "sandbox", Workload: AgentWorkload, Target: Target{Kind: SelectorTarget, NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": "hive-test-sandbox"}}}},
 			{Capability: "sandbox", Workload: AgentWorkload, Target: Target{Kind: KubeAPIServerTarget}, Ports: []Port{{Protocol: corev1.ProtocolTCP, Port: 6443}}},
 		}
+	case "code-server":
+		return []Requirement{
+			{Capability: "ide", Workload: AgentWorkload, Target: Target{Kind: HostTarget, Host: "open-vsx.org"}, Ports: []Port{{Protocol: corev1.ProtocolTCP, Port: 443}}},
+			{Capability: "ide", Workload: AgentWorkload, Target: Target{Kind: HostTarget, Host: "openvsx.eclipsecontent.org"}, Ports: []Port{{Protocol: corev1.ProtocolTCP, Port: 443}}},
+		}
 	case "telegram":
 		prefixes := []string{"91.108.56.0/22", "91.108.4.0/22", "91.108.8.0/22", "91.108.16.0/22", "91.108.12.0/22", "149.154.160.0/20", "91.105.192.0/23", "91.108.20.0/22", "185.76.151.0/24", "2001:b28:f23d::/48", "2001:b28:f23f::/48", "2001:67c:4e8::/48", "2001:b28:f23c::/48", "2a0a:f280::/32"}
 		out := make([]Requirement, 0, len(prefixes))
