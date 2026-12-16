@@ -23,6 +23,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/wait"
 
+	"github.com/vadimzharov/agenthive/internal/backup"
 	"github.com/vadimzharov/agenthive/internal/backup/archive"
 )
 
@@ -557,36 +558,13 @@ func copyVolume(ctx context.Context, ops backupOps, out *archive.Writer, namespa
 }
 
 // cleanBackupRecord keeps the agent's settings and drops what belongs to
-// this cluster: server metadata, the status (task history included) and
-// the agent's URL.
+// this cluster: server metadata, the namespace, the status (task history
+// included) and the agent's URL.
 func cleanBackupRecord(record *unstructured.Unstructured) *unstructured.Unstructured {
-	clean := &unstructured.Unstructured{Object: map[string]interface{}{
-		"apiVersion": record.GetAPIVersion(),
-		"kind":       record.GetKind(),
-	}}
-	clean.SetName(record.GetName())
-	if labels := record.GetLabels(); len(labels) > 0 {
-		clean.SetLabels(labels)
-	}
-	kept := map[string]string{}
-	for _, key := range []string{deletionProtectionAnnotation, updatedByAnnotation, updatedAtAnnotation} {
-		if value, ok := record.GetAnnotations()[key]; ok {
-			kept[key] = value
-		}
-	}
-	if len(kept) > 0 {
-		clean.SetAnnotations(kept)
-	}
-	if spec, ok := record.Object["spec"].(map[string]interface{}); ok {
-		spec = runtimeDeepCopy(spec)
-		delete(spec, "ingressHost")
-		clean.Object["spec"] = spec
-	}
+	clean := backup.CleanObject(record, []string{deletionProtectionAnnotation, updatedByAnnotation, updatedAtAnnotation}, nil)
+	unstructured.RemoveNestedField(clean.Object, "metadata", "namespace")
+	unstructured.RemoveNestedField(clean.Object, "spec", "ingressHost")
 	return clean
-}
-
-func runtimeDeepCopy(in map[string]interface{}) map[string]interface{} {
-	return (&unstructured.Unstructured{Object: in}).DeepCopy().Object
 }
 
 // SweepBackups finishes backups whose stream is gone: annotations not

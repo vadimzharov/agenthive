@@ -1,8 +1,10 @@
 package apiserver
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -124,5 +126,32 @@ func TestLoggedPathHidesBackupToken(t *testing.T) {
 	}
 	if got := loggedPath("/api/instances/abc/backups"); got != "/api/instances/abc/backups" {
 		t.Errorf("loggedPath changed another path: %q", got)
+	}
+}
+
+// A failure after the first byte must reach the client as a broken
+// transfer, never as a complete response.
+func TestBackupAbortAfterFirstByteBreaksTheResponse(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		out := &backupResponseWriter{w: w, filename: "a.agent.tar.gz.age"}
+		if _, err := out.Write(bytes.Repeat([]byte("x"), 64<<10)); err != nil {
+			return
+		}
+		if f, ok := w.(http.Flusher); ok {
+			f.Flush()
+		}
+		panic(http.ErrAbortHandler)
+	}))
+	defer srv.Close()
+	resp, err := http.Get(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d", resp.StatusCode)
+	}
+	if _, err := io.ReadAll(resp.Body); err == nil {
+		t.Fatal("an aborted download read as complete")
 	}
 }
