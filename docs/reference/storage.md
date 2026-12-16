@@ -58,6 +58,14 @@ The chart-rendered auth Secrets include `<workload-name>-server-auth`; `browser-
 
 BuildKit, when enabled, uses namespace `hive-<id>-build`; its cache PVC and workload are named `<release>-buildkitd-cache` and `<release>-buildkitd`, and its NetworkPolicy is `<release>-buildkitd-network-policy`. BuildKit also uses `<release>-buildkit-tls` in that namespace and `<release>-buildkit-client-tls` in the instance namespace; when registry credentials are attached, `<release>-docker-config` is copied into the build namespace. The Go-managed build namespace also gets `buildkit-quota` and `buildkit-limits`. The registry capability uses `hive-<id>-registry` when enabled. Capability namespaces get a `default-deny-ingress` policy, `agent-<short-name>-quota` and `agent-<short-name>-limits`; access policies depend on the capability definition. When its role requests the allowed sandbox ClusterRole, the capability namespace gets the `agent-sa-sandbox` RoleBinding. These are conditional resources, not a promise that every installation has each object.
 
+The BuildKit cache PVC size is configured with the instance chart value
+`buildkit.persistence.size` (20Gi by default). BuildKit garbage collection is
+enabled by default and caps retained cache data at 70% of that volume size.
+Set `buildkit.gc.keepStorage` to a BuildKit keep-storage limit in decimal MB
+to override the derived cap; set `buildkit.gc.enabled: false` to disable
+garbage collection. The cache is disposable: garbage collection and loss of
+the PVC can make later builds slower, but do not remove agent workspace data.
+
 ### Working directory
 
 Agents start in `/workspace`, the workspace volume's mount point, or in the

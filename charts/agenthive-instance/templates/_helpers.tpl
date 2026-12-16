@@ -34,6 +34,35 @@ imagePullSecrets:
 {{- end }}
 {{- end -}}
 
+{{/*
+agenthive-instance.buildkitGCKeepStorage returns BuildKit's keep-storage
+limit in decimal MB. The flag accepts MB and BuildKit applies it as the
+maximum used-space limit. Chart quantities may use binary or decimal units,
+or plain bytes. The default retains 70% of the cache PVC capacity.
+*/}}
+{{- define "agenthive-instance.buildkitGCKeepStorage" -}}
+{{- $override := .Values.buildkit.gc.keepStorage -}}
+{{- if $override -}}
+{{- $override -}}
+{{- else -}}
+{{- $size := .Values.buildkit.persistence.size | toString -}}
+{{- $number := regexFind "^[0-9]+" $size | int64 -}}
+{{- $suffix := trimPrefix (printf "%d" $number) $size -}}
+{{- $bytes := $number -}}
+{{- if eq $suffix "Ki" -}}{{- $bytes = mul $number 1024 -}}
+{{- else if eq $suffix "Mi" -}}{{- $bytes = mul $number 1048576 -}}
+{{- else if eq $suffix "Gi" -}}{{- $bytes = mul $number 1073741824 -}}
+{{- else if eq $suffix "Ti" -}}{{- $bytes = mul $number 1099511627776 -}}
+{{- else if eq $suffix "K" -}}{{- $bytes = mul $number 1000 -}}
+{{- else if eq $suffix "M" -}}{{- $bytes = mul $number 1000000 -}}
+{{- else if eq $suffix "G" -}}{{- $bytes = mul $number 1000000000 -}}
+{{- else if eq $suffix "T" -}}{{- $bytes = mul $number 1000000000000 -}}
+{{- else if ne $suffix "" -}}{{- fail (printf "unsupported buildkit.persistence.size unit %q" $suffix) -}}
+{{- end -}}
+{{- div (mul $bytes 70) 100000000 -}}
+{{- end -}}
+{{- end -}}
+
 {{- define "agenthive-instance.hasStagedAgentFiles" -}}
 {{- $has := false -}}
 {{- range .Values.agent.files -}}

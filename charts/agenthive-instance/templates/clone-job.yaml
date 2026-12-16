@@ -63,10 +63,9 @@ spec:
           type: RuntimeDefault
         runAsUser: 1000
         runAsGroup: 1000
-        # Same reasoning as statefulset.yaml's own pod-level fsGroup:
-        # "New/rescheduled PVCs land here group-owned by 1000, so the
-        # unprivileged [...] process can always write even before [any]
-        # chown step runs." This Job's `workspace` PVC is always freshly
+        # OnRootMismatch still assigns group 1000 on this fresh workspace
+        # PVC, while avoiding a full volume walk after the root matches.
+        # This Job's `workspace` PVC is always freshly
         # provisioned (this Job only ever runs once, on initial install)
         # -- without this, writing into it as uid 1000 depends entirely
         # on the StorageClass/CSI driver's own default root-directory
@@ -76,6 +75,7 @@ spec:
         # NFS-backed storage's own (apparently more permissive) defaults
         # had been silently masking.
         fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
         runAsNonRoot: true
       initContainers:
         # passwd-init: generates /etc/passwd and /etc/group with the correct

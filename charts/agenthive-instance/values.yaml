@@ -1485,6 +1485,11 @@ buildkit:
   # is slower, nothing worth backing up.
   persistence:
     size: 20Gi
+  # BuildKit garbage collection on the bundled worker. By default it retains
+  # up to 70% of the cache PVC size; keepStorage overrides the derived cap.
+  gc:
+    enabled: true
+    keepStorage: ""
   # Only used when buildkit.enabled is false -- the endpoint of an
   # existing buildkitd elsewhere, e.g.
   # tcp://buildkitd.buildkit.svc.cluster.local:1234 for one in another
