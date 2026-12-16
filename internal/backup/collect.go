@@ -112,8 +112,83 @@ func Collect(ctx context.Context, kube kubernetes.Interface, dyn dynamic.Interfa
 		}
 		appendRegistered(collection, entry, unstructuredObject, options.IncludeSecretValues)
 	}
+	collection.Warnings = append(collection.Warnings, brokenReferences(collection.Objects)...)
 	sort.Strings(collection.Warnings)
 	return collection, nil
+}
+
+func brokenReferences(objects []*unstructured.Unstructured) []string {
+	known := map[string]map[string]bool{}
+	for _, object := range objects {
+		kind := object.GetKind()
+		if known[kind] == nil {
+			known[kind] = map[string]bool{}
+		}
+		known[kind][object.GetName()] = true
+	}
+	warnings := []string{}
+	check := func(source, kind, name string) {
+		if name != "" && !known[kind][name] {
+			warnings = append(warnings, "broken reference: "+source+" refers to missing "+kind+"/"+name)
+		}
+	}
+	for _, object := range objects {
+		source := object.GetKind() + "/" + object.GetName()
+		switch object.GetKind() {
+		case "AgentInstance":
+			spec, _, _ := unstructured.NestedMap(object.Object, "spec")
+			check(source, "AgentDefinition", stringValue(spec["agentType"]))
+			check(source, "AgentInstance", stringValue(spec["parentId"]))
+			check(source, "AgentWebhook", stringValue(spec["webhookId"]))
+			for _, preset := range stringSlice(spec["egressPresets"]) {
+				check(source, "EgressPreset", preset)
+			}
+			for _, id := range credentialIDs(spec) {
+				check(source, "ConfigMap", "credential-"+id)
+			}
+		case "AgentDefinition":
+			credential, _, _ := unstructured.NestedString(object.Object, "spec", "install", "pullCredential")
+			if credential != "" {
+				check(source, "ConfigMap", "credential-"+credential)
+			}
+		case "AgentWebhook":
+			target, _, _ := unstructured.NestedMap(object.Object, "spec", "target")
+			if agent, ok := target["agent"].(map[string]interface{}); ok {
+				check(source, "AgentInstance", stringValue(agent["id"]))
+			}
+			if template, ok := target["template"].(map[string]interface{}); ok {
+				check(source, "AgentTemplate", stringValue(template["id"]))
+			}
+		}
+	}
+	return warnings
+}
+
+func credentialIDs(spec map[string]interface{}) []string {
+	ids := []string{}
+	for _, field := range []string{"sshCredentialId", "envCredentialIds", "fileCredentialIds", "dockerConfigCredentialIds"} {
+		if value, ok := spec[field].(string); ok && value != "" {
+			ids = append(ids, value)
+		}
+		ids = append(ids, stringSlice(spec[field])...)
+	}
+	return ids
+}
+
+func stringValue(value interface{}) string {
+	text, _ := value.(string)
+	return text
+}
+
+func stringSlice(value interface{}) []string {
+	items, _ := value.([]interface{})
+	result := make([]string, 0, len(items))
+	for _, item := range items {
+		if text, ok := item.(string); ok {
+			result = append(result, text)
+		}
+	}
+	return result
 }
 
 func appendRegistered(collection *Collection, entry Entry, obj *unstructured.Unstructured, includeSecrets bool) {
