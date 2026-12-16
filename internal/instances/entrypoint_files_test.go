@@ -108,16 +108,13 @@ func TestSupervisorLoopInEntrypoint(t *testing.T) {
 			t.Errorf("%s: agent-commands.sh missing agent_interactive", agent)
 		}
 
-		// For web agents, entrypoint must have the supervisor loop
+		// For web agents, entrypoint must source the supervisor and call it
 		if agent == AgentOpenCode {
-			if !strings.Contains(entrypoint, "agent_interactive_child") {
-				t.Errorf("%s: entrypoint missing agent_interactive_child call", agent)
+			if !strings.Contains(entrypoint, "agent-supervisor.sh") {
+				t.Errorf("%s: entrypoint missing agent-supervisor.sh source", agent)
 			}
-			if !strings.Contains(entrypoint, "agenthive-supervisor.pid") {
-				t.Errorf("%s: entrypoint missing supervisor pid file", agent)
-			}
-			if !strings.Contains(entrypoint, "_restart_requested") {
-				t.Errorf("%s: entrypoint missing restart flag", agent)
+			if !strings.Contains(entrypoint, "agent_supervise") {
+				t.Errorf("%s: entrypoint missing agent_supervise call", agent)
 			}
 		}
 	}
