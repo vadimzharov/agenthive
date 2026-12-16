@@ -57,7 +57,7 @@ test("no showOwners: no Change owner", () => {
 
 test("agent page menu adds Start/Stop before the row menu with identical remaining items", () => {
   const cases = [
-    ["running persistent agent", instance({ agentType: "opencode" }), "Stop agent", "stop"],
+    ["running persistent agent", instance({ agentType: "claude" }), "Stop agent", "stop"],
     ["stopped persistent agent", instance({ agentType: "opencode", stopped: true }, "Stopped"), "Start agent", "start"],
     ["task agent", instance({ agentType: "opencode", mode: "task" }), null, null],
     ["web agent", instance({ agentType: "opencode" }), "Stop agent", "stop"],

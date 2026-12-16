@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Pencil, Trash2, ExternalLink, KeyRound, Check, Copy, Archive, PencilRuler, UserPen, ArrowDownCircle, Lock, Power, Play, Loader2, ListChecks, CornerDownRight, MoreVertical } from "lucide-react";
+import { Pencil, Trash2, ExternalLink, KeyRound, Check, Copy, Archive, PencilRuler, UserPen, ArrowDownCircle, Lock, Power, Play, Loader2, ListChecks, CornerDownRight } from "lucide-react";
 import { Table, Thead, Th, Tbody, Tr, Td } from "./ui/table";
 import { Button } from "./ui/button";
 import { PhaseBadge } from "./ui/badge";
@@ -7,27 +7,19 @@ import { stepSummary, stepProgress, statusReason, REASON_TONE, formatElapsed } f
 import { useTicker } from "../lib/useTicker";
 import { ModeIcon } from "./ui/mode-icon";
 import { taskCompactLine } from "../lib/taskTimes";
-import { RestartBadge, RestartDialog } from "./RestartDialog";
-import { ProcessRestartDialog } from "./ProcessRestartDialog";
+import { RestartBadge } from "./RestartDialog";
 import { taskChipText } from "../lib/taskHelpers";
-import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from "./ui/dialog";
-import { Input } from "./ui/input";
-import { Field } from "./ui/label";
 import { api } from "../lib/api";
 import { cachedDefinition } from "../lib/agentDefinitions.js";
 import { cn, describeUpdate } from "../lib/utils";
 import { effectiveOwner, ownerLabel } from "../lib/owner";
-import { loadOwnerSuggestions } from "../lib/ownerSuggestions.js";
 import { ConnectionsButton } from "./ConnectionsPanel";
-import { dropdownMenuItems, primaryAction } from "../lib/rowActions.js";
-import { instanceActions } from "../lib/instanceActions";
+import { primaryAction } from "../lib/rowActions.js";
 import { groupInstances } from "../lib/agenthiveAccess.js";
 import { normalizeUserTags } from "./instance-dialog/tags.js";
 import { TagChips } from "./TagChips";
-import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from "./ui/dropdown-menu";
 import { formatCPUCell, formatMemory, memoryBarModel, sparklineCoordinates } from "./metrics/usage.js";
-import { SaveAsTemplateDialog } from "./templates/SaveAsTemplateDialog.jsx";
-import { InstanceDialog } from "./InstanceDialog.jsx";
+import { InstanceMenu } from "./InstanceMenu.jsx";
 
 export function InstanceTable({ instances, loading, error, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart, canEdit, onRunTask, onOpenAgentTab, onTagsSaved, onTagClick, filtersActive, onClearFilters, metricsRows, user, onRestartAgent }) {
   const canEditFn = typeof canEdit === "function" ? canEdit : null;
@@ -96,38 +88,12 @@ export function InstanceTable({ instances, loading, error, onEdit, onDelete, onR
 }
 
 function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart, onRunTask, onOpenAgentTab, canEdit, onTagsSaved, onTagClick, metrics, showMetrics, onOpenMetrics, user, onRestartAgent }) {
-  const actions = instanceActions(inst);
-  const menuItems = dropdownMenuItems(inst, canEdit, showOwners);
   const pAction = primaryAction(inst);
 
-  const [saveConfigOpen, setSaveConfigOpen] = useState(false);
-  const [saveConfigName, setSaveConfigName] = useState("");
-  const [savingConfig, setSavingConfig] = useState(false);
-  const [saveConfigError, setSaveConfigError] = useState("");
-  const [transferOpen, setTransferOpen] = useState(false);
-  const [transferOwner, setTransferOwner] = useState("");
-  const [transferError, setTransferError] = useState("");
-  const [ownerSuggestions, setOwnerSuggestions] = useState([]);
-  const [transferring, setTransferring] = useState(false);
   const [tagEditorOpen, setTagEditorOpen] = useState(false);
   const [tagText, setTagText] = useState((inst.spec.tags || []).join(", "));
   const [tagError, setTagError] = useState("");
   const [savingTags, setSavingTags] = useState(false);
-  const [saveAsTemplateOpen, setSaveAsTemplateOpen] = useState(false);
-  const [createdTemplate, setCreatedTemplate] = useState(null);
-  // Process restart from row menu (#1018)
-  const [processRestartTarget, setProcessRestartTarget] = useState(null);
-  const [restartFallbackTarget, setRestartFallbackTarget] = useState(null);
-  const [restartFallbackReason, setRestartFallbackReason] = useState(null);
-
-  useEffect(() => {
-    if (!transferOpen) return;
-    let active = true;
-    loadOwnerSuggestions(api.listOwners).then((options) => {
-      if (active) setOwnerSuggestions(options);
-    });
-    return () => { active = false; };
-  }, [transferOpen]);
 
   async function saveTags(event) {
     event.preventDefault();
@@ -146,54 +112,6 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
       setTagError(err.message);
     } finally {
       setSavingTags(false);
-    }
-  }
-
-  function openSaveConfig() {
-    setSaveConfigName(inst.spec.name);
-    setSaveConfigError("");
-    setSaveConfigOpen(true);
-  }
-
-  async function handleSaveConfig(ev) {
-    ev.preventDefault();
-    setSavingConfig(true);
-    setSaveConfigError("");
-    try {
-      await api.saveInstanceConfig(inst.spec.id, saveConfigName);
-      setSaveConfigOpen(false);
-    } catch (err) {
-      setSaveConfigError(err.message);
-    } finally {
-      setSavingConfig(false);
-    }
-  }
-
-  async function handleTransfer(ev) {
-    ev.preventDefault();
-    setTransferError("");
-    setTransferring(true);
-    try {
-      await onTransferOwner(inst.spec.id, transferOwner);
-      setTransferOpen(false);
-    } catch (err) {
-      setTransferError(err.message);
-    } finally {
-      setTransferring(false);
-    }
-  }
-
-  function handleMenuAction(action) {
-    switch (action) {
-      case "runTask": onRunTask?.(inst); break;
-      // Let the dropdown finish closing before mounting a modal (#1044).
-      case "saveConfig": window.setTimeout(openSaveConfig, 0); break;
-      case "saveAsTemplate": window.setTimeout(() => setSaveAsTemplateOpen(true), 0); break;
-      case "changeOwner": window.setTimeout(() => { setTransferOwner(effectiveOwner(inst.spec.owner)); setTransferError(""); setTransferOpen(true); }, 0); break;
-      case "delete": onDelete?.(inst.spec.id); break;
-      case "restartAgent":
-        window.setTimeout(() => setProcessRestartTarget(inst), 0);
-        break;
     }
   }
 
@@ -312,116 +230,10 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
           >
             <Pencil className="h-3.5 w-3.5" />
           </Button>
-          {/* More menu */}
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon" aria-label="More actions" title="More actions">
-                <MoreVertical className="h-4 w-4" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              {menuItems.map((item, idx) => {
-                if (item.separator) {
-                  return <DropdownMenuSeparator key={idx} />;
-                }
-                return (
-                  <DropdownMenuItem
-                    key={idx}
-                    destructive={item.destructive}
-                    disabled={item.disabled}
-                    disabledReason={item.disabledReason}
-                    onSelect={() => handleMenuAction(item.action)}
-                  >
-                    {item.label}
-                  </DropdownMenuItem>
-                );
-              })}
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <InstanceMenu instance={inst} canEdit={canEdit} showOwners={showOwners} user={user} onRunTask={onRunTask} onDelete={onDelete} onTransferOwner={onTransferOwner} onStopOrStart={onStopOrStart} onRestartAgent={onRestartAgent} />
         </div>
       </Td>
 
-      <Dialog open={saveConfigOpen} onOpenChange={setSaveConfigOpen}>
-        <DialogContent>
-          <DialogHeader title={`Save ${inst.spec.name}'s config`} />
-          <form onSubmit={handleSaveConfig}>
-            <DialogBody>
-              <p className="text-xs text-muted-foreground mb-2">
-                Saves this instance's current login + session history so a brand-new instance can restore it
-                later, via the create-instance dialog. Doesn't affect this instance itself.
-              </p>
-              <Field label="Saved config name">
-                <Input
-                  required
-                  pattern="[a-z0-9]([a-z0-9\-]*[a-z0-9])?"
-                  maxLength={63}
-                  value={saveConfigName}
-                  onChange={(e) => setSaveConfigName(e.target.value)}
-                />
-              </Field>
-              {saveConfigError && <p className="text-sm text-destructive mb-2">{saveConfigError}</p>}
-            </DialogBody>
-            <DialogFooter>
-              <Button type="button" variant="secondary" onClick={() => setSaveConfigOpen(false)}>
-                Cancel
-              </Button>
-              <Button type="submit" disabled={savingConfig}>
-                {savingConfig ? "Saving…" : "Save"}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-      <SaveAsTemplateDialog open={saveAsTemplateOpen} onOpenChange={setSaveAsTemplateOpen} instanceId={inst.spec.id} user={user} onCreated={(template, openParameters) => openParameters && setCreatedTemplate(template)}/>
-      {createdTemplate && <InstanceDialog open onOpenChange={(next) => !next && setCreatedTemplate(null)} user={user} instance={{ spec: createdTemplate.instance }} templateMode={{ template: createdTemplate, initialStep: "parameters", onSaved: async (payload) => { const updated = await api.updateTemplate(createdTemplate.id, payload); setCreatedTemplate(null); return updated; }}}/>}
-
-      <Dialog open={transferOpen} onOpenChange={setTransferOpen}>
-        <DialogContent>
-          <DialogHeader title={`Change owner of ${inst.spec.name}`} />
-          <form onSubmit={handleTransfer}>
-            <DialogBody>
-              <p className="text-xs text-muted-foreground mb-2">
-                Transfer this instance to another user. Use the format <code>local:username</code>, <code>jwt:issuer#sub</code>, or <code>none:</code> for unowned.
-              </p>
-              <Field label="New owner">
-                <Input
-                  list={`owner-transfer-targets-${inst.spec.id}`}
-                  required
-                  value={transferOwner}
-                  onChange={(e) => { setTransferOwner(e.target.value); setTransferError(""); }}
-                  placeholder="local:bob"
-                />
-                <datalist id={`owner-transfer-targets-${inst.spec.id}`}>
-                  {ownerSuggestions.map((option) => (
-                    <option key={option.subject} value={option.subject}>{option.label}</option>
-                  ))}
-                </datalist>
-              </Field>
-              {transferError && <p className="text-sm text-destructive mb-2">{transferError}</p>}
-            </DialogBody>
-            <DialogFooter>
-              <Button type="button" variant="secondary" onClick={() => setTransferOpen(false)}>
-                Cancel
-              </Button>
-              <Button type="submit" disabled={transferring}>
-                {transferring ? "Transferring…" : "Transfer"}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-      <ProcessRestartDialog
-        instance={processRestartTarget}
-        onOpenChange={(v) => !v && setProcessRestartTarget(null)}
-        onRestarted={() => { setProcessRestartTarget(null); onRestartAgent?.(inst); }}
-        onFallbackRestart={(i, reason) => { setProcessRestartTarget(null); setRestartFallbackReason(reason); setRestartFallbackTarget(i); }}
-      />
-      <RestartDialog
-        instance={restartFallbackTarget}
-        onOpenChange={(v) => { !v && setRestartFallbackTarget(null); setRestartFallbackReason(null); }}
-        onRestarted={() => { setRestartFallbackTarget(null); setRestartFallbackReason(null); onRestartAgent?.(inst); }}
-        fallbackReason={restartFallbackReason}
-      />
     </Tr>
   );
 }

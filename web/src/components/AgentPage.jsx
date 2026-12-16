@@ -33,13 +33,14 @@ import { FilesPage } from "./FilesPage";
 import { TagChips } from "./TagChips";
 import { MetricsTab } from "./metrics/MetricsTab";
 import { AgentNetworkTab } from "./agent/AgentNetworkTab";
+import { InstanceMenu } from "./InstanceMenu.jsx";
 
 // Single full-bleed page for an instance, with TTY, Shell and (when the
 // capability is enabled) Browser as tabs of the same page (see issues
 // #13/#4) rather than separate sidebar destinations -- the sidebar just
 // navigates here, and `tab` (sub-state of the "agent" view) decides
 // which page's content renders below the shared header.
-export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefresh, user, authMode, onOpenAgent, onTagClick, instances = [] }) {
+export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefresh, user, authMode, onOpenAgent, onTagClick, onTransferOwner, instances = [] }) {
   const [outputControls, setOutputControls] = useState(null);
   // Copy the browser sidecar's own web-UI password -- only relevant for
   // its PUBLIC URL (the embedded tab below is auto-logged-in by the
@@ -360,6 +361,18 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
               <SkillsOutdatedBadge outdated={instance.skillsOutdated} onSkillsOutdated={() => setUpdateOpen(true)} />
             )}
             {headerRight}
+            <InstanceMenu
+              instance={instance}
+              canEdit={canEdit}
+              showOwners={user?.role === "admin" && authMode !== "none"}
+              includeStartStop
+              user={user}
+              onRunTask={() => { setRunTaskPrefill(null); setRunTaskOpen(true); }}
+              onDelete={() => setDeleteOpen(true)}
+              onTransferOwner={onTransferOwner}
+              onStopOrStart={handleStopOrStart}
+              onRestartAgent={() => onRefresh?.()}
+            />
           </div>
         </div>
        </header>
