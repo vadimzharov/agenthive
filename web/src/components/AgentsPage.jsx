@@ -413,6 +413,7 @@ export function AgentsPage({
             onClearFilters={() => { setTagState({ tags: [], query: "" }); setRunningOnly(false); setShowUpdateFilter(false); if (ownerFilteringEnabled) setOwnerFilter("all"); setShowFinishedTasks(true); }}
             metricsRows={metricsRows}
             user={user}
+            onRestartAgent={onRefresh}
           />
         </Card>
       ) : (
