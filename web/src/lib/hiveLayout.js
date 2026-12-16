@@ -9,8 +9,13 @@ const RING1 = [{ q: 1, r: -1 }, { q: 1, r: 0 }, { q: 0, r: 1 }, { q: -1, r: 1 },
 const RING2 = [{ q: 1, r: -2 }, { q: 2, r: -2 }, { q: 2, r: -1 }, { q: 2, r: 0 }, { q: 1, r: 1 }, { q: 0, r: 2 }, { q: -1, r: 2 }, { q: -2, r: 2 }, { q: -2, r: 1 }, { q: -2, r: 0 }, { q: -1, r: -1 }, { q: 0, r: -2 }];
 const px = ({ q, r }) => ({ x: HEX_W * (q + r / 2), y: 0.75 * HEX_H * r });
 
-export function computeClusterFootprint(itemCount, name = "") {
-  const axials = [{ q: 0, r: 0 }, ...RING1.slice(0, Math.min(itemCount, 6)), ...RING2.slice(0, Math.max(0, itemCount - 6))];
+export function hiveLabelWidth(text) {
+  return Math.min(Math.max(120, String(text).length * 7.2), 280);
+}
+
+export function computeClusterFootprint(itemCount, labelText = "") {
+  const visibleItems = Math.min(itemCount, RING1.length + RING2.length);
+  const axials = [{ q: 0, r: 0 }, ...RING1.slice(0, Math.min(visibleItems, RING1.length)), ...RING2.slice(0, Math.max(0, visibleItems - RING1.length))];
   const points = axials.map(px);
   const minX = Math.min(...points.map(p => p.x)) - HEX_W / 2;
   const maxX = Math.max(...points.map(p => p.x)) + HEX_W / 2;
@@ -23,10 +28,9 @@ export function computeClusterFootprint(itemCount, name = "") {
   const bottom = (maxY - minY) / 2;
   // The label is a 12px line, at its natural width; long labels wrap only
   // at a wide maximum so their collision footprint stays finite.
-  const labelW = Math.min(Math.max(120, name.length * 7.2), 280);
-  const labelH = Math.max(18, Math.ceil(name.length * 7.2 / labelW) * 15);
-  const hexRadius = Math.max(...hexes.map(p => Math.hypot(p.x, p.y))) + Math.hypot(HEX_W / 2, HEX_H / 2);
-  return { hexes, w, h, bottom, labelW, labelH, labelY: bottom + 8, hexRadius };
+  const labelW = hiveLabelWidth(labelText);
+  const labelH = Math.max(18, Math.ceil(String(labelText).length * 7.2 / labelW) * 15);
+  return { hexes, w, h, bottom, labelW, labelH, labelY: bottom + 8 };
 }
 
 function separated(a, b, dx, dy, gap) {
@@ -34,23 +38,21 @@ function separated(a, b, dx, dy, gap) {
   // pointy-top polygons, with a small clearance for readable separation.
   const radius = g => Math.max(Math.hypot(g.w / 2, g.h / 2), Math.hypot(g.labelW / 2, g.labelY + g.labelH));
   if (Math.hypot(dx, dy) > radius(a) + radius(b) + gap) return true;
-  if (Math.hypot(dx, dy) < a.hexRadius + b.hexRadius + gap) return false;
   for (const p of a.hexes) for (const q of b.hexes) {
-    const cx = dx + q.x - p.x, cy = dy + q.y - p.y;
-    if (Math.hypot(cx, cy) < HEX_H + gap + 122) return false;
+    const cx = -dx + q.x - p.x, cy = -dy + q.y - p.y;
     const axes = [0, Math.PI / 3, -Math.PI / 3];
     let collision = true;
     for (const angle of axes) {
       const ux = Math.cos(angle), uy = Math.sin(angle);
-      const extent = HEX_W / 2 * Math.abs(ux) + HEX_H / 4 * Math.abs(uy) + gap / 2 + 16;
-      if (Math.abs(cx * ux + cy * uy) >= 2 * extent) { collision = false; break; }
+      const extent = HEX_W / 2 * Math.abs(ux) + HEX_H / 4 * Math.abs(uy);
+      if (Math.abs(cx * ux + cy * uy) >= 2 * extent + gap) { collision = false; break; }
     }
     if (collision) return false;
   }
   const la = { x: 0, y: a.labelY + a.labelH / 2, w: a.labelW / MIN_CLUSTER_SCALE, h: a.labelH / MIN_CLUSTER_SCALE };
-  const lb = { x: dx, y: dy + b.labelY + b.labelH / 2, w: b.labelW / MIN_CLUSTER_SCALE, h: b.labelH / MIN_CLUSTER_SCALE };
+  const lb = { x: -dx, y: -dy + b.labelY + b.labelH / 2, w: b.labelW / MIN_CLUSTER_SCALE, h: b.labelH / MIN_CLUSTER_SCALE };
   const labelHit = (l, hex) => Math.abs(l.x - hex.x) < l.w / 2 + HEX_W / 2 + gap && Math.abs(l.y - hex.y) < l.h / 2 + HEX_H / 2 + gap;
-  for (const h of b.hexes) if (labelHit(la, { x: dx + h.x, y: dy + h.y })) return false;
+  for (const h of b.hexes) if (labelHit(la, { x: -dx + h.x, y: -dy + h.y })) return false;
   for (const h of a.hexes) if (labelHit(lb, h)) return false;
   if (Math.abs(lb.x - la.x) < (la.w + lb.w) / 2 + gap && Math.abs(lb.y - la.y) < (la.h + lb.h) / 2 + gap) return false;
   return true;
@@ -60,12 +62,27 @@ export function computeHiveLayout(agents, width, height) {
   if (!agents.length || width <= 0 || height <= 0) return { positions: new Map(), footprints: new Map(), scale: 1, contentW: width, contentH: height };
   const byId = new Map(agents.map(a => [a.id, a]));
   const roots = agents.filter(a => !a.parentId || !byId.has(a.parentId)).slice().sort((a, b) => a.name.localeCompare(b.name));
-  const order = [];
-  for (const root of roots) {
-    order.push(root);
-    order.push(...agents.filter(a => a.parentId === root.id).slice().sort((a, b) => a.name.localeCompare(b.name)));
+  const children = new Map();
+  for (const agent of agents) {
+    if (!byId.has(agent.parentId)) continue;
+    const siblings = children.get(agent.parentId) || [];
+    siblings.push(agent);
+    children.set(agent.parentId, siblings);
   }
-  const footprints = new Map(agents.map(a => [a.id, computeClusterFootprint(a.itemCount, a.name)]));
+  for (const siblings of children.values()) siblings.sort((a, b) => a.name.localeCompare(b.name));
+  const order = [];
+  const visited = new Set();
+  const visit = agent => {
+    if (visited.has(agent.id)) return;
+    visited.add(agent.id);
+    order.push(agent);
+    for (const child of children.get(agent.id) || []) visit(child);
+  };
+  roots.forEach(visit);
+  // Cycles have no root; append their members deterministically and visit
+  // their descendants once so every agent receives a position.
+  agents.slice().sort((a, b) => a.name.localeCompare(b.name)).forEach(visit);
+  const footprints = new Map(agents.map(a => [a.id, computeClusterFootprint(a.itemCount, a.labelText ?? a.name)]));
   const local = new Map();
   const aspect = Math.sqrt(width / height), gap = 26;
   const placed = [];

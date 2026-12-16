@@ -11,7 +11,7 @@ import { stepProgress, statusReason } from "./InstanceStatus";
 import { taskCompactLine } from "../lib/taskTimes";
 import { harnessHexItems, RING1_AXIAL, RING2_AXIAL, MAX_HARNESS_HEXES } from "./hiveItems.js";
 import { MIN_ZOOM, MAX_ZOOM, DRAG_THRESHOLD, classifyWheelEvent, wheelZoomTarget, wheelPanTarget, wheelPanConsumes, zoomTowardCursor, clampPan } from "../lib/hiveZoomPan";
-import { computeHiveLayout, computeClusterFootprint, HEX_W, HEX_H } from "../lib/hiveLayout.js";
+import { computeHiveLayout, computeClusterFootprint, hiveLabelWidth, HEX_W, HEX_H } from "../lib/hiveLayout.js";
 
 // Same hex-grid tessellation as the fleet table, just drawn instead of
 // listed: one hub hex per instance (name + phase) with its capability
@@ -188,7 +188,8 @@ function computeClusterLayout(instance, skillsByName, catalog) {
   const maxX = Math.max(...pixels.map((p) => p.x)) + w / 2;
   const minY = Math.min(...pixels.map((p) => p.y)) - h / 2;
   const maxY = Math.max(...pixels.map((p) => p.y)) + h / 2;
-  const { w: clusterW, h: clusterH } = computeClusterFootprint(items.length, instance.spec.name);
+  const labelText = `${instance.spec.name} · ${instance.phase}`;
+  const { w: clusterW, h: clusterH } = computeClusterFootprint(items.length, labelText);
   const cx = (clusterW - (maxX - minX)) / 2 - minX;
   const cy = (clusterH - (maxY - minY)) / 2 - minY;
 
@@ -410,7 +411,7 @@ function AgentCluster({ instance, index, pos, scale, onSelect, onOpenAgentTab, o
           />
         ))}
         <HubHex instance={instance} pos={layout.hubPos} w={layout.w} h={layout.h} onRestart={onRestart} onUpdate={onUpdate} onOpenAgentTab={onOpenAgentTab} parentName={parentName} />
-        <div className="pointer-events-none absolute left-1/2 text-center leading-tight" style={{ top: layout.labelY, transform: `translateX(-50%) scale(${1 / scale})`, transformOrigin: "top center", fontSize: 12 / scale, width: `${Math.min(Math.max(120, instance.spec.name.length * 7.2), 280) / scale}px` }}>
+        <div className="pointer-events-none absolute left-1/2 text-center leading-tight" style={{ top: layout.clusterH / 2 + layout.labelY, transform: `translateX(-50%) scale(${1 / scale})`, transformOrigin: "top center", fontSize: 12, width: `${hiveLabelWidth(`${instance.spec.name} · ${instance.phase}`)}px` }}>
           <span className="font-semibold">{instance.spec.name}</span><span className="text-muted-foreground"> · {instance.phase}</span>
         </div>
       </div>
@@ -439,6 +440,7 @@ export function HiveMap({ instances, loading, error, onSelect, onOpenAgentTab, o
   const mapLayout = useMemo(() => computeHiveLayout(instances.map((inst) => ({
     id: inst.spec.id, name: inst.spec.name, parentId: inst.spec.parentId,
     itemCount: harnessItems(inst, skillsByName, catalog).length,
+    labelText: `${inst.spec.name} · ${inst.phase}`,
   })), mapSize.width, mapSize.height), [instances, skillsByName, catalog, mapSize.width, mapSize.height]);
   const { posById, scale } = { posById: mapLayout.positions, scale: mapLayout.scale };
   useEffect(() => {
