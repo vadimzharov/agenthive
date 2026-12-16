@@ -202,7 +202,7 @@ func TestInheritAgentContainerCopiesRenderedInputsAndKeepsIDEOverrides(t *testin
 		if !hasMount(sidecar.VolumeMounts, "code-server-data") {
 			t.Error("IDE data volume missing")
 		}
-		if got, want := mountPath(sidecar.VolumeMounts, "code-server-data"), envValue(agent.Env, "HOME")+"/.local/share/code-server-agenthive"; got != want {
+		if got, want := mountPath(sidecar.VolumeMounts, "code-server-data"), envValue(agent.Env, "HOME")+"/.local/share/code-server"; got != want {
 			t.Errorf("code-server data mount path = %q, want %q", got, want)
 		}
 		for _, m := range agent.VolumeMounts {
