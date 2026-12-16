@@ -1,4 +1,4 @@
-package apiserver
+package instances
 
 import (
 	"archive/tar"
@@ -19,6 +19,7 @@ func TestCopyBackupVolumeRewritesEntries(t *testing.T) {
 		{Name: "./dir/file", Typeflag: tar.TypeReg, Mode: 0o600, Size: 3, ModTime: time.Unix(1, 0)},
 		{Name: "./dir/hard", Typeflag: tar.TypeLink, Linkname: "./dir/file", Mode: 0o600, ModTime: time.Unix(1, 0)},
 		{Name: "./dir/sym", Typeflag: tar.TypeSymlink, Linkname: "file", Mode: 0o777, ModTime: time.Unix(1, 0)},
+		{Name: "./dir/fifo", Typeflag: tar.TypeFifo, Mode: 0o644, ModTime: time.Unix(1, 0)},
 	}
 	for _, header := range entries {
 		if err := tw.WriteHeader(header); err != nil {
@@ -70,7 +71,10 @@ func TestCopyBackupVolumeRewritesEntries(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	want := []string{"manifest.json", "volumes/data/dir/", "volumes/data/dir/file", "volumes/data/dir/hard", "volumes/data/dir/sym"}
+	if r.Manifest().Kind != archive.KindAgent {
+		t.Errorf("manifest kind = %q", r.Manifest().Kind)
+	}
+	want := []string{"volumes/data/dir/", "volumes/data/dir/file", "volumes/data/dir/hard", "volumes/data/dir/sym"}
 	if len(names) != len(want) {
 		t.Fatalf("entry names = %v, want %v", names, want)
 	}
@@ -84,5 +88,25 @@ func TestCopyBackupVolumeRewritesEntries(t *testing.T) {
 	}
 	if symlink != "file" {
 		t.Errorf("symlink target = %q", symlink)
+	}
+}
+
+func TestCopyBackupVolumeRefusesEscapingNames(t *testing.T) {
+	for _, name := range []string{"../escape", "./a/../../b", "/abs"} {
+		var source bytes.Buffer
+		tw := tar.NewWriter(&source)
+		if err := tw.WriteHeader(&tar.Header{Name: name, Typeflag: tar.TypeReg, Mode: 0o600, ModTime: time.Unix(1, 0)}); err != nil {
+			t.Fatal(err)
+		}
+		if err := tw.Close(); err != nil {
+			t.Fatal(err)
+		}
+		w, err := archive.NewWriter(io.Discard, "a sufficiently long passphrase", archive.Manifest{Kind: archive.KindAgent})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := copyBackupVolume(w, "data", &source); err == nil {
+			t.Errorf("copyBackupVolume accepted %q", name)
+		}
 	}
 }
