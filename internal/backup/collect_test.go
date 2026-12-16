@@ -30,9 +30,9 @@ func TestValidateCRDRegistryCoverage(t *testing.T) {
 
 func TestCollectAndArchiveRoundTrip(t *testing.T) {
 	ctx := context.Background()
-	kube, dyn := fakeClients(t)
+	kube, dyn, metadata := fakeClients(t)
 	chartSecrets := map[string]bool{"chart-credential": true}
-	without, err := Collect(ctx, kube, dyn, CollectOptions{Namespace: "agenthive", ChartSecretNames: chartSecrets})
+	without, err := Collect(ctx, kube, dyn, metadata, CollectOptions{Namespace: "agenthive", ChartSecretNames: chartSecrets})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +46,7 @@ func TestCollectAndArchiveRoundTrip(t *testing.T) {
 		t.Fatalf("secret count without option = %d", without.Counts["Secret"])
 	}
 
-	with, err := Collect(ctx, kube, dyn, CollectOptions{Namespace: "agenthive", IncludeSecretValues: true, ChartSecretNames: chartSecrets})
+	with, err := Collect(ctx, kube, dyn, metadata, CollectOptions{Namespace: "agenthive", IncludeSecretValues: true, ChartSecretNames: chartSecrets})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,8 +110,8 @@ func TestCollectAndArchiveRoundTrip(t *testing.T) {
 }
 
 func TestCollectExcludesSecretsWithoutOptionAndWarnsOnUnknownConfigMap(t *testing.T) {
-	kube, dyn := fakeClients(t)
-	collection, err := Collect(context.Background(), kube, dyn, CollectOptions{Namespace: "agenthive", ChartSecretNames: map[string]bool{"chart-credential": true}})
+	kube, dyn, metadata := fakeClients(t)
+	collection, err := Collect(context.Background(), kube, dyn, metadata, CollectOptions{Namespace: "agenthive", ChartSecretNames: map[string]bool{"chart-credential": true}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,6 +125,11 @@ func TestCollectExcludesSecretsWithoutOptionAndWarnsOnUnknownConfigMap(t *testin
 	}
 	if got := collection.Warnings; len(got) != 1 || !strings.Contains(got[0], "unknown-data") {
 		t.Fatalf("warnings = %#v", got)
+	}
+	for _, action := range kube.Actions() {
+		if action.GetVerb() == "get" && action.GetResource().Resource == "secrets" {
+			t.Fatal("Secret values were fetched without IncludeSecretValues")
+		}
 	}
 }
 
@@ -153,7 +158,7 @@ func TestBrokenReferencesAreManifestWarnings(t *testing.T) {
 	}
 }
 
-func fakeClients(t *testing.T) (*k8sfake.Clientset, *dynamicfake.FakeDynamicClient) {
+func fakeClients(t *testing.T) (*k8sfake.Clientset, *dynamicfake.FakeDynamicClient, SecretMetadataLister) {
 	t.Helper()
 	configMap := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "agent-settings", Namespace: "agenthive"}, Data: map[string]string{"setting": "enabled"}}
 	unknown := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "unknown-data", Namespace: "agenthive"}, Data: map[string]string{"other": "value"}}
@@ -170,6 +175,10 @@ func fakeClients(t *testing.T) (*k8sfake.Clientset, *dynamicfake.FakeDynamicClie
 		objects = append(objects, secret)
 	}
 	kube := k8sfake.NewSimpleClientset(objects...)
+	metadata := fakeSecretMetadataLister{}
+	for _, secret := range secrets {
+		metadata = append(metadata, metav1.PartialObjectMetadata{ObjectMeta: secret.ObjectMeta})
+	}
 	agent := testCustomObject("AgentInstance", map[string]interface{}{"spec": map[string]interface{}{"name": "example", "agentType": "claude"}, "status": map[string]interface{}{"phase": "Running", "tasks": []interface{}{}, "activeTask": map[string]interface{}{"id": "drop"}}})
 	definition := testCustomObject("AgentDefinition", map[string]interface{}{"spec": map[string]interface{}{"name": "Claude"}})
 	webhook := testCustomObject("AgentWebhook", map[string]interface{}{"spec": map[string]interface{}{"name": "Webhook"}})
@@ -182,7 +191,13 @@ func fakeClients(t *testing.T) (*k8sfake.Clientset, *dynamicfake.FakeDynamicClie
 		{Group: "agenthive.io", Version: "v1alpha1", Resource: "egresspresets"}:     "EgressPresetList",
 	}
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), resource, agent, definition, webhook)
-	return kube, dyn
+	return kube, dyn, metadata
+}
+
+type fakeSecretMetadataLister []metav1.PartialObjectMetadata
+
+func (l fakeSecretMetadataLister) ListSecretMetadata(context.Context, string) (*metav1.PartialObjectMetadataList, error) {
+	return &metav1.PartialObjectMetadataList{Items: append([]metav1.PartialObjectMetadata(nil), l...)}, nil
 }
 
 func testCustomObject(kind string, object map[string]interface{}) *unstructured.Unstructured {
