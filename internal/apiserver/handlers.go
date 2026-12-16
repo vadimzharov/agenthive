@@ -805,6 +805,11 @@ func (s *Server) handleStop(w http.ResponseWriter, r *http.Request) {
 	if spec == nil {
 		return
 	}
+	if spec.Backup != nil {
+		// The backup stops and starts the agent itself (#1076).
+		writeError(w, http.StatusConflict, instances.ErrBackupInProgress)
+		return
+	}
 	ctx, cancel := detachedContext(r, mutatingHandlerTimeout)
 	defer cancel()
 
@@ -824,6 +829,11 @@ func (s *Server) handleStop(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleStart(w http.ResponseWriter, r *http.Request) {
 	spec, _, _ := s.instanceFor(w, r)
 	if spec == nil {
+		return
+	}
+	if spec.Backup != nil {
+		// The backup stops and starts the agent itself (#1076).
+		writeError(w, http.StatusConflict, instances.ErrBackupInProgress)
 		return
 	}
 	ctx, cancel := detachedContext(r, mutatingHandlerTimeout)

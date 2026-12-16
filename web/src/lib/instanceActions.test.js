@@ -110,3 +110,10 @@ test("processRestartEnabled: provisioning", () => {
 test("processRestartEnabled: restart pending", () => {
   assert.equal(instanceActions({ phase: "Running", spec: { mode: "persistent", agentType: "opencode" }, restartPending: true }).processRestartEnabled, false);
 });
+
+test("BackingUp: no stop/start, no pod tabs, no process restart", () => {
+  const actions = instanceActions(inst("BackingUp"));
+  assert.equal(actions.stopStartAction, null);
+  assert.equal(actions.podTabsEnabled, false);
+  assert.equal(actions.processRestartEnabled, false);
+});

@@ -245,6 +245,8 @@ func TestOpenAPIDocumentedResponsePoliciesMatchHandlers(t *testing.T) {
 		"GET /api/auth/oidc/login":             {"302"},
 		"GET /api/auth/oidc/callback":          {"302"},
 		"POST /api/instances/{id}/save-config": {"201", "400", "403", "404", "409", "415"},
+		"POST /api/instances/{id}/backups":     {"201", "400", "403", "404", "409", "415", "429"},
+		"GET /api/instance-backups/{token}":    {"200", "403", "404", "409", "429", "500"},
 		"PUT /api/instances/{id}/owner":        {"200", "400", "403", "404", "409", "415"},
 		"GET /api/owners":                      {"200", "403", "500"},
 		"GET /api/quota":                       {"200", "401", "500"},

@@ -3,12 +3,14 @@ package apiserver
 import (
 	"testing"
 	"time"
+
+	"github.com/vadimzharov/agenthive/internal/instances"
 )
 
 func TestBackupTokenStoreConsume(t *testing.T) {
 	now := time.Date(2026, time.December, 16, 12, 0, 0, 0, time.UTC)
 	store := newBackupTokenStore()
-	token, expiresAt, err := store.Issue("local:alice", "a long passphrase", now)
+	token, expiresAt, err := store.Issue("local:alice", "a long passphrase", &instances.BackupPlan{InstanceID: "abc123"}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -21,9 +23,9 @@ func TestBackupTokenStoreConsume(t *testing.T) {
 	if _, ok := store.Consume(token, "local:bob", now); ok {
 		t.Fatal("token was accepted for another subject")
 	}
-	passphrase, ok := store.Consume(token, "local:alice", now)
-	if !ok || passphrase != "a long passphrase" {
-		t.Fatalf("Consume() = (%q, %t), want passphrase", passphrase, ok)
+	entry, ok := store.Consume(token, "local:alice", now)
+	if !ok || entry.passphrase != "a long passphrase" || entry.plan.InstanceID != "abc123" {
+		t.Fatalf("Consume() = (%+v, %t), want the passphrase and plan", entry, ok)
 	}
 	if _, ok := store.Consume(token, "local:alice", now); ok {
 		t.Fatal("token was accepted more than once")
@@ -33,7 +35,7 @@ func TestBackupTokenStoreConsume(t *testing.T) {
 func TestBackupTokenStoreExpires(t *testing.T) {
 	now := time.Date(2026, time.December, 16, 12, 0, 0, 0, time.UTC)
 	store := newBackupTokenStore()
-	token, _, err := store.Issue("local:alice", "a long passphrase", now)
+	token, _, err := store.Issue("local:alice", "a long passphrase", &instances.BackupPlan{InstanceID: "abc123"}, now)
 	if err != nil {
 		t.Fatal(err)
 	}

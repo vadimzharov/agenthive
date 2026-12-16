@@ -112,6 +112,8 @@ var readOnlyAllowedPatterns = map[string]bool{
 	"GET /api/instances/{id}/shell":                    false,
 	"GET /api/instances/{id}/logs":                     false,
 	"POST /api/instances/{id}/save-config":             false,
+	"POST /api/instances/{id}/backups":                 false,
+	"GET /api/instance-backups/{token}":                false,
 	"PUT /api/instances/{id}/owner":                    false,
 	"GET /api/owners":                                  false,
 	"GET /api/quota":                                   true,

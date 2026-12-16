@@ -48,6 +48,7 @@ type Server struct {
 	imageBuilds            *imagebuilds.Service
 	customSkills           *instances.CustomSkillManager
 	metrics                *metrics.Service
+	backupTokens           *backupTokenStore
 	webDir                 string
 	docsDir                string
 	docsDirWarn            sync.Once
@@ -134,6 +135,7 @@ func New(p *instances.Provisioner, creds *credentials.Manager, agentSettings *in
 		return nil, fmt.Errorf("precomputing embedded OpenAPI JSON: %w", cachedOpenAPISpecErr)
 	}
 	s := &Server{
+		backupTokens:    newBackupTokenStore(),
 		provisioner:     p,
 		creds:           creds,
 		agentSettings:   agentSettings,
@@ -468,6 +470,9 @@ func (s *Server) routes() {
 	// SaveConfig and issue #3. Independent of Delete: an admin saves
 	// explicitly, whenever, not as a delete-time checkbox.
 	s.route("POST /api/instances/{id}/save-config", owner, s.handleSaveConfig)
+	// Agent backups (#1076): a one-time link, then the download.
+	s.routeSensitive("POST /api/instances/{id}/backups", owner, s.handleCreateBackup)
+	s.routeSensitive("GET /api/instance-backups/{token}", user, s.handleDownloadBackup)
 	// Admin-only: transfer ownership of an instance to another user.
 	s.route("PUT /api/instances/{id}/owner", admin, s.handleTransferOwner)
 	// Admin-only: every owner subject with what it owns, and moving all

@@ -570,6 +570,69 @@ workloads down, and retains instance data. Start reapplies the current chart
 and restores stopped workloads. Stop does not delete the instance or its
 volumes.
 
+## Back up an agent
+
+A backup is one encrypted file with the agent's settings and the contents of
+its volumes. It takes two requests. `POST /api/instances/{id}/backups` checks
+that the agent can be backed up and returns a download link; nothing stops
+yet. `GET` on the link stops the agent, streams the file, and starts the agent
+again if it was running. The agent's phase is `BackingUp` for the whole
+download, and stop and start requests return `409` meanwhile.
+
+The link works once, for the same caller, within 60 seconds. Use a `full`
+personal API key or a sign-in; agents' own keys get `403`. The passphrase
+needs at least 16 characters. AgentHive doesn't store it, and nobody can
+restore the file without it. Read it from a file or a secret manager, never
+from the command line:
+
+```sh
+# The passphrase is in a file only you can read.
+link=$(jq -n --rawfile p "$HOME/.agent-backup-passphrase" \
+    '{passphrase: ($p | rtrimstr("\n")), volumes: ["config", "workspace"]}' |
+  curl -sS --fail-with-body -X POST "$AH/api/instances/$INSTANCE_ID/backups" \
+    -H "Authorization: Bearer $AH_TOKEN" \
+    -H 'Content-Type: application/json' -d @- |
+  jq -r '.downloadUrl') || exit 1
+
+curl -sS --fail -o agent-backup.agent.tar.gz.age \
+  "$AH$link" -H "Authorization: Bearer $AH_TOKEN" || {
+  rm -f agent-backup.agent.tar.gz.age
+  exit 1
+}
+```
+
+Leave out `volumes` to copy every volume the agent has: `config`, `data`,
+`workspace`, and `code-server-data` when the agent has code-server. The
+BuildKit cache and registry images are never copied. The response lists the
+volumes with their sizes, and `leftOut` names the ones the file won't
+contain.
+
+The agent is stopped for as long as the download runs, so the link's speed
+sets the downtime: run `curl` from a machine with a fast connection to
+AgentHive for a large agent. If the download fails midway, AgentHive closes
+the connection without a proper end, and `curl` exits with an error. Don't
+keep a file from a failed download: `age` refuses to decrypt a cut-off file
+anyway.
+
+The file is `age`, then gzip, then tar, so you can inspect it without
+AgentHive:
+
+```sh
+age -d agent-backup.agent.tar.gz.age | tar -tz | head
+```
+
+It lists `manifest.json`, then `objects/AgentInstance/<id>.json` (the agent's
+settings, without its status, task history or URL), then `volumes/<role>/...`.
+Credentials are references by ID, never values. Logins and keys stored inside
+the volumes are in the file, which is why it's always encrypted.
+
+| Status | When |
+|---|---|
+| `400` | A task agent, a passphrase shorter than 16 characters, or a volume the agent doesn't have. |
+| `404` | The link is unknown, already used, expired or someone else's. |
+| `409` | A task is running on the agent, another backup of it is running, or a change to it is still being applied. |
+| `429` | Two backups are already running across the fleet. Try again when one has finished. |
+
 ## Restart the agent process (opencode only)
 
 `POST /api/instances/{id}/restart-process` restarts only the opencode web
