@@ -122,7 +122,7 @@ func TestChartContractWithAllFeatures(t *testing.T) {
 func TestInheritAgentContainerCopiesRenderedInputsAndKeepsIDEOverrides(t *testing.T) {
 	input := renderChart(t, "claude", "persistent", nil)
 	ide := corev1.Container{Name: "code-server", Image: "example/ide", Args: []string{"--bind-addr", "0.0.0.0:8080", "/workspace"}, Env: []corev1.EnvVar{{Name: "PASSWORD", Value: "ide-secret"}}, Ports: []corev1.ContainerPort{{Name: "web", ContainerPort: 8080}}, Resources: corev1.ResourceRequirements{Limits: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("1Gi")}}, SecurityContext: restrictedSecurityContext(), ReadinessProbe: &corev1.Probe{ProbeHandler: corev1.ProbeHandler{TCPSocket: &corev1.TCPSocketAction{Port: intstr.FromInt(8080)}}}, VolumeMounts: []corev1.VolumeMount{{Name: "code-server-data", MountPath: "/home/coder/.local/share/code-server"}}}
-	add := Addition{Name: "code-server", PodAdditions: PodAdditions{InheritAgentContainer: true, Sidecars: []corev1.Container{ide}, Volumes: []corev1.Volume{{Name: "code-server-data", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}}}}}
+	add := Addition{Name: "code-server", PodAdditions: PodAdditions{InheritAgentContainer: true, AgentServiceAccountToken: true, Sidecars: []corev1.Container{ide}, Volumes: []corev1.Volume{{Name: "code-server-data", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}}}}}
 	output, err := NewPostRenderer("hive-test", "restricted", []Addition{add}).Run(bytes.NewBuffer(input))
 	if err != nil {
 		t.Fatal(err)
@@ -167,6 +167,9 @@ func TestInheritAgentContainerCopiesRenderedInputsAndKeepsIDEOverrides(t *testin
 		}
 		if !hasMount(sidecar.VolumeMounts, "code-server-data") {
 			t.Error("IDE data volume missing")
+		}
+		if !hasMount(sidecar.VolumeMounts, saTokenVolumeName) {
+			t.Error("authorized service-account token mount missing from inherited IDE")
 		}
 		return
 	}

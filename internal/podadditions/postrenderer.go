@@ -493,13 +493,24 @@ func (r *PostRenderer) applyServiceAccountToken(podSpec *corev1.PodSpec, agentIn
 					return fmt.Errorf("extension %q requested the agent service-account token, but a volume named %q already exists", add.Name, saTokenVolumeName)
 				}
 			}
-			// Check that no sidecar or init container mounts the SA token volume.
+			// The only permitted sidecar token mount is the trusted code-server
+			// inheritance path, copied from the actual agent container above.
 			for _, c := range append(podSpec.InitContainers, podSpec.Containers...) {
 				if c.Name == "agent" {
 					continue
 				}
+				inheritedIDE := c.Name == "code-server"
+				if inheritedIDE {
+					inheritedIDE = false
+					for _, candidate := range r.adds {
+						if candidate.Name == "code-server" && candidate.InheritAgentContainer {
+							inheritedIDE = true
+							break
+						}
+					}
+				}
 				for _, m := range c.VolumeMounts {
-					if m.Name == saTokenVolumeName {
+					if m.Name == saTokenVolumeName && !inheritedIDE {
 						return fmt.Errorf("extension container %q must not mount the agent service-account token volume %q", c.Name, saTokenVolumeName)
 					}
 				}
