@@ -1,16 +1,14 @@
 const STOP_UNAVAILABLE_PHASES = new Set(["Deleting", "Provisioning", "Stopping", "Starting"]);
 const POD_UNAVAILABLE_PHASES = new Set(["Stopped", "Stopping"]);
 
-// Process restart (#1018): available for persistent web agents that are
-// running, not provisioning, and have no pending restart.
-const WEB_AGENTS = new Set(["opencode"]);
+import { cachedDefinition } from "./agentDefinitions.js";
 
 export function instanceActions(instance) {
   const stopped = instance?.spec?.stopped === true;
   const phase = instance?.phase;
   const mode = instance?.spec?.mode;
   const agentType = instance?.spec?.agentType;
-  const isWeb = WEB_AGENTS.has(agentType);
+  const isWeb = cachedDefinition(agentType)?.interactive?.web === true;
   return {
     saveConfigEnabled: !stopped,
     podTabsEnabled: !stopped && !POD_UNAVAILABLE_PHASES.has(phase),

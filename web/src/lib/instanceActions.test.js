@@ -1,6 +1,14 @@
-import { test } from "node:test";
+import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { instanceActions } from "./instanceActions.js";
+import { setAgentDefinitionsForTests } from "./agentDefinitions.js";
+
+beforeEach(() => {
+  setAgentDefinitionsForTests([
+    { agentType: "opencode", interactive: { web: true } },
+    { agentType: "claude", interactive: { terminal: true } },
+  ]);
+});
 
 function inst(phase, spec = {}) {
   return { phase, spec: { mode: "persistent", ...spec } };
