@@ -7,9 +7,21 @@ import { passwordFor } from "../lib/surfaceAuth.js";
 import { api } from "../lib/api.js";
 import { cn } from "../lib/utils.js";
 
+let capabilityCatalogPromise;
+let capabilityCatalogCache;
+function loadCapabilityCatalog() {
+  if (capabilityCatalogCache) return Promise.resolve(capabilityCatalogCache);
+  if (!capabilityCatalogPromise) {
+    capabilityCatalogPromise = api.getCapabilities()
+      .then((list) => { capabilityCatalogCache = list || []; return capabilityCatalogCache; })
+      .catch(() => { capabilityCatalogPromise = null; return []; });
+  }
+  return capabilityCatalogPromise;
+}
+
 export function ConnectionsButton({ inst }) {
   const [catalog, setCatalog] = useState([]);
-  useEffect(() => { api.getCapabilities().then((list) => setCatalog(list || [])).catch(() => {}); }, []);
+  useEffect(() => { loadCapabilityCatalog().then(setCatalog); }, []);
   const items = connectionItems(inst);
   const disabled = connectionsDisabledReason(inst, catalog);
   if (disabled) {
