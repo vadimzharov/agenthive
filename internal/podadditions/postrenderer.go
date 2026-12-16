@@ -294,11 +294,17 @@ func (r *PostRenderer) Run(input *bytes.Buffer) (*bytes.Buffer, error) {
 				seen[m.Name+"\x00"+m.MountPath] = true
 			}
 			for _, m := range agent.VolumeMounts {
-				if !m.ReadOnly && m.Name != "home" && m.Name != "config" && m.Name != "data" && m.Name != saTokenVolumeName {
+				if !m.ReadOnly && m.Name != "home" && m.Name != "config" && m.Name != "data" && m.Name != "ssh-staging" && m.Name != saTokenVolumeName {
 					continue
 				}
 				if m.Name == saTokenVolumeName && !add.AgentServiceAccountToken {
 					continue
+				}
+				// The SSH staging volume contains the credential copied by the
+				// init container. Expose it to the inherited IDE, but never let
+				// the IDE modify the agent's staged key or known-hosts files.
+				if m.Name == "ssh-staging" {
+					m.ReadOnly = true
 				}
 				key := m.Name + "\x00" + m.MountPath
 				if !seen[key] {
