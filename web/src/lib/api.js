@@ -241,7 +241,13 @@ export const api = {
     }),
   deleteRepository: (id) => request(`/api/repositories/${encodeURIComponent(id)}`, { method: "DELETE", headers: { "Content-Type": "application/json" } }),
 
-  listCredentials: () => request("/api/credentials"),
+  listCredentials: (options = {}) => {
+    const params = new URLSearchParams();
+    if (options.attachable) params.set("attachable", "true");
+    if (options.pullCandidates) params.set("pullCandidates", "true");
+    const query = params.toString();
+    return request(`/api/credentials${query ? `?${query}` : ""}`);
+  },
   listTemplates: (params = {}) => {
     const qs = new URLSearchParams(params).toString();
     return request(`/api/templates${qs ? `?${qs}` : ""}`);

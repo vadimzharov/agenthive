@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/actor"
 	"github.com/vadimzharov/agenthive/internal/capabilityseeds"
 	"github.com/vadimzharov/agenthive/internal/credentials"
 	"github.com/vadimzharov/agenthive/internal/instances"
@@ -1182,24 +1183,61 @@ type credentialResponse struct {
 func (s *Server) handleListCredentials(w http.ResponseWriter, r *http.Request) {
 	id := identityFromContext(r.Context())
 	role := roleFromContext(r.Context())
+	requestContext := r.Context()
 	if id.Via == "api-key" && id.APIKeyScope == "instance" {
 		role = "user"
+		requestContext = actor.WithRole(requestContext, "user")
 	}
 	pullCandidates := r.URL.Query().Get("pullCandidates") == "true"
+	attachable := r.URL.Query().Get("attachable") == "true"
+	if pullCandidates && attachable {
+		writeError(w, http.StatusBadRequest, errors.New("attachable and pullCandidates cannot be combined"))
+		return
+	}
 	if pullCandidates && role != "admin" {
 		writeError(w, http.StatusForbidden, errors.New("pull credential candidates require admin"))
 		return
 	}
 	var list []credentials.Credential
 	var err error
-	if pullCandidates {
-		list, err = s.creds.List(r.Context())
+	if pullCandidates || attachable && id.Via == "api-key" && id.APIKeyScope == "instance" {
+		// Attach validation uses the authenticated role from the request. An
+		// admin-owned instance key can attach any credential its admin owner
+		// can attach, including unowned credentials, so keep this picker list
+		// aligned with that validation rule.
+		listContext := requestContext
+		if attachable && id.Via == "api-key" && id.APIKeyScope == "instance" {
+			listContext = r.Context()
+		}
+		list, err = s.creds.List(listContext)
 	} else {
-		list, err = s.creds.List(r.Context(), instances.EffectiveOwner(id.Subject))
+		list, err = s.creds.List(requestContext, instances.EffectiveOwner(id.Subject))
 	}
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
+	}
+	if attachable {
+		accessContext := requestContext
+		if id.Via == "api-key" && id.APIKeyScope == "instance" {
+			accessContext = r.Context()
+		}
+		accessible, accessErr := s.creds.AccessibleCredentialIDs(accessContext, instances.EffectiveOwner(id.Subject))
+		if accessErr != nil {
+			writeError(w, http.StatusInternalServerError, accessErr)
+			return
+		}
+		allowed := make(map[string]bool, len(accessible))
+		for _, credentialID := range accessible {
+			allowed[credentialID] = true
+		}
+		filtered := list[:0]
+		for _, credential := range list {
+			if allowed[credential.ID] {
+				filtered = append(filtered, credential)
+			}
+		}
+		list = filtered
 	}
 	usage, err := s.credentialReferenceUsage(r.Context())
 	if err != nil {

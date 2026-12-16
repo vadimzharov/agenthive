@@ -4107,8 +4107,16 @@ paths:
             or owned by a user listed as an admin in the configured admin-user
             list. Proxy group-only admins can use their own credentials.
           schema: {type: boolean}
+        - name: attachable
+          in: query
+          description: >
+            Return only credentials the caller can attach to an agent: owned by
+            the caller, shared, or unowned when the caller is an admin. Cannot
+            be combined with pullCandidates.
+          schema: {type: boolean}
       description: >
-        Returns the caller's credentials (all credentials for admins).
+        Returns the caller's credentials (all credentials for admins), unless
+        attachable=true requests credentials the caller can attach.
         Each entry includes metadata only — secret values are never
         returned. The `usedBy` field lists instance names that have this
         credential attached.
@@ -4133,6 +4141,12 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "400":
+          description: Invalid combination of query options.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 
     post:
       operationId: createCredential

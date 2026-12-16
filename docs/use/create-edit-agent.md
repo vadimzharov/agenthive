@@ -654,6 +654,12 @@ Attach [credentials](credentials.md) from your library:
 Values are write-only: the dialog shows names, never values. An attached
 environment secret is available to every process in the agent's container.
 
+In a multi-user installation, administrators see credentials they can attach:
+their own, shared, and unowned credentials. When editing another user's
+agent, credentials already attached to that agent also remain in the pickers,
+so an administrator can remove and re-add one before saving. Other users'
+personal credentials are not offered.
+
 ### Environment variables
 
 ![Two environment variables in the Credentials step](../images/new-instance-env-vars.png)
