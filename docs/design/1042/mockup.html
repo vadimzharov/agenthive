@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>#1042 Hive view layout options (mockup)</title>
+<style>
+  :root {
+    --background: 240 4% 5%; --foreground: 240 5% 96%; --card: 240 4% 9%;
+    --border: 240 5% 15%; --muted: 240 4% 14%; --muted-foreground: 240 5% 65%;
+    --accent: 43 96% 56%; --accent-foreground: 0 0% 7%;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: hsl(var(--background)); color: hsl(var(--foreground));
+    font: 14px/1.4 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  body { display: flex; flex-direction: column; }
+  header { padding: 12px 18px 10px; border-bottom: 1px solid hsl(var(--border)); display: flex; flex-direction: column; gap: 10px; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+  h1 { font-size: 15px; margin: 0; font-weight: 700; }
+  h1 small { color: hsl(var(--muted-foreground)); font-weight: 500; margin-left: 6px; }
+  .seg { display: inline-flex; border: 1px solid hsl(var(--border)); border-radius: 8px; overflow: hidden; }
+  .seg button { background: transparent; color: hsl(var(--muted-foreground)); border: 0; padding: 6px 12px; font: inherit; cursor: pointer; border-right: 1px solid hsl(var(--border)); }
+  .seg button:last-child { border-right: 0; }
+  .seg button.on { background: hsl(var(--accent)); color: hsl(var(--accent-foreground)); font-weight: 700; }
+  .label { color: hsl(var(--muted-foreground)); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+  label.toggle { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; color: hsl(var(--foreground)); }
+  .panel { display: grid; grid-template-columns: minmax(0, 2.2fr) minmax(0, 1fr) minmax(0, 1fr); gap: 14px; font-size: 13px; }
+  .panel div p { margin: 0 0 2px; }
+  .panel .k { color: hsl(var(--muted-foreground)); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; margin-bottom: 2px; }
+  .good { color: #6ee7b7; } .watch { color: #fbbf24; }
+  .stats { font-size: 12px; color: hsl(var(--muted-foreground)); }
+  .stats b { color: hsl(var(--foreground)); }
+  .stats b.bad { color: #f87171; } .stats b.ok { color: #6ee7b7; }
+  #map { position: relative; flex: 1; min-height: 520px; overflow: hidden; cursor: grab; user-select: none; }
+  #map.drag { cursor: grabbing; }
+  #stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+  .cluster { position: absolute; width: 0; height: 0; transition: opacity .2s, filter .2s; }
+  .cluster:hover { z-index: 5; }
+  .hex { position: absolute; width: 110px; height: 127px; }
+  .hex .b, .hex .f { position: absolute; clip-path: polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%); }
+  .hex .b { inset: 0; background: #fff; }
+  .hex .f { inset: 2px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 4px; }
+  .cap .f { background: hsl(var(--accent)); color: hsl(var(--accent-foreground)); font-weight: 700; font-size: 13px; }
+  .skill .b { background: hsl(var(--accent)); } .skill .f { inset: 4px; background: hsl(var(--card)); color: hsl(var(--accent)); font-weight: 700; font-size: 13px; }
+  .empty .f { background: hsl(var(--card)); }
+  .hub .f { background: hsl(var(--card)); padding: 0 8px; }
+  .hub { filter: drop-shadow(0 0 8px hsl(var(--glow, 43 96% 56%) / .5)); }
+  .hub .nm { max-width: 92px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; font-size: 14px; line-height: 1.1; }
+  .pill { border: 1px solid hsl(var(--border)); border-radius: 4px; padding: 1px 5px; font-size: 9px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: hsl(var(--muted-foreground)); }
+  .ph { font-size: 10px; }
+  .tag { position: absolute; transform: translateX(-50%); white-space: nowrap; text-align: center; pointer-events: none; line-height: 1.25; }
+  .tag .n { font-weight: 700; color: hsl(var(--foreground)); }
+  .tag .s { color: hsl(var(--muted-foreground)); }
+  .tag .bg { background: hsl(var(--background) / .85); border-radius: 6px; padding: 2px 6px; display: inline-block; }
+  .zoom { position: absolute; right: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 4px; z-index: 20; }
+  .zoom button { width: 30px; height: 30px; border-radius: 6px; border: 1px solid hsl(var(--border)); background: hsl(var(--card)); color: hsl(var(--foreground)); cursor: pointer; font: 600 15px/1 inherit; }
+  .zoom button.fit { width: auto; padding: 0 8px; font-size: 12px; }
+  .hint { position: absolute; left: 16px; bottom: 16px; z-index: 20; background: hsl(var(--card)); border: 1px solid hsl(var(--border)); border-radius: 8px; padding: 6px 10px; font-size: 12px; color: hsl(var(--muted-foreground)); display: none; }
+  .hint b { color: hsl(var(--accent)); }
+  .note { font-size: 11px; color: hsl(var(--muted-foreground)); }
+</style>
+</head>
+<body>
+<header>
+  <div class="row">
+    <h1>Hive view with many agents: layout options <small>issue #1042 · mockup with sample data, not the real UI</small></h1>
+  </div>
+  <div class="row">
+    <span class="label">Option</span>
+    <div class="seg" id="variants"></div>
+    <span class="label">Agents</span>
+    <div class="seg" id="counts"></div>
+    <label class="toggle"><input type="checkbox" id="labels"> D: names under clusters</label>
+  </div>
+  <div class="panel">
+    <div><div class="k">How it works</div><p id="how"></p></div>
+    <div><div class="k">Good</div><p class="good" id="good"></p></div>
+    <div><div class="k">Watch out</div><p class="watch" id="watch"></p></div>
+  </div>
+  <div class="stats" id="stats"></div>
+</header>
+<div id="map">
+  <div id="stage"></div>
+  <div class="hint" id="hint"></div>
+  <div class="zoom">
+    <button id="zin" title="Zoom in">+</button>
+    <button id="zout" title="Zoom out">−</button>
+    <button id="zfit" class="fit" title="Fit all">Fit all</button>
+  </div>
+</div>
+<script>
+// ---- geometry, same constants as web/src/components/HiveMap.jsx ----
+const HEX_W = 110, HEX_H = 127, CLUSTER_W = 368, CLUSTER_H = 354, CLUSTER_PAD = 16;
+const SCATTER_BASE_R = Math.hypot(CLUSTER_W, CLUSTER_H) / 2;
+const RING1 = [{q:1,r:-1},{q:1,r:0},{q:0,r:1},{q:-1,r:1},{q:-1,r:0},{q:0,r:-1}];
+const RING2 = [{q:1,r:-2},{q:2,r:-2},{q:2,r:-1},{q:2,r:0},{q:1,r:1},{q:0,r:2},{q:-1,r:2},{q:-2,r:2},{q:-2,r:1},{q:-2,r:0},{q:-1,r:-1},{q:0,r:-2}];
+const px = ({q, r}) => ({ x: HEX_W * (q + r / 2), y: 0.75 * HEX_H * r });
+const MIN_SCALE = 0.6;   // options A-C never shrink clusters below this; the map grows instead
+
+function hashStr(s) { let h = 0; for (let i = 0; i < s.length; i++) h = (Math.imul(31, h) + s.charCodeAt(i)) | 0; return h >>> 0; }
+function mulberry32(seed) { return function () { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+
+// ---- sample agents (deterministic) ----
+const NAMES = ["orchestrator","docs-writer","release-helper","ui-fixes","task-1049-plan","api-review","k8s-smoke","task-1049-impl","chart-lint","codex-reviewer","task-1056-fix","web-share-proto","task-1047-ui","backup-design","opencode-main","task-1058-docs",
+  "pi-sandbox","metrics-dash","task-1042-hive","oidc-tests","infra-bot","task-1055-api","security-audit","task-1057-cache",
+  "claude-research","egress-proxy","task-review-1","templates-dev","webhooks-dev","task-review-2","long-name-agent-for-integration-tests","perf-bench","task-smoke-a","nightly-builds","task-smoke-b","design-mockups","task-docs-pass","helper-ask","qa-browser","task-review-3"];
+const CAPS = ["TTY","TOOLS","BK","BRW","K8S","IDE","REG","SHARE","ACC","GPU","PG"];
+const SKILLS = ["REL","DOCS","GH"];
+const TYPES = ["opencode","Claude Code","Codex","pi"];
+const GLOW = { Running: "160 70% 55%", Degraded: "38 92% 55%", Succeeded: "173 58% 50%", Failed: "0 84% 65%" };
+const DOT = { Running: "#34d399", Degraded: "#fbbf24", Stopped: "#a1a1aa", Succeeded: "#2dd4bf", Failed: "#f87171" };
+const ALL = (() => {
+  const rand = mulberry32(1042);
+  const parents = ["orchestrator", "codex-reviewer"];
+  let p = 0;
+  return NAMES.map((name, i) => {
+    const task = name.startsWith("task-");
+    const big = !task && (rand() < 0.2 || name === "orchestrator");
+    const n = task ? 2 + Math.floor(rand() * 3) : big ? 7 + Math.floor(rand() * 4) : 2 + Math.floor(rand() * 5);
+    const items = CAPS.slice(0, Math.min(n, CAPS.length)).map((l) => ({ kind: "cap", label: l }));
+    if (!task && rand() < 0.35) items.push({ kind: "skill", label: SKILLS[i % 3] });
+    const r = rand();
+    const phase = task ? (r < 0.5 ? "Succeeded" : r < 0.8 ? "Running" : "Failed") : (r < 0.75 ? "Running" : r < 0.87 ? "Degraded" : "Stopped");
+    return { id: name, name, task, phase, type: TYPES[Math.floor(rand() * 4)], items, parent: task ? parents[p++ % 2] : null };
+  });
+})();
+
+// ---- one cluster's hexes, relative to its box centre ----
+function geom(agent, compact) {
+  let ring1 = RING1.map((ax, i) => ({ ax, item: agent.items[i] || null }));
+  if (compact) ring1 = ring1.filter((c) => c.item);
+  const ring2 = agent.items.slice(6).map((item, i) => ({ ax: RING2[i], item }));
+  const hexes = [{ ax: { q: 0, r: 0 }, hub: true }, ...ring1, ...ring2].map((h) => ({ ...h, ...px(h.ax) }));
+  const xs = hexes.map((h) => h.x), ys = hexes.map((h) => h.y);
+  const minX = Math.min(...xs) - HEX_W / 2, maxX = Math.max(...xs) + HEX_W / 2;
+  const minY = Math.min(...ys) - HEX_H / 2, maxY = Math.max(...ys) + HEX_H / 2;
+  const ox = (minX + maxX) / 2, oy = (minY + maxY) / 2;
+  hexes.forEach((h) => { h.x -= ox; h.y -= oy; });
+  const boxW = Math.max(CLUSTER_W, Math.ceil(maxX - minX) + CLUSTER_PAD * 2);
+  const boxH = Math.max(CLUSTER_H, Math.ceil(maxY - minY) + CLUSTER_PAD * 2);
+  const radius = Math.max(...hexes.map((h) => Math.hypot(h.x, h.y))) + HEX_H / 2;
+  return { hexes, boxW, boxH, radius, bottom: (maxY - minY) / 2 };
+}
+
+// Family order: agents without a parent by name, each followed by its task agents.
+function familyOrder(agents) {
+  const ids = new Set(agents.map((a) => a.id));
+  const roots = agents.filter((a) => !a.parent || !ids.has(a.parent)).sort((a, b) => a.name.localeCompare(b.name));
+  const out = [];
+  for (const r of roots) { out.push(r); agents.filter((a) => a.parent === r.id).sort((a, b) => a.name.localeCompare(b.name)).forEach((c) => out.push(c)); }
+  return out;
+}
+
+// ---- Today: port of computeScatter ----
+function layoutToday(agents, W, H) {
+  const gs = new Map(agents.map((a) => [a.id, geom(a, false)]));
+  const baseR = Math.max(SCATTER_BASE_R, ...[...gs.values()].map((g) => Math.hypot(g.boxW, g.boxH) / 2));
+  const names = agents.map((a) => a.id).sort();
+  const count = names.length;
+  const idealR = Math.sqrt((W * H * 0.46) / (Math.PI * count));
+  let scale = Math.min(1, Math.max(0.46, idealR / baseR));
+  let r = baseR * scale + 20;
+  const capR = Math.max(60, Math.min(W, H) / 2 - 10);
+  if (r > capR) { scale *= capR / r; r = capR; }
+  const rand = mulberry32(hashStr(`hive-scatter-${names.join("|")}-${W}x${H}-${Math.round(baseR)}`));
+  const spanW = Math.max(W - 2 * r, 1), spanH = Math.max(H - 2 * r, 1);
+  const placed = [];
+  for (let i = 0; i < count; i++) {
+    let best = null, bestScore = -Infinity;
+    for (let c = 0; c < 48; c++) {
+      const x = r + rand() * spanW, y = r + rand() * spanH;
+      if (!placed.length) { best = { x, y }; break; }
+      let minDist = Infinity;
+      for (const p of placed) { const d = Math.hypot(x - p.x, y - p.y) - r * 2; if (d < minDist) minDist = d; }
+      if (minDist > bestScore) { bestScore = minDist; best = { x, y }; }
+    }
+    placed.push(best);
+  }
+  const pos = new Map(names.map((n, i) => [n, placed[i]]));
+  return { gs, pos, scale, contentW: W, contentH: H, fitted: true };
+}
+
+// ---- A and C: no-overlap spiral packing, task agents start next to their parent ----
+function layoutSpiral(agents, W, H, compact) {
+  const gs = new Map(agents.map((a) => [a.id, geom(a, compact)]));
+  const order = familyOrder(agents);
+  const aspect = Math.sqrt(W / H), gap = 26;
+  const placed = [];
+  const local = new Map();
+  for (const a of order) {
+    const g = gs.get(a.id);
+    const anchor = (a.parent && local.get(a.parent)) || { x: 0, y: 0 };
+    for (let k = 0; ; k++) {
+      const ang = k * 2.399963, d = 9 * Math.sqrt(k);
+      const x = anchor.x + d * Math.cos(ang) * aspect, y = anchor.y + d * Math.sin(ang) / aspect;
+      if (placed.every((p) => Math.hypot(x - p.x, y - p.y) >= g.radius + p.r + gap)) {
+        placed.push({ x, y, r: g.radius }); local.set(a.id, { x, y }); break;
+      }
+    }
+  }
+  return finish(agents, gs, local, placed, W, H);
+}
+
+// ---- B: staggered grid, one cell per agent sized for the largest cluster ----
+function layoutGrid(agents, W, H) {
+  const gs = new Map(agents.map((a) => [a.id, geom(a, false)]));
+  const order = familyOrder(agents);
+  const cellR = Math.max(...[...gs.values()].map((g) => g.radius));
+  const cell = 2 * cellR + 20, rowH = cell * 0.88, n = order.length, m = 24;
+  const dims = (cols) => { const rows = Math.ceil(n / cols); return { rows, w: cols * cell + (rows > 1 ? cell / 2 : 0), h: (rows - 1) * rowH + cell }; };
+  let cols = 1, best = 0;
+  for (let c = 1; c <= n; c++) { const d = dims(c); const f = Math.min((W - 2 * m) / d.w, (H - 2 * m) / d.h); if (f > best) { best = f; cols = c; } }
+  if (best < MIN_SCALE) cols = Math.max(1, Math.floor(((W - 2 * m) / MIN_SCALE - cell / 2) / cell));
+  const local = new Map(), placed = [];
+  order.forEach((a, i) => {
+    const row = Math.floor(i / cols), col = i % cols;
+    const x = col * cell + cell / 2 + (row % 2 ? cell / 2 : 0), y = row * rowH + cell / 2;
+    local.set(a.id, { x, y }); placed.push({ x, y, r: cellR });
+  });
+  return finish(agents, gs, local, placed, W, H);
+}
+
+// Scale to fit (never above 1, never below MIN_SCALE); past that the content outgrows the map.
+function finish(agents, gs, local, placed, W, H) {
+  const m = 24;
+  const minX = Math.min(...placed.map((p) => p.x - p.r)), maxX = Math.max(...placed.map((p) => p.x + p.r));
+  const minY = Math.min(...placed.map((p) => p.y - p.r)), maxY = Math.max(...placed.map((p) => p.y + p.r)) + (labelsOn ? 40 : 0);
+  const bw = maxX - minX, bh = maxY - minY;
+  const fit = Math.min((W - 2 * m) / bw, (H - 2 * m) / bh);
+  const scale = Math.max(MIN_SCALE, Math.min(1, fit));
+  const contentW = Math.max(W, bw * scale + 2 * m), contentH = Math.max(H, bh * scale + 2 * m);
+  const offX = (contentW - bw * scale) / 2 - minX * scale, offY = (contentH - bh * scale) / 2 - minY * scale;
+  const pos = new Map();
+  for (const a of agents) { const p = local.get(a.id); pos.set(a.id, { x: p.x * scale + offX, y: p.y * scale + offY }); }
+  return { gs, pos, scale, contentW, contentH, fitted: fit >= MIN_SCALE };
+}
+
+// Two clusters overlap when any hex of one touches a hex of the other.
+function countOverlaps(agents, L) {
+  let pairs = 0; const lim = HEX_W * 0.98 * L.scale;
+  for (let i = 0; i < agents.length; i++) for (let j = i + 1; j < agents.length; j++) {
+    const a = agents[i], b = agents[j], pa = L.pos.get(a.id), pb = L.pos.get(b.id);
+    const ga = L.gs.get(a.id), gb = L.gs.get(b.id);
+    if (Math.hypot(pa.x - pb.x, pa.y - pb.y) > (ga.radius + gb.radius) * L.scale) continue;
+    let hit = false;
+    for (const ha of ga.hexes) { for (const hb of gb.hexes) {
+      if (Math.hypot(pa.x + ha.x * L.scale - pb.x - hb.x * L.scale, pa.y + ha.y * L.scale - pb.y - hb.y * L.scale) < lim) { hit = true; break; } }
+      if (hit) break; }
+    if (hit) pairs++;
+  }
+  return pairs;
+}
+
+// ---- rendering ----
+const VARIANTS = {
+  today: { title: "Today", how: "The current <code>computeScatter</code>: clusters shrink down to a 0.46 floor, then each one takes the best of 48 random spots, even when that spot overlaps a neighbour. Empty ring-1 hexes are always drawn. The map never grows past the window.",
+    good: "Organic hive look; always fits the window.", watch: "Once the map is crowded (24 agents in a 1440×900 window, fewer on a smaller screen) clusters overlap, and at the 46% floor hub names are about 6px. This is the bug." },
+  a: { title: "A · Grow and pan", how: "The same organic look, but a spot is accepted only if it overlaps nothing: each cluster spirals out from the centre, and task agents start next to their parent. Clusters shrink to fit, down to 60%; after that the map grows past the window and you drag or scroll to pan. <b>Fit all</b> zooms out to show everything.",
+    good: "Keeps the hive look. Never overlaps. Families stay together. The same agents always give the same layout.", watch: "With many agents part of the hive is off-screen at the default zoom, and Fit all makes it small again (no overlap, though)." },
+  b: { title: "B · Packed grid", how: "A staggered grid with one cell per agent, sized for the largest cluster. Ordered by name, each agent followed by its task agents. When the window is full it grows downward.",
+    good: "Tidy and predictable. Easy to scan by name. Never overlaps.", watch: "Looks more like a table than a hive. Cells sized for the biggest cluster leave gaps around small ones. Adding an agent shifts every agent after it in name order." },
+  c: { title: "C · Compact clusters", how: "A's no-overlap placement, but clusters drop the empty placeholder hexes: an agent with two capabilities is just three hexes. Fills about twice as many agents at the same size before the map has to grow.",
+    good: "The densest option: the most agents readable without panning. Still a hive. Never overlaps.", watch: "Clusters have irregular shapes. Empty slots no longer hint that more capabilities can be added." },
+};
+let variant = "today", count = 16, labelsOn = false, autoFit = false, L = null, agents = [];
+const view = { zoom: 1, x: 0, y: 0 };
+const $ = (id) => document.getElementById(id);
+const map = $("map"), stage = $("stage");
+
+function hexEl(cls, x, y, html, tip) {
+  return `<div class="hex ${cls}" style="left:${x - HEX_W / 2}px;top:${y - HEX_H / 2}px"${tip ? ` title="${tip}"` : ""}><div class="b"></div><div class="f">${html || ""}</div></div>`;
+}
+function hubHtml(a) {
+  return `<span class="nm">${a.name}</span><span class="pill">${a.type}</span>${a.task ? '<span class="pill">TASK</span>' : ""}<span class="ph" style="color:${DOT[a.phase]}">● ${a.phase}</span>`;
+}
+function render() {
+  const W = map.clientWidth, H = map.clientHeight;
+  agents = ALL.slice(0, count);
+  L = variant === "today" ? layoutToday(agents, W, H) : variant === "b" ? layoutGrid(agents, W, H) : layoutSpiral(agents, W, H, variant === "c");
+  let svg = `<svg style="position:absolute;left:0;top:0;overflow:visible" width="1" height="1">`;
+  for (const a of agents) { const p = L.pos.get(a.parent), c = L.pos.get(a.id); if (p && c) svg += `<line x1="${p.x}" y1="${p.y}" x2="${c.x}" y2="${c.y}" stroke="hsl(43 96% 56%)" stroke-opacity=".45" stroke-width="2" stroke-dasharray="5 5"/>`; }
+  svg += "</svg>";
+  let html = svg;
+  agents.forEach((a) => {
+    const g = L.gs.get(a.id), p = L.pos.get(a.id);
+    const finished = a.task && (a.phase === "Succeeded" || a.phase === "Failed"), stopped = a.phase === "Stopped";
+    const op = stopped ? 0.45 : finished ? 0.6 : 1, filt = stopped ? "saturate(0)" : finished ? "saturate(.4)" : "none";
+    let inner = "";
+    for (const h of g.hexes) {
+      if (h.hub) continue;
+      if (!h.item) inner += hexEl("empty", h.x, h.y);
+      else inner += hexEl(h.item.kind === "skill" ? "skill" : "cap", h.x, h.y, h.item.label, h.item.label);
+    }
+    const hub = g.hexes[0];
+    inner += `<div class="hex hub" style="left:${hub.x - HEX_W / 2}px;top:${hub.y - HEX_H / 2}px;${a.phase in GLOW ? `--glow:${GLOW[a.phase]}` : "filter:none"}" title="${a.name} — ${a.type} · ${a.task ? "One-shot task" : "Persistent agent"} · ${a.phase}"><div class="b"></div><div class="f">${hubHtml(a)}</div></div>`;
+    if (labelsOn) {
+      const fs = 12 / L.scale;
+      inner += `<div class="tag" style="left:0;top:${g.bottom + 6 / L.scale}px;font-size:${fs}px"><span class="bg"><span class="n">${a.name}</span> <span class="s">· ${a.phase}</span></span></div>`;
+    }
+    html += `<div class="cluster" style="left:${p.x}px;top:${p.y}px;transform:scale(${L.scale});opacity:${op};filter:${filt}">${inner}</div>`;
+  });
+  stage.innerHTML = html;
+  stage.style.width = L.contentW + "px"; stage.style.height = L.contentH + "px";
+  // Default view: zoom 1, content centred (fits already, or overflows and pans).
+  view.zoom = 1; view.x = (W - L.contentW) / 2; view.y = variant === "b" ? 0 : (H - L.contentH) / 2;
+  applyView();
+  if (autoFit) fitAll();
+  const v = VARIANTS[variant];
+  $("how").innerHTML = v.how + (labelsOn ? " <b>D</b>: each cluster also has its full name and status in a label under it, the same size at any cluster scale." : "");
+  $("good").textContent = v.good; $("watch").textContent = v.watch;
+  const ov = countOverlaps(agents, L);
+  $("stats").innerHTML = `${agents.length} agents (${agents.filter((a) => a.task).length} task agents, ${agents.filter((a) => a.items.length > 6).length} with a second ring) · cluster scale <b>${Math.round(L.scale * 100)}%</b> (hub name ≈ ${(14 * L.scale).toFixed(1)}px) · overlapping cluster pairs: <b class="${ov ? "bad" : "ok"}">${ov}</b> · map ${L.fitted ? "fits the window" : `grows to <b>${Math.round(L.contentW)}×${Math.round(L.contentH)}</b> (window ${W}×${H})`}`;
+  document.querySelectorAll("#variants button").forEach((b) => b.classList.toggle("on", b.dataset.v === variant));
+  document.querySelectorAll("#counts button").forEach((b) => b.classList.toggle("on", +b.dataset.n === count));
+}
+function applyView() {
+  stage.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.zoom})`;
+  const W = map.clientWidth, H = map.clientHeight;
+  const off = agents.filter((a) => { const p = L.pos.get(a.id), rr = L.gs.get(a.id).radius * L.scale * view.zoom * 0.8; const sx = view.x + p.x * view.zoom, sy = view.y + p.y * view.zoom; return sx - rr < 0 || sy - rr < 0 || sx + rr > W || sy + rr > H; }).length;
+  const hint = $("hint");
+  hint.style.display = off ? "block" : "none";
+  hint.innerHTML = `<b>${off}</b> agent${off > 1 ? "s" : ""} not fully in view · drag or scroll to pan, or <b>Fit all</b>`;
+}
+function zoomAt(f, cx, cy) {
+  const nz = Math.max(0.2, Math.min(2.5, view.zoom * f));
+  view.x = cx - (cx - view.x) * (nz / view.zoom); view.y = cy - (cy - view.y) * (nz / view.zoom); view.zoom = nz; applyView();
+}
+$("zin").onclick = () => zoomAt(1.25, map.clientWidth / 2, map.clientHeight / 2);
+$("zout").onclick = () => zoomAt(0.8, map.clientWidth / 2, map.clientHeight / 2);
+function fitAll() { const W = map.clientWidth, H = map.clientHeight; view.zoom = Math.min(1, W / L.contentW, H / L.contentH); view.x = (W - L.contentW * view.zoom) / 2; view.y = (H - L.contentH * view.zoom) / 2; applyView(); }
+$("zfit").onclick = fitAll;
+map.addEventListener("wheel", (e) => {
+  e.preventDefault(); const r = map.getBoundingClientRect();
+  if (e.ctrlKey || e.metaKey) zoomAt(e.deltaY < 0 ? 1.1 : 0.9, e.clientX - r.left, e.clientY - r.top);
+  else { view.x -= e.deltaX; view.y -= e.deltaY; applyView(); }
+}, { passive: false });
+let drag = null;
+map.addEventListener("pointerdown", (e) => { if (e.target.closest(".zoom")) return; drag = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y }; map.classList.add("drag"); });
+window.addEventListener("pointermove", (e) => { if (!drag) return; view.x = drag.vx + e.clientX - drag.x; view.y = drag.vy + e.clientY - drag.y; applyView(); });
+window.addEventListener("pointerup", () => { drag = null; map.classList.remove("drag"); });
+
+$("variants").innerHTML = Object.entries(VARIANTS).map(([k, v]) => `<button data-v="${k}">${v.title}</button>`).join("");
+$("counts").innerHTML = [8, 16, 24, 40].map((n) => `<button data-n="${n}">${n}</button>`).join("");
+$("variants").onclick = (e) => { const b = e.target.closest("button"); if (b) { variant = b.dataset.v; render(); } };
+$("counts").onclick = (e) => { const b = e.target.closest("button"); if (b) { count = +b.dataset.n; render(); } };
+$("labels").onchange = (e) => { labelsOn = e.target.checked; render(); };
+const q = new URLSearchParams(location.search);
+if (q.get("v") in VARIANTS) variant = q.get("v");
+if (q.get("n")) count = +q.get("n");
+if (q.get("labels") === "1") { labelsOn = true; $("labels").checked = true; }
+autoFit = q.get("fit") === "1";  // screenshots only: start zoomed out with Fit all
+for (const id of ["variants", "counts", "labels"]) $(id).addEventListener("click", () => { autoFit = false; }, true);
+let rt; new ResizeObserver(() => { clearTimeout(rt); rt = setTimeout(render, 80); }).observe(map);
+render();
+</script>
+</body>
+</html>
