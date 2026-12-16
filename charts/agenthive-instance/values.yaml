@@ -1485,8 +1485,10 @@ buildkit:
   # is slower, nothing worth backing up.
   persistence:
     size: 20Gi
-  # BuildKit garbage collection on the bundled worker. By default it retains
-  # up to 70% of the cache PVC size; keepStorage overrides the derived cap.
+  # BuildKit garbage collection on the bundled worker. By default the limits
+  # are derived from persistence.size: reserve 10%, keep 20% free and use at
+  # most 70% of the cache volume. keepStorage overrides them with BuildKit's
+  # own "Reserved[,Free[,Maximum]]" value in decimal MB (e.g. "2000,4000,14000").
   gc:
     enabled: true
     keepStorage: ""

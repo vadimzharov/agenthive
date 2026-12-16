@@ -35,10 +35,15 @@ imagePullSecrets:
 {{- end -}}
 
 {{/*
-agenthive-instance.buildkitGCKeepStorage returns BuildKit's keep-storage
-limit in decimal MB. The flag accepts MB and BuildKit applies it as the
-maximum used-space limit. Chart quantities may use binary or decimal units,
-or plain bytes. The default retains 70% of the cache PVC capacity.
+agenthive-instance.buildkitGCKeepStorage returns the value of BuildKit's
+--oci-worker-gc-keepstorage flag, "Reserved,Free,Maximum" in decimal MB
+(cmd/buildkitd/util.go stringToGCConfig). Derived from
+buildkit.persistence.size: reserve 10%, keep 20% free, use at most 70%.
+All three are set because a single value sets only the reserved space and
+drops BuildKit's own default free-space and maximum limits (10%/20%/80% of
+the volume, config/gcpolicy.go DetectDefaultGCCap). Chart quantities may use
+binary or decimal units, or plain bytes. buildkit.gc.keepStorage overrides
+the whole value verbatim.
 */}}
 {{- define "agenthive-instance.buildkitGCKeepStorage" -}}
 {{- $override := .Values.buildkit.gc.keepStorage -}}
@@ -59,7 +64,7 @@ or plain bytes. The default retains 70% of the cache PVC capacity.
 {{- else if eq $suffix "T" -}}{{- $bytes = mul $number 1000000000000 -}}
 {{- else if ne $suffix "" -}}{{- fail (printf "unsupported buildkit.persistence.size unit %q" $suffix) -}}
 {{- end -}}
-{{- div (mul $bytes 70) 100000000 -}}
+{{- printf "%d,%d,%d" (div $bytes 10000000) (div (mul $bytes 20) 100000000) (div (mul $bytes 70) 100000000) -}}
 {{- end -}}
 {{- end -}}
 

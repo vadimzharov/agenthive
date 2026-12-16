@@ -111,7 +111,7 @@ func TestBuildkitGCFlags(t *testing.T) {
 				t.Fatal("buildkitd Deployment not rendered")
 			}
 			args := strings.Join(pod.Containers[0].Args, "\n")
-			if !strings.Contains(args, "--oci-worker-gc") || !strings.Contains(args, "--oci-worker-gc-keepstorage=7516") {
+			if !strings.Contains(args, "--oci-worker-gc") || !strings.Contains(args, "--oci-worker-gc-keepstorage=1073,2147,7516") {
 				t.Errorf("GC flags missing or wrong for 10Gi: %s", args)
 			}
 		})
@@ -123,7 +123,7 @@ func TestBuildkitGCKeepStorageQuantitiesAndOverrides(t *testing.T) {
 		size string
 		want string
 	}{
-		{"20Gi", "15032"}, {"10G", "7000"}, {"512Mi", "375"}, {"1Ti", "769658"}, {"1000000000", "700"},
+		{"20Gi", "2147,4294,15032"}, {"10G", "1000,2000,7000"}, {"512Mi", "53,107,375"}, {"1Ti", "109951,219902,769658"}, {"1000000000", "100,200,700"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.size, func(t *testing.T) {

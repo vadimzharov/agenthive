@@ -60,10 +60,13 @@ BuildKit, when enabled, uses namespace `hive-<id>-build`; its cache PVC and work
 
 The BuildKit cache PVC size is configured with the instance chart value
 `buildkit.persistence.size` (20Gi by default). BuildKit garbage collection is
-enabled by default and caps retained cache data at 70% of that volume size.
-Set `buildkit.gc.keepStorage` to a BuildKit keep-storage limit in decimal MB
-to override the derived cap; set `buildkit.gc.enabled: false` to disable
-garbage collection. The cache is disposable: garbage collection and loss of
+enabled by default, with limits derived from that size: it keeps 10% of the
+volume reserved, tries to keep 20% free, and caps the cache at 70% of the
+volume. Garbage collection runs between builds, so a single large build can
+still go past the cap while it runs. Set `buildkit.gc.keepStorage` to
+BuildKit's own `Reserved[,Free[,Maximum]]` value in decimal MB to override
+the derived limits; set `buildkit.gc.enabled: false` to disable garbage
+collection. The cache is disposable: garbage collection and loss of
 the PVC can make later builds slower, but do not remove agent workspace data.
 
 ### Working directory
