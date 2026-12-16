@@ -76,7 +76,11 @@ func RunCommand(ctx context.Context, args []string, stdout, stderr io.Writer) er
 	if err != nil {
 		return err
 	}
-	collection, err := Collect(ctx, kube, dyn, KubernetesSecretMetadataLister{Client: metadataClient}, CollectOptions{Namespace: *namespace, IncludeSecretValues: *includeSecrets, ChartSecretNames: chartSecrets})
+	localUsersSecret, err := ChartLocalUsersSecret(ctx, kube, *namespace, "agenthive")
+	if err != nil {
+		return err
+	}
+	collection, err := Collect(ctx, kube, dyn, KubernetesSecretMetadataLister{Client: metadataClient}, CollectOptions{Namespace: *namespace, IncludeSecretValues: *includeSecrets, ChartSecretNames: chartSecrets, LocalUsersSecret: localUsersSecret})
 	if err != nil {
 		return err
 	}
