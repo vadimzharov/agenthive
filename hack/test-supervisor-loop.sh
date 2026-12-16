@@ -1,326 +1,94 @@
 #!/bin/sh
-# Test the supervisor loop from agent-supervisor.sh (#1018).
-# Sources the real file with a fake agent_interactive_child and verifies:
-#   1. HUP restarts the child
-#   2. TERM exits the supervisor
-#   3. A child crash exits non-zero
-#   4. A background "ttyd" stand-in survives the restart
-#   5. TERM during a restart window kills child and ttyd
-#   6. ttyd gets TERM on supervisor shutdown
+# Test the real supervisor loop, charts/agenthive-instance/files/agent-supervisor.sh
+# (#1018), under `set -eu` exactly like agent-entrypoint.sh runs it, with a
+# fake agent_interactive_child shaped like the chart's (_helpers.tpl).
+# Run by `go test ./charts/...`.
+set -u
+here=$(cd "$(dirname "$0")" && pwd)
+SUPERVISOR="$here/../charts/agenthive-instance/files/agent-supervisor.sh"
+[ -f "$SUPERVISOR" ] || { echo "missing $SUPERVISOR"; exit 1; }
 pass=0
 fail=0
-
 ok() { pass=$((pass + 1)); printf '  PASS  %s\n' "$1"; }
 bad() { fail=$((fail + 1)); printf '  FAIL  %s\n' "$1"; }
+alive() { kill -0 "$1" 2>/dev/null; }
+runs() { if [ -f "$tmpdir/runs" ]; then wc -l < "$tmpdir/runs" | tr -d ' '; else echo 0; fi; }
+waitfor() { # waitfor <seconds> <command...>
+    _n=$(($1 * 10)); shift
+    while [ "$_n" -gt 0 ]; do "$@" && return 0; sleep 0.1; _n=$((_n - 1)); done
+    return 1
+}
 
 tmpdir=$(mktemp -d)
 trap 'rm -rf "$tmpdir"' EXIT
 
-# --- Test 1: HUP restarts the child ---
-cat > "$tmpdir/test_hup.sh" << 'SCRIPT'
+# One runner for every case: same shell options as agent-entrypoint.sh.
+cat > "$tmpdir/run.sh" <<'SCRIPT'
 #!/bin/sh
-tmpdir="$1"
-agent_interactive_child() {
-    sleep 30 &
-    child=$!
-    wait "$child"
-    rc=$?
-    return "$rc"
-}
-
-echo 0 > "$tmpdir/run_count"
-run_count=0
+set -eu
+tmpdir=$1
+mode=$2
+SUPERVISOR=$3
+_supervisor_pid_file="$tmpdir/sup.pid"
 ttyd_pid=""
-_supervisor_pid_file="$tmpdir/supervisor.pid"
-_restart_requested=0
-
-echo $$ > "$_supervisor_pid_file"
-trap '_restart_requested=1; kill -TERM "$child" 2>/dev/null || true' HUP
-trap 'kill -TERM "$child" 2>/dev/null || true; if [ -n "${ttyd_pid:-}" ]; then kill -TERM "$ttyd_pid" 2>/dev/null || true; fi; wait "$child" 2>/dev/null || true; rm -f "$_supervisor_pid_file"; exit 143' TERM INT
-while true; do
-    run_count=$((run_count + 1))
-    echo "$run_count" > "$tmpdir/run_count"
-    agent_interactive_child
-    rc=$?
-    while kill -0 "$child" 2>/dev/null; do sleep 0.1; done
-    if [ "$_restart_requested" -ne 0 ]; then
-        _restart_requested=0
-        continue
-    fi
-    rm -f "$_supervisor_pid_file"
-    exit "$rc"
-done
-SCRIPT
-chmod +x "$tmpdir/test_hup.sh"
-
-setsid sh "$tmpdir/test_hup.sh" "$tmpdir" </dev/null >/dev/null 2>&1 &
-sup_pid=$!
-sleep 1
-
-if [ "$(cat "$tmpdir/run_count")" = "1" ] && [ -f "$tmpdir/supervisor.pid" ]; then
-    ok "initial start: child ran once, pid file exists"
-else
-    bad "initial start: run_count=$(cat "$tmpdir/run_count" 2>/dev/null), pid_file=$([ -f "$tmpdir/supervisor.pid" ] && echo yes || echo no)"
+if [ "$mode" = ttyd ]; then
+    sleep 60 &
+    ttyd_pid=$!
+    echo "$ttyd_pid" > "$tmpdir/ttyd.pid"
 fi
-
-kill -HUP "$sup_pid"
-sleep 1
-
-if [ "$(cat "$tmpdir/run_count")" = "2" ]; then
-    ok "HUP restarts child"
-else
-    bad "HUP: run_count=$(cat "$tmpdir/run_count"), expected 2"
-fi
-
-kill "$sup_pid" 2>/dev/null || true
-wait "$sup_pid" 2>/dev/null || true
-
-# --- Test 2: TERM exits the supervisor ---
-cat > "$tmpdir/test_term.sh" << 'SCRIPT'
-#!/bin/sh
-tmpdir="$1"
+. "$SUPERVISOR"
 agent_interactive_child() {
-    sleep 30 &
+    if [ "$mode" = crash ]; then
+        sh -c 'echo run >> "$0"; exit 42' "$tmpdir/runs" &
+    else
+        sh -c 'echo run >> "$0"; exec sleep 60' "$tmpdir/runs" &
+    fi
     child=$!
-    wait "$child"
-    rc=$?
+    rc=0
+    wait "$child" || rc=$?
     return "$rc"
 }
-
-ttyd_pid=""
-_supervisor_pid_file="$tmpdir/supervisor.pid"
-_restart_requested=0
-
-echo $$ > "$_supervisor_pid_file"
-trap '_restart_requested=1; kill -TERM "$child" 2>/dev/null || true' HUP
-trap 'kill -TERM "$child" 2>/dev/null || true; if [ -n "${ttyd_pid:-}" ]; then kill -TERM "$ttyd_pid" 2>/dev/null || true; fi; wait "$child" 2>/dev/null || true; rm -f "$_supervisor_pid_file"; exit 143' TERM INT
-while true; do
-    agent_interactive_child
-    rc=$?
-    while kill -0 "$child" 2>/dev/null; do sleep 0.1; done
-    if [ "$_restart_requested" -ne 0 ]; then
-        _restart_requested=0
-        continue
-    fi
-    rm -f "$_supervisor_pid_file"
-    exit "$rc"
-done
+agent_supervise
 SCRIPT
-chmod +x "$tmpdir/test_term.sh"
 
-setsid sh "$tmpdir/test_term.sh" "$tmpdir" </dev/null >/dev/null 2>&1 &
-sup_pid=$!
-sleep 1
-
-kill -TERM "$sup_pid"
-sleep 1
-
-if ! kill -0 "$sup_pid" 2>/dev/null; then
-    ok "TERM terminates the supervisor"
-else
-    bad "TERM: supervisor still running"
-    kill -9 "$sup_pid" 2>/dev/null || true
-fi
-
-# --- Test 3: Child crash exits non-zero ---
-cat > "$tmpdir/test_crash.sh" << 'SCRIPT'
-#!/bin/sh
-tmpdir="$1"
-agent_interactive_child() {
-    sleep 0.1 &
-    child=$!
-    wait "$child"
-    rc=$?
-    return 42
+start() { # start <mode>: runs the supervisor, sets $sup
+    rm -f "$tmpdir/runs" "$tmpdir/sup.pid" "$tmpdir/ttyd.pid" "$tmpdir/rc"
+    ( sh "$tmpdir/run.sh" "$tmpdir" "$1" "$SUPERVISOR" </dev/null >/dev/null 2>&1; echo $? > "$tmpdir/rc" ) &
+    waitfor 5 test -s "$tmpdir/sup.pid" || true
+    sup=$(cat "$tmpdir/sup.pid" 2>/dev/null || echo 0)
 }
+runs_is() { [ "$(runs)" = "$1" ]; }
+exited() { [ -s "$tmpdir/rc" ]; }
 
-ttyd_pid=""
-_supervisor_pid_file="$tmpdir/supervisor.pid"
-_restart_requested=0
+# 1-3: start, two HUP restarts, the supervisor (and so the container) survives.
+start normal
+if waitfor 5 runs_is 1 && alive "$sup"; then ok "starts the child once, writes the PID file"; else bad "start: runs=$(runs)"; fi
+kill -HUP "$sup"
+if waitfor 5 runs_is 2 && alive "$sup"; then ok "HUP restarts the child; supervisor survives (set -eu)"; else bad "HUP 1: runs=$(runs) alive=$(alive "$sup" && echo y || echo n)"; fi
+kill -HUP "$sup"
+if waitfor 5 runs_is 3 && alive "$sup"; then ok "second HUP restarts again"; else bad "HUP 2: runs=$(runs)"; fi
+# 4: TERM exits 143, removes the PID file.
+kill -TERM "$sup"
+if waitfor 5 exited && [ "$(cat "$tmpdir/rc")" = 143 ] && [ ! -f "$tmpdir/sup.pid" ]; then ok "TERM exits 143 and removes the PID file"; else bad "TERM: rc=$(cat "$tmpdir/rc" 2>/dev/null)"; fi
 
-echo $$ > "$_supervisor_pid_file"
-trap '_restart_requested=1; kill -TERM "$child" 2>/dev/null || true' HUP
-trap 'kill -TERM "$child" 2>/dev/null || true; if [ -n "${ttyd_pid:-}" ]; then kill -TERM "$ttyd_pid" 2>/dev/null || true; fi; wait "$child" 2>/dev/null || true; rm -f "$_supervisor_pid_file"; exit 143' TERM INT
-while true; do
-    agent_interactive_child
-    rc=$?
-    while kill -0 "$child" 2>/dev/null; do sleep 0.1; done
-    if [ "$_restart_requested" -ne 0 ]; then
-        _restart_requested=0
-        continue
-    fi
-    rm -f "$_supervisor_pid_file"
-    exit "$rc"
-done
-SCRIPT
-chmod +x "$tmpdir/test_crash.sh"
+# 5: a crashing child ends the supervisor with its exit code (no restart loop).
+start crash
+if waitfor 5 exited && [ "$(cat "$tmpdir/rc")" = 42 ] && runs_is 1; then ok "child crash exits with the child's code (42), no restart"; else bad "crash: rc=$(cat "$tmpdir/rc" 2>/dev/null) runs=$(runs)"; fi
 
-setsid sh "$tmpdir/test_crash.sh" "$tmpdir" </dev/null >/dev/null 2>&1 &
-sup_pid=$!
-sleep 2
-wait "$sup_pid" 2>/dev/null
-exit_code=$?
+# 6-7: ttyd survives a restart and gets TERM on shutdown.
+start ttyd
+waitfor 5 runs_is 1 || true
+ttyd=$(cat "$tmpdir/ttyd.pid" 2>/dev/null || echo 0)
+kill -HUP "$sup"
+if waitfor 5 runs_is 2 && alive "$ttyd" && alive "$sup"; then ok "ttyd survives a HUP restart"; else bad "ttyd restart: runs=$(runs)"; fi
+kill -TERM "$sup"
+if waitfor 5 exited && ! waitfor 2 alive "$ttyd"; then ok "TERM stops ttyd too"; else bad "ttyd TERM: ttyd alive=$(alive "$ttyd" && echo y || echo n)"; fi
 
-if [ "$exit_code" = "42" ]; then
-    ok "child crash exits with child's code (42)"
-else
-    bad "child crash: exit code=$exit_code, expected 42"
-fi
-
-# --- Test 4: Background "ttyd" survives restart ---
-cat > "$tmpdir/test_ttyd.sh" << 'SCRIPT'
-#!/bin/sh
-tmpdir="$1"
-agent_interactive_child() {
-    sleep 30 &
-    child=$!
-    wait "$child"
-    rc=$?
-    return "$rc"
-}
-# Fake ttyd: a background process
-sleep 60 > "$tmpdir/ttyd.log" 2>&1 &
-ttyd_pid=$!
-echo "$ttyd_pid" > "$tmpdir/ttyd.pid"
-
-_supervisor_pid_file="$tmpdir/supervisor.pid"
-_restart_requested=0
-
-echo $$ > "$_supervisor_pid_file"
-trap '_restart_requested=1; kill -TERM "$child" 2>/dev/null || true' HUP
-trap 'kill -TERM "$child" 2>/dev/null || true; if [ -n "${ttyd_pid:-}" ]; then kill -TERM "$ttyd_pid" 2>/dev/null || true; fi; wait "$child" 2>/dev/null || true; rm -f "$_supervisor_pid_file"; exit 143' TERM INT
-while true; do
-    agent_interactive_child
-    rc=$?
-    while kill -0 "$child" 2>/dev/null; do sleep 0.1; done
-    if [ "$_restart_requested" -ne 0 ]; then
-        _restart_requested=0
-        continue
-    fi
-    rm -f "$_supervisor_pid_file"
-    exit "$rc"
-done
-SCRIPT
-chmod +x "$tmpdir/test_ttyd.sh"
-
-setsid sh "$tmpdir/test_ttyd.sh" "$tmpdir" </dev/null >/dev/null 2>&1 &
-sup_pid=$!
-sleep 1
-ttyd_pid=$(cat "$tmpdir/ttyd.pid")
-
-kill -HUP "$sup_pid"
-sleep 1
-
-if kill -0 "$ttyd_pid" 2>/dev/null; then
-    ok "ttyd survives HUP restart"
-else
-    bad "ttyd died after HUP restart"
-fi
-
-kill "$sup_pid" 2>/dev/null || true
-kill "$ttyd_pid" 2>/dev/null || true
-wait 2>/dev/null || true
-
-# --- Test 5: TERM during a restart window ---
-cat > "$tmpdir/test_term_restart.sh" << 'SCRIPT'
-#!/bin/sh
-tmpdir="$1"
-agent_interactive_child() {
-    sleep 30 &
-    child=$!
-    wait "$child"
-    rc=$?
-    return "$rc"
-}
-
-ttyd_pid=""
-_supervisor_pid_file="$tmpdir/supervisor.pid"
-_restart_requested=0
-
-echo $$ > "$_supervisor_pid_file"
-trap '_restart_requested=1; kill -TERM "$child" 2>/dev/null || true' HUP
-trap 'kill -TERM "$child" 2>/dev/null || true; if [ -n "${ttyd_pid:-}" ]; then kill -TERM "$ttyd_pid" 2>/dev/null || true; fi; wait "$child" 2>/dev/null || true; rm -f "$_supervisor_pid_file"; exit 143' TERM INT
-while true; do
-    agent_interactive_child
-    rc=$?
-    while kill -0 "$child" 2>/dev/null; do sleep 0.1; done
-    if [ "$_restart_requested" -ne 0 ]; then
-        _restart_requested=0
-        continue
-    fi
-    rm -f "$_supervisor_pid_file"
-    exit "$rc"
-done
-SCRIPT
-chmod +x "$tmpdir/test_term_restart.sh"
-
-setsid sh "$tmpdir/test_term_restart.sh" "$tmpdir" </dev/null >/dev/null 2>&1 &
-sup_pid=$!
-sleep 1
-
-kill -HUP "$sup_pid"
-kill -TERM "$sup_pid"
-sleep 1
-
-if ! kill -0 "$sup_pid" 2>/dev/null; then
-    ok "TERM during restart window terminates supervisor"
-else
-    bad "TERM during restart: supervisor still running"
-    kill -9 "$sup_pid" 2>/dev/null || true
-fi
-
-# --- Test 6: ttyd gets TERM on supervisor shutdown ---
-cat > "$tmpdir/test_ttyd_term.sh" << 'SCRIPT'
-#!/bin/sh
-tmpdir="$1"
-agent_interactive_child() {
-    sleep 30 &
-    child=$!
-    wait "$child"
-    rc=$?
-    return "$rc"
-}
-# Fake ttyd
-sleep 60 > "$tmpdir/ttyd.log" 2>&1 &
-ttyd_pid=$!
-echo "$ttyd_pid" > "$tmpdir/ttyd.pid"
-
-_supervisor_pid_file="$tmpdir/supervisor.pid"
-_restart_requested=0
-
-echo $$ > "$_supervisor_pid_file"
-trap '_restart_requested=1; kill -TERM "$child" 2>/dev/null || true' HUP
-trap 'kill -TERM "$child" 2>/dev/null || true; if [ -n "${ttyd_pid:-}" ]; then kill -TERM "$ttyd_pid" 2>/dev/null || true; fi; wait "$child" 2>/dev/null || true; rm -f "$_supervisor_pid_file"; exit 143' TERM INT
-while true; do
-    agent_interactive_child
-    rc=$?
-    while kill -0 "$child" 2>/dev/null; do sleep 0.1; done
-    if [ "$_restart_requested" -ne 0 ]; then
-        _restart_requested=0
-        continue
-    fi
-    rm -f "$_supervisor_pid_file"
-    exit "$rc"
-done
-SCRIPT
-chmod +x "$tmpdir/test_ttyd_term.sh"
-
-setsid sh "$tmpdir/test_ttyd_term.sh" "$tmpdir" </dev/null >/dev/null 2>&1 &
-sup_pid=$!
-sleep 1
-ttyd_pid=$(cat "$tmpdir/ttyd.pid")
-
-kill -TERM "$sup_pid"
-sleep 1
-
-if ! kill -0 "$ttyd_pid" 2>/dev/null; then
-    ok "ttyd receives TERM on supervisor shutdown"
-else
-    bad "ttyd still running after supervisor TERM"
-    kill -9 "$ttyd_pid" 2>/dev/null || true
-fi
-
-wait 2>/dev/null || true
+# 8: TERM right after HUP (restart window) still shuts down cleanly.
+start normal
+waitfor 5 runs_is 1 || true
+kill -HUP "$sup"; kill -TERM "$sup"
+if waitfor 5 exited && [ "$(cat "$tmpdir/rc")" = 143 ]; then ok "TERM during a restart exits 143"; else bad "restart-window TERM: rc=$(cat "$tmpdir/rc" 2>/dev/null)"; fi
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
-exit "$fail"
+[ "$fail" -eq 0 ]

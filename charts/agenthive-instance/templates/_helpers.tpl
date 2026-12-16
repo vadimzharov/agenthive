@@ -510,8 +510,10 @@ agent_interactive() {
 agent_interactive_child() {
     {{ .Values.agent.interactive.command }} &
     child=$!
-    wait "$child"
-    rc=$?
+    rc=0
+    # Guarded: the entrypoint runs under `set -e`, and wait returns >128
+    # when the supervisor's HUP trap fires (#1018).
+    wait "$child" || rc=$?
     return "$rc"
 }
 # What a terminal tab runs (agenthive-session).
