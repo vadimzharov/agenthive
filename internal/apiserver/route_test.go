@@ -315,6 +315,8 @@ var goldenRoutes = []struct {
 	{"GET /api/instances/{id}/shell", owner, true},
 	{"GET /api/instances/{id}/logs", owner, true},
 	{"POST /api/instances/{id}/save-config", owner, false},
+	{"POST /api/instances/{id}/backups", owner, true},
+	{"GET /api/instance-backups/{token}", user, true},
 	{"POST /api/instances/{id}/save-as-template", owner, false},
 	{"PUT /api/instances/{id}/owner", admin, false},
 	{"GET /api/owners", admin, false},

@@ -1334,9 +1334,18 @@ func (s *Server) handleSetAPIKeyExpirySettings(w http.ResponseWriter, r *http.Re
 	s.handleGetAPIKeyExpirySettings(w, r)
 }
 
+// loggedPath hides the one-time token of a backup download (#1076): it
+// grants the download, so it never goes to the log.
+func loggedPath(path string) string {
+	if strings.HasPrefix(path, backupDownloadPrefix) {
+		return backupDownloadPrefix + "<token>"
+	}
+	return path
+}
+
 func withLogging(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		log.Printf("%s %s", r.Method, r.URL.Path)
+		log.Printf("%s %s", r.Method, loggedPath(r.URL.Path))
 		next.ServeHTTP(w, r)
 	})
 }

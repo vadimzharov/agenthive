@@ -117,3 +117,12 @@ func TestBackupRoutesDenyInstanceKeys(t *testing.T) {
 		}
 	}
 }
+
+func TestLoggedPathHidesBackupToken(t *testing.T) {
+	if got := loggedPath("/api/instance-backups/0123abcd"); got != "/api/instance-backups/<token>" {
+		t.Errorf("loggedPath = %q", got)
+	}
+	if got := loggedPath("/api/instances/abc/backups"); got != "/api/instances/abc/backups" {
+		t.Errorf("loggedPath changed another path: %q", got)
+	}
+}

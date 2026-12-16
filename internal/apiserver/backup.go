@@ -12,6 +12,9 @@ import (
 	"github.com/vadimzharov/agenthive/internal/version"
 )
 
+// backupDownloadPrefix is the path of a backup download, before its token.
+const backupDownloadPrefix = "/api/instance-backups/"
+
 // createBackupRequest is the body of POST /api/instances/{id}/backups.
 type createBackupRequest struct {
 	Passphrase string `json:"passphrase"`
@@ -57,7 +60,7 @@ func (s *Server) handleCreateBackup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	resp := CreateBackupResponse{
-		DownloadURL: "/api/instance-backups/" + token,
+		DownloadURL: backupDownloadPrefix + token,
 		ExpiresAt:   expiresAt.UTC(),
 		Volumes:     map[string]instances.BackupVolume{},
 		LeftOut:     append([]string{}, plan.LeftOut...),
