@@ -32,6 +32,17 @@ disabled. After saving a change that needs a restart, the page opens the
 restart confirmation directly instead of just closing the dialog. See
 [Restart pending](agents.md#restart-pending).
 
+Choose **More actions** (⋯) in the page header to use the actions available
+from the Agents table without leaving the agent page. The menu includes
+**Start agent** or **Stop agent**, **Run task…**, **Restart agent**,
+**Save config**, **Save as template…**, **Change owner** (for admins), and
+**Delete**. Actions that do not apply to an agent type are omitted. For
+example, **Run task…** is for persistent agents, and **Restart agent** is
+available when the agent has a web process. **Run task…** and **Save config**
+are disabled while the agent is stopped; **Delete** is disabled when deletion
+protection is on. Deleting from this menu returns you to the Agents page after
+the delete request is accepted.
+
 **Restart agent** in the page header (opencode agents only) restarts only
 the opencode process without replacing the pod. Your terminal tab and
 session are preserved. The agent's web UI reconnects briefly. If a task
