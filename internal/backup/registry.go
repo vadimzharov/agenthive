@@ -55,7 +55,7 @@ var Registry = []Entry{
 	{Kind: "ConfigMap", Resource: configMaps, Name: "agenthive-pending-*", Decision: LeftOut, Reason: "temporary state"},
 	{Kind: "Secret", Resource: secrets, Name: "credential-*", Decision: Secret},
 	{Kind: "Secret", Resource: secrets, Name: "agenthive-local-users", Decision: Secret},
-	{Kind: "Secret", Resource: secrets, Name: "agenthive-key-*", Decision: Secret, Reason: "personal API key digests; instance-scoped API keys are excluded"},
+	{Kind: "Secret", Resource: secrets, Name: "agenthive-key-*", Decision: Secret, Reason: "personal API key digests; instance-scoped API keys are excluded", Annotations: []string{"agenthive.io/scope", "agenthive.io/owner-subject", "agenthive.io/owner-email", "agenthive.io/owner-email-verified", "agenthive.io/proxy-subject", "agenthive.io/created-at", "agenthive.io/expires-at", "agenthive.io/key-name", "agenthive.io/key-id"}},
 	{Kind: "Secret", Resource: secrets, Name: "@AgentWebhook", Decision: Secret, Reason: "secret is named after its owning AgentWebhook"},
 	{Kind: "Secret", Resource: secrets, Name: "agenthive-session-key", Decision: LeftOut, Reason: "generated again"},
 	{Kind: "Secret", Resource: secrets, Name: "agenthive-proxy-token-key", Decision: LeftOut, Reason: "generated again"},
