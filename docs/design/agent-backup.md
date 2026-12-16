@@ -1,8 +1,9 @@
 # Design note: backing up and restoring an agent
 
-Status: **proposed** (issue #703, v0.9.0). Decisions marked *(maintainer)*
-were made on 2026-12-16; the others are proposed in this note and wait for
-review. No code exists yet.
+Status: **agreed** with the maintainer on 2026-12-16 (issue #703, v0.9.0).
+Decisions marked *(maintainer)* were made explicitly; the others were
+proposed in this note. No code exists yet; the work is split into the phases
+under [Phasing](#phasing).
 
 **Conclusion:** the owner of an agent downloads **one encrypted file** with
 the agent's settings and the contents of its volumes. AgentHive stops the
@@ -345,16 +346,16 @@ Mockups first, in `docs/design/703/`, agreed before the UI work.
 
 ## Phasing
 
-Each phase gets a child issue of #703:
+Each phase has a child issue of #703:
 
-1. **Backup:** the helper pod, stop and start, the stream and the file, the
+1. **Backup** (#1076): the helper pod, stop and start, the stream and the file, the
    two backup routes, audit. It shares the archive and `age` code with #993:
    whichever lands first creates it in `internal/backup`.
-2. **Restore:** preview, new agent, rollback with new PVCs and the switch,
+2. **Restore** (#1077): preview, new agent, rollback with new PVCs and the switch,
    the code-server claim override, credential replacements, entry checks.
    **Not deployed** agents once #994 has them.
-3. **UI**, after mockups.
-4. **Docs and release test:** `docs/use/agent-page.md`, `docs/use/agents.md`,
+3. **UI** (#1078), after mockups.
+4. **Docs and release test** (#1079): `docs/use/agent-page.md`, `docs/use/agents.md`,
    `docs/use/create-edit-agent.md`, the ingress settings in
    `docs/admin/install.md`, `docs/reference/security.md`,
    `docs/reference/storage.md`, the API guide and spec, and a row in the
