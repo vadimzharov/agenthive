@@ -4,9 +4,9 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"time"
 
 	"github.com/vadimzharov/agenthive/internal/backup"
-	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -33,7 +33,7 @@ type Plan struct {
 	Empty                      bool           `json:"empty"`
 	Found                      []string       `json:"found"`
 	Counts                     map[string]int `json:"counts"`
-	CreatedAt                  interface{}    `json:"createdAt"`
+	CreatedAt                  time.Time      `json:"createdAt"`
 	AgentHiveVersion           string         `json:"agentHiveVersion"`
 	FormatVersion, DataVersion int
 	Agents                     []Agent      `json:"agents"`
@@ -56,6 +56,7 @@ func (b *Backup) Plan(ctx context.Context, c Cluster, options Options) (*Plan, e
 		p.SecretValues = b.Manifest.Includes.SecretValues
 	}
 	backupIDs := map[string]bool{}
+	defaultStorageClass := ""
 	for _, obj := range b.Objects {
 		p.Counts[obj.GetKind()]++
 		if obj.GetKind() == "AgentInstance" {
@@ -63,6 +64,9 @@ func (b *Backup) Plan(ctx context.Context, c Cluster, options Options) (*Plan, e
 		}
 		if obj.GetKind() == "Secret" && stringsHasPrefix(obj.GetName(), "agenthive-key-") {
 			p.APIKeys++
+		}
+		if obj.GetKind() == "ConfigMap" && obj.GetName() == "agent-settings" {
+			defaultStorageClass, _, _ = unstructured.NestedString(obj.Object, "data", "global.storageClassName")
 		}
 	}
 	found := map[string]bool{}
@@ -144,6 +148,12 @@ func (b *Backup) Plan(ctx context.Context, c Cluster, options Options) (*Plan, e
 	}
 	sort.Strings(p.UnknownNamespaces)
 	classes := map[string]bool{}
+	if defaultStorageClass != "" {
+		if replacement := options.StorageClassReplacements[defaultStorageClass]; replacement != "" {
+			defaultStorageClass = replacement
+		}
+		classes[defaultStorageClass] = true
+	}
 	for _, obj := range b.Objects {
 		if obj.GetKind() == "AgentInstance" {
 			name, _, _ := unstructured.NestedString(obj.Object, "spec", "storageClassName")
@@ -154,9 +164,6 @@ func (b *Backup) Plan(ctx context.Context, c Cluster, options Options) (*Plan, e
 				classes[name] = true
 			}
 		}
-	}
-	if value, ok := b.Manifest.Counts["defaultStorageClass"]; ok && value > 0 {
-		_ = value
 	}
 	classList, err := c.Kubernetes.StorageV1().StorageClasses().List(ctx, metav1.ListOptions{})
 	if err != nil {
@@ -174,6 +181,23 @@ func (b *Backup) Plan(ctx context.Context, c Cluster, options Options) (*Plan, e
 	}
 	sort.Strings(p.StorageClasses)
 	sort.Strings(p.UnresolvedStorageClasses)
+	runtimeClasses, err := c.Kubernetes.NodeV1().RuntimeClasses().List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("list RuntimeClasses: %w", err)
+	}
+	runtimeAvailable := map[string]bool{}
+	for _, rc := range runtimeClasses.Items {
+		runtimeAvailable[rc.Name] = true
+	}
+	for _, obj := range b.Objects {
+		if obj.GetKind() != "AgentInstance" {
+			continue
+		}
+		name, _, _ := unstructured.NestedString(obj.Object, "spec", "runtimeClassName")
+		if name != "" && !runtimeAvailable[name] {
+			p.Differences = append(p.Differences, Difference{Field: "runtimeClass", Backup: name, Current: "missing"})
+		}
+	}
 	if b.Manifest.Namespace != c.Namespace {
 		p.Differences = append(p.Differences, Difference{Field: "namespace", Backup: b.Manifest.Namespace, Current: c.Namespace})
 	}
@@ -192,5 +216,3 @@ func stringsHasPrefix(s, prefix string) bool {
 func isNonBuiltin(o unstructured.Unstructured) bool {
 	return o.GetLabels()["agenthive.io/built-in"] != "true" && o.GetAnnotations()["agenthive.io/built-in-template"] != "true"
 }
-
-var _ = corev1.Namespace{}
