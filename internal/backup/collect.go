@@ -120,6 +120,9 @@ func appendRegistered(collection *Collection, entry Entry, obj *unstructured.Uns
 	if entry.Decision == LeftOut || entry.Decision == Secret && !includeSecrets {
 		return
 	}
+	if entry.Kind == "Secret" && obj.GetAnnotations()["agenthive.io/scope"] == "instance" {
+		return
+	}
 	clean := CleanObject(obj, entry.Annotations, entry.StatusFields)
 	collection.Objects = append(collection.Objects, clean)
 	collection.Counts[entry.Kind]++
