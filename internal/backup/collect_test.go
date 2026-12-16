@@ -1,0 +1,196 @@
+package backup
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/vadimzharov/agenthive/internal/backup/archive"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	dynamicfake "k8s.io/client-go/dynamic/fake"
+	k8sfake "k8s.io/client-go/kubernetes/fake"
+)
+
+const testPassphrase = "this is a sufficiently long test passphrase"
+
+func TestValidateCRDRegistryCoverage(t *testing.T) {
+	if err := ValidateCRDs(filepath.Join("..", "..", "charts", "agenthive", "templates", "crds")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCollectAndArchiveRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	kube, dyn := fakeClients(t)
+	chartSecrets := map[string]bool{"chart-credential": true}
+	without, err := Collect(ctx, kube, dyn, CollectOptions{Namespace: "agenthive", ChartSecretNames: chartSecrets})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(without.Warnings) != 1 || without.Warnings[0] != "unlisted ConfigMap: unknown-data" {
+		t.Fatalf("warnings = %#v", without.Warnings)
+	}
+	if strings.Join(kinds(without.Objects), ",") != "AgentInstance,AgentDefinition,AgentWebhook,ConfigMap" {
+		t.Fatalf("object order = %#v", kinds(without.Objects))
+	}
+	if without.Counts["Secret"] != 0 {
+		t.Fatalf("secret count without option = %d", without.Counts["Secret"])
+	}
+
+	with, err := Collect(ctx, kube, dyn, CollectOptions{Namespace: "agenthive", IncludeSecretValues: true, ChartSecretNames: chartSecrets})
+	if err != nil {
+		t.Fatal(err)
+	}
+	archiveBytes := encodeCollection(t, with)
+	reader, err := archive.NewReader(bytes.NewReader(archiveBytes), testPassphrase)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reader.Manifest().Includes.SecretValues {
+		t.Fatal("manifest doesn't record included secret values")
+	}
+	entries := map[string][]byte{}
+	for {
+		header, err := reader.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := io.ReadAll(reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		entries[header.Name] = data
+	}
+	if !bytes.Contains(entries["objects/Secret/webhook-one.json"], []byte(base64.StdEncoding.EncodeToString([]byte("webhook-private-value")))) {
+		t.Fatal("webhook signing Secret was not archived")
+	}
+	if !bytes.Contains(entries["objects/Secret/agenthive-key-personal.json"], []byte(base64.StdEncoding.EncodeToString([]byte("digest-private-value")))) {
+		t.Fatal("personal API key Secret was not archived")
+	}
+	if _, exists := entries["objects/Secret/sh.helm.release.v1.agenthive.v1.json"]; exists {
+		t.Fatal("Helm release Secret was archived")
+	}
+	if _, exists := entries["objects/Secret/kube-root-ca.crt.json"]; exists {
+		t.Fatal("kube-root-ca.crt was archived")
+	}
+
+	backupPath := filepath.Join(t.TempDir(), "backup.age")
+	if err := os.WriteFile(backupPath, archiveBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	passphrasePath := filepath.Join(t.TempDir(), "passphrase")
+	if err := os.WriteFile(passphrasePath, []byte(testPassphrase), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var inspected bytes.Buffer
+	if err := runInspect([]string{"--passphrase-file", passphrasePath, backupPath}, &inspected, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(inspected.Bytes(), []byte("webhook-private-value")) || bytes.Contains(inspected.Bytes(), []byte("digest-private-value")) || bytes.Contains(inspected.Bytes(), []byte(base64.StdEncoding.EncodeToString([]byte("webhook-private-value")))) {
+		t.Fatalf("inspect printed secret values: %s", inspected.String())
+	}
+	if !strings.Contains(inspected.String(), `"AgentInstance": 1`) {
+		t.Fatalf("inspect omitted per-kind counts: %s", inspected.String())
+	}
+}
+
+func TestCollectExcludesSecretsWithoutOptionAndWarnsOnUnknownConfigMap(t *testing.T) {
+	kube, dyn := fakeClients(t)
+	collection, err := Collect(context.Background(), kube, dyn, CollectOptions{Namespace: "agenthive", ChartSecretNames: map[string]bool{"chart-credential": true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if collection.Counts["Secret"] != 0 {
+		t.Fatalf("included Secret values by default: %#v", collection.Counts)
+	}
+	for _, warning := range collection.Warnings {
+		if strings.Contains(warning, "helm-release") || strings.Contains(warning, "kube-root-ca.crt") || strings.Contains(warning, "chart-credential") {
+			t.Fatalf("excluded object appeared as warning: %s", warning)
+		}
+	}
+	if got := collection.Warnings; len(got) != 1 || !strings.Contains(got[0], "unknown-data") {
+		t.Fatalf("warnings = %#v", got)
+	}
+}
+
+func fakeClients(t *testing.T) (*k8sfake.Clientset, *dynamicfake.FakeDynamicClient) {
+	t.Helper()
+	configMap := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "agent-settings", Namespace: "agenthive"}, Data: map[string]string{"setting": "enabled"}}
+	unknown := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "unknown-data", Namespace: "agenthive"}, Data: map[string]string{"other": "value"}}
+	secrets := []*corev1.Secret{
+		{ObjectMeta: metav1.ObjectMeta{Name: "webhook-one", Namespace: "agenthive"}, Data: map[string][]byte{"secret": []byte("webhook-private-value")}},
+		{ObjectMeta: metav1.ObjectMeta{Name: "agenthive-key-personal", Namespace: "agenthive"}, Data: map[string][]byte{"digest": []byte("digest-private-value")}},
+		{ObjectMeta: metav1.ObjectMeta{Name: "sh.helm.release.v1.agenthive.v1", Namespace: "agenthive"}, Data: map[string][]byte{"release": []byte("helm")}},
+		{ObjectMeta: metav1.ObjectMeta{Name: "kube-root-ca.crt", Namespace: "agenthive"}, Data: map[string][]byte{"ca.crt": []byte("root")}},
+		{ObjectMeta: metav1.ObjectMeta{Name: "chart-credential", Namespace: "agenthive"}, Data: map[string][]byte{"secret": []byte("chart")}},
+	}
+	objects := []runtime.Object{configMap, unknown}
+	for _, secret := range secrets {
+		objects = append(objects, secret)
+	}
+	kube := k8sfake.NewSimpleClientset(objects...)
+	agent := testCustomObject("AgentInstance", map[string]interface{}{"spec": map[string]interface{}{"name": "example", "agentType": "claude"}, "status": map[string]interface{}{"phase": "Running", "tasks": []interface{}{}, "activeTask": map[string]interface{}{"id": "drop"}}})
+	definition := testCustomObject("AgentDefinition", map[string]interface{}{"spec": map[string]interface{}{"name": "Claude"}})
+	webhook := testCustomObject("AgentWebhook", map[string]interface{}{"spec": map[string]interface{}{"name": "Webhook"}})
+	resource := map[schema.GroupVersionResource]string{
+		{Group: "agenthive.io", Version: "v1alpha1", Resource: "agentinstances"}:    "AgentInstanceList",
+		{Group: "agenthive.io", Version: "v1alpha1", Resource: "agentdefinitions"}:  "AgentDefinitionList",
+		{Group: "agenthive.io", Version: "v1alpha1", Resource: "agentwebhooks"}:     "AgentWebhookList",
+		{Group: "agenthive.io", Version: "v1alpha1", Resource: "agentcapabilities"}: "AgentCapabilityList",
+		{Group: "agenthive.io", Version: "v1alpha1", Resource: "agenttemplates"}:    "AgentTemplateList",
+		{Group: "agenthive.io", Version: "v1alpha1", Resource: "egresspresets"}:     "EgressPresetList",
+	}
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), resource, agent, definition, webhook)
+	return kube, dyn
+}
+
+func testCustomObject(kind string, object map[string]interface{}) *unstructured.Unstructured {
+	metadata, _ := object["metadata"].(map[string]interface{})
+	if metadata == nil {
+		metadata = map[string]interface{}{}
+		object["metadata"] = metadata
+	}
+	metadata["name"] = map[string]string{"AgentInstance": "agent-id", "AgentDefinition": "claude", "AgentWebhook": "webhook-one"}[kind]
+	metadata["namespace"] = "agenthive"
+	object["apiVersion"] = "agenthive.io/v1alpha1"
+	object["kind"] = kind
+	return &unstructured.Unstructured{Object: object}
+}
+
+func kinds(objects []*unstructured.Unstructured) []string {
+	result := make([]string, 0, len(objects))
+	for _, object := range objects {
+		result = append(result, object.GetKind())
+	}
+	return result
+}
+
+func encodeCollection(t *testing.T, collection *Collection) []byte {
+	t.Helper()
+	var output bytes.Buffer
+	writer, err := archive.NewWriter(&output, testPassphrase, archive.Manifest{Kind: archive.KindControlPlane, Namespace: "agenthive", Includes: &archive.Includes{SecretValues: true}, Counts: collection.Counts, Warnings: collection.Warnings})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, object := range collection.Objects {
+		if err := writer.AddJSON("objects/"+object.GetKind()+"/"+object.GetName()+".json", object.Object); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return output.Bytes()
+}
