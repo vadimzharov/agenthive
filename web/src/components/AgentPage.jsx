@@ -64,6 +64,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
   const [rerunOpen, setRerunOpen] = useState(false);
   // Restart confirmation after an edit that needs a pod restart
   const [restartTarget, setRestartTarget] = useState(null);
+  const [restartFallbackReason, setRestartFallbackReason] = useState(null);
   // Process restart (#1018): restart only the agent web process
   const [processRestartTarget, setProcessRestartTarget] = useState(null);
   const [stopStartTarget, setStopStartTarget] = useState(null);
@@ -531,14 +532,15 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
       />
       <RestartDialog
         instance={restartTarget}
-        onOpenChange={(v) => !v && setRestartTarget(null)}
-        onRestarted={() => { setRestartTarget(null); onRefresh?.(); }}
+        onOpenChange={(v) => { !v && setRestartTarget(null); setRestartFallbackReason(null); }}
+        onRestarted={() => { setRestartTarget(null); setRestartFallbackReason(null); onRefresh?.(); }}
+        fallbackReason={restartFallbackReason}
       />
       <ProcessRestartDialog
         instance={processRestartTarget}
         onOpenChange={(v) => !v && setProcessRestartTarget(null)}
         onRestarted={() => { setProcessRestartTarget(null); onRefresh?.(); }}
-        onFallbackRestart={(inst) => { setProcessRestartTarget(null); setRestartTarget(inst); }}
+        onFallbackRestart={(inst, reason) => { setProcessRestartTarget(null); setRestartFallbackReason(reason); setRestartTarget(inst); }}
       />
     </div>
   );

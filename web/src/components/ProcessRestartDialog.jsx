@@ -7,7 +7,16 @@ import { restartTaskWarning } from "../lib/taskHelpers";
 
 // Process restart dialog (#1018): restarts only the agent web process
 // without replacing the pod. On 409 (old entrypoint, restart pending, etc.)
-// falls back to opening the full RestartDialog.
+// falls back to opening the full RestartDialog with a reason.
+const FALLBACK_REASONS = {
+  "old-entrypoint": "This agent needs one full restart to get quick restarts.",
+  "restart-pending": "A pending change requires a full pod restart first.",
+  "not-running": "Process restart is only available while the agent is running.",
+  "task-mode": "Process restart is not available for task-mode agents.",
+  "not-web-agent": "Process restart is only available for web agents.",
+  "not-provisioned": "Process restart is not available while the agent is being created.",
+};
+
 export function ProcessRestartDialog({ instance, onOpenChange, onRestarted, onFallbackRestart }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -27,7 +36,7 @@ export function ProcessRestartDialog({ instance, onOpenChange, onRestarted, onFa
     } catch (err) {
       // 409 with processRestartUnavailable → fall back to pod restart
       if (err?.status === 409 && err?.code === "processRestartUnavailable") {
-        onFallbackRestart(instance);
+        onFallbackRestart(instance, FALLBACK_REASONS[err?.body?.reason] || "Process restart is not available; falling back to full pod restart.");
         return;
       }
       setError(err.message || String(err));

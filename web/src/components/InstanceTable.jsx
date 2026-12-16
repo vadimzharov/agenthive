@@ -116,6 +116,7 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
   // Process restart from row menu (#1018)
   const [processRestartTarget, setProcessRestartTarget] = useState(null);
   const [restartFallbackTarget, setRestartFallbackTarget] = useState(null);
+  const [restartFallbackReason, setRestartFallbackReason] = useState(null);
 
   async function saveTags(event) {
     event.preventDefault();
@@ -395,12 +396,13 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
         instance={processRestartTarget}
         onOpenChange={(v) => !v && setProcessRestartTarget(null)}
         onRestarted={() => { setProcessRestartTarget(null); onRestartAgent?.(inst); }}
-        onFallbackRestart={(i) => { setProcessRestartTarget(null); setRestartFallbackTarget(i); }}
+        onFallbackRestart={(i, reason) => { setProcessRestartTarget(null); setRestartFallbackReason(reason); setRestartFallbackTarget(i); }}
       />
       <RestartDialog
         instance={restartFallbackTarget}
-        onOpenChange={(v) => !v && setRestartFallbackTarget(null)}
-        onRestarted={() => { setRestartFallbackTarget(null); onRestartAgent?.(inst); }}
+        onOpenChange={(v) => { !v && setRestartFallbackTarget(null); setRestartFallbackReason(null); }}
+        onRestarted={() => { setRestartFallbackTarget(null); setRestartFallbackReason(null); onRestartAgent?.(inst); }}
+        fallbackReason={restartFallbackReason}
       />
     </Tr>
   );
