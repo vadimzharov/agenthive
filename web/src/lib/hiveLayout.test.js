@@ -40,7 +40,12 @@ test("Hive clusters and full-name labels do not overlap for supported crowds and
         assert.equal(overlapsHexes(computeClusterFootprint(a.itemCount, a.name), computeClusterFootprint(b.itemCount, b.name), layout.positions.get(a.id), layout.positions.get(b.id), layout.scale), false, `${n} agents at ${width}x${height}: ${a.id}/${b.id}`);
         const ga = layout.footprints.get(a.id), gb = layout.footprints.get(b.id);
         const pa = layout.positions.get(a.id), pb = layout.positions.get(b.id);
-        assert.ok(Math.abs(pa.x - pb.x) >= (ga.labelW + gb.labelW) / 2 || Math.abs(pa.y + ga.labelY - pb.y - gb.labelY) >= (ga.labelH + gb.labelH) / 2, "label boxes overlap");
+        const labelA = { x: pa.x, y: pa.y + ga.labelY * layout.scale, w: ga.labelW, h: ga.labelH };
+        const labelB = { x: pb.x, y: pb.y + gb.labelY * layout.scale, w: gb.labelW, h: gb.labelH };
+        const rectsOverlap = (x, y, w, h, other) => Math.abs(x - other.x) < (w + other.w) / 2 && Math.abs(y - other.y) < (h + other.h) / 2;
+        assert.equal(rectsOverlap(labelA.x, labelA.y, labelA.w, labelA.h, labelB), false, "label boxes overlap");
+        for (const hex of gb.hexes) assert.equal(rectsOverlap(labelA.x, labelA.y, labelA.w, labelA.h, { x: pb.x + hex.x * layout.scale, y: pb.y + hex.y * layout.scale, w: HEX_W * layout.scale, h: HEX_H * layout.scale }), false, "label overlaps another cluster hex");
+        for (const hex of ga.hexes) assert.equal(rectsOverlap(labelB.x, labelB.y, labelB.w, labelB.h, { x: pa.x + hex.x * layout.scale, y: pa.y + hex.y * layout.scale, w: HEX_W * layout.scale, h: HEX_H * layout.scale }), false, "label overlaps another cluster hex");
       }
     }
   }
