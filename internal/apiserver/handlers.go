@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/actor"
 	"github.com/vadimzharov/agenthive/internal/capabilityseeds"
 	"github.com/vadimzharov/agenthive/internal/credentials"
 	"github.com/vadimzharov/agenthive/internal/instances"
@@ -1182,8 +1183,10 @@ type credentialResponse struct {
 func (s *Server) handleListCredentials(w http.ResponseWriter, r *http.Request) {
 	id := identityFromContext(r.Context())
 	role := roleFromContext(r.Context())
+	requestContext := r.Context()
 	if id.Via == "api-key" && id.APIKeyScope == "instance" {
 		role = "user"
+		requestContext = actor.WithRole(requestContext, "user")
 	}
 	pullCandidates := r.URL.Query().Get("pullCandidates") == "true"
 	attachable := r.URL.Query().Get("attachable") == "true"
@@ -1198,16 +1201,16 @@ func (s *Server) handleListCredentials(w http.ResponseWriter, r *http.Request) {
 	var list []credentials.Credential
 	var err error
 	if pullCandidates {
-		list, err = s.creds.List(r.Context())
+		list, err = s.creds.List(requestContext)
 	} else {
-		list, err = s.creds.List(r.Context(), instances.EffectiveOwner(id.Subject))
+		list, err = s.creds.List(requestContext, instances.EffectiveOwner(id.Subject))
 	}
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
 	if attachable {
-		accessible, accessErr := s.creds.AccessibleCredentialIDs(r.Context(), instances.EffectiveOwner(id.Subject))
+		accessible, accessErr := s.creds.AccessibleCredentialIDs(requestContext, instances.EffectiveOwner(id.Subject))
 		if accessErr != nil {
 			writeError(w, http.StatusInternalServerError, accessErr)
 			return
