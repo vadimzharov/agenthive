@@ -20,6 +20,7 @@ import { pruneCapabilities } from "./instance-dialog/capabilityCompat";
 import { buildEditDiffRows } from "./instance-dialog/editDiff";
 import { deletionProtectionChanged, onlyDeletionProtectionChanged } from "./instance-dialog/deletionProtection";
 import { customEnvPayload, validateCustomEnvRows } from "./instance-dialog/customEnv.js";
+import { mergeAttachedCredentials } from "./instance-dialog/credentialPicker.js";
 import { nodeSchedulingPayload, validateNodeSchedulingRows } from "./instance-dialog/nodeScheduling.js";
 import { NodeSchedulingFields } from "./instance-dialog/NodeSchedulingFields.jsx";
 import { CustomEnvStep } from "./instance-dialog/CustomEnvStep.jsx";
@@ -492,20 +493,21 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       api.getInstanceDetails(instance.spec.id).then((details) => setLiveVolumes(details?.volumes || [])).catch(() => setLiveVolumes([]));
     }
     api
-      .listCredentials()
+      .listCredentials({ attachable: true })
       .then((c) => {
-        setCreds(c);
+        const pickerCredentials = mergeAttachedCredentials(c, instance?.credentialRefs);
+        setCreds(pickerCredentials);
         setCredsLoaded(true);
         if (instance) {
           const s = instance.spec;
           const resolveOne = (id, name, kind) => {
             if (!id && !name) return { id: NONE, name: NONE };
-            const credential = c.find((cred) => cred.kind === kind && (cred.id === id || cred.name === name));
+            const credential = pickerCredentials.find((cred) => cred.kind === kind && (cred.id === id || cred.name === name));
             return { id: credential?.id || id || name, name: credential?.name || name || id };
           };
           const resolveMany = (ids, names, kind) => {
             const refs = ids?.length ? ids : names || [];
-            const credentials = refs.map((ref) => c.find((cred) => cred.kind === kind && (cred.id === ref || cred.name === ref)));
+            const credentials = refs.map((ref) => pickerCredentials.find((cred) => cred.kind === kind && (cred.id === ref || cred.name === ref)));
             return {
               ids: credentials.map((credential, index) => credential?.id || refs[index]),
               names: credentials.map((credential, index) => credential?.name || (names || [])[index] || refs[index]),
