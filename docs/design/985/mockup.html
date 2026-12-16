@@ -272,6 +272,11 @@ textarea{font-size:13.5px;resize:vertical;min-height:90px}
 .dstep span.on{border-color:hsl(var(--accent));color:hsl(var(--accent));font-weight:600}
 .dstep span.done{border-color:hsl(var(--green)/.6);color:hsl(160 70% 60%)}
 .filt{display:flex;gap:8px;align-items:center;margin-bottom:12px}
+.fcb{display:inline-flex;gap:6px;align-items:center;white-space:nowrap}
+.fcb i{width:13px;height:13px;border:1px solid hsl(var(--border));border-radius:3px;display:inline-grid;place-items:center;font-style:normal;font-size:10px}
+.fcb.on i{background:hsl(var(--accent));border-color:hsl(var(--accent));color:#000}
+.seg2{display:inline-flex;border:1px solid hsl(var(--border));border-radius:6px;overflow:hidden}
+.seg2>*{padding:5px 12px;font-weight:500}.seg2 b{background:hsl(var(--accent));color:#000}
 .filt .chip.on{border-color:hsl(var(--accent));color:hsl(var(--accent));background:hsl(var(--accent)/.08)}
 </style>
 </head>
@@ -456,10 +461,9 @@ V["08-restore-confirm"] = () => settingsPage(`<div class="two">${backupHalf("Not
     <div class="kv" style="max-width:760px"><span>Agents</span><span>14: 8 connected, 5 not deployed, 1 on hold</span><span>Storage class</span><span><code>nfs-fast</code> → <code>sc-nfs-default</code></span><span>API keys</span><span>Restored (11)</span><span>Secret values</span><span>In the backup</span></div>
     <div class="callout warn" style="max-width:760px">${ic("warn")}<div><b>You'll sign in again, with a password from the backup.</b> AgentHive restarts during the restore, and this install's accounts are replaced by the ones in the file, including yours. Your password from the backup for <b>vadim</b> is the one you used before 13 Dec.</div></div>
     <div class="callout" style="max-width:760px">${ic("info")}<div>While it runs, everyone sees a banner and changes are paused. Agents keep running. Connected agents can't reach AgentHive for a minute or two after the restart, until they get the new certificate authority.</div></div>
-    <div class="field" style="max-width:420px"><label>Passphrase, again</label><input class="input" type="password" placeholder="To confirm"></div>
-  </div><div class="f"><span class="msg">Refused if anything changed since the preview.</span><button class="btn">${ic("left", 12)} Back</button><button class="btn danger" disabled>${ic("restore", 13)} Restore</button></div>`) + `<div style="height:160px"></div>` + notes([
+  </div><div class="f"><span class="msg">Refused if anything changed since the preview.</span><button class="btn">${ic("left", 12)} Back</button><button class="btn danger">${ic("restore", 13)} Restore</button></div>`) + `<div style="height:160px"></div>` + notes([
   "A summary of the choices, then what the admin must know before confirming: the sign-in with a password from the backup (design step 5), the banner, and the short certificate gap for connected agents (#995 measures it).",
-  "The passphrase is entered again, as the design says, so a forgotten tab can't start a restore. <b>Restore</b> is enabled once it's typed.",
+  "No passphrase here (decided): it was checked on upload, and the preview already showed what will happen. <b>Restore</b> starts right away.",
   "Under OIDC the sign-in callout says <i>You'll sign in again through your identity provider.</i>",
 ]);
 const runningBanner = `<div class="banner info">${ic("restore")}<span class="grow"><b>AgentHive is being restored from a backup.</b> Changes are paused until it's done. Agents keep running.</span><span class="mono" style="font-size:12px">writing objects · 142 of 180</span></div>`;
@@ -503,7 +507,7 @@ V["11-restore-incomplete"] = () => settingsPage(`<div class="card" style="margin
   "If the upload has expired (24 hours), the button becomes <b>Upload the file again</b>.",
 ]);
 V["12-agents-not-deployed"] = () => `<div class="ph"><div><h2>Agents</h2><p>Every user's agents, with the owner under each name.</p></div><div class="acts"><button class="btn primary">${ic("plus")} New instance</button></div></div>
-  <div class="filt"><span class="muted" style="font-size:13px">Phase</span><span class="chip">All</span><span class="chip">Running</span><span class="chip">Stopped</span><span class="chip on">Not deployed · 5 ${NEW}</span><span class="chip">On hold · 1</span></div>
+  <div class="filt" style="justify-content:flex-end;gap:16px;font-size:12px;color:hsl(var(--mfg))"><span class="fcb"><i></i>Show finished tasks</span><span class="fcb"><i></i>Running</span><span class="fcb on"><i>✓</i>Not deployed <span style="opacity:.7">(5)</span> ${NEW}</span><span class="seg2"><b>Table</b><span>Hive</span></span></div>
   <table class="tbl"><thead><tr><th>Name</th><th>Agent</th><th>Phase</th><th></th></tr></thead><tbody>
     <tr><td><div class="nm">infra-review</div><div class="sub">bob · restored from a backup</div></td><td>Codex CLI <span class="pill">persistent</span></td><td><span class="badge b-nd">Not deployed</span></td><td><div class="acts"><button class="btn sm">${ic("play", 12)} Start</button><button class="btn sm">${ic("edit", 12)}</button><button class="btn sm">${ic("dots")}</button></div></td></tr>
     <tr><td><div class="nm">nightly-report</div><div class="sub">bob · restored from a backup</div></td><td>Claude Code <span class="pill sky">task</span></td><td><span class="badge b-nd">Not deployed</span></td><td><div class="acts"><button class="btn sm">${ic("play", 12)} Start</button><button class="btn sm">${ic("edit", 12)}</button><button class="btn sm">${ic("dots")}</button></div></td></tr>
@@ -514,7 +518,7 @@ V["12-agents-not-deployed"] = () => `<div class="ph"><div><h2>Agents</h2><p>Ever
     <tr><td><div class="nm">web-frontend</div><div class="sub">alice</div></td><td>opencode</td><td><span class="badge b-run">Running</span> <span class="pill amber" title="Edited after the backup was made. The next edit applies the restored settings: check them first.">Settings may be out of date</span></td><td><div class="acts"><button class="btn sm">${ic("edit", 12)}</button></div></td></tr>
     <tr><td><div class="nm">docs-bot</div><div class="sub">vadim</div></td><td>Claude Code</td><td><span class="badge b-amber">On hold</span> <span class="muted" style="font-size:12.5px">namespace belongs to another agent</span></td><td><div class="acts"><button class="btn sm">${ic("dots")}</button></div></td></tr>
   </tbody></table>` + notes([
-  "A new phase, <b>Not deployed</b> (dashed grey), and a phase filter for it. The owner sees their own; admins see all, with the owner.",
+  "A new phase, <b>Not deployed</b> (dashed grey), and a <b>Not deployed</b> checkbox next to the existing <b>Show finished tasks</b> and <b>Running</b> ones (decided), with the count. It shows only when there's at least one such agent. The owner sees their own; admins see all, with the owner.",
   "<b>Start</b> runs the normal create: a new namespace, empty volumes, repositories cloned again, new passwords. With #703 it also offers to fill the volumes from a file (#1078 screen 12).",
   "<b>Edit</b> saves without applying, for example to fix a runtime class before starting (<code>gpu-trainer</code>: Start is disabled with the reason). <b>Delete</b> removes only the record.",
   "<b>Settings may be out of date</b> marks a connected agent that was changed after the backup, with the explanation on hover. It goes away after the next edit.",

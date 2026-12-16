@@ -34,17 +34,18 @@ are hardcoded. The admin is `vadim`; `alice` and `bob` are users.
 | 13 | **Start** on a **Not deployed** task agent says that the task runs again |
 | 14 | Credentials that **Need a value**, and the edit that's refused until the value is entered |
 
-## Questions for review
+## Decided
 
-1. **Where the tile goes.** At the top of Settings (as drawn), or with the
-   other install-wide tiles near the end (Internal TLS, Owners)?
-2. **Passphrase again on confirm** (screen 08). The design note asks for it,
-   so a forgotten tab can't start a restore. The agent restore (#1078)
-   doesn't ask twice. Keep it here, or drop it for consistency?
-3. **The Not deployed filter** (screen 12). The Agents page has no phase
-   filter today, only tags and owners. Phase chips as drawn (All, Running,
-   Stopped, Not deployed, On hold), or a single **Not deployed** toggle next
-   to the existing filters?
-4. **What users see during a restore** (screen 09). The banner shows the step
-   and a count to everyone. Or only "being restored" for users, and the
-   details for admins?
+Answers from the maintainer on 2026-12-16:
+
+1. **The tile goes at the top of Settings**, as drawn.
+2. **No passphrase on confirm** (screen 08). It's checked on upload, and the
+   page sends the same one with the confirm request, as for agent restores
+   (#1078). `docs/design/backup-restore.md` step 3 says so now.
+3. **A Not deployed checkbox** (screen 12), next to the Agents page's
+   existing **Show finished tasks** and **Running** checkboxes, with the
+   count. No phase chips.
+4. **Users see the step** during a restore (screen 09), as drawn: the banner
+   shows the step and the count to everyone.
+
+No open questions remain.
