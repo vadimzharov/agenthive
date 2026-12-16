@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"reflect"
 	"sort"
 	"testing"
 
@@ -123,6 +124,26 @@ func TestInheritAgentContainerCopiesRenderedInputsAndKeepsIDEOverrides(t *testin
 	input := renderChart(t, "claude", "persistent", nil)
 	ide := corev1.Container{Name: "code-server", Image: "example/ide", Args: []string{"--bind-addr", "0.0.0.0:8080", "/workspace"}, Env: []corev1.EnvVar{{Name: "PASSWORD", Value: "ide-secret"}}, Ports: []corev1.ContainerPort{{Name: "web", ContainerPort: 8080}}, Resources: corev1.ResourceRequirements{Limits: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("1Gi")}}, SecurityContext: restrictedSecurityContext(), ReadinessProbe: &corev1.Probe{ProbeHandler: corev1.ProbeHandler{TCPSocket: &corev1.TCPSocketAction{Port: intstr.FromInt(8080)}}}, VolumeMounts: []corev1.VolumeMount{{Name: "code-server-data", MountPath: "/home/coder/.local/share/code-server"}}}
 	add := Addition{Name: "code-server", PodAdditions: PodAdditions{InheritAgentContainer: true, AgentServiceAccountToken: true, Sidecars: []corev1.Container{ide}, Volumes: []corev1.Volume{{Name: "code-server-data", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}}}}}
+	baseline := add
+	baseline.InheritAgentContainer = false
+	baseline.AgentServiceAccountToken = false
+	baselineOutput, err := NewPostRenderer("hive-test", "restricted", []Addition{baseline}).Run(bytes.NewBuffer(input))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, obj := range parseObjects(t, baselineOutput.Bytes()) {
+		if obj.GetKind() == "StatefulSet" && obj.GetLabels()[roleLabel] == agentRole {
+			var st appsv1.StatefulSet
+			if err := runtime.DefaultUnstructuredConverter.FromUnstructured(obj.Object, &st); err != nil {
+				t.Fatal(err)
+			}
+			for _, c := range st.Spec.Template.Spec.Containers {
+				if c.Name == "code-server" && !reflect.DeepEqual(c, ide) {
+					t.Error("inheritance-off code-server container differs from the supplied sidecar")
+				}
+			}
+		}
+	}
 	output, err := NewPostRenderer("hive-test", "restricted", []Addition{add}).Run(bytes.NewBuffer(input))
 	if err != nil {
 		t.Fatal(err)
@@ -156,6 +177,19 @@ func TestInheritAgentContainerCopiesRenderedInputsAndKeepsIDEOverrides(t *testin
 		if got := envValue(sidecar.Env, "PASSWORD"); got != "ide-secret" {
 			t.Errorf("PASSWORD = %q", got)
 		}
+		wantEnv := make([]corev1.EnvVar, 0, len(agent.Env)+1)
+		for _, env := range agent.Env {
+			if env.Name != "PASSWORD" {
+				wantEnv = append(wantEnv, env)
+			}
+		}
+		wantEnv = append(wantEnv, corev1.EnvVar{Name: "PASSWORD", Value: "ide-secret"})
+		if !reflect.DeepEqual(sidecar.Env, wantEnv) {
+			t.Errorf("IDE env does not equal agent env with PASSWORD override: got %d entries, want %d", len(sidecar.Env), len(wantEnv))
+		}
+		if !reflect.DeepEqual(sidecar.EnvFrom, agent.EnvFrom) {
+			t.Error("IDE envFrom differs from rendered agent envFrom")
+		}
 		if len(sidecar.Ports) != 1 || sidecar.ReadinessProbe == nil || sidecar.Resources.Limits.Memory().String() != "1Gi" || sidecar.SecurityContext == nil || sidecar.SecurityContext.AllowPrivilegeEscalation == nil || *sidecar.SecurityContext.AllowPrivilegeEscalation {
 			t.Error("IDE ports, probe, resources, or security context changed")
 		}
@@ -167,6 +201,17 @@ func TestInheritAgentContainerCopiesRenderedInputsAndKeepsIDEOverrides(t *testin
 		}
 		if !hasMount(sidecar.VolumeMounts, "code-server-data") {
 			t.Error("IDE data volume missing")
+		}
+		if got, want := mountPath(sidecar.VolumeMounts, "code-server-data"), envValue(agent.Env, "HOME")+"/.local/share/code-server-agenthive"; got != want {
+			t.Errorf("code-server data mount path = %q, want %q", got, want)
+		}
+		for _, m := range agent.VolumeMounts {
+			if !m.ReadOnly && m.Name != "home" && m.Name != "config" && m.Name != "data" {
+				continue
+			}
+			if !reflect.DeepEqual(m, findMount(sidecar.VolumeMounts, m.Name, m.MountPath)) {
+				t.Errorf("agent mount %s:%s was not copied exactly", m.Name, m.MountPath)
+			}
 		}
 		if !hasMount(sidecar.VolumeMounts, saTokenVolumeName) {
 			t.Error("authorized service-account token mount missing from inherited IDE")
@@ -976,4 +1021,21 @@ func TestPostRendererJSONCompatibleHTTPRoute(t *testing.T) {
 		}
 	}
 	t.Fatal("HTTPRoute 'good-route' not found in output")
+}
+
+func mountPath(mounts []corev1.VolumeMount, name string) string {
+	for _, m := range mounts {
+		if m.Name == name {
+			return m.MountPath
+		}
+	}
+	return ""
+}
+func findMount(mounts []corev1.VolumeMount, name, path string) corev1.VolumeMount {
+	for _, m := range mounts {
+		if m.Name == name && m.MountPath == path {
+			return m
+		}
+	}
+	return corev1.VolumeMount{}
 }
