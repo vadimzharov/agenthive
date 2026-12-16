@@ -214,5 +214,6 @@ func stringsHasPrefix(s, prefix string) bool {
 	return len(s) >= len(prefix) && s[:len(prefix)] == prefix
 }
 func isNonBuiltin(o unstructured.Unstructured) bool {
-	return o.GetLabels()["agenthive.io/built-in"] != "true" && o.GetAnnotations()["agenthive.io/built-in-template"] != "true"
+	annotations := o.GetAnnotations()
+	return annotations["agenthive.io/seeded-spec-hash"] == "" && annotations["agenthive.io/built-in-template"] != "true"
 }
