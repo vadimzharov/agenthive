@@ -19,6 +19,7 @@ type CollectOptions struct {
 	Namespace           string
 	IncludeSecretValues bool
 	ChartSecretNames    map[string]bool
+	LocalUsersSecret    string
 }
 
 // Collection is the ordered set of objects and diagnostics for a backup.
@@ -112,6 +113,9 @@ func Collect(ctx context.Context, kube kubernetes.Interface, dyn dynamic.Interfa
 			}
 		} else {
 			entry, ok = Match("Secret", name)
+			if !ok && options.LocalUsersSecret != "" && name == options.LocalUsersSecret {
+				entry, ok = Entry{Kind: "Secret", Resource: secrets, Name: name, Decision: Secret}, true
+			}
 		}
 		if !ok {
 			if knownChartSecret(name, options.ChartSecretNames) || name == "kube-root-ca.crt" || strings.HasPrefix(name, "sh.helm.release.v1.") {
@@ -249,7 +253,7 @@ func ChartSecretNames(ctx context.Context, kube kubernetes.Interface, namespace,
 			if env.ValueFrom != nil && env.ValueFrom.SecretKeyRef != nil {
 				result[env.ValueFrom.SecretKeyRef.Name] = true
 			}
-			if env.Value != "" && (strings.Contains(strings.ToUpper(env.Name), "SECRET") || strings.HasPrefix(env.Value, "secret:")) {
+			if env.Name != "AGENTHIVE_LOCAL_USERS_SECRET" && env.Value != "" && (strings.Contains(strings.ToUpper(env.Name), "SECRET") || strings.HasPrefix(env.Value, "secret:")) {
 				result[strings.TrimPrefix(env.Value, "secret:")] = true
 			}
 		}
@@ -260,6 +264,22 @@ func ChartSecretNames(ctx context.Context, kube kubernetes.Interface, namespace,
 		}
 	}
 	return result, nil
+}
+
+// ChartLocalUsersSecret returns the configured local-users Secret name.
+func ChartLocalUsersSecret(ctx context.Context, kube kubernetes.Interface, namespace, deployment string) (string, error) {
+	obj, err := kube.AppsV1().Deployments(namespace).Get(ctx, deployment, metav1.GetOptions{})
+	if err != nil {
+		return "", fmt.Errorf("read AgentHive Deployment: %w", err)
+	}
+	for _, container := range obj.Spec.Template.Spec.Containers {
+		for _, env := range container.Env {
+			if env.Name == "AGENTHIVE_LOCAL_USERS_SECRET" {
+				return env.Value, nil
+			}
+		}
+	}
+	return "agenthive-local-users", nil
 }
 
 // ChartAuthMode reads the auth mode that AgentHive started with.
