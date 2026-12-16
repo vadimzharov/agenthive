@@ -1186,6 +1186,11 @@ func (s *Server) handleListCredentials(w http.ResponseWriter, r *http.Request) {
 		role = "user"
 	}
 	pullCandidates := r.URL.Query().Get("pullCandidates") == "true"
+	attachable := r.URL.Query().Get("attachable") == "true"
+	if pullCandidates && attachable {
+		writeError(w, http.StatusBadRequest, errors.New("attachable and pullCandidates cannot be combined"))
+		return
+	}
 	if pullCandidates && role != "admin" {
 		writeError(w, http.StatusForbidden, errors.New("pull credential candidates require admin"))
 		return
@@ -1200,6 +1205,24 @@ func (s *Server) handleListCredentials(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
+	}
+	if attachable {
+		accessible, accessErr := s.creds.AccessibleCredentialIDs(r.Context(), instances.EffectiveOwner(id.Subject))
+		if accessErr != nil {
+			writeError(w, http.StatusInternalServerError, accessErr)
+			return
+		}
+		allowed := make(map[string]bool, len(accessible))
+		for _, credentialID := range accessible {
+			allowed[credentialID] = true
+		}
+		filtered := list[:0]
+		for _, credential := range list {
+			if allowed[credential.ID] {
+				filtered = append(filtered, credential)
+			}
+		}
+		list = filtered
 	}
 	usage, err := s.credentialReferenceUsage(r.Context())
 	if err != nil {
