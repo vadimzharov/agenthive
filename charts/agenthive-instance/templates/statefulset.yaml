@@ -77,10 +77,10 @@ spec:
       securityContext:
         seccompProfile:
           type: RuntimeDefault
-        # New/rescheduled PVCs land here group-owned by 1000, so the
-        # unprivileged opencode process can always write even before the
-        # container's own chown step runs.
+        # OnRootMismatch still assigns group 1000 on a new volume, while
+        # avoiding a full volume walk once its root already matches.
         fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
         {{- with .Values.supplementalGroupsPolicy }}
         # See values.yaml's supplementalGroupsPolicy comment (issue #35).
         supplementalGroupsPolicy: {{ . }}

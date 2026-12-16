@@ -58,7 +58,10 @@ spec:
       {{- end }}
       {{- if eq .Values.buildkit.isolation "rootless" }}
       securityContext:
+        # OnRootMismatch still fixes a newly provisioned volume but avoids
+        # walking the cache after its root already has the expected group.
         fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
       {{- end }}
       {{- include "agenthive-instance.imagePullSecrets" (dict "Values" .Values.buildkit) | nindent 6 }}
       containers:
@@ -82,6 +85,10 @@ spec:
             - --tlscert=/etc/buildkit-tls/tls.crt
             - --tlskey=/etc/buildkit-tls/tls.key
             - --root=/var/lib/buildkit
+            {{- if .Values.buildkit.gc.enabled }}
+            - --oci-worker-gc
+            - --oci-worker-gc-keepstorage={{ include "agenthive-instance.buildkitGCKeepStorage" . }}
+            {{- end }}
             {{- if .Values.buildkit.userNamespace }}
             - --oci-worker-no-process-sandbox
             {{- end }}
@@ -95,6 +102,10 @@ spec:
             - --tlscert=/etc/buildkit-tls/tls.crt
             - --tlskey=/etc/buildkit-tls/tls.key
             - --root=/var/lib/buildkit
+            {{- if .Values.buildkit.gc.enabled }}
+            - --oci-worker-gc
+            - --oci-worker-gc-keepstorage={{ include "agenthive-instance.buildkitGCKeepStorage" . }}
+            {{- end }}
           {{- else }}
           securityContext:
             privileged: true
@@ -105,6 +116,10 @@ spec:
             - --tlscert=/etc/buildkit-tls/tls.crt
             - --tlskey=/etc/buildkit-tls/tls.key
             - --root=/var/lib/buildkit
+            {{- if .Values.buildkit.gc.enabled }}
+            - --oci-worker-gc
+            - --oci-worker-gc-keepstorage={{ include "agenthive-instance.buildkitGCKeepStorage" . }}
+            {{- end }}
           {{- end }}
           ports:
             - name: buildkit

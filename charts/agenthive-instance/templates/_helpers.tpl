@@ -34,6 +34,40 @@ imagePullSecrets:
 {{- end }}
 {{- end -}}
 
+{{/*
+agenthive-instance.buildkitGCKeepStorage returns the value of BuildKit's
+--oci-worker-gc-keepstorage flag, "Reserved,Free,Maximum" in decimal MB
+(cmd/buildkitd/util.go stringToGCConfig). Derived from
+buildkit.persistence.size: reserve 10%, keep 20% free, use at most 70%.
+All three are set because a single value sets only the reserved space and
+drops BuildKit's own default free-space and maximum limits (10%/20%/80% of
+the volume, config/gcpolicy.go DetectDefaultGCCap). Chart quantities may use
+binary or decimal units, or plain bytes. buildkit.gc.keepStorage overrides
+the whole value verbatim.
+*/}}
+{{- define "agenthive-instance.buildkitGCKeepStorage" -}}
+{{- $override := .Values.buildkit.gc.keepStorage -}}
+{{- if $override -}}
+{{- $override -}}
+{{- else -}}
+{{- $size := .Values.buildkit.persistence.size | toString -}}
+{{- $number := regexFind "^[0-9]+" $size | int64 -}}
+{{- $suffix := trimPrefix (printf "%d" $number) $size -}}
+{{- $bytes := $number -}}
+{{- if eq $suffix "Ki" -}}{{- $bytes = mul $number 1024 -}}
+{{- else if eq $suffix "Mi" -}}{{- $bytes = mul $number 1048576 -}}
+{{- else if eq $suffix "Gi" -}}{{- $bytes = mul $number 1073741824 -}}
+{{- else if eq $suffix "Ti" -}}{{- $bytes = mul $number 1099511627776 -}}
+{{- else if eq $suffix "K" -}}{{- $bytes = mul $number 1000 -}}
+{{- else if eq $suffix "M" -}}{{- $bytes = mul $number 1000000 -}}
+{{- else if eq $suffix "G" -}}{{- $bytes = mul $number 1000000000 -}}
+{{- else if eq $suffix "T" -}}{{- $bytes = mul $number 1000000000000 -}}
+{{- else if ne $suffix "" -}}{{- fail (printf "unsupported buildkit.persistence.size unit %q" $suffix) -}}
+{{- end -}}
+{{- printf "%d,%d,%d" (div $bytes 10000000) (div (mul $bytes 20) 100000000) (div (mul $bytes 70) 100000000) -}}
+{{- end -}}
+{{- end -}}
+
 {{- define "agenthive-instance.hasStagedAgentFiles" -}}
 {{- $has := false -}}
 {{- range .Values.agent.files -}}

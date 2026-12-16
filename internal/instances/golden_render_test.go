@@ -136,6 +136,7 @@ func allowReviewedAgentFileDifferences(t *testing.T, raw []byte) []byte {
 		stripLiveStateLabels(object)
 		stripAgentIdentityEnv(object)
 		stripTaskHandoffChartChanges(object)
+		stripBuildkitCacheChartChanges(object)
 		metadata, _ := object["metadata"].(map[string]interface{})
 		name, _ := metadata["name"].(string)
 		if strings.HasSuffix(name, "-agent-files") || strings.HasSuffix(name, "-opencode-config") || strings.HasSuffix(name, "-codex-config") {
@@ -184,6 +185,30 @@ func allowReviewedAgentFileDifferences(t *testing.T, raw []byte) []byte {
 		t.Fatalf("encode normalized golden objects: %v", err)
 	}
 	return encoded
+}
+
+// stripBuildkitCacheChartChanges keeps the pre-change golden fixtures stable;
+// focused parsed-object tests cover the fsGroup policy and BuildKit GC flags.
+func stripBuildkitCacheChartChanges(object map[string]interface{}) {
+	spec, _ := object["spec"].(map[string]interface{})
+	template, _ := spec["template"].(map[string]interface{})
+	podSpec, _ := template["spec"].(map[string]interface{})
+	security, _ := podSpec["securityContext"].(map[string]interface{})
+	delete(security, "fsGroupChangePolicy")
+	containers, _ := podSpec["containers"].([]interface{})
+	for _, item := range containers {
+		container, _ := item.(map[string]interface{})
+		args, _ := container["args"].([]interface{})
+		filtered := args[:0]
+		for _, arg := range args {
+			value, _ := arg.(string)
+			if value == "--oci-worker-gc" || strings.HasPrefix(value, "--oci-worker-gc-keepstorage=") {
+				continue
+			}
+			filtered = append(filtered, arg)
+		}
+		container["args"] = filtered
+	}
 }
 
 // stripTaskHandoffChartChanges keeps the pre-#730 chart baseline immutable

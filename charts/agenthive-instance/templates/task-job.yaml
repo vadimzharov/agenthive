@@ -71,6 +71,7 @@ spec:
         seccompProfile:
           type: RuntimeDefault
         fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
         {{- with .Values.supplementalGroupsPolicy }}
         supplementalGroupsPolicy: {{ . }}
         {{- end }}
