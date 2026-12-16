@@ -48,7 +48,7 @@ spec:
       max: 6
   agent:
     egress:
-      - to: {hosts: [open-vsx.org, marketplace.visualstudio.com, "*.gallerycdn.vsassets.io"]}
+      - to: {hosts: [open-vsx.org, openvsx.eclipsecontent.org]}
         ports: [{protocol: TCP, port: 443}]
     sidecars:
       - name: code-server
