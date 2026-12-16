@@ -9123,7 +9123,7 @@ components:
 
     InstanceCredentialReference:
       type: object
-      description: Caller-specific access state for a credential attached to an instance. Never includes credential values or env keys.
+      description: Access state for a credential attached to an instance. Admins can see credentials owned by the instance owner; otherwise availability follows the caller's credential visibility. Never includes credential values or env keys.
       properties:
         id: {type: string}
         name: {type: string}

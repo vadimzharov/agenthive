@@ -819,6 +819,9 @@ AgentHive. A credential can also become unavailable to you when an admin
 stops sharing it. The running agent keeps working because its pod has its
 own copy.
 
+When an admin edits another user's agent, the owner's personal credentials
+remain available there and aren't marked as no longer shared.
+
 When you open **Edit** on such an agent, each missing item is a red row,
 with **Remove**, where you'd normally see it:
 
