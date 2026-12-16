@@ -1334,11 +1334,15 @@ func (s *Server) handleSetAPIKeyExpirySettings(w http.ResponseWriter, r *http.Re
 	s.handleGetAPIKeyExpirySettings(w, r)
 }
 
-// loggedPath hides the one-time token of a backup download (#1076): it
-// grants the download, so it never goes to the log.
+// loggedPath hides tokens that travel in the path: the one-time token of a
+// backup download (#1076) and the token of a tokenized terminal or browser
+// URL. Each grants access on its own, so none goes to the log.
 func loggedPath(path string) string {
 	if strings.HasPrefix(path, backupDownloadPrefix) {
 		return backupDownloadPrefix + "<token>"
+	}
+	if token, _, ok := ExtractTokenFromPath(path); ok && token != "" {
+		return strings.Replace(path, "/t/"+token, "/t/<token>", 1)
 	}
 	return path
 }
