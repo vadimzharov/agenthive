@@ -46,6 +46,14 @@ Then choose one of:
    created.
 3. **Leave it empty** for no address.
 
+When you add code-server, its IDE URL is preselected if Settings has a
+default domain. You can clear the checkbox before saving. The web share stays
+off by default because it serves pages and files the agent writes. This
+per-capability default is separate from the agent hostname
+`exposeByDefault` setting. Without a configured domain, code-server also
+starts unchecked. Existing agents and saved templates keep their current
+values; this default applies when adding the capability.
+
 For code-server and the web share, the option is a checkbox with a **Host**
 field: tick it and leave **Host** empty to get the default address
 `hive-<id>-<suffix>.<domain>`, or type your own. Without a domain in

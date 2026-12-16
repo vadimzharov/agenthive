@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { connectionItems, connectionsDisabledReason } from "./connections.js";
+import { connectionItems, connectionsDisabledReason, unexposedSurfaceReason } from "./connections.js";
 import { setAgentDefinitionsForTests } from "./agentDefinitions.js";
 
 setAgentDefinitionsForTests([
@@ -131,4 +131,19 @@ test("connectionsDisabledReason: deleting agent with URLs is disabled", () => {
 test("connectionsDisabledReason: running or degraded agent with URLs is enabled", () => {
   assert.equal(connectionsDisabledReason(withUrls({}, { phase: "Running" })), "");
   assert.equal(connectionsDisabledReason(withUrls({}, { phase: "Degraded" })), "");
+});
+
+test("disabled reason names first enabled unexposed capability surface", () => {
+  const catalog = [
+    { id: "code-server", displayName: "code-server", settings: [{ key: "ide", type: "surface", label: "IDE web UI" }] },
+    { id: "web-share", displayName: "Web share", settings: [{ key: "share", type: "surface", label: "Share web server" }] },
+  ];
+  const inst = instance({ agentType: "claude", capabilities: { "code-server": {}, "web-share": {} } });
+  assert.equal(unexposedSurfaceReason(inst, catalog), "No connections: turn on IDE web UI in the code-server capability");
+  assert.equal(connectionsDisabledReason(inst, catalog), "No connections: turn on IDE web UI in the code-server capability");
+});
+
+test("disabled reason remains generic without a qualifying hidden surface", () => {
+  const catalog = [{ id: "code-server", settings: [{ key: "ide", type: "surface" }] }];
+  assert.equal(connectionsDisabledReason(instance({ agentType: "claude", capabilities: { "code-server": { ide: { external: true } } } }), catalog), "No connections: the agent has no URLs yet");
 });

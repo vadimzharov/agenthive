@@ -92,23 +92,24 @@ type SkillInfo struct {
 
 // SettingSchema describes one fleet or per-instance setting.
 type SettingSchema struct {
-	Key            string          `json:"key"`
-	Type           string          `json:"type"`
-	Default        json.RawMessage `json:"default,omitempty"`
-	Label          string          `json:"label,omitempty"`
-	Help           string          `json:"help,omitempty"`
-	AdminOnly      bool            `json:"adminOnly,omitempty"`
-	CreateOnly     bool            `json:"createOnly,omitempty"`
-	Required       bool            `json:"required,omitempty"`
-	Values         []string        `json:"values,omitempty"`
-	Min            *int            `json:"min,omitempty"`
-	Max            *int            `json:"max,omitempty"`
-	Pattern        string          `json:"pattern,omitempty"`
-	CredentialType string          `json:"credentialType,omitempty"`
-	Password       bool            `json:"password,omitempty"`
-	HostSuffix     string          `json:"hostSuffix,omitempty"`
-	HostAdminOnly  bool            `json:"hostAdminOnly,omitempty"`
-	UI             *UIComponent    `json:"ui,omitempty"`
+	Key             string          `json:"key"`
+	Type            string          `json:"type"`
+	Default         json.RawMessage `json:"default,omitempty"`
+	Label           string          `json:"label,omitempty"`
+	Help            string          `json:"help,omitempty"`
+	AdminOnly       bool            `json:"adminOnly,omitempty"`
+	CreateOnly      bool            `json:"createOnly,omitempty"`
+	Required        bool            `json:"required,omitempty"`
+	Values          []string        `json:"values,omitempty"`
+	Min             *int            `json:"min,omitempty"`
+	Max             *int            `json:"max,omitempty"`
+	Pattern         string          `json:"pattern,omitempty"`
+	CredentialType  string          `json:"credentialType,omitempty"`
+	Password        bool            `json:"password,omitempty"`
+	HostSuffix      string          `json:"hostSuffix,omitempty"`
+	DefaultExternal bool            `json:"defaultExternal,omitempty"`
+	HostAdminOnly   bool            `json:"hostAdminOnly,omitempty"`
+	UI              *UIComponent    `json:"ui,omitempty"`
 }
 
 // UIComponent is the ui.component escape hatch for custom frontend rendering.

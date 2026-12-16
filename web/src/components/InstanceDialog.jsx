@@ -2082,6 +2082,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     instanceId={instance?.spec?.id}
                     hideHostFields={!!templateMode}
                     templateOwner={isAdmin && instance?.spec?.owner && instance.spec.owner !== user?.subject ? instance.spec.owner : undefined}
+                    domain={domain}
                   />
                 )}
 

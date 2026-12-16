@@ -45,7 +45,20 @@ export function connectionItems(inst) {
 // if it's enabled. A stopped or still-starting agent gets a reason even when
 // it has URLs: the API keeps returning an agent's URLs from its stored spec
 // while it's stopped, and none of them answer then (#857).
-export function connectionsDisabledReason(inst) {
+export function unexposedSurfaceReason(inst, catalog = []) {
+  const capabilities = inst.spec?.capabilities || {};
+  for (const capability of catalog) {
+    const values = capabilities[capability.id];
+    if (values == null) continue;
+    for (const setting of capability.settings || []) {
+      if (setting.type !== "surface" || values[setting.key]?.external === true) continue;
+      return `No connections: turn on ${setting.label || setting.key} in the ${capability.displayName || capability.id} capability`;
+    }
+  }
+  return "";
+}
+
+export function connectionsDisabledReason(inst, catalog = []) {
   const phase = inst.phase;
   if (phase === "Deleting") {
     return "No connections: the agent is being deleted";
@@ -57,7 +70,7 @@ export function connectionsDisabledReason(inst) {
     return "No connections yet: the agent is still starting";
   }
   if (connectionItems(inst).length === 0) {
-    return "No connections: the agent has no URLs yet";
+    return unexposedSurfaceReason(inst, catalog) || "No connections: the agent has no URLs yet";
   }
   return "";
 }

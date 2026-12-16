@@ -221,6 +221,10 @@ type SettingSpec struct {
 	// +optional
 	HostSuffix string `json:"hostSuffix,omitempty"`
 
+	// DefaultExternal preselects external exposure when this surface is added.
+	// +optional
+	DefaultExternal bool `json:"defaultExternal,omitempty"`
+
 	// HostAdminOnly restricts host overrides to admins.
 	// +optional
 	HostAdminOnly bool `json:"hostAdminOnly,omitempty"`

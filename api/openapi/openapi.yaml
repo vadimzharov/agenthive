@@ -7383,6 +7383,9 @@ components:
         hostSuffix:
           type: string
           description: Hostname suffix for host-type settings.
+        defaultExternal:
+          type: boolean
+          description: For surface settings, preselect external exposure when the capability is added.
         hostAdminOnly:
           type: boolean
           description: Whether only admins can set the host value.
@@ -7646,6 +7649,9 @@ components:
         credentialType: {type: string}
         password: {type: boolean}
         hostSuffix: {type: string}
+        defaultExternal:
+          type: boolean
+          description: For surface settings, preselect external exposure when the capability is added.
         hostAdminOnly: {type: boolean}
         ui: {$ref: "#/components/schemas/UISpec"}
       required: [key, type]

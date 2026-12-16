@@ -425,6 +425,9 @@ func validateSpec(spec v1alpha1.AgentCapabilitySpec) []string {
 			if !knownSettingType(setting.Type) {
 				errs = append(errs, fmt.Sprintf("unknown %s setting type: %s", label, setting.Type))
 			}
+			if setting.DefaultExternal && setting.Type != "surface" {
+				errs = append(errs, fmt.Sprintf("%s setting %q: defaultExternal is only valid for surface settings", label, setting.Key))
+			}
 		}
 	}
 	checkSettings("instance", spec.Settings)
