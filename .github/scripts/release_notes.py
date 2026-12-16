@@ -35,11 +35,13 @@ APP_PREFIX = "v"
 TOOLS_PREFIX = "agent-tools-v"
 RUNTIME_PREFIX = "agent-runtime-v"
 BROWSER_PREFIX = "browser-v"
+CODE_SERVER_PREFIX = "code-server-v"
 # Image tags only list commits that touched their own directory.
 IMAGE_PATHS = {
     TOOLS_PREFIX: ("agents/agent-tools/",),
     RUNTIME_PREFIX: ("agents/agent-runtime/",),
     BROWSER_PREFIX: ("agents/browser/", "agents/browser-headless/"),
+    CODE_SERVER_PREFIX: ("agents/code-server/",),
 }
 VALUES_PATH = "charts/agenthive/values.yaml"
 

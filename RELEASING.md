@@ -5,7 +5,7 @@ release is a git tag; pushing it runs `.github/workflows/release.yml` on
 GitHub-hosted runners, which builds from that tag and publishes to public
 GHCR. The docs workflow also publishes the public documentation site from stable app release tags.
 
-Four things are released, independently:
+Five things are released, independently:
 
 | Git tag | Publishes |
 |---|---|
@@ -13,6 +13,7 @@ Four things are released, independently:
 | `agent-tools-vX.Y.Z` | `ghcr.io/vadimzharov/agenthive-agent-tools:vX.Y.Z` (+ `:latest`), `ghcr.io/vadimzharov/agenthive-agent-tools-minimal:vX.Y.Z` (+ `:latest`), `ghcr.io/vadimzharov/agenthive-agent-tools-k8s:vX.Y.Z` (+ `:latest`), GitHub Release |
 | `agent-runtime-vX.Y.Z` | `ghcr.io/vadimzharov/agenthive-agent-runtime:vX.Y.Z` (+ `:latest`), GitHub Release |
 | `browser-vX.Y.Z` | `ghcr.io/vadimzharov/agenthive-browser:vX.Y.Z` and `ghcr.io/vadimzharov/agenthive-browser-headless:vX.Y.Z` (both + `:latest`), GitHub Release |
+| `code-server-vX.Y.Z` | `ghcr.io/vadimzharov/agenthive-code-server:vX.Y.Z` (+ `:latest`), GitHub Release |
 
 Tags with a suffix (`v0.2.0-rc.1`) are published as pre-releases and don't
 move `:latest`. Images are `linux/amd64` only (agent-tools downloads amd64
@@ -23,6 +24,12 @@ The `browser-vX.Y.Z` stream builds both non-root browser images from
 Chromium package available at build time. The workflow includes the installed
 Chromium version in the run summary. Stable releases update both `:latest`
 tags; prereleases do not.
+
+The `code-server-vX.Y.Z` stream builds the Alpine code-server image from
+`agents/code-server/` as UID/GID 1000:1000, matching the agent containers and
+shared-volume group. The code-server version is pinned in its Dockerfile.
+Release notes include only commits that touched `agents/code-server/`.
+Stable releases update `:latest`; prereleases do not.
 
 ## Public documentation site
 
@@ -63,8 +70,8 @@ The release workflow writes the GitHub Release notes with
 GitHub's `--generate-notes`. For a tag it:
 
 - compares against the **previous release of the same kind**: app tags with
-  app tags, `agent-tools-v*` with `agent-tools-v*`, and `browser-v*` with
-  `browser-v*`. A stable release skips
+  app tags, `agent-tools-v*` with `agent-tools-v*`, `browser-v*` with
+  `browser-v*`, and `code-server-v*` with `code-server-v*`. A stable release skips
   pre-releases, so `v0.2.0` is compared with `v0.1.0`, not `v0.2.0-rc.1`;
 - groups the commits in that range (squash-merged PR titles) by Conventional
   Commit type: Features, Fixes, Documentation, Other. agent-tools releases
@@ -135,6 +142,13 @@ notes include changes under `agents/browser/` and
 `agents/browser-headless/`. The workflow prints each image's installed
 Chromium version in the run summary. Stable tags update both `:latest` tags;
 prerelease tags do not.
+
+## Checklist: code-server image release
+
+The `code-server-vX.Y.Z` stream builds the pinned Alpine image from
+`agents/code-server/`. Follow the agent-tools checklist, substituting
+`code-server-vX.Y.Z` for the tag. Stable tags update `:latest`; prerelease
+tags do not.
 
 ## Checklist: AgentHive release
 
