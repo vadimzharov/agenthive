@@ -49,6 +49,7 @@ type Server struct {
 	customSkills           *instances.CustomSkillManager
 	metrics                *metrics.Service
 	backupTokens           *backupTokenStore
+	backupTransfers        *backupTransferStore
 	webDir                 string
 	docsDir                string
 	docsDirWarn            sync.Once
@@ -136,6 +137,7 @@ func New(p *instances.Provisioner, creds *credentials.Manager, agentSettings *in
 	}
 	s := &Server{
 		backupTokens:    newBackupTokenStore(),
+		backupTransfers: newBackupTransferStore(),
 		provisioner:     p,
 		creds:           creds,
 		agentSettings:   agentSettings,
@@ -328,7 +330,25 @@ func (s *Server) SetAPIKeyAuth(store *apikeys.Store, adminUsers []string) {
 }
 
 func (s *Server) Handler() http.Handler {
-	return withLogging(s.mux)
+	return withLogging(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/internal/transfers/") {
+			http.NotFound(w, r)
+			return
+		}
+		s.mux.ServeHTTP(w, r)
+	}))
+}
+
+// InternalTLSHandler exposes transfer uploads only on the private TLS
+// listener. The public listener continues to use Handler().
+func (s *Server) InternalTLSHandler() http.Handler {
+	return withLogging(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/internal/transfers/") {
+			s.handleBackupTransfer(w, r)
+			return
+		}
+		s.mux.ServeHTTP(w, r)
+	}))
 }
 
 // WebhookHandler exposes only the signed webhook receiver for a dedicated listener.
@@ -1339,6 +1359,9 @@ func (s *Server) handleSetAPIKeyExpirySettings(w http.ResponseWriter, r *http.Re
 func loggedPath(path string) string {
 	if strings.HasPrefix(path, backupDownloadPrefix) {
 		return backupDownloadPrefix + "<token>"
+	}
+	if strings.HasPrefix(path, "/internal/transfers/") {
+		return "/internal/transfers/<id>"
 	}
 	return path
 }
